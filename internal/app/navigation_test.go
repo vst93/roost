@@ -169,9 +169,9 @@ func TestConversationNavigationUnavailableModalAndLateIntent(t *testing.T) {
 		a.screen.Set(ScreenChat)
 	}
 	a.findTarget = &resultFind{key: k}
-	a.termOpen = true
+	a.termOpen.Set(true)
 	a.navigateConversation(-1)
-	if a.selected.Get() != other || a.findTarget != nil || a.termOpen {
+	if a.selected.Get() != other || a.findTarget != nil || a.termOpen.Get() {
 		t.Fatal("late intent or auxiliary pane retained")
 	}
 }

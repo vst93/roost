@@ -170,8 +170,8 @@ func TestResetRestoresEachInventoryDefault(t *testing.T) {
 func TestFilteredStateIsScopedToTheInventory(t *testing.T) {
 	a := focusTestApp(t)
 	a.sidebarNav = navWith(func(n *sidebarState) { n.origin = originAutomated; n.paneType = paneShell; n.drafts.Set(true) })
-	if a.inventory != inventoryHermes {
-		t.Fatalf("unexpected inventory %v", a.inventory)
+	if a.inventory.Get() != inventoryHermes {
+		t.Fatalf("unexpected inventory %v", a.inventory.Get())
 	}
 	// Origin is a Hermes condition, so it counts.
 	if !a.sidebarFiltersActive() {
@@ -198,12 +198,12 @@ func TestSidebarHeadingAndCountAgree(t *testing.T) {
 		{inventoryHerdr, S("sidebar.panes")},
 		{inventoryHistory, S("sidebar.history")},
 	} {
-		a.inventory = tc.kind
+		a.inventory.Set(tc.kind)
 		if got := a.inventoryTitle(); got != tc.title {
 			t.Errorf("inventory %v title = %q, want %q", tc.kind, got, tc.title)
 		}
 	}
-	a.inventory = inventoryHermes
+	a.inventory.Set(inventoryHermes)
 	a.sidebarNav = sidebarState{}
 	status := a.sidebarFilterStatus()
 	tt := ui.NewTester(a.sidebarControls, 320, 240)
@@ -244,7 +244,7 @@ func intString(v int) string {
 func TestHistoryGroupsByToolAndProject(t *testing.T) {
 	a := searchScopeTestApp(t)
 	a.setInventory(inventoryHistory)
-	if len(a.sidebarNav.source.Get()) != 0 || a.inventory != inventoryHistory {
+	if len(a.sidebarNav.source.Get()) != 0 || a.inventory.Get() != inventoryHistory {
 		t.Fatal("could not switch to History")
 	}
 	// The fixture's read-only source is Claude; its rows are files.

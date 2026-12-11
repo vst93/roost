@@ -108,12 +108,12 @@ func TestLocalHistorySwitchesAndMissingHerdr(t *testing.T) {
 		t.Fatal(err)
 	}
 	until := time.Now().Add(time.Second)
-	for time.Now().Before(until) && a.historyResume.message == "" {
+	for time.Now().Before(until) && a.historyResume.Peek().message == "" {
 		chat.Frame()
 		waitTickOf(a)
 	}
 	chat.Frame()
-	if !chat.HasText(S("history.herdrNeeded")) || a.selected.Get() != k || a.inventory != inventoryHistory {
+	if !chat.HasText(S("history.herdrNeeded")) || a.selected.Get() != k || a.inventory.Get() != inventoryHistory {
 		t.Fatalf("missing herdr prompt or history selection changed: %v", chat.Texts())
 	}
 }

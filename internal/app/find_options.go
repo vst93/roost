@@ -73,7 +73,7 @@ func (o findOptions) matches(e core.Event, query string) bool {
 }
 
 func (a *App) setFindOptions(scope findScope, matchCase bool) {
-	if !a.searching || scope > findTools {
+	if !a.searching.Get() || scope > findTools {
 		return
 	}
 	o := a.findOptions

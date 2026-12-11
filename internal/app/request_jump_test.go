@@ -71,7 +71,7 @@ func TestRequestJumpSnapshotChangesAndContextGuards(t *testing.T) {
 		t.Fatal("changed then returned snapshot rearmed")
 	}
 	for _, block := range []func(){func() {
-		a.termOpen = true
+		a.termOpen.Set(true)
 	}, func() {
 		a.hasSel.Set(false)
 	}, func() {
@@ -86,7 +86,7 @@ func TestRequestJumpSnapshotChangesAndContextGuards(t *testing.T) {
 		if a.requestReveal != nil {
 			t.Fatal("context escaped")
 		}
-		a.termOpen = false
+		a.termOpen.Set(false)
 		a.hasSel.Set(true)
 		a.screen.Set(ScreenChat)
 		a.requestPanel = nil
@@ -145,7 +145,7 @@ func TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm(t *testing.T)
 	if a.requestReveal == nil || !reflect.DeepEqual(*a.requestReveal, last) {
 		t.Fatal("keyboard did not choose exact last request", a.requestReveal)
 	}
-	if a.composer.Get() != "UNSAVED EDITOR" || !reflect.DeepEqual(before, a.local.All()) || !reflect.DeepEqual(list, a.list) || a.following.Get() || a.composerFocus || len(a.answers) > 0 || a.askField(field).Get() != "KEPT OLD ANSWER" || a.answerForms[last.Key()] != form || !form.stale {
+	if a.composer.Get() != "UNSAVED EDITOR" || !reflect.DeepEqual(before, a.local.All()) || !reflect.DeepEqual(list, a.list) || a.following.Get() || a.composerFocus.Get() || len(a.answers) > 0 || a.askField(field).Get() != "KEPT OLD ANSWER" || a.answerForms[last.Key()] != form || !form.stale {
 		t.Fatal("navigation changed input/queue/form/reading")
 	}
 	a.expireRequestReveal(a.requestReveal)

@@ -1,0 +1,91 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// moduleDir is this app's source root, which the toolkit's own files are not
+// under.
+func moduleDir() string { return "/home/tar/workspace/roost/internal/app/" }
+
+// statsDiff is what one Stats has over another: the work a step did, not the
+// work the window had done by then.
+func statsDiff(a, b ui.Stats) ui.Stats {
+	return ui.Stats{
+		Frames: a.Frames - b.Frames, Made: a.Made - b.Made,
+		Measured: a.Measured - b.Measured, Arranged: a.Arranged - b.Arranged,
+		Shaped: a.Shaped - b.Shaped, Painted: a.Painted - b.Painted,
+		Reused: a.Reused - b.Reused, Moved: a.Moved - b.Moved,
+		Bindings: a.Bindings - b.Bindings, Restyled: a.Restyled - b.Restyled,
+		Layers: a.Layers - b.Layers,
+	}
+}
+
+// TestTheFrameCostsWhatChanged is the 1.0 model's promise held to counts
+// rather than to a stopwatch: a keystroke runs one binding and paints the
+// editor, not the transcript; a pointer crossing rows runs none and paints
+// only the rows it crossed.
+func TestTheFrameCostsWhatChanged(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	a.open(a.groups()[0].Rows[0].Session.Key())
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+
+	// A frame with nothing to do makes nothing and runs no binding.
+	idle := tt.Stats()
+	tt.Frame()
+	if d := statsDiff(tt.Stats(), idle); d.Made != 0 || d.Bindings != 0 {
+		t.Errorf("an idle frame made %d nodes and ran %d bindings, want none", d.Made, d.Bindings)
+	}
+
+	// Typing: the editor's own binding runs, and the transcript stays as it
+	// painted.
+	if err := tt.Click(S("composer.label")); err != nil {
+		t.Fatalf("focus the composer: %v", err)
+	}
+	tt.Frame()
+	before := tt.Stats()
+	const typed = 10
+	for range typed {
+		tt.Type("x")
+		tt.Frame()
+	}
+	// The editor keeps its own text; what it makes is the small change a
+	// placeholder or a footer action appearing costs, not the transcript.
+	if d := statsDiff(tt.Stats(), before); d.Made > 8 {
+		t.Errorf("typing made %d nodes over %d keys, want a handful at most", d.Made, typed)
+	}
+
+	// Hovering rows: no binding, and only the rows under the pointer restyle.
+	before = tt.Stats()
+	for i := range 10 {
+		tt.MoveTo(ui.Point{X: 180, Y: float32(120 + (i%6)*36)})
+		tt.Frame()
+	}
+	if d := statsDiff(tt.Stats(), before); d.Bindings != 0 {
+		t.Errorf("hovering ran %d bindings, want none: hover is a state", d.Bindings)
+	}
+
+	// The reads this app makes are all in bindings or deliberately once: what
+	// remains is the toolkit's own markdown code view reading its text, which
+	// is its block's, made once as the block is.
+	var own []string
+	for _, ref := range tt.Untracked() {
+		if strings.HasPrefix(ref, moduleDir()) {
+			own = append(own, ref)
+		}
+	}
+	if len(own) > 0 {
+		t.Errorf("signals read outside a binding: %v", own)
+	}
+	if s := tt.StaticEffects(); len(s) > 0 {
+		t.Errorf("watches that read no signal: %v", s)
+	}
+}

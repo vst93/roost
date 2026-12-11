@@ -398,6 +398,8 @@ func (p Palette) Elevation(e ui.Element) ui.Element {
 // so a code block still reads the same and keeps the vendor's copied-for-two-
 // seconds feedback.
 func (a *App) codeBlock(b *markdown.CodeBlockView) {
+	// The block is built once and its code follows its own signal: a reply
+	// arriving character by character reads its code in a binding.
 	label := "Code"
 	if b.Language != "" {
 		label = "Code, " + b.Language
@@ -415,7 +417,7 @@ func (a *App) codeBlock(b *markdown.CodeBlockView) {
 			// MyGo's own button pairs the icon with "Copy", which is the one
 			// thing this cannot reuse.
 			iconSquare("copy", S("action.copy"), a.tapSize(24)).OnClick(func() {
-				mygo.Clipboard.WriteText(b.Code())
+				mygo.Clipboard.WriteText(ui.Untrack(b.Code))
 				a.toast(S("toast.copied"))
 			})
 		})

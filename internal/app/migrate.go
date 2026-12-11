@@ -12,7 +12,7 @@ import (
 // windowSize reads the window's size once, for the layout decisions the view
 // makes as it is built.
 func windowSize(c *ui.Context) (w, h float32) {
-	s := c.Size().Get()
+	s := c.Size().Peek()
 	return s.Width, s.Height
 }
 

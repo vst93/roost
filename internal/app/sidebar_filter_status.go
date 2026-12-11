@@ -35,7 +35,7 @@ func (a *App) sidebarFilterStatus() sidebarFilterStatus {
 	groups {
 		status.listed += len(group.Rows)
 		for _, row := range group.Rows {
-			if a.hasSel.Get() && row.Session.Key() == a.selected.Get() {
+			if a.hasSel.Peek() && row.Session.Key() == a.selected.Peek() {
 				currentListed = true
 			}
 		}
@@ -43,7 +43,7 @@ func (a *App) sidebarFilterStatus() sidebarFilterStatus {
 	for _, group := range a.filterSidebarGroups(groups) {
 		status.matched += len(group.Rows)
 		for _, row := range group.Rows {
-			if a.hasSel.Get() && row.Session.Key() == a.selected.Get() {
+			if a.hasSel.Peek() && row.Session.Key() == a.selected.Peek() {
 				currentMatches = true
 			}
 		}
@@ -59,7 +59,7 @@ func (a *App) inventoryTotal(groups []view.Group) int {
 	}
 	total := 0
 	for _, conn := range a.client.Conns() {
-		if inventoryOf(conn.Source.Kind) != a.inventory {
+		if inventoryOf(conn.Source.Kind) != a.inventory.Get() {
 			continue
 		}
 		if n, ok := a.client.ListTotalOf(conn.Source.ID); ok {

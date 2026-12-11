@@ -57,7 +57,7 @@ func (a *App) shortcutUnavailable(id string) string {
 	}
 	switch id {
 	case "find":
-		if !a.hasSel.Get() || a.termOpen {
+		if !a.hasSel.Get() || a.termOpen.Get() {
 			return "help.selectConversation"
 		}
 	case "title":

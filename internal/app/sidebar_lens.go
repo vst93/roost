@@ -65,8 +65,15 @@ func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a transluce
 	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 
 	var target ui.Rect
+	// The list asks a row for its content only when the row is made or its
+	// item changes, so a row's own reads are once per build by design.
+	// A row's content is made once, as the list mounts it, so the row's own
+	// reads are not bound to anything: ui.Untrack says so.
 	list := ui.List(a.sidebarFeed, sidebarItemKey, func(it sidebarItem, r ui.ListRow) {
-		a.sidebarRow(it, r.Index(), a.sidebarFeed.Peek(), &target)
+		ui.Untrack(func() struct{} {
+			a.sidebarRow(it, r.Index(), &target)
+			return struct{}{}
+		})
 	})
 	list.KeepOffset(true)
 	a.sidebarList = list
@@ -93,9 +100,9 @@ func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a transluce
 		a.rev.Get()
 		if a.sidebarFilterStatus().listed > 0 {
 			a.filterNoMatchNotice()
-		} else if a.inventory == inventoryHerdr {
+		} else if a.inventory.Get() == inventoryHerdr {
 			a.workspaceEmpty()
-		} else if a.inventory == inventoryHistory {
+		} else if a.inventory.Get() == inventoryHistory {
 			ui.Column().Style(s.Padding(Space16), s.Gap(Space8)).Children(func() {
 				ui.Text(S("history.empty")).Style(s.FontSize(FontBodySm), s.TextColor(a.pal.Text2))
 				a.button(S("state.openSettings")).OnClick(func() {

@@ -88,7 +88,7 @@ func (p Palette) hoverWash() s.Color {
 // a context, not a palette. They read the theme the frame is drawing in.
 func hoverWashOf() s.Color {
 	c := ui.Current()
-	if c.Theme().Dark {
+	if ui.Untrack(func() bool { return c.Theme().Dark }) {
 		return s.RGBA(255, 255, 255, .08)
 	}
 	return s.RGBA(0, 0, 0, .08)
@@ -96,7 +96,7 @@ func hoverWashOf() s.Color {
 
 func pressWashOf() s.Color {
 	c := ui.Current()
-	if c.Theme().Dark {
+	if ui.Untrack(func() bool { return c.Theme().Dark }) {
 		return s.RGBA(255, 255, 255, .13)
 	}
 	return s.RGBA(0, 0, 0, .13)

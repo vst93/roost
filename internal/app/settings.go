@@ -73,7 +73,7 @@ func (a *App) settingsView() {
 			a.sourcesColumn()
 			a.settingsForm()
 		})
-		a.toastLayer(Space8)
+		a.toastLayer(func() float32 { return Space8 })
 	})
 }
 func (a *App) settingsPaneHeader() {

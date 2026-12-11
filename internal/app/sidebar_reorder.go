@@ -17,7 +17,7 @@ type reorderState struct {
 }
 
 func (a *App) reorderable() bool {
-	if a.inventory != inventoryHerdr || a.sidebarNav.sort != orderDefault {
+	if a.inventory.Peek() != inventoryHerdr || a.sidebarNav.sort != orderDefault {
 		return false
 	}
 	conn, ok := a.client.Conn(a.selected.Peek().Source)

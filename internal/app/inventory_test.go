@@ -119,7 +119,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	}
 	click("herdr")
 	items := a.sidebarItems()
-	if a.inventory != inventoryHerdr || len(items) != 2 || items[0].row.Session.ID != "w1:p1" {
+	if a.inventory.Get() != inventoryHerdr || len(items) != 2 || items[0].row.Session.ID != "w1:p1" {
 		t.Fatalf("wrong pane order: %+v", items)
 	}
 	click("zsh · Local herdr · herdr / w1:p1")
@@ -148,7 +148,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	click("Review the build · Local herdr · herdr / w1:p2")
 	waitLoad(t, a)
 	tt.Frame()
-	if a.termOpen || len(a.transcript.Get()) != 35 {
+	if a.termOpen.Get() || len(a.transcript.Get()) != 35 {
 		t.Fatal("agent did not open in Chat")
 	}
 	click(S("composer.label"))
@@ -167,8 +167,8 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyT)
 	tt.Frame()
 	after, _ := a.list.Visible()
-	if a.termOpen || a.composer.Get() != "unfinished reply" || before != after {
-		t.Fatalf("Chat state reset on return: term=%v draft=%q rows=%d/%d", a.termOpen, a.composer.Get(), before, after)
+	if a.termOpen.Get() || a.composer.Get() != "unfinished reply" || before != after {
+		t.Fatalf("Chat state reset on return: term=%v draft=%q rows=%d/%d", a.termOpen.Get(), a.composer.Get(), before, after)
 	}
 	click(S("composer.label"))
 	tt.Command("undo")
@@ -178,16 +178,16 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	}
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyH)
 	tt.Frame()
-	if a.inventory != inventoryHistory {
-		t.Fatalf("one cycle from herdr landed on inventory %d, want History", a.inventory)
+	if a.inventory.Get() != inventoryHistory {
+		t.Fatalf("one cycle from herdr landed on inventory %d, want History", a.inventory.Get())
 	}
 	if a.sidebarNav.query != "" {
 		t.Fatalf("History inherited another mode's query %q", a.sidebarNav.query)
 	}
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyH)
 	tt.Frame()
-	if a.inventory != inventoryHermes || a.sidebarNav.query != "upload" {
-		t.Fatalf("switching modes lost Hermes filters: inventory=%d query=%q", a.inventory, a.sidebarNav.query)
+	if a.inventory.Get() != inventoryHermes || a.sidebarNav.query != "upload" {
+		t.Fatalf("switching modes lost Hermes filters: inventory=%d query=%q", a.inventory.Get(), a.sidebarNav.query)
 	}
 	other := core.Source{ID: "other-herdr", Kind: core.KindHerdrTUI, Name: "Other herdr", Remote: true}
 	a.client.Add(t.Context(), other, func(core.Source) (adapter.Adapter, error) {
@@ -243,7 +243,7 @@ func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
 	for _, pane := range []string{"w1:p2", "w1:p1"} {
 		a.open(core.SessionKey{Source: "herdr", ID: pane})
 		waitLoad(t, a)
-		if a.termOpen {
+		if a.termOpen.Get() {
 			waitTerminal(t, a)
 		}
 		tt.Frame()
@@ -264,7 +264,7 @@ func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.hasSel.Get() || a.termOpen || a.inventory != inventoryHerdr {
+	if a.hasSel.Get() || a.termOpen.Get() || a.inventory.Get() != inventoryHerdr {
 		t.Fatal("Escape did not return to herdr sidebar")
 	}
 }

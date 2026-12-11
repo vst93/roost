@@ -29,12 +29,11 @@ type settingsKey struct {
 // navKey is what a rebuild of the whole page depends on: which screen, which
 // session is read, whether a terminal shows, and the window's room.
 type navKey struct {
-	Screen   Screen
-	Sel      core.SessionKey
-	HasSel   bool
-	TermOpen bool
-	Width    int
-	Height   int
+	Screen Screen
+	Sel    core.SessionKey
+	HasSel bool
+	Width  int
+	Height int
 }
 
 func (a *App) View() {
@@ -53,14 +52,17 @@ func (a *App) View() {
 	// ui.Current has no window.
 	size := c.Size()
 	ui.DynamicOn(func() navKey {
+		// The key is re-evaluated on every revision: a plain switch such as
+		// termOpen decides the layout, and remakes the page only when the key
+		// itself changes.
+		a.rev.Get()
 		sz := size.Get()
 		return navKey{
-			Screen:   a.screen.Get(),
-			Sel:      a.selected.Get(),
-			HasSel:   a.hasSel.Get(),
-			TermOpen: a.termOpen,
-			Width:    int(sz.Width),
-			Height:   int(sz.Height),
+			Screen: a.screen.Get(),
+			Sel:    a.selected.Get(),
+			HasSel: a.hasSel.Get(),
+			Width:  int(sz.Width),
+			Height: int(sz.Height),
 		}
 	}, func(k navKey) {
 		if a.screen.Peek() == ScreenSettings {
@@ -73,11 +75,7 @@ func (a *App) View() {
 			}, func(settingsKey) {
 				a.settingsView()
 			})
-			a.paletteView()
-			a.localRecoveryView()
-			a.draftsView()
-			a.queuesView()
-			a.shortcutHelpView()
+			a.overlays()
 			return
 		}
 		if wide() {
@@ -85,6 +83,16 @@ func (a *App) View() {
 		} else {
 			a.narrowView()
 		}
+		a.overlays()
+	})
+}
+
+// overlays draws every dialog over the page. They open and close by state
+// that handlers set, so the layer is remade as the revision moves, and a
+// dialog that opens late still appears.
+func (a *App) overlays() {
+	ui.Dynamic(func() {
+		a.rev.Get()
 		a.paletteView()
 		a.newChatView()
 		a.queueDetailView()
@@ -96,6 +104,7 @@ func (a *App) View() {
 		a.shortcutHelpView()
 	})
 }
+
 func (a *App) overlaySurface(panel ui.Element) ui.Element {
 	c := ui.Current()
 	if w, _ := windowSize(c); w > 0 {
@@ -172,7 +181,7 @@ func (a *App) narrowView() {
 	bar := c.TitleBar().Peek()
 	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Grow(1)).Children(func() {
-			if !a.hasSel.Peek() && !a.termOpen {
+			if !a.hasSel.Peek() && !a.termOpen.Peek() {
 				a.sidebar(bar)
 				return
 			}
@@ -187,7 +196,7 @@ func (a *App) narrowView() {
 	}
 }
 func (a *App) swipeBack(pane ui.Element) {
-	if !a.hasSel.Peek() && !a.termOpen {
+	if !a.hasSel.Peek() && !a.termOpen.Peek() {
 		a.swipe = swipeState{}
 		return
 	}
@@ -359,7 +368,7 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this handler changes a.following, a.turnJump, a.turnGlide, a.transcriptScroll, a.list.FollowEnd, a.composerFocus, a.bodyFocus, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		// TODO(mygo 1.0): this handler changes a.following, a.turnJump, a.turnGlide, a.transcriptScroll, a.list.FollowEnd, a.composerFocus.Get(), a.bodyFocus, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		// Cancel any in-progress turn scroll before restoring follow mode.
 		// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
@@ -1057,11 +1066,11 @@ func (a *App) tabBar() {
 			a.showSessionList()
 		})
 		label, glyph := S("tab.chat"), "chat"
-		if a.originalTerminalVisible() || a.inventory == inventoryHerdr && !a.hasSel.Peek() {
+		if a.originalTerminalVisible() || a.inventory.Peek() == inventoryHerdr && !a.hasSel.Peek() {
 			label, glyph = S("tab.terminal"), "terminal"
 		}
 		tab(glyph, label, a.hasSel.Peek(), func() {
-			if !a.hasSel.Get() && !a.termOpen {
+			if !a.hasSel.Get() && !a.termOpen.Get() {
 				a.selectFirst()
 			}
 		})
@@ -1076,13 +1085,18 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 		a.rev.Get()
 		a.header(bar, turns)
 	})
-	terminal := a.termOpen && a.term != nil
-	ui.Column().Key("chat-pane-body").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Hidden(terminal || a.terminalOnly()).Children(func() {
+	// The terminal opens over the conversation by binding, not by remaking
+	// the page: the editor keeps its buffer and its undo history across the
+	// switch, as it did in 0.11.
+	terminalNow := func() bool { return a.termOpen.Get() && a.term != nil }
+	ui.Column().Key("chat-pane-body").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Hidden(func() bool {
+		return terminalNow() || a.terminalOnly()
+	}).Children(func() {
 		if !a.terminalOnly() {
 			a.conversationBody(bar, turns)
 		}
 	})
-	if terminal {
+	ui.Show(terminalNow, func() {
 		inset := a.headerTop(bar)
 		if a.hasSel.Peek() {
 			inset += (ToolbarHeight+a.headerSurfaceHeight())/2 + Space12
@@ -1090,12 +1104,15 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 		ui.Column().Key("terminal-pane-body").Style(style.Position(style.Absolute), style.Top(inset), style.Left(0), style.Right(0), style.Bottom(0)).Children(func() {
 			a.terminalView()
 		})
-	}
-	bottom := Space8
-	if a.hasSel.Peek() && !terminal && !a.terminalOnly() {
-		bottom += a.composerOverlayHeight.Peek()
-	}
-	a.toastLayer(bottom)
+	})
+	// Toasts sit above the composer when it is showing, and above the
+	// terminal when it is not.
+	a.toastLayer(func() float32 {
+		if !a.hasSel.Get() || terminalNow() || a.terminalOnly() {
+			return Space8
+		}
+		return Space8 + a.composerOverlayHeight.Get()
+	})
 }
 func (a *App) conversationBody(bar ui.TitleBar, turns []conversationTurn) {
 	c := ui.Current()
@@ -1114,9 +1131,9 @@ func (a *App) conversationBody(bar ui.TitleBar, turns []conversationTurn) {
 	if listInset > 0 {
 		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(listInset), style.ZIndex(1), ui.GradientFill(ui.LinearGradient{From: a.pal.conversationCanvas().Alpha(.32), To: a.pal.conversationCanvas().Alpha(0), Angle: 180})).IgnoreInput(true)
 	}
-	if a.searching {
+	ui.Show(func() bool { return a.searching.Get() }, func() {
 		a.searchOverlay(bar)
-	}
+	})
 }
 func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 	c := ui.Current()
@@ -1150,21 +1167,28 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 			return
 		}
 		ui.Column().Key("composer-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Padding(0, 0, Space12, 0), style.ZIndex(1)).PassThrough(true).Children(func() {
-			ui.Dynamic(func() {
-				a.rev.Get()
+			// The composer is built once per session: what it shows follows
+			// signals of its own, so a keystroke runs the editor's binding and
+			// nothing else. The chip is the column's first row: the layout
+			// keeps it above the queue and the editor by construction.
+			ui.DynamicOn(func() core.SessionKey { return a.selected.Peek() }, func(core.SessionKey) {
+				ui.Show(func() bool { return a.latestVisible() }, func() {
+					ui.Row().Key("latest-overlay").Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(0, 0, Space8, 0)).PassThrough(true).Children(func() {
+						a.latestButton()
+					})
+				})
 				a.composerView()
 			})
 		}).DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
-			if h := bounds.H; h != a.composerOverlayHeight.Peek() {
-				ui.Current().Post(func() { a.composerOverlayHeight.Set(h) })
+			// The transcript's end padding clears the glass alone: the chip
+			// floats over the reading area and does not hold it up.
+			glass := bounds
+			if a.latestVisible() {
+				glass.H = max(0, glass.H-52)
 			}
-		})
-		ui.Show(func() bool { return a.latestVisible() }, func() {
-			ui.Row().Key("latest-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Justify(style.Center), style.ZIndex(2), style.Bottom(func() style.Length {
-				return style.Px(a.composerOverlayHeight.Get() + Space12)
-			})).PassThrough(true).Children(func() {
-				a.latestButton()
-			})
+			if glass.H != a.composerOverlayHeight.Peek() {
+				ui.Current().Post(func() { a.composerOverlayHeight.Set(glass.H) })
+			}
 		})
 
 	})
@@ -1208,7 +1232,7 @@ func (a *App) latestButton() {
 		}
 		if b.FocusVisible() {
 			if a.capsOf(a.selected.Get()).Has(core.CapSend) || !a.connected(a.selected.Get()) {
-				a.composerFocus = true
+				a.composerFocus.Set(true)
 			} else {
 				a.bodyFocus = true
 			}
@@ -1242,12 +1266,12 @@ func (a *App) sidebar(bar ui.TitleBar) {
 			search.OnClick(func() {
 				a.openPalette()
 			})
-			if a.inventory == inventoryHermes && len(a.client.Creatable()) > 0 {
+			if a.inventory.Peek() == inventoryHermes && len(a.client.Creatable()) > 0 {
 				bareIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
 					a.openNewChat()
 				})
 			}
-			if a.inventory == inventoryHerdr {
+			if a.inventory.Peek() == inventoryHerdr {
 				from := a.newTerminalTarget()
 				if a.workspaceCreator(from.Source) != nil {
 					bareIconSquare("plus", S("workspace.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
@@ -1269,7 +1293,12 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		if !wide() {
 			a.localStorageBanner()
 		}
-		a.sidebarControls()
+		// The heading reads the connections and the filters, which change as
+		// sources come and go: rebuild it with them, not once with the pane.
+		ui.Dynamic(func() {
+			a.rev.Get()
+			a.sidebarControls()
+		})
 		items := a.sidebarItems()
 		a.sessionInventory(items)
 		a.sidebarFooter()
@@ -1319,7 +1348,7 @@ func (a *App) sidebarItems() []sidebarItem {
 	return items
 }
 func (a *App) inventoryItems(groups []view.Group) []sidebarItem {
-	switch a.inventory {
+	switch a.inventory.Get() {
 	case inventoryHerdr:
 		return a.herdrItems(a.orderedRows(groups))
 	case inventoryHistory:
@@ -1425,7 +1454,7 @@ func sidebarItemKey(it sidebarItem) string {
 	}
 	return "row"
 }
-func (a *App) sidebarRow(it sidebarItem, index int, items []sidebarItem, selectedBounds *ui.Rect) {
+func (a *App) sidebarRow(it sidebarItem, index int, selectedBounds *ui.Rect) {
 	if it.notice {
 		ui.Row().Style(style.Padding(0, Space16, Space4, Space16)).Children(func() {
 			ui.Text(S("sidebar.currentFiltered")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
@@ -1462,7 +1491,7 @@ func (a *App) sidebarRow(it sidebarItem, index int, items []sidebarItem, selecte
 		})
 		return
 	}
-	a.sessionRow(it.row, sidebarSessionRows(items), selectedBounds)
+	a.sessionRow(it.row, selectedBounds)
 }
 func sidebarSessionRows(items []sidebarItem) []view.Row {
 	out := make([]view.Row, 0, len(items))
@@ -1542,7 +1571,7 @@ func sidebarRowLabel(row view.Row, source string) string {
 	}
 	return label + " · " + string(row.Session.Source) + " / " + row.Session.ID
 }
-func (a *App) sessionRow(row view.Row, siblings []view.Row, selectedBounds *ui.Rect) {
+func (a *App) sessionRow(row view.Row, selectedBounds *ui.Rect) {
 	s := row.Session
 	sel := a.hasSel.Peek() && a.selected.Peek() == s.Key()
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
@@ -1555,7 +1584,7 @@ func (a *App) sessionRow(row view.Row, siblings []view.Row, selectedBounds *ui.R
 			})
 		}
 		e.Group().Children(func() {
-			if a.inventory == inventoryHerdr {
+			if a.inventory.Peek() == inventoryHerdr {
 				a.herdrRow(s, row, sel)
 				return
 			}
@@ -1566,7 +1595,7 @@ func (a *App) sessionRow(row view.Row, siblings []view.Row, selectedBounds *ui.R
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 				a.sessionSourceTag(s.Source)
 				name := s.Agent
-				if a.inventory == inventoryHistory {
+				if a.inventory.Peek() == inventoryHistory {
 					name = historyToolName(a.sourceOf(s.Source).Kind)
 				}
 				if name != "" {
@@ -1574,12 +1603,12 @@ func (a *App) sessionRow(row view.Row, siblings []view.Row, selectedBounds *ui.R
 						ui.Row().Style(style.NoShrink(true)).Label(name).Tooltip(name).Children(func() {
 							agentMark(name, 12)
 						})
-					} else if a.inventory == inventoryHistory {
+					} else if a.inventory.Peek() == inventoryHistory {
 						ui.Text(name).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.NoShrink(true))
 					}
 				}
 				meta := view.Ago(s.Updated, time.Now())
-				if a.inventory == inventoryHerdr {
+				if a.inventory.Peek() == inventoryHerdr {
 					meta = s.TabLabel
 					if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" {
 						if meta != "" {
@@ -1632,8 +1661,13 @@ func (a *App) sessionRow(row view.Row, siblings []view.Row, selectedBounds *ui.R
 				a.closeButton(s)
 			})
 		})
-		if index, ok := rowIndex(siblings, s.Key()); ok && a.reorderable() {
-			a.reorderRow(e, s, siblings, index)
+		if a.reorderable() {
+			// The drag moves a pane among the rows the list shows, read once
+			// as the row is built.
+			siblings := sidebarSessionRows(ui.Untrack(a.sidebarFeed.Get))
+			if index, ok := rowIndex(siblings, s.Key()); ok {
+				a.reorderRow(e, s, siblings, index)
+			}
 		}
 		e.OnClick(func() {
 			a.open(s.Key())
@@ -1787,7 +1821,7 @@ func (a *App) sidebarFooter() {
 	})
 }
 func (a *App) demoNotice() {
-	if a.inventory != inventoryHermes || !a.isDemo() || len(a.client.Sessions()) == 0 {
+	if a.inventory.Peek() != inventoryHermes || !a.isDemo() || len(a.client.Sessions()) == 0 {
 		return
 	}
 	ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(0.34)), style.Padding(Space4, Space8)).Children(func() {
@@ -1882,7 +1916,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 		ui.Spacer().PassThrough(true)
 		if ok {
 			caps := a.capsOf(a.selected.Peek())
-			if a.termOpen {
+			if a.termOpen.Peek() {
 				a.terminalHeaderActions()
 				a.headerPaneSelector()
 				return
@@ -1903,7 +1937,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 						a.palette.focusReturn = false
 					}
 					searchBtn.OnClick(func() {
-						if a.searching {
+						if a.searching.Get() {
 							a.closeFind()
 						} else {
 							a.openFind()
@@ -2085,6 +2119,8 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 	return core.Source{ID: id, Name: string(id)}
 }
 func (a *App) transcriptRows() (rows []core.Event, live int) {
+	// Read as a binding: the list's feed is a memo over these signals, and a
+	// Peek here would freeze the list at its first value.
 	rows = a.transcript.Get()
 	live = -1
 	if sent := a.sent[a.selected.Get()]; sent != nil && a.hasSel.Get() {
@@ -2133,17 +2169,19 @@ func (a *App) transcriptItems() []transcriptItem {
 func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 	a.md.WrapCode = !wide()
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.Watch(func() bool { return a.searching }, func(v, _ bool) {
+		// The find bar's close hands the keyboard back on the frame after it
+		// goes: a watch on the flag that shows it, not a read in the body.
+		ui.Watch(func() bool { return a.searching.Get() }, func(v, prev bool) {
 			if v {
 				a.findWasOpen = true
 				return
 			}
-			if a.findWasOpen {
+			if prev && a.findWasOpen {
 				a.findWasOpen = false
-				if a.hasSel.Get() && a.capsOf(a.selected.Get()).Has(core.CapSend) {
-					a.composerFocus = true
+				if a.hasSel.Peek() && a.capsOf(a.selected.Peek()).Has(core.CapSend) {
+					a.composerFocus.Set(true)
 				} else {
-					a.bodyFocus = a.hasSel.Get()
+					a.bodyFocus = a.hasSel.Peek()
 				}
 			}
 		})
@@ -2168,7 +2206,7 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 						row.Style(style.Background(tint), style.Radius(RadiusCard), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}))
 					}
 					row.Children(func() {
-						if a.searching && a.findID != "" && it.ev.ID == a.findID {
+						if a.searching.Peek() && a.findID != "" && it.ev.ID == a.findID {
 							label := S("search.current")
 							if a.findIndex < 0 {
 								label = S("search.resultMarker")
@@ -2197,29 +2235,40 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 			})
 		})
 		a.list = transcript
-		// Reading history keeps its place as rows come in below, as it did
-		// before 1.0: the offset is held while the list is not following.
-		transcript.KeepOffset(func() bool { return !a.following.Get() })
-		if a.following.Peek() {
-			transcript.FollowEnd()
-			transcript.FollowAnimation(ui.Smooth)
-		}
+		// The app owns following: the list is told to show its end while the
+		// person is there, and to hold its place while they are not. A list
+		// that follows by itself counts its bottom inset as the end, so a
+		// view inside that inset would never stop following.
+		// Opening a conversation shows its end; a saved reading position
+		// moves it back there once the rows hold it.
+		transcript.ScrollToEnd()
+		ui.Watch(func() int { return len(a.transcriptFeed.Get()) }, func(_, _ int) {
+			if a.following.Peek() {
+				transcript.ScrollToEnd()
+			} else {
+				transcript.HoldPlace()
+			}
+		})
 		transcript.Key("transcript").Style(style.Grow(1),
 			style.Padding(func() style.Edges {
 				return style.Edges{Top: Space16 + listInset, Right: transcriptPad, Bottom: Space16 + a.composerOverlayHeight.Get(), Left: transcriptPad}
 			}), style.Gap(0), style.Justify(style.Start))
 		transcript.TrackScroll(a.transcriptScroll)
+		// Reading history keeps the row at the top of the view where it is
+		// as the rows around it are measured and grow; following the end
+		// holds nothing.
+		transcript.HoldRow(func() (int, float32, bool) {
+			if a.following.Peek() {
+				return 0, 0, false
+			}
+			first, _ := transcript.Visible()
+			return first, 0, true
+		})
 		if a.hasPendingScroll {
 			a.hasPendingScroll = false
 			transcript.HoldPlace()
 			transcript.ScrollTo(a.pendingScroll, style.Start)
 		}
-		ui.Watch(func() [2]float32 {
-			return [2]float32{a.transcriptScroll.Y(), a.transcriptScroll.MaxY()}
-		}, func(_, _ [2]float32) {
-			a.syncTranscriptFollowState()
-			a.maybeLoadOlderTranscript()
-		})
 		if trackTurn {
 			transcript.Draw(func(_ *ui.Painter, r ui.Rect) {
 				readingTop, rowAtTop = r.Y+Space16+listInset+1, 0
@@ -2247,6 +2296,23 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 				a.bodyFocused = true
 			}
 		}
+		// What the offset means: the restore aim, following, and loading an
+		// earlier page.
+		ui.Watch(func() int { return len(a.transcript.Get()) }, func(_, _ int) {
+			a.restorePendingReading(a.selected.Peek())
+		})
+		ui.Watch(func() [2]float32 {
+			return [2]float32{a.transcriptScroll.Y(), a.transcriptScroll.MaxY()}
+		}, func(n, o [2]float32) {
+			// Rows measured under a reader move the offset by a few points
+			// without moving what they read. That is not a scroll.
+			if !a.following.Peek() && o[1] != n[1] && n[0] > o[0] && n[0]-o[0] <= 8 {
+				a.transcriptScroll.ScrollTo(0, o[0])
+			}
+			a.settleReadingRow()
+			a.syncTranscriptFollowState()
+			a.maybeLoadOlderTranscript()
+		})
 	})
 }
 
@@ -2323,12 +2389,19 @@ func (a *App) syncTranscriptFollowState() {
 	if a.list == nil {
 		return
 	}
-	// The list follows its end by itself, stopping when the user scrolls away
-	// and resuming at the end; the app's flag mirrors that for reading
-	// positions and for the jump-to-latest chip.
-	atEnd := a.list.AtEnd() || a.transcriptScroll.MaxY()-a.transcriptScroll.Y() <= FollowSlack
+	if a.transcriptScroll.MaxY() <= Space32 {
+		// Nothing to scroll: there is no position to keep or to return to.
+		return
+	}
+	maxY, y := a.transcriptScroll.MaxY(), a.transcriptScroll.Y()
+	atEnd := maxY-y <= FollowSlack
 	if atEnd != a.following.Get() {
 		a.following.Set(atEnd)
+	}
+	// Being within the slack counts as being at the end: show it, so the
+	// last few points of inset do not leave the view short of its end.
+	if atEnd && maxY-y > 0 {
+		a.list.ScrollToEnd()
 	}
 }
 
@@ -2765,7 +2838,7 @@ func (a *App) turnRunning() bool {
 	s, ok := a.session()
 	return ok && s.Status == core.StatusWorking
 }
-func (a *App) toastLayer(bottom float32) {
+func (a *App) toastLayer(bottom func() float32) {
 	c := ui.Current()
 	ts := a.liveToasts()
 	if len(ts) == 0 {

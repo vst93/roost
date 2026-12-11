@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -128,10 +129,46 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 				}
 			})
 
+			// Drag: a press on a segment and a move across the track previews
+			// the lens under the pointer, and the release commits the option
+			// it ends on. The pressed segment keeps the pointer's moves, so
+			// they arrive wherever it goes.
+			drag := newLocal(func() lensDrag { return lensDrag{segment: -1} })
 			track.Children(func() {
 				for j, option := range row.options {
 					chosen := j == selected
 					seg := parts.Segment().Label(option.label).Group()
+					j := j
+					seg.OnPointer(func(ev ui.PointerEvent) {
+						b := track.Bounds()
+						switch ev.Kind {
+						case ui.PointerPress:
+							drag.segment = j
+							drag.active = true
+							phase.Set(lensTravel)
+							position.Jump(lensPointerPosition(ev.Window.X-b.X, b.W, len(row.options)))
+							glass.Set(1)
+							track.Repaint()
+						case ui.PointerMove:
+							if !drag.active || drag.segment != j {
+								return
+							}
+							position.Jump(lensPointerPosition(ev.Window.X-b.X, b.W, len(row.options)))
+							glass.Set(1)
+							track.Repaint()
+						case ui.PointerRelease, ui.PointerCancel:
+							if !drag.active || drag.segment != j {
+								return
+							}
+							drag.active = false
+							picked := int(math.Round(float64(position.Peek())))
+							if ev.Kind == ui.PointerCancel {
+								return
+							}
+							drag.segment = -1
+							sig.Set(min(max(picked, 0), len(row.options)-1))
+						}
+					})
 					seg.Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.NoShrink(true), s.MinHeight(a.actionSize()),
 						s.Radius(RadiusPill), s.Padding(0, Space4), s.Background(s.Transparent))
 					if !chosen {

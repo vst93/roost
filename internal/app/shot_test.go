@@ -166,7 +166,7 @@ func TestShots(t *testing.T) {
 			a.transcriptMore.Set(false)
 			a.loading.Set(false)
 			a.transcript.Set([]core.Event{{ID: "find-user", Kind: core.EventMessage, Role: core.RoleUser, Text: "Find needle in the report."}, {ID: "find-assistant", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "# Findings\n\nThe **needle** remains visible in the report."}})
-			a.searching = true
+			a.searching.Set(true)
 			a.query.Set("needle")
 			a.reindexFind()
 			a.stepFind(1)

@@ -84,7 +84,7 @@ func (a *App) inventoryRooms() []core.Room {
 	rooms := a.client.Rooms()
 	out := make([]core.Room, 0, len(rooms))
 	for _, r := range rooms {
-		if inventoryOf(a.sourceOf(r.Source).Kind) == a.inventory {
+		if inventoryOf(a.sourceOf(r.Source).Kind) == a.inventory.Get() {
 			out = append(out, r)
 		}
 	}

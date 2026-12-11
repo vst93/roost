@@ -29,7 +29,7 @@ func (a *App) composerRingShown(editor *ui.TextAreaElement) bool {
 }
 func (a *App) composerView() {
 	c := ui.Current()
-	k := a.selected.Get()
+	k := a.selected.Peek()
 	if _, isRoom := core.RoomIDOf(k); isRoom {
 		return
 	}
@@ -287,7 +287,7 @@ func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 	in.Label(S("composer.label")).Description(composerKeys())
 	in.OnChange(a.saveDraft)
 	in.OnTextKey(func(key ui.TextKey) bool {
-		if key.Key == ui.KeyUp && key.Mods == 0 && a.composer.Get() == "" && a.hasSel.Get() && a.selected.Get() == k && !a.termOpen && a.capsOf(k).Has(core.CapSend) {
+		if key.Key == ui.KeyUp && key.Mods == 0 && a.composer.Get() == "" && a.hasSel.Get() && a.selected.Get() == k && !a.termOpen.Get() && a.capsOf(k).Has(core.CapSend) {
 			if text := a.previousPrompt(k); text != "" {
 				key.SetText(text)
 				a.saveDraft()
@@ -304,10 +304,19 @@ func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 		}
 		return true
 	})
-	if a.composerFocus {
-		in.Focus()
-		a.composerFocus = false
+	// A focus asked for by a handler runs once, as the request lands: the
+	// composer is not rebuilt for it, so a watch on the request hands the
+	// keyboard back.
+	if a.composerFocus.Peek() {
+		// Consumed by the watch below, which runs in the same frame.
+		in.AutoFocus()
 	}
+	ui.Watch(func() bool { return a.composerFocus.Get() }, func(v, _ bool) {
+		if v {
+			a.composerFocus.Set(false)
+			in.Focus()
+		}
+	})
 	in.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if a.composerRingShown(in) {
 			p.FocusRing(r, 8)

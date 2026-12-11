@@ -162,7 +162,7 @@ func sidebarPreferenceKey(kind inventoryKind) string {
 	}
 }
 func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
-	return store.SidebarPreferences{Source: n.source.Get(), Query: n.query, Filter: n.filter, Drafts: n.drafts.Get(), Pinned: n.pinned.Get(), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
+	return store.SidebarPreferences{Source: n.source.Peek(), Query: n.query, Filter: n.filter, Drafts: n.drafts.Peek(), Pinned: n.pinned.Peek(), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
 }
 func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
 	return sidebarState{source: ui.NewSignal(p.Source), query: p.Query, filter: p.Filter, drafts: ui.NewSignal(p.Drafts), pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location, paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin}
@@ -175,13 +175,13 @@ func (a *App) restoreSidebarPreferences() {
 	for kind := inventoryKind(0); kind < inventoryCount; kind++ {
 		a.inventoryFilters[kind] = sidebarStateFromPreferences(saved[sidebarPreferenceKey(kind)])
 	}
-	a.sidebarNav = a.inventoryFilters[a.inventory]
+	a.sidebarNav = a.inventoryFilters[a.inventory.Get()]
 }
 func (a *App) saveSidebarPreferences(sourceChanged bool) {
 	if a.settings == nil {
 		return
 	}
-	key := sidebarPreferenceKey(a.inventory)
+	key := sidebarPreferenceKey(a.inventory.Get())
 	previous := a.settings.Get().Sidebar[key]
 	prefs := sidebarPreferencesOf(a.sidebarNav)
 	if !sourceChanged {
@@ -211,7 +211,7 @@ func (a *App) orderedRows(groups []view.Group) []view.Row {
 	for _, group := range groups {
 		rows = append(rows, group.Rows...)
 	}
-	if a.inventory == inventoryHerdr {
+	if a.inventory.Get() == inventoryHerdr {
 		return rows
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -266,7 +266,7 @@ func (a *App) nextNeeds() {
 		return
 	}
 	a.resetSidebarFilters()
-	if a.inventory == inventoryHerdr {
+	if a.inventory.Get() == inventoryHerdr {
 		if pane, ok := a.session(); ok {
 			delete(a.collapsedWorkspaces, workspaceKey{source: pane.Source, id: pane.Workspace})
 		}
@@ -346,7 +346,7 @@ func (a *App) sourceScope(conns []*client.Conn) {
 					ui.Text(name).Style(style.FontSize(12), style.TextColor(a.pal.Text), style.MaxLines(1))
 				})
 			}
-			if a.inventory != inventoryHerdr {
+			if a.inventory.Peek() != inventoryHerdr {
 				option("", S("sidebar.allSources"))
 			}
 			settings := a.settings.Get()
@@ -381,7 +381,7 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 		w = a.sidebarWidth
 	}
 	n := &a.sidebarNav
-	kind := a.inventory
+	kind := a.inventory.Peek()
 	surface := sidebarSurfaceFor(kind, n)
 	before := sidebarPreferencesOf(*n)
 	triggerBottom := trigger.Bounds().Y + trigger.Bounds().H
@@ -505,7 +505,7 @@ func (a *App) togglePinned(k core.SessionKey) {
 	a.refresh()
 }
 func (a *App) inventoryTitle() string {
-	switch a.inventory {
+	switch a.inventory.Peek() {
 	case inventoryHerdr:
 		return S("sidebar.panes")
 	case inventoryHistory:

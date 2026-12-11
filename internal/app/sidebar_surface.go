@@ -272,11 +272,11 @@ func surfaceDefaults(kind inventoryKind) map[string]int {
 // a previous Hermes session must not make the History list claim it is filtered.
 func (a *App) sidebarFiltersActive() bool {
 	n := a.sidebarNav
-	kind := a.inventory
+	kind := a.inventory.Get()
 	if strings.TrimSpace(n.query) != "" {
 		return true
 	}
-	if kind != inventoryHerdr && n.source.Get() != "" {
+	if kind != inventoryHerdr && n.source.Peek() != "" {
 		return true
 	}
 	surface := sidebarSurfaceFor(kind, &n)
@@ -293,7 +293,7 @@ func (a *App) sidebarFiltersActive() bool {
 		}
 	}
 	for _, toggle := range surface.toggles() {
-		if toggle.flag.Get() {
+		if toggle.flag.Peek() {
 			return true
 		}
 	}
@@ -304,7 +304,7 @@ func (a *App) sidebarFiltersActive() bool {
 // selection, the draft, the reading position and the other inventories' saved
 // choices all stay as they were.
 func (a *App) resetSidebarFilters() {
-	kind := a.inventory
+	kind := a.inventory.Get()
 	n := &a.sidebarNav
 	// A source scope belongs to the inventory that can show more than one.
 	if kind != inventoryHerdr {
@@ -334,7 +334,7 @@ func (a *App) resetSidebarFilters() {
 
 // filterSidebarGroups applies this inventory's conditions to its rows.
 func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
-	kind := a.inventory
+	kind := a.inventory.Get()
 	n := a.sidebarNav
 	settings := a.settings.Get()
 	query := strings.ToLower(strings.TrimSpace(n.query))
@@ -359,13 +359,13 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 					continue
 				}
 			} else {
-				if n.pinned.Get() && !row.Pinned {
+				if n.pinned.Peek() && !row.Pinned {
 					continue
 				}
-				if n.drafts.Get() && !row.Draft {
+				if n.drafts.Peek() && !row.Draft {
 					continue
 				}
-				if n.source.Get() != "" && s.Source != n.source.Get() {
+				if n.source.Peek() != "" && s.Source != n.source.Peek() {
 					continue
 				}
 			}

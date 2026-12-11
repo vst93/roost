@@ -135,6 +135,7 @@ func (a *App) inspectDraft(d localDraft) {
 		return
 	}
 	a.drafts.detail = &draftSnapshot{draft: d, stored: a.local.Get(d.key).Draft}
+	a.refresh()
 }
 func (a *App) draftCurrent(d *draftSnapshot) bool {
 	if a.draftText(d.draft.key) != d.draft.text || a.local.Get(d.draft.key).Draft != d.stored {
@@ -190,9 +191,9 @@ func (a *App) openDraftConversation(d *draftSnapshot) {
 		if a.term != nil && a.term.original {
 			a.closeTerminal()
 		}
-		a.termOpen = false
+		a.termOpen.Set(false)
 		a.closeDrafts()
-		a.composerFocus = true
+		a.composerFocus.Set(true)
 	}
 }
 func localSessionLabel(k core.SessionKey) string {
@@ -210,82 +211,97 @@ func (a *App) draftsView() {
 		var panel ui.Element
 		back.Children(func() {
 			panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(640), w-32)), s.Height(min(float32(660), h-32)), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("drafts.title")).Children(func() {
-				all := a.localDrafts("")
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
-					title := S("drafts.title")
-					if d.detail == nil {
-						title = fmt.Sprintf(S("drafts.count"), len(all))
-						if a.local.Err() != nil {
-							title = S("drafts.currentOnly")
-						}
-					}
-					ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
-					if d.detail != nil {
-						a.button(S("drafts.back")).OnClick(func() {
-							d.detail = nil
-						})
-					}
-					a.button(S("settings.done")).OnClick(func() {
-						a.closeDrafts()
-					})
-				})
-				if a.local.Err() != nil {
+				// What the dialog shows is made again as its state moves. The
+				// filter field sits between the two halves so that typing
+				// changes the list without remaking the field and its undo
+				// history.
+				ui.Dynamic(func() {
+					a.rev.Get()
+					_ = d.query.Get()
+					all := a.localDrafts("")
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
-						ui.Text(S("drafts.unavailableStore")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked), s.Grow(1))
-						a.button(S("local.review")).OnClick(func() {
-							a.closeDrafts()
-							a.openLocalRecovery()
-						})
-					})
-				}
-				if detail := d.detail; detail != nil {
-					a.draftDetailView(detail)
-					return
-				}
-				a.panelSearch(ui.Row().Key("draft-filter").Style(s.NoShrink(true)), d.query, S("drafts.filter"), S("drafts.filter")).AutoFocus()
-				ui.Text(S("drafts.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
-				items := a.filterLocalDrafts(all, d.query.Peek())
-				summary := fmt.Sprintf(S("drafts.matches"), len(items), len(all))
-				if a.local.Err() != nil {
-					summary = ""
-				}
-				a.localInventoryFilter(d.query, summary, func() {
-					items = all
-				})
-				ui.ScrollView().Key("draft-list").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-						if len(items) == 0 {
-							empty := S("drafts.empty")
-							if len(all) == 0 {
-								empty = S("drafts.none")
-							}
+						title := S("drafts.title")
+						if d.detail == nil {
+							title = fmt.Sprintf(S("drafts.count"), len(all))
 							if a.local.Err() != nil {
-								empty = S("drafts.noMemory")
+								title = S("drafts.currentOnly")
 							}
-							ui.Text(empty).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 						}
-						for _, draft := range items {
-							ui.Column().Key(draft.key).Style(s.Padding(Space12), s.Gap(Space8)).Children(func() {
-								ui.Text(draft.title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1))
-								ui.Text(localSessionLabel(draft.key)+" · "+a.sourceName(draft.key.Source)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
-								status := S("drafts.saved")
-								if !draft.listed {
-									status = S("drafts.unlisted")
-								}
-								if !draft.saved {
-									status = S("drafts.memory")
-								}
-								ui.Text(status).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
-								text := oneLine(draft.text, 180)
-								if text == "" {
-									text = S("drafts.whitespace")
-								}
-								ui.Text(text).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
-								a.button(S("drafts.view")).Label(fmt.Sprintf(S("drafts.viewLabel"), localSessionLabel(draft.key))).OnClick(func() {
-									a.inspectDraft(draft)
-								})
+						ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+						if d.detail != nil {
+							a.button(S("drafts.back")).OnClick(func() {
+								d.detail = nil
+								a.refresh()
 							})
 						}
+						a.button(S("settings.done")).OnClick(func() {
+							a.closeDrafts()
+						})
+					})
+					if a.local.Err() != nil {
+						ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+							ui.Text(S("drafts.unavailableStore")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked), s.Grow(1))
+							a.button(S("local.review")).OnClick(func() {
+								a.closeDrafts()
+								a.openLocalRecovery()
+							})
+						})
+					}
+					if detail := d.detail; detail != nil {
+						a.draftDetailView(detail)
+					}
+				})
+				hidden := func() bool { return d.detail != nil || a.local.Err() != nil }
+				a.panelSearch(ui.Row().Key("draft-filter").Style(s.NoShrink(true)).Hidden(hidden), d.query, S("drafts.filter"), S("drafts.filter")).AutoFocus()
+				ui.Text(S("drafts.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4)).Hidden(hidden)
+				ui.Dynamic(func() {
+					a.rev.Get()
+					all := a.localDrafts("")
+					items := a.filterLocalDrafts(all, d.query.Get())
+					summary := fmt.Sprintf(S("drafts.matches"), len(items), len(all))
+					if a.local.Err() != nil {
+						summary = ""
+					}
+					a.localInventoryFilter(d.query, summary, func() {
+						items = all
+					})
+					ui.Show(func() bool { return d.detail == nil }, func() {
+						ui.ScrollView().Key("draft-list").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+							ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+								if len(items) == 0 {
+									empty := S("drafts.empty")
+									if len(all) == 0 {
+										empty = S("drafts.none")
+									}
+									if a.local.Err() != nil {
+										empty = S("drafts.noMemory")
+									}
+									ui.Text(empty).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+								}
+								for _, draft := range items {
+									ui.Column().Key(draft.key).Style(s.Padding(Space12), s.Gap(Space8)).Children(func() {
+										ui.Text(draft.title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1))
+										ui.Text(localSessionLabel(draft.key)+" · "+a.sourceName(draft.key.Source)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+										status := S("drafts.saved")
+										if !draft.listed {
+											status = S("drafts.unlisted")
+										}
+										if !draft.saved {
+											status = S("drafts.memory")
+										}
+										ui.Text(status).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+										text := oneLine(draft.text, 180)
+										if text == "" {
+											text = S("drafts.whitespace")
+										}
+										ui.Text(text).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
+										a.button(S("drafts.view")).Label(fmt.Sprintf(S("drafts.viewLabel"), localSessionLabel(draft.key))).OnClick(func() {
+											a.inspectDraft(draft)
+										})
+									})
+								}
+							})
+						})
 					})
 				})
 			})
@@ -293,6 +309,7 @@ func (a *App) draftsView() {
 		close := func() {
 			if d.detail != nil {
 				d.detail = nil
+				a.refresh()
 			} else {
 				a.closeDrafts()
 			}

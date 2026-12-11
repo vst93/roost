@@ -13,17 +13,17 @@ import (
 )
 
 func (a *App) openFind() {
-	if !a.hasSel.Get() || a.termOpen {
+	if !a.hasSel.Get() || a.termOpen.Get() {
 		return
 	}
-	a.searching = true
+	a.searching.Set(true)
 	a.reindexFind()
 	a.refresh()
 }
 func (a *App) closeFind() {
 	a.findTarget = nil
 	a.findNotice = ""
-	a.searching = false
+	a.searching.Set(false)
 	a.query.Set("")
 	a.findMatches = nil
 	a.findID = ""
@@ -35,8 +35,8 @@ func (a *App) closeFind() {
 func (a *App) reindexFind() {
 	a.findMatches = nil
 	a.findIndex = -1
-	q := strings.TrimSpace(a.query.Get())
-	if !a.findOptions.matchCase.Get() {
+	q := strings.TrimSpace(a.query.Peek())
+	if !a.findOptions.matchCase.Peek() {
 		q = strings.ToLower(q)
 	}
 	if q == "" {
@@ -178,20 +178,28 @@ func (a *App) searchBar() ui.Element {
 				}
 				return false
 			})
+			// The count follows the query and the match index, both of which
+			// change as the person types and steps: a binding, not a read at
+			// the bar's first frame.
 			n := len(a.findMatches)
-			if strings.TrimSpace(a.query.Peek()) != "" {
+			ui.Text(func() string {
+				a.query.Get()
+				count := len(a.findMatches)
+				if strings.TrimSpace(a.query.Peek()) == "" {
+					return ""
+				}
 				label := S("search.none")
-				if n > 0 {
-					label = fmt.Sprintf(S("search.messages"), n)
+				if count > 0 {
+					label = fmt.Sprintf(S("search.messages"), count)
 				}
 				if a.findIndex >= 0 {
-					label = fmt.Sprintf(S("search.count"), a.findIndex+1, n)
+					label = fmt.Sprintf(S("search.count"), a.findIndex+1, count)
 				}
 				if a.findTarget != nil {
 					label = S("search.locating")
 				}
-				ui.Text(label).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
-			}
+				return label
+			}).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 			iconSquare("arrow-up", S("search.previous"), a.tapSize(28)).Disabled(n == 0).OnClick(func() {
 				a.stepFind(-1)
 			})
@@ -219,7 +227,7 @@ type findMarkdownCacheEntry struct {
 
 func (a *App) highlightMarkdown(id, source string) string {
 	query := strings.TrimSpace(a.query.Peek())
-	if !a.searching || query == "" || source == "" {
+	if !a.searching.Peek() || query == "" || source == "" {
 		return source
 	}
 	if a.findMarkdownCache == nil {
@@ -319,7 +327,7 @@ const highlightPad float32 = 2
 
 func (a *App) findSpans(text string) []ui.Span {
 	q := strings.TrimSpace(a.query.Peek())
-	if !a.searching || q == "" || text == "" {
+	if !a.searching.Peek() || q == "" || text == "" {
 		return nil
 	}
 	needle, haystack := []rune(q), []rune(text)
@@ -370,7 +378,7 @@ func (a *App) searchRichText(text string, size float32, color s.Color) bool {
 }
 func (a *App) findRowTint(id string) s.Color {
 	c := ui.Current()
-	if !a.searching || a.findID != id {
+	if !a.searching.Peek() || a.findID != id {
 		return s.Transparent
 	}
 	alpha := float32(.18)
@@ -414,7 +422,7 @@ type resultFind struct {
 
 func (a *App) beginResultFind(k core.SessionKey, query, event string) {
 	a.closeFind()
-	a.searching = true
+	a.searching.Set(true)
 	a.query.Set(query)
 	a.findTarget = &resultFind{key: k, query: query, event: event}
 	a.reindexFind()
@@ -434,7 +442,7 @@ func (a *App) finishResultFind() {
 		return
 	}
 	a.findTarget = nil
-	if !a.searching || !a.hasSel.Get() || a.selected.Get() != t.key || a.query.Get() != t.query {
+	if !a.searching.Get() || !a.hasSel.Get() || a.selected.Get() != t.key || a.query.Get() != t.query {
 		return
 	}
 	if t.event != "" {

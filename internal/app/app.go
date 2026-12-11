@@ -342,6 +342,10 @@ type App struct {
 	theme                      *ui.Theme
 	rev                        *ui.Signal[uint64]
 	pendingScroll              int
+	readingTarget              int
+	readingTries               int
+	pendingScrollID            string
+	hasPendingScrollID         bool
 	hasPendingScroll           bool
 	transcriptFeed             *ui.Memo[[]transcriptItem]
 	sidebarFeed                *ui.Memo[[]sidebarItem]
@@ -360,7 +364,7 @@ type App struct {
 	relayErr                   error
 	discovery                  discoveryState
 	historyInstalled           map[core.SourceKind]bool
-	historyResume              historyResumeState
+	historyResume              *ui.Signal[historyResumeState]
 	settingsSection            settingsSection
 	settingsSources            bool
 	settingsPage               settingsPage
@@ -390,7 +394,7 @@ type App struct {
 	composer                   *ui.Signal[string]
 	creatingTerminal           bool
 	runningCommands            map[core.SessionKey]bool
-	composerFocus              bool
+	composerFocus              *ui.Signal[bool]
 	composerOverlayHeight      *ui.Signal[float32]
 	platform                   string
 	swipe                      swipeState
@@ -399,7 +403,7 @@ type App struct {
 	reorder                    reorderState
 	closingSession             bool
 	splittingPane              bool
-	inventory                  inventoryKind
+	inventory                  *ui.Signal[inventoryKind]
 	inventoryFilters           [inventoryCount]sidebarState
 	collapsedWorkspaces        map[workspaceKey]bool
 	collapsedRooms             bool
@@ -415,7 +419,7 @@ type App struct {
 	replyMarkdown              markdown.Options
 	folded                     map[string]bool
 	contentMode                int
-	searching                  bool
+	searching                  *ui.Signal[bool]
 	query                      *ui.Signal[string]
 	findMatches                []int
 	findIndex                  int
@@ -446,7 +450,7 @@ type App struct {
 	unreadLive                 map[core.SessionKey]bool
 	terminalInputs             map[terminalIdentity]*terminalInputDraft
 	term                       *termPane
-	termOpen                   bool
+	termOpen                   *ui.Signal[bool]
 	palette                    paletteState
 	findWasOpen                bool
 	bodyFocus                  bool
@@ -778,6 +782,11 @@ func (a *App) open(k core.SessionKey) {
 	a.loading.Set(true)
 	a.loadErr.Set(nil)
 	a.restoreOnLoad = returning
+	if !returning {
+		// Opening a conversation shows what it says now: a saved reading
+		// place is where returning to it goes, not where it opens.
+		a.following.Set(true)
+	}
 	if a.terminalOnly() {
 		if a.loadCancel != nil {
 			a.loadCancel()
@@ -823,7 +832,7 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.hasSel.Set(true)
 	a.autoSelect = false
 	if conn, ok := a.client.Conn(room.Source); ok {
-		a.inventory = inventoryOf(conn.Source.Kind)
+		a.inventory.Set(inventoryOf(conn.Source.Kind))
 	}
 	a.transcript.Set(nil)
 	a.transcriptMore.Set(false)
@@ -869,7 +878,7 @@ func (a *App) load(k core.SessionKey) {
 		defer cancel()
 		page, err := cl.TranscriptPage(ctx, k, "", 200)
 		a.update(func() {
-			if a.client != cl || a.selected.Get() != k || !a.hasSel.Get() || a.loadSeq != seq {
+			if a.client != cl || a.selected.Peek() != k || !a.hasSel.Peek() || a.loadSeq != seq {
 				return
 			}
 			a.loadCancel = nil
@@ -886,11 +895,11 @@ func (a *App) load(k core.SessionKey) {
 			if a.findNotice == "search.historyFailed" {
 				a.findNotice = ""
 			}
-			loadedOlder := a.transcriptHistoryFull.Get()
+			loadedOlder := a.transcriptHistoryFull.Peek()
 			if loadedOlder {
 				a.transcript.Set(mergeTranscriptSnapshot(a.transcript.Get(), page.Events))
 			} else {
-				if len(a.transcript.Get()) != len(page.Events) || !sameTranscriptTail(a.transcript.Get(), page.Events) {
+				if len(a.transcript.Peek()) != len(page.Events) || !sameTranscriptTail(a.transcript.Peek(), page.Events) {
 					a.transcript.Set(append([]core.Event(nil), page.Events...))
 				}
 				a.transcriptMore.Set(page.HasMore && page.Cursor != "")
@@ -1359,10 +1368,10 @@ func (a *App) liveToasts() []toast {
 	return kept
 }
 func (a *App) session() (core.Session, bool) {
-	if !a.hasSel.Get() {
+	if !a.hasSel.Peek() {
 		return core.Session{}, false
 	}
-	return a.client.Session(a.selected.Get())
+	return a.client.Session(a.selected.Peek())
 }
 func (a *App) capsOf(k core.SessionKey) core.Cap {
 	if _, isRoom := core.RoomIDOf(k); isRoom {
@@ -1382,7 +1391,7 @@ func (a *App) connected(k core.SessionKey) bool {
 }
 func (a *App) send() {
 	text := a.composer.Get()
-	if a.termOpen || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel.Get() || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.palette.open || a.newChat.open || a.confirm.open || a.screen.Get() != ScreenChat {
+	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel.Get() || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.palette.open || a.newChat.open || a.confirm.open || a.screen.Get() != ScreenChat {
 		return
 	}
 	k := a.selected.Get()
@@ -1581,24 +1590,58 @@ func (a *App) saveReading() {
 		s.Follow = atEnd
 	})
 }
+
+// settleReadingRow scrolls to the row a session was read at until it shows
+// there: the first scroll aims with the heights the list has measured, and
+// the rows the scroll brings in measure as they are shown, so the aim is
+// corrected as they do.
+func (a *App) settleReadingRow() {
+	if a.readingTarget < 0 {
+		return
+	}
+	if a.list == nil || a.readingTries > 12 {
+		a.readingTarget = -1
+		return
+	}
+	if first, _ := a.list.Visible(); first == a.readingTarget {
+		a.readingTarget = -1
+		return
+	}
+	a.readingTries++
+	a.list.ScrollTo(a.readingTarget, style.Start)
+}
+
+// restorePendingReading scrolls to the row a session was read at, once the
+// rows hold it: the list is empty when the session opens, so the scroll is
+// applied as the rows arrive rather than when the position is known.
+func (a *App) restorePendingReading(k core.SessionKey) {
+	if !a.hasPendingScrollID || a.list == nil || k != a.selected.Peek() {
+		return
+	}
+	rows := a.transcript.Peek()
+	for i := range rows {
+		if rows[i].ID != a.pendingScrollID {
+			continue
+		}
+		a.hasPendingScrollID = false
+		a.following.Set(false)
+		a.transcriptScroll.ScrollTo(0, 0)
+		a.list.HoldPlace()
+		a.list.ScrollTo(i, style.Start)
+		a.readingTarget, a.readingTries = i, 0
+		a.settleReadingRow()
+		return
+	}
+}
+
 func (a *App) restoreReading(k core.SessionKey) {
 	st := a.local.Get(k)
 	a.following.Set(st.Follow || st.ScrollID == "")
 	if st.Follow || st.ScrollID == "" {
 		return
 	}
-	for i := range a.transcript.Get() {
-		if a.transcript.Get()[i].ID == st.ScrollID {
-			a.following.Set(false)
-			if a.list != nil {
-				a.list.HoldPlace()
-				a.list.ScrollTo(i, style.Start)
-			} else {
-				a.pendingScroll, a.hasPendingScroll = i, true
-			}
-			return
-		}
-	}
+	a.pendingScrollID, a.hasPendingScrollID = st.ScrollID, true
+	a.restorePendingReading(k)
 }
 func (a *App) saveDraft() {
 	a.persistDraft()
@@ -1652,7 +1695,7 @@ type transcriptSnapshot struct {
 const transcriptCacheLimit = 8
 
 func (a *App) rememberTranscript(k core.SessionKey) {
-	if len(a.transcript.Get()) == 0 {
+	if len(a.transcript.Peek()) == 0 {
 		return
 	}
 	if a.transcriptCache == nil {
@@ -1664,7 +1707,7 @@ func (a *App) rememberTranscript(k core.SessionKey) {
 			break
 		}
 	}
-	a.transcriptCache[k] = transcriptSnapshot{events: a.transcript.Get(), more: a.transcriptMore.Get(), cursor: a.historyCursor.Get()}
+	a.transcriptCache[k] = transcriptSnapshot{events: a.transcript.Peek(), more: a.transcriptMore.Peek(), cursor: a.historyCursor.Peek()}
 }
 func (a *App) rowFor(k core.SessionKey) (view.Row, bool) {
 	for _, g := range a.groups() {
@@ -1766,6 +1809,22 @@ func (a *App) initSignals() {
 	}
 	if a.rev == nil {
 		a.rev = ui.NewSignal(uint64(0))
+	}
+	if a.searching == nil {
+		a.searching = ui.NewSignal(false)
+	}
+	a.readingTarget = -1
+	if a.inventory == nil {
+		a.inventory = ui.NewSignal(inventoryHermes)
+	}
+	if a.termOpen == nil {
+		a.termOpen = ui.NewSignal(false)
+	}
+	if a.composerFocus == nil {
+		a.composerFocus = ui.NewSignal(false)
+	}
+	if a.historyResume == nil {
+		a.historyResume = ui.NewSignal(historyResumeState{})
 	}
 	if a.composerOverlayHeight == nil {
 		a.composerOverlayHeight = ui.NewSignal(float32(0))

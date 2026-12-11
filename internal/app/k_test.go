@@ -52,7 +52,7 @@ func TestKeyboardOpensSearch(t *testing.T) {
 		tt.Frame()
 		tt.Key(ui.Cmd, ui.KeyF)
 		tt.Frame()
-		if !a.searching {
+		if !a.searching.Get() {
 			t.Fatal("Cmd+F did not open the search bar")
 		}
 		if !tt.Focused(i18n.S("search.label")) {
@@ -90,7 +90,7 @@ func TestKeyboardOpensSearch(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
-		if a.searching {
+		if a.searching.Get() {
 			t.Error("Escape did not close the search bar")
 		}
 		if a.query.Get() != "" {
@@ -104,7 +104,7 @@ func TestKeyboardOpensSearch(t *testing.T) {
 		tt.Frame()
 		tt.Key(ui.Cmd, ui.KeyF)
 		tt.Frame()
-		if a.searching {
+		if a.searching.Get() {
 			t.Error("the find bar opened with no conversation to search")
 		}
 	})

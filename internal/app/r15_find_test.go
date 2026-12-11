@@ -28,7 +28,7 @@ func TestFindNeedsASession(t *testing.T) {
 	textsBefore := len(tt.Texts())
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Frame()
-	if a.searching {
+	if a.searching.Get() {
 		t.Error("G0 Cmd+F opened the find bar with no session chosen")
 	}
 	if _, ok := tt.Find(S("search.label")); ok {
@@ -48,8 +48,8 @@ func TestFindNeedsASession(t *testing.T) {
 	wt.Frame()
 	wt.Key(ui.Cmd, ui.KeyF)
 	wt.Frame()
-	if !with.searching || !wt.Focused(S("search.label")) {
-		t.Errorf("G0 with a session: searching=%t focused=%t, want both true", with.searching, wt.Focused(S("search.label")))
+	if !with.searching.Get() || !wt.Focused(S("search.label")) {
+		t.Errorf("G0 with a session: searching=%t focused=%t, want both true", with.searching.Get(), wt.Focused(S("search.label")))
 	}
 }
 func TestFindIsRightAlignedAndFitsNarrowWindows(t *testing.T) {
@@ -211,7 +211,7 @@ func TestEscapeReturnsTheKeyboard(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
-	if a.searching {
+	if a.searching.Get() {
 		t.Fatal("G3 Escape did not close the find bar")
 	}
 	if tt.Focused(S("search.label")) {
@@ -246,7 +246,7 @@ func TestFindStateDoesNotLeakBetweenApps(t *testing.T) {
 	ft.Frame()
 	ft.Key(ui.Cmd, ui.KeyF)
 	ft.Frame()
-	if !first.searching {
+	if !first.searching.Get() {
 		t.Fatal("D1 the first window's find bar did not open")
 	}
 	first.closeFind()
@@ -277,13 +277,13 @@ func TestFindEscapeFocusesTheBodyWithoutAnEditor(t *testing.T) {
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Frame()
-	if !a.searching || !tt.Focused(S("search.label")) {
-		t.Fatalf("D2 the find bar did not open in the read-only session: searching=%t", a.searching)
+	if !a.searching.Get() || !tt.Focused(S("search.label")) {
+		t.Fatalf("D2 the find bar did not open in the read-only session: searching=%t", a.searching.Get())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
-	if a.searching {
+	if a.searching.Get() {
 		t.Fatal("D2 Escape did not close the find bar")
 	}
 	if tt.Focused(S("search.label")) {

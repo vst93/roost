@@ -29,7 +29,16 @@ func (a *App) historyReader(k core.SessionKey) adapter.SavedSessionReader {
 	return nil
 }
 func (a *App) historyResumeView(reader adapter.SavedSessionReader, k core.SessionKey) {
-	state := a.historyResume
+	// The resume's state is a signal: the button's label and the message
+	// change as the work goes, without rebuilding the composer around it.
+	ui.Dynamic(func() {
+		a.historyResume.Get()
+		a.historyResumeRow(reader, k)
+	})
+}
+
+func (a *App) historyResumeRow(reader adapter.SavedSessionReader, k core.SessionKey) {
+	state := a.historyResume.Get()
 	label := S("history.continue")
 	if state.pending && state.key == k {
 		label = S("history.opening")
@@ -63,7 +72,7 @@ func (a *App) historyResumeView(reader adapter.SavedSessionReader, k core.Sessio
 	})
 }
 func (a *App) resumeHistory(reader adapter.SavedSessionReader, k core.SessionKey) {
-	if a.historyResume.pending || a.navigationBlocked() || !a.connected(k) || !a.hasSel.Get() || a.selected.Get() != k {
+	if a.historyResume.Peek().pending || a.navigationBlocked() || !a.connected(k) || !a.hasSel.Get() || a.selected.Get() != k {
 		return
 	}
 	if _, ok := a.client.Session(k); !ok {
@@ -71,23 +80,23 @@ func (a *App) resumeHistory(reader adapter.SavedSessionReader, k core.SessionKey
 	}
 	socket := a.resumeHerdrSocket()
 	if socket == "" {
-		a.historyResume = historyResumeState{key: k, message: "history.herdrDisabled", failed: true}
+		a.historyResume.Set(historyResumeState{key: k, message: "history.herdrDisabled", failed: true})
 		a.refresh()
 		return
 	}
 	if !a.historyInstalled[a.sourceOf(k.Source).Kind] {
-		a.historyResume = historyResumeState{key: k, message: "history.notInstalled", failed: true}
+		a.historyResume.Set(historyResumeState{key: k, message: "history.notInstalled", failed: true})
 		a.refresh()
 		return
 	}
-	a.historyResume = historyResumeState{key: k, pending: true}
+	a.historyResume.Set(historyResumeState{key: k, pending: true})
 	a.refresh()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 		defer cancel()
 		message, failed, pane := openHistoryInHerdr(ctx, reader, k.ID, socket)
 		a.update(func() {
-			a.historyResume = historyResumeState{key: k, message: message, failed: failed}
+			a.historyResume.Set(historyResumeState{key: k, message: message, failed: failed})
 			if !failed {
 				a.followResumedPane(socket, pane)
 			}

@@ -44,13 +44,13 @@ func (a *App) inventoryChoices() []inventoryKind { // herdr shows one connection
 	return []inventoryKind{inventoryHermes, inventoryHerdr, inventoryHistory}
 }
 func (a *App) setInventory(kind inventoryKind) {
-	if kind == a.inventory {
+	if kind == a.inventory.Get() {
 		return
 	}
 	a.sidebarNav.panel.Set(false)
 	a.sidebarNav.refocusFilters = false
-	a.inventoryFilters[a.inventory] = a.sidebarNav
-	a.inventory = kind
+	a.inventoryFilters[a.inventory.Get()] = a.sidebarNav
+	a.inventory.Set(kind)
 	a.sidebarNav = a.inventoryFilters[kind]
 	a.resolveWorkspaceSource()
 	if a.sidebarList != nil {
@@ -61,7 +61,7 @@ func (a *App) setInventory(kind inventoryKind) {
 }
 func (a *App) selectSessionInventory(s core.Session) {
 	a.setInventory(a.sessionInventoryKind(s))
-	if a.inventory == inventoryHerdr && a.sidebarNav.source.Get() != s.Source {
+	if a.inventory.Get() == inventoryHerdr && a.sidebarNav.source.Get() != s.Source {
 		a.sidebarNav.source.Set(s.Source)
 		if a.sidebarList != nil {
 			a.sidebarList.ScrollTo(0, style.Start)
@@ -70,7 +70,7 @@ func (a *App) selectSessionInventory(s core.Session) {
 }
 
 func (a *App) resolveWorkspaceSource() {
-	if a.inventory != inventoryHerdr {
+	if a.inventory.Get() != inventoryHerdr {
 		return
 	}
 	conns := a.locationConnections()
@@ -86,7 +86,7 @@ func (a *App) resolveWorkspaceSource() {
 }
 func (a *App) cycleInventory() {
 	choices := a.inventoryChoices()
-	a.setInventory(choices[(slices.Index(choices, a.inventory)+1)%len(choices)])
+	a.setInventory(choices[(slices.Index(choices, a.inventory.Get())+1)%len(choices)])
 }
 
 const paneSelectorMaxWidth float32 = 176
@@ -108,30 +108,48 @@ func (a *App) paneSelector() {
 }
 func (a *App) inventorySelector() {
 	choices := a.inventoryChoices()
-	selected := slices.Index(choices, a.inventory)
-	if selected < 0 {
-		selected = 0
-	}
+	index := max(slices.Index(choices, a.inventory.Peek()), 0)
 	labels := make([]string, len(choices))
 	for i, kind := range choices {
-		labels[i] = []string{"Hermes", "herdr", S("sidebar.history")}[kind]
+		labels[i] = inventoryLabel(kind)
 	}
-	sig := ui.NewSignal(selected)
-	a.glassSegmented(sig, func(v int) {
-		if v >= 0 && v < len(choices) {
+	// One signal for the selector and the app: a mode chosen with the
+	// keyboard or opened from elsewhere moves the capsule too, and a click
+	// that lands on the mode already shown asks for nothing.
+	sig := ui.NewSignal(index)
+	ui.Watch(func() int { return sig.Get() }, func(v, _ int) {
+		if v >= 0 && v < len(choices) && choices[v] != a.inventory.Get() {
 			a.setInventory(choices[v])
 		}
-	}, labels...).Style(style.Grow(1))
+	})
+	ui.Watch(func() inventoryKind { return a.inventory.Get() }, func(kind, _ inventoryKind) {
+		if i := slices.Index(a.inventoryChoices(), kind); i >= 0 && i != sig.Peek() {
+			sig.Set(i)
+		}
+	})
+	a.glassSegmented(sig, nil, labels...).Style(style.Grow(1))
+}
+
+// inventoryLabel is the tab's name: the sources it groups, or the history.
+func inventoryLabel(kind inventoryKind) string {
+	switch kind {
+	case inventoryHermes:
+		return "Hermes"
+	case inventoryHerdr:
+		return "herdr"
+	default:
+		return S("sidebar.history")
+	}
 }
 func (a *App) inventoryConnections() []*client.Conn {
 	return slices.DeleteFunc(a.client.Conns(), func(c *client.Conn) bool {
-		return inventoryOf(c.Source.Kind) != a.inventory
+		return inventoryOf(c.Source.Kind) != a.inventory.Get()
 	})
 }
 func (a *App) inventoryGroups(groups []view.Group) []view.Group {
 	for i := range groups {
 		groups[i].Rows = slices.DeleteFunc(groups[i].Rows, func(row view.Row) bool {
-			return a.sessionInventoryKind(row.Session) != a.inventory || a.inventory == inventoryHerdr && a.sidebarNav.source.Get() != "" && row.Session.Source != a.sidebarNav.source.Get()
+			return a.sessionInventoryKind(row.Session) != a.inventory.Get() || a.inventory.Get() == inventoryHerdr && a.sidebarNav.source.Get() != "" && row.Session.Source != a.sidebarNav.source.Get()
 		})
 	}
 	return groups

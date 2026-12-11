@@ -66,7 +66,7 @@ func (a *App) terminalOnly() bool {
 	return a.originalTerminalVisible() && a.term.pane.TerminalOnly
 }
 func (a *App) originalTerminalVisible() bool {
-	return a.termOpen && a.term != nil && a.term.original
+	return a.termOpen.Get() && a.term != nil && a.term.original
 }
 func (a *App) terminalHasKeyboardFocus() bool {
 	return a.originalTerminalVisible() && a.term.nativeFocused && a.term.keyErr == nil && a.connected(a.term.key)
@@ -94,12 +94,12 @@ func (a *App) openTerminal() {
 	if a.term.input == nil {
 		a.term.input = &terminalInputDraft{text: ui.NewSignal("")}
 	}
-	a.termOpen = true
+	a.termOpen.Set(true)
 	a.readTerminal()
 }
 func (a *App) readTerminal() {
 	t := a.term
-	if t == nil || !t.original || !a.termOpen || t.loading {
+	if t == nil || !t.original || !a.termOpen.Get() || t.loading {
 		return
 	}
 	t.seq++
@@ -134,7 +134,7 @@ func (a *App) readTerminal() {
 			renderErr = loadTerminalRenderer()
 		}
 		a.update(func() {
-			if a.client != cl || a.term != t || t.seq != seq || !a.termOpen {
+			if a.client != cl || a.term != t || t.seq != seq || !a.termOpen.Get() {
 				return
 			}
 			t.loading, t.cancel = false, nil
@@ -231,7 +231,7 @@ func (a *App) closeTerminal() {
 		a.term.term.Close()
 	}
 	a.term = nil
-	a.termOpen = false
+	a.termOpen.Set(false)
 	a.refresh()
 }
 func (a *App) terminalView() {
@@ -466,7 +466,7 @@ func (a *App) terminalInputView(t *termPane, ready bool) {
 		in.Placeholder(S("terminal.input"))
 		in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.MinHeight(a.actionSize()))
 		in.Label(S("terminal.input")).Disabled(draft.sending)
-		b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill)).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(!ready || draft.sending || strings.TrimSpace(draft.text.Peek()) == "")
+		b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill)).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(func() bool { return draft.sending || strings.TrimSpace(draft.text.Get()) == "" })
 		b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
 		b.Children(func() {
 			ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.OnAccent))
@@ -542,19 +542,19 @@ func (a *App) openTerminalIn(dir string) {
 	a.closeTerminal()
 	if dir != "" && !dirExists(dir) {
 		a.term = &termPane{err: fmt.Errorf("%s: %s", S("terminal.localDirMissing"), dir), scroll: ui.NewScrollState()}
-		a.termOpen = true
+		a.termOpen.Set(true)
 		a.refresh()
 		return
 	}
 	t, err := newAuxiliaryTerminal(dir)
 	if err != nil {
 		a.term = &termPane{err: err, scroll: ui.NewScrollState()}
-		a.termOpen = true
+		a.termOpen.Set(true)
 		a.refresh()
 		return
 	}
 	a.term = &termPane{term: t, cwd: dir, scroll: ui.NewScrollState()}
-	a.termOpen = true
+	a.termOpen.Set(true)
 	a.refresh()
 }
 func (a *App) copyText(text string) {

@@ -45,7 +45,7 @@ func requestJumpItems(asks []core.Ask) []*requestSnapshot {
 	return items
 }
 func (a *App) jumpToRequest(cl *client.Client, d *requestSnapshot) {
-	if cl != a.client || d == nil || a.navigationBlocked() || a.termOpen || !a.hasSel.Get() || a.selected.Get() != requestSession(d.ask) || !a.currentRequest(d) {
+	if cl != a.client || d == nil || a.navigationBlocked() || a.termOpen.Get() || !a.hasSel.Get() || a.selected.Get() != requestSession(d.ask) || !a.currentRequest(d) {
 		return
 	}
 	ask := copyRequest(d.ask)
@@ -65,7 +65,7 @@ func (a *App) requestJumpView(asks []core.Ask) {
 	}{"request-jump", a.selected.Peek(), cl})
 	open := ui.NewSignal(false)
 	items := ui.NewSignalFunc([]*requestSnapshot(nil), nil)
-	blocked := a.navigationBlocked() || a.termOpen || !a.hasSel.Peek()
+	blocked := a.navigationBlocked() || a.termOpen.Peek() || !a.hasSel.Peek()
 	row.Children(func() {
 		menu := ui.MenuBase(open)
 		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Style(s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.Panel)).Children(func() {

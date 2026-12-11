@@ -36,7 +36,7 @@ func TestRequestRevealExactSnapshotAndFrameLifetime(t *testing.T) {
 	for _, block := range // Even if absent in this frame, it must not jump after a later reappearance.
 	// Open happened late in the frame.
 	[]func(){func() {
-		a.termOpen = true
+		a.termOpen.Set(true)
 	}, func() {
 		a.hasSel.Set(false)
 	}, func() {
@@ -50,7 +50,7 @@ func TestRequestRevealExactSnapshotAndFrameLifetime(t *testing.T) {
 		if a.shouldRevealRequest(ask) {
 			t.Fatal("hidden context revealed")
 		}
-		a.termOpen = false
+		a.termOpen.Set(false)
 		a.hasSel.Set(true)
 		a.screen.Set(ScreenChat)
 		a.requestPanel = nil
@@ -142,7 +142,7 @@ func TestRequestRevealDoesNotFocusSubmitOrRepeat(t *testing.T) {
 		a.composerView()
 	}, 520, 460)
 	tt.Frame()
-	if a.requestReveal != nil || a.composerFocus || a.following.Get() || !reflect.DeepEqual(list, a.list) || !reflect.DeepEqual(before, a.local.All()) || a.askField(field).Get() != "UNSENT ANSWER" || len(a.answers) != 0 {
+	if a.requestReveal != nil || a.composerFocus.Get() || a.following.Get() || !reflect.DeepEqual(list, a.list) || !reflect.DeepEqual(before, a.local.All()) || a.askField(field).Get() != "UNSENT ANSWER" || len(a.answers) != 0 {
 		t.Fatal("reveal mutated reading/draft/answer or retained intent")
 	}
 	tt.Frame()

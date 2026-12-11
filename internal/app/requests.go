@@ -180,7 +180,7 @@ func (a *App) openRequestConversation(p *requestPanel, d *requestSnapshot) {
 	if a.term != nil && a.term.original {
 		a.closeTerminal()
 	}
-	a.termOpen = false
+	a.termOpen.Set(false)
 	ask := copyRequest(d.ask)
 	a.requestReveal = &ask
 	a.refresh()

@@ -199,7 +199,7 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 			t.Fatalf("missing %q (focused=%v)", want, a.term != nil && a.term.nativeFocused)
 		}
 	}
-	if a.term == nil || !a.termOpen {
+	if a.term == nil || !a.termOpen.Get() {
 		t.Fatal("Escape dismissed the terminal while its keyboard had focus")
 	}
 	a.term.screen.Text += "echo test"

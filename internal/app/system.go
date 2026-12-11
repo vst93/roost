@@ -152,7 +152,7 @@ func (a *App) shortcuts() {
 		}
 	})
 	find := func() {
-		if !a.termOpen {
+		if !a.termOpen.Get() {
 			a.openFind()
 		}
 	}
@@ -198,9 +198,9 @@ func (a *App) shortcutEscape() {
 		a.refresh()
 	case a.originalTerminalVisible() && a.terminalOnly() && !wide():
 		a.showSessionList()
-	case a.termOpen && !a.terminalOnly():
+	case a.termOpen.Get() && !a.terminalOnly():
 		a.closeTerminal()
-	case a.searching:
+	case a.searching.Get():
 		a.closeFind()
 	}
 }

@@ -14,7 +14,9 @@ func findFixtureEntries() []core.Event {
 	return []core.Event{{ID: "1", Kind: core.EventMessage, Role: core.RoleUser, Text: "Needle needle NEEDLE"}, {ID: "2", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "needle, 中文 ÉCOLE"}, {ID: "3", Kind: core.EventThinking, Role: core.RoleAssistant, Text: "Needle reasoning"}, {ID: "4", Kind: core.EventTool, Role: core.RoleTool, Title: "Needle title", Text: "result", Tool: "ReadFile"}, {ID: "5", Kind: core.EventNotice, Role: core.RoleSystem, Text: "NEEDLE notice"}, {ID: "6", Kind: core.EventError, Text: "needle failure"}, {ID: "7", Kind: core.EventMessage, Role: core.RoleSystem, Text: "needle metadata"}, {ID: "8", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "[a.*] literal, no regex"}}
 }
 func TestFindSpansHighlightLiteralMatchesAndPreserveText(t *testing.T) {
-	a := &App{searching: true}
+	a := &App{}
+	a.initSignals()
+	a.searching.Set(true)
 	a.initSignals()
 	a.query.Set("needle")
 	a.transcript.Set(findFixtureEntries())
@@ -72,7 +74,9 @@ func TestFindMarkdownHighlightPreservesFormattingAndSkipsCode(t *testing.T) {
 	}
 }
 func TestFindOptionsScopeCaseAndLiteralCounts(t *testing.T) {
-	a := &App{searching: true}
+	a := &App{}
+	a.initSignals()
+	a.searching.Set(true)
 	a.initSignals()
 	a.query.Set(" needle ")
 	a.transcript.Set(findFixtureEntries())
@@ -168,7 +172,9 @@ func TestFindOptionsNavigationSnapshotAndIsolation(t *testing.T) {
 }
 func TestFindOptionsResultDefaultsExactFallbackAndCancelledIntent(t *testing.T) {
 	k := core.SessionKey{Source: "J", ID: "same"}
-	a := &App{searching: true}
+	a := &App{}
+	a.initSignals()
+	a.searching.Set(true)
 	a.initSignals()
 	a.selected.Set(k)
 	a.hasSel.Set(true)
