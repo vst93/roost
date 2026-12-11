@@ -30,7 +30,7 @@ var iconFS embed.FS
 // re-read and re-triangulate the same paths sixty times a second.
 var iconSet = sync.OnceValue(func() map[string]*ui.SVG {
 	names := []string{
-		"gear", "help", "plus", "close",
+		"gear", "help", "plus", "minus", "close",
 		"chevron-left", "chevron-right", "chevron-down",
 		"arrow-left", "arrow-right", "arrow-up", "arrow-down",
 		"search", "refresh", "more", "filter",

@@ -718,3 +718,122 @@ func TestALongPromptIsCutInItsTip(t *testing.T) {
 		t.Errorf("the tip of a short prompt = %q, want it whole", got)
 	}
 }
+
+// A message that opens with a line holding nothing — the "[" a JSON starts with,
+// the "---" above a heading — says which bracket it starts with in its first line
+// and nothing about what it is, so the bar goes on to the lines after it.
+func TestABarSkipsLinesThatSayNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name, in, want string
+	}{
+		{"json object", "{\n  \"event\": \"click\",\n  \"count\": 3\n}", "{ \"event\": \"click\","},
+		{"json array", "[\n  {\n    \"name\": \"upload\"\n  }\n]", "[ { \"name\": \"upload\""},
+		{"json numbers", "[\n  1,\n  2,\n  3\n]", "[ 1,"},
+		{"heading rule", "---\n# Heading title\nbody", "--- # Heading title"},
+		{"plain prose is unchanged", "Fix the flaky test\nThe upload test fails.", "Fix the flaky test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := promptHistorySummary(tc.in); got != tc.want {
+				t.Errorf("the bar = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	// A message of brackets alone has nothing later to go on to, so the bar is
+	// what there is of it.
+	if got := promptHistorySummary("[\n]"); got != "[ ]" {
+		t.Errorf("the bar of brackets alone = %q, want %q", got, "[ ]")
+	}
+}
+
+// The list's length and order are the person's settings: three to fifteen rows,
+// with the oldest or the newest at the top.
+func TestTheHistoryLimitAndOrderAreSettings(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := a.groups()[0].Rows[0].Session.Key()
+	a.open(k)
+	waitLoad(t, a)
+	var evs []core.Event
+	for i, text := range []string{"prompt one", "prompt two", "prompt three", "prompt four", "prompt five"} {
+		evs = append(evs, core.Event{ID: itoa(i + 1), Kind: core.EventMessage, Role: core.RoleUser, Text: text})
+	}
+	stageTranscript(t, a, evs)
+	// The default is six rows, oldest first, which is what shipped.
+	got := a.promptHistory(k)
+	if len(got) != 5 || got[len(got)-1] != "prompt five" {
+		t.Fatalf("the default history = %v, want five prompts oldest last", got)
+	}
+	if err := a.settings.Update(func(s *store.Settings) { s.HistoryLimit = 3 }); err != nil {
+		t.Fatal(err)
+	}
+	got = a.promptHistory(k)
+	if len(got) != 3 || got[len(got)-1] != "prompt five" || got[0] != "prompt three" {
+		t.Fatalf("the history at three rows = %v, want the last three oldest last", got)
+	}
+	// An out-of-range value is clamped rather than obeyed: a settings file edited
+	// by hand must not make a list taller than the window.
+	if err := a.settings.Update(func(s *store.Settings) { s.HistoryLimit = 99 }); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.promptHistory(k); len(got) != 5 {
+		t.Errorf("the history at a limit past the end = %v, want every prompt it has", got)
+	}
+	if err := a.settings.Update(func(s *store.Settings) {
+		s.HistoryLimit = promptHistoryLimitMax
+		s.HistoryNewestFirst = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got = a.promptHistory(k)
+	if got[0] != "prompt five" || got[len(got)-1] != "prompt one" {
+		t.Errorf("the history newest first = %v, want prompt five at the top", got)
+	}
+}
+
+// Settings carries the list's length and order, and the controls there change
+// them: three to fifteen rows from the minus and plus, and the order from the
+// two segments.
+func TestSettingsCarryTheHistoryLengthAndOrder(t *testing.T) {
+	a := newTestNoSource(t)
+	a.openSettings()
+	a.showPreferences(settingsAppearancePage)
+	tt := ui.NewTester(a.View, 1240, 900)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("settings.historyMore")); !ok {
+		t.Fatalf("no control to add a row; the page shows %v", tt.Texts())
+	}
+	for i := 0; i < 3; i++ {
+		if err := tt.Click(S("settings.historyMore")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if got := a.settings.Get().HistoryLimit; got != promptHistoryLimit+3 {
+		t.Errorf("three clicks on the plus = %d rows, want %d", got, promptHistoryLimit+3)
+	}
+	for i := 0; i < 999; i++ {
+		if got := a.settings.Get().HistoryLimit; got >= promptHistoryLimitMax {
+			break
+		}
+		if err := tt.Click(S("settings.historyMore")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if got := a.settings.Get().HistoryLimit; got != promptHistoryLimitMax {
+		t.Errorf("the plus stopped at %d rows, want the end %d", got, promptHistoryLimitMax)
+	}
+	// At the end, the button is disabled rather than stepping past it.
+	if b, ok := tt.AccessByRole(ui.RoleButton, S("settings.historyMore")); ok && !b.Disabled {
+		t.Error("the plus is still enabled at the end of the range")
+	}
+	if err := tt.Click(S("settings.historyNewestFirst")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.settings.Get().HistoryNewestFirst {
+		t.Error("the newest-first segment did not take")
+	}
+}

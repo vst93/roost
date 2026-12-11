@@ -73,6 +73,13 @@ type Settings struct {
 	Sidebar map[string]SidebarPreferences `json:"sidebar,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
+	// HistoryLimit is how many recent prompts the composer's history list
+	// offers, 3 to 15. Zero is the default of 6, which is what fits above a
+	// composer without the list becoming a panel.
+	HistoryLimit int `json:"history_limit,omitempty"`
+	// HistoryNewestFirst lists that history newest first, where the default runs
+	// oldest first, in the order the prompts were sent and were read.
+	HistoryNewestFirst bool `json:"history_newest_first,omitempty"`
 	// RelayEnabled runs Roost's built-in authenticated relay server inside the desktop app.
 	RelayEnabled bool   `json:"relay_enabled,omitempty"`
 	RelayListen  string `json:"relay_listen,omitempty"`

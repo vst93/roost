@@ -3,17 +3,33 @@ package app
 import (
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
 
-// promptHistoryLimit is how many recent prompts the history button offers.
+// The number of recent prompts the history button offers.
 //
-// Six is what fits above a composer without the list becoming a panel: a person
-// looking for "that thing I asked earlier" is looking for something recent, and a
-// list long enough to need its own scrollbar is a different feature.
-const promptHistoryLimit = 6
+// Six is the default because it is what fits above a composer without the list
+// becoming a panel. A person may ask for three to fifteen in Settings: three is the
+// fewest that still says something about a habit, and fifteen the most that fits
+// above an editor on a laptop before the list is taller than the conversation it
+// hangs over.
+const (
+	promptHistoryLimit    = 6
+	promptHistoryLimitMin = 3
+	promptHistoryLimitMax = 15
+)
+
+// historyLimitOf is how many prompts the list offers for a stored setting: clamped
+// to the ends the Settings control itself offers, or six when it was never set.
+func historyLimitOf(n int) int {
+	if n <= 0 {
+		return promptHistoryLimit
+	}
+	return min(max(n, promptHistoryLimitMin), promptHistoryLimitMax)
+}
 
 // historyLinger is how long the list stays open after the pointer has left it.
 //
@@ -133,11 +149,13 @@ func historyFolded(step int) ui.Pose {
 // Consecutive duplicates collapse: sending the same prompt twice is one entry in
 // the list a person reads, not two identical rows.
 func (a *App) promptHistory(k core.SessionKey) []string {
+	stored := a.settings.Get()
+	limit, newestFirst := historyLimitOf(stored.HistoryLimit), stored.HistoryNewestFirst
 	var newest []string
 	seen := map[string]bool{}
 	add := func(text string) {
 		text = strings.TrimSpace(text)
-		if text == "" || seen[text] || len(newest) >= promptHistoryLimit {
+		if text == "" || seen[text] || len(newest) >= limit {
 			return
 		}
 		seen[text] = true
@@ -149,36 +167,60 @@ func (a *App) promptHistory(k core.SessionKey) []string {
 	if st := a.local.Get(k); st.LastSent != "" {
 		add(st.LastSent)
 	}
-	for i := len(a.transcript) - 1; i >= 0 && len(newest) < promptHistoryLimit; i-- {
+	for i := len(a.transcript) - 1; i >= 0 && len(newest) < limit; i-- {
 		e := a.transcript[i]
 		if e.Kind == core.EventMessage && e.Role == core.RoleUser {
 			add(e.Text)
 		}
 	}
-	// The list is read top to bottom, so the oldest is at the top and the last
-	// thing sent is the bottom row, nearest the editor it will go into.
-	for i, j := 0, len(newest)-1; i < j; i, j = i+1, j-1 {
-		newest[i], newest[j] = newest[j], newest[i]
+	// Collected newest first. The order the list reads in is the person's: the
+	// default puts the oldest at the top and the last thing sent at the bottom,
+	// nearest the editor it will go into; newest first is the same list with that
+	// reversed.
+	if !newestFirst {
+		for i, j := 0, len(newest)-1; i < j; i, j = i+1, j-1 {
+			newest[i], newest[j] = newest[j], newest[i]
+		}
 	}
 	return newest
 }
 
-// barLine is a message as one of the composer's bars says it: one line, made of
-// the first line of the message that has anything on it.
+// barLine is a message as one of the composer's bars says it: one line, made of the
+// first lines of the message that say something.
 //
-// A bar is a single short line, and a prompt is often several paragraphs — or a
-// log pasted whole, with blank lines and tabs in front of what it says. Newlines
-// and tabs inside that line are folded to single spaces, because a tab has no
-// column to line up with in a bar and only shows as a ragged gap; blank lines in
-// front are skipped, because a bar that took the first of them would show nothing
-// at all.
+// A bar is a single short line, and a prompt is often several paragraphs — or a log
+// pasted whole, with blank lines and tabs in front of what it says. Newlines and
+// tabs inside that line are folded to single spaces, because a tab has no column to
+// line up with in a bar and only shows as a ragged gap; blank lines in front are
+// skipped, because a bar that took the first of them would show nothing at all.
+//
+// A line that holds no letter or digit — the "[" a JSON array opens with, the "---"
+// above a heading — is kept, but the bar goes on to the next line, so a row says
+// what the message is rather than which bracket it starts with.
 func barLine(text string, max int) string {
+	var words []string
 	for _, line := range strings.Split(text, "\n") {
-		if line = strings.Join(strings.Fields(line), " "); line != "" {
-			return core.TrimTitle(line, max)
+		if fields := strings.Fields(line); len(fields) > 0 {
+			words = append(words, fields...)
+			if saysSomething(fields) {
+				break
+			}
 		}
 	}
-	return ""
+	return core.TrimTitle(strings.Join(words, " "), max)
+}
+
+// saysSomething reports whether a line holds a letter or a digit, as "[", "{" or
+// "---" do not.
+func saysSomething(words []string) bool {
+	for _, w := range words {
+		if strings.IndexFunc(w, func(r rune) bool {
+			return unicode.IsLetter(r) || unicode.IsDigit(r)
+		}) >= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // barTip is a message as a bar's tip says it: one paragraph, cut at a word where it
@@ -204,11 +246,11 @@ func promptHistorySummary(text string) string {
 // composerHistoryButton is the history button on the composer's footer, with the
 // list it opens on hover.
 //
-// The list comes up out of the button and is read top to bottom, oldest first,
-// with the last prompt sent as the bottom bar nearest the editor it goes into. It
-// has no panel behind it: each prompt is its own bar of glass, so the conversation
-// stays visible between the bars and the list reads as a stack of things rather
-// than a dialog about them.
+// The list comes up out of the button and is read top to bottom, oldest first by
+// default, with the last prompt sent as the bottom bar nearest the editor it goes
+// into; a person may turn that around in Settings. It has no panel behind it: each
+// prompt is its own bar of glass, so the conversation stays visible between the
+// bars and the list reads as a stack of things rather than a dialog about them.
 //
 // It is the button's list in where it is as well as in what it holds: the bars are
 // lined up with the button's right edge and the fan is hinged on the bottom bar, so
@@ -284,8 +326,8 @@ func (a *App) composerHistoryButton(c *ui.Context, k core.SessionKey, size float
 		lean := historyLean(button, c, len(history))
 		stack.Children(func() {
 			for i, prompt := range history {
-				// The bar nearest the button is the last prompt sent, which is the
-				// one a person is most likely to want back.
+				// The bar nearest the button is the last row of the list — the
+				// last prompt sent, unless the person reads them newest first.
 				a.promptHistoryRow(c, k, prompt, len(history)-1-i, lean, size, list)
 			}
 		})

@@ -88,6 +88,34 @@ func (a *App) preferenceChoice(c *ui.Context, label string, index int, options [
 	})
 }
 
+// preferenceStepper is a number between lo and hi, as a pill of a minus, the
+// number and a plus: a list's length has a range, not a few named choices, so the
+// segmented control above would have to grow a segment for every value.
+func (a *App) preferenceStepper(c *ui.Context, label string, value, lo, hi int, fewer, more string, change func(int)) {
+	ui.Row(c).MinHeight(52).Padding(Space8, 0).Gap(Space16).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Grow(1).Wrap()
+		size := max(a.actionSize(), settingsControlHeight(c))
+		// The same trough as the segmented control above: this row sits inside the
+		// settings dialog, and a nested control is a flat trough there rather than
+		// another sheet of glass on glass.
+		ui.Row(c).Shrink(0).Height(size).AlignItems(ui.Center).Radius(RadiusPill).
+			Background(a.pal.lensTrough()).Children(func() {
+			minus := bareIconSquare(c, "minus", fewer, size)
+			minus.Disabled(value <= lo)
+			if minus.Clicked() && value > lo {
+				change(value - 1)
+			}
+			ui.Text(c, itoa(value)).FontSize(FontLabel).TextColor(a.pal.Text).
+				MinWidth(Space16).TextAlign(ui.Center)
+			plus := bareIconSquare(c, "plus", more, size)
+			plus.Disabled(value >= hi)
+			if plus.Clicked() && value < hi {
+				change(value + 1)
+			}
+		})
+	})
+}
+
 func (a *App) preferenceSwitch(c *ui.Context, label string, value bool, change func(bool)) {
 	a.settingsSwitch(c, label, value, false, change)
 }
@@ -159,6 +187,23 @@ func (a *App) appearanceFields(c *ui.Context, s store.Settings) {
 		a.preferenceChoice(c.Key("chat-width"), S("settings.readingWidth"), width,
 			[]string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
 				a.setSettings(func(s *store.Settings) { s.WideChat = i == 1 })
+			})
+		// The composer's history list: how many recent prompts it offers, and which
+		// end of them is nearest the editor. Both are its own setting rather than a
+		// constant because the right answer is the person's window: a short one has
+		// room for a handful, and a tall one for more.
+		a.preferenceStepper(c.Key("history-limit"), S("settings.historyLimit"), historyLimitOf(s.HistoryLimit),
+			promptHistoryLimitMin, promptHistoryLimitMax,
+			S("settings.historyFewer"), S("settings.historyMore"), func(n int) {
+				a.setSettings(func(s *store.Settings) { s.HistoryLimit = n })
+			})
+		order := 0
+		if s.HistoryNewestFirst {
+			order = 1
+		}
+		a.preferenceChoice(c.Key("history-order"), S("settings.historyOrder"), order,
+			[]string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
+				a.setSettings(func(s *store.Settings) { s.HistoryNewestFirst = i == 1 })
 			})
 		a.preferenceSwitch(c.Key("notifications"), S("settings.notifications"), s.Notify, func(on bool) {
 			a.setSettings(func(s *store.Settings) { s.Notify = on })
