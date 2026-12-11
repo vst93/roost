@@ -26,6 +26,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
       - run: go build ./...
       - run: go vet ./...
+      # mygo's own check: it reads a retained view and reports the reads and
+      # writes the model does not allow, as go vet cannot.
+      - run: go tool mygo vet .
       - run: go test ./...
       # The app package hands work from worker goroutines to the view. Without a
       # race detector that handoff is only reviewed, and it was wrong for a long
