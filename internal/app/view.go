@@ -2288,12 +2288,11 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 				}
 			})
 		}
-		if a.bodyFocus.Get() || a.bodyFocused.Get() {
+		if a.bodyFocus.Peek() || a.bodyFocused.Peek() {
 			transcript.Focusable().Label(S("transcript.body"))
-			if a.bodyFocus.Get() {
-				transcript.Focus()
-				a.bodyFocus.Set(false)
-				a.bodyFocused.Set(true)
+			if a.bodyFocus.Peek() {
+				// Asked for before the view was made: taken as it is.
+				transcript.AutoFocus()
 			}
 		}
 		// The keyboard is handed over when the request is made: the view is
