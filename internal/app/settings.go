@@ -373,7 +373,10 @@ func (a *App) settingsForm() {
 		padding, top = Space16, Space12
 	}
 	ui.Column().Key("settings-workspace").Hidden(compact && a.settingsSources).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
-		ui.Column().Key("settings-source-page").Hidden(a.settingsPage != settingsSourcePage).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Column().Key("settings-source-page").Hidden(func() bool {
+			a.rev.Get()
+			return a.settingsPage != settingsSourcePage
+		}).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 			ui.ScrollView().Key("settings-content").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space16)).Children(func() {
 					if a.form.editing != nil {
