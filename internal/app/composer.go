@@ -37,7 +37,9 @@ func (a *App) composerView() {
 	st := a.local.Get(k)
 	asks := a.asksOf(k)
 	_, h := windowSize(c)
-	ui.Column().Key("composer-area").Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space12, 0), style.Gap(Space8)).Children(func() {
+	// The reading width is a setting, so the composer's width follows it
+	// as it is set rather than being read once when the composer is made.
+	ui.Column().Key("composer-area").Style(style.Width(func() float32 { return a.proseWidth() }), style.AlignSelf(style.Center), style.Padding(Space12, 0), style.Gap(Space8)).Children(func() {
 		a.requestJumpView(asks)
 		if len(st.Queue) > 0 || len(asks) > 0 {
 			ui.ScrollView().Key("composer-pending").Style(style.MaxHeight(min(float32(240), h*.24)), style.Width(style.Fill)).Children(func() {

@@ -38,6 +38,12 @@ type navKey struct {
 
 func (a *App) View() {
 	c := ui.Current()
+	// The reading width follows the window and the settings as they move:
+	// it is kept in a signal because it is read wherever the width is bound.
+	ui.Effect(func() {
+		a.rev.Get()
+		a.proseWidthSig.Set(a.proseReadingWidth())
+	})
 	a.drainPending()
 	defer a.syncAskDrafts()
 	defer a.expireRequestReveal(a.requestReveal)
@@ -2488,6 +2494,13 @@ func readingWidthMenuLabel(wide bool) string {
 const transcriptPad = Space16
 
 func (a *App) proseWidth() float32 {
+	return a.proseWidthSig.Get()
+}
+
+// proseReadingWidth is the width the reading and the composer use, recomputed
+// as the window and the settings move: the file the settings live in is plain,
+// so a signal the view updates keeps what the bindings read tied to them.
+func (a *App) proseReadingWidth() float32 {
 	c := ui.Current()
 	w, _ := windowSize(c)
 	if wide() {

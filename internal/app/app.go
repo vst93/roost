@@ -342,6 +342,7 @@ type App struct {
 	theme                      *ui.Theme
 	rev                        *ui.Signal[uint64]
 	pendingScroll              int
+	proseWidthSig              *ui.Signal[float32]
 	readingTarget              int
 	readingTries               int
 	pendingScrollID            string
@@ -1819,6 +1820,9 @@ func (a *App) initSignals() {
 	}
 	if a.bodyFocused == nil {
 		a.bodyFocused = ui.NewSignal(false)
+	}
+	if a.proseWidthSig == nil {
+		a.proseWidthSig = ui.NewSignal(float32(readingWidth))
 	}
 	if a.inventory == nil {
 		a.inventory = ui.NewSignal(inventoryHermes)
