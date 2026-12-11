@@ -48,7 +48,7 @@ func (a *App) composerQueueBar(c *ui.Context, k core.SessionKey, msg queuedMessa
 	bar := ui.Row(c).Key(fmt.Sprintf("queue-%d", index)).FillWidth().Height(26).
 		Padding(0, Space8).Gap(Space8).AlignItems(ui.Center).Radius(RadiusControl).
 		Material(a.pal.queueGlass()).Role(ui.RoleGroup).
-		Label(label + ": " + msg.text).Tooltip(msg.text + "\n\n" + label)
+		Label(label + ": " + msg.text).Tooltip(barTip(msg.text) + "\n\n" + label)
 	if bar.Hovered() {
 		bar.Material(a.pal.queueGlassHover())
 	}
@@ -109,14 +109,7 @@ func (a *App) takeQueuedMessage(k core.SessionKey, index int) {
 
 // firstLine is a message as one bar's worth: its first line, cut at a word.
 func firstLine(text string) string {
-	line := text
-	for i, r := range line {
-		if r == '\n' {
-			line = line[:i]
-			break
-		}
-	}
-	return core.TrimTitle(line, 72)
+	return barLine(text, 72)
 }
 
 // sendQueuedNow sends a waiting message at once, whatever the turn is doing.

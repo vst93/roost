@@ -163,19 +163,42 @@ func (a *App) promptHistory(k core.SessionKey) []string {
 	return newest
 }
 
-// promptHistorySummary is one prompt as a list row: its first line, cut at a word,
-// with the whole text in the tooltip.
+// barLine is a message as one of the composer's bars says it: one line, made of
+// the first line of the message that has anything on it.
 //
-// A prompt is often several paragraphs, and a list row is one line. Cutting at the
-// first newline keeps the part that says what the prompt was about, which is what
-// a person is scanning for; cutting at a word keeps it from ending mid-word.
-func promptHistorySummary(text string) string {
-	line := text
-	if i := strings.IndexByte(line, '\n'); i >= 0 {
-		line = line[:i]
+// A bar is a single short line, and a prompt is often several paragraphs — or a
+// log pasted whole, with blank lines and tabs in front of what it says. Newlines
+// and tabs inside that line are folded to single spaces, because a tab has no
+// column to line up with in a bar and only shows as a ragged gap; blank lines in
+// front are skipped, because a bar that took the first of them would show nothing
+// at all.
+func barLine(text string, max int) string {
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.Join(strings.Fields(line), " "); line != "" {
+			return core.TrimTitle(line, max)
+		}
 	}
-	line = strings.Join(strings.Fields(line), " ")
-	return core.TrimTitle(line, 58)
+	return ""
+}
+
+// barTip is a message as a bar's tip says it: one paragraph, cut at a word where it
+// stops being about which message this is.
+//
+// The tip hangs over the list it describes, so it is two or three lines and never a
+// page: a prompt pasted from a terminal ran to six lines of a bubble taller than the
+// six bars beside it, and a person hovering a bar is asking which prompt it holds,
+// not reading it. The whole of it is still a click away — the bar appends it to the
+// editor — and this is the one place it is worth cutting.
+const barTipLimit = 100
+
+func barTip(text string) string {
+	return core.TrimTitle(text, barTipLimit)
+}
+
+// promptHistorySummary is one prompt as a history bar: its first line, cut at a
+// word. The whole prompt is in the tip, cut where it runs long.
+func promptHistorySummary(text string) string {
+	return barLine(text, 58)
 }
 
 // composerHistoryButton is the history button on the composer's footer, with the
@@ -332,7 +355,7 @@ func (a *App) promptHistoryRow(c *ui.Context, k core.SessionKey, prompt string, 
 	row := ui.Row(c).Key(prompt).FillWidth().Height(historyBarHeight).Padding(0, Space12).Gap(Space8).
 		AlignItems(ui.Center).Radius(RadiusCard).TransformOrigin(.5, historyFanOrigin(step, size)).
 		Focusable().Role(ui.RoleButton).
-		Label(S("composer.historyUse") + ": " + prompt).Tooltip(prompt)
+		Label(S("composer.historyUse") + ": " + prompt).Tooltip(barTip(prompt))
 	hovered := row.Hovered() && !list.closing
 	material := a.pal.historyGlass()
 	if hovered {

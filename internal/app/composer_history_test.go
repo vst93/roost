@@ -664,3 +664,57 @@ func TestTheBarUnderThePointerBrightens(t *testing.T) {
 		})
 	}
 }
+
+// A bar and its tip are one line of text and one short paragraph: a prompt pasted
+// from a terminal is six lines with tabs in front of them, and neither the bar nor
+// the bubble that hangs over it may show them as they are.
+func TestABarAndItsTipAreOneLine(t *testing.T) {
+	for _, in := range []string{
+		"\n\n\tCommand output:\n\tline one\n\tline two",
+		"a\tb\t\tc",
+		"  leading   and   trailing  ",
+		"one line only",
+		"",
+	} {
+		bar := promptHistorySummary(in)
+		if strings.ContainsAny(bar, "\n\t") {
+			t.Errorf("the bar keeps white space: %q from %q", bar, in)
+		}
+		if n := len([]rune(bar)); n > 59 {
+			t.Errorf("the bar is %d runes, want at most 58 and an ellipsis: %q", n, bar)
+		}
+		tip := barTip(in)
+		if strings.ContainsAny(tip, "\n\t") {
+			t.Errorf("the tip keeps white space: %q from %q", tip, in)
+		}
+		if n := len([]rune(tip)); n > barTipLimit+1 {
+			t.Errorf("the tip is %d runes, want at most %d: %q", n, barTipLimit+1, tip)
+		}
+		if strings.Contains(tip, "…") && !strings.HasSuffix(tip, "…") {
+			t.Errorf("the tip has an ellipsis that ends nothing: %q", tip)
+		}
+	}
+	// A prompt that starts with blank lines still says something in the bar: a bar
+	// that took the first empty line would show nothing at all.
+	if got := promptHistorySummary("\n\n\tCommand output:\n\tline one"); got != "Command output:" {
+		t.Errorf("the bar = %q, want the first line with words on it", got)
+	}
+}
+
+// A long prompt is cut in its tip: the bubble is a few lines, not the page of text
+// a pasted log would make it.
+func TestALongPromptIsCutInItsTip(t *testing.T) {
+	long := strings.Repeat("the upload test fails about one run in five. ", 12)
+	if got, want := barTip(long), 1; len([]rune(got)) > barTipLimit+want {
+		t.Fatalf("the tip is %d runes, want at most %d", len([]rune(got)), barTipLimit+want)
+	}
+	if got := barTip(long); !strings.HasSuffix(got, "…") {
+		t.Errorf("the tip does not end where it was cut: %q", got)
+	}
+	// A prompt inside the limit is shown whole, with no ellipsis to apologize for
+	// a cut that did not happen.
+	short := "run the suite ten times"
+	if got := barTip(short); got != short {
+		t.Errorf("the tip of a short prompt = %q, want it whole", got)
+	}
+}
