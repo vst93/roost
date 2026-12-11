@@ -445,65 +445,32 @@ func (a *App) sidebarFacet(c *ui.Context, facet sidebarFacet, value *int) {
 	perRow := max(1, facet.perRow)
 	ui.Column(c).Gap(Space8).Role(ui.RoleRadioGroup).Label(S(facet.label)).Children(func() {
 		a.label(c, S(facet.label), a.pal.Text3)
-		// One flat trough per row of choices, and the chosen one carries a glass lens.
-		//
-		// This used to be a pane of glass per option, so a facet of three was three pieces
-		// of material side by side and a panel of five facets was fifteen — the material
-		// stopped saying anything because it was everywhere. Now the trough is a tint and
-		// the lens is the only material on the control, which is also what makes the choice
-		// travelling worth looking at.
+		// The facet is one or more rows of choices, and a row with the current value on it
+		// carries the lens. A facet whose options do not fit one line is several rows, and
+		// only the row holding the choice gets a lens — see lensControl.
+		var rows []lensRow
 		for start := 0; start < len(facet.options); start += perRow {
 			end := min(len(facet.options), start+perRow)
-			count := end - start
 			options := facet.options[start:end]
-			// Which choice of this row is the current one, or -1 when the value is
-			// elsewhere: a facet can hold more choices than fit on one line, and a lens on a
-			// row that holds none of them would be a lens over nothing.
-			selected := -1
+			row := lensRow{key: "facet-" + facet.label + "-" + itoa(start), selected: -1}
 			for i, option := range options {
+				row.options = append(row.options, lensOption{key: option.key, label: S(option.key)})
 				if *value == option.value {
-					selected = i
+					row.selected = i
 				}
 			}
-			track := ui.Row(c).Gap(Space4).Padding(Space4).Radius(RadiusPill).
-				Background(a.pal.lensTrough())
-			if selected >= 0 {
-				a.lensGlass(c, track, selected, count)
+			rows = append(rows, row)
+		}
+		// A pick names a row and a place in it; the facet's options are one list, so the
+		// row's offset in it is added back here.
+		a.lensControl(c, rows, func(row, option int) {
+			at := row * perRow
+			if at+option < len(facet.options) {
+				*value = facet.options[at+option].value
+				a.sidebarList.ScrollTo(0, ui.Start)
 			}
-			track.Children(func() {
-				for _, option := range options {
-					a.sidebarFilterChoice(c.Key(option.key), value, option.value, S(option.key))
-				}
-			})
-		}
+		})
 	})
-}
-
-// sidebarFilterChoice is one choice inside a facet's trough.
-//
-// The chosen one takes the lens's ink rather than a fill of its own: the lens is under it,
-// and a fill on top of a lens would be two answers to "which one".
-func (a *App) sidebarFilterChoice(c *ui.Context, value *int, option int, label string) {
-	checked := *value == option
-	b := ui.ButtonBase(c).Label(label).Role(ui.RoleRadio).Checked(checked).Grow(1).Basis(0).
-		MinHeight(a.actionSize()).Radius(RadiusPill).Padding(0, Space4)
-	ink := a.pal.Text2
-	switch {
-	case checked:
-		ink = a.pal.Text
-	case b.Hovered() || b.Pressed():
-		ink = a.pal.Text
-	}
-	b.Children(func() {
-		text := ui.Text(c, label).FontSize(12).TextColor(ink).MaxLines(1)
-		if checked {
-			text.Bold()
-		}
-	})
-	if b.Clicked() && !checked {
-		*value = option
-		a.sidebarList.ScrollTo(0, ui.Start)
-	}
 }
 
 // Pinning never selects a session or modifies its runtime. A failed local save

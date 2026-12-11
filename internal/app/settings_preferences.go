@@ -68,17 +68,22 @@ func (a *App) preferenceChoice(c *ui.Context, label string, index int, options [
 	}
 	layout.Padding(Space12, 0).Children(func() {
 		ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Grow(1).Wrap()
-		// A lens control rather than the header's glass capsule: this row is already inside
-		// a dialog of the material, and a second pane of it here made the setting heavier
-		// than the thing it sets.
-		track := a.lensSegmented(c, &index, options...).Label(label).
-			Width(min(float32(300), w-2*Space16)).MinHeight(max(a.segmentedHeight(), settingsControlHeight(c)+2*Space4))
-		if w < 540 {
-			track.FillWidth().MaxWidth(300)
+		// The same control as the filter panel and the quick settings: a flat trough with a
+		// travelling lens, because this row is already inside a dialog of the material. See
+		// lensControl.
+		row := lensRow{key: "pref-" + label, selected: index}
+		for i, name := range options {
+			row.options = append(row.options, lensOption{key: itoa(i), label: name})
 		}
-		if track.Changed() {
-			change(index)
-		}
+		width := min(float32(300), w-2*Space16)
+		ui.Row(c).Width(width).MinHeight(max(a.segmentedHeight(), settingsControlHeight(c)+2*Space4)).
+			Children(func() {
+				before := index
+				a.lensControl(c, []lensRow{row}, func(_, option int) { index = option })
+				if index != before {
+					change(index)
+				}
+			})
 	})
 }
 

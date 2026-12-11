@@ -123,26 +123,20 @@ func (a *App) quickSettingRow(c *ui.Context, label string, index *int, focusSele
 	selected := *index
 	ui.Row(c).AlignItems(ui.Center).Gap(Space12).Children(func() {
 		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
-		parts := ui.SegmentedBase(c, index, len(labels))
-		// A flat trough with a travelling glass lens, rather than the header's capsule of
-		// glass: this control is already inside a panel of the material, and a second pane
-		// of it there said nothing. See lens_segmented.go.
-		track := a.lensTrack(c, parts.Track).FocusGroup(ui.Horizontal).Width(120).Label(label)
-		a.lensGlass(c, track, selected, len(labels))
-		track.Children(func() {
-			for i, name := range labels {
-				glyph := ""
-				if i < len(glyphs) {
-					glyph = glyphs[i]
-				}
-				segment, focused := a.lensChoice(c, parts, i, len(labels), selected, name, glyph, focusSelected)
-				if focused {
-					keyboardWithin = true
-				}
-				if glyph != "" {
-					segment.Tooltip(name)
-				}
+		// The same control the filter panel and the settings page use: a flat trough with a
+		// travelling lens. See lensControl.
+		row := lensRow{key: "quick-" + label, selected: selected, focusSelected: focusSelected}
+		for i, name := range labels {
+			option := lensOption{key: itoa(i), label: name}
+			if i < len(glyphs) {
+				option.glyph, option.tooltip = glyphs[i], name
 			}
+			row.options = append(row.options, option)
+		}
+		// The row reports whether the focus is inside it, which is what keeps the panel open
+		// while a person is choosing and lets Escape hand it back to the trigger.
+		keyboardWithin = a.lensControl(c, []lensRow{row}, func(_, option int) {
+			*index = option
 		})
 	})
 	return keyboardWithin
