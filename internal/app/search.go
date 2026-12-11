@@ -187,7 +187,9 @@ func (a *App) searchAll(query string) {
 	a.palette.stopped = false
 	a.palette.capped = false
 	a.palette.completed, a.palette.total = 0, 0
-	a.palette.list.ScrollTo(0, style.Start)
+	if a.palette.list != nil {
+		a.palette.list.ScrollTo(0, style.Start)
+	}
 	query = strings.TrimSpace(query)
 	if query == "" {
 		a.refresh()

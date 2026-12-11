@@ -254,7 +254,12 @@ func TestComposerReadOnlyHasNoSendAction(t *testing.T) {
 	}
 	a.selected.Set(core.SessionKey{Source: "read", ID: "recent"})
 	a.hasSel.Set(true)
-	tt := ui.NewTester(a.composerView, 640, 460)
+	tt := ui.NewTester(func() {
+		ui.Dynamic(func() {
+			a.rev.Get()
+			a.composerView()
+		})
+	}, 640, 460)
 	tt.Frame()
 	if _, ok := tt.Find(S("composer.label")); ok {
 		t.Fatal("empty read-only source exposed reply editor")

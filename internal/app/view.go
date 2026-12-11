@@ -48,8 +48,12 @@ func (a *App) View() {
 	// The view builds once. The screen switch decides once which page is built;
 	// each page's chrome follows rev, and the transcript and sidebar lists
 	// follow their item signals without being remade.
+	// The key reads the window's size through a reader taken while the view is
+	// being made: a rerun of the key can happen between frames, where
+	// ui.Current has no window.
+	size := c.Size()
 	ui.DynamicOn(func() navKey {
-		sz := ui.Current().Size().Get()
+		sz := size.Get()
 		return navKey{
 			Screen:   a.screen.Get(),
 			Sel:      a.selected.Get(),
@@ -58,7 +62,7 @@ func (a *App) View() {
 			Width:    int(sz.Width),
 			Height:   int(sz.Height),
 		}
-	}, func(navKey) {
+	}, func(k navKey) {
 		if a.screen.Get() == ScreenSettings {
 			// The settings page remakes only when the page or section changes:
 			// its controls hold their own state, and remaking on every saved
@@ -2204,6 +2208,7 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 		transcript.TrackScroll(a.transcriptScroll)
 		if a.hasPendingScroll {
 			a.hasPendingScroll = false
+			transcript.HoldPlace()
 			transcript.ScrollTo(a.pendingScroll, style.Start)
 		}
 		ui.Watch(func() [2]float32 {

@@ -98,7 +98,6 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 			// retargets the lens from wherever it is, never starting a second
 			// flight, and hands the choice to the app.
 			ui.Watch(func() int { return sig.Get() }, func(v, _ int) {
-				println("lens watch", v, selected)
 				if v == selected {
 					return
 				}

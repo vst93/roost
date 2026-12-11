@@ -762,7 +762,6 @@ func (a *App) open(k core.SessionKey) {
 		a.historyCursor.Set(cached.cursor)
 	}
 	a.clearPreview()
-	a.list = nil
 	a.turnAtTop = 0
 	a.turnJump = turnJumpState{}
 	a.turnGlide = turnGlide{}
@@ -828,7 +827,6 @@ func (a *App) openRoom(k core.SessionKey) {
 		a.transcript.Set(cached.events)
 	}
 	a.clearPreview()
-	a.list = nil
 	a.turnAtTop = 0
 	a.turnJump = turnJumpState{}
 	a.turnGlide = turnGlide{}
@@ -1583,16 +1581,16 @@ func (a *App) restoreReading(k core.SessionKey) {
 	}
 	for i := range a.transcript.Get() {
 		if a.transcript.Get()[i].ID == st.ScrollID {
+			a.following.Set(false)
 			if a.list != nil {
+				a.list.HoldPlace()
 				a.list.ScrollTo(i, style.Start)
 			} else {
 				a.pendingScroll, a.hasPendingScroll = i, true
 			}
-			a.following.Set(true)
 			return
 		}
 	}
-	a.following.Set(true)
 }
 func (a *App) saveDraft() {
 	a.persistDraft()
