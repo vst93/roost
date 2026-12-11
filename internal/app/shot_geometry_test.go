@@ -4,6 +4,7 @@ import (
 	"image"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,7 +29,7 @@ func checkShotGeometry(t *testing.T, scene string, tt *ui.Tester, pal Palette, w
 
 	// Compare exported RGB channels, not ui.Color structs (which carry private
 	// color-space data). The background set comes from this scene's palette.
-	backgrounds := [...]ui.Color{pal.Bg, pal.Panel, pal.Elevated, pal.Hover, pal.Selected}
+	backgrounds := [...]s.Color{pal.Bg, pal.Panel, pal.Elevated, pal.Hover, pal.Selected}
 	black, bottomBlack, content := 0, 0, 0
 	const bottomRows = 40
 	// Inspect every pixel, including single-pixel black bands: no sampling.

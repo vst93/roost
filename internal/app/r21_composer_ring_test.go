@@ -4,6 +4,7 @@ import (
 	"image"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,7 +28,7 @@ func r21Editor(t *testing.T, tt *ui.Tester) ui.Rect {
 // shell's box grown by three DIPs on every side, which is where the theme's
 // ring lands (offset plus width). The editor's own text is inside the box, so
 // only a drawn ring can put this colour in the band.
-func r21Ring(img *image.RGBA, c ui.Color, r ui.Rect) int {
+func r21Ring(img *image.RGBA, c s.Color, r ui.Rect) int {
 	const grow = 3
 	n := 0
 	b := img.Bounds()

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -281,7 +282,7 @@ func TestTranscriptTailClearsTheFloatingComposer(t *testing.T) {
 	a.open(core.SessionKey{Source: "H", ID: "b"})
 	waitLoad(t, a)
 	a.following = false
-	a.list.ScrollTo(0, ui.Start)
+	a.list.ScrollTo(0, s.Start)
 	tt, editor := r11Composer(t, a, 1240, 820)
 	if a.list.AtEnd() {
 		t.Fatal("the fixture must start above the tail")

@@ -2,11 +2,12 @@ package app
 
 import (
 	"context"
-	"fmt"
+
 	"runtime"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/client"
@@ -101,7 +102,8 @@ func (a *App) finishAnswer(cl *client.Client, form *answerForm, st *answerState,
 	}
 }
 
-func (a *App) askCard(c *ui.Context, ask core.Ask) {
+func (a *App) askCard(ask core.Ask) {
+	c := ui.Current()
 	live := ask
 	form := a.bindAnswerForm(live)
 	ask = form.ask // a stale form keeps its original prompts and input holders
@@ -114,141 +116,167 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 	// reading column: the same width, centred on the same axis. Left to fill the
 	// pane it reached past the prose on both sides and stood out as the one block
 	// that ignored the column.
-	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-		card := ui.Column(c.Key(struct {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+		// TODO(mygo 1.0): .Width(a.proseWidth()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(a.pal.Stroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		card := ui.Column().Key(struct {
 			Key  core.AskKey
 			Form *answerForm
-		}{ask.Key(), form})).Width(a.proseWidth(c)).Padding(Space12, Space16).Radius(RadiusCard).Gap(Space8).
-			Border(1, a.pal.Stroke).Material(a.pal.controlGlass())
+		}{ask.Key(), form}).Style(s.Width(a.proseWidth()), s.Padding(Space12, Space16), s.Radius(RadiusCard), s.Gap(Space8), s.BorderWidth(1), s.BorderColor(a.pal.Stroke)).Material(a.pal.controlGlass())
 		if a.shouldRevealRequest(live) {
-			card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+			card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
 		}
 		card.Children(func() {
 			if form.stale {
-				a.changedAnswerView(c, form, live, busy)
+				a.changedAnswerView(form, live, busy)
 				if a.answerForms[live.Key()] != form {
 					return
 				}
 			}
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, view.AskTitle(ask)).FontSize(13).Bold().TextColor(a.pal.Text).Grow(1)
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(view.AskTitle(ask)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
 				badge := "ask.badge"
 				if form.stale {
 					badge = "ask.previous"
 				}
-				ui.Text(c, S(badge)).FontSize(11).TextColor(a.pal.Blocked)
+				// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S(badge)).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 			})
 			if ask.Body != "" && ask.Body != ask.Title {
-				ui.Text(c, ask.Body).FontSize(12).TextColor(a.pal.Text2).Selectable()
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(ask.Body).Style(s.FontSize(12), s.TextColor(a.pal.Text2)).Selectable()
 			}
 			switch ask.Kind {
 			case core.AskApproval:
-				ui.Row(c).Gap(Space8).Wrap().Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
 					for _, opt := range ask.Options {
-						button := a.button(c, opt.Label).Disabled(disabled)
+						button := a.button(opt.Label).Disabled(disabled)
 						if opt.Danger {
-							button.TextColor(a.pal.Blocked)
+							// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+							button.Style(s.TextColor(a.pal.Blocked))
 						}
-						if button.Clicked() {
+						button.OnClick(func() {
 							a.answerAsk(ask, opt.Value, nil, "")
-						}
+						})
 					}
 				})
 			case core.AskClarify:
 				if ask.Review {
-					a.structuredAnswerFields(c, ask, disabled)
+					a.structuredAnswerFields(ask, disabled)
 				} else {
-					a.clarifyFields(c, ask, disabled, form.stale)
+					a.clarifyFields(ask, disabled, form.stale)
 				}
 			case core.AskSecret:
 				value := a.askField(askFieldKey(ask.Key(), "secret"))
-				in := a.textInput(c.Key("answer-secret"), value).Label(view.AskTitle(ask)).Password().ReadOnly(form.stale).Disabled(disabled && !form.stale).Grow(1)
-				submit := in.Submitted()
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, S("ask.secretHint")).FontSize(11).TextColor(a.pal.Text3).Grow(1)
-					if a.primaryButton(c, S("ask.answer")).Disabled(disabled || strings.TrimSpace(*value) == "").Clicked() {
-						submit = true
+				in := a.textInput(value)
+				in.Password(true)
+				in.Element = in.Element.Style(s.Grow(1))
+				in.Label(view.AskTitle(ask))
+				in.ReadOnly(form.stale).Disabled(disabled && !form.stale)
+				submit := func() {
+					if !disabled && strings.TrimSpace(value.Get()) != "" {
+						a.answerAsk(ask, "", nil, value.Get())
 					}
-				})
-				if submit && !disabled && strings.TrimSpace(*value) != "" {
-					a.answerAsk(ask, "", nil, *value)
 				}
+				in.OnSubmit(func() { submit() })
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					ui.Text(S("ask.secretHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1))
+					a.primaryButton(S("ask.answer")).Disabled(disabled || strings.TrimSpace(value.Get()) == "").OnClick(submit)
+				})
 			}
 			if ask.CanDismiss {
-				ui.Row(c).Gap(Space8).Wrap().Children(func() {
-					if ask.Review && a.button(c, S("ask.decline")).Disabled(disabled).Clicked() {
-						a.answerAsk(ask, "decline", nil, "")
+				ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+					if ask.Review {
+						a.button(S("ask.decline")).Disabled(disabled).OnClick(func() {
+							a.answerAsk(ask, "decline", nil, "")
+						})
 					}
 					choice := ""
 					if ask.Review {
 						choice = "cancel"
 					}
-					if a.button(c, S("settings.cancel")).Disabled(disabled).Clicked() {
+					a.button(S("settings.cancel")).Disabled(disabled).OnClick(func() {
 						a.answerAsk(ask, choice, nil, "")
-					}
+					})
 				})
 			}
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if busy {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 					if !c.Preferences().ReduceMotion {
-						ui.Spinner(c)
+						ui.Spinner()
 					}
-					ui.Text(c, S("ask.submitting")).FontSize(11).TextColor(a.pal.Text3)
+					// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(S("ask.submitting")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 				})
 			} else if !canAnswer {
-				ui.Text(c, S("ask.unavailable")).FontSize(11).TextColor(a.pal.Text3)
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("ask.unavailable")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if st != nil && st.err != nil {
-				ui.Text(c, S("ask.failed")).FontSize(12).TextColor(a.pal.Blocked)
-				ui.Text(c, S("ask.retryHint")).FontSize(11).TextColor(a.pal.Text3)
+				// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("ask.failed")).Style(s.FontSize(12), s.TextColor(a.pal.Blocked))
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("ask.retryHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 			}
 		})
 	})
 }
 
-func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
+func (a *App) clarifyFields(ask core.Ask, disabled, stale bool) {
 	// The existing transport contract carries one string per question. Do not
 	// invent an encoding for a multiple-selection answer that it cannot carry.
+	c := ui.Current()
 	for _, q := range ask.Questions {
 		if q.Multi {
-			ui.Text(c, S("ask.multiUnsupported")).FontSize(12).TextColor(a.pal.Text2)
+			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("ask.multiUnsupported")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 			return
 		}
 	}
 	if len(ask.Questions) == 0 {
-		ui.Text(c, S("ask.unavailable")).FontSize(12).TextColor(a.pal.Text2)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("ask.unavailable")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		return
 	}
-	values := make(map[string]*string, len(ask.Questions))
+	values := make(map[string]*ui.Signal[string], len(ask.Questions))
 	submit := false
 	for _, q := range ask.Questions {
 		value := a.askField(askFieldKey(ask.Key(), q.ID))
 		values[q.ID] = value
-		ui.Text(c, q.Question).FontSize(12).TextColor(a.pal.Text2)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(q.Question).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		if len(q.Options) > 0 {
-			ui.Row(c).Gap(Space8).Wrap().Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
 				for _, opt := range q.Options {
-					button := a.button(c, opt).Radius(RadiusPill).Disabled(disabled)
-					if *value == opt {
-						button.Background(a.pal.Selected)
+					button := a.button(opt).Style(s.Radius(RadiusPill)).Disabled(disabled)
+					if value.Get() == opt {
+						button.Style(s.Background(a.pal.Selected))
 					}
-					if button.Clicked() {
-						*value = opt
+					// TODO(mygo 1.0): this handler changes value.Get(), submit, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					button.OnClick(func() {
+						value.Set(opt)
 						// A single choice remains a one-tap answer. Multiple
 						// questions collect all values before one submission.
 						if len(ask.Questions) == 1 {
 							submit = true
 						}
-					}
+					})
 				}
 			})
 		} else {
-			_, h := c.Size()
+			// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+			_, h := windowSize(c)
 			form := a.answerForms[ask.Key()]
-			in := a.textArea(c.Key(struct{ Field string }{q.ID}), value).Label(q.Question).Placeholder(q.Question).
-				Lines(1, 6).MinHeight(0).MaxHeight(min(float32(120), h*.16)).Padding(Space8, Space8).FixedLineHeight(20).FontSize(13).
-				ReadOnly(stale).Disabled(disabled && !stale).FillWidth()
+			// TODO(mygo 1.0): textArea no longer takes a context: give the key to the element it makes with .Key
+			// TODO(mygo 1.0): .MaxHeight(min(float32(120), h*.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			in := a.textArea(value)
+			in.Lines(1, 6).Placeholder(q.Question)
+			in.Element = in.Element.Style(s.MinHeight(0), s.MaxHeight(min(float32(120), h*.16)), s.Padding(Space8, Space8), s.FixedLineHeight(20), s.FontSize(13), s.Width(s.Fill))
+			in.Label(q.Question).ReadOnly(stale).Disabled(disabled && !stale)
 			in.OnTextKey(func(key ui.TextKey) bool {
 				if !clarifySubmit(key.Key, key.Mods) {
 					return false
@@ -256,27 +284,29 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 				a.submitClarify(ask, form, q.ID, key.Text())
 				return true
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if in.Focused() && !disabled {
 				mod := "Ctrl"
 				if runtime.GOOS == "darwin" {
 					mod = "Cmd"
 				}
-				ui.Text(c, fmt.Sprintf(S("ask.editKeys"), mod)).FontSize(11).TextColor(a.pal.Text3)
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf(S("ask.editKeys"), mod).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 			}
 		}
 	}
 	ready := true
 	answers := make(map[string]string, len(values))
 	for key, value := range values {
-		answers[key] = *value
-		if strings.TrimSpace(*value) == "" {
+		answers[key] = value.Get()
+		if strings.TrimSpace(value.Get()) == "" {
 			ready = false
 		}
 	}
 	if len(ask.Questions) > 1 || len(ask.Questions[0].Options) == 0 {
-		if a.primaryButton(c, S("ask.answer")).Disabled(disabled || !ready).Clicked() {
+		a.primaryButton(S("ask.answer")).Disabled(disabled || !ready).OnClick(func() {
 			submit = true
-		}
+		})
 	}
 	if submit && ready && !disabled {
 		a.answerAsk(ask, "", answers, "")

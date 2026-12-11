@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
@@ -24,13 +25,13 @@ type draftSnapshot struct {
 	notice         string
 }
 type draftPanel struct {
-	query  string
+	query  *ui.Signal[string]
 	detail *draftSnapshot
 }
 
 func (a *App) draftText(k core.SessionKey) string {
 	if a.selected == k && k.ID != "" {
-		return a.composer
+		return a.composer.Get()
 	}
 	return a.local.Get(k).Draft
 }
@@ -41,7 +42,7 @@ func (a *App) localDrafts(query string) []localDraft {
 	states := a.local.All()
 	if a.selected.ID != "" {
 		st := states[a.selected]
-		st.Draft = a.composer
+		st.Draft = a.composer.Get()
 		states[a.selected] = st
 	}
 	var out []localDraft
@@ -88,7 +89,7 @@ func (a *App) openDrafts() {
 	a.closePalette()
 	a.closeNewChat()
 	a.queueDetail = nil
-	a.drafts = &draftPanel{}
+	a.drafts = &draftPanel{query: ui.NewSignal("")}
 	a.refresh()
 }
 func (a *App) closeDrafts() { a.drafts = nil; a.refresh() }
@@ -134,7 +135,7 @@ func (a *App) removeDraft(d *draftSnapshot) {
 		return
 	}
 	if a.selected == d.draft.key {
-		a.composer = ""
+		a.composer.Set("")
 	}
 	a.drafts.detail = nil
 	a.refresh()
@@ -164,20 +165,23 @@ func (a *App) openDraftConversation(d *draftSnapshot) {
 	}
 }
 func localSessionLabel(k core.SessionKey) string { return string(k.Source) + " / " + k.ID }
-func (a *App) draftsView(c *ui.Context) {
+func (a *App) draftsView() {
+	c := ui.Current()
 	d := a.drafts
 	if d == nil {
 		return
 	}
-	w, h := c.Size()
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, h := windowSize(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
 		var panel ui.Element
 		back.Children(func() {
-			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
-				Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("drafts.title")).Children(func() {
+			// TODO(mygo 1.0): .Width(min(float32(640), w-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Height(min(float32(660), h-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(640), w-32)), s.Height(min(float32(660), h-32)), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("drafts.title")).Children(func() {
 				all := a.localDrafts("")
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 					title := S("drafts.title")
 					if d.detail == nil {
 						title = fmt.Sprintf(S("drafts.count"), len(all))
@@ -185,39 +189,44 @@ func (a *App) draftsView(c *ui.Context) {
 							title = S("drafts.currentOnly")
 						}
 					}
-					ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if d.detail != nil && a.button(c, S("drafts.back")).Clicked() {
-						d.detail = nil
+					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+					if d.detail != nil {
+						a.button(S("drafts.back")).OnClick(func() {
+							d.detail = nil
+						})
 					}
-					if a.button(c, S("settings.done")).Clicked() {
+					a.button(S("settings.done")).OnClick(func() {
 						a.closeDrafts()
-					}
+					})
 				})
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.local.Err() != nil {
-					ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, S("drafts.unavailableStore")).FontSize(11).TextColor(a.pal.Blocked).Grow(1)
-						if a.button(c, S("local.review")).Clicked() {
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(S("drafts.unavailableStore")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked), s.Grow(1))
+						a.button(S("local.review")).OnClick(func() {
 							a.closeDrafts()
 							a.openLocalRecovery()
-						}
+						})
 					})
 				}
 				if detail := d.detail; detail != nil {
-					a.draftDetailView(c, detail)
+					a.draftDetailView(detail)
 					return
 				}
-				a.panelSearch(c, ui.Row(c.Key("draft-filter")).Shrink(0), &d.query, S("drafts.filter"), S("drafts.filter")).AutoFocus()
-				ui.Text(c, S("drafts.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
-				items := a.filterLocalDrafts(all, d.query)
+				a.panelSearch(ui.Row().Key("draft-filter").Style(s.NoShrink(true)), d.query, S("drafts.filter"), S("drafts.filter")).AutoFocus()
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("drafts.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
+				items := a.filterLocalDrafts(all, d.query.Get())
 				summary := fmt.Sprintf(S("drafts.matches"), len(items), len(all))
 				if a.local.Err() != nil {
 					summary = ""
 				} // header already explains current-memory-only scope
-				if a.localInventoryFilter(c, &d.query, summary) {
-					items = all
-				}
-				ui.Scroll(c.Key("draft-list")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-					ui.Column(c).FillWidth().Dividers(1, a.pal.Stroke).Children(func() {
+				a.localInventoryFilter(d.query, summary, func() { items = all })
+				ui.ScrollView().Key("draft-list").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(items) == 0 {
 							empty := S("drafts.empty")
 							if len(all) == 0 {
@@ -226,12 +235,16 @@ func (a *App) draftsView(c *ui.Context) {
 							if a.local.Err() != nil {
 								empty = S("drafts.noMemory")
 							}
-							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
+							// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(empty).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 						}
+						// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						for _, draft := range items {
-							ui.Column(c.Key(draft.key)).Padding(Space12).Gap(Space8).Children(func() {
-								ui.Text(c, draft.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
-								ui.Text(c, localSessionLabel(draft.key)+" · "+a.sourceName(draft.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
+							ui.Column().Key(draft.key).Style(s.Padding(Space12), s.Gap(Space8)).Children(func() {
+								// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(draft.title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1))
+								// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(localSessionLabel(draft.key)+" · "+a.sourceName(draft.key.Source)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
 								status := S("drafts.saved")
 								if !draft.listed {
 									status = S("drafts.unlisted")
@@ -239,84 +252,103 @@ func (a *App) draftsView(c *ui.Context) {
 								if !draft.saved {
 									status = S("drafts.memory")
 								}
-								ui.Text(c, status).FontSize(11).TextColor(a.pal.Text3)
+								// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(status).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 								text := oneLine(draft.text, 180)
 								if text == "" {
 									text = S("drafts.whitespace")
 								}
-								ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)
-								if a.button(c, S("drafts.view")).Label(fmt.Sprintf(S("drafts.viewLabel"), localSessionLabel(draft.key))).Clicked() {
+								// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(text).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
+								a.button(S("drafts.view")).Label(fmt.Sprintf(S("drafts.viewLabel"), localSessionLabel(draft.key))).OnClick(func() {
 									a.inspectDraft(draft)
-								}
+								})
 							})
 						}
 					})
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+		close := func() {
 			if d.detail != nil {
 				d.detail = nil
 			} else {
 				a.closeDrafts()
 			}
 		}
+		back.OverlayShortcut(0, ui.KeyEscape, close)
+		panel.OnPressOutside(close)
 	})
 }
-func (a *App) draftDetailView(c *ui.Context, d *draftSnapshot) {
+func (a *App) draftDetailView(d *draftSnapshot) {
 	current := a.draftCurrent(d)
-	ui.Text(c, d.draft.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
-	ui.Text(c, localSessionLabel(d.draft.key)+" · "+a.sourceName(d.draft.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
+	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(d.draft.title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1))
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(localSessionLabel(d.draft.key)+" · "+a.sourceName(d.draft.key.Source)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !d.draft.saved {
-		ui.Text(c, S("drafts.memory")).FontSize(11).TextColor(a.pal.Blocked)
+		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("drafts.memory")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 	}
-	ui.Scroll(c.Key(struct {
+	ui.ScrollView().Key(struct {
 		key  core.SessionKey
 		part string
-	}{d.draft.key, "draft-body"})).Grow(1).FillWidth().Children(func() {
-		ui.Text(c, d.draft.text).FontSize(13).LineHeight(1.5).TextColor(a.pal.Text).Selectable()
+	}{d.draft.key, "draft-body"}).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(d.draft.text).Style(s.FontSize(13), s.LineHeight(1.5), s.TextColor(a.pal.Text)).Selectable()
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !current {
-		ui.Text(c, S("drafts.changed")).FontSize(11).TextColor(a.pal.Blocked)
+		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("drafts.changed")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.notice != "" {
 		color := a.pal.Blocked
 		if d.notice == "drafts.copied" {
 			color = a.pal.Text2
 		}
-		ui.Text(c, S(d.notice)).FontSize(11).TextColor(color)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S(d.notice)).Style(s.FontSize(11), s.TextColor(color))
 	}
 	_, listed := a.client.Session(d.draft.key)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !listed {
-		ui.Text(c, S("drafts.unavailableSession")).FontSize(11).TextColor(a.pal.Text3)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("drafts.unavailableSession")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.confirm {
-		ui.Text(c, S("drafts.removeHint")).FontSize(12).TextColor(a.pal.Text2)
-		ui.Row(c).Gap(Space8).Wrap().Children(func() {
-			if a.button(c, S("settings.cancel")).Clicked() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("drafts.removeHint")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+			// TODO(mygo 1.0): this handler changes d.confirm, d.notice, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			a.button(S("settings.cancel")).OnClick(func() {
 				d.confirm = false
 				d.notice = ""
-			}
-			if a.button(c, S("drafts.confirmRemove")).TextColor(a.pal.Blocked).Disabled(!current || a.local.Err() != nil).Clicked() {
+			})
+			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			a.button(S("drafts.confirmRemove")).Style(s.TextColor(a.pal.Blocked)).Disabled(!current || a.local.Err() != nil).OnClick(func() {
 				a.removeDraft(d)
-			}
+			})
 		})
 	} else {
-		ui.Row(c).Gap(Space8).Wrap().Children(func() {
-			if a.button(c, S("action.copyText")).Clicked() {
+		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+			a.button(S("action.copyText")).OnClick(func() {
 				if err := mygo.Clipboard.Write(transfer.TextData(d.draft.text), mygo.ClipboardOptions{}); err != nil {
 					d.notice = "drafts.copyFailed"
 				} else {
 					d.notice = "drafts.copied"
 				}
-			}
-			if a.button(c, S("drafts.open")).Disabled(!current || !listed).Clicked() {
+			})
+			a.button(S("drafts.open")).Disabled(!current || !listed).OnClick(func() {
 				a.openDraftConversation(d)
-			}
-			if a.button(c, S("drafts.remove")).Disabled(!current || a.local.Err() != nil).Clicked() {
+			})
+			a.button(S("drafts.remove")).Disabled(!current || a.local.Err() != nil).OnClick(func() {
 				d.confirm = true
 				d.notice = ""
-			}
+			})
 		})
 	}
 }

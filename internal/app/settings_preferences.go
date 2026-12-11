@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/store"
 )
@@ -45,29 +46,34 @@ func (a *App) showPreferences(page settingsPage) {
 	a.settingsPage, a.settingsSources = page, false
 }
 
-func (a *App) preferenceFields(c *ui.Context, page settingsPage) {
+func (a *App) preferenceFields(page settingsPage) {
 	s := a.settings.Get()
 	switch page {
 	case settingsAppearancePage:
-		a.appearanceFields(c, s)
+		a.appearanceFields(s)
 	case settingsTerminalPage:
-		a.terminalPreferenceFields(c, s)
+		a.terminalPreferenceFields(s)
 	case settingsRelayPage:
-		a.relayPreferenceFields(c, s)
+		a.relayPreferenceFields(s)
 	}
 }
 
-func (a *App) preferenceChoice(c *ui.Context, label string, index int, options []string, change func(int)) {
-	w, _ := c.Size()
-	if !compactSettings(c) {
+func (a *App) preferenceChoice(label string, index int, options []string, change func(int)) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, _ := windowSize(c)
+	if !compactSettings() {
 		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
 	}
-	layout := ui.Row(c).AlignItems(ui.Center).Gap(Space16)
+	layout := ui.Row().Style(style.Align(style.Center), style.Gap(Space16))
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if w < 540 {
-		layout = ui.Column(c).Gap(Space8)
+		layout = ui.Column().Style(style.Gap(Space8))
 	}
-	layout.Padding(Space12, 0).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Grow(1).Wrap()
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	layout.Style(style.Padding(Space12, 0)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
 		// The same control as the filter panel and the quick settings: a flat trough with a
 		// travelling lens, because this row is already inside a dialog of the material. See
 		// lensControl.
@@ -76,11 +82,13 @@ func (a *App) preferenceChoice(c *ui.Context, label string, index int, options [
 			row.options = append(row.options, lensOption{key: itoa(i), label: name})
 		}
 		width := min(float32(340), max(float32(220), w-2*Space16))
-		ui.Row(c).Width(width).MinWidth(width).
-			MinHeight(max(a.segmentedHeight(), settingsControlHeight(c)+2*Space4)).
+		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .MinWidth(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(width), style.MinWidth(width), style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4))).
 			Children(func() {
 				before := index
-				a.lensControl(c, []lensRow{row}, func(_, option int) { index = option })
+				a.lensControl([]lensRow{row}, func(_, option int) { index = option })
 				if index != before {
 					change(index)
 				}
@@ -92,51 +100,60 @@ func (a *App) preferenceChoice(c *ui.Context, label string, index int, options [
 // step and the number in words beside it: a list's length is a range rather than a
 // few named choices, so the segmented control above would have to grow a segment for
 // every value, and a pair of arrows asks a person to click their way across.
-func (a *App) preferenceSlider(c *ui.Context, label string, value, lo, hi int, change func(int)) {
-	w, _ := c.Size()
-	if !compactSettings(c) {
+func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, _ := windowSize(c)
+	if !compactSettings() {
 		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
 	}
-	layout := ui.Row(c).AlignItems(ui.Center).Gap(Space16)
+	layout := ui.Row().Style(style.Align(style.Center), style.Gap(Space16))
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if w < 540 {
-		layout = ui.Column(c).Gap(Space8)
+		layout = ui.Column().Style(style.Gap(Space8))
 	}
-	layout.Padding(Space12, 0).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Grow(1).Wrap()
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	layout.Style(style.Padding(Space12, 0)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
 		width := min(float32(340), max(float32(220), w-2*Space16))
-		ui.Row(c).Width(width).MinWidth(width).Gap(Space12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, fmt.Sprint(value)).FontSize(FontLabel).TextColor(a.pal.Text).
-				MinWidth(Space16).TextAlign(ui.End)
-			v := float64(value)
-			slider := ui.StepSlider(c, &v, float64(lo), float64(hi), 1).Grow(1).Label(label)
-			if slider.Changed() {
-				change(int(v))
-			}
+		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .MinWidth(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(width), style.MinWidth(width), style.Gap(Space12), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(fmt.Sprint(value)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MinWidth(Space16), style.TextAlign(style.End))
+			v := ui.NewSignal(float64(value))
+			ui.StepSlider(v, float64(lo), float64(hi), 1).Style(style.Grow(1)).Label(label)
+			ui.Watch(func() float64 { return v.Get() }, func(nv, _ float64) {
+				change(int(nv))
+			})
 		})
 	})
 }
 
-func (a *App) preferenceSwitch(c *ui.Context, label string, value bool, change func(bool)) {
-	a.settingsSwitch(c, label, value, false, change)
+func (a *App) preferenceSwitch(label string, value bool, change func(bool)) {
+	a.settingsSwitch(label, value, false, change)
 }
 
-func (a *App) settingsSwitch(c *ui.Context, label string, value, disabled bool, change func(bool)) {
-	ui.Row(c).MinHeight(52).Padding(Space8, 0).Gap(Space16).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(Space4).Children(func() {
-			ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Wrap()
+func (a *App) settingsSwitch(label string, value, disabled bool, change func(bool)) {
+	c := ui.Current()
+	ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space16), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text))
 			if disabled {
-				ui.Text(c, S("history.notInstalled")).FontSize(12).TextColor(a.pal.Text2).Wrap()
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("history.notInstalled")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 			}
 		})
-		touch := max(a.tapMin(), settingsControlHeight(c))
-		sw := ui.SwitchBase(c, &value).Label(label).Size(max(36, touch), max(20, touch)).Shrink(0).Disabled(disabled)
+		touch := max(a.tapMin(), settingsControlHeight())
+		sig := ui.NewSignal(value)
+		sw := ui.SwitchBase(sig).Label(label).Style(style.Width(max(36, touch)), style.Height(max(20, touch)), style.NoShrink(true)).Disabled(disabled)
 		position := float32(0)
 		if value {
 			position = 1
 		}
-		if !c.Preferences().ReduceMotion {
-			position = sw.Animate("knob", position, MotionQuick)
-		}
+		_ = c
 		sw.Draw(func(p *ui.Painter, bounds ui.Rect) {
 			const width, height = 36, 20
 			track := ui.Rect{X: bounds.X + (bounds.W-width)/2, Y: bounds.Y + (bounds.H-height)/2, W: width, H: height}
@@ -154,14 +171,14 @@ func (a *App) settingsSwitch(c *ui.Context, label string, value, disabled bool, 
 			}
 			a.pal.switchKnob().PaintMaterial(p, knob, [4]float32{8, 8, 8, 8})
 		})
-		if sw.Changed() {
-			change(value)
-		}
+		ui.Watch(func() bool { return sig.Get() }, func(v, _ bool) {
+			change(v)
+		})
 	})
 }
 
-func (a *App) appearanceFields(c *ui.Context, s store.Settings) {
-	ui.Column(c).Dividers(1, a.pal.Stroke).Children(func() {
+func (a *App) appearanceFields(s store.Settings) {
+	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 		theme := 0
 		switch s.Theme {
 		case "dark":
@@ -169,7 +186,8 @@ func (a *App) appearanceFields(c *ui.Context, s store.Settings) {
 		case "light":
 			theme = 2
 		}
-		a.preferenceChoice(c.Key("theme"), S("settings.theme"), theme,
+		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+		a.preferenceChoice(S("settings.theme"), theme,
 			[]string{S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")}, func(i int) {
 				a.setSettings(func(s *store.Settings) { s.Theme = []string{"system", "dark", "light"}[i] })
 			})
@@ -177,14 +195,16 @@ func (a *App) appearanceFields(c *ui.Context, s store.Settings) {
 		if s.Lang == "zh-Hans" {
 			lang = 1
 		}
-		a.preferenceChoice(c.Key("language"), S("settings.language"), lang, []string{"English", "中文"}, func(i int) {
+		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+		a.preferenceChoice(S("settings.language"), lang, []string{"English", "中文"}, func(i int) {
 			a.setSettings(func(s *store.Settings) { s.Lang = []string{"en", "zh-Hans"}[i] })
 		})
 		width := 0
 		if s.WideChat {
 			width = 1
 		}
-		a.preferenceChoice(c.Key("chat-width"), S("settings.readingWidth"), width,
+		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+		a.preferenceChoice(S("settings.readingWidth"), width,
 			[]string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
 				a.setSettings(func(s *store.Settings) { s.WideChat = i == 1 })
 			})
@@ -192,7 +212,8 @@ func (a *App) appearanceFields(c *ui.Context, s store.Settings) {
 		// end of them is nearest the editor. Both are its own setting rather than a
 		// constant because the right answer is the person's window: a short one has
 		// room for a handful, and a tall one for more.
-		a.preferenceSlider(c.Key("history-limit"), S("settings.historyLimit"), historyLimitOf(s.HistoryLimit),
+		// TODO(mygo 1.0): preferenceSlider no longer takes a context: give the key to the element it makes with .Key
+		a.preferenceSlider(S("settings.historyLimit"), historyLimitOf(s.HistoryLimit),
 			promptHistoryLimitMin, promptHistoryLimitMax, func(n int) {
 				a.setSettings(func(s *store.Settings) { s.HistoryLimit = n })
 			})
@@ -200,18 +221,20 @@ func (a *App) appearanceFields(c *ui.Context, s store.Settings) {
 		if s.HistoryNewestFirst {
 			order = 1
 		}
-		a.preferenceChoice(c.Key("history-order"), S("settings.historyOrder"), order,
+		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+		a.preferenceChoice(S("settings.historyOrder"), order,
 			[]string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
 				a.setSettings(func(s *store.Settings) { s.HistoryNewestFirst = i == 1 })
 			})
-		a.preferenceSwitch(c.Key("notifications"), S("settings.notifications"), s.Notify, func(on bool) {
+		// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
+		a.preferenceSwitch(S("settings.notifications"), s.Notify, func(on bool) {
 			a.setSettings(func(s *store.Settings) { s.Notify = on })
 		})
 	})
 }
 
-func (a *App) terminalPreferenceFields(c *ui.Context, s store.Settings) {
-	ui.Column(c).Dividers(1, a.pal.Stroke).Children(func() {
+func (a *App) terminalPreferenceFields(s store.Settings) {
+	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 		cursor := 0
 		switch s.TerminalCursor {
 		case "underline":
@@ -219,7 +242,8 @@ func (a *App) terminalPreferenceFields(c *ui.Context, s store.Settings) {
 		case "block":
 			cursor = 2
 		}
-		a.preferenceChoice(c.Key("cursor"), S("settings.terminalCursor"), cursor,
+		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+		a.preferenceChoice(S("settings.terminalCursor"), cursor,
 			[]string{S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")}, func(i int) {
 				a.setSettings(func(s *store.Settings) { s.TerminalCursor = []string{"bar", "underline", "block"}[i] })
 			})
@@ -231,7 +255,8 @@ func (a *App) terminalPreferenceFields(c *ui.Context, s store.Settings) {
 				break
 			}
 		}
-		a.preferenceChoice(c.Key("font"), S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
+		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+		a.preferenceChoice(S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
 			a.setSettings(func(s *store.Settings) { s.TerminalFontSize = sizes[i] })
 		})
 		presets := [...]struct{ x, y float32 }{{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20}}
@@ -243,21 +268,25 @@ func (a *App) terminalPreferenceFields(c *ui.Context, s store.Settings) {
 				break
 			}
 		}
-		a.preferenceChoice(c.Key("padding"), S("settings.terminalPadding"), padding, labels, func(i int) {
+		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+		a.preferenceChoice(S("settings.terminalPadding"), padding, labels, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.TerminalPaddingX, s.TerminalPaddingY = presets[i].x, presets[i].y
 			})
 		})
-		a.preferenceSwitch(c.Key("copy"), S("settings.terminalCopyOnSelect"), s.TerminalCopyOnSelect, func(on bool) {
+		// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
+		a.preferenceSwitch(S("settings.terminalCopyOnSelect"), s.TerminalCopyOnSelect, func(on bool) {
 			a.setSettings(func(s *store.Settings) { s.TerminalCopyOnSelect = on })
 		})
 	})
 }
 
-func (a *App) relayPreferenceFields(c *ui.Context, s store.Settings) {
-	ui.Column(c).Gap(Space8).Children(func() {
-		ui.Text(c, S("settings.relayIntro")).FontSize(13).TextColor(a.pal.Text2).Wrap()
-		a.preferenceSwitch(c.Key("relay"), S("settings.relayServer"), s.RelayEnabled, func(on bool) {
+func (a *App) relayPreferenceFields(s store.Settings) {
+	ui.Column().Style(style.Gap(Space8)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("settings.relayIntro")).Style(style.FontSize(13), style.TextColor(a.pal.Text2))
+		// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
+		a.preferenceSwitch(S("settings.relayServer"), s.RelayEnabled, func(on bool) {
 			a.setSettings(func(s *store.Settings) {
 				s.RelayEnabled = on
 				if on && strings.TrimSpace(s.RelayListen) == "" {
@@ -265,15 +294,19 @@ func (a *App) relayPreferenceFields(c *ui.Context, s store.Settings) {
 				}
 			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.RelayEnabled && a.relayErr == nil {
 			listen := s.RelayListen
 			if listen == "" {
 				listen = "127.0.0.1:9443"
 			}
-			ui.Text(c, fmt.Sprintf(S("settings.relayListening"), listen)).FontSize(12).TextColor(a.pal.Text2).Wrap()
+			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf(S("settings.relayListening"), listen).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.relayErr != nil {
-			ui.Text(c, a.relayErr.Error()).FontSize(12).TextColor(a.pal.Blocked).Wrap()
+			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(a.relayErr.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
 		}
 	})
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"reflect"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
@@ -67,27 +68,33 @@ func (a *App) renewAnswerForm(f *answerForm, live core.Ask) {
 	a.refresh()
 }
 
-func (a *App) changedAnswerView(c *ui.Context, f *answerForm, live core.Ask, busy bool) {
-	ui.Text(c, S("ask.changed")).FontSize(12).TextColor(a.pal.Blocked)
-	ui.Text(c, S("ask.previous")+" · "+localSessionLabel(requestSession(f.ask))+" · "+f.ask.ID).FontSize(11).TextColor(a.pal.Text2)
+func (a *App) changedAnswerView(f *answerForm, live core.Ask, busy bool) {
+	// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(S("ask.changed")).Style(s.FontSize(12), s.TextColor(a.pal.Blocked))
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(S("ask.previous")+" · "+localSessionLabel(requestSession(f.ask))+" · "+f.ask.ID).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 	if busy {
-		ui.Text(c, S("ask.changedBusy")).FontSize(11).TextColor(a.pal.Text2)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("ask.changedBusy")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if f.confirm {
-		ui.Text(c, S("ask.replaceConfirm")).FontSize(11).TextColor(a.pal.Text2)
-		ui.Row(c).Gap(Space8).Wrap().Children(func() {
-			if a.button(c, S("settings.cancel")).Clicked() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("ask.replaceConfirm")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+			// TODO(mygo 1.0): this handler changes f.confirm, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			a.button(S("settings.cancel")).OnClick(func() {
 				f.confirm = false
-			}
-			if a.button(c, S("ask.replace")).Disabled(busy).Clicked() {
+			})
+			a.button(S("ask.replace")).Disabled(busy).OnClick(func() {
 				a.renewAnswerForm(f, live)
-			}
+			})
 		})
 	} else {
-		ui.Row(c).Children(func() {
-			if a.button(c, S("ask.reviewCurrent")).Disabled(busy).Clicked() {
+		ui.Row().Children(func() {
+			a.button(S("ask.reviewCurrent")).Disabled(busy).OnClick(func() {
 				f.confirm = true
-			}
+			})
 		})
 	}
 }

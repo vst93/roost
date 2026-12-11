@@ -1,9 +1,10 @@
 package app
 
 import (
+	"github.com/egoist/mygo/ui"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
@@ -71,7 +72,7 @@ type sidebarSection struct {
 // sidebarToggle is a boolean filter shown as a checkbox.
 type sidebarToggle struct {
 	key  string
-	flag *bool
+	flag *ui.Signal[bool]
 }
 
 // Status facet values, shared by the inventories that have a status.
@@ -177,8 +178,8 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 				// the rest: a draft waiting and a pin. Below them are the range
 				// and order choices, which change less often.
 				{toggles: []sidebarToggle{
-					{"sidebar.hasDraft", &n.drafts},
-					{"sidebar.pinnedOnly", &n.pinned},
+					{"sidebar.hasDraft", n.drafts},
+					{"sidebar.pinnedOnly", n.pinned},
 				}},
 				facet(sidebarFacet{label: "sidebar.origin", perRow: 3, options: []sidebarOption{
 					{"sidebar.originPeople", originPeople}, {"sidebar.originAutomated", originAutomated}, {"sidebar.all", originAll},
@@ -275,7 +276,7 @@ func (a *App) sidebarFiltersActive() bool {
 	if strings.TrimSpace(n.query) != "" {
 		return true
 	}
-	if kind != inventoryHerdr && n.source != "" {
+	if kind != inventoryHerdr && n.source.Get() != "" {
 		return true
 	}
 	surface := sidebarSurfaceFor(kind, &n)
@@ -292,7 +293,7 @@ func (a *App) sidebarFiltersActive() bool {
 		}
 	}
 	for _, toggle := range surface.toggles() {
-		if *toggle.flag {
+		if toggle.flag.Get() {
 			return true
 		}
 	}
@@ -307,7 +308,7 @@ func (a *App) resetSidebarFilters() {
 	n := &a.sidebarNav
 	// A source scope belongs to the inventory that can show more than one.
 	if kind != inventoryHerdr {
-		n.source = ""
+		n.source.Set("")
 	}
 	n.query = ""
 	surface := sidebarSurfaceFor(kind, n)
@@ -323,8 +324,9 @@ func (a *App) resetSidebarFilters() {
 	// Toggles this inventory does not offer are cleared too: leaving a stored
 	// "pinned only" behind would silently narrow the list the next time the
 	// person opened an inventory that does offer it.
-	n.drafts, n.pinned = false, false
-	a.sidebarList.ScrollTo(0, ui.Start)
+	n.drafts.Set(false)
+	n.pinned.Set(false)
+	a.sidebarList.ScrollTo(0, style.Start)
 	a.saveSidebarPreferences(kind != inventoryHerdr)
 }
 
@@ -355,13 +357,13 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 					continue
 				}
 			} else {
-				if n.pinned && !row.Pinned {
+				if n.pinned.Get() && !row.Pinned {
 					continue
 				}
-				if n.drafts && !row.Draft {
+				if n.drafts.Get() && !row.Draft {
 					continue
 				}
-				if n.source != "" && s.Source != n.source {
+				if n.source.Get() != "" && s.Source != n.source.Get() {
 					continue
 				}
 			}

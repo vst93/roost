@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -145,7 +146,7 @@ func TestShots(t *testing.T) {
 		if c.top {
 			a.following = false
 			a.list.FollowEnd = false
-			a.list.ScrollTo(0, ui.Start)
+			a.list.ScrollTo(0, s.Start)
 		}
 		switch scene {
 		case "readonly-dark", "readonly-dark-zh":

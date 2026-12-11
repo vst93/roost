@@ -65,147 +65,164 @@ func (a *App) Menu() *mygo.Menu {
 }
 
 // shortcuts are the window-level keys: choosing a session, and the settings.
-func (a *App) shortcuts(c *ui.Context) {
-	if a.requestPanel != nil {
-		if c.Shortcut(0, ui.KeyEscape) {
-			a.dismissRequestLayer()
+// They are registered once, as the view is made, and each handler reads the
+// state it acts on when the key is pressed.
+func (a *App) shortcuts() {
+	ui.Shortcut(0, ui.KeyEscape, a.shortcutEscape)
+	ui.Shortcut(0, ui.KeyF1, func() {
+		if !a.shortcutHelpBlocked() {
+			a.openShortcutHelp()
 		}
-		return
-	}
-	if a.titlePanel != nil {
-		if c.Shortcut(0, ui.KeyEscape) {
-			a.closeLocalTitle()
-		}
-		return
-	}
-	if a.shortcutPanel != nil {
-		if c.Shortcut(0, ui.KeyEscape) {
-			a.closeShortcutHelp()
-		}
-		return
-	}
-	if !a.shortcutHelpBlocked() && c.Shortcut(0, ui.KeyF1) {
-		a.openShortcutHelp()
-		return
-	}
-	if a.drafts != nil {
-		if c.Shortcut(0, ui.KeyEscape) {
-			if a.drafts.detail != nil {
-				a.drafts.detail = nil
-			} else {
-				a.closeDrafts()
-			}
-		}
-		return
-	}
-	if a.localRecovery {
-		if c.Shortcut(0, ui.KeyEscape) {
-			a.localRecovery = false
-		}
-		return
-	}
-	// A queue item belongs to one session. Do not run background navigation
-	// or send shortcuts while inspecting/confirming removal of that item.
-	if a.queueDetail != nil {
-		if c.Shortcut(0, ui.KeyEscape) {
-			a.closeQueueDetail()
-		}
-		return
-	}
-	if a.queues != nil {
-		if c.Shortcut(0, ui.KeyEscape) {
-			a.closeQueues()
-		}
-		return
-	}
-	if !a.navigationBlocked() {
-		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyH) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyH) {
-			if wide(c) || !a.hasSel {
-				a.cycleInventory()
-				return
-			}
-			a.showSessionList()
-			if !a.hasSel {
-				a.cycleInventory()
-			}
+	})
+	cycle := func() {
+		if a.navigationBlocked() {
 			return
 		}
-		if (c.Shortcut(ui.Cmd|ui.Shift, ui.KeyT) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyT)) && a.hasOriginalTerminal() && !a.terminalOnly() {
-			a.openTerminal()
+		if wide() || !a.hasSel {
+			a.cycleInventory()
 			return
 		}
-		if (runtime.GOOS != "darwin" && c.Shortcut(ui.Alt, ui.KeyLeft)) || c.Shortcut(ui.Cmd, ui.KeyBracketLeft) {
+		a.showSessionList()
+		if !a.hasSel {
+			a.cycleInventory()
+		}
+	}
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyH, cycle)
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyH, cycle)
+	openTerminal := func() {
+		if a.navigationBlocked() || !a.hasOriginalTerminal() || a.terminalOnly() {
+			return
+		}
+		a.openTerminal()
+	}
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyT, openTerminal)
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyT, openTerminal)
+	back, forward := func() {
+		if !a.navigationBlocked() {
 			a.navigateConversation(-1)
-			return
 		}
-		if (runtime.GOOS != "darwin" && c.Shortcut(ui.Alt, ui.KeyRight)) || c.Shortcut(ui.Cmd, ui.KeyBracketRight) {
+	}, func() {
+		if !a.navigationBlocked() {
 			a.navigateConversation(1)
-			return
 		}
 	}
-	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
-		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyO) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyO)) {
-		a.openQueues()
-		return
+	if runtime.GOOS != "darwin" {
+		ui.Shortcut(ui.Alt, ui.KeyLeft, back)
+		ui.Shortcut(ui.Alt, ui.KeyRight, forward)
 	}
-	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
-		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyD)) {
-		a.openDrafts()
-		return
+	ui.Shortcut(ui.Cmd, ui.KeyBracketLeft, back)
+	ui.Shortcut(ui.Cmd, ui.KeyBracketRight, forward)
+	idle := func(fn func()) {
+		if a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
+			return
+		}
+		fn()
 	}
-	if !a.palette.open && !a.newChat.open && !a.confirm.open &&
-		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyJ) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyJ)) {
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, func() { idle(a.openQueues) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyO, func() { idle(a.openQueues) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyD, func() { idle(a.openDrafts) })
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyD, func() { idle(a.openDrafts) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyJ, func() {
+		if a.palette.open || a.newChat.open || a.confirm.open {
+			return
+		}
 		a.nextNeeds()
-		return
-	}
+	})
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyJ, func() {
+		if a.palette.open || a.newChat.open || a.confirm.open {
+			return
+		}
+		a.nextNeeds()
+	})
 	// Cmd/Ctrl+1..9 opens the nth session of the sidebar, which is how a person
 	// moves between what needs them without reaching for the pointer.
 	keys := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
 	for i, key := range keys {
-		if c.Shortcut(ui.Cmd, key) || c.Shortcut(ui.Ctrl, key) {
+		index := i
+		open := func() {
 			n := 0
 			for _, it := range a.sidebarItems() {
 				if it.header {
 					continue
 				}
-				if n == i {
+				if n == index {
 					a.open(it.row.Session.Key())
 					return
 				}
 				n++
 			}
 		}
+		ui.Shortcut(ui.Cmd, key, open)
+		ui.Shortcut(ui.Ctrl, key, open)
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyComma) || c.Shortcut(ui.Ctrl, ui.KeyComma) {
-		a.openSettings()
-	}
-	if runtime.GOOS == "darwin" && c.Shortcut(ui.Cmd, ui.KeyK) || !a.terminalHasKeyboardFocus() && (c.Shortcut(ui.Cmd, ui.KeyK) || c.Shortcut(ui.Ctrl, ui.KeyK)) {
-		a.openPalette()
-	}
-	if !a.termOpen && (c.Shortcut(ui.Cmd, ui.KeyF) || c.Shortcut(ui.Ctrl, ui.KeyF)) {
-		a.openFind()
-	}
-	// Escape backs out of whatever is on top, one layer at a time: palette,
-	// then settings, then the find bar. A keyboard path that can only go
-	// forwards is not a keyboard path.
-	if (!a.terminalHasKeyboardFocus() || a.navigationBlocked()) && c.Shortcut(0, ui.KeyEscape) {
-		switch {
-		case a.palette.open:
-			a.closePalette()
-		case a.confirm.open:
-			a.confirm.open = false
-		case a.newChat.open:
-			a.closeNewChat()
-		case a.screen == ScreenSettings:
-			a.backSettings(compactSettings(c))
-			a.refresh()
-		case a.originalTerminalVisible() && a.terminalOnly() && !wide(c):
-			a.showSessionList()
-		case a.termOpen && !a.terminalOnly():
-			a.closeTerminal()
-		case a.searching:
-			a.closeFind()
+	ui.Shortcut(ui.Cmd, ui.KeyComma, a.openSettings)
+	ui.Shortcut(ui.Ctrl, ui.KeyComma, a.openSettings)
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
+		if runtime.GOOS == "darwin" || !a.terminalHasKeyboardFocus() {
+			a.openPalette()
 		}
+	})
+	ui.Shortcut(ui.Ctrl, ui.KeyK, func() {
+		if !a.terminalHasKeyboardFocus() {
+			a.openPalette()
+		}
+	})
+	find := func() {
+		if !a.termOpen {
+			a.openFind()
+		}
+	}
+	ui.Shortcut(ui.Cmd, ui.KeyF, find)
+	ui.Shortcut(ui.Ctrl, ui.KeyF, find)
+}
+
+// shortcutEscape backs out of whatever is on top, one layer at a time: a
+// panel, the palette, settings, then the find bar. A keyboard path that can
+// only go forwards is not a keyboard path.
+func (a *App) shortcutEscape() {
+	switch {
+	case a.requestPanel != nil:
+		a.dismissRequestLayer()
+	case a.titlePanel != nil:
+		a.closeLocalTitle()
+	case a.shortcutPanel != nil:
+		a.closeShortcutHelp()
+	case a.drafts != nil:
+		if a.drafts.detail != nil {
+			a.drafts.detail = nil
+		} else {
+			a.closeDrafts()
+		}
+	case a.localRecovery:
+		a.localRecovery = false
+	case a.queueDetail != nil:
+		a.closeQueueDetail()
+	case a.queues != nil:
+		a.closeQueues()
+	}
+	if a.requestPanel != nil || a.titlePanel != nil || a.shortcutPanel != nil || a.drafts != nil ||
+		a.localRecovery || a.queueDetail != nil || a.queues != nil {
+		return
+	}
+	if a.terminalHasKeyboardFocus() && !a.navigationBlocked() {
+		return
+	}
+	switch {
+	case a.palette.open:
+		a.closePalette()
+	case a.confirm.open:
+		a.confirm.open = false
+	case a.newChat.open:
+		a.closeNewChat()
+	case a.screen == ScreenSettings:
+		a.backSettings(compactSettings())
+		a.refresh()
+	case a.originalTerminalVisible() && a.terminalOnly() && !wide():
+		a.showSessionList()
+	case a.termOpen && !a.terminalOnly():
+		a.closeTerminal()
+	case a.searching:
+		a.closeFind()
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -284,7 +285,8 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 	// with a growing list of exceptions is a rule that will be wrong again;
 	// an exclusion list is short, stable, and a new interactive role is
 	// covered the day it is added.
-	static := map[ui.Role]bool{
+	// TODO(mygo 1.0): ui.RoleAuto is gone: set no role, and the element's own is used
+	static := map[ui.AccessRole]bool{
 		ui.RoleAuto:         true,
 		ui.RoleNone:         true,
 		ui.RoleGroup:        true,
@@ -435,7 +437,7 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 		// Scroll the transcript to its top so no row is measured through a clip
 		// that belongs to the scroll position rather than to the row.
 		a.following, a.list.FollowEnd = false, false
-		a.list.ScrollTo(0, ui.Start)
+		a.list.ScrollTo(0, s.Start)
 		tt := ui.NewTester(a.View, 390, 844)
 		tt.Advance(time.Second)
 		tt.Frame()

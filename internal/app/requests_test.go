@@ -186,7 +186,7 @@ func TestRequestsModalKeysAndReadOnlyActions(t *testing.T) {
 		t.Fatal("guide entry")
 	}
 	p := a.requestPanel
-	tt := ui.NewTester(func(c *ui.Context) { a.shortcuts(c); a.requestsView(c) }, 520, 460)
+	tt := ui.NewTester(func() { a.shortcuts(); a.requestsView() }, 520, 460)
 	tt.Frame()
 	for _, key := range []struct {
 		mods ui.Modifiers

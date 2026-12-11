@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
@@ -48,20 +49,21 @@ func (a *App) setInventory(kind inventoryKind) {
 	if kind == a.inventory {
 		return
 	}
-	a.sidebarNav.panel, a.sidebarNav.refocusFilters = false, false
+	a.sidebarNav.panel.Set(false)
+	a.sidebarNav.refocusFilters = false
 	a.inventoryFilters[a.inventory] = a.sidebarNav
 	a.inventory, a.sidebarNav = kind, a.inventoryFilters[kind]
 	a.resolveWorkspaceSource()
-	a.sidebarList.ScrollTo(0, ui.Start)
+	a.sidebarList.ScrollTo(0, style.Start)
 	a.autoSelect = false
 	a.refresh()
 }
 
 func (a *App) selectSessionInventory(s core.Session) {
 	a.setInventory(a.sessionInventoryKind(s))
-	if a.inventory == inventoryHerdr && a.sidebarNav.source != s.Source {
-		a.sidebarNav.source = s.Source
-		a.sidebarList.ScrollTo(0, ui.Start)
+	if a.inventory == inventoryHerdr && a.sidebarNav.source.Get() != s.Source {
+		a.sidebarNav.source.Set(s.Source)
+		a.sidebarList.ScrollTo(0, style.Start)
 	}
 }
 
@@ -75,11 +77,11 @@ func (a *App) resolveWorkspaceSource() {
 		return
 	}
 	for _, conn := range conns {
-		if conn.Source.ID == a.sidebarNav.source {
+		if conn.Source.ID == a.sidebarNav.source.Get() {
 			return
 		}
 	}
-	a.sidebarNav.source = conns[0].Source.ID
+	a.sidebarNav.source.Set(conns[0].Source.ID)
 }
 
 func (a *App) cycleInventory() {
@@ -89,22 +91,22 @@ func (a *App) cycleInventory() {
 
 const paneSelectorMaxWidth float32 = 176
 
-func (a *App) paneSelector(c *ui.Context) {
+func (a *App) paneSelector() {
 	showing := a.originalTerminalVisible()
-	selected := 0
+	selected := ui.NewSignal(0)
 	if showing {
-		selected = 1
+		selected.Set(1)
 	}
-	if a.glassSegmented(c, &selected, S("tab.chat"), S("tab.terminal")).MaxWidth(paneSelectorMaxWidth).Shrink(0).Changed() {
-		if selected == 1 && !showing {
+	a.glassSegmented(selected, func(v int) {
+		if v == 1 && !showing {
 			a.openTerminal()
-		} else if selected == 0 && showing {
+		} else if v == 0 && showing {
 			a.closeTerminal()
 		}
-	}
+	}, S("tab.chat"), S("tab.terminal")).Style(style.MaxWidth(paneSelectorMaxWidth), style.NoShrink(true))
 }
 
-func (a *App) inventorySelector(c *ui.Context) {
+func (a *App) inventorySelector() {
 	choices := a.inventoryChoices()
 	selected := slices.Index(choices, a.inventory)
 	if selected < 0 {
@@ -114,9 +116,12 @@ func (a *App) inventorySelector(c *ui.Context) {
 	for i, kind := range choices {
 		labels[i] = []string{"Hermes", "herdr", S("sidebar.history")}[kind]
 	}
-	if a.glassSegmented(c, &selected, labels...).Grow(1).Changed() && selected < len(choices) {
-		a.setInventory(choices[selected])
-	}
+	sig := ui.NewSignal(selected)
+	a.glassSegmented(sig, func(v int) {
+		if v >= 0 && v < len(choices) {
+			a.setInventory(choices[v])
+		}
+	}, labels...).Style(style.Grow(1))
 }
 
 func (a *App) inventoryConnections() []*client.Conn {
@@ -129,7 +134,7 @@ func (a *App) inventoryGroups(groups []view.Group) []view.Group {
 	for i := range groups {
 		groups[i].Rows = slices.DeleteFunc(groups[i].Rows, func(row view.Row) bool {
 			return a.sessionInventoryKind(row.Session) != a.inventory ||
-				a.inventory == inventoryHerdr && a.sidebarNav.source != "" && row.Session.Source != a.sidebarNav.source
+				a.inventory == inventoryHerdr && a.sidebarNav.source.Get() != "" && row.Session.Source != a.sidebarNav.source.Get()
 		})
 	}
 	return groups
@@ -165,16 +170,19 @@ func inventoryRows(rows []view.Row) []sidebarItem {
 	return out
 }
 
-func (a *App) workspaceEmpty(c *ui.Context) {
+func (a *App) workspaceEmpty() {
 	conns := a.inventoryConnections()
 	message := "sidebar.noPanes"
 	if len(conns) == 0 {
 		message = "sidebar.connectHerdr"
 	}
-	ui.Column(c).Padding(Space16).Gap(Space8).Children(func() {
-		ui.Text(c, S(message)).FontSize(FontBodySm).TextColor(a.pal.Text2)
-		if len(conns) == 0 && a.button(c, S("state.openSettings")).Clicked() {
-			a.openSettings()
+	ui.Column().Style(style.Padding(Space16), style.Gap(Space8)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S(message)).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text2))
+		if len(conns) == 0 {
+			a.button(S("state.openSettings")).OnClick(func() {
+				a.openSettings()
+			})
 		}
 	})
 }

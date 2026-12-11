@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
@@ -32,13 +33,14 @@ func composerEditorMaxHeight(height float32) float32 {
 // composerRingShown reports whether the editor has the keyboard focus and
 // should show it, so the ring means "typing goes here" and not "the mouse
 // clicked here". A hidden composer (focus layout) has nothing to ring.
-func (a *App) composerRingShown(editor ui.Element) bool {
+func (a *App) composerRingShown(editor *ui.TextAreaElement) bool {
 	return editor.FocusVisible()
 }
 
 // The reply stays anchored below a bounded pending-actions area. Expanding the
 // same editor changes only its height, not its identity, buffer or target.
-func (a *App) composerView(c *ui.Context) {
+func (a *App) composerView() {
+	c := ui.Current()
 	k := a.selected
 	// A room has no composer. Replying in a group chat is `groups.send`, a
 	// write method with its own permissions, and roost is a console rather
@@ -50,117 +52,138 @@ func (a *App) composerView(c *ui.Context) {
 	online, caps := a.connected(k), a.capsOf(k)
 	st := a.local.Get(k)
 	asks := a.asksOf(k)
-	_, h := c.Size()
-	ui.Column(c.Key("composer-area")).Width(a.proseWidth(c)).AlignSelf(ui.Center).Padding(Space12, 0).Gap(Space8).Children(func() {
-		a.requestJumpView(c, asks)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	_, h := windowSize(c)
+	// TODO(mygo 1.0): .Width(a.proseWidth()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("composer-area").Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space12, 0), style.Gap(Space8)).Children(func() {
+		a.requestJumpView(asks)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(st.Queue) > 0 || len(asks) > 0 {
-			ui.Scroll(c.Key("composer-pending")).MaxHeight(min(float32(240), h*.24)).FillWidth().Children(func() {
-				ui.Column(c).Gap(Space8).FillWidth().Children(func() {
-					a.queueStrip(c)
+			// TODO(mygo 1.0): .MaxHeight(min(float32(240), h*.24)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.ScrollView().Key("composer-pending").Style(style.MaxHeight(min(float32(240), h*.24)), style.Width(style.Fill)).Children(func() {
+				ui.Column().Style(style.Gap(Space8), style.Width(style.Fill)).Children(func() {
+					a.queueStrip()
 					for _, ask := range asks {
-						a.askCard(c, ask)
+						a.askCard(ask)
 					}
 				})
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if session, ok := a.session(); ok &&
 			session.Status == core.StatusBlocked && len(asks) == 0 && caps.Has(core.CapTerminal) {
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, S("terminal.pendingInPane")).FontSize(12).TextColor(a.pal.Text2).Grow(1).Wrap()
-				if a.button(c, S("tab.terminal")).Clicked() {
+			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("terminal.pendingInPane")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1))
+				a.button(S("tab.terminal")).OnClick(func() {
 					a.openTerminal()
-				}
+				})
 			})
 		}
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !online {
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, S("composer.offlineDraft")).FontSize(11).TextColor(a.pal.Text2).Grow(1)
+			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("composer.offlineDraft")).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.Grow(1))
 				if conn, ok := a.client.Conn(k.Source); ok && conn.Adapter != nil {
-					if a.button(c, S("source.retry")).Disabled(a.sourceRetrying[k.Source]).Clicked() {
+					a.button(S("source.retry")).Disabled(a.sourceRetrying[k.Source]).OnClick(func() {
 						a.retrySource(k.Source)
-					}
+					})
 				}
-				if a.button(c, S("header.settings")).Clicked() {
+				a.button(S("header.settings")).OnClick(func() {
 					a.openSourceSettings(k.Source)
-				}
+				})
 			})
 		} else if !caps.Has(core.CapSend) {
 			if reader := a.historyReader(k); reader != nil {
-				a.historyResumeView(c, reader, k)
+				a.historyResumeView(reader, k)
 			} else {
-				ui.Text(c, S("composer.readonly")).FontSize(11).TextColor(a.pal.Text2)
-				ui.Text(c, S("composer.readonlyHint")).FontSize(11).TextColor(a.pal.Text3)
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("composer.readonly")).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("composer.readonlyHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			}
-			if a.composer == "" {
+			if a.composer.Get() == "" {
 				return
 			}
 		}
-		unsaved := a.local.Err() != nil || st.Draft != a.composer
+		unsaved := a.local.Err() != nil || st.Draft != a.composer.Get()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if unsaved {
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).PaddingX(Space12).Children(func() {
-				ui.Text(c, S("composer.unsaved")).FontSize(FontLabel).TextColor(a.pal.Blocked).Grow(1).Wrap()
-				if a.local.Err() == nil && a.button(c, S("composer.retrySave")).FontSize(FontLabel).Clicked() {
-					a.saveDraft()
+			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Padding(0, Space12, 0, Space12)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("composer.unsaved")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Blocked), style.Grow(1))
+				if a.local.Err() == nil {
+					a.button(S("composer.retrySave")).Style(style.FontSize(FontLabel)).OnClick(func() {
+						a.saveDraft()
+					})
 				}
 			})
 		}
-		if st.DraftUnconfirmed && st.Draft == a.composer && !a.draining[k] {
-			ui.Text(c, S("composer.sendUnconfirmed")).FontSize(FontLabel).TextColor(a.pal.Blocked).Wrap()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if st.DraftUnconfirmed && st.Draft == a.composer.Get() && !a.draining[k] {
+			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("composer.sendUnconfirmed")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Blocked))
 		}
 		// What is waiting for the turn in front of it sits above the editor, as a
 		// stack of bars: the newest at the bottom, nearest the editor it will go
 		// into, and each one narrow, because a queue is a list of things that have
 		// not happened yet and should not compete with the conversation for room.
-		a.composerQueue(c, k)
-		ui.Column(c.Key("composer-glass")).Padding(Space4, Space8, Space8, Space8).Gap(Space4).Radius(RadiusPanel).
-			Material(a.pal.composerGlass()).
-			Shadow(0, 6, Space16, 0, a.pal.Shadow.Alpha(.18)).Children(func() {
-			// The editor keeps its session identity across footer state changes.
-			a.composerEditor(c, k, composerEditorMaxHeight(h))
-			label, hint := S("composer.send"), a.promptBlocked(k)
-			busy := a.draining[k] || a.runningCommands[k]
-			if busy {
-				label, hint = S("composer.sending"), ""
-			}
-			if hint != "" {
-				hint = S(hint)
-			}
-			writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
-			stopping := a.stopInFlight(k)
-			running := a.turnRunning() || stopping || a.preview != nil && a.preview.Streaming
-			hasText := strings.TrimSpace(a.composer) != ""
-			canStop := writable && caps.Has(core.CapInterrupt) && running
-			canSubmit := caps.Has(core.CapSend) || !online && !a.sourceOf(k.Source).Kind.ReadOnly()
-			size := max(Space32, a.tapMin())
-			ui.Row(c.Key("composer-footer")).Padding(0, 0, 0, Space8).Gap(Space8).MinHeight(size).AlignItems(ui.Center).Children(func() {
-				a.composerContext(c, size)
-				if canStop {
-					a.composerStopButton(c.Key("stop"), size, stopping)
+		a.composerQueue(k)
+		// TODO(mygo 1.0): .Shadow(a.pal.Shadow.Alpha(.18)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key("composer-glass").Style(style.Padding(Space4, Space8, Space8, Space8), style.Gap(Space4), style.Radius(RadiusPanel), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: Space16, Spread: 0, Color: a.pal.Shadow.Alpha(.18)})).Material(a.pal.composerGlass()).
+			Children(func() {
+				// The editor keeps its session identity across footer state changes.
+				a.composerEditor(k, composerEditorMaxHeight(h))
+				label, hint := S("composer.send"), a.promptBlocked(k)
+				busy := a.draining[k] || a.runningCommands[k]
+				if busy {
+					label, hint = S("composer.sending"), ""
 				}
-				// The history sits beside the send button, on the right where the
-				// actions are, and after the stop button so the two that write
-				// stay together.
-				if writable {
-					a.composerHistoryButton(c.Key("history"), k, size)
+				if hint != "" {
+					hint = S(hint)
 				}
-				if canSubmit && (!canStop || hasText || busy) {
-					a.composerSubmitButton(c.Key("submit"), size, label, hint, writable && hasText && !busy && hint == "", busy)
-				}
+				writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
+				stopping := a.stopInFlight(k)
+				running := a.turnRunning() || stopping || a.preview != nil && a.preview.Streaming
+				hasText := strings.TrimSpace(a.composer.Get()) != ""
+				canStop := writable && caps.Has(core.CapInterrupt) && running
+				canSubmit := caps.Has(core.CapSend) || !online && !a.sourceOf(k.Source).Kind.ReadOnly()
+				size := max(Space32, a.tapMin())
+				// TODO(mygo 1.0): .MinHeight(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Key("composer-footer").Style(style.Padding(0, 0, 0, Space8), style.Gap(Space8), style.MinHeight(size), style.Align(style.Center)).Children(func() {
+					a.composerContext(size)
+					if canStop {
+						// TODO(mygo 1.0): composerStopButton no longer takes a context: give the key to the element it makes with .Key
+						a.composerStopButton(size, stopping)
+					}
+					// The history sits beside the send button, on the right where the
+					// actions are, and after the stop button so the two that write
+					// stay together.
+					if writable {
+						// TODO(mygo 1.0): composerHistoryButton no longer takes a context: give the key to the element it makes with .Key
+						a.composerHistoryButton(k, size)
+					}
+					if canSubmit && (!canStop || hasText || busy) {
+						// TODO(mygo 1.0): composerSubmitButton no longer takes a context: give the key to the element it makes with .Key
+						a.composerSubmitButton(size, label, hint, writable && hasText && !busy && hint == "", busy)
+					}
+				})
 			})
-		})
 	})
 }
 
-func (a *App) composerEditor(c *ui.Context, k core.SessionKey, maxHeight float32) {
-	in := a.textArea(c.Key(k), &a.composer).
-		FillWidth().Lines(1, 100).MinHeight(TouchTarget).MaxHeight(maxHeight).Padding(Space8).
-		FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(a.composerPlaceholder(k)).
-		Description(composerKeys()).Tooltip(composerKeys()).ReturnKey(ui.ReturnDefault).
-		Radius(RadiusControl).Border(0, ui.Transparent).Background(ui.Transparent)
+func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
+	// TODO(mygo 1.0): textArea no longer takes a context: give the key to the element it makes with .Key
+	in := a.textArea(a.composer)
+	in.Lines(1, 100).Placeholder(a.composerPlaceholder(k)).ReturnKey(ui.ReturnDefault)
+	in.Element = in.Element.Style(style.Width(style.Fill), style.MinHeight(TouchTarget), style.MaxHeight(maxHeight), style.Padding(Space8), style.FixedLineHeight(21), style.FontSize(FontInput), style.Radius(RadiusControl), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
+	in.Label(S("composer.label")).Description(composerKeys()).Tooltip(composerKeys())
+
 	in.OnChange(a.saveDraft)
 	in.OnTextKey(func(key ui.TextKey) bool {
-		if key.Key == ui.KeyUp && key.Mods == 0 && a.composer == "" && a.hasSel && a.selected == k && !a.termOpen && a.capsOf(k).Has(core.CapSend) {
+		if key.Key == ui.KeyUp && key.Mods == 0 && a.composer.Get() == "" && a.hasSel && a.selected == k && !a.termOpen && a.capsOf(k).Has(core.CapSend) {
 			if text := a.previousPrompt(k); text != "" {
 				key.SetText(text)
 				a.saveDraft()
@@ -171,20 +194,22 @@ func (a *App) composerEditor(c *ui.Context, k core.SessionKey, maxHeight float32
 			return false
 		}
 		if a.selected == k && a.hasSel {
-			a.composer = key.Text()
+			a.composer.Set(key.Text())
 			a.send()
-			key.SetText(a.composer)
+			key.SetText(a.composer.Get())
 		}
 		return true
 	})
 	if a.composerFocus {
+		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		in.Focus()
 		a.composerFocus = false
 	}
 	// The editor's native caret and keyboard focus ring serve different input modes.
 	in.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if a.composerRingShown(in) {
-			p.FocusRing(r, [4]float32{8, 8, 8, 8})
+			// TODO(mygo 1.0): p.FocusRing takes one radius in 1.0, not four: p.FocusRing(r, radius) (was [4]float32{8, 8, 8, 8})
+			p.FocusRing(r, 8)
 		}
 	})
 }
@@ -212,13 +237,14 @@ func (a *App) composerEditor(c *ui.Context, k core.SessionKey, maxHeight float32
 // thinking depth in one control, since they are one choice and their panels were
 // repeating each other, and the context ring, which is the only number on the
 // line that changes by itself.
-func (a *App) composerContext(c *ui.Context, size float32) {
-	ui.Row(c).Grow(1).MinWidth(0).Gap(Space8).AlignItems(ui.Center).Children(func() {
+func (a *App) composerContext(size float32) {
+	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 		s, hasSession := a.session()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if hasSession && s.Agent != "" {
 			if _, known := agentIcon(s.Agent); known {
-				ui.Row(c).Shrink(0).Label(s.Agent).Tooltip(s.Agent).Children(func() {
-					agentMark(c, s.Agent, 13)
+				ui.Row().Style(style.NoShrink(true)).Label(s.Agent).Tooltip(s.Agent).Children(func() {
+					agentMark(s.Agent, 13)
 				})
 			}
 		}
@@ -227,9 +253,9 @@ func (a *App) composerContext(c *ui.Context, size float32) {
 		// conversation, which is where a person's eyes are while a turn runs; a
 		// third copy on the footer was the same word twice more.
 		if hasSession {
-			a.composerPlace(c, s)
+			a.composerPlace(s)
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if !hasSession {
 			return
 		}
@@ -251,7 +277,7 @@ func (a *App) composerContext(c *ui.Context, size float32) {
 		// panels that repeated each other's facts. It is the last thing to give up
 		// room: the context ring changes by itself and has to be readable at every
 		// width.
-		a.composerRoute(c, size, s, model, provider, tokens, effort)
+		a.composerRoute(size, s, model, provider, tokens, effort)
 	})
 }
 
@@ -263,28 +289,32 @@ func (a *App) composerContext(c *ui.Context, size float32) {
 // is exactly the part that says which package a change lands in. The branch is
 // beside the project because two checkouts of one project on two branches are the
 // same name and different work.
-func (a *App) composerPlace(c *ui.Context, s core.Session) {
+func (a *App) composerPlace(s core.Session) {
+	c := ui.Current()
 	dir := s.Cwd
 	if dir == "" {
 		return
 	}
 	// The room the place has is what the row has: the footer is the width of the
 	// composer, and the place is the first thing on it.
-	w, _ := c.Size()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, _ := windowSize(c)
 	label := cwdTail(dir, w*0.35)
 	if label == "" {
 		return
 	}
-	ui.Row(c).Shrink(1).MinWidth(0).Gap(Space4).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, icon("folder")).Size(11, 11).TextColor(a.pal.Text3.Alpha(.8)).Shrink(0)
-		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text3).
-			MaxLines(1).Shrink(1).MinWidth(0).Tooltip(dir).Selectable()
+	ui.Row().Style(style.Shrink(1), style.MinWidth(0), style.Gap(Space4), style.Align(style.Center)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Text3.Alpha(.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon("folder")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3.Alpha(.8)), style.NoShrink(true))
+		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)).Tooltip(dir).Selectable()
 	})
 	if s.GitBranch != "" {
-		ui.Row(c).Shrink(1).MinWidth(0).Gap(Space4).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("branch")).Size(11, 11).TextColor(a.pal.Text3.Alpha(.8)).Shrink(0)
-			ui.Text(c, s.GitBranch).FontSize(FontLabel).TextColor(a.pal.Text3).
-				MaxLines(1).Shrink(1).MinWidth(0).Tooltip(S("composer.branch") + ": " + s.GitBranch)
+		ui.Row().Style(style.Shrink(1), style.MinWidth(0), style.Gap(Space4), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3.Alpha(.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon("branch")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3.Alpha(.8)), style.NoShrink(true))
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(s.GitBranch).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)).Tooltip(S("composer.branch") + ": " + s.GitBranch)
 		})
 	}
 }
@@ -329,55 +359,54 @@ func cwdTail(dir string, room float32) string {
 	return tail
 }
 
-func (a *App) composerStopButton(c *ui.Context, size float32, stopping bool) {
+func (a *App) composerStopButton(size float32, stopping bool) {
 	label := S("composer.stop")
 	if stopping {
 		label = S("composer.stopping")
 	}
-	button := ui.ButtonBase(c).Size(size, size).Center().Shrink(0).Radius(RadiusPill).
+	button := ui.ButtonBase().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).
 		Label(label).Tooltip(label).Disabled(stopping).FocusRing(true)
 	tint := a.pal.Blocked.Alpha(.14)
-	if !stopping && (button.Hovered() || button.Pressed()) {
-		tint = a.pal.Blocked.Alpha(.24)
+	button.Style(style.Background(tint))
+	if !stopping {
+		button.Style(style.Hover(style.Background(a.pal.Blocked.Alpha(.24))), style.Pressed(style.Background(a.pal.Blocked.Alpha(.24))))
 	}
-	button.Background(tint).Children(func() {
-		ui.Icon(c, icon("stop")).Size(15, 15).TextColor(a.pal.Blocked)
+	button.Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon("stop")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.Blocked))
 	})
-	if button.Clicked() {
+	button.OnClick(func() {
 		a.stopTurn()
-	}
+	})
 }
 
-func (a *App) composerSubmitButton(c *ui.Context, size float32, label, hint string, enabled, busy bool) {
+func (a *App) composerSubmitButton(size float32, label, hint string, enabled, busy bool) {
+	c := ui.Current()
 	tooltip := label + "\n" + composerKeys()
 	if hint != "" {
 		tooltip += "\n" + hint
 	}
-	button := ui.ButtonBase(c).Height(size).MinWidth(size).Center().Shrink(0).Radius(RadiusPill).
+	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).
 		Label(label).Description(hint).Tooltip(tooltip).Disabled(!enabled).FocusRing(true)
 	ink := a.pal.OnAccent
 	if enabled {
-		surface := a.pal.primaryGlass()
-		if button.Pressed() {
-			surface = a.pal.primaryGlassPressed()
-		} else if button.Hovered() {
-			surface = a.pal.primaryGlassHover()
-		}
-		button.Material(surface)
+		button = withGlassMaterial(button, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
 	} else {
-		button.Background(a.pal.Text.Alpha(.08))
+		button.Style(style.Background(a.pal.Text.Alpha(.08)))
 		ink = a.pal.Text2
 	}
-	button.Width(size).Children(func() {
+	button.Style(style.Width(size)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if busy && !c.Preferences().ReduceMotion {
-			ui.Spinner(c).Size(Space16, Space16)
+			ui.Spinner().Style(style.Width(Space16), style.Height(Space16))
 		} else {
-			ui.Icon(c, icon("send")).Size(Space16, Space16).TextColor(ink)
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink))
 		}
 	})
-	if button.Clicked() {
+	button.OnClick(func() {
 		a.send()
-	}
+	})
 }
 
 // previousPrompt prefers the transcript so prompts sent from the runtime's own
@@ -425,7 +454,8 @@ func composerSubmitHint() string {
 // The provider is a word, not a mark. A vendor's icon beside its own name is the
 // same fact twice, and the name is what a person reads; it is abbreviated when the
 // room is short.
-func (a *App) composerRoute(c *ui.Context, size float32, s core.Session, model, provider string, tokens *core.Tokens, effort core.Reasoning) {
+func (a *App) composerRoute(size float32, s core.Session, model, provider string, tokens *core.Tokens, effort core.Reasoning) {
+	c := ui.Current()
 	depth := effortLabel(effort.Level)
 	if depth == "" {
 		depth = effort.Raw
@@ -438,7 +468,8 @@ func (a *App) composerRoute(c *ui.Context, size float32, s core.Session, model, 
 		fraction = float64(u.Used) / float64(u.Size)
 		percent = fmt.Sprintf("%g%%", math.Round(fraction*100))
 	}
-	w, _ := c.Size()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, _ := windowSize(c)
 	// The label is assembled to the room the footer has, longest first: the whole
 	// route, then without the provider, then without the depth. The model is the
 	// part a person is looking for, so it is the last to go.
@@ -465,41 +496,39 @@ func (a *App) composerRoute(c *ui.Context, size float32, s core.Session, model, 
 	} else {
 		detail += "\n" + S("composer.contextUnavailable")
 	}
-	trigger := ui.ButtonBase(c).Height(size).Padding(0, Space8).Gap(Space4).Center().Shrink(0).
-		Label(S("composer.route") + ": " + summary).Tooltip(detail).Radius(RadiusPill)
-	open := ui.Local(trigger, "route-open", func() bool { return false })
-	if trigger.Clicked() {
-		*open = !*open
-	}
-	trigger.Expanded(*open)
-	if *open || trigger.Pressed() {
-		trigger.Material(a.pal.controlGlassPressed())
-	} else if trigger.Hovered() {
-		trigger.Material(a.pal.controlGlassHover())
-	}
-	if trigger.FocusVisible() {
-		trigger.FocusRing(true)
-	}
+	trigger := ui.ButtonBase().Style(style.Height(size), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(S("composer.route") + ": " + summary).Tooltip(detail)
+	open := ui.NewSignal(false)
+	trigger.OnClick(func() {
+		open.Set(!open.Peek())
+	})
+	trigger.Expanded(open)
+	trigger = withOpenGlassMaterial(trigger, open, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
+	trigger.FocusRing(true)
 	trigger.Children(func() {
-		a.contextRing(c, fraction, known)
+		a.contextRing(fraction, known)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if known && w >= 440 {
-			ui.Text(c, percent).FontSize(FontLabel).TextColor(a.pal.contextInk(fraction)).Unselectable()
+			// TODO(mygo 1.0): .TextColor(a.pal.contextInk(fraction)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(percent).Style(style.FontSize(FontLabel), style.TextColor(a.pal.contextInk(fraction))).Unselectable()
 		}
 		if summary != "" {
-			ui.Text(c, summary).FontSize(FontLabel).TextColor(a.pal.Text2).MaxLines(1).Shrink(1).MinWidth(0)
+			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(summary).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.Shrink(1), style.MinWidth(0))
 		}
 	})
-	pick := ui.PopoverBase(c, trigger, open, func(panel ui.Element) {
-		panelW, _ := c.Size()
-		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorTopEnd, ui.AnchorBottomEnd).MarginBottom(Space8).
-			Width(min(340, panelW-2*Space16)).Radius(RadiusPanel).Padding(Space16).Gap(Space12))
+	ui.PopoverBase(trigger, open, func(panel ui.Element) {
+		panelW, _ := windowSize(c)
+		panel.Style(style.Width(min(340, panelW-2*Space16)), style.Radius(RadiusPanel), style.Padding(Space16), style.Gap(Space12), style.Margin(0, 0, Space8, 0))
+		a.popoverSurface(panel)
 		field := func(title, value string) {
 			if value == "" {
 				return
 			}
-			ui.Column(c).Gap(Space4).Children(func() {
-				ui.Text(c, title).FontSize(FontLabel).TextColor(a.pal.Text2)
-				ui.Text(c, value).FontSize(FontBodySm).TextColor(a.pal.Text).Wrap().Selectable()
+			ui.Column().Style(style.Gap(Space4)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(title).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
+				// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(value).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text)).Selectable()
 			})
 		}
 		modelKey := "composer.model"
@@ -522,10 +551,12 @@ func (a *App) composerRoute(c *ui.Context, size float32, s core.Session, model, 
 		if s.GitBranch != "" {
 			field(S("composer.branch"), s.GitBranch)
 		}
+	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: Space8})
+	ui.Watch(func() bool { return open.Get() }, func(v, _ bool) {
+		if !v {
+			trigger.Focus()
+		}
 	})
-	if pick.Dismissed() {
-		trigger.Focus()
-	}
 }
 
 // providerShort is a provider's name when the room is short: the vendor's own

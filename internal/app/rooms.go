@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
@@ -61,19 +62,22 @@ func (a *App) inventoryRooms() []core.Room {
 // roomSectionHeader draws the section's heading, in the same inset block as a
 // session section's: both go through sectionHeading, so a room heading cannot
 // drift into a slightly different row.
-func (a *App) roomSectionHeader(c *ui.Context, it sidebarItem) {
-	ui.Column(c).Children(func() {
-		row := a.sectionHeading(c, S("rooms.section"), fmt.Sprint(it.roomCount), a.collapsedRooms)
-		if row.Clicked() {
+func (a *App) roomSectionHeader(it sidebarItem) {
+	ui.Column().Children(func() {
+		row := a.sectionHeading(S("rooms.section"), fmt.Sprint(it.roomCount), a.collapsedRooms)
+		// TODO(mygo 1.0): this handler changes a.collapsedRooms, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		row.OnClick(func() {
 			a.collapsedRooms = !a.collapsedRooms
 			a.refresh()
-		}
+		})
 		// A groups read that failed is said once, under the heading, rather than
 		// as an empty section: the rooms listed above it are the last ones that
 		// were read, and the person needs to know they may be stale.
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.roomsUnavailable() {
-			ui.Row(c).Padding(0, Space16, Space4, Space16).Children(func() {
-				ui.Text(c, S("rooms.unavailable")).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
+			ui.Row().Style(s.Padding(0, Space16, Space4, Space16)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("rooms.unavailable")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1))
 			})
 		}
 	})
@@ -93,35 +97,36 @@ func (a *App) roomsUnavailable() bool {
 
 // roomRow draws one room: its name, how many agents are seated, and what the
 // room is doing now.
-func (a *App) roomRow(c *ui.Context, r core.Room, selectedBounds *ui.Rect) {
+func (a *App) roomRow(r core.Room, selectedBounds *ui.Rect) {
 	k := r.Key()
 	sel := a.hasSel && a.selected == k
-	ui.Column(c).Padding(0, Space12).Children(func() {
-		e := ui.Column(c).Padding(Space4, Space16).Gap(Space4).Height(RowHeight).Justify(ui.Center).Radius(RadiusControl).
-			Transition(colourTransition(c)).
+	ui.Column().Style(s.Padding(0, Space12)).Children(func() {
+		e := ui.Column().Style(s.Padding(Space4, Space16), s.Gap(Space4), s.Height(RowHeight), s.Justify(s.Center), s.Radius(RadiusControl),
+			ui.Animate(colourTransition()), s.Hover(s.Background(a.pal.hoverWash()))).
 			Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(roomRowLabel(r))
 		if sel {
 			*selectedBounds = e.Bounds()
 			e.DrawOver(func(_ *ui.Painter, rect ui.Rect) {
 				if *selectedBounds != rect {
-					c.Invalidate()
 				}
 			})
-		} else if e.Hovered() {
-			e.Background(a.pal.hoverWash())
 		}
 		e.Children(func() {
-			title := ui.Text(c, r.Name).FontSize(FontBodySm).FixedLineHeight(18).TextColor(a.pal.Text).MaxLines(1)
+			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			title := ui.Text(r.Name).Style(s.FontSize(FontBodySm), s.FixedLineHeight(18), s.TextColor(a.pal.Text), s.MaxLines(1))
 			if sel {
-				title.Bold()
+				title.Style(s.FontWeight(s.Bold))
 			}
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprintf(S("rooms.agents"), len(r.Members))).FontSize(FontLabel).
-					TextColor(a.pal.Text3).Grow(1).MaxLines(1)
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf(S("rooms.agents"), len(r.Members)).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text3), s.Grow(1), s.MaxLines(1))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if status, tool := roomActivity(r); status != "" {
-					ui.Text(c, status).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1)
+					// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(status).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text3), s.MaxLines(1))
 					if tool != "" {
-						ui.Text(c, tool).Font(MonoCode).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
+						// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(tool).Style(s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1))
 					}
 				}
 			})

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/store"
@@ -33,7 +33,7 @@ func TestFindSpansHighlightLiteralMatchesAndPreserveText(t *testing.T) {
 		got.WriteString(span.Text)
 		if span.Background.A != 0 {
 			matches++
-			if span.Background != ui.Hex("#ffd60a") || span.Color != ui.Hex("#1c1c1e") {
+			if span.Background != style.Hex("#ffd60a") || span.Color != style.Hex("#1c1c1e") {
 				t.Fatalf("highlight colors = %v on %v", span.Color, span.Background)
 			}
 		}

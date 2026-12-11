@@ -115,13 +115,14 @@ func TestTranscriptRendersMarkdownInUserMessagesAndLivePreview(t *testing.T) {
 		Text: "**Checklist**\n\n- [x] Build\n\n| Stage | Result |\n| --- | --- |\n| Compile | OK |"}
 	a.preview = &core.Event{Kind: core.EventMessage, Role: core.RoleAssistant, Streaming: true,
 		Text: "### Live result\n\n> Ready to test\n\n```go\nfmt.Println(1)\n"}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme)
 		a.md.WrapCode = true
-		a.eventRow(c, user, core.Event{}, a.proseWidth(c))
+		a.eventRow(user, core.Event{}, a.proseWidth())
 		// The live tail is an ordinary transcript row, so it is drawn by the
 		// same renderer the saved history uses.
-		a.eventRow(c, *a.preview, user, a.proseWidth(c))
+		a.eventRow(*a.preview, user, a.proseWidth())
 	}, 390, 844)
 	tt.Advance(time.Second)
 	tt.Frame()

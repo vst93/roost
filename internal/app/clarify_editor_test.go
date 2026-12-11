@@ -26,7 +26,7 @@ func TestClarifyEditorNewlinesExactTextAndNoPlainEnterSend(t *testing.T) {
 	field := askFieldKey(ask.Key(), "branch")
 	*a.askField(field) = "  first line"
 	before := a.local.All()
-	tt := ui.NewTester(func(c *ui.Context) { a.askCard(c, ask) }, 520, 460)
+	tt := ui.NewTester(func() { a.askCard(ask) }, 520, 460)
 	tt.Frame()
 	tt.Key(0, ui.KeyTab) // first focusable widget is the free-text answer, not its label
 	tt.Key(ui.Ctrl, ui.KeyEnd)

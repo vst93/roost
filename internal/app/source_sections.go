@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
@@ -72,7 +73,7 @@ func (a *App) addManualSource() {
 	a.editSource(core.Source{Kind: core.KindHermes, Remote: a.settingsSection == settingsRemote})
 }
 
-func (a *App) sourcesColumn(c *ui.Context) {
+func (a *App) sourcesColumn() {
 	s := a.settings.Get()
 	var sources []core.Source
 	for _, src := range s.Sources {
@@ -80,28 +81,32 @@ func (a *App) sourcesColumn(c *ui.Context) {
 			sources = append(sources, src)
 		}
 	}
-	compact := compactSettings(c)
-	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight()
+	compact := compactSettings()
+	pane := ui.Column().Key("settings-sources").Hidden(compact && !a.settingsSources).Style(style.Height(style.Fill))
 	if compact {
-		pane.Grow(1)
+		pane.Style(style.Grow(1))
 	} else {
-		pane.Width(settingsSidebarWidth).Shrink(0).BorderWidth(0, 1, 0, 0).BorderColor(a.pal.Stroke)
+		pane.Style(style.Width(settingsSidebarWidth), style.NoShrink(true), style.BorderWidth(0, 1, 0, 0), style.BorderColor(a.pal.Stroke))
 	}
 	pane.Children(func() {
-		ui.Scroll(c.Key("settings-sidebar-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(settingsContentWidth).AlignSelf(ui.Center).
-				Padding(Space16, Space12, Space24, Space12).Gap(Space8).Children(func() {
+		ui.ScrollView().Key("settings-sidebar-scroll").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(Space16, Space12, Space24, Space12), style.Gap(Space8)).Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if !compact {
 					for _, page := range settingsPreferencePages {
-						if a.settingsNavButton(c.Key(page), page.title(), page.icon(), a.settingsPage == page).FillWidth().Clicked() {
+						// TODO(mygo 1.0): settingsNavButton no longer takes a context: give the key to the element it makes with .Key
+						a.settingsNavButton(page.title(), page.icon(), a.settingsPage == page).Style(style.Width(style.Fill)).OnClick(func() {
 							a.showPreferences(page)
-						}
+						})
 					}
-					ui.Box(c).FillWidth().Height(1).Background(a.pal.Stroke).MarginY(Space8)
+					// TODO(mygo 1.0): .Background(a.pal.Stroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke), style.Margin(Space8, 0, Space8, 0))
 				}
 				for _, section := range []settingsSection{settingsLocal, settingsRemote} {
 					selected := a.settingsPage == settingsSourcePage && a.settingsSection == section
-					if a.settingsNavButton(c.Key(section), section.title(), "sessions", selected).FillWidth().Clicked() {
+					// TODO(mygo 1.0): this handler changes a.settingsSources, a.settingsPage, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					// TODO(mygo 1.0): settingsNavButton no longer takes a context: give the key to the element it makes with .Key
+					a.settingsNavButton(section.title(), "sessions", selected).Style(style.Width(style.Fill)).OnClick(func() {
 						if a.settingsSection == section {
 							a.settingsSources, a.settingsPage = false, settingsSourcePage
 						} else {
@@ -112,18 +117,20 @@ func (a *App) sourcesColumn(c *ui.Context) {
 								}
 							}
 						}
-					}
+					})
 				}
 				if a.settingsPage != settingsSourcePage {
 					return
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(sources) > 0 || compact {
-					a.label(c, S("settings.savedSources"), a.pal.Text2).Padding(Space16, Space12, Space4, Space12)
+					a.label(S("settings.savedSources"), a.pal.Text2).Style(style.Padding(Space16, Space12, Space4, Space12))
 					if len(sources) == 0 {
-						ui.Text(c, S("remote.noSaved")).FontSize(12).TextColor(a.pal.Text3).PaddingX(Space12).Wrap()
+						// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(S("remote.noSaved")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Padding(0, Space12, 0, Space12))
 					}
 					for _, src := range sources {
-						a.configuredSourceRow(c, src, s.Enabled(src.ID))
+						a.configuredSourceRow(src, s.Enabled(src.ID))
 					}
 				}
 				if compact || a.form.editing != nil {
@@ -131,29 +138,29 @@ func (a *App) sourcesColumn(c *ui.Context) {
 					if a.settingsSection == settingsLocal {
 						label = S("local.advanced")
 					}
-					if b := wordedIconButton(c, "plus", label, 13); b.MinHeight(settingsControlHeight(c)).Clicked() {
+					wordedIconButton("plus", label, 13).Style(style.MinHeight(settingsControlHeight())).OnClick(func() {
 						a.addManualSource()
-					}
+					})
 				}
 			})
 		})
 	})
 }
 
-func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) {
+func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 	sel := a.form.editing != nil && a.form.editing.ID == src.ID
-	row := ui.Column(c.Key(src.ID)).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Padding(Space12, Space12).Radius(RadiusControl).Gap(Space4)
-	if compactSettings(c) {
-		row.MinHeight(56)
+	row := ui.Column().Key(src.ID).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Style(style.Padding(Space12, Space12), style.Radius(RadiusControl), style.Gap(Space4))
+	if compactSettings() {
+		row.Style(style.MinHeight(56))
 	}
+	row.Style(style.Hover(style.Background(a.pal.Hover)))
 	if sel {
-		row.Background(a.pal.Selected)
-	} else if row.Hovered() {
-		row.Background(a.pal.Hover)
+		row.Style(style.Background(a.pal.Selected))
 	}
 	row.Children(func() {
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, view.SourceLabel(src)).FontSize(13).TextColor(a.pal.Text).MaxLines(1).Grow(1)
+		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(view.SourceLabel(src)).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.MaxLines(1), style.Grow(1))
 			col := a.pal.Unknown
 			if conn, ok := a.client.Conn(src.ID); ok {
 				switch conn.State {
@@ -165,35 +172,41 @@ func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) 
 					col = a.pal.Working
 				}
 			}
-			ui.Box(c).Size(6, 6).Radius(3).Background(col)
+			// TODO(mygo 1.0): .Background(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(col))
 		})
-		ui.Text(c, view.KindLabel(src.Kind)+" · "+string(src.ID)).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(view.KindLabel(src.Kind)+" · "+string(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1))
 		if !enabled {
-			ui.Text(c, S("local.disabled")).FontSize(11).TextColor(a.pal.Text3)
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("local.disabled")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		} else if src.Kind.ReadOnly() {
-			ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("settings.readonly")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
 	})
-	if row.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.settingsSources, a.settingsPage, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	row.OnClick(func() {
 		if sel {
 			a.settingsSources, a.settingsPage = false, settingsSourcePage
 		} else {
 			a.editSource(src)
 		}
-	}
+	})
 }
 
-func (a *App) manualSourcesIntro(c *ui.Context) {
-	a.settingsHeading(c, a.settingsSection.title())
+func (a *App) manualSourcesIntro() {
+	a.settingsHeading(a.settingsSection.title())
 	hint, add := S("remote.intro"), S("remote.add")
 	if a.settingsSection == settingsAdvanced {
 		hint, add = S("remote.advancedHint"), S("remote.addAdvanced")
 	}
-	ui.Text(c, hint).FontSize(13).TextColor(a.pal.Text2).Wrap()
-	ui.Row(c).Children(func() {
-		if a.settingsPrimaryButton(c, add).Clicked() {
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(hint).Style(style.FontSize(13), style.TextColor(a.pal.Text2))
+	ui.Row().Children(func() {
+		a.settingsPrimaryButton(add).OnClick(func() {
 			a.addManualSource()
-		}
+		})
 	})
 }
 

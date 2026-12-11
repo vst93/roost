@@ -84,7 +84,7 @@ func countNamed(tt *ui.Tester, name string) int {
 // countRoleNamed counts nodes of one role with this name. A list row exposes
 // its focusable element and a group wrapper carrying the same name, so a test
 // asking "is this row drawn once" has to say which of the two it means.
-func countRoleNamed(tt *ui.Tester, role ui.Role, name string) int {
+func countRoleNamed(tt *ui.Tester, role ui.AccessRole, name string) int {
 	n := 0
 	for _, info := range tt.AccessAll() {
 		if info.Role == role && info.Name == name {

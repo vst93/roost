@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
@@ -18,7 +19,7 @@ type requestSnapshot struct {
 	notice string
 }
 type requestPanel struct {
-	query  string
+	query  *ui.Signal[string]
 	detail *requestSnapshot
 }
 
@@ -82,7 +83,7 @@ func (a *App) openRequests() {
 		return
 	}
 	a.requestReveal = nil
-	a.requestPanel = &requestPanel{}
+	a.requestPanel = &requestPanel{query: ui.NewSignal("")}
 	a.findTarget = nil
 	a.refresh()
 }
@@ -151,45 +152,59 @@ func (a *App) openRequestConversation(p *requestPanel, d *requestSnapshot) {
 	a.requestReveal = &ask
 	a.refresh()
 }
-func (a *App) requestsView(c *ui.Context) {
+func (a *App) requestsView() {
+	c := ui.Current()
 	p := a.requestPanel
 	if p == nil {
 		return
 	}
-	w, h := c.Size()
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, h := windowSize(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
 		var panel ui.Element
 		back.Children(func() {
-			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(650), h-32)).Padding(Space16).Gap(Space12).Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("requests.title")).Children(func() {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, S("requests.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if a.button(c, S("settings.done")).Clicked() {
+			// TODO(mygo 1.0): .Width(min(float32(640), w-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Height(min(float32(650), h-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(640), w-32)), s.Height(min(float32(650), h-32)), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("requests.title")).Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(S("requests.title")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+					// TODO(mygo 1.0): this handler changes a.requestPanel, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					a.button(S("settings.done")).OnClick(func() {
 						a.requestPanel = nil
-					}
+					})
 				})
 				if p.detail != nil {
-					a.requestDetailView(c, p, p.detail)
+					a.requestDetailView(p, p.detail)
 					return
 				}
-				a.panelSearch(c, ui.Row(c.Key("request-filter")).Shrink(0), &p.query, S("requests.filter"), S("requests.filter")).AutoFocus()
-				ui.Text(c, S("requests.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
-				items := a.pendingRequests(p.query)
-				ui.Text(c, fmt.Sprintf(S("requests.shown"), len(items), len(a.client.Asks()))).FontSize(11).TextColor(a.pal.Text2)
-				ui.Scroll(c.Key("request-inventory")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-					ui.Column(c).FillWidth().Dividers(1, a.pal.Stroke).Children(func() {
+				a.panelSearch(ui.Row().Key("request-filter").Style(s.NoShrink(true)), p.query, S("requests.filter"), S("requests.filter")).AutoFocus()
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("requests.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
+				items := a.pendingRequests(p.query.Get())
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf(S("requests.shown"), len(items), len(a.client.Asks())).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				ui.ScrollView().Key("request-inventory").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(items) == 0 {
-							ui.Text(c, S("requests.empty")).FontSize(12).TextColor(a.pal.Text3)
+							// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(S("requests.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 						}
+						// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						for _, ask := range items {
-							ui.Column(c.Key(ask.Key())).Gap(Space8).Padding(Space12).Children(func() {
-								ui.Text(c, a.titleForKey(requestSession(ask))).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
-								ui.Text(c, localSessionLabel(requestSession(ask))+" · "+ask.ID).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
-								ui.Text(c, S(requestKind(ask))+" · "+view.AskTitle(ask)).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)
-								ui.Row(c).Justify(ui.End).Children(func() {
-									if a.button(c, S("requests.review")).Label(fmt.Sprintf(S("requests.reviewLabel"), localSessionLabel(requestSession(ask)), ask.ID)).FontSize(11).Clicked() {
+							ui.Column().Key(ask.Key()).Style(s.Gap(Space8), s.Padding(Space12)).Children(func() {
+								// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(a.titleForKey(requestSession(ask))).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1))
+								// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(localSessionLabel(requestSession(ask))+" · "+ask.ID).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+								// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(S(requestKind(ask))+" · "+view.AskTitle(ask)).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
+								ui.Row().Style(s.Justify(s.End)).Children(func() {
+									a.button(S("requests.review")).Label(fmt.Sprintf(S("requests.reviewLabel"), localSessionLabel(requestSession(ask)), ask.ID)).Style(s.FontSize(11)).OnClick(func() {
 										a.inspectRequest(p, ask)
-									}
+									})
 								})
 							})
 						}
@@ -197,59 +212,83 @@ func (a *App) requestsView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+		// TODO(mygo 1.0): PressedOutside() is gone: run the code in .OnPressOutside(func() { … })
+		close := func() {
 			a.dismissRequestLayer()
 		}
+		back.OverlayShortcut(0, ui.KeyEscape, close)
+		panel.OnPressOutside(close)
 	})
 }
-func (a *App) requestDetailView(c *ui.Context, p *requestPanel, d *requestSnapshot) {
+func (a *App) requestDetailView(p *requestPanel, d *requestSnapshot) {
 	current := a.currentRequest(d)
 	ask := d.ask
 	k := requestSession(ask)
-	ui.Text(c, localSessionLabel(k)+" · "+ask.ID).FontSize(12).Bold().TextColor(a.pal.Text).MaxLines(2)
-	ui.Text(c, S(requestKind(ask))+" · "+a.sourceName(k.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
-	ui.Scroll(c.Key(struct {
+	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(localSessionLabel(k)+" · "+ask.ID).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MaxLines(2))
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(S(requestKind(ask))+" · "+a.sourceName(k.Source)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+	ui.ScrollView().Key(struct {
 		Key  core.AskKey
 		Part string
-	}{ask.Key(), "request-body"})).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).Gap(Space8).FillWidth().Children(func() {
-			ui.Text(c, view.AskTitle(ask)).FontSize(13).TextColor(a.pal.Text).Selectable()
+	}{ask.Key(), "request-body"}).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(view.AskTitle(ask)).Style(s.FontSize(13), s.TextColor(a.pal.Text)).Selectable()
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ask.Body != "" && ask.Body != ask.Title {
-				ui.Text(c, ask.Body).FontSize(12).TextColor(a.pal.Text2).Selectable()
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(ask.Body).Style(s.FontSize(12), s.TextColor(a.pal.Text2)).Selectable()
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ask.Question != "" && ask.Question != ask.Title && ask.Question != ask.Body {
-				ui.Text(c, ask.Question).FontSize(12).TextColor(a.pal.Text2).Selectable()
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(ask.Question).Style(s.FontSize(12), s.TextColor(a.pal.Text2)).Selectable()
 			}
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, q := range ask.Questions {
-				ui.Text(c, q.Question).FontSize(12).TextColor(a.pal.Text2).Selectable()
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(q.Question).Style(s.FontSize(12), s.TextColor(a.pal.Text2)).Selectable()
 				for _, opt := range q.Options {
-					ui.Text(c, "• "+opt).FontSize(12).TextColor(a.pal.Text2)
+					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("• "+opt).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 				}
 			}
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, opt := range ask.Options {
-				ui.Text(c, "• "+opt.Label).FontSize(12).TextColor(a.pal.Text2)
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("• "+opt.Label).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 			}
 		})
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !current {
-		ui.Text(c, S("requests.changed")).FontSize(11).TextColor(a.pal.Blocked)
+		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("requests.changed")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 	}
 	_, listed := a.client.Session(k)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !listed {
-		ui.Text(c, S("requests.unlisted")).FontSize(11).TextColor(a.pal.Text2)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("requests.unlisted")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 	} else if !a.connected(k) {
-		ui.Text(c, S("requests.offline")).FontSize(11).TextColor(a.pal.Text2)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("requests.offline")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.notice != "" {
-		ui.Text(c, S(d.notice)).FontSize(11).TextColor(a.pal.Blocked)
+		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S(d.notice)).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 	}
-	ui.Text(c, S("requests.openHint")).FontSize(11).TextColor(a.pal.Text3)
-	ui.Row(c).Gap(Space8).Wrap().Children(func() {
-		if a.button(c, S("requests.back")).Clicked() {
+	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(S("requests.openHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+	ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+		// TODO(mygo 1.0): this handler changes p.detail, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		a.button(S("requests.back")).OnClick(func() {
 			p.detail = nil
-		}
-		if a.button(c, S("requests.open")).Disabled(!current || !listed).Clicked() {
+		})
+		a.button(S("requests.open")).Disabled(!current || !listed).OnClick(func() {
 			a.openRequestConversation(p, d)
-		}
+		})
 	})
 }

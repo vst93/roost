@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/client"
@@ -65,20 +66,21 @@ func (h paletteHit) kindLabel() string {
 // this many has probably been cut off.
 const searchLimit = 60
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type paletteState struct {
 	// focusReturn is set when the palette closes from the keyboard, so the
 	// button that opened it takes the focus back on the next frame.
 	focusReturn  bool
 	open         bool
-	source       core.SourceID
-	metadataOnly bool
-	query        string
+	source       *ui.Signal[core.SourceID]
+	metadataOnly *ui.Signal[bool]
+	query        *ui.Signal[string]
 	hits         []paletteHit
 	choice       int
 	// list keeps the list's place. It is the app's, not the element's: under
 	// mygo dev an element's local state is written down as JSON and read back
 	// on a restart, which a ListState does not survive.
-	list ui.ListState
+	list *ui.ListElement[paletteHit, paletteHitKey]
 	// searching is true while a query is in flight, so the panel says so
 	// rather than showing an empty list.
 	searching        bool
@@ -122,7 +124,10 @@ func (a *App) closePaletteFocus(fromKeyboard bool) {
 	if a.palette.cancel != nil {
 		a.palette.cancel()
 	}
-	a.palette = paletteState{seq: a.palette.seq + 1, focusReturn: fromKeyboard}
+	a.palette = paletteState{seq: a.palette.seq + 1, focusReturn: fromKeyboard,
+		query:        ui.NewSignal(a.palette.query.Peek()),
+		source:       ui.NewSignal(a.palette.source.Peek()),
+		metadataOnly: ui.NewSignal(a.palette.metadataOnly.Peek())}
 	a.refresh()
 }
 
@@ -141,13 +146,13 @@ func (a *App) searchAll(query string) {
 	a.palette.stopped = false
 	a.palette.capped = false
 	a.palette.completed, a.palette.total = 0, 0
-	a.palette.list.ScrollTo(0, ui.Start)
+	a.palette.list.ScrollTo(0, style.Start)
 	query = strings.TrimSpace(query)
 	if query == "" {
 		a.refresh()
 		return
 	}
-	cl, seq, source := a.client, a.palette.seq, a.palette.source
+	cl, seq, source := a.client, a.palette.seq, a.palette.source.Get()
 	lower := strings.ToLower(query)
 	for _, s := range cl.Sessions() {
 		if source != "" && s.Source != source {
@@ -160,7 +165,7 @@ func (a *App) searchAll(query string) {
 		}
 	}
 	available, _ := a.paletteCoverage()
-	if a.palette.metadataOnly || available == 0 {
+	if a.palette.metadataOnly.Get() || available == 0 {
 		a.refresh()
 		return
 	}
@@ -180,7 +185,7 @@ func (a *App) searchAll(query string) {
 // Results belong to the query AND scope which created this monotonically
 // increasing sequence. Keep this completion on the UI thread.
 func (a *App) currentPaletteSearch(cl *client.Client, seq int, source core.SourceID) bool {
-	return a.client == cl && a.palette.open && a.palette.seq == seq && a.palette.source == source && !a.palette.metadataOnly
+	return a.client == cl && a.palette.open && a.palette.seq == seq && a.palette.source.Get() == source && !a.palette.metadataOnly.Get()
 }
 func (a *App) appendPaletteSearch(cl *client.Client, seq int, source core.SourceID, batch client.SearchUpdate) {
 	if !a.currentPaletteSearch(cl, seq, source) {
@@ -263,36 +268,41 @@ func (a *App) sourceName(id core.SourceID) string {
 // It is an overlay rather than a layer in the page: that is what makes the
 // keys work wherever the focus is, and what gives the focus back to the
 // transcript when it closes.
-func (a *App) paletteView(c *ui.Context) {
+func (a *App) paletteView() {
+	c := ui.Current()
 	if !a.palette.open {
 		return
 	}
-	if c.Shortcut(0, ui.KeyEscape) {
-		// Escape closes from the keyboard and gives the focus back to the button
-		// that opened the palette.
-		a.closePaletteFocus(true)
-		return
-	}
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
-		var panel ui.Element
-		back.Children(func() { panel = a.palettePanel(c) })
-		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+	_ = c
+	ui.Overlay(func() {
+		back := a.overlayBack()
+		back.OverlayShortcut(0, ui.KeyEscape, func() {
+			// Escape closes from the keyboard and gives the focus back to the
+			// button that opened the palette.
 			a.closePaletteFocus(true)
-		}
+		})
+		var panel ui.Element
+		back.Children(func() { panel = a.palettePanel() })
+		panel.OnPressOutside(func() {
+			a.closePaletteFocus(true)
+		})
 	})
 }
 
-func (a *App) palettePanel(c *ui.Context) ui.Element {
-	w, h := c.Size()
-	panel := a.overlaySurface(c, ui.Column(c).Width(min(float32(620), w-32)).MaxHeight(min(float32(580), h-32)).Padding(0).Radius(RadiusPanel)).
+func (a *App) palettePanel() ui.Element {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, h := windowSize(c)
+	// TODO(mygo 1.0): .Width(min(float32(620), w-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .MaxHeight(min(float32(580), h-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	panel := a.overlaySurface(ui.Column().Style(style.Width(min(float32(620), w-32)), style.MaxHeight(min(float32(580), h-32)), style.Padding(0), style.Radius(RadiusPanel))).
 		Role(ui.RoleDialog).Label(S("palette.title"))
 	panel.Children(func() {
-		ui.Row(c).Padding(Space16, Space16, Space8, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			in := a.panelSearch(c, ui.Row(c.Key("palette-query")).Grow(1), &a.palette.query, S("palette.title"), S("palette.placeholder")).AutoFocus()
-			if in.Changed() {
-				a.searchAll(a.palette.query)
-			}
+		ui.Row().Style(style.Padding(Space16, Space16, Space8, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			in := a.panelSearch(ui.Row().Key("palette-query").Style(style.Grow(1)), a.palette.query, S("palette.title"), S("palette.placeholder"))
+			ui.Watch(func() string { return a.palette.query.Get() }, func(v, _ string) {
+				a.searchAll(v)
+			})
 			in.OnTextKey(func(k ui.TextKey) bool {
 				switch k.Key {
 				case ui.KeyEscape:
@@ -301,14 +311,14 @@ func (a *App) palettePanel(c *ui.Context) ui.Element {
 				case ui.KeyDown:
 					if a.palette.choice < len(a.palette.hits)-1 {
 						a.palette.choice++
-						a.palette.list.ScrollTo(a.palette.choice, ui.Center)
+						a.palette.list.ScrollTo(a.palette.choice, style.Center)
 						a.refresh()
 					}
 					return true
 				case ui.KeyUp:
 					if a.palette.choice > 0 {
 						a.palette.choice--
-						a.palette.list.ScrollTo(a.palette.choice, ui.Center)
+						a.palette.list.ScrollTo(a.palette.choice, style.Center)
 						a.refresh()
 					}
 					return true
@@ -318,44 +328,50 @@ func (a *App) palettePanel(c *ui.Context) ui.Element {
 				}
 				return false
 			})
-			if b := bareIconSquare(c, "close", S("action.dismiss"), TouchTarget); b.Clicked() {
+			bareIconSquare("close", S("action.dismiss"), TouchTarget).OnClick(func() {
 				a.closePalette()
-			}
+			})
 		})
-		a.paletteScopeView(c)
-		a.paletteResults(c)
+		a.paletteScopeView()
+		a.paletteResults()
 	})
 	return panel
 }
 
 // paletteResults lists the hits, or says why there are none.
-func (a *App) paletteResults(c *ui.Context) {
+func (a *App) paletteResults() {
+	c := ui.Current()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.palette.searching {
-		ui.Row(c).Padding(Space8, Space16).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
+		ui.Row().Style(style.Padding(Space8, Space16), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
 			if !c.Preferences().ReduceMotion {
-				ui.Spinner(c)
+				ui.Spinner()
 			}
 			label := S("palette.searching")
 			if a.palette.total > 0 {
 				label = fmt.Sprintf(S("palette.progress"), a.palette.completed, a.palette.total)
 			}
-			ui.Text(c, label).FontSize(12).TextColor(a.pal.Text3).Grow(1)
-			if a.button(c, S("palette.stopSearch")).FontSize(11).Clicked() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Grow(1))
+			a.button(S("palette.stopSearch")).Style(style.FontSize(11)).OnClick(func() {
 				a.stopPaletteSearch()
-			}
+			})
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.palette.err != nil || a.palette.stopped {
-		ui.Column(c).Padding(Space12, Space16).Gap(Space8).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
+		ui.Column().Style(style.Padding(Space12, Space16), style.Gap(Space8), style.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
 			title, hint, color := S("palette.failed"), S("palette.failureHint"), a.pal.Blocked
 			if a.palette.stopped {
 				title, hint, color = S("palette.stopped"), S("palette.stoppedHint"), a.pal.Text2
 			}
-			ui.Text(c, title).FontSize(12).Bold().TextColor(color)
-			ui.Text(c, hint).FontSize(12).TextColor(a.pal.Text3).MaxLines(3).Selectable()
-			if a.button(c, S("action.retry")).Clicked() {
-				a.searchAll(a.palette.query)
-			}
+			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(color))
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(hint).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.MaxLines(3)).Selectable()
+			a.button(S("action.retry")).OnClick(func() {
+				a.searchAll(a.palette.query.Get())
+			})
 		})
 	}
 	// A list that was cut off has to say so above the rows: the alternative is a
@@ -363,64 +379,68 @@ func (a *App) paletteResults(c *ui.Context) {
 	// Not while stopped: the stop hint already explains that matches may be
 	// missing, and two different explanations of incompleteness in one panel read
 	// as two different problems.
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.palette.capped && !a.palette.searching && !a.palette.stopped && len(a.palette.hits) > 0 {
-		ui.Column(c).Padding(Space8, Space16).Gap(Space4).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
-			ui.Text(c, fmt.Sprintf(S("palette.capped"), searchLimit)).FontSize(12).TextColor(a.pal.Text2)
-			ui.Text(c, S("palette.cappedHint")).FontSize(11).TextColor(a.pal.Text3).MaxLines(2)
+		ui.Column().Style(style.Padding(Space8, Space16), style.Gap(Space4), style.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf(S("palette.capped"), searchLimit).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("palette.cappedHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(2))
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(a.palette.hits) == 0 {
 		if a.palette.searching || a.palette.err != nil || a.palette.stopped {
 			return
 		}
-		ui.Column(c).Padding(Space24, Space16).Gap(Space8).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
-			query := strings.TrimSpace(a.palette.query)
+		ui.Column().Style(style.Padding(Space24, Space16), style.Gap(Space8), style.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
+			query := strings.TrimSpace(a.palette.query.Get())
 			switch {
 			case query == "":
-				ui.Text(c, S("palette.hint")).FontSize(12).TextColor(a.pal.Text3)
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("palette.hint")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
 			case len(a.client.Sessions()) == 0:
 				// Nothing to search at all: that is a data problem, and it says so
 				// with its own words and its own way out.
-				ui.Text(c, S("palette.noSessions")).FontSize(12).TextColor(a.pal.Text3)
-				if a.button(c, S("palette.addSource")).FontSize(11).Clicked() {
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("palette.noSessions")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
+				a.button(S("palette.addSource")).Style(style.FontSize(11)).OnClick(func() {
 					a.closePaletteFocus(true)
 					a.openSettings()
-				}
+				})
 			default:
-				if available, _ := a.paletteCoverage(); !a.palette.metadataOnly && available == 0 {
-					ui.Text(c, S("palette.unavailableScope")).FontSize(12).TextColor(a.pal.Text3)
+				if available, _ := a.paletteCoverage(); !a.palette.metadataOnly.Get() && available == 0 {
+					// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(S("palette.unavailableScope")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
 				} else {
 					// A query that matched nothing is a query problem: say the
 					// count is zero and offer the two ways to widen it.
-					ui.Text(c, S("palette.noMatches")).FontSize(12).TextColor(a.pal.Text3)
+					// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(S("palette.noMatches")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
 				}
-				if a.button(c, S("palette.clearQuery")).FontSize(11).Clicked() {
-					a.palette.query = ""
+				// TODO(mygo 1.0): this handler changes a.palette.query.Get(), a.palette.hits, a.palette.list, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				a.button(S("palette.clearQuery")).Style(style.FontSize(11)).OnClick(func() {
+					a.palette.query.Set("")
 					a.palette.hits = nil
-					a.palette.list = ui.ListState{}
+					// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+					a.palette.list = nil
 					a.refresh()
-				}
+				})
 			}
 		})
 		return
 	}
 	hits := a.palette.hits
-	a.palette.list.Key = func(i int) any { return hits[i].key() }
-	a.palette.list.KeepOffset = true
-	chosen := -1
-	ui.List(c.Key("palette-results"), &a.palette.list, len(hits), func(i int) {
-		if a.paletteRow(c, hits[i], i) {
-			chosen = i
-		}
-	}).Grow(1).FillWidth().Padding(Space8, Space8).Gap(Space4)
-	// Closing resets the list state. Do it after List has finished applying
-	// this frame's input, not while one of its rows is still being built.
-	if chosen >= 0 {
-		a.chooseHit(chosen)
-	}
+	list := ui.List(hits, func(h paletteHit) paletteHitKey { return h.key() }, func(h paletteHit, r ui.ListRow) {
+		a.paletteRow(h, r.Index())
+	})
+	list.KeepOffset(true)
+	list.Key("palette-results").
+		Style(style.Grow(1), style.Width(style.Fill), style.Padding(Space8, Space8), style.Gap(Space4))
+	a.palette.list = list
 }
 
-func (a *App) paletteRow(c *ui.Context, h paletteHit, i int) bool {
+func (a *App) paletteRow(h paletteHit, i int) {
 	chosen := i == a.palette.choice
 	bg := a.pal.Elevated
 	if chosen {
@@ -428,18 +448,26 @@ func (a *App) paletteRow(c *ui.Context, h paletteHit, i int) bool {
 	}
 	identity := h.source + " · " + string(h.session.Source) + " / " + h.session.ID
 	kind := h.kindLabel()
-	row := ui.Column(c).Padding(Space12, Space12).Radius(RadiusCard).Gap(Space4).Background(bg).Focusable().Role(ui.RoleButton).
+	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	row := ui.Column().Style(style.Padding(Space12, Space12), style.Radius(RadiusCard), style.Gap(Space4), style.Background(bg)).Focusable().Role(ui.RoleButton).
 		Label(h.title + " · " + identity + " · " + kind)
 	row.Children(func() {
-		ui.Text(c, h.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
-		ui.Text(c, kind+" · "+identity).FontSize(11).TextColor(a.pal.Text3).MaxLines(2)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(h.title).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.MaxLines(1))
+		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(kind+" · "+identity).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(2))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if strings.TrimSpace(h.snippet) != "" {
-			ui.Text(c, oneLine(h.snippet, 180)).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)
-		} else if strings.TrimSpace(a.palette.query) != "" {
-			ui.Text(c, S("palette.openSession")).FontSize(11).TextColor(a.pal.Text3)
+			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(oneLine(h.snippet, 180)).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.MaxLines(2))
+		} else if strings.TrimSpace(a.palette.query.Get()) != "" {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("palette.openSession")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
 	})
-	return row.Clicked()
+	row.OnClick(func() {
+		a.chooseHit(i)
+	})
 }
 
 // chooseHit opens the session a row names and closes the palette.
@@ -449,10 +477,10 @@ func (a *App) chooseHit(i int) {
 	}
 	h := a.palette.hits[i]
 	if _, ok := a.client.Session(h.session); !ok {
-		a.searchAll(a.palette.query)
+		a.searchAll(a.palette.query.Get())
 		return
 	}
-	query := strings.TrimSpace(a.palette.query)
+	query := strings.TrimSpace(a.palette.query.Get())
 	a.closePalette()
 	a.screen = ScreenChat
 	if a.term != nil {

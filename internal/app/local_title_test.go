@@ -141,7 +141,7 @@ func TestLocalTitleLocalMissingTargetAndModalKeys(t *testing.T) {
 	}
 	key := core.SessionKey{Source: "A", ID: "recent"}
 	a.openLocalTitle(key)
-	tt := ui.NewTester(func(c *ui.Context) { a.shortcuts(c); a.localTitleView(c) }, 520, 460)
+	tt := ui.NewTester(func() { a.shortcuts(); a.localTitleView() }, 520, 460)
 	tt.Frame()
 	p := a.titlePanel
 	p.text = "NO SUBMIT"

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -272,7 +273,7 @@ func TestReadingPositionIsRemembered(t *testing.T) {
 	tt.Frame()
 	a.following = false
 	a.list.FollowEnd = false
-	a.list.ScrollTo(1, ui.Start)
+	a.list.ScrollTo(1, s.Start)
 	tt.Frame()
 	tt.Frame()
 	a.saveReading()
@@ -428,7 +429,7 @@ func TestScrollTopLoadsOlderTranscriptWithoutLosingPlace(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	a.list.ScrollTo(0, ui.Start)
+	a.list.ScrollTo(0, s.Start)
 	tt.Frame()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {

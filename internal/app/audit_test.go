@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -164,7 +165,7 @@ func TestJumpToLatestFloatsAboveTranscript(t *testing.T) {
 			// have to leave room for: scroll up, then return to it.
 			a.following = false
 			a.list.FollowEnd = false
-			a.list.ScrollTo(len(a.transcript)/2, ui.Start)
+			a.list.ScrollTo(len(a.transcript)/2, style.Start)
 			tt.Frame()
 			tt.Frame()
 			a.saveReading()
@@ -174,7 +175,7 @@ func TestJumpToLatestFloatsAboveTranscript(t *testing.T) {
 			if a.list.AtEnd() || a.selected != key {
 				t.Fatal("fixture did not restore the saved reading position")
 			}
-			control := func(role ui.Role, label string) ui.Rect {
+			control := func(role ui.AccessRole, label string) ui.Rect {
 				t.Helper()
 				n, ok := tt.AccessByRole(role, label)
 				if !ok || !rectInside(n.Bounds, float32(size.w), float32(size.h)) {

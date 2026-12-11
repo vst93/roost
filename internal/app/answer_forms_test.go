@@ -36,7 +36,7 @@ func TestAnswerFormsChangedRetainReadOnlyInputsAndRequireNewIntent(t *testing.T)
 	if len(a.answers) != 0 {
 		t.Fatal("stale action entered transport")
 	}
-	tt := ui.NewTester(func(c *ui.Context) { a.askCard(c, newer) }, 520, 460)
+	tt := ui.NewTester(func() { a.askCard(newer) }, 520, 460)
 	tt.Frame()
 	if !tt.HasText(S("ask.changed")) || !tt.HasText("Which branch?") {
 		t.Fatal("old form not labelled")
@@ -189,7 +189,7 @@ func TestAnswerFormsSafeErrorAndSnapshotCopy(t *testing.T) {
 	if f.stale || st.busy || *a.askField(field) != "KEEP RETRY INPUT" {
 		t.Fatal("failure lost matching form")
 	}
-	tt := ui.NewTester(func(c *ui.Context) { a.askCard(c, ask) }, 520, 460)
+	tt := ui.NewTester(func() { a.askCard(ask) }, 520, 460)
 	tt.Frame()
 	if tt.HasText("PRIVATE PROVIDER URL TOKEN") || !tt.HasText(S("ask.failed")) {
 		t.Fatal("unsafe error text")
@@ -221,7 +221,7 @@ func TestAnswerFormsConfirmedUIReplacementDoesNotRecreateOldHolders(t *testing.T
 	newer := copyRequest(ask)
 	newer.Title = "New prompt"
 	seedRequest(a, newer)
-	tt := ui.NewTester(func(c *ui.Context) { a.askCard(c, newer) }, 520, 460)
+	tt := ui.NewTester(func() { a.askCard(newer) }, 520, 460)
 	tt.Frame()
 	if err := tt.Click(S("ask.reviewCurrent")); err != nil {
 		t.Fatal(err)

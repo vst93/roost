@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -364,7 +365,7 @@ func TestThemeSwitchChangesThePalette(t *testing.T) {
 // isSurfaceOf reports whether (r,g,b) is one of the palette's own surfaces, so a
 // gate can say "this is painted" without pinning which depth it is.
 func isSurfaceOf(p Palette, r, g, b uint8) bool {
-	for _, c := range []ui.Color{p.Bg, p.Panel, p.Elevated} {
+	for _, c := range []style.Color{p.Bg, p.Panel, p.Elevated} {
 		if c.R == r && c.G == g && c.B == b {
 			return true
 		}

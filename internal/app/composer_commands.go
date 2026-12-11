@@ -91,8 +91,8 @@ func (a *App) submitCommand(text string) bool {
 }
 
 func (a *App) clearCommandDraft(k core.SessionKey, sent string) {
-	if a.hasSel && a.selected == k && a.composer == sent {
-		a.composer = ""
+	if a.hasSel && a.selected == k && a.composer.Get() == sent {
+		a.composer.Set("")
 	}
 	if a.local.Get(k).Draft == sent {
 		if err := a.local.Update(k, func(s *store.SessionLocal) {

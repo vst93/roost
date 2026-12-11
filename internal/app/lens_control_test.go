@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,9 +35,9 @@ func TestNoLensOnARowWithoutTheChoice(t *testing.T) {
 		{key: "a", selected: 1, options: []lensOption{{key: "a0", label: "A0"}, {key: "a1", label: "A1"}}},
 		{key: "b", selected: -1, options: []lensOption{{key: "b0", label: "B0"}, {key: "b1", label: "B1"}}},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(20).Children(func() {
-			a.lensControl(c, rows, func(_, _ int) {})
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(20)).Children(func() {
+			a.lensControl(rows, func(_, _ int) {})
 		})
 	}, 320, 160)
 	tt.Frame()
@@ -52,9 +53,9 @@ func TestTheLensKeepsItsIdentityAcrossAChange(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	index := 0
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		ui.Row(c).Padding(20).Children(func() {
-			a.lensControl(c, []lensRow{{
+	tt := ui.NewTesterWith(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl([]lensRow{{
 				key: "row", selected: index,
 				options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}, {key: "2", label: "Three"}},
 			}}, func(_, option int) { index = option })
@@ -81,9 +82,9 @@ func TestAPickLandsOnItsOption(t *testing.T) {
 		key: "row", selected: 0,
 		options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}},
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Padding(20).Children(func() {
-			a.lensControl(c, rows, func(row, option int) { picked = append(picked, [2]int{row, option}) })
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl(rows, func(row, option int) { picked = append(picked, [2]int{row, option}) })
 		})
 	}, 320, 120)
 	tt.Frame()
@@ -108,9 +109,9 @@ func TestDraggingAcrossTheTrackPicksTheOptionUnderThePointer(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	selected := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Padding(20).Children(func() {
-			a.lensControl(c, []lensRow{{
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl([]lensRow{{
 				key: "row", selected: selected,
 				options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}, {key: "2", label: "Three"}},
 			}}, func(_, option int) { selected = option })
@@ -188,9 +189,9 @@ func TestRestingHighlightAndTravellingLensAreDifferentStates(t *testing.T) {
 func TestLensTrackAndSegmentsStayInsideANarrowParent(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(180).Padding(Space8).Children(func() {
-			a.lensControl(c, []lensRow{{
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(180), s.Padding(Space8)).Children(func() {
+			a.lensControl([]lensRow{{
 				key: "narrow", selected: 0,
 				options: []lensOption{{label: "Very long provider"}, {label: "Another long provider"}},
 			}}, func(_, _ int) {})

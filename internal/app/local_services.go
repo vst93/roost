@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
@@ -142,25 +143,31 @@ func (a *App) enableCandidate(e discovery.Endpoint) {
 	}, true)
 }
 
-func (a *App) localServices(c *ui.Context) {
-	a.settingsHeading(c, S("local.title"))
-	ui.Text(c, S("local.intro")).FontSize(12).TextColor(a.pal.Text2)
-	ui.Row(c).Gap(Space8).Wrap().AlignItems(ui.Center).Children(func() {
+func (a *App) localServices() {
+	a.settingsHeading(S("local.title"))
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(S("local.intro")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+	ui.Row().Style(style.Gap(Space8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.discovery.loading {
-			ui.Spinner(c)
-			ui.Text(c, S("local.scanning")).FontSize(12).TextColor(a.pal.Text2)
-			if a.settingsButton(c, S("settings.cancel")).Clicked() {
+			ui.Spinner()
+			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("local.scanning")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			a.settingsButton(S("settings.cancel")).OnClick(func() {
 				a.stopDiscovery()
-			}
-		} else if a.settingsButton(c, S("local.rescan")).Clicked() {
-			a.discoverLocal()
+			})
+		} else {
+			a.settingsButton(S("local.rescan")).OnClick(func() {
+				a.discoverLocal()
+			})
 		}
-		if a.settingsButton(c, S("local.advanced")).Clicked() {
+		a.settingsButton(S("local.advanced")).OnClick(func() {
 			a.editSource(core.Source{Kind: core.KindHermes})
-		}
+		})
 	})
-	a.localHistoryServices(c)
-	a.sectionTitle(c, S("local.runtimeTitle"))
+	a.localHistoryServices()
+	a.sectionTitle(S("local.runtimeTitle"))
 	s := a.settings.Get()
 	results := append([]discovery.Result(nil), a.discovery.results...)
 	for _, src := range s.Sources {
@@ -182,25 +189,31 @@ func (a *App) localServices(c *ui.Context) {
 			results = append(results, discovery.Result{Endpoint: e})
 		}
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(results) == 0 && !a.discovery.loading {
-		ui.Text(c, S("local.empty")).FontSize(12).TextColor(a.pal.Text3)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("local.empty")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
 	}
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, r := range results {
 		r := r
-		ui.Column(c.Key(discovery.Key(r.Endpoint))).Gap(Space8).Padding(Space16).
-			Radius(RadiusCard).Border(1, a.pal.Stroke).Material(a.pal.controlGlass()).
+		// TODO(mygo 1.0): .Border(a.pal.Stroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key(discovery.Key(r.Endpoint)).Style(style.Gap(Space8), style.Padding(Space16), style.Radius(RadiusCard), style.BorderWidth(1), style.BorderColor(a.pal.Stroke)).Material(a.pal.controlGlass()).
 			Children(func() {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, view.KindLabel(r.Kind)).FontSize(13).Bold().TextColor(a.pal.Text).Grow(1)
-					ui.Text(c, discoveryLabel(r.State)).FontSize(11).TextColor(a.pal.Text2)
+				ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(view.KindLabel(r.Kind)).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
+					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(discoveryLabel(r.State)).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 				})
-				ui.Text(c, r.Addr).FontSize(11).TextColor(a.pal.Text3)
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(r.Addr).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 				matches := matchingSources(s, r.Endpoint)
 				if len(matches) == 0 {
-					if a.settingsButton(c, S("local.enable")).Label(S("local.enable") + " · " + r.Addr).
-						Disabled(a.discovery.loading || (r.State != discovery.Reachable && r.State != discovery.AuthRequired && r.State != discovery.Denied)).Clicked() {
+					a.settingsButton(S("local.enable")).Label(S("local.enable") + " · " + r.Addr).
+						Disabled(a.discovery.loading || (r.State != discovery.Reachable && r.State != discovery.AuthRequired && r.State != discovery.Denied)).OnClick(func() {
 						a.enableCandidate(r.Endpoint)
-					}
+					})
 				}
 				for _, src := range matches {
 					src := src
@@ -212,7 +225,8 @@ func (a *App) localServices(c *ui.Context) {
 							label = S("local.disabled")
 						}
 					}
-					ui.Text(c, label+" · "+view.SourceLabel(src)+" · "+string(src.ID)).FontSize(11).TextColor(a.pal.Text2)
+					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(label+" · "+view.SourceLabel(src)+" · "+string(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 					if conn, ok := a.client.Conn(src.ID); ok {
 						title := S("conn.connecting")
 						if conn.State == client.StateConnected {
@@ -220,26 +234,28 @@ func (a *App) localServices(c *ui.Context) {
 						} else if conn.State != client.StateConnecting {
 							title, _ = sourceFailure(conn.Err)
 						}
-						ui.Text(c, title).FontSize(11).TextColor(a.pal.Text2)
+						// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(title).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 					}
-					ui.Row(c).Gap(Space8).Wrap().Children(func() {
+					ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
 						if managed {
 							action := S("local.enable")
 							if s.Enabled(src.ID) {
 								action = S("local.disable")
 							}
-							if a.settingsButton(c, action).Label(action + " · " + string(src.ID)).Clicked() {
+							a.settingsButton(action).Label(action + " · " + string(src.ID)).OnClick(func() {
 								a.setLocalAccess(src, !s.Enabled(src.ID))
-							}
+							})
 						}
-						if a.settingsButton(c, S("local.configure")).Label(S("local.configure") + " · " + string(src.ID)).Clicked() {
+						a.settingsButton(S("local.configure")).Label(S("local.configure") + " · " + string(src.ID)).OnClick(func() {
 							a.editSource(src)
-						}
+						})
 					})
 				}
 			})
 	}
-	ui.Text(c, S("local.boundary")).FontSize(11).TextColor(a.pal.Text3).Wrap()
+	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(S("local.boundary")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 }
 
 func discoveryLabel(s discovery.State) string {

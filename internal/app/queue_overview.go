@@ -5,12 +5,16 @@ import (
 	"sort"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 )
 
-type queueOverview struct{ query, notice string }
+type queueOverview struct{
+	query  *ui.Signal[string]
+	notice string
+}
 type localQueue struct {
 	key    core.SessionKey
 	title  string
@@ -64,7 +68,7 @@ func (a *App) openQueues() {
 	a.closeNewChat()
 	a.drafts = nil
 	a.queueDetail = nil
-	a.queues = &queueOverview{}
+	a.queues = &queueOverview{query: ui.NewSignal("")}
 	a.refresh()
 }
 func (a *App) closeQueues() {
@@ -112,87 +116,103 @@ func (a *App) openQueueConversation(p *queueOverview, k core.SessionKey) {
 		a.closeQueues()
 	}
 }
-func (a *App) queuesView(c *ui.Context) {
+func (a *App) queuesView() {
+	c := ui.Current()
 	p := a.queues
 	if p == nil || a.queueDetail != nil {
 		return
 	}
-	w, h := c.Size()
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, h := windowSize(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
 		var panel ui.Element
 		back.Children(func() {
-			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
-				Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
+			// TODO(mygo 1.0): .Width(min(float32(640), w-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Height(min(float32(660), h-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(640), w-32)), s.Height(min(float32(660), h-32)), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
 				all := a.localQueues("")
 				count := 0
 				for _, q := range all {
 					count += len(q.state.Queue)
 				}
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 					title := fmt.Sprintf(S("queues.count"), len(all), count)
 					if a.local.Err() != nil {
 						title = S("queues.title")
 					}
-					ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if a.button(c, S("settings.done")).Clicked() {
+					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+					a.button(S("settings.done")).OnClick(func() {
 						a.closeQueues()
-					}
+					})
 				})
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.local.Err() != nil {
-					ui.Text(c, S("queues.unreadable")).FontSize(12).TextColor(a.pal.Blocked)
-					if a.button(c, S("local.review")).Clicked() {
+					// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(S("queues.unreadable")).Style(s.FontSize(12), s.TextColor(a.pal.Blocked))
+					a.button(S("local.review")).OnClick(func() {
 						a.openLocalRecovery()
-					}
+					})
 					return
 				}
-				a.panelSearch(c, ui.Row(c.Key("queue-filter")).Shrink(0), &p.query, S("queues.filter"), S("queues.filter")).AutoFocus()
-				ui.Text(c, S("queues.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
-				items := a.filterLocalQueues(all, p.query)
+				a.panelSearch(ui.Row().Key("queue-filter").Style(s.NoShrink(true)), p.query, S("queues.filter"), S("queues.filter")).AutoFocus()
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("queues.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
+				items := a.filterLocalQueues(all, p.query.Get())
 				matched := 0
 				for _, q := range items {
 					matched += len(q.state.Queue)
 				}
 				summary := fmt.Sprintf(S("queues.matches"), len(items), len(all), matched, count)
-				if a.localInventoryFilter(c, &p.query, summary) {
-					items = all
-				}
+				a.localInventoryFilter(p.query, summary, func() { items = all })
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p.notice != "" {
 					color := a.pal.Text2
 					if p.notice == "drafts.switchFailed" {
 						color = a.pal.Blocked
 					}
-					ui.Text(c, S(p.notice)).FontSize(11).TextColor(color)
+					// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(S(p.notice)).Style(s.FontSize(11), s.TextColor(color))
 				}
-				ui.Scroll(c.Key("local-queues")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-					ui.Column(c).FillWidth().Dividers(1, a.pal.Stroke).Children(func() {
+				ui.ScrollView().Key("local-queues").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(items) == 0 {
 							empty := S("queues.empty")
 							if len(all) == 0 {
 								empty = S("queues.none")
 							}
-							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
+							// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(empty).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 						}
+						// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						for _, q := range items {
-							ui.Column(c.Key(q.key)).Gap(Space8).Padding(Space12).Children(func() {
-								ui.Text(c, q.title).FontSize(13).Bold().TextColor(a.pal.Text).MaxLines(1)
-								ui.Text(c, string(q.key.Source)+" / "+q.key.ID+" · "+a.sourceName(q.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
-								ui.Text(c, a.queueReason(q.state)).FontSize(11).TextColor(a.pal.Text2)
+							ui.Column().Key(q.key).Style(s.Gap(Space8), s.Padding(Space12)).Children(func() {
+								// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(q.title).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MaxLines(1))
+								// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(string(q.key.Source)+" / "+q.key.ID+" · "+a.sourceName(q.key.Source)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+								// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(a.queueReason(q.state)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 								if !q.listed {
-									ui.Text(c, S("queues.unlisted")).FontSize(11).TextColor(a.pal.Text3)
+									// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+									ui.Text(S("queues.unlisted")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 								}
-								ui.Row(c).Gap(Space8).Wrap().Children(func() {
-									if a.button(c, S("drafts.open")).Label(fmt.Sprintf(S("queues.openLabel"), localSessionLabel(q.key))).Disabled(!q.listed).Clicked() {
+								ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+									a.button(S("drafts.open")).Label(fmt.Sprintf(S("queues.openLabel"), localSessionLabel(q.key))).Disabled(!q.listed).OnClick(func() {
 										a.openQueueConversation(p, q.key)
-									}
+									})
 								})
 								for i, text := range q.state.Queue {
-									ui.Row(c).Gap(Space8).AlignItems(ui.Start).Children(func() {
-										ui.Text(c, fmt.Sprint(i+1)).FontSize(11).TextColor(a.pal.Text3)
-										ui.Text(c, oneLine(text, 180)).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(2)
-										if a.button(c, S("queue.view")).Label(fmt.Sprintf(S("queues.viewLabel"), localSessionLabel(q.key), i+1)).Clicked() {
+									ui.Row().Style(s.Gap(Space8), s.Align(s.Start)).Children(func() {
+										// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+										ui.Text(fmt.Sprint(i+1)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+										// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+										ui.Text(oneLine(text, 180)).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.Grow(1), s.MaxLines(2))
+										a.button(S("queue.view")).Label(fmt.Sprintf(S("queues.viewLabel"), localSessionLabel(q.key), i+1)).OnClick(func() {
 											a.inspectOverviewQueue(p, q.key, i, q.state.Queue)
-										}
+										})
 									})
 								}
 							})
@@ -201,8 +221,11 @@ func (a *App) queuesView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+		// TODO(mygo 1.0): PressedOutside() is gone: run the code in .OnPressOutside(func() { … })
+		close := func() {
 			a.closeQueues()
 		}
+		back.OverlayShortcut(0, ui.KeyEscape, close)
+		panel.OnPressOutside(close)
 	})
 }

@@ -79,7 +79,7 @@ func (a *App) enqueue(k core.SessionKey, text string) {
 		a.queued = map[core.SessionKey][]queuedMessage{}
 	}
 	a.queued[k] = append(a.queued[k], queuedMessage{text: text, at: time.Now()})
-	a.composer = ""
+	a.composer.Set("")
 	if err := a.local.Update(k, func(s *store.SessionLocal) { s.Draft = "" }); err != nil {
 		a.toastErr(S("composer.unsavedHint"))
 	}

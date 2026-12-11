@@ -3,6 +3,7 @@ package app
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
@@ -40,13 +41,13 @@ const statusMarkSize float32 = 12
 const statusLensRadius float32 = 5
 
 // statusMark draws a row's state, or nothing when there is nothing to say.
-func (a *App) statusMark(c *ui.Context, status core.Status, pending int) {
+func (a *App) statusMark(status core.Status, pending int) {
 	// A count of waiting requests is the loudest thing a row can say, and a number is
 	// the whole of it.
 	if pending > 0 {
-		ui.Text(c, itoa(pending)).FontSize(FontLabel).FixedLineHeight(14).Bold().
-			TextColor(a.pal.Bg).Background(a.pal.Blocked).
-			Padding(0, Space4).Radius(RadiusPill).Shrink(0).
+		// TODO(mygo 1.0): .TextColor(a.pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(itoa(pending)).Style(s.FontSize(FontLabel), s.FixedLineHeight(14), s.FontWeight(s.Bold), s.TextColor(a.pal.Bg), s.Background(a.pal.Blocked), s.Padding(0, Space4), s.Radius(RadiusPill), s.NoShrink(true)).
 			Label(S("status.waiting")).Tooltip(S("status.waiting"))
 		return
 	}
@@ -54,10 +55,10 @@ func (a *App) statusMark(c *ui.Context, status core.Status, pending int) {
 	if bucket != core.BucketNeedsYou && bucket != core.BucketWorking {
 		// Idle has no mark. The space is still reserved, so a row's layout is the
 		// same in every state and the list does not reflow as turns start and end.
-		ui.Box(c).Size(statusMarkSize, statusMarkSize).Shrink(0).AccessHidden(true)
+		ui.Box().Style(s.Width(statusMarkSize), s.Height(statusMarkSize), s.NoShrink(true)).AccessHidden(true)
 		return
 	}
-	box := ui.Box(c).Size(statusMarkSize, statusMarkSize).Center().Shrink(0)
+	box := ui.Box().Style(s.Width(statusMarkSize), s.Height(statusMarkSize), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
 	// The mark is painted in the paint, not built: a state that changes every frame
 	// would otherwise lay the whole list out again for a few pixels of light.
 	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -151,9 +152,9 @@ func (a *App) paintWaitingLens(p *ui.Painter, center ui.Point) {
 		return
 	}
 	r := reach(statusLensRadius, grow)
-	p.Stroke(ui.Rect{
+	p.Border(ui.Rect{
 		X: center.X - r, Y: center.Y - r, W: r * 2, H: r * 2,
-	}, ink.Alpha(alpha(grow)), r, 1)
+	}, ink.Alpha(alpha(grow)), 1, r)
 }
 
 // lensPhase is where a mark's motion is, from the window's own clock.
@@ -169,7 +170,7 @@ func lensPhase(now interface{ UnixMilli() int64 }, periodMs float64) float64 {
 //
 // At these sizes — a five-point radius — a chord and its arc differ by less than a
 // tenth of a point, so the chord is the arc, and it costs one fill instead of a path.
-func (a *App) arc(p *ui.Painter, center ui.Point, radius float32, from, sweep, width float32, c ui.Color) {
+func (a *App) arc(p *ui.Painter, center ui.Point, radius float32, from, sweep, width float32, c s.Color) {
 	x0 := center.X + float32(math.Cos(float64(from)))*radius
 	y0 := center.Y + float32(math.Sin(float64(from)))*radius
 	x1 := center.X + float32(math.Cos(float64(from+sweep)))*radius

@@ -79,11 +79,12 @@ func TestLiveTailRendersMarkdownWhileStreaming(t *testing.T) {
 	}
 	a.hasSel = true
 	a.selected = core.SessionKey{Source: "demo", ID: "s1"}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme)
 		a.md.WrapCode = true
 		rows, live := a.transcriptRows()
-		a.eventRow(c, rows[live], core.Event{}, a.proseWidth(c))
+		a.eventRow(rows[live], core.Event{}, a.proseWidth())
 	}, 720, 800)
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -118,9 +119,10 @@ func TestScreenCaptureIsDrawnAsATerminal(t *testing.T) {
 	screen := core.Event{ID: "screen", Kind: core.EventScreen, Role: core.RoleSystem, Text: text}
 	a.hasSel = true
 	a.selected = core.SessionKey{Source: "demo", ID: "s1"}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme)
-		a.eventRow(c, screen, core.Event{}, a.proseWidth(c))
+		a.eventRow(screen, core.Event{}, a.proseWidth())
 	}, 720, 800)
 	tt.Frame()
 	label := S("event.screen")
@@ -150,9 +152,10 @@ func TestLongScreenCaptureFoldsAndSaysHowLong(t *testing.T) {
 	a.hasSel = true
 	a.selected = core.SessionKey{Source: "demo", ID: "s1"}
 	screen := core.Event{ID: "long", Kind: core.EventScreen, Role: core.RoleSystem, Text: strings.Join(lines, "\n")}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.theme)
-		a.eventRow(c, screen, core.Event{}, a.proseWidth(c))
+		a.eventRow(screen, core.Event{}, a.proseWidth())
 	}, 720, 800)
 	tt.Advance(time.Second)
 	tt.Frame()

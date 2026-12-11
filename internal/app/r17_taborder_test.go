@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/core"
@@ -18,7 +19,7 @@ import (
 // r17Step is one focus stop: what has the focus and where it is.
 type r17Step struct {
 	Name  string
-	Role  ui.Role
+	Role  ui.AccessRole
 	Rect  ui.Rect
 	Front bool
 }
@@ -330,7 +331,7 @@ func r17TabTo(t *testing.T, tt *ui.Tester, name string, rect ui.Rect) bool {
 
 // r17Band counts the pixels of c in the band the focus ring occupies: the box
 // grown by three DIPs, which is outside the box itself.
-func r17Band(img *image.RGBA, c ui.Color, r ui.Rect) int {
+func r17Band(img *image.RGBA, c s.Color, r ui.Rect) int {
 	const grow = 3
 	n := 0
 	b := img.Bounds()

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
@@ -141,20 +142,22 @@ func (a *App) setHistoryAccess(kind core.SourceKind, enabled bool) {
 	a.refresh()
 }
 
-func (a *App) localHistoryServices(c *ui.Context) {
-	a.sectionTitle(c, S("history.localTitle"))
-	ui.Text(c, S("history.localHint")).FontSize(12).TextColor(a.pal.Text2).Wrap()
+func (a *App) localHistoryServices() {
+	a.sectionTitle(S("history.localTitle"))
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(S("history.localHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 	enabled := make(map[core.SourceKind]bool)
 	for _, src := range enabledSources(a.settings.Get(), a.historyInstalled) {
 		if defaultHistorySource(src) {
 			enabled[src.Kind] = true
 		}
 	}
-	ui.Column(c).Dividers(1, a.pal.Stroke).Children(func() {
+	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 		for _, kind := range localHistoryKinds {
 			label := historyToolName(kind)
 			available := a.historyInstalled[kind]
-			a.settingsSwitch(c.Key(kind), label, enabled[kind], !available, func(on bool) {
+			// TODO(mygo 1.0): settingsSwitch no longer takes a context: give the key to the element it makes with .Key
+			a.settingsSwitch(label, enabled[kind], !available, func(on bool) {
 				a.setHistoryAccess(kind, on)
 			})
 		}

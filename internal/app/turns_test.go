@@ -138,9 +138,10 @@ func TestCommandDiagnosticsKeepRawLineBreaksAndCopy(t *testing.T) {
 				body = "```text\n" + output + "```\n"
 			}
 			e := core.Event{ID: "reply", Kind: core.EventMessage, Role: core.RoleAssistant, Text: reply + body + "\n**Next step**: review the settings."}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.theme)
-				a.transcriptMarkdown(c, e)
+				a.transcriptMarkdown(e)
 			}, 390, 820)
 			tt.Frame()
 			if !tt.HasText("Next step") || tt.HasText("details from stderr") {

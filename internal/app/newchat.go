@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -21,8 +22,8 @@ import (
 type newChatState struct {
 	open  bool
 	title string
-	cwd   string
-	text  string
+	cwd   *ui.Signal[string]
+	text  *ui.Signal[string]
 	// src is the connection to start it on, chosen when there is more than
 	// one that can.
 	src core.SourceID
@@ -65,12 +66,12 @@ func (a *App) openNewChat() {
 	if s, ok := a.session(); ok && a.sessionInventoryKind(s) != inventoryHerdr {
 		cwd = s.Cwd
 	}
-	a.newChat = newChatState{open: true, sources: sources, src: chosen, cwd: cwd}
+	a.newChat = newChatState{open: true, sources: sources, src: chosen, cwd: ui.NewSignal(cwd), text: ui.NewSignal("")}
 	a.refresh()
 }
 
 func (a *App) closeNewChat() {
-	a.newChat = newChatState{}
+	a.newChat = newChatState{cwd: ui.NewSignal(""), text: ui.NewSignal("")}
 	a.refresh()
 }
 
@@ -94,8 +95,8 @@ func (a *App) startNewChat() {
 		defer cancel()
 		s, err := cl.Create(ctx, st.src, adapter.CreateOptions{
 			Title: strings.TrimSpace(st.title),
-			Cwd:   strings.TrimSpace(st.cwd),
-			Text:  strings.TrimSpace(st.text),
+			Cwd:   strings.TrimSpace(st.cwd.Get()),
+			Text:  strings.TrimSpace(st.text.Get()),
 		})
 		a.update(func() {
 			if a.client != cl {
@@ -109,7 +110,7 @@ func (a *App) startNewChat() {
 			a.closeNewChat()
 			a.open(core.SessionKey{Source: s.Source, ID: s.ID})
 			if s.UnsentPrompt != "" {
-				a.composer = s.UnsentPrompt
+				a.composer.Set(s.UnsentPrompt)
 				a.saveDraft()
 				a.toastErr(S("new.firstUnsent"))
 			}
@@ -121,28 +122,33 @@ func (a *App) startNewChat() {
 }
 
 // newChatView draws the panel.
-func (a *App) newChatView(c *ui.Context) {
+func (a *App) newChatView() {
 	if !a.newChat.open {
 		return
 	}
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
 		back.Children(func() {
-			a.newChatPanel(c, back)
+			a.newChatPanel(back)
 		})
 	})
 }
 
-func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
-	w, _ := c.Size()
-	panel := a.overlaySurface(c, ui.Column(c).Width(min(560, w-2*Space16)).Padding(Space24, Space24).Radius(RadiusPanel).Gap(Space12)).
+func (a *App) newChatPanel(back ui.Element) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, _ := windowSize(c)
+	// TODO(mygo 1.0): .Width(min(560, w-2*Space16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	panel := a.overlaySurface(ui.Column().Style(style.Width(min(560, w-2*Space16)), style.Padding(Space24, Space24), style.Radius(RadiusPanel), style.Gap(Space12))).
 		Role(ui.RoleDialog).Label(S("new.title"))
 	panel.Children(func() {
-		ui.Text(c, S("new.title")).FontSize(15).Bold().TextColor(a.pal.Text)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("new.title")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(a.newChat.sources) > 1 {
-			ui.Column(c).Gap(Space4).Children(func() {
-				a.label(c, S("new.source"), a.pal.Text3)
+			ui.Column().Style(style.Gap(Space4)).Children(func() {
+				a.label(S("new.source"), a.pal.Text3)
 				idx := 0
 				names := make([]string, len(a.newChat.sources))
 				for i, s := range a.newChat.sources {
@@ -151,23 +157,27 @@ func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 						idx = i
 					}
 				}
-				if a.glassSegmented(c, &idx, names...).Changed() && idx < len(a.newChat.sources) {
-					a.newChat.src = a.newChat.sources[idx].ID
-				}
+				sig := ui.NewSignal(idx)
+				a.glassSegmented(sig, func(v int) {
+					if v >= 0 && v < len(a.newChat.sources) {
+						a.newChat.src = a.newChat.sources[v].ID
+					}
+				}, names...)
 			})
 		}
 
-		ui.Column(c).Gap(Space4).Children(func() {
-			a.label(c, S("new.cwd"), a.pal.Text3)
-			a.dialogInput(c, &a.newChat.cwd).Placeholder(S("new.cwdHint")).Grow(1)
+		ui.Column().Style(style.Gap(Space4)).Children(func() {
+			a.label(S("new.cwd"), a.pal.Text3)
+			a.dialogInput(a.newChat.cwd).Placeholder(S("new.cwdHint")).Style(style.Grow(1))
 		})
-		ui.Column(c).Gap(Space4).Children(func() {
-			a.label(c, S("new.first"), a.pal.Text3)
-			in := a.textArea(c, &a.newChat.text).Lines(2, 5).MaxHeight(120)
-			in.Placeholder(S("new.firstHint"))
+		ui.Column().Style(style.Gap(Space4)).Children(func() {
+			a.label(S("new.first"), a.pal.Text3)
+			in := a.textArea(a.newChat.text)
+			in.Lines(2, 5).Placeholder(S("new.firstHint"))
+			in.Element = in.Element.Style(style.MaxHeight(120))
 			in.OnTextKey(func(k ui.TextKey) bool {
 				if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
-					a.newChat.text = k.Text()
+					a.newChat.text.Set(k.Text())
 					a.startNewChat()
 					return true
 				}
@@ -175,23 +185,29 @@ func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 			})
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.newChat.err != nil {
-			ui.Text(c, a.newChat.err.Error()).FontSize(12).TextColor(a.pal.Blocked)
+			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(a.newChat.err.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
 		}
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.newChat.busy {
-				ui.Spinner(c)
+				ui.Spinner()
 			}
-			ui.Spacer(c)
-			if a.button(c, S("settings.cancel")).Clicked() {
+			ui.Spacer()
+			a.button(S("settings.cancel")).OnClick(func() {
 				a.closeNewChat()
-			}
-			if a.primaryButton(c, S("new.start")).Disabled(a.newChat.busy).Clicked() {
+			})
+			a.primaryButton(S("new.start")).Disabled(a.newChat.busy).OnClick(func() {
 				a.startNewChat()
-			}
+			})
 		})
 	})
-	if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+	// TODO(mygo 1.0): PressedOutside() is gone: run the code in .OnPressOutside(func() { … })
+	close := func() {
 		a.closeNewChat()
 	}
+		back.OverlayShortcut(0, ui.KeyEscape, close)
+		panel.OnPressOutside(close)
 }

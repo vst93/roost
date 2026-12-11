@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -28,6 +29,8 @@ import (
 	"github.com/vst93/roost/internal/view"
 )
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // App is the window's whole state. It lives for the run; the view is a function
 // of it, rebuilt on every frame.
 type App struct {
@@ -111,7 +114,7 @@ type App struct {
 	autoSelect    bool
 
 	// composer is the text being typed.
-	composer              string
+	composer              *ui.Signal[string]
 	creatingTerminal      bool
 	runningCommands       map[core.SessionKey]bool
 	composerFocus         bool
@@ -149,12 +152,12 @@ type App struct {
 	// sidebar's. They belong to the app rather than the elements, whose local
 	// state mygo dev writes down as JSON and reads back on a restart: a
 	// ListState does not survive that, so the list came back inconsistent.
-	list             ui.ListState
-	sidebarList      ui.ListState
+	list             *ui.ListElement[transcriptItem, string]
+	sidebarList      *ui.ListElement[sidebarItem, string]
 	turnAtTop        int
 	turnJump         turnJumpState
 	turnGlide        turnGlide
-	transcriptScroll ui.ScrollState
+	transcriptScroll *ui.ScrollState
 	md               markdown.Options
 	replyMarkdown    markdown.Options // agent replies also recognize command diagnostics
 
@@ -166,7 +169,7 @@ type App struct {
 
 	// search state
 	searching         bool
-	query             string
+	query             *ui.Signal[string]
 	findMatches       []int
 	findIndex         int
 	findID            string
@@ -185,7 +188,7 @@ type App struct {
 	askDrafts map[string]string
 	// askHolders are the strings the text fields edit, copied back into
 	// askDrafts after each frame.
-	askHolders    map[string]*string
+	askHolders    map[string]*ui.Signal[string]
 	answerForms   map[core.AskKey]*answerForm
 	answers       map[core.AskKey]*answerState
 	queueExpanded bool
@@ -268,17 +271,17 @@ type confirmState struct {
 type settingsForm struct {
 	editing *core.Source
 	// fields
-	name          string
-	kind          int
-	addr          string
-	transport     int // 0=direct, 1=ssh, 2=relay-http
-	sshHost       string
-	sshUser       string
-	sshPort       string
-	sshRemoteAddr string
-	token         string
-	user          string
-	pass          string
+	name          *ui.Signal[string]
+	kind          *ui.Signal[int]
+	addr          *ui.Signal[string]
+	transport     *ui.Signal[int] // 0=direct, 1=ssh, 2=relay-http
+	sshHost       *ui.Signal[string]
+	sshUser       *ui.Signal[string]
+	sshPort       *ui.Signal[string]
+	sshRemoteAddr *ui.Signal[string]
+	token         *ui.Signal[string]
+	user          *ui.Signal[string]
+	pass          *ui.Signal[string]
 	// testing and testMsg are the Test button's state.
 	testing    bool
 	testCancel context.CancelFunc
@@ -302,7 +305,10 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 		folded:       map[string]bool{},
 		unreadLive:   map[core.SessionKey]bool{},
 		askDrafts:    map[string]string{},
+		query:        ui.NewSignal(""),
 		following:    true,
+		transcriptScroll: ui.NewScrollState(),
+		composer:     ui.NewSignal(""),
 		sidebarWidth: SidebarWidth,
 	}
 	a.restoreSidebarPreferences()
@@ -598,9 +604,11 @@ func (a *App) open(k core.SessionKey) {
 		a.transcriptMore, a.historyCursor = cached.more, cached.cursor
 	}
 	a.clearPreview()
-	a.list = ui.ListState{}
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+	a.list = nil
 	a.turnAtTop, a.turnJump = 0, turnJumpState{}
-	a.turnGlide, a.transcriptScroll = turnGlide{}, ui.ScrollState{}
+	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+	a.turnGlide, a.transcriptScroll = turnGlide{}, ui.NewScrollState()
 	a.following = true
 	a.closeFind()
 	a.contentMode = 0
@@ -664,9 +672,11 @@ func (a *App) openRoom(k core.SessionKey) {
 		a.transcript = cached.events
 	}
 	a.clearPreview()
-	a.list = ui.ListState{}
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+	a.list = nil
 	a.turnAtTop, a.turnJump = 0, turnJumpState{}
-	a.turnGlide, a.transcriptScroll = turnGlide{}, ui.ScrollState{}
+	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+	a.turnGlide, a.transcriptScroll = turnGlide{}, ui.NewScrollState()
 	a.following = true
 	a.closeFind()
 	a.contentMode = 0
@@ -1260,14 +1270,14 @@ func (a *App) applyMarkdown() {
 	a.md.CodeBlock = a.codeBlock
 	a.replyMarkdown.Theme = a.md.Theme
 	a.replyMarkdown.Block = a.markdownDiagnostic
-	a.replyMarkdown.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) {
+	a.replyMarkdown.CodeBlock = func(b *markdown.CodeBlockView) {
 		text := b.Code()
 		long := longDiagnostic(text)
 		if commandFailure(text) || long && (b.Language == "log" || b.Language == "stderr" || b.Language == "output") {
-			a.diagnosticView(c, text, long)
+			a.diagnosticView(text, long)
 			return
 		}
-		a.codeBlock(c, b)
+		a.codeBlock(b)
 	}
 }
 
@@ -1346,7 +1356,7 @@ func (a *App) connected(k core.SessionKey) bool {
 
 // send submits the current draft once through the selected runtime.
 func (a *App) send() {
-	text := a.composer
+	text := a.composer.Get()
 	if a.termOpen || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
 		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
@@ -1421,14 +1431,14 @@ func (a *App) send() {
 			clearDraft := false
 			saveErr := a.local.Update(k, func(s *store.SessionLocal) {
 				s.LastSent = text
-				clearDraft = s.Draft == text && s.DraftUnconfirmed && (!selected || a.composer == text)
+				clearDraft = s.Draft == text && s.DraftUnconfirmed && (!selected || a.composer.Get() == text)
 				if clearDraft {
 					s.Draft = ""
 					s.DraftUnconfirmed = false
 				}
 			})
 			if selected && clearDraft {
-				a.composer = ""
+				a.composer.Set("")
 			}
 			if saveErr != nil {
 				a.toastErr(S("composer.sentDraftSaveFailed"))
@@ -1538,14 +1548,13 @@ func sortSources(srcs []core.Source) []core.Source {
 // askField is the pointer a text field edits: the drafts live in a map, whose
 // entries cannot be addressed, so the field writes through a small holder that
 // puts the value back where the view reads it.
-func (a *App) askField(key string) *string {
+func (a *App) askField(key string) *ui.Signal[string] {
 	if a.askHolders == nil {
-		a.askHolders = map[string]*string{}
+		a.askHolders = map[string]*ui.Signal[string]{}
 	}
 	h, ok := a.askHolders[key]
 	if !ok {
-		v := a.askDrafts[key]
-		h = &v
+		h = ui.NewSignal(a.askDrafts[key])
 		a.askHolders[key] = h
 	}
 	return h
@@ -1555,7 +1564,7 @@ func (a *App) askField(key string) *string {
 func (a *App) syncAskDrafts() {
 	for k, h := range a.askHolders {
 		if h != nil {
-			a.askDrafts[k] = *h
+			a.askDrafts[k] = h.Get()
 		}
 	}
 }
@@ -1613,7 +1622,7 @@ func (a *App) restoreReading(k core.SessionKey) {
 	}
 	for i := range a.transcript {
 		if a.transcript[i].ID == st.ScrollID {
-			a.list.ScrollTo(i, ui.Start)
+			a.list.ScrollTo(i, style.Start)
 			// FollowEnd resumes naturally if the person later scrolls to the end.
 			a.following = true
 			return
@@ -1631,7 +1640,7 @@ func (a *App) persistDraft() bool {
 	if a.selected.ID == "" {
 		return true
 	}
-	k, text := a.selected, a.composer
+	k, text := a.selected, a.composer.Get()
 	if a.local.Get(k).Draft == text {
 		return true
 	}
@@ -1647,7 +1656,7 @@ func (a *App) persistDraft() bool {
 // restoreDraft brings back what was typed for the session being opened, which
 // is what makes closing the window mid-reply harmless.
 func (a *App) restoreDraft(k core.SessionKey) {
-	a.composer = a.local.Get(k).Draft
+	a.composer.Set(a.local.Get(k).Draft)
 }
 
 // releaseQueues sends whatever has been waiting for a turn that has ended.

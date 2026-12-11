@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/core"
@@ -364,7 +365,7 @@ func TestFocusRingIsVisible(t *testing.T) {
 				"G1 %s/Background: Focus=%+v Background=%+v; require different RGB", c.name, th.Focus, th.Background)
 			for _, input := range []struct {
 				name  string
-				color ui.Color
+				color style.Color
 			}{
 				{"Focus", th.Focus},
 				{"Background", th.Background},
@@ -374,7 +375,7 @@ func TestFocusRingIsVisible(t *testing.T) {
 			}
 			for _, bg := range []struct {
 				name  string
-				color ui.Color
+				color style.Color
 			}{
 				{"Background", th.Background},
 				{"Surface", th.Surface},
@@ -392,12 +393,12 @@ func TestFocusRingIsVisible(t *testing.T) {
 
 // focusContrastRatio compares opaque sRGB source colours. The caller checks
 // alpha explicitly; this helper does not pretend to composite transparent RGB.
-func focusContrastRatio(a, b ui.Color) float64 {
+func focusContrastRatio(a, b style.Color) float64 {
 	la, lb := focusLuminance(a), focusLuminance(b)
 	return (math.Max(la, lb) + 0.05) / (math.Min(la, lb) + 0.05)
 }
 
-func focusLuminance(c ui.Color) float64 {
+func focusLuminance(c style.Color) float64 {
 	linear := func(channel uint8) float64 {
 		s := float64(channel) / 255
 		if s <= 0.04045 {
@@ -413,15 +414,15 @@ func focusLuminance(c ui.Color) float64 {
 func TestFocusContrastMath(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		a, b ui.Color
+		a, b style.Color
 		want float64
 	}{
-		{"black-white", ui.Hex("#000000"), ui.Hex("#FFFFFF"), 21},
-		{"same", ui.Hex("#128FCD"), ui.Hex("#128FCD"), 1},
-		{"gray-white", ui.Hex("#777777"), ui.Hex("#FFFFFF"), 4.478089453577215},
-		{"red-blue", ui.Hex("#FF0000"), ui.Hex("#0000FF"), 2.148936170212766},
-		{"linear-low", ui.Hex("#0A0A0A"), ui.Hex("#000000"), 1.0607053967097675},
-		{"power-low", ui.Hex("#0B0B0B"), ui.Hex("#000000"), 1.0669307152779832},
+		{"black-white", style.Hex("#000000"), style.Hex("#FFFFFF"), 21},
+		{"same", style.Hex("#128FCD"), style.Hex("#128FCD"), 1},
+		{"gray-white", style.Hex("#777777"), style.Hex("#FFFFFF"), 4.478089453577215},
+		{"red-blue", style.Hex("#FF0000"), style.Hex("#0000FF"), 2.148936170212766},
+		{"linear-low", style.Hex("#0A0A0A"), style.Hex("#000000"), 1.0607053967097675},
+		{"power-low", style.Hex("#0B0B0B"), style.Hex("#000000"), 1.0669307152779832},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := focusContrastRatio(c.a, c.b)

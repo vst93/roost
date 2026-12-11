@@ -171,7 +171,7 @@ func TestShortcutHelpF1EscapeAndNoFilterSubmit(t *testing.T) {
 	a := newTestNoSource(t)
 	defer a.client.Close()
 	// Focus only the guide and window shortcut handler, no background runtime.
-	tt := ui.NewTester(func(c *ui.Context) { a.shortcuts(c); a.shortcutHelpView(c) }, 520, 460)
+	tt := ui.NewTester(func() { a.shortcuts(); a.shortcutHelpView() }, 520, 460)
 	tt.Frame()
 	tt.Key(0, ui.KeyF1)
 	tt.Frame()

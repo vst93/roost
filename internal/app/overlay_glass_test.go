@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,7 +24,7 @@ import (
 // dialogSurface renders the shortcut guide — the one dialog every size can
 // open — and returns the share of opaque pixels inside its own bounds, plus the
 // panel's top-left colour.
-func dialogSurface(t *testing.T, a *App, shows bool) (share float64, corner ui.Color) {
+func dialogSurface(t *testing.T, a *App, shows bool) (share float64, corner s.Color) {
 	t.Helper()
 	a.openShortcutHelp()
 	t.Cleanup(func() { a.shortcutPanel = nil })
@@ -44,7 +45,7 @@ func dialogSurface(t *testing.T, a *App, shows bool) (share float64, corner ui.C
 	if r.Empty() {
 		t.Fatalf("dialog %+v too small to sample", b)
 	}
-	return opaqueShare(tt.Image(), r), ui.Hex("#000000")
+	return opaqueShare(tt.Image(), r), s.Hex("#000000")
 }
 
 // A dialog is a surface everywhere, never a hole: its glass paints its own
@@ -76,10 +77,15 @@ func TestOverlaySurfaceIsGlassWithOrWithoutAWindowMaterial(t *testing.T) {
 	waitSessions(t, a)
 
 	build := func(vibrancy bool) *ui.Tester {
-		tt := ui.NewTester(func(c *ui.Context) {
-			c.Root().Background(a.pal.Bg)
-			a.overlaySurface(c, ui.Column(c).Width(200).Height(100).Radius(12)).
-				Children(func() { ui.Text(c, "panel").FontSize(13).TextColor(a.pal.Text) })
+		tt := ui.NewTester(func() {
+			c := ui.Current()
+			// TODO(mygo 1.0): .Background(a.pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			c.Root().Style(s.Background(a.pal.Bg))
+			a.overlaySurface(ui.Column().Style(s.Width(200), s.Height(100), s.Radius(12))).
+				Children(func() {
+					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("panel").Style(s.FontSize(13), s.TextColor(a.pal.Text))
+				})
 		}, 300, 200)
 		tt.SetVibrancy(vibrancy)
 		tt.Frame()
@@ -121,15 +127,16 @@ func TestOverlayBackdropBlursWhatIsBehind(t *testing.T) {
 	// Sharp content: 1-point white stripes on the window's own background,
 	// with the app's own backdrop over them or not.
 	build := func(withBackdrop bool) *ui.Tester {
-		tt := ui.NewTester(func(c *ui.Context) {
-			c.Root().Background(a.pal.Bg)
+		tt := ui.NewTester(func() {
+			c := ui.Current()
+			// TODO(mygo 1.0): .Background(a.pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			c.Root().Style(s.Background(a.pal.Bg))
 			for i := 0; i < 200; i += 2 {
-				ui.Column(c).Absolute().Left(0).Top(float32(i)).Right(0).Height(1).
-					Background(ui.RGBA(255, 255, 255, 1))
+				ui.Column().Style(s.Position(s.Absolute), s.Left(0), s.Top(float32(i)), s.Right(0), s.Height(1), s.Background(s.RGBA(255, 255, 255, 1)))
 			}
 			if withBackdrop {
 				// The app's own backdrop, unmodified: this is what the dialogs use.
-				a.overlayBack(c)
+				a.overlayBack()
 			}
 		}, 120, 200)
 		tt.Advance(time.Second)

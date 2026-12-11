@@ -4,20 +4,22 @@ import (
 	"errors"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/store"
 )
 
-func (a *App) localStorageBanner(c *ui.Context) {
+func (a *App) localStorageBanner() {
 	if a.local.Err() == nil {
 		return
 	}
-	ui.Row(c).Padding(Space8, Space24).Gap(Space8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, S("local.blocked")).FontSize(11).TextColor(a.pal.Blocked).Grow(1)
-		if a.button(c, S("local.review")).Clicked() {
+	ui.Row().Style(s.Padding(Space8, Space24), s.Gap(Space8), s.Align(s.Center)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("local.blocked")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked), s.Grow(1))
+		a.button(S("local.review")).OnClick(func() {
 			a.openLocalRecovery()
-		}
+		})
 	})
 }
 func (a *App) openLocalRecovery() {
@@ -46,7 +48,7 @@ func (a *App) retryLocalState() {
 			return
 		}
 	}
-	if err := a.local.RetryLoad(a.selected, a.composer); err != nil {
+	if err := a.local.RetryLoad(a.selected, a.composer.Get()); err != nil {
 		a.localRecoveryNotice = "local.retryFailed"
 		if errors.Is(err, store.ErrLocalDraftConflict) {
 			a.localRecoveryNotice = "local.conflict"
@@ -61,50 +63,66 @@ func (a *App) retryLocalState() {
 	a.toast(S("local.recovered"))
 	a.refresh()
 }
-func (a *App) localRecoveryView(c *ui.Context) {
+func (a *App) localRecoveryView() {
+	c := ui.Current()
 	if !a.localRecovery {
 		return
 	}
-	w, h := c.Size()
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, h := windowSize(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
 		var panel ui.Element
 		back.Children(func() {
-			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).MaxHeight(h-32).Padding(Space16).Gap(Space12).
-				Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("local.recoveryTitle")).Children(func() {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, S("local.recoveryTitle")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if a.button(c, S("settings.done")).AutoFocus().Clicked() {
+			// TODO(mygo 1.0): .Width(min(float32(560), w-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .MaxHeight(h - 32) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(560), w-32)), s.MaxHeight(h-32), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("local.recoveryTitle")).Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(S("local.recoveryTitle")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+					// TODO(mygo 1.0): this handler changes a.localRecovery, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					a.button(S("settings.done")).AutoFocus().OnClick(func() {
 						a.localRecovery = false
-					}
+					})
 				})
-				ui.Scroll(c.Key("local-recovery-info")).MaxHeight(max(float32(100), h-180)).FillWidth().Children(func() {
-					ui.Column(c).Gap(Space12).FillWidth().Children(func() {
-						ui.Text(c, S("local.explain")).FontSize(12).TextColor(a.pal.Text2)
-						ui.Text(c, a.local.Path()).FontSize(11).TextColor(a.pal.Text3).Selectable()
-						ui.Text(c, S("local.repairHint")).FontSize(12).TextColor(a.pal.Text2)
-						ui.Text(c, S("local.retryHint")).FontSize(11).TextColor(a.pal.Text3)
+				// TODO(mygo 1.0): .MaxHeight(max(float32(100), h-180)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.ScrollView().Key("local-recovery-info").Style(s.MaxHeight(max(float32(100), h-180)), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(S("local.explain")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+						// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(a.local.Path()).Style(s.FontSize(11), s.TextColor(a.pal.Text3)).Selectable()
+						// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(S("local.repairHint")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+						// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(S("local.retryHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if a.localRecoveryNotice != "" {
-							ui.Text(c, S(a.localRecoveryNotice)).FontSize(12).TextColor(a.pal.Blocked)
+							// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(S(a.localRecoveryNotice)).Style(s.FontSize(12), s.TextColor(a.pal.Blocked))
 						}
 					})
 				})
-				ui.Row(c).Gap(Space8).Wrap().Children(func() {
-					if a.button(c, S("local.copyPath")).Clicked() {
+				ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+					// TODO(mygo 1.0): this handler changes a.localRecoveryNotice, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					a.button(S("local.copyPath")).OnClick(func() {
 						if err := mygo.Clipboard.Write(transfer.TextData(a.local.Path()), mygo.ClipboardOptions{}); err != nil {
 							a.localRecoveryNotice = "local.copyFailed"
 						} else {
 							a.localRecoveryNotice = "local.pathCopied"
 						}
-					}
-					if a.primaryButton(c, S("local.retry")).Clicked() {
+					})
+					a.primaryButton(S("local.retry")).OnClick(func() {
 						a.retryLocalState()
-					}
+					})
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+		// TODO(mygo 1.0): PressedOutside() is gone: run the code in .OnPressOutside(func() { … })
+		close := func() {
 			a.localRecovery = false
 		}
+		back.OverlayShortcut(0, ui.KeyEscape, close)
+		panel.OnPressOutside(close)
 	})
 }

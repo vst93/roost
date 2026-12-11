@@ -127,7 +127,7 @@ func TestRequestRevealDoesNotFocusSubmitOrRepeat(t *testing.T) {
 	a.following = false
 	list := a.list
 	a.requestReveal = &ask
-	tt := ui.NewTester(func(c *ui.Context) { defer a.expireRequestReveal(a.requestReveal); a.composerView(c) }, 520, 460)
+	tt := ui.NewTester(func() { defer a.expireRequestReveal(a.requestReveal); a.composerView() }, 520, 460)
 	tt.Frame()
 	if a.requestReveal != nil || a.composerFocus || a.following || !reflect.DeepEqual(list, a.list) || !reflect.DeepEqual(before, a.local.All()) || *a.askField(field) != "UNSENT ANSWER" || len(a.answers) != 0 {
 		t.Fatal("reveal mutated reading/draft/answer or retained intent")

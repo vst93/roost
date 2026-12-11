@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // termPane holds a view of an existing herdr pane or a local auxiliary shell.
 type termPane struct {
 	term          *auxiliaryTerminal
@@ -50,7 +52,7 @@ type termPane struct {
 }
 
 type terminalInputDraft struct {
-	text    string
+	text    *ui.Signal[string]
 	sending bool
 	err     error
 }
@@ -109,7 +111,7 @@ func (a *App) openTerminal() {
 	a.term.input = a.terminalInputs[identityOf(s)]
 	delete(a.terminalInputs, identityOf(s))
 	if a.term.input == nil {
-		a.term.input = &terminalInputDraft{}
+		a.term.input = &terminalInputDraft{text: ui.NewSignal("")}
 	}
 	a.termOpen = true
 	a.readTerminal()
@@ -165,8 +167,8 @@ func (a *App) readTerminal() {
 				t.err = err
 				return
 			}
-			if t.scroll.Y >= t.scroll.MaxY-1 {
-				t.scroll.Y = math.MaxFloat32
+			if t.scroll.Y() >= t.scroll.MaxY()-1 {
+				t.scroll.ScrollTo(0, math.MaxFloat32)
 			}
 			if t.screen != screen {
 				t.copied, t.copyErr = false, nil
@@ -184,7 +186,7 @@ func (a *App) readTerminal() {
 
 // closeTerminal cancels reads and closes only a roost-owned auxiliary shell.
 func (a *App) closeTerminal() {
-	if a.term != nil && a.term.input != nil && a.term.input.text != "" {
+	if a.term != nil && a.term.input != nil && a.term.input.text.Get() != "" {
 		if a.terminalInputs == nil {
 			a.terminalInputs = map[terminalIdentity]*terminalInputDraft{}
 		}
@@ -206,46 +208,53 @@ func (a *App) closeTerminal() {
 }
 
 // terminalView draws the pane, or the reason it could not start.
-func (a *App) terminalView(c *ui.Context) {
+func (a *App) terminalView() {
 	if a.term == nil {
 		return
 	}
 	if a.term.original {
-		a.originalTerminalView(c)
+		a.originalTerminalView()
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.term.err != nil {
-		ui.Column(c).Fill().Center().Gap(Space8).Padding(Space24).Children(func() {
-			ui.Text(c, S("terminal.failed")).FontSize(13).Bold().TextColor(a.pal.Text)
-			ui.Text(c, a.term.err.Error()).FontSize(12).TextColor(a.pal.Blocked).MaxWidth(480)
-			ui.Text(c, S("terminal.hint")).FontSize(12).TextColor(a.pal.Text3).MaxWidth(480)
-			if a.button(c, S("action.dismiss")).Clicked() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(Space8), style.Padding(Space24)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("terminal.failed")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
+			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(a.term.err.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked), style.MaxWidth(480))
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("terminal.hint")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.MaxWidth(480))
+			a.button(S("action.dismiss")).OnClick(func() {
 				a.closeTerminal()
-			}
+			})
 		})
 		return
 	}
 	t := a.term
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Padding(Space4, Space12).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			a.label(c, S("terminal.title"), a.pal.Text3)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Row().Style(style.Padding(Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			a.label(S("terminal.title"), a.pal.Text3)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if t.cwd != "" {
-				ui.Text(c, t.cwd).FontSize(11).TextColor(a.pal.Text3)
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(t.cwd).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			}
-			ui.Spacer(c)
-			if b := iconSquare(c, "close", S("terminal.close"), a.tapSize(24)); b.Clicked() {
+			ui.Spacer()
+			iconSquare("close", S("terminal.close"), a.tapSize(24)).OnClick(func() {
 				a.closeTerminal()
-			}
+			})
 		})
 		if a.term == t {
-			auxiliaryTerminalView(c, t.term)
+			auxiliaryTerminalView(t.term)
 		}
 	})
 }
 
 // The native grid keeps its own selection and scrollback. A source without
 // keystroke support keeps the explicit line field below the screen.
-func (a *App) originalTerminalView(c *ui.Context) {
+func (a *App) originalTerminalView() {
+	c := ui.Current()
 	t := a.term
 	online := a.connected(t.key)
 	s, exists := a.client.Session(t.key)
@@ -258,7 +267,8 @@ func (a *App) originalTerminalView(c *ui.Context) {
 		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
 	}
 	keyboard = keyboard && t.native != nil
-	if keyboard && ready && !t.loading && !c.WindowHidden() && t.keyErr == nil && (t.native == nil || !t.native.live.Load()) {
+	// TODO(mygo 1.0): c.WindowHidden() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
+	if keyboard && ready && !t.loading && !c.WindowHidden().Get() && t.keyErr == nil && (t.native == nil || !t.native.live.Load()) {
 		const interval = 250 * time.Millisecond
 		now := c.Now()
 		if t.nextRead.IsZero() {
@@ -275,13 +285,12 @@ func (a *App) originalTerminalView(c *ui.Context) {
 			t.nextRead = now.Add(interval)
 			a.readTerminal()
 		}
-		c.After(t.nextRead.Sub(now))
+		c.After(t.nextRead.Sub(now), func() { a.readTerminal() })
 	}
-	ui.Column(c).Fill().Padding(0, Space8, paneInset, Space8).Gap(Space4).Children(func() {
-		a.terminalStatus(c, t, online && current)
-		sheet := ui.Column(c.Key("terminal-glass")).Grow(1).FillWidth().MinHeight(0).
-			Radius(RadiusPanel).Clip()
-		a.terminalGlass(c, sheet)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, Space8, paneInset, Space8), style.Gap(Space4)).Children(func() {
+		a.terminalStatus(t, online && current)
+		sheet := ui.Column().Key("terminal-glass").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Radius(RadiusPanel), style.Overflow(style.Clip))
+		a.terminalGlass(sheet)
 		sheet.Children(func() {
 			if t.native != nil {
 				st := a.settings.Get()
@@ -290,35 +299,36 @@ func (a *App) originalTerminalView(c *ui.Context) {
 					t.native, _ = a.newTerminalScreen(t)
 				}
 				if t.native != nil {
-					t.nativeFocused = t.native.draw(c, t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, keyboard && ready && t.keyErr == nil && !a.navigationBlocked())
+					t.nativeFocused = t.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, keyboard && ready && t.keyErr == nil && !a.navigationBlocked())
 				}
 				return
 			}
-			a.terminalTextView(c, t, hasSnapshot)
+			a.terminalTextView(t, hasSnapshot)
 		})
 		if a.term == t && !keyboard {
-			a.terminalInputView(c, t, ready)
+			a.terminalInputView(t, ready)
 		}
 	})
 }
 
 // The shared canvas is uniform here. Tint and a lit rim give the terminal
 // the same depth as the sidebar lens without blurring the full pane per frame.
-func (a *App) terminalGlass(c *ui.Context, sheet ui.Element) {
+func (a *App) terminalGlass(sheet ui.Element) {
+	c := ui.Current()
 	if c.Preferences().ReduceTransparency {
-		sheet.Background(a.pal.Bg).Border(1, a.pal.Hairline)
+		sheet.Style(style.Background(a.pal.Bg), style.BorderWidth(1), style.BorderColor(a.pal.Hairline))
 		return
 	}
-	top, bottom, rim := a.pal.Elevated.Alpha(.24), a.pal.Bg.Alpha(.12), ui.RGBA(255, 255, 255, .12)
+	top, bottom, rim := a.pal.Elevated.Alpha(.24), a.pal.Bg.Alpha(.12), style.RGBA(255, 255, 255, .12)
 	if a.pal.isLight() {
-		top, bottom, rim = a.pal.Bg.Alpha(.50), a.pal.Bg.Alpha(.10), ui.RGBA(255, 255, 255, .64)
+		top, bottom, rim = a.pal.Bg.Alpha(.50), a.pal.Bg.Alpha(.10), style.RGBA(255, 255, 255, .64)
 	}
-	sheet.Gradient(top, bottom, 155).Border(1, a.pal.Stroke).DrawOver(func(p *ui.Painter, r ui.Rect) {
-		p.Stroke(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, rim, RadiusPanel-1, 1)
+	sheet.Style(ui.GradientFill(ui.LinearGradient{From: top, To: bottom, Angle: 155}), style.BorderWidth(1), style.BorderColor(a.pal.Stroke)).DrawOver(func(p *ui.Painter, r ui.Rect) {
+		p.Border(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, rim, 1, RadiusPanel-1)
 	})
 }
 
-func (a *App) terminalStatus(c *ui.Context, t *termPane, current bool) {
+func (a *App) terminalStatus(t *termPane, current bool) {
 	var message string
 	ink := a.pal.Text2
 	switch {
@@ -336,11 +346,13 @@ func (a *App) terminalStatus(c *ui.Context, t *termPane, current bool) {
 		message, ink = S("terminal.cached"), a.pal.Working
 	}
 	if message != "" {
-		ui.Text(c, message).Padding(0, Space16).FontSize(FontLabel).TextColor(ink).Selectable()
+		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(message).Style(style.Padding(0, Space16), style.FontSize(FontLabel), style.TextColor(ink)).Selectable()
 	}
 }
 
-func (a *App) terminalHeaderActions(c *ui.Context) {
+func (a *App) terminalHeaderActions() {
+	c := ui.Current()
 	t := a.term
 	if t == nil || !t.original {
 		return
@@ -356,66 +368,77 @@ func (a *App) terminalHeaderActions(c *ui.Context) {
 		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
 	}
 	keyboard = keyboard && t.native != nil
-	w, _ := c.Size()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, _ := windowSize(c)
 	compactTools := w < 540
-	ui.Row(c).Height(a.headerSurfaceHeight()).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
-		Radius(RadiusPill).Material(a.pal.barSurface()).Children(func() {
-		if a.terminalCreator(t.key.Source) != nil && bareIconSquare(c, "plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).Clicked() {
-			a.createTerminal(t.pane)
+	// TODO(mygo 1.0): .Height(a.headerSurfaceHeight()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Height(a.headerSurfaceHeight()), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
+		if a.terminalCreator(t.key.Source) != nil {
+			bareIconSquare("plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
+				a.createTerminal(t.pane)
+			})
 		}
 		// Splitting comes right after making a tab, because they are the same kind of
 		// thing: another terminal, either beside this one in the tab row or beside it
 		// inside the tab.
-		a.splitButtons(c, t.pane)
+		a.splitButtons(t.pane)
 		if keyboard && !compactTools {
-			b := bareIconSquare(c.Key("focus-grid"), "keyboard", S("terminal.focus"), a.actionSize()).AccessSelected(t.nativeFocused).Disabled(!ready)
+			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
+			b := bareIconSquare("keyboard", S("terminal.focus"), a.actionSize()).AccessSelected(t.nativeFocused).Disabled(!ready)
 			if t.nativeFocused && ready {
-				b.Background(a.pal.Selected).Radius(RadiusPill)
+				b.Style(style.Background(a.pal.Selected), style.Radius(RadiusPill))
 			}
-			if b.Clicked() {
+			// TODO(mygo 1.0): this handler changes t.focusGrid, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			b.OnClick(func() {
 				t.focusGrid = true
-			}
+			})
 		}
 		glyph := "copy"
 		if t.copied {
 			glyph = "check"
 		}
 		if !compactTools {
-			if bareIconSquare(c.Key("copy-screen"), glyph, S("terminal.copy"), a.actionSize()).Disabled(!hasSnapshot).Clicked() {
+			// TODO(mygo 1.0): this handler changes t.copyErr, t.copied, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
+			bareIconSquare(glyph, S("terminal.copy"), a.actionSize()).Disabled(!hasSnapshot).OnClick(func() {
 				t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
 				t.copied = t.copyErr == nil
-			}
-			if bareIconSquare(c.Key("refresh-screen"), "refresh", S("header.refresh"), a.actionSize()).Disabled(t.loading || !(online && current)).Clicked() {
+			})
+			// TODO(mygo 1.0): this handler changes t.keyErr, t.pasteErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
+			bareIconSquare("refresh", S("header.refresh"), a.actionSize()).Disabled(t.loading || !(online && current)).OnClick(func() {
 				t.keyErr, t.pasteErr = nil, nil
 				if t.native != nil {
 					t.native.resumeKeyboard()
 				}
 				a.readTerminal()
-			}
+			})
 			return
 		}
-		more := bareIconSquare(c, "more", S("header.more"), a.actionSize())
+		more := bareIconSquare("more", S("header.more"), a.actionSize())
 		more.PopoverMenuButton(func(m *ui.Menu) {
-			if keyboard && m.Item(S("terminal.focus")).Disabled(!ready).Chosen() {
-				t.focusGrid = true
+			if keyboard {
+				m.Item(S("terminal.focus")).Disabled(!ready).OnClick(func() {
+					t.focusGrid = true
+				})
 			}
-			if m.Item(S("terminal.copy")).Disabled(!hasSnapshot).Chosen() {
+			m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {
 				t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
 				t.copied = t.copyErr == nil
-			}
-			if m.Item(S("header.refresh")).Disabled(t.loading || !(online && current)).Chosen() {
+			})
+			m.Item(S("header.refresh")).Disabled(t.loading || !(online && current)).OnClick(func() {
 				t.keyErr, t.pasteErr = nil, nil
 				if t.native != nil {
 					t.native.resumeKeyboard()
 				}
 				a.readTerminal()
-			}
+			})
 		}, a.glassMenu())
 	})
 }
 
-func (a *App) terminalTextView(c *ui.Context, t *termPane, hasSnapshot bool) {
-	ui.Scroll(c.Key(identityOf(t.pane))).Grow(1).FillWidth().TrackScroll(&t.scroll).Padding(Space12, Space16).Children(func() {
+func (a *App) terminalTextView(t *termPane, hasSnapshot bool) {
+	ui.ScrollView().Key(identityOf(t.pane)).Style(style.Grow(1), style.Width(style.Fill), style.Padding(Space12, Space16)).TrackScroll(&t.scroll).Children(func() {
 		text := t.screen.Text
 		if text == "" {
 			if hasSnapshot {
@@ -424,11 +447,12 @@ func (a *App) terminalTextView(c *ui.Context, t *termPane, hasSnapshot bool) {
 				text = S("terminal.loading")
 			}
 		}
-		ui.Text(c, text).Font(MonoCode).FontSize(FontCode).FixedLineHeight(18).TextColor(a.pal.Text).Selectable()
+		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).Style(style.Font(MonoCode), style.FontSize(FontCode), style.FixedLineHeight(18), style.TextColor(a.pal.Text)).Selectable()
 	})
 }
 
-func (a *App) terminalInputView(c *ui.Context, t *termPane, ready bool) {
+func (a *App) terminalInputView(t *termPane, ready bool) {
 	conn, ok := a.client.Conn(t.key.Source)
 	if !ok || !conn.Caps.Has(core.CapTerminal|core.CapKeys) {
 		return
@@ -437,38 +461,44 @@ func (a *App) terminalInputView(c *ui.Context, t *termPane, ready bool) {
 		return
 	}
 	draft := t.input
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if draft.err != nil {
-		ui.Text(c, draft.err.Error()).Padding(0, Space16).FontSize(12).TextColor(a.pal.Blocked).Selectable()
+		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(draft.err.Error()).Style(style.Padding(0, Space16), style.FontSize(12), style.TextColor(a.pal.Blocked)).Selectable()
 	}
-	ui.Row(c).Padding(0, Space12, Space4, Space12).Gap(Space8).AlignItems(ui.Center).Children(func() {
-		a.textInput(c.Key(identityOf(t.pane)), &draft.text).Grow(1).MinWidth(0).MinHeight(a.actionSize()).
-			Label(S("terminal.input")).Placeholder(S("terminal.input")).Disabled(draft.sending)
-		b := ui.ButtonBase(c).Size(a.actionSize(), a.actionSize()).Radius(RadiusPill).
+	ui.Row().Style(style.Padding(0, Space12, Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		// TODO(mygo 1.0): textInput no longer takes a context: give the key to the element it makes with .Key
+		// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		in := a.textInput(draft.text)
+		in.Placeholder(S("terminal.input"))
+		in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.MinHeight(a.actionSize()))
+		in.Label(S("terminal.input")).Disabled(draft.sending)
+		// TODO(mygo 1.0): .Size(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill)).
 			Label(S("terminal.submit")).Tooltip(S("terminal.submit")).
-			Material(a.pal.primaryGlass()).Disabled(!ready || draft.sending || strings.TrimSpace(draft.text) == "")
-		if b.Pressed() {
-			b.Material(a.pal.primaryGlassPressed())
-		} else if b.Hovered() {
-			b.Material(a.pal.primaryGlassHover())
-		}
-		b.Children(func() { ui.Icon(c, icon("send")).Size(16, 16).TextColor(a.pal.OnAccent) })
-		if b.Clicked() {
+			Material(a.pal.primaryGlass()).Disabled(!ready || draft.sending || strings.TrimSpace(draft.text.Get()) == "")
+		b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
+		b.Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.OnAccent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.OnAccent))
+		})
+		b.OnClick(func() {
 			a.submitTerminalInput(t)
-		}
+		})
 	})
 }
 
 func (a *App) submitTerminalInput(t *termPane) {
 	draft := t.input
-	if a.term != t || !a.originalTerminalVisible() || draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text) == "" || a.navigationBlocked() {
+	if a.term != t || !a.originalTerminalVisible() || draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text.Get()) == "" || a.navigationBlocked() {
 		return
 	}
-	if strings.ContainsFunc(draft.text, unicode.IsControl) {
+	if strings.ContainsFunc(draft.text.Get(), unicode.IsControl) {
 		draft.err = errors.New(S("terminal.singleLine"))
 		a.refresh()
 		return
 	}
-	text, cl := draft.text, a.client
+	text, cl := draft.text.Get(), a.client
 	draft.sending, draft.err = true, nil
 	a.refresh()
 	go func() {
@@ -484,7 +514,7 @@ func (a *App) submitTerminalInput(t *termPane) {
 				draft.err = fmt.Errorf("%s %w", S("terminal.inputFailed"), err)
 				return
 			}
-			draft.text = ""
+			draft.text.Set("")
 			if a.originalTerminalVisible() && a.term.input == draft {
 				a.readTerminal()
 			} else if key := identityOf(t.pane); a.terminalInputs[key] == draft {

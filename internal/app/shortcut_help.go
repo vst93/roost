@@ -5,10 +5,11 @@ import (
 	"runtime"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-type shortcutHelp struct{ query string }
+type shortcutHelp struct{ query *ui.Signal[string] }
 type shortcutEntry struct {
 	id, group, label, keys, hint string
 	action                       bool
@@ -51,7 +52,7 @@ func (a *App) openShortcutHelp() {
 	if a.shortcutHelpBlocked() {
 		return
 	}
-	a.shortcutPanel = &shortcutHelp{}
+	a.shortcutPanel = &shortcutHelp{query: ui.NewSignal("")}
 	a.refresh()
 }
 func (a *App) closeShortcutHelp() { a.shortcutPanel = nil; a.refresh() }
@@ -132,56 +133,71 @@ func filteredShortcuts(goos, query string) []shortcutEntry {
 	}
 	return out
 }
-func (a *App) shortcutHelpView(c *ui.Context) {
+func (a *App) shortcutHelpView() {
+	c := ui.Current()
 	p := a.shortcutPanel
 	if p == nil {
 		return
 	}
-	w, h := c.Size()
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, h := windowSize(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
 		var panel ui.Element
 		back.Children(func() {
-			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("help.title")).Children(func() {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, S("help.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if a.button(c, S("settings.done")).Clicked() {
+			// TODO(mygo 1.0): .Width(min(float32(640), w-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Height(min(float32(660), h-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(640), w-32)), s.Height(min(float32(660), h-32)), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("help.title")).Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(S("help.title")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+					a.button(S("settings.done")).OnClick(func() {
 						a.closeShortcutHelp()
-					}
+					})
 				})
-				a.panelSearch(c, ui.Row(c.Key("shortcut-filter")).Shrink(0), &p.query, S("help.filter"), S("help.filter")).AutoFocus()
-				ui.Text(c, S("help.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
-				items := filteredShortcuts(runtime.GOOS, p.query)
-				ui.Scroll(c.Key("shortcut-reference")).Grow(1).FillWidth().Children(func() {
-					ui.Column(c).Gap(Space12).FillWidth().Children(func() {
+				a.panelSearch(ui.Row().Key("shortcut-filter").Style(s.NoShrink(true)), p.query, S("help.filter"), S("help.filter")).AutoFocus()
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("help.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
+				items := filteredShortcuts(runtime.GOOS, p.query.Get())
+				ui.ScrollView().Key("shortcut-reference").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(items) == 0 {
-							ui.Text(c, S("help.empty")).FontSize(12).TextColor(a.pal.Text3)
+							// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(S("help.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 						}
 						group := ""
+						// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						for _, e := range items {
 							if group != e.group {
 								group = e.group
-								a.label(c, S("help."+group), a.pal.Text2).Padding(Space8, 0)
+								a.label(S("help."+group), a.pal.Text2).Style(s.Padding(Space8, 0))
 							}
-							ui.Row(c.Key(e.id)).Gap(Space12).AlignItems(ui.Start).Padding(Space12).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
+							ui.Row().Key(e.id).Style(s.Gap(Space12), s.Align(s.Start), s.Padding(Space12), s.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
 								reason := ""
 								if e.action {
 									reason = a.shortcutUnavailable(e.id)
 								}
-								ui.Column(c).Gap(Space8).Grow(1).Children(func() {
-									ui.Row(c).Gap(Space8).Wrap().AlignItems(ui.Center).Children(func() {
-										ui.Text(c, S(e.label)).FontSize(13).Bold().TextColor(a.pal.Text)
+								ui.Column().Style(s.Gap(Space8), s.Grow(1)).Children(func() {
+									ui.Row().Style(s.Gap(Space8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+										// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+										ui.Text(S(e.label)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text))
 										if e.keys != "" {
-											ui.Text(c, e.keys).FontSize(12).TextColor(a.pal.Text2)
+											// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+											ui.Text(e.keys).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 										}
 									})
-									ui.Text(c, S(e.hint)).FontSize(12).TextColor(a.pal.Text3)
+									// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+									ui.Text(S(e.hint)).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 									if reason != "" {
-										ui.Text(c, S(reason)).FontSize(11).TextColor(a.pal.Text2)
+										// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+										ui.Text(S(reason)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 									}
 								})
-								if e.action && a.button(c, S("help.open")).Label(fmt.Sprintf(S("help.openLabel"), S(e.label))).FontSize(12).Width(62).Disabled(reason != "").Clicked() {
-									a.runShortcutAction(p, e.id)
+								if e.action {
+									a.button(S("help.open")).Label(fmt.Sprintf(S("help.openLabel"), S(e.label))).Style(s.FontSize(12), s.Width(62)).Disabled(reason != "").OnClick(func() {
+										a.runShortcutAction(p, e.id)
+									})
 								}
 							})
 						}
@@ -189,8 +205,11 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+		// TODO(mygo 1.0): PressedOutside() is gone: run the code in .OnPressOutside(func() { … })
+		close := func() {
 			a.closeShortcutHelp()
 		}
+		back.OverlayShortcut(0, ui.KeyEscape, close)
+		panel.OnPressOutside(close)
 	})
 }

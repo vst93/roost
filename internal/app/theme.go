@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -27,14 +28,14 @@ import (
 type Palette struct {
 	// Bg, Panel and Elevated are the three depths. Nothing in the window is
 	// darker than Bg or lighter than Elevated except text.
-	Bg       ui.Color
-	Panel    ui.Color
-	Elevated ui.Color
+	Bg       s.Color
+	Panel    s.Color
+	Elevated s.Color
 	// Hover and Selected are the row states: white at 8% and system blue at
 	// 18%, composited onto the surface they sit on so they read as one opaque
 	// value (the toolkit's theme wants opaque source colours).
-	Hover    ui.Color
-	Selected ui.Color
+	Hover    s.Color
+	Selected s.Color
 	// Hairline is the one genuine rule the window still draws: the seam
 	// between the sidebar and the content, the divider beside the terminal,
 	// and a Markdown blockquote's bar. It is not a box outline. Every box that
@@ -42,39 +43,39 @@ type Palette struct {
 	// twelve dialogs — now gets a lift from Elevation or a translucent Stroke
 	// instead, because a 1px grey rectangle round everything is what made the
 	// window read as a table of panels.
-	Hairline ui.Color
+	Hairline s.Color
 	// Stroke is the 1px white line that separates translucent layers.
-	Stroke ui.Color
+	Stroke s.Color
 
-	Text  ui.Color
-	Text2 ui.Color
-	Text3 ui.Color
+	Text  s.Color
+	Text2 s.Color
+	Text3 s.Color
 
 	// Accent is the macOS system blue, used for selection, links and the one
 	// primary action. AccentFill is the same colour deep enough that white
 	// label text on it clears 4.5:1; OnAccent is that label's colour.
-	Accent      ui.Color // graphics: focus ring, 1px marks, icon tints
-	AccentFill  ui.Color // filled controls, with OnAccent on top
-	AccentHover ui.Color // AccentFill under the pointer
-	AccentText  ui.Color
-	OnAccent    ui.Color
+	Accent      s.Color // graphics: focus ring, 1px marks, icon tints
+	AccentFill  s.Color // filled controls, with OnAccent on top
+	AccentHover s.Color // AccentFill under the pointer
+	AccentText  s.Color
+	OnAccent    s.Color
 	// AccentTint is the 18% blue a selected row carries.
-	AccentTint ui.Color
+	AccentTint s.Color
 
-	Working ui.Color
-	Blocked ui.Color
-	Done    ui.Color
-	Unknown ui.Color
+	Working s.Color
+	Blocked s.Color
+	Done    s.Color
+	Unknown s.Color
 
-	Bubble ui.Color
-	Code   ui.Color
-	Danger ui.Color
+	Bubble s.Color
+	Code   s.Color
+	Danger s.Color
 
 	// Shadow is the soft lift under a surface that genuinely floats over the
 	// window — a menu, a popup, a dialog. Nothing that sits in the flow gets
 	// one: a row, a card or a list with a shadow under it is a web page's card
 	// grid, not a window's list.
-	Shadow ui.Color
+	Shadow s.Color
 }
 
 func (p Palette) isLight() bool { return p.Panel.R > p.Text.R }
@@ -83,9 +84,9 @@ func (p Palette) isLight() bool { return p.Panel.R > p.Text.R }
 // transcript and the floating chrome all sit on it: a different tone under the
 // sidebar drew a seam down the middle of the window, and the lens above it lost
 // the backdrop it is meant to tint.
-func (p Palette) conversationCanvas() ui.Color {
+func (p Palette) conversationCanvas() s.Color {
 	if p.isLight() {
-		return ui.Hex("#e9edf3")
+		return s.Hex("#e9edf3")
 	}
 	return p.Panel
 }
@@ -95,18 +96,18 @@ func (p Palette) conversationCanvas() ui.Color {
 // including the 18% blue selected row, which is the darkest of them.
 func Dark() Palette {
 	return Palette{
-		Bg:       ui.Hex("#1c1c1e"),
-		Panel:    ui.Hex("#2c2c2e"),
-		Elevated: ui.Hex("#3a3a3c"),
+		Bg:       s.Hex("#1c1c1e"),
+		Panel:    s.Hex("#2c2c2e"),
+		Elevated: s.Hex("#3a3a3c"),
 
-		Hover:    ui.Hex("#3d3d3f"), // white 8% over Panel
-		Selected: ui.Hex("#263c54"), // system blue 18% over Panel
-		Hairline: ui.Hex("#45454a"), // white 12% over Panel
-		Stroke:   ui.RGBA(255, 255, 255, 0.10),
+		Hover:    s.Hex("#3d3d3f"), // white 8% over Panel
+		Selected: s.Hex("#263c54"), // system blue 18% over Panel
+		Hairline: s.Hex("#45454a"), // white 12% over Panel
+		Stroke:   s.RGBA(255, 255, 255, 0.10),
 
-		Text:  ui.Hex("#f2f2f4"),
-		Text2: ui.Hex("#c4c4c6"),
-		Text3: ui.Hex("#bbbcc2"),
+		Text:  s.Hex("#f2f2f4"),
+		Text2: s.Hex("#c4c4c6"),
+		Text3: s.Hex("#bbbcc2"),
 
 		// The system blue is #0a84ff, but as a 1px mark it lands at 2.97:1 on
 		// the hovered row and 2.78:1 on the sidebar's glass. Two steps brighter
@@ -116,33 +117,33 @@ func Dark() Palette {
 		// Accent is therefore graphics only — the focus ring, a 1px mark, an
 		// icon. Text and filled controls use AccentFill below, which is dark
 		// enough that white on it is 4.63:1.
-		Accent:     ui.Hex("#3d9dff"),
-		AccentFill: ui.Hex("#0072e5"), // white label: 4.63:1
+		Accent:     s.Hex("#3d9dff"),
+		AccentFill: s.Hex("#0072e5"), // white label: 4.63:1
 		// Hover of the filled button: black 12% over AccentFill, so the white
 		// label goes up to 5.71:1 rather than down to 3.2:1.
-		AccentHover: ui.Hex("#0064ca"),
-		AccentText:  ui.Hex("#8fc6ff"), // blue as text: clears 4.5:1 on glass too
-		OnAccent:    ui.Hex("#ffffff"),
-		AccentTint:  ui.Hex("#263c54"),
+		AccentHover: s.Hex("#0064ca"),
+		AccentText:  s.Hex("#8fc6ff"), // blue as text: clears 4.5:1 on glass too
+		OnAccent:    s.Hex("#ffffff"),
+		AccentTint:  s.Hex("#263c54"),
 
 		// Status colours are also written as sentences on the sidebar's glass,
 		// whose lightest composite is #49494b (the material over a white
 		// desktop). These values keep 4.5:1 there as well as on every opaque
 		// surface; the system orange/red/green as shipped did not.
-		Working: ui.Hex("#ffb340"),
-		Blocked: ui.Hex("#ffa39b"),
-		Done:    ui.Hex("#4be07a"),
-		Unknown: ui.Hex("#9a9aa3"), // dot only: 3.2:1 on the same glass
+		Working: s.Hex("#ffb340"),
+		Blocked: s.Hex("#ffa39b"),
+		Done:    s.Hex("#4be07a"),
+		Unknown: s.Hex("#9a9aa3"), // dot only: 3.2:1 on the same glass
 
 		// A user message is the one thing in the transcript that is *yours*,
 		// so it carries the accent's tint rather than a fourth grey: the three
 		// depths stay three, and the bubble reads as a distinct object without
 		// a border. It is measured against the canvas, not chosen by eye.
-		Bubble: ui.Hex("#2b4a6e"),
-		Code:   ui.Hex("#1c1c1e"),
-		Danger: ui.Hex("#ff8a80"),
+		Bubble: s.Hex("#2b4a6e"),
+		Code:   s.Hex("#1c1c1e"),
+		Danger: s.Hex("#ff8a80"),
 
-		Shadow: ui.RGBA(0, 0, 0, 0.36),
+		Shadow: s.RGBA(0, 0, 0, 0.36),
 	}
 }
 
@@ -150,47 +151,47 @@ func Dark() Palette {
 // darker until each clears 4.5:1 against the lightest surface it is written on.
 func Light() Palette {
 	return Palette{
-		Bg:       ui.Hex("#ffffff"),
-		Panel:    ui.Hex("#f5f5f7"),
-		Elevated: ui.Hex("#ebebef"),
+		Bg:       s.Hex("#ffffff"),
+		Panel:    s.Hex("#f5f5f7"),
+		Elevated: s.Hex("#ebebef"),
 
 		// The sidebar panel sits a step below the window, so a 6% lift over
 		// Panel lands within 1.03 of it and the hover disappears. This is the
 		// same 1.10 step dark mode takes.
-		Hover:    ui.Hex("#d5d9e2"), // black 8% over the sidebar panel
-		Selected: ui.Hex("#c3d8f2"), // system blue 18% over Elevated
-		Hairline: ui.Hex("#d8d8dd"),
-		Stroke:   ui.RGBA(0, 0, 0, 0.08),
+		Hover:    s.Hex("#d5d9e2"), // black 8% over the sidebar panel
+		Selected: s.Hex("#c3d8f2"), // system blue 18% over Elevated
+		Hairline: s.Hex("#d8d8dd"),
+		Stroke:   s.RGBA(0, 0, 0, 0.08),
 
 		// A near-black at 16:1 reads as a slab on a light canvas. This is
 		// still AAA for body text (13:1) and takes the glare off a long
 		// transcript without greying the ink.
-		Text:  ui.Hex("#1f1f24"),
-		Text2: ui.Hex("#4f4f56"),
-		Text3: ui.Hex("#4a4a52"),
+		Text:  s.Hex("#1f1f24"),
+		Text2: s.Hex("#4f4f56"),
+		Text3: s.Hex("#4a4a52"),
 
-		Accent:      ui.Hex("#0058b0"),
-		AccentFill:  ui.Hex("#0058b0"), // white label: 6.95:1
-		AccentHover: ui.Hex("#004d99"), // white label: 7.55:1
-		AccentText:  ui.Hex("#004d99"),
-		OnAccent:    ui.Hex("#ffffff"),
-		AccentTint:  ui.Hex("#c3d8f2"),
+		Accent:      s.Hex("#0058b0"),
+		AccentFill:  s.Hex("#0058b0"), // white label: 6.95:1
+		AccentHover: s.Hex("#004d99"), // white label: 7.55:1
+		AccentText:  s.Hex("#004d99"),
+		OnAccent:    s.Hex("#ffffff"),
+		AccentTint:  s.Hex("#c3d8f2"),
 
-		Working: ui.Hex("#6f4700"),
-		Blocked: ui.Hex("#94140d"),
-		Done:    ui.Hex("#1a522d"),
-		Unknown: ui.Hex("#565660"),
+		Working: s.Hex("#6f4700"),
+		Blocked: s.Hex("#94140d"),
+		Done:    s.Hex("#1a522d"),
+		Unknown: s.Hex("#565660"),
 
 		// The light palette's bubble is the same decision in the other
 		// direction: a blue-tinted surface a clear step off the canvas, so a
 		// message stays distinct without borrowing a grey from the toolbar.
-		Bubble: ui.Hex("#b9d2f0"),
-		Code:   ui.Hex("#ffffff"),
-		Danger: ui.Hex("#a8180f"),
+		Bubble: s.Hex("#b9d2f0"),
+		Code:   s.Hex("#ffffff"),
+		Danger: s.Hex("#a8180f"),
 
 		// On white, the same lift has to be lighter to read as a lift at all
 		// and not as a dirty edge.
-		Shadow: ui.RGBA(0, 0, 0, 0.14),
+		Shadow: s.RGBA(0, 0, 0, 0.14),
 	}
 }
 
@@ -382,7 +383,8 @@ func (p Palette) Theme(dark bool) *ui.Theme {
 // list section keeps no shadow: those sit on the surface, and a shadow under
 // them turns a list into a stack of cards.
 func (p Palette) Elevation(e ui.Element) ui.Element {
-	return e.Shadow(0, 6, 20, 0, p.Shadow)
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+	return e.Style(s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: p.Shadow}))
 }
 
 // markdownTheme keeps the rendered Markdown on the same scale as the rest of
@@ -395,28 +397,29 @@ func (p Palette) Elevation(e ui.Element) ui.Element {
 // the default's arrangement — the language label, the rule, the scrolling body —
 // so a code block still reads the same and keeps the vendor's copied-for-two-
 // seconds feedback.
-func (a *App) codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
+func (a *App) codeBlock(b *markdown.CodeBlockView) {
 	label := "Code"
 	if b.Language != "" {
 		label = "Code, " + b.Language
 	}
-	box := ui.Column(c).Background(a.pal.Code).
-		Radius(RadiusCard).AlignSelf(ui.Stretch).Clip()
+	// TODO(mygo 1.0): .Background(a.pal.Code) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	box := ui.Column().Style(s.Background(a.pal.Code), s.Radius(RadiusCard), s.AlignSelf(s.Stretch), s.Overflow(s.Clip))
 	box.Role(ui.RoleGroup).Label(label)
 	box.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Padding(Space4, Space4, 0, Space12).Children(func() {
-			ui.Text(c, b.Language).FontSize(11).TextColor(a.pal.Text3).Unselectable()
-			ui.Spacer(c)
+		ui.Row().Style(s.Align(s.Center), s.Padding(Space4, Space4, 0, Space12)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(b.Language).Style(s.FontSize(11), s.TextColor(a.pal.Text3)).Unselectable()
+			ui.Spacer()
 			// Icon only, with the claim as its accessible name: the criterion
 			// lists copy among the controls that carry a drawing, not a word.
 			// MyGo's own button pairs the icon with "Copy", which is the one
 			// thing this cannot reuse.
-			if btn := iconSquare(c, "copy", S("action.copy"), a.tapSize(24)); btn.Clicked() {
+			iconSquare("copy", S("action.copy"), a.tapSize(24)).OnClick(func() {
 				mygo.Clipboard.WriteText(b.Code())
 				a.toast(S("toast.copied"))
-			}
+			})
 		})
-		b.Body(c)
+		b.Body()
 	})
 }
 
@@ -457,7 +460,7 @@ func (a *App) markdownTheme() *markdown.Theme {
 		// A code block is set into the page by being darker than it, not by
 		// being outlined: the outline drew a rectangle around the one block in
 		// the transcript that is already the only one with its own depth.
-		CodeBlockBorder: ui.Transparent,
+		CodeBlockBorder: s.Transparent,
 		CodeBlockRadius: RadiusCard,
 		Rule:            rule,
 		TableBorder:     rule,
@@ -465,23 +468,23 @@ func (a *App) markdownTheme() *markdown.Theme {
 		QuoteBar:        p.Hairline,
 		QuoteText:       p.Text2,
 		Checkbox:        p.AccentText,
-		Mark: func() ui.Color {
+		Mark: func() s.Color {
 			if p.isLight() {
-				return ui.Hex("#ffd60a")
+				return s.Hex("#ffd60a")
 			}
 			// Dark amber keeps light Markdown text readable while retaining
 			// the yellow search treatment used elsewhere in the transcript.
-			return ui.Hex("#806600")
+			return s.Hex("#806600")
 		}(),
 	}
 }
 
-func (p Palette) lensTint() (ui.Color, ui.Color) {
+func (p Palette) lensTint() (s.Color, s.Color) {
 	if p.isLight() {
 		// A step darker than the chat canvas, mirroring dark mode: the glass
 		// controls on this panel are light, so a panel as light as the window
 		// leaves them nothing to be seen against.
-		return ui.RGBA(0, 0, 0, .05), ui.RGBA(0, 0, 0, .03)
+		return s.RGBA(0, 0, 0, .05), s.RGBA(0, 0, 0, .03)
 	}
 	return p.Elevated.Alpha(.26), p.Bg.Alpha(.10)
 }
@@ -490,13 +493,13 @@ func (p Palette) composerGlass() chromeGlass {
 	return p.glassSurface(.62, .58)
 }
 
-func (p Palette) fieldFill() ui.Color {
+func (p Palette) fieldFill() s.Color {
 	if p.isLight() {
 		return p.Bg.Alpha(.48)
 	}
 	return p.Bg.Alpha(.42)
 }
 
-func (p Palette) fieldRim() ui.Color {
+func (p Palette) fieldRim() s.Color {
 	return p.Hairline.Alpha(.72)
 }

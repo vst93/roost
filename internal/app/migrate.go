@@ -1,0 +1,84 @@
+package app
+
+// Migration helpers for the mygo 1.0 move. Each one stands in for an API the
+// retained engine replaced, and each is revisited as its call sites move to
+// the 1.0 idiom (signals, states, paint-time values).
+
+import (
+	"github.com/egoist/mygo/ui"
+	style "github.com/egoist/mygo/style"
+)
+
+// windowSize reads the window's size once, for the layout decisions the view
+// makes as it is built.
+func windowSize(c *ui.Context) (w, h float32) {
+	s := c.Size().Get()
+	return s.Width, s.Height
+}
+
+// newLocal makes component-local state: a component runs once in 1.0, so a
+// plain value lasts as long as its elements.
+func newLocal[T any](init func() T) *T {
+	v := init()
+	return &v
+}
+
+// withGlassMaterial gives a control its material for the resting, hovered and
+// pressed pointer states, which 1.0 follows through signals rather than polls.
+func withGlassMaterial(el ui.Element, normal, hover, press ui.Material) ui.Element {
+	hovered := ui.NewSignal(false)
+	pressed := ui.NewSignal(false)
+	el.OnHover(hovered.Set)
+	el.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			pressed.Set(true)
+		case ui.PointerRelease, ui.PointerCancel:
+			pressed.Set(false)
+		}
+	})
+	return el.MaterialFunc(func() ui.Material {
+		if pressed.Get() {
+			return press
+		}
+		if hovered.Get() {
+			return hover
+		}
+		return normal
+	})
+}
+
+// enterPose fades and scales an overlay in as it first shows, in place of the
+// pre-1.0 per-frame pose animation.
+func enterPose(el ui.Element, pose style.Transform, a ui.Animation) ui.Element {
+	attrs := []style.Attr{ui.Animate(&ui.Transition{Animation: a, Pose: true, Opacity: true})}
+	if pose.Scale > 0 {
+		attrs = append(attrs, style.Enter(style.Scale(pose.Scale)))
+	}
+	return el.Style(attrs...)
+}
+
+// withOpenGlassMaterial is withGlassMaterial for a control whose own open
+// state also presses it, as the composer's route and context popovers.
+func withOpenGlassMaterial(el ui.Element, open *ui.Signal[bool], normal, hover, press ui.Material) ui.Element {
+	hovered := ui.NewSignal(false)
+	pressed := ui.NewSignal(false)
+	el.OnHover(hovered.Set)
+	el.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			pressed.Set(true)
+		case ui.PointerRelease, ui.PointerCancel:
+			pressed.Set(false)
+		}
+	})
+	return el.MaterialFunc(func() ui.Material {
+		if open.Get() || pressed.Get() {
+			return press
+		}
+		if hovered.Get() {
+			return hover
+		}
+		return normal
+	})
+}

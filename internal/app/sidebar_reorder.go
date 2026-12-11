@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
@@ -33,7 +34,7 @@ type reorderState struct {
 	key core.SessionKey
 	// offset is where it shows: the pointer's displacement, which Draggable
 	// animates back to zero once let go.
-	offset ui.Point
+	offset *ui.Signal[ui.Point]
 	// target is the row it would come before, as the pointer passes over rows.
 	// Empty means "the end".
 	target core.SessionKey
@@ -74,25 +75,30 @@ func (a *App) reorderRow(row ui.Element, s core.Session, rows []view.Row, index 
 	}
 	// Only the row being dragged carries the offset: Draggable moves what it is
 	// given, and the others stay where the layout put them.
+	if a.reorder.offset == nil {
+		a.reorder.offset = ui.NewSignal(ui.Point{})
+	}
 	if a.reorder.key != s.Key() {
 		row.Draggable(nil, ui.DraggableOptions{})
 	} else {
-		row.Draggable(&a.reorder.offset, ui.DraggableOptions{Axis: ui.Vertical, Animation: ui.Snappy})
+		row.Draggable(a.reorder.offset, ui.DraggableOptions{Axis: style.Vertical, Animation: ui.Snappy})
 	}
-	if !row.Dragging() {
+	offset := a.reorder.offset.Peek()
+	if offset == (ui.Point{}) {
 		return
 	}
 	a.reorder.key = s.Key()
 	// Where the pointer is over the list decides the neighbour: the row it is
 	// nearest becomes the one the dragged row would come before.
-	if target, ok := a.reorderNeighbour(rows, index, a.reorder.offset.Y); ok {
+	if target, ok := a.reorderNeighbour(rows, index, offset.Y); ok {
 		a.reorder.target = target
 	}
 	// The end of the drag is the frame the pointer lets go: Draggable has already
 	// sprung the row back, and the request goes to the runtime.
 	// Dragged reports the moves since the last frame, and the press ends in the
 	// build after the pointer lets go: that build is the one with no drag left.
-	if _, _, dragging := row.Dragged(); !dragging {
+	// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
+	if a.reorder.offset.Peek() == (ui.Point{}) {
 		a.commitReorder(s, a.reorder.target)
 		a.reorder = reorderState{}
 	}
@@ -162,11 +168,12 @@ func (a *App) commitReorder(s core.Session, target core.SessionKey) {
 //
 // It is a rule rather than a highlight: the drop is a place between rows, and a
 // background on the row would say "into this row", which is not what happens.
-func (a *App) reorderTargetMark(c *ui.Context, s core.Session) {
+func (a *App) reorderTargetMark(s core.Session) {
 	if a.reorder.key == (core.SessionKey{}) || a.reorder.target != s.Key() {
 		return
 	}
-	ui.Box(c).FillWidth().Height(2).Radius(RadiusPill).Background(a.pal.Accent)
+	// TODO(mygo 1.0): .Background(a.pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Width(style.Fill), style.Height(2), style.Radius(RadiusPill), style.Background(a.pal.Accent))
 }
 
 // rowIndex is where a row sits among the rows a drag moves between.

@@ -31,10 +31,10 @@ func (a *App) submitClarify(ask core.Ask, form *answerForm, field, text string) 
 	if !valid || ask.Kind != core.AskClarify {
 		return
 	}
-	*a.askField(askFieldKey(ask.Key(), field)) = text
+	a.askField(askFieldKey(ask.Key(), field)).Set(text)
 	values := make(map[string]string, len(ask.Questions))
 	for _, q := range ask.Questions {
-		v := *a.askField(askFieldKey(ask.Key(), q.ID))
+		v := a.askField(askFieldKey(ask.Key(), q.ID)).Get()
 		if q.Multi || strings.TrimSpace(v) == "" {
 			return
 		}

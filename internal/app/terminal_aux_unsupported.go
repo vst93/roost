@@ -4,8 +4,6 @@ package app
 
 import (
 	"errors"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // Phones and browsers cannot create a local auxiliary shell. This type keeps
@@ -18,4 +16,4 @@ func newAuxiliaryTerminal(string) (*auxiliaryTerminal, error) {
 	return nil, errors.New("local auxiliary shell is unavailable on this platform")
 }
 
-func auxiliaryTerminalView(*ui.Context, *auxiliaryTerminal) {}
+func auxiliaryTerminalView(*auxiliaryTerminal) {}

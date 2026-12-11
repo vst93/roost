@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/store"
@@ -14,83 +15,55 @@ type quickSettingsState struct {
 	showAt, hideAt  time.Time
 }
 
-func (a *App) sidebarSettings(c *ui.Context) {
-	trigger := bareIconSquare(c, "gear", S("header.settings"), a.actionSize())
-	if trigger.Clicked() {
+func (a *App) sidebarSettings() {
+	trigger := bareIconSquare("gear", S("header.settings"), a.actionSize())
+	trigger.OnClick(func() {
 		a.openSettings()
-		return
-	}
+	})
 	if a.phone() {
 		return
 	}
-	state := ui.Local(trigger, "quick-settings", func() quickSettingsState { return quickSettingsState{} })
-	if a.navigationBlocked() || a.sidebarNav.panel {
-		*state = quickSettingsState{}
+	if a.navigationBlocked() || a.sidebarNav.panel.Get() {
 		return
 	}
-	now := c.Now()
-	focused := trigger.FocusVisible()
-	hovered := trigger.Hovered()
-	onTrigger := focused || hovered
-	if !onTrigger {
-		state.dismissed = false
-		state.showAt = time.Time{}
-	}
-	if !state.open && !state.dismissed && onTrigger {
-		if state.showAt.IsZero() {
-			state.showAt = now.Add(180 * time.Millisecond)
+	open := ui.NewSignal(false)
+	hovered := ui.NewSignal(false)
+	inside := ui.NewSignal(false)
+	trigger.OnHover(func(in bool) {
+		hovered.Set(in)
+		if in {
+			open.Set(true)
 		}
-		if focused || !now.Before(state.showAt) {
-			state.open = true
-		} else {
-			c.After(state.showAt.Sub(now))
-		}
-	}
-	trigger.HasPopup(ui.PopupDialog).Expanded(state.open)
-	if !state.open {
-		return
-	}
-	focusChoices := focused && trigger.Shortcut(0, ui.KeyDown)
-	var keyboardWithin bool
-	panel := ui.PopoverBase(c, trigger, &state.open, func(panel ui.Element) {
-		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
-			MarginTop(Space4).Radius(RadiusPanel)).Label(S("settings.appearance")).TransformOrigin(.92, 0)
-		entered := ui.Local(panel, "entered", func() bool { return false })
-		if !*entered && !c.Preferences().ReduceMotion {
-			*entered = true
-			panel.AnimatePose(ui.Pose{Y: -Space4, Scale: .94, Fade: .36}, ui.Snappy)
-			c.Invalidate()
-		} else {
-			panel.AnimatePose(ui.Pose{}, ui.Snappy)
-		}
-		keyboardWithin = a.quickSettingsChoices(c, focusChoices)
 	})
-	if panel.Dismissed() {
-		state.dismissed, state.hideAt = true, time.Time{}
-		if keyboardWithin {
-			trigger.Focus(ui.FocusOptions{PreventScroll: true})
+	trigger.HasPopup(ui.PopupDialog).Expanded(open)
+	ui.PopoverBase(trigger, open, func(panel ui.Element) {
+		panel.Style(style.Radius(RadiusPanel), style.Margin(Space4, 0, 0, 0), style.Origin(.92, 0))
+		panel.OnHover(func(in bool) {
+			inside.Set(in)
+			if in {
+				open.Set(true)
+			}
+		})
+		enterPose(panel, style.Transform{Y: -Space4, Scale: .94}, ui.Snappy)
+		a.popoverSurface(panel).Label(S("settings.appearance"))
+		a.quickSettingsChoices(false)
+	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space4})
+	ui.Watch(func() bool { return hovered.Get() || inside.Get() }, func(over, _ bool) {
+		if over {
+			return
 		}
-		c.Invalidate()
-		return
-	}
-	if onTrigger || panel.Hovered() || keyboardWithin {
-		state.hideAt = time.Time{}
-		return
-	}
-	if state.hideAt.IsZero() {
-		state.hideAt = now.Add(220 * time.Millisecond)
-	}
-	if now.Before(state.hideAt) {
-		c.After(state.hideAt.Sub(now))
-		return
-	}
-	*state = quickSettingsState{}
-	c.Invalidate()
+		c := ui.Current()
+		c.After(220*time.Millisecond, func() {
+			if !hovered.Peek() && !inside.Peek() {
+				open.Set(false)
+			}
+		})
+	})
 }
 
 func quickSettingsMinWidth() float32 { return 240 }
 
-func (a *App) quickSettingsChoices(c *ui.Context, focusFirst bool) (keyboardWithin bool) {
+func (a *App) quickSettingsChoices(focusFirst bool) (keyboardWithin bool) {
 	s := a.settings.Get()
 	themes := []string{"system", "light", "dark"}
 	currentTheme := max(0, slices.Index(themes, s.Theme))
@@ -99,32 +72,26 @@ func (a *App) quickSettingsChoices(c *ui.Context, focusFirst bool) (keyboardWith
 	if i18n.Get() == i18n.ZH {
 		currentLanguage = 1
 	}
-	theme, language := currentTheme, currentLanguage
-	ui.Column(c).Width(216).MinWidth(quickSettingsMinWidth()).Padding(Space8, Space12).Gap(Space4).Children(func() {
-		themeFocused := a.quickSettingRow(c.Key("theme"), S("settings.theme"), &theme, focusFirst,
+	ui.Column().Style(style.Width(216), style.MinWidth(quickSettingsMinWidth()), style.Padding(Space8, Space12), style.Gap(Space4)).Children(func() {
+		themeFocused := a.quickSettingRow(S("settings.theme"), currentTheme, focusFirst,
 			[]string{S("settings.themeSystem"), S("settings.themeLight"), S("settings.themeDark")},
+			func(i int) {
+				a.setSettings(func(s *store.Settings) { s.Theme = themes[i] })
+			},
 			"monitor", "sun", "moon")
-		languageFocused := a.quickSettingRow(c.Key("language"), S("settings.language"), &language, false,
-			[]string{"English", "中文"})
+		languageFocused := a.quickSettingRow(S("settings.language"), currentLanguage, false,
+			[]string{"English", "中文"},
+			func(i int) {
+				a.setSettings(func(s *store.Settings) { s.Lang = languages[i] })
+			})
 		keyboardWithin = themeFocused || languageFocused
 	})
-	if theme != currentTheme || language != currentLanguage {
-		a.setSettings(func(s *store.Settings) {
-			if theme != currentTheme {
-				s.Theme = themes[theme]
-			}
-			if language != currentLanguage {
-				s.Lang = languages[language]
-			}
-		})
-	}
 	return keyboardWithin
 }
 
-func (a *App) quickSettingRow(c *ui.Context, label string, index *int, focusSelected bool, labels []string, glyphs ...string) (keyboardWithin bool) {
-	selected := *index
-	ui.Row(c).AlignItems(ui.Center).Gap(Space12).Children(func() {
-		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+func (a *App) quickSettingRow(label string, selected int, focusSelected bool, labels []string, onPick func(int), glyphs ...string) (keyboardWithin bool) {
+	ui.Row().Style(style.Align(style.Center), style.Gap(Space12)).Children(func() {
+		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
 		// The same control the filter panel and the settings page use: a flat trough with a
 		// travelling lens. See lensControl.
 		row := lensRow{key: "quick-" + label, selected: selected, focusSelected: focusSelected}
@@ -137,8 +104,8 @@ func (a *App) quickSettingRow(c *ui.Context, label string, index *int, focusSele
 		}
 		// The row reports whether the focus is inside it, which is what keeps the panel open
 		// while a person is choosing and lets Escape hand it back to the trigger.
-		keyboardWithin = a.lensControl(c, []lensRow{row}, func(_, option int) {
-			*index = option
+		keyboardWithin = a.lensControl([]lensRow{row}, func(_, option int) {
+			onPick(option)
 		})
 	})
 	return keyboardWithin

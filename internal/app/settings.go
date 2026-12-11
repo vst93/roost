@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -61,95 +62,98 @@ func (a *App) closeSettings() {
 	a.confirm = confirmState{}
 	a.screen = ScreenChat
 	a.settingsSources, a.settingsPage = false, settingsSourcePage
-	a.form = settingsForm{}
+	a.form = newSettingsForm()
 	a.refresh()
 }
 
 // Keep the source editor mounted so preference navigation preserves its undo history.
-func (a *App) settingsView(c *ui.Context) {
-	compact := compactSettings(c)
-	ui.Column(c).Fill().Children(func() {
-		a.settingsPaneHeader(c)
-		a.localStorageBanner(c)
+func (a *App) settingsView() {
+	compact := compactSettings()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		a.settingsPaneHeader()
+		a.localStorageBanner()
 		if compact && !a.settingsSources {
-			a.compactSettingsNavigation(c)
+			a.compactSettingsNavigation()
 		}
-		ui.Row(c.Key("settings-panes")).Grow(1).MinHeight(0).FillWidth().MaxWidth(settingsWorkspaceWidth).
-			AlignSelf(ui.Center).AlignItems(ui.Stretch).Children(func() {
-			a.sourcesColumn(c)
-			a.settingsForm(c)
+		ui.Row().Key("settings-panes").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Align(style.Stretch)).Children(func() {
+			a.sourcesColumn()
+			a.settingsForm()
 		})
-		a.toastLayer(c, Space8)
+		a.toastLayer(Space8)
 	})
 }
 
-func (a *App) settingsPaneHeader(c *ui.Context) {
-	compact := compactSettings(c)
-	bar := c.TitleBar()
-	ui.Column(c).FillWidth().DragWindow().Children(func() {
-		ui.Row(c).FillWidth().MaxWidth(settingsWorkspaceWidth).AlignSelf(ui.Center).
-			Padding(max(bar.Bottom, Space8), max(bar.Right, Space16), Space8, max(bar.Left, Space16)).
-			Gap(Space8).AlignItems(ui.Center).Children(func() {
+func (a *App) settingsPaneHeader() {
+	c := ui.Current()
+	compact := compactSettings()
+	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
+	bar := c.TitleBar().Get()
+	ui.Column().Style(style.Width(style.Fill)).DragWindow().Children(func() {
+		// TODO(mygo 1.0): .Padding(max(bar.Bottom, Space8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Padding(max(bar.Bottom, Space8), max(bar.Right, Space16), Space8, max(bar.Left, Space16)), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			backLabel := S("settings.backToChat")
 			if compact && (a.settingsPage != settingsSourcePage || a.settingsSources) {
 				backLabel = S("settings.returnContent")
 			}
-			size := max(a.actionSize(), settingsControlHeight(c))
-			if b := bareIconSquare(c, "chevron-left", backLabel, size); b.Clicked() {
+			size := max(a.actionSize(), settingsControlHeight())
+			bareIconSquare("chevron-left", backLabel, size).OnClick(func() {
 				a.backSettings(compact)
-			}
-			ui.Text(c, S("settings.title")).FontSize(16).Bold().TextColor(a.pal.Text).Grow(1)
+			})
+			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("settings.title")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
 		})
-		ui.Box(c).FillWidth().Height(1).Background(a.pal.Stroke)
+		// TODO(mygo 1.0): .Background(a.pal.Stroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke))
 	})
 }
 
-func (a *App) compactSettingsNavigation(c *ui.Context) {
-	ui.Row(c.Key("settings-navigation")).Padding(Space8, Space12).
-		Gap(Space4).AlignItems(ui.Center).Children(func() {
-		if a.settingsNavButton(c.Key(settingsSourcePage), S("settings.sources"), "", a.settingsPage == settingsSourcePage).Grow(1).Basis(0).Clicked() {
+func (a *App) compactSettingsNavigation() {
+	ui.Row().Key("settings-navigation").Style(style.Padding(Space8, Space12), style.Gap(Space4), style.Align(style.Center)).Children(func() {
+		// TODO(mygo 1.0): this handler changes a.settingsSources, a.settingsPage, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		// TODO(mygo 1.0): settingsNavButton no longer takes a context: give the key to the element it makes with .Key
+		a.settingsNavButton(S("settings.sources"), "", a.settingsPage == settingsSourcePage).Style(style.Grow(1), style.Basis(0)).OnClick(func() {
 			if a.settingsPage == settingsSourcePage {
 				a.settingsSources = true
 			}
 			a.settingsPage = settingsSourcePage
-		}
+		})
 		for _, page := range settingsPreferencePages {
 			label := page.title()
 			if page == settingsRelayPage {
 				label = "Relay"
 			}
-			if a.settingsNavButton(c.Key(page), label, "", a.settingsPage == page).Grow(1).Basis(0).Clicked() {
+			// TODO(mygo 1.0): settingsNavButton no longer takes a context: give the key to the element it makes with .Key
+			a.settingsNavButton(label, "", a.settingsPage == page).Style(style.Grow(1), style.Basis(0)).OnClick(func() {
 				a.showPreferences(page)
-			}
+			})
 		}
 	})
 }
 
-func (a *App) settingsNavButton(c *ui.Context, label, glyph string, selected bool) ui.Element {
-	b := ui.ButtonBase(c).Label(label).AccessSelected(selected).MinWidth(0).
-		Radius(RadiusControl).MinHeight(max(a.actionSize(), settingsControlHeight(c)))
-	ink := a.pal.Text2
+func (a *App) settingsNavButton(label, glyph string, selected bool) ui.Element {
+	// TODO(mygo 1.0): .MinHeight(max(a.actionSize(), settingsControlHeight())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	st := []style.Attr{style.MinWidth(0), style.Radius(RadiusControl), style.MinHeight(max(a.actionSize(), settingsControlHeight())),
+		style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()))}
 	if selected {
-		b.Background(a.pal.Selected)
-		ink = a.pal.AccentText
-	} else if b.Pressed() {
-		b.Background(a.pal.pressWash())
-		ink = a.pal.Text
-	} else if b.Hovered() {
-		b.Background(a.pal.hoverWash())
-		ink = a.pal.Text
+		st = append(st, style.Background(a.pal.Selected))
 	}
 	if glyph != "" {
-		b.Justify(ui.Start).Padding(0, Space12).Gap(Space8)
+		st = append(st, style.Justify(style.Start), style.Padding(0, Space12), style.Gap(Space8))
+	}
+	b := ui.ButtonBase().Label(label).AccessSelected(selected).Style(st...)
+	ink := a.pal.Text2
+	if selected {
+		ink = a.pal.AccentText
 	}
 	return b.Children(func() {
 		if glyph != "" {
-			ui.Icon(c, icon(glyph)).Size(15, 15).TextColor(ink)
+			ui.Icon(icon(glyph)).Style(style.Width(15), style.Height(15), style.TextColor(ink))
 		}
-		label := ui.Text(c, label).FontSize(13).TextColor(ink).MaxLines(1)
+		lst := []style.Attr{style.FontSize(13), style.TextColor(ink), style.MaxLines(1)}
 		if selected {
-			label.Bold()
+			lst = append(lst, style.FontWeight(style.Bold))
 		}
+		ui.Text(label).Style(lst...)
 	})
 }
 
@@ -182,23 +186,39 @@ func (a *App) editSource(src core.Source) {
 	if src.SSHPort > 0 {
 		sshPort = strconv.Itoa(src.SSHPort)
 	}
-	a.form = settingsForm{
-		editing:       &src,
-		name:          src.Name,
-		kind:          kindIndex(src.Kind),
-		addr:          src.Addr,
-		transport:     tr,
-		sshHost:       src.SSHHost,
-		sshUser:       src.SSHUser,
-		sshPort:       sshPort,
-		sshRemoteAddr: src.SSHRemoteAddr,
-	}
+	a.form = newSettingsForm()
+	a.form.editing = &src
+	a.form.name.Set(src.Name)
+	a.form.kind.Set(kindIndex(src.Kind))
+	a.form.addr.Set(src.Addr)
+	a.form.transport.Set(tr)
+	a.form.sshHost.Set(src.SSHHost)
+	a.form.sshUser.Set(src.SSHUser)
+	a.form.sshPort.Set(sshPort)
+	a.form.sshRemoteAddr.Set(src.SSHRemoteAddr)
 	if src.ID != "" {
-		a.form.token = a.secret(src.ID, "token")
-		a.form.user = a.secret(src.ID, "user")
-		a.form.pass = a.secret(src.ID, "pass")
+		a.form.token.Set(a.secret(src.ID, "token"))
+		a.form.user.Set(a.secret(src.ID, "user"))
+		a.form.pass.Set(a.secret(src.ID, "pass"))
 	}
 	a.refresh()
+}
+
+// newSettingsForm is an empty source form with its editors' signals made.
+func newSettingsForm() settingsForm {
+	return settingsForm{
+		name:          ui.NewSignal(""),
+		addr:          ui.NewSignal(""),
+		kind:          ui.NewSignal(0),
+		transport:     ui.NewSignal(0),
+		sshHost:       ui.NewSignal(""),
+		sshUser:       ui.NewSignal(""),
+		sshPort:       ui.NewSignal(""),
+		sshRemoteAddr: ui.NewSignal(""),
+		token:         ui.NewSignal(""),
+		user:          ui.NewSignal(""),
+		pass:          ui.NewSignal(""),
+	}
 }
 
 func kindIndex(k core.SourceKind) int {
@@ -246,9 +266,12 @@ const (
 	settingsSidebarWidth   = 216
 )
 
-func compactSettings(c *ui.Context) bool {
-	w, _ := c.Size()
-	_, right, _, left := c.SafeArea()
+func compactSettings() bool {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, _ := windowSize(c)
+	safe := c.SafeArea().Get()
+	right, left := safe.Right, safe.Left
 	return w-left-right < 720
 }
 
@@ -267,8 +290,8 @@ func (a *App) segmentedHeight() float32 {
 // same question as `tapMin`: a phone's sheet wants 44, and so does a 320-wide
 // window where the form is compact, because that layout is reached by resizing
 // a window down and the buttons stay under a finger or a trackpad at that size.
-func settingsControlHeight(c *ui.Context) float32 {
-	if compactSettings(c) {
+func settingsControlHeight() float32 {
+	if compactSettings() {
 		return TouchTarget
 	}
 	return 0
@@ -276,18 +299,18 @@ func settingsControlHeight(c *ui.Context) float32 {
 
 // settingsButton and settingsPrimaryButton are the settings surfaces' controls:
 // the shared constructor plus that compact-layout floor.
-func (a *App) settingsButton(c *ui.Context, label string) ui.Element {
-	b := a.button(c, label)
-	if h := settingsControlHeight(c); h > 0 {
-		b.MinHeight(h)
+func (a *App) settingsButton(label string) ui.Element {
+	b := a.button(label)
+	if h := settingsControlHeight(); h > 0 {
+		b = b.Style(style.MinHeight(h))
 	}
 	return b
 }
 
-func (a *App) settingsPrimaryButton(c *ui.Context, label string) ui.Element {
-	b := a.primaryButton(c, label)
-	if h := settingsControlHeight(c); h > 0 {
-		b.MinHeight(h)
+func (a *App) settingsPrimaryButton(label string) ui.Element {
+	b := a.primaryButton(label)
+	if h := settingsControlHeight(); h > 0 {
+		b = b.Style(style.MinHeight(h))
 	}
 	return b
 }
@@ -306,272 +329,323 @@ func (a *App) backSettings(compact bool) {
 	a.closeSettings()
 }
 
-func (a *App) settingsForm(c *ui.Context) {
-	compact := compactSettings(c)
+func (a *App) settingsForm() {
+	compact := compactSettings()
 	padding, top := Space24, Space24
 	if compact {
 		padding, top = Space16, Space12
 	}
-	ui.Column(c.Key("settings-workspace")).Hidden(compact && a.settingsSources).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-		ui.Column(c.Key("settings-source-page")).Hidden(a.settingsPage != settingsSourcePage).Grow(1).MinHeight(0).Children(func() {
-			ui.Scroll(c.Key("settings-content")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(settingsContentWidth).AlignSelf(ui.Center).
-					Padding(top, padding, Space24, padding).Gap(Space16).Children(func() {
+	ui.Column().Key("settings-workspace").Hidden(compact && a.settingsSources).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+		ui.Column().Key("settings-source-page").Hidden(a.settingsPage != settingsSourcePage).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.ScrollView().Key("settings-content").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space16)).Children(func() {
 					if a.form.editing != nil {
-						a.sourceFields(c)
+						a.sourceFields()
 					} else if a.settingsSection == settingsLocal {
-						a.localServices(c)
+						a.localServices()
 					} else {
-						a.manualSourcesIntro(c)
+						a.manualSourcesIntro()
 					}
 				})
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.form.editing != nil {
-				ui.Column(c).FillWidth().MaxWidth(settingsContentWidth).AlignSelf(ui.Center).
-					Padding(0, padding, Space12, padding).Children(func() {
-					ui.Box(c).Height(1).FillWidth().Background(a.pal.Stroke).MarginBottom(Space8)
-					a.sourceActions(c, a.form.editing)
+				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(0, padding, Space12, padding)).Children(func() {
+					// TODO(mygo 1.0): .Background(a.pal.Stroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(a.pal.Stroke), style.Margin(0, 0, Space8, 0))
+					a.sourceActions(a.form.editing)
 				})
 			}
 		})
 		page := a.settingsPage
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if page != settingsSourcePage {
-			ui.Scroll(c.Key(page)).Grow(1).MinHeight(0).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(settingsContentWidth).AlignSelf(ui.Center).
-					Padding(top, padding, Space24, padding).Gap(Space24).Children(func() {
-					a.settingsHeading(c, page.title())
-					a.preferenceFields(c, page)
+			ui.ScrollView().Key(page).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space24)).Children(func() {
+					a.settingsHeading(page.title())
+					a.preferenceFields(page)
 				})
 			})
 		}
 	})
 }
 
-func (a *App) settingsHeading(c *ui.Context, title string) {
-	ui.Text(c, title).Role(ui.RoleHeading).Level(1).FontSize(27).Bold().TextColor(a.pal.Text).Wrap()
+func (a *App) settingsHeading(title string) {
+	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(title).Role(ui.RoleHeading).Level(1).Style(style.FontSize(27), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
 }
 
-func (a *App) sectionTitle(c *ui.Context, title string) {
-	ui.Column(c).FillWidth().MaxWidth(fieldWidth).Gap(Space8).PaddingTop(Space4).Children(func() {
-		ui.Box(c).Height(1).FillWidth().Background(a.pal.Stroke)
-		ui.Text(c, title).Role(ui.RoleHeading).Level(2).FontSize(FontBodySm).Bold().TextColor(a.pal.Text)
+func (a *App) sectionTitle(title string) {
+	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(fieldWidth), style.Gap(Space8), style.Padding(Space4, 0, 0, 0)).Children(func() {
+		// TODO(mygo 1.0): .Background(a.pal.Stroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(a.pal.Stroke))
+		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(title).Role(ui.RoleHeading).Level(2).Style(style.FontSize(FontBodySm), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
 	})
 }
 
-func (a *App) sourceFields(c *ui.Context) {
-	compact := compactSettings(c)
+func (a *App) sourceFields() {
+	compact := compactSettings()
 	src := a.form.editing
 	managed := a.settings.Get().Access[src.ID].Local
 	title := S("settings.editSource")
 	if src.ID != "" {
 		title = view.SourceLabel(*src)
 	}
-	ui.Column(c).Gap(Space4).Children(func() {
-		a.settingsHeading(c, title)
-		ui.Text(c, a.settingsSection.title()+" · "+view.KindLabel(src.Kind)).
-			FontSize(12).TextColor(a.pal.Text2).Wrap()
+	ui.Column().Style(style.Gap(Space4)).Children(func() {
+		a.settingsHeading(title)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(a.settingsSection.title()+" · "+view.KindLabel(src.Kind)).
+			Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 	})
 	_, connectedSource := a.client.Conn(src.ID)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if src.ID != "" && (connectedSource || !a.settings.Get().Enabled(src.ID)) {
-		ui.Column(c).Padding(Space12).Radius(RadiusCard).Background(a.pal.Bg).Children(func() {
-			a.sourceDiagnostics(c, src.ID)
+		// TODO(mygo 1.0): .Background(a.pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Padding(Space12), style.Radius(RadiusCard), style.Background(a.pal.Bg)).Children(func() {
+			a.sourceDiagnostics(src.ID)
 		})
 	}
 
 	// One field: a label, an input of a readable width, and the hint under it
 	// rather than as the placeholder, where it disappeared the moment a value
 	// was there.
-	field := func(label string, v *string, placeholder, hint string) {
-		ui.Column(c).Gap(Space8).FillWidth().MaxWidth(fieldWidth).Children(func() {
-			ui.Text(c, label).FontSize(12).TextColor(a.pal.Text2)
-			in := a.textInput(c.Key(label), v).Label(label).Placeholder(placeholder).Grow(1).
-				Height(TouchTarget).Padding(0, Space12).
-				Border(1, a.pal.fieldRim()).Background(a.pal.fieldFill()).Radius(RadiusCard)
+	field := func(label string, v *ui.Signal[string], placeholder, hint string) {
+		ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			in := a.textInput(v)
+			in.Placeholder(placeholder)
+			in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
 			if compact {
-				in.MinHeight(TouchTarget)
+				in.Element = in.Element.Style(style.MinHeight(TouchTarget))
 			}
 			if label == S("settings.token") {
-				in.Password()
+				in.Password(true)
 			}
+			in.Label(label)
 			if hint != "" {
-				ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text3).Wrap()
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(hint).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			}
 		})
 	}
 
-	a.sectionTitle(c, S("settings.sectionConnection"))
+	a.sectionTitle(S("settings.sectionConnection"))
 
-	field(S("settings.name"), &a.form.name, "Laptop", "")
+	field(S("settings.name"), a.form.name, "Laptop", "")
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !managed && a.settingsSection != settingsRemote {
-		ui.Column(c).Gap(Space8).Children(func() {
-			ui.Text(c, S("settings.kind")).FontSize(12).TextColor(a.pal.Text2)
+		ui.Column().Style(style.Gap(Space8)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("settings.kind")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 			kinds := []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP"}
-			value := kinds[a.form.kind]
-			if a.sourceKindSelect(c.Key("source-kind"), &value, kinds) {
-				a.form.kind = slices.Index(kinds, value)
-				src.Kind = kindOf(a.form.kind)
-			}
+			kindSig := ui.NewSignal(kinds[a.form.kind.Get()])
+			a.sourceKindSelect(kindSig, kinds, func(i int) {
+				a.form.kind.Set(i)
+				src.Kind = kindOf(i)
+			})
 		})
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if src.Kind == core.KindACP {
-		field(S("settings.acpSocket"), &a.form.addr, "/path/to/agent.sock", S("settings.acpSocketHint"))
+		field(S("settings.acpSocket"), a.form.addr, "/path/to/agent.sock", S("settings.acpSocketHint"))
 	} else if src.Kind.ReadOnly() {
-		field(S("settings.historyFolder"), &a.form.addr, "", S("settings.historyFolderHint"))
+		field(S("settings.historyFolder"), a.form.addr, "", S("settings.historyFolderHint"))
 	} else if src.Kind == core.KindHermes {
 		if !managed {
 			if a.settingsSection == settingsRemote {
-				ui.Column(c).Gap(Space8).FillWidth().MaxWidth(fieldWidth).Children(func() {
-					ui.Text(c, S("remote.transport")).FontSize(12).TextColor(a.pal.Text2)
-					a.glassSegmented(c, &a.form.transport, S("remote.transportDirect"), "SSH", "Roost Relay").MinHeight(a.segmentedHeight())
+				ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(S("remote.transport")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+					// TODO(mygo 1.0): .MinHeight(a.segmentedHeight()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					a.glassSegmented(a.form.transport, nil, S("remote.transportDirect"), "SSH", "Roost Relay").Style(style.MinHeight(a.segmentedHeight()))
 				})
 			}
-			switch a.form.transport {
+			switch a.form.transport.Get() {
 			case 1:
-				field(S("remote.sshHost"), &a.form.sshHost, "dev.example.com", "")
-				field(S("remote.sshUser"), &a.form.sshUser, "ubuntu", "")
-				field(S("remote.sshPort"), &a.form.sshPort, "22", "")
-				field(S("remote.sshSocket"), &a.form.sshRemoteAddr, "127.0.0.1:9119", "")
+				field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
+				field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
+				field(S("remote.sshPort"), a.form.sshPort, "22", "")
+				field(S("remote.sshSocket"), a.form.sshRemoteAddr, "127.0.0.1:9119", "")
 			case 2:
-				field(S("remote.relayAddr"), &a.form.addr, "https://relay.example.com:9443", "")
+				field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
 			default:
 				hint := ""
 				if a.settingsSection == settingsRemote {
 					hint = S("remote.addressHint")
 				}
-				field(S("settings.addr"), &a.form.addr, S("settings.addrHint"), hint)
+				field(S("settings.addr"), a.form.addr, S("settings.addrHint"), hint)
 			}
 		} else {
-			ui.Text(c, src.Addr).FontSize(11).TextColor(a.pal.Text3)
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(src.Addr).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
-		a.sectionTitle(c, S("settings.sectionAuth"))
-		field(S("settings.token"), &a.form.token, "", S("settings.tokenHint"))
-		ui.Text(c, S("settings.orAccount")).FontSize(11).TextColor(a.pal.Text3).
-			Padding(0, 0, Space4, 0)
-		field(S("settings.user"), &a.form.user, "", "")
-		ui.Column(c).Gap(Space8).FillWidth().MaxWidth(fieldWidth).Children(func() {
-			ui.Text(c, S("settings.pass")).FontSize(12).TextColor(a.pal.Text2)
-			in := a.textInput(c.Key("source-password"), &a.form.pass).Label(S("settings.pass")).Password().Grow(1).
-				Height(TouchTarget).Padding(0, Space12).Border(1, a.pal.fieldRim()).
-				Background(a.pal.fieldFill()).Radius(RadiusCard)
+		a.sectionTitle(S("settings.sectionAuth"))
+		field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
+		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(S("settings.orAccount")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(0, 0, Space4, 0))
+		field(S("settings.user"), a.form.user, "", "")
+		ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("settings.pass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			// TODO(mygo 1.0): textInput no longer takes a context: give the key to the element it makes with .Key
+			// TODO(mygo 1.0): .Border(a.pal.fieldRim()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(a.pal.fieldFill()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			in := a.textInput(a.form.pass).Password(true).Label(S("settings.pass")).Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
 			if compact {
-				in.MinHeight(TouchTarget)
+				in = in.Style(style.MinHeight(TouchTarget))
 			}
 		})
 		if src.ID != "" {
-			ui.Text(c, S("remote.credentialsHint")).FontSize(11).TextColor(a.pal.Text3)
-			if a.settingsButton(c, S("remote.clearCredentials")).Clicked() {
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("remote.credentialsHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+			// TODO(mygo 1.0): this handler changes a.confirm, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			a.settingsButton(S("remote.clearCredentials")).OnClick(func() {
 				a.confirm = confirmState{open: true, title: S("remote.clearCredentials"), action: S("remote.confirmClear"),
 					body:  view.SourceLabel(*src) + " · " + string(src.ID) + "\n" + S("remote.clearCredentialsHint"),
 					onYes: a.clearSourceCredentials}
-			}
+			})
 		}
 	} else if !managed {
 		if a.settingsSection == settingsRemote {
-			ui.Column(c).Gap(Space8).FillWidth().MaxWidth(fieldWidth).Children(func() {
-				ui.Text(c, S("remote.transport")).FontSize(12).TextColor(a.pal.Text2)
-				a.glassSegmented(c, &a.form.transport, S("remote.transportDirect"), "SSH", "Roost Relay").MinHeight(a.segmentedHeight())
+			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("remote.transport")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+				// TODO(mygo 1.0): .MinHeight(a.segmentedHeight()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				a.glassSegmented(a.form.transport, nil, S("remote.transportDirect"), "SSH", "Roost Relay").Style(style.MinHeight(a.segmentedHeight()))
 			})
-			switch a.form.transport {
+			switch a.form.transport.Get() {
 			case 1:
-				field(S("remote.sshHost"), &a.form.sshHost, "dev.example.com", "")
-				field(S("remote.sshUser"), &a.form.sshUser, "ubuntu", "")
-				field(S("remote.sshPort"), &a.form.sshPort, "22", "")
-				field(S("remote.sshSocket"), &a.form.sshRemoteAddr, "/run/user/1000/herdr.sock", "")
+				field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
+				field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
+				field(S("remote.sshPort"), a.form.sshPort, "22", "")
+				field(S("remote.sshSocket"), a.form.sshRemoteAddr, "/run/user/1000/herdr.sock", "")
 			case 2:
-				field(S("remote.relayAddr"), &a.form.addr, "https://relay.example.com:9443", "")
-				field(S("settings.token"), &a.form.token, "", S("settings.tokenHint"))
+				field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
+				field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
 			default:
-				field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock", "")
+				field(S("settings.addr"), a.form.addr, "/run/user/1000/herdr.sock", "")
 			}
 		} else {
-			field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock", "")
+			field(S("settings.addr"), a.form.addr, "/run/user/1000/herdr.sock", "")
 		}
 	}
 
 	if src.ID != "" {
-		if a.settingsButton(c, S("settings.delete")).Clicked() {
+		a.settingsButton(S("settings.delete")).OnClick(func() {
 			id := src.ID
 			a.confirm = confirmState{
 				open: true, title: S("settings.delete"),
 				body:  view.SourceLabel(*src) + " · " + string(src.ID) + "\n" + S("remote.removeHint"),
 				onYes: func() { a.removeSource(id) },
 			}
-		}
+		})
 	}
 	if a.confirm.open {
-		a.confirmDialog(c)
+		a.confirmDialog()
 	}
 }
 
-func (a *App) sourceActions(c *ui.Context, src *core.Source) {
-	ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-		if a.settingsButton(c, S("settings.test")).Radius(RadiusPill).
-			Disabled(a.form.testing || !a.settings.Get().Enabled(src.ID)).Clicked() {
+func (a *App) sourceActions(src *core.Source) {
+	ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill)).
+			Disabled(a.form.testing || !a.settings.Get().Enabled(src.ID)).OnClick(func() {
 			a.testSource()
-		}
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.form.testing {
-			ui.Spinner(c)
+			ui.Spinner()
 		}
-		ui.Spacer(c)
-		a.settingsPrimaryButton(c, S("settings.save")).Radius(RadiusPill).
-			Disabled(strings.TrimSpace(a.form.name) == "").OnClick(a.saveSource)
+		ui.Spacer()
+		a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill)).
+			Disabled(strings.TrimSpace(a.form.name.Get()) == "").OnClick(a.saveSource)
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.form.testMsg != "" {
 		col := a.pal.Done
 		if a.form.testErr {
 			col = a.pal.Blocked
 		}
-		ui.Text(c, a.form.testMsg).FontSize(12).TextColor(col).Padding(Space8, Space4, 0, Space4)
+		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(a.form.testMsg).Style(style.FontSize(12), style.TextColor(col), style.Padding(Space8, Space4, 0, Space4))
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.form.err != nil {
-		ui.Text(c, a.form.err.Error()).FontSize(12).TextColor(a.pal.Blocked).Padding(Space8, Space4, 0, Space4)
+		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(a.form.err.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked), style.Padding(Space8, Space4, 0, Space4))
 	}
 }
 
-func (a *App) sourceKindSelect(c *ui.Context, value *string, kinds []string) bool {
-	sel := ui.SelectBase(c, value)
-	height := max(a.actionSize(), settingsControlHeight(c))
-	sel.Trigger.Label(S("settings.kind")).MinHeight(height).FillWidth().Padding(0, Space12).
-		Gap(Space8).Radius(RadiusControl).Material(a.pal.controlGlass()).Children(func() {
-		ui.Text(c, *value).FontSize(FontBodySm).TextColor(a.pal.Text).Grow(1).MaxLines(1)
-		ui.Icon(c, icon("chevron-down")).Size(Space12, Space12).TextColor(a.pal.Text2)
+func (a *App) sourceKindSelect(value *ui.Signal[string], kinds []string, onPick func(int)) {
+	c := ui.Current()
+	sel := ui.SelectBase(value)
+	height := max(a.actionSize(), settingsControlHeight())
+	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
+	sel.Trigger.Label(S("settings.kind")).Style(style.MinHeight(height), style.Width(style.Fill), style.Padding(0, Space12), style.Gap(Space8), style.Radius(RadiusControl)).Material(a.pal.controlGlass()).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(value.Get()).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MaxLines(1))
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon("chevron-down")).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text2))
 	})
 	sel.Popup(func(panel ui.Element) {
-		a.popoverSurface(panel.Padding(Space4).Radius(RadiusCard).Clip())
-		_, h := c.Size()
-		ui.Scroll(c).MaxHeight(min(360, h/2)).Children(func() {
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		a.popoverSurface(panel.Style(style.Padding(Space4), style.Radius(RadiusCard), style.Overflow(style.Clip)))
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+		_, h := windowSize(c)
+		// TODO(mygo 1.0): .MaxHeight(min(360, h/2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Style(style.MaxHeight(min(360, h/2))).Children(func() {
 			for _, kind := range kinds {
-				item := sel.Item(kind).Label(kind).MinHeight(height).Padding(0, Space12).Radius(RadiusControl)
-				a.popoverItem(item, item.Highlighted(), kind == *value)
-				item.Children(func() { ui.Text(c, kind).FontSize(FontBodySm).TextColor(a.pal.Text) })
+				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
+				item := sel.Item(kind).Label(kind).Style(style.MinHeight(height), style.Padding(0, Space12), style.Radius(RadiusControl))
+				a.popoverItem(item, false, kind == value.Get())
+				item.Children(func() {
+					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(kind).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text))
+				})
 			}
 		})
 	})
-	return sel.Trigger.Changed()
+	ui.Watch(func() string { return value.Get() }, func(v, _ string) {
+		if i := slices.Index(kinds, v); i >= 0 {
+			onPick(i)
+		}
+	})
 }
 
-func (a *App) confirmDialog(c *ui.Context) {
-	ui.Column(c).Padding(Space12, Space16).Radius(RadiusCard).Gap(Space12).
-		Border(1, a.pal.Stroke).Material(a.pal.controlGlass()).Children(func() {
-		ui.Text(c, a.confirm.title).FontSize(13).Bold().TextColor(a.pal.Text)
-		ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)
-		ui.Row(c).Gap(Space8).Wrap().Children(func() {
-			if a.settingsButton(c, S("settings.cancel")).Clicked() {
+func (a *App) confirmDialog() {
+	// TODO(mygo 1.0): .Border(a.pal.Stroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Padding(Space12, Space16), style.Radius(RadiusCard), style.Gap(Space12), style.BorderWidth(1), style.BorderColor(a.pal.Stroke)).Material(a.pal.controlGlass()).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(a.confirm.title).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(a.confirm.body).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+		ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
+			// TODO(mygo 1.0): this handler changes a.confirm, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			a.settingsButton(S("settings.cancel")).OnClick(func() {
 				a.confirm = confirmState{}
-			}
+			})
 			action := a.confirm.action
 			if action == "" {
 				action = S("settings.delete")
 			}
-			if a.settingsPrimaryButton(c, action).Clicked() {
+			a.settingsPrimaryButton(action).OnClick(func() {
 				fn := a.confirm.onYes
 				a.confirm = confirmState{}
 				if fn != nil {
 					fn()
 				}
-			}
+			})
 		})
 	})
 }
@@ -589,7 +663,7 @@ func (a *App) testSource() {
 	a.form.testing = true
 	a.form.testMsg = ""
 	editing := a.form.editing
-	src := core.Source{ID: editing.ID, Kind: kindOf(a.form.kind), Name: a.form.name, Addr: a.form.addr}
+	src := core.Source{ID: editing.ID, Kind: kindOf(a.form.kind.Get()), Name: a.form.name.Get(), Addr: a.form.addr.Get()}
 	if a.settingsSection == settingsRemote {
 		if err := validateRemoteSource(src); err != nil {
 			a.form.testing = false
@@ -598,7 +672,7 @@ func (a *App) testSource() {
 			return
 		}
 	}
-	token, user, pass := a.form.token, a.form.user, a.form.pass
+	token, user, pass := a.form.token.Get(), a.form.user.Get(), a.form.pass.Get()
 	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 	a.form.testCancel = cancel
 	a.refresh()
@@ -620,8 +694,8 @@ func (a *App) testSource() {
 			}
 			a.form.testing = false
 			a.form.testCancel = nil
-			if a.form.addr != src.Addr || a.form.name != src.Name || kindOf(a.form.kind) != src.Kind ||
-				a.form.token != token || a.form.user != user || a.form.pass != pass {
+			if a.form.addr.Get() != src.Addr || a.form.name.Get() != src.Name || kindOf(a.form.kind.Get()) != src.Kind ||
+				a.form.token.Get() != token || a.form.user.Get() != user || a.form.pass.Get() != pass {
 				a.form.testMsg, a.form.testErr = S("source.testChanged"), true
 				return
 			}
@@ -719,12 +793,12 @@ func (a *App) saveSource() {
 	s := a.settings.Get()
 	src := core.Source{
 		ID:            a.form.editing.ID,
-		Kind:          kindOf(a.form.kind),
-		Name:          strings.TrimSpace(a.form.name),
-		Addr:          strings.TrimSpace(a.form.addr),
-		SSHHost:       strings.TrimSpace(a.form.sshHost),
-		SSHUser:       strings.TrimSpace(a.form.sshUser),
-		SSHRemoteAddr: strings.TrimSpace(a.form.sshRemoteAddr),
+		Kind:          kindOf(a.form.kind.Get()),
+		Name:          strings.TrimSpace(a.form.name.Get()),
+		Addr:          strings.TrimSpace(a.form.addr.Get()),
+		SSHHost:       strings.TrimSpace(a.form.sshHost.Get()),
+		SSHUser:       strings.TrimSpace(a.form.sshUser.Get()),
+		SSHRemoteAddr: strings.TrimSpace(a.form.sshRemoteAddr.Get()),
 	}
 	if src.Kind == core.KindACP && !filepath.IsAbs(src.Addr) {
 		a.form.err = fmt.Errorf("%s", S("settings.acpSocketHint"))
@@ -732,10 +806,10 @@ func (a *App) saveSource() {
 		return
 	}
 
-	if p, err := strconv.Atoi(strings.TrimSpace(a.form.sshPort)); err == nil && p > 0 {
+	if p, err := strconv.Atoi(strings.TrimSpace(a.form.sshPort.Get())); err == nil && p > 0 {
 		src.SSHPort = p
 	}
-	switch a.form.transport {
+	switch a.form.transport.Get() {
 	case 1:
 		src.Transport = "ssh"
 	case 2:
@@ -769,7 +843,7 @@ func (a *App) saveSource() {
 		return
 	}
 	rollback, err := writeSourceCredentials(mygo.Secrets, src.ID, []sourceCredential{
-		{field: "token", value: a.form.token}, {field: "user", value: a.form.user}, {field: "pass", value: a.form.pass},
+		{field: "token", value: a.form.token.Get()}, {field: "user", value: a.form.user.Get()}, {field: "pass", value: a.form.pass.Get()},
 	})
 	if err != nil {
 		a.form.err = err
@@ -785,7 +859,7 @@ func (a *App) saveSource() {
 		return
 	}
 	a.settingsSection = sourceSection(s, src)
-	a.form = settingsForm{}
+	a.form = newSettingsForm()
 	// Already persisted drafts and paused queues before saving.
 	a.replaceConnections()
 	a.refresh()
@@ -816,12 +890,12 @@ func (a *App) removeSource(id core.SourceID) {
 		a.refresh()
 		return
 	}
-	if a.sidebarNav.source == id {
-		a.sidebarNav.source = ""
+	if a.sidebarNav.source.Get() == id {
+		a.sidebarNav.source.Set("")
 	}
 	for i := range a.inventoryFilters {
-		if a.inventoryFilters[i].source == id {
-			a.inventoryFilters[i].source = ""
+		if a.inventoryFilters[i].source.Get() == id {
+			a.inventoryFilters[i].source.Set("")
 		}
 	}
 	for _, field := range []string{"token", "user", "pass"} {
@@ -830,7 +904,7 @@ func (a *App) removeSource(id core.SourceID) {
 			break
 		}
 	}
-	a.form = settingsForm{}
+	a.form = newSettingsForm()
 	a.replaceConnections()
 	a.refresh()
 }

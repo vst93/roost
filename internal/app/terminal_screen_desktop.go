@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
@@ -333,7 +334,7 @@ func terminalPaletteForInput(p Palette, typing bool) *terminal.Theme {
 	theme.Background, theme.Foreground = p.Panel, p.Text
 	theme.Cursor, theme.CursorText = p.Accent, p.Bg
 	if typing {
-		theme.Cursor, theme.CursorText = ui.Hex("#000000"), ui.Hex("#ffffff")
+		theme.Cursor, theme.CursorText = mygostyle.Hex("#000000"), mygostyle.Hex("#ffffff")
 	}
 	theme.Selection, theme.SelectionText = p.Selected, p.Text
 	return theme
@@ -652,10 +653,15 @@ func (s *terminalScreen) paddingMatches(x, y float32) bool {
 
 func (s *terminalScreen) resumeKeyboard() { s.conn.paused.Store(false) }
 
-func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
-	if !s.resizeRetryAt.IsZero() && !c.WindowHidden() {
+func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.WindowHidden() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
+	if !s.resizeRetryAt.IsZero() && !c.WindowHidden().Get() {
 		if remaining := s.resizeRetryAt.Sub(c.Now()); remaining > 0 {
-			c.After(remaining)
+			c.After(remaining, func() {
+				s.resizeRetryAt = time.Time{}
+				go s.conn.retryResize()
+			})
 		} else {
 			s.resizeRetryAt = time.Time{}
 			go s.conn.retryResize()
@@ -702,16 +708,19 @@ func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorSty
 		}
 		s.last, s.cols, s.rows = t.screen, cols, rows
 	}
-	grid := terminal.View(c.Key("terminal-grid"), s.view).Grow(1).FillWidth().MinHeight(0).
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+	grid := terminal.View(s.view).Key("terminal-grid").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).
 		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true)
 	if t.focusGrid {
 		grid.Focus()
 		t.focusGrid = false
 	}
 	// Clicking inside the terminal grid gives it keyboard focus naturally.
-	if grid.Clicked() && !grid.Focused() {
-		grid.Focus()
-	}
+	grid.OnClick(func() {
+		if !grid.Focused() {
+			grid.Focus()
+		}
+	})
 	focused := grid.Focused()
 	if !s.live.Load() {
 		if cursor := ready && focused; cursor != s.cursor || !s.initialized {

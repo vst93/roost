@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
@@ -22,14 +23,14 @@ import (
 //
 // Each bar is narrow: the message's first line, cut, with the whole text in the
 // tooltip. A queue is a reminder of what is coming, not a second transcript.
-func (a *App) composerQueue(c *ui.Context, k core.SessionKey) {
+func (a *App) composerQueue(k core.SessionKey) {
 	queue := a.queuedOf(k)
 	if len(queue) == 0 {
 		return
 	}
-	ui.Column(c).Key("composer-queue").Gap(Space4).Children(func() {
+	ui.Column().Key("composer-queue").Style(s.Gap(Space4)).Children(func() {
 		for i, msg := range queue {
-			a.composerQueueBar(c, k, msg, i, len(queue))
+			a.composerQueueBar(k, msg, i, len(queue))
 		}
 	})
 }
@@ -39,47 +40,51 @@ func (a *App) composerQueue(c *ui.Context, k core.SessionKey) {
 // It lifts and brightens under the pointer, and it can be taken back: a message that
 // has not been sent is a message a person may change their mind about, and the only
 // way to change it before it goes is to take it out.
-func (a *App) composerQueueBar(c *ui.Context, k core.SessionKey, msg queuedMessage, index, total int) {
+func (a *App) composerQueueBar(k core.SessionKey, msg queuedMessage, index, total int) {
 	label := S("queue.waiting")
 	// The bar is a group, not a button: it holds two controls, and a button inside a
 	// button is one thing a pointer cannot press and assistive technology cannot
 	// describe. What the bar says is its own accessible name; what a person does with
 	// it is on the controls at its end.
-	bar := ui.Row(c).Key(fmt.Sprintf("queue-%d", index)).FillWidth().Height(26).
-		Padding(0, Space8).Gap(Space8).AlignItems(ui.Center).Radius(RadiusControl).
+	bar := ui.Row().Key(fmt.Sprintf("queue-%d", index)).Style(s.Width(s.Fill), s.Height(26), s.Padding(0, Space8), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl)).
 		Material(a.pal.queueGlass()).Role(ui.RoleGroup).
 		Label(label + ": " + msg.text).Tooltip(barTip(msg.text) + "\n\n" + label)
-	if bar.Hovered() {
-		bar.Material(a.pal.queueGlassHover())
-	}
+	hovered := ui.NewSignal(false)
+	bar.OnHover(hovered.Set)
+	bar.MaterialFunc(func() ui.Material {
+		if hovered.Get() {
+			return a.pal.queueGlassHover()
+		}
+		return a.pal.queueGlass()
+	})
 	bar.Children(func() {
 		// A short rule on the left says "not yet": it is the same accent the
 		// transcript uses for the live edge, at the size of a mark.
-		ui.Box(c).Width(2).Height(12).Radius(RadiusPill).
-			Background(a.pal.AccentText.Alpha(.55)).Shrink(0)
-		ui.Text(c, firstLine(msg.text)).FontSize(FontLabel).TextColor(a.pal.Text2).
-			MaxLines(1).Shrink(1).MinWidth(0)
-		ui.Spacer(c)
+		// TODO(mygo 1.0): .Background(a.pal.AccentText.Alpha(.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(2), s.Height(12), s.Radius(RadiusPill), s.Background(a.pal.AccentText.Alpha(.55)), s.NoShrink(true))
+		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(firstLine(msg.text)).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text2), s.MaxLines(1), s.Shrink(1), s.MinWidth(0))
+		ui.Spacer()
 		// The age is the one thing that says this is still waiting rather than
 		// arriving: a bar that never changed would look like a message stuck at the
 		// top of a conversation.
-		ui.Text(c, view.Ago(msg.at, time.Now())).FontSize(11).TextColor(a.pal.Text3).
-			MaxLines(1).Shrink(0)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(view.Ago(msg.at, time.Now())).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.NoShrink(true))
 		// Sending it now is the person overriding this window's judgement about
 		// when the runtime is ready. They may know something it does not — that the
 		// agent takes prompts mid-turn, that the turn is already finishing — and a
 		// queue nobody can push is a queue that thinks it knows better.
-		now := bareIconSquare(c, "send", S("queue.sendNow"), 20)
+		now := bareIconSquare("send", S("queue.sendNow"), 20)
 		now.Tooltip(S("queue.sendNowHint"))
 		now.Disabled(a.draining[k])
-		if now.Clicked() {
+		now.OnClick(func() {
 			a.sendQueuedNow(k, index)
-		}
-		take := bareIconSquare(c, "close", S("queue.take"), 20)
+		})
+		take := bareIconSquare("close", S("queue.take"), 20)
 		take.Tooltip(S("queue.take"))
-		if take.Clicked() {
+		take.OnClick(func() {
 			a.takeQueuedMessage(k, index)
-		}
+		})
 	})
 }
 
@@ -98,10 +103,10 @@ func (a *App) takeQueuedMessage(k core.SessionKey, index int) {
 	// The editor takes it back, above whatever is already typed: the person may have
 	// started the next message while this one waited.
 	if a.hasSel && a.selected == k {
-		if a.composer == "" {
-			a.composer = text
+		if a.composer.Get() == "" {
+			a.composer.Set(text)
 		} else {
-			a.composer = text + "\n\n" + a.composer
+			a.composer.Set(text + "\n\n" + a.composer.Get())
 		}
 		a.saveDraft()
 	}

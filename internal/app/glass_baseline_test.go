@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // The frozen glass baseline, as a test.
@@ -57,7 +57,7 @@ func TestGlassBaselineMaterials(t *testing.T) {
 func TestGlassBaselineOneCanvas(t *testing.T) {
 	for _, pal := range []Palette{Dark(), Light()} {
 		if got := pal.conversationCanvas(); pal.isLight() {
-			if got != ui.Hex("#e9edf3") {
+			if got != s.Hex("#e9edf3") {
 				t.Errorf("light canvas = %v, want the cool #e9edf3", got)
 			}
 		} else if got != pal.Panel {
@@ -73,7 +73,7 @@ func TestGlassBaselineSidebarLens(t *testing.T) {
 	for _, pal := range []Palette{Dark(), Light()} {
 		top, bottom := pal.lensTint()
 		if pal.isLight() {
-			if top != ui.RGBA(0, 0, 0, .05) || bottom != ui.RGBA(0, 0, 0, .03) {
+			if top != s.RGBA(0, 0, 0, .05) || bottom != s.RGBA(0, 0, 0, .03) {
 				t.Errorf("light lens = %v → %v, want black@.05 → black@.03", top, bottom)
 			}
 			// The panel is a step darker than the chat canvas, never lighter:
@@ -90,7 +90,7 @@ func TestGlassBaselineSidebarLens(t *testing.T) {
 }
 
 // colorLuma is the perceived brightness of a palette colour, 0 to 255.
-func colorLuma(c ui.Color) int {
+func colorLuma(c s.Color) int {
 	return int(c.R)*299/1000 + int(c.G)*587/1000 + int(c.B)*114/1000
 }
 

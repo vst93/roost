@@ -1,11 +1,11 @@
 package app
 
 import (
+	style "github.com/egoist/mygo/style"
 	"context"
 	"fmt"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
@@ -85,14 +85,15 @@ func (a *App) closeSession(s core.Session) {
 // It is a real button with a real hit area rather than a mark that happens to be
 // clickable: a control a person only finds by accident has to be one they can also
 // reach from the keyboard, and a row's trailing marks are not that.
-func (a *App) closeButton(c *ui.Context, s core.Session) {
+func (a *App) closeButton(s core.Session) {
 	if !a.closable(s) {
 		return
 	}
 	label := S("pane.close")
-	b := bareIconSquare(c, "close", label, 20).Disabled(a.closingSession)
+	b := bareIconSquare("close", label, 20).Disabled(a.closingSession)
+	b.Style(style.Invisible(true), style.GroupHover(style.Invisible(false)), style.FocusWithin(style.Invisible(false)))
 	b.Tooltip(label)
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.closeSession(s)
-	}
+	})
 }

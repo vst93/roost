@@ -32,11 +32,11 @@ func TestMotionIsColourOnlyForThingsInTheFlow(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		// Build the view so c has the frame's preferences, then make the two
 		// transitions the interface makes.
-		a.View(c)
-		hover := colourTransition(c)
+		a.View()
+		hover := colourTransition()
 		if !hover.Colors {
 			t.Error("colourTransition does not animate colours")
 		}

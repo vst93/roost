@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/core"
@@ -21,7 +22,7 @@ import (
 // What stays is what a row needs to be a row here: it is still clickable, still
 // shows the selected and hovered states, and still carries a status mark. Those are
 // not fields of the layout; they are how the list behaves.
-func (a *App) herdrRow(c *ui.Context, s core.Session, row view.Row, sel bool) {
+func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
 	lines := herdrtui.SidebarRows(s)
 	// The row is always named. herdr's layouts describe a row; they do not name
 	// it, because in herdr the thing being listed is a workspace or an agent and
@@ -29,9 +30,10 @@ func (a *App) herdrRow(c *ui.Context, s core.Session, row view.Row, sel bool) {
 	// workspace share every field the spaces layout has — without the title they
 	// would be four identical lines. The title is what herdr's own tab row shows
 	// for the same pane.
-	title := ui.Text(c, row.Title).FontSize(FontBodySm).FixedLineHeight(18).TextColor(a.pal.Text).MaxLines(1)
+	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	title := ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1))
 	if sel || row.Unread > 0 {
-		title.Bold()
+		title.Style(style.FontWeight(style.Bold))
 	}
 	// A layout that already names the pane is not named twice.
 	lines = dropTitleLine(lines, row.Title)
@@ -45,15 +47,15 @@ func (a *App) herdrRow(c *ui.Context, s core.Session, row view.Row, sel bool) {
 	if len(lines) == 0 {
 		return
 	}
-	ui.Row(c).Gap(Space4).AlignItems(ui.Center).MaxLines(1).Children(func() {
+	ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.MaxLines(1)).Children(func() {
 		// The state is the first thing on the second line: it is this window's
 		// answer to "does this need me", and a row whose config fills the line
 		// should still say so.
-		a.statusMark(c, row.Status, row.Pending)
-		a.herdrMarks(c, s, row)
+		a.statusMark(row.Status, row.Pending)
+		a.herdrMarks(s, row)
 		for _, fields := range lines {
 			for _, field := range fields {
-				a.herdrField(c, field, s.Status, false, sel)
+				a.herdrField(field, s.Status, false, sel)
 			}
 		}
 	})
@@ -82,14 +84,15 @@ func dropTitleLine(lines [][]herdrtui.SidebarField, title string) [][]herdrtui.S
 // own UI too, and a row that read "working workspace tab" would be the token list
 // rather than the row. Everything else is a word, in the ink and weight the config
 // asked for.
-func (a *App) herdrField(c *ui.Context, field herdrtui.SidebarField, status core.Status, first, sel bool) {
+func (a *App) herdrField(field herdrtui.SidebarField, status core.Status, first, sel bool) {
 	ink := a.pal.Text2
 	switch field.Kind {
 	case "workspace", "tab":
 		ink = a.pal.Text
 	case "state_icon":
 		// The mark has no text: its colour is the whole of it.
-		ui.Box(c).Size(6, 6).Radius(RadiusPill).Background(a.stateInk(string(status))).Shrink(0)
+		// TODO(mygo 1.0): .Background(a.stateInk(string(status))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(RadiusPill), style.Background(a.stateInk(string(status))), style.NoShrink(true))
 		return
 	case "state_text":
 		ink = a.stateInk(field.Text)
@@ -99,12 +102,13 @@ func (a *App) herdrField(c *ui.Context, field herdrtui.SidebarField, status core
 			ink = parsed
 		}
 	}
-	text := ui.Text(c, field.Text).FontSize(FontLabel).TextColor(ink).MaxLines(1).Shrink(1).MinWidth(0)
+	// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	text := ui.Text(field.Text).Style(style.FontSize(FontLabel), style.TextColor(ink), style.MaxLines(1), style.Shrink(1), style.MinWidth(0))
 	if field.Bold || first && sel {
-		text.Bold()
+		text.Style(style.FontWeight(style.Bold))
 	}
 	if field.Dim {
-		text.TextColor(ink.Alpha(.7))
+		text.Style(style.TextColor(ink.Alpha(.7)))
 	}
 	if field.Kind == "terminal_title" || field.Kind == "terminal_title_stripped" {
 		// The title is what the program in the pane said; the whole of it is
@@ -114,9 +118,10 @@ func (a *App) herdrField(c *ui.Context, field herdrtui.SidebarField, status core
 }
 
 // herdrMarks are the row's own facts, drawn after the configured fields.
-func (a *App) herdrMarks(c *ui.Context, s core.Session, row view.Row) {
+func (a *App) herdrMarks(s core.Session, row view.Row) {
 	mark := func(name, label string) {
-		ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3).Shrink(0).
+		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(icon(name)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true)).
 			Label(label).Tooltip(label)
 	}
 	if row.Draft {
@@ -129,15 +134,16 @@ func (a *App) herdrMarks(c *ui.Context, s core.Session, row view.Row) {
 		mark("lock", S("settings.readonly"))
 	}
 	if row.Unread > 0 {
-		ui.Text(c, fmt.Sprint(row.Unread)).FontSize(FontLabel).FixedLineHeight(14).Bold().
-			TextColor(a.pal.Bg).Background(a.pal.Text).Padding(0, Space4).Radius(RadiusPill).
+		// TODO(mygo 1.0): .TextColor(a.pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(fmt.Sprint(row.Unread)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.FontWeight(style.Bold), style.TextColor(a.pal.Bg), style.Background(a.pal.Text), style.Padding(0, Space4), style.Radius(RadiusPill)).
 			Tooltip(S("sidebar.unread"))
 	}
 }
 
 // stateInk is the colour of a state: the same three colours the rest of the window
 // uses for the same three states, so a mark means one thing everywhere.
-func (a *App) stateInk(state string) ui.Color {
+func (a *App) stateInk(state string) style.Color {
 	switch state {
 	case "working":
 		return a.pal.Working
@@ -150,12 +156,12 @@ func (a *App) stateInk(state string) ui.Color {
 }
 
 // parseHexColor reads the `#rgb` or `#rrggbb` a herdr config writes for a token.
-func parseHexColor(value string) (ui.Color, bool) {
+func parseHexColor(value string) (style.Color, bool) {
 	if len(value) != 4 && len(value) != 7 {
-		return ui.Transparent, false
+		return style.Transparent, false
 	}
 	if value[0] != '#' {
-		return ui.Transparent, false
+		return style.Transparent, false
 	}
 	digit := func(b byte) (uint8, bool) {
 		switch {
@@ -173,20 +179,20 @@ func parseHexColor(value string) (ui.Color, bool) {
 		for i := 0; i < 3; i++ {
 			d, ok := digit(value[i+1])
 			if !ok {
-				return ui.Transparent, false
+				return style.Transparent, false
 			}
 			rgb[i] = d * 17
 		}
-		return ui.RGBA(rgb[0], rgb[1], rgb[2], 1), true
+		return style.RGBA(rgb[0], rgb[1], rgb[2], 1), true
 	}
 	var rgb [3]uint8
 	for i := 0; i < 3; i++ {
 		hi, ok1 := digit(value[1+i*2])
 		lo, ok2 := digit(value[2+i*2])
 		if !ok1 || !ok2 {
-			return ui.Transparent, false
+			return style.Transparent, false
 		}
 		rgb[i] = hi*16 + lo
 	}
-	return ui.RGBA(rgb[0], rgb[1], rgb[2], 1), true
+	return style.RGBA(rgb[0], rgb[1], rgb[2], 1), true
 }

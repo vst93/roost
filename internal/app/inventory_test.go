@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/client"
@@ -152,7 +153,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	tt.Type("unfinished reply")
 	tt.Frame()
 	a.following, a.list.FollowEnd = false, false
-	a.list.ScrollTo(5, ui.Start)
+	a.list.ScrollTo(5, s.Start)
 	tt.Frame()
 	before, _ := a.list.Visible()
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyT)

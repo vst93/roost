@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
@@ -56,12 +57,14 @@ func TestContextRingUsesProgressAndSeverityInk(t *testing.T) {
 		lastPixels := 0
 		for _, tc := range []struct {
 			fraction float64
-			ink      ui.Color
+			ink      style.Color
 		}{{.3, pal.AccentText}, {.75, pal.Working}, {.95, pal.Blocked}} {
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(pal.Theme(!pal.isLight()))
-				c.Root().Background(pal.conversationCanvas())
-				a.contextRing(c, tc.fraction, true)
+				// TODO(mygo 1.0): .Background(pal.conversationCanvas()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(style.Background(pal.conversationCanvas()))
+				a.contextRing(tc.fraction, true)
 			}, 32, 32)
 			img := tt.Image()
 			pixels := 0
@@ -86,10 +89,12 @@ func TestUserBubbleGrowsToNinetyPercentOfReadingColumn(t *testing.T) {
 		a := newTestNoSource(t)
 		for _, text := range []string{"Hi", strings.Repeat("A wide user message needs space to breathe. ", 20)} {
 			e := core.Event{Kind: core.EventMessage, Role: core.RoleUser, Text: text}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.theme)
-				c.Root().Background(a.pal.Panel)
-				a.eventRow(c, e, core.Event{}, float32(width))
+				// TODO(mygo 1.0): .Background(a.pal.Panel) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(style.Background(a.pal.Panel))
+				a.eventRow(e, core.Event{}, float32(width))
 			}, width, 820)
 			tt.Frame()
 			img := tt.Image()

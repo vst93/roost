@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
@@ -29,35 +30,44 @@ func (a *App) historyReader(k core.SessionKey) adapter.SavedSessionReader {
 	return nil
 }
 
-func (a *App) historyResumeView(c *ui.Context, reader adapter.SavedSessionReader, k core.SessionKey) {
+func (a *App) historyResumeView(reader adapter.SavedSessionReader, k core.SessionKey) {
 	state := a.historyResume
 	label := S("history.continue")
 	if state.pending && state.key == k {
 		label = S("history.opening")
 	}
-	ui.Column(c).Gap(Space4).FillWidth().AlignItems(ui.End).Children(func() {
-		button := ui.ButtonBase(c.Key("continue-saved-chat")).Label(label).Tooltip(S("history.continueHint")).
-			Height(a.actionSize()).Padding(0, Space12).Gap(Space8).Center().Radius(RadiusPill).
+	ui.Column().Style(style.Gap(Space4), style.Width(style.Fill), style.Align(style.End)).Children(func() {
+		// TODO(mygo 1.0): .Height(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		button := ui.ButtonBase().Key("continue-saved-chat").Label(label).Tooltip(S("history.continueHint")).
+			Style(style.Height(a.actionSize()), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.Justify(style.Center), style.Radius(RadiusPill)).
 			Disabled(state.pending).FocusRing(true)
 		surface := a.pal.chrome()
+		hovered, pressed := surface, surface
+		hovered.tint = a.pal.Selected.Alpha(.55)
+		pressed.tint = a.pal.Selected.Alpha(.55)
 		ink := a.pal.Text2
-		if !state.pending && (button.Hovered() || button.Pressed()) {
-			surface.tint = a.pal.Selected.Alpha(.55)
-			ink = a.pal.AccentText
+		if !state.pending {
+			button = withGlassMaterial(button, surface, hovered, pressed)
+		} else {
+			button.Material(surface)
 		}
-		button.Material(surface).Children(func() {
-			ui.Icon(c, icon("arrow-right")).Size(14, 14).TextColor(ink)
-			ui.Text(c, label).FontSize(FontBodySm).TextColor(ink).MaxLines(1)
+		button.Children(func() {
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(icon("arrow-right")).Style(style.Width(14), style.Height(14), style.TextColor(ink))
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(label).Style(style.FontSize(FontBodySm), style.TextColor(ink), style.MaxLines(1))
 		})
-		if button.Clicked() {
+		button.OnClick(func() {
 			a.resumeHistory(reader, k)
-		}
+		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state.key == k && state.message != "" {
 			ink := a.pal.Text2
 			if state.failed {
 				ink = a.pal.Blocked
 			}
-			ui.Text(c, S(state.message)).FontSize(12).TextColor(ink).Wrap().MinWidth(0)
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S(state.message)).Style(style.FontSize(12), style.TextColor(ink), style.MinWidth(0))
 		}
 	})
 }

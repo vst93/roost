@@ -75,7 +75,7 @@ func (a *App) HandleURL(raw string) bool {
 		a.restoreWindow()
 		a.openPalette()
 		if q != "" {
-			a.palette.query = q
+			a.palette.query.Set(q)
 			a.searchAll(q)
 		}
 		return true

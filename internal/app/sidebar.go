@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/client"
@@ -16,12 +17,12 @@ import (
 // Sidebar navigation is local to this window. Filtering never changes the
 // selected conversation or sends anything to a source.
 type sidebarState struct {
-	source         core.SourceID
+	source         *ui.Signal[core.SourceID]
 	query          string
 	filter         int
-	drafts         bool
-	pinned         bool
-	panel          bool
+	drafts         *ui.Signal[bool]
+	pinned         *ui.Signal[bool]
+	panel          *ui.Signal[bool]
 	sort           int
 	location       int
 	paneType       int
@@ -44,16 +45,16 @@ func sidebarPreferenceKey(kind inventoryKind) string {
 
 func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
 	return store.SidebarPreferences{
-		Source: n.source, Query: n.query, Filter: n.filter, Drafts: n.drafts,
-		Pinned: n.pinned, Sort: n.sort, Location: n.location,
+		Source: n.source.Get(), Query: n.query, Filter: n.filter, Drafts: n.drafts.Get(),
+		Pinned: n.pinned.Get(), Sort: n.sort, Location: n.location,
 		PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin,
 	}
 }
 
 func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
 	return sidebarState{
-		source: p.Source, query: p.Query, filter: p.Filter, drafts: p.Drafts,
-		pinned: p.Pinned, sort: p.Sort, location: p.Location,
+		source: ui.NewSignal(p.Source), query: p.Query, filter: p.Filter, drafts: ui.NewSignal(p.Drafts),
+		pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location,
 		paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin,
 	}
 }
@@ -191,23 +192,24 @@ func (a *App) nextNeeds() {
 	}
 	for i, item := range a.sidebarItems() {
 		if !item.header && item.row.Session.Key() == next {
-			a.sidebarList.ScrollTo(i, ui.Start)
+			a.sidebarList.ScrollTo(i, style.Start)
 			break
 		}
 	}
 	a.refresh()
 }
 
-func (a *App) sidebarControls(c *ui.Context) {
+func (a *App) sidebarControls() {
 	a.resolveWorkspaceSource()
 	conns := a.locationConnections()
 	status := a.sidebarFilterStatus()
 	active := a.sidebarFiltersActive()
-	ui.Row(c).Padding(Space8, Space16, Space12, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(style.Padding(Space8, Space16, Space12, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 		// The heading names what this inventory holds. "Conversations", "Panes"
 		// and "History" are three different things; using one word for all three
 		// made the switch look like a filter rather than a change of subject.
-		ui.Text(c, a.inventoryTitle()).FontSize(15).Bold().TextColor(a.pal.Text).MaxLines(1)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(a.inventoryTitle()).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.MaxLines(1))
 		// The count is a view state, not news, so it lives in the heading and
 		// takes no line of its own. It appears only when something is narrowed:
 		// "matched / total" describes the list against what the sources hold.
@@ -231,29 +233,31 @@ func (a *App) sidebarControls(c *ui.Context) {
 			countLabel = fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
 		}
 		matchedInk, totalInk := a.headingCountInks()
-		ui.Row(c).Gap(Space4).AlignItems(ui.Center).Role(ui.RoleText).Label(countLabel).
+		ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).Role(ui.RoleText).Label(countLabel).
 			Children(func() {
-				ui.Text(c, matchedText).FontSize(FontLabel).
-					TextColor(matchedInk).MaxLines(1).AccessHidden(true)
-				ui.Text(c, totalText).FontSize(FontLabel).
-					TextColor(totalInk).MaxLines(1).AccessHidden(true)
+				// TODO(mygo 1.0): .TextColor(matchedInk) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(matchedText).Style(style.FontSize(FontLabel), style.TextColor(matchedInk), style.MaxLines(1)).AccessHidden(true)
+				// TODO(mygo 1.0): .TextColor(totalInk) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(totalText).Style(style.FontSize(FontLabel), style.TextColor(totalInk), style.MaxLines(1)).AccessHidden(true)
 			})
-		ui.Spacer(c)
-		a.sourceScope(c, conns)
-		trigger := bareIconSquare(c, "filter", S("sidebar.filtersLabel"), a.actionSize()).
-			Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
+		ui.Spacer()
+		a.sourceScope(conns)
+		trigger := bareIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).
+			Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel.Get())
 		// Nothing is drawn on the trigger when conditions are set. The heading
 		// already says what they did ("1 / 6"), which is the stronger statement;
 		// a dot counting the conditions would be the same fact in a weaker form,
 		// and that is what the banner under the heading was before it went.
 		if a.sidebarNav.refocusFilters {
+			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 			trigger.Focus()
 			a.sidebarNav.refocusFilters = false
 		}
-		if trigger.Clicked() {
-			a.sidebarNav.panel = !a.sidebarNav.panel
-		}
-		a.sidebarFilterPanel(c, trigger)
+		// TODO(mygo 1.0): this handler changes a.sidebarNav.panel.Get(), which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		trigger.OnClick(func() {
+			a.sidebarNav.panel.Set(!a.sidebarNav.panel.Peek())
+		})
+		a.sidebarFilterPanel(trigger)
 	})
 }
 
@@ -261,42 +265,59 @@ func (a *App) sidebarControls(c *ui.Context) {
 // shows and what the conditions hide are not the same information, so they are
 // not the same ink; naming the pair here keeps the view from drifting into two
 // unrelated colours.
-func (a *App) headingCountInks() (matched, total ui.Color) {
+func (a *App) headingCountInks() (matched, total style.Color) {
 	return a.pal.Text2, a.pal.Text3
 }
 
 // sourceScope is the only range entry. A single source is a static label: a
 // dropdown that cannot change anything is noise, and each row already says
 // which source it belongs to.
-func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
+func (a *App) sourceScope(conns []*client.Conn) {
+	c := ui.Current()
 	if len(conns) <= 1 {
 		if len(conns) == 1 {
-			ui.Text(c, view.SourceLabel(conns[0].Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
+			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(view.SourceLabel(conns[0].Source)).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.MaxLines(1))
 		}
 		return
 	}
-	sel := ui.SelectBase(c, &a.sidebarNav.source)
+	// TODO(mygo 1.0): ui.SelectBase takes a signal in 1.0, not a pointer: keep a.sidebarNav.source.Get() in a *ui.Signal and pass it
+	sel := ui.SelectBase(a.sidebarNav.source)
 	label := S("sidebar.allSources")
-	if a.sidebarNav.source != "" {
-		label = a.sourceName(a.sidebarNav.source)
+	if a.sidebarNav.source.Get() != "" {
+		label = a.sourceName(a.sidebarNav.source.Get())
 	}
-	sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(0, Space8).Radius(RadiusPill).
-		Shrink(1).MinWidth(0).
-		MinHeight(a.actionSize()).
+	// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	sel.Trigger.Label(S("sidebar.sourceFilter")).Style(style.Padding(0, Space8), style.Radius(RadiusPill), style.NoShrink(true), style.MinWidth(0), style.MinHeight(a.actionSize())).
 		Children(func() {
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
-				ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
+			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(label).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
+				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3))
 			})
 		})
 	sel.Popup(func(panel ui.Element) {
-		a.popoverSurface(panel.Padding(Space4).Radius(RadiusControl).Clip())
-		_, height := c.Size()
-		ui.Scroll(c.Key("source-filter-options")).MaxHeight(min(float32(360), height/2)).Children(func() {
+		panel.Style(style.Padding(Space4), style.Radius(RadiusControl), style.Overflow(style.Clip))
+		a.popoverSurface(panel)
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+		_, height := windowSize(c)
+		// TODO(mygo 1.0): .MaxHeight(min(float32(360), height/2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Key("source-filter-options").Style(style.MaxHeight(min(float32(360), height/2))).Children(func() {
 			option := func(id core.SourceID, name string) {
-				item := sel.Item(id).Label(name).Padding(Space8, Space12).Radius(RadiusControl).MinHeight(a.tapMin())
-				a.popoverItem(item, item.Highlighted(), false)
-				item.Children(func() { ui.Text(c, name).FontSize(12).TextColor(a.pal.Text).MaxLines(1) })
+				// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+				item := sel.Item(id).Label(name).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))
+				a.popoverItem(item, false, false)
+				item.Children(func() {
+					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(name).Style(style.FontSize(12), style.TextColor(a.pal.Text), style.MaxLines(1))
+				})
 			}
 			if a.inventory != inventoryHerdr {
 				option("", S("sidebar.allSources"))
@@ -309,7 +330,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 						continue
 					}
 					if !heading {
-						a.label(c, section.title(), a.pal.Text3).Padding(Space8, Space12)
+						a.label(section.title(), a.pal.Text3).Style(style.Padding(Space8, Space12))
 						heading = true
 					}
 					option(conn.Source.ID, view.SourceLabel(conn.Source))
@@ -317,10 +338,10 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 			}
 		})
 	})
-	if sel.Trigger.Changed() {
-		a.sidebarList.ScrollTo(0, ui.Start)
+	ui.Watch(func() core.SourceID { return a.sidebarNav.source.Get() }, func(v, _ core.SourceID) {
+		a.sidebarList.ScrollTo(0, style.Start)
 		a.saveSidebarPreferences(true)
-	}
+	})
 }
 
 // The popover edits the live list. Escape, the close button and outside clicks
@@ -331,9 +352,11 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 // condition the inventory does not filter on, and a facet cannot be drawn
 // against the wrong field: the surface names each facet, and the value is looked
 // up from the facet rather than passed in positionally.
-func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
-	w, h := c.Size()
-	if wide(c) {
+func (a *App) sidebarFilterPanel(trigger ui.Element) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	w, h := windowSize(c)
+	if wide() {
 		w = a.sidebarWidth
 	}
 	n := &a.sidebarNav
@@ -349,12 +372,12 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 	// The header, its caption and the pinned bottom bar are not in the scroll,
 	// so the list gets what is left of that room after them.
 	controls := min(h*.74, max(120, room-140))
-	panel := ui.PopoverBase(c, trigger, &n.panel, func(panel ui.Element) {
-		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
-			Width(w - 2*Space16).MarginTop(Space4).Radius(RadiusPanel).Clip())
-		ui.Column(c).Children(func() {
-			ui.Column(c).Gap(Space4).Padding(Space12, Space12, Space8, Space12).Children(func() {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+	ui.PopoverBase(trigger, n.panel, func(panel ui.Element) {
+		panel.Style(style.Width(w-2*Space16), style.Margin(Space4, 0, 0, 0), style.Radius(RadiusPanel), style.Overflow(style.Clip))
+		a.popoverSurface(panel)
+		ui.Column().Children(func() {
+			ui.Column().Style(style.Gap(Space4), style.Padding(Space12, Space12, Space8, Space12)).Children(func() {
+				ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 					// The title says what the panel holds. A live list has no order
 					// to set — its order is the runtime's, changed by dragging — so
 					// for herdr the panel is conditions and shapes only, and its
@@ -363,10 +386,12 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 					if kind == inventoryHerdr {
 						title = S("sidebar.filtersAndGrouping")
 					}
-					ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if b := bareIconSquare(c, "close", S("action.dismiss"), a.actionSize()); b.Clicked() {
-						n.panel, n.refocusFilters = false, true
-					}
+					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
+					bareIconSquare("close", S("action.dismiss"), a.actionSize()).OnClick(func() {
+						n.panel.Set(false)
+						n.refocusFilters = true
+					})
 				})
 				// What this list is, on one line under the title. The same three
 				// controls mean different things in the three inventories, and
@@ -374,66 +399,75 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 				// the result count. It is a caption, not a paragraph: the panel
 				// is a control surface, and three lines of explanation pushed
 				// the last control below the fold.
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if surface.note != "" {
 					note := S(surface.note)
-					ui.Text(c, note).FontSize(11).TextColor(a.pal.Text3).SingleLine().
-						Ellipsis("…").Tooltip(note)
+					// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(note).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.SingleLine(true), style.Ellipsis("…")).Tooltip(note)
 				}
 			})
 			// Only the conditions scroll. The tools entry and Reset stay pinned
 			// to the bottom, so a panel with more facets than room can never put
 			// the way out below the fold — which is what a short window did.
-			ui.Scroll(c.Key("sidebar-filter-controls")).MaxHeight(controls).Children(func() {
-				ui.Column(c).Gap(Space8).Padding(0, Space12, Space12, Space12).Children(func() {
+			// TODO(mygo 1.0): .MaxHeight(controls) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.ScrollView().Key("sidebar-filter-controls").Style(style.MaxHeight(controls)).Children(func() {
+				ui.Column().Style(style.Gap(Space8), style.Padding(0, Space12, Space12, Space12)).Children(func() {
 					// No search field here. The sidebar has one of its own, in the row
 					// above this panel's trigger, and a second field filtering the same
 					// list was two answers to one question — with the worse one inside a
 					// popup that has to be opened first.
+					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for _, section := range surface.sections {
 						if section.facet != nil {
 							if value := a.facetValue(kind, section.facet.label); value != nil {
-								a.sidebarFacet(c, *section.facet, value)
+								a.sidebarFacet(*section.facet, value)
 							}
 							continue
 						}
 						if len(section.toggles) == 0 {
 							continue
 						}
-						ui.Row(c).Gap(Space8).Radius(RadiusCard).Material(a.pal.controlGlass()).
-							Padding(Space4, Space8).Children(func() {
-							for _, toggle := range section.toggles {
-								if ui.Checkbox(c.Key("filter-"+toggle.key), toggle.flag, S(toggle.key)).Grow(1).
-									FontSize(12).MinHeight(a.actionSize()).Changed() {
-									a.sidebarList.ScrollTo(0, ui.Start)
+						ui.Row().Style(style.Gap(Space8), style.Radius(RadiusCard), style.Padding(Space4, Space8)).Material(a.pal.controlGlass()).
+							Children(func() {
+								for _, toggle := range section.toggles {
+									// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+									// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+									ui.Checkbox(toggle.flag, S(toggle.key)).Key("filter-"+toggle.key).Style(style.Grow(1), style.FontSize(12), style.MinHeight(a.actionSize()))
+									ui.Watch(func() bool { return toggle.flag.Get() }, func(v, _ bool) {
+										a.sidebarList.ScrollTo(0, style.Start)
+									})
 								}
-							}
-						})
+							})
 					}
 					if surface.group != nil {
-						a.sidebarFacet(c, *surface.group, &n.grouping)
+						a.sidebarFacet(*surface.group, &n.grouping)
 					}
 				})
 			})
-			ui.Row(c).Gap(Space4).AlignItems(ui.Center).Padding(0, Space12, Space8, Space12).Children(func() {
-				tools := bareIconSquare(c, "more", S("sidebar.filterTools"), a.actionSize())
+			ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Padding(0, Space12, Space8, Space12)).Children(func() {
+				tools := bareIconSquare("more", S("sidebar.filterTools"), a.actionSize())
 				tools.PopoverMenuButton(func(m *ui.Menu) {
-					if kind != inventoryHerdr && m.Item(S("drafts.title")).Chosen() {
-						n.panel = false
-						a.openDrafts()
+					if kind != inventoryHerdr {
+						m.Item(S("drafts.title")).OnClick(func() {
+							n.panel.Set(false)
+							a.openDrafts()
+						})
 					}
 				}, a.glassMenu())
-				ui.Spacer(c)
+				ui.Spacer()
 				active := a.sidebarFiltersActive()
-				if a.button(c, S("sidebar.filterReset")).FontSize(12).MinHeight(a.actionSize()).Disabled(!active).Clicked() {
+				// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				a.button(S("sidebar.filterReset")).Style(style.FontSize(12), style.MinHeight(a.actionSize())).Disabled(!active).OnClick(func() {
 					a.resetSidebarFilters()
-				}
+				})
 			})
 		})
 	})
-	if panel.Dismissed() {
-		n.refocusFilters = true
-		c.Invalidate()
-	}
+	ui.Watch(func() bool { return n.panel.Get() }, func(v, _ bool) {
+		if !v {
+			n.refocusFilters = true
+		}
+	})
 	if sidebarPreferencesOf(*n) != before {
 		a.saveSidebarPreferences(false)
 	}
@@ -441,10 +475,10 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 
 // sidebarFacet draws one grouped choice list: its heading, then its options in
 // rows of the facet's own width.
-func (a *App) sidebarFacet(c *ui.Context, facet sidebarFacet, value *int) {
+func (a *App) sidebarFacet(facet sidebarFacet, value *int) {
 	perRow := max(1, facet.perRow)
-	ui.Column(c).Gap(Space8).Role(ui.RoleRadioGroup).Label(S(facet.label)).Children(func() {
-		a.label(c, S(facet.label), a.pal.Text3)
+	ui.Column().Style(style.Gap(Space8)).Role(ui.RoleRadioGroup).Label(S(facet.label)).Children(func() {
+		a.label(S(facet.label), a.pal.Text3)
 		// The facet is one or more rows of choices, and a row with the current value on it
 		// carries the lens. A facet whose options do not fit one line is several rows, and
 		// only the row holding the choice gets a lens — see lensControl.
@@ -463,11 +497,11 @@ func (a *App) sidebarFacet(c *ui.Context, facet sidebarFacet, value *int) {
 		}
 		// A pick names a row and a place in it; the facet's options are one list, so the
 		// row's offset in it is added back here.
-		a.lensControl(c, rows, func(row, option int) {
+		a.lensControl(rows, func(row, option int) {
 			at := row * perRow
 			if at+option < len(facet.options) {
 				*value = facet.options[at+option].value
-				a.sidebarList.ScrollTo(0, ui.Start)
+				a.sidebarList.ScrollTo(0, style.Start)
 			}
 		})
 	})

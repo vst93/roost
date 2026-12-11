@@ -111,7 +111,7 @@ func TestQueueEditNativeNewlinesCancelConfirmationAndNoBackgroundSend(t *testing
 	a.beginQueueEdit(d)
 	e := d.edit
 	before := a.local.All()
-	tt := ui.NewTester(func(c *ui.Context) { a.shortcuts(c); a.queueDetailView(c) }, 520, 460)
+	tt := ui.NewTester(func() { a.shortcuts(); a.queueDetailView() }, 520, 460)
 	tt.Frame()
 	tt.Key(ui.Ctrl, ui.KeyA)
 	tt.Type("  first")
@@ -203,7 +203,7 @@ func TestQueueEditExternalNavigationKeepsEditorAndNeverReplays(t *testing.T) {
 	if a.HandleURL("roost://unknown") || !a.HandleURL("roost://open") {
 		t.Fatal("link classification changed")
 	}
-	tt := ui.NewTester(func(c *ui.Context) { a.shortcuts(c); a.queueDetailView(c) }, 520, 460)
+	tt := ui.NewTester(func() { a.shortcuts(); a.queueDetailView() }, 520, 460)
 	tt.Frame()
 	if !tt.HasText(S("queue.editNavigation")) {
 		t.Fatal("blocked navigation has no explanation")

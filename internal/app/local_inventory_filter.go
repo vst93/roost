@@ -1,18 +1,21 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// The stable hidden row does not recreate the query editor or list when a
+	// filter becomes active. Clear changes only this window's filter, never local
+	// drafts/queues, selection, runtime state or sidebar filters.
+)
 
-// The stable hidden row does not recreate the query editor or list when a
-// filter becomes active. Clear changes only this window's filter, never local
-// drafts/queues, selection, runtime state or sidebar filters.
-func (a *App) localInventoryFilter(c *ui.Context, query *string, summary string) bool {
-	cleared := false
-	ui.Row(c.Key("local-inventory-filter-summary")).Hidden(*query == "").Gap(Space8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, summary).FontSize(11).TextColor(a.pal.Text2).Grow(1)
-		if a.button(c, S("localInventory.clear")).Clicked() {
-			*query = ""
-			cleared = true
-		}
+func (a *App) localInventoryFilter(query *ui.Signal[string], summary string, onClear func()) {
+	ui.Row().Key("local-inventory-filter-summary").Hidden(query.Get() == "").Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+		ui.Text(summary).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1))
+		a.button(S("localInventory.clear")).OnClick(func() {
+			query.Set("")
+			if onClear != nil {
+				onClear()
+			}
+		})
 	})
-	return cleared
 }

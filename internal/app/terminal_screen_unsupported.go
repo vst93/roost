@@ -4,8 +4,6 @@ package app
 
 import (
 	"sync/atomic"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // terminalScreen is absent where no native terminal exists. `live` stays on the
@@ -19,6 +17,6 @@ func (*App) newTerminalScreen(*termPane) (*terminalScreen, error) { return nil, 
 func (*terminalScreen) resumeKeyboard()                           {}
 func (*terminalScreen) paddingMatches(float32, float32) bool      { return true }
 func (*terminalScreen) Close()                                    {}
-func (*terminalScreen) draw(*ui.Context, *termPane, Palette, string, float32, bool, bool) bool {
+func (*terminalScreen) draw(*termPane, Palette, string, float32, bool, bool) bool {
 	return false
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/client"
@@ -29,7 +30,7 @@ func (a *App) paletteSources() []core.Source {
 }
 func (a *App) paletteCoverage() (available, total int) {
 	for _, src := range a.paletteSources() {
-		if a.palette.source != "" && src.ID != a.palette.source {
+		if a.palette.source.Get() != "" && src.ID != a.palette.source.Get() {
 			continue
 		}
 		total++
@@ -42,7 +43,7 @@ func (a *App) paletteCoverage() (available, total int) {
 		}
 	}
 	// A removed source selected while the panel was open is unavailable, not all.
-	if a.palette.source != "" && total == 0 {
+	if a.palette.source.Get() != "" && total == 0 {
 		total = 1
 	}
 	return
@@ -51,34 +52,52 @@ func (a *App) setPaletteScope(source core.SourceID, metadataOnly bool) {
 	if !a.palette.open {
 		return
 	}
-	a.palette.source = source
-	a.palette.metadataOnly = metadataOnly
-	a.searchAll(a.palette.query)
+	a.palette.source.Set(source)
+	a.palette.metadataOnly.Set(metadataOnly)
+	a.searchAll(a.palette.query.Get())
 }
-func (a *App) paletteScopeView(c *ui.Context) {
-	ui.Column(c).Padding(Space8, Space16, Space12, Space16).Gap(Space8).Children(func() {
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
+func (a *App) paletteScopeView() {
+	c := ui.Current()
+	ui.Column().Style(s.Padding(Space8, Space16, Space12, Space16), s.Gap(Space8)).Children(func() {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusCard), s.Padding(Space4, Space8)).Material(a.pal.controlGlass()).Children(func() {
 			source := a.palette.source
-			sel := ui.SelectBase(c.Key("search-source"), &source)
+			sel := ui.SelectBase(source)
 			label := S("sidebar.allSources")
-			if source != "" {
-				label = string(source) + " · " + a.sourceName(source)
+			if source.Get() != "" {
+				label = string(source.Get()) + " · " + a.sourceName(source.Get())
 			}
-			sel.Trigger.Label(S("palette.sourceScope")).Grow(1).Padding(Space8, Space8).Radius(RadiusControl).
-				MinHeight(a.tapMin()).Material(a.pal.controlGlass()).Children(func() {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
-					ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
+			// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
+			sel.Trigger.Label(S("palette.sourceScope")).Style(s.Grow(1), s.Padding(Space8, Space8), s.Radius(RadiusControl), s.MinHeight(a.tapMin())).Material(a.pal.controlGlass()).Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(label).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1), s.MaxLines(1))
+					// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(icon("chevron-down")).Style(s.Width(10), s.Height(10), s.TextColor(a.pal.Text3))
 				})
 			})
 			sel.Popup(func(panel ui.Element) {
-				a.popoverSurface(panel.Padding(Space4).Radius(RadiusControl).Clip())
-				_, h := c.Size()
-				ui.Scroll(c.Key("search-source-options")).MaxHeight(min(float32(280), h/2)).Children(func() {
+				// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+				panel.Style(s.Padding(Space4), s.Radius(RadiusControl), s.Overflow(s.Clip))
+				a.popoverSurface(panel)
+				// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+				_, h := windowSize(c)
+				// TODO(mygo 1.0): .MaxHeight(min(float32(280), h/2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.ScrollView().Key("search-source-options").Style(s.MaxHeight(min(float32(280), h/2))).Children(func() {
 					option := func(id core.SourceID, label string) {
-						item := sel.Item(id).Label(label).Padding(Space8, Space12).Radius(RadiusControl).MinHeight(a.tapMin())
-						a.popoverItem(item, item.Highlighted(), false)
-						item.Children(func() { ui.Text(c, label).FontSize(12).TextColor(a.pal.Text).MaxLines(1) })
+						// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
+						// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+						// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+						item := sel.Item(id).Label(label).Style(s.Padding(Space8, Space12), s.Radius(RadiusControl), s.MinHeight(a.tapMin()))
+						a.popoverItem(item, false, false)
+						item.Children(func() {
+							// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(label).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(1))
+						})
 					}
 					option("", S("sidebar.allSources"))
 					for _, src := range a.paletteSources() {
@@ -86,19 +105,21 @@ func (a *App) paletteScopeView(c *ui.Context) {
 					}
 				})
 			})
-			if sel.Trigger.Changed() {
-				a.setPaletteScope(source, a.palette.metadataOnly)
-			}
+			ui.Watch(func() core.SourceID { return source.Get() }, func(v, _ core.SourceID) {
+				a.setPaletteScope(v, a.palette.metadataOnly.Peek())
+			})
 			metadataOnly := a.palette.metadataOnly
-			if ui.Checkbox(c.Key("search-metadata-only"), &metadataOnly, S("palette.metadataOnly")).FontSize(12).MinHeight(a.tapMin()).Changed() {
-				a.setPaletteScope(a.palette.source, metadataOnly)
-			}
+			ui.Checkbox(metadataOnly, S("palette.metadataOnly")).Key("search-metadata-only").Style(s.FontSize(12), s.MinHeight(a.tapMin()))
+			ui.Watch(func() bool { return metadataOnly.Get() }, func(v, _ bool) {
+				a.setPaletteScope(a.palette.source.Peek(), v)
+			})
 		})
 		hint := S("palette.metadataHint")
-		if !a.palette.metadataOnly {
+		if !a.palette.metadataOnly.Get() {
 			available, total := a.paletteCoverage()
 			hint = fmt.Sprintf(S("palette.coverage"), available, total)
 		}
-		ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text3)
+		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(hint).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 	})
 }

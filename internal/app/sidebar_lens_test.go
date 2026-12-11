@@ -16,9 +16,9 @@ func TestSidebarSelectionSlidesBetweenRows(t *testing.T) {
 	from, to := items[1].row.Session.Key(), items[3].row.Session.Key()
 	a.selected, a.hasSel = from, true
 	builds := 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		builds++
-		a.View(c)
+		a.View()
 	}, 1240, 820)
 	tt.Frame()
 	slab := func() int {

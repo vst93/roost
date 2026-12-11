@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // The palette's promise, as a test rather than a comment: the window is built
@@ -22,13 +22,13 @@ import (
 // keeps the scale from drifting back into a pile of ad-hoc greys.
 func surfaces(p Palette) []struct {
 	name   string
-	color  ui.Color
+	color  style.Color
 	want   float64 // minimum ratio for text written on it
 	opaque bool
 } {
 	return []struct {
 		name   string
-		color  ui.Color
+		color  style.Color
 		want   float64
 		opaque bool
 	}{
@@ -57,7 +57,7 @@ func TestPaletteSurfacesAreThreeDistinctDepths(t *testing.T) {
 		{"Light", Light()},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			lum := func(col ui.Color) float64 { return focusLuminance(col) }
+			lum := func(col style.Color) float64 { return focusLuminance(col) }
 			bg, panel, elevated := lum(c.p.Bg), lum(c.p.Panel), lum(c.p.Elevated)
 			if c.name == "Dark" {
 				if !(bg < panel && panel < elevated) {
@@ -73,7 +73,7 @@ func TestPaletteSurfacesAreThreeDistinctDepths(t *testing.T) {
 			// surface.
 			for _, step := range []struct {
 				name string
-				a, b ui.Color
+				a, b style.Color
 			}{
 				{"Bg-Panel", c.p.Bg, c.p.Panel},
 				{"Panel-Elevated", c.p.Panel, c.p.Elevated},
@@ -127,21 +127,21 @@ func TestTheUserBubbleIsNotTheElevatedSurface(t *testing.T) {
 // Sample the tint stops composited over the app canvas.
 func glassSurfaces(p Palette) []struct {
 	name   string
-	color  ui.Color
+	color  style.Color
 	want   float64
 	opaque bool
 } {
 	top, bottom := p.lensTint()
-	composite := func(tint ui.Color) ui.Color {
+	composite := func(tint style.Color) style.Color {
 		mix := func(bg, fg uint8) uint8 {
 			a := float64(tint.A) / 255
 			return uint8(math.Round(float64(fg)*a + float64(bg)*(1-a)))
 		}
-		return ui.RGBA(mix(p.Panel.R, tint.R), mix(p.Panel.G, tint.G), mix(p.Panel.B, tint.B), 1)
+		return style.RGBA(mix(p.Panel.R, tint.R), mix(p.Panel.G, tint.G), mix(p.Panel.B, tint.B), 1)
 	}
 	return []struct {
 		name   string
-		color  ui.Color
+		color  style.Color
 		want   float64
 		opaque bool
 	}{
@@ -168,7 +168,7 @@ func TestPaletteTextContrast(t *testing.T) {
 			surfs := append(surfaces(c.p), glassSurfaces(c.p)...)
 			for _, col := range []struct {
 				name string
-				c    ui.Color
+				c    style.Color
 			}{
 				{"Text", c.p.Text},
 				{"Text2", c.p.Text2},
@@ -197,7 +197,7 @@ func TestPaletteTextContrast(t *testing.T) {
 			// 1px mark, so it is held to the text floor too.
 			for _, s := range []struct {
 				name string
-				bg   ui.Color
+				bg   style.Color
 			}{
 				{"AccentFill", c.p.AccentFill},
 				{"AccentHover", c.p.AccentHover},

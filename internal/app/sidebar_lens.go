@@ -3,6 +3,7 @@ package app
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
@@ -11,21 +12,20 @@ const paneInset = Space4
 
 // paneLens is a translucent tint and a lit rim over the shared solid canvas.
 // The canvas is uniform, so a costly full-height backdrop blur would look the same.
-func (a *App) paneLens(c *ui.Context) {
-	pane := ui.Box(c).Absolute().Top(paneInset).Bottom(paneInset).Left(paneInset).Right(paneInset).
-		Radius(RadiusPanel).IgnoreInput(true).ZIndex(-1)
+func (a *App) paneLens() {
+	c := ui.Current()
+	pane := ui.Box().Style(s.Position(s.Absolute), s.Top(paneInset), s.Bottom(paneInset), s.Left(paneInset), s.Right(paneInset), s.Radius(RadiusPanel), s.ZIndex(-1)).IgnoreInput(true)
 	if c.Preferences().ReduceTransparency {
-		pane.Background(a.pal.Bg).Border(1, a.pal.Hairline)
+		pane.Style(s.Background(a.pal.Bg), s.BorderWidth(1), s.BorderColor(a.pal.Hairline))
 		return
 	}
-	rim := ui.RGBA(255, 255, 255, .14)
+	rim := s.RGBA(255, 255, 255, .14)
 	if a.pal.isLight() {
-		rim = ui.RGBA(255, 255, 255, .78)
+		rim = s.RGBA(255, 255, 255, .78)
 	}
 	top, bottom := a.pal.lensTint()
-	pane.Gradient(top, bottom, 155).
-		Border(1, a.pal.Stroke).DrawOver(func(p *ui.Painter, r ui.Rect) {
-		p.Stroke(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, rim, RadiusPanel-1, 1)
+	pane.Style(ui.GradientFill(ui.LinearGradient{From: top, To: bottom, Angle: 155}), s.BorderWidth(1), s.BorderColor(a.pal.Stroke)).DrawOver(func(p *ui.Painter, r ui.Rect) {
+		p.Border(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, rim, 1, RadiusPanel-1)
 	})
 }
 
@@ -62,14 +62,17 @@ func (m *selectionIndicator) update(now time.Time, key core.SessionKey, y float3
 	return y + delta
 }
 
-func (a *App) sessionInventory(c *ui.Context, items []sidebarItem) {
+func (a *App) sessionInventory(items []sidebarItem) {
 	var target ui.Rect
-	list := ui.List(c.Key("session-sidebar"), &a.sidebarList, len(items)).Grow(1).Label(S("tab.sessions")).
-		ScrollbarInsets(0, Space4, 0, 0)
-	indicator := ui.Local(list, "selection-indicator", func() selectionIndicator { return selectionIndicator{} })
-	list.Rows(func(r ui.ListRow) {
-		a.sidebarRow(c, r, items, &target)
-	}).Draw(func(p *ui.Painter, viewport ui.Rect) {
+	list := ui.List(items, sidebarItemKey, func(it sidebarItem, r ui.ListRow) {
+		a.sidebarRow(it, r.Index(), items, &target)
+	})
+	list.KeepOffset(true)
+	a.sidebarList = list
+	list.Key("session-sidebar").Style(s.Grow(1)).Label(S("tab.sessions")).
+		ScrollbarInsets(s.Pad(0, Space4, 0, 0))
+	indicator := newLocal(func() selectionIndicator { return selectionIndicator{} })
+	list.Draw(func(p *ui.Painter, viewport ui.Rect) {
 		visible := target.H > 0 && target.Y+target.H > viewport.Y && target.Y < viewport.Y+viewport.H
 		y := indicator.update(p.Now(), a.selected, target.Y, visible, p.Preferences().ReduceMotion)
 		if visible {
@@ -81,21 +84,24 @@ func (a *App) sessionInventory(c *ui.Context, items []sidebarItem) {
 			}
 		}
 	}).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.sidebarFilterStatus().listed > 0 {
-			a.filterNoMatchNotice(c)
+			a.filterNoMatchNotice()
 		} else if a.inventory == inventoryHerdr {
-			a.workspaceEmpty(c)
+			a.workspaceEmpty()
 		} else if a.inventory == inventoryHistory {
-			ui.Column(c).Padding(Space16).Gap(Space8).Children(func() {
-				ui.Text(c, S("history.empty")).FontSize(FontBodySm).TextColor(a.pal.Text2).Wrap()
-				if a.button(c, S("state.openSettings")).Clicked() {
+			ui.Column().Style(s.Padding(Space16), s.Gap(Space8)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(S("history.empty")).Style(s.FontSize(FontBodySm), s.TextColor(a.pal.Text2))
+				a.button(S("state.openSettings")).OnClick(func() {
 					a.openSettings()
-				}
+				})
 			})
 		} else if len(a.client.Sessions()) > 0 {
-			ui.Text(c, S("sidebar.noSessionsInInventory")).FontSize(12).TextColor(a.pal.Text2).Padding(Space16)
+			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(S("sidebar.noSessionsInInventory")).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.Padding(Space16))
 		} else {
-			a.sidebarEmpty(c)
+			a.sidebarEmpty()
 		}
 	})
 }

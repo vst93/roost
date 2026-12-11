@@ -5,6 +5,7 @@ import (
 	"time"
 	"unicode"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
@@ -90,13 +91,15 @@ type historyList struct {
 // top one is lean×(count−1) further right than the button, and a fan that ran off the
 // window would be a list with its top bars cut. In a narrow window the lean goes to
 // nothing and the list is a plain column, which is the right answer there.
-func historyLean(button ui.Element, c *ui.Context, count int) float32 {
+func historyLean(button ui.Element, count int) float32 {
+	c := ui.Current()
 	if count < 2 {
 		return 0
 	}
 	room := float32(0)
 	if b := button.Bounds(); b.W > 0 {
-		if w, _ := c.Size(); w > 0 {
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+		if w, _ := windowSize(c); w > 0 {
 			room = w - Space16 - (b.X + b.W)
 		}
 	}
@@ -106,8 +109,8 @@ func historyLean(button ui.Element, c *ui.Context, count int) float32 {
 // historyPose is where a bar sits in the fan, and where it lifts to under the
 // pointer: a Mac dock's tile rises and brightens, and a bar does the same, in the
 // direction it already leans.
-func historyPose(step int, lean float32, lifted bool) ui.Pose {
-	p := ui.Pose{X: lean * float32(step), Rotate: -historyTurn * float32(step)}
+func historyPose(step int, lean float32, lifted bool) s.Transform {
+	p := s.Transform{X: lean * float32(step), Rotate: -historyTurn * float32(step)}
 	if lifted {
 		p.Y, p.Scale = -1, 1.02
 	}
@@ -130,12 +133,14 @@ func historyFanOrigin(step int, buttonSize float32) float32 {
 // deals itself out of one point is the whole of the dock's motion — the bars appear
 // to come out of the button they belong to, one after another, rather than fade into
 // a column that was there all along.
-func historyDealt(step int) ui.Pose {
-	return ui.Pose{Y: historyPitch * float32(step), Fade: .55}
+func historyDealt(step int) s.Transform {
+	// TODO(mygo 1.0): style.Transform has no Fade: fade with s.Opacity(1 - fade) (Fade .55 was left out)
+	return s.Transform{Y: historyPitch * float32(step)}
 }
 
-func historyFolded(step int) ui.Pose {
-	return ui.Pose{Y: historyPitch * float32(step), Fade: 1}
+func historyFolded(step int) s.Transform {
+	// TODO(mygo 1.0): style.Transform has no Fade: fade with s.Opacity(1 - fade) (Fade 1 was left out)
+	return s.Transform{Y: historyPitch * float32(step)}
 }
 
 // promptHistory is the prompts this conversation has been sent, oldest first.
@@ -247,181 +252,88 @@ func promptHistorySummary(text string) string {
 // A click appends. A person with half a sentence typed is reaching for the rest of
 // it, and a list that replaced what they had written would throw away the words
 // they were in the middle of.
-func (a *App) composerHistoryButton(c *ui.Context, k core.SessionKey, size float32) {
+func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
 	history := a.promptHistory(k)
 	if len(history) == 0 {
 		return
 	}
 	label := S("composer.history")
-	button := ui.ButtonBase(c).Size(size, size).Center().Shrink(0).Radius(RadiusPill).
+	button := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Radius(RadiusPill)).
 		Label(label).Tooltip(label).FocusRing(true)
-	list := ui.Local(button, "history-list", func() historyList { return historyList{} })
-	now := c.Now()
-	over := button.Hovered() || button.Pressed()
-
-	// The fold ends when its timer says: the panel is what holds the bars, so it
-	// goes once they have landed, not before.
-	if list.closing && !now.Before(list.closeAt) {
-		list.open, list.closing = false, false
-	}
-	// A click says which the person wants, and it beats the hover: the pointer is
-	// on the button either way, so only a click can mean "not now". The list then
-	// stays shut while the pointer stays there, which is what makes the second
-	// click feel like it closed something rather than like a hover that flickered.
-	if button.Clicked() {
-		if list.open {
-			list.dismissed = true
-			a.closeHistory(c, list)
-		} else {
-			list.dismissed, list.open = false, true
-			c.Invalidate()
+	open := ui.NewSignal(false)
+	hovered := ui.NewSignal(false)
+	inside := ui.NewSignal(false)
+	button.OnHover(func(in bool) {
+		hovered.Set(in)
+		if in {
+			open.Set(true)
 		}
-	}
-	if !over {
-		list.dismissed = false
-	}
-	if over && !list.open && !list.dismissed && !list.closing {
-		list.open = true
-		c.Invalidate()
-	}
-	switch {
-	case list.open:
-		button.Material(a.pal.controlGlassPressed())
-	case over:
-		button.Material(a.pal.controlGlassHover())
-	}
-	button.Expanded(list.open).HasPopup(ui.PopupListBox)
-	if button.FocusVisible() {
-		button.FocusRing(true)
-	}
+	})
+	button.OnClick(func() {
+		open.Set(!open.Peek())
+	})
+	button.Expanded(open).HasPopup(ui.PopupListBox)
 	button.Children(func() {
-		ui.Icon(c, icon("history")).Size(15, 15).TextColor(a.pal.Text2)
+		ui.Icon(icon("history")).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.Text2))
 	})
 
-	inside := over && !list.dismissed
-	pop := ui.PopoverBase(c, button, &list.open, func(panel ui.Element) {
-		w, _ := c.Size()
-		// The panel is a bare column: no background, no border, no shadow. What a
-		// person sees is the bars, and a panel behind them would be a dialog with
-		// cards in it.
-		//
-		// Its bottom-right corner sits on the button's top-right corner, so the
-		// nearest bar is directly above the button and lines up with it; the fan
-		// then leans away to the right from there.
-		stack := panel.AttachTo(button, ui.AnchorTopEnd, ui.AnchorBottomEnd).MarginBottom(Space8).
-			Width(min(320, w-2*Space16)).Gap(Space8)
-		lean := historyLean(button, c, len(history))
-		stack.Children(func() {
+	ui.PopoverBase(button, open, func(panel ui.Element) {
+		w, _ := windowSize(ui.Current())
+		panel.Style(s.Gap(Space8), s.Width(min(320, w-2*Space16)), s.Margin(0, 0, Space8, 0))
+		panel.OnHover(func(in bool) {
+			inside.Set(in)
+			if in {
+				open.Set(true)
+			}
+		})
+		lean := historyLean(button, len(history))
+		panel.Children(func() {
 			for i, prompt := range history {
 				// The bar nearest the button is the last row of the list — the
 				// last prompt sent, unless the person reads them newest first.
-				a.promptHistoryRow(c, k, prompt, len(history)-1-i, lean, size, list)
+				a.promptHistoryRow(k, prompt, len(history)-1-i, lean, size, open)
 			}
 		})
-		inside = inside || panel.Hovered()
-	})
-	if list.closing && !list.dismissed && over {
-		// The pointer came back while the bars were folding: they go out again
-		// rather than finish a fold nobody asked for and pop open after it.
-		list.closing = false
-		c.Invalidate()
-	}
-	if pop.Dismissed() {
-		// A press outside or Escape: the panel is gone already, so the fold is put
-		// back for its own duration — the bars lie down into the button instead of
-		// the list vanishing on the frame the person clicked away.
-		list.dismissed = true
-		if !c.Preferences().ReduceMotion {
-			list.open, list.closing = true, true
-			list.closeAt, list.hideAt = now.Add(historyFold), time.Time{}
-			c.After(historyFold)
-			c.Invalidate()
+	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: Space8})
+	ui.Watch(func() bool { return hovered.Get() || inside.Get() }, func(over, _ bool) {
+		if over {
+			return
 		}
-	}
-	switch {
-	case !list.open, inside:
-		list.hideAt = time.Time{}
-	case list.closing:
-		// The fold has its own end; the pointer leaving does not shorten it.
-	case list.hideAt.IsZero():
-		list.hideAt = now.Add(historyLinger)
-		c.After(historyLinger)
-	case now.Before(list.hideAt):
-		c.After(list.hideAt.Sub(now))
-	default:
-		a.closeHistory(c, list)
-	}
-}
-
-// closeHistory folds the bars back into the button and then takes the list away.
-//
-// The fold is the fan's own motion played backwards: the bars lie down on the
-// button one after another, and the panel goes once the last of them has landed.
-// Without it the list vanished on the frame the pointer left, which is what made a
-// list of six bars read as a flicker.
-func (a *App) closeHistory(c *ui.Context, list *historyList) {
-	if list.closing {
-		return
-	}
-	if c.Preferences().ReduceMotion {
-		list.open, list.closing, list.hideAt = false, false, time.Time{}
-		c.Invalidate()
-		return
-	}
-	list.closing, list.hideAt = true, time.Time{}
-	list.closeAt = c.Now().Add(historyFold)
-	c.After(historyFold)
+		ui.Current().After(historyLinger, func() {
+			if !hovered.Peek() && !inside.Peek() {
+				open.Set(false)
+			}
+		})
+	})
 }
 
 // promptHistoryRow is one prompt as a bar of glass.
-//
-// It is its own surface rather than a row in a panel, and it reacts on hover the
-// way a Mac dock's tile does: it lifts a little and its glass brightens, so the
-// pointer always has an answer to where it is. The lift is a pose, which the
-// toolkit draws without rebuilding the view, so six bars can all follow the pointer
-// without the transcript behind them being laid out again.
-func (a *App) promptHistoryRow(c *ui.Context, k core.SessionKey, prompt string, step int, lean, size float32, list *historyList) {
-	row := ui.Row(c).Key(prompt).FillWidth().Height(historyBarHeight).Padding(0, Space12).Gap(Space8).
-		AlignItems(ui.Center).Radius(RadiusCard).TransformOrigin(.5, historyFanOrigin(step, size)).
+func (a *App) promptHistoryRow(k core.SessionKey, prompt string, step int, lean, size float32, open *ui.Signal[bool]) {
+	hovered := ui.NewSignal(false)
+	row := ui.Row().Key(prompt).Style(s.Width(s.Fill), s.Height(historyBarHeight), s.Padding(0, Space12), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusCard),
+		s.Origin(.5, historyFanOrigin(step, size)),
+		s.Hover(s.Pose(s.Transform{Y: -2})),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick}, Pose: true, Colors: true})).
 		Focusable().Role(ui.RoleButton).
 		Label(S("composer.historyUse") + ": " + prompt).Tooltip(barTip(prompt))
-	hovered := row.Hovered() && !list.closing
-	material := a.pal.historyGlass()
-	if hovered {
-		material = a.pal.historyGlassHover()
-	}
-	row.Material(material).Shadow(0, 2, Space8, 0, a.pal.Shadow.Alpha(.16))
-	if row.FocusVisible() {
-		row.FocusRing(true)
-	}
-	// The bars deal out of the button one after another: each starts flat and low
-	// on it, and goes to its place in the fan a step behind the bar below it. The
-	// delay is spent once — a hover that arrived later must not wait for it again.
-	type fanState struct{ dealt, fanned bool }
-	fan := ui.Local(row, "fan", func() fanState { return fanState{} })
-	switch {
-	case list.closing:
-		row.AnimatePose(historyFolded(step), ui.Animation{Duration: historyFold})
-	case !fan.dealt:
-		fan.dealt = true
-		row.AnimatePose(historyDealt(step), ui.Animation{Duration: MotionQuick})
-		c.Invalidate()
-	case !fan.fanned:
-		fan.fanned = true
-		row.AnimatePose(historyPose(step, lean, hovered),
-			ui.Animation{Duration: MotionQuick, Delay: time.Duration(step) * historyDeal})
-	default:
-		row.AnimatePose(historyPose(step, lean, hovered), ui.Animation{Duration: MotionQuick})
-	}
-	row.Children(func() {
-		ui.Text(c, promptHistorySummary(prompt)).FontSize(FontBodySm).
-			TextColor(a.pal.Text).MaxLines(1).Shrink(1).MinWidth(0)
+	row.OnHover(hovered.Set)
+	row.MaterialFunc(func() ui.Material {
+		if hovered.Get() {
+			return a.pal.historyGlassHover()
+		}
+		return a.pal.historyGlass()
 	})
-	if row.Clicked() {
+	row.Style(s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: Space8, Spread: 0, Color: a.pal.Shadow.Alpha(.16)}))
+	row.FocusRing(true)
+	row = enterPose(row, historyDealt(step), ui.Animation{Duration: MotionQuick})
+	row.Children(func() {
+		ui.Text(promptHistorySummary(prompt)).Style(s.FontSize(FontBodySm), s.TextColor(a.pal.Text), s.MaxLines(1), s.Shrink(1), s.MinWidth(0))
+	})
+	row.OnClick(func() {
 		a.appendComposer(prompt)
-		a.closeHistory(c, list)
+		open.Set(false)
 		a.refresh()
-	}
+	})
 }
 
 // appendComposer adds a prompt to the end of what is typed, rather than replacing
@@ -431,10 +343,10 @@ func (a *App) appendComposer(text string) {
 	if text == "" {
 		return
 	}
-	if strings.TrimSpace(a.composer) == "" {
-		a.composer = text
+	if strings.TrimSpace(a.composer.Get()) == "" {
+		a.composer.Set(text)
 	} else {
-		a.composer = strings.TrimRight(a.composer, " \t\n") + "\n\n" + text
+		a.composer.Set(strings.TrimRight(a.composer.Get(), " \t\n") + "\n\n" + text)
 	}
 	a.saveDraft()
 }
