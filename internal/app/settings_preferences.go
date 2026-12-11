@@ -91,6 +91,9 @@ func (p settingsPage) icon() string {
 func (a *App) showPreferences(page settingsPage) {
 	a.settingsPage = page
 	a.settingsSources = false
+	// The page the settings view is on is what its key is made of, and the
+	// key is only re-read as the revision moves.
+	a.refresh()
 }
 func (a *App) preferenceFields(page settingsPage) {
 	s := a.settings.Get()
