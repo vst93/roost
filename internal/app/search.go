@@ -309,7 +309,14 @@ func (a *App) paletteView() {
 		})
 		var panel ui.Element
 		back.Children(func() {
-			panel = a.palettePanel()
+			// The layer is pushed once, so the panel is made again as the
+			// search moves: its own watches now only act on a value that
+			// differs from the one the panel was made with, so this does not
+			// wake itself.
+			ui.Dynamic(func() {
+				a.rev.Get()
+				panel = a.palettePanel()
+			})
 		})
 		panel.OnPressOutside(func() {
 			a.closePaletteFocus(true)

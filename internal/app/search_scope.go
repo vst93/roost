@@ -105,12 +105,24 @@ func (a *App) paletteScopeView() {
 					}
 				})
 			})
+			// A watch runs once as it is made: the value it holds is the one
+			// already searched, so only a change starts another search.
+			lastSource := source.Peek()
 			ui.Watch(func() core.SourceID { return source.Get() }, func(v, _ core.SourceID) {
+				if v == lastSource {
+					return
+				}
+				lastSource = v
 				a.setPaletteScope(v, a.palette.metadataOnly.Peek())
 			})
 			metadataOnly := a.palette.metadataOnly
 			ui.Checkbox(metadataOnly, S("palette.metadataOnly")).Key("search-metadata-only").Style(s.FontSize(12), s.MinHeight(a.tapMin()))
+			lastMetadata := metadataOnly.Peek()
 			ui.Watch(func() bool { return metadataOnly.Get() }, func(v, _ bool) {
+				if v == lastMetadata {
+					return
+				}
+				lastMetadata = v
 				a.setPaletteScope(a.palette.source.Peek(), v)
 			})
 		})
