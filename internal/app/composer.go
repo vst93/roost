@@ -556,8 +556,10 @@ func (a *App) composerRoute(size float32, s core.Session, model, provider string
 	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: Space8})
 	ui.Watch(func() bool {
 		return open.Get()
-	}, func(v, _ bool) {
-		if !v {
+	}, func(v, wasOpen bool) {
+		// The watch runs once as it is made: only a menu that closes hands
+		// the keyboard back, not one that was never open.
+		if !v && wasOpen {
 			trigger.Focus()
 		}
 	})

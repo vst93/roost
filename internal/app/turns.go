@@ -266,8 +266,10 @@ func (a *App) turnPicker(turns []conversationTurn, current int, rail bool) {
 	}, place)
 	ui.Watch(func() bool {
 		return open.Get()
-	}, func(v, _ bool) {
-		if !v {
+	}, func(v, wasOpen bool) {
+		// The watch runs once as it is made: only a menu that closes hands
+		// the keyboard back.
+		if !v && wasOpen {
 			trigger.Focus()
 		}
 	})
