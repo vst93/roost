@@ -453,8 +453,8 @@ type App struct {
 	termOpen                   *ui.Signal[bool]
 	palette                    paletteState
 	findWasOpen                bool
-	bodyFocus                  bool
-	bodyFocused                bool
+	bodyFocus                  *ui.Signal[bool]
+	bodyFocused                *ui.Signal[bool]
 	tray                       *mygo.Tray
 	newChat                    newChatState
 	draining                   map[core.SessionKey]bool
@@ -1814,6 +1814,12 @@ func (a *App) initSignals() {
 		a.searching = ui.NewSignal(false)
 	}
 	a.readingTarget = -1
+	if a.bodyFocus == nil {
+		a.bodyFocus = ui.NewSignal(false)
+	}
+	if a.bodyFocused == nil {
+		a.bodyFocused = ui.NewSignal(false)
+	}
 	if a.inventory == nil {
 		a.inventory = ui.NewSignal(inventoryHermes)
 	}

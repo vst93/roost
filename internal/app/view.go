@@ -370,7 +370,7 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this handler changes a.following, a.turnJump, a.turnGlide, a.transcriptScroll, a.list.FollowEnd, a.composerFocus.Get(), a.bodyFocus, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		// TODO(mygo 1.0): this handler changes a.following, a.turnJump, a.turnGlide, a.transcriptScroll, a.list.FollowEnd, a.composerFocus.Get(), a.bodyFocus.Get(), which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		// Cancel any in-progress turn scroll before restoring follow mode.
 		// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
@@ -1236,7 +1236,7 @@ func (a *App) latestButton() {
 			if a.capsOf(a.selected.Get()).Has(core.CapSend) || !a.connected(a.selected.Get()) {
 				a.composerFocus.Set(true)
 			} else {
-				a.bodyFocus = true
+				a.bodyFocus.Set(true)
 			}
 			a.refresh()
 		}
@@ -2178,7 +2178,7 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 				if a.hasSel.Peek() && a.capsOf(a.selected.Peek()).Has(core.CapSend) {
 					a.composerFocus.Set(true)
 				} else {
-					a.bodyFocus = a.hasSel.Peek()
+					a.bodyFocus.Set(a.hasSel.Peek())
 				}
 			}
 		})
@@ -2288,14 +2288,25 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 				}
 			})
 		}
-		if a.bodyFocus || a.bodyFocused {
+		if a.bodyFocus.Get() || a.bodyFocused.Get() {
 			transcript.Focusable().Label(S("transcript.body"))
-			if a.bodyFocus {
+			if a.bodyFocus.Get() {
 				transcript.Focus()
-				a.bodyFocus = false
-				a.bodyFocused = true
+				a.bodyFocus.Set(false)
+				a.bodyFocused.Set(true)
 			}
 		}
+		// The keyboard is handed over when the request is made: the view is
+		// not remade for it, so a watch on the request does the focusing.
+		ui.Watch(func() bool { return a.bodyFocus.Get() }, func(focus, _ bool) {
+			if !focus || !transcript.Valid() {
+				return
+			}
+			transcript.Focusable().Label(S("transcript.body"))
+			transcript.Focus()
+			a.bodyFocus.Set(false)
+			a.bodyFocused.Set(true)
+		})
 		// What the offset means: the restore aim, following, and loading an
 		// earlier page.
 		ui.Watch(func() int { return len(a.transcript.Get()) }, func(_, _ int) {
