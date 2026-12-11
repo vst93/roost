@@ -20,6 +20,7 @@ func (a *App) sidebarSettings() {
 	trigger.OnClick(func() {
 		a.openSettings()
 	})
+
 	if a.phone() {
 		return
 	}
@@ -27,8 +28,25 @@ func (a *App) sidebarSettings() {
 		return
 	}
 	open := ui.NewSignal(false)
+	keyOpen := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
 	inside := ui.NewSignal(false)
+	// Down, Enter and Space from the trigger open the panel and hand the
+	// keyboard to its first row, so the panel is reachable from the keyboard
+	// as it is from the pointer.
+	trigger.OnKey(func(k ui.KeyEvent) bool {
+		switch k.Key {
+		case ui.KeyDown, ui.KeySpace:
+			keyOpen.Set(true)
+			open.Set(true)
+			return true
+		case ui.KeyEnter:
+			// Enter with the panel open stays in it; with it closed it is
+			// the button's own key, which opens the full settings page.
+			return open.Peek()
+		}
+		return false
+	})
 	trigger.OnHover(func(in bool) {
 		hovered.Set(in)
 		if in {
@@ -45,8 +63,16 @@ func (a *App) sidebarSettings() {
 			}
 		})
 		enterPose(panel, style.Transform{Y: -Space4, Scale: .94}, ui.Snappy)
+		panel.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key == ui.KeyEscape {
+				open.Set(false)
+				trigger.Focus()
+				return true
+			}
+			return false
+		})
 		a.popoverSurface(panel).Label(S("settings.appearance"))
-		a.quickSettingsChoices(false)
+		a.quickSettingsChoices(keyOpen.Peek())
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space4})
 	ui.Watch(func() bool { return hovered.Get() || inside.Get() }, func(over, _ bool) {
 		if over {
