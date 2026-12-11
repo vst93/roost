@@ -397,7 +397,9 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 		waitSessions(t, a)
 		sc.set(a, t)
 		a.following.Set(false)
-		a.list.ScrollTo(0, s.Start)
+		if a.list != nil {
+			a.list.ScrollTo(0, s.Start)
+		}
 		tt := ui.NewTester(a.View, 390, 844)
 		tt.Advance(time.Second)
 		tt.Frame()

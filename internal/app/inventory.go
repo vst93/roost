@@ -143,13 +143,13 @@ func inventoryLabel(kind inventoryKind) string {
 }
 func (a *App) inventoryConnections() []*client.Conn {
 	return slices.DeleteFunc(a.client.Conns(), func(c *client.Conn) bool {
-		return inventoryOf(c.Source.Kind) != a.inventory.Get()
+		return inventoryOf(c.Source.Kind) != a.inventory.Peek()
 	})
 }
 func (a *App) inventoryGroups(groups []view.Group) []view.Group {
 	for i := range groups {
 		groups[i].Rows = slices.DeleteFunc(groups[i].Rows, func(row view.Row) bool {
-			return a.sessionInventoryKind(row.Session) != a.inventory.Get() || a.inventory.Get() == inventoryHerdr && a.sidebarNav.source.Get() != "" && row.Session.Source != a.sidebarNav.source.Get()
+			return a.sessionInventoryKind(row.Session) != a.inventory.Peek() || a.inventory.Peek() == inventoryHerdr && a.sidebarNav.source.Get() != "" && row.Session.Source != a.sidebarNav.source.Get()
 		})
 	}
 	return groups
