@@ -139,15 +139,21 @@ func TestGroupingOptionsMatchWhatEachInventoryHolds(t *testing.T) {
 // differently filtered one.
 func TestResetRestoresEachInventoryDefault(t *testing.T) {
 	a := focusTestApp(t)
-	a.sidebarNav = sidebarState{
-		query: "x", filter: statusNeeds, drafts: true, pinned: true,
-		sort: orderName, location: scopeRemote, origin: originAutomated,
-		grouping: groupStatus, source: "H",
-	}
+	a.sidebarNav = navWith(func(n *sidebarState) {
+		n.query = "x"
+		n.filter = statusNeeds
+		n.drafts.Set(true)
+		n.pinned.Set(true)
+		n.sort = orderName
+		n.location = scopeRemote
+		n.origin = originAutomated
+		n.grouping = groupStatus
+		n.source.Set("H")
+	})
 	a.resetSidebarFilters()
-	if a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || a.sidebarNav.drafts ||
-		a.sidebarNav.pinned || a.sidebarNav.sort != orderDefault || a.sidebarNav.location != scopeAny ||
-		a.sidebarNav.grouping != groupNone || a.sidebarNav.source != "" {
+	if a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || a.sidebarNav.drafts.Get() ||
+		a.sidebarNav.pinned.Get() || a.sidebarNav.sort != orderDefault || a.sidebarNav.location != scopeAny ||
+		a.sidebarNav.grouping != groupNone || a.sidebarNav.source.Get() != "" {
 		t.Fatalf("Hermes reset left conditions set: %+v", a.sidebarNav)
 	}
 	if a.sidebarNav.origin != originPeople {
@@ -163,7 +169,7 @@ func TestResetRestoresEachInventoryDefault(t *testing.T) {
 // stored pane kind must not narrow a conversation list.
 func TestFilteredStateIsScopedToTheInventory(t *testing.T) {
 	a := focusTestApp(t)
-	a.sidebarNav = sidebarState{origin: originAutomated, paneType: paneShell, drafts: true}
+	a.sidebarNav = navWith(func(n *sidebarState) { n.origin = originAutomated; n.paneType = paneShell; n.drafts.Set(true) })
 	if a.inventory != inventoryHermes {
 		t.Fatalf("unexpected inventory %v", a.inventory)
 	}
@@ -238,7 +244,7 @@ func intString(v int) string {
 func TestHistoryGroupsByToolAndProject(t *testing.T) {
 	a := searchScopeTestApp(t)
 	a.setInventory(inventoryHistory)
-	if len(a.sidebarNav.source) != 0 || a.inventory != inventoryHistory {
+	if len(a.sidebarNav.source.Get()) != 0 || a.inventory != inventoryHistory {
 		t.Fatal("could not switch to History")
 	}
 	// The fixture's read-only source is Claude; its rows are files.
@@ -279,15 +285,15 @@ func TestSwitchingInventoriesKeepsTheirConditionsApart(t *testing.T) {
 	a := focusTestApp(t)
 	attachWorkspaceFixture(t, a)
 	a.sidebarNav.query = "hermes-only"
-	a.sidebarNav.drafts = true
+	a.sidebarNav.drafts.Set(true)
 	a.sidebarNav.filter = statusNeeds
 	a.setInventory(inventoryHerdr)
-	if a.sidebarNav.query != "" || a.sidebarNav.drafts || a.sidebarNav.filter != statusAny {
+	if a.sidebarNav.query != "" || a.sidebarNav.drafts.Get() || a.sidebarNav.filter != statusAny {
 		t.Fatalf("herdr inherited Hermes conditions: %+v", a.sidebarNav)
 	}
 	a.sidebarNav.paneType = paneChat
 	a.setInventory(inventoryHermes)
-	if a.sidebarNav.paneType != paneAny || a.sidebarNav.query != "hermes-only" || !a.sidebarNav.drafts {
+	if a.sidebarNav.paneType != paneAny || a.sidebarNav.query != "hermes-only" || !a.sidebarNav.drafts.Get() {
 		t.Fatalf("Hermes did not get its own conditions back: %+v", a.sidebarNav)
 	}
 	// And a herdr-only condition must not narrow the Hermes list.
@@ -305,7 +311,7 @@ func TestFilterPanelKeepsItsBottomBarInTheWindow(t *testing.T) {
 	for _, size := range []struct{ w, h int }{{1240, 820}, {900, 560}, {900, 420}, {640, 380}} {
 		a := newTest(t)
 		waitSessions(t, a)
-		tt := ui.NewTester(a.View, size.w, size.h)
+		tt := ui.NewTester(a.View, float32(size.w), float32(size.h))
 		tt.Frame()
 		if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
 			t.Fatalf("%dx%d: the panel entry is unusable: %v", size.w, size.h, err)

@@ -2,30 +2,21 @@ package app
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
-	"github.com/vst93/roost/internal/core"
 )
 
 func TestTurnWindowCentersCurrentSelection(t *testing.T) {
-	for _, tc := range []struct {
-		current, visible, total, want int
-	}{
-		{0, 5, 12, 0},
-		{2, 5, 12, 0},
-		{5, 5, 12, 3},
-		{11, 5, 12, 7},
-		{4, 12, 12, 0},
-	} {
+	for _, tc := range // Discard connection notices before selecting the fixture transcript.
+	[]struct{ current, visible, total, want int }{{0, 5, 12, 0}, {2, 5, 12, 0}, {5, 5, 12, 3}, {11, 5, 12, 7}, {4, 12, 12, 0}} {
 		if got := turnWindowStart(tc.current, tc.visible, tc.total); got != tc.want {
 			t.Fatalf("turnWindowStart(%d,%d,%d)=%d, want %d", tc.current, tc.visible, tc.total, got, tc.want)
 		}
 	}
 }
-
 func TestTurnPickerJumpsAndTracksScrolling(t *testing.T) {
 	var marker turnMarker
 	now := time.Now()
@@ -40,25 +31,22 @@ func TestTurnPickerJumpsAndTracksScrolling(t *testing.T) {
 			a := newTest(t)
 			waitSessions(t, a)
 			a.client.Close()
-			// Discard connection notices before selecting the fixture transcript.
 			a.drainPending()
-			a.selected, a.hasSel = core.SessionKey{Source: "demo", ID: "s4"}, true
+			a.selected.Set(core.SessionKey{Source: "demo", ID: "s4"})
+			a.hasSel.Set(true)
 			if width == 390 {
 				a.platform = "ios"
 			}
-			a.following = true
+			a.following.Set(true)
 			for i := 1; i <= 4; i++ {
-				a.transcript = append(a.transcript,
-					core.Event{ID: fmt.Sprint(i), Kind: core.EventMessage, Role: core.RoleUser, Text: fmt.Sprintf("Question %d", i)},
-					core.Event{ID: fmt.Sprintf("r%d", i), Kind: core.EventMessage, Role: core.RoleAssistant, Text: strings.Repeat("A paragraph of the reply.\n\n", 30)},
-				)
+				a.transcript.Set(append(a.transcript.Get(), core.Event{ID: fmt.Sprint(i), Kind: core.EventMessage, Role: core.RoleUser, Text: fmt.Sprintf("Question %d", i)}, core.Event{ID: fmt.Sprintf("r%d", i), Kind: core.EventMessage, Role: core.RoleAssistant, Text: strings.Repeat("A paragraph of the reply.\n\n", 30)}))
 			}
-			tt := ui.NewTester(a.View, width, 820)
+			tt := ui.NewTester(a.View, float32(width), 820)
 			tt.Frame()
 			tt.Frame()
 			position := func(want int) {
 				t.Helper()
-				n, ok := tt.Access(S("turn.title"))
+				n, ok := tt.AccessNamed(S("turn.title"))
 				if !ok || n.Description != fmt.Sprintf(S("turn.position"), want, 4) {
 					t.Fatalf("position: got %q (exists=%t), want %d/4", n.Description, ok, want)
 				}
@@ -83,16 +71,16 @@ func TestTurnPickerJumpsAndTracksScrolling(t *testing.T) {
 			}
 			position(4)
 			click(S("turn.title"))
-			before := a.transcriptScroll.Y
+			before := a.transcriptScroll.Y()
 			click("2 · Question 2")
 			tt.Advance(64 * time.Millisecond)
 			tt.Frame()
-			if !a.turnGlide.active || a.transcriptScroll.Y >= before {
-				t.Fatalf("expected an intermediate scroll offset below %g; got %g, glide=%+v", before, a.transcriptScroll.Y, a.turnGlide)
+			if !a.turnGlide.active || a.transcriptScroll.Y() >= before {
+				t.Fatalf("expected an intermediate scroll offset below %g; got %g, glide=%+v", before, a.transcriptScroll.Y(), a.turnGlide)
 			}
 			settle()
 			position(2)
-			if _, ok := tt.Find("Question 2"); !ok || a.following {
+			if _, ok := tt.Find("Question 2"); !ok || a.following.Get() {
 				t.Fatalf("jump did not reveal the prompt; visible=%v glide=%+v scroll=%+v", tt.HasText("Question 2"), a.turnGlide, a.transcriptScroll)
 			}
 			if width >= turnRailMinWidth {
@@ -103,14 +91,14 @@ func TestTurnPickerJumpsAndTracksScrolling(t *testing.T) {
 				settle()
 				position(2)
 			}
-			tt.Scroll(float32(width-120), 330, 0, -2000)
+			tt.Scroll(ui.Point{X: float32(width - 120), Y: 330}, 0, -2000)
 			tt.Frame()
 			tt.Frame()
 			position(1)
 			click(S("turn.title"))
 			click("4 · Question 4")
 			tt.Advance(64 * time.Millisecond)
-			tt.Scroll(float32(width-120), 330, 0, -1200)
+			tt.Scroll(ui.Point{X: float32(width - 120), Y: 330}, 0, -1200)
 			tt.Frame()
 			if a.turnGlide.active {
 				t.Fatal("user scroll did not cancel the glide")
@@ -125,7 +113,6 @@ func TestTurnPickerJumpsAndTracksScrolling(t *testing.T) {
 		})
 	}
 }
-
 func TestCommandDiagnosticsKeepRawLineBreaksAndCopy(t *testing.T) {
 	a := focusTestApp(t)
 	reply := "The command reached the build step.\n\n"

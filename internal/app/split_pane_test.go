@@ -132,7 +132,7 @@ func TestASplitButtonAsksForItsCut(t *testing.T) {
 	if !ok {
 		t.Fatalf("no split-down control: %v", tt.Texts())
 	}
-	tt.ClickAt(down.Bounds.X+down.Bounds.W/2, down.Bounds.Y+down.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: down.Bounds.X + down.Bounds.W/2, Y: down.Bounds.Y + down.Bounds.H/2})
 	waitForApp(t, a, func() bool { return len(f.cuts()) > 0 })
 	if got := f.cuts(); len(got) != 1 || got[0] != adapter.SplitDown {
 		t.Errorf("the cut was %v, want one down", got)

@@ -4,38 +4,27 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync/atomic"
-	"testing"
-	"time"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/fake"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/store"
+	"sync/atomic"
+	"testing"
+	"time"
 )
 
-// The four states this file pins down were all shipped wrong once: each test
-// fails on the build before the fix, and each one is a thing a person reads or
-// sees, not an internal detail.
-
-// With no session chosen, the window must say so and must not offer a composer.
-// It used to show the session-empty copy ("This session has no messages yet")
-// and a disabled composer labelled "read-only", which contradicted itself.
 func TestNoSessionSaysChooseASession(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
-	a.hasSel = false
-	a.transcript = nil
-
+	a.hasSel.Set(false)
+	a.transcript.Set(nil)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	texts := tt.Texts()
-
 	mustShow(t, texts, i18n.S("session.noneSelected"))
 	mustNotShow(t, texts, i18n.S("state.emptyTitle"))
 	mustNotShow(t, texts, i18n.S("composer.readonlyHint"))
@@ -44,13 +33,10 @@ func TestNoSessionSaysChooseASession(t *testing.T) {
 	}
 }
 
-// A session open with nothing in it is the case that does own the empty-session
-// copy, and it keeps its composer.
 func TestEmptySessionKeepsItsComposer(t *testing.T) {
 	a := r11App(t, 3)
 	a.open(core.SessionKey{Source: "H", ID: "b"})
 	waitLoad(t, a)
-
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	mustShow(t, tt.Texts(), i18n.S("state.emptyTitle"))
@@ -59,39 +45,85 @@ func TestEmptySessionKeepsItsComposer(t *testing.T) {
 	}
 }
 
-// A source that is connected and reports nothing is not "no source connected".
 func TestConnectedSourceWithNoSessionsSaysSo(t *testing.T) {
-	a := newTest(t, func(w *fake.World) { w.Clear() })
+	a := newTest(t, func(w *fake.World) {
+		w.Clear()
+	})
 	tt := ui.NewTester(a.View, 1240, 820)
 	waitConnState(t, a, "demo", client.StateConnected)
 	tt.Frame()
 	texts := tt.Texts()
-
 	mustShow(t, texts, i18n.S("state.noSessionsTitle"))
 	mustNotShow(t, texts, i18n.S("state.noSourceTitle"))
 }
 
-// A toast must not take part in the layout.
-//
-// As a Fill() column in the flow it competed with the window's own column, so
-// the interface was laid out shorter than the window and the toast itself was
-// pushed past the bottom edge — in an 820-point window its text ended at 829.
-// Drawing it absolutely, inside the pane it belongs to, keeps it in bounds and
-// leaves the layout where it was.
 func TestToastStaysInsideTheWindow(t *testing.T) {
 	const w, h = 1240, 820
 	const msg = "Queued: it will be sent when the agent finishes this turn"
-
 	a := newTest(t)
 	waitSessions(t, a)
 	g := a.groups()
 	a.open(g[0].Rows[0].Session.Key())
 	waitLoad(t, a)
-
 	measure := func() (toastBottom, lowest float32) {
-		tt := ui.NewTester(a.View, w, h)
+		tt := ui.NewTester(a.View, float32(w), float32(h))
 		tt.Frame()
-		for _, s := range tt.Texts() {
+		for _, s := range // The four states this file pins down were all shipped wrong once: each test
+		// fails on the build before the fix, and each one is a thing a person reads or
+		// sees, not an internal detail.
+		// With no session chosen, the window must say so and must not offer a composer.
+		// It used to show the session-empty copy ("This session has no messages yet")
+		// and a disabled composer labelled "read-only", which contradicted itself.
+		// A session open with nothing in it is the case that does own the empty-session
+		// copy, and it keeps its composer.
+		// A source that is connected and reports nothing is not "no source connected".
+		// A toast must not take part in the layout.
+		//
+		// As a Fill() column in the flow it competed with the window's own column, so
+		// the interface was laid out shorter than the window and the toast itself was
+		// pushed past the bottom edge — in an 820-point window its text ended at 829.
+		// Drawing it absolutely, inside the pane it belongs to, keeps it in bounds and
+		// leaves the layout where it was.
+		// The controls are checked over a transcript that is not at its
+		// end, which is the state the floating header and the queue card
+		// have to leave room for: scroll up, then return to it.
+		// blockingAdapter is a source that has not answered yet.
+		// waitLoad waits for the open session's transcript to arrive.
+		// A source that cannot be reached must say so in its own classified words: the
+		// category, the HTTP status, what to do next, and that loaded history is only a
+		// cache. It used to introduce itself as "This source is connected and has not
+		// reported any sessions", with an "Offline" line under it in the same sidebar.
+		//
+		// It must never echo the runtime's raw error body. Since 36c58a8 diagnostics
+		// show a category instead, because raw bodies, URLs and wrapped Error() strings
+		// may carry credentials (see source_diagnostics.go). This test used to demand
+		// the opposite, which asked the product to undo that privacy decision.
+		// Not a session list, not "no source", not "pick one on the left".
+		// The generic advice belongs to the no-error offline state; once there is a
+		// real error it must not stand in for the classified cause.
+		// The classified cause carries the category and the status code, in roost's
+		// own words rather than the server's sentence.
+		// And it says what to do about that cause.
+		// Retained history is a cache; drafts and paused deliveries still need a person.
+		// It names the source that cannot be reached, not just "a source".
+		// The hard line: whatever the runtime sent back stays out of the window.
+		// Substring matching, because a leak would be part of a longer body.
+		// And it has to offer a way out, not just a diagnosis.
+		// everyKeyTranslated fails when a key is missing from a catalog or still renders
+		// as its own name, which is how an untranslated string reaches a person.
+		// The connecting state says it is connecting, rather than claiming the source
+		// is connected before its first list has arrived.
+		// An adapter whose List never returns keeps the connection in
+		// "connecting", which is the state a slow agent shows while it starts.
+		// A real button click must re-list the same source, not merely clear its error.
+		// An offline state that carries an error renders the classified cause plus the
+		// retained-cache note (view.go); the generic state.offlineBody is only for an
+		// offline state without an error, so looking for it here was looking in the
+		// wrong state, not catching a missing recovery advice.
+		// Prove the button is there before relying on it, and prove the
+		// state says what failed rather than only that something failed.
+		// The fixture's own Error() string is not a diagnosis roost may show.
+		tt.Texts() {
 			r, ok := tt.Find(s)
 			if !ok {
 				continue
@@ -106,11 +138,9 @@ func TestToastStaysInsideTheWindow(t *testing.T) {
 		}
 		return
 	}
-
 	_, quiet := measure()
 	a.toast(msg)
 	toastBottom, withToast := measure()
-
 	if toastBottom == 0 {
 		t.Fatal("the toast was not drawn")
 	}
@@ -118,24 +148,21 @@ func TestToastStaysInsideTheWindow(t *testing.T) {
 		t.Fatalf("toast ends at %.0f and overlaps the composer at %.0f", toastBottom, dockTop)
 	}
 	if d := withToast - quiet; d < -1 {
-		t.Fatalf("a toast shortened the layout by %.0f points (%.0f → %.0f)",
-			-d, quiet, withToast)
+		t.Fatalf("a toast shortened the layout by %.0f points (%.0f → %.0f)", -d, quiet, withToast)
 	}
 	if quiet < h-40 {
 		t.Fatalf("the layout ends at %.0f of %d even with no toast", quiet, h)
 	}
 }
-
 func TestJumpToLatestFloatsAboveTranscript(t *testing.T) {
 	for _, size := range []struct {
 		name string
 		w, h int
-	}{
-		{"desktop", 1240, 820},
-		{"phone", 390, 844},
-	} {
+	}{{"desktop", 1240, 820}, {"phone", 390, 844}} {
 		t.Run(size.name, func(t *testing.T) {
-			a := newTest(t, func(w *fake.World) { w.CrowdHistory(36) })
+			a := newTest(t, func(w *fake.World) {
+				w.CrowdHistory(36)
+			})
 			t.Cleanup(a.client.Close)
 			if size.name == "phone" {
 				a.platform = "ios"
@@ -150,7 +177,7 @@ func TestJumpToLatestFloatsAboveTranscript(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			tt := ui.NewTester(a.View, size.w, size.h)
+			tt := ui.NewTester(a.View, float32(size.w), float32(size.h))
 			if a.phone() {
 				tt.SetInsets(24, 0, 28, 0)
 			}
@@ -160,19 +187,15 @@ func TestJumpToLatestFloatsAboveTranscript(t *testing.T) {
 			}
 			waitLoad(t, a)
 			tt.Frame()
-			// The controls are checked over a transcript that is not at its
-			// end, which is the state the floating header and the queue card
-			// have to leave room for: scroll up, then return to it.
-			a.following = false
-			a.list.FollowEnd = false
-			a.list.ScrollTo(len(a.transcript)/2, style.Start)
+			a.following.Set(false)
+			a.list.ScrollTo(len(a.transcript.Get())/2, style.Start)
 			tt.Frame()
 			tt.Frame()
 			a.saveReading()
 			a.open(key)
 			waitLoad(t, a)
 			tt.Frame()
-			if a.list.AtEnd() || a.selected != key {
+			if a.list.AtEnd() || a.selected.Get() != key {
 				t.Fatal("fixture did not restore the saved reading position")
 			}
 			control := func(role ui.AccessRole, label string) ui.Rect {
@@ -191,8 +214,8 @@ func TestJumpToLatestFloatsAboveTranscript(t *testing.T) {
 						t.Fatalf("%q has a small touch target: %+v", label, r)
 					}
 					x, y := r.X+r.W/2, r.Y+r.H/2
-					tt.FingerDown(x, y)
-					tt.FingerUp(x, y)
+					tt.FingerDown(ui.Point{X: x, Y: y})
+					tt.FingerUp(ui.Point{X: x, Y: y})
 				} else if err := tt.Click(label); err != nil {
 					t.Fatal(err)
 				}
@@ -201,7 +224,7 @@ func TestJumpToLatestFloatsAboveTranscript(t *testing.T) {
 			latest := S("chat.latest")
 			behindChip, behindEditor := false, false
 			for _, draft := range []string{"", "first\nsecond\nthird\nfourth\nfifth\nsixth\nseventh"} {
-				a.composer = draft
+				a.composer.Set(draft)
 				a.saveDraft()
 				tt.Frame()
 				chip := control(ui.RoleButton, latest)
@@ -239,7 +262,7 @@ func TestJumpToLatestFloatsAboveTranscript(t *testing.T) {
 					t.Fatal("focus did not return to the editor after the jump")
 				}
 			}
-			if _, ok := tt.AccessByRole(ui.RoleButton, latest); ok || !a.list.AtEnd() || !a.following {
+			if _, ok := tt.AccessByRole(ui.RoleButton, latest); ok || !a.list.AtEnd() || !a.following.Get() {
 				t.Fatal("jump did not reach the end and resume following")
 			}
 			if editorAfter := control(ui.RoleTextField, S("composer.label")); editorAfter != editorBefore {
@@ -248,21 +271,19 @@ func TestJumpToLatestFloatsAboveTranscript(t *testing.T) {
 		})
 	}
 }
-
 func overlap(a, b ui.Rect) bool {
 	return a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H
 }
 
-// blockingAdapter is a source that has not answered yet.
 type blockingAdapter struct{ adapter.Adapter }
 
 func (blockingAdapter) List(ctx context.Context) ([]core.Session, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
-
-func (blockingAdapter) Caps() core.Cap { return 0 }
-
+func (blockingAdapter) Caps() core.Cap {
+	return 0
+}
 func mustShow(t *testing.T, texts []string, want string) {
 	t.Helper()
 	for _, s := range texts {
@@ -272,7 +293,6 @@ func mustShow(t *testing.T, texts []string, want string) {
 	}
 	t.Fatalf("missing %q; shown: %v", want, texts)
 }
-
 func mustNotShow(t *testing.T, texts []string, unwanted string) {
 	t.Helper()
 	for _, s := range texts {
@@ -282,12 +302,11 @@ func mustNotShow(t *testing.T, texts []string, unwanted string) {
 	}
 }
 
-// waitLoad waits for the open session's transcript to arrive.
 func waitLoad(t *testing.T, a *App) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if !a.loading {
+		if !a.loading.Get() {
 			return
 		}
 		waitTickOf(a)
@@ -295,55 +314,33 @@ func waitLoad(t *testing.T, a *App) {
 	t.Fatal("the transcript never finished loading")
 }
 
-// A source that cannot be reached must say so in its own classified words: the
-// category, the HTTP status, what to do next, and that loaded history is only a
-// cache. It used to introduce itself as "This source is connected and has not
-// reported any sessions", with an "Offline" line under it in the same sidebar.
-//
-// It must never echo the runtime's raw error body. Since 36c58a8 diagnostics
-// show a category instead, because raw bodies, URLs and wrapped Error() strings
-// may carry credentials (see source_diagnostics.go). This test used to demand
-// the opposite, which asked the product to undo that privacy decision.
 func TestOfflineSourceSaysItCannotBeReached(t *testing.T) {
 	a := newTestOffline(t)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	texts := tt.Texts()
-
-	// Not a session list, not "no source", not "pick one on the left".
 	mustNotShow(t, texts, i18n.S("state.noSessionsTitle"))
 	mustNotShow(t, texts, i18n.S("state.noSourceTitle"))
 	mustNotShow(t, texts, i18n.S("session.noneHint"))
-	// The generic advice belongs to the no-error offline state; once there is a
-	// real error it must not stand in for the classified cause.
 	if tt.HasText(i18n.S("state.offlineBody")) {
 		t.Fatalf("generic offline advice replaced the classified cause; shown: %v", texts)
 	}
-
-	// The classified cause carries the category and the status code, in roost's
-	// own words rather than the server's sentence.
 	if want := fmt.Sprintf("%s · HTTP %d", S("source.server"), 503); !tt.HasText(want) {
 		t.Fatalf("classified cause %q is missing; shown: %v", want, texts)
 	}
-	// And it says what to do about that cause.
 	if !tt.HasText(S("source.serverHint")) {
 		t.Fatalf("no next step for a failing runtime; shown: %v", texts)
 	}
-	// Retained history is a cache; drafts and paused deliveries still need a person.
 	if !tt.HasText(S("source.retainedHint")) {
 		t.Fatalf("retained cache is not explained; shown: %v", texts)
 	}
-	// It names the source that cannot be reached, not just "a source".
 	if want := fmt.Sprintf(S("state.offlineTitle"), "Laptop"); !tt.HasText(want) {
 		t.Fatalf("the unreachable source is not named (%q); shown: %v", want, texts)
 	}
-	// The hard line: whatever the runtime sent back stays out of the window.
-	// Substring matching, because a leak would be part of a longer body.
 	rawBody := "Hermes service unavailable"
 	if tt.HasText(rawBody) {
 		t.Fatalf("the server's own error body was echoed: %q", rawBody)
 	}
-	// And it has to offer a way out, not just a diagnosis.
 	if _, ok := tt.Find(i18n.S("conn.retry")); !ok {
 		t.Fatal("no retry offered for an unreachable source")
 	}
@@ -353,12 +350,12 @@ func TestOfflineSourceSaysItCannotBeReached(t *testing.T) {
 	everyKeyTranslated(t, "source.server", "source.serverHint", "source.retainedHint", "state.offlineTitle", "conn.retry", "state.openSettings")
 }
 
-// everyKeyTranslated fails when a key is missing from a catalog or still renders
-// as its own name, which is how an untranslated string reaches a person.
 func everyKeyTranslated(t *testing.T, keys ...string) {
 	t.Helper()
 	previous := i18n.Get()
-	t.Cleanup(func() { i18n.Set(previous) })
+	t.Cleanup(func() {
+		i18n.Set(previous)
+	})
 	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
 		i18n.Set(lang)
 		for _, key := range keys {
@@ -369,12 +366,8 @@ func everyKeyTranslated(t *testing.T, keys ...string) {
 	}
 }
 
-// The connecting state says it is connecting, rather than claiming the source
-// is connected before its first list has arrived.
 func TestConnectingSourceSaysSo(t *testing.T) {
 	a := newTestWith(t, func(core.Source) (adapter.Adapter, error) {
-		// An adapter whose List never returns keeps the connection in
-		// "connecting", which is the state a slow agent shows while it starts.
 		return blockingAdapter{}, nil
 	})
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -382,21 +375,16 @@ func TestConnectingSourceSaysSo(t *testing.T) {
 	mustShow(t, tt.Texts(), fmt.Sprintf(i18n.S("state.connectingTitle"), "Demo"))
 }
 
-// A real button click must re-list the same source, not merely clear its error.
-// An offline state that carries an error renders the classified cause plus the
-// retained-cache note (view.go); the generic state.offlineBody is only for an
-// offline state without an error, so looking for it here was looking in the
-// wrong state, not catching a missing recovery advice.
 func TestOfflineRetryRecovers(t *testing.T) {
 	for _, width := range []int{1240, 640} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			source := &retrySource{}
-			a := newTestWith(t, func(core.Source) (adapter.Adapter, error) { return source, nil })
+			a := newTestWith(t, func(core.Source) (adapter.Adapter, error) {
+				return source, nil
+			})
 			waitConnState(t, a, "demo", client.StateError)
-			tt := ui.NewTester(a.View, width, 820)
+			tt := ui.NewTester(a.View, float32(width), 820)
 			tt.Frame()
-			// Prove the button is there before relying on it, and prove the
-			// state says what failed rather than only that something failed.
 			if _, ok := tt.Find(S("conn.retry")); !ok {
 				t.Fatal("no retry button to click in the offline state")
 			}
@@ -409,7 +397,6 @@ func TestOfflineRetryRecovers(t *testing.T) {
 			if !tt.HasText(S("source.retainedHint")) {
 				t.Fatalf("retained cache is not explained; shown: %v", tt.Texts())
 			}
-			// The fixture's own Error() string is not a diagnosis roost may show.
 			if tt.HasText("service unavailable") {
 				t.Fatalf("the adapter's raw error text was echoed; shown: %v", tt.Texts())
 			}

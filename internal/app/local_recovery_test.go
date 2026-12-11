@@ -1,15 +1,14 @@
 package app
 
 import (
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/vst93/roost/internal/adapter"
-	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/store"
 )
 
 func TestLocalRecoveryBlocksSendPreservesEditorAndDoesNotDrain(t *testing.T) {
@@ -17,18 +16,22 @@ func TestLocalRecoveryBlocksSendPreservesEditorAndDoesNotDrain(t *testing.T) {
 	defer a.client.Close()
 	p := filepath.Join(filepath.Dir(a.settings.Path()), "local.json")
 	raw := `CORRUPT PRIVATE DRAFT`
-	os.WriteFile(p, []byte(raw), 0600)
+	os.WriteFile(p, []byte(// Back to sidebar must not bypass unsaved guard.
+	raw), 0600)
 	a.local = store.OpenLocal(filepath.Dir(p))
-	a.client.Add(t.Context(), core.Source{ID: "A", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) { return composerFixture{}, nil })
+	a.client.Add(t.Context(), core.Source{ID: "A", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) {
+		return composerFixture{}, nil
+	})
 	until := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 3 && time.Now().Before(until) {
 		waitTickOf(a)
 	}
 	k := core.SessionKey{Source: "A", ID: "recent"}
-	a.selected, a.hasSel = k, true
-	a.composer = "NEW MEMORY DRAFT"
+	a.selected.Set(k)
+	a.hasSel.Set(true)
+	a.composer.Set("NEW MEMORY DRAFT")
 	a.send()
-	if !a.localRecovery || a.composer != "NEW MEMORY DRAFT" {
+	if !a.localRecovery || a.composer.Get() != "NEW MEMORY DRAFT" {
 		t.Fatal("send cleared memory/failed to explain")
 	}
 	if a.prepareReconnect() {
@@ -36,12 +39,12 @@ func TestLocalRecoveryBlocksSendPreservesEditorAndDoesNotDrain(t *testing.T) {
 	}
 	a.localRecovery = false
 	a.showSessionList()
-	if !a.hasSel || a.composer != "NEW MEMORY DRAFT" {
+	if !a.hasSel.Get() || a.composer.Get() != "NEW MEMORY DRAFT" {
 		t.Fatal("Back hid unsaved draft")
 	}
-	a.hasSel = false // Back to sidebar must not bypass unsaved guard.
+	a.hasSel.Set(false)
 	a.open(core.SessionKey{Source: "A", ID: "need"})
-	if a.selected != k || a.composer != "NEW MEMORY DRAFT" {
+	if a.selected.Get() != k || a.composer.Get() != "NEW MEMORY DRAFT" {
 		t.Fatal("hidden editor lost draft")
 	}
 	a.openLocalRecovery()
@@ -54,12 +57,12 @@ func TestLocalRecoveryBlocksSendPreservesEditorAndDoesNotDrain(t *testing.T) {
 	}
 	os.WriteFile(p, []byte(`{"A\u0000recent":{"draft":"RECOVERED DRAFT","queue":["HELD"],"queueSending":true}}`), 0600)
 	a.retryLocalState()
-	if a.localRecoveryNotice != "local.conflict" || a.composer != "NEW MEMORY DRAFT" {
+	if a.localRecoveryNotice != "local.conflict" || a.composer.Get() != "NEW MEMORY DRAFT" {
 		t.Fatal("conflict discarded editor")
 	}
-	a.composer = ""
+	a.composer.Set("")
 	a.retryLocalState()
-	if a.localRecovery || a.composer != "RECOVERED DRAFT" || a.local.Err() != nil {
+	if a.localRecovery || a.composer.Get() != "RECOVERED DRAFT" || a.local.Err() != nil {
 		t.Fatal("recovery did not restore draft")
 	}
 	st := a.local.Get(k)

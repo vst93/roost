@@ -2,14 +2,13 @@ package app
 
 import (
 	"fmt"
-	"reflect"
-	"testing"
-	"time"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/store"
+	"reflect"
+	"testing"
+	"time"
 )
 
 func TestRequestJumpSnapshotsStableOrderAndNoInputs(t *testing.T) {
@@ -17,20 +16,23 @@ func TestRequestJumpSnapshotsStableOrderAndNoInputs(t *testing.T) {
 	x := fixtureRequest("H", "recent", "a")
 	y := fixtureRequest("H", "recent", "b")
 	z := fixtureRequest("J", "recent", "same")
-	for _, ask := range []core.Ask{y, z, x} {
+	for _, ask := range // jump locates, it must never replace an old answer form
+	[]core.Ask{y, z, x} {
 		seedRequest(a, ask)
 	}
-	items := requestJumpItems(a.asksOf(a.selected))
+	items := requestJumpItems(a.asksOf(a.selected.Get()))
 	if len(items) != 2 || items[0].ask.ID != "a" || items[1].ask.ID != "b" {
 		t.Fatal("source/order", items)
 	}
 	items[0].ask.Questions[0].Options[0] = "mutated"
-	if a.asksOf(a.selected)[0].Questions[0].Options[0] != "main" {
+	if a.asksOf(a.selected.Get())[0].Questions[0].Options[0] != "main" {
 		t.Fatal("snapshot aliases client")
 	}
-	*a.askField(askFieldKey(x.Key(), "branch")) = "PRIVATE ANSWER"
-	*a.askField(askFieldKey(y.Key(), "secret")) = "PRIVATE SECRET"
-	tt := ui.NewTester(func() { a.requestJumpView(a.asksOf(a.selected)) }, 520, 460)
+	a.askField(askFieldKey(x.Key(), "branch")).Set("PRIVATE ANSWER")
+	a.askField(askFieldKey(y.Key(), "secret")).Set("PRIVATE SECRET")
+	tt := ui.NewTester(func() {
+		a.requestJumpView(a.asksOf(a.selected.Get()))
+	}, 520, 460)
 	tt.Frame()
 	if err := tt.Click(S("requests.jump")); err != nil {
 		t.Fatal(err)
@@ -54,7 +56,6 @@ func TestRequestJumpSnapshotsStableOrderAndNoInputs(t *testing.T) {
 		t.Fatal("no local requests still show a jump menu")
 	}
 }
-
 func TestRequestJumpSnapshotChangesAndContextGuards(t *testing.T) {
 	a := focusTestApp(t)
 	ask := fixtureRequest("H", "recent", "target")
@@ -69,14 +70,27 @@ func TestRequestJumpSnapshotChangesAndContextGuards(t *testing.T) {
 	if !d.stale || a.requestReveal != nil {
 		t.Fatal("changed then returned snapshot rearmed")
 	}
-	for _, block := range []func(){func() { a.termOpen = true }, func() { a.hasSel = false }, func() { a.screen = ScreenSettings }, func() { a.requestPanel = &requestPanel{} }, func() { a.palette.open = true }} {
+	for _, block := range []func(){func() {
+		a.termOpen = true
+	}, func() {
+		a.hasSel.Set(false)
+	}, func() {
+		a.screen.Set(ScreenSettings)
+	}, func() {
+		a.requestPanel = &requestPanel{}
+	}, func() {
+		a.palette.open = true
+	}} {
 		block()
 		a.jumpToRequest(a.client, &requestSnapshot{ask: ask})
 		if a.requestReveal != nil {
 			t.Fatal("context escaped")
 		}
-		a.termOpen, a.hasSel = false, true
-		a.screen, a.requestPanel, a.palette.open = ScreenChat, nil, false
+		a.termOpen = false
+		a.hasSel.Set(true)
+		a.screen.Set(ScreenChat)
+		a.requestPanel = nil
+		a.palette.open = false
 	}
 	a.jumpToRequest(nil, &requestSnapshot{ask: ask})
 	other := copyRequest(ask)
@@ -92,7 +106,6 @@ func TestRequestJumpSnapshotChangesAndContextGuards(t *testing.T) {
 		t.Fatal("ended request navigated")
 	}
 }
-
 func TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm(t *testing.T) {
 	a := focusTestApp(t)
 	for i := 0; i < 14; i++ {
@@ -100,14 +113,14 @@ func TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm(t *testing.T)
 		ask.At = time.Unix(int64(100+i), 0)
 		seedRequest(a, ask)
 	}
-	asks := a.asksOf(a.selected)
+	asks := a.asksOf(a.selected.Get())
 	last := asks[len(asks)-1]
 	form := a.bindAnswerForm(last)
-	form.stale = true // jump locates, it must never replace an old answer form
+	form.stale = true
 	field := askFieldKey(last.Key(), "branch")
-	*a.askField(field) = "KEPT OLD ANSWER"
-	a.composer = "UNSAVED EDITOR"
-	if err := a.local.Update(a.selected, func(s *store.SessionLocal) {
+	a.askField(field).Set("KEPT OLD ANSWER")
+	a.composer.Set("UNSAVED EDITOR")
+	if err := a.local.Update(a.selected.Get(), func(s *store.SessionLocal) {
 		s.Draft = "SAVED"
 		s.Queue = []string{"UNKNOWN"}
 		s.QueuePaused, s.QueueSending, s.QueueWait = true, true, true
@@ -115,8 +128,10 @@ func TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm(t *testing.T)
 		t.Fatal(err)
 	}
 	before, list := a.local.All(), a.list
-	a.following = false
-	tt := ui.NewTester(func() { a.requestJumpView(a.asksOf(a.selected)) }, 520, 460)
+	a.following.Set(false)
+	tt := ui.NewTester(func() {
+		a.requestJumpView(a.asksOf(a.selected.Get()))
+	}, 520, 460)
 	tt.Frame()
 	if err := tt.Click(S("requests.jump")); err != nil {
 		t.Fatal(err)
@@ -130,7 +145,7 @@ func TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm(t *testing.T)
 	if a.requestReveal == nil || !reflect.DeepEqual(*a.requestReveal, last) {
 		t.Fatal("keyboard did not choose exact last request", a.requestReveal)
 	}
-	if a.composer != "UNSAVED EDITOR" || !reflect.DeepEqual(before, a.local.All()) || !reflect.DeepEqual(list, a.list) || a.following || a.composerFocus || len(a.answers) > 0 || *a.askField(field) != "KEPT OLD ANSWER" || a.answerForms[last.Key()] != form || !form.stale {
+	if a.composer.Get() != "UNSAVED EDITOR" || !reflect.DeepEqual(before, a.local.All()) || !reflect.DeepEqual(list, a.list) || a.following.Get() || a.composerFocus || len(a.answers) > 0 || a.askField(field).Get() != "KEPT OLD ANSWER" || a.answerForms[last.Key()] != form || !form.stale {
 		t.Fatal("navigation changed input/queue/form/reading")
 	}
 	a.expireRequestReveal(a.requestReveal)
@@ -148,13 +163,14 @@ func TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm(t *testing.T)
 	}
 	i18n.Set(i18n.EN)
 }
-
 func TestRequestJumpOpenMenuDoesNotRebindChangedRow(t *testing.T) {
 	a := focusTestApp(t)
 	ask := fixtureRequest("H", "recent", "a")
 	seedRequest(a, ask)
 	seedRequest(a, fixtureRequest("H", "recent", "b"))
-	tt := ui.NewTester(func() { a.requestJumpView(a.asksOf(a.selected)) }, 520, 460)
+	tt := ui.NewTester(func() {
+		a.requestJumpView(a.asksOf(a.selected.Get()))
+	}, 520, 460)
 	tt.Frame()
 	tt.Click(S("requests.jump"))
 	changed := copyRequest(ask)

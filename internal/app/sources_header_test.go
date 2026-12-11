@@ -2,30 +2,66 @@ package app
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
+	"github.com/vst93/roost/internal/view"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
-
-	"github.com/vst93/roost/internal/adapter"
-	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/store"
-	"github.com/vst93/roost/internal/view"
 )
 
-// R10: the sources are the only range entry, and the rest of the header lives
+func r10Header(t *testing.T, a *App, w, h int) (controls []string,// R10: the sources are the only range entry, and the rest of the header lives
 // in one explicit panel. These helpers measure the real sidebar view, not a
 // hand-built copy of it.
-
 // r10Header counts only the sidebar header's own focusable controls: the
 // transcript toolbar, footer and composer are not part of this budget.
-func r10Header(t *testing.T, a *App, w, h int) (controls []string, firstRowY float32, found bool) {
+// G0: window actions live in the top navigation, the filter entry remains
+// available, and the first session row stays reachable without a tall toolbar.
+// These conditions live in the panel, not in the default header (R10/R13),
+// so this list names the entries that still exist and must not appear
+// here.
+// The narrow layout shows one pane; with nothing selected that pane is the
+// session list, which is where the header budget has to hold too.
+// G1: a source choice filters the list and nothing else.
+// Drive the real dropdown. chooseSource does the two clicks and proves the
+// popup was really on screen; a test that only assigns a.sidebarNav.source.Get()
+// cannot satisfy it, because there would be no option to find.
+// The trigger's visible text is the range: it must stop saying "all sources"
+// and start naming the chosen one, or the click changed state invisibly.
+// Single source must not offer a dropdown that cannot change anything.
+// chooseSource picks a source through the real dropdown: open the trigger, find
+// the option on screen, click it, and require the state to have followed. An
+// implementation that assigns a.sidebarNav.source.Get() directly has no popup for the
+// first assertion to find, so it fails here rather than passing silently.
+// drawn reports whether the frame currently draws want anywhere, which is how
+// the range trigger's own text can be checked: the trigger's label is a drawn
+// text node, not part of its accessibility rectangle.
+// G3: the panel is closed by default, holds the controls, keeps its conditions
+// when closed, and clears only the conditions.
+// Reach the panel entry from the keyboard alone.
+// The panel holds no search field: the sidebar has one of its own in the row above
+// the trigger, and a second field filtering the same list was two answers to one
+// question, with the worse one inside a popup that has to be opened first.
+// The count is the heading's own state now, so it shows without opening the
+// panel, and it is one accessible statement rather than two numbers.
+// Escape closes and hands the focus back to the entry.
+// Clearing lives in the panel that sets the conditions, not on a banner
+// under the heading.
+// G4: a single source does not repeat itself on every row, and several sources
+// still say which one a row came from.
+// Local is the ordinary case and carries no mark: a pill saying "Local" on
+// every row is a column of identical words, and it costs the title the width
+// it needs. Only the exception — another machine — is worth one.
+// The row's accessible label is the production one: building it by hand
+// here let the label gain a status suffix without this gate noticing.
+firstRowY float32, found bool) {
 	t.Helper()
-	tt := ui.NewTester(a.View, w, h)
+	tt := ui.NewTester(a.View, float32(w), float32(h))
 	tt.Frame()
 	sidebarRight := float32(w)
 	if w >= narrowWidth {
@@ -50,20 +86,20 @@ func r10Header(t *testing.T, a *App, w, h int) (controls []string, firstRowY flo
 		if it.header || it.next {
 			continue
 		}
-		if node, ok := tt.Access(sidebarRowLabel(it.row, a.sourceName(it.row.Session.Source))); ok {
+		if node, ok := tt.AccessNamed(sidebarRowLabel(it.row, a.sourceName(it.row.Session.Source))); ok {
 			return controls, node.Bounds.Y, true
 		}
 	}
 	return controls, 0, false
 }
-
 func r10TwoSources(t *testing.T) *App {
 	t.Helper()
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
 	for _, id := range []core.SourceID{"A", "B"} {
-		a.client.Add(t.Context(), core.Source{ID: id, Kind: core.KindHermes, Name: "Fixture " + string(id)},
-			func(core.Source) (adapter.Adapter, error) { return testFixture{}, nil })
+		a.client.Add(t.Context(), core.Source{ID: id, Kind: core.KindHermes, Name: "Fixture " + string(id)}, func(core.Source) (adapter.Adapter, error) {
+			return testFixture{}, nil
+		})
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for len(a.client.Sessions()) != 6 && time.Now().Before(deadline) {
@@ -72,12 +108,11 @@ func r10TwoSources(t *testing.T) *App {
 	if len(a.client.Sessions()) != 6 {
 		t.Fatal("G0 two-source fixture unavailable")
 	}
-	a.selected, a.hasSel = core.SessionKey{Source: "A", ID: "recent"}, true
+	a.selected.Set(core.SessionKey{Source: "A", ID: "recent"})
+	a.hasSel.Set(true)
 	return a
 }
 
-// G0: window actions live in the top navigation, the filter entry remains
-// available, and the first session row stays reachable without a tall toolbar.
 func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	checkControls := func(layout string, controls []string) {
 		t.Helper()
@@ -94,13 +129,7 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	// These conditions live in the panel, not in the default header (R10/R13),
-	// so this list names the entries that still exist and must not appear
-	// here.
-	for _, banned := range []string{
-		S("sidebar.filter"), S("sidebar.hasDraft"),
-		S("sidebar.pinnedOnly"), S("sidebar.unread"),
-	} {
+	for _, banned := range []string{S("sidebar.filter"), S("sidebar.hasDraft"), S("sidebar.pinnedOnly"), S("sidebar.unread")} {
 		if rect, ok := tt.Find(banned); ok {
 			t.Errorf("G0 default header still renders %q at %+v", banned, rect)
 		}
@@ -118,11 +147,9 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	if firstY > 200 {
 		t.Errorf("G0 first session row at y=%.1f, want at most 200", firstY)
 	}
-	// The narrow layout shows one pane; with nothing selected that pane is the
-	// session list, which is where the header budget has to hold too.
 	narrow := focusTestApp(t)
-	narrow.hasSel = false
-	narrow.selected = core.SessionKey{}
+	narrow.hasSel.Set(false)
+	narrow.selected.Set(core.SessionKey{})
 	narrowControls, narrowY, ok := r10Header(t, narrow, 640, 820)
 	if !ok || narrowY > 200 {
 		t.Errorf("G0 narrow first session row at y=%.1f (found=%t), want at most 200", narrowY, ok)
@@ -131,11 +158,12 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	t.Logf("G0 header controls=%d (%v); first row y=%.1f wide, %.1f narrow (%v)", len(controls), controls, firstY, narrowY, narrowControls)
 }
 
-// G1: a source choice filters the list and nothing else.
 func TestSourceScopeOnlyFilters(t *testing.T) {
 	a := r10TwoSources(t)
-	target := a.selected
-	a.local.Update(target, func(s *store.SessionLocal) { s.Draft, s.Queue = "R10 keep draft", []string{"R10 keep queued"} })
+	target := a.selected.Get()
+	a.local.Update(target, func(s *store.SessionLocal) {
+		s.Draft, s.Queue = "R10 keep draft", []string{"R10 keep queued"}
+	})
 	before := a.local.All()
 	keysBefore := make([]core.SessionKey, 0, len(a.client.Sessions()))
 	for _, s := range a.client.Sessions() {
@@ -146,17 +174,12 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	if _, ok := tt.Find(S("sidebar.sourceFilter")); !ok {
 		t.Fatal("G1 multi-source header has no range entry")
 	}
-	// Drive the real dropdown. chooseSource does the two clicks and proves the
-	// popup was really on screen; a test that only assigns a.sidebarNav.source
-	// cannot satisfy it, because there would be no option to find.
 	if !chooseSource(t, a, tt, "B") {
 		t.Fatal("G3 the range was not chosen through the dropdown")
 	}
-	if a.sidebarNav.source != "B" {
-		t.Fatalf("G1 the dropdown did not set the range (source=%q); clicking the option must be what filters", a.sidebarNav.source)
+	if a.sidebarNav.source.Get() != "B" {
+		t.Fatalf("G1 the dropdown did not set the range (source=%q); clicking the option must be what filters", a.sidebarNav.source.Get())
 	}
-	// The trigger's visible text is the range: it must stop saying "all sources"
-	// and start naming the chosen one, or the click changed state invisibly.
 	if drawn(tt, S("sidebar.allSources")) {
 		t.Error("G1 the trigger still says all sources after choosing source B")
 	}
@@ -171,8 +194,8 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 		}
 	}
 	st := a.local.Get(target)
-	if a.selected != target || !a.hasSel {
-		t.Errorf("G1 range changed selection: %v hasSel=%t", a.selected, a.hasSel)
+	if a.selected.Get() != target || !a.hasSel.Get() {
+		t.Errorf("G1 range changed selection: %v hasSel=%t", a.selected.Get(), a.hasSel.Get())
 	}
 	if st.Draft != "R10 keep draft" || !reflect.DeepEqual(st.Queue, []string{"R10 keep queued"}) {
 		t.Errorf("G1 range changed the target projection: Draft=%q Queue=%q", st.Draft, st.Queue)
@@ -193,13 +216,12 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	if !chooseSource(t, a, tt, "") {
 		t.Fatal("G3 all sources was not restored through the dropdown")
 	}
-	if a.sidebarNav.source != "" {
-		t.Fatalf("G1 restoring all sources left range=%q", a.sidebarNav.source)
+	if a.sidebarNav.source.Get() != "" {
+		t.Fatalf("G1 restoring all sources left range=%q", a.sidebarNav.source.Get())
 	}
-	if len(a.filteredGroups()) == 0 || a.selected != target {
+	if len(a.filteredGroups()) == 0 || a.selected.Get() != target {
 		t.Error("G1 restoring all sources lost rows or changed selection")
 	}
-	// Single source must not offer a dropdown that cannot change anything.
 	single := focusTestApp(t)
 	st2 := ui.NewTester(single.View, 1240, 820)
 	st2.Frame()
@@ -208,10 +230,6 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	}
 }
 
-// chooseSource picks a source through the real dropdown: open the trigger, find
-// the option on screen, click it, and require the state to have followed. An
-// implementation that assigns a.sidebarNav.source directly has no popup for the
-// first assertion to find, so it fails here rather than passing silently.
 func chooseSource(t *testing.T, a *App, tt *ui.Tester, id core.SourceID) bool {
 	t.Helper()
 	if err := tt.Click(S("sidebar.sourceFilter")); err != nil {
@@ -229,15 +247,12 @@ func chooseSource(t *testing.T, a *App, tt *ui.Tester, id core.SourceID) bool {
 		t.Fatalf("G3 the %q option cannot be chosen: %v", option, err)
 	}
 	tt.Frame()
-	if a.sidebarNav.source != id {
-		t.Fatalf("G3 choosing %q left the range at %q", id, a.sidebarNav.source)
+	if a.sidebarNav.source.Get() != id {
+		t.Fatalf("G3 choosing %q left the range at %q", id, a.sidebarNav.source.Get())
 	}
 	return true
 }
 
-// drawn reports whether the frame currently draws want anywhere, which is how
-// the range trigger's own text can be checked: the trigger's label is a drawn
-// text node, not part of its accessibility rectangle.
 func drawn(tt *ui.Tester, want string) bool {
 	for _, text := range tt.Texts() {
 		if text == want {
@@ -247,15 +262,13 @@ func drawn(tt *ui.Tester, want string) bool {
 	return false
 }
 
-// G3: the panel is closed by default, holds the controls, keeps its conditions
-// when closed, and clears only the conditions.
 func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	a := focusTestApp(t)
-	target := a.selected
+	target := a.selected.Get()
 	before := a.local.All()
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if a.sidebarNav.panel {
+	if a.sidebarNav.panel.Get() {
 		t.Fatal("G3 the panel starts open")
 	}
 	for _, key := range []string{"sidebar.filter", "sidebar.hasDraft", "sidebar.pinnedOnly", "sidebar.sortRecent"} {
@@ -268,7 +281,6 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	if !found {
 		t.Fatalf("missing session row %q", name)
 	}
-	// Reach the panel entry from the keyboard alone.
 	reached := false
 	for i := 0; i < 40; i++ {
 		tt.Key(0, ui.KeyTab)
@@ -283,15 +295,15 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if !a.sidebarNav.panel {
+	if !a.sidebarNav.panel.Get() {
 		t.Fatal("G3 Enter did not open the panel")
 	}
 	if after, ok := tt.Find(name); !ok || beforeRow != after {
 		t.Fatalf("opening filters moved the session list: %+v → %+v", beforeRow, after)
 	}
-	tt.ClickAt(1100, 760)
+	tt.ClickAt(ui.Point{X: 1100, Y: 760})
 	tt.Frame()
-	if a.sidebarNav.panel {
+	if a.sidebarNav.panel.Get() {
 		t.Fatal("clicking outside did not dismiss filters")
 	}
 	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
@@ -303,9 +315,6 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 			t.Errorf("G3 the open panel is missing %q", key)
 		}
 	}
-	// The panel holds no search field: the sidebar has one of its own in the row above
-	// the trigger, and a second field filtering the same list was two answers to one
-	// question, with the worse one inside a popup that has to be opened first.
 	if _, ok := tt.Find(S("sidebar.filter")); ok {
 		t.Error("the filter panel repeats the sidebar's search field")
 	}
@@ -325,20 +334,17 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	}
 	reopened := New(nil, settings, a.local)
 	defer reopened.Close()
-	if reopened.sidebarNav.sort != orderOldest || reopened.sidebarNav.panel {
+	if reopened.sidebarNav.sort != orderOldest || reopened.sidebarNav.panel.Get() {
 		t.Fatalf("G3 reopening restored the wrong sort or panel state: %+v", reopened.sidebarNav)
 	}
 	a.sidebarNav.query = "Recent"
 	tt.Frame()
-	// The count is the heading's own state now, so it shows without opening the
-	// panel, and it is one accessible statement rather than two numbers.
 	if n := countNamed(tt, fmt.Sprintf(S("sidebar.countLabel"), "1 / 3")); n != 1 {
 		t.Errorf("G3 the heading does not count the narrowed list once (%d nodes)", n)
 	}
-	// Escape closes and hands the focus back to the entry.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.sidebarNav.panel {
+	if a.sidebarNav.panel.Get() {
 		t.Fatal("G3 Escape did not close the panel")
 	}
 	if !tt.Focused(S("sidebar.filtersLabel")) {
@@ -347,8 +353,6 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	if a.sidebarNav.query != "Recent" {
 		t.Error("G3 closing the panel dropped its conditions")
 	}
-	// Clearing lives in the panel that sets the conditions, not on a banner
-	// under the heading.
 	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
 		t.Fatalf("G3 the panel entry is unusable: %v", err)
 	}
@@ -362,7 +366,7 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	if a.sidebarNav.query != "" || a.sidebarFiltersActive() {
 		t.Error("G3 clear did not drop the conditions")
 	}
-	if a.selected != target || !a.hasSel {
+	if a.selected.Get() != target || !a.hasSel.Get() {
 		t.Error("G3 clearing changed the selection")
 	}
 	if !reflect.DeepEqual(before, a.local.All()) {
@@ -370,8 +374,6 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	}
 }
 
-// G4: a single source does not repeat itself on every row, and several sources
-// still say which one a row came from.
 func TestSessionRowIdentityIsNotRepeated(t *testing.T) {
 	single := focusTestApp(t)
 	tt := ui.NewTester(single.View, 1240, 820)
@@ -379,9 +381,6 @@ func TestSessionRowIdentityIsNotRepeated(t *testing.T) {
 	first := single.sidebarItems()[0].row
 	title, titleOK := tt.Find(first.Title)
 	age, ageOK := tt.Find(view.Ago(first.Session.Updated, time.Now()))
-	// Local is the ordinary case and carries no mark: a pill saying "Local" on
-	// every row is a column of identical words, and it costs the title the width
-	// it needs. Only the exception — another machine — is worth one.
 	if _, ok := tt.Find(S("sidebar.local")); ok {
 		t.Error("G4 a local row marks itself local")
 	}
@@ -392,10 +391,8 @@ func TestSessionRowIdentityIsNotRepeated(t *testing.T) {
 		if it.header || it.next {
 			continue
 		}
-		// The row's accessible label is the production one: building it by hand
-		// here let the label gain a status suffix without this gate noticing.
 		label := sidebarRowLabel(it.row, single.sourceName(it.row.Session.Source))
-		node, ok := tt.Access(label)
+		node, ok := tt.AccessNamed(label)
 		if !ok {
 			t.Fatalf("G4 row %q missing from the tree", it.row.Title)
 		}
@@ -424,10 +421,11 @@ func TestSessionRowIdentityIsNotRepeated(t *testing.T) {
 		}
 	}
 }
-
 func TestHermesSidebarUsesOneChronologicalList(t *testing.T) {
 	a := focusTestApp(t)
-	a.local.Update(core.SessionKey{Source: "H", ID: "pin"}, func(s *store.SessionLocal) { s.Pinned = true })
+	a.local.Update(core.SessionKey{Source: "H", ID: "pin"}, func(s *store.SessionLocal) {
+		s.Pinned = true
+	})
 	before := a.local.All()
 	for _, order := range []int{orderDefault, orderOldest} {
 		a.sidebarNav.sort = order
@@ -447,7 +445,7 @@ func TestHermesSidebarUsesOneChronologicalList(t *testing.T) {
 			}
 		}
 	}
-	if a.selected != (core.SessionKey{Source: "H", ID: "recent"}) || !reflect.DeepEqual(before, a.local.All()) {
+	if a.selected.Get() != (core.SessionKey{Source: "H", ID: "recent"}) || !reflect.DeepEqual(before, a.local.All()) {
 		t.Error("sorting changed the selection or wrote local state")
 	}
 }

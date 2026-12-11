@@ -93,7 +93,7 @@ func TestAPickLandsOnItsOption(t *testing.T) {
 	if !ok {
 		t.Fatalf("no second option: %v", tt.Texts())
 	}
-	tt.ClickAt(second.Bounds.X+second.Bounds.W/2, second.Bounds.Y+second.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: second.Bounds.X + second.Bounds.W/2, Y: second.Bounds.Y + second.Bounds.H/2})
 	tt.Frame()
 	if len(picked) == 0 {
 		t.Fatal("the pick was never reported")
@@ -127,11 +127,11 @@ func TestDraggingAcrossTheTrackPicksTheOptionUnderThePointer(t *testing.T) {
 	if !ok {
 		t.Fatal("no third option")
 	}
-	tt.Press(one.Bounds.X+one.Bounds.W/2, one.Bounds.Y+one.Bounds.H/2)
+	tt.Press(ui.Point{X: one.Bounds.X + one.Bounds.W/2, Y: one.Bounds.Y + one.Bounds.H/2}, 0)
 	tt.Frame()
-	tt.Move(three.Bounds.X+three.Bounds.W/2, three.Bounds.Y+three.Bounds.H/2)
+	tt.MoveTo(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
 	tt.Frame()
-	tt.Release(three.Bounds.X+three.Bounds.W/2, three.Bounds.Y+three.Bounds.H/2)
+	tt.Release(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
 	tt.Frame()
 	if selected != 2 {
 		t.Fatalf("drag selected %d, want third option", selected)
@@ -143,7 +143,7 @@ func TestEveryPanelControlIsTheSameOne(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	waitSessions(t, a)
-	a.sidebarNav.panel = true
+	a.sidebarNav.panel.Set(true)
 	tt := ui.NewTester(a.View, 1240, 820)
 	for i := 0; i < 3; i++ {
 		tt.Frame()

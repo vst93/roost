@@ -2,26 +2,24 @@ package app
 
 import (
 	"fmt"
-	"html"
-	"sort"
-	"strings"
-	"time"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/vst93/roost/internal/core"
+	"html"
+	"sort"
+	"strings"
+	"time"
 )
 
 func (a *App) openFind() {
-	if !a.hasSel || a.termOpen {
+	if !a.hasSel.Get() || a.termOpen {
 		return
 	}
 	a.searching = true
 	a.reindexFind()
 	a.refresh()
 }
-
 func (a *App) closeFind() {
 	a.findTarget = nil
 	a.findNotice = ""
@@ -32,12 +30,8 @@ func (a *App) closeFind() {
 	a.findIndex = -1
 	a.findOptions = newFindOptions()
 	a.findMarkdownCache = nil
-	// Closing never scrolls or resumes following over a historical match.
 	a.refresh()
 }
-
-// Count matching history entries, not raw occurrences inside Markdown. Snapshot
-// refreshes preserve the selected event by ID, but never navigate implicitly.
 func (a *App) reindexFind() {
 	a.findMatches = nil
 	a.findIndex = -1
@@ -50,7 +44,33 @@ func (a *App) reindexFind() {
 		return
 	}
 	present := false
-	for i, e := range a.transcript {
+	for i, e := range // Closing never scrolls or resumes following over a historical match.
+	// Count matching history entries, not raw occurrences inside Markdown. Snapshot
+	// refreshes preserve the selected event by ID, but never navigate implicitly.
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
+	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): textInput no longer takes a context: give the key to the element it makes with .Key
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// findSpans turns a plain transcript string into runs with the active query
+	// marked in yellow. Matching is literal and follows the same case rule as the
+	// result index, so the visible treatment never disagrees with the counter.
+	// highlightMarkdown preserves Markdown formatting while marking literal text
+	// matches. It only edits parsed text nodes, so code fences and inline code stay
+	// intact. Results are memoized by event while the find surface is open.
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	// The search layer owns the space below the header. It is modal for
+	// pointer routing, but has no scrim: the transcript remains visible
+	// underneath while the panel floats above it.
+	// TODO(mygo 1.0): .Top(a.headerReserve(bar)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .MaxHeight(min(h-a.headerReserve(bar)-Space16, h*.72)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// A result navigation is consumed once, after the first complete history read.
+	// Ordinary refreshes reindex matches but never repeat a search-result jump.
+	a.transcript.Get() {
 		if e.ID == a.findID {
 			present = true
 		}
@@ -71,9 +91,9 @@ func (a *App) reindexFind() {
 		a.findNotice = ""
 	}
 }
-
-func (a *App) jumpToMatch() { a.stepFind(1) }
-
+func (a *App) jumpToMatch() {
+	a.stepFind(1)
+}
 func (a *App) stepFind(direction int) {
 	a.findTarget = nil
 	a.findNotice = ""
@@ -91,9 +111,8 @@ func (a *App) stepFind(direction int) {
 	}
 	a.locateHistoryRow(a.findMatches[a.findIndex])
 }
-
 func (a *App) locateHistoryRow(i int) {
-	e := a.transcript[i]
+	e := a.transcript.Get()[i]
 	a.findID = e.ID
 	a.findPulseUntil = time.Now().Add(900 * time.Millisecond)
 	if e.Kind == core.EventTool || e.Kind == core.EventThinking {
@@ -102,15 +121,14 @@ func (a *App) locateHistoryRow(i int) {
 		}
 		a.folded[e.ID] = true
 	}
-	a.following = false
-	a.turnJump, a.turnGlide = turnJumpState{}, turnGlide{}
+	a.following.Set(false)
+	a.turnJump = turnJumpState{}
+	a.turnGlide = turnGlide{}
 	a.list.ScrollTo(i, s.Start)
 	a.refresh()
 }
-
 func (a *App) searchBar() ui.Element {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := windowSize(c)
 	if wide() {
 		w -= a.sidebarWidth
@@ -120,22 +138,19 @@ func (a *App) searchBar() ui.Element {
 	if a.phone() {
 		height = 156
 	}
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	if _, h := windowSize(c); h > 0 {
-		// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 		height = min(height, max(80, h-a.headerReserve(c.TitleBar().Get())-Space24))
 	}
-	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	panel := ui.Column().Style(s.Width(width), s.Height(height), s.AlignSelf(s.End), s.Padding(Space12), s.Gap(Space8), s.Radius(RadiusPanel)).
-		Material(a.pal.chrome())
+	panel := ui.Column().Style(s.Width(width), s.Height(height), s.AlignSelf(s.End), s.Padding(Space12), s.Gap(Space8), s.Radius(RadiusPanel)).Material(a.pal.chrome())
 	panel.Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusCard), s.Padding(Space4, Space8)).Material(a.pal.controlGlass()).Children(func() {
-			// TODO(mygo 1.0): textInput no longer takes a context: give the key to the element it makes with .Key
 			in := a.textInput(a.query)
 			in.Placeholder(S("search.placeholder"))
 			in.Element = in.Element.Style(s.Grow(1))
 			in.Label(S("search.label")).AutoFocus()
-			ui.Watch(func() string { return a.query.Get() }, func(v, _ string) {
+			ui.Watch(func() string {
+				return a.query.Get()
+			}, func(v, _ string) {
 				a.findTarget = nil
 				a.findNotice = ""
 				a.findID = ""
@@ -162,7 +177,6 @@ func (a *App) searchBar() ui.Element {
 				return false
 			})
 			n := len(a.findMatches)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if strings.TrimSpace(a.query.Get()) != "" {
 				label := S("search.none")
 				if n > 0 {
@@ -174,7 +188,6 @@ func (a *App) searchBar() ui.Element {
 				if a.findTarget != nil {
 					label = S("search.locating")
 				}
-				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(label).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 			}
 			iconSquare("arrow-up", S("search.previous"), a.tapSize(28)).Disabled(n == 0).OnClick(func() {
@@ -188,18 +201,13 @@ func (a *App) searchBar() ui.Element {
 			})
 		})
 		a.findOptionsView()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.findNotice != "" {
-			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(S(a.findNotice)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 		}
 	})
 	return panel
 }
 
-// findSpans turns a plain transcript string into runs with the active query
-// marked in yellow. Matching is literal and follows the same case rule as the
-// result index, so the visible treatment never disagrees with the counter.
 type findMarkdownCacheEntry struct {
 	source    string
 	query     string
@@ -207,9 +215,6 @@ type findMarkdownCacheEntry struct {
 	marked    string
 }
 
-// highlightMarkdown preserves Markdown formatting while marking literal text
-// matches. It only edits parsed text nodes, so code fences and inline code stay
-// intact. Results are memoized by event while the find surface is open.
 func (a *App) highlightMarkdown(id, source string) string {
 	query := strings.TrimSpace(a.query.Get())
 	if !a.searching || query == "" || source == "" {
@@ -285,7 +290,9 @@ func markMarkdownText(source, query string, matchCase bool) string {
 	if len(matches) == 0 {
 		return source
 	}
-	sort.Slice(matches, func(i, j int) bool { return matches[i].start < matches[j].start })
+	sort.Slice(matches, func(i, j int) bool {
+		return matches[i].start < matches[j].start
+	})
 	var out strings.Builder
 	out.Grow(len(source) + len(matches)*13)
 	last := 0
@@ -302,7 +309,6 @@ func markMarkdownText(source, query string, matchCase bool) string {
 	out.WriteString(source[last:])
 	return out.String()
 }
-
 func (a *App) findSpans(text string) []ui.Span {
 	q := strings.TrimSpace(a.query.Get())
 	if !a.searching || q == "" || text == "" {
@@ -341,14 +347,11 @@ func (a *App) findSpans(text string) []ui.Span {
 		if at > start {
 			spans = append(spans, ui.Span{Text: string(haystack[start:at])})
 		}
-		spans = append(spans, ui.Span{
-			Text: string(haystack[at : at+len(needle)]), Style: s.Of(s.TextColor(s.Hex("#1c1c1e")), s.Background(s.Hex("#ffd60a")), s.Radius(3), s.Padding(0, 2)),
-		})
+		spans = append(spans, ui.Span{Text: string(haystack[at : at+len(needle)]), Style: s.Of(s.TextColor(s.Hex("#1c1c1e")), s.Background(s.Hex("#ffd60a")), s.Radius(3), s.Padding(0, 2))})
 		start = at + len(needle)
 	}
 	return spans
 }
-
 func (a *App) searchRichText(text string, size float32, color s.Color) bool {
 	spans := a.findSpans(text)
 	if len(spans) == 0 {
@@ -357,7 +360,6 @@ func (a *App) searchRichText(text string, size float32, color s.Color) bool {
 	ui.Spans(spans).Style(s.FontSize(size), s.TextColor(color)).Selectable()
 	return true
 }
-
 func (a *App) findRowTint(id string) s.Color {
 	c := ui.Current()
 	if !a.searching || a.findID != id {
@@ -372,24 +374,17 @@ func (a *App) findRowTint(id string) s.Color {
 	}
 	return s.RGBA(255, 214, 10, alpha)
 }
-
 func (a *App) searchOverlay(bar ui.TitleBar) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	_, h := windowSize(c)
 	ui.Overlay(func() {
-		// The search layer owns the space below the header. It is modal for
-		// pointer routing, but has no scrim: the transcript remains visible
-		// underneath while the panel floats above it.
 		left := float32(0)
 		if wide() {
 			left = a.sidebarWidth
 		}
-		// TODO(mygo 1.0): .Top(a.headerReserve(bar)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		back := ui.Box().Style(s.Position(s.Absolute), s.Left(left), s.Right(0), s.Top(a.headerReserve(bar)), s.Bottom(0)).Modal()
 		var panel ui.Element
 		back.Children(func() {
-			// TODO(mygo 1.0): .MaxHeight(min(h-a.headerReserve(bar)-Space16, h*.72)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(s.Position(s.Absolute), s.Top(Space8), s.Left(Space16), s.Right(Space16), s.Align(s.End), s.MaxHeight(min(h-a.headerReserve(bar)-Space16, h*.72))).Children(func() {
 				panel = a.searchBar()
 			})
@@ -403,8 +398,6 @@ func (a *App) searchOverlay(bar ui.TitleBar) {
 	})
 }
 
-// A result navigation is consumed once, after the first complete history read.
-// Ordinary refreshes reindex matches but never repeat a search-result jump.
 type resultFind struct {
 	key   core.SessionKey
 	query string
@@ -417,8 +410,8 @@ func (a *App) beginResultFind(k core.SessionKey, query, event string) {
 	a.query.Set(query)
 	a.findTarget = &resultFind{key: k, query: query, event: event}
 	a.reindexFind()
-	if !a.loading {
-		if a.loadErr != nil && len(a.transcript) == 0 {
+	if !a.loading.Get() {
+		if a.loadErr.Get() != nil && len(a.transcript.Get()) == 0 {
 			a.findTarget = nil
 			a.findNotice = "search.historyFailed"
 		} else {
@@ -427,18 +420,17 @@ func (a *App) beginResultFind(k core.SessionKey, query, event string) {
 	}
 	a.refresh()
 }
-
 func (a *App) finishResultFind() {
 	t := a.findTarget
 	if t == nil {
 		return
 	}
 	a.findTarget = nil
-	if !a.searching || !a.hasSel || a.selected != t.key || a.query.Get() != t.query {
+	if !a.searching || !a.hasSel.Get() || a.selected.Get() != t.key || a.query.Get() != t.query {
 		return
 	}
 	if t.event != "" {
-		for i, e := range a.transcript {
+		for i, e := range a.transcript.Get() {
 			if e.ID == t.event {
 				a.locateHistoryRow(i)
 				a.reindexFind()

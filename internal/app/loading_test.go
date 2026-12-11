@@ -2,49 +2,28 @@ package app
 
 import (
 	"context"
-	"sync"
-	"testing"
-	"time"
-
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/fake"
 	"github.com/vst93/roost/internal/core"
+	"sync"
+	"testing"
+	"time"
 )
 
-// Opening and switching sessions is the motion a person repeats all day. Three
-// things have to be true for it to feel like a native app rather than a client
-// waiting on a network:
-//
-//   - the UI thread never performs the read itself;
-//   - a read that belongs to the session you just left is cancelled, not left
-//     to finish behind the one you are waiting for;
-//   - coming back to a session shows its conversation immediately, while the
-//     read confirms it.
-
-// gatedTranscript is a source whose transcript reads block until released, so a
-// test can hold one in flight and observe what the app does meanwhile.
 type gatedTranscript struct {
 	*fake.World
-	mu      sync.Mutex
-	calls   int
-	entered chan string
-	release chan struct{}
-	// closed reports whether the context of a read was cancelled before the
-	// test released it: that is the cancellation this task is about.
+	mu        sync.Mutex
+	calls     int
+	entered   chan string
+	release   chan struct{}
 	cancelled chan string
 }
 
 func newGatedTranscript(t *testing.T) *gatedTranscript {
 	t.Helper()
-	g := &gatedTranscript{
-		World:     fake.New(),
-		entered:   make(chan string, 8),
-		release:   make(chan struct{}),
-		cancelled: make(chan string, 8),
-	}
+	g := &gatedTranscript{World: fake.New(), entered: make(chan string, 8), release: make(chan struct{}), cancelled: make(chan string, 8)}
 	return g
 }
-
 func (g *gatedTranscript) TranscriptPage(ctx context.Context, sessionID, before string, limit int) (adapter.TranscriptPage, error) {
 	g.mu.Lock()
 	g.calls++
@@ -66,15 +45,46 @@ func (g *gatedTranscript) TranscriptPage(ctx context.Context, sessionID, before 
 	return pageOf(g.World, ctx, sessionID, before, limit)
 }
 
-// pageOf pages the fake's events the way the adapter contract describes, since
-// the fake itself only implements the unpaged Transcript.
 func pageOf(w *fake.World, ctx context.Context, sessionID, before string, limit int) (adapter.TranscriptPage, error) {
 	evs, err := w.Transcript(ctx, sessionID, 0)
 	if err != nil {
 		return adapter.TranscriptPage{}, err
 	}
 	if before != "" {
-		for i, ev := range evs {
+		for i, ev := range // Opening and switching sessions is the motion a person repeats all day. Three
+		// things have to be true for it to feel like a native app rather than a client
+		// waiting on a network:
+		//
+		//   - the UI thread never performs the read itself;
+		//   - a read that belongs to the session you just left is cancelled, not left
+		//     to finish behind the one you are waiting for;
+		//   - coming back to a session shows its conversation immediately, while the
+		//     read confirms it.
+		// gatedTranscript is a source whose transcript reads block until released, so a
+		// test can hold one in flight and observe what the app does meanwhile.
+		// closed reports whether the context of a read was cancelled before the
+		// test released it: that is the cancellation this task is about.
+		// pageOf pages the fake's events the way the adapter contract describes, since
+		// the fake itself only implements the unpaged Transcript.
+		// The read for the session just left must be cancelled when another one opens:
+		// otherwise every visit leaves a request running, and a remote connection
+		// serves them in whatever order they finish.
+		// Opening a session must not do the read on the caller's goroutine: the caller
+		// is the UI thread, and a read there is a frozen window.
+		// every read answers at once
+		// Returning to a session shows what this window already read, immediately, and
+		// the read that follows still replaces it. Without the cache the pane is blank
+		// for as long as the round trip takes.
+		// A read that will not answer yet: the only way the second visit can show
+		// anything is from the cache.
+		// sessionKeys lists the fixture's sessions in sidebar order.
+		// A refresh that lands between two messages must not rebuild the transcript.
+		// The identity of the slice is the observable proof: a long conversation that
+		// reallocates its whole event list on a timer stutters, and no assertion about
+		// content would notice.
+		// A snapshot that does carry new output still replaces the tail: the shortcut
+		// must not swallow a real change.
+		evs {
 			if ev.ID == before {
 				evs = evs[:i]
 				break
@@ -87,28 +97,24 @@ func pageOf(w *fake.World, ctx context.Context, sessionID, before string, limit 
 	start := len(evs) - limit
 	return adapter.TranscriptPage{Events: evs[start:], HasMore: true, Cursor: evs[start].ID}, nil
 }
-
 func (g *gatedTranscript) callCount() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.calls
 }
 
-// The read for the session just left must be cancelled when another one opens:
-// otherwise every visit leaves a request running, and a remote connection
-// serves them in whatever order they finish.
 func TestSwitchingSessionsCancelsTheReadItLeft(t *testing.T) {
 	g := newGatedTranscript(t)
-	a := newTestWith(t, func(core.Source) (adapter.Adapter, error) { return g, nil })
+	a := newTestWith(t, func(core.Source) (adapter.Adapter, error) {
+		return g, nil
+	})
 	defer a.client.Close()
-
 	keys := sessionKeys(t, a)
 	if len(keys) < 2 {
 		t.Fatalf("the fixture needs two sessions, has %d", len(keys))
 	}
 	a.open(keys[0])
 	waitForEntered(t, g, keys[0].ID)
-
 	a.open(keys[1])
 	select {
 	case id := <-g.cancelled:
@@ -120,14 +126,13 @@ func TestSwitchingSessionsCancelsTheReadItLeft(t *testing.T) {
 	}
 }
 
-// Opening a session must not do the read on the caller's goroutine: the caller
-// is the UI thread, and a read there is a frozen window.
 func TestOpeningASessionDoesNotReadOnTheCallersGoroutine(t *testing.T) {
 	g := newGatedTranscript(t)
-	a := newTestWith(t, func(core.Source) (adapter.Adapter, error) { return g, nil })
+	a := newTestWith(t, func(core.Source) (adapter.Adapter, error) {
+		return g, nil
+	})
 	defer a.client.Close()
-	close(g.release) // every read answers at once
-
+	close(g.release)
 	keys := sessionKeys(t, a)
 	done := make(chan struct{})
 	go func() {
@@ -141,41 +146,34 @@ func TestOpeningASessionDoesNotReadOnTheCallersGoroutine(t *testing.T) {
 	}
 }
 
-// Returning to a session shows what this window already read, immediately, and
-// the read that follows still replaces it. Without the cache the pane is blank
-// for as long as the round trip takes.
 func TestReturningToASessionShowsItsCachedConversationAtOnce(t *testing.T) {
 	g := newGatedTranscript(t)
-	a := newTestWith(t, func(core.Source) (adapter.Adapter, error) { return g, nil })
+	a := newTestWith(t, func(core.Source) (adapter.Adapter, error) {
+		return g, nil
+	})
 	defer a.client.Close()
 	close(g.release)
-
 	keys := sessionKeys(t, a)
 	a.open(keys[0])
 	waitLoaded(t, a)
-	first := len(a.transcript)
+	first := len(a.transcript.Get())
 	if first == 0 {
 		t.Fatal("the first session read nothing")
 	}
-
 	a.open(keys[1])
 	waitLoaded(t, a)
-
-	// A read that will not answer yet: the only way the second visit can show
-	// anything is from the cache.
 	g.mu.Lock()
 	g.release = make(chan struct{})
 	fresh := g.release
 	g.mu.Unlock()
 	a.open(keys[0])
 	waitForEntered(t, g, keys[0].ID)
-	if len(a.transcript) == 0 {
+	if len(a.transcript.Get()) == 0 {
 		t.Fatal("returning to a session showed an empty pane while its read was in flight")
 	}
 	close(fresh)
 }
 
-// sessionKeys lists the fixture's sessions in sidebar order.
 func sessionKeys(t *testing.T, a *App) []core.SessionKey {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
@@ -193,7 +191,6 @@ func sessionKeys(t *testing.T, a *App) []core.SessionKey {
 	t.Fatal("the fixture never produced two sessions")
 	return nil
 }
-
 func waitForEntered(t *testing.T, g *gatedTranscript, id string) {
 	t.Helper()
 	deadline := time.After(3 * time.Second)
@@ -208,13 +205,12 @@ func waitForEntered(t *testing.T, g *gatedTranscript, id string) {
 		}
 	}
 }
-
 func waitLoaded(t *testing.T, a *App) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		a.drainPending()
-		if !a.loading && len(a.transcript) > 0 {
+		if !a.loading.Get() && len(a.transcript.Get()) > 0 {
 			return
 		}
 		time.Sleep(2 * time.Millisecond)
@@ -222,32 +218,17 @@ func waitLoaded(t *testing.T, a *App) {
 	t.Fatal("the transcript never loaded")
 }
 
-// A refresh that lands between two messages must not rebuild the transcript.
-// The identity of the slice is the observable proof: a long conversation that
-// reallocates its whole event list on a timer stutters, and no assertion about
-// content would notice.
 func TestAnUnchangedRefreshKeepsTheTranscriptSlice(t *testing.T) {
-	events := []core.Event{
-		{ID: "e1", Kind: core.EventMessage, Role: "user", Text: "hello"},
-		{ID: "e2", Kind: core.EventMessage, Role: "assistant", Text: "hi"},
-	}
+	events := []core.Event{{ID: "e1", Kind: core.EventMessage, Role: "user", Text: "hello"}, {ID: "e2", Kind: core.EventMessage, Role: "assistant", Text: "hi"}}
 	got := mergeTranscriptSnapshot(events, append([]core.Event(nil), events...))
 	if &got[0] != &events[0] {
 		t.Fatal("an unchanged snapshot rebuilt the transcript instead of keeping it")
 	}
 }
 
-// A snapshot that does carry new output still replaces the tail: the shortcut
-// must not swallow a real change.
 func TestAChangedRefreshReplacesTheTail(t *testing.T) {
-	events := []core.Event{
-		{ID: "e1", Kind: core.EventMessage, Role: "user", Text: "hello"},
-		{ID: "e2", Kind: core.EventMessage, Role: "assistant", Text: "hi", Streaming: true},
-	}
-	latest := []core.Event{
-		{ID: "e2", Kind: core.EventMessage, Role: "assistant", Text: "hi there", Streaming: true},
-		{ID: "e3", Kind: core.EventMessage, Role: "assistant", Text: "done"},
-	}
+	events := []core.Event{{ID: "e1", Kind: core.EventMessage, Role: "user", Text: "hello"}, {ID: "e2", Kind: core.EventMessage, Role: "assistant", Text: "hi", Streaming: true}}
+	latest := []core.Event{{ID: "e2", Kind: core.EventMessage, Role: "assistant", Text: "hi there", Streaming: true}, {ID: "e3", Kind: core.EventMessage, Role: "assistant", Text: "done"}}
 	got := mergeTranscriptSnapshot(events, latest)
 	if len(got) != 3 {
 		t.Fatalf("merged transcript has %d events, want 3", len(got))

@@ -2,11 +2,10 @@ package app
 
 import (
 	"fmt"
-	"strings"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/store"
+	"strings"
 )
 
 type settingsPage int
@@ -18,7 +17,56 @@ const (
 	settingsRelayPage
 )
 
-var settingsPreferencePages = [...]settingsPage{settingsAppearancePage, settingsTerminalPage, settingsRelayPage}
+var settingsPreferencePages = [...]settingsPage{// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// The same control as the filter panel and the quick settings: a flat trough with a
+// travelling lens, because this row is already inside a dialog of the material. See
+// lensControl.
+// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// TODO(mygo 1.0): .MinWidth(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// TODO(mygo 1.0): .MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// preferenceSlider is a number between lo and hi, as a slider with a tick at each
+// step and the number in words beside it: a list's length is a range rather than a
+// few named choices, so the segmented control above would have to grow a segment for
+// every value, and a pair of arrows asks a person to click their way across.
+// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// TODO(mygo 1.0): .MinWidth(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// The track and the knob are glass, like everything else that sits on this
+// window's surfaces. Two flat fills on a panel of real material was the one
+// place the light stopped.
+//
+// The knob's glass is drawn first and its rim second, so the knob reads as
+// a thing on the track rather than a hole in it.
+// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+// The composer's history list: how many recent prompts it offers, and which
+// end of them is nearest the editor. Both are its own setting rather than a
+// constant because the right answer is the person's window: a short one has
+// room for a handful, and a tall one for more.
+// TODO(mygo 1.0): preferenceSlider no longer takes a context: give the key to the element it makes with .Key
+// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
+// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
+// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
+// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
+// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+settingsAppearancePage, settingsTerminalPage, settingsRelayPage}
 
 func (p settingsPage) title() string {
 	switch p {
@@ -30,7 +78,6 @@ func (p settingsPage) title() string {
 		return S("settings.appearance")
 	}
 }
-
 func (p settingsPage) icon() string {
 	switch p {
 	case settingsTerminalPage:
@@ -41,11 +88,10 @@ func (p settingsPage) icon() string {
 		return "gear"
 	}
 }
-
 func (a *App) showPreferences(page settingsPage) {
-	a.settingsPage, a.settingsSources = page, false
+	a.settingsPage = page
+	a.settingsSources = false
 }
-
 func (a *App) preferenceFields(page settingsPage) {
 	s := a.settings.Get()
 	switch page {
@@ -57,92 +103,69 @@ func (a *App) preferenceFields(page settingsPage) {
 		a.relayPreferenceFields(s)
 	}
 }
-
 func (a *App) preferenceChoice(label string, index int, options []string, change func(int)) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := windowSize(c)
 	if !compactSettings() {
 		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
 	}
 	layout := ui.Row().Style(style.Align(style.Center), style.Gap(Space16))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if w < 540 {
 		layout = ui.Column().Style(style.Gap(Space8))
 	}
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 	layout.Style(style.Padding(Space12, 0)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
-		// The same control as the filter panel and the quick settings: a flat trough with a
-		// travelling lens, because this row is already inside a dialog of the material. See
-		// lensControl.
 		row := lensRow{key: "pref-" + label, selected: index}
 		for i, name := range options {
 			row.options = append(row.options, lensOption{key: itoa(i), label: name})
 		}
 		width := min(float32(340), max(float32(220), w-2*Space16))
-		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MinWidth(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.Width(width), style.MinWidth(width), style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4))).
-			Children(func() {
-				before := index
-				a.lensControl([]lensRow{row}, func(_, option int) { index = option })
-				if index != before {
-					change(index)
-				}
+		ui.Row().Style(style.Width(width), style.MinWidth(width), style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4))).Children(func() {
+			before := index
+			a.lensControl([]lensRow{row}, func(_, option int) {
+				index = option
 			})
+			if index != before {
+				change(index)
+			}
+		})
 	})
 }
 
-// preferenceSlider is a number between lo and hi, as a slider with a tick at each
-// step and the number in words beside it: a list's length is a range rather than a
-// few named choices, so the segmented control above would have to grow a segment for
-// every value, and a pair of arrows asks a person to click their way across.
 func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := windowSize(c)
 	if !compactSettings() {
 		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
 	}
 	layout := ui.Row().Style(style.Align(style.Center), style.Gap(Space16))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if w < 540 {
 		layout = ui.Column().Style(style.Gap(Space8))
 	}
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 	layout.Style(style.Padding(Space12, 0)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
 		width := min(float32(340), max(float32(220), w-2*Space16))
-		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MinWidth(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Width(width), style.MinWidth(width), style.Gap(Space12), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(fmt.Sprint(value)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MinWidth(Space16), style.TextAlign(style.End))
 			v := ui.NewSignal(float64(value))
 			ui.StepSlider(v, float64(lo), float64(hi), 1).Style(style.Grow(1)).Label(label)
-			ui.Watch(func() float64 { return v.Get() }, func(nv, _ float64) {
+			ui.Watch(func() float64 {
+				return v.Get()
+			}, func(nv, _ float64) {
 				change(int(nv))
 			})
 		})
 	})
 }
-
 func (a *App) preferenceSwitch(label string, value bool, change func(bool)) {
 	a.settingsSwitch(label, value, false, change)
 }
-
 func (a *App) settingsSwitch(label string, value, disabled bool, change func(bool)) {
 	c := ui.Current()
 	ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space16), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text))
 			if disabled {
-				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(S("history.notInstalled")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 			}
 		})
@@ -157,12 +180,6 @@ func (a *App) settingsSwitch(label string, value, disabled bool, change func(boo
 		sw.Draw(func(p *ui.Painter, bounds ui.Rect) {
 			const width, height = 36, 20
 			track := ui.Rect{X: bounds.X + (bounds.W-width)/2, Y: bounds.Y + (bounds.H-height)/2, W: width, H: height}
-			// The track and the knob are glass, like everything else that sits on this
-			// window's surfaces. Two flat fills on a panel of real material was the one
-			// place the light stopped.
-			//
-			// The knob's glass is drawn first and its rim second, so the knob reads as
-			// a thing on the track rather than a hole in it.
 			a.pal.switchTrack(value).PaintMaterial(p, track, [4]float32{height / 2, height / 2, height / 2, height / 2})
 			knob := ui.Rect{X: track.X + 2 + (width-height)*position, Y: track.Y + 2, W: 16, H: 16}
 			if disabled {
@@ -171,12 +188,13 @@ func (a *App) settingsSwitch(label string, value, disabled bool, change func(boo
 			}
 			a.pal.switchKnob().PaintMaterial(p, knob, [4]float32{8, 8, 8, 8})
 		})
-		ui.Watch(func() bool { return sig.Get() }, func(v, _ bool) {
+		ui.Watch(func() bool {
+			return sig.Get()
+		}, func(v, _ bool) {
 			change(v)
 		})
 	})
 }
-
 func (a *App) appearanceFields(s store.Settings) {
 	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 		theme := 0
@@ -186,53 +204,50 @@ func (a *App) appearanceFields(s store.Settings) {
 		case "light":
 			theme = 2
 		}
-		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
-		a.preferenceChoice(S("settings.theme"), theme,
-			[]string{S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")}, func(i int) {
-				a.setSettings(func(s *store.Settings) { s.Theme = []string{"system", "dark", "light"}[i] })
+		a.preferenceChoice(S("settings.theme"), theme, []string{S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.Theme = []string{"system", "dark", "light"}[i]
 			})
+		})
 		lang := 0
 		if s.Lang == "zh-Hans" {
 			lang = 1
 		}
-		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
 		a.preferenceChoice(S("settings.language"), lang, []string{"English", "中文"}, func(i int) {
-			a.setSettings(func(s *store.Settings) { s.Lang = []string{"en", "zh-Hans"}[i] })
+			a.setSettings(func(s *store.Settings) {
+				s.Lang = []string{"en", "zh-Hans"}[i]
+			})
 		})
 		width := 0
 		if s.WideChat {
 			width = 1
 		}
-		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
-		a.preferenceChoice(S("settings.readingWidth"), width,
-			[]string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
-				a.setSettings(func(s *store.Settings) { s.WideChat = i == 1 })
+		a.preferenceChoice(S("settings.readingWidth"), width, []string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.WideChat = i == 1
 			})
-		// The composer's history list: how many recent prompts it offers, and which
-		// end of them is nearest the editor. Both are its own setting rather than a
-		// constant because the right answer is the person's window: a short one has
-		// room for a handful, and a tall one for more.
-		// TODO(mygo 1.0): preferenceSlider no longer takes a context: give the key to the element it makes with .Key
-		a.preferenceSlider(S("settings.historyLimit"), historyLimitOf(s.HistoryLimit),
-			promptHistoryLimitMin, promptHistoryLimitMax, func(n int) {
-				a.setSettings(func(s *store.Settings) { s.HistoryLimit = n })
+		})
+		a.preferenceSlider(S("settings.historyLimit"), historyLimitOf(s.HistoryLimit), promptHistoryLimitMin, promptHistoryLimitMax, func(n int) {
+			a.setSettings(func(s *store.Settings) {
+				s.HistoryLimit = n
 			})
+		})
 		order := 0
 		if s.HistoryNewestFirst {
 			order = 1
 		}
-		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
-		a.preferenceChoice(S("settings.historyOrder"), order,
-			[]string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
-				a.setSettings(func(s *store.Settings) { s.HistoryNewestFirst = i == 1 })
+		a.preferenceChoice(S("settings.historyOrder"), order, []string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.HistoryNewestFirst = i == 1
 			})
-		// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
+		})
 		a.preferenceSwitch(S("settings.notifications"), s.Notify, func(on bool) {
-			a.setSettings(func(s *store.Settings) { s.Notify = on })
+			a.setSettings(func(s *store.Settings) {
+				s.Notify = on
+			})
 		})
 	})
 }
-
 func (a *App) terminalPreferenceFields(s store.Settings) {
 	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 		cursor := 0
@@ -242,11 +257,11 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 		case "block":
 			cursor = 2
 		}
-		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
-		a.preferenceChoice(S("settings.terminalCursor"), cursor,
-			[]string{S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")}, func(i int) {
-				a.setSettings(func(s *store.Settings) { s.TerminalCursor = []string{"bar", "underline", "block"}[i] })
+		a.preferenceChoice(S("settings.terminalCursor"), cursor, []string{S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.TerminalCursor = []string{"bar", "underline", "block"}[i]
 			})
+		})
 		sizes := [...]float32{12, 13, 14, 15, 16}
 		size := 1
 		for i, px := range sizes {
@@ -255,9 +270,10 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 				break
 			}
 		}
-		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
 		a.preferenceChoice(S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
-			a.setSettings(func(s *store.Settings) { s.TerminalFontSize = sizes[i] })
+			a.setSettings(func(s *store.Settings) {
+				s.TerminalFontSize = sizes[i]
+			})
 		})
 		presets := [...]struct{ x, y float32 }{{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20}}
 		labels := []string{"8 × 6", "12 × 8", "16 × 12", "20 × 16", "24 × 20"}
@@ -268,24 +284,21 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 				break
 			}
 		}
-		// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
 		a.preferenceChoice(S("settings.terminalPadding"), padding, labels, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.TerminalPaddingX, s.TerminalPaddingY = presets[i].x, presets[i].y
 			})
 		})
-		// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
 		a.preferenceSwitch(S("settings.terminalCopyOnSelect"), s.TerminalCopyOnSelect, func(on bool) {
-			a.setSettings(func(s *store.Settings) { s.TerminalCopyOnSelect = on })
+			a.setSettings(func(s *store.Settings) {
+				s.TerminalCopyOnSelect = on
+			})
 		})
 	})
 }
-
 func (a *App) relayPreferenceFields(s store.Settings) {
 	ui.Column().Style(style.Gap(Space8)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(S("settings.relayIntro")).Style(style.FontSize(13), style.TextColor(a.pal.Text2))
-		// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
 		a.preferenceSwitch(S("settings.relayServer"), s.RelayEnabled, func(on bool) {
 			a.setSettings(func(s *store.Settings) {
 				s.RelayEnabled = on
@@ -294,18 +307,14 @@ func (a *App) relayPreferenceFields(s store.Settings) {
 				}
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.RelayEnabled && a.relayErr == nil {
 			listen := s.RelayListen
 			if listen == "" {
 				listen = "127.0.0.1:9443"
 			}
-			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf(S("settings.relayListening"), listen).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.relayErr != nil {
-			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(a.relayErr.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
 		}
 	})

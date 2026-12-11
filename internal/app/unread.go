@@ -1,61 +1,66 @@
 package app
 
 import (
-	"image/color"
-	"os"
-	"runtime"
-
 	"github.com/egoist/mygo"
-
 	"github.com/vst93/roost/internal/brand"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/store"
+	"image/color"
+	"os"
+	"runtime"
 )
 
-// Unread is what arrived in a session the person is not looking at.
-//
-// It is per source and per session, like everything else a person's own state
-// touches, and it is cleared by looking: opening a session is the act of
-// reading it. A count is kept rather than a flag, because "3 new" tells a person
-// whether to go now.
-
-// markUnread records that something arrived in a session nobody is reading.
 func (a *App) markUnread(k core.SessionKey) {
-	if a.hasSel && a.selected == k {
-		return // the person is looking at it: nothing is unread
+	if a.hasSel.Get() && a.selected.Get() == k {
+		return
 	}
-	a.local.Update(k, func(s *store.SessionLocal) { s.Unread++ })
+	a.local.Update(k, func(s *store.SessionLocal) {
+		s.Unread++
+	})
 }
-
-// clearUnread forgets what had arrived, which is what opening a session does.
 func (a *App) clearUnread(k core.SessionKey) {
 	delete(a.unreadLive, k)
 	if a.local.Get(k).Unread == 0 {
 		return
 	}
-	a.local.Update(k, func(s *store.SessionLocal) { s.Unread = 0 })
+	a.local.Update(k, func(s *store.SessionLocal) {
+		s.Unread = 0
+	})
 }
-
-// unreadOf is how many arrived in one session.
-func (a *App) unreadOf(k core.SessionKey) int { return a.local.Get(k).Unread }
-
-// unreadTotal is what the window title and the tray icon count: every session's
-// unread, across every source.
+func (a *App) unreadOf(k core.SessionKey) int {
+	return a.local.Get(k).Unread
+}
 func (a *App) unreadTotal() int {
 	total := 0
-	for _, st := range a.local.All() {
+	for _, st := range // Unread is what arrived in a session the person is not looking at.
+	//
+	// It is per source and per session, like everything else a person's own state
+	// touches, and it is cleared by looking: opening a session is the act of
+	// reading it. A count is kept rather than a flag, because "3 new" tells a person
+	// whether to go now.
+	// markUnread records that something arrived in a session nobody is reading.
+	// the person is looking at it: nothing is unread
+	// clearUnread forgets what had arrived, which is what opening a session does.
+	// unreadOf is how many arrived in one session.
+	// unreadTotal is what the window title and the tray icon count: every session's
+	// unread, across every source.
+	// updateTray keeps the menu bar icon honest: a dot when anything is waiting,
+	// and the count in the title on macOS, where a title is drawn beside the icon.
+	//
+	// A tray that cannot be made (no notification area, a phone) is not an error:
+	// the window title carries the same numbers, and the feature is an addition to
+	// it rather than a replacement.
+	// NewTray makes the menu bar icon, with the entries a person reaches for
+	// without finding the window first.
+	// trayAvailable reports whether a menu bar or notification area can exist here.
+	// trayIcon is the transparent, single-colour version of the exact geometry in
+	// the launcher icon. The desktop shell tints template icons as appropriate.
+	a.local.All() {
 		total += st.Unread
 	}
 	return total
 }
-
-// updateTray keeps the menu bar icon honest: a dot when anything is waiting,
-// and the count in the title on macOS, where a title is drawn beside the icon.
-//
-// A tray that cannot be made (no notification area, a phone) is not an error:
-// the window title carries the same numbers, and the feature is an addition to
-// it rather than a replacement.
 func (a *App) updateTray(ask, unread int) {
 	if a.tray == nil {
 		return
@@ -74,7 +79,6 @@ func (a *App) updateTray(ask, unread int) {
 		a.tray.SetToolTip("roost")
 	}
 }
-
 func itoa(n int) string {
 	if n <= 0 {
 		return ""
@@ -88,39 +92,26 @@ func itoa(n int) string {
 	}
 	return string(b[i:])
 }
-
-// NewTray makes the menu bar icon, with the entries a person reaches for
-// without finding the window first.
 func (a *App) NewTray() {
 	if !trayAvailable() {
 		return
 	}
 	icon := trayIcon()
-	t, err := mygo.NewTray(mygo.TrayOptions{
-		ID:             "roost",
-		Icon:           icon,
-		IconIsTemplate: true,
-		ToolTip:        "roost",
-		Menu: mygo.NewMenu([]*mygo.MenuItem{
-			{Label: i18n.S("tray.open"), Click: func(*mygo.MenuItem, *mygo.Window) { a.restoreWindow() }},
-			{Type: mygo.MenuItemSeparator},
-			{Label: i18n.S("header.settings"), Click: func(*mygo.MenuItem, *mygo.Window) {
-				a.restoreWindow()
-				a.openSettings()
-			}},
-			{Type: mygo.MenuItemSeparator},
-			{Role: mygo.RoleQuit},
-		}),
-	})
+	t, err := mygo.NewTray(mygo.TrayOptions{ID: "roost", Icon: icon, IconIsTemplate: true, ToolTip: "roost", Menu: mygo.NewMenu([]*mygo.MenuItem{{Label: i18n.S("tray.open"), Click: func(*mygo.MenuItem, *mygo.Window) {
+		a.restoreWindow()
+	}}, {Type: mygo.MenuItemSeparator}, {Label: i18n.S("header.settings"), Click: func(*mygo.MenuItem, *mygo.Window) {
+		a.restoreWindow()
+		a.openSettings()
+	}}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleQuit}})})
 	if err != nil {
 		return
 	}
-	t.OnClick(func() { a.restoreWindow() })
+	t.OnClick(func() {
+		a.restoreWindow()
+	})
 	a.tray = t
 	a.updateTray(a.anyAsk(), a.unreadTotal())
 }
-
-// trayAvailable reports whether a menu bar or notification area can exist here.
 func trayAvailable() bool {
 	switch runtime.GOOS {
 	case "ios", "android", "js":
@@ -130,9 +121,6 @@ func trayAvailable() bool {
 	}
 	return true
 }
-
-// trayIcon is the transparent, single-colour version of the exact geometry in
-// the launcher icon. The desktop shell tints template icons as appropriate.
 func trayIcon() []byte {
 	return brand.MarkPNG(32, color.NRGBA{A: 0xff})
 }

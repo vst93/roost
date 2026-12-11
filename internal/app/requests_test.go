@@ -2,27 +2,31 @@ package app
 
 import (
 	"context"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/i18n"
+	"github.com/vst93/roost/internal/store"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
-	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/i18n"
-	"github.com/vst93/roost/internal/store"
 )
 
-// seedRequest delivers a request the way a connection does: through the client's
-// notice callback, which hands the work to the UI thread. Without a window that
-// is a queue, so it is drained here — the window would already have run it.
 func seedRequest(a *App, ask core.Ask) {
 	a.client.Apply(core.Notice{Source: ask.Source, Session: ask.Session, Ask: &ask})
 	a.drainPending()
 }
 func fixtureRequest(src core.SourceID, session, id string) core.Ask {
-	return core.Ask{ID: id, Source: src, Session: session, Kind: core.AskClarify, Title: "Review deployment", At: time.Unix(100, 0), Questions: []core.AskQ{{ID: "branch", Question: "Which branch?", Options: []string{"main", "release"}}}}
+	return core.Ask{ID: id, Source: src, Session: session, Kind: core.AskClarify, Title: "Review deployment", At: time.Unix(100, 0), Questions: []core.// seedRequest delivers a request the way a connection does: through the client's
+	// notice callback, which hands the work to the UI thread. Without a window that
+	// is a queue, so it is drained here — the window would already have run it.
+	// Cancel headless async result writes; native fixture verifies real history load.
+	// Same selected target must reveal the original pending area too.
+	// The queue is paused on purpose. An armed queue on a ready session is
+	// drained by the very notice that carries this request — that is what a
+	// window does — so arming it here would test the drain, not the overview.
+	AskQ{{ID: "branch", Question: "Which branch?", Options: []string{"main", "release"}}}}
 }
 func TestRequestsInventoryIsolationCopiesAndNoAnswerData(t *testing.T) {
 	a := focusTestApp(t)
@@ -33,7 +37,7 @@ func TestRequestsInventoryIsolationCopiesAndNoAnswerData(t *testing.T) {
 		seedRequest(a, ask)
 	}
 	a.local.SetTitle(requestSession(x), "", "Local review")
-	*a.askField(askFieldKey(x.Key(), "branch")) = "PRIVATE ANSWER VALUE"
+	a.askField(askFieldKey(x.Key(), "branch")).Set("PRIVATE ANSWER VALUE")
 	a.askDrafts[askFieldKey(y.Key(), "secret")] = "PRIVATE SECRET VALUE"
 	before := a.local.All()
 	items := a.pendingRequests("")
@@ -68,7 +72,6 @@ func TestRequestsInventoryIsolationCopiesAndNoAnswerData(t *testing.T) {
 		t.Fatal("overview offers direct answer")
 	}
 }
-
 func TestRequestsStaleEndedChangedAndClosedOwners(t *testing.T) {
 	a := focusTestApp(t)
 	ask := fixtureRequest("H", "recent", "same")
@@ -115,12 +118,11 @@ func TestRequestsStaleEndedChangedAndClosedOwners(t *testing.T) {
 		t.Fatal("replaced owner acted")
 	}
 }
-
 func TestRequestsOpenDraftFailureExactTargetAndReadingLayout(t *testing.T) {
 	a := focusTestApp(t)
-	k := a.selected
+	k := a.selected.Get()
 	other := core.SessionKey{Source: "H", ID: "pin"}
-	a.composer = "UNSAVED CURRENT"
+	a.composer.Set("UNSAVED CURRENT")
 	a.local.Update(k, func(s *store.SessionLocal) {
 		s.Draft = "OLD"
 		s.Queue = []string{"UNKNOWN"}
@@ -138,23 +140,21 @@ func TestRequestsOpenDraftFailureExactTargetAndReadingLayout(t *testing.T) {
 	os.Rename(file, file+".saved")
 	os.Mkdir(file, 0700)
 	a.openRequestConversation(p, d)
-	if a.selected != k || a.composer != "UNSAVED CURRENT" || a.requestPanel != p || d.notice != "drafts.switchFailed" {
+	if a.selected.Get() != k || a.composer.Get() != "UNSAVED CURRENT" || a.requestPanel != p || d.notice != "drafts.switchFailed" {
 		t.Fatal("failed draft switched")
 	}
 	os.Remove(file)
 	os.Rename(file+".saved", file)
-	// Cancel headless async result writes; native fixture verifies real history load.
 	ctx, cancel := context.WithCancel(a.ctx)
 	cancel()
 	a.ctx = ctx
 	a.openRequestConversation(p, d)
-	if a.selected != other || a.requestPanel != nil || a.local.Get(k).Draft != "UNSAVED CURRENT" {
+	if a.selected.Get() != other || a.requestPanel != nil || a.local.Get(k).Draft != "UNSAVED CURRENT" {
 		t.Fatal("target/layout/draft")
 	}
 	if st := a.local.Get(k); len(st.Queue) != 1 || !st.QueuePaused || !st.QueueSending || !st.QueueWait {
 		t.Fatal("queue altered")
 	}
-	// Same selected target must reveal the original pending area too.
 	a.openRequests()
 	p = a.requestPanel
 	a.inspectRequest(p, ask)
@@ -168,16 +168,15 @@ func TestRequestsOpenDraftFailureExactTargetAndReadingLayout(t *testing.T) {
 	p = a.requestPanel
 	a.inspectRequest(p, missing)
 	a.openRequestConversation(p, p.detail)
-	if a.selected != other || a.requestPanel != p || p.detail.notice != "requests.unlisted" {
+	if a.selected.Get() != other || a.requestPanel != p || p.detail.notice != "requests.unlisted" {
 		t.Fatal("missing same-ID substituted")
 	}
 }
-
 func TestRequestsModalKeysAndReadOnlyActions(t *testing.T) {
 	a := focusTestApp(t)
 	ask := fixtureRequest("H", "recent", "request")
 	seedRequest(a, ask)
-	a.composer = "KEEP DRAFT"
+	a.composer.Set("KEEP DRAFT")
 	a.persistDraft()
 	before := a.local.All()
 	a.openShortcutHelp()
@@ -186,7 +185,10 @@ func TestRequestsModalKeysAndReadOnlyActions(t *testing.T) {
 		t.Fatal("guide entry")
 	}
 	p := a.requestPanel
-	tt := ui.NewTester(func() { a.shortcuts(); a.requestsView() }, 520, 460)
+	tt := ui.NewTester(func() {
+		a.shortcuts()
+		a.requestsView()
+	}, 520, 460)
 	tt.Frame()
 	for _, key := range []struct {
 		mods ui.Modifiers
@@ -224,7 +226,6 @@ func TestRequestsModalKeysAndReadOnlyActions(t *testing.T) {
 		t.Fatal("opened over settings")
 	}
 }
-
 func TestRequestsKindsAndTranslations(t *testing.T) {
 	defer i18n.Set(i18n.EN)
 	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
@@ -242,15 +243,11 @@ func TestRequestsKindsAndTranslations(t *testing.T) {
 		}
 	}
 }
-
 func TestRequestsPreserveQueueReadingAndAnswerHolders(t *testing.T) {
 	a := focusTestApp(t)
-	k := a.selected
-	a.composer = "KEEP CURRENT"
+	k := a.selected.Get()
+	a.composer.Set("KEEP CURRENT")
 	a.persistDraft()
-	// The queue is paused on purpose. An armed queue on a ready session is
-	// drained by the very notice that carries this request — that is what a
-	// window does — so arming it here would test the drain, not the overview.
 	if err := a.local.Update(k, func(s *store.SessionLocal) {
 		s.Queue = []string{"RETAINED EXISTING"}
 		s.QueuePaused = true
@@ -260,8 +257,8 @@ func TestRequestsPreserveQueueReadingAndAnswerHolders(t *testing.T) {
 	ask := fixtureRequest("J", "unlisted", "other")
 	seedRequest(a, ask)
 	field := askFieldKey(ask.Key(), "branch")
-	*a.askField(field) = "UNSENT ANSWER"
-	a.following = false
+	a.askField(field).Set("UNSENT ANSWER")
+	a.following.Set(false)
 	list := a.list
 	before := a.local.All()
 	ready := a.queueReady(k)
@@ -270,7 +267,7 @@ func TestRequestsPreserveQueueReadingAndAnswerHolders(t *testing.T) {
 	a.inspectRequest(p, ask)
 	a.dismissRequestLayer()
 	a.dismissRequestLayer()
-	if a.queueReady(k) != ready || !ready || !reflect.DeepEqual(before, a.local.All()) || a.draining[k] || a.following || !reflect.DeepEqual(list, a.list) || *a.askField(field) != "UNSENT ANSWER" {
+	if a.queueReady(k) != ready || !ready || !reflect.DeepEqual(before, a.local.All()) || a.draining[k] || a.following.Get() || !reflect.DeepEqual(list, a.list) || a.askField(field).Get() != "UNSENT ANSWER" {
 		t.Fatal("overview altered queue eligibility, reading state or answer holder")
 	}
 }

@@ -81,7 +81,7 @@ func TestTheModelChipOpensItsRoute(t *testing.T) {
 	if !ok {
 		t.Fatalf("no model chip; the footer has %v", tt.Texts())
 	}
-	tt.ClickAt(chip.Bounds.X+chip.Bounds.W/2, chip.Bounds.Y+chip.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: chip.Bounds.X + chip.Bounds.W/2, Y: chip.Bounds.Y + chip.Bounds.H/2})
 	tt.Frame()
 	if !tt.HasText("Anthropic") {
 		t.Errorf("the model's panel does not name its provider; it has %v", tt.Texts())

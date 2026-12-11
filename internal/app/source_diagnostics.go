@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"os"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
@@ -15,10 +12,10 @@ import (
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
+	"net"
+	"os"
 )
 
-// Classify only structured evidence. Error bodies, URLs and wrapped Error()
-// strings may contain credentials, so diagnostics never display them verbatim.
 func sourceFailure(err error) (title, hint string) {
 	var httpErr *hermes.HTTPError
 	var network net.Error
@@ -49,12 +46,10 @@ func sourceFailure(err error) (title, hint string) {
 		return S("source.unknown"), S("source.unknownHint")
 	}
 }
-
 func sourceErrorText(err error) string {
 	title, hint := sourceFailure(err)
 	return title + "\n" + hint
 }
-
 func (a *App) openSourceSettings(id core.SourceID) {
 	if a.blockQueueEditNavigation() {
 		return
@@ -66,22 +61,41 @@ func (a *App) openSourceSettings(id core.SourceID) {
 	a.closeQueues()
 	a.drafts = nil
 	a.queueDetail = nil
-	a.screen = ScreenSettings
+	a.screen.Set(ScreenSettings)
 	a.editSource(a.sourceOf(id))
 }
-
-// Retrying a failed source pauses its retained queue before any read can
-// announce an idle session. It never clears an uncertain sending marker.
 func (a *App) retrySource(id core.SourceID) {
 	conn, ok := a.client.Conn(id)
 	if !ok || conn.Adapter == nil || a.sourceRetrying[id] {
 		return
 	}
-	for k, st := range a.local.All() {
+	for k, st := range // Classify only structured evidence. Error bodies, URLs and wrapped Error()
+	// strings may contain credentials, so diagnostics never display them verbatim.
+	// Retrying a failed source pauses its retained queue before any read can
+	// announce an idle session. It never clears an uncertain sending marker.
+	// This describes the saved connection, not edits still in the settings form.
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	a.local.All() {
 		if k.Source != id || len(st.Queue) == 0 {
 			continue
 		}
-		if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueuePaused = true }); err != nil {
+		if err := a.local.Update(k, func(s *store.SessionLocal) {
+			s.QueuePaused = true
+		}); err != nil {
 			a.queueSaveError(err)
 			return
 		}
@@ -103,7 +117,6 @@ func (a *App) retrySource(id core.SourceID) {
 		})
 	}()
 }
-
 func (a *App) refreshSource(id core.SourceID) {
 	conn, ok := a.client.Conn(id)
 	if !ok {
@@ -114,24 +127,20 @@ func (a *App) refreshSource(id core.SourceID) {
 		return
 	}
 	cl := a.client
-	go func() { _ = cl.Refresh(a.ctx, id) }()
+	go func() {
+		_ = cl.Refresh(a.ctx, id)
+	}()
 }
-
-// This describes the saved connection, not edits still in the settings form.
 func (a *App) sourceDiagnostics(id core.SourceID) {
 	conn, ok := a.client.Conn(id)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !ok {
 		if !a.settings.Get().Enabled(id) {
-			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(S("local.disabled")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(S("local.boundary")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
 		return
 	}
 	ui.Column().Style(style.Gap(Space8)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(S("source.savedConnection")+" · "+string(id)).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		title, hint := S("conn.connected"), ""
 		col := a.pal.Text2
@@ -143,31 +152,23 @@ func (a *App) sourceDiagnostics(id core.SourceID) {
 			title, hint = sourceFailure(conn.Err)
 			col = a.pal.Blocked
 		}
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(title).Style(style.FontSize(12), style.TextColor(col))
 		if hint != "" {
-			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(hint).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if conn.State != client.StateConnected && conn.Adapter != nil {
 			a.settingsButton(S("source.retry")).Style(style.FontSize(11)).Disabled(a.sourceRetrying[id] || conn.State == client.StateConnecting).OnClick(func() {
 				a.retrySource(id)
 			})
-			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(S("source.retryHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if conn.Adapter != nil {
-			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(S("source.capabilities")+" · "+view.CapSummary(conn.Caps)).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 			_, screen := conn.Adapter.(adapter.ScreenReader)
 			if !screen || !conn.Caps.Has(core.CapTerminal) {
-				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(S("source.noScreen")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			}
 		} else {
-			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(S("source.capsUnknown")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
 		drafts, queued, held := 0, 0, 0
@@ -183,18 +184,14 @@ func (a *App) sourceDiagnostics(id core.SourceID) {
 				held += len(st.Queue)
 			}
 		}
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Textf(S("source.localState"), drafts, queued, held).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(S("source.retainedHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(S("source.privacyHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 	})
 }
-
 func (a *App) historyErrorText(err error) string {
-	if conn, ok := a.client.Conn(a.selected.Source); ok && conn.State != client.StateConnected {
-		if a.sourceRetrying[a.selected.Source] {
+	if conn, ok := a.client.Conn(a.selected.Get().Source); ok && conn.State != client.StateConnected {
+		if a.sourceRetrying[a.selected.Get().Source] {
 			return S("source.retrying")
 		}
 		return sourceErrorText(conn.Err)

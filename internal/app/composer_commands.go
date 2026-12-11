@@ -3,16 +3,13 @@ package app
 import (
 	"context"
 	"fmt"
-	"strings"
-	"time"
-
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
+	"strings"
+	"time"
 )
 
-// submitCommand handles the two composer commands. ACP commands advertised by
-// the agent use the runtime’s normal prompt protocol.
 func (a *App) submitCommand(text string) bool {
 	line := strings.TrimSpace(text)
 	if strings.ContainsAny(line, "\r\n") {
@@ -27,7 +24,10 @@ func (a *App) submitCommand(text string) bool {
 	if !ok {
 		return true
 	}
-	for _, advertised := range s.Commands {
+	for _, advertised := range // submitCommand handles the two composer commands. ACP commands advertised by
+	// the agent use the runtime’s normal prompt protocol.
+	// Native pickers and notices are rendered by the agent itself.
+	s.Commands {
 		if name == advertised {
 			return false
 		}
@@ -81,17 +81,15 @@ func (a *App) submitCommand(text string) bool {
 			if message != "" {
 				a.toast(message)
 			}
-			if a.hasSel && a.selected == k && !a.navigationBlocked() && s.Runtime == "tui" {
-				// Native pickers and notices are rendered by the agent itself.
+			if a.hasSel.Get() && a.selected.Get() == k && !a.navigationBlocked() && s.Runtime == "tui" {
 				a.openTerminal()
 			}
 		})
 	}()
 	return true
 }
-
 func (a *App) clearCommandDraft(k core.SessionKey, sent string) {
-	if a.hasSel && a.selected == k && a.composer.Get() == sent {
+	if a.hasSel.Get() && a.selected.Get() == k && a.composer.Get() == sent {
 		a.composer.Set("")
 	}
 	if a.local.Get(k).Draft == sent {

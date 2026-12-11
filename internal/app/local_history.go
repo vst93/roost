@@ -1,24 +1,25 @@
 package app
 
 import (
-	"os/exec"
-	"path/filepath"
-	"runtime"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 )
 
-var localHistoryKinds = [...]core.SourceKind{core.KindPi, core.KindCodex, core.KindClaude}
+var localHistoryKinds = [...]core.// Graphical launches can have a shorter PATH than the user's shell.
+// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+// TODO(mygo 1.0): settingsSwitch no longer takes a context: give the key to the element it makes with .Key
+SourceKind{core.KindPi, core.KindCodex, core.KindClaude}
 
 func detectHistoryTools(home string) map[core.SourceKind]bool {
 	installed := make(map[core.SourceKind]bool)
 	for _, kind := range localHistoryKinds {
 		name := string(kind)
 		candidates := []string{name}
-		// Graphical launches can have a shorter PATH than the user's shell.
 		if filepath.IsAbs(home) {
 			candidates = append(candidates, filepath.Join(home, ".local", "bin", name))
 			if kind == core.KindPi {
@@ -37,19 +38,15 @@ func detectHistoryTools(home string) map[core.SourceKind]bool {
 	}
 	return installed
 }
-
 func defaultHistoryID(kind core.SourceKind) core.SourceID {
 	return core.SourceID("local-history-" + string(kind))
 }
-
 func isLocalSource(src core.Source) bool {
 	return !src.Remote && src.ViaHub == "" && src.Transport == ""
 }
-
 func defaultHistorySource(src core.Source) bool {
 	return src.Kind.ReadOnly() && isLocalSource(src) && src.Addr == ""
 }
-
 func historyToolName(kind core.SourceKind) string {
 	switch kind {
 	case core.KindPi:
@@ -62,7 +59,6 @@ func historyToolName(kind core.SourceKind) string {
 		return string(kind)
 	}
 }
-
 func enabledSources(settings store.Settings, installed map[core.SourceKind]bool) []core.Source {
 	var sources []core.Source
 	configured := make(map[core.SourceKind]bool)
@@ -85,7 +81,6 @@ func enabledSources(settings store.Settings, installed map[core.SourceKind]bool)
 	}
 	return sources
 }
-
 func (a *App) syncLocalHistory() {
 	wanted := make(map[core.SourceID]bool)
 	for _, src := range enabledSources(a.settings.Get(), a.historyInstalled) {
@@ -97,15 +92,15 @@ func (a *App) syncLocalHistory() {
 	for _, conn := range a.client.Conns() {
 		src := conn.Source
 		if defaultHistorySource(src) && !wanted[src.ID] {
-			if a.hasSel && a.selected.Source == src.ID {
+			if a.hasSel.Get() && a.selected.Get().Source == src.ID {
 				a.showSessionList()
 				if a.loadCancel != nil {
 					a.loadCancel()
 					a.loadCancel = nil
 				}
 				a.loadSeq++
-				if !a.hasSel {
-					a.transcript = nil
+				if !a.hasSel.Get() {
+					a.transcript.Set(nil)
 					a.clearPreview()
 				}
 			}
@@ -113,7 +108,6 @@ func (a *App) syncLocalHistory() {
 		}
 	}
 }
-
 func (a *App) setHistoryAccess(kind core.SourceKind, enabled bool) {
 	if !a.historyInstalled[kind] {
 		return
@@ -141,10 +135,8 @@ func (a *App) setHistoryAccess(kind core.SourceKind, enabled bool) {
 	a.syncLocalHistory()
 	a.refresh()
 }
-
 func (a *App) localHistoryServices() {
 	a.sectionTitle(S("history.localTitle"))
-	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(S("history.localHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 	enabled := make(map[core.SourceKind]bool)
 	for _, src := range enabledSources(a.settings.Get(), a.historyInstalled) {
@@ -156,7 +148,6 @@ func (a *App) localHistoryServices() {
 		for _, kind := range localHistoryKinds {
 			label := historyToolName(kind)
 			available := a.historyInstalled[kind]
-			// TODO(mygo 1.0): settingsSwitch no longer takes a context: give the key to the element it makes with .Key
 			a.settingsSwitch(label, enabled[kind], !available, func(on bool) {
 				a.setHistoryAccess(kind, on)
 			})

@@ -2,16 +2,21 @@ package app
 
 import (
 	"fmt"
-
 	"github.com/vst93/roost/internal/core"
 )
 
 const conversationTrailLimit = 64
 
-// Window-only navigation, not runtime history or a persistent activity log.
-// Repeated visits are meaningful; only consecutive identical keys collapse.
 type conversationTrail struct {
-	keys      []core.SessionKey
+	keys []core.// Window-only navigation, not runtime history or a persistent activity log.
+	// Repeated visits are meaningful; only consecutive identical keys collapse.
+	// visited reports whether this conversation has been open in this window before.
+	// It is what tells "opening" from "coming back": a conversation opened for the
+	// first time starts at its newest message, and one returned to resumes where the
+	// person left it.
+	// open's draft save guard decides success. A failed switch changes neither
+	// the history cursor nor its forward branch, and installs no delayed intent.
+	SessionKey
 	at        int
 	traveling bool
 }
@@ -32,11 +37,6 @@ func (n *conversationTrail) record(k core.SessionKey) {
 	}
 	n.at = len(n.keys) - 1
 }
-
-// visited reports whether this conversation has been open in this window before.
-// It is what tells "opening" from "coming back": a conversation opened for the
-// first time starts at its newest message, and one returned to resumes where the
-// person left it.
 func (n *conversationTrail) visited(k core.SessionKey) bool {
 	for _, seen := range n.keys {
 		if seen == k {
@@ -45,7 +45,6 @@ func (n *conversationTrail) visited(k core.SessionKey) bool {
 	}
 	return false
 }
-
 func (n *conversationTrail) target(delta int) (core.SessionKey, int, bool) {
 	at := n.at + delta
 	if (delta != -1 && delta != 1) || at < 0 || at >= len(n.keys) {
@@ -54,7 +53,7 @@ func (n *conversationTrail) target(delta int) (core.SessionKey, int, bool) {
 	return n.keys[at], at, true
 }
 func (a *App) navigationBlocked() bool {
-	return a.requestPanel != nil || a.titlePanel != nil || a.shortcutPanel != nil || a.screen != ScreenChat || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery
+	return a.requestPanel != nil || a.titlePanel != nil || a.shortcutPanel != nil || a.screen.Get() != ScreenChat || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery
 }
 func (a *App) navigateConversation(delta int) {
 	if a.navigationBlocked() {
@@ -68,12 +67,10 @@ func (a *App) navigateConversation(delta int) {
 		a.toastErr(fmt.Sprintf(S("nav.unavailable"), localSessionLabel(k)))
 		return
 	}
-	// open's draft save guard decides success. A failed switch changes neither
-	// the history cursor nor its forward branch, and installs no delayed intent.
 	a.navigation.traveling = true
 	a.open(k)
 	a.navigation.traveling = false
-	if !a.hasSel || a.selected != k {
+	if !a.hasSel.Get() || a.selected.Get() != k {
 		return
 	}
 	a.navigation.at = at

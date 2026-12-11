@@ -2,17 +2,16 @@ package app
 
 import (
 	"errors"
-	"reflect"
-	"testing"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
+	"reflect"
+	"testing"
 )
 
 func formRequest(a *App) core.Ask {
-	ask := fixtureRequest(a.selected.Source, a.selected.ID, "form")
+	ask := fixtureRequest(a.selected.Get().Source, a.selected.Get().ID, "form")
 	ask.Questions[0].Options = nil
 	return ask
 }
@@ -22,21 +21,28 @@ func TestAnswerFormsChangedRetainReadOnlyInputsAndRequireNewIntent(t *testing.T)
 	seedRequest(a, ask)
 	f := a.bindAnswerForm(ask)
 	field := askFieldKey(ask.Key(), "branch")
-	*a.askField(field) = "OLD UNSENT ANSWER"
+	a.askField(field).Set("OLD UNSENT ANSWER")
 	a.syncAskDrafts()
 	before := a.local.All()
 	newer := copyRequest(ask)
 	newer.Questions[0].Question = "A different question?"
 	seedRequest(a, newer)
-	if !f.stale || *a.askField(field) != "OLD UNSENT ANSWER" {
+	if !f.stale || a.askField(field).Get() != "OLD UNSENT ANSWER" {
 		t.Fatal("notice rebound old answer")
 	}
-	a.answerAsk(ask, "", map[string]string{"branch": "old"}, "")
+	a.answerAsk(ask, "", map[ // an observed change cannot be undone by identical content
+	// A delayed UI AskDone callback cannot clear an already-present replacement.
+	// This is the UI half only — the client still holds the replacement — so it
+	// goes through onNotice (queued for the frame's goroutine, as behind a
+	// window) rather than through Apply, which would retire it at the source.
+	string]string{"branch": "old"}, "")
 	a.answerAsk(newer, "", map[string]string{"branch": "old"}, "")
 	if len(a.answers) != 0 {
 		t.Fatal("stale action entered transport")
 	}
-	tt := ui.NewTester(func() { a.askCard(newer) }, 520, 460)
+	tt := ui.NewTester(func() {
+		a.askCard(newer)
+	}, 520, 460)
 	tt.Frame()
 	if !tt.HasText(S("ask.changed")) || !tt.HasText("Which branch?") {
 		t.Fatal("old form not labelled")
@@ -49,7 +55,7 @@ func TestAnswerFormsChangedRetainReadOnlyInputsAndRequireNewIntent(t *testing.T)
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if *a.askField(field) != "OLD UNSENT ANSWER" || len(a.answers) != 0 {
+	if a.askField(field).Get() != "OLD UNSENT ANSWER" || len(a.answers) != 0 {
 		t.Fatal("stale input editable/submitted")
 	}
 	seedRequest(a, ask)
@@ -71,11 +77,11 @@ func TestAnswerFormsChangedRetainReadOnlyInputsAndRequireNewIntent(t *testing.T)
 	}
 	st.busy = false
 	a.renewAnswerForm(f, newer)
-	if a.answerForms[ask.Key()] == f || a.answerForms[ask.Key()].stale || *a.askField(field) != "" || !reflect.DeepEqual(before, a.local.All()) {
+	if a.answerForms[ask.Key()] == f || a.answerForms[ask.Key()].stale || a.askField(field).Get() != "" || !reflect.DeepEqual(before, a.local.All()) {
 		t.Fatal("renewal reused input or changed local state")
 	}
 	a.renewAnswerForm(f, newer)
-	if *a.askField(field) != "" {
+	if a.askField(field).Get() != "" {
 		t.Fatal("old confirmation acted")
 	}
 }
@@ -93,7 +99,7 @@ func TestAnswerFormsLateResultsCannotRetireOrAnnotateReplacement(t *testing.T) {
 	if !a.client.AskMatches(newer) || !f.stale || st.busy {
 		t.Fatal("late success damaged replacement")
 	}
-	seedRequest(a, ask) // an observed change cannot be undone by identical content
+	seedRequest(a, ask)
 	a.finishAnswer(a.client, f, st, ask, nil)
 	if !a.client.AskMatches(ask) {
 		t.Fatal("late success retired same-text replacement")
@@ -103,18 +109,14 @@ func TestAnswerFormsLateResultsCannotRetireOrAnnotateReplacement(t *testing.T) {
 	a.renewAnswerForm(f, newer)
 	replacement := a.answerForms[ask.Key()]
 	field := askFieldKey(ask.Key(), "branch")
-	*a.askField(field) = "NEW INPUT"
+	a.askField(field).Set("NEW INPUT")
 	a.finishAnswer(a.client, f, st, ask, errors.New("PRIVATE OLD ERROR"))
-	if a.answerForms[ask.Key()] != replacement || *a.askField(field) != "NEW INPUT" || a.answers[ask.Key()] != nil {
+	if a.answerForms[ask.Key()] != replacement || a.askField(field).Get() != "NEW INPUT" || a.answers[ask.Key()] != nil {
 		t.Fatal("late error labelled new form")
 	}
-	// A delayed UI AskDone callback cannot clear an already-present replacement.
-	// This is the UI half only — the client still holds the replacement — so it
-	// goes through onNotice (queued for the frame's goroutine, as behind a
-	// window) rather than through Apply, which would retire it at the source.
 	a.onNotice(core.Notice{Source: ask.Source, Session: ask.Session, AskDone: ask.ID})
 	a.drainPending()
-	if a.answerForms[ask.Key()] != replacement || *a.askField(field) != "NEW INPUT" || !replacement.stale {
+	if a.answerForms[ask.Key()] != replacement || a.askField(field).Get() != "NEW INPUT" || !replacement.stale {
 		t.Fatal("queued old notice cleared or rearmed replacement")
 	}
 	replacement.confirm = true
@@ -136,18 +138,18 @@ func TestAnswerFormsSecretsCrossSessionAndModalIsolation(t *testing.T) {
 	seedRequest(a, ask)
 	f := a.bindAnswerForm(ask)
 	field := askFieldKey(ask.Key(), "secret")
-	*a.askField(field) = "ISOLATED SECRET INPUT"
+	a.askField(field).Set("ISOLATED SECRET INPUT")
 	j := copyRequest(ask)
 	j.Source = "J"
 	seedRequest(a, j)
 	jf := a.bindAnswerForm(j)
 	jfield := askFieldKey(j.Key(), "secret")
-	*a.askField(jfield) = "OTHER INPUT"
+	a.askField(jfield).Set("OTHER INPUT")
 	newer := copyRequest(ask)
 	newer.Session = "pin"
 	seedRequest(a, newer)
 	a.bindAnswerForm(newer)
-	if !f.stale || jf.stale || *a.askField(field) != "ISOLATED SECRET INPUT" {
+	if !f.stale || jf.stale || a.askField(field).Get() != "ISOLATED SECRET INPUT" {
 		t.Fatal("source/session isolation")
 	}
 	f.confirm = true
@@ -155,7 +157,7 @@ func TestAnswerFormsSecretsCrossSessionAndModalIsolation(t *testing.T) {
 	if a.answerForms[ask.Key()] != f {
 		t.Fatal("wrong selected target renewed")
 	}
-	a.selected = requestSession(newer)
+	a.selected.Set(requestSession(newer))
 	a.requestPanel = &requestPanel{}
 	a.renewAnswerForm(f, newer)
 	a.requestPanel = nil
@@ -163,7 +165,7 @@ func TestAnswerFormsSecretsCrossSessionAndModalIsolation(t *testing.T) {
 		t.Fatal("modal renewed")
 	}
 	a.renewAnswerForm(f, newer)
-	if *a.askField(field) != "" || *a.askField(jfield) != "OTHER INPUT" {
+	if a.askField(field).Get() != "" || a.askField(jfield).Get() != "OTHER INPUT" {
 		t.Fatal("secret reused or other source cleared")
 	}
 	a.clearAsk(ask.Key())
@@ -184,12 +186,14 @@ func TestAnswerFormsSafeErrorAndSnapshotCopy(t *testing.T) {
 	st := &answerState{busy: true}
 	a.answers = map[core.AskKey]*answerState{ask.Key(): st}
 	field := askFieldKey(ask.Key(), "branch")
-	*a.askField(field) = "KEEP RETRY INPUT"
+	a.askField(field).Set("KEEP RETRY INPUT")
 	a.finishAnswer(a.client, f, st, ask, errors.New("PRIVATE PROVIDER URL TOKEN"))
-	if f.stale || st.busy || *a.askField(field) != "KEEP RETRY INPUT" {
+	if f.stale || st.busy || a.askField(field).Get() != "KEEP RETRY INPUT" {
 		t.Fatal("failure lost matching form")
 	}
-	tt := ui.NewTester(func() { a.askCard(ask) }, 520, 460)
+	tt := ui.NewTester(func() {
+		a.askCard(ask)
+	}, 520, 460)
 	tt.Frame()
 	if tt.HasText("PRIVATE PROVIDER URL TOKEN") || !tt.HasText(S("ask.failed")) {
 		t.Fatal("unsafe error text")
@@ -210,18 +214,19 @@ func TestAnswerFormsSafeErrorAndSnapshotCopy(t *testing.T) {
 		}
 	}
 }
-
 func TestAnswerFormsConfirmedUIReplacementDoesNotRecreateOldHolders(t *testing.T) {
 	a := focusTestApp(t)
 	ask := formRequest(a)
 	seedRequest(a, ask)
 	f := a.bindAnswerForm(ask)
 	field := askFieldKey(ask.Key(), "branch")
-	*a.askField(field) = "OLD MEMORY"
+	a.askField(field).Set("OLD MEMORY")
 	newer := copyRequest(ask)
 	newer.Title = "New prompt"
 	seedRequest(a, newer)
-	tt := ui.NewTester(func() { a.askCard(newer) }, 520, 460)
+	tt := ui.NewTester(func() {
+		a.askCard(newer)
+	}, 520, 460)
 	tt.Frame()
 	if err := tt.Click(S("ask.reviewCurrent")); err != nil {
 		t.Fatal(err)
@@ -231,7 +236,7 @@ func TestAnswerFormsConfirmedUIReplacementDoesNotRecreateOldHolders(t *testing.T
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.answerForms[ask.Key()] == f || *a.askField(field) != "" || a.requestReveal == nil || !reflect.DeepEqual(*a.requestReveal, newer) || len(a.answers) != 0 {
+	if a.answerForms[ask.Key()] == f || a.askField(field).Get() != "" || a.requestReveal == nil || !reflect.DeepEqual(*a.requestReveal, newer) || len(a.answers) != 0 {
 		t.Fatal("confirmation recreated old holders, omitted prompt reveal or answered")
 	}
 }

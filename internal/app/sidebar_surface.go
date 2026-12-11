@@ -326,7 +326,9 @@ func (a *App) resetSidebarFilters() {
 	// person opened an inventory that does offer it.
 	n.drafts.Set(false)
 	n.pinned.Set(false)
-	a.sidebarList.ScrollTo(0, style.Start)
+	if a.sidebarList != nil {
+		a.sidebarList.ScrollTo(0, style.Start)
+	}
 	a.saveSidebarPreferences(kind != inventoryHerdr)
 }
 

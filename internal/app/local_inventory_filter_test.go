@@ -2,15 +2,14 @@ package app
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"reflect"
-	"testing"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/store"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
 )
 
 func inventoryFilterApp(t *testing.T) *App {
@@ -28,13 +27,12 @@ func inventoryFilterApp(t *testing.T) *App {
 			t.Fatal(err)
 		}
 	}
-	a.selected = core.SessionKey{Source: "H", ID: "same"}
-	a.hasSel = true
-	a.composer = "CURRENT ONLY"
+	a.selected.Set(core.SessionKey{Source: "H", ID: "same"})
+	a.hasSel.Set(true)
+	a.composer.Set("CURRENT ONLY")
 	a.sidebarNav.query = "no sidebar match"
 	return a
 }
-
 func TestLocalInventoryFilterCountsFromAllLocalState(t *testing.T) {
 	a := inventoryFilterApp(t)
 	allDrafts, allQueues := a.localDrafts(""), a.localQueues("")
@@ -58,26 +56,25 @@ func TestLocalInventoryFilterCountsFromAllLocalState(t *testing.T) {
 		t.Fatal("filter mutated inventory")
 	}
 	a.openQueues()
-	a.queues.query = "first H"
+	a.queues.query.Set("first H")
 	tt := ui.NewTester(a.View, 520, 460)
 	tt.Frame()
 	if !tt.HasText(fmt.Sprintf(S("queues.count"), 2, 4)) || !tt.HasText(fmt.Sprintf(S("queues.matches"), 1, 2, 2, 4)) {
 		t.Fatal("matching message count is not whole matched queues")
 	}
 }
-
 func TestLocalInventoryClearDoesNotPersistOrRetarget(t *testing.T) {
 	for _, queues := range []bool{false, true} {
 		t.Run(fmt.Sprint(queues), func(t *testing.T) {
 			a := inventoryFilterApp(t)
 			if queues {
 				a.openQueues()
-				a.queues.query = "missing"
+				a.queues.query.Set("missing")
 			} else {
 				a.openDrafts()
-				a.drafts.query = "missing"
+				a.drafts.query.Set("missing")
 			}
-			before, selected, sidebar, cl, list := a.local.All(), a.selected, a.sidebarNav, a.client, a.following
+			before, selected, sidebar, cl, list := a.local.All(), a.selected.Get(), a.sidebarNav, a.client, a.following.Get()
 			file := a.local.Path()
 			if err := os.Rename(file, file+".saved"); err != nil {
 				t.Fatal(err)
@@ -98,8 +95,8 @@ func TestLocalInventoryClearDoesNotPersistOrRetarget(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if (queues && a.queues.query != "") || (!queues && a.drafts.query != "") || !reflect.DeepEqual(before, a.local.All()) || a.selected != selected || a.composer != "CURRENT ONLY" || a.client != cl || !reflect.DeepEqual(a.sidebarNav, sidebar) || a.following != list {
-				t.Fatalf("clear changed: queries=%v/%v store=%v selection=%v composer=%q client=%v sidebar=%v list=%v", a.queues, a.drafts, reflect.DeepEqual(before, a.local.All()), a.selected == selected, a.composer, a.client == cl, reflect.DeepEqual(a.sidebarNav, sidebar), a.following == list)
+			if (queues && a.queues.query.Get() != "") || (!queues && a.drafts.query.Get() != "") || !reflect.DeepEqual(before, a.local.All()) || a.selected.Get() != selected || a.composer.Get() != "CURRENT ONLY" || a.client != cl || !reflect.DeepEqual(a.sidebarNav, sidebar) || a.following.Get() != list {
+				t.Fatalf("clear changed: queries=%v/%v store=%v selection=%v composer=%q client=%v sidebar=%v list=%v", a.queues, a.drafts, reflect.DeepEqual(before, a.local.All()), a.selected.Get() == selected, a.composer.Get(), a.client == cl, reflect.DeepEqual(a.sidebarNav, sidebar), a.following.Get() == list)
 			}
 			if tt.HasText(S("localInventory.clear")) {
 				t.Fatal("clear remains after filter removed")
@@ -110,7 +107,6 @@ func TestLocalInventoryClearDoesNotPersistOrRetarget(t *testing.T) {
 		})
 	}
 }
-
 func TestLocalInventoryTypingUndoAndDetailReturn(t *testing.T) {
 	for _, queues := range []bool{false, true} {
 		a := inventoryFilterApp(t)
@@ -135,19 +131,19 @@ func TestLocalInventoryTypingUndoAndDetailReturn(t *testing.T) {
 		tt.Frame()
 		query := ""
 		if queues {
-			query = a.queues.query
+			query = a.queues.query.Get()
 		} else {
-			query = a.drafts.query
+			query = a.drafts.query.Get()
 		}
 		if query != "same" {
 			t.Fatal("summary recreated query or lost Undo", query)
 		}
 		if queues {
-			a.inspectOverviewQueue(a.queues, a.selected, 0, a.queueOf(a.selected))
+			a.inspectOverviewQueue(a.queues, a.selected.Get(), 0, a.queueOf(a.selected.Get()))
 			tt.Frame()
 			a.closeQueueDetail()
 			tt.Frame()
-			if a.queues.query != "same" {
+			if a.queues.query.Get() != "same" {
 				t.Fatal("detail reset queue filter")
 			}
 		} else {
@@ -157,13 +153,12 @@ func TestLocalInventoryTypingUndoAndDetailReturn(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if a.drafts.query != "same" {
+			if a.drafts.query.Get() != "same" {
 				t.Fatal("detail reset draft filter")
 			}
 		}
 	}
 }
-
 func TestLocalInventoryEmptyUnknownAndTranslations(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
 		a := newTestNoSource(t)
@@ -187,13 +182,13 @@ func TestLocalInventoryEmptyUnknownAndTranslations(t *testing.T) {
 		if a.local.Err() == nil {
 			t.Fatal("fixture not sealed")
 		}
-		a.queues.query = "x"
+		a.queues.query.Set("x")
 		tt.Frame()
 		if tt.HasText(S("queues.none")) || tt.HasText(fmt.Sprintf(S("queues.count"), 0, 0)) {
 			t.Fatal("unknown queues called empty")
 		}
 		a.openDrafts()
-		a.drafts.query = "x"
+		a.drafts.query.Set("x")
 		tt.Frame()
 		if tt.HasText(S("drafts.none")) || tt.HasText(fmt.Sprintf(S("drafts.matches"), 0, 0)) || !tt.HasText(S("drafts.currentOnly")) {
 			t.Fatal("unknown drafts given complete count")

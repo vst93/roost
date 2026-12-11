@@ -2,28 +2,22 @@ package app
 
 import (
 	"bytes"
+	"github.com/vst93/roost/internal/core"
 	"image/png"
 	"testing"
 	"time"
-
-	"github.com/vst93/roost/internal/core"
 )
 
-// TestUnreadCountsWhatArrivedElsewhere is the rule the sidebar's badge and the
-// window title both rest on.
 func TestUnreadCountsWhatArrivedElsewhere(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
-
 	open := core.SessionKey{Source: "demo", ID: "s1"}
 	other := core.SessionKey{Source: "demo", ID: "s2"}
-	a.selected, a.hasSel = open, true
-
+	a.selected.Set(open)
+	a.hasSel.Set(true)
 	a.markUnread(other)
 	a.markUnread(other)
-	// What arrives in the session being read is read, not unread.
 	a.markUnread(open)
-
 	if got := a.unreadOf(other); got != 2 {
 		t.Errorf("unread in the other session = %d, want 2", got)
 	}
@@ -35,7 +29,6 @@ func TestUnreadCountsWhatArrivedElsewhere(t *testing.T) {
 	}
 }
 
-// TestOpeningASessionClearsItsUnread: looking at it is the act of reading it.
 func TestOpeningASessionClearsItsUnread(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
@@ -55,7 +48,6 @@ func TestOpeningASessionClearsItsUnread(t *testing.T) {
 	}
 }
 
-// TestUnreadIsPerSource is the isolation rule everything else keeps too.
 func TestUnreadIsPerSource(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
@@ -71,30 +63,21 @@ func TestUnreadIsPerSource(t *testing.T) {
 	}
 }
 
-// TestAnEventElsewhereMarksItUnread ties the count to the notice path, which is
-// what actually happens when an agent answers in a session nobody is reading.
 func TestAnEventElsewhereMarksItUnread(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
-	a.selected, a.hasSel = core.SessionKey{Source: "demo", ID: "s1"}, true
-
-	a.onNotice(core.Notice{
-		Source: "demo", Session: "s2",
-		Event: &core.Event{ID: "x", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "done"},
-	})
-	// Without a window the notice is queued for the frame's goroutine; the
-	// window would have run it already.
+	a.selected.Set(core.SessionKey{Source: "demo", ID: "s1"})
+	a.hasSel.Set(true)
+	a.onNotice(core.Notice{Source: "demo", Session: "s2", Event: &core.Event{ID: "x", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "done"}})
 	a.drainPending()
 	if got := a.unreadOf(core.SessionKey{Source: "demo", ID: "s2"}); got != 1 {
 		t.Errorf("unread = %d, want 1", got)
 	}
-	// A status change alone is not a message, and must not light the badge.
 	a.onNotice(core.Notice{Source: "demo", Session: "s3", Status: core.StatusDone})
 	if got := a.unreadOf(core.SessionKey{Source: "demo", ID: "s3"}); got != 0 {
 		t.Errorf("a status change counted as unread: %d", got)
 	}
 }
-
 func TestTrayIconIsAPNG(t *testing.T) {
 	icon, err := png.Decode(bytes.NewReader(trayIcon()))
 	if err != nil {
@@ -104,7 +87,17 @@ func TestTrayIconIsAPNG(t *testing.T) {
 		t.Fatalf("tray icon bounds = %v", b)
 	}
 	var solid, transparent bool
-	for y := range 32 {
+	for y := range // TestUnreadCountsWhatArrivedElsewhere is the rule the sidebar's badge and the
+	// window title both rest on.
+	// What arrives in the session being read is read, not unread.
+	// TestOpeningASessionClearsItsUnread: looking at it is the act of reading it.
+	// TestUnreadIsPerSource is the isolation rule everything else keeps too.
+	// TestAnEventElsewhereMarksItUnread ties the count to the notice path, which is
+	// what actually happens when an agent answers in a session nobody is reading.
+	// Without a window the notice is queued for the frame's goroutine; the
+	// window would have run it already.
+	// A status change alone is not a message, and must not light the badge.
+	32 {
 		for x := range 32 {
 			r, g, b, alpha := icon.At(x, y).RGBA()
 			if r != 0 || g != 0 || b != 0 {

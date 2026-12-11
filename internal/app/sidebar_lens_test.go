@@ -1,10 +1,9 @@
 package app
 
 import (
+	"github.com/egoist/mygo/ui"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func TestSidebarSelectionSlidesBetweenRows(t *testing.T) {
@@ -14,7 +13,8 @@ func TestSidebarSelectionSlidesBetweenRows(t *testing.T) {
 	a.drainPending()
 	items := a.sidebarItems()
 	from, to := items[1].row.Session.Key(), items[3].row.Session.Key()
-	a.selected, a.hasSel = from, true
+	a.selected.Set(from)
+	a.hasSel.Set(true)
 	builds := 0
 	tt := ui.NewTester(func() {
 		builds++
@@ -34,7 +34,7 @@ func TestSidebarSelectionSlidesBetweenRows(t *testing.T) {
 		return 0
 	}
 	start := slab()
-	a.selected = to
+	a.selected.Set(to)
 	tt.Frame()
 	beforeAnimate := builds
 	tt.Advance(55 * time.Millisecond)
@@ -49,7 +49,7 @@ func TestSidebarSelectionSlidesBetweenRows(t *testing.T) {
 		t.Fatalf("selection did not slide through an intermediate point: %d → %d → %d", start, middle, end)
 	}
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	a.selected = from
+	a.selected.Set(from)
 	tt.Frame()
 	if got := slab(); got != start {
 		t.Fatalf("Reduce Motion should place the fill at %d, got %d", start, got)

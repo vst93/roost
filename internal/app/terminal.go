@@ -4,24 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
 	"math"
 	"os"
 	"runtime"
 	"strings"
 	"time"
 	"unicode"
-
-	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
-
-	"github.com/vst93/roost/internal/adapter"
-	"github.com/vst93/roost/internal/core"
 )
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-// termPane holds a view of an existing herdr pane or a local auxiliary shell.
 type termPane struct {
 	term          *auxiliaryTerminal
 	original      bool
@@ -47,16 +43,13 @@ type termPane struct {
 	nextRead      time.Time
 	inputReceived bool
 	cwd           string
-	// err is why it could not start, shown in the pane rather than as a crash.
-	err error
+	err           error
 }
-
 type terminalInputDraft struct {
 	text    *ui.Signal[string]
 	sending bool
 	err     error
 }
-
 type terminalIdentity struct {
 	key                      core.SessionKey
 	workspace, tab, terminal string
@@ -65,7 +58,6 @@ type terminalIdentity struct {
 func identityOf(s core.Session) terminalIdentity {
 	return terminalIdentity{s.Key(), s.Workspace, s.Tab, s.TerminalID}
 }
-
 func (a *App) terminalOnly() bool {
 	s, ok := a.session()
 	if ok {
@@ -73,20 +65,15 @@ func (a *App) terminalOnly() bool {
 	}
 	return a.originalTerminalVisible() && a.term.pane.TerminalOnly
 }
-
 func (a *App) originalTerminalVisible() bool {
 	return a.termOpen && a.term != nil && a.term.original
 }
-
 func (a *App) terminalHasKeyboardFocus() bool {
 	return a.originalTerminalVisible() && a.term.nativeFocused && a.term.keyErr == nil && a.connected(a.term.key)
 }
-
 func (a *App) hasOriginalTerminal() bool {
-	return a.hasSel && a.capsOf(a.selected).Has(core.CapTerminal)
+	return a.hasSel.Get() && a.capsOf(a.selected.Get()).Has(core.CapTerminal)
 }
-
-// openTerminal toggles between Chat and the selected pane's Terminal view.
 func (a *App) openTerminal() {
 	s, ok := a.session()
 	if !ok {
@@ -100,12 +87,6 @@ func (a *App) openTerminal() {
 	}
 	a.closeTerminal()
 	a.closeFind()
-	// Only the turn glide is cancelled here. transcriptScroll is the offset the
-	// hidden transcript keeps while the terminal owns the pane, and clearing it
-	// is what made coming back from the terminal jump to the top of the
-	// conversation: the framework leaves a hidden list's offset alone
-	// (ui/layout.go: a hidden element is not laid out, and what is inside it
-	// keeps its scroll offsets), so resetting it here threw that away.
 	a.turnGlide = turnGlide{}
 	a.term = &termPane{original: true, key: s.Key(), pane: s, source: a.sourceOf(s.Source)}
 	a.term.input = a.terminalInputs[identityOf(s)]
@@ -116,7 +97,6 @@ func (a *App) openTerminal() {
 	a.termOpen = true
 	a.readTerminal()
 }
-
 func (a *App) readTerminal() {
 	t := a.term
 	if t == nil || !t.original || !a.termOpen || t.loading {
@@ -158,9 +138,7 @@ func (a *App) readTerminal() {
 				return
 			}
 			t.loading, t.cancel = false, nil
-			if err == nil && (t.pane.Workspace != "" && t.pane.Workspace != screen.Workspace ||
-				t.pane.Tab != "" && t.pane.Tab != screen.Tab ||
-				!t.readAt.IsZero() && t.screen.Workspace != screen.Workspace) {
+			if err == nil && (t.pane.Workspace != "" && t.pane.Workspace != screen.Workspace || t.pane.Tab != "" && t.pane.Tab != screen.Tab || !t.readAt.IsZero() && t.screen.Workspace != screen.Workspace) {
 				err = errors.New(S("terminal.targetChanged"))
 			}
 			if err != nil {
@@ -183,12 +161,62 @@ func (a *App) readTerminal() {
 		})
 	}()
 }
-
-// closeTerminal cancels reads and closes only a roost-owned auxiliary shell.
 func (a *App) closeTerminal() {
 	if a.term != nil && a.term.input != nil && a.term.input.text.Get() != "" {
 		if a.terminalInputs == nil {
-			a.terminalInputs = map[terminalIdentity]*terminalInputDraft{}
+			a.terminalInputs = map[ // TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+			// termPane holds a view of an existing herdr pane or a local auxiliary shell.
+			// err is why it could not start, shown in the pane rather than as a crash.
+			// openTerminal toggles between Chat and the selected pane's Terminal view.
+			// Only the turn glide is cancelled here. transcriptScroll is the offset the
+			// hidden transcript keeps while the terminal owns the pane, and clearing it
+			// is what made coming back from the terminal jump to the top of the
+			// conversation: the framework leaves a hidden list's offset alone
+			// (ui/layout.go: a hidden element is not laid out, and what is inside it
+			// keeps its scroll offsets), so resetting it here threw that away.
+			// closeTerminal cancels reads and closes only a roost-owned auxiliary shell.
+			// terminalView draws the pane, or the reason it could not start.
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// The native grid keeps its own selection and scrollback. A source without
+			// keystroke support keeps the explicit line field below the screen.
+			// TODO(mygo 1.0): c.WindowHidden() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
+			// Give the pane time to echo a short burst of keystrokes before reading.
+			// The shared canvas is uniform here. Tint and a lit rim give the terminal
+			// the same depth as the sidebar lens without blurring the full pane per frame.
+			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+			// TODO(mygo 1.0): .Height(a.headerSurfaceHeight()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// Splitting comes right after making a tab, because they are the same kind of
+			// thing: another terminal, either beside this one in the tab row or beside it
+			// inside the tab.
+			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
+			// TODO(mygo 1.0): this handler changes t.focusGrid, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			// TODO(mygo 1.0): this handler changes t.copyErr, t.copied, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
+			// TODO(mygo 1.0): this handler changes t.keyErr, t.pasteErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
+			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): textInput no longer takes a context: give the key to the element it makes with .Key
+			// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Size(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(a.pal.OnAccent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// Copy the entire returned text, not just visible lines, with the successful
+			// read's identity/time and truncation warning. No promise of full scrollback.
+			// terminalAvailable reports whether the feature can work here: a phone has no
+			// shell to give, so the entry is not drawn there rather than failing on a
+			// click.
+			// openTerminalIn shows a shell in a directory, whether or not a session is
+			// open: a row's menu uses it to go to that session's project.
+			// copyText puts text on the system clipboard, and says so: a copy that shows
+			// nothing leaves a person unsure it happened.
+			terminalIdentity]*terminalInputDraft{}
 		}
 		a.terminalInputs[identityOf(a.term.pane)] = a.term.input
 	}
@@ -206,8 +234,6 @@ func (a *App) closeTerminal() {
 	a.termOpen = false
 	a.refresh()
 }
-
-// terminalView draws the pane, or the reason it could not start.
 func (a *App) terminalView() {
 	if a.term == nil {
 		return
@@ -216,14 +242,10 @@ func (a *App) terminalView() {
 		a.originalTerminalView()
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.term.err != nil {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(Space8), style.Padding(Space24)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(S("terminal.failed")).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
-			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(a.term.err.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked), style.MaxWidth(480))
-			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(S("terminal.hint")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.MaxWidth(480))
 			a.button(S("action.dismiss")).OnClick(func() {
 				a.closeTerminal()
@@ -235,9 +257,7 @@ func (a *App) terminalView() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Row().Style(style.Padding(Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			a.label(S("terminal.title"), a.pal.Text3)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if t.cwd != "" {
-				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(t.cwd).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			}
 			ui.Spacer()
@@ -250,9 +270,6 @@ func (a *App) terminalView() {
 		}
 	})
 }
-
-// The native grid keeps its own selection and scrollback. A source without
-// keystroke support keeps the explicit line field below the screen.
 func (a *App) originalTerminalView() {
 	c := ui.Current()
 	t := a.term
@@ -267,7 +284,6 @@ func (a *App) originalTerminalView() {
 		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
 	}
 	keyboard = keyboard && t.native != nil
-	// TODO(mygo 1.0): c.WindowHidden() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	if keyboard && ready && !t.loading && !c.WindowHidden().Get() && t.keyErr == nil && (t.native == nil || !t.native.live.Load()) {
 		const interval = 250 * time.Millisecond
 		now := c.Now()
@@ -275,7 +291,6 @@ func (a *App) originalTerminalView() {
 			t.nextRead = now.Add(interval)
 		}
 		if t.inputReceived {
-			// Give the pane time to echo a short burst of keystrokes before reading.
 			if soon := now.Add(40 * time.Millisecond); t.nextRead.After(soon) {
 				t.nextRead = soon
 			}
@@ -285,7 +300,9 @@ func (a *App) originalTerminalView() {
 			t.nextRead = now.Add(interval)
 			a.readTerminal()
 		}
-		c.After(t.nextRead.Sub(now), func() { a.readTerminal() })
+		c.After(t.nextRead.Sub(now), func() {
+			a.readTerminal()
+		})
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, Space8, paneInset, Space8), style.Gap(Space4)).Children(func() {
 		a.terminalStatus(t, online && current)
@@ -310,9 +327,6 @@ func (a *App) originalTerminalView() {
 		}
 	})
 }
-
-// The shared canvas is uniform here. Tint and a lit rim give the terminal
-// the same depth as the sidebar lens without blurring the full pane per frame.
 func (a *App) terminalGlass(sheet ui.Element) {
 	c := ui.Current()
 	if c.Preferences().ReduceTransparency {
@@ -327,7 +341,6 @@ func (a *App) terminalGlass(sheet ui.Element) {
 		p.Border(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, rim, 1, RadiusPanel-1)
 	})
 }
-
 func (a *App) terminalStatus(t *termPane, current bool) {
 	var message string
 	ink := a.pal.Text2
@@ -346,11 +359,9 @@ func (a *App) terminalStatus(t *termPane, current bool) {
 		message, ink = S("terminal.cached"), a.pal.Working
 	}
 	if message != "" {
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(message).Style(style.Padding(0, Space16), style.FontSize(FontLabel), style.TextColor(ink)).Selectable()
 	}
 }
-
 func (a *App) terminalHeaderActions() {
 	c := ui.Current()
 	t := a.term
@@ -368,27 +379,20 @@ func (a *App) terminalHeaderActions() {
 		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
 	}
 	keyboard = keyboard && t.native != nil
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := windowSize(c)
 	compactTools := w < 540
-	// TODO(mygo 1.0): .Height(a.headerSurfaceHeight()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(style.Height(a.headerSurfaceHeight()), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
 		if a.terminalCreator(t.key.Source) != nil {
 			bareIconSquare("plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
 				a.createTerminal(t.pane)
 			})
 		}
-		// Splitting comes right after making a tab, because they are the same kind of
-		// thing: another terminal, either beside this one in the tab row or beside it
-		// inside the tab.
 		a.splitButtons(t.pane)
 		if keyboard && !compactTools {
-			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
 			b := bareIconSquare("keyboard", S("terminal.focus"), a.actionSize()).AccessSelected(t.nativeFocused).Disabled(!ready)
 			if t.nativeFocused && ready {
 				b.Style(style.Background(a.pal.Selected), style.Radius(RadiusPill))
 			}
-			// TODO(mygo 1.0): this handler changes t.focusGrid, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			b.OnClick(func() {
 				t.focusGrid = true
 			})
@@ -398,14 +402,10 @@ func (a *App) terminalHeaderActions() {
 			glyph = "check"
 		}
 		if !compactTools {
-			// TODO(mygo 1.0): this handler changes t.copyErr, t.copied, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
 			bareIconSquare(glyph, S("terminal.copy"), a.actionSize()).Disabled(!hasSnapshot).OnClick(func() {
 				t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
 				t.copied = t.copyErr == nil
 			})
-			// TODO(mygo 1.0): this handler changes t.keyErr, t.pasteErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
 			bareIconSquare("refresh", S("header.refresh"), a.actionSize()).Disabled(t.loading || !(online && current)).OnClick(func() {
 				t.keyErr, t.pasteErr = nil, nil
 				if t.native != nil {
@@ -436,7 +436,6 @@ func (a *App) terminalHeaderActions() {
 		}, a.glassMenu())
 	})
 }
-
 func (a *App) terminalTextView(t *termPane, hasSnapshot bool) {
 	ui.ScrollView().Key(identityOf(t.pane)).Style(style.Grow(1), style.Width(style.Fill), style.Padding(Space12, Space16)).TrackScroll(&t.scroll).Children(func() {
 		text := t.screen.Text
@@ -447,11 +446,9 @@ func (a *App) terminalTextView(t *termPane, hasSnapshot bool) {
 				text = S("terminal.loading")
 			}
 		}
-		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(text).Style(style.Font(MonoCode), style.FontSize(FontCode), style.FixedLineHeight(18), style.TextColor(a.pal.Text)).Selectable()
 	})
 }
-
 func (a *App) terminalInputView(t *termPane, ready bool) {
 	conn, ok := a.client.Conn(t.key.Source)
 	if !ok || !conn.Caps.Has(core.CapTerminal|core.CapKeys) {
@@ -461,25 +458,17 @@ func (a *App) terminalInputView(t *termPane, ready bool) {
 		return
 	}
 	draft := t.input
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if draft.err != nil {
-		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(draft.err.Error()).Style(style.Padding(0, Space16), style.FontSize(12), style.TextColor(a.pal.Blocked)).Selectable()
 	}
 	ui.Row().Style(style.Padding(0, Space12, Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-		// TODO(mygo 1.0): textInput no longer takes a context: give the key to the element it makes with .Key
-		// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		in := a.textInput(draft.text)
 		in.Placeholder(S("terminal.input"))
 		in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.MinHeight(a.actionSize()))
 		in.Label(S("terminal.input")).Disabled(draft.sending)
-		// TODO(mygo 1.0): .Size(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill)).
-			Label(S("terminal.submit")).Tooltip(S("terminal.submit")).
-			Material(a.pal.primaryGlass()).Disabled(!ready || draft.sending || strings.TrimSpace(draft.text.Get()) == "")
+		b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill)).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(!ready || draft.sending || strings.TrimSpace(draft.text.Get()) == "")
 		b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
 		b.Children(func() {
-			// TODO(mygo 1.0): .TextColor(a.pal.OnAccent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.OnAccent))
 		})
 		b.OnClick(func() {
@@ -487,7 +476,6 @@ func (a *App) terminalInputView(t *termPane, ready bool) {
 		})
 	})
 }
-
 func (a *App) submitTerminalInput(t *termPane) {
 	draft := t.input
 	if a.term != t || !a.originalTerminalVisible() || draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text.Get()) == "" || a.navigationBlocked() {
@@ -523,13 +511,8 @@ func (a *App) submitTerminalInput(t *termPane) {
 		})
 	}()
 }
-
-// Copy the entire returned text, not just visible lines, with the successful
-// read's identity/time and truncation warning. No promise of full scrollback.
 func snapshotText(t *termPane) string {
-	lines := []string{S("terminal.original"),
-		fmt.Sprintf(S("terminal.source"), t.source.Name+" · "+string(t.key.Source)),
-		fmt.Sprintf(S("terminal.target"), t.key.ID)}
+	lines := []string{S("terminal.original"), fmt.Sprintf(S("terminal.source"), t.source.Name+" · "+string(t.key.Source)), fmt.Sprintf(S("terminal.target"), t.key.ID)}
 	if t.screen.Workspace != "" {
 		lines = append(lines, fmt.Sprintf(S("terminal.workspace"), t.screen.Workspace))
 	} else {
@@ -541,15 +524,10 @@ func snapshotText(t *termPane) string {
 	}
 	return strings.Join(lines, "\n") + "\n\n" + t.screen.Text
 }
-
 func dirExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.IsDir()
 }
-
-// terminalAvailable reports whether the feature can work here: a phone has no
-// shell to give, so the entry is not drawn there rather than failing on a
-// click.
 func terminalAvailable() bool {
 	switch runtime.GOOS {
 	case "ios", "android", "js":
@@ -557,9 +535,6 @@ func terminalAvailable() bool {
 	}
 	return true
 }
-
-// openTerminalIn shows a shell in a directory, whether or not a session is
-// open: a row's menu uses it to go to that session's project.
 func (a *App) openTerminalIn(dir string) {
 	if !terminalAvailable() {
 		return
@@ -582,9 +557,6 @@ func (a *App) openTerminalIn(dir string) {
 	a.termOpen = true
 	a.refresh()
 }
-
-// copyText puts text on the system clipboard, and says so: a copy that shows
-// nothing leaves a person unsure it happened.
 func (a *App) copyText(text string) {
 	if text == "" {
 		return

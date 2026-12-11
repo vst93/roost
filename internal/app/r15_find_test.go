@@ -1,18 +1,13 @@
 package app
 
 import (
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter/fake"
+	"github.com/vst93/roost/internal/core"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/ui"
-
-	"github.com/vst93/roost/internal/adapter/fake"
-	"github.com/vst93/roost/internal/core"
 )
-
-// R15: Cmd+F does nothing without a session, the search palette says whether a
-// query or the data is empty, and neither surface borrows the other's state.
 
 func r15App(t *testing.T) *App {
 	t.Helper()
@@ -22,13 +17,11 @@ func r15App(t *testing.T) *App {
 	waitLoad(t, a)
 	return a
 }
-
-// G0: with no session chosen, Cmd+F is silently inert.
 func TestFindNeedsASession(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
-	a.hasSel = false
-	a.selected = core.SessionKey{}
+	a.hasSel.Set(false)
+	a.selected.Set(core.SessionKey{})
 	before := a.local.All()
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
@@ -41,17 +34,15 @@ func TestFindNeedsASession(t *testing.T) {
 	if _, ok := tt.Find(S("search.label")); ok {
 		t.Error("G0 the find field is in the tree with no session chosen")
 	}
-	if a.selected != (core.SessionKey{}) || a.hasSel {
-		t.Errorf("G0 Cmd+F changed the selection to %v hasSel=%t", a.selected, a.hasSel)
+	if a.selected.Get() != (core.SessionKey{}) || a.hasSel.Get() {
+		t.Errorf("G0 Cmd+F changed the selection to %v hasSel=%t", a.selected.Get(), a.hasSel.Get())
 	}
 	if !reflect.DeepEqual(before, a.local.All()) {
 		t.Error("G0 Cmd+F wrote local state")
 	}
-	// Silence means no notice either: no new words on screen.
 	if got := len(tt.Texts()); got != textsBefore {
 		t.Errorf("G0 Cmd+F put %d new text nodes on screen: %v", got-textsBefore, tt.Texts())
 	}
-	// With a session it still opens and takes the focus, as before.
 	with := r15App(t)
 	wt := ui.NewTester(with.View, 1240, 820)
 	wt.Frame()
@@ -61,17 +52,39 @@ func TestFindNeedsASession(t *testing.T) {
 		t.Errorf("G0 with a session: searching=%t focused=%t, want both true", with.searching, wt.Focused(S("search.label")))
 	}
 }
-
-// Find is a fixed-width glass module pinned to the right edge of the chat pane.
-// It stays inside the window on narrow layouts and does not reserve transcript space.
 func TestFindIsRightAlignedAndFitsNarrowWindows(t *testing.T) {
 	a := r15App(t)
 	a.client.Close()
 	a.drainPending()
-	a.transcript = findFixtureEntries()
-	a.transcript = append(a.transcript, core.Event{ID: "9", Kind: core.EventMessage, Role: core.RoleUser, Text: "Second question"})
-	for _, width := range []int{1240, 900, 640} {
-		tt := ui.NewTester(a.View, width, 820)
+	a.transcript.Set(findFixtureEntries())
+	a.transcript.Set(append(a.transcript.Get(), core.Event{ID: "9", Kind: core.EventMessage, Role: core.RoleUser, Text: "Second question"}))
+	for _, width := range // R15: Cmd+F does nothing without a session, the search palette says whether a
+	// query or the data is empty, and neither surface borrows the other's state.
+	// G0: with no session chosen, Cmd+F is silently inert.
+	// Silence means no notice either: no new words on screen.
+	// With a session it still opens and takes the focus, as before.
+	// Find is a fixed-width glass module pinned to the right edge of the chat pane.
+	// It stays inside the window on narrow layouts and does not reserve transcript space.
+	// The module is right-aligned inside the chat pane, and its query row is
+	// inset by the row's own padding. Both are part of the module's box, so
+	// the inner controls sit Space8 inside the panel's content edge.
+	// G1: a query that matched nothing and a library with nothing are different
+	// states, each with its own way forward.
+	// Let the local pass finish without waiting on any source.
+	// Now a library with nothing in it, same query.
+	// G2: the two surfaces keep their own state.
+	// G3: Escape returns the keyboard to where the person came from.
+	// The palette gives it back to the button that opened it.
+	// Neither path leaves the focus in the session list.
+	// D1: the find bar's "was open" memory belongs to one window. A second App in
+	// the same process must not inherit it and focus its editor on its first frame.
+	// Close it without drawing another frame: the "was open" flag stays set on
+	// this window, which is exactly the state that used to leak.
+	// D2: a read-only session has no editor, so closing the find bar must still land
+	// the focus on a real, focusable node of the body.
+	// A concrete node, not nothing: the transcript itself takes the keyboard.
+	[]int{1240, 900, 640} {
+		tt := ui.NewTester(a.View, float32(width), 820)
 		tt.Frame()
 		tt.Key(ui.Cmd, ui.KeyF)
 		tt.Frame()
@@ -84,9 +97,6 @@ func TestFindIsRightAlignedAndFitsNarrowWindows(t *testing.T) {
 		if width >= narrowWidth {
 			available -= a.sidebarWidth
 		}
-		// The module is right-aligned inside the chat pane, and its query row is
-		// inset by the row's own padding. Both are part of the module's box, so
-		// the inner controls sit Space8 inside the panel's content edge.
 		wantWidth := min(float32(460), available-2*Space16)
 		contentRight := float32(width) - Space16 - Space12
 		wantRight := contentRight - Space8
@@ -97,9 +107,6 @@ func TestFindIsRightAlignedAndFitsNarrowWindows(t *testing.T) {
 		a.closeFind()
 	}
 }
-
-// G1: a query that matched nothing and a library with nothing are different
-// states, each with its own way forward.
 func TestSearchEmptyStatesAreDistinct(t *testing.T) {
 	a := r15App(t)
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -107,7 +114,6 @@ func TestSearchEmptyStatesAreDistinct(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
 	tt.Type("zzz-no-such-text-anywhere")
-	// Let the local pass finish without waiting on any source.
 	a.palette.searching = false
 	a.palette.hits = nil
 	tt.Frame()
@@ -124,8 +130,9 @@ func TestSearchEmptyStatesAreDistinct(t *testing.T) {
 	if strings.Contains(noMatch, "Loaded") || strings.Contains(noMatch, "已载入") {
 		t.Error("G1 the empty result carries a loaded badge")
 	}
-	// Now a library with nothing in it, same query.
-	empty := newTest(t, func(w *fake.World) { w.Clear() })
+	empty := newTest(t, func(w *fake.World) {
+		w.Clear()
+	})
 	deadline := 0
 	for len(empty.client.Conns()) == 0 && deadline < 200 {
 		ui.NewTester(empty.View, 400, 300).Frame()
@@ -153,15 +160,13 @@ func TestSearchEmptyStatesAreDistinct(t *testing.T) {
 		t.Error("G1 the two sentences are the same string")
 	}
 }
-
-// G2: the two surfaces keep their own state.
 func TestFindAndPaletteDoNotBorrowState(t *testing.T) {
 	a := r15App(t)
 	a.sidebarNav.query = "SIDEBAR-QUERY"
 	a.sidebarNav.filter = statusUnread
-	a.sidebarNav.drafts = true
-	a.sidebarNav.pinned = true
-	a.sidebarNav.source = "demo"
+	a.sidebarNav.drafts.Set(true)
+	a.sidebarNav.pinned.Set(true)
+	a.sidebarNav.source.Set("demo")
 	nav := a.sidebarNav
 	opts := a.findOptions
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -180,8 +185,8 @@ func TestFindAndPaletteDoNotBorrowState(t *testing.T) {
 	}
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
-	if a.palette.query != "" {
-		t.Errorf("G2 the palette opened with an inherited query %q", a.palette.query)
+	if a.palette.query.Get() != "" {
+		t.Errorf("G2 the palette opened with an inherited query %q", a.palette.query.Get())
 	}
 	tt.Type("another query")
 	tt.Key(0, ui.KeyEscape)
@@ -194,8 +199,6 @@ func TestFindAndPaletteDoNotBorrowState(t *testing.T) {
 		t.Error("G2 using the palette changed the find options")
 	}
 }
-
-// G3: Escape returns the keyboard to where the person came from.
 func TestEscapeReturnsTheKeyboard(t *testing.T) {
 	a := r15App(t)
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -217,7 +220,6 @@ func TestEscapeReturnsTheKeyboard(t *testing.T) {
 	if !tt.Focused(S("composer.label")) {
 		t.Error("G3 the focus did not come back to the body")
 	}
-	// The palette gives it back to the button that opened it.
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
@@ -229,7 +231,6 @@ func TestEscapeReturnsTheKeyboard(t *testing.T) {
 	if !tt.Focused(S("header.search")) {
 		t.Error("G3 the focus did not come back to the search button")
 	}
-	// Neither path leaves the focus in the session list.
 	for _, info := range tt.AccessAll() {
 		if !info.Focused {
 			continue
@@ -239,9 +240,6 @@ func TestEscapeReturnsTheKeyboard(t *testing.T) {
 		}
 	}
 }
-
-// D1: the find bar's "was open" memory belongs to one window. A second App in
-// the same process must not inherit it and focus its editor on its first frame.
 func TestFindStateDoesNotLeakBetweenApps(t *testing.T) {
 	first := r15App(t)
 	ft := ui.NewTester(first.View, 1240, 820)
@@ -251,8 +249,6 @@ func TestFindStateDoesNotLeakBetweenApps(t *testing.T) {
 	if !first.searching {
 		t.Fatal("D1 the first window's find bar did not open")
 	}
-	// Close it without drawing another frame: the "was open" flag stays set on
-	// this window, which is exactly the state that used to leak.
 	first.closeFind()
 	if !first.findWasOpen {
 		t.Fatal("D1 the first window did not record that its find bar was open")
@@ -267,15 +263,14 @@ func TestFindStateDoesNotLeakBetweenApps(t *testing.T) {
 		t.Error("D1 the second window inherited the find state of the first")
 	}
 }
-
-// D2: a read-only session has no editor, so closing the find bar must still land
-// the focus on a real, focusable node of the body.
 func TestFindEscapeFocusesTheBodyWithoutAnEditor(t *testing.T) {
-	a := newTest(t, func(w *fake.World) { w.Limited = core.CapList | core.CapRead })
+	a := newTest(t, func(w *fake.World) {
+		w.Limited = core.CapList | core.CapRead
+	})
 	waitSessions(t, a)
 	a.open(a.groups()[0].Rows[0].Session.Key())
 	waitLoad(t, a)
-	if a.capsOf(a.selected).Has(core.CapSend) {
+	if a.capsOf(a.selected.Get()).Has(core.CapSend) {
 		t.Fatal("D2 the fixture is writable; it must be read-only for this case")
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -294,7 +289,6 @@ func TestFindEscapeFocusesTheBodyWithoutAnEditor(t *testing.T) {
 	if tt.Focused(S("search.label")) {
 		t.Error("D2 the focus stayed in the find field")
 	}
-	// A concrete node, not nothing: the transcript itself takes the keyboard.
 	if !tt.Focused(S("transcript.body")) {
 		focused := ""
 		for _, info := range tt.AccessAll() {

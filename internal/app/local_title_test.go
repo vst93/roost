@@ -1,15 +1,14 @@
 package app
 
 import (
-	"os"
-	"reflect"
-	"strings"
-	"testing"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
 )
 
 func TestLocalTitleDisplayFilterAndOriginalRuntime(t *testing.T) {
@@ -17,7 +16,8 @@ func TestLocalTitleDisplayFilterAndOriginalRuntime(t *testing.T) {
 	k := core.SessionKey{Source: "A", ID: "recent"}
 	b := core.SessionKey{Source: "B", ID: "recent"}
 	original, _ := a.client.Session(k)
-	for _, key := range []core.SessionKey{k, b} {
+	for _, key := range // unknown queues belong to Needs
+	[]core.SessionKey{k, b} {
 		a.local.Update(key, func(s *store.SessionLocal) {
 			s.Draft = "KEEP"
 			s.Queue = []string{"UNKNOWN"}
@@ -29,7 +29,7 @@ func TestLocalTitleDisplayFilterAndOriginalRuntime(t *testing.T) {
 	before := a.client.Sessions()
 	a.openLocalTitle(k)
 	p := a.titlePanel
-	p.text = "  Review launch  "
+	p.text.Set("  Review launch  ")
 	a.saveLocalTitle(p)
 	if a.titlePanel != nil || a.titleForKey(k) != "Review launch" || a.titleForKey(b) == "Review launch" {
 		t.Fatal("display/source isolation")
@@ -54,9 +54,9 @@ func TestLocalTitleDisplayFilterAndOriginalRuntime(t *testing.T) {
 	a.sidebarNav.query = original.Title
 	if count := len(a.filteredGroups()[0].Rows); count != 2 {
 		t.Fatal("original title no longer searchable", count)
-	} // unknown queues belong to Needs
+	}
 	a.openPalette()
-	a.palette.query = "review launch"
+	a.palette.query.Set("review launch")
 	a.setPaletteScope("", true)
 	if len(a.palette.hits) != 1 || a.palette.hits[0].session != k || a.palette.hits[0].title != "Review launch" {
 		t.Fatal("metadata alias filter")
@@ -70,7 +70,7 @@ func TestLocalTitleDisplayFilterAndOriginalRuntime(t *testing.T) {
 	}
 	a.openLocalTitle(k)
 	p = a.titlePanel
-	p.text = ""
+	p.text.Set("")
 	a.saveLocalTitle(p)
 	if a.titleForKey(k) != view.Title(original) {
 		t.Fatal("reset did not restore runtime title")
@@ -79,8 +79,9 @@ func TestLocalTitleDisplayFilterAndOriginalRuntime(t *testing.T) {
 func TestLocalTitleFailedSaveStaleAndNoSubmission(t *testing.T) {
 	a := searchScopeTestApp(t)
 	k := core.SessionKey{Source: "A", ID: "recent"}
-	a.selected, a.hasSel = k, true
-	a.composer = "UNSAVED EDITOR"
+	a.selected.Set(k)
+	a.hasSel.Set(true)
+	a.composer.Set("UNSAVED EDITOR")
 	a.local.Update(k, func(s *store.SessionLocal) {
 		s.Draft = "OLD"
 		s.Queue = []string{"UNCERTAIN"}
@@ -91,10 +92,10 @@ func TestLocalTitleFailedSaveStaleAndNoSubmission(t *testing.T) {
 	before := a.local.All()
 	a.openLocalTitle(k)
 	p := a.titlePanel
-	p.text = "WORK LABEL"
+	p.text.Set("WORK LABEL")
 	a.send()
 	a.navigateConversation(-1)
-	if a.composer != "UNSAVED EDITOR" || !reflect.DeepEqual(before, a.local.All()) {
+	if a.composer.Get() != "UNSAVED EDITOR" || !reflect.DeepEqual(before, a.local.All()) {
 		t.Fatal("title modal leaked composer action")
 	}
 	f := a.local.Path()
@@ -122,7 +123,7 @@ func TestLocalTitleFailedSaveStaleAndNoSubmission(t *testing.T) {
 		t.Fatal("closed intent changed title")
 	}
 	a.openLocalTitle(k)
-	a.titlePanel.text = strings.Repeat("界", 65)
+	a.titlePanel.text.Set(strings.Repeat("界", 65))
 	a.saveLocalTitle(a.titlePanel)
 	if a.titlePanel.notice != "localTitle.invalid" {
 		t.Fatal("missing validation")
@@ -141,10 +142,13 @@ func TestLocalTitleLocalMissingTargetAndModalKeys(t *testing.T) {
 	}
 	key := core.SessionKey{Source: "A", ID: "recent"}
 	a.openLocalTitle(key)
-	tt := ui.NewTester(func() { a.shortcuts(); a.localTitleView() }, 520, 460)
+	tt := ui.NewTester(func() {
+		a.shortcuts()
+		a.localTitleView()
+	}, 520, 460)
 	tt.Frame()
 	p := a.titlePanel
-	p.text = "NO SUBMIT"
+	p.text.Set("NO SUBMIT")
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()

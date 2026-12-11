@@ -33,7 +33,7 @@ func dialogSurface(t *testing.T, a *App, shows bool) (share float64, corner s.Co
 	tt.SetVibrancy(shows)
 	tt.Frame()
 
-	d, ok := tt.Access(S("help.title"))
+	d, ok := tt.AccessNamed(S("help.title"))
 	if !ok {
 		t.Fatalf("shortcut guide dialog %q not found", S("help.title"))
 	}

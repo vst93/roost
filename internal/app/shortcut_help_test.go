@@ -2,20 +2,21 @@ package app
 
 import (
 	"context"
-	"os"
-	"reflect"
-	"strings"
-	"testing"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/store"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
 )
 
 func TestShortcutHelpCatalogPlatformsAndTranslations(t *testing.T) {
 	defer i18n.Set(i18n.EN)
-	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+	for _, lang := range // no headless async UI race
+	// Focus only the guide and window shortcut handler, no background runtime.
+	[]i18n.Lang{i18n.EN, i18n.ZH} {
 		i18n.Set(lang)
 		for _, goos := range []string{"linux", "windows", "darwin"} {
 			ids := map[string]bool{}
@@ -53,8 +54,9 @@ func TestShortcutHelpReadOnlyModalAndSettingsPreservation(t *testing.T) {
 	a := newTestNoSource(t)
 	defer a.client.Close()
 	k := core.SessionKey{Source: "removed", ID: "same"}
-	a.selected, a.hasSel = k, true
-	a.composer = "UNSAVED EDITOR"
+	a.selected.Set(k)
+	a.hasSel.Set(true)
+	a.composer.Set("UNSAVED EDITOR")
 	if err := a.local.Update(k, func(s *store.SessionLocal) {
 		s.Draft = "OLD"
 		s.Queue = []string{"UNKNOWN"}
@@ -72,7 +74,7 @@ func TestShortcutHelpReadOnlyModalAndSettingsPreservation(t *testing.T) {
 	}
 	a.send()
 	a.navigateConversation(-1)
-	if a.shortcutPanel != p || a.selected != k || a.composer != "UNSAVED EDITOR" || !reflect.DeepEqual(before, a.local.All()) {
+	if a.shortcutPanel != p || a.selected.Get() != k || a.composer.Get() != "UNSAVED EDITOR" || !reflect.DeepEqual(before, a.local.All()) {
 		t.Fatal("guide caused mutation")
 	}
 	a.closeShortcutHelp()
@@ -80,16 +82,16 @@ func TestShortcutHelpReadOnlyModalAndSettingsPreservation(t *testing.T) {
 	if a.drafts != nil {
 		t.Fatal("stale owner ran action")
 	}
-	a.screen = ScreenSettings
-	a.form.name = "UNSAVED SOURCE NAME"
+	a.screen.Set(ScreenSettings)
+	a.form.name.Set("UNSAVED SOURCE NAME")
 	a.openShortcutHelp()
 	p = a.shortcutPanel
 	a.runShortcutAction(p, "drafts")
-	if a.shortcutPanel != p || a.form.name != "UNSAVED SOURCE NAME" || a.drafts != nil || a.shortcutUnavailable("drafts") != "help.returnChat" {
+	if a.shortcutPanel != p || a.form.name.Get() != "UNSAVED SOURCE NAME" || a.drafts != nil || a.shortcutUnavailable("drafts") != "help.returnChat" {
 		t.Fatal("settings editor discarded")
 	}
 	a.closeShortcutHelp()
-	if a.screen != ScreenSettings || a.form.name != "UNSAVED SOURCE NAME" {
+	if a.screen.Get() != ScreenSettings || a.form.name.Get() != "UNSAVED SOURCE NAME" {
 		t.Fatal("dismiss changed settings")
 	}
 }
@@ -105,7 +107,21 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 	if a.shortcutUnavailable("back") != "help.targetMissing" {
 		t.Fatal("missing historical target not explained")
 	}
-	for _, set := range []func(){func() { a.palette.open = true }, func() { a.newChat.open = true }, func() { a.confirm.open = true }, func() { a.localRecovery = true }, func() { a.drafts = &draftPanel{} }, func() { a.queues = &queueOverview{} }, func() { a.queueDetail = &queueDetailState{} }} {
+	for _, set := range []func(){func() {
+		a.palette.open = true
+	}, func() {
+		a.newChat.open = true
+	}, func() {
+		a.confirm.open = true
+	}, func() {
+		a.localRecovery = true
+	}, func() {
+		a.drafts = &draftPanel{}
+	}, func() {
+		a.queues = &queueOverview{}
+	}, func() {
+		a.queueDetail = &queueDetailState{}
+	}} {
 		set()
 		a.openShortcutHelp()
 		if a.shortcutPanel != nil {
@@ -143,12 +159,15 @@ func TestShortcutHelpNavigationStillSavesDraft(t *testing.T) {
 	a := navigationTestApp(t)
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.ctx = ctx
-	cancel() // no headless async UI race
+	cancel()
 	first := core.SessionKey{Source: "A", ID: "recent"}
 	second := core.SessionKey{Source: "B", ID: "recent"}
-	a.selected, a.hasSel = second, true
-	a.composer = "UNSAVED B"
-	a.local.Update(second, func(s *store.SessionLocal) { s.Draft = "OLD B" })
+	a.selected.Set(second)
+	a.hasSel.Set(true)
+	a.composer.Set("UNSAVED B")
+	a.local.Update(second, func(s *store.SessionLocal) {
+		s.Draft = "OLD B"
+	})
 	a.navigation.record(first)
 	a.navigation.record(second)
 	file := a.local.Path()
@@ -156,22 +175,24 @@ func TestShortcutHelpNavigationStillSavesDraft(t *testing.T) {
 	os.Mkdir(file, 0700)
 	a.openShortcutHelp()
 	a.runShortcutAction(a.shortcutPanel, "back")
-	if a.selected != second || a.composer != "UNSAVED B" || a.navigation.at != 1 {
+	if a.selected.Get() != second || a.composer.Get() != "UNSAVED B" || a.navigation.at != 1 {
 		t.Fatal("command bypassed draft guard")
 	}
 	os.Remove(file)
 	os.Rename(file+".saved", file)
 	a.openShortcutHelp()
 	a.runShortcutAction(a.shortcutPanel, "back")
-	if a.selected != first || a.local.Get(second).Draft != "UNSAVED B" || a.navigation.at != 0 {
+	if a.selected.Get() != first || a.local.Get(second).Draft != "UNSAVED B" || a.navigation.at != 0 {
 		t.Fatal("navigation target/draft mismatch")
 	}
 }
 func TestShortcutHelpF1EscapeAndNoFilterSubmit(t *testing.T) {
 	a := newTestNoSource(t)
 	defer a.client.Close()
-	// Focus only the guide and window shortcut handler, no background runtime.
-	tt := ui.NewTester(func() { a.shortcuts(); a.shortcutHelpView() }, 520, 460)
+	tt := ui.NewTester(func() {
+		a.shortcuts()
+		a.shortcutHelpView()
+	}, 520, 460)
 	tt.Frame()
 	tt.Key(0, ui.KeyF1)
 	tt.Frame()
@@ -179,7 +200,7 @@ func TestShortcutHelpF1EscapeAndNoFilterSubmit(t *testing.T) {
 		t.Fatal("F1 did not open")
 	}
 	p := a.shortcutPanel
-	p.query = "Shift+D"
+	p.query.Set("Shift+D")
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
@@ -199,13 +220,13 @@ func TestShortcutHelpF1EscapeAndNoFilterSubmit(t *testing.T) {
 		t.Fatal("Escape did not close")
 	}
 }
-
 func TestShortcutHelpStaleActionAndExternalNavigation(t *testing.T) {
 	a := newTestNoSource(t)
 	defer a.client.Close()
 	k := core.SessionKey{Source: "gone", ID: "same"}
-	a.selected, a.hasSel = k, true
-	a.composer = "CURRENT"
+	a.selected.Set(k)
+	a.hasSel.Set(true)
+	a.composer.Set("CURRENT")
 	a.openShortcutHelp()
 	p := a.shortcutPanel
 	a.confirm.open = true
@@ -219,15 +240,15 @@ func TestShortcutHelpStaleActionAndExternalNavigation(t *testing.T) {
 		t.Fatal("external session selection left guide active")
 	}
 	a.runShortcutAction(p, "queues")
-	if a.queues != nil || a.composer != "CURRENT" {
+	if a.queues != nil || a.composer.Get() != "CURRENT" {
 		t.Fatal("stale panel navigated")
 	}
 	a.openShortcutHelp()
 	p = a.shortcutPanel
-	a.screen = ScreenSettings
-	a.form.name = "RETAIN"
+	a.screen.Set(ScreenSettings)
+	a.form.name.Set("RETAIN")
 	a.runShortcutAction(p, "needs")
-	if a.form.name != "RETAIN" || a.shortcutPanel != p {
+	if a.form.name.Get() != "RETAIN" || a.shortcutPanel != p {
 		t.Fatal("changed context was not checked")
 	}
 }

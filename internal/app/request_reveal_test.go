@@ -2,18 +2,17 @@ package app
 
 import (
 	"context"
-	"os"
-	"reflect"
-	"testing"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
+	"os"
+	"reflect"
+	"testing"
 )
 
 func TestRequestRevealExactSnapshotAndFrameLifetime(t *testing.T) {
 	a := focusTestApp(t)
-	ask := fixtureRequest(a.selected.Source, a.selected.ID, "target")
+	ask := fixtureRequest(a.selected.Get().Source, a.selected.Get().ID, "target")
 	seedRequest(a, ask)
 	a.requestReveal = &ask
 	if !a.shouldRevealRequest(ask) {
@@ -34,14 +33,26 @@ func TestRequestRevealExactSnapshotAndFrameLifetime(t *testing.T) {
 	if a.shouldRevealRequest(other) {
 		t.Fatal("changed request revealed")
 	}
-	for _, block := range []func(){func() { a.termOpen = true }, func() { a.hasSel = false }, func() { a.screen = ScreenSettings }, func() { a.requestPanel = &requestPanel{} }, func() { a.palette.open = true }} {
+	for _, block := range // Even if absent in this frame, it must not jump after a later reappearance.
+	// Open happened late in the frame.
+	[]func(){func() {
+		a.termOpen = true
+	}, func() {
+		a.hasSel.Set(false)
+	}, func() {
+		a.screen.Set(ScreenSettings)
+	}, func() {
+		a.requestPanel = &requestPanel{}
+	}, func() {
+		a.palette.open = true
+	}} {
 		block()
 		if a.shouldRevealRequest(ask) {
 			t.Fatal("hidden context revealed")
 		}
 		a.termOpen = false
-		a.hasSel = true
-		a.screen = ScreenChat
+		a.hasSel.Set(true)
+		a.screen.Set(ScreenChat)
 		a.requestPanel = nil
 		a.palette.open = false
 	}
@@ -53,7 +64,6 @@ func TestRequestRevealExactSnapshotAndFrameLifetime(t *testing.T) {
 	if a.requestReveal != nil {
 		t.Fatal("intent not consumed")
 	}
-	// Even if absent in this frame, it must not jump after a later reappearance.
 	a.requestReveal = &ask
 	a.client.Apply(core.Notice{Source: ask.Source, Session: ask.Session, AskDone: ask.ID})
 	a.expireRequestReveal(a.requestReveal)
@@ -62,14 +72,15 @@ func TestRequestRevealExactSnapshotAndFrameLifetime(t *testing.T) {
 		t.Fatal("late reappearance jumped")
 	}
 }
-
 func TestRequestRevealOpenFailureAndLatestIntent(t *testing.T) {
 	a := focusTestApp(t)
-	a.composer = "UNSAVED"
-	if err := a.local.Update(a.selected, func(s *store.SessionLocal) { s.Draft = "OLD" }); err != nil {
+	a.composer.Set("UNSAVED")
+	if err := a.local.Update(a.selected.Get(), func(s *store.SessionLocal) {
+		s.Draft = "OLD"
+	}); err != nil {
 		t.Fatal(err)
 	}
-	ask := fixtureRequest(a.selected.Source, a.selected.ID, "one")
+	ask := fixtureRequest(a.selected.Get().Source, a.selected.Get().ID, "one")
 	seedRequest(a, ask)
 	a.openRequests()
 	p := a.requestPanel
@@ -88,11 +99,11 @@ func TestRequestRevealOpenFailureAndLatestIntent(t *testing.T) {
 	if first == nil || !reflect.DeepEqual(*first, ask) {
 		t.Fatal("successful open missing intent")
 	}
-	a.expireRequestReveal(nil) // Open happened late in the frame.
+	a.expireRequestReveal(nil)
 	if a.requestReveal != first {
 		t.Fatal("creation frame swallowed new intent")
 	}
-	second := fixtureRequest(a.selected.Source, a.selected.ID, "two")
+	second := fixtureRequest(a.selected.Get().Source, a.selected.Get().ID, "two")
 	seedRequest(a, second)
 	a.openRequests()
 	p = a.requestPanel
@@ -110,26 +121,28 @@ func TestRequestRevealOpenFailureAndLatestIntent(t *testing.T) {
 		t.Fatal("session navigation retained old reveal")
 	}
 }
-
 func TestRequestRevealDoesNotFocusSubmitOrRepeat(t *testing.T) {
 	a := focusTestApp(t)
-	a.composer = "KEEP DRAFT"
+	a.composer.Set("KEEP DRAFT")
 	a.persistDraft()
 	for i := 0; i < 10; i++ {
-		ask := fixtureRequest(a.selected.Source, a.selected.ID, string(rune('a'+i)))
+		ask := fixtureRequest(a.selected.Get().Source, a.selected.Get().ID, string(rune('a'+i)))
 		seedRequest(a, ask)
 	}
-	ask := fixtureRequest(a.selected.Source, a.selected.ID, "z-last")
+	ask := fixtureRequest(a.selected.Get().Source, a.selected.Get().ID, "z-last")
 	seedRequest(a, ask)
 	field := askFieldKey(ask.Key(), "branch")
-	*a.askField(field) = "UNSENT ANSWER"
+	a.askField(field).Set("UNSENT ANSWER")
 	before := a.local.All()
-	a.following = false
+	a.following.Set(false)
 	list := a.list
 	a.requestReveal = &ask
-	tt := ui.NewTester(func() { defer a.expireRequestReveal(a.requestReveal); a.composerView() }, 520, 460)
+	tt := ui.NewTester(func() {
+		defer a.expireRequestReveal(a.requestReveal)
+		a.composerView()
+	}, 520, 460)
 	tt.Frame()
-	if a.requestReveal != nil || a.composerFocus || a.following || !reflect.DeepEqual(list, a.list) || !reflect.DeepEqual(before, a.local.All()) || *a.askField(field) != "UNSENT ANSWER" || len(a.answers) != 0 {
+	if a.requestReveal != nil || a.composerFocus || a.following.Get() || !reflect.DeepEqual(list, a.list) || !reflect.DeepEqual(before, a.local.All()) || a.askField(field).Get() != "UNSENT ANSWER" || len(a.answers) != 0 {
 		t.Fatal("reveal mutated reading/draft/answer or retained intent")
 	}
 	tt.Frame()

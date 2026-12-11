@@ -1,48 +1,95 @@
 package app
 
 import (
-	"strings"
-	"testing"
-
 	"github.com/egoist/mygo/ui"
-
 	"github.com/vst93/roost/internal/adapter/fake"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
+	"strings"
+	"testing"
 )
 
-// R12: the header's action buttons are one size and one family, and a session
+const r12HeaderBand = Space8 + ToolbarHeight
+
+func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.// R12: the header's action buttons are one size and one family, and a session
 // row does not move when it is hovered, selected, or filled with a longer
 // title. These are measured on the real view: rectangles from the
 // accessibility tree, colours from the rendered frame.
-
 // r12HeaderBand is the bottom edge of the floating header's buttons: the bar
 // sits Space8 from the top and is ToolbarHeight tall, so every action inside it
 // ends well above this line.
-const r12HeaderBand = Space8 + ToolbarHeight
-
 // r12HeaderCluster returns the chat header's square action buttons: focusable,
 // named, and inside the floating bar rather than the transcript pane.
-
-func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
+// The bar is a band, not the top of the pane, and the transcript
+// scrolls under it, so a row of the transcript can sit inside that
+// band too: a tool row of a scrolled conversation is 720 points wide
+// at y=20 and the old "above y=60" filter counted it as a header
+// action. A header action is square — that is what iconSquare exists
+// for, and the test below asserts they are all on one line — while a
+// transcript row is as wide as the reading column.
+// r12ParentActionNames is the Hermes header action set.
+// r12MenuNames are the actions the overflow menu carries on a wide window:
+// what the surface has no button for.
+// r12MenuNames is what the wide window's overflow menu carries: nothing, now
+// that every action has its own button.
+// r12OpenMore opens the header's more menu and returns the names it offers.
+// Only the actions themselves count: the popup also carries the session's
+// transcript text behind it, which is not part of this gate.
+// The popup sits in the transcript pane, so the sidebar's own buttons of
+// the same name cannot be mistaken for menu items.
+// G0 checks the shape and names of the Hermes header controls.
+// On a wide window the menu carries nothing: every action has a button of
+// its own on the surface, and the one item it used to repeat — reading
+// width — is that button now. A menu with one duplicate in it is a menu a
+// person opens for nothing.
+// "More" is the container, not an action: the actions are the surface's
+// own.
+// The sidebar's own square actions use the same size, so the two rows read
+// as one family instead of two.
+// G1: Escape closes the menu and gives the focus back to its button, so a
+// keyboard user stays where they were.
+// r12MenuItem finds a menu item by its accessible name, skipping the plain text
+// that other panels print with the same words.
+// G0: the overflow menu carries the setting the surface has no button for, so
+// a wide window still reaches it, and reading focus stays a non-mode.
+// sameNameSet compares two name lists as sets, so order does not matter but
+// membership and length do.
+// r12Rows returns the focusable session-row rectangles, in list order.
+// r12TitleLeft is the left edge of a row's title line.
+//
+// It reads the text box of the title rather than scanning for the first lit
+// pixel. The scan it used to do matched the exact text colour inside a fixed
+// band ten to thirty points down from the row's top, which worked only while a
+// row was sixty points tall: it found whichever glyph stem happened to be
+// nearly opaque first, so two rows with identical padding reported edges seven
+// to forty pixels apart. Anchoring on the layout's own answer measures the thing
+// the gate is about — that every row's text starts in the same column.
+// Inside this row, and narrower than it: the row's own accessible node
+// covers the whole width, and its label is the name string.
+// The title is the topmost line; the caption sits under it.
+// G1: rows share their edges, and neither hover nor selection moves anything.
+// The title's own left edge is measured from the rendered glyphs: the row's
+// accessibility node covers the whole row and hides its children.
+// A glyph's first lit pixel varies by one pixel between letterforms, so the
+// gate allows the one pixel the spec allows; a layout shift is larger.
+// Hover must not move the row.
+// Selection must not move the row either.
+// G1: a long title is cut to one line, so the row keeps its height.
+// Local rows carry no mark: the ordinary case needs none, and a column of
+// identical "Local" pills is a column a person stops seeing. A remote row
+// still says so, which is the case the tag exists for.
+// G1: a long title is cut to one line, so the row keeps its height.
+// G1: the marks keep their order and the unread count stays rightmost.
+// Put an unread count on the open row, so the state dot and the badge are
+// both present and their order can be read from the pixels.
+AccessInfo {
 	var out []ui.AccessInfo
 	for _, info := range tt.AccessAll() {
 		b := info.Bounds
 		if !info.Focusable || info.Name == "" || b.W <= 0 || b.H <= 0 {
 			continue
 		}
-		// The bar is a band, not the top of the pane, and the transcript
-		// scrolls under it, so a row of the transcript can sit inside that
-		// band too: a tool row of a scrolled conversation is 720 points wide
-		// at y=20 and the old "above y=60" filter counted it as a header
-		// action. A header action is square — that is what iconSquare exists
-		// for, and the test below asserts they are all on one line — while a
-		// transcript row is as wide as the reading column.
-		known := map[string]bool{
-			S("header.search"): true, S("header.refresh"): true,
-			S("header.new"): true, S("header.more"): true,
-			S("header.foldAll"): true, S("header.unfoldAll"): true,
-		}
+		known := map[string]bool{S("header.search"): true, S("header.refresh"): true, S("header.new"): true, S("header.more"): true, S("header.foldAll"): true, S("header.unfoldAll"): true}
 		if !known[info.Name] || b.X < sidebarWidth || b.Y+b.H > r12HeaderBand || b.W != b.H {
 			continue
 		}
@@ -51,21 +98,14 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
 	return out
 }
 
-// r12ParentActionNames is the Hermes header action set.
 func r12ParentActionNames() []string {
-	return []string{
-		S("header.search"), S("header.refresh"), S("header.new"),
-		S("header.unfoldAll"),
-	}
+	return []string{S("header.search"), S("header.refresh"), S("header.new"), S("header.unfoldAll")}
 }
 
-// r12MenuNames are the actions the overflow menu carries on a wide window:
-// what the surface has no button for.
-// r12MenuNames is what the wide window's overflow menu carries: nothing, now
-// that every action has its own button.
-func r12MenuNames() []string { return nil }
+func r12MenuNames() []string {
+	return nil
+}
 
-// r12OpenMore opens the header's more menu and returns the names it offers.
 func r12OpenMore(t *testing.T, tt *ui.Tester, sidebarWidth float32) []string {
 	t.Helper()
 	more, ok := tt.Find(S("header.more"))
@@ -76,8 +116,6 @@ func r12OpenMore(t *testing.T, tt *ui.Tester, sidebarWidth float32) []string {
 		t.Fatalf("G1 the more menu does not open: %v", err)
 	}
 	tt.Frame()
-	// Only the actions themselves count: the popup also carries the session's
-	// transcript text behind it, which is not part of this gate.
 	known := map[string]bool{}
 	for _, name := range r12ParentActionNames() {
 		known[name] = true
@@ -92,8 +130,6 @@ func r12OpenMore(t *testing.T, tt *ui.Tester, sidebarWidth float32) []string {
 		if !known[info.Name] || b.W <= 0 || b.H <= 0 {
 			continue
 		}
-		// The popup sits in the transcript pane, so the sidebar's own buttons of
-		// the same name cannot be mistaken for menu items.
 		if b.Y >= more.Y+more.H && b.X >= sidebarWidth {
 			out = append(out, info.Name)
 		}
@@ -101,7 +137,6 @@ func r12OpenMore(t *testing.T, tt *ui.Tester, sidebarWidth float32) []string {
 	return out
 }
 
-// G0 checks the shape and names of the Hermes header controls.
 func TestHeaderActionsAreUniform(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
@@ -130,16 +165,10 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 			t.Errorf("G0 %q centre y=%g, want %g (all on one line)", info.Name, centre, base)
 		}
 	}
-	// On a wide window the menu carries nothing: every action has a button of
-	// its own on the surface, and the one item it used to repeat — reading
-	// width — is that button now. A menu with one duplicate in it is a menu a
-	// person opens for nothing.
 	menu := r12OpenMore(t, tt, a.sidebarWidth)
 	if len(menu) != 0 {
 		t.Errorf("G0 the wide window's menu offers %v, want nothing", menu)
 	}
-	// "More" is the container, not an action: the actions are the surface's
-	// own.
 	var actions []string
 	for _, name := range surface {
 		if name != S("header.more") {
@@ -149,8 +178,6 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	if !sameNameSet(actions, r12ParentActionNames()) {
 		t.Errorf("G0 surface actions = %v, want %v", actions, r12ParentActionNames())
 	}
-	// The sidebar's own square actions use the same size, so the two rows read
-	// as one family instead of two.
 	for _, label := range []string{S("header.new"), S("header.settings")} {
 		r, ok := tt.Find(label)
 		if !ok {
@@ -160,8 +187,6 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 			t.Errorf("G0 %q in the sidebar is %gx%g, want %dx%d", label, r.W, r.H, headerActionSize, headerActionSize)
 		}
 	}
-	// G1: Escape closes the menu and gives the focus back to its button, so a
-	// keyboard user stays where they were.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if _, ok := tt.Find(S("groups.manageLabel")); ok {
@@ -173,8 +198,6 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	t.Logf("G0 surface=%v menu=%v size=%gx%g", surface, menu, cluster[0].Bounds.W, cluster[0].Bounds.H)
 }
 
-// r12MenuItem finds a menu item by its accessible name, skipping the plain text
-// that other panels print with the same words.
 func r12MenuItem(tt *ui.Tester, name string) (ui.Rect, bool) {
 	for _, info := range tt.AccessAll() {
 		if info.Name != name || info.Role == ui.RoleText {
@@ -187,8 +210,6 @@ func r12MenuItem(tt *ui.Tester, name string) (ui.Rect, bool) {
 	return ui.Rect{}, false
 }
 
-// G0: the overflow menu carries the setting the surface has no button for, so
-// a wide window still reaches it, and reading focus stays a non-mode.
 func TestHermesOverflowMenuCarriesReadingWidth(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
@@ -200,15 +221,13 @@ func TestHermesOverflowMenuCarriesReadingWidth(t *testing.T) {
 	if !sameNameSet(menu, r12MenuNames()) {
 		t.Errorf("unexpected Hermes menu: %v, want %v", menu, r12MenuNames())
 	}
-	if _, ok := tt.Access(S("tab.terminal")); ok {
+	if _, ok := tt.AccessNamed(S("tab.terminal")); ok {
 		t.Error("Hermes header offers a herdr terminal")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 }
 
-// sameNameSet compares two name lists as sets, so order does not matter but
-// membership and length do.
 func sameNameSet(got, want []string) bool {
 	if len(got) != len(want) {
 		return false
@@ -230,7 +249,6 @@ func sameNameSet(got, want []string) bool {
 	}
 	return true
 }
-
 func names(cluster []ui.AccessInfo) []string {
 	out := make([]string, 0, len(cluster))
 	for _, info := range cluster {
@@ -239,7 +257,6 @@ func names(cluster []ui.AccessInfo) []string {
 	return out
 }
 
-// r12Rows returns the focusable session-row rectangles, in list order.
 func r12Rows(tt *ui.Tester) []ui.Rect {
 	var out []ui.Rect
 	for _, info := range tt.AccessAll() {
@@ -251,15 +268,6 @@ func r12Rows(tt *ui.Tester) []ui.Rect {
 	return out
 }
 
-// r12TitleLeft is the left edge of a row's title line.
-//
-// It reads the text box of the title rather than scanning for the first lit
-// pixel. The scan it used to do matched the exact text colour inside a fixed
-// band ten to thirty points down from the row's top, which worked only while a
-// row was sixty points tall: it found whichever glyph stem happened to be
-// nearly opaque first, so two rows with identical padding reported edges seven
-// to forty pixels apart. Anchoring on the layout's own answer measures the thing
-// the gate is about — that every row's text starts in the same column.
 func r12TitleLeft(tt *ui.Tester, row ui.Rect) (float32, bool) {
 	best := ui.Rect{}
 	found := false
@@ -268,12 +276,9 @@ func r12TitleLeft(tt *ui.Tester, row ui.Rect) (float32, bool) {
 		if !ok {
 			continue
 		}
-		// Inside this row, and narrower than it: the row's own accessible node
-		// covers the whole width, and its label is the name string.
 		if r.Y < row.Y || r.Y >= row.Y+row.H || r.W >= row.W || r.X < row.X {
 			continue
 		}
-		// The title is the topmost line; the caption sits under it.
 		if !found || r.Y < best.Y || (r.Y == best.Y && r.W > best.W) {
 			best, found = r, true
 		}
@@ -283,14 +288,12 @@ func r12TitleLeft(tt *ui.Tester, row ui.Rect) (float32, bool) {
 	}
 	return best.X, true
 }
-
 func absFloat(v float32) float32 {
 	if v < 0 {
 		return -v
 	}
 	return v
 }
-
 func absInt(v int) int {
 	if v < 0 {
 		return -v
@@ -298,7 +301,6 @@ func absInt(v int) int {
 	return v
 }
 
-// G1: rows share their edges, and neither hover nor selection moves anything.
 func TestSessionRowsAlignAndDoNotShift(t *testing.T) {
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -315,30 +317,25 @@ func TestSessionRowsAlignAndDoNotShift(t *testing.T) {
 			t.Errorf("G1 row %d is %g wide, want %g (one time right edge)", i, r.W, rows[0].W)
 		}
 	}
-	// The title's own left edge is measured from the rendered glyphs: the row's
-	// accessibility node covers the whole row and hides its children.
 	base, ok := r12TitleLeft(tt, rows[0])
 	if !ok {
 		t.Fatal("G1 no title glyphs found on the first row")
 	}
-	// A glyph's first lit pixel varies by one pixel between letterforms, so the
-	// gate allows the one pixel the spec allows; a layout shift is larger.
 	for i, r := range rows {
 		if left, ok := r12TitleLeft(tt, r); !ok || absFloat(left-base) > 1 {
 			t.Errorf("G1 row %d title starts at x=%g (found=%t), want %g within 1px", i, left, ok, base)
 		}
 	}
 	t.Logf("G1 title left edge=%g on all %d rows", base, len(rows))
-	// Hover must not move the row.
 	first := rows[0]
-	tt.Move(first.X+first.W/2, first.Y+first.H/2)
+	tt.MoveTo(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2})
 	tt.Frame()
 	afterHover := r12Rows(tt)
 	if len(afterHover) != len(rows) || afterHover[0] != rows[0] {
 		t.Errorf("G1 hover moved a row: before %+v after %+v", rows[0], afterHover[0])
 	}
-	// Selection must not move the row either.
-	a.selected, a.hasSel = core.SessionKey{Source: "H", ID: "recent"}, true
+	a.selected.Set(core.SessionKey{Source: "H", ID: "recent"})
+	a.hasSel.Set(true)
 	tt.Frame()
 	afterSelect := r12Rows(tt)
 	if len(afterSelect) != len(rows) || afterSelect[0] != rows[0] {
@@ -350,7 +347,6 @@ func TestSessionRowsAlignAndDoNotShift(t *testing.T) {
 	t.Logf("G1 rows=%d x=%g w=%g h=%g", len(rows), rows[0].X, rows[0].W, rows[0].H)
 }
 
-// G1: a long title is cut to one line, so the row keeps its height.
 func TestSessionRowsDoNotExposeRedundantIdentityFields(t *testing.T) {
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -364,18 +360,16 @@ func TestSessionRowsDoNotExposeRedundantIdentityFields(t *testing.T) {
 			t.Errorf("session list exposes redundant identity metadata %q", text)
 		}
 	}
-	// Local rows carry no mark: the ordinary case needs none, and a column of
-	// identical "Local" pills is a column a person stops seeing. A remote row
-	// still says so, which is the case the tag exists for.
 	if tt.HasText(S("sidebar.local")) {
 		t.Error("a local session row marks itself local")
 	}
 }
 
-// G1: a long title is cut to one line, so the row keeps its height.
 func TestLongTitleKeepsOneLine(t *testing.T) {
 	const long = "Fix the flaky upload test that fails about one run in five on CI only, and then some more words"
-	a := newTest(t, func(w *fake.World) { w.Retitle("s1", long) })
+	a := newTest(t, func(w *fake.World) {
+		w.Retitle("s1", long)
+	})
 	waitSessions(t, a)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
@@ -388,19 +382,17 @@ func TestLongTitleKeepsOneLine(t *testing.T) {
 		t.Fatal("G1 no rows to compare")
 	}
 	if longRows[0].H != shortRows[0].H {
-		t.Errorf("G1 a long title made the row %g tall, a short one is %g: the title wrapped",
-			longRows[0].H, shortRows[0].H)
+		t.Errorf("G1 a long title made the row %g tall, a short one is %g: the title wrapped", longRows[0].H, shortRows[0].H)
 	}
 	t.Logf("G1 long-title row h=%g, short-title row h=%g", longRows[0].H, shortRows[0].H)
 }
 
-// G1: the marks keep their order and the unread count stays rightmost.
 func TestMarkOrderKeepsUnreadRightmost(t *testing.T) {
 	a := focusTestApp(t)
 	k := core.SessionKey{Source: "H", ID: "recent"}
-	// Put an unread count on the open row, so the state dot and the badge are
-	// both present and their order can be read from the pixels.
-	if err := a.local.Update(k, func(s *store.SessionLocal) { s.Unread = 3 }); err != nil {
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
+		s.Unread = 3
+	}); err != nil {
 		t.Fatal(err)
 	}
 	tt := ui.NewTester(a.View, 1240, 820)

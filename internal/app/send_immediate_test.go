@@ -27,7 +27,7 @@ func TestASentMessageIsDrawnAtOnce(t *testing.T) {
 	tt.Frame()
 
 	const text = "make the upload test deterministic"
-	a.composer = text
+	a.composer.Set(text)
 	a.send()
 	// The send is in flight; no read has returned it yet. Asked before a frame,
 	// because a frame is what drains the read that would replace it.
@@ -89,7 +89,7 @@ func TestASentMessageBelongsToItsConversation(t *testing.T) {
 	tt.Frame()
 
 	const text = "this belongs to one conversation"
-	a.composer = text
+	a.composer.Set(text)
 	a.send()
 
 	// While the send is in flight, the message is in its own conversation.

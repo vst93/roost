@@ -104,7 +104,7 @@ func TestComposerRingFollowsTheKeyboardNotTheMouse(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	box := r21Editor(t, tt)
-	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 	tt.Frame()
 	if st, ok := r17Focus(tt); !ok || st.Name != S("composer.label") {
 		t.Fatalf("R21 clicking the editor left the focus on %q", st.Name)

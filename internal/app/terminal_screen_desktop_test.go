@@ -4,25 +4,37 @@ package app
 
 import (
 	"context"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
-	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/store"
 )
 
 func TestPaneKeyboardQueuesRawInputUntilControlIsReady(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var sentMu sync.Mutex
-	var sent []string
+	var sent []string// Input is queued for the writer goroutine, so the frame never waits on a
+	// remote write. Order is the queue's order.
+	// A regular shell echo updates in place and keeps the previous rows.
+	// Refresh replaces the snapshot rather than appending a second copy.
+	// The switch is the header's, near the top of the window; a herdr row carries
+	// a little terminal mark with the same name further down. Find takes the first
+	// match, so the check is that the thing it found is still in the same place.
+	// The switch keeps its place: switching panes must not relayout the window
+	// around it. A point of drift is the row it sits beside being a different
+	// height, which is a layout that settled, not one that moved.
+	// Typing must not wait for the link. The frame hands bytes to the queue and
+	// returns; a slow write is the writer goroutine's problem, not the window's.
+	// A queue that cannot keep up must drop input, not freeze the frame.
+
 	failed := make(chan error, 1)
-	conn := &paneKeyboard{
-		ctx: ctx, stop: cancel, failed: func(err error) { failed <- err },
-	}
+	conn := &paneKeyboard{ctx: ctx, stop: cancel, failed: func(err error) {
+		failed <- err
+	}}
 	conn.rawCapable.Store(true)
 	conn.sendBytes = func(_ context.Context, data []byte) error {
 		sentMu.Lock()
@@ -30,8 +42,6 @@ func TestPaneKeyboardQueuesRawInputUntilControlIsReady(t *testing.T) {
 		sentMu.Unlock()
 		return nil
 	}
-	// Input is queued for the writer goroutine, so the frame never waits on a
-	// remote write. Order is the queue's order.
 	conn.Write([]byte("mouse-down"))
 	conn.flushRaw()
 	conn.Write([]byte("mouse-up"))
@@ -55,19 +65,16 @@ func TestPaneKeyboardQueuesRawInputUntilControlIsReady(t *testing.T) {
 	default:
 	}
 }
-
 func TestPaneKeyboardReportsNativeTerminalSize(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var got []int
 	released := false
-	conn := &paneKeyboard{
-		ctx: ctx, stop: cancel,
-		resize: func(_ context.Context, cols, rows, cellWidth, cellHeight int) error {
-			got = []int{cols, rows, cellWidth, cellHeight}
-			return nil
-		},
-		release: func() { released = true },
-	}
+	conn := &paneKeyboard{ctx: ctx, stop: cancel, resize: func(_ context.Context, cols, rows, cellWidth, cellHeight int) error {
+		got = []int{cols, rows, cellWidth, cellHeight}
+		return nil
+	}, release: func() {
+		released = true
+	}}
 	if err := conn.ResizePixels(132, 42, 9, 18); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +94,6 @@ func TestPaneKeyboardReportsNativeTerminalSize(t *testing.T) {
 		t.Fatal("closing the terminal did not release the resize stream")
 	}
 }
-
 func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	if err := loadTerminalRenderer(); err != nil {
 		t.Skipf("native terminal library unavailable: %v", err)
@@ -106,7 +112,7 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	if snap := string(a.term.native.view.Snapshot()); !strings.Contains(snap, "\x1b[38;5;6m") {
 		t.Fatalf("native snapshot did not retain the ANSI foreground: %q", snap)
 	}
-	if _, ok := tt.Access(S("terminal.input")); ok {
+	if _, ok := tt.AccessNamed(S("terminal.input")); ok {
 		t.Fatal("duplicate line input is visible on the native keyboard path")
 	}
 	if err := tt.Click(S("terminal.focus")); err != nil {
@@ -114,15 +120,16 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	}
 	tt.Frame()
 	for _, pal := range []Palette{Dark(), Light()} {
-		a.pal, a.theme = pal, pal.Theme(!pal.isLight())
+		a.pal = pal
+		a.theme = pal.Theme(!pal.isLight())
 		tt.Frame()
 		if snap := string(a.term.native.view.Snapshot()); strings.Contains(snap, "\x1b[?25l") || !a.term.native.cursor || len(f.sent) != 0 {
 			t.Fatal("focused terminal should show a cursor before any input in either theme")
 		}
 	}
-	grid, foundGrid := tt.Access(S("terminal.grid"))
+	grid, foundGrid := tt.AccessNamed(S("terminal.grid"))
 	list, foundList := tt.AccessByRole(ui.RoleList, S("tab.sessions"))
-	refresh, foundRefresh := tt.Access(S("header.refresh"))
+	refresh, foundRefresh := tt.AccessNamed(S("header.refresh"))
 	if !foundGrid || !foundList || !foundRefresh || refresh.Bounds.Y+refresh.Bounds.H >= grid.Bounds.Y || abs32(grid.Bounds.Y+grid.Bounds.H-list.Bounds.Y-list.Bounds.H) > 1 {
 		t.Fatalf("want header actions above terminal and aligned pane bottoms: grid=%+v list=%+v refresh=%+v", grid.Bounds, list.Bounds, refresh.Bounds)
 	}
@@ -146,20 +153,22 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	if a.term.native == previous || a.term.native.copyOnSelect || !a.term.native.paddingMatches(12, 8) {
 		t.Fatal("copy-on-select or terminal padding setting was not applied")
 	}
-	a.setSettings(func(st *store.Settings) { st.TerminalCopyOnSelect = true })
+	a.setSettings(func(st *store.Settings) {
+		st.TerminalCopyOnSelect = true
+	})
 	tt.Frame()
 	if !a.term.native.copyOnSelect {
 		t.Fatal("copy-on-select did not update after terminal creation")
 	}
 	oldCols, _ := a.term.native.view.Size()
-	tt.SetSize(960, 820)
+	tt.Resize(960, 820)
 	tt.Frame()
 	tt.Frame()
 	if cols, _ := a.term.native.view.Size(); cols >= oldCols || cols != a.term.native.cols {
 		t.Fatalf("grid did not reflow on resize: %d columns, was %d", cols, oldCols)
 	}
 	oldRows := a.term.native.rows
-	tt.SetSize(960, 560)
+	tt.Resize(960, 560)
 	tt.Frame()
 	tt.Frame()
 	if _, rows := a.term.native.view.Size(); rows >= oldRows || rows != a.term.native.rows {
@@ -193,14 +202,12 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	if a.term == nil || !a.termOpen {
 		t.Fatal("Escape dismissed the terminal while its keyboard had focus")
 	}
-	// A regular shell echo updates in place and keeps the previous rows.
 	a.term.screen.Text += "echo test"
 	a.term.screen.ANSI = "\x1b[36m" + a.term.screen.Text + "\x1b[0m"
 	tt.Frame()
 	if text := a.term.native.view.Text(); strings.Count(text, "On branch main") != 1 || strings.Count(text, "$ echo test") != 1 {
 		t.Fatalf("last-row update did not preserve the previous rows: %q", text)
 	}
-	// Refresh replaces the snapshot rather than appending a second copy.
 	a.term.screen.Text, a.term.screen.ANSI = "$ done", "\x1b[32m$ done\x1b[0m"
 	tt.Frame()
 	if text := a.term.native.view.Text(); !strings.Contains(text, "$ done") || strings.Contains(text, "On branch main") {
@@ -209,9 +216,6 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	a.open(core.SessionKey{Source: "herdr", ID: "w1:p2"})
 	waitLoad(t, a)
 	tt.Frame()
-	// The switch is the header's, near the top of the window; a herdr row carries
-	// a little terminal mark with the same name further down. Find takes the first
-	// match, so the check is that the thing it found is still in the same place.
 	before, ok := tt.Find(S("tab.terminal"))
 	if !ok {
 		t.Fatal("agent Chat has no Terminal switch")
@@ -222,32 +226,22 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	waitTerminal(t, a)
 	tt.Frame()
 	after, ok := tt.Find(S("tab.terminal"))
-	// The switch keeps its place: switching panes must not relayout the window
-	// around it. A point of drift is the row it sits beside being a different
-	// height, which is a layout that settled, not one that moved.
 	if !ok || absF(after.X-before.X) > 1 || absF(after.Y-before.Y) > 1 {
 		t.Fatalf("pane switch moved: %+v to %+v", before, after)
 	}
-
 }
 
-// Typing must not wait for the link. The frame hands bytes to the queue and
-// returns; a slow write is the writer goroutine's problem, not the window's.
 func TestPaneKeyboardWriteDoesNotWaitOnASlowLink(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	release := make(chan struct{})
-	conn := &paneKeyboard{
-		ctx: ctx, stop: cancel,
-		failed: func(error) {},
-		sendBytes: func(context.Context, []byte) error {
-			<-release
-			return nil
-		},
-	}
+	conn := &paneKeyboard{ctx: ctx, stop: cancel, failed: func(error) {
+	}, sendBytes: func(context.Context, []byte) error {
+		<-release
+		return nil
+	}}
 	conn.rawCapable.Store(true)
 	conn.rawReady.Store(true)
-
 	done := make(chan struct{})
 	go func() {
 		for i := 0; i < 8; i++ {
@@ -264,19 +258,15 @@ func TestPaneKeyboardWriteDoesNotWaitOnASlowLink(t *testing.T) {
 	_ = conn.Close()
 }
 
-// A queue that cannot keep up must drop input, not freeze the frame.
 func TestPaneKeyboardDropsInputWhenTheQueueIsFull(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	release := make(chan struct{})
-	conn := &paneKeyboard{
-		ctx: ctx, stop: cancel,
-		failed: func(error) {},
-		sendBytes: func(context.Context, []byte) error {
-			<-release
-			return nil
-		},
-	}
+	conn := &paneKeyboard{ctx: ctx, stop: cancel, failed: func(error) {
+	}, sendBytes: func(context.Context, []byte) error {
+		<-release
+		return nil
+	}}
 	conn.rawCapable.Store(true)
 	conn.rawReady.Store(true)
 	done := make(chan struct{})
@@ -294,15 +284,11 @@ func TestPaneKeyboardDropsInputWhenTheQueueIsFull(t *testing.T) {
 	close(release)
 	_ = conn.Close()
 }
-
 func TestPaneKeyboardPreservesMouseInputForLiveAndSnapshotPaths(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		ready bool
-	}{
-		{name: "live", ready: true},
-		{name: "snapshot fallback", ready: false},
-	} {
+	}{{name: "live", ready: true}, {name: "snapshot fallback", ready: false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

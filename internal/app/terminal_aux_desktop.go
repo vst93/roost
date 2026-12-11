@@ -3,8 +3,8 @@
 package app
 
 import (
-	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/plugins/terminal"
+	style "github.com/egoist/mygo/style"
 )
 
 // Keep the desktop-only native terminal dependency out of mobile packages.

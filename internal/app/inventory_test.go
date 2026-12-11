@@ -3,6 +3,12 @@ package app
 import (
 	"context"
 	"fmt"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/i18n"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -10,29 +16,26 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
-	"github.com/vst93/roost/internal/adapter"
-	"github.com/vst93/roost/internal/client"
-	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/i18n"
 )
 
 const rawShellPrompt = "$ git status\nOn branch main\nnothing to commit, working tree clean\n$ "
 
-type workspaceFixture struct {
-	sent chan string
-}
+type workspaceFixture struct{ sent chan string }
 
 func (w workspaceFixture) Caps() core.Cap {
 	return core.CapList | core.CapRead | core.CapSend | core.CapKeys | core.CapTerminal
 }
-func (w workspaceFixture) List(context.Context) ([]core.Session, error) {
-	return []core.Session{
-		{ID: "w1:p2", Title: "Review the build", Agent: "pi", Status: core.StatusIdle, Runtime: "tui", Workspace: "w1", WorkspaceLabel: "Roost", Tab: "w1:t2", TabLabel: "Agent", TabOrder: 2, TerminalID: "term2"},
-		{ID: "w1:p1", Title: "zsh", Status: core.StatusIdle, Runtime: "tui", Workspace: "w1", WorkspaceLabel: "Roost", Tab: "w1:t1", TabLabel: "Shell", TabOrder: 1, TerminalID: "term1", TerminalOnly: true},
-	}, nil
+func (w workspaceFixture) List(context.Context) ([]core.// The herdr list is its panes, in the runtime's order: the fixture's two are
+// the shell first and the agent second, by tab.
+// The shortcut cycles Hermes -> herdr -> History -> Hermes, so one press
+// lands on History, not back on Hermes. Each mode keeps its own filters:
+// the History step must not inherit the query set for Hermes, and coming
+// full circle must bring the query back.
+// Grouped by workspace, the workspace is a heading and its panes are the rows
+// under it.
+// The pane-type filter narrows the rows, and the grouping is what shapes them.
+Session, error) {
+	return []core.Session{{ID: "w1:p2", Title: "Review the build", Agent: "pi", Status: core.StatusIdle, Runtime: "tui", Workspace: "w1", WorkspaceLabel: "Roost", Tab: "w1:t2", TabLabel: "Agent", TabOrder: 2, TerminalID: "term2"}, {ID: "w1:p1", Title: "zsh", Status: core.StatusIdle, Runtime: "tui", Workspace: "w1", WorkspaceLabel: "Roost", Tab: "w1:t1", TabLabel: "Shell", TabOrder: 1, TerminalID: "term1", TerminalOnly: true}}, nil
 }
 func (w workspaceFixture) Transcript(_ context.Context, pane string, _ int) ([]core.Event, error) {
 	if pane != "w1:p2" {
@@ -49,20 +52,22 @@ func (w workspaceFixture) ReadScreen(_ context.Context, pane string) (adapter.Sc
 	if pane == "w1:p2" {
 		tab, output = "w1:t2", "π Review the build\n  Waiting for input"
 	}
-	return adapter.Screen{Target: pane, Workspace: "w1", Tab: tab, Text: output,
-		ANSI: "\x1b[36m" + output + "\x1b[0m"}, nil
+	return adapter.Screen{Target: pane, Workspace: "w1", Tab: tab, Text: output, ANSI: "\x1b[36m" + output + "\x1b[0m"}, nil
 }
 func (w workspaceFixture) SendTerminalInput(_ context.Context, session core.Session, line string) error {
 	w.sent <- session.ID + ":" + line
 	return nil
 }
-func (w workspaceFixture) Close() error { return nil }
-
+func (w workspaceFixture) Close() error {
+	return nil
+}
 func attachWorkspaceFixture(t *testing.T, a *App) workspaceFixture {
 	t.Helper()
 	w := workspaceFixture{make(chan string, 2)}
 	src := core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}
-	a.client.Add(t.Context(), src, func(core.Source) (adapter.Adapter, error) { return w, nil })
+	a.client.Add(t.Context(), src, func(core.Source) (adapter.Adapter, error) {
+		return w, nil
+	})
 	waitConnState(t, a, src.ID, client.StateConnected)
 	return w
 }
@@ -73,16 +78,16 @@ func (f terminalKeyboardFixture) SendTerminalKeys(_ context.Context, pane core.S
 	f.sent <- pane.ID + ":" + text + ":" + strings.Join(keys, ",")
 	return nil
 }
-
 func attachKeyboardFixture(t *testing.T, a *App) terminalKeyboardFixture {
 	t.Helper()
 	fixture := terminalKeyboardFixture{workspaceFixture{sent: make(chan string, 8)}}
 	src := core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}
-	a.client.Add(t.Context(), src, func(core.Source) (adapter.Adapter, error) { return fixture, nil })
+	a.client.Add(t.Context(), src, func(core.Source) (adapter.Adapter, error) {
+		return fixture, nil
+	})
 	waitConnState(t, a, src.ID, client.StateConnected)
 	return fixture
 }
-
 func waitTerminal(t *testing.T, a *App) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -93,7 +98,6 @@ func waitTerminal(t *testing.T, a *App) {
 		t.Fatalf("terminal did not settle: %+v", a.term)
 	}
 }
-
 func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	a := focusTestApp(t)
 	t.Cleanup(a.client.Close)
@@ -114,8 +118,6 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 		tt.Frame()
 	}
 	click("herdr")
-	// The herdr list is its panes, in the runtime's order: the fixture's two are
-	// the shell first and the agent second, by tab.
 	items := a.sidebarItems()
 	if a.inventory != inventoryHerdr || len(items) != 2 || items[0].row.Session.ID != "w1:p1" {
 		t.Fatalf("wrong pane order: %+v", items)
@@ -124,10 +126,10 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	waitTerminal(t, a)
 	tt.Frame()
 	t.Cleanup(a.closeTerminal)
-	if a.term.screen.Text != rawShellPrompt || a.loading || len(a.transcript) != 0 {
+	if a.term.screen.Text != rawShellPrompt || a.loading.Get() || len(a.transcript.Get()) != 0 {
 		t.Fatalf("shell did not open directly in terminal: %+v", a.term)
 	}
-	if _, ok := tt.Access(S("composer.label")); ok {
+	if _, ok := tt.AccessNamed(S("composer.label")); ok {
 		t.Fatal("chat composer is accessible in terminal")
 	}
 	click(S("terminal.input"))
@@ -140,44 +142,40 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	}
 	click(S("terminal.submit"))
 	waitTerminal(t, a)
-	if len(w.sent) != 1 || <-w.sent != "w1:p1:echo test" || a.term.input.text != "" {
+	if len(w.sent) != 1 || <-w.sent != "w1:p1:echo test" || a.term.input.text.Get() != "" {
 		t.Fatal("terminal input did not go to the selected shell once")
 	}
 	click("Review the build · Local herdr · herdr / w1:p2")
 	waitLoad(t, a)
 	tt.Frame()
-	if a.termOpen || len(a.transcript) != 35 {
+	if a.termOpen || len(a.transcript.Get()) != 35 {
 		t.Fatal("agent did not open in Chat")
 	}
 	click(S("composer.label"))
 	tt.Type("unfinished reply")
 	tt.Frame()
-	a.following, a.list.FollowEnd = false, false
+	a.following.Set(false)
 	a.list.ScrollTo(5, s.Start)
 	tt.Frame()
 	before, _ := a.list.Visible()
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyT)
 	waitTerminal(t, a)
 	tt.Frame()
-	if _, ok := tt.Access(S("composer.label")); ok {
+	if _, ok := tt.AccessNamed(S("composer.label")); ok {
 		t.Fatal("composer is accessible over terminal")
 	}
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyT)
 	tt.Frame()
 	after, _ := a.list.Visible()
-	if a.termOpen || a.composer != "unfinished reply" || before != after {
-		t.Fatalf("Chat state reset on return: term=%v draft=%q rows=%d/%d", a.termOpen, a.composer, before, after)
+	if a.termOpen || a.composer.Get() != "unfinished reply" || before != after {
+		t.Fatalf("Chat state reset on return: term=%v draft=%q rows=%d/%d", a.termOpen, a.composer.Get(), before, after)
 	}
 	click(S("composer.label"))
 	tt.Command("undo")
 	tt.Frame()
-	if a.composer != "" {
-		t.Fatalf("Chat undo lost after switching panes: %q", a.composer)
+	if a.composer.Get() != "" {
+		t.Fatalf("Chat undo lost after switching panes: %q", a.composer.Get())
 	}
-	// The shortcut cycles Hermes -> herdr -> History -> Hermes, so one press
-	// lands on History, not back on Hermes. Each mode keeps its own filters:
-	// the History step must not inherit the query set for Hermes, and coming
-	// full circle must bring the query back.
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyH)
 	tt.Frame()
 	if a.inventory != inventoryHistory {
@@ -192,7 +190,9 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 		t.Fatalf("switching modes lost Hermes filters: inventory=%d query=%q", a.inventory, a.sidebarNav.query)
 	}
 	other := core.Source{ID: "other-herdr", Kind: core.KindHerdrTUI, Name: "Other herdr", Remote: true}
-	a.client.Add(t.Context(), other, func(core.Source) (adapter.Adapter, error) { return w, nil })
+	a.client.Add(t.Context(), other, func(core.Source) (adapter.Adapter, error) {
+		return w, nil
+	})
 	waitConnState(t, a, other.ID, client.StateConnected)
 	click("herdr")
 	if got := a.sidebarFilterStatus(); got.listed != 2 {
@@ -200,7 +200,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	}
 	click(S("sidebar.sourceFilter"))
 	click(other.Name)
-	if a.sidebarNav.source != other.ID {
+	if a.sidebarNav.source.Get() != other.ID {
 		t.Fatal("herdr connection cannot be switched")
 	}
 	for _, item := range a.sidebarItems() {
@@ -208,25 +208,22 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 			t.Fatal("a pane from the previous connection is still listed")
 		}
 	}
-	target := a.selected
+	target := a.selected.Get()
 	click(S("sidebar.filtersLabel"))
 	remote, ok := tt.AccessByRole(ui.RoleRadio, S("sidebar.remote"))
 	if !ok || remote.Bounds.W == 0 || remote.Bounds.H == 0 {
 		t.Fatal("connection location filter is missing")
 	}
-	tt.ClickAt(remote.Bounds.X+remote.Bounds.W/2, remote.Bounds.Y+remote.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: remote.Bounds.X + remote.Bounds.W/2, Y: remote.Bounds.Y + remote.Bounds.H/2})
 	tt.Frame()
-	if a.sidebarNav.location != scopeRemote || a.sidebarNav.source != other.ID || a.selected != target {
+	if a.sidebarNav.location != scopeRemote || a.sidebarNav.source.Get() != other.ID || a.selected.Get() != target {
 		t.Fatal("remote filter did not preserve the current pane and narrow connections")
 	}
-	// Grouped by workspace, the workspace is a heading and its panes are the rows
-	// under it.
 	click(S("sidebar.groupWorkspace"))
 	items = a.sidebarItems()
 	if len(items) != 3 || !items[0].header || items[0].group.Title != "Roost" {
 		t.Fatalf("workspace grouping: %+v", items)
 	}
-	// The pane-type filter narrows the rows, and the grouping is what shapes them.
 	a.sidebarNav.grouping = groupPaneType
 	a.sidebarNav.paneType = paneShell
 	items = a.sidebarItems()
@@ -235,9 +232,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	}
 	a.sidebarNav.paneType = paneAny
 	a.sidebarNav.grouping = groupNone
-
 }
-
 func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
@@ -254,9 +249,9 @@ func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
 		tt.Frame()
 		labels := []string{S("header.back"), S("tab.terminal")}
 		if pane == "w1:p2" {
-			events := slices.Clone(a.transcript)
+			events := slices.Clone(a.transcript.Get())
 			events[0].Role, events[2].Role = core.RoleUser, core.RoleUser
-			a.transcript = events
+			a.transcript.Set(events)
 			tt.Frame()
 			labels = append(labels, S("turn.title"), S("header.more"))
 		}
@@ -269,11 +264,10 @@ func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.hasSel || a.termOpen || a.inventory != inventoryHerdr {
+	if a.hasSel.Get() || a.termOpen || a.inventory != inventoryHerdr {
 		t.Fatal("Escape did not return to herdr sidebar")
 	}
 }
-
 func TestHerdrWorkspaceShots(t *testing.T) {
 	dir := os.Getenv("ROOST_SHOTS")
 	if dir == "" {
@@ -286,16 +280,13 @@ func TestHerdrWorkspaceShots(t *testing.T) {
 		name         string
 		w, h         int
 		light, phone bool
-	}{
-		{"herdr-terminal-dark", 1240, 820, false, false},
-		{"herdr-terminal-light", 640, 820, true, false},
-		{"herdr-terminal-phone-zh", 390, 844, true, true},
-	} {
+	}{{"herdr-terminal-dark", 1240, 820, false, false}, {"herdr-terminal-light", 640, 820, true, false}, {"herdr-terminal-phone-zh", 390, 844, true, true}} {
 		a := newTestNoSource(t)
 		t.Cleanup(a.client.Close)
 		attachKeyboardFixture(t, a)
 		if scene.light {
-			a.pal, a.theme = Light(), Light().Theme(false)
+			a.pal = Light()
+			a.theme = Light().Theme(false)
 		}
 		if scene.phone {
 			a.platform = "ios"
@@ -305,7 +296,7 @@ func TestHerdrWorkspaceShots(t *testing.T) {
 		a.open(core.SessionKey{Source: "herdr", ID: "w1:p1"})
 		t.Cleanup(a.closeTerminal)
 		waitTerminal(t, a)
-		tt := ui.NewTester(a.View, scene.w, scene.h)
+		tt := ui.NewTester(a.View, float32(scene.w), float32(scene.h))
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()

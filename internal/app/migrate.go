@@ -5,8 +5,8 @@ package app
 // the 1.0 idiom (signals, states, paint-time values).
 
 import (
-	"github.com/egoist/mygo/ui"
 	style "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // windowSize reads the window's size once, for the layout decisions the view
@@ -81,4 +81,11 @@ func withOpenGlassMaterial(el ui.Element, open *ui.Signal[bool], normal, hover, 
 		}
 		return normal
 	})
+}
+
+// navWith builds a sidebar state for tests and callers with a few fields set.
+func navWith(mut func(*sidebarState)) sidebarState {
+	n := newSidebarState()
+	mut(&n)
+	return n
 }

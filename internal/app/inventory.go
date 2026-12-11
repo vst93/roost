@@ -2,13 +2,12 @@ package app
 
 import (
 	"cmp"
-	"slices"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
+	"slices"
 )
 
 type inventoryKind int
@@ -30,7 +29,6 @@ func inventoryOf(kind core.SourceKind) inventoryKind {
 		return inventoryHermes
 	}
 }
-
 func (a *App) sessionInventoryKind(s core.Session) inventoryKind {
 	if c, ok := a.client.Conn(s.Source); ok {
 		return inventoryOf(c.Source.Kind)
@@ -40,11 +38,11 @@ func (a *App) sessionInventoryKind(s core.Session) inventoryKind {
 	}
 	return inventoryOf(a.sourceOf(s.Source).Kind)
 }
+func (a *App) inventoryChoices() []inventoryKind {// herdr shows one connection's workspace tree at a time.
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 
-func (a *App) inventoryChoices() []inventoryKind {
 	return []inventoryKind{inventoryHermes, inventoryHerdr, inventoryHistory}
 }
-
 func (a *App) setInventory(kind inventoryKind) {
 	if kind == a.inventory {
 		return
@@ -52,22 +50,25 @@ func (a *App) setInventory(kind inventoryKind) {
 	a.sidebarNav.panel.Set(false)
 	a.sidebarNav.refocusFilters = false
 	a.inventoryFilters[a.inventory] = a.sidebarNav
-	a.inventory, a.sidebarNav = kind, a.inventoryFilters[kind]
+	a.inventory = kind
+	a.sidebarNav = a.inventoryFilters[kind]
 	a.resolveWorkspaceSource()
-	a.sidebarList.ScrollTo(0, style.Start)
+	if a.sidebarList != nil {
+		a.sidebarList.ScrollTo(0, style.Start)
+	}
 	a.autoSelect = false
 	a.refresh()
 }
-
 func (a *App) selectSessionInventory(s core.Session) {
 	a.setInventory(a.sessionInventoryKind(s))
 	if a.inventory == inventoryHerdr && a.sidebarNav.source.Get() != s.Source {
 		a.sidebarNav.source.Set(s.Source)
-		a.sidebarList.ScrollTo(0, style.Start)
+		if a.sidebarList != nil {
+			a.sidebarList.ScrollTo(0, style.Start)
+		}
 	}
 }
 
-// herdr shows one connection's workspace tree at a time.
 func (a *App) resolveWorkspaceSource() {
 	if a.inventory != inventoryHerdr {
 		return
@@ -83,7 +84,6 @@ func (a *App) resolveWorkspaceSource() {
 	}
 	a.sidebarNav.source.Set(conns[0].Source.ID)
 }
-
 func (a *App) cycleInventory() {
 	choices := a.inventoryChoices()
 	a.setInventory(choices[(slices.Index(choices, a.inventory)+1)%len(choices)])
@@ -105,7 +105,6 @@ func (a *App) paneSelector() {
 		}
 	}, S("tab.chat"), S("tab.terminal")).Style(style.MaxWidth(paneSelectorMaxWidth), style.NoShrink(true))
 }
-
 func (a *App) inventorySelector() {
 	choices := a.inventoryChoices()
 	selected := slices.Index(choices, a.inventory)
@@ -123,27 +122,22 @@ func (a *App) inventorySelector() {
 		}
 	}, labels...).Style(style.Grow(1))
 }
-
 func (a *App) inventoryConnections() []*client.Conn {
 	return slices.DeleteFunc(a.client.Conns(), func(c *client.Conn) bool {
 		return inventoryOf(c.Source.Kind) != a.inventory
 	})
 }
-
 func (a *App) inventoryGroups(groups []view.Group) []view.Group {
 	for i := range groups {
 		groups[i].Rows = slices.DeleteFunc(groups[i].Rows, func(row view.Row) bool {
-			return a.sessionInventoryKind(row.Session) != a.inventory ||
-				a.inventory == inventoryHerdr && a.sidebarNav.source.Get() != "" && row.Session.Source != a.sidebarNav.source.Get()
+			return a.sessionInventoryKind(row.Session) != a.inventory || a.inventory == inventoryHerdr && a.sidebarNav.source.Get() != "" && row.Session.Source != a.sidebarNav.source.Get()
 		})
 	}
 	return groups
 }
-
 func locationMatches(location int, section settingsSection) bool {
 	return location == scopeAny || (location == scopeRemote) == (section == settingsRemote)
 }
-
 func (a *App) locationConnections() []*client.Conn {
 	settings := a.settings.Get()
 	return slices.DeleteFunc(a.inventoryConnections(), func(c *client.Conn) bool {
@@ -158,10 +152,8 @@ type workspaceKey struct {
 }
 
 func runtimePaneLess(x, y core.Session) bool {
-	return cmp.Or(cmp.Compare(x.WorkspaceOrder, y.WorkspaceOrder), cmp.Compare(x.TabOrder, y.TabOrder),
-		cmp.Compare(x.PaneOrder, y.PaneOrder), cmp.Compare(x.ID, y.ID)) < 0
+	return cmp.Or(cmp.Compare(x.WorkspaceOrder, y.WorkspaceOrder), cmp.Compare(x.TabOrder, y.TabOrder), cmp.Compare(x.PaneOrder, y.PaneOrder), cmp.Compare(x.ID, y.ID)) < 0
 }
-
 func inventoryRows(rows []view.Row) []sidebarItem {
 	out := make([]sidebarItem, len(rows))
 	for i, row := range rows {
@@ -169,7 +161,6 @@ func inventoryRows(rows []view.Row) []sidebarItem {
 	}
 	return out
 }
-
 func (a *App) workspaceEmpty() {
 	conns := a.inventoryConnections()
 	message := "sidebar.noPanes"
@@ -177,7 +168,6 @@ func (a *App) workspaceEmpty() {
 		message = "sidebar.connectHerdr"
 	}
 	ui.Column().Style(style.Padding(Space16), style.Gap(Space8)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(S(message)).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text2))
 		if len(conns) == 0 {
 			a.button(S("state.openSettings")).OnClick(func() {

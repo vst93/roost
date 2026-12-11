@@ -18,15 +18,15 @@ func TestASendDuringATurnWaits(t *testing.T) {
 	k := busySession(t, a)
 	a.open(k)
 	waitLoad(t, a)
-	a.composer = "the next thing"
+	a.composer.Set("the next thing")
 	a.send()
 	if got := a.queuedOf(k); len(got) != 1 || got[0].text != "the next thing" {
 		t.Fatalf("the queue holds %+v, want the message", got)
 	}
 	// The editor is emptied: a person who pressed the key expects their words to
 	// leave the box, and they land somewhere they can see.
-	if a.composer != "" {
-		t.Errorf("the editor still holds %q", a.composer)
+	if a.composer.Get() != "" {
+		t.Errorf("the editor still holds %q", a.composer.Get())
 	}
 	// And nothing was sent.
 	if a.draining[k] {
@@ -43,7 +43,7 @@ func TestQueuedMessagesStack(t *testing.T) {
 	a.open(k)
 	waitLoad(t, a)
 	for _, text := range []string{"first", "second", "third"} {
-		a.composer = text
+		a.composer.Set(text)
 		a.send()
 	}
 	got := a.queuedOf(k)
@@ -66,15 +66,15 @@ func TestAQueuedMessageCanBeTakenBack(t *testing.T) {
 	k := busySession(t, a)
 	a.open(k)
 	waitLoad(t, a)
-	a.composer = "held back"
+	a.composer.Set("held back")
 	a.send()
-	a.composer = "a new draft"
+	a.composer.Set("a new draft")
 	a.takeQueuedMessage(k, 0)
 	if len(a.queuedOf(k)) != 0 {
 		t.Errorf("the queue still holds %+v", a.queuedOf(k))
 	}
-	if want := "held back\n\na new draft"; a.composer != want {
-		t.Errorf("the editor holds %q, want %q", a.composer, want)
+	if want := "held back\n\na new draft"; a.composer.Get() != want {
+		t.Errorf("the editor holds %q, want %q", a.composer.Get(), want)
 	}
 }
 
@@ -86,9 +86,9 @@ func TestTheQueueIsDrawnAboveTheEditor(t *testing.T) {
 	k := busySession(t, a)
 	a.open(k)
 	waitLoad(t, a)
-	a.composer = "waiting one"
+	a.composer.Set("waiting one")
 	a.send()
-	a.composer = "waiting two"
+	a.composer.Set("waiting two")
 	a.send()
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
@@ -154,7 +154,7 @@ func TestAWaitingMessageCanBeSentAtOnce(t *testing.T) {
 	k := busySession(t, a)
 	a.open(k)
 	waitLoad(t, a)
-	a.composer = "send this one now"
+	a.composer.Set("send this one now")
 	a.send()
 	if len(a.queuedOf(k)) != 1 {
 		t.Fatalf("the message did not wait: %+v", a.queuedOf(k))
@@ -183,7 +183,7 @@ func TestSendingOneLeavesTheRest(t *testing.T) {
 	a.open(k)
 	waitLoad(t, a)
 	for _, text := range []string{"first", "second", "third"} {
-		a.composer = text
+		a.composer.Set(text)
 		a.send()
 	}
 	a.sendQueuedNow(k, 1)
@@ -201,7 +201,7 @@ func TestTheBarOffersSendNow(t *testing.T) {
 	k := busySession(t, a)
 	a.open(k)
 	waitLoad(t, a)
-	a.composer = "held"
+	a.composer.Set("held")
 	a.send()
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()

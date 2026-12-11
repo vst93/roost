@@ -3,20 +3,23 @@ package app
 import (
 	"context"
 	"errors"
-	"reflect"
-	"testing"
-	"time"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
+	"reflect"
+	"testing"
+	"time"
 )
 
 type scopeSearchFixture struct{ testFixture }
 
-func (scopeSearchFixture) Caps() core.Cap { return core.CapList | core.CapRead | core.CapSearch }
-func (scopeSearchFixture) Search(context.Context, string, int) ([]core.SearchHit, error) {
+func (scopeSearchFixture) Caps() core.Cap {
+	return core.CapList | core.CapRead | core.CapSearch
+}
+func (scopeSearchFixture) Search(context.Context, string, int) ([]core.// Completion tests are synchronous: do not launch a real async query merely
+// to race an expected callback against the headless test's UI state.
+SearchHit, error) {
 	panic("metadata-only scope must never call transcript search")
 }
 func searchScopeTestApp(t *testing.T) *App {
@@ -24,9 +27,13 @@ func searchScopeTestApp(t *testing.T) *App {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
 	for _, id := range []core.SourceID{"A", "B"} {
-		a.client.Add(t.Context(), core.Source{ID: id, Kind: core.KindHermes, Name: "Same name"}, func(core.Source) (adapter.Adapter, error) { return scopeSearchFixture{}, nil })
+		a.client.Add(t.Context(), core.Source{ID: id, Kind: core.KindHermes, Name: "Same name"}, func(core.Source) (adapter.Adapter, error) {
+			return scopeSearchFixture{}, nil
+		})
 	}
-	a.client.Add(t.Context(), core.Source{ID: "R", Kind: core.KindClaude}, func(core.Source) (adapter.Adapter, error) { return testFixture{}, nil })
+	a.client.Add(t.Context(), core.Source{ID: "R", Kind: core.KindClaude}, func(core.Source) (adapter.Adapter, error) {
+		return testFixture{}, nil
+	})
 	until := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 9 && time.Now().Before(until) {
 		waitTickOf(a)
@@ -48,8 +55,9 @@ func searchScopeTestApp(t *testing.T) *App {
 func TestPaletteScopeMetadataDoesNotSearchOrChangeDraft(t *testing.T) {
 	a := searchScopeTestApp(t)
 	k := core.SessionKey{Source: "B", ID: "recent"}
-	a.selected, a.hasSel = k, true
-	a.composer = "CURRENT"
+	a.selected.Set(k)
+	a.hasSel.Set(true)
+	a.composer.Set("CURRENT")
 	a.local.Update(k, func(s *store.SessionLocal) {
 		s.Draft = "CURRENT"
 		s.Queue = []string{"UNKNOWN"}
@@ -58,17 +66,17 @@ func TestPaletteScopeMetadataDoesNotSearchOrChangeDraft(t *testing.T) {
 	})
 	before := a.local.All()
 	a.openPalette()
-	a.palette.query = "recent"
+	a.palette.query.Set("recent")
 	a.setPaletteScope("A", true)
 	if len(a.palette.hits) != 1 || a.palette.hits[0].session.Source != "A" || a.palette.hits[0].body || a.palette.searching {
 		t.Fatal("local scope mismatch")
 	}
-	a.palette.query = "same name"
+	a.palette.query.Set("same name")
 	a.setPaletteScope("", true)
 	if len(a.palette.hits) != 6 {
 		t.Fatal("source name metadata mismatch", len(a.palette.hits))
 	}
-	a.palette.query = "need"
+	a.palette.query.Set("need")
 	a.setPaletteScope("R", false)
 	if len(a.palette.hits) != 1 || a.palette.searching {
 		t.Fatal("read-only metadata fallback")
@@ -82,12 +90,12 @@ func TestPaletteScopeMetadataDoesNotSearchOrChangeDraft(t *testing.T) {
 		t.Fatal("missing scope broadened")
 	}
 	a.send()
-	if a.selected != k || a.composer != "CURRENT" || !reflect.DeepEqual(before, a.local.All()) {
+	if a.selected.Get() != k || a.composer.Get() != "CURRENT" || !reflect.DeepEqual(before, a.local.All()) {
 		t.Fatal("search changed current target/draft")
 	}
 	a.closePalette()
 	a.openPalette()
-	if a.palette.source != "" || a.palette.metadataOnly {
+	if a.palette.source.Get() != "" || a.palette.metadataOnly.Get() {
 		t.Fatal("scope hidden on next open")
 	}
 }
@@ -97,17 +105,19 @@ func TestPaletteScopeCoverageAndCancelledCompletion(t *testing.T) {
 	if available, total := a.paletteCoverage(); available != 2 || total != 4 {
 		t.Fatal("coverage", available, total)
 	}
-	a.palette.source = "disabled"
+	a.palette.source.Set("disabled")
 	if available, total := a.paletteCoverage(); available != 0 || total != 1 {
 		t.Fatal("disabled coverage")
 	}
-	a.palette.source = "A"
-	a.palette.metadataOnly = true
-	a.palette.query = "recent"
-	a.searchAll(a.palette.query)
+	a.palette.source.Set("A")
+	a.palette.metadataOnly.Set(true)
+	a.palette.query.Set("recent")
+	a.searchAll(a.palette.query.Get())
 	seq := a.palette.seq
 	called := false
-	a.palette.cancel = func() { called = true }
+	a.palette.cancel = func() {
+		called = true
+	}
 	a.setPaletteScope("B", true)
 	if !called || a.palette.seq <= seq {
 		t.Fatal("scope change did not cancel/version")
@@ -118,10 +128,8 @@ func TestPaletteScopeCoverageAndCancelledCompletion(t *testing.T) {
 	if !reflect.DeepEqual(before, a.palette.hits) {
 		t.Fatal("late scope result merged")
 	}
-	// Completion tests are synchronous: do not launch a real async query merely
-	// to race an expected callback against the headless test's UI state.
-	a.palette.metadataOnly = false
-	a.palette.source = "A"
+	a.palette.metadataOnly.Set(false)
+	a.palette.source.Set("A")
 	a.palette.hits = []paletteHit{{session: core.SessionKey{Source: "A", ID: "recent"}}}
 	a.palette.choice = 0
 	hits = append(hits, core.SearchHit{Session: "A\x00recent", Event: "10"}, core.SearchHit{Session: "A\x00recent", Event: "4"}, core.SearchHit{Session: "B\x00recent", Event: "4"})

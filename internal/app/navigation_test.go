@@ -2,14 +2,13 @@ package app
 
 import (
 	"fmt"
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 	"os"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/vst93/roost/internal/adapter"
-	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/store"
 )
 
 func TestConversationTrailBranchIdentityAndLimit(t *testing.T) {
@@ -22,7 +21,9 @@ func TestConversationTrailBranchIdentityAndLimit(t *testing.T) {
 	n.record(a)
 	n.record(b)
 	n.record(c)
-	if !reflect.DeepEqual(n.keys, []core.SessionKey{a, b, c}) || n.at != 2 {
+	if !reflect.DeepEqual(n.keys, []core.// A result-find request belongs to the session being left. Back navigation
+	// reuses open/loadSeq protection instead of installing a second late jump.
+	SessionKey{a, b, c}) || n.at != 2 {
 		t.Fatal("identity/duplicate tracking")
 	}
 	k, pos, ok := n.target(-1)
@@ -58,7 +59,9 @@ func navigationTestApp(t *testing.T) *App {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
 	for _, id := range []core.SourceID{"A", "B"} {
-		a.client.Add(t.Context(), core.Source{ID: id, Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) { return composerFixture{}, nil })
+		a.client.Add(t.Context(), core.Source{ID: id, Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) {
+			return composerFixture{}, nil
+		})
 	}
 	end := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 6 && time.Now().Before(end) {
@@ -86,23 +89,23 @@ func TestConversationNavigationDraftFailureAndNoSend(t *testing.T) {
 	if a.navigation.at != 1 {
 		t.Fatal("opens not recorded")
 	}
-	a.composer = "  UNSAVED B\n\n"
+	a.composer.Set("  UNSAVED B\n\n")
 	f := a.local.Path()
 	os.Rename(f, f+".bak")
 	os.Mkdir(f, 0700)
 	a.navigateConversation(-1)
-	if a.selected != second || a.navigation.at != 1 || a.composer != "  UNSAVED B\n\n" || a.navigation.traveling {
+	if a.selected.Get() != second || a.navigation.at != 1 || a.composer.Get() != "  UNSAVED B\n\n" || a.navigation.traveling {
 		t.Fatal("failed save moved cursor or lost draft")
 	}
 	os.Remove(f)
 	os.Rename(f+".bak", f)
 	a.navigateConversation(-1)
-	if a.selected != first || a.navigation.at != 0 || a.composer != "A draft" || a.local.Get(second).Draft != "  UNSAVED B\n\n" {
+	if a.selected.Get() != first || a.navigation.at != 0 || a.composer.Get() != "A draft" || a.local.Get(second).Draft != "  UNSAVED B\n\n" {
 		t.Fatal("back wrong binding")
 	}
 	a.showSessionList()
 	a.navigateConversation(1)
-	if a.selected != second || !a.hasSel || a.navigation.at != 1 || a.composer != "  UNSAVED B\n\n" {
+	if a.selected.Get() != second || !a.hasSel.Get() || a.navigation.at != 1 || a.composer.Get() != "  UNSAVED B\n\n" {
 		t.Fatal("forward from hidden editor")
 	}
 	for _, k := range []core.SessionKey{first, second} {
@@ -125,19 +128,35 @@ func TestConversationNavigationUnavailableModalAndLateIntent(t *testing.T) {
 	a.open(k)
 	a.navigation.keys = []core.SessionKey{missing, k}
 	a.navigation.at = 1
-	a.composer = "ONLY CURRENT"
+	a.composer.Set("ONLY CURRENT")
 	before := a.local.All()
 	a.navigateConversation(-1)
-	if a.selected != k || a.navigation.at != 1 || a.composer != "ONLY CURRENT" || !reflect.DeepEqual(before, a.local.All()) {
+	if a.selected.Get() != k || a.navigation.at != 1 || a.composer.Get() != "ONLY CURRENT" || !reflect.DeepEqual(before, a.local.All()) {
 		t.Fatal("missing target fell back/mutated")
 	}
 	other := core.SessionKey{Source: "B", ID: "recent"}
 	a.navigation.keys = []core.SessionKey{other, k}
-	blockers := []func(){func() { a.palette.open = true }, func() { a.newChat.open = true }, func() { a.confirm.open = true }, func() { a.queueDetail = &queueDetailState{} }, func() { a.queues = &queueOverview{} }, func() { a.drafts = &draftPanel{} }, func() { a.localRecovery = true }, func() { a.screen = ScreenSettings }}
+	blockers := []func(){func() {
+		a.palette.open = true
+	}, func() {
+		a.newChat.open = true
+	}, func() {
+		a.confirm.open = true
+	}, func() {
+		a.queueDetail = &queueDetailState{}
+	}, func() {
+		a.queues = &queueOverview{}
+	}, func() {
+		a.drafts = &draftPanel{}
+	}, func() {
+		a.localRecovery = true
+	}, func() {
+		a.screen.Set(ScreenSettings)
+	}}
 	for _, block := range blockers {
 		block()
 		a.navigateConversation(-1)
-		if a.selected != k || a.navigation.at != 1 || a.composer != "ONLY CURRENT" {
+		if a.selected.Get() != k || a.navigation.at != 1 || a.composer.Get() != "ONLY CURRENT" {
 			t.Fatal("modal navigation escaped")
 		}
 		a.palette.open = false
@@ -147,14 +166,12 @@ func TestConversationNavigationUnavailableModalAndLateIntent(t *testing.T) {
 		a.queues = nil
 		a.drafts = nil
 		a.localRecovery = false
-		a.screen = ScreenChat
+		a.screen.Set(ScreenChat)
 	}
-	// A result-find request belongs to the session being left. Back navigation
-	// reuses open/loadSeq protection instead of installing a second late jump.
 	a.findTarget = &resultFind{key: k}
 	a.termOpen = true
 	a.navigateConversation(-1)
-	if a.selected != other || a.findTarget != nil || a.termOpen {
+	if a.selected.Get() != other || a.findTarget != nil || a.termOpen {
 		t.Fatal("late intent or auxiliary pane retained")
 	}
 }

@@ -1,14 +1,12 @@
 package app
 
 import (
+	"github.com/egoist/mygo/ui"
 	"image"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
-// opaqueShare is the fraction of pixels in r that are fully opaque.
 func opaqueShare(img *image.RGBA, r image.Rectangle) float64 {
 	total, opaque := 0, 0
 	for y := r.Min.Y; y < r.Max.Y; y++ {
@@ -25,20 +23,63 @@ func opaqueShare(img *image.RGBA, r image.Rectangle) float64 {
 	return float64(opaque) / float64(total)
 }
 
-// frameWith renders the window with the material on or off and returns its
-// pixels.
 func frameWith(t *testing.T, a *App, shows bool, w, h int) *image.RGBA {
 	t.Helper()
-	tt := ui.NewTester(a.View, w, h)
+	tt := ui.NewTester(a.View, float32(w), float32(h))
 	tt.SetVibrancy(shows)
 	tt.Frame()
 	return tt.Image()
 }
 
-// The window is one surface. The sidebar and the transcript share a background,
-// and the lens over the sidebar is what separates the two halves.
 func TestSidebarAndTranscriptShareOneBackground(t *testing.T) {
-	for _, palette := range []Palette{Dark(), Light()} {
+	for _, palette := range // opaqueShare is the fraction of pixels in r that are fully opaque.
+	// frameWith renders the window with the material on or off and returns its
+	// pixels.
+	// The window is one surface. The sidebar and the transcript share a background,
+	// and the lens over the sidebar is what separates the two halves.
+	// The narrow layout shows one pane at a time, and a full-screen list on the
+	// material would put the desktop behind rows of session titles: it stays opaque
+	// either way.
+	// A selected row paints its own surface over the material: the material is the
+	// backdrop, not a reason to lose the one row the person is reading.
+	// The accessible label carries the session's identity precisely so the row
+	// can be located without guessing at coordinates.
+	// The accessible label is the production one, so a change to it cannot make
+	// this gate silently look for a row that no longer exists.
+	// Inside the row, the selection tint is a surface and must be opaque.
+	// The settings workspace also covers the window material.
+	// The form's own half, clear of the sidebar and of the header.
+	// The header is a bar of glass laid over the transcript, and the transcript
+	// scrolls under it.
+	//
+	// Two things have to hold at once, and only the pair makes the bar a bar: it
+	// paints its own material (so the prose under it is frosted, not sliced), and
+	// the pane behind it really does reach the top of the window (so there is
+	// something under it to frost). A header back in the flow would pass the first
+	// and fail the second, and would look exactly like the banded layout this
+	// replaces.
+	// The bar's own box: found by its action, then grown to the bar.
+	// The bar starts at Space8 and pads its own content; the action's top edge
+	// is a few points below that and well above where a bar in the flow would
+	// put it.
+	// Inside the bar's own box, the surface is not the flat panel grey: the
+	// material painted there. The sample is inside the bar and clear of its
+	// text — Space8 from the top and Space8 from the sidebar, which is the bar's
+	// own left edge plus its padding — because above the bar is the scroll
+	// edge, whose whole job is to fade to the background at the window's top
+	// and would fail this by design.
+	// The transcript is one pane that starts at the top of the window, so its rows
+	// can be scrolled under the floating header. The old layout gave it a 52-point
+	// band above it that nothing could ever scroll into.
+	// The topmost content of the pane, whatever the scroll position: what is
+	// being measured is where the pane itself begins, not where its rows do.
+	// A control inside the window is still liquid glass: it refracts its backdrop
+	// like every other floating surface, and it adds no rim of its own on top of
+	// the one the shader lights. Both halves matter — painting a flat fill removed
+	// the glass, and a Border drew a second line around the first.
+	// The shared chrome keeps its rim: a pane floating over moving content
+	// needs the lit edge that a control inside a bar does not.
+	[]Palette{Dark(), Light()} {
 		a := newTest(t)
 		waitSessions(t, a)
 		a.pal = palette
@@ -64,14 +105,10 @@ func TestSidebarAndTranscriptShareOneBackground(t *testing.T) {
 	}
 }
 
-// The narrow layout shows one pane at a time, and a full-screen list on the
-// material would put the desktop behind rows of session titles: it stays opaque
-// either way.
 func TestNarrowLayoutIsOpaqueWithAMaterial(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
-	a.hasSel = false
-
+	a.hasSel.Set(false)
 	for _, shows := range []bool{false, true} {
 		img := frameWith(t, a, shows, 640, 820)
 		if got := opaqueShare(img, image.Rect(0, 0, 640, 820)); got != 1 {
@@ -80,30 +117,21 @@ func TestNarrowLayoutIsOpaqueWithAMaterial(t *testing.T) {
 	}
 }
 
-// A selected row paints its own surface over the material: the material is the
-// backdrop, not a reason to lose the one row the person is reading.
 func TestSelectedRowPaintsOverTheMaterial(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
-
 	g := a.groups()
 	a.open(g[0].Rows[0].Session.Key())
 	waitLoad(t, a)
-
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.SetVibrancy(true)
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-
 	s, ok := a.session()
 	if !ok {
 		t.Fatal("no session open")
 	}
-	// The accessible label carries the session's identity precisely so the row
-	// can be located without guessing at coordinates.
-	// The accessible label is the production one, so a change to it cannot make
-	// this gate silently look for a row that no longer exists.
 	sidebarRow, ok := a.rowFor(s.Key())
 	if !ok {
 		t.Fatalf("the open session %q is not in the sidebar", s.ID)
@@ -116,9 +144,7 @@ func TestSelectedRowPaintsOverTheMaterial(t *testing.T) {
 	if row.Bounds.W <= 0 || row.Bounds.H <= 0 {
 		t.Fatalf("selected row rect %+v, want a positive size", row.Bounds)
 	}
-	// Inside the row, the selection tint is a surface and must be opaque.
-	r := image.Rect(int(row.Bounds.X+4), int(row.Bounds.Y+4),
-		int(row.Bounds.X+row.Bounds.W-4), int(row.Bounds.Y+row.Bounds.H-4))
+	r := image.Rect(int(row.Bounds.X+4), int(row.Bounds.Y+4), int(row.Bounds.X+row.Bounds.W-4), int(row.Bounds.Y+row.Bounds.H-4))
 	if r.Empty() {
 		t.Fatalf("selected row %+v too small to sample", row.Bounds)
 	}
@@ -127,61 +153,35 @@ func TestSelectedRowPaintsOverTheMaterial(t *testing.T) {
 	}
 }
 
-// The settings workspace also covers the window material.
 func TestSettingsIsOpaqueOverTheMaterial(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.openSettings()
-
 	for _, shows := range []bool{false, true} {
 		tt := ui.NewTester(a.View, 1240, 820)
 		tt.SetVibrancy(shows)
 		tt.Frame()
-		// The form's own half, clear of the sidebar and of the header.
 		region := image.Rect(300, 80, 1200, 780)
 		if got := opaqueShare(tt.Image(), region); got != 1 {
-			t.Errorf("vibrancy=%v: settings form opaque share %.3f, want 1 — the form must sit on a surface, not on the desktop",
-				shows, got)
+			t.Errorf("vibrancy=%v: settings form opaque share %.3f, want 1 — the form must sit on a surface, not on the desktop", shows, got)
 		}
 	}
 }
 
-// The header is a bar of glass laid over the transcript, and the transcript
-// scrolls under it.
-//
-// Two things have to hold at once, and only the pair makes the bar a bar: it
-// paints its own material (so the prose under it is frosted, not sliced), and
-// the pane behind it really does reach the top of the window (so there is
-// something under it to frost). A header back in the flow would pass the first
-// and fail the second, and would look exactly like the banded layout this
-// replaces.
 func TestHeaderFloatsOverTheTranscript(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.open(a.groups()[0].Rows[0].Session.Key())
 	waitLoad(t, a)
-
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-
-	// The bar's own box: found by its action, then grown to the bar.
 	more, ok := tt.Find(S("header.more"))
 	if !ok {
 		t.Fatal("the header has no more button")
 	}
-	// The bar starts at Space8 and pads its own content; the action's top edge
-	// is a few points below that and well above where a bar in the flow would
-	// put it.
 	if more.Y > Space8+Space12 {
 		t.Errorf("the header's action starts at y=%g, want it inside the floating bar that starts at y=%g", more.Y, Space8)
 	}
-
-	// Inside the bar's own box, the surface is not the flat panel grey: the
-	// material painted there. The sample is inside the bar and clear of its
-	// text — Space8 from the top and Space8 from the sidebar, which is the bar's
-	// own left edge plus its padding — because above the bar is the scroll
-	// edge, whose whole job is to fade to the background at the window's top
-	// and would fail this by design.
 	img := tt.Image()
 	x, y := int(a.sidebarWidth+Space8)+4, int(Space8+ToolbarHeight/2)
 	canvas := a.pal.conversationCanvas()
@@ -190,24 +190,19 @@ func TestHeaderFloatsOverTheTranscript(t *testing.T) {
 	}
 }
 
-// The transcript is one pane that starts at the top of the window, so its rows
-// can be scrolled under the floating header. The old layout gave it a 52-point
-// band above it that nothing could ever scroll into.
 func TestGlassControlsRemainVisibleInBothThemes(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		pal  Palette
 		dark bool
-	}{
-		{"dark", Dark(), true},
-		{"light", Light(), false},
-	} {
+	}{{"dark", Dark(), true}, {"light", Light(), false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newTest(t)
 			waitSessions(t, a)
 			a.open(a.groups()[0].Rows[0].Session.Key())
 			waitLoad(t, a)
-			a.pal, a.theme = tc.pal, tc.pal.Theme(tc.dark)
+			a.pal = tc.pal
+			a.theme = tc.pal.Theme(tc.dark)
 			tt := ui.NewTester(a.View, 1240, 820)
 			tt.Frame()
 			button, ok := tt.Find(S("header.search"))
@@ -226,17 +221,13 @@ func TestGlassControlsRemainVisibleInBothThemes(t *testing.T) {
 		})
 	}
 }
-
 func TestTranscriptStartsUnderTheHeader(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.open(a.groups()[0].Rows[0].Session.Key())
 	waitLoad(t, a)
-
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	// The topmost content of the pane, whatever the scroll position: what is
-	// being measured is where the pane itself begins, not where its rows do.
 	var top float32 = -1
 	for _, info := range tt.AccessAll() {
 		b := info.Bounds
@@ -251,21 +242,13 @@ func TestTranscriptStartsUnderTheHeader(t *testing.T) {
 		t.Fatal("no transcript rows in the accessibility tree")
 	}
 	if top >= ToolbarHeight {
-		t.Errorf("the topmost content starts at y=%g, below the %g toolbar band: the pane still begins under the header instead of at the window's top",
-			top, ToolbarHeight)
+		t.Errorf("the topmost content starts at y=%g, below the %g toolbar band: the pane still begins under the header instead of at the window's top", top, ToolbarHeight)
 	}
 }
 
-// A control inside the window is still liquid glass: it refracts its backdrop
-// like every other floating surface, and it adds no rim of its own on top of
-// the one the shader lights. Both halves matter — painting a flat fill removed
-// the glass, and a Border drew a second line around the first.
 func TestHeaderSurfacesStayGlassWithoutASecondRim(t *testing.T) {
 	for _, palette := range []Palette{Dark(), Light()} {
-		for name, surface := range map[string]chromeGlass{
-			"bar":       palette.barSurface(),
-			"segmented": palette.segmentedTrack(),
-		} {
+		for name, surface := range map[string]chromeGlass{"bar": palette.barSurface(), "segmented": palette.segmentedTrack()} {
 			if !surface.refract {
 				t.Errorf("%v: the %s is a flat fill, not glass", palette.isLight(), name)
 			}
@@ -276,14 +259,11 @@ func TestHeaderSurfacesStayGlassWithoutASecondRim(t *testing.T) {
 				t.Errorf("%v: the %s has no tint", palette.isLight(), name)
 			}
 		}
-		// The shared chrome keeps its rim: a pane floating over moving content
-		// needs the lit edge that a control inside a bar does not.
 		if palette.chrome().rim.A == 0 || !palette.chrome().refract {
 			t.Errorf("%v: floating chrome lost its glass or its rim", palette.isLight())
 		}
 	}
 }
-
 func luma(c interface {
 	RGBA() (uint32, uint32, uint32, uint32)
 }) int {

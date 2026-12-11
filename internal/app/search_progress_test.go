@@ -12,9 +12,9 @@ import (
 func TestPaletteProgressAppendSelectionAndStopIsolation(t *testing.T) {
 	a := searchScopeTestApp(t)
 	a.openPalette()
-	a.palette.query = "recent"
+	a.palette.query.Set("recent")
 	a.setPaletteScope("", true)
-	a.palette.metadataOnly = false
+	a.palette.metadataOnly.Set(false)
 	a.palette.searching = true
 	a.palette.choice = 1
 	seq, cl := a.palette.seq, a.client

@@ -5,28 +5,37 @@ import (
 )
 
 type sidebarFilterStatus struct {
-	// matched is how many rows this window's conditions leave.
-	matched int
-	// listed is how many rows the window holds for this inventory.
-	listed int
-	// total is how many the sources say their listings hold, which can be more
-	// than listed when a listing is read in pages. It is the number the heading
-	// shows when nothing is narrowed: "there are this many", not "this page
-	// holds this many".
+	matched         int
+	listed          int
 	total           int
 	currentExcluded bool
 }
 
-// Count one local session projection before/after filtering, not visible virtual
-// rows or the server's inventory. Collapsed buckets still contribute matches.
 func (a *App) sidebarFilterStatus() sidebarFilterStatus {
 	var status sidebarFilterStatus
 	groups := a.inventoryGroups(a.groups())
 	currentListed, currentMatches := false, false
-	for _, group := range groups {
+	for _, group := range // matched is how many rows this window's conditions leave.
+	// listed is how many rows the window holds for this inventory.
+	// total is how many the sources say their listings hold, which can be more
+	// than listed when a listing is read in pages. It is the number the heading
+	// shows when nothing is narrowed: "there are this many", not "this page
+	// holds this many".
+	// Count one local session projection before/after filtering, not visible virtual
+	// rows or the server's inventory. Collapsed buckets still contribute matches.
+	// inventoryTotal is how many sessions the sources say this inventory holds.
+	//
+	// A listing is read in pages, and a source's own total counts the sessions it
+	// filtered to — the conversations a person started, not the scheduled runs it
+	// left out. So the heading says that number, and falls back to the rows this
+	// window actually holds when a source cannot say: an invented total is worse
+	// than a page's length, which is at least true about what is on screen.
+	// Never report fewer than the rows on screen: a stale total would make the
+	// list look like it is hiding rows it is drawing.
+	groups {
 		status.listed += len(group.Rows)
 		for _, row := range group.Rows {
-			if a.hasSel && row.Session.Key() == a.selected {
+			if a.hasSel.Get() && row.Session.Key() == a.selected.Get() {
 				currentListed = true
 			}
 		}
@@ -34,7 +43,7 @@ func (a *App) sidebarFilterStatus() sidebarFilterStatus {
 	for _, group := range a.filterSidebarGroups(groups) {
 		status.matched += len(group.Rows)
 		for _, row := range group.Rows {
-			if a.hasSel && row.Session.Key() == a.selected {
+			if a.hasSel.Get() && row.Session.Key() == a.selected.Get() {
 				currentMatches = true
 			}
 		}
@@ -43,14 +52,6 @@ func (a *App) sidebarFilterStatus() sidebarFilterStatus {
 	status.currentExcluded = currentListed && !currentMatches
 	return status
 }
-
-// inventoryTotal is how many sessions the sources say this inventory holds.
-//
-// A listing is read in pages, and a source's own total counts the sessions it
-// filtered to — the conversations a person started, not the scheduled runs it
-// left out. So the heading says that number, and falls back to the rows this
-// window actually holds when a source cannot say: an invented total is worse
-// than a page's length, which is at least true about what is on screen.
 func (a *App) inventoryTotal(groups []view.Group) int {
 	listed := 0
 	for _, group := range groups {
@@ -65,7 +66,5 @@ func (a *App) inventoryTotal(groups []view.Group) int {
 			total += n
 		}
 	}
-	// Never report fewer than the rows on screen: a stale total would make the
-	// list look like it is hiding rows it is drawing.
 	return max(total, listed)
 }

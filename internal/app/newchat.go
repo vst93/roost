@@ -2,43 +2,51 @@ package app
 
 import (
 	"context"
-	"strings"
-	"time"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
+	"strings"
+	"time"
 )
 
-// A new session is the one write that is not a reply, so it is asked for
-// explicitly: a small panel, a source to start it on, a directory, and
-// optionally the first thing to say. It is offered only where a source says it
-// can create one, which is why the entry is drawn from the capability set and
-// not from the kind.
-
 type newChatState struct {
-	open  bool
-	title string
-	cwd   *ui.Signal[string]
-	text  *ui.Signal[string]
+	open    bool
+	title   string
+	cwd     *ui.Signal[string]
+	text    *ui.Signal[string]
+	src     core.SourceID
+	sources []core.// A new session is the one write that is not a reply, so it is asked for
+	// explicitly: a small panel, a source to start it on, a directory, and
+	// optionally the first thing to say. It is offered only where a source says it
+	// can create one, which is why the entry is drawn from the capability set and
+	// not from the kind.
 	// src is the connection to start it on, chosen when there is more than
 	// one that can.
-	src core.SourceID
 	// sources is what the panel offers, read when it opens so it does not
 	// change under the pointer.
-	sources []core.Source
 	// err is a failure, shown in the panel rather than as a toast: the person
 	// is looking at it.
-	err error
 	// busy is true while the runtime is starting the session.
+	// openNewChat shows the panel, on the source of the open session when that one
+	// can create, else the first that can.
+	// startNewChat asks the chosen source for a session, and opens it when it is
+	// there.
+	// newChatView draws the panel.
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	// TODO(mygo 1.0): .Width(min(560, w-2*Space16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	// TODO(mygo 1.0): PressedOutside() is gone: run the code in .OnPressOutside(func() { … })
+	Source
+	err  error
 	busy bool
 }
 
-// openNewChat shows the panel, on the source of the open session when that one
-// can create, else the first that can.
 func (a *App) openNewChat() {
 	a.requestReveal = nil
 	a.requestPanel = nil
@@ -55,9 +63,9 @@ func (a *App) openNewChat() {
 		return
 	}
 	chosen := sources[0].ID
-	if a.hasSel {
+	if a.hasSel.Get() {
 		for _, s := range sources {
-			if s.ID == a.selected.Source {
+			if s.ID == a.selected.Get().Source {
 				chosen = s.ID
 			}
 		}
@@ -69,14 +77,10 @@ func (a *App) openNewChat() {
 	a.newChat = newChatState{open: true, sources: sources, src: chosen, cwd: ui.NewSignal(cwd), text: ui.NewSignal("")}
 	a.refresh()
 }
-
 func (a *App) closeNewChat() {
 	a.newChat = newChatState{cwd: ui.NewSignal(""), text: ui.NewSignal("")}
 	a.refresh()
 }
-
-// startNewChat asks the chosen source for a session, and opens it when it is
-// there.
 func (a *App) startNewChat() {
 	if a.local.Err() != nil {
 		a.openLocalRecovery()
@@ -93,11 +97,7 @@ func (a *App) startNewChat() {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
 		defer cancel()
-		s, err := cl.Create(ctx, st.src, adapter.CreateOptions{
-			Title: strings.TrimSpace(st.title),
-			Cwd:   strings.TrimSpace(st.cwd.Get()),
-			Text:  strings.TrimSpace(st.text.Get()),
-		})
+		s, err := cl.Create(ctx, st.src, adapter.CreateOptions{Title: strings.TrimSpace(st.title), Cwd: strings.TrimSpace(st.cwd.Get()), Text: strings.TrimSpace(st.text.Get())})
 		a.update(func() {
 			if a.client != cl {
 				return
@@ -120,8 +120,6 @@ func (a *App) startNewChat() {
 		}
 	}()
 }
-
-// newChatView draws the panel.
 func (a *App) newChatView() {
 	if !a.newChat.open {
 		return
@@ -133,19 +131,12 @@ func (a *App) newChatView() {
 		})
 	})
 }
-
 func (a *App) newChatPanel(back ui.Element) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, _ := windowSize(c)
-	// TODO(mygo 1.0): .Width(min(560, w-2*Space16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	panel := a.overlaySurface(ui.Column().Style(style.Width(min(560, w-2*Space16)), style.Padding(Space24, Space24), style.Radius(RadiusPanel), style.Gap(Space12))).
-		Role(ui.RoleDialog).Label(S("new.title"))
+	panel := a.overlaySurface(ui.Column().Style(style.Width(min(560, w-2*Space16)), style.Padding(Space24, Space24), style.Radius(RadiusPanel), style.Gap(Space12))).Role(ui.RoleDialog).Label(S("new.title"))
 	panel.Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(S("new.title")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
-
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(a.newChat.sources) > 1 {
 			ui.Column().Style(style.Gap(Space4)).Children(func() {
 				a.label(S("new.source"), a.pal.Text3)
@@ -165,7 +156,6 @@ func (a *App) newChatPanel(back ui.Element) {
 				}, names...)
 			})
 		}
-
 		ui.Column().Style(style.Gap(Space4)).Children(func() {
 			a.label(S("new.cwd"), a.pal.Text3)
 			a.dialogInput(a.newChat.cwd).Placeholder(S("new.cwdHint")).Style(style.Grow(1))
@@ -184,14 +174,10 @@ func (a *App) newChatPanel(back ui.Element) {
 				return false
 			})
 		})
-
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.newChat.err != nil {
-			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(a.newChat.err.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
 		}
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.newChat.busy {
 				ui.Spinner()
 			}
@@ -204,10 +190,9 @@ func (a *App) newChatPanel(back ui.Element) {
 			})
 		})
 	})
-	// TODO(mygo 1.0): PressedOutside() is gone: run the code in .OnPressOutside(func() { … })
 	close := func() {
 		a.closeNewChat()
 	}
-		back.OverlayShortcut(0, ui.KeyEscape, close)
-		panel.OnPressOutside(close)
+	back.OverlayShortcut(0, ui.KeyEscape, close)
+	panel.OnPressOutside(close)
 }

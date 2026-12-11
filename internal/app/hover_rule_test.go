@@ -36,7 +36,7 @@ func TestEveryToolbarControlShowsHover(t *testing.T) {
 					t.Fatalf("%s not found", label)
 				}
 				cy := int(b.Bounds.Y + b.Bounds.H/2)
-				tt.Move(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+				tt.MoveTo(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 				tt.Frame()
 				// The tint eases in; the settled colour needs a frame or two.
 				tt.Advance(400 * time.Millisecond)
@@ -50,7 +50,7 @@ func TestEveryToolbarControlShowsHover(t *testing.T) {
 				if d < 12 {
 					t.Errorf("%s hover is too faint: inside=%v outside=%v delta=%d", label, inside, outside, d)
 				}
-				tt.Move(0, 0)
+				tt.MoveTo(ui.Point{X: 0, Y: 0})
 				tt.Frame()
 				tt.Advance(400 * time.Millisecond)
 			}

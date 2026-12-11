@@ -74,7 +74,7 @@ func checkShotGeometry(t *testing.T, scene string, tt *ui.Tester, pal Palette, w
 
 	if scene == "streaming-dark" || scene == "streaming-still" {
 		check("G2.1", content >= 1000, "bottom %d rows have %d non-background pixels, want >= 1000", bottomRows, content)
-		composer, ok := tt.Access(S("composer.label"))
+		composer, ok := tt.AccessNamed(S("composer.label"))
 		check("G2.2", ok, "composer %q exists=%t, want true", S("composer.label"), ok)
 		r := composer.Bounds
 		check("G2.3", r.W > 0 && r.H > 0 && r.X >= 0 && r.Y >= 0 && r.X+r.W <= float32(w) && r.Y+r.H <= float32(h),

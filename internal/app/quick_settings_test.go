@@ -1,11 +1,10 @@
 package app
 
 import (
-	"testing"
-	"time"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/store"
+	"testing"
+	"time"
 )
 
 func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
@@ -21,7 +20,7 @@ func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
 		t.Fatal("queue shortcut is still next to settings")
 	}
 	x, y := settings.Bounds.X+settings.Bounds.W/2, settings.Bounds.Y+settings.Bounds.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -29,8 +28,8 @@ func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
 	if !ok || light.Bounds.Y < settings.Bounds.Y+settings.Bounds.H {
 		t.Fatalf("appearance choices did not open below the gear: %+v", light.Bounds)
 	}
-	tt.Move(x, settings.Bounds.Y+settings.Bounds.H+2)
-	tt.Move(light.Bounds.X+light.Bounds.W/2, light.Bounds.Y+light.Bounds.H/2)
+	tt.MoveTo(ui.Point{X: x, Y: settings.Bounds.Y + settings.Bounds.H + 2})
+	tt.MoveTo(ui.Point{X: light.Bounds.X + light.Bounds.W/2, Y: light.Bounds.Y + light.Bounds.H/2})
 	tt.Advance(300 * time.Millisecond)
 	if err := tt.Click(S("settings.themeLight")); err != nil {
 		t.Fatal(err)
@@ -41,21 +40,22 @@ func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
 	if s := a.settings.Get(); s.Theme != "light" || s.Lang != "zh-Hans" {
 		t.Fatalf("quick choices did not persist: theme %q, language %q", s.Theme, s.Lang)
 	}
-	tt.Move(20, 350)
+	tt.MoveTo(ui.Point{X: 20, Y: 350})
 	tt.Advance(350 * time.Millisecond)
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleRadio, "中文"); ok {
 		t.Fatal("quick settings stayed open after the pointer left")
 	}
-	tt.ClickAt(x, y)
-	if a.screen != ScreenSettings {
+	tt.ClickAt(ui.Point{X: x, Y: y})
+	if a.screen.Get() != ScreenSettings {
 		t.Fatal("gear click did not open the full settings page")
 	}
 }
-
 func TestQuickSettingsKeyboardCanChooseAndDismiss(t *testing.T) {
 	a := newTestNoSource(t)
-	if err := a.settings.Update(func(s *store.Settings) { s.Theme = "system" }); err != nil {
+	if err := a.settings.Update(func(s *store.Settings) {
+		s.Theme = "system"
+	}); err != nil {
 		t.Fatal(err)
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -80,7 +80,7 @@ func TestQuickSettingsKeyboardCanChooseAndDismiss(t *testing.T) {
 		t.Fatal("Escape did not close the panel and return focus to the gear")
 	}
 	tt.Key(0, ui.KeyEnter)
-	if a.screen != ScreenSettings {
+	if a.screen.Get() != ScreenSettings {
 		t.Fatal("Enter did not open the full settings page")
 	}
 }

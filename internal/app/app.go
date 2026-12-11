@@ -3,18 +3,10 @@ package app
 import (
 	"context"
 	"errors"
-	"net"
-	"reflect"
-	"sort"
-	"strings"
-	"sync"
-	"time"
-
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
-
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/acp"
 	"github.com/vst93/roost/internal/adapter/herdrcore"
@@ -27,71 +19,34 @@ import (
 	"github.com/vst93/roost/internal/relay"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
+	"net"
+	"reflect"
+	"sort"
+	"strings"
+	"sync"
+	"time"
 )
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-// App is the window's whole state. It lives for the run; the view is a function
-// of it, rebuilt on every frame.
 type App struct {
-	win *mygo.Window
-	ctx context.Context
+	win       *mygo.Window
+	ctx       context.Context
+	pendingMu sync.Mutex
+	pending   []func// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+	// App is the window's whole state. It lives for the run; the view is a function
+	// of it, rebuilt on every frame.
 	// pending holds the callbacks update queued while there was no window to
 	// hand them to; drainPending runs them on the frame's goroutine.
-	pendingMu       sync.Mutex
-	pending         []func()
-	drainingPending bool
-	stop            context.CancelFunc
-	theme           *ui.Theme
-	pal             Palette
-
-	settings            *store.File
-	local               *store.Local
-	requestReveal       *core.Ask
-	requestPanel        *requestPanel
-	titlePanel          *localTitlePanel
-	shortcutPanel       *shortcutHelp
-	localRecovery       bool
-	localRecoveryNotice string
-	drafts              *draftPanel
-	client              *client.Client
-	relaySrv            *relay.Server
-	relayErr            error
-	discovery           discoveryState
-	historyInstalled    map[core.SourceKind]bool
-	historyResume       historyResumeState
-	settingsSection     settingsSection
-	settingsSources     bool // compact settings navigation; never persisted
-	settingsPage        settingsPage
-
+	// compact settings navigation; never persisted
 	// Screen is which page shows: the chat, or the settings.
-	screen Screen
 	// Selected is the session being read.
-	selected core.SessionKey
-	hasSel   bool
-
 	// transcript is only the authoritative history snapshot. Live output is a
 	// separate, temporary excerpt and never changes these events.
-	transcript []core.Event
-	turnSource []core.Event
-	turns      []conversationTurn
 	// transcriptCache keeps the last snapshot of sessions read in this window,
 	// so returning to one shows its conversation immediately and the read then
 	// confirms it. Switching back and forth is the common motion, and paying a
 	// round trip every time made a remote source feel slow when nothing had
 	// changed.
-	transcriptCache       map[core.SessionKey]transcriptSnapshot
-	transcriptMore        bool
-	transcriptOlder       bool
-	transcriptHistoryFull bool
-	historyCursor         string
-	loading               bool
-	loadErr               error
-	loadCancel            context.CancelFunc
-	loadSeq               uint64
-	preview               *core.Event
-	previewVersion        uint64
-	previewDone           bool
 	// sent holds the messages this window just sent and has not yet seen come back
 	// from the runtime, by session. It is drawn at once, so a person sees their own
 	// words the moment they press the key rather than when the agent starts
@@ -102,148 +57,402 @@ type App struct {
 	// window's. As one field, a message sent in one conversation was drawn at the
 	// foot of every conversation opened before the read returned it — and if that
 	// read never came, the line stayed in all of them.
-	sent map[core.SessionKey]*core.Event
 	// queued holds messages a person sent while a turn was running, by session. They
 	// are this window's, not the runtime's: the runtime has no queue, and a message
 	// written into a pane's input buffer mid-turn is a message nobody may ever read.
-	queued map[core.SessionKey][]queuedMessage
 	// holdTurn, when set, overrides turnBusy: a test whose fixture always reports a
 	// running turn can end it for one case.
-	holdTurn      func() bool
-	restoreOnLoad bool
-	autoSelect    bool
-
 	// composer is the text being typed.
-	composer              *ui.Signal[string]
-	creatingTerminal      bool
-	runningCommands       map[core.SessionKey]bool
-	composerFocus         bool
-	composerOverlayHeight float32
-
 	// platform overrides runtime.GOOS for the layout's phone decisions, so a
 	// test can exercise the phone layout. Empty on a real run.
-	platform string
 	// swipe is the phone's edge drag back to the session list.
-	swipe swipeState
-
 	// sidebarWidth and listSplit are the layout's remembered sizes.
-	sidebarWidth float32
-	sidebarNav   sidebarState
 	// reorder is the drag in flight on the herdr list, if any.
-	reorder reorderState
 	// closingSession is true while a pane's close is in flight, so a second press
 	// does not send a second close.
-	closingSession bool
 	// splittingPane is true while a split is in flight, so a second press does not ask
 	// for a second cut of a pane that is about to change.
-	splittingPane       bool
-	inventory           inventoryKind
-	inventoryFilters    [inventoryCount]sidebarState
-	collapsedWorkspaces map[workspaceKey]bool
 	// collapsedRooms is the room section's own disclosure. It is not part of
 	// the sidebar's filter state: a room has nothing to filter.
-	collapsedRooms bool
 	// roomSeq is the log position the open room was read at, so a change
 	// event re-reads only when the log actually grew.
-	roomSeq    int64
-	navigation conversationTrail
-
 	// list keeps the transcript's place, by event id, and sidebarList the
 	// sidebar's. They belong to the app rather than the elements, whose local
 	// state mygo dev writes down as JSON and reads back on a restart: a
 	// ListState does not survive that, so the list came back inconsistent.
-	list             *ui.ListElement[transcriptItem, string]
-	sidebarList      *ui.ListElement[sidebarItem, string]
-	turnAtTop        int
-	turnJump         turnJumpState
-	turnGlide        turnGlide
-	transcriptScroll *ui.ScrollState
-	md               markdown.Options
-	replyMarkdown    markdown.Options // agent replies also recognize command diagnostics
-
+	// agent replies also recognize command diagnostics
 	// folded records which tool lines are open, by event id. contentMode is
 	// the optional toolbar override: -1 closes every disclosure, 1 opens every
 	// disclosure, and 0 preserves the normal per-row state.
-	folded      map[string]bool
-	contentMode int
-
 	// search state
-	searching         bool
-	query             *ui.Signal[string]
-	findMatches       []int
-	findIndex         int
-	findID            string
-	findTarget        *resultFind
-	findNotice        string
-	findOptions       findOptions
-	findPulseUntil    time.Time
-	findMarkdownCache map[string]findMarkdownCacheEntry
-
 	// settings form
-	form           settingsForm
-	sourceRetrying map[core.SourceID]bool
 	// toasts are the transient messages at the bottom.
-	toasts []toast
 	// askDrafts holds the text typed into clarify and secret cards.
-	askDrafts map[string]string
 	// askHolders are the strings the text fields edit, copied back into
 	// askDrafts after each frame.
-	askHolders    map[string]*ui.Signal[string]
-	answerForms   map[core.AskKey]*answerForm
-	answers       map[core.AskKey]*answerState
-	queueExpanded bool
-	queueDetail   *queueDetailState
-	queues        *queueOverview
 	// confirm holds a pending destructive confirmation.
-	confirm confirmState
 	// scrollPinned remembers whether the transcript was following its end.
-	following bool
-
 	// notified is the set of requests already announced, so a notification
 	// shows once rather than on every frame.
-	notified map[core.AskKey]bool
 	// noticeQueue coalesces bursts of streamed protocol events into one UI
 	// update. The transport still receives every delta; only frame invalidation
 	// is capped to the display cadence.
+	// term occupies the detail pane while open.
+	// palette is the search panel over the window.
+	// findWasOpen remembers that the find bar was on screen last frame, so the
+	// frame after it closes can give the focus back to the body. It belongs to
+	// this window: a second App in the same process must not inherit it.
+	// bodyFocus asks the transcript to take the keyboard, which is how the body
+	// gets the focus back in a session that has no editor (read-only history).
+	// bodyFocused says the transcript holds the keyboard, so it stays focusable
+	// while it does and drops out of the focus order when it lets go.
+	// tray is the menu bar icon, nil where the desktop has none.
+	// newChat is the panel that starts a session.
+	// A session can have one unanswered submit request at a time.
+	// interrupting is the set of sessions with a stop request in flight. The
+	// stop button is drawn from the runtime's working status, which does not
+	// change until the interrupt lands, so without this a second click asks the
+	// runtime to stop again — and on a real runtime that round trip is seconds,
+	// not the milliseconds the fake takes.
+	// Screen is which page the window shows.
+	// err marks a failure, which draws in the danger color and stays longer.
+	// settingsForm is the settings screen's working copy: edits apply on Save, and
+	// a failed save keeps the form so nothing typed is lost.
+	// fields
+	// 0=direct, 1=ssh, 2=relay-http
+	// testing and testMsg are the Test button's state.
+	// err is the last save failure.
+	// New builds the window's state from the settings on disk.
+	// Start connects enabled sources and detects installed local history tools.
+	// build makes the adapter for a source.
+	// Close releases the connections and the terminal.
+	// selectFirst opens a default session only while no selection has been made.
+	// showSessionList cannot hide the only unsaved copy in a short-window editor.
+	// open switches to a session and reads its transcript.
+	// A room is opened on its own path: it is not in the session list, so
+	// there is no session to select an inventory from and no transcript page
+	// to walk — its log is read whole.
+	// Never replace an unsaved in-memory draft with another session's draft.
+	// Opening is not returning. A conversation this window has not shown yet
+	// starts at its newest message, which is what a person means by "open the
+	// conversation"; one it has shown before resumes where they left it, so a
+	// long read is not thrown away by a glance at another conversation. The
+	// trail is asked before k is recorded on it, which would otherwise make
+	// every open a return.
+	// Opening a session is reading it.
+	// Show what this window already knows about the session while the read is
+	// in flight, instead of an empty pane. The read still decides what is
+	// authoritative; this only removes the blank wait in between.
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+	// openRoom switches to a group chat and reads its log.
+	//
+	// It shares everything the session path sets up that a room can have — the
+	// selection, the reading position, the transcript pane — and skips what it
+	// cannot: there is no draft, no composer, no terminal and no session row.
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+	// No composer is drawn for a room, so the transcript must not reserve the
+	// space one would have taken.
+	// load starts a cancellable snapshot read on the UI thread. Background
+	// refreshes keep the existing transcript and its ListState in place.
+	// Any read already in flight belongs to the session that was open a moment
+	// ago. It is cancelled here rather than left to finish: switching quickly
+	// used to leave one 30s request per session visited, all of them competing
+	// for the same connection.
+	// A refresh is a newer snapshot of the tail, not permission to
+	// discard pages the person already loaded above it. Merge by stable
+	// event ID so streamed text updates replace their old row while the
+	// earlier history remains available for the next upward scroll.
+	// The read has the message now, so the local copy goes: keeping it
+	// would show the person's line twice, once as theirs and once as the
+	// runtime's.
+	// Only a successful read STARTED after the preview stopped may
+	// retire it. A read in flight cannot dismiss newer output.
+	// A read is the moment this window learns whether the turn that held a
+	// queued message has ended. The release is asked for here, and every
+	// session with a queue is asked about, not only this one: a message
+	// queued in a conversation the person has since left still deserves to
+	// go out when its turn ends.
+	// loadOlderTranscript prepends older events before historyCursor without
+	// disturbing the visible reading anchor (ListState.Key keeps rows in place).
+	// Do not start a tail reload while an older page is being fetched. The
+	// older request owns the cursor and the list anchor; canceling it here
+	// used to leave transcriptOlder stuck true and made all later pages stop.
+	// mergeTranscriptSnapshot keeps the already loaded prefix and replaces the
+	// overlapping/newer suffix with the latest snapshot. Event IDs are the stable
+	// identity supplied by the adapter; text and streaming flags may change.
+	//
+	// When the snapshot says nothing new — the usual case for a refresh that lands
+	// between two messages — the existing slice is returned unchanged. Rebuilding
+	// it every refresh meant a long conversation reallocated its whole event list
+	// on a timer, which is the kind of work that shows up as a stutter rather than
+	// as a bug.
+	// sameTranscriptTail reports whether latest already appears, in order and
+	// identically, at the end of existing. It compares what the renderer reads:
+	// identity, text, and the flags that decide how a row is drawn.
+	// Ignore notices queued by a connection replaced in Settings.
+	// Subscribe callbacks run on transport goroutines; all view state changes
+	// belong to the window thread, including selection and scroll restoration.
+	// enqueueNotice keeps the protocol path lossless while coalescing UI work.
+	// A 16ms window is one display frame at 60Hz: fast streams update together,
+	// while slow streams still appear as soon as their next frame is available.
+	// Tests without a real window retain the immediate handoff semantics.
+	// A room's state changed. The client has already re-read it; what is left
+	// is to redraw, and to re-read the open room's log if it grew. Nothing is
+	// rebuilt: the list keeps its keys, so focus and scroll stay where they
+	// were.
+	// The completed frame belongs to the stream already counted.
+	// Keep cached history, never a preview from a broken connection.
+	// The status notice also carries TranscriptChanged; the single
+	// scheduled refresh below is enough and avoids a cancel/restart pair.
+	// Stream protocols can emit many deltas per frame. Schedule one
+	// bounded snapshot read instead of cancelling and restarting a read
+	// for every delta.
+	// update is the single handoff for asynchronous loading and connection notices.
+	//
+	// With a window, the toolkit marshals the callback onto the UI thread. Without
+	// one — the tester the whole view suite runs in — there is no UI thread, and
+	// running the callback on the worker goroutine meant the view was mutated from
+	// two goroutines at once. `go test -race` found 135 of those, nearly all of them
+	// the same shape: a test reading App state while a load or a send wrote it.
+	//
+	// So in that mode the callback is queued, and View drains the queue: every
+	// mutation happens on the goroutine that builds the frame, exactly as it does
+	// behind a window.
+	// drainPending runs the callbacks queued without a window, in order. It is the
+	// stand-in for the toolkit's UI-thread handoff, and it is called from View so a
+	// frame always reflects everything that arrived before it.
+	// A callback may itself call refresh, which drains again: the inner call
+	// finds nothing queued, so the guard is only here to make that explicit.
+	// localSentID names the row this window draws for a message it just sent, before
+	// the runtime reports it back. It never reaches a store or a runtime.
+	// transcriptHasUserText reports whether the read returned the message this
+	// window sent. The runtime may rewrite whitespace, so the comparison is on the
+	// words rather than the bytes.
+	// mergeEventLocked folds a live delta into the tail the transcript draws.
+	// Historical IDs and text are never consulted. Complete frames replace the
+	// tail, while consecutive message/reasoning deltas extend it within a single
+	// stream.
+	// The tail is drawn as the reply it will become, so the bound has to be the
+	// length of a reply rather than the length of an excerpt: at 1200 runes a
+	// long answer was visibly cut in the middle of the conversation until the
+	// next history refresh replaced it. It still has a bound, because a runtime
+	// that never stops streaming must not grow this without one; a reply past
+	// this size is truncated in the tail and whole in the snapshot.
+	// liveTailLimit bounds the streamed tail. It is a reply's length, not a
+	// preview's: 24k runes is far past any real answer and still a bounded buffer.
+	// localOf is what the sidebar shows about a session's local state.
+	// applyLook rebuilds the theme from the settings.
+	// applyMarkdown sets the Markdown theme and its renderers together.
+	//
+	// They are set in one place because a frame built with the theme and without the
+	// renderer silently falls back to MyGo's default code block — which is how a
+	// 25-point copy button survived a fix that had already been made in codeBlock.
+	// Tests build an App by hand, so this is a method rather than a line in
+	// applyLook that they might miss.
+	// S is the window's shortcut to the message table.
+	// setSettings saves and re-applies the look.
+	// liveToasts drops the ones that have shown long enough.
+	// session returns the open session, and whether there is one.
+	// capsOf is what the open session's connection can do.
+	//
+	// A room is read-only here whatever its connection allows: replying is
+	// groups.send, a write method with its own permissions, and this window does
+	// not send into a room. Reporting the connection's own capability would draw a
+	// composer and a set of actions that cannot act.
+	// send submits the current draft once through the selected runtime.
+	// A message sent while a turn is running waits above the composer until the turn
+	// ends. The runtime has no queue: herdr's pane takes the bytes into its input
+	// buffer, where the agent may never look, and ACP refuses. Sending anyway would
+	// be this window deciding what the runtime meant.
+	// Show the words now. The runtime reports the message back on the next read,
+	// and that can be a second later or more; a composer that only empties on the
+	// read looks like a key that did nothing. The event is marked local so the
+	// transcript can draw it as the person's own line, and it is dropped when the
+	// read returns the same text.
+	// stopTurn interrupts the running turn, once.
+	//
+	// A stop is not a queue entry: it has no "already sent, result unknown" marker,
+	// and the runtime's answer only tells us it accepted the request. What it must
+	// not do is ask twice, because the second Ctrl+C lands in whatever the pane is
+	// doing by then. So the session is marked for the duration of the call, the
+	// button is drawn from that mark as well as from the status, and the mark is
+	// cleared on the result — success or failure — so a failed stop can be retried
+	// but a pending one cannot be doubled.
+	// stopInFlight reports whether this session already has a stop request running,
+	// so the view can say "stopping" instead of offering the action again.
+	// sortedSessions is the merged list in the order the sidebar shows.
+	// asksOf is the open session's pending requests.
+	// anyAsk reports whether anything anywhere is waiting, for the window title.
+	// sortStable is a helper the settings list uses.
+	// askField is the pointer a text field edits: the drafts live in a map, whose
+	// entries cannot be addressed, so the field writes through a small holder that
+	// puts the value back where the view reads it.
+	// syncAskDrafts copies the edited holders back into the drafts map.
+	// SetWindow gives the app its window. It is separate from New because the
+	// window's content is the app's view, which needs the app first.
+	// refresh asks the window for a frame. It is safe before the window exists and
+	// after it closed, which is what lets the view run in a test with no window.
+	// saveReading remembers where the person is in the open transcript, and
+	// whether they were following its end.
+	//
+	// It is what makes leaving a session and coming back land where they were
+	// reading, rather than at the bottom of a long conversation they had scrolled
+	// up from. The row is remembered by its event id, so events arriving above it
+	// do not move it.
+	// following is the answer, not "following and the list says it is at its
+	// end". The list's answer is a measurement of the last layout, and a wheel
+	// that has just landed has not been laid out yet: asking both stored "at the
+	// bottom" as "at this row", and coming back pinned that row to the top of the
+	// viewport — a jump of most of a screen for a person who had scrolled to the
+	// end and expected to stay there. following is kept in step with the real
+	// position by syncTranscriptFollowState, which is the whole reason it exists.
+	// No row to return to: the end is the position, and it is the end of
+	// whatever the conversation says when it is opened again.
+	// restoreReading puts the transcript back where it was left.
+	// FollowEnd resumes naturally if the person later scrolls to the end.
+	// saveDraft keeps what is typed for the open session, per source.
+	// persistDraft keeps the editor authoritative on a failed save. Callers that
+	// replace its target must stop rather than discard the only copy of the text.
+	// restoreDraft brings back what was typed for the session being opened, which
+	// is what makes closing the window mid-reply harmless.
+	// releaseQueues sends whatever has been waiting for a turn that has ended.
+	//
+	// It runs after a read rather than on a timer: the read is what says a turn ended, and
+	// a timer would either be too slow to feel like sending or too fast to be one read.
+	// transcriptSnapshot is what this window last read for one session: the events
+	// and the cursor that would fetch the page above them. It is a reading cache,
+	// not a second source of truth — the next read replaces it.
+	// transcriptCacheLimit bounds how many sessions keep a reading snapshot.
+	// The reading cache shares the current snapshot. Changes to the transcript
+	// replace its event slice so the cached snapshot can be reused on return.
+	// Drop the first entry we find. Any eviction policy would do: the point
+	// is only that the map has a ceiling.
+	// rowFor is the sidebar row for one session, using the same grouping and
+	// labelling the sidebar itself draws. Tests locate a row by its accessible
+	// label, so they ask for the row rather than rebuilding the label by hand —
+	// which is how the label gained a status suffix without a gate noticing.
+	// initSignals makes every view state signal the app has not made yet. The
+	// window's view runs once, so what it shows lives in signals; handlers write
+	// them, and only the properties that read them update.
+	()
+	drainingPending            bool
+	stop                       context.CancelFunc
+	theme                      *ui.Theme
+	rev                        *ui.Signal[uint64]
+	pal                        Palette
+	settings                   *store.File
+	local                      *store.Local
+	requestReveal              *core.Ask
+	requestPanel               *requestPanel
+	titlePanel                 *localTitlePanel
+	shortcutPanel              *shortcutHelp
+	localRecovery              bool
+	localRecoveryNotice        string
+	drafts                     *draftPanel
+	client                     *client.Client
+	relaySrv                   *relay.Server
+	relayErr                   error
+	discovery                  discoveryState
+	historyInstalled           map[core.SourceKind]bool
+	historyResume              historyResumeState
+	settingsSection            settingsSection
+	settingsSources            bool
+	settingsPage               settingsPage
+	screen                     *ui.Signal[Screen]
+	selected                   *ui.Signal[core.SessionKey]
+	hasSel                     *ui.Signal[bool]
+	transcript                 *ui.Signal[[]core.Event]
+	turnSource                 *ui.Signal[[]core.Event]
+	turns                      *ui.Signal[[]conversationTurn]
+	transcriptCache            map[core.SessionKey]transcriptSnapshot
+	transcriptMore             *ui.Signal[bool]
+	transcriptOlder            *ui.Signal[bool]
+	transcriptHistoryFull      *ui.Signal[bool]
+	historyCursor              *ui.Signal[string]
+	loading                    *ui.Signal[bool]
+	loadErr                    *ui.Signal[error]
+	loadCancel                 context.CancelFunc
+	loadSeq                    uint64
+	preview                    *ui.Signal[*core.Event]
+	previewVersion             uint64
+	previewDone                *ui.Signal[bool]
+	sent                       map[core.SessionKey]*core.Event
+	queued                     map[core.SessionKey][]queuedMessage
+	holdTurn                   func() bool
+	restoreOnLoad              bool
+	autoSelect                 bool
+	composer                   *ui.Signal[string]
+	creatingTerminal           bool
+	runningCommands            map[core.SessionKey]bool
+	composerFocus              bool
+	composerOverlayHeight      float32
+	platform                   string
+	swipe                      swipeState
+	sidebarWidth               float32
+	sidebarNav                 sidebarState
+	reorder                    reorderState
+	closingSession             bool
+	splittingPane              bool
+	inventory                  inventoryKind
+	inventoryFilters           [inventoryCount]sidebarState
+	collapsedWorkspaces        map[workspaceKey]bool
+	collapsedRooms             bool
+	roomSeq                    int64
+	navigation                 conversationTrail
+	list                       *ui.ListElement[transcriptItem, string]
+	sidebarList                *ui.ListElement[sidebarItem, string]
+	turnAtTop                  int
+	turnJump                   turnJumpState
+	turnGlide                  turnGlide
+	transcriptScroll           *ui.ScrollState
+	md                         markdown.Options
+	replyMarkdown              markdown.Options
+	folded                     map[string]bool
+	contentMode                int
+	searching                  bool
+	query                      *ui.Signal[string]
+	findMatches                []int
+	findIndex                  int
+	findID                     string
+	findTarget                 *resultFind
+	findNotice                 string
+	findOptions                findOptions
+	findPulseUntil             time.Time
+	findMarkdownCache          map[string]findMarkdownCacheEntry
+	form                       settingsForm
+	sourceRetrying             map[core.SourceID]bool
+	toasts                     []toast
+	askDrafts                  map[string]string
+	askHolders                 map[string]*ui.Signal[string]
+	answerForms                map[core.AskKey]*answerForm
+	answers                    map[core.AskKey]*answerState
+	queueExpanded              bool
+	queueDetail                *queueDetailState
+	queues                     *queueOverview
+	confirm                    confirmState
+	following                  *ui.Signal[bool]
+	notified                   map[core.AskKey]bool
 	noticeMu                   sync.Mutex
 	noticeQueue                []core.Notice
 	noticeFlushScheduled       bool
 	transcriptRefreshScheduled bool
 	transcriptRefreshPending   bool
 	unreadLive                 map[core.SessionKey]bool
-	// term occupies the detail pane while open.
-	terminalInputs map[terminalIdentity]*terminalInputDraft
-	term           *termPane
-	termOpen       bool
-	// palette is the search panel over the window.
-	palette paletteState
-	// findWasOpen remembers that the find bar was on screen last frame, so the
-	// frame after it closes can give the focus back to the body. It belongs to
-	// this window: a second App in the same process must not inherit it.
-	findWasOpen bool
-	// bodyFocus asks the transcript to take the keyboard, which is how the body
-	// gets the focus back in a session that has no editor (read-only history).
-	bodyFocus bool
-	// bodyFocused says the transcript holds the keyboard, so it stays focusable
-	// while it does and drops out of the focus order when it lets go.
-	bodyFocused bool
-	// tray is the menu bar icon, nil where the desktop has none.
-	tray *mygo.Tray
-	// newChat is the panel that starts a session.
-	newChat newChatState
-	// A session can have one unanswered submit request at a time.
-	draining map[core.SessionKey]bool
-	// interrupting is the set of sessions with a stop request in flight. The
-	// stop button is drawn from the runtime's working status, which does not
-	// change until the interrupt lands, so without this a second click asks the
-	// runtime to stop again — and on a real runtime that round trip is seconds,
-	// not the milliseconds the fake takes.
-	interrupting map[core.SessionKey]bool
-
-	mu sync.Mutex
+	terminalInputs             map[terminalIdentity]*terminalInputDraft
+	term                       *termPane
+	termOpen                   bool
+	palette                    paletteState
+	findWasOpen                bool
+	bodyFocus                  bool
+	bodyFocused                bool
+	tray                       *mygo.Tray
+	newChat                    newChatState
+	draining                   map[core.SessionKey]bool
+	interrupting               map[core.SessionKey]bool
+	mu                         sync.Mutex
 }
-
-// Screen is which page the window shows.
 type Screen int
 
 const (
@@ -254,10 +463,8 @@ const (
 type toast struct {
 	text string
 	at   time.Time
-	// err marks a failure, which draws in the danger color and stays longer.
-	err bool
+	err  bool
 }
-
 type confirmState struct {
 	action string
 	open   bool
@@ -265,16 +472,12 @@ type confirmState struct {
 	body   string
 	onYes  func()
 }
-
-// settingsForm is the settings screen's working copy: edits apply on Save, and
-// a failed save keeps the form so nothing typed is lost.
 type settingsForm struct {
-	editing *core.Source
-	// fields
+	editing       *core.Source
 	name          *ui.Signal[string]
 	kind          *ui.Signal[int]
 	addr          *ui.Signal[string]
-	transport     *ui.Signal[int] // 0=direct, 1=ssh, 2=relay-http
+	transport     *ui.Signal[int]
 	sshHost       *ui.Signal[string]
 	sshUser       *ui.Signal[string]
 	sshPort       *ui.Signal[string]
@@ -282,35 +485,18 @@ type settingsForm struct {
 	token         *ui.Signal[string]
 	user          *ui.Signal[string]
 	pass          *ui.Signal[string]
-	// testing and testMsg are the Test button's state.
-	testing    bool
-	testCancel context.CancelFunc
-	testSeq    uint64
-	testMsg    string
-	testErr    bool
-	// err is the last save failure.
-	err error
+	testing       bool
+	testCancel    context.CancelFunc
+	testSeq       uint64
+	testMsg       string
+	testErr       bool
+	err           error
 }
 
-// New builds the window's state from the settings on disk.
 func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &App{
-		win:          win,
-		ctx:          ctx,
-		stop:         cancel,
-		settings:     settings,
-		local:        local,
-		client:       client.New(),
-		folded:       map[string]bool{},
-		unreadLive:   map[core.SessionKey]bool{},
-		askDrafts:    map[string]string{},
-		query:        ui.NewSignal(""),
-		following:    true,
-		transcriptScroll: ui.NewScrollState(),
-		composer:     ui.NewSignal(""),
-		sidebarWidth: SidebarWidth,
-	}
+	a := &App{win: win, ctx: ctx, stop: cancel, settings: settings, local: local, client: client.New(), folded: map[string]bool{}, unreadLive: map[core.SessionKey]bool{}, askDrafts: map[string]string{}, query: ui.NewSignal(""), composer: ui.NewSignal(""), sidebarWidth: SidebarWidth}
+	a.initSignals()
 	a.restoreSidebarPreferences()
 	if win != nil {
 		a.applyLook()
@@ -318,8 +504,6 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 	a.subscribeClient()
 	return a
 }
-
-// Start connects enabled sources and detects installed local history tools.
 func (a *App) Start() {
 	a.autoSelect = true
 	s := a.settings.Get()
@@ -329,7 +513,6 @@ func (a *App) Start() {
 	a.syncRelay()
 	a.discoverLocal()
 }
-
 func (a *App) syncRelay() {
 	if a.relaySrv != nil {
 		_ = a.relaySrv.Close()
@@ -371,19 +554,13 @@ func (a *App) syncRelay() {
 			}
 		}
 	}
-	srv := relay.NewServer(relay.Config{
-		ListenAddr: listen,
-		Token:      tok,
-		Targets:    targets,
-	})
+	srv := relay.NewServer(relay.Config{ListenAddr: listen, Token: tok, Targets: targets})
 	if err := srv.Start(a.ctx); err != nil {
 		a.relayErr = err
 		return
 	}
 	a.relaySrv = srv
 }
-
-// build makes the adapter for a source.
 func (a *App) build(src core.Source) (adapter.Adapter, error) {
 	switch src.Kind {
 	case core.KindHermes:
@@ -414,9 +591,7 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 	case core.KindHerdrTUI:
 		cfg := herdrtui.Config{Socket: src.Addr, SourceID: src.ID}
 		if src.Transport == "ssh" && src.SSHHost != "" {
-			sshCfg := relay.SSHConfig{
-				Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr,
-			}
+			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr}
 			if sshCfg.RemoteAddr == "" {
 				sshCfg.RemoteAddr = src.Addr
 			}
@@ -443,9 +618,7 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 	case core.KindHerdrCore:
 		cfg := herdrcore.Config{Socket: src.Addr, SourceID: src.ID}
 		if src.Transport == "ssh" && src.SSHHost != "" {
-			sshCfg := relay.SSHConfig{
-				Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr,
-			}
+			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr}
 			if sshCfg.RemoteAddr == "" {
 				sshCfg.RemoteAddr = src.Addr
 			}
@@ -470,7 +643,6 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 	}
 	return nil, &adapter.Unsupported{What: string(src.Kind)}
 }
-
 func (a *App) secret(id core.SourceID, field string) string {
 	b, err := mygo.Secrets.Get(string(id) + "/" + field)
 	if err != nil {
@@ -478,8 +650,6 @@ func (a *App) secret(id core.SourceID, field string) string {
 	}
 	return string(b)
 }
-
-// Close releases the connections and the terminal.
 func (a *App) Close() {
 	a.stopDiscovery()
 	if a.relaySrv != nil {
@@ -502,14 +672,12 @@ func (a *App) Close() {
 		a.term.term.Close()
 	}
 }
-
-// selectFirst opens a default session only while no selection has been made.
 func (a *App) selectFirst() bool {
 	sessions := a.client.Sessions()
 	if len(sessions) == 0 {
 		return false
 	}
-	if a.hasSel {
+	if a.hasSel.Get() {
 		return true
 	}
 	for _, item := range a.sidebarItems() {
@@ -520,8 +688,6 @@ func (a *App) selectFirst() bool {
 	}
 	return false
 }
-
-// showSessionList cannot hide the only unsaved copy in a short-window editor.
 func (a *App) showSessionList() {
 	if a.blockQueueEditNavigation() {
 		return
@@ -534,11 +700,9 @@ func (a *App) showSessionList() {
 		a.closeTerminal()
 	}
 	a.saveReading()
-	a.hasSel = false
+	a.hasSel.Set(false)
 	a.refresh()
 }
-
-// open switches to a session and reads its transcript.
 func (a *App) open(k core.SessionKey) {
 	if a.blockQueueEditNavigation() {
 		return
@@ -549,7 +713,7 @@ func (a *App) open(k core.SessionKey) {
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
-	if a.hasSel && a.selected == k {
+	if a.hasSel.Get() && a.selected.Get() == k {
 		if session, ok := a.session(); ok {
 			a.selectSessionInventory(session)
 			if session.TerminalOnly {
@@ -558,14 +722,10 @@ func (a *App) open(k core.SessionKey) {
 		}
 		return
 	}
-	// A room is opened on its own path: it is not in the session list, so
-	// there is no session to select an inventory from and no transcript page
-	// to walk — its log is read whole.
 	if _, isRoom := core.RoomIDOf(k); isRoom {
 		a.openRoom(k)
 		return
 	}
-	// Never replace an unsaved in-memory draft with another session's draft.
 	if !a.persistDraft() {
 		a.toastErr(S("composer.switchBlocked"))
 		return
@@ -574,48 +734,42 @@ func (a *App) open(k core.SessionKey) {
 		a.closeTerminal()
 	}
 	a.saveReading()
-	// Opening is not returning. A conversation this window has not shown yet
-	// starts at its newest message, which is what a person means by "open the
-	// conversation"; one it has shown before resumes where they left it, so a
-	// long read is not thrown away by a glance at another conversation. The
-	// trail is asked before k is recorded on it, which would otherwise make
-	// every open a return.
 	returning := a.navigation.visited(k)
 	if len(a.navigation.keys) == 0 {
-		a.navigation.record(a.selected)
+		a.navigation.record(a.selected.Get())
 	}
 	a.navigation.record(k)
-	a.selected = k
-	a.hasSel = true
+	a.selected.Set(k)
+	a.hasSel.Set(true)
 	if session, ok := a.session(); ok {
 		a.selectSessionInventory(session)
 	}
 	a.autoSelect = false
-	// Opening a session is reading it.
 	a.clearUnread(k)
 	a.restoreDraft(k)
-	// Show what this window already knows about the session while the read is
-	// in flight, instead of an empty pane. The read still decides what is
-	// authoritative; this only removes the blank wait in between.
-	a.transcript = nil
-	a.transcriptMore, a.transcriptOlder, a.transcriptHistoryFull, a.historyCursor = false, false, false, ""
+	a.transcript.Set(nil)
+	a.transcriptMore.Set(false)
+	a.transcriptOlder.Set(false)
+	a.transcriptHistoryFull.Set(false)
+	a.historyCursor.Set("")
 	if cached, ok := a.transcriptCache[k]; ok {
-		a.transcript = cached.events
-		a.transcriptMore, a.historyCursor = cached.more, cached.cursor
+		a.transcript.Set(cached.events)
+		a.transcriptMore.Set(cached.more)
+		a.historyCursor.Set(cached.cursor)
 	}
 	a.clearPreview()
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	a.list = nil
-	a.turnAtTop, a.turnJump = 0, turnJumpState{}
-	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-	a.turnGlide, a.transcriptScroll = turnGlide{}, ui.NewScrollState()
-	a.following = true
+	a.turnAtTop = 0
+	a.turnJump = turnJumpState{}
+	a.turnGlide = turnGlide{}
+	a.transcriptScroll = ui.NewScrollState()
+	a.following.Set(true)
 	a.closeFind()
 	a.contentMode = 0
 	a.queueExpanded = false
 	a.queueDetail = nil
-	a.loading = true
-	a.loadErr = nil
+	a.loading.Set(true)
+	a.loadErr.Set(nil)
 	a.restoreOnLoad = returning
 	if a.terminalOnly() {
 		if a.loadCancel != nil {
@@ -623,7 +777,8 @@ func (a *App) open(k core.SessionKey) {
 			a.loadCancel = nil
 		}
 		a.loadSeq++
-		a.loading, a.restoreOnLoad = false, false
+		a.loading.Set(false)
+		a.restoreOnLoad = false
 		a.openTerminal()
 	} else {
 		a.load(k)
@@ -635,12 +790,6 @@ func (a *App) open(k core.SessionKey) {
 	}
 	a.refresh()
 }
-
-// openRoom switches to a group chat and reads its log.
-//
-// It shares everything the session path sets up that a room can have — the
-// selection, the reading position, the transcript pane — and skips what it
-// cannot: there is no draft, no composer, no terminal and no session row.
 func (a *App) openRoom(k core.SessionKey) {
 	room, ok := a.client.Room(k)
 	if !ok {
@@ -657,108 +806,93 @@ func (a *App) openRoom(k core.SessionKey) {
 	}
 	a.saveReading()
 	if len(a.navigation.keys) == 0 {
-		a.navigation.record(a.selected)
+		a.navigation.record(a.selected.Get())
 	}
 	a.navigation.record(k)
-	a.selected = k
-	a.hasSel = true
+	a.selected.Set(k)
+	a.hasSel.Set(true)
 	a.autoSelect = false
 	if conn, ok := a.client.Conn(room.Source); ok {
 		a.inventory = inventoryOf(conn.Source.Kind)
 	}
-	a.transcript = nil
-	a.transcriptMore, a.transcriptOlder, a.transcriptHistoryFull, a.historyCursor = false, false, false, ""
+	a.transcript.Set(nil)
+	a.transcriptMore.Set(false)
+	a.transcriptOlder.Set(false)
+	a.transcriptHistoryFull.Set(false)
+	a.historyCursor.Set("")
 	if cached, ok := a.transcriptCache[k]; ok {
-		a.transcript = cached.events
+		a.transcript.Set(cached.events)
 	}
 	a.clearPreview()
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	a.list = nil
-	a.turnAtTop, a.turnJump = 0, turnJumpState{}
-	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-	a.turnGlide, a.transcriptScroll = turnGlide{}, ui.NewScrollState()
-	a.following = true
+	a.turnAtTop = 0
+	a.turnJump = turnJumpState{}
+	a.turnGlide = turnGlide{}
+	a.transcriptScroll = ui.NewScrollState()
+	a.following.Set(true)
 	a.closeFind()
 	a.contentMode = 0
 	a.queueExpanded = false
 	a.queueDetail = nil
-	a.loading = true
-	a.loadErr = nil
+	a.loading.Set(true)
+	a.loadErr.Set(nil)
 	a.restoreOnLoad = true
-	// No composer is drawn for a room, so the transcript must not reserve the
-	// space one would have taken.
 	a.composerOverlayHeight = 0
 	a.roomSeq = room.LatestSeq
 	a.loadRoom(k)
 	a.refresh()
 }
-
-// load starts a cancellable snapshot read on the UI thread. Background
-// refreshes keep the existing transcript and its ListState in place.
 func (a *App) load(k core.SessionKey) {
-	if !a.hasSel || a.selected != k {
+	if !a.hasSel.Get() || a.selected.Get() != k {
 		return
 	}
-	// Any read already in flight belongs to the session that was open a moment
-	// ago. It is cancelled here rather than left to finish: switching quickly
-	// used to leave one 30s request per session visited, all of them competing
-	// for the same connection.
 	if a.loadCancel != nil {
 		a.loadCancel()
 		a.loadCancel = nil
 	}
 	a.loadSeq++
 	seq, cl := a.loadSeq, a.client
-	previewVersion, previewDone := a.previewVersion, a.previewDone
+	previewVersion, previewDone := a.previewVersion, a.previewDone.Get()
 	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
 	a.loadCancel = cancel
 	go func() {
 		defer cancel()
 		page, err := cl.TranscriptPage(ctx, k, "", 200)
 		a.update(func() {
-			if a.client != cl || a.selected != k || !a.hasSel || a.loadSeq != seq {
+			if a.client != cl || a.selected.Get() != k || !a.hasSel.Get() || a.loadSeq != seq {
 				return
 			}
 			a.loadCancel = nil
-			a.loading = false
+			a.loading.Set(false)
 			if err != nil {
-				a.loadErr = err
+				a.loadErr.Set(err)
 				if a.findTarget != nil {
 					a.findTarget = nil
 					a.findNotice = "search.historyFailed"
 				}
 				return
 			}
-			a.loadErr = nil
+			a.loadErr.Set(nil)
 			if a.findNotice == "search.historyFailed" {
 				a.findNotice = ""
 			}
-			// A refresh is a newer snapshot of the tail, not permission to
-			// discard pages the person already loaded above it. Merge by stable
-			// event ID so streamed text updates replace their old row while the
-			// earlier history remains available for the next upward scroll.
-			loadedOlder := a.transcriptHistoryFull
+			loadedOlder := a.transcriptHistoryFull.Get()
 			if loadedOlder {
-				a.transcript = mergeTranscriptSnapshot(a.transcript, page.Events)
+				a.transcript.Set(mergeTranscriptSnapshot(a.transcript.Get(), page.Events))
 			} else {
-				if len(a.transcript) != len(page.Events) || !sameTranscriptTail(a.transcript, page.Events) {
-					a.transcript = append([]core.Event(nil), page.Events...)
+				if len(a.transcript.Get()) != len(page.Events) || !sameTranscriptTail(a.transcript.Get(), page.Events) {
+					a.transcript.Set(append([]core.Event(nil), page.Events...))
 				}
-				a.transcriptMore = page.HasMore && page.Cursor != ""
-				a.historyCursor = page.Cursor
+				a.transcriptMore.Set(page.HasMore && page.Cursor != "")
+				a.historyCursor.Set(page.Cursor)
 			}
-			a.transcriptOlder = false
-			// The read has the message now, so the local copy goes: keeping it
-			// would show the person's line twice, once as theirs and once as the
-			// runtime's.
+			a.transcriptOlder.Set(false)
 			if sent := a.sent[k]; sent != nil && transcriptHasUserText(page.Events, sent.Text) {
 				delete(a.sent, k)
 			}
 			a.rememberTranscript(k)
 			a.reindexFind()
-			// Only a successful read STARTED after the preview stopped may
-			// retire it. A read in flight cannot dismiss newer output.
-			if previewDone && a.previewDone && previewVersion == a.previewVersion {
+			if previewDone && a.previewDone.Get() && previewVersion == a.previewVersion {
 				a.clearPreview()
 			}
 			if a.restoreOnLoad {
@@ -770,47 +904,39 @@ func (a *App) load(k core.SessionKey) {
 				a.transcriptRefreshPending = false
 				a.scheduleTranscriptRefresh()
 			}
-			// A read is the moment this window learns whether the turn that held a
-			// queued message has ended. The release is asked for here, and every
-			// session with a queue is asked about, not only this one: a message
-			// queued in a conversation the person has since left still deserves to
-			// go out when its turn ends.
 			a.releaseQueues()
 		})
 	}()
 }
-
-// loadOlderTranscript prepends older events before historyCursor without
-// disturbing the visible reading anchor (ListState.Key keeps rows in place).
 func (a *App) loadOlderTranscript() {
-	if !a.hasSel || !a.transcriptMore || a.transcriptOlder || a.loading || a.historyCursor == "" {
+	if !a.hasSel.Get() || !a.transcriptMore.Get() || a.transcriptOlder.Get() || a.loading.Get() || a.historyCursor.Get() == "" {
 		return
 	}
-	k, seq, cl, cursor := a.selected, a.loadSeq, a.client, a.historyCursor
-	a.transcriptOlder = true
+	k, seq, cl, cursor := a.selected.Get(), a.loadSeq, a.client, a.historyCursor.Get()
+	a.transcriptOlder.Set(true)
 	a.refresh()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
 		defer cancel()
 		page, err := cl.TranscriptPage(ctx, k, cursor, 200)
 		a.update(func() {
-			if a.client != cl || a.selected != k || !a.hasSel || a.loadSeq != seq {
-				if a.selected == k && a.hasSel {
-					a.transcriptOlder = false
+			if a.client != cl || a.selected.Get() != k || !a.hasSel.Get() || a.loadSeq != seq {
+				if a.selected.Get() == k && a.hasSel.Get() {
+					a.transcriptOlder.Set(false)
 				}
 				return
 			}
-			a.transcriptOlder = false
+			a.transcriptOlder.Set(false)
 			if err != nil {
-				a.loadErr = err
+				a.loadErr.Set(err)
 				a.refresh()
 				return
 			}
-			a.loadErr = nil
+			a.loadErr.Set(nil)
 			if len(page.Events) > 0 {
 				a.list.HoldPlace()
-				seen := make(map[string]bool, len(a.transcript))
-				for _, ev := range a.transcript {
+				seen := make(map[string]bool, len(a.transcript.Get()))
+				for _, ev := range a.transcript.Get() {
 					seen[ev.ID] = true
 				}
 				var prepend []core.Event
@@ -820,18 +946,18 @@ func (a *App) loadOlderTranscript() {
 					}
 				}
 				if len(page.Events) > 0 {
-					a.transcriptHistoryFull = true
+					a.transcriptHistoryFull.Set(true)
 				}
-				a.transcript = append(prepend, a.transcript...)
+				a.transcript.Set(append(prepend, a.transcript.Get()...))
 				a.reindexFind()
 			}
 			nextCursor := page.Cursor
 			if len(page.Events) == 0 || nextCursor == "" || nextCursor == cursor {
-				a.transcriptMore = false
+				a.transcriptMore.Set(false)
 			} else {
-				a.transcriptMore = page.HasMore
+				a.transcriptMore.Set(page.HasMore)
 			}
-			a.historyCursor = nextCursor
+			a.historyCursor.Set(nextCursor)
 			pending := a.transcriptRefreshPending
 			a.transcriptRefreshPending = false
 			a.refresh()
@@ -841,30 +967,16 @@ func (a *App) loadOlderTranscript() {
 		})
 	}()
 }
-
 func (a *App) refreshTranscript() {
-	if !a.hasSel || a.terminalOnly() {
+	if !a.hasSel.Get() || a.terminalOnly() {
 		return
 	}
-	// Do not start a tail reload while an older page is being fetched. The
-	// older request owns the cursor and the list anchor; canceling it here
-	// used to leave transcriptOlder stuck true and made all later pages stop.
-	if a.loadCancel != nil || a.transcriptOlder {
+	if a.loadCancel != nil || a.transcriptOlder.Get() {
 		a.transcriptRefreshPending = true
 		return
 	}
-	a.load(a.selected)
+	a.load(a.selected.Get())
 }
-
-// mergeTranscriptSnapshot keeps the already loaded prefix and replaces the
-// overlapping/newer suffix with the latest snapshot. Event IDs are the stable
-// identity supplied by the adapter; text and streaming flags may change.
-//
-// When the snapshot says nothing new — the usual case for a refresh that lands
-// between two messages — the existing slice is returned unchanged. Rebuilding
-// it every refresh meant a long conversation reallocated its whole event list
-// on a timer, which is the kind of work that shows up as a stutter rather than
-// as a bug.
 func mergeTranscriptSnapshot(existing, latest []core.Event) []core.Event {
 	if len(existing) == 0 {
 		return append([]core.Event(nil), latest...)
@@ -890,10 +1002,6 @@ func mergeTranscriptSnapshot(existing, latest []core.Event) []core.Event {
 	out = append(out, latest...)
 	return out
 }
-
-// sameTranscriptTail reports whether latest already appears, in order and
-// identically, at the end of existing. It compares what the renderer reads:
-// identity, text, and the flags that decide how a row is drawn.
 func sameTranscriptTail(existing, latest []core.Event) bool {
 	if len(latest) > len(existing) {
 		return false
@@ -906,20 +1014,11 @@ func sameTranscriptTail(existing, latest []core.Event) bool {
 	}
 	return true
 }
-
 func sameEvent(a, b core.Event) bool {
-	return a.ID == b.ID && a.Text == b.Text && a.Kind == b.Kind &&
-		a.Role == b.Role && a.Tool == b.Tool && a.Title == b.Title &&
-		a.ToolCallID == b.ToolCallID && a.Output == b.Output && a.ToolStatus == b.ToolStatus &&
-		a.ChildID == b.ChildID && a.Model == b.Model && a.Provider == b.Provider &&
-		a.Streaming == b.Streaming && a.Truncated == b.Truncated &&
-		a.At.Equal(b.At) &&
-		(a.Tokens == b.Tokens || a.Tokens != nil && b.Tokens != nil && *a.Tokens == *b.Tokens) &&
-		(len(a.Questions) == 0 && len(b.Questions) == 0 || reflect.DeepEqual(a.Questions, b.Questions))
+	return a.ID == b.ID && a.Text == b.Text && a.Kind == b.Kind && a.Role == b.Role && a.Tool == b.Tool && a.Title == b.Title && a.ToolCallID == b.ToolCallID && a.Output == b.Output && a.ToolStatus == b.ToolStatus && a.ChildID == b.ChildID && a.Model == b.Model && a.Provider == b.Provider && a.Streaming == b.Streaming && a.Truncated == b.Truncated && a.At.Equal(b.At) && (a.Tokens == b.Tokens || a.Tokens != nil && b.Tokens != nil && *a.Tokens == *b.Tokens) && (len(a.Questions) == 0 && len(b.Questions) == 0 || reflect.DeepEqual(a.Questions, b.Questions))
 }
-
 func (a *App) scheduleTranscriptRefresh() {
-	if !a.hasSel || a.terminalOnly() {
+	if !a.hasSel.Get() || a.terminalOnly() {
 		return
 	}
 	if a.win == nil {
@@ -937,8 +1036,6 @@ func (a *App) scheduleTranscriptRefresh() {
 		})
 	})
 }
-
-// Ignore notices queued by a connection replaced in Settings.
 func (a *App) subscribeClient() {
 	cl := a.client
 	cl.Subscribe(func(n core.Notice) {
@@ -947,20 +1044,14 @@ func (a *App) subscribeClient() {
 		}
 	})
 }
-
-// Subscribe callbacks run on transport goroutines; all view state changes
-// belong to the window thread, including selection and scroll restoration.
 func (a *App) onNotice(n core.Notice) {
 	a.enqueueNotice(n)
 }
-
-// enqueueNotice keeps the protocol path lossless while coalescing UI work.
-// A 16ms window is one display frame at 60Hz: fast streams update together,
-// while slow streams still appear as soon as their next frame is available.
-// Tests without a real window retain the immediate handoff semantics.
 func (a *App) enqueueNotice(n core.Notice) {
 	if a.win == nil {
-		a.update(func() { a.applyNotice(n) })
+		a.update(func() {
+			a.applyNotice(n)
+		})
 		return
 	}
 	a.noticeMu.Lock()
@@ -972,10 +1063,11 @@ func (a *App) enqueueNotice(n core.Notice) {
 	a.noticeFlushScheduled = true
 	a.noticeMu.Unlock()
 	time.AfterFunc(16*time.Millisecond, func() {
-		a.update(func() { a.flushNotices() })
+		a.update(func() {
+			a.flushNotices()
+		})
 	})
 }
-
 func coalesceStreamNotices(in []core.Notice) []core.Notice {
 	if len(in) < 2 {
 		return in
@@ -984,8 +1076,7 @@ func coalesceStreamNotices(in []core.Notice) []core.Notice {
 	for _, n := range in {
 		if n.Event != nil && n.Event.Streaming && n.Event.Text != "" && len(out) > 0 {
 			last := &out[len(out)-1]
-			if last.Source == n.Source && last.Session == n.Session && last.Status == "" &&
-				last.Event != nil && last.Event.Streaming && last.Event.Kind == n.Event.Kind && last.Event.Role == n.Event.Role {
+			if last.Source == n.Source && last.Session == n.Session && last.Status == "" && last.Event != nil && last.Event.Streaming && last.Event.Kind == n.Event.Kind && last.Event.Role == n.Event.Role {
 				last.Event.Text += n.Event.Text
 				last.Event.ID = n.Event.ID
 				continue
@@ -1001,7 +1092,6 @@ func coalesceStreamNotices(in []core.Notice) []core.Notice {
 	}
 	return out
 }
-
 func (a *App) flushNotices() {
 	a.noticeMu.Lock()
 	q := a.noticeQueue
@@ -1012,18 +1102,13 @@ func (a *App) flushNotices() {
 		a.applyNotice(n)
 	}
 }
-
 func (a *App) applyNotice(n core.Notice) {
-	// A room's state changed. The client has already re-read it; what is left
-	// is to redraw, and to re-read the open room's log if it grew. Nothing is
-	// rebuilt: the list keeps its keys, so focus and scroll stay where they
-	// were.
 	if n.RoomsChanged {
-		if a.hasSel {
-			if _, isRoom := core.RoomIDOf(a.selected); isRoom {
-				if room, ok := a.client.Room(a.selected); ok && room.LatestSeq > a.roomSeq {
+		if a.hasSel.Get() {
+			if _, isRoom := core.RoomIDOf(a.selected.Get()); isRoom {
+				if room, ok := a.client.Room(a.selected.Get()); ok && room.LatestSeq > a.roomSeq {
 					a.roomSeq = room.LatestSeq
-					a.loadRoom(a.selected)
+					a.loadRoom(a.selected.Get())
 				}
 			}
 		}
@@ -1031,7 +1116,7 @@ func (a *App) applyNotice(n core.Notice) {
 		return
 	}
 	a.observeAnswerForms(n)
-	if a.autoSelect && !a.hasSel {
+	if a.autoSelect && !a.hasSel.Get() {
 		if !a.selectFirst() {
 			if sessions := a.client.Sessions(); len(sessions) > 0 {
 				a.setInventory(a.sessionInventoryKind(sessions[0]))
@@ -1039,10 +1124,10 @@ func (a *App) applyNotice(n core.Notice) {
 			}
 		}
 	}
-	if a.hasSel && n.Source == a.selected.Source && n.Session == a.selected.ID && n.Event == nil && n.Status == core.StatusWorking {
+	if a.hasSel.Get() && n.Source == a.selected.Get().Source && n.Session == a.selected.Get().ID && n.Event == nil && n.Status == core.StatusWorking {
 		a.clearPreview()
 	}
-	if n.Event != nil && a.hasSel && n.Source == a.selected.Source && n.Session == a.selected.ID {
+	if n.Event != nil && a.hasSel.Get() && n.Source == a.selected.Get().Source && n.Session == a.selected.Get().ID {
 		a.mergeEventLocked(*n.Event)
 	} else if n.Event != nil && n.Session != "" {
 		if n.Event.Kind == core.EventMessage || n.Event.Kind == core.EventTool {
@@ -1056,7 +1141,6 @@ func (a *App) applyNotice(n core.Notice) {
 					a.unreadLive[key] = true
 				}
 			} else if a.unreadLive[key] {
-				// The completed frame belongs to the stream already counted.
 				delete(a.unreadLive, key)
 			} else {
 				a.markUnread(key)
@@ -1066,21 +1150,20 @@ func (a *App) applyNotice(n core.Notice) {
 	if n.Status == core.StatusDone || n.Status == core.StatusIdle {
 		delete(a.unreadLive, core.SessionKey{Source: n.Source, ID: n.Session})
 	}
-	if a.hasSel && n.Source == a.selected.Source {
-		if n.Message != "" && n.Session == a.selected.ID {
+	if a.hasSel.Get() && n.Source == a.selected.Get().Source {
+		if n.Message != "" && n.Session == a.selected.Get().ID {
 			a.toast(n.Message)
 		}
 		if n.Err != "" {
-			// Keep cached history, never a preview from a broken connection.
 			a.clearPreview()
 			if a.loadCancel != nil {
 				a.loadCancel()
 				a.loadCancel = nil
 			}
 			a.loadSeq++
-			a.loading = false
-			a.transcriptOlder = false
-			a.loadErr = errors.New(n.Err)
+			a.loading.Set(false)
+			a.transcriptOlder.Set(false)
+			a.loadErr.Set(errors.New(n.Err))
 		}
 		if n.Session == "" && n.Err == "" {
 			if a.originalTerminalVisible() {
@@ -1090,15 +1173,10 @@ func (a *App) applyNotice(n core.Notice) {
 			}
 			a.refreshTranscript()
 		}
-		if n.Session == a.selected.ID && (n.Status == core.StatusDone || n.Status == core.StatusIdle) {
+		if n.Session == a.selected.Get().ID && (n.Status == core.StatusDone || n.Status == core.StatusIdle) {
 			a.finishStream()
-			// The status notice also carries TranscriptChanged; the single
-			// scheduled refresh below is enough and avoids a cancel/restart pair.
 		}
-		if n.Session == a.selected.ID && n.TranscriptChanged {
-			// Stream protocols can emit many deltas per frame. Schedule one
-			// bounded snapshot read instead of cancelling and restarting a read
-			// for every delta.
+		if n.Session == a.selected.Get().ID && n.TranscriptChanged {
 			a.scheduleTranscriptRefresh()
 		}
 	}
@@ -1107,37 +1185,24 @@ func (a *App) applyNotice(n core.Notice) {
 	}
 	a.setBadge()
 }
-
 func (a *App) finishStream() {
-	if a.preview != nil {
-		a.preview.Streaming = false
-		a.previewDone = true
+	if a.preview.Get() != nil {
+		a.preview.Get().Streaming = false
+		a.previewDone.Set(true)
 		a.previewVersion++
 	}
 }
-
 func (a *App) clearPreview() {
-	a.preview = nil
-	a.previewDone = false
+	a.preview.Set(nil)
+	a.previewDone.Set(false)
 	a.previewVersion++
 }
-
-// update is the single handoff for asynchronous loading and connection notices.
-//
-// With a window, the toolkit marshals the callback onto the UI thread. Without
-// one — the tester the whole view suite runs in — there is no UI thread, and
-// running the callback on the worker goroutine meant the view was mutated from
-// two goroutines at once. `go test -race` found 135 of those, nearly all of them
-// the same shape: a test reading App state while a load or a send wrote it.
-//
-// So in that mode the callback is queued, and View drains the queue: every
-// mutation happens on the goroutine that builds the frame, exactly as it does
-// behind a window.
 func (a *App) update(fn func()) {
 	if a.win != nil {
 		a.win.Update(func() {
 			if a.ctx.Err() == nil {
 				fn()
+				a.bump()
 			}
 		})
 		return
@@ -1146,18 +1211,14 @@ func (a *App) update(fn func()) {
 	a.pending = append(a.pending, fn)
 	a.pendingMu.Unlock()
 }
-
-// drainPending runs the callbacks queued without a window, in order. It is the
-// stand-in for the toolkit's UI-thread handoff, and it is called from View so a
-// frame always reflects everything that arrived before it.
 func (a *App) drainPending() {
-	// A callback may itself call refresh, which drains again: the inner call
-	// finds nothing queued, so the guard is only here to make that explicit.
 	if a.drainingPending {
 		return
 	}
 	a.drainingPending = true
-	defer func() { a.drainingPending = false }()
+	defer func() {
+		a.drainingPending = false
+	}()
 	for {
 		a.pendingMu.Lock()
 		q := a.pending
@@ -1175,13 +1236,8 @@ func (a *App) drainPending() {
 	}
 }
 
-// localSentID names the row this window draws for a message it just sent, before
-// the runtime reports it back. It never reaches a store or a runtime.
 const localSentID = "local-sent"
 
-// transcriptHasUserText reports whether the read returned the message this
-// window sent. The runtime may rewrite whitespace, so the comparison is on the
-// words rather than the bytes.
 func transcriptHasUserText(events []core.Event, text string) bool {
 	want := strings.Join(strings.Fields(text), " ")
 	for i := len(events) - 1; i >= 0 && i >= len(events)-12; i-- {
@@ -1195,43 +1251,25 @@ func transcriptHasUserText(events []core.Event, text string) bool {
 	}
 	return false
 }
-
-// mergeEventLocked folds a live delta into the tail the transcript draws.
-// Historical IDs and text are never consulted. Complete frames replace the
-// tail, while consecutive message/reasoning deltas extend it within a single
-// stream.
 func (a *App) mergeEventLocked(e core.Event) {
-	if prev := a.preview; prev != nil && !a.previewDone && prev.Streaming && e.Streaming &&
-		prev.Kind == e.Kind && prev.Role == e.Role &&
-		(e.Kind == core.EventMessage || e.Kind == core.EventThinking) {
+	if prev := a.preview.Get(); prev != nil && !a.previewDone.Get() && prev.Streaming && e.Streaming && prev.Kind == e.Kind && prev.Role == e.Role && (e.Kind == core.EventMessage || e.Kind == core.EventThinking) {
 		e.Text = prev.Text + e.Text
 	}
-	// The tail is drawn as the reply it will become, so the bound has to be the
-	// length of a reply rather than the length of an excerpt: at 1200 runes a
-	// long answer was visibly cut in the middle of the conversation until the
-	// next history refresh replaced it. It still has a bound, because a runtime
-	// that never stops streaming must not grow this without one; a reply past
-	// this size is truncated in the tail and whole in the snapshot.
 	text := []rune(e.Text)
 	if len(text) > liveTailLimit {
 		e.Text = "…" + string(text[len(text)-liveTailLimit:])
 	}
-	a.preview = &e
-	a.previewDone = !e.Streaming
+	a.preview.Set(&e)
+	a.previewDone.Set(!e.Streaming)
 	a.previewVersion++
 }
 
-// liveTailLimit bounds the streamed tail. It is a reply's length, not a
-// preview's: 24k runes is far past any real answer and still a bounded buffer.
 const liveTailLimit = 24000
 
-// localOf is what the sidebar shows about a session's local state.
 func (a *App) localOf(k core.SessionKey) view.LocalState {
 	st := a.local.Get(k)
 	return view.LocalState{Title: st.Title, Pinned: st.Pinned, Draft: st.Draft, Queued: len(st.Queue), Failed: st.Failed != "" || (st.QueueSending && !a.draining[k]), Unread: st.Unread}
 }
-
-// applyLook rebuilds the theme from the settings.
 func (a *App) applyLook() {
 	s := a.settings.Get()
 	dark := true
@@ -1257,14 +1295,6 @@ func (a *App) applyLook() {
 		i18n.Set(i18n.EN)
 	}
 }
-
-// applyMarkdown sets the Markdown theme and its renderers together.
-//
-// They are set in one place because a frame built with the theme and without the
-// renderer silently falls back to MyGo's default code block — which is how a
-// 25-point copy button survived a fix that had already been made in codeBlock.
-// Tests build an App by hand, so this is a method rather than a line in
-// applyLook that they might miss.
 func (a *App) applyMarkdown() {
 	a.md.Theme = a.markdownTheme()
 	a.md.CodeBlock = a.codeBlock
@@ -1280,11 +1310,9 @@ func (a *App) applyMarkdown() {
 		a.codeBlock(b)
 	}
 }
-
-// S is the window's shortcut to the message table.
-func S(key string) string { return i18n.S(key) }
-
-// setSettings saves and re-applies the look.
+func S(key string) string {
+	return i18n.S(key)
+}
 func (a *App) setSettings(fn func(*store.Settings)) {
 	if err := a.settings.Update(fn); err != nil {
 		a.toastErr(err.Error())
@@ -1294,18 +1322,14 @@ func (a *App) setSettings(fn func(*store.Settings)) {
 	a.applyLook()
 	a.refresh()
 }
-
 func (a *App) toast(text string) {
 	a.toasts = append(a.toasts, toast{text: text, at: time.Now()})
 	a.refresh()
 }
-
 func (a *App) toastErr(text string) {
 	a.toasts = append(a.toasts, toast{text: text, at: time.Now(), err: true})
 	a.refresh()
 }
-
-// liveToasts drops the ones that have shown long enough.
 func (a *App) liveToasts() []toast {
 	now := time.Now()
 	kept := a.toasts[:0]
@@ -1321,21 +1345,12 @@ func (a *App) liveToasts() []toast {
 	a.toasts = kept
 	return kept
 }
-
-// session returns the open session, and whether there is one.
 func (a *App) session() (core.Session, bool) {
-	if !a.hasSel {
+	if !a.hasSel.Get() {
 		return core.Session{}, false
 	}
-	return a.client.Session(a.selected)
+	return a.client.Session(a.selected.Get())
 }
-
-// capsOf is what the open session's connection can do.
-//
-// A room is read-only here whatever its connection allows: replying is
-// groups.send, a write method with its own permissions, and this window does
-// not send into a room. Reporting the connection's own capability would draw a
-// composer and a set of actions that cannot act.
 func (a *App) capsOf(k core.SessionKey) core.Cap {
 	if _, isRoom := core.RoomIDOf(k); isRoom {
 		return 0
@@ -1348,20 +1363,16 @@ func (a *App) capsOf(k core.SessionKey) core.Cap {
 	}
 	return 0
 }
-
 func (a *App) connected(k core.SessionKey) bool {
 	conn, ok := a.client.Conn(k.Source)
 	return ok && conn.State == client.StateConnected
 }
-
-// send submits the current draft once through the selected runtime.
 func (a *App) send() {
 	text := a.composer.Get()
-	if a.termOpen || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
-		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
+	if a.termOpen || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel.Get() || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.palette.open || a.newChat.open || a.confirm.open || a.screen.Get() != ScreenChat {
 		return
 	}
-	k := a.selected
+	k := a.selected.Get()
 	if a.local.Err() != nil {
 		a.openLocalRecovery()
 		return
@@ -1382,10 +1393,6 @@ func (a *App) send() {
 		a.toastErr(S(hint))
 		return
 	}
-	// A message sent while a turn is running waits above the composer until the turn
-	// ends. The runtime has no queue: herdr's pane takes the bytes into its input
-	// buffer, where the agent may never look, and ACP refuses. Sending anyway would
-	// be this window deciding what the runtime meant.
 	if a.turnBusy(k) {
 		a.enqueue(k, text)
 		return
@@ -1401,18 +1408,10 @@ func (a *App) send() {
 		a.draining = make(map[core.SessionKey]bool)
 	}
 	a.draining[k] = true
-	// Show the words now. The runtime reports the message back on the next read,
-	// and that can be a second later or more; a composer that only empties on the
-	// read looks like a key that did nothing. The event is marked local so the
-	// transcript can draw it as the person's own line, and it is dropped when the
-	// read returns the same text.
 	if a.sent == nil {
 		a.sent = make(map[core.SessionKey]*core.Event)
 	}
-	a.sent[k] = &core.Event{
-		ID: localSentID, Kind: core.EventMessage, Role: core.RoleUser,
-		Text: text, At: time.Now(), Streaming: true,
-	}
+	a.sent[k] = &core.Event{ID: localSentID, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: time.Now(), Streaming: true}
 	cl := a.client
 	a.refresh()
 	go func() {
@@ -1427,7 +1426,7 @@ func (a *App) send() {
 				a.refresh()
 				return
 			}
-			selected := a.hasSel && a.selected == k
+			selected := a.hasSel.Get() && a.selected.Get() == k
 			clearDraft := false
 			saveErr := a.local.Update(k, func(s *store.SessionLocal) {
 				s.LastSent = text
@@ -1450,7 +1449,6 @@ func (a *App) send() {
 		})
 	}()
 }
-
 func (a *App) promptBlocked(k core.SessionKey) string {
 	s, ok := a.client.Session(k)
 	if !ok {
@@ -1464,21 +1462,11 @@ func (a *App) promptBlocked(k core.SessionKey) string {
 	}
 	return ""
 }
-
-// stopTurn interrupts the running turn, once.
-//
-// A stop is not a queue entry: it has no "already sent, result unknown" marker,
-// and the runtime's answer only tells us it accepted the request. What it must
-// not do is ask twice, because the second Ctrl+C lands in whatever the pane is
-// doing by then. So the session is marked for the duration of the call, the
-// button is drawn from that mark as well as from the status, and the mark is
-// cleared on the result — success or failure — so a failed stop can be retried
-// but a pending one cannot be doubled.
 func (a *App) stopTurn() {
 	if a.requestPanel != nil {
 		return
 	}
-	k, cl := a.selected, a.client
+	k, cl := a.selected.Get(), a.client
 	if !a.connected(k) {
 		a.toastErr(S("conn.offline"))
 		return
@@ -1511,12 +1499,9 @@ func (a *App) stopTurn() {
 		})
 	}()
 }
-
-// stopInFlight reports whether this session already has a stop request running,
-// so the view can say "stopping" instead of offering the action again.
-func (a *App) stopInFlight(k core.SessionKey) bool { return a.interrupting[k] }
-
-// sortedSessions is the merged list in the order the sidebar shows.
+func (a *App) stopInFlight(k core.SessionKey) bool {
+	return a.interrupting[k]
+}
 func (a *App) groups() []view.Group {
 	sessions := a.client.Sessions()
 	for i := range sessions {
@@ -1526,28 +1511,20 @@ func (a *App) groups() []view.Group {
 	}
 	return view.Sidebar(sessions, a.localOf)
 }
-
-// asksOf is the open session's pending requests.
 func (a *App) asksOf(k core.SessionKey) []core.Ask {
 	return a.client.AsksFor(k)
 }
-
-// anyAsk reports whether anything anywhere is waiting, for the window title.
 func (a *App) anyAsk() int {
 	n := len(a.client.Asks())
 	return n
 }
-
-// sortStable is a helper the settings list uses.
 func sortSources(srcs []core.Source) []core.Source {
 	out := append([]core.Source(nil), srcs...)
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Name < out[j].Name
+	})
 	return out
 }
-
-// askField is the pointer a text field edits: the drafts live in a map, whose
-// entries cannot be addressed, so the field writes through a small holder that
-// puts the value back where the view reads it.
 func (a *App) askField(key string) *ui.Signal[string] {
 	if a.askHolders == nil {
 		a.askHolders = map[string]*ui.Signal[string]{}
@@ -1559,8 +1536,6 @@ func (a *App) askField(key string) *ui.Signal[string] {
 	}
 	return h
 }
-
-// syncAskDrafts copies the edited holders back into the drafts map.
 func (a *App) syncAskDrafts() {
 	for k, h := range a.askHolders {
 		if h != nil {
@@ -1568,43 +1543,24 @@ func (a *App) syncAskDrafts() {
 		}
 	}
 }
-
-// SetWindow gives the app its window. It is separate from New because the
-// window's content is the app's view, which needs the app first.
 func (a *App) SetWindow(win *mygo.Window) {
 	a.win = win
 	a.applyLook()
 }
-
-// refresh asks the window for a frame. It is safe before the window exists and
-// after it closed, which is what lets the view run in a test with no window.
-// saveReading remembers where the person is in the open transcript, and
-// whether they were following its end.
-//
-// It is what makes leaving a session and coming back land where they were
-// reading, rather than at the bottom of a long conversation they had scrolled
-// up from. The row is remembered by its event id, so events arriving above it
-// do not move it.
 func (a *App) saveReading() {
-	if !a.hasSel || len(a.transcript) == 0 {
+	if !a.hasSel.Get() || len(a.transcript.Get()) == 0 {
 		return
 	}
-	first, _ := a.list.Visible()
-	first = max(0, min(first, len(a.transcript)-1))
-	id := a.transcript[first].ID
-	// following is the answer, not "following and the list says it is at its
-	// end". The list's answer is a measurement of the last layout, and a wheel
-	// that has just landed has not been laid out yet: asking both stored "at the
-	// bottom" as "at this row", and coming back pinned that row to the top of the
-	// viewport — a jump of most of a screen for a person who had scrolled to the
-	// end and expected to stay there. following is kept in step with the real
-	// position by syncTranscriptFollowState, which is the whole reason it exists.
-	atEnd := a.following
-	k := a.selected
+	first := 0
+	if a.list != nil {
+		first, _ = a.list.Visible()
+	}
+	first = max(0, min(first, len(a.transcript.Get())-1))
+	id := a.transcript.Get()[first].ID
+	atEnd := a.following.Get()
+	k := a.selected.Get()
 	a.local.Update(k, func(s *store.SessionLocal) {
 		if atEnd {
-			// No row to return to: the end is the position, and it is the end of
-			// whatever the conversation says when it is opened again.
 			s.ScrollID = ""
 		} else {
 			s.ScrollID = id
@@ -1612,35 +1568,31 @@ func (a *App) saveReading() {
 		s.Follow = atEnd
 	})
 }
-
-// restoreReading puts the transcript back where it was left.
 func (a *App) restoreReading(k core.SessionKey) {
 	st := a.local.Get(k)
-	a.following = st.Follow || st.ScrollID == ""
+	a.following.Set(st.Follow || st.ScrollID == "")
 	if st.Follow || st.ScrollID == "" {
 		return
 	}
-	for i := range a.transcript {
-		if a.transcript[i].ID == st.ScrollID {
-			a.list.ScrollTo(i, style.Start)
-			// FollowEnd resumes naturally if the person later scrolls to the end.
-			a.following = true
+	for i := range a.transcript.Get() {
+		if a.transcript.Get()[i].ID == st.ScrollID {
+			if a.list != nil {
+				a.list.ScrollTo(i, style.Start)
+			}
+			a.following.Set(true)
 			return
 		}
 	}
-	a.following = true
+	a.following.Set(true)
 }
-
-// saveDraft keeps what is typed for the open session, per source.
-func (a *App) saveDraft() { a.persistDraft() }
-
-// persistDraft keeps the editor authoritative on a failed save. Callers that
-// replace its target must stop rather than discard the only copy of the text.
+func (a *App) saveDraft() {
+	a.persistDraft()
+}
 func (a *App) persistDraft() bool {
-	if a.selected.ID == "" {
+	if a.selected.Get().ID == "" {
 		return true
 	}
-	k, text := a.selected, a.composer.Get()
+	k, text := a.selected.Get(), a.composer.Get()
 	if a.local.Get(k).Draft == text {
 		return true
 	}
@@ -1652,69 +1604,53 @@ func (a *App) persistDraft() bool {
 	}
 	return true
 }
-
-// restoreDraft brings back what was typed for the session being opened, which
-// is what makes closing the window mid-reply harmless.
 func (a *App) restoreDraft(k core.SessionKey) {
 	a.composer.Set(a.local.Get(k).Draft)
 }
-
-// releaseQueues sends whatever has been waiting for a turn that has ended.
-//
-// It runs after a read rather than on a timer: the read is what says a turn ended, and
-// a timer would either be too slow to feel like sending or too fast to be one read.
 func (a *App) releaseQueues() {
 	for k := range a.queued {
 		a.releaseQueue(k)
 	}
 }
-
 func (a *App) refresh() {
+	a.bump()
 	if a.win != nil {
-		a.win.Update(func() {})
+		a.win.Update(func() {
+		})
 	}
 }
 
-// transcriptSnapshot is what this window last read for one session: the events
-// and the cursor that would fetch the page above them. It is a reading cache,
-// not a second source of truth — the next read replaces it.
+// bump marks the view stale: the regions bound to rev build again before the
+// next frame. Writes to signals that a property reads repaint without it.
+func (a *App) bump() {
+	if a.rev != nil {
+		a.rev.Set(a.rev.Peek() + 1)
+	}
+}
+
 type transcriptSnapshot struct {
 	events []core.Event
 	more   bool
 	cursor string
 }
 
-// transcriptCacheLimit bounds how many sessions keep a reading snapshot.
 const transcriptCacheLimit = 8
 
-// The reading cache shares the current snapshot. Changes to the transcript
-// replace its event slice so the cached snapshot can be reused on return.
 func (a *App) rememberTranscript(k core.SessionKey) {
-	if len(a.transcript) == 0 {
+	if len(a.transcript.Get()) == 0 {
 		return
 	}
 	if a.transcriptCache == nil {
 		a.transcriptCache = map[core.SessionKey]transcriptSnapshot{}
 	}
 	if _, exists := a.transcriptCache[k]; !exists && len(a.transcriptCache) >= transcriptCacheLimit {
-		// Drop the first entry we find. Any eviction policy would do: the point
-		// is only that the map has a ceiling.
 		for old := range a.transcriptCache {
 			delete(a.transcriptCache, old)
 			break
 		}
 	}
-	a.transcriptCache[k] = transcriptSnapshot{
-		events: a.transcript,
-		more:   a.transcriptMore,
-		cursor: a.historyCursor,
-	}
+	a.transcriptCache[k] = transcriptSnapshot{events: a.transcript.Get(), more: a.transcriptMore.Get(), cursor: a.historyCursor.Get()}
 }
-
-// rowFor is the sidebar row for one session, using the same grouping and
-// labelling the sidebar itself draws. Tests locate a row by its accessible
-// label, so they ask for the row rather than rebuilding the label by hand —
-// which is how the label gained a status suffix without a gate noticing.
 func (a *App) rowFor(k core.SessionKey) (view.Row, bool) {
 	for _, g := range a.groups() {
 		for _, r := range g.Rows {
@@ -1724,4 +1660,107 @@ func (a *App) rowFor(k core.SessionKey) (view.Row, bool) {
 		}
 	}
 	return view.Row{}, false
+}
+func (a *App) initSignals() {
+	if a.screen == nil {
+		a.screen = ui.NewSignal(ScreenChat)
+	}
+	if a.selected == nil {
+		a.selected = ui.NewSignal(core.SessionKey{})
+	}
+	if a.hasSel == nil {
+		a.hasSel = ui.NewSignal(false)
+	}
+	if a.transcript == nil {
+		a.transcript = ui.NewSignalFunc([]core.Event(nil), nil)
+	}
+	if a.turnSource == nil {
+		a.turnSource = ui.NewSignalFunc([]core.Event(nil), nil)
+	}
+	if a.turns == nil {
+		a.turns = ui.NewSignalFunc([]conversationTurn(nil), nil)
+	}
+	if a.transcriptMore == nil {
+		a.transcriptMore = ui.NewSignal(false)
+	}
+	if a.transcriptOlder == nil {
+		a.transcriptOlder = ui.NewSignal(false)
+	}
+	if a.transcriptHistoryFull == nil {
+		a.transcriptHistoryFull = ui.NewSignal(false)
+	}
+	if a.historyCursor == nil {
+		a.historyCursor = ui.NewSignal("")
+	}
+	if a.loading == nil {
+		a.loading = ui.NewSignal(false)
+	}
+	if a.loadErr == nil {
+		a.loadErr = ui.NewSignalFunc(error(nil), nil)
+	}
+	if a.preview == nil {
+		a.preview = ui.NewSignalFunc((*core.Event)(nil), nil)
+	}
+	if a.previewDone == nil {
+		a.previewDone = ui.NewSignal(false)
+	}
+	if a.following == nil {
+		a.following = ui.NewSignal(true)
+	}
+	if a.composer == nil {
+		a.composer = ui.NewSignal("")
+	}
+	if a.query == nil {
+		a.query = ui.NewSignal("")
+	}
+	if a.transcriptScroll == nil {
+		a.transcriptScroll = ui.NewScrollState()
+	}
+	if a.findOptions.scope == nil {
+		a.findOptions = newFindOptions()
+	}
+	if a.palette.query == nil {
+		a.palette.query = ui.NewSignal("")
+	}
+	if a.palette.source == nil {
+		a.palette.source = ui.NewSignal(core.SourceID(""))
+	}
+	if a.palette.metadataOnly == nil {
+		a.palette.metadataOnly = ui.NewSignal(false)
+	}
+	if a.newChat.text == nil {
+		a.newChat.text = ui.NewSignal("")
+	}
+	if a.newChat.cwd == nil {
+		a.newChat.cwd = ui.NewSignal("")
+	}
+	if a.sidebarNav.source == nil {
+		a.sidebarNav.source = ui.NewSignal(core.SourceID(""))
+	}
+	if a.sidebarNav.drafts == nil {
+		a.sidebarNav.drafts = ui.NewSignal(false)
+	}
+	if a.sidebarNav.pinned == nil {
+		a.sidebarNav.pinned = ui.NewSignal(false)
+	}
+	if a.sidebarNav.panel == nil {
+		a.sidebarNav.panel = ui.NewSignal(false)
+	}
+	if a.form.pass == nil {
+		a.form = newSettingsForm()
+	}
+	if a.rev == nil {
+		a.rev = ui.NewSignal(uint64(0))
+	}
+}
+
+// newSidebarState is a sidebar state with its signals made.
+func newSidebarState() sidebarState {
+	n := sidebarState{
+		source: ui.NewSignal(core.SourceID("")),
+		drafts: ui.NewSignal(false),
+		pinned: ui.NewSignal(false),
+		panel:  ui.NewSignal(false),
+	}
+	return n
 }
