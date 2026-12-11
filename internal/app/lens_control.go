@@ -1,93 +1,97 @@
 package app
 
 import (
-	"math"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// lensControl is the one way this window draws a row of choices that are not the header's.
+// lensControl is the shared control used by facets, settings and quick settings.
 //
-// The header's segmented control is a capsule of glass with a fill inside it: there the
-// material is what tells a person the thing is a control at all. Everywhere else — a panel,
-// a dialog, a popover — the surface is already glass, so a second pane of it says nothing
-// except that the window likes glass. Those get a flat trough, and the chosen option carries
-// the only piece of material on the control: a lens.
+// Its resting state is deliberately simple: the selected option owns a solid highlight. When
+// the value changes that highlight disappears, and one clear lens travels from the old option to
+// the new one. The lens grows while it travels and gives the labels beneath it the glass effect;
+// after it arrives it contracts and hands the highlight back to the selected option.
 //
-// The lens travels. Changing the choice slides it on a spring rather than blinking it from
-// one place to the next, so the eye follows the thing that moved instead of re-finding the
-// new one. That is the whole effect — a still lens is only a rounded rectangle — so it is
-// the part this control does not simplify away.
-//
-// It is also a slider: pressing and dragging across the track picks the option under the
-// pointer as it goes, which is how a person expects a row of choices to behave once it has
-// something that visibly moves. A control that only answers clicks makes its own motion look
-// decorative.
-//
-// There is one implementation, so a facet in the filter panel, a preference in settings and
-// a row in the quick-settings popover all behave the same — including the case that made
-// this a component: a facet whose options are split across more than one line used to draw
-// a lens per line, and a lens on a line with no choice in it had nothing to animate from.
+// This is the same state model as liquidglass's GlassLens. The glass is a travelling overlay,
+// not a permanently visible capsule painted inside every segment.
 
-// lensOption is one choice of a lens control.
 type lensOption struct {
-	// key identifies the option's element, so its focus and hover survive a redraw.
-	key string
-	// label is what the option says.
-	label string
-	// glyph, when set, is drawn instead of the label.
-	glyph string
-	// tooltip is the whole story of the option, for a glyph that cannot say it.
+	key     string
+	label   string
+	glyph   string
 	tooltip string
 }
 
-// lensRow is one line of a lens control: the options that share a trough.
 type lensRow struct {
-	// key identifies the trough itself, which is what carries the lens's animation. It has
-	// to be stable across redraws or the lens has nothing to travel from.
-	key string
-	// options are the choices on this line.
-	options []lensOption
-	// selected is which of them is chosen, or -1 when the choice is on another line.
-	selected int
-	// focusSelected puts the keyboard on the chosen option rather than on the row: a panel
-	// whose first key press should land on the current value rather than on its first choice.
+	key           string
+	options       []lensOption
+	selected      int
 	focusSelected bool
 }
 
-// lensControl is a whole lens control: one trough per row, one lens on the chosen option.
-//
-// A row whose selected is -1 gets no lens. That is not a degenerate case to paper over: a
-// facet can hold more choices than fit on one line, and a lens drawn on a line that holds
-// none of them would be a lens over nothing — which is exactly what made the location facet
-// flash instead of slide, since every row was drawing one.
+// lensMotion is kept on the track so a rebuilt row keeps its animation identity. from is the
+// position at which the current flight began; target is the selected option the flight will land
+// on. The pointer is intentionally local to each row: facets can have more than one line.
+type lensMotion struct {
+	target   int
+	from     float32
+	inFlight bool
+	settling bool
+}
+
+type lensDrag struct {
+	active bool
+}
+
+const (
+	// These are the proportions used by the reference GlassLens: a lens grows beyond its
+	// option while travelling, then returns to the option's resting size.
+	lensTravelWidth  = float32(.12)
+	lensTravelHeight = float32(.35)
+)
+
+var (
+	lensOpen = ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}
+	lensLand = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}
+)
+
+// lensControl builds one trough per row. A row whose selected value is -1 has no highlight;
+// this matters for facets whose options wrap onto multiple lines.
 func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option int)) (focused bool) {
 	for i := range rows {
 		row := rows[i]
-		// SegmentedBase gives the row its arrows and its radio semantics; the look is this
-		// window's, and the lens is drawn on the track rather than in a segment.
 		selected := max(row.selected, 0)
 		parts := ui.SegmentedBase(c.Key(row.key), &selected, len(row.options))
 		track := parts.Track.Gap(Space4).Padding(Space4).Radius(RadiusPill).
 			Background(a.pal.lensTrough())
+
+		moving := false
 		if row.selected >= 0 {
-			a.lensOn(c, track, row.key, row.selected, len(row.options))
+			moving = a.lensOn(c, track, row.key, row.selected, len(row.options))
 		}
-		// Dragging picks as the pointer crosses: the options are buttons, so a press that
-		// moves is still a press on one of them, and what a person means by dragging across
-		// a row of choices is "this one now".
-		// A press is reported every frame it is held, and a click lands once at the end of
-		// one; both mean the same thing here, so the pick is taken from whichever arrives and
-		// only once for the row.
+
 		var picked = -1
+		var ended bool
+		segments := make([]ui.Element, len(row.options))
+		drag := ui.Local(track, "lens-drag", func() lensDrag { return lensDrag{} })
 		track.Children(func() {
 			for j, option := range row.options {
 				chosen := j == row.selected
-				seg := ui.ButtonBase(c).Key(row.key+"/"+option.key).
-					Label(option.label).Role(ui.RoleRadio).Checked(chosen).
-					Grow(1).Basis(0).MinHeight(a.actionSize()).Radius(RadiusPill).Padding(0, Space4)
+				seg := parts.Segment(j).Label(option.label).
+					Grow(1).Basis(0).MinHeight(a.actionSize()).Radius(RadiusPill).
+					Padding(0, Space4).Background(ui.Transparent)
+				segments[j] = seg
+				dx, dy, held := seg.Dragged()
+				if held && (dx != 0 || dy != 0) {
+					drag.active = true
+				}
+				if _, _, done := seg.DragEnded(); done {
+					ended = true
+				}
+
 				ink := a.pal.Text2
-				if chosen {
+				if chosen && !moving {
 					ink = a.pal.Text
 				} else if seg.Hovered() || seg.Pressed() {
 					ink = a.pal.Text
@@ -110,119 +114,179 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 						return
 					}
 					text := ui.Text(c, option.label).FontSize(FontLabel).TextColor(ink).MaxLines(1)
-					if chosen {
+					if chosen && !moving {
 						text.Bold()
 					}
 				})
+
+				// A quick click changes the value at once, while the shared lens animates from
+				// this segment. Dragged presses report the segment currently under the pointer.
 				if (seg.Pressed() || seg.Clicked()) && !chosen {
 					picked = j
 				}
 			}
 		})
-		// A press that began on the chosen option still has to be able to drag away from it,
-		// so the pick is taken from whichever option the pointer is on rather than from a
-		// click alone. One call per frame: a press held over an option reports itself every
-		// frame, and the choice it asks for is already set after the first.
+		// SegmentedBase owns the radio state and updates selected for clicks and
+		// arrow keys. Read that canonical value once after its children are built;
+		// relying only on each segment's Clicked signal misses a click when the
+		// panel is rebuilt by the first selection change.
+		if row.selected >= 0 && selected != row.selected {
+			picked = selected
+		}
+		if drag.active {
+			// The pressed segment remains the input handler after the pointer leaves it.
+			// The track tracks that pointer and maps its window coordinate back to the
+			// sibling currently under it.
+			px, _, _ := track.PointerPosition()
+			worldX := track.Bounds().X + px
+			for k, other := range segments {
+				b := other.Bounds()
+				if worldX >= b.X && worldX <= b.X+b.W {
+					picked = k
+					break
+				}
+			}
+		}
 		if picked >= 0 && picked != row.selected {
 			onPick(i, picked)
+		}
+		if ended {
+			drag.active = false
 		}
 	}
 	return focused
 }
 
-// lensOn draws the choice on a row.
+// lensOn paints the two states of the selected option:
 //
-// Still, it is a plain fill — the same flat capsule the header's segmented control uses.
-// That is what a chosen thing looks like when nothing is happening.
+//   - Draw: the solid resting highlight below the labels;
+//   - DrawOver: the clear travelling lens above the labels, so its material can bend what it
+//     passes, as the reference implementation's canvas does.
 //
-// While it changes, it is not: it lifts off the trough, turns to glass, swells past the
-// bounds it sits in, travels, and settles back into a fill at its new place. The lift is
-// what makes it read as a thing rather than a highlight being moved, and the swell is what
-// makes the flight visible at all in a control only a few points tall — a capsule that
-// stayed inside the trough would have nothing to show for the distance it crossed.
-//
-// The curve is one bell: sin(πt) rises from nothing, peaks halfway and comes back. So the
-// same value drives the lift, the swell and the opacity, and they cannot drift apart: the
-// capsule is at its most glassy, most transparent and most oversized exactly when it is
-// furthest from both ends, which is exactly when it is in the air.
-func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count int) {
-	position := float32(index)
-	if c.Preferences().ReduceMotion {
-		position = track.Jump("lens-"+key, position)
-	} else {
-		position = track.AnimateTo("lens-"+key, position, ui.Snappy)
-	}
-	// How far the capsule is from the option it belongs on: 0 when it is there, 1 when it is
-	// a whole option away. That distance is the whole flight — no separate animation to keep
-	// in step with the position, and no way for the two to disagree about when it lands.
-	offset := position - float32(index)
-	if offset < 0 {
-		offset = -offset
-	}
-	// The bell: rises to 1 halfway between two options and falls back to 0 on arrival, so
-	// the capsule is at its most lifted, most transparent and most oversized exactly when it
-	// is furthest from both ends.
-	lift := float32(math.Sin(math.Pi * math.Min(1, float64(offset))))
-	if c.Preferences().ReduceMotion {
-		lift = 0
-	}
-	track.Draw(func(p *ui.Painter, r ui.Rect) {
-		inset, gap := Space4, Space4
-		width := max(0, (r.W-2*inset-gap*float32(count-1))/float32(count))
-		left := r.X + inset + position*(width+gap)
-		height := max(0, r.H-2*inset)
-		if lift < .02 {
-			// At rest: the flat fill a chosen thing is.
-			p.Fill(ui.Rect{X: left, Y: r.Y + inset, W: width, H: height},
-				a.pal.lensChosen(), height/2)
-			return
-		}
-		// In the air: it swells past the trough and rises clear of it, so the flight is
-		// visible in a control only a few points tall.
-		swell := height * .30 * lift
-		box := ui.Rect{
-			X: left - swell,
-			Y: r.Y + inset - swell - lift*Space8,
-			W: width + 2*swell,
-			H: height + 2*swell,
-		}
-		radius := box.H / 2
-		// Glass while it flies, with the fill fading back in as it lands.
-		glass := a.pal.lensGlass()
-		glass.tint = glass.tint.Alpha(.40 + .60*(1-lift))
-		glass.PaintMaterial(p, box, [4]float32{radius, radius, radius, radius})
-		p.Fill(box, a.pal.lensChosen().Alpha(1-lift), radius)
+// The lens is centered on the option it is passing. Its width and height swell while moving;
+// it does not follow the earlier, incorrect model of a capsule thrown upward on a sine curve.
+func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count int) bool {
+	motion := ui.Local(track, "lens-motion", func() lensMotion {
+		return lensMotion{target: index}
 	})
-}
+	positionKey := "lens-position-" + key
+	glassKey := "lens-glass-" + key
 
-// lensChosen is the fill of a chosen option at rest.
-//
-// The same solid capsule the header's segmented control uses: a choice is a fill, and the
-// glass is what happens while it moves rather than what it is.
-func (p Palette) lensChosen() ui.Color {
-	if p.isLight() {
-		return ui.RGBA(255, 255, 255, .92)
+	if c.Preferences().ReduceMotion {
+		position := track.Jump(positionKey, float32(index))
+		motion.target = index
+		motion.from = position
+		motion.inFlight = false
+		motion.settling = false
+		track.Draw(func(p *ui.Painter, r ui.Rect) {
+			a.paintLensHighlight(p, r, position, count)
+		})
+		return false
 	}
-	return ui.RGBA(255, 255, 255, .16)
+
+	changed := motion.target != index
+	position := track.AnimateTo(positionKey, float32(index), ui.Snappy)
+	if changed {
+		// Retarget from the position currently under the lens. This is important when a
+		// person changes the value again before the first flight has landed.
+		motion.from = position
+		motion.target = index
+		motion.inFlight = true
+		motion.settling = false
+		track.Jump(glassKey, 0)
+	}
+
+	glassAmount := float32(0)
+	if motion.inFlight {
+		if motion.settling {
+			glassAmount = track.AnimateTo(glassKey, 0, lensLand)
+			if track.Arrived(glassKey) || glassAmount <= .01 {
+				motion.inFlight = false
+				motion.settling = false
+				glassAmount = 0
+			}
+		} else {
+			glassAmount = track.AnimateTo(glassKey, 1, lensOpen)
+			if track.Arrived(positionKey) || track.Settled(positionKey) {
+				// Keep the glass fully open for the hand-off, then animate its contraction.
+				motion.settling = true
+				track.Jump(glassKey, 1)
+				glassAmount = track.AnimateTo(glassKey, 0, lensLand)
+			}
+		}
+	}
+
+	moving := motion.inFlight || !track.Settled(positionKey) || glassAmount > .01
+	track.Draw(func(p *ui.Painter, r ui.Rect) {
+		if !moving {
+			a.paintLensHighlight(p, r, position, count)
+		}
+	})
+	track.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if moving && glassAmount > .01 {
+			a.paintLensGlass(p, r, position, count, glassAmount)
+		}
+	})
+	return moving
 }
 
-// lensGlass is the material of a travelling choice.
-//
-// Brighter than a popover's chosen row, because it is the only piece of material in its
-// control: it has to read as raised from a flat trough rather than as a tint on one.
+func (a *App) paintLensHighlight(p *ui.Painter, r ui.Rect, position float32, count int) {
+	box, radius := lensBox(r, position, count, 0)
+	p.Fill(box, a.pal.lensChosen(), radius)
+}
+
+func (a *App) paintLensGlass(p *ui.Painter, r ui.Rect, position float32, count int, amount float32) {
+	box, radius := lensBox(r, position, count, amount)
+	a.pal.lensGlass().PaintMaterial(p, box, [4]float32{radius, radius, radius, radius})
+}
+
+// lensBox uses the segment's center and size. The resting highlight and the travelling glass
+// therefore share a geometry; the only difference while travelling is the reference lens's
+// 12% width and 35% height swell.
+func lensBox(r ui.Rect, position float32, count int, amount float32) (ui.Rect, float32) {
+	inset, gap := Space4, Space4
+	width := max(0, (r.W-2*inset-gap*float32(count-1))/float32(count))
+	height := max(0, r.H-2*inset)
+	left := r.X + inset + position*(width+gap)
+	centerX := left + width/2
+	centerY := r.Y + inset + height/2
+	w := width * (1 + lensTravelWidth*amount)
+	h := height * (1 + lensTravelHeight*amount)
+	box := ui.Rect{X: centerX - w/2, Y: centerY - h/2, W: w, H: h}
+	return box, h / 2
+}
+
+// lensChosen is the opaque resting highlight. The chosen option is a flat fill when still;
+// glass is reserved for the transition itself.
+func (p Palette) lensChosen() ui.Color {
+	return p.Selected
+}
+
+// lensGlass is a clear lens, rather than a regular frosted pane. Its low tint keeps the
+// labels and trough visible while the shader's refraction and rim make the moving state legible.
 func (p Palette) lensGlass() chromeGlass {
-	surface := p.glassSurface(.72, .66)
-	surface.rim = p.glassRim().Alpha(.26)
+	surface := p.glassSurface(.10, .08)
+	surface.tint = p.Elevated.Alpha(ifLight(p.isLight(), .10, .08))
+	surface.rim = p.glassRim().Alpha(.30)
+	surface.clear = true
 	return surface
 }
 
-// lensTrough is the flat tint a lens control's choices sit in.
-//
-// Not glass: this is the ground the lens moves over, and a ground of the same material as
-// the thing on it would leave the lens with nothing to be brighter than.
+func ifLight(light bool, yes, no float32) float32 {
+	if light {
+		return yes
+	}
+	return no
+}
+
+// lensTrough is a flat track. The travelling lens is the only material on it.
 func (p Palette) lensTrough() ui.Color {
 	if p.isLight() {
 		return ui.RGBA(0, 0, 0, .05)
 	}
 	return ui.RGBA(255, 255, 255, .07)
 }
+
+// Keep the compile-time contract visible to tests and to future callers that need the same
+// reference proportions.
+var _ = lensTravelWidth

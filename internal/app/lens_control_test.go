@@ -1,44 +1,35 @@
 package app
 
 import (
-	"math"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// A lens control is a flat trough with a glass lens on the chosen option; the header's is a
-// capsule of glass. The difference is where they sit: the header's material is what tells a
-// person it is a control at all, and a second pane of it inside a panel says nothing.
-func TestALensControlIsFlatUnderAGlassChoice(t *testing.T) {
+// A panel control has a flat trough and a solid resting highlight. The material belongs to
+// the transition, not to every segment while it is still.
+func TestALensControlIsFlatUntilItMoves(t *testing.T) {
 	p := Dark()
 	trough := p.lensTrough()
-	lens := p.lensGlass()
-	if trough.A == 0 {
-		t.Fatal("the trough is invisible")
+	fill := p.lensChosen()
+	glass := p.lensGlass()
+	if trough.A == 0 || fill.A == 0 {
+		t.Fatal("the trough or resting highlight is invisible")
 	}
-	if lens.tint == trough {
-		t.Error("the lens and its trough are the same colour")
+	if fill == trough {
+		t.Error("the selected fill and trough are indistinguishable")
 	}
-	if !lens.refract {
-		t.Error("the lens is a flat fill, not material")
-	}
-	if lens.tint.A <= trough.A {
-		t.Errorf("the lens (alpha %d) is not brighter than its trough (alpha %d)", lens.tint.A, trough.A)
+	if !glass.refract || !glass.clear {
+		t.Error("the travelling lens is not clear glass")
 	}
 }
 
-// A row that holds none of the choices gets no lens.
-//
-// This is the bug that made the location facet flash instead of slide: its rows each drew a
-// lens, so a choice on the first row left the second row's lens appearing and disappearing —
-// and the one that was supposed to travel had nothing to travel from.
+// A row that holds none of the choices gets no highlight. This is the case that used to make
+// the location facet flash: every wrapped row drew a lens, including the row with no selection.
 func TestNoLensOnARowWithoutTheChoice(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
-	// Two rows of two, with the choice on the first: the second row must draw no lens, and
-	// the control must still be usable.
 	rows := []lensRow{
 		{key: "a", selected: 1, options: []lensOption{{key: "a0", label: "A0"}, {key: "a1", label: "A1"}}},
 		{key: "b", selected: -1, options: []lensOption{{key: "b0", label: "B0"}, {key: "b1", label: "B1"}}},
@@ -55,9 +46,8 @@ func TestNoLensOnARowWithoutTheChoice(t *testing.T) {
 	}
 }
 
-// The lens travels: the same row, the same key, and a position that moves between frames
-// rather than jumping. What a test can see is that the control keeps its identity as the
-// choice changes, which is what the animation is stored on.
+// The overlay keeps its identity on the track while the selected value changes. The old
+// implementation recreated one lens per wrapped row, which made a change appear as a flash.
 func TestTheLensKeepsItsIdentityAcrossAChange(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
@@ -76,14 +66,13 @@ func TestTheLensKeepsItsIdentityAcrossAChange(t *testing.T) {
 	tt.Frame()
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
-	tt.Frame()
 	if !tt.HasText("Three") {
 		t.Fatalf("the labels are missing: %v", tt.Texts())
 	}
 }
 
-// Picking by click and picking by press both land on the same choice: a press that starts on
-// an option and moves is what dragging across a row of choices means.
+// Picking by click and picking by press both land on the same option. Dragging uses the same
+// segment input path, so it can update the value while the pointer crosses the row.
 func TestAPickLandsOnItsOption(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
@@ -105,9 +94,6 @@ func TestAPickLandsOnItsOption(t *testing.T) {
 	}
 	tt.ClickAt(second.Bounds.X+second.Bounds.W/2, second.Bounds.Y+second.Bounds.H/2)
 	tt.Frame()
-	// A press is reported on each frame it is held and a click lands once at the end, so the
-	// control may name the same choice more than once; what matters is that it named that
-	// choice and no other.
 	if len(picked) == 0 {
 		t.Fatal("the pick was never reported")
 	}
@@ -118,12 +104,44 @@ func TestAPickLandsOnItsOption(t *testing.T) {
 	}
 }
 
+func TestDraggingAcrossTheTrackPicksTheOptionUnderThePointer(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	selected := 0
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Padding(20).Children(func() {
+			a.lensControl(c, []lensRow{{
+				key: "row", selected: selected,
+				options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}, {key: "2", label: "Three"}},
+			}}, func(_, option int) { selected = option })
+		})
+	}, 360, 120)
+	tt.Frame()
+	tt.Frame()
+	one, ok := tt.AccessByRole(ui.RoleRadio, "One")
+	if !ok {
+		t.Fatal("no first option")
+	}
+	three, ok := tt.AccessByRole(ui.RoleRadio, "Three")
+	if !ok {
+		t.Fatal("no third option")
+	}
+	tt.Press(one.Bounds.X+one.Bounds.W/2, one.Bounds.Y+one.Bounds.H/2)
+	tt.Frame()
+	tt.Move(three.Bounds.X+three.Bounds.W/2, three.Bounds.Y+three.Bounds.H/2)
+	tt.Frame()
+	tt.Release(three.Bounds.X+three.Bounds.W/2, three.Bounds.Y+three.Bounds.H/2)
+	tt.Frame()
+	if selected != 2 {
+		t.Fatalf("drag selected %d, want third option", selected)
+	}
+}
+
 // Every place that draws choices in a panel uses the one control, so they behave the same.
 func TestEveryPanelControlIsTheSameOne(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	waitSessions(t, a)
-	// The filter panel: every facet is a radio group, and each group's options are radios.
 	a.sidebarNav.panel = true
 	tt := ui.NewTester(a.View, 1240, 820)
 	for i := 0; i < 3; i++ {
@@ -143,43 +161,27 @@ func TestEveryPanelControlIsTheSameOne(t *testing.T) {
 	}
 }
 
-// At rest the choice is a plain fill; in flight it is glass, lifted and larger than the
-// trough it came from. That is the whole effect: a chosen thing is flat, and only the
-// change is made of light.
-func TestTheChoiceIsFlatAtRestAndGlassInFlight(t *testing.T) {
+// The selected highlight is solid while resting, while the travelling lens is a separate
+// clear material. This prevents the old implementation from turning the resting state into
+// a permanently visible glass capsule.
+func TestRestingHighlightAndTravellingLensAreDifferentStates(t *testing.T) {
 	p := Dark()
-	fill := p.lensChosen()
-	if fill.A == 0 {
-		t.Fatal("the fill is invisible")
+	if p.lensChosen() == p.lensGlass().tint {
+		t.Error("the resting highlight and travelling lens are the same colour")
 	}
-	// The fill is not the material: a fill is a colour, and the lens is what moves.
-	glass := p.lensGlass()
-	if !glass.refract {
-		t.Error("the travelling lens is not glass")
-	}
-	// And they are not the same colour, or the landing would be invisible.
-	if fill == glass.tint {
-		t.Error("the fill and the flying lens are the same colour")
+	if !p.lensGlass().clear {
+		t.Error("the travelling lens is not using the clear material")
 	}
 }
 
-// The flight is a bell: nothing at both ends, most in the middle. It is driven by the
-// distance from the option the capsule belongs on, so it cannot disagree with the position
-// about when it has landed.
-func TestTheFlightIsABell(t *testing.T) {
-	at := func(offset float64) float64 { return math.Sin(math.Pi * math.Min(1, offset)) }
-	if got := at(0); got > .001 {
-		t.Errorf("at rest the lift is %v, want 0", got)
+// The reference proportions grow the glass around its center, then contract it at the target.
+func TestTheLensGrowsAroundItsCenter(t *testing.T) {
+	box, _ := lensBox(ui.Rect{X: 0, Y: 0, W: 300, H: 40}, 1, 3, 0)
+	grown, _ := lensBox(ui.Rect{X: 0, Y: 0, W: 300, H: 40}, 1, 3, 1)
+	if grown.W <= box.W || grown.H <= box.H {
+		t.Fatalf("the travelling lens did not grow: rest=%+v moving=%+v", box, grown)
 	}
-	if got := at(1); got > .001 {
-		t.Errorf("on arrival the lift is %v, want 0", got)
-	}
-	if mid := at(.5); mid < .99 {
-		t.Errorf("halfway the lift is %v, want 1", mid)
-	}
-	// It rises and falls on the way: the lift at a quarter is between the two.
-	quarter := at(.25)
-	if quarter <= 0.01 || quarter >= .99 {
-		t.Errorf("a quarter of the way the lift is %v, want between 0 and 1", quarter)
+	if box.X+box.W/2 != grown.X+grown.W/2 || box.Y+box.H/2 != grown.Y+grown.H/2 {
+		t.Fatalf("the lens moved while growing: rest=%+v moving=%+v", box, grown)
 	}
 }

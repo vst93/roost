@@ -12,6 +12,7 @@ type chromeGlass struct {
 	tint    ui.Color
 	rim     ui.Color
 	refract bool
+	clear   bool
 }
 
 func (p Palette) glassRim() ui.Color {
@@ -126,9 +127,14 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 		tint.A = 255
 		p.FillRadii(bounds, radii, tint)
 	} else if g.refract {
-		// Read the already-painted Roost frame. MyGo's Regular glass tones
-		// the backdrop, refracts at the rim and lights it in theme colours.
-		glass.Glass{Tint: tint}.PaintMaterial(p, bounds, radii)
+		// Read the already-painted Roost frame. Regular glass tones the backdrop;
+		// the travelling lens uses Clear so the labels it passes remain visible
+		// while the rim still bends and lights the moving surface.
+		style := glass.Regular
+		if g.clear {
+			style = glass.Clear
+		}
+		glass.Glass{Style: style, Tint: tint}.PaintMaterial(p, bounds, radii)
 		// Define the edge of light glass against an already bright backdrop.
 		if p.Theme().Dark || radii[0] != radii[1] || radii[0] != radii[2] || radii[0] != radii[3] {
 			return
