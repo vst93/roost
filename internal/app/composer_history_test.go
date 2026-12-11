@@ -2,6 +2,7 @@ package app
 
 import (
 	"strings"
+	"time"
 
 	"github.com/vst93/roost/internal/store"
 	"testing"
@@ -176,15 +177,19 @@ func TestTheHistoryListSurvivesTheGap(t *testing.T) {
 	if !open() {
 		t.Fatal("the list closed while the pointer crossed the gap")
 	}
-	// And it survives a few frames in the gap, which is what a slow pointer does.
+	// And it survives the grace in the gap, which is what a slow pointer does: the
+	// list closes on a timer, so the clock has to be short of that timer.
+	tt.Advance(historyLinger - 40*time.Millisecond)
 	for i := 0; i < 3; i++ {
 		tt.Frame()
 	}
 	if !open() {
 		t.Fatal("the list closed while the pointer lingered in the gap")
 	}
-	// Leaving for good does close it.
+	// Leaving for good does close it: the grace and then the fold, which are both
+	// timers, so the clock moves on rather than only frames being drawn.
 	tt.Move(10, 10)
+	tt.Advance(historyLinger + historyFold + 50*time.Millisecond)
 	for i := 0; i < 12; i++ {
 		tt.Frame()
 	}
@@ -216,6 +221,10 @@ func TestAPromptIsItsOwnGlassBar(t *testing.T) {
 	}
 	tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
 	tt.Frame()
+	// The bars deal out of the button, so their places in the fan are what the list
+	// looks like once it has opened rather than on the frame it starts to.
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
 	var bars []ui.Rect
 	for _, n := range tt.AccessAll() {
 		if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
@@ -235,5 +244,423 @@ func TestAPromptIsItsOwnGlassBar(t *testing.T) {
 		if b.Y+b.H > button.Bounds.Y+1 {
 			t.Errorf("a bar is not above the button: %+v vs %+v", b, button.Bounds)
 		}
+	}
+}
+
+// stageTranscript replaces the transcript with events a frame will keep.
+//
+// A read still in flight lands when the frame runs and would replace them with the
+// session's own, so the pending reads are drained and the load in flight is
+// cancelled first: the same staging the screenshot of the turn rail does.
+func stageTranscript(t *testing.T, a *App, evs []core.Event) {
+	t.Helper()
+	a.drainPending()
+	if a.loadCancel != nil {
+		a.loadCancel()
+		a.loadSeq++
+		a.loadCancel = nil
+	}
+	a.transcriptMore, a.loading = false, false
+	a.transcript = evs
+}
+
+// The list is the button's list in where it is, not just in what it holds: it is
+// lined up with the button's right edge and hinged on its nearest bar, so the stack
+// deals out of the button's top rather than hovering somewhere to its left.
+//
+// The panel used to be attached from its bottom end to the button's top start, which
+// put the whole list a list-width to the left of the button that opened it.
+func TestTheHistoryListIsLinedUpWithTheButton(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := a.groups()[0].Rows[0].Session.Key()
+	a.open(k)
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	button, ok := tt.AccessByRole(ui.RoleButton, S("composer.history"))
+	if !ok {
+		t.Fatal("no history button")
+	}
+	tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.Frame()
+	var bars []ui.Rect
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
+			bars = append(bars, n.Bounds)
+		}
+	}
+	if len(bars) == 0 {
+		t.Fatal("the list did not open")
+	}
+	// The nearest bar is the last in the list, the one nearest the button: its
+	// right edge is the button's, so the list comes out of the button and widens
+	// away from it rather than hanging beside it.
+	nearest := bars[len(bars)-1]
+	if right, want := nearest.X+nearest.W, button.Bounds.X+button.Bounds.W; right > want+1 || right < want-8 {
+		t.Errorf("the nearest bar's right edge %g is not at the button's %g: %+v vs %+v",
+			right, want, nearest, button.Bounds)
+	}
+	// And the list is over the composer, not beside it: every bar overlaps the
+	// button's column.
+	for _, b := range bars {
+		if b.X > button.Bounds.X+button.Bounds.W || b.X+b.W < button.Bounds.X {
+			t.Errorf("a bar is not over the button's column: %+v vs %+v", b, button.Bounds)
+		}
+	}
+}
+
+// The bars fan: each step further from the button leans a little more and sits a
+// little further right, which is what makes the list a hand of cards rather than a
+// column of rows.
+func TestTheBarsFan(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := a.groups()[0].Rows[0].Session.Key()
+	a.open(k)
+	waitLoad(t, a)
+	stageTranscript(t, a, []core.Event{
+		{ID: "1", Kind: core.EventMessage, Role: core.RoleUser, Text: "the first thing I asked"},
+		{ID: "2", Kind: core.EventMessage, Role: core.RoleUser, Text: "the second thing I asked"},
+		{ID: "3", Kind: core.EventMessage, Role: core.RoleUser, Text: "the third thing I asked"},
+		{ID: "4", Kind: core.EventMessage, Role: core.RoleUser, Text: "the fourth thing I asked"},
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	button, ok := tt.AccessByRole(ui.RoleButton, S("composer.history"))
+	if !ok {
+		t.Fatal("no history button")
+	}
+	tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	var bars []ui.Rect
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
+			bars = append(bars, n.Bounds)
+		}
+	}
+	if len(bars) < 3 {
+		t.Fatalf("the list has %d bars, want at least 3", len(bars))
+	}
+	// The bars are in the order they are read, oldest first, so each one above the
+	// nearest is one step further out in the fan: further right, and turned.
+	nearest := bars[len(bars)-1]
+	for _, b := range bars[:len(bars)-1] {
+		if b.X <= nearest.X {
+			t.Errorf("a bar is not further right than the nearest one: %+v vs %+v", b, nearest)
+		}
+		if b.Y+b.H > nearest.Y+nearest.H {
+			t.Errorf("a bar sits below the nearest one: %+v vs %+v", b, nearest)
+		}
+	}
+	// The turn is real, and small: turning a wide bar lifts its far end, which makes
+	// its box taller by about its own width times the angle — a degree per step
+	// would lift the far end further than the gap between two bars, and the fan
+	// would close up into a pile.
+	top := bars[0]
+	if top.H <= nearest.H+2 {
+		t.Errorf("the top bar is not turned: %+v vs %+v", top, nearest)
+	}
+	if extra := top.H - nearest.H; extra > 16 {
+		t.Errorf("the top bar is turned too far: its box is %g DIPs taller than the nearest", extra)
+	}
+	// The nearest bar lies flat, so the fan is tied to the button it came out of.
+	if nearest.H > 30.5 {
+		t.Errorf("the nearest bar is turned: %+v", nearest)
+	}
+}
+
+// The second click closes the list, and it stays closed while the pointer is still
+// on the button: hover opens the list, so a click is the only thing that can say
+// "not now", and a list that reopened on the next frame was a list that could not be
+// closed with the pointer where it was.
+func TestTheSecondClickClosesTheList(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := a.groups()[0].Rows[0].Session.Key()
+	a.open(k)
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	button, ok := tt.AccessByRole(ui.RoleButton, S("composer.history"))
+	if !ok {
+		t.Fatal("no history button")
+	}
+	open := func() bool {
+		for _, n := range tt.AccessAll() {
+			if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
+				return true
+			}
+		}
+		return false
+	}
+	cx, cy := button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2
+	tt.Move(cx, cy)
+	tt.Frame()
+	if !open() {
+		t.Fatal("the list did not open on hover")
+	}
+	tt.ClickAt(cx, cy)
+	tt.Frame()
+	tt.Advance(historyFold + 40*time.Millisecond)
+	tt.Frame()
+	if open() {
+		t.Error("the list is still open after a second click")
+	}
+	// And the pointer is still there, so the list must not creep back on its own.
+	for i := 0; i < 5; i++ {
+		tt.Frame()
+	}
+	if open() {
+		t.Error("the list reopened under the pointer that closed it")
+	}
+	// Moving away and back opens it again: the dismissal lasts as long as the
+	// pointer does.
+	tt.Move(10, 10)
+	tt.Frame()
+	tt.Move(cx, cy)
+	tt.Frame()
+	if !open() {
+		t.Error("the list did not open again after the pointer left and came back")
+	}
+}
+
+// A click anywhere else closes it too: the list belongs to the button, and a person
+// who has moved on to something else has closed it.
+func TestAClickOutsideClosesTheList(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := a.groups()[0].Rows[0].Session.Key()
+	a.open(k)
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	button, ok := tt.AccessByRole(ui.RoleButton, S("composer.history"))
+	if !ok {
+		t.Fatal("no history button")
+	}
+	open := func() bool {
+		for _, n := range tt.AccessAll() {
+			if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
+				return true
+			}
+		}
+		return false
+	}
+	cx, cy := button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2
+	tt.Move(cx, cy)
+	tt.Frame()
+	if !open() {
+		t.Fatal("the list did not open on hover")
+	}
+	// A press on the transcript, well away from the button and the bars.
+	tt.ClickAt(300, 300)
+	tt.Frame()
+	tt.Advance(historyFold + 40*time.Millisecond)
+	tt.Frame()
+	if open() {
+		t.Error("the list is still open after a click elsewhere")
+	}
+}
+
+// The list closes on its own once the pointer has gone, and the closing is a timer:
+// a list that only closed on the next frame nobody asked for was a list that hung on
+// screen after the pointer had moved on.
+func TestTheListClosesWithoutAnotherFrame(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := a.groups()[0].Rows[0].Session.Key()
+	a.open(k)
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	button, ok := tt.AccessByRole(ui.RoleButton, S("composer.history"))
+	if !ok {
+		t.Fatal("no history button")
+	}
+	open := func() bool {
+		for _, n := range tt.AccessAll() {
+			if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
+				return true
+			}
+		}
+		return false
+	}
+	tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.Frame()
+	if !open() {
+		t.Fatal("the list did not open on hover")
+	}
+	tt.Move(10, 10)
+	// Only the clock moves: no Frame call asks for one.
+	if !tt.FramePending() {
+		t.Fatal("nothing asked for the frame that closes the list")
+	}
+	tt.Advance(historyLinger + historyFold + 40*time.Millisecond)
+	tt.Frame()
+	if open() {
+		t.Error("the list stayed open after the pointer left")
+	}
+}
+
+// Reduce Motion still takes the list away: the fold is decoration, and the list
+// leaving is not.
+func TestTheListClosesUnderReduceMotion(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := a.groups()[0].Rows[0].Session.Key()
+	a.open(k)
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	tt.Frame()
+	button, ok := tt.AccessByRole(ui.RoleButton, S("composer.history"))
+	if !ok {
+		t.Fatal("no history button")
+	}
+	open := func() bool {
+		for _, n := range tt.AccessAll() {
+			if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
+				return true
+			}
+		}
+		return false
+	}
+	tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.Frame()
+	if !open() {
+		t.Fatal("the list did not open on hover")
+	}
+	tt.Move(10, 10)
+	tt.Advance(historyLinger + 40*time.Millisecond)
+	tt.Frame()
+	if open() {
+		t.Error("the list stayed open under Reduce Motion")
+	}
+}
+
+// A bar answers the pointer where it is drawn: the bars are posed into the fan, and
+// a pose the toolkit only drew would leave the click landing on the row's layout
+// place, one bar off at the top of the list.
+func TestABarTakesTheClickWhereItFans(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := a.groups()[0].Rows[0].Session.Key()
+	a.open(k)
+	waitLoad(t, a)
+	stageTranscript(t, a, []core.Event{
+		{ID: "1", Kind: core.EventMessage, Role: core.RoleUser, Text: "the first thing I asked"},
+		{ID: "2", Kind: core.EventMessage, Role: core.RoleUser, Text: "the second thing I asked"},
+		{ID: "3", Kind: core.EventMessage, Role: core.RoleUser, Text: "the third thing I asked"},
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	button, ok := tt.AccessByRole(ui.RoleButton, S("composer.history"))
+	if !ok {
+		t.Fatal("no history button")
+	}
+	tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	// The top bar of the fan: the oldest prompt, the one furthest out.
+	var top ui.Rect
+	var topName string
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
+			if top.W == 0 || n.Bounds.Y < top.Y {
+				top, topName = n.Bounds, n.Name
+			}
+		}
+	}
+	if top.W == 0 {
+		t.Fatal("the list did not open")
+	}
+	tt.ClickAt(top.X+top.W/2, top.Y+top.H/2)
+	tt.Frame()
+	want := strings.TrimPrefix(topName, S("composer.historyUse")+": ")
+	if a.composer != want {
+		t.Errorf("composer = %q, want the clicked bar's prompt %q", a.composer, want)
+	}
+}
+
+// The bar under the pointer brightens, as every control in the window does: a hover
+// that cannot be seen is a hover that does not exist, and the first version of the
+// hover raised the bar's own tint, which is a material grey rather than light — the
+// bar under the pointer went darker than the bars around it.
+func TestTheBarUnderThePointerBrightens(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		pal  Palette
+	}{
+		{"light", Light()},
+		{"dark", Dark()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTest(t)
+			t.Cleanup(a.client.Close)
+			waitSessions(t, a)
+			k := a.groups()[0].Rows[0].Session.Key()
+			a.open(k)
+			waitLoad(t, a)
+			a.pal = tc.pal
+			a.theme = tc.pal.Theme(!tc.pal.isLight())
+			a.applyMarkdown()
+			stageTranscript(t, a, []core.Event{
+				{ID: "1", Kind: core.EventMessage, Role: core.RoleUser, Text: "a prompt of my own"},
+			})
+			tt := ui.NewTester(a.View, 1240, 820)
+			tt.Frame()
+			tt.Frame()
+			button, ok := tt.AccessByRole(ui.RoleButton, S("composer.history"))
+			if !ok {
+				t.Fatal("no history button")
+			}
+			tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+			tt.Frame()
+			tt.Advance(400 * time.Millisecond)
+			tt.Frame()
+			var nearest ui.Rect
+			for _, n := range tt.AccessAll() {
+				if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
+					if nearest.W == 0 || n.Bounds.Y > nearest.Y {
+						nearest = n.Bounds
+					}
+				}
+			}
+			if nearest.W == 0 {
+				t.Fatal("the list did not open")
+			}
+			// The face inside the bar, clear of its text: the hover has to be
+			// visible as a change on the bar itself, the way every control's is.
+			cy := int(nearest.Y + nearest.H/2)
+			sample := int(nearest.X + nearest.W - 20)
+			rest := tt.Image().RGBAAt(sample, cy)
+			tt.Move(nearest.X+nearest.W/2, float32(cy))
+			tt.Frame()
+			tt.Advance(300 * time.Millisecond)
+			tt.Frame()
+			hovered := tt.Image().RGBAAt(sample, cy)
+			d := absInt(int(hovered.R)-int(rest.R)) + absInt(int(hovered.G)-int(rest.G)) + absInt(int(hovered.B)-int(rest.B))
+			if d < 12 {
+				t.Errorf("%s hover is too faint: rest=%v hovered=%v delta=%d", tc.name, rest, hovered, d)
+			}
+		})
 	}
 }

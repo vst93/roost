@@ -15,15 +15,112 @@ import (
 // list long enough to need its own scrollbar is a different feature.
 const promptHistoryLimit = 6
 
-// historyLingerFrames is how long the list stays open after the pointer leaves it.
+// historyLinger is how long the list stays open after the pointer has left it.
 //
 // The button and the list are two boxes with a gap between them, and a pointer
-// crossing that gap is over neither: a list that closed on the first frame without
-// a hover could never be reached. It is counted in frames rather than milliseconds
-// because it exists to bridge a distance, and a distance is crossed in a frame or
-// two — the alternative is a timer the view has to schedule and cancel, for a
-// pause shorter than a person can perceive.
-const historyLingerFrames = 6
+// crossing that gap is over neither for a moment: a list that closed on the first
+// frame without a hover could never be reached. It is a time rather than a count of
+// frames because a timer is what asks for the frame that closes the list — a count
+// of frames waits for a frame nobody asked for, which is how the list used to hang
+// on screen after the pointer had gone.
+const historyLinger = 160 * time.Millisecond
+
+// historyFold is how long the list takes to fold back into the button, and how
+// long the panel stays while the bars lie down: the panel is what holds them, so it
+// cannot go before they have.
+const historyFold = 140 * time.Millisecond
+
+// The fan the bars open in.
+//
+// A bar is a step further from the button than the one below it, and each step
+// turns it a little and moves it a little to the right, so the list opens like a
+// hand of cards dealt upward and to the right rather than as a column of rows. The
+// nearest bar — the last prompt sent — lies flat, which is what ties the fan to the
+// button it came out of.
+//
+// The turn is small on purpose: a bar is as wide as the list, and a degree per step
+// lifts its far end further than the gap between two bars, so the bars would cross
+// instead of fanning.
+const (
+	historyTurn  = 0.9                   // degrees per step
+	historyShift = 6                     // DIPs to the right per step, at most
+	historyDeal  = 22 * time.Millisecond // how far behind the bar below each one deals
+	// historyBarHeight and historyPitch are a bar and one bar plus the gap above
+	// it: the pitch is how far each bar has to travel out of the button as the
+	// stack deals itself, and the fan's pivot is measured from it.
+	historyBarHeight float32 = 30
+	historyPitch     float32 = historyBarHeight + Space8
+)
+
+// historyList is what the button keeps about its list from frame to frame.
+type historyList struct {
+	// open is whether the list shows, and dismissed whether the person closed it
+	// while the pointer was still on the button: hover opens the list, so without
+	// that a click could never mean "not now" while the pointer stayed put.
+	open, dismissed bool
+	// closing is the list folding back into the button, which takes historyFold
+	// and ends with open false at closeAt.
+	closing bool
+	closeAt time.Time
+	// hideAt is when the list goes, once the pointer has left both the button and
+	// the bars.
+	hideAt time.Time
+}
+
+// historyLean is how far each bar sits to the right of the one below it, which is
+// what turns the column into a fan.
+//
+// The room right of the button caps it. The fan is hinged at its bottom bar, so the
+// top one is lean×(count−1) further right than the button, and a fan that ran off the
+// window would be a list with its top bars cut. In a narrow window the lean goes to
+// nothing and the list is a plain column, which is the right answer there.
+func historyLean(button ui.Element, c *ui.Context, count int) float32 {
+	if count < 2 {
+		return 0
+	}
+	room := float32(0)
+	if b := button.Bounds(); b.W > 0 {
+		if w, _ := c.Size(); w > 0 {
+			room = w - Space16 - (b.X + b.W)
+		}
+	}
+	return max(0, min(historyShift, room/float32(count-1)))
+}
+
+// historyPose is where a bar sits in the fan, and where it lifts to under the
+// pointer: a Mac dock's tile rises and brightens, and a bar does the same, in the
+// direction it already leans.
+func historyPose(step int, lean float32, lifted bool) ui.Pose {
+	p := ui.Pose{X: lean * float32(step), Rotate: -historyTurn * float32(step)}
+	if lifted {
+		p.Y, p.Scale = -1, 1.02
+	}
+	return p
+}
+
+// historyFanOrigin puts a bar's transform origin on the button's centre, below the
+// list, so the turn each step takes is the swing of a fan around the thing that
+// opened it rather than a tilt in place.
+//
+// The origin is expressed in fractions of the bar's own box, as TransformOrigin
+// takes it, so it is the gap under the list plus the bar's own height down to the
+// button's centre, over the bar's height.
+func historyFanOrigin(step int, buttonSize float32) float32 {
+	return 1 + (Space8+buttonSize/2+float32(step)*historyPitch)/historyBarHeight
+}
+
+// historyDealt is where a bar starts and historyFolded where it goes: flat, and
+// down on the bar nearest the button, which is where the button is. A stack that
+// deals itself out of one point is the whole of the dock's motion — the bars appear
+// to come out of the button they belong to, one after another, rather than fade into
+// a column that was there all along.
+func historyDealt(step int) ui.Pose {
+	return ui.Pose{Y: historyPitch * float32(step), Fade: .55}
+}
+
+func historyFolded(step int) ui.Pose {
+	return ui.Pose{Y: historyPitch * float32(step), Fade: 1}
+}
 
 // promptHistory is the prompts this conversation has been sent, oldest first.
 //
@@ -84,12 +181,16 @@ func promptHistorySummary(text string) string {
 // composerHistoryButton is the history button on the composer's footer, with the
 // list it opens on hover.
 //
-// The list comes down out of the button and is read top to bottom, oldest first,
-// with the last prompt sent as the bottom row nearest the editor it goes into. It
+// The list comes up out of the button and is read top to bottom, oldest first,
+// with the last prompt sent as the bottom bar nearest the editor it goes into. It
 // has no panel behind it: each prompt is its own bar of glass, so the conversation
-// stays visible between the rows and the list reads as a stack of things rather
-// than a dialog about them. The bars fan open one after another, as a stack of
-// cards dropped on a table, and close back into the button the same way.
+// stays visible between the bars and the list reads as a stack of things rather
+// than a dialog about them.
+//
+// It is the button's list in where it is as well as in what it holds: the bars are
+// lined up with the button's right edge and the fan is hinged on the bottom bar, so
+// the stack deals out of the button's top. A list that hovered anywhere else on the
+// window would be a list that merely appeared at the same time.
 //
 // A click appends. A person with half a sentence typed is reaching for the rest of
 // it, and a list that replaced what they had written would throw away the words
@@ -102,9 +203,42 @@ func (a *App) composerHistoryButton(c *ui.Context, k core.SessionKey, size float
 	label := S("composer.history")
 	button := ui.ButtonBase(c).Size(size, size).Center().Shrink(0).Radius(RadiusPill).
 		Label(label).Tooltip(label).FocusRing(true)
-	if button.Hovered() || button.Pressed() {
+	list := ui.Local(button, "history-list", func() historyList { return historyList{} })
+	now := c.Now()
+	over := button.Hovered() || button.Pressed()
+
+	// The fold ends when its timer says: the panel is what holds the bars, so it
+	// goes once they have landed, not before.
+	if list.closing && !now.Before(list.closeAt) {
+		list.open, list.closing = false, false
+	}
+	// A click says which the person wants, and it beats the hover: the pointer is
+	// on the button either way, so only a click can mean "not now". The list then
+	// stays shut while the pointer stays there, which is what makes the second
+	// click feel like it closed something rather than like a hover that flickered.
+	if button.Clicked() {
+		if list.open {
+			list.dismissed = true
+			a.closeHistory(c, list)
+		} else {
+			list.dismissed, list.open = false, true
+			c.Invalidate()
+		}
+	}
+	if !over {
+		list.dismissed = false
+	}
+	if over && !list.open && !list.dismissed && !list.closing {
+		list.open = true
+		c.Invalidate()
+	}
+	switch {
+	case list.open:
+		button.Material(a.pal.controlGlassPressed())
+	case over:
 		button.Material(a.pal.controlGlassHover())
 	}
+	button.Expanded(list.open).HasPopup(ui.PopupListBox)
 	if button.FocusVisible() {
 		button.FocusRing(true)
 	}
@@ -112,42 +246,79 @@ func (a *App) composerHistoryButton(c *ui.Context, k core.SessionKey, size float
 		ui.Icon(c, icon("history")).Size(15, 15).TextColor(a.pal.Text2)
 	})
 
-	// The list stays open while the pointer is over the button, over the list, or
-	// crossing the gap between them. That gap is the whole difficulty: the button
-	// is one box and the list another, and a pointer moving from one to the other
-	// is over neither for a frame or two. A linger counted in frames bridges it —
-	// it cannot outlive a pointer that has genuinely left, because six frames is
-	// less than a tenth of a second.
-	shown := ui.Local(button, "history-open", func() bool { return false })
-	linger := ui.Local(button, "history-linger", func() int { return 0 })
-	over := button.Hovered() || button.Pressed()
-	pop := ui.PopoverBase(c, button, shown, func(panel ui.Element) {
-		panelW, _ := c.Size()
+	inside := over && !list.dismissed
+	pop := ui.PopoverBase(c, button, &list.open, func(panel ui.Element) {
+		w, _ := c.Size()
 		// The panel is a bare column: no background, no border, no shadow. What a
 		// person sees is the bars, and a panel behind them would be a dialog with
 		// cards in it.
-		stack := panel.AttachTo(button, ui.AnchorTopStart, ui.AnchorBottomEnd).MarginBottom(Space4).
-			Width(min(320, panelW-2*Space16)).Gap(Space4)
-		// The bars come down out of the button one after another, so the list
-		// unfolds rather than appearing: each row's own Transition carries the
-		// delay, and its Enter is a short fall from the row above.
+		//
+		// Its bottom-right corner sits on the button's top-right corner, so the
+		// nearest bar is directly above the button and lines up with it; the fan
+		// then leans away to the right from there.
+		stack := panel.AttachTo(button, ui.AnchorTopEnd, ui.AnchorBottomEnd).MarginBottom(Space8).
+			Width(min(320, w-2*Space16)).Gap(Space8)
+		lean := historyLean(button, c, len(history))
 		stack.Children(func() {
 			for i, prompt := range history {
-				a.promptHistoryRow(c, k, prompt, i, len(history), shown)
+				// The bar nearest the button is the last prompt sent, which is the
+				// one a person is most likely to want back.
+				a.promptHistoryRow(c, k, prompt, len(history)-1-i, lean, size, list)
 			}
 		})
-		over = over || panel.Hovered()
+		inside = inside || panel.Hovered()
 	})
-	if over {
-		*shown, *linger = true, historyLingerFrames
-	} else if *linger > 0 {
-		*linger--
-	} else {
-		*shown = false
+	if list.closing && !list.dismissed && over {
+		// The pointer came back while the bars were folding: they go out again
+		// rather than finish a fold nobody asked for and pop open after it.
+		list.closing = false
+		c.Invalidate()
 	}
 	if pop.Dismissed() {
-		*shown, *linger = false, 0
+		// A press outside or Escape: the panel is gone already, so the fold is put
+		// back for its own duration — the bars lie down into the button instead of
+		// the list vanishing on the frame the person clicked away.
+		list.dismissed = true
+		if !c.Preferences().ReduceMotion {
+			list.open, list.closing = true, true
+			list.closeAt, list.hideAt = now.Add(historyFold), time.Time{}
+			c.After(historyFold)
+			c.Invalidate()
+		}
 	}
+	switch {
+	case !list.open, inside:
+		list.hideAt = time.Time{}
+	case list.closing:
+		// The fold has its own end; the pointer leaving does not shorten it.
+	case list.hideAt.IsZero():
+		list.hideAt = now.Add(historyLinger)
+		c.After(historyLinger)
+	case now.Before(list.hideAt):
+		c.After(list.hideAt.Sub(now))
+	default:
+		a.closeHistory(c, list)
+	}
+}
+
+// closeHistory folds the bars back into the button and then takes the list away.
+//
+// The fold is the fan's own motion played backwards: the bars lie down on the
+// button one after another, and the panel goes once the last of them has landed.
+// Without it the list vanished on the frame the pointer left, which is what made a
+// list of six bars read as a flicker.
+func (a *App) closeHistory(c *ui.Context, list *historyList) {
+	if list.closing {
+		return
+	}
+	if c.Preferences().ReduceMotion {
+		list.open, list.closing, list.hideAt = false, false, time.Time{}
+		c.Invalidate()
+		return
+	}
+	list.closing, list.hideAt = true, time.Time{}
+	list.closeAt = c.Now().Add(historyFold)
+	c.After(historyFold)
 }
 
 // promptHistoryRow is one prompt as a bar of glass.
@@ -157,31 +328,46 @@ func (a *App) composerHistoryButton(c *ui.Context, k core.SessionKey, size float
 // pointer always has an answer to where it is. The lift is a pose, which the
 // toolkit draws without rebuilding the view, so six bars can all follow the pointer
 // without the transcript behind them being laid out again.
-func (a *App) promptHistoryRow(c *ui.Context, k core.SessionKey, prompt string, i, total int, shown *bool) {
-	row := ui.Row(c).FillWidth().Height(30).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).
-		Radius(RadiusControl).Focusable().Role(ui.RoleButton).
+func (a *App) promptHistoryRow(c *ui.Context, k core.SessionKey, prompt string, step int, lean, size float32, list *historyList) {
+	row := ui.Row(c).Key(prompt).FillWidth().Height(historyBarHeight).Padding(0, Space12).Gap(Space8).
+		AlignItems(ui.Center).Radius(RadiusCard).TransformOrigin(.5, historyFanOrigin(step, size)).
+		Focusable().Role(ui.RoleButton).
 		Label(S("composer.historyUse") + ": " + prompt).Tooltip(prompt)
-	// A row opens from just under the one above it, so the stack reads as one
-	// thing falling into place.
-	row.Transition(ui.ElementTransition{
-		Duration: 200 * time.Millisecond,
-		Enter:    &ui.Motion{Y: -6, Opacity: 0},
-		Exit:     &ui.Motion{Y: -4, Opacity: 0},
-	})
-	if hovered := row.Hovered(); hovered {
-		row.AnimatePose(ui.Pose{Scale: 1.02}, ui.Snappy)
+	hovered := row.Hovered() && !list.closing
+	material := a.pal.historyGlass()
+	if hovered {
+		material = a.pal.historyGlassHover()
 	}
-	row.Material(a.pal.glassSurface(.82, .76)).Shadow(0, 2, Space8, 0, a.pal.Shadow.Alpha(.14))
+	row.Material(material).Shadow(0, 2, Space8, 0, a.pal.Shadow.Alpha(.16))
 	if row.FocusVisible() {
 		row.FocusRing(true)
 	}
+	// The bars deal out of the button one after another: each starts flat and low
+	// on it, and goes to its place in the fan a step behind the bar below it. The
+	// delay is spent once — a hover that arrived later must not wait for it again.
+	type fanState struct{ dealt, fanned bool }
+	fan := ui.Local(row, "fan", func() fanState { return fanState{} })
+	switch {
+	case list.closing:
+		row.AnimatePose(historyFolded(step), ui.Animation{Duration: historyFold})
+	case !fan.dealt:
+		fan.dealt = true
+		row.AnimatePose(historyDealt(step), ui.Animation{Duration: MotionQuick})
+		c.Invalidate()
+	case !fan.fanned:
+		fan.fanned = true
+		row.AnimatePose(historyPose(step, lean, hovered),
+			ui.Animation{Duration: MotionQuick, Delay: time.Duration(step) * historyDeal})
+	default:
+		row.AnimatePose(historyPose(step, lean, hovered), ui.Animation{Duration: MotionQuick})
+	}
 	row.Children(func() {
-		ui.Text(c, promptHistorySummary(prompt)).FontSize(12).
+		ui.Text(c, promptHistorySummary(prompt)).FontSize(FontBodySm).
 			TextColor(a.pal.Text).MaxLines(1).Shrink(1).MinWidth(0)
 	})
 	if row.Clicked() {
 		a.appendComposer(prompt)
-		*shown = false
+		a.closeHistory(c, list)
 		a.refresh()
 	}
 }

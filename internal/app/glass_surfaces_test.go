@@ -24,6 +24,8 @@ func TestEveryControlIsTheWindowsMaterial(t *testing.T) {
 		{"a popover's chosen row", p.chosenRow()},
 		{"a menu row under the pointer", p.menuItemHover()},
 		{"a waiting message", p.queueGlass()},
+		{"a history bar", p.historyGlass()},
+		{"the same bar, under the pointer", p.historyGlassHover()},
 		{"the same, under the pointer", p.queueGlassHover()},
 		{"a popover", p.glassSurface(.68, .64)},
 		{"a dialog", p.glassSurface(.78, .74)},

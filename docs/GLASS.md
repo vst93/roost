@@ -36,6 +36,7 @@
 | `glassSurface(.68,.64)` | — | 有 | 是 | 弹出层（`popoverSurface`） |
 | `glassSurface(.78,.74)` | — | 有 | 是 | 对话框（`overlaySurface`） |
 | `composerGlass()` | `.62` / `.58` | 有 | 是 | 输入框 |
+| `glassSurface(.72,.68)` | `.72` / `.68` | 有 | 是 | 输入框上历史列表的玻璃条（`historyGlass`）；指针下加 `hoverWash` 的一步半 |
 | `barSurface()` | `.34` / `.30` | **无** | 是 | 顶栏身份块、工具栏按钮组、终端工具栏 |
 | `segmentedTrack()` | `.30` / `.26` | **无** | 是 | 分段切换的轨道（Hermes/herdr/History、Chat/Terminal） |
 | `controlGlass()` | `.25` / `.21` | 无 | **否** | 贴在别的表面里的嵌套控件 |

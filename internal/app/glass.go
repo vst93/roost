@@ -185,6 +185,31 @@ func (p Palette) queueGlassHover() chromeGlass {
 	return p.glassSurface(.44, .40)
 }
 
+// historyGlass is the bar a past prompt shows in above the composer.
+//
+// It is the popover's material rather than the queue's: a queued message sits inside
+// the composer's own face, while a prompt already sent floats over the conversation
+// with nothing behind it, and a faint bar over a transcript is a bar a person cannot
+// find. Its rim is the material's, so a bar with no panel under it still has an edge.
+func (p Palette) historyGlass() chromeGlass {
+	return p.glassSurface(.72, .68)
+}
+
+// historyGlassHover is the same bar under the pointer, lit the way every other
+// control is: a wash of black in the light theme and of white in the dark, over the
+// same tint. Raising the bar's own tint instead of washing it made the bar darker on
+// both themes, because the tint it raises is a material grey, not light — a hover that
+// dims what it is pointing at.
+func (p Palette) historyGlassHover() chromeGlass {
+	surface := p.historyGlass()
+	// The wash is one and a half times the standard step: the bar's own tint is the
+	// material, so the wash lands on a face that is already a step above the
+	// conversation, and the standard 8% step measured 9/11 points there, under the
+	// 12 the rest of the window holds hovers to.
+	surface.tint = p.hoverWash().Alpha(1.5).Over(surface.tint)
+	return surface
+}
+
 // switchTrack is the trough a switch's knob slides in.
 //
 // A switch is a small piece of the same glass: the track is a pane with the material's
