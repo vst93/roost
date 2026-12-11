@@ -1086,7 +1086,7 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 	}
 	bottom := Space8
 	if a.hasSel.Get() && !terminal && !a.terminalOnly() {
-		bottom += a.composerOverlayHeight
+		bottom += a.composerOverlayHeight.Get()
 	}
 	a.toastLayer(bottom)
 }
@@ -1116,7 +1116,7 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 	ui.Box().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		composerInset := float32(0)
 		if a.hasSel.Get() {
-			composerInset = a.composerOverlayHeight
+			composerInset = a.composerOverlayHeight.Get()
 		}
 		first, last := 0, 0
 		atEnd := true
@@ -1145,17 +1145,19 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 		ui.Column().Key("composer-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Padding(0, 0, Space12, 0), style.ZIndex(1)).PassThrough(true).Children(func() {
 			ui.Dynamic(func() {
 				a.rev.Get()
-				ui.Show(func() bool { return a.latestVisible() }, func() {
-					ui.Row().Key("latest-overlay").Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(0, 0, Space8, 0)).PassThrough(true).Children(func() {
-						a.latestButton()
-					})
-				})
 				a.composerView()
 			})
 		}).DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
-			if bounds.H != a.composerOverlayHeight {
-				a.composerOverlayHeight = bounds.H
+			if h := bounds.H; h != a.composerOverlayHeight.Get() {
+				ui.Current().Post(func() { a.composerOverlayHeight.Set(h) })
 			}
+		})
+		ui.Show(func() bool { return a.latestVisible() }, func() {
+			ui.Row().Key("latest-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Justify(style.Center), style.ZIndex(2), style.Bottom(func() style.Length {
+				return style.Px(a.composerOverlayHeight.Get() + Space12)
+			})).PassThrough(true).Children(func() {
+				a.latestButton()
+			})
 		})
 
 	})
@@ -2195,7 +2197,10 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 			transcript.FollowEnd()
 			transcript.FollowAnimation(ui.Smooth)
 		}
-		transcript.Key("transcript").Style(style.Grow(1), style.Padding(Space16+listInset, transcriptPad, Space16+composerInset, transcriptPad), style.Gap(0), style.Justify(style.Start))
+		transcript.Key("transcript").Style(style.Grow(1),
+			style.Padding(func() style.Edges {
+				return style.Edges{Top: Space16 + listInset, Right: transcriptPad, Bottom: Space16 + a.composerOverlayHeight.Get(), Left: transcriptPad}
+			}), style.Gap(0), style.Justify(style.Start))
 		transcript.TrackScroll(a.transcriptScroll)
 		if a.hasPendingScroll {
 			a.hasPendingScroll = false

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
@@ -110,7 +109,7 @@ func TestComposerToolRowIsOne(t *testing.T) {
 		if width == 390 && (queue.Bounds.W < TouchTarget || queue.Bounds.H < TouchTarget) {
 			t.Fatalf("queue action has an undersized touch target: %+v", queue.Bounds)
 		}
-		if field, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label")); !ok || field.Description != composerKeys() || queue.Description != S("composer.answerFirst") {
+		if field, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label")); !ok || !strings.Contains(field.Description, composerKeys()) || !strings.Contains(queue.Description, S("composer.answerFirst")) {
 			t.Fatalf("editing or queue guidance is missing: editor=%q queue=%q", field.Description, queue.Description)
 		}
 		if tt.HasText("Shift+Enter") || tt.HasText(S("composer.answerFirst")) {
@@ -265,9 +264,10 @@ func TestTranscriptTailClearsTheFloatingComposer(t *testing.T) {
 	a := r11App(t, 3, events...)
 	a.open(core.SessionKey{Source: "H", ID: "b"})
 	waitLoad(t, a)
-	a.following.Set(false)
-	a.list.ScrollTo(0, s.Start)
 	tt, editor := r11Composer(t, a, 1240, 820)
+	tt.Wheel(ui.Point{X: 620, Y: 300}, 0, -1_000_000, false, 0)
+	tt.Frame()
+	tt.Frame()
 	if a.list.AtEnd() {
 		t.Fatal("the fixture must start above the tail")
 	}

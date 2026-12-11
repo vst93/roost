@@ -391,7 +391,7 @@ type App struct {
 	creatingTerminal           bool
 	runningCommands            map[core.SessionKey]bool
 	composerFocus              bool
-	composerOverlayHeight      float32
+	composerOverlayHeight      *ui.Signal[float32]
 	platform                   string
 	swipe                      swipeState
 	sidebarWidth               float32
@@ -841,7 +841,7 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.loading.Set(true)
 	a.loadErr.Set(nil)
 	a.restoreOnLoad = true
-	a.composerOverlayHeight = 0
+	a.composerOverlayHeight.Set(0)
 	a.roomSeq = room.LatestSeq
 	a.loadRoom(k)
 	a.refresh()
@@ -1760,6 +1760,9 @@ func (a *App) initSignals() {
 	}
 	if a.rev == nil {
 		a.rev = ui.NewSignal(uint64(0))
+	}
+	if a.composerOverlayHeight == nil {
+		a.composerOverlayHeight = ui.NewSignal(float32(0))
 	}
 	if a.transcriptFeed == nil {
 		a.transcriptFeed = ui.NewMemoFunc(func() []transcriptItem { return a.transcriptItems() }, nil)

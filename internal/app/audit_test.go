@@ -144,7 +144,7 @@ func TestToastStaysInsideTheWindow(t *testing.T) {
 	if toastBottom == 0 {
 		t.Fatal("the toast was not drawn")
 	}
-	if dockTop := h - a.composerOverlayHeight; toastBottom > dockTop {
+	if dockTop := h - a.composerOverlayHeight.Get(); toastBottom > dockTop {
 		t.Fatalf("toast ends at %.0f and overlaps the composer at %.0f", toastBottom, dockTop)
 	}
 	if d := withToast - quiet; d < -1 {

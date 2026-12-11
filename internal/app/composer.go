@@ -285,7 +285,7 @@ func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 	in := a.textArea(a.composer)
 	in.Lines(1, 100).Placeholder(a.composerPlaceholder(k)).ReturnKey(ui.ReturnDefault)
 	in.Element = in.Element.Style(style.Width(style.Fill), style.MinHeight(TouchTarget), style.MaxHeight(maxHeight), style.Padding(Space8), style.FixedLineHeight(21), style.FontSize(FontInput), style.Radius(RadiusControl), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
-	in.Label(S("composer.label")).Description(composerKeys()).Tooltip(composerKeys())
+	in.Label(S("composer.label")).Description(composerKeys())
 	in.OnChange(a.saveDraft)
 	in.OnTextKey(func(key ui.TextKey) bool {
 		if key.Key == ui.KeyUp && key.Mods == 0 && a.composer.Get() == "" && a.hasSel.Get() && a.selected.Get() == k && !a.termOpen && a.capsOf(k).Has(core.CapSend) {
