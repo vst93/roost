@@ -776,7 +776,7 @@ func (a *App) open(k core.SessionKey) {
 	// The list is remade with the selection and binds the window's scroll
 	// state, so the state stays: replacing it here would leave the new list
 	// tracking a state nobody reads, with no offset at all.
-	a.closeFind()
+	a.closeFindQuiet()
 	a.contentMode = 0
 	a.queueExpanded = false
 	a.queueDetail = nil
@@ -850,7 +850,7 @@ func (a *App) openRoom(k core.SessionKey) {
 	// The list is remade with the selection and binds the window's scroll
 	// state, so the state stays: replacing it here would leave the new list
 	// tracking a state nobody reads, with no offset at all.
-	a.closeFind()
+	a.closeFindQuiet()
 	a.contentMode = 0
 	a.queueExpanded = false
 	a.queueDetail = nil

@@ -41,6 +41,25 @@ func (a *App) View() {
 	// The reading width follows the window and the settings as they move:
 	// it is a memo over them, read wherever the width is bound. The window
 	// it reads has to be the one the view is in.
+	// The find bar's close hands the keyboard back on the frame after it
+	// goes, and remembers that it was on screen: it is window state, so it
+	// is tracked here rather than where the transcript happens to be.
+	ui.Watch(func() bool { return a.searching.Get() }, func(v, prev bool) {
+		if v {
+			a.findWasOpen = true
+			return
+		}
+		if prev && a.findWasOpen {
+			if a.hasSel.Peek() && a.capsOf(a.selected.Peek()).Has(core.CapSend) {
+				a.composerFocus.Set(true)
+			} else {
+				a.bodyFocus.Set(a.hasSel.Peek())
+			}
+			// The bar has closed: the flag stays until the frame that runs
+			// next, so the next frame's state agrees with what it saw.
+			a.update(func() { a.findWasOpen = false })
+		}
+	})
 	a.drainPending()
 	defer a.syncAskDrafts()
 	defer a.expireRequestReveal(a.requestReveal)
@@ -2169,22 +2188,6 @@ func (a *App) transcriptItems() []transcriptItem {
 func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 	a.md.WrapCode = !wide()
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		// The find bar's close hands the keyboard back on the frame after it
-		// goes: a watch on the flag that shows it, not a read in the body.
-		ui.Watch(func() bool { return a.searching.Get() }, func(v, prev bool) {
-			if v {
-				a.findWasOpen = true
-				return
-			}
-			if prev && a.findWasOpen {
-				a.findWasOpen = false
-				if a.hasSel.Peek() && a.capsOf(a.selected.Peek()).Has(core.CapSend) {
-					a.composerFocus.Set(true)
-				} else {
-					a.bodyFocus.Set(a.hasSel.Peek())
-				}
-			}
-		})
 		ui.Dynamic(func() {
 			a.rev.Get()
 			a.transcriptBanners()

@@ -467,8 +467,10 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 	})
 	ui.Watch(func() bool {
 		return n.panel.Get()
-	}, func(v, _ bool) {
-		if !v {
+	}, func(v, wasOpen bool) {
+		// The watch runs once as it is made: a panel that closes asks for
+		// the filters back, one that was never open does not.
+		if !v && wasOpen {
 			n.refocusFilters = true
 		}
 	})

@@ -21,6 +21,15 @@ func (a *App) openFind() {
 	a.refresh()
 }
 func (a *App) closeFind() {
+	// Closing the search starts the next one from the default options.
+	a.findOptions = newFindOptions()
+	a.closeFindQuiet()
+}
+
+// closeFindQuiet closes the bar without resetting its options: an outside
+// press that hands the bar over to another window keeps the choices the
+// person had made.
+func (a *App) closeFindQuiet() {
 	a.findTarget = nil
 	a.findNotice = ""
 	a.searching.Set(false)
@@ -28,7 +37,6 @@ func (a *App) closeFind() {
 	a.findMatches = nil
 	a.findID = ""
 	a.findIndex = -1
-	a.findOptions = newFindOptions()
 	a.findMarkdownCache = nil
 	a.refresh()
 }
@@ -406,7 +414,7 @@ func (a *App) searchOverlay(bar ui.TitleBar) {
 			})
 		})
 		panel.OnPressOutside(func() {
-			a.closeFind()
+			a.closeFindQuiet()
 		})
 		back.OverlayShortcut(0, ui.KeyEscape, func() {
 			a.closeFind()
@@ -421,7 +429,7 @@ type resultFind struct {
 }
 
 func (a *App) beginResultFind(k core.SessionKey, query, event string) {
-	a.closeFind()
+	a.closeFindQuiet()
 	a.searching.Set(true)
 	a.query.Set(query)
 	a.findTarget = &resultFind{key: k, query: query, event: event}
