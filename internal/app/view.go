@@ -63,7 +63,7 @@ func (a *App) View() {
 			Height:   int(sz.Height),
 		}
 	}, func(k navKey) {
-		if a.screen.Get() == ScreenSettings {
+		if a.screen.Peek() == ScreenSettings {
 			// The settings page remakes only when the page or section changes:
 			// its controls hold their own state, and remaking on every saved
 			// setting lost the press that made it.
@@ -101,7 +101,7 @@ func (a *App) overlaySurface(panel ui.Element) ui.Element {
 	if w, _ := windowSize(c); w > 0 {
 		panel = a.sheetPanel(panel, w)
 	}
-	if !c.Preferences().ReduceMotion {
+	if !ui.Untrack(c.Preferences).ReduceMotion {
 		panel = enterPose(panel, style.Transform{Scale: 1 - OverlayScale}, ui.Animation{Duration: MotionOverlay})
 	}
 	return a.floatingSurface(panel, a.pal.glassSurface(.78, .74))
@@ -132,7 +132,7 @@ func (a *App) overlayBack() ui.Element {
 	if a.pal.isLight() {
 		scrim, blur = style.RGBA(255, 255, 255, .22), Space16
 	}
-	if !c.Preferences().ReduceTransparency {
+	if !ui.Untrack(c.Preferences).ReduceTransparency {
 		back.Material(glass.Blur{Radius: blur})
 	}
 	back.Children(func() {
@@ -159,7 +159,7 @@ func wide() bool {
 }
 func (a *App) splitView() {
 	c := ui.Current()
-	bar := c.TitleBar().Get()
+	bar := c.TitleBar().Peek()
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		a.sidebar(bar)
 		ui.Column().Style(style.Grow(1), style.Height(style.Fill)).Children(func() {
@@ -169,10 +169,10 @@ func (a *App) splitView() {
 }
 func (a *App) narrowView() {
 	c := ui.Current()
-	bar := c.TitleBar().Get()
+	bar := c.TitleBar().Peek()
 	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Grow(1)).Children(func() {
-			if !a.hasSel.Get() && !a.termOpen {
+			if !a.hasSel.Peek() && !a.termOpen {
 				a.sidebar(bar)
 				return
 			}
@@ -187,7 +187,7 @@ func (a *App) narrowView() {
 	}
 }
 func (a *App) swipeBack(pane ui.Element) {
-	if !a.hasSel.Get() && !a.termOpen {
+	if !a.hasSel.Peek() && !a.termOpen {
 		a.swipe = swipeState{}
 		return
 	}
@@ -243,7 +243,7 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 	if len(labels) == 0 {
 		return ui.Element{}
 	}
-	index := min(max(selected.Get(), 0), len(labels)-1)
+	index := min(max(selected.Peek(), 0), len(labels)-1)
 	parts := ui.SegmentedBase(selected)
 	if onChange != nil {
 		ui.Watch(func() int {
@@ -1053,14 +1053,14 @@ func (a *App) tabBar() {
 				fn()
 			})
 		}
-		tab("sessions", S("tab.sessions"), !a.hasSel.Get(), func() {
+		tab("sessions", S("tab.sessions"), !a.hasSel.Peek(), func() {
 			a.showSessionList()
 		})
 		label, glyph := S("tab.chat"), "chat"
-		if a.originalTerminalVisible() || a.inventory == inventoryHerdr && !a.hasSel.Get() {
+		if a.originalTerminalVisible() || a.inventory == inventoryHerdr && !a.hasSel.Peek() {
 			label, glyph = S("tab.terminal"), "terminal"
 		}
-		tab(glyph, label, a.hasSel.Get(), func() {
+		tab(glyph, label, a.hasSel.Peek(), func() {
 			if !a.hasSel.Get() && !a.termOpen {
 				a.selectFirst()
 			}
@@ -1072,7 +1072,10 @@ func (a *App) tabBar() {
 }
 func (a *App) conversationPane(bar ui.TitleBar) {
 	turns := a.conversationTurns()
-	a.header(bar, turns)
+	ui.Dynamic(func() {
+		a.rev.Get()
+		a.header(bar, turns)
+	})
 	terminal := a.termOpen && a.term != nil
 	ui.Column().Key("chat-pane-body").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Hidden(terminal || a.terminalOnly()).Children(func() {
 		if !a.terminalOnly() {
@@ -1081,7 +1084,7 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 	})
 	if terminal {
 		inset := a.headerTop(bar)
-		if a.hasSel.Get() {
+		if a.hasSel.Peek() {
 			inset += (ToolbarHeight+a.headerSurfaceHeight())/2 + Space12
 		}
 		ui.Column().Key("terminal-pane-body").Style(style.Position(style.Absolute), style.Top(inset), style.Left(0), style.Right(0), style.Bottom(0)).Children(func() {
@@ -1089,16 +1092,16 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 		})
 	}
 	bottom := Space8
-	if a.hasSel.Get() && !terminal && !a.terminalOnly() {
-		bottom += a.composerOverlayHeight.Get()
+	if a.hasSel.Peek() && !terminal && !a.terminalOnly() {
+		bottom += a.composerOverlayHeight.Peek()
 	}
 	a.toastLayer(bottom)
 }
 func (a *App) conversationBody(bar ui.TitleBar, turns []conversationTurn) {
 	c := ui.Current()
 	var inset, listInset float32
-	if a.hasSel.Get() {
-		if c.Preferences().ReduceTransparency || a.local.Err() != nil || a.loading.Get() || a.loadErr.Get() != nil {
+	if a.hasSel.Peek() {
+		if ui.Untrack(c.Preferences).ReduceTransparency || a.local.Err() != nil || a.loading.Peek() || a.loadErr.Peek() != nil {
 			inset = a.headerReserve(bar)
 		} else {
 			listInset = a.headerReserve(bar)
@@ -1119,8 +1122,8 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 	c := ui.Current()
 	ui.Box().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		composerInset := float32(0)
-		if a.hasSel.Get() {
-			composerInset = a.composerOverlayHeight.Get()
+		if a.hasSel.Peek() {
+			composerInset = a.composerOverlayHeight.Peek()
 		}
 		first, last := 0, 0
 		atEnd := true
@@ -1128,10 +1131,10 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 			first, last = a.list.Visible()
 			atEnd = a.list.AtEnd()
 		}
-		showLatest := a.hasSel.Get() && last >= first && (len(a.transcript.Get()) > 0 || a.preview.Get() != nil) && !atEnd
+		showLatest := a.hasSel.Peek() && last >= first && (len(a.transcript.Peek()) > 0 || a.preview.Peek() != nil) && !atEnd
 		jumpBottom := composerInset + Space12
 		bottom, tail := float32(0), composerInset
-		if c.Preferences().ReduceTransparency {
+		if ui.Untrack(c.Preferences).ReduceTransparency {
 			bottom, tail = composerInset, 0
 			if showLatest {
 				bottom = jumpBottom + a.actionSize() + Space4
@@ -1143,7 +1146,7 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 		if sideTurnRail() {
 			a.turnRail(turns, listInset, max(composerInset, jumpBottom))
 		}
-		if !a.hasSel.Get() {
+		if !a.hasSel.Peek() {
 			return
 		}
 		ui.Column().Key("composer-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Padding(0, 0, Space12, 0), style.ZIndex(1)).PassThrough(true).Children(func() {
@@ -1152,7 +1155,7 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 				a.composerView()
 			})
 		}).DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
-			if h := bounds.H; h != a.composerOverlayHeight.Get() {
+			if h := bounds.H; h != a.composerOverlayHeight.Peek() {
 				ui.Current().Post(func() { a.composerOverlayHeight.Set(h) })
 			}
 		})
@@ -1541,7 +1544,7 @@ func sidebarRowLabel(row view.Row, source string) string {
 }
 func (a *App) sessionRow(row view.Row, siblings []view.Row, selectedBounds *ui.Rect) {
 	s := row.Session
-	sel := a.hasSel.Get() && a.selected.Get() == s.Key()
+	sel := a.hasSel.Peek() && a.selected.Peek() == s.Key()
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
 		e := ui.Column().Style(style.Padding(Space4, Space16), style.Gap(Space4), style.Height(RowHeight), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(sidebarRowLabel(row, a.sourceName(s.Source)))
 		if sel {
@@ -1819,7 +1822,7 @@ func (a *App) connectionLine() {
 }
 func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 	c := ui.Current()
-	if !a.hasSel.Get() {
+	if !a.hasSel.Peek() {
 		return
 	}
 	s, ok := a.session()
@@ -1831,7 +1834,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 					a.showSessionList()
 				})
 			}
-			headerTitle := a.titleForKey(a.selected.Get())
+			headerTitle := a.titleForKey(a.selected.Peek())
 			if ok {
 				headerTitle = a.sessionTitle(s)
 			}
@@ -1878,7 +1881,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 		})
 		ui.Spacer().PassThrough(true)
 		if ok {
-			caps := a.capsOf(a.selected.Get())
+			caps := a.capsOf(a.selected.Peek())
 			if a.termOpen {
 				a.terminalHeaderActions()
 				a.headerPaneSelector()
@@ -1934,7 +1937,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 						a.refreshSource(a.selected.Get().Source)
 					})
 					if caps.Has(core.CapNew) {
-						bareIconSquare("plus", S("header.new"), a.actionSize()).Disabled(!a.connected(a.selected.Get())).OnClick(func() {
+						bareIconSquare("plus", S("header.new"), a.actionSize()).Disabled(!a.connected(a.selected.Peek())).OnClick(func() {
 							a.openNewChat()
 						})
 					}
@@ -2197,7 +2200,7 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 		// Reading history keeps its place as rows come in below, as it did
 		// before 1.0: the offset is held while the list is not following.
 		transcript.KeepOffset(func() bool { return !a.following.Get() })
-		if a.following.Get() {
+		if a.following.Peek() {
 			transcript.FollowEnd()
 			transcript.FollowAnimation(ui.Smooth)
 		}
@@ -2355,19 +2358,19 @@ func (a *App) transcriptHistoryControls() {
 		return
 	}
 	ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space4, transcriptPad), style.Gap(Space8)).Children(func() {
-		if a.transcriptMore.Get() {
+		if a.transcriptMore.Peek() {
 			label := S("history.loadEarlier")
-			if a.transcriptOlder.Get() {
+			if a.transcriptOlder.Peek() {
 				label = S("history.loadingEarlier")
 			} else if !showLoadEarlier {
 				label = S("action.retry")
 			}
-			button := a.button(label).Disabled(a.transcriptOlder.Get())
+			button := a.button(label).Disabled(a.transcriptOlder.Peek())
 			button.OnClick(func() {
 				a.loadOlderTranscript()
 			})
 		}
-		if a.loadErr.Get() != nil {
+		if a.loadErr.Peek() != nil {
 			ui.Text(S("history.loadFailed")).Style(style.FontSize(11), style.TextColor(a.pal.Blocked))
 		}
 	})
@@ -2452,7 +2455,7 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 	}
 	if view.IsBubble(e) {
 		bubble := ui.Column().Style(style.Width(w), style.Padding(gap, 0, 0, 0), style.Gap(Space4))
-		if e.ID == localSentID && !c.Preferences().ReduceMotion {
+		if e.ID == localSentID && !ui.Untrack(c.Preferences).ReduceMotion {
 			bubble = enterPose(bubble, style.Transform{Scale: .94, Y: 8}, ui.Animation{Duration: MotionQuick})
 		}
 		bubble.Children(func() {
@@ -2545,8 +2548,8 @@ func (a *App) foldedRow(e core.Event, w float32) {
 		if label == "" {
 			label = S("event.subagent")
 		}
-		child := core.SessionKey{Source: a.selected.Get().Source, ID: e.ChildID}
-		if session, ok := a.client.Session(child); ok && session.ParentID == a.selected.Get().ID {
+		child := core.SessionKey{Source: a.selected.Peek().Source, ID: e.ChildID}
+		if session, ok := a.client.Session(child); ok && session.ParentID == a.selected.Peek().ID {
 			a.button(label).Label(S("event.subagent") + " · " + label).OnClick(func() {
 				a.open(child)
 			})
@@ -2604,8 +2607,8 @@ func (a *App) foldedRow(e core.Event, w float32) {
 				}
 			}
 			if e.ChildID != "" {
-				child := core.SessionKey{Source: a.selected.Get().Source, ID: e.ChildID}
-				if session, ok := a.client.Session(child); ok && session.ParentID == a.selected.Get().ID {
+				child := core.SessionKey{Source: a.selected.Peek().Source, ID: e.ChildID}
+				if session, ok := a.client.Session(child); ok && session.ParentID == a.selected.Peek().ID {
 					a.button(S("event.subagent") + " · " + session.Title).OnClick(func() {
 						a.open(child)
 					})
@@ -2615,8 +2618,8 @@ func (a *App) foldedRow(e core.Event, w float32) {
 				ui.Row().Style(style.Padding(Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 					ui.Textf(S("event.lines"), strings.Count(text, "\n")+1).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 					ui.Spacer()
-					if e.Truncated && a.capsOf(a.selected.Get()).Has(core.CapExpand) {
-						a.button(S("event.expand")).Style(style.FontSize(11)).Disabled(!a.connected(a.selected.Get())).OnClick(func() {
+					if e.Truncated && a.capsOf(a.selected.Peek()).Has(core.CapExpand) {
+						a.button(S("event.expand")).Style(style.FontSize(11)).Disabled(!a.connected(a.selected.Peek())).OnClick(func() {
 							a.expand(e)
 						})
 					}
@@ -2665,7 +2668,7 @@ func (a *App) expand(e core.Event) {
 }
 func (a *App) transcriptActivity(label string) {
 	c := ui.Current()
-	still := c.Preferences().ReduceMotion
+	still := ui.Untrack(c.Preferences).ReduceMotion
 	muted, accent := a.pal.Text3.Alpha(.68), a.pal.AccentText
 	ui.Row().Role(ui.RoleStatus).Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 		ui.Box().Style(style.Width(22), style.Height(Space16), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -2692,7 +2695,7 @@ func (a *App) transcriptActivity(label string) {
 }
 func motion(d time.Duration) time.Duration {
 	c := ui.Current()
-	return motionFor(c.Preferences(), d)
+	return motionFor(ui.Untrack(c.Preferences), d)
 }
 func motionFor(p ui.Preferences, d time.Duration) time.Duration {
 	if p.ReduceMotion {

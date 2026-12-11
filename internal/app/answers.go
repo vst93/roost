@@ -229,7 +229,7 @@ func (a *App) askCardBody(ask core.Ask) {
 			}
 			if busy {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
-					if !c.Preferences().ReduceMotion {
+					if !ui.Untrack(c.Preferences).ReduceMotion {
 						ui.Spinner()
 					}
 					ui.Text(S("ask.submitting")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
@@ -304,7 +304,7 @@ func (a *App) clarifyFields(ask core.Ask, disabled, stale bool) {
 	}
 	answers := make(map[string]string, len(values))
 	for key, value := range values {
-		answers[key] = value.Get()
+		answers[key] = value.Peek()
 	}
 	ready := func() bool {
 		for _, value := range values {

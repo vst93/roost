@@ -170,7 +170,9 @@ func TestNarrowWindowKeepsTheSameRowScale(t *testing.T) {
 	var rows []ui.Rect
 	for _, n := range tt.AccessAll() {
 		b := n.Bounds
-		if n.Focusable && b.H > RowHeight-2 && b.H < RowHeight+2 && b.W > 400 && b.X < 20 {
+		// A list row shows as the list's own row box and the element inside it;
+		// the content row is the inset one.
+		if n.Focusable && b.H > RowHeight-2 && b.H < RowHeight+2 && b.W > 400 && b.X >= Space12-1 && b.X < 20 {
 			rows = append(rows, ui.Rect{X: b.X, Y: b.Y, W: b.W, H: b.H})
 		}
 	}

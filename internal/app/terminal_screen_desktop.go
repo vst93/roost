@@ -656,7 +656,7 @@ func (s *terminalScreen) resumeKeyboard() { s.conn.paused.Store(false) }
 func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.WindowHidden() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	if !s.resizeRetryAt.IsZero() && !c.WindowHidden().Get() {
+	if !s.resizeRetryAt.IsZero() && !c.WindowHidden().Peek() {
 		if remaining := s.resizeRetryAt.Sub(c.Now()); remaining > 0 {
 			c.After(remaining, func() {
 				s.resizeRetryAt = time.Time{}

@@ -141,7 +141,7 @@ func (a *App) queueEditView(d *queueDetailState) {
 						})
 					})
 				} else {
-					a.primaryButton(S("queue.saveEdit")).Disabled(!current || a.local.Err() != nil || !utf8.ValidString(edit.text.Get()) || strings.TrimSpace(edit.text.Get()) == "").OnClick(func() {
+					a.primaryButton(S("queue.saveEdit")).Disabled(!current || a.local.Err() != nil || !utf8.ValidString(edit.text.Peek()) || strings.TrimSpace(edit.text.Peek()) == "").OnClick(func() {
 						a.saveQueueEdit(d, edit)
 					})
 				}

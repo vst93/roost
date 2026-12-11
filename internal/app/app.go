@@ -743,6 +743,9 @@ func (a *App) open(k core.SessionKey) {
 		a.navigation.record(a.selected.Get())
 	}
 	a.navigation.record(k)
+	// Follow the end only when the session was read at its end: a saved
+	// reading position must survive the rebuild the selection causes.
+	a.following.Set(a.local.Get(k).Follow || a.local.Get(k).ScrollID == "")
 	a.selected.Set(k)
 	a.hasSel.Set(true)
 	if session, ok := a.session(); ok {
@@ -765,8 +768,9 @@ func (a *App) open(k core.SessionKey) {
 	a.turnAtTop = 0
 	a.turnJump = turnJumpState{}
 	a.turnGlide = turnGlide{}
-	a.transcriptScroll = ui.NewScrollState()
-	a.following.Set(true)
+	// The list is remade with the selection and binds the window's scroll
+	// state, so the state stays: replacing it here would leave the new list
+	// tracking a state nobody reads, with no offset at all.
 	a.closeFind()
 	a.contentMode = 0
 	a.queueExpanded = false
@@ -812,6 +816,9 @@ func (a *App) openRoom(k core.SessionKey) {
 		a.navigation.record(a.selected.Get())
 	}
 	a.navigation.record(k)
+	// Follow the end only when the session was read at its end: a saved
+	// reading position must survive the rebuild the selection causes.
+	a.following.Set(a.local.Get(k).Follow || a.local.Get(k).ScrollID == "")
 	a.selected.Set(k)
 	a.hasSel.Set(true)
 	a.autoSelect = false
@@ -830,8 +837,9 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.turnAtTop = 0
 	a.turnJump = turnJumpState{}
 	a.turnGlide = turnGlide{}
-	a.transcriptScroll = ui.NewScrollState()
-	a.following.Set(true)
+	// The list is remade with the selection and binds the window's scroll
+	// state, so the state stays: replacing it here would leave the new list
+	// tracking a state nobody reads, with no offset at all.
 	a.closeFind()
 	a.contentMode = 0
 	a.queueExpanded = false
@@ -1544,7 +1552,7 @@ func (a *App) askField(key string) *ui.Signal[string] {
 func (a *App) syncAskDrafts() {
 	for k, h := range a.askHolders {
 		if h != nil {
-			a.askDrafts[k] = h.Get()
+			a.askDrafts[k] = h.Peek()
 		}
 	}
 }
@@ -1763,10 +1771,16 @@ func (a *App) initSignals() {
 		a.composerOverlayHeight = ui.NewSignal(float32(0))
 	}
 	if a.transcriptFeed == nil {
-		a.transcriptFeed = ui.NewMemoFunc(func() []transcriptItem { return a.transcriptItems() }, nil)
+		a.transcriptFeed = ui.NewMemoFunc(func() []transcriptItem {
+			a.rev.Get()
+			return a.transcriptItems()
+		}, nil)
 	}
 	if a.sidebarFeed == nil {
-		a.sidebarFeed = ui.NewMemoFunc(func() []sidebarItem { return a.sidebarItems() }, nil)
+		a.sidebarFeed = ui.NewMemoFunc(func() []sidebarItem {
+			a.rev.Get()
+			return a.sidebarItems()
+		}, nil)
 	}
 }
 

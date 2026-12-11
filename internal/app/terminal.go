@@ -32,7 +32,7 @@ type termPane struct {
 	key           core.SessionKey
 	pane          core.Session
 	input         *terminalInputDraft
-	scroll        ui.ScrollState
+	scroll        *ui.ScrollState
 	native        *terminalScreen
 	nativeTried   bool
 	nativeFocused bool
@@ -88,7 +88,7 @@ func (a *App) openTerminal() {
 	a.closeTerminal()
 	a.closeFind()
 	a.turnGlide = turnGlide{}
-	a.term = &termPane{original: true, key: s.Key(), pane: s, source: a.sourceOf(s.Source)}
+	a.term = &termPane{original: true, key: s.Key(), pane: s, source: a.sourceOf(s.Source), scroll: ui.NewScrollState()}
 	a.term.input = a.terminalInputs[identityOf(s)]
 	delete(a.terminalInputs, identityOf(s))
 	if a.term.input == nil {
@@ -284,7 +284,7 @@ func (a *App) originalTerminalView() {
 		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
 	}
 	keyboard = keyboard && t.native != nil
-	if keyboard && ready && !t.loading && !c.WindowHidden().Get() && t.keyErr == nil && (t.native == nil || !t.native.live.Load()) {
+	if keyboard && ready && !t.loading && !c.WindowHidden().Peek() && t.keyErr == nil && (t.native == nil || !t.native.live.Load()) {
 		const interval = 250 * time.Millisecond
 		now := c.Now()
 		if t.nextRead.IsZero() {
@@ -329,7 +329,7 @@ func (a *App) originalTerminalView() {
 }
 func (a *App) terminalGlass(sheet ui.Element) {
 	c := ui.Current()
-	if c.Preferences().ReduceTransparency {
+	if ui.Untrack(c.Preferences).ReduceTransparency {
 		sheet.Style(style.Background(a.pal.Bg), style.BorderWidth(1), style.BorderColor(a.pal.Hairline))
 		return
 	}
@@ -437,7 +437,7 @@ func (a *App) terminalHeaderActions() {
 	})
 }
 func (a *App) terminalTextView(t *termPane, hasSnapshot bool) {
-	ui.ScrollView().Key(identityOf(t.pane)).Style(style.Grow(1), style.Width(style.Fill), style.Padding(Space12, Space16)).TrackScroll(&t.scroll).Children(func() {
+	ui.ScrollView().Key(identityOf(t.pane)).Style(style.Grow(1), style.Width(style.Fill), style.Padding(Space12, Space16)).TrackScroll(t.scroll).Children(func() {
 		text := t.screen.Text
 		if text == "" {
 			if hasSnapshot {
@@ -466,7 +466,7 @@ func (a *App) terminalInputView(t *termPane, ready bool) {
 		in.Placeholder(S("terminal.input"))
 		in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.MinHeight(a.actionSize()))
 		in.Label(S("terminal.input")).Disabled(draft.sending)
-		b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill)).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(!ready || draft.sending || strings.TrimSpace(draft.text.Get()) == "")
+		b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill)).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(!ready || draft.sending || strings.TrimSpace(draft.text.Peek()) == "")
 		b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
 		b.Children(func() {
 			ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.OnAccent))
@@ -541,19 +541,19 @@ func (a *App) openTerminalIn(dir string) {
 	}
 	a.closeTerminal()
 	if dir != "" && !dirExists(dir) {
-		a.term = &termPane{err: fmt.Errorf("%s: %s", S("terminal.localDirMissing"), dir)}
+		a.term = &termPane{err: fmt.Errorf("%s: %s", S("terminal.localDirMissing"), dir), scroll: ui.NewScrollState()}
 		a.termOpen = true
 		a.refresh()
 		return
 	}
 	t, err := newAuxiliaryTerminal(dir)
 	if err != nil {
-		a.term = &termPane{err: err}
+		a.term = &termPane{err: err, scroll: ui.NewScrollState()}
 		a.termOpen = true
 		a.refresh()
 		return
 	}
-	a.term = &termPane{term: t, cwd: dir}
+	a.term = &termPane{term: t, cwd: dir, scroll: ui.NewScrollState()}
 	a.termOpen = true
 	a.refresh()
 }

@@ -209,7 +209,7 @@ func (a *App) requestsView() {
 				}
 				a.panelSearch(ui.Row().Key("request-filter").Style(s.NoShrink(true)), p.query, S("requests.filter"), S("requests.filter")).AutoFocus()
 				ui.Text(S("requests.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
-				items := a.pendingRequests(p.query.Get())
+				items := a.pendingRequests(p.query.Peek())
 				ui.Textf(S("requests.shown"), len(items), len(a.client.Asks())).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				ui.ScrollView().Key("request-inventory").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {

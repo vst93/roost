@@ -71,10 +71,10 @@ func (a *App) localDrafts(query string) []localDraft { // Local drafts include u
 	// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 
 	states := a.local.All()
-	if a.selected.Get().ID != "" {
-		st := states[a.selected.Get()]
-		st.Draft = a.composer.Get()
-		states[a.selected.Get()] = st
+	if a.selected.Peek().ID != "" {
+		st := states[a.selected.Peek()]
+		st.Draft = a.composer.Peek()
+		states[a.selected.Peek()] = st
 	}
 	var out []localDraft
 	for k, st := range states {
@@ -244,7 +244,7 @@ func (a *App) draftsView() {
 				}
 				a.panelSearch(ui.Row().Key("draft-filter").Style(s.NoShrink(true)), d.query, S("drafts.filter"), S("drafts.filter")).AutoFocus()
 				ui.Text(S("drafts.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
-				items := a.filterLocalDrafts(all, d.query.Get())
+				items := a.filterLocalDrafts(all, d.query.Peek())
 				summary := fmt.Sprintf(S("drafts.matches"), len(items), len(all))
 				if a.local.Err() != nil {
 					summary = ""

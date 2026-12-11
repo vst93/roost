@@ -157,7 +157,7 @@ func (a *App) queueDetailView() {
 							a.beginQueueEdit(d)
 						})
 						if d.overview == nil {
-							a.button(S("queue.take")).Disabled(!current || busy || a.composer.Get() != "").OnClick(func() {
+							a.button(S("queue.take")).Disabled(!current || busy || a.composer.Peek() != "").OnClick(func() {
 								a.takeQueued(d.key, d.index, d.text)
 							})
 						}
@@ -168,7 +168,7 @@ func (a *App) queueDetailView() {
 					if current && !a.queueEditAllowed(d) {
 						ui.Text(S("queue.editUnavailable")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 					}
-					if d.overview == nil && current && a.composer.Get() != "" {
+					if d.overview == nil && current && a.composer.Peek() != "" {
 						ui.Text(S("queue.keepDraft")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 					}
 				}

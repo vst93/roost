@@ -124,7 +124,9 @@ func (a *App) locateHistoryRow(i int) {
 	a.following.Set(false)
 	a.turnJump = turnJumpState{}
 	a.turnGlide = turnGlide{}
-	a.list.ScrollTo(i, s.Start)
+	if a.list != nil {
+		a.list.ScrollTo(i, s.Start)
+	}
 	a.refresh()
 }
 func (a *App) searchBar() ui.Element {
@@ -139,7 +141,7 @@ func (a *App) searchBar() ui.Element {
 		height = 156
 	}
 	if _, h := windowSize(c); h > 0 {
-		height = min(height, max(80, h-a.headerReserve(c.TitleBar().Get())-Space24))
+		height = min(height, max(80, h-a.headerReserve(c.TitleBar().Peek())-Space24))
 	}
 	panel := ui.Column().Style(s.Width(width), s.Height(height), s.AlignSelf(s.End), s.Padding(Space12), s.Gap(Space8), s.Radius(RadiusPanel)).Material(a.pal.chrome())
 	panel.Children(func() {
@@ -177,7 +179,7 @@ func (a *App) searchBar() ui.Element {
 				return false
 			})
 			n := len(a.findMatches)
-			if strings.TrimSpace(a.query.Get()) != "" {
+			if strings.TrimSpace(a.query.Peek()) != "" {
 				label := S("search.none")
 				if n > 0 {
 					label = fmt.Sprintf(S("search.messages"), n)
@@ -216,18 +218,18 @@ type findMarkdownCacheEntry struct {
 }
 
 func (a *App) highlightMarkdown(id, source string) string {
-	query := strings.TrimSpace(a.query.Get())
+	query := strings.TrimSpace(a.query.Peek())
 	if !a.searching || query == "" || source == "" {
 		return source
 	}
 	if a.findMarkdownCache == nil {
 		a.findMarkdownCache = make(map[string]findMarkdownCacheEntry)
 	}
-	if cached, ok := a.findMarkdownCache[id]; ok && cached.source == source && cached.query == query && cached.matchCase == a.findOptions.matchCase.Get() {
+	if cached, ok := a.findMarkdownCache[id]; ok && cached.source == source && cached.query == query && cached.matchCase == a.findOptions.matchCase.Peek() {
 		return cached.marked
 	}
-	marked := markMarkdownText(source, query, a.findOptions.matchCase.Get())
-	a.findMarkdownCache[id] = findMarkdownCacheEntry{source: source, query: query, matchCase: a.findOptions.matchCase.Get(), marked: marked}
+	marked := markMarkdownText(source, query, a.findOptions.matchCase.Peek())
+	a.findMarkdownCache[id] = findMarkdownCacheEntry{source: source, query: query, matchCase: a.findOptions.matchCase.Peek(), marked: marked}
 	return marked
 }
 
@@ -309,14 +311,20 @@ func markMarkdownText(source, query string, matchCase bool) string {
 	out.WriteString(source[last:])
 	return out.String()
 }
+
+// highlightPad is the room a search highlight gives its glyphs on each side:
+// half a spacing unit, which hugs the run without touching the letters beside
+// it.
+const highlightPad float32 = 2
+
 func (a *App) findSpans(text string) []ui.Span {
-	q := strings.TrimSpace(a.query.Get())
+	q := strings.TrimSpace(a.query.Peek())
 	if !a.searching || q == "" || text == "" {
 		return nil
 	}
 	needle, haystack := []rune(q), []rune(text)
 	folded := haystack
-	if !a.findOptions.matchCase.Get() {
+	if !a.findOptions.matchCase.Peek() {
 		needle = []rune(strings.ToLower(q))
 		folded = []rune(strings.ToLower(text))
 	}
@@ -347,7 +355,7 @@ func (a *App) findSpans(text string) []ui.Span {
 		if at > start {
 			spans = append(spans, ui.Span{Text: string(haystack[start:at])})
 		}
-		spans = append(spans, ui.Span{Text: string(haystack[at : at+len(needle)]), Style: s.Of(s.TextColor(s.Hex("#1c1c1e")), s.Background(s.Hex("#ffd60a")), s.Radius(3), s.Padding(0, 2))})
+		spans = append(spans, ui.Span{Text: string(haystack[at : at+len(needle)]), Style: s.Of(s.TextColor(s.Hex("#1c1c1e")), s.Background(s.Hex("#ffd60a")), s.Radius(3), s.Padding(0, highlightPad))})
 		start = at + len(needle)
 	}
 	return spans
@@ -366,7 +374,7 @@ func (a *App) findRowTint(id string) s.Color {
 		return s.Transparent
 	}
 	alpha := float32(.18)
-	if !c.Preferences().ReduceMotion && !a.findPulseUntil.IsZero() {
+	if !ui.Untrack(c.Preferences).ReduceMotion && !a.findPulseUntil.IsZero() {
 		remaining := time.Until(a.findPulseUntil)
 		if remaining > 0 {
 			alpha += .22 * float32(remaining) / float32(900*time.Millisecond)

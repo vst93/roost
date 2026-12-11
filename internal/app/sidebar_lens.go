@@ -12,7 +12,7 @@ const paneInset = Space4
 func (a *App) paneLens() {
 	c := ui.Current()
 	pane := ui.Box().Style(s.Position(s.Absolute), s.Top(paneInset), s.Bottom(paneInset), s.Left(paneInset), s.Right(paneInset), s.Radius(RadiusPanel), s.ZIndex(-1)).IgnoreInput(true)
-	if c.Preferences().ReduceTransparency {
+	if ui.Untrack(c.Preferences).ReduceTransparency {
 		pane.Style(s.Background(a.pal.Bg), s.BorderWidth(1), s.BorderColor(a.pal.Hairline))
 		return
 	}
@@ -65,8 +65,8 @@ func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a transluce
 	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 
 	var target ui.Rect
-	list := ui.List(items, sidebarItemKey, func(it sidebarItem, r ui.ListRow) {
-		a.sidebarRow(it, r.Index(), items, &target)
+	list := ui.List(a.sidebarFeed, sidebarItemKey, func(it sidebarItem, r ui.ListRow) {
+		a.sidebarRow(it, r.Index(), a.sidebarFeed.Peek(), &target)
 	})
 	list.KeepOffset(true)
 	a.sidebarList = list
@@ -76,7 +76,7 @@ func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a transluce
 	})
 	list.Draw(func(p *ui.Painter, viewport ui.Rect) {
 		visible := target.H > 0 && target.Y+target.H > viewport.Y && target.Y < viewport.Y+viewport.H
-		y := indicator.update(p.Now(), a.selected.Get(), target.Y, visible, p.Preferences().ReduceMotion)
+		y := indicator.update(p.Now(), a.selected.Peek(), target.Y, visible, p.Preferences().ReduceMotion)
 		if visible {
 			p.Clip(viewport, 0, func() {
 				p.Fill(ui.Rect{X: target.X, Y: y, W: target.W, H: target.H}, a.pal.Selected, RadiusControl)

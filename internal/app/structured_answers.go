@@ -9,6 +9,19 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
+// decodedDefault is a field's default as its text: a JSON string's value, or
+// the raw default for other JSON.
+func decodedDefault(def string) string {
+	var raw any
+	if json.Unmarshal([]byte(def), &raw) != nil {
+		return def
+	}
+	if s, ok := raw.(string); ok {
+		return s
+	}
+	return def
+}
+
 func (a *App) structuredAnswerFields(ask core.Ask, disabled bool) {
 	answers := make(map[string]string, len(ask.Questions))
 	ready := true
@@ -17,14 +30,9 @@ func (a *App) structuredAnswerFields(ask core.Ask, disabled bool) {
 		_, initialized := a.askHolders[key]
 		value := a.askField(key)
 		if !initialized && field.Default != "" {
-			var raw any
-			if json.Unmarshal([]byte(field.Default), &raw) == nil {
-				if decoded, ok := raw.(string); ok {
-					value.Set(decoded)
-				} else if raw != nil {
-					value.Set(field.Default)
-				}
-			}
+			// The default is written after the card is built: a write here
+			// would wake the build that is running.
+			ui.Current().Post(func() { value.Set(decodedDefault(field.Default)) })
 		}
 		label := field.Question
 		if field.Optional {
@@ -44,17 +52,17 @@ func (a *App) structuredAnswerFields(ask core.Ask, disabled bool) {
 			// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			a.textInput(value).Label(field.Question).Style(style.MinHeight(a.actionSize()), style.Width(style.Fill)).Disabled(disabled)
 		}
-		if field.Optional && value.Get() == "" {
+		if field.Optional && value.Peek() == "" {
 			continue
 		}
-		_, err := field.ParseValue(value.Get())
+		_, err := field.ParseValue(value.Peek())
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if err != nil && value.Get() != "" {
+		if err != nil && value.Peek() != "" {
 			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(S("ask.invalidValue")).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
 		}
-		ready = ready && err == nil && (value.Get() != "" || (field.Multi && field.MinItems == nil))
-		answers[field.ID] = value.Get()
+		ready = ready && err == nil && (value.Peek() != "" || (field.Multi && field.MinItems == nil))
+		answers[field.ID] = value.Peek()
 	}
 	a.primaryButton(S("ask.answer")).Disabled(disabled || !ready).OnClick(func() {
 		a.answerAsk(ask, "", answers, "")
@@ -64,7 +72,7 @@ func (a *App) structuredAnswerFields(ask core.Ask, disabled bool) {
 func (a *App) structuredChoices(field core.AskQ, value *ui.Signal[string], disabled bool) {
 	var selected []string
 	if field.Multi {
-		_ = json.Unmarshal([]byte(value.Get()), &selected)
+		_ = json.Unmarshal([]byte(value.Peek()), &selected)
 	}
 	ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
 		for i, option := range field.Options {
@@ -72,7 +80,7 @@ func (a *App) structuredChoices(field core.AskQ, value *ui.Signal[string], disab
 			if i < len(field.OptionLabels) {
 				label = field.OptionLabels[i]
 			}
-			chosen := value.Get() == option
+			chosen := value.Peek() == option
 			if field.Multi {
 				chosen = slices.Contains(selected, option)
 			}

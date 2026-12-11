@@ -94,16 +94,16 @@ func (a *App) queueReason(st store.SessionLocal) string {
 	}
 }
 func (a *App) queueStrip() {
-	if !a.hasSel.Get() {
+	if !a.hasSel.Peek() {
 		return
 	}
-	k := a.selected.Get()
+	k := a.selected.Peek()
 	st := a.local.Get(k)
 	q := st.Queue
 	if len(q) == 0 {
 		return
 	}
-	draftBusy := a.composer.Get() != ""
+	draftBusy := a.composer.Peek() != ""
 	ui.Column().Style(style.Padding(Space8, Space12), style.Radius(RadiusCard), style.Gap(Space8), style.BorderWidth(1), style.BorderColor(a.pal.Stroke)).Material(a.pal.controlGlass()).Children(func() {
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			a.label(S("queue.title"), a.pal.Working)

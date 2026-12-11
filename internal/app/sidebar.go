@@ -301,7 +301,7 @@ func (a *App) sidebarControls() {
 		})
 		ui.Spacer()
 		a.sourceScope(conns)
-		trigger := bareIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel.Get())
+		trigger := bareIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel.Peek())
 		if a.sidebarNav.refocusFilters {
 			trigger.Focus()
 			a.sidebarNav.refocusFilters = false
@@ -325,8 +325,8 @@ func (a *App) sourceScope(conns []*client.Conn) {
 	}
 	sel := ui.SelectBase(a.sidebarNav.source)
 	label := S("sidebar.allSources")
-	if a.sidebarNav.source.Get() != "" {
-		label = a.sourceName(a.sidebarNav.source.Get())
+	if a.sidebarNav.source.Peek() != "" {
+		label = a.sourceName(a.sidebarNav.source.Peek())
 	}
 	sel.Trigger.Label(S("sidebar.sourceFilter")).Style(style.Padding(0, Space8), style.Radius(RadiusPill), style.NoShrink(true), style.MinWidth(0), style.MinHeight(a.actionSize())).Children(func() {
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {

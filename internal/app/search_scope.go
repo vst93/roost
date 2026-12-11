@@ -63,8 +63,8 @@ func (a *App) paletteScopeView() {
 			source := a.palette.source
 			sel := ui.SelectBase(source)
 			label := S("sidebar.allSources")
-			if source.Get() != "" {
-				label = string(source.Get()) + " · " + a.sourceName(source.Get())
+			if source.Peek() != "" {
+				label = string(source.Peek()) + " · " + a.sourceName(source.Peek())
 			}
 			// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
 			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
@@ -115,7 +115,7 @@ func (a *App) paletteScopeView() {
 			})
 		})
 		hint := S("palette.metadataHint")
-		if !a.palette.metadataOnly.Get() {
+		if !a.palette.metadataOnly.Peek() {
 			available, total := a.paletteCoverage()
 			hint = fmt.Sprintf(S("palette.coverage"), available, total)
 		}

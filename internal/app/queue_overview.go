@@ -170,7 +170,7 @@ func (a *App) queuesView() {
 				}
 				a.panelSearch(ui.Row().Key("queue-filter").Style(s.NoShrink(true)), p.query, S("queues.filter"), S("queues.filter")).AutoFocus()
 				ui.Text(S("queues.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
-				items := a.filterLocalQueues(all, p.query.Get())
+				items := a.filterLocalQueues(all, p.query.Peek())
 				matched := 0
 				for _, q := range items {
 					matched += len(q.state.Queue)

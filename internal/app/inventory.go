@@ -93,10 +93,11 @@ const paneSelectorMaxWidth float32 = 176
 
 func (a *App) paneSelector() {
 	showing := a.originalTerminalVisible()
-	selected := ui.NewSignal(0)
+	initial := 0
 	if showing {
-		selected.Set(1)
+		initial = 1
 	}
+	selected := ui.NewSignal(initial)
 	a.glassSegmented(selected, func(v int) {
 		if v == 1 && !showing {
 			a.openTerminal()

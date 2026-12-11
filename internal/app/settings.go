@@ -79,7 +79,7 @@ func (a *App) settingsView() {
 func (a *App) settingsPaneHeader() {
 	c := ui.Current()
 	compact := compactSettings()
-	bar := c.TitleBar().Get()
+	bar := c.TitleBar().Peek()
 	ui.Column().Style(style.Width(style.Fill)).DragWindow().Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Padding(max(bar.Bottom, Space8), max(bar.Right, Space16), Space8, max(bar.Left, Space16)), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			backLabel := S("settings.backToChat")
@@ -454,7 +454,7 @@ func (a *App) sourceFields() {
 		ui.Column().Style(style.Gap(Space8)).Children(func() {
 			ui.Text(S("settings.kind")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 			kinds := []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP"}
-			kindSig := ui.NewSignal(kinds[a.form.kind.Get()])
+			kindSig := ui.NewSignal(kinds[a.form.kind.Peek()])
 			a.sourceKindSelect(kindSig, kinds, func(i int) {
 				a.form.kind.Set(i)
 				src.Kind = kindOf(i)
@@ -473,7 +473,7 @@ func (a *App) sourceFields() {
 					a.glassSegmented(a.form.transport, nil, S("remote.transportDirect"), "SSH", "Roost Relay").Style(style.MinHeight(a.segmentedHeight()))
 				})
 			}
-			switch a.form.transport.Get() {
+			switch a.form.transport.Peek() {
 			case 1:
 				field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
 				field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
@@ -514,7 +514,7 @@ func (a *App) sourceFields() {
 				ui.Text(S("remote.transport")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 				a.glassSegmented(a.form.transport, nil, S("remote.transportDirect"), "SSH", "Roost Relay").Style(style.MinHeight(a.segmentedHeight()))
 			})
-			switch a.form.transport.Get() {
+			switch a.form.transport.Peek() {
 			case 1:
 				field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
 				field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
@@ -551,7 +551,7 @@ func (a *App) sourceActions(src *core.Source) {
 			ui.Spinner()
 		}
 		ui.Spacer()
-		a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill)).Disabled(strings.TrimSpace(a.form.name.Get()) == "").OnClick(a.saveSource)
+		a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill)).Disabled(strings.TrimSpace(a.form.name.Peek()) == "").OnClick(a.saveSource)
 	})
 	if a.form.testMsg != "" {
 		col := a.pal.Done
@@ -569,7 +569,7 @@ func (a *App) sourceKindSelect(value *ui.Signal[string], kinds []string, onPick 
 	sel := ui.SelectBase(value)
 	height := max(a.actionSize(), settingsControlHeight())
 	sel.Trigger.Label(S("settings.kind")).Style(style.MinHeight(height), style.Width(style.Fill), style.Padding(0, Space12), style.Gap(Space8), style.Radius(RadiusControl)).Material(a.pal.controlGlass()).Children(func() {
-		ui.Text(value.Get()).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MaxLines(1))
+		ui.Text(value.Peek()).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MaxLines(1))
 		ui.Icon(icon("chevron-down")).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text2))
 	})
 	sel.Popup(func(panel ui.Element) {
@@ -578,7 +578,7 @@ func (a *App) sourceKindSelect(value *ui.Signal[string], kinds []string, onPick 
 		ui.ScrollView().Style(style.MaxHeight(min(360, h/2))).Children(func() {
 			for _, kind := range kinds {
 				item := sel.Item(kind).Label(kind).Style(style.MinHeight(height), style.Padding(0, Space12), style.Radius(RadiusControl))
-				a.popoverItem(item, false, kind == value.Get())
+				a.popoverItem(item, false, kind == value.Peek())
 				item.Children(func() {
 					ui.Text(kind).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text))
 				})

@@ -366,7 +366,7 @@ func (a *App) paletteResults() {
 	c := ui.Current()
 	if a.palette.searching {
 		ui.Row().Style(style.Padding(Space8, Space16), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
-			if !c.Preferences().ReduceMotion {
+			if !ui.Untrack(c.Preferences).ReduceMotion {
 				ui.Spinner()
 			}
 			label := S("palette.searching")
@@ -403,7 +403,7 @@ func (a *App) paletteResults() {
 			return
 		}
 		ui.Column().Style(style.Padding(Space24, Space16), style.Gap(Space8), style.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
-			query := strings.TrimSpace(a.palette.query.Get())
+			query := strings.TrimSpace(a.palette.query.Peek())
 			switch {
 			case query == "":
 				ui.Text(S("palette.hint")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
@@ -414,7 +414,7 @@ func (a *App) paletteResults() {
 					a.openSettings()
 				})
 			default:
-				if available, _ := a.paletteCoverage(); !a.palette.metadataOnly.Get() && available == 0 {
+				if available, _ := a.paletteCoverage(); !a.palette.metadataOnly.Peek() && available == 0 {
 					ui.Text(S("palette.unavailableScope")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
 				} else {
 					ui.Text(S("palette.noMatches")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
@@ -453,7 +453,7 @@ func (a *App) paletteRow(h paletteHit, i int) {
 		ui.Text(kind+" · "+identity).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(2))
 		if strings.TrimSpace(h.snippet) != "" {
 			ui.Text(oneLine(h.snippet, 180)).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.MaxLines(2))
-		} else if strings.TrimSpace(a.palette.query.Get()) != "" {
+		} else if strings.TrimSpace(a.palette.query.Peek()) != "" {
 			ui.Text(S("palette.openSession")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
 	})

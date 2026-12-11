@@ -6,7 +6,7 @@ import (
 )
 
 func (a *App) shouldRevealRequest(ask core.Ask) bool {
-	return a.requestReveal != nil && a.hasSel.Get() && a.selected.Get() == requestSession(ask) && !a.termOpen && !a.navigationBlocked() && reflect.DeepEqual(*a.requestReveal, ask)
+	return a.requestReveal != nil && a.hasSel.Peek() && a.selected.Peek() == requestSession(ask) && !a.termOpen && !a.navigationBlocked() && reflect.DeepEqual(*a.requestReveal, ask)
 }
 func (a *App) expireRequestReveal(start *core.Ask) {
 	if a.requestReveal == start {

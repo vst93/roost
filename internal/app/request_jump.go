@@ -62,13 +62,10 @@ func (a *App) requestJumpView(asks []core.Ask) {
 		Name   string
 		Target core.SessionKey
 		Client *client.Client
-	}{"request-jump", a.selected.Get(), cl})
+	}{"request-jump", a.selected.Peek(), cl})
 	open := ui.NewSignal(false)
 	items := ui.NewSignalFunc([]*requestSnapshot(nil), nil)
-	blocked := a.navigationBlocked() || a.termOpen || !a.hasSel.Get()
-	if blocked {
-		open.Set(false)
-	}
+	blocked := a.navigationBlocked() || a.termOpen || !a.hasSel.Peek()
 	row.Children(func() {
 		menu := ui.MenuBase(open)
 		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Style(s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.Panel)).Children(func() {
@@ -91,7 +88,7 @@ func (a *App) requestJumpView(asks []core.Ask) {
 			panel.Style(s.Width(min(float32(400), w-36)), s.MaxHeight(min(float32(360), h*.55)), s.Padding(Space4), s.Gap(Space4), s.Radius(RadiusControl), s.Overflow(s.Clip))
 			a.popoverSurface(panel)
 			ui.Text(S("requests.jumpHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(Space4, Space8))
-			for _, d := range items.Get() {
+			for _, d := range items.Peek() {
 				current := a.currentRequest(d)
 				ask := d.ask
 				label := fmt.Sprintf(S("requests.jumpTo"), localSessionLabel(requestSession(ask)), ask.ID) + " · " + oneLine(view.AskTitle(ask), 160)

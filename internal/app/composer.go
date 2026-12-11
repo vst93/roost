@@ -230,12 +230,11 @@ func (a *App) composerView() {
 				ui.Text(S("composer.readonly")).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 				ui.Text(S("composer.readonlyHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			}
-			if a.composer.Get() == "" {
+			if a.composer.Peek() == "" {
 				return
 			}
 		}
-		unsaved := a.local.Err() != nil || st.Draft != a.composer.Get()
-		if unsaved {
+		ui.Show(func() bool { return a.local.Err() != nil || st.Draft != a.composer.Get() }, func() {
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Padding(0, Space12, 0, Space12)).Children(func() {
 				ui.Text(S("composer.unsaved")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Blocked), style.Grow(1))
 				if a.local.Err() == nil {
@@ -244,8 +243,8 @@ func (a *App) composerView() {
 					})
 				}
 			})
-		}
-		if st.DraftUnconfirmed && st.Draft == a.composer.Get() && !a.draining[k] {
+		})
+		if st.DraftUnconfirmed && st.Draft == a.composer.Peek() && !a.draining[k] {
 			ui.Text(S("composer.sendUnconfirmed")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Blocked))
 		}
 		a.composerQueue(k)
@@ -261,8 +260,8 @@ func (a *App) composerView() {
 			}
 			writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
 			stopping := a.stopInFlight(k)
-			running := a.turnRunning() || stopping || a.preview.Get() != nil && a.preview.Get().Streaming
-			hasText := strings.TrimSpace(a.composer.Get()) != ""
+			running := a.turnRunning() || stopping || a.preview.Peek() != nil && a.preview.Peek().Streaming
+			hasText := strings.TrimSpace(a.composer.Peek()) != ""
 			canStop := writable && caps.Has(core.CapInterrupt) && running
 			canSubmit := caps.Has(core.CapSend) || !online && !a.sourceOf(k.Source).Kind.ReadOnly()
 			size := max(Space32, a.tapMin())
@@ -332,7 +331,7 @@ func (a *App) composerContext(size float32) {
 		if !hasSession {
 			return
 		}
-		model, provider, tokens, historyEffort := latestResponseMetadata(a.transcript.Get(), a.preview.Get())
+		model, provider, tokens, historyEffort := latestResponseMetadata(a.transcript.Peek(), a.preview.Peek())
 		if s.Model != "" {
 			model, provider = s.Model, s.Provider
 		}
@@ -424,7 +423,7 @@ func (a *App) composerSubmitButton(size float32, label, hint string, enabled, bu
 		ink = a.pal.Text2
 	}
 	button.Style(style.Width(size)).Children(func() {
-		if busy && !c.Preferences().ReduceMotion {
+		if busy && !ui.Untrack(c.Preferences).ReduceMotion {
 			ui.Spinner().Style(style.Width(Space16), style.Height(Space16))
 		} else {
 			ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink))

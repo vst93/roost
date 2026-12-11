@@ -31,47 +31,17 @@ type turnJumpState struct {
 	ready       bool
 }
 
-func (a *App) conversationTurns() []conversationTurn { // TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	// Keep an explicit selection when the list cannot align it to the reading
-	// line (for example, all turns fit). Moving to another visible range clears it.
-	// Snapshots are replaced as pages arrive. Ordinary paints reuse their turn
-	// index, so scrolling only lays out the visible rows.
-	// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-	// MyGo measures a virtual transcript as it scrolls. Glide toward an estimated
-	// offset and refine it as soon as the target row enters the viewport.
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	// Keep the overview useful on tall and short windows. At most five direct
-	// stops flank the current turn. The index opens the full set.
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	// Recenter the visible window whenever the active turn changes. The
-	// clamp keeps the first and last turns reachable while putting roughly
-	// two neighbouring stops above and below the active one.
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// Retarget from the currently painted point when scrolling crosses another turn.
-	// TODO(mygo 1.0): .Size(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(a.pal.AccentText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .MaxHeight(min(float32(320), h*.42)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	// TODO(mygo 1.0): .TextColor(a.pal.AccentText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-
-	events := a.transcript.Get()
-	if len(events) == len(a.turnSource.Get()) && (len(events) == 0 || &events[0] == &a.turnSource.Get()[0]) {
-		return a.turns.Get()
-	}
-	a.turnSource.Set(events)
-	clear(a.turns.Get())
-	a.turns.Set(a.turns.Get()[:0])
+func (a *App) conversationTurns() []conversationTurn {
+	events := a.transcript.Peek()
+	out := make([]conversationTurn, 0, len(events))
 	for i, e := range events {
 		if e.Kind == core.EventMessage && e.Role == core.RoleUser {
-			a.turns.Set(append(a.turns.Get(), conversationTurn{row: i, prompt: e.Text}))
+			out = append(out, conversationTurn{row: i, prompt: e.Text})
 		}
 	}
-	return a.turns.Get()
+	return out
 }
+
 func (a *App) currentTurn(turns []conversationTurn) int {
 	first, last := 0, -1
 	if a.list != nil {
@@ -81,7 +51,7 @@ func (a *App) currentTurn(turns []conversationTurn) int {
 	if jump.id != "" {
 		if !jump.ready || first == jump.first && last == jump.last {
 			for i, turn := range turns {
-				if a.transcript.Get()[turn.row].ID == jump.id {
+				if a.transcript.Peek()[turn.row].ID == jump.id {
 					return i
 				}
 			}
@@ -137,7 +107,7 @@ func (a *App) advanceTurnGlide(row int, viewport ui.Rect, rowY float32, found bo
 		if a.list != nil {
 			first, _ = a.list.Visible()
 		}
-		average := (scroll.MaxY() + viewport.H - topPadding) / float32(len(a.transcript.Get()))
+		average := (scroll.MaxY() + viewport.H - topPadding) / float32(len(a.transcript.Peek()))
 		destination = float32(row) * average
 		_ = first
 		g.attempts++
@@ -162,7 +132,7 @@ func (a *App) turnRail(turns []conversationTurn, inset, bottom float32) {
 	current := a.currentTurn(turns)
 	count := min(len(turns), max(1, min(5, int((height-inset-bottom-ToolbarHeight-Space32)/turnTickHeight))))
 	ui.Column().Style(s.Position(s.Absolute), s.Right(Space12), s.Top(inset), s.Bottom(max(Space16, bottom)), s.Justify(s.Center), s.ZIndex(2)).PassThrough(true).Children(func() {
-		rail := ui.Column().Key(a.selected.Get()).Style(s.Padding(Space4, 0), s.Align(s.Center))
+		rail := ui.Column().Key(a.selected.Peek()).Style(s.Padding(Space4, 0), s.Align(s.Center))
 		marker := newLocal(func() turnMarker {
 			return turnMarker{}
 		})
@@ -182,7 +152,7 @@ func (a *App) turnRail(turns []conversationTurn, inset, bottom float32) {
 		}).Children(func() {
 			for i := start; i < start+count; i++ {
 				label := fmt.Sprintf(S("turn.position"), i+1, len(turns))
-				b := ui.ButtonBase().Key(a.transcript.Get()[turns[i].row].ID).Style(s.Width(Space32), s.Height(turnTickHeight), s.Radius(RadiusPill)).Label(label).Tooltip(turnPrompt(turns[i].prompt)).AccessSelected(i == current)
+				b := ui.ButtonBase().Key(a.transcript.Peek()[turns[i].row].ID).Style(s.Width(Space32), s.Height(turnTickHeight), s.Radius(RadiusPill)).Label(label).Tooltip(turnPrompt(turns[i].prompt)).AccessSelected(i == current)
 				b.Group()
 				b.Children(func() {
 					ui.Box().Style(s.Width(Space8), s.Height(3), s.Radius(2), s.Background(a.pal.Text3.Alpha(.54)), s.GroupHover(s.Width(Space12), s.Background(a.pal.Text)), s.GroupPressed(s.Width(Space12), s.Background(a.pal.Text)))
@@ -231,7 +201,7 @@ func turnPrompt(prompt string) string {
 func (a *App) turnPicker(turns []conversationTurn, current int, rail bool) {
 	c := ui.Current()
 	position := fmt.Sprintf(S("turn.position"), current+1, len(turns))
-	trigger := ui.ButtonBase().Key(a.selected.Get()).Style(s.Width(a.actionSize()), s.Height(a.actionSize()), s.Padding(0, Space4), s.Radius(RadiusPill)).Label(S("turn.title")).Description(position).Tooltip(position)
+	trigger := ui.ButtonBase().Key(a.selected.Peek()).Style(s.Width(a.actionSize()), s.Height(a.actionSize()), s.Padding(0, Space4), s.Radius(RadiusPill)).Label(S("turn.title")).Description(position).Tooltip(position)
 	open := ui.NewSignal(false)
 	trigger.OnClick(func() {
 		open.Set(!open.Peek())

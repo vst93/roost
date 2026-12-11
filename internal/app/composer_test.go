@@ -266,6 +266,7 @@ func TestComposerReadOnlyHasNoSendAction(t *testing.T) {
 	}
 	a.composer.Set("existing draft to copy")
 	a.saveDraft()
+	a.refresh()
 	tt.Frame()
 	if _, ok := tt.Find(S("composer.label")); !ok {
 		t.Fatal("read-only source hid existing draft")

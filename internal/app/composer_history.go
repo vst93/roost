@@ -215,8 +215,8 @@ func (a *App) promptHistory(k core.SessionKey) []string { // The number of recen
 	if st := a.local.Get(k); st.LastSent != "" {
 		add(st.LastSent)
 	}
-	for i := len(a.transcript.Get()) - 1; i >= 0 && len(newest) < limit; i-- {
-		e := a.transcript.Get()[i]
+	for i := len(a.transcript.Peek()) - 1; i >= 0 && len(newest) < limit; i-- {
+		e := a.transcript.Peek()[i]
 		if e.Kind == core.EventMessage && e.Role == core.RoleUser {
 			add(e.Text)
 		}

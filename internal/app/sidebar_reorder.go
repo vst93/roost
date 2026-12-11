@@ -20,7 +20,7 @@ func (a *App) reorderable() bool {
 	if a.inventory != inventoryHerdr || a.sidebarNav.sort != orderDefault {
 		return false
 	}
-	conn, ok := a.client.Conn(a.selected.Get().Source)
+	conn, ok := a.client.Conn(a.selected.Peek().Source)
 	if !ok {
 		for _, c := range // The sidebar's herdr list is a list of panes in herdr's own order, and dragging a
 		// row is a request to herdr to change that order. It is not a change this window

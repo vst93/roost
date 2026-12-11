@@ -147,7 +147,7 @@ func (a *App) shortcutHelpView() {
 				})
 				a.panelSearch(ui.Row().Key("shortcut-filter").Style(s.NoShrink(true)), p.query, S("help.filter"), S("help.filter")).AutoFocus()
 				ui.Text(S("help.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
-				items := filteredShortcuts(runtime.GOOS, p.query.Get())
+				items := filteredShortcuts(runtime.GOOS, p.query.Peek())
 				ui.ScrollView().Key("shortcut-reference").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
 						if len(items) == 0 {

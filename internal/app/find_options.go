@@ -97,7 +97,7 @@ func (a *App) findOptionsView() {
 		sel.Trigger.Label(S("search.scope")).Style(style.Grow(1), style.Padding(Space4, Space8), style.Radius(RadiusControl), style.MinHeight(a.tapMin())).Material(a.pal.controlGlass()).Children(func() {
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(o.scope.Get().String()).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
+				ui.Text(o.scope.Peek().String()).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
 				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3))
 			})

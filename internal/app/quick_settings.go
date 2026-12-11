@@ -23,7 +23,7 @@ func (a *App) sidebarSettings() {
 	if a.phone() {
 		return
 	}
-	if a.navigationBlocked() || a.sidebarNav.panel.Get() {
+	if a.navigationBlocked() || a.sidebarNav.panel.Peek() {
 		return
 	}
 	open := ui.NewSignal(false)

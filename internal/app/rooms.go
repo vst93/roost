@@ -114,7 +114,7 @@ func (a *App) roomsUnavailable() bool {
 }
 func (a *App) roomRow(r core.Room, selectedBounds *ui.Rect) {
 	k := r.Key()
-	sel := a.hasSel.Get() && a.selected.Get() == k
+	sel := a.hasSel.Peek() && a.selected.Peek() == k
 	ui.Column().Style(s.Padding(0, Space12)).Children(func() {
 		e := ui.Column().Style(s.Padding(Space4, Space16), s.Gap(Space4), s.Height(RowHeight), s.Justify(s.Center), s.Radius(RadiusControl), ui.Animate(colourTransition()), s.Hover(s.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(roomRowLabel(r))
 		if sel {
