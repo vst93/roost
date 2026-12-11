@@ -402,11 +402,20 @@ func cwdTail(dir string, room float32) string {
 	return tail
 }
 func (a *App) composerStopButton(size float32, stopping bool) {
-	label := S("composer.stop")
-	if stopping {
-		label = S("composer.stopping")
+	// The stop is in flight as soon as it is asked for, so its label and its
+	// state follow the request rather than being read when the composer is
+	// made: the button stays and says it is stopping.
+	label := func() string {
+		a.rev.Get()
+		if a.stopInFlight(a.selected.Peek()) {
+			return S("composer.stopping")
+		}
+		return S("composer.stop")
 	}
-	button := ui.ButtonBase().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Tooltip(label).Disabled(stopping).FocusRing(true)
+	button := ui.ButtonBase().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Tooltip(label).Disabled(func() bool {
+		a.rev.Get()
+		return a.stopInFlight(a.selected.Peek())
+	}).FocusRing(true)
 	tint := a.pal.Blocked.Alpha(.14)
 	button.Style(style.Background(tint))
 	if !stopping {
