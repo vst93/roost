@@ -172,6 +172,12 @@ func TestRestingHighlightAndTravellingLensAreDifferentStates(t *testing.T) {
 	if !p.lensGlass().clear {
 		t.Error("the travelling lens is not using the clear material")
 	}
+	if p.lensGlass().clarity < .9 || p.lensGlass().tint.A > 8 {
+		t.Errorf("the travelling lens is too frosted: clarity=%g tint alpha=%d", p.lensGlass().clarity, p.lensGlass().tint.A)
+	}
+	if lensSlide.Duration != 380*time.Millisecond {
+		t.Fatalf("lens slide is %s, want the reference tempo", lensSlide.Duration)
+	}
 }
 
 // The reference proportions grow the glass around its center, then contract it at the target.
@@ -183,5 +189,17 @@ func TestTheLensGrowsAroundItsCenter(t *testing.T) {
 	}
 	if box.X+box.W/2 != grown.X+grown.W/2 || box.Y+box.H/2 != grown.Y+grown.H/2 {
 		t.Fatalf("the lens moved while growing: rest=%+v moving=%+v", box, grown)
+	}
+	if got := lensPointerPosition(4, 300, 3); got != 0 {
+		t.Fatalf("at the left edge got %g, want 0", got)
+	}
+	if got := lensPointerPosition(150, 300, 3); got <= .9 || got >= 1.1 {
+		t.Fatalf("at the middle got %g, want about 1", got)
+	}
+	if got := lensPointerPosition(296, 300, 3); got != 2 {
+		t.Fatalf("at the right edge got %g, want 2", got)
+	}
+	if width := lensControlMinWidth([]lensOption{{label: "System"}, {label: "Light"}, {label: "Very long provider"}}); width < 3*(7*float32(len([]rune("Very long provider")))+20) {
+		t.Fatalf("minimum width %g compresses the longest choice", width)
 	}
 }

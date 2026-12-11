@@ -13,6 +13,7 @@ type chromeGlass struct {
 	rim     ui.Color
 	refract bool
 	clear   bool
+	clarity float32
 }
 
 func (p Palette) glassRim() ui.Color {
@@ -134,7 +135,7 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 		if g.clear {
 			style = glass.Clear
 		}
-		glass.Glass{Style: style, Tint: tint}.PaintMaterial(p, bounds, radii)
+		glass.Glass{Style: style, Tint: tint, Clarity: g.clarity}.PaintMaterial(p, bounds, radii)
 		// Define the edge of light glass against an already bright backdrop.
 		if p.Theme().Dark || radii[0] != radii[1] || radii[0] != radii[2] || radii[0] != radii[3] {
 			return

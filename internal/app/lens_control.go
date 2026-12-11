@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -35,13 +36,14 @@ type lensRow struct {
 // on. The pointer is intentionally local to each row: facets can have more than one line.
 type lensMotion struct {
 	target   int
-	from     float32
 	inFlight bool
 	settling bool
 }
 
 type lensDrag struct {
-	active bool
+	active   bool
+	segment  int
+	position float32
 }
 
 const (
@@ -52,29 +54,35 @@ const (
 )
 
 var (
-	lensOpen = ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}
-	lensLand = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}
+	// The reference's default tempo is about .38s: one ease-out trip followed by a
+	// short hand-off back to the flat highlight.
+	lensSlide = ui.Animation{Duration: 380 * time.Millisecond, Ease: ui.EaseOut}
+	lensLand  = ui.Animation{Duration: 100 * time.Millisecond, Ease: ui.EaseOut}
 )
 
 // lensControl builds one trough per row. A row whose selected value is -1 has no highlight;
-// this matters for facets whose options wrap onto multiple lines.
+// this matters for facets whose options wrap onto multiple lines. During a drag the lens is a
+// continuous pointer preview; the value commits only when the press is released.
 func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option int)) (focused bool) {
 	for i := range rows {
 		row := rows[i]
 		selected := max(row.selected, 0)
 		parts := ui.SegmentedBase(c.Key(row.key), &selected, len(row.options))
-		track := parts.Track.Gap(Space4).Padding(Space4).Radius(RadiusPill).
-			Background(a.pal.lensTrough())
+		track := parts.Track.FillWidth().MinWidth(lensControlMinWidth(row.options)).
+			Gap(Space4).Padding(Space4).Radius(RadiusPill).Background(a.pal.lensTrough())
 
+		picked := -1
+		ended := false
+		drag := ui.Local(track, "lens-drag", func() lensDrag {
+			return lensDrag{segment: -1}
+		})
+		segments := make([]ui.Element, len(row.options))
 		moving := false
 		if row.selected >= 0 {
-			moving = a.lensOn(c, track, row.key, row.selected, len(row.options))
+			// Build the visual state before the labels so a normal click hides the
+			// selected label in the same frame the highlight leaves it.
+			moving = a.lensOn(c, track, row.key, row.selected, len(row.options), drag.active, drag.position)
 		}
-
-		var picked = -1
-		var ended bool
-		segments := make([]ui.Element, len(row.options))
-		drag := ui.Local(track, "lens-drag", func() lensDrag { return lensDrag{} })
 		track.Children(func() {
 			for j, option := range row.options {
 				chosen := j == row.selected
@@ -82,16 +90,25 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 					Grow(1).Basis(0).MinHeight(a.actionSize()).Radius(RadiusPill).
 					Padding(0, Space4).Background(ui.Transparent)
 				segments[j] = seg
-				dx, dy, held := seg.Dragged()
-				if held && (dx != 0 || dy != 0) {
-					drag.active = true
+
+				dx, _, held := seg.Dragged()
+				if held {
+					drag.segment = j
+					if dx != 0 {
+						drag.active = true
+					}
 				}
 				if _, _, done := seg.DragEnded(); done {
+					drag.segment = j
 					ended = true
+					drag.active = true
 				}
 
+				// A drag uses the clear lens. The selected label returns to its own
+				// colour for the whole flight; the glass supplies the selected reading.
+				labelMoving := moving || drag.active
 				ink := a.pal.Text2
-				if chosen && !moving {
+				if chosen && !labelMoving {
 					ink = a.pal.Text
 				} else if seg.Hovered() || seg.Pressed() {
 					ink = a.pal.Text
@@ -114,44 +131,47 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 						return
 					}
 					text := ui.Text(c, option.label).FontSize(FontLabel).TextColor(ink).MaxLines(1)
-					if chosen && !moving {
+					if chosen && !labelMoving {
 						text.Bold()
 					}
 				})
 
-				// A quick click changes the value at once, while the shared lens animates from
-				// this segment. Dragged presses report the segment currently under the pointer.
-				if (seg.Pressed() || seg.Clicked()) && !chosen {
+				if !drag.active && (seg.Pressed() || seg.Clicked()) && !chosen {
 					picked = j
 				}
 			}
 		})
-		// SegmentedBase owns the radio state and updates selected for clicks and
-		// arrow keys. Read that canonical value once after its children are built;
-		// relying only on each segment's Clicked signal misses a click when the
-		// panel is rebuilt by the first selection change.
-		if row.selected >= 0 && selected != row.selected {
+
+		// The track's radio state is canonical for clicks and arrows. Read it after
+		// the children so a rebuild cannot overwrite the first selection.
+		if !drag.active && row.selected >= 0 && selected != row.selected {
 			picked = selected
 		}
-		if drag.active {
-			// The pressed segment remains the input handler after the pointer leaves it.
-			// The track tracks that pointer and maps its window coordinate back to the
-			// sibling currently under it.
-			px, _, _ := track.PointerPosition()
-			worldX := track.Bounds().X + px
-			for k, other := range segments {
-				b := other.Bounds()
-				if worldX >= b.X && worldX <= b.X+b.W {
-					picked = k
-					break
-				}
+
+		if drag.active || ended {
+			if drag.segment >= 0 && drag.segment < len(segments) {
+				// The pressed segment keeps pointer capture. Its local pointer position
+				// remains continuous even while the pointer is between siblings.
+				px, _, _ := segments[drag.segment].PointerPosition()
+				b := segments[drag.segment].Bounds()
+				worldX := b.X + px
+				drag.position = lensPointerPosition(worldX-track.Bounds().X, track.Bounds().W, len(row.options))
+			}
+			if ended {
+				picked = int(math.Round(float64(drag.position)))
 			}
 		}
+
+		if row.selected >= 0 {
+			moving = a.lensOn(c, track, row.key, row.selected, len(row.options), drag.active, drag.position)
+		}
+		_ = moving
 		if picked >= 0 && picked != row.selected {
 			onPick(i, picked)
 		}
 		if ended {
 			drag.active = false
+			drag.segment = -1
 		}
 	}
 	return focused
@@ -165,35 +185,41 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 //
 // The lens is centered on the option it is passing. Its width and height swell while moving;
 // it does not follow the earlier, incorrect model of a capsule thrown upward on a sine curve.
-func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count int) bool {
-	motion := ui.Local(track, "lens-motion", func() lensMotion {
-		return lensMotion{target: index}
-	})
+func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count int, dragging bool, dragPosition float32) bool {
+	motion := ui.Local(track, "lens-motion", func() lensMotion { return lensMotion{target: index} })
 	positionKey := "lens-position-" + key
 	glassKey := "lens-glass-" + key
+
+	if dragging {
+		// Jump is the drag path: no snapping, no spring and no wait for a segment
+		// boundary. The value is committed only by lensControl on release.
+		position := track.Jump(positionKey, dragPosition)
+		track.Jump(glassKey, 1)
+		motion.inFlight, motion.settling = false, false
+		track.Draw(func(*ui.Painter, ui.Rect) {})
+		track.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			a.paintLensGlass(p, r, position, count, 1)
+		})
+		return true
+	}
 
 	if c.Preferences().ReduceMotion {
 		position := track.Jump(positionKey, float32(index))
 		motion.target = index
-		motion.from = position
-		motion.inFlight = false
-		motion.settling = false
+		motion.inFlight, motion.settling = false, false
 		track.Draw(func(p *ui.Painter, r ui.Rect) {
 			a.paintLensHighlight(p, r, position, count)
 		})
 		return false
 	}
 
-	changed := motion.target != index
-	position := track.AnimateTo(positionKey, float32(index), ui.Snappy)
-	if changed {
-		// Retarget from the position currently under the lens. This is important when a
-		// person changes the value again before the first flight has landed.
-		motion.from = position
+	position := track.AnimateTo(positionKey, float32(index), lensSlide)
+	if motion.target != index {
+		// The position channel already contains the old or dragged location, so the
+		// clear lens starts exactly where the previous interaction ended.
 		motion.target = index
-		motion.inFlight = true
-		motion.settling = false
-		track.Jump(glassKey, 0)
+		motion.inFlight, motion.settling = true, false
+		track.Jump(glassKey, 1)
 	}
 
 	glassAmount := float32(0)
@@ -201,18 +227,15 @@ func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count i
 		if motion.settling {
 			glassAmount = track.AnimateTo(glassKey, 0, lensLand)
 			if track.Arrived(glassKey) || glassAmount <= .01 {
-				motion.inFlight = false
-				motion.settling = false
+				motion.inFlight, motion.settling = false, false
 				glassAmount = 0
 			}
+		} else if track.Settled(positionKey) {
+			motion.settling = true
+			track.Jump(glassKey, 1)
+			glassAmount = track.AnimateTo(glassKey, 0, lensLand)
 		} else {
-			glassAmount = track.AnimateTo(glassKey, 1, lensOpen)
-			if track.Arrived(positionKey) || track.Settled(positionKey) {
-				// Keep the glass fully open for the hand-off, then animate its contraction.
-				motion.settling = true
-				track.Jump(glassKey, 1)
-				glassAmount = track.AnimateTo(glassKey, 0, lensLand)
-			}
+			glassAmount = 1
 		}
 	}
 
@@ -265,11 +288,15 @@ func (p Palette) lensChosen() ui.Color {
 // lensGlass is a clear lens, rather than a regular frosted pane. Its low tint keeps the
 // labels and trough visible while the shader's refraction and rim make the moving state legible.
 func (p Palette) lensGlass() chromeGlass {
-	surface := p.glassSurface(.10, .08)
-	surface.tint = p.Elevated.Alpha(ifLight(p.isLight(), .10, .08))
-	surface.rim = p.glassRim().Alpha(.30)
-	surface.clear = true
-	return surface
+	// Clear glass should show the trough and text through it. Keep only a trace of
+	// theme tint and use high clarity so it reads as a lens rather than a frosted chip.
+	return chromeGlass{
+		tint:    p.Elevated.Alpha(ifLight(p.isLight(), .015, .012)),
+		rim:     p.glassRim().Alpha(.24),
+		refract: true,
+		clear:   true,
+		clarity: .92,
+	}
 }
 
 func ifLight(light bool, yes, no float32) float32 {
@@ -287,6 +314,22 @@ func (p Palette) lensTrough() ui.Color {
 	return ui.RGBA(255, 255, 255, .07)
 }
 
-// Keep the compile-time contract visible to tests and to future callers that need the same
-// reference proportions.
-var _ = lensTravelWidth
+func lensControlMinWidth(options []lensOption) float32 {
+	width := float32(0)
+	for _, option := range options {
+		width = max(width, float32(len([]rune(option.label))*7+20))
+	}
+	return max(96, width*float32(len(options)))
+}
+
+func lensPointerPosition(x, width float32, count int) float32 {
+	if count <= 1 {
+		return 0
+	}
+	inset, gap := Space4, Space4
+	slot := max(0, (width-2*inset-gap*float32(count-1))/float32(count))
+	if slot+gap <= 0 {
+		return 0
+	}
+	return max(0, min(float32(count-1), (x-inset-slot/2)/(slot+gap)))
+}

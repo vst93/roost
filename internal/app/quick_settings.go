@@ -88,6 +88,8 @@ func (a *App) sidebarSettings(c *ui.Context) {
 	c.Invalidate()
 }
 
+func quickSettingsMinWidth() float32 { return 240 }
+
 func (a *App) quickSettingsChoices(c *ui.Context, focusFirst bool) (keyboardWithin bool) {
 	s := a.settings.Get()
 	themes := []string{"system", "light", "dark"}
@@ -98,7 +100,7 @@ func (a *App) quickSettingsChoices(c *ui.Context, focusFirst bool) (keyboardWith
 		currentLanguage = 1
 	}
 	theme, language := currentTheme, currentLanguage
-	ui.Column(c).Width(216).Padding(Space8, Space12).Gap(Space4).Children(func() {
+	ui.Column(c).Width(216).MinWidth(quickSettingsMinWidth()).Padding(Space8, Space12).Gap(Space4).Children(func() {
 		themeFocused := a.quickSettingRow(c.Key("theme"), S("settings.theme"), &theme, focusFirst,
 			[]string{S("settings.themeSystem"), S("settings.themeLight"), S("settings.themeDark")},
 			"monitor", "sun", "moon")

@@ -75,8 +75,9 @@ func (a *App) preferenceChoice(c *ui.Context, label string, index int, options [
 		for i, name := range options {
 			row.options = append(row.options, lensOption{key: itoa(i), label: name})
 		}
-		width := min(float32(300), w-2*Space16)
-		ui.Row(c).Width(width).MinHeight(max(a.segmentedHeight(), settingsControlHeight(c)+2*Space4)).
+		width := min(float32(340), max(float32(220), w-2*Space16))
+		ui.Row(c).Width(width).MinWidth(width).
+			MinHeight(max(a.segmentedHeight(), settingsControlHeight(c)+2*Space4)).
 			Children(func() {
 				before := index
 				a.lensControl(c, []lensRow{row}, func(_, option int) { index = option })
