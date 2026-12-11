@@ -93,7 +93,10 @@ func (a *App) View() {
 			// setting lost the press that made it.
 			ui.DynamicOn(func() settingsKey {
 				a.rev.Get()
-				return settingsKey{section: a.settingsSection, page: a.settingsPage, sources: a.settingsSources}
+				// The page is not part of the key: what it shows is chosen by
+				// bindings inside the page, so switching a page does not remake
+				// the settings view and lose the source form's editing state.
+				return settingsKey{section: a.settingsSection, sources: a.settingsSources}
 			}, func(settingsKey) {
 				a.settingsView()
 			})

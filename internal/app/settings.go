@@ -395,15 +395,23 @@ func (a *App) settingsForm() {
 				})
 			}
 		})
-		page := a.settingsPage
-		if page != settingsSourcePage {
+		// The page the settings view is on is a binding inside it, not part of
+		// what the view is made with: switching a page does not remake the
+		// view, so the source form and its editing state stay.
+		ui.DynamicOn(func() settingsPage {
+			a.rev.Get()
+			return a.settingsPage
+		}, func(page settingsPage) {
+			if page == settingsSourcePage {
+				return
+			}
 			ui.ScrollView().Key(page).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space24)).Children(func() {
 					a.settingsHeading(page.title())
 					a.preferenceFields(page)
 				})
 			})
-		}
+		})
 	})
 }
 func (a *App) settingsHeading(title string) {
