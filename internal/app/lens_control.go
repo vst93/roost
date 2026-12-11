@@ -74,108 +74,123 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 	for i := range rows {
 		row := rows[i]
 		selected := max(row.selected, 0)
-		parts := ui.SegmentedBase(c.Key(row.key), &selected, len(row.options))
-		// The parent owns the available width. The segments share it equally; a
-		// minimum on the track itself would make rows with a label beside them
-		// overflow their panel.
-		track := parts.Track.FillWidth().MinWidth(0).MaxWidthPercent(100).
-			Gap(Space4).Padding(Space4).Radius(RadiusPill).
-			Background(a.pal.lensTrough())
-
+		// Create the stack first, then build SegmentedBase inside it. MyGo attaches
+		// elements to the current parent at construction time; this keeps the glass
+		// track and the crisp-label overlay in one stacking context.
+		stack := ui.Box(c).FillWidth().MinWidth(0)
 		picked := -1
 		ended := false
-		drag := ui.Local(track, "lens-drag", func() lensDrag {
-			return lensDrag{segment: -1}
-		})
-		segments := make([]ui.Element, len(row.options))
-		motion := ui.Local(track, "lens-motion", func() lensMotion { return lensMotion{target: row.selected} })
-		moving := motion.phase != lensRest || motion.target != row.selected
+		var parts ui.SegmentedParts
+		var track ui.Element
+		var drag *lensDrag
 
-		track.Children(func() {
-			for j, option := range row.options {
-				chosen := j == row.selected
-				seg := parts.Segment(j).Label(option.label).
-					Grow(1).Basis(0).MinWidth(0).Shrink(1).MinHeight(a.actionSize()).Radius(RadiusPill).
-					Padding(0, Space4).Background(ui.Transparent)
-				segments[j] = seg
+		stack.Children(func() {
+			parts = ui.SegmentedBase(c.Key(row.key), &selected, len(row.options))
+			// The parent owns the available width. The segments share it equally; a
+			// minimum on the track itself would make rows with a label beside them
+			// overflow their panel.
+			track = parts.Track.FillWidth().MinWidth(0).MaxWidthPercent(100).
+				Gap(Space4).Padding(Space4).Radius(RadiusPill).
+				Background(a.pal.lensTrough())
+			drag = ui.Local(track, "lens-drag", func() lensDrag {
+				return lensDrag{segment: -1}
+			})
+			segments := make([]ui.Element, len(row.options))
+			motion := ui.Local(track, "lens-motion", func() lensMotion { return lensMotion{target: row.selected} })
+			moving := motion.phase != lensRest || motion.target != row.selected
 
-				dx, _, held := seg.Dragged()
-				if held {
-					drag.segment = j
-					if dx != 0 {
+			track.Children(func() {
+				for j, option := range row.options {
+					chosen := j == row.selected
+					seg := parts.Segment(j).Label(option.label).
+						Grow(1).Basis(0).MinWidth(0).Shrink(1).MinHeight(a.actionSize()).Radius(RadiusPill).
+						Padding(0, Space4).Background(ui.Transparent)
+					segments[j] = seg
+
+					dx, _, held := seg.Dragged()
+					if held {
+						drag.segment = j
+						if dx != 0 {
+							drag.active = true
+						}
+					}
+					if _, _, done := seg.DragEnded(); done {
+						drag.segment = j
+						ended = true
 						drag.active = true
 					}
-				}
-				if _, _, done := seg.DragEnded(); done {
-					drag.segment = j
-					ended = true
-					drag.active = true
-				}
 
-				// A click or arrow may have changed the canonical selected index during
-				// this build. Hide the old fill in that same frame; the state machine
-				// advances once below after all input is read.
-				labelMoving := moving || drag.active || (row.selected >= 0 && selected != row.selected)
-				ink := a.pal.Text2
-				if chosen && !labelMoving {
-					ink = a.pal.Text
-				} else if seg.Hovered() || seg.Pressed() {
-					ink = a.pal.Text
-				}
-				if seg.FocusVisible() {
-					seg.FocusRing(true)
-				}
-				if seg.Focused() {
-					focused = true
-				}
-				if chosen && row.focusSelected {
-					seg.Focus()
-				}
-				if option.tooltip != "" {
-					seg.Tooltip(option.tooltip)
-				}
-				seg.Children(func() {
-					if option.glyph != "" {
-						ui.Icon(c, icon(option.glyph)).Size(Space16, Space16).TextColor(ink)
-						return
-					}
-					text := ui.Text(c, option.label).FontSize(FontLabel).TextColor(ink).MaxLines(1)
+					// A click or arrow may have changed the canonical selected index during
+					// this build. Hide the old fill in that same frame; the state machine
+					// advances once below after all input is read.
+					labelMoving := moving || drag.active || (row.selected >= 0 && selected != row.selected)
+					ink := a.pal.Text2
 					if chosen && !labelMoving {
-						text.Bold()
+						ink = a.pal.Text
+					} else if seg.Hovered() || seg.Pressed() {
+						ink = a.pal.Text
 					}
-				})
+					if seg.FocusVisible() {
+						seg.FocusRing(true)
+					}
+					if seg.Focused() {
+						focused = true
+					}
+					if chosen && row.focusSelected {
+						seg.Focus()
+					}
+					if option.tooltip != "" {
+						seg.Tooltip(option.tooltip)
+					}
+					seg.Children(func() {
+						if option.glyph != "" {
+							ui.Icon(c, icon(option.glyph)).Size(Space16, Space16).TextColor(ink)
+							return
+						}
+						text := ui.Text(c, option.label).FontSize(FontLabel).TextColor(ink).MaxLines(1)
+						if chosen && !labelMoving {
+							text.Bold()
+						}
+					})
 
-				if !drag.active && (seg.Pressed() || seg.Clicked()) && !chosen {
-					picked = j
+					if !drag.active && (seg.Pressed() || seg.Clicked()) && !chosen {
+						picked = j
+					}
+				}
+			})
+
+			// The track's radio state is canonical for clicks and arrows. Read it after
+			// the children so a rebuild cannot overwrite the first selection.
+			if !drag.active && row.selected >= 0 && selected != row.selected {
+				picked = selected
+			}
+
+			if drag.active || ended {
+				if drag.segment >= 0 && drag.segment < len(segments) {
+					// The pressed segment keeps pointer capture. Its local pointer position
+					// remains continuous even while the pointer is between siblings.
+					px, _, _ := segments[drag.segment].PointerPosition()
+					b := segments[drag.segment].Bounds()
+					worldX := b.X + px
+					end := track.Bounds()
+					drag.position = lensPointerPosition(worldX-end.X, end.W, len(row.options))
+				}
+				if ended {
+					picked = int(math.Round(float64(drag.position)))
+				}
+			}
+
+			if row.selected >= 0 {
+				// Exactly one state-machine advance per row and frame. Calling it both
+				// before and after Children re-armed the channels and caused flicker.
+				lensMoving := a.lensOn(c, track, row.key, row.selected, len(row.options), drag.active, drag.position)
+				if lensMoving {
+					// This is a sibling of track inside stack, so it paints after the
+					// track's DrawOver material rather than being covered by it.
+					a.lensLabelOverlay(c, row, moving || drag.active || (row.selected >= 0 && selected != row.selected))
 				}
 			}
 		})
-
-		// The track's radio state is canonical for clicks and arrows. Read it after
-		// the children so a rebuild cannot overwrite the first selection.
-		if !drag.active && row.selected >= 0 && selected != row.selected {
-			picked = selected
-		}
-
-		if drag.active || ended {
-			if drag.segment >= 0 && drag.segment < len(segments) {
-				// The pressed segment keeps pointer capture. Its local pointer position
-				// remains continuous even while the pointer is between siblings.
-				px, _, _ := segments[drag.segment].PointerPosition()
-				b := segments[drag.segment].Bounds()
-				worldX := b.X + px
-				drag.position = lensPointerPosition(worldX-track.Bounds().X, track.Bounds().W, len(row.options))
-			}
-			if ended {
-				picked = int(math.Round(float64(drag.position)))
-			}
-		}
-
-		if row.selected >= 0 {
-			// Exactly one state-machine advance per row and frame. Calling it both
-			// before and after Children re-armed the channels and caused flicker.
-			a.lensOn(c, track, row.key, row.selected, len(row.options), drag.active, drag.position)
-		}
 		if picked >= 0 && picked != row.selected {
 			onPick(i, picked)
 		}
@@ -185,6 +200,33 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 		}
 	}
 	return focused
+}
+
+// lensLabelOverlay redraws labels after the Clear shader. The original labels stay in the
+// interactive segments, so the shader samples real glyphs and produces the material's lens
+// distortion; this pass restores crisp text on top of that sampled image. It is built only while
+// moving, so the resting state has one copy of every label.
+func (a *App) lensLabelOverlay(c *ui.Context, row lensRow, moving bool) {
+	ui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+		Gap(Space4).Padding(Space4).AlignItems(ui.Stretch).
+		PassThrough().IgnoreInput(true).AccessHidden(true).Children(func() {
+		for _, option := range row.options {
+			cell := ui.Row(c).Grow(1).Basis(0).MinWidth(0).Shrink(1).
+				MinHeight(a.actionSize()).Radius(RadiusPill).Padding(0, Space4).
+				AlignItems(ui.Center).Justify(ui.Center)
+			ink := a.pal.Text2
+			if !moving {
+				ink = a.pal.Text
+			}
+			cell.Children(func() {
+				if option.glyph != "" {
+					ui.Icon(c, icon(option.glyph)).Size(Space16, Space16).TextColor(ink)
+					return
+				}
+				ui.Text(c, option.label).FontSize(FontLabel).TextColor(ink).MaxLines(1)
+			})
+		}
+	})
 }
 
 // lensOn advances exactly one state machine per frame. Dragging uses Jump so the lens follows
@@ -198,7 +240,8 @@ func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count i
 		position := track.Jump(positionKey, dragPosition)
 		track.Jump(glassKey, 1)
 		motion.phase = lensTravel
-		track.Draw(func(p *ui.Painter, r ui.Rect) {
+		track.Draw(nil)
+		track.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			a.paintLensGlass(p, r, position, count, 1)
 		})
 		return true
@@ -208,6 +251,7 @@ func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count i
 		position := track.Jump(positionKey, float32(index))
 		track.Jump(glassKey, 0)
 		motion.target, motion.phase = index, lensRest
+		track.DrawOver(nil)
 		track.Draw(func(p *ui.Painter, r ui.Rect) {
 			a.paintLensHighlight(p, r, position, count)
 		})
@@ -244,20 +288,20 @@ func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count i
 	}
 
 	moving := motion.phase != lensRest || glassAmount > .01
-	// Draw runs before the track's children. The Clear material therefore samples
-	// the trough and page behind it, while the option labels are painted afterwards
-	// and remain crisp instead of being blurred by their own lens. Keep this as one
-	// callback: Element.Draw has one slot, and separate callbacks would overwrite
-	// one another while the state is moving.
-	track.Draw(func(p *ui.Painter, r ui.Rect) {
-		if moving && glassAmount > .01 {
+	if moving && glassAmount > .01 {
+		// DrawOver is intentional here: mygo's Clear shader samples everything the
+		// track painted first, including the labels. lensLabelOverlay then redraws
+		// those labels sharply as a sibling above this material pass.
+		track.Draw(nil)
+		track.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			a.paintLensGlass(p, r, position, count, glassAmount)
-			return
-		}
-		if !moving {
+		})
+	} else {
+		track.DrawOver(nil)
+		track.Draw(func(p *ui.Painter, r ui.Rect) {
 			a.paintLensHighlight(p, r, position, count)
-		}
-	})
+		})
+	}
 	return moving
 }
 
@@ -269,6 +313,22 @@ func (a *App) paintLensHighlight(p *ui.Painter, r ui.Rect, position float32, cou
 func (a *App) paintLensGlass(p *ui.Painter, r ui.Rect, position float32, count int, amount float32) {
 	box, radius := lensBox(r, position, count, amount)
 	a.pal.lensGlass().PaintMaterial(p, box, [4]float32{radius, radius, radius, radius})
+	// Clear glass is intentionally low-tint. On a small, uniform trough its shader
+	// has little color variation to catch the eye, so add a restrained moving sheen
+	// after the material. The backdrop, bezel and refraction still come from mygo's
+	// Clear shader; this only makes the light traveling over the surface legible.
+	alpha := float32(.10)
+	if p.Theme().Dark {
+		alpha = .075
+	}
+	p.FillGradient(box, ui.LinearGradient{
+		Angle: 180,
+		Stops: []ui.GradientStop{
+			{Color: ui.RGBA(255, 255, 255, alpha), At: 0},
+			{Color: ui.Transparent, At: .22},
+			{Color: ui.Transparent, At: 1},
+		},
+	}, radius)
 }
 
 // lensBox uses the segment's center and size. The resting highlight and the travelling glass
