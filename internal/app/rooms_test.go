@@ -14,66 +14,66 @@ import (
 
 type roomsFixture struct {
 	testFixture
-	rooms []core.// roomsFixture is a runtime with group chats: three sessions and one room, the
-	// shape a Hermes gateway reports.
-	// rooms is what Rooms answers, and roomsErr what it fails with. A runtime
-	// without groups sets unsupported.
-	// transcriptMore and transcriptCursor are what the room's log reports about
-	// the page it returned.
-	// calls counts Rooms calls, so a test can tell a re-read from a redraw.
-	// failure, when set, is read on every call so a test can make the next read
-	// fail: the fixture is copied into the client, so a plain field would never
-	// be seen again.
-	// roomsFailure is the mutable half of the fixture: whether the runtime's next
-	// groups read works.
-	// aRoom is one room as the fixture reports it: two agents seated, one working.
-	// roomsTestApp builds an app whose Hermes source has group chats. The fixture
-	// answers before Add returns, so the first frame already has them.
-	// A gateway that does not know the groups methods answers -32601. That is a
-	// runtime without group chats, not a failure: the section is absent and the
-	// window says nothing about it.
-	// A room row is a conversation row: clicking it puts the room's log in the
-	// transcript pane, with each member's message attributed to that member.
-	// A room is not a session: there is nothing to select in the session list,
-	// so the window must not have decided an inventory from a missing session.
-	// And it takes no composer: replying is groups.send, which this window
-	// does not do.
-	// The runtime announces a change; the list re-reads and the sidebar keeps its
-	// identity, so focus and scroll do not jump — the defect a rebuilt list caused
-	// the last time a live update touched the sidebar.
-	// The list's key function is installed while the sidebar is drawn.
-	// The runtime's event goes through the client, which owns the re-read; the
-	// window only redraws.
-	// A filter that hides every conversation must still say so and offer the way
-	// back. The room section sits above the conversations and is never filtered, so
-	// the list is not empty — which means the empty-result explanation has to
-	// become a row of its own instead of the list's empty state.
-	// The room section is still there: the panel has no condition a room could
-	// satisfy. It is one focusable row, and a list row's group wrapper carries
-	// the same name — so the row is counted by role, not by name alone.
-	// And the conversations say what happened, once, with their way out.
-	// With nothing filtered the explanation is gone: it describes a state, and
-	// the state has ended.
-	// A room whose log has more above the page it returned must not draw the pane as
-	// a complete read. The page's own HasMore is the only honest source for that, and
-	// it used to be hardcoded false.
-	// A real groups failure is not invisible. The section keeps the rooms it last
-	// read and says, in one line, that it could not read them again — the client's
-	// roomErr is what carries that, and nothing read it before.
-	// The runtime's next read fails for real: not a runtime without groups, a
-	// failure.
-	// The rooms are still the last known ones: a failed read is not a disbanded
-	// room.
-	// A later read that works retires the line: it describes a state, and the
-	// state has ended.
-	// A room's log is cut to its newest page, so the pane opens at the tail. What
-	// it must not do is offer to load what it cannot: the "load earlier" button
-	// belongs to the session path, and asking it for a room would page a
-	// conversation that is not one. The cut is still stated, in one grey sentence.
-	// The fixture's log fits in one page: nothing was cut, so nothing is said.
-	// Cut, it says so — and still offers no button, because there is no page
-	// before the tail to ask for.
-	Room
+	rooms []core. // roomsFixture is a runtime with group chats: three sessions and one room, the
+		// shape a Hermes gateway reports.
+		// rooms is what Rooms answers, and roomsErr what it fails with. A runtime
+		// without groups sets unsupported.
+		// transcriptMore and transcriptCursor are what the room's log reports about
+		// the page it returned.
+		// calls counts Rooms calls, so a test can tell a re-read from a redraw.
+		// failure, when set, is read on every call so a test can make the next read
+		// fail: the fixture is copied into the client, so a plain field would never
+		// be seen again.
+		// roomsFailure is the mutable half of the fixture: whether the runtime's next
+		// groups read works.
+		// aRoom is one room as the fixture reports it: two agents seated, one working.
+		// roomsTestApp builds an app whose Hermes source has group chats. The fixture
+		// answers before Add returns, so the first frame already has them.
+		// A gateway that does not know the groups methods answers -32601. That is a
+		// runtime without group chats, not a failure: the section is absent and the
+		// window says nothing about it.
+		// A room row is a conversation row: clicking it puts the room's log in the
+		// transcript pane, with each member's message attributed to that member.
+		// A room is not a session: there is nothing to select in the session list,
+		// so the window must not have decided an inventory from a missing session.
+		// And it takes no composer: replying is groups.send, which this window
+		// does not do.
+		// The runtime announces a change; the list re-reads and the sidebar keeps its
+		// identity, so focus and scroll do not jump — the defect a rebuilt list caused
+		// the last time a live update touched the sidebar.
+		// The list's key function is installed while the sidebar is drawn.
+		// The runtime's event goes through the client, which owns the re-read; the
+		// window only redraws.
+		// A filter that hides every conversation must still say so and offer the way
+		// back. The room section sits above the conversations and is never filtered, so
+		// the list is not empty — which means the empty-result explanation has to
+		// become a row of its own instead of the list's empty state.
+		// The room section is still there: the panel has no condition a room could
+		// satisfy. It is one focusable row, and a list row's group wrapper carries
+		// the same name — so the row is counted by role, not by name alone.
+		// And the conversations say what happened, once, with their way out.
+		// With nothing filtered the explanation is gone: it describes a state, and
+		// the state has ended.
+		// A room whose log has more above the page it returned must not draw the pane as
+		// a complete read. The page's own HasMore is the only honest source for that, and
+		// it used to be hardcoded false.
+		// A real groups failure is not invisible. The section keeps the rooms it last
+		// read and says, in one line, that it could not read them again — the client's
+		// roomErr is what carries that, and nothing read it before.
+		// The runtime's next read fails for real: not a runtime without groups, a
+		// failure.
+		// The rooms are still the last known ones: a failed read is not a disbanded
+		// room.
+		// A later read that works retires the line: it describes a state, and the
+		// state has ended.
+		// A room's log is cut to its newest page, so the pane opens at the tail. What
+		// it must not do is offer to load what it cannot: the "load earlier" button
+		// belongs to the session path, and asking it for a room would page a
+		// conversation that is not one. The cut is still stated, in one grey sentence.
+		// The fixture's log fits in one page: nothing was cut, so nothing is said.
+		// Cut, it says so — and still offers no button, because there is no page
+		// before the tail to ask for.
+		Room
 	roomsErr         error
 	transcript       []core.Event
 	transcriptMore   bool

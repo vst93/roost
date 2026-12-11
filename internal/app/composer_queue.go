@@ -13,7 +13,7 @@ type queuedMessage struct {
 	at   time.Time
 }
 
-func (a *App) queuedOf(k core.SessionKey) []queuedMessage {// A message sent while a turn is running waits here, in this window, until the turn
+func (a *App) queuedOf(k core.SessionKey) []queuedMessage { // A message sent while a turn is running waits here, in this window, until the turn
 	// ends.
 	//
 	// Why wait at all: a runtime that accepts a second prompt mid-turn decides for itself

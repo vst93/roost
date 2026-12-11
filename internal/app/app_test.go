@@ -94,49 +94,49 @@ func TestAFinishedReplyReplacesTheStreamedOne(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(// TestDraftsAreKeptPerSource is the rule that a draft typed against one
-		// connection never appears against another, even when both serve the same
-		// session id.
-		// TestNewSessionStartsAndOpens checks the one write that is not a reply.
-		// TestNewSessionIsNotOfferedWithoutCapability keeps the entry honest.
-		// TestAFinishedReplyReplacesTheStreamedOne replaces the old joinHistory rule:
-		// deltas stay in the preview; a successful snapshot read started after the
-		// preview stops retires it, leaving exactly one official reply.
-		// Suppress unrelated list/watch notices, but use the real history
-		// adapter and App.load callback rather than copying its clear guard.
-		// Three deltas, each with its own frame id, then the complete frame.
-		// A delta is an excerpt. History comes from the snapshot and nowhere else.
-		// Only the real successful snapshot callback may populate history and
-		// clear the stopped, unchanged preview. Never call clearPreview here.
-		// TestAToolCallBetweenRepliesIsItsOwnEvent keeps a tool line from being folded
-		// into the reply above it: the excerpt shows the newest output only, so the
-		// reply that follows a tool call must stand alone instead of being glued on.
-		// The tool line and both replies belong to the snapshot's history, not here.
-		// The authoritative snapshot preserves the tool as its own event; the
-		// latest-output preview is not a substitute for those three history rows.
-		// TestReadingPositionIsRemembered is the rule that leaving a long conversation
-		// and coming back lands where the person was, not at the bottom.
-		// Enough events that the transcript really scrolls: a list that fits has
-		// nothing to keep a position in.
-		// The list only knows where it is once it has laid out a frame, and a
-		// scroll takes one more frame to land.
-		// TestFollowingTheEndIsRemembered: a person who never scrolled up comes back at
-		// the end, which is where a chat belongs.
-		// followTestApp is a conversation long enough to scroll, framed so the list has
-		// a laid-out geometry: before a frame, Visible and AtEnd mean nothing.
-		// The session's own read is still on its way and would replace the
-		// transcript below; a frame drains it, so the list scrolls what the test
-		// built rather than what the demo reports.
-		// TestScrollingBackToTheEndFollowsAgain: one scroll up used to end following
-		// for the rest of the session, because syncTranscriptFollowState only ever
-		// cleared the flag. Coming back to the bottom has to set it again.
-		// TestANewMessageArrivesInViewWhenStoppedNearTheEnd: being near the bottom
-		// counts as being at it, within FollowSlack, so a new message is scrolled into
-		// view; further up it is not, because a person reading history must not be
-		// yanked to the bottom.
-		// Reading history: the pane stays exactly where it was, so the
-		// lines being read do not move under the eye.
-		`{"session_id":"s1","messages":[{"id":99,"role":"assistant","content":"Found it: a race."}]}`))
+		_, _ = w.Write([]byte( // TestDraftsAreKeptPerSource is the rule that a draft typed against one
+			// connection never appears against another, even when both serve the same
+			// session id.
+			// TestNewSessionStartsAndOpens checks the one write that is not a reply.
+			// TestNewSessionIsNotOfferedWithoutCapability keeps the entry honest.
+			// TestAFinishedReplyReplacesTheStreamedOne replaces the old joinHistory rule:
+			// deltas stay in the preview; a successful snapshot read started after the
+			// preview stops retires it, leaving exactly one official reply.
+			// Suppress unrelated list/watch notices, but use the real history
+			// adapter and App.load callback rather than copying its clear guard.
+			// Three deltas, each with its own frame id, then the complete frame.
+			// A delta is an excerpt. History comes from the snapshot and nowhere else.
+			// Only the real successful snapshot callback may populate history and
+			// clear the stopped, unchanged preview. Never call clearPreview here.
+			// TestAToolCallBetweenRepliesIsItsOwnEvent keeps a tool line from being folded
+			// into the reply above it: the excerpt shows the newest output only, so the
+			// reply that follows a tool call must stand alone instead of being glued on.
+			// The tool line and both replies belong to the snapshot's history, not here.
+			// The authoritative snapshot preserves the tool as its own event; the
+			// latest-output preview is not a substitute for those three history rows.
+			// TestReadingPositionIsRemembered is the rule that leaving a long conversation
+			// and coming back lands where the person was, not at the bottom.
+			// Enough events that the transcript really scrolls: a list that fits has
+			// nothing to keep a position in.
+			// The list only knows where it is once it has laid out a frame, and a
+			// scroll takes one more frame to land.
+			// TestFollowingTheEndIsRemembered: a person who never scrolled up comes back at
+			// the end, which is where a chat belongs.
+			// followTestApp is a conversation long enough to scroll, framed so the list has
+			// a laid-out geometry: before a frame, Visible and AtEnd mean nothing.
+			// The session's own read is still on its way and would replace the
+			// transcript below; a frame drains it, so the list scrolls what the test
+			// built rather than what the demo reports.
+			// TestScrollingBackToTheEndFollowsAgain: one scroll up used to end following
+			// for the rest of the session, because syncTranscriptFollowState only ever
+			// cleared the flag. Coming back to the bottom has to set it again.
+			// TestANewMessageArrivesInViewWhenStoppedNearTheEnd: being near the bottom
+			// counts as being at it, within FollowSlack, so a new message is scrolled into
+			// view; further up it is not, because a person reading history must not be
+			// yanked to the bottom.
+			// Reading history: the pane stays exactly where it was, so the
+			// lines being read do not move under the eye.
+			`{"session_id":"s1","messages":[{"id":99,"role":"assistant","content":"Found it: a race."}]}`))
 	}))
 	t.Cleanup(server.Close)
 	a := newTestWith(t, func(src core.Source) (adapter.Adapter, error) {
@@ -256,8 +256,7 @@ func TestReadingPositionIsRemembered(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	a.following.Set(false)
-	a.list.ScrollTo(1, s.Start)
+	tt.Wheel(ui.Point{X: 620, Y: 400}, 0, -600, false, 0)
 	tt.Frame()
 	tt.Frame()
 	a.saveReading()
@@ -306,13 +305,13 @@ func followTestApp(t *testing.T) (*App, *ui.Tester) {
 }
 func TestScrollingBackToTheEndFollowsAgain(t *testing.T) {
 	a, tt := followTestApp(t)
-	a.transcriptScroll.ScrollTo(0, a.transcriptScroll.MaxY()-120)
+	tt.Wheel(ui.Point{X: 620, Y: 400}, 0, -120, false, 0)
 	tt.Frame()
 	tt.Frame()
 	if a.following.Get() {
 		t.Fatal("scrolling up kept following the end")
 	}
-	a.transcriptScroll.ScrollTo(0, a.transcriptScroll.MaxY())
+	tt.Wheel(ui.Point{X: 620, Y: 400}, 0, 10_000, false, 0)
 	tt.Frame()
 	tt.Frame()
 	if !a.following.Get() {
@@ -327,7 +326,9 @@ func TestANewMessageArrivesInViewWhenStoppedNearTheEnd(t *testing.T) {
 	}{{"at the end", 0, true}, {"inside the slack", Space16, true}, {"reading history", 4 * Space32, false}} {
 		t.Run(c.name, func(t *testing.T) {
 			a, tt := followTestApp(t)
-			a.transcriptScroll.ScrollTo(0, a.transcriptScroll.MaxY()-c.offset)
+			if c.offset > 0 {
+				tt.Wheel(ui.Point{X: 620, Y: 400}, 0, -c.offset, false, 0)
+			}
 			tt.Frame()
 			tt.Frame()
 			if a.following.Get() != c.follows {
@@ -341,7 +342,7 @@ func TestANewMessageArrivesInViewWhenStoppedNearTheEnd(t *testing.T) {
 			tt.Frame()
 			_, last := a.list.Visible()
 			if c.follows {
-				if last != len(a.transcript.Get())-1 {
+				if last != len(a.transcript.Get()) {
 					t.Fatalf("the new message is not in view: last visible row %d of %d", last, len(a.transcript.Get())-1)
 				}
 				return

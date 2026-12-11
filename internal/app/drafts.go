@@ -34,7 +34,7 @@ func (a *App) draftText(k core.SessionKey) string {
 	}
 	return a.local.Get(k).Draft
 }
-func (a *App) localDrafts(query string) []localDraft {// Local drafts include unavailable sessions and removed/disabled sources. A
+func (a *App) localDrafts(query string) []localDraft { // Local drafts include unavailable sessions and removed/disabled sources. A
 	// runtime list cannot determine whether the person's unsent text still matters.
 	// No invented activity timestamp: deterministic source/session order.
 	// Refresh only from the exact key, never a row position or title.

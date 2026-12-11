@@ -31,7 +31,7 @@ type turnJumpState struct {
 	ready       bool
 }
 
-func (a *App) conversationTurns() []conversationTurn {// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+func (a *App) conversationTurns() []conversationTurn { // TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	// Keep an explicit selection when the list cannot align it to the reading
 	// line (for example, all turns fit). Moving to another visible range clears it.
 	// Snapshots are replaced as pages arrive. Ordinary paints reuse their turn

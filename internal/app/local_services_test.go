@@ -10,9 +10,9 @@ import (
 )
 
 func TestMatchingLocalSourcesUsesEndpointNotName(t *testing.T) {
-	s := store.Settings{Sources: []core.// Fail the settings rename after the draft/queue safety write.
-	// Now fail the local draft write itself; no settings/access write may occur.
-	Source{{ID: "one", Kind: core.KindHermes, Name: "Same", Addr: "http://127.0.0.1:1234"}, {ID: "two", Kind: core.KindHermes, Name: "Same", Addr: "http://127.0.0.1:1235"}, {ID: "three", Kind: core.KindHermes, Name: "Different", Addr: "http://127.0.0.1:1234/"}, {ID: "remote", Kind: core.KindHermes, Name: "Same", Addr: "http://127.0.0.1:1234", Remote: true}, {ID: "hub", Kind: core.KindHermes, Addr: "http://127.0.0.1:1234", ViaHub: "hub"}, {ID: "alias", Kind: core.KindHermes, Addr: "http://localhost:1234"}}}
+	s := store.Settings{Sources: []core. // Fail the settings rename after the draft/queue safety write.
+		// Now fail the local draft write itself; no settings/access write may occur.
+		Source{{ID: "one", Kind: core.KindHermes, Name: "Same", Addr: "http://127.0.0.1:1234"}, {ID: "two", Kind: core.KindHermes, Name: "Same", Addr: "http://127.0.0.1:1235"}, {ID: "three", Kind: core.KindHermes, Name: "Different", Addr: "http://127.0.0.1:1234/"}, {ID: "remote", Kind: core.KindHermes, Name: "Same", Addr: "http://127.0.0.1:1234", Remote: true}, {ID: "hub", Kind: core.KindHermes, Addr: "http://127.0.0.1:1234", ViaHub: "hub"}, {ID: "alias", Kind: core.KindHermes, Addr: "http://localhost:1234"}}}
 	got := matchingSources(s, discovery.Endpoint{Kind: core.KindHermes, Addr: "http://127.0.0.1:1234"})
 	if len(got) != 2 || got[0].ID != "one" || got[1].ID != "three" {
 		t.Fatalf("unsafe matches %v", got)

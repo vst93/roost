@@ -18,15 +18,15 @@ func seedRequest(a *App, ask core.Ask) {
 	a.drainPending()
 }
 func fixtureRequest(src core.SourceID, session, id string) core.Ask {
-	return core.Ask{ID: id, Source: src, Session: session, Kind: core.AskClarify, Title: "Review deployment", At: time.Unix(100, 0), Questions: []core.// seedRequest delivers a request the way a connection does: through the client's
-	// notice callback, which hands the work to the UI thread. Without a window that
-	// is a queue, so it is drained here — the window would already have run it.
-	// Cancel headless async result writes; native fixture verifies real history load.
-	// Same selected target must reveal the original pending area too.
-	// The queue is paused on purpose. An armed queue on a ready session is
-	// drained by the very notice that carries this request — that is what a
-	// window does — so arming it here would test the drain, not the overview.
-	AskQ{{ID: "branch", Question: "Which branch?", Options: []string{"main", "release"}}}}
+	return core.Ask{ID: id, Source: src, Session: session, Kind: core.AskClarify, Title: "Review deployment", At: time.Unix(100, 0), Questions: []core. // seedRequest delivers a request the way a connection does: through the client's
+		// notice callback, which hands the work to the UI thread. Without a window that
+		// is a queue, so it is drained here — the window would already have run it.
+		// Cancel headless async result writes; native fixture verifies real history load.
+		// Same selected target must reveal the original pending area too.
+		// The queue is paused on purpose. An armed queue on a ready session is
+		// drained by the very notice that carries this request — that is what a
+		// window does — so arming it here would test the drain, not the overview.
+		AskQ{{ID: "branch", Question: "Which branch?", Options: []string{"main", "release"}}}}
 }
 func TestRequestsInventoryIsolationCopiesAndNoAnswerData(t *testing.T) {
 	a := focusTestApp(t)

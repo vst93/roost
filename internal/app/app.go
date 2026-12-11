@@ -31,7 +31,7 @@ type App struct {
 	win       *mygo.Window
 	ctx       context.Context
 	pendingMu sync.Mutex
-	pending   []func// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+	pending   []func // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	// App is the window's whole state. It lives for the run; the view is a function
 	// of it, rebuilt on every frame.
@@ -341,6 +341,10 @@ type App struct {
 	stop                       context.CancelFunc
 	theme                      *ui.Theme
 	rev                        *ui.Signal[uint64]
+	pendingScroll              int
+	hasPendingScroll           bool
+	transcriptFeed             *ui.Memo[[]transcriptItem]
+	sidebarFeed                *ui.Memo[[]sidebarItem]
 	pal                        Palette
 	settings                   *store.File
 	local                      *store.Local
@@ -1578,6 +1582,8 @@ func (a *App) restoreReading(k core.SessionKey) {
 		if a.transcript.Get()[i].ID == st.ScrollID {
 			if a.list != nil {
 				a.list.ScrollTo(i, style.Start)
+			} else {
+				a.pendingScroll, a.hasPendingScroll = i, true
 			}
 			a.following.Set(true)
 			return
@@ -1751,6 +1757,12 @@ func (a *App) initSignals() {
 	}
 	if a.rev == nil {
 		a.rev = ui.NewSignal(uint64(0))
+	}
+	if a.transcriptFeed == nil {
+		a.transcriptFeed = ui.NewMemoFunc(func() []transcriptItem { return a.transcriptItems() }, nil)
+	}
+	if a.sidebarFeed == nil {
+		a.sidebarFeed = ui.NewMemoFunc(func() []sidebarItem { return a.sidebarItems() }, nil)
 	}
 }
 

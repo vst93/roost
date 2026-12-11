@@ -17,9 +17,9 @@ type scopeSearchFixture struct{ testFixture }
 func (scopeSearchFixture) Caps() core.Cap {
 	return core.CapList | core.CapRead | core.CapSearch
 }
-func (scopeSearchFixture) Search(context.Context, string, int) ([]core.// Completion tests are synchronous: do not launch a real async query merely
-// to race an expected callback against the headless test's UI state.
-SearchHit, error) {
+func (scopeSearchFixture) Search(context.Context, string, int) ([]core. // Completion tests are synchronous: do not launch a real async query merely
+	// to race an expected callback against the headless test's UI state.
+	SearchHit, error) {
 	panic("metadata-only scope must never call transcript search")
 }
 func searchScopeTestApp(t *testing.T) *App {

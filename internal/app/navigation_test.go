@@ -21,9 +21,9 @@ func TestConversationTrailBranchIdentityAndLimit(t *testing.T) {
 	n.record(a)
 	n.record(b)
 	n.record(c)
-	if !reflect.DeepEqual(n.keys, []core.// A result-find request belongs to the session being left. Back navigation
-	// reuses open/loadSeq protection instead of installing a second late jump.
-	SessionKey{a, b, c}) || n.at != 2 {
+	if !reflect.DeepEqual(n.keys, []core. // A result-find request belongs to the session being left. Back navigation
+		// reuses open/loadSeq protection instead of installing a second late jump.
+		SessionKey{a, b, c}) || n.at != 2 {
 		t.Fatal("identity/duplicate tracking")
 	}
 	k, pos, ok := n.target(-1)

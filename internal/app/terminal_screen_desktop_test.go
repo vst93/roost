@@ -17,7 +17,7 @@ func TestPaneKeyboardQueuesRawInputUntilControlIsReady(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var sentMu sync.Mutex
-	var sent []string// Input is queued for the writer goroutine, so the frame never waits on a
+	var sent []string // Input is queued for the writer goroutine, so the frame never waits on a
 	// remote write. Order is the queue's order.
 	// A regular shell echo updates in place and keeps the previous rows.
 	// Refresh replaces the snapshot rather than appending a second copy.

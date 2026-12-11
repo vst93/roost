@@ -15,7 +15,7 @@ func (a *App) queueSaveError(err error) {
 	}
 	a.toastErr(S("queue.saveFailed") + " " + err.Error())
 }
-func (a *App) queueOf(k core.SessionKey) []string {// A deliberate withdrawal retires the delivery markers attached to that head.
+func (a *App) queueOf(k core.SessionKey) []string { // A deliberate withdrawal retires the delivery markers attached to that head.
 	// Only the head is in flight: taking that one back would retire the sending
 	// marker. The entries behind it are not being delivered, so they stay
 	// available.

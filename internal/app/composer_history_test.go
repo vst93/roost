@@ -16,123 +16,123 @@ func TestThePromptHistoryIsTheRecentPrompts(t *testing.T) {
 	k := a.groups()[0].Rows[0].Session.Key()
 	a.open(k)
 	waitLoad(t, a)
-	a.transcript.Set([]core.// The history offers the prompts this conversation has sent, newest first, at most
-	// six.
-	// Oldest first: the list is read top to bottom and the last prompt sent is
-	// the bottom row, nearest the editor it goes into.
-	// A prompt is cut to its first line, and the whole text stays in the tooltip: a
-	// list row is one line, and a prompt is often several paragraphs.
-	// A click appends to what is typed rather than replacing it: a person with half a
-	// sentence in the editor is reaching for the rest of it.
-	// An empty editor takes the prompt alone, with no leading blank line.
-	// The button is on the composer's footer, and its list is drawn above it.
-	// The send button is beside it, not on top of it.
-	// Hovering opens the list, and it is above the button: the composer is at the
-	// bottom of the window and the conversation is what is above it.
-	// Each row is a prompt, named by the action it performs and the whole text it
-	// would insert.
-	// A conversation with nothing sent yet has no history button, rather than an empty
-	// list.
-	// A conversation whose transcript holds no prompt and whose store has never
-	// recorded a send. The demo fixture's own prompts come back with the next
-	// read, so the state is set on the transcript the draw will use.
-	// The state is asserted directly, because a frame re-reads the transcript and
-	// the fixture's own prompts come back with it: what is pinned here is the
-	// button's own rule, not the demo source's contents.
-	// The list stays open while the pointer crosses the gap between the button and the
-	// bars: they are two boxes and the pointer is over neither for a frame or two, so a
-	// list that closed on the first frame without a hover could never be reached.
-	// The pointer leaves the button upward, into the gap and then onto the list.
-	// It is over empty space for a frame, which must not close the list.
-	// And it survives the grace in the gap, which is what a slow pointer does: the
-	// list closes on a timer, so the clock has to be short of that timer.
-	// Leaving for good does close it: the grace and then the fold, which are both
-	// timers, so the clock moves on rather than only frames being drawn.
-	// Each prompt is its own bar of glass with no panel behind it: the list is a stack
-	// of things, not a dialog about them.
-	// The fixture's transcript is re-read on the next frame, so the second bar
-	// comes from the window's own last send, which the store keeps.
-	// The bars deal out of the button, so their places in the fan are what the list
-	// looks like once it has opened rather than on the frame it starts to.
-	// Bars do not touch: the conversation shows between them, which is what makes
-	// them separate surfaces rather than rows of one panel.
-	// And they are all above the button.
-	// stageTranscript replaces the transcript with events a frame will keep.
-	//
-	// A read still in flight lands when the frame runs and would replace them with the
-	// session's own, so the pending reads are drained and the load in flight is
-	// cancelled first: the same staging the screenshot of the turn rail does.
-	// The list is the button's list in where it is, not just in what it holds: it is
-	// lined up with the button's right edge and hinged on its nearest bar, so the stack
-	// deals out of the button's top rather than hovering somewhere to its left.
-	//
-	// The panel used to be attached from its bottom end to the button's top start, which
-	// put the whole list a list-width to the left of the button that opened it.
-	// The nearest bar is the last in the list, the one nearest the button: its
-	// right edge is the button's, so the list comes out of the button and widens
-	// away from it rather than hanging beside it.
-	// And the list is over the composer, not beside it: every bar overlaps the
-	// button's column.
-	// The bars fan: each step further from the button leans a little more and sits a
-	// little further right, which is what makes the list a hand of cards rather than a
-	// column of rows.
-	// The bars are in the order they are read, oldest first, so each one above the
-	// nearest is one step further out in the fan: further right, and turned.
-	// The turn is real, and small: turning a wide bar lifts its far end, which makes
-	// its box taller by about its own width times the angle — a degree per step
-	// would lift the far end further than the gap between two bars, and the fan
-	// would close up into a pile.
-	// The nearest bar lies flat, so the fan is tied to the button it came out of.
-	// The second click closes the list, and it stays closed while the pointer is still
-	// on the button: hover opens the list, so a click is the only thing that can say
-	// "not now", and a list that reopened on the next frame was a list that could not be
-	// closed with the pointer where it was.
-	// And the pointer is still there, so the list must not creep back on its own.
-	// Moving away and back opens it again: the dismissal lasts as long as the
-	// pointer does.
-	// A click anywhere else closes it too: the list belongs to the button, and a person
-	// who has moved on to something else has closed it.
-	// A press on the transcript, well away from the button and the bars.
-	// The list closes on its own once the pointer has gone, and the closing is a timer:
-	// a list that only closed on the next frame nobody asked for was a list that hung on
-	// screen after the pointer had moved on.
-	// Only the clock moves: no Frame call asks for one.
-	// Reduce Motion still takes the list away: the fold is decoration, and the list
-	// leaving is not.
-	// A bar answers the pointer where it is drawn: the bars are posed into the fan, and
-	// a pose the toolkit only drew would leave the click landing on the row's layout
-	// place, one bar off at the top of the list.
-	// The top bar of the fan: the oldest prompt, the one furthest out.
-	// The bar under the pointer brightens, as every control in the window does: a hover
-	// that cannot be seen is a hover that does not exist, and the first version of the
-	// hover raised the bar's own tint, which is a material grey rather than light — the
-	// bar under the pointer went darker than the bars around it.
-	// The face inside the bar, clear of its text: the hover has to be
-	// visible as a change on the bar itself, the way every control's is.
-	// A bar and its tip are one line of text and one short paragraph: a prompt pasted
-	// from a terminal is six lines with tabs in front of them, and neither the bar nor
-	// the bubble that hangs over it may show them as they are.
-	// A prompt that starts with blank lines still says something in the bar: its
-	// blank lines are folded out rather than shown as nothing.
-	// A long prompt is cut in its tip: the bubble is a few lines, not the page of text
-	// a pasted log would make it.
-	// A prompt inside the limit is shown whole, with no ellipsis to apologize for
-	// a cut that did not happen.
-	// A bar is the beginning of the message with its line breaks folded out, cut
-	// where the bar ends: a JSON reads as the JSON it is, not as whichever bracket its
-	// first line starts with.
-	// And it is cut at the bar's length, at a word, with an ellipsis.
-	// The list's length and order are the person's settings: three to fifteen rows,
-	// with the oldest or the newest at the top.
-	// The default is six rows, oldest first, which is what shipped.
-	// An out-of-range value is clamped rather than obeyed: a settings file edited
-	// by hand must not make a list taller than the window.
-	// Settings carries the list's length and order, and the controls there change
-	// them: the slider sets three to fifteen rows, and the segments set the order.
-	// A press at the far end of the track takes the end of the range, and a
-	// press at the near end the other one: a slider is read by where it is
-	// pressed, not by stepping.
-	Event{{ID: "1", Kind: core.EventMessage, Role: core.RoleUser, Text: "first question"}, {ID: "2", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "an answer"}, {ID: "3", Kind: core.EventMessage, Role: core.RoleUser, Text: "second question"}})
+	a.transcript.Set([]core. // The history offers the prompts this conversation has sent, newest first, at most
+		// six.
+		// Oldest first: the list is read top to bottom and the last prompt sent is
+		// the bottom row, nearest the editor it goes into.
+		// A prompt is cut to its first line, and the whole text stays in the tooltip: a
+		// list row is one line, and a prompt is often several paragraphs.
+		// A click appends to what is typed rather than replacing it: a person with half a
+		// sentence in the editor is reaching for the rest of it.
+		// An empty editor takes the prompt alone, with no leading blank line.
+		// The button is on the composer's footer, and its list is drawn above it.
+		// The send button is beside it, not on top of it.
+		// Hovering opens the list, and it is above the button: the composer is at the
+		// bottom of the window and the conversation is what is above it.
+		// Each row is a prompt, named by the action it performs and the whole text it
+		// would insert.
+		// A conversation with nothing sent yet has no history button, rather than an empty
+		// list.
+		// A conversation whose transcript holds no prompt and whose store has never
+		// recorded a send. The demo fixture's own prompts come back with the next
+		// read, so the state is set on the transcript the draw will use.
+		// The state is asserted directly, because a frame re-reads the transcript and
+		// the fixture's own prompts come back with it: what is pinned here is the
+		// button's own rule, not the demo source's contents.
+		// The list stays open while the pointer crosses the gap between the button and the
+		// bars: they are two boxes and the pointer is over neither for a frame or two, so a
+		// list that closed on the first frame without a hover could never be reached.
+		// The pointer leaves the button upward, into the gap and then onto the list.
+		// It is over empty space for a frame, which must not close the list.
+		// And it survives the grace in the gap, which is what a slow pointer does: the
+		// list closes on a timer, so the clock has to be short of that timer.
+		// Leaving for good does close it: the grace and then the fold, which are both
+		// timers, so the clock moves on rather than only frames being drawn.
+		// Each prompt is its own bar of glass with no panel behind it: the list is a stack
+		// of things, not a dialog about them.
+		// The fixture's transcript is re-read on the next frame, so the second bar
+		// comes from the window's own last send, which the store keeps.
+		// The bars deal out of the button, so their places in the fan are what the list
+		// looks like once it has opened rather than on the frame it starts to.
+		// Bars do not touch: the conversation shows between them, which is what makes
+		// them separate surfaces rather than rows of one panel.
+		// And they are all above the button.
+		// stageTranscript replaces the transcript with events a frame will keep.
+		//
+		// A read still in flight lands when the frame runs and would replace them with the
+		// session's own, so the pending reads are drained and the load in flight is
+		// cancelled first: the same staging the screenshot of the turn rail does.
+		// The list is the button's list in where it is, not just in what it holds: it is
+		// lined up with the button's right edge and hinged on its nearest bar, so the stack
+		// deals out of the button's top rather than hovering somewhere to its left.
+		//
+		// The panel used to be attached from its bottom end to the button's top start, which
+		// put the whole list a list-width to the left of the button that opened it.
+		// The nearest bar is the last in the list, the one nearest the button: its
+		// right edge is the button's, so the list comes out of the button and widens
+		// away from it rather than hanging beside it.
+		// And the list is over the composer, not beside it: every bar overlaps the
+		// button's column.
+		// The bars fan: each step further from the button leans a little more and sits a
+		// little further right, which is what makes the list a hand of cards rather than a
+		// column of rows.
+		// The bars are in the order they are read, oldest first, so each one above the
+		// nearest is one step further out in the fan: further right, and turned.
+		// The turn is real, and small: turning a wide bar lifts its far end, which makes
+		// its box taller by about its own width times the angle — a degree per step
+		// would lift the far end further than the gap between two bars, and the fan
+		// would close up into a pile.
+		// The nearest bar lies flat, so the fan is tied to the button it came out of.
+		// The second click closes the list, and it stays closed while the pointer is still
+		// on the button: hover opens the list, so a click is the only thing that can say
+		// "not now", and a list that reopened on the next frame was a list that could not be
+		// closed with the pointer where it was.
+		// And the pointer is still there, so the list must not creep back on its own.
+		// Moving away and back opens it again: the dismissal lasts as long as the
+		// pointer does.
+		// A click anywhere else closes it too: the list belongs to the button, and a person
+		// who has moved on to something else has closed it.
+		// A press on the transcript, well away from the button and the bars.
+		// The list closes on its own once the pointer has gone, and the closing is a timer:
+		// a list that only closed on the next frame nobody asked for was a list that hung on
+		// screen after the pointer had moved on.
+		// Only the clock moves: no Frame call asks for one.
+		// Reduce Motion still takes the list away: the fold is decoration, and the list
+		// leaving is not.
+		// A bar answers the pointer where it is drawn: the bars are posed into the fan, and
+		// a pose the toolkit only drew would leave the click landing on the row's layout
+		// place, one bar off at the top of the list.
+		// The top bar of the fan: the oldest prompt, the one furthest out.
+		// The bar under the pointer brightens, as every control in the window does: a hover
+		// that cannot be seen is a hover that does not exist, and the first version of the
+		// hover raised the bar's own tint, which is a material grey rather than light — the
+		// bar under the pointer went darker than the bars around it.
+		// The face inside the bar, clear of its text: the hover has to be
+		// visible as a change on the bar itself, the way every control's is.
+		// A bar and its tip are one line of text and one short paragraph: a prompt pasted
+		// from a terminal is six lines with tabs in front of them, and neither the bar nor
+		// the bubble that hangs over it may show them as they are.
+		// A prompt that starts with blank lines still says something in the bar: its
+		// blank lines are folded out rather than shown as nothing.
+		// A long prompt is cut in its tip: the bubble is a few lines, not the page of text
+		// a pasted log would make it.
+		// A prompt inside the limit is shown whole, with no ellipsis to apologize for
+		// a cut that did not happen.
+		// A bar is the beginning of the message with its line breaks folded out, cut
+		// where the bar ends: a JSON reads as the JSON it is, not as whichever bracket its
+		// first line starts with.
+		// And it is cut at the bar's length, at a word, with an ellipsis.
+		// The list's length and order are the person's settings: three to fifteen rows,
+		// with the oldest or the newest at the top.
+		// The default is six rows, oldest first, which is what shipped.
+		// An out-of-range value is clamped rather than obeyed: a settings file edited
+		// by hand must not make a list taller than the window.
+		// Settings carries the list's length and order, and the controls there change
+		// them: the slider sets three to fifteen rows, and the segments set the order.
+		// A press at the far end of the track takes the end of the range, and a
+		// press at the near end the other one: a slider is read by where it is
+		// pressed, not by stepping.
+		Event{{ID: "1", Kind: core.EventMessage, Role: core.RoleUser, Text: "first question"}, {ID: "2", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "an answer"}, {ID: "3", Kind: core.EventMessage, Role: core.RoleUser, Text: "second question"}})
 	got := a.promptHistory(k)
 	if len(got) < 2 || got[len(got)-1] != "second question" || got[len(got)-2] != "first question" {
 		t.Errorf("history = %v, want the two questions oldest first", got)

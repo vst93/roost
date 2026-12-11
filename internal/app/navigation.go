@@ -8,15 +8,15 @@ import (
 const conversationTrailLimit = 64
 
 type conversationTrail struct {
-	keys []core.// Window-only navigation, not runtime history or a persistent activity log.
-	// Repeated visits are meaningful; only consecutive identical keys collapse.
-	// visited reports whether this conversation has been open in this window before.
-	// It is what tells "opening" from "coming back": a conversation opened for the
-	// first time starts at its newest message, and one returned to resumes where the
-	// person left it.
-	// open's draft save guard decides success. A failed switch changes neither
-	// the history cursor nor its forward branch, and installs no delayed intent.
-	SessionKey
+	keys []core. // Window-only navigation, not runtime history or a persistent activity log.
+		// Repeated visits are meaningful; only consecutive identical keys collapse.
+		// visited reports whether this conversation has been open in this window before.
+		// It is what tells "opening" from "coming back": a conversation opened for the
+		// first time starts at its newest message, and one returned to resumes where the
+		// person left it.
+		// open's draft save guard decides success. A failed switch changes neither
+		// the history cursor nor its forward branch, and installs no delayed intent.
+		SessionKey
 	at        int
 	traveling bool
 }

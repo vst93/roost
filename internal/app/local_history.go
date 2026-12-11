@@ -10,10 +10,10 @@ import (
 	"runtime"
 )
 
-var localHistoryKinds = [...]core.// Graphical launches can have a shorter PATH than the user's shell.
-// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-// TODO(mygo 1.0): settingsSwitch no longer takes a context: give the key to the element it makes with .Key
-SourceKind{core.KindPi, core.KindCodex, core.KindClaude}
+var localHistoryKinds = [...]core. // Graphical launches can have a shorter PATH than the user's shell.
+	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): settingsSwitch no longer takes a context: give the key to the element it makes with .Key
+	SourceKind{core.KindPi, core.KindCodex, core.KindClaude}
 
 func detectHistoryTools(home string) map[core.SourceKind]bool {
 	installed := make(map[core.SourceKind]bool)

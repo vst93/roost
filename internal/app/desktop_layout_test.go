@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func layoutOverflow(tt *ui.Tester, w int) []string {// The layout's contract, as a test: the numbers in theme.go are the numbers the
+func layoutOverflow(tt *ui.Tester, w int) []string { // The layout's contract, as a test: the numbers in theme.go are the numbers the
 	// window actually draws, and nothing runs off the side of it.
 	//
 	// Horizontal overflow is the failure this guards. A vertical clip is normal —

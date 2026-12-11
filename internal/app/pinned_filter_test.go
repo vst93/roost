@@ -12,10 +12,10 @@ import (
 	"testing"
 )
 
-func pinnedFilterKeys(a *App) []core.// native checkbox keyboard toggle
-// No headless asynchronous history callback; next-needs still runs exact
-// navigation and draft preservation, independent of these local filters.
-SessionKey {
+func pinnedFilterKeys(a *App) []core. // native checkbox keyboard toggle
+	// No headless asynchronous history callback; next-needs still runs exact
+	// navigation and draft preservation, independent of these local filters.
+	SessionKey {
 	var keys []core.SessionKey
 	for _, group := range a.filteredGroups() {
 		for _, row := range group.Rows {

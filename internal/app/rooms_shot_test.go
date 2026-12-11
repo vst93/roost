@@ -18,16 +18,16 @@ func TestRoomsShot(t *testing.T) {
 	}
 	room := aRoom("demo")
 	room.Name = "roost项目迭代"
-	fixture := roomsFixture{rooms: []core.// TestRoomsShot renders the sidebar with a room section and writes the frames
-	// out, so the layout can be looked at rather than inferred.
-	//
-	//	ROOST_SHOT_DIR=/tmp/shots go test -tags shot ./internal/app -run RoomsShot
-	//
-	// It is behind a tag because it is a renderer, not a check: it asserts nothing,
-	// and a test that always passes is a test that will rot.
-	// Filtered: the room section must survive a filter that hides every
-	// conversation, because the panel has no condition a room can satisfy.
-	Room{room}, transcript: []core.Event{{ID: "e1", Kind: core.EventMessage, Role: core.RoleUser, Text: "有人吗", At: time.Unix(10, 0)}, {ID: "e2", Kind: core.EventMessage, Role: core.RoleAssistant, Speaker: "pm", Text: "在。@pm 已就位，刚把 roost 仓库过了一遍。", At: time.Unix(11, 0)}, {ID: "e3", Kind: core.EventMessage, Role: core.RoleUser, Text: "继续", At: time.Unix(12, 0)}, {ID: "e4", Kind: core.EventMessage, Role: core.RoleAssistant, Speaker: "dev", Text: "群聊段接上了，`groups.log` 直接进正文。", At: time.Unix(13, 0)}}}
+	fixture := roomsFixture{rooms: []core. // TestRoomsShot renders the sidebar with a room section and writes the frames
+		// out, so the layout can be looked at rather than inferred.
+		//
+		//	ROOST_SHOT_DIR=/tmp/shots go test -tags shot ./internal/app -run RoomsShot
+		//
+		// It is behind a tag because it is a renderer, not a check: it asserts nothing,
+		// and a test that always passes is a test that will rot.
+		// Filtered: the room section must survive a filter that hides every
+		// conversation, because the panel has no condition a room can satisfy.
+		Room{room}, transcript: []core.Event{{ID: "e1", Kind: core.EventMessage, Role: core.RoleUser, Text: "有人吗", At: time.Unix(10, 0)}, {ID: "e2", Kind: core.EventMessage, Role: core.RoleAssistant, Speaker: "pm", Text: "在。@pm 已就位，刚把 roost 仓库过了一遍。", At: time.Unix(11, 0)}, {ID: "e3", Kind: core.EventMessage, Role: core.RoleUser, Text: "继续", At: time.Unix(12, 0)}, {ID: "e4", Kind: core.EventMessage, Role: core.RoleAssistant, Speaker: "dev", Text: "群聊段接上了，`groups.log` 直接进正文。", At: time.Unix(13, 0)}}}
 	a := roomsTestApp(t, fixture)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()

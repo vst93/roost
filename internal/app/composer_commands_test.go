@@ -17,7 +17,7 @@ type commandFixture struct {
 	testFixture
 	session core.Session
 	mu      sync.Mutex
-	runs    []string// commandFixture is a source whose runtime has no slash vocabulary of its own.
+	runs    []string // commandFixture is a source whose runtime has no slash vocabulary of its own.
 	// RunCommand is called from the goroutine submitCommand starts, while the
 	// test reads runs: the two are guarded so `go test -race` measures the app
 	// rather than this fixture.

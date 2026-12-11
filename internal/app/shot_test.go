@@ -25,7 +25,7 @@ func TestShots(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cases := []struct// TestShots writes the window at a few sizes and themes, which is how the
+	cases := []struct // TestShots writes the window at a few sizes and themes, which is how the
 	// layout is reviewed without a GPU: the tester draws the same frames the window
 	// does. Set ROOST_SHOTS to a directory to keep them.
 	// top starts the transcript at its beginning instead of its end, which

@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func (a *App) roomItems() []sidebarItem {// Group chats in the sidebar.
+func (a *App) roomItems() []sidebarItem { // Group chats in the sidebar.
 	//
 	// A room is drawn as its own section above the conversations, inside the same
 	// inventory, because it is a different kind of thing: a conversation is one

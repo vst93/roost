@@ -56,7 +56,7 @@ func (m *selectionIndicator) update(now time.Time, key core.SessionKey, y float3
 	m.baseY = y
 	return y + delta
 }
-func (a *App) sessionInventory(items []sidebarItem) {// paneLens is a translucent tint and a lit rim over the shared solid canvas.
+func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a translucent tint and a lit rim over the shared solid canvas.
 	// The canvas is uniform, so a costly full-height backdrop blur would look the same.
 	// update keeps the indicator relative to its target as the list scrolls. A
 	// fresh selection starts from the current animated position.

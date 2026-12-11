@@ -14,8 +14,8 @@ func queueEditTestDetail(t *testing.T, a *App, k core.SessionKey) *queueDetailSt
 	t.Helper()
 	if err := a.local.Update(k, func(s *store.SessionLocal) {
 		s.Draft = "SAVED DRAFT"
-		s.Queue = []string{// notification callback
-		"SAME", "SAME", "LAST"}
+		s.Queue = []string{ // notification callback
+			"SAME", "SAME", "LAST"}
 		s.QueuePaused = true
 	}); err != nil {
 		t.Fatal(err)

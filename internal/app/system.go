@@ -18,7 +18,7 @@ func (a *App) Menu() *mygo.Menu {
 			}
 		}
 	}
-	return mygo.NewMenu([]*// Menu is the application menu: the standard edit and window roles a person
+	return mygo.NewMenu([]* // Menu is the application menu: the standard edit and window roles a person
 	// expects on a desktop, plus roost's own.
 	// shortcuts are the window-level keys: choosing a session, and the settings.
 	// They are registered once, as the view is made, and each handler reads the

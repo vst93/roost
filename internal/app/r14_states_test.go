@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func r14Texts(t *testing.T, a *App, w, h int) []string {// R14: one action keeps one name, and every empty, error and loading state says
+func r14Texts(t *testing.T, a *App, w, h int) []string { // R14: one action keeps one name, and every empty, error and loading state says
 	// what it is and what to do next. These read the real view's text and tree.
 	// The state's own words: the longest two lines near the top are its title
 	// and body, so compare the whole frame's text instead of guessing.

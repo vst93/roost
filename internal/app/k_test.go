@@ -109,45 +109,45 @@ func TestKeyboardOpensSearch(t *testing.T) {
 		}
 	})
 }
-func findWord(evs []core.// The keyboard paths, as a person without a pointer would walk them: every
-// primary action has to be reachable from the keyboard alone, and the focus
-// ring has to be somewhere visible when you get there.
-// Escape has to get you back out, or the keyboard path is a one-way door.
-// TestKeyboardOpensSearch is the rule that the find bar is a keyboard surface:
-// with a conversation open, Cmd+F opens it, the field takes the focus and sits
-// on screen, typing filters the history, Enter jumps to the first match, and
-// Escape closes it and forgets the query. With nothing open there is nothing to
-// search, so the key does nothing — the product does not draw an empty find bar
-// (nor the header button) until a conversation is open.
-// The old test never opened anything, so openFind() returned at once and
-// the assertion below could not hold however the product behaved.
-// The field is AutoFocus; if focus is elsewhere the person has to reach
-// for the pointer before they can type, which defeats the key.
-// findWord picks the search word out of the open transcript instead of a
-// fixture id: the first entry with body text, cut to its first 12 runes.
-// The keyboard hands the exact draft to a working runtime. Enter on its own
-// inserts a line break, and an accepted submission clears the draft.
-// Always press Tab at least once, even if App.open initially focused it.
-// Only Draft/Queue are business content here. Scroll/Unread/Follow may
-// change during layout. Local.All returns copies, including queue slices.
-// Missing and entirely empty records are equivalent for this projection.
-// The fixture reports the target as working. This test is about the keyboard path
-// and the draft's isolation, not about what a send during a turn does — that is
-// queued, and has its own test — so the turn is ended for this case.
-// Reopen only this test's temporary local.json, not the app's memory copy.
-// Check opaque focus source colours on the root and card surfaces, not rendered
-// pixels, focus reachability or every possible widget background. The non-text
-// 3:1 threshold is separate from the 4.5:1 small-text contrast criterion.
-// focusContrastRatio compares opaque sRGB source colours. The caller checks
-// alpha explicitly; this helper does not pretend to composite transparent RGB.
-// TestFocusContrastMath uses synthetic calibration colours, not product RGBs.
-// References were independently computed with 60-digit Decimal arithmetic.
-// focusContrastPasses uses the unrounded 3:1 non-text source-colour threshold.
-// Motion is a preference, not a decoration: with less motion asked for, every
-// transition in the app has to become an instant change.
-// The writing status is announced once while a reply is arriving, including
-// when the history already contains a partial reply and Reduce Motion is on.
-Event) (string, core.Event) {
+func findWord(evs []core. // The keyboard paths, as a person without a pointer would walk them: every
+	// primary action has to be reachable from the keyboard alone, and the focus
+	// ring has to be somewhere visible when you get there.
+	// Escape has to get you back out, or the keyboard path is a one-way door.
+	// TestKeyboardOpensSearch is the rule that the find bar is a keyboard surface:
+	// with a conversation open, Cmd+F opens it, the field takes the focus and sits
+	// on screen, typing filters the history, Enter jumps to the first match, and
+	// Escape closes it and forgets the query. With nothing open there is nothing to
+	// search, so the key does nothing — the product does not draw an empty find bar
+	// (nor the header button) until a conversation is open.
+	// The old test never opened anything, so openFind() returned at once and
+	// the assertion below could not hold however the product behaved.
+	// The field is AutoFocus; if focus is elsewhere the person has to reach
+	// for the pointer before they can type, which defeats the key.
+	// findWord picks the search word out of the open transcript instead of a
+	// fixture id: the first entry with body text, cut to its first 12 runes.
+	// The keyboard hands the exact draft to a working runtime. Enter on its own
+	// inserts a line break, and an accepted submission clears the draft.
+	// Always press Tab at least once, even if App.open initially focused it.
+	// Only Draft/Queue are business content here. Scroll/Unread/Follow may
+	// change during layout. Local.All returns copies, including queue slices.
+	// Missing and entirely empty records are equivalent for this projection.
+	// The fixture reports the target as working. This test is about the keyboard path
+	// and the draft's isolation, not about what a send during a turn does — that is
+	// queued, and has its own test — so the turn is ended for this case.
+	// Reopen only this test's temporary local.json, not the app's memory copy.
+	// Check opaque focus source colours on the root and card surfaces, not rendered
+	// pixels, focus reachability or every possible widget background. The non-text
+	// 3:1 threshold is separate from the 4.5:1 small-text contrast criterion.
+	// focusContrastRatio compares opaque sRGB source colours. The caller checks
+	// alpha explicitly; this helper does not pretend to composite transparent RGB.
+	// TestFocusContrastMath uses synthetic calibration colours, not product RGBs.
+	// References were independently computed with 60-digit Decimal arithmetic.
+	// focusContrastPasses uses the unrounded 3:1 non-text source-colour threshold.
+	// Motion is a preference, not a decoration: with less motion asked for, every
+	// transition in the app has to become an instant change.
+	// The writing status is announced once while a reply is arriving, including
+	// when the history already contains a partial reply and Reduce Motion is on.
+	Event) (string, core.Event) {
 	for _, e := range evs {
 		text := strings.TrimSpace(e.Text)
 		if text == "" {

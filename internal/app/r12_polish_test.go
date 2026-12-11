@@ -11,78 +11,78 @@ import (
 
 const r12HeaderBand = Space8 + ToolbarHeight
 
-func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.// R12: the header's action buttons are one size and one family, and a session
-// row does not move when it is hovered, selected, or filled with a longer
-// title. These are measured on the real view: rectangles from the
-// accessibility tree, colours from the rendered frame.
-// r12HeaderBand is the bottom edge of the floating header's buttons: the bar
-// sits Space8 from the top and is ToolbarHeight tall, so every action inside it
-// ends well above this line.
-// r12HeaderCluster returns the chat header's square action buttons: focusable,
-// named, and inside the floating bar rather than the transcript pane.
-// The bar is a band, not the top of the pane, and the transcript
-// scrolls under it, so a row of the transcript can sit inside that
-// band too: a tool row of a scrolled conversation is 720 points wide
-// at y=20 and the old "above y=60" filter counted it as a header
-// action. A header action is square — that is what iconSquare exists
-// for, and the test below asserts they are all on one line — while a
-// transcript row is as wide as the reading column.
-// r12ParentActionNames is the Hermes header action set.
-// r12MenuNames are the actions the overflow menu carries on a wide window:
-// what the surface has no button for.
-// r12MenuNames is what the wide window's overflow menu carries: nothing, now
-// that every action has its own button.
-// r12OpenMore opens the header's more menu and returns the names it offers.
-// Only the actions themselves count: the popup also carries the session's
-// transcript text behind it, which is not part of this gate.
-// The popup sits in the transcript pane, so the sidebar's own buttons of
-// the same name cannot be mistaken for menu items.
-// G0 checks the shape and names of the Hermes header controls.
-// On a wide window the menu carries nothing: every action has a button of
-// its own on the surface, and the one item it used to repeat — reading
-// width — is that button now. A menu with one duplicate in it is a menu a
-// person opens for nothing.
-// "More" is the container, not an action: the actions are the surface's
-// own.
-// The sidebar's own square actions use the same size, so the two rows read
-// as one family instead of two.
-// G1: Escape closes the menu and gives the focus back to its button, so a
-// keyboard user stays where they were.
-// r12MenuItem finds a menu item by its accessible name, skipping the plain text
-// that other panels print with the same words.
-// G0: the overflow menu carries the setting the surface has no button for, so
-// a wide window still reaches it, and reading focus stays a non-mode.
-// sameNameSet compares two name lists as sets, so order does not matter but
-// membership and length do.
-// r12Rows returns the focusable session-row rectangles, in list order.
-// r12TitleLeft is the left edge of a row's title line.
-//
-// It reads the text box of the title rather than scanning for the first lit
-// pixel. The scan it used to do matched the exact text colour inside a fixed
-// band ten to thirty points down from the row's top, which worked only while a
-// row was sixty points tall: it found whichever glyph stem happened to be
-// nearly opaque first, so two rows with identical padding reported edges seven
-// to forty pixels apart. Anchoring on the layout's own answer measures the thing
-// the gate is about — that every row's text starts in the same column.
-// Inside this row, and narrower than it: the row's own accessible node
-// covers the whole width, and its label is the name string.
-// The title is the topmost line; the caption sits under it.
-// G1: rows share their edges, and neither hover nor selection moves anything.
-// The title's own left edge is measured from the rendered glyphs: the row's
-// accessibility node covers the whole row and hides its children.
-// A glyph's first lit pixel varies by one pixel between letterforms, so the
-// gate allows the one pixel the spec allows; a layout shift is larger.
-// Hover must not move the row.
-// Selection must not move the row either.
-// G1: a long title is cut to one line, so the row keeps its height.
-// Local rows carry no mark: the ordinary case needs none, and a column of
-// identical "Local" pills is a column a person stops seeing. A remote row
-// still says so, which is the case the tag exists for.
-// G1: a long title is cut to one line, so the row keeps its height.
-// G1: the marks keep their order and the unread count stays rightmost.
-// Put an unread count on the open row, so the state dot and the badge are
-// both present and their order can be read from the pixels.
-AccessInfo {
+func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui. // R12: the header's action buttons are one size and one family, and a session
+	// row does not move when it is hovered, selected, or filled with a longer
+	// title. These are measured on the real view: rectangles from the
+	// accessibility tree, colours from the rendered frame.
+	// r12HeaderBand is the bottom edge of the floating header's buttons: the bar
+	// sits Space8 from the top and is ToolbarHeight tall, so every action inside it
+	// ends well above this line.
+	// r12HeaderCluster returns the chat header's square action buttons: focusable,
+	// named, and inside the floating bar rather than the transcript pane.
+	// The bar is a band, not the top of the pane, and the transcript
+	// scrolls under it, so a row of the transcript can sit inside that
+	// band too: a tool row of a scrolled conversation is 720 points wide
+	// at y=20 and the old "above y=60" filter counted it as a header
+	// action. A header action is square — that is what iconSquare exists
+	// for, and the test below asserts they are all on one line — while a
+	// transcript row is as wide as the reading column.
+	// r12ParentActionNames is the Hermes header action set.
+	// r12MenuNames are the actions the overflow menu carries on a wide window:
+	// what the surface has no button for.
+	// r12MenuNames is what the wide window's overflow menu carries: nothing, now
+	// that every action has its own button.
+	// r12OpenMore opens the header's more menu and returns the names it offers.
+	// Only the actions themselves count: the popup also carries the session's
+	// transcript text behind it, which is not part of this gate.
+	// The popup sits in the transcript pane, so the sidebar's own buttons of
+	// the same name cannot be mistaken for menu items.
+	// G0 checks the shape and names of the Hermes header controls.
+	// On a wide window the menu carries nothing: every action has a button of
+	// its own on the surface, and the one item it used to repeat — reading
+	// width — is that button now. A menu with one duplicate in it is a menu a
+	// person opens for nothing.
+	// "More" is the container, not an action: the actions are the surface's
+	// own.
+	// The sidebar's own square actions use the same size, so the two rows read
+	// as one family instead of two.
+	// G1: Escape closes the menu and gives the focus back to its button, so a
+	// keyboard user stays where they were.
+	// r12MenuItem finds a menu item by its accessible name, skipping the plain text
+	// that other panels print with the same words.
+	// G0: the overflow menu carries the setting the surface has no button for, so
+	// a wide window still reaches it, and reading focus stays a non-mode.
+	// sameNameSet compares two name lists as sets, so order does not matter but
+	// membership and length do.
+	// r12Rows returns the focusable session-row rectangles, in list order.
+	// r12TitleLeft is the left edge of a row's title line.
+	//
+	// It reads the text box of the title rather than scanning for the first lit
+	// pixel. The scan it used to do matched the exact text colour inside a fixed
+	// band ten to thirty points down from the row's top, which worked only while a
+	// row was sixty points tall: it found whichever glyph stem happened to be
+	// nearly opaque first, so two rows with identical padding reported edges seven
+	// to forty pixels apart. Anchoring on the layout's own answer measures the thing
+	// the gate is about — that every row's text starts in the same column.
+	// Inside this row, and narrower than it: the row's own accessible node
+	// covers the whole width, and its label is the name string.
+	// The title is the topmost line; the caption sits under it.
+	// G1: rows share their edges, and neither hover nor selection moves anything.
+	// The title's own left edge is measured from the rendered glyphs: the row's
+	// accessibility node covers the whole row and hides its children.
+	// A glyph's first lit pixel varies by one pixel between letterforms, so the
+	// gate allows the one pixel the spec allows; a layout shift is larger.
+	// Hover must not move the row.
+	// Selection must not move the row either.
+	// G1: a long title is cut to one line, so the row keeps its height.
+	// Local rows carry no mark: the ordinary case needs none, and a column of
+	// identical "Local" pills is a column a person stops seeing. A remote row
+	// still says so, which is the case the tag exists for.
+	// G1: a long title is cut to one line, so the row keeps its height.
+	// G1: the marks keep their order and the unread count stays rightmost.
+	// Put an unread count on the open row, so the state dot and the badge are
+	// both present and their order can be read from the pixels.
+	AccessInfo {
 	var out []ui.AccessInfo
 	for _, info := range tt.AccessAll() {
 		b := info.Bounds

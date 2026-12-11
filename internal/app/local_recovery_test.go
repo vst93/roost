@@ -16,8 +16,8 @@ func TestLocalRecoveryBlocksSendPreservesEditorAndDoesNotDrain(t *testing.T) {
 	defer a.client.Close()
 	p := filepath.Join(filepath.Dir(a.settings.Path()), "local.json")
 	raw := `CORRUPT PRIVATE DRAFT`
-	os.WriteFile(p, []byte(// Back to sidebar must not bypass unsaved guard.
-	raw), 0600)
+	os.WriteFile(p, []byte( // Back to sidebar must not bypass unsaved guard.
+		raw), 0600)
 	a.local = store.OpenLocal(filepath.Dir(p))
 	a.client.Add(t.Context(), core.Source{ID: "A", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) {
 		return composerFixture{}, nil

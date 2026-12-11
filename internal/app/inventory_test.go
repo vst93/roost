@@ -25,16 +25,16 @@ type workspaceFixture struct{ sent chan string }
 func (w workspaceFixture) Caps() core.Cap {
 	return core.CapList | core.CapRead | core.CapSend | core.CapKeys | core.CapTerminal
 }
-func (w workspaceFixture) List(context.Context) ([]core.// The herdr list is its panes, in the runtime's order: the fixture's two are
-// the shell first and the agent second, by tab.
-// The shortcut cycles Hermes -> herdr -> History -> Hermes, so one press
-// lands on History, not back on Hermes. Each mode keeps its own filters:
-// the History step must not inherit the query set for Hermes, and coming
-// full circle must bring the query back.
-// Grouped by workspace, the workspace is a heading and its panes are the rows
-// under it.
-// The pane-type filter narrows the rows, and the grouping is what shapes them.
-Session, error) {
+func (w workspaceFixture) List(context.Context) ([]core. // The herdr list is its panes, in the runtime's order: the fixture's two are
+	// the shell first and the agent second, by tab.
+	// The shortcut cycles Hermes -> herdr -> History -> Hermes, so one press
+	// lands on History, not back on Hermes. Each mode keeps its own filters:
+	// the History step must not inherit the query set for Hermes, and coming
+	// full circle must bring the query back.
+	// Grouped by workspace, the workspace is a heading and its panes are the rows
+	// under it.
+	// The pane-type filter narrows the rows, and the grouping is what shapes them.
+	Session, error) {
 	return []core.Session{{ID: "w1:p2", Title: "Review the build", Agent: "pi", Status: core.StatusIdle, Runtime: "tui", Workspace: "w1", WorkspaceLabel: "Roost", Tab: "w1:t2", TabLabel: "Agent", TabOrder: 2, TerminalID: "term2"}, {ID: "w1:p1", Title: "zsh", Status: core.StatusIdle, Runtime: "tui", Workspace: "w1", WorkspaceLabel: "Roost", Tab: "w1:t1", TabLabel: "Shell", TabOrder: 1, TerminalID: "term1", TerminalOnly: true}}, nil
 }
 func (w workspaceFixture) Transcript(_ context.Context, pane string, _ int) ([]core.Event, error) {

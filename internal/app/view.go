@@ -19,6 +19,17 @@ import (
 	"time"
 )
 
+// navKey is what a rebuild of the whole page depends on: which screen, which
+// session is read, whether a terminal shows, and the window's room.
+type navKey struct {
+	Screen   Screen
+	Sel      core.SessionKey
+	HasSel   bool
+	TermOpen bool
+	Width    int
+	Height   int
+}
+
 func (a *App) View() {
 	c := ui.Current()
 	a.drainPending()
@@ -27,13 +38,25 @@ func (a *App) View() {
 	c.SetTheme(a.theme)
 	a.shortcuts()
 	c.Root().Style(style.Background(a.pal.conversationCanvas()))
-	// The view builds once; a change of state that a binding cannot follow on
-	// its own bumps rev, and the regions reading it build again. Phase 3 moves
-	// the hot paths (transcript rows, composer) off this and onto bindings.
-	ui.Dynamic(func() {
-		a.rev.Get()
+	// The view builds once. The screen switch decides once which page is built;
+	// each page's chrome follows rev, and the transcript and sidebar lists
+	// follow their item signals without being remade.
+	ui.DynamicOn(func() navKey {
+		sz := ui.Current().Size().Get()
+		return navKey{
+			Screen:   a.screen.Get(),
+			Sel:      a.selected.Get(),
+			HasSel:   a.hasSel.Get(),
+			TermOpen: a.termOpen,
+			Width:    int(sz.Width),
+			Height:   int(sz.Height),
+		}
+	}, func(navKey) {
 		if a.screen.Get() == ScreenSettings {
-			a.settingsView()
+			ui.Dynamic(func() {
+				a.rev.Get()
+				a.settingsView()
+			})
 			a.paletteView()
 			a.localRecoveryView()
 			a.draftsView()
@@ -1108,19 +1131,40 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 			return
 		}
 		ui.Column().Key("composer-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Padding(0, 0, Space12, 0), style.ZIndex(1)).PassThrough(true).Children(func() {
-			a.composerView()
+			ui.Dynamic(func() {
+				a.rev.Get()
+				a.composerView()
+			})
 		}).DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
 			if bounds.H != a.composerOverlayHeight {
 				a.composerOverlayHeight = bounds.H
 			}
 		})
-		if showLatest {
+		ui.Show(func() bool {
+			a.rev.Get()
+			return a.latestVisible()
+		}, func() {
 			ui.Row().Key("latest-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(jumpBottom), style.Justify(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
 				a.latestButton()
 			})
-		}
+		})
 	})
 }
+
+// latestVisible reports whether the "jump to latest" chip shows.
+func (a *App) latestVisible() bool {
+	if !a.hasSel.Get() {
+		return false
+	}
+	if len(a.transcript.Get()) == 0 && a.preview.Get() == nil {
+		return false
+	}
+	if a.list == nil {
+		return false
+	}
+	return !a.list.AtEnd()
+}
+
 func (a *App) latestButton() {
 	label := S("chat.latest")
 	surface := a.pal.chrome()
@@ -2042,94 +2086,57 @@ func (a *App) transcriptRows() (rows []core.Event, live int) {
 	}
 	return append(rows, *a.preview.Get()), n
 }
-func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
+
+// transcriptItems is the list's rows: the events, plus the working tail that
+// follows the last event while a turn runs.
+func (a *App) transcriptItems() []transcriptItem {
 	evs, live := a.transcriptRows()
 	hasPreview := live >= 0
 	streamingReply := false
 	if hasPreview {
 		streamingReply = evs[live].Streaming
-	} else if len(evs) > 0 {
-		last := evs[len(evs)-1]
+	} else if n := len(evs); n > 0 {
+		last := evs[n-1]
 		streamingReply = last.Kind == core.EventMessage && last.Role == core.RoleAssistant && last.Streaming
 	}
 	hasWorkingTail := a.hasSel.Get() && !hasPreview && !streamingReply && a.turnRunning()
-	count := len(evs)
-	if hasWorkingTail {
-		count++
-	}
-	items := make([]transcriptItem, 0, count)
+	items := make([]transcriptItem, 0, len(evs)+1)
 	for i, ev := range evs {
 		items = append(items, transcriptItem{ev: ev, index: i})
 	}
 	if hasWorkingTail {
 		items = append(items, transcriptItem{index: len(evs), working: true})
 	}
+	return items
+}
+
+func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
+	println("transcriptView")
 	a.md.WrapCode = !wide()
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		if !a.searching && a.findWasOpen {
-			a.findWasOpen = false
-			if a.hasSel.Get() && a.capsOf(a.selected.Get()).Has(core.CapSend) {
-				a.composerFocus = true
-			} else {
-				a.bodyFocus = a.hasSel.Get()
-			}
-		}
-		if a.searching {
-			a.findWasOpen = true
-		}
-		if a.loading.Get() && len(evs) == 0 && !hasPreview {
-			a.statePane(stateSpec{spinner: true, title: S("state.loadingTitle"), body: S("state.loadingBody")})
-			return
-		}
-		if a.loadErr.Get() != nil && len(evs) == 0 && !hasPreview {
-			a.errorPane(a.loadErr.Get())
-			return
-		}
-		if !a.hasSel.Get() {
-			if spec, ok := a.emptySpec(); ok {
-				a.statePane(spec)
+		ui.Watch(func() bool { return a.searching }, func(v, _ bool) {
+			if v {
+				a.findWasOpen = true
 				return
 			}
-			a.statePane(stateSpec{mark: "nest", title: S("session.noneSelected"), body: S("session.noneHint"), actions: func() {
-				a.primaryButton(S("session.openFirst")).Disabled(len(a.client.Sessions()) == 0).OnClick(func() {
-					a.selectFirst()
-				})
-			}})
-			return
-		}
-		if count == 0 {
-			body := S("state.emptyBody")
-			if !a.connected(a.selected.Get()) {
-				body = S("composer.offlineHint")
-			} else if !a.capsOf(a.selected.Get()).Has(core.CapSend) {
-				body = S("state.emptyReadonlyBody")
+			if a.findWasOpen {
+				a.findWasOpen = false
+				if a.hasSel.Get() && a.capsOf(a.selected.Get()).Has(core.CapSend) {
+					a.composerFocus = true
+				} else {
+					a.bodyFocus = a.hasSel.Get()
+				}
 			}
-			a.statePane(stateSpec{mark: "nest", title: S("state.emptyTitle"), body: body})
-			return
-		}
-		if a.loadErr.Get() != nil {
-			ui.Text(a.historyErrorText(a.loadErr.Get())).Style(style.FontSize(11), style.TextColor(a.pal.Blocked), style.Padding(Space8, Space24))
-		}
-		if a.loading.Get() {
-			ui.Text(S("state.loadingTitle")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(Space8, Space24))
-		}
-		a.transcriptHistoryControls()
+		})
+		ui.Dynamic(func() {
+			a.rev.Get()
+			a.transcriptBanners()
+		})
 		prose := a.proseWidth()
 		readingTop := float32(0)
 		rowAtTop := 0
-		targetRow, targetY, targetFound := -1, float32(0), false
-		if a.turnGlide.active {
-			for i, event := range evs {
-				if event.ID == a.turnJump.id {
-					targetRow = i
-					break
-				}
-			}
-			if targetRow < 0 {
-				a.turnGlide = turnGlide{}
-			}
-		}
-		transcript := ui.List(items, func(it transcriptItem) string {
+		targetY, targetFound := float32(0), false
+		transcript := ui.List(a.transcriptFeed, func(it transcriptItem) string {
 			if it.working {
 				return "working"
 			}
@@ -2152,12 +2159,13 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 								ui.Text(label).Style(style.FontSize(11), style.TextColor(a.pal.Working))
 							})
 						}
+						evs, _ := a.transcriptRows()
 						a.eventRow(it.ev, prevEvent(evs, it.index), prose)
-						if it.index == len(evs)-1 && streamingReply {
+						if it.index == len(evs)-1 && rowStreaming(evs) {
 							a.transcriptActivity(S("event.writing"))
 						}
 					}).DrawOver(func(_ *ui.Painter, r ui.Rect) {
-						if it.index == targetRow {
+						if a.turnGlide.active && a.turnJump.id != "" && it.ev.ID == a.turnJump.id {
 							targetY, targetFound = r.Y, true
 						}
 						if trackTurn && r.Y <= readingTop && r.Y+r.H > readingTop {
@@ -2170,18 +2178,31 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 			})
 		})
 		a.list = transcript
+		// Reading history keeps its place as rows come in below, as it did
+		// before 1.0: the offset is held while the list is not following.
+		transcript.KeepOffset(func() bool { return !a.following.Get() })
 		if a.following.Get() {
 			transcript.FollowEnd()
 			transcript.FollowAnimation(ui.Smooth)
 		}
 		transcript.Key("transcript").Style(style.Grow(1), style.Padding(Space16+listInset, transcriptPad, Space16+composerInset, transcriptPad), style.Gap(0), style.Justify(style.Start))
 		transcript.TrackScroll(a.transcriptScroll)
+		if a.hasPendingScroll {
+			a.hasPendingScroll = false
+			transcript.ScrollTo(a.pendingScroll, style.Start)
+		}
+		transcript.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+			a.syncTranscriptFollowState()
+			a.maybeLoadOlderTranscript()
+		})
 		if trackTurn {
 			transcript.Draw(func(_ *ui.Painter, r ui.Rect) {
 				readingTop, rowAtTop = r.Y+Space16+listInset+1, 0
 				targetFound = false
 			}).DrawOver(func(_ *ui.Painter, viewport ui.Rect) {
-				if targetRow >= 0 {
+				evs, _ := a.transcriptRows()
+				targetRow := turnRow(a.turnJump.id, evs)
+				if a.turnGlide.active && targetRow >= 0 {
 					a.advanceTurnGlide(targetRow, viewport, targetY, targetFound, Space16+listInset)
 				}
 				if rowAtTop != a.turnAtTop {
@@ -2191,13 +2212,6 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 					jump.first, jump.last = a.list.Visible()
 					jump.ready = true
 				}
-				a.syncTranscriptFollowState()
-				a.maybeLoadOlderTranscript()
-			})
-		} else {
-			transcript.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
-				a.syncTranscriptFollowState()
-				a.maybeLoadOlderTranscript()
 			})
 		}
 		if a.bodyFocus || a.bodyFocused {
@@ -2210,28 +2224,89 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 		}
 	})
 }
-func (a *App) syncTranscriptFollowState() {
-	if a.transcriptScroll.MaxY() <= Space32 {
+
+// transcriptBanners is the state pane, or the error and loading lines above
+// the list. It follows rev, so it changes with the load it describes without
+// remaking the list.
+func (a *App) transcriptBanners() {
+	evs, live := a.transcriptRows()
+	hasPreview := live >= 0
+	count := len(evs)
+	if a.loading.Get() && count == 0 && !hasPreview {
+		a.statePane(stateSpec{spinner: true, title: S("state.loadingTitle"), body: S("state.loadingBody")})
 		return
 	}
-	if a.list.AtEnd() || a.transcriptScroll.MaxY()-a.transcriptScroll.Y() <= FollowSlack {
-		if a.following.Get() || a.turnGlide.active {
+	if a.loadErr.Get() != nil && count == 0 && !hasPreview {
+		a.errorPane(a.loadErr.Get())
+		return
+	}
+	if !a.hasSel.Get() {
+		if spec, ok := a.emptySpec(); ok {
+			a.statePane(spec)
 			return
 		}
-		a.following.Set(true)
-		if a.list != nil {
-			a.list.FollowEnd()
-			a.list.ScrollToEnd()
+		a.statePane(stateSpec{mark: "nest", title: S("session.noneSelected"), body: S("session.noneHint"), actions: func() {
+			a.primaryButton(S("session.openFirst")).Disabled(len(a.client.Sessions()) == 0).OnClick(func() {
+				a.selectFirst()
+			})
+		}})
+		return
+	}
+	if count == 0 {
+		body := S("state.emptyBody")
+		if !a.connected(a.selected.Get()) {
+			body = S("composer.offlineHint")
+		} else if !a.capsOf(a.selected.Get()).Has(core.CapSend) {
+			body = S("state.emptyReadonlyBody")
 		}
+		a.statePane(stateSpec{mark: "nest", title: S("state.emptyTitle"), body: body})
 		return
 	}
-	if !a.following.Get() {
-		return
+	if a.loadErr.Get() != nil {
+		ui.Text(a.historyErrorText(a.loadErr.Get())).Style(style.FontSize(11), style.TextColor(a.pal.Blocked), style.Padding(Space8, Space24))
 	}
-	a.following.Set(false)
-	a.turnJump = turnJumpState{}
-	a.turnGlide = turnGlide{}
+	if a.loading.Get() {
+		ui.Text(S("state.loadingTitle")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(Space8, Space24))
+	}
+	a.transcriptHistoryControls()
 }
+
+// rowStreaming reports whether the last event is an assistant reply still
+// arriving.
+func rowStreaming(evs []core.Event) bool {
+	if n := len(evs); n > 0 {
+		last := evs[n-1]
+		return last.Kind == core.EventMessage && last.Role == core.RoleAssistant && last.Streaming
+	}
+	return false
+}
+
+// turnRow is the index of the event a turn jump targets.
+func turnRow(id string, evs []core.Event) int {
+	if id == "" {
+		return -1
+	}
+	for i, ev := range evs {
+		if ev.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (a *App) syncTranscriptFollowState() {
+	if a.list == nil {
+		return
+	}
+	// The list follows its end by itself, stopping when the user scrolls away
+	// and resuming at the end; the app's flag mirrors that for reading
+	// positions and for the jump-to-latest chip.
+	atEnd := a.list.AtEnd() || a.transcriptScroll.MaxY()-a.transcriptScroll.Y() <= FollowSlack
+	if atEnd != a.following.Get() {
+		a.following.Set(atEnd)
+	}
+}
+
 func (a *App) maybeLoadOlderTranscript() {
 	if !a.transcriptMore.Get() || a.transcriptOlder.Get() || a.loading.Get() || a.loadErr.Get() != nil || !a.hasSel.Get() || a.terminalOnly() {
 		return

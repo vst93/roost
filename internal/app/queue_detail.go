@@ -17,7 +17,7 @@ type queueDetailState struct {
 	key      core.SessionKey
 	index    int
 	text     string
-	queue    []string// Retain the exact displayed queue so a background delivery cannot retarget a
+	queue    []string // Retain the exact displayed queue so a background delivery cannot retarget a
 	// later confirmation to a different row. Viewing does not pause or send it.
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	// TODO(mygo 1.0): .Width(min(float32(600), w-32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

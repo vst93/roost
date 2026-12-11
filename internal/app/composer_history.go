@@ -68,7 +68,7 @@ func historyDealt(step int) s.Transform {
 func historyFolded(step int) s.Transform {
 	return s.Transform{Y: historyPitch * float32(step)}
 }
-func (a *App) promptHistory(k core.SessionKey) []string {// The number of recent prompts the history button offers.
+func (a *App) promptHistory(k core.SessionKey) []string { // The number of recent prompts the history button offers.
 	//
 	// Six is the default because it is what fits above a composer without the list
 	// becoming a panel. A person may ask for three to fifteen in Settings: three is the

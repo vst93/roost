@@ -12,7 +12,7 @@ import (
 
 type requestJumpMenu struct {
 	open  bool
-	items []*// The menu owns its received-request snapshots until it closes. Live updates
+	items []* // The menu owns its received-request snapshots until it closes. Live updates
 	// cannot silently repurpose a highlighted row; reopening is a new review.
 	// existing one-frame intent; never focus an answer
 	// TODO(mygo 1.0): ui.MenuBase takes a signal in 1.0, not a pointer: keep state.open in a *ui.Signal and pass it

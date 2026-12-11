@@ -48,7 +48,7 @@ type paletteState struct {
 	source       *ui.Signal[core.SourceID]
 	metadataOnly *ui.Signal[bool]
 	query        *ui.Signal[string]
-	hits         []paletteHit// Search has two shapes, and they answer different questions:
+	hits         []paletteHit // Search has two shapes, and they answer different questions:
 	//
 	//   - the find bar searches inside the open transcript, which is what a person
 	//     wants while reading;

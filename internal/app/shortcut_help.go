@@ -14,7 +14,7 @@ type shortcutEntry struct {
 	action                       bool
 }
 
-func shortcutEntries(goos string) []shortcutEntry {// Reference text is platform-specific. Commands are an explicit navigation-only
+func shortcutEntries(goos string) []shortcutEntry { // Reference text is platform-specific. Commands are an explicit navigation-only
 	// allowlist: typing a query or pressing Enter in the filter never executes one.
 	// Re-check known IDs; never dispatch arbitrary names, shell commands or text.
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it

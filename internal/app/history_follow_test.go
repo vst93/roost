@@ -14,20 +14,20 @@ import (
 type followFixture struct {
 	*fake.World
 	mu    sync.Mutex
-	extra []core.// Pressing "continue conversation" on a saved chat ends in that conversation,
-	// not on the history row it started from. The runtime says which pane it opened
-	// or focused, and the window selects it — reading the list again first when the
-	// pane is new, because a session that is not in the list cannot be selected.
-	// followFixture is a herdr-shaped source that can add a pane after the fact,
-	// the way a resume creates one.
-	// followApp connects one local herdr source over f, which is what the resume
-	// path needs to find a pane it can select.
-	// An already-listed pane is selected at once.
-	// A pane that did not exist when the list was read is selected once the list
-	// has been read again: that is the case a real resume produces.
-	// A runtime that does not say where the conversation went must not move the
-	// selection: guessing would land on the wrong conversation.
-	Session
+	extra []core. // Pressing "continue conversation" on a saved chat ends in that conversation,
+		// not on the history row it started from. The runtime says which pane it opened
+		// or focused, and the window selects it — reading the list again first when the
+		// pane is new, because a session that is not in the list cannot be selected.
+		// followFixture is a herdr-shaped source that can add a pane after the fact,
+		// the way a resume creates one.
+		// followApp connects one local herdr source over f, which is what the resume
+		// path needs to find a pane it can select.
+		// An already-listed pane is selected at once.
+		// A pane that did not exist when the list was read is selected once the list
+		// has been read again: that is the case a real resume produces.
+		// A runtime that does not say where the conversation went must not move the
+		// selection: guessing would land on the wrong conversation.
+		Session
 }
 
 func newFollowFixture() *followFixture {

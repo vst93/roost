@@ -6,11 +6,11 @@ import (
 )
 
 func TestSessionURLRoundTrips(t *testing.T) {
-	cases := []core.// TestSessionURLRoundTrips is the contract a notification relies on: the link
-	// it carries opens the session it names, whatever characters the runtime chose
-	// for the id.
-	// TestUnknownLinkIsNotAnError: a stale shortcut must not open a dialog.
-	SessionKey{{Source: "demo", ID: "s1"}, {Source: "hermes", ID: "20261126_121937_7a69152e"}, {Source: "local-abc", ID: "local-3725da899b7877641c0e4e27744487e8c2b88c527d385bc48243a562a9024ede"}, {Source: "herdr-tui", ID: "w4G:p1"}}
+	cases := []core. // TestSessionURLRoundTrips is the contract a notification relies on: the link
+		// it carries opens the session it names, whatever characters the runtime chose
+		// for the id.
+		// TestUnknownLinkIsNotAnError: a stale shortcut must not open a dialog.
+		SessionKey{{Source: "demo", ID: "s1"}, {Source: "hermes", ID: "20261126_121937_7a69152e"}, {Source: "local-abc", ID: "local-3725da899b7877641c0e4e27744487e8c2b88c527d385bc48243a562a9024ede"}, {Source: "herdr-tui", ID: "w4G:p1"}}
 	for _, k := range cases {
 		link := SessionURL(k)
 		a := newTest(t)

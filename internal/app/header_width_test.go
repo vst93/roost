@@ -13,25 +13,25 @@ import (
 )
 
 type headerFixture struct {
-	events []core.// The header's first job is to say which conversation this is. When the right
-	// cluster grows — herdr mode adds the Chat/Terminal switch on top of the usual
-	// action buttons — the title used to be the first thing squeezed, down to a
-	// single character and an ellipsis, while the working directory beside it kept
-	// its full width. A title nobody can read is not a header.
-	// headerTitleWidth is how wide the session title renders at a window width.
-	// The title keeps a readable width even when the header is crowded, and the
-	// metadata beside it yields instead.
-	// "Review the build" needs about 110 points at 15-point bold. Requiring
-	// half of that leaves room for the layout to shorten it with an
-	// ellipsis while still naming the conversation.
-	// The list holds workspaces, so the conversation is opened by its key: its
-	// pane is a tab of the workspace, not a row of the list.
-	// Opening it for the first time starts at its newest message, whatever
-	// position was stored: "open this conversation" means "show me the end".
-	// Scrolling to the start loads older messages even without a pinned button.
-	// The pane opened at its newest message, so this takes more than one notch:
-	// what is asserted is that reaching the top asks for the page above it.
-	Event
+	events []core. // The header's first job is to say which conversation this is. When the right
+		// cluster grows — herdr mode adds the Chat/Terminal switch on top of the usual
+		// action buttons — the title used to be the first thing squeezed, down to a
+		// single character and an ellipsis, while the working directory beside it kept
+		// its full width. A title nobody can read is not a header.
+		// headerTitleWidth is how wide the session title renders at a window width.
+		// The title keeps a readable width even when the header is crowded, and the
+		// metadata beside it yields instead.
+		// "Review the build" needs about 110 points at 15-point bold. Requiring
+		// half of that leaves room for the layout to shorten it with an
+		// ellipsis while still naming the conversation.
+		// The list holds workspaces, so the conversation is opened by its key: its
+		// pane is a tab of the workspace, not a row of the list.
+		// Opening it for the first time starts at its newest message, whatever
+		// position was stored: "open this conversation" means "show me the end".
+		// Scrolling to the start loads older messages even without a pinned button.
+		// The pane opened at its newest message, so this takes more than one notch:
+		// what is asserted is that reaching the top asks for the page above it.
+		Event
 }
 
 func (headerFixture) Caps() core.Cap {

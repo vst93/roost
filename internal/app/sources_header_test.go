@@ -15,51 +15,51 @@ import (
 	"time"
 )
 
-func r10Header(t *testing.T, a *App, w, h int) (controls []string,// R10: the sources are the only range entry, and the rest of the header lives
-// in one explicit panel. These helpers measure the real sidebar view, not a
-// hand-built copy of it.
-// r10Header counts only the sidebar header's own focusable controls: the
-// transcript toolbar, footer and composer are not part of this budget.
-// G0: window actions live in the top navigation, the filter entry remains
-// available, and the first session row stays reachable without a tall toolbar.
-// These conditions live in the panel, not in the default header (R10/R13),
-// so this list names the entries that still exist and must not appear
-// here.
-// The narrow layout shows one pane; with nothing selected that pane is the
-// session list, which is where the header budget has to hold too.
-// G1: a source choice filters the list and nothing else.
-// Drive the real dropdown. chooseSource does the two clicks and proves the
-// popup was really on screen; a test that only assigns a.sidebarNav.source.Get()
-// cannot satisfy it, because there would be no option to find.
-// The trigger's visible text is the range: it must stop saying "all sources"
-// and start naming the chosen one, or the click changed state invisibly.
-// Single source must not offer a dropdown that cannot change anything.
-// chooseSource picks a source through the real dropdown: open the trigger, find
-// the option on screen, click it, and require the state to have followed. An
-// implementation that assigns a.sidebarNav.source.Get() directly has no popup for the
-// first assertion to find, so it fails here rather than passing silently.
-// drawn reports whether the frame currently draws want anywhere, which is how
-// the range trigger's own text can be checked: the trigger's label is a drawn
-// text node, not part of its accessibility rectangle.
-// G3: the panel is closed by default, holds the controls, keeps its conditions
-// when closed, and clears only the conditions.
-// Reach the panel entry from the keyboard alone.
-// The panel holds no search field: the sidebar has one of its own in the row above
-// the trigger, and a second field filtering the same list was two answers to one
-// question, with the worse one inside a popup that has to be opened first.
-// The count is the heading's own state now, so it shows without opening the
-// panel, and it is one accessible statement rather than two numbers.
-// Escape closes and hands the focus back to the entry.
-// Clearing lives in the panel that sets the conditions, not on a banner
-// under the heading.
-// G4: a single source does not repeat itself on every row, and several sources
-// still say which one a row came from.
-// Local is the ordinary case and carries no mark: a pill saying "Local" on
-// every row is a column of identical words, and it costs the title the width
-// it needs. Only the exception — another machine — is worth one.
-// The row's accessible label is the production one: building it by hand
-// here let the label gain a status suffix without this gate noticing.
-firstRowY float32, found bool) {
+func r10Header(t *testing.T, a *App, w, h int) (controls []string, // R10: the sources are the only range entry, and the rest of the header lives
+	// in one explicit panel. These helpers measure the real sidebar view, not a
+	// hand-built copy of it.
+	// r10Header counts only the sidebar header's own focusable controls: the
+	// transcript toolbar, footer and composer are not part of this budget.
+	// G0: window actions live in the top navigation, the filter entry remains
+	// available, and the first session row stays reachable without a tall toolbar.
+	// These conditions live in the panel, not in the default header (R10/R13),
+	// so this list names the entries that still exist and must not appear
+	// here.
+	// The narrow layout shows one pane; with nothing selected that pane is the
+	// session list, which is where the header budget has to hold too.
+	// G1: a source choice filters the list and nothing else.
+	// Drive the real dropdown. chooseSource does the two clicks and proves the
+	// popup was really on screen; a test that only assigns a.sidebarNav.source.Get()
+	// cannot satisfy it, because there would be no option to find.
+	// The trigger's visible text is the range: it must stop saying "all sources"
+	// and start naming the chosen one, or the click changed state invisibly.
+	// Single source must not offer a dropdown that cannot change anything.
+	// chooseSource picks a source through the real dropdown: open the trigger, find
+	// the option on screen, click it, and require the state to have followed. An
+	// implementation that assigns a.sidebarNav.source.Get() directly has no popup for the
+	// first assertion to find, so it fails here rather than passing silently.
+	// drawn reports whether the frame currently draws want anywhere, which is how
+	// the range trigger's own text can be checked: the trigger's label is a drawn
+	// text node, not part of its accessibility rectangle.
+	// G3: the panel is closed by default, holds the controls, keeps its conditions
+	// when closed, and clears only the conditions.
+	// Reach the panel entry from the keyboard alone.
+	// The panel holds no search field: the sidebar has one of its own in the row above
+	// the trigger, and a second field filtering the same list was two answers to one
+	// question, with the worse one inside a popup that has to be opened first.
+	// The count is the heading's own state now, so it shows without opening the
+	// panel, and it is one accessible statement rather than two numbers.
+	// Escape closes and hands the focus back to the entry.
+	// Clearing lives in the panel that sets the conditions, not on a banner
+	// under the heading.
+	// G4: a single source does not repeat itself on every row, and several sources
+	// still say which one a row came from.
+	// Local is the ordinary case and carries no mark: a pill saying "Local" on
+	// every row is a column of identical words, and it costs the title the width
+	// it needs. Only the exception — another machine — is worth one.
+	// The row's accessible label is the production one: building it by hand
+	// here let the label gain a status suffix without this gate noticing.
+	firstRowY float32, found bool) {
 	t.Helper()
 	tt := ui.NewTester(a.View, float32(w), float32(h))
 	tt.Frame()
