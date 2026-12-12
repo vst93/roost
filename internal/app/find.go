@@ -146,9 +146,18 @@ func (a *App) searchBar() ui.Element {
 			in.Placeholder(S("search.placeholder"))
 			in.Element = in.Element.Style(s.Grow(1))
 			in.Label(S("search.label")).AutoFocus()
+			// The watch runs once as it is made, with the text the bar
+			// shows: that run must not forget the match the bar arrived on,
+			// which is what a query typed into it does. Only a value that
+			// differs from the one it was made with starts a new search.
+			madeWith := a.query.Peek()
 			ui.Watch(func() string {
 				return a.query.Get()
 			}, func(v, _ string) {
+				if v == madeWith {
+					return
+				}
+				madeWith = v
 				a.findTarget = nil
 				a.findNotice = ""
 				a.findID = ""

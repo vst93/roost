@@ -55,27 +55,34 @@ func (a *App) diagnosticView(text string, collapsible bool) {
 		ui.Row().Style(s.Align(s.Center), s.Gap(Space4), s.Padding(Space4, Space8)).Children(func() {
 			label := fmt.Sprintf("%s · %s", S("event.error"), fmt.Sprintf(S("event.lines"), lines))
 			if collapsible {
-				visible := open.Get()
-				if a.contentMode > 0 {
-					visible = true
-				} else if a.contentMode < 0 {
-					visible = false
-				}
 				b := ui.ButtonBase().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(a.actionSize()), s.Padding(0, Space4), s.Gap(Space8), s.Justify(s.Start), s.Radius(RadiusControl)).Label(label)
 				b.OnClick(func() {
 					a.contentMode = 0
-					open.Set(!visible)
+					open.Set(!open.Peek())
 					a.holdPlace()
 				})
-				b.Expanded(visible)
+				// What the button says about the fold follows it, as a
+				// binding: the box is made once and the chevron turns.
+				b.Expanded(func() bool {
+					v := open.Get()
+					if a.contentMode > 0 {
+						v = true
+					} else if a.contentMode < 0 {
+						v = false
+					}
+					return v
+				})
 				b = withGlassMaterial(b, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
 				b.Children(func() {
-					name := "chevron-right"
-					if open.Get() {
-						name = "chevron-down"
-					}
-					ui.Icon(icon(name)).Style(s.Width(12), s.Height(12), s.TextColor(a.pal.Blocked))
-					ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Blocked), s.MaxLines(1))
+					ui.Dynamic(func() {
+						open.Get()
+						name := "chevron-right"
+						if open.Peek() || a.contentMode > 0 {
+							name = "chevron-down"
+						}
+						ui.Icon(icon(name)).Style(s.Width(12), s.Height(12), s.TextColor(a.pal.Blocked))
+						ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Blocked), s.MaxLines(1))
+					})
 				})
 			} else {
 				ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Blocked), s.Grow(1))
@@ -86,6 +93,7 @@ func (a *App) diagnosticView(text string, collapsible bool) {
 			})
 		})
 		ui.Dynamic(func() {
+			a.rev.Get()
 			visible := open.Get()
 			if a.contentMode > 0 {
 				visible = true

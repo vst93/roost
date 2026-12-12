@@ -126,11 +126,24 @@ func (a *App) findOptionsView() {
 				}
 			})
 		})
+		// Both watches run once as they are made, with the value the bar
+		// opened with: that run is not a choice, and applying it would drop
+		// the match the bar arrived on.
+		madeScope := o.scope.Peek()
 		ui.Watch(func() findScope { return o.scope.Get() }, func(v, _ findScope) {
+			if v == madeScope {
+				return
+			}
+			madeScope = v
 			a.setFindOptions(v, o.matchCase.Peek())
 		})
 		ui.Checkbox(o.matchCase, S("search.matchCase")).Key("find-match-case").Style(style.FontSize(12), style.MinHeight(a.tapMin()))
+		madeCase := o.matchCase.Peek()
 		ui.Watch(func() bool { return o.matchCase.Get() }, func(v, _ bool) {
+			if v == madeCase {
+				return
+			}
+			madeCase = v
 			a.setFindOptions(o.scope.Peek(), v)
 		})
 	})
