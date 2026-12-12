@@ -79,28 +79,35 @@ func (a *App) requestJumpView(asks []core.Ask) {
 			panel.Style(s.Width(min(float32(400), w-36)), s.MaxHeight(min(float32(360), h*.55)), s.Padding(Space4), s.Gap(Space4), s.Radius(RadiusControl), s.Overflow(s.Clip))
 			a.popoverSurface(panel)
 			ui.Text(S("requests.jumpHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(Space4, Space8))
-			for _, d := range items.Peek() {
-				current := a.currentRequest(d)
-				ask := d.ask
-				label := fmt.Sprintf(S("requests.jumpTo"), localSessionLabel(requestSession(ask)), ask.ID) + " · " + oneLine(view.AskTitle(ask), 160)
-				if !current {
-					label += " · " + S("requests.jumpChanged")
-				}
-				item := menu.Item().Label(label).Disabled(!current).Style(s.Padding(Space8, Space12), s.Radius(RadiusControl), s.MinHeight(a.tapMin()))
-				a.popoverItem(item, false, false)
-				item.Children(func() {
-					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-						ui.Text(S(requestKind(ask))+" · "+ask.ID).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1))
-						ui.Text(oneLine(view.AskTitle(ask), 160)).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
-						if !current {
-							ui.Text(S("requests.jumpChanged")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
-						}
+			// The rows keep the snapshot taken when the menu opened; what
+			// moves as the requests change is whether each of them is still
+			// the one the client holds, so they are made again with the
+			// revision that carries a change.
+			ui.Dynamic(func() {
+				a.rev.Get()
+				for _, d := range items.Peek() {
+					current := a.currentRequest(d)
+					ask := d.ask
+					label := fmt.Sprintf(S("requests.jumpTo"), localSessionLabel(requestSession(ask)), ask.ID) + " · " + oneLine(view.AskTitle(ask), 160)
+					if !current {
+						label += " · " + S("requests.jumpChanged")
+					}
+					item := menu.Item().Label(label).Disabled(!current).Style(s.Padding(Space8, Space12), s.Radius(RadiusControl), s.MinHeight(a.tapMin()))
+					a.popoverItem(item, false, false)
+					item.Children(func() {
+						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+							ui.Text(S(requestKind(ask))+" · "+ask.ID).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1))
+							ui.Text(oneLine(view.AskTitle(ask), 160)).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
+							if !current {
+								ui.Text(S("requests.jumpChanged")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
+							}
+						})
 					})
-				})
-				item.OnClick(func() {
-					a.jumpToRequest(cl, d)
-				})
-			}
+					item.OnClick(func() {
+						a.jumpToRequest(cl, d)
+					})
+				}
+			})
 		})
 	})
 }

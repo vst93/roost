@@ -28,6 +28,11 @@ type settingsKey struct {
 
 // navKey is what a rebuild of the whole page depends on: which screen, which
 // session is read, whether a terminal shows, and the window's room.
+type composerKey struct {
+	key  core.SessionKey
+	asks int
+}
+
 type navKey struct {
 	Screen Screen
 	Sel    core.SessionKey
@@ -1051,7 +1056,13 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 			// signals of its own, so a keystroke runs the editor's binding and
 			// nothing else. The chip is the column's first row: the layout
 			// keeps it above the queue and the editor by construction.
-			ui.DynamicOn(func() core.SessionKey { return a.selected.Peek() }, func(core.SessionKey) {
+			// The composer is made per session, and again when what it
+			// shows moves: the requests waiting on the session are part of
+			// it, so the menu that reviews them is remade with them.
+			ui.DynamicOn(func() composerKey {
+				a.rev.Get()
+				return composerKey{key: a.selected.Peek(), asks: len(a.asksOf(a.selected.Peek()))}
+			}, func(composerKey) {
 				ui.Show(func() bool { return a.latestVisible() }, func() {
 					ui.Row().Key("latest-overlay").Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(0, 0, Space8, 0)).PassThrough(true).Children(func() {
 						a.latestButton()
@@ -2094,19 +2105,18 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 			})
 		})
 		a.list = transcript
-		// The app owns following: the list is told to show its end while the
-		// person is there, and to hold its place while they are not. A list
-		// that follows by itself counts its bottom inset as the end, so a
-		// view inside that inset would never stop following.
-		// A conversation that follows shows its end when its rows arrive;
-		// a saved reading position moves it back once the rows hold it.
+		// The app owns following. The list's own end includes the
+		// composer's inset, so a view inside the inset would count as being
+		// at the end for ever: the scroll asked for is the state's end,
+		// and whether the list follows is the sync's answer.
 		if a.following.Peek() {
 			transcript.FollowEnd()
-			transcript.FollowAnimation(ui.Smooth)
+			a.scrollToEnd()
 		}
 		ui.Watch(func() int { return len(a.transcriptFeed.Get()) }, func(_, _ int) {
 			if a.following.Peek() {
 				transcript.FollowEnd()
+				a.scrollToEnd()
 			} else {
 				transcript.HoldPlace()
 			}
@@ -2257,23 +2267,57 @@ func turnRow(id string, evs []core.Event) int {
 	return -1
 }
 
+// scrollToEnd asks the scroll state for the end: the state's own end, which
+// includes the inset, unlike the list's ScrollToEnd.
+// scrollToEnd asks the scroll state for its end. The state's end includes
+// the composer's inset, which is what the list's own FollowEnd gets wrong:
+// it counts that inset as the end, so a view inside it never stops
+// following.
+func (a *App) scrollToEnd() {
+	a.transcriptScroll.ScrollTo(0, math.MaxFloat32)
+}
+
 func (a *App) syncTranscriptFollowState() {
 	if a.list == nil {
 		return
 	}
-	if a.transcriptScroll.MaxY() <= Space32 {
+	maxY, y := a.transcriptScroll.MaxY(), a.transcriptScroll.Y()
+	if maxY <= Space32 {
 		// Nothing to scroll: there is no position to keep or to return to.
 		return
 	}
-	maxY, y := a.transcriptScroll.MaxY(), a.transcriptScroll.Y()
-	atEnd := maxY-y <= FollowSlack
-	if atEnd != a.following.Get() {
-		a.following.Set(atEnd)
-	}
-	// Being within the slack counts as being at the end: show it, so the
-	// last few points of inset do not leave the view short of its end.
-	if atEnd && maxY-y > 0 {
-		a.list.ScrollToEnd()
+	// AtEnd is the list's own answer, and it knows its inset.
+	atEnd := a.list.AtEnd()
+	// The person scrolled up: Y moved up since the last frame. Our own
+	// scrolls only ever move it down, so they are not mistaken for it.
+	// A programmatic scroll (restoring a reading place) moves Y up as
+	// well; it is not the person scrolling.
+	movedUp := a.readingTarget < 0 && y < a.followPrevY-0.5
+	a.followPrevY = y
+	switch {
+	case atEnd:
+		if !a.following.Get() {
+			a.following.Set(true)
+		}
+		if maxY-y > 0 {
+			// Within the slack counts as the end: show it, so the last few
+			// points of inset do not leave the view short of its end.
+			a.scrollToEnd()
+		}
+	case movedUp:
+		if a.following.Get() {
+			a.following.Set(false)
+		}
+		// A scroll to the end may still be pending from the frame before
+		// the wheel: pin where the person is, which clears it, and hold
+		// the list's place against a row that arrives.
+		a.transcriptScroll.ScrollTo(0, y)
+		a.list.HoldPlace()
+	case a.following.Get():
+		// Following, and the end moved (rows arrived, the inset grew): the
+		// scroll asked for before it moved is clamped to the old end, so
+		// ask again with the one there is now.
+		a.scrollToEnd()
 	}
 }
 

@@ -204,11 +204,13 @@ func TestGroupsChangedReReadsRoomsAndKeepsTheListKeys(t *testing.T) {
 	room := aRoom("demo")
 	a := roomsTestApp(t, roomsFixture{rooms: []core.Room{room}, calls: &calls})
 	before := len(a.sidebarItems())
+	// The sidebar list is made by the view; before the first frame there is
+	// nothing to read its key function from.
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
 	key := a.sidebarList.Key
 	if key == nil {
-		tt := ui.NewTester(a.View, 1240, 820)
-		tt.Frame()
-		key = a.sidebarList.Key
+		t.Fatal("the sidebar list has no key after a frame")
 	}
 	beforeKeys := make([]any, before)
 	for i := range beforeKeys {

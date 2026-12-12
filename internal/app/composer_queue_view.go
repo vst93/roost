@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
@@ -115,7 +117,13 @@ func (a *App) takeQueuedMessage(k core.SessionKey, index int) {
 		a.saveDraft()
 	}
 }
+
+// firstLine is what a queued bar shows: the message's own first line, cut
+// to the bar's length. The rest of the message is the bar's tip.
 func firstLine(text string) string {
+	if i := strings.IndexAny(text, "\r\n"); i >= 0 {
+		text = text[:i]
+	}
 	return barLine(text, 72)
 }
 func (a *App) sendQueuedNow(k core.SessionKey, index int) {

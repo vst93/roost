@@ -417,6 +417,9 @@ type resultFind struct {
 }
 
 func (a *App) beginResultFind(k core.SessionKey, query, event string) {
+	// A result search is its own search as well: it begins from the
+	// defaults, not from whatever the bar was last closed with.
+	a.findOptions = newFindOptions()
 	a.closeFindQuiet()
 	a.searching.Set(true)
 	a.query.Set(query)

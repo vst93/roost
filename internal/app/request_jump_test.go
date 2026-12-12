@@ -30,9 +30,9 @@ func TestRequestJumpSnapshotsStableOrderAndNoInputs(t *testing.T) {
 	}
 	a.askField(askFieldKey(x.Key(), "branch")).Set("PRIVATE ANSWER")
 	a.askField(askFieldKey(y.Key(), "secret")).Set("PRIVATE SECRET")
-	tt := ui.NewTester(func() {
-		a.requestJumpView(a.asksOf(a.selected.Get()))
-	}, 520, 460)
+	// The app's own view is made, not a slice of it: the menu follows the
+	// requests through the view's revision, as it does in the window.
+	tt := ui.NewTester(a.View, 520, 460)
 	tt.Frame()
 	if err := tt.Click(S("requests.jump")); err != nil {
 		t.Fatal(err)
@@ -129,9 +129,9 @@ func TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm(t *testing.T)
 	}
 	before, list := a.local.All(), a.list
 	a.following.Set(false)
-	tt := ui.NewTester(func() {
-		a.requestJumpView(a.asksOf(a.selected.Get()))
-	}, 520, 460)
+	// The app's own view is made, not a slice of it: the menu follows the
+	// requests through the view's revision, as it does in the window.
+	tt := ui.NewTester(a.View, 520, 460)
 	tt.Frame()
 	if err := tt.Click(S("requests.jump")); err != nil {
 		t.Fatal(err)
@@ -168,9 +168,9 @@ func TestRequestJumpOpenMenuDoesNotRebindChangedRow(t *testing.T) {
 	ask := fixtureRequest("H", "recent", "a")
 	seedRequest(a, ask)
 	seedRequest(a, fixtureRequest("H", "recent", "b"))
-	tt := ui.NewTester(func() {
-		a.requestJumpView(a.asksOf(a.selected.Get()))
-	}, 520, 460)
+	// The app's own view is made, not a slice of it: the menu follows the
+	// requests through the view's revision, as it does in the window.
+	tt := ui.NewTester(a.View, 520, 460)
 	tt.Frame()
 	tt.Click(S("requests.jump"))
 	changed := copyRequest(ask)

@@ -339,6 +339,7 @@ type App struct {
 	pendingScroll              int
 	proseWidthMemo             *ui.Memo[float32]
 	readingTarget              int
+	followPrevY                float32
 	readingTries               int
 	pendingScrollID            string
 	hasPendingScrollID         bool
@@ -1067,9 +1068,11 @@ func (a *App) onNotice(n core.Notice) {
 }
 func (a *App) enqueueNotice(n core.Notice) {
 	if a.win == nil {
-		a.update(func() {
-			a.applyNotice(n)
-		})
+		// Without a window there is no frame to drain a queue on: the
+		// notices are applied as they arrive, on the goroutine that
+		// already drives the app in a test.
+		a.applyNotice(n)
+		a.bump()
 		return
 	}
 	a.noticeMu.Lock()
@@ -1251,6 +1254,9 @@ func (a *App) drainPending() {
 			}
 			fn()
 		}
+		// The pending work changed state the views read: the revision is
+		// what tells them, so draining it moves the revision.
+		a.bump()
 	}
 }
 
@@ -1621,7 +1627,6 @@ func (a *App) restorePendingReading(k core.SessionKey) {
 		}
 		a.hasPendingScrollID = false
 		a.following.Set(false)
-		a.transcriptScroll.ScrollTo(0, 0)
 		a.list.HoldPlace()
 		a.list.ScrollTo(i, style.Start)
 		a.readingTarget, a.readingTries = i, 0
