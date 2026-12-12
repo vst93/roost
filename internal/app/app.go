@@ -1089,11 +1089,13 @@ func (a *App) enqueueNotice(n core.Notice) {
 		// rebuild the view outside a frame, where elements cannot be made.
 		// It is queued, and the drain is posted to the view's context, so
 		// the next frame runs it on the UI side before anything is built.
-		empty := a.drainQueueEmpty()
 		a.update(func() {
 			a.applyNotice(n)
 		})
-		if empty && a.viewCtx != nil {
+		// The drain is posted whether or not the queue was empty: other
+		// work in it does not bring the head that runs the notices, and a
+		// notice left for a later frame is a window that does not know.
+		if a.viewCtx != nil {
 			a.viewCtx.Post(func() { a.drainPending() })
 		}
 		return

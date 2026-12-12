@@ -152,6 +152,11 @@ func (a *App) readTerminal() {
 				t.copied, t.copyErr = false, nil
 			}
 			t.screen, t.readAt = screen, time.Now()
+			if t.native != nil && t.native.sheet.Valid() {
+				// The rows moved: the surface paints them again without the
+				// pane being made, so the grid keeps its focus.
+				t.native.sheet.Repaint()
+			}
 			if tryNative {
 				t.nativeTried = true
 				if renderErr == nil {
@@ -285,6 +290,17 @@ func (a *App) originalTerminalView() {
 		a.terminalStatus(t, online && current)
 		sheet := ui.Column().Key("terminal-glass").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Radius(RadiusPanel), style.Overflow(style.Clip))
 		a.terminalGlass(sheet)
+		// The grid's size is the layout's, and the layout answers as the
+		// pane paints: what the screen shows follows there, without the
+		// pane being made again.
+		sheet.Draw(func(_ *ui.Painter, _ ui.Rect) {
+			if a.term == t && t.native != nil {
+				t.native.noteSize(t)
+			}
+		})
+		if t.native != nil {
+			t.native.sheet = sheet
+		}
 		sheet.Children(func() {
 			if t.native != nil {
 				st := a.settings.Get()
@@ -295,9 +311,31 @@ func (a *App) originalTerminalView() {
 				if t.native != nil {
 					t.nativeFocused = t.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, keyboard && ready && t.keyErr == nil && !a.navigationBlocked())
 				}
-				return
+			} else {
+				a.terminalTextView(t, hasSnapshot)
 			}
-			a.terminalTextView(t, hasSnapshot)
+			// The terminal's look follows what is chosen elsewhere without
+			// the pane being made again, so the grid keeps its focus: a new
+			// padding makes the screen anew, the rest is applied as it is.
+			ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
+				if a.term != t || t.native == nil {
+					return
+				}
+				st := a.settings.Get()
+				if !t.native.paddingMatches(st.TerminalPaddingX, st.TerminalPaddingY) {
+					t.native.Close()
+					t.native, _ = a.newTerminalScreen(t)
+					return
+				}
+				// The screen the shell last wrote, and the look it is drawn
+				// with: both are taken as the revision moves, without the
+				// pane being made again.
+				t.native.noteSize(t)
+				t.native.applyLook(a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect)
+				if t.native.sheet.Valid() {
+					t.native.sheet.Repaint()
+				}
+			})
 		})
 		if a.term == t && !keyboard {
 			a.terminalInputView(t, ready)
@@ -372,6 +410,11 @@ func (a *App) terminalHeaderActions() {
 			}
 			b.OnClick(func() {
 				t.focusGrid = true
+				if t.native != nil && t.native.grid.Valid() {
+					t.native.grid.Focus()
+					t.focusGrid = false
+				}
+				a.refresh()
 			})
 		}
 		glyph := "copy"
@@ -397,6 +440,11 @@ func (a *App) terminalHeaderActions() {
 			if keyboard {
 				m.Item(S("terminal.focus")).Disabled(!ready).OnClick(func() {
 					t.focusGrid = true
+					if t.native != nil && t.native.grid.Valid() {
+						t.native.grid.Focus()
+						t.focusGrid = false
+					}
+					a.refresh()
 				})
 			}
 			m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {

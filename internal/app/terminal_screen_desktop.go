@@ -34,6 +34,11 @@ type terminalScreen struct {
 	// mouseTracking is whether the local emulator has been told to encode
 	// pointer input as reports (see setMouseTracking).
 	mouseTracking bool
+	// grid is the terminal's display as last made: the keyboard button
+	// hands it the focus without the pane being made again. sheet is the
+	// surface it paints on, asked for a frame as the screen moves.
+	grid          ui.Element
+	sheet         ui.Element
 	live          atomic.Bool
 	typing        atomic.Bool
 	resizeRetryAt time.Time
@@ -653,6 +658,55 @@ func (s *terminalScreen) paddingMatches(x, y float32) bool {
 
 func (s *terminalScreen) resumeKeyboard() { s.conn.paused.Store(false) }
 
+// applyLook gives the screen the palette, font, cursor and copy-on-select
+// chosen elsewhere, without making it again: what the terminal holds and
+// the focus it has stay as they are.
+func (s *terminalScreen) applyLook(pal Palette, cursorStyle string, fontSize float32, copyOnSelect bool) {
+	if s.pal != pal {
+		s.pal = pal
+		s.view.SetTheme(terminalPaletteForInput(pal, s.typing.Load()), nil)
+	}
+	fontSize = terminalFontSize(fontSize)
+	if s.fontSize != fontSize {
+		s.fontSize = fontSize
+		s.view.SetFont(terminal.Font{Size: fontSize})
+	}
+	if s.cursorStyle != cursorStyle {
+		s.cursorStyle = cursorStyle
+		if !s.typing.Load() {
+			_, seq := terminalCursorOption(cursorStyle)
+			s.view.Feed([]byte(seq))
+		}
+	}
+	if s.copyOnSelect != copyOnSelect {
+		s.copyOnSelect = copyOnSelect
+		mode := terminal.CopyOnSelectNone
+		if copyOnSelect {
+			mode = terminal.CopyOnSelectClipboard
+		}
+		s.view.SetCopyOnSelect(mode)
+	}
+}
+
+// noteSize takes the grid's size as the pane painted it, and the screen
+// it shows: a resize reaches the terminal here, as it paints.
+func (s *terminalScreen) noteSize(t *termPane) {
+	cols, rows := s.view.Size()
+	if t.screen != s.last || cols != s.cols || rows != s.rows {
+		patchColumns := 0
+		if cols == s.cols && rows == s.rows {
+			patchColumns = cols
+		}
+		if !s.live.Load() {
+			s.view.Feed(snapshotVT(s.last, t.screen, patchColumns))
+			if s.typing.Load() && t.screen != s.last {
+				s.finishInput()
+			}
+		}
+		s.last, s.cols, s.rows = t.screen, cols, rows
+	}
+}
+
 func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
 	c := ui.Current()
 	if !s.resizeRetryAt.IsZero() && !c.WindowHidden().Peek() {
@@ -713,6 +767,29 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 		grid.Focus()
 		t.focusGrid = false
 	}
+
+	s.grid = grid
+	// The cursor is the terminal's own, and it follows the focus as it
+	// changes: the pane is not made again for a press on its keyboard button.
+	grid.OnFocus(func(on bool) {
+		// The pane is not made again for a press on its keyboard button:
+		// what that press decided is kept here as it happens, the bytes it
+		// takes too.
+		t.nativeFocused = on && ready
+		s.conn.ready.Store(on && ready)
+		if s.live.Load() {
+			return
+		}
+		if on == s.cursor && s.initialized {
+			return
+		}
+		if on {
+			s.view.Feed([]byte("\x1b[?25h"))
+		} else {
+			s.view.Feed([]byte("\x1b[?25l"))
+		}
+		s.cursor, s.initialized = on, true
+	})
 	// Clicking inside the terminal grid gives it keyboard focus naturally.
 	grid.OnClick(func() {
 		if !grid.Focused() {

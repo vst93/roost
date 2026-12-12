@@ -127,12 +127,15 @@ func TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm(t *testing.T)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	before, list := a.local.All(), a.list
+	before := a.local.All()
 	a.following.Set(false)
 	// The app's own view is made, not a slice of it: the menu follows the
 	// requests through the view's revision, as it does in the window.
 	tt := ui.NewTester(a.View, 520, 460)
 	tt.Frame()
+	// The list the view made, taken after it was made: what the jump must
+	// not do is replace the reading with another.
+	list := a.list
 	if err := tt.Click(S("requests.jump")); err != nil {
 		t.Fatal(err)
 	}

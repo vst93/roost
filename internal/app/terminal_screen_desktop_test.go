@@ -204,11 +204,13 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	}
 	a.term.screen.Text += "echo test"
 	a.term.screen.ANSI = "\x1b[36m" + a.term.screen.Text + "\x1b[0m"
+	a.refresh()
 	tt.Frame()
 	if text := a.term.native.view.Text(); strings.Count(text, "On branch main") != 1 || strings.Count(text, "$ echo test") != 1 {
 		t.Fatalf("last-row update did not preserve the previous rows: %q", text)
 	}
 	a.term.screen.Text, a.term.screen.ANSI = "$ done", "\x1b[32m$ done\x1b[0m"
+	a.refresh()
 	tt.Frame()
 	if text := a.term.native.view.Text(); !strings.Contains(text, "$ done") || strings.Contains(text, "On branch main") {
 		t.Fatalf("snapshot update accumulated old rows: %q", text)
