@@ -34,6 +34,9 @@ type settingsKey struct {
 type composerKey struct {
 	key  core.SessionKey
 	asks int
+	// wide is the reading width: the composer is as wide as the prose it
+	// answers, and a switch of it remakes this column.
+	wide bool
 }
 
 type navKey struct {
@@ -985,10 +988,12 @@ func (a *App) tabBar() {
 	})
 }
 func (a *App) conversationPane(bar ui.TitleBar) {
-	turns := a.conversationTurns()
 	ui.Dynamic(func() {
 		a.rev.Get()
-		a.header(bar, turns)
+		// The turns are counted as the header is made: a reply becoming a
+		// question changes how many there are, and the header says so.
+		a.transcript.Get()
+		a.header(bar, a.conversationTurns())
 	})
 	// The terminal opens over the conversation by binding, not by remaking
 	// the page: the editor keeps its buffer and its undo history across the
@@ -998,7 +1003,7 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 		return terminalNow() || a.terminalOnly()
 	}).Children(func() {
 		if !a.terminalOnly() {
-			a.conversationBody(bar, turns)
+			a.conversationBody(bar, a.conversationTurns())
 		}
 	})
 	ui.Show(terminalNow, func() {
@@ -1081,7 +1086,7 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 			// it, so the menu that reviews them is remade with them.
 			ui.DynamicOn(func() composerKey {
 				a.rev.Get()
-				return composerKey{key: a.selected.Peek(), asks: len(a.asksOf(a.selected.Peek()))}
+				return composerKey{key: a.selected.Peek(), asks: len(a.asksOf(a.selected.Peek())), wide: a.settings.Get().WideChat}
 			}, func(composerKey) {
 				ui.Show(func() bool { return a.latestVisible() }, func() {
 					ui.Row().Key("latest-overlay").Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(0, 0, Space8, 0)).PassThrough(true).Children(func() {
@@ -1240,11 +1245,14 @@ type sidebarItem struct {
 	room       core.Room
 	noMatches  bool
 	notice     bool
-	next       bool
-	group      view.Group
-	row        view.Row
-	workspace  workspaceKey
-	fold       *workspaceKey
+	// roomsFailed says the last rooms read failed: the section's line
+	// comes and goes with it, and the key carries it so the row is remade.
+	roomsFailed bool
+	next        bool
+	group       view.Group
+	row         view.Row
+	workspace   workspaceKey
+	fold        *workspaceKey
 }
 
 func (a *App) sidebarItems() []sidebarItem {
@@ -1351,7 +1359,7 @@ func sidebarItemKey(it sidebarItem) string {
 	case it.notice:
 		return "filter-notice"
 	case it.roomHeader:
-		return "rooms-section"
+		return fmt.Sprintf("rooms-section:%v", it.roomsFailed)
 	case it.noMatches:
 		return "no-matches"
 	case it.room.ID != "":

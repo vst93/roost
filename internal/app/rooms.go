@@ -63,7 +63,7 @@ func (a *App) roomItems() []sidebarItem { // Group chats in the sidebar.
 	if len(rooms) == 0 {
 		return nil
 	}
-	out := []sidebarItem{{roomHeader: true, roomCount: len(rooms)}}
+	out := []sidebarItem{{roomHeader: true, roomCount: len(rooms), roomsFailed: a.roomsUnavailable()}}
 	if a.collapsedRooms {
 		return out
 	}
