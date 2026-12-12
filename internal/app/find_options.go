@@ -39,6 +39,18 @@ func newFindOptions() findOptions {
 	return findOptions{scope: ui.NewSignal(findAll), matchCase: ui.NewSignal(false)}
 }
 
+// resetFindOptions puts the options back to the defaults they open with. The
+// signals are kept, not replaced: a control drawn earlier is still bound to
+// them, and a fresh pair would leave it reading an option nobody chooses.
+func (a *App) resetFindOptions() {
+	if a.findOptions.scope == nil {
+		a.findOptions = newFindOptions()
+		return
+	}
+	a.findOptions.scope.Set(findAll)
+	a.findOptions.matchCase.Set(false)
+}
+
 func (o findOptions) matches(e core.Event, query string) bool {
 	if query == "" {
 		return false

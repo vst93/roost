@@ -135,16 +135,17 @@ func (a *App) View() {
 // that handlers set, so the layer is remade as the revision moves, and a
 // dialog that opens late still appears.
 func (a *App) overlays() {
-	a.paletteView()
-	a.newChatView()
-	a.queueDetailView()
-	a.localTitleView()
-	a.requestsView()
-	a.localRecoveryView()
-	// These two open by state handlers set, and their content follows the
-	// store: their layer is remade as the revision moves.
+	// Every layer opens and closes by state a handler sets, and what it
+	// shows follows the store: the set is remade as the revision moves, so
+	// a dialog that opens after the page was made still appears.
 	ui.Dynamic(func() {
 		a.rev.Get()
+		a.paletteView()
+		a.newChatView()
+		a.queueDetailView()
+		a.localTitleView()
+		a.requestsView()
+		a.localRecoveryView()
 		a.draftsView()
 		a.queuesView()
 		a.shortcutHelpView()

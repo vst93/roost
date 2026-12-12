@@ -146,7 +146,10 @@ func (a *App) closePaletteFocus(fromKeyboard bool) {
 	if a.palette.cancel != nil {
 		a.palette.cancel()
 	}
-	a.palette = paletteState{seq: a.palette.seq + 1, focusReturn: fromKeyboard, query: ui.NewSignal(a.palette.query.Peek()), source: ui.NewSignal(a.palette.source.Peek()), metadataOnly: ui.NewSignal(a.palette.metadataOnly.Peek())}
+	// The palette opens empty: what was typed and the range chosen were
+	// that search's, and the next one starts from nothing rather than from
+	// a query and a scope nobody asked for again.
+	a.palette = paletteState{seq: a.palette.seq + 1, focusReturn: fromKeyboard, query: ui.NewSignal(""), source: ui.NewSignal(core.SourceID("")), metadataOnly: ui.NewSignal(false)}
 	a.refresh()
 }
 func (a *App) searchAll(query string) {
