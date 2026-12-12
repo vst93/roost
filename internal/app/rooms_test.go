@@ -8,6 +8,7 @@ import (
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -78,7 +79,7 @@ type roomsFixture struct {
 	transcript       []core.Event
 	transcriptMore   bool
 	transcriptCursor string
-	calls            *int
+	calls            *atomic.Int64
 	failure          *roomsFailure
 }
 
@@ -99,7 +100,7 @@ func (f *roomsFailure) get() error {
 }
 func (f roomsFixture) Rooms(context.Context) ([]core.Room, error) {
 	if f.calls != nil {
-		*f.calls++
+		f.calls.Add(1)
 	}
 	if f.failure != nil {
 		if err := f.failure.get(); err != nil {
@@ -200,7 +201,7 @@ func TestRoomRowOpensTheLogAsTheTranscript(t *testing.T) {
 }
 
 func TestGroupsChangedReReadsRoomsAndKeepsTheListKeys(t *testing.T) {
-	calls := 0
+	var calls atomic.Int64
 	room := aRoom("demo")
 	a := roomsTestApp(t, roomsFixture{rooms: []core.Room{room}, calls: &calls})
 	before := len(a.sidebarItems())
@@ -216,10 +217,10 @@ func TestGroupsChangedReReadsRoomsAndKeepsTheListKeys(t *testing.T) {
 	for i := range beforeKeys {
 		beforeKeys[i] = key(i)
 	}
-	reads := calls
+	reads := calls.Load()
 	a.client.Apply(core.Notice{Source: "demo", RoomsChanged: true})
 	waitForApp(t, a, func() bool {
-		return calls > reads
+		return calls.Load() > reads
 	})
 	after := len(a.sidebarItems())
 	if after != before {
@@ -275,7 +276,7 @@ func TestRoomTranscriptMoreComesFromThePage(t *testing.T) {
 
 func TestAFailedGroupsReadIsSaidUnderTheHeading(t *testing.T) {
 	room := aRoom("demo")
-	calls := 0
+	var calls atomic.Int64
 	fail := &roomsFailure{}
 	a := roomsTestApp(t, roomsFixture{rooms: []core.Room{room}, calls: &calls, failure: fail})
 	fail.set(errors.New("gateway said no"))

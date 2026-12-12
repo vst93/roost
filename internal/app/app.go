@@ -24,12 +24,13 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 type App struct {
 	win       *mygo.Window
-	viewCtx   *ui.Context
+	viewCtx   atomic.Pointer[ui.Context]
 	ctx       context.Context
 	pendingMu sync.Mutex
 	pending   []func
@@ -1095,8 +1096,8 @@ func (a *App) enqueueNotice(n core.Notice) {
 		// The drain is posted whether or not the queue was empty: other
 		// work in it does not bring the head that runs the notices, and a
 		// notice left for a later frame is a window that does not know.
-		if a.viewCtx != nil {
-			a.viewCtx.Post(func() { a.drainPending() })
+		if c := a.viewCtx.Load(); c != nil {
+			c.Post(func() { a.drainPending() })
 		}
 		return
 	}

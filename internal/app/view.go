@@ -51,7 +51,7 @@ func (a *App) View() {
 	c := ui.Current()
 	// The context the view is made in: notices are posted to it, so their
 	// work runs at the start of a frame on the UI side.
-	a.viewCtx = c
+	a.viewCtx.Store(c)
 	// The reading width follows the window and the settings as they move:
 	// it is a memo over them, read wherever the width is bound. The window
 	// it reads has to be the one the view is in.
