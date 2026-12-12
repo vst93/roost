@@ -333,10 +333,19 @@ type App struct {
 	// window's view runs once, so what it shows lives in signals; handlers write
 	// them, and only the properties that read them update.
 	()
-	drainingPending            bool
-	stop                       context.CancelFunc
-	theme                      *ui.Theme
-	rev                        *ui.Signal[uint64]
+	drainingPending bool
+	stop            context.CancelFunc
+	theme           *ui.Theme
+	rev             *ui.Signal[uint64]
+	// sidebarRowRects is where each sidebar row was last painted. It lives
+	// here because a row's content outlives the page that made it: the list
+	// keeps a row when its item is unchanged, and a row that has not moved is
+	// not painted again.
+	sidebarRowRects map[core.SessionKey]ui.Rect
+	// sidebarIndicator is the selection fill's own motion. It lives here for
+	// the same reason: a choice of row rebuilds the page, and the fill has to
+	// know where it was to slide from there.
+	sidebarIndicator           selectionIndicator
 	pendingScroll              int
 	proseWidthMemo             *ui.Memo[float32]
 	readingTarget              int
@@ -1698,6 +1707,15 @@ func (a *App) refresh() {
 
 // bump marks the view stale: the regions bound to rev build again before the
 // next frame. Writes to signals that a property reads repaint without it.
+// rowRects is where the sidebar rows were last painted, made on first use so
+// an App built by hand has it too.
+func (a *App) rowRects() map[core.SessionKey]ui.Rect {
+	if a.sidebarRowRects == nil {
+		a.sidebarRowRects = map[core.SessionKey]ui.Rect{}
+	}
+	return a.sidebarRowRects
+}
+
 func (a *App) bump() {
 	if a.rev != nil {
 		a.rev.Set(a.rev.Peek() + 1)

@@ -44,17 +44,22 @@ func (m *selectionIndicator) update(now time.Time, key core.SessionKey, y float3
 		return y
 	}
 	const duration = 220 * time.Millisecond
-	progress := min(1, float32(now.Sub(m.start))/float32(duration))
-	remaining := 1 - progress
-	delta := m.offset * remaining * remaining * remaining
-	if m.key != key {
-		m.offset = m.baseY + delta - y
+	remaining := func() float32 {
+		r := 1 - min(1, float32(now.Sub(m.start))/float32(duration))
+		return r * r * r
+	}
+	// The place the fill has reached, and a new target to reach: the slide
+	// starts from where it is now, not from where the last one began. A row
+	// reports its place as it paints, so a target can arrive a frame after
+	// the choice that moved it.
+	if m.key != key || y != m.baseY {
+		current := m.baseY + m.offset*remaining()
+		m.offset = current - y
 		m.start = now
 		m.key = key
-		delta = m.offset
 	}
 	m.baseY = y
-	return y + delta
+	return y + m.offset*remaining()
 }
 func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a translucent tint and a lit rim over the shared solid canvas.
 	// The canvas is uniform, so a costly full-height backdrop blur would look the same.
@@ -71,26 +76,26 @@ func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a transluce
 			a.filteredCurrentNotice()
 		}
 	})
-	var target ui.Rect
 	// The list asks a row for its content only when the row is made or its
 	// item changes, so a row's own reads are once per build by design.
 	// A row's content is made once, as the list mounts it, so the row's own
 	// reads are not bound to anything: ui.Untrack says so.
 	list := ui.List(a.sidebarFeed, sidebarItemKey, func(it sidebarItem, r ui.ListRow) {
 		ui.Untrack(func() struct{} {
-			a.sidebarRow(it, r.Index(), &target)
+			a.sidebarRow(it, r.Index())
 			return struct{}{}
 		})
 	})
 	list.KeepOffset(true)
 	a.sidebarList = list
 	list.Key("session-sidebar").Style(s.Grow(1)).Label(S("tab.sessions")).ScrollbarInsets(s.Pad(0, Space4, 0, 0))
-	indicator := newLocal(func() selectionIndicator {
-		return selectionIndicator{}
-	})
 	list.Draw(func(p *ui.Painter, viewport ui.Rect) {
+		// The selected row's place is reported as it is painted, and kept on
+		// the app: a row's content outlives the page that made it, so a place
+		// held in the page would be lost the first time the page is remade.
+		target := a.rowRects()[a.selected.Peek()]
 		visible := target.H > 0 && target.Y+target.H > viewport.Y && target.Y < viewport.Y+viewport.H
-		y := indicator.update(p.Now(), a.selected.Peek(), target.Y, visible, p.Preferences().ReduceMotion)
+		y := a.sidebarIndicator.update(p.Now(), a.selected.Peek(), target.Y, visible, p.Preferences().ReduceMotion)
 		if visible {
 			p.Clip(viewport, 0, func() {
 				p.Fill(ui.Rect{X: target.X, Y: y, W: target.W, H: target.H}, a.pal.Selected, RadiusControl)

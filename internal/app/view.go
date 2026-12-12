@@ -1360,7 +1360,7 @@ func sidebarItemKey(it sidebarItem) string {
 	}
 	return "row"
 }
-func (a *App) sidebarRow(it sidebarItem, index int, selectedBounds *ui.Rect) {
+func (a *App) sidebarRow(it sidebarItem, index int) {
 	if it.notice {
 		ui.Row().Style(style.Padding(0, Space16, Space4, Space16)).Children(func() {
 			ui.Text(S("sidebar.currentFiltered")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
@@ -1383,7 +1383,7 @@ func (a *App) sidebarRow(it sidebarItem, index int, selectedBounds *ui.Rect) {
 		return
 	}
 	if it.room.ID != "" {
-		a.roomRow(it.room, selectedBounds)
+		a.roomRow(it.room)
 		return
 	}
 	if it.header {
@@ -1397,7 +1397,7 @@ func (a *App) sidebarRow(it sidebarItem, index int, selectedBounds *ui.Rect) {
 		})
 		return
 	}
-	a.sessionRow(it.row, selectedBounds)
+	a.sessionRow(it.row)
 }
 func sidebarSessionRows(items []sidebarItem) []view.Row {
 	out := make([]view.Row, 0, len(items))
@@ -1477,18 +1477,18 @@ func sidebarRowLabel(row view.Row, source string) string {
 	}
 	return label + " · " + string(row.Session.Source) + " / " + row.Session.ID
 }
-func (a *App) sessionRow(row view.Row, selectedBounds *ui.Rect) {
+func (a *App) sessionRow(row view.Row) {
 	s := row.Session
 	sel := a.hasSel.Peek() && a.selected.Peek() == s.Key()
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
 		e := ui.Column().Style(style.Padding(Space4, Space16), style.Gap(Space4), style.Height(RowHeight), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(sidebarRowLabel(row, a.sourceName(s.Source)))
-		if sel {
-			*selectedBounds = e.Bounds()
-			e.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-				if *selectedBounds != r {
-				}
-			})
-		}
+		// Every row says where it is as it paints, so the list's indicator
+		// can find the chosen one's place: a row's ink is remembered, and a
+		// row that has not moved is not painted again.
+		key := s.Key()
+		e.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+			a.rowRects()[key] = r
+		})
 		e.Group().Children(func() {
 			if a.inventory.Peek() == inventoryHerdr {
 				a.herdrRow(s, row, sel)
