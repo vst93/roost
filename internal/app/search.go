@@ -287,14 +287,9 @@ func (a *App) paletteView() {
 		})
 		var panel ui.Element
 		back.Children(func() {
-			// The layer is pushed once, so the panel is made again as the
-			// search moves: its own watches now only act on a value that
-			// differs from the one the panel was made with, so this does not
-			// wake itself.
-			ui.Dynamic(func() {
-				a.rev.Get()
-				panel = a.palettePanel()
-			})
+			// The panel is made once, with its arrival: it is the layer's
+			// own panel, and only what it holds follows the search.
+			panel = a.palettePanel()
 		})
 		panel.OnPressOutside(func() {
 			a.closePaletteFocus(true)
@@ -306,58 +301,67 @@ func (a *App) palettePanel() ui.Element {
 	w, h := windowSize(c)
 	panel := a.overlaySurface(ui.Column().Style(style.Width(min(float32(620), w-32)), style.MaxHeight(min(float32(580), h-32)), style.Padding(0), style.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("palette.title"))
 	panel.Children(func() {
-		ui.Row().Style(style.Padding(Space16, Space16, Space8, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			in := a.panelSearch(ui.Row().Key("palette-query").Style(style.Grow(1)), a.palette.query, S("palette.title"), S("palette.placeholder"))
-			// A watch runs once as it is made, with the value it holds: that
-			// run must not search, as it would search on every rebuild and
-			// every search refreshes, which wakes the build that made it.
-			// A watch runs once as it is made, with the value it holds: that
-			// first run must not search, or the search it makes would refresh
-			// and wake the build that made it. Only a value that differs from
-			// the one the panel was made with starts a search.
-			last := a.palette.query.Peek()
-			ui.Watch(func() string {
-				return a.palette.query.Get()
-			}, func(v, _ string) {
-				if v == last {
-					return
-				}
-				last = v
-				a.searchAll(v)
-			})
-			in.OnTextKey(func(k ui.TextKey) bool {
-				switch k.Key {
-				case ui.KeyEscape:
-					a.closePalette()
-					return true
-				case ui.KeyDown:
-					if a.palette.choice < len(a.palette.hits)-1 {
-						a.palette.choice++
-						a.palette.list.ScrollTo(a.palette.choice, style.Center)
-						a.refresh()
-					}
-					return true
-				case ui.KeyUp:
-					if a.palette.choice > 0 {
-						a.palette.choice--
-						a.palette.list.ScrollTo(a.palette.choice, style.Center)
-						a.refresh()
-					}
-					return true
-				case ui.KeyEnter:
-					a.chooseHit(a.palette.choice)
-					return true
-				}
-				return false
-			})
-			bareIconSquare("close", S("action.dismiss"), TouchTarget).OnClick(func() {
-				a.closePalette()
-			})
+		// What the panel holds is made again as the search moves, and only
+		// that: the panel itself keeps its arrival and its place.
+		ui.Dynamic(func() {
+			a.rev.Get()
+			a.palettePanelBody()
 		})
-		a.paletteScopeView()
-		a.paletteResults()
 	})
 	return panel
+}
+
+func (a *App) palettePanelBody() {
+	ui.Row().Style(style.Padding(Space16, Space16, Space8, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		in := a.panelSearch(ui.Row().Key("palette-query").Style(style.Grow(1)), a.palette.query, S("palette.title"), S("palette.placeholder"))
+		// A watch runs once as it is made, with the value it holds: that
+		// run must not search, as it would search on every rebuild and
+		// every search refreshes, which wakes the build that made it.
+		// A watch runs once as it is made, with the value it holds: that
+		// first run must not search, or the search it makes would refresh
+		// and wake the build that made it. Only a value that differs from
+		// the one the panel was made with starts a search.
+		last := a.palette.query.Peek()
+		ui.Watch(func() string {
+			return a.palette.query.Get()
+		}, func(v, _ string) {
+			if v == last {
+				return
+			}
+			last = v
+			a.searchAll(v)
+		})
+		in.OnTextKey(func(k ui.TextKey) bool {
+			switch k.Key {
+			case ui.KeyEscape:
+				a.closePalette()
+				return true
+			case ui.KeyDown:
+				if a.palette.choice < len(a.palette.hits)-1 {
+					a.palette.choice++
+					a.palette.list.ScrollTo(a.palette.choice, style.Center)
+					a.refresh()
+				}
+				return true
+			case ui.KeyUp:
+				if a.palette.choice > 0 {
+					a.palette.choice--
+					a.palette.list.ScrollTo(a.palette.choice, style.Center)
+					a.refresh()
+				}
+				return true
+			case ui.KeyEnter:
+				a.chooseHit(a.palette.choice)
+				return true
+			}
+			return false
+		})
+		bareIconSquare("close", S("action.dismiss"), TouchTarget).OnClick(func() {
+			a.closePalette()
+		})
+	})
+	a.paletteScopeView()
+	a.paletteResults()
 }
 func (a *App) paletteResults() {
 	c := ui.Current()

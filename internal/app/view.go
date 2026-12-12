@@ -158,9 +158,6 @@ func (a *App) overlaySurface(panel ui.Element) ui.Element {
 	if w, _ := windowSize(c); w > 0 {
 		panel = a.sheetPanel(panel, w)
 	}
-	if !ui.Untrack(c.Preferences).ReduceMotion {
-		panel = enterPose(panel, style.Transform{Scale: 1 - OverlayScale}, ui.Animation{Duration: MotionOverlay})
-	}
 	return a.floatingSurface(panel, a.pal.glassSurface(.78, .74))
 }
 func (a *App) dialogInput(value *ui.Signal[string]) *ui.TextInputElement {
@@ -196,9 +193,16 @@ func (a *App) overlayBack() ui.Element {
 		ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Background(scrim)).IgnoreInput(true)
 	})
 	if a.phone() {
-		return back.Style(style.Justify(style.End), style.Align(style.Stretch))
+		back.Style(style.Justify(style.End), style.Align(style.Stretch))
+	} else {
+		back.Style(style.Align(style.Center), style.Justify(style.Center))
 	}
-	return back.Style(style.Align(style.Center), style.Justify(style.Center))
+	// The arrival belongs to the layer's own root: a panel under it is made
+	// with the layer, and never counts as coming in.
+	if !ui.Untrack(c.Preferences).ReduceMotion {
+		back = enterPose(back, style.Transform{Scale: 1 - OverlayScale}, ui.Animation{Duration: MotionOverlay})
+	}
+	return back
 }
 func (a *App) sheetPanel(panel ui.Element, width float32) ui.Element {
 	if a.phone() {
