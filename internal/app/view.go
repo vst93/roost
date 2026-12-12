@@ -2124,7 +2124,6 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 						row.Style(style.Background(tint), style.Radius(RadiusCard), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}))
 					}
 					row.Children(func() {
-						println("DBG row", it.ev.ID, "searching", a.searching.Peek(), "findID", a.findID)
 						if a.searching.Peek() && a.findID != "" && it.ev.ID == a.findID {
 							label := S("search.current")
 							if a.findIndex < 0 {

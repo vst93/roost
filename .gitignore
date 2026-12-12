@@ -38,3 +38,6 @@ Thumbs.db
 # pi runtime
 .pi/
 .pi-lock
+
+# Screenshot runs write wherever ROOST_SHOTS points; a bare name makes this.
+/internal/app/1/

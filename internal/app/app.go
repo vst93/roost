@@ -879,6 +879,10 @@ func (a *App) load(k core.SessionKey) {
 	if !a.hasSel.Get() || a.selected.Get() != k {
 		return
 	}
+	// The read is on its way the moment it is asked for, and the view has
+	// to know that from here: a caller that starts one and waits on
+	// loading would otherwise see the state before the read.
+	a.loading.Set(true)
 	if a.loadCancel != nil {
 		a.loadCancel()
 		a.loadCancel = nil
