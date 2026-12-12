@@ -46,6 +46,7 @@ func (a *App) setInventory(kind inventoryKind) {
 	if kind == a.inventory.Get() {
 		return
 	}
+	a.ensureSidebarSignals()
 	a.sidebarNav.panel.Set(false)
 	a.sidebarNav.refocusFilters = false
 	a.inventoryFilters[a.inventory.Get()] = a.sidebarNav
@@ -60,7 +61,7 @@ func (a *App) setInventory(kind inventoryKind) {
 }
 func (a *App) selectSessionInventory(s core.Session) {
 	a.setInventory(a.sessionInventoryKind(s))
-	if a.inventory.Get() == inventoryHerdr && a.sidebarNav.source.Get() != s.Source {
+	if a.inventory.Get() == inventoryHerdr && getSignal(a.sidebarNav.source) != s.Source {
 		a.sidebarNav.source.Set(s.Source)
 		if a.sidebarList != nil {
 			a.sidebarList.ScrollTo(0, style.Start)
@@ -77,7 +78,7 @@ func (a *App) resolveWorkspaceSource() {
 		return
 	}
 	for _, conn := range conns {
-		if conn.Source.ID == a.sidebarNav.source.Get() {
+		if conn.Source.ID == getSignal(a.sidebarNav.source) {
 			return
 		}
 	}
@@ -148,7 +149,7 @@ func (a *App) inventoryConnections() []*client.Conn {
 func (a *App) inventoryGroups(groups []view.Group) []view.Group {
 	for i := range groups {
 		groups[i].Rows = slices.DeleteFunc(groups[i].Rows, func(row view.Row) bool {
-			return a.sessionInventoryKind(row.Session) != a.inventory.Peek() || a.inventory.Peek() == inventoryHerdr && a.sidebarNav.source.Get() != "" && row.Session.Source != a.sidebarNav.source.Get()
+			return a.sessionInventoryKind(row.Session) != a.inventory.Peek() || a.inventory.Peek() == inventoryHerdr && getSignal(a.sidebarNav.source) != "" && row.Session.Source != getSignal(a.sidebarNav.source)
 		})
 	}
 	return groups

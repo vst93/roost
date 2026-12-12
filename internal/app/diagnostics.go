@@ -63,7 +63,7 @@ func (a *App) diagnosticView(text string, collapsible bool) {
 				b.OnClick(func() {
 					a.contentMode = 0
 					*open = !visible
-					a.list.HoldPlace()
+					a.holdPlace()
 				})
 				b.Expanded(visible)
 				b = withGlassMaterial(b, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())

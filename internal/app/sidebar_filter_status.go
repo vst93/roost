@@ -12,6 +12,7 @@ type sidebarFilterStatus struct {
 }
 
 func (a *App) sidebarFilterStatus() sidebarFilterStatus {
+	a.ensureSidebarSignals()
 	var status sidebarFilterStatus
 	groups := a.inventoryGroups(a.groups())
 	currentListed, currentMatches := false, false

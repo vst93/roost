@@ -122,6 +122,25 @@ type sidebarState struct {
 	core.Bucket]bool
 }
 
+// A sidebarState zero value carries no signals: tests build one by setting
+// just the fields they care about. These helpers read the zero value as the
+// default, so such a state behaves like a fresh list.
+func peekSignal[T any](s *ui.Signal[T]) T {
+	var zero T
+	if s == nil {
+		return zero
+	}
+	return s.Peek()
+}
+
+func getSignal[T any](s *ui.Signal[T]) T {
+	var zero T
+	if s == nil {
+		return zero
+	}
+	return s.Get()
+}
+
 func sidebarPreferenceKey(kind inventoryKind) string {
 	switch kind {
 	case inventoryHerdr:
@@ -133,11 +152,29 @@ func sidebarPreferenceKey(kind inventoryKind) string {
 	}
 }
 func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
-	return store.SidebarPreferences{Source: n.source.Peek(), Query: n.query, Filter: n.filter, Drafts: n.drafts.Peek(), Pinned: n.pinned.Peek(), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
+	return store.SidebarPreferences{Source: peekSignal(n.source), Query: n.query, Filter: n.filter, Drafts: peekSignal(n.drafts), Pinned: peekSignal(n.pinned), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
 }
 func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
 	return sidebarState{source: ui.NewSignal(p.Source), query: p.Query, filter: p.Filter, drafts: ui.NewSignal(p.Drafts), pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location, paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin}
 }
+
+// ensureSidebarSignals fills in the signals a hand-built sidebarState (the way
+// tests make one) leaves nil, so reading or writing them is safe.
+func (a *App) ensureSidebarSignals() {
+	if a.sidebarNav.panel == nil {
+		a.sidebarNav.panel = ui.NewSignal(false)
+	}
+	if a.sidebarNav.source == nil {
+		a.sidebarNav.source = ui.NewSignal(core.SourceID(""))
+	}
+	if a.sidebarNav.drafts == nil {
+		a.sidebarNav.drafts = ui.NewSignal(false)
+	}
+	if a.sidebarNav.pinned == nil {
+		a.sidebarNav.pinned = ui.NewSignal(false)
+	}
+}
+
 func (a *App) restoreSidebarPreferences() {
 	if a.settings == nil {
 		return
@@ -145,6 +182,12 @@ func (a *App) restoreSidebarPreferences() {
 	saved := a.settings.Get().Sidebar
 	for kind := inventoryKind(0); kind < inventoryCount; kind++ {
 		a.inventoryFilters[kind] = sidebarStateFromPreferences(saved[sidebarPreferenceKey(kind)])
+	}
+	if a.inventory == nil {
+		// A bare App, as tests build one, has no inventory signal until
+		// initSignals runs; the default list is the hermes one.
+		a.sidebarNav = a.inventoryFilters[inventoryHermes]
+		return
 	}
 	a.sidebarNav = a.inventoryFilters[a.inventory.Get()]
 }
@@ -253,6 +296,7 @@ func (a *App) nextNeeds() {
 	a.refresh()
 }
 func (a *App) sidebarControls() {
+	a.ensureSidebarSignals()
 	a.resolveWorkspaceSource()
 	status := a.sidebarFilterStatus()
 	active := a.sidebarFiltersActive()
@@ -305,8 +349,8 @@ func (a *App) sourceScopeBody(conns []*client.Conn) {
 	}
 	sel := ui.SelectBase(a.sidebarNav.source)
 	label := S("sidebar.allSources")
-	if a.sidebarNav.source.Peek() != "" {
-		label = a.sourceName(a.sidebarNav.source.Peek())
+	if peekSignal(a.sidebarNav.source) != "" {
+		label = a.sourceName(peekSignal(a.sidebarNav.source))
 	}
 	sel.Trigger.Label(S("sidebar.sourceFilter")).Style(style.Padding(0, Space8), style.Radius(RadiusPill), style.NoShrink(true), style.MinWidth(0), style.MinHeight(a.actionSize())).Children(func() {
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
@@ -346,7 +390,7 @@ func (a *App) sourceScopeBody(conns []*client.Conn) {
 		})
 	})
 	ui.Watch(func() core.SourceID {
-		return a.sidebarNav.source.Get()
+		return getSignal(a.sidebarNav.source)
 	}, func(v, _ core.SourceID) {
 		if a.sidebarList != nil {
 			a.sidebarList.ScrollTo(0, style.Start)
@@ -355,6 +399,7 @@ func (a *App) sourceScopeBody(conns []*client.Conn) {
 	})
 }
 func (a *App) sidebarFilterPanel(trigger ui.Element) {
+	a.ensureSidebarSignals()
 	c := ui.Current()
 	w, h := windowSize(c)
 	if wide() {

@@ -29,6 +29,7 @@ import (
 
 type App struct {
 	win       *mygo.Window
+	viewCtx   *ui.Context
 	ctx       context.Context
 	pendingMu sync.Mutex
 	pending   []func
@@ -950,7 +951,7 @@ func (a *App) loadOlderTranscript() {
 			}
 			a.loadErr.Set(nil)
 			if len(page.Events) > 0 {
-				a.list.HoldPlace()
+				a.holdPlace()
 				seen := make(map[string]bool, len(a.transcript.Get()))
 				for _, ev := range a.transcript.Get() {
 					seen[ev.ID] = true
@@ -1068,11 +1069,18 @@ func (a *App) onNotice(n core.Notice) {
 }
 func (a *App) enqueueNotice(n core.Notice) {
 	if a.win == nil {
-		// Without a window there is no frame to drain a queue on: the
-		// notices are applied as they arrive, on the goroutine that
-		// already drives the app in a test.
-		a.applyNotice(n)
-		a.bump()
+		// Without a window there is no frame to drain a queue on, and a
+		// notice arrives on the client's goroutine: applying it there would
+		// rebuild the view outside a frame, where elements cannot be made.
+		// It is queued, and the drain is posted to the view's context, so
+		// the next frame runs it on the UI side before anything is built.
+		empty := a.drainQueueEmpty()
+		a.update(func() {
+			a.applyNotice(n)
+		})
+		if empty && a.viewCtx != nil {
+			a.viewCtx.Post(func() { a.drainPending() })
+		}
 		return
 	}
 	a.noticeMu.Lock()
@@ -1232,6 +1240,15 @@ func (a *App) update(fn func()) {
 	a.pending = append(a.pending, fn)
 	a.pendingMu.Unlock()
 }
+
+// drainQueueEmpty reports whether the queued work has already been drained.
+func (a *App) drainQueueEmpty() bool {
+	a.pendingMu.Lock()
+	empty := len(a.pending) == 0
+	a.pendingMu.Unlock()
+	return empty
+}
+
 func (a *App) drainPending() {
 	if a.drainingPending {
 		return
@@ -1627,7 +1644,7 @@ func (a *App) restorePendingReading(k core.SessionKey) {
 		}
 		a.hasPendingScrollID = false
 		a.following.Set(false)
-		a.list.HoldPlace()
+		a.holdPlace()
 		a.list.ScrollTo(i, style.Start)
 		a.readingTarget, a.readingTries = i, 0
 		a.settleReadingRow()
@@ -1684,6 +1701,14 @@ func (a *App) refresh() {
 func (a *App) bump() {
 	if a.rev != nil {
 		a.rev.Set(a.rev.Peek() + 1)
+	}
+}
+
+// holdPlace keeps the list's place while a row above it grows or shrinks. A
+// view built without the list (a test drawing one row) has nothing to hold.
+func (a *App) holdPlace() {
+	if a.list != nil {
+		a.list.HoldPlace()
 	}
 }
 

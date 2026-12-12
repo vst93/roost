@@ -784,11 +784,11 @@ func (a *App) removeSource(id core.SourceID) {
 		a.refresh()
 		return
 	}
-	if a.sidebarNav.source.Get() == id {
+	if getSignal(a.sidebarNav.source) == id {
 		a.sidebarNav.source.Set("")
 	}
 	for i := range a.inventoryFilters {
-		if a.inventoryFilters[i].source.Get() == id {
+		if getSignal(a.inventoryFilters[i].source) == id {
 			a.inventoryFilters[i].source.Set("")
 		}
 	}

@@ -62,7 +62,7 @@ func (a *App) createWorkspace(from core.Session) {
 	}()
 }
 func (a *App) newTerminalTarget() core.Session {
-	source := a.sidebarNav.source.Peek()
+	source := peekSignal(a.sidebarNav.source)
 	if pane, ok := a.session(); ok && pane.Source == source && pane.Workspace != "" {
 		return pane
 	}

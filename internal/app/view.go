@@ -24,6 +24,11 @@ type settingsKey struct {
 	section settingsSection
 	page    settingsPage
 	sources bool
+	// The look is part of the key because the page's texts and colours are
+	// worked out as it is made: a language or theme switch has to remake it
+	// for them to change.
+	theme string
+	lang  string
 }
 
 // navKey is what a rebuild of the whole page depends on: which screen, which
@@ -43,6 +48,9 @@ type navKey struct {
 
 func (a *App) View() {
 	c := ui.Current()
+	// The context the view is made in: notices are posted to it, so their
+	// work runs at the start of a frame on the UI side.
+	a.viewCtx = c
 	// The reading width follows the window and the settings as they move:
 	// it is a memo over them, read wherever the width is bound. The window
 	// it reads has to be the one the view is in.
@@ -101,8 +109,14 @@ func (a *App) View() {
 				// The page is not part of the key: what it shows is chosen by
 				// bindings inside the page, so switching a page does not remake
 				// the settings view and lose the source form's editing state.
-				return settingsKey{section: a.settingsSection, sources: a.settingsSources}
+				s := a.settings.Get()
+				return settingsKey{section: a.settingsSection, sources: a.settingsSources, theme: s.Theme, lang: s.Lang}
 			}, func(settingsKey) {
+				// The look is applied as this page is made, since a switch of
+				// it remakes the page and nothing else: the window's theme and
+				// the background behind the page follow it.
+				c.SetTheme(a.theme)
+				c.Root().Style(style.Background(a.pal.conversationCanvas()))
 				a.settingsView()
 			})
 			a.overlays()
@@ -2312,7 +2326,7 @@ func (a *App) syncTranscriptFollowState() {
 		// the wheel: pin where the person is, which clears it, and hold
 		// the list's place against a row that arrives.
 		a.transcriptScroll.ScrollTo(0, y)
-		a.list.HoldPlace()
+		a.holdPlace()
 	case a.following.Get():
 		// Following, and the end moved (rows arrived, the inset grew): the
 		// scroll asked for before it moved is clamped to the old end, so
@@ -2584,7 +2598,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 				a.folded = map[string]bool{}
 			}
 			a.folded[e.ID] = !open
-			a.list.HoldPlace()
+			a.holdPlace()
 			a.refresh()
 		})
 	})
@@ -2807,7 +2821,7 @@ func (a *App) screenView(e core.Event) {
 				}
 				a.folded[e.ID] = !open
 				if a.list != nil {
-					a.list.HoldPlace()
+					a.holdPlace()
 				}
 				a.refresh()
 			})

@@ -127,6 +127,14 @@ const (
 // offers. It is a pure function of the inventory and the current state, so a
 // test can ask what the panel will contain without drawing it.
 func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
+	// The surface hands out the state's toggle signals, so a state built as a
+	// literal with just the fields a caller cares about still gets live ones.
+	if n.drafts == nil {
+		n.drafts = ui.NewSignal(false)
+	}
+	if n.pinned == nil {
+		n.pinned = ui.NewSignal(false)
+	}
 	facet := func(f sidebarFacet) sidebarSection { return sidebarSection{facet: &f} }
 	switch kind {
 	case inventoryHerdr:
@@ -271,12 +279,13 @@ func surfaceDefaults(kind inventoryKind) map[string]int {
 // the conditions this inventory can actually answer count: a stored origin from
 // a previous Hermes session must not make the History list claim it is filtered.
 func (a *App) sidebarFiltersActive() bool {
+	a.ensureSidebarSignals()
 	n := a.sidebarNav
 	kind := a.inventory.Get()
 	if strings.TrimSpace(n.query) != "" {
 		return true
 	}
-	if kind != inventoryHerdr && n.source.Peek() != "" {
+	if kind != inventoryHerdr && peekSignal(n.source) != "" {
 		return true
 	}
 	surface := sidebarSurfaceFor(kind, &n)
@@ -359,13 +368,13 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 					continue
 				}
 			} else {
-				if n.pinned.Peek() && !row.Pinned {
+				if peekSignal(n.pinned) && !row.Pinned {
 					continue
 				}
-				if n.drafts.Peek() && !row.Draft {
+				if peekSignal(n.drafts) && !row.Draft {
 					continue
 				}
-				if n.source.Peek() != "" && s.Source != n.source.Peek() {
+				if peekSignal(n.source) != "" && s.Source != peekSignal(n.source) {
 					continue
 				}
 			}
