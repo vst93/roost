@@ -338,6 +338,7 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 		t.Fatalf("G3 reopening restored the wrong sort or panel state: %+v", reopened.sidebarNav)
 	}
 	a.sidebarNav.query = "Recent"
+	a.refresh()
 	tt.Frame()
 	if n := countNamed(tt, fmt.Sprintf(S("sidebar.countLabel"), "1 / 3")); n != 1 {
 		t.Errorf("G3 the heading does not count the narrowed list once (%d nodes)", n)

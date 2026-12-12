@@ -115,6 +115,15 @@ func filteredShortcuts(goos, query string) []shortcutEntry {
 	return out
 }
 func (a *App) shortcutHelpView() {
+	// The panel opens by a handler setting it, so the layer is remade as the
+	// revision moves: an F1 pressed after the page was made still shows it.
+	ui.Dynamic(func() {
+		a.rev.Get()
+		a.shortcutHelpBody()
+	})
+}
+
+func (a *App) shortcutHelpBody() {
 	c := ui.Current()
 	p := a.shortcutPanel
 	if p == nil {

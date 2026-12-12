@@ -355,9 +355,12 @@ func (a *App) sourceScopeBody(conns []*client.Conn) {
 		return
 	}
 	sel := ui.SelectBase(a.sidebarNav.source)
+	// Read as a dependency, not a peek: the range is chosen in this control,
+	// and its label has to follow that choice.
+	current := getSignal(a.sidebarNav.source)
 	label := S("sidebar.allSources")
-	if peekSignal(a.sidebarNav.source) != "" {
-		label = a.sourceName(peekSignal(a.sidebarNav.source))
+	if current != "" {
+		label = a.sourceName(current)
 	}
 	sel.Trigger.Label(S("sidebar.sourceFilter")).Style(style.Padding(0, Space8), style.Radius(RadiusPill), style.NoShrink(true), style.MinWidth(0), style.MinHeight(a.actionSize())).Children(func() {
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
@@ -461,6 +464,8 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 									if a.sidebarList != nil {
 										a.sidebarList.ScrollTo(0, style.Start)
 									}
+									a.saveSidebarPreferences(false)
+									a.refresh()
 								})
 							}
 						})
@@ -525,6 +530,11 @@ func (a *App) sidebarFacet(facet sidebarFacet, value *int) {
 				if a.sidebarList != nil {
 					a.sidebarList.ScrollTo(0, style.Start)
 				}
+				// The choice is a preference and narrows the list: both the
+				// file and the heading hear about it now, not on some later
+				// rebuild that may never come.
+				a.saveSidebarPreferences(false)
+				a.refresh()
 			}
 		})
 	})

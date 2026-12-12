@@ -147,8 +147,8 @@ func (a *App) overlays() {
 		a.rev.Get()
 		a.draftsView()
 		a.queuesView()
+		a.shortcutHelpView()
 	})
-	a.shortcutHelpView()
 }
 
 func (a *App) overlaySurface(panel ui.Element) ui.Element {
