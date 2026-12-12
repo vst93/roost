@@ -22,8 +22,6 @@ import (
 // settingsKey is which settings page is shown.
 type settingsKey struct {
 	section settingsSection
-	page    settingsPage
-	sources bool
 	// The look is part of the key because the page's texts and colours are
 	// worked out as it is made: a language or theme switch has to remake it
 	// for them to change.
@@ -109,8 +107,11 @@ func (a *App) View() {
 				// The page is not part of the key: what it shows is chosen by
 				// bindings inside the page, so switching a page does not remake
 				// the settings view and lose the source form's editing state.
+				// Whether the sources are shown and which page is on are
+				// bindings inside the page, not parts of its key: the form's
+				// editors keep their history as the panes slide over.
 				s := a.settings.Get()
-				return settingsKey{section: a.settingsSection, sources: a.settingsSources, theme: s.Theme, lang: s.Lang}
+				return settingsKey{section: a.settingsSection, theme: s.Theme, lang: s.Lang}
 			}, func(settingsKey) {
 				// The look is applied as this page is made, since a switch of
 				// it remakes the page and nothing else: the window's theme and

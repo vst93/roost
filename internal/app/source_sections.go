@@ -81,7 +81,10 @@ func (a *App) sourcesColumn() {
 		}
 	}
 	compact := compactSettings()
-	pane := ui.Column().Key("settings-sources").Hidden(compact && !a.settingsSources).Style(style.Height(style.Fill))
+	pane := ui.Column().Key("settings-sources").Hidden(func() bool {
+		a.rev.Get()
+		return compact && !a.settingsSources
+	}).Style(style.Height(style.Fill))
 	if compact {
 		pane.Style(style.Grow(1))
 	} else {
@@ -176,6 +179,8 @@ func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 		if sel {
 			a.settingsSources = false
 			a.settingsPage = settingsSourcePage
+			// Both decide which panes show, which is a remaking.
+			a.refresh()
 		} else {
 			a.editSource(src)
 		}

@@ -66,8 +66,13 @@ func (a *App) settingsView() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		a.settingsPaneHeader()
 		a.localStorageBanner()
-		if compact && !a.settingsSources {
-			a.compactSettingsNavigation()
+		if compact {
+			ui.Dynamic(func() {
+				a.rev.Get()
+				if !a.settingsSources {
+					a.compactSettingsNavigation()
+				}
+			})
 		}
 		ui.Row().Key("settings-panes").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Align(style.Stretch)).Children(func() {
 			a.sourcesColumn()
@@ -82,13 +87,18 @@ func (a *App) settingsPaneHeader() {
 	bar := c.TitleBar().Peek()
 	ui.Column().Style(style.Width(style.Fill)).DragWindow().Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Padding(max(bar.Bottom, Space8), max(bar.Right, Space16), Space8, max(bar.Left, Space16)), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			backLabel := S("settings.backToChat")
-			if compact && (a.settingsPage != settingsSourcePage || a.settingsSources) {
-				backLabel = S("settings.returnContent")
-			}
-			size := max(a.actionSize(), settingsControlHeight())
-			bareIconSquare("chevron-left", backLabel, size).OnClick(func() {
-				a.backSettings(compact)
+			// The back arrow says where it goes, and where that is follows
+			// the panes: it is bound, and remade as the revision moves.
+			ui.Dynamic(func() {
+				a.rev.Get()
+				backLabel := S("settings.backToChat")
+				if compact && (a.settingsPage != settingsSourcePage || a.settingsSources) {
+					backLabel = S("settings.returnContent")
+				}
+				size := max(a.actionSize(), settingsControlHeight())
+				bareIconSquare("chevron-left", backLabel, size).OnClick(func() {
+					a.backSettings(compact)
+				})
 			})
 			ui.Text(S("settings.title")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
 		})
@@ -102,6 +112,9 @@ func (a *App) compactSettingsNavigation() {
 				a.settingsSources = true
 			}
 			a.settingsPage = settingsSourcePage
+			// Both are what the page is made of: showing the sources and
+			// hiding the form is a remaking, not a property of an element.
+			a.refresh()
 		})
 		for _, page := range // cancelFormTest invalidates both transport work and any queued UI result.
 		// closeSettings returns to the chat.
@@ -312,7 +325,10 @@ func (a *App) settingsForm() {
 	if compact {
 		padding, top = Space16, Space12
 	}
-	ui.Column().Key("settings-workspace").Hidden(compact && a.settingsSources).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+	ui.Column().Key("settings-workspace").Hidden(func() bool {
+		a.rev.Get()
+		return compact && a.settingsSources
+	}).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
 		ui.Column().Key("settings-source-page").Hidden(func() bool {
 			a.rev.Get()
 			return a.settingsPage != settingsSourcePage
