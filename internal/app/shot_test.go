@@ -79,7 +79,42 @@ func TestShots(t *testing.T) {
 		open   bool
 		top    bool
 		settle time.Duration
-	}{{"wide-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond}, {"wide-light", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond}, {"wide-dark-zh", 1240, 820, true, i18n.ZH, true, false, 300 * time.Millisecond}, {"narrow-dark", 640, 820, true, i18n.EN, true, false, 300 * time.Millisecond}, {"conversation-dark", 1240, 820, true, i18n.EN, true, true, 300 * time.Millisecond}, {"conversation-light", 1240, 820, false, i18n.EN, true, true, 300 * time.Millisecond}, {"conversation-narrow", 640, 820, true, i18n.EN, true, true, 300 * time.Millisecond}, {"find-highlight-dark", 1240, 820, true, i18n.EN, true, true, 300 * time.Millisecond}, {"palette-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond}, {"palette-light", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond}, {"filters-light", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond}, {"turns-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond}, {"settings-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond}, {"settings-narrow", 640, 820, true, i18n.EN, false, false, 300 * time.Millisecond}, {"error-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond}, {"loading-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond}, {"header-long-narrow", 640, 820, true, i18n.EN, true, false, 300 * time.Millisecond}, {"streaming-dark", 1240, 820, true, i18n.EN, true, false, 0}, {"streaming-still", 1240, 820, true, i18n.EN, true, false, 0}, {"no-source-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond}, {"offline-source-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond}, {"connected-empty-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond}, {"empty-session-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond}, {"no-session-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond}, {"offline-source-narrow", 640, 820, true, i18n.EN, false, false, 300 * time.Millisecond}, {"connecting-source-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond}, {"readonly-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond}, {"readonly-dark-zh", 1240, 820, true, i18n.ZH, false, false, 300 * time.Millisecond}, {"wide-dark-glass", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond}, {"conversation-dark-glass", 1240, 820, true, i18n.EN, true, true, 300 * time.Millisecond}, {"palette-dark-glass", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond}, {"settings-dark-glass", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond}, {"no-session-dark-glass", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond}, {"wide-light-glass", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond}}
+	}{
+		{"wide-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"wide-light", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond},
+		{"wide-dark-zh", 1240, 820, true, i18n.ZH, true, false, 300 * time.Millisecond},
+		{"narrow-dark", 640, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"conversation-dark", 1240, 820, true, i18n.EN, true, true, 300 * time.Millisecond},
+		{"conversation-light", 1240, 820, false, i18n.EN, true, true, 300 * time.Millisecond},
+		{"conversation-narrow", 640, 820, true, i18n.EN, true, true, 300 * time.Millisecond},
+		{"find-highlight-dark", 1240, 820, true, i18n.EN, true, true, 300 * time.Millisecond},
+		{"palette-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"palette-light", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond},
+		{"filters-light", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond},
+		{"turns-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"settings-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"settings-narrow", 640, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"error-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"loading-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"header-long-narrow", 640, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"streaming-dark", 1240, 820, true, i18n.EN, true, false, 0},
+		{"streaming-still", 1240, 820, true, i18n.EN, true, false, 0},
+		{"no-source-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"offline-source-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"connected-empty-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"empty-session-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"no-session-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"offline-source-narrow", 640, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"connecting-source-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"readonly-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"readonly-dark-zh", 1240, 820, true, i18n.ZH, false, false, 300 * time.Millisecond},
+		{"wide-dark-glass", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"conversation-dark-glass", 1240, 820, true, i18n.EN, true, true, 300 * time.Millisecond},
+		{"palette-dark-glass", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"settings-dark-glass", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"no-session-dark-glass", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"wide-light-glass", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond},
+	}
 	for _, c := range cases {
 		scene := strings.TrimSuffix(c.name, "-glass")
 		vib := strings.HasSuffix(c.name, "-glass")
