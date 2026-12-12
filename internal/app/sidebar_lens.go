@@ -61,6 +61,16 @@ func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a transluce
 	// update keeps the indicator relative to its target as the list scrolls. A
 	// fresh selection starts from the current animated position.
 
+	// The explanation for a chosen conversation the conditions hide goes
+	// above the list, not in it: it is a sentence, not a row to be chosen,
+	// and a row of a virtual list is a thing assistive technology focuses.
+	ui.Dynamic(func() {
+		a.rev.Get()
+		status := a.sidebarFilterStatus()
+		if a.sidebarFiltersActive() && status.currentExcluded && status.matched > 0 {
+			a.filteredCurrentNotice()
+		}
+	})
 	var target ui.Rect
 	// The list asks a row for its content only when the row is made or its
 	// item changes, so a row's own reads are once per build by design.
@@ -92,9 +102,13 @@ func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a transluce
 	})
 	// The empty state is a sibling of the list, not one of its children: a
 	// virtual list mounts its own rows, and a binding inside it would not run
-	// again as the state it shows changes.
+	// again as the state it shows changes. It is the state of a list with no
+	// rows left to draw, so it asks that question of the rows as they are now.
 	ui.Dynamic(func() {
 		a.rev.Get()
+		if len(a.sidebarItems()) > 0 {
+			return
+		}
 		if a.sidebarFilterStatus().listed > 0 {
 			a.filterNoMatchNotice()
 		} else if a.inventory.Get() == inventoryHerdr {

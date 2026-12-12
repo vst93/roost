@@ -1204,6 +1204,15 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		a.sidebarFooter()
 	})
 }
+
+// filteredCurrentNotice says that the chosen conversation is outside the
+// conditions, above the list it is missing from.
+func (a *App) filteredCurrentNotice() {
+	ui.Row().Style(style.Padding(0, Space16, Space4, Space16)).Children(func() {
+		ui.Text(S("sidebar.currentFiltered")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+	})
+}
+
 func (a *App) filterNoMatchNotice() {
 	ui.Column().Style(style.Padding(Space24, Space16), style.Gap(Space8)).Children(func() {
 		ui.Text(S("sidebar.noMatches")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
@@ -1236,9 +1245,6 @@ func (a *App) sidebarItems() []sidebarItem {
 	groups := a.filteredGroups()
 	items := a.inventoryItems(groups)
 	status := a.sidebarFilterStatus()
-	if a.sidebarFiltersActive() && status.currentExcluded && status.matched > 0 {
-		items = append([]sidebarItem{{notice: true}}, items...)
-	}
 	if rooms := a.roomItems(); len(rooms) > 0 {
 		items = append(rooms, items...)
 		if status.listed > 0 && status.matched == 0 {

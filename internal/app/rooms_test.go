@@ -251,6 +251,7 @@ func TestFilteredEmptyConversationsStillExplainThemselvesUnderRooms(t *testing.T
 		t.Fatalf("%q is offered %d times, want 1", S("sidebar.clearFilters"), n)
 	}
 	a.sidebarNav.query = ""
+	a.refresh()
 	tt.Frame()
 	if n := countTextNamed(tt, S("sidebar.noMatches")); n != 0 {
 		t.Fatalf("the empty result is explained with nothing filtered (%d nodes)", n)
