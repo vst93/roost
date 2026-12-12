@@ -218,6 +218,7 @@ func TestSidebarHeadingAndCountAgree(t *testing.T) {
 		t.Errorf("the heading counts with nothing narrowed: %v", tt.Texts())
 	}
 	a.sidebarNav.query = "recent"
+	a.refresh()
 	tt.Frame()
 	status = a.sidebarFilterStatus()
 	name := fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
@@ -402,6 +403,7 @@ func TestSidebarCountIsTheSourceTotalNotThePageLength(t *testing.T) {
 	// Narrowing keeps both numbers, so the panel and the heading describe the
 	// same set rather than two different ones.
 	a.sidebarNav.query = "conversation 1"
+	a.refresh()
 	tt.Frame()
 	name := fmt.Sprintf(S("sidebar.countLabel"), "11 / 140")
 	if n := countNamed(tt, name); n != 1 {

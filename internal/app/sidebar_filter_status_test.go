@@ -167,6 +167,7 @@ func TestExcludedSelectionIsExplainedOnce(t *testing.T) {
 	a.local.Update(core.SessionKey{Source: "B", ID: "pin"}, func(s *store.SessionLocal) {
 		s.Pinned = true
 	})
+	a.refresh()
 	tt.Frame()
 	if n := countTextNamed(tt, S("sidebar.currentFiltered")); n != 0 {
 		t.Fatal("the explanation stayed after the conversation came back")

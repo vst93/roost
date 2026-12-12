@@ -287,10 +287,12 @@ func (a *App) nextNeeds() {
 	} else {
 		delete(a.sidebarNav.collapsed, core.BucketNeedsYou)
 	}
-	for i, item := range a.sidebarItems() {
-		if !item.header && item.row.Session.Key() == next {
-			a.sidebarList.ScrollTo(i, style.Start)
-			break
+	if a.sidebarList != nil {
+		for i, item := range a.sidebarItems() {
+			if !item.header && item.row.Session.Key() == next {
+				a.sidebarList.ScrollTo(i, style.Start)
+				break
+			}
 		}
 	}
 	a.refresh()
@@ -298,20 +300,25 @@ func (a *App) nextNeeds() {
 func (a *App) sidebarControls() {
 	a.ensureSidebarSignals()
 	a.resolveWorkspaceSource()
-	status := a.sidebarFilterStatus()
-	active := a.sidebarFiltersActive()
 	ui.Row().Style(style.Padding(Space8, Space16, Space12, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 		ui.Text(a.inventoryTitle()).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.MaxLines(1))
-		matchedText, totalText, countLabel := "", "", ""
-		if active {
-			matchedText = fmt.Sprint(status.matched)
-			totalText = "/ " + fmt.Sprint(status.total)
-			countLabel = fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
-		}
-		matchedInk, totalInk := a.headingCountInks()
-		ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).Role(ui.RoleText).Label(countLabel).Children(func() {
-			ui.Text(matchedText).Style(style.FontSize(FontLabel), style.TextColor(matchedInk), style.MaxLines(1)).AccessHidden(true)
-			ui.Text(totalText).Style(style.FontSize(FontLabel), style.TextColor(totalInk), style.MaxLines(1)).AccessHidden(true)
+		// The count is what the conditions leave of the list, so it follows
+		// the revision: a filter chosen anywhere in the window is read here.
+		ui.Dynamic(func() {
+			a.rev.Get()
+			status := a.sidebarFilterStatus()
+			active := a.sidebarFiltersActive()
+			matchedText, totalText, countLabel := "", "", ""
+			if active {
+				matchedText = fmt.Sprint(status.matched)
+				totalText = "/ " + fmt.Sprint(status.total)
+				countLabel = fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
+			}
+			matchedInk, totalInk := a.headingCountInks()
+			ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).Role(ui.RoleText).Label(countLabel).Children(func() {
+				ui.Text(matchedText).Style(style.FontSize(FontLabel), style.TextColor(matchedInk), style.MaxLines(1)).AccessHidden(true)
+				ui.Text(totalText).Style(style.FontSize(FontLabel), style.TextColor(totalInk), style.MaxLines(1)).AccessHidden(true)
+			})
 		})
 		ui.Spacer()
 		a.sourceScope()

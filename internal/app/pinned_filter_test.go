@@ -100,6 +100,7 @@ func TestPinnedFilterKeyboardShortWindowAndNextNeeds(t *testing.T) {
 	a.sidebarNav.pinned.Set(true)
 	a.sidebarNav.drafts.Set(true)
 	a.sidebarNav.query = "no-match"
+	a.refresh()
 	tt.Frame()
 	if n := countNamed(tt, fmt.Sprintf(S("sidebar.countLabel"), "0 / 3")); n != 1 {
 		t.Fatalf("the heading does not count an empty result once (%d nodes)", n)
