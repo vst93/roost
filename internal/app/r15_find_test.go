@@ -116,6 +116,7 @@ func TestSearchEmptyStatesAreDistinct(t *testing.T) {
 	tt.Type("zzz-no-such-text-anywhere")
 	a.palette.searching = false
 	a.palette.hits = nil
+	a.refresh()
 	tt.Frame()
 	noMatch := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(noMatch, S("palette.noMatches")) {
@@ -145,6 +146,7 @@ func TestSearchEmptyStatesAreDistinct(t *testing.T) {
 	et.Type("anything")
 	empty.palette.searching = false
 	empty.palette.hits = nil
+	empty.refresh()
 	et.Frame()
 	noSessions := strings.Join(et.Texts(), "\n")
 	if !strings.Contains(noSessions, S("palette.noSessions")) {

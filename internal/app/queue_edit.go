@@ -113,22 +113,31 @@ func (a *App) queueEditView(d *queueDetailState) {
 				} else if d.err != nil || a.local.Err() != nil {
 					ui.Text(S("queue.saveFailed")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 				}
-				if edit.discard {
-					ui.Text(S("queue.editDiscardHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-					ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
-						a.button(S("queue.keepEditing")).OnClick(func() {
-							edit.discard = false
+				// What is under the editor is a question the form asks of
+				// the edit, not a property of the editor: it is bound, and
+				// remade as the revision moves, so an Escape shows its hint
+				// without remaking what was typed.
+				ui.Dynamic(func() {
+					a.rev.Get()
+					if edit.discard {
+						ui.Text(S("queue.editDiscardHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+							a.button(S("queue.keepEditing")).OnClick(func() {
+								edit.discard = false
+								a.refresh()
+							})
+							a.button(S("queue.discardEdit")).OnClick(func() {
+								d.edit = nil
+								d.err = nil
+								a.refresh()
+							})
 						})
-						a.button(S("queue.discardEdit")).OnClick(func() {
-							d.edit = nil
-							d.err = nil
+					} else {
+						a.primaryButton(S("queue.saveEdit")).Disabled(!current || a.local.Err() != nil || !utf8.ValidString(edit.text.Peek()) || strings.TrimSpace(edit.text.Peek()) == "").OnClick(func() {
+							a.saveQueueEdit(d, edit)
 						})
-					})
-				} else {
-					a.primaryButton(S("queue.saveEdit")).Disabled(!current || a.local.Err() != nil || !utf8.ValidString(edit.text.Peek()) || strings.TrimSpace(edit.text.Peek()) == "").OnClick(func() {
-						a.saveQueueEdit(d, edit)
-					})
-				}
+					}
+				})
 			})
 		})
 		close := func() {

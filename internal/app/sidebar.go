@@ -323,6 +323,11 @@ func (a *App) sidebarControls() {
 		ui.Spacer()
 		a.sourceScope()
 		trigger := bareIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel.Peek())
+		// The panel is sized to the room under this control, and that place
+		// is known when the trigger paints, not when it is made.
+		trigger.Draw(func(_ *ui.Painter, r ui.Rect) {
+			a.filterTrigger = r
+		})
 		if a.sidebarNav.refocusFilters {
 			trigger.Focus()
 			a.sidebarNav.refocusFilters = false
@@ -419,9 +424,15 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 	kind := a.inventory.Peek()
 	surface := sidebarSurfaceFor(kind, n)
 	before := sidebarPreferencesOf(*n)
-	triggerBottom := trigger.Bounds().Y + trigger.Bounds().H
-	room := h - triggerBottom - 3*Space8
-	controls := min(h*.74, max(120, room-140))
+	// The panel is as tall as the room under its trigger, and where that
+	// trigger is is known as it paints: the body below asks when it opens.
+	room := func() float32 {
+		bottom := a.filterTrigger.Y + a.filterTrigger.H
+		if bottom <= 0 {
+			bottom = h * .18
+		}
+		return h - bottom - 3*Space8
+	}
 	ui.PopoverBase(trigger, n.panel, func(panel ui.Element) {
 		panel.Style(style.Width(w-2*Space16), style.Margin(Space4, 0, 0, 0), style.Radius(RadiusPanel), style.Overflow(style.Clip))
 		a.popoverSurface(panel)
@@ -443,7 +454,9 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 					ui.Text(note).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.SingleLine(true), style.Ellipsis("…")).Tooltip(note)
 				}
 			})
-			ui.ScrollView().Key("sidebar-filter-controls").Style(style.MaxHeight(controls)).Children(func() {
+			ui.ScrollView().Key("sidebar-filter-controls").Style(style.MaxHeight(func() float64 {
+				return float64(min(h*.74, max(120, room()-140)))
+			})).Children(func() {
 				ui.Column().Style(style.Gap(Space8), style.Padding(0, Space12, Space12, Space12)).Children(func() {
 					for _, section := range surface.sections {
 						if section.facet != nil {

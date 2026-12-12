@@ -348,7 +348,10 @@ type App struct {
 	sidebarIndicator selectionIndicator
 	// turnTop is the row at the top of the transcript, as the last frame
 	// showed it: the turn picker's count follows where the reading is.
-	turnTop                    *ui.Signal[int]
+	turnTop *ui.Signal[int]
+	// filterTrigger is where the filter button last painted: the panel it
+	// opens is as tall as the room under it.
+	filterTrigger              ui.Rect
 	pendingScroll              int
 	proseWidthMemo             *ui.Memo[float32]
 	readingTarget              int
