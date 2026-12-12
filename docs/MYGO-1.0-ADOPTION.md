@@ -30,9 +30,9 @@ left alone, so the decisions do not have to be re-made.
 - **Signal-driven inputs**: the composer, the filter fields and the find bar
   bind to signals, so typing runs a bounded number of bindings instead of
   rebuilding the window.
-- **Theme and package-level style bundles**: `s.Palette` for colors and
-  `s.Of` for repeated style bundles, instead of styles built at each call
-  site.
+- **Theme and package-level style bundles**: the window's theme is set from
+  roost's own palette (`app.Palette.Theme`), and `s.Of` builds repeated
+  style bundles once instead of at each call site.
 - **Build tag `mygo_nowebview`** together with `linux.webview: false`, so the
   Linux build has no WebView dependency; the six-platform cross-compile
   check uses it.

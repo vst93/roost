@@ -21,9 +21,7 @@ func TestSidebarSelectionSlidesBetweenRows(t *testing.T) {
 		a.View()
 	}, 1240, 820)
 	tt.Frame()
-	slabN := 0
 	slab := func() int {
-		slabN++
 		img := tt.Image()
 		for y := 145; y < 770; y++ {
 			pixel := img.RGBAAt(18, y)
@@ -32,7 +30,6 @@ func TestSidebarSelectionSlidesBetweenRows(t *testing.T) {
 				return y
 			}
 		}
-		t.Logf("DBG n=%d sel=%v y213=%v", slabN, a.selected.Peek(), tt.Image().RGBAAt(18, 213))
 		t.Fatal("selection fill missing")
 		return 0
 	}
