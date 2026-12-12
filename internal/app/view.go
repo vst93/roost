@@ -1883,7 +1883,21 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 					}
 				}
 				if !sideTurnRail() && len(turns) > 1 {
-					a.turnPicker(turns, a.currentTurn(turns), false)
+
+					// The count is the turn the reading is at, so it follows
+					// the scroll's place as the rail does.
+					// The count is a binding, not a remake: the trigger is
+					// pressed and focused like any button, and remaking it
+					// under the pointer would lose both. What it reads is read
+					// as a dependency, so the slide and a jump are heard.
+					a.turnPicker(turns, func() int {
+						a.rev.Get()
+						a.transcriptScroll.Y()
+						if a.turnTop != nil {
+							a.turnTop.Get()
+						}
+						return a.currentTurn(turns)
+					}, false)
 				}
 				more := bareIconSquare("more", S("header.more"), a.actionSize())
 				more.PopoverMenuButton(func(m *ui.Menu) {
@@ -2146,6 +2160,19 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 				return style.Edges{Top: Space16 + listInset, Right: transcriptPad, Bottom: Space16 + a.composerOverlayHeight.Get(), Left: transcriptPad}
 			}), style.Gap(0), style.Justify(style.Start))
 		transcript.TrackScroll(a.transcriptScroll)
+		// A wheel or a finger takes the transcript where its reader wants it:
+		// a glide asked for a moment before is not theirs to finish.
+
+		// A glide is done when the scroll stops where it sent it. The scroll
+		// stops painting once it is still, so its own signal is what says so.
+		ui.Watch(func() bool { return a.transcriptScroll.Scrolling() }, func(moving, was bool) {
+			if moving || !was {
+				return
+			}
+			if g := a.turnGlide; g.active && abs32(a.transcriptScroll.Y()-g.destination) <= 2 {
+				a.turnGlide = turnGlide{}
+			}
+		})
 		// Reading history keeps the row at the top of the view where it is
 		// as the rows around it are measured and grow; following the end
 		// holds nothing.
@@ -2173,6 +2200,9 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 				}
 				if rowAtTop != a.turnAtTop {
 					a.turnAtTop = rowAtTop
+					if a.turnTop != nil {
+						a.turnTop.Set(rowAtTop)
+					}
 				}
 				if jump := &a.turnJump; jump.id != "" && !jump.ready && !a.turnGlide.active {
 					jump.first, jump.last = a.list.Visible()
@@ -2310,9 +2340,18 @@ func (a *App) syncTranscriptFollowState() {
 	atEnd := a.list.AtEnd()
 	// The person scrolled up: Y moved up since the last frame. Our own
 	// scrolls only ever move it down, so they are not mistaken for it.
-	// A programmatic scroll (restoring a reading place) moves Y up as
-	// well; it is not the person scrolling.
-	movedUp := a.readingTarget < 0 && y < a.followPrevY-0.5
+	// A programmatic scroll moves Y up as well: restoring a reading place,
+	// or gliding to a turn the picker chose. Neither is the person
+	// scrolling, and pinning the place here would cancel the glide that
+	// asked for it.
+	// A wheel or a finger takes the scroll over, which stops the animation
+	// this app asked for: a glide still on its way reports that it is moving,
+	// and one that is not has been taken.
+	if a.turnGlide.active && !a.transcriptScroll.Scrolling() && y < a.followPrevY-0.5 {
+		a.turnJump, a.turnGlide = turnJumpState{}, turnGlide{}
+	}
+	gliding := a.turnGlide.active || a.transcriptScroll.Scrolling()
+	movedUp := a.readingTarget < 0 && !gliding && y < a.followPrevY-0.5
 	a.followPrevY = y
 	switch {
 	case atEnd:
@@ -2328,6 +2367,9 @@ func (a *App) syncTranscriptFollowState() {
 		if a.following.Get() {
 			a.following.Set(false)
 		}
+		// The reading is the person's own now: the turn the picker jumped to
+		// is no longer where they are, so it stops being the answer.
+		a.turnJump = turnJumpState{}
 		// A scroll to the end may still be pending from the frame before
 		// the wheel: pin where the person is, which clears it, and hold
 		// the list's place against a row that arrives.

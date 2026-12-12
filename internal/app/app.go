@@ -345,7 +345,10 @@ type App struct {
 	// sidebarIndicator is the selection fill's own motion. It lives here for
 	// the same reason: a choice of row rebuilds the page, and the fill has to
 	// know where it was to slide from there.
-	sidebarIndicator           selectionIndicator
+	sidebarIndicator selectionIndicator
+	// turnTop is the row at the top of the transcript, as the last frame
+	// showed it: the turn picker's count follows where the reading is.
+	turnTop                    *ui.Signal[int]
 	pendingScroll              int
 	proseWidthMemo             *ui.Memo[float32]
 	readingTarget              int
@@ -1772,6 +1775,9 @@ func (a *App) initSignals() {
 	}
 	if a.hasSel == nil {
 		a.hasSel = ui.NewSignal(false)
+	}
+	if a.turnTop == nil {
+		a.turnTop = ui.NewSignal(0)
 	}
 	if a.transcript == nil {
 		a.transcript = ui.NewSignalFunc([]core.Event(nil), nil)

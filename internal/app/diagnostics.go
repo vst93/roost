@@ -48,12 +48,14 @@ func (a *App) diagnosticView(text string, collapsible bool) {
 	c := ui.Current()
 	lines := strings.Count(strings.TrimRight(text, "\r\n"), "\n") + 1
 	box := ui.Column().Style(s.AlignSelf(s.Stretch), s.Background(a.pal.Code), s.Radius(RadiusCard), s.Overflow(s.Clip))
-	open := newLocal(func() bool { return false })
+	// The box is folded by its own button, so the fold is a signal: a
+	// component's body runs once, and a plain value would never fold.
+	open := ui.NewSignal(false)
 	box.Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(Space4), s.Padding(Space4, Space8)).Children(func() {
 			label := fmt.Sprintf("%s · %s", S("event.error"), fmt.Sprintf(S("event.lines"), lines))
 			if collapsible {
-				visible := *open
+				visible := open.Get()
 				if a.contentMode > 0 {
 					visible = true
 				} else if a.contentMode < 0 {
@@ -62,14 +64,14 @@ func (a *App) diagnosticView(text string, collapsible bool) {
 				b := ui.ButtonBase().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(a.actionSize()), s.Padding(0, Space4), s.Gap(Space8), s.Justify(s.Start), s.Radius(RadiusControl)).Label(label)
 				b.OnClick(func() {
 					a.contentMode = 0
-					*open = !visible
+					open.Set(!visible)
 					a.holdPlace()
 				})
 				b.Expanded(visible)
 				b = withGlassMaterial(b, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
 				b.Children(func() {
 					name := "chevron-right"
-					if *open {
+					if open.Get() {
 						name = "chevron-down"
 					}
 					ui.Icon(icon(name)).Style(s.Width(12), s.Height(12), s.TextColor(a.pal.Blocked))
@@ -83,18 +85,21 @@ func (a *App) diagnosticView(text string, collapsible bool) {
 				a.toast(S("toast.copied"))
 			})
 		})
-		visible := *open
-		if a.contentMode > 0 {
-			visible = true
-		} else if a.contentMode < 0 {
-			visible = false
-		}
-		if !collapsible || visible {
+		ui.Dynamic(func() {
+			visible := open.Get()
+			if a.contentMode > 0 {
+				visible = true
+			} else if a.contentMode < 0 {
+				visible = false
+			}
+			if !collapsible || !visible {
+				return
+			}
 			_, h := windowSize(c)
 			ui.ScrollView().Style(s.MaxHeight(min(float32(320), h*.4)), s.Padding(Space4, Space12, Space12, Space12)).Children(func() {
 				ui.Text(text).Style(s.Font(MonoCode), s.FontSize(12), s.LineHeight(1.45), s.TextColor(a.pal.Text)).Selectable()
 			})
-		}
+		})
 	})
 }
 
