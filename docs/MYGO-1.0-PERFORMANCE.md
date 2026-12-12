@@ -72,5 +72,5 @@ What the counts say about the model:
 
 - A per-feature breakdown (list vs lens vs glass) is not recorded; the
   numbers above are end-to-end frame costs.
-- The screenshot gate still has one scene whose find marker does not render
-  (see the migration notes), so its cost is not measured.
+- The counts are of one 1240×820 window on a desktop; a phone's window is
+  laid out differently, and its frame costs are not recorded separately.

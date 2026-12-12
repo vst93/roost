@@ -129,10 +129,16 @@ func TestDraggingAcrossTheTrackPicksTheOptionUnderThePointer(t *testing.T) {
 	}
 	tt.Press(ui.Point{X: one.Bounds.X + one.Bounds.W/2, Y: one.Bounds.Y + one.Bounds.H/2}, 0)
 	tt.Frame()
+	// The lens is paint-time state: dragging it moves the fill and nothing
+	// else. No element is made and no text shaped for the drag.
+	before := tt.Stats()
 	tt.MoveTo(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
 	tt.Frame()
 	tt.Release(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
 	tt.Frame()
+	if d := statsDiff(tt.Stats(), before); d.Made != 0 || d.Shaped != 0 {
+		t.Errorf("dragging the lens made %d nodes and shaped %d runs, want neither: the fill moves as it paints", d.Made, d.Shaped)
+	}
 	if selected != 2 {
 		t.Fatalf("drag selected %d, want third option", selected)
 	}
