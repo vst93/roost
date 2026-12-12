@@ -1,6 +1,6 @@
 # mygo 1.0 migration — performance record
 
-The migration from `github.com/egoist/mygo v0.11.1` to `v1.0.0-beta.11`
+The migration from `github.com/egoist/mygo v0.11.1` to `v1.0.0-beta.12`
 moved the UI from an immediate-mode render loop to a retained, signal-driven
 engine. The work below is measured with `ui.Tester.Stats()` on the same
 fixtures, so the comparison is of counts and frame costs rather than of a
@@ -24,7 +24,7 @@ The cost is dominated by rebuilding the whole window every frame: every
 element, every style attribute and every binding is re-evaluated on each
 step, and the work does not scale with what changed.
 
-## After the migration (1.0.0-beta.11)
+## After the migration (1.0.0-beta.12)
 
 Same steps, same fixtures, with `Tester.Stats()` (bindings, painted nodes,
 restyled nodes, shaped nodes per frame):

@@ -58,6 +58,13 @@ func (a *App) View() {
 	// The find bar's close hands the keyboard back on the frame after it
 	// goes, and remembers that it was on screen: it is window state, so it
 	// is tracked here rather than where the transcript happens to be.
+	// Following the end again is the reading being at it, whoever asked:
+	// the wheel's travel up is spent, so the next one starts from here.
+	ui.Watch(func() bool { return a.following.Get() }, func(follow, _ bool) {
+		if follow {
+			a.scrollUp = 0
+		}
+	})
 	ui.Watch(func() bool { return a.searching.Get() }, func(v, prev bool) {
 		if v {
 			a.findWasOpen = true
@@ -1139,9 +1146,15 @@ func (a *App) latestButton() {
 	})
 	b.OnClick(func() {
 		a.following.Set(true)
+		// The reading is back at the end by this button's asking, not by
+		// the wheel: what the wheel took up is spent.
+		a.scrollUp = 0
 		a.turnJump = turnJumpState{}
 		a.turnGlide = turnGlide{}
-		a.transcriptScroll = ui.NewScrollState()
+		// The list is bound to this scroll state: replacing it would leave
+		// the list writing to a state nobody reads, with no offset at all.
+		// Ask the state it has for its end instead.
+		a.scrollToEnd()
 		if a.list != nil {
 			a.list.FollowEnd()
 			a.list.ScrollToEnd()
@@ -2102,7 +2115,18 @@ func (a *App) transcriptItems() []transcriptItem {
 
 func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 	a.md.WrapCode = !wide()
-	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+	// The wheel is heard here, around the list, and left to it: what it
+	// says is where the reading is going, which the list's own end cannot
+	// say while the rows above it are still being measured.
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).OnScroll(func(ev ui.ScrollEvent) bool {
+		_, dy := ev.Distance()
+		if dy < 0 {
+			a.scrollUp -= dy
+		} else {
+			a.scrollUp = max(0, a.scrollUp-dy)
+		}
+		return false
+	}).Children(func() {
 		ui.Dynamic(func() {
 			a.rev.Get()
 			a.transcriptBanners()
@@ -2365,10 +2389,32 @@ func (a *App) syncTranscriptFollowState() {
 		a.turnJump, a.turnGlide = turnJumpState{}, turnGlide{}
 	}
 	gliding := a.turnGlide.active || a.transcriptScroll.Scrolling()
-	movedUp := a.readingTarget < 0 && !gliding && y < a.followPrevY-0.5
+	// The wheel says the reading left the end before the measurements catch
+	// up with it: past the slack it is no longer at the end, whatever the
+	// list's own answer is once the rows above have been measured. The wheel
+	// is the only signal used: the view's own drop is not, because a scroll
+	// the app asked for - to the end, or to a row a reading place was
+	// restored at - moves it up too, and that is not the person leaving.
+	leftEnd := a.scrollUp > FollowSlack
+	movedUp := a.readingTarget < 0 && !gliding && leftEnd
 	a.followPrevY = y
 	switch {
+	case movedUp:
+		// The reading is the person's own now: the turn the picker jumped to
+		// is no longer where they are, so it stops being the answer.
+		a.turnJump = turnJumpState{}
+		if a.following.Get() {
+			a.following.Set(false)
+		}
+		// A scroll to the end may still be pending from the frame before
+		// the wheel: pin where the person is, which clears it, and hold
+		// the list's place against a row that arrives.
+		a.transcriptScroll.ScrollTo(0, y)
+		a.holdPlace()
 	case atEnd:
+		// Back at the end: the wheel's travel up is spent, so the next one
+		// starts from here.
+		a.scrollUp = 0
 		if !a.following.Get() {
 			a.following.Set(true)
 		}
@@ -2377,18 +2423,6 @@ func (a *App) syncTranscriptFollowState() {
 			// points of inset do not leave the view short of its end.
 			a.scrollToEnd()
 		}
-	case movedUp:
-		if a.following.Get() {
-			a.following.Set(false)
-		}
-		// The reading is the person's own now: the turn the picker jumped to
-		// is no longer where they are, so it stops being the answer.
-		a.turnJump = turnJumpState{}
-		// A scroll to the end may still be pending from the frame before
-		// the wheel: pin where the person is, which clears it, and hold
-		// the list's place against a row that arrives.
-		a.transcriptScroll.ScrollTo(0, y)
-		a.holdPlace()
 	case a.following.Get():
 		// Following, and the end moved (rows arrived, the inset grew): the
 		// scroll asked for before it moved is clamped to the old end, so

@@ -352,11 +352,18 @@ type App struct {
 	turnTop *ui.Signal[int]
 	// filterTrigger is where the filter button last painted: the panel it
 	// opens is as tall as the room under it.
-	filterTrigger              ui.Rect
-	pendingScroll              int
-	proseWidthMemo             *ui.Memo[float32]
-	readingTarget              int
-	followPrevY                float32
+	filterTrigger  ui.Rect
+	pendingScroll  int
+	proseWidthMemo *ui.Memo[float32]
+	readingTarget  int
+	followPrevY    float32
+	// scrollUp is how far the wheel has taken the transcript up since it
+	// last rested at the end. A wheel that goes up is the person leaving
+	// the end, and the list's own end cannot say so: the rows above are
+	// measured as they come into view, and the content is shorter once
+	// they are, so the view sits at its end again without having moved
+	// the reading.
+	scrollUp                   float32
 	readingTries               int
 	pendingScrollID            string
 	hasPendingScrollID         bool
@@ -796,6 +803,9 @@ func (a *App) open(k core.SessionKey) {
 	a.loading.Set(true)
 	a.loadErr.Set(nil)
 	a.restoreOnLoad = returning
+	// A conversation opens at its end, or returns to where it was read:
+	// either way the wheel's travel is not carried over from the last one.
+	a.scrollUp = 0
 	if !returning {
 		// Opening a conversation shows what it says now: a saved reading
 		// place is where returning to it goes, not where it opens.

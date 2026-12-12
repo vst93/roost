@@ -1,6 +1,6 @@
 # mygo 1.0 adoption
 
-This records what the roost UI took from `mygo v1.0.0-beta.11`, and what it
+This records what the roost UI took from `mygo v1.0.0-beta.12`, and what it
 left alone, so the decisions do not have to be re-made.
 
 ## Configuration (`mygo.json`)
