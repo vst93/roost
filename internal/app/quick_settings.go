@@ -120,7 +120,9 @@ func (a *App) quickSettingsChoices(focusFirst bool) (keyboardWithin bool) {
 
 func (a *App) quickSettingRow(label string, selected int, focusSelected bool, labels []string, onPick func(int), glyphs ...string) (keyboardWithin bool) {
 	ui.Row().Style(style.Align(style.Center), style.Gap(Space12)).Children(func() {
-		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
+		// The label keeps its own column: a growing label and a full-width
+		// track would split the row and clip a two-character word.
+		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Width(52), style.NoShrink(true), style.MaxLines(1))
 		// The same control the filter panel and the settings page use: a flat trough with a
 		// travelling lens. See lensControl.
 		row := lensRow{key: "quick-" + label, selected: selected, focusSelected: focusSelected}
@@ -133,8 +135,10 @@ func (a *App) quickSettingRow(label string, selected int, focusSelected bool, la
 		}
 		// The row reports whether the focus is inside it, which is what keeps the panel open
 		// while a person is choosing and lets Escape hand it back to the trigger.
-		keyboardWithin = a.lensControl([]lensRow{row}, func(_, option int) {
-			onPick(option)
+		ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			keyboardWithin = a.lensControl([]lensRow{row}, func(_, option int) {
+				onPick(option)
+			})
 		})
 	})
 	return keyboardWithin

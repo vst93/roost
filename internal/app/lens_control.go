@@ -44,6 +44,7 @@ type lensMotionPhase uint8
 
 const (
 	lensRest lensMotionPhase = iota
+	lensRise
 	lensTravel
 	lensLanding
 )
@@ -98,24 +99,34 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 			// The selected value is canonical for clicks and arrows. The watch
 			// retargets the lens from wherever it is, never starting a second
 			// flight, and hands the choice to the app.
+			target := selected
 			land := func(v int) {
 				if v < 0 {
 					return
 				}
+				target = v
 				if ui.Current().Preferences().ReduceMotion {
 					position.Jump(float32(v))
 					glass.Jump(0)
 					phase.Set(lensRest)
 					return
 				}
-				position.Set(float32(v))
-				// Rise into the lens as the travel starts, then sink when it
-				// lands: the glass is the transition, not a permanent capsule.
+				// Rise at the old choice first: the lens appears where the
+				// highlight was, then travels, then sinks into the new one.
 				glass.Set(1)
-				// The landing is the settled-position watch below: checking
-				// Settled here would read the value before the animation
-				// starts and skip the travel.
-				phase.Set(lensTravel)
+				if glass.Settled() {
+					// Animations are off: nothing rises, so the value is
+					// already where it was asked to go.
+					position.Set(float32(v))
+					if position.Settled() {
+						glass.Jump(0)
+						phase.Set(lensRest)
+					} else {
+						phase.Set(lensTravel)
+					}
+					return
+				}
+				phase.Set(lensRise)
 			}
 			ui.Watch(func() int { return sig.Get() }, func(v, _ int) {
 				if v == selected {
@@ -129,11 +140,23 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 			ui.Watch(func() bool { return position.Settled() }, func(rest, _ bool) {
 				if rest && phase.Get() == lensTravel {
 					phase.Set(lensLanding)
-					glass.Animate(0, lensLand)
+					glass.Set(0)
 				}
 			})
 			ui.Watch(func() bool { return glass.Settled() }, func(rest, _ bool) {
-				if rest && phase.Get() == lensLanding {
+				if !rest {
+					return
+				}
+				switch phase.Get() {
+				case lensRise:
+					position.Set(float32(target))
+					if position.Settled() {
+						glass.Jump(0)
+						phase.Set(lensRest)
+					} else {
+						phase.Set(lensTravel)
+					}
+				case lensLanding:
 					phase.Set(lensRest)
 				}
 			})

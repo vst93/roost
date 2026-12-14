@@ -1806,7 +1806,10 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 						})
 					}
 				}
-				ui.Text(headerTitle).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(titleMinWidth), style.SingleLine(true), style.Ellipsis("…"))
+				// The title takes its own width, not the row's spare space: a
+				// short name beside its meta should not be pushed apart by a
+				// growing text box.
+				ui.Text(headerTitle).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 				if !ok {
 					return
 				}
@@ -1957,7 +1960,7 @@ func (a *App) headerPaneSelector() {
 	}
 	if a.terminalOnly() {
 		label := S("tab.terminal")
-		ui.Box().Style(style.Width(a.headerSurfaceHeight()), style.Height(a.headerSurfaceHeight()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Label(label).Tooltip(label).Children(func() {
+		ui.Box().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Label(label).Tooltip(label).Children(func() {
 			ui.Icon(icon("terminal")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
 		})
 		return
