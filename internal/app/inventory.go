@@ -110,9 +110,11 @@ func (a *App) paneSelector() {
 	// word for assistive technology and the tooltip.
 	parts := ui.SegmentedBase(selected)
 	// The Chat/Terminal switch is a primary control, so it is given room:
-	// it grows into the space left by the actions and caps at a width that
-	// keeps both choices clearly apart.
-	track := a.glassSegmentTrack(parts.Group, selected, 2).Style(style.Grow(1), style.MaxWidth(a.actionSize()*2+Space24), style.MinWidth(a.actionSize()*2+Space8)).Label(S("tab.chat") + " / " + S("tab.terminal"))
+	// a fixed share of the window keeps it in the same place when the
+	// actions beside it change between Chat and Terminal.
+	w, _ := windowSize(ui.Current())
+	width := min(a.actionSize()*4+Space32+Space16, max(a.actionSize()*2+Space8, w*0.15))
+	track := a.glassSegmentTrack(parts.Group, selected, 2).Style(style.Width(width), style.NoShrink(true)).Label(S("tab.chat") + " / " + S("tab.terminal"))
 	track.Children(func() {
 		for i, glyph := range []string{"chat", "terminal"} {
 			label := S("tab.chat")
