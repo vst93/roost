@@ -98,13 +98,32 @@ func (a *App) paneSelector() {
 		initial = 1
 	}
 	selected := ui.NewSignal(initial)
-	a.glassSegmented(selected, func(v int) {
+	ui.Watch(func() int { return selected.Get() }, func(v, _ int) {
 		if v == 1 && !showing {
 			a.openTerminal()
 		} else if v == 0 && showing {
 			a.returnToChat()
 		}
-	}, S("tab.chat"), S("tab.terminal")).Style(style.MaxWidth(paneSelectorMaxWidth), style.NoShrink(true))
+	})
+	// Icons, not words: "Terminal" does not fit a two-segment switch in the
+	// header, and a clipped label names nothing. The label still carries the
+	// word for assistive technology and the tooltip.
+	parts := ui.SegmentedBase(selected)
+	track := a.glassSegmentTrack(parts.Group, selected, 2).Style(style.Width(a.actionSize()*2+Space8), style.NoShrink(true)).Label(S("tab.chat") + " / " + S("tab.terminal"))
+	track.Children(func() {
+		for i, glyph := range []string{"chat", "terminal"} {
+			label := S("tab.chat")
+			if i == 1 {
+				label = S("tab.terminal")
+			}
+			seg := parts.Segment().Label(label).Tooltip(label).Group()
+			seg.Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.NoShrink(true), style.MinHeight(a.actionSize()), style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill), style.Background(style.Transparent))
+			seg.FocusRing(true)
+			seg.Children(func() {
+				ui.Icon(icon(glyph)).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2), style.GroupHover(style.TextColor(a.pal.Text)))
+			})
+		}
+	})
 }
 func (a *App) inventorySelector() {
 	choices := a.inventoryChoices()

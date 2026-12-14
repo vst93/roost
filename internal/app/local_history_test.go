@@ -93,9 +93,13 @@ func TestLocalHistorySwitchesAndMissingHerdr(t *testing.T) {
 		chat := ui.NewTester(a.View, float32(layout.width), 844)
 		chat.Frame()
 		badge, ok := chat.AccessByRole(ui.RoleGroup, S("settings.readonly"))
-		more, hasMore := chat.Find(S("header.more"))
-		if !ok || !hasMore || badge.Bounds.Y != more.Y || badge.Bounds.H != more.H || !rectInside(badge.Bounds, float32(layout.width), 844) || badge.Focusable {
-			t.Fatalf("%d: read-only status should align with the toolbar action: %+v / %+v", layout.width, badge, more)
+		ref := S("header.refresh")
+		if layout.platform == "ios" {
+			ref = S("header.more")
+		}
+		action, hasAction := chat.Find(ref)
+		if !ok || !hasAction || badge.Bounds.Y != action.Y || badge.Bounds.H != action.H || !rectInside(badge.Bounds, float32(layout.width), 844) || badge.Focusable {
+			t.Fatalf("%d: read-only status should align with the toolbar action: %+v / %+v", layout.width, badge, action)
 		}
 		resume, ok := chat.AccessByRole(ui.RoleButton, S("history.continue"))
 		if !ok || resume.Bounds.H != a.actionSize() || resume.Bounds.X+resume.Bounds.W <= float32(layout.width)*.7 || !rectInside(resume.Bounds, float32(layout.width), 844) || resume.Disabled {

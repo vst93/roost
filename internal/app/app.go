@@ -427,6 +427,7 @@ type App struct {
 	md                         markdown.Options
 	replyMarkdown              markdown.Options
 	folded                     map[string]bool
+	quickOpen                  *ui.Signal[bool]
 	contentMode                int
 	searching                  *ui.Signal[bool]
 	query                      *ui.Signal[string]
@@ -1888,6 +1889,9 @@ func (a *App) initSignals() {
 	}
 	if a.composerOverlayHeight == nil {
 		a.composerOverlayHeight = ui.NewSignal(float32(0))
+	}
+	if a.quickOpen == nil {
+		a.quickOpen = ui.NewSignal(false)
 	}
 	if a.transcriptFeed == nil {
 		a.transcriptFeed = ui.NewMemoFunc(func() []transcriptItem {

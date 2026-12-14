@@ -27,7 +27,9 @@ func (a *App) sidebarSettings() {
 	if a.navigationBlocked() || peekSignal(a.sidebarNav.panel) {
 		return
 	}
-	open := ui.NewSignal(false)
+	// The panel's open state outlives the page: a theme switch rebuilds the
+	// page, and the panel has to stay open over the new colours.
+	open := a.quickOpen
 	keyOpen := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
 	inside := ui.NewSignal(false)
@@ -74,8 +76,10 @@ func (a *App) sidebarSettings() {
 		a.popoverSurface(panel).Label(S("settings.appearance"))
 		a.quickSettingsChoices(keyOpen.Peek())
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space4})
-	ui.Watch(func() bool { return hovered.Get() || inside.Get() }, func(over, _ bool) {
-		if over {
+	ui.Watch(func() bool { return hovered.Get() || inside.Get() }, func(over, prev bool) {
+		// The first run after a rebuild reads two fresh signals; only a
+		// pointer that was inside and left closes the panel.
+		if over || !prev {
 			return
 		}
 		c := ui.Current()
@@ -103,8 +107,7 @@ func (a *App) quickSettingsChoices(focusFirst bool) (keyboardWithin bool) {
 			[]string{S("settings.themeSystem"), S("settings.themeLight"), S("settings.themeDark")},
 			func(i int) {
 				a.setSettings(func(s *store.Settings) { s.Theme = themes[i] })
-			},
-			"monitor", "sun", "moon")
+			})
 		languageFocused := a.quickSettingRow(S("settings.language"), currentLanguage, false,
 			[]string{"English", "中文"},
 			func(i int) {

@@ -175,9 +175,9 @@ func TestHeaderFloatsOverTheTranscript(t *testing.T) {
 	waitLoad(t, a)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	more, ok := tt.Find(S("header.more"))
+	more, ok := tt.Find(S("header.refresh"))
 	if !ok {
-		t.Fatal("the header has no more button")
+		t.Fatal("the header has no refresh button")
 	}
 	if more.Y > Space8+Space12 {
 		t.Errorf("the header's action starts at y=%g, want it inside the floating bar that starts at y=%g", more.Y, Space8)

@@ -44,6 +44,8 @@ type navKey struct {
 	Sel      core.SessionKey
 	HasSel   bool
 	WideChat bool
+	Theme    string
+	Lang     string
 	Width    int
 	Height   int
 }
@@ -99,10 +101,17 @@ func (a *App) View() {
 			Sel:      a.selected.Get(),
 			HasSel:   a.hasSel.Get(),
 			WideChat: a.settings.Get().WideChat,
+			Theme:    a.settings.Get().Theme,
+			Lang:     a.settings.Get().Lang,
 			Width:    int(sz.Width),
 			Height:   int(sz.Height),
 		}
 	}, func(k navKey) {
+		// A theme or language switch changes the page's own colours and
+		// words, so the page is rebuilt and the window's theme is applied
+		// to the tree that replaces it.
+		c.SetTheme(a.theme)
+		c.Root().Style(style.Background(a.pal.conversationCanvas()))
 		if a.screen.Peek() == ScreenSettings {
 			// The settings page remakes only when the page or section changes:
 			// its controls hold their own state, and remaking on every saved
@@ -1038,7 +1047,12 @@ func (a *App) conversationBody(bar ui.TitleBar) {
 		a.chatArea(listInset)
 	})
 	if listInset > 0 {
-		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(listInset), style.ZIndex(1), ui.GradientFill(ui.LinearGradient{From: a.pal.conversationCanvas().Alpha(.32), To: a.pal.conversationCanvas().Alpha(0), Angle: 180})).IgnoreInput(true)
+		// The bar's whole height is an opaque band: rows that scroll up under
+		// it are hidden, not sliced by its edges.
+		top := a.headerTop(bar)
+		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(top+ToolbarHeight), style.ZIndex(1), style.Background(a.pal.conversationCanvas())).IgnoreInput(true)
+		// Under the bar the rows fade into the canvas.
+		ui.Box().Style(style.Position(style.Absolute), style.Top(top+ToolbarHeight), style.Left(0), style.Right(0), style.Height(max(0, listInset-top-ToolbarHeight)), style.ZIndex(1), ui.GradientFill(ui.LinearGradient{From: a.pal.conversationCanvas().Alpha(.32), To: a.pal.conversationCanvas().Alpha(0), Angle: 180})).IgnoreInput(true)
 	}
 	ui.Show(func() bool { return a.searching.Get() }, func() {
 		a.searchOverlay(bar)
@@ -1054,7 +1068,7 @@ func (a *App) chatArea(listInset float32) {
 			}
 			return 0
 		}
-		ui.Column().Style(style.Position(style.Absolute), style.Top(listInset), style.Left(0), style.Right(0), style.Bottom(bottom)).Children(func() {
+		ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(bottom)).Children(func() {
 			a.transcriptView(listInset, opaque)
 		})
 		if sideTurnRail() {
@@ -1228,6 +1242,13 @@ type transcriptItem struct {
 	ev      core.Event
 	index   int
 	working bool
+	// open is the row's disclosure state as it was built: a row whose item
+	// did not change is kept, so the state has to be part of the item or the
+	// fold controls would change nothing.
+	open bool
+	// loadEarlier is the first row while the session has older pages. It is
+	// part of the list so it scrolls under the header with the prose.
+	loadEarlier bool
 }
 type sidebarItem struct {
 	header     bool
@@ -1767,6 +1788,9 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 	s, ok := a.session()
 	surfaceHeight := a.headerSurfaceHeight()
 	ui.Row().Style(style.Position(style.Absolute), style.Left(Space8), style.Right(Space8), style.Top(a.headerTop(bar)), style.Height(ToolbarHeight), style.Gap(Space4), style.Align(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
+		// One bar of glass under the title and the actions: the transcript
+		// scrolls under the whole width, not just under the two clusters.
+		ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Height(ToolbarHeight), style.Radius(RadiusPanel), style.ZIndex(-1)).Material(a.pal.barSurface())
 		ui.Row().Style(style.Height(surfaceHeight), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Radius(RadiusPanel)).DragWindow().Material(a.pal.barSurface()).Children(func() {
 			if !wide() {
 				bareIconSquare("chevron-left", S("header.back"), a.actionSize()).OnClick(func() {
@@ -1898,9 +1922,9 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 						return a.currentTurn(turns)
 					}, false)
 				}
-				more := bareIconSquare("more", S("header.more"), a.actionSize())
-				more.PopoverMenuButton(func(m *ui.Menu) {
-					if a.phone() || compactTools {
+				if a.phone() || compactTools {
+					more := bareIconSquare("more", S("header.more"), a.actionSize())
+					more.PopoverMenuButton(func(m *ui.Menu) {
 						m.Item(S("header.search")).OnClick(func() {
 							if compactTools {
 								a.openFind()
@@ -1925,8 +1949,8 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 								st.WideChat = !st.WideChat
 							})
 						})
-					}
-				}, a.glassMenu())
+					}, a.glassMenu())
+				}
 			})
 			a.headerPaneSelector()
 		}
@@ -2076,13 +2100,37 @@ func (a *App) transcriptItems() []transcriptItem {
 	}
 	hasWorkingTail := a.hasSel.Get() && !hasPreview && !streamingReply && a.turnRunning()
 	items := make([]transcriptItem, 0, len(evs)+1)
+	if a.showLoadEarlier() {
+		items = append(items, transcriptItem{loadEarlier: true})
+	}
 	for i, ev := range evs {
-		items = append(items, transcriptItem{ev: ev, index: i})
+		items = append(items, transcriptItem{ev: ev, index: i, open: a.contentDisclosureOpen(ev.ID)})
 	}
 	if hasWorkingTail {
 		items = append(items, transcriptItem{index: len(evs), working: true})
 	}
 	return items
+}
+
+// showLoadEarlier reports whether the transcript's first row is the
+// "load earlier" control: a paged, non-herdr history with older pages.
+func (a *App) showLoadEarlier() bool {
+	if !a.hasSel.Get() || !a.transcriptMore.Get() {
+		return false
+	}
+	if _, isRoom := core.RoomIDOf(a.selected.Get()); isRoom {
+		return false
+	}
+	return inventoryOf(a.sourceOf(a.selected.Get().Source).Kind) != inventoryHerdr
+}
+
+func (a *App) loadEarlierRow() {
+	ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Justify(style.Center), style.Padding(Space4, transcriptPad)).Children(func() {
+		b := a.button(S("history.loadEarlier")).Disabled(func() bool { return a.transcriptOlder.Get() })
+		b.OnClick(func() {
+			a.loadOlderTranscript()
+		})
+	})
 }
 
 func (a *App) transcriptView(listInset float32, opaque bool) {
@@ -2095,20 +2143,32 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 		}
 		return false
 	}).Children(func() {
-		ui.Dynamic(func() {
-			a.rev.Get()
-			a.transcriptBanners()
+		// Banners sit under the header and do not take part in the list's
+		// scroll, so an empty or failed read stays readable while the rows
+		// scroll beneath it.
+		ui.Column().Style(style.Position(style.Absolute), style.Top(listInset), style.Left(0), style.Right(0), style.Bottom(0), style.ZIndex(1)).PassThrough(true).Children(func() {
+			ui.Dynamic(func() {
+				a.rev.Get()
+				a.transcriptBanners()
+			})
 		})
 		prose := a.proseWidth()
 		readingTop := float32(0)
 		rowAtTop := 0
 		targetY, targetFound := float32(0), false
 		transcript := ui.List(a.transcriptFeed, func(it transcriptItem) string {
+			if it.loadEarlier {
+				return "load-earlier"
+			}
 			if it.working {
 				return "working"
 			}
 			return it.ev.ID
 		}, func(it transcriptItem, r ui.ListRow) {
+			if it.loadEarlier {
+				a.loadEarlierRow()
+				return
+			}
 			ui.Row().Style(style.Justify(style.Center)).Children(func() {
 				if !it.working {
 					row := ui.Column().Style(style.Width(prose))
@@ -2156,7 +2216,7 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 		})
 		transcript.Key("transcript").Style(style.Grow(1),
 			style.Padding(func() style.Edges {
-				pad := style.Edges{Top: Space16, Right: transcriptPad, Bottom: Space16, Left: transcriptPad}
+				pad := style.Edges{Top: Space16 + listInset, Right: transcriptPad, Bottom: Space16, Left: transcriptPad}
 				if !opaque && a.hasSel.Get() {
 					pad.Bottom += a.composerOverlayHeight.Get()
 				}
@@ -2332,26 +2392,19 @@ func (a *App) transcriptHistoryControls() {
 		}
 		return
 	}
-	showLoadEarlier := a.transcriptMore.Get() && inventoryOf(a.sourceOf(a.selected.Get().Source).Kind) != inventoryHerdr
-	if !showLoadEarlier && a.loadErr.Get() == nil {
+	// Paged histories draw the load-earlier control as the list's first row.
+	// What remains here is a failed read's recovery and herdr's retry.
+	if a.loadErr.Get() == nil {
 		return
 	}
 	ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space4, transcriptPad), style.Gap(Space8)).Children(func() {
-		if a.transcriptMore.Peek() {
-			label := S("history.loadEarlier")
-			if a.transcriptOlder.Peek() {
-				label = S("history.loadingEarlier")
-			} else if !showLoadEarlier {
-				label = S("action.retry")
-			}
-			button := a.button(label).Disabled(a.transcriptOlder.Peek())
+		if a.transcriptMore.Peek() && inventoryOf(a.sourceOf(a.selected.Peek().Source).Kind) == inventoryHerdr {
+			button := a.button(S("action.retry")).Disabled(a.transcriptOlder.Peek())
 			button.OnClick(func() {
 				a.loadOlderTranscript()
 			})
 		}
-		if a.loadErr.Peek() != nil {
-			ui.Text(S("history.loadFailed")).Style(style.FontSize(11), style.TextColor(a.pal.Blocked))
-		}
+		ui.Text(S("history.loadFailed")).Style(style.FontSize(11), style.TextColor(a.pal.Blocked))
 	})
 }
 func (a *App) workingTailView(w float32) {

@@ -102,41 +102,6 @@ func r12ParentActionNames() []string {
 	return []string{S("header.search"), S("header.refresh"), S("header.new"), S("header.unfoldAll")}
 }
 
-func r12MenuNames() []string {
-	return nil
-}
-
-func r12OpenMore(t *testing.T, tt *ui.Tester, sidebarWidth float32) []string {
-	t.Helper()
-	more, ok := tt.Find(S("header.more"))
-	if !ok {
-		t.Fatal("G1 the header has no more button")
-	}
-	if err := tt.Click(S("header.more")); err != nil {
-		t.Fatalf("G1 the more menu does not open: %v", err)
-	}
-	tt.Frame()
-	known := map[string]bool{}
-	for _, name := range r12ParentActionNames() {
-		known[name] = true
-	}
-	for _, name := range r12MenuNames() {
-		known[name] = true
-	}
-	known[S("header.more")] = true
-	var out []string
-	for _, info := range tt.AccessAll() {
-		b := info.Bounds
-		if !known[info.Name] || b.W <= 0 || b.H <= 0 {
-			continue
-		}
-		if b.Y >= more.Y+more.H && b.X >= sidebarWidth {
-			out = append(out, info.Name)
-		}
-	}
-	return out
-}
-
 func TestHeaderActionsAreUniform(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
@@ -146,7 +111,7 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	tt.Frame()
 	cluster := r12HeaderCluster(tt, a.sidebarWidth)
 	surface := names(cluster)
-	wantSurface := []string{S("header.search"), S("header.unfoldAll"), S("header.refresh"), S("header.new"), S("header.more")}
+	wantSurface := []string{S("header.search"), S("header.unfoldAll"), S("header.refresh"), S("header.new")}
 	if !sameNameSet(surface, wantSurface) {
 		t.Fatalf("G0 the surface has %v, want exactly %v", surface, wantSurface)
 	}
@@ -165,15 +130,12 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 			t.Errorf("G0 %q centre y=%g, want %g (all on one line)", info.Name, centre, base)
 		}
 	}
-	menu := r12OpenMore(t, tt, a.sidebarWidth)
-	if len(menu) != 0 {
-		t.Errorf("G0 the wide window's menu offers %v, want nothing", menu)
+	if _, ok := tt.Find(S("header.more")); ok {
+		t.Error("the wide window draws a more button with no menu to open")
 	}
 	var actions []string
 	for _, name := range surface {
-		if name != S("header.more") {
-			actions = append(actions, name)
-		}
+		actions = append(actions, name)
 	}
 	if !sameNameSet(actions, r12ParentActionNames()) {
 		t.Errorf("G0 surface actions = %v, want %v", actions, r12ParentActionNames())
@@ -187,15 +149,7 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 			t.Errorf("G0 %q in the sidebar is %gx%g, want %dx%d", label, r.W, r.H, headerActionSize, headerActionSize)
 		}
 	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if _, ok := tt.Find(S("groups.manageLabel")); ok {
-		t.Error("G1 Escape did not close the more menu")
-	}
-	if !tt.Focused(S("header.more")) {
-		t.Error("G1 Escape did not give the focus back to the more button")
-	}
-	t.Logf("G0 surface=%v menu=%v size=%gx%g", surface, menu, cluster[0].Bounds.W, cluster[0].Bounds.H)
+	t.Logf("G0 surface=%v size=%gx%g", surface, cluster[0].Bounds.W, cluster[0].Bounds.H)
 }
 
 func r12MenuItem(tt *ui.Tester, name string) (ui.Rect, bool) {
@@ -208,24 +162,6 @@ func r12MenuItem(tt *ui.Tester, name string) (ui.Rect, bool) {
 		}
 	}
 	return ui.Rect{}, false
-}
-
-func TestHermesOverflowMenuCarriesReadingWidth(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-	a.open(a.groups()[0].Rows[0].Session.Key())
-	waitLoad(t, a)
-	tt := ui.NewTester(a.View, 1240, 820)
-	tt.Frame()
-	menu := r12OpenMore(t, tt, a.sidebarWidth)
-	if !sameNameSet(menu, r12MenuNames()) {
-		t.Errorf("unexpected Hermes menu: %v, want %v", menu, r12MenuNames())
-	}
-	if _, ok := tt.AccessNamed(S("tab.terminal")); ok {
-		t.Error("Hermes header offers a herdr terminal")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
 }
 
 func sameNameSet(got, want []string) bool {

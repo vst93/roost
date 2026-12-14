@@ -125,6 +125,9 @@ func TestLoadEarlierControlIsBelowTheHeaderBar(t *testing.T) {
 	waitLoad(t, a)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
+	tt.Wheel(ui.Point{X: 620, Y: 400}, 0, -1_000_000, false, 0)
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
 	btn, ok := tt.AccessByRole(ui.RoleButton, S("history.loadEarlier"))
 	if !ok {
 		t.Fatal("the load-earlier control is missing")

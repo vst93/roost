@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
 )
 
 // The details control shows the view it switches to, as the reading-width
@@ -31,6 +32,11 @@ func TestTheDetailsButtonShowsTheViewItSwitchesTo(t *testing.T) {
 	if a.contentMode <= 0 {
 		t.Fatal("the button did not fold every detail")
 	}
+	for _, it := range a.transcriptFeed.Get() {
+		if !it.working && it.ev.Kind == core.EventTool && !it.open {
+			t.Fatal("the tool row kept its folded state: the list never rebuilt it")
+		}
+	}
 	// With everything open the button offers the other view, under a name that
 	// says so: the two states are not one glyph with a highlight.
 	if _, ok := tt.Find(S("header.foldAll")); !ok {
@@ -55,18 +61,17 @@ func TestTheDetailsButtonDrawsTwoDifferentIcons(t *testing.T) {
 	}
 }
 
-// The wide window's overflow menu carries nothing. Every action it used to hold
-// has a button on the surface, so its one item was a duplicate of one of them.
-func TestTheWideHeaderMenuIsEmpty(t *testing.T) {
+// The wide window has a button for every action, so there is no overflow menu
+// to open: a "more" button with nothing behind it is a dead control.
+func TestTheWideHeaderHasNoMoreButton(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.open(a.groups()[0].Rows[0].Session.Key())
 	waitLoad(t, a)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	menu := r12OpenMore(t, tt, a.sidebarWidth)
-	if len(menu) != 0 {
-		t.Errorf("the wide window's overflow menu offers %v, want nothing", menu)
+	if _, ok := tt.Find(S("header.more")); ok {
+		t.Error("the wide window draws a more button with no menu to open")
 	}
 }
 

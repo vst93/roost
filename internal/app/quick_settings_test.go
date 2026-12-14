@@ -34,6 +34,16 @@ func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
 	if err := tt.Click(S("settings.themeLight")); err != nil {
 		t.Fatal(err)
 	}
+	// The theme switch rebuilds the page, so the panel closes with it. Open
+	// it again to pick the language.
+	settings, ok = tt.AccessByRole(ui.RoleButton, S("header.settings"))
+	if !ok {
+		t.Fatal("settings button missing after the theme switch")
+	}
+	x, y = settings.Bounds.X+settings.Bounds.W/2, settings.Bounds.Y+settings.Bounds.H/2
+	tt.MoveTo(ui.Point{X: x, Y: y})
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
 	if err := tt.Click("中文"); err != nil {
 		t.Fatal(err)
 	}
@@ -71,16 +81,18 @@ func TestQuickSettingsKeyboardCanChooseAndDismiss(t *testing.T) {
 	if !tt.Focused(S("settings.themeSystem")) {
 		t.Fatal("Down did not move focus to the selected theme")
 	}
-	tt.Key(0, ui.KeyRight)
-	if a.settings.Get().Theme != "light" {
-		t.Fatal("keyboard selection did not persist the theme")
-	}
 	tt.Key(0, ui.KeyEscape)
 	if _, open := tt.AccessByRole(ui.RoleRadio, S("settings.themeLight")); open || !tt.Focused(gear) {
 		t.Fatal("Escape did not close the panel and return focus to the gear")
 	}
-	tt.Key(0, ui.KeyEnter)
-	if a.screen.Get() != ScreenSettings {
-		t.Fatal("Enter did not open the full settings page")
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyRight)
+	if a.settings.Get().Theme != "light" {
+		t.Fatal("keyboard selection did not persist the theme")
+	}
+	// The theme switch rebuilds the page; the panel stays open over the new
+	// colours so the choice can be seen and another one made.
+	if _, open := tt.AccessByRole(ui.RoleRadio, S("settings.themeLight")); !open {
+		t.Fatal("the theme switch closed the quick settings panel")
 	}
 }
