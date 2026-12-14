@@ -52,7 +52,7 @@ func (m *selectionIndicator) update(now time.Time, key core.SessionKey, y float3
 	// starts from where it is now, not from where the last one began. A row
 	// reports its place as it paints, so a target can arrive a frame after
 	// the choice that moved it.
-	if m.key != key || y != m.baseY {
+	if m.key != key {
 		current := m.baseY + m.offset*remaining()
 		m.offset = current - y
 		m.start = now
@@ -61,10 +61,22 @@ func (m *selectionIndicator) update(now time.Time, key core.SessionKey, y float3
 	m.baseY = y
 	return y + m.offset*remaining()
 }
-func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a translucent tint and a lit rim over the shared solid canvas.
-	// The canvas is uniform, so a costly full-height backdrop blur would look the same.
-	// update keeps the indicator relative to its target as the list scrolls. A
-	// fresh selection starts from the current animated position.
+
+// The highlight paints before the rows. Read the mounted element's current
+// bounds, not the previous frame's paint rectangle.
+func (a *App) trackSidebarRow(key core.SessionKey, row ui.Element) {
+	if a.sidebarRows == nil {
+		a.sidebarRows = make(map[core.SessionKey]ui.Element)
+	}
+	a.sidebarRows[key] = row
+	ui.OnCleanup(func() {
+		if a.sidebarRows[key] == row {
+			delete(a.sidebarRows, key)
+		}
+	})
+}
+
+func (a *App) sessionInventory() {
 
 	// The explanation for a chosen conversation the conditions hide goes
 	// above the list, not in it: it is a sentence, not a row to be chosen,
@@ -90,11 +102,8 @@ func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a transluce
 	a.sidebarList = list
 	list.Key("session-sidebar").Style(s.Grow(1)).Label(S("tab.sessions")).ScrollbarInsets(s.Pad(0, Space4, 0, 0))
 	list.Draw(func(p *ui.Painter, viewport ui.Rect) {
-		// The selected row's place is reported as it is painted, and kept on
-		// the app: a row's content outlives the page that made it, so a place
-		// held in the page would be lost the first time the page is remade.
-		target := a.rowRects()[a.selected.Peek()]
-		visible := target.H > 0 && target.Y+target.H > viewport.Y && target.Y < viewport.Y+viewport.H
+		target := a.sidebarRows[a.selected.Peek()].Bounds()
+		visible := a.hasSel.Peek() && target.H > 0 && target.Y+target.H > viewport.Y && target.Y < viewport.Y+viewport.H
 		y := a.sidebarIndicator.update(p.Now(), a.selected.Peek(), target.Y, visible, p.Preferences().ReduceMotion)
 		if visible {
 			p.Clip(viewport, 0, func() {
@@ -111,7 +120,7 @@ func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a transluce
 	// rows left to draw, so it asks that question of the rows as they are now.
 	ui.Dynamic(func() {
 		a.rev.Get()
-		if len(a.sidebarItems()) > 0 {
+		if len(a.sidebarFeed.Get()) > 0 {
 			return
 		}
 		if a.sidebarFilterStatus().listed > 0 {

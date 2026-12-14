@@ -103,6 +103,14 @@ func TestAPickLandsOnItsOption(t *testing.T) {
 			t.Fatalf("the picks were %v, want row 0 option 1", picked)
 		}
 	}
+	tt.Advance(time.Second)
+	if err := tt.Click("One"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(picked) != 2 || picked[1] != [2]int{0, 0} {
+		t.Fatalf("returning to the initial choice was lost: %v", picked)
+	}
 }
 
 func TestDraggingAcrossTheTrackPicksTheOptionUnderThePointer(t *testing.T) {

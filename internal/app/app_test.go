@@ -327,6 +327,8 @@ func TestANewMessageArrivesInViewWhenStoppedNearTheEnd(t *testing.T) {
 			a, tt := followTestApp(t)
 			if c.offset > 0 {
 				tt.Wheel(ui.Point{X: 620, Y: 400}, 0, -c.offset, false, 0)
+				// Compare resting positions, not two frames of the wheel glide.
+				tt.Advance(500 * time.Millisecond)
 			}
 			tt.Frame()
 			tt.Frame()

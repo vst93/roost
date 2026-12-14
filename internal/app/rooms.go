@@ -109,10 +109,7 @@ func (a *App) roomRow(r core.Room) {
 	sel := a.hasSel.Peek() && a.selected.Peek() == k
 	ui.Column().Style(s.Padding(0, Space12)).Children(func() {
 		e := ui.Column().Style(s.Padding(Space4, Space16), s.Gap(Space4), s.Height(RowHeight), s.Justify(s.Center), s.Radius(RadiusControl), ui.Animate(colourTransition()), s.Hover(s.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(roomRowLabel(r))
-		key := r.Key()
-		e.DrawOver(func(_ *ui.Painter, b ui.Rect) {
-			a.rowRects()[key] = b
-		})
+		a.trackSidebarRow(k, e)
 		e.Children(func() {
 			title := ui.Text(r.Name).Style(s.FontSize(FontBodySm), s.FixedLineHeight(18), s.TextColor(a.pal.Text), s.MaxLines(1))
 			if sel {

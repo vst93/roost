@@ -40,11 +40,12 @@ type composerKey struct {
 }
 
 type navKey struct {
-	Screen Screen
-	Sel    core.SessionKey
-	HasSel bool
-	Width  int
-	Height int
+	Screen   Screen
+	Sel      core.SessionKey
+	HasSel   bool
+	WideChat bool
+	Width    int
+	Height   int
 }
 
 func (a *App) View() {
@@ -58,13 +59,6 @@ func (a *App) View() {
 	// The find bar's close hands the keyboard back on the frame after it
 	// goes, and remembers that it was on screen: it is window state, so it
 	// is tracked here rather than where the transcript happens to be.
-	// Following the end again is the reading being at it, whoever asked:
-	// the wheel's travel up is spent, so the next one starts from here.
-	ui.Watch(func() bool { return a.following.Get() }, func(follow, _ bool) {
-		if follow {
-			a.scrollUp = 0
-		}
-	})
 	ui.Watch(func() bool { return a.searching.Get() }, func(v, prev bool) {
 		if v {
 			a.findWasOpen = true
@@ -101,11 +95,12 @@ func (a *App) View() {
 		a.rev.Get()
 		sz := size.Get()
 		return navKey{
-			Screen: a.screen.Get(),
-			Sel:    a.selected.Get(),
-			HasSel: a.hasSel.Get(),
-			Width:  int(sz.Width),
-			Height: int(sz.Height),
+			Screen:   a.screen.Get(),
+			Sel:      a.selected.Get(),
+			HasSel:   a.hasSel.Get(),
+			WideChat: a.settings.Get().WideChat,
+			Width:    int(sz.Width),
+			Height:   int(sz.Height),
 		}
 	}, func(k navKey) {
 		if a.screen.Peek() == ScreenSettings {
@@ -314,7 +309,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 	if len(labels) == 0 {
 		return ui.Element{}
 	}
-	index := min(max(selected.Peek(), 0), len(labels)-1)
 	parts := ui.SegmentedBase(selected)
 	if onChange != nil {
 		ui.Watch(func() int {
@@ -323,7 +317,7 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 			onChange(v)
 		})
 	}
-	track := a.glassSegmentTrack(parts.Group, index, len(labels)).Label("Options")
+	track := a.glassSegmentTrack(parts.Group, selected, len(labels)).Label("Options")
 	track.Children(func() {
 		for i, label := range // View is the window's whole interface, rebuilt from the state on every frame.
 		// Without a window there is no UI thread, so update() queues its callbacks
@@ -908,31 +902,27 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// what it is — a monospace capture in the code surface, folded when it is long,
 		// labelled as a screen rather than as something either side said.
 		labels {
-			segment := parts.Segment().Label(label).Style(style.Grow(1), style.Basis(0), style.MinHeight(a.actionSize()), style.Radius(RadiusPill), style.Background(style.Transparent))
-			if i != index {
-				segment.Style(style.Hover(style.Background(a.pal.Hover.Alpha(.58))))
-			}
+			segment := parts.Segment().Label(label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(a.actionSize()), style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill), style.Background(style.Transparent), style.Hover(style.Background(a.pal.Hover.Alpha(.58))))
 			segment.FocusRing(true)
-			ink := a.pal.Text2
-			if i == index {
-				ink = a.pal.AccentText
-			}
 			segment.Children(func() {
-				ui.Text(label).Style(style.FontSize(12), style.TextColor(ink), style.MaxLines(1))
+				ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.MaxLines(1), style.When(func() bool { return selected.Get() == i }, style.TextColor(a.pal.AccentText)))
 			})
 		}
 	})
 	return track
 }
-func (a *App) glassSegmentTrack(track ui.Element, index, count int) ui.Element {
+func (a *App) glassSegmentTrack(track ui.Element, selected *ui.Signal[int], count int) ui.Element {
 	track.Style(style.Padding(Space4), style.Gap(Space4), style.Radius(RadiusPill)).Material(a.pal.segmentedTrack())
-	position := float32(index)
+	position := ui.AnimateTo(func() float32 {
+		return float32(min(max(selected.Get(), 0), count-1))
+	}, ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut})
+	ui.Effect(func() {
+		position.Get()
+		track.Repaint()
+	})
 	track.Draw(func(p *ui.Painter, r ui.Rect) {
-		inset, gap := Space4, Space4
-		width := max(0, (r.W-2*inset-gap*float32(count-1))/float32(count))
-		left := r.X + inset + position*(width+gap)
-		height := max(0, r.H-2*inset)
-		p.FillRadii(ui.Rect{X: left, Y: r.Y + inset, W: width, H: height}, [4]float32{height / 2, height / 2, height / 2, height / 2}, a.pal.Selected.Alpha(.82))
+		box, radius := lensBox(r, position.Peek(), count, 0)
+		p.Fill(box, a.pal.Selected.Alpha(.82), radius)
 	})
 	return track
 }
@@ -997,10 +987,12 @@ func (a *App) tabBar() {
 func (a *App) conversationPane(bar ui.TitleBar) {
 	ui.Dynamic(func() {
 		a.rev.Get()
-		// The turns are counted as the header is made: a reply becoming a
-		// question changes how many there are, and the header says so.
-		a.transcript.Get()
-		a.header(bar, a.conversationTurns())
+		var turns []conversationTurn
+		if !a.termOpen.Get() && !sideTurnRail() {
+			a.transcript.Get()
+			turns = a.conversationTurns()
+		}
+		a.header(bar, turns)
 	})
 	// The terminal opens over the conversation by binding, not by remaking
 	// the page: the editor keeps its buffer and its undo history across the
@@ -1010,7 +1002,7 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 		return terminalNow() || a.terminalOnly()
 	}).Children(func() {
 		if !a.terminalOnly() {
-			a.conversationBody(bar, a.conversationTurns())
+			a.conversationBody(bar)
 		}
 	})
 	ui.Show(terminalNow, func() {
@@ -1031,11 +1023,11 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 		return Space8 + a.composerOverlayHeight.Get()
 	})
 }
-func (a *App) conversationBody(bar ui.TitleBar, turns []conversationTurn) {
+func (a *App) conversationBody(bar ui.TitleBar) {
 	c := ui.Current()
 	var inset, listInset float32
 	if a.hasSel.Peek() {
-		if ui.Untrack(c.Preferences).ReduceTransparency || a.local.Err() != nil || a.loading.Peek() || a.loadErr.Peek() != nil {
+		if ui.Untrack(c.Preferences).ReduceTransparency || a.local.Err() != nil {
 			inset = a.headerReserve(bar)
 		} else {
 			listInset = a.headerReserve(bar)
@@ -1043,7 +1035,7 @@ func (a *App) conversationBody(bar ui.TitleBar, turns []conversationTurn) {
 	}
 	ui.Column().Style(style.Position(style.Absolute), style.Top(inset), style.Left(0), style.Right(0), style.Bottom(0)).Children(func() {
 		a.localStorageBanner()
-		a.chatArea(listInset, turns)
+		a.chatArea(listInset)
 	})
 	if listInset > 0 {
 		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(listInset), style.ZIndex(1), ui.GradientFill(ui.LinearGradient{From: a.pal.conversationCanvas().Alpha(.32), To: a.pal.conversationCanvas().Alpha(0), Angle: 180})).IgnoreInput(true)
@@ -1052,33 +1044,24 @@ func (a *App) conversationBody(bar ui.TitleBar, turns []conversationTurn) {
 		a.searchOverlay(bar)
 	})
 }
-func (a *App) chatArea(listInset float32, turns []conversationTurn) {
+func (a *App) chatArea(listInset float32) {
 	c := ui.Current()
 	ui.Box().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		composerInset := float32(0)
-		if a.hasSel.Peek() {
-			composerInset = a.composerOverlayHeight.Peek()
-		}
-		first, last := 0, 0
-		atEnd := true
-		if a.list != nil {
-			first, last = a.list.Visible()
-			atEnd = a.list.AtEnd()
-		}
-		showLatest := a.hasSel.Peek() && last >= first && (len(a.transcript.Peek()) > 0 || a.preview.Peek() != nil) && !atEnd
-		jumpBottom := composerInset + Space12
-		bottom, tail := float32(0), composerInset
-		if ui.Untrack(c.Preferences).ReduceTransparency {
-			bottom, tail = composerInset, 0
-			if showLatest {
-				bottom = jumpBottom + a.actionSize() + Space4
+		opaque := ui.Untrack(c.Preferences).ReduceTransparency
+		bottom := func() float32 {
+			if opaque && a.hasSel.Get() {
+				return a.composerOverlayHeight.Get()
 			}
+			return 0
 		}
-		ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(bottom)).Children(func() {
-			a.transcriptView(listInset, tail, len(turns) > 1)
+		ui.Column().Style(style.Position(style.Absolute), style.Top(listInset), style.Left(0), style.Right(0), style.Bottom(bottom)).Children(func() {
+			a.transcriptView(listInset, opaque)
 		})
 		if sideTurnRail() {
-			a.turnRail(turns, listInset, max(composerInset, jumpBottom))
+			ui.Dynamic(func() {
+				a.transcript.Get()
+				a.turnRail(a.conversationTurns(), listInset, a.composerOverlayHeight.Get()+Space12)
+			})
 		}
 		if !a.hasSel.Peek() {
 			return
@@ -1107,7 +1090,7 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 			// floats over the reading area and does not hold it up.
 			glass := bounds
 			if a.latestVisible() {
-				glass.H = max(0, glass.H-52)
+				glass.H = max(0, glass.H-a.actionSize()-Space8)
 			}
 			if glass.H != a.composerOverlayHeight.Peek() {
 				ui.Current().Post(func() { a.composerOverlayHeight.Set(glass.H) })
@@ -1146,15 +1129,9 @@ func (a *App) latestButton() {
 	})
 	b.OnClick(func() {
 		a.following.Set(true)
-		// The reading is back at the end by this button's asking, not by
-		// the wheel: what the wheel took up is spent.
-		a.scrollUp = 0
+		a.readingTarget = -1
 		a.turnJump = turnJumpState{}
 		a.turnGlide = turnGlide{}
-		// The list is bound to this scroll state: replacing it would leave
-		// the list writing to a state nobody reads, with no offset at all.
-		// Ask the state it has for its end instead.
-		a.scrollToEnd()
 		if a.list != nil {
 			a.list.FollowEnd()
 			a.list.ScrollToEnd()
@@ -1195,19 +1172,21 @@ func (a *App) sidebar(bar ui.TitleBar) {
 			search.OnClick(func() {
 				a.openPalette()
 			})
-			if a.inventory.Peek() == inventoryHermes && len(a.client.Creatable()) > 0 {
-				bareIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
-					a.openNewChat()
-				})
-			}
-			if a.inventory.Peek() == inventoryHerdr {
-				from := a.newTerminalTarget()
-				if a.workspaceCreator(from.Source) != nil {
-					bareIconSquare("plus", S("workspace.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
-						a.createWorkspace(from)
+			ui.DynamicOn(a.inventory.Get, func(kind inventoryKind) {
+				if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
+					bareIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
+						a.openNewChat()
 					})
 				}
-			}
+				if kind == inventoryHerdr {
+					from := a.newTerminalTarget()
+					if a.workspaceCreator(from.Source) != nil {
+						bareIconSquare("plus", S("workspace.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
+							a.createWorkspace(from)
+						})
+					}
+				}
+			})
 			if n := len(a.client.Asks()); n > 0 {
 				bareIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
 					a.openRequests()
@@ -1222,9 +1201,8 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		if !wide() {
 			a.localStorageBanner()
 		}
-		a.sidebarControls()
-		items := a.sidebarItems()
-		a.sessionInventory(items)
+		ui.DynamicOn(a.inventory.Get, func(inventoryKind) { a.sidebarControls() })
+		a.sessionInventory()
 		a.sidebarFooter()
 	})
 }
@@ -1509,13 +1487,7 @@ func (a *App) sessionRow(row view.Row) {
 	sel := a.hasSel.Peek() && a.selected.Peek() == s.Key()
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
 		e := ui.Column().Style(style.Padding(Space4, Space16), style.Gap(Space4), style.Height(RowHeight), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(sidebarRowLabel(row, a.sourceName(s.Source)))
-		// Every row says where it is as it paints, so the list's indicator
-		// can find the chosen one's place: a row's ink is remembered, and a
-		// row that has not moved is not painted again.
-		key := s.Key()
-		e.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-			a.rowRects()[key] = r
-		})
+		a.trackSidebarRow(s.Key(), e)
 		e.Group().Children(func() {
 			if a.inventory.Peek() == inventoryHerdr {
 				a.herdrRow(s, row, sel)
@@ -2113,17 +2085,13 @@ func (a *App) transcriptItems() []transcriptItem {
 	return items
 }
 
-func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
+func (a *App) transcriptView(listInset float32, opaque bool) {
 	a.md.WrapCode = !wide()
-	// The wheel is heard here, around the list, and left to it: what it
-	// says is where the reading is going, which the list's own end cannot
-	// say while the rows above it are still being measured.
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).OnScroll(func(ev ui.ScrollEvent) bool {
 		_, dy := ev.Distance()
-		if dy < 0 {
-			a.scrollUp -= dy
-		} else {
-			a.scrollUp = max(0, a.scrollUp-dy)
+		if dy != 0 {
+			a.readingTarget = -1
+			a.turnJump, a.turnGlide = turnJumpState{}, turnGlide{}
 		}
 		return false
 	}).Children(func() {
@@ -2167,7 +2135,7 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 						if a.turnGlide.active && a.turnJump.id != "" && it.ev.ID == a.turnJump.id {
 							targetY, targetFound = r.Y, true
 						}
-						if trackTurn && r.Y <= readingTop && r.Y+r.H > readingTop {
+						if r.Y <= readingTop && r.Y+r.H > readingTop {
 							rowAtTop = max(it.index, rowAtTop)
 						}
 					})
@@ -2177,30 +2145,24 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 			})
 		})
 		a.list = transcript
-		// The app owns following. The list's own end includes the
-		// composer's inset, so a view inside the inset would count as being
-		// at the end for ever: the scroll asked for is the state's end,
-		// and whether the list follows is the sync's answer.
-		if a.following.Peek() {
-			transcript.FollowEnd()
-			a.scrollToEnd()
-		}
+		// Let MyGo anchor the end while rows are measured. Only a change of
+		// content may resume following inside the slack, never a wheel step.
 		ui.Watch(func() int { return len(a.transcriptFeed.Get()) }, func(_, _ int) {
 			if a.following.Peek() {
 				transcript.FollowEnd()
-				a.scrollToEnd()
 			} else {
 				transcript.HoldPlace()
 			}
 		})
 		transcript.Key("transcript").Style(style.Grow(1),
 			style.Padding(func() style.Edges {
-				return style.Edges{Top: Space16 + listInset, Right: transcriptPad, Bottom: Space16 + a.composerOverlayHeight.Get(), Left: transcriptPad}
+				pad := style.Edges{Top: Space16, Right: transcriptPad, Bottom: Space16, Left: transcriptPad}
+				if !opaque && a.hasSel.Get() {
+					pad.Bottom += a.composerOverlayHeight.Get()
+				}
+				return pad
 			}), style.Gap(0), style.Justify(style.Start))
 		transcript.TrackScroll(a.transcriptScroll)
-		// A wheel or a finger takes the transcript where its reader wants it:
-		// a glide asked for a moment before is not theirs to finish.
-
 		// A glide is done when the scroll stops where it sent it. The scroll
 		// stops painting once it is still, so its own signal is what says so.
 		ui.Watch(func() bool { return a.transcriptScroll.Scrolling() }, func(moving, was bool) {
@@ -2226,28 +2188,25 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 			transcript.HoldPlace()
 			transcript.ScrollTo(a.pendingScroll, style.Start)
 		}
-		if trackTurn {
-			transcript.Draw(func(_ *ui.Painter, r ui.Rect) {
-				readingTop, rowAtTop = r.Y+Space16+listInset+1, 0
-				targetFound = false
-			}).DrawOver(func(_ *ui.Painter, viewport ui.Rect) {
-				evs, _ := a.transcriptRows()
-				targetRow := turnRow(a.turnJump.id, evs)
-				if a.turnGlide.active && targetRow >= 0 {
-					a.advanceTurnGlide(targetRow, viewport, targetY, targetFound, Space16+listInset)
+		transcript.Draw(func(_ *ui.Painter, r ui.Rect) {
+			readingTop, rowAtTop = r.Y+Space16+1, 0
+			targetFound = false
+		}).DrawOver(func(_ *ui.Painter, viewport ui.Rect) {
+			targetRow := turnRow(a.turnJump.id, a.transcript.Peek())
+			if a.turnGlide.active && targetRow >= 0 {
+				a.advanceTurnGlide(targetRow, viewport, targetY, targetFound, Space16)
+			}
+			if rowAtTop != a.turnAtTop {
+				a.turnAtTop = rowAtTop
+				if a.turnTop != nil {
+					a.turnTop.Set(rowAtTop)
 				}
-				if rowAtTop != a.turnAtTop {
-					a.turnAtTop = rowAtTop
-					if a.turnTop != nil {
-						a.turnTop.Set(rowAtTop)
-					}
-				}
-				if jump := &a.turnJump; jump.id != "" && !jump.ready && !a.turnGlide.active {
-					jump.first, jump.last = a.list.Visible()
-					jump.ready = true
-				}
-			})
-		}
+			}
+			if jump := &a.turnJump; jump.id != "" && !jump.ready && !a.turnGlide.active {
+				jump.first, jump.last = a.list.Visible()
+				jump.ready = true
+			}
+		})
 		if a.bodyFocus.Peek() || a.bodyFocused.Peek() {
 			transcript.Focusable().Label(S("transcript.body"))
 			if a.bodyFocus.Peek() {
@@ -2273,14 +2232,11 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 		})
 		ui.Watch(func() [2]float32 {
 			return [2]float32{a.transcriptScroll.Y(), a.transcriptScroll.MaxY()}
-		}, func(n, o [2]float32) {
-			// Rows measured under a reader move the offset by a few points
-			// without moving what they read. That is not a scroll.
-			if !a.following.Peek() && o[1] != n[1] && n[0] > o[0] && n[0]-o[0] <= 8 {
-				a.transcriptScroll.ScrollTo(0, o[0])
-			}
+		}, func(n, _ [2]float32) {
 			a.settleReadingRow()
-			a.syncTranscriptFollowState()
+			if n[1] > 0 && a.readingTarget < 0 && !a.turnGlide.active {
+				a.following.Set(n[1]-n[0] <= FollowSlack)
+			}
 			a.maybeLoadOlderTranscript()
 		})
 	})
@@ -2353,82 +2309,6 @@ func turnRow(id string, evs []core.Event) int {
 		}
 	}
 	return -1
-}
-
-// scrollToEnd asks the scroll state for the end: the state's own end, which
-// includes the inset, unlike the list's ScrollToEnd.
-// scrollToEnd asks the scroll state for its end. The state's end includes
-// the composer's inset, which is what the list's own FollowEnd gets wrong:
-// it counts that inset as the end, so a view inside it never stops
-// following.
-func (a *App) scrollToEnd() {
-	a.transcriptScroll.ScrollTo(0, math.MaxFloat32)
-}
-
-func (a *App) syncTranscriptFollowState() {
-	if a.list == nil {
-		return
-	}
-	maxY, y := a.transcriptScroll.MaxY(), a.transcriptScroll.Y()
-	if maxY <= Space32 {
-		// Nothing to scroll: there is no position to keep or to return to.
-		return
-	}
-	// AtEnd is the list's own answer, and it knows its inset.
-	atEnd := a.list.AtEnd()
-	// The person scrolled up: Y moved up since the last frame. Our own
-	// scrolls only ever move it down, so they are not mistaken for it.
-	// A programmatic scroll moves Y up as well: restoring a reading place,
-	// or gliding to a turn the picker chose. Neither is the person
-	// scrolling, and pinning the place here would cancel the glide that
-	// asked for it.
-	// A wheel or a finger takes the scroll over, which stops the animation
-	// this app asked for: a glide still on its way reports that it is moving,
-	// and one that is not has been taken.
-	if a.turnGlide.active && !a.transcriptScroll.Scrolling() && y < a.followPrevY-0.5 {
-		a.turnJump, a.turnGlide = turnJumpState{}, turnGlide{}
-	}
-	gliding := a.turnGlide.active || a.transcriptScroll.Scrolling()
-	// The wheel says the reading left the end before the measurements catch
-	// up with it: past the slack it is no longer at the end, whatever the
-	// list's own answer is once the rows above have been measured. The wheel
-	// is the only signal used: the view's own drop is not, because a scroll
-	// the app asked for - to the end, or to a row a reading place was
-	// restored at - moves it up too, and that is not the person leaving.
-	leftEnd := a.scrollUp > FollowSlack
-	movedUp := a.readingTarget < 0 && !gliding && leftEnd
-	a.followPrevY = y
-	switch {
-	case movedUp:
-		// The reading is the person's own now: the turn the picker jumped to
-		// is no longer where they are, so it stops being the answer.
-		a.turnJump = turnJumpState{}
-		if a.following.Get() {
-			a.following.Set(false)
-		}
-		// A scroll to the end may still be pending from the frame before
-		// the wheel: pin where the person is, which clears it, and hold
-		// the list's place against a row that arrives.
-		a.transcriptScroll.ScrollTo(0, y)
-		a.holdPlace()
-	case atEnd:
-		// Back at the end: the wheel's travel up is spent, so the next one
-		// starts from here.
-		a.scrollUp = 0
-		if !a.following.Get() {
-			a.following.Set(true)
-		}
-		if maxY-y > 0 {
-			// Within the slack counts as the end: show it, so the last few
-			// points of inset do not leave the view short of its end.
-			a.scrollToEnd()
-		}
-	case a.following.Get():
-		// Following, and the end moved (rows arrived, the inset grew): the
-		// scroll asked for before it moved is clamped to the old end, so
-		// ask again with the one there is now.
-		a.scrollToEnd()
-	}
 }
 
 func (a *App) maybeLoadOlderTranscript() {

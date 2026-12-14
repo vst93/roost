@@ -74,7 +74,7 @@ var (
 func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused bool) {
 	for i := range rows {
 		row := rows[i]
-		selected := max(row.selected, 0)
+		selected := row.selected
 		// Create the stack first, then build SegmentedBase inside it. MyGo attaches
 		// elements to the current parent at construction time; this keeps the glass
 		// track and the crisp-label overlay in one stacking context.
@@ -83,7 +83,7 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 		var track ui.Element
 
 		sig := ui.NewSignal(selected)
-		position := ui.NewAnimated(float32(selected), lensSlide)
+		position := ui.NewAnimated(float32(max(selected, 0)), lensSlide)
 		glass := ui.NewAnimated(0, lensLand)
 		phase := ui.NewSignal(lensRest)
 
@@ -98,13 +98,28 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 			// The selected value is canonical for clicks and arrows. The watch
 			// retargets the lens from wherever it is, never starting a second
 			// flight, and hands the choice to the app.
+			land := func(v int) {
+				if v < 0 || ui.Current().Preferences().ReduceMotion {
+					position.Jump(float32(max(v, 0)))
+					glass.Jump(0)
+					phase.Set(lensRest)
+					return
+				}
+				position.Set(float32(v))
+				glass.Jump(1)
+				if position.Settled() {
+					phase.Set(lensLanding)
+					glass.Set(0)
+				} else {
+					phase.Set(lensTravel)
+				}
+			}
 			ui.Watch(func() int { return sig.Get() }, func(v, _ int) {
 				if v == selected {
 					return
 				}
-				phase.Set(lensTravel)
-				position.Animate(float32(v), lensSlide)
-				glass.Set(1)
+				selected = v
+				land(v)
 				onPick(i, v)
 			})
 			// When the lens arrives it contracts and hands the highlight back.
@@ -124,6 +139,8 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 			ui.Effect(func() {
 				position.Get()
 				glass.Get()
+				phase.Get()
+				sig.Get()
 				if track.Valid() {
 					track.Repaint()
 				}
@@ -162,7 +179,8 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 							}
 							drag.active = false
 							picked := int(math.Round(float64(position.Peek())))
-							if ev.Kind == ui.PointerCancel {
+							if ev.Kind == ui.PointerCancel || picked == sig.Peek() {
+								land(sig.Peek())
 								return
 							}
 							drag.segment = -1
@@ -170,7 +188,7 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 						}
 					})
 					seg.Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.NoShrink(true), s.MinHeight(a.actionSize()),
-						s.Radius(RadiusPill), s.Padding(0, Space4), s.Background(s.Transparent))
+						s.Justify(s.Center), s.Align(s.Center), s.Radius(RadiusPill), s.Padding(0, Space4), s.Background(s.Transparent))
 					if !chosen {
 						seg.Style(s.Hover(s.Background(a.pal.Hover.Alpha(.58))))
 					}
@@ -184,30 +202,25 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 					if option.tooltip != "" {
 						seg.Tooltip(option.tooltip)
 					}
-					ink := a.pal.Text2
-					if chosen {
-						ink = a.pal.Text
-					}
+					ink := s.Of(s.TextColor(a.pal.Text2), s.When(func() bool { return sig.Get() == j }, s.TextColor(a.pal.Text)), s.GroupHover(s.TextColor(a.pal.Text)))
 					seg.Children(func() {
 						if option.glyph != "" {
-							ui.Icon(icon(option.glyph)).Style(s.Width(Space16), s.Height(Space16), s.TextColor(ink), s.GroupHover(s.TextColor(a.pal.Text)))
+							ui.Icon(icon(option.glyph)).Style(s.Width(Space16), s.Height(Space16), ink)
 							return
 						}
-						st := []s.Attr{s.FontSize(FontLabel), s.TextColor(ink), s.MaxLines(1), s.GroupHover(s.TextColor(a.pal.Text))}
-						if chosen {
-							st = append(st, s.FontWeight(s.Bold))
-						}
-						ui.Text(option.label).Style(st...)
+						ui.Text(option.label).Style(s.FontSize(FontLabel), ink, s.MaxLines(1))
 					})
 				}
 			})
 
-			track.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			track.Draw(func(p *ui.Painter, r ui.Rect) {
+				if phase.Peek() == lensRest && sig.Peek() >= 0 {
+					a.paintLensHighlight(p, r, float32(sig.Peek()), len(row.options))
+				}
+			}).DrawOver(func(p *ui.Painter, r ui.Rect) {
 				pos, g := position.Peek(), glass.Peek()
 				if phase.Peek() != lensRest || g > .01 {
 					a.paintLensGlass(p, r, pos, len(row.options), max(g, .01))
-				} else {
-					a.paintLensHighlight(p, r, float32(selected), len(row.options))
 				}
 			})
 			// The overlay redraws labels after the Clear shader samples them.

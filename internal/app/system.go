@@ -199,7 +199,7 @@ func (a *App) shortcutEscape() {
 	case a.originalTerminalVisible() && a.terminalOnly() && !wide():
 		a.showSessionList()
 	case a.termOpen.Get() && !a.terminalOnly():
-		a.closeTerminal()
+		a.returnToChat()
 	case a.searching.Get():
 		a.closeFind()
 	}

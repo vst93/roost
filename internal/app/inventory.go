@@ -102,7 +102,7 @@ func (a *App) paneSelector() {
 		if v == 1 && !showing {
 			a.openTerminal()
 		} else if v == 0 && showing {
-			a.closeTerminal()
+			a.returnToChat()
 		}
 	}, S("tab.chat"), S("tab.terminal")).Style(style.MaxWidth(paneSelectorMaxWidth), style.NoShrink(true))
 }

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -67,6 +68,10 @@ type cachedTranscript struct {
 	closed   int
 	lines    int
 	digest   []byte
+	// An append can extend the active Pi branch or switch to a different one.
+	piLeaf   string
+	piLinked bool
+	piIDs    map[string]int
 }
 
 // New builds the connection.
@@ -530,11 +535,7 @@ func (a *Adapter) events(ctx context.Context, id string) (cachedTranscript, erro
 	a.mu.Unlock()
 
 	transcript := cachedTranscript{file: st}
-	if a.cfg.Kind == Pi {
-		transcript.events, err = piTranscriptContext(ctx, id)
-	} else {
-		err = a.readFile(ctx, id, cached, &transcript)
-	}
+	err = a.readFile(ctx, id, cached, &transcript)
 	if err != nil {
 		return cachedTranscript{}, err
 	}
@@ -590,16 +591,34 @@ func (a *Adapter) readFile(ctx context.Context, id string, cached cachedTranscri
 	}
 	sc := bufio.NewScanner(io.TeeReader(io.LimitReader(f, st.Size()-offset), digest))
 	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	for sc.Scan() {
-		if err := ctx.Err(); err != nil {
-			return err
+	if a.cfg.Kind == Pi {
+		if offset > 0 {
+			transcript.piLeaf, transcript.piLinked = cached.piLeaf, cached.piLinked
+			transcript.piIDs = maps.Clone(cached.piIDs)
 		}
-		line := sc.Bytes()
-		if len(bytes.TrimSpace(line)) == 0 {
-			continue
+		var ok bool
+		events, ok = transcript.readPi(ctx, sc, events)
+		if !ok {
+			// A new branch can reach any prior entry, including one that was
+			// not on the old active path. Rebuild the ancestry from the root.
+			*transcript = cachedTranscript{}
+			return a.readFile(ctx, id, cachedTranscript{}, transcript)
 		}
-		transcript.lines++
-		events = append(events, a.mapLine(line, transcript.lines)...)
+	} else {
+		for sc.Scan() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			line := sc.Bytes()
+			if len(bytes.TrimSpace(line)) == 0 {
+				continue
+			}
+			transcript.lines++
+			events = append(events, a.mapLine(line, transcript.lines)...)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := sc.Err(); err != nil {
 		return fmt.Errorf("read %s: %w", filepath.Base(id), err)
@@ -864,12 +883,12 @@ func piTranscript(path string) ([]core.Event, error) {
 }
 
 func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
+	var t cachedTranscript
+	err := New(Config{Kind: Pi}).readFile(ctx, path, cachedTranscript{}, &t)
+	return t.events, err
+}
 
+func (t *cachedTranscript) readPi(ctx context.Context, sc *bufio.Scanner, out []core.Event) ([]core.Event, bool) {
 	// Pi sessions are an append-only tree, not a linear transcript. A file can
 	// contain messages from several /tree branches; the active conversation is
 	// the ancestry of the last entry. Flattening every row made an old branch
@@ -880,15 +899,15 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 		row        map[string]any
 	}
 	var entries []piEntry
-	byID := make(map[string]int)
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	n := 0
+	appending := t.piIDs != nil
+	if !appending {
+		t.piIDs = make(map[string]int)
+	}
 	for sc.Scan() {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		if ctx.Err() != nil {
+			return nil, true
 		}
-		n++
+		t.lines++
 		line := sc.Bytes()
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
@@ -900,31 +919,26 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 		id, _ := row["id"].(string)
 		if id == "" {
 			// Legacy Pi files were linear and did not have entry IDs.
-			id = fmt.Sprintf("l%d", n)
+			id = fmt.Sprintf("l%d", t.lines)
 		}
 		parent, _ := row["parentId"].(string)
-		byID[id] = len(entries)
-		entries = append(entries, piEntry{id: id, parent: parent, line: n, row: row})
-	}
-	if err := sc.Err(); err != nil {
-		return nil, err
-	}
-	if len(entries) == 0 {
-		return nil, nil
+		if appending {
+			_, duplicate := t.piIDs[id]
+			if duplicate || t.piLinked && parent != t.piLeaf || !t.piLinked && parent != "" {
+				return nil, false
+			}
+		}
+		t.piLinked = t.piLinked || parent != ""
+		t.piLeaf = id
+		t.piIDs[id] = len(entries)
+		entries = append(entries, piEntry{id: id, parent: parent, line: t.lines, row: row})
 	}
 
 	// A v1/legacy file has no links, so retain its original order. For a tree,
 	// walk from the latest entry and reverse the ancestry into root-to-leaf
 	// order. The last entry is Pi's current leaf after a branch switch.
 	active := entries
-	linked := false
-	for _, entry := range entries {
-		if entry.parent != "" {
-			linked = true
-			break
-		}
-	}
-	if linked {
+	if t.piLinked && !appending {
 		var chain []piEntry
 		seen := make(map[string]bool)
 		for i := len(entries) - 1; i >= 0; {
@@ -937,7 +951,7 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 			if entry.parent == "" {
 				break
 			}
-			parent, ok := byID[entry.parent]
+			parent, ok := t.piIDs[entry.parent]
 			if !ok {
 				// A truncated file still has useful history. Keep the known
 				// ancestry rather than silently reintroducing unrelated branches.
@@ -949,7 +963,6 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 		active = chain
 	}
 
-	var out []core.Event
 	for _, entry := range active {
 		if entry.row["type"] != "message" {
 			continue
@@ -964,7 +977,7 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 		}
 		out = append(out, piBlocks(msg, fmt.Sprintf("l%d", entry.line), at)...)
 	}
-	return adapter.FoldToolResults(out), nil
+	return out, true
 }
 
 func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {

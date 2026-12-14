@@ -322,7 +322,7 @@ func (a *App) sidebarControls() {
 		})
 		ui.Spacer()
 		a.sourceScope()
-		trigger := bareIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel.Peek())
+		trigger := bareIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
 		// The panel is sized to the room under this control, and that place
 		// is known when the trigger paints, not when it is made.
 		trigger.Draw(func(_ *ui.Painter, r ui.Rect) {

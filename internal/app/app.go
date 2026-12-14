@@ -338,11 +338,7 @@ type App struct {
 	stop            context.CancelFunc
 	theme           *ui.Theme
 	rev             *ui.Signal[uint64]
-	// sidebarRowRects is where each sidebar row was last painted. It lives
-	// here because a row's content outlives the page that made it: the list
-	// keeps a row when its item is unchanged, and a row that has not moved is
-	// not painted again.
-	sidebarRowRects map[core.SessionKey]ui.Rect
+	sidebarRows     map[core.SessionKey]ui.Element
 	// sidebarIndicator is the selection fill's own motion. It lives here for
 	// the same reason: a choice of row rebuilds the page, and the fill has to
 	// know where it was to slide from there.
@@ -352,18 +348,10 @@ type App struct {
 	turnTop *ui.Signal[int]
 	// filterTrigger is where the filter button last painted: the panel it
 	// opens is as tall as the room under it.
-	filterTrigger  ui.Rect
-	pendingScroll  int
-	proseWidthMemo *ui.Memo[float32]
-	readingTarget  int
-	followPrevY    float32
-	// scrollUp is how far the wheel has taken the transcript up since it
-	// last rested at the end. A wheel that goes up is the person leaving
-	// the end, and the list's own end cannot say so: the rows above are
-	// measured as they come into view, and the content is shorter once
-	// they are, so the view sits at its end again without having moved
-	// the reading.
-	scrollUp                   float32
+	filterTrigger              ui.Rect
+	pendingScroll              int
+	proseWidthMemo             *ui.Memo[float32]
+	readingTarget              int
 	readingTries               int
 	pendingScrollID            string
 	hasPendingScrollID         bool
@@ -803,9 +791,7 @@ func (a *App) open(k core.SessionKey) {
 	a.loading.Set(true)
 	a.loadErr.Set(nil)
 	a.restoreOnLoad = returning
-	// A conversation opens at its end, or returns to where it was read:
-	// either way the wheel's travel is not carried over from the last one.
-	a.scrollUp = 0
+	a.readingTarget, a.hasPendingScrollID = -1, false
 	if !returning {
 		// Opening a conversation shows what it says now: a saved reading
 		// place is where returning to it goes, not where it opens.
@@ -880,6 +866,7 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.loading.Set(true)
 	a.loadErr.Set(nil)
 	a.restoreOnLoad = true
+	a.readingTarget, a.hasPendingScrollID = -1, false
 	a.composerOverlayHeight.Set(0)
 	a.roomSeq = room.LatestSeq
 	a.loadRoom(k)
@@ -1016,6 +1003,12 @@ func (a *App) loadOlderTranscript() {
 }
 func (a *App) refreshTranscript() {
 	if !a.hasSel.Get() || a.terminalOnly() {
+		return
+	}
+	// A terminal can produce many history notices per second. Read its
+	// hidden chat just once when the user switches back.
+	if a.originalTerminalVisible() && a.term.key == a.selected.Peek() {
+		a.term.historyDirty = true
 		return
 	}
 	if a.loadCancel != nil || a.transcriptOlder.Get() {
@@ -1227,9 +1220,9 @@ func (a *App) applyNotice(n core.Notice) {
 			a.loadErr.Set(errors.New(n.Err))
 		}
 		if n.Session == "" && n.Err == "" {
-			if a.originalTerminalVisible() {
+			if a.originalTerminalVisible() && (a.term.native == nil || !a.term.native.live.Load()) {
 				a.readTerminal()
-			} else if s, ok := a.session(); ok && s.TerminalOnly {
+			} else if s, ok := a.session(); ok && s.TerminalOnly && !a.originalTerminalVisible() {
 				a.openTerminal()
 			}
 			a.refreshTranscript()
@@ -1730,15 +1723,6 @@ func (a *App) refresh() {
 
 // bump marks the view stale: the regions bound to rev build again before the
 // next frame. Writes to signals that a property reads repaint without it.
-// rowRects is where the sidebar rows were last painted, made on first use so
-// an App built by hand has it too.
-func (a *App) rowRects() map[core.SessionKey]ui.Rect {
-	if a.sidebarRowRects == nil {
-		a.sidebarRowRects = map[core.SessionKey]ui.Rect{}
-	}
-	return a.sidebarRowRects
-}
-
 func (a *App) bump() {
 	if a.rev != nil {
 		a.rev.Set(a.rev.Peek() + 1)
@@ -1907,7 +1891,10 @@ func (a *App) initSignals() {
 	}
 	if a.transcriptFeed == nil {
 		a.transcriptFeed = ui.NewMemoFunc(func() []transcriptItem {
-			a.rev.Get()
+			// Terminal snapshots change rev, not the hidden chat's rows.
+			if !a.termOpen.Get() {
+				a.rev.Get()
+			}
 			return a.transcriptItems()
 		}, nil)
 	}

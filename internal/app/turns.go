@@ -162,26 +162,24 @@ func (a *App) turnRail(turns []conversationTurn, inset, bottom float32) {
 	if len(turns) < 2 {
 		return
 	}
-	// Which turn is current follows where the transcript is scrolled to, and
-	// the scroll's place is a signal: the rail is remade as it moves, so the
-	// count and the lit tick say where the reading is, not where it started.
-	ui.Dynamic(func() {
+	// Retain the marker across turns and leave the rail alone between them.
+	var marker turnMarker
+	ui.DynamicOn(func() int {
 		a.transcriptScroll.Y()
+		a.turnTop.Get()
 		a.rev.Get()
-		a.turnRailBody(turns, inset, bottom)
+		return a.currentTurn(turns)
+	}, func(current int) {
+		a.turnRailBody(turns, inset, bottom, current, &marker)
 	})
 }
 
-func (a *App) turnRailBody(turns []conversationTurn, inset, bottom float32) {
+func (a *App) turnRailBody(turns []conversationTurn, inset, bottom float32, current int, marker *turnMarker) {
 	c := ui.Current()
 	_, height := windowSize(c)
-	current := a.currentTurn(turns)
 	count := min(len(turns), max(1, min(5, int((height-inset-bottom-ToolbarHeight-Space32)/turnTickHeight))))
 	ui.Column().Style(s.Position(s.Absolute), s.Right(Space12), s.Top(inset), s.Bottom(max(Space16, bottom)), s.Justify(s.Center), s.ZIndex(2)).PassThrough(true).Children(func() {
 		rail := ui.Column().Key(a.selected.Peek()).Style(s.Padding(Space4, 0), s.Align(s.Center))
-		marker := newLocal(func() turnMarker {
-			return turnMarker{}
-		})
 		marker.first = turnWindowStart(current, count, len(turns))
 		start := marker.first
 		rail.DrawOver(func(p *ui.Painter, r ui.Rect) {

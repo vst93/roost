@@ -127,7 +127,7 @@ func (a *App) askCardBody(ask core.Ask) {
 		card := ui.Column().Key(struct {
 			Key  core.AskKey
 			Form *answerForm
-		}{ask.Key(), form}).Style(s.Width(a.proseWidth()), s.Padding(Space12, Space16), s.Radius(RadiusCard), s.Gap(Space8), s.BorderWidth(1), s.BorderColor(a.pal.Stroke)).Material(a.pal.controlGlass())
+		}{ask.Key(), form}).Style(s.Width(a.proseWidth()), s.Padding(Space12, Space16), s.Radius(RadiusCard), s.Gap(Space8)).Material(a.pal.historyGlass())
 		if a.shouldRevealRequest(live) {
 			card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
 		}

@@ -35,10 +35,8 @@ type terminalScreen struct {
 	// pointer input as reports (see setMouseTracking).
 	mouseTracking bool
 	// grid is the terminal's display as last made: the keyboard button
-	// hands it the focus without the pane being made again. sheet is the
-	// surface it paints on, asked for a frame as the screen moves.
+	// hands it the focus without the pane being made again.
 	grid          ui.Element
-	sheet         ui.Element
 	live          atomic.Bool
 	typing        atomic.Bool
 	resizeRetryAt time.Time
@@ -473,7 +471,20 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		// only history that exists. A local scrollback here would be a second
 		// one, scrolled by a bar nothing else knows about.
 		Scrollback: -1,
-		OnDrop:     func([]string) bool { return true },
+		// MyGo calls this only for scrollback. Programs taking the mouse
+		// already receive wheel reports through the raw input path.
+		OnScroll: func(rows int) bool {
+			if !pointerInput || conn.paused.Load() || ctx.Err() != nil || a.term != t || a.navigationBlocked() {
+				return false
+			}
+			kind := adapter.PointerScrollDown
+			if rows < 0 {
+				kind, rows = adapter.PointerScrollUp, -rows
+			}
+			conn.enqueuePointer(adapter.PointerEvent{Kind: kind, Lines: rows})
+			return true
+		},
+		OnDrop: func([]string) bool { return true },
 		// A copy that says nothing leaves a person unsure it happened, and in
 		// the terminal the clipboard is written by a drag that looks like a
 		// selection and nothing else. Every copy says so, the selection one
@@ -584,7 +595,6 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 				screen.live.Store(false)
 				t.resizeErr = err
 				screen.resizeRetryAt = time.Now().Add(time.Second)
-				t.nextRead = time.Time{}
 				a.readTerminal()
 			})
 		})
@@ -720,47 +730,8 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 			go s.conn.retryResize()
 		}
 	}
-	if s.pal != pal {
-		s.pal = pal
-		s.view.SetTheme(terminalPaletteForInput(pal, s.typing.Load()), nil)
-	}
-	fontSize = terminalFontSize(fontSize)
-	if s.fontSize != fontSize {
-		s.fontSize = fontSize
-		s.view.SetFont(terminal.Font{Size: fontSize})
-	}
-	copyMode := terminal.CopyOnSelectNone
-	if copyOnSelect {
-		copyMode = terminal.CopyOnSelectClipboard
-	}
-	if s.copyOnSelect != copyOnSelect {
-		s.copyOnSelect = copyOnSelect
-		s.view.SetCopyOnSelect(copyMode)
-	}
-	if s.cursorStyle != cursorStyle {
-		s.cursorStyle = cursorStyle
-		if !s.typing.Load() {
-			_, seq := terminalCursorOption(cursorStyle)
-			s.view.Feed([]byte(seq))
-		}
-	}
-	cols, rows := s.view.Size()
-	if t.screen != s.last || cols != s.cols || rows != s.rows {
-		patchColumns := 0
-		if cols == s.cols && rows == s.rows {
-			patchColumns = cols
-		}
-		// A live ANSI stream owns the emulator state. The initial snapshot is
-		// still useful before the first frame arrives, but later polling must
-		// never replay text over a full-screen TUI's cursor and alternate screen.
-		if !s.live.Load() {
-			s.view.Feed(snapshotVT(s.last, t.screen, patchColumns))
-			if s.typing.Load() && t.screen != s.last {
-				s.finishInput()
-			}
-		}
-		s.last, s.cols, s.rows = t.screen, cols, rows
-	}
+	s.applyLook(pal, cursorStyle, fontSize, copyOnSelect)
+	s.noteSize(t)
 	grid := terminal.View(s.view).Key("terminal-grid").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).
 		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true)
 	if t.focusGrid {

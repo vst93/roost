@@ -40,8 +40,8 @@ type termPane struct {
 	pasteErr      error
 	keyErr        error
 	resizeErr     error
-	nextRead      time.Time
 	inputReceived bool
+	historyDirty  bool
 	cwd           string
 	err           error
 }
@@ -81,7 +81,7 @@ func (a *App) openTerminal() {
 	}
 	if a.originalTerminalVisible() && identityOf(a.term.pane) == identityOf(s) {
 		if !a.terminalOnly() {
-			a.closeTerminal()
+			a.returnToChat()
 		}
 		return
 	}
@@ -97,6 +97,15 @@ func (a *App) openTerminal() {
 	a.termOpen.Set(true)
 	a.readTerminal()
 }
+
+func (a *App) returnToChat() {
+	dirty := a.term != nil && a.term.historyDirty && a.term.key == a.selected.Peek()
+	a.closeTerminal()
+	if dirty {
+		a.refreshTranscript()
+	}
+}
+
 func (a *App) readTerminal() {
 	t := a.term
 	if t == nil || !t.original || !a.termOpen.Get() || t.loading {
@@ -152,11 +161,6 @@ func (a *App) readTerminal() {
 				t.copied, t.copyErr = false, nil
 			}
 			t.screen, t.readAt = screen, time.Now()
-			if t.native != nil && t.native.sheet.Valid() {
-				// The rows moved: the surface paints them again without the
-				// pane being made, so the grid keeps its focus.
-				t.native.sheet.Repaint()
-			}
 			if tryNative {
 				t.nativeTried = true
 				if renderErr == nil {
@@ -255,39 +259,57 @@ func (a *App) terminalView() {
 func (a *App) originalTerminalView() {
 	c := ui.Current()
 	t := a.term
-	online := a.connected(t.key)
-	s, exists := a.client.Session(t.key)
-	current := exists && identityOf(s) == identityOf(t.pane)
-	hasSnapshot := !t.readAt.IsZero()
-	ready := online && current && hasSnapshot && t.err == nil
-	conn, _ := a.client.Conn(t.key.Source)
-	keyboard := false
-	if conn != nil && conn.Caps.Has(core.CapTerminal|core.CapKeys) {
-		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
+	// A read may finish after the pane mounted. Keep the grid mounted across
+	// snapshots, but replace the loading view when its renderer arrives.
+	type paneState struct {
+		native                   *terminalScreen
+		current, keyboard, ready bool
 	}
-	keyboard = keyboard && t.native != nil
-	if keyboard && ready && !t.loading && !c.WindowHidden().Peek() && t.keyErr == nil && (t.native == nil || !t.native.live.Load()) {
-		const interval = 250 * time.Millisecond
-		now := c.Now()
-		if t.nextRead.IsZero() {
-			t.nextRead = now.Add(interval)
+	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
+		if a.term != t || t.native == nil {
+			return
+		}
+		st := a.settings.Get()
+		if !t.native.paddingMatches(st.TerminalPaddingX, st.TerminalPaddingY) {
+			t.native.Close()
+			t.native, _ = a.newTerminalScreen(t)
+		}
+	})
+	state := ui.NewMemo(func() paneState {
+		a.rev.Get()
+		s, exists := a.client.Session(t.key)
+		current := exists && identityOf(s) == identityOf(t.pane) && a.connected(t.key)
+		keyboard := false
+		if conn, ok := a.client.Conn(t.key.Source); ok && t.native != nil && conn.Caps.Has(core.CapTerminal|core.CapKeys) {
+			_, keyboard = conn.Adapter.(adapter.TerminalKeys)
+		}
+		return paneState{t.native, current, keyboard, current && !t.readAt.IsZero() && t.err == nil && t.keyErr == nil && !a.navigationBlocked()}
+	})
+	ui.Watch(func() time.Duration {
+		a.rev.Get()
+		p := state.Get()
+		if !p.keyboard || !p.ready || t.loading || c.WindowHidden().Get() || p.native.live.Load() {
+			return 0
 		}
 		if t.inputReceived {
-			if soon := now.Add(40 * time.Millisecond); t.nextRead.After(soon) {
-				t.nextRead = soon
-			}
-			t.inputReceived = false
+			return 40 * time.Millisecond
 		}
-		if !now.Before(t.nextRead) {
-			t.nextRead = now.Add(interval)
-			a.readTerminal()
+		return 250 * time.Millisecond
+	}, func(delay, _ time.Duration) {
+		if delay > 0 {
+			ui.OnCleanup(c.After(delay, func() {
+				if a.term == t && t.native != nil && !t.native.live.Load() {
+					t.inputReceived = false
+					a.readTerminal()
+				}
+			}))
 		}
-		c.After(t.nextRead.Sub(now), func() {
-			a.readTerminal()
-		})
-	}
+	})
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, Space8, paneInset, Space8), style.Gap(Space4)).Children(func() {
-		a.terminalStatus(t, online && current)
+		ui.Dynamic(func() {
+			a.rev.Get()
+			a.terminalStatus(t, state.Get().current)
+		})
 		sheet := ui.Column().Key("terminal-glass").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Radius(RadiusPanel), style.Overflow(style.Clip))
 		a.terminalGlass(sheet)
 		// The grid's size is the layout's, and the layout answers as the
@@ -298,48 +320,27 @@ func (a *App) originalTerminalView() {
 				t.native.noteSize(t)
 			}
 		})
-		if t.native != nil {
-			t.native.sheet = sheet
-		}
 		sheet.Children(func() {
-			if t.native != nil {
+			ui.DynamicOn(state.Get, func(p paneState) {
+				if p.native == nil {
+					a.terminalTextView(t)
+					return
+				}
 				st := a.settings.Get()
-				if !t.native.paddingMatches(st.TerminalPaddingX, st.TerminalPaddingY) {
-					t.native.Close()
-					t.native, _ = a.newTerminalScreen(t)
-				}
-				if t.native != nil {
-					t.nativeFocused = t.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, keyboard && ready && t.keyErr == nil && !a.navigationBlocked())
-				}
-			} else {
-				a.terminalTextView(t, hasSnapshot)
-			}
-			// The terminal's look follows what is chosen elsewhere without
-			// the pane being made again, so the grid keeps its focus: a new
-			// padding makes the screen anew, the rest is applied as it is.
+				t.nativeFocused = p.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, p.keyboard && p.ready)
+			})
 			ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
 				if a.term != t || t.native == nil {
 					return
 				}
 				st := a.settings.Get()
-				if !t.native.paddingMatches(st.TerminalPaddingX, st.TerminalPaddingY) {
-					t.native.Close()
-					t.native, _ = a.newTerminalScreen(t)
-					return
-				}
-				// The screen the shell last wrote, and the look it is drawn
-				// with: both are taken as the revision moves, without the
-				// pane being made again.
 				t.native.noteSize(t)
 				t.native.applyLook(a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect)
-				if t.native.sheet.Valid() {
-					t.native.sheet.Repaint()
-				}
 			})
 		})
-		if a.term == t && !keyboard {
-			a.terminalInputView(t, ready)
-		}
+		ui.Show(func() bool { return !state.Get().keyboard }, func() {
+			a.terminalInputView(t)
+		})
 	})
 }
 func (a *App) terminalGlass(sheet ui.Element) {
@@ -461,20 +462,24 @@ func (a *App) terminalHeaderActions() {
 		}, a.glassMenu())
 	})
 }
-func (a *App) terminalTextView(t *termPane, hasSnapshot bool) {
+func (a *App) terminalTextView(t *termPane) {
 	ui.ScrollView().Key(identityOf(t.pane)).Style(style.Grow(1), style.Width(style.Fill), style.Padding(Space12, Space16)).TrackScroll(t.scroll).Children(func() {
-		text := t.screen.Text
-		if text == "" {
-			if hasSnapshot {
-				text = S("terminal.empty")
-			} else if t.loading {
-				text = S("terminal.loading")
+		ui.Text(func() string {
+			a.rev.Get()
+			if t.screen.Text != "" {
+				return t.screen.Text
 			}
-		}
-		ui.Text(text).Style(style.Font(MonoCode), style.FontSize(FontCode), style.FixedLineHeight(18), style.TextColor(a.pal.Text)).Selectable()
+			if !t.readAt.IsZero() {
+				return S("terminal.empty")
+			}
+			if t.loading {
+				return S("terminal.loading")
+			}
+			return ""
+		}).Style(style.Font(MonoCode), style.FontSize(FontCode), style.FixedLineHeight(18), style.TextColor(a.pal.Text)).Selectable()
 	})
 }
-func (a *App) terminalInputView(t *termPane, ready bool) {
+func (a *App) terminalInputView(t *termPane) {
 	conn, ok := a.client.Conn(t.key.Source)
 	if !ok || !conn.Caps.Has(core.CapTerminal|core.CapKeys) {
 		return
@@ -483,15 +488,21 @@ func (a *App) terminalInputView(t *termPane, ready bool) {
 		return
 	}
 	draft := t.input
-	if draft.err != nil {
-		ui.Text(draft.err.Error()).Style(style.Padding(0, Space16), style.FontSize(12), style.TextColor(a.pal.Blocked)).Selectable()
-	}
+	ui.Dynamic(func() {
+		a.rev.Get()
+		if draft.err != nil {
+			ui.Text(draft.err.Error()).Style(style.Padding(0, Space16), style.FontSize(12), style.TextColor(a.pal.Blocked)).Selectable()
+		}
+	})
 	ui.Row().Style(style.Padding(0, Space12, Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 		in := a.textInput(draft.text)
 		in.Placeholder(S("terminal.input"))
 		in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.MinHeight(a.actionSize()))
-		in.Label(S("terminal.input")).Disabled(draft.sending)
-		b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill)).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(func() bool { return draft.sending || strings.TrimSpace(draft.text.Get()) == "" })
+		in.Label(S("terminal.input")).Disabled(func() bool { a.rev.Get(); return draft.sending })
+		b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill)).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(func() bool {
+			a.rev.Get()
+			return draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text.Get()) == ""
+		})
 		b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
 		b.Children(func() {
 			ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.OnAccent))
