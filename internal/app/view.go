@@ -1960,7 +1960,9 @@ func (a *App) headerPaneSelector() {
 	}
 	if a.terminalOnly() {
 		label := S("tab.terminal")
-		ui.Box().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Label(label).Tooltip(label).Children(func() {
+		// The one-choice state is the same height as the action cluster beside
+		// it, and square: a status mark, not a smaller button.
+		ui.Box().Style(style.Width(a.headerSurfaceHeight()), style.Height(a.headerSurfaceHeight()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Label(label).Tooltip(label).Children(func() {
 			ui.Icon(icon("terminal")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
 		})
 		return

@@ -113,7 +113,7 @@ func (a *App) paneSelector() {
 	// a fixed share of the window keeps it in the same place when the
 	// actions beside it change between Chat and Terminal.
 	w, _ := windowSize(ui.Current())
-	width := min(a.actionSize()*4+Space32+Space16, max(a.actionSize()*2+Space8, w*0.15))
+	width := min(a.actionSize()*3+Space24, max(a.actionSize()*2+Space8, w*0.12))
 	track := a.glassSegmentTrack(parts.Group, selected, 2).Style(style.Width(width), style.NoShrink(true)).Label(S("tab.chat") + " / " + S("tab.terminal"))
 	track.Children(func() {
 		for i, glyph := range []string{"chat", "terminal"} {
@@ -122,7 +122,7 @@ func (a *App) paneSelector() {
 				label = S("tab.terminal")
 			}
 			seg := parts.Segment().Label(label).Tooltip(label).Group()
-			seg.Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.NoShrink(true), style.MinHeight(a.actionSize()), style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill), style.Background(style.Transparent))
+			seg.Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.NoShrink(true), style.MinHeight(a.actionSize()), style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill), style.Background(style.Transparent), style.When(func() bool { return selected.Get() != i }, style.Hover(style.Background(a.pal.Hover.Alpha(.58)))))
 			seg.FocusRing(true)
 			seg.Children(func() {
 				ui.Icon(icon(glyph)).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2), style.GroupHover(style.TextColor(a.pal.Text)))
