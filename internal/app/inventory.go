@@ -109,7 +109,10 @@ func (a *App) paneSelector() {
 	// header, and a clipped label names nothing. The label still carries the
 	// word for assistive technology and the tooltip.
 	parts := ui.SegmentedBase(selected)
-	track := a.glassSegmentTrack(parts.Group, selected, 2).Style(style.Width(a.actionSize()*2+Space8), style.NoShrink(true)).Label(S("tab.chat") + " / " + S("tab.terminal"))
+	// The Chat/Terminal switch is a primary control, so it is given room:
+	// it grows into the space left by the actions and caps at a width that
+	// keeps both choices clearly apart.
+	track := a.glassSegmentTrack(parts.Group, selected, 2).Style(style.Grow(1), style.MaxWidth(a.actionSize()*2+Space24), style.MinWidth(a.actionSize()*2+Space8)).Label(S("tab.chat") + " / " + S("tab.terminal"))
 	track.Children(func() {
 		for i, glyph := range []string{"chat", "terminal"} {
 			label := S("tab.chat")
