@@ -931,7 +931,7 @@ func (a *App) glassSegmentTrack(track ui.Element, selected *ui.Signal[int], coun
 	})
 	track.Draw(func(p *ui.Painter, r ui.Rect) {
 		box, radius := lensBox(r, position.Peek(), count, 0)
-		p.Fill(box, a.pal.Selected.Alpha(.82), radius)
+		p.FillRadii(box, [4]float32{radius, radius, radius, radius}, a.pal.Selected.Alpha(.82))
 	})
 	return track
 }
@@ -1047,12 +1047,10 @@ func (a *App) conversationBody(bar ui.TitleBar) {
 		a.chatArea(listInset)
 	})
 	if listInset > 0 {
-		// The bar's whole height is an opaque band: rows that scroll up under
-		// it are hidden, not sliced by its edges.
-		top := a.headerTop(bar)
-		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(top+ToolbarHeight), style.ZIndex(1), style.Background(a.pal.conversationCanvas())).IgnoreInput(true)
-		// Under the bar the rows fade into the canvas.
-		ui.Box().Style(style.Position(style.Absolute), style.Top(top+ToolbarHeight), style.Left(0), style.Right(0), style.Height(max(0, listInset-top-ToolbarHeight)), style.ZIndex(1), ui.GradientFill(ui.LinearGradient{From: a.pal.conversationCanvas().Alpha(.32), To: a.pal.conversationCanvas().Alpha(0), Angle: 180})).IgnoreInput(true)
+		// Between the header's two glass clusters the rows scroll under
+		// nothing: this is the pane's own fade at the window's top, not a
+		// bar across the pane.
+		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(listInset), style.ZIndex(1), ui.GradientFill(ui.LinearGradient{From: a.pal.conversationCanvas().Alpha(.32), To: a.pal.conversationCanvas().Alpha(0), Angle: 180})).IgnoreInput(true)
 	}
 	ui.Show(func() bool { return a.searching.Get() }, func() {
 		a.searchOverlay(bar)
@@ -1788,9 +1786,6 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 	s, ok := a.session()
 	surfaceHeight := a.headerSurfaceHeight()
 	ui.Row().Style(style.Position(style.Absolute), style.Left(Space8), style.Right(Space8), style.Top(a.headerTop(bar)), style.Height(ToolbarHeight), style.Gap(Space4), style.Align(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
-		// One bar of glass under the title and the actions: the transcript
-		// scrolls under the whole width, not just under the two clusters.
-		ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Height(ToolbarHeight), style.Radius(RadiusPanel), style.ZIndex(-1)).Material(a.pal.barSurface())
 		ui.Row().Style(style.Height(surfaceHeight), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Radius(RadiusPanel)).DragWindow().Material(a.pal.barSurface()).Children(func() {
 			if !wide() {
 				bareIconSquare("chevron-left", S("header.back"), a.actionSize()).OnClick(func() {

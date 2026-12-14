@@ -34,6 +34,8 @@ func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
 	if err := tt.Click(S("settings.themeLight")); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second)
+	tt.Frame()
 	// The theme switch rebuilds the page, so the panel closes with it. Open
 	// it again to pick the language.
 	settings, ok = tt.AccessByRole(ui.RoleButton, S("header.settings"))
@@ -47,6 +49,8 @@ func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
 	if err := tt.Click("中文"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second)
+	tt.Frame()
 	if s := a.settings.Get(); s.Theme != "light" || s.Lang != "zh-Hans" {
 		t.Fatalf("quick choices did not persist: theme %q, language %q", s.Theme, s.Lang)
 	}
@@ -87,6 +91,8 @@ func TestQuickSettingsKeyboardCanChooseAndDismiss(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyRight)
+	tt.Advance(time.Second)
+	tt.Frame()
 	if a.settings.Get().Theme != "light" {
 		t.Fatal("keyboard selection did not persist the theme")
 	}

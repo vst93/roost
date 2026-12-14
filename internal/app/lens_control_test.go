@@ -95,6 +95,8 @@ func TestAPickLandsOnItsOption(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: second.Bounds.X + second.Bounds.W/2, Y: second.Bounds.Y + second.Bounds.H/2})
 	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
 	if len(picked) == 0 {
 		t.Fatal("the pick was never reported")
 	}
@@ -143,6 +145,8 @@ func TestDraggingAcrossTheTrackPicksTheOptionUnderThePointer(t *testing.T) {
 	tt.MoveTo(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
 	tt.Frame()
 	tt.Release(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
+	tt.Frame()
+	tt.Advance(time.Second)
 	tt.Frame()
 	if d := statsDiff(tt.Stats(), before); d.Made != 0 || d.Shaped != 0 {
 		t.Errorf("dragging the lens made %d nodes and shaped %d runs, want neither: the fill moves as it paints", d.Made, d.Shaped)

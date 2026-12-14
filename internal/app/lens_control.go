@@ -99,20 +99,23 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 			// retargets the lens from wherever it is, never starting a second
 			// flight, and hands the choice to the app.
 			land := func(v int) {
-				if v < 0 || ui.Current().Preferences().ReduceMotion {
-					position.Jump(float32(max(v, 0)))
+				if v < 0 {
+					return
+				}
+				if ui.Current().Preferences().ReduceMotion {
+					position.Jump(float32(v))
 					glass.Jump(0)
 					phase.Set(lensRest)
 					return
 				}
 				position.Set(float32(v))
-				glass.Jump(1)
-				if position.Settled() {
-					phase.Set(lensLanding)
-					glass.Set(0)
-				} else {
-					phase.Set(lensTravel)
-				}
+				// Rise into the lens as the travel starts, then sink when it
+				// lands: the glass is the transition, not a permanent capsule.
+				glass.Set(1)
+				// The landing is the settled-position watch below: checking
+				// Settled here would read the value before the animation
+				// starts and skip the travel.
+				phase.Set(lensTravel)
 			}
 			ui.Watch(func() int { return sig.Get() }, func(v, _ int) {
 				if v == selected {
@@ -202,7 +205,9 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 					if option.tooltip != "" {
 						seg.Tooltip(option.tooltip)
 					}
-					ink := s.Of(s.TextColor(a.pal.Text2), s.When(func() bool { return sig.Get() == j }, s.TextColor(a.pal.Text)), s.GroupHover(s.TextColor(a.pal.Text)))
+					resting := func() bool { return phase.Get() == lensRest && glass.Get() <= .01 }
+					chosenResting := func() bool { return sig.Get() == j && resting() }
+					ink := s.Of(s.TextColor(a.pal.Text2), s.When(chosenResting, s.TextColor(a.pal.Text)), s.GroupHover(s.TextColor(a.pal.Text)))
 					seg.Children(func() {
 						if option.glyph != "" {
 							ui.Icon(icon(option.glyph)).Style(s.Width(Space16), s.Height(Space16), ink)
