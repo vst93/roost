@@ -234,9 +234,9 @@ const (
 	// without turning metadata into a second paragraph.
 	SidebarWidth float32 = 320
 	// ToolbarHeight is the window toolbar's height.
-	ToolbarHeight float32 = 52
+	ToolbarHeight float32 = 46
 	// RowHeight fits the title and one line of metadata above the touch floor.
-	RowHeight float32 = 52
+	RowHeight float32 = 48
 	// SectionHeaderHeight is a group heading's block. It is deliberately
 	// shorter than a row: a heading is a label for the rows below it, not an
 	// entry beside them, and a block the height of a row made the two read as

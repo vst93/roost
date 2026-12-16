@@ -274,7 +274,7 @@ func TestFocusRingShowsInBothThemes(t *testing.T) {
 			var buttons []r17Step
 			for _, st := range seq {
 				b := st.Rect
-				if b.X < a.sidebarWidth || b.Y >= 60 || b.W != 34 || b.H != 34 {
+				if b.X < a.sidebarWidth || b.Y >= 60 || b.W != headerActionSize || b.H != headerActionSize {
 					continue
 				}
 				buttons = append(buttons, st)

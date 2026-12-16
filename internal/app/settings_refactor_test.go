@@ -149,3 +149,110 @@ func TestWrappedFacetKeepsOneSelection(t *testing.T) {
 		t.Fatalf("status filter = %d, want unread", a.sidebarNav.filter)
 	}
 }
+
+// Local sources still use the seven-kind select; picking a kind updates the
+// visible trigger and the form.
+func TestLocalKindSelectUpdatesItsLabel(t *testing.T) {
+	a := settingsSourcesApp(t, settingsLocal)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("local.advanced")); err != nil {
+		t.Fatalf("open local manual source: %v", err)
+	}
+	tt.Frame()
+	kind, ok := tt.AccessByRole(ui.RolePopUpButton, S("settings.kind"))
+	if !ok {
+		t.Fatalf("local source has no kind selector: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: kind.Bounds.X + kind.Bounds.W/2, Y: kind.Bounds.Y + kind.Bounds.H/2})
+	tt.Frame()
+	item, ok := tt.AccessNamed("herdr")
+	if !ok {
+		t.Fatalf("kind options did not show: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: item.Bounds.X + item.Bounds.W/2, Y: item.Bounds.Y + item.Bounds.H/2})
+	tt.Frame()
+	if a.form.kind.Get() != 1 || a.form.editing.Kind != core.KindHerdrTUI {
+		t.Fatalf("kind = %d/%v, want herdr", a.form.kind.Get(), a.form.editing.Kind)
+	}
+	if !tt.HasText("herdr") {
+		t.Fatalf("the selected kind did not update the trigger: %v", tt.Texts())
+	}
+}
+
+// The Hermes status facet has five options and keeps them on one row; the
+// History grouping facet keeps its three on one row.
+func TestFilterFacetsFitOneRow(t *testing.T) {
+	if f := sidebarSurfaceFor(inventoryHermes, &sidebarState{}).sections[0].facet; f == nil || f.perRow != 5 {
+		t.Fatalf("Hermes status facet perRow = %+v, want 5", f)
+	}
+	if f := sidebarSurfaceFor(inventoryHistory, &sidebarState{}).group; f == nil || f.perRow != 3 {
+		t.Fatalf("History grouping facet perRow = %+v, want 3", f)
+	}
+	a := searchScopeTestApp(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	trigger, ok := tt.AccessByRole(ui.RoleButton, S("sidebar.filtersLabel"))
+	if !ok {
+		t.Fatal("filter button missing")
+	}
+	tt.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
+	tt.Frame()
+	tt.Frame()
+	needs, ok := tt.AccessByRole(ui.RoleRadio, S("bucket.needsYou"))
+	if !ok {
+		t.Fatalf("status option missing: %v", tt.Texts())
+	}
+	base := needs.Bounds.Y + needs.Bounds.H/2
+	sameRow := 0
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleRadio && n.Bounds.W > 0 && abs32(n.Bounds.Y+n.Bounds.H/2-base) <= 1 {
+			sameRow++
+		}
+	}
+	if sameRow < 5 {
+		t.Fatalf("status options are split across rows: only %d share the Needs you row", sameRow)
+	}
+}
+
+// The sidebar header is two compact rows: brand, tabs, search and settings on
+// the first; title, actions and filter on the second.
+func TestSidebarHeaderIsTwoCompactRows(t *testing.T) {
+	a := focusTestApp(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	brand, ok := tt.Find("roost")
+	if !ok {
+		t.Fatal("brand missing")
+	}
+	search, ok := tt.Find(S("header.search"))
+	if !ok {
+		t.Fatal("search missing")
+	}
+	settings, ok := tt.Find(S("header.settings"))
+	if !ok {
+		t.Fatal("settings missing")
+	}
+	cy := func(r ui.Rect) float32 { return r.Y + r.H/2 }
+	if abs32(cy(brand)-cy(search)) > 1 || abs32(cy(brand)-cy(settings)) > 1 {
+		t.Fatalf("brand/search/settings are not on one row: brand=%+v search=%+v settings=%+v", brand, search, settings)
+	}
+	title, ok := tt.Find(a.inventoryTitle())
+	if !ok {
+		t.Fatal("inventory title missing")
+	}
+	filter, ok := tt.Find(S("sidebar.filtersLabel"))
+	if !ok {
+		t.Fatal("filter missing")
+	}
+	if abs32(cy(title)-cy(filter)) > 1 {
+		t.Fatalf("title and filter are not on one row: title=%+v filter=%+v", title, filter)
+	}
+	if cy(search) >= cy(title) {
+		t.Fatalf("search is still on a separate row above the title: search=%+v title=%+v", search, title)
+	}
+	rows := r12Rows(tt)
+	if len(rows) > 0 && rows[0].Y > 150 {
+		t.Fatalf("the first session row starts at y=%.1f, header is still too tall", rows[0].Y)
+	}
+}

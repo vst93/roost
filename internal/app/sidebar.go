@@ -300,8 +300,8 @@ func (a *App) nextNeeds() {
 func (a *App) sidebarControls() {
 	a.ensureSidebarSignals()
 	a.resolveWorkspaceSource()
-	ui.Row().Style(style.Padding(Space8, Space16, Space12, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-		ui.Text(a.inventoryTitle()).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.MaxLines(1))
+	ui.Row().Style(style.Padding(Space4, Space12, Space8, Space12), style.Gap(Space4), style.Align(style.Center)).Children(func() {
+		ui.Text(a.inventoryTitle()).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 		// The count is what the conditions leave of the list, so it follows
 		// the revision: a filter chosen anywhere in the window is read here.
 		ui.Dynamic(func() {
@@ -322,6 +322,30 @@ func (a *App) sidebarControls() {
 		})
 		ui.Spacer()
 		a.sourceScope()
+		ui.DynamicOn(a.inventory.Get, func(kind inventoryKind) {
+			if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
+				bareIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
+					a.openNewChat()
+				})
+			}
+			if kind == inventoryHerdr {
+				from := a.newTerminalTarget()
+				if a.workspaceCreator(from.Source) != nil {
+					bareIconSquare("plus", S("workspace.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
+						a.createWorkspace(from)
+					})
+				}
+			}
+		})
+		if n := len(a.client.Asks()); n > 0 {
+			bareIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
+				a.openRequests()
+			})
+		} else if n := len(a.needsSessions()); n > 0 {
+			bareIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()).Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
+				a.nextNeeds()
+			})
+		}
 		trigger := bareIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
 		// The panel is sized to the room under this control, and that place
 		// is known when the trigger paints, not when it is made.
@@ -416,9 +440,10 @@ func (a *App) sourceScopeBody(conns []*client.Conn) {
 func (a *App) sidebarFilterPanel(trigger ui.Element) {
 	a.ensureSidebarSignals()
 	c := ui.Current()
-	w, h := windowSize(c)
-	if wide() {
-		w = a.sidebarWidth
+	winW, h := windowSize(c)
+	w := min(float32(400), winW-2*Space8)
+	if w < 240 {
+		w = max(200, winW-2*Space8)
 	}
 	n := &a.sidebarNav
 	kind := a.inventory.Peek()
@@ -434,7 +459,7 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 		return h - bottom - 3*Space8
 	}
 	ui.PopoverBase(trigger, n.panel, func(panel ui.Element) {
-		panel.Style(style.Width(w-2*Space16), style.Margin(Space4, 0, 0, 0), style.Radius(RadiusPanel), style.Overflow(style.Clip))
+		panel.Style(style.Width(w), style.Margin(Space4, 0, 0, 0), style.Radius(RadiusPanel), style.Overflow(style.Clip))
 		a.popoverSurface(panel)
 		ui.Column().Children(func() {
 			ui.Column().Style(style.Gap(Space4), style.Padding(Space12, Space12, Space8, Space12)).Children(func() {

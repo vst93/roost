@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-const r12HeaderBand = Space8 + ToolbarHeight
+const r12HeaderBand = Space4 + ToolbarHeight
 
 func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui. // R12: the header's action buttons are one size and one family, and a session
 	// row does not move when it is hovered, selected, or filled with a longer

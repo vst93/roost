@@ -161,14 +161,11 @@ func TestRemoteKindAndTransportUpdateFields(t *testing.T) {
 		t.Fatalf("add remote source: %v", err)
 	}
 	tt.Frame()
-	kind, ok := tt.AccessByRole(ui.RolePopUpButton, S("settings.kind"))
+	kind, ok := tt.AccessByRole(ui.RoleRadio, "herdr")
 	if !ok {
 		t.Fatalf("remote source has no kind selector: %v", tt.Texts())
 	}
 	tt.ClickAt(ui.Point{X: kind.Bounds.X + kind.Bounds.W/2, Y: kind.Bounds.Y + kind.Bounds.H/2})
-	tt.Frame()
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	if a.form.kind.Get() != 1 || a.form.editing.Kind != core.KindHerdrTUI || a.form.transport.Get() != 1 {
 		t.Fatalf("kind/transport = %d/%d, source kind %v, want herdr over SSH", a.form.kind.Get(), a.form.transport.Get(), a.form.editing.Kind)

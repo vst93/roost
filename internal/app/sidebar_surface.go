@@ -169,7 +169,7 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 					{"sidebar.sortRecent", orderDefault}, {"sidebar.sortOldest", orderOldest}, {"sidebar.sortName", orderName},
 				}}),
 			},
-			group: &sidebarFacet{label: "sidebar.groupBy", perRow: 2, options: []sidebarOption{
+			group: &sidebarFacet{label: "sidebar.groupBy", perRow: 3, options: []sidebarOption{
 				{"sidebar.groupNone", groupNone}, {"sidebar.groupTool", groupTool}, {"sidebar.groupProject", groupProject},
 			}},
 		}
@@ -177,7 +177,7 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 		return sidebarSurface{
 			note: "sidebar.noteHermes",
 			sections: []sidebarSection{
-				facet(sidebarFacet{label: "sidebar.filterStatus", perRow: 3, options: []sidebarOption{
+				facet(sidebarFacet{label: "sidebar.filterStatus", perRow: 5, options: []sidebarOption{
 					{"sidebar.all", statusAny}, {"bucket.needsYou", statusNeeds},
 					{"bucket.working", statusWorking}, {"sidebar.quiet", statusQuiet},
 					{"sidebar.unread", statusUnread},

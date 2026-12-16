@@ -124,6 +124,16 @@ func bareIconSquare(name, label string, size float32) ui.Element {
 // Button's own label *is* its accessible name: building it with the word and
 // then adding a Text element of the same word makes assistive technology read
 // the name twice ("Add a source Add a source"), which is what this replaces.
+// glassIconSquare is a toolbar icon with the same quiet glass material as the
+// search field: it reads as a control on the sidebar lens without drawing a
+// second nested pill.
+func (a *App) glassIconSquare(name, label string, size float32) ui.Element {
+	b := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Radius(RadiusPill)).Label(label).Tooltip(label)
+	b.Material(iconGlassMaterial{a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed()})
+	b.FocusRing(true)
+	return b.Children(func() { ui.Icon(icon(name)).Style(s.Width(16), s.Height(16)) })
+}
+
 func wordedIconButton(name, label string, size float32) ui.Element {
 	b := ui.Button("")
 	b.Label(label)

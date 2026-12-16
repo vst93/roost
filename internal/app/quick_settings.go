@@ -16,7 +16,7 @@ type quickSettingsState struct {
 }
 
 func (a *App) sidebarSettings() {
-	trigger := bareIconSquare("gear", S("header.settings"), a.actionSize())
+	trigger := a.glassIconSquare("gear", S("header.settings"), a.actionSize())
 	trigger.OnClick(func() {
 		a.openSettings()
 	})
@@ -64,7 +64,6 @@ func (a *App) sidebarSettings() {
 				open.Set(true)
 			}
 		})
-		enterPose(panel, style.Transform{Y: -Space4, Scale: .94}, ui.Snappy)
 		panel.OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyEscape {
 				open.Set(false)

@@ -102,3 +102,43 @@ func TestQuickSettingsKeyboardCanChooseAndDismiss(t *testing.T) {
 		t.Fatal("the theme switch closed the quick settings panel")
 	}
 }
+
+// Switching a quick choice must not scale or jump the popover: it stays the
+// same size in the same place.
+func TestQuickSettingsDoesNotScaleOnSwitch(t *testing.T) {
+	a := newTestNoSource(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	gear, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
+	if !ok {
+		t.Fatal("settings button missing")
+	}
+	tt.MoveTo(ui.Point{X: gear.Bounds.X + gear.Bounds.W/2, Y: gear.Bounds.Y + gear.Bounds.H/2})
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	before, ok := tt.AccessByRole(ui.RoleRadio, S("settings.themeLight"))
+	if !ok {
+		t.Fatal("theme choices missing")
+	}
+	if err := tt.Click(S("settings.themeLight")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	after, ok := tt.AccessByRole(ui.RoleRadio, S("settings.themeLight"))
+	if !ok {
+		// The panel may have closed with the rebuild; open it again.
+		gear, _ = tt.AccessByRole(ui.RoleButton, S("header.settings"))
+		tt.MoveTo(ui.Point{X: gear.Bounds.X + gear.Bounds.W/2, Y: gear.Bounds.Y + gear.Bounds.H/2})
+		tt.Advance(400 * time.Millisecond)
+		tt.Frame()
+		after, ok = tt.AccessByRole(ui.RoleRadio, S("settings.themeLight"))
+		if !ok {
+			t.Fatal("theme choices missing after switch")
+		}
+	}
+	if abs32(after.Bounds.X-before.Bounds.X) > 1 || abs32(after.Bounds.Y-before.Bounds.Y) > 1 ||
+		abs32(after.Bounds.W-before.Bounds.W) > 1 || abs32(after.Bounds.H-before.Bounds.H) > 1 {
+		t.Fatalf("quick settings moved/scaled on switch: before=%+v after=%+v", before.Bounds, after.Bounds)
+	}
+}

@@ -1018,7 +1018,7 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 	ui.Show(terminalNow, func() {
 		inset := a.headerTop(bar)
 		if a.hasSel.Peek() {
-			inset += (ToolbarHeight+a.headerSurfaceHeight())/2 + Space12
+			inset += (ToolbarHeight+a.headerSurfaceHeight())/2 + Space8
 		}
 		ui.Column().Key("terminal-pane-body").Style(style.Position(style.Absolute), style.Top(inset), style.Left(0), style.Right(0), style.Bottom(0)).Children(func() {
 			a.terminalView()
@@ -1171,44 +1171,16 @@ func (a *App) sidebar(bar ui.TitleBar) {
 			a.paneLens()
 		}
 		top := a.headerTop(bar)
-		ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space16, 0, Space16), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
+		// One top row holds the brand, the inventory switch, search and
+		// settings; the old full-width search row only repeated three icons
+		// and cost the list a whole row of height.
+		ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
 			ui.Text("roost").Style(style.Font(SerifDisplay), style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText), style.NoShrink(true))
 			a.inventorySelector()
-		})
-		ui.Row().Style(style.Padding(Space4, Space16, Space8, Space16), style.Gap(Space4), style.Align(style.Center)).Children(func() {
-			search := ui.ButtonBase().Label(S("header.search")).Tooltip(S("palette.title")).Style(style.Grow(1), style.MinHeight(a.actionSize()), style.Padding(0, Space8), style.Gap(Space8), style.Radius(RadiusPill))
-			search = withGlassMaterial(search, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
-			search.Children(func() {
-				ui.Icon(icon("search")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.Text2))
-				ui.Text(S("sidebar.searchSessions")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
-			})
+			search := a.glassIconSquare("search", S("header.search"), a.actionSize()).Tooltip(S("palette.title"))
 			search.OnClick(func() {
 				a.openPalette()
 			})
-			ui.DynamicOn(a.inventory.Get, func(kind inventoryKind) {
-				if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
-					bareIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
-						a.openNewChat()
-					})
-				}
-				if kind == inventoryHerdr {
-					from := a.newTerminalTarget()
-					if a.workspaceCreator(from.Source) != nil {
-						bareIconSquare("plus", S("workspace.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
-							a.createWorkspace(from)
-						})
-					}
-				}
-			})
-			if n := len(a.client.Asks()); n > 0 {
-				bareIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
-					a.openRequests()
-				})
-			} else if n := len(a.needsSessions()); n > 0 {
-				bareIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()).Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
-					a.nextNeeds()
-				})
-			}
 			a.sidebarSettings()
 		})
 		if !wide() {
@@ -2112,7 +2084,7 @@ func (a *App) sidebarEmpty() {
 	})
 }
 func (a *App) sidebarFooter() {
-	ui.Column().Style(style.Padding(0, Space16, paneInset, Space16), style.Gap(Space4)).Children(func() {
+	ui.Column().Style(style.Padding(0, Space12, paneInset, Space12), style.Gap(Space4)).Children(func() {
 		a.connectionLine()
 		a.demoNotice()
 	})
@@ -2345,13 +2317,13 @@ func (a *App) headerPaneSelector() {
 	a.paneSelector()
 }
 func (a *App) headerTop(bar ui.TitleBar) float32 {
-	return max(0, bar.Bottom) + Space8
+	return max(0, bar.Bottom) + Space4
 }
 func (a *App) headerSurfaceHeight() float32 {
 	return a.actionSize() + 2*Space4
 }
 func (a *App) headerReserve(bar ui.TitleBar) float32 {
-	return a.headerTop(bar) + ToolbarHeight + Space12
+	return a.headerTop(bar) + ToolbarHeight + Space8
 }
 
 const headerActionGap = Space4
@@ -2360,7 +2332,7 @@ const titleMinWidth float32 = 96
 // headerMetaMax bounds the path beside the title: the title names the
 // conversation, and a long directory must not push it out of the bar.
 const headerMetaMax float32 = 180
-const headerActionSize = 34
+const headerActionSize = 30
 
 func (a *App) tapMin() float32 {
 	if a.phone() {

@@ -588,10 +588,40 @@ func (a *App) sourceFields() {
 	a.sectionTitle(S("settings.sectionConnection"))
 	field(S("settings.name"), a.form.name, "Laptop", "")
 	if !managed {
-		ui.Column().Style(style.Gap(Space8)).Children(func() {
+		labels := sourceKindLabels(a.settingsSection)
+		cur := kindIndex(kindOf(a.form.kind.Peek()))
+		pick := func(full int) {
+			if full < 0 || full >= len(sourceKindNames) {
+				return
+			}
+			a.form.kind.Set(full)
+			src.Kind = kindOf(full)
+			if a.settingsSection == settingsRemote && src.Kind != core.KindHermes && a.form.transport.Peek() == 0 {
+				a.form.transport.Set(1)
+			}
+		}
+		ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 			ui.Text(S("settings.kind")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-			labels := sourceKindLabels(a.settingsSection)
-			cur := kindIndex(kindOf(a.form.kind.Peek()))
+			if len(labels) <= 4 {
+				// Three remote kinds fit one row and use the shared lens
+				// control, so the chosen kind is visible and animates.
+				selected := 0
+				if cur >= 0 && cur < len(sourceKindNames) {
+					if i := slices.Index(labels, sourceKindNames[cur]); i >= 0 {
+						selected = i
+					}
+				}
+				row := lensRow{key: "source-kind-" + itoa(int(a.settingsSection)), selected: selected}
+				for i, name := range labels {
+					row.options = append(row.options, lensOption{key: itoa(i), label: name})
+				}
+				a.lensControl([]lensRow{row}, func(_, option int) {
+					if option >= 0 && option < len(labels) {
+						pick(slices.Index(sourceKindNames, labels[option]))
+					}
+				})
+				return
+			}
 			kindSig := ui.NewSignal("Hermes")
 			if cur >= 0 && cur < len(sourceKindNames) {
 				kindSig = ui.NewSignal(sourceKindNames[cur])
@@ -600,15 +630,7 @@ func (a *App) sourceFields() {
 				if i < 0 || i >= len(labels) {
 					return
 				}
-				full := slices.Index(sourceKindNames, labels[i])
-				if full < 0 {
-					return
-				}
-				a.form.kind.Set(full)
-				src.Kind = kindOf(full)
-				if a.settingsSection == settingsRemote && src.Kind != core.KindHermes && a.form.transport.Peek() == 0 {
-					a.form.transport.Set(1)
-				}
+				pick(slices.Index(sourceKindNames, labels[i]))
 			})
 		})
 	}
@@ -765,15 +787,15 @@ func (a *App) sourceKindSelect(value *ui.Signal[string], kinds []string, onPick 
 	sel := ui.SelectBase(value)
 	height := max(a.actionSize(), settingsControlHeight())
 	sel.Trigger.Label(S("settings.kind")).Style(style.MinHeight(height), style.Width(style.Fill), style.Padding(0, Space12), style.Gap(Space8), style.Radius(RadiusControl)).Material(a.pal.controlGlass()).Children(func() {
-		ui.Text(value.Peek()).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MaxLines(1))
+		ui.Text(func() string { return value.Get() }).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 		ui.Icon(icon("chevron-down")).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text2))
 	})
 	sel.Popup(func(panel ui.Element) {
-		a.popoverSurface(panel.Style(style.Padding(Space4), style.Radius(RadiusCard), style.Overflow(style.Clip)))
+		a.popoverSurface(panel.Style(style.MinWidth(200), style.Padding(Space4), style.Radius(RadiusCard), style.Overflow(style.Clip)))
 		_, h := windowSize(c)
-		ui.ScrollView().Style(style.MaxHeight(min(360, h/2))).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(min(360, h/2))).Children(func() {
 			for _, kind := range kinds {
-				item := sel.Item(kind).Label(kind).Style(style.MinHeight(height), style.Padding(0, Space12), style.Radius(RadiusControl))
+				item := sel.Item(kind).Label(kind).Style(style.Width(style.Fill), style.MinHeight(height), style.Padding(0, Space12), style.Radius(RadiusControl))
 				a.popoverItem(item, false, kind == value.Peek())
 				item.Children(func() {
 					ui.Text(kind).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text))

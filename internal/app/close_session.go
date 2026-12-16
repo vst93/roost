@@ -37,6 +37,7 @@ func (a *App) closeSession(s core.Session) {
 	}
 	a.closingSession = true
 	cl := a.client
+	seq := a.loadSeq
 	wasOpen := a.hasSel.Get() && a.selected.Get() == s.Key()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
@@ -54,7 +55,9 @@ func (a *App) closeSession(s core.Session) {
 				a.toastErr(fmt.Sprintf(S("terminal.closeFailed"), err))
 				return
 			}
-			if wasOpen && a.selected.Get() == s.Key() {
+			// A pane reopened while the close was in flight is the new
+			// conversation, not the one being closed.
+			if wasOpen && a.selected.Get() == s.Key() && a.loadSeq == seq {
 				a.showSessionList()
 			}
 		})

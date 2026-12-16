@@ -241,7 +241,7 @@ func (a *App) terminalView() {
 	}
 	t := a.term
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.Row().Style(style.Padding(Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			a.label(S("terminal.title"), a.pal.Text3)
 			if t.cwd != "" {
 				ui.Text(t.cwd).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
@@ -305,7 +305,7 @@ func (a *App) originalTerminalView() {
 			}))
 		}
 	})
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, Space8, paneInset, Space8), style.Gap(Space4)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, Space4, paneInset, Space4), style.Gap(Space4)).Children(func() {
 		ui.Dynamic(func() {
 			a.rev.Get()
 			a.terminalStatus(t, state.Get().current)
@@ -375,7 +375,7 @@ func (a *App) terminalStatus(t *termPane, current bool) {
 		message, ink = S("terminal.cached"), a.pal.Working
 	}
 	if message != "" {
-		ui.Text(message).Style(style.Padding(0, Space16), style.FontSize(FontLabel), style.TextColor(ink)).Selectable()
+		ui.Text(message).Style(style.Padding(0, Space8), style.FontSize(FontLabel), style.TextColor(ink)).Selectable()
 	}
 }
 func (a *App) terminalHeaderActions() {
@@ -488,7 +488,7 @@ func (a *App) terminalInputView(t *termPane) {
 			ui.Text(draft.err.Error()).Style(style.Padding(0, Space16), style.FontSize(12), style.TextColor(a.pal.Blocked)).Selectable()
 		}
 	})
-	ui.Row().Style(style.Padding(0, Space12, Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+	ui.Row().Style(style.Padding(0, Space8, Space4, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 		in := a.textInput(draft.text)
 		in.Placeholder(S("terminal.input"))
 		in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.MinHeight(a.actionSize()))

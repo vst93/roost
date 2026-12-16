@@ -195,6 +195,23 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 	}
 }
 
+// iconGlassMaterial paints a toolbar icon's glass by its hovered and pressed
+// states read at paint time. It does not install OnHover handlers, so the
+// control can still own hover for its popover.
+type iconGlassMaterial struct {
+	normal, hover, press chromeGlass
+}
+
+func (m iconGlassMaterial) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
+	g := m.normal
+	if p.Pressed() {
+		g = m.press
+	} else if p.Hovered() {
+		g = m.hover
+	}
+	g.PaintMaterial(p, bounds, radii)
+}
+
 // floatingSurface uses the material's own rim and replaces any toolkit shadow.
 func (a *App) floatingSurface(panel ui.Element, surface chromeGlass) ui.Element {
 	panel.Style(s.Shadow(s.BoxShadow{}), s.BorderWidth(0), s.BorderColor(s.Transparent))
