@@ -91,7 +91,7 @@ func (a *App) sidebarSettings() {
 	})
 }
 
-func quickSettingsMinWidth() float32 { return 240 }
+func quickSettingsMinWidth() float32 { return 280 }
 
 func (a *App) quickSettingsChoices(focusFirst bool) (keyboardWithin bool) {
 	s := a.settings.Get()
@@ -102,7 +102,7 @@ func (a *App) quickSettingsChoices(focusFirst bool) (keyboardWithin bool) {
 	if i18n.Get() == i18n.ZH {
 		currentLanguage = 1
 	}
-	ui.Column().Style(style.Width(216), style.MinWidth(quickSettingsMinWidth()), style.Padding(Space8, Space12), style.Gap(Space4)).Children(func() {
+	ui.Column().Style(style.Width(quickSettingsMinWidth()), style.MinWidth(quickSettingsMinWidth()), style.Padding(Space8, Space12), style.Gap(Space4)).Children(func() {
 		themeFocused := a.quickSettingRow("theme", S("settings.theme"), currentTheme, focusFirst,
 			[]string{S("settings.themeSystem"), S("settings.themeLight"), S("settings.themeDark")},
 			func(i int) {
@@ -119,10 +119,11 @@ func (a *App) quickSettingsChoices(focusFirst bool) (keyboardWithin bool) {
 }
 
 func (a *App) quickSettingRow(key, label string, selected int, focusSelected bool, labels []string, onPick func(int), glyphs ...string) (keyboardWithin bool) {
-	ui.Row().Style(style.Align(style.Center), style.Gap(Space12)).Children(func() {
-		// The label keeps its own column: a growing label and a full-width
-		// track would split the row and clip a two-character word.
-		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Width(52), style.NoShrink(true), style.MaxLines(1))
+	ui.Row().Style(style.Align(style.Center), style.Gap(Space8)).Children(func() {
+		// The label takes its natural width and the options take the rest, so
+		// a short Chinese label does not leave a blank column while a longer
+		// option (跟随系统) keeps its full text.
+		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.NoShrink(true), style.MaxLines(1))
 		// The same control the filter panel and the settings page use: a flat trough with a
 		// travelling lens. See lensControl.
 		row := lensRow{key: "quick-" + key, selected: selected, focusSelected: focusSelected}

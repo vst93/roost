@@ -66,10 +66,24 @@ func (a *App) chooseSettingsSection(section settingsSection) {
 	a.refresh()
 }
 func (a *App) addManualSource() {
-	a.editSource(core.Source{Kind: core.KindHermes, Remote: a.settingsSection == settingsRemote})
+	add := func() {
+		a.editSource(core.Source{Kind: core.KindHermes, Remote: a.settingsSection == settingsRemote})
+	}
+	if a.form.editing != nil && a.formChanged() {
+		current := *a.form.editing
+		a.confirm = confirmState{
+			open: true, title: S("remote.discardTitle"), action: S("remote.discardAction"),
+			body:  fmt.Sprintf(S("remote.discardBody"), view.SourceLabel(current)),
+			onYes: add,
+		}
+		a.refresh()
+		return
+	}
+	add()
 }
 func (a *App) sourcesColumn() {
 	compact := compactSettings()
+	wideRemote := remoteSourcesWide()
 	pane := ui.Column().Key("settings-sources").Hidden(func() bool {
 		a.rev.Get()
 		return compact && !a.settingsSources
@@ -122,6 +136,10 @@ func (a *App) sourcesColumn() {
 					if a.settingsPage != settingsSourcePage {
 						return
 					}
+					showList := compact && a.settingsSources || !compact && a.settingsSection == settingsRemote && !wideRemote
+					if !showList {
+						return
+					}
 					s := a.settings.Get()
 					var sources []core.Source
 					for _, src := range s.Sources {
@@ -136,20 +154,13 @@ func (a *App) sourcesColumn() {
 					for _, src := range sources {
 						a.configuredSourceRow(src, s.Enabled(src.ID))
 					}
-					// One add action per layout: on a wide window it lives at
-					// the bottom of the saved list; in the compact layout the
-					// list is its own page, and the empty detail page offers
-					// it when there are no saved sources yet. The local
-					// section keeps its discovery page's advanced entry.
-					if a.form.editing == nil && (compact || a.settingsSection != settingsLocal) {
-						label := S("remote.add")
-						if a.settingsSection == settingsLocal {
-							label = S("local.advanced")
-						}
-						wordedIconButton("plus", label, 13).Style(style.MinHeight(settingsControlHeight())).OnClick(func() {
-							a.addManualSource()
-						})
+					label := S("remote.add")
+					if a.settingsSection == settingsLocal {
+						label = S("local.advanced")
 					}
+					wordedIconButton("plus", label, 13).Style(style.MinHeight(settingsControlHeight())).OnClick(func() {
+						a.addManualSource()
+					})
 				})
 			})
 		})
@@ -181,7 +192,7 @@ func (a *App) sourcesPanelKey(s store.Settings, compact bool) string {
 
 func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 	sel := a.form.editing != nil && a.form.editing.ID == src.ID
-	row := ui.Column().Key(src.ID).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Style(style.Padding(Space12, Space12), style.Radius(RadiusControl), style.Gap(Space4))
+	row := ui.Column().Key(src.ID).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Style(style.Width(style.Fill), style.Padding(Space12, Space12), style.Radius(RadiusControl), style.Gap(Space4))
 	if compactSettings() {
 		row.Style(style.MinHeight(56))
 	}
@@ -191,7 +202,7 @@ func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 	}
 	row.Children(func() {
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			ui.Text(view.SourceLabel(src)).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.MaxLines(1), style.Grow(1))
+			ui.Text(view.SourceLabel(src)).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 			col := a.pal.Unknown
 			if conn, ok := a.client.Conn(src.ID); ok {
 				switch conn.State {
@@ -205,7 +216,7 @@ func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 			}
 			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(col))
 		})
-		ui.Text(view.KindLabel(src.Kind)+" · "+string(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1))
+		ui.Text(view.KindLabel(src.Kind)+" · "+string(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 		if !enabled {
 			ui.Text(S("local.disabled")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		} else if src.Kind.ReadOnly() {
@@ -218,9 +229,19 @@ func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 			a.settingsPage = settingsSourcePage
 			// Both decide which panes show, which is a remaking.
 			a.refresh()
-		} else {
-			a.editSource(src)
+			return
 		}
+		if a.form.editing != nil && a.formChanged() {
+			current, next := *a.form.editing, src
+			a.confirm = confirmState{
+				open: true, title: S("remote.discardTitle"), action: S("remote.discardAction"),
+				body:  fmt.Sprintf(S("remote.discardBody"), view.SourceLabel(current)),
+				onYes: func() { a.editSource(next) },
+			}
+			a.refresh()
+			return
+		}
+		a.editSource(src)
 	})
 }
 func (a *App) manualSourcesIntro() {

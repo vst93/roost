@@ -499,6 +499,7 @@ type confirmState struct {
 }
 type settingsForm struct {
 	editing       *core.Source
+	base          formValues
 	name          *ui.Signal[string]
 	kind          *ui.Signal[int]
 	addr          *ui.Signal[string]
@@ -517,6 +518,14 @@ type settingsForm struct {
 	testMsg       string
 	testErr       bool
 	err           error
+}
+
+type formValues struct {
+	name, addr                 string
+	kind, transport            int
+	sshHost, sshUser, sshPort  string
+	sshRemoteAddr, relayTarget string
+	token, user, pass          string
 }
 
 func New(win *mygo.Window, settings *store.File, local *store.Local) *App {

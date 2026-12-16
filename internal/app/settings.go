@@ -48,8 +48,11 @@ func (a *App) openSettings() {
 	a.queueDetail = nil
 	a.screen.Set(ScreenSettings)
 	a.settingsSources = false
-	a.settingsPage = settingsSourcePage
-	a.chooseSettingsSection(settingsLocal)
+	a.settingsPage = settingsAppearancePage
+	a.cancelFormTest()
+	a.stopDiscovery()
+	a.confirm = confirmState{}
+	a.resetSettingsForm()
 	a.refresh()
 }
 func (a *App) closeSettings() {
@@ -65,6 +68,18 @@ func (a *App) closeSettings() {
 func (a *App) resetSettingsForm() {
 	a.formGen++
 	a.form = newSettingsForm()
+}
+func (a *App) formSnapshot() formValues {
+	return formValues{
+		name: a.form.name.Peek(), addr: a.form.addr.Peek(),
+		kind: a.form.kind.Peek(), transport: a.form.transport.Peek(),
+		sshHost: a.form.sshHost.Peek(), sshUser: a.form.sshUser.Peek(), sshPort: a.form.sshPort.Peek(),
+		sshRemoteAddr: a.form.sshRemoteAddr.Peek(), relayTarget: a.form.relayTarget.Peek(),
+		token: a.form.token.Peek(), user: a.form.user.Peek(), pass: a.form.pass.Peek(),
+	}
+}
+func (a *App) formChanged() bool {
+	return a.form.editing != nil && a.formSnapshot() != a.form.base
 }
 func (a *App) settingsView() {
 	compact := compactSettings()
@@ -236,6 +251,7 @@ func (a *App) editSource(src core.Source) {
 		a.form.user.Set(a.secret(src.ID, "user"))
 		a.form.pass.Set(a.secret(src.ID, "pass"))
 	}
+	a.form.base = a.formSnapshot()
 	a.refresh()
 }
 func newSettingsForm() settingsForm {
@@ -300,6 +316,17 @@ const (
 	settingsSidebarWidth   = 216
 )
 
+// remoteSourcesWide reports whether the source page has room for the saved
+// list column beside the editor. Narrower desktop windows keep the single
+// column and the list in the navigation column.
+func remoteSourcesWide() bool {
+	if compactSettings() {
+		return false
+	}
+	c := ui.Current()
+	w, _ := windowSize(c)
+	return w >= 880
+}
 func compactSettings() bool {
 	c := ui.Current()
 	w, _ := windowSize(c)
@@ -360,6 +387,10 @@ func (a *App) settingsForm() {
 			a.rev.Get()
 			return a.settingsPage != settingsSourcePage
 		}).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			if !compact && a.settingsSection == settingsRemote && remoteSourcesWide() {
+				a.remoteSourceWorkspace(top, padding)
+				return
+			}
 			ui.ScrollView().Key("settings-content").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space16)).Children(func() {
 					ui.DynamicOn(func() string {
@@ -406,6 +437,81 @@ func (a *App) settingsForm() {
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space24)).Children(func() {
 					a.settingsHeading(page.title())
 					a.preferenceFields(page)
+				})
+			})
+		})
+	})
+}
+
+// remoteSourceWorkspace is the wide remote-sources page: a stable saved-source
+// column with its Add action always in place, and the editor beside it. The
+// form keeps its undo history while the list changes, and the Add button never
+// disappears just because a source is open.
+func (a *App) remoteSourceWorkspace(top, padding float32) {
+	ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
+		ui.Column().Style(style.Width(224), style.NoShrink(true), style.BorderWidth(0, 1, 0, 0), style.BorderColor(a.pal.Stroke)).Children(func() {
+			ui.DynamicOn(func() string {
+				a.rev.Get()
+				return a.sourcesPanelKey(a.settings.Get(), false)
+			}, func(_ string) {
+				s := a.settings.Get()
+				var sources []core.Source
+				for _, src := range s.Sources {
+					if sourceSection(s, src) == settingsRemote {
+						sources = append(sources, src)
+					}
+				}
+				ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+					ui.Row().Style(style.Padding(Space16, Space16, Space8, Space16), style.Align(style.Center), style.Gap(Space8)).Children(func() {
+						a.label(S("settings.savedSources"), a.pal.Text2).Style(style.Grow(1))
+						ui.Text(fmt.Sprint(len(sources))).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
+					})
+					ui.ScrollView().Key("remote-sources-list").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+						ui.Column().Style(style.Gap(Space4), style.Padding(0, Space8, Space12, Space8)).Children(func() {
+							if len(sources) == 0 {
+								ui.Text(S("remote.noSaved")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Padding(Space8, Space8))
+							}
+							for _, src := range sources {
+								a.configuredSourceRow(src, s.Enabled(src.ID))
+							}
+						})
+					})
+					ui.Column().Style(style.Padding(0, Space12, Space12, Space12)).Children(func() {
+						wordedIconButton("plus", S("remote.add"), 13).Style(style.Width(style.Fill), style.MinHeight(max(a.actionSize(), settingsControlHeight()))).OnClick(func() {
+							a.addManualSource()
+						})
+					})
+				})
+			})
+		})
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+			ui.ScrollView().Key("settings-content").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(top, Space16, Space24, Space16), style.Gap(Space16)).Children(func() {
+					ui.DynamicOn(func() string {
+						a.rev.Get()
+						return a.sourceContentKey()
+					}, func(_ string) {
+						if a.form.editing != nil {
+							a.sourceFields()
+						} else {
+							a.manualSourcesIntro()
+						}
+					})
+				})
+			})
+			ui.DynamicOn(func() string {
+				a.rev.Get()
+				if a.form.editing == nil {
+					return ""
+				}
+				return fmt.Sprintf("%d:%s", a.formGen, a.form.editing.ID)
+			}, func(key string) {
+				if key == "" || a.form.editing == nil {
+					return
+				}
+				ui.Column().Style(style.Width(style.Fill), style.Padding(0, Space16, Space12, Space16)).Children(func() {
+					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(a.pal.Stroke), style.Margin(0, 0, Space8, 0))
+					a.sourceActions(a.form.editing)
 				})
 			})
 		})

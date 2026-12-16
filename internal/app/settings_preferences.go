@@ -117,10 +117,10 @@ func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)
 	layout.Style(style.Padding(Space12, 0)).Children(func() {
 		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
 		width := min(float32(340), max(float32(220), w-2*Space16))
-		ui.Row().Style(style.Width(width), style.MinWidth(width), style.Gap(Space12), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Width(width), style.MinWidth(width), style.Gap(Space12), style.Align(style.Center), style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4))).Children(func() {
 			v := ui.NewSignal(float64(value))
 			ui.Text(func() string { return fmt.Sprint(int(v.Get())) }).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MinWidth(Space16), style.TextAlign(style.End))
-			ui.StepSlider(v, float64(lo), float64(hi), 1).Style(style.Grow(1)).Label(label)
+			ui.StepSlider(v, float64(lo), float64(hi), 1).Style(style.Grow(1), style.MinHeight(max(a.tapMin(), settingsControlHeight()))).Label(label)
 			primed := newLocal(func() bool { return false })
 			ui.Watch(func() float64 {
 				return v.Get()

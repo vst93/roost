@@ -523,11 +523,34 @@ func (a *App) sidebarFacet(facet sidebarFacet, value *int) {
 	perRow := max(1, facet.perRow)
 	ui.Column().Style(style.Gap(Space8)).Role(ui.RoleRadioGroup).Label(S(facet.label)).Children(func() {
 		a.label(S(facet.label), a.pal.Text3)
+		selectedIndex := -1
+		for i, option := range facet.options {
+			if *value == option.value {
+				selectedIndex = i
+				break
+			}
+		}
+		// One signal for the whole facet, shared by every wrapped row: moving
+		// the choice across rows clears the old row's highlight and animates
+		// the new row's lens, and a reset clears whichever row was selected.
+		shared := ui.NewSignal(selectedIndex)
+		ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
+			idx := -1
+			for i, option := range facet.options {
+				if *value == option.value {
+					idx = i
+					break
+				}
+			}
+			if shared.Peek() != idx {
+				shared.Set(idx)
+			}
+		})
 		var rows []lensRow
 		for start := 0; start < len(facet.options); start += perRow {
 			end := min(len(facet.options), start+perRow)
 			options := facet.options[start:end]
-			row := lensRow{key: "facet-" + facet.label + "-" + itoa(start), selected: -1}
+			row := lensRow{key: "facet-" + facet.label + "-" + itoa(start), selected: -1, shared: shared, offset: start}
 			for i, option := range options {
 				row.options = append(row.options, lensOption{key: option.key, label: S(option.key)})
 				if *value == option.value {
@@ -537,18 +560,26 @@ func (a *App) sidebarFacet(facet sidebarFacet, value *int) {
 			rows = append(rows, row)
 		}
 		a.lensControl(rows, func(row, option int) {
-			at := row * perRow
-			if at+option < len(facet.options) {
-				*value = facet.options[at+option].value
-				if a.sidebarList != nil {
-					a.sidebarList.ScrollTo(0, style.Start)
-				}
-				// The choice is a preference and narrows the list: both the
-				// file and the heading hear about it now, not on some later
-				// rebuild that may never come.
-				a.saveSidebarPreferences(false)
-				a.refresh()
+			if option < 0 {
+				return
 			}
+			at := row*perRow + option
+			if at < 0 || at >= len(facet.options) {
+				return
+			}
+			if *value == facet.options[at].value {
+				return
+			}
+			*value = facet.options[at].value
+			shared.Set(at)
+			if a.sidebarList != nil {
+				a.sidebarList.ScrollTo(0, style.Start)
+			}
+			// The choice is a preference and narrows the list: both the
+			// file and the heading hear about it now, not on some later
+			// rebuild that may never come.
+			a.saveSidebarPreferences(false)
+			a.refresh()
 		})
 	})
 }

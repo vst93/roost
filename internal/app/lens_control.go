@@ -32,6 +32,11 @@ type lensRow struct {
 	options       []lensOption
 	selected      int
 	focusSelected bool
+	// shared and offset bind several wrapped rows of one facet to a single
+	// selection: shared holds the selected option's index in the whole facet,
+	// and this row covers [offset, offset+len(options)).
+	shared *ui.Signal[int]
+	offset int
 }
 
 const (
@@ -87,6 +92,12 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 			continue
 		}
 		selected := row.selected
+		if row.shared != nil {
+			selected = -1
+			if g := row.shared.Peek(); g >= row.offset && g < row.offset+count {
+				selected = g - row.offset
+			}
+		}
 		ctx := ui.Current()
 		reduceMotion := func() bool { return ctx.Preferences().ReduceMotion }
 
@@ -220,7 +231,7 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 				}
 				prev := selected
 				selected = v
-				if row.key != "" && prev >= 0 {
+				if row.key != "" && prev >= 0 && v >= 0 {
 					if a.lensHandoff == nil {
 						a.lensHandoff = map[string]lensHandoff{}
 					}
@@ -268,6 +279,17 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 				bump()
 			})
 
+			if row.shared != nil {
+				ui.Watch(func() int { return row.shared.Get() }, func(global, _ int) {
+					local := -1
+					if global >= row.offset && global < row.offset+count {
+						local = global - row.offset
+					}
+					if local != sig.Peek() {
+						sig.Set(local)
+					}
+				})
+			}
 			type lensFrame struct {
 				openForPress bool
 				labelOpen    bool
