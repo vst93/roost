@@ -137,6 +137,27 @@ func (p Palette) primaryGlassPressed() chromeGlass {
 	return chromeGlass{tint: p.AccentHover.Alpha(1)}
 }
 
+// stopGlass is the running turn's action: the same glass pill as Send in the
+// destructive colour, with an ink that clears it in both palettes.
+func (p Palette) stopGlass() chromeGlass {
+	return chromeGlass{tint: p.Danger.Alpha(.90), refract: true}
+}
+
+func (p Palette) stopGlassHover() chromeGlass {
+	return chromeGlass{tint: p.Danger.Alpha(1), refract: true}
+}
+
+func (p Palette) stopGlassPressed() chromeGlass {
+	return chromeGlass{tint: p.Danger.Alpha(1).Mix(p.Bg, .18), refract: true}
+}
+
+func (p Palette) stopInk() s.Color {
+	if p.isLight() {
+		return p.OnAccent
+	}
+	return p.Bg
+}
+
 func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
 	tint := g.tint
 	if p.Preferences().ReduceTransparency {

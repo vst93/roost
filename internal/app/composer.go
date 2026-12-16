@@ -346,23 +346,6 @@ func (a *App) composerView() {
 				size := max(Space32, a.tapMin())
 				ui.Row().Key("composer-footer").Style(style.Padding(0, 0, 0, Space8), style.Gap(Space8), style.MinHeight(size), style.Align(style.Center)).Children(func() {
 					a.composerContext(size)
-					ui.Show(func() bool {
-						a.rev.Get()
-						a.preview.Get()
-						if !(a.connected(k) && a.capsOf(k).Has(core.CapSend|core.CapInterrupt) && a.local.Err() == nil) {
-							return false
-						}
-						s, ok := a.session()
-						streaming := a.preview.Get() != nil && a.preview.Get().Streaming
-						return ok && s.Status == core.StatusWorking || a.stopInFlight(k) || streaming
-					}, func() {
-						ui.DynamicOn(func() bool {
-							a.rev.Get()
-							return a.stopInFlight(k)
-						}, func(stopping bool) {
-							a.composerStopButton(size, stopping)
-						})
-					})
 					ui.DynamicOn(func() composerHistoryKey {
 						a.rev.Get()
 						a.transcript.Get()
@@ -378,10 +361,14 @@ func (a *App) composerView() {
 					})
 					ui.Show(func() bool {
 						a.rev.Get()
+						a.preview.Get()
 						on, cp := a.connected(k), a.capsOf(k)
+						if a.composerActionKind(k) != composerActionSend {
+							return true
+						}
 						return cp.Has(core.CapSend) || !on && !a.sourceOf(k.Source).Kind.ReadOnly()
 					}, func() {
-						a.composerSubmitButton(k, size)
+						a.composerActionButton(k, size)
 					})
 				})
 			})
@@ -589,69 +576,84 @@ func cwdTail(dir string, room float32) string {
 	}
 	return tail
 }
-func (a *App) composerStopButton(size float32, stopping bool) {
-	// The stop is in flight as soon as it is asked for, so its label and its
-	// state follow the request rather than being read when the composer is
-	// made: the button stays and says it is stopping.
-	label := func() string {
-		a.rev.Get()
-		if a.stopInFlight(a.selected.Peek()) {
-			return S("composer.stopping")
-		}
-		return S("composer.stop")
+
+// composerActionKind is which state the footer's one action button is in:
+// Send when the composer can submit, Stop while a turn runs, and Stopping
+// while the interrupt is in flight.
+type composerActionKind int
+
+const (
+	composerActionSend composerActionKind = iota
+	composerActionStop
+	composerActionStopping
+)
+
+// composerActionState is the action button's whole visible state, read fresh
+// from the session, preview and composer signals.
+func (a *App) composerActionState(k core.SessionKey) (kind composerActionKind, label, hint string, enabled, busy, stopping bool) {
+	a.rev.Get()
+	a.preview.Get()
+	a.composer.Get()
+	if a.stopInFlight(k) {
+		return composerActionStopping, S("composer.stopping"), "", false, false, true
 	}
-	button := ui.ButtonBase().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Tooltip(label).Disabled(func() bool {
-		a.rev.Get()
-		return a.stopInFlight(a.selected.Peek())
-	}).FocusRing(true)
-	tint := a.pal.Blocked.Alpha(.14)
-	button.Style(style.Background(tint))
-	if !stopping {
-		button.Style(style.Hover(style.Background(a.pal.Blocked.Alpha(.24))), style.Pressed(style.Background(a.pal.Blocked.Alpha(.24))))
+	s, ok := a.client.Session(k)
+	streaming := a.preview.Peek() != nil && a.preview.Peek().Streaming
+	running := ok && s.Status == core.StatusWorking || streaming
+	on, cp := a.connected(k), a.capsOf(k)
+	writable := on && cp.Has(core.CapSend) && a.local.Err() == nil
+	if running && writable && cp.Has(core.CapInterrupt) {
+		return composerActionStop, S("composer.stop"), "", true, false, false
 	}
-	button.Children(func() {
-		ui.Icon(icon("stop")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.Blocked))
-	})
-	button.OnClick(func() {
-		a.stopTurn()
-	})
+	busy = a.draining[k] || a.runningCommands[k]
+	label = S("composer.send")
+	if busy {
+		label = S("composer.sending")
+	} else if h := a.promptBlocked(k); h != "" {
+		hint = S(h)
+	}
+	enabled = writable && strings.TrimSpace(a.composer.Get()) != "" && !busy && hint == ""
+	return composerActionSend, label, hint, enabled, busy, false
 }
-func (a *App) composerSubmitButton(k core.SessionKey, size float32) {
+
+// composerActionKind is the state alone, for visibility checks.
+func (a *App) composerActionKind(k core.SessionKey) composerActionKind {
+	kind, _, _, _, _, _ := a.composerActionState(k)
+	return kind
+}
+
+// composerActionButton is the one action at the footer's right edge: Send and
+// Stop are two states of the same glass pill, not two buttons that trade
+// places as a turn starts and ends.
+func (a *App) composerActionButton(k core.SessionKey, size float32) {
 	c := ui.Current()
-	busy := func() bool {
-		a.rev.Get()
-		return a.draining[k] || a.runningCommands[k]
-	}
 	label := func() string {
-		if busy() {
-			return S("composer.sending")
-		}
-		return S("composer.send")
+		_, label, _, _, _, _ := a.composerActionState(k)
+		return label
 	}
 	hint := func() string {
-		if busy() {
+		kind, _, hint, _, _, _ := a.composerActionState(k)
+		if kind != composerActionSend {
 			return ""
 		}
-		if h := a.promptBlocked(k); h != "" {
-			return S(h)
-		}
-		return ""
+		return hint
 	}
 	enabled := func() bool {
-		a.rev.Get()
-		a.composer.Get()
-		on, cp := a.connected(k), a.capsOf(k)
-		w := on && cp.Has(core.CapSend) && a.local.Err() == nil
-		return w && strings.TrimSpace(a.composer.Get()) != "" && !busy() && hint() == ""
+		_, _, _, enabled, _, _ := a.composerActionState(k)
+		return enabled
 	}
 	tooltip := func() string {
-		t := label() + "\n" + composerKeys()
-		if h := hint(); h != "" {
-			t += "\n" + h
+		kind, label, hint, _, _, _ := a.composerActionState(k)
+		if kind == composerActionSend {
+			t := label + "\n" + composerKeys()
+			if hint != "" {
+				t += "\n" + hint
+			}
+			return t
 		}
-		return t
+		return label
 	}
-	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Description(hint).Tooltip(tooltip).Disabled(func() bool { return !enabled() }).FocusRing(true)
+	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Width(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Description(hint).Tooltip(tooltip).Disabled(func() bool { return !enabled() }).FocusRing(true)
 	hovered, pressed := ui.NewSignal(false), ui.NewSignal(false)
 	button.OnHover(hovered.Set)
 	button.OnPointer(func(ev ui.PointerEvent) {
@@ -663,35 +665,71 @@ func (a *App) composerSubmitButton(k core.SessionKey, size float32) {
 		}
 	})
 	button.MaterialFunc(func() ui.Material {
-		if !enabled() {
-			return chromeGlass{tint: a.pal.Text.Alpha(.08)}
+		kind, _, _, on, _, _ := a.composerActionState(k)
+		switch kind {
+		case composerActionStop:
+			if pressed.Get() {
+				return a.pal.stopGlassPressed()
+			}
+			if hovered.Get() {
+				return a.pal.stopGlassHover()
+			}
+			return a.pal.stopGlass()
+		case composerActionStopping:
+			return chromeGlass{tint: a.pal.Danger.Alpha(.35)}
+		default:
+			if !on {
+				return chromeGlass{tint: a.pal.Text.Alpha(.08)}
+			}
+			if pressed.Get() {
+				return a.pal.primaryGlassPressed()
+			}
+			if hovered.Get() {
+				return a.pal.primaryGlassHover()
+			}
+			return a.pal.primaryGlass()
 		}
-		if pressed.Get() {
-			return a.pal.primaryGlassPressed()
-		}
-		if hovered.Get() {
-			return a.pal.primaryGlassHover()
-		}
-		return a.pal.primaryGlass()
 	})
-	button.Style(style.Width(size)).Children(func() {
-		ui.DynamicOn(busy, func(on bool) {
-			if on && !ui.Untrack(c.Preferences).ReduceMotion {
+	button.Children(func() {
+		ui.DynamicOn(func() composerActionVisual {
+			kind, _, _, on, busy, stopping := a.composerActionState(k)
+			return composerActionVisual{kind: kind, enabled: on, busy: busy, stopping: stopping}
+		}, func(v composerActionVisual) {
+			still := ui.Untrack(c.Preferences).ReduceMotion
+			if (v.busy || v.stopping) && !still {
 				ui.Spinner().Style(style.Width(Space16), style.Height(Space16))
 				return
 			}
-			ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(func() style.Color {
-				if enabled() {
-					return a.pal.OnAccent
+			switch v.kind {
+			case composerActionStop, composerActionStopping:
+				ui.Icon(icon("stop")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.stopInk()))
+			default:
+				ink := a.pal.OnAccent
+				if !v.enabled {
+					ink = a.pal.Text2
 				}
-				return a.pal.Text2
-			}))
+				ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink))
+			}
 		})
 	})
 	button.OnClick(func() {
-		a.send()
+		kind, _, _, _, _, _ := a.composerActionState(k)
+		switch kind {
+		case composerActionStop:
+			a.stopTurn()
+		case composerActionSend:
+			a.send()
+		}
 	})
 }
+
+type composerActionVisual struct {
+	kind     composerActionKind
+	enabled  bool
+	busy     bool
+	stopping bool
+}
+
 func (a *App) previousPrompt(k core.SessionKey) string {
 	for i := len(a.transcript.Get()) - 1; i >= 0; i-- {
 		e := a.transcript.Get()[i]

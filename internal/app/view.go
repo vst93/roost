@@ -1742,7 +1742,9 @@ func (a *App) sessionRow(row view.Row) {
 						}
 						if s.TerminalOnly {
 							mark("terminal", S("tab.terminal"))
-						} else if !s.Writable {
+						} else if !s.Writable && !s.ReadOnly {
+							// A saved history row is an archive by definition; a lock on
+							// every row says nothing and repeats what the source already is.
 							mark("lock", S("settings.readonly"))
 						}
 						if connDown {
