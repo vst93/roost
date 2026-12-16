@@ -197,7 +197,7 @@ rows = [["state_icon", "workspace", "tab", "pane"], ["agent", "terminal_title"]]
 	for _, n := range tt.AccessAll() {
 		// The list's rows are the ones under the controls, in the sidebar's own
 		// column. The header's buttons are also buttons in that column.
-		if n.Role != ui.RoleButton || n.Bounds.X > 340 || n.Bounds.H == 0 || n.Bounds.Y < 140 {
+		if n.Role != ui.RoleButton || n.Bounds.X > 340 || n.Bounds.H == 0 || n.Bounds.Y < 140 || n.Name == S("header.settings") {
 			continue
 		}
 		if n.Bounds.H != RowHeight {

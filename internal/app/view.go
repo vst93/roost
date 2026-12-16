@@ -1171,17 +1171,12 @@ func (a *App) sidebar(bar ui.TitleBar) {
 			a.paneLens()
 		}
 		top := a.headerTop(bar)
-		// One top row holds the brand, the inventory switch, search and
-		// settings; the old full-width search row only repeated three icons
-		// and cost the list a whole row of height.
+		// The top row is only identity: the brand and the inventory switch.
+		// Actions live in the workspace row below, and settings sits at the
+		// bottom-left where a person looks for it.
 		ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
 			ui.Text("roost").Style(style.Font(SerifDisplay), style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText), style.NoShrink(true))
 			a.inventorySelector()
-			search := a.glassIconSquare("search", S("header.search"), a.actionSize()).Tooltip(S("palette.title"))
-			search.OnClick(func() {
-				a.openPalette()
-			})
-			a.sidebarSettings()
 		})
 		if !wide() {
 			a.localStorageBanner()
@@ -1189,6 +1184,11 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		ui.DynamicOn(a.inventory.Get, func(inventoryKind) { a.sidebarControls() })
 		a.sessionInventory()
 		a.sidebarFooter()
+		// Settings floats at the bottom-left over the list, so it stays
+		// reachable without taking a row away from the conversations.
+		ui.Box().Style(style.Position(style.Absolute), style.Left(Space12), style.Bottom(paneInset+Space4), style.ZIndex(4)).Children(func() {
+			a.sidebarSettings()
+		})
 	})
 }
 
@@ -2093,7 +2093,7 @@ func (a *App) demoNotice() {
 	if a.inventory.Peek() != inventoryHermes || !a.isDemo() || len(a.client.Sessions()) == 0 {
 		return
 	}
-	ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(0.34)), style.Padding(Space4, Space8)).Children(func() {
+	ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(0.34)), style.Padding(Space4, Space8), style.Margin(0, 0, 0, Space32+Space8)).Children(func() {
 		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(a.pal.Working))
 		ui.Text(S("conn.demo")).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(a.pal.Working), style.Grow(1), style.MaxLines(1)).Tooltip(S("conn.demoHint"))
 		bareIconSquare("plus", S("state.addSource"), a.tapSize(24)).OnClick(func() {

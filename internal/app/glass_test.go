@@ -205,9 +205,9 @@ func TestGlassControlsRemainVisibleInBothThemes(t *testing.T) {
 			a.theme = tc.pal.Theme(tc.dark)
 			tt := ui.NewTester(a.View, 1240, 820)
 			tt.Frame()
-			button, ok := tt.Find(S("header.search"))
+			button, ok := tt.Find(S("header.settings"))
 			if !ok {
-				t.Fatal("header search button missing")
+				t.Fatal("settings glass button missing")
 			}
 			img := tt.Image()
 			x := int(button.X + button.W/2)

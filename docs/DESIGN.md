@@ -92,7 +92,7 @@
 - **群聊是第二种容器，不是会话**：Hermes 运行时把群聊存在自己的日志里（`groups.*`），有自己的成员、序列号和 id，不是 `/api/sessions` 的一行。所以侧栏在会话列表之上、同一个 inventory 内给它一个独立段「群聊 N」，行内容是 room 名 + `N 个智能体` + 活跃态（`driver_status.member_activity` 的 status 与 tool）。点行正文显示 `groups.log`，复用 transcript 渲染，成员回复在正文上方标出发言者（`Event.Speaker`，来自 `message.member` 的 actor profile）——一个日志里有几个声音，不标就变成同一个 agent 自说自话。房间没有草稿、没有状态、没有置顶，所以**群聊段不受会话筛选影响**，也不进标题计数：筛选面板没有一条条件 room 能满足。实时更新走 `groups.changed` 事件（250ms 合帧重读一次 `groups.list` + `groups.state`），不轮询；老 gateway 回 `-32601` 时群聊段整段不出现，不当错误。`groups.context` 是写方法，读房间上下文一律取 `groups.state` 的 `context` 字段。门禁 `TestGatewayWithoutGroupsDrawsNoRoomSection`、`TestRoomRowOpensTheLogAsTheTranscript`、`TestGroupsChangedReReadsRoomsAndKeepsTheListKeys`。
 - 面板头部固定标题与一行说明（当前模块的列表是什么），中段条件独立滚动，底部「草稿与分组工具」和「重置」固定可见；短窗口不会把出口挤到折叠线以下。说明在窄面板里省略为单行加 Tooltip。
 - **筛选是视图状态，不是通知**：没有横幅、没有清除按钮，条件的效果长在拥有它的控件上——计数进标题，条件数进筛选按钮。标题只在筛选生效时显示「命中 / 总数」，分子是这一屏能看到的行，分母是来源说自己有多少条（`adapter.ListReporter`；来源不报数时回落到本窗口实际持有的行数，绝不编造），两者用不同深浅的墨色区分。未筛选时标题不带数字：分组计数已经加得出总数，再印一遍就是同一个数字说两次。门禁 `TestUnfilteredHeadingShowsNoCount`、`TestFilteredHeadingCountsOnce`、`TestSidebarCountIsTheSourceTotalNotThePageLength`。
-- 桌面侧栏宽 320，会话行高 48；宽度给标题留出完整呼吸空间，行高给标题、类型标签和状态标记留出清楚的层次。
+- 桌面侧栏宽 320，会话行高 48；顶栏只有品牌和来源切换两件事，工作区标题行承载搜索、新建与筛选等动作，设置按钮悬浮在左下角，不占用列表行高。
 - 桌面侧栏和正文共用整窗 `Panel` 底色。侧栏透镜四周留 4 点。会话列表的滚动滑块宽 3 点。
 - 会话标题与动作分别悬浮，留白可直接点选、滚动正文。普通阅读时正文从窗口顶端开始滚动，经过短渐隐进入标题栏。查找、存储或加载提示，以及开启「降低透明度」时，内容从标题栏下方开始。
 - herdr 侧栏按来源、工作区和 tab 顺序组织现有窗格。普通 shell 打开整块终端详情，agent 在抬头切换「对话／终端」。桌面用 MyGo Ghostty 组件渲染 ANSI 彩色屏幕；终端选中内容默认复制到剪贴板，可在设置中关闭，内边距也可调整。右侧用同一片玻璃承托终端正文和操作，原生终端的默认背景透出玻璃底色。右上角用居中线性图标提供聚焦输入、复制和刷新。手机和仅支持单行提交的来源把输入留在玻璃底部。对话重新显示时保留原来的阅读位置和编辑状态。

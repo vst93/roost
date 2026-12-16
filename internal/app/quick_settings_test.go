@@ -25,10 +25,9 @@ func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	light, ok := tt.AccessByRole(ui.RoleRadio, S("settings.themeLight"))
-	if !ok || light.Bounds.Y < settings.Bounds.Y+settings.Bounds.H {
-		t.Fatalf("appearance choices did not open below the gear: %+v", light.Bounds)
+	if !ok || light.Bounds.Y+light.Bounds.H > settings.Bounds.Y {
+		t.Fatalf("appearance choices did not open above the gear: gear=%+v choices=%+v", settings.Bounds, light.Bounds)
 	}
-	tt.MoveTo(ui.Point{X: x, Y: settings.Bounds.Y + settings.Bounds.H + 2})
 	tt.MoveTo(ui.Point{X: light.Bounds.X + light.Bounds.W/2, Y: light.Bounds.Y + light.Bounds.H/2})
 	tt.Advance(300 * time.Millisecond)
 	if err := tt.Click(S("settings.themeLight")); err != nil {

@@ -322,6 +322,10 @@ func (a *App) sidebarControls() {
 		})
 		ui.Spacer()
 		a.sourceScope()
+		search := bareIconSquare("search", S("header.search"), a.actionSize()).Tooltip(S("palette.title"))
+		search.OnClick(func() {
+			a.openPalette()
+		})
 		ui.DynamicOn(a.inventory.Get, func(kind inventoryKind) {
 			if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
 				bareIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
@@ -366,11 +370,19 @@ func (a *App) headingCountInks() (matched, total style.Color) {
 	return a.pal.Text2, a.pal.Text3
 }
 func (a *App) sourceScope() {
-	// The sources come and go as connections do: this one control is remade
-	// with them, so a second source's filter appears without remaking the
-	// heading around it and losing the focus in it.
-	ui.Dynamic(func() {
+	// Rebuild the trigger only when the connection set really changes: a
+	// periodic list refresh must not replace the trigger under an open
+	// popup, which would dismiss the choice the person is making.
+	ui.DynamicOn(func() string {
 		a.rev.Get()
+		conns := a.locationConnections()
+		settings := a.settings.Get()
+		var b strings.Builder
+		for _, conn := range conns {
+			fmt.Fprintf(&b, "%s|%s|%d|%v|", conn.Source.ID, view.SourceLabel(conn.Source), sourceSection(settings, conn.Source), conn.State)
+		}
+		return b.String()
+	}, func(_ string) {
 		a.sourceScopeBody(a.locationConnections())
 	})
 }
@@ -385,15 +397,15 @@ func (a *App) sourceScopeBody(conns []*client.Conn) {
 	}
 	sel := ui.SelectBase(a.sidebarNav.source)
 	// Read as a dependency, not a peek: the range is chosen in this control,
-	// and its label has to follow that choice.
-	current := getSignal(a.sidebarNav.source)
-	label := S("sidebar.allSources")
-	if current != "" {
-		label = a.sourceName(current)
-	}
+	// and its label has to follow that choice without remaking the trigger.
 	sel.Trigger.Label(S("sidebar.sourceFilter")).Style(style.Padding(0, Space8), style.Radius(RadiusPill), style.NoShrink(true), style.MinWidth(0), style.MinHeight(a.actionSize())).Children(func() {
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			ui.Text(label).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
+			ui.Text(func() string {
+				if current := getSignal(a.sidebarNav.source); current != "" {
+					return a.sourceName(current)
+				}
+				return S("sidebar.allSources")
+			}).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
 			ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3))
 		})
 	})
@@ -402,9 +414,10 @@ func (a *App) sourceScopeBody(conns []*client.Conn) {
 		a.popoverSurface(panel)
 		_, height := windowSize(c)
 		ui.ScrollView().Key("source-filter-options").Style(style.MaxHeight(min(float32(360), height/2))).Children(func() {
+			current := a.sidebarNav.source.Peek()
 			option := func(id core.SourceID, name string) {
 				item := sel.Item(id).Label(name).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))
-				a.popoverItem(item, false, false)
+				a.popoverItem(item, false, id == current)
 				item.Children(func() {
 					ui.Text(name).Style(style.FontSize(12), style.TextColor(a.pal.Text), style.MaxLines(1))
 				})

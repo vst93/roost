@@ -233,10 +233,6 @@ func TestSidebarHeaderIsTwoCompactRows(t *testing.T) {
 	if !ok {
 		t.Fatal("settings missing")
 	}
-	cy := func(r ui.Rect) float32 { return r.Y + r.H/2 }
-	if abs32(cy(brand)-cy(search)) > 1 || abs32(cy(brand)-cy(settings)) > 1 {
-		t.Fatalf("brand/search/settings are not on one row: brand=%+v search=%+v settings=%+v", brand, search, settings)
-	}
 	title, ok := tt.Find(a.inventoryTitle())
 	if !ok {
 		t.Fatal("inventory title missing")
@@ -245,14 +241,58 @@ func TestSidebarHeaderIsTwoCompactRows(t *testing.T) {
 	if !ok {
 		t.Fatal("filter missing")
 	}
-	if abs32(cy(title)-cy(filter)) > 1 {
-		t.Fatalf("title and filter are not on one row: title=%+v filter=%+v", title, filter)
+	cy := func(r ui.Rect) float32 { return r.Y + r.H/2 }
+	if abs32(cy(title)-cy(search)) > 1 || abs32(cy(title)-cy(filter)) > 1 {
+		t.Fatalf("title/search/filter are not on one row: title=%+v search=%+v filter=%+v", title, search, filter)
 	}
-	if cy(search) >= cy(title) {
-		t.Fatalf("search is still on a separate row above the title: search=%+v title=%+v", search, title)
+	if cy(brand) >= cy(title) {
+		t.Fatalf("brand and inventory switch should be the top row: brand=%+v title=%+v", brand, title)
+	}
+	if settings.Y <= filter.Y+filter.H {
+		t.Fatalf("settings should sit in the bottom-left footer, not the header: settings=%+v filter=%+v", settings, filter)
 	}
 	rows := r12Rows(tt)
 	if len(rows) > 0 && rows[0].Y > 150 {
 		t.Fatalf("the first session row starts at y=%.1f, header is still too tall", rows[0].Y)
+	}
+}
+
+// The source filter popup highlights the option under the pointer and stays
+// open through an unrelated refresh; only choosing or dismissing closes it.
+func TestSourceFilterPopupHoverAndStability(t *testing.T) {
+	a := r10TwoSources(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("sidebar.sourceFilter")); err != nil {
+		t.Fatalf("open source filter: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	opt, ok := tt.Find("Fixture B")
+	if !ok {
+		t.Fatalf("source option missing: %v", tt.Texts())
+	}
+	px, py := int(opt.X+8), int(opt.Y+opt.H/2)
+	rest := tt.Image().RGBAAt(px, py)
+	tt.MoveTo(ui.Point{X: opt.X + opt.W/2, Y: opt.Y + opt.H/2})
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	hovered := tt.Image().RGBAAt(px, py)
+	delta := absInt(int(hovered.R)-int(rest.R)) + absInt(int(hovered.G)-int(rest.G)) + absInt(int(hovered.B)-int(rest.B))
+	if delta < 12 {
+		t.Fatalf("source option shows no hover effect: rest=%v hovered=%v delta=%d", rest, hovered, delta)
+	}
+	a.refresh()
+	tt.Frame()
+	if _, ok := tt.Find("Fixture B"); !ok {
+		t.Fatal("an unrelated refresh closed the source filter popup")
+	}
+	if err := tt.Click("Fixture B"); err != nil {
+		t.Fatalf("choose source: %v", err)
+	}
+	tt.Frame()
+	if a.sidebarNav.source.Get() != "B" {
+		t.Fatalf("source filter chose %q, want B", a.sidebarNav.source.Get())
 	}
 }

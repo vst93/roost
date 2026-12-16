@@ -323,6 +323,12 @@ func (p Palette) menuItemHover() chromeGlass {
 // and the chosen one carries the accent, because "under the pointer" and "this is the
 // value" are different facts and must not look the same.
 func (a *App) popoverItem(item ui.Element, highlighted, chosen bool) ui.Element {
+	item.Style(
+		s.Hover(s.Background(a.pal.hoverWash())),
+		s.Focused(s.Background(a.pal.hoverWash())),
+		s.Pressed(s.Background(a.pal.pressWash())),
+		ui.Animate(colourTransition()),
+	)
 	switch {
 	case chosen:
 		surface := a.pal.chosenRow()

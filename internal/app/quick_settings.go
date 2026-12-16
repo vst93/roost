@@ -74,7 +74,7 @@ func (a *App) sidebarSettings() {
 		})
 		a.popoverSurface(panel).Label(S("settings.appearance"))
 		a.quickSettingsChoices(keyOpen.Peek())
-	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space4})
+	}, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: Space4})
 	ui.Watch(func() bool { return hovered.Get() || inside.Get() }, func(over, prev bool) {
 		// The first run after a rebuild reads two fresh signals; only a
 		// pointer that was inside and left closes the panel.
