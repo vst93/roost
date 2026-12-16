@@ -1638,7 +1638,7 @@ func (a *App) sectionHeading(title, count string, closed bool) ui.Element {
 		chevron = append(chevron, style.Opacity(0), style.Hover(style.Opacity(1)), style.FocusVisible(style.Opacity(1)))
 	}
 	row.Children(func() {
-		ui.Text(title).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
+		ui.Text(title).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(a.pal.Text2), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 		name := "chevron-down"
 		if closed {
 			name = "chevron-right"
@@ -1696,7 +1696,7 @@ func (a *App) sessionRow(row view.Row) {
 			}
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 				ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {
-					title := ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1))
+					title := ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 					if sel || row.Unread > 0 {
 						title.Style(style.FontWeight(style.Bold))
 					}
@@ -1726,7 +1726,7 @@ func (a *App) sessionRow(row view.Row) {
 								}
 							}
 						}
-						age := ui.Text(meta).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Grow(1), style.MaxLines(1))
+						age := ui.Text(meta).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 						if !s.Updated.IsZero() {
 							age.Tooltip(s.Updated.Local().Format(time.DateTime))
 						}
@@ -1979,8 +1979,12 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 			if ok {
 				headerTitle = a.sessionTitle(s)
 			}
-			paneWidth, _ := windowSize(c)
-			showMeta := paneWidth >= 700
+			windowWidth, _ := windowSize(c)
+			paneWidth := windowWidth
+			if wide() {
+				paneWidth -= a.sidebarWidth
+			}
+			showMeta := paneWidth >= 640
 			ui.Row().Style(style.Gap(Space8), style.Shrink(1), style.MinWidth(0), style.Align(style.Center)).Children(func() {
 				if ok && s.Agent != "" {
 					if _, known := agentIcon(s.Agent); known {
@@ -1988,6 +1992,8 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 							agentMark(s.Agent, 14)
 						})
 					}
+				} else if ok && s.TerminalOnly {
+					ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(S("tab.terminal")).Tooltip(S("tab.terminal"))
 				}
 				// The title takes its own width, not the row's spare space: a
 				// short name beside its meta should not be pushed apart by a
@@ -2019,7 +2025,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 					meta += S("localTitle.marker")
 				}
 				if meta != "" && showMeta {
-					ui.Text(meta).Style(style.Font(MonoCode), style.FontSize(11), style.TextColor(a.pal.Text3), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).Tooltip(fullMeta)
+					ui.Text(meta).Style(style.Font(MonoCode), style.FontSize(11), style.TextColor(a.pal.Text3), style.Shrink(1), style.MinWidth(0), style.MaxWidth(headerMetaMax), style.SingleLine(true), style.Ellipsis("…")).Tooltip(fullMeta)
 				}
 			})
 		})
@@ -2130,6 +2136,12 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 								st.WideChat = !st.WideChat
 							})
 						})
+						if a.closable(s) {
+							m.Separator()
+							m.Item(S("pane.close")).Disabled(a.closingSession).OnClick(func() {
+								a.closeSession(s)
+							})
+						}
 					}, a.glassMenu())
 				}
 			})
@@ -2164,6 +2176,10 @@ func (a *App) headerReserve(bar ui.TitleBar) float32 {
 
 const headerActionGap = Space4
 const titleMinWidth float32 = 96
+
+// headerMetaMax bounds the path beside the title: the title names the
+// conversation, and a long directory must not push it out of the bar.
+const headerMetaMax float32 = 180
 const headerActionSize = 34
 
 func (a *App) tapMin() float32 {
@@ -2806,7 +2822,7 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 	}
 	ui.Column().Style(style.Width(w), style.Padding(gap, 0, 0, 0), style.Gap(Space4)).Children(func() {
 		ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
-			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
+			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Background(a.pal.nestedWash()), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
 			row.Group()
 			row.Children(func() {
 				name := "chevron-right"
@@ -2815,9 +2831,9 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 				}
 				ui.Icon(icon(name)).Style(style.Width(9), style.Height(9), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
 				ui.Icon(icon("tool")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
-				ui.Text(summary).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(a.pal.Text2), style.NoShrink(true))
+				ui.Text(summary).Style(style.Font("monospace"), style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.NoShrink(true))
 				if names != "" {
-					ui.Text(names).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(a.pal.Text3), style.Grow(1), style.MaxLines(1))
+					ui.Text(names).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(a.pal.Text3), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 				}
 			})
 			row.OnClick(func() {
@@ -2831,10 +2847,15 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 			})
 		})
 		if open {
-			ui.Column().Style(style.Padding(0, Space12, 0, 0), style.Gap(Space4), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8))).Children(func() {
-				for _, e := range it.group {
-					a.foldedRow(e, maxf(0, w-Space12))
-				}
+			// The group is one layer above its calls: a hairline down the left
+			// marks the nesting, and the calls sit indented under the header.
+			ui.Row().Style(style.Width(w), style.Align(style.Stretch), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8))).PassThrough(true).Children(func() {
+				ui.Box().Style(style.Width(1), style.Background(a.pal.Hairline), style.Margin(0, Space4, 0, Space12), style.NoShrink(true))
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
+					for _, e := range it.group {
+						a.foldedRow(e, maxf(0, w-Space24))
+					}
+				})
 			})
 		}
 	})
@@ -2915,7 +2936,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 					})
 				}
 			}
-			ui.Column().Style(style.Radius(RadiusControl), style.Background(a.pal.Code)).Children(func() {
+			ui.Column().Style(style.Radius(RadiusControl), style.Background(a.pal.foldedSurface()), style.BorderWidth(1), style.BorderColor(a.pal.Stroke), style.Overflow(style.Clip)).Children(func() {
 				ui.Row().Style(style.Padding(Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 					ui.Textf(S("event.lines"), strings.Count(text, "\n")+1).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 					ui.Spacer()
@@ -3127,7 +3148,7 @@ func (a *App) screenView(e core.Event) {
 	if collapsible && !open {
 		return
 	}
-	ui.Column().Style(style.Radius(RadiusCard), style.Background(a.pal.Code), style.Overflow(style.Clip)).Children(func() {
+	ui.Column().Style(style.Radius(RadiusCard), style.Background(a.pal.foldedSurface()), style.BorderWidth(1), style.BorderColor(a.pal.Stroke), style.Overflow(style.Clip)).Children(func() {
 		ui.Row().Style(style.Padding(Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			ui.Text(S("event.screenSource")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			ui.Spacer()

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	style "github.com/egoist/mygo/style"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
@@ -63,8 +62,7 @@ func (a *App) closeButton(s core.Session) {
 		return
 	}
 	label := S("pane.close")
-	b := bareIconSquare("close", label, 20).Disabled(a.closingSession)
-	b.Style(style.Invisible(true), style.GroupHover(style.Invisible(false)), style.FocusWithin(style.Invisible(false)))
+	b := bareIconSquare("close", label, a.actionSize()).Disabled(a.closingSession)
 	b.Tooltip(label)
 	b.OnClick(func() {
 		a.closeSession(s)
@@ -89,7 +87,10 @@ func (a *App) closeButton(s core.Session) {
 // A closed pane takes the conversation with it: what is on screen is a
 // pane that no longer exists, so the window goes back to the list
 // rather than showing the last frame of a dead terminal.
-// closeButton is the row's close control, drawn on hover and on focus.
+// closeButton is the header's close control, drawn at the same size as the
+// actions beside it. It is shown whenever the pane can be closed rather than
+// hidden while holding its slot open: an empty gap in the cluster reads as a
+// layout mistake.
 //
 // It is a real button with a real hit area rather than a mark that happens to be
 // clickable: a control a person only finds by accident has to be one they can also

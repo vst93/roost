@@ -33,7 +33,8 @@ func TestConsecutiveToolCallsCollapseIntoAGroup(t *testing.T) {
 		t.Fatalf("fixture has %d tool events, want a consecutive pair", len(tools))
 	}
 	groupLabel := fmt.Sprintf(S("event.toolGroup"), 2) + " · Read · Grep"
-	if _, ok := tt.AccessByRole(ui.RoleButton, groupLabel); !ok {
+	groupRow, ok := tt.AccessByRole(ui.RoleButton, groupLabel)
+	if !ok {
 		t.Fatalf("the tool run is not one group row; the surface has %v", tt.Texts())
 	}
 	// The individual calls stay folded inside the closed group.
@@ -48,6 +49,10 @@ func TestConsecutiveToolCallsCollapseIntoAGroup(t *testing.T) {
 	readRow, ok := tt.AccessByRole(ui.RoleButton, view.ToolLine(evs[tools[0]]))
 	if !ok {
 		t.Fatalf("opening the group did not show its tool calls: %v", tt.Texts())
+	}
+	// The calls sit one layer under their group, indented past its edge.
+	if readRow.Bounds.X < groupRow.Bounds.X+8 {
+		t.Errorf("a grouped call is not indented under its group: group X=%g call X=%g", groupRow.Bounds.X, readRow.Bounds.X)
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, view.ToolLine(evs[tools[1]])); !ok {
 		t.Fatal("opening the group did not show the second tool call")
@@ -70,6 +75,17 @@ func TestConsecutiveToolCallsCollapseIntoAGroup(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("package upload_test") {
 		t.Errorf("opening a tool row did not show its body: %v", tt.Texts())
+	}
+}
+
+// An opened detail body in the light palette is a soft inset, not a glaring
+// pure white block under the conversation.
+func TestLightFoldedSurfaceIsNotPureWhite(t *testing.T) {
+	if c := Light().foldedSurface(); c.R == 255 && c.G == 255 && c.B == 255 {
+		t.Fatalf("the light folded surface is pure white: %+v", c)
+	}
+	if Light().foldedSurface() == Light().conversationCanvas() {
+		t.Fatal("the folded surface does not separate from the canvas")
 	}
 }
 

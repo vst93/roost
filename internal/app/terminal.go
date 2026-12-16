@@ -396,7 +396,11 @@ func (a *App) terminalHeaderActions() {
 	}
 	keyboard = keyboard && t.native != nil
 	w, _ := windowSize(c)
-	compactTools := w < 540
+	paneWidth := w
+	if wide() {
+		paneWidth -= a.sidebarWidth
+	}
+	compactTools := paneWidth < 600
 	ui.Row().Style(style.Height(a.headerSurfaceHeight()), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
 		if a.terminalCreator(t.key.Source) != nil {
 			bareIconSquare("plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
@@ -423,6 +427,9 @@ func (a *App) terminalHeaderActions() {
 			glyph = "check"
 		}
 		if !compactTools {
+			if a.closable(t.pane) {
+				a.closeButton(t.pane)
+			}
 			bareIconSquare(glyph, S("terminal.copy"), a.actionSize()).Disabled(!hasSnapshot).OnClick(func() {
 				t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
 				t.copied = t.copyErr == nil
@@ -459,6 +466,12 @@ func (a *App) terminalHeaderActions() {
 				}
 				a.readTerminal()
 			})
+			if a.closable(t.pane) {
+				m.Separator()
+				m.Item(S("pane.close")).Disabled(a.closingSession).OnClick(func() {
+					a.closeSession(t.pane)
+				})
+			}
 		}, a.glassMenu())
 	})
 }

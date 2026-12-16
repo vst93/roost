@@ -84,6 +84,26 @@ func (p Palette) hoverWash() s.Color {
 	return s.RGBA(255, 255, 255, .08)
 }
 
+// nestedWash is the quiet fill that marks a nested row — a run of tool calls
+// holding its own calls — without reading as a button: half the hover wash.
+func (p Palette) nestedWash() s.Color {
+	if p.isLight() {
+		return s.RGBA(0, 0, 0, .035)
+	}
+	return s.RGBA(255, 255, 255, .04)
+}
+
+// foldedSurface is the inset background of an opened detail body (tool output,
+// a terminal screen). Dark uses the code depth; light uses a soft cool grey a
+// step off the canvas rather than pure white, which glares under a stack of
+// opened rows.
+func (p Palette) foldedSurface() s.Color {
+	if p.isLight() {
+		return s.Hex("#f1f3f8")
+	}
+	return p.Code
+}
+
 // hoverWashOf and pressWashOf are the same rule for the helpers that only have
 // a context, not a palette. They read the theme the frame is drawing in.
 func hoverWashOf() s.Color {

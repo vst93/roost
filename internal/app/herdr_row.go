@@ -34,20 +34,21 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
 			// workspace share every field the spaces layout has — without the title they
 			// would be four identical lines. The title is what herdr's own tab row shows
 			// for the same pane.
-			title := ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1))
+			title := ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 			if sel || row.Unread > 0 {
 				title.Style(style.FontWeight(style.Bold))
 			}
 			if len(lines) == 0 {
 				return
 			}
-			ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.MaxLines(1)).Children(func() {
-				a.herdrMarks(s, row)
+			ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.MaxLines(1), style.MinWidth(0)).Children(func() {
 				for _, fields := range lines {
 					for _, field := range fields {
 						a.herdrField(field, s.Status, false, sel)
 					}
 				}
+				ui.Spacer()
+				a.herdrMarks(s, row)
 			})
 		})
 		// The state sits at the row's right edge, centred on its height: it
@@ -96,7 +97,7 @@ func (a *App) herdrField(field herdrtui.SidebarField, status core.Status, first,
 			ink = parsed
 		}
 	}
-	text := ui.Text(field.Text).Style(style.FontSize(FontLabel), style.TextColor(ink), style.MaxLines(1), style.Shrink(1), style.MinWidth(0))
+	text := ui.Text(field.Text).Style(style.FontSize(FontLabel), style.TextColor(ink), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 	if field.Bold || first && sel {
 		text.Style(style.FontWeight(style.Bold))
 	}
