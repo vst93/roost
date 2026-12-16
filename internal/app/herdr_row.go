@@ -122,7 +122,9 @@ func (a *App) herdrMarks(s core.Session, row view.Row) {
 	if row.Pinned {
 		mark("lock", S("sidebar.pinned"))
 	}
-	if !s.Writable {
+	if s.TerminalOnly {
+		mark("terminal", S("tab.terminal"))
+	} else if !s.Writable {
 		mark("lock", S("settings.readonly"))
 	}
 	if row.Unread > 0 {
