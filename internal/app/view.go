@@ -1237,17 +1237,188 @@ func (a *App) filterNoMatchNotice() {
 }
 
 type transcriptItem struct {
-	ev      core.Event
-	index   int
+	ev    core.Event
+	index int
+	// last is the last event index this row covers; a single event covers
+	// only itself, a tool group covers the run it stands for.
+	last    int
 	working bool
 	// open is the row's disclosure state as it was built: a row whose item
 	// did not change is kept, so the state has to be part of the item or the
 	// fold controls would change nothing.
 	open bool
+	// group is the run of consecutive tool calls this row stands for, when
+	// there is more than one; ev is the first of them. membersOpen keeps each
+	// member's own disclosure state in the item so opening one rebuilds the
+	// row, as a single tool row's open field does.
+	group       []core.Event
+	membersOpen []bool
 	// loadEarlier is the first row while the session has older pages. It is
 	// part of the list so it scrolls under the header with the prose.
 	loadEarlier bool
 }
+
+// containsEvent reports whether the row shows the event with this id, either
+// as itself or as one of its grouped tool calls.
+func (it transcriptItem) containsEvent(id string) bool {
+	if id == "" {
+		return false
+	}
+	if it.ev.ID == id {
+		return true
+	}
+	for _, e := range it.group {
+		if e.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// toolGroupable reports whether a tool event joins the run of consecutive tool
+// calls around it. A subagent row is an event of its own — it opens another
+// conversation — so it stays out of the group.
+func toolGroupable(e core.Event) bool {
+	return e.Kind == core.EventTool && !(e.ChildID != "" && e.Tool == "")
+}
+
+// toolGroupOpen is the disclosure state of a run of tool calls: the toolbar's
+// one-shot all-open/all-closed mode first, then the run's own choice.
+func (a *App) toolGroupOpen(firstID string) bool {
+	if a.contentMode > 0 {
+		return true
+	}
+	if a.contentMode < 0 {
+		return false
+	}
+	return a.folded["group:"+firstID]
+}
+
+// transcriptItemCount is how many event rows the transcript shows, with each
+// run of consecutive tool calls counting once.
+func transcriptItemCount(evs []core.Event) int {
+	items := 0
+	for i := 0; i < len(evs); {
+		i += toolRunLen(evs, i)
+		items++
+	}
+	return items
+}
+
+// toolRunLen is how many events the tool run starting at i covers: one for an
+// ordinary event or a lone tool call, the whole run when two or more
+// consecutive tools group.
+func toolRunLen(evs []core.Event, i int) int {
+	if !toolGroupable(evs[i]) {
+		return 1
+	}
+	j := i + 1
+	for j < len(evs) && toolGroupable(evs[j]) {
+		j++
+	}
+	if j-i >= 2 {
+		return j - i
+	}
+	return 1
+}
+
+// toolGroupAt is the first event's id of the tool group containing eventIndex,
+// when the event is part of a group of two or more.
+func toolGroupAt(evs []core.Event, eventIndex int) (string, bool) {
+	for i := 0; i < len(evs); {
+		n := toolRunLen(evs, i)
+		if n >= 2 && eventIndex >= i && eventIndex < i+n {
+			return evs[i].ID, true
+		}
+		i += n
+	}
+	return "", false
+}
+
+// loadEarlierShown is showLoadEarlier without binding reads, for the scroll
+// and jump handlers that map an event index to a list row.
+func (a *App) loadEarlierShown() bool {
+	if !a.hasSel.Peek() || !a.transcriptMore.Peek() {
+		return false
+	}
+	if _, isRoom := core.RoomIDOf(a.selected.Peek()); isRoom {
+		return false
+	}
+	return inventoryOf(a.sourceOf(a.selected.Peek().Source).Kind) != inventoryHerdr
+}
+
+// transcriptItemIndex maps an event index to the list row that shows it, so a
+// jump or a restored reading position lands on a tool group's row rather than
+// counting the events it folded together.
+func (a *App) transcriptItemIndex(eventIndex int) int {
+	evs := a.transcript.Peek()
+	item := 0
+	for i := 0; i < len(evs); {
+		n := toolRunLen(evs, i)
+		if eventIndex >= i && eventIndex < i+n {
+			if a.loadEarlierShown() {
+				item++
+			}
+			return item
+		}
+		item++
+		i += n
+	}
+	if a.loadEarlierShown() {
+		item++
+	}
+	return item
+}
+
+// transcriptEventIndex maps a list row back to the first event it shows.
+func (a *App) transcriptEventIndex(itemIndex int) int {
+	evs := a.transcript.Peek()
+	if a.loadEarlierShown() {
+		if itemIndex <= 0 {
+			return 0
+		}
+		itemIndex--
+	}
+	item := 0
+	for i := 0; i < len(evs); {
+		if item == itemIndex {
+			return i
+		}
+		item++
+		i += toolRunLen(evs, i)
+	}
+	return len(evs)
+}
+
+// toolGroupSummary is what a collapsed run says: one repeated tool reads as
+// "Read ×3", mixed tools as "Tool calls ×3" followed by their names.
+func toolGroupSummary(group []core.Event) (summary, names, label string) {
+	seen := map[string]bool{}
+	var unique []string
+	for _, e := range group {
+		name := strings.TrimSpace(e.Tool)
+		if name == "" {
+			name = S("event.tool")
+		}
+		if !seen[name] {
+			seen[name] = true
+			unique = append(unique, name)
+		}
+	}
+	names = strings.Join(unique, " · ")
+	if len(unique) == 1 {
+		summary = fmt.Sprintf("%s ×%d", unique[0], len(group))
+		return summary, "", summary
+	}
+	summary = fmt.Sprintf(S("event.toolGroup"), len(group))
+	if names != "" {
+		label = summary + " · " + names
+	} else {
+		label = summary
+	}
+	return summary, names, label
+}
+
 type sidebarItem struct {
 	header     bool
 	roomHeader bool
@@ -2115,11 +2286,32 @@ func (a *App) transcriptItems() []transcriptItem {
 	if a.showLoadEarlier() {
 		items = append(items, transcriptItem{loadEarlier: true})
 	}
-	for i, ev := range evs {
-		items = append(items, transcriptItem{ev: ev, index: i, open: a.contentDisclosureOpen(ev.ID)})
+	for i := 0; i < len(evs); {
+		ev := evs[i]
+		if toolGroupable(ev) {
+			j := i + 1
+			for j < len(evs) && toolGroupable(evs[j]) {
+				j++
+			}
+			if j-i >= 2 {
+				group := evs[i:j]
+				membersOpen := make([]bool, len(group))
+				for k, e := range group {
+					membersOpen[k] = a.contentDisclosureOpen(e.ID)
+				}
+				items = append(items, transcriptItem{
+					ev: ev, index: i, last: j - 1, group: group, membersOpen: membersOpen,
+					open: a.toolGroupOpen(ev.ID),
+				})
+				i = j
+				continue
+			}
+		}
+		items = append(items, transcriptItem{ev: ev, index: i, last: i, open: a.contentDisclosureOpen(ev.ID)})
+		i++
 	}
 	if hasWorkingTail {
-		items = append(items, transcriptItem{index: len(evs), working: true})
+		items = append(items, transcriptItem{index: len(evs), last: len(evs), working: true})
 	}
 	return items
 }
@@ -2175,6 +2367,9 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 			if it.working {
 				return "working"
 			}
+			if it.group != nil {
+				return "tools:" + it.ev.ID
+			}
 			return it.ev.ID
 		}, func(it transcriptItem, r ui.ListRow) {
 			if it.loadEarlier {
@@ -2184,11 +2379,14 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 			ui.Row().Style(style.Justify(style.Center)).Children(func() {
 				if !it.working {
 					row := ui.Column().Style(style.Width(prose))
-					if tint := a.findRowTint(it.ev.ID); tint != style.Transparent {
-						row.Style(style.Background(tint), style.Radius(RadiusCard), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}))
+					highlight := it.ev.ID == a.findID || it.group != nil && it.containsEvent(a.findID)
+					if highlight {
+						if tint := a.findRowTint(a.findID); tint != style.Transparent {
+							row.Style(style.Background(tint), style.Radius(RadiusCard), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}))
+						}
 					}
 					row.Children(func() {
-						if a.searching.Peek() && a.findID != "" && it.ev.ID == a.findID {
+						if a.searching.Peek() && a.findID != "" && highlight {
 							label := S("search.current")
 							if a.findIndex < 0 {
 								label = S("search.resultMarker")
@@ -2199,8 +2397,12 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 							})
 						}
 						evs, _ := a.transcriptRows()
-						a.eventRow(it.ev, prevEvent(evs, it.index), prose)
-						if it.index == len(evs)-1 && rowStreaming(evs) {
+						if it.group != nil {
+							a.toolGroupRow(it, prevEvent(evs, it.index), prose)
+						} else {
+							a.eventRow(it.ev, prevEvent(evs, it.index), prose)
+						}
+						if it.last == len(evs)-1 && rowStreaming(evs) {
 							a.transcriptActivity(S("event.writing"))
 						}
 					}).DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -2266,7 +2468,7 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 		}).DrawOver(func(_ *ui.Painter, viewport ui.Rect) {
 			targetRow := turnRow(a.turnJump.id, a.transcript.Peek())
 			if a.turnGlide.active && targetRow >= 0 {
-				a.advanceTurnGlide(targetRow, viewport, targetY, targetFound, Space16)
+				a.advanceTurnGlide(a.transcriptItemIndex(targetRow), viewport, targetY, targetFound, Space16)
 			}
 			if rowAtTop != a.turnAtTop {
 				a.turnAtTop = rowAtTop
@@ -2585,6 +2787,59 @@ func (a *App) eventTokens(e core.Event) {
 	exact := fmt.Sprintf(S("event.tokensExact"), view.TokensExact(in), view.TokensExact(out))
 	ui.Textf("%s ↑ %s ↓", view.Tokens(in), view.Tokens(out)).Style(style.FontSize(10), style.TextColor(a.pal.Text3.Alpha(.75))).Tooltip(exact).Unselectable()
 }
+
+// toolGroupRow draws a run of consecutive tool calls as one disclosure: the
+// header says how many ran, and opening it shows the calls themselves, each
+// still opening into its own body.
+func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
+	open := it.open
+	summary, names, label := toolGroupSummary(it.group)
+	grouped := sameRun(prev, it.ev)
+	gap := Space24
+	if prev.ID == "" {
+		gap = 0
+	} else if grouped {
+		gap = Space12
+		if prev.Kind == core.EventTool || prev.Kind == core.EventThinking {
+			gap = Space4
+		}
+	}
+	ui.Column().Style(style.Width(w), style.Padding(gap, 0, 0, 0), style.Gap(Space4)).Children(func() {
+		ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
+			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
+			row.Group()
+			row.Children(func() {
+				name := "chevron-right"
+				if open {
+					name = "chevron-down"
+				}
+				ui.Icon(icon(name)).Style(style.Width(9), style.Height(9), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
+				ui.Icon(icon("tool")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
+				ui.Text(summary).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(a.pal.Text2), style.NoShrink(true))
+				if names != "" {
+					ui.Text(names).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(a.pal.Text3), style.Grow(1), style.MaxLines(1))
+				}
+			})
+			row.OnClick(func() {
+				a.contentMode = 0
+				if a.folded == nil {
+					a.folded = map[string]bool{}
+				}
+				a.folded["group:"+it.ev.ID] = !open
+				a.holdPlace()
+				a.refresh()
+			})
+		})
+		if open {
+			ui.Column().Style(style.Padding(0, Space12, 0, 0), style.Gap(Space4), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8))).Children(func() {
+				for _, e := range it.group {
+					a.foldedRow(e, maxf(0, w-Space12))
+				}
+			})
+		}
+	})
+}
+
 func (a *App) foldedRow(e core.Event, w float32) {
 	open := a.contentDisclosureOpen(e.ID)
 	label, text := view.EventHeading(e), e.Text
@@ -2619,15 +2874,16 @@ func (a *App) foldedRow(e core.Event, w float32) {
 		label = S("event.thinking")
 	}
 	ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
-		row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin())).Focusable().Role(ui.RoleButton).Label(label)
+		row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
+		row.Group()
 		row.Children(func() {
 			name := "chevron-right"
 			if open {
 				name = "chevron-down"
 			}
-			ui.Icon(icon(name)).Style(style.Width(9), style.Height(9), style.TextColor(a.pal.Text3))
+			ui.Icon(icon(name)).Style(style.Width(9), style.Height(9), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
 			if toolName != "" {
-				ui.Icon(icon("tool")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3)).Tooltip(toolName).Label(toolName)
+				ui.Icon(icon("tool")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))).Tooltip(toolName).Label(toolName)
 			}
 			if !a.searchRichText(label, 12, a.pal.Text2) {
 				ui.Text(label).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))

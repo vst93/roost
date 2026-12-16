@@ -61,7 +61,7 @@ func (a *App) currentTurn(turns []conversationTurn) int {
 	if a.list == nil || a.list.AtEnd() {
 		return len(turns) - 1
 	}
-	first = max(first, a.turnAtTop)
+	first = max(a.transcriptEventIndex(first), a.turnAtTop)
 	return max(0, sort.Search(len(turns), func(i int) bool {
 		return turns[i].row > first
 	})-1)
@@ -89,7 +89,7 @@ func (a *App) jumpToTurn(turn conversationTurn) {
 	if c.Preferences().ReduceMotion {
 		a.turnGlide = turnGlide{}
 		if a.list != nil {
-			a.list.ScrollTo(turn.row, s.Start)
+			a.list.ScrollTo(a.transcriptItemIndex(turn.row), s.Start)
 		}
 	} else {
 		a.turnGlide = turnGlide{active: true}
@@ -135,7 +135,8 @@ func (a *App) advanceTurnGlide(row int, viewport ui.Rect, rowY float32, found bo
 		if a.list != nil {
 			first, _ = a.list.Visible()
 		}
-		average := (scroll.MaxY() + viewport.H - topPadding) / float32(len(a.transcript.Peek()))
+		count := max(1, transcriptItemCount(a.transcript.Peek()))
+		average := (scroll.MaxY() + viewport.H - topPadding) / float32(count)
 		if g.attempts == 0 {
 			destination = float32(row) * average
 		} else {

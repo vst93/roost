@@ -243,9 +243,18 @@ func TestShots(t *testing.T) {
 		case "streaming-dark", "streaming-still":
 			a.open(core.SessionKey{Source: "demo", ID: "s2"})
 			waitLoad(t, a)
+			prevTool := false
 			for _, e := range a.transcript.Get() {
 				if e.Kind == core.EventTool {
 					a.folded[e.ID] = true
+				}
+				if toolGroupable(e) {
+					if !prevTool {
+						a.folded["group:"+e.ID] = true
+					}
+					prevTool = true
+				} else {
+					prevTool = false
 				}
 			}
 			a.preview.Set(&core.Event{Kind: core.EventMessage, Role: core.RoleAssistant, Streaming: true, Text: "I've noted that. Here is what I would do next:"})

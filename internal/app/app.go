@@ -1622,7 +1622,7 @@ func (a *App) saveReading() {
 	if a.list != nil {
 		first, _ = a.list.Visible()
 	}
-	first = max(0, min(first, len(a.transcript.Get())-1))
+	first = max(0, min(a.transcriptEventIndex(first), len(a.transcript.Get())-1))
 	id := a.transcript.Get()[first].ID
 	atEnd := a.following.Get()
 	k := a.selected.Get()
@@ -1671,8 +1671,9 @@ func (a *App) restorePendingReading(k core.SessionKey) {
 		a.hasPendingScrollID = false
 		a.following.Set(false)
 		a.holdPlace()
-		a.list.ScrollTo(i, style.Start)
-		a.readingTarget, a.readingTries = i, 0
+		item := a.transcriptItemIndex(i)
+		a.list.ScrollTo(item, style.Start)
+		a.readingTarget, a.readingTries = item, 0
 		a.settleReadingRow()
 		return
 	}

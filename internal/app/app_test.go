@@ -343,8 +343,8 @@ func TestANewMessageArrivesInViewWhenStoppedNearTheEnd(t *testing.T) {
 			tt.Frame()
 			_, last := a.list.Visible()
 			if c.follows {
-				if last != len(a.transcript.Get()) {
-					t.Fatalf("the new message is not in view: last visible row %d of %d", last, len(a.transcript.Get())-1)
+				if want := transcriptItemCount(a.transcript.Get()); last != want {
+					t.Fatalf("the new message is not in view: last visible row %d of %d", last, want-1)
 				}
 				return
 			}

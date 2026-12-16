@@ -117,11 +117,19 @@ func (a *App) locateHistoryRow(i int) {
 		}
 		a.folded[e.ID] = true
 	}
+	// A tool call inside a group is shown by the group's row: open the run so
+	// the match has a row of its own to land on.
+	if groupID, ok := toolGroupAt(a.transcript.Peek(), i); ok {
+		if a.folded == nil {
+			a.folded = map[string]bool{}
+		}
+		a.folded["group:"+groupID] = true
+	}
 	a.following.Set(false)
 	a.turnJump = turnJumpState{}
 	a.turnGlide = turnGlide{}
 	if a.list != nil {
-		a.list.ScrollTo(i, s.Start)
+		a.list.ScrollTo(a.transcriptItemIndex(i), s.Start)
 	}
 	a.refresh()
 }
