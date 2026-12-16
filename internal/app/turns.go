@@ -135,7 +135,7 @@ func (a *App) advanceTurnGlide(row int, viewport ui.Rect, rowY float32, found bo
 		if a.list != nil {
 			first, _ = a.list.Visible()
 		}
-		count := max(1, transcriptItemCount(a.transcript.Peek()))
+		count := max(1, len(a.transcriptLayout()))
 		average := (scroll.MaxY() + viewport.H - topPadding) / float32(count)
 		if g.attempts == 0 {
 			destination = float32(row) * average

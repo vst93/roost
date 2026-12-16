@@ -225,6 +225,18 @@ func (a *App) appearanceFields(s store.Settings) {
 				s.Notify = on
 			})
 		})
+		thinking := 0
+		switch s.ThinkingDisplay {
+		case "hidden":
+			thinking = 1
+		case "unified":
+			thinking = 2
+		}
+		a.preferenceChoice(S("settings.thinking"), thinking, []string{S("settings.thinkingInline"), S("settings.thinkingHidden"), S("settings.thinkingUnified")}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.ThinkingDisplay = []string{"", "hidden", "unified"}[i]
+			})
+		})
 		a.preferenceSwitch(S("settings.confirmClose"), s.ConfirmClose, func(on bool) {
 			a.setSettings(func(s *store.Settings) {
 				s.ConfirmClose = on

@@ -410,6 +410,7 @@ type App struct {
 	sidebarWidth               float32
 	sidebarNav                 sidebarState
 	reorder                    reorderState
+	reorderSig                 *ui.Signal[uint64]
 	closingSession             bool
 	splittingPane              bool
 	inventory                  *ui.Signal[inventoryKind]
@@ -426,6 +427,7 @@ type App struct {
 	transcriptScroll           *ui.ScrollState
 	md                         markdown.Options
 	replyMarkdown              markdown.Options
+	userMarkdown               markdown.Options
 	folded                     map[string]bool
 	quickOpen                  *ui.Signal[bool]
 	contentMode                int
@@ -1366,6 +1368,10 @@ func (a *App) applyMarkdown() {
 	a.md.Theme = a.markdownTheme()
 	a.md.CodeBlock = a.codeBlock
 	a.replyMarkdown.Theme = a.md.Theme
+	// A person's own message keeps the lines they typed: Markdown reads a
+	// single newline as a space, which ran a multi-line prompt together.
+	a.userMarkdown.Theme = a.md.Theme
+	a.userMarkdown.PreserveLineBreaks = true
 	a.replyMarkdown.Block = a.markdownDiagnostic
 	a.replyMarkdown.CodeBlock = func(b *markdown.CodeBlockView) {
 		text := b.Code()
@@ -1865,6 +1871,9 @@ func (a *App) initSignals() {
 	}
 	if a.rev == nil {
 		a.rev = ui.NewSignal(uint64(0))
+	}
+	if a.reorderSig == nil {
+		a.reorderSig = ui.NewSignal(uint64(0))
 	}
 	if a.searching == nil {
 		a.searching = ui.NewSignal(false)

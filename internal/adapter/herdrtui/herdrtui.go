@@ -758,8 +758,12 @@ func (a *Adapter) sendKeys(ctx context.Context, paneID, text string, keys ...str
 
 // Interrupt implements adapter.Interrupter: the key the agent itself listens
 // for, sent to the pane that runs it.
+//
+// Escape is the interrupt key of the agents herdr runs (pi, Claude Code,
+// Codex): Ctrl+C clears the input or exits in some of them instead of
+// aborting the turn, so the button looked dead while the agent kept working.
 func (a *Adapter) Interrupt(ctx context.Context, paneID string) error {
-	return a.sendKeys(ctx, paneID, "", "ctrl+c")
+	return a.sendKeys(ctx, paneID, "", "esc")
 }
 
 // lastPathPart is the last element of a path, for naming a pane by where it is.

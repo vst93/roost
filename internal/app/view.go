@@ -1237,11 +1237,39 @@ func (a *App) filterNoMatchNotice() {
 	})
 }
 
+// livePreviewID is the stable row key of a reply still streaming.
+const livePreviewID = "live-preview"
+
+type thinkingMode int
+
+const (
+	thinkingInline thinkingMode = iota
+	thinkingHidden
+	thinkingUnified
+)
+
+func parseThinkingMode(v string) thinkingMode {
+	switch v {
+	case "hidden":
+		return thinkingHidden
+	case "unified":
+		return thinkingUnified
+	}
+	return thinkingInline
+}
+
+func (a *App) thinkingMode() thinkingMode {
+	if a.settings == nil {
+		return thinkingInline
+	}
+	return parseThinkingMode(a.settings.Get().ThinkingDisplay)
+}
+
 type transcriptItem struct {
 	ev    core.Event
 	index int
 	// last is the last event index this row covers; a single event covers
-	// only itself, a tool group covers the run it stands for.
+	// only itself, a group covers the run it stands for.
 	last    int
 	working bool
 	// open is the row's disclosure state as it was built: a row whose item
@@ -1254,13 +1282,40 @@ type transcriptItem struct {
 	// row, as a single tool row's open field does.
 	group       []core.Event
 	membersOpen []bool
+	// thinking is a turn's collected thinking when the display mode groups
+	// them at the top of the answer.
+	thinking    []core.Event
+	thinkingIdx []int
+	// members are the original event indices this row shows, for scrolling
+	// and find jumps.
+	members []int
+	// preview marks the live streaming reply: its row stays the same item
+	// while the text grows, so the list does not remake it and lose its
+	// measured height (and with it the scroll position) on every delta.
+	preview bool
 	// loadEarlier is the first row while the session has older pages. It is
 	// part of the list so it scrolls under the header with the prose.
 	loadEarlier bool
 }
 
+func transcriptItemKey(it transcriptItem) string {
+	if it.loadEarlier {
+		return "load-earlier"
+	}
+	if it.working {
+		return "working"
+	}
+	if it.thinking != nil {
+		return "think:" + it.ev.ID
+	}
+	if it.group != nil {
+		return "tools:" + it.ev.ID
+	}
+	return it.ev.ID
+}
+
 // containsEvent reports whether the row shows the event with this id, either
-// as itself or as one of its grouped tool calls.
+// as itself or as one of its grouped calls or thinking.
 func (it transcriptItem) containsEvent(id string) bool {
 	if id == "" {
 		return false
@@ -1269,6 +1324,11 @@ func (it transcriptItem) containsEvent(id string) bool {
 		return true
 	}
 	for _, e := range it.group {
+		if e.ID == id {
+			return true
+		}
+	}
+	for _, e := range it.thinking {
 		if e.ID == id {
 			return true
 		}
@@ -1283,55 +1343,182 @@ func toolGroupable(e core.Event) bool {
 	return e.Kind == core.EventTool && !(e.ChildID != "" && e.Tool == "")
 }
 
-// toolGroupOpen is the disclosure state of a run of tool calls: the toolbar's
-// one-shot all-open/all-closed mode first, then the run's own choice.
-func (a *App) toolGroupOpen(firstID string) bool {
+// contentGroupOpen is the disclosure state of a grouped row: the toolbar's
+// one-shot all-open/all-closed mode first, then the group's own choice.
+func (a *App) contentGroupOpen(key string) bool {
 	if a.contentMode > 0 {
 		return true
 	}
 	if a.contentMode < 0 {
 		return false
 	}
-	return a.folded["group:"+firstID]
+	return a.folded[key]
 }
 
-// transcriptItemCount is how many event rows the transcript shows, with each
-// run of consecutive tool calls counting once.
-func transcriptItemCount(evs []core.Event) int {
-	items := 0
-	for i := 0; i < len(evs); {
-		i += toolRunLen(evs, i)
-		items++
+func (a *App) toolGroupOpen(firstID string) bool {
+	return a.contentGroupOpen("group:" + firstID)
+}
+
+func (a *App) thinkingGroupOpen(firstID string) bool {
+	return a.contentGroupOpen("think:" + firstID)
+}
+
+// transcriptLayout turns the events into the rows the list draws: consecutive
+// tool calls grouped, and thinking shown inline, hidden, or collected at the
+// top of each answer according to the display mode.
+func transcriptLayout(evs []core.Event, mode thinkingMode) []transcriptItem {
+	type unit struct {
+		index       int
+		ev          core.Event
+		thinking    []core.Event
+		thinkingIdx []int
+	}
+	var units []unit
+	if mode == thinkingUnified {
+		insertAt := map[int][]core.Event{}
+		insertIdx := map[int][]int{}
+		skip := make([]bool, len(evs))
+		// Turns are separated by the person's messages; thinking before the
+		// next prompt belongs to the answer that follows the previous one.
+		start := 0
+		for i := 0; i <= len(evs); i++ {
+			if i < len(evs) {
+				e := evs[i]
+				if i == start || e.Kind != core.EventMessage || e.Role != core.RoleUser {
+					continue
+				}
+			}
+			if i > start {
+				var group []core.Event
+				var idxs []int
+				for k := start; k < i; k++ {
+					if evs[k].Kind == core.EventThinking {
+						group = append(group, evs[k])
+						idxs = append(idxs, k)
+					}
+				}
+				if len(group) > 0 {
+					first := start
+					if evs[start].Kind == core.EventMessage && evs[start].Role == core.RoleUser {
+						first = start + 1
+					}
+					pos := i
+					for k := first; k < i; k++ {
+						if evs[k].Kind != core.EventThinking {
+							pos = k
+							break
+						}
+					}
+					insertAt[pos] = group
+					insertIdx[pos] = idxs
+					for _, k := range idxs {
+						skip[k] = true
+					}
+				}
+			}
+			start = i
+		}
+		for i := 0; i <= len(evs); i++ {
+			if group, ok := insertAt[i]; ok {
+				units = append(units, unit{index: i, ev: group[0], thinking: group, thinkingIdx: insertIdx[i]})
+			}
+			if i == len(evs) {
+				break
+			}
+			if skip[i] {
+				continue
+			}
+			units = append(units, unit{index: i, ev: evs[i]})
+		}
+	} else {
+		for i, e := range evs {
+			if mode == thinkingHidden && e.Kind == core.EventThinking {
+				continue
+			}
+			units = append(units, unit{index: i, ev: e})
+		}
+	}
+	var items []transcriptItem
+	for i := 0; i < len(units); {
+		u := units[i]
+		if u.thinking != nil {
+			last := u.index
+			for _, k := range u.thinkingIdx {
+				if k > last {
+					last = k
+				}
+			}
+			items = append(items, transcriptItem{
+				ev: u.ev, index: u.index, last: last,
+				thinking: u.thinking, thinkingIdx: u.thinkingIdx, members: u.thinkingIdx,
+			})
+			i++
+			continue
+		}
+		if toolGroupable(u.ev) {
+			j := i + 1
+			for j < len(units) && units[j].thinking == nil && toolGroupable(units[j].ev) {
+				j++
+			}
+			if j-i >= 2 {
+				group := make([]core.Event, 0, j-i)
+				members := make([]int, 0, j-i)
+				for k := i; k < j; k++ {
+					group = append(group, units[k].ev)
+					members = append(members, units[k].index)
+				}
+				items = append(items, transcriptItem{
+					ev: u.ev, index: u.index, last: units[j-1].index,
+					group: group, members: members,
+				})
+				i = j
+				continue
+			}
+		}
+		items = append(items, transcriptItem{ev: u.ev, index: u.index, last: u.index, members: []int{u.index}})
+		i++
 	}
 	return items
 }
 
-// toolRunLen is how many events the tool run starting at i covers: one for an
-// ordinary event or a lone tool call, the whole run when two or more
-// consecutive tools group.
-func toolRunLen(evs []core.Event, i int) int {
-	if !toolGroupable(evs[i]) {
-		return 1
-	}
-	j := i + 1
-	for j < len(evs) && toolGroupable(evs[j]) {
-		j++
-	}
-	if j-i >= 2 {
-		return j - i
-	}
-	return 1
+// transcriptItemCount is how many event rows the transcript shows under the
+// default inline display.
+func transcriptItemCount(evs []core.Event) int {
+	return len(transcriptLayout(evs, thinkingInline))
+}
+
+func (a *App) transcriptLayout() []transcriptItem {
+	return transcriptLayout(a.transcript.Peek(), a.thinkingMode())
 }
 
 // toolGroupAt is the first event's id of the tool group containing eventIndex,
 // when the event is part of a group of two or more.
-func toolGroupAt(evs []core.Event, eventIndex int) (string, bool) {
-	for i := 0; i < len(evs); {
-		n := toolRunLen(evs, i)
-		if n >= 2 && eventIndex >= i && eventIndex < i+n {
-			return evs[i].ID, true
+func (a *App) toolGroupAt(eventIndex int) (string, bool) {
+	for _, it := range a.transcriptLayout() {
+		if it.group == nil {
+			continue
 		}
-		i += n
+		for _, m := range it.members {
+			if m == eventIndex {
+				return it.ev.ID, true
+			}
+		}
+	}
+	return "", false
+}
+
+// thinkingGroupAt is the first thinking event's id of the unified thinking
+// group containing eventIndex.
+func (a *App) thinkingGroupAt(eventIndex int) (string, bool) {
+	for _, it := range a.transcriptLayout() {
+		if it.thinking == nil {
+			continue
+		}
+		for _, m := range it.thinkingIdx {
+			if m == eventIndex {
+				return it.ev.ID, true
+			}
+		}
 	}
 	return "", false
 }
@@ -1349,46 +1536,42 @@ func (a *App) loadEarlierShown() bool {
 }
 
 // transcriptItemIndex maps an event index to the list row that shows it, so a
-// jump or a restored reading position lands on a tool group's row rather than
+// jump or a restored reading position lands on a grouped row rather than
 // counting the events it folded together.
 func (a *App) transcriptItemIndex(eventIndex int) int {
-	evs := a.transcript.Peek()
-	item := 0
-	for i := 0; i < len(evs); {
-		n := toolRunLen(evs, i)
-		if eventIndex >= i && eventIndex < i+n {
-			if a.loadEarlierShown() {
-				item++
-			}
-			return item
-		}
-		item++
-		i += n
-	}
+	items := a.transcriptLayout()
+	offset := 0
 	if a.loadEarlierShown() {
-		item++
+		offset = 1
 	}
-	return item
+	for i, it := range items {
+		for _, m := range it.members {
+			if m == eventIndex {
+				return i + offset
+			}
+		}
+	}
+	for i, it := range items {
+		if it.index > eventIndex {
+			return i + offset
+		}
+	}
+	return len(items) + offset
 }
 
 // transcriptEventIndex maps a list row back to the first event it shows.
 func (a *App) transcriptEventIndex(itemIndex int) int {
-	evs := a.transcript.Peek()
+	items := a.transcriptLayout()
 	if a.loadEarlierShown() {
 		if itemIndex <= 0 {
 			return 0
 		}
 		itemIndex--
 	}
-	item := 0
-	for i := 0; i < len(evs); {
-		if item == itemIndex {
-			return i
-		}
-		item++
-		i += toolRunLen(evs, i)
+	if itemIndex < 0 || itemIndex >= len(items) {
+		return len(a.transcript.Peek())
 	}
-	return len(evs)
+	return items[itemIndex].index
 }
 
 // toolGroupSummary is what a collapsed run says: one repeated tool reads as
@@ -1780,6 +1963,10 @@ func (a *App) sessionRow(row view.Row) {
 			}
 		}
 		e.OnClick(func() {
+			if a.reorder.suppressKey == s.Key() {
+				a.reorder.suppressKey = core.SessionKey{}
+				return
+			}
 			a.open(s.Key())
 		}).ContextMenu(func(m *ui.Menu) {
 			a.sessionMenu(m, s)
@@ -2295,29 +2482,27 @@ func (a *App) transcriptItems() []transcriptItem {
 	if a.showLoadEarlier() {
 		items = append(items, transcriptItem{loadEarlier: true})
 	}
-	for i := 0; i < len(evs); {
-		ev := evs[i]
-		if toolGroupable(ev) {
-			j := i + 1
-			for j < len(evs) && toolGroupable(evs[j]) {
-				j++
-			}
-			if j-i >= 2 {
-				group := evs[i:j]
-				membersOpen := make([]bool, len(group))
-				for k, e := range group {
-					membersOpen[k] = a.contentDisclosureOpen(e.ID)
-				}
-				items = append(items, transcriptItem{
-					ev: ev, index: i, last: j - 1, group: group, membersOpen: membersOpen,
-					open: a.toolGroupOpen(ev.ID),
-				})
-				i = j
-				continue
-			}
+	preview := a.preview.Peek()
+	liveReply := hasPreview && preview != nil &&
+		preview.Kind == core.EventMessage && preview.Role == core.RoleAssistant
+	for _, it := range transcriptLayout(evs, a.thinkingMode()) {
+		if liveReply && it.group == nil && it.thinking == nil && it.index == live {
+			it.preview = true
+			it.ev = core.Event{ID: livePreviewID, Kind: preview.Kind, Role: preview.Role, Streaming: true}
 		}
-		items = append(items, transcriptItem{ev: ev, index: i, last: i, open: a.contentDisclosureOpen(ev.ID)})
-		i++
+		switch {
+		case it.thinking != nil:
+			it.open = a.thinkingGroupOpen(it.ev.ID)
+		case it.group != nil:
+			it.open = a.toolGroupOpen(it.ev.ID)
+			it.membersOpen = make([]bool, len(it.group))
+			for k, e := range it.group {
+				it.membersOpen[k] = a.contentDisclosureOpen(e.ID)
+			}
+		default:
+			it.open = a.contentDisclosureOpen(it.ev.ID)
+		}
+		items = append(items, it)
 	}
 	if hasWorkingTail {
 		items = append(items, transcriptItem{index: len(evs), last: len(evs), working: true})
@@ -2369,18 +2554,7 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 		readingTop := float32(0)
 		rowAtTop := 0
 		targetY, targetFound := float32(0), false
-		transcript := ui.List(a.transcriptFeed, func(it transcriptItem) string {
-			if it.loadEarlier {
-				return "load-earlier"
-			}
-			if it.working {
-				return "working"
-			}
-			if it.group != nil {
-				return "tools:" + it.ev.ID
-			}
-			return it.ev.ID
-		}, func(it transcriptItem, r ui.ListRow) {
+		transcript := ui.List(a.transcriptFeed, transcriptItemKey, func(it transcriptItem, r ui.ListRow) {
 			if it.loadEarlier {
 				a.loadEarlierRow()
 				return
@@ -2388,7 +2562,7 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 			ui.Row().Style(style.Justify(style.Center)).Children(func() {
 				if !it.working {
 					row := ui.Column().Style(style.Width(prose))
-					highlight := it.ev.ID == a.findID || it.group != nil && it.containsEvent(a.findID)
+					highlight := it.containsEvent(a.findID)
 					if highlight {
 						if tint := a.findRowTint(a.findID); tint != style.Transparent {
 							row.Style(style.Background(tint), style.Radius(RadiusCard), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}))
@@ -2406,9 +2580,12 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 							})
 						}
 						evs, _ := a.transcriptRows()
-						if it.group != nil {
+						switch {
+						case it.thinking != nil:
+							a.thinkingGroupRow(it, prevEvent(evs, it.index), prose)
+						case it.group != nil:
 							a.toolGroupRow(it, prevEvent(evs, it.index), prose)
-						} else {
+						default:
 							a.eventRow(it.ev, prevEvent(evs, it.index), prose)
 						}
 						if it.last == len(evs)-1 && rowStreaming(evs) {
@@ -2455,16 +2632,6 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 			if g := a.turnGlide; g.active && abs32(a.transcriptScroll.Y()-g.destination) <= 2 {
 				a.turnGlide = turnGlide{}
 			}
-		})
-		// Reading history keeps the row at the top of the view where it is
-		// as the rows around it are measured and grow; following the end
-		// holds nothing.
-		transcript.HoldRow(func() (int, float32, bool) {
-			if a.following.Peek() {
-				return 0, 0, false
-			}
-			first, _ := transcript.Visible()
-			return first, 0, true
 		})
 		if a.hasPendingScroll {
 			a.hasPendingScroll = false
@@ -2520,6 +2687,10 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 			if n[1] > 0 && a.readingTarget < 0 && !a.turnGlide.active {
 				a.following.Set(n[1]-n[0] <= FollowSlack)
 			}
+			// A reply growing while a person reads above it must not move
+			// their view: the streaming row's height changes the estimate of
+			// rows above, which shifts the virtual offset. Put the view back
+			// where it was unless the wheel moved it.
 			a.maybeLoadOlderTranscript()
 		})
 	})
@@ -2770,9 +2941,25 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 }
 func (a *App) transcriptMarkdown(e core.Event) {
 	opts := &a.md
-	if e.Role == core.RoleAssistant {
+	switch e.Role {
+	case core.RoleAssistant:
 		opts = &a.replyMarkdown
 		opts.WrapCode = a.md.WrapCode
+	case core.RoleUser:
+		opts = &a.userMarkdown
+		opts.WrapCode = a.md.WrapCode
+	}
+	if e.ID == livePreviewID {
+		markdown.Stream(func() string {
+			if p := a.preview.Get(); p != nil {
+				return p.Text
+			}
+			return ""
+		}, func() bool {
+			p := a.preview.Get()
+			return p == nil || !p.Streaming
+		}, opts)
+		return
 	}
 	source := e.Text
 	if highlighted := a.highlightMarkdown(e.ID, e.Text); highlighted != e.Text {
@@ -2795,6 +2982,64 @@ func (a *App) eventTokens(e core.Event) {
 	}
 	exact := fmt.Sprintf(S("event.tokensExact"), view.TokensExact(in), view.TokensExact(out))
 	ui.Textf("%s ↑ %s ↓", view.Tokens(in), view.Tokens(out)).Style(style.FontSize(10), style.TextColor(a.pal.Text3.Alpha(.75))).Tooltip(exact).Unselectable()
+}
+
+// thinkingGroupRow draws a turn's collected thinking as one collapsed block at
+// the top of its answer; opening it shows every thinking block together.
+func (a *App) thinkingGroupRow(it transcriptItem, prev core.Event, w float32) {
+	open := it.open
+	summary := S("event.thinking")
+	if len(it.thinking) > 1 {
+		summary = fmt.Sprintf(S("event.thinkingGroup"), len(it.thinking))
+	}
+	grouped := sameRun(prev, it.ev)
+	gap := Space24
+	if prev.ID == "" {
+		gap = 0
+	} else if grouped {
+		gap = Space12
+		if prev.Kind == core.EventTool || prev.Kind == core.EventThinking {
+			gap = Space4
+		}
+	}
+	ui.Column().Style(style.Width(w), style.Padding(gap, 0, 0, 0), style.Gap(Space4)).Children(func() {
+		ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
+			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(summary).Tooltip(summary)
+			row.Group()
+			row.Children(func() {
+				name := "chevron-right"
+				if open {
+					name = "chevron-down"
+				}
+				ui.Icon(icon(name)).Style(style.Width(9), style.Height(9), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
+				ui.Text(summary).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
+			})
+			row.OnClick(func() {
+				a.contentMode = 0
+				if a.folded == nil {
+					a.folded = map[string]bool{}
+				}
+				a.folded["think:"+it.ev.ID] = !open
+				a.holdPlace()
+				a.refresh()
+			})
+		})
+		if open {
+			ui.Row().Style(style.Width(w), style.Align(style.Stretch), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8))).PassThrough(true).Children(func() {
+				ui.Box().Style(style.Width(1), style.Background(a.pal.Hairline), style.Margin(0, Space4, 0, Space12), style.NoShrink(true))
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
+					ui.Column().Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Background(a.pal.foldedSurface()), style.BorderWidth(1), style.BorderColor(a.pal.Stroke), style.Gap(Space8)).Children(func() {
+						for i, e := range it.thinking {
+							if i > 0 {
+								ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke))
+							}
+							ui.Text(e.Text).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.5)).Selectable()
+						}
+					})
+				})
+			})
+		}
+	})
 }
 
 // toolGroupRow draws a run of consecutive tool calls as one disclosure: the

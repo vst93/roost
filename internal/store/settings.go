@@ -76,6 +76,11 @@ type Settings struct {
 	Sidebar map[string]SidebarPreferences `json:"sidebar,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
+	// ThinkingDisplay is how an agent's thinking rows show: empty/"" is
+	// inline (each where it happened), "hidden" omits them, and "unified"
+	// collects a turn's thinking into one collapsed block at the top of its
+	// answer.
+	ThinkingDisplay string `json:"thinking_display,omitempty"`
 	// HistoryLimit is how many recent prompts the composer's history list
 	// offers, 3 to 15. Zero is the default of 6, which is what fits above a
 	// composer without the list becoming a panel.

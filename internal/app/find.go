@@ -52,6 +52,7 @@ func (a *App) reindexFind() {
 		return
 	}
 	present := false
+	hiddenThinking := a.thinkingMode() == thinkingHidden
 	for i, e := range // Closing never scrolls or resumes following over a historical match.
 	// Count matching history entries, not raw occurrences inside Markdown. Snapshot
 	// refreshes preserve the selected event by ID, but never navigate implicitly.
@@ -69,6 +70,9 @@ func (a *App) reindexFind() {
 	a.transcript.Get() {
 		if e.ID == a.findID {
 			present = true
+		}
+		if hiddenThinking && e.Kind == core.EventThinking {
+			continue
 		}
 		if a.findOptions.matches(e, q) {
 			if e.ID == a.findID {
@@ -119,11 +123,19 @@ func (a *App) locateHistoryRow(i int) {
 	}
 	// A tool call inside a group is shown by the group's row: open the run so
 	// the match has a row of its own to land on.
-	if groupID, ok := toolGroupAt(a.transcript.Peek(), i); ok {
+	if groupID, ok := a.toolGroupAt(i); ok {
 		if a.folded == nil {
 			a.folded = map[string]bool{}
 		}
 		a.folded["group:"+groupID] = true
+	}
+	if a.thinkingMode() == thinkingUnified {
+		if groupID, ok := a.thinkingGroupAt(i); ok {
+			if a.folded == nil {
+				a.folded = map[string]bool{}
+			}
+			a.folded["think:"+groupID] = true
+		}
 	}
 	a.following.Set(false)
 	a.turnJump = turnJumpState{}
