@@ -198,8 +198,11 @@ func TestRestingHighlightAndTravellingLensAreDifferentStates(t *testing.T) {
 	if glass.clarity < .9 {
 		t.Errorf("the travelling lens is too frosted: clarity=%g", glass.clarity)
 	}
-	if lensSlide.Duration != 380*time.Millisecond {
-		t.Fatalf("lens slide is %s, want the reference tempo", lensSlide.Duration)
+	if lensSlideSpring.Spring.Stiffness != 196 || lensSlideSpring.Spring.Damping != 21 {
+		t.Fatalf("lens slide spring = %+v, want the reference omega 14 / zeta 0.75", lensSlideSpring.Spring)
+	}
+	if lensDragSpring.Spring.Stiffness != 1600 || lensPressSpring.Spring.Stiffness != 256 {
+		t.Fatalf("lens drag/press springs = %+v / %+v, want the reference springs", lensDragSpring.Spring, lensPressSpring.Spring)
 	}
 }
 
@@ -254,5 +257,72 @@ func TestTheLensGrowsAroundItsCenter(t *testing.T) {
 	}
 	if width := lensControlMinWidth([]lensOption{{label: "System"}, {label: "Light"}, {label: "Very long provider"}}); width < 3*(7*float32(len([]rune("Very long provider")))+20) {
 		t.Fatalf("minimum width %g compresses the longest choice", width)
+	}
+}
+
+// Holding another option opens glass under the press without choosing it yet;
+// letting go chooses it. A quick click still sends the lens travelling.
+func TestPressHoldOpensGlassBeforeChoosing(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	picked := [][2]int{}
+	tt := ui.NewTesterWith(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl([]lensRow{{
+				key: "row", selected: 0,
+				options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}, {key: "2", label: "Three"}},
+			}}, func(row, option int) { picked = append(picked, [2]int{row, option}) })
+		})
+	}, 360, 120, ui.TesterOptions{Now: time.Unix(1700000000, 0)})
+	tt.Frame()
+	tt.Frame()
+	two, ok := tt.AccessByRole(ui.RoleRadio, "Two")
+	if !ok {
+		t.Fatal("no second option")
+	}
+	p := ui.Point{X: two.Bounds.X + two.Bounds.W/2, Y: two.Bounds.Y + two.Bounds.H/2}
+	tt.PressButton(p, 0, 1)
+	tt.Frame()
+	if len(picked) != 0 {
+		t.Fatalf("pressing another option chose it before release: %v", picked)
+	}
+	tt.Advance(120 * time.Millisecond)
+	tt.Frame()
+	if len(picked) != 0 {
+		t.Fatalf("holding another option chose it before release: %v", picked)
+	}
+	tt.ReleaseButton(p, 0)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if len(picked) != 1 || picked[0] != [2]int{0, 1} {
+		t.Fatalf("releasing the held press chose %v, want row 0 option 1", picked)
+	}
+}
+
+// With Reduce Motion the selection jumps without the travelling lens.
+func TestLensControlJumpsUnderReduceMotion(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	selected := 0
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl([]lensRow{{
+				key: "row", selected: selected,
+				options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}},
+			}}, func(_, option int) { selected = option })
+		})
+	}, 320, 120)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	tt.Frame()
+	two, ok := tt.AccessByRole(ui.RoleRadio, "Two")
+	if !ok {
+		t.Fatal("no second option")
+	}
+	tt.ClickAt(ui.Point{X: two.Bounds.X + two.Bounds.W/2, Y: two.Bounds.Y + two.Bounds.H/2})
+	tt.Frame()
+	if selected != 1 {
+		t.Fatalf("reduce motion click selected %d, want 1", selected)
 	}
 }

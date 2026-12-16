@@ -10,13 +10,15 @@ import (
 
 // lensControl is the shared control used by facets, settings and quick settings.
 //
-// Its resting state is deliberately simple: the selected option owns a solid highlight. When
-// the value changes that highlight disappears, and one clear lens travels from the old option to
-// the new one. The lens grows while it travels and gives the labels beneath it the glass effect;
-// after it arrives it contracts and hands the highlight back to the selected option.
-//
-// This is the same state model as liquidglass's GlassLens. The glass is a travelling overlay,
-// not a permanently visible capsule painted inside every segment.
+// It follows liquidglass's GlassLens: the resting state is a flat highlight;
+// when the value changes the highlight becomes clear glass that springs to the
+// new option while swelling by 12% in width and 35% in height, bending the
+// labels it passes, then settles back into the flat pill. A press on the
+// selected option opens the lens in place; a press held on another option (or
+// dragged) grows glass out of the press, and dragging chooses the option under
+// the pointer on release. The label under the glass reads in the selected ink,
+// cut to the lens shape, while the selected option's label outside the lens
+// takes the unselected ink.
 
 type lensOption struct {
 	key     string
@@ -32,204 +34,348 @@ type lensRow struct {
 	focusSelected bool
 }
 
-// lensMotion is the single owner of the transition phase. The position and glass channels are
-// implementation details; phase prevents a settled frame from re-arming the same flight after a
-// rebuild or a rapid second selection.
-type lensMotion struct {
-	target int
-	phase  lensMotionPhase
-}
-
-type lensMotionPhase uint8
-
 const (
-	lensRest lensMotionPhase = iota
-	lensRise
-	lensTravel
-	lensLanding
-)
-
-type lensDrag struct {
-	active   bool
-	segment  int
-	position float32
-}
-
-const (
-	// These are the proportions used by the reference GlassLens: a lens grows beyond its
-	// option while travelling, then returns to the option's resting size.
+	// The reference proportions: the lens swells while it travels.
 	lensTravelWidth  = float32(.12)
 	lensTravelHeight = float32(.35)
+	// A press on another option waits this long before glass appears under it;
+	// a quicker click sends the lens travelling instead.
+	lensHold = 100 * time.Millisecond
+	// The lens stays clear while it is farther than this share of an option
+	// from its target.
+	lensTravelEpsilon = float32(.06)
 )
 
+// Springs from the reference GlassLens (omega, zeta → k, c with mass 1):
+// slide 14/0.75, drag 40/0.999, press 16/0.6.
 var (
-	// The reference's default tempo is about .38s: one ease-out trip followed by a
-	// short hand-off back to the flat highlight.
-	lensSlide = ui.Animation{Duration: 380 * time.Millisecond, Ease: ui.EaseOut}
-	lensLand  = ui.Animation{Duration: 100 * time.Millisecond, Ease: ui.EaseOut}
+	lensSlideSpring = ui.Animation{Spring: ui.SpringOptions{Mass: 1, Stiffness: 196, Damping: 21}}
+	lensDragSpring  = ui.Animation{Spring: ui.SpringOptions{Mass: 1, Stiffness: 1600, Damping: 79.92}}
+	lensPressSpring = ui.Animation{Spring: ui.SpringOptions{Mass: 1, Stiffness: 256, Damping: 19.2}}
 )
 
-// lensControl builds one trough per row. A row whose selected value is -1 has no highlight;
-// this matters for facets whose options wrap onto multiple lines. During a drag the lens is a
-// continuous pointer preview; the value commits only when the press is released.
+type lensPressState struct {
+	pressed    bool
+	segment    int
+	moved      bool
+	dragging   bool
+	hasDrag    bool
+	downX      float32
+	dragX      float32
+	apart      bool
+	leaving    bool
+	holdCancel func()
+}
+
+// lensControl builds one trough per row. A row whose selected value is -1 has
+// no resting highlight; clicking one of its options starts the lens from the
+// option that was pressed.
 func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused bool) {
 	for i := range rows {
 		row := rows[i]
+		count := len(row.options)
+		if count == 0 {
+			continue
+		}
 		selected := row.selected
-		// Create the stack first, then build SegmentedBase inside it. MyGo attaches
-		// elements to the current parent at construction time; this keeps the glass
-		// track and the crisp-label overlay in one stacking context.
+		ctx := ui.Current()
+		reduceMotion := func() bool { return ctx.Preferences().ReduceMotion }
+
 		stack := ui.Box().Style(s.Width(s.Fill), s.MinWidth(0))
 		var parts *ui.SegmentedParts
 		var track ui.Element
 
 		sig := ui.NewSignal(selected)
-		position := ui.NewAnimated(float32(max(selected, 0)), lensSlide)
-		glass := ui.NewAnimated(0, lensLand)
-		phase := ui.NewSignal(lensRest)
+		position := ui.NewAnimated(float32(max(selected, 0)), lensSlideSpring)
+		press := ui.NewAnimated(0, lensPressSpring)
+		bud := ui.NewAnimated(1, lensPressSpring)
+		// active: the lens is drawn and the resting highlight is hidden.
+		// open: the lens is travelling/held/apart, so the selected label reads
+		// as unselected outside the lens.
+		active := ui.NewSignal(false)
+		open := ui.NewSignal(false)
+		tick := ui.NewSignal(0)
+		st := newLocal(func() lensPressState { return lensPressState{segment: -1} })
+
+		setActive := func(v bool) {
+			if active.Peek() != v {
+				active.Set(v)
+			}
+			if track.Valid() {
+				track.Repaint()
+			}
+		}
+		setOpen := func(v bool) {
+			if open.Peek() != v {
+				open.Set(v)
+			}
+		}
+		bump := func() {
+			tick.Set(tick.Peek() + 1)
+			if track.Valid() {
+				track.Repaint()
+			}
+		}
+		cancelHold := func() {
+			if st.holdCancel != nil {
+				st.holdCancel()
+				st.holdCancel = nil
+			}
+		}
+		stop := func() {
+			cancelHold()
+			st.pressed, st.segment, st.moved, st.dragging = false, -1, false, false
+			st.hasDrag, st.apart, st.leaving = false, false, false
+			setOpen(false)
+			setActive(false)
+			position.Jump(float32(max(sig.Peek(), 0)))
+			press.Jump(0)
+			bud.Jump(1)
+			bump()
+		}
+		startLens := func() {
+			if active.Peek() {
+				return
+			}
+			position.Jump(float32(max(sig.Peek(), 0)))
+			setActive(true)
+			bump()
+		}
+		appear := func() {
+			st.holdCancel = nil
+			if !st.pressed || active.Peek() || !track.Valid() {
+				return
+			}
+			b := track.Bounds()
+			x := st.downX
+			if st.hasDrag {
+				x = st.dragX
+			}
+			pos := clamp(lensPointerPosition(x, b.W, count), 0, float32(count-1))
+			position.Jump(pos)
+			press.Jump(1)
+			bud.Jump(0)
+			bud.Animate(1, lensPressSpring)
+			st.apart, st.leaving = true, false
+			setActive(true)
+			setOpen(true)
+			bump()
+		}
+		leave := func() {
+			if !st.apart || st.pressed {
+				return
+			}
+			st.leaving = true
+			setOpen(false)
+			bud.Animate(0, lensPressSpring)
+			bump()
+		}
+		ui.OnCleanup(cancelHold)
+
+		// Pre-shape the labels once: the moving lens paints selected-ink copies
+		// clipped to its shape, and dragging must not shape text each frame.
+		drawFront := make([]func(*ui.Painter, ui.Rect), count)
+		for k, option := range row.options {
+			k, option := k, option
+			if option.glyph != "" {
+				drawFront[k] = func(p *ui.Painter, cell ui.Rect) {
+					rect := ui.Rect{X: cell.X + (cell.W-Space16)/2, Y: cell.Y + (cell.H-Space16)/2, W: Space16, H: Space16}
+					p.Icon(icon(option.glyph), rect, a.pal.Text)
+				}
+				continue
+			}
+			lay := ui.ShapeText(option.label, s.FontSize(FontLabel), 0)
+			drawFront[k] = func(p *ui.Painter, cell ui.Rect) {
+				p.Text(lay, cell.X+(cell.W-lay.Width)/2, cell.Y+(cell.H-lay.Height)/2, a.pal.Text)
+			}
+		}
 
 		stack.Children(func() {
 			parts = ui.SegmentedBase(sig)
-			// The parent owns the available width. The segments share it equally; a
-			// minimum on the track itself would make rows with a label beside them
-			// overflow their panel.
 			track = parts.Group.Key(row.key)
 			track.Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Gap(Space4), s.Padding(Space4), s.Radius(RadiusPill), s.Background(a.pal.lensTrough()))
 
-			// The selected value is canonical for clicks and arrows. The watch
-			// retargets the lens from wherever it is, never starting a second
-			// flight, and hands the choice to the app.
-			target := selected
-			land := func(v int) {
-				if v < 0 {
-					return
-				}
-				target = v
-				if ui.Current().Preferences().ReduceMotion {
-					position.Jump(float32(v))
-					glass.Jump(0)
-					phase.Set(lensRest)
-					return
-				}
-				// Rise at the old choice first: the lens appears where the
-				// highlight was, then travels, then sinks into the new one.
-				glass.Set(1)
-				if glass.Settled() {
-					// Animations are off: nothing rises, so the value is
-					// already where it was asked to go.
-					position.Set(float32(v))
-					if position.Settled() {
-						glass.Jump(0)
-						phase.Set(lensRest)
-					} else {
-						phase.Set(lensTravel)
-					}
-					return
-				}
-				phase.Set(lensRise)
-			}
+			target := max(selected, 0)
 			ui.Watch(func() int { return sig.Get() }, func(v, _ int) {
 				if v == selected {
 					return
 				}
 				selected = v
-				land(v)
 				onPick(i, v)
-			})
-			// When the lens arrives it contracts and hands the highlight back.
-			ui.Watch(func() bool { return position.Settled() }, func(rest, _ bool) {
-				if rest && phase.Get() == lensTravel {
-					phase.Set(lensLanding)
-					glass.Set(0)
-				}
-			})
-			ui.Watch(func() bool { return glass.Settled() }, func(rest, _ bool) {
-				if !rest {
+				if v < 0 {
+					stop()
 					return
 				}
-				switch phase.Get() {
-				case lensRise:
-					position.Set(float32(target))
-					if position.Settled() {
-						glass.Jump(0)
-						phase.Set(lensRest)
-					} else {
-						phase.Set(lensTravel)
-					}
-				case lensLanding:
-					phase.Set(lensRest)
+				if reduceMotion() {
+					stop()
+					position.Jump(float32(v))
+					bump()
+					return
 				}
+				if st.apart || st.leaving {
+					st.apart, st.leaving = false, false
+					bud.Animate(1, lensPressSpring)
+				}
+				if !active.Peek() {
+					setActive(true)
+				}
+				target = v
+				position.Animate(float32(v), lensSlideSpring)
+				bump()
 			})
-			// The lens is painted by the track itself; the animated values wake
-			// the repaint each frame they move.
-			ui.Effect(func() {
-				position.Get()
-				glass.Get()
-				phase.Get()
-				sig.Get()
+
+			type lensFrame struct {
+				openForPress bool
+				labelOpen    bool
+				stop         bool
+			}
+			ui.Watch(func() lensFrame {
+				pos := position.Get()
+				press.Get()
+				bu := bud.Get()
+				tick.Get()
+				if !active.Peek() {
+					return lensFrame{}
+				}
+				traveling := !st.dragging && !st.apart && abs32(pos-float32(target)) > lensTravelEpsilon
+				openForPress := st.pressed || traveling || st.apart
+				labelOpen := openForPress && !st.leaving
+				stopNow := st.leaving && bu < .02 ||
+					!st.pressed && !st.apart && !st.leaving && position.Settled() && press.Settled() && bud.Settled()
+				return lensFrame{openForPress: openForPress, labelOpen: labelOpen, stop: stopNow}
+			}, func(f lensFrame, _ lensFrame) {
+				if !active.Peek() {
+					return
+				}
+				if f.labelOpen != open.Peek() {
+					open.Set(f.labelOpen)
+				}
+				wantPress := float32(0)
+				if f.openForPress {
+					wantPress = 1
+				}
+				if press.Target() != wantPress {
+					press.Animate(wantPress, lensPressSpring)
+				}
+				if f.stop {
+					stop()
+					return
+				}
 				if track.Valid() {
 					track.Repaint()
 				}
 			})
+			ui.Effect(func() {
+				position.Get()
+				press.Get()
+				bud.Get()
+				tick.Get()
+				if active.Peek() && track.Valid() {
+					track.Repaint()
+				}
+			})
 
-			// Drag: a press on a segment and a move across the track previews
-			// the lens under the pointer, and the release commits the option
-			// it ends on. The pressed segment keeps the pointer's moves, so
-			// they arrive wherever it goes.
-			drag := newLocal(func() lensDrag { return lensDrag{segment: -1} })
+			// Drag and press: the pressed segment keeps the pointer's moves.
 			track.Children(func() {
 				for j, option := range row.options {
-					chosen := j == selected
-					seg := parts.Segment().Label(option.label).Group()
 					j := j
+					seg := parts.Segment().Label(option.label).Group()
 					seg.OnPointer(func(ev ui.PointerEvent) {
 						b := track.Bounds()
 						switch ev.Kind {
 						case ui.PointerPress:
-							drag.segment = j
-							drag.active = true
-							phase.Set(lensTravel)
-							position.Jump(lensPointerPosition(ev.Window.X-b.X, b.W, len(row.options)))
-							glass.Set(1)
-							track.Repaint()
+							if reduceMotion() {
+								return
+							}
+							cancelHold()
+							if st.leaving {
+								stop()
+							}
+							st.pressed, st.segment, st.moved = true, j, false
+							st.dragging, st.hasDrag = false, false
+							st.downX = ev.Window.X - b.X
+							if !active.Peek() && sig.Peek() != j {
+								st.holdCancel = ctx.After(lensHold, appear)
+							} else {
+								startLens()
+							}
+							bump()
 						case ui.PointerMove:
-							if !drag.active || drag.segment != j {
+							if !st.pressed || st.segment != j || reduceMotion() {
 								return
 							}
-							position.Jump(lensPointerPosition(ev.Window.X-b.X, b.W, len(row.options)))
-							glass.Set(1)
-							track.Repaint()
+							x := ev.Window.X - b.X
+							if !st.moved {
+								if abs32(x-st.downX) < 4 {
+									return
+								}
+								st.moved = true
+							}
+							st.hasDrag, st.dragX, st.dragging = true, x, true
+							if st.holdCancel != nil {
+								cancelHold()
+								appear()
+							}
+							if active.Peek() {
+								pos := clamp(lensPointerPosition(x, b.W, count), 0, float32(count-1))
+								position.Animate(pos, lensDragSpring)
+							}
+							bump()
 						case ui.PointerRelease, ui.PointerCancel:
-							if !drag.active || drag.segment != j {
+							if !st.pressed || st.segment != j {
 								return
 							}
-							drag.active = false
-							picked := int(math.Round(float64(position.Peek())))
-							if ev.Kind == ui.PointerCancel || picked == sig.Peek() {
-								land(sig.Peek())
-								return
+							st.pressed = false
+							cancelHold()
+							st.dragging = false
+							x := ev.Window.X - b.X
+							switch {
+							case ev.Kind == ui.PointerRelease && st.moved && st.hasDrag:
+								picked := int(math.Round(float64(clamp(lensPointerPosition(x, b.W, count), 0, float32(count-1)))))
+								if picked != sig.Peek() {
+									sig.Set(picked)
+								} else {
+									st.apart, st.leaving = false, false
+									position.Animate(float32(max(sig.Peek(), 0)), lensSlideSpring)
+								}
+							case ev.Kind == ui.PointerRelease && st.apart:
+								if j != sig.Peek() {
+									sig.Set(j)
+								} else {
+									st.apart, st.leaving = false, false
+									position.Animate(float32(max(sig.Peek(), 0)), lensSlideSpring)
+								}
+							case ev.Kind == ui.PointerRelease:
+								if j != sig.Peek() {
+									sig.Set(j)
+								}
+							default: // cancel
+								if st.apart {
+									leave()
+								} else if active.Peek() {
+									position.Animate(float32(max(sig.Peek(), 0)), lensSlideSpring)
+								}
 							}
-							drag.segment = -1
-							sig.Set(min(max(picked, 0), len(row.options)-1))
+							st.hasDrag = false
+							bump()
 						}
 					})
 					seg.Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.NoShrink(true), s.MinHeight(a.actionSize()),
 						s.Justify(s.Center), s.Align(s.Center), s.Radius(RadiusPill), s.Padding(0, Space4), s.Background(s.Transparent))
-					if !chosen {
+					if j != selected {
 						seg.Style(s.Hover(s.Background(a.pal.Hover.Alpha(.58))))
 					}
 					seg.FocusRing(true)
 					if seg.Focused() {
 						focused = true
 					}
-					if chosen && row.focusSelected {
+					if j == selected && row.focusSelected {
 						seg.AutoFocus()
 					}
 					if option.tooltip != "" {
 						seg.Tooltip(option.tooltip)
 					}
-					resting := func() bool { return phase.Get() == lensRest && glass.Get() <= .01 }
-					chosenResting := func() bool { return sig.Get() == j && resting() }
+					chosenResting := func() bool { return sig.Get() == j && !open.Get() }
 					ink := s.Of(s.TextColor(a.pal.Text2), s.When(chosenResting, s.TextColor(a.pal.Text)), s.GroupHover(s.TextColor(a.pal.Text)))
 					seg.Children(func() {
 						if option.glyph != "" {
@@ -242,46 +388,30 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 			})
 
 			track.Draw(func(p *ui.Painter, r ui.Rect) {
-				if phase.Peek() == lensRest && sig.Peek() >= 0 {
-					a.paintLensHighlight(p, r, float32(sig.Peek()), len(row.options))
+				if !active.Peek() && sig.Peek() >= 0 {
+					a.paintLensHighlight(p, r, float32(sig.Peek()), count)
 				}
 			}).DrawOver(func(p *ui.Painter, r ui.Rect) {
-				pos, g := position.Peek(), glass.Peek()
-				if phase.Peek() != lensRest || g > .01 {
-					a.paintLensGlass(p, r, pos, len(row.options), max(g, .01))
+				if !active.Peek() {
+					return
 				}
-			})
-			// The overlay redraws labels after the Clear shader samples them.
-			ui.Show(func() bool { return phase.Get() != lensRest || glass.Get() > .01 }, func() {
-				a.lensLabelOverlay(row, true)
+				scale := clamp(bud.Peek(), 0, 1.15)
+				if scale < .02 {
+					return
+				}
+				pr := clamp(press.Peek(), -.12, 1.15)
+				box, radius := lensBoxScaled(r, position.Peek(), count, pr, scale)
+				a.paintLensGlass(p, box, radius, pr)
+				p.Clip(box, radius, func() {
+					for k := range row.options {
+						cell, _ := lensBox(r, float32(k), count, 0)
+						drawFront[k](p, cell)
+					}
+				})
 			})
 		})
 	}
 	return focused
-}
-
-// lensLabelOverlay redraws labels after the Clear shader. The original labels stay in the
-// interactive segments, so the shader samples real glyphs and produces the material's lens
-// distortion; this pass restores crisp text on top of that sampled image. It is built only while
-// moving, so the resting state has one copy of every label.
-func (a *App) lensLabelOverlay(row lensRow, moving bool) {
-	ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Gap(Space4), s.Padding(Space4), s.Align(s.Stretch)).
-		PassThrough(true).IgnoreInput(true).AccessHidden(true).Children(func() {
-		for _, option := range row.options {
-			cell := ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Shrink(1), s.MinHeight(a.actionSize()), s.Radius(RadiusPill), s.Padding(0, Space4), s.Align(s.Center), s.Justify(s.Center))
-			ink := a.pal.Text2
-			if !moving {
-				ink = a.pal.Text
-			}
-			cell.Children(func() {
-				if option.glyph != "" {
-					ui.Icon(icon(option.glyph)).Style(s.Width(Space16), s.Height(Space16), s.TextColor(ink))
-					return
-				}
-				ui.Text(option.label).Style(s.FontSize(FontLabel), s.TextColor(ink), s.MaxLines(1))
-			})
-		}
-	})
 }
 
 func (a *App) paintLensHighlight(p *ui.Painter, r ui.Rect, position float32, count int) {
@@ -289,16 +419,17 @@ func (a *App) paintLensHighlight(p *ui.Painter, r ui.Rect, position float32, cou
 	p.Fill(box, a.pal.lensChosen(), radius)
 }
 
-func (a *App) paintLensGlass(p *ui.Painter, r ui.Rect, position float32, count int, amount float32) {
-	box, radius := lensBox(r, position, count, amount)
-	a.pal.lensGlass().PaintMaterial(p, box, [4]float32{radius, radius, radius, radius})
-	// Clear glass is intentionally low-tint. On a small, uniform trough its shader
-	// has little color variation to catch the eye, so add a restrained moving sheen
-	// after the material. The backdrop, bezel and refraction still come from mygo's
-	// Clear shader; this only makes the light traveling over the surface legible.
-	alpha := float32(.10)
+func (a *App) paintLensGlass(p *ui.Painter, box ui.Rect, radius float32, press float32) {
+	pc := clamp(press, 0, 1)
+	g := a.pal.lensGlass()
+	// The reference is frosty and barely refractive while it opens, clearing
+	// and bending more as it travels.
+	g.clarity = .55 + .37*pc
+	g.rim = a.pal.glassRim().Alpha(.16 + .12*pc)
+	g.PaintMaterial(p, box, [4]float32{radius, radius, radius, radius})
+	alpha := .04 + .07*pc
 	if p.Theme().Dark {
-		alpha = .075
+		alpha *= .78
 	}
 	p.FillGradient(box, ui.LinearGradient{
 		Angle: 180,
@@ -310,27 +441,31 @@ func (a *App) paintLensGlass(p *ui.Painter, r ui.Rect, position float32, count i
 	}, radius)
 }
 
-// lensBox uses the segment's center and size. The resting highlight and the travelling glass
-// therefore share a geometry; the only difference while travelling is the reference lens's
-// 12% width and 35% height swell.
+// lensBox uses the segment's center and size. The resting highlight and the
+// travelling glass share that geometry; while moving the lens swells around
+// its centre by the reference's 12% width and 35% height.
 func lensBox(r ui.Rect, position float32, count int, amount float32) (ui.Rect, float32) {
+	return lensBoxScaled(r, position, count, amount, 1)
+}
+
+func lensBoxScaled(r ui.Rect, position float32, count int, press, scale float32) (ui.Rect, float32) {
 	inset, gap := Space4, Space4
 	width := max(0, (r.W-2*inset-gap*float32(count-1))/float32(count))
 	height := max(0, r.H-2*inset)
 	left := r.X + inset + position*(width+gap)
 	centerX := left + width/2
 	centerY := r.Y + inset + height/2
-	w := width * (1 + lensTravelWidth*amount)
-	h := height * (1 + lensTravelHeight*amount)
+	w := width * (1 + lensTravelWidth*press) * scale
+	h := height * (1 + lensTravelHeight*press) * scale
 	box := ui.Rect{X: centerX - w/2, Y: centerY - h/2, W: w, H: h}
 	return box, h / 2
 }
 
 func (p Palette) lensChosen() s.Color { return p.Selected }
 
-// lensGlass is transparent Clear glass. It keeps the shader's bezel and rim so the moving
-// shape reads as liquid, while lensControl paints it before the option labels so those labels
-// remain sharp.
+// lensGlass is transparent Clear glass. It keeps the shader's bezel and rim so
+// the moving shape reads as liquid, while lensControl paints it over the labels
+// and redraws selected-ink copies clipped to its shape.
 func (p Palette) lensGlass() chromeGlass {
 	return chromeGlass{
 		tint:        p.Elevated.Alpha(ifLight(p.isLight(), .015, .012)),
@@ -374,4 +509,14 @@ func lensPointerPosition(x, width float32, count int) float32 {
 		return 0
 	}
 	return max(0, min(float32(count-1), (x-inset-slot/2)/(slot+gap)))
+}
+
+func clamp(v, lo, hi float32) float32 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
