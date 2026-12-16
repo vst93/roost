@@ -54,6 +54,15 @@ var (
 	lensPressSpring = ui.Animation{Spring: ui.SpringOptions{Mass: 1, Stiffness: 256, Damping: 19.2}}
 )
 
+// lensHandoff carries a lens's last travel across a parent rebuild: a theme
+// or language switch remakes the settings page, and the new control still
+// starts its lens at the old option instead of flashing to the new one.
+type lensHandoff struct {
+	from float32
+	to   int
+	at   time.Time
+}
+
 type lensPressState struct {
 	pressed    bool
 	segment    int
@@ -86,7 +95,16 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 		var track ui.Element
 
 		sig := ui.NewSignal(selected)
-		position := ui.NewAnimated(float32(max(selected, 0)), lensSlideSpring)
+		startPos := float32(max(selected, 0))
+		resume := false
+		if row.key != "" && a.lensHandoff != nil {
+			if h, ok := a.lensHandoff[row.key]; ok && h.to == selected && time.Since(h.at) < 500*time.Millisecond {
+				startPos = h.from
+				resume = true
+				delete(a.lensHandoff, row.key)
+			}
+		}
+		position := ui.NewAnimated(startPos, lensSlideSpring)
 		press := ui.NewAnimated(0, lensPressSpring)
 		bud := ui.NewAnimated(1, lensPressSpring)
 		// active: the lens is drawn and the resting highlight is hidden.
@@ -200,7 +218,20 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 				if v == selected {
 					return
 				}
+				prev := selected
 				selected = v
+				if row.key != "" && prev >= 0 {
+					if a.lensHandoff == nil {
+						a.lensHandoff = map[string]lensHandoff{}
+					}
+					h := lensHandoff{from: float32(prev), to: v, at: time.Now()}
+					a.lensHandoff[row.key] = h
+					ctx.After(600*time.Millisecond, func() {
+						if cur, ok := a.lensHandoff[row.key]; ok && cur.at == h.at {
+							delete(a.lensHandoff, row.key)
+						}
+					})
+				}
 				onPick(i, v)
 				if v < 0 {
 					stop()
@@ -209,6 +240,19 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 				if reduceMotion() {
 					stop()
 					position.Jump(float32(v))
+					bump()
+					return
+				}
+				if prev < 0 {
+					// This row had no resting highlight to leave: open the lens
+					// at the new option and let it settle instead of flashing.
+					position.Jump(float32(v))
+					press.Jump(1)
+					bud.Jump(0)
+					bud.Animate(1, lensPressSpring)
+					st.apart, st.leaving = false, false
+					target = v
+					setActive(true)
 					bump()
 					return
 				}
@@ -387,6 +431,15 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 				}
 			})
 
+			if resume {
+				if reduceMotion() {
+					position.Jump(float32(max(selected, 0)))
+				} else {
+					setActive(true)
+					position.Animate(float32(max(selected, 0)), lensSlideSpring)
+					bump()
+				}
+			}
 			track.Draw(func(p *ui.Painter, r ui.Rect) {
 				if !active.Peek() && sig.Peek() >= 0 {
 					a.paintLensHighlight(p, r, float32(sig.Peek()), count)

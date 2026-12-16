@@ -86,41 +86,26 @@ func (a *Adapter) Caps() core.Cap { return core.CapList | core.CapRead }
 // Close implements adapter.Adapter.
 func (a *Adapter) Close() error { return nil }
 
-func (a *Adapter) root() string {
+func (a *Adapter) roots() []string {
 	if a.cfg.Root != "" {
-		return a.cfg.Root
+		return []string{a.cfg.Root}
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
+	switch a.cfg.Kind {
+	case Codex:
+		return codexRoots()
+	case Pi:
+		return piRoots()
+	default:
+		return claudeRoots()
 	}
-	if a.cfg.Kind == Codex {
-		return filepath.Join(home, ".codex", "sessions")
-	}
-	if a.cfg.Kind == Pi {
-		return filepath.Join(home, ".pi", "agent", "sessions")
-	}
-	return filepath.Join(home, ".claude", "projects")
 }
 
 // List implements adapter.Adapter: one session per rollout or transcript file,
 // newest first, capped so a machine with years of history still opens fast.
 func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
-	root := a.root()
-	if root == "" {
+	roots := a.roots()
+	if len(roots) == 0 {
 		return nil, &adapter.Unavailable{Err: fmt.Errorf("no home directory")}
-	}
-	if _, err := os.Stat(root); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			if a.cfg.Root == "" {
-				return nil, nil // An installed agent may not have written history yet.
-			}
-			return nil, &adapter.Unavailable{
-				Addr: root,
-				Err:  fmt.Errorf("no history at %s: this agent has not run here", root),
-			}
-		}
-		return nil, &adapter.Unavailable{Addr: root, Err: err}
 	}
 	type fileInfo struct {
 		path string
@@ -128,29 +113,73 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		size int64
 	}
 	var files []fileInfo
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	seen := map[string]bool{}
+	foundRoot := false
+	for _, root := range roots {
+		if _, err := os.Stat(root); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if a.cfg.Root != "" {
+				return nil, &adapter.Unavailable{Addr: root, Err: err}
+			}
+			continue
 		}
-		if err != nil {
-			return nil // a directory we cannot read is skipped, not fatal
-		}
-		if d.IsDir() && d.Name() == "subagents" && path != root && a.cfg.Kind == Claude {
-			return filepath.SkipDir
-		}
-		if !d.Type().IsRegular() || !strings.HasSuffix(path, ".jsonl") {
+		foundRoot = true
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err != nil {
+				return nil // a directory we cannot read is skipped, not fatal
+			}
+			if d.IsDir() && d.Name() == "subagents" && path != root && a.cfg.Kind == Claude {
+				return filepath.SkipDir
+			}
+			if !d.Type().IsRegular() || !historyFile(path, a.cfg.Kind) {
+				return nil
+			}
+			clean := filepath.Clean(path)
+			if seen[clean] {
+				return nil
+			}
+			seen[clean] = true
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			files = append(files, fileInfo{path: clean, mod: info.ModTime(), size: info.Size()})
 			return nil
-		}
-		info, err := d.Info()
+		})
 		if err != nil {
-			return nil
+			return nil, err
 		}
-		files = append(files, fileInfo{path: path, mod: info.ModTime(), size: info.Size()})
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
+	if !foundRoot {
+		if a.cfg.Root != "" {
+			return nil, &adapter.Unavailable{
+				Addr: a.cfg.Root,
+				Err:  fmt.Errorf("no history at %s: this agent has not run here", a.cfg.Root),
+			}
+		}
+		return nil, nil // An installed agent may not have written history yet.
+	}
+	// A restored rollout and its archived .zst twin are one conversation; the
+	// plain file is the one the agent is writing again.
+	plain := map[string]bool{}
+	for _, f := range files {
+		if !isCompressedTranscript(f.path) {
+			plain[compressedBase(f.path)] = true
+		}
+	}
+	kept := files[:0]
+	for _, f := range files {
+		if isCompressedTranscript(f.path) && plain[compressedBase(f.path)] {
+			continue
+		}
+		kept = append(kept, f)
+	}
+	files = kept
 	sort.SliceStable(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
 	if len(files) > 200 {
 		files = files[:200]
@@ -210,7 +239,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 // message of a long session is usually a follow-up that means nothing alone
 // ("ok, do that").
 func (a *Adapter) openingQuestion(ctx context.Context, path string) string {
-	f, err := os.Open(path)
+	f, err := openTranscript(path)
 	if err != nil {
 		return ""
 	}
@@ -403,7 +432,11 @@ func (a *Adapter) events(ctx context.Context, id string) (cachedTranscript, erro
 	a.mu.Unlock()
 
 	transcript := cachedTranscript{file: st}
-	err = a.readFile(ctx, id, cached, &transcript)
+	if isCompressedTranscript(id) {
+		err = a.readCompressed(ctx, id, &transcript)
+	} else {
+		err = a.readFile(ctx, id, cached, &transcript)
+	}
 	if err != nil {
 		return cachedTranscript{}, err
 	}
@@ -427,6 +460,57 @@ func (a *Adapter) events(ctx context.Context, id string) (cachedTranscript, erro
 	}
 	a.mu.Unlock()
 	return transcript, nil
+}
+
+// historyFile reports whether a path holds a transcript this reader handles.
+// Only Codex archives rollouts as .jsonl.zst.
+func historyFile(path string, kind Kind) bool {
+	if strings.HasSuffix(path, ".jsonl") {
+		return true
+	}
+	if kind == Codex && isCompressedTranscript(path) {
+		base := filepath.Base(path)
+		return strings.HasPrefix(base, "rollout-")
+	}
+	return false
+}
+
+func (a *Adapter) readCompressed(ctx context.Context, id string, transcript *cachedTranscript) error {
+	f, err := openTranscript(id)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
+	var events []core.Event
+	if a.cfg.Kind == Pi {
+		var ok bool
+		events, ok = transcript.readPi(ctx, sc, events)
+		if !ok {
+			return fmt.Errorf("read %s: unsupported compressed pi session", filepath.Base(id))
+		}
+	} else {
+		for sc.Scan() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			line := sc.Bytes()
+			if len(bytes.TrimSpace(line)) == 0 {
+				continue
+			}
+			transcript.lines++
+			events = append(events, a.mapLine(line, transcript.lines)...)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := sc.Err(); err != nil {
+		return fmt.Errorf("read %s: %w", filepath.Base(id), err)
+	}
+	transcript.events = adapter.FoldToolResults(events)
+	return nil
 }
 
 func (a *Adapter) readFile(ctx context.Context, id string, cached cachedTranscript, transcript *cachedTranscript) error {

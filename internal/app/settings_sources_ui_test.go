@@ -229,3 +229,30 @@ func TestRelayTargetsUseSourceIDsAndSkipRemoteSources(t *testing.T) {
 		t.Error("a remote source was shared through the local relay")
 	}
 }
+
+// The wide remote page offers one add action, at the bottom of the saved list,
+// rather than one in each pane.
+func TestRemotePageOffersOneAddAction(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		sources []core.Source
+	}{
+		{"empty", nil},
+		{"with saved", []core.Source{{ID: "cloud", Kind: core.KindHermes, Name: "Cloud", Remote: true, Addr: "https://fixture.invalid"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := settingsSourcesApp(t, settingsRemote, tc.sources...)
+			tt := ui.NewTester(a.View, 1240, 820)
+			tt.Frame()
+			count := 0
+			for _, node := range tt.AccessAll() {
+				if node.Role == ui.RoleButton && node.Name == S("remote.add") {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("remote page has %d %q actions, want one: %v", count, S("remote.add"), tt.Texts())
+			}
+		})
+	}
+}

@@ -78,7 +78,7 @@ func (a *App) preferenceFields(page settingsPage) {
 		a.relayPreferenceFields(s)
 	}
 }
-func (a *App) preferenceChoice(label string, index int, options []string, change func(int)) {
+func (a *App) preferenceChoice(key, label string, index int, options []string, change func(int)) {
 	c := ui.Current()
 	w, _ := windowSize(c)
 	if !compactSettings() {
@@ -90,7 +90,7 @@ func (a *App) preferenceChoice(label string, index int, options []string, change
 	}
 	layout.Style(style.Padding(Space12, 0)).Children(func() {
 		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
-		row := lensRow{key: "pref-" + label, selected: index}
+		row := lensRow{key: "pref-" + key, selected: index}
 		for i, name := range options {
 			row.options = append(row.options, lensOption{key: itoa(i), label: name})
 		}
@@ -188,7 +188,7 @@ func (a *App) appearanceFields(s store.Settings) {
 		case "light":
 			theme = 2
 		}
-		a.preferenceChoice(S("settings.theme"), theme, []string{S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")}, func(i int) {
+		a.preferenceChoice("theme", S("settings.theme"), theme, []string{S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")}, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.Theme = []string{"system", "dark", "light"}[i]
 			})
@@ -197,7 +197,7 @@ func (a *App) appearanceFields(s store.Settings) {
 		if s.Lang == "zh-Hans" {
 			lang = 1
 		}
-		a.preferenceChoice(S("settings.language"), lang, []string{"English", "中文"}, func(i int) {
+		a.preferenceChoice("language", S("settings.language"), lang, []string{"English", "中文"}, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.Lang = []string{"en", "zh-Hans"}[i]
 			})
@@ -206,7 +206,7 @@ func (a *App) appearanceFields(s store.Settings) {
 		if s.WideChat {
 			width = 1
 		}
-		a.preferenceChoice(S("settings.readingWidth"), width, []string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
+		a.preferenceChoice("reading-width", S("settings.readingWidth"), width, []string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.WideChat = i == 1
 			})
@@ -220,7 +220,7 @@ func (a *App) appearanceFields(s store.Settings) {
 		if s.HistoryNewestFirst {
 			order = 1
 		}
-		a.preferenceChoice(S("settings.historyOrder"), order, []string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
+		a.preferenceChoice("history-order", S("settings.historyOrder"), order, []string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.HistoryNewestFirst = i == 1
 			})
@@ -237,7 +237,7 @@ func (a *App) appearanceFields(s store.Settings) {
 		case "unified":
 			thinking = 2
 		}
-		a.preferenceChoice(S("settings.thinking"), thinking, []string{S("settings.thinkingInline"), S("settings.thinkingHidden"), S("settings.thinkingUnified")}, func(i int) {
+		a.preferenceChoice("thinking", S("settings.thinking"), thinking, []string{S("settings.thinkingInline"), S("settings.thinkingHidden"), S("settings.thinkingUnified")}, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.ThinkingDisplay = []string{"", "hidden", "unified"}[i]
 			})
@@ -258,7 +258,7 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 		case "block":
 			cursor = 2
 		}
-		a.preferenceChoice(S("settings.terminalCursor"), cursor, []string{S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")}, func(i int) {
+		a.preferenceChoice("terminal-cursor", S("settings.terminalCursor"), cursor, []string{S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")}, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.TerminalCursor = []string{"bar", "underline", "block"}[i]
 			})
@@ -271,7 +271,7 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 				break
 			}
 		}
-		a.preferenceChoice(S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
+		a.preferenceChoice("terminal-font-size", S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.TerminalFontSize = sizes[i]
 			})
@@ -285,7 +285,7 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 				break
 			}
 		}
-		a.preferenceChoice(S("settings.terminalPadding"), padding, labels, func(i int) {
+		a.preferenceChoice("terminal-padding", S("settings.terminalPadding"), padding, labels, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.TerminalPaddingX, s.TerminalPaddingY = presets[i].x, presets[i].y
 			})

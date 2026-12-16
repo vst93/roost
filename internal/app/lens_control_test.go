@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image"
 	"testing"
 	"time"
 
@@ -324,5 +325,85 @@ func TestLensControlJumpsUnderReduceMotion(t *testing.T) {
 	tt.Frame()
 	if selected != 1 {
 		t.Fatalf("reduce motion click selected %d, want 1", selected)
+	}
+}
+
+func lensPixelsDiffer(a, b *image.RGBA, r ui.Rect) int {
+	n := 0
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// A parent rebuild (theme, language, reading width) remounts the control; the
+// new control still travels from the old option instead of flashing to the
+// selected one.
+func TestLensKeepsTravelingAcrossAParentRebuild(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	selected := ui.NewSignal(0)
+	tt := ui.NewTesterWith(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			ui.DynamicOn(func() int { return selected.Get() }, func(v int) {
+				a.lensControl([]lensRow{{
+					key: "row", selected: v,
+					options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}, {key: "2", label: "Three"}},
+				}}, func(_, option int) { selected.Set(option) })
+			})
+		})
+	}, 360, 120, ui.TesterOptions{Now: time.Unix(1700000000, 0)})
+	tt.Frame()
+	tt.Frame()
+	one, _ := tt.AccessByRole(ui.RoleRadio, "One")
+	three, _ := tt.AccessByRole(ui.RoleRadio, "Three")
+	region := ui.Rect{X: one.Bounds.X - 8, Y: one.Bounds.Y - 8, W: three.Bounds.X + three.Bounds.W - one.Bounds.X + 16, H: one.Bounds.H + 16}
+	tt.ClickAt(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
+	tt.Frame()
+	early := tt.Image()
+	tt.Advance(time.Second)
+	tt.Frame()
+	settled := tt.Image()
+	if lensPixelsDiffer(early, settled, region) < 80 {
+		t.Fatalf("the remounted control flashed to its option (%d pixels changed)", lensPixelsDiffer(early, settled, region))
+	}
+}
+
+// The first choice in a row that had no selection grows glass at the chosen
+// option instead of flashing the highlight there.
+func TestFirstSelectionInAnEmptyRowGrowsGlass(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	selected := 0
+	tt := ui.NewTesterWith(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl([]lensRow{{
+				key: "row", selected: -1,
+				options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}, {key: "2", label: "Three"}},
+			}}, func(_, option int) { selected = option })
+		})
+	}, 360, 120, ui.TesterOptions{Now: time.Unix(1700000000, 0)})
+	tt.Frame()
+	tt.Frame()
+	three, ok := tt.AccessByRole(ui.RoleRadio, "Three")
+	if !ok {
+		t.Fatal("no third option")
+	}
+	region := ui.Rect{X: three.Bounds.X - 8, Y: three.Bounds.Y - 8, W: three.Bounds.W + 16, H: three.Bounds.H + 16}
+	tt.ClickAt(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
+	tt.Frame()
+	early := tt.Image()
+	tt.Advance(time.Second)
+	tt.Frame()
+	settled := tt.Image()
+	if selected != 2 {
+		t.Fatalf("selected = %d, want 2", selected)
+	}
+	if lensPixelsDiffer(early, settled, region) < 40 {
+		t.Fatalf("first selection flashed instead of growing glass (%d pixels changed)", lensPixelsDiffer(early, settled, region))
 	}
 }

@@ -415,6 +415,7 @@ type App struct {
 	reorder                    reorderState
 	reorderSig                 *ui.Signal[uint64]
 	reorderDrag                *ui.Signal[float32]
+	lensHandoff                map[string]lensHandoff
 	closingSession             bool
 	splittingPane              bool
 	inventory                  *ui.Signal[inventoryKind]

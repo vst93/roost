@@ -140,12 +140,15 @@ func (a *App) newChatPanel(back ui.Element) {
 						idx = i
 					}
 				}
-				sig := ui.NewSignal(idx)
-				a.glassSegmented(sig, func(v int) {
-					if v >= 0 && v < len(a.newChat.sources) {
-						a.newChat.src = a.newChat.sources[v].ID
+				row := lensRow{key: "newchat-source", selected: idx}
+				for i, name := range names {
+					row.options = append(row.options, lensOption{key: itoa(i), label: name})
+				}
+				a.lensControl([]lensRow{row}, func(_, option int) {
+					if option >= 0 && option < len(a.newChat.sources) {
+						a.newChat.src = a.newChat.sources[option].ID
 					}
-				}, names...)
+				})
 			})
 		}
 		ui.Column().Style(style.Gap(Space4)).Children(func() {

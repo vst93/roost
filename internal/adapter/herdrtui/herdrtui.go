@@ -666,6 +666,15 @@ func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
 		return
 	}
 	files, sources := map[string]string{}, map[string]string{}
+	agentCwds := map[string]int{}
+	for _, e := range panes {
+		if e.PaneID == "" || e.AgentSession.Value != "" {
+			continue
+		}
+		if agent := firstNonEmpty(e.AgentSession.Agent, e.Agent); agent != "" {
+			agentCwds[strings.ToLower(agent)+"|"+firstNonEmpty(e.Foreground, e.Cwd)]++
+		}
+	}
 	for _, e := range panes {
 		if e.PaneID == "" {
 			continue
@@ -674,7 +683,11 @@ func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
 		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
 			path = e.AgentSession.Value
 		} else if kind, ok := history.AgentKind(firstNonEmpty(e.AgentSession.Agent, e.Agent)); ok {
-			path = history.ResolveSessionFile(kind, sessionReference(e.AgentSession), firstNonEmpty(e.Foreground, e.Cwd))
+			agent := firstNonEmpty(e.AgentSession.Agent, e.Agent)
+			key := strings.ToLower(agent) + "|" + firstNonEmpty(e.Foreground, e.Cwd)
+			if e.AgentSession.Value != "" || agentCwds[key] <= 1 {
+				path = history.ResolveSessionFile(kind, sessionReference(e.AgentSession), firstNonEmpty(e.Foreground, e.Cwd))
+			}
 		}
 		if path == "" {
 			continue

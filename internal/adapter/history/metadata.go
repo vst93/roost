@@ -83,20 +83,25 @@ var (
 )
 
 func scanMetadata(kind Kind, path string) Metadata {
-	f, err := os.Open(path)
+	f, err := openTranscript(path)
 	if err != nil {
 		return Metadata{}
 	}
 	defer f.Close()
 	// Only the tail matters: the latest response is what describes the current
-	// occupancy, and a long session is large.
+	// occupancy, and a long session is large. A compressed archive cannot be
+	// seeked, so it is read through from the start.
 	const tail = 512 << 10
-	if st, err := f.Stat(); err == nil && st.Size() > tail {
-		if _, err := f.Seek(st.Size()-tail, io.SeekStart); err != nil {
-			return Metadata{}
+	var r io.Reader = f
+	if !isCompressedTranscript(path) {
+		if st, err := f.(*os.File).Stat(); err == nil && st.Size() > tail {
+			if _, err := f.(*os.File).Seek(st.Size()-tail, io.SeekStart); err != nil {
+				return Metadata{}
+			}
 		}
+		r = io.LimitReader(f, tail)
 	}
-	sc := bufio.NewScanner(io.LimitReader(f, tail))
+	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
 	switch kind {
 	case Codex:
@@ -485,63 +490,116 @@ var (
 )
 
 func resolveSessionFile(kind Kind, id, cwd string) string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
 	switch kind {
 	case Claude:
-		root := filepath.Join(home, ".claude", "projects")
+		roots := claudeRoots()
 		if id != "" {
-			if path := findNamedFile(root, id+".jsonl"); path != "" {
-				return path
+			name := id
+			if !strings.HasSuffix(name, ".jsonl") {
+				name += ".jsonl"
+			}
+			for _, root := range roots {
+				if path := findNamedFile(root, name); path != "" {
+					return path
+				}
 			}
 		}
 		if cwd != "" {
-			dir := filepath.Join(root, claudeProjectSlug(cwd))
-			best, _ := newestJSONL(dir, "", time.Time{})
-			if best != "" {
-				return best
+			for _, root := range roots {
+				if path := newestClaudeForCwd(root, cwd); path != "" {
+					return path
+				}
 			}
 		}
 	case Codex:
-		root := filepath.Join(home, ".codex", "sessions")
+		roots := codexRoots()
 		if id != "" {
-			if path := findNamedFile(root, id); path != "" {
-				return path
+			for _, root := range roots {
+				if path := findNamedFile(root, id); path != "" {
+					return path
+				}
 			}
 		}
 		if cwd != "" {
-			return newestCodexForCwd(root, cwd)
+			for _, root := range roots {
+				if path := newestCodexForCwd(root, cwd); path != "" {
+					return path
+				}
+			}
 		}
 	case Pi:
-		root := filepath.Join(home, ".pi", "agent", "sessions")
+		roots := piRoots()
 		if id != "" {
-			if path := findNamedFile(root, id); path != "" {
-				return path
+			for _, root := range roots {
+				if path := findNamedFile(root, id); path != "" {
+					return path
+				}
 			}
 		}
 		if cwd != "" {
-			dir := filepath.Join(root, "--"+claudeProjectSlug(cwd)+"--")
-			var best string
-			var bestMod time.Time
-			best, _ = newestJSONL(dir, best, bestMod)
-			return best
+			for _, root := range roots {
+				if path := newestPiForCwd(root, cwd); path != "" {
+					return path
+				}
+			}
 		}
 	}
 	return ""
 }
 
-// claudeProjectSlug is how Claude Code names a project's directory: the cwd
-// with its separators and dots turned into dashes.
-func claudeProjectSlug(cwd string) string {
-	r := strings.NewReplacer("/", "-", "\\", "-", ".", "-", ":", "-")
-	return r.Replace(strings.TrimRight(cwd, "/"))
+func newestClaudeForCwd(root, cwd string) string {
+	encoded := claudeProjectSlug(cwd)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return ""
+	}
+	var best string
+	var bestMod time.Time
+	for _, entry := range entries {
+		if !claudeBucketMatches(entry.Name(), encoded) {
+			continue
+		}
+		dir := filepath.Join(root, entry.Name())
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			continue
+		}
+		if path, mod := newestJSONL(dir, "", time.Time{}); path != "" && (best == "" || mod.After(bestMod)) {
+			best, bestMod = path, mod
+		}
+	}
+	return best
 }
 
-// findNamedFile looks for a file whose name contains name, newest first. The
-// stores are shallow enough (a project directory or a date tree) that walking
-// is bounded by the store, and an id match is exact enough not to guess.
+func newestPiForCwd(root, cwd string) string {
+	prefix := piProjectPrefix(cwd)
+	exact := filepath.Join(root, prefix+"--")
+	if path, _ := newestJSONL(exact, "", time.Time{}); path != "" {
+		return path
+	}
+	// Pi also buckets nested working directories under the project prefix.
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return ""
+	}
+	var best string
+	var bestMod time.Time
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, prefix+"-") {
+			continue
+		}
+		dir := filepath.Join(root, name)
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			continue
+		}
+		if path, mod := newestJSONL(dir, "", time.Time{}); path != "" && (best == "" || mod.After(bestMod)) {
+			best, bestMod = path, mod
+		}
+	}
+	return best
+}
+
+// findNamedFile looks for a file whose name contains name, newest first.
 func findNamedFile(root, name string) string {
 	var best string
 	var bestMod time.Time
@@ -583,44 +641,79 @@ func newestJSONL(dir, best string, bestMod time.Time) (string, time.Time) {
 }
 
 // newestCodexForCwd finds the newest rollout under the codex session tree whose
-// session_meta names cwd. It looks at the last week's date directories, where a
-// live pane's rollout lives, rather than walking every session ever written.
+// session_meta names cwd. The tree is walked newest first so a live pane's
+// rollout is found without reading the whole archive; a rollout that has only
+// its session_meta header (a fresh session that has not started a turn) is
+// remembered as a fallback, so a resumed older conversation is preferred.
 func newestCodexForCwd(root, cwd string) string {
 	type candidate struct {
 		path string
 		mod  time.Time
 	}
 	var files []candidate
-	now := time.Now()
-	for day := 0; day < 8; day++ {
-		t := now.AddDate(0, 0, -day)
-		dir := filepath.Join(root, t.Format("2006"), t.Format("01"), t.Format("02"))
-		entries, err := os.ReadDir(dir)
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !historyFile(path, Codex) {
+			return nil
+		}
+		info, err := d.Info()
 		if err != nil {
+			return nil
+		}
+		files = append(files, candidate{path, info.ModTime()})
+		return nil
+	})
+	plain := map[string]bool{}
+	for _, f := range files {
+		if !isCompressedTranscript(f.path) {
+			plain[compressedBase(f.path)] = true
+		}
+	}
+	kept := files[:0]
+	for _, f := range files {
+		if isCompressedTranscript(f.path) && plain[compressedBase(f.path)] {
 			continue
 		}
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
-				continue
-			}
-			info, err := entry.Info()
-			if err != nil {
-				continue
-			}
-			files = append(files, candidate{filepath.Join(dir, entry.Name()), info.ModTime()})
-		}
+		kept = append(kept, f)
 	}
+	files = kept
 	sort.SliceStable(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
+	fallback := ""
 	for _, f := range files {
-		if codexMetaCwd(f.path) == cwd {
+		if codexMetaCwd(f.path) != cwd {
+			continue
+		}
+		if codexHasConversation(f.path) {
 			return f.path
 		}
+		if fallback == "" {
+			fallback = f.path
+		}
 	}
-	return ""
+	return fallback
+}
+
+// codexHasConversation reports whether a rollout has anything beyond its
+// session_meta header. It reads the head only; every Codex conversation starts
+// with a turn_context/response_item/event_msg in the first few rows.
+func codexHasConversation(path string) bool {
+	f, err := openTranscript(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(io.LimitReader(f, 512<<10))
+	sc.Buffer(make([]byte, 0, 16<<10), 1<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if bytes.Contains(line, []byte(`"response_item"`)) || bytes.Contains(line, []byte(`"event_msg"`)) || bytes.Contains(line, []byte(`"turn_context"`)) {
+			return true
+		}
+	}
+	return false
 }
 
 func codexMetaCwd(path string) string {
-	f, err := os.Open(path)
+	f, err := openTranscript(path)
 	if err != nil {
 		return ""
 	}

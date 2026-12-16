@@ -129,16 +129,19 @@ func (a *App) sourcesColumn() {
 							sources = append(sources, src)
 						}
 					}
-					if len(sources) > 0 || compact {
-						a.label(S("settings.savedSources"), a.pal.Text2).Style(style.Padding(Space16, Space12, Space4, Space12))
-						if len(sources) == 0 {
-							ui.Text(S("remote.noSaved")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Padding(0, Space12, 0, Space12))
-						}
-						for _, src := range sources {
-							a.configuredSourceRow(src, s.Enabled(src.ID))
-						}
+					a.label(S("settings.savedSources"), a.pal.Text2).Style(style.Padding(Space16, Space12, Space4, Space12))
+					if len(sources) == 0 {
+						ui.Text(S("remote.noSaved")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Padding(0, Space12, 0, Space12))
 					}
-					if compact || a.form.editing != nil {
+					for _, src := range sources {
+						a.configuredSourceRow(src, s.Enabled(src.ID))
+					}
+					// One add action per layout: on a wide window it lives at
+					// the bottom of the saved list; in the compact layout the
+					// list is its own page, and the empty detail page offers
+					// it when there are no saved sources yet. The local
+					// section keeps its discovery page's advanced entry.
+					if a.form.editing == nil && (compact || a.settingsSection != settingsLocal) {
 						label := S("remote.add")
 						if a.settingsSection == settingsLocal {
 							label = S("local.advanced")
@@ -227,11 +230,13 @@ func (a *App) manualSourcesIntro() {
 		hint, add = S("remote.advancedHint"), S("remote.addAdvanced")
 	}
 	ui.Text(hint).Style(style.FontSize(13), style.TextColor(a.pal.Text2))
-	ui.Row().Children(func() {
-		a.settingsPrimaryButton(add).OnClick(func() {
-			a.addManualSource()
+	if compactSettings() {
+		ui.Row().Children(func() {
+			a.settingsPrimaryButton(add).OnClick(func() {
+				a.addManualSource()
+			})
 		})
-	})
+	}
 }
 
 func validRemoteURL(addr string) bool {

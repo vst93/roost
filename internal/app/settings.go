@@ -613,12 +613,15 @@ func (a *App) remoteTransportRow(kind core.SourceKind) {
 				idx = i
 			}
 		}
-		sel := ui.NewSignal(idx)
-		a.glassSegmented(sel, func(i int) {
-			if i >= 0 && i < len(values) {
-				a.form.transport.Set(values[i])
+		row := lensRow{key: "remote-transport-" + string(kind), selected: idx}
+		for i, label := range labels {
+			row.options = append(row.options, lensOption{key: itoa(i), label: label})
+		}
+		a.lensControl([]lensRow{row}, func(_, option int) {
+			if option >= 0 && option < len(values) {
+				a.form.transport.Set(values[option])
 			}
-		}, labels...).Style(style.MinHeight(a.segmentedHeight()))
+		})
 	})
 }
 

@@ -103,12 +103,12 @@ func (a *App) quickSettingsChoices(focusFirst bool) (keyboardWithin bool) {
 		currentLanguage = 1
 	}
 	ui.Column().Style(style.Width(216), style.MinWidth(quickSettingsMinWidth()), style.Padding(Space8, Space12), style.Gap(Space4)).Children(func() {
-		themeFocused := a.quickSettingRow(S("settings.theme"), currentTheme, focusFirst,
+		themeFocused := a.quickSettingRow("theme", S("settings.theme"), currentTheme, focusFirst,
 			[]string{S("settings.themeSystem"), S("settings.themeLight"), S("settings.themeDark")},
 			func(i int) {
 				a.setSettings(func(s *store.Settings) { s.Theme = themes[i] })
 			})
-		languageFocused := a.quickSettingRow(S("settings.language"), currentLanguage, false,
+		languageFocused := a.quickSettingRow("language", S("settings.language"), currentLanguage, false,
 			[]string{"English", "中文"},
 			func(i int) {
 				a.setSettings(func(s *store.Settings) { s.Lang = languages[i] })
@@ -118,14 +118,14 @@ func (a *App) quickSettingsChoices(focusFirst bool) (keyboardWithin bool) {
 	return keyboardWithin
 }
 
-func (a *App) quickSettingRow(label string, selected int, focusSelected bool, labels []string, onPick func(int), glyphs ...string) (keyboardWithin bool) {
+func (a *App) quickSettingRow(key, label string, selected int, focusSelected bool, labels []string, onPick func(int), glyphs ...string) (keyboardWithin bool) {
 	ui.Row().Style(style.Align(style.Center), style.Gap(Space12)).Children(func() {
 		// The label keeps its own column: a growing label and a full-width
 		// track would split the row and clip a two-character word.
 		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Width(52), style.NoShrink(true), style.MaxLines(1))
 		// The same control the filter panel and the settings page use: a flat trough with a
 		// travelling lens. See lensControl.
-		row := lensRow{key: "quick-" + label, selected: selected, focusSelected: focusSelected}
+		row := lensRow{key: "quick-" + key, selected: selected, focusSelected: focusSelected}
 		for i, name := range labels {
 			option := lensOption{key: itoa(i), label: name}
 			if i < len(glyphs) {
