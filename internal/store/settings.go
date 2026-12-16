@@ -74,6 +74,11 @@ type Settings struct {
 	// (hermes, herdr, history). It is intentionally separate from local
 	// drafts and reading positions: these are view preferences, not session data.
 	Sidebar map[string]SidebarPreferences `json:"sidebar,omitempty"`
+	// InventoryOrder is the display order of the sidebar modules (hermes,
+	// herdr, history). Empty uses the default order. InventoryHidden lists
+	// modules hidden from the top bar; at least one module always stays visible.
+	InventoryOrder  []string `json:"inventory_order,omitempty"`
+	InventoryHidden []string `json:"inventory_hidden,omitempty"`
 	// SidebarWidth is the desktop sidebar width in DIPs. Zero uses the default.
 	SidebarWidth float32 `json:"sidebar_width,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
@@ -118,6 +123,8 @@ func cloneSettings(s Settings) Settings {
 		}
 		s.Sidebar = m
 	}
+	s.InventoryOrder = append([]string(nil), s.InventoryOrder...)
+	s.InventoryHidden = append([]string(nil), s.InventoryHidden...)
 	return s
 }
 

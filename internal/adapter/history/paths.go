@@ -106,11 +106,13 @@ func codexRoots() []string {
 	}
 	var roots []string
 	for _, dir := range uniqueDirs(homes) {
-		if filepath.Base(dir) == "sessions" {
+		base := filepath.Base(dir)
+		home := dir
+		if base == "sessions" || base == "archived_sessions" {
+			home = filepath.Dir(dir)
 			roots = append(roots, dir)
-		} else {
-			roots = append(roots, filepath.Join(dir, "sessions"))
 		}
+		roots = append(roots, filepath.Join(home, "sessions"), filepath.Join(home, "archived_sessions"))
 	}
 	return uniqueDirs(roots)
 }

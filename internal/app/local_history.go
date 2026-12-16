@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter/history"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"os/exec"
@@ -10,13 +11,24 @@ import (
 	"runtime"
 )
 
-var localHistoryKinds = [...]core. // Graphical launches can have a shorter PATH than the user's shell.
-					SourceKind{core.KindPi, core.KindCodex, core.KindClaude}
+// localHistoryKinds is the history agent catalog's source-kind order. New
+// agents are added to history.Agents, not to another list here.
+func localHistoryKinds() []core.SourceKind {
+	agents := history.Agents()
+	out := make([]core.SourceKind, 0, len(agents))
+	for _, agent := range agents {
+		out = append(out, agent.SourceKind)
+	}
+	return out
+}
 
 func detectHistoryTools(home string) map[core.SourceKind]bool {
 	installed := make(map[core.SourceKind]bool)
-	for _, kind := range localHistoryKinds {
-		name := string(kind)
+	for _, agent := range history.Agents() {
+		kind, name := agent.SourceKind, agent.Executable
+		if name == "" {
+			name = agent.ID
+		}
 		candidates := []string{name}
 		if filepath.IsAbs(home) {
 			candidates = append(candidates, filepath.Join(home, ".local", "bin", name))
@@ -46,16 +58,10 @@ func defaultHistorySource(src core.Source) bool {
 	return src.Kind.ReadOnly() && isLocalSource(src) && src.Addr == ""
 }
 func historyToolName(kind core.SourceKind) string {
-	switch kind {
-	case core.KindPi:
-		return "Pi"
-	case core.KindCodex:
-		return "Codex"
-	case core.KindClaude:
-		return "Claude Code"
-	default:
-		return string(kind)
+	if info, ok := history.AgentBySourceKind(kind); ok && info.Label != "" {
+		return info.Label
 	}
+	return string(kind)
 }
 func enabledSources(settings store.Settings, installed map[core.SourceKind]bool) []core.Source {
 	var sources []core.Source
@@ -71,7 +77,7 @@ func enabledSources(settings store.Settings, installed map[core.SourceKind]bool)
 			sources = append(sources, src)
 		}
 	}
-	for _, kind := range localHistoryKinds {
+	for _, kind := range localHistoryKinds() {
 		id := defaultHistoryID(kind)
 		if installed[kind] && !configured[kind] && settings.Enabled(id) && !hasSource(settings.Sources, id) {
 			sources = append(sources, core.Source{ID: id, Kind: kind, Name: historyToolName(kind)})
@@ -79,9 +85,20 @@ func enabledSources(settings store.Settings, installed map[core.SourceKind]bool)
 	}
 	return sources
 }
+func visibleEnabledSources(settings store.Settings, installed map[core.SourceKind]bool) []core.Source {
+	all := enabledSources(settings, installed)
+	out := make([]core.Source, 0, len(all))
+	for _, src := range all {
+		if inventoryVisibleIn(settings, inventoryOf(src.Kind)) {
+			out = append(out, src)
+		}
+	}
+	return out
+}
+
 func (a *App) syncLocalHistory() {
 	wanted := make(map[core.SourceID]bool)
-	for _, src := range enabledSources(a.settings.Get(), a.historyInstalled) {
+	for _, src := range visibleEnabledSources(a.settings.Get(), a.historyInstalled) {
 		if defaultHistorySource(src) {
 			wanted[src.ID] = true
 			a.client.Add(a.ctx, src, a.build)
@@ -143,7 +160,7 @@ func (a *App) localHistoryServices() {
 		}
 	}
 	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-		for _, kind := range localHistoryKinds {
+		for _, kind := range localHistoryKinds() {
 			label := historyToolName(kind)
 			available := a.historyInstalled[kind]
 			a.settingsSwitch(label, enabled[kind], !available, func(on bool) {

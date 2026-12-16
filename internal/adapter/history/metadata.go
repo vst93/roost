@@ -103,13 +103,8 @@ func scanMetadata(kind Kind, path string) Metadata {
 	}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	switch kind {
-	case Codex:
-		return scanCodexMetadata(sc)
-	case Claude:
-		return scanClaudeMetadata(sc)
-	case Pi:
-		return scanPiMetadata(sc)
+	if d := driverFor(kind); d != nil && d.metadata != nil {
+		return d.metadata(sc)
 	}
 	return Metadata{}
 }
@@ -490,57 +485,48 @@ var (
 )
 
 func resolveSessionFile(kind Kind, id, cwd string) string {
-	switch kind {
-	case Claude:
-		roots := claudeRoots()
-		if id != "" {
-			name := id
-			if !strings.HasSuffix(name, ".jsonl") {
-				name += ".jsonl"
-			}
-			for _, root := range roots {
-				if path := findNamedFile(root, name); path != "" {
-					return path
-				}
+	if d := driverFor(kind); d != nil && d.resolve != nil {
+		return d.resolve(id, cwd)
+	}
+	return ""
+}
+
+func resolveClaude(id, cwd string) string {
+	roots := claudeRoots()
+	if id != "" {
+		name := id
+		if !strings.HasSuffix(name, ".jsonl") {
+			name += ".jsonl"
+		}
+		for _, root := range roots {
+			if path := findNamedFile(root, name); path != "" {
+				return path
 			}
 		}
-		if cwd != "" {
-			for _, root := range roots {
-				if path := newestClaudeForCwd(root, cwd); path != "" {
-					return path
-				}
+	}
+	if cwd != "" {
+		for _, root := range roots {
+			if path := newestClaudeForCwd(root, cwd); path != "" {
+				return path
 			}
 		}
-	case Codex:
-		roots := codexRoots()
-		if id != "" {
-			for _, root := range roots {
-				if path := findNamedFile(root, id); path != "" {
-					return path
-				}
+	}
+	return ""
+}
+
+func resolvePi(id, cwd string) string {
+	roots := piRoots()
+	if id != "" {
+		for _, root := range roots {
+			if path := findNamedFile(root, id); path != "" {
+				return path
 			}
 		}
-		if cwd != "" {
-			for _, root := range roots {
-				if path := newestCodexForCwd(root, cwd); path != "" {
-					return path
-				}
-			}
-		}
-	case Pi:
-		roots := piRoots()
-		if id != "" {
-			for _, root := range roots {
-				if path := findNamedFile(root, id); path != "" {
-					return path
-				}
-			}
-		}
-		if cwd != "" {
-			for _, root := range roots {
-				if path := newestPiForCwd(root, cwd); path != "" {
-					return path
-				}
+	}
+	if cwd != "" {
+		for _, root := range roots {
+			if path := newestPiForCwd(root, cwd); path != "" {
+				return path
 			}
 		}
 	}
@@ -652,7 +638,7 @@ func newestCodexForCwd(root, cwd string) string {
 	}
 	var files []candidate
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !historyFile(path, Codex) {
+		if err != nil || d.IsDir() || !codexHistoryFile(path) {
 			return nil
 		}
 		info, err := d.Info()

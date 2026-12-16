@@ -258,7 +258,7 @@ func newSettingsForm() settingsForm {
 	return settingsForm{name: ui.NewSignal(""), addr: ui.NewSignal(""), kind: ui.NewSignal(0), transport: ui.NewSignal(0), sshHost: ui.NewSignal(""), sshUser: ui.NewSignal(""), sshPort: ui.NewSignal(""), sshRemoteAddr: ui.NewSignal(""), relayTarget: ui.NewSignal(""), token: ui.NewSignal(""), user: ui.NewSignal(""), pass: ui.NewSignal("")}
 }
 
-var sourceKindNames = []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP"}
+var sourceKindNames = []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP", "DSH"}
 
 func sourceKindLabels(section settingsSection) []string {
 	if section == settingsRemote {
@@ -288,6 +288,8 @@ func kindIndex(k core.SourceKind) int {
 		return 5
 	case core.KindACP:
 		return 6
+	case core.KindDSH:
+		return 7
 	}
 	return 0
 }
@@ -305,6 +307,8 @@ func kindOf(i int) core.SourceKind {
 		return core.KindPi
 	case 6:
 		return core.KindACP
+	case 7:
+		return core.KindDSH
 	}
 	return core.KindHermes
 }
@@ -988,6 +992,8 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 		return history.New(history.Config{Kind: history.Codex, Root: src.Addr, SourceID: src.ID}), nil
 	case core.KindClaude:
 		return history.New(history.Config{Kind: history.Claude, Root: src.Addr, SourceID: src.ID}), nil
+	case core.KindDSH:
+		return history.New(history.Config{Kind: history.DSH, Root: src.Addr, SourceID: src.ID}), nil
 	}
 	return nil, fmt.Errorf("roost: %s is not supported", view.KindLabel(src.Kind))
 }
@@ -1149,7 +1155,7 @@ func (a *App) replaceConnections() {
 		a.loadCancel = nil
 	}
 	a.loadSeq++
-	sources := enabledSources(a.settings.Get(), a.historyInstalled)
+	sources := visibleEnabledSources(a.settings.Get(), a.historyInstalled)
 	cl := a.client
 	old.Close()
 	for _, src := range sources {

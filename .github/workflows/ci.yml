@@ -24,7 +24,7 @@ jobs:
       - name: Linux window dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
-      - run: go build ./...
+      - run: go build -tags mygo_nowebview ./...
       - run: go vet ./...
       # mygo's own check: it reads a retained view and reports the reads and
       # writes the model does not allow, as go vet cannot.
@@ -65,7 +65,7 @@ jobs:
           set -e
           for t in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
             echo "== $t"
-            GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/roost
+            GOOS=${t%/*} GOARCH=${t#*/} go build -tags mygo_nowebview -o /dev/null ./cmd/roost
           done
 
   # The window itself, rendered without a GPU. TestShots writes the 24 scenes

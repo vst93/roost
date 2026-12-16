@@ -1074,11 +1074,22 @@ func (c *Client) ListTotalOf(id core.SourceID) (int, bool) {
 	return n, ok && n > 0
 }
 
+// Remove detaches one source, cancelling its poll loop and closing its
+// adapter. The window uses this when a sidebar module is hidden so its
+// adapter stops reading files, polling or holding a socket.
+func (c *Client) Remove(id core.SourceID) {
+	c.remove(id, false)
+}
+
 // RemoveHistory detaches a read-only source without interrupting live runtimes.
 func (c *Client) RemoveHistory(id core.SourceID) {
+	c.remove(id, true)
+}
+
+func (c *Client) remove(id core.SourceID, readOnlyOnly bool) {
 	c.mu.Lock()
 	conn := c.conns[id]
-	if c.closed || conn == nil || !conn.Source.Kind.ReadOnly() {
+	if c.closed || conn == nil || (readOnlyOnly && !conn.Source.Kind.ReadOnly()) {
 		c.mu.Unlock()
 		return
 	}

@@ -193,6 +193,12 @@ func (a *App) restoreSidebarPreferences() {
 		a.sidebarNav = a.inventoryFilters[inventoryHermes]
 		return
 	}
+	if !a.inventoryVisible(a.inventory.Get()) {
+		choices := a.inventoryChoices()
+		if len(choices) > 0 {
+			a.inventory.Set(choices[0])
+		}
+	}
 	a.sidebarNav = a.inventoryFilters[a.inventory.Get()]
 }
 func (a *App) saveSidebarPreferences(sourceChanged bool) {
@@ -294,6 +300,7 @@ func (a *App) nextNeeds() {
 	if a.sidebarList != nil {
 		for i, item := range a.sidebarItems() {
 			if !item.header && item.row.Session.Key() == next {
+				a.sidebarScrollAnchor = sidebarItemKey(item)
 				a.sidebarList.ScrollTo(i, style.Start)
 				break
 			}
@@ -346,7 +353,12 @@ func (a *App) sidebarToolbar(kind inventoryKind) {
 }
 func (a *App) sidebarControls() {
 	a.ensureSidebarSignals()
-	ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space12, Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+	// The scope row sits under the glass toolbar with the same inner inset as
+	// the toolbar's content (Space16 gutter + Space4 control padding): the
+	// source name lines up with the search icon, and the count with the right
+	// edge of the action glyphs. It is a quiet 24-point strip, not a second
+	// toolbar, so the list starts close beneath it.
+	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 		a.sourceScope()
 		ui.Spacer()
 		// The count is what the conditions leave of the list, so it follows
@@ -362,7 +374,7 @@ func (a *App) sidebarControls() {
 				countLabel = fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
 			}
 			matchedInk, totalInk := a.headingCountInks()
-			ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).Role(ui.RoleText).Label(countLabel).Children(func() {
+			ui.Row().Style(style.Gap(Space4), style.Padding(0, Space4), style.Align(style.Center), style.MinHeight(max(Space24, a.tapMin()))).Role(ui.RoleText).Label(countLabel).Children(func() {
 				ui.Text(matchedText).Style(style.FontSize(FontLabel), style.TextColor(matchedInk), style.MaxLines(1)).AccessHidden(true)
 				ui.Text(totalText).Style(style.FontSize(FontLabel), style.TextColor(totalInk), style.MaxLines(1)).AccessHidden(true)
 			})
@@ -394,22 +406,24 @@ func (a *App) sourceScopeBody(conns []*client.Conn) {
 	c := ui.Current()
 	if len(conns) <= 1 {
 		if len(conns) == 1 {
-			ui.Text(view.SourceLabel(conns[0].Source)).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.MaxLines(1))
+			ui.Row().Style(style.MinHeight(max(Space24, a.tapMin())), style.Padding(0, Space4), style.Align(style.Center)).Children(func() {
+				ui.Text(view.SourceLabel(conns[0].Source)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			})
 		}
 		return
 	}
 	sel := ui.SelectBase(a.sidebarNav.source)
 	// Read as a dependency, not a peek: the range is chosen in this control,
 	// and its label has to follow that choice without remaking the trigger.
-	sel.Trigger.Label(S("sidebar.sourceFilter")).Style(style.Padding(0, Space8), style.Radius(RadiusPill), style.NoShrink(true), style.MinWidth(0), style.MinHeight(a.actionSize())).Children(func() {
-		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+	sel.Trigger.Label(S("sidebar.sourceFilter")).Style(style.Padding(0, Space4), style.Radius(RadiusPill), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition()), style.NoShrink(true), style.MinWidth(0), style.MinHeight(max(Space24, a.tapMin()))).Children(func() {
+		ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).Children(func() {
 			ui.Text(func() string {
 				if current := getSignal(a.sidebarNav.source); current != "" {
 					return a.sourceName(current)
 				}
 				return S("sidebar.allSources")
-			}).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
-			ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3))
+			}).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+			ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3), style.NoShrink(true))
 		})
 	})
 	sel.Popup(func(panel ui.Element) {
@@ -447,6 +461,7 @@ func (a *App) sourceScopeBody(conns []*client.Conn) {
 	ui.Watch(func() core.SourceID {
 		return getSignal(a.sidebarNav.source)
 	}, func(v, _ core.SourceID) {
+		a.sidebarScrollAnchor = ""
 		if a.sidebarList != nil {
 			a.sidebarList.ScrollTo(0, style.Start)
 		}
@@ -515,6 +530,7 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 								ui.Watch(func() bool {
 									return toggle.flag.Get()
 								}, func(v, _ bool) {
+									a.sidebarScrollAnchor = ""
 									if a.sidebarList != nil {
 										a.sidebarList.ScrollTo(0, style.Start)
 									}
@@ -613,6 +629,7 @@ func (a *App) sidebarFacet(facet sidebarFacet, value *int) {
 			}
 			*value = facet.options[at].value
 			shared.Set(at)
+			a.sidebarScrollAnchor = ""
 			if a.sidebarList != nil {
 				a.sidebarList.ScrollTo(0, style.Start)
 			}

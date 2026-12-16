@@ -16,6 +16,7 @@ type settingsPage int
 const (
 	settingsSourcePage settingsPage = iota
 	settingsAppearancePage
+	settingsSidebarPage
 	settingsTerminalPage
 	settingsRelayPage
 )
@@ -38,7 +39,7 @@ var settingsPreferencePages = [...]settingsPage{
 	// end of them is nearest the editor. Both are its own setting rather than a
 	// constant because the right answer is the person's window: a short one has
 	// room for a handful, and a tall one for more.
-	settingsAppearancePage, settingsTerminalPage, settingsRelayPage}
+	settingsAppearancePage, settingsSidebarPage, settingsTerminalPage, settingsRelayPage}
 
 func (p settingsPage) title() string {
 	switch p {
@@ -46,6 +47,8 @@ func (p settingsPage) title() string {
 		return S("tab.terminal")
 	case settingsRelayPage:
 		return "Roost Relay"
+	case settingsSidebarPage:
+		return S("settings.sidebar")
 	default:
 		return S("settings.appearance")
 	}
@@ -56,6 +59,8 @@ func (p settingsPage) icon() string {
 		return "terminal"
 	case settingsRelayPage:
 		return "sessions"
+	case settingsSidebarPage:
+		return "filter"
 	default:
 		return "gear"
 	}
@@ -72,6 +77,8 @@ func (a *App) preferenceFields(page settingsPage) {
 	switch page {
 	case settingsAppearancePage:
 		a.appearanceFields(s)
+	case settingsSidebarPage:
+		a.sidebarPreferenceFields(s)
 	case settingsTerminalPage:
 		a.terminalPreferenceFields(s)
 	case settingsRelayPage:
@@ -138,7 +145,6 @@ func (a *App) preferenceSwitch(label string, value bool, change func(bool)) {
 	a.settingsSwitch(label, value, false, change)
 }
 func (a *App) settingsSwitch(label string, value, disabled bool, change func(bool)) {
-	c := ui.Current()
 	ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space16), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
 			ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text))
@@ -146,38 +152,44 @@ func (a *App) settingsSwitch(label string, value, disabled bool, change func(boo
 				ui.Text(S("history.notInstalled")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 			}
 		})
-		touch := max(a.tapMin(), settingsControlHeight())
-		sig := ui.NewSignal(value)
-		sw := ui.SwitchBase(sig).Label(label).Style(style.Width(max(36, touch)), style.Height(max(20, touch)), style.NoShrink(true)).Disabled(disabled)
-		_ = c
-		sw.Draw(func(p *ui.Painter, bounds ui.Rect) {
-			const width, height = 36, 20
-			on := sig.Peek()
-			position := float32(0)
-			if on {
-				position = 1
-			}
-			track := ui.Rect{X: bounds.X + (bounds.W-width)/2, Y: bounds.Y + (bounds.H-height)/2, W: width, H: height}
-			a.pal.switchTrack(on).PaintMaterial(p, track, [4]float32{height / 2, height / 2, height / 2, height / 2})
-			knob := ui.Rect{X: track.X + 2 + (width-height)*position, Y: track.Y + 2, W: 16, H: 16}
-			if disabled {
-				p.Fill(knob, a.pal.Text3.Alpha(.45), 8)
-				return
-			}
-			a.pal.switchKnob().PaintMaterial(p, knob, [4]float32{8, 8, 8, 8})
-		})
-		primed := newLocal(func() bool { return false })
-		ui.Watch(func() bool {
-			return sig.Get()
-		}, func(v, _ bool) {
-			sw.Repaint()
-			if !*primed {
-				*primed = true
-				return
-			}
-			change(v)
-		})
+		a.settingsSwitchControl(label, value, disabled, change)
 	})
+}
+
+// settingsSwitchControl is the switch itself, without a label column, for rows
+// that lay out their own label and actions around it.
+func (a *App) settingsSwitchControl(label string, value, disabled bool, change func(bool)) ui.Element {
+	touch := max(a.tapMin(), settingsControlHeight())
+	sig := ui.NewSignal(value)
+	sw := ui.SwitchBase(sig).Label(label).Style(style.Width(max(36, touch)), style.Height(max(20, touch)), style.NoShrink(true)).Disabled(disabled)
+	sw.Draw(func(p *ui.Painter, bounds ui.Rect) {
+		const width, height = 36, 20
+		on := sig.Peek()
+		position := float32(0)
+		if on {
+			position = 1
+		}
+		track := ui.Rect{X: bounds.X + (bounds.W-width)/2, Y: bounds.Y + (bounds.H-height)/2, W: width, H: height}
+		a.pal.switchTrack(on).PaintMaterial(p, track, [4]float32{height / 2, height / 2, height / 2, height / 2})
+		knob := ui.Rect{X: track.X + 2 + (width-height)*position, Y: track.Y + 2, W: 16, H: 16}
+		if disabled {
+			p.Fill(knob, a.pal.Text3.Alpha(.45), 8)
+			return
+		}
+		a.pal.switchKnob().PaintMaterial(p, knob, [4]float32{8, 8, 8, 8})
+	})
+	primed := newLocal(func() bool { return false })
+	ui.Watch(func() bool {
+		return sig.Get()
+	}, func(v, _ bool) {
+		sw.Repaint()
+		if !*primed {
+			*primed = true
+			return
+		}
+		change(v)
+	})
+	return sw
 }
 func (a *App) appearanceFields(s store.Settings) {
 	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/store"
@@ -103,6 +105,9 @@ func (a *App) sidebarResizeHandle(winW float32) {
 				return
 			}
 			a.sidebarResizing = true
+			if a.sidebarResizeActive != nil {
+				a.sidebarResizeActive.Set(true)
+			}
 			a.sidebarResizeStartX = ev.Window.X
 			a.sidebarResizeStartW = clampSidebarWidth(a.sidebarWidthPeek(), winW)
 		case ui.PointerMove:
@@ -117,8 +122,52 @@ func (a *App) sidebarResizeHandle(winW float32) {
 				return
 			}
 			a.sidebarResizing = false
+			if a.sidebarResizeActive != nil {
+				a.sidebarResizeActive.Set(false)
+			}
 			a.saveSidebarWidth()
 			a.refresh()
 		}
+	})
+}
+
+// sidebarResizeGuide marks the default width while the seam is being dragged:
+// a dashed vertical line at SidebarWidth and a small label naming that width.
+// It takes no input and disappears as soon as the drag ends.
+func (a *App) sidebarResizeGuide(winW float32, bar ui.TitleBar) {
+	hidden := func() bool {
+		return a.sidebarResizeActive == nil || !a.sidebarResizeActive.Get()
+	}
+	x := func() float32 { return clampSidebarWidth(SidebarWidth, winW) }
+	line := ui.Box().Style(
+		style.Position(style.Absolute),
+		style.Top(0),
+		style.Bottom(0),
+		style.Left(x),
+		style.Width(1),
+		style.ZIndex(9),
+	).IgnoreInput(true).Hidden(hidden)
+	line.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		ink := a.pal.AccentText.Alpha(.65)
+		for y := r.Y + Space8; y < r.Y+r.H-Space8; y += Space8 {
+			h := min(Space4, r.Y+r.H-Space8-y)
+			if h <= 0 {
+				break
+			}
+			p.Fill(ui.Rect{X: r.X, Y: y, W: 1, H: h}, ink, 0)
+		}
+	})
+	top := a.headerTop(bar) + ToolbarHeight + Space8
+	label := ui.Row().Style(
+		style.Position(style.Absolute),
+		style.Top(top),
+		style.Left(func() float32 { return x() + Space8 }),
+		style.ZIndex(10),
+		style.Padding(Space4, Space8),
+		style.Radius(RadiusPill),
+		style.Background(a.pal.Elevated),
+	).IgnoreInput(true).Hidden(hidden)
+	label.Children(func() {
+		ui.Text(fmt.Sprintf(S("sidebar.resizeDefault"), int(SidebarWidth))).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1))
 	})
 }

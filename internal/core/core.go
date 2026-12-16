@@ -93,14 +93,16 @@ const (
 	// KindClaude is a read-only view of Claude Code transcripts.
 	KindClaude SourceKind = "claude"
 	KindPi     SourceKind = "pi"
-	KindACP    SourceKind = "acp"
+	// KindDSH is a read-only view of DeepSeek Harness (dsh) session logs.
+	KindDSH SourceKind = "dsh"
+	KindACP SourceKind = "acp"
 )
 
 // ReadOnly reports whether a kind can only be read. A read-only source never
 // shows a composer, a Stop button or a New session entry: the UI is shaped by
 // what the connection can actually do, not by what roost wishes it could.
 func (k SourceKind) ReadOnly() bool {
-	return k == KindCodex || k == KindClaude || k == KindPi
+	return k == KindCodex || k == KindClaude || k == KindPi || k == KindDSH
 }
 
 // Cap is a set of things a connection can do. The zero value can do nothing.

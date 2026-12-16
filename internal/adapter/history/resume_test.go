@@ -20,6 +20,7 @@ func TestSavedSessionUsesNativeMetadata(t *testing.T) {
 		{Codex, core.KindCodex, "rollout.jsonl", `{"type":"session_meta","payload":{"id":"` + uuid + `","cwd":"/tmp/project"}}`},
 		{Claude, core.KindClaude, uuid + ".jsonl", `{"type":"mode","sessionId":"` + uuid + `"}` + "\n" +
 			`{"type":"user","sessionId":"` + uuid + `","cwd":"/tmp/project"}`},
+		{DSH, core.KindDSH, "session.jsonl", `{"type":"session","version":4,"id":"` + uuid + `","cwd":"/tmp/project"}`},
 	} {
 		path := filepath.Join(dir, tc.file)
 		write(t, path, tc.rows+"\n")

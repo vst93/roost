@@ -101,7 +101,23 @@ func (a *App) sessionInventory() {
 	list.KeepOffset(true)
 	a.sidebarList = list
 	list.Key("session-sidebar").Style(s.Grow(1)).Label(S("tab.sessions")).ScrollbarInsets(s.Pad(0, Space4, 0, 0))
+	// The page is rebuilt when the selected session changes; restore the row
+	// that was at the top so choosing an item in a long history list does not
+	// throw the list back to its first row.
+	if anchor := a.sidebarScrollAnchor; anchor != "" {
+		for i, it := range a.sidebarFeed.Peek() {
+			if sidebarItemKey(it) == anchor {
+				list.ScrollTo(i, s.Start)
+				break
+			}
+		}
+	}
 	list.Draw(func(p *ui.Painter, viewport ui.Rect) {
+		if first, _ := list.Visible(); first >= 0 {
+			if items := a.sidebarFeed.Peek(); first < len(items) {
+				a.sidebarScrollAnchor = sidebarItemKey(items[first])
+			}
+		}
 		target := a.sidebarRows[a.selected.Peek()].Bounds()
 		visible := a.hasSel.Peek() && target.H > 0 && target.Y+target.H > viewport.Y && target.Y < viewport.Y+viewport.H
 		y := a.sidebarIndicator.update(p.Now(), a.selected.Peek(), target.Y, visible, p.Preferences().ReduceMotion)

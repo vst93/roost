@@ -415,6 +415,7 @@ type App struct {
 	sidebarResizing            bool
 	sidebarResizeStartX        float32
 	sidebarResizeStartW        float32
+	sidebarResizeActive        *ui.Signal[bool]
 	wideLayout                 bool
 	sidebarNav                 sidebarState
 	reorder                    reorderState
@@ -431,6 +432,7 @@ type App struct {
 	navigation                 conversationTrail
 	list                       *ui.ListElement[transcriptItem, string]
 	sidebarList                *ui.ListElement[sidebarItem, string]
+	sidebarScrollAnchor        string
 	turnAtTop                  int
 	turnJump                   turnJumpState
 	turnGlide                  turnGlide
@@ -554,8 +556,9 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 }
 func (a *App) Start() {
 	a.autoSelect = true
+	a.ensureVisibleInventory()
 	s := a.settings.Get()
-	for _, src := range enabledSources(s, nil) {
+	for _, src := range visibleEnabledSources(s, nil) {
 		a.client.Add(a.ctx, src, a.build)
 	}
 	a.syncRelay()
@@ -608,7 +611,7 @@ func (a *App) relayTargets(s store.Settings) []relay.Target {
 		out = append(out, t)
 	}
 	for _, src := range s.Sources {
-		if !s.Enabled(src.ID) || sourceSection(s, src) != settingsLocal {
+		if !s.Enabled(src.ID) || sourceSection(s, src) != settingsLocal || !inventoryVisibleIn(s, inventoryOf(src.Kind)) {
 			continue
 		}
 		switch src.Kind {
@@ -737,6 +740,8 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 		return history.New(history.Config{Kind: history.Codex, Root: src.Addr, SourceID: src.ID}), nil
 	case core.KindClaude:
 		return history.New(history.Config{Kind: history.Claude, Root: src.Addr, SourceID: src.ID}), nil
+	case core.KindDSH:
+		return history.New(history.Config{Kind: history.DSH, Root: src.Addr, SourceID: src.ID}), nil
 	}
 	return nil, &adapter.Unsupported{What: string(src.Kind)}
 }
@@ -1464,12 +1469,17 @@ func S(key string) string {
 	return i18n.S(key)
 }
 func (a *App) setSettings(fn func(*store.Settings)) {
+	before := a.settings.Get()
 	if err := a.settings.Update(fn); err != nil {
 		a.toastErr(err.Error())
 		return
 	}
 	a.syncRelay()
 	a.applyLook()
+	if inventoryHiddenChanged(before, a.settings.Get()) {
+		a.applyInventoryVisibility()
+	}
+	a.ensureVisibleInventory()
 	a.refresh()
 }
 func (a *App) toast(text string) {
@@ -1945,6 +1955,9 @@ func (a *App) initSignals() {
 	}
 	if a.sidebarWidthSig == nil {
 		a.sidebarWidthSig = ui.NewSignal(a.sidebarWidth)
+	}
+	if a.sidebarResizeActive == nil {
+		a.sidebarResizeActive = ui.NewSignal(false)
 	}
 	if a.reorderSig == nil {
 		a.reorderSig = ui.NewSignal(uint64(0))

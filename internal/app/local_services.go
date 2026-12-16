@@ -35,14 +35,29 @@ func (a *App) stopDiscovery() {
 
 func (a *App) discoverLocal() {
 	a.stopDiscovery()
+	s := a.settings.Get()
+	home, _ := os.UserHomeDir()
+	// Detect tools even while History is hidden so the settings switches stay
+	// truthful; syncLocalHistory still skips adapters for a hidden module, so
+	// no transcript files are listed or polled.
+	a.historyInstalled = detectHistoryTools(home)
+	a.syncLocalHistory()
+	var endpoints []discovery.Endpoint
+	for _, e := range discoveryEndpoints() {
+		if inventoryVisibleIn(s, inventoryOf(e.Kind)) {
+			endpoints = append(endpoints, e)
+		}
+	}
+	if len(endpoints) == 0 {
+		a.discovery.results = nil
+		a.discovery.loading = false
+		a.refresh()
+		return
+	}
 	a.discovery.loading = true
 	seq := a.discovery.seq
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.discovery.cancel = cancel
-	home, _ := os.UserHomeDir()
-	a.historyInstalled = detectHistoryTools(home)
-	a.syncLocalHistory()
-	endpoints := discoveryEndpoints()
 	a.refresh()
 	go func() {
 		results := discovery.Scan(ctx, endpoints)
@@ -283,7 +298,7 @@ func (a *App) localServicesKey() string {
 			fmt.Fprintf(&b, "%v|", conn.State)
 		}
 	}
-	for _, kind := range localHistoryKinds {
+	for _, kind := range localHistoryKinds() {
 		fmt.Fprintf(&b, "h:%s:%v:%v|", kind, a.historyInstalled[kind], s.Enabled(defaultHistoryID(kind)))
 		for _, src := range s.Sources {
 			if src.Kind == kind && defaultHistorySource(src) {

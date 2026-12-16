@@ -246,6 +246,7 @@ func (a *App) splitView() {
 			a.conversationPane(bar)
 		})
 		a.sidebarResizeHandle(w)
+		a.sidebarResizeGuide(w, bar)
 	})
 }
 func (a *App) narrowView() {
@@ -1183,7 +1184,12 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		// bottom-left where a person looks for it.
 		ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
 			ui.Text("roost").Style(style.Font(SerifDisplay), style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText), style.NoShrink(true))
-			a.inventorySelector()
+			ui.DynamicOn(func() string {
+				a.rev.Get()
+				return a.inventoryChoicesKey()
+			}, func(_ string) {
+				a.inventorySelector()
+			})
 		})
 		if !wide() {
 			a.localStorageBanner()
@@ -1724,8 +1730,10 @@ func historyToolOrder(kind core.SourceKind) int {
 		return 1
 	case core.KindClaude:
 		return 2
+	case core.KindDSH:
+		return 3
 	}
-	return 3
+	return 4
 }
 func sidebarItemKey(it sidebarItem) string {
 	switch {

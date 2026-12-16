@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -90,5 +91,30 @@ func TestSidebarResizeKeepsRoomForTheConversation(t *testing.T) {
 	dragSidebarHandle(t, tt, -100)
 	if a.sidebarWidth < SidebarMinWidth || a.sidebarWidth > SidebarMaxWidth {
 		t.Fatalf("resized width %g is outside [%g, %g]", a.sidebarWidth, SidebarMinWidth, SidebarMaxWidth)
+	}
+}
+
+func TestSidebarResizeShowsDefaultGuideWhileDragging(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	handle, ok := tt.AccessNamed(S("sidebar.resizeHandle"))
+	if !ok || handle.Bounds.W <= 0 {
+		t.Fatal("sidebar resize handle missing")
+	}
+	start := ui.Point{X: handle.Bounds.X + handle.Bounds.W/2, Y: handle.Bounds.Y + handle.Bounds.H/2}
+	tt.PressButton(start, 0, 1)
+	tt.Frame()
+	tt.MoveTo(ui.Point{X: start.X + 60, Y: start.Y})
+	tt.Frame()
+	want := fmt.Sprintf(S("sidebar.resizeDefault"), int(SidebarWidth))
+	if !tt.HasText(want) {
+		t.Fatalf("default-width guide missing while dragging: %v", tt.Texts())
+	}
+	tt.ReleaseButton(ui.Point{X: start.X + 60, Y: start.Y}, 0)
+	tt.Frame()
+	if tt.HasText(want) {
+		t.Fatal("default-width guide stayed after release")
 	}
 }

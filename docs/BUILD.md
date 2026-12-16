@@ -19,7 +19,7 @@ export GOPROXY=https://goproxy.cn,direct
 export GOTOOLCHAIN=auto
 export GOSUMDB=sum.golang.google.cn
 
-go build -o roost ./cmd/roost && ./roost
+go build -tags mygo_nowebview -o roost ./cmd/roost && ./roost
 ```
 
 第一次会下载 Go 1.27.3 工具链和 mygo，之后离线可用。
@@ -35,7 +35,7 @@ go tool mygo build      # 出安装包
 github.com/egoist/mygo/cmd/mygo@v0.10.0`），所以不需要先装什么。
 
 ```sh
-go build ./...          # 编译
+go build -tags mygo_nowebview ./...   # 编译（不链接 WebView）
 go vet ./...            # 静态检查
 go test ./...           # 全部测试（无窗口、无网络）
 ```
@@ -77,7 +77,8 @@ go tool mygo build -platform web -o dist/web
 ```
 
 `dist/web` 是纯静态站点，丢到任何静态托管即可。开发时用 `go tool mygo dev -web`，
-改代码会自动重编译并刷新页面。
+改代码会自动重编译并刷新页面。它只是同一份原生 UI 的浏览器编译产物，桌面应用和
+桌面终端页面都不经过 WebView；桌面构建和交叉编译统一使用 `-tags mygo_nowebview`。
 
 Web 端与桌面端的差别，来自浏览器本身，不是 roost 的取舍：
 
@@ -97,7 +98,7 @@ Web 端与桌面端的差别，来自浏览器本身，不是 roost 的取舍：
 
 ```sh
 for t in linux/amd64 linux/arm64 windows/amd64 darwin/arm64 darwin/amd64; do
-  GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/roost || echo "FAIL $t"
+  GOOS=${t%/*} GOARCH=${t#*/} go build -tags mygo_nowebview -o /dev/null ./cmd/roost || echo "FAIL $t"
 done
 ```
 

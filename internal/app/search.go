@@ -224,6 +224,7 @@ func (a *App) setSidebarQuery(query string) {
 		a.sidebarNav.querySig.Set(query)
 	}
 	a.sidebarSearch.choice = 0
+	a.sidebarScrollAnchor = ""
 	a.runSidebarSearch(query)
 	a.saveSidebarPreferences(false)
 }

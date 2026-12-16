@@ -25,7 +25,7 @@ func inventoryOf(kind core.SourceKind) inventoryKind {
 	switch kind {
 	case core.KindHerdrTUI, core.KindHerdrCore:
 		return inventoryHerdr
-	case core.KindCodex, core.KindClaude, core.KindPi:
+	case core.KindCodex, core.KindClaude, core.KindPi, core.KindDSH:
 		return inventoryHistory
 	default:
 		return inventoryHermes
@@ -41,10 +41,32 @@ func (a *App) sessionInventoryKind(s core.Session) inventoryKind {
 	return inventoryOf(a.sourceOf(s.Source).Kind)
 }
 func (a *App) inventoryChoices() []inventoryKind { // herdr shows one connection's workspace tree at a time.
-
-	return []inventoryKind{inventoryHermes, inventoryHerdr, inventoryHistory}
+	if a.settings == nil {
+		return defaultInventoryOrder()
+	}
+	order, hidden := inventorySettingsFrom(a.settings.Get())
+	out := make([]inventoryKind, 0, len(order))
+	for _, kind := range order {
+		if !hidden[kind] {
+			out = append(out, kind)
+		}
+	}
+	if len(out) == 0 {
+		return defaultInventoryOrder()
+	}
+	return out
 }
 func (a *App) setInventory(kind inventoryKind) {
+	if !a.inventoryVisible(kind) {
+		choices := a.inventoryChoices()
+		if len(choices) == 0 {
+			return
+		}
+		if choices[0] == a.inventory.Get() {
+			return
+		}
+		kind = choices[0]
+	}
 	if kind == a.inventory.Get() {
 		return
 	}
@@ -64,6 +86,7 @@ func (a *App) setInventory(kind inventoryKind) {
 		a.sidebarNav.querySig.Set(a.sidebarNav.query)
 	}
 	a.resolveWorkspaceSource()
+	a.sidebarScrollAnchor = ""
 	if a.sidebarList != nil {
 		a.sidebarList.ScrollTo(0, style.Start)
 	}
