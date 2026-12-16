@@ -133,7 +133,7 @@ func TestTabReachesEveryActionRequiringOne(t *testing.T) {
 		}
 	}
 	headerAction := false
-	for _, name := range []string{S("header.refresh"), S("header.new"), S("header.more")} {
+	for _, name := range []string{S("header.new"), S("header.more")} {
 		if _, ok := hit[name]; ok {
 			headerAction = true
 		}

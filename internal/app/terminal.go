@@ -427,52 +427,33 @@ func (a *App) terminalHeaderActions() {
 			glyph = "check"
 		}
 		if !compactTools {
-			if a.closable(t.pane) {
-				a.closeButton(t.pane)
-			}
 			bareIconSquare(glyph, S("terminal.copy"), a.actionSize()).Disabled(!hasSnapshot).OnClick(func() {
 				t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
 				t.copied = t.copyErr == nil
 			})
-			bareIconSquare("refresh", S("header.refresh"), a.actionSize()).Disabled(t.loading || !(online && current)).OnClick(func() {
-				t.keyErr, t.pasteErr = nil, nil
-				if t.native != nil {
-					t.native.resumeKeyboard()
+		} else {
+			more := bareIconSquare("more", S("header.more"), a.actionSize())
+			more.PopoverMenuButton(func(m *ui.Menu) {
+				if keyboard {
+					m.Item(S("terminal.focus")).Disabled(!ready).OnClick(func() {
+						t.focusGrid = true
+						if t.native != nil && t.native.grid.Valid() {
+							t.native.grid.Focus()
+							t.focusGrid = false
+						}
+						a.refresh()
+					})
 				}
-				a.readTerminal()
-			})
-			return
+				m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {
+					t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
+					t.copied = t.copyErr == nil
+				})
+			}, a.glassMenu())
 		}
-		more := bareIconSquare("more", S("header.more"), a.actionSize())
-		more.PopoverMenuButton(func(m *ui.Menu) {
-			if keyboard {
-				m.Item(S("terminal.focus")).Disabled(!ready).OnClick(func() {
-					t.focusGrid = true
-					if t.native != nil && t.native.grid.Valid() {
-						t.native.grid.Focus()
-						t.focusGrid = false
-					}
-					a.refresh()
-				})
-			}
-			m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {
-				t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
-				t.copied = t.copyErr == nil
-			})
-			m.Item(S("header.refresh")).Disabled(t.loading || !(online && current)).OnClick(func() {
-				t.keyErr, t.pasteErr = nil, nil
-				if t.native != nil {
-					t.native.resumeKeyboard()
-				}
-				a.readTerminal()
-			})
-			if a.closable(t.pane) {
-				m.Separator()
-				m.Item(S("pane.close")).Disabled(a.closingSession).OnClick(func() {
-					a.closeSession(t.pane)
-				})
-			}
-		}, a.glassMenu())
+		// The close control is always the last in the cluster, at every width.
+		if a.closable(t.pane) {
+			a.closeButton(t.pane)
+		}
 	})
 }
 func (a *App) terminalTextView(t *termPane) {

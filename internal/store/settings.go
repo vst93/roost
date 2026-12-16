@@ -63,6 +63,9 @@ type Settings struct {
 	// TerminalCopyOnSelect copies a native terminal selection to the clipboard.
 	// It defaults on for existing settings files as well as new installs.
 	TerminalCopyOnSelect bool `json:"terminal_copy_on_select"`
+	// ConfirmClose asks before closing a pane from the window. It defaults on
+	// for existing settings files as well as new installs.
+	ConfirmClose bool `json:"confirm_close"`
 	// TerminalPadding is the native terminal's inner room around its cell grid.
 	// Zero values use the defaults of 16 DIPs horizontally and 12 vertically.
 	TerminalPaddingX float32 `json:"terminal_padding_x,omitempty"`
@@ -119,6 +122,7 @@ func Defaults() Settings {
 		Theme:                "dark",
 		Notify:               true,
 		TerminalCopyOnSelect: true,
+		ConfirmClose:         true,
 		TerminalPaddingX:     16,
 		TerminalPaddingY:     12,
 	}
@@ -140,6 +144,9 @@ func unmarshalSettings(data []byte, s *Settings) error {
 	*s = Settings(decoded)
 	if _, ok := fields["terminal_copy_on_select"]; !ok {
 		s.TerminalCopyOnSelect = true
+	}
+	if _, ok := fields["confirm_close"]; !ok {
+		s.ConfirmClose = true
 	}
 	if s.TerminalPaddingX == 0 {
 		s.TerminalPaddingX = 16

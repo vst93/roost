@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,6 +87,33 @@ func TestLightFoldedSurfaceIsNotPureWhite(t *testing.T) {
 	}
 	if Light().foldedSurface() == Light().conversationCanvas() {
 		t.Fatal("the folded surface does not separate from the canvas")
+	}
+}
+
+// Grouping is by what a row is, not by which tool or agent wrote it: every
+// agent's tool events (Read, Edit, Bash, MCP tools, a nameless runtime tool)
+// group, while subagent links and thinking rows stay on their own.
+func TestGroupingCoversEveryAgentsTools(t *testing.T) {
+	for _, tool := range []string{"Read", "Edit", "Bash", "shell", "mcp.search", ""} {
+		if !toolGroupable(core.Event{Kind: core.EventTool, Tool: tool}) {
+			t.Errorf("tool %q does not join a group", tool)
+		}
+	}
+	if toolGroupable(core.Event{Kind: core.EventTool, ChildID: "child"}) {
+		t.Error("a subagent link was grouped as a tool call")
+	}
+	if toolGroupable(core.Event{Kind: core.EventThinking, Role: core.RoleAssistant}) {
+		t.Error("a thinking row was grouped as a tool call")
+	}
+	group := []core.Event{
+		{Kind: core.EventTool, Tool: "Read"},
+		{Kind: core.EventTool, Tool: "Edit"},
+		{Kind: core.EventTool, Tool: "Bash"},
+		{Kind: core.EventTool, Tool: "mcp.search"},
+	}
+	summary, names, label := toolGroupSummary(group)
+	if summary != fmt.Sprintf(S("event.toolGroup"), 4) || names != "Read · Edit · Bash · mcp.search" || !strings.Contains(label, "mcp.search") {
+		t.Errorf("mixed group = %q / %q / %q", summary, names, label)
 	}
 }
 

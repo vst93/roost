@@ -164,7 +164,7 @@ func TestPhoneControlsAreThumbSized(t *testing.T) {
 		tt := ui.NewTester(a.View, 390, 844)
 		tt.Frame()
 		actions := 0
-		for _, want := range []string{S("header.search"), S("header.refresh"), S("header.more")} {
+		for _, want := range []string{S("header.search"), S("header.more")} {
 			info, ok := tt.AccessByRole(ui.RoleButton, want)
 			if !ok {
 				continue

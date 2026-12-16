@@ -225,6 +225,11 @@ func (a *App) appearanceFields(s store.Settings) {
 				s.Notify = on
 			})
 		})
+		a.preferenceSwitch(S("settings.confirmClose"), s.ConfirmClose, func(on bool) {
+			a.setSettings(func(s *store.Settings) {
+				s.ConfirmClose = on
+			})
+		})
 	})
 }
 func (a *App) terminalPreferenceFields(s store.Settings) {

@@ -93,7 +93,8 @@ func headerTitleWidth(t *testing.T, w int) (float32, bool) {
 	tt.Advance(300 * 1000 * 1000)
 	tt.Frame()
 	inventory, hasInventory := tt.AccessByRole(ui.RoleRadio, "herdr")
-	action, hasAction := tt.Find(S("header.refresh"))
+	actionInfo, hasAction := tt.AccessByRole(ui.RoleButton, S("header.unfoldAll"))
+	action := actionInfo.Bounds
 	if !hasInventory || !hasAction || inventory.Bounds.Y != action.Y || inventory.Bounds.H != action.H {
 		t.Fatalf("w=%d: sidebar switch and conversation actions must share a row, got %v and %v", w, inventory.Bounds, action)
 	}

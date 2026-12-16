@@ -93,7 +93,7 @@ func TestLocalHistorySwitchesAndMissingHerdr(t *testing.T) {
 		chat := ui.NewTester(a.View, float32(layout.width), 844)
 		chat.Frame()
 		badge, ok := chat.AccessByRole(ui.RoleGroup, S("settings.readonly"))
-		ref := S("header.refresh")
+		ref := S("header.unfoldAll")
 		if layout.platform == "ios" {
 			ref = S("header.more")
 		}

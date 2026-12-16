@@ -175,12 +175,12 @@ func TestHeaderFloatsOverTheTranscript(t *testing.T) {
 	waitLoad(t, a)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	more, ok := tt.Find(S("header.refresh"))
+	moreInfo, ok := tt.AccessByRole(ui.RoleButton, S("header.unfoldAll"))
 	if !ok {
-		t.Fatal("the header has no refresh button")
+		t.Fatal("the header has no search button")
 	}
-	if more.Y > Space8+Space12 {
-		t.Errorf("the header's action starts at y=%g, want it inside the floating bar that starts at y=%g", more.Y, Space8)
+	if moreInfo.Bounds.Y > Space8+Space12 {
+		t.Errorf("the header's action starts at y=%g, want it inside the floating bar that starts at y=%g", moreInfo.Bounds.Y, Space8)
 	}
 	img := tt.Image()
 	x, y := int(a.sidebarWidth+Space8)+4, int(Space8+ToolbarHeight/2)

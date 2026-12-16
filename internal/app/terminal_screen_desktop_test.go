@@ -129,7 +129,7 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	}
 	grid, foundGrid := tt.AccessNamed(S("terminal.grid"))
 	list, foundList := tt.AccessByRole(ui.RoleList, S("tab.sessions"))
-	refresh, foundRefresh := tt.AccessNamed(S("header.refresh"))
+	refresh, foundRefresh := tt.AccessNamed(S("terminal.copy"))
 	if !foundGrid || !foundList || !foundRefresh || refresh.Bounds.Y+refresh.Bounds.H >= grid.Bounds.Y || abs32(grid.Bounds.Y+grid.Bounds.H-list.Bounds.Y-list.Bounds.H) > 1 {
 		t.Fatalf("want header actions above terminal and aligned pane bottoms: grid=%+v list=%+v refresh=%+v", grid.Bounds, list.Bounds, refresh.Bounds)
 	}

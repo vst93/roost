@@ -3,6 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
@@ -62,10 +65,70 @@ func (a *App) closeButton(s core.Session) {
 		return
 	}
 	label := S("pane.close")
-	b := bareIconSquare("close", label, a.actionSize()).Disabled(a.closingSession)
-	b.Tooltip(label)
+	b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill),
+		style.Hover(style.Background(a.pal.Danger.Alpha(.16))),
+		style.Pressed(style.Background(a.pal.Danger.Alpha(.26))),
+		ui.Animate(colourTransition())).Label(label).Tooltip(label).Disabled(a.closingSession)
+	b.FocusRing(true)
+	b.Group()
+	b.Children(func() {
+		ui.Icon(icon("close")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.Text2), style.GroupHover(style.TextColor(a.pal.Danger)))
+	})
 	b.OnClick(func() {
-		a.closeSession(s)
+		if !a.settings.Get().ConfirmClose {
+			a.closeSession(s)
+			return
+		}
+		body := S("pane.closeConfirmBody")
+		if title := a.sessionTitle(s); title != "" {
+			body = title + "\n" + body
+		}
+		a.confirm = confirmState{open: true, title: S("pane.closeConfirmTitle"), body: body, action: S("pane.closeConfirmAction"), onYes: func() {
+			a.closeSession(s)
+		}}
+		a.refresh()
+	})
+}
+
+// confirmOverlay draws the destructive confirmation outside the settings page:
+// closing a pane from the header asks here, while settings keeps its inline
+// card for removing a source.
+func (a *App) confirmOverlay() {
+	if !a.confirm.open || a.screen.Peek() == ScreenSettings {
+		return
+	}
+	c := ui.Current()
+	w, _ := windowSize(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
+		back.Children(func() {
+			a.overlaySurface(ui.Column().Style(style.Width(min(float32(420), w-32)), style.Padding(Space16), style.Gap(Space12), style.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(a.confirm.title).Children(func() {
+				ui.Text(a.confirm.title).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
+				ui.Text(a.confirm.body).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+				ui.Row().Style(style.Gap(Space8), style.Wrap(true), style.Justify(style.End)).Children(func() {
+					a.button(S("settings.cancel")).AutoFocus().OnClick(func() {
+						a.confirm = confirmState{}
+						a.refresh()
+					})
+					action := a.confirm.action
+					if action == "" {
+						action = S("settings.delete")
+					}
+					a.button(action).Style(style.TextColor(a.pal.Danger), style.FontWeight(style.Bold)).OnClick(func() {
+						fn := a.confirm.onYes
+						a.confirm = confirmState{}
+						if fn != nil {
+							fn()
+						}
+						a.refresh()
+					})
+				})
+			})
+		})
+		back.OverlayShortcut(0, ui.KeyEscape, func() {
+			a.confirm = confirmState{}
+			a.refresh()
+		})
 	})
 }
 

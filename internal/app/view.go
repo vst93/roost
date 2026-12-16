@@ -164,6 +164,7 @@ func (a *App) overlays() {
 		a.draftsView()
 		a.queuesView()
 		a.shortcutHelpView()
+		a.confirmOverlay()
 	})
 }
 
@@ -2080,12 +2081,6 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 							st.WideChat = !wideChat
 						})
 					})
-					if a.closable(s) {
-						a.closeButton(s)
-					}
-					bareIconSquare("refresh", S("header.refresh"), a.actionSize()).OnClick(func() {
-						a.refreshSource(a.selected.Get().Source)
-					})
 					if caps.Has(core.CapNew) {
 						bareIconSquare("plus", S("header.new"), a.actionSize()).Disabled(!a.connected(a.selected.Peek())).OnClick(func() {
 							a.openNewChat()
@@ -2119,9 +2114,6 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 								a.openPalette()
 							}
 						})
-						m.Item(S("header.refresh")).OnClick(func() {
-							a.refreshSource(a.selected.Get().Source)
-						})
 						if caps.Has(core.CapNew) {
 							m.Item(S("header.new")).Disabled(!a.connected(a.selected.Get())).OnClick(func() {
 								a.openNewChat()
@@ -2136,13 +2128,12 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 								st.WideChat = !st.WideChat
 							})
 						})
-						if a.closable(s) {
-							m.Separator()
-							m.Item(S("pane.close")).Disabled(a.closingSession).OnClick(func() {
-								a.closeSession(s)
-							})
-						}
 					}, a.glassMenu())
+				}
+				// The close control is always the last in the cluster, at every
+				// width, so the destructive action keeps one place.
+				if a.closable(s) {
+					a.closeButton(s)
 				}
 			})
 			a.headerPaneSelector()
@@ -2822,7 +2813,7 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 	}
 	ui.Column().Style(style.Width(w), style.Padding(gap, 0, 0, 0), style.Gap(Space4)).Children(func() {
 		ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
-			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Background(a.pal.nestedWash()), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
+			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
 			row.Group()
 			row.Children(func() {
 				name := "chevron-right"

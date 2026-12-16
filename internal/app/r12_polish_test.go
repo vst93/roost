@@ -89,7 +89,7 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui. // R12: the hea
 		if !info.Focusable || info.Name == "" || b.W <= 0 || b.H <= 0 {
 			continue
 		}
-		known := map[string]bool{S("header.search"): true, S("header.refresh"): true, S("header.new"): true, S("header.more"): true, S("header.foldAll"): true, S("header.unfoldAll"): true}
+		known := map[string]bool{S("header.search"): true, S("header.new"): true, S("header.more"): true, S("header.foldAll"): true, S("header.unfoldAll"): true}
 		if !known[info.Name] || b.X < sidebarWidth || b.Y+b.H > r12HeaderBand || b.W != b.H {
 			continue
 		}
@@ -99,7 +99,7 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui. // R12: the hea
 }
 
 func r12ParentActionNames() []string {
-	return []string{S("header.search"), S("header.refresh"), S("header.new"), S("header.unfoldAll")}
+	return []string{S("header.search"), S("header.new"), S("header.unfoldAll")}
 }
 
 func TestHeaderActionsAreUniform(t *testing.T) {
@@ -111,7 +111,7 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	tt.Frame()
 	cluster := r12HeaderCluster(tt, a.sidebarWidth)
 	surface := names(cluster)
-	wantSurface := []string{S("header.search"), S("header.unfoldAll"), S("header.refresh"), S("header.new")}
+	wantSurface := []string{S("header.search"), S("header.unfoldAll"), S("header.new")}
 	if !sameNameSet(surface, wantSurface) {
 		t.Fatalf("G0 the surface has %v, want exactly %v", surface, wantSurface)
 	}
