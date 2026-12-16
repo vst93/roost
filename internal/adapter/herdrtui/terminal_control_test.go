@@ -379,7 +379,7 @@ func TestAPiPaneReadsItsContextFromItsSessionFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := core.Session{}
-	applyPiContext(&session, agentEntry{
+	applyAgentContext(&session, agentEntry{
 		Agent:        "pi",
 		AgentSession: sessionRef{Kind: "path", Value: path},
 	})
@@ -396,7 +396,7 @@ func TestAPiPaneReadsItsContextFromItsSessionFile(t *testing.T) {
 // A pane with no session file named gets nothing, rather than a guess.
 func TestAPiPaneWithoutASessionFileReportsNoContext(t *testing.T) {
 	session := core.Session{}
-	applyPiContext(&session, agentEntry{Agent: "pi"})
+	applyAgentContext(&session, agentEntry{Agent: "pi"})
 	if session.ContextUsage != nil || session.Model != "" {
 		t.Errorf("a pane with no file reported %+v", session)
 	}

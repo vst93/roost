@@ -487,6 +487,17 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	}
 	files, sources := map[string]string{}, map[string]string{}
 	agentPanes := map[string]bool{}
+	// Two panes of the same agent in one folder cannot be told apart by the
+	// folder alone, so a pane without a session reference only falls back to
+	// the folder's newest session when it is the only one there.
+	agentCwds := map[string]int{}
+	for _, e := range panes {
+		if e.AgentSession.Value == "" {
+			if agent := firstNonEmpty(e.AgentSession.Agent, e.Agent); agent != "" {
+				agentCwds[strings.ToLower(agent)+"|"+firstNonEmpty(e.Foreground, e.Cwd)]++
+			}
+		}
+	}
 	for i, e := range panes {
 		if e.PaneID == "" {
 			continue
@@ -506,7 +517,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			// no Agent identity is a terminal-only pane.
 			TerminalOnly: e.Agent == "",
 		}
-		applyPiContext(&s, e)
+		resolved := applyAgentContextWith(&s, e, agentCwds[strings.ToLower(firstNonEmpty(e.AgentSession.Agent, e.Agent))+"|"+firstNonEmpty(e.Foreground, e.Cwd)] <= 1)
 		s.GitBranch = cachedGitBranch(s.Cwd)
 		// A pane with no title at all falls back to the directory it runs in,
 		// shortened: that is what tells two panes of the same agent apart.
@@ -518,6 +529,9 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		}
 		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
 			files[e.PaneID] = e.AgentSession.Value
+			sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
+		} else if resolved != "" {
+			files[e.PaneID] = resolved
 			sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
 		}
 		out = append(out, s)
@@ -653,10 +667,19 @@ func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
 	}
 	files, sources := map[string]string{}, map[string]string{}
 	for _, e := range panes {
-		if e.PaneID == "" || e.AgentSession.Kind != "path" || e.AgentSession.Value == "" {
+		if e.PaneID == "" {
 			continue
 		}
-		files[e.PaneID] = e.AgentSession.Value
+		path := ""
+		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
+			path = e.AgentSession.Value
+		} else if kind, ok := history.AgentKind(firstNonEmpty(e.AgentSession.Agent, e.Agent)); ok {
+			path = history.ResolveSessionFile(kind, sessionReference(e.AgentSession), firstNonEmpty(e.Foreground, e.Cwd))
+		}
+		if path == "" {
+			continue
+		}
+		files[e.PaneID] = path
 		sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
 	}
 	a.mu.Lock()

@@ -1,0 +1,646 @@
+package history
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vst93/roost/internal/core"
+)
+
+// Metadata is what a session file says about the conversation's route and
+// occupancy: the model it last ran on, the thinking depth it recorded, the
+// context its last request filled, and that response's token counts.
+//
+// It is read from the file the agent itself writes, so it works for a saved
+// history row and for a live pane whose runtime names the same file. Every
+// agent records these facts in its own way; the shapes below follow what Codex
+// rollouts, Claude Code transcripts and Pi sessions actually write.
+type Metadata struct {
+	Model     string
+	Provider  string
+	Reasoning core.Reasoning
+	Context   *core.ContextUsage
+	Tokens    *core.Tokens
+}
+
+// Metadata reads the tail of a session file for its route and occupancy. A
+// missing or unreadable file answers the zero value rather than an error: the
+// caller still has a session, it just has no reading yet.
+func ReadMetadata(kind Kind, path string) Metadata {
+	if path == "" {
+		return Metadata{}
+	}
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return Metadata{}
+	}
+	metaCacheMu.Lock()
+	if cached, ok := metaCache[path]; ok && cached.size == st.Size() && cached.mod.Equal(st.ModTime()) && cached.kind == kind {
+		metaCacheMu.Unlock()
+		return cached.meta
+	}
+	metaCacheMu.Unlock()
+	meta := scanMetadata(kind, path)
+	metaCacheMu.Lock()
+	if len(metaCache) >= 512 {
+		// A bounded cache: drop entries no longer on disk first, then any one.
+		for p := range metaCache {
+			if _, err := os.Stat(p); err != nil {
+				delete(metaCache, p)
+			}
+		}
+		if len(metaCache) >= 512 {
+			for p := range metaCache {
+				delete(metaCache, p)
+				break
+			}
+		}
+	}
+	metaCache[path] = metaCacheEntry{size: st.Size(), mod: st.ModTime(), kind: kind, meta: meta}
+	metaCacheMu.Unlock()
+	return meta
+}
+
+type metaCacheEntry struct {
+	size int64
+	mod  time.Time
+	kind Kind
+	meta Metadata
+}
+
+var (
+	metaCacheMu sync.Mutex
+	metaCache   = map[string]metaCacheEntry{}
+)
+
+func scanMetadata(kind Kind, path string) Metadata {
+	f, err := os.Open(path)
+	if err != nil {
+		return Metadata{}
+	}
+	defer f.Close()
+	// Only the tail matters: the latest response is what describes the current
+	// occupancy, and a long session is large.
+	const tail = 512 << 10
+	if st, err := f.Stat(); err == nil && st.Size() > tail {
+		if _, err := f.Seek(st.Size()-tail, io.SeekStart); err != nil {
+			return Metadata{}
+		}
+	}
+	sc := bufio.NewScanner(io.LimitReader(f, tail))
+	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
+	switch kind {
+	case Codex:
+		return scanCodexMetadata(sc)
+	case Claude:
+		return scanClaudeMetadata(sc)
+	case Pi:
+		return scanPiMetadata(sc)
+	}
+	return Metadata{}
+}
+
+type codexUsageNumbers struct {
+	InputTokens           int64 `json:"input_tokens"`
+	CachedInputTokens     int64 `json:"cached_input_tokens"`
+	OutputTokens          int64 `json:"output_tokens"`
+	ReasoningOutputTokens int64 `json:"reasoning_output_tokens"`
+	TotalTokens           int64 `json:"total_tokens"`
+}
+
+func scanCodexMetadata(sc *bufio.Scanner) Metadata {
+	var meta Metadata
+	for sc.Scan() {
+		line := sc.Bytes()
+		if !bytes.Contains(line, []byte(`"turn_context"`)) && !bytes.Contains(line, []byte(`"token_count"`)) &&
+			!bytes.Contains(line, []byte(`"session_meta"`)) {
+			continue
+		}
+		var row struct {
+			Type    string          `json:"type"`
+			Payload json.RawMessage `json:"payload"`
+		}
+		if json.Unmarshal(line, &row) != nil || len(row.Payload) == 0 {
+			continue
+		}
+		switch row.Type {
+		case "session_meta":
+			var p struct {
+				ModelProvider string `json:"model_provider"`
+				Model         string `json:"model"`
+			}
+			if json.Unmarshal(row.Payload, &p) != nil {
+				continue
+			}
+			if p.ModelProvider != "" {
+				meta.Provider = p.ModelProvider
+			}
+			if p.Model != "" {
+				meta.Model = p.Model
+			}
+		case "turn_context":
+			var p struct {
+				Model           string          `json:"model"`
+				Effort          json.RawMessage `json:"effort"`
+				ReasoningEffort json.RawMessage `json:"reasoning_effort"`
+				Collaboration   struct {
+					Settings struct {
+						Model           string          `json:"model"`
+						ReasoningEffort json.RawMessage `json:"reasoning_effort"`
+					} `json:"settings"`
+				} `json:"collaboration_mode"`
+			}
+			if json.Unmarshal(row.Payload, &p) != nil {
+				continue
+			}
+			model := firstNonEmptyString(p.Model, p.Collaboration.Settings.Model)
+			if model != "" {
+				meta.Model = model
+			}
+			// A new complete context without effort must not retain an older
+			// value; the presence of a key is what decides.
+			hasEffort := false
+			for _, raw := range []json.RawMessage{p.Effort, p.ReasoningEffort, p.Collaboration.Settings.ReasoningEffort} {
+				if len(raw) == 0 {
+					continue
+				}
+				meta.Reasoning = reasoningFromJSON(raw)
+				hasEffort = true
+				break
+			}
+			if !hasEffort && model != "" {
+				meta.Reasoning = core.Reasoning{}
+			}
+		case "event_msg":
+			var p struct {
+				Type               string `json:"type"`
+				Model              string `json:"model"`
+				ModelContextWindow int64  `json:"model_context_window"`
+				Info               *struct {
+					LastTokenUsage     *codexUsageNumbers `json:"last_token_usage"`
+					ModelContextWindow int64              `json:"model_context_window"`
+				} `json:"info"`
+			}
+			if json.Unmarshal(row.Payload, &p) != nil || p.Type != "token_count" || p.Info == nil {
+				// Rate-limit updates legitimately emit token_count with null info.
+				continue
+			}
+			if p.Model != "" {
+				meta.Model = p.Model
+			}
+			last := p.Info.LastTokenUsage
+			if last == nil {
+				continue
+			}
+			used := last.TotalTokens
+			if used == 0 {
+				used = last.InputTokens + last.OutputTokens
+			}
+			window := p.Info.ModelContextWindow
+			if window <= 0 {
+				window = p.ModelContextWindow
+			}
+			if used > 0 && window > 0 {
+				meta.Context = &core.ContextUsage{Used: used, Size: window}
+			}
+			if last.InputTokens > 0 || last.OutputTokens > 0 {
+				meta.Tokens = &core.Tokens{In: int(last.InputTokens), Out: int(last.OutputTokens)}
+			}
+		}
+	}
+	return meta
+}
+
+// Claude Code's standard window, and the long one it runs a model in once a
+// request passed the standard window (a compaction shrinks the use, not the
+// window, so the long window stays for the session).
+const (
+	claudeStandardWindow = 200_000
+	claudeLongWindow     = 1_000_000
+)
+
+func claudeContextWindow(model string, used int64, wasLong bool) int64 {
+	m := strings.ToLower(strings.TrimSpace(model))
+	if !strings.HasPrefix(m, "claude") {
+		return 0
+	}
+	if strings.Contains(m, "[1m]") || wasLong || used > claudeStandardWindow {
+		return claudeLongWindow
+	}
+	return claudeStandardWindow
+}
+
+func scanClaudeMetadata(sc *bufio.Scanner) Metadata {
+	var meta Metadata
+	for sc.Scan() {
+		line := sc.Bytes()
+		if !bytes.Contains(line, []byte(`"assistant"`)) {
+			continue
+		}
+		var row struct {
+			Type        string          `json:"type"`
+			Effort      json.RawMessage `json:"effort"`
+			IsSidechain bool            `json:"isSidechain"`
+			Message     struct {
+				Role  string         `json:"role"`
+				Model string         `json:"model"`
+				Usage map[string]any `json:"usage"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(line, &row) != nil || row.Type != "assistant" || row.IsSidechain {
+			continue
+		}
+		// A subagent's request fills its own context, not this conversation's.
+		if row.Message.Model != "" && row.Message.Model != "<synthetic>" {
+			meta.Model = row.Message.Model
+		}
+		if len(row.Effort) > 0 {
+			meta.Reasoning = reasoningFromJSON(row.Effort)
+		}
+		usage := row.Message.Usage
+		if sample := claudeIterationUsage(usage); sample != nil {
+			usage = sample
+		}
+		if usage == nil {
+			continue
+		}
+		in := jsonCount(usage["input_tokens"])
+		cacheCreate := jsonCount(usage["cache_creation_input_tokens"])
+		cacheRead := jsonCount(usage["cache_read_input_tokens"])
+		out := jsonCount(usage["output_tokens"])
+		// Synthetic responses report zero usage and cannot size the context.
+		used := in + cacheCreate + cacheRead
+		if used <= 0 {
+			continue
+		}
+		wasLong := meta.Context != nil && meta.Context.Size == claudeLongWindow
+		if window := claudeContextWindow(meta.Model, used, wasLong); window > 0 {
+			meta.Context = &core.ContextUsage{Used: used, Size: window}
+		}
+		meta.Tokens = &core.Tokens{In: int(used), Out: int(out)}
+	}
+	return meta
+}
+
+// claudeIterationUsage picks the main message's usage when a response carries
+// per-iteration samples (an advisor call can repeat the context total).
+func claudeIterationUsage(usage map[string]any) map[string]any {
+	iterations, _ := usage["iterations"].([]any)
+	var picked map[string]any
+	for _, item := range iterations {
+		m, _ := item.(map[string]any)
+		if m == nil || m["type"] != "message" {
+			continue
+		}
+		// An iteration carries its own counters when present; the main message's
+		// usage is the fallback.
+		if _, ok := m["input_tokens"]; ok {
+			picked = m
+		} else if u, ok := m["usage"].(map[string]any); ok {
+			picked = u
+		}
+	}
+	return picked
+}
+
+func scanPiMetadata(sc *bufio.Scanner) Metadata {
+	var meta Metadata
+	for sc.Scan() {
+		line := sc.Bytes()
+		if !bytes.Contains(line, []byte(`"model_change"`)) && !bytes.Contains(line, []byte(`"thinking_level_change"`)) &&
+			!bytes.Contains(line, []byte(`"assistant"`)) {
+			continue
+		}
+		var row struct {
+			Type          string `json:"type"`
+			Provider      string `json:"provider"`
+			ModelID       string `json:"modelId"`
+			Model         string `json:"model"`
+			ThinkingLevel string `json:"thinkingLevel"`
+			Message       struct {
+				Role          string         `json:"role"`
+				Model         string         `json:"model"`
+				Provider      string         `json:"provider"`
+				ThinkingLevel string         `json:"thinkingLevel"`
+				StopReason    string         `json:"stopReason"`
+				Usage         map[string]any `json:"usage"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(line, &row) != nil {
+			continue
+		}
+		switch row.Type {
+		case "model_change":
+			model := firstNonEmptyString(row.ModelID, row.Model)
+			if i := strings.LastIndex(model, "/"); i > 0 && row.ModelID == "" {
+				if row.Provider == "" {
+					row.Provider = model[:i]
+				}
+				model = model[i+1:]
+			}
+			if model != "" {
+				meta.Model = model
+			}
+			if row.Provider != "" {
+				meta.Provider = row.Provider
+			}
+		case "thinking_level_change":
+			if row.ThinkingLevel != "" {
+				meta.Reasoning = core.ParseReasoning(row.ThinkingLevel)
+			}
+		case "message":
+			if row.Message.Role != "assistant" {
+				continue
+			}
+			if row.Message.Model != "" {
+				meta.Model = row.Message.Model
+			}
+			if row.Message.Provider != "" {
+				meta.Provider = row.Message.Provider
+			}
+			if row.Message.ThinkingLevel != "" {
+				meta.Reasoning = core.ParseReasoning(row.Message.ThinkingLevel)
+			}
+			// A request that failed or was stopped filled nothing.
+			if row.Message.StopReason == "error" || row.Message.StopReason == "aborted" {
+				continue
+			}
+			usage := row.Message.Usage
+			if usage == nil {
+				continue
+			}
+			in := jsonCount(usage["input"])
+			out := jsonCount(usage["output"])
+			cacheRead := jsonCount(usage["cacheRead"])
+			cacheWrite := jsonCount(usage["cacheWrite"])
+			used := jsonCount(usage["totalTokens"])
+			if used == 0 {
+				used = in + out + cacheRead + cacheWrite
+			}
+			if used <= 0 {
+				continue
+			}
+			window := PiContextWindowFor(meta.Model, meta.Provider)
+			if window > 0 {
+				meta.Context = &core.ContextUsage{Used: used, Size: window}
+			}
+			meta.Tokens = &core.Tokens{In: int(in + cacheRead + cacheWrite), Out: int(out)}
+		}
+	}
+	return meta
+}
+
+func reasoningFromJSON(raw json.RawMessage) core.Reasoning {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return core.Reasoning{}
+	}
+	return core.ParseReasoning(v)
+}
+
+func jsonCount(v any) int64 {
+	switch x := v.(type) {
+	case float64:
+		if x > 0 {
+			return int64(x)
+		}
+	case int64:
+		if x > 0 {
+			return x
+		}
+	case int:
+		if x > 0 {
+			return int64(x)
+		}
+	case json.Number:
+		if n, err := x.Int64(); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 0
+}
+
+func firstNonEmptyString(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// ResolveSessionFile finds the session file a runtime's reference or a pane's
+// working directory names.
+//
+// herdr reports a session either as a file path or as the agent's own session
+// id. A path is used as given; an id is resolved inside the agent's store. When
+// neither is known — an integration that is not installed — the newest session
+// file of that agent's store whose own cwd matches the pane's is used, which is
+// the conversation that pane is running when it is the only one there.
+func ResolveSessionFile(kind Kind, ref *core.SessionRef, cwd string) string {
+	var refKind, refValue string
+	if ref != nil {
+		refKind, refValue = ref.Kind, ref.Value
+	}
+	if refKind == "path" {
+		if _, err := os.Stat(refValue); err == nil {
+			return refValue
+		}
+		return ""
+	}
+	key := strconv.Itoa(int(kind)) + "|" + refKind + "|" + refValue + "|" + cwd
+	resolveMu.Lock()
+	if cached, ok := resolveCache[key]; ok && time.Since(cached.at) < 15*time.Second {
+		resolveMu.Unlock()
+		if _, err := os.Stat(cached.path); err == nil {
+			return cached.path
+		}
+	} else {
+		resolveMu.Unlock()
+	}
+	path := resolveSessionFile(kind, refValue, cwd)
+	resolveMu.Lock()
+	resolveCache[key] = resolveEntry{path: path, at: time.Now()}
+	resolveMu.Unlock()
+	return path
+}
+
+type resolveEntry struct {
+	path string
+	at   time.Time
+}
+
+var (
+	resolveMu    sync.Mutex
+	resolveCache = map[string]resolveEntry{}
+)
+
+func resolveSessionFile(kind Kind, id, cwd string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	switch kind {
+	case Claude:
+		root := filepath.Join(home, ".claude", "projects")
+		if id != "" {
+			if path := findNamedFile(root, id+".jsonl"); path != "" {
+				return path
+			}
+		}
+		if cwd != "" {
+			dir := filepath.Join(root, claudeProjectSlug(cwd))
+			best, _ := newestJSONL(dir, "", time.Time{})
+			if best != "" {
+				return best
+			}
+		}
+	case Codex:
+		root := filepath.Join(home, ".codex", "sessions")
+		if id != "" {
+			if path := findNamedFile(root, id); path != "" {
+				return path
+			}
+		}
+		if cwd != "" {
+			return newestCodexForCwd(root, cwd)
+		}
+	case Pi:
+		root := filepath.Join(home, ".pi", "agent", "sessions")
+		if id != "" {
+			if path := findNamedFile(root, id); path != "" {
+				return path
+			}
+		}
+		if cwd != "" {
+			dir := filepath.Join(root, "--"+claudeProjectSlug(cwd)+"--")
+			var best string
+			var bestMod time.Time
+			best, _ = newestJSONL(dir, best, bestMod)
+			return best
+		}
+	}
+	return ""
+}
+
+// claudeProjectSlug is how Claude Code names a project's directory: the cwd
+// with its separators and dots turned into dashes.
+func claudeProjectSlug(cwd string) string {
+	r := strings.NewReplacer("/", "-", "\\", "-", ".", "-", ":", "-")
+	return r.Replace(strings.TrimRight(cwd, "/"))
+}
+
+// findNamedFile looks for a file whose name contains name, newest first. The
+// stores are shallow enough (a project directory or a date tree) that walking
+// is bounded by the store, and an id match is exact enough not to guess.
+func findNamedFile(root, name string) string {
+	var best string
+	var bestMod time.Time
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if strings.Contains(filepath.Base(path), name) {
+			if info, err := d.Info(); err == nil && (best == "" || info.ModTime().After(bestMod)) {
+				best, bestMod = path, info.ModTime()
+			}
+		}
+		return nil
+	})
+	return best
+}
+
+func newestJSONL(dir, best string, bestMod time.Time) (string, time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return best, bestMod
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		if best == "" || info.ModTime().After(bestMod) {
+			best, bestMod = filepath.Join(dir, entry.Name()), info.ModTime()
+		}
+	}
+	return best, bestMod
+}
+
+// newestCodexForCwd finds the newest rollout under the codex session tree whose
+// session_meta names cwd. It looks at the last week's date directories, where a
+// live pane's rollout lives, rather than walking every session ever written.
+func newestCodexForCwd(root, cwd string) string {
+	type candidate struct {
+		path string
+		mod  time.Time
+	}
+	var files []candidate
+	now := time.Now()
+	for day := 0; day < 8; day++ {
+		t := now.AddDate(0, 0, -day)
+		dir := filepath.Join(root, t.Format("2006"), t.Format("01"), t.Format("02"))
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil {
+				continue
+			}
+			files = append(files, candidate{filepath.Join(dir, entry.Name()), info.ModTime()})
+		}
+	}
+	sort.SliceStable(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
+	for _, f := range files {
+		if codexMetaCwd(f.path) == cwd {
+			return f.path
+		}
+	}
+	return ""
+}
+
+func codexMetaCwd(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(io.LimitReader(f, 256<<10))
+	sc.Buffer(make([]byte, 0, 16<<10), 1<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if !bytes.Contains(line, []byte(`"session_meta"`)) {
+			continue
+		}
+		var row struct {
+			Type    string `json:"type"`
+			Payload struct {
+				Cwd string `json:"cwd"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(line, &row) == nil && row.Type == "session_meta" {
+			return row.Payload.Cwd
+		}
+	}
+	return ""
+}

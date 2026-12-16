@@ -62,9 +62,9 @@ func (a *App) statusMark(status core.Status, pending int) {
 		// Stopped says nothing and reserves nothing.
 		return
 	}
-	ink, blocked := a.pal.Working, false
+	ink, blocked := a.pal.WorkingLED, false
 	if bucket == core.BucketNeedsYou {
-		ink, blocked = a.pal.Blocked, true
+		ink, blocked = a.pal.BlockedLED, true
 	}
 	box := ui.Box().Style(s.Width(statusMarkSize), s.Height(statusMarkSize), s.NoShrink(true))
 	// The mark is painted in the paint, not built: a state that changes every frame

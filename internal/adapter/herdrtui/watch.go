@@ -108,12 +108,17 @@ func (a *Adapter) watchSubscription(ctx context.Context, paneIDs []string) error
 			"type": "pane.agent_status_changed", "pane_id": paneID,
 		})
 	}
-	// A topology event causes the next loop to list again and subscribe to the
-	// new set of pane ids. Without this, a pane created after startup would
-	// remain on the five-second polling path forever.
+	// A topology or agent-detection event causes the next loop to list again
+	// and subscribe to the new set of pane ids, so a pane created after startup
+	// does not stay on the list interval forever. `pane.updated` carries a pane
+	// whose metadata changed (the Pi extension's report, a renamed pane), which
+	// is what makes a route or context reading show up without waiting for the
+	// next list refresh.
 	subscriptions = append(subscriptions,
 		map[string]any{"type": "pane.created"},
 		map[string]any{"type": "pane.closed"},
+		map[string]any{"type": "pane.updated"},
+		map[string]any{"type": "pane.agent_detected"},
 	)
 	request := map[string]any{
 		"id": "roost:agent-status", "method": "events.subscribe",
@@ -163,12 +168,9 @@ func (a *Adapter) watchSubscription(ctx context.Context, paneIDs []string) error
 			return &adapter.Unavailable{Addr: a.socket, Err: err}
 		}
 		var event struct {
-			Event string `json:"event"`
-			Data  struct {
-				PaneID      string `json:"pane_id"`
-				AgentStatus string `json:"agent_status"`
-			} `json:"data"`
-			Error *rpcError `json:"error"`
+			Event string          `json:"event"`
+			Data  json.RawMessage `json:"data"`
+			Error *rpcError       `json:"error"`
 		}
 		if err := json.Unmarshal(line, &event); err != nil {
 			return fmt.Errorf("herdr events.subscribe event: %w", err)
@@ -179,13 +181,35 @@ func (a *Adapter) watchSubscription(ctx context.Context, paneIDs []string) error
 			}
 			return event.Error
 		}
-		if event.Event == "pane_created" || event.Event == "pane_closed" {
+		switch event.Event {
+		case "pane_created", "pane.created", "pane_closed", "pane.closed", "pane.agent_detected", "pane.agent.detected":
 			return errTopologyChanged
+		case "pane.agent_status_changed", "pane.agent.status_changed":
+			var d struct {
+				PaneID      string `json:"pane_id"`
+				AgentStatus string `json:"agent_status"`
+			}
+			if json.Unmarshal(event.Data, &d) != nil || d.PaneID == "" {
+				continue
+			}
+			// The turn's end is when the session file just gained a response;
+			// reading it now puts the new occupancy on the row immediately
+			// instead of at the next list refresh.
+			a.emitNotice(core.Notice{Session: d.PaneID, Status: statusOf(d.AgentStatus), Usage: a.paneUsage(d.PaneID, nil)})
+		case "pane_updated", "pane.updated":
+			var p agentEntry
+			if json.Unmarshal(event.Data, &p) != nil || p.PaneID == "" {
+				var wrapped struct {
+					Pane agentEntry `json:"pane"`
+				}
+				if json.Unmarshal(event.Data, &wrapped) != nil || wrapped.Pane.PaneID == "" {
+					continue
+				}
+				p = wrapped.Pane
+			}
+			a.recordPane(p)
+			a.emitNotice(core.Notice{Session: p.PaneID, Usage: a.paneUsage(p.PaneID, &p)})
 		}
-		if event.Event != "pane.agent_status_changed" || event.Data.PaneID == "" {
-			continue
-		}
-		a.emitNotice(core.Notice{Session: event.Data.PaneID, Status: statusOf(event.Data.AgentStatus)})
 	}
 }
 

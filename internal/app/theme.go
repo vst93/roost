@@ -66,6 +66,13 @@ type Palette struct {
 	Blocked s.Color
 	Done    s.Color
 	Unknown s.Color
+	// WorkingLED and BlockedLED are the status marks' light. The text status
+	// colours above are tuned to clear contrast as sentences, which makes them
+	// muddy as a glowing diode — especially on the light palette, where a
+	// brown working colour reads as an unlit LED. These are the saturated
+	// hues a diode emits, with the halo carrying the glow.
+	WorkingLED s.Color
+	BlockedLED s.Color
 
 	Bubble s.Color
 	Code   s.Color
@@ -134,6 +141,10 @@ func Dark() Palette {
 		Blocked: s.Hex("#ffa39b"),
 		Done:    s.Hex("#4be07a"),
 		Unknown: s.Hex("#9a9aa3"), // dot only: 3.2:1 on the same glass
+		// A diode's own light: amber for working, a red that is unmistakably
+		// not amber for waiting on a person.
+		WorkingLED: s.Hex("#ffc247"),
+		BlockedLED: s.Hex("#ff5d4d"),
 
 		// A user message is the one thing in the transcript that is *yours*,
 		// so it carries the accent's tint rather than a fourth grey: the three
@@ -181,6 +192,10 @@ func Light() Palette {
 		Blocked: s.Hex("#94140d"),
 		Done:    s.Hex("#1a522d"),
 		Unknown: s.Hex("#565660"),
+		// Saturated enough to glow on a white window, and still distinct:
+		// amber-orange for working, red for waiting on a person.
+		WorkingLED: s.Hex("#e58a00"),
+		BlockedLED: s.Hex("#dc2f26"),
 
 		// The light palette's bubble is the same decision in the other
 		// direction: a blue-tinted surface a clear step off the canvas, so a

@@ -397,6 +397,9 @@ func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
 		}
 		if usage, ok := c.liveUsage[k]; ok {
 			sessions[i].Model, sessions[i].Provider, sessions[i].ContextUsage = usage.Model, usage.Provider, usage.Context
+			if usage.Reasoning.Raw != "" || usage.Reasoning.Level != "" {
+				sessions[i].ThinkingEffort, sessions[i].ThinkingRaw = usage.Reasoning.Level, usage.Reasoning.Raw
+			}
 		}
 		if n := c.pendingForLocked(src, sessions[i].ID); n > 0 {
 			sessions[i].Pending, sessions[i].Status = n, core.StatusBlocked
@@ -506,7 +509,10 @@ func (c *Client) applyNoticeIf(n core.Notice, pushed bool, answered *core.Ask) b
 			if c.sessions[i].Key() == k {
 				session := &c.sessions[i]
 				mergeUsage(session, *n.Usage)
-				c.liveUsage[k] = core.SessionUsage{Model: session.Model, Provider: session.Provider, Context: session.ContextUsage}
+				c.liveUsage[k] = core.SessionUsage{
+					Model: session.Model, Provider: session.Provider, Context: session.ContextUsage,
+					Reasoning: core.Reasoning{Level: session.ThinkingEffort, Raw: session.ThinkingRaw},
+				}
 				break
 			}
 		}
@@ -601,6 +607,9 @@ func mergeUsage(session *core.Session, usage core.SessionUsage) {
 	}
 	if usage.Context != nil {
 		session.ContextUsage = usage.Context
+	}
+	if usage.Reasoning.Raw != "" || usage.Reasoning.Level != "" {
+		session.ThinkingEffort, session.ThinkingRaw = usage.Reasoning.Level, usage.Reasoning.Raw
 	}
 }
 

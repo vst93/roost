@@ -172,12 +172,16 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		}
 		if a.cfg.Kind == Pi {
 			s.Agent = "pi"
-			// A Pi file records the model and the token usage of every response,
-			// so the context occupancy of a saved conversation is in the file
-			// itself. Reading it here is what makes the composer's context ring
-			// mean something for a history session, where there is no live
-			// report to ask.
-			s.Model, s.Provider, s.ContextUsage = a.piUsage(f.path)
+		}
+		// Every agent records the model, the thinking depth and the tokens its
+		// last response filled in its own file shape. Reading them here is what
+		// makes the composer's route and context ring mean something for a
+		// history session, where there is no live report to ask.
+		meta := ReadMetadata(a.cfg.Kind, f.path)
+		s.Model, s.Provider = meta.Model, meta.Provider
+		s.ContextUsage = meta.Context
+		if meta.Reasoning.Raw != "" || meta.Reasoning.Level != "" {
+			s.ThinkingEffort, s.ThinkingRaw = meta.Reasoning.Level, meta.Reasoning.Raw
 		}
 		// A file name says nothing about the conversation in it. A person
 		// looking for "that thing I asked about the upload" finds
@@ -329,142 +333,6 @@ func injectedContext(text string) bool {
 		}
 	}
 	return false
-}
-
-// piUsage reads the last response's model and token usage out of a Pi session,
-// and the model's window out of the models file beside it.
-//
-// The window is not in the session: Pi records how many tokens a response used,
-// and how large the window is comes from the model definition. Without the
-// second half the ring has a numerator and no denominator, which is why a Pi
-// history showed an empty context reading even though every number it needed was
-// on disk.
-func (a *Adapter) piUsage(path string) (model, provider string, usage *core.ContextUsage) {
-	return PiUsage(path)
-}
-
-// PiUsage reads the last response's model and token usage out of a Pi session
-// file, and the model's window out of the models file beside it. It is exported
-// because the herdr adapter needs the same answer for a live pane: the pane's
-// session file is named by the runtime, and reading it is the only way to know
-// how full the context is when the Pi extension that would report it is not
-// installed.
-func PiUsage(path string) (model, provider string, usage *core.ContextUsage) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", "", nil
-	}
-	defer f.Close()
-	// Only the tail matters, and a long session is large: the last response is
-	// the one that describes the current occupancy.
-	const tail = 512 << 10
-	if st, err := f.Stat(); err == nil && st.Size() > tail {
-		if _, err := f.Seek(st.Size()-tail, io.SeekStart); err != nil {
-			return "", "", nil
-		}
-	}
-	var used int64
-	sc := bufio.NewScanner(io.LimitReader(f, tail))
-	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	for sc.Scan() {
-		line := sc.Bytes()
-		if !bytes.Contains(line, []byte(`"usage"`)) && !bytes.Contains(line, []byte(`"model"`)) {
-			continue
-		}
-		var row struct {
-			Message struct {
-				Role     string `json:"role"`
-				Model    string `json:"model"`
-				Provider string `json:"provider"`
-				Usage    *struct {
-					Input      int64 `json:"input"`
-					Output     int64 `json:"output"`
-					CacheRead  int64 `json:"cacheRead"`
-					CacheWrite int64 `json:"cacheWrite"`
-					Total      int64 `json:"totalTokens"`
-				} `json:"usage"`
-			} `json:"message"`
-		}
-		if jsonv2.Unmarshal(line, &row, json.DefaultOptionsV1()) != nil {
-			continue
-		}
-		m := row.Message
-		if m.Model != "" {
-			model, provider = m.Model, m.Provider
-		}
-		if m.Usage != nil && m.Role == "assistant" {
-			// What the next turn carries is the whole prompt: the new input,
-			// what was read from the cache, and what was written to it.
-			used = m.Usage.Total
-			if used == 0 {
-				used = m.Usage.Input + m.Usage.Output + m.Usage.CacheRead + m.Usage.CacheWrite
-			}
-		}
-	}
-	if used <= 0 {
-		return model, provider, nil
-	}
-	size := PiContextWindow(model)
-	if size <= 0 {
-		return model, provider, nil
-	}
-	return model, provider, &core.ContextUsage{Used: used, Size: size}
-}
-
-// piContextWindow is a model's context window, from Pi's own models file.
-//
-// The file is the authority: a model's window is a property of the model, and Pi
-// already carries it. It is read once per adapter rather than per session, and a
-// missing or unreadable file leaves the window unknown rather than guessed.
-func PiContextWindow(model string) int64 {
-	piModelsOnce.Do(loadPiModels)
-	piModelsMu.Lock()
-	defer piModelsMu.Unlock()
-	return piModels[model]
-}
-
-var (
-	piModelsOnce sync.Once
-	piModelsMu   sync.Mutex
-	piModels     = map[string]int64{}
-)
-
-func loadPiModels() {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return
-	}
-	data, err := os.ReadFile(filepath.Join(home, ".pi", "agent", "models.json"))
-	if err != nil {
-		return
-	}
-	var file struct {
-		Providers map[string]struct {
-			Models []struct {
-				ID            string `json:"id"`
-				Name          string `json:"name"`
-				ContextWindow int64  `json:"contextWindow"`
-			} `json:"models"`
-		} `json:"providers"`
-	}
-	if jsonv2.Unmarshal(data, &file, json.DefaultOptionsV1()) != nil {
-		return
-	}
-	piModelsMu.Lock()
-	defer piModelsMu.Unlock()
-	for _, p := range file.Providers {
-		for _, m := range p.Models {
-			if m.ContextWindow <= 0 {
-				continue
-			}
-			if m.ID != "" {
-				piModels[m.ID] = m.ContextWindow
-			}
-			if m.Name != "" {
-				piModels[m.Name] = m.ContextWindow
-			}
-		}
-	}
 }
 
 // Transcript implements adapter.Adapter: the file's events, mapped from
@@ -770,12 +638,41 @@ func mapClaude(row map[string]any, n int) []core.Event {
 		role = core.RoleUser
 	}
 	model, _ := msg["model"].(string)
+	if model == "<synthetic>" {
+		model = ""
+	}
+	reasoning := core.ReasoningOf(row["effort"])
+	var tokens *core.Tokens
+	if typ == "assistant" {
+		if usage, _ := msg["usage"].(map[string]any); usage != nil {
+			if sample := claudeIterationUsage(usage); sample != nil {
+				usage = sample
+			}
+			in := jsonCount(usage["input_tokens"]) + jsonCount(usage["cache_creation_input_tokens"]) + jsonCount(usage["cache_read_input_tokens"])
+			out := jsonCount(usage["output_tokens"])
+			if in > 0 || out > 0 {
+				tokens = &core.Tokens{In: int(in), Out: int(out)}
+			}
+		}
+	}
+	withMeta := func(e core.Event) core.Event {
+		if e.Model == "" {
+			e.Model = model
+		}
+		if e.Reasoning.Raw == "" {
+			e.Reasoning = reasoning
+		}
+		if e.Tokens == nil {
+			e.Tokens = tokens
+		}
+		return e
+	}
 	var out []core.Event
 	// A message's content is a list of blocks in the assistant's turns, but a
 	// plain string in the person's, so both shapes are read.
 	if text, ok := msg["content"].(string); ok {
 		if strings.TrimSpace(text) != "" {
-			return []core.Event{{ID: id, Kind: core.EventMessage, Role: role, Text: text, At: at, Model: model}}
+			return []core.Event{withMeta(core.Event{ID: id, Kind: core.EventMessage, Role: role, Text: text, At: at, Model: model})}
 		}
 		return nil
 	}
@@ -791,15 +688,15 @@ func mapClaude(row map[string]any, n int) []core.Event {
 			if strings.TrimSpace(text) == "" {
 				continue
 			}
-			out = append(out, core.Event{
+			out = append(out, withMeta(core.Event{
 				ID: fmt.Sprintf("%s-%d", id, i), Kind: core.EventMessage,
 				Role: role, Text: text, At: at, Model: model,
-			})
+			}))
 		case "tool_use":
 			name, _ := block["name"].(string)
 			event := historyTool(name, jsonText(block["input"]))
 			event.ID, event.At, event.ToolCallID = fmt.Sprintf("%s-%d", id, i), at, jsonText(block["id"])
-			out = append(out, event)
+			out = append(out, withMeta(event))
 		case "tool_result":
 			text := contentText(block["content"])
 			failed, _ := block["is_error"].(bool)
@@ -807,10 +704,10 @@ func mapClaude(row map[string]any, n int) []core.Event {
 		case "thinking":
 			text, _ := block["thinking"].(string)
 			if strings.TrimSpace(text) != "" {
-				out = append(out, core.Event{
+				out = append(out, withMeta(core.Event{
 					ID: fmt.Sprintf("%s-%d", id, i), Kind: core.EventThinking,
 					Role: core.RoleAssistant, Text: text, At: at,
-				})
+				}))
 			}
 		}
 	}
@@ -964,14 +861,32 @@ func (t *cachedTranscript) readPi(ctx context.Context, sc *bufio.Scanner, out []
 	}
 
 	for _, entry := range active {
-		if entry.row["type"] != "message" {
+		row := entry.row
+		at := timestamp(row)
+		switch row["type"] {
+		case "model_change":
+			model, _ := row["modelId"].(string)
+			if model == "" {
+				model, _ = row["model"].(string)
+			}
+			provider, _ := row["provider"].(string)
+			if model != "" {
+				out = append(out, core.Event{ID: fmt.Sprintf("l%d", entry.line), Kind: core.EventNotice, Role: core.RoleSystem, At: at, Model: model, Provider: provider})
+			}
+			continue
+		case "thinking_level_change":
+			if effort := core.ReasoningOf(row["thinkingLevel"]); effort.Raw != "" {
+				out = append(out, core.Event{ID: fmt.Sprintf("l%d", entry.line), Kind: core.EventNotice, Role: core.RoleSystem, At: at, Reasoning: effort})
+			}
+			continue
+		case "message":
+		default:
 			continue
 		}
-		msg, _ := entry.row["message"].(map[string]any)
+		msg, _ := row["message"].(map[string]any)
 		if msg == nil {
 			continue
 		}
-		at := timestamp(entry.row)
 		if at.IsZero() {
 			at = timestamp(msg)
 		}
@@ -1063,8 +978,8 @@ func piResponseMetadata(msg map[string]any, events []core.Event) []core.Event {
 	// transcript row.
 	last.Reasoning = core.ReasoningOf(msg["thinkingLevel"], msg["thinking_level"], msg["providerThinkingLevel"])
 	usage, _ := msg["usage"].(map[string]any)
-	in, _ := usage["input"].(float64)
-	out, _ := usage["output"].(float64)
+	in := jsonCount(usage["input"]) + jsonCount(usage["cacheRead"]) + jsonCount(usage["cacheWrite"])
+	out := jsonCount(usage["output"])
 	if in > 0 || out > 0 {
 		last.Tokens = &core.Tokens{In: int(in), Out: int(out)}
 	}
