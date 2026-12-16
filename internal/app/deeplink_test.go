@@ -41,13 +41,13 @@ func TestDeepLinks(t *testing.T) {
 	if !a.HandleURL("roost://search?q=upload") {
 		t.Fatal("search link refused")
 	}
-	if !a.palette.open {
-		t.Error("the palette did not open")
+	if a.sidebarNav.query != "upload" {
+		t.Errorf("query = %q, want upload in the sidebar search", a.sidebarNav.query)
 	}
-	if a.palette.query.Get() != "upload" {
-		t.Errorf("query = %q", a.palette.query.Get())
+	if !a.focusSidebarSearchPending && a.sidebarSearchFieldEl == nil {
+		t.Error("the search link did not focus the sidebar search")
 	}
-	a.closePalette()
+	a.setSidebarQuery("")
 	if !a.HandleURL("roost://open") {
 		t.Error("open link refused")
 	}

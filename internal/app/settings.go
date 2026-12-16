@@ -1134,7 +1134,6 @@ func (a *App) replaceConnections() {
 		a.closeTerminal()
 	}
 	a.terminalInputs = nil
-	a.closePalette()
 	a.answerForms = nil
 	a.answers = nil
 	a.askHolders = nil

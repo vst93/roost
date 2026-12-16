@@ -13,7 +13,7 @@ import (
 //	roost://session/<source>/<id>   open one session
 //	roost://open                    the window, with nothing chosen
 //	roost://settings                the settings page
-//	roost://search?q=<text>         the palette, already searching
+//	roost://search?q=<text>         the session-list search, already searching
 //
 // The ids are escaped, because a session id can hold anything a runtime chose.
 
@@ -73,11 +73,11 @@ func (a *App) HandleURL(raw string) bool {
 		}
 		q := u.Query().Get("q")
 		a.restoreWindow()
-		a.openPalette()
-		if q != "" {
-			a.palette.query.Set(q)
-			a.searchAll(q)
+		if a.screen.Get() == ScreenSettings {
+			a.closeSettings()
 		}
+		a.setSidebarQuery(q)
+		a.focusSidebarSearch()
 		return true
 
 	case "session":

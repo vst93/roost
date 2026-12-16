@@ -4,265 +4,53 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
+	"time"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
-	"strings"
-	"time"
 )
 
-type paletteHit struct {
+const (
+	searchLimit        = 60
+	searchHistoryLimit = 8
+)
+
+type searchHit struct {
 	session core.SessionKey
 	title   string
 	snippet string
 	source  string
 	event   string
-	body    bool
 }
-type paletteHitKey struct {
+
+type searchHitKey struct {
 	session core.SessionKey
-	body    bool
 	event   string
 }
 
-func (h paletteHit) key() paletteHitKey {
-	return paletteHitKey{h.session, h.body, h.event}
-}
-func (h paletteHit) kindLabel() string {
-	if !h.body {
-		return S("palette.sessionMatch")
-	}
-	if h.event == "" {
-		return S("palette.noMessageID")
-	}
-	return fmt.Sprintf(S("palette.messageMatch"), h.event)
-}
+func (h searchHit) key() searchHitKey { return searchHitKey{h.session, h.event} }
 
-const searchLimit = 60
-
-type paletteState struct {
-	focusReturn  bool
-	open         bool
-	source       *ui.Signal[core.SourceID]
-	metadataOnly *ui.Signal[bool]
-	query        *ui.Signal[string]
-	hits         []paletteHit // Search has two shapes, and they answer different questions:
-	//
-	//   - the find bar searches inside the open transcript, which is what a person
-	//     wants while reading;
-	//   - the palette searches every session of every source, which is what a person
-	//     wants when they remember a sentence but not where they read it.
-	//
-	// The palette is the one a desktop user reaches for first (Cmd+K), so it is a
-	// floating panel over the window rather than a page: it never takes the
-	// transcript away, and Escape puts everything back.
-	// paletteHit is one row of the palette.
-	// session is where the hit is, and what choosing the row opens.
-	// snippet is the matching text, with the match inside it.
-	// source names the connection, which a person needs when two of them
-	// serve similar sessions.
-	// source-provided history ID, never inferred from snippet text
-	// false is an immediate match of session information
-	// Rows are distinct by source, session, result kind and the source's message
-	// ID. ID-less results are aggregated per session, never keyed by snippet text.
-	// paletteState is the palette's own state.
-	// searchLimit is how many matches roost asks each source for. It is a request
-	// size, not a promise: a source may return fewer, and one that returns exactly
-	// this many has probably been cut off.
-	// focusReturn is set when the palette closes from the keyboard, so the
-	// button that opened it takes the focus back on the next frame.
-	// list keeps the list's place. It is the app's, not the element's: under
-	// mygo dev an element's local state is written down as JSON and read back
-	// on a restart, which a ListState does not survive.
-	// searching is true while a query is in flight, so the panel says so
-	// rather than showing an empty list.
-	// err is a search that failed, which is not the same as no results.
-	// capped is set when a source returned the full request size, which is the
-	// only evidence roost has that it was cut off. Without it the list looks
-	// complete and the person has no reason to narrow the query.
-	// seq guards against a slow answer overwriting a newer one.
-	// openPalette shows the palette, focused and empty.
-	// Never reuse a request sequence when reopening the palette.
-	// Every close gives the focus back to the button that opened the palette:
-	// Escape, the backdrop, or an action inside it.
-	// closePaletteFocus closes the palette; fromKeyboard also hands the focus back to
-	// the button that opened it, so Escape does not strand the keyboard.
-	// Local results are published on the UI thread before any remote I/O. A slow
-	// source may add results or an error, but cannot hide local navigation.
-	// Results belong to the query AND scope which created this monotonically
-	// increasing sequence. Keep this completion on the UI thread.
-	// Append without changing the local information rows or the
-	// keyboard's selected index while the remote request is pending.
-	// Stop keeps already loaded results. The old callbacks lose their intent even
-	// if a provider finishes after context cancellation.
-	// paletteView draws the palette over the window.
-	//
-	// It is an overlay rather than a layer in the page: that is what makes the
-	// keys work wherever the focus is, and what gives the focus back to the
-	// transcript when it closes.
-	// Escape closes from the keyboard and gives the focus back to the
-	// button that opened the palette.
-	// paletteResults lists the hits, or says why there are none.
-	// A list that was cut off has to say so above the rows: the alternative is a
-	// person reading sixty matches as "these are all of them".
-	// Not while stopped: the stop hint already explains that matches may be
-	// missing, and two different explanations of incompleteness in one panel read
-	// as two different problems.
-	// Nothing to search at all: that is a data problem, and it says so
-	// with its own words and its own way out.
-	// A query that matched nothing is a query problem: say the
-	// count is zero and offer the two ways to widen it.
-	// chooseHit opens the session a row names and closes the palette.
-
-	choice           int
-	list             *ui.ListElement[paletteHit, paletteHitKey]
+// sidebarSearchState is the session-list search: title/metadata filtering is
+// synchronous, and transcript matches arrive incrementally from the sources
+// the current inventory and filters already show.
+type sidebarSearchState struct {
+	hits             []searchHit
 	searching        bool
 	completed, total int
-	stopped          bool
 	err              error
 	capped           bool
 	seq              int
 	cancel           context.CancelFunc
+	choice           int
+	history          []string
 }
 
-func (a *App) openPalette() {
-	a.requestReveal = nil
-	a.requestPanel = nil
-	a.titlePanel = nil
-	a.shortcutPanel = nil
-	a.closeQueues()
-	a.drafts = nil
-	a.findTarget = nil
-	a.closePalette()
-	a.palette.open = true
-	a.refresh()
-}
-func (a *App) closePalette() {
-	a.closePaletteFocus(true)
-}
-func (a *App) closePaletteFocus(fromKeyboard bool) {
-	if a.palette.cancel != nil {
-		a.palette.cancel()
-	}
-	// The palette opens empty: what was typed and the range chosen were
-	// that search's, and the next one starts from nothing rather than from
-	// a query and a scope nobody asked for again.
-	a.palette = paletteState{seq: a.palette.seq + 1, focusReturn: fromKeyboard, query: ui.NewSignal(""), source: ui.NewSignal(core.SourceID("")), metadataOnly: ui.NewSignal(false)}
-	a.refresh()
-}
-func (a *App) searchAll(query string) {
-	if a.palette.cancel != nil {
-		a.palette.cancel()
-		a.palette.cancel = nil
-	}
-	a.palette.seq++
-	a.palette.hits = nil
-	a.palette.err = nil
-	a.palette.choice = 0
-	a.palette.searching = false
-	a.palette.stopped = false
-	a.palette.capped = false
-	a.palette.completed, a.palette.total = 0, 0
-	if a.palette.list != nil {
-		a.palette.list.ScrollTo(0, style.Start)
-	}
-	query = strings.TrimSpace(query)
-	if query == "" {
-		a.refresh()
-		return
-	}
-	cl, seq, source := a.client, a.palette.seq, a.palette.source.Get()
-	lower := strings.ToLower(query)
-	for _, s := range cl.Sessions() {
-		if source != "" && s.Source != source {
-			continue
-		}
-		if strings.Contains(strings.ToLower(a.sessionTitle(s)+" "+s.Title+" "+s.Cwd+" "+s.Agent+" "+s.ID+" "+string(s.Source)+" "+a.sourceName(s.Source)), lower) {
-			a.palette.hits = append(a.palette.hits, paletteHit{session: s.Key(), title: a.sessionTitle(s), snippet: s.Cwd, source: a.sourceName(s.Source)})
-		}
-	}
-	available, _ := a.paletteCoverage()
-	if a.palette.metadataOnly.Get() || available == 0 {
-		a.refresh()
-		return
-	}
-	a.palette.searching = true
-	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
-	a.palette.cancel = cancel
-	a.refresh()
-	go func() {
-		defer cancel()
-		err := cl.SearchProgress(ctx, source, query, searchLimit, func(batch client.SearchUpdate) {
-			a.update(func() {
-				a.appendPaletteSearch(cl, seq, source, batch)
-			})
-		})
-		a.update(func() {
-			a.finishPaletteSearch(cl, seq, source, nil, err)
-		})
-	}()
-}
-func (a *App) currentPaletteSearch(cl *client.Client, seq int, source core.SourceID) bool {
-	return a.client == cl && a.palette.open && a.palette.seq == seq && a.palette.source.Get() == source && !a.palette.metadataOnly.Get()
-}
-func (a *App) appendPaletteSearch(cl *client.Client, seq int, source core.SourceID, batch client.SearchUpdate) {
-	if !a.currentPaletteSearch(cl, seq, source) {
-		return
-	}
-	a.palette.completed, a.palette.total = batch.Completed, batch.Total
-	a.palette.err = errors.Join(a.palette.err, batch.Err)
-	if len(batch.Hits) >= searchLimit {
-		a.palette.capped = true
-	}
-	a.mergePaletteHits(cl, source, batch.Hits)
-}
-func (a *App) finishPaletteSearch(cl *client.Client, seq int, source core.SourceID, found []core.SearchHit, err error) {
-	if !a.currentPaletteSearch(cl, seq, source) {
-		return
-	}
-	a.palette.cancel = nil
-	a.palette.searching = false
-	a.palette.err = errors.Join(a.palette.err, err)
-	if len(found) >= searchLimit {
-		a.palette.capped = true
-	}
-	a.mergePaletteHits(cl, source, found)
-}
-func (a *App) mergePaletteHits(cl *client.Client, source core.SourceID, found []core.SearchHit) {
-	seen := map[paletteHitKey]bool{}
-	for _, hit := range a.palette.hits {
-		seen[hit.key()] = true
-	}
-	for _, f := range found {
-		src, id := splitHit(f.Session)
-		k := core.SessionKey{Source: src, ID: id}
-		if source != "" && src != source {
-			continue
-		}
-		s, ok := cl.Session(k)
-		if !ok {
-			continue
-		}
-		h := paletteHit{session: k, title: a.sessionTitle(s), snippet: f.Snippet, source: a.sourceName(src), event: f.Event, body: true}
-		if seen[h.key()] {
-			continue
-		}
-		seen[h.key()] = true
-		a.palette.hits = append(a.palette.hits, h)
-	}
-}
-func (a *App) stopPaletteSearch() {
-	if a.palette.cancel != nil {
-		a.palette.cancel()
-		a.palette.cancel = nil
-	}
-	a.palette.seq++
-	a.palette.searching = false
-	a.palette.stopped = true
-	a.refresh()
-}
 func splitHit(s string) (core.SourceID, string) {
 	for i := 0; i < len(s); i++ {
 		if s[i] == 0 {
@@ -271,218 +59,443 @@ func splitHit(s string) (core.SourceID, string) {
 	}
 	return "", s
 }
+
 func (a *App) sourceName(id core.SourceID) string {
 	return view.SourceLabel(a.sourceOf(id))
 }
-func (a *App) paletteView() {
-	c := ui.Current()
-	if !a.palette.open {
-		return
+
+// sidebarSearchStatus is the one line above the results that says what the
+// transcript search is doing, or why it stopped.
+func (a *App) sidebarSearchStatus() (text string, busy, retry bool) {
+	if a.sidebarSearch.searching {
+		if a.sidebarSearch.total > 0 {
+			return fmt.Sprintf(S("palette.progress"), a.sidebarSearch.completed, a.sidebarSearch.total), true, false
+		}
+		return S("palette.searching"), true, false
 	}
-	_ = c
-	ui.Overlay(func() {
-		back := a.overlayBack()
-		back.OverlayShortcut(0, ui.KeyEscape, func() {
-			a.closePaletteFocus(true)
-		})
-		var panel ui.Element
-		back.Children(func() {
-			// The panel is made once, with its arrival: it is the layer's
-			// own panel, and only what it holds follows the search.
-			panel = a.palettePanel()
-		})
-		panel.OnPressOutside(func() {
-			a.closePaletteFocus(true)
-		})
-	})
-}
-func (a *App) palettePanel() ui.Element {
-	c := ui.Current()
-	w, h := windowSize(c)
-	panel := a.overlaySurface(ui.Column().Style(style.Width(min(float32(620), w-32)), style.MaxHeight(min(float32(580), h-32)), style.Padding(0), style.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("palette.title"))
-	panel.Children(func() {
-		// What the panel holds is made again as the search moves, and only
-		// that: the panel itself keeps its arrival and its place.
-		ui.Dynamic(func() {
-			a.rev.Get()
-			a.palettePanelBody()
-		})
-	})
-	return panel
+	if a.sidebarSearch.err != nil {
+		return S("palette.failed"), false, true
+	}
+	if a.sidebarSearch.capped && len(a.sidebarSearch.hits) > 0 {
+		return fmt.Sprintf(S("palette.capped"), searchLimit), false, false
+	}
+	return "", false, false
 }
 
-func (a *App) palettePanelBody() {
-	ui.Row().Style(style.Padding(Space16, Space16, Space8, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-		in := a.panelSearch(ui.Row().Key("palette-query").Style(style.Grow(1)), a.palette.query, S("palette.title"), S("palette.placeholder"))
-		// A watch runs once as it is made, with the value it holds: that
-		// run must not search, as it would search on every rebuild and
-		// every search refreshes, which wakes the build that made it.
-		// A watch runs once as it is made, with the value it holds: that
-		// first run must not search, or the search it makes would refresh
-		// and wake the build that made it. Only a value that differs from
-		// the one the panel was made with starts a search.
-		last := a.palette.query.Peek()
-		ui.Watch(func() string {
-			return a.palette.query.Get()
-		}, func(v, _ string) {
-			if v == last {
-				return
-			}
-			last = v
-			a.searchAll(v)
+func (a *App) cancelSidebarSearch() {
+	if a.sidebarSearch.cancel != nil {
+		a.sidebarSearch.cancel()
+		a.sidebarSearch.cancel = nil
+	}
+	a.sidebarSearch.seq++
+	a.sidebarSearch.searching = false
+}
+
+func (a *App) runSidebarSearch(query string) {
+	a.cancelSidebarSearch()
+	a.sidebarSearch.hits = nil
+	a.sidebarSearch.err = nil
+	a.sidebarSearch.capped = false
+	a.sidebarSearch.completed, a.sidebarSearch.total = 0, 0
+	a.sidebarSearch.choice = 0
+	query = strings.TrimSpace(query)
+	if query == "" {
+		a.refresh()
+		return
+	}
+	allowed := a.sidebarSearchScopeKeys()
+	ids := a.sidebarSearchSourceIDs(allowed)
+	if len(ids) == 0 {
+		a.refresh()
+		return
+	}
+	cl, seq := a.client, a.sidebarSearch.seq
+	a.sidebarSearch.searching = true
+	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+	a.sidebarSearch.cancel = cancel
+	a.refresh()
+	go func() {
+		defer cancel()
+		err := cl.SearchProgressSources(ctx, ids, query, searchLimit, func(batch client.SearchUpdate) {
+			a.update(func() { a.appendSidebarSearch(cl, seq, batch) })
 		})
-		in.OnTextKey(func(k ui.TextKey) bool {
-			switch k.Key {
-			case ui.KeyEscape:
-				a.closePalette()
-				return true
-			case ui.KeyDown:
-				if a.palette.choice < len(a.palette.hits)-1 {
-					a.palette.choice++
-					a.palette.list.ScrollTo(a.palette.choice, style.Center)
-					a.refresh()
+		a.update(func() { a.finishSidebarSearch(cl, seq, err) })
+	}()
+}
+
+func (a *App) sidebarSearchScopeKeys() map[core.SessionKey]bool {
+	allowed := map[core.SessionKey]bool{}
+	for _, group := range a.filterSidebarGroupsQuery(a.inventoryGroups(a.groups()), "") {
+		for _, row := range group.Rows {
+			allowed[row.Session.Key()] = true
+		}
+	}
+	return allowed
+}
+
+func (a *App) sidebarSearchSourceIDs(allowed map[core.SessionKey]bool) []core.SourceID {
+	seen := map[core.SourceID]bool{}
+	var ids []core.SourceID
+	for key := range allowed {
+		if seen[key.Source] {
+			continue
+		}
+		seen[key.Source] = true
+		conn, ok := a.client.Conn(key.Source)
+		if !ok || conn.State != client.StateConnected {
+			continue
+		}
+		if _, ok := conn.Adapter.(adapter.Searcher); ok {
+			ids = append(ids, key.Source)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids
+}
+
+func (a *App) appendSidebarSearch(cl *client.Client, seq int, batch client.SearchUpdate) {
+	if a.client != cl || a.sidebarSearch.seq != seq || !a.sidebarSearch.searching {
+		return
+	}
+	a.sidebarSearch.completed, a.sidebarSearch.total = batch.Completed, batch.Total
+	a.sidebarSearch.err = errors.Join(a.sidebarSearch.err, batch.Err)
+	if len(batch.Hits) >= searchLimit {
+		a.sidebarSearch.capped = true
+	}
+	a.mergeSidebarSearchHits(cl, batch.Hits)
+}
+
+func (a *App) finishSidebarSearch(cl *client.Client, seq int, err error) {
+	if a.client != cl || a.sidebarSearch.seq != seq {
+		return
+	}
+	a.sidebarSearch.cancel = nil
+	a.sidebarSearch.searching = false
+	a.sidebarSearch.err = errors.Join(a.sidebarSearch.err, err)
+	a.refresh()
+}
+
+func (a *App) mergeSidebarSearchHits(cl *client.Client, found []core.SearchHit) {
+	seen := map[searchHitKey]bool{}
+	for _, h := range a.sidebarSearch.hits {
+		seen[h.key()] = true
+	}
+	for _, f := range found {
+		src, id := splitHit(f.Session)
+		k := core.SessionKey{Source: src, ID: id}
+		s, ok := cl.Session(k)
+		if !ok || a.sessionInventoryKind(s) != a.inventory.Peek() {
+			continue
+		}
+		h := searchHit{session: k, title: a.sessionTitle(s), snippet: f.Snippet, source: a.sourceName(src), event: f.Event}
+		if seen[h.key()] {
+			continue
+		}
+		seen[h.key()] = true
+		a.sidebarSearch.hits = append(a.sidebarSearch.hits, h)
+	}
+}
+
+func (a *App) rememberSidebarSearch(query string) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return
+	}
+	history := []string{query}
+	for _, old := range a.sidebarSearch.history {
+		if old != query && len(history) < searchHistoryLimit {
+			history = append(history, old)
+		}
+	}
+	a.sidebarSearch.history = history
+}
+
+func (a *App) clearSidebarSearchHistory() {
+	a.sidebarSearch.history = nil
+}
+
+func (a *App) setSidebarQuery(query string) {
+	a.ensureSidebarSignals()
+	if a.sidebarNav.query == query && (a.sidebarNav.querySig == nil || a.sidebarNav.querySig.Peek() == query) {
+		return
+	}
+	a.sidebarNav.query = query
+	if a.sidebarNav.querySig != nil && a.sidebarNav.querySig.Peek() != query {
+		a.sidebarNav.querySig.Set(query)
+	}
+	a.sidebarSearch.choice = 0
+	a.runSidebarSearch(query)
+	a.saveSidebarPreferences(false)
+}
+
+func (a *App) focusSidebarSearch() {
+	if a.screen.Get() == ScreenSettings {
+		return
+	}
+	if !a.wideLayout && (a.hasSel.Get() || a.termOpen.Get()) {
+		a.showSessionList()
+	}
+	if a.sidebarSearchFieldEl != nil {
+		a.sidebarSearchFieldEl.Focus()
+		return
+	}
+	a.focusSidebarSearchPending = true
+	a.refresh()
+}
+
+func (a *App) sidebarSearchPlaceholder(kind inventoryKind) string {
+	switch kind {
+	case inventoryHerdr:
+		return S("sidebar.searchPanes")
+	case inventoryHistory:
+		return S("sidebar.searchHistory")
+	}
+	return S("sidebar.searchSessions")
+}
+
+func (a *App) sidebarSearchField(kind inventoryKind) {
+	a.ensureSidebarSignals()
+	q := a.sidebarNav.querySig
+	if q == nil {
+		q = ui.NewSignal(a.sidebarNav.query)
+		a.sidebarNav.querySig = q
+	}
+	ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space12, Space4, Space12)).Children(func() {
+		field := ui.Row().Key("sidebar-search-field").Style(
+			style.Width(style.Fill),
+			style.Height(a.actionSize()),
+			style.MinHeight(a.actionSize()),
+			style.Gap(Space8),
+			style.Padding(0, Space8),
+			style.Align(style.Center),
+			style.Radius(RadiusControl),
+			style.BorderWidth(1),
+			style.BorderColor(a.pal.fieldRim()),
+			style.FocusVisible(style.BorderColor(a.pal.AccentText)),
+		).Material(a.pal.controlGlass())
+		field.Children(func() {
+			ui.Icon(icon("search")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
+			in := a.textInput(q)
+			in.Placeholder(a.sidebarSearchPlaceholder(kind)).Label(S("header.search"))
+			in.Element = in.Element.Style(style.Height(a.actionSize()), style.FontSize(FontBodySm), style.Padding(0), style.Grow(1), style.MinWidth(0), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
+			a.sidebarSearchFieldEl = in
+			ui.OnCleanup(func() {
+				if a.sidebarSearchFieldEl == in {
+					a.sidebarSearchFieldEl = nil
 				}
-				return true
-			case ui.KeyUp:
-				if a.palette.choice > 0 {
-					a.palette.choice--
-					a.palette.list.ScrollTo(a.palette.choice, style.Center)
-					a.refresh()
-				}
-				return true
-			case ui.KeyEnter:
-				a.chooseHit(a.palette.choice)
-				return true
+			})
+			if a.focusSidebarSearchPending {
+				a.focusSidebarSearchPending = false
+				in.Focus()
 			}
-			return false
-		})
-		bareIconSquare("close", S("action.dismiss"), TouchTarget).OnClick(func() {
-			a.closePalette()
+			last := q.Peek()
+			ui.Watch(func() string { return q.Get() }, func(v, _ string) {
+				if v == last || v == a.sidebarNav.query {
+					last = v
+					return
+				}
+				last = v
+				a.sidebarNav.query = v
+				a.sidebarSearch.choice = 0
+				a.runSidebarSearch(v)
+				a.saveSidebarPreferences(false)
+			})
+			in.OnTextKey(func(k ui.TextKey) bool {
+				switch k.Key {
+				case ui.KeyEscape:
+					if strings.TrimSpace(q.Peek()) != "" {
+						a.rememberSidebarSearch(q.Peek())
+						a.setSidebarQuery("")
+						in.Focus()
+					}
+					return true
+				case ui.KeyDown:
+					a.moveSidebarSearchChoice(1)
+					return true
+				case ui.KeyUp:
+					a.moveSidebarSearchChoice(-1)
+					return true
+				case ui.KeyEnter:
+					if a.chooseSidebarSearch() {
+						return true
+					}
+					a.rememberSidebarSearch(q.Peek())
+					return true
+				}
+				return false
+			})
+			// The clear button's slot is always reserved, so the field never
+			// changes width when the first character is typed.
+			clearSlot := ui.Box().Style(style.Width(a.tapSize(22)), style.Height(a.tapSize(22)), style.NoShrink(true))
+			clearSlot.Children(func() {
+				clear := bareIconSquare("close", S("sidebar.clearSearch"), a.tapSize(22)).Hidden(func() bool { return getSignal(q) == "" })
+				clear.OnClick(func() {
+					a.rememberSidebarSearch(q.Peek())
+					a.setSidebarQuery("")
+					in.Focus()
+					a.refresh()
+				})
+			})
+			history := bareIconSquare("history", S("sidebar.recentSearches"), a.tapSize(22))
+			open := ui.NewSignal(false)
+			history.Expanded(open)
+			history.OnClick(func() {
+				open.Set(!open.Peek())
+			})
+			ui.PopoverBase(history, open, func(panel ui.Element) {
+				panel.Style(style.Width(min(float32(240), max(float32(180), a.sidebarWidthPeek()-2*Space24))), style.Padding(Space4), style.Radius(RadiusControl), style.Overflow(style.Clip))
+				a.popoverSurface(panel)
+				ui.Column().Style(style.Gap(Space4)).Children(func() {
+					if len(a.sidebarSearch.history) == 0 {
+						ui.Text(S("sidebar.noRecentSearches")).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text3), style.Padding(Space8, Space12))
+						return
+					}
+					for _, entry := range a.sidebarSearch.history {
+						label := entry
+						item := ui.ButtonBase().Label(label).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))
+						a.popoverItem(item, false, false)
+						item.Children(func() {
+							ui.Text(label).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+						})
+						item.OnClick(func() {
+							open.Set(false)
+							a.setSidebarQuery(label)
+							in.Focus()
+						})
+					}
+					item := ui.ButtonBase().Label(S("sidebar.clearSearchHistory")).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))
+					a.popoverItem(item, false, false)
+					item.Children(func() {
+						ui.Text(S("sidebar.clearSearchHistory")).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text2))
+					})
+					item.OnClick(func() {
+						open.Set(false)
+						a.clearSidebarSearchHistory()
+						a.refresh()
+					})
+				})
+			}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space4})
 		})
 	})
-	a.paletteScopeView()
-	a.paletteResults()
 }
-func (a *App) paletteResults() {
-	c := ui.Current()
-	if a.palette.searching {
-		ui.Row().Style(style.Padding(Space8, Space16), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
-			if !ui.Untrack(c.Preferences).ReduceMotion {
-				ui.Spinner()
-			}
-			label := S("palette.searching")
-			if a.palette.total > 0 {
-				label = fmt.Sprintf(S("palette.progress"), a.palette.completed, a.palette.total)
-			}
-			ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Grow(1))
-			a.button(S("palette.stopSearch")).Style(style.FontSize(11)).OnClick(func() {
-				a.stopPaletteSearch()
-			})
-		})
+
+// sidebarSearchResultItems builds the flat result list for the active query:
+// sessions whose title/metadata matches come first in the inventory's order,
+// then transcript-only matches with their snippet.
+func (a *App) sidebarSearchResultItems() []sidebarItem {
+	query := strings.TrimSpace(a.sidebarNav.query)
+	if query == "" {
+		return nil
 	}
-	if a.palette.err != nil || a.palette.stopped {
-		ui.Column().Style(style.Padding(Space12, Space16), style.Gap(Space8), style.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
-			title, hint, color := S("palette.failed"), S("palette.failureHint"), a.pal.Blocked
-			if a.palette.stopped {
-				title, hint, color = S("palette.stopped"), S("palette.stoppedHint"), a.pal.Text2
+	lower := strings.ToLower(query)
+	base := a.filterSidebarGroupsQuery(a.inventoryGroups(a.groups()), "")
+	rowByKey := map[core.SessionKey]view.Row{}
+	var ordered []core.SessionKey
+	for _, group := range base {
+		for _, row := range group.Rows {
+			key := row.Session.Key()
+			if _, ok := rowByKey[key]; ok {
+				continue
 			}
-			ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(color))
-			ui.Text(hint).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.MaxLines(3)).Selectable()
-			a.button(S("action.retry")).OnClick(func() {
-				a.searchAll(a.palette.query.Get())
-			})
-		})
+			rowByKey[key] = row
+			ordered = append(ordered, key)
+		}
 	}
-	if a.palette.capped && !a.palette.searching && !a.palette.stopped && len(a.palette.hits) > 0 {
-		ui.Column().Style(style.Padding(Space8, Space16), style.Gap(Space4), style.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
-			ui.Textf(S("palette.capped"), searchLimit).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-			ui.Text(S("palette.cappedHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(2))
-		})
+	hitByKey := map[core.SessionKey]searchHit{}
+	var hitOrder []core.SessionKey
+	for _, hit := range a.sidebarSearch.hits {
+		if _, ok := rowByKey[hit.session]; !ok {
+			continue
+		}
+		if _, ok := hitByKey[hit.session]; ok {
+			continue
+		}
+		hitByKey[hit.session] = hit
+		hitOrder = append(hitOrder, hit.session)
 	}
-	if len(a.palette.hits) == 0 {
-		if a.palette.searching || a.palette.err != nil || a.palette.stopped {
+	var items []sidebarItem
+	seen := map[core.SessionKey]bool{}
+	for _, key := range ordered {
+		row := rowByKey[key]
+		if !sidebarRowMatchesQuery(a, row, lower) {
+			continue
+		}
+		it := sidebarItem{row: row, search: true}
+		if hit, ok := hitByKey[key]; ok {
+			it.searchEvent, it.searchSnippet = hit.event, hit.snippet
+		}
+		seen[key] = true
+		items = append(items, it)
+	}
+	for _, key := range hitOrder {
+		if seen[key] {
+			continue
+		}
+		hit := hitByKey[key]
+		items = append(items, sidebarItem{row: rowByKey[key], search: true, searchEvent: hit.event, searchSnippet: hit.snippet})
+		seen[key] = true
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	choice := min(max(a.sidebarSearch.choice, 0), len(items)-1)
+	a.sidebarSearch.choice = choice
+	for i := range items {
+		items[i].searchChosen = i == choice
+	}
+	return items
+}
+
+func (a *App) moveSidebarSearchChoice(delta int) {
+	items := a.sidebarSearchResultItems()
+	if len(items) == 0 {
+		return
+	}
+	a.sidebarSearch.choice = min(max(a.sidebarSearch.choice+delta, 0), len(items)-1)
+	a.scrollSidebarSearchChoice(items[a.sidebarSearch.choice].row.Session.Key())
+	a.refresh()
+}
+
+func (a *App) scrollSidebarSearchChoice(key core.SessionKey) {
+	if a.sidebarList == nil {
+		return
+	}
+	for i, it := range a.sidebarFeed.Peek() {
+		if it.row.Session.Key() == key {
+			a.sidebarList.ScrollTo(i, style.Center)
 			return
 		}
-		ui.Column().Style(style.Padding(Space24, Space16), style.Gap(Space8), style.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
-			query := strings.TrimSpace(a.palette.query.Peek())
-			switch {
-			case query == "":
-				ui.Text(S("palette.hint")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
-			case len(a.client.Sessions()) == 0:
-				ui.Text(S("palette.noSessions")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
-				a.button(S("palette.addSource")).Style(style.FontSize(11)).OnClick(func() {
-					a.closePaletteFocus(true)
-					a.openSettings()
-				})
-			default:
-				if available, _ := a.paletteCoverage(); !a.palette.metadataOnly.Peek() && available == 0 {
-					ui.Text(S("palette.unavailableScope")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
-				} else {
-					ui.Text(S("palette.noMatches")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
-				}
-				a.button(S("palette.clearQuery")).Style(style.FontSize(11)).OnClick(func() {
-					a.palette.query.Set("")
-					a.palette.hits = nil
-					a.palette.list = nil
-					a.refresh()
-				})
-			}
-		})
-		return
 	}
-	hits := a.palette.hits
-	list := ui.List(hits, func(h paletteHit) paletteHitKey {
-		return h.key()
-	}, func(h paletteHit, r ui.ListRow) {
-		a.paletteRow(h, r.Index())
-	})
-	list.KeepOffset(true)
-	list.Key("palette-results").Style(style.Grow(1), style.Width(style.Fill), style.Padding(Space8, Space8), style.Gap(Space4))
-	a.palette.list = list
 }
-func (a *App) paletteRow(h paletteHit, i int) {
-	chosen := i == a.palette.choice
-	bg := a.pal.Elevated
-	if chosen {
-		bg = a.pal.Selected
+
+func (a *App) chooseSidebarSearch() bool {
+	items := a.sidebarSearchResultItems()
+	if len(items) == 0 {
+		return false
 	}
-	identity := h.source + " · " + string(h.session.Source) + " / " + h.session.ID
-	kind := h.kindLabel()
-	row := ui.Column().Style(style.Padding(Space12, Space12), style.Radius(RadiusCard), style.Gap(Space4), style.Background(bg)).Focusable().Role(ui.RoleButton).Label(h.title + " · " + identity + " · " + kind)
-	row.Children(func() {
-		ui.Text(h.title).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.MaxLines(1))
-		ui.Text(kind+" · "+identity).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(2))
-		if strings.TrimSpace(h.snippet) != "" {
-			ui.Text(oneLine(h.snippet, 180)).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.MaxLines(2))
-		} else if strings.TrimSpace(a.palette.query.Peek()) != "" {
-			ui.Text(S("palette.openSession")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-		}
-	})
-	row.OnClick(func() {
-		a.chooseHit(i)
-	})
+	choice := min(max(a.sidebarSearch.choice, 0), len(items)-1)
+	it := items[choice]
+	a.openSidebarSearchItem(it)
+	return true
 }
-func (a *App) chooseHit(i int) {
-	if i < 0 || i >= len(a.palette.hits) {
+
+func (a *App) openSidebarSearchItem(it sidebarItem) {
+	query := strings.TrimSpace(a.sidebarNav.query)
+	a.rememberSidebarSearch(query)
+	key := it.row.Session.Key()
+	a.open(key)
+	if !a.hasSel.Get() || a.selected.Get() != key || a.terminalOnly() {
 		return
 	}
-	h := a.palette.hits[i]
-	if _, ok := a.client.Session(h.session); !ok {
-		a.searchAll(a.palette.query.Get())
-		return
+	if it.searchEvent != "" {
+		a.beginResultFind(key, query, it.searchEvent)
 	}
-	query := strings.TrimSpace(a.palette.query.Get())
-	a.closePalette()
-	a.screen.Set(ScreenChat)
-	if a.term != nil {
-		a.closeTerminal()
-	}
-	a.open(h.session)
-	if !a.hasSel.Get() || a.selected.Get() != h.session || a.terminalOnly() {
-		return
-	}
-	a.beginResultFind(h.session, query, h.event)
 }
+
+func (a *App) searchResultRow(it sidebarItem) {
+	a.sessionRow(it.row, it)
+}
+
 func oneLine(s string, max int) string {
 	s = strings.ReplaceAll(s, "\n", " ")
 	s = strings.Join(strings.Fields(s), " ")

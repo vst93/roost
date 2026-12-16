@@ -2,6 +2,8 @@ package app
 
 import (
 	"cmp"
+	"strings"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/client"
@@ -47,17 +49,30 @@ func (a *App) setInventory(kind inventoryKind) {
 		return
 	}
 	a.ensureSidebarSignals()
+	a.cancelSidebarSearch()
+	a.sidebarSearch.hits = nil
+	a.sidebarSearch.err = nil
+	a.sidebarSearch.capped = false
+	a.sidebarSearch.choice = 0
 	a.sidebarNav.panel.Set(false)
 	a.sidebarNav.refocusFilters = false
 	a.inventoryFilters[a.inventory.Get()] = a.sidebarNav
 	a.inventory.Set(kind)
 	a.sidebarNav = a.inventoryFilters[kind]
+	a.ensureSidebarSignals()
+	if a.sidebarNav.querySig.Peek() != a.sidebarNav.query {
+		a.sidebarNav.querySig.Set(a.sidebarNav.query)
+	}
 	a.resolveWorkspaceSource()
 	if a.sidebarList != nil {
 		a.sidebarList.ScrollTo(0, style.Start)
 	}
 	a.autoSelect = false
-	a.refresh()
+	if strings.TrimSpace(a.sidebarNav.query) != "" {
+		a.runSidebarSearch(a.sidebarNav.query)
+	} else {
+		a.refresh()
+	}
 }
 func (a *App) selectSessionInventory(s core.Session) {
 	a.setInventory(a.sessionInventoryKind(s))
@@ -160,7 +175,7 @@ func inventoryLabel(kind inventoryKind) string {
 	case inventoryHermes:
 		return "Hermes"
 	case inventoryHerdr:
-		return "herdr"
+		return "Herdr"
 	default:
 		return S("sidebar.history")
 	}

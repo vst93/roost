@@ -64,7 +64,6 @@ func (a *App) openQueues() {
 	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil
-	a.closePalette()
 	a.closeNewChat()
 	a.drafts = nil
 	a.queueDetail = nil

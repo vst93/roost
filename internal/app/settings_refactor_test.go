@@ -215,8 +215,10 @@ func TestFilterFacetsFitOneRow(t *testing.T) {
 	}
 }
 
-// The sidebar header is two compact rows: brand, tabs, search and settings on
-// the first; title, actions and filter on the second.
+// The sidebar header keeps the brand and tabs on the first row, a full-width
+// search field on the second, and the list title/actions on the third; settings
+// sits at the bottom-left. The search field is always present, so focusing it
+// never shifts the header.
 func TestSidebarHeaderIsTwoCompactRows(t *testing.T) {
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -228,6 +230,9 @@ func TestSidebarHeaderIsTwoCompactRows(t *testing.T) {
 	search, ok := tt.Find(S("header.search"))
 	if !ok {
 		t.Fatal("search missing")
+	}
+	if search.W <= 0 || search.H <= 0 {
+		t.Fatalf("search field has no box: %+v", search)
 	}
 	settings, ok := tt.Find(S("header.settings"))
 	if !ok {
@@ -242,11 +247,14 @@ func TestSidebarHeaderIsTwoCompactRows(t *testing.T) {
 		t.Fatal("filter missing")
 	}
 	cy := func(r ui.Rect) float32 { return r.Y + r.H/2 }
-	if abs32(cy(title)-cy(search)) > 1 || abs32(cy(title)-cy(filter)) > 1 {
-		t.Fatalf("title/search/filter are not on one row: title=%+v search=%+v filter=%+v", title, search, filter)
+	if abs32(cy(title)-cy(filter)) > 1 {
+		t.Fatalf("title/filter are not on one row: title=%+v filter=%+v", title, filter)
 	}
-	if cy(brand) >= cy(title) {
-		t.Fatalf("brand and inventory switch should be the top row: brand=%+v title=%+v", brand, title)
+	if cy(brand) >= cy(search) {
+		t.Fatalf("brand and inventory switch should be the top row: brand=%+v search=%+v", brand, search)
+	}
+	if search.Y+search.H > title.Y+1 {
+		t.Fatalf("search should sit above the title row: search=%+v title=%+v", search, title)
 	}
 	if settings.Y <= filter.Y+filter.H {
 		t.Fatalf("settings should sit in the bottom-left footer, not the header: settings=%+v filter=%+v", settings, filter)

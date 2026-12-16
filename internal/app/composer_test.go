@@ -221,9 +221,6 @@ func TestComposerProtectsDraftAcrossNavigationAndOffline(t *testing.T) {
 		t.Fatal("take lost exact text")
 	}
 	before := a.local.All()
-	a.palette.open = true
-	a.send()
-	a.palette.open = false
 	a.newChat.open = true
 	a.send()
 	a.newChat.open = false

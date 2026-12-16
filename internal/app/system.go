@@ -37,7 +37,7 @@ func (a *App) Menu() *mygo.Menu {
 		a.navigateConversation(-1)
 	})}, {Label: S("nav.forward"), Click: click(func() {
 		a.navigateConversation(1)
-	})}, {Label: i18n.S("palette.title"), Accelerator: "CmdOrCtrl+K", Click: click(a.openPalette)}, {Label: i18n.S("header.search"), Accelerator: "CmdOrCtrl+F", Click: click(func() {
+	})}, {Label: i18n.S("sidebar.searchLabel"), Accelerator: "CmdOrCtrl+K", Click: click(a.focusSidebarSearch)}, {Label: i18n.S("header.search"), Accelerator: "CmdOrCtrl+F", Click: click(func() {
 		a.openFind()
 	})}, {Label: i18n.S("header.refresh"), Accelerator: "CmdOrCtrl+R", Click: click(func() {
 		if a.hasSel.Get() {
@@ -91,7 +91,7 @@ func (a *App) shortcuts() {
 	ui.Shortcut(ui.Cmd, ui.KeyBracketLeft, back)
 	ui.Shortcut(ui.Cmd, ui.KeyBracketRight, forward)
 	idle := func(fn func()) {
-		if a.palette.open || a.newChat.open || a.confirm.open || a.screen.Get() != ScreenChat {
+		if a.newChat.open || a.confirm.open || a.screen.Get() != ScreenChat {
 			return
 		}
 		fn()
@@ -109,13 +109,13 @@ func (a *App) shortcuts() {
 		idle(a.openDrafts)
 	})
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyJ, func() {
-		if a.palette.open || a.newChat.open || a.confirm.open {
+		if a.newChat.open || a.confirm.open {
 			return
 		}
 		a.nextNeeds()
 	})
 	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyJ, func() {
-		if a.palette.open || a.newChat.open || a.confirm.open {
+		if a.newChat.open || a.confirm.open {
 			return
 		}
 		a.nextNeeds()
@@ -143,12 +143,12 @@ func (a *App) shortcuts() {
 	ui.Shortcut(ui.Ctrl, ui.KeyComma, a.openSettings)
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
 		if runtime.GOOS == "darwin" || !a.terminalHasKeyboardFocus() {
-			a.openPalette()
+			a.focusSidebarSearch()
 		}
 	})
 	ui.Shortcut(ui.Ctrl, ui.KeyK, func() {
 		if !a.terminalHasKeyboardFocus() {
-			a.openPalette()
+			a.focusSidebarSearch()
 		}
 	})
 	find := func() {
@@ -187,8 +187,6 @@ func (a *App) shortcutEscape() {
 		return
 	}
 	switch {
-	case a.palette.open:
-		a.closePalette()
 	case a.confirm.open:
 		a.confirm.open = false
 	case a.newChat.open:

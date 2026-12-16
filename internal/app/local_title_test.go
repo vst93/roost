@@ -55,13 +55,11 @@ func TestLocalTitleDisplayFilterAndOriginalRuntime(t *testing.T) {
 	if count := len(a.filteredGroups()[0].Rows); count != 2 {
 		t.Fatal("original title no longer searchable", count)
 	}
-	a.openPalette()
-	a.palette.query.Set("review launch")
-	a.setPaletteScope("", true)
-	if len(a.palette.hits) != 1 || a.palette.hits[0].session != k || a.palette.hits[0].title != "Review launch" {
+	a.sidebarNav.query = "review launch"
+	if items := a.sidebarSearchResultItems(); len(items) != 1 || items[0].row.Session.Key() != k || items[0].row.Title != "Review launch" {
 		t.Fatal("metadata alias filter")
 	}
-	a.closePalette()
+	a.sidebarNav.query = ""
 	if d := a.localDrafts("review launch"); len(d) != 1 || d[0].key != k {
 		t.Fatal("draft alias")
 	}

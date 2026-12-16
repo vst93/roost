@@ -15,6 +15,7 @@ import (
 type sidebarState struct {
 	source         *ui.Signal[core.SourceID]
 	query          string
+	querySig       *ui.Signal[string]
 	filter         int
 	drafts         *ui.Signal[bool]
 	pinned         *ui.Signal[bool]
@@ -155,7 +156,7 @@ func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
 	return store.SidebarPreferences{Source: peekSignal(n.source), Query: n.query, Filter: n.filter, Drafts: peekSignal(n.drafts), Pinned: peekSignal(n.pinned), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
 }
 func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
-	return sidebarState{source: ui.NewSignal(p.Source), query: p.Query, filter: p.Filter, drafts: ui.NewSignal(p.Drafts), pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location, paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin}
+	return sidebarState{source: ui.NewSignal(p.Source), query: p.Query, querySig: ui.NewSignal(p.Query), filter: p.Filter, drafts: ui.NewSignal(p.Drafts), pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location, paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin}
 }
 
 // ensureSidebarSignals fills in the signals a hand-built sidebarState (the way
@@ -166,6 +167,9 @@ func (a *App) ensureSidebarSignals() {
 	}
 	if a.sidebarNav.source == nil {
 		a.sidebarNav.source = ui.NewSignal(core.SourceID(""))
+	}
+	if a.sidebarNav.querySig == nil {
+		a.sidebarNav.querySig = ui.NewSignal(a.sidebarNav.query)
 	}
 	if a.sidebarNav.drafts == nil {
 		a.sidebarNav.drafts = ui.NewSignal(false)
@@ -322,10 +326,6 @@ func (a *App) sidebarControls() {
 		})
 		ui.Spacer()
 		a.sourceScope()
-		search := bareIconSquare("search", S("header.search"), a.actionSize()).Tooltip(S("palette.title"))
-		search.OnClick(func() {
-			a.openPalette()
-		})
 		ui.DynamicOn(a.inventory.Get, func(kind inventoryKind) {
 			if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
 				bareIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {

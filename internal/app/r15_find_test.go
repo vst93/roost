@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter/fake"
+	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"reflect"
 	"strings"
@@ -109,60 +110,42 @@ func TestFindIsRightAlignedAndFitsNarrowWindows(t *testing.T) {
 }
 func TestSearchEmptyStatesAreDistinct(t *testing.T) {
 	a := r15App(t)
+	a.setSidebarQuery("zzz-no-such-text-anywhere")
+	a.cancelSidebarSearch()
+	a.sidebarSearch.hits = nil
+	a.sidebarSearch.err = nil
+	a.refresh()
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyK)
-	tt.Frame()
-	tt.Type("zzz-no-such-text-anywhere")
-	a.palette.searching = false
-	a.palette.hits = nil
-	a.refresh()
-	tt.Frame()
 	noMatch := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(noMatch, S("palette.noMatches")) {
-		t.Errorf("G1 a query with no hits does not say so: %v", tt.Texts())
+	if !strings.Contains(noMatch, S("sidebar.noMatches")) {
+		t.Errorf("a query with no hits does not say so: %v", tt.Texts())
 	}
-	if _, ok := tt.Find(S("palette.clearQuery")); !ok {
-		t.Error("G1 a query with no hits offers no way to clear it")
-	}
-	if strings.Contains(noMatch, S("palette.noSessions")) {
-		t.Error("G1 an empty result is described as an empty library")
+	if _, ok := tt.Find(S("sidebar.clearFilters")); !ok {
+		t.Error("a query with no hits offers no way to clear it")
 	}
 	if strings.Contains(noMatch, "Loaded") || strings.Contains(noMatch, "已载入") {
-		t.Error("G1 the empty result carries a loaded badge")
+		t.Error("the empty result carries a loaded badge")
 	}
 	empty := newTest(t, func(w *fake.World) {
 		w.Clear()
 	})
-	deadline := 0
-	for len(empty.client.Conns()) == 0 && deadline < 200 {
-		ui.NewTester(empty.View, 400, 300).Frame()
-		deadline++
-	}
+	waitConnState(t, empty, "demo", client.StateConnected)
+	empty.setSidebarQuery("anything")
+	empty.cancelSidebarSearch()
+	empty.sidebarSearch.hits = nil
+	empty.refresh()
 	et := ui.NewTester(empty.View, 1240, 820)
 	et.Frame()
-	et.Key(ui.Cmd, ui.KeyK)
-	et.Frame()
-	et.Type("anything")
-	empty.palette.searching = false
-	empty.palette.hits = nil
-	empty.refresh()
-	et.Frame()
 	noSessions := strings.Join(et.Texts(), "\n")
-	if !strings.Contains(noSessions, S("palette.noSessions")) {
-		t.Errorf("G1 an empty library does not say so: %v", et.Texts())
+	if !strings.Contains(noSessions, S("sidebar.noMatches")) {
+		t.Errorf("an empty library does not explain the empty search: %v", et.Texts())
 	}
-	if strings.Contains(noSessions, S("palette.noMatches")) {
-		t.Error("G1 an empty library reuses the no-hits sentence")
-	}
-	if _, ok := et.Find(S("palette.addSource")); !ok {
-		t.Error("G1 an empty library offers no next step")
-	}
-	if S("palette.noMatches") == S("palette.noSessions") {
-		t.Error("G1 the two sentences are the same string")
+	if _, ok := et.Find(S("sidebar.clearFilters")); !ok {
+		t.Error("an empty library search offers no way out")
 	}
 }
-func TestFindAndPaletteDoNotBorrowState(t *testing.T) {
+func TestFindAndSidebarSearchKeepSeparateState(t *testing.T) {
 	a := r15App(t)
 	a.sidebarNav.query = "SIDEBAR-QUERY"
 	a.sidebarNav.filter = statusUnread
@@ -180,25 +163,24 @@ func TestFindAndPaletteDoNotBorrowState(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	if !reflect.DeepEqual(nav, a.sidebarNav) {
-		t.Errorf("G2 the find bar changed the sidebar filters: before %+v after %+v", nav, a.sidebarNav)
+		t.Errorf("the find bar changed the sidebar filters: before %+v after %+v", nav, a.sidebarNav)
 	}
 	if !reflect.DeepEqual(opts, a.findOptions) {
-		t.Errorf("G2 the palette changed the find options: before %+v after %+v", opts, a.findOptions)
+		t.Errorf("the find bar changed the find options: before %+v after %+v", opts, a.findOptions)
 	}
+	a.setSidebarQuery("")
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
-	if a.palette.query.Get() != "" {
-		t.Errorf("G2 the palette opened with an inherited query %q", a.palette.query.Get())
-	}
 	tt.Type("another query")
+	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
-	if !reflect.DeepEqual(nav, a.sidebarNav) {
-		t.Error("G2 using the palette changed the sidebar filters")
+	if a.sidebarNav.query != "" {
+		t.Errorf("Escape did not clear the sidebar search: %q", a.sidebarNav.query)
 	}
 	if !reflect.DeepEqual(opts, a.findOptions) {
-		t.Error("G2 using the palette changed the find options")
+		t.Error("using sidebar search changed the find options")
 	}
 }
 func TestEscapeReturnsTheKeyboard(t *testing.T) {
@@ -224,14 +206,19 @@ func TestEscapeReturnsTheKeyboard(t *testing.T) {
 	}
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
+	if !tt.Focused(S("header.search")) {
+		t.Fatal("G3 Cmd+K did not focus the sidebar search")
+	}
+	tt.Type("upload")
+	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
-	if a.palette.open {
-		t.Fatal("G3 Escape did not close the palette")
+	if a.sidebarNav.query != "" {
+		t.Fatal("G3 Escape did not clear the sidebar search")
 	}
 	if !tt.Focused(S("header.search")) {
-		t.Error("G3 the focus did not come back to the search button")
+		t.Error("G3 the focus did not stay in the sidebar search field")
 	}
 	for _, info := range tt.AccessAll() {
 		if !info.Focused {

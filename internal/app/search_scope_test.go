@@ -2,14 +2,15 @@ package app
 
 import (
 	"context"
-	"errors"
-	"github.com/egoist/mygo/ui"
-	"github.com/vst93/roost/internal/adapter"
-	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/store"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 )
 
 type scopeSearchFixture struct{ testFixture }
@@ -52,7 +53,68 @@ func searchScopeTestApp(t *testing.T) *App {
 	}
 	return a
 }
-func TestPaletteScopeMetadataDoesNotSearchOrChangeDraft(t *testing.T) {
+
+type searchCallLog struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (l *searchCallLog) add(call string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls = append(l.calls, call)
+}
+
+func (l *searchCallLog) snapshot() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.calls...)
+}
+
+type searchProbeFixture struct {
+	testFixture
+	log *searchCallLog
+	id  string
+}
+
+func (f searchProbeFixture) Caps() core.Cap {
+	return core.CapList | core.CapRead | core.CapSearch
+}
+
+func (f searchProbeFixture) Search(ctx context.Context, query string, limit int) ([]core.SearchHit, error) {
+	if f.log != nil {
+		f.log.add(f.id + ":" + query)
+	}
+	return []core.SearchHit{{Session: "recent", Event: "e1", Snippet: "needle in " + f.id}}, nil
+}
+
+func searchableScopeApp(t *testing.T, log *searchCallLog) *App {
+	t.Helper()
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	for _, id := range []core.SourceID{"A", "B"} {
+		id := id
+		a.client.Add(t.Context(), core.Source{ID: id, Kind: core.KindHermes, Name: "Same name"}, func(core.Source) (adapter.Adapter, error) {
+			return searchProbeFixture{log: log, id: string(id)}, nil
+		})
+	}
+	waitSessions(t, a)
+	return a
+}
+
+func waitSidebarSearch(t *testing.T, a *App) {
+	t.Helper()
+	for i := 0; i < 600; i++ {
+		a.drainPending()
+		if !a.sidebarSearch.searching {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the sidebar search never settled")
+}
+
+func TestSidebarSearchMetadataStaysInInventoryAndDoesNotChangeDraft(t *testing.T) {
 	a := searchScopeTestApp(t)
 	k := core.SessionKey{Source: "B", ID: "recent"}
 	a.selected.Set(k)
@@ -65,86 +127,68 @@ func TestPaletteScopeMetadataDoesNotSearchOrChangeDraft(t *testing.T) {
 		s.QueuePaused = true
 	})
 	before := a.local.All()
-	a.openPalette()
-	a.palette.query.Set("recent")
-	a.setPaletteScope("A", true)
-	if len(a.palette.hits) != 1 || a.palette.hits[0].session.Source != "A" || a.palette.hits[0].body || a.palette.searching {
-		t.Fatal("local scope mismatch")
+	a.sidebarNav.query = "recent"
+	if items := a.sidebarSearchResultItems(); len(items) != 2 {
+		t.Fatalf("Hermes metadata matches = %d, want one per connected source", len(items))
 	}
-	a.palette.query.Set("same name")
-	a.setPaletteScope("", true)
-	if len(a.palette.hits) != 6 {
-		t.Fatal("source name metadata mismatch", len(a.palette.hits))
+	a.sidebarNav.source.Set("A")
+	if items := a.sidebarSearchResultItems(); len(items) != 1 || items[0].row.Session.Source != "A" {
+		t.Fatalf("source scope results = %+v", items)
 	}
-	a.palette.query.Set("need")
-	a.setPaletteScope("R", false)
-	if len(a.palette.hits) != 1 || a.palette.searching {
-		t.Fatal("read-only metadata fallback")
+	a.sidebarNav.source.Set("")
+	a.sidebarNav.query = "same name"
+	if items := a.sidebarSearchResultItems(); len(items) != 6 {
+		t.Fatalf("source-name matches = %d, want 6", len(items))
 	}
-	a.setPaletteScope("disabled", false)
-	if len(a.palette.hits) != 0 || a.palette.searching {
-		t.Fatal("disabled silently broadened")
+	a.sidebarNav.query = "Pending"
+	if items := a.sidebarSearchResultItems(); len(items) != 2 {
+		t.Fatalf("history inventory leaked into Hermes search: %+v", items)
 	}
-	a.setPaletteScope("removed", false)
-	if len(a.palette.hits) != 0 {
-		t.Fatal("missing scope broadened")
+	a.setInventory(inventoryHistory)
+	a.sidebarNav.query = "Pending"
+	if items := a.sidebarSearchResultItems(); len(items) != 1 || items[0].row.Session.Source != "R" {
+		t.Fatalf("history search = %+v", items)
 	}
 	a.send()
 	if a.selected.Get() != k || a.composer.Get() != "CURRENT" || !reflect.DeepEqual(before, a.local.All()) {
 		t.Fatal("search changed current target/draft")
 	}
-	a.closePalette()
-	a.openPalette()
-	if a.palette.source.Get() != "" || a.palette.metadataOnly.Get() {
-		t.Fatal("scope hidden on next open")
-	}
 }
-func TestPaletteScopeCoverageAndCancelledCompletion(t *testing.T) {
-	a := searchScopeTestApp(t)
-	a.openPalette()
-	if available, total := a.paletteCoverage(); available != 2 || total != 4 {
-		t.Fatal("coverage", available, total)
+
+func TestSidebarSearchRequestsOnlyScopedSources(t *testing.T) {
+	log := &searchCallLog{}
+	a := searchableScopeApp(t, log)
+	a.sidebarNav.source.Set("A")
+	a.setSidebarQuery("needle")
+	waitSidebarSearch(t, a)
+	if calls := log.snapshot(); len(calls) != 1 || calls[0] != "A:needle" {
+		t.Fatalf("searched %v, want only A", calls)
 	}
-	a.palette.source.Set("disabled")
-	if available, total := a.paletteCoverage(); available != 0 || total != 1 {
-		t.Fatal("disabled coverage")
+	if len(a.sidebarSearch.hits) != 1 || a.sidebarSearch.hits[0].session.Source != "A" || a.sidebarSearch.hits[0].snippet != "needle in A" {
+		t.Fatalf("hits = %+v", a.sidebarSearch.hits)
 	}
-	a.palette.source.Set("A")
-	a.palette.metadataOnly.Set(true)
-	a.palette.query.Set("recent")
-	a.searchAll(a.palette.query.Get())
-	seq := a.palette.seq
+	items := a.sidebarSearchResultItems()
+	if len(items) != 1 || items[0].searchSnippet != "needle in A" {
+		t.Fatalf("result items = %+v", items)
+	}
+	a.setSidebarQuery("")
+}
+
+func TestSidebarSearchCancelsStaleCompletion(t *testing.T) {
+	log := &searchCallLog{}
+	a := searchableScopeApp(t, log)
 	called := false
-	a.palette.cancel = func() {
-		called = true
+	a.sidebarSearch.cancel = func() { called = true }
+	seq := a.sidebarSearch.seq
+	a.sidebarSearch.searching = true
+	a.cancelSidebarSearch()
+	if !called || a.sidebarSearch.searching || a.sidebarSearch.seq <= seq {
+		t.Fatal("cancelling did not stop the in-flight search")
 	}
-	a.setPaletteScope("B", true)
-	if !called || a.palette.seq <= seq {
-		t.Fatal("scope change did not cancel/version")
-	}
-	before := append([]paletteHit(nil), a.palette.hits...)
-	hits := []core.SearchHit{{Session: "A\x00recent", Event: "4", Snippet: "late result"}}
-	a.finishPaletteSearch(a.client, seq, "A", hits, nil)
-	if !reflect.DeepEqual(before, a.palette.hits) {
-		t.Fatal("late scope result merged")
-	}
-	a.palette.metadataOnly.Set(false)
-	a.palette.source.Set("A")
-	a.palette.hits = []paletteHit{{session: core.SessionKey{Source: "A", ID: "recent"}}}
-	a.palette.choice = 0
-	hits = append(hits, core.SearchHit{Session: "A\x00recent", Event: "10"}, core.SearchHit{Session: "A\x00recent", Event: "4"}, core.SearchHit{Session: "B\x00recent", Event: "4"})
-	a.finishPaletteSearch(a.client, a.palette.seq, "A", hits, errors.New("PRIVATE PROVIDER URL TOKEN"))
-	if len(a.palette.hits) != 3 || a.palette.choice != 0 || a.palette.err == nil || a.palette.hits[2].event != "10" {
-		t.Fatal("dedupe/selection/partial error regression")
-	}
-	tt := ui.NewTester(a.paletteView, 520, 460)
-	tt.Frame()
-	if tt.HasText("PRIVATE PROVIDER URL TOKEN") || !tt.HasText(S("palette.failureHint")) {
-		t.Fatal("raw search failure leaked or missing safe guidance")
-	}
-	a.closePalette()
-	a.finishPaletteSearch(a.client, seq, "A", hits, nil)
-	if a.palette.open || len(a.palette.hits) != 0 {
-		t.Fatal("closed palette accepted results")
+	oldSeq := seq
+	a.sidebarNav.query = "needle"
+	a.appendSidebarSearch(a.client, oldSeq, client.SearchUpdate{Source: "A", Hits: []core.SearchHit{{Session: "A\x00recent", Event: "4"}}})
+	if len(a.sidebarSearch.hits) != 0 {
+		t.Fatal("stale completion merged after cancellation")
 	}
 }

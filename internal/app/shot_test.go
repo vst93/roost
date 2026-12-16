@@ -190,9 +190,9 @@ func TestShots(t *testing.T) {
 			}
 			t.Logf("%s: source=%s session=%s connected=true caps=CapList|CapRead draft=empty", c.name, a.selected.Get().Source, a.selected.Get().ID)
 		case "palette-dark", "palette-light":
-			a.openPalette()
-			a.palette.query.Set("upload")
-			a.searchAll("upload")
+			a.hasSel.Set(false)
+			a.setSidebarQuery("upload")
+			a.runSidebarSearch("upload")
 			time.Sleep(400 * time.Millisecond)
 		case "filters-light":
 			a.sidebarNav.panel.Set(true)

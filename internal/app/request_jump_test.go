@@ -78,8 +78,6 @@ func TestRequestJumpSnapshotChangesAndContextGuards(t *testing.T) {
 		a.screen.Set(ScreenSettings)
 	}, func() {
 		a.requestPanel = &requestPanel{}
-	}, func() {
-		a.palette.open = true
 	}} {
 		block()
 		a.jumpToRequest(a.client, &requestSnapshot{ask: ask})
@@ -90,7 +88,6 @@ func TestRequestJumpSnapshotChangesAndContextGuards(t *testing.T) {
 		a.hasSel.Set(true)
 		a.screen.Set(ScreenChat)
 		a.requestPanel = nil
-		a.palette.open = false
 	}
 	a.jumpToRequest(nil, &requestSnapshot{ask: ask})
 	other := copyRequest(ask)

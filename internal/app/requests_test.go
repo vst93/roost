@@ -201,8 +201,8 @@ func TestRequestsModalKeysAndReadOnlyActions(t *testing.T) {
 	a.answerAsk(ask, "", map[string]string{"branch": "main"}, "")
 	a.stopTurn()
 	a.navigateConversation(-1)
-	if a.requestPanel != p || a.shortcutPanel != nil || a.palette.open || len(a.answers) != 0 || !reflect.DeepEqual(before, a.local.All()) {
-		t.Fatalf("modal leaked action panel=%v guide=%v palette=%v answers=%v local before=%+v after=%+v", a.requestPanel == p, a.shortcutPanel != nil, a.palette.open, len(a.answers), before, a.local.All())
+	if a.requestPanel != p || a.shortcutPanel != nil || len(a.answers) != 0 || !reflect.DeepEqual(before, a.local.All()) {
+		t.Fatalf("modal leaked action panel=%v guide=%v answers=%v local before=%+v after=%+v", a.requestPanel == p, a.shortcutPanel != nil, len(a.answers), before, a.local.All())
 	}
 	a.inspectRequest(p, ask)
 	tt.Frame()

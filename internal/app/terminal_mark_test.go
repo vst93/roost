@@ -14,7 +14,7 @@ func TestTerminalPaneShowsATerminalMarkNotALock(t *testing.T) {
 	attachWorkspaceFixture(t, a)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if err := tt.Click("herdr"); err != nil {
+	if err := tt.Click("Herdr"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

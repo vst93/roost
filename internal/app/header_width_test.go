@@ -92,7 +92,7 @@ func headerTitleWidth(t *testing.T, w int) (float32, bool) {
 	tt.Frame()
 	tt.Advance(300 * 1000 * 1000)
 	tt.Frame()
-	inventory, hasInventory := tt.AccessByRole(ui.RoleRadio, "herdr")
+	inventory, hasInventory := tt.AccessByRole(ui.RoleRadio, "Herdr")
 	actionInfo, hasAction := tt.AccessByRole(ui.RoleButton, S("header.unfoldAll"))
 	action := actionInfo.Bounds
 	if !hasInventory || !hasAction || inventory.Bounds.Y != action.Y || inventory.Bounds.H != action.H {

@@ -75,10 +75,10 @@ func TestBothLinkFormsStillWork(t *testing.T) {
 		t.Errorf("roost://settings did not open settings (screen=%v)", a.screen.Get())
 	}
 	a.screen.Set(ScreenChat)
-	if !a.HandleURL("roost://search?q=upload") || !a.palette.open || a.palette.query.Get() != "upload" {
-		t.Errorf("roost://search?q= does not search (open=%v q=%q)", a.palette.open, a.palette.query.Get())
+	if !a.HandleURL("roost://search?q=upload") || a.sidebarNav.query != "upload" {
+		t.Errorf("roost://search?q= does not search (q=%q)", a.sidebarNav.query)
 	}
-	a.closePalette()
+	a.setSidebarQuery("")
 	if !a.HandleURL("roost://open") {
 		t.Error("roost://open was refused")
 	}

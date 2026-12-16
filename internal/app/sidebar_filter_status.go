@@ -1,6 +1,8 @@
 package app
 
 import (
+	"strings"
+
 	"github.com/vst93/roost/internal/view"
 )
 
@@ -41,11 +43,21 @@ func (a *App) sidebarFilterStatus() sidebarFilterStatus {
 			}
 		}
 	}
-	for _, group := range a.filterSidebarGroups(groups) {
-		status.matched += len(group.Rows)
-		for _, row := range group.Rows {
-			if a.hasSel.Peek() && row.Session.Key() == a.selected.Peek() {
+	if strings.TrimSpace(a.sidebarNav.query) != "" {
+		results := a.sidebarSearchResultItems()
+		status.matched = len(results)
+		for _, it := range results {
+			if a.hasSel.Peek() && it.row.Session.Key() == a.selected.Peek() {
 				currentMatches = true
+			}
+		}
+	} else {
+		for _, group := range a.filterSidebarGroups(groups) {
+			status.matched += len(group.Rows)
+			for _, row := range group.Rows {
+				if a.hasSel.Peek() && row.Session.Key() == a.selected.Peek() {
+					currentMatches = true
+				}
 			}
 		}
 	}

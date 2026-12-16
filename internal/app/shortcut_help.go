@@ -22,10 +22,10 @@ func shortcutEntries(goos string) []shortcutEntry { // Reference text is platfor
 	if goos == "darwin" {
 		mod, back, forward = "Cmd", "Cmd+[", "Cmd+]"
 	}
-	return []shortcutEntry{{"palette", "navigate", "palette.title", mod + "+K", "help.palette", true}, {"drafts", "navigate", "drafts.title", mod + "+Shift+D", "help.drafts", true}, {"queues", "navigate", "queues.title", mod + "+Shift+O", "help.queues", true}, {"title", "navigate", "localTitle.title", "", "localTitle.hint", true}, {"requests", "navigate", "requests.title", "", "requests.hint", true}, {"needs", "navigate", "sidebar.nextNeedsLabel", mod + "+Shift+J", "help.needs", true}, {"back", "navigate", "nav.back", back, "help.trail", true}, {"forward", "navigate", "nav.forward", forward, "help.trail", true}, {"settings", "navigate", "settings.title", mod + "+,", "help.settings", true}, {"inventory", "navigate", "help.inventory", mod + "+Shift+H", "help.inventoryHint", false}, {"terminal", "navigate", "help.terminal", mod + "+Shift+T", "help.terminalHint", false}, {"number", "navigate", "help.number", mod + "+1…9", "help.numberHint", false}, {"find", "reading", "header.search", mod + "+F", "help.find", true}, {"findNext", "reading", "help.findNext", "Enter / Shift+Enter", "help.findNextHint", false}, {"result", "reading", "help.result", "↑ / ↓ / Enter", "help.resultHint", false}, {"answer", "editing", "help.answer", mod + "+Enter", "help.answerHint", false}, {"submit", "editing", "help.submit", mod + "+Enter", "help.submitHint", false}, {"newline", "editing", "help.newline", "Enter / Shift+Enter", "help.newlineHint", false}, {"escape", "editing", "help.escape", "Escape", "help.escapeHint", false}, {"guide", "editing", "help.title", "F1", "help.guideHint", false}}
+	return []shortcutEntry{{"search", "navigate", "sidebar.searchLabel", mod + "+K", "help.search", true}, {"drafts", "navigate", "drafts.title", mod + "+Shift+D", "help.drafts", true}, {"queues", "navigate", "queues.title", mod + "+Shift+O", "help.queues", true}, {"title", "navigate", "localTitle.title", "", "localTitle.hint", true}, {"requests", "navigate", "requests.title", "", "requests.hint", true}, {"needs", "navigate", "sidebar.nextNeedsLabel", mod + "+Shift+J", "help.needs", true}, {"back", "navigate", "nav.back", back, "help.trail", true}, {"forward", "navigate", "nav.forward", forward, "help.trail", true}, {"settings", "navigate", "settings.title", mod + "+,", "help.settings", true}, {"inventory", "navigate", "help.inventory", mod + "+Shift+H", "help.inventoryHint", false}, {"terminal", "navigate", "help.terminal", mod + "+Shift+T", "help.terminalHint", false}, {"number", "navigate", "help.number", mod + "+1…9", "help.numberHint", false}, {"find", "reading", "header.search", mod + "+F", "help.find", true}, {"findNext", "reading", "help.findNext", "Enter / Shift+Enter", "help.findNextHint", false}, {"result", "reading", "help.result", "↑ / ↓ / Enter", "help.resultHint", false}, {"answer", "editing", "help.answer", mod + "+Enter", "help.answerHint", false}, {"submit", "editing", "help.submit", mod + "+Enter", "help.submitHint", false}, {"newline", "editing", "help.newline", "Enter / Shift+Enter", "help.newlineHint", false}, {"escape", "editing", "help.escape", "Escape", "help.escapeHint", false}, {"guide", "editing", "help.title", "F1", "help.guideHint", false}}
 }
 func (a *App) shortcutHelpBlocked() bool {
-	return a.requestPanel != nil || a.titlePanel != nil || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery
+	return a.requestPanel != nil || a.titlePanel != nil || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery
 }
 func (a *App) openShortcutHelp() {
 	if a.shortcutHelpBlocked() {
@@ -75,7 +75,7 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 		return
 	}
 	switch id {
-	case "requests", "title", "palette", "drafts", "queues", "needs", "back", "forward", "settings", "find":
+	case "requests", "title", "search", "drafts", "queues", "needs", "back", "forward", "settings", "find":
 	default:
 		return
 	}
@@ -85,8 +85,8 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 		a.openRequests()
 	case "title":
 		a.openLocalTitle(a.selected.Get())
-	case "palette":
-		a.openPalette()
+	case "search":
+		a.focusSidebarSearch()
 	case "drafts":
 		a.openDrafts()
 	case "queues":

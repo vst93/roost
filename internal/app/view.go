@@ -110,6 +110,10 @@ func (a *App) View() {
 		// A theme or language switch changes the page's own colours and
 		// words, so the page is rebuilt and the window's theme is applied
 		// to the tree that replaces it.
+		a.wideLayout = k.Width >= narrowWidth
+		if k.Width > 0 {
+			a.sidebarWidth = clampSidebarWidth(a.sidebarWidthPeek(), float32(k.Width))
+		}
 		c.SetTheme(a.theme)
 		c.Root().Style(style.Background(a.pal.conversationCanvas()))
 		if a.screen.Peek() == ScreenSettings {
@@ -155,7 +159,6 @@ func (a *App) overlays() {
 	// a dialog that opens after the page was made still appears.
 	ui.Dynamic(func() {
 		a.rev.Get()
-		a.paletteView()
 		a.newChatView()
 		a.queueDetailView()
 		a.localTitleView()
@@ -236,11 +239,13 @@ func wide() bool {
 func (a *App) splitView() {
 	c := ui.Current()
 	bar := c.TitleBar().Peek()
+	w, _ := windowSize(c)
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		a.sidebar(bar)
 		ui.Column().Style(style.Grow(1), style.Height(style.Fill)).Children(func() {
 			a.conversationPane(bar)
 		})
+		a.sidebarResizeHandle(w)
 	})
 }
 func (a *App) narrowView() {
@@ -1160,9 +1165,11 @@ func (a *App) latestButton() {
 	})
 }
 func (a *App) sidebar(bar ui.TitleBar) {
+	c := ui.Current()
+	winW, _ := windowSize(c)
 	pane := ui.Column().Style(style.Height(style.Fill))
 	if wide() {
-		pane.Style(style.Width(a.sidebarWidth))
+		pane.Style(style.Width(func() float32 { return clampSidebarWidth(a.sidebarWidthValue(), winW) }))
 	} else {
 		pane.Style(style.Width(style.Fill))
 	}
@@ -1181,7 +1188,10 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		if !wide() {
 			a.localStorageBanner()
 		}
-		ui.DynamicOn(a.inventory.Get, func(inventoryKind) { a.sidebarControls() })
+		ui.DynamicOn(a.inventory.Get, func(kind inventoryKind) {
+			a.sidebarSearchField(kind)
+			a.sidebarControls()
+		})
 		a.sessionInventory()
 		a.sidebarFooter()
 		// Settings floats at the bottom-left over the list, so it stays
@@ -1578,6 +1588,16 @@ func toolGroupSummary(group []core.Event) (summary, names, label string) {
 type sidebarItem struct {
 	header     bool
 	roomHeader bool
+	// search result fields: search marks a flat result row, searchEvent and
+	// searchSnippet carry the transcript match, and searchChosen is the
+	// keyboard-highlighted row.
+	search        bool
+	searchEvent   string
+	searchSnippet string
+	searchChosen  bool
+	searchStatus  string
+	searchBusy    bool
+	searchRetry   bool
 	roomCount  int
 	room       core.Room
 	noMatches  bool
@@ -1593,8 +1613,24 @@ type sidebarItem struct {
 }
 
 func (a *App) sidebarItems() []sidebarItem {
+	query := strings.TrimSpace(a.sidebarNav.query)
+	var items []sidebarItem
+	if query != "" {
+		results := a.sidebarSearchResultItems()
+		if text, busy, retry := a.sidebarSearchStatus(); text != "" {
+			items = append(items, sidebarItem{searchStatus: text, searchBusy: busy, searchRetry: retry})
+		}
+		items = append(items, results...)
+		if len(results) == 0 && !a.sidebarSearch.searching {
+			items = append(items, sidebarItem{noMatches: true})
+		}
+		if rooms := a.roomItems(); len(rooms) > 0 {
+			items = append(rooms, items...)
+		}
+		return items
+	}
 	groups := a.filteredGroups()
-	items := a.inventoryItems(groups)
+	items = a.inventoryItems(groups)
 	status := a.sidebarFilterStatus()
 	if rooms := a.roomItems(); len(rooms) > 0 {
 		items = append(rooms, items...)
@@ -1693,6 +1729,14 @@ func historyToolOrder(kind core.SourceKind) int {
 }
 func sidebarItemKey(it sidebarItem) string {
 	switch {
+	case it.searchStatus != "":
+		return "search-status"
+	case it.search:
+		key := "search:" + string(it.row.Session.Source) + "/" + it.row.Session.ID
+		if it.searchEvent != "" {
+			key += ":" + it.searchEvent
+		}
+		return key
 	case it.notice:
 		return "filter-notice"
 	case it.roomHeader:
@@ -1712,6 +1756,20 @@ func sidebarItemKey(it sidebarItem) string {
 	return "row"
 }
 func (a *App) sidebarRow(it sidebarItem, index int) {
+	if it.searchStatus != "" {
+		ui.Row().Style(style.Padding(Space8, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			if it.searchBusy {
+				ui.Spinner()
+			}
+			ui.Text(it.searchStatus).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Grow(1), style.MaxLines(2))
+			if it.searchRetry {
+				a.button(S("action.retry")).Style(style.FontSize(11)).OnClick(func() {
+					a.runSidebarSearch(a.sidebarNav.query)
+				})
+			}
+		})
+		return
+	}
 	if it.notice {
 		ui.Row().Style(style.Padding(0, Space16, Space4, Space16)).Children(func() {
 			ui.Text(S("sidebar.currentFiltered")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
@@ -1748,7 +1806,11 @@ func (a *App) sidebarRow(it sidebarItem, index int) {
 		})
 		return
 	}
-	a.sessionRow(it.row)
+	if it.search {
+		a.searchResultRow(it)
+		return
+	}
+	a.sessionRow(it.row, sidebarItem{})
 }
 func sidebarSessionRows(items []sidebarItem) []view.Row {
 	out := make([]view.Row, 0, len(items))
@@ -1828,11 +1890,15 @@ func sidebarRowLabel(row view.Row, source string) string {
 	}
 	return label + " · " + string(row.Session.Source) + " / " + row.Session.ID
 }
-func (a *App) sessionRow(row view.Row) {
+func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 	s := row.Session
 	sel := a.hasSel.Peek() && a.selected.Peek() == s.Key()
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
-		e := ui.Column().Style(style.Padding(Space4, Space16), style.Gap(Space4), style.Height(RowHeight), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(sidebarRowLabel(row, a.sourceName(s.Source)))
+		attrs := []style.Attr{style.Padding(Space4, Space16), style.Gap(Space4), style.Height(RowHeight), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())}
+		if meta.searchChosen {
+			attrs = append(attrs, style.Background(a.pal.Selected))
+		}
+		e := ui.Column().Style(attrs...).Focusable().Role(ui.RoleButton).AccessSelected(sel || meta.searchChosen).Label(sidebarRowLabel(row, a.sourceName(s.Source)))
 		a.trackSidebarRow(s.Key(), e)
 		e.Group().Children(func() {
 			if a.inventory.Peek() == inventoryHerdr {
@@ -1857,6 +1923,11 @@ func (a *App) sessionRow(row view.Row) {
 						title.Style(style.FontWeight(style.Bold))
 					}
 					ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+						if meta.searchSnippet != "" {
+							ui.Text(oneLine(meta.searchSnippet, 120)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+							a.sessionSourceTag(s.Source)
+							return
+						}
 						a.sessionSourceTag(s.Source)
 						name := s.Agent
 						if a.inventory.Peek() == inventoryHistory {
@@ -1935,6 +2006,10 @@ func (a *App) sessionRow(row view.Row) {
 			}
 		}
 		e.OnClick(func() {
+			if meta.search {
+				a.openSidebarSearchItem(meta)
+				return
+			}
 			if a.reorder.suppressKey == s.Key() {
 				a.reorder.suppressKey = core.SessionKey{}
 				return
@@ -2210,10 +2285,6 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 				}
 				if !compactTools {
 					searchBtn := bareIconSquare("search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
-					if a.palette.focusReturn {
-						searchBtn.Focus()
-						a.palette.focusReturn = false
-					}
 					searchBtn.OnClick(func() {
 						if a.searching.Get() {
 							a.closeFind()
@@ -2269,11 +2340,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 					more := bareIconSquare("more", S("header.more"), a.actionSize())
 					more.PopoverMenuButton(func(m *ui.Menu) {
 						m.Item(S("header.search")).OnClick(func() {
-							if compactTools {
-								a.openFind()
-							} else {
-								a.openPalette()
-							}
+							a.openFind()
 						})
 						if caps.Has(core.CapNew) {
 							m.Item(S("header.new")).Disabled(!a.connected(a.selected.Get())).OnClick(func() {

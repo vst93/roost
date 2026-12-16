@@ -229,10 +229,17 @@ const (
 	// every button that floats on the toolbar or the composer.
 	RadiusPill float32 = 999
 
-	// SidebarWidth is the fixed desktop navigation column. It is deliberately
+	// SidebarWidth is the default desktop navigation column. It is deliberately
 	// wider than a compact utility rail: conversation titles need room to read
-	// without turning metadata into a second paragraph.
+	// without turning metadata into a second paragraph. The column can be
+	// dragged between SidebarMinWidth and SidebarMaxWidth while the reading
+	// pane keeps MainPaneMinWidth.
 	SidebarWidth float32 = 320
+	// SidebarMinWidth and SidebarMaxWidth bound the draggable navigation column.
+	SidebarMinWidth float32 = 260
+	SidebarMaxWidth float32 = 480
+	// MainPaneMinWidth is the room the conversation keeps when the sidebar grows.
+	MainPaneMinWidth float32 = 520
 	// ToolbarHeight is the window toolbar's height.
 	ToolbarHeight float32 = 46
 	// RowHeight fits the title and one line of metadata above the touch floor.

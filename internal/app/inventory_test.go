@@ -117,7 +117,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	click("herdr")
+	click("Herdr")
 	items := a.sidebarItems()
 	if a.inventory.Get() != inventoryHerdr || len(items) != 2 || items[0].row.Session.ID != "w1:p1" {
 		t.Fatalf("wrong pane order: %+v", items)
@@ -194,7 +194,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 		return w, nil
 	})
 	waitConnState(t, a, other.ID, client.StateConnected)
-	click("herdr")
+	click("Herdr")
 	if got := a.sidebarFilterStatus(); got.listed != 2 {
 		t.Fatalf("herdr mode mixed two connections: %+v", got)
 	}

@@ -221,7 +221,7 @@ func TestQueueEditExternalNavigationKeepsEditorAndNeverReplays(t *testing.T) {
 		a.HandleURL("roost://search?q=must-not-search")
 	}} {
 		action()
-		if a.queueDetail != d || d.edit != e || e.text.Get() != "UNSAVED QUEUE EDIT" || !e.navigationBlocked || a.selected.Get() != selected || !a.hasSel.Get() || a.screen.Get() != ScreenChat || a.client != cl || a.queues != queues || a.palette.open || a.palette.query.Get() != "" || a.discovery.seq != seq || a.composer.Get() != "UNSAVED CURRENT" || !reflect.DeepEqual(a.local.All(), before) || !reflect.DeepEqual(a.settings.Get(), cfg) {
+		if a.queueDetail != d || d.edit != e || e.text.Get() != "UNSAVED QUEUE EDIT" || !e.navigationBlocked || a.selected.Get() != selected || !a.hasSel.Get() || a.screen.Get() != ScreenChat || a.client != cl || a.queues != queues || a.focusSidebarSearchPending || a.sidebarNav.query != "" || a.discovery.seq != seq || a.composer.Get() != "UNSAVED CURRENT" || !reflect.DeepEqual(a.local.All(), before) || !reflect.DeepEqual(a.settings.Get(), cfg) {
 			t.Fatal("external navigation discarded editor or changed target/state")
 		}
 	}
@@ -238,7 +238,7 @@ func TestQueueEditExternalNavigationKeepsEditorAndNeverReplays(t *testing.T) {
 	}
 	a.saveQueueEdit(d, e)
 	tt.Frame()
-	if d.edit != nil || a.selected.Get() != selected || a.screen.Get() != ScreenChat || a.palette.open || a.local.Get(selected).Queue[1] != e.text.Get() {
+	if d.edit != nil || a.selected.Get() != selected || a.screen.Get() != ScreenChat || a.local.Get(selected).Queue[1] != e.text.Get() {
 		t.Fatal("navigation replayed after save")
 	}
 }

@@ -100,7 +100,7 @@ type App struct {
 	// update. The transport still receives every delta; only frame invalidation
 	// is capped to the display cadence.
 	// term occupies the detail pane while open.
-	// palette is the search panel over the window.
+	// sidebarSearch is the session-list search state.
 	// findWasOpen remembers that the find bar was on screen last frame, so the
 	// frame after it closes can give the focus back to the body. It belongs to
 	// this window: a second App in the same process must not inherit it.
@@ -411,6 +411,11 @@ type App struct {
 	platform                   string
 	swipe                      swipeState
 	sidebarWidth               float32
+	sidebarWidthSig            *ui.Signal[float32]
+	sidebarResizing            bool
+	sidebarResizeStartX        float32
+	sidebarResizeStartW        float32
+	wideLayout                 bool
 	sidebarNav                 sidebarState
 	reorder                    reorderState
 	reorderSig                 *ui.Signal[uint64]
@@ -468,7 +473,9 @@ type App struct {
 	terminalInputs             map[terminalIdentity]*terminalInputDraft
 	term                       *termPane
 	termOpen                   *ui.Signal[bool]
-	palette                    paletteState
+	sidebarSearch              sidebarSearchState
+	sidebarSearchFieldEl       *ui.TextInputElement
+	focusSidebarSearchPending  bool
 	findWasOpen                bool
 	bodyFocus                  *ui.Signal[bool]
 	bodyFocused                *ui.Signal[bool]
@@ -530,7 +537,13 @@ type formValues struct {
 
 func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &App{win: win, ctx: ctx, stop: cancel, settings: settings, local: local, client: client.New(), folded: map[string]bool{}, unreadLive: map[core.SessionKey]bool{}, askDrafts: map[string]string{}, query: ui.NewSignal(""), composer: ui.NewSignal(""), sidebarWidth: SidebarWidth}
+	width := SidebarWidth
+	if settings != nil {
+		if w := settings.Get().SidebarWidth; w > 0 {
+			width = min(SidebarMaxWidth, max(SidebarMinWidth, w))
+		}
+	}
+	a := &App{win: win, ctx: ctx, stop: cancel, settings: settings, local: local, client: client.New(), folded: map[string]bool{}, unreadLive: map[core.SessionKey]bool{}, askDrafts: map[string]string{}, query: ui.NewSignal(""), composer: ui.NewSignal(""), sidebarWidth: width}
 	a.initSignals()
 	a.restoreSidebarPreferences()
 	if win != nil {
@@ -1506,7 +1519,7 @@ func (a *App) connected(k core.SessionKey) bool {
 }
 func (a *App) send() {
 	text := a.composer.Get()
-	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel.Get() || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.palette.open || a.newChat.open || a.confirm.open || a.screen.Get() != ScreenChat {
+	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel.Get() || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.newChat.open || a.confirm.open || a.screen.Get() != ScreenChat {
 		return
 	}
 	k := a.selected.Get()
@@ -1903,15 +1916,6 @@ func (a *App) initSignals() {
 	if a.findOptions.scope == nil {
 		a.findOptions = newFindOptions()
 	}
-	if a.palette.query == nil {
-		a.palette.query = ui.NewSignal("")
-	}
-	if a.palette.source == nil {
-		a.palette.source = ui.NewSignal(core.SourceID(""))
-	}
-	if a.palette.metadataOnly == nil {
-		a.palette.metadataOnly = ui.NewSignal(false)
-	}
 	if a.newChat.text == nil {
 		a.newChat.text = ui.NewSignal("")
 	}
@@ -1935,6 +1939,12 @@ func (a *App) initSignals() {
 	}
 	if a.rev == nil {
 		a.rev = ui.NewSignal(uint64(0))
+	}
+	if a.sidebarWidth <= 0 {
+		a.sidebarWidth = SidebarWidth
+	}
+	if a.sidebarWidthSig == nil {
+		a.sidebarWidthSig = ui.NewSignal(a.sidebarWidth)
 	}
 	if a.reorderSig == nil {
 		a.reorderSig = ui.NewSignal(uint64(0))
@@ -1990,10 +2000,11 @@ func (a *App) initSignals() {
 // newSidebarState is a sidebar state with its signals made.
 func newSidebarState() sidebarState {
 	n := sidebarState{
-		source: ui.NewSignal(core.SourceID("")),
-		drafts: ui.NewSignal(false),
-		pinned: ui.NewSignal(false),
-		panel:  ui.NewSignal(false),
+		source:   ui.NewSignal(core.SourceID("")),
+		querySig: ui.NewSignal(""),
+		drafts:   ui.NewSignal(false),
+		pinned:   ui.NewSignal(false),
+		panel:    ui.NewSignal(false),
 	}
 	return n
 }

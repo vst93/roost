@@ -27,7 +27,6 @@ func (a *App) openLocalRecovery() {
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
-	a.closePalette()
 	a.closeNewChat()
 	a.queueDetail = nil
 	a.localRecovery = true

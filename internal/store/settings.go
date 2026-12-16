@@ -74,6 +74,8 @@ type Settings struct {
 	// (hermes, herdr, history). It is intentionally separate from local
 	// drafts and reading positions: these are view preferences, not session data.
 	Sidebar map[string]SidebarPreferences `json:"sidebar,omitempty"`
+	// SidebarWidth is the desktop sidebar width in DIPs. Zero uses the default.
+	SidebarWidth float32 `json:"sidebar_width,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
 	// ThinkingDisplay is how an agent's thinking rows show: empty/"" is

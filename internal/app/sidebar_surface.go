@@ -319,7 +319,15 @@ func (a *App) resetSidebarFilters() {
 	if kind != inventoryHerdr {
 		n.source.Set("")
 	}
+	a.cancelSidebarSearch()
+	a.sidebarSearch.hits = nil
+	a.sidebarSearch.err = nil
+	a.sidebarSearch.capped = false
+	a.sidebarSearch.choice = 0
 	n.query = ""
+	if n.querySig != nil && n.querySig.Peek() != "" {
+		n.querySig.Set("")
+	}
 	surface := sidebarSurfaceFor(kind, n)
 	defaults := surfaceDefaults(kind)
 	for _, facet := range surface.facets() {
@@ -341,12 +349,26 @@ func (a *App) resetSidebarFilters() {
 	a.saveSidebarPreferences(kind != inventoryHerdr)
 }
 
+func sidebarRowMatchesQuery(a *App, row view.Row, lower string) bool {
+	if lower == "" {
+		return true
+	}
+	s := row.Session
+	text := s.WorkspaceLabel + " " + s.TabLabel + " " + row.Title + " " + s.Title + " " +
+		s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source)
+	return strings.Contains(strings.ToLower(text), lower)
+}
+
 // filterSidebarGroups applies this inventory's conditions to its rows.
 func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
+	return a.filterSidebarGroupsQuery(groups, a.sidebarNav.query)
+}
+
+func (a *App) filterSidebarGroupsQuery(groups []view.Group, queryText string) []view.Group {
 	kind := a.inventory.Peek()
 	n := a.sidebarNav
 	settings := a.settings.Get()
-	query := strings.ToLower(strings.TrimSpace(n.query))
+	query := strings.ToLower(strings.TrimSpace(queryText))
 	surface := sidebarSurfaceFor(kind, &n)
 	defaults := surfaceDefaults(kind)
 	statusFacet := a.facetCurrent(kind, sidebarFacet{label: "sidebar.filterStatus"})
@@ -408,12 +430,8 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 					continue
 				}
 			}
-			if query != "" {
-				text := s.WorkspaceLabel + " " + s.TabLabel + " " + row.Title + " " + s.Title + " " +
-					s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source)
-				if !strings.Contains(strings.ToLower(text), query) {
-					continue
-				}
+			if !sidebarRowMatchesQuery(a, row, query) {
+				continue
 			}
 			kept = append(kept, row)
 		}

@@ -108,8 +108,6 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 		t.Fatal("missing historical target not explained")
 	}
 	for _, set := range []func(){func() {
-		a.palette.open = true
-	}, func() {
 		a.newChat.open = true
 	}, func() {
 		a.confirm.open = true
@@ -127,7 +125,6 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 		if a.shortcutPanel != nil {
 			t.Fatal("guide stacked over existing modal")
 		}
-		a.palette.open = false
 		a.newChat.open = false
 		a.confirm.open = false
 		a.localRecovery = false
@@ -149,11 +146,11 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 	}
 	a.closeQueues()
 	a.openShortcutHelp()
-	a.runShortcutAction(a.shortcutPanel, "palette")
-	if !a.palette.open || a.shortcutPanel != nil {
+	a.focusSidebarSearchPending = false
+	a.runShortcutAction(a.shortcutPanel, "search")
+	if !a.focusSidebarSearchPending || a.shortcutPanel != nil {
 		t.Fatal("search destination")
 	}
-	a.closePalette()
 }
 func TestShortcutHelpNavigationStillSavesDraft(t *testing.T) {
 	a := navigationTestApp(t)
@@ -211,7 +208,7 @@ func TestShortcutHelpF1EscapeAndNoFilterSubmit(t *testing.T) {
 	}
 	tt.Key(ui.Ctrl, ui.KeyK)
 	tt.Frame()
-	if a.palette.open {
+	if a.focusSidebarSearchPending {
 		t.Fatal("background shortcut leaked")
 	}
 	tt.Key(0, ui.KeyEscape)

@@ -43,8 +43,6 @@ func TestRequestRevealExactSnapshotAndFrameLifetime(t *testing.T) {
 		a.screen.Set(ScreenSettings)
 	}, func() {
 		a.requestPanel = &requestPanel{}
-	}, func() {
-		a.palette.open = true
 	}} {
 		block()
 		if a.shouldRevealRequest(ask) {
@@ -54,7 +52,6 @@ func TestRequestRevealExactSnapshotAndFrameLifetime(t *testing.T) {
 		a.hasSel.Set(true)
 		a.screen.Set(ScreenChat)
 		a.requestPanel = nil
-		a.palette.open = false
 	}
 	a.expireRequestReveal(&other)
 	if a.requestReveal != &ask {

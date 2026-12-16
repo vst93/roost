@@ -15,15 +15,15 @@ import (
 	"time"
 )
 
-func TestPaletteOpensWithShortcut(t *testing.T) {
+func TestSearchFocusesSidebarWithShortcut(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()
-	if !a.palette.open {
-		t.Fatalf("palette did not open")
+	if !tt.Focused(S("header.search")) {
+		t.Fatalf("sidebar search did not take the focus")
 	}
 }
 func TestKeyboardOpensSettings(t *testing.T) {
