@@ -160,6 +160,19 @@ const (
 // transport; it is too eager for a remote one.
 const listInterval = 15 * time.Second
 
+// localListInterval is the cadence for a live local source: a local socket or
+// loopback service answers a list cheaply, and its pane cwd, model and context
+// change without a push event. History stays on the slower interval because a
+// list walks every file on disk.
+const localListInterval = 5 * time.Second
+
+func listIntervalFor(src core.Source) time.Duration {
+	if src.Remote || src.ViaHub != "" || src.Transport != "" || src.Kind.ReadOnly() {
+		return listInterval
+	}
+	return localListInterval
+}
+
 // roomRefreshDelay is how long a group-chat change waits for company before the
 // list is re-read. It is longer than a display frame because the read is several
 // round trips, and shorter than the interval a person would notice.
@@ -312,7 +325,7 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 			})
 		}()
 	}
-	t := time.NewTicker(listInterval)
+	t := time.NewTicker(listIntervalFor(conn.Source))
 	defer t.Stop()
 	for {
 		select {

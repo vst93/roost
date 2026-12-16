@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
 	"math"
 	"runtime"
 	"strings"
+	"time"
 )
 
 func composerSubmit(key ui.Key, mods ui.Modifiers) bool {
@@ -48,6 +50,20 @@ type composerHistoryKey struct {
 type composerDraftKey struct {
 	dirty bool
 	err   bool
+}
+
+// placePollInterval is how often the open session's local place (its branch)
+// is re-read while the window is showing. Reading one small HEAD file is cheap;
+// it is not a source refresh and touches no connection.
+const placePollInterval = 2 * time.Second
+
+// composerResponseMeta is the response metadata the footer needs, derived from
+// the transcript and preview so a place tick does not rescan the transcript.
+type composerResponseMeta struct {
+	model, provider        string
+	effortLevel, effortRaw string
+	hasTokens              bool
+	tokensIn, tokensOut    int
 }
 
 type composerContextKey struct {
@@ -421,12 +437,57 @@ func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 }
 func (a *App) composerContext(size float32) {
 	open := ui.NewSignal(false)
+	// The response metadata is a memo over the transcript and preview: the
+	// place poll below wakes the footer without rescanning a long transcript.
+	meta := ui.NewMemo(func() composerResponseMeta {
+		model, provider, tokens, effort := latestResponseMetadata(a.transcript.Get(), a.preview.Get())
+		m := composerResponseMeta{model: model, provider: provider, effortLevel: effort.Level, effortRaw: effort.Raw}
+		if tokens != nil {
+			m.hasTokens, m.tokensIn, m.tokensOut = true, tokens.In, tokens.Out
+		}
+		return m
+	})
+	place := ui.NewSignal(uint64(0))
+	// A branch switched in a terminal changes no session notice, so the open
+	// session's local place is re-read on a quiet tick while the window shows.
+	ui.Watch(func() bool { return ui.Current().WindowHidden().Get() }, func(hidden, _ bool) {
+		if hidden {
+			return
+		}
+		c := ui.Current()
+		var cancel func()
+		stopped := false
+		var schedule func()
+		schedule = func() {
+			cancel = c.After(placePollInterval, func() {
+				if stopped {
+					return
+				}
+				if a.hasSel.Peek() && !a.terminalOnly() {
+					place.Set(place.Peek() + 1)
+				}
+				schedule()
+			})
+		}
+		schedule()
+		ui.OnCleanup(func() {
+			stopped = true
+			if cancel != nil {
+				cancel()
+			}
+		})
+	})
+	ui.Watch(func() bool { return ui.Current().WindowActive().Get() }, func(active, was bool) {
+		if active && !was {
+			place.Set(place.Peek() + 1)
+		}
+	})
 	ui.DynamicOn(func() composerContextKey {
 		a.rev.Get()
-		a.transcript.Get()
-		a.preview.Get()
+		place.Get()
+		m := meta.Get()
 		s, has := a.session()
-		model, provider, tokens, historyEffort := latestResponseMetadata(a.transcript.Get(), a.preview.Get())
+		model, provider := m.model, m.provider
 		effort := core.Reasoning{Level: s.ThinkingEffort, Raw: s.ThinkingRaw}
 		modelLive := false
 		if has && s.Model != "" {
@@ -434,18 +495,31 @@ func (a *App) composerContext(size float32) {
 			modelLive = true
 		}
 		if effort.Raw == "" && effort.Level == "" {
-			effort = historyEffort
+			effort = core.Reasoning{Level: m.effortLevel, Raw: m.effortRaw}
+		}
+		branch := s.GitBranch
+		if has && s.Cwd != "" {
+			src := a.sourceOf(s.Source)
+			// A herdr pane's branch comes from this machine's repository, so
+			// re-reading HEAD keeps it current between list refreshes. Other
+			// runtimes may report their own branch; only fill one they left
+			// empty.
+			if isLocalSource(src) && (branch == "" || src.Kind == core.KindHerdrTUI) {
+				if b, ok := herdrtui.LocalBranch(s.Cwd); ok {
+					branch = b
+				}
+			}
 		}
 		key := composerContextKey{
-			hasSession: has, agent: s.Agent, cwd: s.Cwd, branch: s.GitBranch,
+			hasSession: has, agent: s.Agent, cwd: s.Cwd, branch: branch,
 			model: model, provider: providerLabel(provider), modelLive: modelLive,
 			effortLevel: effort.Level, effortRaw: effort.Raw,
 		}
 		if has && s.ContextUsage != nil && s.ContextUsage.Used >= 0 && s.ContextUsage.Size > 0 {
 			key.hasContext, key.used, key.size = true, s.ContextUsage.Used, s.ContextUsage.Size
 		}
-		if tokens != nil {
-			key.hasTokens, key.tokensIn, key.tokensOut = true, tokens.In, tokens.Out
+		if m.hasTokens {
+			key.hasTokens, key.tokensIn, key.tokensOut = true, m.tokensIn, m.tokensOut
 		}
 		return key
 	}, func(k composerContextKey) {
