@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
 	"math"
 	"runtime"
@@ -27,19 +28,98 @@ func composerEditorMaxHeight(height float32) float32 {
 func (a *App) composerRingShown(editor *ui.TextAreaElement) bool {
 	return editor.FocusVisible()
 }
+
+type composerPendingKey struct {
+	queue string
+	asks  string
+}
+
+type composerAccessKey struct {
+	online   bool
+	send     bool
+	retrying bool
+}
+
+type composerHistoryKey struct {
+	history string
+	show    bool
+}
+
+type composerDraftKey struct {
+	dirty bool
+	err   bool
+}
+
+type composerContextKey struct {
+	hasSession  bool
+	agent       string
+	cwd         string
+	branch      string
+	model       string
+	provider    string
+	modelLive   bool
+	effortLevel string
+	effortRaw   string
+	hasTokens   bool
+	tokensIn    int
+	tokensOut   int
+	hasContext  bool
+	used        int64
+	size        int64
+}
+
+func pendingQueueKey(st store.SessionLocal) string {
+	if len(st.Queue) == 0 && st.FailErr == "" && !st.QueuePaused && !st.QueueSending {
+		return ""
+	}
+	return fmt.Sprintf("%q|%t|%t|%q", st.Queue, st.QueuePaused, st.QueueSending, st.FailErr)
+}
+
+func pendingAskKey(asks []core.Ask) string {
+	if len(asks) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, ask := range asks {
+		fmt.Fprintf(&b, "%s|%s|%s|%d|%t;", ask.ID, ask.Kind, ask.Title, len(ask.Options), ask.CanDismiss)
+	}
+	return b.String()
+}
+
+func queuedSignature(q []queuedMessage) string {
+	if len(q) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, msg := range q {
+		fmt.Fprintf(&b, "%d|%s;", msg.at.UnixNano(), msg.text)
+	}
+	return b.String()
+}
+
+func promptHistorySignature(history []string) string {
+	if len(history) == 0 {
+		return ""
+	}
+	return strings.Join(history, "\x00")
+}
+
 func (a *App) composerView() {
 	c := ui.Current()
 	k := a.selected.Peek()
 	if _, isRoom := core.RoomIDOf(k); isRoom {
 		return
 	}
-	online, caps := a.connected(k), a.capsOf(k)
-	st := a.local.Get(k)
-	asks := a.asksOf(k)
 	_, h := windowSize(c)
 	ui.Column().Key("composer-area").Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space12, 0), style.Gap(Space8)).Children(func() {
-		a.requestJumpView(asks)
-		if len(st.Queue) > 0 || len(asks) > 0 {
+		a.requestJumpView(a.asksOf(k))
+		ui.DynamicOn(func() composerPendingKey {
+			a.rev.Get()
+			return composerPendingKey{queue: pendingQueueKey(a.local.Get(k)), asks: pendingAskKey(a.asksOf(k))}
+		}, func(pk composerPendingKey) {
+			if pk.queue == "" && pk.asks == "" {
+				return
+			}
 			ui.ScrollView().Key("composer-pending").Style(style.MaxHeight(min(float32(240), h*.24)), style.Width(style.Fill)).Children(func() {
 				ui.Column().Style(style.Gap(Space8), style.Width(style.Fill)).Children(func() {
 					a.queueStrip()
@@ -160,86 +240,134 @@ func (a *App) composerView() {
 					// message…" in all three is an editor that has not looked at what it is editing.
 					// agentDisplayName is an agent's name as a sentence says it: "pi" and "codex" keep
 					// their own spelling, which is how the vendors write them.
-					asks {
+					a.asksOf(k) {
 						a.askCard(ask)
 					}
 				})
 			})
-		}
-		if session, ok := a.session(); ok && session.Status == core.StatusBlocked && len(asks) == 0 && caps.Has(core.CapTerminal) {
+		})
+		ui.Show(func() bool {
+			a.rev.Get()
+			s, ok := a.session()
+			return ok && s.Status == core.StatusBlocked && len(a.asksOf(k)) == 0 && a.capsOf(k).Has(core.CapTerminal)
+		}, func() {
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 				ui.Text(S("terminal.pendingInPane")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1))
 				a.button(S("tab.terminal")).OnClick(func() {
 					a.openTerminal()
 				})
 			})
-		}
-		if !online {
-			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-				ui.Text(S("composer.offlineDraft")).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.Grow(1))
-				if conn, ok := a.client.Conn(k.Source); ok && conn.Adapter != nil {
-					a.button(S("source.retry")).Disabled(a.sourceRetrying[k.Source]).OnClick(func() {
-						a.retrySource(k.Source)
-					})
-				}
-				a.button(S("header.settings")).OnClick(func() {
-					a.openSourceSettings(k.Source)
-				})
-			})
-		} else if !caps.Has(core.CapSend) {
-			if reader := a.historyReader(k); reader != nil {
-				a.historyResumeView(reader, k)
-			} else {
-				ui.Text(S("composer.readonly")).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
-				ui.Text(S("composer.readonlyHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+		})
+		ui.DynamicOn(func() composerAccessKey {
+			a.rev.Get()
+			on, cp := a.connected(k), a.capsOf(k)
+			return composerAccessKey{
+				online: on, send: cp.Has(core.CapSend),
+				retrying: a.sourceRetrying[k.Source],
 			}
-			if a.composer.Peek() == "" {
+		}, func(access composerAccessKey) {
+			if !access.online {
+				ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+					ui.Text(S("composer.offlineDraft")).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.Grow(1))
+					if conn, ok := a.client.Conn(k.Source); ok && conn.Adapter != nil {
+						a.button(S("source.retry")).Disabled(access.retrying).OnClick(func() {
+							a.retrySource(k.Source)
+						})
+					}
+					a.button(S("header.settings")).OnClick(func() {
+						a.openSourceSettings(k.Source)
+					})
+				})
+			} else if !access.send {
+				if reader := a.historyReader(k); reader != nil {
+					a.historyResumeView(reader, k)
+				} else {
+					ui.Text(S("composer.readonly")).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
+					ui.Text(S("composer.readonlyHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+				}
+			}
+		})
+		ui.DynamicOn(func() composerDraftKey {
+			a.rev.Get()
+			a.composer.Get()
+			st := a.local.Get(k)
+			return composerDraftKey{dirty: a.local.Err() != nil || st.Draft != a.composer.Get(), err: a.local.Err() != nil}
+		}, func(dk composerDraftKey) {
+			if !dk.dirty {
 				return
 			}
-		}
-		ui.Show(func() bool { return a.local.Err() != nil || st.Draft != a.composer.Get() }, func() {
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Padding(0, Space12, 0, Space12)).Children(func() {
 				ui.Text(S("composer.unsaved")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Blocked), style.Grow(1))
-				if a.local.Err() == nil {
+				if !dk.err {
 					a.button(S("composer.retrySave")).Style(style.FontSize(FontLabel)).OnClick(func() {
 						a.saveDraft()
 					})
 				}
 			})
 		})
-		if st.DraftUnconfirmed && st.Draft == a.composer.Peek() && !a.draining[k] {
+		ui.Show(func() bool {
+			a.rev.Get()
+			a.composer.Get()
+			st := a.local.Get(k)
+			return st.DraftUnconfirmed && st.Draft == a.composer.Get() && !a.draining[k]
+		}, func() {
 			ui.Text(S("composer.sendUnconfirmed")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Blocked))
-		}
-		a.composerQueue(k)
-		ui.Column().Key("composer-glass").Style(style.Padding(Space4, Space8, Space8, Space8), style.Gap(Space4), style.Radius(RadiusPanel), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: Space16, Spread: 0, Color: a.pal.Shadow.Alpha(.18)})).Material(a.pal.composerGlass()).Children(func() {
-			a.composerEditor(k, composerEditorMaxHeight(h))
-			label, hint := S("composer.send"), a.promptBlocked(k)
-			busy := a.draining[k] || a.runningCommands[k]
-			if busy {
-				label, hint = S("composer.sending"), ""
-			}
-			if hint != "" {
-				hint = S(hint)
-			}
-			stopping := a.stopInFlight(k)
-			writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
-			size := max(Space32, a.tapMin())
-			ui.Row().Key("composer-footer").Style(style.Padding(0, 0, 0, Space8), style.Gap(Space8), style.MinHeight(size), style.Align(style.Center)).Children(func() {
-				a.composerContext(size)
-				if writable && caps.Has(core.CapInterrupt) && (a.turnRunning() || stopping || a.preview.Peek() != nil && a.preview.Peek().Streaming) {
-					a.composerStopButton(size, stopping)
-				}
-				if writable {
-					a.composerHistoryButton(k, size)
-				}
-				if caps.Has(core.CapSend) || !online && !a.sourceOf(k.Source).Kind.ReadOnly() {
-					a.composerSubmitButton(size, label, hint, func() bool {
-						a.composer.Get()
+		})
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			return queuedSignature(a.queuedOf(k))
+		}, func(string) {
+			a.composerQueue(k)
+		})
+		ui.Show(func() bool {
+			a.rev.Get()
+			a.composer.Get()
+			on, cp := a.connected(k), a.capsOf(k)
+			return !(on && !cp.Has(core.CapSend) && a.composer.Get() == "")
+		}, func() {
+			ui.Column().Key("composer-glass").Style(style.Padding(Space4, Space8, Space8, Space8), style.Gap(Space4), style.Radius(RadiusPanel), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: Space16, Spread: 0, Color: a.pal.Shadow.Alpha(.18)})).Material(a.pal.composerGlass()).Children(func() {
+				a.composerEditor(k, composerEditorMaxHeight(h))
+				size := max(Space32, a.tapMin())
+				ui.Row().Key("composer-footer").Style(style.Padding(0, 0, 0, Space8), style.Gap(Space8), style.MinHeight(size), style.Align(style.Center)).Children(func() {
+					a.composerContext(size)
+					ui.Show(func() bool {
+						a.rev.Get()
+						a.preview.Get()
+						if !(a.connected(k) && a.capsOf(k).Has(core.CapSend|core.CapInterrupt) && a.local.Err() == nil) {
+							return false
+						}
+						s, ok := a.session()
+						streaming := a.preview.Get() != nil && a.preview.Get().Streaming
+						return ok && s.Status == core.StatusWorking || a.stopInFlight(k) || streaming
+					}, func() {
+						ui.DynamicOn(func() bool {
+							a.rev.Get()
+							return a.stopInFlight(k)
+						}, func(stopping bool) {
+							a.composerStopButton(size, stopping)
+						})
+					})
+					ui.DynamicOn(func() composerHistoryKey {
+						a.rev.Get()
+						a.transcript.Get()
 						on, cp := a.connected(k), a.capsOf(k)
-						w := on && cp.Has(core.CapSend) && a.local.Err() == nil
-						return w && strings.TrimSpace(a.composer.Get()) != "" && !busy && hint == ""
-					}, busy)
-				}
+						return composerHistoryKey{
+							history: promptHistorySignature(a.promptHistory(k)),
+							show:    on && cp.Has(core.CapSend) && a.local.Err() == nil,
+						}
+					}, func(hk composerHistoryKey) {
+						if hk.show {
+							a.composerHistoryButton(k, size)
+						}
+					})
+					ui.Show(func() bool {
+						a.rev.Get()
+						on, cp := a.connected(k), a.capsOf(k)
+						return cp.Has(core.CapSend) || !on && !a.sourceOf(k.Source).Kind.ReadOnly()
+					}, func() {
+						a.composerSubmitButton(k, size)
+					})
+				})
 			})
 		})
 	})
@@ -247,7 +375,10 @@ func (a *App) composerView() {
 
 func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 	in := a.textArea(a.composer)
-	in.Lines(1, 100).Placeholder(a.composerPlaceholder(k)).ReturnKey(ui.ReturnDefault)
+	in.Lines(1, 100).Placeholder(func() string {
+		a.rev.Get()
+		return a.composerPlaceholder(k)
+	}).ReturnKey(ui.ReturnDefault)
 	in.Element = in.Element.Style(style.Width(style.Fill), style.MinHeight(TouchTarget), style.MaxHeight(maxHeight), style.Padding(Space8), style.FixedLineHeight(21), style.FontSize(FontInput), style.Radius(RadiusControl), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
 	in.Label(S("composer.label")).Description(composerKeys())
 	in.OnChange(a.saveDraft)
@@ -289,37 +420,57 @@ func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 	})
 }
 func (a *App) composerContext(size float32) {
-	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-		s, hasSession := a.session()
-		if hasSession && s.Agent != "" {
-			if _, known := agentIcon(s.Agent); known {
-				ui.Row().Style(style.NoShrink(true)).Label(s.Agent).Tooltip(s.Agent).Children(func() {
-					agentMark(s.Agent, 13)
-				})
-			}
-		}
-		if hasSession {
-			a.composerPlace(s)
-		}
-		ui.Spacer()
-		if !hasSession {
-			return
-		}
-		model, provider, tokens, historyEffort := latestResponseMetadata(a.transcript.Peek(), a.preview.Peek())
-		if s.Model != "" {
-			model, provider = s.Model, s.Provider
-		}
+	open := ui.NewSignal(false)
+	ui.DynamicOn(func() composerContextKey {
+		a.rev.Get()
+		a.transcript.Get()
+		a.preview.Get()
+		s, has := a.session()
+		model, provider, tokens, historyEffort := latestResponseMetadata(a.transcript.Get(), a.preview.Get())
 		effort := core.Reasoning{Level: s.ThinkingEffort, Raw: s.ThinkingRaw}
+		modelLive := false
+		if has && s.Model != "" {
+			model, provider = s.Model, s.Provider
+			modelLive = true
+		}
 		if effort.Raw == "" && effort.Level == "" {
 			effort = historyEffort
 		}
-		provider = providerLabel(provider)
-		a.composerRoute(size, s, model, provider, tokens, effort)
+		key := composerContextKey{
+			hasSession: has, agent: s.Agent, cwd: s.Cwd, branch: s.GitBranch,
+			model: model, provider: providerLabel(provider), modelLive: modelLive,
+			effortLevel: effort.Level, effortRaw: effort.Raw,
+		}
+		if has && s.ContextUsage != nil && s.ContextUsage.Used >= 0 && s.ContextUsage.Size > 0 {
+			key.hasContext, key.used, key.size = true, s.ContextUsage.Used, s.ContextUsage.Size
+		}
+		if tokens != nil {
+			key.hasTokens, key.tokensIn, key.tokensOut = true, tokens.In, tokens.Out
+		}
+		return key
+	}, func(k composerContextKey) {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			if k.hasSession && k.agent != "" {
+				if _, known := agentIcon(k.agent); known {
+					ui.Row().Style(style.NoShrink(true)).Label(k.agent).Tooltip(k.agent).Children(func() {
+						agentMark(k.agent, 13)
+					})
+				}
+			}
+			if k.hasSession {
+				a.composerPlace(k)
+			}
+			ui.Spacer()
+			if !k.hasSession {
+				return
+			}
+			a.composerRoute(size, k, open)
+		})
 	})
 }
-func (a *App) composerPlace(s core.Session) {
+func (a *App) composerPlace(k composerContextKey) {
 	c := ui.Current()
-	dir := s.Cwd
+	dir := k.cwd
 	if dir == "" {
 		return
 	}
@@ -332,10 +483,10 @@ func (a *App) composerPlace(s core.Session) {
 		ui.Icon(icon("folder")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3.Alpha(.8)), style.NoShrink(true))
 		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)).Tooltip(dir).Selectable()
 	})
-	if s.GitBranch != "" {
+	if k.branch != "" {
 		ui.Row().Style(style.Shrink(1), style.MinWidth(0), style.Gap(Space4), style.Align(style.Center)).Children(func() {
 			ui.Icon(icon("branch")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3.Alpha(.8)), style.NoShrink(true))
-			ui.Text(s.GitBranch).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)).Tooltip(S("composer.branch") + ": " + s.GitBranch)
+			ui.Text(k.branch).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)).Tooltip(S("composer.branch") + ": " + k.branch)
 		})
 	}
 }
@@ -391,27 +542,77 @@ func (a *App) composerStopButton(size float32, stopping bool) {
 		a.stopTurn()
 	})
 }
-func (a *App) composerSubmitButton(size float32, label, hint string, enabled func() bool, busy bool) {
+func (a *App) composerSubmitButton(k core.SessionKey, size float32) {
 	c := ui.Current()
-	tooltip := label + "\n" + composerKeys()
-	if hint != "" {
-		tooltip += "\n" + hint
+	busy := func() bool {
+		a.rev.Get()
+		return a.draining[k] || a.runningCommands[k]
 	}
-	on := enabled()
-	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Description(hint).Tooltip(tooltip).Disabled(func() bool { return !enabled() }).FocusRing(true)
-	ink := a.pal.OnAccent
-	if on {
-		button = withGlassMaterial(button, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
-	} else {
-		button.Style(style.Background(a.pal.Text.Alpha(.08)))
-		ink = a.pal.Text2
-	}
-	button.Style(style.Width(size)).Children(func() {
-		if busy && !ui.Untrack(c.Preferences).ReduceMotion {
-			ui.Spinner().Style(style.Width(Space16), style.Height(Space16))
-		} else {
-			ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink))
+	label := func() string {
+		if busy() {
+			return S("composer.sending")
 		}
+		return S("composer.send")
+	}
+	hint := func() string {
+		if busy() {
+			return ""
+		}
+		if h := a.promptBlocked(k); h != "" {
+			return S(h)
+		}
+		return ""
+	}
+	enabled := func() bool {
+		a.rev.Get()
+		a.composer.Get()
+		on, cp := a.connected(k), a.capsOf(k)
+		w := on && cp.Has(core.CapSend) && a.local.Err() == nil
+		return w && strings.TrimSpace(a.composer.Get()) != "" && !busy() && hint() == ""
+	}
+	tooltip := func() string {
+		t := label() + "\n" + composerKeys()
+		if h := hint(); h != "" {
+			t += "\n" + h
+		}
+		return t
+	}
+	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Description(hint).Tooltip(tooltip).Disabled(func() bool { return !enabled() }).FocusRing(true)
+	hovered, pressed := ui.NewSignal(false), ui.NewSignal(false)
+	button.OnHover(hovered.Set)
+	button.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			pressed.Set(true)
+		case ui.PointerRelease, ui.PointerCancel:
+			pressed.Set(false)
+		}
+	})
+	button.MaterialFunc(func() ui.Material {
+		if !enabled() {
+			return chromeGlass{tint: a.pal.Text.Alpha(.08)}
+		}
+		if pressed.Get() {
+			return a.pal.primaryGlassPressed()
+		}
+		if hovered.Get() {
+			return a.pal.primaryGlassHover()
+		}
+		return a.pal.primaryGlass()
+	})
+	button.Style(style.Width(size)).Children(func() {
+		ui.DynamicOn(busy, func(on bool) {
+			if on && !ui.Untrack(c.Preferences).ReduceMotion {
+				ui.Spinner().Style(style.Width(Space16), style.Height(Space16))
+				return
+			}
+			ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(func() style.Color {
+				if enabled() {
+					return a.pal.OnAccent
+				}
+				return a.pal.Text2
+			}))
+		})
 	})
 	button.OnClick(func() {
 		a.send()
@@ -442,21 +643,21 @@ func composerSubmitHint() string {
 	}
 	return mod + "+Enter"
 }
-func (a *App) composerRoute(size float32, s core.Session, model, provider string, tokens *core.Tokens, effort core.Reasoning) {
+func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[bool]) {
 	c := ui.Current()
-	depth := effortLabel(effort.Level)
+	depth := effortLabel(k.effortLevel)
 	if depth == "" {
-		depth = effort.Raw
+		depth = k.effortRaw
 	}
-	u := s.ContextUsage
-	known := u != nil && u.Used >= 0 && u.Size > 0
+	known := k.hasContext
 	fraction := float64(0)
 	percent := ""
 	if known {
-		fraction = float64(u.Used) / float64(u.Size)
+		fraction = float64(k.used) / float64(k.size)
 		percent = fmt.Sprintf("%g%%", math.Round(fraction*100))
 	}
 	w, _ := windowSize(c)
+	model, provider := k.model, k.provider
 	label := model
 	if depth != "" && label != "" {
 		label += " · " + depth
@@ -475,12 +676,11 @@ func (a *App) composerRoute(size float32, s core.Session, model, provider string
 	}
 	detail := providerLabelJoin(provider, label)
 	if known {
-		detail += "\n" + fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(u.Used)), view.Tokens(int(u.Size)))
+		detail += "\n" + fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(k.used)), view.Tokens(int(k.size)))
 	} else {
 		detail += "\n" + S("composer.contextUnavailable")
 	}
 	trigger := ui.ButtonBase().Style(style.Height(size), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(S("composer.route") + ": " + summary).Tooltip(detail)
-	open := ui.NewSignal(false)
 	trigger.OnClick(func() {
 		open.Set(!open.Peek())
 	})
@@ -510,23 +710,23 @@ func (a *App) composerRoute(size float32, s core.Session, model, provider string
 			})
 		}
 		modelKey := "composer.model"
-		if s.Model == "" {
+		if !k.modelLive {
 			modelKey = "composer.lastModel"
 		}
 		field(S(modelKey), model)
 		field(S("composer.provider"), provider)
-		field(S("composer.effort"), effortValue(effort.Level, effort.Raw))
+		field(S("composer.effort"), effortValue(k.effortLevel, k.effortRaw))
 		if known {
-			field(fmt.Sprintf(S("composer.contextPercent"), math.Round(fraction*100)), fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(u.Used)), view.Tokens(int(u.Size))))
+			field(fmt.Sprintf(S("composer.contextPercent"), math.Round(fraction*100)), fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(k.used)), view.Tokens(int(k.size))))
 		} else {
 			field(S("composer.contextWindow"), S("composer.contextUnavailable"))
 		}
-		if tokens != nil {
-			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(tokens.In), view.Tokens(tokens.Out)))
+		if k.hasTokens {
+			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(k.tokensIn), view.Tokens(k.tokensOut)))
 		}
-		field(S("composer.cwd"), s.Cwd)
-		if s.GitBranch != "" {
-			field(S("composer.branch"), s.GitBranch)
+		field(S("composer.cwd"), k.cwd)
+		if k.branch != "" {
+			field(S("composer.branch"), k.branch)
 		}
 	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: Space8})
 	ui.Watch(func() bool {

@@ -141,9 +141,9 @@ func Dark() Palette {
 		Blocked: s.Hex("#ffa39b"),
 		Done:    s.Hex("#4be07a"),
 		Unknown: s.Hex("#9a9aa3"), // dot only: 3.2:1 on the same glass
-		// A diode's own light: amber for working, a red that is unmistakably
-		// not amber for waiting on a person.
-		WorkingLED: s.Hex("#ffc247"),
+		// A diode's own light: green for working, red for waiting on a
+		// person, so the two states are unmistakable beside each other.
+		WorkingLED: s.Hex("#3ddc84"),
 		BlockedLED: s.Hex("#ff5d4d"),
 
 		// A user message is the one thing in the transcript that is *yours*,
@@ -193,8 +193,8 @@ func Light() Palette {
 		Done:    s.Hex("#1a522d"),
 		Unknown: s.Hex("#565660"),
 		// Saturated enough to glow on a white window, and still distinct:
-		// amber-orange for working, red for waiting on a person.
-		WorkingLED: s.Hex("#e58a00"),
+		// green for working, red for waiting on a person.
+		WorkingLED: s.Hex("#12a150"),
 		BlockedLED: s.Hex("#dc2f26"),
 
 		// The light palette's bubble is the same decision in the other
