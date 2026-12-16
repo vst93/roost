@@ -16,9 +16,28 @@ type quickSettingsState struct {
 }
 
 func (a *App) sidebarSettings() {
-	trigger := a.glassIconSquare("gear", S("header.settings"), a.actionSize())
-	trigger.OnClick(func() {
-		a.openSettings()
+	// The gear floats over the sidebar list on its own pane of liquid glass.
+	// The glass sits under the button rather than in its material so the
+	// pointer wash still reads as a control lighting up on that pane.
+	surface := ui.Box().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill)).Material(a.pal.glassSurface(.62, .58))
+	surface = a.pal.Elevation(surface)
+	var trigger ui.Element
+	surface.Children(func() {
+		trigger = ui.ButtonBase().Style(
+			style.Width(a.actionSize()),
+			style.Height(a.actionSize()),
+			style.Radius(RadiusPill),
+			style.Hover(style.Background(a.pal.hoverWash())),
+			style.Pressed(style.Background(a.pal.pressWash())),
+			ui.Animate(colourTransition()),
+		).Label(S("header.settings")).Tooltip(S("header.settings"))
+		trigger.FocusRing(true)
+		trigger.Children(func() {
+			ui.Icon(icon("gear")).Style(style.Width(Space16), style.Height(Space16))
+		})
+		trigger.OnClick(func() {
+			a.openSettings()
+		})
 	})
 
 	if a.phone() {

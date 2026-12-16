@@ -100,7 +100,7 @@ func TestTerminalCoalescesHiddenHistoryReads(t *testing.T) {
 	}
 }
 
-func TestInventoryHeadingTracksModeWithoutOpeningSession(t *testing.T) {
+func TestInventorySwitchTracksModeWithoutOpeningSession(t *testing.T) {
 	a := newTest(t)
 	defer a.client.Close()
 	waitSessions(t, a)
@@ -109,8 +109,9 @@ func TestInventoryHeadingTracksModeWithoutOpeningSession(t *testing.T) {
 	for _, mode := range []inventoryKind{inventoryHerdr, inventoryHistory, inventoryHermes} {
 		a.setInventory(mode)
 		tt.Frame()
-		if !tt.HasText(a.inventoryTitle()) || mode != inventoryHermes && tt.HasText(S("sidebar.sessionsTitle")) {
-			t.Fatalf("stale heading for mode %d: %v", mode, tt.Texts())
+		radio, ok := tt.AccessByRole(ui.RoleRadio, inventoryLabel(mode))
+		if !ok || !radio.Checked {
+			t.Fatalf("inventory switch did not follow mode %d: %v", mode, tt.Texts())
 		}
 	}
 }

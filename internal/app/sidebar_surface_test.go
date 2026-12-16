@@ -190,32 +190,15 @@ func TestFilteredStateIsScopedToTheInventory(t *testing.T) {
 // the total when nothing is narrowed, "shown/total" when something is.
 func TestSidebarHeadingAndCountAgree(t *testing.T) {
 	a := focusTestApp(t)
-	for _, tc := range []struct {
-		kind  inventoryKind
-		title string
-	}{
-		{inventoryHermes, S("sidebar.sessionsTitle")},
-		{inventoryHerdr, S("sidebar.panes")},
-		{inventoryHistory, S("sidebar.history")},
-	} {
-		a.inventory.Set(tc.kind)
-		if got := a.inventoryTitle(); got != tc.title {
-			t.Errorf("inventory %v title = %q, want %q", tc.kind, got, tc.title)
-		}
-	}
 	a.inventory.Set(inventoryHermes)
 	a.sidebarNav = sidebarState{}
 	status := a.sidebarFilterStatus()
 	tt := ui.NewTester(a.sidebarControls, 320, 240)
 	tt.Frame()
-	if !tt.HasText(S("sidebar.sessionsTitle")) {
-		t.Errorf("the heading is missing: %v", tt.Texts())
-	}
-	// Nothing narrowed: the heading carries no number at all. The group counts
-	// below already add up to the same total, and printing it twice is what made
-	// the old line read as a notification.
+	// Nothing narrowed: no number is drawn, and the fixed inventory title is
+	// gone so the controls have room when the sidebar shrinks.
 	if tt.HasText(intString(status.listed)) {
-		t.Errorf("the heading counts with nothing narrowed: %v", tt.Texts())
+		t.Errorf("the controls count with nothing narrowed: %v", tt.Texts())
 	}
 	a.sidebarNav.query = "recent"
 	a.refresh()
@@ -223,7 +206,7 @@ func TestSidebarHeadingAndCountAgree(t *testing.T) {
 	status = a.sidebarFilterStatus()
 	name := fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
 	if n := countNamed(tt, name); n != 1 {
-		t.Errorf("a narrowed heading reads %q %d times, want once: %v", name, n, tt.Texts())
+		t.Errorf("a narrowed list reads %q %d times, want once: %v", name, n, tt.Texts())
 	}
 }
 

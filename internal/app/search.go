@@ -260,122 +260,121 @@ func (a *App) sidebarSearchField(kind inventoryKind) {
 		q = ui.NewSignal(a.sidebarNav.query)
 		a.sidebarNav.querySig = q
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space12, Space4, Space12)).Children(func() {
-		field := ui.Row().Key("sidebar-search-field").Style(
-			style.Width(style.Fill),
-			style.Height(a.actionSize()),
-			style.MinHeight(a.actionSize()),
-			style.Gap(Space8),
-			style.Padding(0, Space8),
-			style.Align(style.Center),
-			style.Radius(RadiusControl),
-			style.BorderWidth(1),
-			style.BorderColor(a.pal.fieldRim()),
-			style.FocusVisible(style.BorderColor(a.pal.AccentText)),
-		).Material(a.pal.controlGlass())
-		field.Children(func() {
-			ui.Icon(icon("search")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
-			in := a.textInput(q)
-			in.Placeholder(a.sidebarSearchPlaceholder(kind)).Label(S("header.search"))
-			in.Element = in.Element.Style(style.Height(a.actionSize()), style.FontSize(FontBodySm), style.Padding(0), style.Grow(1), style.MinWidth(0), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
-			a.sidebarSearchFieldEl = in
-			ui.OnCleanup(func() {
-				if a.sidebarSearchFieldEl == in {
-					a.sidebarSearchFieldEl = nil
-				}
-			})
-			if a.focusSidebarSearchPending {
-				a.focusSidebarSearchPending = false
-				in.Focus()
+	field := ui.Row().Key("sidebar-search-field").Style(
+		style.Grow(1),
+		style.MinWidth(0),
+		style.Height(a.actionSize()),
+		style.MinHeight(a.actionSize()),
+		style.Gap(Space8),
+		style.Padding(0, Space8),
+		style.Align(style.Center),
+		style.Radius(RadiusControl),
+		style.BorderWidth(1),
+		style.BorderColor(a.pal.fieldRim()),
+		style.FocusVisible(style.BorderColor(a.pal.AccentText)),
+	).Material(a.pal.controlGlass())
+	field.Children(func() {
+		ui.Icon(icon("search")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
+		in := a.textInput(q)
+		in.Placeholder(a.sidebarSearchPlaceholder(kind)).Label(S("header.search"))
+		in.Element = in.Element.Style(style.Height(a.actionSize()), style.FontSize(FontBodySm), style.Padding(0), style.Grow(1), style.MinWidth(0), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
+		a.sidebarSearchFieldEl = in
+		ui.OnCleanup(func() {
+			if a.sidebarSearchFieldEl == in {
+				a.sidebarSearchFieldEl = nil
 			}
-			last := q.Peek()
-			ui.Watch(func() string { return q.Get() }, func(v, _ string) {
-				if v == last || v == a.sidebarNav.query {
-					last = v
-					return
-				}
+		})
+		if a.focusSidebarSearchPending {
+			a.focusSidebarSearchPending = false
+			in.Focus()
+		}
+		last := q.Peek()
+		ui.Watch(func() string { return q.Get() }, func(v, _ string) {
+			if v == last || v == a.sidebarNav.query {
 				last = v
-				a.sidebarNav.query = v
-				a.sidebarSearch.choice = 0
-				a.runSidebarSearch(v)
-				a.saveSidebarPreferences(false)
-			})
-			in.OnTextKey(func(k ui.TextKey) bool {
-				switch k.Key {
-				case ui.KeyEscape:
-					if strings.TrimSpace(q.Peek()) != "" {
-						a.rememberSidebarSearch(q.Peek())
-						a.setSidebarQuery("")
-						in.Focus()
-					}
-					return true
-				case ui.KeyDown:
-					a.moveSidebarSearchChoice(1)
-					return true
-				case ui.KeyUp:
-					a.moveSidebarSearchChoice(-1)
-					return true
-				case ui.KeyEnter:
-					if a.chooseSidebarSearch() {
-						return true
-					}
-					a.rememberSidebarSearch(q.Peek())
-					return true
-				}
-				return false
-			})
-			// The clear button's slot is always reserved, so the field never
-			// changes width when the first character is typed.
-			clearSlot := ui.Box().Style(style.Width(a.tapSize(22)), style.Height(a.tapSize(22)), style.NoShrink(true))
-			clearSlot.Children(func() {
-				clear := bareIconSquare("close", S("sidebar.clearSearch"), a.tapSize(22)).Hidden(func() bool { return getSignal(q) == "" })
-				clear.OnClick(func() {
+				return
+			}
+			last = v
+			a.sidebarNav.query = v
+			a.sidebarSearch.choice = 0
+			a.runSidebarSearch(v)
+			a.saveSidebarPreferences(false)
+		})
+		in.OnTextKey(func(k ui.TextKey) bool {
+			switch k.Key {
+			case ui.KeyEscape:
+				if strings.TrimSpace(q.Peek()) != "" {
 					a.rememberSidebarSearch(q.Peek())
 					a.setSidebarQuery("")
 					in.Focus()
-					a.refresh()
-				})
+				}
+				return true
+			case ui.KeyDown:
+				a.moveSidebarSearchChoice(1)
+				return true
+			case ui.KeyUp:
+				a.moveSidebarSearchChoice(-1)
+				return true
+			case ui.KeyEnter:
+				if a.chooseSidebarSearch() {
+					return true
+				}
+				a.rememberSidebarSearch(q.Peek())
+				return true
+			}
+			return false
+		})
+		// The clear button's slot is always reserved, so the field never
+		// changes width when the first character is typed.
+		clearSlot := ui.Box().Style(style.Width(a.tapSize(22)), style.Height(a.tapSize(22)), style.NoShrink(true))
+		clearSlot.Children(func() {
+			clear := bareIconSquare("close", S("sidebar.clearSearch"), a.tapSize(22)).Hidden(func() bool { return getSignal(q) == "" })
+			clear.OnClick(func() {
+				a.rememberSidebarSearch(q.Peek())
+				a.setSidebarQuery("")
+				in.Focus()
+				a.refresh()
 			})
-			history := bareIconSquare("history", S("sidebar.recentSearches"), a.tapSize(22))
-			open := ui.NewSignal(false)
-			history.Expanded(open)
-			history.OnClick(func() {
-				open.Set(!open.Peek())
-			})
-			ui.PopoverBase(history, open, func(panel ui.Element) {
-				panel.Style(style.Width(min(float32(240), max(float32(180), a.sidebarWidthPeek()-2*Space24))), style.Padding(Space4), style.Radius(RadiusControl), style.Overflow(style.Clip))
-				a.popoverSurface(panel)
-				ui.Column().Style(style.Gap(Space4)).Children(func() {
-					if len(a.sidebarSearch.history) == 0 {
-						ui.Text(S("sidebar.noRecentSearches")).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text3), style.Padding(Space8, Space12))
-						return
-					}
-					for _, entry := range a.sidebarSearch.history {
-						label := entry
-						item := ui.ButtonBase().Label(label).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))
-						a.popoverItem(item, false, false)
-						item.Children(func() {
-							ui.Text(label).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-						})
-						item.OnClick(func() {
-							open.Set(false)
-							a.setSidebarQuery(label)
-							in.Focus()
-						})
-					}
-					item := ui.ButtonBase().Label(S("sidebar.clearSearchHistory")).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))
+		})
+		history := bareIconSquare("history", S("sidebar.recentSearches"), a.tapSize(22))
+		open := ui.NewSignal(false)
+		history.Expanded(open)
+		history.OnClick(func() {
+			open.Set(!open.Peek())
+		})
+		ui.PopoverBase(history, open, func(panel ui.Element) {
+			panel.Style(style.Width(min(float32(240), max(float32(180), a.sidebarWidthPeek()-2*Space24))), style.Padding(Space4), style.Radius(RadiusControl), style.Overflow(style.Clip))
+			a.popoverSurface(panel)
+			ui.Column().Style(style.Gap(Space4)).Children(func() {
+				if len(a.sidebarSearch.history) == 0 {
+					ui.Text(S("sidebar.noRecentSearches")).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text3), style.Padding(Space8, Space12))
+					return
+				}
+				for _, entry := range a.sidebarSearch.history {
+					label := entry
+					item := ui.ButtonBase().Label(label).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))
 					a.popoverItem(item, false, false)
 					item.Children(func() {
-						ui.Text(S("sidebar.clearSearchHistory")).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text2))
+						ui.Text(label).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 					})
 					item.OnClick(func() {
 						open.Set(false)
-						a.clearSidebarSearchHistory()
-						a.refresh()
+						a.setSidebarQuery(label)
+						in.Focus()
 					})
+				}
+				item := ui.ButtonBase().Label(S("sidebar.clearSearchHistory")).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))
+				a.popoverItem(item, false, false)
+				item.Children(func() {
+					ui.Text(S("sidebar.clearSearchHistory")).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text2))
 				})
-			}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space4})
-		})
+				item.OnClick(func() {
+					open.Set(false)
+					a.clearSidebarSearchHistory()
+					a.refresh()
+				})
+			})
+		}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space4})
 	})
 }
 

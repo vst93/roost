@@ -78,7 +78,10 @@ func TestPinnedFilterKeyboardShortWindowAndNextNeeds(t *testing.T) {
 		s.Pinned = true
 	})
 	before := a.local.All()
-	tt := ui.NewTester(a.sidebarControls, 288, 460)
+	tt := ui.NewTester(func() {
+		a.sidebarToolbar(inventoryHermes)
+		a.sidebarControls()
+	}, 288, 460)
 	tt.Frame()
 	if _, ok := tt.Find(S("sidebar.pinnedOnly")); ok {
 		t.Fatal("collapsed short filters exposed")

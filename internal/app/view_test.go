@@ -169,7 +169,7 @@ func TestTheLayoutFollowsTheRoomTheWindowHas(t *testing.T) {
 	waitSessions(t, a)
 	narrow := ui.NewTester(a.View, 640, 820)
 	narrow.Frame()
-	if !narrow.HasText(S("sidebar.sessionsTitle")) || !narrow.HasText(a.sidebarItems()[0].row.Title) {
+	if !narrow.HasText("roost") || !narrow.HasText(a.sidebarItems()[0].row.Title) {
 		t.Errorf("the narrow layout lost the session list; texts = %q", narrow.Texts())
 	}
 	wideT := ui.NewTester(a.View, 1240, 820)

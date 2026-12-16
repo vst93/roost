@@ -215,10 +215,10 @@ func TestFilterFacetsFitOneRow(t *testing.T) {
 	}
 }
 
-// The sidebar header keeps the brand and tabs on the first row, a full-width
-// search field on the second, and the list title/actions on the third; settings
-// sits at the bottom-left. The search field is always present, so focusing it
-// never shifts the header.
+// The sidebar header keeps the brand and tabs on the first row, the search
+// field with the list actions on the second, and the scope/count line below.
+// The old fixed inventory description is gone; settings sits in the footer with
+// a liquid-glass face.
 func TestSidebarHeaderIsTwoCompactRows(t *testing.T) {
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -228,36 +228,33 @@ func TestSidebarHeaderIsTwoCompactRows(t *testing.T) {
 		t.Fatal("brand missing")
 	}
 	search, ok := tt.Find(S("header.search"))
-	if !ok {
-		t.Fatal("search missing")
-	}
-	if search.W <= 0 || search.H <= 0 {
-		t.Fatalf("search field has no box: %+v", search)
-	}
-	settings, ok := tt.Find(S("header.settings"))
-	if !ok {
-		t.Fatal("settings missing")
-	}
-	title, ok := tt.Find(a.inventoryTitle())
-	if !ok {
-		t.Fatal("inventory title missing")
+	if !ok || search.W <= 0 || search.H <= 0 {
+		t.Fatalf("search field missing or empty: %+v", search)
 	}
 	filter, ok := tt.Find(S("sidebar.filtersLabel"))
 	if !ok {
 		t.Fatal("filter missing")
 	}
-	cy := func(r ui.Rect) float32 { return r.Y + r.H/2 }
-	if abs32(cy(title)-cy(filter)) > 1 {
-		t.Fatalf("title/filter are not on one row: title=%+v filter=%+v", title, filter)
+	settings, ok := tt.Find(S("header.settings"))
+	if !ok {
+		t.Fatal("settings missing")
 	}
-	if cy(brand) >= cy(search) {
+	if abs32((search.Y+search.H/2)-(filter.Y+filter.H/2)) > 1 {
+		t.Fatalf("search and filter should share the action row: search=%+v filter=%+v", search, filter)
+	}
+	if brand.Y >= search.Y {
 		t.Fatalf("brand and inventory switch should be the top row: brand=%+v search=%+v", brand, search)
 	}
-	if search.Y+search.H > title.Y+1 {
-		t.Fatalf("search should sit above the title row: search=%+v title=%+v", search, title)
+	if search.Y+search.H > filter.Y+filter.H+Space4 {
+		t.Fatalf("search row is out of order: search=%+v filter=%+v", search, filter)
 	}
 	if settings.Y <= filter.Y+filter.H {
-		t.Fatalf("settings should sit in the bottom-left footer, not the header: settings=%+v filter=%+v", settings, filter)
+		t.Fatalf("settings should sit in the footer, not the header: settings=%+v filter=%+v", settings, filter)
+	}
+	for _, fixed := range []string{"Conversations", "Workspaces", "会话", "工作区"} {
+		if _, ok := tt.Find(fixed); ok {
+			t.Fatalf("fixed inventory description %q is still drawn", fixed)
+		}
 	}
 	rows := r12Rows(tt)
 	if len(rows) > 0 && rows[0].Y > 150 {

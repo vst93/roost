@@ -1189,13 +1189,13 @@ func (a *App) sidebar(bar ui.TitleBar) {
 			a.localStorageBanner()
 		}
 		ui.DynamicOn(a.inventory.Get, func(kind inventoryKind) {
-			a.sidebarSearchField(kind)
+			a.sidebarToolbar(kind)
 			a.sidebarControls()
 		})
 		a.sessionInventory()
 		a.sidebarFooter()
-		// Settings floats at the bottom-left over the list, so it stays
-		// reachable without taking a row away from the conversations.
+		// Settings floats at the bottom-left over the list; its glass face
+		// separates it from the connection line when the footer has one.
 		ui.Box().Style(style.Position(style.Absolute), style.Left(Space12), style.Bottom(paneInset+Space4), style.ZIndex(4)).Children(func() {
 			a.sidebarSettings()
 		})
@@ -1598,10 +1598,10 @@ type sidebarItem struct {
 	searchStatus  string
 	searchBusy    bool
 	searchRetry   bool
-	roomCount  int
-	room       core.Room
-	noMatches  bool
-	notice     bool
+	roomCount     int
+	room          core.Room
+	noMatches     bool
+	notice        bool
 	// roomsFailed says the last rooms read failed: the section's line
 	// comes and goes with it, and the key carries it so the row is remade.
 	roomsFailed bool
@@ -2159,7 +2159,7 @@ func (a *App) sidebarEmpty() {
 	})
 }
 func (a *App) sidebarFooter() {
-	ui.Column().Style(style.Padding(0, Space12, paneInset, Space12), style.Gap(Space4)).Children(func() {
+	ui.Column().Style(style.Padding(0, Space12, paneInset, Space12+a.actionSize()+Space8), style.Gap(Space4)).Children(func() {
 		a.connectionLine()
 		a.demoNotice()
 	})
@@ -2168,7 +2168,7 @@ func (a *App) demoNotice() {
 	if a.inventory.Peek() != inventoryHermes || !a.isDemo() || len(a.client.Sessions()) == 0 {
 		return
 	}
-	ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(0.34)), style.Padding(Space4, Space8), style.Margin(0, 0, 0, Space32+Space8)).Children(func() {
+	ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(0.34)), style.Padding(Space4, Space8)).Children(func() {
 		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(a.pal.Working))
 		ui.Text(S("conn.demo")).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(a.pal.Working), style.Grow(1), style.MaxLines(1)).Tooltip(S("conn.demoHint"))
 		bareIconSquare("plus", S("state.addSource"), a.tapSize(24)).OnClick(func() {
@@ -2192,7 +2192,7 @@ func (a *App) connectionLine() {
 		}
 	}
 	if len(errs) > 0 {
-		ui.Row().Style(style.Padding(Space8, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Padding(0, Space4), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(a.pal.Blocked))
 			ui.Text(S("conn.offline")+" · "+strings.Join(errs, ", ")).Style(style.FontSize(11), style.TextColor(a.pal.Blocked))
 		})

@@ -301,11 +301,54 @@ func (a *App) nextNeeds() {
 	}
 	a.refresh()
 }
-func (a *App) sidebarControls() {
+func (a *App) sidebarToolbar(kind inventoryKind) {
 	a.ensureSidebarSignals()
 	a.resolveWorkspaceSource()
-	ui.Row().Style(style.Padding(Space4, Space12, Space8, Space12), style.Gap(Space4), style.Align(style.Center)).Children(func() {
-		ui.Text(a.inventoryTitle()).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space12, Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		a.sidebarSearchField(kind)
+		if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
+			a.glassIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
+				a.openNewChat()
+			})
+		}
+		if kind == inventoryHerdr {
+			from := a.newTerminalTarget()
+			if a.workspaceCreator(from.Source) != nil {
+				a.glassIconSquare("plus", S("workspace.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
+					a.createWorkspace(from)
+				})
+			}
+		}
+		if n := len(a.client.Asks()); n > 0 {
+			a.glassIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
+				a.openRequests()
+			})
+		} else if n := len(a.needsSessions()); n > 0 {
+			a.glassIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()).Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
+				a.nextNeeds()
+			})
+		}
+		trigger := a.glassIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
+		// The panel is sized to the room under this control, and that place
+		// is known when the trigger paints, not when it is made.
+		trigger.Draw(func(_ *ui.Painter, r ui.Rect) {
+			a.filterTrigger = r
+		})
+		if a.sidebarNav.refocusFilters {
+			trigger.Focus()
+			a.sidebarNav.refocusFilters = false
+		}
+		trigger.OnClick(func() {
+			a.sidebarNav.panel.Set(!a.sidebarNav.panel.Peek())
+		})
+		a.sidebarFilterPanel(trigger)
+	})
+}
+func (a *App) sidebarControls() {
+	a.ensureSidebarSignals()
+	ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space12, Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		a.sourceScope()
+		ui.Spacer()
 		// The count is what the conditions leave of the list, so it follows
 		// the revision: a filter chosen anywhere in the window is read here.
 		ui.Dynamic(func() {
@@ -324,46 +367,6 @@ func (a *App) sidebarControls() {
 				ui.Text(totalText).Style(style.FontSize(FontLabel), style.TextColor(totalInk), style.MaxLines(1)).AccessHidden(true)
 			})
 		})
-		ui.Spacer()
-		a.sourceScope()
-		ui.DynamicOn(a.inventory.Get, func(kind inventoryKind) {
-			if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
-				bareIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
-					a.openNewChat()
-				})
-			}
-			if kind == inventoryHerdr {
-				from := a.newTerminalTarget()
-				if a.workspaceCreator(from.Source) != nil {
-					bareIconSquare("plus", S("workspace.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
-						a.createWorkspace(from)
-					})
-				}
-			}
-		})
-		if n := len(a.client.Asks()); n > 0 {
-			bareIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
-				a.openRequests()
-			})
-		} else if n := len(a.needsSessions()); n > 0 {
-			bareIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()).Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
-				a.nextNeeds()
-			})
-		}
-		trigger := bareIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
-		// The panel is sized to the room under this control, and that place
-		// is known when the trigger paints, not when it is made.
-		trigger.Draw(func(_ *ui.Painter, r ui.Rect) {
-			a.filterTrigger = r
-		})
-		if a.sidebarNav.refocusFilters {
-			trigger.Focus()
-			a.sidebarNav.refocusFilters = false
-		}
-		trigger.OnClick(func() {
-			a.sidebarNav.panel.Set(!a.sidebarNav.panel.Peek())
-		})
-		a.sidebarFilterPanel(trigger)
 	})
 }
 func (a *App) headingCountInks() (matched, total style.Color) {
@@ -629,13 +632,4 @@ func (a *App) togglePinned(k core.SessionKey) {
 		return
 	}
 	a.refresh()
-}
-func (a *App) inventoryTitle() string {
-	switch a.inventory.Peek() {
-	case inventoryHerdr:
-		return S("sidebar.panes")
-	case inventoryHistory:
-		return S("sidebar.history")
-	}
-	return S("sidebar.sessionsTitle")
 }
