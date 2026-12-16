@@ -24,39 +24,35 @@ import (
 // not fields of the layout; they are how the list behaves.
 func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
 	lines := herdrtui.SidebarRows(s)
-	// The row is always named. herdr's layouts describe a row; they do not name
-	// it, because in herdr the thing being listed is a workspace or an agent and
-	// its own layout says so. This list holds panes, and four panes of one
-	// workspace share every field the spaces layout has — without the title they
-	// would be four identical lines. The title is what herdr's own tab row shows
-	// for the same pane.
-	title := ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1))
-	if sel || row.Unread > 0 {
-		title.Style(style.FontWeight(style.Bold))
-	}
 	// A layout that already names the pane is not named twice.
 	lines = dropTitleLine(lines, row.Title)
-	// A row is two lines, and the title is the first of them. herdr's config can
-	// ask for more — two rows of tokens, or a row of three long fields — and a row
-	// that grew to three lines pushed every row under it down and left the list
-	// ragged. What the config asks for is honoured inside the space a row has: the
-	// remaining lines are drawn on the second line, in the config's order, and
-	// what does not fit is dropped rather than wrapped. The whole row is still
-	// named for assistive technology, so nothing is lost to a screen reader.
-	if len(lines) == 0 {
-		return
-	}
-	ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.MaxLines(1)).Children(func() {
-		// The state is the first thing on the second line: it is this window's
-		// answer to "does this need me", and a row whose config fills the line
-		// should still say so.
-		a.statusMark(row.Status, row.Pending)
-		a.herdrMarks(s, row)
-		for _, fields := range lines {
-			for _, field := range fields {
-				a.herdrField(field, s.Status, false, sel)
+	ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {
+			// The row is always named. herdr's layouts describe a row; they do not name
+			// it, because in herdr the thing being listed is a workspace or an agent and
+			// its own layout says so. This list holds panes, and four panes of one
+			// workspace share every field the spaces layout has — without the title they
+			// would be four identical lines. The title is what herdr's own tab row shows
+			// for the same pane.
+			title := ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1))
+			if sel || row.Unread > 0 {
+				title.Style(style.FontWeight(style.Bold))
 			}
-		}
+			if len(lines) == 0 {
+				return
+			}
+			ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.MaxLines(1)).Children(func() {
+				a.herdrMarks(s, row)
+				for _, fields := range lines {
+					for _, field := range fields {
+						a.herdrField(field, s.Status, false, sel)
+					}
+				}
+			})
+		})
+		// The state sits at the row's right edge, centred on its height: it
+		// answers "does this need me" for the whole row, not for one line of it.
+		a.statusMark(row.Status, row.Pending)
 	})
 }
 

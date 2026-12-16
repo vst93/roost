@@ -1512,77 +1512,89 @@ func (a *App) sessionRow(row view.Row) {
 				a.herdrRow(s, row, sel)
 				return
 			}
-			title := ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1))
-			if sel || row.Unread > 0 {
-				title.Style(style.FontWeight(style.Bold))
+			connDown, connLabel := false, ""
+			if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
+				connDown = true
+				connLabel = S("conn.offline")
+				switch conn.State {
+				case client.StateConnecting:
+					connLabel = S("conn.connecting")
+				case client.StateReconnecting:
+					connLabel = S("conn.reconnecting")
+				}
 			}
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-				a.sessionSourceTag(s.Source)
-				name := s.Agent
-				if a.inventory.Peek() == inventoryHistory {
-					name = historyToolName(a.sourceOf(s.Source).Kind)
-				}
-				if name != "" {
-					if _, known := agentIcon(name); known {
-						ui.Row().Style(style.NoShrink(true)).Label(name).Tooltip(name).Children(func() {
-							agentMark(name, 12)
-						})
-					} else if a.inventory.Peek() == inventoryHistory {
-						ui.Text(name).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.NoShrink(true))
+				ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {
+					title := ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1))
+					if sel || row.Unread > 0 {
+						title.Style(style.FontWeight(style.Bold))
 					}
-				}
-				meta := view.Ago(s.Updated, time.Now())
-				if a.inventory.Peek() == inventoryHerdr {
-					meta = s.TabLabel
-					if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" {
-						if meta != "" {
-							meta = s.WorkspaceLabel + " / " + meta
-						} else {
-							meta = s.WorkspaceLabel
+					ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+						a.sessionSourceTag(s.Source)
+						name := s.Agent
+						if a.inventory.Peek() == inventoryHistory {
+							name = historyToolName(a.sourceOf(s.Source).Kind)
 						}
-					}
-				}
-				age := ui.Text(meta).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Grow(1), style.MaxLines(1))
-				if !s.Updated.IsZero() {
-					age.Tooltip(s.Updated.Local().Format(time.DateTime))
-				}
-				mark := func(name, label string) {
-					ui.Icon(icon(name)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(label).Tooltip(label)
-				}
-				if row.Draft {
-					mark("chat", S("sidebar.draft"))
-				}
-				if row.Pinned {
-					mark("lock", S("sidebar.pinned"))
-				}
-				if s.TerminalOnly {
-					mark("terminal", S("tab.terminal"))
-				} else if !s.Writable {
-					mark("lock", S("settings.readonly"))
-				}
-				if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
-					label := S("conn.offline")
-					switch conn.State {
-					case client.StateConnecting:
-						label = S("conn.connecting")
-					case client.StateReconnecting:
-						label = S("conn.reconnecting")
-					}
-					ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1))
-				} else {
+						if name != "" {
+							if _, known := agentIcon(name); known {
+								ui.Row().Style(style.NoShrink(true)).Label(name).Tooltip(name).Children(func() {
+									agentMark(name, 12)
+								})
+							} else if a.inventory.Peek() == inventoryHistory {
+								ui.Text(name).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.NoShrink(true))
+							}
+						}
+						meta := view.Ago(s.Updated, time.Now())
+						if a.inventory.Peek() == inventoryHerdr {
+							meta = s.TabLabel
+							if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" {
+								if meta != "" {
+									meta = s.WorkspaceLabel + " / " + meta
+								} else {
+									meta = s.WorkspaceLabel
+								}
+							}
+						}
+						age := ui.Text(meta).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Grow(1), style.MaxLines(1))
+						if !s.Updated.IsZero() {
+							age.Tooltip(s.Updated.Local().Format(time.DateTime))
+						}
+						mark := func(name, label string) {
+							ui.Icon(icon(name)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(label).Tooltip(label)
+						}
+						if row.Draft {
+							mark("chat", S("sidebar.draft"))
+						}
+						if row.Pinned {
+							mark("lock", S("sidebar.pinned"))
+						}
+						if s.TerminalOnly {
+							mark("terminal", S("tab.terminal"))
+						} else if !s.Writable {
+							mark("lock", S("settings.readonly"))
+						}
+						if connDown {
+							ui.Text(connLabel).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1))
+						}
+						if row.Failed {
+							ui.Text(S("sidebar.failed")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Blocked), style.MaxLines(1))
+						}
+						if row.Queued > 0 {
+							label := fmt.Sprintf(S("sidebar.queuedCount"), row.Queued)
+							ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Working), style.MaxLines(1))
+						}
+						if row.Unread > 0 {
+							ui.Text(fmt.Sprint(row.Unread)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.FontWeight(style.Bold), style.TextColor(a.pal.Bg), style.Background(a.pal.Text), style.Padding(0, Space4), style.Radius(RadiusPill))
+						}
+						a.closeButton(s)
+					})
+				})
+				// The agent's state sits at the row's right edge, centred on its
+				// height: it is the answer for the whole row, not one more fact
+				// beside the age.
+				if !connDown {
 					a.statusMark(row.Status, row.Pending)
 				}
-				if row.Failed {
-					ui.Text(S("sidebar.failed")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Blocked), style.MaxLines(1))
-				}
-				if row.Queued > 0 {
-					label := fmt.Sprintf(S("sidebar.queuedCount"), row.Queued)
-					ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Working), style.MaxLines(1))
-				}
-				if row.Unread > 0 {
-					ui.Text(fmt.Sprint(row.Unread)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.FontWeight(style.Bold), style.TextColor(a.pal.Bg), style.Background(a.pal.Text), style.Padding(0, Space4), style.Radius(RadiusPill))
-				}
-				a.closeButton(s)
 			})
 		})
 		if a.reorderable() {
