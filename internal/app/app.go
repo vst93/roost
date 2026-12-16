@@ -411,6 +411,7 @@ type App struct {
 	sidebarNav                 sidebarState
 	reorder                    reorderState
 	reorderSig                 *ui.Signal[uint64]
+	reorderDrag                *ui.Signal[float32]
 	closingSession             bool
 	splittingPane              bool
 	inventory                  *ui.Signal[inventoryKind]
@@ -1874,6 +1875,9 @@ func (a *App) initSignals() {
 	}
 	if a.reorderSig == nil {
 		a.reorderSig = ui.NewSignal(uint64(0))
+	}
+	if a.reorderDrag == nil {
+		a.reorderDrag = ui.NewSignal(float32(0))
 	}
 	if a.searching == nil {
 		a.searching = ui.NewSignal(false)

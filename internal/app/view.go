@@ -1955,11 +1955,11 @@ func (a *App) sessionRow(row view.Row) {
 			})
 		})
 		if a.reorderable() {
-			// The drag moves a pane among the rows the list shows, read once
-			// as the row is built.
-			siblings := sidebarSessionRows(ui.Untrack(a.sidebarFeed.Get))
-			if index, ok := rowIndex(siblings, s.Key()); ok {
-				a.reorderRow(e, s, siblings, index)
+			// The drag moves a pane among the rows of its group, read once as
+			// the row is built.
+			siblings, index, within := a.reorderSiblings(ui.Untrack(a.sidebarFeed.Get), s.Key())
+			if index >= 0 && len(siblings) > 1 {
+				a.reorderRow(e, s, siblings, index, within)
 			}
 		}
 		e.OnClick(func() {
