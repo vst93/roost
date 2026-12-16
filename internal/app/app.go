@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -371,11 +372,13 @@ type App struct {
 	client                     *client.Client
 	relaySrv                   *relay.Server
 	relayErr                   error
+	relayToken                 string
 	discovery                  discoveryState
 	historyInstalled           map[core.SourceKind]bool
 	historyResume              *ui.Signal[historyResumeState]
 	settingsSection            settingsSection
 	settingsSources            bool
+	formGen                    int
 	settingsPage               settingsPage
 	screen                     *ui.Signal[Screen]
 	selected                   *ui.Signal[core.SessionKey]
@@ -503,6 +506,7 @@ type settingsForm struct {
 	sshUser       *ui.Signal[string]
 	sshPort       *ui.Signal[string]
 	sshRemoteAddr *ui.Signal[string]
+	relayTarget   *ui.Signal[string]
 	token         *ui.Signal[string]
 	user          *ui.Signal[string]
 	pass          *ui.Signal[string]
@@ -549,13 +553,39 @@ func (a *App) syncRelay() {
 		listen = "127.0.0.1:9443"
 	}
 	tok := a.secret("roost-relay", "token")
-	if tok == "" {
+	if tok != "" {
+		a.relayToken = tok
+	} else if a.relayToken != "" {
+		tok = a.relayToken
+	} else {
 		tok = relay.GenerateToken()
+		a.relayToken = tok
 		_ = mygo.Secrets.Set("roost-relay/token", []byte(tok))
 	}
-	var targets []relay.Target
+	srv := relay.NewServer(relay.Config{ListenAddr: listen, Token: tok, Targets: a.relayTargets(s)})
+	if err := srv.Start(a.ctx); err != nil {
+		a.relayErr = fmt.Errorf(S("settings.relayError"), err.Error())
+		return
+	}
+	a.relaySrv = srv
+}
+
+// relayTargets lists the local, enabled sources the built-in relay shares.
+// Every target uses its source ID; a single legacy alias per herdr kind keeps
+// older remote clients working.
+func (a *App) relayTargets(s store.Settings) []relay.Target {
+	var out []relay.Target
+	seen := map[string]bool{}
+	legacy := map[string]bool{}
+	add := func(t relay.Target) {
+		if t.ID == "" || t.Addr == "" || seen[t.ID] {
+			return
+		}
+		seen[t.ID] = true
+		out = append(out, t)
+	}
 	for _, src := range s.Sources {
-		if !s.Enabled(src.ID) {
+		if !s.Enabled(src.ID) || sourceSection(s, src) != settingsLocal {
 			continue
 		}
 		switch src.Kind {
@@ -564,23 +594,44 @@ func (a *App) syncRelay() {
 			if addr == "" {
 				addr = "http://127.0.0.1:9119"
 			}
-			targets = append(targets, relay.Target{ID: string(src.ID), Kind: "hermes", Addr: addr})
+			add(relay.Target{ID: string(src.ID), Kind: "hermes", Addr: addr})
 		case core.KindHerdrTUI:
-			if src.Addr != "" {
-				targets = append(targets, relay.Target{ID: "herdr-tui", Kind: "herdr-tui", Addr: src.Addr})
+			addr := src.Addr
+			if addr == "" {
+				addr = herdrtui.Discover()
+			}
+			t := relay.Target{ID: string(src.ID), Kind: "herdr-tui", Addr: addr}
+			add(t)
+			if !legacy[t.Kind] {
+				legacy[t.Kind] = true
+				alias := t
+				alias.ID = t.Kind
+				add(alias)
 			}
 		case core.KindHerdrCore:
-			if src.Addr != "" {
-				targets = append(targets, relay.Target{ID: "herdr-core", Kind: "herdr-core", Addr: src.Addr})
+			addr := src.Addr
+			if addr == "" {
+				addr = herdrcore.Discover()
+			}
+			t := relay.Target{ID: string(src.ID), Kind: "herdr-core", Addr: addr}
+			add(t)
+			if !legacy[t.Kind] {
+				legacy[t.Kind] = true
+				alias := t
+				alias.ID = t.Kind
+				add(alias)
 			}
 		}
 	}
-	srv := relay.NewServer(relay.Config{ListenAddr: listen, Token: tok, Targets: targets})
-	if err := srv.Start(a.ctx); err != nil {
-		a.relayErr = err
-		return
+	return out
+}
+
+// updateRelayTargets refreshes a running relay when the shared sources change,
+// without rebinding the listener.
+func (a *App) updateRelayTargets() {
+	if a.relaySrv != nil {
+		a.relaySrv.SetTargets(a.relayTargets(a.settings.Get()))
 	}
-	a.relaySrv = srv
 }
 func (a *App) build(src core.Source) (adapter.Adapter, error) {
 	switch src.Kind {
@@ -592,7 +643,7 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.Pass = a.secret(src.ID, "pass")
 		}
 		if src.Transport == "relay-http" && src.Addr != "" {
-			cfg.BaseURL = strings.TrimRight(src.Addr, "/") + "/v1/hermes"
+			cfg.BaseURL = relayBaseURL(src)
 		} else if src.Transport == "ssh" && src.SSHHost != "" {
 			remoteAddr := src.SSHRemoteAddr
 			if remoteAddr == "" {
@@ -628,11 +679,12 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
 			token := a.secret(src.ID, "token")
+			targetID := relayTargetID(src, "herdr-tui")
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
-				return relay.DialRPCStream(ctx, src.Addr, token, "herdr-tui", "")
+				return relay.DialRPCStream(ctx, src.Addr, token, targetID, "")
 			}
 			cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
-				return relay.DialBinaryStream(ctx, src.Addr, token, "herdr-tui", "")
+				return relay.DialBinaryStream(ctx, src.Addr, token, targetID, "")
 			}
 		}
 		return herdrtui.New(cfg), nil
@@ -648,8 +700,9 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
 			token := a.secret(src.ID, "token")
+			targetID := relayTargetID(src, "herdr-core")
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
-				return relay.DialRPCStream(ctx, src.Addr, token, "herdr-core", "")
+				return relay.DialRPCStream(ctx, src.Addr, token, targetID, "")
 			}
 		}
 		return herdrcore.New(cfg), nil

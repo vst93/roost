@@ -168,6 +168,9 @@ type Source struct {
 	ViaHub string `json:"viaHub,omitempty"`
 	// Transport selects remote transport: "", "direct", "ssh", "relay-http", "relay-sock".
 	Transport string `json:"transport,omitempty"`
+	// RelayTarget names the target source on a Roost Relay server. Empty uses
+	// the legacy single-target name of the source kind.
+	RelayTarget string `json:"relayTarget,omitempty"`
 	// SSHHost / SSHUser / SSHPort / SSHRemoteAddr configure an SSH tunnel for remote sources.
 	SSHHost       string `json:"sshHost,omitempty"`
 	SSHUser       string `json:"sshUser,omitempty"`

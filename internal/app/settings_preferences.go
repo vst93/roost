@@ -2,10 +2,13 @@ package app
 
 import (
 	"fmt"
+	"net"
+	"strconv"
+	"strings"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/store"
-	"strings"
 )
 
 type settingsPage int
@@ -115,8 +118,8 @@ func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)
 		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
 		width := min(float32(340), max(float32(220), w-2*Space16))
 		ui.Row().Style(style.Width(width), style.MinWidth(width), style.Gap(Space12), style.Align(style.Center)).Children(func() {
-			ui.Text(fmt.Sprint(value)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MinWidth(Space16), style.TextAlign(style.End))
 			v := ui.NewSignal(float64(value))
+			ui.Text(func() string { return fmt.Sprint(int(v.Get())) }).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MinWidth(Space16), style.TextAlign(style.End))
 			ui.StepSlider(v, float64(lo), float64(hi), 1).Style(style.Grow(1)).Label(label)
 			primed := newLocal(func() bool { return false })
 			ui.Watch(func() float64 {
@@ -146,15 +149,16 @@ func (a *App) settingsSwitch(label string, value, disabled bool, change func(boo
 		touch := max(a.tapMin(), settingsControlHeight())
 		sig := ui.NewSignal(value)
 		sw := ui.SwitchBase(sig).Label(label).Style(style.Width(max(36, touch)), style.Height(max(20, touch)), style.NoShrink(true)).Disabled(disabled)
-		position := float32(0)
-		if value {
-			position = 1
-		}
 		_ = c
 		sw.Draw(func(p *ui.Painter, bounds ui.Rect) {
 			const width, height = 36, 20
+			on := sig.Peek()
+			position := float32(0)
+			if on {
+				position = 1
+			}
 			track := ui.Rect{X: bounds.X + (bounds.W-width)/2, Y: bounds.Y + (bounds.H-height)/2, W: width, H: height}
-			a.pal.switchTrack(value).PaintMaterial(p, track, [4]float32{height / 2, height / 2, height / 2, height / 2})
+			a.pal.switchTrack(on).PaintMaterial(p, track, [4]float32{height / 2, height / 2, height / 2, height / 2})
 			knob := ui.Rect{X: track.X + 2 + (width-height)*position, Y: track.Y + 2, W: 16, H: 16}
 			if disabled {
 				p.Fill(knob, a.pal.Text3.Alpha(.45), 8)
@@ -166,6 +170,7 @@ func (a *App) settingsSwitch(label string, value, disabled bool, change func(boo
 		ui.Watch(func() bool {
 			return sig.Get()
 		}, func(v, _ bool) {
+			sw.Repaint()
 			if !*primed {
 				*primed = true
 				return
@@ -293,7 +298,8 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 	})
 }
 func (a *App) relayPreferenceFields(s store.Settings) {
-	ui.Column().Style(style.Gap(Space8)).Children(func() {
+	listen := ui.NewSignal(relayListenValue(s.RelayListen))
+	ui.Column().Style(style.Gap(Space12)).Children(func() {
 		ui.Text(S("settings.relayIntro")).Style(style.FontSize(13), style.TextColor(a.pal.Text2))
 		a.preferenceSwitch(S("settings.relayServer"), s.RelayEnabled, func(on bool) {
 			a.setSettings(func(s *store.Settings) {
@@ -303,15 +309,94 @@ func (a *App) relayPreferenceFields(s store.Settings) {
 				}
 			})
 		})
-		if s.RelayEnabled && a.relayErr == nil {
-			listen := s.RelayListen
-			if listen == "" {
-				listen = "127.0.0.1:9443"
+		ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+			ui.Text(S("settings.relayListen")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			in := a.textInput(listen)
+			in.Placeholder("127.0.0.1:9443")
+			in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+			in.Label(S("settings.relayListen"))
+			ui.Text(S("settings.relayListenHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+			a.settingsButton(S("settings.relayApply")).OnClick(func() {
+				addr := strings.TrimSpace(listen.Get())
+				if !validRelayListen(addr) {
+					a.toastErr(S("settings.relayInvalidListen"))
+					return
+				}
+				if addr == "" {
+					addr = "127.0.0.1:9443"
+				}
+				listen.Set(addr)
+				a.setSettings(func(st *store.Settings) {
+					st.RelayListen = addr
+				})
+			})
+		})
+		ui.Dynamic(func() {
+			a.rev.Get()
+			cur := a.settings.Get()
+			if !cur.RelayEnabled {
+				return
 			}
-			ui.Textf(S("settings.relayListening"), listen).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-		}
-		if a.relayErr != nil {
-			ui.Text(a.relayErr.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
-		}
+			if a.relayErr != nil {
+				ui.Text(a.relayErr.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
+			} else {
+				ui.Textf(S("settings.relayListening"), relayListenValue(cur.RelayListen)).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			}
+			tok := a.relayToken
+			if tok == "" {
+				tok = a.secret("roost-relay", "token")
+			}
+			if tok != "" {
+				ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+					ui.Text(S("settings.relayToken")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+					ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+						ui.Text(maskRelayToken(tok)).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1))
+						a.settingsButton(S("settings.relayCopyToken")).OnClick(func() {
+							ui.Current().WriteClipboard(tok)
+							a.toast(S("settings.relayTokenCopied"))
+						})
+					})
+					ui.Text(S("settings.relayTokenHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+				})
+			}
+			ui.Column().Style(style.Gap(Space4), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+				ui.Text(S("settings.relayTargets")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+				targets := a.relayTargets(cur)
+				if len(targets) == 0 {
+					ui.Text(S("settings.relayNoTargets")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+					return
+				}
+				for _, t := range targets {
+					ui.Text(t.ID+" · "+t.Kind+" · "+t.Addr).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1))
+				}
+			})
+		})
 	})
+}
+
+func relayListenValue(addr string) string {
+	if s := strings.TrimSpace(addr); s != "" {
+		return s
+	}
+	return "127.0.0.1:9443"
+}
+
+func validRelayListen(addr string) bool {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return true
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	p, err := strconv.Atoi(port)
+	return err == nil && p >= 0 && p <= 65535
+}
+
+func maskRelayToken(tok string) string {
+	if len(tok) > 4 {
+		return "••••••••" + tok[len(tok)-4:]
+	}
+	return "••••••••"
 }

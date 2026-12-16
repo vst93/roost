@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -82,6 +83,20 @@ func NewServer(cfg Config) *Server {
 // Token returns the active bearer token.
 func (s *Server) Token() string { return s.token }
 
+// SetTargets replaces the sources the relay exposes without restarting its
+// listener, so saving or enabling a source does not interrupt other clients.
+func (s *Server) SetTargets(targets []Target) {
+	next := make(map[string]Target, len(targets))
+	for _, t := range targets {
+		if t.ID != "" && t.Addr != "" {
+			next[t.ID] = t
+		}
+	}
+	s.mu.Lock()
+	s.targets = next
+	s.mu.Unlock()
+}
+
 // Handler returns the authenticated HTTP handler for the relay.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -90,6 +105,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/rpc", s.withAuth(s.handleRPC))
 	mux.HandleFunc("/v1/stream", s.withAuth(s.handleBinaryStream))
 	mux.HandleFunc("/v1/hermes/", s.withAuth(s.handleHermesProxy))
+	mux.HandleFunc("/v1/hermes-target/", s.withAuth(s.handleHermesTargetProxy))
 	return mux
 }
 
@@ -161,7 +177,7 @@ func (s *Server) withAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		auth := r.Header.Get("Authorization")
 		token := strings.TrimPrefix(auth, "Bearer ")
-		if auth == token || subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) != 1 {
+		if subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) != 1 {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -341,25 +357,53 @@ func herdrClientSocketPath(apiSocket string) string {
 
 func (s *Server) handleHermesProxy(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
-	var hermesTarget *Target
-	for _, t := range s.targets {
+	var ids []string
+	for id, t := range s.targets {
 		if t.Kind == "hermes" {
-			cp := t
-			hermesTarget = &cp
-			break
+			ids = append(ids, id)
 		}
 	}
+	sort.Strings(ids)
+	var target Target
+	if len(ids) > 0 {
+		target = s.targets[ids[0]]
+	}
 	s.mu.RUnlock()
-	if hermesTarget == nil {
+	if len(ids) == 0 {
 		http.Error(w, "no hermes target configured", http.StatusNotFound)
 		return
 	}
-	u, err := url.Parse(hermesTarget.Addr)
+	if len(ids) > 1 {
+		http.Error(w, "several hermes targets configured; use /v1/hermes-target/<target_id>", http.StatusConflict)
+		return
+	}
+	s.proxyHermes(w, r, target, "/v1/hermes")
+}
+
+func (s *Server) handleHermesTargetProxy(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/v1/hermes-target/")
+	id, _, _ := strings.Cut(rest, "/")
+	if id == "" {
+		http.Error(w, "missing target id", http.StatusBadRequest)
+		return
+	}
+	s.mu.RLock()
+	target, ok := s.targets[id]
+	s.mu.RUnlock()
+	if !ok || target.Kind != "hermes" {
+		http.Error(w, "unknown hermes target", http.StatusNotFound)
+		return
+	}
+	s.proxyHermes(w, r, target, "/v1/hermes-target/"+id)
+}
+
+func (s *Server) proxyHermes(w http.ResponseWriter, r *http.Request, target Target, prefix string) {
+	u, err := url.Parse(target.Addr)
 	if err != nil {
 		http.Error(w, "invalid hermes target", http.StatusBadGateway)
 		return
 	}
-	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1/hermes")
+	r.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
 	if r.URL.Path == "" {
 		r.URL.Path = "/"
 	}

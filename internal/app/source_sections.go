@@ -56,7 +56,7 @@ func (a *App) chooseSettingsSection(section settingsSection) {
 	a.settingsPage = settingsSourcePage
 	a.cancelFormTest()
 	a.confirm = confirmState{}
-	a.form = settingsForm{}
+	a.resetSettingsForm()
 	a.settingsSection = section
 	if section == settingsLocal {
 		a.discoverLocal()
@@ -69,17 +69,6 @@ func (a *App) addManualSource() {
 	a.editSource(core.Source{Kind: core.KindHermes, Remote: a.settingsSection == settingsRemote})
 }
 func (a *App) sourcesColumn() {
-	s := a.settings.Get()
-	var sources []core. // This is a display classification only. Never rewrite legacy Remote flags or
-		// move a configured source as a side effect of discovering nearby services.
-		// Validate the explicit remote HTTP entry; never silently turn an empty remote
-		// address into the local default, or save credentials embedded in a URL.
-		Source
-	for _, src := range s.Sources {
-		if sourceSection(s, src) == a.settingsSection {
-			sources = append(sources, src)
-		}
-	}
 	compact := compactSettings()
 	pane := ui.Column().Key("settings-sources").Hidden(func() bool {
 		a.rev.Get()
@@ -93,55 +82,100 @@ func (a *App) sourcesColumn() {
 	pane.Children(func() {
 		ui.ScrollView().Key("settings-sidebar-scroll").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(Space16, Space12, Space24, Space12), style.Gap(Space8)).Children(func() {
-				if !compact {
-					for _, page := range settingsPreferencePages {
-						a.settingsNavButton(page.title(), page.icon(), a.settingsPage == page).Style(style.Width(style.Fill)).OnClick(func() {
-							a.showPreferences(page)
-						})
+				ui.DynamicOn(func() string {
+					a.rev.Get()
+					return fmt.Sprintf("%d/%d/%v", a.settingsPage, a.settingsSection, compact)
+				}, func(_ string) {
+					if !compact {
+						for _, page := range settingsPreferencePages {
+							a.settingsNavButton(page.title(), page.icon(), a.settingsPage == page).Style(style.Width(style.Fill)).OnClick(func() {
+								a.showPreferences(page)
+							})
+						}
+						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke), style.Margin(Space8, 0, Space8, 0))
 					}
-					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke), style.Margin(Space8, 0, Space8, 0))
-				}
-				for _, section := range []settingsSection{settingsLocal, settingsRemote} {
-					selected := a.settingsPage == settingsSourcePage && a.settingsSection == section
-					a.settingsNavButton(section.title(), "sessions", selected).Style(style.Width(style.Fill)).OnClick(func() {
-						if a.settingsSection == section {
-							a.settingsSources = false
-							a.settingsPage = settingsSourcePage
-						} else {
-							a.chooseSettingsSection(section)
-							if compact {
-								for _, src := range s.Sources {
-									a.settingsSources = a.settingsSources || sourceSection(s, src) == section
+					for _, section := range []settingsSection{settingsLocal, settingsRemote} {
+						selected := a.settingsPage == settingsSourcePage && a.settingsSection == section
+						a.settingsNavButton(section.title(), "sessions", selected).Style(style.Width(style.Fill)).OnClick(func() {
+							if a.settingsSection == section {
+								a.settingsSources = false
+								a.settingsPage = settingsSourcePage
+								a.refresh()
+							} else {
+								a.chooseSettingsSection(section)
+								if compact {
+									cur := a.settings.Get()
+									a.settingsSources = false
+									for _, src := range cur.Sources {
+										a.settingsSources = a.settingsSources || sourceSection(cur, src) == section
+									}
+									a.refresh()
 								}
 							}
+						})
+					}
+				})
+				ui.DynamicOn(func() string {
+					a.rev.Get()
+					return a.sourcesPanelKey(a.settings.Get(), compact)
+				}, func(_ string) {
+					if a.settingsPage != settingsSourcePage {
+						return
+					}
+					s := a.settings.Get()
+					var sources []core.Source
+					for _, src := range s.Sources {
+						if sourceSection(s, src) == a.settingsSection {
+							sources = append(sources, src)
 						}
-					})
-				}
-				if a.settingsPage != settingsSourcePage {
-					return
-				}
-				if len(sources) > 0 || compact {
-					a.label(S("settings.savedSources"), a.pal.Text2).Style(style.Padding(Space16, Space12, Space4, Space12))
-					if len(sources) == 0 {
-						ui.Text(S("remote.noSaved")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Padding(0, Space12, 0, Space12))
 					}
-					for _, src := range sources {
-						a.configuredSourceRow(src, s.Enabled(src.ID))
+					if len(sources) > 0 || compact {
+						a.label(S("settings.savedSources"), a.pal.Text2).Style(style.Padding(Space16, Space12, Space4, Space12))
+						if len(sources) == 0 {
+							ui.Text(S("remote.noSaved")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Padding(0, Space12, 0, Space12))
+						}
+						for _, src := range sources {
+							a.configuredSourceRow(src, s.Enabled(src.ID))
+						}
 					}
-				}
-				if compact || a.form.editing != nil {
-					label := S("remote.add")
-					if a.settingsSection == settingsLocal {
-						label = S("local.advanced")
+					if compact || a.form.editing != nil {
+						label := S("remote.add")
+						if a.settingsSection == settingsLocal {
+							label = S("local.advanced")
+						}
+						wordedIconButton("plus", label, 13).Style(style.MinHeight(settingsControlHeight())).OnClick(func() {
+							a.addManualSource()
+						})
 					}
-					wordedIconButton("plus", label, 13).Style(style.MinHeight(settingsControlHeight())).OnClick(func() {
-						a.addManualSource()
-					})
-				}
+				})
 			})
 		})
 	})
 }
+
+// sourcesPanelKey is the saved-source list's identity: it changes when a source
+// is added, edited, selected, enabled or reconnects, so the list rebuilds
+// without remaking the whole settings view.
+func (a *App) sourcesPanelKey(s store.Settings, compact bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d/%d/%v", a.settingsPage, a.settingsSection, compact)
+	if a.form.editing != nil {
+		b.WriteString("|e=" + string(a.form.editing.ID))
+	} else {
+		b.WriteString("|e=")
+	}
+	for _, src := range s.Sources {
+		if sourceSection(s, src) != a.settingsSection {
+			continue
+		}
+		fmt.Fprintf(&b, "|%s:%s:%s:%s:%v:%v", src.ID, src.Kind, src.Name, src.Addr, src.Remote, s.Enabled(src.ID))
+		if conn, ok := a.client.Conn(src.ID); ok {
+			fmt.Fprintf(&b, ":%v", conn.State)
+		}
+	}
+	return b.String()
+}
+
 func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 	sel := a.form.editing != nil && a.form.editing.ID == src.ID
 	row := ui.Column().Key(src.ID).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Style(style.Padding(Space12, Space12), style.Radius(RadiusControl), style.Gap(Space4))
@@ -200,19 +234,34 @@ func (a *App) manualSourcesIntro() {
 	})
 }
 
+func validRemoteURL(addr string) bool {
+	u, err := url.Parse(strings.TrimSpace(addr))
+	return err == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https") && u.User == nil && u.RawQuery == "" && u.Fragment == ""
+}
 func validateRemoteSource(src core.Source) error {
-	if src.Transport == "ssh" {
+	if src.Kind != core.KindHermes && src.Kind != core.KindHerdrTUI && src.Kind != core.KindHerdrCore {
+		return fmt.Errorf("%s", S("remote.kindUnsupported"))
+	}
+	switch src.Transport {
+	case "ssh":
 		if strings.TrimSpace(src.SSHHost) == "" {
+			return fmt.Errorf("%s", S("remote.invalidAddress"))
+		}
+		if src.Kind != core.KindHermes && strings.TrimSpace(src.SSHRemoteAddr) == "" && strings.TrimSpace(src.Addr) == "" {
+			return fmt.Errorf("%s", S("remote.sshRemoteMissing"))
+		}
+		return nil
+	case "relay-http":
+		if !validRemoteURL(src.Addr) {
 			return fmt.Errorf("%s", S("remote.invalidAddress"))
 		}
 		return nil
 	}
-	if src.Kind != core.KindHermes && src.Transport != "relay-http" {
+	if src.Kind == core.KindHermes {
+		if !validRemoteURL(src.Addr) {
+			return fmt.Errorf("%s", S("remote.invalidAddress"))
+		}
 		return nil
 	}
-	u, err := url.Parse(strings.TrimSpace(src.Addr))
-	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("%s", S("remote.invalidAddress"))
-	}
-	return nil
+	return fmt.Errorf("%s", S("remote.transportUnsupported"))
 }

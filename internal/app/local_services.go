@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -152,6 +153,7 @@ func (a *App) localServices() {
 			ui.Text(S("local.scanning")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 			a.settingsButton(S("settings.cancel")).OnClick(func() {
 				a.stopDiscovery()
+				a.refresh()
 			})
 		} else {
 			a.settingsButton(S("local.rescan")).OnClick(func() {
@@ -259,4 +261,35 @@ func discoveryLabel(s discovery.State) string {
 	default:
 		return S("local.unchecked")
 	}
+}
+
+// localServicesKey is the local page's identity: discovery results, access,
+// connection state and local history choices each change what it draws.
+func (a *App) localServicesKey() string {
+	var b strings.Builder
+	if a.discovery.loading {
+		b.WriteString("L|")
+	}
+	for _, r := range a.discovery.results {
+		fmt.Fprintf(&b, "%s:%v:%s|", discovery.Key(r.Endpoint), r.State, r.Addr)
+	}
+	s := a.settings.Get()
+	for _, src := range s.Sources {
+		if !s.Access[src.ID].Local {
+			continue
+		}
+		fmt.Fprintf(&b, "s:%s:%s:%s:%s:%v|", src.ID, src.Kind, src.Name, src.Addr, s.Enabled(src.ID))
+		if conn, ok := a.client.Conn(src.ID); ok {
+			fmt.Fprintf(&b, "%v|", conn.State)
+		}
+	}
+	for _, kind := range localHistoryKinds {
+		fmt.Fprintf(&b, "h:%s:%v:%v|", kind, a.historyInstalled[kind], s.Enabled(defaultHistoryID(kind)))
+		for _, src := range s.Sources {
+			if src.Kind == kind && defaultHistorySource(src) {
+				fmt.Fprintf(&b, "c:%s:%v|", src.ID, s.Enabled(src.ID))
+			}
+		}
+	}
+	return b.String()
 }

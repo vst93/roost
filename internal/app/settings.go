@@ -18,6 +18,7 @@ import (
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
 	"net"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -58,14 +59,21 @@ func (a *App) closeSettings() {
 	a.screen.Set(ScreenChat)
 	a.settingsSources = false
 	a.settingsPage = settingsSourcePage
-	a.form = newSettingsForm()
+	a.resetSettingsForm()
 	a.refresh()
+}
+func (a *App) resetSettingsForm() {
+	a.formGen++
+	a.form = newSettingsForm()
 }
 func (a *App) settingsView() {
 	compact := compactSettings()
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		a.settingsPaneHeader()
-		a.localStorageBanner()
+		ui.Dynamic(func() {
+			a.rev.Get()
+			a.localStorageBanner()
+		})
 		if compact {
 			ui.Dynamic(func() {
 				a.rev.Get()
@@ -205,11 +213,14 @@ func (a *App) editSource(src core.Source) {
 	case "relay-http":
 		tr = 2
 	}
+	if a.settingsSection == settingsRemote && src.Kind != core.KindHermes && tr == 0 {
+		tr = 1
+	}
 	sshPort := ""
 	if src.SSHPort > 0 {
 		sshPort = strconv.Itoa(src.SSHPort)
 	}
-	a.form = newSettingsForm()
+	a.resetSettingsForm()
 	a.form.editing = &src
 	a.form.name.Set(src.Name)
 	a.form.kind.Set(kindIndex(src.Kind))
@@ -219,6 +230,7 @@ func (a *App) editSource(src core.Source) {
 	a.form.sshUser.Set(src.SSHUser)
 	a.form.sshPort.Set(sshPort)
 	a.form.sshRemoteAddr.Set(src.SSHRemoteAddr)
+	a.form.relayTarget.Set(src.RelayTarget)
 	if src.ID != "" {
 		a.form.token.Set(a.secret(src.ID, "token"))
 		a.form.user.Set(a.secret(src.ID, "user"))
@@ -227,7 +239,22 @@ func (a *App) editSource(src core.Source) {
 	a.refresh()
 }
 func newSettingsForm() settingsForm {
-	return settingsForm{name: ui.NewSignal(""), addr: ui.NewSignal(""), kind: ui.NewSignal(0), transport: ui.NewSignal(0), sshHost: ui.NewSignal(""), sshUser: ui.NewSignal(""), sshPort: ui.NewSignal(""), sshRemoteAddr: ui.NewSignal(""), token: ui.NewSignal(""), user: ui.NewSignal(""), pass: ui.NewSignal("")}
+	return settingsForm{name: ui.NewSignal(""), addr: ui.NewSignal(""), kind: ui.NewSignal(0), transport: ui.NewSignal(0), sshHost: ui.NewSignal(""), sshUser: ui.NewSignal(""), sshPort: ui.NewSignal(""), sshRemoteAddr: ui.NewSignal(""), relayTarget: ui.NewSignal(""), token: ui.NewSignal(""), user: ui.NewSignal(""), pass: ui.NewSignal("")}
+}
+
+var sourceKindNames = []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP"}
+
+func sourceKindLabels(section settingsSection) []string {
+	if section == settingsRemote {
+		return []string{"Hermes", "herdr", "herdr-core"}
+	}
+	return sourceKindNames
+}
+func remoteTransportChoices(kind core.SourceKind) (labels []string, values []int) {
+	if kind == core.KindHermes {
+		return []string{S("remote.transportDirect"), "SSH", "Roost Relay"}, []int{0, 1, 2}
+	}
+	return []string{"SSH", "Roost Relay"}, []int{1, 2}
 }
 func kindIndex(k core.SourceKind) int {
 	switch k {
@@ -335,21 +362,35 @@ func (a *App) settingsForm() {
 		}).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 			ui.ScrollView().Key("settings-content").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space16)).Children(func() {
-					if a.form.editing != nil {
-						a.sourceFields()
-					} else if a.settingsSection == settingsLocal {
-						a.localServices()
-					} else {
-						a.manualSourcesIntro()
-					}
+					ui.DynamicOn(func() string {
+						a.rev.Get()
+						return a.sourceContentKey()
+					}, func(_ string) {
+						if a.form.editing != nil {
+							a.sourceFields()
+						} else if a.settingsSection == settingsLocal {
+							a.localServices()
+						} else {
+							a.manualSourcesIntro()
+						}
+					})
 				})
 			})
-			if a.form.editing != nil {
+			ui.DynamicOn(func() string {
+				a.rev.Get()
+				if a.form.editing == nil {
+					return ""
+				}
+				return fmt.Sprintf("%d:%s", a.formGen, a.form.editing.ID)
+			}, func(key string) {
+				if key == "" || a.form.editing == nil {
+					return
+				}
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(0, padding, Space12, padding)).Children(func() {
 					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(a.pal.Stroke), style.Margin(0, 0, Space8, 0))
 					a.sourceActions(a.form.editing)
 				})
-			}
+			})
 		})
 		// The page the settings view is on is a binding inside it, not part of
 		// what the view is made with: switching a page does not remake the
@@ -370,6 +411,20 @@ func (a *App) settingsForm() {
 		})
 	})
 }
+
+// sourceContentKey is what the source page's content is made of: the source
+// being edited, or the local/manual page. It does not include unrelated
+// revisions, so the form's editors keep their undo history while the rest of
+// the window changes.
+func (a *App) sourceContentKey() string {
+	if a.form.editing == nil {
+		if a.settingsSection == settingsLocal {
+			return fmt.Sprintf("local:%d:%s", a.formGen, a.localServicesKey())
+		}
+		return fmt.Sprintf("manual:%d:%d", a.formGen, a.settingsSection)
+	}
+	return fmt.Sprintf("edit:%d:%s:%d", a.formGen, a.form.editing.ID, a.settingsSection)
+}
 func (a *App) settingsHeading(title string) {
 	ui.Text(title).Role(ui.RoleHeading).Level(1).Style(style.FontSize(27), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
 }
@@ -389,14 +444,23 @@ func (a *App) sourceFields() {
 	}
 	ui.Column().Style(style.Gap(Space4)).Children(func() {
 		a.settingsHeading(title)
-		ui.Text(a.settingsSection.title()+" · "+view.KindLabel(src.Kind)).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+		ui.Text(func() string {
+			return a.settingsSection.title() + " · " + view.KindLabel(kindOf(a.form.kind.Get()))
+		}).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 	})
-	_, connectedSource := a.client.Conn(src.ID)
-	if src.ID != "" && (connectedSource || !a.settings.Get().Enabled(src.ID)) {
+	ui.Dynamic(func() {
+		a.rev.Get()
+		if src.ID == "" {
+			return
+		}
+		_, connected := a.client.Conn(src.ID)
+		if !connected && a.settings.Get().Enabled(src.ID) {
+			return
+		}
 		ui.Column().Style(style.Padding(Space12), style.Radius(RadiusCard), style.Background(a.pal.Bg)).Children(func() {
 			a.sourceDiagnostics(src.ID)
 		})
-	}
+	})
 	field := func(label string, v *ui.Signal[string], placeholder, hint string) {
 		ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 			ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
@@ -417,119 +481,175 @@ func (a *App) sourceFields() {
 	}
 	a.sectionTitle(S("settings.sectionConnection"))
 	field(S("settings.name"), a.form.name, "Laptop", "")
-	if !managed && a.settingsSection != settingsRemote {
+	if !managed {
 		ui.Column().Style(style.Gap(Space8)).Children(func() {
 			ui.Text(S("settings.kind")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-			kinds := []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP"}
-			kindSig := ui.NewSignal(kinds[a.form.kind.Peek()])
-			a.sourceKindSelect(kindSig, kinds, func(i int) {
-				a.form.kind.Set(i)
-				src.Kind = kindOf(i)
+			labels := sourceKindLabels(a.settingsSection)
+			cur := kindIndex(kindOf(a.form.kind.Peek()))
+			kindSig := ui.NewSignal("Hermes")
+			if cur >= 0 && cur < len(sourceKindNames) {
+				kindSig = ui.NewSignal(sourceKindNames[cur])
+			}
+			a.sourceKindSelect(kindSig, labels, func(i int) {
+				if i < 0 || i >= len(labels) {
+					return
+				}
+				full := slices.Index(sourceKindNames, labels[i])
+				if full < 0 {
+					return
+				}
+				a.form.kind.Set(full)
+				src.Kind = kindOf(full)
+				if a.settingsSection == settingsRemote && src.Kind != core.KindHermes && a.form.transport.Peek() == 0 {
+					a.form.transport.Set(1)
+				}
 			})
 		})
 	}
-	if src.Kind == core.KindACP {
-		field(S("settings.acpSocket"), a.form.addr, "/path/to/agent.sock", S("settings.acpSocketHint"))
-	} else if src.Kind.ReadOnly() {
-		field(S("settings.historyFolder"), a.form.addr, "", S("settings.historyFolderHint"))
-	} else if src.Kind == core.KindHermes {
-		if !managed {
-			if a.settingsSection == settingsRemote {
-				ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
-					ui.Text(S("remote.transport")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-					a.glassSegmented(a.form.transport, nil, S("remote.transportDirect"), "SSH", "Roost Relay").Style(style.MinHeight(a.segmentedHeight()))
+	ui.DynamicOn(func() core.SourceKind {
+		return kindOf(a.form.kind.Get())
+	}, func(kind core.SourceKind) {
+		switch {
+		case kind == core.KindACP:
+			field(S("settings.acpSocket"), a.form.addr, "/path/to/agent.sock", S("settings.acpSocketHint"))
+		case kind.ReadOnly():
+			field(S("settings.historyFolder"), a.form.addr, "", S("settings.historyFolderHint"))
+		case kind == core.KindHermes:
+			if !managed {
+				if a.settingsSection == settingsRemote {
+					a.remoteTransportRow(kind)
+				}
+				ui.DynamicOn(func() int {
+					return a.form.transport.Get()
+				}, func(tr int) {
+					switch tr {
+					case 1:
+						field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
+						field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
+						field(S("remote.sshPort"), a.form.sshPort, "22", "")
+						field(S("remote.sshSocket"), a.form.sshRemoteAddr, "127.0.0.1:9119", "")
+					case 2:
+						field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
+						field(S("remote.relayTarget"), a.form.relayTarget, "", S("remote.relayTargetHint"))
+					default:
+						hint := ""
+						if a.settingsSection == settingsRemote {
+							hint = S("remote.addressHint")
+						}
+						field(S("settings.addr"), a.form.addr, S("settings.addrHint"), hint)
+					}
+				})
+			} else {
+				ui.Text(src.Addr).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+			}
+			a.sectionTitle(S("settings.sectionAuth"))
+			field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
+			ui.Text(S("settings.orAccount")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(0, 0, Space4, 0))
+			field(S("settings.user"), a.form.user, "", "")
+			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+				ui.Text(S("settings.pass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+				in := a.textInput(a.form.pass).Password(true).Label(S("settings.pass")).Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+				if compact {
+					in = in.Style(style.MinHeight(TouchTarget))
+				}
+			})
+			if src.ID != "" {
+				ui.Text(S("remote.credentialsHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+				a.settingsButton(S("remote.clearCredentials")).OnClick(func() {
+					a.confirm = confirmState{open: true, title: S("remote.clearCredentials"), action: S("remote.confirmClear"), body: view.SourceLabel(*src) + " · " + string(src.ID) + "\n" + S("remote.clearCredentialsHint"), onYes: a.clearSourceCredentials}
+					a.refresh()
 				})
 			}
-			switch a.form.transport.Peek() {
-			case 1:
-				field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
-				field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
-				field(S("remote.sshPort"), a.form.sshPort, "22", "")
-				field(S("remote.sshSocket"), a.form.sshRemoteAddr, "127.0.0.1:9119", "")
-			case 2:
-				field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
-			default:
-				hint := ""
-				if a.settingsSection == settingsRemote {
-					hint = S("remote.addressHint")
-				}
-				field(S("settings.addr"), a.form.addr, S("settings.addrHint"), hint)
-			}
-		} else {
-			ui.Text(src.Addr).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-		}
-		a.sectionTitle(S("settings.sectionAuth"))
-		field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
-		ui.Text(S("settings.orAccount")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(0, 0, Space4, 0))
-		field(S("settings.user"), a.form.user, "", "")
-		ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
-			ui.Text(S("settings.pass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-			in := a.textInput(a.form.pass).Password(true).Label(S("settings.pass")).Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
-			if compact {
-				in = in.Style(style.MinHeight(TouchTarget))
-			}
-		})
-		if src.ID != "" {
-			ui.Text(S("remote.credentialsHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-			a.settingsButton(S("remote.clearCredentials")).OnClick(func() {
-				a.confirm = confirmState{open: true, title: S("remote.clearCredentials"), action: S("remote.confirmClear"), body: view.SourceLabel(*src) + " · " + string(src.ID) + "\n" + S("remote.clearCredentialsHint"), onYes: a.clearSourceCredentials}
-			})
-		}
-	} else if !managed {
-		if a.settingsSection == settingsRemote {
-			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
-				ui.Text(S("remote.transport")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-				a.glassSegmented(a.form.transport, nil, S("remote.transportDirect"), "SSH", "Roost Relay").Style(style.MinHeight(a.segmentedHeight()))
-			})
-			switch a.form.transport.Peek() {
-			case 1:
-				field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
-				field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
-				field(S("remote.sshPort"), a.form.sshPort, "22", "")
-				field(S("remote.sshSocket"), a.form.sshRemoteAddr, "/run/user/1000/herdr.sock", "")
-			case 2:
-				field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
-				field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
-			default:
+		case !managed:
+			if a.settingsSection == settingsRemote {
+				a.remoteTransportRow(kind)
+				ui.DynamicOn(func() int {
+					return a.form.transport.Get()
+				}, func(tr int) {
+					switch tr {
+					case 1:
+						field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
+						field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
+						field(S("remote.sshPort"), a.form.sshPort, "22", "")
+						field(S("remote.sshSocket"), a.form.sshRemoteAddr, "/run/user/1000/herdr.sock", "")
+					case 2:
+						field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
+						field(S("remote.relayTarget"), a.form.relayTarget, "", S("remote.relayTargetHint"))
+						field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
+					default:
+						field(S("settings.addr"), a.form.addr, "/run/user/1000/herdr.sock", S("remote.transportUnsupported"))
+					}
+				})
+			} else {
 				field(S("settings.addr"), a.form.addr, "/run/user/1000/herdr.sock", "")
 			}
-		} else {
-			field(S("settings.addr"), a.form.addr, "/run/user/1000/herdr.sock", "")
 		}
-	}
+	})
 	if src.ID != "" {
 		a.settingsButton(S("settings.delete")).OnClick(func() {
 			id := src.ID
 			a.confirm = confirmState{open: true, title: S("settings.delete"), body: view.SourceLabel(*src) + " · " + string(src.ID) + "\n" + S("remote.removeHint"), onYes: func() {
 				a.removeSource(id)
 			}}
+			a.refresh()
 		})
 	}
-	if a.confirm.open {
-		a.confirmDialog()
-	}
-}
-func (a *App) sourceActions(src *core.Source) {
-	ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-		a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill)).Disabled(a.form.testing || !a.settings.Get().Enabled(src.ID)).OnClick(func() {
-			a.testSource()
-		})
-		if a.form.testing {
-			ui.Spinner()
+	ui.Dynamic(func() {
+		a.rev.Get()
+		if a.confirm.open {
+			a.confirmDialog()
 		}
-		ui.Spacer()
-		a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill)).Disabled(strings.TrimSpace(a.form.name.Peek()) == "").OnClick(a.saveSource)
 	})
-	if a.form.testMsg != "" {
-		col := a.pal.Done
-		if a.form.testErr {
-			col = a.pal.Blocked
+}
+
+func (a *App) remoteTransportRow(kind core.SourceKind) {
+	labels, values := remoteTransportChoices(kind)
+	ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+		ui.Text(S("remote.transport")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+		cur := a.form.transport.Peek()
+		idx := 0
+		for i, v := range values {
+			if v == cur {
+				idx = i
+			}
 		}
-		ui.Text(a.form.testMsg).Style(style.FontSize(12), style.TextColor(col), style.Padding(Space8, Space4, 0, Space4))
-	}
-	if a.form.err != nil {
-		ui.Text(a.form.err.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked), style.Padding(Space8, Space4, 0, Space4))
-	}
+		sel := ui.NewSignal(idx)
+		a.glassSegmented(sel, func(i int) {
+			if i >= 0 && i < len(values) {
+				a.form.transport.Set(values[i])
+			}
+		}, labels...).Style(style.MinHeight(a.segmentedHeight()))
+	})
+}
+
+func (a *App) sourceActions(src *core.Source) {
+	ui.Dynamic(func() {
+		a.rev.Get()
+		testing := a.form.testing
+		enabled := a.settings.Get().Enabled(src.ID)
+		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill)).Disabled(testing || !enabled).OnClick(func() {
+				a.testSource()
+			})
+			if testing {
+				ui.Spinner()
+			}
+			ui.Spacer()
+			a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill)).Disabled(func() bool {
+				return strings.TrimSpace(a.form.name.Get()) == ""
+			}).OnClick(a.saveSource)
+		})
+		if a.form.testMsg != "" {
+			col := a.pal.Done
+			if a.form.testErr {
+				col = a.pal.Blocked
+			}
+			ui.Text(a.form.testMsg).Style(style.FontSize(12), style.TextColor(col), style.Padding(Space8, Space4, 0, Space4))
+		}
+		if a.form.err != nil {
+			ui.Text(a.form.err.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked), style.Padding(Space8, Space4, 0, Space4))
+		}
+	})
 }
 func (a *App) sourceKindSelect(value *ui.Signal[string], kinds []string, onPick func(int)) {
 	c := ui.Current()
@@ -567,6 +687,7 @@ func (a *App) confirmDialog() {
 		ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
 			a.settingsButton(S("settings.cancel")).OnClick(func() {
 				a.confirm = confirmState{}
+				a.refresh()
 			})
 			action := a.confirm.action
 			if action == "" {
@@ -578,9 +699,34 @@ func (a *App) confirmDialog() {
 				if fn != nil {
 					fn()
 				}
+				a.refresh()
 			})
 		})
 	})
+}
+
+// formSource is the source described by the current form, before saving or
+// probing it.
+func (a *App) formSource() core.Source {
+	src := core.Source{
+		Kind: kindOf(a.form.kind.Get()), Name: strings.TrimSpace(a.form.name.Get()), Addr: strings.TrimSpace(a.form.addr.Get()),
+		SSHHost: strings.TrimSpace(a.form.sshHost.Get()), SSHUser: strings.TrimSpace(a.form.sshUser.Get()),
+		SSHRemoteAddr: strings.TrimSpace(a.form.sshRemoteAddr.Get()), RelayTarget: strings.TrimSpace(a.form.relayTarget.Get()),
+	}
+	if p, err := strconv.Atoi(strings.TrimSpace(a.form.sshPort.Get())); err == nil && p > 0 {
+		src.SSHPort = p
+	}
+	switch a.form.transport.Get() {
+	case 1:
+		src.Transport = "ssh"
+	case 2:
+		src.Transport = "relay-http"
+	}
+	if a.form.editing != nil {
+		src.ID = a.form.editing.ID
+		src.Remote, src.ViaHub = a.form.editing.Remote, a.form.editing.ViaHub
+	}
+	return src
 }
 func (a *App) testSource() {
 	if a.form.editing == nil || a.form.testing {
@@ -594,12 +740,13 @@ func (a *App) testSource() {
 	a.form.testing = true
 	a.form.testMsg = ""
 	editing := a.form.editing
-	src := core.Source{ID: editing.ID, Kind: kindOf(a.form.kind.Get()), Name: a.form.name.Get(), Addr: a.form.addr.Get()}
+	src := a.formSource()
 	if a.settingsSection == settingsRemote {
 		if err := validateRemoteSource(src); err != nil {
 			a.form.testing = false
 			a.form.testMsg = err.Error()
 			a.form.testErr = true
+			a.refresh()
 			return
 		}
 	}
@@ -623,7 +770,7 @@ func (a *App) testSource() {
 			}
 			a.form.testing = false
 			a.form.testCancel = nil
-			if a.form.addr.Get() != src.Addr || a.form.name.Get() != src.Name || kindOf(a.form.kind.Get()) != src.Kind || a.form.token.Get() != token || a.form.user.Get() != user || a.form.pass.Get() != pass {
+			if a.form.addr.Get() != src.Addr || a.form.name.Get() != src.Name || kindOf(a.form.kind.Get()) != src.Kind || a.form.token.Get() != token || a.form.user.Get() != user || a.form.pass.Get() != pass || a.form.transport.Peek() != transportIndex(src.Transport) {
 				a.form.testMsg, a.form.testErr = S("source.testChanged"), true
 				return
 			}
@@ -641,7 +788,7 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 	case core.KindHermes:
 		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID, Token: token, User: user, Pass: pass}
 		if src.Transport == "relay-http" && src.Addr != "" {
-			cfg.BaseURL = strings.TrimRight(src.Addr, "/") + "/v1/hermes"
+			cfg.BaseURL = relayBaseURL(src)
 		} else if src.Transport == "ssh" && src.SSHHost != "" {
 			remoteAddr := src.SSHRemoteAddr
 			if remoteAddr == "" {
@@ -676,11 +823,12 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 				}
 			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
+			targetID := relayTargetID(src, "herdr-tui")
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
-				return relay.DialRPCStream(ctx, src.Addr, token, "herdr-tui", "")
+				return relay.DialRPCStream(ctx, src.Addr, token, targetID, "")
 			}
 			cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
-				return relay.DialBinaryStream(ctx, src.Addr, token, "herdr-tui", "")
+				return relay.DialBinaryStream(ctx, src.Addr, token, targetID, "")
 			}
 		}
 		return herdrtui.New(cfg), nil
@@ -695,8 +843,9 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
+			targetID := relayTargetID(src, "herdr-core")
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
-				return relay.DialRPCStream(ctx, src.Addr, token, "herdr-core", "")
+				return relay.DialRPCStream(ctx, src.Addr, token, targetID, "")
 			}
 		}
 		return herdrcore.New(cfg), nil
@@ -714,22 +863,12 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 func (a *App) saveSource() {
 	a.cancelFormTest()
 	s := a.settings.Get()
-	src := core.Source{ID: a.form.editing.ID, Kind: kindOf(a.form.kind.Get()), Name: strings.TrimSpace(a.form.name.Get()), Addr: strings.TrimSpace(a.form.addr.Get()), SSHHost: strings.TrimSpace(a.form.sshHost.Get()), SSHUser: strings.TrimSpace(a.form.sshUser.Get()), SSHRemoteAddr: strings.TrimSpace(a.form.sshRemoteAddr.Get())}
+	src := a.formSource()
 	if src.Kind == core.KindACP && !filepath.IsAbs(src.Addr) {
 		a.form.err = fmt.Errorf("%s", S("settings.acpSocketHint"))
 		a.refresh()
 		return
 	}
-	if p, err := strconv.Atoi(strings.TrimSpace(a.form.sshPort.Get())); err == nil && p > 0 {
-		src.SSHPort = p
-	}
-	switch a.form.transport.Get() {
-	case 1:
-		src.Transport = "ssh"
-	case 2:
-		src.Transport = "relay-http"
-	}
-	src.Remote, src.ViaHub = a.form.editing.Remote, a.form.editing.ViaHub
 	if a.settingsSection == settingsRemote {
 		if err := validateRemoteSource(src); err != nil {
 			a.form.err = err
@@ -771,7 +910,7 @@ func (a *App) saveSource() {
 		return
 	}
 	a.settingsSection = sourceSection(s, src)
-	a.form = newSettingsForm()
+	a.resetSettingsForm()
 	a.replaceConnections()
 	a.refresh()
 }
@@ -814,7 +953,7 @@ func (a *App) removeSource(id core.SourceID) {
 			break
 		}
 	}
-	a.form = newSettingsForm()
+	a.resetSettingsForm()
 	a.replaceConnections()
 	a.refresh()
 }
@@ -895,6 +1034,7 @@ func (a *App) replaceConnections() {
 			}
 		}
 	}()
+	a.updateRelayTargets()
 	a.refresh()
 }
 func maxf(a, b float32) float32 {
@@ -902,4 +1042,27 @@ func maxf(a, b float32) float32 {
 		return a
 	}
 	return b
+}
+
+func transportIndex(t string) int {
+	switch t {
+	case "ssh":
+		return 1
+	case "relay-http":
+		return 2
+	}
+	return 0
+}
+func relayTargetID(src core.Source, fallback string) string {
+	if t := strings.TrimSpace(src.RelayTarget); t != "" {
+		return t
+	}
+	return fallback
+}
+func relayBaseURL(src core.Source) string {
+	base := strings.TrimRight(strings.TrimSpace(src.Addr), "/")
+	if t := strings.TrimSpace(src.RelayTarget); t != "" {
+		return base + "/v1/hermes-target/" + url.PathEscape(t)
+	}
+	return base + "/v1/hermes"
 }

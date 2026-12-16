@@ -213,3 +213,49 @@ func TestPingStreamClosesOnlyASilentPeer(t *testing.T) {
 		t.Fatal("a peer that never answers a ping was never reported dead")
 	}
 }
+
+// A relay with several Hermes targets is explicit about which one a request
+// reaches, and a target update takes effect without restarting the listener.
+func TestRelayHermesTargetSelectionAndUpdate(t *testing.T) {
+	backend := func(body string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(body + " " + r.URL.Path))
+		}))
+	}
+	a, b := backend("A"), backend("B")
+	defer a.Close()
+	defer b.Close()
+	srv := NewServer(Config{Token: "secret-token", Targets: []Target{
+		{ID: "a", Kind: "hermes", Addr: a.URL},
+		{ID: "b", Kind: "hermes", Addr: b.URL},
+	}})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	get := func(path string) (int, string) {
+		req, err := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer secret-token")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(data)
+	}
+	if code, _ := get("/v1/hermes/api/sessions"); code != http.StatusConflict {
+		t.Fatalf("ambiguous Hermes proxy status = %d, want 409", code)
+	}
+	if code, body := get("/v1/hermes-target/a/api/sessions"); code != http.StatusOK || body != "A /api/sessions" {
+		t.Fatalf("target a = %d %q", code, body)
+	}
+	if code, body := get("/v1/hermes-target/b/api/sessions"); code != http.StatusOK || body != "B /api/sessions" {
+		t.Fatalf("target b = %d %q", code, body)
+	}
+	srv.SetTargets([]Target{{ID: "b", Kind: "hermes", Addr: b.URL}})
+	if code, body := get("/v1/hermes/api/sessions"); code != http.StatusOK || body != "B /api/sessions" {
+		t.Fatalf("single target after update = %d %q", code, body)
+	}
+}
