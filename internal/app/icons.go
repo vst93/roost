@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -40,6 +41,7 @@ var iconSet = sync.OnceValue(func() map[string]*ui.SVG {
 		"monitor", "sun", "moon", "width-narrow", "width-wide", "fold-all", "unfold-all", "agent", "tool", "remote",
 		"agent-claude", "agent-codex", "agent-copilot", "agent-openai", "agent-pi",
 		"folder", "branch", "history", "split-right", "split-down",
+		"paperclip", "file", "image",
 	}
 	set := make(map[string]*ui.SVG, len(names))
 	for _, name := range names {
@@ -94,39 +96,27 @@ func icon(name string) *ui.SVG {
 
 // Text-button insets can exceed the width of a compact icon control. Let its
 // hit area be sized independently of the centred drawing.
-func iconButton(c *ui.Context, name, label string) ui.Element {
-	b := ui.ButtonBase(c).Padding(0).Radius(RadiusPill).Label(label).Tooltip(label)
-	if b.Pressed() {
-		b.Background(pressWashOf(c))
-	} else if b.Hovered() {
-		b.Background(hoverWashOf(c))
-	}
-	if b.FocusVisible() {
-		b.FocusRing(true)
-	}
+func iconButton(name, label string) ui.Element {
+	b := ui.ButtonBase().Style(s.Padding(0), s.Radius(RadiusPill), s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()))).Label(label).Tooltip(label)
+	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf())))
+	b.FocusRing(true)
 	return b.Children(func() {
-		ui.Icon(c, icon(name)).Size(16, 16)
+		ui.Icon(icon(name)).Style(s.Width(16), s.Height(16))
 	})
 }
 
-func iconSquare(c *ui.Context, name, label string, size float32) ui.Element {
-	return iconButton(c, name, label).Size(size, size)
+func iconSquare(name, label string, size float32) ui.Element {
+	return iconButton(name, label).Style(s.Width(size), s.Height(size))
 }
 
 // bareIconSquare is intentionally bare: grouped toolbar surfaces provide the
 // material, while an icon keeps only a quiet hover/pressed tint. This avoids a
 // rounded tile inside another rounded glass group.
-func bareIconSquare(c *ui.Context, name, label string, size float32) ui.Element {
-	b := ui.ButtonBase(c).Size(size, size).Radius(RadiusPill).Label(label).Tooltip(label)
-	if b.Pressed() {
-		b.Background(pressWashOf(c))
-	} else if b.Hovered() {
-		b.Background(hoverWashOf(c))
-	}
-	if b.FocusVisible() {
-		b.FocusRing(true)
-	}
-	return b.Children(func() { ui.Icon(c, icon(name)).Size(16, 16) })
+func bareIconSquare(name, label string, size float32) ui.Element {
+	b := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Radius(RadiusPill), s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()))).Label(label).Tooltip(label)
+	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf())))
+	b.FocusRing(true)
+	return b.Children(func() { ui.Icon(icon(name)).Style(s.Width(16), s.Height(16)) })
 }
 
 // wordedIconButton is an icon followed by its word, as one button.
@@ -135,20 +125,24 @@ func bareIconSquare(c *ui.Context, name, label string, size float32) ui.Element 
 // Button's own label *is* its accessible name: building it with the word and
 // then adding a Text element of the same word makes assistive technology read
 // the name twice ("Add a source Add a source"), which is what this replaces.
-func wordedIconButton(c *ui.Context, name, label string, size float32) ui.Element {
-	b := ui.Button(c, "")
+// glassIconSquare is a toolbar icon with the same quiet glass material as the
+// search field: it reads as a control on the sidebar lens without drawing a
+// second nested pill.
+func (a *App) glassIconSquare(name, label string, size float32) ui.Element {
+	b := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Radius(RadiusPill)).Label(label).Tooltip(label)
+	b.Material(iconGlassMaterial{a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed()})
+	b.FocusRing(true)
+	return b.Children(func() { ui.Icon(icon(name)).Style(s.Width(16), s.Height(16)) })
+}
+
+func wordedIconButton(name, label string, size float32) ui.Element {
+	b := ui.Button("")
 	b.Label(label)
-	if b.Pressed() {
-		b.Background(pressWashOf(c))
-	} else if b.Hovered() {
-		b.Background(hoverWashOf(c))
-	}
-	if b.FocusVisible() {
-		b.FocusRing(true)
-	}
+	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf())))
+	b.FocusRing(true)
 	return b.Children(func() {
-		ui.Icon(c, icon(name)).Size(size, size)
-		ui.Text(c, label).FontSize(size).SingleLine()
+		ui.Icon(icon(name)).Style(s.Width(size), s.Height(size))
+		ui.Text(label).Style(s.FontSize(size), s.SingleLine(true))
 	})
 }
 
@@ -160,10 +154,10 @@ func wordedIconButton(c *ui.Context, name, label string, size float32) ui.Elemen
 // the interface; an agent's mark belongs to the agent, and the reason to draw it
 // at all is that a person recognises it. What is shared is the size and the box,
 // which is what makes a row of them look like one row.
-func agentMark(c *ui.Context, agent string, size float32) ui.Element {
+func agentMark(agent string, size float32) ui.Element {
 	name, known := agentIcon(agent)
 	if !known {
-		return ui.Icon(c, icon(name)).Size(size, size).TextColor(ui.Transparent)
+		return ui.Icon(icon(name)).Style(s.Width(size), s.Height(size), s.TextColor(s.Transparent))
 	}
-	return ui.Image(c, icon(name)).Size(size, size).Shrink(0)
+	return ui.Image(icon(name)).Style(s.Width(size), s.Height(size), s.NoShrink(true))
 }

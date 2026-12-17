@@ -3,38 +3,67 @@ package app
 import (
 	"context"
 	"fmt"
-	"time"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
+	"time"
 )
 
-// Group chats in the sidebar.
-//
-// A room is drawn as its own section above the conversations, inside the same
-// inventory, because it is a different kind of thing: a conversation is one
-// agent's turn-taking, a room is several agents answering one shared log. They
-// share the window's one navigation gesture — a row here is a pane there — and
-// nothing else.
-//
-// The section is deliberately outside the filter panel's reach. A room has no
-// status, no draft and no pin, so a filter that narrows conversations has
-// nothing to say about it; hiding rooms because a person filtered by status
-// would make them disappear for a reason the panel never mentioned. The
-// heading's count is therefore only ever the conversations' count.
+func (a *App) roomItems() []sidebarItem { // Group chats in the sidebar.
+	//
+	// A room is drawn as its own section above the conversations, inside the same
+	// inventory, because it is a different kind of thing: a conversation is one
+	// agent's turn-taking, a room is several agents answering one shared log. They
+	// share the window's one navigation gesture — a row here is a pane there — and
+	// nothing else.
+	//
+	// The section is deliberately outside the filter panel's reach. A room has no
+	// status, no draft and no pin, so a filter that narrows conversations has
+	// nothing to say about it; hiding rooms because a person filtered by status
+	// would make them disappear for a reason the panel never mentioned. The
+	// heading's count is therefore only ever the conversations' count.
+	// roomItems is the room section: one heading, then one row per room.
+	//
+	// It returns nothing at all when this inventory's runtimes have no rooms, which
+	// is what an older gateway that refuses the groups methods produces. No
+	// heading, no empty state, no error: a runtime without group chats simply has
+	// no group chats.
+	// inventoryRooms is this inventory's rooms, newest activity first. The client
+	// already sorts across sources; this keeps only the sources this inventory
+	// draws.
+	// roomSectionHeader draws the section's heading, in the same inset block as a
+	// session section's: both go through sectionHeading, so a room heading cannot
+	// drift into a slightly different row.
+	// A groups read that failed is said once, under the heading, rather than
+	// as an empty section: the rooms listed above it are the last ones that
+	// were read, and the person needs to know they may be stale.
+	// roomsUnavailable reports whether any source this inventory draws failed its
+	// last groups read. It is per inventory for the same reason the section is: a
+	// failure in a source this window is not showing is not this list's news.
+	// roomRow draws one room: its name, how many agents are seated, and what the
+	// room is doing now.
+	// roomRowLabel is the row's accessible name: the same three facts the row
+	// draws, in one sentence, because a reader gets no layout.
+	// roomActivity is what the room is doing, in the same vocabulary the session
+	// rows use: waiting on a person first, then working with the tool in hand, then
+	// nothing.
+	// roomHeaderTitle is what the window header calls a room. A room is not in the
+	// session list, so the ordinary title lookup has nothing to find.
+	// loadRoom reads a room's conversation into the transcript pane.
+	//
+	// It runs on the same path a session read does, with the same cancellation
+	// discipline: switching away must not leave a read running against a pane that
+	// has moved on.
+	// A room's log is read from the start and cut to its newest page, so
+	// the cursor it reports is the newest sequence read, not a way back
+	// into the log: the pane shows the tail and says so when there is
+	// more above it.
 
-// roomItems is the room section: one heading, then one row per room.
-//
-// It returns nothing at all when this inventory's runtimes have no rooms, which
-// is what an older gateway that refuses the groups methods produces. No
-// heading, no empty state, no error: a runtime without group chats simply has
-// no group chats.
-func (a *App) roomItems() []sidebarItem {
 	rooms := a.inventoryRooms()
 	if len(rooms) == 0 {
 		return nil
 	}
-	out := []sidebarItem{{roomHeader: true, roomCount: len(rooms)}}
+	out := []sidebarItem{{roomHeader: true, roomCount: len(rooms), roomsFailed: a.roomsUnavailable()}}
 	if a.collapsedRooms {
 		return out
 	}
@@ -43,45 +72,30 @@ func (a *App) roomItems() []sidebarItem {
 	}
 	return out
 }
-
-// inventoryRooms is this inventory's rooms, newest activity first. The client
-// already sorts across sources; this keeps only the sources this inventory
-// draws.
 func (a *App) inventoryRooms() []core.Room {
 	rooms := a.client.Rooms()
 	out := make([]core.Room, 0, len(rooms))
 	for _, r := range rooms {
-		if inventoryOf(a.sourceOf(r.Source).Kind) == a.inventory {
+		if inventoryOf(a.sourceOf(r.Source).Kind) == a.inventory.Get() {
 			out = append(out, r)
 		}
 	}
 	return out
 }
-
-// roomSectionHeader draws the section's heading, in the same inset block as a
-// session section's: both go through sectionHeading, so a room heading cannot
-// drift into a slightly different row.
-func (a *App) roomSectionHeader(c *ui.Context, it sidebarItem) {
-	ui.Column(c).Children(func() {
-		row := a.sectionHeading(c, S("rooms.section"), fmt.Sprint(it.roomCount), a.collapsedRooms)
-		if row.Clicked() {
+func (a *App) roomSectionHeader(it sidebarItem) {
+	ui.Column().Children(func() {
+		row := a.sectionHeading(S("rooms.section"), fmt.Sprint(it.roomCount), a.collapsedRooms)
+		row.OnClick(func() {
 			a.collapsedRooms = !a.collapsedRooms
 			a.refresh()
-		}
-		// A groups read that failed is said once, under the heading, rather than
-		// as an empty section: the rooms listed above it are the last ones that
-		// were read, and the person needs to know they may be stale.
+		})
 		if a.roomsUnavailable() {
-			ui.Row(c).Padding(0, Space16, Space4, Space16).Children(func() {
-				ui.Text(c, S("rooms.unavailable")).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
+			ui.Row().Style(s.Padding(0, Space16, Space4, Space16)).Children(func() {
+				ui.Text(S("rooms.unavailable")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1))
 			})
 		}
 	})
 }
-
-// roomsUnavailable reports whether any source this inventory draws failed its
-// last groups read. It is per inventory for the same reason the section is: a
-// failure in a source this window is not showing is not this list's news.
 func (a *App) roomsUnavailable() bool {
 	for _, conn := range a.inventoryConnections() {
 		if a.client.RoomErr(conn.Source.ID) != nil {
@@ -90,48 +104,32 @@ func (a *App) roomsUnavailable() bool {
 	}
 	return false
 }
-
-// roomRow draws one room: its name, how many agents are seated, and what the
-// room is doing now.
-func (a *App) roomRow(c *ui.Context, r core.Room, selectedBounds *ui.Rect) {
+func (a *App) roomRow(r core.Room) {
 	k := r.Key()
-	sel := a.hasSel && a.selected == k
-	ui.Column(c).Padding(0, Space12).Children(func() {
-		e := ui.Column(c).Padding(Space4, Space16).Gap(Space4).Height(RowHeight).Justify(ui.Center).Radius(RadiusControl).
-			Transition(colourTransition(c)).
-			Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(roomRowLabel(r))
-		if sel {
-			*selectedBounds = e.Bounds()
-			e.DrawOver(func(_ *ui.Painter, rect ui.Rect) {
-				if *selectedBounds != rect {
-					c.Invalidate()
-				}
-			})
-		} else if e.Hovered() {
-			e.Background(a.pal.hoverWash())
-		}
+	sel := a.hasSel.Peek() && a.selected.Peek() == k
+	ui.Column().Style(s.Padding(0, Space12)).Children(func() {
+		e := ui.Column().Style(s.Padding(Space4, Space16), s.Gap(Space4), s.Height(RowHeight), s.Justify(s.Center), s.Radius(RadiusControl), ui.Animate(colourTransition()), s.Hover(s.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(roomRowLabel(r))
+		a.trackSidebarRow(k, e)
 		e.Children(func() {
-			title := ui.Text(c, r.Name).FontSize(FontBodySm).FixedLineHeight(18).TextColor(a.pal.Text).MaxLines(1)
+			title := ui.Text(r.Name).Style(s.FontSize(FontBodySm), s.FixedLineHeight(18), s.TextColor(a.pal.Text), s.MaxLines(1))
 			if sel {
-				title.Bold()
+				title.Style(s.FontWeight(s.Bold))
 			}
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprintf(S("rooms.agents"), len(r.Members))).FontSize(FontLabel).
-					TextColor(a.pal.Text3).Grow(1).MaxLines(1)
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+				ui.Textf(S("rooms.agents"), len(r.Members)).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text3), s.Grow(1), s.MaxLines(1))
 				if status, tool := roomActivity(r); status != "" {
-					ui.Text(c, status).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1)
+					ui.Text(status).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text3), s.MaxLines(1))
 					if tool != "" {
-						ui.Text(c, tool).Font(MonoCode).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
+						ui.Text(tool).Style(s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1))
 					}
 				}
 			})
 		})
-		e.OnClick(func() { a.open(k) })
+		e.OnClick(func() {
+			a.open(k)
+		})
 	})
 }
-
-// roomRowLabel is the row's accessible name: the same three facts the row
-// draws, in one sentence, because a reader gets no layout.
 func roomRowLabel(r core.Room) string {
 	label := r.Name + " · " + fmt.Sprintf(S("rooms.agents"), len(r.Members))
 	if status, tool := roomActivity(r); status != "" {
@@ -142,10 +140,6 @@ func roomRowLabel(r core.Room) string {
 	}
 	return label + " · " + string(r.Source) + " / " + r.ID
 }
-
-// roomActivity is what the room is doing, in the same vocabulary the session
-// rows use: waiting on a person first, then working with the tool in hand, then
-// nothing.
 func roomActivity(r core.Room) (status, tool string) {
 	if r.Driver.Blocked {
 		return S("status.blocked"), ""
@@ -160,9 +154,6 @@ func roomActivity(r core.Room) (status, tool string) {
 	}
 	return "", ""
 }
-
-// roomHeaderTitle is what the window header calls a room. A room is not in the
-// session list, so the ordinary title lookup has nothing to find.
 func (a *App) roomTitle(k core.SessionKey) (string, bool) {
 	r, ok := a.client.Room(k)
 	if !ok {
@@ -170,12 +161,6 @@ func (a *App) roomTitle(k core.SessionKey) (string, bool) {
 	}
 	return r.Name, true
 }
-
-// loadRoom reads a room's conversation into the transcript pane.
-//
-// It runs on the same path a session read does, with the same cancellation
-// discipline: switching away must not leave a read running against a pane that
-// has moved on.
 func (a *App) loadRoom(k core.SessionKey) {
 	if a.loadCancel != nil {
 		a.loadCancel()
@@ -189,23 +174,21 @@ func (a *App) loadRoom(k core.SessionKey) {
 		defer cancel()
 		page, err := cl.RoomTranscript(ctx, k, 500)
 		a.update(func() {
-			if a.client != cl || a.selected != k || !a.hasSel || a.loadSeq != seq {
+			if a.client != cl || a.selected.Get() != k || !a.hasSel.Get() || a.loadSeq != seq {
 				return
 			}
 			a.loadCancel = nil
-			a.loading = false
+			a.loading.Set(false)
 			if err != nil {
-				a.loadErr = err
+				a.loadErr.Set(err)
 				return
 			}
-			a.loadErr = nil
-			// A room's log is read from the start and cut to its newest page, so
-			// the cursor it reports is the newest sequence read, not a way back
-			// into the log: the pane shows the tail and says so when there is
-			// more above it.
-			a.transcript = page.Events
-			a.transcriptMore, a.transcriptOlder, a.transcriptHistoryFull = page.HasMore, false, false
-			a.historyCursor = page.Cursor
+			a.loadErr.Set(nil)
+			a.transcript.Set(page.Events)
+			a.transcriptMore.Set(page.HasMore)
+			a.transcriptOlder.Set(false)
+			a.transcriptHistoryFull.Set(false)
+			a.historyCursor.Set(page.Cursor)
 			a.rememberTranscript(k)
 			a.reindexFind()
 			if a.restoreOnLoad {

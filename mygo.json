@@ -2,7 +2,9 @@
   "name": "roost",
   "id": "dev.roost.client",
   "identifier": "dev.roost.client",
-  "android": {"identifier": "dev.roost.client"},
+  "android": {
+    "identifier": "dev.roost.client"
+  },
   "version": "0.3.0",
   "copyright": "MIT",
   "description": "Where your agents come home to roost.",
@@ -22,5 +24,8 @@
     "publicKey": "ziZNrW3/2vAI+e+geB6RTlQ/dYvBgEiqdWAbu0cwJjY=",
     "github": "vst93/roost",
     "tagPrefix": "v"
+  },
+  "linux": {
+    "webview": false
   }
 }

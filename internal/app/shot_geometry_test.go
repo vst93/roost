@@ -4,6 +4,7 @@ import (
 	"image"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,7 +29,7 @@ func checkShotGeometry(t *testing.T, scene string, tt *ui.Tester, pal Palette, w
 
 	// Compare exported RGB channels, not ui.Color structs (which carry private
 	// color-space data). The background set comes from this scene's palette.
-	backgrounds := [...]ui.Color{pal.Bg, pal.Panel, pal.Elevated, pal.Hover, pal.Selected}
+	backgrounds := [...]s.Color{pal.Bg, pal.Panel, pal.Elevated, pal.Hover, pal.Selected}
 	black, bottomBlack, content := 0, 0, 0
 	const bottomRows = 40
 	// Inspect every pixel, including single-pixel black bands: no sampling.
@@ -73,7 +74,7 @@ func checkShotGeometry(t *testing.T, scene string, tt *ui.Tester, pal Palette, w
 
 	if scene == "streaming-dark" || scene == "streaming-still" {
 		check("G2.1", content >= 1000, "bottom %d rows have %d non-background pixels, want >= 1000", bottomRows, content)
-		composer, ok := tt.Access(S("composer.label"))
+		composer, ok := tt.AccessNamed(S("composer.label"))
 		check("G2.2", ok, "composer %q exists=%t, want true", S("composer.label"), ok)
 		r := composer.Bounds
 		check("G2.3", r.W > 0 && r.H > 0 && r.X >= 0 && r.Y >= 0 && r.X+r.W <= float32(w) && r.Y+r.H <= float32(h),

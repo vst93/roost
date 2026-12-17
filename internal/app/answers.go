@@ -2,16 +2,14 @@ package app
 
 import (
 	"context"
-	"fmt"
-	"runtime"
-	"strings"
-	"time"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
+	"runtime"
+	"strings"
+	"time"
 )
 
 type answerState struct {
@@ -22,12 +20,30 @@ type answerState struct {
 func askFieldKey(key core.AskKey, field string) string {
 	return string(key.Source) + "\x00" + key.ID + "\x00" + field
 }
-
 func (a *App) clearAsk(key core.AskKey) {
 	delete(a.answerForms, key)
 	delete(a.answers, key)
 	prefix := askFieldKey(key, "")
-	for field := range a.askHolders {
+	for field := range // answerAsk gates repeat submissions and keeps failure feedback with the
+	// question. A successful answer retires the request even if the adapter does
+	// not echo an AskDone notice back to its own caller.
+	// No UI-owned map is shared with the transport goroutine.
+	// an old response cannot clear or label a replacement's answer
+	// The form is done: clear it here rather than waiting for the notice the
+	// client echoes back. Behind a window that echo is a separate UI-thread
+	// callback, so a form would linger (and its inputs stay live) until it
+	// arrived; nothing about this form is still usable once the runtime
+	// accepted the answer.
+	// a stale form keeps its original prompts and input holders
+	// The card reads as part of the transcript, so it takes the transcript's
+	// reading column: the same width, centred on the same axis. Left to fill the
+	// pane it reached past the prose on both sides and stood out as the one block
+	// that ignored the column.
+	// The existing transport contract carries one string per question. Do not
+	// invent an encoding for a multiple-selection answer that it cannot carry.
+	// A single choice remains a one-tap answer. Multiple
+	// questions collect all values before one submission.
+	a.askHolders {
 		if strings.HasPrefix(field, prefix) {
 			delete(a.askHolders, field)
 		}
@@ -38,12 +54,8 @@ func (a *App) clearAsk(key core.AskKey) {
 		}
 	}
 }
-
-// answerAsk gates repeat submissions and keeps failure feedback with the
-// question. A successful answer retires the request even if the adapter does
-// not echo an AskDone notice back to its own caller.
 func (a *App) answerAsk(ask core.Ask, choice string, values map[string]string, secret string) {
-	if a.navigationBlocked() || !a.hasSel || a.selected != requestSession(ask) {
+	if a.navigationBlocked() || !a.hasSel.Get() || a.selected.Get() != requestSession(ask) {
 		return
 	}
 	key := ask.Key()
@@ -66,7 +78,6 @@ func (a *App) answerAsk(ask core.Ask, choice string, values map[string]string, s
 	}
 	st := &answerState{busy: true}
 	a.answers[key] = st
-	// No UI-owned map is shared with the transport goroutine.
 	answers := make(map[string]string, len(values))
 	for k, v := range values {
 		answers[k] = v
@@ -77,10 +88,11 @@ func (a *App) answerAsk(ask core.Ask, choice string, values map[string]string, s
 		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
 		defer cancel()
 		err := cl.AnswerCurrent(ctx, ask, choice, answers, secret)
-		a.update(func() { a.finishAnswer(cl, form, st, ask, err) })
+		a.update(func() {
+			a.finishAnswer(cl, form, st, ask, err)
+		})
 	}()
 }
-
 func (a *App) finishAnswer(cl *client.Client, form *answerForm, st *answerState, ask core.Ask, err error) {
 	if a.client != cl || a.answerForms[ask.Key()] != form || a.answers[ask.Key()] != st {
 		return
@@ -88,167 +100,172 @@ func (a *App) finishAnswer(cl *client.Client, form *answerForm, st *answerState,
 	st.busy, st.err = false, err
 	if form.stale || !cl.AskMatches(ask) {
 		form.stale = true
-		return // an old response cannot clear or label a replacement's answer
+		return
 	}
 	if err == nil {
 		cl.CompleteAnswer(ask)
-		// The form is done: clear it here rather than waiting for the notice the
-		// client echoes back. Behind a window that echo is a separate UI-thread
-		// callback, so a form would linger (and its inputs stay live) until it
-		// arrived; nothing about this form is still usable once the runtime
-		// accepted the answer.
 		a.clearAsk(ask.Key())
+		a.pumpQueues()
 	}
 }
+func (a *App) askCard(ask core.Ask) {
+	ui.Dynamic(func() {
+		a.rev.Get()
+		a.askCardBody(ask)
+	})
+}
 
-func (a *App) askCard(c *ui.Context, ask core.Ask) {
+func (a *App) askCardBody(ask core.Ask) {
+	c := ui.Current()
 	live := ask
 	form := a.bindAnswerForm(live)
-	ask = form.ask // a stale form keeps its original prompts and input holders
+	ask = form.ask
 	st := a.answers[ask.Key()]
 	busy := st != nil && st.busy
-	canAnswer := a.connected(core.SessionKey{Source: ask.Source, ID: ask.Session}) &&
-		a.capsOf(core.SessionKey{Source: ask.Source, ID: ask.Session}).Has(core.CapApprove)
+	canAnswer := a.connected(core.SessionKey{Source: ask.Source, ID: ask.Session}) && a.capsOf(core.SessionKey{Source: ask.Source, ID: ask.Session}).Has(core.CapApprove)
 	disabled := busy || !canAnswer || form.stale
-	// The card reads as part of the transcript, so it takes the transcript's
-	// reading column: the same width, centred on the same axis. Left to fill the
-	// pane it reached past the prose on both sides and stood out as the one block
-	// that ignored the column.
-	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-		card := ui.Column(c.Key(struct {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+		card := ui.Column().Key(struct {
 			Key  core.AskKey
 			Form *answerForm
-		}{ask.Key(), form})).Width(a.proseWidth(c)).Padding(Space12, Space16).Radius(RadiusCard).Gap(Space8).
-			Border(1, a.pal.Stroke).Material(a.pal.controlGlass())
+		}{ask.Key(), form}).Style(s.Width(a.proseWidth()), s.Padding(Space12, Space16), s.Radius(RadiusCard), s.Gap(Space8)).Material(a.pal.historyGlass())
 		if a.shouldRevealRequest(live) {
-			card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+			card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
 		}
 		card.Children(func() {
 			if form.stale {
-				a.changedAnswerView(c, form, live, busy)
+				a.changedAnswerView(form, live, busy)
 				if a.answerForms[live.Key()] != form {
 					return
 				}
 			}
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, view.AskTitle(ask)).FontSize(13).Bold().TextColor(a.pal.Text).Grow(1)
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+				ui.Text(view.AskTitle(ask)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
 				badge := "ask.badge"
 				if form.stale {
 					badge = "ask.previous"
 				}
-				ui.Text(c, S(badge)).FontSize(11).TextColor(a.pal.Blocked)
+				ui.Text(S(badge)).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 			})
 			if ask.Body != "" && ask.Body != ask.Title {
-				ui.Text(c, ask.Body).FontSize(12).TextColor(a.pal.Text2).Selectable()
+				ui.Text(ask.Body).Style(s.FontSize(12), s.TextColor(a.pal.Text2)).Selectable()
 			}
 			switch ask.Kind {
 			case core.AskApproval:
-				ui.Row(c).Gap(Space8).Wrap().Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
 					for _, opt := range ask.Options {
-						button := a.button(c, opt.Label).Disabled(disabled)
+						button := a.button(opt.Label).Disabled(disabled)
 						if opt.Danger {
-							button.TextColor(a.pal.Blocked)
+							button.Style(s.TextColor(a.pal.Blocked))
 						}
-						if button.Clicked() {
+						button.OnClick(func() {
 							a.answerAsk(ask, opt.Value, nil, "")
-						}
+						})
 					}
 				})
 			case core.AskClarify:
 				if ask.Review {
-					a.structuredAnswerFields(c, ask, disabled)
+					a.structuredAnswerFields(ask, disabled)
 				} else {
-					a.clarifyFields(c, ask, disabled, form.stale)
+					a.clarifyFields(ask, disabled, form.stale)
 				}
 			case core.AskSecret:
 				value := a.askField(askFieldKey(ask.Key(), "secret"))
-				in := a.textInput(c.Key("answer-secret"), value).Label(view.AskTitle(ask)).Password().ReadOnly(form.stale).Disabled(disabled && !form.stale).Grow(1)
-				submit := in.Submitted()
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, S("ask.secretHint")).FontSize(11).TextColor(a.pal.Text3).Grow(1)
-					if a.primaryButton(c, S("ask.answer")).Disabled(disabled || strings.TrimSpace(*value) == "").Clicked() {
-						submit = true
+				in := a.textInput(value)
+				in.Password(true)
+				in.ReadOnly(form.stale)
+				in.Element = in.Element.Style(s.Grow(1))
+				in.Label(view.AskTitle(ask)).Disabled(disabled && !form.stale)
+				submit := func() {
+					if !disabled && strings.TrimSpace(value.Get()) != "" {
+						a.answerAsk(ask, "", nil, value.Get())
 					}
-				})
-				if submit && !disabled && strings.TrimSpace(*value) != "" {
-					a.answerAsk(ask, "", nil, *value)
 				}
+				in.OnSubmit(func() {
+					submit()
+				})
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					ui.Text(S("ask.secretHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1))
+					a.primaryButton(S("ask.answer")).Disabled(func() bool {
+						return disabled || strings.TrimSpace(value.Get()) == ""
+					}).OnClick(submit)
+				})
 			}
 			if ask.CanDismiss {
-				ui.Row(c).Gap(Space8).Wrap().Children(func() {
-					if ask.Review && a.button(c, S("ask.decline")).Disabled(disabled).Clicked() {
-						a.answerAsk(ask, "decline", nil, "")
+				ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+					if ask.Review {
+						a.button(S("ask.decline")).Disabled(disabled).OnClick(func() {
+							a.answerAsk(ask, "decline", nil, "")
+						})
 					}
 					choice := ""
 					if ask.Review {
 						choice = "cancel"
 					}
-					if a.button(c, S("settings.cancel")).Disabled(disabled).Clicked() {
+					a.button(S("settings.cancel")).Disabled(disabled).OnClick(func() {
 						a.answerAsk(ask, choice, nil, "")
-					}
+					})
 				})
 			}
-
 			if busy {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					if !c.Preferences().ReduceMotion {
-						ui.Spinner(c)
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					if !ui.Untrack(c.Preferences).ReduceMotion {
+						ui.Spinner()
 					}
-					ui.Text(c, S("ask.submitting")).FontSize(11).TextColor(a.pal.Text3)
+					ui.Text(S("ask.submitting")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 				})
 			} else if !canAnswer {
-				ui.Text(c, S("ask.unavailable")).FontSize(11).TextColor(a.pal.Text3)
+				ui.Text(S("ask.unavailable")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 			}
 			if st != nil && st.err != nil {
-				ui.Text(c, S("ask.failed")).FontSize(12).TextColor(a.pal.Blocked)
-				ui.Text(c, S("ask.retryHint")).FontSize(11).TextColor(a.pal.Text3)
+				ui.Text(S("ask.failed")).Style(s.FontSize(12), s.TextColor(a.pal.Blocked))
+				ui.Text(S("ask.retryHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 			}
 		})
 	})
 }
-
-func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
-	// The existing transport contract carries one string per question. Do not
-	// invent an encoding for a multiple-selection answer that it cannot carry.
+func (a *App) clarifyFields(ask core.Ask, disabled, stale bool) {
+	c := ui.Current()
 	for _, q := range ask.Questions {
 		if q.Multi {
-			ui.Text(c, S("ask.multiUnsupported")).FontSize(12).TextColor(a.pal.Text2)
+			ui.Text(S("ask.multiUnsupported")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 			return
 		}
 	}
 	if len(ask.Questions) == 0 {
-		ui.Text(c, S("ask.unavailable")).FontSize(12).TextColor(a.pal.Text2)
+		ui.Text(S("ask.unavailable")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		return
 	}
-	values := make(map[string]*string, len(ask.Questions))
+	values := make(map[string]*ui.Signal[string], len(ask.Questions))
 	submit := false
 	for _, q := range ask.Questions {
 		value := a.askField(askFieldKey(ask.Key(), q.ID))
 		values[q.ID] = value
-		ui.Text(c, q.Question).FontSize(12).TextColor(a.pal.Text2)
+		ui.Text(q.Question).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		if len(q.Options) > 0 {
-			ui.Row(c).Gap(Space8).Wrap().Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
 				for _, opt := range q.Options {
-					button := a.button(c, opt).Radius(RadiusPill).Disabled(disabled)
-					if *value == opt {
-						button.Background(a.pal.Selected)
-					}
-					if button.Clicked() {
-						*value = opt
-						// A single choice remains a one-tap answer. Multiple
-						// questions collect all values before one submission.
+					button := a.button(opt).Style(s.Radius(RadiusPill), s.Dynamic(func() s.Attr {
+						if value.Get() == opt {
+							return s.Background(a.pal.Selected)
+						}
+						return s.Attr{}
+					})).Disabled(disabled)
+					button.OnClick(func() {
+						value.Set(opt)
 						if len(ask.Questions) == 1 {
 							submit = true
 						}
-					}
+					})
 				}
 			})
 		} else {
-			_, h := c.Size()
+			_, h := windowSize(c)
 			form := a.answerForms[ask.Key()]
-			in := a.textArea(c.Key(struct{ Field string }{q.ID}), value).Label(q.Question).Placeholder(q.Question).
-				Lines(1, 6).MinHeight(0).MaxHeight(min(float32(120), h*.16)).Padding(Space8, Space8).FixedLineHeight(20).FontSize(13).
-				ReadOnly(stale).Disabled(disabled && !stale).FillWidth()
+			in := a.textArea(value)
+			in.Lines(1, 6).Placeholder(q.Question).ReadOnly(stale)
+			in.Element = in.Element.Style(s.MinHeight(0), s.MaxHeight(min(float32(120), h*.16)), s.Padding(Space8, Space8), s.FixedLineHeight(20), s.FontSize(13), s.Width(s.Fill))
+			in.Label(q.Question).Disabled(disabled && !stale)
 			in.OnTextKey(func(key ui.TextKey) bool {
 				if !clarifySubmit(key.Key, key.Mods) {
 					return false
@@ -256,29 +273,33 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 				a.submitClarify(ask, form, q.ID, key.Text())
 				return true
 			})
-			if in.Focused() && !disabled {
+			ui.Show(func() bool { return in.Focused() && !disabled }, func() {
 				mod := "Ctrl"
 				if runtime.GOOS == "darwin" {
 					mod = "Cmd"
 				}
-				ui.Text(c, fmt.Sprintf(S("ask.editKeys"), mod)).FontSize(11).TextColor(a.pal.Text3)
-			}
+				ui.Textf(S("ask.editKeys"), mod).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+			})
 		}
 	}
-	ready := true
 	answers := make(map[string]string, len(values))
 	for key, value := range values {
-		answers[key] = *value
-		if strings.TrimSpace(*value) == "" {
-			ready = false
+		answers[key] = value.Peek()
+	}
+	ready := func() bool {
+		for _, value := range values {
+			if strings.TrimSpace(value.Get()) == "" {
+				return false
+			}
 		}
+		return true
 	}
 	if len(ask.Questions) > 1 || len(ask.Questions[0].Options) == 0 {
-		if a.primaryButton(c, S("ask.answer")).Disabled(disabled || !ready).Clicked() {
+		a.primaryButton(S("ask.answer")).Disabled(func() bool { return disabled || !ready() }).OnClick(func() {
 			submit = true
-		}
+		})
 	}
-	if submit && ready && !disabled {
+	if submit && ready() && !disabled {
 		a.answerAsk(ask, "", answers, "")
 	}
 }

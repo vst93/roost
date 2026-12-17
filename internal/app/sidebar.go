@@ -2,33 +2,144 @@ package app
 
 import (
 	"fmt"
-	"sort"
-	"strings"
-
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
+	"sort"
+	"strings"
 )
 
-// Sidebar navigation is local to this window. Filtering never changes the
-// selected conversation or sends anything to a source.
 type sidebarState struct {
-	source         core.SourceID
+	source         *ui.Signal[core.SourceID]
 	query          string
+	querySig       *ui.Signal[string]
 	filter         int
-	drafts         bool
-	pinned         bool
-	panel          bool
+	drafts         *ui.Signal[bool]
+	pinned         *ui.Signal[bool]
+	panel          *ui.Signal[bool]
 	sort           int
 	location       int
 	paneType       int
 	grouping       int
 	origin         int
 	refocusFilters bool
-	collapsed      map[core.Bucket]bool
+	collapsed      map[ // Sidebar navigation is local to this window. Filtering never changes the
+	// selected conversation or sends anything to a source.
+	// Connection and inventory changes can temporarily pick another source.
+	// orderedRows is the list's final order, and it differs by inventory because
+	// what a row *is* differs.
+	//
+	//   - herdr keeps the runtime's own arrangement: workspace, tab, split. That is
+	//     the order a person sees in their terminal, and re-sorting it by timestamp
+	//     would make the list disagree with the thing it mirrors. "Reverse" flips it
+	//     and "Name" sorts it alphabetically; there is no "newest first" because a
+	//     pane has no conversation timestamp to be newest by.
+	//   - Hermes and History are conversation lists, ordered by when they last had
+	//     something to say. History adds the tool's name as a tie-break so two files
+	//     saved in the same second stay grouped by the tool that wrote them.
+	// The herdr list has one order, the runtime's, and no facet to change it: a live
+	// list has nothing to sort by, and what a person changes is the arrangement
+	// itself, by dragging. So it leaves here already ordered, and herdrItems sorts
+	// it by the runtime's keys again after filtering.
+	// nextNeeds walks all sources, not just the visible/expanded filtered rows.
+	// Opening something unfolds whatever held it. A herdr list holds workspaces
+	// and nothing else, so there is one key to clear; the other inventories keep
+	// their sections.
+	// The heading names what this inventory holds. "Conversations", "Panes"
+	// and "History" are three different things; using one word for all three
+	// made the switch look like a filter rather than a change of subject.
+	// The count is a view state, not news, so it lives in the heading and
+	// takes no line of its own. It appears only when something is narrowed:
+	// "matched / total" describes the list against what the sources hold.
+	// Unfiltered it stays away, because the group counts below already add
+	// up to the same number and printing it twice was the thing that read
+	// as a notification.
+	//
+	// The two numbers are not the same information — what you can see, and
+	// what the conditions hide — so they are not the same ink. The row
+	// carries one accessible name ("2 / 8 conversations"); the numbers
+	// themselves are hidden from assistive technology, or the name would be
+	// read twice.
+	// The row is always here, even when it holds nothing: inserting it as
+	// the conditions change rebuilt the heading's children while the panel
+	// was open, and the keyboard focus went with them. Empty text has no
+	// width, so an inactive heading looks the same as no row at all.
+	// Nothing is drawn on the trigger when conditions are set. The heading
+	// already says what they did ("1 / 6"), which is the stronger statement;
+	// a dot counting the conditions would be the same fact in a weaker form,
+	// and that is what the banner under the heading was before it went.
+	// headingCountInks are the two inks the heading's count uses. What the list
+	// shows and what the conditions hide are not the same information, so they are
+	// not the same ink; naming the pair here keeps the view from drifting into two
+	// unrelated colours.
+	// sourceScope is the only range entry. A single source is a static label: a
+	// dropdown that cannot change anything is noise, and each row already says
+	// which source it belongs to.
+	// The popover edits the live list. Escape, the close button and outside clicks
+	// keep the choices, while Reset clears only the conditions this inventory
+	// actually offers.
+	//
+	// The controls are generated from sidebarSurfaceFor, so the panel cannot offer a
+	// condition the inventory does not filter on, and a facet cannot be drawn
+	// against the wrong field: the surface names each facet, and the value is looked
+	// up from the facet rather than passed in positionally.
+	// The panel opens below its trigger, so the room it has is the room under
+	// the trigger — not a fraction of the window. Sizing it from the window is
+	// what let a short window push the bottom bar past the window's own edge:
+	// the header sits at the top of the sidebar, and the panel had no idea.
+	// The header, its caption and the pinned bottom bar are not in the scroll,
+	// so the list gets what is left of that room after them.
+	// The title says what the panel holds. A live list has no order
+	// to set — its order is the runtime's, changed by dragging — so
+	// for herdr the panel is conditions and shapes only, and its
+	// title says so rather than promising a sort it does not have.
+	// What this list is, on one line under the title. The same three
+	// controls mean different things in the three inventories, and
+	// saying which is cheaper than making the person infer it from
+	// the result count. It is a caption, not a paragraph: the panel
+	// is a control surface, and three lines of explanation pushed
+	// the last control below the fold.
+	// Only the conditions scroll. The tools entry and Reset stay pinned
+	// to the bottom, so a panel with more facets than room can never put
+	// the way out below the fold — which is what a short window did.
+	// No search field here. The sidebar has one of its own, in the row
+	// above this panel's trigger, and a second field filtering the same
+	// list was two answers to one question — with the worse one inside a
+	// popup that has to be opened first.
+	// sidebarFacet draws one grouped choice list: its heading, then its options in
+	// rows of the facet's own width.
+	// The facet is one or more rows of choices, and a row with the current value on it
+	// carries the lens. A facet whose options do not fit one line is several rows, and
+	// only the row holding the choice gets a lens — see lensControl.
+	// A pick names a row and a place in it; the facet's options are one list, so the
+	// row's offset in it is added back here.
+	// Pinning never selects a session or modifies its runtime. A failed local save
+	// leaves the old ordering in place and explains why the action did not stick.
+	// inventoryTitle is the heading of the list, which is a different noun for each
+	// inventory because each holds a different thing.
+	core.Bucket]bool
+}
+
+// A sidebarState zero value carries no signals: tests build one by setting
+// just the fields they care about. These helpers read the zero value as the
+// default, so such a state behaves like a fresh list.
+func peekSignal[T any](s *ui.Signal[T]) T {
+	var zero T
+	if s == nil {
+		return zero
+	}
+	return s.Peek()
+}
+
+func getSignal[T any](s *ui.Signal[T]) T {
+	var zero T
+	if s == nil {
+		return zero
+	}
+	return s.Get()
 }
 
 func sidebarPreferenceKey(kind inventoryKind) string {
@@ -41,20 +152,30 @@ func sidebarPreferenceKey(kind inventoryKind) string {
 		return "hermes"
 	}
 }
-
 func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
-	return store.SidebarPreferences{
-		Source: n.source, Query: n.query, Filter: n.filter, Drafts: n.drafts,
-		Pinned: n.pinned, Sort: n.sort, Location: n.location,
-		PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin,
-	}
+	return store.SidebarPreferences{Source: peekSignal(n.source), Query: n.query, Filter: n.filter, Drafts: peekSignal(n.drafts), Pinned: peekSignal(n.pinned), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
+}
+func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
+	return sidebarState{source: ui.NewSignal(p.Source), query: p.Query, querySig: ui.NewSignal(p.Query), filter: p.Filter, drafts: ui.NewSignal(p.Drafts), pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location, paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin}
 }
 
-func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
-	return sidebarState{
-		source: p.Source, query: p.Query, filter: p.Filter, drafts: p.Drafts,
-		pinned: p.Pinned, sort: p.Sort, location: p.Location,
-		paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin,
+// ensureSidebarSignals fills in the signals a hand-built sidebarState (the way
+// tests make one) leaves nil, so reading or writing them is safe.
+func (a *App) ensureSidebarSignals() {
+	if a.sidebarNav.panel == nil {
+		a.sidebarNav.panel = ui.NewSignal(false)
+	}
+	if a.sidebarNav.source == nil {
+		a.sidebarNav.source = ui.NewSignal(core.SourceID(""))
+	}
+	if a.sidebarNav.querySig == nil {
+		a.sidebarNav.querySig = ui.NewSignal(a.sidebarNav.query)
+	}
+	if a.sidebarNav.drafts == nil {
+		a.sidebarNav.drafts = ui.NewSignal(false)
+	}
+	if a.sidebarNav.pinned == nil {
+		a.sidebarNav.pinned = ui.NewSignal(false)
 	}
 }
 
@@ -66,18 +187,28 @@ func (a *App) restoreSidebarPreferences() {
 	for kind := inventoryKind(0); kind < inventoryCount; kind++ {
 		a.inventoryFilters[kind] = sidebarStateFromPreferences(saved[sidebarPreferenceKey(kind)])
 	}
-	a.sidebarNav = a.inventoryFilters[a.inventory]
+	if a.inventory == nil {
+		// A bare App, as tests build one, has no inventory signal until
+		// initSignals runs; the default list is the hermes one.
+		a.sidebarNav = a.inventoryFilters[inventoryHermes]
+		return
+	}
+	if !a.inventoryVisible(a.inventory.Get()) {
+		choices := a.inventoryChoices()
+		if len(choices) > 0 {
+			a.inventory.Set(choices[0])
+		}
+	}
+	a.sidebarNav = a.inventoryFilters[a.inventory.Get()]
 }
-
 func (a *App) saveSidebarPreferences(sourceChanged bool) {
 	if a.settings == nil {
 		return
 	}
-	key := sidebarPreferenceKey(a.inventory)
+	key := sidebarPreferenceKey(a.inventory.Get())
 	previous := a.settings.Get().Sidebar[key]
 	prefs := sidebarPreferencesOf(a.sidebarNav)
 	if !sourceChanged {
-		// Connection and inventory changes can temporarily pick another source.
 		prefs.Source = previous.Source
 	}
 	if prefs == previous {
@@ -96,32 +227,15 @@ func (a *App) saveSidebarPreferences(sourceChanged bool) {
 		a.toastErr(err.Error())
 	}
 }
-
 func (a *App) filteredGroups() []view.Group {
 	return a.filterSidebarGroups(a.inventoryGroups(a.groups()))
 }
-
-// orderedRows is the list's final order, and it differs by inventory because
-// what a row *is* differs.
-//
-//   - herdr keeps the runtime's own arrangement: workspace, tab, split. That is
-//     the order a person sees in their terminal, and re-sorting it by timestamp
-//     would make the list disagree with the thing it mirrors. "Reverse" flips it
-//     and "Name" sorts it alphabetically; there is no "newest first" because a
-//     pane has no conversation timestamp to be newest by.
-//   - Hermes and History are conversation lists, ordered by when they last had
-//     something to say. History adds the tool's name as a tie-break so two files
-//     saved in the same second stay grouped by the tool that wrote them.
 func (a *App) orderedRows(groups []view.Group) []view.Row {
 	var rows []view.Row
 	for _, group := range groups {
 		rows = append(rows, group.Rows...)
 	}
-	// The herdr list has one order, the runtime's, and no facet to change it: a live
-	// list has nothing to sort by, and what a person changes is the arrangement
-	// itself, by dragging. So it leaves here already ordered, and herdrItems sorts
-	// it by the runtime's keys again after filtering.
-	if a.inventory == inventoryHerdr {
+	if a.inventory.Peek() == inventoryHerdr {
 		return rows
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -145,7 +259,6 @@ func (a *App) orderedRows(groups []view.Group) []view.Row {
 	})
 	return rows
 }
-
 func (a *App) needsSessions() []core.SessionKey {
 	var keys []core.SessionKey
 	for _, g := range a.groups() {
@@ -158,8 +271,6 @@ func (a *App) needsSessions() []core.SessionKey {
 	}
 	return keys
 }
-
-// nextNeeds walks all sources, not just the visible/expanded filtered rows.
 func (a *App) nextNeeds() {
 	keys := a.needsSessions()
 	if len(keys) == 0 {
@@ -168,137 +279,167 @@ func (a *App) nextNeeds() {
 	}
 	next := keys[0]
 	for i, k := range keys {
-		if a.hasSel && k == a.selected {
+		if a.hasSel.Get() && k == a.selected.Get() {
 			next = keys[(i+1)%len(keys)]
 			break
 		}
 	}
-	a.screen = ScreenChat
+	a.screen.Set(ScreenChat)
 	a.open(next)
-	if !a.hasSel || a.selected != next {
+	if !a.hasSel.Get() || a.selected.Get() != next {
 		return
 	}
 	a.resetSidebarFilters()
-	// Opening something unfolds whatever held it. A herdr list holds workspaces
-	// and nothing else, so there is one key to clear; the other inventories keep
-	// their sections.
-	if a.inventory == inventoryHerdr {
+	if a.inventory.Get() == inventoryHerdr {
 		if pane, ok := a.session(); ok {
 			delete(a.collapsedWorkspaces, workspaceKey{source: pane.Source, id: pane.Workspace})
 		}
 	} else {
 		delete(a.sidebarNav.collapsed, core.BucketNeedsYou)
 	}
-	for i, item := range a.sidebarItems() {
-		if !item.header && item.row.Session.Key() == next {
-			a.sidebarList.ScrollTo(i, ui.Start)
-			break
+	if a.sidebarList != nil {
+		for i, item := range a.sidebarItems() {
+			if !item.header && item.row.Session.Key() == next {
+				a.sidebarScrollAnchor = sidebarItemKey(item)
+				a.sidebarList.ScrollTo(i, style.Start)
+				break
+			}
 		}
 	}
 	a.refresh()
 }
-
-func (a *App) sidebarControls(c *ui.Context) {
+func (a *App) sidebarToolbar(kind inventoryKind) {
+	a.ensureSidebarSignals()
 	a.resolveWorkspaceSource()
-	conns := a.locationConnections()
-	status := a.sidebarFilterStatus()
-	active := a.sidebarFiltersActive()
-	ui.Row(c).Padding(Space8, Space16, Space12, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
-		// The heading names what this inventory holds. "Conversations", "Panes"
-		// and "History" are three different things; using one word for all three
-		// made the switch look like a filter rather than a change of subject.
-		ui.Text(c, a.inventoryTitle()).FontSize(15).Bold().TextColor(a.pal.Text).MaxLines(1)
-		// The count is a view state, not news, so it lives in the heading and
-		// takes no line of its own. It appears only when something is narrowed:
-		// "matched / total" describes the list against what the sources hold.
-		// Unfiltered it stays away, because the group counts below already add
-		// up to the same number and printing it twice was the thing that read
-		// as a notification.
-		//
-		// The two numbers are not the same information — what you can see, and
-		// what the conditions hide — so they are not the same ink. The row
-		// carries one accessible name ("2 / 8 conversations"); the numbers
-		// themselves are hidden from assistive technology, or the name would be
-		// read twice.
-		// The row is always here, even when it holds nothing: inserting it as
-		// the conditions change rebuilt the heading's children while the panel
-		// was open, and the keyboard focus went with them. Empty text has no
-		// width, so an inactive heading looks the same as no row at all.
-		matchedText, totalText, countLabel := "", "", ""
-		if active {
-			matchedText = fmt.Sprint(status.matched)
-			totalText = "/ " + fmt.Sprint(status.total)
-			countLabel = fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
-		}
-		matchedInk, totalInk := a.headingCountInks()
-		ui.Row(c).Gap(Space4).AlignItems(ui.Center).Role(ui.RoleText).Label(countLabel).
-			Children(func() {
-				ui.Text(c, matchedText).FontSize(FontLabel).
-					TextColor(matchedInk).MaxLines(1).AccessHidden(true)
-				ui.Text(c, totalText).FontSize(FontLabel).
-					TextColor(totalInk).MaxLines(1).AccessHidden(true)
+	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space12, Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		a.sidebarSearchField(kind)
+		if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
+			a.glassIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
+				a.openNewChat()
 			})
-		ui.Spacer(c)
-		a.sourceScope(c, conns)
-		trigger := bareIconSquare(c, "filter", S("sidebar.filtersLabel"), a.actionSize()).
-			Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
-		// Nothing is drawn on the trigger when conditions are set. The heading
-		// already says what they did ("1 / 6"), which is the stronger statement;
-		// a dot counting the conditions would be the same fact in a weaker form,
-		// and that is what the banner under the heading was before it went.
+		}
+		if kind == inventoryHerdr {
+			from := a.newTerminalTarget()
+			if a.workspaceCreator(from.Source) != nil {
+				a.glassIconSquare("plus", S("workspace.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
+					a.createWorkspace(from)
+				})
+			}
+		}
+		if n := len(a.client.Asks()); n > 0 {
+			a.glassIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
+				a.openRequests()
+			})
+		} else if n := len(a.needsSessions()); n > 0 {
+			a.glassIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()).Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
+				a.nextNeeds()
+			})
+		}
+		trigger := a.glassIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
+		// The panel is sized to the room under this control, and that place
+		// is known when the trigger paints, not when it is made.
+		trigger.Draw(func(_ *ui.Painter, r ui.Rect) {
+			a.filterTrigger = r
+		})
 		if a.sidebarNav.refocusFilters {
 			trigger.Focus()
 			a.sidebarNav.refocusFilters = false
 		}
-		if trigger.Clicked() {
-			a.sidebarNav.panel = !a.sidebarNav.panel
+		trigger.OnClick(func() {
+			a.sidebarNav.panel.Set(!a.sidebarNav.panel.Peek())
+		})
+		a.sidebarFilterPanel(trigger)
+	})
+}
+func (a *App) sidebarControls() {
+	a.ensureSidebarSignals()
+	// The scope row sits under the glass toolbar with the same inner inset as
+	// the toolbar's content (Space16 gutter + Space4 control padding): the
+	// source name lines up with the search icon, and the count with the right
+	// edge of the action glyphs. It is a quiet 24-point strip, not a second
+	// toolbar, so the list starts close beneath it.
+	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		a.sourceScope()
+		ui.Spacer()
+		// The count is what the conditions leave of the list, so it follows
+		// the revision: a filter chosen anywhere in the window is read here.
+		ui.Dynamic(func() {
+			a.rev.Get()
+			status := a.sidebarFilterStatus()
+			active := a.sidebarFiltersActive()
+			matchedText, totalText, countLabel := "", "", ""
+			if active {
+				matchedText = fmt.Sprint(status.matched)
+				totalText = "/ " + fmt.Sprint(status.total)
+				countLabel = fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
+			}
+			matchedInk, totalInk := a.headingCountInks()
+			ui.Row().Style(style.Gap(Space4), style.Padding(0, Space4), style.Align(style.Center), style.MinHeight(max(Space24, a.tapMin()))).Role(ui.RoleText).Label(countLabel).Children(func() {
+				ui.Text(matchedText).Style(style.FontSize(FontLabel), style.TextColor(matchedInk), style.MaxLines(1)).AccessHidden(true)
+				ui.Text(totalText).Style(style.FontSize(FontLabel), style.TextColor(totalInk), style.MaxLines(1)).AccessHidden(true)
+			})
+		})
+	})
+}
+func (a *App) headingCountInks() (matched, total style.Color) {
+	return a.pal.Text2, a.pal.Text3
+}
+func (a *App) sourceScope() {
+	// Rebuild the trigger only when the connection set really changes: a
+	// periodic list refresh must not replace the trigger under an open
+	// popup, which would dismiss the choice the person is making.
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		conns := a.locationConnections()
+		settings := a.settings.Get()
+		var b strings.Builder
+		for _, conn := range conns {
+			fmt.Fprintf(&b, "%s|%s|%d|%v|", conn.Source.ID, view.SourceLabel(conn.Source), sourceSection(settings, conn.Source), conn.State)
 		}
-		a.sidebarFilterPanel(c, trigger)
+		return b.String()
+	}, func(_ string) {
+		a.sourceScopeBody(a.locationConnections())
 	})
 }
 
-// headingCountInks are the two inks the heading's count uses. What the list
-// shows and what the conditions hide are not the same information, so they are
-// not the same ink; naming the pair here keeps the view from drifting into two
-// unrelated colours.
-func (a *App) headingCountInks() (matched, total ui.Color) {
-	return a.pal.Text2, a.pal.Text3
-}
-
-// sourceScope is the only range entry. A single source is a static label: a
-// dropdown that cannot change anything is noise, and each row already says
-// which source it belongs to.
-func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
+func (a *App) sourceScopeBody(conns []*client.Conn) {
+	c := ui.Current()
 	if len(conns) <= 1 {
 		if len(conns) == 1 {
-			ui.Text(c, view.SourceLabel(conns[0].Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
+			ui.Row().Style(style.MinHeight(max(Space24, a.tapMin())), style.Padding(0, Space4), style.Align(style.Center)).Children(func() {
+				ui.Text(view.SourceLabel(conns[0].Source)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			})
 		}
 		return
 	}
-	sel := ui.SelectBase(c, &a.sidebarNav.source)
-	label := S("sidebar.allSources")
-	if a.sidebarNav.source != "" {
-		label = a.sourceName(a.sidebarNav.source)
-	}
-	sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(0, Space8).Radius(RadiusPill).
-		Shrink(1).MinWidth(0).
-		MinHeight(a.actionSize()).
-		Children(func() {
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
-				ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
-			})
+	sel := ui.SelectBase(a.sidebarNav.source)
+	// Read as a dependency, not a peek: the range is chosen in this control,
+	// and its label has to follow that choice without remaking the trigger.
+	sel.Trigger.Label(S("sidebar.sourceFilter")).Style(style.Padding(0, Space4), style.Radius(RadiusPill), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition()), style.NoShrink(true), style.MinWidth(0), style.MinHeight(max(Space24, a.tapMin()))).Children(func() {
+		ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).Children(func() {
+			ui.Text(func() string {
+				if current := getSignal(a.sidebarNav.source); current != "" {
+					return a.sourceName(current)
+				}
+				return S("sidebar.allSources")
+			}).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+			ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3), style.NoShrink(true))
 		})
+	})
 	sel.Popup(func(panel ui.Element) {
-		a.popoverSurface(panel.Padding(Space4).Radius(RadiusControl).Clip())
-		_, height := c.Size()
-		ui.Scroll(c.Key("source-filter-options")).MaxHeight(min(float32(360), height/2)).Children(func() {
+		panel.Style(style.Padding(Space4), style.Radius(RadiusControl), style.Overflow(style.Clip))
+		a.popoverSurface(panel)
+		_, height := windowSize(c)
+		ui.ScrollView().Key("source-filter-options").Style(style.MaxHeight(min(float32(360), height/2))).Children(func() {
+			current := a.sidebarNav.source.Peek()
 			option := func(id core.SourceID, name string) {
-				item := sel.Item(id).Label(name).Padding(Space8, Space12).Radius(RadiusControl).MinHeight(a.tapMin())
-				a.popoverItem(item, item.Highlighted(), false)
-				item.Children(func() { ui.Text(c, name).FontSize(12).TextColor(a.pal.Text).MaxLines(1) })
+				item := sel.Item(id).Label(name).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))
+				a.popoverItem(item, false, id == current)
+				item.Children(func() {
+					ui.Text(name).Style(style.FontSize(12), style.TextColor(a.pal.Text), style.MaxLines(1))
+				})
 			}
-			if a.inventory != inventoryHerdr {
+			if a.inventory.Peek() != inventoryHerdr {
 				option("", S("sidebar.allSources"))
 			}
 			settings := a.settings.Get()
@@ -309,7 +450,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 						continue
 					}
 					if !heading {
-						a.label(c, section.title(), a.pal.Text3).Padding(Space8, Space12)
+						a.label(section.title(), a.pal.Text3).Style(style.Padding(Space8, Space12))
 						heading = true
 					}
 					option(conn.Source.ID, view.SourceLabel(conn.Source))
@@ -317,142 +458,156 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 			}
 		})
 	})
-	if sel.Trigger.Changed() {
-		a.sidebarList.ScrollTo(0, ui.Start)
+	ui.Watch(func() core.SourceID {
+		return getSignal(a.sidebarNav.source)
+	}, func(v, _ core.SourceID) {
+		a.sidebarScrollAnchor = ""
+		if a.sidebarList != nil {
+			a.sidebarList.ScrollTo(0, style.Start)
+		}
 		a.saveSidebarPreferences(true)
-	}
+	})
 }
-
-// The popover edits the live list. Escape, the close button and outside clicks
-// keep the choices, while Reset clears only the conditions this inventory
-// actually offers.
-//
-// The controls are generated from sidebarSurfaceFor, so the panel cannot offer a
-// condition the inventory does not filter on, and a facet cannot be drawn
-// against the wrong field: the surface names each facet, and the value is looked
-// up from the facet rather than passed in positionally.
-func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
-	w, h := c.Size()
-	if wide(c) {
-		w = a.sidebarWidth
+func (a *App) sidebarFilterPanel(trigger ui.Element) {
+	a.ensureSidebarSignals()
+	c := ui.Current()
+	winW, h := windowSize(c)
+	w := min(float32(400), winW-2*Space8)
+	if w < 240 {
+		w = max(200, winW-2*Space8)
 	}
 	n := &a.sidebarNav
-	kind := a.inventory
+	kind := a.inventory.Peek()
 	surface := sidebarSurfaceFor(kind, n)
 	before := sidebarPreferencesOf(*n)
-	// The panel opens below its trigger, so the room it has is the room under
-	// the trigger — not a fraction of the window. Sizing it from the window is
-	// what let a short window push the bottom bar past the window's own edge:
-	// the header sits at the top of the sidebar, and the panel had no idea.
-	triggerBottom := trigger.Bounds().Y + trigger.Bounds().H
-	room := h - triggerBottom - 3*Space8
-	// The header, its caption and the pinned bottom bar are not in the scroll,
-	// so the list gets what is left of that room after them.
-	controls := min(h*.74, max(120, room-140))
-	panel := ui.PopoverBase(c, trigger, &n.panel, func(panel ui.Element) {
-		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
-			Width(w - 2*Space16).MarginTop(Space4).Radius(RadiusPanel).Clip())
-		ui.Column(c).Children(func() {
-			ui.Column(c).Gap(Space4).Padding(Space12, Space12, Space8, Space12).Children(func() {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					// The title says what the panel holds. A live list has no order
-					// to set — its order is the runtime's, changed by dragging — so
-					// for herdr the panel is conditions and shapes only, and its
-					// title says so rather than promising a sort it does not have.
+	// The panel is as tall as the room under its trigger, and where that
+	// trigger is is known as it paints: the body below asks when it opens.
+	room := func() float32 {
+		bottom := a.filterTrigger.Y + a.filterTrigger.H
+		if bottom <= 0 {
+			bottom = h * .18
+		}
+		return h - bottom - 3*Space8
+	}
+	ui.PopoverBase(trigger, n.panel, func(panel ui.Element) {
+		panel.Style(style.Width(w), style.Margin(Space4, 0, 0, 0), style.Radius(RadiusPanel), style.Overflow(style.Clip))
+		a.popoverSurface(panel)
+		ui.Column().Children(func() {
+			ui.Column().Style(style.Gap(Space4), style.Padding(Space12, Space12, Space8, Space12)).Children(func() {
+				ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 					title := S("sidebar.filtersShort")
 					if kind == inventoryHerdr {
 						title = S("sidebar.filtersAndGrouping")
 					}
-					ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if b := bareIconSquare(c, "close", S("action.dismiss"), a.actionSize()); b.Clicked() {
-						n.panel, n.refocusFilters = false, true
-					}
+					ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
+					bareIconSquare("close", S("action.dismiss"), a.actionSize()).OnClick(func() {
+						n.panel.Set(false)
+						n.refocusFilters = true
+					})
 				})
-				// What this list is, on one line under the title. The same three
-				// controls mean different things in the three inventories, and
-				// saying which is cheaper than making the person infer it from
-				// the result count. It is a caption, not a paragraph: the panel
-				// is a control surface, and three lines of explanation pushed
-				// the last control below the fold.
 				if surface.note != "" {
 					note := S(surface.note)
-					ui.Text(c, note).FontSize(11).TextColor(a.pal.Text3).SingleLine().
-						Ellipsis("…").Tooltip(note)
+					ui.Text(note).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.SingleLine(true), style.Ellipsis("…")).Tooltip(note)
 				}
 			})
-			// Only the conditions scroll. The tools entry and Reset stay pinned
-			// to the bottom, so a panel with more facets than room can never put
-			// the way out below the fold — which is what a short window did.
-			ui.Scroll(c.Key("sidebar-filter-controls")).MaxHeight(controls).Children(func() {
-				ui.Column(c).Gap(Space8).Padding(0, Space12, Space12, Space12).Children(func() {
-					// No search field here. The sidebar has one of its own, in the row
-					// above this panel's trigger, and a second field filtering the same
-					// list was two answers to one question — with the worse one inside a
-					// popup that has to be opened first.
+			ui.ScrollView().Key("sidebar-filter-controls").Style(style.MaxHeight(func() float64 {
+				return float64(min(h*.74, max(120, room()-140)))
+			})).Children(func() {
+				ui.Column().Style(style.Gap(Space8), style.Padding(0, Space12, Space12, Space12)).Children(func() {
 					for _, section := range surface.sections {
 						if section.facet != nil {
 							if value := a.facetValue(kind, section.facet.label); value != nil {
-								a.sidebarFacet(c, *section.facet, value)
+								a.sidebarFacet(*section.facet, value)
 							}
 							continue
 						}
 						if len(section.toggles) == 0 {
 							continue
 						}
-						ui.Row(c).Gap(Space8).Radius(RadiusCard).Material(a.pal.controlGlass()).
-							Padding(Space4, Space8).Children(func() {
+						ui.Row().Style(style.Gap(Space8), style.Radius(RadiusCard), style.Padding(Space4, Space8)).Material(a.pal.controlGlass()).Children(func() {
 							for _, toggle := range section.toggles {
-								if ui.Checkbox(c.Key("filter-"+toggle.key), toggle.flag, S(toggle.key)).Grow(1).
-									FontSize(12).MinHeight(a.actionSize()).Changed() {
-									a.sidebarList.ScrollTo(0, ui.Start)
-								}
+								ui.Checkbox(toggle.flag, S(toggle.key)).Key("filter-"+toggle.key).Style(style.Grow(1), style.FontSize(12), style.MinHeight(a.actionSize()))
+								ui.Watch(func() bool {
+									return toggle.flag.Get()
+								}, func(v, _ bool) {
+									a.sidebarScrollAnchor = ""
+									if a.sidebarList != nil {
+										a.sidebarList.ScrollTo(0, style.Start)
+									}
+									a.saveSidebarPreferences(false)
+									a.refresh()
+								})
 							}
 						})
 					}
 					if surface.group != nil {
-						a.sidebarFacet(c, *surface.group, &n.grouping)
+						a.sidebarFacet(*surface.group, &n.grouping)
 					}
 				})
 			})
-			ui.Row(c).Gap(Space4).AlignItems(ui.Center).Padding(0, Space12, Space8, Space12).Children(func() {
-				tools := bareIconSquare(c, "more", S("sidebar.filterTools"), a.actionSize())
+			ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Padding(0, Space12, Space8, Space12)).Children(func() {
+				tools := bareIconSquare("more", S("sidebar.filterTools"), a.actionSize())
 				tools.PopoverMenuButton(func(m *ui.Menu) {
-					if kind != inventoryHerdr && m.Item(S("drafts.title")).Chosen() {
-						n.panel = false
-						a.openDrafts()
+					if kind != inventoryHerdr {
+						m.Item(S("drafts.title")).OnClick(func() {
+							n.panel.Set(false)
+							a.openDrafts()
+						})
 					}
 				}, a.glassMenu())
-				ui.Spacer(c)
+				ui.Spacer()
 				active := a.sidebarFiltersActive()
-				if a.button(c, S("sidebar.filterReset")).FontSize(12).MinHeight(a.actionSize()).Disabled(!active).Clicked() {
+				a.button(S("sidebar.filterReset")).Style(style.FontSize(12), style.MinHeight(a.actionSize())).Disabled(!active).OnClick(func() {
 					a.resetSidebarFilters()
-				}
+				})
 			})
 		})
 	})
-	if panel.Dismissed() {
-		n.refocusFilters = true
-		c.Invalidate()
-	}
+	ui.Watch(func() bool {
+		return n.panel.Get()
+	}, func(v, wasOpen bool) {
+		// The watch runs once as it is made: a panel that closes asks for
+		// the filters back, one that was never open does not.
+		if !v && wasOpen {
+			n.refocusFilters = true
+		}
+	})
 	if sidebarPreferencesOf(*n) != before {
 		a.saveSidebarPreferences(false)
 	}
 }
-
-// sidebarFacet draws one grouped choice list: its heading, then its options in
-// rows of the facet's own width.
-func (a *App) sidebarFacet(c *ui.Context, facet sidebarFacet, value *int) {
+func (a *App) sidebarFacet(facet sidebarFacet, value *int) {
 	perRow := max(1, facet.perRow)
-	ui.Column(c).Gap(Space8).Role(ui.RoleRadioGroup).Label(S(facet.label)).Children(func() {
-		a.label(c, S(facet.label), a.pal.Text3)
-		// The facet is one or more rows of choices, and a row with the current value on it
-		// carries the lens. A facet whose options do not fit one line is several rows, and
-		// only the row holding the choice gets a lens — see lensControl.
+	ui.Column().Style(style.Gap(Space8)).Role(ui.RoleRadioGroup).Label(S(facet.label)).Children(func() {
+		a.label(S(facet.label), a.pal.Text3)
+		selectedIndex := -1
+		for i, option := range facet.options {
+			if *value == option.value {
+				selectedIndex = i
+				break
+			}
+		}
+		// One signal for the whole facet, shared by every wrapped row: moving
+		// the choice across rows clears the old row's highlight and animates
+		// the new row's lens, and a reset clears whichever row was selected.
+		shared := ui.NewSignal(selectedIndex)
+		ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
+			idx := -1
+			for i, option := range facet.options {
+				if *value == option.value {
+					idx = i
+					break
+				}
+			}
+			if shared.Peek() != idx {
+				shared.Set(idx)
+			}
+		})
 		var rows []lensRow
 		for start := 0; start < len(facet.options); start += perRow {
 			end := min(len(facet.options), start+perRow)
 			options := facet.options[start:end]
-			row := lensRow{key: "facet-" + facet.label + "-" + itoa(start), selected: -1}
+			row := lensRow{key: "facet-" + facet.label + "-" + itoa(start), selected: -1, shared: shared, offset: start}
 			for i, option := range options {
 				row.options = append(row.options, lensOption{key: option.key, label: S(option.key)})
 				if *value == option.value {
@@ -461,36 +616,37 @@ func (a *App) sidebarFacet(c *ui.Context, facet sidebarFacet, value *int) {
 			}
 			rows = append(rows, row)
 		}
-		// A pick names a row and a place in it; the facet's options are one list, so the
-		// row's offset in it is added back here.
-		a.lensControl(c, rows, func(row, option int) {
-			at := row * perRow
-			if at+option < len(facet.options) {
-				*value = facet.options[at+option].value
-				a.sidebarList.ScrollTo(0, ui.Start)
+		a.lensControl(rows, func(row, option int) {
+			if option < 0 {
+				return
 			}
+			at := row*perRow + option
+			if at < 0 || at >= len(facet.options) {
+				return
+			}
+			if *value == facet.options[at].value {
+				return
+			}
+			*value = facet.options[at].value
+			shared.Set(at)
+			a.sidebarScrollAnchor = ""
+			if a.sidebarList != nil {
+				a.sidebarList.ScrollTo(0, style.Start)
+			}
+			// The choice is a preference and narrows the list: both the
+			// file and the heading hear about it now, not on some later
+			// rebuild that may never come.
+			a.saveSidebarPreferences(false)
+			a.refresh()
 		})
 	})
 }
-
-// Pinning never selects a session or modifies its runtime. A failed local save
-// leaves the old ordering in place and explains why the action did not stick.
 func (a *App) togglePinned(k core.SessionKey) {
-	if err := a.local.Update(k, func(st *store.SessionLocal) { st.Pinned = !st.Pinned }); err != nil {
+	if err := a.local.Update(k, func(st *store.SessionLocal) {
+		st.Pinned = !st.Pinned
+	}); err != nil {
 		a.toastErr(S("sidebar.pinSaveFailed") + " " + err.Error())
 		return
 	}
 	a.refresh()
-}
-
-// inventoryTitle is the heading of the list, which is a different noun for each
-// inventory because each holds a different thing.
-func (a *App) inventoryTitle() string {
-	switch a.inventory {
-	case inventoryHerdr:
-		return S("sidebar.panes")
-	case inventoryHistory:
-		return S("sidebar.history")
-	}
-	return S("sidebar.sessionsTitle")
 }

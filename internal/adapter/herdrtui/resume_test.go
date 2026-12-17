@@ -22,6 +22,7 @@ func TestOpenSavedSessionUsesNativeArgumentsAndReusesPane(t *testing.T) {
 		{core.KindPi, []string{"--session", path}},
 		{core.KindCodex, []string{"resume", id}},
 		{core.KindClaude, []string{"--resume", id}},
+		{core.KindDSH, []string{"--backend=dsh", "--resume", id}},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			var mu sync.Mutex

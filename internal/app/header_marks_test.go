@@ -23,6 +23,7 @@ func TestTheDetailsControlNamesWhereTheClickLeads(t *testing.T) {
 	// The ordinary transcript has its details folded one by one, so a click
 	// opens them all, and that is what the button must say.
 	a.contentMode = 0
+	a.refresh()
 	tt.Frame()
 	before, ok := tt.AccessByRole(ui.RoleButton, S("header.unfoldAll"))
 	if !ok {
@@ -35,6 +36,7 @@ func TestTheDetailsControlNamesWhereTheClickLeads(t *testing.T) {
 
 	// With them all open it offers the other direction, and says so.
 	a.contentMode = 1
+	a.refresh()
 	tt.Frame()
 	after, ok := tt.AccessByRole(ui.RoleButton, S("header.foldAll"))
 	if !ok {

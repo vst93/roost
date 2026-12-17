@@ -28,6 +28,22 @@ type SearchUpdate struct {
 // Cancellation stops callbacks promptly; an adapter which ignores cancellation
 // retains its slot until it returns instead of permitting unbounded new I/O.
 func (c *Client) SearchProgress(ctx context.Context, src core.SourceID, query string, limit int, publish func(SearchUpdate)) error {
+	var ids []core.SourceID
+	for _, conn := range c.Conns() {
+		if src != "" && src != conn.Source.ID {
+			continue
+		}
+		if _, ok := conn.Adapter.(adapter.Searcher); ok {
+			ids = append(ids, conn.Source.ID)
+		}
+	}
+	return c.SearchProgressSources(ctx, ids, query, limit, publish)
+}
+
+// SearchProgressSources searches only the listed sources, which is how the
+// sidebar keeps transcript search inside the inventory and filters it shows.
+// The caller owns the order; unavailable or non-searching sources are skipped.
+func (c *Client) SearchProgressSources(ctx context.Context, sources []core.SourceID, query string, limit int, publish func(SearchUpdate)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -37,12 +53,13 @@ func (c *Client) SearchProgress(ctx context.Context, src core.SourceID, query st
 	default:
 	}
 	var ids []core.SourceID
-	for _, conn := range c.Conns() {
-		if src != "" && src != conn.Source.ID {
+	for _, id := range sources {
+		conn, ok := c.Conn(id)
+		if !ok {
 			continue
 		}
 		if _, ok := conn.Adapter.(adapter.Searcher); ok {
-			ids = append(ids, conn.Source.ID)
+			ids = append(ids, id)
 		}
 	}
 	if len(ids) == 0 {

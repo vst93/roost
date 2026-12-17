@@ -1,19 +1,13 @@
 package app
 
 import (
-	"fmt"
-	"slices"
-
-	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
+	"slices"
 )
 
-// Retain the exact displayed queue so a background delivery cannot retarget a
-// later confirmation to a different row. Viewing does not pause or send it.
 type queueDetailState struct {
 	edit     *queueItemEdit
 	overview *queueOverview
@@ -21,10 +15,14 @@ type queueDetailState struct {
 	key      core.SessionKey
 	index    int
 	text     string
-	queue    []string
-	stale    bool
-	confirm  bool
-	err      error
+	queue    []string // Retain the exact displayed queue so a background delivery cannot retarget a
+	// later confirmation to a different row. Viewing does not pause or send it.
+	// Plain, complete text: inspect exactly what is queued, not a
+	// Markdown interpretation or a three-line excerpt.
+
+	stale   bool
+	confirm bool
+	err     error
 }
 
 func (a *App) closeQueueDetail() {
@@ -35,9 +33,8 @@ func (a *App) closeQueueDetail() {
 	a.queueDetail = nil
 	a.refresh()
 }
-
 func (a *App) queueDetailCurrent(d *queueDetailState) bool {
-	bound := a.hasSel && a.selected == d.key
+	bound := a.hasSel.Get() && a.selected.Get() == d.key
 	if d.overview != nil {
 		bound = a.queues == d.overview
 	}
@@ -46,7 +43,6 @@ func (a *App) queueDetailCurrent(d *queueDetailState) bool {
 	}
 	return !d.stale
 }
-
 func (a *App) removeQueued(d *queueDetailState) {
 	if a.queueDetail != d || !d.confirm || a.draining[d.key] || !a.queueDetailCurrent(d) {
 		return
@@ -67,96 +63,96 @@ func (a *App) removeQueued(d *queueDetailState) {
 		a.toast(S("queue.removed"))
 	}
 }
-
-func (a *App) queueDetailView(c *ui.Context) {
+func (a *App) queueDetailView() {
+	c := ui.Current()
 	d := a.queueDetail
 	if d == nil {
 		return
 	}
 	if d.edit != nil {
-		a.queueEditView(c, d)
+		a.queueEditView(d)
 		return
 	}
 	current := a.queueDetailCurrent(d)
 	busy := a.draining[d.key]
-	w, h := c.Size()
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
+	w, h := windowSize(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
 		var panel ui.Element
 		back.Children(func() {
-			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(600), w-32)).Height(min(float32(640), h-32)).Padding(Space16).Gap(Space12).
-				Radius(RadiusPanel)).
-				Role(ui.RoleDialog).Label(S("queue.detailTitle")).Children(func() {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf(S("queue.itemNumber"), d.index+1)).FontSize(FontInput).Bold().TextColor(a.pal.Text).Grow(1)
-					if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(28)); b.AutoFocus().Clicked() {
+			panel = a.overlaySurface(ui.Column().Style(style.Width(min(float32(600), w-32)), style.Height(min(float32(640), h-32)), style.Padding(Space16), style.Gap(Space12), style.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("queue.detailTitle")).Children(func() {
+				ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+					ui.Textf(S("queue.itemNumber"), d.index+1).Style(style.FontSize(FontInput), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
+					iconSquare("close", S("action.dismiss"), a.tapSize(28)).AutoFocus().OnClick(func() {
 						a.closeQueueDetail()
-					}
+					})
 				})
-				ui.Text(c, string(d.key.Source)+" / "+d.key.ID+" · "+a.sourceName(d.key.Source)).FontSize(11).TextColor(a.pal.Text3).MaxLines(2)
-				ui.Scroll(c.Key("queue-detail-body")).Grow(1).FillWidth().Children(func() {
-					// Plain, complete text: inspect exactly what is queued, not a
-					// Markdown interpretation or a three-line excerpt.
-					ui.Text(c, d.text).FontSize(13).LineHeight(1.5).TextColor(a.pal.Text).Selectable()
+				ui.Text(string(d.key.Source)+" / "+d.key.ID+" · "+a.sourceName(d.key.Source)).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(2))
+				ui.ScrollView().Key("queue-detail-body").Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+					ui.Text(d.text).Style(style.FontSize(13), style.LineHeight(1.5), style.TextColor(a.pal.Text)).Selectable()
 				})
 				if busy {
-					ui.Text(c, S("composer.sending")).FontSize(11).TextColor(a.pal.Text3)
+					ui.Text(S("composer.sending")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 				} else if !current {
-					ui.Text(c, S("queue.itemChanged")).FontSize(11).TextColor(a.pal.Blocked)
+					ui.Text(S("queue.itemChanged")).Style(style.FontSize(11), style.TextColor(a.pal.Blocked))
 				}
 				if d.err != nil {
-					ui.Text(c, S("queue.saveFailed")).FontSize(11).TextColor(a.pal.Blocked).Selectable()
+					ui.Text(S("queue.saveFailed")).Style(style.FontSize(11), style.TextColor(a.pal.Blocked)).Selectable()
 				}
 				if d.notice != "" {
 					color := a.pal.Text2
 					if d.notice == "queues.copyFailed" {
 						color = a.pal.Blocked
 					}
-					ui.Text(c, S(d.notice)).FontSize(11).TextColor(color)
+					ui.Text(S(d.notice)).Style(style.FontSize(11), style.TextColor(color))
 				}
 				if d.overview != nil && !d.confirm {
-					ui.Text(c, S("queues.detailHint")).FontSize(11).TextColor(a.pal.Text3)
+					ui.Text(S("queues.detailHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 				}
 				if d.confirm {
-					ui.Text(c, S("queue.removeWarning")).FontSize(12).TextColor(a.pal.Text2)
-					ui.Row(c).Gap(Space8).Wrap().Children(func() {
-						if a.button(c, S("settings.cancel")).Clicked() {
+					ui.Text(S("queue.removeWarning")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+					ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
+						a.button(S("settings.cancel")).OnClick(func() {
 							d.confirm = false
-						}
-						if a.button(c, S("queue.confirmRemove")).TextColor(a.pal.Blocked).Disabled(!current || busy).Clicked() {
+						})
+						a.button(S("queue.confirmRemove")).Style(style.TextColor(a.pal.Blocked)).Disabled(!current || busy).OnClick(func() {
 							a.removeQueued(d)
-						}
+						})
 					})
 				} else {
-					ui.Row(c).Gap(Space8).Wrap().Children(func() {
-						if a.button(c, S("action.copyText")).Clicked() {
-							if err := mygo.Clipboard.Write(transfer.TextData(d.text), mygo.ClipboardOptions{}); err != nil {
+					ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
+						a.button(S("action.copyText")).OnClick(func() {
+							if err := a.writeClipboard(d.text); err != nil {
 								d.notice = "queues.copyFailed"
 							} else {
 								d.notice = "queues.copied"
 							}
-						}
-						if a.button(c, S("queue.edit")).Disabled(!a.queueEditAllowed(d)).Clicked() {
+						})
+						a.button(S("queue.edit")).Disabled(!a.queueEditAllowed(d)).OnClick(func() {
 							a.beginQueueEdit(d)
+						})
+						if d.overview == nil {
+							a.button(S("queue.take")).Disabled(!current || busy || a.composer.Peek() != "").OnClick(func() {
+								a.takeQueued(d.key, d.index, d.text)
+							})
 						}
-						if d.overview == nil && a.button(c, S("queue.take")).Disabled(!current || busy || a.composer != "").Clicked() {
-							a.takeQueued(d.key, d.index, d.text)
-						}
-						if a.button(c, S("queue.remove")).Disabled(!current || busy).Clicked() {
+						a.button(S("queue.remove")).Disabled(!current || busy).OnClick(func() {
 							d.confirm = true
-						}
+						})
 					})
 					if current && !a.queueEditAllowed(d) {
-						ui.Text(c, S("queue.editUnavailable")).FontSize(11).TextColor(a.pal.Text3).Wrap()
+						ui.Text(S("queue.editUnavailable")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 					}
-					if d.overview == nil && current && a.composer != "" {
-						ui.Text(c, S("queue.keepDraft")).FontSize(11).TextColor(a.pal.Text3)
+					if d.overview == nil && current && a.composer.Peek() != "" {
+						ui.Text(S("queue.keepDraft")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 					}
 				}
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+		close := func() {
 			a.closeQueueDetail()
 		}
+		back.OverlayShortcut(0, ui.KeyEscape, close)
+		panel.OnPressOutside(close)
 	})
 }

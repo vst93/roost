@@ -51,6 +51,7 @@ func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 	slices.SortStableFunc(rows, func(x, y view.Row) int {
 		return herdrRowOrder(x.Session, y.Session)
 	})
+	rows = a.applyPendingReorder(rows)
 	switch a.sidebarNav.grouping {
 	case groupWorkspace:
 		return a.herdrWorkspaceItems(rows)
@@ -90,8 +91,18 @@ func (a *App) herdrWorkspaceItems(rows []view.Row) []sidebarItem {
 			group: view.Group{Title: labels[key], Rows: groups[key]},
 		})
 		if !a.collapsedWorkspaces[key] {
-			out = append(out, inventoryRows(groups[key])...)
+			out = append(out, groupedRows(key, groups[key])...)
 		}
+	}
+	return out
+}
+
+// groupedRows tags rows with the group they belong to, which is what a drag
+// stays inside while grouping is on.
+func groupedRows(key workspaceKey, rows []view.Row) []sidebarItem {
+	out := inventoryRows(rows)
+	for i := range out {
+		out[i].workspace = key
 	}
 	return out
 }
@@ -123,7 +134,7 @@ func (a *App) herdrKindItems(rows []view.Row) []sidebarItem {
 			group: view.Group{Title: S(key.id), Rows: groups[key]},
 		})
 		if !a.collapsedWorkspaces[key] {
-			out = append(out, inventoryRows(groups[key])...)
+			out = append(out, groupedRows(key, groups[key])...)
 		}
 	}
 	return out

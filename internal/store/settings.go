@@ -63,6 +63,9 @@ type Settings struct {
 	// TerminalCopyOnSelect copies a native terminal selection to the clipboard.
 	// It defaults on for existing settings files as well as new installs.
 	TerminalCopyOnSelect bool `json:"terminal_copy_on_select"`
+	// ConfirmClose asks before closing a pane from the window. It defaults on
+	// for existing settings files as well as new installs.
+	ConfirmClose bool `json:"confirm_close"`
 	// TerminalPadding is the native terminal's inner room around its cell grid.
 	// Zero values use the defaults of 16 DIPs horizontally and 12 vertically.
 	TerminalPaddingX float32 `json:"terminal_padding_x,omitempty"`
@@ -71,8 +74,20 @@ type Settings struct {
 	// (hermes, herdr, history). It is intentionally separate from local
 	// drafts and reading positions: these are view preferences, not session data.
 	Sidebar map[string]SidebarPreferences `json:"sidebar,omitempty"`
+	// InventoryOrder is the display order of the sidebar modules (hermes,
+	// herdr, history). Empty uses the default order. InventoryHidden lists
+	// modules hidden from the top bar; at least one module always stays visible.
+	InventoryOrder  []string `json:"inventory_order,omitempty"`
+	InventoryHidden []string `json:"inventory_hidden,omitempty"`
+	// SidebarWidth is the desktop sidebar width in DIPs. Zero uses the default.
+	SidebarWidth float32 `json:"sidebar_width,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
+	// ThinkingDisplay is how an agent's thinking rows show: empty/"" is
+	// inline (each where it happened), "hidden" omits them, and "unified"
+	// collects a turn's thinking into one collapsed block at the top of its
+	// answer.
+	ThinkingDisplay string `json:"thinking_display,omitempty"`
 	// HistoryLimit is how many recent prompts the composer's history list
 	// offers, 3 to 15. Zero is the default of 6, which is what fits above a
 	// composer without the list becoming a panel.
@@ -108,6 +123,8 @@ func cloneSettings(s Settings) Settings {
 		}
 		s.Sidebar = m
 	}
+	s.InventoryOrder = append([]string(nil), s.InventoryOrder...)
+	s.InventoryHidden = append([]string(nil), s.InventoryHidden...)
 	return s
 }
 
@@ -119,6 +136,7 @@ func Defaults() Settings {
 		Theme:                "dark",
 		Notify:               true,
 		TerminalCopyOnSelect: true,
+		ConfirmClose:         true,
 		TerminalPaddingX:     16,
 		TerminalPaddingY:     12,
 	}
@@ -140,6 +158,9 @@ func unmarshalSettings(data []byte, s *Settings) error {
 	*s = Settings(decoded)
 	if _, ok := fields["terminal_copy_on_select"]; !ok {
 		s.TerminalCopyOnSelect = true
+	}
+	if _, ok := fields["confirm_close"]; !ok {
+		s.ConfirmClose = true
 	}
 	if s.TerminalPaddingX == 0 {
 		s.TerminalPaddingX = 16

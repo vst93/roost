@@ -131,7 +131,7 @@ func (a *Adapter) dial(ctx context.Context) (*wsConn, error) {
 
 	hdr := http.Header{}
 	hdr.Set("Origin", base)
-	c, err := dialWebSocket(ctx, u.String(), hdr, nil)
+	c, err := dialWebSocket(ctx, u.String(), hdr, a.http, a.cfg.RelayBase, a.cfg.Token)
 	if err != nil {
 		return nil, &adapter.Unavailable{Addr: a.cfg.BaseURL, Err: err}
 	}
@@ -710,22 +710,6 @@ func (a *Adapter) Watch(ctx context.Context, emit func(core.Notice)) error {
 		}
 		return nil
 	}
-}
-
-// Send implements adapter.Sender: resume the session, then submit the prompt.
-func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
-	w, err := a.conn(ctx)
-	if err != nil {
-		return err
-	}
-	runtime, err := a.ensure(ctx, w, req.Session)
-	if err != nil {
-		return err
-	}
-	if _, err := w.call(ctx, "prompt.submit", submitParams(runtime, req.Text)); err != nil {
-		return err
-	}
-	return nil
 }
 
 // refreshGeneration re-reads a session's execution generation, which moves every

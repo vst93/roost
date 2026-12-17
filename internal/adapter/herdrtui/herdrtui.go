@@ -76,16 +76,17 @@ type Adapter struct {
 	resizeTarget   string
 	// heldInput is terminal input that arrived before the control stream for
 	// heldInputPane was writable, so the first keystrokes are not lost.
-	heldInput      []byte
-	heldInputPane  string
-	frameMu        sync.RWMutex
-	terminalFrame  func([]byte)
-	terminalClosed func(error)
-	terminalMouse  func(bool)
-	watchMu        sync.RWMutex
-	watchEmit      func(core.Notice)
-	watchActive    bool
-	agentPanes     map[string]bool
+	heldInput         []byte
+	heldInputPane     string
+	frameMu           sync.RWMutex
+	terminalFrame     func([]byte)
+	terminalClosed    func(error)
+	terminalMouse     func(bool)
+	terminalClipboard func(string)
+	watchMu           sync.RWMutex
+	watchEmit         func(core.Notice)
+	watchActive       bool
+	agentPanes        map[string]bool
 	// files maps a pane to the session file its runtime reported, so a
 	// transcript reads the conversation rather than the screen.
 	files map[string]string
@@ -109,7 +110,7 @@ func New(cfg Config) *Adapter {
 // sending the key the program itself listens for. There is no approval: a pane
 // is a screen, not a protocol.
 func (a *Adapter) Caps() core.Cap {
-	return core.CapList | core.CapRead | core.CapWatch | core.CapSend | core.CapInterrupt | core.CapKeys | core.CapTerminal
+	return core.CapList | core.CapRead | core.CapWatch | core.CapSend | core.CapInterrupt | core.CapKeys | core.CapTerminal | core.CapAttachments
 }
 
 // Close releases the connections.
@@ -487,6 +488,17 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	}
 	files, sources := map[string]string{}, map[string]string{}
 	agentPanes := map[string]bool{}
+	// Two panes of the same agent in one folder cannot be told apart by the
+	// folder alone, so a pane without a session reference only falls back to
+	// the folder's newest session when it is the only one there.
+	agentCwds := map[string]int{}
+	for _, e := range panes {
+		if e.AgentSession.Value == "" {
+			if agent := firstNonEmpty(e.AgentSession.Agent, e.Agent); agent != "" {
+				agentCwds[strings.ToLower(agent)+"|"+firstNonEmpty(e.Foreground, e.Cwd)]++
+			}
+		}
+	}
 	for i, e := range panes {
 		if e.PaneID == "" {
 			continue
@@ -506,7 +518,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			// no Agent identity is a terminal-only pane.
 			TerminalOnly: e.Agent == "",
 		}
-		applyPiContext(&s, e)
+		resolved := applyAgentContextWith(&s, e, agentCwds[strings.ToLower(firstNonEmpty(e.AgentSession.Agent, e.Agent))+"|"+firstNonEmpty(e.Foreground, e.Cwd)] <= 1)
 		s.GitBranch = cachedGitBranch(s.Cwd)
 		// A pane with no title at all falls back to the directory it runs in,
 		// shortened: that is what tells two panes of the same agent apart.
@@ -518,6 +530,9 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		}
 		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
 			files[e.PaneID] = e.AgentSession.Value
+			sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
+		} else if resolved != "" {
+			files[e.PaneID] = resolved
 			sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
 		}
 		out = append(out, s)
@@ -652,11 +667,33 @@ func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
 		return
 	}
 	files, sources := map[string]string{}, map[string]string{}
+	agentCwds := map[string]int{}
 	for _, e := range panes {
-		if e.PaneID == "" || e.AgentSession.Kind != "path" || e.AgentSession.Value == "" {
+		if e.PaneID == "" || e.AgentSession.Value != "" {
 			continue
 		}
-		files[e.PaneID] = e.AgentSession.Value
+		if agent := firstNonEmpty(e.AgentSession.Agent, e.Agent); agent != "" {
+			agentCwds[strings.ToLower(agent)+"|"+firstNonEmpty(e.Foreground, e.Cwd)]++
+		}
+	}
+	for _, e := range panes {
+		if e.PaneID == "" {
+			continue
+		}
+		path := ""
+		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
+			path = e.AgentSession.Value
+		} else if kind, ok := history.AgentKind(firstNonEmpty(e.AgentSession.Agent, e.Agent)); ok {
+			agent := firstNonEmpty(e.AgentSession.Agent, e.Agent)
+			key := strings.ToLower(agent) + "|" + firstNonEmpty(e.Foreground, e.Cwd)
+			if e.AgentSession.Value != "" || agentCwds[key] <= 1 {
+				path = history.ResolveSessionFile(kind, sessionReference(e.AgentSession), firstNonEmpty(e.Foreground, e.Cwd))
+			}
+		}
+		if path == "" {
+			continue
+		}
+		files[e.PaneID] = path
 		sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
 	}
 	a.mu.Lock()
@@ -703,7 +740,7 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	}
 	// `agent.prompt` is addressed at `target` and carries `text`: the live
 	// runtime refuses `pane_id` here with "missing field `target`".
-	params := map[string]any{"target": req.Session, "text": req.Text}
+	params := map[string]any{"target": req.Session, "text": adapter.AttachmentText(req.Text, req.Attachments)}
 	// Never turn a prompt failure (including a lost reply) into key injection.
 	return p.call(ctx, "agent.prompt", params, nil)
 }
@@ -735,8 +772,12 @@ func (a *Adapter) sendKeys(ctx context.Context, paneID, text string, keys ...str
 
 // Interrupt implements adapter.Interrupter: the key the agent itself listens
 // for, sent to the pane that runs it.
+//
+// Escape is the interrupt key of the agents herdr runs (pi, Claude Code,
+// Codex): Ctrl+C clears the input or exits in some of them instead of
+// aborting the turn, so the button looked dead while the agent kept working.
 func (a *Adapter) Interrupt(ctx context.Context, paneID string) error {
-	return a.sendKeys(ctx, paneID, "", "ctrl+c")
+	return a.sendKeys(ctx, paneID, "", "esc")
 }
 
 // lastPathPart is the last element of a path, for naming a pane by where it is.

@@ -2,15 +2,18 @@ package app
 
 import (
 	"fmt"
-	"sort"
-	"strings"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
+	"sort"
+	"strings"
 )
 
-type queueOverview struct{ query, notice string }
+type queueOverview struct {
+	query  *ui.Signal[string]
+	notice string
+}
 type localQueue struct {
 	key    core.SessionKey
 	title  string
@@ -19,6 +22,7 @@ type localQueue struct {
 }
 
 func (a *App) localQueues(query string) []localQueue {
+
 	var out []localQueue
 	for k, st := range a.local.All() {
 		if len(st.Queue) == 0 {
@@ -60,11 +64,10 @@ func (a *App) openQueues() {
 	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil
-	a.closePalette()
 	a.closeNewChat()
 	a.drafts = nil
 	a.queueDetail = nil
-	a.queues = &queueOverview{}
+	a.queues = &queueOverview{query: ui.NewSignal("")}
 	a.refresh()
 }
 func (a *App) closeQueues() {
@@ -102,107 +105,127 @@ func (a *App) openQueueConversation(p *queueOverview, k core.SessionKey) {
 		return
 	}
 	a.open(k)
-	if a.hasSel && a.selected == k {
-		a.screen = ScreenChat
+	if a.hasSel.Get() && a.selected.Get() == k {
+		a.screen.Set(ScreenChat)
 		if a.term != nil && a.term.original {
 			a.closeTerminal()
 		}
-		a.termOpen = false
+		a.termOpen.Set(false)
 		a.queueExpanded = true
 		a.closeQueues()
 	}
 }
-func (a *App) queuesView(c *ui.Context) {
+func (a *App) queuesView() {
+	c := ui.Current()
 	p := a.queues
 	if p == nil || a.queueDetail != nil {
 		return
 	}
-	w, h := c.Size()
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
+	w, h := windowSize(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
 		var panel ui.Element
 		back.Children(func() {
-			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
-				Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
-				all := a.localQueues("")
-				count := 0
-				for _, q := range all {
-					count += len(q.state.Queue)
-				}
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					title := fmt.Sprintf(S("queues.count"), len(all), count)
-					if a.local.Err() != nil {
-						title = S("queues.title")
+			panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(640), w-32)), s.Height(min(float32(660), h-32)), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
+				// What the dialog shows is made again as its state moves. The
+				// filter field sits between the two halves so that typing
+				// changes the list without remaking the field and its undo
+				// history.
+				ui.Dynamic(func() {
+					a.rev.Get()
+					_ = p.query.Get()
+					all := a.localQueues("")
+					count := 0
+					for _, q := range all {
+						count += len(q.state.Queue)
 					}
-					ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if a.button(c, S("settings.done")).Clicked() {
-						a.closeQueues()
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+						title := fmt.Sprintf(S("queues.count"), len(all), count)
+						if a.local.Err() != nil {
+							title = S("queues.title")
+						}
+						ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+						a.button(S("settings.done")).OnClick(func() {
+							a.closeQueues()
+						})
+					})
+					if a.local.Err() != nil {
+						ui.Text(S("queues.unreadable")).Style(s.FontSize(12), s.TextColor(a.pal.Blocked))
+						a.button(S("local.review")).OnClick(func() {
+							a.openLocalRecovery()
+						})
 					}
 				})
-				if a.local.Err() != nil {
-					ui.Text(c, S("queues.unreadable")).FontSize(12).TextColor(a.pal.Blocked)
-					if a.button(c, S("local.review")).Clicked() {
-						a.openLocalRecovery()
+				hidden := func() bool { return a.local.Err() != nil }
+				a.panelSearch(ui.Row().Key("queue-filter").Style(s.NoShrink(true)).Hidden(hidden), p.query, S("queues.filter"), S("queues.filter")).AutoFocus()
+				ui.Text(S("queues.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4)).Hidden(hidden)
+				ui.Dynamic(func() {
+					a.rev.Get()
+					all := a.localQueues("")
+					count := 0
+					for _, q := range all {
+						count += len(q.state.Queue)
 					}
-					return
-				}
-				a.panelSearch(c, ui.Row(c.Key("queue-filter")).Shrink(0), &p.query, S("queues.filter"), S("queues.filter")).AutoFocus()
-				ui.Text(c, S("queues.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
-				items := a.filterLocalQueues(all, p.query)
-				matched := 0
-				for _, q := range items {
-					matched += len(q.state.Queue)
-				}
-				summary := fmt.Sprintf(S("queues.matches"), len(items), len(all), matched, count)
-				if a.localInventoryFilter(c, &p.query, summary) {
-					items = all
-				}
-				if p.notice != "" {
-					color := a.pal.Text2
-					if p.notice == "drafts.switchFailed" {
-						color = a.pal.Blocked
+					items := a.filterLocalQueues(all, p.query.Get())
+					matched := 0
+					for _, q := range items {
+						matched += len(q.state.Queue)
 					}
-					ui.Text(c, S(p.notice)).FontSize(11).TextColor(color)
-				}
-				ui.Scroll(c.Key("local-queues")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-					ui.Column(c).FillWidth().Dividers(1, a.pal.Stroke).Children(func() {
-						if len(items) == 0 {
-							empty := S("queues.empty")
-							if len(all) == 0 {
-								empty = S("queues.none")
-							}
-							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
+					summary := fmt.Sprintf(S("queues.matches"), len(items), len(all), matched, count)
+					a.localInventoryFilter(p.query, summary, func() {
+						items = all
+					})
+					if p.notice != "" {
+						color := a.pal.Text2
+						if p.notice == "drafts.switchFailed" {
+							color = a.pal.Blocked
 						}
-						for _, q := range items {
-							ui.Column(c.Key(q.key)).Gap(Space8).Padding(Space12).Children(func() {
-								ui.Text(c, q.title).FontSize(13).Bold().TextColor(a.pal.Text).MaxLines(1)
-								ui.Text(c, string(q.key.Source)+" / "+q.key.ID+" · "+a.sourceName(q.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
-								ui.Text(c, a.queueReason(q.state)).FontSize(11).TextColor(a.pal.Text2)
-								if !q.listed {
-									ui.Text(c, S("queues.unlisted")).FontSize(11).TextColor(a.pal.Text3)
-								}
-								ui.Row(c).Gap(Space8).Wrap().Children(func() {
-									if a.button(c, S("drafts.open")).Label(fmt.Sprintf(S("queues.openLabel"), localSessionLabel(q.key))).Disabled(!q.listed).Clicked() {
-										a.openQueueConversation(p, q.key)
+						ui.Text(S(p.notice)).Style(s.FontSize(11), s.TextColor(color))
+					}
+					ui.Show(func() bool { return a.local.Err() == nil }, func() {
+						ui.ScrollView().Key("local-queues").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+							ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+								if len(items) == 0 {
+									empty := S("queues.empty")
+									if len(all) == 0 {
+										empty = S("queues.none")
 									}
-								})
-								for i, text := range q.state.Queue {
-									ui.Row(c).Gap(Space8).AlignItems(ui.Start).Children(func() {
-										ui.Text(c, fmt.Sprint(i+1)).FontSize(11).TextColor(a.pal.Text3)
-										ui.Text(c, oneLine(text, 180)).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(2)
-										if a.button(c, S("queue.view")).Label(fmt.Sprintf(S("queues.viewLabel"), localSessionLabel(q.key), i+1)).Clicked() {
-											a.inspectOverviewQueue(p, q.key, i, q.state.Queue)
+									ui.Text(empty).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+								}
+								for _, q := range items {
+									ui.Column().Key(q.key).Style(s.Gap(Space8), s.Padding(Space12)).Children(func() {
+										ui.Text(q.title).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MaxLines(1))
+										ui.Text(string(q.key.Source)+" / "+q.key.ID+" · "+a.sourceName(q.key.Source)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+										ui.Text(a.queueReason(q.state)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+										if !q.listed {
+											ui.Text(S("queues.unlisted")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+										}
+										ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+											a.button(S("drafts.open")).Label(fmt.Sprintf(S("queues.openLabel"), localSessionLabel(q.key))).Disabled(!q.listed).OnClick(func() {
+												a.openQueueConversation(p, q.key)
+											})
+										})
+										for i, text := range q.state.Queue {
+											ui.Row().Style(s.Gap(Space8), s.Align(s.Start)).Children(func() {
+												ui.Text(fmt.Sprint(i+1)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+												ui.Text(oneLine(text, 180)).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.Grow(1), s.MaxLines(2))
+												a.button(S("queue.view")).Label(fmt.Sprintf(S("queues.viewLabel"), localSessionLabel(q.key), i+1)).OnClick(func() {
+													a.inspectOverviewQueue(p, q.key, i, q.state.Queue)
+												})
+											})
 										}
 									})
 								}
 							})
-						}
+						})
 					})
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+		close := func() {
 			a.closeQueues()
 		}
+		back.OverlayShortcut(0, ui.KeyEscape, close)
+		panel.OnPressOutside(close)
 	})
 }

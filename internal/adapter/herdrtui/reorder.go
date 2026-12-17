@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 )
 
@@ -25,7 +26,8 @@ import (
 // time: a person may have moved something in their terminal since this window last
 // drew the list, and an index taken from a stale copy would land the pane where
 // nobody asked for it.
-func (a *Adapter) Reorder(ctx context.Context, session core.Session, before string) error {
+func (a *Adapter) Reorder(ctx context.Context, req adapter.ReorderRequest) error {
+	session, before := req.Session, req.Before
 	if session.Workspace == "" || session.Tab == "" {
 		return fmt.Errorf("reorder: %s has no workspace or tab", session.ID)
 	}
@@ -37,7 +39,7 @@ func (a *Adapter) Reorder(ctx context.Context, session core.Session, before stri
 	if err != nil {
 		return err
 	}
-	target, ok := order.target(session, before)
+	target, ok := order.target(session, before, req.WithinWorkspace)
 	if !ok {
 		return nil
 	}
@@ -78,7 +80,12 @@ type runtimeOrder struct {
 	tabs       map[string][]string
 	// tabWorkspace is which workspace a tab belongs to, for the neighbour lookup.
 	tabWorkspace map[string]string
+	// panes maps a pane id to the tab and workspace holding it: a row in the
+	// list is a pane, while herdr's orders are workspaces and tabs.
+	panes map[string]panePlace
 }
+
+type panePlace struct{ workspace, tab string }
 
 // runtimeOrder reads the runtime's workspaces and tabs.
 //
@@ -108,7 +115,16 @@ func readRuntimeOrder(ctx context.Context, p *pool) (runtimeOrder, error) {
 	if err := p.call(ctx, "tab.list", struct{}{}, &tabs); err != nil {
 		return runtimeOrder{}, err
 	}
-	order := runtimeOrder{tabs: map[string][]string{}, tabWorkspace: map[string]string{}}
+	order := runtimeOrder{tabs: map[string][]string{}, tabWorkspace: map[string]string{}, panes: map[string]panePlace{}}
+	panes, err := listPanes(ctx, p)
+	if err != nil {
+		return runtimeOrder{}, err
+	}
+	for _, pane := range panes {
+		if pane.PaneID != "" && pane.TabID != "" {
+			order.panes[pane.PaneID] = panePlace{workspace: pane.WorkspaceID, tab: pane.TabID}
+		}
+	}
 	for _, w := range ws.Workspaces {
 		order.workspaces = append(order.workspaces, w.ID)
 	}
@@ -133,8 +149,15 @@ func readRuntimeOrder(ctx context.Context, p *pool) (runtimeOrder, error) {
 // everything after it shifts down. That asymmetry is herdr's own, and it is
 // reproduced rather than smoothed over: an index off by one puts the row on the
 // wrong side of its neighbour, which looks like nothing happened at all.
-func (o runtimeOrder) target(session core.Session, before string) (reorderTarget, bool) {
+func (o runtimeOrder) target(session core.Session, before string, withinWorkspace bool) (reorderTarget, bool) {
 	if before == "" {
+		if withinWorkspace {
+			tabs := o.tabs[session.Workspace]
+			if len(tabs) == 0 {
+				return reorderTarget{}, false
+			}
+			return reorderTarget{kind: reorderTab, index: len(tabs)}, true
+		}
 		// No neighbour: the end of the finest list. A workspace has no parent, so
 		// that is the only end there is.
 		return reorderTarget{kind: reorderWorkspace, index: len(o.workspaces)}, len(o.workspaces) > 0
@@ -142,12 +165,20 @@ func (o runtimeOrder) target(session core.Session, before string) (reorderTarget
 	if before == session.ID || before == session.Tab || before == session.Workspace {
 		return reorderTarget{}, false
 	}
-	// The neighbour's tab, whether the caller named a tab or a pane in it.
-	tab := before
-	if _, ok := o.tabWorkspace[tab]; !ok {
+	tab, workspace, ok := o.place(before)
+	if !ok {
 		return reorderTarget{}, false
 	}
-	workspace := o.tabWorkspace[tab]
+	if withinWorkspace {
+		if workspace != session.Workspace || tab == session.Tab {
+			return reorderTarget{}, false
+		}
+		index, found := indexOf(o.tabs[session.Workspace], tab)
+		if !found {
+			return reorderTarget{}, false
+		}
+		return reorderTarget{kind: reorderTab, index: index}, true
+	}
 	switch {
 	case workspace != session.Workspace:
 		index, found := indexOf(o.workspaces, workspace)
@@ -164,6 +195,25 @@ func (o runtimeOrder) target(session core.Session, before string) (reorderTarget
 	}
 	// Same tab: herdr has no list order for panes inside one.
 	return reorderTarget{}, false
+}
+
+// place resolves a neighbour to the tab and workspace holding it. A row in the
+// list names a pane; older callers name a tab.
+func (o runtimeOrder) place(id string) (tab, workspace string, ok bool) {
+	if p, found := o.panes[id]; found {
+		ws := p.workspace
+		if ws == "" {
+			ws = o.tabWorkspace[p.tab]
+		}
+		if p.tab == "" || ws == "" {
+			return "", "", false
+		}
+		return p.tab, ws, true
+	}
+	if ws, found := o.tabWorkspace[id]; found {
+		return id, ws, true
+	}
+	return "", "", false
 }
 
 // indexOf is a value's position in a list.

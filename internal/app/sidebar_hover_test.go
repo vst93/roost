@@ -49,7 +49,7 @@ func TestSidebarSectionHoverStaysInsideTheLens(t *testing.T) {
 				t.Fatalf("no section heading to hover: %+v ok=%t", heading, ok)
 			}
 			before := tt.Image()
-			tt.Move(heading.X+heading.W/2, heading.Y+heading.H/2)
+			tt.MoveTo(ui.Point{X: heading.X + heading.W/2, Y: heading.Y + heading.H/2})
 			tt.Frame()
 			tt.Advance(400 * time.Millisecond)
 			tt.Frame()

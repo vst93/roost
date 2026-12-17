@@ -270,6 +270,28 @@ func (a *Adapter) SetTerminalMouse(s core.Session, onMouse func(bool)) {
 	a.resizeMu.Unlock()
 }
 
+// SetTerminalClipboard attaches the sink for OSC 52 clipboard writes the
+// runtime forwards from the controlled pane. Herdr sends
+// ServerMessage::Clipboard on the control stream, so a program's copy reaches
+// this client as a side effect of the pane's PTY rather than as a rendered row.
+func (a *Adapter) SetTerminalClipboard(s core.Session, onCopy func(string)) {
+	a.frameMu.Lock()
+	a.terminalClipboard = onCopy
+	a.frameMu.Unlock()
+	a.resizeMu.Lock()
+	control := a.resizeControl
+	if control != nil && a.resizeTarget == s.ID {
+		control.setClipboard(onCopy)
+	}
+	a.resizeMu.Unlock()
+}
+
+func (a *Adapter) terminalClipboardSink() func(string) {
+	a.frameMu.RLock()
+	defer a.frameMu.RUnlock()
+	return a.terminalClipboard
+}
+
 func (a *Adapter) terminalMouseSink() func(bool) {
 	a.frameMu.RLock()
 	defer a.frameMu.RUnlock()
@@ -319,6 +341,7 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 		}
 		control.setFrame(frame, closed)
 		control.setMouse(a.terminalMouseSink())
+		control.setClipboard(a.terminalClipboardSink())
 		control.setReport(func(report OSC7501Report) { a.handleOSC7501(s.ID, report) })
 		a.resizeControl, a.resizeTarget = control, s.ID
 	}
@@ -337,6 +360,7 @@ func (a *Adapter) ReleaseTerminal(s core.Session) {
 	a.frameMu.Lock()
 	a.terminalFrame, a.terminalClosed = nil, nil
 	a.terminalMouse = nil
+	a.terminalClipboard = nil
 	a.frameMu.Unlock()
 	// Anything queued for this pane is dropped whether or not it currently owns
 	// the control stream: after release, nothing should arrive in it.

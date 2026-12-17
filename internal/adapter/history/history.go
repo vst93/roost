@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,6 +38,8 @@ const (
 	// ~/.claude/history.jsonl as the index when it exists.
 	Claude
 	Pi
+	// DSH reads DeepSeek Harness session logs under $DSH_HOME/sessions.
+	DSH
 )
 
 // Config is one read-only connection.
@@ -67,6 +70,12 @@ type cachedTranscript struct {
 	closed   int
 	lines    int
 	digest   []byte
+	// An append can extend the active Pi branch or switch to a different one.
+	piLeaf   string
+	piLinked bool
+	piIDs    map[string]int
+	// codexPaginated remembers session_meta.history_mode across appends.
+	codexPaginated bool
 }
 
 // New builds the connection.
@@ -81,105 +90,132 @@ func (a *Adapter) Caps() core.Cap { return core.CapList | core.CapRead }
 // Close implements adapter.Adapter.
 func (a *Adapter) Close() error { return nil }
 
-func (a *Adapter) root() string {
+func (a *Adapter) driver() *agentDriver {
+	return driverFor(a.cfg.Kind)
+}
+
+func (a *Adapter) roots() []string {
 	if a.cfg.Root != "" {
-		return a.cfg.Root
+		return []string{a.cfg.Root}
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
+	if d := a.driver(); d != nil && d.roots != nil {
+		return d.roots()
 	}
-	if a.cfg.Kind == Codex {
-		return filepath.Join(home, ".codex", "sessions")
-	}
-	if a.cfg.Kind == Pi {
-		return filepath.Join(home, ".pi", "agent", "sessions")
-	}
-	return filepath.Join(home, ".claude", "projects")
+	return nil
 }
 
 // List implements adapter.Adapter: one session per rollout or transcript file,
 // newest first, capped so a machine with years of history still opens fast.
 func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
-	root := a.root()
-	if root == "" {
+	roots := a.roots()
+	if len(roots) == 0 {
 		return nil, &adapter.Unavailable{Err: fmt.Errorf("no home directory")}
 	}
-	if _, err := os.Stat(root); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			if a.cfg.Root == "" {
-				return nil, nil // An installed agent may not have written history yet.
+	driver := a.driver()
+	if driver == nil {
+		return nil, &adapter.Unsupported{What: "reading history for this source"}
+	}
+	var files []historyCandidate
+	seen := map[string]bool{}
+	foundRoot := false
+	for _, root := range roots {
+		if _, err := os.Stat(root); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
 			}
+			if a.cfg.Root != "" {
+				return nil, &adapter.Unavailable{Addr: root, Err: err}
+			}
+			continue
+		}
+		foundRoot = true
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err != nil {
+				return nil // a directory we cannot read is skipped, not fatal
+			}
+			if d.IsDir() && d.Name() == "subagents" && path != root && a.cfg.Kind == Claude {
+				return filepath.SkipDir
+			}
+			if !d.Type().IsRegular() || driver.file == nil || !driver.file(path) {
+				return nil
+			}
+			clean := filepath.Clean(path)
+			if seen[clean] {
+				return nil
+			}
+			seen[clean] = true
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			files = append(files, historyCandidate{path: clean, mod: info.ModTime(), size: info.Size()})
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !foundRoot {
+		if a.cfg.Root != "" {
 			return nil, &adapter.Unavailable{
-				Addr: root,
-				Err:  fmt.Errorf("no history at %s: this agent has not run here", root),
+				Addr: a.cfg.Root,
+				Err:  fmt.Errorf("no history at %s: this agent has not run here", a.cfg.Root),
 			}
 		}
-		return nil, &adapter.Unavailable{Addr: root, Err: err}
+		return nil, nil // An installed agent may not have written history yet.
 	}
-	type fileInfo struct {
-		path string
-		mod  time.Time
-		size int64
-	}
-	var files []fileInfo
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err != nil {
-			return nil // a directory we cannot read is skipped, not fatal
-		}
-		if d.IsDir() && d.Name() == "subagents" && path != root && a.cfg.Kind == Claude {
-			return filepath.SkipDir
-		}
-		if !d.Type().IsRegular() || !strings.HasSuffix(path, ".jsonl") {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		files = append(files, fileInfo{path: path, mod: info.ModTime(), size: info.Size()})
-		return nil
-	})
-	if err != nil {
-		return nil, err
+	if driver.canonical != nil {
+		files = driver.canonical(files)
 	}
 	sort.SliceStable(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
-	if len(files) > 200 {
-		files = files[:200]
-	}
-	out := make([]core.Session, 0, len(files))
+	out := make([]core.Session, 0, min(len(files), 200))
 	for _, f := range files {
+		if len(out) >= 200 {
+			break
+		}
+		if driver.accept != nil && !driver.accept(ctx, f.path) {
+			continue
+		}
 		s := core.Session{
 			ID:       f.path,
 			Source:   a.cfg.SourceID,
 			Title:    filepath.Base(f.path),
 			Status:   core.StatusUnknown,
 			Updated:  f.mod,
-			Agent:    "codex",
+			Agent:    driver.ID,
 			ReadOnly: true,
 		}
+		if driver.cwd != nil {
+			s.Cwd = driver.cwd(f.path)
+		}
 		if a.cfg.Kind == Claude {
-			s.Agent = "claude"
 			s.Title = strings.TrimSuffix(filepath.Base(filepath.Dir(f.path)), "-") + " / " + s.Title
 		}
-		if a.cfg.Kind == Pi {
-			s.Agent = "pi"
-			// A Pi file records the model and the token usage of every response,
-			// so the context occupancy of a saved conversation is in the file
-			// itself. Reading it here is what makes the composer's context ring
-			// mean something for a history session, where there is no live
-			// report to ask.
-			s.Model, s.Provider, s.ContextUsage = a.piUsage(f.path)
+		// Every agent records the model, the thinking depth and the tokens its
+		// last response filled in its own file shape. Reading them here is what
+		// makes the composer's route and context ring mean something for a
+		// history session, where there is no live report to ask.
+		meta := ReadMetadata(a.cfg.Kind, f.path)
+		s.Model, s.Provider = meta.Model, meta.Provider
+		s.ContextUsage = meta.Context
+		if meta.Reasoning.Raw != "" || meta.Reasoning.Level != "" {
+			s.ThinkingEffort, s.ThinkingRaw = meta.Reasoning.Level, meta.Reasoning.Raw
 		}
 		// A file name says nothing about the conversation in it. A person
 		// looking for "that thing I asked about the upload" finds
 		// "rollout-2026-02-03T09-14-22-019c7f.jsonl" either not at all or by
 		// opening a dozen files. The first question is what the conversation
 		// was about, so it becomes the title.
-		if title := a.openingQuestion(ctx, f.path); title != "" {
+		title := ""
+		if driver.openingTitle != nil {
+			title = driver.openingTitle(ctx, f.path)
+		} else {
+			title = a.openingQuestion(ctx, f.path)
+		}
+		if title != "" {
 			s.Title = title
 		}
 		out = append(out, s)
@@ -201,7 +237,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 // message of a long session is usually a follow-up that means nothing alone
 // ("ok, do that").
 func (a *Adapter) openingQuestion(ctx context.Context, path string) string {
-	f, err := os.Open(path)
+	f, err := openTranscript(path)
 	if err != nil {
 		return ""
 	}
@@ -326,142 +362,6 @@ func injectedContext(text string) bool {
 	return false
 }
 
-// piUsage reads the last response's model and token usage out of a Pi session,
-// and the model's window out of the models file beside it.
-//
-// The window is not in the session: Pi records how many tokens a response used,
-// and how large the window is comes from the model definition. Without the
-// second half the ring has a numerator and no denominator, which is why a Pi
-// history showed an empty context reading even though every number it needed was
-// on disk.
-func (a *Adapter) piUsage(path string) (model, provider string, usage *core.ContextUsage) {
-	return PiUsage(path)
-}
-
-// PiUsage reads the last response's model and token usage out of a Pi session
-// file, and the model's window out of the models file beside it. It is exported
-// because the herdr adapter needs the same answer for a live pane: the pane's
-// session file is named by the runtime, and reading it is the only way to know
-// how full the context is when the Pi extension that would report it is not
-// installed.
-func PiUsage(path string) (model, provider string, usage *core.ContextUsage) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", "", nil
-	}
-	defer f.Close()
-	// Only the tail matters, and a long session is large: the last response is
-	// the one that describes the current occupancy.
-	const tail = 512 << 10
-	if st, err := f.Stat(); err == nil && st.Size() > tail {
-		if _, err := f.Seek(st.Size()-tail, io.SeekStart); err != nil {
-			return "", "", nil
-		}
-	}
-	var used int64
-	sc := bufio.NewScanner(io.LimitReader(f, tail))
-	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	for sc.Scan() {
-		line := sc.Bytes()
-		if !bytes.Contains(line, []byte(`"usage"`)) && !bytes.Contains(line, []byte(`"model"`)) {
-			continue
-		}
-		var row struct {
-			Message struct {
-				Role     string `json:"role"`
-				Model    string `json:"model"`
-				Provider string `json:"provider"`
-				Usage    *struct {
-					Input      int64 `json:"input"`
-					Output     int64 `json:"output"`
-					CacheRead  int64 `json:"cacheRead"`
-					CacheWrite int64 `json:"cacheWrite"`
-					Total      int64 `json:"totalTokens"`
-				} `json:"usage"`
-			} `json:"message"`
-		}
-		if jsonv2.Unmarshal(line, &row, json.DefaultOptionsV1()) != nil {
-			continue
-		}
-		m := row.Message
-		if m.Model != "" {
-			model, provider = m.Model, m.Provider
-		}
-		if m.Usage != nil && m.Role == "assistant" {
-			// What the next turn carries is the whole prompt: the new input,
-			// what was read from the cache, and what was written to it.
-			used = m.Usage.Total
-			if used == 0 {
-				used = m.Usage.Input + m.Usage.Output + m.Usage.CacheRead + m.Usage.CacheWrite
-			}
-		}
-	}
-	if used <= 0 {
-		return model, provider, nil
-	}
-	size := PiContextWindow(model)
-	if size <= 0 {
-		return model, provider, nil
-	}
-	return model, provider, &core.ContextUsage{Used: used, Size: size}
-}
-
-// piContextWindow is a model's context window, from Pi's own models file.
-//
-// The file is the authority: a model's window is a property of the model, and Pi
-// already carries it. It is read once per adapter rather than per session, and a
-// missing or unreadable file leaves the window unknown rather than guessed.
-func PiContextWindow(model string) int64 {
-	piModelsOnce.Do(loadPiModels)
-	piModelsMu.Lock()
-	defer piModelsMu.Unlock()
-	return piModels[model]
-}
-
-var (
-	piModelsOnce sync.Once
-	piModelsMu   sync.Mutex
-	piModels     = map[string]int64{}
-)
-
-func loadPiModels() {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return
-	}
-	data, err := os.ReadFile(filepath.Join(home, ".pi", "agent", "models.json"))
-	if err != nil {
-		return
-	}
-	var file struct {
-		Providers map[string]struct {
-			Models []struct {
-				ID            string `json:"id"`
-				Name          string `json:"name"`
-				ContextWindow int64  `json:"contextWindow"`
-			} `json:"models"`
-		} `json:"providers"`
-	}
-	if jsonv2.Unmarshal(data, &file, json.DefaultOptionsV1()) != nil {
-		return
-	}
-	piModelsMu.Lock()
-	defer piModelsMu.Unlock()
-	for _, p := range file.Providers {
-		for _, m := range p.Models {
-			if m.ContextWindow <= 0 {
-				continue
-			}
-			if m.ID != "" {
-				piModels[m.ID] = m.ContextWindow
-			}
-			if m.Name != "" {
-				piModels[m.Name] = m.ContextWindow
-			}
-		}
-	}
-}
-
 // Transcript implements adapter.Adapter: the file's events, mapped from
 // whichever shape the agent writes. A non-positive limit means the complete
 // transcript; callers that need a page use TranscriptPage below.
@@ -530,8 +430,8 @@ func (a *Adapter) events(ctx context.Context, id string) (cachedTranscript, erro
 	a.mu.Unlock()
 
 	transcript := cachedTranscript{file: st}
-	if a.cfg.Kind == Pi {
-		transcript.events, err = piTranscriptContext(ctx, id)
+	if isCompressedTranscript(id) {
+		err = a.readCompressed(ctx, id, &transcript)
 	} else {
 		err = a.readFile(ctx, id, cached, &transcript)
 	}
@@ -560,6 +460,50 @@ func (a *Adapter) events(ctx context.Context, id string) (cachedTranscript, erro
 	return transcript, nil
 }
 
+// historyFile reports whether a path holds a transcript this reader handles.
+func historyFile(path string, kind Kind) bool {
+	d := driverFor(kind)
+	return d != nil && d.file != nil && d.file(path)
+}
+
+func (a *Adapter) readCompressed(ctx context.Context, id string, transcript *cachedTranscript) error {
+	f, err := openTranscript(id)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
+	var events []core.Event
+	if d := a.driver(); d != nil && d.tree {
+		var ok bool
+		events, ok = transcript.readPi(ctx, sc, events)
+		if !ok {
+			return fmt.Errorf("read %s: unsupported compressed pi session", filepath.Base(id))
+		}
+	} else {
+		for sc.Scan() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			line := sc.Bytes()
+			if len(bytes.TrimSpace(line)) == 0 {
+				continue
+			}
+			transcript.lines++
+			events = append(events, a.mapLineState(line, transcript.lines, &transcript.codexPaginated)...)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := sc.Err(); err != nil {
+		return fmt.Errorf("read %s: %w", filepath.Base(id), err)
+	}
+	transcript.events = adapter.FoldToolResults(events)
+	return nil
+}
+
 func (a *Adapter) readFile(ctx context.Context, id string, cached cachedTranscript, transcript *cachedTranscript) error {
 	f, err := os.Open(id)
 	if err != nil {
@@ -581,6 +525,7 @@ func (a *Adapter) readFile(ctx context.Context, id string, cached cachedTranscri
 			offset = cached.file.Size()
 			prefix, events = cached.events[:cached.closed], slices.Clone(cached.openTurn)
 			transcript.lines = cached.lines
+			transcript.codexPaginated = cached.codexPaginated
 		} else {
 			if _, err := f.Seek(0, io.SeekStart); err != nil {
 				return err
@@ -590,16 +535,34 @@ func (a *Adapter) readFile(ctx context.Context, id string, cached cachedTranscri
 	}
 	sc := bufio.NewScanner(io.TeeReader(io.LimitReader(f, st.Size()-offset), digest))
 	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	for sc.Scan() {
-		if err := ctx.Err(); err != nil {
-			return err
+	if d := a.driver(); d != nil && d.tree {
+		if offset > 0 {
+			transcript.piLeaf, transcript.piLinked = cached.piLeaf, cached.piLinked
+			transcript.piIDs = maps.Clone(cached.piIDs)
 		}
-		line := sc.Bytes()
-		if len(bytes.TrimSpace(line)) == 0 {
-			continue
+		var ok bool
+		events, ok = transcript.readPi(ctx, sc, events)
+		if !ok {
+			// A new branch can reach any prior entry, including one that was
+			// not on the old active path. Rebuild the ancestry from the root.
+			*transcript = cachedTranscript{}
+			return a.readFile(ctx, id, cachedTranscript{}, transcript)
 		}
-		transcript.lines++
-		events = append(events, a.mapLine(line, transcript.lines)...)
+	} else {
+		for sc.Scan() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			line := sc.Bytes()
+			if len(bytes.TrimSpace(line)) == 0 {
+				continue
+			}
+			transcript.lines++
+			events = append(events, a.mapLineState(line, transcript.lines, &transcript.codexPaginated)...)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := sc.Err(); err != nil {
 		return fmt.Errorf("read %s: %w", filepath.Base(id), err)
@@ -635,104 +598,47 @@ func (a *Adapter) readFile(ctx context.Context, id string, cached cachedTranscri
 // than guessed at: a newer agent may add a record type at any time, and an
 // invented message would be worse than a missing one.
 func (a *Adapter) mapLine(line []byte, n int) []core.Event {
-	// Reject rows that cannot contain a supported type. Unicode escapes can
-	// spell any of the ASCII type names, so those rows still go to the decoder.
-	first, second := []byte(`"response_item"`), []byte(`"event_msg"`)
-	if a.cfg.Kind == Claude {
-		first, second = []byte(`"user"`), []byte(`"assistant"`)
+	paginated := false
+	return a.mapLineState(line, n, &paginated)
+}
+
+// mapLineState maps one row and keeps Codex's paginated history mode across
+// rows: a paginated rollout shows its completed items and must not repeat the
+// legacy response_item messages beside them.
+func (a *Adapter) mapLineState(line []byte, n int, codexPaginated *bool) []core.Event {
+	driver := a.driver()
+	if driver == nil || driver.mapLine == nil {
+		return nil
 	}
-	if !bytes.Contains(line, first) && !bytes.Contains(line, second) && !bytes.Contains(line, []byte(`\u`)) {
+	if a.cfg.Kind == Codex {
+		if mode, ok := codexHistoryMode(line); ok && codexPaginated != nil {
+			*codexPaginated = mode == "paginated"
+		}
+	}
+	first, second := []byte(`"response_item"`), []byte(`"event_msg"`)
+	switch a.cfg.Kind {
+	case Claude:
+		first, second = []byte(`"user"`), []byte(`"assistant"`)
+	case DSH:
+		first, second = []byte(`"user/message"`), []byte(`"assistant/message"`)
+		// Tool calls, results, titles and headers can also carry content.
+		if !bytes.Contains(line, first) && !bytes.Contains(line, second) &&
+			!bytes.Contains(line, []byte(`"tool/`)) && !bytes.Contains(line, []byte(`"session`)) &&
+			!bytes.Contains(line, []byte(`\u`)) {
+			return nil
+		}
+	}
+	if a.cfg.Kind != DSH && !bytes.Contains(line, first) && !bytes.Contains(line, second) && !bytes.Contains(line, []byte(`\u`)) {
 		return nil
 	}
 	var row map[string]any
 	if jsonv2.Unmarshal(line, &row, json.DefaultOptionsV1()) != nil {
 		return nil
 	}
-	if a.cfg.Kind == Claude {
-		return mapClaude(row, n)
+	if a.cfg.Kind == Codex {
+		return mapCodexMode(row, n, codexPaginated != nil && *codexPaginated)
 	}
-	return mapCodex(row, n)
-}
-
-func mapCodex(row map[string]any, n int) []core.Event {
-	typ, _ := row["type"].(string)
-	id := fmt.Sprintf("l%d", n)
-	at := timestamp(row)
-	switch typ {
-	case "turn_context":
-		// A Codex rollout records the route and the reasoning depth once per
-		// turn, in the same row that carries the sandbox policy. Reading it is
-		// what lets the composer show "high" instead of nothing at all: the
-		// messages themselves never repeat it.
-		payload, _ := row["payload"].(map[string]any)
-		if payload == nil {
-			return nil
-		}
-		model, _ := payload["model"].(string)
-		effort := core.ReasoningOf(payload["effort"], payload["reasoning_effort"], payload["reasoning"])
-		if model == "" && effort.Raw == "" {
-			return nil
-		}
-		return []core.Event{{
-			ID: id, Kind: core.EventNotice, Role: core.RoleSystem, At: at,
-			Model: model, Reasoning: effort,
-		}}
-	case "response_item":
-		item, _ := row["payload"].(map[string]any)
-		if item == nil {
-			return nil
-		}
-		switch item["type"] {
-		case "message":
-			role, _ := item["role"].(string)
-			text := contentText(item["content"])
-			if strings.TrimSpace(text) == "" {
-				return nil
-			}
-			r := core.RoleAssistant
-			if role == "user" {
-				r = core.RoleUser
-			} else if role != "assistant" {
-				return nil
-			}
-			return []core.Event{{ID: id, Kind: core.EventMessage, Role: r, Text: text, At: at}}
-		case "function_call", "custom_tool_call":
-			name, _ := item["name"].(string)
-			args := jsonText(item["arguments"])
-			if args == "" {
-				args = jsonText(item["input"])
-			}
-			call := historyTool(name, args)
-			call.ID, call.At, call.ToolCallID = id, at, jsonText(item["call_id"])
-			return []core.Event{call}
-		case "function_call_output", "custom_tool_call_output":
-			out := contentText(item["output"])
-			if out == "" {
-				out = jsonText(item["output"])
-			}
-			return []core.Event{historyResult(id, jsonText(item["call_id"]), out, at, false)}
-
-		case "reasoning":
-			text := contentText(item["summary"])
-			if strings.TrimSpace(text) == "" {
-				return nil
-			}
-			return []core.Event{{ID: id, Kind: core.EventThinking, Role: core.RoleAssistant, Text: text, At: at}}
-		}
-	case "event_msg":
-		payload, _ := row["payload"].(map[string]any)
-		if payload == nil {
-			return nil
-		}
-		if payload["type"] == "agent_message" {
-			text, _ := payload["message"].(string)
-			if strings.TrimSpace(text) == "" {
-				return nil
-			}
-			return []core.Event{{ID: id, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at}}
-		}
-	}
-	return nil
+	return driver.mapLine(row, n)
 }
 
 func mapClaude(row map[string]any, n int) []core.Event {
@@ -751,16 +657,46 @@ func mapClaude(row map[string]any, n int) []core.Event {
 		role = core.RoleUser
 	}
 	model, _ := msg["model"].(string)
+	if model == "<synthetic>" {
+		model = ""
+	}
+	reasoning := core.ReasoningOf(row["effort"])
+	var tokens *core.Tokens
+	if typ == "assistant" {
+		if usage, _ := msg["usage"].(map[string]any); usage != nil {
+			if sample := claudeIterationUsage(usage); sample != nil {
+				usage = sample
+			}
+			in := jsonCount(usage["input_tokens"]) + jsonCount(usage["cache_creation_input_tokens"]) + jsonCount(usage["cache_read_input_tokens"])
+			out := jsonCount(usage["output_tokens"])
+			if in > 0 || out > 0 {
+				tokens = &core.Tokens{In: int(in), Out: int(out)}
+			}
+		}
+	}
+	withMeta := func(e core.Event) core.Event {
+		if e.Model == "" {
+			e.Model = model
+		}
+		if e.Reasoning.Raw == "" {
+			e.Reasoning = reasoning
+		}
+		if e.Tokens == nil {
+			e.Tokens = tokens
+		}
+		return e
+	}
 	var out []core.Event
 	// A message's content is a list of blocks in the assistant's turns, but a
 	// plain string in the person's, so both shapes are read.
 	if text, ok := msg["content"].(string); ok {
 		if strings.TrimSpace(text) != "" {
-			return []core.Event{{ID: id, Kind: core.EventMessage, Role: role, Text: text, At: at, Model: model}}
+			return []core.Event{withMeta(core.Event{ID: id, Kind: core.EventMessage, Role: role, Text: text, At: at, Model: model})}
 		}
 		return nil
 	}
 	content, _ := msg["content"].([]any)
+	var atts []core.Attachment
 	for i, c := range content {
 		block, _ := c.(map[string]any)
 		if block == nil {
@@ -772,27 +708,40 @@ func mapClaude(row map[string]any, n int) []core.Event {
 			if strings.TrimSpace(text) == "" {
 				continue
 			}
-			out = append(out, core.Event{
+			out = append(out, withMeta(core.Event{
 				ID: fmt.Sprintf("%s-%d", id, i), Kind: core.EventMessage,
 				Role: role, Text: text, At: at, Model: model,
-			})
+			}))
+		case "image", "input_image", "image_url", "file", "input_file", "document", "resource_link":
+			atts = append(atts, attachmentsFromContent([]any{block})...)
 		case "tool_use":
 			name, _ := block["name"].(string)
 			event := historyTool(name, jsonText(block["input"]))
 			event.ID, event.At, event.ToolCallID = fmt.Sprintf("%s-%d", id, i), at, jsonText(block["id"])
-			out = append(out, event)
+			out = append(out, withMeta(event))
 		case "tool_result":
 			text := contentText(block["content"])
 			failed, _ := block["is_error"].(bool)
-			out = append(out, historyResult(fmt.Sprintf("%s-%d", id, i), jsonText(block["tool_use_id"]), text, at, failed))
+			result := historyResult(fmt.Sprintf("%s-%d", id, i), jsonText(block["tool_use_id"]), text, at, failed)
+			result.Attachments = attachmentsFromContent(block["content"])
+			out = append(out, result)
 		case "thinking":
 			text, _ := block["thinking"].(string)
 			if strings.TrimSpace(text) != "" {
-				out = append(out, core.Event{
+				out = append(out, withMeta(core.Event{
 					ID: fmt.Sprintf("%s-%d", id, i), Kind: core.EventThinking,
 					Role: core.RoleAssistant, Text: text, At: at,
-				})
+				}))
 			}
+		}
+	}
+	if len(atts) > 0 {
+		if len(out) > 0 {
+			out[len(out)-1].Attachments = append(out[len(out)-1].Attachments, atts...)
+		} else {
+			out = append(out, withMeta(core.Event{
+				ID: id, Kind: core.EventMessage, Role: role, At: at, Attachments: atts,
+			}))
 		}
 	}
 	return out
@@ -803,6 +752,11 @@ func contentText(v any) string {
 	switch x := v.(type) {
 	case string:
 		return x
+	case map[string]any:
+		if t := contentText(x["content"]); t != "" {
+			return t
+		}
+		return contentText(x["output"])
 	case []any:
 		var parts []string
 		for _, c := range x {
@@ -811,6 +765,10 @@ func contentText(v any) string {
 				parts = append(parts, b)
 			case map[string]any:
 				if t, ok := b["text"].(string); ok {
+					parts = append(parts, t)
+				} else if t, ok := b["output_text"].(string); ok {
+					parts = append(parts, t)
+				} else if t, ok := b["input_text"].(string); ok {
 					parts = append(parts, t)
 				}
 			}
@@ -864,12 +822,12 @@ func piTranscript(path string) ([]core.Event, error) {
 }
 
 func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
+	var t cachedTranscript
+	err := New(Config{Kind: Pi}).readFile(ctx, path, cachedTranscript{}, &t)
+	return t.events, err
+}
 
+func (t *cachedTranscript) readPi(ctx context.Context, sc *bufio.Scanner, out []core.Event) ([]core.Event, bool) {
 	// Pi sessions are an append-only tree, not a linear transcript. A file can
 	// contain messages from several /tree branches; the active conversation is
 	// the ancestry of the last entry. Flattening every row made an old branch
@@ -880,15 +838,15 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 		row        map[string]any
 	}
 	var entries []piEntry
-	byID := make(map[string]int)
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	n := 0
+	appending := t.piIDs != nil
+	if !appending {
+		t.piIDs = make(map[string]int)
+	}
 	for sc.Scan() {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		if ctx.Err() != nil {
+			return nil, true
 		}
-		n++
+		t.lines++
 		line := sc.Bytes()
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
@@ -900,31 +858,26 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 		id, _ := row["id"].(string)
 		if id == "" {
 			// Legacy Pi files were linear and did not have entry IDs.
-			id = fmt.Sprintf("l%d", n)
+			id = fmt.Sprintf("l%d", t.lines)
 		}
 		parent, _ := row["parentId"].(string)
-		byID[id] = len(entries)
-		entries = append(entries, piEntry{id: id, parent: parent, line: n, row: row})
-	}
-	if err := sc.Err(); err != nil {
-		return nil, err
-	}
-	if len(entries) == 0 {
-		return nil, nil
+		if appending {
+			_, duplicate := t.piIDs[id]
+			if duplicate || t.piLinked && parent != t.piLeaf || !t.piLinked && parent != "" {
+				return nil, false
+			}
+		}
+		t.piLinked = t.piLinked || parent != ""
+		t.piLeaf = id
+		t.piIDs[id] = len(entries)
+		entries = append(entries, piEntry{id: id, parent: parent, line: t.lines, row: row})
 	}
 
 	// A v1/legacy file has no links, so retain its original order. For a tree,
 	// walk from the latest entry and reverse the ancestry into root-to-leaf
 	// order. The last entry is Pi's current leaf after a branch switch.
 	active := entries
-	linked := false
-	for _, entry := range entries {
-		if entry.parent != "" {
-			linked = true
-			break
-		}
-	}
-	if linked {
+	if t.piLinked && !appending {
 		var chain []piEntry
 		seen := make(map[string]bool)
 		for i := len(entries) - 1; i >= 0; {
@@ -937,7 +890,7 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 			if entry.parent == "" {
 				break
 			}
-			parent, ok := byID[entry.parent]
+			parent, ok := t.piIDs[entry.parent]
 			if !ok {
 				// A truncated file still has useful history. Keep the known
 				// ancestry rather than silently reintroducing unrelated branches.
@@ -949,22 +902,39 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 		active = chain
 	}
 
-	var out []core.Event
 	for _, entry := range active {
-		if entry.row["type"] != "message" {
+		row := entry.row
+		at := timestamp(row)
+		switch row["type"] {
+		case "model_change":
+			model, _ := row["modelId"].(string)
+			if model == "" {
+				model, _ = row["model"].(string)
+			}
+			provider, _ := row["provider"].(string)
+			if model != "" {
+				out = append(out, core.Event{ID: fmt.Sprintf("l%d", entry.line), Kind: core.EventNotice, Role: core.RoleSystem, At: at, Model: model, Provider: provider})
+			}
+			continue
+		case "thinking_level_change":
+			if effort := core.ReasoningOf(row["thinkingLevel"]); effort.Raw != "" {
+				out = append(out, core.Event{ID: fmt.Sprintf("l%d", entry.line), Kind: core.EventNotice, Role: core.RoleSystem, At: at, Reasoning: effort})
+			}
+			continue
+		case "message":
+		default:
 			continue
 		}
-		msg, _ := entry.row["message"].(map[string]any)
+		msg, _ := row["message"].(map[string]any)
 		if msg == nil {
 			continue
 		}
-		at := timestamp(entry.row)
 		if at.IsZero() {
 			at = timestamp(msg)
 		}
 		out = append(out, piBlocks(msg, fmt.Sprintf("l%d", entry.line), at)...)
 	}
-	return adapter.FoldToolResults(out), nil
+	return out, true
 }
 
 func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
@@ -977,6 +947,7 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 		}
 		failed, _ := msg["isError"].(bool)
 		event := historyResult(id, jsonText(msg["toolCallId"]), contentText(msg["content"]), at, failed)
+		event.Attachments = attachmentsFromContent(msg["content"])
 		if name := jsonText(msg["toolName"]); name != "" {
 			event.Tool = name
 		}
@@ -1007,6 +978,7 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 		return piResponseMetadata(msg, out)
 	}
 	blocks, _ := msg["content"].([]any)
+	var atts []core.Attachment
 	for i, b := range blocks {
 		block, _ := b.(map[string]any)
 		if block == nil {
@@ -1030,8 +1002,19 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 			}
 			continue
 		}
+		if t, _ := block["type"].(string); t == "image" || t == "file" || t == "input_image" || t == "input_file" {
+			atts = append(atts, attachmentsFromContent([]any{block})...)
+			continue
+		}
 		if text, _ := block["text"].(string); strings.TrimSpace(text) != "" {
 			out = append(out, core.Event{ID: eid, Kind: core.EventMessage, Role: r, Text: text, At: at})
+		}
+	}
+	if len(atts) > 0 {
+		if len(out) > 0 {
+			out[len(out)-1].Attachments = append(out[len(out)-1].Attachments, atts...)
+		} else {
+			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: r, At: at, Attachments: atts})
 		}
 	}
 	return piResponseMetadata(msg, out)
@@ -1050,8 +1033,8 @@ func piResponseMetadata(msg map[string]any, events []core.Event) []core.Event {
 	// transcript row.
 	last.Reasoning = core.ReasoningOf(msg["thinkingLevel"], msg["thinking_level"], msg["providerThinkingLevel"])
 	usage, _ := msg["usage"].(map[string]any)
-	in, _ := usage["input"].(float64)
-	out, _ := usage["output"].(float64)
+	in := jsonCount(usage["input"]) + jsonCount(usage["cacheRead"]) + jsonCount(usage["cacheWrite"])
+	out := jsonCount(usage["output"])
 	if in > 0 || out > 0 {
 		last.Tokens = &core.Tokens{In: int(in), Out: int(out)}
 	}
@@ -1091,14 +1074,13 @@ func AgentSessionContext(ctx context.Context, path, source string) ([]core.Event
 
 // AgentKind identifies the history format reported by a runtime.
 func AgentKind(source string) (Kind, bool) {
-	source = strings.ToLower(source)
-	switch {
-	case strings.Contains(source, "pi"):
-		return Pi, true
-	case strings.Contains(source, "codex"):
-		return Codex, true
-	case strings.Contains(source, "claude"):
-		return Claude, true
+	source = strings.ToLower(strings.TrimSpace(source))
+	for _, d := range agentDrivers {
+		for _, alias := range d.Aliases {
+			if source == alias || strings.Contains(source, alias) {
+				return d.Kind, true
+			}
+		}
 	}
 	return 0, false
 }

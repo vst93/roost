@@ -2,42 +2,43 @@ package app
 
 import (
 	"context"
-	"strings"
-	"time"
-
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
+	"strings"
+	"time"
 )
 
-// A new session is the one write that is not a reply, so it is asked for
-// explicitly: a small panel, a source to start it on, a directory, and
-// optionally the first thing to say. It is offered only where a source says it
-// can create one, which is why the entry is drawn from the capability set and
-// not from the kind.
-
 type newChatState struct {
-	open  bool
-	title string
-	cwd   string
-	text  string
-	// src is the connection to start it on, chosen when there is more than
-	// one that can.
-	src core.SourceID
-	// sources is what the panel offers, read when it opens so it does not
-	// change under the pointer.
-	sources []core.Source
-	// err is a failure, shown in the panel rather than as a toast: the person
-	// is looking at it.
-	err error
-	// busy is true while the runtime is starting the session.
+	open    bool
+	title   string
+	cwd     *ui.Signal[string]
+	text    *ui.Signal[string]
+	src     core.SourceID
+	sources []core. // A new session is the one write that is not a reply, so it is asked for
+		// explicitly: a small panel, a source to start it on, a directory, and
+		// optionally the first thing to say. It is offered only where a source says it
+		// can create one, which is why the entry is drawn from the capability set and
+		// not from the kind.
+		// src is the connection to start it on, chosen when there is more than
+		// one that can.
+		// sources is what the panel offers, read when it opens so it does not
+		// change under the pointer.
+		// err is a failure, shown in the panel rather than as a toast: the person
+		// is looking at it.
+		// busy is true while the runtime is starting the session.
+		// openNewChat shows the panel, on the source of the open session when that one
+		// can create, else the first that can.
+		// startNewChat asks the chosen source for a session, and opens it when it is
+		// there.
+		// newChatView draws the panel.
+		Source
+	err  error
 	busy bool
 }
 
-// openNewChat shows the panel, on the source of the open session when that one
-// can create, else the first that can.
 func (a *App) openNewChat() {
 	a.requestReveal = nil
 	a.requestPanel = nil
@@ -54,9 +55,9 @@ func (a *App) openNewChat() {
 		return
 	}
 	chosen := sources[0].ID
-	if a.hasSel {
+	if a.hasSel.Get() {
 		for _, s := range sources {
-			if s.ID == a.selected.Source {
+			if s.ID == a.selected.Get().Source {
 				chosen = s.ID
 			}
 		}
@@ -65,17 +66,13 @@ func (a *App) openNewChat() {
 	if s, ok := a.session(); ok && a.sessionInventoryKind(s) != inventoryHerdr {
 		cwd = s.Cwd
 	}
-	a.newChat = newChatState{open: true, sources: sources, src: chosen, cwd: cwd}
+	a.newChat = newChatState{open: true, sources: sources, src: chosen, cwd: ui.NewSignal(cwd), text: ui.NewSignal("")}
 	a.refresh()
 }
-
 func (a *App) closeNewChat() {
-	a.newChat = newChatState{}
+	a.newChat = newChatState{cwd: ui.NewSignal(""), text: ui.NewSignal("")}
 	a.refresh()
 }
-
-// startNewChat asks the chosen source for a session, and opens it when it is
-// there.
 func (a *App) startNewChat() {
 	if a.local.Err() != nil {
 		a.openLocalRecovery()
@@ -92,11 +89,7 @@ func (a *App) startNewChat() {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
 		defer cancel()
-		s, err := cl.Create(ctx, st.src, adapter.CreateOptions{
-			Title: strings.TrimSpace(st.title),
-			Cwd:   strings.TrimSpace(st.cwd),
-			Text:  strings.TrimSpace(st.text),
-		})
+		s, err := cl.Create(ctx, st.src, adapter.CreateOptions{Title: strings.TrimSpace(st.title), Cwd: strings.TrimSpace(st.cwd.Get()), Text: strings.TrimSpace(st.text.Get())})
 		a.update(func() {
 			if a.client != cl {
 				return
@@ -109,7 +102,7 @@ func (a *App) startNewChat() {
 			a.closeNewChat()
 			a.open(core.SessionKey{Source: s.Source, ID: s.ID})
 			if s.UnsentPrompt != "" {
-				a.composer = s.UnsentPrompt
+				a.composer.Set(s.UnsentPrompt)
 				a.saveDraft()
 				a.toastErr(S("new.firstUnsent"))
 			}
@@ -119,30 +112,26 @@ func (a *App) startNewChat() {
 		}
 	}()
 }
-
-// newChatView draws the panel.
-func (a *App) newChatView(c *ui.Context) {
+func (a *App) newChatView() {
 	if !a.newChat.open {
 		return
 	}
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
 		back.Children(func() {
-			a.newChatPanel(c, back)
+			a.newChatPanel(back)
 		})
 	})
 }
-
-func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
-	w, _ := c.Size()
-	panel := a.overlaySurface(c, ui.Column(c).Width(min(560, w-2*Space16)).Padding(Space24, Space24).Radius(RadiusPanel).Gap(Space12)).
-		Role(ui.RoleDialog).Label(S("new.title"))
+func (a *App) newChatPanel(back ui.Element) {
+	c := ui.Current()
+	w, _ := windowSize(c)
+	panel := a.overlaySurface(ui.Column().Style(style.Width(min(560, w-2*Space16)), style.Padding(Space24, Space24), style.Radius(RadiusPanel), style.Gap(Space12))).Role(ui.RoleDialog).Label(S("new.title"))
 	panel.Children(func() {
-		ui.Text(c, S("new.title")).FontSize(15).Bold().TextColor(a.pal.Text)
-
+		ui.Text(S("new.title")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
 		if len(a.newChat.sources) > 1 {
-			ui.Column(c).Gap(Space4).Children(func() {
-				a.label(c, S("new.source"), a.pal.Text3)
+			ui.Column().Style(style.Gap(Space4)).Children(func() {
+				a.label(S("new.source"), a.pal.Text3)
 				idx := 0
 				names := make([]string, len(a.newChat.sources))
 				for i, s := range a.newChat.sources {
@@ -151,47 +140,54 @@ func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 						idx = i
 					}
 				}
-				if a.glassSegmented(c, &idx, names...).Changed() && idx < len(a.newChat.sources) {
-					a.newChat.src = a.newChat.sources[idx].ID
+				row := lensRow{key: "newchat-source", selected: idx}
+				for i, name := range names {
+					row.options = append(row.options, lensOption{key: itoa(i), label: name})
 				}
+				a.lensControl([]lensRow{row}, func(_, option int) {
+					if option >= 0 && option < len(a.newChat.sources) {
+						a.newChat.src = a.newChat.sources[option].ID
+					}
+				})
 			})
 		}
-
-		ui.Column(c).Gap(Space4).Children(func() {
-			a.label(c, S("new.cwd"), a.pal.Text3)
-			a.dialogInput(c, &a.newChat.cwd).Placeholder(S("new.cwdHint")).Grow(1)
+		ui.Column().Style(style.Gap(Space4)).Children(func() {
+			a.label(S("new.cwd"), a.pal.Text3)
+			a.dialogInput(a.newChat.cwd).Placeholder(S("new.cwdHint")).Style(style.Grow(1))
 		})
-		ui.Column(c).Gap(Space4).Children(func() {
-			a.label(c, S("new.first"), a.pal.Text3)
-			in := a.textArea(c, &a.newChat.text).Lines(2, 5).MaxHeight(120)
-			in.Placeholder(S("new.firstHint"))
+		ui.Column().Style(style.Gap(Space4)).Children(func() {
+			a.label(S("new.first"), a.pal.Text3)
+			in := a.textArea(a.newChat.text)
+			in.Lines(2, 5).Placeholder(S("new.firstHint"))
+			in.Element = in.Element.Style(style.MaxHeight(120))
 			in.OnTextKey(func(k ui.TextKey) bool {
 				if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
-					a.newChat.text = k.Text()
+					a.newChat.text.Set(k.Text())
 					a.startNewChat()
 					return true
 				}
 				return false
 			})
 		})
-
 		if a.newChat.err != nil {
-			ui.Text(c, a.newChat.err.Error()).FontSize(12).TextColor(a.pal.Blocked)
+			ui.Text(a.newChat.err.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
 		}
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			if a.newChat.busy {
-				ui.Spinner(c)
+				ui.Spinner()
 			}
-			ui.Spacer(c)
-			if a.button(c, S("settings.cancel")).Clicked() {
+			ui.Spacer()
+			a.button(S("settings.cancel")).OnClick(func() {
 				a.closeNewChat()
-			}
-			if a.primaryButton(c, S("new.start")).Disabled(a.newChat.busy).Clicked() {
+			})
+			a.primaryButton(S("new.start")).Disabled(a.newChat.busy).OnClick(func() {
 				a.startNewChat()
-			}
+			})
 		})
 	})
-	if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+	close := func() {
 		a.closeNewChat()
 	}
+	back.OverlayShortcut(0, ui.KeyEscape, close)
+	panel.OnPressOutside(close)
 }

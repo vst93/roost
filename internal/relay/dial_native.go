@@ -11,7 +11,7 @@ import (
 
 // dialStream opens the relay's event stream over a caller's transport, which is
 // how an SSH tunnel or a pinned dialer reaches it.
-func dialStream(ctx context.Context, url string, tr *http.Transport, headers http.Header) (*websocket.Conn, error) {
+func dialStream(ctx context.Context, url string, tr *http.Transport, headers http.Header, _, _ string) (*websocket.Conn, error) {
 	ws, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{
 		HTTPClient:      &http.Client{Transport: tr},
 		HTTPHeader:      headers,

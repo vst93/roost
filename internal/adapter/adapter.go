@@ -81,6 +81,22 @@ type Expander interface {
 	Expand(ctx context.Context, sessionID, eventID string) (string, error)
 }
 
+// CommandLister returns the slash commands a session's runtime advertises.
+// It is optional: an adapter without it still gets the curated catalog the
+// app knows for its agent.
+type CommandLister interface {
+	Commands(ctx context.Context, session core.Session) ([]core.Command, error)
+}
+
+// ModelManager lists the models a runtime offers for a session and switches
+// the session to another one without starting a new conversation. A runtime
+// that only changes models through a slash command implements neither and the
+// app offers the command instead.
+type ModelManager interface {
+	Models(ctx context.Context, session core.Session) ([]core.ModelOption, error)
+	SetModel(ctx context.Context, session core.Session, modelID string) error
+}
+
 // NoSession means the id is not there: a pane that closed, a rollout that
 // never existed, an upstream 404. Callers answer 404, not 502, because
 // nothing is broken.
@@ -242,6 +258,14 @@ type TerminalMouseReporter interface {
 	SetTerminalMouse(session core.Session, onMouse func(bool))
 }
 
+// TerminalClipboardReporter receives OSC 52 clipboard writes the runtime
+// forwarded from the controlled pane's program. It is separate from the frame
+// sink because a copy is a side effect of the pane's PTY, not a rendered row:
+// herdr sends it as its own server message on the control stream.
+type TerminalClipboardReporter interface {
+	SetTerminalClipboard(session core.Session, onCopy func(string))
+}
+
 // TerminalResizer updates the size of an existing remote terminal. Release is
 // called when the native view closes so the runtime can release its control stream.
 type TerminalResizer interface {
@@ -249,19 +273,26 @@ type TerminalResizer interface {
 	ReleaseTerminal(session core.Session)
 }
 
+// ReorderRequest is one drag the runtime should carry out.
+type ReorderRequest struct {
+	// Session is the row being moved.
+	Session core.Session
+	// Before is the session the moved one should come before, or "" to put it
+	// last within the scope.
+	Before string
+	// WithinWorkspace keeps the move to the tabs of Session's own workspace,
+	// which is the only order a list grouped by workspace can change.
+	WithinWorkspace bool
+}
+
 // Reorderer moves a session to another place in the order its runtime keeps.
 //
 // The order is the runtime's, not this window's: a pane's position in herdr is a
 // property of herdr's workspace, and a client that kept its own copy would show
 // one arrangement while the terminal showed another. So the window asks the runtime
-// to move the thing, and re-reads. `before` is the session the moved one should
-// come before, or "" to put it last.
-//
-// It returns the runtime's own new order, so a caller never has to guess where the
-// item landed: herdr's insert_index counts gaps rather than items, and a move
-// downward lands one place earlier than the number suggests.
+// to move the thing, and re-reads.
 type Reorderer interface {
-	Reorder(ctx context.Context, session core.Session, before string) error
+	Reorder(ctx context.Context, req ReorderRequest) error
 }
 
 // SavedSession identifies an installed agent's on-disk conversation.

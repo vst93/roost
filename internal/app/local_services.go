@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
@@ -33,14 +35,29 @@ func (a *App) stopDiscovery() {
 
 func (a *App) discoverLocal() {
 	a.stopDiscovery()
+	s := a.settings.Get()
+	home, _ := os.UserHomeDir()
+	// Detect tools even while History is hidden so the settings switches stay
+	// truthful; syncLocalHistory still skips adapters for a hidden module, so
+	// no transcript files are listed or polled.
+	a.historyInstalled = detectHistoryTools(home)
+	a.syncLocalHistory()
+	var endpoints []discovery.Endpoint
+	for _, e := range discoveryEndpoints() {
+		if inventoryVisibleIn(s, inventoryOf(e.Kind)) {
+			endpoints = append(endpoints, e)
+		}
+	}
+	if len(endpoints) == 0 {
+		a.discovery.results = nil
+		a.discovery.loading = false
+		a.refresh()
+		return
+	}
 	a.discovery.loading = true
 	seq := a.discovery.seq
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.discovery.cancel = cancel
-	home, _ := os.UserHomeDir()
-	a.historyInstalled = detectHistoryTools(home)
-	a.syncLocalHistory()
-	endpoints := discoveryEndpoints()
 	a.refresh()
 	go func() {
 		results := discovery.Scan(ctx, endpoints)
@@ -142,25 +159,28 @@ func (a *App) enableCandidate(e discovery.Endpoint) {
 	}, true)
 }
 
-func (a *App) localServices(c *ui.Context) {
-	a.settingsHeading(c, S("local.title"))
-	ui.Text(c, S("local.intro")).FontSize(12).TextColor(a.pal.Text2)
-	ui.Row(c).Gap(Space8).Wrap().AlignItems(ui.Center).Children(func() {
+func (a *App) localServices() {
+	a.settingsHeading(S("local.title"))
+	ui.Text(S("local.intro")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+	ui.Row().Style(style.Gap(Space8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 		if a.discovery.loading {
-			ui.Spinner(c)
-			ui.Text(c, S("local.scanning")).FontSize(12).TextColor(a.pal.Text2)
-			if a.settingsButton(c, S("settings.cancel")).Clicked() {
+			ui.Spinner()
+			ui.Text(S("local.scanning")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			a.settingsButton(S("settings.cancel")).OnClick(func() {
 				a.stopDiscovery()
-			}
-		} else if a.settingsButton(c, S("local.rescan")).Clicked() {
-			a.discoverLocal()
+				a.refresh()
+			})
+		} else {
+			a.settingsButton(S("local.rescan")).OnClick(func() {
+				a.discoverLocal()
+			})
 		}
-		if a.settingsButton(c, S("local.advanced")).Clicked() {
+		a.settingsButton(S("local.advanced")).OnClick(func() {
 			a.editSource(core.Source{Kind: core.KindHermes})
-		}
+		})
 	})
-	a.localHistoryServices(c)
-	a.sectionTitle(c, S("local.runtimeTitle"))
+	a.localHistoryServices()
+	a.sectionTitle(S("local.runtimeTitle"))
 	s := a.settings.Get()
 	results := append([]discovery.Result(nil), a.discovery.results...)
 	for _, src := range s.Sources {
@@ -183,24 +203,23 @@ func (a *App) localServices(c *ui.Context) {
 		}
 	}
 	if len(results) == 0 && !a.discovery.loading {
-		ui.Text(c, S("local.empty")).FontSize(12).TextColor(a.pal.Text3)
+		ui.Text(S("local.empty")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
 	}
 	for _, r := range results {
 		r := r
-		ui.Column(c.Key(discovery.Key(r.Endpoint))).Gap(Space8).Padding(Space16).
-			Radius(RadiusCard).Border(1, a.pal.Stroke).Material(a.pal.controlGlass()).
+		ui.Column().Key(discovery.Key(r.Endpoint)).Style(style.Gap(Space8), style.Padding(Space16), style.Radius(RadiusCard), style.BorderWidth(1), style.BorderColor(a.pal.Stroke)).Material(a.pal.controlGlass()).
 			Children(func() {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, view.KindLabel(r.Kind)).FontSize(13).Bold().TextColor(a.pal.Text).Grow(1)
-					ui.Text(c, discoveryLabel(r.State)).FontSize(11).TextColor(a.pal.Text2)
+				ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+					ui.Text(view.KindLabel(r.Kind)).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
+					ui.Text(discoveryLabel(r.State)).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 				})
-				ui.Text(c, r.Addr).FontSize(11).TextColor(a.pal.Text3)
+				ui.Text(r.Addr).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 				matches := matchingSources(s, r.Endpoint)
 				if len(matches) == 0 {
-					if a.settingsButton(c, S("local.enable")).Label(S("local.enable") + " · " + r.Addr).
-						Disabled(a.discovery.loading || (r.State != discovery.Reachable && r.State != discovery.AuthRequired && r.State != discovery.Denied)).Clicked() {
+					a.settingsButton(S("local.enable")).Label(S("local.enable") + " · " + r.Addr).
+						Disabled(a.discovery.loading || (r.State != discovery.Reachable && r.State != discovery.AuthRequired && r.State != discovery.Denied)).OnClick(func() {
 						a.enableCandidate(r.Endpoint)
-					}
+					})
 				}
 				for _, src := range matches {
 					src := src
@@ -212,7 +231,7 @@ func (a *App) localServices(c *ui.Context) {
 							label = S("local.disabled")
 						}
 					}
-					ui.Text(c, label+" · "+view.SourceLabel(src)+" · "+string(src.ID)).FontSize(11).TextColor(a.pal.Text2)
+					ui.Text(label+" · "+view.SourceLabel(src)+" · "+string(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 					if conn, ok := a.client.Conn(src.ID); ok {
 						title := S("conn.connecting")
 						if conn.State == client.StateConnected {
@@ -220,26 +239,26 @@ func (a *App) localServices(c *ui.Context) {
 						} else if conn.State != client.StateConnecting {
 							title, _ = sourceFailure(conn.Err)
 						}
-						ui.Text(c, title).FontSize(11).TextColor(a.pal.Text2)
+						ui.Text(title).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 					}
-					ui.Row(c).Gap(Space8).Wrap().Children(func() {
+					ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
 						if managed {
 							action := S("local.enable")
 							if s.Enabled(src.ID) {
 								action = S("local.disable")
 							}
-							if a.settingsButton(c, action).Label(action + " · " + string(src.ID)).Clicked() {
+							a.settingsButton(action).Label(action + " · " + string(src.ID)).OnClick(func() {
 								a.setLocalAccess(src, !s.Enabled(src.ID))
-							}
+							})
 						}
-						if a.settingsButton(c, S("local.configure")).Label(S("local.configure") + " · " + string(src.ID)).Clicked() {
+						a.settingsButton(S("local.configure")).Label(S("local.configure") + " · " + string(src.ID)).OnClick(func() {
 							a.editSource(src)
-						}
+						})
 					})
 				}
 			})
 	}
-	ui.Text(c, S("local.boundary")).FontSize(11).TextColor(a.pal.Text3).Wrap()
+	ui.Text(S("local.boundary")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 }
 
 func discoveryLabel(s discovery.State) string {
@@ -257,4 +276,35 @@ func discoveryLabel(s discovery.State) string {
 	default:
 		return S("local.unchecked")
 	}
+}
+
+// localServicesKey is the local page's identity: discovery results, access,
+// connection state and local history choices each change what it draws.
+func (a *App) localServicesKey() string {
+	var b strings.Builder
+	if a.discovery.loading {
+		b.WriteString("L|")
+	}
+	for _, r := range a.discovery.results {
+		fmt.Fprintf(&b, "%s:%v:%s|", discovery.Key(r.Endpoint), r.State, r.Addr)
+	}
+	s := a.settings.Get()
+	for _, src := range s.Sources {
+		if !s.Access[src.ID].Local {
+			continue
+		}
+		fmt.Fprintf(&b, "s:%s:%s:%s:%s:%v|", src.ID, src.Kind, src.Name, src.Addr, s.Enabled(src.ID))
+		if conn, ok := a.client.Conn(src.ID); ok {
+			fmt.Fprintf(&b, "%v|", conn.State)
+		}
+	}
+	for _, kind := range localHistoryKinds() {
+		fmt.Fprintf(&b, "h:%s:%v:%v|", kind, a.historyInstalled[kind], s.Enabled(defaultHistoryID(kind)))
+		for _, src := range s.Sources {
+			if src.Kind == kind && defaultHistorySource(src) {
+				fmt.Fprintf(&b, "c:%s:%v|", src.ID, s.Enabled(src.ID))
+			}
+		}
+	}
+	return b.String()
 }

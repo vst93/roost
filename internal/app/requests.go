@@ -2,14 +2,14 @@ package app
 
 import (
 	"fmt"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/view"
 	"reflect"
 	"slices"
 	"sort"
 	"strings"
-
-	"github.com/egoist/mygo/ui"
-	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/view"
 )
 
 type requestSnapshot struct {
@@ -18,14 +18,18 @@ type requestSnapshot struct {
 	notice string
 }
 type requestPanel struct {
-	query  string
+	query  *ui.Signal[string]
 	detail *requestSnapshot
 }
 
 func copyRequest(a core.Ask) core.Ask {
 	a.Options = slices.Clone(a.Options)
 	a.Questions = slices.Clone(a.Questions)
-	for i := range a.Questions {
+	for i := range // Only requests already received by this client. Never fetch, inspect an answer
+	// holder, persist request content, or treat offline/unloaded sources as complete.
+	// The next frame may reveal this exact, already-received request. It never
+	// waits for a transcript, focuses an input, or authorizes an answer.
+	a.Questions {
 		a.Questions[i].Options = slices.Clone(a.Questions[i].Options)
 		a.Questions[i].OptionLabels = slices.Clone(a.Questions[i].OptionLabels)
 	}
@@ -46,9 +50,6 @@ func requestKind(a core.Ask) string {
 func requestSession(a core.Ask) core.SessionKey {
 	return core.SessionKey{Source: a.Source, ID: a.Session}
 }
-
-// Only requests already received by this client. Never fetch, inspect an answer
-// holder, persist request content, or treat offline/unloaded sources as complete.
 func (a *App) pendingRequests(query string) []core.Ask {
 	query = strings.ToLower(strings.TrimSpace(query))
 	var out []core.Ask
@@ -78,11 +79,11 @@ func (a *App) pendingRequests(query string) []core.Ask {
 	return out
 }
 func (a *App) openRequests() {
-	if a.screen != ScreenChat || a.navigationBlocked() {
+	if a.screen.Get() != ScreenChat || a.navigationBlocked() {
 		return
 	}
 	a.requestReveal = nil
-	a.requestPanel = &requestPanel{}
+	a.requestPanel = &requestPanel{query: ui.NewSignal("")}
 	a.findTarget = nil
 	a.refresh()
 }
@@ -135,7 +136,7 @@ func (a *App) openRequestConversation(p *requestPanel, d *requestSnapshot) {
 		return
 	}
 	a.open(k)
-	if !a.hasSel || a.selected != k {
+	if !a.hasSel.Get() || a.selected.Get() != k {
 		a.requestPanel = p
 		d.notice = "drafts.switchFailed"
 		return
@@ -144,52 +145,51 @@ func (a *App) openRequestConversation(p *requestPanel, d *requestSnapshot) {
 	if a.term != nil && a.term.original {
 		a.closeTerminal()
 	}
-	a.termOpen = false
-	// The next frame may reveal this exact, already-received request. It never
-	// waits for a transcript, focuses an input, or authorizes an answer.
+	a.termOpen.Set(false)
 	ask := copyRequest(d.ask)
 	a.requestReveal = &ask
 	a.refresh()
 }
-func (a *App) requestsView(c *ui.Context) {
+func (a *App) requestsView() {
+	c := ui.Current()
 	p := a.requestPanel
 	if p == nil {
 		return
 	}
-	w, h := c.Size()
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
+	w, h := windowSize(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
 		var panel ui.Element
 		back.Children(func() {
-			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(650), h-32)).Padding(Space16).Gap(Space12).Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("requests.title")).Children(func() {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, S("requests.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if a.button(c, S("settings.done")).Clicked() {
+			panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(640), w-32)), s.Height(min(float32(650), h-32)), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("requests.title")).Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					ui.Text(S("requests.title")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+					a.button(S("settings.done")).OnClick(func() {
 						a.requestPanel = nil
-					}
+					})
 				})
 				if p.detail != nil {
-					a.requestDetailView(c, p, p.detail)
+					a.requestDetailView(p, p.detail)
 					return
 				}
-				a.panelSearch(c, ui.Row(c.Key("request-filter")).Shrink(0), &p.query, S("requests.filter"), S("requests.filter")).AutoFocus()
-				ui.Text(c, S("requests.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
-				items := a.pendingRequests(p.query)
-				ui.Text(c, fmt.Sprintf(S("requests.shown"), len(items), len(a.client.Asks()))).FontSize(11).TextColor(a.pal.Text2)
-				ui.Scroll(c.Key("request-inventory")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-					ui.Column(c).FillWidth().Dividers(1, a.pal.Stroke).Children(func() {
+				a.panelSearch(ui.Row().Key("request-filter").Style(s.NoShrink(true)), p.query, S("requests.filter"), S("requests.filter")).AutoFocus()
+				ui.Text(S("requests.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
+				items := a.pendingRequests(p.query.Peek())
+				ui.Textf(S("requests.shown"), len(items), len(a.client.Asks())).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				ui.ScrollView().Key("request-inventory").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 						if len(items) == 0 {
-							ui.Text(c, S("requests.empty")).FontSize(12).TextColor(a.pal.Text3)
+							ui.Text(S("requests.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 						}
 						for _, ask := range items {
-							ui.Column(c.Key(ask.Key())).Gap(Space8).Padding(Space12).Children(func() {
-								ui.Text(c, a.titleForKey(requestSession(ask))).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
-								ui.Text(c, localSessionLabel(requestSession(ask))+" · "+ask.ID).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
-								ui.Text(c, S(requestKind(ask))+" · "+view.AskTitle(ask)).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)
-								ui.Row(c).Justify(ui.End).Children(func() {
-									if a.button(c, S("requests.review")).Label(fmt.Sprintf(S("requests.reviewLabel"), localSessionLabel(requestSession(ask)), ask.ID)).FontSize(11).Clicked() {
+							ui.Column().Key(ask.Key()).Style(s.Gap(Space8), s.Padding(Space12)).Children(func() {
+								ui.Text(a.titleForKey(requestSession(ask))).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1))
+								ui.Text(localSessionLabel(requestSession(ask))+" · "+ask.ID).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+								ui.Text(S(requestKind(ask))+" · "+view.AskTitle(ask)).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
+								ui.Row().Style(s.Justify(s.End)).Children(func() {
+									a.button(S("requests.review")).Label(fmt.Sprintf(S("requests.reviewLabel"), localSessionLabel(requestSession(ask)), ask.ID)).Style(s.FontSize(11)).OnClick(func() {
 										a.inspectRequest(p, ask)
-									}
+									})
 								})
 							})
 						}
@@ -197,59 +197,61 @@ func (a *App) requestsView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+		close := func() {
 			a.dismissRequestLayer()
 		}
+		back.OverlayShortcut(0, ui.KeyEscape, close)
+		panel.OnPressOutside(close)
 	})
 }
-func (a *App) requestDetailView(c *ui.Context, p *requestPanel, d *requestSnapshot) {
+func (a *App) requestDetailView(p *requestPanel, d *requestSnapshot) {
 	current := a.currentRequest(d)
 	ask := d.ask
 	k := requestSession(ask)
-	ui.Text(c, localSessionLabel(k)+" · "+ask.ID).FontSize(12).Bold().TextColor(a.pal.Text).MaxLines(2)
-	ui.Text(c, S(requestKind(ask))+" · "+a.sourceName(k.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
-	ui.Scroll(c.Key(struct {
+	ui.Text(localSessionLabel(k)+" · "+ask.ID).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MaxLines(2))
+	ui.Text(S(requestKind(ask))+" · "+a.sourceName(k.Source)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+	ui.ScrollView().Key(struct {
 		Key  core.AskKey
 		Part string
-	}{ask.Key(), "request-body"})).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).Gap(Space8).FillWidth().Children(func() {
-			ui.Text(c, view.AskTitle(ask)).FontSize(13).TextColor(a.pal.Text).Selectable()
+	}{ask.Key(), "request-body"}).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+			ui.Text(view.AskTitle(ask)).Style(s.FontSize(13), s.TextColor(a.pal.Text)).Selectable()
 			if ask.Body != "" && ask.Body != ask.Title {
-				ui.Text(c, ask.Body).FontSize(12).TextColor(a.pal.Text2).Selectable()
+				ui.Text(ask.Body).Style(s.FontSize(12), s.TextColor(a.pal.Text2)).Selectable()
 			}
 			if ask.Question != "" && ask.Question != ask.Title && ask.Question != ask.Body {
-				ui.Text(c, ask.Question).FontSize(12).TextColor(a.pal.Text2).Selectable()
+				ui.Text(ask.Question).Style(s.FontSize(12), s.TextColor(a.pal.Text2)).Selectable()
 			}
 			for _, q := range ask.Questions {
-				ui.Text(c, q.Question).FontSize(12).TextColor(a.pal.Text2).Selectable()
+				ui.Text(q.Question).Style(s.FontSize(12), s.TextColor(a.pal.Text2)).Selectable()
 				for _, opt := range q.Options {
-					ui.Text(c, "• "+opt).FontSize(12).TextColor(a.pal.Text2)
+					ui.Text("• "+opt).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 				}
 			}
 			for _, opt := range ask.Options {
-				ui.Text(c, "• "+opt.Label).FontSize(12).TextColor(a.pal.Text2)
+				ui.Text("• "+opt.Label).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 			}
 		})
 	})
 	if !current {
-		ui.Text(c, S("requests.changed")).FontSize(11).TextColor(a.pal.Blocked)
+		ui.Text(S("requests.changed")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 	}
 	_, listed := a.client.Session(k)
 	if !listed {
-		ui.Text(c, S("requests.unlisted")).FontSize(11).TextColor(a.pal.Text2)
+		ui.Text(S("requests.unlisted")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 	} else if !a.connected(k) {
-		ui.Text(c, S("requests.offline")).FontSize(11).TextColor(a.pal.Text2)
+		ui.Text(S("requests.offline")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 	}
 	if d.notice != "" {
-		ui.Text(c, S(d.notice)).FontSize(11).TextColor(a.pal.Blocked)
+		ui.Text(S(d.notice)).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 	}
-	ui.Text(c, S("requests.openHint")).FontSize(11).TextColor(a.pal.Text3)
-	ui.Row(c).Gap(Space8).Wrap().Children(func() {
-		if a.button(c, S("requests.back")).Clicked() {
+	ui.Text(S("requests.openHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+	ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+		a.button(S("requests.back")).OnClick(func() {
 			p.detail = nil
-		}
-		if a.button(c, S("requests.open")).Disabled(!current || !listed).Clicked() {
+		})
+		a.button(S("requests.open")).Disabled(!current || !listed).OnClick(func() {
 			a.openRequestConversation(p, d)
-		}
+		})
 	})
 }

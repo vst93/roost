@@ -69,7 +69,7 @@ func New(cfg Config) *Adapter {
 // Caps is what the core can do. It has no approval protocol: a terminal is a
 // program, and what it asks is on its screen.
 func (a *Adapter) Caps() core.Cap {
-	return core.CapList | core.CapRead | core.CapSend | core.CapInterrupt | core.CapTerminal | core.CapKeys
+	return core.CapList | core.CapRead | core.CapSend | core.CapInterrupt | core.CapTerminal | core.CapKeys | core.CapAttachments
 }
 
 // Close releases the connections.
@@ -456,7 +456,7 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 		return err
 	}
 	return p.call(ctx, "terminal.send", map[string]any{
-		"terminal": req.Session, "text": req.Text, "wait": false,
+		"terminal": req.Session, "text": adapter.AttachmentText(req.Text, req.Attachments), "wait": false,
 	}, nil)
 }
 

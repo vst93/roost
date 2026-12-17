@@ -2,18 +2,22 @@ package app
 
 import (
 	"fmt"
-	"strings"
-	"testing"
-
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
+	"strings"
+	"testing"
 )
 
 func TestComposerReportsContextAtNarrowWidths(t *testing.T) {
-	for _, reported := range []bool{false, true} {
-		a := r11App(t, 3, core.Event{ID: "reply", Role: core.RoleAssistant, Kind: core.EventMessage,
-			Model: "last-recorded-model", Provider: "openai", Tokens: &core.Tokens{In: 300, Out: 40}})
-		a.selected.ID, a.platform = "b", "ios"
+	for _, reported := range // One control carries the route and the window: at a phone's width the
+	// ring is what stays, because it is the number that changes by itself.
+	[]bool{false, true} {
+		a := r11App(t, 3, core.Event{ID: "reply", Role: core.RoleAssistant, Kind: core.EventMessage, Model: "last-recorded-model", Provider: "openai", Tokens: &core.Tokens{In: 300, Out: 40}})
+		k := a.selected.Get()
+		k.ID = "b"
+		a.selected.Set(k)
+		a.platform = "ios"
 		s, _ := a.session()
 		s.Status, s.Cwd = core.StatusWorking, "/workspace/project"
 		want := S("composer.contextUnavailable")
@@ -25,14 +29,12 @@ func TestComposerReportsContextAtNarrowWidths(t *testing.T) {
 			want = fmt.Sprintf(S("composer.contextTokens"), "42K", "100K")
 		}
 		a.client.Apply(core.Notice{Source: s.Source, Session: s.ID, SessionInfo: &s, Status: s.Status})
-		a.composer = "Saved follow-up"
+		a.composer.Set("Saved follow-up")
 		a.saveDraft()
 		a.refreshTranscript()
 		waitLoad(t, a)
 		tt := ui.NewTester(a.View, 320, 740)
 		tt.Frame()
-		// One control carries the route and the window: at a phone's width the
-		// ring is what stays, because it is the number that changes by itself.
 		b, ok := tt.AccessByRole(ui.RoleButton, label)
 		if !ok || b.Bounds.H < TouchTarget || !rectInside(b.Bounds, 320, 740) {
 			t.Fatalf("route control unavailable: %+v (%v)", b, tt.Texts())
@@ -48,7 +50,6 @@ func TestComposerReportsContextAtNarrowWidths(t *testing.T) {
 		}
 	}
 }
-
 func TestContextRingUsesProgressAndSeverityInk(t *testing.T) {
 	a := newTestNoSource(t)
 	for _, pal := range []Palette{Dark(), Light()} {
@@ -56,12 +57,13 @@ func TestContextRingUsesProgressAndSeverityInk(t *testing.T) {
 		lastPixels := 0
 		for _, tc := range []struct {
 			fraction float64
-			ink      ui.Color
+			ink      style.Color
 		}{{.3, pal.AccentText}, {.75, pal.Working}, {.95, pal.Blocked}} {
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(pal.Theme(!pal.isLight()))
-				c.Root().Background(pal.conversationCanvas())
-				a.contextRing(c, tc.fraction, true)
+				c.Root().Style(style.Background(pal.conversationCanvas()))
+				a.contextRing(tc.fraction, true)
 			}, 32, 32)
 			img := tt.Image()
 			pixels := 0
@@ -80,17 +82,17 @@ func TestContextRingUsesProgressAndSeverityInk(t *testing.T) {
 		}
 	}
 }
-
 func TestUserBubbleGrowsToNinetyPercentOfReadingColumn(t *testing.T) {
 	for _, width := range []int{390, 720, 1040} {
 		a := newTestNoSource(t)
 		for _, text := range []string{"Hi", strings.Repeat("A wide user message needs space to breathe. ", 20)} {
 			e := core.Event{Kind: core.EventMessage, Role: core.RoleUser, Text: text}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.theme)
-				c.Root().Background(a.pal.Panel)
-				a.eventRow(c, e, core.Event{}, float32(width))
-			}, width, 820)
+				c.Root().Style(style.Background(a.pal.Panel))
+				a.eventRow(e, core.Event{}, float32(width))
+			}, float32(width), 820)
 			tt.Frame()
 			img := tt.Image()
 			widthAtCenter := 0

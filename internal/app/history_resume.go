@@ -3,15 +3,15 @@ package app
 import (
 	"context"
 	"errors"
-	"net"
-	"path/filepath"
-	"time"
-
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
+	"net"
+	"path/filepath"
+	"time"
 )
 
 type historyResumeState struct {
@@ -28,42 +28,51 @@ func (a *App) historyReader(k core.SessionKey) adapter.SavedSessionReader {
 	}
 	return nil
 }
+func (a *App) historyResumeView(reader adapter.SavedSessionReader, k core.SessionKey) {
+	// The resume's state is a signal: the button's label and the message
+	// change as the work goes, without rebuilding the composer around it.
+	ui.Dynamic(func() {
+		a.historyResume.Get()
+		a.historyResumeRow(reader, k)
+	})
+}
 
-func (a *App) historyResumeView(c *ui.Context, reader adapter.SavedSessionReader, k core.SessionKey) {
-	state := a.historyResume
+func (a *App) historyResumeRow(reader adapter.SavedSessionReader, k core.SessionKey) {
+	state := a.historyResume.Get()
 	label := S("history.continue")
 	if state.pending && state.key == k {
 		label = S("history.opening")
 	}
-	ui.Column(c).Gap(Space4).FillWidth().AlignItems(ui.End).Children(func() {
-		button := ui.ButtonBase(c.Key("continue-saved-chat")).Label(label).Tooltip(S("history.continueHint")).
-			Height(a.actionSize()).Padding(0, Space12).Gap(Space8).Center().Radius(RadiusPill).
-			Disabled(state.pending).FocusRing(true)
+	ui.Column().Style(style.Gap(Space4), style.Width(style.Fill), style.Align(style.End)).Children(func() {
+		button := ui.ButtonBase().Key("continue-saved-chat").Label(label).Tooltip(S("history.continueHint")).Style(style.Height(a.actionSize()), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.Justify(style.Center), style.Radius(RadiusPill)).Disabled(state.pending).FocusRing(true)
 		surface := a.pal.chrome()
+		hovered, pressed := surface, surface
+		hovered.tint = a.pal.Selected.Alpha(.55)
+		pressed.tint = a.pal.Selected.Alpha(.55)
 		ink := a.pal.Text2
-		if !state.pending && (button.Hovered() || button.Pressed()) {
-			surface.tint = a.pal.Selected.Alpha(.55)
-			ink = a.pal.AccentText
+		if !state.pending {
+			button = withGlassMaterial(button, surface, hovered, pressed)
+		} else {
+			button.Material(surface)
 		}
-		button.Material(surface).Children(func() {
-			ui.Icon(c, icon("arrow-right")).Size(14, 14).TextColor(ink)
-			ui.Text(c, label).FontSize(FontBodySm).TextColor(ink).MaxLines(1)
+		button.Children(func() {
+			ui.Icon(icon("arrow-right")).Style(style.Width(14), style.Height(14), style.TextColor(ink))
+			ui.Text(label).Style(style.FontSize(FontBodySm), style.TextColor(ink), style.MaxLines(1))
 		})
-		if button.Clicked() {
+		button.OnClick(func() {
 			a.resumeHistory(reader, k)
-		}
+		})
 		if state.key == k && state.message != "" {
 			ink := a.pal.Text2
 			if state.failed {
 				ink = a.pal.Blocked
 			}
-			ui.Text(c, S(state.message)).FontSize(12).TextColor(ink).Wrap().MinWidth(0)
+			ui.Text(S(state.message)).Style(style.FontSize(12), style.TextColor(ink), style.MinWidth(0))
 		}
 	})
 }
-
 func (a *App) resumeHistory(reader adapter.SavedSessionReader, k core.SessionKey) {
-	if a.historyResume.pending || a.navigationBlocked() || !a.connected(k) || !a.hasSel || a.selected != k {
+	if a.historyResume.Peek().pending || a.navigationBlocked() || !a.connected(k) || !a.hasSel.Get() || a.selected.Get() != k {
 		return
 	}
 	if _, ok := a.client.Session(k); !ok {
@@ -71,36 +80,30 @@ func (a *App) resumeHistory(reader adapter.SavedSessionReader, k core.SessionKey
 	}
 	socket := a.resumeHerdrSocket()
 	if socket == "" {
-		a.historyResume = historyResumeState{key: k, message: "history.herdrDisabled", failed: true}
+		a.historyResume.Set(historyResumeState{key: k, message: "history.herdrDisabled", failed: true})
 		a.refresh()
 		return
 	}
 	if !a.historyInstalled[a.sourceOf(k.Source).Kind] {
-		a.historyResume = historyResumeState{key: k, message: "history.notInstalled", failed: true}
+		a.historyResume.Set(historyResumeState{key: k, message: "history.notInstalled", failed: true})
 		a.refresh()
 		return
 	}
-	a.historyResume = historyResumeState{key: k, pending: true}
+	a.historyResume.Set(historyResumeState{key: k, pending: true})
 	a.refresh()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 		defer cancel()
 		message, failed, pane := openHistoryInHerdr(ctx, reader, k.ID, socket)
 		a.update(func() {
-			a.historyResume = historyResumeState{key: k, message: message, failed: failed}
+			a.historyResume.Set(historyResumeState{key: k, message: message, failed: failed})
 			if !failed {
-				// Follow the conversation into the pane herdr just opened or
-				// focused: the person asked to continue it, so leaving them on
-				// the history row they clicked would be the wrong place.
 				a.followResumedPane(socket, pane)
 			}
 			a.refresh()
 		})
 	}()
 }
-
-// openHistoryInHerdr asks herdr to resume the conversation and reports both
-// what to tell the person and the pane it ended on, so the window can follow.
 func openHistoryInHerdr(ctx context.Context, reader adapter.SavedSessionReader, id, socket string) (string, bool, adapter.ResumedPane) {
 	s, err := reader.SavedSession(ctx, id)
 	if err != nil {
@@ -121,16 +124,32 @@ func openHistoryInHerdr(ctx context.Context, reader adapter.SavedSessionReader, 
 		return "history.openFailed", true, adapter.ResumedPane{}
 	}
 }
-
-// Use only local sockets for local files. Honor an explicit opt-out and let a
-// running default herdr accept a handoff even if it isn't saved as a source.
 func (a *App) resumeHerdrSocket() string {
 	defaultSocket := filepath.Clean(herdrtui.Discover())
 	settings := a.settings.Get()
 	disabled := false
-	for _, src := range settings.Sources {
-		if src.Kind == core.KindHerdrTUI && isLocalSource(src) &&
-			(src.Addr == "" || filepath.Clean(src.Addr) == defaultSocket) && !settings.Enabled(src.ID) {
+	for _, src := range
+	// Follow the conversation into the pane herdr just opened or
+	// focused: the person asked to continue it, so leaving them on
+	// the history row they clicked would be the wrong place.
+	// openHistoryInHerdr asks herdr to resume the conversation and reports both
+	// what to tell the person and the pane it ended on, so the window can follow.
+	// Use only local sockets for local files. Honor an explicit opt-out and let a
+	// running default herdr accept a handoff even if it isn't saved as a source.
+	// followResumedPane moves the window to the conversation herdr just opened or
+	// focused. The person pressed "continue" on a saved conversation, so the place
+	// to end is that conversation — not the history row it started from.
+	// The runtime accepted the handoff but did not say which pane it used.
+	// Nothing to follow, and guessing would select the wrong conversation.
+	// No herdr source is connected to that socket, so there is no session
+	// list this window could select from. The message already tells the
+	// person where the conversation went.
+	// The pane is new: the session list has to be read again before it can be
+	// selected. The read is a round trip, so it stays off the UI thread and the
+	// selection happens when it lands.
+	// localHerdrSource names the connected local herdr source that talks to socket.
+	settings.Sources {
+		if src.Kind == core.KindHerdrTUI && isLocalSource(src) && (src.Addr == "" || filepath.Clean(src.Addr) == defaultSocket) && !settings.Enabled(src.ID) {
 			disabled = true
 		}
 	}
@@ -152,21 +171,12 @@ func (a *App) resumeHerdrSocket() string {
 	}
 	return defaultSocket
 }
-
-// followResumedPane moves the window to the conversation herdr just opened or
-// focused. The person pressed "continue" on a saved conversation, so the place
-// to end is that conversation — not the history row it started from.
 func (a *App) followResumedPane(socket string, pane adapter.ResumedPane) {
 	if pane.Empty() {
-		// The runtime accepted the handoff but did not say which pane it used.
-		// Nothing to follow, and guessing would select the wrong conversation.
 		return
 	}
 	source, ok := a.localHerdrSource(socket)
 	if !ok {
-		// No herdr source is connected to that socket, so there is no session
-		// list this window could select from. The message already tells the
-		// person where the conversation went.
 		return
 	}
 	key := core.SessionKey{Source: source, ID: pane.PaneID}
@@ -174,9 +184,6 @@ func (a *App) followResumedPane(socket string, pane adapter.ResumedPane) {
 		a.open(key)
 		return
 	}
-	// The pane is new: the session list has to be read again before it can be
-	// selected. The read is a round trip, so it stays off the UI thread and the
-	// selection happens when it lands.
 	cl := a.client
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
@@ -192,8 +199,6 @@ func (a *App) followResumedPane(socket string, pane adapter.ResumedPane) {
 		})
 	}()
 }
-
-// localHerdrSource names the connected local herdr source that talks to socket.
 func (a *App) localHerdrSource(socket string) (core.SourceID, bool) {
 	settings := a.settings.Get()
 	want := filepath.Clean(socket)

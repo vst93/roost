@@ -96,7 +96,9 @@ func (a *App) clearSourceCredentials() {
 		return
 	}
 	a.cancelFormTest()
-	a.form.token, a.form.user, a.form.pass = "", "", ""
+	a.form.token.Set("")
+	a.form.user.Set("")
+	a.form.pass.Set("")
 	a.form.testMsg = ""
 	a.form.err = nil
 	a.replaceConnections()

@@ -98,16 +98,16 @@ var shotExpectations = []shotExpect{
 	// C the empty-source state it must not be confused with.
 	{
 		scene:    "palette-dark",
-		exact:    []string{"All sources", "Session info only", "Session information · Demo data · demo / s1", "Message · s1e1 · Demo data · demo / s1"},
-		contains: []string{"Connected transcript search: 1 / 1 sources"},
+		exact:    []string{"Search", "Search conversations", "Demo data"},
+		contains: []string{"Fix the flaky upload test"},
 		forbidden: []string{
 			"No source is connected",
 		},
 	},
 	{
 		scene:    "palette-light",
-		exact:    []string{"All sources", "Session info only", "Session information · Demo data · demo / s1"},
-		contains: []string{"Connected transcript search: 1 / 1 sources"},
+		exact:    []string{"Search", "Search conversations", "Demo data"},
+		contains: []string{"Fix the flaky upload test"},
 	},
 	{
 		scene: "filters-light",

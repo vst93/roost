@@ -4,6 +4,7 @@ import (
 	"image"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,7 +28,7 @@ func r21Editor(t *testing.T, tt *ui.Tester) ui.Rect {
 // shell's box grown by three DIPs on every side, which is where the theme's
 // ring lands (offset plus width). The editor's own text is inside the box, so
 // only a drawn ring can put this colour in the band.
-func r21Ring(img *image.RGBA, c ui.Color, r ui.Rect) int {
+func r21Ring(img *image.RGBA, c s.Color, r ui.Rect) int {
 	const grow = 3
 	n := 0
 	b := img.Bounds()
@@ -103,7 +104,7 @@ func TestComposerRingFollowsTheKeyboardNotTheMouse(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	box := r21Editor(t, tt)
-	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 	tt.Frame()
 	if st, ok := r17Focus(tt); !ok || st.Name != S("composer.label") {
 		t.Fatalf("R21 clicking the editor left the focus on %q", st.Name)

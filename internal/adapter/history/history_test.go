@@ -24,6 +24,37 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
+func BenchmarkPiHistoryAppend(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "session.jsonl")
+	f, err := os.Create(path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer f.Close()
+	add := func(i int, text string) {
+		if _, err := fmt.Fprintf(f, `{"type":"message","id":"m%d","parentId":"m%d","message":{"role":"user","content":"%s"}}`+"\n", i, i-1, text); err != nil {
+			b.Fatal(err)
+		}
+	}
+	body := strings.Repeat("history ", 128)
+	for i := range 4000 {
+		add(i, body)
+	}
+	a := New(Config{Kind: Pi})
+	read := func() {
+		if _, err := a.TranscriptPage(b.Context(), path, "", 200); err != nil {
+			b.Fatal(err)
+		}
+	}
+	read()
+	i := 4000
+	for b.Loop() {
+		add(i, "new turn")
+		read()
+		i++
+	}
+}
+
 func TestCodexRolloutMapsToEvents(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "2026", "01", "02", "rollout-abc.jsonl")
@@ -122,6 +153,30 @@ func TestPiTranscriptUsesActiveBranch(t *testing.T) {
 	for i, got := range events {
 		if got.Role != want[i].role || got.Text != want[i].text {
 			t.Fatalf("event %d = role %q text %q, want role %q text %q", i, got.Role, got.Text, want[i].role, want[i].text)
+		}
+	}
+}
+
+func TestPiAppendMatchesColdRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	a := New(Config{Kind: Pi})
+	data := `{"type":"message","id":"u","message":{"role":"user","content":"first"}}` + "\n\n"
+	for _, row := range []string{
+		`{"type":"message","id":"a","parentId":"u","message":{"role":"assistant","content":[{"type":"toolCall","id":"c","name":"read"}]}}`,
+		`{"type":"message","id":"r","parentId":"a","message":{"role":"toolResult","toolCallId":"c","content":"output"}}`,
+		`{"type":"message","id":"u2","parentId":"r","message":{"role":"user","content":"next"}}`,
+		`{"type":"message","id":"b","parentId":"u","message":{"role":"assistant","content":"other branch"}}`,
+		`{"type":"message","id":"d","parentId":"u2","message":{"role":"assistant","content":"back"}}`,
+	} {
+		data += row + "\n"
+		write(t, path, data)
+		got, err := a.Transcript(t.Context(), path, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := piTranscript(path)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("after %s: incremental=%+v cold=%+v err=%v", row, got, want, err)
 		}
 	}
 }

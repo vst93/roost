@@ -201,7 +201,7 @@ func (w *World) Caps() core.Cap {
 	}
 	return core.CapList | core.CapRead | core.CapWatch | core.CapSend |
 		core.CapInterrupt | core.CapApprove | core.CapClarify | core.CapSearch |
-		core.CapNew | core.CapExpand
+		core.CapNew | core.CapExpand | core.CapAttachments | core.CapCommands | core.CapModelSwitch
 }
 
 func (w *World) List(ctx context.Context) ([]core.Session, error) {
@@ -244,8 +244,10 @@ func (w *World) Send(ctx context.Context, req core.SendRequest) error {
 	w.nextID++
 	uid := fmt.Sprintf("%se-u%d", req.Session, w.nextID)
 	rid := fmt.Sprintf("%se-r%d", req.Session, w.nextID)
+	atts := make([]core.Attachment, len(req.Attachments))
+	copy(atts, req.Attachments)
 	w.events[req.Session] = append(w.events[req.Session],
-		core.Event{ID: uid, Kind: core.EventMessage, Role: core.RoleUser, Text: req.Text, At: time.Now()},
+		core.Event{ID: uid, Kind: core.EventMessage, Role: core.RoleUser, Text: req.Text, At: time.Now(), Attachments: atts},
 		core.Event{ID: rid, Kind: core.EventMessage, Role: core.RoleAssistant, Streaming: true, At: time.Now()},
 	)
 	for i := range w.sessions {
@@ -389,6 +391,65 @@ func (w *World) Expand(ctx context.Context, sessionID, eventID string) (string, 
 		}
 	}
 	return "", &adapter.NoSession{ID: eventID}
+}
+
+// Models returns the demo's model catalog.
+func (w *World) Models(ctx context.Context, session core.Session) ([]core.ModelOption, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	current := ""
+	for _, s := range w.sessions {
+		if s.ID == session.ID {
+			current = s.Model
+		}
+	}
+	out := []core.ModelOption{
+		{ID: "claude-sonnet-4.5", Name: "Claude Sonnet 4.5", Provider: "anthropic"},
+		{ID: "gpt-5-codex", Name: "GPT-5 Codex", Provider: "openai"},
+		{ID: "deepseek-v3.2", Name: "DeepSeek V3.2", Provider: "deepseek"},
+	}
+	for i := range out {
+		out[i].Current = out[i].ID == current
+	}
+	return out, nil
+}
+
+// SetModel switches a demo session's model and announces the change.
+func (w *World) SetModel(ctx context.Context, session core.Session, modelID string) error {
+	w.mu.Lock()
+	found := false
+	for i := range w.sessions {
+		if w.sessions[i].ID == session.ID {
+			w.sessions[i].Model = modelID
+			found = true
+		}
+	}
+	if !found {
+		w.mu.Unlock()
+		return &adapter.NoSession{ID: session.ID}
+	}
+	info := core.Session{}
+	for _, s := range w.sessions {
+		if s.ID == session.ID {
+			info = s
+			break
+		}
+	}
+	emit, src := w.emit, w.source
+	w.mu.Unlock()
+	if emit != nil {
+		emit(core.Notice{Source: src, Session: session.ID, SessionInfo: &info})
+	}
+	return nil
+}
+
+// Commands returns a small demo slash catalog.
+func (w *World) Commands(ctx context.Context, session core.Session) ([]core.Command, error) {
+	return []core.Command{
+		{Name: "model", Description: "Choose the model and reasoning effort"},
+		{Name: "new", Description: "Start a new conversation"},
+		{Name: "compact", Description: "Compact the conversation context"},
+	}, nil
 }
 
 // Watch makes the demo emit an occasional status change, so the window shows

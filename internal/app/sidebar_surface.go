@@ -1,9 +1,10 @@
 package app
 
 import (
+	"github.com/egoist/mygo/ui"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
@@ -71,7 +72,7 @@ type sidebarSection struct {
 // sidebarToggle is a boolean filter shown as a checkbox.
 type sidebarToggle struct {
 	key  string
-	flag *bool
+	flag *ui.Signal[bool]
 }
 
 // Status facet values, shared by the inventories that have a status.
@@ -126,6 +127,14 @@ const (
 // offers. It is a pure function of the inventory and the current state, so a
 // test can ask what the panel will contain without drawing it.
 func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
+	// The surface hands out the state's toggle signals, so a state built as a
+	// literal with just the fields a caller cares about still gets live ones.
+	if n.drafts == nil {
+		n.drafts = ui.NewSignal(false)
+	}
+	if n.pinned == nil {
+		n.pinned = ui.NewSignal(false)
+	}
 	facet := func(f sidebarFacet) sidebarSection { return sidebarSection{facet: &f} }
 	switch kind {
 	case inventoryHerdr:
@@ -160,7 +169,7 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 					{"sidebar.sortRecent", orderDefault}, {"sidebar.sortOldest", orderOldest}, {"sidebar.sortName", orderName},
 				}}),
 			},
-			group: &sidebarFacet{label: "sidebar.groupBy", perRow: 2, options: []sidebarOption{
+			group: &sidebarFacet{label: "sidebar.groupBy", perRow: 3, options: []sidebarOption{
 				{"sidebar.groupNone", groupNone}, {"sidebar.groupTool", groupTool}, {"sidebar.groupProject", groupProject},
 			}},
 		}
@@ -168,7 +177,7 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 		return sidebarSurface{
 			note: "sidebar.noteHermes",
 			sections: []sidebarSection{
-				facet(sidebarFacet{label: "sidebar.filterStatus", perRow: 3, options: []sidebarOption{
+				facet(sidebarFacet{label: "sidebar.filterStatus", perRow: 5, options: []sidebarOption{
 					{"sidebar.all", statusAny}, {"bucket.needsYou", statusNeeds},
 					{"bucket.working", statusWorking}, {"sidebar.quiet", statusQuiet},
 					{"sidebar.unread", statusUnread},
@@ -177,8 +186,8 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 				// the rest: a draft waiting and a pin. Below them are the range
 				// and order choices, which change less often.
 				{toggles: []sidebarToggle{
-					{"sidebar.hasDraft", &n.drafts},
-					{"sidebar.pinnedOnly", &n.pinned},
+					{"sidebar.hasDraft", n.drafts},
+					{"sidebar.pinnedOnly", n.pinned},
 				}},
 				facet(sidebarFacet{label: "sidebar.origin", perRow: 3, options: []sidebarOption{
 					{"sidebar.originPeople", originPeople}, {"sidebar.originAutomated", originAutomated}, {"sidebar.all", originAll},
@@ -270,12 +279,13 @@ func surfaceDefaults(kind inventoryKind) map[string]int {
 // the conditions this inventory can actually answer count: a stored origin from
 // a previous Hermes session must not make the History list claim it is filtered.
 func (a *App) sidebarFiltersActive() bool {
+	a.ensureSidebarSignals()
 	n := a.sidebarNav
-	kind := a.inventory
+	kind := a.inventory.Get()
 	if strings.TrimSpace(n.query) != "" {
 		return true
 	}
-	if kind != inventoryHerdr && n.source != "" {
+	if kind != inventoryHerdr && peekSignal(n.source) != "" {
 		return true
 	}
 	surface := sidebarSurfaceFor(kind, &n)
@@ -292,7 +302,7 @@ func (a *App) sidebarFiltersActive() bool {
 		}
 	}
 	for _, toggle := range surface.toggles() {
-		if *toggle.flag {
+		if toggle.flag.Peek() {
 			return true
 		}
 	}
@@ -303,13 +313,21 @@ func (a *App) sidebarFiltersActive() bool {
 // selection, the draft, the reading position and the other inventories' saved
 // choices all stay as they were.
 func (a *App) resetSidebarFilters() {
-	kind := a.inventory
+	kind := a.inventory.Get()
 	n := &a.sidebarNav
 	// A source scope belongs to the inventory that can show more than one.
 	if kind != inventoryHerdr {
-		n.source = ""
+		n.source.Set("")
 	}
+	a.cancelSidebarSearch()
+	a.sidebarSearch.hits = nil
+	a.sidebarSearch.err = nil
+	a.sidebarSearch.capped = false
+	a.sidebarSearch.choice = 0
 	n.query = ""
+	if n.querySig != nil && n.querySig.Peek() != "" {
+		n.querySig.Set("")
+	}
 	surface := sidebarSurfaceFor(kind, n)
 	defaults := surfaceDefaults(kind)
 	for _, facet := range surface.facets() {
@@ -323,17 +341,35 @@ func (a *App) resetSidebarFilters() {
 	// Toggles this inventory does not offer are cleared too: leaving a stored
 	// "pinned only" behind would silently narrow the list the next time the
 	// person opened an inventory that does offer it.
-	n.drafts, n.pinned = false, false
-	a.sidebarList.ScrollTo(0, ui.Start)
+	n.drafts.Set(false)
+	n.pinned.Set(false)
+	a.sidebarScrollAnchor = ""
+	if a.sidebarList != nil {
+		a.sidebarList.ScrollTo(0, style.Start)
+	}
 	a.saveSidebarPreferences(kind != inventoryHerdr)
+}
+
+func sidebarRowMatchesQuery(a *App, row view.Row, lower string) bool {
+	if lower == "" {
+		return true
+	}
+	s := row.Session
+	text := s.WorkspaceLabel + " " + s.TabLabel + " " + row.Title + " " + s.Title + " " +
+		s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source)
+	return strings.Contains(strings.ToLower(text), lower)
 }
 
 // filterSidebarGroups applies this inventory's conditions to its rows.
 func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
-	kind := a.inventory
+	return a.filterSidebarGroupsQuery(groups, a.sidebarNav.query)
+}
+
+func (a *App) filterSidebarGroupsQuery(groups []view.Group, queryText string) []view.Group {
+	kind := a.inventory.Peek()
 	n := a.sidebarNav
 	settings := a.settings.Get()
-	query := strings.ToLower(strings.TrimSpace(n.query))
+	query := strings.ToLower(strings.TrimSpace(queryText))
 	surface := sidebarSurfaceFor(kind, &n)
 	defaults := surfaceDefaults(kind)
 	statusFacet := a.facetCurrent(kind, sidebarFacet{label: "sidebar.filterStatus"})
@@ -355,13 +391,13 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 					continue
 				}
 			} else {
-				if n.pinned && !row.Pinned {
+				if peekSignal(n.pinned) && !row.Pinned {
 					continue
 				}
-				if n.drafts && !row.Draft {
+				if peekSignal(n.drafts) && !row.Draft {
 					continue
 				}
-				if n.source != "" && s.Source != n.source {
+				if peekSignal(n.source) != "" && s.Source != peekSignal(n.source) {
 					continue
 				}
 			}
@@ -395,12 +431,8 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 					continue
 				}
 			}
-			if query != "" {
-				text := s.WorkspaceLabel + " " + s.TabLabel + " " + row.Title + " " + s.Title + " " +
-					s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source)
-				if !strings.Contains(strings.ToLower(text), query) {
-					continue
-				}
+			if !sidebarRowMatchesQuery(a, row, query) {
+				continue
 			}
 			kept = append(kept, row)
 		}

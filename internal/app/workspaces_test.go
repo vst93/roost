@@ -70,7 +70,7 @@ func TestTheListPlusMakesAWorkspaceAndTheTerminalPlusMakesATab(t *testing.T) {
 	if !ok {
 		t.Fatalf("the list has no new-workspace button: %v", tt.Texts())
 	}
-	tt.ClickAt(plus.Bounds.X+plus.Bounds.W/2, plus.Bounds.Y+plus.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: plus.Bounds.X + plus.Bounds.W/2, Y: plus.Bounds.Y + plus.Bounds.H/2})
 	waitForApp(t, a, func() bool { w, tb := fixture.counts(); return w > 0 || tb > 0 })
 	if w, tb := fixture.counts(); w != 1 || tb != 0 {
 		t.Fatalf("the list's plus made %d workspaces and %d tabs", w, tb)
@@ -86,7 +86,7 @@ func TestTheListPlusMakesAWorkspaceAndTheTerminalPlusMakesATab(t *testing.T) {
 	if !ok {
 		t.Fatalf("the terminal has no new-tab button: %v", tt.Texts())
 	}
-	tt.ClickAt(tabPlus.Bounds.X+tabPlus.Bounds.W/2, tabPlus.Bounds.Y+tabPlus.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: tabPlus.Bounds.X + tabPlus.Bounds.W/2, Y: tabPlus.Bounds.Y + tabPlus.Bounds.H/2})
 	waitForApp(t, a, func() bool { _, tb := fixture.counts(); return tb > 0 })
 	if w, tb := fixture.counts(); tb != 1 || w != 1 {
 		t.Fatalf("the terminal's plus made %d workspaces and %d tabs", w, tb)
@@ -197,7 +197,7 @@ rows = [["state_icon", "workspace", "tab", "pane"], ["agent", "terminal_title"]]
 	for _, n := range tt.AccessAll() {
 		// The list's rows are the ones under the controls, in the sidebar's own
 		// column. The header's buttons are also buttons in that column.
-		if n.Role != ui.RoleButton || n.Bounds.X > 340 || n.Bounds.H == 0 || n.Bounds.Y < 140 {
+		if n.Role != ui.RoleButton || n.Bounds.X > 340 || n.Bounds.H == 0 || n.Bounds.Y < 140 || n.Name == S("header.settings") {
 			continue
 		}
 		if n.Bounds.H != RowHeight {

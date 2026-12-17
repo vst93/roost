@@ -58,7 +58,8 @@ type Client struct {
 	// asks is every pending request, by source and id.
 	asks map[core.AskKey]core.Ask
 	// subs are the listeners for notices.
-	subs []func(core.Notice)
+	subs    []func(core.Notice)
+	changes []func()
 	// status is the last error per source, shown in the header.
 	status       map[core.SourceID]string
 	cancels      map[core.SourceID]context.CancelFunc
@@ -158,6 +159,19 @@ const (
 // that matter. Five seconds was chosen when a local socket was the only
 // transport; it is too eager for a remote one.
 const listInterval = 15 * time.Second
+
+// localListInterval is the cadence for a live local source: a local socket or
+// loopback service answers a list cheaply, and its pane cwd, model and context
+// change without a push event. History stays on the slower interval because a
+// list walks every file on disk.
+const localListInterval = 5 * time.Second
+
+func listIntervalFor(src core.Source) time.Duration {
+	if src.Remote || src.ViaHub != "" || src.Transport != "" || src.Kind.ReadOnly() {
+		return listInterval
+	}
+	return localListInterval
+}
 
 // roomRefreshDelay is how long a group-chat change waits for company before the
 // list is re-read. It is longer than a display frame because the read is several
@@ -286,6 +300,7 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 		}
 	}
 	c.mu.Unlock()
+	c.stateChanged()
 	// Rooms are read once here so the first paint already has them; afterwards
 	// they follow the same tick as the session list, plus the runtime's own
 	// change events.
@@ -310,7 +325,7 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 			})
 		}()
 	}
-	t := time.NewTicker(listInterval)
+	t := time.NewTicker(listIntervalFor(conn.Source))
 	defer t.Stop()
 	for {
 		select {
@@ -373,6 +388,7 @@ func (c *Client) fail(conn *Conn, err error, reconnecting bool) {
 	}
 	c.status[id] = err.Error()
 	c.mu.Unlock()
+	c.stateChanged()
 	for _, notice := range retired {
 		c.notify(notice)
 	}
@@ -394,6 +410,9 @@ func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
 		}
 		if usage, ok := c.liveUsage[k]; ok {
 			sessions[i].Model, sessions[i].Provider, sessions[i].ContextUsage = usage.Model, usage.Provider, usage.Context
+			if usage.Reasoning.Raw != "" || usage.Reasoning.Level != "" {
+				sessions[i].ThinkingEffort, sessions[i].ThinkingRaw = usage.Reasoning.Level, usage.Reasoning.Raw
+			}
 		}
 		if n := c.pendingForLocked(src, sessions[i].ID); n > 0 {
 			sessions[i].Pending, sessions[i].Status = n, core.StatusBlocked
@@ -503,7 +522,10 @@ func (c *Client) applyNoticeIf(n core.Notice, pushed bool, answered *core.Ask) b
 			if c.sessions[i].Key() == k {
 				session := &c.sessions[i]
 				mergeUsage(session, *n.Usage)
-				c.liveUsage[k] = core.SessionUsage{Model: session.Model, Provider: session.Provider, Context: session.ContextUsage}
+				c.liveUsage[k] = core.SessionUsage{
+					Model: session.Model, Provider: session.Provider, Context: session.ContextUsage,
+					Reasoning: core.Reasoning{Level: session.ThinkingEffort, Raw: session.ThinkingRaw},
+				}
 				break
 			}
 		}
@@ -599,6 +621,9 @@ func mergeUsage(session *core.Session, usage core.SessionUsage) {
 	if usage.Context != nil {
 		session.ContextUsage = usage.Context
 	}
+	if usage.Reasoning.Raw != "" || usage.Reasoning.Level != "" {
+		session.ThinkingEffort, session.ThinkingRaw = usage.Reasoning.Level, usage.Reasoning.Raw
+	}
 }
 
 func (c *Client) pendingForLocked(src core.SourceID, session string) int {
@@ -618,6 +643,25 @@ func (c *Client) Subscribe(fn func(core.Notice)) {
 	c.mu.Lock()
 	c.subs = append(c.subs, fn)
 	c.mu.Unlock()
+}
+
+// OnStateChange calls fn whenever a connection's state changes. It is what the
+// window follows to show a source going offline or coming back; fn runs on the
+// goroutine that changed the state.
+func (c *Client) OnStateChange(fn func()) {
+	c.mu.Lock()
+	c.changes = append(c.changes, fn)
+	c.mu.Unlock()
+}
+
+// stateChanged tells the listeners a connection's state moved.
+func (c *Client) stateChanged() {
+	c.mu.Lock()
+	fs := append([]func(){}, c.changes...)
+	c.mu.Unlock()
+	for _, fn := range fs {
+		fn()
+	}
 }
 
 func (c *Client) notify(n core.Notice) {
@@ -768,6 +812,11 @@ func (c *Client) TranscriptPage(ctx context.Context, k core.SessionKey, before s
 
 // Send delivers a reply through its source.
 func (c *Client) Send(ctx context.Context, k core.SessionKey, text string) error {
+	return c.SendWithAttachments(ctx, k, text, nil)
+}
+
+// SendWithAttachments submits a prompt together with its files and images.
+func (c *Client) SendWithAttachments(ctx context.Context, k core.SessionKey, text string, attachments []core.Attachment) error {
 	conn, ok := c.Conn(k.Source)
 	if !ok || conn.Adapter == nil {
 		return &adapter.Unavailable{Err: errors.New("no connection for " + string(k.Source))}
@@ -776,7 +825,46 @@ func (c *Client) Send(ctx context.Context, k core.SessionKey, text string) error
 	if !ok {
 		return &adapter.Unsupported{What: "send"}
 	}
-	return s.Send(ctx, core.SendRequest{Session: k.ID, Text: text})
+	return s.Send(ctx, core.SendRequest{Session: k.ID, Text: text, Attachments: attachments})
+}
+
+// Commands reads the session's advertised slash command catalog.
+func (c *Client) Commands(ctx context.Context, s core.Session) ([]core.Command, error) {
+	conn, ok := c.Conn(s.Source)
+	if !ok || conn.Adapter == nil {
+		return nil, &adapter.Unavailable{Err: errors.New("no connection for " + string(s.Source))}
+	}
+	lister, ok := conn.Adapter.(adapter.CommandLister)
+	if !ok {
+		return nil, &adapter.Unsupported{What: "commands"}
+	}
+	return lister.Commands(ctx, s)
+}
+
+// Models reads the models the session's runtime offers.
+func (c *Client) Models(ctx context.Context, s core.Session) ([]core.ModelOption, error) {
+	conn, ok := c.Conn(s.Source)
+	if !ok || conn.Adapter == nil {
+		return nil, &adapter.Unavailable{Err: errors.New("no connection for " + string(s.Source))}
+	}
+	manager, ok := conn.Adapter.(adapter.ModelManager)
+	if !ok {
+		return nil, &adapter.Unsupported{What: "models"}
+	}
+	return manager.Models(ctx, s)
+}
+
+// SetModel switches the session's model in place.
+func (c *Client) SetModel(ctx context.Context, s core.Session, modelID string) error {
+	conn, ok := c.Conn(s.Source)
+	if !ok || conn.Adapter == nil {
+		return &adapter.Unavailable{Err: errors.New("no connection for " + string(s.Source))}
+	}
+	manager, ok := conn.Adapter.(adapter.ModelManager)
+	if !ok {
+		return &adapter.Unsupported{What: "model switch"}
+	}
+	return manager.SetModel(ctx, s, modelID)
 }
 
 // Interrupt stops a turn.
@@ -1030,11 +1118,22 @@ func (c *Client) ListTotalOf(id core.SourceID) (int, bool) {
 	return n, ok && n > 0
 }
 
+// Remove detaches one source, cancelling its poll loop and closing its
+// adapter. The window uses this when a sidebar module is hidden so its
+// adapter stops reading files, polling or holding a socket.
+func (c *Client) Remove(id core.SourceID) {
+	c.remove(id, false)
+}
+
 // RemoveHistory detaches a read-only source without interrupting live runtimes.
 func (c *Client) RemoveHistory(id core.SourceID) {
+	c.remove(id, true)
+}
+
+func (c *Client) remove(id core.SourceID, readOnlyOnly bool) {
 	c.mu.Lock()
 	conn := c.conns[id]
-	if c.closed || conn == nil || !conn.Source.Kind.ReadOnly() {
+	if c.closed || conn == nil || (readOnlyOnly && !conn.Source.Kind.ReadOnly()) {
 		c.mu.Unlock()
 		return
 	}
@@ -1199,6 +1298,19 @@ func (c *Client) SetTerminalMouse(expected core.Session, onMouse func(bool)) {
 	}
 	if reporter, ok := conn.Adapter.(adapter.TerminalMouseReporter); ok && conn.Caps.Has(core.CapTerminal) {
 		reporter.SetTerminalMouse(s, onMouse)
+	}
+}
+
+// SetTerminalClipboard attaches the sink for OSC 52 clipboard writes the
+// runtime forwards from the controlled pane. The adapter invokes it from its
+// transport reader.
+func (c *Client) SetTerminalClipboard(expected core.Session, onCopy func(string)) {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return
+	}
+	if reporter, ok := conn.Adapter.(adapter.TerminalClipboardReporter); ok && conn.Caps.Has(core.CapTerminal) {
+		reporter.SetTerminalClipboard(s, onCopy)
 	}
 }
 

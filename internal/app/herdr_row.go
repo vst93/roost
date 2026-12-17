@@ -2,121 +2,132 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
 )
 
-// herdrRow draws a herdr pane the way herdr's own config asks for it.
+// herdrRow draws a herdr pane as a roost row: the pane's title on top and one
+// compact line of what tells it apart from its neighbours below.
 //
-// The runtime keeps a row layout per kind of row — one for agents, one for plain
-// terminals, and a per-agent override — and this draws exactly those fields in
-// exactly that order. It is not this window's row with herdr's fields sprinkled in:
-// someone who put the tab second and the agent third did so because that is the
-// order they read in, and a row that added a source tag and an age on top would be
-// showing them a different list from the one in their terminal.
+// herdr's own row layout is a terminal sidebar's vocabulary: workspace, tab and
+// agent tokens repeated on every pane, with branch and directory depending on
+// which of its two layouts a pane happens to use. In this window that read as a
+// pile of workspace names and tab labels and left the things a person scans for
+// — the branch, the directory, whether the pane is an agent or a shell — either
+// buried or missing. The fixed shape below keeps the title first and puts the
+// live facts beside it in the order people look for them:
 //
-// What stays is what a row needs to be a row here: it is still clickable, still
-// shows the selected and hovered states, and still carries a status mark. Those are
-// not fields of the layout; they are how the list behaves.
-func (a *App) herdrRow(c *ui.Context, s core.Session, row view.Row, sel bool) {
-	lines := herdrtui.SidebarRows(s)
-	// The row is always named. herdr's layouts describe a row; they do not name
-	// it, because in herdr the thing being listed is a workspace or an agent and
-	// its own layout says so. This list holds panes, and four panes of one
-	// workspace share every field the spaces layout has — without the title they
-	// would be four identical lines. The title is what herdr's own tab row shows
-	// for the same pane.
-	title := ui.Text(c, row.Title).FontSize(FontBodySm).FixedLineHeight(18).TextColor(a.pal.Text).MaxLines(1)
-	if sel || row.Unread > 0 {
-		title.Bold()
-	}
-	// A layout that already names the pane is not named twice.
-	lines = dropTitleLine(lines, row.Title)
-	// A row is two lines, and the title is the first of them. herdr's config can
-	// ask for more — two rows of tokens, or a row of three long fields — and a row
-	// that grew to three lines pushed every row under it down and left the list
-	// ragged. What the config asks for is honoured inside the space a row has: the
-	// remaining lines are drawn on the second line, in the config's order, and
-	// what does not fit is dropped rather than wrapped. The whole row is still
-	// named for assistive technology, so nothing is lost to a screen reader.
-	if len(lines) == 0 {
-		return
-	}
-	ui.Row(c).Gap(Space4).AlignItems(ui.Center).MaxLines(1).Children(func() {
-		// The state is the first thing on the second line: it is this window's
-		// answer to "does this need me", and a row whose config fills the line
-		// should still say so.
-		a.statusMark(c, row.Status, row.Pending)
-		a.herdrMarks(c, s, row)
-		for _, fields := range lines {
-			for _, field := range fields {
-				a.herdrField(c, field, s.Status, false, sel)
-			}
+//	agent rows:     title / [agent] [workspace] [branch] [directory] [flags]
+//	terminal rows:  title / [terminal] [workspace] [branch] [directory] [flags]
+//
+// The workspace appears only in the flat and by-kind views; when the list is
+// grouped by workspace the heading already names it. The directory is left out
+// when the title already is that directory's name. Everything that does not fit
+// keeps its full text in a tooltip, and the status mark stays at the right edge.
+func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
+	titleText := row.Title
+	dir := herdrDirName(s.Cwd)
+	if strings.TrimSpace(titleText) == "" {
+		titleText = dir
+		if titleText == "" {
+			titleText = s.WorkspaceLabel
 		}
+		if titleText == "" {
+			titleText = s.TabLabel
+		}
+	}
+	ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {
+			title := ui.Text(titleText).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+			if sel || row.Unread > 0 {
+				title.Style(style.FontWeight(style.Bold))
+			}
+			if s.TerminalTitle != "" && s.TerminalTitle != titleText {
+				title.Tooltip(s.TerminalTitle)
+			}
+			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MaxLines(1), style.MinWidth(0)).Children(func() {
+				shown := false
+				if s.Agent != "" {
+					a.herdrAgentBadge(s.Agent)
+					shown = true
+				} else {
+					ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(S("tab.terminal")).Tooltip(S("tab.terminal")).Children(func() {
+						ui.Icon(icon("terminal")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text3), style.NoShrink(true))
+					})
+					shown = true
+				}
+				if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" && s.WorkspaceLabel != titleText && s.WorkspaceLabel != dir {
+					ui.Text(s.WorkspaceLabel).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.WorkspaceLabel)
+					shown = true
+				}
+				if branch := strings.TrimSpace(s.GitBranch); branch != "" {
+					ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
+						ui.Icon(icon("branch")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
+						ui.Text(branch).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(S("composer.branch") + ": " + branch)
+					})
+					shown = true
+				}
+				if dir != "" && dir != titleText {
+					ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
+						ui.Icon(icon("folder")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
+						ui.Text(dir).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.Cwd)
+					})
+					shown = true
+				}
+				if !shown && s.TabLabel != "" && s.TabLabel != titleText {
+					ui.Text(s.TabLabel).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.TabLabel)
+				}
+				ui.Spacer()
+				a.herdrMarks(s, row)
+			})
+		})
+		// The state sits at the row's right edge, centred on its height: it
+		// answers "does this need me" for the whole row, not for one line of it.
+		a.statusMark(row.Status, row.Pending)
 	})
 }
 
-// dropTitleLine removes a configured line that says nothing but the row's own
-// title: a config that asks for `terminal_title` has already named the pane, and
-// printing the same words above them is one line of the row spent on nothing.
-func dropTitleLine(lines [][]herdrtui.SidebarField, title string) [][]herdrtui.SidebarField {
-	if title == "" {
-		return lines
-	}
-	out := lines[:0]
-	for _, fields := range lines {
-		if len(fields) == 1 && fields[0].Text == title {
-			continue
+// herdrAgentBadge is the agent mark and name at the start of an agent row's
+// metadata line. A known vendor gets its mark; an unknown one gets the generic
+// agent drawing in the row's muted ink, so the kind is still readable.
+func (a *App) herdrAgentBadge(agent string) {
+	ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(agent).Tooltip(agent).Children(func() {
+		if _, known := agentIcon(agent); known {
+			agentMark(agent, 12)
+		} else {
+			ui.Icon(icon("agent")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text3), style.NoShrink(true))
 		}
-		out = append(out, fields)
-	}
-	return out
+		ui.Text(agent).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1))
+	})
 }
 
-// herdrField is one configured field of a row.
-//
-// The state mark is drawn rather than spelled: herdr's `state_icon` is a mark in its
-// own UI too, and a row that read "working workspace tab" would be the token list
-// rather than the row. Everything else is a word, in the ink and weight the config
-// asked for.
-func (a *App) herdrField(c *ui.Context, field herdrtui.SidebarField, status core.Status, first, sel bool) {
-	ink := a.pal.Text2
-	switch field.Kind {
-	case "workspace", "tab":
-		ink = a.pal.Text
-	case "state_icon":
-		// The mark has no text: its colour is the whole of it.
-		ui.Box(c).Size(6, 6).Radius(RadiusPill).Background(a.stateInk(string(status))).Shrink(0)
-		return
-	case "state_text":
-		ink = a.stateInk(field.Text)
+// herdrDirName is the last segment of a working directory, the part a person
+// recognises in a list. It accepts both path separators because a remote pane
+// can report a path from another platform.
+func herdrDirName(cwd string) string {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" {
+		return ""
 	}
-	if field.Color != "" {
-		if parsed, ok := parseHexColor(field.Color); ok {
-			ink = parsed
-		}
+	cwd = strings.TrimRight(cwd, "/\\")
+	if cwd == "" {
+		return ""
 	}
-	text := ui.Text(c, field.Text).FontSize(FontLabel).TextColor(ink).MaxLines(1).Shrink(1).MinWidth(0)
-	if field.Bold || first && sel {
-		text.Bold()
+	if i := strings.LastIndexAny(cwd, "/\\"); i >= 0 {
+		return cwd[i+1:]
 	}
-	if field.Dim {
-		text.TextColor(ink.Alpha(.7))
-	}
-	if field.Kind == "terminal_title" || field.Kind == "terminal_title_stripped" {
-		// The title is what the program in the pane said; the whole of it is
-		// worth keeping, and a cut row title cannot say what it was.
-		text.Tooltip(field.Text)
-	}
+	return cwd
 }
 
-// herdrMarks are the row's own facts, drawn after the configured fields.
-func (a *App) herdrMarks(c *ui.Context, s core.Session, row view.Row) {
+// herdrMarks are the row's own facts, drawn after the metadata fields. The
+// terminal/agent distinction is already the leading mark of the line.
+func (a *App) herdrMarks(s core.Session, row view.Row) {
 	mark := func(name, label string) {
-		ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3).Shrink(0).
+		ui.Icon(icon(name)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true)).
 			Label(label).Tooltip(label)
 	}
 	if row.Draft {
@@ -125,68 +136,11 @@ func (a *App) herdrMarks(c *ui.Context, s core.Session, row view.Row) {
 	if row.Pinned {
 		mark("lock", S("sidebar.pinned"))
 	}
-	if !s.Writable {
+	if s.Agent != "" && !s.Writable && !s.ReadOnly {
 		mark("lock", S("settings.readonly"))
 	}
 	if row.Unread > 0 {
-		ui.Text(c, fmt.Sprint(row.Unread)).FontSize(FontLabel).FixedLineHeight(14).Bold().
-			TextColor(a.pal.Bg).Background(a.pal.Text).Padding(0, Space4).Radius(RadiusPill).
+		ui.Text(fmt.Sprint(row.Unread)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.FontWeight(style.Bold), style.TextColor(a.pal.Bg), style.Background(a.pal.Text), style.Padding(0, Space4), style.Radius(RadiusPill)).
 			Tooltip(S("sidebar.unread"))
 	}
-}
-
-// stateInk is the colour of a state: the same three colours the rest of the window
-// uses for the same three states, so a mark means one thing everywhere.
-func (a *App) stateInk(state string) ui.Color {
-	switch state {
-	case "working":
-		return a.pal.Working
-	case "blocked":
-		return a.pal.Blocked
-	case "idle", "done":
-		return a.pal.Done
-	}
-	return a.pal.Text3
-}
-
-// parseHexColor reads the `#rgb` or `#rrggbb` a herdr config writes for a token.
-func parseHexColor(value string) (ui.Color, bool) {
-	if len(value) != 4 && len(value) != 7 {
-		return ui.Transparent, false
-	}
-	if value[0] != '#' {
-		return ui.Transparent, false
-	}
-	digit := func(b byte) (uint8, bool) {
-		switch {
-		case b >= '0' && b <= '9':
-			return b - '0', true
-		case b >= 'a' && b <= 'f':
-			return b - 'a' + 10, true
-		case b >= 'A' && b <= 'F':
-			return b - 'A' + 10, true
-		}
-		return 0, false
-	}
-	if len(value) == 4 {
-		var rgb [3]uint8
-		for i := 0; i < 3; i++ {
-			d, ok := digit(value[i+1])
-			if !ok {
-				return ui.Transparent, false
-			}
-			rgb[i] = d * 17
-		}
-		return ui.RGBA(rgb[0], rgb[1], rgb[2], 1), true
-	}
-	var rgb [3]uint8
-	for i := 0; i < 3; i++ {
-		hi, ok1 := digit(value[1+i*2])
-		lo, ok2 := digit(value[2+i*2])
-		if !ok1 || !ok2 {
-			return ui.Transparent, false
-		}
-		rgb[i] = hi*16 + lo
-	}
-	return ui.RGBA(rgb[0], rgb[1], rgb[2], 1), true
 }

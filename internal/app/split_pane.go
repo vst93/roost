@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
@@ -76,18 +75,18 @@ func (a *App) splitPane(from core.Session, direction adapter.SplitDirection) {
 //
 // They are drawn only when the runtime can do it, and only for a pane that is really
 // there: a split of a pane the runtime no longer lists is a request it would refuse.
-func (a *App) splitButtons(c *ui.Context, s core.Session) {
+func (a *App) splitButtons(s core.Session) {
 	if a.splitter(s.Source) == nil || s.ID == "" {
 		return
 	}
-	right := bareIconSquare(c, "split-right", S("pane.splitRight"), a.actionSize()).
+	right := bareIconSquare("split-right", S("pane.splitRight"), a.actionSize()).
 		Disabled(a.splittingPane).Tooltip(S("pane.splitRightHint"))
-	if right.Clicked() {
+	right.OnClick(func() {
 		a.splitPane(s, adapter.SplitRight)
-	}
-	down := bareIconSquare(c, "split-down", S("pane.splitDown"), a.actionSize()).
+	})
+	down := bareIconSquare("split-down", S("pane.splitDown"), a.actionSize()).
 		Disabled(a.splittingPane).Tooltip(S("pane.splitDownHint"))
-	if down.Clicked() {
+	down.OnClick(func() {
 		a.splitPane(s, adapter.SplitDown)
-	}
+	})
 }

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
@@ -33,6 +34,19 @@ type terminalScreen struct {
 	// mouseTracking is whether the local emulator has been told to encode
 	// pointer input as reports (see setMouseTracking).
 	mouseTracking bool
+	// grid is the terminal's display as last made: the keyboard button
+	// hands it the focus without the pane being made again.
+	grid ui.Element
+	// osc strips OSC 52 clipboard writes from live frames and yields their
+	// text, so a program's copy reaches roost's clipboard on the main thread.
+	osc osc52Scanner
+	// onCopy receives text a program wrote through OSC 52, on the goroutine
+	// that feeds the frame. The app marshals it to the main thread.
+	onCopy func(string)
+	// lastSnapCopy is the last clipboard text taken out of a snapshot feed.
+	// A snapshot re-feeds the whole screen whenever any cell changes, so the
+	// same OSC 52 would otherwise be copied again on every refresh.
+	lastSnapCopy  string
 	live          atomic.Bool
 	typing        atomic.Bool
 	resizeRetryAt time.Time
@@ -333,7 +347,7 @@ func terminalPaletteForInput(p Palette, typing bool) *terminal.Theme {
 	theme.Background, theme.Foreground = p.Panel, p.Text
 	theme.Cursor, theme.CursorText = p.Accent, p.Bg
 	if typing {
-		theme.Cursor, theme.CursorText = ui.Hex("#000000"), ui.Hex("#ffffff")
+		theme.Cursor, theme.CursorText = mygostyle.Hex("#000000"), mygostyle.Hex("#ffffff")
 	}
 	theme.Selection, theme.SelectionText = p.Selected, p.Text
 	return theme
@@ -467,11 +481,27 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		// only history that exists. A local scrollback here would be a second
 		// one, scrolled by a bar nothing else knows about.
 		Scrollback: -1,
-		OnDrop:     func([]string) bool { return true },
+		// MyGo calls this only for scrollback. Programs taking the mouse
+		// already receive wheel reports through the raw input path.
+		OnScroll: func(rows int) bool {
+			if !pointerInput || conn.paused.Load() || ctx.Err() != nil || a.term != t || a.navigationBlocked() {
+				return false
+			}
+			kind := adapter.PointerScrollDown
+			if rows < 0 {
+				kind, rows = adapter.PointerScrollUp, -rows
+			}
+			conn.enqueuePointer(adapter.PointerEvent{Kind: kind, Lines: rows})
+			return true
+		},
+		OnDrop: func([]string) bool { return true },
 		// A copy that says nothing leaves a person unsure it happened, and in
 		// the terminal the clipboard is written by a drag that looks like a
 		// selection and nothing else. Every copy says so, the selection one
 		// included: that is the one with no other feedback at all.
+		// A copy the emulator made itself (the user's selection, the Copy
+		// keys, the context menu) is already on the clipboard through the
+		// window's clipboard; only the toast is left here.
 		OnCopy: func(text string, _ terminal.CopySource) { a.noteTerminalCopy(text) },
 		OnPaste: func(d transfer.Data) bool {
 			text, err := d.Read(transfer.Text)
@@ -524,6 +554,18 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		}
 	}
 	screen := &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect}
+	screen.onCopy = func(text string) {
+		a.update(func() {
+			if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
+				return
+			}
+			if err := a.copyTerminalText(text); err != nil {
+				t.copyErr = err
+				return
+			}
+			t.copyErr = nil
+		})
+	}
 	conn.resizeResult = func(err error) {
 		a.update(func() {
 			if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
@@ -560,7 +602,10 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 
 	if liveControl {
 		cl.SetTerminalOutput(pane, func(frame []byte) {
-			vt.Feed(frame)
+			// The live frame is the pane's rendered rows. OSC 52 writes are
+			// handled by the clipboard sink below; feed strips any that arrive
+			// in this text so the emulator never has to reject them.
+			screen.feed(frame)
 			screen.live.Store(true)
 			if screen.typing.Load() {
 				a.update(func() {
@@ -578,7 +623,6 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 				screen.live.Store(false)
 				t.resizeErr = err
 				screen.resizeRetryAt = time.Now().Add(time.Second)
-				t.nextRead = time.Time{}
 				a.readTerminal()
 			})
 		})
@@ -597,6 +641,11 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	// the reports on there would stop the click from selecting and send it
 	// nowhere: a selection lost silently is worse than a click the program never
 	// sees, and the runtime is the one that knows the difference.
+	// Programs copy through OSC 52. Herdr forwards those writes as its own
+	// control-stream message, and the runtime's JSON-RPC screen read can carry
+	// the same sequence in its ANSI text; both paths end in screen.feed, which
+	// strips the escape and writes the clipboard on the main thread.
+	cl.SetTerminalClipboard(pane, screen.receiveClipboard)
 	if pointerInput {
 		cl.SetTerminalMouse(pane, func(tracking bool) {
 			a.update(func() {
@@ -629,21 +678,51 @@ func (s *terminalScreen) finishInput() {
 
 func (s *terminalScreen) Close() { _ = s.view.Close() }
 
-// noteTerminalCopy says a copy happened.
-//
-// A terminal's clipboard is written by a drag that looks like nothing but a
-// selection, and by a click on a context menu that closes behind it. Without a
-// word, a person has no way to tell a copy from a selection they abandoned — so
-// every copy says so, whichever of the three caused it.
-//
-// An empty copy is silent. Some programs write the clipboard with an empty
-// string to clear it (OSC 52), and a toast for that would report a copy nobody
-// made.
-func (a *App) noteTerminalCopy(text string) {
-	if strings.TrimSpace(text) == "" {
+// receiveClipboard takes one OSC 52 clipboard write from the runtime, on the
+// goroutine that delivered the frame. It marshals the write to the main thread
+// where the clipboard and the toast belong.
+func (s *terminalScreen) receiveClipboard(data string) {
+	text, ok := decodeTerminalClipboard(data)
+	if !ok || s.onCopy == nil {
 		return
 	}
-	a.toast(S("toast.copied"))
+	s.onCopy(text)
+}
+
+// feed gives the emulator a frame after removing OSC 52 clipboard writes.
+// The text of each write goes to onCopy; anything that is not an OSC 52 write
+// is passed through untouched, so titles, hyperlinks and other controls keep
+// reaching the emulator exactly as the runtime painted them.
+func (s *terminalScreen) feed(frame []byte) {
+	clean, copies := s.osc.Feed(frame)
+	if len(clean) > 0 {
+		s.view.Feed(clean)
+	}
+	if s.onCopy != nil {
+		for _, text := range copies {
+			s.onCopy(text)
+		}
+	}
+}
+
+// feedSnapshot feeds a re-rendered snapshot. The whole screen is replayed
+// whenever it changes, so a program's OSC 52 write would be seen again on
+// every later refresh; identical consecutive snapshot copies are dropped.
+func (s *terminalScreen) feedSnapshot(frame []byte) {
+	clean, copies := s.osc.Feed(frame)
+	if len(clean) > 0 {
+		s.view.Feed(clean)
+	}
+	if s.onCopy == nil {
+		return
+	}
+	for _, text := range copies {
+		if text == s.lastSnapCopy {
+			continue
+		}
+		s.lastSnapCopy = text
+		s.onCopy(text)
+	}
 }
 
 func (s *terminalScreen) paddingMatches(x, y float32) bool {
@@ -652,15 +731,10 @@ func (s *terminalScreen) paddingMatches(x, y float32) bool {
 
 func (s *terminalScreen) resumeKeyboard() { s.conn.paused.Store(false) }
 
-func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
-	if !s.resizeRetryAt.IsZero() && !c.WindowHidden() {
-		if remaining := s.resizeRetryAt.Sub(c.Now()); remaining > 0 {
-			c.After(remaining)
-		} else {
-			s.resizeRetryAt = time.Time{}
-			go s.conn.retryResize()
-		}
-	}
+// applyLook gives the screen the palette, font, cursor and copy-on-select
+// chosen elsewhere, without making it again: what the terminal holds and
+// the focus it has stay as they are.
+func (s *terminalScreen) applyLook(pal Palette, cursorStyle string, fontSize float32, copyOnSelect bool) {
 	if s.pal != pal {
 		s.pal = pal
 		s.view.SetTheme(terminalPaletteForInput(pal, s.typing.Load()), nil)
@@ -670,14 +744,6 @@ func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorSty
 		s.fontSize = fontSize
 		s.view.SetFont(terminal.Font{Size: fontSize})
 	}
-	copyMode := terminal.CopyOnSelectNone
-	if copyOnSelect {
-		copyMode = terminal.CopyOnSelectClipboard
-	}
-	if s.copyOnSelect != copyOnSelect {
-		s.copyOnSelect = copyOnSelect
-		s.view.SetCopyOnSelect(copyMode)
-	}
 	if s.cursorStyle != cursorStyle {
 		s.cursorStyle = cursorStyle
 		if !s.typing.Load() {
@@ -685,33 +751,85 @@ func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorSty
 			s.view.Feed([]byte(seq))
 		}
 	}
+	if s.copyOnSelect != copyOnSelect {
+		s.copyOnSelect = copyOnSelect
+		mode := terminal.CopyOnSelectNone
+		if copyOnSelect {
+			mode = terminal.CopyOnSelectClipboard
+		}
+		s.view.SetCopyOnSelect(mode)
+	}
+}
+
+// noteSize takes the grid's size as the pane painted it, and the screen
+// it shows: a resize reaches the terminal here, as it paints.
+func (s *terminalScreen) noteSize(t *termPane) {
 	cols, rows := s.view.Size()
 	if t.screen != s.last || cols != s.cols || rows != s.rows {
 		patchColumns := 0
 		if cols == s.cols && rows == s.rows {
 			patchColumns = cols
 		}
-		// A live ANSI stream owns the emulator state. The initial snapshot is
-		// still useful before the first frame arrives, but later polling must
-		// never replay text over a full-screen TUI's cursor and alternate screen.
 		if !s.live.Load() {
-			s.view.Feed(snapshotVT(s.last, t.screen, patchColumns))
+			s.feedSnapshot(snapshotVT(s.last, t.screen, patchColumns))
 			if s.typing.Load() && t.screen != s.last {
 				s.finishInput()
 			}
 		}
 		s.last, s.cols, s.rows = t.screen, cols, rows
 	}
-	grid := terminal.View(c.Key("terminal-grid"), s.view).Grow(1).FillWidth().MinHeight(0).
+}
+
+func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
+	c := ui.Current()
+	if !s.resizeRetryAt.IsZero() && !c.WindowHidden().Peek() {
+		if remaining := s.resizeRetryAt.Sub(c.Now()); remaining > 0 {
+			c.After(remaining, func() {
+				s.resizeRetryAt = time.Time{}
+				go s.conn.retryResize()
+			})
+		} else {
+			s.resizeRetryAt = time.Time{}
+			go s.conn.retryResize()
+		}
+	}
+	s.applyLook(pal, cursorStyle, fontSize, copyOnSelect)
+	s.noteSize(t)
+	grid := terminal.View(s.view).Key("terminal-grid").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).
 		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true)
 	if t.focusGrid {
 		grid.Focus()
 		t.focusGrid = false
 	}
+
+	s.grid = grid
+	// The cursor is the terminal's own, and it follows the focus as it
+	// changes: the pane is not made again for a press on its keyboard button.
+	grid.OnFocus(func(on bool) {
+		// The pane is not made again for a press on its keyboard button:
+		// what that press decided is kept here as it happens, the bytes it
+		// takes too.
+		t.nativeFocused = on && ready
+		s.conn.ready.Store(on && ready)
+		if s.live.Load() {
+			return
+		}
+		if on == s.cursor && s.initialized {
+			return
+		}
+		if on {
+			s.view.Feed([]byte("\x1b[?25h"))
+		} else {
+			s.view.Feed([]byte("\x1b[?25l"))
+		}
+		s.cursor, s.initialized = on, true
+	})
 	// Clicking inside the terminal grid gives it keyboard focus naturally.
-	if grid.Clicked() && !grid.Focused() {
-		grid.Focus()
-	}
+	grid.OnClick(func() {
+		if !grid.Focused() {
+			grid.Focus()
+		}
+	})
 	focused := grid.Focused()
 	if !s.live.Load() {
 		if cursor := ready && focused; cursor != s.cursor || !s.initialized {

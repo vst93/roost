@@ -93,14 +93,16 @@ const (
 	// KindClaude is a read-only view of Claude Code transcripts.
 	KindClaude SourceKind = "claude"
 	KindPi     SourceKind = "pi"
-	KindACP    SourceKind = "acp"
+	// KindDSH is a read-only view of DeepSeek Harness (dsh) session logs.
+	KindDSH SourceKind = "dsh"
+	KindACP SourceKind = "acp"
 )
 
 // ReadOnly reports whether a kind can only be read. A read-only source never
 // shows a composer, a Stop button or a New session entry: the UI is shaped by
 // what the connection can actually do, not by what roost wishes it could.
 func (k SourceKind) ReadOnly() bool {
-	return k == KindCodex || k == KindClaude || k == KindPi
+	return k == KindCodex || k == KindClaude || k == KindPi || k == KindDSH
 }
 
 // Cap is a set of things a connection can do. The zero value can do nothing.
@@ -122,6 +124,12 @@ const (
 	CapTerminal
 	CapKeys
 	CapExpand
+	// CapAttachments means the connection can take files and images with a
+	// prompt. CapCommands and CapModelSwitch mark a runtime with a machine
+	// readable slash catalog and a live model switch.
+	CapAttachments
+	CapCommands
+	CapModelSwitch
 )
 
 // Has reports whether every bit of want is present.
@@ -141,6 +149,7 @@ func (c Cap) Names() []string {
 		{CapApprove, "approve"}, {CapClarify, "clarify"},
 		{CapSearch, "search"}, {CapNew, "new"}, {CapResume, "resume"},
 		{CapTerminal, "terminal"}, {CapKeys, "keys"}, {CapExpand, "expand"},
+		{CapAttachments, "attachments"}, {CapCommands, "commands"}, {CapModelSwitch, "modelSwitch"},
 	}
 	out := make([]string, 0, len(all))
 	for _, a := range all {
@@ -168,6 +177,9 @@ type Source struct {
 	ViaHub string `json:"viaHub,omitempty"`
 	// Transport selects remote transport: "", "direct", "ssh", "relay-http", "relay-sock".
 	Transport string `json:"transport,omitempty"`
+	// RelayTarget names the target source on a Roost Relay server. Empty uses
+	// the legacy single-target name of the source kind.
+	RelayTarget string `json:"relayTarget,omitempty"`
 	// SSHHost / SSHUser / SSHPort / SSHRemoteAddr configure an SSH tunnel for remote sources.
 	SSHHost       string `json:"sshHost,omitempty"`
 	SSHUser       string `json:"sshUser,omitempty"`
@@ -202,8 +214,11 @@ type Session struct {
 	ThinkingRaw string `json:"thinkingRaw,omitempty"`
 	// ContextUsage is the runtime’s latest reported context occupancy.
 	ContextUsage *ContextUsage `json:"contextUsage,omitempty"`
-	// Commands are the slash commands advertised by an ACP session.
+	// Commands are the slash command names advertised by the runtime.
 	Commands []string `json:"commands,omitempty"`
+	// CommandDetails carries the descriptions and argument hints a runtime
+	// advertises. Commands stays for older clients and for the simple name list.
+	CommandDetails []Command `json:"commandDetails,omitempty"`
 	// Runtime distinguishes the two herdr runtimes ("tui" / "core"), empty for
 	// a family that has only one.
 	Runtime string `json:"runtime,omitempty"`
@@ -383,6 +398,93 @@ type Event struct {
 	// voice in the same conversation — a group chat, where several agent
 	// profiles answer in one log. Empty for the ordinary case of one agent.
 	Speaker string `json:"speaker,omitempty"`
+	// Attachments are the files and images sent with or shown on this event.
+	Attachments []Attachment `json:"attachments,omitempty"`
+}
+
+// AttachmentKind is what an attachment is, as the composer and transcript draw it.
+type AttachmentKind string
+
+const (
+	AttachmentImage AttachmentKind = "image"
+	AttachmentFile  AttachmentKind = "file"
+)
+
+// Attachment is one file or image sent with a prompt. Path is a local file
+// when one exists; URL is a data: or remote URL when a runtime stores the
+// bytes that way; Data carries bytes that have not been written to disk yet
+// and is never serialized into a transcript. ID is stable for a row's identity.
+type Attachment struct {
+	ID     string         `json:"id,omitempty"`
+	Kind   AttachmentKind `json:"kind"`
+	Name   string         `json:"name"`
+	MIME   string         `json:"mime,omitempty"`
+	Size   int64          `json:"size,omitempty"`
+	Path   string         `json:"path,omitempty"`
+	URL    string         `json:"url,omitempty"`
+	Width  int            `json:"width,omitempty"`
+	Height int            `json:"height,omitempty"`
+	Data   []byte         `json:"-"`
+}
+
+// IsImage reports whether the attachment is shown as a picture.
+func (a Attachment) IsImage() bool {
+	return a.Kind == AttachmentImage || strings.HasPrefix(strings.ToLower(a.MIME), "image/")
+}
+
+// Key identifies an attachment across a row rebuild and for image decoding.
+func (a Attachment) Key() string {
+	if a.ID != "" {
+		return a.ID
+	}
+	if a.Path != "" {
+		return "path:" + a.Path
+	}
+	if a.URL != "" {
+		return "url:" + a.URL
+	}
+	return a.Name + ":" + fmtInt(a.Size)
+}
+
+func fmtInt(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var b [24]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		b[i] = '-'
+	}
+	return string(b[i:])
+}
+
+// Command is one slash command a runtime or agent advertises. Name has no
+// leading slash. Aliases are other names a person may type for it.
+type Command struct {
+	Name         string   `json:"name"`
+	Description  string   `json:"description,omitempty"`
+	ArgumentHint string   `json:"argumentHint,omitempty"`
+	Kind         string   `json:"kind,omitempty"`
+	Aliases      []string `json:"aliases,omitempty"`
+}
+
+// ModelOption is one model a runtime offers for a session.
+type ModelOption struct {
+	ID          string `json:"id"`
+	Name        string `json:"name,omitempty"`
+	Provider    string `json:"provider,omitempty"`
+	Description string `json:"description,omitempty"`
+	Current     bool   `json:"current,omitempty"`
 }
 
 // ContextUsage counts tokens in the model's context window at a reported instant.
@@ -519,6 +621,10 @@ type Notice struct {
 type SendRequest struct {
 	Session string
 	Text    string
+	// Attachments are files and images to send with the prompt. Adapters that
+	// cannot carry them either refuse with Unsupported or degrade to file
+	// references in the text, depending on their runtime.
+	Attachments []Attachment
 }
 
 // SearchHit is one match in a transcript.

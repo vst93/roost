@@ -143,6 +143,8 @@ func resumeArgs(s adapter.SavedSession) ([]string, bool) {
 		return []string{"resume", s.ID}, true
 	case core.KindClaude:
 		return []string{"--resume", s.ID}, true
+	case core.KindDSH:
+		return []string{"--backend=dsh", "--resume", s.ID}, true
 	}
 	return nil, false
 }

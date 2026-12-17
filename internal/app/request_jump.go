@@ -2,19 +2,23 @@ package app
 
 import (
 	"fmt"
-	"sort"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
+	"sort"
 )
 
-// The menu owns its received-request snapshots until it closes. Live updates
-// cannot silently repurpose a highlighted row; reopening is a new review.
 type requestJumpMenu struct {
 	open  bool
-	items []*requestSnapshot
+	items []* // The menu owns its received-request snapshots until it closes. Live updates
+	// cannot silently repurpose a highlighted row; reopening is a new review.
+	// existing one-frame intent; never focus an answer
+	// Rows keep their frozen order for this menu opening. Do not change
+	// a MenuBase item's key after construction: its internal click/close
+	// bookkeeping already used the original identity.
+	requestSnapshot
 }
 
 func requestJumpItems(asks []core.Ask) []*requestSnapshot {
@@ -31,76 +35,79 @@ func requestJumpItems(asks []core.Ask) []*requestSnapshot {
 	})
 	return items
 }
-
 func (a *App) jumpToRequest(cl *client.Client, d *requestSnapshot) {
-	if cl != a.client || d == nil || a.navigationBlocked() || a.termOpen ||
-		!a.hasSel || a.selected != requestSession(d.ask) || !a.currentRequest(d) {
+	if cl != a.client || d == nil || a.navigationBlocked() || a.termOpen.Get() || !a.hasSel.Get() || a.selected.Get() != requestSession(d.ask) || !a.currentRequest(d) {
 		return
 	}
 	ask := copyRequest(d.ask)
-	a.requestReveal = &ask // existing one-frame intent; never focus an answer
+	a.requestReveal = &ask
 	a.refresh()
 }
-
-func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
+func (a *App) requestJumpView(asks []core.Ask) {
+	c := ui.Current()
 	if len(asks) < 2 {
 		return
 	}
 	cl := a.client
-	row := ui.Row(c.Key(struct {
+	row := ui.Row().Key(struct {
 		Name   string
 		Target core.SessionKey
 		Client *client.Client
-	}{"request-jump", a.selected, cl}))
-	state := ui.Local(row, "menu", func() requestJumpMenu { return requestJumpMenu{} })
-	blocked := a.navigationBlocked() || a.termOpen || !a.hasSel
-	if blocked {
-		state.open, state.items = false, nil
-	}
+	}{"request-jump", a.selected.Peek(), cl})
+	open := ui.NewSignal(false)
+	items := ui.NewSignalFunc([]*requestSnapshot(nil), nil)
+	blocked := a.navigationBlocked() || a.termOpen.Peek() || !a.hasSel.Peek()
 	row.Children(func() {
-		menu := ui.MenuBase(c, &state.open)
-		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Padding(Space4, Space8).Radius(RadiusPill).
-			Background(a.pal.Panel).Children(func() {
-			ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprintf(S("requests.jumpCount"), len(asks))).FontSize(11).TextColor(a.pal.Text2)
-				ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text2)
+		menu := ui.MenuBase(open)
+		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Style(s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.Panel)).Children(func() {
+			ui.Row().Style(s.Gap(Space4), s.Align(s.Center)).Children(func() {
+				ui.Textf(S("requests.jumpCount"), len(asks)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				ui.Icon(icon("chevron-down")).Style(s.Width(10), s.Height(10), s.TextColor(a.pal.Text2))
 			})
 		})
-		if !menu.Open() {
-			state.items = nil
-		} else if state.items == nil {
-			state.items = requestJumpItems(asks)
-		}
-		menu.Popup(func(panel ui.Element) {
-			w, h := c.Size()
-			a.popoverSurface(panel.Width(min(float32(400), w-36)).MaxHeight(min(float32(360), h*.55)).
-				Padding(Space4).Gap(Space4).Radius(RadiusControl).Clip())
-			ui.Text(c, S("requests.jumpHint")).FontSize(11).TextColor(a.pal.Text3).Wrap().Padding(Space4, Space8)
-			for _, d := range state.items {
-				current := a.currentRequest(d)
-				ask := d.ask
-				label := fmt.Sprintf(S("requests.jumpTo"), localSessionLabel(requestSession(ask)), ask.ID) + " · " + oneLine(view.AskTitle(ask), 160)
-				if !current {
-					label += " · " + S("requests.jumpChanged")
-				}
-				// Rows keep their frozen order for this menu opening. Do not change
-				// a MenuBase item's key after construction: its internal click/close
-				// bookkeeping already used the original identity.
-				item := menu.Item().Label(label).Disabled(!current).Padding(Space8, Space12).Radius(RadiusControl).MinHeight(a.tapMin())
-				a.popoverItem(item, item.Highlighted(), false)
-				item.Children(func() {
-					ui.Column(c).Gap(Space4).FillWidth().Children(func() {
-						ui.Text(c, S(requestKind(ask))+" · "+ask.ID).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
-						ui.Text(c, oneLine(view.AskTitle(ask), 160)).FontSize(12).TextColor(a.pal.Text).MaxLines(2)
-						if !current {
-							ui.Text(c, S("requests.jumpChanged")).FontSize(11).TextColor(a.pal.Blocked).Wrap()
-						}
-					})
-				})
-				if item.Clicked() {
-					a.jumpToRequest(cl, d)
-				}
+		ui.Watch(func() bool {
+			return open.Get()
+		}, func(v, _ bool) {
+			if v {
+				items.Set(requestJumpItems(asks))
+			} else {
+				items.Set(nil)
 			}
+		})
+		menu.Popup(func(panel ui.Element) {
+			w, h := windowSize(c)
+			panel.Style(s.Width(min(float32(400), w-36)), s.MaxHeight(min(float32(360), h*.55)), s.Padding(Space4), s.Gap(Space4), s.Radius(RadiusControl), s.Overflow(s.Clip))
+			a.popoverSurface(panel)
+			ui.Text(S("requests.jumpHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(Space4, Space8))
+			// The rows keep the snapshot taken when the menu opened; what
+			// moves as the requests change is whether each of them is still
+			// the one the client holds, so they are made again with the
+			// revision that carries a change.
+			ui.Dynamic(func() {
+				a.rev.Get()
+				for _, d := range items.Peek() {
+					current := a.currentRequest(d)
+					ask := d.ask
+					label := fmt.Sprintf(S("requests.jumpTo"), localSessionLabel(requestSession(ask)), ask.ID) + " · " + oneLine(view.AskTitle(ask), 160)
+					if !current {
+						label += " · " + S("requests.jumpChanged")
+					}
+					item := menu.Item().Label(label).Disabled(!current).Style(s.Padding(Space8, Space12), s.Radius(RadiusControl), s.MinHeight(a.tapMin()))
+					a.popoverItem(item, false, false)
+					item.Children(func() {
+						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+							ui.Text(S(requestKind(ask))+" · "+ask.ID).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1))
+							ui.Text(oneLine(view.AskTitle(ask), 160)).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
+							if !current {
+								ui.Text(S("requests.jumpChanged")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
+							}
+						})
+					})
+					item.OnClick(func() {
+						a.jumpToRequest(cl, d)
+					})
+				}
+			})
 		})
 	})
 }

@@ -19,7 +19,7 @@ export GOPROXY=https://goproxy.cn,direct
 export GOTOOLCHAIN=auto
 export GOSUMDB=sum.golang.google.cn
 
-go build -o roost ./cmd/roost && ./roost
+go build -tags mygo_nowebview -o roost ./cmd/roost && ./roost
 ```
 
 第一次会下载 Go 1.27.3 工具链和 mygo，之后离线可用。
@@ -35,7 +35,7 @@ go tool mygo build      # 出安装包
 github.com/egoist/mygo/cmd/mygo@v0.10.0`），所以不需要先装什么。
 
 ```sh
-go build ./...          # 编译
+go build -tags mygo_nowebview ./...   # 编译（不链接 WebView）
 go vet ./...            # 静态检查
 go test ./...           # 全部测试（无窗口、无网络）
 ```
@@ -67,6 +67,70 @@ go build -o /tmp/mygo-automation github.com/egoist/mygo/plugins/automation/cmd/m
 xvfb-run -a -s "-screen 0 1440x900x24" ./roost-e2e
 ```
 
+## 纯服务端（roostd）
+
+`cmd/roostd` 是独立的无界面中继（Relay）服务器：不导入 mygo / UI、不依赖 cgo、不需要图形环境或 WebView，
+只暴露经过 Bearer Token 认证的 HTTP(S) 与 Unix socket 端点，代理本机的 Hermes、herdr TUI、herdr-core
+给远程桌面端。桌面应用自带的「Roost Relay」与它是同一份 `internal/relay` 实现；区别只是目标来源：
+应用内只共享本机已启用的来源，`roostd` 由命令行参数显式配置目标。
+
+直接构建：
+
+```sh
+CGO_ENABLED=0 GOFLAGS=-mod=mod go build -trimpath \
+  -ldflags "-s -w -X main.version=$(python3 -c 'import json;print(json.load(open("mygo.json"))["version"])')" \
+  -o roostd ./cmd/roostd
+```
+
+这是一个纯静态 Go 程序，可以拷贝到没有 Go、没有 X11/Wayland、没有 GTK 的服务器上运行：
+
+```sh
+# 先看版本
+./roostd version
+
+# 生成随机 token 并启动（token 只打印一次，放进客户端设置里）
+./roostd serve -gen-token -listen 127.0.0.1:9443 \
+  -hermes http://127.0.0.1:9119 -hermes-token "$HERMES_TOKEN" \
+  -herdr-tui "$HOME/.config/herdr/herdr.sock" \
+  -herdr-core "$HOME/.config/herdr-core/herdr-core.sock"
+```
+
+端口与认证：
+
+| 参数 | 说明 |
+|---|---|
+| `-listen` | HTTP(S) 监听地址，默认 `127.0.0.1:9443`；传空串可只开 Unix socket |
+| `-socket` | 可选的 Unix domain socket 路径（本地 IPC；权限 0600） |
+| `-token` / `ROOST_RELAY_TOKEN` | 客户端访问中继用的 Bearer Token；没有 token 拒绝启动 |
+| `-gen-token` | 自动生成 256-bit 随机 token 并输出 `ROOST_RELAY_TOKEN=...` |
+| `-hermes` / `-hermes-token` | 转发的 Hermes 地址与后端认证 token（也可用 `ROOST_HERMES_TOKEN`）；中继转发前会剥掉客户端的 relay token，再用这里的 token 访问 Hermes |
+| `-herdr-tui` / `-herdr-tui-client` | herdr TUI API socket 与可选的终端控制 client socket（默认按 API socket 推导） |
+| `-herdr-core` / `-herdr-core-client` | herdr-core 对应配置 |
+| `-tls-cert` / `-tls-key` | 直接启用 HTTPS（TLS 1.2+）；两者必须同时给。也可放在反向代理后面终止 TLS；非回环地址明文 HTTP 会打印警告 |
+| `-allow-origin` | 允许的浏览器来源（`scheme://host[:port]`，可重复；或用 `*`）。浏览器跨源访问需要它，同时也控制 WebSocket 的 Origin 校验 |
+
+远端客户端经中继访问 Hermes 时，中继用来源自己的 bearer token 或 `-hermes-token` 连接后端；Hermes 的账号密码登录流不经过中继代理（直接连接或 SSH 隧道仍可使用账号登录）。
+
+命令行也接受 `roostd serve ...`（`serve` 可省略）与 `roostd version` / `roostd -version`。`roostd` 不会自启或安装
+systemd/launchd 服务：按 D0 原则由你自己启动（需要常驻就交给你的进程管理器）。认证走 `Authorization: Bearer`；
+浏览器的 WebSocket 不能带请求头，因此先通过带认证的 `POST /v1/ticket` 换取一次性短时票据，再以
+`/v1/stream?ticket=...` 升级。中继只连接配置过的 target，不会接受客户端传入任意 socket 路径。
+
+打包（默认七个平台：Linux amd64/arm64、macOS amd64/arm64、Windows amd64/arm64 与 Android arm64）：
+
+```sh
+./scripts/package-server.sh
+# 产物在 dist/roostd/：
+#   <os>-<arch>/roostd[.exe] + LICENSE
+#   roostd-<version>-<os>-<arch>.tar.gz（Windows 为 .zip）
+#   SHA256SUMS
+./scripts/package-server.sh --out dist/roostd --version 0.3.0 --targets "linux/amd64 linux/arm64"
+```
+
+脚本会先检查 `go list -deps ./cmd/roostd` 不包含 mygo / `internal/app`，再以 `CGO_ENABLED=0` 交叉编译并打归档。
+`android/arm64` 是给 Termux / `adb shell` 等可执行环境使用的命令行中继（**不是 APK**），普通 Android 用户应安装主应用 APK。
+`./scripts/release.sh` 会同时生成 `roostd` 归档并随桌面端一起发布；完整的多平台发版（含 Android 主应用与全部架构）请使用 GitHub Actions。
+
 ## Web 端
 
 同一份界面也能编译成浏览器里跑的 WebAssembly，不需要改代码：
@@ -77,7 +141,8 @@ go tool mygo build -platform web -o dist/web
 ```
 
 `dist/web` 是纯静态站点，丢到任何静态托管即可。开发时用 `go tool mygo dev -web`，
-改代码会自动重编译并刷新页面。
+改代码会自动重编译并刷新页面。它只是同一份原生 UI 的浏览器编译产物，桌面应用和
+桌面终端页面都不经过 WebView；桌面构建和交叉编译统一使用 `-tags mygo_nowebview`。
 
 Web 端与桌面端的差别，来自浏览器本身，不是 roost 的取舍：
 
@@ -97,7 +162,7 @@ Web 端与桌面端的差别，来自浏览器本身，不是 roost 的取舍：
 
 ```sh
 for t in linux/amd64 linux/arm64 windows/amd64 darwin/arm64 darwin/amd64; do
-  GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/roost || echo "FAIL $t"
+  GOOS=${t%/*} GOARCH=${t#*/} go build -tags mygo_nowebview -o /dev/null ./cmd/roost || echo "FAIL $t"
 done
 ```
 
@@ -113,6 +178,46 @@ go tool mygo build -platform darwin/universal,windows/amd64,linux/amd64
 ```
 
 需要 `mygo.json`（应用名、标识符、版本、图标）。见 `mygo.json` 与 mygo 的 `docs/distribution.md`。
+
+## GitHub Actions 发版（完整多平台）
+
+仓库的 `.github/workflows/release.yml` 是完整发版入口，同时构建**主应用 `roost`**（macOS 通用、Windows amd64/arm64、Linux amd64/arm64、Android APK/AAB）和**服务端 `roostd`**（Linux/macOS/Windows amd64/arm64 与 Android arm64 CLI）。
+
+触发方式：
+
+```sh
+# 1. 先把 mygo.json 的 version 改成新版本（例如 0.3.1）并提交
+git tag v0.3.1
+git push origin v0.3.1
+# 2. 或者手动触发：Actions → Release → Run workflow，输入已存在的 tag（留空则使用 v<mygo.json version>）
+```
+
+流程会先校验 tag 与 `mygo.json` 的 `version` 一致，并检查必需密钥；然后并行构建各平台，最后在一个发布作业中汇总资产、生成统一的 `SHA256SUMS`、渲染 `.github/release-notes.md` 为 GitHub Release 说明，并创建/发布 release。版本号带 `-`（如 `0.3.1-beta.1`）会发布为 prerelease；已发布的 tag 不会被覆盖，需先提升版本号。任一平台失败时不会发布 release；修正后可在 Actions 中重跑失败作业。
+
+必需的仓库 Secret：
+
+| Secret | 说明 |
+|---|---|
+| `MYGO_UPDATER_PRIVATE_KEY` | 自动更新签名密钥 `mygo-update.key` 的内容；缺失时 workflow 在构建前失败（否则已安装客户端无法更新） |
+
+可选的代码签名 Secrets（不配置也能出包）：
+
+| Secret | 说明 |
+|---|---|
+| `MACOS_CERTIFICATE` / `MACOS_CERTIFICATE_PASSWORD` | base64 的 `.p12` Developer ID Application 证书与密码；配置后在 macOS 上签名；`MACOS_SIGNING_IDENTITY` 可选，默认取证书里的 Developer ID Application 身份 |
+| `APPLE_ID` / `APPLE_TEAM_ID` / `APPLE_APP_PASSWORD` | 配置后对 macOS 应用和 dmg 做 notarization 并 staple；未配置则只签名不公证 |
+| `WINDOWS_CERTIFICATE` / `WINDOWS_CERTIFICATE_PASSWORD` | base64 的 `.pfx` 代码签名证书与密码；在 Ubuntu 上用 `osslsigncode` 签名 Windows exe 与安装器 |
+| `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` | Android 上架签名 keystore（base64 编码的 `.jks`/`.keystore`）、密码与 key alias；`ANDROID_KEY_PASSWORD` 未设时默认同 keystore 密码。未配置时用 debug key 签名，仅供侧载，AAB 不能上 Google Play |
+
+构建产物与用途差异统一写在 `.github/release-notes.md`（每次发版会替换版本号、tag、提交和 workflow 链接）；发版前可在本地预览：
+
+```sh
+RELEASE_VERSION=0.3.1 RELEASE_TAG=v0.3.1 RELEASE_COMMIT=deadbeef RELEASE_SHORT_COMMIT=deadbeef \
+RELEASE_RUN_URL=https://github.com/vst93/roost/actions RELEASE_BUILD_TIME=2026-01-01T00:00:00Z \
+  python3 scripts/render-release-notes.py .github/release-notes.md /tmp/release-notes.md
+```
+
+Android 构建由 workflow 安装 Android SDK platform 36、build-tools 36.0.0 与 NDK 28.2（`scripts/setup-android-sdk.sh` 也可在本机复用）；首次会下载 Gradle，workflow 会缓存 `~/.gradle`。Android 主应用使用远程客户端模式，不提供本机 Unix socket、本地历史和桌面辅助终端；`roostd` 的 Android 包是命令行中继，两者用途不同，详见发版说明。
 
 ## 排错
 

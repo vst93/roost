@@ -68,7 +68,7 @@ func TestPiContextNeedsTheCurrentSessionFile(t *testing.T) {
 		"roost_pi_model": "gpt-5.4", "roost_pi_provider": "openai-codex", "roost_pi_effort": "xhigh",
 	}}
 	var s core.Session
-	applyPiContext(&s, pane)
+	applyAgentContext(&s, pane)
 	if s.ContextUsage == nil || *s.ContextUsage != (core.ContextUsage{Used: 42000, Size: 100000}) ||
 		s.Model != "gpt-5.4" || s.Provider != "openai-codex" {
 		t.Fatalf("context = %+v / %s / %s", s.ContextUsage, s.Model, s.Provider)
@@ -82,7 +82,7 @@ func TestPiContextNeedsTheCurrentSessionFile(t *testing.T) {
 	stale := pane
 	stale.AgentSession.Value = filepath.Join(filepath.Dir(path), "other.jsonl")
 	var old core.Session
-	applyPiContext(&old, stale)
+	applyAgentContext(&old, stale)
 	if old.ContextUsage != nil || old.Model != "" {
 		t.Fatalf("a stale report described another session: %+v", old)
 	}
@@ -90,13 +90,13 @@ func TestPiContextNeedsTheCurrentSessionFile(t *testing.T) {
 	// extension, and there is no reference to contradict it.
 	untracked := agentEntry{Agent: "pi", Tokens: pane.Tokens}
 	var loose core.Session
-	applyPiContext(&loose, untracked)
+	applyAgentContext(&loose, untracked)
 	if loose.ContextUsage == nil || *loose.ContextUsage != (core.ContextUsage{Used: 42000, Size: 100000}) {
 		t.Fatalf("an untracked pane lost its reading: %+v", loose.ContextUsage)
 	}
 	missing := agentEntry{Agent: "pi", AgentSession: pane.AgentSession}
 	var silent core.Session
-	applyPiContext(&silent, missing)
+	applyAgentContext(&silent, missing)
 	if silent.ContextUsage != nil {
 		t.Fatal("a pane with no report received a context reading")
 	}

@@ -40,7 +40,7 @@ func TestTheTerminalPageOffersCopyOnSelect(t *testing.T) {
 		if !ok {
 			t.Fatalf("%q left the page", label)
 		}
-		tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
 		tt.Frame()
 	}
 	if !sw.Checked {

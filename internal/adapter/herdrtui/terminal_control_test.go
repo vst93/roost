@@ -3,10 +3,12 @@ package herdrtui
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -379,7 +381,7 @@ func TestAPiPaneReadsItsContextFromItsSessionFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := core.Session{}
-	applyPiContext(&session, agentEntry{
+	applyAgentContext(&session, agentEntry{
 		Agent:        "pi",
 		AgentSession: sessionRef{Kind: "path", Value: path},
 	})
@@ -396,8 +398,99 @@ func TestAPiPaneReadsItsContextFromItsSessionFile(t *testing.T) {
 // A pane with no session file named gets nothing, rather than a guess.
 func TestAPiPaneWithoutASessionFileReportsNoContext(t *testing.T) {
 	session := core.Session{}
-	applyPiContext(&session, agentEntry{Agent: "pi"})
+	applyAgentContext(&session, agentEntry{Agent: "pi"})
 	if session.ContextUsage != nil || session.Model != "" {
 		t.Errorf("a pane with no file reported %+v", session)
+	}
+}
+
+// A program's copy arrives as ServerMessage::Clipboard on the control stream:
+// a base64 payload of the bytes the pane wrote through OSC 52. It is a
+// side effect of the pane's PTY, not a rendered row, so it must decode into
+// the clipboard sink without disturbing the frame stream.
+func TestTerminalClipboardMessageIsDecoded(t *testing.T) {
+	// ServerMessage::Clipboard { data: base64("hello world") }, tag 5.
+	payload := append([]byte{5, byte(len("aGVsbG8gd29ybGQ="))}, []byte("aGVsbG8gd29ybGQ=")...)
+	frame, err := decodeTerminalServerFrame(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame.Clipboard != "hello world" {
+		t.Fatalf("clipboard frame = %q, want %q", frame.Clipboard, "hello world")
+	}
+	if frame.HasMouse || frame.Closed || len(frame.Data) != 0 {
+		t.Fatalf("clipboard frame carried other fields: %+v", frame)
+	}
+	// An empty payload is no copy, and invalid base64 is dropped rather than
+	// killing the stream (herdr's own client ignores it too).
+	if frame, err := decodeTerminalServerFrame([]byte{5, 0}); err != nil || frame.Clipboard != "" {
+		t.Fatalf("empty clipboard frame = %+v, %v", frame, err)
+	}
+	if frame, err := decodeTerminalServerFrame([]byte{5, 4, 'n', 'o', '!', '!'}); err != nil || frame.Clipboard != "" {
+		t.Fatalf("invalid clipboard frame = %+v, %v", frame, err)
+	}
+	// A trailing byte means the frame is malformed, not a copy.
+	if _, err := decodeTerminalServerFrame([]byte{5, 1, 'a', 9}); err == nil {
+		t.Fatal("accepted a clipboard frame with trailing bytes")
+	}
+}
+
+// The clipboard sink receives writes that arrived before it was attached, and
+// live writes after, in order.
+func TestTerminalControlDeliversClipboardToLateSink(t *testing.T) {
+	client, server := net.Pipe()
+	c := &terminalControl{conn: client, done: make(chan struct{})}
+	go c.drain()
+	defer server.Close()
+
+	writeClipboardFrame := func(text string) {
+		t.Helper()
+		encoded := base64.StdEncoding.EncodeToString([]byte(text))
+		payload := append([]byte{5}, appendBincodeVarint(nil, uint64(len(encoded)))...)
+		payload = append(payload, encoded...)
+		if err := writeTerminalFrame(server, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeClipboardFrame("first")
+	// Wait for the drain to buffer the write before the sink is attached.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		c.frameMu.Lock()
+		n := len(c.pendingClipboard)
+		c.frameMu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("clipboard write was not buffered before the sink attached")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// The sink runs on the drain goroutine, as the app's own sink does.
+	var mu sync.Mutex
+	var got []string
+	c.setClipboard(func(text string) {
+		mu.Lock()
+		got = append(got, text)
+		mu.Unlock()
+	})
+	writeClipboardFrame("second")
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		n := len(got)
+		snapshot := append([]string(nil), got...)
+		mu.Unlock()
+		if n >= 2 {
+			if snapshot[0] != "first" || snapshot[1] != "second" {
+				t.Fatalf("clipboard order = %v, want [first second]", snapshot)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("clipboard sink got %v, want first then second", snapshot)
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

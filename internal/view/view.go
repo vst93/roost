@@ -268,6 +268,8 @@ func KindLabel(k core.SourceKind) string {
 		return "pi"
 	case core.KindClaude:
 		return "Claude Code (read-only)"
+	case core.KindDSH:
+		return "DSH (read-only)"
 	}
 	return string(k)
 }

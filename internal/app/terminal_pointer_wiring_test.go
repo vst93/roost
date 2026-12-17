@@ -135,6 +135,22 @@ func TestTerminalMouseCaptureMakesClicksReports(t *testing.T) {
 	if screen.mouseTracking {
 		t.Fatal("the emulator still reports the mouse after the program let it go")
 	}
+
+	// At a shell prompt the history lives in herdr, not in the local grid.
+	grid := screen.grid.Bounds()
+	point := ui.Point{X: grid.X + grid.W/2, Y: grid.Y + grid.H/2}
+	for i, dy := range []float32{-60, 60, -60} {
+		tt.Wheel(point, 0, dy, true, 0)
+		waitForEvents(t, f, 4+i)
+		got := f.sentEvents()[3+i]
+		want := adapter.PointerScrollUp
+		if dy > 0 {
+			want = adapter.PointerScrollDown
+		}
+		if got.Kind != want || got.Lines < 1 {
+			t.Fatalf("wheel %g at shell: got %+v", dy, got)
+		}
+	}
 }
 
 // A key and a click travel the same queue. A key must still reach the runtime as

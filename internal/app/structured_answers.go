@@ -4,92 +4,100 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
 
-func (a *App) structuredAnswerFields(c *ui.Context, ask core.Ask, disabled bool) {
+// decodedDefault is a field's default as its text: a JSON string's value, or
+// the raw default for other JSON.
+func decodedDefault(def string) string {
+	var raw any
+	if json.Unmarshal([]byte(def), &raw) != nil {
+		return def
+	}
+	if s, ok := raw.(string); ok {
+		return s
+	}
+	return def
+}
+
+func (a *App) structuredAnswerFields(ask core.Ask, disabled bool) {
 	answers := make(map[string]string, len(ask.Questions))
 	ready := true
 	for _, field := range ask.Questions {
-		c := c.Key(field.ID)
 		key := askFieldKey(ask.Key(), field.ID)
 		_, initialized := a.askHolders[key]
 		value := a.askField(key)
 		if !initialized && field.Default != "" {
-			var raw any
-			if json.Unmarshal([]byte(field.Default), &raw) == nil {
-				if decoded, ok := raw.(string); ok {
-					*value = decoded
-				} else if raw != nil {
-					*value = field.Default
-				}
-			}
+			// The default is written after the card is built: a write here
+			// would wake the build that is running.
+			ui.Current().Post(func() { value.Set(decodedDefault(field.Default)) })
 		}
 		label := field.Question
 		if field.Optional {
 			label += " · " + S("ask.optional")
 		}
-		ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Wrap()
+		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text))
 		if field.Hint != "" {
-			ui.Text(c, field.Hint).FontSize(12).TextColor(a.pal.Text2).Wrap()
+			ui.Text(field.Hint).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 		}
 		if len(field.Options) > 0 {
-			a.structuredChoices(c, field, value, disabled)
+			a.structuredChoices(field, value, disabled)
 		} else {
-			a.textInput(c.Key("value"), value).Label(field.Question).MinHeight(a.actionSize()).FillWidth().Disabled(disabled)
+			a.textInput(value).Label(field.Question).Style(style.MinHeight(a.actionSize()), style.Width(style.Fill)).Disabled(disabled)
 		}
-		if field.Optional && *value == "" {
+		if field.Optional && value.Peek() == "" {
 			continue
 		}
-		_, err := field.ParseValue(*value)
-		if err != nil && *value != "" {
-			ui.Text(c, S("ask.invalidValue")).FontSize(12).TextColor(a.pal.Blocked)
+		_, err := field.ParseValue(value.Peek())
+		if err != nil && value.Peek() != "" {
+			ui.Text(S("ask.invalidValue")).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
 		}
-		ready = ready && err == nil && (*value != "" || (field.Multi && field.MinItems == nil))
-		answers[field.ID] = *value
+		ready = ready && err == nil && (value.Peek() != "" || (field.Multi && field.MinItems == nil))
+		answers[field.ID] = value.Peek()
 	}
-	if a.primaryButton(c, S("ask.answer")).Disabled(disabled || !ready).Clicked() {
+	a.primaryButton(S("ask.answer")).Disabled(disabled || !ready).OnClick(func() {
 		a.answerAsk(ask, "", answers, "")
-	}
+	})
 }
 
-func (a *App) structuredChoices(c *ui.Context, field core.AskQ, value *string, disabled bool) {
+func (a *App) structuredChoices(field core.AskQ, value *ui.Signal[string], disabled bool) {
 	var selected []string
 	if field.Multi {
-		_ = json.Unmarshal([]byte(*value), &selected)
+		_ = json.Unmarshal([]byte(value.Peek()), &selected)
 	}
-	ui.Row(c).Gap(Space8).Wrap().Children(func() {
+	ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
 		for i, option := range field.Options {
 			label := option
 			if i < len(field.OptionLabels) {
 				label = field.OptionLabels[i]
 			}
-			chosen := *value == option
+			chosen := value.Peek() == option
 			if field.Multi {
 				chosen = slices.Contains(selected, option)
 			}
-			button := a.button(c.Key(i), label).AccessSelected(chosen).Disabled(disabled)
+			button := a.button(label).AccessSelected(chosen).Disabled(disabled)
 			if chosen {
-				button.Background(a.pal.Selected)
+				button.Style(style.Background(a.pal.Selected))
 			}
-			if !button.Clicked() {
-				continue
-			}
-			if !field.Multi {
-				*value = option
-				if chosen && field.Optional {
-					*value = ""
+			button.OnClick(func() {
+				if !field.Multi {
+					if chosen && field.Optional {
+						value.Set("")
+						return
+					}
+					value.Set(option)
+					return
 				}
-				continue
-			}
-			if chosen {
-				selected = slices.DeleteFunc(selected, func(s string) bool { return s == option })
-			} else {
-				selected = append(selected, option)
-			}
-			data, _ := json.Marshal(selected)
-			*value = string(data)
+				if chosen {
+					selected = slices.DeleteFunc(selected, func(s string) bool { return s == option })
+				} else {
+					selected = append(selected, option)
+				}
+				data, _ := json.Marshal(selected)
+				value.Set(string(data))
+			})
 		}
 	})
 }

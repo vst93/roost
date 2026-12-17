@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -30,7 +31,7 @@ func longDiagnostic(text string) bool {
 	return len(text) > 1200 || strings.Count(strings.TrimRight(text, "\r\n"), "\n") >= 8
 }
 
-func (a *App) markdownDiagnostic(c *ui.Context, doc *parser.Document, index int) bool {
+func (a *App) markdownDiagnostic(doc *parser.Document, index int) bool {
 	block := doc.Block(index)
 	if block.Parent != 0 || block.Kind != parser.Paragraph {
 		return false
@@ -39,65 +40,77 @@ func (a *App) markdownDiagnostic(c *ui.Context, doc *parser.Document, index int)
 	if !commandFailure(text) {
 		return false
 	}
-	a.diagnosticView(c, text, longDiagnostic(text))
+	a.diagnosticView(text, longDiagnostic(text))
 	return true
 }
 
-func (a *App) diagnosticView(c *ui.Context, text string, collapsible bool) {
+func (a *App) diagnosticView(text string, collapsible bool) {
+	c := ui.Current()
 	lines := strings.Count(strings.TrimRight(text, "\r\n"), "\n") + 1
-	box := ui.Column(c).AlignSelf(ui.Stretch).Background(a.pal.Code).Radius(RadiusCard).Clip()
-	open := ui.Local(box, "diagnostic-open", func() bool { return false })
+	box := ui.Column().Style(s.AlignSelf(s.Stretch), s.Background(a.pal.Code), s.Radius(RadiusCard), s.Overflow(s.Clip))
+	// The box is folded by its own button, so the fold is a signal: a
+	// component's body runs once, and a plain value would never fold.
+	open := ui.NewSignal(false)
 	box.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(Space4).Padding(Space4, Space8).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(Space4), s.Padding(Space4, Space8)).Children(func() {
 			label := fmt.Sprintf("%s · %s", S("event.error"), fmt.Sprintf(S("event.lines"), lines))
 			if collapsible {
-				visible := *open
-				if a.contentMode > 0 {
-					visible = true
-				} else if a.contentMode < 0 {
-					visible = false
-				}
-				b := ui.ButtonBase(c).Grow(1).MinWidth(0).MinHeight(a.actionSize()).Padding(0, Space4).
-					Gap(Space8).Justify(ui.Start).Label(label).Radius(RadiusControl)
-				if b.Clicked() {
+				b := ui.ButtonBase().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(a.actionSize()), s.Padding(0, Space4), s.Gap(Space8), s.Justify(s.Start), s.Radius(RadiusControl)).Label(label)
+				b.OnClick(func() {
 					a.contentMode = 0
-					*open = !visible
-					a.list.HoldPlace()
-				}
-				b.Expanded(visible)
-				if b.Hovered() || b.Pressed() {
-					b.Material(a.pal.controlGlassHover())
-				} else {
-					b.Material(a.pal.controlGlass())
-				}
-				b.Children(func() {
-					name := "chevron-right"
-					if *open {
-						name = "chevron-down"
+					open.Set(!open.Peek())
+					a.holdPlace()
+				})
+				// What the button says about the fold follows it, as a
+				// binding: the box is made once and the chevron turns.
+				b.Expanded(func() bool {
+					v := open.Get()
+					if a.contentMode > 0 {
+						v = true
+					} else if a.contentMode < 0 {
+						v = false
 					}
-					ui.Icon(c, icon(name)).Size(12, 12).TextColor(a.pal.Blocked)
-					ui.Text(c, label).FontSize(12).Bold().TextColor(a.pal.Blocked).MaxLines(1)
+					return v
+				})
+				b = withGlassMaterial(b, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
+				b.Children(func() {
+					ui.Dynamic(func() {
+						open.Get()
+						name := "chevron-right"
+						if open.Peek() || a.contentMode > 0 {
+							name = "chevron-down"
+						}
+						ui.Icon(icon(name)).Style(s.Width(12), s.Height(12), s.TextColor(a.pal.Blocked))
+						ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Blocked), s.MaxLines(1))
+					})
 				})
 			} else {
-				ui.Text(c, label).FontSize(12).Bold().TextColor(a.pal.Blocked).Grow(1)
+				ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Blocked), s.Grow(1))
 			}
-			if b := bareIconSquare(c, "copy", S("action.copy"), a.actionSize()); b.Clicked() {
-				c.WriteClipboard(text)
+			bareIconSquare("copy", S("action.copy"), a.actionSize()).OnClick(func() {
+				if err := a.writeClipboard(text); err != nil {
+					a.toastErr(err.Error())
+					return
+				}
 				a.toast(S("toast.copied"))
-			}
-		})
-		visible := *open
-		if a.contentMode > 0 {
-			visible = true
-		} else if a.contentMode < 0 {
-			visible = false
-		}
-		if !collapsible || visible {
-			_, h := c.Size()
-			ui.Scroll(c).MaxHeight(min(float32(320), h*.4)).Padding(Space4, Space12, Space12, Space12).Children(func() {
-				ui.Text(c, text).Font(MonoCode).FontSize(12).LineHeight(1.45).TextColor(a.pal.Text).Wrap().Selectable()
 			})
-		}
+		})
+		ui.Dynamic(func() {
+			a.rev.Get()
+			visible := open.Get()
+			if a.contentMode > 0 {
+				visible = true
+			} else if a.contentMode < 0 {
+				visible = false
+			}
+			if !collapsible || !visible {
+				return
+			}
+			_, h := windowSize(c)
+			ui.ScrollView().Style(s.MaxHeight(min(float32(320), h*.4)), s.Padding(Space4, Space12, Space12, Space12)).Children(func() {
+				ui.Text(text).Style(s.Font(MonoCode), s.FontSize(12), s.LineHeight(1.45), s.TextColor(a.pal.Text)).Selectable()
+			})
+		})
 	})
 }
 

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/vst93/roost/internal/core"
 )
@@ -28,6 +29,58 @@ type Local struct {
 	sessions map[string]*SessionLocal
 }
 
+// PendingAttachment is one attachment of a durable queued message. Data is
+// stored only when the bytes are not already on disk.
+type PendingAttachment struct {
+	ID     string              `json:"id,omitempty"`
+	Kind   core.AttachmentKind `json:"kind"`
+	Name   string              `json:"name,omitempty"`
+	MIME   string              `json:"mime,omitempty"`
+	Size   int64               `json:"size,omitempty"`
+	Path   string              `json:"path,omitempty"`
+	URL    string              `json:"url,omitempty"`
+	Width  int                 `json:"width,omitempty"`
+	Height int                 `json:"height,omitempty"`
+	Data   []byte              `json:"data,omitempty"`
+}
+
+// PendingMessage is one durable queued prompt. State is waiting, sending or
+// failed; a sending row left by a crash is restored as failed/unconfirmed.
+type PendingMessage struct {
+	ID          uint64              `json:"id,omitempty"`
+	Text        string              `json:"text,omitempty"`
+	Attachments []PendingAttachment `json:"attachments,omitempty"`
+	At          time.Time           `json:"at,omitempty"`
+	State       string              `json:"state,omitempty"`
+	Error       string              `json:"error,omitempty"`
+}
+
+func clonePending(in []PendingMessage) []PendingMessage {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]PendingMessage, len(in))
+	for i, m := range in {
+		out[i] = m
+		if len(m.Attachments) > 0 {
+			out[i].Attachments = make([]PendingAttachment, len(m.Attachments))
+			for j, a := range m.Attachments {
+				out[i].Attachments[j] = a
+				out[i].Attachments[j].Data = append([]byte(nil), a.Data...)
+			}
+		}
+	}
+	return out
+}
+
+func validPendingState(s string) bool {
+	switch s {
+	case "", "waiting", "sending", "failed":
+		return true
+	}
+	return false
+}
+
 // SessionLocal is one session's local state.
 type SessionLocal struct {
 	// Title is a roost-only display override, never a runtime rename.
@@ -42,6 +95,13 @@ type SessionLocal struct {
 	LastSent string `json:"lastSent,omitempty"`
 	// Queue holds messages from the retired local outbox for manual recovery.
 	Queue []string `json:"queue,omitempty"`
+	// Pending is roost's durable active queue: prompts a person sent while a
+	// turn was running, kept with their attachments and delivery state until
+	// accepted or explicitly removed. It is separate from the legacy Queue
+	// recovery list above.
+	Pending []PendingMessage `json:"pending,omitempty"`
+	// PendingPaused is true while stop paused the active queue.
+	PendingPaused bool `json:"pendingPaused,omitempty"`
 	// Sending is written before transport I/O; a leftover marker requires
 	// deliberate recovery, never an automatic retry after restarting.
 	QueueSending bool `json:"queueSending,omitempty"`
@@ -170,6 +230,11 @@ func readLocal(path string) (map[string]*SessionLocal, error) {
 				return nil, ErrLocalInvalid
 			}
 		}
+		for _, msg := range st.Pending {
+			if !validPendingState(msg.State) || (strings.TrimSpace(msg.Text) == "" && len(msg.Attachments) == 0) {
+				return nil, ErrLocalInvalid
+			}
+		}
 		// Preserve the existing legacy failed-send migration, never clear a
 		// different draft or any uncertain sending marker.
 		if st.Failed != "" && !st.QueuePaused && !st.QueueSending {
@@ -217,6 +282,15 @@ func (l *Local) RetryLoad(k core.SessionKey, draft string) error {
 		if len(st.Queue) > 0 || st.QueueSending || st.QueueWait {
 			st.QueuePaused = true
 		}
+		if len(st.Pending) > 0 {
+			for i := range st.Pending {
+				if st.Pending[i].State == "sending" {
+					st.Pending[i].State = "failed"
+					st.Pending[i].Error = "delivery was not confirmed before restart"
+					st.PendingPaused = true
+				}
+			}
+		}
 	}
 	data, err := json.Marshal(raw)
 	if err == nil {
@@ -236,6 +310,7 @@ func (l *Local) Get(k core.SessionKey) SessionLocal {
 	if s, ok := l.sessions[key(k)]; ok {
 		c := *s
 		c.Queue = append([]string(nil), s.Queue...)
+		c.Pending = clonePending(s.Pending)
 		return c
 	}
 	return SessionLocal{Follow: true}
@@ -262,6 +337,7 @@ func (l *Local) update(k core.SessionKey, fn func(*SessionLocal) error) error {
 	if exists {
 		next = *old
 		next.Queue = append([]string(nil), old.Queue...)
+		next.Pending = clonePending(old.Pending)
 	}
 	if err := fn(&next); err != nil {
 		return err
@@ -320,6 +396,7 @@ func (l *Local) All() map[core.SessionKey]SessionLocal {
 				key := core.SessionKey{Source: core.SourceID(k[:i]), ID: k[i+1:]}
 				c := *s
 				c.Queue = append([]string(nil), s.Queue...)
+				c.Pending = clonePending(s.Pending)
 				out[key] = c
 				break
 			}

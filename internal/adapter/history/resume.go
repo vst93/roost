@@ -10,7 +10,6 @@ import (
 	"regexp"
 
 	"github.com/vst93/roost/internal/adapter"
-	"github.com/vst93/roost/internal/core"
 )
 
 var sessionUUID = regexp.MustCompile(`^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$`)
@@ -42,45 +41,22 @@ func (a *Adapter) SavedSession(ctx context.Context, id string) (adapter.SavedSes
 		if !scanner.Scan() {
 			break
 		}
-		var row struct {
-			Type, ID, SessionID, Cwd string
-			Payload                  struct {
-				ID        string `json:"id"`
-				SessionID string `json:"session_id"`
-				Cwd       string `json:"cwd"`
-			}
-		}
+		var row savedRow
 		if json.Unmarshal(scanner.Bytes(), &row) != nil {
 			continue
 		}
-		switch a.cfg.Kind {
-		case Pi:
-			if row.Type == "session" && row.ID != "" {
-				s.Kind, s.ID, s.Cwd = core.KindPi, row.ID, row.Cwd
+		d := driverFor(a.cfg.Kind)
+		if d == nil || d.saved == nil {
+			continue
+		}
+		if id, cwd, ok := d.saved(path, row); ok && id != "" {
+			s.Kind, s.ID = d.SourceKind, id
+			if cwd != "" {
+				s.Cwd = cwd
 				return s, nil
 			}
-		case Codex:
-			if row.Type != "session_meta" {
-				continue
-			}
-			id := row.Payload.ID
-			if id == "" {
-				id = row.Payload.SessionID
-			}
-			if sessionUUID.MatchString(id) {
-				s.Kind, s.ID, s.Cwd = core.KindCodex, id, row.Payload.Cwd
+			if d.Kind != Claude || filepath.IsAbs(cwd) {
 				return s, nil
-			}
-		case Claude:
-			// Early mode records carry the ID but no working directory. Use
-			// the transcript's filename to avoid picking a different ID.
-			base := filepath.Base(path)
-			if sessionUUID.MatchString(row.SessionID) && base == row.SessionID+".jsonl" {
-				s.Kind, s.ID = core.KindClaude, row.SessionID
-				if filepath.IsAbs(row.Cwd) {
-					s.Cwd = row.Cwd
-					return s, nil
-				}
 			}
 		}
 	}
@@ -88,4 +64,24 @@ func (a *Adapter) SavedSession(ctx context.Context, id string) (adapter.SavedSes
 		return s, nil
 	}
 	return adapter.SavedSession{}, &adapter.NoSession{ID: id, Err: scanner.Err()}
+}
+
+func savedPi(_ string, row savedRow) (string, string, bool) {
+	if row.Type != "session" || row.ID == "" {
+		return "", "", false
+	}
+	return row.ID, row.Cwd, true
+}
+
+func savedClaude(path string, row savedRow) (string, string, bool) {
+	// Early mode records carry the ID but no working directory. Use the
+	// transcript's filename to avoid picking a different ID.
+	base := filepath.Base(path)
+	if !sessionUUID.MatchString(row.SessionID) || base != row.SessionID+".jsonl" {
+		return "", "", false
+	}
+	if filepath.IsAbs(row.Cwd) {
+		return row.SessionID, row.Cwd, true
+	}
+	return row.SessionID, "", false
 }

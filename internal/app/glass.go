@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -9,19 +10,19 @@ import (
 // floating chips. The tint is deliberately a material colour rather than
 // transparent white: white-on-white is invisible in the light theme.
 type chromeGlass struct {
-	tint        ui.Color
-	rim         ui.Color
+	tint        s.Color
+	rim         s.Color
 	refract     bool
 	clear       bool
 	clarity     float32
 	transparent bool
 }
 
-func (p Palette) glassRim() ui.Color {
+func (p Palette) glassRim() s.Color {
 	if p.isLight() {
-		return ui.Hex("#77839b").Alpha(.32)
+		return s.Hex("#77839b").Alpha(.32)
 	}
-	return ui.RGBA(255, 255, 255, .18)
+	return s.RGBA(255, 255, 255, .18)
 }
 
 // chrome is used by floating bars and grouped controls. It stays translucent
@@ -42,7 +43,7 @@ func (p Palette) chrome() chromeGlass {
 // Controls often sit inside another surface and use a lighter treatment.
 func (p Palette) controlGlass() chromeGlass {
 	surface := p.glassSurface(.25, .21)
-	surface.rim = ui.Transparent
+	surface.rim = s.Transparent
 	surface.refract = false
 	return surface
 }
@@ -54,7 +55,7 @@ func (p Palette) controlGlass() chromeGlass {
 // this small read as a stray box rather than as light on an edge.
 func (p Palette) barSurface() chromeGlass {
 	surface := p.glassSurface(.34, .30)
-	surface.rim = ui.Transparent
+	surface.rim = s.Transparent
 	return surface
 }
 
@@ -62,7 +63,7 @@ func (p Palette) barSurface() chromeGlass {
 // bar, a touch lighter, so the segments read as sitting inside something.
 func (p Palette) segmentedTrack() chromeGlass {
 	surface := p.glassSurface(.30, .26)
-	surface.rim = ui.Transparent
+	surface.rim = s.Transparent
 	return surface
 }
 
@@ -76,35 +77,48 @@ func (p Palette) controlGlassHover() chromeGlass {
 // itself a pale grey, and laying a pale grey over a pale panel lands within
 // 1.02 of it — a hover you cannot see. A low-opacity black on light and white
 // on dark is the same 1.2 step in both themes, which is what a hover should be.
-func (p Palette) hoverWash() ui.Color {
+func (p Palette) hoverWash() s.Color {
 	if p.isLight() {
-		return ui.RGBA(0, 0, 0, .08)
+		return s.RGBA(0, 0, 0, .08)
 	}
-	return ui.RGBA(255, 255, 255, .08)
+	return s.RGBA(255, 255, 255, .08)
+}
+
+// foldedSurface is the inset background of an opened detail body (tool output,
+// a terminal screen). Dark uses the code depth; light uses a soft cool grey a
+// step off the canvas rather than pure white, which glares under a stack of
+// opened rows.
+func (p Palette) foldedSurface() s.Color {
+	if p.isLight() {
+		return s.Hex("#f1f3f8")
+	}
+	return p.Code
 }
 
 // hoverWashOf and pressWashOf are the same rule for the helpers that only have
 // a context, not a palette. They read the theme the frame is drawing in.
-func hoverWashOf(c *ui.Context) ui.Color {
-	if c.Theme().Dark {
-		return ui.RGBA(255, 255, 255, .08)
+func hoverWashOf() s.Color {
+	c := ui.Current()
+	if ui.Untrack(func() bool { return c.Theme().Dark }) {
+		return s.RGBA(255, 255, 255, .08)
 	}
-	return ui.RGBA(0, 0, 0, .08)
+	return s.RGBA(0, 0, 0, .08)
 }
 
-func pressWashOf(c *ui.Context) ui.Color {
-	if c.Theme().Dark {
-		return ui.RGBA(255, 255, 255, .13)
+func pressWashOf() s.Color {
+	c := ui.Current()
+	if ui.Untrack(func() bool { return c.Theme().Dark }) {
+		return s.RGBA(255, 255, 255, .13)
 	}
-	return ui.RGBA(0, 0, 0, .13)
+	return s.RGBA(0, 0, 0, .13)
 }
 
 // pressWash is the same idea, one step further.
-func (p Palette) pressWash() ui.Color {
+func (p Palette) pressWash() s.Color {
 	if p.isLight() {
-		return ui.RGBA(0, 0, 0, .13)
+		return s.RGBA(0, 0, 0, .13)
 	}
-	return ui.RGBA(255, 255, 255, .13)
+	return s.RGBA(255, 255, 255, .13)
 }
 
 func (p Palette) controlGlassPressed() chromeGlass {
@@ -121,6 +135,27 @@ func (p Palette) primaryGlassHover() chromeGlass {
 
 func (p Palette) primaryGlassPressed() chromeGlass {
 	return chromeGlass{tint: p.AccentHover.Alpha(1)}
+}
+
+// stopGlass is the running turn's action: the same glass pill as Send in the
+// destructive colour, with an ink that clears it in both palettes.
+func (p Palette) stopGlass() chromeGlass {
+	return chromeGlass{tint: p.Danger.Alpha(.90), refract: true}
+}
+
+func (p Palette) stopGlassHover() chromeGlass {
+	return chromeGlass{tint: p.Danger.Alpha(1), refract: true}
+}
+
+func (p Palette) stopGlassPressed() chromeGlass {
+	return chromeGlass{tint: p.Danger.Alpha(1).Mix(p.Bg, .18), refract: true}
+}
+
+func (p Palette) stopInk() s.Color {
+	if p.isLight() {
+		return p.OnAccent
+	}
+	return p.Bg
 }
 
 func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
@@ -156,13 +191,31 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 		p.FillRadii(bounds, radii, tint)
 	}
 	if g.rim.A > 0 {
-		p.Stroke(bounds, g.rim, max(radii[0], max(radii[1], max(radii[2], radii[3]))), 1)
+		p.Border(bounds, g.rim, 1, max(radii[0], max(radii[1], max(radii[2], radii[3]))))
 	}
+}
+
+// iconGlassMaterial paints a toolbar icon's glass by its hovered and pressed
+// states read at paint time. It does not install OnHover handlers, so the
+// control can still own hover for its popover.
+type iconGlassMaterial struct {
+	normal, hover, press chromeGlass
+}
+
+func (m iconGlassMaterial) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
+	g := m.normal
+	if p.Pressed() {
+		g = m.press
+	} else if p.Hovered() {
+		g = m.hover
+	}
+	g.PaintMaterial(p, bounds, radii)
 }
 
 // floatingSurface uses the material's own rim and replaces any toolkit shadow.
 func (a *App) floatingSurface(panel ui.Element, surface chromeGlass) ui.Element {
-	return a.pal.Elevation(panel.NoShadow().Border(0, ui.Transparent).Material(surface))
+	panel.Style(s.Shadow(s.BoxShadow{}), s.BorderWidth(0), s.BorderColor(s.Transparent))
+	return a.pal.Elevation(panel.Material(surface))
 }
 
 func (a *App) popoverSurface(panel ui.Element) ui.Element {
@@ -171,13 +224,9 @@ func (a *App) popoverSurface(panel ui.Element) ui.Element {
 
 func (a *App) glassMenu() ui.PopoverMenuButtonOptions {
 	return ui.PopoverMenuButtonOptions{
-		At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd,
-		Panel: func(panel ui.Element) {
-			a.popoverSurface(panel.Padding(Space4).Radius(RadiusCard))
-		},
-		Item: func(item ui.Element) {
-			item.MinHeight(a.actionSize()).Radius(RadiusControl)
-		},
+		Placement: ui.Placement{Side: ui.SideBottom, Align: s.End},
+		Panel:     s.Of(s.Padding(Space4), s.Radius(RadiusCard)),
+		Item:      s.Of(s.MinHeight(a.actionSize()), s.Radius(RadiusControl)),
 	}
 }
 
@@ -274,6 +323,12 @@ func (p Palette) menuItemHover() chromeGlass {
 // and the chosen one carries the accent, because "under the pointer" and "this is the
 // value" are different facts and must not look the same.
 func (a *App) popoverItem(item ui.Element, highlighted, chosen bool) ui.Element {
+	item.Style(
+		s.Hover(s.Background(a.pal.hoverWash())),
+		s.Focused(s.Background(a.pal.hoverWash())),
+		s.Pressed(s.Background(a.pal.pressWash())),
+		ui.Animate(colourTransition()),
+	)
 	switch {
 	case chosen:
 		surface := a.pal.chosenRow()

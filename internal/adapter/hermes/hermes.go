@@ -41,6 +41,9 @@ type Config struct {
 	SourceID core.SourceID
 	// DialContext optionally overrides TCP dialing (used for SSH tunnels).
 	DialContext func(ctx context.Context, network, addr string) (net.Conn, error)
+	// RelayBase is the Roost Relay root when BaseURL points at /v1/hermes...;
+	// it lets a non-native WebSocket obtain a relay ticket for the handshake.
+	RelayBase string
 }
 
 // IsLoopback reports whether the instance is on this machine, which decides
@@ -130,7 +133,8 @@ func New(cfg Config) *Adapter {
 		lastSeq:     map[string]int64{},
 		caps: core.CapList | core.CapRead | core.CapWatch | core.CapSend |
 			core.CapInterrupt | core.CapApprove | core.CapClarify |
-			core.CapSearch | core.CapNew | core.CapResume | core.CapExpand,
+			core.CapSearch | core.CapNew | core.CapResume | core.CapExpand |
+			core.CapAttachments | core.CapCommands | core.CapModelSwitch,
 	}
 	if cfg.User != "" {
 		a.login = newLoginState(cfg)
@@ -797,6 +801,124 @@ func contentText(raw json.RawMessage) string {
 	return ""
 }
 
+// contentAttachments extracts image and file parts from a structured body.
+// Hermes stores images either as a data URL or a provider image_url object,
+// and files with a name/path/mime; the text flattening above keeps the short
+// placeholders for tool output while the transcript draws the real attachment.
+func contentAttachments(raw json.RawMessage) []core.Attachment {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		if inner := strings.TrimSpace(text); strings.HasPrefix(inner, "[") || strings.HasPrefix(inner, "{") {
+			return contentAttachments(json.RawMessage(inner))
+		}
+		return nil
+	}
+	var parts []map[string]any
+	if json.Unmarshal(raw, &parts) != nil {
+		return nil
+	}
+	var out []core.Attachment
+	for _, part := range parts {
+		typ, _ := part["type"].(string)
+		switch typ {
+		case "image", "input_image", "image_url":
+			att := core.Attachment{Kind: core.AttachmentImage, Name: firstString(part, "name", "filename")}
+			att.MIME = firstString(part, "mime_type", "mime", "media_type")
+			att.Path = firstString(part, "path")
+			if u := firstString(part, "url"); u != "" {
+				att.URL = u
+			} else if obj, _ := part["image_url"].(map[string]any); obj != nil {
+				att.URL = firstString(obj, "url")
+			} else if s, _ := part["image_url"].(string); s != "" {
+				att.URL = s
+			} else if src, _ := part["source"].(map[string]any); src != nil {
+				if att.MIME == "" {
+					att.MIME = firstString(src, "media_type", "mime_type", "mime")
+				}
+				if data := firstString(src, "data"); data != "" {
+					if att.MIME == "" {
+						att.MIME = "image/png"
+					}
+					att.URL = "data:" + att.MIME + ";base64," + data
+				} else {
+					att.URL = firstString(src, "url")
+				}
+			}
+			if att.MIME == "" && strings.HasPrefix(att.URL, "data:") {
+				if i := strings.IndexByte(att.URL, ';'); i > 5 {
+					att.MIME = att.URL[5:i]
+				}
+			}
+			if att.Name == "" {
+				att.Name = "image"
+			}
+			if att.URL != "" || att.Path != "" || len(att.Data) > 0 {
+				out = append(out, att)
+			}
+		case "file", "input_file":
+			att := core.Attachment{Kind: core.AttachmentFile, Name: firstString(part, "name", "filename")}
+			att.MIME = firstString(part, "mime_type", "mime")
+			att.Path = firstString(part, "path")
+			if u := firstString(part, "url"); u != "" {
+				att.URL = u
+			} else if s, _ := part["file_url"].(string); s != "" {
+				att.URL = s
+			} else if f, _ := part["file"].(map[string]any); f != nil {
+				if att.Name == "" {
+					att.Name = firstString(f, "name", "filename")
+				}
+				if att.Path == "" {
+					att.Path = firstString(f, "path")
+				}
+				if d := firstString(f, "file_data"); d != "" {
+					att.URL = d
+				}
+			}
+			if att.Name == "" && att.Path != "" {
+				if i := strings.LastIndexAny(att.Path, "/\\"); i >= 0 {
+					att.Name = att.Path[i+1:]
+				} else {
+					att.Name = att.Path
+				}
+			}
+			if att.Name == "" {
+				att.Name = "file"
+			}
+			if att.URL != "" || att.Path != "" || len(att.Data) > 0 {
+				out = append(out, att)
+			}
+		}
+	}
+	return out
+}
+
+func firstString(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// stripAttachmentPlaceholders removes the inline [image]/[file] markers the
+// text flattening leaves when the real attachment rows are drawn beside it.
+func stripAttachmentPlaceholders(text string) string {
+	lines := strings.Split(text, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		switch strings.TrimSpace(line) {
+		case "[image]", "[file]":
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
 // isSystemPrompt reports whether a user-role row is really the runtime's own
 // instructions. The service stores a scheduled job's preamble under the user
 // role, and the shapes it uses are few and stable.
@@ -837,9 +959,17 @@ func eventsOf(m messageRow) []core.Event {
 	if m.DisplayKind == "hidden" {
 		return nil
 	}
-	text := contentText(m.Content)
+	rawContent := m.Content
 	if len(m.DisplayContent) > 0 && string(m.DisplayContent) != "null" {
-		text = contentText(m.DisplayContent)
+		rawContent = m.DisplayContent
+	}
+	text := contentText(rawContent)
+	attachments := contentAttachments(rawContent)
+	if len(attachments) == 0 && !bytes.Equal(rawContent, m.Content) {
+		attachments = contentAttachments(m.Content)
+	}
+	if len(attachments) > 0 {
+		text = stripAttachmentPlaceholders(text)
 	}
 	if m.Summary {
 		// A compaction summary replaced earlier rows: it is history the person
@@ -862,18 +992,19 @@ func eventsOf(m messageRow) []core.Event {
 				Title: firstLine(text, 100), Text: text, At: at})
 			break
 		}
-		if strings.TrimSpace(text) != "" {
-			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: at})
+		if strings.TrimSpace(text) != "" || len(attachments) > 0 {
+			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: at, Attachments: attachments})
 		}
 	case "session_meta":
 		// A marker row the service keeps for its own bookkeeping, with no text
 		// of its own: nothing to show, and nothing to guess at.
 	case "assistant":
-		if strings.TrimSpace(text) != "" {
+		if strings.TrimSpace(text) != "" || len(attachments) > 0 {
 			out = append(out, core.Event{
 				ID: id, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at,
 				Model: m.Model, Provider: m.Provider,
-				Reasoning: core.ReasoningOf(m.ReasoningEffort),
+				Reasoning:   core.ReasoningOf(m.ReasoningEffort),
+				Attachments: attachments,
 			})
 		}
 	case "tool":
@@ -887,8 +1018,9 @@ func eventsOf(m messageRow) []core.Event {
 			ToolCallID: m.ToolCallID,
 			// A result row is the answer to a call: marking it is what lets
 			// folding attach it instead of treating it as another call.
-			ToolStatus: "completed",
-			Truncated:  m.Truncated || len(text) > 4000,
+			ToolStatus:  "completed",
+			Truncated:   m.Truncated || len(text) > 4000,
+			Attachments: attachments,
 		})
 	case "system":
 		if strings.TrimSpace(text) != "" {

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -211,5 +212,499 @@ func TestPingStreamClosesOnlyASilentPeer(t *testing.T) {
 	case <-dead:
 	case <-time.After(3 * time.Second):
 		t.Fatal("a peer that never answers a ping was never reported dead")
+	}
+}
+
+// A relay with several Hermes targets is explicit about which one a request
+// reaches, and a target update takes effect without restarting the listener.
+func TestRelayHermesTargetSelectionAndUpdate(t *testing.T) {
+	backend := func(body string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(body + " " + r.URL.Path))
+		}))
+	}
+	a, b := backend("A"), backend("B")
+	defer a.Close()
+	defer b.Close()
+	srv := NewServer(Config{Token: "secret-token", Targets: []Target{
+		{ID: "a", Kind: "hermes", Addr: a.URL},
+		{ID: "b", Kind: "hermes", Addr: b.URL},
+	}})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	get := func(path string) (int, string) {
+		req, err := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer secret-token")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(data)
+	}
+	if code, _ := get("/v1/hermes/api/sessions"); code != http.StatusConflict {
+		t.Fatalf("ambiguous Hermes proxy status = %d, want 409", code)
+	}
+	if code, body := get("/v1/hermes-target/a/api/sessions"); code != http.StatusOK || body != "A /api/sessions" {
+		t.Fatalf("target a = %d %q", code, body)
+	}
+	if code, body := get("/v1/hermes-target/b/api/sessions"); code != http.StatusOK || body != "B /api/sessions" {
+		t.Fatalf("target b = %d %q", code, body)
+	}
+	srv.SetTargets([]Target{{ID: "b", Kind: "hermes", Addr: b.URL}})
+	if code, body := get("/v1/hermes/api/sessions"); code != http.StatusOK || body != "B /api/sessions" {
+		t.Fatalf("single target after update = %d %q", code, body)
+	}
+}
+
+func TestRelayAcceptsTicketStreamAuthAndSingleUse(t *testing.T) {
+	dir := t.TempDir()
+	apiSocket := filepath.Join(dir, "herdr.sock")
+	clientSocket := filepath.Join(dir, "herdr-client.sock")
+	ln, err := net.Listen("unix", clientSocket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				msg := make([]byte, 4)
+				if _, err := io.ReadFull(c, msg); err != nil {
+					return
+				}
+				_, _ = c.Write([]byte("pong"))
+			}(conn)
+		}
+	}()
+
+	const relayToken = "ticket-test-token"
+	srv := NewServer(Config{
+		Token:   relayToken,
+		Targets: []Target{{ID: "herdr-tui", Kind: "herdr-tui", Addr: apiSocket}},
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Authorization scheme is case-insensitive and accepts extra spaces.
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/targets", nil)
+	req.Header.Set("Authorization", "bearer   "+relayToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("lowercase bearer status = %d, want 200", resp.StatusCode)
+	}
+
+	// Mint a ticket with the bearer token.
+	ticketReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/ticket", nil)
+	ticketReq.Header.Set("Authorization", "Bearer "+relayToken)
+	ticketResp, err := http.DefaultClient.Do(ticketReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(ticketResp.Body)
+	ticketResp.Body.Close()
+	if ticketResp.StatusCode != http.StatusOK {
+		t.Fatalf("ticket status = %d %s", ticketResp.StatusCode, data)
+	}
+	var minted struct {
+		Ticket    string `json:"ticket"`
+		ExpiresIn int    `json:"expires_in"`
+	}
+	if err := json.Unmarshal(data, &minted); err != nil || minted.Ticket == "" || minted.ExpiresIn <= 0 {
+		t.Fatalf("ticket answer = %q (%v)", data, err)
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/v1/stream?target_id=herdr-tui&ticket=" + minted.Ticket
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, wsURL, nil)
+	if err != nil {
+		t.Fatalf("ticket websocket dial: %v", err)
+	}
+	if err := ws.Write(ctx, websocket.MessageBinary, []byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	_, got, err := ws.Read(ctx)
+	if err != nil || string(got) != "pong" {
+		t.Fatalf("ticket stream = %q, %v; want pong", got, err)
+	}
+	_ = ws.Close(websocket.StatusNormalClosure, "")
+
+	// The ticket is single-use.
+	if _, _, err := websocket.Dial(ctx, wsURL, nil); err == nil {
+		t.Fatal("a reused stream ticket was accepted")
+	}
+	if _, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+"/v1/stream?target_id=herdr-tui&ticket=wrong", nil); err == nil {
+		t.Fatal("an invalid stream ticket was accepted")
+	}
+
+	// Ticket minting requires POST and authentication.
+	getReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/ticket", nil)
+	getReq.Header.Set("Authorization", "Bearer "+relayToken)
+	getResp, err := http.DefaultClient.Do(getReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	getResp.Body.Close()
+	if getResp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("GET ticket status = %d, want 405", getResp.StatusCode)
+	}
+	ticketResp2, err := http.Post(ts.URL+"/v1/ticket", "text/plain", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticketResp2.Body.Close()
+	if ticketResp2.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated ticket status = %d, want 401", ticketResp2.StatusCode)
+	}
+}
+
+func TestRelayRejectsSocketOverridesAndUnsafePayloads(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "herdr.sock")
+	const relayToken = "rpc-guard-token"
+	srv := NewServer(Config{
+		Token: relayToken,
+		Targets: []Target{
+			{ID: "herdr-tui", Kind: "herdr-tui", Addr: sock},
+			{ID: "hermes", Kind: "hermes", Addr: "http://127.0.0.1:9119"},
+		},
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	post := func(path, body string) int {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+relayToken)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return resp.StatusCode
+	}
+	if code := post("/v1/rpc", `{"socket":"/tmp/any.sock","payload":{"jsonrpc":"2.0"}}`); code != http.StatusBadRequest {
+		t.Fatalf("socket override status = %d, want 400", code)
+	}
+	if code := post("/v1/rpc", `{"target_id":"hermes","payload":{"jsonrpc":"2.0"}}`); code != http.StatusBadRequest {
+		t.Fatalf("hermes rpc status = %d, want 400", code)
+	}
+	if code := post("/v1/rpc", `{"target_id":"herdr-tui","payload":{"a":`+"\n"+`"b"}}`); code != http.StatusBadRequest {
+		t.Fatalf("multiline payload status = %d, want 400", code)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/stream?target_id=herdr-tui&socket=/tmp/any.sock", nil)
+	req.Header.Set("Authorization", "Bearer "+relayToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("stream socket override status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestRelayHermesProxyInjectsBackendTokenAndHidesIt(t *testing.T) {
+	const (
+		relayToken   = "relay-only-token"
+		backendToken = "backend-only-token"
+	)
+	var gotAuth, gotSession, gotAttack, gotOrigin string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotSession = r.Header.Get("X-Hermes-Session-Token")
+		gotAttack = r.Header.Get("X-Attack")
+		gotOrigin = r.Header.Get("Origin")
+		_, _ = w.Write([]byte("ok " + r.URL.Path))
+	}))
+	defer backend.Close()
+	srv := NewServer(Config{Token: relayToken, Targets: []Target{
+		{ID: "h", Kind: "hermes", Addr: backend.URL, Token: backendToken},
+	}})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/hermes/api/sessions", nil)
+	req.Header.Set("Authorization", "Bearer "+relayToken)
+	req.Header.Set("X-Hermes-Session-Token", "attacker-token")
+	req.Header.Set("X-Attack", "kept")
+	req.Header.Set("Origin", ts.URL)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "ok /api/sessions" {
+		t.Fatalf("proxy response = %d %q", resp.StatusCode, body)
+	}
+	if gotAuth != "" {
+		t.Fatalf("backend received Authorization %q, want relay credential stripped", gotAuth)
+	}
+	if gotSession != backendToken {
+		t.Fatalf("backend session token = %q, want injected target token", gotSession)
+	}
+	if gotAttack != "kept" {
+		t.Fatalf("ordinary header was not forwarded: %q", gotAttack)
+	}
+	if !strings.HasPrefix(gotOrigin, backend.URL) {
+		t.Fatalf("backend Origin = %q, want rewritten to target origin %q", gotOrigin, backend.URL)
+	}
+
+	// /v1/targets reveals endpoints but never the backend credential.
+	targetsReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/targets", nil)
+	targetsReq.Header.Set("Authorization", "Bearer "+relayToken)
+	targetsResp, err := http.DefaultClient.Do(targetsReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetsBody, _ := io.ReadAll(targetsResp.Body)
+	targetsResp.Body.Close()
+	if strings.Contains(string(targetsBody), backendToken) || strings.Contains(string(targetsBody), `"token"`) {
+		t.Fatalf("/v1/targets leaked backend token: %s", targetsBody)
+	}
+}
+
+func TestRelayCORSAllowListAndPreflight(t *testing.T) {
+	srv := NewServer(Config{
+		Token:          "cors-token",
+		AllowedOrigins: []string{"https://web.example.com"},
+		Targets:        []Target{{ID: "h", Kind: "hermes", Addr: "http://127.0.0.1:9119"}},
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	preflight, _ := http.NewRequest(http.MethodOptions, ts.URL+"/v1/rpc", nil)
+	preflight.Header.Set("Origin", "https://web.example.com")
+	preflight.Header.Set("Access-Control-Request-Method", "POST")
+	preflight.Header.Set("Access-Control-Request-Headers", "authorization, content-type")
+	resp, err := http.DefaultClient.Do(preflight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("allowed preflight status = %d, want 204", resp.StatusCode)
+	}
+	if resp.Header.Get("Access-Control-Allow-Origin") != "https://web.example.com" {
+		t.Fatalf("allow-origin = %q", resp.Header.Get("Access-Control-Allow-Origin"))
+	}
+	if !strings.Contains(resp.Header.Get("Access-Control-Allow-Headers"), "Authorization") {
+		t.Fatalf("allow-headers = %q", resp.Header.Get("Access-Control-Allow-Headers"))
+	}
+
+	authReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/targets", nil)
+	authReq.Header.Set("Authorization", "Bearer cors-token")
+	authReq.Header.Set("Origin", "https://web.example.com")
+	authResp, err := http.DefaultClient.Do(authReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authResp.Body.Close()
+	if authResp.StatusCode != http.StatusOK || authResp.Header.Get("Access-Control-Allow-Origin") != "https://web.example.com" {
+		t.Fatalf("allowed CORS GET = %d, origin %q", authResp.StatusCode, authResp.Header.Get("Access-Control-Allow-Origin"))
+	}
+
+	evilReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/targets", nil)
+	evilReq.Header.Set("Authorization", "Bearer cors-token")
+	evilReq.Header.Set("Origin", "https://evil.example")
+	evilResp, err := http.DefaultClient.Do(evilReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evilResp.Body.Close()
+	if evilResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("disallowed origin status = %d, want 403", evilResp.StatusCode)
+	}
+	if _, _, err := normalizeOrigins([]string{"*", "https://web.example.com"}); err == nil {
+		t.Fatal("mixing * with explicit origins must fail")
+	}
+	if _, err := canonicalOrigin("https://web.example.com/path"); err == nil {
+		t.Fatal("an origin with a path must fail")
+	}
+}
+
+func TestRelayUnixSocketStartCloseAndValidation(t *testing.T) {
+	ctx := context.Background()
+	if err := ValidateConfig(Config{Token: "t"}); err == nil {
+		t.Fatal("missing listen addr and socket must fail validation")
+	}
+	if err := ValidateConfig(Config{Token: "t", ListenAddr: "127.0.0.1:0", TLSKeyFile: "k"}); err == nil {
+		t.Fatal("TLS key without certificate must fail validation")
+	}
+	if err := ValidateConfig(Config{Token: "t", ListenAddr: "127.0.0.1:0", Targets: []Target{{ID: "x", Kind: "bogus", Addr: "x"}}}); err == nil {
+		t.Fatal("unknown target kind must fail validation")
+	}
+	if err := ValidateConfig(Config{Token: "t", ListenAddr: "127.0.0.1:0", Targets: []Target{{ID: "h", Kind: "hermes", Addr: "ftp://x"}}}); err == nil {
+		t.Fatal("non-http hermes target must fail validation")
+	}
+	srv := NewServer(Config{Token: "t", ListenAddr: "127.0.0.1:0", TLSCertFile: filepath.Join(t.TempDir(), "missing.pem"), TLSKeyFile: filepath.Join(t.TempDir(), "missing.key")})
+	if err := srv.Start(ctx); err == nil {
+		t.Fatal("Start must fail on a missing TLS certificate")
+	}
+
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "relay.sock")
+	srv = NewServer(Config{Token: "unix-token", SocketPath: sock, Version: "9.9.9"})
+	if err := srv.Start(ctx); err != nil {
+		t.Fatalf("unix Start: %v", err)
+	}
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", sock)
+		},
+	}
+	client := &http.Client{Transport: tr, Timeout: 3 * time.Second}
+	defer tr.CloseIdleConnections()
+	resp, err := client.Get("http://relay.local/health")
+	if err != nil {
+		t.Fatalf("unix health: %v", err)
+	}
+	var health map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&health)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || health["version"] != "9.9.9" || health["ok"] != true {
+		t.Fatalf("unix health = %d %+v", resp.StatusCode, health)
+	}
+	if err := srv.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := os.Stat(sock); !os.IsNotExist(err) {
+		t.Fatalf("socket still exists after Close: %v", err)
+	}
+	if err := srv.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+}
+
+func TestRelayHermesProxyAcceptsRelayTicketAndStripsIt(t *testing.T) {
+	var gotQuery string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer backend.Close()
+	const relayToken = "hermes-ticket-token"
+	srv := NewServer(Config{
+		Token:   relayToken,
+		Targets: []Target{{ID: "h", Kind: "hermes", Addr: backend.URL, Token: "backend"}},
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	mint := func() string {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/ticket", nil)
+		req.Header.Set("Authorization", "Bearer "+relayToken)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out struct {
+			Ticket string `json:"ticket"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out.Ticket == "" {
+			t.Fatalf("ticket mint = %d %+v (%v)", resp.StatusCode, out, err)
+		}
+		return out.Ticket
+	}
+	ticket := mint()
+	resp, err := http.Get(ts.URL + "/v1/hermes/api/sessions?keep=1&relay_ticket=" + ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("proxy with relay_ticket status = %d, want 200", resp.StatusCode)
+	}
+	if gotQuery != "keep=1" {
+		t.Fatalf("backend query = %q, want relay_ticket stripped", gotQuery)
+	}
+	// Same ticket cannot authenticate a second request.
+	resp2, err := http.Get(ts.URL + "/v1/hermes/api/sessions?relay_ticket=" + ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("reused relay_ticket status = %d, want 401", resp2.StatusCode)
+	}
+}
+
+func TestRelayProxiesHermesWebSocketWithRelayTicket(t *testing.T) {
+	const backendToken = "ws-backend-token"
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/ws" || r.URL.Query().Get("ticket") != "hermes-ticket" ||
+			r.Header.Get("X-Hermes-Session-Token") != backendToken {
+			http.Error(w, "backend auth failed path="+r.URL.Path+" q="+r.URL.RawQuery, http.StatusForbidden)
+			return
+		}
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		for {
+			typ, data, err := ws.Read(r.Context())
+			if err != nil {
+				return
+			}
+			if err := ws.Write(r.Context(), typ, append([]byte("echo:"), data...)); err != nil {
+				return
+			}
+		}
+	}))
+	defer backend.Close()
+	const relayToken = "ws-relay-token"
+	srv := NewServer(Config{
+		Token:   relayToken,
+		Targets: []Target{{ID: "h", Kind: "hermes", Addr: backend.URL, Token: backendToken}},
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	ticketReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/ticket", nil)
+	ticketReq.Header.Set("Authorization", "Bearer "+relayToken)
+	ticketResp, err := http.DefaultClient.Do(ticketReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var minted struct {
+		Ticket string `json:"ticket"`
+	}
+	_ = json.NewDecoder(ticketResp.Body).Decode(&minted)
+	ticketResp.Body.Close()
+	if minted.Ticket == "" {
+		t.Fatal("no relay ticket minted")
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/v1/hermes/api/ws?ticket=hermes-ticket&relay_ticket=" + minted.Ticket
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, wsURL, nil)
+	if err != nil {
+		t.Fatalf("proxied hermes websocket: %v", err)
+	}
+	defer ws.CloseNow()
+	if err := ws.Write(ctx, websocket.MessageText, []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	_, got, err := ws.Read(ctx)
+	if err != nil || string(got) != "echo:hello" {
+		t.Fatalf("proxied hermes websocket reply = %q, %v", got, err)
 	}
 }

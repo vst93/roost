@@ -26,19 +26,19 @@ func TestAppearanceKeepsTheSourceEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, ok := tt.Access(S("settings.name")); ok || a.settingsPage != settingsAppearancePage {
+	if _, ok := tt.AccessNamed(S("settings.name")); ok || a.settingsPage != settingsAppearancePage {
 		t.Fatal("source form still visible in Appearance")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.form.editing != owner || a.form.name != "Unsaved name" {
+	if a.form.editing != owner || a.form.name.Get() != "Unsaved name" {
 		t.Fatal("Appearance discarded the source form")
 	}
 	settingsClickField(t, tt, S("settings.name"))
 	tt.Key(ui.Cmd, ui.KeyZ)
 	tt.Frame()
-	if a.form.name != "Original name" {
-		t.Fatalf("editor lost its Undo history: %q", a.form.name)
+	if a.form.name.Get() != "Original name" {
+		t.Fatalf("editor lost its Undo history: %q", a.form.name.Get())
 	}
 }
 
@@ -63,7 +63,7 @@ func TestAppearanceIsReachableByKeyboard(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := r25Settings(t)
-			tt := ui.NewTester(a.View, tc.w, tc.h)
+			tt := ui.NewTester(a.View, float32(tc.w), float32(tc.h))
 			tt.Frame()
 			if !r17TabTo(t, tt, S("settings.appearance"), ui.Rect{}) {
 				t.Fatal("Tab did not reach Appearance")
@@ -87,7 +87,7 @@ func TestAppearanceControlsAllArrive(t *testing.T) {
 	a := r25Settings(t)
 	a.showPreferences(settingsAppearancePage)
 	const w, h = 520, 460
-	tt := ui.NewTester(a.View, w, h)
+	tt := ui.NewTester(a.View, float32(w), float32(h))
 	tt.Frame()
 	seen := map[string]bool{}
 	note := func(name string, r ui.Rect) {

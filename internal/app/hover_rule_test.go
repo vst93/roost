@@ -35,22 +35,21 @@ func TestEveryToolbarControlShowsHover(t *testing.T) {
 				if !ok {
 					t.Fatalf("%s not found", label)
 				}
-				cy := int(b.Bounds.Y + b.Bounds.H/2)
-				tt.Move(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+				px, cy := int(b.Bounds.X+4), int(b.Bounds.Y+b.Bounds.H/2)
+				rest := tt.Image().RGBAAt(px, cy)
+				tt.MoveTo(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 				tt.Frame()
 				// The tint eases in; the settled colour needs a frame or two.
 				tt.Advance(400 * time.Millisecond)
 				tt.Frame()
-				img := tt.Image()
-				inside := img.RGBAAt(int(b.Bounds.X+4), cy)
-				outside := img.RGBAAt(int(b.Bounds.X-8), cy)
+				hovered := tt.Image().RGBAAt(px, cy)
 				// A hover has to be visible, not merely different: a one-point
 				// shift is a rounding error, and that is what shipped.
-				d := absInt(int(inside.R)-int(outside.R)) + absInt(int(inside.G)-int(outside.G)) + absInt(int(inside.B)-int(outside.B))
+				d := absInt(int(hovered.R)-int(rest.R)) + absInt(int(hovered.G)-int(rest.G)) + absInt(int(hovered.B)-int(rest.B))
 				if d < 12 {
-					t.Errorf("%s hover is too faint: inside=%v outside=%v delta=%d", label, inside, outside, d)
+					t.Errorf("%s hover is too faint: rest=%v hovered=%v delta=%d", label, rest, hovered, d)
 				}
-				tt.Move(0, 0)
+				tt.MoveTo(ui.Point{X: 0, Y: 0})
 				tt.Frame()
 				tt.Advance(400 * time.Millisecond)
 			}

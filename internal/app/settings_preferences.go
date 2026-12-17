@@ -2,8 +2,11 @@ package app
 
 import (
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/store"
 )
@@ -13,11 +16,30 @@ type settingsPage int
 const (
 	settingsSourcePage settingsPage = iota
 	settingsAppearancePage
+	settingsSidebarPage
 	settingsTerminalPage
 	settingsRelayPage
 )
 
-var settingsPreferencePages = [...]settingsPage{settingsAppearancePage, settingsTerminalPage, settingsRelayPage}
+var settingsPreferencePages = [...]settingsPage{
+	// The same control as the filter panel and the quick settings: a flat trough with a
+	// travelling lens, because this row is already inside a dialog of the material. See
+	// lensControl.
+	// preferenceSlider is a number between lo and hi, as a slider with a tick at each
+	// step and the number in words beside it: a list's length is a range rather than a
+	// few named choices, so the segmented control above would have to grow a segment for
+	// every value, and a pair of arrows asks a person to click their way across.
+	// The track and the knob are glass, like everything else that sits on this
+	// window's surfaces. Two flat fills on a panel of real material was the one
+	// place the light stopped.
+	//
+	// The knob's glass is drawn first and its rim second, so the knob reads as
+	// a thing on the track rather than a hole in it.
+	// The composer's history list: how many recent prompts it offers, and which
+	// end of them is nearest the editor. Both are its own setting rather than a
+	// constant because the right answer is the person's window: a short one has
+	// room for a handful, and a tall one for more.
+	settingsAppearancePage, settingsSidebarPage, settingsTerminalPage, settingsRelayPage}
 
 func (p settingsPage) title() string {
 	switch p {
@@ -25,143 +47,152 @@ func (p settingsPage) title() string {
 		return S("tab.terminal")
 	case settingsRelayPage:
 		return "Roost Relay"
+	case settingsSidebarPage:
+		return S("settings.sidebar")
 	default:
 		return S("settings.appearance")
 	}
 }
-
 func (p settingsPage) icon() string {
 	switch p {
 	case settingsTerminalPage:
 		return "terminal"
 	case settingsRelayPage:
 		return "sessions"
+	case settingsSidebarPage:
+		return "filter"
 	default:
 		return "gear"
 	}
 }
-
 func (a *App) showPreferences(page settingsPage) {
-	a.settingsPage, a.settingsSources = page, false
+	a.settingsPage = page
+	a.settingsSources = false
+	// The page the settings view is on is what its key is made of, and the
+	// key is only re-read as the revision moves.
+	a.refresh()
 }
-
-func (a *App) preferenceFields(c *ui.Context, page settingsPage) {
+func (a *App) preferenceFields(page settingsPage) {
 	s := a.settings.Get()
 	switch page {
 	case settingsAppearancePage:
-		a.appearanceFields(c, s)
+		a.appearanceFields(s)
+	case settingsSidebarPage:
+		a.sidebarPreferenceFields(s)
 	case settingsTerminalPage:
-		a.terminalPreferenceFields(c, s)
+		a.terminalPreferenceFields(s)
 	case settingsRelayPage:
-		a.relayPreferenceFields(c, s)
+		a.relayPreferenceFields(s)
 	}
 }
-
-func (a *App) preferenceChoice(c *ui.Context, label string, index int, options []string, change func(int)) {
-	w, _ := c.Size()
-	if !compactSettings(c) {
+func (a *App) preferenceChoice(key, label string, index int, options []string, change func(int)) {
+	c := ui.Current()
+	w, _ := windowSize(c)
+	if !compactSettings() {
 		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
 	}
-	layout := ui.Row(c).AlignItems(ui.Center).Gap(Space16)
+	layout := ui.Row().Style(style.Align(style.Center), style.Gap(Space16))
 	if w < 540 {
-		layout = ui.Column(c).Gap(Space8)
+		layout = ui.Column().Style(style.Gap(Space8))
 	}
-	layout.Padding(Space12, 0).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Grow(1).Wrap()
-		// The same control as the filter panel and the quick settings: a flat trough with a
-		// travelling lens, because this row is already inside a dialog of the material. See
-		// lensControl.
-		row := lensRow{key: "pref-" + label, selected: index}
+	layout.Style(style.Padding(Space12, 0)).Children(func() {
+		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
+		row := lensRow{key: "pref-" + key, selected: index}
 		for i, name := range options {
 			row.options = append(row.options, lensOption{key: itoa(i), label: name})
 		}
 		width := min(float32(340), max(float32(220), w-2*Space16))
-		ui.Row(c).Width(width).MinWidth(width).
-			MinHeight(max(a.segmentedHeight(), settingsControlHeight(c)+2*Space4)).
-			Children(func() {
-				before := index
-				a.lensControl(c, []lensRow{row}, func(_, option int) { index = option })
-				if index != before {
-					change(index)
-				}
+		ui.Row().Style(style.Width(width), style.MinWidth(width), style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4))).Children(func() {
+			a.lensControl([]lensRow{row}, func(_, option int) {
+				index = option
+				change(option)
 			})
+		})
 	})
 }
 
-// preferenceSlider is a number between lo and hi, as a slider with a tick at each
-// step and the number in words beside it: a list's length is a range rather than a
-// few named choices, so the segmented control above would have to grow a segment for
-// every value, and a pair of arrows asks a person to click their way across.
-func (a *App) preferenceSlider(c *ui.Context, label string, value, lo, hi int, change func(int)) {
-	w, _ := c.Size()
-	if !compactSettings(c) {
+func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)) {
+	c := ui.Current()
+	w, _ := windowSize(c)
+	if !compactSettings() {
 		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
 	}
-	layout := ui.Row(c).AlignItems(ui.Center).Gap(Space16)
+	layout := ui.Row().Style(style.Align(style.Center), style.Gap(Space16))
 	if w < 540 {
-		layout = ui.Column(c).Gap(Space8)
+		layout = ui.Column().Style(style.Gap(Space8))
 	}
-	layout.Padding(Space12, 0).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Grow(1).Wrap()
+	layout.Style(style.Padding(Space12, 0)).Children(func() {
+		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
 		width := min(float32(340), max(float32(220), w-2*Space16))
-		ui.Row(c).Width(width).MinWidth(width).Gap(Space12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, fmt.Sprint(value)).FontSize(FontLabel).TextColor(a.pal.Text).
-				MinWidth(Space16).TextAlign(ui.End)
-			v := float64(value)
-			slider := ui.StepSlider(c, &v, float64(lo), float64(hi), 1).Grow(1).Label(label)
-			if slider.Changed() {
-				change(int(v))
-			}
+		ui.Row().Style(style.Width(width), style.MinWidth(width), style.Gap(Space12), style.Align(style.Center), style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4))).Children(func() {
+			v := ui.NewSignal(float64(value))
+			ui.Text(func() string { return fmt.Sprint(int(v.Get())) }).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MinWidth(Space16), style.TextAlign(style.End))
+			ui.StepSlider(v, float64(lo), float64(hi), 1).Style(style.Grow(1), style.MinHeight(max(a.tapMin(), settingsControlHeight()))).Label(label)
+			primed := newLocal(func() bool { return false })
+			ui.Watch(func() float64 {
+				return v.Get()
+			}, func(nv, _ float64) {
+				if !*primed {
+					*primed = true
+					return
+				}
+				change(int(nv))
+			})
 		})
 	})
 }
-
-func (a *App) preferenceSwitch(c *ui.Context, label string, value bool, change func(bool)) {
-	a.settingsSwitch(c, label, value, false, change)
+func (a *App) preferenceSwitch(label string, value bool, change func(bool)) {
+	a.settingsSwitch(label, value, false, change)
 }
-
-func (a *App) settingsSwitch(c *ui.Context, label string, value, disabled bool, change func(bool)) {
-	ui.Row(c).MinHeight(52).Padding(Space8, 0).Gap(Space16).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(Space4).Children(func() {
-			ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Wrap()
+func (a *App) settingsSwitch(label string, value, disabled bool, change func(bool)) {
+	ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space16), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
+			ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text))
 			if disabled {
-				ui.Text(c, S("history.notInstalled")).FontSize(12).TextColor(a.pal.Text2).Wrap()
+				ui.Text(S("history.notInstalled")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 			}
 		})
-		touch := max(a.tapMin(), settingsControlHeight(c))
-		sw := ui.SwitchBase(c, &value).Label(label).Size(max(36, touch), max(20, touch)).Shrink(0).Disabled(disabled)
+		a.settingsSwitchControl(label, value, disabled, change)
+	})
+}
+
+// settingsSwitchControl is the switch itself, without a label column, for rows
+// that lay out their own label and actions around it.
+func (a *App) settingsSwitchControl(label string, value, disabled bool, change func(bool)) ui.Element {
+	touch := max(a.tapMin(), settingsControlHeight())
+	sig := ui.NewSignal(value)
+	sw := ui.SwitchBase(sig).Label(label).Style(style.Width(max(36, touch)), style.Height(max(20, touch)), style.NoShrink(true)).Disabled(disabled)
+	sw.Draw(func(p *ui.Painter, bounds ui.Rect) {
+		const width, height = 36, 20
+		on := sig.Peek()
 		position := float32(0)
-		if value {
+		if on {
 			position = 1
 		}
-		if !c.Preferences().ReduceMotion {
-			position = sw.Animate("knob", position, MotionQuick)
+		track := ui.Rect{X: bounds.X + (bounds.W-width)/2, Y: bounds.Y + (bounds.H-height)/2, W: width, H: height}
+		a.pal.switchTrack(on).PaintMaterial(p, track, [4]float32{height / 2, height / 2, height / 2, height / 2})
+		knob := ui.Rect{X: track.X + 2 + (width-height)*position, Y: track.Y + 2, W: 16, H: 16}
+		if disabled {
+			p.Fill(knob, a.pal.Text3.Alpha(.45), 8)
+			return
 		}
-		sw.Draw(func(p *ui.Painter, bounds ui.Rect) {
-			const width, height = 36, 20
-			track := ui.Rect{X: bounds.X + (bounds.W-width)/2, Y: bounds.Y + (bounds.H-height)/2, W: width, H: height}
-			// The track and the knob are glass, like everything else that sits on this
-			// window's surfaces. Two flat fills on a panel of real material was the one
-			// place the light stopped.
-			//
-			// The knob's glass is drawn first and its rim second, so the knob reads as
-			// a thing on the track rather than a hole in it.
-			a.pal.switchTrack(value).PaintMaterial(p, track, [4]float32{height / 2, height / 2, height / 2, height / 2})
-			knob := ui.Rect{X: track.X + 2 + (width-height)*position, Y: track.Y + 2, W: 16, H: 16}
-			if disabled {
-				p.Fill(knob, a.pal.Text3.Alpha(.45), 8)
-				return
-			}
-			a.pal.switchKnob().PaintMaterial(p, knob, [4]float32{8, 8, 8, 8})
-		})
-		if sw.Changed() {
-			change(value)
-		}
+		a.pal.switchKnob().PaintMaterial(p, knob, [4]float32{8, 8, 8, 8})
 	})
+	primed := newLocal(func() bool { return false })
+	ui.Watch(func() bool {
+		return sig.Get()
+	}, func(v, _ bool) {
+		sw.Repaint()
+		if !*primed {
+			*primed = true
+			return
+		}
+		change(v)
+	})
+	return sw
 }
-
-func (a *App) appearanceFields(c *ui.Context, s store.Settings) {
-	ui.Column(c).Dividers(1, a.pal.Stroke).Children(func() {
+func (a *App) appearanceFields(s store.Settings) {
+	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 		theme := 0
 		switch s.Theme {
 		case "dark":
@@ -169,49 +200,69 @@ func (a *App) appearanceFields(c *ui.Context, s store.Settings) {
 		case "light":
 			theme = 2
 		}
-		a.preferenceChoice(c.Key("theme"), S("settings.theme"), theme,
-			[]string{S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")}, func(i int) {
-				a.setSettings(func(s *store.Settings) { s.Theme = []string{"system", "dark", "light"}[i] })
+		a.preferenceChoice("theme", S("settings.theme"), theme, []string{S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.Theme = []string{"system", "dark", "light"}[i]
 			})
+		})
 		lang := 0
 		if s.Lang == "zh-Hans" {
 			lang = 1
 		}
-		a.preferenceChoice(c.Key("language"), S("settings.language"), lang, []string{"English", "中文"}, func(i int) {
-			a.setSettings(func(s *store.Settings) { s.Lang = []string{"en", "zh-Hans"}[i] })
+		a.preferenceChoice("language", S("settings.language"), lang, []string{"English", "中文"}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.Lang = []string{"en", "zh-Hans"}[i]
+			})
 		})
 		width := 0
 		if s.WideChat {
 			width = 1
 		}
-		a.preferenceChoice(c.Key("chat-width"), S("settings.readingWidth"), width,
-			[]string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
-				a.setSettings(func(s *store.Settings) { s.WideChat = i == 1 })
+		a.preferenceChoice("reading-width", S("settings.readingWidth"), width, []string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.WideChat = i == 1
 			})
-		// The composer's history list: how many recent prompts it offers, and which
-		// end of them is nearest the editor. Both are its own setting rather than a
-		// constant because the right answer is the person's window: a short one has
-		// room for a handful, and a tall one for more.
-		a.preferenceSlider(c.Key("history-limit"), S("settings.historyLimit"), historyLimitOf(s.HistoryLimit),
-			promptHistoryLimitMin, promptHistoryLimitMax, func(n int) {
-				a.setSettings(func(s *store.Settings) { s.HistoryLimit = n })
+		})
+		a.preferenceSlider(S("settings.historyLimit"), historyLimitOf(s.HistoryLimit), promptHistoryLimitMin, promptHistoryLimitMax, func(n int) {
+			a.setSettings(func(s *store.Settings) {
+				s.HistoryLimit = n
 			})
+		})
 		order := 0
 		if s.HistoryNewestFirst {
 			order = 1
 		}
-		a.preferenceChoice(c.Key("history-order"), S("settings.historyOrder"), order,
-			[]string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
-				a.setSettings(func(s *store.Settings) { s.HistoryNewestFirst = i == 1 })
+		a.preferenceChoice("history-order", S("settings.historyOrder"), order, []string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.HistoryNewestFirst = i == 1
 			})
-		a.preferenceSwitch(c.Key("notifications"), S("settings.notifications"), s.Notify, func(on bool) {
-			a.setSettings(func(s *store.Settings) { s.Notify = on })
+		})
+		a.preferenceSwitch(S("settings.notifications"), s.Notify, func(on bool) {
+			a.setSettings(func(s *store.Settings) {
+				s.Notify = on
+			})
+		})
+		thinking := 0
+		switch s.ThinkingDisplay {
+		case "hidden":
+			thinking = 1
+		case "unified":
+			thinking = 2
+		}
+		a.preferenceChoice("thinking", S("settings.thinking"), thinking, []string{S("settings.thinkingInline"), S("settings.thinkingHidden"), S("settings.thinkingUnified")}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.ThinkingDisplay = []string{"", "hidden", "unified"}[i]
+			})
+		})
+		a.preferenceSwitch(S("settings.confirmClose"), s.ConfirmClose, func(on bool) {
+			a.setSettings(func(s *store.Settings) {
+				s.ConfirmClose = on
+			})
 		})
 	})
 }
-
-func (a *App) terminalPreferenceFields(c *ui.Context, s store.Settings) {
-	ui.Column(c).Dividers(1, a.pal.Stroke).Children(func() {
+func (a *App) terminalPreferenceFields(s store.Settings) {
+	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 		cursor := 0
 		switch s.TerminalCursor {
 		case "underline":
@@ -219,10 +270,11 @@ func (a *App) terminalPreferenceFields(c *ui.Context, s store.Settings) {
 		case "block":
 			cursor = 2
 		}
-		a.preferenceChoice(c.Key("cursor"), S("settings.terminalCursor"), cursor,
-			[]string{S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")}, func(i int) {
-				a.setSettings(func(s *store.Settings) { s.TerminalCursor = []string{"bar", "underline", "block"}[i] })
+		a.preferenceChoice("terminal-cursor", S("settings.terminalCursor"), cursor, []string{S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.TerminalCursor = []string{"bar", "underline", "block"}[i]
 			})
+		})
 		sizes := [...]float32{12, 13, 14, 15, 16}
 		size := 1
 		for i, px := range sizes {
@@ -231,8 +283,10 @@ func (a *App) terminalPreferenceFields(c *ui.Context, s store.Settings) {
 				break
 			}
 		}
-		a.preferenceChoice(c.Key("font"), S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
-			a.setSettings(func(s *store.Settings) { s.TerminalFontSize = sizes[i] })
+		a.preferenceChoice("terminal-font-size", S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.TerminalFontSize = sizes[i]
+			})
 		})
 		presets := [...]struct{ x, y float32 }{{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20}}
 		labels := []string{"8 × 6", "12 × 8", "16 × 12", "20 × 16", "24 × 20"}
@@ -243,21 +297,23 @@ func (a *App) terminalPreferenceFields(c *ui.Context, s store.Settings) {
 				break
 			}
 		}
-		a.preferenceChoice(c.Key("padding"), S("settings.terminalPadding"), padding, labels, func(i int) {
+		a.preferenceChoice("terminal-padding", S("settings.terminalPadding"), padding, labels, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.TerminalPaddingX, s.TerminalPaddingY = presets[i].x, presets[i].y
 			})
 		})
-		a.preferenceSwitch(c.Key("copy"), S("settings.terminalCopyOnSelect"), s.TerminalCopyOnSelect, func(on bool) {
-			a.setSettings(func(s *store.Settings) { s.TerminalCopyOnSelect = on })
+		a.preferenceSwitch(S("settings.terminalCopyOnSelect"), s.TerminalCopyOnSelect, func(on bool) {
+			a.setSettings(func(s *store.Settings) {
+				s.TerminalCopyOnSelect = on
+			})
 		})
 	})
 }
-
-func (a *App) relayPreferenceFields(c *ui.Context, s store.Settings) {
-	ui.Column(c).Gap(Space8).Children(func() {
-		ui.Text(c, S("settings.relayIntro")).FontSize(13).TextColor(a.pal.Text2).Wrap()
-		a.preferenceSwitch(c.Key("relay"), S("settings.relayServer"), s.RelayEnabled, func(on bool) {
+func (a *App) relayPreferenceFields(s store.Settings) {
+	listen := ui.NewSignal(relayListenValue(s.RelayListen))
+	ui.Column().Style(style.Gap(Space12)).Children(func() {
+		ui.Text(S("settings.relayIntro")).Style(style.FontSize(13), style.TextColor(a.pal.Text2))
+		a.preferenceSwitch(S("settings.relayServer"), s.RelayEnabled, func(on bool) {
 			a.setSettings(func(s *store.Settings) {
 				s.RelayEnabled = on
 				if on && strings.TrimSpace(s.RelayListen) == "" {
@@ -265,15 +321,97 @@ func (a *App) relayPreferenceFields(c *ui.Context, s store.Settings) {
 				}
 			})
 		})
-		if s.RelayEnabled && a.relayErr == nil {
-			listen := s.RelayListen
-			if listen == "" {
-				listen = "127.0.0.1:9443"
+		ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+			ui.Text(S("settings.relayListen")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			in := a.textInput(listen)
+			in.Placeholder("127.0.0.1:9443")
+			in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+			in.Label(S("settings.relayListen"))
+			ui.Text(S("settings.relayListenHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+			a.settingsButton(S("settings.relayApply")).OnClick(func() {
+				addr := strings.TrimSpace(listen.Get())
+				if !validRelayListen(addr) {
+					a.toastErr(S("settings.relayInvalidListen"))
+					return
+				}
+				if addr == "" {
+					addr = "127.0.0.1:9443"
+				}
+				listen.Set(addr)
+				a.setSettings(func(st *store.Settings) {
+					st.RelayListen = addr
+				})
+			})
+		})
+		ui.Dynamic(func() {
+			a.rev.Get()
+			cur := a.settings.Get()
+			if !cur.RelayEnabled {
+				return
 			}
-			ui.Text(c, fmt.Sprintf(S("settings.relayListening"), listen)).FontSize(12).TextColor(a.pal.Text2).Wrap()
-		}
-		if a.relayErr != nil {
-			ui.Text(c, a.relayErr.Error()).FontSize(12).TextColor(a.pal.Blocked).Wrap()
-		}
+			if a.relayErr != nil {
+				ui.Text(a.relayErr.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
+			} else {
+				ui.Textf(S("settings.relayListening"), relayListenValue(cur.RelayListen)).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			}
+			tok := a.relayToken
+			if tok == "" {
+				tok = a.secret("roost-relay", "token")
+			}
+			if tok != "" {
+				ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+					ui.Text(S("settings.relayToken")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+					ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+						ui.Text(maskRelayToken(tok)).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1))
+						a.settingsButton(S("settings.relayCopyToken")).OnClick(func() {
+							if err := a.writeClipboard(tok); err != nil {
+								a.toastErr(err.Error())
+								return
+							}
+							a.toast(S("settings.relayTokenCopied"))
+						})
+					})
+					ui.Text(S("settings.relayTokenHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+				})
+			}
+			ui.Column().Style(style.Gap(Space4), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+				ui.Text(S("settings.relayTargets")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+				targets := a.relayTargets(cur)
+				if len(targets) == 0 {
+					ui.Text(S("settings.relayNoTargets")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+					return
+				}
+				for _, t := range targets {
+					ui.Text(t.ID+" · "+t.Kind+" · "+t.Addr).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1))
+				}
+			})
+		})
 	})
+}
+
+func relayListenValue(addr string) string {
+	if s := strings.TrimSpace(addr); s != "" {
+		return s
+	}
+	return "127.0.0.1:9443"
+}
+
+func validRelayListen(addr string) bool {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return true
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	p, err := strconv.Atoi(port)
+	return err == nil && p >= 0 && p <= 65535
+}
+
+func maskRelayToken(tok string) string {
+	if len(tok) > 4 {
+		return "••••••••" + tok[len(tok)-4:]
+	}
+	return "••••••••"
 }

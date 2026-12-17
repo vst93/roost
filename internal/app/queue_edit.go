@@ -2,17 +2,18 @@ package app
 
 import (
 	"errors"
-	"fmt"
+
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/store"
 )
 
 type queueItemEdit struct {
-	text              string
+	text              *ui.Signal[string]
 	discard           bool
 	navigationBlocked bool
 }
@@ -37,7 +38,7 @@ func (a *App) beginQueueEdit(d *queueDetailState) {
 	if d == nil || d.edit != nil || !a.queueEditAllowed(d) {
 		return
 	}
-	d.edit = &queueItemEdit{text: d.text}
+	d.edit = &queueItemEdit{text: ui.NewSignal(d.text)}
 	d.err, d.notice, d.confirm = nil, "", false
 	a.refresh()
 }
@@ -46,7 +47,7 @@ func (a *App) cancelQueueEdit(d *queueDetailState) {
 	if a.queueDetail != d || d.edit == nil {
 		return
 	}
-	if d.edit.text != d.text {
+	if d.edit.text.Get() != d.text {
 		d.edit.discard = true
 	} else {
 		d.edit = nil
@@ -68,7 +69,7 @@ func (a *App) saveQueueEdit(d *queueDetailState, edit *queueItemEdit) {
 	if d == nil || d.edit != edit || edit == nil || edit.discard || !a.queueEditCurrent(d) {
 		return
 	}
-	err := a.local.ReplaceQueued(d.key, d.queue, d.index, edit.text)
+	err := a.local.ReplaceQueued(d.key, d.queue, d.index, edit.text.Get())
 	if err != nil {
 		d.err = err
 		if errors.Is(err, store.ErrQueueEditChanged) || errors.Is(err, store.ErrQueueEditUnsafe) {
@@ -76,61 +77,73 @@ func (a *App) saveQueueEdit(d *queueDetailState, edit *queueItemEdit) {
 		}
 		return
 	}
-	d.text = edit.text
+	d.text = edit.text.Get()
 	d.queue = slices.Clone(d.queue)
-	d.queue[d.index] = edit.text
+	d.queue[d.index] = edit.text.Get()
 	d.edit, d.err, d.notice = nil, nil, "queue.editSaved"
 	a.refresh()
 }
 
-func (a *App) queueEditView(c *ui.Context, d *queueDetailState) {
+func (a *App) queueEditView(d *queueDetailState) {
+	c := ui.Current()
 	edit := d.edit
 	current := a.queueEditCurrent(d)
-	w, h := c.Size()
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
+	w, h := windowSize(c)
+	ui.Overlay(func() {
+		back := a.overlayBack()
 		var panel ui.Element
 		back.Children(func() {
-			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
-				Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("queue.edit")).Children(func() {
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf(S("queue.itemNumber"), d.index+1)).FontSize(FontInput).Bold().TextColor(a.pal.Text).Grow(1)
-					if a.button(c, S("settings.cancel")).Clicked() {
+			panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(640), w-32)), s.Height(min(float32(660), h-32)), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("queue.edit")).Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					ui.Textf(S("queue.itemNumber"), d.index+1).Style(s.FontSize(FontInput), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+					a.button(S("settings.cancel")).OnClick(func() {
 						a.cancelQueueEdit(d)
-					}
+					})
 				})
-				ui.Text(c, localSessionLabel(d.key)+" · "+a.sourceName(d.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
-				ui.Text(c, S("queue.editHint")).FontSize(11).TextColor(a.pal.Text2).Wrap()
-				a.textArea(c.Key(edit), &edit.text).Label(S("queue.editText")).MinHeight(0).Grow(1).FillWidth().
-					Padding(Space8).FixedLineHeight(21).FontSize(13).AutoFocus()
+				ui.Text(localSessionLabel(d.key)+" · "+a.sourceName(d.key.Source)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+				ui.Text(S("queue.editHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				in := a.textArea(edit.text)
+				in.Element = in.Element.Style(s.MinHeight(0), s.Grow(1), s.Width(s.Fill), s.Padding(Space8), s.FixedLineHeight(21), s.FontSize(13))
+				in.Label(S("queue.editText")).AutoFocus()
 				if edit.navigationBlocked {
-					ui.Text(c, S("queue.editNavigation")).FontSize(11).TextColor(a.pal.Text2).Wrap()
+					ui.Text(S("queue.editNavigation")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				}
 				if !current {
-					ui.Text(c, S("queue.editChanged")).FontSize(11).TextColor(a.pal.Blocked).Wrap()
+					ui.Text(S("queue.editChanged")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 				} else if d.err != nil || a.local.Err() != nil {
-					ui.Text(c, S("queue.saveFailed")).FontSize(11).TextColor(a.pal.Blocked).Wrap()
+					ui.Text(S("queue.saveFailed")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 				}
-				if edit.discard {
-					ui.Text(c, S("queue.editDiscardHint")).FontSize(11).TextColor(a.pal.Text2).Wrap()
-					ui.Row(c).Gap(Space8).Wrap().Children(func() {
-						if a.button(c, S("queue.keepEditing")).Clicked() {
-							edit.discard = false
-						}
-						if a.button(c, S("queue.discardEdit")).Clicked() {
-							d.edit = nil
-							d.err = nil
-						}
-					})
-				} else {
-					if a.primaryButton(c, S("queue.saveEdit")).Disabled(!current || a.local.Err() != nil || !utf8.ValidString(edit.text) || strings.TrimSpace(edit.text) == "").Clicked() {
-						a.saveQueueEdit(d, edit)
+				// What is under the editor is a question the form asks of
+				// the edit, not a property of the editor: it is bound, and
+				// remade as the revision moves, so an Escape shows its hint
+				// without remaking what was typed.
+				ui.Dynamic(func() {
+					a.rev.Get()
+					if edit.discard {
+						ui.Text(S("queue.editDiscardHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+							a.button(S("queue.keepEditing")).OnClick(func() {
+								edit.discard = false
+								a.refresh()
+							})
+							a.button(S("queue.discardEdit")).OnClick(func() {
+								d.edit = nil
+								d.err = nil
+								a.refresh()
+							})
+						})
+					} else {
+						a.primaryButton(S("queue.saveEdit")).Disabled(!current || a.local.Err() != nil || !utf8.ValidString(edit.text.Peek()) || strings.TrimSpace(edit.text.Peek()) == "").OnClick(func() {
+							a.saveQueueEdit(d, edit)
+						})
 					}
-				}
+				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
+		close := func() {
 			a.cancelQueueEdit(d)
 		}
+		back.OverlayShortcut(0, ui.KeyEscape, close)
+		panel.OnPressOutside(close)
 	})
 }

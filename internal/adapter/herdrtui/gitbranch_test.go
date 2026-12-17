@@ -79,3 +79,25 @@ func TestNoRepositoryMeansNoBranch(t *testing.T) {
 		t.Errorf("branch of an empty path = %q", got)
 	}
 }
+
+// A branch switched while the window is open is seen on the next read, not
+// pinned to whatever was first cached.
+func TestABranchSwitchIsSeenOnTheNextRead(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	head := filepath.Join(dir, ".git", "HEAD")
+	if err := os.WriteFile(head, []byte("ref: refs/heads/feature/old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := cachedGitBranch(dir); got != "feature/old" {
+		t.Fatalf("first branch = %q", got)
+	}
+	if err := os.WriteFile(head, []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := cachedGitBranch(dir); got != "main" {
+		t.Errorf("branch after switch = %q, want main", got)
+	}
+}

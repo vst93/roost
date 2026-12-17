@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"os"
-
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/hermes"
@@ -14,10 +12,10 @@ import (
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
+	"net"
+	"os"
 )
 
-// Classify only structured evidence. Error bodies, URLs and wrapped Error()
-// strings may contain credentials, so diagnostics never display them verbatim.
 func sourceFailure(err error) (title, hint string) {
 	var httpErr *hermes.HTTPError
 	var network net.Error
@@ -48,12 +46,10 @@ func sourceFailure(err error) (title, hint string) {
 		return S("source.unknown"), S("source.unknownHint")
 	}
 }
-
 func sourceErrorText(err error) string {
 	title, hint := sourceFailure(err)
 	return title + "\n" + hint
 }
-
 func (a *App) openSourceSettings(id core.SourceID) {
 	if a.blockQueueEditNavigation() {
 		return
@@ -65,22 +61,26 @@ func (a *App) openSourceSettings(id core.SourceID) {
 	a.closeQueues()
 	a.drafts = nil
 	a.queueDetail = nil
-	a.screen = ScreenSettings
+	a.screen.Set(ScreenSettings)
 	a.editSource(a.sourceOf(id))
 }
-
-// Retrying a failed source pauses its retained queue before any read can
-// announce an idle session. It never clears an uncertain sending marker.
 func (a *App) retrySource(id core.SourceID) {
 	conn, ok := a.client.Conn(id)
 	if !ok || conn.Adapter == nil || a.sourceRetrying[id] {
 		return
 	}
-	for k, st := range a.local.All() {
+	for k, st := range // Classify only structured evidence. Error bodies, URLs and wrapped Error()
+	// strings may contain credentials, so diagnostics never display them verbatim.
+	// Retrying a failed source pauses its retained queue before any read can
+	// announce an idle session. It never clears an uncertain sending marker.
+	// This describes the saved connection, not edits still in the settings form.
+	a.local.All() {
 		if k.Source != id || len(st.Queue) == 0 {
 			continue
 		}
-		if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueuePaused = true }); err != nil {
+		if err := a.local.Update(k, func(s *store.SessionLocal) {
+			s.QueuePaused = true
+		}); err != nil {
 			a.queueSaveError(err)
 			return
 		}
@@ -102,7 +102,6 @@ func (a *App) retrySource(id core.SourceID) {
 		})
 	}()
 }
-
 func (a *App) refreshSource(id core.SourceID) {
 	conn, ok := a.client.Conn(id)
 	if !ok {
@@ -113,21 +112,21 @@ func (a *App) refreshSource(id core.SourceID) {
 		return
 	}
 	cl := a.client
-	go func() { _ = cl.Refresh(a.ctx, id) }()
+	go func() {
+		_ = cl.Refresh(a.ctx, id)
+	}()
 }
-
-// This describes the saved connection, not edits still in the settings form.
-func (a *App) sourceDiagnostics(c *ui.Context, id core.SourceID) {
+func (a *App) sourceDiagnostics(id core.SourceID) {
 	conn, ok := a.client.Conn(id)
 	if !ok {
 		if !a.settings.Get().Enabled(id) {
-			ui.Text(c, S("local.disabled")).FontSize(12).TextColor(a.pal.Text2)
-			ui.Text(c, S("local.boundary")).FontSize(11).TextColor(a.pal.Text3)
+			ui.Text(S("local.disabled")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			ui.Text(S("local.boundary")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
 		return
 	}
-	ui.Column(c).Gap(Space8).Children(func() {
-		ui.Text(c, S("source.savedConnection")+" · "+string(id)).FontSize(11).TextColor(a.pal.Text3)
+	ui.Column().Style(style.Gap(Space8)).Children(func() {
+		ui.Text(S("source.savedConnection")+" · "+string(id)).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		title, hint := S("conn.connected"), ""
 		col := a.pal.Text2
 		if a.sourceRetrying[id] {
@@ -138,24 +137,24 @@ func (a *App) sourceDiagnostics(c *ui.Context, id core.SourceID) {
 			title, hint = sourceFailure(conn.Err)
 			col = a.pal.Blocked
 		}
-		ui.Text(c, title).FontSize(12).TextColor(col)
+		ui.Text(title).Style(style.FontSize(12), style.TextColor(col))
 		if hint != "" {
-			ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text2)
+			ui.Text(hint).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 		}
 		if conn.State != client.StateConnected && conn.Adapter != nil {
-			if a.settingsButton(c, S("source.retry")).FontSize(11).Disabled(a.sourceRetrying[id] || conn.State == client.StateConnecting).Clicked() {
+			a.settingsButton(S("source.retry")).Style(style.FontSize(11)).Disabled(a.sourceRetrying[id] || conn.State == client.StateConnecting).OnClick(func() {
 				a.retrySource(id)
-			}
-			ui.Text(c, S("source.retryHint")).FontSize(11).TextColor(a.pal.Text3)
+			})
+			ui.Text(S("source.retryHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
 		if conn.Adapter != nil {
-			ui.Text(c, S("source.capabilities")+" · "+view.CapSummary(conn.Caps)).FontSize(11).TextColor(a.pal.Text2)
+			ui.Text(S("source.capabilities")+" · "+view.CapSummary(conn.Caps)).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 			_, screen := conn.Adapter.(adapter.ScreenReader)
 			if !screen || !conn.Caps.Has(core.CapTerminal) {
-				ui.Text(c, S("source.noScreen")).FontSize(11).TextColor(a.pal.Text3)
+				ui.Text(S("source.noScreen")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			}
 		} else {
-			ui.Text(c, S("source.capsUnknown")).FontSize(11).TextColor(a.pal.Text3)
+			ui.Text(S("source.capsUnknown")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
 		drafts, queued, held := 0, 0, 0
 		for k, st := range a.local.All() {
@@ -165,20 +164,24 @@ func (a *App) sourceDiagnostics(c *ui.Context, id core.SourceID) {
 			if st.Draft != "" {
 				drafts++
 			}
-			queued += len(st.Queue)
+			queued += len(st.Queue) + len(st.Pending)
 			if st.QueuePaused || st.QueueSending || st.QueueWait {
 				held += len(st.Queue)
 			}
+			for _, msg := range st.Pending {
+				if st.PendingPaused || msg.State == "sending" || msg.State == "failed" {
+					held++
+				}
+			}
 		}
-		ui.Text(c, fmt.Sprintf(S("source.localState"), drafts, queued, held)).FontSize(11).TextColor(a.pal.Text2)
-		ui.Text(c, S("source.retainedHint")).FontSize(11).TextColor(a.pal.Text3)
-		ui.Text(c, S("source.privacyHint")).FontSize(11).TextColor(a.pal.Text3)
+		ui.Textf(S("source.localState"), drafts, queued, held).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
+		ui.Text(S("source.retainedHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+		ui.Text(S("source.privacyHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 	})
 }
-
 func (a *App) historyErrorText(err error) string {
-	if conn, ok := a.client.Conn(a.selected.Source); ok && conn.State != client.StateConnected {
-		if a.sourceRetrying[a.selected.Source] {
+	if conn, ok := a.client.Conn(a.selected.Get().Source); ok && conn.State != client.StateConnected {
+		if a.sourceRetrying[a.selected.Get().Source] {
 			return S("source.retrying")
 		}
 		return sourceErrorText(conn.Err)

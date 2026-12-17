@@ -38,6 +38,9 @@ func TestTheReadingWidthButtonShowsTheWidthItHas(t *testing.T) {
 	if !a.settings.Get().WideChat {
 		t.Fatal("the button did not switch to the full width")
 	}
+	if left, _, _ := r18ProseSpan(t, tt, true); left > a.sidebarWidth+transcriptPad+1 {
+		t.Fatalf("transcript still has the standard gutter after widening: left=%g", left)
+	}
 
 	// The full width draws the wide frame, and its tooltip offers the standard
 	// column: the two states must not share one glyph, or the button would look

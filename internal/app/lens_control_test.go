@@ -1,9 +1,11 @@
 package app
 
 import (
+	"image"
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,9 +36,9 @@ func TestNoLensOnARowWithoutTheChoice(t *testing.T) {
 		{key: "a", selected: 1, options: []lensOption{{key: "a0", label: "A0"}, {key: "a1", label: "A1"}}},
 		{key: "b", selected: -1, options: []lensOption{{key: "b0", label: "B0"}, {key: "b1", label: "B1"}}},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(20).Children(func() {
-			a.lensControl(c, rows, func(_, _ int) {})
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(20)).Children(func() {
+			a.lensControl(rows, func(_, _ int) {})
 		})
 	}, 320, 160)
 	tt.Frame()
@@ -52,9 +54,9 @@ func TestTheLensKeepsItsIdentityAcrossAChange(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	index := 0
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		ui.Row(c).Padding(20).Children(func() {
-			a.lensControl(c, []lensRow{{
+	tt := ui.NewTesterWith(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl([]lensRow{{
 				key: "row", selected: index,
 				options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}, {key: "2", label: "Three"}},
 			}}, func(_, option int) { index = option })
@@ -81,9 +83,9 @@ func TestAPickLandsOnItsOption(t *testing.T) {
 		key: "row", selected: 0,
 		options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}},
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Padding(20).Children(func() {
-			a.lensControl(c, rows, func(row, option int) { picked = append(picked, [2]int{row, option}) })
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl(rows, func(row, option int) { picked = append(picked, [2]int{row, option}) })
 		})
 	}, 320, 120)
 	tt.Frame()
@@ -92,7 +94,9 @@ func TestAPickLandsOnItsOption(t *testing.T) {
 	if !ok {
 		t.Fatalf("no second option: %v", tt.Texts())
 	}
-	tt.ClickAt(second.Bounds.X+second.Bounds.W/2, second.Bounds.Y+second.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: second.Bounds.X + second.Bounds.W/2, Y: second.Bounds.Y + second.Bounds.H/2})
+	tt.Frame()
+	tt.Advance(time.Second)
 	tt.Frame()
 	if len(picked) == 0 {
 		t.Fatal("the pick was never reported")
@@ -102,15 +106,23 @@ func TestAPickLandsOnItsOption(t *testing.T) {
 			t.Fatalf("the picks were %v, want row 0 option 1", picked)
 		}
 	}
+	tt.Advance(time.Second)
+	if err := tt.Click("One"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(picked) != 2 || picked[1] != [2]int{0, 0} {
+		t.Fatalf("returning to the initial choice was lost: %v", picked)
+	}
 }
 
 func TestDraggingAcrossTheTrackPicksTheOptionUnderThePointer(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	selected := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Padding(20).Children(func() {
-			a.lensControl(c, []lensRow{{
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl([]lensRow{{
 				key: "row", selected: selected,
 				options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}, {key: "2", label: "Three"}},
 			}}, func(_, option int) { selected = option })
@@ -126,12 +138,20 @@ func TestDraggingAcrossTheTrackPicksTheOptionUnderThePointer(t *testing.T) {
 	if !ok {
 		t.Fatal("no third option")
 	}
-	tt.Press(one.Bounds.X+one.Bounds.W/2, one.Bounds.Y+one.Bounds.H/2)
+	tt.Press(ui.Point{X: one.Bounds.X + one.Bounds.W/2, Y: one.Bounds.Y + one.Bounds.H/2}, 0)
 	tt.Frame()
-	tt.Move(three.Bounds.X+three.Bounds.W/2, three.Bounds.Y+three.Bounds.H/2)
+	// The lens is paint-time state: dragging it moves the fill and nothing
+	// else. No element is made and no text shaped for the drag.
+	before := tt.Stats()
+	tt.MoveTo(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
 	tt.Frame()
-	tt.Release(three.Bounds.X+three.Bounds.W/2, three.Bounds.Y+three.Bounds.H/2)
+	tt.Release(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
 	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if d := statsDiff(tt.Stats(), before); d.Made != 0 || d.Shaped != 0 {
+		t.Errorf("dragging the lens made %d nodes and shaped %d runs, want neither: the fill moves as it paints", d.Made, d.Shaped)
+	}
 	if selected != 2 {
 		t.Fatalf("drag selected %d, want third option", selected)
 	}
@@ -142,7 +162,7 @@ func TestEveryPanelControlIsTheSameOne(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	waitSessions(t, a)
-	a.sidebarNav.panel = true
+	a.sidebarNav.panel.Set(true)
 	tt := ui.NewTester(a.View, 1240, 820)
 	for i := 0; i < 3; i++ {
 		tt.Frame()
@@ -179,8 +199,11 @@ func TestRestingHighlightAndTravellingLensAreDifferentStates(t *testing.T) {
 	if glass.clarity < .9 {
 		t.Errorf("the travelling lens is too frosted: clarity=%g", glass.clarity)
 	}
-	if lensSlide.Duration != 380*time.Millisecond {
-		t.Fatalf("lens slide is %s, want the reference tempo", lensSlide.Duration)
+	if lensSlideSpring.Spring.Stiffness != 196 || lensSlideSpring.Spring.Damping != 21 {
+		t.Fatalf("lens slide spring = %+v, want the reference omega 14 / zeta 0.75", lensSlideSpring.Spring)
+	}
+	if lensDragSpring.Spring.Stiffness != 1600 || lensPressSpring.Spring.Stiffness != 256 {
+		t.Fatalf("lens drag/press springs = %+v / %+v, want the reference springs", lensDragSpring.Spring, lensPressSpring.Spring)
 	}
 }
 
@@ -188,9 +211,9 @@ func TestRestingHighlightAndTravellingLensAreDifferentStates(t *testing.T) {
 func TestLensTrackAndSegmentsStayInsideANarrowParent(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(180).Padding(Space8).Children(func() {
-			a.lensControl(c, []lensRow{{
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(180), s.Padding(Space8)).Children(func() {
+			a.lensControl([]lensRow{{
 				key: "narrow", selected: 0,
 				options: []lensOption{{label: "Very long provider"}, {label: "Another long provider"}},
 			}}, func(_, _ int) {})
@@ -235,5 +258,152 @@ func TestTheLensGrowsAroundItsCenter(t *testing.T) {
 	}
 	if width := lensControlMinWidth([]lensOption{{label: "System"}, {label: "Light"}, {label: "Very long provider"}}); width < 3*(7*float32(len([]rune("Very long provider")))+20) {
 		t.Fatalf("minimum width %g compresses the longest choice", width)
+	}
+}
+
+// Holding another option opens glass under the press without choosing it yet;
+// letting go chooses it. A quick click still sends the lens travelling.
+func TestPressHoldOpensGlassBeforeChoosing(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	picked := [][2]int{}
+	tt := ui.NewTesterWith(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl([]lensRow{{
+				key: "row", selected: 0,
+				options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}, {key: "2", label: "Three"}},
+			}}, func(row, option int) { picked = append(picked, [2]int{row, option}) })
+		})
+	}, 360, 120, ui.TesterOptions{Now: time.Unix(1700000000, 0)})
+	tt.Frame()
+	tt.Frame()
+	two, ok := tt.AccessByRole(ui.RoleRadio, "Two")
+	if !ok {
+		t.Fatal("no second option")
+	}
+	p := ui.Point{X: two.Bounds.X + two.Bounds.W/2, Y: two.Bounds.Y + two.Bounds.H/2}
+	tt.PressButton(p, 0, 1)
+	tt.Frame()
+	if len(picked) != 0 {
+		t.Fatalf("pressing another option chose it before release: %v", picked)
+	}
+	tt.Advance(120 * time.Millisecond)
+	tt.Frame()
+	if len(picked) != 0 {
+		t.Fatalf("holding another option chose it before release: %v", picked)
+	}
+	tt.ReleaseButton(p, 0)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if len(picked) != 1 || picked[0] != [2]int{0, 1} {
+		t.Fatalf("releasing the held press chose %v, want row 0 option 1", picked)
+	}
+}
+
+// With Reduce Motion the selection jumps without the travelling lens.
+func TestLensControlJumpsUnderReduceMotion(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	selected := 0
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl([]lensRow{{
+				key: "row", selected: selected,
+				options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}},
+			}}, func(_, option int) { selected = option })
+		})
+	}, 320, 120)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	tt.Frame()
+	two, ok := tt.AccessByRole(ui.RoleRadio, "Two")
+	if !ok {
+		t.Fatal("no second option")
+	}
+	tt.ClickAt(ui.Point{X: two.Bounds.X + two.Bounds.W/2, Y: two.Bounds.Y + two.Bounds.H/2})
+	tt.Frame()
+	if selected != 1 {
+		t.Fatalf("reduce motion click selected %d, want 1", selected)
+	}
+}
+
+func lensPixelsDiffer(a, b *image.RGBA, r ui.Rect) int {
+	n := 0
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// A parent rebuild (theme, language, reading width) remounts the control; the
+// new control still travels from the old option instead of flashing to the
+// selected one.
+func TestLensKeepsTravelingAcrossAParentRebuild(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	selected := ui.NewSignal(0)
+	tt := ui.NewTesterWith(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			ui.DynamicOn(func() int { return selected.Get() }, func(v int) {
+				a.lensControl([]lensRow{{
+					key: "row", selected: v,
+					options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}, {key: "2", label: "Three"}},
+				}}, func(_, option int) { selected.Set(option) })
+			})
+		})
+	}, 360, 120, ui.TesterOptions{Now: time.Unix(1700000000, 0)})
+	tt.Frame()
+	tt.Frame()
+	one, _ := tt.AccessByRole(ui.RoleRadio, "One")
+	three, _ := tt.AccessByRole(ui.RoleRadio, "Three")
+	region := ui.Rect{X: one.Bounds.X - 8, Y: one.Bounds.Y - 8, W: three.Bounds.X + three.Bounds.W - one.Bounds.X + 16, H: one.Bounds.H + 16}
+	tt.ClickAt(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
+	tt.Frame()
+	early := tt.Image()
+	tt.Advance(time.Second)
+	tt.Frame()
+	settled := tt.Image()
+	if lensPixelsDiffer(early, settled, region) < 80 {
+		t.Fatalf("the remounted control flashed to its option (%d pixels changed)", lensPixelsDiffer(early, settled, region))
+	}
+}
+
+// The first choice in a row that had no selection grows glass at the chosen
+// option instead of flashing the highlight there.
+func TestFirstSelectionInAnEmptyRowGrowsGlass(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	selected := 0
+	tt := ui.NewTesterWith(func() {
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			a.lensControl([]lensRow{{
+				key: "row", selected: -1,
+				options: []lensOption{{key: "0", label: "One"}, {key: "1", label: "Two"}, {key: "2", label: "Three"}},
+			}}, func(_, option int) { selected = option })
+		})
+	}, 360, 120, ui.TesterOptions{Now: time.Unix(1700000000, 0)})
+	tt.Frame()
+	tt.Frame()
+	three, ok := tt.AccessByRole(ui.RoleRadio, "Three")
+	if !ok {
+		t.Fatal("no third option")
+	}
+	region := ui.Rect{X: three.Bounds.X - 8, Y: three.Bounds.Y - 8, W: three.Bounds.W + 16, H: three.Bounds.H + 16}
+	tt.ClickAt(ui.Point{X: three.Bounds.X + three.Bounds.W/2, Y: three.Bounds.Y + three.Bounds.H/2})
+	tt.Frame()
+	early := tt.Image()
+	tt.Advance(time.Second)
+	tt.Frame()
+	settled := tt.Image()
+	if selected != 2 {
+		t.Fatalf("selected = %d, want 2", selected)
+	}
+	if lensPixelsDiffer(early, settled, region) < 40 {
+		t.Fatalf("first selection flashed instead of growing glass (%d pixels changed)", lensPixelsDiffer(early, settled, region))
 	}
 }
