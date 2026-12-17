@@ -1,3 +1,5 @@
+//go:build !android && !ios && !js
+
 package app
 
 import (

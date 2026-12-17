@@ -54,7 +54,8 @@ ghproxy 等）。加 `--skip-github`（Windows：`-SkipGitHub`）只用镜像；
 **Android：** 从 [Releases](https://github.com/vst93/roost/releases) 下载 APK。
 Android 版是远程客户端，请连接手机可达的 Hermes 服务或 `roostd` 中继。
 
-其余文件——安装包、归档、无界面 `roostd` 服务端、校验和——都在
+其余文件——安装包、归档、无界面 `roostd` 服务端（Linux / macOS / Windows 的
+amd64 与 arm64，外加 Android arm64 命令行版）和校验和——都在
 [Releases](https://github.com/vst93/roost/releases)。桌面端支持基于签名的应用内自动更新。
 
 ## 你能得到什么

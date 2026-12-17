@@ -57,7 +57,8 @@ choose one. The Linux/macOS script also respects `HTTPS_PROXY` / `ALL_PROXY`.
 The Android app is a remote client: point it at a Hermes service or a `roostd`
 relay reachable from your phone.
 
-Everything else — installers, archives, headless `roostd` builds, and checksums —
+Everything else — installers, archives, headless `roostd` server builds for Linux,
+macOS, and Windows (amd64 and arm64) plus an Android arm64 CLI, and checksums —
 is on [Releases](https://github.com/vst93/roost/releases). Desktop builds update
 themselves from signed releases.
 
