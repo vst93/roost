@@ -53,6 +53,7 @@ func (a *App) retryLocalState() {
 		}
 		return
 	}
+	a.restorePendingQueues()
 	if a.selected.Get().ID != "" {
 		a.restoreDraft(a.selected.Get())
 	}

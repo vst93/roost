@@ -160,10 +160,10 @@ func TestAWaitingMessageCanBeSentAtOnce(t *testing.T) {
 		t.Fatalf("the message did not wait: %+v", a.queuedOf(k))
 	}
 	a.sendQueuedNow(k, 0)
-	// It left the queue, and it is on its way: the local line is drawn at once, as a
-	// typed send's is.
-	if len(a.queuedOf(k)) != 0 {
-		t.Errorf("the queue still holds %+v", a.queuedOf(k))
+	// While the transport is in flight the row stays visible as sending, and
+	// the local line is drawn at once, as a typed send's is.
+	if got := a.queuedOf(k); len(got) != 1 || got[0].state != queueSending {
+		t.Fatalf("sending row = %+v", got)
 	}
 	if !a.draining[k] {
 		t.Error("the message was not handed to the runtime")
@@ -171,6 +171,7 @@ func TestAWaitingMessageCanBeSentAtOnce(t *testing.T) {
 	if sent := a.sent[k]; sent == nil || sent.Text != "send this one now" {
 		t.Errorf("the sent line is %+v, want the message", a.sent[k])
 	}
+	waitForApp(t, a, func() bool { return len(a.queuedOf(k)) == 0 && !a.draining[k] })
 }
 
 // Sending one is not an instruction to empty the queue: the rest keep waiting, because
@@ -187,10 +188,10 @@ func TestSendingOneLeavesTheRest(t *testing.T) {
 		a.send()
 	}
 	a.sendQueuedNow(k, 1)
-	got := a.queuedOf(k)
-	if len(got) != 2 || got[0].text != "first" || got[1].text != "third" {
-		t.Fatalf("the queue holds %+v, want the first and the third", got)
-	}
+	waitForApp(t, a, func() bool {
+		got := a.queuedOf(k)
+		return len(got) == 2 && got[0].text == "first" && got[1].text == "third"
+	})
 }
 
 // The bar carries the control, and it says what it does.

@@ -400,6 +400,11 @@ type App struct {
 	previewDone                *ui.Signal[bool]
 	sent                       map[core.SessionKey]*core.Event
 	queued                     map[core.SessionKey][]queuedMessage
+	queueSeq                   uint64
+	queueGates                 map[core.SessionKey]queueTurnGate
+	queuePaused                map[core.SessionKey]bool
+	queuePumpScheduled         bool
+	queueBacklogExpanded       bool
 	holdTurn                   func() bool
 	restoreOnLoad              bool
 	autoSelect                 bool
@@ -558,6 +563,7 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 	a := &App{win: win, ctx: ctx, stop: cancel, settings: settings, local: local, client: client.New(), folded: map[string]bool{}, unreadLive: map[core.SessionKey]bool{}, askDrafts: map[string]string{}, query: ui.NewSignal(""), composer: ui.NewSignal(""), sidebarWidth: width}
 	a.initSignals()
 	a.restoreSidebarPreferences()
+	a.restorePendingQueues()
 	if win != nil {
 		a.applyLook()
 	}
@@ -882,6 +888,7 @@ func (a *App) open(k core.SessionKey) {
 	a.closeFindQuiet()
 	a.contentMode = 0
 	a.queueExpanded = false
+	a.queueBacklogExpanded = false
 	a.queueDetail = nil
 	a.loading.Set(true)
 	a.loadErr.Set(nil)
@@ -958,6 +965,7 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.closeFindQuiet()
 	a.contentMode = 0
 	a.queueExpanded = false
+	a.queueBacklogExpanded = false
 	a.queueDetail = nil
 	a.loading.Set(true)
 	a.loadErr.Set(nil)
@@ -1180,7 +1188,10 @@ func (a *App) scheduleTranscriptRefresh() {
 }
 func (a *App) subscribeClient() {
 	a.client.OnStateChange(func() {
-		a.update(func() { a.bump() })
+		a.update(func() {
+			a.bump()
+			a.pumpQueues()
+		})
 	})
 	cl := a.client
 	cl.Subscribe(func(n core.Notice) {
@@ -1339,6 +1350,7 @@ func (a *App) applyNotice(n core.Notice) {
 	if n.Ask != nil {
 		a.notify(*n.Ask)
 	}
+	a.pumpQueues()
 	a.setBadge()
 }
 func (a *App) finishStream() {
@@ -1465,9 +1477,18 @@ func (a *App) mergeEventLocked(e core.Event) {
 
 const liveTailLimit = 24000
 
+func queueHasFailure(q []queuedMessage) bool {
+	for _, msg := range q {
+		if msg.state == queueFailed {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) localOf(k core.SessionKey) view.LocalState {
 	st := a.local.Get(k)
-	return view.LocalState{Title: st.Title, Pinned: st.Pinned, Draft: st.Draft, Queued: len(st.Queue), Failed: st.Failed != "" || (st.QueueSending && !a.draining[k]), Unread: st.Unread}
+	return view.LocalState{Title: st.Title, Pinned: st.Pinned, Draft: st.Draft, Queued: len(st.Queue) + len(a.queued[k]), Failed: st.Failed != "" || (st.QueueSending && !a.draining[k]) || queueHasFailure(a.queued[k]), Unread: st.Unread}
 }
 func (a *App) applyLook() {
 	s := a.settings.Get()
@@ -1601,7 +1622,10 @@ func (a *App) send() {
 		a.toastErr(S("attachment.unsupported"))
 		return
 	}
-	if a.draining[k] || a.runningCommands[k] || len(atts) == 0 && a.submitCommand(text) {
+	if a.draining[k] || a.runningCommands[k] {
+		return
+	}
+	if len(atts) == 0 && a.submitCommand(text) {
 		return
 	}
 	if hint := a.promptBlocked(k); hint != "" {
@@ -1630,6 +1654,12 @@ func (a *App) send() {
 	a.sent[k] = &core.Event{ID: localSentID, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: time.Now(), Streaming: true, Attachments: copyAttachments(atts)}
 	a.rememberSentAttachments(k, text, atts)
 	sentSig := attachmentSignature(atts)
+	started := time.Now()
+	baseline := time.Time{}
+	if s0, ok := a.client.Session(k); ok {
+		baseline = s0.Updated
+	}
+	busyBefore := a.runtimeBusy(k)
 	cl := a.client
 	a.refresh()
 	go func() {
@@ -1648,6 +1678,7 @@ func (a *App) send() {
 				delete(a.sent, k)
 				a.toastErr(S("composer.sendUnconfirmed"))
 				a.refresh()
+				a.pumpQueues()
 				return
 			}
 			selected := a.hasSel.Get() && a.selected.Get() == k
@@ -1671,10 +1702,18 @@ func (a *App) send() {
 			if saveErr != nil {
 				a.toastErr(S("composer.sentDraftSaveFailed"))
 			}
+			if a.queuePaused != nil {
+				if a.queuePaused[k] {
+					delete(a.queuePaused, k)
+					a.persistPendingQueue(k)
+				}
+			}
+			a.beginQueueTurn(k, started, baseline, busyBefore)
 			if selected && a.client == cl {
 				a.refreshTranscript()
 			}
 			a.refresh()
+			a.pumpQueues()
 		})
 	}()
 }
@@ -1685,9 +1724,6 @@ func (a *App) promptBlocked(k core.SessionKey) string {
 	}
 	if s.Status == core.StatusBlocked || len(a.asksOf(k)) > 0 {
 		return "composer.answerFirst"
-	}
-	if s.Status == core.StatusWorking && a.sourceOf(k.Source).Kind == core.KindACP {
-		return "command.wait"
 	}
 	return ""
 }
@@ -1707,6 +1743,7 @@ func (a *App) stopTurn() {
 		a.interrupting = map[core.SessionKey]bool{}
 	}
 	a.interrupting[k] = true
+	a.pauseQueue(k)
 	a.refresh()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
@@ -1873,9 +1910,7 @@ func (a *App) restoreDraft(k core.SessionKey) {
 	a.composer.Set(a.local.Get(k).Draft)
 }
 func (a *App) releaseQueues() {
-	for k := range a.queued {
-		a.releaseQueue(k)
-	}
+	a.pumpQueues()
 }
 func (a *App) refresh() {
 	a.bump()

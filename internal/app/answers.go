@@ -105,6 +105,7 @@ func (a *App) finishAnswer(cl *client.Client, form *answerForm, st *answerState,
 	if err == nil {
 		cl.CompleteAnswer(ask)
 		a.clearAsk(ask.Key())
+		a.pumpQueues()
 	}
 }
 func (a *App) askCard(ask core.Ask) {

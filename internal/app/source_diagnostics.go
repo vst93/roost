@@ -164,9 +164,14 @@ func (a *App) sourceDiagnostics(id core.SourceID) {
 			if st.Draft != "" {
 				drafts++
 			}
-			queued += len(st.Queue)
+			queued += len(st.Queue) + len(st.Pending)
 			if st.QueuePaused || st.QueueSending || st.QueueWait {
 				held += len(st.Queue)
+			}
+			for _, msg := range st.Pending {
+				if st.PendingPaused || msg.State == "sending" || msg.State == "failed" {
+					held++
+				}
 			}
 		}
 		ui.Textf(S("source.localState"), drafts, queued, held).Style(style.FontSize(11), style.TextColor(a.pal.Text2))

@@ -109,7 +109,7 @@ func queuedSignature(q []queuedMessage) string {
 	}
 	var b strings.Builder
 	for _, msg := range q {
-		fmt.Fprintf(&b, "%d|%s;", msg.at.UnixNano(), msg.text)
+		fmt.Fprintf(&b, "%d|%d|%s|%s|%s;", msg.id, msg.state, msg.err, msg.text, attachmentSignature(msg.attachments))
 	}
 	return b.String()
 }
@@ -332,7 +332,14 @@ func (a *App) composerView() {
 		})
 		ui.DynamicOn(func() string {
 			a.rev.Get()
-			return queuedSignature(a.queuedOf(k))
+			sig := queuedSignature(a.queuedOf(k))
+			if a.queuePausedAt(k) {
+				sig += "|paused"
+			}
+			if a.queueBacklogExpanded {
+				sig += "|expanded"
+			}
+			return sig
 		}, func(string) {
 			a.composerQueue(k)
 		})
@@ -940,7 +947,7 @@ func (a *App) composerPlaceholder(k core.SessionKey) string {
 		return S("composer.placeholderAnswer")
 	case !a.connected(k):
 		return S("composer.placeholderOffline")
-	case s.Status == core.StatusWorking && a.sourceOf(k.Source).Kind == core.KindACP:
+	case s.Status == core.StatusWorking:
 		return S("composer.placeholderWaiting")
 	}
 	if s.Agent != "" {
