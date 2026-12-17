@@ -523,7 +523,13 @@ func clampTerminalDimension(n int) uint16 {
 }
 
 func clampTerminalPixel(n int) uint32 {
-	return uint32(min(max(n, 0), math.MaxUint32))
+	if n <= 0 {
+		return 0
+	}
+	if uint64(n) > math.MaxUint32 {
+		return math.MaxUint32
+	}
+	return uint32(n)
 }
 
 func appendBincodeString(dst []byte, s string) []byte {
