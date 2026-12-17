@@ -41,6 +41,9 @@ type Config struct {
 	SourceID core.SourceID
 	// DialContext optionally overrides TCP dialing (used for SSH tunnels).
 	DialContext func(ctx context.Context, network, addr string) (net.Conn, error)
+	// RelayBase is the Roost Relay root when BaseURL points at /v1/hermes...;
+	// it lets a non-native WebSocket obtain a relay ticket for the handshake.
+	RelayBase string
 }
 
 // IsLoopback reports whether the instance is on this machine, which decides

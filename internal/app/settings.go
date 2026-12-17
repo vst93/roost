@@ -924,6 +924,7 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID, Token: token, User: user, Pass: pass}
 		if src.Transport == "relay-http" && src.Addr != "" {
 			cfg.BaseURL = relayBaseURL(src)
+			cfg.RelayBase = strings.TrimRight(strings.TrimSpace(src.Addr), "/")
 		} else if src.Transport == "ssh" && src.SSHHost != "" {
 			remoteAddr := src.SSHRemoteAddr
 			if remoteAddr == "" {

@@ -45,6 +45,10 @@ echo "== building $tag for three desktops"
 MYGO_UPDATER_PRIVATE_KEY="$key" go run github.com/egoist/mygo/cmd/mygo@v0.10.0 build \
   -platform darwin/universal,windows/amd64,linux/amd64
 
+echo "== packaging headless roostd for servers"
+./scripts/package-server.sh --version "$version" --out dist/roostd
+cp dist/roostd/SHA256SUMS dist/roostd-SHA256SUMS
+
 # The updater reads update-<platform>.json from the release, so those go up
 # beside the installers, and SHA256SUMS so a download can be checked.
 mapfile -t assets < <(
@@ -55,7 +59,10 @@ mapfile -t assets < <(
      dist/windows-amd64/roost.exe \
      dist/windows-amd64/update-*.json \
      dist/darwin-universal/update-*.json \
-     dist/SHA256SUMS 2>/dev/null
+     dist/SHA256SUMS \
+     dist/roostd/roostd-*.tar.gz \
+     dist/roostd/roostd-*.zip \
+     dist/roostd-SHA256SUMS 2>/dev/null
 )
 
 echo "== would publish ${#assets[@]} assets for $tag:"
@@ -97,6 +104,7 @@ gh release create "$tag" "${assets[@]}" \
 - Needs you first: approvals and questions in the chat, one tap to answer
 - A real terminal beside the transcript
 - macOS .app, Windows .exe, Linux deb / rpm / tar.gz
+- Headless roostd server archives (Linux, macOS, Windows) for remote relays
 - Signed auto-updates from this release"
 
 echo "== done: https://github.com/$repo/releases/tag/$tag"

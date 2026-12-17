@@ -636,7 +636,9 @@ func (a *App) relayTargets(s store.Settings) []relay.Target {
 			if addr == "" {
 				addr = "http://127.0.0.1:9119"
 			}
-			add(relay.Target{ID: string(src.ID), Kind: "hermes", Addr: addr})
+			// The relay proxies on behalf of remote clients, so it carries the
+			// source's own Hermes credential instead of forwarding the relay token.
+			add(relay.Target{ID: string(src.ID), Kind: "hermes", Addr: addr, Token: a.secret(src.ID, "token")})
 		case core.KindHerdrTUI:
 			addr := src.Addr
 			if addr == "" {
@@ -686,6 +688,7 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 		}
 		if src.Transport == "relay-http" && src.Addr != "" {
 			cfg.BaseURL = relayBaseURL(src)
+			cfg.RelayBase = strings.TrimRight(strings.TrimSpace(src.Addr), "/")
 		} else if src.Transport == "ssh" && src.SSHHost != "" {
 			remoteAddr := src.SSHRemoteAddr
 			if remoteAddr == "" {

@@ -67,6 +67,69 @@ go build -o /tmp/mygo-automation github.com/egoist/mygo/plugins/automation/cmd/m
 xvfb-run -a -s "-screen 0 1440x900x24" ./roost-e2e
 ```
 
+## 纯服务端（roostd）
+
+`cmd/roostd` 是独立的无界面中继（Relay）服务器：不导入 mygo / UI、不依赖 cgo、不需要图形环境或 WebView，
+只暴露经过 Bearer Token 认证的 HTTP(S) 与 Unix socket 端点，代理本机的 Hermes、herdr TUI、herdr-core
+给远程桌面端。桌面应用自带的「Roost Relay」与它是同一份 `internal/relay` 实现；区别只是目标来源：
+应用内只共享本机已启用的来源，`roostd` 由命令行参数显式配置目标。
+
+直接构建：
+
+```sh
+CGO_ENABLED=0 GOFLAGS=-mod=mod go build -trimpath \
+  -ldflags "-s -w -X main.version=$(python3 -c 'import json;print(json.load(open("mygo.json"))["version"])')" \
+  -o roostd ./cmd/roostd
+```
+
+这是一个纯静态 Go 程序，可以拷贝到没有 Go、没有 X11/Wayland、没有 GTK 的服务器上运行：
+
+```sh
+# 先看版本
+./roostd version
+
+# 生成随机 token 并启动（token 只打印一次，放进客户端设置里）
+./roostd serve -gen-token -listen 127.0.0.1:9443 \
+  -hermes http://127.0.0.1:9119 -hermes-token "$HERMES_TOKEN" \
+  -herdr-tui "$HOME/.config/herdr/herdr.sock" \
+  -herdr-core "$HOME/.config/herdr-core/herdr-core.sock"
+```
+
+端口与认证：
+
+| 参数 | 说明 |
+|---|---|
+| `-listen` | HTTP(S) 监听地址，默认 `127.0.0.1:9443`；传空串可只开 Unix socket |
+| `-socket` | 可选的 Unix domain socket 路径（本地 IPC；权限 0600） |
+| `-token` / `ROOST_RELAY_TOKEN` | 客户端访问中继用的 Bearer Token；没有 token 拒绝启动 |
+| `-gen-token` | 自动生成 256-bit 随机 token 并输出 `ROOST_RELAY_TOKEN=...` |
+| `-hermes` / `-hermes-token` | 转发的 Hermes 地址与后端认证 token（也可用 `ROOST_HERMES_TOKEN`）；中继转发前会剥掉客户端的 relay token，再用这里的 token 访问 Hermes |
+| `-herdr-tui` / `-herdr-tui-client` | herdr TUI API socket 与可选的终端控制 client socket（默认按 API socket 推导） |
+| `-herdr-core` / `-herdr-core-client` | herdr-core 对应配置 |
+| `-tls-cert` / `-tls-key` | 直接启用 HTTPS（TLS 1.2+）；两者必须同时给。也可放在反向代理后面终止 TLS；非回环地址明文 HTTP 会打印警告 |
+| `-allow-origin` | 允许的浏览器来源（`scheme://host[:port]`，可重复；或用 `*`）。浏览器跨源访问需要它，同时也控制 WebSocket 的 Origin 校验 |
+
+远端客户端经中继访问 Hermes 时，中继用来源自己的 bearer token 或 `-hermes-token` 连接后端；Hermes 的账号密码登录流不经过中继代理（直接连接或 SSH 隧道仍可使用账号登录）。
+
+命令行也接受 `roostd serve ...`（`serve` 可省略）与 `roostd version` / `roostd -version`。`roostd` 不会自启或安装
+systemd/launchd 服务：按 D0 原则由你自己启动（需要常驻就交给你的进程管理器）。认证走 `Authorization: Bearer`；
+浏览器的 WebSocket 不能带请求头，因此先通过带认证的 `POST /v1/ticket` 换取一次性短时票据，再以
+`/v1/stream?ticket=...` 升级。中继只连接配置过的 target，不会接受客户端传入任意 socket 路径。
+
+打包（默认六个平台：Linux amd64/arm64、macOS amd64/arm64、Windows amd64/arm64）：
+
+```sh
+./scripts/package-server.sh
+# 产物在 dist/roostd/：
+#   <os>-<arch>/roostd[.exe] + LICENSE
+#   roostd-<version>-<os>-<arch>.tar.gz（Windows 为 .zip）
+#   SHA256SUMS
+./scripts/package-server.sh --out dist/roostd --version 0.3.0 --targets "linux/amd64 linux/arm64"
+```
+
+脚本会先检查 `go list -deps ./cmd/roostd` 不包含 mygo / `internal/app`，再以 `CGO_ENABLED=0` 交叉编译并打归档。
+`./scripts/release.sh` 会同时生成 `roostd` 归档并随桌面端一起发布。
+
 ## Web 端
 
 同一份界面也能编译成浏览器里跑的 WebAssembly，不需要改代码：

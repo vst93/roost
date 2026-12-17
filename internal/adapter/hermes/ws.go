@@ -131,7 +131,7 @@ func (a *Adapter) dial(ctx context.Context) (*wsConn, error) {
 
 	hdr := http.Header{}
 	hdr.Set("Origin", base)
-	c, err := dialWebSocket(ctx, u.String(), hdr, nil)
+	c, err := dialWebSocket(ctx, u.String(), hdr, a.http, a.cfg.RelayBase, a.cfg.Token)
 	if err != nil {
 		return nil, &adapter.Unavailable{Addr: a.cfg.BaseURL, Err: err}
 	}

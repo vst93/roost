@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -34,14 +35,21 @@ type Target struct {
 	Kind       string `json:"kind"` // "hermes", "herdr-tui", "herdr-core"
 	Addr       string `json:"addr"`
 	ClientAddr string `json:"client_addr,omitempty"` // optional Herdr terminal control socket
+	// Token authenticates the relay to its backend (Hermes). It is deliberately
+	// omitted from /v1/targets and never returned to remote clients.
+	Token string `json:"-"`
 }
 
 // Config configures a Relay Server.
 type Config struct {
-	ListenAddr string   // TCP/HTTP listen address (e.g. "127.0.0.1:9443")
-	SocketPath string   // Optional Unix domain socket path for local IPC
-	Token      string   // Required bearer token (auto-generated if empty when GenerateToken=true)
-	Targets    []Target // Configured backend targets
+	ListenAddr     string   // TCP/HTTP listen address (e.g. "127.0.0.1:9443")
+	SocketPath     string   // Optional Unix domain socket path for local IPC
+	Token          string   // Required bearer token (auto-generated if empty when GenerateToken=true)
+	Targets        []Target // Configured backend targets
+	TLSCertFile    string   // Optional PEM certificate; requires TLSKeyFile
+	TLSKeyFile     string   // Optional PEM private key; requires TLSCertFile
+	AllowedOrigins []string // Optional browser origins (scheme://host[:port], or "*")
+	Version        string   // Optional reported by /health
 }
 
 // Server exposes authenticated HTTP/HTTPS and Unix-socket endpoints that proxy
@@ -51,8 +59,21 @@ type Server struct {
 	token   string
 	mu      sync.RWMutex
 	targets map[string]Target
-	http    *http.Server
-	unixLn  net.Listener
+	tickets map[string]time.Time
+
+	allowedOrigins []string
+	allowAnyOrigin bool
+	originErr      error
+
+	http           *http.Server
+	httpLn         net.Listener
+	unix           *http.Server
+	unixLn         net.Listener
+	unixPath       string
+	proxyTransport *http.Transport
+	cancel         context.CancelFunc
+	closeOnce      sync.Once
+	closeErr       error
 }
 
 // GenerateToken creates a random 256-bit hex bearer token.
@@ -64,6 +85,100 @@ func GenerateToken() string {
 	return hex.EncodeToString(b[:])
 }
 
+// ValidateTarget checks that a configured target has a supported kind and a
+// usable address. It does not perform network I/O.
+func ValidateTarget(t Target) error {
+	if strings.TrimSpace(t.ID) == "" {
+		return errors.New("empty target id")
+	}
+	if strings.TrimSpace(t.Addr) == "" {
+		return errors.New("empty target address")
+	}
+	switch t.Kind {
+	case "hermes":
+		u, err := url.Parse(strings.TrimSpace(t.Addr))
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("hermes target must be an http(s) URL, got %q", t.Addr)
+		}
+		if u.User != nil {
+			return errors.New("hermes target URL must not contain credentials; use Target.Token")
+		}
+	case "herdr-tui", "herdr-core":
+		if !filepath.IsAbs(t.Addr) {
+			return fmt.Errorf("herdr target must be an absolute socket path, got %q", t.Addr)
+		}
+		if t.ClientAddr != "" && !filepath.IsAbs(t.ClientAddr) {
+			return fmt.Errorf("herdr client socket must be an absolute path, got %q", t.ClientAddr)
+		}
+	default:
+		return fmt.Errorf("unsupported target kind %q", t.Kind)
+	}
+	return nil
+}
+
+func canonicalOrigin(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "*" {
+		return "*", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return "", fmt.Errorf("invalid allowed origin %q (want scheme://host[:port])", raw)
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host), nil
+}
+
+func normalizeOrigins(raw []string) (origins []string, allowAny bool, err error) {
+	seen := map[string]bool{}
+	for _, item := range raw {
+		for _, part := range strings.Split(item, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			o, e := canonicalOrigin(part)
+			if e != nil {
+				return nil, false, e
+			}
+			if o == "*" {
+				allowAny = true
+				continue
+			}
+			if !seen[o] {
+				seen[o] = true
+				origins = append(origins, o)
+			}
+		}
+	}
+	if allowAny && len(origins) > 0 {
+		return nil, false, errors.New("allowed origins cannot mix * with explicit origins")
+	}
+	return origins, allowAny, nil
+}
+
+// ValidateConfig checks a relay configuration without touching the network.
+func ValidateConfig(cfg Config) error {
+	if strings.TrimSpace(cfg.Token) == "" {
+		return errors.New("relay: refusing to start without an authentication token")
+	}
+	if strings.TrimSpace(cfg.ListenAddr) == "" && strings.TrimSpace(cfg.SocketPath) == "" {
+		return errors.New("relay: no listen address or Unix socket configured")
+	}
+	if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
+		return errors.New("relay: TLS requires both a certificate file and a key file")
+	}
+	if _, _, err := normalizeOrigins(cfg.AllowedOrigins); err != nil {
+		return err
+	}
+	for _, t := range cfg.Targets {
+		if err := ValidateTarget(t); err != nil {
+			return fmt.Errorf("relay target %q: %w", t.ID, err)
+		}
+	}
+	return nil
+}
+
 // NewServer creates a new Relay Server. An empty Token rejects all requests
 // unless explicitly generated via GenerateToken().
 func NewServer(cfg Config) *Server {
@@ -73,10 +188,24 @@ func NewServer(cfg Config) *Server {
 			targets[t.ID] = t
 		}
 	}
+	origins, allowAny, originErr := normalizeOrigins(cfg.AllowedOrigins)
 	return &Server{
-		cfg:     cfg,
-		token:   cfg.Token,
-		targets: targets,
+		cfg:            cfg,
+		token:          cfg.Token,
+		targets:        targets,
+		tickets:        make(map[string]time.Time),
+		allowedOrigins: origins,
+		allowAnyOrigin: allowAny,
+		originErr:      originErr,
+		proxyTransport: &http.Transport{
+			Proxy:                 nil,
+			DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			ForceAttemptHTTP2:     false,
+			MaxIdleConnsPerHost:   8,
+			IdleConnTimeout:       90 * time.Second,
+			ResponseHeaderTimeout: 60 * time.Second,
+			ExpectContinueTimeout: time.Second,
+		},
 	}
 }
 
@@ -85,10 +214,11 @@ func (s *Server) Token() string { return s.token }
 
 // SetTargets replaces the sources the relay exposes without restarting its
 // listener, so saving or enabling a source does not interrupt other clients.
+// Invalid targets are ignored.
 func (s *Server) SetTargets(targets []Target) {
 	next := make(map[string]Target, len(targets))
 	for _, t := range targets {
-		if t.ID != "" && t.Addr != "" {
+		if ValidateTarget(t) == nil {
 			next[t.ID] = t
 		}
 	}
@@ -101,83 +231,198 @@ func (s *Server) SetTargets(targets []Target) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.handleHealth)
+	mux.HandleFunc("/v1/ticket", s.withAuth(s.handleTicket))
 	mux.HandleFunc("/v1/targets", s.withAuth(s.handleTargets))
 	mux.HandleFunc("/v1/rpc", s.withAuth(s.handleRPC))
-	mux.HandleFunc("/v1/stream", s.withAuth(s.handleBinaryStream))
-	mux.HandleFunc("/v1/hermes/", s.withAuth(s.handleHermesProxy))
-	mux.HandleFunc("/v1/hermes-target/", s.withAuth(s.handleHermesTargetProxy))
-	return mux
+	mux.HandleFunc("/v1/stream", s.withStreamAuth(s.handleBinaryStream))
+	mux.HandleFunc("/v1/hermes/", s.withProxyAuth(s.handleHermesProxy))
+	mux.HandleFunc("/v1/hermes-target/", s.withProxyAuth(s.handleHermesTargetProxy))
+	return s.withCORS(mux)
+}
+
+func (s *Server) originAllowed(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if strings.EqualFold(r.Host, u.Host) {
+		return true
+	}
+	if s.allowAnyOrigin {
+		return true
+	}
+	candidate := strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+	for _, allowed := range s.allowedOrigins {
+		if strings.EqualFold(candidate, allowed) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) withCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			if !s.originAllowed(r) {
+				http.Error(w, "origin not allowed", http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Add("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Max-Age", "600")
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) Start(ctx context.Context) error {
-	if s.token == "" {
-		return errors.New("relay: refusing to start without an authentication token")
+	if s.originErr != nil {
+		return fmt.Errorf("relay: %w", s.originErr)
+	}
+	if err := ValidateConfig(s.cfg); err != nil {
+		return err
+	}
+	if s.cfg.ListenAddr == "" && s.cfg.SocketPath == "" {
+		return errors.New("relay: no listen address or Unix socket configured")
+	}
+	var tlsCfg *tls.Config
+	if s.cfg.TLSCertFile != "" {
+		cert, err := tls.LoadX509KeyPair(s.cfg.TLSCertFile, s.cfg.TLSKeyFile)
+		if err != nil {
+			return fmt.Errorf("relay: load TLS certificate: %w", err)
+		}
+		tlsCfg = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	}
 	handler := s.Handler()
-	if s.cfg.ListenAddr != "" {
-		ln, err := net.Listen("tcp", s.cfg.ListenAddr)
-		if err != nil {
-			return err
-		}
-		s.http = &http.Server{
+	newHTTPServer := func() *http.Server {
+		return &http.Server{
 			Handler:           handler,
 			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       120 * time.Second,
+			MaxHeaderBytes:    1 << 20,
 		}
-		go func() {
-			<-ctx.Done()
-			shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_ = s.http.Shutdown(shutCtx)
-		}()
-		go func() {
-			_ = s.http.Serve(ln)
-		}()
 	}
-	if s.cfg.SocketPath != "" {
-		_ = os.MkdirAll(filepath.Dir(s.cfg.SocketPath), 0o700)
-		_ = os.Remove(s.cfg.SocketPath)
-		ln, err := net.Listen("unix", s.cfg.SocketPath)
+	var tcpLn, unixLn net.Listener
+	var err error
+	if s.cfg.ListenAddr != "" {
+		tcpLn, err = net.Listen("tcp", s.cfg.ListenAddr)
 		if err != nil {
 			return err
 		}
-		_ = os.Chmod(s.cfg.SocketPath, 0o600)
-		s.unixLn = ln
-		srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-		go func() {
-			<-ctx.Done()
-			_ = ln.Close()
-		}()
-		go func() {
-			_ = srv.Serve(ln)
-		}()
+		if tlsCfg != nil {
+			tcpLn = tls.NewListener(tcpLn, tlsCfg)
+		}
 	}
+	if s.cfg.SocketPath != "" {
+		sock := s.cfg.SocketPath
+		if mkErr := os.MkdirAll(filepath.Dir(sock), 0o700); mkErr != nil {
+			if tcpLn != nil {
+				_ = tcpLn.Close()
+			}
+			return fmt.Errorf("relay: create socket dir: %w", mkErr)
+		}
+		_ = os.Remove(sock)
+		unixLn, err = net.Listen("unix", sock)
+		if err != nil {
+			if tcpLn != nil {
+				_ = tcpLn.Close()
+			}
+			return err
+		}
+		_ = os.Chmod(sock, 0o600)
+	}
+	if tcpLn != nil {
+		s.httpLn = tcpLn
+		s.http = newHTTPServer()
+	}
+	if unixLn != nil {
+		s.unixLn = unixLn
+		s.unix = newHTTPServer()
+		s.unixPath = s.cfg.SocketPath
+	}
+	// Both listeners are bound; only now start serving so a partial failure
+	// never leaves one endpoint behind.
+	if s.http != nil {
+		go func() { _ = s.http.Serve(tcpLn) }()
+	}
+	if s.unix != nil {
+		go func() { _ = s.unix.Serve(unixLn) }()
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	s.cancel = cancel
+	go func() {
+		<-runCtx.Done()
+		_ = s.Close()
+	}()
 	return nil
 }
 
 func (s *Server) Close() error {
-	var err error
-	if s.http != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		err = s.http.Shutdown(ctx)
-	}
-	if s.unixLn != nil {
-		if uerr := s.unixLn.Close(); uerr != nil && err == nil {
-			err = uerr
+	s.closeOnce.Do(func() {
+		if s.cancel != nil {
+			s.cancel()
 		}
+		var first error
+		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if s.http != nil {
+			if err := s.http.Shutdown(shutCtx); err != nil {
+				first = err
+			}
+		}
+		if s.unix != nil {
+			if err := s.unix.Shutdown(shutCtx); err != nil && first == nil {
+				first = err
+			}
+		}
+		if s.unixLn != nil {
+			if err := s.unixLn.Close(); err != nil && !errors.Is(err, net.ErrClosed) && first == nil {
+				first = err
+			}
+		}
+		if s.unixPath != "" {
+			_ = os.Remove(s.unixPath)
+		}
+		if s.proxyTransport != nil {
+			s.proxyTransport.CloseIdleConnections()
+		}
+		s.closeErr = first
+	})
+	return s.closeErr
+}
+
+func bearerToken(r *http.Request) string {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	scheme, token, ok := strings.Cut(auth, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return ""
 	}
-	return err
+	return strings.TrimSpace(token)
+}
+
+func (s *Server) authorizedHeader(r *http.Request) bool {
+	if s.token == "" {
+		return false
+	}
+	token := bearerToken(r)
+	return subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) == 1
 }
 
 func (s *Server) withAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.token == "" {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		auth := r.Header.Get("Authorization")
-		token := strings.TrimPrefix(auth, "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) != 1 {
+		if !s.authorizedHeader(r) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="roost-relay"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -185,18 +430,105 @@ func (s *Server) withAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+// withProxyAuth accepts the normal bearer header or a single-use relay ticket
+// in relay_ticket, so a browser WebSocket (which cannot set Authorization) can
+// still authenticate to the Hermes proxy. The backend's own ticket parameter
+// keeps its own name and is forwarded untouched.
+func (s *Server) withProxyAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.authorizedHeader(r) || s.consumeTicket(r.URL.Query().Get("relay_ticket")) {
+			next(w, r)
+			return
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer realm="roost-relay"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}
+}
+
+func (s *Server) withStreamAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.authorizedHeader(r) {
+			next(w, r)
+			return
+		}
+		if s.consumeTicket(r.URL.Query().Get("ticket")) {
+			next(w, r)
+			return
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer realm="roost-relay"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}
+}
+
+func (s *Server) handleTicket(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		http.Error(w, "could not create ticket", http.StatusInternalServerError)
+		return
+	}
+	ticket := hex.EncodeToString(b[:])
+	expires := time.Now().Add(30 * time.Second)
+	s.mu.Lock()
+	now := time.Now()
+	for k, exp := range s.tickets {
+		if now.After(exp) {
+			delete(s.tickets, k)
+		}
+	}
+	if len(s.tickets) >= 4096 {
+		s.mu.Unlock()
+		http.Error(w, "too many active tickets", http.StatusServiceUnavailable)
+		return
+	}
+	s.tickets[ticket] = expires
+	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "service": "roost-relay"})
+	_ = json.NewEncoder(w).Encode(map[string]any{"ticket": ticket, "expires_in": 30})
+}
+
+func (s *Server) consumeTicket(ticket string) bool {
+	if ticket == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	exp, ok := s.tickets[ticket]
+	if !ok {
+		return false
+	}
+	delete(s.tickets, ticket)
+	return time.Now().Before(exp)
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	body := map[string]any{"ok": true, "service": "roost-relay"}
+	if s.cfg.Version != "" {
+		body["version"] = s.cfg.Version
+	}
+	_ = json.NewEncoder(w).Encode(body)
 }
 
 func (s *Server) handleTargets(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	s.mu.RLock()
 	out := make([]Target, 0, len(s.targets))
 	for _, t := range s.targets {
 		out = append(out, t)
 	}
 	s.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"targets": out})
 }
@@ -211,70 +543,105 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		Socket   string          `json:"socket,omitempty"`
 		Payload  json.RawMessage `json:"payload"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	sock := req.Socket
-	if req.TargetID != "" {
-		s.mu.RLock()
-		t, ok := s.targets[req.TargetID]
-		s.mu.RUnlock()
-		if !ok {
-			http.Error(w, "unknown target", http.StatusNotFound)
-			return
-		}
-		sock = t.Addr
-	}
-	if sock == "" {
-		http.Error(w, "missing target socket", http.StatusBadRequest)
+	// A relay only reaches targets its operator configured; an arbitrary
+	// socket path from a client would turn it into a local Unix-socket proxy.
+	if req.Socket != "" {
+		http.Error(w, "socket override is not allowed; use target_id", http.StatusBadRequest)
 		return
 	}
-	nc, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(r.Context(), "unix", sock)
+	if req.TargetID == "" {
+		http.Error(w, "missing target_id", http.StatusBadRequest)
+		return
+	}
+	s.mu.RLock()
+	t, ok := s.targets[req.TargetID]
+	s.mu.RUnlock()
+	if !ok {
+		http.Error(w, "unknown target", http.StatusNotFound)
+		return
+	}
+	if t.Kind != "herdr-tui" && t.Kind != "herdr-core" {
+		http.Error(w, "target does not expose JSON-RPC", http.StatusBadRequest)
+		return
+	}
+	payload := bytes.TrimSpace(req.Payload)
+	if len(payload) == 0 || !json.Valid(payload) || bytes.ContainsAny(payload, "\r\n") {
+		http.Error(w, "payload must be one JSON line", http.StatusBadRequest)
+		return
+	}
+	nc, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(r.Context(), "unix", t.Addr)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		http.Error(w, "backend unavailable", http.StatusBadGateway)
 		return
 	}
 	defer nc.Close()
-	_ = nc.SetDeadline(time.Now().Add(25 * time.Second))
-	line := append(bytes.TrimSpace(req.Payload), '\n')
-	if _, err := nc.Write(line); err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+	stop := context.AfterFunc(r.Context(), func() { _ = nc.Close() })
+	defer stop()
+	deadline := time.Now().Add(25 * time.Second)
+	if d, ok := r.Context().Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	_ = nc.SetDeadline(deadline)
+	if _, err := nc.Write(append(payload, '\n')); err != nil {
+		http.Error(w, "backend write failed", http.StatusBadGateway)
 		return
 	}
-	resp, err := bufio.NewReader(nc).ReadBytes('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+	const maxResponse = 16 << 20
+	resp, readErr := bufio.NewReader(io.LimitReader(nc, maxResponse)).ReadBytes('\n')
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		http.Error(w, "backend read failed", http.StatusBadGateway)
+		return
+	}
+	if len(resp) == maxResponse && resp[len(resp)-1] != '\n' {
+		http.Error(w, "backend response too large", http.StatusBadGateway)
+		return
+	}
+	resp = bytes.TrimSpace(resp)
+	if len(resp) == 0 {
+		http.Error(w, "empty backend response", http.StatusBadGateway)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(bytes.TrimSpace(resp))
+	_, _ = w.Write(resp)
 }
 
 // handleBinaryStream tunnels an authenticated Herdr terminal-control stream
 // over WebSocket. The relay carries binary payloads unchanged; it does not
 // interpret Herdr's versioned framing.
 func (s *Server) handleBinaryStream(w http.ResponseWriter, r *http.Request) {
-	targetID := r.URL.Query().Get("target_id")
-	socket := r.URL.Query().Get("socket")
-	if targetID != "" {
-		s.mu.RLock()
-		target, ok := s.targets[targetID]
-		s.mu.RUnlock()
-		if !ok {
-			http.Error(w, "unknown target", http.StatusNotFound)
-			return
-		}
-		if target.Kind != "herdr-tui" && target.Kind != "herdr-core" {
-			http.Error(w, "target does not expose a Herdr control stream", http.StatusBadRequest)
-			return
-		}
-		if socket == "" {
-			socket = target.ClientAddr
-			if socket == "" {
-				socket = herdrClientSocketPath(target.Addr)
-			}
-		}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	q := r.URL.Query()
+	if q.Get("socket") != "" {
+		http.Error(w, "socket override is not allowed; use target_id", http.StatusBadRequest)
+		return
+	}
+	targetID := q.Get("target_id")
+	if targetID == "" {
+		http.Error(w, "missing target_id", http.StatusBadRequest)
+		return
+	}
+	s.mu.RLock()
+	target, ok := s.targets[targetID]
+	s.mu.RUnlock()
+	if !ok {
+		http.Error(w, "unknown target", http.StatusNotFound)
+		return
+	}
+	if target.Kind != "herdr-tui" && target.Kind != "herdr-core" {
+		http.Error(w, "target does not expose a Herdr control stream", http.StatusBadRequest)
+		return
+	}
+	socket := target.ClientAddr
+	if socket == "" {
+		socket = herdrClientSocketPath(target.Addr)
 	}
 	if socket == "" || !filepath.IsAbs(socket) {
 		http.Error(w, "missing Herdr client socket", http.StatusBadRequest)
@@ -282,11 +649,18 @@ func (s *Server) handleBinaryStream(w http.ResponseWriter, r *http.Request) {
 	}
 	backend, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(r.Context(), "unix", socket)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		http.Error(w, "backend unavailable", http.StatusBadGateway)
 		return
 	}
 	defer backend.Close()
-	ws, err := websocket.Accept(w, r, nil)
+	acceptOpts := &websocket.AcceptOptions{
+		OriginPatterns:  append([]string(nil), s.allowedOrigins...),
+		CompressionMode: websocket.CompressionDisabled,
+	}
+	if s.allowAnyOrigin {
+		acceptOpts.InsecureSkipVerify = true
+	}
+	ws, err := websocket.Accept(w, r, acceptOpts)
 	if err != nil {
 		return
 	}
@@ -381,9 +755,10 @@ func (s *Server) handleHermesProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHermesTargetProxy(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(r.URL.Path, "/v1/hermes-target/")
-	id, _, _ := strings.Cut(rest, "/")
-	if id == "" {
+	escaped := strings.TrimPrefix(r.URL.EscapedPath(), "/v1/hermes-target/")
+	escapedID, _, _ := strings.Cut(escaped, "/")
+	id, err := url.PathUnescape(escapedID)
+	if err != nil || id == "" {
 		http.Error(w, "missing target id", http.StatusBadRequest)
 		return
 	}
@@ -397,9 +772,18 @@ func (s *Server) handleHermesTargetProxy(w http.ResponseWriter, r *http.Request)
 	s.proxyHermes(w, r, target, "/v1/hermes-target/"+id)
 }
 
+func hermesLoopback(u *url.URL) bool {
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 func (s *Server) proxyHermes(w http.ResponseWriter, r *http.Request, target Target, prefix string) {
-	u, err := url.Parse(target.Addr)
-	if err != nil {
+	u, err := url.Parse(strings.TrimSpace(target.Addr))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		http.Error(w, "invalid hermes target", http.StatusBadGateway)
 		return
 	}
@@ -407,7 +791,37 @@ func (s *Server) proxyHermes(w http.ResponseWriter, r *http.Request, target Targ
 	if r.URL.Path == "" {
 		r.URL.Path = "/"
 	}
-	httputil.NewSingleHostReverseProxy(u).ServeHTTP(w, r)
+	r.URL.RawPath = ""
+	if q := r.URL.Query(); q.Has("relay_ticket") {
+		q.Del("relay_ticket")
+		r.URL.RawQuery = q.Encode()
+	}
+	proxy := httputil.NewSingleHostReverseProxy(u)
+	director := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		director(req)
+		// Never forward the relay credential to a backend, and do not let a
+		// caller substitute their own backend credential.
+		req.Header.Del("Authorization")
+		req.Header.Del("X-Hermes-Session-Token")
+		if target.Token != "" {
+			if hermesLoopback(u) {
+				req.Header.Set("X-Hermes-Session-Token", target.Token)
+			} else {
+				req.Header.Set("Authorization", "Bearer "+target.Token)
+			}
+		}
+		if req.Header.Get("Origin") != "" {
+			req.Header.Set("Origin", u.Scheme+"://"+u.Host)
+		}
+		req.Host = u.Host
+	}
+	proxy.Transport = s.proxyTransport
+	proxy.FlushInterval = -1
+	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) {
+		http.Error(w, "hermes target unavailable", http.StatusBadGateway)
+	}
+	proxy.ServeHTTP(w, r)
 }
 
 // RelayDialer returns a DialContext function that tunnels a virtual stream over
@@ -499,6 +913,7 @@ func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket str
 		return nil, err
 	}
 	tr := &http.Transport{}
+	var ticketBase string
 	if u.Scheme == "unix" || strings.HasPrefix(trimmed, "/") {
 		sockPath := u.Path
 		if sockPath == "" {
@@ -518,6 +933,16 @@ func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket str
 		default:
 			return nil, fmt.Errorf("unsupported relay stream scheme %q", u.Scheme)
 		}
+		bu := *u
+		switch bu.Scheme {
+		case "ws":
+			bu.Scheme = "http"
+		case "wss":
+			bu.Scheme = "https"
+		}
+		bu.RawQuery = ""
+		bu.Fragment = ""
+		ticketBase = strings.TrimRight(bu.String(), "/")
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + "/v1/stream"
 	q := u.Query()
@@ -532,14 +957,14 @@ func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket str
 	if token != "" {
 		headers.Set("Authorization", "Bearer "+token)
 	}
-	ws, err := dialStream(ctx, u.String(), tr, headers)
+	ws, err := dialStream(ctx, u.String(), tr, headers, ticketBase, token)
 	if err != nil {
 		tr.CloseIdleConnections()
 		return nil, err
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
 	stream := websocket.NetConn(streamCtx, ws, websocket.MessageBinary)
-	c := &streamConn{Conn: stream, ws: ws, cancel: cancel}
+	c := &streamConn{Conn: stream, ws: ws, cancel: cancel, tr: tr}
 	// The relay's tunnel is judged by the same rule as the server's: a peer that
 	// stops answering pings closes the stream instead of blocking the caller.
 	pingStream(streamCtx, ws, streamPingInterval, streamPingTimeout, func() { _ = c.Close() })
@@ -552,6 +977,7 @@ type streamConn struct {
 	net.Conn
 	ws     *websocket.Conn
 	cancel context.CancelFunc
+	tr     *http.Transport
 	once   sync.Once
 }
 
@@ -560,6 +986,9 @@ func (c *streamConn) Close() error {
 		c.cancel()
 		_ = c.Conn.Close()
 		_ = c.ws.CloseNow()
+		if c.tr != nil {
+			c.tr.CloseIdleConnections()
+		}
 	})
 	return nil
 }
@@ -578,6 +1007,10 @@ type rpcStreamConn struct {
 	once     sync.Mutex
 	closed   bool
 	dl       deadlineSet
+
+	writeMu   sync.Mutex
+	reqs      chan []byte
+	startOnce sync.Once
 }
 
 // A pipe cannot interrupt a blocked read, so a deadline is enforced by closing
@@ -592,33 +1025,83 @@ func (c *rpcStreamConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
+func (c *rpcStreamConn) isClosed() bool {
+	c.once.Lock()
+	defer c.once.Unlock()
+	return c.closed
+}
+
+func (c *rpcStreamConn) start() {
+	c.startOnce.Do(func() {
+		c.reqs = make(chan []byte, 16)
+		go c.serve()
+	})
+}
+
+// serve sends queued JSON-RPC requests in the order they were written and
+// writes each response back in that same order. Serialising here keeps the
+// line-delimited stream consistent even when callers pipeline requests.
+func (c *rpcStreamConn) serve() {
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case payload := <-c.reqs:
+			callCtx := ctx
+			var cancel context.CancelFunc
+			if dl := c.dl.writeAt(); !dl.IsZero() {
+				callCtx, cancel = context.WithDeadline(ctx, dl)
+			}
+			resp, err := callRPC(callCtx, c.http, c.base, c.token, c.targetID, c.socket, payload)
+			if cancel != nil {
+				cancel()
+			}
+			if err != nil {
+				_ = c.pw.CloseWithError(err)
+				return
+			}
+			if _, err := c.pw.Write(append(bytes.TrimSpace(resp), '\n')); err != nil {
+				return
+			}
+		}
+	}
+}
+
 func (c *rpcStreamConn) Write(p []byte) (int, error) {
+	if c.isClosed() {
+		return 0, net.ErrClosed
+	}
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
 	c.buf.Write(p)
+	var lines [][]byte
 	for {
 		b := c.buf.Bytes()
 		idx := bytes.IndexByte(b, '\n')
 		if idx < 0 {
 			break
 		}
-		line := append([]byte(nil), b[:idx]...)
+		lines = append(lines, append([]byte(nil), b[:idx]...))
 		c.buf.Next(idx + 1)
-		go func(payload []byte) {
-			ctx := c.ctx
-			if dl := c.dl.writeAt(); !dl.IsZero() {
-				// The request inherits the connection's write deadline, so a
-				// relay that stops answering fails the call instead of parking
-				// the pooled connection forever.
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithDeadline(ctx, dl)
-				defer cancel()
-			}
-			resp, err := callRPC(ctx, c.http, c.base, c.token, c.targetID, c.socket, payload)
-			if err != nil {
-				_ = c.pw.CloseWithError(err)
-				return
-			}
-			_, _ = c.pw.Write(append(bytes.TrimSpace(resp), '\n'))
-		}(line)
+	}
+	if len(lines) == 0 {
+		return len(p), nil
+	}
+	c.start()
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	for _, line := range lines {
+		select {
+		case c.reqs <- line:
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
 	}
 	return len(p), nil
 }

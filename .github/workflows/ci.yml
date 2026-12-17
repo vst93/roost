@@ -67,6 +67,8 @@ jobs:
             echo "== $t"
             GOOS=${t%/*} GOARCH=${t#*/} go build -tags mygo_nowebview -o /dev/null ./cmd/roost
           done
+      - name: Package the pure headless server target
+        run: ./scripts/package-server.sh --out dist/roostd
 
   # The window itself, rendered without a GPU. TestShots writes the 24 scenes
   # and holds each one to its own gates: the semantic rows in
