@@ -7,15 +7,16 @@
 # person runs rather than something the app does: it tags, uploads about 100 MB,
 # and the tag is public from then on.
 #
-#   scripts/release.sh            # build, then publish v<version>
-#   scripts/release.sh --dry-run  # build only, print what would be published
+#   scripts/release.sh                     # build, then publish v<version>
+#   scripts/release.sh --dry-run           # build only, print what would be published
+#   scripts/release.sh --version 0.4.0     # use this version instead of mygo.json's
 #
 # It needs:
 #   - `gh` authenticated for the repository (gh auth login)
 #   - MYGO_UPDATER_PRIVATE_KEY holding the signing key, or the file at
 #     ~/.config/mygo/update-keys/mygo-update.key
 #
-# The version comes from mygo.json; the tag is v<version>.
+# The version is --version when given, else mygo.json's; the tag is v<version>.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -28,9 +29,18 @@ export GOSUMDB="${GOSUMDB:-sum.golang.google.cn}"
 export GOFLAGS="${GOFLAGS:--mod=mod}"
 
 DRY=0
-[ "${1:-}" = "--dry-run" ] && DRY=1
+VERSION_ARG=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY=1; shift ;;
+    --version)
+      [ $# -ge 2 ] || { echo "--version needs a value" >&2; exit 2; }
+      VERSION_ARG="$2"; shift 2 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
 
-version=$(python3 -c 'import json;print(json.load(open("mygo.json"))["version"])')
+version="${VERSION_ARG:-$(python3 -c 'import json;print(json.load(open("mygo.json"))["version"])')}"
 repo=$(python3 -c 'import json;print(json.load(open("mygo.json"))["updates"]["github"])')
 tag="v$version"
 
@@ -45,6 +55,7 @@ fi
 
 echo "== building $tag for three desktops"
 MYGO_UPDATER_PRIVATE_KEY="$key" go tool mygo build \
+  -version "$version" \
   -platform darwin/universal,windows/amd64,linux/amd64
 
 echo "== packaging headless roostd for servers"

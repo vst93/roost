@@ -183,16 +183,28 @@ go tool mygo build -platform darwin/universal,windows/amd64,linux/amd64
 
 仓库的 `.github/workflows/release.yml` 是完整发版入口，同时构建**主应用 `roost`**（macOS 通用、Windows amd64/arm64、Linux amd64/arm64、Android APK/AAB）和**服务端 `roostd`**（Linux/macOS/Windows amd64/arm64 与 Android arm64 CLI）。
 
-触发方式：
+触发方式（版本号手动输入，与 bili-fm 一致）：
 
 ```sh
-# 1. 先把 mygo.json 的 version 改成新版本（例如 0.3.1）并提交
-git tag v0.3.1
-git push origin v0.3.1
-# 2. 或者手动触发：Actions → Release → Run workflow，输入已存在的 tag（留空则使用 v<mygo.json version>）
+# 1. 手动触发（推荐，版本号自己给）：
+gh workflow run release.yml -f version=0.4.0
+gh workflow run release.yml -f version=0.4.0-preview.1
+# 2. 或者推 tag：
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
-流程会先校验 tag 与 `mygo.json` 的 `version` 一致，并检查必需密钥；然后并行构建各平台，最后在一个发布作业中汇总资产、生成统一的 `SHA256SUMS`、渲染 `.github/release-notes.md` 为 GitHub Release 说明，并创建/发布 release。版本号带 `-`（如 `0.3.1-beta.1`）会发布为 prerelease；已发布的 tag 不会被覆盖，需先提升版本号。任一平台失败时不会发布 release；修正后可在 Actions 中重跑失败作业。
+版本号以输入（或 tag）为准：`mygo.json` 里的 `version` 只是构建默认值，
+workflow 会用 `go tool mygo build -version "$VERSION"` 覆盖它，发版不需要改
+`mygo.json`。可选输入：`notes`（更新说明，留空则自动取上个 tag 以来的提交）、
+`prerelease`（版本号含 `-preview`/`-rc`/`-beta`/`-alpha` 时自动为 true）。
+
+流程先计算版本号、检查必需密钥，打 `v<version>` tag 并把 release 先建成预览版
+（这样 mygo 生成增量包时 `releases/latest` 仍指向上一个稳定版），然后并行构建
+各平台，最后在一个发布作业中汇总资产、生成统一的 `SHA256SUMS`、渲染
+`.github/release-notes.md` 为 GitHub Release 说明，上传资产并把 release 翻成正式版
+（预览版保持 prerelease，不设为 latest）。已发布的正式版不会被覆盖，需先提升
+版本号。任一平台失败时不会发布 release；修正后可在 Actions 中重跑失败作业。
 
 必需的仓库 Secret：
 
