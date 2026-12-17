@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Build every desktop target and publish them as a GitHub release.
+# Build the desktop targets and roostd server and publish them as a GitHub release.
+# For the full multi-platform release (Android app, arm64 packages, unified
+# release notes and checksums), use .github/workflows/release.yml instead.
 #
 # This is the one step that touches the public repository, so it is a script a
 # person runs rather than something the app does: it tags, uploads about 100 MB,
@@ -42,7 +44,7 @@ if [ -z "$key" ]; then
 fi
 
 echo "== building $tag for three desktops"
-MYGO_UPDATER_PRIVATE_KEY="$key" go run github.com/egoist/mygo/cmd/mygo@v0.10.0 build \
+MYGO_UPDATER_PRIVATE_KEY="$key" go tool mygo build \
   -platform darwin/universal,windows/amd64,linux/amd64
 
 echo "== packaging headless roostd for servers"

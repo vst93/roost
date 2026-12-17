@@ -116,7 +116,7 @@ systemd/launchd 服务：按 D0 原则由你自己启动（需要常驻就交给
 浏览器的 WebSocket 不能带请求头，因此先通过带认证的 `POST /v1/ticket` 换取一次性短时票据，再以
 `/v1/stream?ticket=...` 升级。中继只连接配置过的 target，不会接受客户端传入任意 socket 路径。
 
-打包（默认六个平台：Linux amd64/arm64、macOS amd64/arm64、Windows amd64/arm64）：
+打包（默认七个平台：Linux amd64/arm64、macOS amd64/arm64、Windows amd64/arm64 与 Android arm64）：
 
 ```sh
 ./scripts/package-server.sh
@@ -128,7 +128,8 @@ systemd/launchd 服务：按 D0 原则由你自己启动（需要常驻就交给
 ```
 
 脚本会先检查 `go list -deps ./cmd/roostd` 不包含 mygo / `internal/app`，再以 `CGO_ENABLED=0` 交叉编译并打归档。
-`./scripts/release.sh` 会同时生成 `roostd` 归档并随桌面端一起发布。
+`android/arm64` 是给 Termux / `adb shell` 等可执行环境使用的命令行中继（**不是 APK**），普通 Android 用户应安装主应用 APK。
+`./scripts/release.sh` 会同时生成 `roostd` 归档并随桌面端一起发布；完整的多平台发版（含 Android 主应用与全部架构）请使用 GitHub Actions。
 
 ## Web 端
 
@@ -177,6 +178,46 @@ go tool mygo build -platform darwin/universal,windows/amd64,linux/amd64
 ```
 
 需要 `mygo.json`（应用名、标识符、版本、图标）。见 `mygo.json` 与 mygo 的 `docs/distribution.md`。
+
+## GitHub Actions 发版（完整多平台）
+
+仓库的 `.github/workflows/release.yml` 是完整发版入口，同时构建**主应用 `roost`**（macOS 通用、Windows amd64/arm64、Linux amd64/arm64、Android APK/AAB）和**服务端 `roostd`**（Linux/macOS/Windows amd64/arm64 与 Android arm64 CLI）。
+
+触发方式：
+
+```sh
+# 1. 先把 mygo.json 的 version 改成新版本（例如 0.3.1）并提交
+git tag v0.3.1
+git push origin v0.3.1
+# 2. 或者手动触发：Actions → Release → Run workflow，输入已存在的 tag（留空则使用 v<mygo.json version>）
+```
+
+流程会先校验 tag 与 `mygo.json` 的 `version` 一致，并检查必需密钥；然后并行构建各平台，最后在一个发布作业中汇总资产、生成统一的 `SHA256SUMS`、渲染 `.github/release-notes.md` 为 GitHub Release 说明，并创建/发布 release。版本号带 `-`（如 `0.3.1-beta.1`）会发布为 prerelease；已发布的 tag 不会被覆盖，需先提升版本号。任一平台失败时不会发布 release；修正后可在 Actions 中重跑失败作业。
+
+必需的仓库 Secret：
+
+| Secret | 说明 |
+|---|---|
+| `MYGO_UPDATER_PRIVATE_KEY` | 自动更新签名密钥 `mygo-update.key` 的内容；缺失时 workflow 在构建前失败（否则已安装客户端无法更新） |
+
+可选的代码签名 Secrets（不配置也能出包）：
+
+| Secret | 说明 |
+|---|---|
+| `MACOS_CERTIFICATE` / `MACOS_CERTIFICATE_PASSWORD` | base64 的 `.p12` Developer ID Application 证书与密码；配置后在 macOS 上签名；`MACOS_SIGNING_IDENTITY` 可选，默认取证书里的 Developer ID Application 身份 |
+| `APPLE_ID` / `APPLE_TEAM_ID` / `APPLE_APP_PASSWORD` | 配置后对 macOS 应用和 dmg 做 notarization 并 staple；未配置则只签名不公证 |
+| `WINDOWS_CERTIFICATE` / `WINDOWS_CERTIFICATE_PASSWORD` | base64 的 `.pfx` 代码签名证书与密码；在 Ubuntu 上用 `osslsigncode` 签名 Windows exe 与安装器 |
+| `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` | Android 上架签名 keystore（base64 编码的 `.jks`/`.keystore`）、密码与 key alias；`ANDROID_KEY_PASSWORD` 未设时默认同 keystore 密码。未配置时用 debug key 签名，仅供侧载，AAB 不能上 Google Play |
+
+构建产物与用途差异统一写在 `.github/release-notes.md`（每次发版会替换版本号、tag、提交和 workflow 链接）；发版前可在本地预览：
+
+```sh
+RELEASE_VERSION=0.3.1 RELEASE_TAG=v0.3.1 RELEASE_COMMIT=deadbeef RELEASE_SHORT_COMMIT=deadbeef \
+RELEASE_RUN_URL=https://github.com/vst93/roost/actions RELEASE_BUILD_TIME=2026-01-01T00:00:00Z \
+  python3 scripts/render-release-notes.py .github/release-notes.md /tmp/release-notes.md
+```
+
+Android 构建由 workflow 安装 Android SDK platform 36、build-tools 36.0.0 与 NDK 28.2（`scripts/setup-android-sdk.sh` 也可在本机复用）；首次会下载 Gradle，workflow 会缓存 `~/.gradle`。Android 主应用使用远程客户端模式，不提供本机 Unix socket、本地历史和桌面辅助终端；`roostd` 的 Android 包是命令行中继，两者用途不同，详见发版说明。
 
 ## 排错
 

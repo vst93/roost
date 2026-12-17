@@ -6,6 +6,8 @@
 #
 #   scripts/package-server.sh
 #   scripts/package-server.sh --out dist/roostd --targets "linux/amd64 linux/arm64"
+# The default set is Linux/macOS/Windows amd64+arm64 and Android arm64 (the
+# last is a CLI binary for Termux / adb shell, not an APK).
 #   scripts/package-server.sh --version 0.3.0
 set -euo pipefail
 
@@ -17,7 +19,7 @@ export GOSUMDB="${GOSUMDB:-sum.golang.google.cn}"
 export GOFLAGS="${GOFLAGS:--mod=mod}"
 
 OUT="dist/roostd"
-TARGETS="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64"
+TARGETS="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 android/arm64"
 VERSION=""
 
 while [ $# -gt 0 ]; do
