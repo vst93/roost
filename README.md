@@ -2,130 +2,139 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Go](https://img.shields.io/badge/Go-1.27.3+-00ADD8.svg?logo=go)](https://go.dev)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20iOS%20%7C%20Android-lightgrey.svg)](.)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-lightgrey.svg)](.)
 
 <div align="center">
 
-**A calm place to follow the agents and terminals you already use.**
+**Your coding agents, in one calm window.**
 
-See what needs your attention, read the full conversation, answer when you are ready,
-and return to the real terminal whenever you need it.
+roost brings Hermes, herdr, and your saved Codex / Claude Code / Pi conversations
+into one readable workspace. See which session needs you, read it like a chat,
+reply or approve with one tap, and jump back to the real terminal when you want to.
 
-[English](README.md) · [中文](README.zh-CN.md) · [Technical notes](docs/TECHNICAL.md)
+[English](README.md) · [中文](README.zh-CN.md) · [Build & packaging](docs/BUILD.md) · [Technical notes](docs/TECHNICAL.md)
 
 </div>
 
 ---
 
-## What roost does
+## Install
 
-roost brings existing agent sessions into one readable workspace. It turns live updates and stored transcripts into conversations, keeps requests that need an answer easy to find, and gives you a direct path back to the selected terminal.
+**macOS / Linux**
 
-The basic flow is simple:
+```sh
+curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash
+```
 
-1. Open **History** for local conversations, or connect a live service in **Settings → Sources**.
-2. Look at the sidebar to see which sessions need you, which are working, and which are quiet.
-3. Open a conversation to read messages, thinking, tool calls, tool results, and streamed replies in their original order.
-4. Answer from the composer when the connection supports replies.
-5. Switch to Terminal when you need to inspect or operate the selected pane directly.
+**Windows (PowerShell)**
 
-roost connects to the services that run your agents. Closing roost leaves those services, terminals, configuration, and histories in place.
+```powershell
+irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1 | iex
+```
+
+The scripts detect your system, download the latest stable release, verify its
+SHA-256 checksum, and install it: a DMG into `/Applications` on macOS, a deb/rpm
+package (or a per-user install in `~/.local/roost.app` when there is no package)
+on Linux, and the installer on Windows. You will be asked to confirm.
+
+Install a preview or a specific version:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --pre-release
+curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --version 0.3.3
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Version 0.3.3
+```
+
+**On a slow connection in mainland China?** Both scripts try GitHub directly
+first, then fall back to mirrors automatically. Add `--skip-github` (Windows:
+`-SkipGitHub`) to use mirrors only, or `--mirror <url>` (`-Mirror <url>`) to
+choose one. The Linux/macOS script also respects `HTTPS_PROXY` / `ALL_PROXY`.
+
+**Android:** download the APK from [Releases](https://github.com/vst93/roost/releases).
+The Android app is a remote client: point it at a Hermes service or a `roostd`
+relay reachable from your phone.
+
+Everything else — installers, archives, headless `roostd` builds, and checksums —
+is on [Releases](https://github.com/vst93/roost/releases). Desktop builds update
+themselves from signed releases.
+
+## What you get
+
+- **What needs you, first.** Sessions are grouped into *Needs you*, *Working*,
+  and *Recent*. Unread activity, drafts, pinned sessions, source, status, and
+  project filters keep the list short. `Cmd/Ctrl+Shift+J` jumps to the next
+  session waiting on you.
+- **Conversations that read like chat.** User messages, thinking, tool calls,
+  tool results, and streamed replies are shown in order — not as a wall of
+  terminal output. Long histories page in as you scroll up, keeping your place.
+- **Reply and approve without switching windows.** Approvals and clarification
+  requests turn into buttons on the conversation that raised them. Reply from
+  the composer, stop work, or resume where you left off. If a send is not
+  confirmed, your draft is kept so nothing is lost.
+- **One shortcut back to the real terminal.** Switch any herdr agent between its
+  conversation and its actual pane, with keyboard, mouse, scrollback, and
+  full-screen apps working normally. A missing history file still leaves the
+  live terminal available.
+- **All your local history in one place.** The *History* tab gathers saved Pi,
+  Codex, and Claude Code sessions, read-only. Open one and choose **Continue
+  conversation** to resume it in a running local herdr.
+- **Local or remote.** Connect to a local service or one on another machine; the
+  optional `roostd` relay shares it over HTTP(S) with a bearer token, without
+  opening your agent to the whole network.
+
+## How it works
+
+1. Open **History** for local conversations, or connect a running service in
+   **Settings → Sources** (test the connection before saving).
+2. Pick a session from the sidebar and read it as a conversation.
+3. Answer, approve, stop — or switch to **Terminal** and operate the pane
+   directly.
+
+roost only observes and talks to agents you already run. Closing it leaves your
+services, terminals, configuration, and histories where they were.
 
 ## Connections
 
-| Connection | What you can do | Where the data comes from |
-|---|---|---|
-| **Hermes** | Read, reply, answer requests, and stop work | An existing Hermes service over its official API and event stream, including the 0.23 cursor-paged transcript |
-| **herdr TUI** | Read agent conversations, reply through a selected pane, stop work, and open the terminal | The agent session file when herdr reports one; otherwise the selected pane snapshot and terminal stream |
-| **herdr-core** | Read and control an existing terminal-backed session when its capabilities are available | The configured herdr-core service |
-| **ACP** | Use the capabilities negotiated by the configured adapter | An already-running local ACP adapter socket |
-| **Codex history** | Read saved conversations and continue in local herdr | Rollout JSONL files, read-only |
-| **Claude Code history** | Read saved conversations and continue in local herdr | Transcript JSONL files, read-only |
-| **Pi history** | Read saved conversations and continue in local herdr | Pi JSONL session files, read-only |
+| Source | What you can do |
+|---|---|
+| **Hermes** | Read, reply, answer approvals and clarifications, stop work — over its official API and event stream |
+| **herdr TUI** | Read the agent conversation, reply through a selected pane, stop, open the terminal |
+| **herdr-core** | Read and control terminal-backed sessions when its capabilities allow |
+| **ACP** | Use whatever the configured local ACP adapter supports |
+| **Codex / Claude Code / Pi history** | Browse saved conversations, read-only; continue in local herdr |
 
-The interface follows the connection's actual capabilities. A read-only history source does not show a reply composer or imply that a message can be sent. A connection without approval or stop support does not show controls for those actions.
+The interface only shows actions a source actually supports: a read-only
+history has no reply box, and a source without approvals has no approve button.
 
-Local and remote connections can live together in the same sidebar. Hermes can use a local or remote service, and configured relay or forwarding paths can make an existing service available from another machine. roost does not scan remote networks or silently create a replacement connection.
+## Stepping out of the way
 
-## Local agent history
+- roost does not start, stop, install, or configure agent services.
+- It does not read agent databases, and it leaves JSONL histories untouched
+  (content and modification time included).
+- Credentials stay in the operating system keychain.
+- Drafts, pins, titles, and filters belong to roost and live separately from
+  runtime data.
+- `roostd` runs only when you start it; the desktop app starts no background
+  service behind your back.
 
-The third sidebar tab, **History**, brings together saved Pi, Codex, and Claude Code conversations. **Settings → Sources → Local services → Agent history** shows which tools Roost detected. Installed tools are enabled by default and use their default history folders. Turn off any tool to hide its default history. If you install a tool while Roost is open, choose **Discover again**.
+## Platforms
 
-Open a saved conversation and select **Continue conversation**. The running local herdr instance focuses a pane that already reports the same session or opens a new workspace and asks the agent to resume it. If herdr is unavailable, Roost tells you how to proceed.
+macOS (universal, 13+), Windows (x86_64 and ARM64), Linux (x86_64 and ARM64;
+deb/rpm or the portable archive), and Android (remote client). Desktop builds
+have signed auto-updates.
 
-## Conversations that stay readable
-
-A conversation is presented as a transcript rather than as a terminal dump. User messages, agent messages, thinking, tool calls, and tool results remain distinct so you can tell what happened and what is waiting for you.
-
-Long histories load in pages as you move upward. Earlier events are requested automatically when possible, the reading position is preserved when they arrive, and a retry or manual load action remains available when a source needs another attempt. New streamed events update the tail without discarding earlier pages you have already loaded.
-
-The composer hands each submission directly to the agent runtime. If delivery is unconfirmed, roost keeps the draft so you can check the original conversation before trying again. Use **Recovered messages** in keyboard shortcut help to find messages saved by an earlier version of roost.
-
-On desktop, hover over the settings gear to switch theme or language. Click the gear for the full settings page.
-
-Press `↑` in an empty composer to bring back the last message you sent. The context ring shows how much of the model's window is occupied when the runtime reports it: blue while there is room, amber as it fills, red near the limit. Select it to see the provider, model, token counts, and working directory. Pi reports this reading through the optional extension described in [integrations/pi](integrations/pi/README.md).
-
-`/new` and `/model` are handled where the runtime supports them. `/new` starts a session on a source that can create one. `/model` uses the agent's own command, so the model picker stays the one the agent provides. Other slash commands are sent to the agent unchanged, which means each agent keeps its own vocabulary.
-
-Requests that need attention are easy to reach. Approvals and clarification forms stay attached to the conversation that created them. The request overview helps you locate the original session; it does not answer or approve anything on your behalf.
-
-## Sidebar and navigation
-
-The sidebar keeps the most useful decisions close at hand:
-
-- Sessions are grouped by **Needs you**, **Working**, and **Recent**.
-- Unread activity, drafts, pinned sessions, source, status, title, project, and agent can be used to filter the list.
-- Search can look through session information and the message history provided by each source.
-- The current conversation and its draft remain safe while you change filters.
-- `F1` opens a searchable shortcut guide.
-- `Cmd/Ctrl+Shift+J` opens the next session that needs attention.
-- `Cmd/Ctrl+Shift+H` switches the main sidebar view when multiple connection groups are available.
-- `Cmd/Ctrl+Shift+T` switches a herdr agent between its conversation and terminal.
-
-The interface is dark by default, with restrained status colors: amber means working, red means blocked, green means done, and grey means unknown. The glass surfaces provide depth while keeping the transcript and the answer area easy to read.
-
-## Terminal mode
-
-Terminal mode is for the selected pane. It does not turn a screen snapshot into a fake conversation history.
-
-- An ordinary shell opens as a terminal view.
-- A herdr agent can switch between its conversation and its actual pane.
-- The native terminal keeps keyboard input, application mouse reporting, wheel events, alternate-screen behavior, scrollback, and full-screen applications together.
-- Terminal bytes are sent in order, including input generated before the remote control stream finishes connecting.
-- A missing session file still leaves the Agent pane visible; it only limits how much structured history can be shown.
-- A pane without a reported history source is presented honestly as a terminal snapshot or live terminal view.
-- **New terminal** opens a tab in the selected pane's herdr instance and workspace, starting in that pane's current directory. If no pane is selected, it uses the workspace's own default directory.
-
-The terminal target is always the pane you selected. roost does not choose another pane when a capability is missing, and it does not send input to an unselected workspace.
-
-## Privacy and boundaries
-
-roost is designed to stay out of the way of the runtimes you use:
-
-- It does not start, stop, install, or configure an agent service.
-- It does not read agent databases.
-- JSONL histories are read without modifying their content or modification time.
-- Credentials are kept in the operating system keychain through the native application layer.
-- Local drafts, recovered messages, titles, pins, and filters belong to roost and are stored separately from runtime data.
-- The UI shows whether a source is connected, offline, writable, or read-only.
-- `roostd` is an optional relay process that you start yourself; the desktop app does not silently start a background service.
-
-## Getting started
-
-Build and run the desktop application with Go:
+## Build from source
 
 ```sh
-export GOPROXY=https://goproxy.cn,direct
-export GOTOOLCHAIN=auto
-export GOSUMDB=sum.golang.google.cn
-
-go build -o roost ./cmd/roost
+go build -tags mygo_nowebview -o roost ./cmd/roost
 ./roost
 ```
 
-On first launch, use **History** to browse conversations from installed tools. To add an existing live service, open **Settings → Sources** and use **Test connection** before saving.
-
-For build requirements, packaging, cross-compilation, and troubleshooting, see [docs/BUILD.md](docs/BUILD.md). Product boundaries and connection behavior are described in [docs/POSITIONING.md](docs/POSITIONING.md) and [docs/PRINCIPLES.md](docs/PRINCIPLES.md). Technical implementation details, frameworks, and acknowledgements are in [docs/TECHNICAL.md](docs/TECHNICAL.md).
+Packaging, cross-compilation, and troubleshooting live in [docs/BUILD.md](docs/BUILD.md).
+Implementation details and acknowledgements are in [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 ## License
 
