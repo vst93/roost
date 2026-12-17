@@ -384,20 +384,22 @@ func mapDSH(row map[string]any, n int) []core.Event {
 			}
 		}
 		text := dshContentText(data["content"])
-		if strings.TrimSpace(text) == "" {
+		atts := attachmentsFromContent(data["content"])
+		if !hasTextOrAttachments(text, atts) {
 			return nil
 		}
-		return []core.Event{{ID: id, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: at}}
+		return []core.Event{{ID: id, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: at, Attachments: atts}}
 	case "assistant/message":
 		msg, _ := data["message"].(map[string]any)
 		if msg == nil {
 			return nil
 		}
 		text := dshContentText(msg["content"])
-		if strings.TrimSpace(text) == "" {
+		atts := attachmentsFromContent(msg["content"])
+		if !hasTextOrAttachments(text, atts) {
 			return nil
 		}
-		event := core.Event{ID: id, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at}
+		event := core.Event{ID: id, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at, Attachments: atts}
 		if source, _ := msg["source"].(map[string]any); source != nil {
 			event.Provider, _ = source["provider"].(string)
 			event.Model, _ = source["model"].(string)
@@ -429,7 +431,9 @@ func mapDSH(row map[string]any, n int) []core.Event {
 			return nil
 		}
 		failed, _ := msg["isError"].(bool)
-		return []core.Event{historyResult(id, callID, dshContentText(msg["content"]), at, failed)}
+		result := historyResult(id, callID, dshContentText(msg["content"]), at, failed)
+		result.Attachments = attachmentsFromContent(msg["content"])
+		return []core.Event{result}
 	}
 	return nil
 }

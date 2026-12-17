@@ -404,6 +404,16 @@ type App struct {
 	restoreOnLoad              bool
 	autoSelect                 bool
 	composer                   *ui.Signal[string]
+	attachments                map[core.SessionKey][]core.Attachment
+	sentAttachments            map[core.SessionKey][]sentAttachmentRecord
+	attachmentPreview          *core.Attachment
+	attachmentImages           map[string]attachmentImageEntry
+	attachmentImageOrder       []string
+	commandIndex               int
+	commandSuppressed          string
+	commandCache               map[core.SessionKey][]core.Command
+	commandFetch               map[core.SessionKey]bool
+	modelCache                 map[core.SessionKey]modelOptionCache
 	creatingTerminal           bool
 	runningCommands            map[core.SessionKey]bool
 	composerFocus              *ui.Signal[bool]
@@ -899,6 +909,7 @@ func (a *App) open(k core.SessionKey) {
 			go reader.ReadUsage(a.ctx, k.ID)
 		}
 	}
+	a.fetchCommands(k)
 	a.refresh()
 }
 func (a *App) openRoom(k core.SessionKey) {
@@ -995,6 +1006,15 @@ func (a *App) load(k core.SessionKey) {
 			if a.findNotice == "search.historyFailed" {
 				a.findNotice = ""
 			}
+			a.applySentAttachments(k, page.Events)
+			matchedSent := false
+			if sent := a.sent[k]; sent != nil {
+				matchedSent = adoptSentAttachments(page.Events, sent)
+				if matchedSent || transcriptHasUserText(page.Events, sent.Text) {
+					matchedSent = true
+					delete(a.sent, k)
+				}
+			}
 			loadedOlder := a.transcriptHistoryFull.Peek()
 			if loadedOlder {
 				a.transcript.Set(mergeTranscriptSnapshot(a.transcript.Get(), page.Events))
@@ -1006,9 +1026,6 @@ func (a *App) load(k core.SessionKey) {
 				a.historyCursor.Set(page.Cursor)
 			}
 			a.transcriptOlder.Set(false)
-			if sent := a.sent[k]; sent != nil && transcriptHasUserText(page.Events, sent.Text) {
-				delete(a.sent, k)
-			}
 			a.rememberTranscript(k)
 			a.reindexFind()
 			if previewDone && a.previewDone.Get() && previewVersion == a.previewVersion {
@@ -1140,7 +1157,7 @@ func sameTranscriptTail(existing, latest []core.Event) bool {
 	return true
 }
 func sameEvent(a, b core.Event) bool {
-	return a.ID == b.ID && a.Text == b.Text && a.Kind == b.Kind && a.Role == b.Role && a.Tool == b.Tool && a.Title == b.Title && a.ToolCallID == b.ToolCallID && a.Output == b.Output && a.ToolStatus == b.ToolStatus && a.ChildID == b.ChildID && a.Model == b.Model && a.Provider == b.Provider && a.Streaming == b.Streaming && a.Truncated == b.Truncated && a.At.Equal(b.At) && (a.Tokens == b.Tokens || a.Tokens != nil && b.Tokens != nil && *a.Tokens == *b.Tokens) && (len(a.Questions) == 0 && len(b.Questions) == 0 || reflect.DeepEqual(a.Questions, b.Questions))
+	return a.ID == b.ID && a.Text == b.Text && a.Kind == b.Kind && a.Role == b.Role && a.Tool == b.Tool && a.Title == b.Title && a.ToolCallID == b.ToolCallID && a.Output == b.Output && a.ToolStatus == b.ToolStatus && a.ChildID == b.ChildID && a.Model == b.Model && a.Provider == b.Provider && a.Streaming == b.Streaming && a.Truncated == b.Truncated && a.At.Equal(b.At) && (a.Tokens == b.Tokens || a.Tokens != nil && b.Tokens != nil && *a.Tokens == *b.Tokens) && (len(a.Questions) == 0 && len(b.Questions) == 0 || reflect.DeepEqual(a.Questions, b.Questions)) && (len(a.Attachments) == 0 && len(b.Attachments) == 0 || reflect.DeepEqual(a.Attachments, b.Attachments))
 }
 func (a *App) scheduleTranscriptRefresh() {
 	if !a.hasSel.Get() || a.terminalOnly() {
@@ -1391,6 +1408,9 @@ const localSentID = "local-sent"
 
 func transcriptHasUserText(events []core.Event, text string) bool {
 	want := strings.Join(strings.Fields(text), " ")
+	if want == "" {
+		return false
+	}
 	for i := len(events) - 1; i >= 0 && i >= len(events)-12; i-- {
 		e := events[i]
 		if e.Role != core.RoleUser || e.Kind != core.EventMessage {
@@ -1402,6 +1422,34 @@ func transcriptHasUserText(events []core.Event, text string) bool {
 	}
 	return false
 }
+
+// adoptSentAttachments carries the composer's attachment list onto the
+// runtime's copy of a just-sent message when the runtime does not echo them
+// (terminal-backed agents only receive their paths). It reports whether the
+// snapshot already holds the sent message.
+func adoptSentAttachments(events []core.Event, sent *core.Event) bool {
+	if sent == nil {
+		return false
+	}
+	want := strings.Join(strings.Fields(sent.Text), " ")
+	for i := len(events) - 1; i >= 0 && i >= len(events)-12; i-- {
+		e := &events[i]
+		if e.Role != core.RoleUser || e.Kind != core.EventMessage {
+			continue
+		}
+		matchesText := want != "" && strings.Join(strings.Fields(e.Text), " ") == want
+		matchesMedia := want == "" && len(sent.Attachments) > 0 && (len(e.Attachments) > 0 || strings.TrimSpace(e.Text) == "")
+		if !matchesText && !matchesMedia {
+			continue
+		}
+		if len(e.Attachments) == 0 && len(sent.Attachments) > 0 {
+			e.Attachments = copyAttachments(sent.Attachments)
+		}
+		return true
+	}
+	return false
+}
+
 func (a *App) mergeEventLocked(e core.Event) {
 	if prev := a.preview.Get(); prev != nil && !a.previewDone.Get() && prev.Streaming && e.Streaming && prev.Kind == e.Kind && prev.Role == e.Role && (e.Kind == core.EventMessage || e.Kind == core.EventThinking) {
 		e.Text = prev.Text + e.Text
@@ -1529,10 +1577,14 @@ func (a *App) connected(k core.SessionKey) bool {
 }
 func (a *App) send() {
 	text := a.composer.Get()
-	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel.Get() || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.newChat.open || a.confirm.open || a.screen.Get() != ScreenChat {
+	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.newChat.open || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
 		return
 	}
 	k := a.selected.Get()
+	atts := copyAttachments(a.attachmentsOf(k))
+	if strings.TrimSpace(text) == "" && len(atts) == 0 {
+		return
+	}
 	if a.local.Err() != nil {
 		a.openLocalRecovery()
 		return
@@ -1545,7 +1597,11 @@ func (a *App) send() {
 		a.toastErr(S("composer.readonly"))
 		return
 	}
-	if a.draining[k] || a.runningCommands[k] || a.submitCommand(text) {
+	if len(atts) > 0 && !a.capsOf(k).Has(core.CapAttachments) {
+		a.toastErr(S("attachment.unsupported"))
+		return
+	}
+	if a.draining[k] || a.runningCommands[k] || len(atts) == 0 && a.submitCommand(text) {
 		return
 	}
 	if hint := a.promptBlocked(k); hint != "" {
@@ -1554,7 +1610,7 @@ func (a *App) send() {
 		return
 	}
 	if a.turnBusy(k) {
-		a.enqueue(k, text)
+		a.enqueue(k, text, atts)
 		return
 	}
 	if err := a.local.Update(k, func(s *store.SessionLocal) {
@@ -1571,13 +1627,21 @@ func (a *App) send() {
 	if a.sent == nil {
 		a.sent = make(map[core.SessionKey]*core.Event)
 	}
-	a.sent[k] = &core.Event{ID: localSentID, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: time.Now(), Streaming: true}
+	a.sent[k] = &core.Event{ID: localSentID, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: time.Now(), Streaming: true, Attachments: copyAttachments(atts)}
+	a.rememberSentAttachments(k, text, atts)
+	sentSig := attachmentSignature(atts)
 	cl := a.client
 	a.refresh()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
 		defer cancel()
-		err := cl.Send(ctx, k, text)
+		materialized, matErr := a.materializeAttachments(atts)
+		var err error
+		if matErr != nil {
+			err = matErr
+		} else {
+			err = cl.SendWithAttachments(ctx, k, text, materialized)
+		}
 		a.update(func() {
 			delete(a.draining, k)
 			if err != nil {
@@ -1598,6 +1662,11 @@ func (a *App) send() {
 			})
 			if selected && clearDraft {
 				a.composer.Set("")
+			}
+			if len(atts) > 0 && attachmentSignature(a.attachmentsOf(k)) == sentSig {
+				if a.attachments != nil {
+					delete(a.attachments, k)
+				}
 			}
 			if saveErr != nil {
 				a.toastErr(S("composer.sentDraftSaveFailed"))

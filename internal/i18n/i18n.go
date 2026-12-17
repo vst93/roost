@@ -84,6 +84,41 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"attachment.file":          "File",
+	"attachment.image":         "Image",
+	"attachment.preview":       "Preview attachment",
+	"attachment.remove":        "Remove attachment",
+	"attachment.addFailed":     "Could not attach %s: %v",
+	"attachment.tooLarge":      "That file is too large (limit %d MB).",
+	"attachment.tooMany":       "At most %d attachments can be sent at once.",
+	"attachment.unsupported":   "This agent does not accept attachments.",
+	"attachment.openFailed":    "Could not open %s: %v",
+	"attachment.count":         "%d attachments",
+	"composer.attach":          "Add file or image",
+	"composer.attachHint":      "Choose files or images to send with this message",
+	"command.menu":             "Slash commands",
+	"command.noMatch":          "No matching command",
+	"command.desc.new":         "Start a new conversation",
+	"command.desc.model":       "Choose the model and reasoning effort",
+	"command.desc.compact":     "Summarize and compact the conversation",
+	"command.desc.clear":       "Clear the conversation context",
+	"command.desc.help":        "Show available commands",
+	"command.desc.review":      "Review the current changes",
+	"command.desc.init":        "Initialize the project instructions",
+	"command.desc.plan":        "Switch to plan mode",
+	"command.desc.status":      "Show session status and configuration",
+	"command.desc.context":     "Show context usage",
+	"command.desc.resume":      "Resume a saved conversation",
+	"command.desc.fork":        "Fork the current conversation",
+	"command.desc.usage":       "Show account usage",
+	"command.desc.permissions": "Choose what the agent is allowed to do",
+	"command.desc.skills":      "Browse skills",
+	"command.desc.mcp":         "Manage MCP servers",
+	"command.desc.diff":        "Show the working diff",
+	"command.desc.rename":      "Rename the conversation",
+	"command.desc.goal":        "Set or view the goal",
+	"command.desc.tools":       "Show tools visible to the agent",
+
 	"turn.title":    "Conversation turns",
 	"turn.position": "Turn %d of %d",
 	"turn.previous": "Previous turn",
@@ -158,8 +193,8 @@ var en = map[string]string{
 	"help.escapeHint":         "Close the current dialog, settings, snapshot or find bar. Escape is not an agent interrupt.",
 	"help.guideHint":          "Open this guide outside other dialogs. Use Tab to reach an Open button; Enter in the filter does nothing.",
 
-	"palette.progress":         "Searching… %d / %d sources finished",
-	"palette.capped":           "Showing the first %d matches. Narrow the query to see the rest.",
+	"palette.progress": "Searching… %d / %d sources finished",
+	"palette.capped":   "Showing the first %d matches. Narrow the query to see the rest.",
 
 	"nav.back":          "Previous conversation",
 	"nav.forward":       "Next visited conversation",
@@ -323,7 +358,6 @@ var en = map[string]string{
 	"source.privacyHint":     "Raw error bodies and connection URLs are omitted here to avoid exposing credentials.",
 	"source.testChanged":     "Fields changed during the check. Test again before saving.",
 	"source.testPassed":      "Read check passed · not a send test",
-
 
 	"header.back":           "Back to sessions",
 	"terminal.copy":         "Copy snapshot",
@@ -820,8 +854,8 @@ var en = map[string]string{
 	"new.none":      "No connected source can start a session.",
 
 	// Palette
-	"palette.searching":   "Searching…",
-	"palette.failed":      "Some sources could not be searched",
+	"palette.searching": "Searching…",
+	"palette.failed":    "Some sources could not be searched",
 
 	// Terminal
 	"terminal.title":  "Local auxiliary shell · not the agent terminal",
@@ -831,6 +865,41 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"attachment.file":          "文件",
+	"attachment.image":         "图片",
+	"attachment.preview":       "预览附件",
+	"attachment.remove":        "移除附件",
+	"attachment.addFailed":     "无法添加 %s：%v",
+	"attachment.tooLarge":      "文件过大（上限 %d MB）。",
+	"attachment.tooMany":       "一次最多发送 %d 个附件。",
+	"attachment.unsupported":   "当前 Agent 不支持附件。",
+	"attachment.openFailed":    "无法打开 %s：%v",
+	"attachment.count":         "%d 个附件",
+	"composer.attach":          "添加文件或图片",
+	"composer.attachHint":      "选择要随消息发送的文件或图片",
+	"command.menu":             "斜杠命令",
+	"command.noMatch":          "没有匹配的命令",
+	"command.desc.new":         "开始新对话",
+	"command.desc.model":       "选择模型与推理强度",
+	"command.desc.compact":     "总结并压缩当前对话",
+	"command.desc.clear":       "清空对话上下文",
+	"command.desc.help":        "查看可用命令",
+	"command.desc.review":      "审查当前改动",
+	"command.desc.init":        "初始化项目指令文件",
+	"command.desc.plan":        "切换到规划模式",
+	"command.desc.status":      "查看会话状态与配置",
+	"command.desc.context":     "查看上下文占用",
+	"command.desc.resume":      "恢复已保存的对话",
+	"command.desc.fork":        "分叉当前对话",
+	"command.desc.usage":       "查看账户用量",
+	"command.desc.permissions": "选择 Agent 权限",
+	"command.desc.skills":      "浏览技能",
+	"command.desc.mcp":         "管理 MCP 服务",
+	"command.desc.diff":        "查看工作区差异",
+	"command.desc.rename":      "重命名对话",
+	"command.desc.goal":        "设置或查看目标",
+	"command.desc.tools":       "查看 Agent 可用工具",
+
 	"turn.title":    "问答导航",
 	"turn.position": "第 %d 轮，共 %d 轮",
 	"turn.previous": "上一轮问答",
@@ -905,8 +974,8 @@ var zh = map[string]string{
 	"help.escapeHint":         "关闭当前浮层、设置、快照或查找栏。Escape 不会中断 agent。",
 	"help.guideHint":          "在其他对话框之外打开此指南。可用 Tab 聚焦“打开”按钮；筛选框内 Enter 不执行动作。",
 
-	"palette.progress":         "搜索中… %d / %d 个来源已完成",
-	"palette.capped":           "只显示前 %d 条匹配。缩小查询范围可看到其余结果。",
+	"palette.progress": "搜索中… %d / %d 个来源已完成",
+	"palette.capped":   "只显示前 %d 条匹配。缩小查询范围可看到其余结果。",
 
 	"nav.back":          "上一个访问的会话",
 	"nav.forward":       "下一个访问的会话",
@@ -1070,7 +1139,6 @@ var zh = map[string]string{
 	"source.privacyHint":     "此处不展示原始错误正文和连接 URL，避免泄露凭据。",
 	"source.testChanged":     "检查期间字段已修改，请重新测试后再保存。",
 	"source.testPassed":      "读取检查通过 · 未测试发送",
-
 
 	"header.back":           "返回会话列表",
 	"terminal.copy":         "复制快照",
@@ -1546,8 +1614,8 @@ var zh = map[string]string{
 	"new.start":     "开始",
 	"new.none":      "没有能新建会话的连接。",
 
-	"palette.searching":   "搜索中…",
-	"palette.failed":      "部分来源搜索失败",
+	"palette.searching": "搜索中…",
+	"palette.failed":    "部分来源搜索失败",
 
 	"terminal.title":  "本地辅助 shell · 非 agent 终端",
 	"terminal.close":  "关闭终端",

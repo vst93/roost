@@ -10,18 +10,69 @@ import (
 )
 
 type content struct {
-	Type    string   `json:"type"`
-	Text    string   `json:"text,omitempty"`
-	Path    string   `json:"path,omitempty"`
-	Old     string   `json:"oldText,omitempty"`
-	New     string   `json:"newText,omitempty"`
-	Child   string   `json:"sessionId,omitempty"`
-	Content *content `json:"content,omitempty"`
+	Type     string   `json:"type"`
+	Text     string   `json:"text,omitempty"`
+	Path     string   `json:"path,omitempty"`
+	Old      string   `json:"oldText,omitempty"`
+	New      string   `json:"newText,omitempty"`
+	Child    string   `json:"sessionId,omitempty"`
+	Content  *content `json:"content,omitempty"`
+	MIMEType string   `json:"mimeType,omitempty"`
+	Data     string   `json:"data,omitempty"`
+	URI      string   `json:"uri,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Resource *struct {
+		URI  string `json:"uri"`
+		Text string `json:"text"`
+	} `json:"resource,omitempty"`
+}
+
+type configChoice struct {
+	Value       string `json:"value"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
 }
 
 type configOption struct {
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
 	Category string          `json:"category"`
 	Current  json.RawMessage `json:"currentValue"`
+	Options  json.RawMessage `json:"options"`
+}
+
+func (o configOption) selectChoices() []configChoice {
+	if len(o.Options) == 0 || string(o.Options) == "null" {
+		return nil
+	}
+	var flat []configChoice
+	if json.Unmarshal(o.Options, &flat) == nil {
+		return flat
+	}
+	var groups []struct {
+		Group   string         `json:"group"`
+		Name    string         `json:"name"`
+		Options []configChoice `json:"options"`
+	}
+	if json.Unmarshal(o.Options, &groups) == nil {
+		var out []configChoice
+		for _, g := range groups {
+			out = append(out, g.Options...)
+		}
+		return out
+	}
+	return nil
+}
+
+// applySessionConfig records the session's config options and updates the
+// route metadata the composer shows. Keeping the raw options is what lets the
+// model picker list the choices the peer advertised without guessing.
+func applySessionConfig(s *session, options []configOption) {
+	if options == nil {
+		return
+	}
+	s.config = options
+	applyConfig(&s.info, options)
 }
 
 func applyConfig(info *core.Session, options []configOption) {
@@ -74,7 +125,11 @@ type update struct {
 	Size     int64           `json:"size"`
 	Config   []configOption  `json:"configOptions"`
 	Commands []struct {
-		Name string `json:"name"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Input       *struct {
+			Hint string `json:"hint"`
+		} `json:"input"`
 	} `json:"availableCommands"`
 }
 
@@ -128,7 +183,7 @@ func (c *connection) update(id string, u update) {
 	switch u.Type {
 	case "agent_message_chunk", "agent_thought_chunk", "user_message_chunk":
 		var chunk content
-		if json.Unmarshal(u.Body, &chunk) != nil || chunk.Type != "text" || chunk.Text == "" {
+		if json.Unmarshal(u.Body, &chunk) != nil {
 			return
 		}
 		kind, role := core.EventMessage, core.RoleAssistant
@@ -141,6 +196,25 @@ func (c *connection) update(id string, u update) {
 			if s.running {
 				return
 			}
+		}
+		if chunk.Type != "text" {
+			att, ok := contentAttachment(chunk)
+			if !ok {
+				return
+			}
+			event := core.Event{Kind: kind, Role: role, Attachments: []core.Attachment{att}}
+			n := len(s.events)
+			if n > 0 && s.events[n-1].Kind == kind && s.events[n-1].Role == role && s.events[n-1].Streaming {
+				s.events[n-1].Attachments = append(s.events[n-1].Attachments, att)
+			} else {
+				s.append(event)
+				s.events[len(s.events)-1].Streaming = true
+			}
+			c.changed(s)
+			return
+		}
+		if chunk.Text == "" {
+			return
 		}
 		event := core.Event{Kind: kind, Role: role, Text: chunk.Text}
 		n := len(s.events)
@@ -209,15 +283,23 @@ func (c *connection) update(id string, u update) {
 		}
 	case "available_commands_update":
 		commands := make([]string, 0, len(u.Commands))
+		details := make([]core.Command, 0, len(u.Commands))
 		for _, command := range u.Commands {
-			if command.Name != "" {
-				commands = append(commands, command.Name)
+			if command.Name == "" {
+				continue
 			}
+			commands = append(commands, command.Name)
+			details = append(details, core.Command{
+				Name:         command.Name,
+				Description:  command.Description,
+				ArgumentHint: commandInputHint(command.Input),
+			})
 		}
 		s.info.Commands = commands
+		s.info.CommandDetails = details
 		c.publishSessionInfo(s)
 	case "config_option_update":
-		applyConfig(&s.info, u.Config)
+		applySessionConfig(s, u.Config)
 		c.publishSessionInfo(s)
 	case "session_info_update":
 		if u.Title != "" {
@@ -272,11 +354,19 @@ func (c *connection) tool(s *session, u update) {
 			case "content":
 				if item.Content != nil && item.Content.Type == "text" {
 					output = append(output, item.Content.Text)
+				} else if item.Content != nil {
+					if att, ok := contentAttachment(*item.Content); ok {
+						event.Attachments = append(event.Attachments, att)
+					}
 				}
 			case "diff":
 				output = append(output, item.Path+"\n"+item.New)
 			case "session":
 				event.ChildID = item.Child
+			case "image", "resource_link", "resource":
+				if att, ok := contentAttachment(item); ok {
+					event.Attachments = append(event.Attachments, att)
+				}
 			}
 		}
 		if len(output) > 0 {

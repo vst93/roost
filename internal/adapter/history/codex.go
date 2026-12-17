@@ -207,7 +207,8 @@ func mapCodexMode(row map[string]any, n int, paginated bool) []core.Event {
 		case "message":
 			role, _ := item["role"].(string)
 			text := contentText(item["content"])
-			if strings.TrimSpace(text) == "" {
+			atts := attachmentsFromContent(item["content"])
+			if !hasTextOrAttachments(text, atts) {
 				return nil
 			}
 			r := core.RoleAssistant
@@ -216,7 +217,7 @@ func mapCodexMode(row map[string]any, n int, paginated bool) []core.Event {
 			} else if role != "assistant" {
 				return nil
 			}
-			return []core.Event{{ID: id, Kind: core.EventMessage, Role: r, Text: text, At: at}}
+			return []core.Event{{ID: id, Kind: core.EventMessage, Role: r, Text: text, At: at, Attachments: atts}}
 		case "function_call", "custom_tool_call", "local_shell_call":
 			name, _ := item["name"].(string)
 			if name == "" && item["type"] == "local_shell_call" {
@@ -245,7 +246,9 @@ func mapCodexMode(row map[string]any, n int, paginated bool) []core.Event {
 			return []core.Event{call}
 		case "function_call_output", "custom_tool_call_output":
 			out := codexOutputText(item["output"])
-			return []core.Event{historyResult(id, jsonText(item["call_id"]), out, at, false)}
+			result := historyResult(id, jsonText(item["call_id"]), out, at, false)
+			result.Attachments = attachmentsFromContent(item["output"])
+			return []core.Event{result}
 		case "reasoning":
 			text := contentText(item["summary"])
 			if strings.TrimSpace(text) == "" {
@@ -299,22 +302,24 @@ func mapCodexCompleted(payload map[string]any, id string, at time.Time) []core.E
 	switch item["type"] {
 	case "UserMessage", "user_message":
 		text := contentText(item["content"])
+		atts := attachmentsFromContent(item["content"])
 		if strings.TrimSpace(text) == "" {
 			text, _ = item["text"].(string)
 		}
-		if strings.TrimSpace(text) == "" {
+		if !hasTextOrAttachments(text, atts) {
 			return nil
 		}
-		return []core.Event{{ID: itemID, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: at}}
+		return []core.Event{{ID: itemID, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: at, Attachments: atts}}
 	case "AgentMessage", "agent_message":
 		text := contentText(item["content"])
+		atts := attachmentsFromContent(item["content"])
 		if strings.TrimSpace(text) == "" {
 			text, _ = item["text"].(string)
 		}
-		if strings.TrimSpace(text) == "" {
+		if !hasTextOrAttachments(text, atts) {
 			return nil
 		}
-		return []core.Event{{ID: itemID, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at}}
+		return []core.Event{{ID: itemID, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at, Attachments: atts}}
 	case "Reasoning", "reasoning":
 		text := contentText(item["summary_text"])
 		if text == "" {

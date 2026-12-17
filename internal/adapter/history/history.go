@@ -696,6 +696,7 @@ func mapClaude(row map[string]any, n int) []core.Event {
 		return nil
 	}
 	content, _ := msg["content"].([]any)
+	var atts []core.Attachment
 	for i, c := range content {
 		block, _ := c.(map[string]any)
 		if block == nil {
@@ -711,6 +712,8 @@ func mapClaude(row map[string]any, n int) []core.Event {
 				ID: fmt.Sprintf("%s-%d", id, i), Kind: core.EventMessage,
 				Role: role, Text: text, At: at, Model: model,
 			}))
+		case "image", "input_image", "image_url", "file", "input_file", "document", "resource_link":
+			atts = append(atts, attachmentsFromContent([]any{block})...)
 		case "tool_use":
 			name, _ := block["name"].(string)
 			event := historyTool(name, jsonText(block["input"]))
@@ -719,7 +722,9 @@ func mapClaude(row map[string]any, n int) []core.Event {
 		case "tool_result":
 			text := contentText(block["content"])
 			failed, _ := block["is_error"].(bool)
-			out = append(out, historyResult(fmt.Sprintf("%s-%d", id, i), jsonText(block["tool_use_id"]), text, at, failed))
+			result := historyResult(fmt.Sprintf("%s-%d", id, i), jsonText(block["tool_use_id"]), text, at, failed)
+			result.Attachments = attachmentsFromContent(block["content"])
+			out = append(out, result)
 		case "thinking":
 			text, _ := block["thinking"].(string)
 			if strings.TrimSpace(text) != "" {
@@ -728,6 +733,15 @@ func mapClaude(row map[string]any, n int) []core.Event {
 					Role: core.RoleAssistant, Text: text, At: at,
 				}))
 			}
+		}
+	}
+	if len(atts) > 0 {
+		if len(out) > 0 {
+			out[len(out)-1].Attachments = append(out[len(out)-1].Attachments, atts...)
+		} else {
+			out = append(out, withMeta(core.Event{
+				ID: id, Kind: core.EventMessage, Role: role, At: at, Attachments: atts,
+			}))
 		}
 	}
 	return out
@@ -933,6 +947,7 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 		}
 		failed, _ := msg["isError"].(bool)
 		event := historyResult(id, jsonText(msg["toolCallId"]), contentText(msg["content"]), at, failed)
+		event.Attachments = attachmentsFromContent(msg["content"])
 		if name := jsonText(msg["toolName"]); name != "" {
 			event.Tool = name
 		}
@@ -963,6 +978,7 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 		return piResponseMetadata(msg, out)
 	}
 	blocks, _ := msg["content"].([]any)
+	var atts []core.Attachment
 	for i, b := range blocks {
 		block, _ := b.(map[string]any)
 		if block == nil {
@@ -986,8 +1002,19 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 			}
 			continue
 		}
+		if t, _ := block["type"].(string); t == "image" || t == "file" || t == "input_image" || t == "input_file" {
+			atts = append(atts, attachmentsFromContent([]any{block})...)
+			continue
+		}
 		if text, _ := block["text"].(string); strings.TrimSpace(text) != "" {
 			out = append(out, core.Event{ID: eid, Kind: core.EventMessage, Role: r, Text: text, At: at})
+		}
+	}
+	if len(atts) > 0 {
+		if len(out) > 0 {
+			out[len(out)-1].Attachments = append(out[len(out)-1].Attachments, atts...)
+		} else {
+			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: r, At: at, Attachments: atts})
 		}
 	}
 	return piResponseMetadata(msg, out)

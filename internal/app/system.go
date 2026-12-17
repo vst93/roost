@@ -161,6 +161,9 @@ func (a *App) shortcuts() {
 }
 func (a *App) shortcutEscape() {
 	switch {
+	case a.attachmentPreview != nil:
+		a.closeAttachmentPreview()
+		return
 	case a.requestPanel != nil:
 		a.dismissRequestLayer()
 	case a.titlePanel != nil:

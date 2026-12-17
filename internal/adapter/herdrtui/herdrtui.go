@@ -109,7 +109,7 @@ func New(cfg Config) *Adapter {
 // sending the key the program itself listens for. There is no approval: a pane
 // is a screen, not a protocol.
 func (a *Adapter) Caps() core.Cap {
-	return core.CapList | core.CapRead | core.CapWatch | core.CapSend | core.CapInterrupt | core.CapKeys | core.CapTerminal
+	return core.CapList | core.CapRead | core.CapWatch | core.CapSend | core.CapInterrupt | core.CapKeys | core.CapTerminal | core.CapAttachments
 }
 
 // Close releases the connections.
@@ -739,7 +739,7 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	}
 	// `agent.prompt` is addressed at `target` and carries `text`: the live
 	// runtime refuses `pane_id` here with "missing field `target`".
-	params := map[string]any{"target": req.Session, "text": req.Text}
+	params := map[string]any{"target": req.Session, "text": adapter.AttachmentText(req.Text, req.Attachments)}
 	// Never turn a prompt failure (including a lost reply) into key injection.
 	return p.call(ctx, "agent.prompt", params, nil)
 }

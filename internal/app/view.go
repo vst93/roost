@@ -168,6 +168,7 @@ func (a *App) overlays() {
 		a.queuesView()
 		a.shortcutHelpView()
 		a.confirmOverlay()
+		a.attachmentPreviewView()
 	})
 }
 
@@ -2934,9 +2935,18 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 		}
 		bubble.Children(func() {
 			ui.Row().Style(style.Justify(style.End)).Children(func() {
-				ui.Column().Style(style.MaxWidth(w*.90), style.MinWidth(0), style.Padding(Space12, Space16), style.Radius(RadiusCard), style.Background(a.pal.Bubble)).Children(func() {
-					a.transcriptMarkdown(e)
-				})
+				if len(e.Attachments) == 0 {
+					ui.Column().Style(style.MaxWidth(w*.90), style.MinWidth(0), style.Padding(Space12, Space16), style.Radius(RadiusCard), style.Background(a.pal.Bubble)).Children(func() {
+						a.transcriptMarkdown(e)
+					})
+				} else {
+					ui.Column().Style(style.MaxWidth(w*.90), style.MinWidth(0), style.Padding(Space12, Space16), style.Radius(RadiusCard), style.Background(a.pal.Bubble), style.Gap(Space8)).Children(func() {
+						a.eventAttachments(e.Attachments, maxf(0, w*.90-2*Space16))
+						if strings.TrimSpace(e.Text) != "" {
+							a.transcriptMarkdown(e)
+						}
+					})
+				}
 			})
 			if !grouped {
 				ui.Row().Style(style.Justify(style.End), style.Gap(Space8), style.Align(style.Center)).PassThrough(true).Children(func() {
@@ -2971,7 +2981,14 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 				if e.Speaker != "" {
 					ui.Text(e.Speaker).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text2), style.MaxLines(1))
 				}
-				a.transcriptMarkdown(e)
+				if len(e.Attachments) > 0 {
+					a.eventAttachments(e.Attachments, w)
+					if strings.TrimSpace(e.Text) != "" {
+						a.transcriptMarkdown(e)
+					}
+				} else {
+					a.transcriptMarkdown(e)
+				}
 				a.eventTokens(e)
 				return
 			}
@@ -3243,6 +3260,11 @@ func (a *App) foldedRow(e core.Event, w float32) {
 						ui.Text(text).Style(st...).Selectable()
 					}
 				})
+				if len(e.Attachments) > 0 {
+					ui.Box().Style(style.Padding(Space8, Space12, Space12, Space12)).Children(func() {
+						a.eventAttachments(e.Attachments, maxf(0, w-Space24))
+					})
+				}
 			})
 		})
 	}

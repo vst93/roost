@@ -74,7 +74,16 @@ func (a *App) composerQueue(k core.SessionKey) {
 }
 func (a *App) composerQueueBar(k core.SessionKey, msg queuedMessage, index, total int) {
 	label := S("queue.waiting")
-	bar := ui.Row().Key(fmt.Sprintf("queue-%d", index)).Style(s.Width(s.Fill), s.Height(26), s.Padding(0, Space8), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl)).Material(a.pal.queueGlass()).Role(ui.RoleGroup).Label(label + ": " + msg.text).Tooltip(barTip(msg.text) + "\n\n" + label)
+	text := msg.text
+	if len(msg.attachments) > 0 {
+		note := fmt.Sprintf(S("attachment.count"), len(msg.attachments))
+		if text == "" {
+			text = note
+		} else {
+			text += " · " + note
+		}
+	}
+	bar := ui.Row().Key(fmt.Sprintf("queue-%d", index)).Style(s.Width(s.Fill), s.Height(26), s.Padding(0, Space8), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl)).Material(a.pal.queueGlass()).Role(ui.RoleGroup).Label(label + ": " + text).Tooltip(barTip(text) + "\n\n" + label)
 	hovered := ui.NewSignal(false)
 	bar.OnHover(hovered.Set)
 	bar.MaterialFunc(func() ui.Material {
@@ -85,7 +94,7 @@ func (a *App) composerQueueBar(k core.SessionKey, msg queuedMessage, index, tota
 	})
 	bar.Children(func() {
 		ui.Box().Style(s.Width(2), s.Height(12), s.Radius(RadiusPill), s.Background(a.pal.AccentText.Alpha(.55)), s.NoShrink(true))
-		ui.Text(firstLine(msg.text)).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text2), s.MaxLines(1), s.Shrink(1), s.MinWidth(0))
+		ui.Text(firstLine(text)).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text2), s.MaxLines(1), s.Shrink(1), s.MinWidth(0))
 		ui.Spacer()
 		ui.Text(view.Ago(msg.at, time.Now())).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.NoShrink(true))
 		now := bareIconSquare("send", S("queue.sendNow"), 20)
@@ -106,15 +115,24 @@ func (a *App) takeQueuedMessage(k core.SessionKey, index int) {
 	if index < 0 || index >= len(queue) {
 		return
 	}
-	text := queue[index].text
+	msg := queue[index]
 	a.dropQueued(k, index)
 	if a.hasSel.Get() && a.selected.Get() == k {
 		if a.composer.Get() == "" {
-			a.composer.Set(text)
-		} else {
-			a.composer.Set(text + "\n\n" + a.composer.Get())
+			a.composer.Set(msg.text)
+		} else if msg.text != "" {
+			a.composer.Set(msg.text + "\n\n" + a.composer.Get())
+		}
+		if len(msg.attachments) > 0 {
+			if a.attachments == nil {
+				a.attachments = map[core.SessionKey][]core.Attachment{}
+			}
+			list := append([]core.Attachment(nil), a.attachmentsOf(k)...)
+			list = append(list, copyAttachments(msg.attachments)...)
+			a.attachments[k] = list
 		}
 		a.saveDraft()
+		a.refresh()
 	}
 }
 
@@ -131,7 +149,7 @@ func (a *App) sendQueuedNow(k core.SessionKey, index int) {
 	if index < 0 || index >= len(queue) || a.draining[k] {
 		return
 	}
-	text := queue[index].text
+	msg := queue[index]
 	a.dropQueued(k, index)
-	a.deliver(k, text, a.hasSel.Get() && a.selected.Get() == k)
+	a.deliver(k, msg.text, msg.attachments, a.hasSel.Get() && a.selected.Get() == k)
 }

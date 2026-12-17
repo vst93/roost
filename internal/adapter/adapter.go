@@ -81,6 +81,22 @@ type Expander interface {
 	Expand(ctx context.Context, sessionID, eventID string) (string, error)
 }
 
+// CommandLister returns the slash commands a session's runtime advertises.
+// It is optional: an adapter without it still gets the curated catalog the
+// app knows for its agent.
+type CommandLister interface {
+	Commands(ctx context.Context, session core.Session) ([]core.Command, error)
+}
+
+// ModelManager lists the models a runtime offers for a session and switches
+// the session to another one without starting a new conversation. A runtime
+// that only changes models through a slash command implements neither and the
+// app offers the command instead.
+type ModelManager interface {
+	Models(ctx context.Context, session core.Session) ([]core.ModelOption, error)
+	SetModel(ctx context.Context, session core.Session, modelID string) error
+}
+
 // NoSession means the id is not there: a pane that closed, a rollout that
 // never existed, an upstream 404. Callers answer 404, not 502, because
 // nothing is broken.

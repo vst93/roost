@@ -712,22 +712,6 @@ func (a *Adapter) Watch(ctx context.Context, emit func(core.Notice)) error {
 	}
 }
 
-// Send implements adapter.Sender: resume the session, then submit the prompt.
-func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
-	w, err := a.conn(ctx)
-	if err != nil {
-		return err
-	}
-	runtime, err := a.ensure(ctx, w, req.Session)
-	if err != nil {
-		return err
-	}
-	if _, err := w.call(ctx, "prompt.submit", submitParams(runtime, req.Text)); err != nil {
-		return err
-	}
-	return nil
-}
-
 // refreshGeneration re-reads a session's execution generation, which moves every
 // time a turn starts. A stop must name the generation the person is looking at,
 // so it is read again right before the stop rather than trusted from an earlier

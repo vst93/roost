@@ -9,8 +9,9 @@ import (
 )
 
 type queuedMessage struct {
-	text string
-	at   time.Time
+	text        string
+	attachments []core.Attachment
+	at          time.Time
 }
 
 func (a *App) queuedOf(k core.SessionKey) []queuedMessage { // A message sent while a turn is running waits here, in this window, until the turn
@@ -80,15 +81,20 @@ func (a *App) turnBusy(k core.SessionKey) bool {
 	}
 	return a.preview.Get() != nil && a.preview.Get().Streaming && a.selected.Get() == k
 }
-func (a *App) enqueue(k core.SessionKey, text string) {
+func (a *App) enqueue(k core.SessionKey, text string, attachments []core.Attachment) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && len(attachments) == 0 {
 		return
 	}
 	if a.queued == nil {
 		a.queued = map[core.SessionKey][]queuedMessage{}
 	}
-	a.queued[k] = append(a.queued[k], queuedMessage{text: text, at: time.Now()})
+	a.queued[k] = append(a.queued[k], queuedMessage{text: text, attachments: copyAttachments(attachments), at: time.Now()})
+	if len(attachments) > 0 {
+		if a.attachments != nil {
+			delete(a.attachments, k)
+		}
+	}
 	a.composer.Set("")
 	if err := a.local.Update(k, func(s *store.SessionLocal) {
 		s.Draft = ""
@@ -127,19 +133,21 @@ func (a *App) sendQueued(k core.SessionKey, selected bool) {
 		return
 	}
 	text := queue[0].text
+	atts := queue[0].attachments
 	a.queued[k] = queue[1:]
 	if len(a.queued[k]) == 0 {
 		delete(a.queued, k)
 	}
-	a.deliver(k, text, selected)
+	a.deliver(k, text, atts, selected)
 	a.refresh()
 }
-func (a *App) deliver(k core.SessionKey, text string, selected bool) {
+func (a *App) deliver(k core.SessionKey, text string, attachments []core.Attachment, selected bool) {
 	cl := a.client
 	if a.sent == nil {
 		a.sent = map[core.SessionKey]*core.Event{}
 	}
-	a.sent[k] = &core.Event{ID: localSentID, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: time.Now(), Streaming: true}
+	a.sent[k] = &core.Event{ID: localSentID, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: time.Now(), Streaming: true, Attachments: copyAttachments(attachments)}
+	a.rememberSentAttachments(k, text, attachments)
 	if a.draining == nil {
 		a.draining = map[core.SessionKey]bool{}
 	}
@@ -147,7 +155,13 @@ func (a *App) deliver(k core.SessionKey, text string, selected bool) {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
 		defer cancel()
-		err := cl.Send(ctx, k, text)
+		materialized, matErr := a.materializeAttachments(attachments)
+		var err error
+		if matErr != nil {
+			err = matErr
+		} else {
+			err = cl.SendWithAttachments(ctx, k, text, materialized)
+		}
 		a.update(func() {
 			delete(a.draining, k)
 			if err != nil {

@@ -812,6 +812,11 @@ func (c *Client) TranscriptPage(ctx context.Context, k core.SessionKey, before s
 
 // Send delivers a reply through its source.
 func (c *Client) Send(ctx context.Context, k core.SessionKey, text string) error {
+	return c.SendWithAttachments(ctx, k, text, nil)
+}
+
+// SendWithAttachments submits a prompt together with its files and images.
+func (c *Client) SendWithAttachments(ctx context.Context, k core.SessionKey, text string, attachments []core.Attachment) error {
 	conn, ok := c.Conn(k.Source)
 	if !ok || conn.Adapter == nil {
 		return &adapter.Unavailable{Err: errors.New("no connection for " + string(k.Source))}
@@ -820,7 +825,46 @@ func (c *Client) Send(ctx context.Context, k core.SessionKey, text string) error
 	if !ok {
 		return &adapter.Unsupported{What: "send"}
 	}
-	return s.Send(ctx, core.SendRequest{Session: k.ID, Text: text})
+	return s.Send(ctx, core.SendRequest{Session: k.ID, Text: text, Attachments: attachments})
+}
+
+// Commands reads the session's advertised slash command catalog.
+func (c *Client) Commands(ctx context.Context, s core.Session) ([]core.Command, error) {
+	conn, ok := c.Conn(s.Source)
+	if !ok || conn.Adapter == nil {
+		return nil, &adapter.Unavailable{Err: errors.New("no connection for " + string(s.Source))}
+	}
+	lister, ok := conn.Adapter.(adapter.CommandLister)
+	if !ok {
+		return nil, &adapter.Unsupported{What: "commands"}
+	}
+	return lister.Commands(ctx, s)
+}
+
+// Models reads the models the session's runtime offers.
+func (c *Client) Models(ctx context.Context, s core.Session) ([]core.ModelOption, error) {
+	conn, ok := c.Conn(s.Source)
+	if !ok || conn.Adapter == nil {
+		return nil, &adapter.Unavailable{Err: errors.New("no connection for " + string(s.Source))}
+	}
+	manager, ok := conn.Adapter.(adapter.ModelManager)
+	if !ok {
+		return nil, &adapter.Unsupported{What: "models"}
+	}
+	return manager.Models(ctx, s)
+}
+
+// SetModel switches the session's model in place.
+func (c *Client) SetModel(ctx context.Context, s core.Session, modelID string) error {
+	conn, ok := c.Conn(s.Source)
+	if !ok || conn.Adapter == nil {
+		return &adapter.Unavailable{Err: errors.New("no connection for " + string(s.Source))}
+	}
+	manager, ok := conn.Adapter.(adapter.ModelManager)
+	if !ok {
+		return &adapter.Unsupported{What: "model switch"}
+	}
+	return manager.SetModel(ctx, s, modelID)
 }
 
 // Interrupt stops a turn.

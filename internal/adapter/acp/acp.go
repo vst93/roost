@@ -34,6 +34,8 @@ type connection struct {
 	wire             *wire
 	agent            string
 	canList, canLoad bool
+	acceptsImages    bool
+	acceptsEmbedded  bool
 	mu               sync.Mutex
 	sessions         map[string]*session
 	pending          map[string]*request
@@ -44,6 +46,7 @@ type connection struct {
 
 type session struct {
 	info            core.Session
+	config          []configOption
 	events          []core.Event
 	tools           map[string]int
 	children        map[string]int
@@ -56,7 +59,8 @@ func New(cfg Config) *Adapter { return &Adapter{cfg: cfg} }
 
 func (a *Adapter) Caps() core.Cap {
 	return core.CapList | core.CapRead | core.CapWatch | core.CapNew | core.CapSend |
-		core.CapInterrupt | core.CapApprove | core.CapClarify
+		core.CapInterrupt | core.CapApprove | core.CapClarify | core.CapAttachments |
+		core.CapCommands | core.CapModelSwitch
 }
 
 func (a *Adapter) connect(ctx context.Context) (*connection, error) {
@@ -96,7 +100,11 @@ func (a *Adapter) connect(ctx context.Context) (*connection, error) {
 			Name string `json:"name"`
 		} `json:"agentInfo"`
 		Caps struct {
-			Load    bool `json:"loadSession"`
+			Load   bool `json:"loadSession"`
+			Prompt struct {
+				Image           bool `json:"image"`
+				EmbeddedContext bool `json:"embeddedContext"`
+			} `json:"promptCapabilities"`
 			Session struct {
 				List *struct{} `json:"list"`
 			} `json:"sessionCapabilities"`
@@ -116,6 +124,7 @@ func (a *Adapter) connect(ctx context.Context) (*connection, error) {
 	}
 	c.mu.Lock()
 	c.agent, c.canList, c.canLoad = init.AgentInfo.Name, init.Caps.Session.List != nil, init.Caps.Load
+	c.acceptsImages, c.acceptsEmbedded = init.Caps.Prompt.Image, init.Caps.Prompt.EmbeddedContext
 	c.mu.Unlock()
 	return c, nil
 }
@@ -251,7 +260,7 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 	s := c.ensure(reply.ID)
 	s.loaded = true
 	s.info.Title, s.info.Cwd, s.info.Status = opts.Title, cwd, core.StatusIdle
-	applyConfig(&s.info, reply.Config)
+	applySessionConfig(s, reply.Config)
 	info := s.info
 	info.Writable, info.Source = true, a.cfg.SourceID
 	c.publish(core.Notice{Session: info.ID, SessionInfo: &info})
@@ -326,7 +335,7 @@ func (c *connection) load(s *session, id, cwd string) {
 	s.loadErr = err
 	s.loaded = err == nil
 	if err == nil {
-		applyConfig(&s.info, reply.Config)
+		applySessionConfig(s, reply.Config)
 		info := s.info
 		c.publish(core.Notice{Session: id, SessionInfo: &info})
 		s.finishChunk()
@@ -367,13 +376,20 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 		c.mu.Unlock()
 		return errors.New("ACP session is not available for a new prompt")
 	}
+	blocks, err := promptBlocks(req.Text, req.Attachments, c.acceptsImages)
+	if err != nil {
+		c.mu.Unlock()
+		return err
+	}
 	s.running = true
 	previous := len(s.events)
-	s.append(core.Event{Kind: core.EventMessage, Role: core.RoleUser, Text: req.Text})
+	atts := make([]core.Attachment, len(req.Attachments))
+	copy(atts, req.Attachments)
+	s.append(core.Event{Kind: core.EventMessage, Role: core.RoleUser, Text: req.Text, Attachments: atts})
 	c.setStatus(s, core.StatusWorking)
 	c.mu.Unlock()
 	wait, err := c.wire.start(ctx, "session/prompt", map[string]any{
-		"sessionId": req.Session, "prompt": []content{{Type: "text", Text: req.Text}},
+		"sessionId": req.Session, "prompt": blocks,
 	})
 	if err != nil {
 		c.mu.Lock()

@@ -67,6 +67,7 @@ type composerResponseMeta struct {
 }
 
 type composerContextKey struct {
+	key         core.SessionKey
 	hasSession  bool
 	agent       string
 	cwd         string
@@ -335,16 +336,39 @@ func (a *App) composerView() {
 		}, func(string) {
 			a.composerQueue(k)
 		})
+		ui.DynamicOn(func() commandMenuKey {
+			a.rev.Get()
+			return a.commandMenuKey(k)
+		}, func(key commandMenuKey) {
+			if !key.active {
+				return
+			}
+			a.commandMenuView(k)
+		})
 		ui.Show(func() bool {
 			a.rev.Get()
 			a.composer.Get()
 			on, cp := a.connected(k), a.capsOf(k)
 			return !(on && !cp.Has(core.CapSend) && a.composer.Get() == "")
 		}, func() {
-			ui.Column().Key("composer-glass").Style(style.Padding(Space4, Space8, Space8, Space8), style.Gap(Space4), style.Radius(RadiusPanel), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: Space16, Spread: 0, Color: a.pal.Shadow.Alpha(.18)})).Material(a.pal.composerGlass()).Children(func() {
+			ui.Column().Key("composer-glass").Style(style.Padding(Space4, Space8, Space8, Space8), style.Gap(Space4), style.Radius(RadiusPanel), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: Space16, Spread: 0, Color: a.pal.Shadow.Alpha(.18)})).Material(a.pal.composerGlass()).OnFileDrop(func(files []string) {
+				a.addAttachmentPaths(k, files)
+			}).Children(func() {
+				ui.DynamicOn(func() string {
+					a.rev.Get()
+					return attachmentSignature(a.attachmentsOf(k))
+				}, func(sig string) {
+					if sig == "" {
+						return
+					}
+					a.composerAttachmentStrip(k)
+				})
 				a.composerEditor(k, composerEditorMaxHeight(h))
 				size := max(Space32, a.tapMin())
 				ui.Row().Key("composer-footer").Style(style.Padding(0, 0, 0, Space8), style.Gap(Space8), style.MinHeight(size), style.Align(style.Center)).Children(func() {
+					if a.capsOf(k).Has(core.CapSend) {
+						a.composerAttachButton(k, size)
+					}
 					a.composerContext(size)
 					ui.DynamicOn(func() composerHistoryKey {
 						a.rev.Get()
@@ -384,8 +408,18 @@ func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 	}).ReturnKey(ui.ReturnDefault)
 	in.Element = in.Element.Style(style.Width(style.Fill), style.MinHeight(TouchTarget), style.MaxHeight(maxHeight), style.Padding(Space8), style.FixedLineHeight(21), style.FontSize(FontInput), style.Radius(RadiusControl), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
 	in.Label(S("composer.label")).Description(composerKeys())
-	in.OnChange(a.saveDraft)
+	in.OnChange(func() {
+		a.commandIndex = 0
+		a.commandSuppressed = ""
+		a.saveDraft()
+	})
+	in.OnPaste(func(text string) bool {
+		return a.pasteIntoComposer(k, text)
+	})
 	in.OnTextKey(func(key ui.TextKey) bool {
+		if a.composerCommandKey(k, key) {
+			return true
+		}
 		if key.Key == ui.KeyUp && key.Mods == 0 && a.composer.Get() == "" && a.hasSel.Get() && a.selected.Get() == k && !a.termOpen.Get() && a.capsOf(k).Has(core.CapSend) {
 			if text := a.previousPrompt(k); text != "" {
 				key.SetText(text)
@@ -498,7 +532,7 @@ func (a *App) composerContext(size float32) {
 			}
 		}
 		key := composerContextKey{
-			hasSession: has, agent: s.Agent, cwd: s.Cwd, branch: branch,
+			key: a.selected.Get(), hasSession: has, agent: s.Agent, cwd: s.Cwd, branch: branch,
 			model: model, provider: providerLabel(provider), modelLive: modelLive,
 			effortLevel: effort.Level, effortRaw: effort.Raw,
 		}
@@ -612,7 +646,12 @@ func (a *App) composerActionState(k core.SessionKey) (kind composerActionKind, l
 	} else if h := a.promptBlocked(k); h != "" {
 		hint = S(h)
 	}
-	enabled = writable && strings.TrimSpace(a.composer.Get()) != "" && !busy && hint == ""
+	hasAttachments := len(a.attachmentsOf(k)) > 0
+	enabled = writable && (strings.TrimSpace(a.composer.Get()) != "" || hasAttachments) && !busy && hint == ""
+	if hasAttachments && !cp.Has(core.CapAttachments) {
+		enabled = false
+		hint = S("attachment.unsupported")
+	}
 	return composerActionSend, label, hint, enabled, busy, false
 }
 
@@ -828,6 +867,35 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 		field(S(modelKey), model)
 		field(S("composer.provider"), provider)
 		field(S("composer.effort"), effortValue(k.effortLevel, k.effortRaw))
+		if k.hasSession {
+			options := ui.NewSignalFunc([]core.ModelOption(nil), func(a, b []core.ModelOption) bool { return modelOptionsSignature(a) == modelOptionsSignature(b) })
+			busy := ui.NewSignal(false)
+			errSig := ui.NewSignal("")
+			if a.modelManager(k.key) {
+				ui.Watch(func() bool { return open.Get() }, func(v, _ bool) {
+					if v {
+						a.fetchModels(k.key, open, options, busy, errSig)
+					}
+				})
+				ui.Column().Style(style.Gap(Space4)).Children(func() {
+					ui.Text(S("composer.models")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
+					a.modelPickerView(k.key, open, options, busy, errSig)
+				})
+			} else if a.capsOf(k.key).Has(core.CapSend) {
+				ui.Column().Style(style.Gap(Space4)).Children(func() {
+					ui.Text(S("composer.models")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
+					a.button(S("composer.changeModelCommand")).Style(style.FontSize(12)).OnClick(func() {
+						open.Set(false)
+						a.composer.Set("/model ")
+						a.commandIndex = 0
+						a.commandSuppressed = ""
+						a.saveDraft()
+						a.composerFocus.Set(true)
+						a.refresh()
+					})
+				})
+			}
+		}
 		if known {
 			field(fmt.Sprintf(S("composer.contextPercent"), math.Round(fraction*100)), fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(k.used)), view.Tokens(int(k.size))))
 		} else {

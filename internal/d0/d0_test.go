@@ -74,6 +74,7 @@ var writeAPIs = []string{
 // added by hand.
 var wantWriters = []string{
 	"cmd/roost/configdir_native.go",
+	"internal/app/attachments.go",
 	"internal/relay/relay.go",
 	"internal/store/platform_native.go",
 	"scripts/local-observe/main.go",
