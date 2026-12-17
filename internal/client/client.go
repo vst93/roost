@@ -1314,6 +1314,38 @@ func (c *Client) SetTerminalClipboard(expected core.Session, onCopy func(string)
 	}
 }
 
+// ForegroundProgram reports the program the terminal's pane runs, for the
+// adapters that can say. An adapter that cannot reports "".
+func (c *Client) ForegroundProgram(ctx context.Context, expected core.Session) string {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return ""
+	}
+	fg, ok := conn.Adapter.(adapter.TerminalForeground)
+	if !ok || !conn.Caps.Has(core.CapTerminal) {
+		return ""
+	}
+	program, err := fg.ForegroundProgram(ctx, s)
+	if err != nil {
+		return ""
+	}
+	return program
+}
+
+// ReadTerminalSelection reads the text of a range of the terminal's buffer. A
+// caller that gets Unsupported has to fall back on what it rendered itself.
+func (c *Client) ReadTerminalSelection(ctx context.Context, expected core.Session, anchorRow, anchorCol, cursorRow, cursorCol int) (string, error) {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return "", err
+	}
+	reader, ok := conn.Adapter.(adapter.TerminalSelectionReader)
+	if !ok || !conn.Caps.Has(core.CapTerminal) {
+		return "", &adapter.Unsupported{What: "reading a terminal selection"}
+	}
+	return reader.ReadTerminalSelection(ctx, s, anchorRow, anchorCol, cursorRow, cursorCol)
+}
+
 // ResizeTerminal reports the native terminal grid size to an adapter that can
 // keep the remote PTY geometry synchronized with its actual view.
 func (c *Client) ResizeTerminal(ctx context.Context, expected core.Session, cols, rows, cellWidth, cellHeight int) error {

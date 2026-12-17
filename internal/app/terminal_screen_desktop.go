@@ -43,6 +43,11 @@ type terminalScreen struct {
 	// onCopy receives text a program wrote through OSC 52, on the goroutine
 	// that feeds the frame. The app marshals it to the main thread.
 	onCopy func(string)
+	// fgProgram and fgAt are the last answer about what the pane runs, with
+	// when it was asked (see foregroundProgram in terminal_nested.go).
+	fgMu      sync.Mutex
+	fgProgram string
+	fgAt      time.Time
 	// lastSnapCopy is the last clipboard text taken out of a snapshot feed.
 	// A snapshot re-feeds the whole screen whenever any cell changes, so the
 	// same OSC 52 would otherwise be copied again on every refresh.
@@ -68,7 +73,12 @@ type paneKeyboard struct {
 	// the mouse. The emulator's reports are decoded into these rather than
 	// forwarded as bytes: a report sent verbatim would reach a shell prompt as
 	// escape bytes whenever the program had not asked for the mouse.
-	pointer      func(adapter.PointerEvent)
+	pointer func(adapter.PointerEvent)
+	// drag follows a left-button drag over the grid, for the copy a nested
+	// multiplexer makes and this client never hears about (terminal_nested.go).
+	// It is fed the same pointer events, on the writer goroutine.
+	drag         selectionDrag
+	nestedCopy   func(anchor, cursor cell)
 	resize       func(context.Context, int, int, int, int) error
 	resizeResult func(error)
 	release      func()
@@ -299,10 +309,12 @@ func (p *paneKeyboard) writeLoop() {
 			return
 		case item := <-p.out:
 			if item.pointer != nil {
-				if p.pointer == nil {
-					continue
+				if p.pointer != nil {
+					p.pointer(*item.pointer)
 				}
-				p.pointer(*item.pointer)
+				if anchor, cursor, done := p.drag.track(*item.pointer); done && p.nestedCopy != nil {
+					p.nestedCopy(anchor, cursor)
+				}
 				continue
 			}
 			if p.sendBytes == nil {
@@ -554,6 +566,14 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		}
 	}
 	screen := &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect}
+	if pointerInput {
+		// A nested multiplexer copies through OSC 52, which the runtime routes
+		// to its own foreground client and never here, so the same range is
+		// read back when a drag ends over one.
+		conn.nestedCopy = func(anchor, cursor cell) {
+			a.mirrorNestedSelection(t, cl, anchor, cursor)
+		}
+	}
 	screen.onCopy = func(text string) {
 		a.update(func() {
 			if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {

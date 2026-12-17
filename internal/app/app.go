@@ -472,6 +472,7 @@ type App struct {
 	form                       settingsForm
 	sourceRetrying             map[core.SourceID]bool
 	toasts                     []toast
+	toastSig                   *ui.Signal[uint64]
 	askDrafts                  map[string]string
 	askHolders                 map[string]*ui.Signal[string]
 	answerForms                map[core.AskKey]*answerForm
@@ -1556,12 +1557,64 @@ func (a *App) setSettings(fn func(*store.Settings)) {
 	a.refresh()
 }
 func (a *App) toast(text string) {
-	a.toasts = append(a.toasts, toast{text: text, at: time.Now()})
-	a.refresh()
+	a.pushToast(toast{text: text, at: time.Now()})
 }
 func (a *App) toastErr(text string) {
-	a.toasts = append(a.toasts, toast{text: text, at: time.Now(), err: true})
+	a.pushToast(toast{text: text, at: time.Now(), err: true})
+}
+
+// pushToast adds one message and tells the toast layer about it. The layer
+// lives inside a ui.Dynamic, so the signal is what remakes it: without the
+// signal a message raised after the page was made never appeared, and one that
+// had shown its time stayed until something else happened to redraw the page.
+func (a *App) pushToast(t toast) {
+	a.toasts = append(a.toasts, t)
+	a.noteToastChanged()
+	a.scheduleToastExpiry(t)
 	a.refresh()
+}
+
+func (a *App) noteToastChanged() {
+	if a.toastSig != nil {
+		a.toastSig.Set(a.toastSig.Peek() + 1)
+	}
+}
+
+// toastLife is how long a message stays up: a notice for four seconds, a
+// failure longer, because it asks to be read.
+func toastLife(t toast) time.Duration {
+	if t.err {
+		return 9 * time.Second
+	}
+	return 4 * time.Second
+}
+
+// scheduleToastExpiry drops the message when its time is up and redraws the
+// layer, so a message that is over leaves on its own. Without a window (a
+// test drawing one frame) there is no clock to schedule on, and the layer
+// filters on the wall clock instead.
+func (a *App) scheduleToastExpiry(t toast) {
+	c := a.viewCtx.Load()
+	if c == nil {
+		return
+	}
+	c.After(toastLife(t), func() {
+		a.expireToast(t)
+		a.liveToasts()
+		a.noteToastChanged()
+	})
+}
+
+// expireToast drops one message. A message is matched by when it was raised,
+// not by its text: two copies of the same word are two messages, and the one
+// whose time ran out is the one that goes.
+func (a *App) expireToast(t toast) {
+	for i, live := range a.toasts {
+		if live.text == t.text && live.err == t.err && live.at.Equal(t.at) {
+			a.toasts = append(a.toasts[:i], a.toasts[i+1:]...)
+			return
+		}
+	}
 }
 func (a *App) liveToasts() []toast {
 	now := time.Now()
@@ -2097,6 +2150,9 @@ func (a *App) initSignals() {
 	}
 	if a.composerOverlayHeight == nil {
 		a.composerOverlayHeight = ui.NewSignal(float32(0))
+	}
+	if a.toastSig == nil {
+		a.toastSig = ui.NewSignal(uint64(0))
 	}
 	if a.quickOpen == nil {
 		a.quickOpen = ui.NewSignal(false)
