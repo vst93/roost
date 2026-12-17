@@ -431,6 +431,7 @@ type App struct {
 	sidebarResizeStartX        float32
 	sidebarResizeStartW        float32
 	sidebarResizeActive        *ui.Signal[bool]
+	sidebarResizeSnap          bool
 	wideLayout                 bool
 	sidebarNav                 sidebarState
 	reorder                    reorderState

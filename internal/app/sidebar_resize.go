@@ -8,6 +8,12 @@ import (
 	"github.com/vst93/roost/internal/store"
 )
 
+// sidebarSnapDistance is how close to the default width the seam must be
+// dragged before it snaps. The guide line sits at the default width, so this is
+// the magnetic band around it: close enough to catch a near miss, narrow enough
+// that leaving it takes one deliberate move.
+const sidebarSnapDistance float32 = 8
+
 // clampSidebarWidth keeps the navigation column inside its own bounds and
 // leaves the conversation enough room to stay readable. A window narrower than
 // the wide layout does not use this column, so the clamp still returns a legal
@@ -69,6 +75,26 @@ func (a *App) saveSidebarWidth() {
 	}
 }
 
+// snapSidebarWidth snaps a dragged width to the default when it lands within
+// sidebarSnapDistance of the guide, so returning to the default is a gesture
+// rather than pixel-hunting. The snap target is the same clamped width the
+// guide is drawn at, which keeps the two agreeing at every window size.
+func snapSidebarWidth(width, windowWidth float32) float32 {
+	width = clampSidebarWidth(width, windowWidth)
+	defaultWidth := clampSidebarWidth(SidebarWidth, windowWidth)
+	if abs32(width-defaultWidth) <= sidebarSnapDistance {
+		return defaultWidth
+	}
+	return width
+}
+
+// sidebarResizeSnapped reports whether the seam is currently caught on the
+// default guide. The flag is set by the drag, so the guide repaints when the
+// magnet engages or lets go rather than only when the width moves.
+func (a *App) sidebarResizeSnapped() bool {
+	return a.sidebarResizing && a.sidebarResizeSnap
+}
+
 // sidebarResizeHandle is the seam between the session list and the
 // conversation. It is a narrow strip with a hairline, a column-resize cursor,
 // and a drag that follows the pointer inside the allowed range. Left and Right
@@ -110,18 +136,25 @@ func (a *App) sidebarResizeHandle(winW float32) {
 			}
 			a.sidebarResizeStartX = ev.Window.X
 			a.sidebarResizeStartW = clampSidebarWidth(a.sidebarWidthPeek(), winW)
+			a.sidebarResizeSnap = abs32(a.sidebarResizeStartW-clampSidebarWidth(SidebarWidth, winW)) < 0.5
 		case ui.PointerMove:
 			if !a.sidebarResizing {
 				return
 			}
 			w, _ := windowSize(ui.Current())
 			next := a.sidebarResizeStartW + (ev.Window.X - a.sidebarResizeStartX)
-			a.setSidebarWidth(clampSidebarWidth(next, w))
+			snapped := snapSidebarWidth(next, w)
+			if was := a.sidebarResizeSnap; was != (abs32(snapped-clampSidebarWidth(SidebarWidth, w)) < 0.5) {
+				a.sidebarResizeSnap = !was
+				a.refresh()
+			}
+			a.setSidebarWidth(snapped)
 		case ui.PointerRelease, ui.PointerCancel:
 			if !a.sidebarResizing {
 				return
 			}
 			a.sidebarResizing = false
+			a.sidebarResizeSnap = false
 			if a.sidebarResizeActive != nil {
 				a.sidebarResizeActive.Set(false)
 			}
@@ -133,13 +166,15 @@ func (a *App) sidebarResizeHandle(winW float32) {
 
 // sidebarResizeGuide marks the default width while the seam is being dragged:
 // a dashed vertical line at SidebarWidth and a small label naming that width.
-// It takes no input and disappears as soon as the drag ends.
+// When the drag snaps onto it the line becomes solid and the label fills with
+// the accent, so the magnet has a visible catch instead of silently changing
+// the width. It takes no input and disappears as soon as the drag ends.
 func (a *App) sidebarResizeGuide(winW float32, bar ui.TitleBar) {
 	hidden := func() bool {
 		return a.sidebarResizeActive == nil || !a.sidebarResizeActive.Get()
 	}
 	x := func() float32 { return clampSidebarWidth(SidebarWidth, winW) }
-	line := ui.Box().Style(
+	line := ui.Box().Key("sidebar-resize-guide").Style(
 		style.Position(style.Absolute),
 		style.Top(0),
 		style.Bottom(0),
@@ -148,6 +183,10 @@ func (a *App) sidebarResizeGuide(winW float32, bar ui.TitleBar) {
 		style.ZIndex(9),
 	).IgnoreInput(true).Hidden(hidden)
 	line.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if a.sidebarResizeSnapped() {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + Space8, W: 1, H: r.H - 2*Space8}, a.pal.AccentText, 0)
+			return
+		}
 		ink := a.pal.AccentText.Alpha(.65)
 		for y := r.Y + Space8; y < r.Y+r.H-Space8; y += Space8 {
 			h := min(Space4, r.Y+r.H-Space8-y)
@@ -158,16 +197,28 @@ func (a *App) sidebarResizeGuide(winW float32, bar ui.TitleBar) {
 		}
 	})
 	top := a.headerTop(bar) + ToolbarHeight + Space8
-	label := ui.Row().Style(
+	label := ui.Row().Key("sidebar-resize-guide-label").Style(
 		style.Position(style.Absolute),
 		style.Top(top),
 		style.Left(func() float32 { return x() + Space8 }),
 		style.ZIndex(10),
 		style.Padding(Space4, Space8),
 		style.Radius(RadiusPill),
-		style.Background(a.pal.Elevated),
+		style.Background(func() style.Color {
+			a.rev.Get()
+			if a.sidebarResizeSnapped() {
+				return a.pal.AccentText
+			}
+			return a.pal.Elevated
+		}),
 	).IgnoreInput(true).Hidden(hidden)
 	label.Children(func() {
-		ui.Text(fmt.Sprintf(S("sidebar.resizeDefault"), int(SidebarWidth))).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1))
+		ui.Text(fmt.Sprintf(S("sidebar.resizeDefault"), int(SidebarWidth))).Style(style.FontSize(FontLabel), style.TextColor(func() style.Color {
+			a.rev.Get()
+			if a.sidebarResizeSnapped() {
+				return a.pal.OnAccent
+			}
+			return a.pal.Text2
+		}), style.MaxLines(1))
 	})
 }

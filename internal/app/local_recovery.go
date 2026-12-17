@@ -2,9 +2,7 @@ package app
 
 import (
 	"errors"
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/store"
 )
@@ -92,7 +90,7 @@ func (a *App) localRecoveryView() {
 				})
 				ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
 					a.button(S("local.copyPath")).OnClick(func() {
-						if err := mygo.Clipboard.Write(transfer.TextData(a.local.Path()), mygo.ClipboardOptions{}); err != nil {
+						if err := a.writeClipboard(a.local.Path()); err != nil {
 							a.localRecoveryNotice = "local.copyFailed"
 						} else {
 							a.localRecoveryNotice = "local.pathCopied"

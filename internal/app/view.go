@@ -1188,7 +1188,13 @@ func (a *App) sidebar(bar ui.TitleBar) {
 			ui.DynamicOn(func() string {
 				a.rev.Get()
 				return a.inventoryChoicesKey()
-			}, func(_ string) {
+			}, func(key string) {
+				// A switch with one choice cannot change anything: the
+				// module is already the only one shown, so keep the brand
+				// row and drop the control instead of drawing a dead tab.
+				if !strings.Contains(key, ",") {
+					return
+				}
 				a.inventorySelector()
 			})
 		})

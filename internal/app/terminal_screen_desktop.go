@@ -36,7 +36,17 @@ type terminalScreen struct {
 	mouseTracking bool
 	// grid is the terminal's display as last made: the keyboard button
 	// hands it the focus without the pane being made again.
-	grid          ui.Element
+	grid ui.Element
+	// osc strips OSC 52 clipboard writes from live frames and yields their
+	// text, so a program's copy reaches roost's clipboard on the main thread.
+	osc osc52Scanner
+	// onCopy receives text a program wrote through OSC 52, on the goroutine
+	// that feeds the frame. The app marshals it to the main thread.
+	onCopy func(string)
+	// lastSnapCopy is the last clipboard text taken out of a snapshot feed.
+	// A snapshot re-feeds the whole screen whenever any cell changes, so the
+	// same OSC 52 would otherwise be copied again on every refresh.
+	lastSnapCopy  string
 	live          atomic.Bool
 	typing        atomic.Bool
 	resizeRetryAt time.Time
@@ -489,6 +499,9 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		// the terminal the clipboard is written by a drag that looks like a
 		// selection and nothing else. Every copy says so, the selection one
 		// included: that is the one with no other feedback at all.
+		// A copy the emulator made itself (the user's selection, the Copy
+		// keys, the context menu) is already on the clipboard through the
+		// window's clipboard; only the toast is left here.
 		OnCopy: func(text string, _ terminal.CopySource) { a.noteTerminalCopy(text) },
 		OnPaste: func(d transfer.Data) bool {
 			text, err := d.Read(transfer.Text)
@@ -541,6 +554,18 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		}
 	}
 	screen := &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect}
+	screen.onCopy = func(text string) {
+		a.update(func() {
+			if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
+				return
+			}
+			if err := a.copyTerminalText(text); err != nil {
+				t.copyErr = err
+				return
+			}
+			t.copyErr = nil
+		})
+	}
 	conn.resizeResult = func(err error) {
 		a.update(func() {
 			if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
@@ -577,7 +602,10 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 
 	if liveControl {
 		cl.SetTerminalOutput(pane, func(frame []byte) {
-			vt.Feed(frame)
+			// The live frame is the pane's rendered rows. OSC 52 writes are
+			// handled by the clipboard sink below; feed strips any that arrive
+			// in this text so the emulator never has to reject them.
+			screen.feed(frame)
 			screen.live.Store(true)
 			if screen.typing.Load() {
 				a.update(func() {
@@ -613,6 +641,11 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	// the reports on there would stop the click from selecting and send it
 	// nowhere: a selection lost silently is worse than a click the program never
 	// sees, and the runtime is the one that knows the difference.
+	// Programs copy through OSC 52. Herdr forwards those writes as its own
+	// control-stream message, and the runtime's JSON-RPC screen read can carry
+	// the same sequence in its ANSI text; both paths end in screen.feed, which
+	// strips the escape and writes the clipboard on the main thread.
+	cl.SetTerminalClipboard(pane, screen.receiveClipboard)
 	if pointerInput {
 		cl.SetTerminalMouse(pane, func(tracking bool) {
 			a.update(func() {
@@ -645,21 +678,51 @@ func (s *terminalScreen) finishInput() {
 
 func (s *terminalScreen) Close() { _ = s.view.Close() }
 
-// noteTerminalCopy says a copy happened.
-//
-// A terminal's clipboard is written by a drag that looks like nothing but a
-// selection, and by a click on a context menu that closes behind it. Without a
-// word, a person has no way to tell a copy from a selection they abandoned — so
-// every copy says so, whichever of the three caused it.
-//
-// An empty copy is silent. Some programs write the clipboard with an empty
-// string to clear it (OSC 52), and a toast for that would report a copy nobody
-// made.
-func (a *App) noteTerminalCopy(text string) {
-	if strings.TrimSpace(text) == "" {
+// receiveClipboard takes one OSC 52 clipboard write from the runtime, on the
+// goroutine that delivered the frame. It marshals the write to the main thread
+// where the clipboard and the toast belong.
+func (s *terminalScreen) receiveClipboard(data string) {
+	text, ok := decodeTerminalClipboard(data)
+	if !ok || s.onCopy == nil {
 		return
 	}
-	a.toast(S("toast.copied"))
+	s.onCopy(text)
+}
+
+// feed gives the emulator a frame after removing OSC 52 clipboard writes.
+// The text of each write goes to onCopy; anything that is not an OSC 52 write
+// is passed through untouched, so titles, hyperlinks and other controls keep
+// reaching the emulator exactly as the runtime painted them.
+func (s *terminalScreen) feed(frame []byte) {
+	clean, copies := s.osc.Feed(frame)
+	if len(clean) > 0 {
+		s.view.Feed(clean)
+	}
+	if s.onCopy != nil {
+		for _, text := range copies {
+			s.onCopy(text)
+		}
+	}
+}
+
+// feedSnapshot feeds a re-rendered snapshot. The whole screen is replayed
+// whenever it changes, so a program's OSC 52 write would be seen again on
+// every later refresh; identical consecutive snapshot copies are dropped.
+func (s *terminalScreen) feedSnapshot(frame []byte) {
+	clean, copies := s.osc.Feed(frame)
+	if len(clean) > 0 {
+		s.view.Feed(clean)
+	}
+	if s.onCopy == nil {
+		return
+	}
+	for _, text := range copies {
+		if text == s.lastSnapCopy {
+			continue
+		}
+		s.lastSnapCopy = text
+		s.onCopy(text)
+	}
 }
 
 func (s *terminalScreen) paddingMatches(x, y float32) bool {
@@ -708,7 +771,7 @@ func (s *terminalScreen) noteSize(t *termPane) {
 			patchColumns = cols
 		}
 		if !s.live.Load() {
-			s.view.Feed(snapshotVT(s.last, t.screen, patchColumns))
+			s.feedSnapshot(snapshotVT(s.last, t.screen, patchColumns))
 			if s.typing.Load() && t.screen != s.last {
 				s.finishInput()
 			}

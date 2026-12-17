@@ -1301,6 +1301,19 @@ func (c *Client) SetTerminalMouse(expected core.Session, onMouse func(bool)) {
 	}
 }
 
+// SetTerminalClipboard attaches the sink for OSC 52 clipboard writes the
+// runtime forwards from the controlled pane. The adapter invokes it from its
+// transport reader.
+func (c *Client) SetTerminalClipboard(expected core.Session, onCopy func(string)) {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return
+	}
+	if reporter, ok := conn.Adapter.(adapter.TerminalClipboardReporter); ok && conn.Caps.Has(core.CapTerminal) {
+		reporter.SetTerminalClipboard(s, onCopy)
+	}
+}
+
 // ResizeTerminal reports the native terminal grid size to an adapter that can
 // keep the remote PTY geometry synchronized with its actual view.
 func (c *Client) ResizeTerminal(ctx context.Context, expected core.Session, cols, rows, cellWidth, cellHeight int) error {

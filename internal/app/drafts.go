@@ -2,9 +2,7 @@ package app
 
 import (
 	"fmt"
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
@@ -329,7 +327,7 @@ func (a *App) draftDetailView(d *draftSnapshot) {
 	} else {
 		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
 			a.button(S("action.copyText")).OnClick(func() {
-				if err := mygo.Clipboard.Write(transfer.TextData(d.draft.text), mygo.ClipboardOptions{}); err != nil {
+				if err := a.writeClipboard(d.draft.text); err != nil {
 					d.notice = "drafts.copyFailed"
 				} else {
 					d.notice = "drafts.copied"

@@ -76,16 +76,17 @@ type Adapter struct {
 	resizeTarget   string
 	// heldInput is terminal input that arrived before the control stream for
 	// heldInputPane was writable, so the first keystrokes are not lost.
-	heldInput      []byte
-	heldInputPane  string
-	frameMu        sync.RWMutex
-	terminalFrame  func([]byte)
-	terminalClosed func(error)
-	terminalMouse  func(bool)
-	watchMu        sync.RWMutex
-	watchEmit      func(core.Notice)
-	watchActive    bool
-	agentPanes     map[string]bool
+	heldInput         []byte
+	heldInputPane     string
+	frameMu           sync.RWMutex
+	terminalFrame     func([]byte)
+	terminalClosed    func(error)
+	terminalMouse     func(bool)
+	terminalClipboard func(string)
+	watchMu           sync.RWMutex
+	watchEmit         func(core.Notice)
+	watchActive       bool
+	agentPanes        map[string]bool
 	// files maps a pane to the session file its runtime reported, so a
 	// transcript reads the conversation rather than the screen.
 	files map[string]string

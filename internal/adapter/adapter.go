@@ -258,6 +258,14 @@ type TerminalMouseReporter interface {
 	SetTerminalMouse(session core.Session, onMouse func(bool))
 }
 
+// TerminalClipboardReporter receives OSC 52 clipboard writes the runtime
+// forwarded from the controlled pane's program. It is separate from the frame
+// sink because a copy is a side effect of the pane's PTY, not a rendered row:
+// herdr sends it as its own server message on the control stream.
+type TerminalClipboardReporter interface {
+	SetTerminalClipboard(session core.Session, onCopy func(string))
+}
+
 // TerminalResizer updates the size of an existing remote terminal. Release is
 // called when the native view closes so the runtime can release its control stream.
 type TerminalResizer interface {

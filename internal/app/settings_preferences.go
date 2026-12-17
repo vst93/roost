@@ -364,7 +364,10 @@ func (a *App) relayPreferenceFields(s store.Settings) {
 					ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 						ui.Text(maskRelayToken(tok)).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1))
 						a.settingsButton(S("settings.relayCopyToken")).OnClick(func() {
-							ui.Current().WriteClipboard(tok)
+							if err := a.writeClipboard(tok); err != nil {
+								a.toastErr(err.Error())
+								return
+							}
 							a.toast(S("settings.relayTokenCopied"))
 						})
 					})

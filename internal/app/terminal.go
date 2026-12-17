@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
@@ -428,7 +426,7 @@ func (a *App) terminalHeaderActions() {
 		}
 		if !compactTools {
 			bareIconSquare(glyph, S("terminal.copy"), a.actionSize()).Disabled(!hasSnapshot).OnClick(func() {
-				t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
+				t.copyErr = a.writeClipboard(snapshotText(t))
 				t.copied = t.copyErr == nil
 			})
 		} else {
@@ -445,7 +443,7 @@ func (a *App) terminalHeaderActions() {
 					})
 				}
 				m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {
-					t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
+					t.copyErr = a.writeClipboard(snapshotText(t))
 					t.copied = t.copyErr == nil
 				})
 			}, a.glassMenu())
@@ -591,6 +589,9 @@ func (a *App) copyText(text string) {
 	if text == "" {
 		return
 	}
-	mygo.Clipboard.WriteText(text)
+	if err := a.writeClipboard(text); err != nil {
+		a.toastErr(err.Error())
+		return
+	}
 	a.toast(S("toast.copied"))
 }

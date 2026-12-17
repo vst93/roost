@@ -2,6 +2,7 @@ package herdrtui
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -58,9 +59,14 @@ type terminalControl struct {
 	scanner        OSC7501Scanner
 	pending        [][]byte
 	pendingReports []OSC7501Report
-	ended          bool
-	endErr         error
-	done           chan struct{}
+	// onClipboard receives OSC 52 clipboard writes the server forwards from
+	// the pane's PTY, and pendingClipboard holds those that arrived before a
+	// sink was attached (the first frame can precede SetTerminalClipboard).
+	onClipboard      func(string)
+	pendingClipboard []string
+	ended            bool
+	endErr           error
+	done             chan struct{}
 }
 
 func openTerminalControl(ctx context.Context, dial func(context.Context) (net.Conn, error), target string, cols, rows, cellWidth, cellHeight int) (*terminalControl, error) {
@@ -148,6 +154,17 @@ func (c *terminalControl) drain() {
 			closeErr = err
 			return
 		}
+		if frame.Clipboard != "" {
+			c.frameMu.Lock()
+			onClipboard := c.onClipboard
+			if onClipboard == nil && len(c.pendingClipboard) < 8 {
+				c.pendingClipboard = append(c.pendingClipboard, frame.Clipboard)
+			}
+			c.frameMu.Unlock()
+			if onClipboard != nil {
+				onClipboard(frame.Clipboard)
+			}
+		}
 		if frame.HasMouse {
 			// The pane's program took the mouse or let it go. This is the only
 			// signal a client gets about it: the terminal bytes are already
@@ -221,6 +238,21 @@ func (c *terminalControl) setFrame(onFrame func([]byte), onClose func(error)) {
 	}
 }
 
+// setClipboard attaches the sink for the pane's OSC 52 clipboard writes and
+// delivers any that arrived before it was attached.
+func (c *terminalControl) setClipboard(onClipboard func(string)) {
+	c.frameMu.Lock()
+	c.onClipboard = onClipboard
+	pending := append([]string(nil), c.pendingClipboard...)
+	c.pendingClipboard = nil
+	c.frameMu.Unlock()
+	if onClipboard != nil {
+		for _, text := range pending {
+			onClipboard(text)
+		}
+	}
+}
+
 // setMouse attaches the sink for the pane's mouse mode, telling it the mode that
 // is already known.
 func (c *terminalControl) setMouse(onMouse func(bool)) {
@@ -231,6 +263,23 @@ func (c *terminalControl) setMouse(onMouse func(bool)) {
 	if onMouse != nil && known {
 		onMouse(mouseMode)
 	}
+}
+
+// decodeClipboardPayload decodes the base64 payload of a
+// ServerMessage::Clipboard frame, which herdr encodes from the bytes the pane's
+// program wrote through OSC 52.
+func decodeClipboardPayload(data string) (string, error) {
+	if data == "" {
+		return "", nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) == 0 {
+		return "", nil
+	}
+	return string(raw), nil
 }
 
 func (c *terminalControl) healthy() bool {
@@ -363,6 +412,7 @@ const (
 const (
 	serverMessageTerminal       = 1
 	serverMessageServerShutdown = 3
+	serverMessageClipboard      = 5
 	serverMessageMouseCapture   = 8
 )
 
@@ -538,6 +588,9 @@ type terminalServerFrame struct {
 	// whenever that answer changes.
 	Mouse    bool
 	HasMouse bool
+	// Clipboard is the decoded text of a ServerMessage::Clipboard (an OSC 52
+	// write from the pane's program). Empty when the frame carries none.
+	Clipboard string
 	// Closed is a ServerMessage::ServerShutdown.
 	Closed bool
 }
@@ -583,6 +636,29 @@ func decodeTerminalServerFrame(payload []byte) (terminalServerFrame, error) {
 			return terminalServerFrame{}, errors.New("herdr terminal frame has trailing bytes")
 		}
 		return terminalServerFrame{Data: data}, nil
+	case serverMessageClipboard:
+		// ServerMessage::Clipboard { data: String } — base64 of the text the
+		// pane's program wrote through OSC 52. The server has already decoded
+		// the escape sequence; this string is the payload to decode.
+		n, err := r.varint()
+		if err != nil || n > uint64(len(payload)-r.at) {
+			if err == nil {
+				err = io.ErrUnexpectedEOF
+			}
+			return terminalServerFrame{}, err
+		}
+		encoded := string(payload[r.at : r.at+int(n)])
+		r.at += int(n)
+		if r.at != len(payload) {
+			return terminalServerFrame{}, errors.New("herdr clipboard frame has trailing bytes")
+		}
+		text, err := decodeClipboardPayload(encoded)
+		if err != nil {
+			// An invalid payload is not a copy; keep the stream alive and
+			// drop the write, as herdr's own client does.
+			return terminalServerFrame{}, nil
+		}
+		return terminalServerFrame{Clipboard: text}, nil
 	case serverMessageMouseCapture:
 		enabled, err := r.byte()
 		if err != nil {

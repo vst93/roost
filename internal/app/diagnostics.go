@@ -88,7 +88,10 @@ func (a *App) diagnosticView(text string, collapsible bool) {
 				ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Blocked), s.Grow(1))
 			}
 			bareIconSquare("copy", S("action.copy"), a.actionSize()).OnClick(func() {
-				c.WriteClipboard(text)
+				if err := a.writeClipboard(text); err != nil {
+					a.toastErr(err.Error())
+					return
+				}
 				a.toast(S("toast.copied"))
 			})
 		})

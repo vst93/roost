@@ -1,9 +1,7 @@
 package app
 
 import (
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
@@ -124,7 +122,7 @@ func (a *App) queueDetailView() {
 				} else {
 					ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
 						a.button(S("action.copyText")).OnClick(func() {
-							if err := mygo.Clipboard.Write(transfer.TextData(d.text), mygo.ClipboardOptions{}); err != nil {
+							if err := a.writeClipboard(d.text); err != nil {
 								d.notice = "queues.copyFailed"
 							} else {
 								d.notice = "queues.copied"

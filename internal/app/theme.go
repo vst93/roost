@@ -9,8 +9,6 @@ package app
 import (
 	"time"
 
-	"github.com/egoist/mygo"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -436,7 +434,7 @@ func (a *App) codeBlock(b *markdown.CodeBlockView) {
 			// MyGo's own button pairs the icon with "Copy", which is the one
 			// thing this cannot reuse.
 			iconSquare("copy", S("action.copy"), a.tapSize(24)).OnClick(func() {
-				mygo.Clipboard.WriteText(ui.Untrack(b.Code))
+				a.writeClipboard(ui.Untrack(b.Code))
 				a.toast(S("toast.copied"))
 			})
 		})
