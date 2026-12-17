@@ -1031,13 +1031,13 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 			a.terminalView()
 		})
 	})
-	// Toasts sit above the composer when it is showing, and above the
-	// terminal when it is not.
+	// Toasts sit above the composer when it is showing, and clear of the
+	// bottom edge when it is not: near the bottom, not on it.
 	a.toastLayer(func() float32 {
 		if !a.hasSel.Get() || terminalNow() || a.terminalOnly() {
-			return Space8
+			return Space24
 		}
-		return Space8 + a.composerOverlayHeight.Get()
+		return Space16 + a.composerOverlayHeight.Get()
 	})
 }
 func (a *App) conversationBody(bar ui.TitleBar) {
@@ -3400,26 +3400,35 @@ func (a *App) turnRunning() bool {
 	s, ok := a.session()
 	return ok && s.Status == core.StatusWorking
 }
+
+// toastLayer draws the transient messages. The layer is remade whenever the
+// set of messages changes (toastSig), not once with the page: a message raised
+// after the page was made has to appear, and one whose time ran out has to go.
 func (a *App) toastLayer(bottom func() float32) {
-	c := ui.Current()
-	ts := a.liveToasts()
-	if len(ts) == 0 {
-		return
-	}
-	ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(bottom), style.ZIndex(3), style.Align(style.Center), style.Gap(Space8)).IgnoreInput(true).Children(func() {
-		for _, t := range ts {
-			col := a.pal.Text2
-			if t.err {
-				col = a.pal.Blocked
-			}
-			w, _ := windowSize(c)
-			a.floatingSurface(ui.Row().Style(style.MaxWidth(min(520, w-2*Space16)), style.Padding(Space8, Space16), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill)), a.pal.glassSurface(.78, .74)).Children(func() {
-				if t.err {
-					ui.Icon(icon("alert")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(col), style.NoShrink(true))
-				}
-				ui.Text(t.text).Style(style.FontSize(12), style.TextColor(col), style.MinWidth(0), style.Shrink(1))
-			})
+	ui.Dynamic(func() {
+		if a.toastSig != nil {
+			a.toastSig.Get()
 		}
+		c := ui.Current()
+		ts := a.liveToasts()
+		if len(ts) == 0 {
+			return
+		}
+		ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(bottom), style.ZIndex(3), style.Align(style.Center), style.Gap(Space8)).IgnoreInput(true).Children(func() {
+			for _, t := range ts {
+				col := a.pal.Text2
+				if t.err {
+					col = a.pal.Blocked
+				}
+				w, _ := windowSize(c)
+				a.floatingSurface(ui.Row().Style(style.MaxWidth(min(520, w-2*Space16)), style.Padding(Space8, Space16), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill)), a.pal.glassSurface(.78, .74)).Children(func() {
+					if t.err {
+						ui.Icon(icon("alert")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(col), style.NoShrink(true))
+					}
+					ui.Text(t.text).Style(style.FontSize(12), style.TextColor(col), style.MinWidth(0), style.Shrink(1))
+				})
+			}
+		})
 	})
 }
 func (a *App) screenView(e core.Event) {

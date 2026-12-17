@@ -378,3 +378,106 @@ func (a *Adapter) ReleaseTerminal(s core.Session) {
 	control.setReport(nil)
 	control.close()
 }
+
+// ForegroundProgram reports the program a pane's foreground process group runs.
+//
+// A pane can be another terminal multiplexer: a nested herdr selects text in
+// its own emulator and copies it through OSC 52. Herdr forwards that write to
+// its foreground client only, and a client attached through the control stream
+// is not one, so the copy never arrives here. Knowing the program lets the app
+// read the same range back for itself.
+//
+// The answer is best-effort: a runtime too old to answer, or a pane with no
+// foreground process, reports "" and no error.
+func (a *Adapter) ForegroundProgram(ctx context.Context, s core.Session) (string, error) {
+	p, err := a.rpc()
+	if err != nil {
+		return "", err
+	}
+	var res struct {
+		ProcessInfo struct {
+			ForegroundProcesses []struct {
+				Name    string   `json:"name"`
+				Argv0   string   `json:"argv0"`
+				Argv    []string `json:"argv"`
+				Cmdline string   `json:"cmdline"`
+			} `json:"foreground_processes"`
+		} `json:"process_info"`
+	}
+	if err := p.call(ctx, "pane.process_info", map[string]any{"pane_id": s.ID}, &res); err != nil {
+		if methodUnavailable(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	for _, proc := range res.ProcessInfo.ForegroundProcesses {
+		for _, name := range append([]string{proc.Name, proc.Argv0}, proc.Argv...) {
+			if name != "" {
+				return name, nil
+			}
+		}
+		if proc.Cmdline != "" {
+			return proc.Cmdline, nil
+		}
+	}
+	return "", nil
+}
+
+// ReadTerminalSelection reads the text of a range of a pane's terminal.
+//
+// The caller addresses cells it drew, so rows and columns are viewport cells.
+// The runtime's own selection counts rows from the top of its buffer, so the
+// viewport's top row is added here: with no scrollback scrolled away that is
+// the whole buffer, and with the pane scrolled back it is the row the person
+// sees first. Columns need no such offset — the pane is drawn at the size the
+// client resized it to.
+func (a *Adapter) ReadTerminalSelection(ctx context.Context, s core.Session, anchorRow, anchorCol, cursorRow, cursorCol int) (string, error) {
+	p, err := a.rpc()
+	if err != nil {
+		return "", err
+	}
+	top, err := paneViewportTop(ctx, p, s.ID)
+	if err != nil {
+		return "", err
+	}
+	var res struct {
+		Text string `json:"text"`
+	}
+	params := map[string]any{
+		"pane_id": s.ID,
+		"anchor":  map[string]int{"row": top + max(anchorRow, 0), "col": max(anchorCol, 0)},
+		"cursor":  map[string]int{"row": top + max(cursorRow, 0), "col": max(cursorCol, 0)},
+	}
+	if err := p.call(ctx, "pane.selection.read", params, &res); err != nil {
+		if methodUnavailable(err) {
+			return "", &adapter.Unsupported{What: "reading a pane's selection"}
+		}
+		return "", err
+	}
+	return res.Text, nil
+}
+
+// paneViewportTop is the buffer row a pane shows first: the scrollback above
+// the screen, minus how far the pane is scrolled back from the bottom. A
+// runtime that does not report scroll metrics has no scrollback to count, so
+// its viewport starts at the top of the buffer.
+func paneViewportTop(ctx context.Context, p *pool, paneID string) (int, error) {
+	var res struct {
+		Pane struct {
+			Scroll *struct {
+				OffsetFromBottom    int `json:"offset_from_bottom"`
+				MaxOffsetFromBottom int `json:"max_offset_from_bottom"`
+			} `json:"scroll"`
+		} `json:"pane"`
+	}
+	if err := p.call(ctx, "pane.get", map[string]any{"pane_id": paneID}, &res); err != nil {
+		if methodUnavailable(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	if res.Pane.Scroll == nil {
+		return 0, nil
+	}
+	return max(res.Pane.Scroll.MaxOffsetFromBottom-res.Pane.Scroll.OffsetFromBottom, 0), nil
+}

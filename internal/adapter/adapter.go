@@ -266,6 +266,24 @@ type TerminalClipboardReporter interface {
 	SetTerminalClipboard(session core.Session, onCopy func(string))
 }
 
+// TerminalForeground names the program a pane's foreground process group runs.
+//
+// A pane that is itself a terminal multiplexer (a nested herdr) selects text in
+// its own emulator and copies it through OSC 52. The runtime routes that write
+// to its foreground client only, and a terminal client attached through the
+// control stream is never that client, so the copy never reaches it. Knowing
+// the program lets such a client read the same range back for itself.
+type TerminalForeground interface {
+	ForegroundProgram(ctx context.Context, session core.Session) (string, error)
+}
+
+// TerminalSelectionReader reads the text of a range of a pane's terminal. Rows
+// and columns are viewport cells, which is what a client drawing the pane knows;
+// the adapter maps them onto whatever its runtime counts from.
+type TerminalSelectionReader interface {
+	ReadTerminalSelection(ctx context.Context, session core.Session, anchorRow, anchorCol, cursorRow, cursorCol int) (string, error)
+}
+
 // TerminalResizer updates the size of an existing remote terminal. Release is
 // called when the native view closes so the runtime can release its control stream.
 type TerminalResizer interface {
