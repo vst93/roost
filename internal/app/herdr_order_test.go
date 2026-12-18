@@ -1,0 +1,103 @@
+package app
+
+import (
+	"testing"
+
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
+)
+
+// A pane the saved order does not know yet keeps the place the runtime gives it,
+// after the pane the runtime puts just before it.
+func TestLocalOrderPlacesNewPanesByRuntimePosition(t *testing.T) {
+	sessions := []core.Session{
+		groupedPane("w1:p1", "one", 1, "w1", "Roost", "w1:t1", false),
+		groupedPane("w1:p2", "two", 2, "w1", "Roost", "w1:t2", false),
+		groupedPane("w1:p3", "three", 3, "w1", "Roost", "w1:t3", false),
+	}
+	a, _, _ := dragApp(t, sessions, groupNone)
+	a.settings.Update(func(s *store.Settings) {
+		s.HerdrOrder = []string{
+			herdrOrderKey(core.SessionKey{Source: "herdr", ID: "w1:p3"}),
+			herdrOrderKey(core.SessionKey{Source: "herdr", ID: "w1:p1"}),
+		}
+	})
+	a.rev.Set(a.rev.Peek() + 1)
+	rows := sidebarSessionRows(a.herdrItems(a.orderedRows(a.filteredGroups())))
+	var ids []string
+	for _, row := range rows {
+		ids = append(ids, row.Session.ID)
+	}
+	if len(ids) != 3 || ids[0] != "w1:p3" || ids[1] != "w1:p1" || ids[2] != "w1:p2" {
+		t.Fatalf("order = %v, want [w1:p3 w1:p1 w1:p2]", ids)
+	}
+}
+
+// Panes of one runtime tab carry the same-screen mark, whoever they are and
+// whichever group the view puts them in; a pane alone on its tab carries none.
+func TestSameScreenMarksSplitPanes(t *testing.T) {
+	sessions := []core.Session{
+		groupedPane("w1:p1", "agent", 1, "w1", "Roost", "w1:t1", false),
+		groupedPane("w1:p2", "shell", 2, "w1", "Roost", "w1:t1", true),
+		groupedPane("w1:p3", "solo", 3, "w1", "Roost", "w1:t2", false),
+	}
+	for _, grouping := range []int{groupNone, groupPaneType, groupWorkspace} {
+		a, tt, _ := dragApp(t, sessions, grouping)
+		tt.Frame()
+		seen := map[string]bool{}
+		for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
+			switch row.Session.ID {
+			case "w1:p1", "w1:p2":
+				if row.ScreenSize != 2 {
+					t.Fatalf("grouping %d: %s has ScreenSize %d, want 2", grouping, row.Session.ID, row.ScreenSize)
+				}
+				if seen[row.Session.ID] {
+					t.Fatalf("grouping %d: %s appeared twice", grouping, row.Session.ID)
+				}
+				seen[row.Session.ID] = true
+			case "w1:p3":
+				if row.ScreenSize > 1 {
+					t.Fatalf("grouping %d: solo pane has ScreenSize %d", grouping, row.ScreenSize)
+				}
+			}
+		}
+		if !seen["w1:p1"] || !seen["w1:p2"] {
+			t.Fatalf("grouping %d: split panes missing from the list", grouping)
+		}
+		parts := map[string]int{}
+		for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
+			if row.ScreenSize == 2 {
+				parts[row.Session.ID] = row.ScreenPart
+			}
+		}
+		if parts["w1:p1"] == parts["w1:p2"] || parts["w1:p1"] < 1 || parts["w1:p2"] < 1 {
+			t.Fatalf("grouping %d: parts = %v, want distinct 1 and 2", grouping, parts)
+		}
+	}
+}
+
+// The same-screen mark draws a rail and a part count on the row, and is
+// accessible under its own label.
+func TestSameScreenMarkShownOnTheRow(t *testing.T) {
+	sessions := []core.Session{
+		groupedPane("w1:p1", "agent", 1, "w1", "Roost", "w1:t1", false),
+		groupedPane("w1:p2", "shell", 2, "w1", "Roost", "w1:t1", true),
+	}
+	a, tt, _ := dragApp(t, sessions, groupNone)
+	tt.Frame()
+	tt.Frame()
+	found := 0
+	for _, id := range []string{"w1:p1", "w1:p2"} {
+		if _, ok := a.sidebarRows[core.SessionKey{Source: "herdr", ID: id}]; !ok {
+			t.Fatalf("no row element for %s", id)
+		}
+	}
+	for _, text := range tt.Texts() {
+		if text == "1/2" || text == "2/2" {
+			found++
+		}
+	}
+	if found < 2 {
+		t.Errorf("row marks = %v, want both parts shown", tt.Texts())
+	}
+}

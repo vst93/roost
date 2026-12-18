@@ -41,6 +41,13 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
 		}
 	}
 	ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		if row.ScreenSize > 1 {
+			// A rail on the row's left edge: consecutive panes of one screen
+			// draw one unbroken line, which is the mark that they share a
+			// screen without making them one row.
+			ui.Box().Style(style.Width(2), style.Height(RowHeight), style.NoShrink(true), style.Radius(1), style.Background(a.pal.Accent.Alpha(.45))).
+				Label(S("sidebar.sameScreen")).Tooltip(fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize))
+		}
 		ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {
 			title := ui.Text(titleText).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 			if sel || row.Unread > 0 {
@@ -59,6 +66,12 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
 						ui.Icon(icon("terminal")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text3), style.NoShrink(true))
 					})
 					shown = true
+				}
+				if row.ScreenSize > 1 {
+					ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize)).Tooltip(S("sidebar.sameScreen")).Children(func() {
+						ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent.Alpha(.8)), style.NoShrink(true))
+						ui.Text(fmt.Sprintf("%d/%d", row.ScreenPart, row.ScreenSize)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1))
+					})
 				}
 				if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" && s.WorkspaceLabel != titleText && s.WorkspaceLabel != dir {
 					ui.Text(s.WorkspaceLabel).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.WorkspaceLabel)

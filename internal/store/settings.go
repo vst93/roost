@@ -74,6 +74,10 @@ type Settings struct {
 	// (hermes, herdr, history). It is intentionally separate from local
 	// drafts and reading positions: these are view preferences, not session data.
 	Sidebar map[string]SidebarPreferences `json:"sidebar,omitempty"`
+	// HerdrOrder is the local order of herdr panes, as the person dragged them.
+	// Each entry is "source\x00pane_id". The runtime's own order is the fallback
+	// for panes with no entry, and the order is never written back to herdr.
+	HerdrOrder []string `json:"herdr_order,omitempty"`
 	// InventoryOrder is the display order of the sidebar modules (hermes,
 	// herdr, history). Empty uses the default order. InventoryHidden lists
 	// modules hidden from the top bar; at least one module always stays visible.
@@ -125,6 +129,7 @@ func cloneSettings(s Settings) Settings {
 	}
 	s.InventoryOrder = append([]string(nil), s.InventoryOrder...)
 	s.InventoryHidden = append([]string(nil), s.InventoryHidden...)
+	s.HerdrOrder = append([]string(nil), s.HerdrOrder...)
 	return s
 }
 

@@ -67,6 +67,11 @@ func (a *App) splitPane(from core.Session, direction adapter.SplitDirection) {
 				return
 			}
 			a.open(k)
+			// The split is one screen with two tiles: show the screen, whether
+			// the new pane opened as a terminal on its own or as a conversation.
+			if !a.originalTerminalVisible() {
+				a.openTerminal()
+			}
 		})
 	}()
 }

@@ -2018,12 +2018,7 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 			})
 		})
 		if a.reorderable() {
-			// The drag moves a pane among the rows of its group, read once as
-			// the row is built.
-			siblings, index, within := a.reorderSiblings(ui.Untrack(a.sidebarFeed.Get), s.Key())
-			if index >= 0 && len(siblings) > 1 {
-				a.reorderRow(e, s, siblings, index, within)
-			}
+			a.reorderRow(e, s)
 		}
 		e.OnClick(func() {
 			if meta.search {

@@ -32,18 +32,15 @@ type sidebarState struct {
 	// orderedRows is the list's final order, and it differs by inventory because
 	// what a row *is* differs.
 	//
-	//   - herdr keeps the runtime's own arrangement: workspace, tab, split. That is
-	//     the order a person sees in their terminal, and re-sorting it by timestamp
-	//     would make the list disagree with the thing it mirrors. "Reverse" flips it
-	//     and "Name" sorts it alphabetically; there is no "newest first" because a
-	//     pane has no conversation timestamp to be newest by.
+	//   - herdr starts in the runtime's own arrangement (workspace, tab, pane) and
+	//     lays the person's local order over it (see herdr_order.go). A pane has no
+	//     conversation timestamp to sort by, so there is no sort facet: what a
+	//     person changes is the arrangement itself, by dragging. herdrItems sorts
+	//     the filtered rows by the runtime's keys and then applies the local order,
+	//     so the grouping is a view over one ordered list.
 	//   - Hermes and History are conversation lists, ordered by when they last had
 	//     something to say. History adds the tool's name as a tie-break so two files
 	//     saved in the same second stay grouped by the tool that wrote them.
-	// The herdr list has one order, the runtime's, and no facet to change it: a live
-	// list has nothing to sort by, and what a person changes is the arrangement
-	// itself, by dragging. So it leaves here already ordered, and herdrItems sorts
-	// it by the runtime's keys again after filtering.
 	// nextNeeds walks all sources, not just the visible/expanded filtered rows.
 	// Opening something unfolds whatever held it. A herdr list holds workspaces
 	// and nothing else, so there is one key to clear; the other inventories keep

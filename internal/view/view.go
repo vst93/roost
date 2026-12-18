@@ -38,6 +38,12 @@ type Row struct {
 	Failed bool
 	// Unread is how many events arrived while the session was not shown.
 	Unread int
+	// ScreenSize and ScreenPart describe a herdr pane that shares its screen
+	// (its runtime tab) with others: how many panes are on that screen and
+	// which one this is (1-based). ScreenSize is 1 for a screen holding one
+	// pane, which needs no mark.
+	ScreenSize int
+	ScreenPart int
 }
 
 // DotRole is the semantic color a status takes.

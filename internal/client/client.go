@@ -1235,6 +1235,25 @@ func (c *Client) ReadScreen(ctx context.Context, k core.SessionKey) (adapter.Scr
 	return screen, nil
 }
 
+// Layout reads the geometry of the tab holding a session. A runtime that cannot
+// report a layout answers Unsupported, and the window falls back to showing one
+// pane.
+func (c *Client) Layout(ctx context.Context, k core.SessionKey) (adapter.Layout, error) {
+	conn, ok := c.Conn(k.Source)
+	if !ok || conn.State != StateConnected {
+		return adapter.Layout{}, &adapter.Unavailable{Err: errors.New("source is not connected")}
+	}
+	layouter, ok := conn.Adapter.(adapter.Layouter)
+	if !ok {
+		return adapter.Layout{}, &adapter.Unsupported{What: "pane layout"}
+	}
+	s, ok := c.Session(k)
+	if !ok {
+		return adapter.Layout{}, &adapter.NoSession{ID: k.ID}
+	}
+	return layouter.Layout(ctx, s)
+}
+
 func (c *Client) terminalTarget(expected core.Session) (*Conn, core.Session, error) {
 	conn, ok := c.Conn(expected.Source)
 	if !ok || conn.State != StateConnected {

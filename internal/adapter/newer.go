@@ -91,6 +91,47 @@ type Splitter interface {
 	SplitPane(ctx context.Context, session core.Session, direction SplitDirection) (paneID string, err error)
 }
 
+// LayoutRect is a rectangle in terminal cells inside a tab's layout area.
+type LayoutRect struct{ X, Y, W, H int }
+
+// LayoutPane is one pane of a tab's layout: where it sits and whether the
+// runtime has it focused.
+type LayoutPane struct {
+	ID      string
+	Rect    LayoutRect
+	Focused bool
+}
+
+// LayoutSplit is one cut of a tab's layout: its direction ("right" or "down"),
+// the ratio between its two sides, and the rectangle it occupies.
+type LayoutSplit struct {
+	ID        string
+	Direction string
+	Ratio     float64
+	Rect      LayoutRect
+}
+
+// Layout is a runtime tab's geometry: the area every pane and split is placed
+// in, and the panes and splits themselves. A screen with one pane has one pane
+// and no splits.
+type Layout struct {
+	Workspace     string
+	Tab           string
+	Zoomed        bool
+	Area          LayoutRect
+	FocusedPaneID string
+	Panes         []LayoutPane
+	Splits        []LayoutSplit
+}
+
+// Layouter reads the layout of the tab holding a session. It is how this window
+// can show a split screen as one screen: the geometry is the runtime's, and a
+// client that drew its own grid would be showing a layout the terminal does not
+// have.
+type Layouter interface {
+	Layout(ctx context.Context, session core.Session) (Layout, error)
+}
+
 // CommandRunner runs a UI command supported by the runtime for this session.
 type CommandRunner interface {
 	RunCommand(ctx context.Context, session core.Session, name, arg string) (string, error)

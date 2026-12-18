@@ -103,7 +103,7 @@ func (a *App) mirrorNestedSelection(t *termPane, cl *client.Client, anchor, curs
 			// The deadline is checked above: by the time this runs the request
 			// is over and its context is done, which is not a reason to drop a
 			// copy that already came back.
-			if a.term != t || a.client != cl || t.native != screen {
+			if !a.termLive(t) || a.client != cl || t.native != screen {
 				return
 			}
 			if err := a.copyTerminalText(text); err != nil {

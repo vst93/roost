@@ -149,10 +149,10 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 				}}),
 				// There is no order facet here, and that is the point: a live list
 				// has nothing to sort by. A pane has no conversation timestamp, and
-				// its name is whatever program is running in it this second. The
-				// runtime's order is the list's order; what a person changes is the
-				// arrangement itself, by dragging a row, which is a change to the
-				// terminal's own order rather than a view of it.
+				// its name is whatever program is running in it this second. What a
+				// person changes is the arrangement itself, by dragging a row; the
+				// order is Roost's own, laid over the runtime's (herdr_order.go), and
+				// the grouping is a view over it.
 			},
 			// Three shapes of one list: flat, by workspace, by kind. Each keeps the
 			// runtime's order inside it, so a drag lands where a person pointed.

@@ -1,14 +1,11 @@
 package app
 
 import (
-	"context"
 	"math"
-	"slices"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
 )
@@ -33,36 +30,13 @@ type reorderState struct {
 	rows            []view.Row
 	withinWorkspace bool
 	suppressKey     core.SessionKey
-	pending         reorderPending
-	seq             int
 }
 
-// reorderPending is the order a drop has already asked the runtime for, shown
-// until the fresh listing arrives so a row never falls back for a round trip.
-type reorderPending struct {
-	ok     bool
-	seq    int
-	source core.SourceID
-	key    core.SessionKey
-	before core.SessionKey
-	after  core.SessionKey
-}
-
+// reorderable reports whether the list can be dragged. The order is Roost's own
+// (see herdr_order.go), so a runtime that cannot reorder still gets a movable
+// list: the drop is recorded locally rather than asked of herdr.
 func (a *App) reorderable() bool {
-	if a.inventory.Peek() != inventoryHerdr || a.sidebarNav.sort != orderDefault {
-		return false
-	}
-	if conn, ok := a.client.Conn(a.selected.Peek().Source); ok {
-		if _, ok := conn.Adapter.(adapter.Reorderer); ok {
-			return true
-		}
-	}
-	for _, c := range a.inventoryConnections() {
-		if _, ok := c.Adapter.(adapter.Reorderer); ok {
-			return true
-		}
-	}
-	return false
+	return a.inventory.Peek() == inventoryHerdr && a.sidebarNav.sort == orderDefault
 }
 
 func (a *App) reorderBump() {
@@ -116,9 +90,16 @@ func (a *App) reorderSiblings(items []sidebarItem, key core.SessionKey) ([]view.
 // reorderPointer drives a slot-based drag: the lifted row follows the pointer
 // inside the bounds of its group, the slot nearest its centre becomes the
 // target, and the rows it crosses slide aside to open that slot.
-func (a *App) reorderPointer(s core.Session, rows []view.Row, index int, withinWorkspace bool, ev ui.PointerEvent) {
+func (a *App) reorderPointer(s core.Session, ev ui.PointerEvent) {
 	switch ev.Kind {
 	case ui.PointerPress:
+		// The siblings are read at press time, not when the row was made: a
+		// list reuses a row whose item did not change, and a row dragged once
+		// keeps an old place in a closure until the next rebuild.
+		rows, index, withinWorkspace := a.reorderSiblings(ui.Untrack(a.sidebarFeed.Get), s.Key())
+		if index < 0 || len(rows) < 2 {
+			return
+		}
 		a.reorder.pressed = true
 		a.reorder.pressKey = s.Key()
 		a.reorder.pressIndex = index
@@ -150,6 +131,7 @@ func (a *App) reorderPointer(s core.Session, rows []view.Row, index int, withinW
 		if !a.reorder.pressed || a.reorder.pressKey != s.Key() {
 			return
 		}
+		rows := a.reorder.rows
 		dy := ev.Window.Y - a.reorder.pressY
 		if !a.reorder.active {
 			if abs32(dy) < 4 {
@@ -241,21 +223,18 @@ func (a *App) reorderPointer(s core.Session, rows []view.Row, index int, withinW
 		if ev.Kind == ui.PointerCancel || to == from {
 			return
 		}
-		before := ""
-		var after core.SessionKey
+		var before core.SessionKey
 		if to < from {
 			if to < len(rows) {
-				before = rows[to].Session.ID
+				before = rows[to].Session.Key()
 			}
 		} else if to > from {
 			if to+1 < len(rows) {
-				before = rows[to+1].Session.ID
-			}
-			if to < len(rows) {
-				after = rows[to].Session.Key()
+				before = rows[to+1].Session.Key()
 			}
 		}
-		a.commitReorder(s, before, after, within)
+		_ = within
+		a.commitReorder(s, before)
 	}
 }
 
@@ -267,7 +246,7 @@ func (a *App) reorderLifted(key core.SessionKey) bool {
 }
 
 // reorderRow wires a row to the slot drag.
-func (a *App) reorderRow(row ui.Element, s core.Session, rows []view.Row, index int, withinWorkspace bool) {
+func (a *App) reorderRow(row ui.Element, s core.Session) {
 	if !a.reorderable() {
 		return
 	}
@@ -284,8 +263,10 @@ func (a *App) reorderRow(row ui.Element, s core.Session, rows []view.Row, index 
 		if !a.reorder.active || a.reorder.key == key {
 			return 0
 		}
-		if index >= 0 && index < len(a.reorder.shifts) {
-			return a.reorder.shifts[index]
+		for i, row := range a.reorder.rows {
+			if row.Session.Key() == key && i < len(a.reorder.shifts) {
+				return a.reorder.shifts[i]
+			}
 		}
 		return 0
 	}, func(v, _ float32) {
@@ -345,85 +326,33 @@ func (a *App) reorderRow(row ui.Element, s core.Session, rows []view.Row, index 
 		}),
 	)
 	row.OnPointer(func(ev ui.PointerEvent) {
-		a.reorderPointer(s, rows, index, withinWorkspace, ev)
+		a.reorderPointer(s, ev)
 	})
 }
 
-// applyPendingReorder puts a just-dropped row where the runtime was asked to
-// move it, so the list does not snap back while the request is in flight.
-func (a *App) applyPendingReorder(rows []view.Row) []view.Row {
-	p := a.reorder.pending
-	if !p.ok || p.source == "" {
-		return rows
-	}
-	from := -1
-	for i, row := range rows {
-		if row.Session.Key() == p.key {
-			from = i
-			break
+func (a *App) commitReorder(s core.Session, beforeKey core.SessionKey) {
+	rows := a.herdrOrderedRows()
+	keys := make([]core.SessionKey, 0, len(rows)+1)
+	from := s.Key()
+	for _, row := range rows {
+		if row.Session.Key() != from {
+			keys = append(keys, row.Session.Key())
 		}
 	}
-	if from < 0 {
-		return rows
-	}
-	moved := rows[from]
-	out := make([]view.Row, 0, len(rows))
-	out = append(out, rows[:from]...)
-	out = append(out, rows[from+1:]...)
-	at := len(out)
-	if p.before.ID != "" {
-		for i, row := range out {
-			if row.Session.Key() == p.before {
+	at := len(keys)
+	if beforeKey.ID != "" {
+		for i, key := range keys {
+			if key == beforeKey {
 				at = i
 				break
 			}
 		}
-	} else if p.after.ID != "" {
-		for i, row := range out {
-			if row.Session.Key() == p.after {
-				at = i + 1
-				break
-			}
-		}
 	}
-	return slices.Insert(out, at, moved)
-}
-
-func (a *App) commitReorder(s core.Session, before string, after core.SessionKey, withinWorkspace bool) {
-	conn, ok := a.client.Conn(s.Source)
-	if !ok {
-		return
-	}
-	reorderer, ok := conn.Adapter.(adapter.Reorderer)
-	if !ok {
-		return
-	}
-	a.reorder.seq++
-	seq := a.reorder.seq
-	a.reorder.pending = reorderPending{
-		ok: true, seq: seq, source: s.Source, key: s.Key(),
-		before: core.SessionKey{Source: s.Source, ID: before}, after: after,
-	}
-	a.refresh()
-	go func() {
-		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
-		defer cancel()
-		err := reorderer.Reorder(ctx, adapter.ReorderRequest{Session: s, Before: before, WithinWorkspace: withinWorkspace})
-		if err == nil {
-			_ = a.client.Refresh(ctx, s.Source)
-		}
-		a.update(func() {
-			if a.reorder.pending.seq != seq {
-				return
-			}
-			a.reorder.pending = reorderPending{}
-			if err != nil {
-				a.toastErr(err.Error())
-				return
-			}
-			a.refresh()
-		})
-	}()
+	inserted := make([]core.SessionKey, 0, len(keys)+1)
+	inserted = append(inserted, keys[:at]...)
+	inserted = append(inserted, from)
+	inserted = append(inserted, keys[at:]...)
+	a.saveHerdrOrder(inserted)
 }
 
 func rowIndex(rows []view.Row, key core.SessionKey) (int, bool) {

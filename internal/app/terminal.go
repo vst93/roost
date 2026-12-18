@@ -72,6 +72,61 @@ func (a *App) terminalHasKeyboardFocus() bool {
 func (a *App) hasOriginalTerminal() bool {
 	return a.hasSel.Get() && a.capsOf(a.selected.Get()).Has(core.CapTerminal)
 }
+
+// newScreenPane is one herdr pane opened as a terminal view: the focused pane
+// or one tile of the screen its tab lays out.
+func (a *App) newScreenPane(s core.Session) *termPane {
+	t := &termPane{original: true, key: s.Key(), pane: s, source: a.sourceOf(s.Source), scroll: ui.NewScrollState()}
+	t.input = a.terminalInputs[identityOf(s)]
+	delete(a.terminalInputs, identityOf(s))
+	if t.input == nil {
+		t.input = &terminalInputDraft{text: ui.NewSignal("")}
+	}
+	return t
+}
+
+// termLive reports whether a pane's terminal view is still mounted: the focused
+// one or any sibling tile of the same screen.
+func (a *App) termLive(t *termPane) bool {
+	if t == nil {
+		return false
+	}
+	if a.term == t {
+		return true
+	}
+	cur, ok := a.terms[t.key]
+	return ok && cur == t
+}
+
+// termInScreen finds a pane among the tiles of the open screen.
+func (a *App) termInScreen(k core.SessionKey) (*termPane, bool) {
+	t, ok := a.terms[k]
+	return t, ok && t != nil
+}
+
+// focusTermPane moves the keyboard and the selection to another tile of the
+// same screen, without closing the terminal or rebuilding the screen.
+func (a *App) focusTermPane(t *termPane) {
+	if t == nil || a.term == t {
+		return
+	}
+	cur, ok := a.terms[t.key]
+	if !ok || cur != t {
+		return
+	}
+	a.term = t
+	a.selected.Set(t.key)
+	a.hasSel.Set(true)
+	a.clearUnread(t.key)
+	a.selectSessionInventory(t.pane)
+	if len(a.navigation.keys) == 0 {
+		a.navigation.record(a.selected.Peek())
+	}
+	a.navigation.record(t.key)
+	t.focusGrid = true
+	a.refresh()
+}
+
 func (a *App) openTerminal() {
 	s, ok := a.session()
 	if !ok {
@@ -86,14 +141,74 @@ func (a *App) openTerminal() {
 	a.closeTerminal()
 	a.closeFind()
 	a.turnGlide = turnGlide{}
-	a.term = &termPane{original: true, key: s.Key(), pane: s, source: a.sourceOf(s.Source), scroll: ui.NewScrollState()}
-	a.term.input = a.terminalInputs[identityOf(s)]
-	delete(a.terminalInputs, identityOf(s))
-	if a.term.input == nil {
-		a.term.input = &terminalInputDraft{text: ui.NewSignal("")}
-	}
+	t := a.newScreenPane(s)
+	a.term = t
+	a.terms = map[core.SessionKey]*termPane{s.Key(): t}
+	a.termLayout = adapter.Layout{}
 	a.termOpen.Set(true)
 	a.readTerminal()
+	a.loadTerminalLayout(t)
+}
+
+// loadTerminalLayout asks the runtime how the focused pane's tab is laid out.
+// A screen with one pane has nothing to ask: the focused pane is the screen.
+func (a *App) loadTerminalLayout(t *termPane) {
+	if t == nil || !t.original || a.client == nil {
+		return
+	}
+	cl := a.client
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+		defer cancel()
+		layout, err := cl.Layout(ctx, t.key)
+		if err != nil {
+			return
+		}
+		a.update(func() {
+			if a.client != cl || !a.termOpen.Get() || !a.termLive(t) {
+				return
+			}
+			a.applyTerminalLayout(t, layout)
+		})
+	}()
+}
+
+// applyTerminalLayout opens the other panes of a split tab as tiles of the same
+// screen. It waits until every pane is known before adding any, so a screen is
+// either the layout the runtime reported or the single focused pane.
+func (a *App) applyTerminalLayout(t *termPane, layout adapter.Layout) {
+	if layout.Zoomed || len(layout.Panes) < 2 {
+		return
+	}
+	if layout.Tab != "" && t.pane.Tab != "" && layout.Tab != t.pane.Tab {
+		return
+	}
+	if layout.Workspace != "" && t.pane.Workspace != "" && layout.Workspace != t.pane.Workspace {
+		return
+	}
+	var add []*termPane
+	for _, pane := range layout.Panes {
+		k := core.SessionKey{Source: t.key.Source, ID: pane.ID}
+		if _, ok := a.terms[k]; ok {
+			continue
+		}
+		sess, ok := a.client.Session(k)
+		if !ok {
+			return
+		}
+		add = append(add, a.newScreenPane(sess))
+	}
+	if a.terms == nil {
+		a.terms = map[core.SessionKey]*termPane{}
+	}
+	for _, pt := range add {
+		a.terms[pt.key] = pt
+	}
+	a.termLayout = layout
+	for _, pt := range add {
+		a.readTerminalPane(pt)
+	}
+	a.refresh()
 }
 
 func (a *App) returnToChat() {
@@ -105,14 +220,19 @@ func (a *App) returnToChat() {
 }
 
 func (a *App) readTerminal() {
-	t := a.term
-	if t == nil || !t.original || !a.termOpen.Get() || t.loading {
+	if a.term != nil {
+		a.readTerminalPane(a.term)
+	}
+}
+
+func (a *App) readTerminalPane(t *termPane) {
+	if t == nil || !t.original || !a.termOpen.Get() || t.loading || !a.termLive(t) {
 		return
 	}
 	t.seq++
 	seq, cl := t.seq, a.client
 	t.err = nil
-	if s, ok := a.session(); !ok || identityOf(s) != identityOf(t.pane) {
+	if s, ok := a.client.Session(t.key); !ok || identityOf(s) != identityOf(t.pane) {
 		t.err = errors.New(S("terminal.targetChanged"))
 		a.refresh()
 		return
@@ -141,7 +261,7 @@ func (a *App) readTerminal() {
 			renderErr = loadTerminalRenderer()
 		}
 		a.update(func() {
-			if a.client != cl || a.term != t || t.seq != seq || !a.termOpen.Get() {
+			if a.client != cl || !a.termLive(t) || t.seq != seq || !a.termOpen.Get() {
 				return
 			}
 			t.loading, t.cancel = false, nil
@@ -169,51 +289,37 @@ func (a *App) readTerminal() {
 	}()
 }
 func (a *App) closeTerminal() {
-	if a.term != nil && a.term.input != nil && a.term.input.text.Get() != "" {
-		if a.terminalInputs == nil {
-			a.terminalInputs = map[
-			// termPane holds a view of an existing herdr pane or a local auxiliary shell.
-			// err is why it could not start, shown in the pane rather than as a crash.
-			// openTerminal toggles between Chat and the selected pane's Terminal view.
-			// Only the turn glide is cancelled here. transcriptScroll is the offset the
-			// hidden transcript keeps while the terminal owns the pane, and clearing it
-			// is what made coming back from the terminal jump to the top of the
-			// conversation: the framework leaves a hidden list's offset alone
-			// (ui/layout.go: a hidden element is not laid out, and what is inside it
-			// keeps its scroll offsets), so resetting it here threw that away.
-			// closeTerminal cancels reads and closes only a roost-owned auxiliary shell.
-			// terminalView draws the pane, or the reason it could not start.
-			// The native grid keeps its own selection and scrollback. A source without
-			// keystroke support keeps the explicit line field below the screen.
-			// Give the pane time to echo a short burst of keystrokes before reading.
-			// The shared canvas is uniform here. Tint and a lit rim give the terminal
-			// the same depth as the sidebar lens without blurring the full pane per frame.
-			// Splitting comes right after making a tab, because they are the same kind of
-			// thing: another terminal, either beside this one in the tab row or beside it
-			// inside the tab.
-			// Copy the entire returned text, not just visible lines, with the successful
-			// read's identity/time and truncation warning. No promise of full scrollback.
-			// terminalAvailable reports whether the feature can work here: a phone has no
-			// shell to give, so the entry is not drawn there rather than failing on a
-			// click.
-			// openTerminalIn shows a shell in a directory, whether or not a session is
-			// open: a row's menu uses it to go to that session's project.
-			// copyText puts text on the system clipboard, and says so: a copy that shows
-			// nothing leaves a person unsure it happened.
-			terminalIdentity]*terminalInputDraft{}
+	closeOne := func(t *termPane) {
+		if t == nil {
+			return
 		}
-		a.terminalInputs[identityOf(a.term.pane)] = a.term.input
+		if t.input != nil && t.input.text.Get() != "" {
+			if a.terminalInputs == nil {
+				a.terminalInputs = map[terminalIdentity]*terminalInputDraft{}
+			}
+			a.terminalInputs[identityOf(t.pane)] = t.input
+		}
+		if t.cancel != nil {
+			t.cancel()
+			t.seq++
+		}
+		if t.native != nil {
+			t.native.Close()
+		}
+		if t.term != nil {
+			t.term.Close()
+		}
 	}
-	if a.term != nil && a.term.cancel != nil {
-		a.term.cancel()
-		a.term.seq++
+	for _, t := range a.terms {
+		closeOne(t)
 	}
-	if a.term != nil && a.term.native != nil {
-		a.term.native.Close()
+	if a.term != nil {
+		if cur, ok := a.terms[a.term.key]; !ok || cur != a.term {
+			closeOne(a.term)
+		}
 	}
-	if a.term != nil && a.term.term != nil {
-		a.term.term.Close()
-	}
+	a.terms = nil
+	a.termLayout = adapter.Layout{}
 	a.term = nil
 	a.termOpen.Set(false)
 	a.refresh()
@@ -223,7 +329,19 @@ func (a *App) terminalView() {
 		return
 	}
 	if a.term.original {
-		a.originalTerminalView()
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			return a.terminalDeckKey()
+		}, func(_ string) {
+			if a.term == nil {
+				return
+			}
+			if a.deckActive() {
+				a.originalTerminalDeckView()
+			} else {
+				a.originalTerminalView()
+			}
+		})
 		return
 	}
 	if a.term.err != nil {
@@ -249,7 +367,7 @@ func (a *App) terminalView() {
 				a.closeTerminal()
 			})
 		})
-		if a.term == t {
+		if a.termLive(t) {
 			auxiliaryTerminalView(t.term)
 		}
 	})
@@ -264,7 +382,7 @@ func (a *App) originalTerminalView() {
 		current, keyboard, ready bool
 	}
 	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
-		if a.term != t || t.native == nil {
+		if !a.termLive(t) || t.native == nil {
 			return
 		}
 		st := a.settings.Get()
@@ -296,7 +414,7 @@ func (a *App) originalTerminalView() {
 	}, func(delay, _ time.Duration) {
 		if delay > 0 {
 			ui.OnCleanup(c.After(delay, func() {
-				if a.term == t && t.native != nil && !t.native.live.Load() {
+				if a.termLive(t) && t.native != nil && !t.native.live.Load() {
 					t.inputReceived = false
 					a.readTerminal()
 				}
@@ -314,7 +432,7 @@ func (a *App) originalTerminalView() {
 		// pane paints: what the screen shows follows there, without the
 		// pane being made again.
 		sheet.Draw(func(_ *ui.Painter, _ ui.Rect) {
-			if a.term == t && t.native != nil {
+			if a.termLive(t) && t.native != nil {
 				t.native.noteSize(t)
 			}
 		})
@@ -328,7 +446,7 @@ func (a *App) originalTerminalView() {
 				t.nativeFocused = p.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, p.keyboard && p.ready)
 			})
 			ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
-				if a.term != t || t.native == nil {
+				if !a.termLive(t) || t.native == nil {
 					return
 				}
 				st := a.settings.Get()
@@ -506,7 +624,7 @@ func (a *App) terminalInputView(t *termPane) {
 }
 func (a *App) submitTerminalInput(t *termPane) {
 	draft := t.input
-	if a.term != t || !a.originalTerminalVisible() || draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text.Get()) == "" || a.navigationBlocked() {
+	if !a.termLive(t) || !a.originalTerminalVisible() || draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text.Get()) == "" || a.navigationBlocked() {
 		return
 	}
 	if strings.ContainsFunc(draft.text.Get(), unicode.IsControl) {

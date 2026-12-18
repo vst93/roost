@@ -499,6 +499,8 @@ type App struct {
 	unreadLive                 map[core.SessionKey]bool
 	terminalInputs             map[terminalIdentity]*terminalInputDraft
 	term                       *termPane
+	terms                      map[core.SessionKey]*termPane
+	termLayout                 adapter.Layout
 	termOpen                   *ui.Signal[bool]
 	sidebarSearch              sidebarSearchState
 	sidebarSearchFieldEl       *ui.TextInputElement
@@ -928,6 +930,22 @@ func (a *App) open(k core.SessionKey) {
 				a.openTerminal()
 			}
 		}
+		return
+	}
+	// Another pane of the screen already open is a focus move, not a new
+	// terminal: clicking a sibling row keeps the split screen and focuses it.
+	if t, ok := a.termInScreen(k); ok && a.originalTerminalVisible() {
+		a.selected.Set(k)
+		a.hasSel.Set(true)
+		a.term = t
+		if len(a.navigation.keys) == 0 {
+			a.navigation.record(a.selected.Peek())
+		}
+		a.navigation.record(k)
+		a.clearUnread(k)
+		a.selectSessionInventory(t.pane)
+		t.focusGrid = true
+		a.refresh()
 		return
 	}
 	if _, isRoom := core.RoomIDOf(k); isRoom {
@@ -1417,8 +1435,19 @@ func (a *App) applyNotice(n core.Notice) {
 			a.loadErr.Set(errors.New(n.Err))
 		}
 		if n.Session == "" && n.Err == "" {
-			if a.originalTerminalVisible() && (a.term.native == nil || !a.term.native.live.Load()) {
-				a.readTerminal()
+			if a.originalTerminalVisible() {
+				// Every tile of a split screen that has no live stream is read
+				// again, not just the focused one.
+				read := false
+				for _, t := range a.terms {
+					if t.native == nil || !t.native.live.Load() {
+						a.readTerminalPane(t)
+						read = true
+					}
+				}
+				if !read && len(a.terms) == 0 {
+					a.readTerminal()
+				}
 			} else if s, ok := a.session(); ok && s.TerminalOnly && !a.originalTerminalVisible() {
 				a.openTerminal()
 			}

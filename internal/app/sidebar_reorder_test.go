@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
@@ -34,8 +33,7 @@ func (f reorderFixture) Reorder(_ context.Context, req adapter.ReorderRequest) e
 }
 
 // A drag in the herdr sidebar moves a row to a slot: the rows it crosses make
-// room, and the runtime is told the row goes before the neighbour after the
-// slot it landed in.
+// room, and the order is recorded locally rather than asked of the runtime.
 func TestSidebarDragMovesARowToASlot(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
@@ -59,24 +57,32 @@ func TestSidebarDragMovesARowToASlot(t *testing.T) {
 		return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
 	}
 	tt.Drag(center(0), center(2))
-	select {
-	case got := <-f.calls:
-		if want := rows[0].Session.ID + ">" + rows[3].Session.ID; got != want {
-			t.Fatalf("drag 0 -> slot 2 moved %s, want %s", got, want)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("the drag did not reach the runtime")
-	}
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
-	tt.Drag(center(3), center(1))
+	ids := func() []string {
+		var out []string
+		for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
+			out = append(out, row.Session.ID)
+		}
+		return out
+	}
+	if got := ids(); len(got) != 4 || got[0] != "w1:p2" || got[1] != "w1:p3" || got[2] != "w1:p1" || got[3] != "w1:p4" {
+		t.Fatalf("drag 0 -> slot 2 shows %v, want [w1:p2 w1:p3 w1:p1 w1:p4]", got)
+	}
+	if saved := a.settings.Get().HerdrOrder; len(saved) != 4 || saved[2] != "herdr\x00w1:p1" {
+		t.Errorf("saved order = %v, want the dragged row third", saved)
+	}
+	rows = sidebarSessionRows(a.sidebarFeed.Peek())
+	tt.Drag(center(3), center(0))
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if got := ids(); len(got) != 4 || got[0] != "w1:p4" || got[1] != "w1:p2" || got[2] != "w1:p3" || got[3] != "w1:p1" {
+		t.Fatalf("drag last -> slot 0 shows %v, want [w1:p4 w1:p2 w1:p3 w1:p1]", got)
+	}
 	select {
 	case got := <-f.calls:
-		if want := rows[3].Session.ID + ">" + rows[1].Session.ID; got != want {
-			t.Fatalf("drag 3 -> slot 1 moved %s, want %s", got, want)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("the second drag did not reach the runtime")
+		t.Fatalf("a drag reached the runtime: %s", got)
+	case <-time.After(60 * time.Millisecond):
 	}
 }
 
@@ -143,21 +149,28 @@ func TestSidebarDragStaysInsideItsGroup(t *testing.T) {
 			return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
 		}
 		tt.Drag(center(2), center(0))
-		select {
-		case req := <-f.calls:
-			t.Fatalf("a shell dragged into the agent group reached the runtime: %+v", req)
-		case <-time.After(80 * time.Millisecond):
-		}
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
+		if got := a.settings.Get().HerdrOrder; len(got) != 0 {
+			t.Fatalf("a shell dragged into the agent group changed the order: %v", got)
+		}
 		tt.Drag(center(1), center(0))
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		ids := func() []string {
+			var out []string
+			for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
+				out = append(out, row.Session.ID)
+			}
+			return out
+		}
+		if got := ids(); len(got) != 3 || got[0] != "w1:p2" || got[1] != "w1:p1" || got[2] != "w1:p3" {
+			t.Fatalf("grouped drag shows %v, want [w1:p2 w1:p1 w1:p3]", got)
+		}
 		select {
 		case req := <-f.calls:
-			if req.Session.ID != "w1:p2" || req.Before != "w1:p1" {
-				t.Fatalf("agent drag moved %s before %s, want w1:p2 before w1:p1", req.Session.ID, req.Before)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("an agent dragged inside its group did not reach the runtime")
+			t.Fatalf("a drag reached the runtime: %+v", req)
+		default:
 		}
 	})
 	t.Run("by workspace", func(t *testing.T) {
@@ -176,105 +189,50 @@ func TestSidebarDragStaysInsideItsGroup(t *testing.T) {
 			return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
 		}
 		tt.Drag(center(2), center(0))
-		select {
-		case req := <-f.calls:
-			t.Fatalf("a row dragged into another workspace reached the runtime: %+v", req)
-		case <-time.After(80 * time.Millisecond):
-		}
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
+		if got := a.settings.Get().HerdrOrder; len(got) != 0 {
+			t.Fatalf("a row dragged into another workspace changed the order: %v", got)
+		}
 		tt.Drag(center(1), center(0))
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		ids := func() []string {
+			var out []string
+			for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
+				out = append(out, row.Session.ID)
+			}
+			return out
+		}
+		if got := ids(); len(got) != 3 || got[0] != "w1:p2" || got[1] != "w1:p1" || got[2] != "w2:p1" {
+			t.Fatalf("workspace drag shows %v, want [w1:p2 w1:p1 w2:p1]", got)
+		}
 		select {
 		case req := <-f.calls:
-			if req.Session.ID != "w1:p2" || req.Before != "w1:p1" || !req.WithinWorkspace {
-				t.Fatalf("workspace drag = %+v, want w1:p2 before w1:p1 inside its workspace", req)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("a row dragged inside its workspace did not reach the runtime")
+			t.Fatalf("a drag reached the runtime: %+v", req)
+		default:
 		}
 	})
 }
 
-type persistReorderFixture struct {
-	workspaceFixture
-	mu      sync.Mutex
-	order   []string
-	calls   chan string
-	release chan struct{}
-}
-
-func (f *persistReorderFixture) List(context.Context) ([]core.Session, error) {
-	f.mu.Lock()
-	ids := append([]string(nil), f.order...)
-	f.mu.Unlock()
-	out := make([]core.Session, 0, len(ids))
-	for i, id := range ids {
-		out = append(out, core.Session{
-			ID: id, Title: id, Agent: "pi", Status: core.StatusIdle, Runtime: "tui",
-			Workspace: "w1", WorkspaceLabel: "Roost", WorkspaceOrder: 1,
-			Tab: "w1:t" + id[len(id)-1:], TabLabel: id, TabOrder: i + 1, TerminalID: "term-" + id,
-		})
+// A dropped row keeps its place across later refreshes without the runtime
+// knowing about the move: the saved local order is laid over each new listing.
+func TestDroppedRowKeepsItsPlaceInTheLocalOrder(t *testing.T) {
+	sessions := []core.Session{
+		groupedPane("w1:p1", "one", 1, "w1", "Roost", "w1:t1", false),
+		groupedPane("w1:p2", "two", 2, "w1", "Roost", "w1:t2", false),
+		groupedPane("w1:p3", "three", 3, "w1", "Roost", "w1:t3", false),
+		groupedPane("w1:p4", "four", 4, "w1", "Roost", "w1:t4", false),
 	}
-	return out, nil
-}
-
-func (f *persistReorderFixture) Reorder(_ context.Context, req adapter.ReorderRequest) error {
-	f.calls <- req.Session.ID + ">" + req.Before
-	<-f.release
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	next := make([]string, 0, len(f.order))
-	for _, id := range f.order {
-		if id != req.Session.ID {
-			next = append(next, id)
-		}
-	}
-	at := len(next)
-	if req.Before != "" {
-		for i, id := range next {
-			if id == req.Before {
-				at = i
-				break
-			}
-		}
-	}
-	f.order = append(next[:at], append([]string{req.Session.ID}, next[at:]...)...)
-	return nil
-}
-
-// A dropped row shows its new place at once instead of falling back while the
-// runtime and its fresh listing are in flight.
-func TestDroppedRowKeepsItsPlaceWhileTheMoveIsInFlight(t *testing.T) {
-	a := newTestNoSource(t)
-	t.Cleanup(a.client.Close)
-	f := &persistReorderFixture{
-		workspaceFixture: workspaceFixture{sent: make(chan string, 4)},
-		order:            []string{"w1:p1", "w1:p2", "w1:p3", "w1:p4"},
-		calls:            make(chan string, 2),
-		release:          make(chan struct{}),
-	}
-	a.client.Add(t.Context(), core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}, func(core.Source) (adapter.Adapter, error) {
-		return f, nil
-	})
-	waitConnState(t, a, "herdr", client.StateConnected)
-	waitSessions(t, a)
-	a.setInventory(inventoryHerdr)
-	tt := ui.NewTester(a.View, 1240, 820)
-	tt.Frame()
+	a, tt, f := dragApp(t, sessions, groupNone)
 	rows := sidebarSessionRows(a.sidebarFeed.Peek())
 	center := func(i int) ui.Point {
 		b := a.sidebarRows[rows[i].Session.Key()].Bounds()
 		return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
 	}
 	tt.Drag(center(0), center(2))
-	select {
-	case got := <-f.calls:
-		if want := "w1:p1>w1:p4"; got != want {
-			t.Fatalf("drag sent %s, want %s", got, want)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("the drag did not reach the runtime")
-	}
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
 	ids := func() []string {
 		var out []string
 		for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
@@ -283,13 +241,18 @@ func TestDroppedRowKeepsItsPlaceWhileTheMoveIsInFlight(t *testing.T) {
 		return out
 	}
 	if got := ids(); len(got) != 4 || got[0] != "w1:p2" || got[1] != "w1:p3" || got[2] != "w1:p1" || got[3] != "w1:p4" {
-		t.Fatalf("while the move is in flight the list shows %v, want [w1:p2 w1:p3 w1:p1 w1:p4]", got)
+		t.Fatalf("after the drop the list shows %v, want [w1:p2 w1:p3 w1:p1 w1:p4]", got)
 	}
-	close(f.release)
-	waitForApp(t, a, func() bool { return !a.reorder.pending.ok })
+	// A fresh listing in the runtime's order must not undo the drag.
+	a.rev.Set(a.rev.Peek() + 1)
 	tt.Frame()
-	if got := ids(); len(got) != 4 || got[0] != "w1:p2" || got[1] != "w1:p3" || got[2] != "w1:p1" || got[3] != "w1:p4" {
-		t.Fatalf("after the refresh the list shows %v, want [w1:p2 w1:p3 w1:p1 w1:p4]", got)
+	if got := ids(); len(got) != 4 || got[2] != "w1:p1" {
+		t.Fatalf("after a refresh the list shows %v, want the dragged row third", got)
+	}
+	select {
+	case req := <-f.calls:
+		t.Fatalf("the move reached the runtime: %+v", req)
+	default:
 	}
 }
 

@@ -8,27 +8,26 @@ import (
 	"github.com/vst93/roost/internal/view"
 )
 
-// The herdr list is a list of live panes: one row per pane, in the runtime's own
-// order, whatever workspace or tab it lives in.
+// The herdr list is a list of live panes: one row per pane, in the order a
+// person arranged it, whatever workspace or tab it lives in.
 //
 // herdr has two levels under a pane — a workspace holds tabs, a tab holds panes —
 // and neither is this list's structure. A pane is what a person watches and
 // answers; a workspace is where it lives, which is a thing the row says rather than
 // a thing the list is. Grouping is how a person who thinks in workspaces sees the
-// same list, and it is a view of it: turn it off and the panes are one run in the
-// runtime's order.
+// same list, and it is a view of it: turn it off and the panes are one run.
 //
-// The runtime's order is the list's order, always. There is no sort setting, because
-// a live list has nothing to sort by: a pane has no conversation timestamp, and its
-// name is the title of whatever program happens to be running in it. What a person
-// can do instead is drag a row where they want it, and that is a change to the
-// runtime's own order — see reorder.go — so the terminal and this list keep agreeing.
+// The runtime's order is the list's starting order, not its authority. What a
+// person changes by dragging is Roost's own order, kept locally (see
+// herdr_order.go), because herdr's list order moves whole tabs and workspaces
+// while a row here is one pane. The runtime's order remains the fallback for
+// panes the saved order does not know, and grouping is applied over the local
+// order: a drag inside one group never reorders another group.
 
 // herdrRowOrder is the runtime's own order: workspace, then tab, then pane.
 //
-// It is the one order the list has, and every grouping keeps it inside its groups:
-// a workspace's panes appear in the order herdr has them, so the terminal and the
-// list never disagree about what comes first.
+// It is the base every local order is laid over, and the tie-break for panes a
+// person has not moved.
 func herdrRowOrder(x, y core.Session) int {
 	return cmp.Or(
 		cmp.Compare(x.WorkspaceOrder, y.WorkspaceOrder),
@@ -40,18 +39,21 @@ func herdrRowOrder(x, y core.Session) int {
 
 // herdrItems is the list as one of three shapes.
 //
-//   - not grouped: every pane, in the runtime's order.
+//   - not grouped: every pane, in the local order over the runtime's.
 //   - by workspace: a heading per workspace, its panes under it.
 //   - by kind: a heading for the agents and one for the terminals, each pane under
 //     the one it belongs to.
 //
-// The grouping is the view. The order inside every shape is the runtime's, and the
-// only thing that changes it is a drag.
+// The grouping is the view over one ordered list of panes, so every shape holds
+// the same order and a drag only changes the dragged row's place. Rows that share
+// a runtime tab are marked before grouping, so the mark follows a row into
+// whichever group it lands in.
 func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 	slices.SortStableFunc(rows, func(x, y view.Row) int {
 		return herdrRowOrder(x.Session, y.Session)
 	})
-	rows = a.applyPendingReorder(rows)
+	rows = a.applyHerdrOrder(rows)
+	markHerdrScreens(rows)
 	switch a.sidebarNav.grouping {
 	case groupWorkspace:
 		return a.herdrWorkspaceItems(rows)

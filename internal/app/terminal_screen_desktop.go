@@ -43,6 +43,9 @@ type terminalScreen struct {
 	// onCopy receives text a program wrote through OSC 52, on the goroutine
 	// that feeds the frame. The app marshals it to the main thread.
 	onCopy func(string)
+	// onFocus is called when the grid is clicked, so a click on a tile of a
+	// split screen focuses that pane before the grid takes the keyboard.
+	onFocus func()
 	// fgProgram and fgAt are the last answer about what the pane runs, with
 	// when it was asked (see foregroundProgram in terminal_nested.go).
 	fgMu      sync.Mutex
@@ -452,7 +455,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			err := cl.SendTerminalKeys(ctx, pane, text, keys...)
 			if err == nil {
 				a.update(func() {
-					if a.term == t && a.client == cl {
+					if a.termLive(t) && a.client == cl {
 						t.inputReceived, t.pasteErr = true, nil
 					}
 				})
@@ -460,7 +463,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			return err
 		}, failed: func(err error) {
 			a.update(func() {
-				if a.term == t && a.client == cl {
+				if a.termLive(t) && a.client == cl {
 					t.keyErr = err
 				}
 			})
@@ -496,7 +499,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		// MyGo calls this only for scrollback. Programs taking the mouse
 		// already receive wheel reports through the raw input path.
 		OnScroll: func(rows int) bool {
-			if !pointerInput || conn.paused.Load() || ctx.Err() != nil || a.term != t || a.navigationBlocked() {
+			if !pointerInput || conn.paused.Load() || ctx.Err() != nil || !a.termLive(t) || a.navigationBlocked() {
 				return false
 			}
 			kind := adapter.PointerScrollDown
@@ -558,7 +561,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			defer cancel()
 			if err := cl.SendTerminalPointer(ctx, pane, ev); err != nil {
 				a.update(func() {
-					if a.term == t && a.client == cl {
+					if a.termLive(t) && a.client == cl {
 						t.keyErr = err
 					}
 				})
@@ -566,6 +569,13 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		}
 	}
 	screen := &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect}
+	screen.onFocus = func() {
+		a.update(func() {
+			if a.termLive(t) {
+				a.focusTermPane(t)
+			}
+		})
+	}
 	if pointerInput {
 		// A nested multiplexer copies through OSC 52, which the runtime routes
 		// to its own foreground client and never here, so the same range is
@@ -576,7 +586,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	}
 	screen.onCopy = func(text string) {
 		a.update(func() {
-			if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
+			if ctx.Err() != nil || !a.termLive(t) || a.client != cl || t.native != screen {
 				return
 			}
 			if err := a.copyTerminalText(text); err != nil {
@@ -588,7 +598,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	}
 	conn.resizeResult = func(err error) {
 		a.update(func() {
-			if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
+			if ctx.Err() != nil || !a.termLive(t) || a.client != cl || t.native != screen {
 				return
 			}
 			t.resizeErr = err
@@ -604,7 +614,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	}
 	conn.beginInput = func() {
 		a.update(func() {
-			if a.term == t && t.native == screen {
+			if a.termLive(t) && t.native == screen {
 				screen.beginInput()
 			}
 		})
@@ -614,7 +624,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			return
 		}
 		a.update(func() {
-			if a.term == t && t.native == screen {
+			if a.termLive(t) && t.native == screen {
 				screen.finishInput()
 			}
 		})
@@ -629,7 +639,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			screen.live.Store(true)
 			if screen.typing.Load() {
 				a.update(func() {
-					if a.term == t && t.native == screen {
+					if a.termLive(t) && t.native == screen {
 						screen.finishInput()
 					}
 				})
@@ -637,7 +647,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		}, func(err error) {
 			conn.rawReady.Store(false)
 			a.update(func() {
-				if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
+				if ctx.Err() != nil || !a.termLive(t) || a.client != cl || t.native != screen {
 					return
 				}
 				screen.live.Store(false)
@@ -669,7 +679,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	if pointerInput {
 		cl.SetTerminalMouse(pane, func(tracking bool) {
 			a.update(func() {
-				if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
+				if ctx.Err() != nil || !a.termLive(t) || a.client != cl || t.native != screen {
 					return
 				}
 				screen.setMouseTracking(tracking)
@@ -815,7 +825,7 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 	}
 	s.applyLook(pal, cursorStyle, fontSize, copyOnSelect)
 	s.noteSize(t)
-	grid := terminal.View(s.view).Key("terminal-grid").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).
+	grid := terminal.View(s.view).Key("terminal-grid:"+t.key.ID).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).
 		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true)
 	if t.focusGrid {
 		grid.Focus()
@@ -844,8 +854,12 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 		}
 		s.cursor, s.initialized = on, true
 	})
-	// Clicking inside the terminal grid gives it keyboard focus naturally.
+	// Clicking inside the terminal grid gives it keyboard focus naturally, and
+	// focuses its pane first when the screen holds more than one.
 	grid.OnClick(func() {
+		if s.onFocus != nil {
+			s.onFocus()
+		}
 		if !grid.Focused() {
 			grid.Focus()
 		}

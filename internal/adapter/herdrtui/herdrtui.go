@@ -298,7 +298,7 @@ func (p *pool) call(ctx context.Context, method string, params any, out any) err
 	}
 	readOnly := method == "agent.list" || method == "agent.read" || method == "pane.list" ||
 		method == "pane.read" || method == "workspace.list" || method == "tab.list" ||
-		method == "pane.get" || method == "pane.process_info" || method == "pane.selection.read"
+		method == "pane.get" || method == "pane.layout" || method == "pane.process_info" || method == "pane.selection.read"
 	if !readOnly {
 		c, err := p.dial(ctx)
 		if err != nil {
