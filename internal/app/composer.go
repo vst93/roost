@@ -811,10 +811,8 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 	}
 	known := k.hasContext
 	fraction := float64(0)
-	percent := ""
 	if known {
 		fraction = float64(k.used) / float64(k.size)
-		percent = contextPercentText(fraction)
 	}
 	w, _ := windowSize(c)
 	model, provider := k.model, k.provider
@@ -856,10 +854,9 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 	trigger = withOpenGlassMaterial(trigger, open, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
 	trigger.FocusRing(true)
 	trigger.Children(func() {
+		// The footer keeps only the ring: the exact percentage and bar belong
+		// to the details card, not the line under the editor.
 		a.contextRing(fraction, known)
-		if known && w >= 440 {
-			ui.Text(percent).Style(style.FontSize(FontLabel), style.TextColor(a.pal.contextInk(fraction))).Unselectable()
-		}
 		if summary != "" {
 			ui.Text(summary).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.Shrink(1), style.MinWidth(0))
 		}
