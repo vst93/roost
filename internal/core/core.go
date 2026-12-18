@@ -503,6 +503,9 @@ const (
 	// CommandModeTerminal sends the command to the agent's own TUI and shows
 	// the terminal, because the screen it opens cannot be drawn in chat.
 	CommandModeTerminal = "terminal"
+	// CommandModeRun executes the command through the runtime's own command
+	// entry point and stays in the window. Hermes runs its catalog this way.
+	CommandModeRun = "run"
 )
 
 // Command origins group the slash menu: window-owned commands first, then the

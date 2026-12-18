@@ -37,7 +37,19 @@ func (a *App) submitCommand(text string) bool {
 				return true
 			}
 		case core.CommandModeTerminal:
-			if a.runTerminalCommand(k, cmd.Name, arg, line) {
+			if a.runRuntimeCommand(k, cmd.Name, arg, line, true) {
+				return true
+			}
+		case core.CommandModeRun:
+			if a.runRuntimeCommand(k, cmd.Name, arg, line, false) {
+				return true
+			}
+		}
+		// A terminal-backed agent's commands execute in its TUI: submitting one
+		// types it there and shows the terminal, so the reply is on screen
+		// instead of vanishing into a pane this window does not draw.
+		if session, ok := a.client.Session(k); ok && session.Runtime == "tui" && cmd.Origin != core.CommandOriginHost {
+			if a.runRuntimeCommand(k, cmd.Name, arg, line, true) {
 				return true
 			}
 		}
@@ -66,7 +78,7 @@ func (a *App) submitCommand(text string) bool {
 		}
 		return true
 	}
-	return a.runTerminalCommand(k, name, arg, line)
+	return a.runRuntimeCommand(k, name, arg, line, false)
 }
 
 // runPickerCommand opens the window panel a host-owned Picker command names.
@@ -128,11 +140,12 @@ func (a *App) clearComposerForPicker(k core.SessionKey) {
 	a.refresh()
 }
 
-// runTerminalCommand sends a Terminal-mode command to the agent's own TUI and
-// shows the terminal, because the screen it opens cannot be drawn in chat.
-// It returns false when the connection cannot run commands, leaving the
-// command to the prompt path.
-func (a *App) runTerminalCommand(k core.SessionKey, name, arg, sent string) bool {
+// runRuntimeCommand executes a command through the runtime's own command entry
+// (CommandRunner). A Terminal-mode command also shows the terminal afterwards,
+// because the screen it opens cannot be drawn in chat; a Run-mode command stays
+// in the window and reports its output as a notice. It returns false when the
+// connection cannot run commands, leaving the command to the prompt path.
+func (a *App) runRuntimeCommand(k core.SessionKey, name, arg, sent string, showTerminal bool) bool {
 	s, ok := a.client.Session(k)
 	if !ok {
 		return true
@@ -174,9 +187,9 @@ func (a *App) runTerminalCommand(k core.SessionKey, name, arg, sent string) bool
 				a.clearCommandDraft(k, sent)
 			}
 			if message != "" {
-				a.toast(message)
+				a.toast(commandToastText(message))
 			}
-			if a.hasSel.Get() && a.selected.Get() == k && !a.navigationBlocked() && a.capsOf(k).Has(core.CapTerminal) {
+			if showTerminal && a.hasSel.Get() && a.selected.Get() == k && !a.navigationBlocked() && a.capsOf(k).Has(core.CapTerminal) {
 				a.openTerminal()
 			} else {
 				a.refresh()
@@ -184,6 +197,24 @@ func (a *App) runTerminalCommand(k core.SessionKey, name, arg, sent string) bool
 		})
 	}()
 	return true
+}
+
+// commandToastText keeps a command's reply short enough for a toast pill: a
+// few lines at most, with the rest elided.
+func commandToastText(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	lines := strings.Split(text, "\n")
+	if len(lines) > 4 {
+		lines = append(lines[:4], "…")
+		text = strings.Join(lines, "\n")
+	}
+	if r := []rune(text); len(r) > 260 {
+		text = string(r[:260]) + "…"
+	}
+	return text
 }
 
 func (a *App) clearCommandDraft(k core.SessionKey, sent string) {

@@ -99,11 +99,14 @@ func TestPreviousPromptRecallsTheLastMessage(t *testing.T) {
 		t.Fatalf("Up replaced a draft: %q", a.composer.Get())
 	}
 }
-func TestAgentCommandsReachThePromptPath(t *testing.T) {
+func TestUnknownCommandsReachThePromptPath(t *testing.T) {
 	a, _ := commandApp(t)
-	for _, text := range []string{"/compact", "/help", "/retry"} {
-		if a.submitCommand(text) {
-			t.Errorf("%s was taken by the window instead of the agent", text)
+	if a.submitCommand("/retry") {
+		t.Error("/retry was taken from the prompt path although no catalog offers it")
+	}
+	for _, text := range []string{"/compact", "/help"} {
+		if !a.submitCommand(text) {
+			t.Errorf("%s was not handled by the window's command entry", text)
 		}
 	}
 	if !a.submitCommand("/model opus") {

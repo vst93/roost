@@ -291,66 +291,95 @@ func modelOptionsSignature(list []core.ModelOption) string {
 	return string(b)
 }
 
-// modelPickerEntry is one row of the model picker: either a provider section
-// heading or a selectable model. Label is the accessible name, Name the visual
-// model name and Sub the second line.
+// modelPickerEntry is one selectable model row: Option is what switches, Name
+// the visual model name, Sub its second line and Label the accessible name
+// (which carries the provider when providers are in play).
 type modelPickerEntry struct {
-	Header bool
-	Text   string
 	Option core.ModelOption
 	Name   string
 	Sub    string
 	Label  string
 }
 
-// modelPickerEntries lays out a model list. With providerSwitch the rows are
-// grouped under provider headings and each row names its provider; without it
-// the list is flat and carries no provider dimension.
-func modelPickerEntries(list []core.ModelOption, providerSwitch bool) []modelPickerEntry {
-	out := make([]modelPickerEntry, 0, len(list)+2)
-	lastProvider := ""
+// modelProviders lists the distinct providers in list order when the picker
+// renders a provider choice. A single-provider or non-switching agent gets
+// none.
+func modelProviders(list []core.ModelOption, providerSwitch bool) []string {
+	if !providerSwitch {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, opt := range list {
+		provider := strings.TrimSpace(opt.Provider)
+		if provider == "" || seen[provider] {
+			continue
+		}
+		seen[provider] = true
+		out = append(out, provider)
+	}
+	return out
+}
+
+// defaultProviderFilter selects the provider the picker opens on: the current
+// model's provider, else the first one.
+func defaultProviderFilter(list []core.ModelOption, providers []string) string {
+	if len(providers) == 0 {
+		return ""
+	}
+	for _, opt := range list {
+		if opt.Current {
+			if provider := strings.TrimSpace(opt.Provider); provider != "" {
+				return provider
+			}
+		}
+	}
+	return providers[0]
+}
+
+// modelPickerEntries lists the rows the picker shows. With providerSwitch and
+// a chosen provider only that provider's models appear, each labelled with its
+// provider; otherwise the list is flat and carries no provider dimension.
+func modelPickerEntries(list []core.ModelOption, providerSwitch bool, provider string) []modelPickerEntry {
+	out := make([]modelPickerEntry, 0, len(list))
 	for _, opt := range list {
 		name := opt.Name
 		if name == "" {
 			name = opt.ID
 		}
-		provider := strings.TrimSpace(opt.Provider)
-		if providerSwitch {
-			if provider != "" && provider != lastProvider {
-				lastProvider = provider
-				out = append(out, modelPickerEntry{Header: true, Text: provider})
-			}
-			sub := ""
-			if provider != "" {
-				sub = provider
-			}
-			if opt.ID != "" && opt.ID != name {
-				if sub != "" {
-					sub += " · "
-				}
-				sub += opt.ID
-			}
-			label := name
-			if provider != "" {
-				label += " · " + provider
-			}
-			out = append(out, modelPickerEntry{Option: opt, Name: name, Sub: sub, Label: label})
+		optProvider := strings.TrimSpace(opt.Provider)
+		if providerSwitch && provider != "" && optProvider != provider {
 			continue
 		}
 		sub := ""
 		if opt.ID != "" && opt.ID != name {
 			sub = opt.ID
 		}
-		out = append(out, modelPickerEntry{Option: opt, Name: name, Sub: sub, Label: name})
+		label := name
+		if providerSwitch && optProvider != "" {
+			label += " · " + optProvider
+		}
+		out = append(out, modelPickerEntry{Option: opt, Name: name, Sub: sub, Label: label})
 	}
 	return out
 }
 
-func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options *ui.Signal[[]core.ModelOption], busy *ui.Signal[bool], errSig *ui.Signal[string]) {
-	ui.DynamicOn(func() modelPickerKey {
+type modelViewKey struct {
+	options  string
+	busy     bool
+	err      string
+	provider string
+}
+
+func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options *ui.Signal[[]core.ModelOption], busy *ui.Signal[bool], errSig *ui.Signal[string], providerFilter *ui.Signal[string]) {
+	ui.DynamicOn(func() modelViewKey {
 		list := options.Get()
-		return modelPickerKey{options: modelOptionsSignature(list), busy: busy.Get(), err: errSig.Get()}
-	}, func(key modelPickerKey) {
+		filter := ""
+		if providerFilter != nil {
+			filter = providerFilter.Get()
+		}
+		return modelViewKey{options: modelOptionsSignature(list), busy: busy.Get(), err: errSig.Get(), provider: filter}
+	}, func(key modelViewKey) {
 		if key.err != "" {
 			ui.Column().Style(style.Gap(Space4)).Children(func() {
 				ui.Text(S("composer.modelsFailed")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
@@ -368,14 +397,49 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 			return
 		}
 		providerSwitch := a.providerSwitchable(k, list)
-		entries := modelPickerEntries(list, providerSwitch)
+		providers := modelProviders(list, providerSwitch)
+		filter := ""
+		if providerSwitch {
+			filter = key.provider
+			valid := false
+			for _, provider := range providers {
+				if provider == filter {
+					valid = true
+					break
+				}
+			}
+			if !valid {
+				filter = defaultProviderFilter(list, providers)
+			}
+			if len(providers) > 1 {
+				ui.Row().Style(style.Gap(Space4), style.Wrap(true), style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+					for _, provider := range providers {
+						on := provider == filter
+						chip := ui.ButtonBase().Style(style.Padding(Space4, Space8), style.MinHeight(26), style.Radius(RadiusPill), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(provider)
+						if on {
+							chip.Style(style.Background(a.pal.Selected))
+						}
+						chip.Children(func() {
+							col := a.pal.Text2
+							if on {
+								col = a.pal.AccentText
+							}
+							ui.Text(provider).Style(style.FontSize(FontLabel), style.TextColor(col), style.MaxLines(1), style.SingleLine(true))
+						})
+						name := provider
+						chip.OnClick(func() { providerFilter.Set(name) })
+					}
+				})
+			}
+		}
+		entries := modelPickerEntries(list, providerSwitch, filter)
+		if len(entries) == 0 {
+			ui.Text(S("composer.modelsEmpty")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
+			return
+		}
 		ui.ScrollView().Style(style.MaxHeight(220), style.Width(style.Fill)).Children(func() {
 			ui.Column().Style(style.Gap(0), style.Width(style.Fill)).Children(func() {
 				for _, entry := range entries {
-					if entry.Header {
-						ui.Text(entry.Text).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(a.pal.Text3), style.Padding(Space8, Space8, Space4, Space8)).Role(ui.RoleText).Unselectable()
-						continue
-					}
 					a.modelPickerRow(k, entry, open)
 				}
 			})
@@ -385,18 +449,20 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 
 func (a *App) modelPickerRow(k core.SessionKey, entry modelPickerEntry, open *ui.Signal[bool]) {
 	opt := entry.Option
-	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(32), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(entry.Label).Tooltip(opt.Description)
+	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(36), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(entry.Label).Tooltip(opt.Description)
 	if opt.Current {
 		row.Style(style.Background(a.pal.Selected))
 	}
 	row.Children(func() {
 		if opt.Current {
 			ui.Icon(icon("check")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.AccentText), style.NoShrink(true))
+		} else {
+			ui.Box().Style(style.Width(12), style.Height(12), style.NoShrink(true))
 		}
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
-			ui.Text(entry.Name).Style(style.FontSize(12), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text(entry.Name).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 			if entry.Sub != "" {
-				ui.Text(entry.Sub).Style(style.FontSize(10), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Ellipsis("…"))
+				ui.Text(entry.Sub).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 			}
 		})
 	})
@@ -444,6 +510,44 @@ func effortOptionLabel(opt core.EffortOption) string {
 	return opt.ID
 }
 
+var effortLevelOrder = []string{
+	core.ReasoningOff, core.ReasoningMinimal, core.ReasoningLow,
+	core.ReasoningMedium, core.ReasoningHigh, core.ReasoningXHigh, core.ReasoningMax,
+}
+
+// effortSteps maps a normalized reasoning level to how many of the meter's six
+// bars are lit: off lights none, max lights all six.
+func effortSteps(level string) int {
+	if level == "" {
+		level = core.ParseReasoning(level).Level
+	}
+	for i, candidate := range effortLevelOrder {
+		if candidate == level {
+			return i
+		}
+	}
+	return 0
+}
+
+// effortMeter draws the depth as six ascending bars, lit up to the level.
+func (a *App) effortMeter(level string) ui.Element {
+	steps := effortSteps(level)
+	box := ui.Box().Style(style.Width(26), style.Height(14), style.NoShrink(true))
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		const bars = 6
+		dim := a.pal.Text3.Alpha(.26)
+		for i := 0; i < bars; i++ {
+			h := float32(4 + i*2)
+			col := dim
+			if i < steps {
+				col = a.pal.AccentText
+			}
+			p.Fill(ui.Rect{X: r.X + float32(i)*4, Y: r.Y + r.H - h, W: 2.5, H: h}, col, 1)
+		}
+	})
+	return box
+}
+
 func (a *App) effortPickerView(k core.SessionKey, open *ui.Signal[bool], options *ui.Signal[[]core.EffortOption], busy *ui.Signal[bool], errSig *ui.Signal[string]) {
 	ui.DynamicOn(func() effortPickerKey {
 		list := options.Get()
@@ -477,15 +581,20 @@ func (a *App) effortPickerView(k core.SessionKey, open *ui.Signal[bool], options
 
 func (a *App) effortPickerRow(k core.SessionKey, opt core.EffortOption, open *ui.Signal[bool]) {
 	label := effortOptionLabel(opt)
-	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(32), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
+	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(36), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
 	if opt.Current {
 		row.Style(style.Background(a.pal.Selected))
 	}
 	row.Children(func() {
+		level := opt.Level
+		if level == "" {
+			level = core.ParseReasoning(opt.ID).Level
+		}
+		a.effortMeter(level)
+		ui.Text(label).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 		if opt.Current {
 			ui.Icon(icon("check")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.AccentText), style.NoShrink(true))
 		}
-		ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 	})
 	if opt.Current {
 		row.OnClick(func() { open.Set(false) })

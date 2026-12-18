@@ -832,10 +832,13 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 	if w < 560 {
 		summary = label
 	}
-	if summary == "" && !known {
-		return
+	if summary == "" {
+		summary = S("composer.routeEmpty")
 	}
 	detail := providerLabelJoin(provider, label)
+	if detail == "" {
+		detail = S("composer.routeUnset")
+	}
 	if known {
 		detail += "\n" + fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(k.used)), view.Tokens(int(k.size)))
 	} else {
@@ -859,7 +862,7 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 	})
 	ui.PopoverBase(trigger, open, func(panel ui.Element) {
 		panelW, _ := windowSize(c)
-		panel.Style(style.Width(min(340, panelW-2*Space16)), style.Radius(RadiusPanel), style.Padding(Space16), style.Gap(Space12), style.Margin(0, 0, Space8, 0))
+		panel.Style(style.Width(min(380, panelW-2*Space16)), style.Radius(RadiusPanel), style.Padding(Space16), style.Gap(Space12), style.Margin(0, 0, Space8, 0))
 		a.popoverSurface(panel)
 		field := func(title, value string) {
 			if value == "" {
@@ -870,33 +873,46 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 				ui.Text(value).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text)).Selectable()
 			})
 		}
-		modelKey := "composer.model"
-		if !k.modelLive {
-			modelKey = "composer.lastModel"
+		section := func(title string) {
+			ui.Text(title).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(a.pal.Text3))
 		}
-		field(S(modelKey), model)
-		field(S("composer.provider"), provider)
-		field(S("composer.effort"), effortValue(k.effortLevel, k.effortRaw))
+		// The current route leads the card: model and provider on one line, the
+		// reasoning depth as a meter with its word beside it.
+		ui.Column().Style(style.Gap(Space4)).Children(func() {
+			ui.Text(S("composer.routeTitle")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
+			if current := providerLabelJoin(provider, model); current != "" {
+				ui.Text(current).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text)).Selectable()
+			} else {
+				ui.Text(S("composer.routeUnset")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
+			}
+			if effortText := effortValue(k.effortLevel, k.effortRaw); effortText != "" {
+				ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+					a.effortMeter(k.effortLevel)
+					ui.Text(effortText).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
+				})
+			}
+		})
 		if k.hasSession {
 			options := ui.NewSignalFunc([]core.ModelOption(nil), func(a, b []core.ModelOption) bool { return modelOptionsSignature(a) == modelOptionsSignature(b) })
 			busy := ui.NewSignal(false)
 			errSig := ui.NewSignal("")
+			providerFilter := ui.NewSignal("")
 			if a.modelManager(k.key) {
 				ui.Watch(func() bool { return open.Get() }, func(v, _ bool) {
 					if v {
 						a.fetchModels(k.key, open, options, busy, errSig)
 					}
 				})
-				ui.Column().Style(style.Gap(Space4)).Children(func() {
-					ui.Text(S("composer.models")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
-					a.modelPickerView(k.key, open, options, busy, errSig)
+				ui.Column().Style(style.Gap(Space8)).Children(func() {
+					section(S("composer.models"))
+					a.modelPickerView(k.key, open, options, busy, errSig, providerFilter)
 				})
 			} else if a.capsOf(k.key).Has(core.CapSend) {
-				ui.Column().Style(style.Gap(Space4)).Children(func() {
-					ui.Text(S("composer.models")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
+				ui.Column().Style(style.Gap(Space8)).Children(func() {
+					section(S("composer.models"))
 					a.button(S("composer.changeModelCommand")).Style(style.FontSize(12)).OnClick(func() {
 						open.Set(false)
-						if a.runTerminalCommand(k.key, "model", "", "") {
+						if a.runRuntimeCommand(k.key, "model", "", "", true) {
 							a.clearComposerForPicker(k.key)
 							return
 						}
@@ -918,24 +934,26 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 						a.fetchEfforts(k.key, open, efforts, effortBusy, effortErr)
 					}
 				})
-				ui.Column().Style(style.Gap(Space4)).Children(func() {
-					ui.Text(S("composer.efforts")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
+				ui.Column().Style(style.Gap(Space8)).Children(func() {
+					section(S("composer.efforts"))
 					a.effortPickerView(k.key, open, efforts, effortBusy, effortErr)
 				})
 			}
 		}
-		if known {
-			field(fmt.Sprintf(S("composer.contextPercent"), math.Round(fraction*100)), fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(k.used)), view.Tokens(int(k.size))))
-		} else {
-			field(S("composer.contextWindow"), S("composer.contextUnavailable"))
-		}
-		if k.hasTokens {
-			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(k.tokensIn), view.Tokens(k.tokensOut)))
-		}
-		field(S("composer.cwd"), k.cwd)
-		if k.branch != "" {
-			field(S("composer.branch"), k.branch)
-		}
+		ui.Column().Style(style.Gap(Space8)).Children(func() {
+			if known {
+				field(fmt.Sprintf(S("composer.contextPercent"), math.Round(fraction*100)), fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(k.used)), view.Tokens(int(k.size))))
+			} else {
+				field(S("composer.contextWindow"), S("composer.contextUnavailable"))
+			}
+			if k.hasTokens {
+				field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(k.tokensIn), view.Tokens(k.tokensOut)))
+			}
+			field(S("composer.cwd"), k.cwd)
+			if k.branch != "" {
+				field(S("composer.branch"), k.branch)
+			}
+		})
 	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: Space8})
 	ui.Watch(func() bool {
 		return open.Get()

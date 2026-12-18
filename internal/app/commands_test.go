@@ -191,14 +191,22 @@ func TestTerminalCommandsRunThroughTheRuntime(t *testing.T) {
 		t.Fatalf("ran %v, want /permissions", got)
 	}
 
-	if a.submitCommand("/compact") {
-		t.Error("compose-mode command was taken from the prompt path")
+	// A compose-mode command typed in a TUI-backed session runs through the
+	// agent's command entry too, so its TUI output is on screen instead of
+	// vanishing into an undrawn pane.
+	a.composer.Set("/compact")
+	if !a.submitCommand("/compact") {
+		t.Fatal("compose-mode TUI command was not handled by the window")
+	}
+	waitForApp(t, a, func() bool { return len(f.commands()) == 2 && a.composer.Get() == "" })
+	if got := f.commands(); got[1] != "/compact " {
+		t.Fatalf("ran %v, want /compact as the second command", got)
 	}
 
 	// Choosing the row from the menu does the same thing as typing it.
 	a.composer.Set("/per")
 	a.applyCommand(k, permissions)
-	waitForApp(t, a, func() bool { return len(f.commands()) == 2 })
+	waitForApp(t, a, func() bool { return len(f.commands()) == 3 })
 	if a.composer.Get() != "" {
 		t.Errorf("composer kept %q after choosing a terminal command", a.composer.Get())
 	}
@@ -284,19 +292,25 @@ func TestProviderGroupsOnlyWhereTheAgentSwitchesThem(t *testing.T) {
 		{ID: "a", Name: "Model A", Provider: "acme", Current: true},
 		{ID: "b", Name: "Model B", Provider: "beta"},
 	}
-	grouped := modelPickerEntries(options, true)
-	if len(grouped) != 4 || !grouped[0].Header || grouped[0].Text != "acme" || !grouped[2].Header || grouped[2].Text != "beta" {
-		t.Fatalf("grouped entries = %+v", grouped)
+	if got := modelProviders(options, true); len(got) != 2 || got[0] != "acme" || got[1] != "beta" {
+		t.Fatalf("providers = %v, want [acme beta]", got)
 	}
-	if grouped[1].Label != "Model A · acme" || grouped[1].Name != "Model A" {
-		t.Errorf("grouped row = %+v", grouped[1])
+	if got := modelProviders(options, false); got != nil {
+		t.Errorf("flat picker offered providers: %v", got)
 	}
-	flat := modelPickerEntries(options, false)
+	if got := defaultProviderFilter(options, []string{"acme", "beta"}); got != "acme" {
+		t.Errorf("default provider = %q, want the current model's acme", got)
+	}
+	beta := modelPickerEntries(options, true, "beta")
+	if len(beta) != 1 || beta[0].Label != "Model B · beta" || beta[0].Name != "Model B" {
+		t.Fatalf("beta entries = %+v", beta)
+	}
+	flat := modelPickerEntries(options, false, "")
 	if len(flat) != 2 {
 		t.Fatalf("flat entries = %+v", flat)
 	}
 	for _, entry := range flat {
-		if entry.Header || strings.Contains(entry.Label, "acme") || strings.Contains(entry.Label, "beta") ||
+		if strings.Contains(entry.Label, "acme") || strings.Contains(entry.Label, "beta") ||
 			strings.Contains(entry.Sub, "acme") || strings.Contains(entry.Sub, "beta") {
 			t.Errorf("flat row leaks provider: %+v", entry)
 		}
@@ -329,15 +343,25 @@ func TestModelPickerRendersProvidersForPiAndHidesThemForCodex(t *testing.T) {
 			}
 			a, _, tt := mediaApp(t, f)
 			a.openRoutePicker()
-			for i := 0; i < 40 && !tt.HasText("Model B"); i++ {
+			for i := 0; i < 40 && !tt.HasText("Model A"); i++ {
 				waitTickOf(a)
 				tt.Frame()
 			}
-			if !tt.HasText("Model B") {
+			if !tt.HasText("Model A") {
 				t.Fatalf("model picker did not load: %v", tt.Texts())
 			}
 			if got := tt.HasText("beta"); got != tc.seeProvider {
-				t.Errorf("provider heading visible = %v, want %v (%v)", got, tc.seeProvider, tt.Texts())
+				t.Errorf("provider chip visible = %v, want %v (%v)", got, tc.seeProvider, tt.Texts())
+			}
+			if tc.seeProvider {
+				if err := tt.Click("beta"); err != nil {
+					t.Fatalf("click provider chip: %v", err)
+				}
+				tt.Frame()
+				for i := 0; i < 20 && !tt.HasText("Model B"); i++ {
+					waitTickOf(a)
+					tt.Frame()
+				}
 			}
 			if err := tt.Click(tc.click); err != nil {
 				t.Fatalf("click model row %q: %v", tc.click, err)
@@ -448,5 +472,47 @@ func TestSlashMenuGroupsHostAndAgentCommandsWithModeBadges(t *testing.T) {
 	}
 	if tt.HasText("/permissions") || tt.HasText("/config") {
 		t.Errorf("Pi menu carries another agent's commands: %v", tt.Texts())
+	}
+}
+
+// A Hermes catalog command runs through the runtime's command entry and stays
+// in the window; it is not left as composer text.
+func TestHermesCatalogCommandsRunThroughTheRuntime(t *testing.T) {
+	f := &catalogFixture{session: core.Session{
+		ID: "one", Source: "cat", Title: "Hermes", Status: core.StatusIdle, Writable: true,
+		Agent: "hermes",
+	}}
+	a, k := catalogApp(t, f)
+	compact, ok := commandByName(a.commandCatalog(k), "compact")
+	if !ok || compact.Mode != core.CommandModeRun {
+		t.Fatalf("hermes /compact = %+v, want run mode", compact)
+	}
+	a.composer.Set("/compact")
+	if !a.submitCommand("/compact") {
+		t.Fatal("hermes command was not handled by the window")
+	}
+	waitForApp(t, a, func() bool { return len(f.commands()) == 1 && a.composer.Get() == "" })
+	if got := f.commands(); len(got) != 1 || got[0] != "/compact " {
+		t.Fatalf("ran %v, want /compact", got)
+	}
+}
+
+// The model and reasoning card opens even before a session has reported a
+// model, so /model and /thinking never look dead.
+func TestRoutePickerOpensWithoutReportedModel(t *testing.T) {
+	f := &mediaFixture{
+		session: core.Session{ID: "one", Source: "media", Title: "Fresh", Status: core.StatusIdle, Writable: true},
+		models:  []core.ModelOption{{ID: "model-a", Name: "Model A", Current: true}},
+	}
+	a, _, tt := mediaApp(t, f)
+	if !a.submitCommand("/model") {
+		t.Fatal("/model was not handled")
+	}
+	for i := 0; i < 40 && !tt.HasText(S("composer.routeTitle")); i++ {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	if !tt.HasText(S("composer.routeTitle")) {
+		t.Fatalf("model and reasoning card did not open: %v", tt.Texts())
 	}
 }

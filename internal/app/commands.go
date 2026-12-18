@@ -104,6 +104,17 @@ func specFor(name string) (commandSpec, bool) {
 	return spec, ok
 }
 
+// agentDefaultMode is how an agent's own commands execute when neither the
+// runtime reported a mode nor the curated catalog knows the command. Hermes has
+// a command RPC (slash.exec), so its catalog runs through it rather than being
+// typed into the composer.
+func agentDefaultMode(agent string) string {
+	if agentFamily(agent) == "hermes" {
+		return core.CommandModeRun
+	}
+	return ""
+}
+
 // agentCommand is one row of an agent's curated catalog: the command name and
 // the behavior when it is not the agent default (compose).
 type agentCommand struct {
@@ -112,6 +123,7 @@ type agentCommand struct {
 }
 
 func cc(name string) agentCommand { return agentCommand{name: name} }
+func rc(name string) agentCommand { return agentCommand{name: name, mode: core.CommandModeRun} }
 func tc(name string) agentCommand {
 	return agentCommand{name: name, mode: core.CommandModeTerminal}
 }
@@ -126,10 +138,10 @@ func tc(name string) agentCommand {
 var curatedCatalogs = map[string][]agentCommand{
 	"pi": {
 		tc("model"), tc("thinking"), tc("new"), cc("compact"), tc("resume"),
-		tc("fork"), cc("clone"), tc("tree"), cc("session"), cc("name"),
-		cc("export"), cc("import"), cc("share"), cc("copy"), cc("bug"),
-		cc("changelog"), cc("hotkeys"), tc("settings"), tc("scoped-models"),
-		tc("trust"), tc("login"), tc("logout"), cc("reload"), cc("debug"), tc("quit"),
+		tc("fork"), tc("clone"), tc("tree"), tc("session"), cc("name"),
+		cc("export"), cc("import"), tc("share"), tc("copy"), cc("bug"),
+		tc("changelog"), tc("hotkeys"), tc("settings"), tc("scoped-models"),
+		tc("trust"), tc("login"), tc("logout"), tc("reload"), tc("debug"), tc("quit"),
 	},
 	"codex": {
 		tc("model"), cc("ide"), tc("permissions"), tc("keymap"), cc("vim"),
@@ -147,9 +159,9 @@ var curatedCatalogs = map[string][]agentCommand{
 		tc("status"), tc("config"), tc("help"), tc("resume"), tc("model"), tc("new"),
 	},
 	"hermes": {
-		cc("new"), cc("model"), cc("compact"), cc("clear"), cc("help"),
-		cc("review"), cc("plan"), cc("status"), cc("context"), cc("resume"),
-		cc("usage"), cc("skills"), cc("mcp"),
+		rc("new"), rc("model"), rc("compact"), rc("clear"), rc("help"),
+		rc("review"), rc("plan"), rc("status"), rc("context"), rc("resume"),
+		rc("usage"), rc("skills"), rc("mcp"),
 	},
 	"dsh": {
 		tc("new"), tc("model"), cc("compact"), cc("plan"), cc("goal"),
@@ -250,7 +262,9 @@ func agentCommandsFromReported(agent string, reported []core.Command) []core.Com
 			cmd.Origin = core.CommandOriginSkill
 		}
 		if cmd.Mode == "" {
-			cmd.Mode = core.CommandModeCompose
+			if cmd.Mode = agentDefaultMode(agent); cmd.Mode == "" {
+				cmd.Mode = core.CommandModeCompose
+			}
 		}
 		out = append(out, cmd)
 	}
@@ -380,12 +394,22 @@ func (a *App) commandCatalog(k core.SessionKey) []core.Command {
 		agentRows = curatedCommands(session.Agent, a.capsOf(k))
 	}
 	// A terminal-mode row means "hand this to the agent's own TUI and show
-	// it". A structured runtime (ACP, Hermes) takes its commands as prompt
-	// text, so the same name stays a compose row there.
+	// it". A structured runtime runs its commands through its command entry:
+	// Hermes slash.exec, ACP prompt commands. When the connection can run
+	// commands, agent rows execute in place instead of being typed into the
+	// composer; otherwise a terminal-mode row stays compose.
 	if session.Runtime != "tui" {
-		for i := range agentRows {
-			if agentRows[i].Mode == core.CommandModeTerminal {
-				agentRows[i].Mode = core.CommandModeCompose
+		if a.canRunCommands(k) {
+			for i := range agentRows {
+				if agentRows[i].Mode == core.CommandModeCompose || agentRows[i].Mode == core.CommandModeTerminal {
+					agentRows[i].Mode = core.CommandModeRun
+				}
+			}
+		} else {
+			for i := range agentRows {
+				if agentRows[i].Mode == core.CommandModeTerminal {
+					agentRows[i].Mode = core.CommandModeCompose
+				}
 			}
 		}
 	}
@@ -434,6 +458,15 @@ func commandOriginRank(origin string) int {
 		return 2
 	}
 	return 1
+}
+
+func (a *App) canRunCommands(k core.SessionKey) bool {
+	conn, ok := a.client.Conn(k.Source)
+	if !ok || conn.Adapter == nil {
+		return false
+	}
+	_, ok = conn.Adapter.(adapter.CommandRunner)
+	return ok
 }
 
 // lookupCommand resolves a typed command by its name or one of its aliases in
@@ -597,6 +630,8 @@ func commandModeTag(mode string) string {
 		return S("command.mode.picker")
 	case core.CommandModeTerminal:
 		return S("command.mode.terminal")
+	case core.CommandModeRun:
+		return S("command.mode.run")
 	}
 	return ""
 }
@@ -660,7 +695,12 @@ func (a *App) applyCommand(k core.SessionKey, cmd core.Command) {
 			return
 		}
 	case core.CommandModeTerminal:
-		if a.runTerminalCommand(k, cmd.Name, "", "") {
+		if a.runRuntimeCommand(k, cmd.Name, "", "", true) {
+			a.clearComposerCommand(k)
+			return
+		}
+	case core.CommandModeRun:
+		if a.runRuntimeCommand(k, cmd.Name, "", "", false) {
 			a.clearComposerCommand(k)
 			return
 		}
