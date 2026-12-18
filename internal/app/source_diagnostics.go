@@ -34,6 +34,14 @@ func sourceFailure(err error) (title, hint string) {
 		return fmt.Sprintf("%s · HTTP %d", S(key), httpErr.Status), S(key + "Hint")
 	case errors.Is(err, context.DeadlineExceeded):
 		return S("source.timeout"), S("source.timeoutHint")
+	case errors.Is(err, relay.ErrSSHAuth):
+		return S("source.sshAuth"), S("source.sshAuthHint")
+	case errors.Is(err, relay.ErrSSHHostKey):
+		return S("source.sshHostKey"), S("source.sshHostKeyHint")
+	case errors.Is(err, relay.ErrSSHRemote):
+		return S("source.sshRemote"), S("source.sshRemoteHint")
+	case errors.Is(err, relay.ErrSSHHandshake):
+		return S("source.sshHandshake"), S("source.sshHandshakeHint")
 	case errors.As(err, &network):
 		if network.Timeout() {
 			return S("source.timeout"), S("source.timeoutHint")
@@ -43,12 +51,6 @@ func sourceFailure(err error) (title, hint string) {
 		return S("source.missing"), S("source.missingHint")
 	case adapter.IsUnsupported(err):
 		return S("source.unsupported"), S("source.unsupportedHint")
-	case errors.Is(err, relay.ErrSSHAuth):
-		return S("source.sshAuth"), S("source.sshAuthHint")
-	case errors.Is(err, relay.ErrSSHHostKey):
-		return S("source.sshHostKey"), S("source.sshHostKeyHint")
-	case errors.Is(err, relay.ErrSSHRemote):
-		return S("source.sshRemote"), S("source.sshRemoteHint")
 	default:
 		return S("source.unknown"), S("source.unknownHint")
 	}

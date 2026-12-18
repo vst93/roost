@@ -53,9 +53,14 @@ var (
 	// ErrSSHHostKey reports that the host key is missing from known_hosts or
 	// does not match it.
 	ErrSSHHostKey = errors.New("ssh: host key not trusted")
-	// ErrSSHRemote reports that the far side's default socket could not be
-	// resolved, so the source needs an explicit remote socket path.
-	ErrSSHRemote = errors.New("ssh: remote socket not found")
+	// ErrSSHRemote reports that the far side's socket or service could not be
+	// reached, so the source may need a different remote address or the remote
+	// runtime may not be running.
+	ErrSSHRemote = errors.New("ssh: remote target unreachable")
+	// ErrSSHHandshake reports that the TCP connection was made but the SSH
+	// handshake did not complete (wrong port, not an SSH server, unsupported
+	// algorithm or a dropped connection).
+	ErrSSHHandshake = errors.New("ssh: handshake failed")
 )
 
 // DialSSHStdio dials an authenticated SSH session using pure Go (golang.org/x/crypto/ssh)
@@ -63,16 +68,23 @@ var (
 // channel to RemoteAddr.
 func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 	remote := strings.TrimSpace(cfg.RemoteAddr)
-	if strings.TrimSpace(cfg.Host) == "" || (remote == "" && strings.TrimSpace(cfg.RemoteKind) == "") {
-		return nil, errors.New("ssh: host and remote socket are required")
+	host := strings.TrimSpace(cfg.Host)
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	if host == "" || (remote == "" && strings.TrimSpace(cfg.RemoteKind) == "") {
+		return nil, fmt.Errorf("%w: host and remote target are required", ErrSSHHandshake)
 	}
 	port := cfg.Port
 	if port <= 0 {
 		port = 22
 	}
-	user := cfg.User
+	user := strings.TrimSpace(cfg.User)
 	if user == "" {
 		user = os.Getenv("USER")
+		if user == "" {
+			user = os.Getenv("USERNAME")
+		}
 	}
 	auths, err := sshAuthMethods(cfg)
 	if err != nil {
@@ -91,7 +103,7 @@ func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 		HostKeyCallback: hostKeyCB,
 		Timeout:         10 * time.Second,
 	}
-	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(port))
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	var d net.Dialer
 	rawConn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -130,7 +142,7 @@ func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 			if strings.TrimSpace(cfg.RemoteAddr) == "" {
 				forgetSSHRemoteDefault(cfg)
 			}
-			return nil, fmt.Errorf("ssh streamlocal %s: %w", remote, err)
+			return nil, fmt.Errorf("%w: remote socket %s could not be opened: %v", ErrSSHRemote, remote, err)
 		}
 		go ssh.DiscardRequests(reqs)
 		stream = &sshChannelConn{Channel: ch, client: client}
@@ -141,7 +153,7 @@ func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 			if strings.TrimSpace(cfg.RemoteAddr) == "" {
 				forgetSSHRemoteDefault(cfg)
 			}
-			return nil, fmt.Errorf("ssh dial %s: %w", remote, err)
+			return nil, fmt.Errorf("%w: remote service %s could not be reached: %v", ErrSSHRemote, remote, err)
 		}
 		stream = &sshNetConn{Conn: ch, client: client}
 	}
@@ -329,17 +341,25 @@ func appendKnownHost(path, address string, key ssh.PublicKey) error {
 // classifySSHError turns the handshake errors a person can fix into the two
 // sentinels the app classifies, keeping the original text for logs.
 func classifySSHError(err error) error {
+	if errors.Is(err, ErrSSHHostKey) || errors.Is(err, ErrSSHAuth) || errors.Is(err, ErrSSHRemote) {
+		return err
+	}
 	var keyErr *knownhosts.KeyError
+	var revoked *knownhosts.RevokedError
 	switch {
 	case errors.As(err, &keyErr):
 		if len(keyErr.Want) == 0 {
-			return fmt.Errorf("%w: host key is not in ~/.ssh/known_hosts", ErrSSHHostKey)
+			return fmt.Errorf("%w: host key is not in known_hosts", ErrSSHHostKey)
 		}
-		return fmt.Errorf("%w: host key does not match ~/.ssh/known_hosts", ErrSSHHostKey)
-	case strings.Contains(err.Error(), "unable to authenticate"), strings.Contains(err.Error(), "no supported methods"):
+		return fmt.Errorf("%w: host key does not match known_hosts", ErrSSHHostKey)
+	case errors.As(err, &revoked):
+		return fmt.Errorf("%w: host key is revoked", ErrSSHHostKey)
+	case strings.Contains(err.Error(), "unable to authenticate"), strings.Contains(err.Error(), "no supported methods"), strings.Contains(err.Error(), "permission denied"):
 		return fmt.Errorf("%w: the server refused the offered credentials", ErrSSHAuth)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return err
 	}
-	return err
+	return fmt.Errorf("%w: %v", ErrSSHHandshake, err)
 }
 
 // sshAuthMethods builds the methods of the configured authentication. An empty

@@ -1,8 +1,11 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
@@ -143,19 +146,27 @@ func TestSSHSocketPathIsBehindAClosedFold(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: kind.Bounds.X + kind.Bounds.W/2, Y: kind.Bounds.Y + kind.Bounds.H/2})
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleTextField, S("remote.sshSocket")); ok {
+	if n, ok := tt.AccessByRole(ui.RoleTextField, S("remote.sshSocket")); ok && n.Bounds.W > 0 {
 		t.Fatal("the custom socket field is on screen before opening the fold")
 	}
-	toggle, ok := tt.AccessByRole(ui.RoleButton, S("remote.sshSocketCustom"))
-	if !ok {
-		t.Fatalf("no custom socket fold: %v", tt.Texts())
+	var toggle ui.AccessInfo
+	for i := 0; i < 20; i++ {
+		n, ok := tt.AccessByRole(ui.RoleButton, S("remote.sshSocketCustom"))
+		if ok && n.Bounds.W > 0 && n.Bounds.H > 0 {
+			toggle = n
+			break
+		}
+		tt.Scroll(ui.Point{X: 900, Y: 500}, 0, 300)
+	}
+	if toggle.Bounds.W == 0 {
+		t.Fatalf("no visible custom socket fold: %v", tt.Texts())
 	}
 	if toggle.Expanded {
 		t.Fatal("the custom socket fold starts expanded")
 	}
 	tt.ClickAt(ui.Point{X: toggle.Bounds.X + toggle.Bounds.W/2, Y: toggle.Bounds.Y + toggle.Bounds.H/2})
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleTextField, S("remote.sshSocket")); !ok {
+	if n, ok := tt.AccessByRole(ui.RoleTextField, S("remote.sshSocket")); !ok || n.Bounds.W == 0 {
 		t.Fatalf("opening the fold did not reveal the socket field: %v", tt.Texts())
 	}
 	// A source that already carries a custom path opens the fold with it, so
@@ -166,7 +177,15 @@ func TestSSHSocketPathIsBehindAClosedFold(t *testing.T) {
 	a2.editSource(saved)
 	tt2 := ui.NewTester(a2.View, 1240, 820)
 	tt2.Frame()
-	if _, ok := tt2.AccessByRole(ui.RoleTextField, S("remote.sshSocket")); !ok {
+	found := false
+	for i := 0; i < 20; i++ {
+		if n, ok := tt2.AccessByRole(ui.RoleTextField, S("remote.sshSocket")); ok && n.Bounds.W > 0 {
+			found = true
+			break
+		}
+		tt2.Scroll(ui.Point{X: 900, Y: 500}, 0, 300)
+	}
+	if !found {
 		t.Fatalf("a saved custom socket path was hidden: %v", tt2.Texts())
 	}
 }
@@ -193,5 +212,182 @@ func TestSSHTunnelTargets(t *testing.T) {
 	addr, kind, termAddr, termKind = sshTunnelTargets(hermes)
 	if addr != "127.0.0.1:9119" || kind != "" || termAddr != "" || termKind != "" {
 		t.Fatalf("hermes defaults = %q/%q %q/%q", addr, kind, termAddr, termKind)
+	}
+}
+
+// Common ways of writing an SSH target are accepted in the host field:
+// user@host, host:port, a full ssh:// URL and a bracketed IPv6 address.
+func TestSSHFormNormalizesPastedTargets(t *testing.T) {
+	cases := []struct {
+		host, user, port string
+		wantHost         string
+		wantUser         string
+		wantPort         string
+	}{
+		{"ubuntu@dev.example.com", "", "", "dev.example.com", "ubuntu", ""},
+		{"dev.example.com:2222", "", "", "dev.example.com", "", "2222"},
+		{"ssh://ubuntu@dev.example.com:2222/", "", "", "dev.example.com", "ubuntu", "2222"},
+		{"[::1]:2200", "", "", "::1", "", "2200"},
+		{"[2001:db8::1]", "", "", "2001:db8::1", "", ""},
+		// Values already in the fields win over the pasted target.
+		{"ubuntu@dev.example.com:2222", "root", "2200", "dev.example.com", "root", "2200"},
+	}
+	for _, tc := range cases {
+		host, user, port := normalizeSSHTarget(tc.host, tc.user, tc.port)
+		if host != tc.wantHost || user != tc.wantUser || port != tc.wantPort {
+			t.Errorf("normalize(%q, %q, %q) = %q/%q/%q, want %q/%q/%q",
+				tc.host, tc.user, tc.port, host, user, port, tc.wantHost, tc.wantUser, tc.wantPort)
+		}
+	}
+	a := settingsSourcesApp(t, settingsRemote)
+	a.form.editing = &core.Source{Kind: core.KindHerdrTUI, Remote: true}
+	a.form.transport.Set(1)
+	a.form.sshHost.Set("ssh://ubuntu@dev.example.com:2222")
+	a.form.sshUser.Set("")
+	a.form.sshPort.Set("")
+	src := a.formSource()
+	if src.SSHHost != "dev.example.com" || src.SSHUser != "ubuntu" || src.SSHPort != 2222 {
+		t.Fatalf("formSource = %q/%q/%d, want dev.example.com/ubuntu/2222", src.SSHHost, src.SSHUser, src.SSHPort)
+	}
+	a.normalizeSSHFormSignals()
+	if a.form.sshHost.Get() != "dev.example.com" || a.form.sshUser.Get() != "ubuntu" || a.form.sshPort.Get() != "2222" {
+		t.Fatalf("visible form after normalize = %q/%q/%q", a.form.sshHost.Get(), a.form.sshUser.Get(), a.form.sshPort.Get())
+	}
+}
+
+// Validation names the field that is wrong instead of reusing the HTTP URL
+// error, and a bad port is not silently turned into 22.
+func TestSSHValidationNamesFieldProblems(t *testing.T) {
+	base := core.Source{Kind: core.KindHerdrTUI, Transport: "ssh", SSHHost: "dev.example.com"}
+	check := func(name string, src core.Source, key string) {
+		t.Helper()
+		err := validateRemoteSource(src)
+		if err == nil {
+			t.Fatalf("%s was accepted", name)
+		}
+		if err.Error() != S(key) {
+			t.Fatalf("%s error = %q, want %q", name, err.Error(), S(key))
+		}
+	}
+	missingHost := base
+	missingHost.SSHHost = ""
+	check("missing host", missingHost, "remote.sshHostMissing")
+	badHost := base
+	badHost.SSHHost = "bad host"
+	check("bad host", badHost, "remote.sshHostInvalid")
+	badPort := base
+	badPort.SSHPort = -1
+	check("bad port", badPort, "remote.sshPortInvalid")
+	a := settingsSourcesApp(t, settingsRemote)
+	a.form.editing = &core.Source{Kind: core.KindHerdrTUI, Remote: true}
+	a.form.transport.Set(1)
+	a.form.sshHost.Set("dev.example.com")
+	a.form.sshPort.Set("nope")
+	if src := a.formSource(); src.SSHPort >= 0 {
+		t.Fatalf("a non-numeric port became %d instead of an invalid value", src.SSHPort)
+	}
+	if err := validateRemoteSource(a.formSource()); err == nil || err.Error() != S("remote.sshPortInvalid") {
+		t.Fatalf("non-numeric port error = %v", err)
+	}
+}
+
+// A new remote source can be tested before it is saved, and the key file field
+// has a native picker beside the path input.
+func TestSSHKeyFilePickerAndTestBeforeSaving(t *testing.T) {
+	old := openSSHKeyPicker
+	openSSHKeyPicker = func(_ *mygo.Window, _, _ string) (string, error) { return "", nil }
+	t.Cleanup(func() { openSSHKeyPicker = old })
+	t.Setenv("HOME", t.TempDir())
+	keyPath := filepath.Join(t.TempDir(), "id_ed25519")
+	if err := os.WriteFile(keyPath, []byte("not a real key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	openSSHKeyPicker = func(_ *mygo.Window, _, start string) (string, error) {
+		if start == "" {
+			t.Errorf("picker opened without a start directory")
+		}
+		return keyPath, nil
+	}
+	a := settingsSourcesApp(t, settingsRemote)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("remote.add")); err != nil {
+		t.Fatalf("add remote source: %v", err)
+	}
+	tt.Frame()
+	kind, ok := tt.AccessByRole(ui.RoleRadio, "herdr")
+	if !ok {
+		t.Fatalf("no herdr kind: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: kind.Bounds.X + kind.Bounds.W/2, Y: kind.Bounds.Y + kind.Bounds.H/2})
+	tt.Frame()
+	// Test connection is available for an unsaved source too.
+	testBtn, ok := tt.AccessByRole(ui.RoleButton, S("settings.test"))
+	if !ok || testBtn.Bounds.W == 0 {
+		for i := 0; i < 10 && (!ok || testBtn.Bounds.W == 0); i++ {
+			tt.Scroll(ui.Point{X: 900, Y: 500}, 0, 300)
+			testBtn, ok = tt.AccessByRole(ui.RoleButton, S("settings.test"))
+		}
+	}
+	if !ok {
+		t.Fatalf("no test connection button: %v", tt.Texts())
+	}
+	if testBtn.Disabled {
+		t.Fatal("a new unsaved source cannot be tested before saving")
+	}
+	// Switch to private-key auth and use the browse button.
+	var keyOption ui.AccessInfo
+	for i := 0; i < 20; i++ {
+		n, ok := tt.AccessByRole(ui.RoleRadio, S("remote.sshAuthKey"))
+		if ok && n.Bounds.W > 0 && n.Bounds.H > 0 {
+			keyOption = n
+			break
+		}
+		tt.Scroll(ui.Point{X: 900, Y: 500}, 0, 300)
+	}
+	if keyOption.Bounds.W == 0 {
+		t.Fatalf("no private key auth option: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: keyOption.Bounds.X + keyOption.Bounds.W/2, Y: keyOption.Bounds.Y + keyOption.Bounds.H/2})
+	tt.Frame()
+	var browse ui.AccessInfo
+	for i := 0; i < 20; i++ {
+		n, ok := tt.AccessByRole(ui.RoleButton, S("remote.sshKeyBrowse"))
+		if ok && n.Bounds.W > 0 && n.Bounds.H > 0 {
+			browse = n
+			break
+		}
+		tt.Scroll(ui.Point{X: 900, Y: 500}, 0, 300)
+	}
+	if browse.Bounds.W == 0 {
+		t.Fatalf("no key file browse button: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: browse.Bounds.X + browse.Bounds.W/2, Y: browse.Bounds.Y + browse.Bounds.H/2})
+	waitForApp(t, a, func() bool { return a.form.sshKeyPath.Get() == keyPath })
+	// Form-level validation names a missing key file before dialing.
+	a.form.sshHost.Set("dev.example.com")
+	a.form.sshAuth.Set(1)
+	missing := filepath.Join(t.TempDir(), "missing")
+	a.form.sshKeyPath.Set(missing)
+	if err := a.validateRemoteForm(a.formSource()); err == nil || err.Error() != S("remote.sshKeyNotFound") {
+		t.Fatalf("missing key file validation = %v", err)
+	}
+	a.form.sshKeyPath.Set(keyPath)
+	if err := a.validateRemoteForm(a.formSource()); err != nil {
+		t.Fatalf("existing key file was rejected: %v", err)
+	}
+	// Cancel leaves the typed path alone.
+	opened := make(chan struct{})
+	openSSHKeyPicker = func(_ *mygo.Window, _, _ string) (string, error) {
+		close(opened)
+		return "", nil
+	}
+	a.form.sshKeyPath.Set("typed-before-cancel")
+	a.pickSSHKeyPath()
+	<-opened
+	waitForApp(t, a, func() bool { return a.drainQueueEmpty() })
+	tt.Frame()
+	if a.form.sshKeyPath.Get() != "typed-before-cancel" {
+		t.Fatalf("cancelling the picker changed the path to %q", a.form.sshKeyPath.Get())
 	}
 }

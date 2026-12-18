@@ -14,6 +14,7 @@ import (
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/hermes"
 	"github.com/vst93/roost/internal/i18n"
+	"github.com/vst93/roost/internal/relay"
 )
 
 func TestSourceFailureStructuredAndPrivate(t *testing.T) {
@@ -36,6 +37,10 @@ func TestSourceFailureStructuredAndPrivate(t *testing.T) {
 		{"deadline", &adapter.Unavailable{Addr: marker, Err: context.DeadlineExceeded}, "source.timeout"},
 		{"path", &os.PathError{Op: "stat", Path: marker, Err: os.ErrNotExist}, "source.missing"},
 		{"capability", &adapter.Unsupported{What: marker}, "source.unsupported"},
+		{"ssh_auth", fmt.Errorf("dial: %w: %s", relay.ErrSSHAuth, marker), "source.sshAuth"},
+		{"ssh_host_key", fmt.Errorf("handshake: %w: %s", relay.ErrSSHHostKey, marker), "source.sshHostKey"},
+		{"ssh_remote", fmt.Errorf("channel: %w: %s", relay.ErrSSHRemote, marker), "source.sshRemote"},
+		{"ssh_handshake", fmt.Errorf("handshake: %w: %s", relay.ErrSSHHandshake, marker), "source.sshHandshake"},
 		{"nil", nil, "source.unknown"},
 	}
 	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {

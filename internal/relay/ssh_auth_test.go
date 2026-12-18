@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 // sshFixture is a minimal SSH server over a real Unix socket: it accepts one
@@ -479,6 +481,20 @@ func TestSSHResolvesTheRemoteDefaultSocket(t *testing.T) {
 		if errors.Is(err, ErrSSHAuth) || errors.Is(err, ErrSSHHostKey) {
 			t.Fatalf("herdr-client failed before opening the channel: %v", err)
 		}
+		if !errors.Is(err, ErrSSHRemote) {
+			t.Fatalf("a missing remote socket error = %v, want ErrSSHRemote", err)
+		}
+	})
+	// An explicit path that does not exist on the host is an unreachable
+	// remote target, not an unknown error.
+	t.Run("missing explicit socket", func(t *testing.T) {
+		cfg := f.config("password")
+		cfg.Password = "s3cret"
+		cfg.RemoteAddr = filepath.Join(t.TempDir(), "missing.sock")
+		cfg.RemoteKind = ""
+		if err := f.roundTrip(t, cfg); !errors.Is(err, ErrSSHRemote) {
+			t.Fatalf("missing explicit socket error = %v, want ErrSSHRemote", err)
+		}
 	})
 	// An unknown target names what is wrong rather than guessing a path.
 	t.Run("unknown target", func(t *testing.T) {
@@ -502,5 +518,34 @@ func TestSSHExplicitSocketWinsOverDefault(t *testing.T) {
 	cfg.RemoteKind = "herdr"
 	if err := f.roundTrip(t, cfg); err != nil {
 		t.Fatalf("explicit socket failed: %v", err)
+	}
+}
+
+// Handshake failures that are not authentication or host-key problems carry
+// their own sentinel, so a wrong port or a non-SSH server is not shown as an
+// unknown error.
+func TestSSHClassifiesHandshakeErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want error
+	}{
+		{"eof", fmt.Errorf("ssh: handshake failed: %w", io.EOF), ErrSSHHandshake},
+		{"not ssh", errors.New("ssh: first packet should be SSH-identification"), ErrSSHHandshake},
+		{"auth text", errors.New("ssh: unable to authenticate, attempted methods [none publickey]"), ErrSSHAuth},
+		{"revoked", &knownhosts.RevokedError{}, ErrSSHHostKey},
+		{"host key preserved", fmt.Errorf("handshake: %w", ErrSSHHostKey), ErrSSHHostKey},
+		{"remote preserved", fmt.Errorf("channel: %w", ErrSSHRemote), ErrSSHRemote},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := classifySSHError(tc.err); !errors.Is(got, tc.want) {
+				t.Fatalf("classifySSHError(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+	cfg := SSHConfig{}
+	if _, err := DialSSHStdio(context.Background(), cfg); !errors.Is(err, ErrSSHHandshake) {
+		t.Fatalf("incomplete config error = %v, want ErrSSHHandshake", err)
 	}
 }

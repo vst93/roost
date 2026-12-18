@@ -1,6 +1,9 @@
 package app
 
 import (
+	"net"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/vst93/roost/internal/adapter/herdrtui"
@@ -89,4 +92,94 @@ func sshAuthMethod(index int) string {
 		return sshAuthMethods[index]
 	}
 	return "agent"
+}
+
+// normalizeSSHTarget accepts the common ways an SSH target is written or
+// pasted into the host field: "user@host", "host:port",
+// "ssh://user@host:port" and a bracketed IPv6 address. Empty user and port
+// fields are filled from the target; values already in those fields win.
+func normalizeSSHTarget(hostInput, userInput, portInput string) (host, user, port string) {
+	host = strings.TrimSpace(hostInput)
+	user = strings.TrimSpace(userInput)
+	port = strings.TrimSpace(portInput)
+	if host == "" {
+		return host, user, port
+	}
+	if len(host) > len("ssh://") && strings.EqualFold(host[:len("ssh://")], "ssh://") {
+		host = strings.TrimSpace(host[len("ssh://"):])
+		host = strings.TrimRight(host, "/")
+	}
+	if i := strings.LastIndex(host, "@"); i >= 0 {
+		if user == "" {
+			user = strings.TrimSpace(host[:i])
+		}
+		host = strings.TrimSpace(host[i+1:])
+	}
+	if host == "" {
+		return host, user, port
+	}
+	if strings.HasPrefix(host, "[") {
+		if h, p, err := net.SplitHostPort(host); err == nil {
+			host = h
+			if port == "" && p != "" {
+				port = p
+			}
+		} else if strings.HasSuffix(host, "]") {
+			host = strings.TrimSpace(host[1 : len(host)-1])
+		}
+	} else if strings.Count(host, ":") == 1 {
+		if h, p, err := net.SplitHostPort(host); err == nil {
+			host = h
+			if port == "" && p != "" {
+				port = p
+			}
+		}
+	}
+	return host, user, port
+}
+
+// validSSHHost rejects values that are not a single host name or IP address
+// after normalizeSSHTarget has removed a scheme, user and port.
+func validSSHHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	return !strings.ContainsAny(host, " \t\r\n/\\@[]")
+}
+
+func validSSHUser(user string) bool {
+	return user == "" || !strings.ContainsAny(user, " \t\r\n@/:")
+}
+
+// normalizeSSHFormSignals rewrites the visible SSH fields before a test or
+// save, so pasting "ubuntu@dev.example.com:2222" fills the user and port
+// fields the person sees rather than only changing what is dialed.
+func (a *App) normalizeSSHFormSignals() {
+	if a.form.transport.Peek() != 1 {
+		return
+	}
+	host, user, port := normalizeSSHTarget(a.form.sshHost.Peek(), a.form.sshUser.Peek(), a.form.sshPort.Peek())
+	if host != a.form.sshHost.Peek() {
+		a.form.sshHost.Set(host)
+	}
+	if user != a.form.sshUser.Peek() {
+		a.form.sshUser.Set(user)
+	}
+	if port != a.form.sshPort.Peek() {
+		a.form.sshPort.Set(port)
+	}
+}
+
+// expandSSHKeyPath resolves the ~ form stored key paths use to an absolute
+// path for the picker and the preflight check.
+func expandSSHKeyPath(path string) (string, error) {
+	p := strings.TrimSpace(path)
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, p[1:]), nil
+	}
+	return p, nil
 }

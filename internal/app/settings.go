@@ -19,6 +19,7 @@ import (
 	"github.com/vst93/roost/internal/view"
 	"net"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -754,9 +755,12 @@ func (a *App) sourceFields() {
 // because the host resolves the tool's own default socket; a person only opens
 // it when the far side keeps herdr somewhere else.
 func (a *App) sshFields(field func(label string, v *ui.Signal[string], placeholder, hint string), compact bool) {
-	field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
-	field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
-	field(S("remote.sshPort"), a.form.sshPort, "22", "")
+	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+		ui.Text(S("remote.sshIntro")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+	})
+	field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", S("remote.sshHostHint"))
+	field(S("remote.sshUser"), a.form.sshUser, S("remote.sshUserPlaceholder"), S("remote.sshUserHint"))
+	field(S("remote.sshPort"), a.form.sshPort, "22", S("remote.sshPortHint"))
 	socket := "/run/user/1000/herdr.sock"
 	if kindOf(a.form.kind.Peek()) == core.KindHermes {
 		socket = "127.0.0.1:9119"
@@ -825,13 +829,19 @@ func (a *App) sshAuthFields(compact bool) {
 		case "key":
 			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 				ui.Text(S("remote.sshKeyPath")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-				in := a.textInput(a.form.sshKeyPath)
-				in.Placeholder("~/.ssh/id_ed25519")
-				in.Label(S("remote.sshKeyPath"))
-				in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
-				if compact {
-					in.Element = in.Element.Style(style.MinHeight(TouchTarget))
-				}
+				ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
+					in := a.textInput(a.form.sshKeyPath)
+					in.Placeholder("~/.ssh/id_ed25519")
+					in.Label(S("remote.sshKeyPath"))
+					in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+					if compact {
+						in.Element = in.Element.Style(style.MinHeight(TouchTarget))
+					}
+					a.settingsButton(S("remote.sshKeyBrowse")).Style(style.NoShrink(true), style.MinHeight(TouchTarget)).OnClick(func() {
+						a.pickSSHKeyPath()
+					})
+				})
+				ui.Text(S("remote.sshKeyPathHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			})
 			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 				ui.Text(S("remote.sshKeyPass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
@@ -885,9 +895,8 @@ func (a *App) sourceActions(src *core.Source) {
 	ui.Dynamic(func() {
 		a.rev.Get()
 		testing := a.form.testing
-		enabled := a.settings.Get().Enabled(src.ID)
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill)).Disabled(testing || !enabled).OnClick(func() {
+			a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill)).Disabled(testing).OnClick(func() {
 				a.testSource()
 			})
 			if testing {
@@ -967,14 +976,21 @@ func (a *App) confirmDialog() {
 // formSource is the source described by the current form, before saving or
 // probing it.
 func (a *App) formSource() core.Source {
+	sshHost, sshUser, sshPort := normalizeSSHTarget(a.form.sshHost.Get(), a.form.sshUser.Get(), a.form.sshPort.Get())
 	src := core.Source{
 		Kind: kindOf(a.form.kind.Get()), Name: strings.TrimSpace(a.form.name.Get()), Addr: strings.TrimSpace(a.form.addr.Get()),
-		SSHHost: strings.TrimSpace(a.form.sshHost.Get()), SSHUser: strings.TrimSpace(a.form.sshUser.Get()),
+		SSHHost: sshHost, SSHUser: sshUser,
 		SSHRemoteAddr: strings.TrimSpace(a.form.sshRemoteAddr.Get()), RelayTarget: strings.TrimSpace(a.form.relayTarget.Get()),
 		SSHAuth: sshAuthMethod(a.form.sshAuth.Get()), SSHKeyPath: strings.TrimSpace(a.form.sshKeyPath.Get()),
 	}
-	if p, err := strconv.Atoi(strings.TrimSpace(a.form.sshPort.Get())); err == nil && p > 0 {
-		src.SSHPort = p
+	if sshPort != "" {
+		if p, err := strconv.Atoi(sshPort); err == nil && p > 0 && p <= 65535 {
+			src.SSHPort = p
+		} else {
+			// Keep an invalid entry negative so validateRemoteSource can name
+			// it instead of silently dialing port 22.
+			src.SSHPort = -1
+		}
 	}
 	switch a.form.transport.Get() {
 	case 1:
@@ -992,17 +1008,16 @@ func (a *App) testSource() {
 	if a.form.editing == nil || a.form.testing {
 		return
 	}
-	if !a.settings.Get().Enabled(a.form.editing.ID) {
-		return
-	}
+	a.normalizeSSHFormSignals()
 	a.form.testSeq++
 	seq := a.form.testSeq
 	a.form.testing = true
 	a.form.testMsg = ""
 	editing := a.form.editing
+	startForm := a.formSnapshot()
 	src := a.formSource()
 	if a.settingsSection == settingsRemote {
-		if err := validateRemoteSource(src); err != nil {
+		if err := a.validateRemoteForm(src); err != nil {
 			a.form.testing = false
 			a.form.testMsg = err.Error()
 			a.form.testErr = true
@@ -1031,7 +1046,7 @@ func (a *App) testSource() {
 			}
 			a.form.testing = false
 			a.form.testCancel = nil
-			if a.form.addr.Get() != src.Addr || a.form.name.Get() != src.Name || kindOf(a.form.kind.Get()) != src.Kind || a.form.token.Get() != token || a.form.user.Get() != user || a.form.pass.Get() != pass || a.form.transport.Peek() != transportIndex(src.Transport) || a.formSSHSecrets() != sshSecrets {
+			if a.formSnapshot() != startForm || a.formSSHSecrets() != sshSecrets {
 				a.form.testMsg, a.form.testErr = S("source.testChanged"), true
 				return
 			}
@@ -1043,6 +1058,32 @@ func (a *App) testSource() {
 			a.form.testMsg = fmt.Sprintf("%s · %s (%d)", S("source.testPassed"), view.CapSummary(caps), len(sessions))
 		})
 	}()
+}
+
+// validateRemoteForm is the form-level check for a remote source: the source
+// itself (host, port, auth method, key path) plus credentials that are only in
+// the form and not yet in the keychain.
+func (a *App) validateRemoteForm(src core.Source) error {
+	if err := validateRemoteSource(src); err != nil {
+		return err
+	}
+	if src.Transport == "ssh" && src.SSHAuth == "password" && src.ID == "" && a.form.sshPassword.Peek() == "" {
+		return fmt.Errorf("%s", S("remote.sshPasswordMissing"))
+	}
+	if src.Transport == "ssh" && src.SSHAuth == "key" {
+		path, err := expandSSHKeyPath(src.SSHKeyPath)
+		if err != nil {
+			return fmt.Errorf("%s", S("remote.sshKeyNotFound"))
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return fmt.Errorf("%s", S("remote.sshKeyNotFound"))
+		}
+		if info.IsDir() {
+			return fmt.Errorf("%s", S("remote.sshKeyNotFile"))
+		}
+	}
+	return nil
 }
 
 // formSSHSecrets are the SSH credentials as they stand in the form: a probe
@@ -1125,6 +1166,7 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 }
 func (a *App) saveSource() {
 	a.cancelFormTest()
+	a.normalizeSSHFormSignals()
 	s := a.settings.Get()
 	src := a.formSource()
 	if src.Kind == core.KindACP && !filepath.IsAbs(src.Addr) {
@@ -1133,7 +1175,7 @@ func (a *App) saveSource() {
 		return
 	}
 	if a.settingsSection == settingsRemote {
-		if err := validateRemoteSource(src); err != nil {
+		if err := a.validateRemoteForm(src); err != nil {
 			a.form.err = err
 			a.refresh()
 			return

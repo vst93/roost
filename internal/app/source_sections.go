@@ -271,7 +271,16 @@ func validateRemoteSource(src core.Source) error {
 	switch src.Transport {
 	case "ssh":
 		if strings.TrimSpace(src.SSHHost) == "" {
-			return fmt.Errorf("%s", S("remote.invalidAddress"))
+			return fmt.Errorf("%s", S("remote.sshHostMissing"))
+		}
+		if !validSSHHost(src.SSHHost) {
+			return fmt.Errorf("%s", S("remote.sshHostInvalid"))
+		}
+		if !validSSHUser(src.SSHUser) {
+			return fmt.Errorf("%s", S("remote.sshUserInvalid"))
+		}
+		if src.SSHPort < 0 || src.SSHPort > 65535 {
+			return fmt.Errorf("%s", S("remote.sshPortInvalid"))
 		}
 		// The remote socket path is optional: the host resolves the tool's
 		// own default socket unless the person names another.
