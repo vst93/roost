@@ -665,19 +665,26 @@ func attachmentTooltip(att core.Attachment) string {
 	return strings.Join(parts, " · ")
 }
 
-func (a *App) attachmentPreviewView() {
-	// overlays() already runs inside the window's revision-driven Dynamic;
-	// wrapping the preview in another tracked Dynamic rebuilt the overlay on
-	// every signal the image layout touched, restarting its entrance pose
-	// each frame and making the whole dialog jitter.
-	if a.attachmentPreview == nil {
-		return
-	}
-	// The overlays layer is a tracked Dynamic on the window revision. Building
-	// the preview under Untrack keeps the entrance animation and image
-	// signals from becoming dependencies of that layer, which restarted the
-	// animation on every tick and made the dialog jitter.
-	ui.Untrack(func() struct{} { a.attachmentPreviewBody(); return struct{}{} })
+// previewLayer draws the image/file preview on its own keyed layer, outside
+// the revision-driven overlays layer. Source list refreshes bump the window
+// revision every few seconds; rebuilding the preview with them restarted its
+// entrance animation and made the dialog jitter. Its key changes only when the
+// shown attachment (or whether one is open) changes, so the frame stays still
+// while the background reloads.
+func (a *App) previewLayer() {
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		if a.attachmentPreview == nil {
+			return ""
+		}
+		att := *a.attachmentPreview
+		return fmt.Sprintf("%s|%s|%s|%d", att.Key(), att.Path, att.Name, att.Size)
+	}, func(sig string) {
+		if sig == "" {
+			return
+		}
+		a.attachmentPreviewBody()
+	})
 }
 
 func (a *App) attachmentPreviewBody() {

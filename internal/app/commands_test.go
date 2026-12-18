@@ -932,3 +932,28 @@ func TestModelEditorSearchAndProviderScope(t *testing.T) {
 		t.Fatalf("all-provider scope did not show every model: %v", tt.Texts())
 	}
 }
+
+func TestContextPercentKeepsOneDecimalAndDetailsShowBar(t *testing.T) {
+	if got := contextPercentText(0.4213); got != "42.1%" {
+		t.Errorf("percent = %q, want 42.1%%", got)
+	}
+	if got := contextPercentText(0.42); got != "42.0%" {
+		t.Errorf("percent = %q, want 42.0%%", got)
+	}
+	f := &mediaFixture{
+		session: core.Session{
+			ID: "one", Source: "media", Title: "Context", Status: core.StatusIdle,
+			Model: "model-a", ContextUsage: &core.ContextUsage{Used: 84000, Size: 200000}, Writable: true,
+		},
+		models: []core.ModelOption{{ID: "model-a", Name: "Model A", Current: true}},
+	}
+	a, _, tt := mediaApp(t, f)
+	a.openRoutePicker()
+	tt.Frame()
+	if !tt.HasText("42.0%") {
+		t.Fatalf("details page lacks the one-decimal context percent: %v", tt.Texts())
+	}
+	if !tt.HasText(fmt.Sprintf(S("composer.contextTokens"), "84K", "200K")) {
+		t.Fatalf("details page lacks the token count: %v", tt.Texts())
+	}
+}

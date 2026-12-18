@@ -8,7 +8,6 @@ import (
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
-	"math"
 	"runtime"
 	"strings"
 	"time"
@@ -815,7 +814,7 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 	percent := ""
 	if known {
 		fraction = float64(k.used) / float64(k.size)
-		percent = fmt.Sprintf("%g%%", math.Round(fraction*100))
+		percent = contextPercentText(fraction)
 	}
 	w, _ := windowSize(c)
 	model, provider := k.model, k.provider

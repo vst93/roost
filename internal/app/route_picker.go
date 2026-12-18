@@ -211,10 +211,10 @@ func (a *App) routePickerDetails(k composerContextKey, open *ui.Signal[bool], ke
 		}
 		a.infoRow(S("composer.efforts"), depthValue, effortDescription(key.depthLevel), depthClick)
 		if key.known {
-			pct := fmt.Sprintf("%g%%", float64(key.used)/float64(key.size)*100)
-			a.infoRow(S("composer.context"), pct, fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(key.used)), view.Tokens(int(key.size))), nil)
+			fraction := float64(key.used) / float64(key.size)
+			a.contextInfoRow(contextPercentText(fraction), fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(key.used)), view.Tokens(int(key.size))), fraction, true)
 		} else {
-			a.infoRow(S("composer.context"), S("composer.contextUnavailable"), "", nil)
+			a.contextInfoRow(S("composer.contextUnavailable"), "", 0, false)
 		}
 		if key.hasTokens {
 			a.infoRow(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(key.tokensIn), view.Tokens(key.tokensOut)), "", nil)
@@ -225,6 +225,25 @@ func (a *App) routePickerDetails(k composerContextKey, open *ui.Signal[bool], ke
 		if key.branch != "" {
 			a.infoRow(S("composer.branch"), key.branch, "", nil)
 		}
+	})
+}
+
+// contextInfoRow is the context row on the details page: the percentage with
+// one decimal above its occupancy bar and the token count.
+func (a *App) contextInfoRow(value, sub string, fraction float64, known bool) {
+	ui.Row().Style(style.Width(style.Fill), style.MinHeight(52), style.Padding(Space4, Space4), style.Gap(Space12), style.Align(style.Center)).Children(func() {
+		ui.Text(S("composer.context")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Width(92), style.NoShrink(true))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+				ui.Text(value).Style(style.FontSize(FontBodySm), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.NoShrink(true))
+				if sub != "" {
+					ui.Text(sub).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+				}
+			})
+			if known {
+				a.contextProgressBar(fraction, true)
+			}
+		})
 	})
 }
 

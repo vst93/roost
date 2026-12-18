@@ -139,6 +139,7 @@ func (a *App) View() {
 				a.settingsView()
 			})
 			a.overlays()
+			a.previewLayer()
 			return
 		}
 		if wide() {
@@ -147,6 +148,7 @@ func (a *App) View() {
 			a.narrowView()
 		}
 		a.overlays()
+		a.previewLayer()
 	})
 }
 
@@ -168,7 +170,6 @@ func (a *App) overlays() {
 		a.queuesView()
 		a.shortcutHelpView()
 		a.confirmOverlay()
-		a.attachmentPreviewView()
 	})
 }
 

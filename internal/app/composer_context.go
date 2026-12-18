@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"math"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -102,9 +101,8 @@ func (a *App) contextDetails(size float32, s core.Session, model, provider strin
 	percent := ""
 	if known {
 		fraction = float64(u.Used) / float64(u.Size)
-		pct := math.Round(fraction * 100)
-		label = fmt.Sprintf(S("composer.contextPercent"), pct)
-		percent = fmt.Sprintf("%g%%", pct)
+		label = fmt.Sprintf(S("composer.contextPercent"), fraction*100)
+		percent = contextPercentText(fraction)
 		window = fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(u.Used)), view.Tokens(int(u.Size)))
 	}
 	trigger := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Description(window).Tooltip(label + "\n" + window)
@@ -145,6 +143,9 @@ func (a *App) contextDetails(size float32, s core.Session, model, provider strin
 			contextTitle = label
 		}
 		field(contextTitle, window)
+		if known {
+			a.contextProgressBar(fraction, true)
+		}
 		if tokens != nil {
 			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(tokens.In), view.Tokens(tokens.Out)))
 		}
@@ -158,6 +159,35 @@ func (a *App) contextDetails(size float32, s core.Session, model, provider strin
 			trigger.Focus()
 		}
 	})
+}
+
+// contextPercentText formats a context fraction with one decimal place, the
+// same figure in the footer, details list and popover.
+func contextPercentText(fraction float64) string {
+	return fmt.Sprintf("%.1f%%", fraction*100)
+}
+
+// contextProgressBar draws the context occupancy as a horizontal bar tinted by
+// the same severity colour as the ring.
+func (a *App) contextProgressBar(fraction float64, known bool) ui.Element {
+	pct := float32(0)
+	ink := a.pal.Text3.Alpha(.4)
+	if known && fraction > 0 {
+		pct = float32(min(fraction, 1))
+		ink = a.pal.contextInk(fraction)
+	}
+	box := ui.Box().Style(style.Width(style.Fill), style.Height(6), style.Radius(RadiusPill))
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		track := a.pal.Text3.Alpha(.18)
+		if known {
+			track = a.pal.fieldFill()
+		}
+		p.Fill(r, track, r.H/2)
+		if pct > 0 {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * pct, H: r.H}, ink, r.H/2)
+		}
+	})
+	return box
 }
 
 // effortLabel is a reasoning level as the composer's metadata line says it:

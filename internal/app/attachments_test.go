@@ -572,4 +572,14 @@ func TestAttachmentPreviewFrameIsStable(t *testing.T) {
 	if stable < 14 {
 		t.Fatalf("preview frame never stayed still (last run of identical frames: %d)", stable)
 	}
+	// A source list refresh bumps the window revision in the background; it
+	// must not rebuild the preview or restart its entrance animation.
+	before := cloneImage(tt.Image())
+	a.refresh()
+	tt.Frame()
+	tt.Frame()
+	after := cloneImage(tt.Image())
+	if ratio := changedRatio(before, after, 1); ratio > 0.001 {
+		t.Errorf("background refresh moved the preview: %.3f of pixels differ", ratio)
+	}
 }
