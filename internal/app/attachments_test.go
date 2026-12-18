@@ -329,6 +329,11 @@ func TestModelPickerSwitchesTheSessionModel(t *testing.T) {
 		t.Fatalf("route control missing: %v", tt.Texts())
 	}
 	tt.ClickAt(ui.Point{X: route.Bounds.X + route.Bounds.W/2, Y: route.Bounds.Y + route.Bounds.H/2})
+	tt.Frame()
+	// The card opens on the summary; the model tile expands the editor.
+	if err := tt.Click(S("composer.model") + ": model-a"); err != nil {
+		t.Fatalf("click model tile: %v", err)
+	}
 	for i := 0; i < 20 && !tt.HasText("Model B"); i++ {
 		waitTickOf(a)
 		tt.Frame()
@@ -345,6 +350,10 @@ func TestModelPickerSwitchesTheSessionModel(t *testing.T) {
 		return f.modelSet == "model-b"
 	})
 	tt.Frame()
+	// The card folds back to the summary already showing the new model.
+	if !tt.HasText("model-b") {
+		t.Errorf("summary did not show the new model: %v", tt.Texts())
+	}
 }
 
 func TestTranscriptKeepsSentAttachmentsAcrossTerminalStyleRefreshes(t *testing.T) {

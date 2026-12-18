@@ -145,6 +145,8 @@ func (a *Adapter) Models(ctx context.Context, session core.Session) ([]core.Mode
 				Provider:    provider.Name,
 				Description: desc,
 				Current:     id == currentModel && (provider.IsCurrent || provider.Slug == currentProvider),
+				ModelID:     id,
+				ProviderID:  provider.Slug,
 			})
 		}
 	}

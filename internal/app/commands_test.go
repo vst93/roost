@@ -266,8 +266,8 @@ func TestModelAndThinkingCommandsOpenTheRoutePicker(t *testing.T) {
 	if !a.submitCommand("/model") {
 		t.Fatal("/model was not handled")
 	}
-	if !a.routeOpen.Peek() {
-		t.Fatal("/model did not open the model and reasoning picker")
+	if !a.routeOpen.Peek() || a.routePickerStageNow() != routePickerModels {
+		t.Fatalf("/model did not open the model editor: open=%v stage=%v", a.routeOpen.Peek(), a.routePickerStageNow())
 	}
 	if a.composer.Get() != "" {
 		t.Errorf("composer kept %q after /model", a.composer.Get())
@@ -342,7 +342,7 @@ func TestModelPickerRendersProvidersForPiAndHidesThemForCodex(t *testing.T) {
 				models: modelList,
 			}
 			a, _, tt := mediaApp(t, f)
-			a.openRoutePicker()
+			a.openRoutePicker(routePickerModels)
 			for i := 0; i < 40 && !tt.HasText("Model A"); i++ {
 				waitTickOf(a)
 				tt.Frame()
@@ -384,7 +384,7 @@ func TestEffortPickerChangesTheSessionsReasoningDepth(t *testing.T) {
 		},
 	}
 	a, _, tt := mediaApp(t, f)
-	a.openRoutePicker()
+	a.openRoutePicker(routePickerEfforts)
 	for i := 0; i < 40 && !tt.HasText("high"); i++ {
 		waitTickOf(a)
 		tt.Frame()
@@ -508,59 +508,285 @@ func TestRoutePickerOpensWithoutReportedModel(t *testing.T) {
 	if !a.submitCommand("/model") {
 		t.Fatal("/model was not handled")
 	}
-	for i := 0; i < 40 && !tt.HasText(S("composer.routeEmpty")); i++ {
+	for i := 0; i < 40 && !tt.HasText("Model A"); i++ {
 		waitTickOf(a)
 		tt.Frame()
 	}
-	if !tt.HasText(S("composer.routeEmpty")) {
-		t.Fatalf("model and reasoning card did not open: %v", tt.Texts())
+	if !tt.HasText("Model A") || !tt.HasText(S("composer.models")) {
+		t.Fatalf("model editor did not open: %v", tt.Texts())
 	}
 }
 
-// The route picker composes models and reasoning depth side by side on desktop
-// and stacks them only when the window leaves no room for two panes.
-func TestRoutePickerIsTwoPaneOnDesktopAndStacksWhenNarrow(t *testing.T) {
+// The paint happens in two steps: the card opens on a view-only summary (two
+// tiles side by side on desktop, stacked on a narrow window) and each tile
+// expands its own editor in place. Choosing a value folds back to the summary,
+// already showing the new route.
+func TestRoutePickerSummaryAndEditorsFlow(t *testing.T) {
 	f := &mediaFixture{
 		session: core.Session{
 			ID: "one", Source: "media", Title: "Picker", Status: core.StatusIdle,
-			Model: "model-a", Provider: "acme", Writable: true,
+			Model: "model-a", Provider: "acme", ThinkingEffort: "low", Writable: true,
 		},
-		models:  []core.ModelOption{{ID: "model-a", Name: "Model A", Provider: "acme", Current: true}},
+		models: []core.ModelOption{
+			{ID: "model-a", Name: "Model A", Provider: "acme", Current: true},
+			{ID: "model-b", Name: "Model B", Provider: "acme"},
+		},
 		efforts: []core.EffortOption{{ID: "low", Level: "low", Current: true}, {ID: "high", Level: "high"}},
 	}
 	a, _, tt := mediaApp(t, f)
 	a.openRoutePicker()
-	for i := 0; i < 40 && !(tt.HasText("Model A") && tt.HasText("high")); i++ {
+	tt.Frame()
+	modelTile, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": model-a")
+	if !ok {
+		t.Fatalf("model tile missing: %v", tt.Texts())
+	}
+	effortTile, ok := tt.AccessByRole(ui.RoleButton, S("composer.efforts")+": low")
+	if !ok {
+		t.Fatalf("effort tile missing: %v", tt.Texts())
+	}
+	if modelTile.Bounds.Y != effortTile.Bounds.Y || effortTile.Bounds.X <= modelTile.Bounds.X+modelTile.Bounds.W {
+		t.Errorf("desktop summary tiles are not side by side: model=%+v effort=%+v", modelTile.Bounds, effortTile.Bounds)
+	}
+	// The summary does not dump the catalogues before a tile is chosen.
+	if tt.HasText("Model B") || tt.HasText("high") {
+		t.Errorf("summary leaked editor rows: %v", tt.Texts())
+	}
+
+	// Model tile expands the model editor; back folds it without changing anything.
+	if err := tt.Click(S("composer.model") + ": model-a"); err != nil {
+		t.Fatalf("click model tile: %v", err)
+	}
+	tt.Frame()
+	for i := 0; i < 20 && !tt.HasText("Model B"); i++ {
 		waitTickOf(a)
 		tt.Frame()
 	}
-	models, ok := tt.Find(S("composer.models"))
-	if !ok {
-		t.Fatalf("models pane title missing: %v", tt.Texts())
+	if !tt.HasText("Model B") {
+		t.Fatalf("model editor did not open: %v", tt.Texts())
 	}
-	efforts, ok := tt.Find(S("composer.efforts"))
-	if !ok {
-		t.Fatalf("efforts pane title missing: %v", tt.Texts())
+	if a.routePickerStageNow() != routePickerModels {
+		t.Fatalf("stage = %v, want models", a.routePickerStageNow())
 	}
-	if models.Y != efforts.Y || efforts.X <= models.X+models.W {
-		t.Errorf("desktop route picker is not two panes: models=%+v efforts=%+v", models, efforts)
+	if err := tt.Click(S("composer.routeBack")); err != nil {
+		t.Fatalf("click back: %v", err)
 	}
-	if !tt.HasText("low") || !tt.HasText("high") {
-		t.Errorf("reasoning depths missing: %v", tt.Texts())
+	tt.Frame()
+	if a.routePickerStageNow() != routePickerView {
+		t.Fatalf("stage after back = %v, want summary", a.routePickerStageNow())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": model-a"); !ok {
+		t.Fatalf("summary did not return: %v", tt.Texts())
 	}
 
+	// Choosing a model updates the card at once and returns to the summary.
+	if err := tt.Click(S("composer.model") + ": model-a"); err != nil {
+		t.Fatalf("click model tile again: %v", err)
+	}
+	tt.Frame()
+	for i := 0; i < 20 && !tt.HasText("Model B"); i++ {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	if err := tt.Click("Model B"); err != nil {
+		t.Fatalf("click Model B: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.modelSet == "model-b"
+	})
+	tt.Frame()
+	if a.routePickerStageNow() != routePickerView {
+		t.Errorf("stage after choosing model = %v, want summary", a.routePickerStageNow())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": model-b"); !ok {
+		t.Errorf("summary did not show the new model: %v", tt.Texts())
+	}
+
+	// Depth tile expands the depth editor; choosing a depth updates the summary.
+	if err := tt.Click(S("composer.efforts") + ": low"); err != nil {
+		t.Fatalf("click depth tile: %v", err)
+	}
+	tt.Frame()
+	for i := 0; i < 20 && !tt.HasText("high"); i++ {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	if err := tt.Click("high"); err != nil {
+		t.Fatalf("click high: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.effortSet == "high"
+	})
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.efforts")+": high"); !ok {
+		t.Errorf("summary did not show the new depth: %v", tt.Texts())
+	}
+
+	// On a narrow window the same summary stacks.
 	compact := ui.NewTester(a.View, 390, 844)
 	compact.Frame()
 	compact.Frame()
-	models, ok = compact.Find(S("composer.models"))
+	modelTile, ok = compact.AccessByRole(ui.RoleButton, S("composer.model")+": model-b")
 	if !ok {
-		t.Fatalf("narrow models pane title missing: %v", compact.Texts())
+		t.Fatalf("narrow model tile missing: %v", compact.Texts())
 	}
-	efforts, ok = compact.Find(S("composer.efforts"))
+	effortTile, ok = compact.AccessByRole(ui.RoleButton, S("composer.efforts")+": high")
 	if !ok {
-		t.Fatalf("narrow efforts pane title missing: %v", compact.Texts())
+		t.Fatalf("narrow effort tile missing: %v", compact.Texts())
 	}
-	if efforts.Y <= models.Y {
-		t.Errorf("narrow route picker did not stack: models=%+v efforts=%+v", models, efforts)
+	if effortTile.Bounds.Y <= modelTile.Bounds.Y {
+		t.Errorf("narrow summary did not stack: model=%+v effort=%+v", modelTile.Bounds, effortTile.Bounds)
+	}
+}
+
+// terminalMediaFixture is a model/effort manager whose connection also claims a
+// terminal, so a switch that wrongly jumped to the terminal view would show it.
+type terminalMediaFixture struct{ *mediaFixture }
+
+func (f *terminalMediaFixture) Caps() core.Cap { return f.mediaFixture.Caps() | core.CapTerminal }
+
+func routeTrigger(t *testing.T, tt *ui.Tester) ui.AccessInfo {
+	t.Helper()
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.route")+": ") {
+			return n
+		}
+	}
+	t.Fatalf("route trigger missing: %v", tt.Texts())
+	return ui.AccessInfo{}
+}
+
+func clickNode(tt *ui.Tester, n ui.AccessInfo) {
+	tt.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
+}
+
+// Switching the model or depth stays in chat, updates the card and the footer
+// at once, and reopening the card still shows the chosen values.
+func TestRouteChoicesStayInChatAndReopenWithTheNewValues(t *testing.T) {
+	f := &mediaFixture{
+		session: core.Session{
+			ID: "one", Source: "media", Title: "Live", Status: core.StatusIdle,
+			Model: "model-a", Provider: "acme", ThinkingEffort: "low", Writable: true,
+		},
+		models: []core.ModelOption{
+			{ID: "model-a", Name: "Model A", Provider: "acme", Current: true},
+			{ID: "model-b", Name: "Model B", Provider: "acme"},
+		},
+		efforts: []core.EffortOption{{ID: "low", Level: "low", Current: true}, {ID: "high", Level: "high"}},
+	}
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.client.Add(t.Context(), core.Source{ID: "media", Kind: core.KindHermes, Name: "Media"}, func(core.Source) (adapter.Adapter, error) {
+		return &terminalMediaFixture{mediaFixture: f}, nil
+	})
+	waitConnState(t, a, "media", client.StateConnected)
+	waitSessions(t, a)
+	k := core.SessionKey{Source: "media", ID: "one"}
+	a.open(k)
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+
+	// Open summary → model editor → choose Model B.
+	clickNode(tt, routeTrigger(t, tt))
+	tt.Frame()
+	if err := tt.Click(S("composer.model") + ": model-a"); err != nil {
+		t.Fatalf("click model tile: %v", err)
+	}
+	tt.Frame()
+	for i := 0; i < 20 && !tt.HasText("Model B"); i++ {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	if err := tt.Click("Model B"); err != nil {
+		t.Fatalf("click Model B: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.modelSet == "model-b"
+	})
+	tt.Frame()
+	if a.termOpen.Peek() {
+		t.Error("switching the model jumped to the terminal")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": model-b"); !ok {
+		t.Fatalf("card did not show the new model: %v", tt.Texts())
+	}
+	if s, _ := a.client.Session(k); s.Model != "model-b" {
+		t.Errorf("session model = %q, want model-b", s.Model)
+	}
+
+	// Close the card and reopen it: the new model is still on the summary.
+	clickNode(tt, routeTrigger(t, tt))
+	tt.Frame()
+	if a.routeOpen.Peek() {
+		t.Fatal("route card did not close")
+	}
+	clickNode(tt, routeTrigger(t, tt))
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": model-b"); !ok {
+		t.Fatalf("reopened card lost the new model: %v", tt.Texts())
+	}
+
+	// Depth tile → choose high; it also stays in chat and updates the summary.
+	if err := tt.Click(S("composer.efforts") + ": low"); err != nil {
+		t.Fatalf("click depth tile: %v", err)
+	}
+	tt.Frame()
+	for i := 0; i < 20 && !tt.HasText("high"); i++ {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	if err := tt.Click("high"); err != nil {
+		t.Fatalf("click high: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.effortSet == "high"
+	})
+	tt.Frame()
+	if a.termOpen.Peek() {
+		t.Error("switching the reasoning depth jumped to the terminal")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.efforts")+": high"); !ok {
+		t.Fatalf("card did not show the new depth: %v", tt.Texts())
+	}
+	if s, _ := a.client.Session(k); s.ThinkingEffort != "high" {
+		t.Errorf("session depth = %q, want high", s.ThinkingEffort)
+	}
+
+	// Close and reopen again: depth is still high, and the depth editor marks it.
+	clickNode(tt, routeTrigger(t, tt))
+	tt.Frame()
+	clickNode(tt, routeTrigger(t, tt))
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.efforts")+": high"); !ok {
+		t.Fatalf("reopened card lost the new depth: %v", tt.Texts())
+	}
+	if err := tt.Click(S("composer.efforts") + ": high"); err != nil {
+		t.Fatalf("click depth tile: %v", err)
+	}
+	tt.Frame()
+	for i := 0; i < 20 && !tt.HasText("high"); i++ {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	for _, opt := range a.effortCache[k].options {
+		if opt.Level == "high" && !opt.Current {
+			t.Error("reopened depth editor does not mark high as current")
+		}
+		if opt.Level == "low" && opt.Current {
+			t.Error("reopened depth editor still marks low as current")
+		}
+	}
+	// Footer route control carries the new route too.
+	if label := routeTrigger(t, tt).Name; !strings.Contains(label, "model-b") || !strings.Contains(label, "high") {
+		t.Errorf("footer route summary stale: %q", label)
 	}
 }

@@ -422,6 +422,7 @@ type App struct {
 	modelCache                 map[core.SessionKey]modelOptionCache
 	effortCache                map[core.SessionKey]effortOptionCache
 	routeOpen                  *ui.Signal[bool]
+	routeStage                 *ui.Signal[routePickerStage]
 	creatingTerminal           bool
 	runningCommands            map[core.SessionKey]bool
 	composerFocus              *ui.Signal[bool]
@@ -836,6 +837,7 @@ func (a *App) showSessionList() {
 	if a.routeOpen != nil {
 		a.routeOpen.Set(false)
 	}
+	a.resetRoutePicker()
 	if !a.persistDraft() {
 		a.toastErr(S("composer.switchBlocked"))
 		return
@@ -854,6 +856,7 @@ func (a *App) open(k core.SessionKey) {
 	if a.routeOpen != nil {
 		a.routeOpen.Set(false)
 	}
+	a.resetRoutePicker()
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
@@ -2143,6 +2146,9 @@ func (a *App) initSignals() {
 	}
 	if a.routeOpen == nil {
 		a.routeOpen = ui.NewSignal(false)
+	}
+	if a.routeStage == nil {
+		a.routeStage = ui.NewSignal(routePickerView)
 	}
 	if a.historyResume == nil {
 		a.historyResume = ui.NewSignal(historyResumeState{})

@@ -516,13 +516,18 @@ const (
 	CommandOriginSkill = "skill"
 )
 
-// ModelOption is one model a runtime offers for a session.
+// ModelOption is one model a runtime offers for a session. ID is the switch
+// token passed to SetModel; Name and Provider are its display labels.
+// ModelID and ProviderID are the runtime's own identifiers the session reports
+// for the route after switching, when they differ from ID or Provider.
 type ModelOption struct {
 	ID          string `json:"id"`
 	Name        string `json:"name,omitempty"`
 	Provider    string `json:"provider,omitempty"`
 	Description string `json:"description,omitempty"`
 	Current     bool   `json:"current,omitempty"`
+	ModelID     string `json:"modelId,omitempty"`
+	ProviderID  string `json:"providerId,omitempty"`
 }
 
 // EffortOption is one reasoning depth a runtime offers for a session. ID is

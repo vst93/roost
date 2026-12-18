@@ -85,6 +85,7 @@ func (a *Adapter) Models(ctx context.Context, session core.Session) ([]core.Mode
 			Name:        name,
 			Description: choice.Description,
 			Current:     choice.Value == current,
+			ModelID:     choice.Value,
 		})
 	}
 	return out, nil

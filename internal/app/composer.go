@@ -846,7 +846,12 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 	}
 	trigger := ui.ButtonBase().Style(style.Height(size), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(S("composer.route") + ": " + summary).Tooltip(detail)
 	trigger.OnClick(func() {
-		open.Set(!open.Peek())
+		if open.Peek() {
+			open.Set(false)
+			return
+		}
+		a.setRouteStage(routePickerView)
+		open.Set(true)
 	})
 	trigger.Expanded(open)
 	trigger = withOpenGlassMaterial(trigger, open, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
@@ -867,6 +872,7 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 		// The watch runs once as it is made: only a menu that closes hands
 		// the keyboard back, not one that was never open.
 		if !v && wasOpen {
+			a.resetRoutePicker()
 			trigger.Focus()
 		}
 	})

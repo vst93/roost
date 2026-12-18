@@ -55,12 +55,16 @@ func (a *Adapter) Models(ctx context.Context, session core.Session) ([]core.Mode
 		if current {
 			foundCurrent = true
 		}
-		out = append(out, core.ModelOption{ID: id, Name: name, Provider: provider, Current: current})
+		out = append(out, core.ModelOption{
+			ID: id, Name: name, Provider: provider, Current: current,
+			ModelID: m.ID, ProviderID: m.Provider,
+		})
 	}
 	// Keep the running route visible even when the catalog does not define it.
 	if session.Model != "" && !foundCurrent {
 		out = append([]core.ModelOption{{
 			ID: session.Model, Name: session.Model, Provider: session.Provider, Current: true,
+			ModelID: session.Model, ProviderID: session.Provider,
 		}}, out...)
 	}
 	return out, nil
