@@ -867,6 +867,32 @@ func (c *Client) SetModel(ctx context.Context, s core.Session, modelID string) e
 	return manager.SetModel(ctx, s, modelID)
 }
 
+// Efforts reads the reasoning depths the session's runtime offers.
+func (c *Client) Efforts(ctx context.Context, s core.Session) ([]core.EffortOption, error) {
+	conn, ok := c.Conn(s.Source)
+	if !ok || conn.Adapter == nil {
+		return nil, &adapter.Unavailable{Err: errors.New("no connection for " + string(s.Source))}
+	}
+	manager, ok := conn.Adapter.(adapter.EffortManager)
+	if !ok {
+		return nil, &adapter.Unsupported{What: "efforts"}
+	}
+	return manager.Efforts(ctx, s)
+}
+
+// SetEffort switches the session's reasoning depth in place.
+func (c *Client) SetEffort(ctx context.Context, s core.Session, effortID string) error {
+	conn, ok := c.Conn(s.Source)
+	if !ok || conn.Adapter == nil {
+		return &adapter.Unavailable{Err: errors.New("no connection for " + string(s.Source))}
+	}
+	manager, ok := conn.Adapter.(adapter.EffortManager)
+	if !ok {
+		return &adapter.Unsupported{What: "effort switch"}
+	}
+	return manager.SetEffort(ctx, s, effortID)
+}
+
 // Interrupt stops a turn.
 func (c *Client) Interrupt(ctx context.Context, k core.SessionKey) error {
 	conn, ok := c.Conn(k.Source)

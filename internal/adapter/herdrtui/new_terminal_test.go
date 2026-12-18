@@ -126,7 +126,10 @@ func TestCommandsUseTheAgentVocabulary(t *testing.T) {
 	if !slices.Equal(sent, []string{"/clear", "/model opus"}) {
 		t.Fatalf("commands = %v", sent)
 	}
-	if _, err := a.RunCommand(t.Context(), core.Session{ID: "w1:p1", Agent: "claude"}, "compact", ""); err == nil {
-		t.Fatal("an unsupported command was typed into the pane")
+	if _, err := a.RunCommand(t.Context(), core.Session{ID: "w1:p1", Agent: "claude"}, "compact", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sent, []string{"/clear", "/model opus", "/compact"}) {
+		t.Fatalf("commands = %v", sent)
 	}
 }

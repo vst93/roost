@@ -51,3 +51,18 @@ func TestModelConfigOptionsExposeChoices(t *testing.T) {
 		t.Fatalf("model option = %+v", opt)
 	}
 }
+
+func TestEffortConfigOptionsExposeChoices(t *testing.T) {
+	opts := []configOption{
+		{ID: "speed", Category: "speed", Current: []byte(`"fast"`), Options: []byte(`[{"value":"fast"}]`)},
+		{ID: "thought_level", Category: "thought_level", Current: []byte(`"high"`),
+			Options: []byte(`[{"value":"low","name":"Low"},{"value":"high","name":"High"}]`)},
+	}
+	opt := effortConfigOption(opts)
+	if opt == nil || len(opt.selectChoices()) != 2 {
+		t.Fatalf("effort option = %+v", opt)
+	}
+	if got := currentConfigString(opt.Current); got != "high" {
+		t.Fatalf("current effort = %q, want high", got)
+	}
+}

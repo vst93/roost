@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+
+	"github.com/vst93/roost/internal/core"
 )
 
 // A Pi transcript records what a request filled but never the window it filled.
@@ -34,6 +37,79 @@ var (
 type piCatalog struct {
 	// byProvider maps provider id → model id → context window.
 	byProvider map[string]map[string]int64
+	// models maps provider id → model id → the model's catalog identity and
+	// thinking depth capability, read from models.json.
+	models map[string]map[string]PiModel
+}
+
+// PiModel is one model a Pi installation defines in its models.json catalog:
+// the provider that serves it, its display name, and the thinking depths Pi
+// offers for it.
+type PiModel struct {
+	Provider       string
+	ProviderName   string
+	ID             string
+	Name           string
+	Reasoning      bool
+	ThinkingLevels []string
+}
+
+// PiModels lists the models the local Pi installation defines in models.json,
+// in provider then model order. The window offers them to a local Pi pane the
+// way Pi's own /model picker does, provider by provider.
+func PiModels() []PiModel {
+	dir := piAgentDir()
+	if dir == "" {
+		return nil
+	}
+	cat := readPiCatalog(filepath.Join(dir, "models.json"), parsePiModelsJSON)
+	if cat == nil || len(cat.models) == 0 {
+		return nil
+	}
+	providers := make([]string, 0, len(cat.models))
+	for provider := range cat.models {
+		providers = append(providers, provider)
+	}
+	sort.Strings(providers)
+	var out []PiModel
+	for _, provider := range providers {
+		models := cat.models[provider]
+		ids := make([]string, 0, len(models))
+		for id := range models {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			out = append(out, models[id])
+		}
+	}
+	return out
+}
+
+var piExtendedThinkingLevels = []string{
+	core.ReasoningOff, core.ReasoningMinimal, core.ReasoningLow,
+	core.ReasoningMedium, core.ReasoningHigh, core.ReasoningXHigh, core.ReasoningMax,
+}
+
+// piThinkingLevels mirrors Pi's getSupportedThinkingLevels: a model without
+// reasoning offers "off" only; a thinkingLevelMap entry of null removes a
+// level; xhigh and max exist only when the map names them.
+func piThinkingLevels(reasoning bool, levelMap map[string]json.RawMessage) []string {
+	if !reasoning {
+		return []string{core.ReasoningOff}
+	}
+	out := make([]string, 0, len(piExtendedThinkingLevels))
+	for _, level := range piExtendedThinkingLevels {
+		raw, ok := levelMap[level]
+		if ok && strings.TrimSpace(string(raw)) == "null" {
+			continue
+		}
+		if (level == core.ReasoningXHigh || level == core.ReasoningMax) && !ok {
+			continue
+		}
+		out = append(out, level)
+	}
+	return out
 }
 
 type piCatalogFile struct {
@@ -174,37 +250,67 @@ func readPiCatalog(path string, parse func([]byte) *piCatalog) *piCatalog {
 
 func parsePiModelsJSON(data []byte) *piCatalog {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	type piModelFile struct {
+		ID               string                     `json:"id"`
+		Name             string                     `json:"name"`
+		ContextWindow    int64                      `json:"contextWindow"`
+		Reasoning        bool                       `json:"reasoning"`
+		ThinkingLevelMap map[string]json.RawMessage `json:"thinkingLevelMap"`
+	}
+	type piOverrideFile struct {
+		Name             string                     `json:"name"`
+		ContextWindow    int64                      `json:"contextWindow"`
+		Reasoning        *bool                      `json:"reasoning"`
+		ThinkingLevelMap map[string]json.RawMessage `json:"thinkingLevelMap"`
+	}
 	var file struct {
 		Providers map[string]struct {
-			Models []struct {
-				ID            string `json:"id"`
-				Name          string `json:"name"`
-				ContextWindow int64  `json:"contextWindow"`
-			} `json:"models"`
-			ModelOverrides map[string]struct {
-				ContextWindow int64 `json:"contextWindow"`
-			} `json:"modelOverrides"`
+			Name           string                    `json:"name"`
+			Models         []piModelFile             `json:"models"`
+			ModelOverrides map[string]piOverrideFile `json:"modelOverrides"`
 		} `json:"providers"`
 	}
 	if json.Unmarshal(data, &file) != nil {
 		return nil
 	}
-	cat := &piCatalog{byProvider: map[string]map[string]int64{}}
+	cat := &piCatalog{byProvider: map[string]map[string]int64{}, models: map[string]map[string]PiModel{}}
 	for id, provider := range file.Providers {
 		models := map[string]int64{}
+		catalog := map[string]PiModel{}
+		display := strings.TrimSpace(provider.Name)
+		if display == "" {
+			display = id
+		}
 		for _, m := range provider.Models {
 			window := m.ContextWindow
-			if override, ok := provider.ModelOverrides[m.ID]; ok && override.ContextWindow > 0 {
-				window = override.ContextWindow
+			name, reasoning, levels := m.Name, m.Reasoning, m.ThinkingLevelMap
+			override, hasOverride := provider.ModelOverrides[m.ID]
+			if hasOverride {
+				if override.ContextWindow > 0 {
+					window = override.ContextWindow
+				}
+				if override.Name != "" {
+					name = override.Name
+				}
+				if override.Reasoning != nil {
+					reasoning = *override.Reasoning
+				}
+				if override.ThinkingLevelMap != nil {
+					levels = override.ThinkingLevelMap
+				}
 			}
-			if window > 0 {
-				if m.ID != "" {
+			if m.ID != "" {
+				if window > 0 {
 					models[m.ID] = window
 				}
-				if m.Name != "" {
-					if _, exists := models[m.Name]; !exists {
-						models[m.Name] = window
-					}
+				catalog[m.ID] = PiModel{
+					Provider: id, ProviderName: display, ID: m.ID,
+					Name: name, Reasoning: reasoning, ThinkingLevels: piThinkingLevels(reasoning, levels),
+				}
+			}
+			if window > 0 && name != "" {
+				if _, exists := models[name]; !exists {
+					models[name] = window
 				}
 			}
 		}
@@ -218,6 +324,9 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 		}
 		if len(models) > 0 {
 			cat.byProvider[id] = models
+		}
+		if len(catalog) > 0 {
+			cat.models[id] = catalog
 		}
 	}
 	return cat

@@ -23,14 +23,16 @@ import (
 )
 
 type mediaFixture struct {
-	mu       sync.Mutex
-	session  core.Session
-	events   []core.Event
-	requests []core.SendRequest
-	commands []core.Command
-	models   []core.ModelOption
-	modelSet string
-	dropEcho bool
+	mu        sync.Mutex
+	session   core.Session
+	events    []core.Event
+	requests  []core.SendRequest
+	commands  []core.Command
+	models    []core.ModelOption
+	modelSet  string
+	efforts   []core.EffortOption
+	effortSet string
+	dropEcho  bool
 }
 
 func (f *mediaFixture) Close() error { return nil }
@@ -83,6 +85,20 @@ func (f *mediaFixture) SetModel(_ context.Context, session core.Session, modelID
 	defer f.mu.Unlock()
 	f.modelSet = modelID
 	f.session.Model = modelID
+	return nil
+}
+
+func (f *mediaFixture) Efforts(context.Context, core.Session) ([]core.EffortOption, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]core.EffortOption(nil), f.efforts...), nil
+}
+
+func (f *mediaFixture) SetEffort(_ context.Context, session core.Session, effortID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.effortSet = effortID
+	f.session.ThinkingEffort = effortID
 	return nil
 }
 
@@ -320,7 +336,7 @@ func TestModelPickerSwitchesTheSessionModel(t *testing.T) {
 	if !tt.HasText("Model B") {
 		t.Fatalf("model picker did not load: %v", tt.Texts())
 	}
-	if err := tt.Click("Model B · acme"); err != nil {
+	if err := tt.Click("Model B"); err != nil {
 		t.Fatalf("click model row: %v", err)
 	}
 	waitForApp(t, a, func() bool {

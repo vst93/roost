@@ -60,6 +60,10 @@ type Config struct {
 	TerminalDial func(context.Context) (net.Conn, error)
 	// SourceID is the roost source this connection belongs to.
 	SourceID core.SourceID
+	// Local marks a connection on this machine. Only local Pi panes can read
+	// this machine's Pi model catalog and switch through it; a tunnel's panes
+	// run on the other host.
+	Local bool
 }
 
 // Adapter is a herdr TUI connection.

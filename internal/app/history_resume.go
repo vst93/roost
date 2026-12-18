@@ -109,7 +109,7 @@ func openHistoryInHerdr(ctx context.Context, reader adapter.SavedSessionReader, 
 	if err != nil {
 		return "history.sessionMissing", true, adapter.ResumedPane{}
 	}
-	h := herdrtui.New(herdrtui.Config{Socket: socket})
+	h := herdrtui.New(herdrtui.Config{Socket: socket, Local: true})
 	defer h.Close()
 	pane, err := h.OpenSavedSession(ctx, s)
 	var dial *net.OpError

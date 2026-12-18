@@ -1072,7 +1072,7 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 		}
 		return hermes.New(cfg), nil
 	case core.KindHerdrTUI:
-		cfg := herdrtui.Config{Socket: src.Addr, SourceID: src.ID}
+		cfg := herdrtui.Config{Socket: src.Addr, SourceID: src.ID, Local: src.Transport == ""}
 		if src.Transport == "ssh" && src.SSHHost != "" {
 			remoteAddr, remoteKind, terminalAddr, terminalKind := sshTunnelTargets(src)
 			sshCfg := sshConfigWith(src, remoteAddr, remoteKind, sshSecrets)

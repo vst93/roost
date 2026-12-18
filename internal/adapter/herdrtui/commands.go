@@ -2,24 +2,27 @@ package herdrtui
 
 import (
 	"context"
+	"strings"
 
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 )
 
+// RunCommand sends a slash command to the agent's own TUI. The command catalog
+// decides which commands come here and whether the window shows the terminal
+// afterwards; this side just types "/name arg" into the pane the session belongs
+// to. Claude Code spells "start a new conversation" as /clear, so its /new is
+// translated here.
 func (a *Adapter) RunCommand(ctx context.Context, session core.Session, name, arg string) (string, error) {
+	name = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(name, "/")))
+	if name == "" {
+		return "", &adapter.Unsupported{What: "/"}
+	}
 	command := name
-	switch session.Agent {
-	case "pi", "codex", "hermes", "hermes-agent":
-	case "claude", "claude-code":
+	if strings.EqualFold(session.Agent, "claude") || strings.EqualFold(session.Agent, "claude-code") {
 		if name == "new" {
 			command = "clear"
 		}
-	default:
-		return "", &adapter.Unsupported{What: "/" + name}
-	}
-	if name != "new" && name != "model" {
-		return "", &adapter.Unsupported{What: "/" + name}
 	}
 	p, err := a.rpc()
 	if err != nil {

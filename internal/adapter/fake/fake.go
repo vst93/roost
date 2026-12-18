@@ -443,6 +443,66 @@ func (w *World) SetModel(ctx context.Context, session core.Session, modelID stri
 	return nil
 }
 
+// Efforts returns the demo's reasoning depth options.
+func (w *World) Efforts(ctx context.Context, session core.Session) ([]core.EffortOption, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	current := ""
+	for _, s := range w.sessions {
+		if s.ID == session.ID {
+			current = core.ParseReasoning(firstText(s.ThinkingEffort, s.ThinkingRaw)).Level
+		}
+	}
+	levels := []string{core.ReasoningOff, core.ReasoningMinimal, core.ReasoningLow, core.ReasoningMedium, core.ReasoningHigh, core.ReasoningXHigh, core.ReasoningMax}
+	out := make([]core.EffortOption, 0, len(levels))
+	for _, level := range levels {
+		out = append(out, core.EffortOption{ID: level, Level: level, Current: level == current})
+	}
+	return out, nil
+}
+
+// SetEffort switches a demo session's reasoning depth and announces it.
+func (w *World) SetEffort(ctx context.Context, session core.Session, effortID string) error {
+	level := core.ParseReasoning(effortID).Level
+	if level == "" {
+		return fmt.Errorf("unknown reasoning depth %q", effortID)
+	}
+	w.mu.Lock()
+	found := false
+	for i := range w.sessions {
+		if w.sessions[i].ID == session.ID {
+			w.sessions[i].ThinkingEffort, w.sessions[i].ThinkingRaw = level, effortID
+			found = true
+		}
+	}
+	if !found {
+		w.mu.Unlock()
+		return &adapter.NoSession{ID: session.ID}
+	}
+	info := core.Session{}
+	for _, s := range w.sessions {
+		if s.ID == session.ID {
+			info = s
+			break
+		}
+	}
+	emit, src := w.emit, w.source
+	w.mu.Unlock()
+	if emit != nil {
+		emit(core.Notice{Source: src, Session: session.ID, SessionInfo: &info})
+	}
+	return nil
+}
+
+func firstText(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 // Commands returns a small demo slash catalog.
 func (w *World) Commands(ctx context.Context, session core.Session) ([]core.Command, error) {
 	return []core.Command{

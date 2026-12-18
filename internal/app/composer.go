@@ -464,7 +464,10 @@ func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 	})
 }
 func (a *App) composerContext(size float32) {
-	open := ui.NewSignal(false)
+	open := a.routeOpen
+	if open == nil {
+		open = ui.NewSignal(false)
+	}
 	// The response metadata is a memo over the transcript and preview: the
 	// place poll below wakes the footer without rescanning a long transcript.
 	meta := ui.NewMemo(func() composerResponseMeta {
@@ -893,6 +896,10 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 					ui.Text(S("composer.models")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
 					a.button(S("composer.changeModelCommand")).Style(style.FontSize(12)).OnClick(func() {
 						open.Set(false)
+						if a.runTerminalCommand(k.key, "model", "", "") {
+							a.clearComposerForPicker(k.key)
+							return
+						}
 						a.composer.Set("/model ")
 						a.commandIndex = 0
 						a.commandSuppressed = ""
@@ -900,6 +907,20 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 						a.composerFocus.Set(true)
 						a.refresh()
 					})
+				})
+			}
+			if a.effortManager(k.key) {
+				efforts := ui.NewSignalFunc([]core.EffortOption(nil), func(a, b []core.EffortOption) bool { return effortOptionsSignature(a) == effortOptionsSignature(b) })
+				effortBusy := ui.NewSignal(false)
+				effortErr := ui.NewSignal("")
+				ui.Watch(func() bool { return open.Get() }, func(v, _ bool) {
+					if v {
+						a.fetchEfforts(k.key, open, efforts, effortBusy, effortErr)
+					}
+				})
+				ui.Column().Style(style.Gap(Space4)).Children(func() {
+					ui.Text(S("composer.efforts")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
+					a.effortPickerView(k.key, open, efforts, effortBusy, effortErr)
 				})
 			}
 		}

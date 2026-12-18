@@ -420,6 +420,8 @@ type App struct {
 	commandCache               map[core.SessionKey][]core.Command
 	commandFetch               map[core.SessionKey]bool
 	modelCache                 map[core.SessionKey]modelOptionCache
+	effortCache                map[core.SessionKey]effortOptionCache
+	routeOpen                  *ui.Signal[bool]
 	creatingTerminal           bool
 	runningCommands            map[core.SessionKey]bool
 	composerFocus              *ui.Signal[bool]
@@ -716,7 +718,7 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 		}
 		return hermes.New(cfg), nil
 	case core.KindHerdrTUI:
-		cfg := herdrtui.Config{Socket: src.Addr, SourceID: src.ID}
+		cfg := herdrtui.Config{Socket: src.Addr, SourceID: src.ID, Local: src.Transport == ""}
 		if src.Transport == "ssh" && src.SSHHost != "" {
 			// An empty path asks the remote host for its default socket,
 			// the way herdr's own discovery does.
@@ -831,6 +833,9 @@ func (a *App) showSessionList() {
 	if a.blockQueueEditNavigation() {
 		return
 	}
+	if a.routeOpen != nil {
+		a.routeOpen.Set(false)
+	}
 	if !a.persistDraft() {
 		a.toastErr(S("composer.switchBlocked"))
 		return
@@ -845,6 +850,9 @@ func (a *App) showSessionList() {
 func (a *App) open(k core.SessionKey) {
 	if a.blockQueueEditNavigation() {
 		return
+	}
+	if a.routeOpen != nil {
+		a.routeOpen.Set(false)
 	}
 	a.requestReveal = nil
 	a.requestPanel = nil
@@ -2132,6 +2140,9 @@ func (a *App) initSignals() {
 	}
 	if a.composerFocus == nil {
 		a.composerFocus = ui.NewSignal(false)
+	}
+	if a.routeOpen == nil {
+		a.routeOpen = ui.NewSignal(false)
 	}
 	if a.historyResume == nil {
 		a.historyResume = ui.NewSignal(historyResumeState{})

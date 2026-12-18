@@ -97,6 +97,28 @@ type ModelManager interface {
 	SetModel(ctx context.Context, session core.Session, modelID string) error
 }
 
+// ModelSessionSupport narrows ModelManager to the sessions an adapter can
+// manage: a herdr connection can list and switch a local Pi pane's models,
+// but not a Codex pane's, even though both sessions share the connection.
+type ModelSessionSupport interface {
+	SupportsModels(session core.Session) bool
+}
+
+// EffortManager lists the reasoning depths a runtime accepts for a session and
+// switches the session to one without starting a new conversation. A runtime
+// that only changes depth through a slash command implements neither and the
+// app offers that command instead.
+type EffortManager interface {
+	Efforts(ctx context.Context, session core.Session) ([]core.EffortOption, error)
+	SetEffort(ctx context.Context, session core.Session, effortID string) error
+}
+
+// EffortSessionSupport narrows EffortManager to the sessions an adapter can
+// manage, for the same reason ModelSessionSupport narrows ModelManager.
+type EffortSessionSupport interface {
+	SupportsEfforts(session core.Session) bool
+}
+
 // NoSession means the id is not there: a pane that closed, a rollout that
 // never existed, an upstream 404. Callers answer 404, not 502, because
 // nothing is broken.

@@ -3,32 +3,55 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
+
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
-	"strings"
-	"time"
 )
 
+// submitCommand intercepts the slash command a person sends. Every command in
+// the session's catalog takes the same path a menu row does: a Picker command
+// opens its window panel, a Terminal command runs in the agent's terminal and
+// shows it, and the rest travel the normal prompt path.
 func (a *App) submitCommand(text string) bool {
 	line := strings.TrimSpace(text)
 	if strings.ContainsAny(line, "\r\n") {
 		return false
 	}
 	word, arg, _ := strings.Cut(line, " ")
-	if word != "/new" && word != "/model" {
+	if !strings.HasPrefix(word, "/") {
 		return false
 	}
-	name, arg := strings.TrimPrefix(word, "/"), strings.TrimSpace(arg)
-	s, ok := a.session()
+	name := strings.ToLower(strings.TrimPrefix(word, "/"))
+	arg = strings.TrimSpace(arg)
+	if _, ok := a.session(); !ok {
+		return true
+	}
+	k := a.selected.Get()
+	if cmd, found := a.lookupCommand(k, name); found {
+		switch cmd.Mode {
+		case core.CommandModePicker:
+			if a.runPickerCommand(k, cmd, arg, line) {
+				return true
+			}
+		case core.CommandModeTerminal:
+			if a.runTerminalCommand(k, cmd.Name, arg, line) {
+				return true
+			}
+		}
+	}
+	// The two runtime commands the window has always forwarded on its own.
+	if name != "new" && name != "model" {
+		return false
+	}
+	s, ok := a.client.Session(k)
 	if !ok {
 		return true
 	}
-	for _, advertised := range // submitCommand handles the two composer commands. ACP commands advertised by
-	// the agent use the runtime’s normal prompt protocol.
-	// Native pickers and notices are rendered by the agent itself.
-	s.Commands {
-		if name == advertised {
+	for _, advertised := range s.Commands {
+		if advertised == name {
 			return false
 		}
 	}
@@ -36,23 +59,92 @@ func (a *App) submitCommand(text string) bool {
 		a.toastErr(S("command.newUsage"))
 		return true
 	}
-	conn, ok := a.client.Conn(s.Source)
-	if !ok {
-		return true
-	}
-	if name == "new" && a.capsOf(s.Key()).Has(core.CapNew) {
+	if name == "new" && a.capsOf(k).Has(core.CapNew) {
 		if a.persistDraft() {
-			a.clearCommandDraft(s.Key(), text)
+			a.clearCommandDraft(k, line)
 			a.openNewChat()
 		}
 		return true
 	}
-	runner, supported := conn.Adapter.(adapter.CommandRunner)
-	if !supported {
-		a.toastErr(fmt.Sprintf(S("command.unsupported"), word))
+	return a.runTerminalCommand(k, name, arg, line)
+}
+
+// runPickerCommand opens the window panel a host-owned Picker command names.
+func (a *App) runPickerCommand(k core.SessionKey, cmd core.Command, arg, sent string) bool {
+	switch cmd.Name {
+	case "model":
+		if cmd.Origin != core.CommandOriginHost || arg != "" {
+			return false
+		}
+		a.openRoutePicker()
+	case "thinking":
+		if cmd.Origin != core.CommandOriginHost || !a.effortManager(k) {
+			return false
+		}
+		if arg != "" {
+			a.setEffortLevel(k, arg)
+		} else {
+			a.openRoutePicker()
+		}
+	case "new":
+		if arg != "" {
+			a.toastErr(S("command.newUsage"))
+			return true
+		}
+		if !a.capsOf(k).Has(core.CapNew) {
+			return false
+		}
+		if !a.persistDraft() {
+			return true
+		}
+		if sent != "" {
+			a.clearCommandDraft(k, sent)
+		} else {
+			a.clearComposerForPicker(k)
+		}
+		a.openNewChat()
+		return true
+	default:
+		return false
+	}
+	if sent != "" {
+		a.clearCommandDraft(k, sent)
+		a.refresh()
+	} else {
+		a.clearComposerForPicker(k)
+	}
+	return true
+}
+
+// clearComposerForPicker empties the composer after a picker command was
+// chosen from the menu, so the command text does not stay as a draft.
+func (a *App) clearComposerForPicker(k core.SessionKey) {
+	if a.hasSel.Get() && a.selected.Get() == k {
+		a.composer.Set("")
+	}
+	a.commandIndex = 0
+	a.commandSuppressed = ""
+	a.saveDraft()
+	a.refresh()
+}
+
+// runTerminalCommand sends a Terminal-mode command to the agent's own TUI and
+// shows the terminal, because the screen it opens cannot be drawn in chat.
+// It returns false when the connection cannot run commands, leaving the
+// command to the prompt path.
+func (a *App) runTerminalCommand(k core.SessionKey, name, arg, sent string) bool {
+	s, ok := a.client.Session(k)
+	if !ok {
 		return true
 	}
-	k, cl := s.Key(), a.client
+	conn, ok := a.client.Conn(s.Source)
+	if !ok || conn.Adapter == nil {
+		return false
+	}
+	runner, supported := conn.Adapter.(adapter.CommandRunner)
+	if !supported {
+		return false
+	}
 	if !a.queueReady(k) || a.draining[k] {
 		a.toastErr(S("command.wait"))
 		return true
@@ -64,6 +156,7 @@ func (a *App) submitCommand(text string) bool {
 		a.runningCommands = make(map[core.SessionKey]bool)
 	}
 	a.runningCommands[k] = true
+	cl := a.client
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
 		defer cancel()
@@ -74,20 +167,25 @@ func (a *App) submitCommand(text string) bool {
 				return
 			}
 			if err != nil {
-				a.toastErr(fmt.Sprintf(S("command.failed"), word, err))
+				a.toastErr(fmt.Sprintf(S("command.failed"), "/"+name, err))
 				return
 			}
-			a.clearCommandDraft(k, text)
+			if sent != "" {
+				a.clearCommandDraft(k, sent)
+			}
 			if message != "" {
 				a.toast(message)
 			}
-			if a.hasSel.Get() && a.selected.Get() == k && !a.navigationBlocked() && s.Runtime == "tui" {
+			if a.hasSel.Get() && a.selected.Get() == k && !a.navigationBlocked() && a.capsOf(k).Has(core.CapTerminal) {
 				a.openTerminal()
+			} else {
+				a.refresh()
 			}
 		})
 	}()
 	return true
 }
+
 func (a *App) clearCommandDraft(k core.SessionKey, sent string) {
 	if a.hasSel.Get() && a.selected.Get() == k && a.composer.Get() == sent {
 		a.composer.Set("")

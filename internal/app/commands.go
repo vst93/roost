@@ -13,137 +13,248 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
-// commandAliases maps a name a person may type to the canonical command for an
-// agent. The same normalization T3 code and orca use: the menu searches both
-// the canonical name and its aliases, and choosing a row inserts the name the
-// runtime actually understands.
-var commandAliases = map[string]string{
-	"models":      "model",
-	"compress":    "compact",
-	"summarize":   "compact",
-	"reset":       "clear",
-	"new-chat":    "new",
-	"info":        "status",
-	"capability":  "permissions",
-	"permission":  "permissions",
-	"skill":       "skills",
-	"servers":     "mcp",
-	"mcp-servers": "mcp",
-}
-
-func normalizeCommandName(agent, name string) string {
-	name = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(name, "/")))
-	if canonical, ok := commandAliases[name]; ok {
-		return canonical
-	}
-	return name
-}
-
+// commandSpec is one slash command's identity and prose, independent of the
+// agent that offers it. The per-agent catalogs below pick which names an agent
+// has and how choosing them behaves.
 type commandSpec struct {
 	name    string
 	key     string
 	aliases []string
 }
 
-var commonCommands = []commandSpec{
+var commandSpecs = []commandSpec{
 	{name: "new", key: "new", aliases: []string{"new-chat"}},
 	{name: "model", key: "model", aliases: []string{"models"}},
+	{name: "thinking", key: "thinking", aliases: []string{"effort"}},
 	{name: "compact", key: "compact", aliases: []string{"compress", "summarize"}},
 	{name: "clear", key: "clear", aliases: []string{"reset"}},
 	{name: "help", key: "help", aliases: []string{"?"}},
 	{name: "review", key: "review"},
 	{name: "init", key: "init"},
 	{name: "plan", key: "plan"},
+	{name: "goal", key: "goal"},
 	{name: "status", key: "status", aliases: []string{"info"}},
 	{name: "context", key: "context"},
 	{name: "resume", key: "resume"},
 	{name: "fork", key: "fork"},
 	{name: "usage", key: "usage"},
-	{name: "permissions", key: "permissions", aliases: []string{"permission"}},
+	{name: "permissions", key: "permissions"},
+	{name: "permission", key: "permissions", aliases: []string{"capability"}},
 	{name: "skills", key: "skills", aliases: []string{"skill"}},
 	{name: "mcp", key: "mcp", aliases: []string{"servers", "mcp-servers"}},
 	{name: "diff", key: "diff"},
 	{name: "rename", key: "rename"},
-	{name: "goal", key: "goal"},
 	{name: "tools", key: "tools"},
+	{name: "settings", key: "settings"},
+	{name: "scoped-models", key: "scoped-models"},
+	{name: "export", key: "export"},
+	{name: "import", key: "import"},
+	{name: "share", key: "share"},
+	{name: "bug", key: "bug"},
+	{name: "copy", key: "copy"},
+	{name: "name", key: "name"},
+	{name: "session", key: "session"},
+	{name: "changelog", key: "changelog"},
+	{name: "hotkeys", key: "hotkeys"},
+	{name: "clone", key: "clone"},
+	{name: "tree", key: "tree"},
+	{name: "trust", key: "trust"},
+	{name: "login", key: "login"},
+	{name: "logout", key: "logout"},
+	{name: "reload", key: "reload"},
+	{name: "debug", key: "debug"},
+	{name: "quit", key: "quit"},
+	{name: "exit", key: "exit"},
+	{name: "archive", key: "archive"},
+	{name: "delete", key: "delete"},
+	{name: "ide", key: "ide"},
+	{name: "keymap", key: "keymap"},
+	{name: "vim", key: "vim"},
+	{name: "experimental", key: "experimental"},
+	{name: "approve", key: "approve"},
+	{name: "memories", key: "memories"},
+	{name: "app", key: "app"},
+	{name: "raw", key: "raw"},
+	{name: "mention", key: "mention"},
+	{name: "title", key: "title"},
+	{name: "statusline", key: "status-line"},
+	{name: "theme", key: "theme"},
+	{name: "pets", key: "pets"},
+	{name: "plugins", key: "plugins"},
+	{name: "feedback", key: "feedback"},
+	{name: "ps", key: "ps"},
+	{name: "stop", key: "stop"},
+	{name: "personality", key: "personality"},
+	{name: "subagents", key: "subagents"},
+	{name: "agent", key: "agent"},
+	{name: "side", key: "side"},
+	{name: "config", key: "config"},
 }
 
-// curatedCommandNames is the fallback catalog per agent family. A runtime that
-// reports its own catalog (ACP availableCommands, Hermes commands.catalog)
-// adds to this; the curated list keeps the menu useful before a catalog is
-// loaded and for terminal-backed agents that have no machine-readable one.
-func curatedCommandNames(agent string) []string {
+var commandSpecIndex = func() map[string]commandSpec {
+	out := make(map[string]commandSpec, len(commandSpecs))
+	for _, spec := range commandSpecs {
+		out[spec.name] = spec
+	}
+	return out
+}()
+
+func specFor(name string) (commandSpec, bool) {
+	spec, ok := commandSpecIndex[strings.ToLower(strings.TrimSpace(name))]
+	return spec, ok
+}
+
+// agentCommand is one row of an agent's curated catalog: the command name and
+// the behavior when it is not the agent default (compose).
+type agentCommand struct {
+	name string
+	mode string
+}
+
+func cc(name string) agentCommand { return agentCommand{name: name} }
+func tc(name string) agentCommand {
+	return agentCommand{name: name, mode: core.CommandModeTerminal}
+}
+
+// curatedCatalogs is the fallback vocabulary per agent family, taken from each
+// CLI's own command list (Pi's interactive mode, Codex's verified command
+// table, Claude Code's, and DSH's registered commands). A runtime that reports
+// its own catalog replaces these agent rows; the curated rows supply
+// descriptions, aliases and modes to what it reports. Terminal marks the
+// commands that open a TUI screen the chat cannot draw, so choosing one hands
+// the pane to the terminal instead of filling the composer.
+var curatedCatalogs = map[string][]agentCommand{
+	"pi": {
+		tc("model"), tc("thinking"), tc("new"), cc("compact"), tc("resume"),
+		tc("fork"), cc("clone"), tc("tree"), cc("session"), cc("name"),
+		cc("export"), cc("import"), cc("share"), cc("copy"), cc("bug"),
+		cc("changelog"), cc("hotkeys"), tc("settings"), tc("scoped-models"),
+		tc("trust"), tc("login"), tc("logout"), cc("reload"), cc("debug"), tc("quit"),
+	},
+	"codex": {
+		tc("model"), cc("ide"), tc("permissions"), tc("keymap"), cc("vim"),
+		tc("experimental"), cc("approve"), tc("memories"), tc("skills"), cc("import"),
+		cc("hooks"), tc("review"), tc("rename"), tc("new"), cc("archive"),
+		cc("delete"), tc("resume"), cc("fork"), cc("app"), cc("init"),
+		cc("compact"), cc("plan"), cc("goal"), cc("agent"), cc("side"),
+		cc("copy"), cc("raw"), cc("diff"), cc("mention"), tc("status"),
+		tc("usage"), tc("title"), tc("statusline"), tc("theme"), tc("pets"),
+		cc("mcp"), tc("plugins"), cc("logout"), cc("exit"), tc("feedback"),
+		cc("ps"), cc("stop"), cc("clear"), cc("personality"), tc("subagents"),
+	},
+	"claude": {
+		cc("clear"), cc("compact"), cc("init"), cc("review"), tc("usage"),
+		tc("status"), tc("config"), tc("help"), tc("resume"), tc("model"), tc("new"),
+	},
+	"hermes": {
+		cc("new"), cc("model"), cc("compact"), cc("clear"), cc("help"),
+		cc("review"), cc("plan"), cc("status"), cc("context"), cc("resume"),
+		cc("usage"), cc("skills"), cc("mcp"),
+	},
+	"dsh": {
+		tc("new"), tc("model"), cc("compact"), cc("plan"), cc("goal"),
+		cc("permission"), cc("feedback"), cc("export"), cc("clear"), cc("help"), cc("status"),
+	},
+}
+
+var defaultCatalog = []agentCommand{
+	tc("new"), tc("model"), cc("compact"), cc("clear"), cc("help"), cc("status"), cc("context"),
+}
+
+func agentFamily(agent string) string {
 	switch strings.ToLower(strings.TrimSpace(agent)) {
-	case "claude", "claude-code":
-		return []string{"new", "model", "compact", "clear", "help", "review", "init", "plan", "status", "context", "resume", "usage", "permissions", "skills", "mcp", "diff", "rename"}
+	case "pi", "pi-coding-agent", "pi coding agent":
+		return "pi"
 	case "codex", "openai-codex":
-		return []string{"new", "model", "compact", "clear", "help", "review", "init", "plan", "goal", "status", "context", "resume", "fork", "usage", "permissions", "skills", "mcp", "diff", "rename"}
-	case "pi", "pi-coding-agent":
-		return []string{"new", "model", "compact", "clear", "help", "resume", "fork", "status", "context", "usage", "tools"}
+		return "codex"
+	case "claude", "claude-code", "claude code":
+		return "claude"
 	case "hermes", "hermes-agent":
-		return []string{"new", "model", "compact", "clear", "help", "review", "plan", "status", "context", "resume", "usage", "skills", "mcp"}
+		return "hermes"
 	case "dsh", "deepseek", "deepseek-harness":
-		return []string{"new", "model", "compact", "clear", "help", "status", "context", "resume", "usage"}
-	default:
-		return []string{"new", "model", "compact", "clear", "help", "status", "context"}
+		return "dsh"
 	}
+	return strings.ToLower(strings.TrimSpace(agent))
 }
 
+// curatedCommands builds the fallback catalog an agent offers when its runtime
+// reports none. Host commands are added separately in commandCatalog.
 func curatedCommands(agent string, caps core.Cap) []core.Command {
-	want := map[string]bool{}
-	for _, name := range curatedCommandNames(agent) {
-		want[name] = true
+	entries, ok := curatedCatalogs[agentFamily(agent)]
+	if !ok {
+		entries = defaultCatalog
 	}
-	if caps.Has(core.CapNew) {
-		want["new"] = true
-	}
-	out := make([]core.Command, 0, len(want))
-	for _, spec := range commonCommands {
-		if !want[spec.name] {
+	out := make([]core.Command, 0, len(entries))
+	seen := map[string]bool{}
+	for _, entry := range entries {
+		spec, ok := specFor(entry.name)
+		if !ok || seen[spec.name] {
 			continue
+		}
+		seen[spec.name] = true
+		mode := entry.mode
+		if mode == "" {
+			mode = core.CommandModeCompose
 		}
 		out = append(out, core.Command{
 			Name:        spec.name,
 			Description: S("command.desc." + spec.key),
 			Aliases:     append([]string(nil), spec.aliases...),
+			Mode:        mode,
+			Origin:      core.CommandOriginAgent,
 		})
 	}
 	return out
 }
 
-func mergeCommands(base, extra []core.Command) []core.Command {
-	if len(extra) == 0 {
-		return base
+// agentCommandsFromReported turns what a runtime advertised into catalog rows.
+// The reported names are authoritative for the agent; the curated list fills
+// descriptions, aliases and modes only where the runtime left them out, so a
+// command the agent does not have never appears beside the ones it has.
+func agentCommandsFromReported(agent string, reported []core.Command) []core.Command {
+	curated := curatedCommands(agent, 0)
+	known := make(map[string]core.Command, len(curated))
+	for _, cmd := range curated {
+		known[strings.ToLower(cmd.Name)] = cmd
 	}
-	index := make(map[string]int, len(base))
-	for i, cmd := range base {
-		index[strings.ToLower(cmd.Name)] = i
-	}
-	for _, cmd := range extra {
-		name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(cmd.Name), "/"))
-		if name == "" {
+	out := make([]core.Command, 0, len(reported))
+	seen := map[string]bool{}
+	for _, r := range reported {
+		name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(r.Name), "/"))
+		if name == "" || seen[name] {
 			continue
 		}
-		cmd.Name = name
-		if i, ok := index[name]; ok {
-			if cmd.Description != "" {
-				base[i].Description = cmd.Description
-			}
-			if cmd.ArgumentHint != "" {
-				base[i].ArgumentHint = cmd.ArgumentHint
-			}
-			if cmd.Kind != "" {
-				base[i].Kind = cmd.Kind
-			}
-			if len(cmd.Aliases) > 0 {
-				base[i].Aliases = appendUnique(base[i].Aliases, cmd.Aliases...)
-			}
-			continue
+		seen[name] = true
+		cmd := core.Command{
+			Name:         name,
+			Origin:       core.CommandOriginAgent,
+			Kind:         r.Kind,
+			Mode:         r.Mode,
+			Description:  r.Description,
+			ArgumentHint: r.ArgumentHint,
+			Aliases:      append([]string(nil), r.Aliases...),
 		}
-		index[name] = len(base)
-		base = append(base, cmd)
+		if cur, ok := known[name]; ok {
+			if cmd.Description == "" {
+				cmd.Description = cur.Description
+			}
+			if cmd.ArgumentHint == "" {
+				cmd.ArgumentHint = cur.ArgumentHint
+			}
+			if cmd.Mode == "" {
+				cmd.Mode = cur.Mode
+			}
+			cmd.Aliases = appendUnique(cmd.Aliases, cur.Aliases...)
+		}
+		if cmd.Kind == "skill" {
+			cmd.Origin = core.CommandOriginSkill
+		}
+		if cmd.Mode == "" {
+			cmd.Mode = core.CommandModeCompose
+		}
+		out = append(out, cmd)
 	}
-	return base
+	return out
 }
 
 func appendUnique(dst []string, extra ...string) []string {
@@ -160,6 +271,26 @@ func appendUnique(dst []string, extra ...string) []string {
 		dst = append(dst, v)
 	}
 	return dst
+}
+
+// reportedCommands is the catalog the session's runtime advertised, if any.
+func (a *App) reportedCommands(k core.SessionKey, s core.Session) []core.Command {
+	if cached := a.commandCache[k]; len(cached) > 0 {
+		return cached
+	}
+	if len(s.CommandDetails) > 0 {
+		return s.CommandDetails
+	}
+	if len(s.Commands) > 0 {
+		out := make([]core.Command, 0, len(s.Commands))
+		for _, name := range s.Commands {
+			if name != "" {
+				out = append(out, core.Command{Name: name})
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 func (a *App) fetchCommands(k core.SessionKey) {
@@ -202,35 +333,127 @@ func (a *App) fetchCommands(k core.SessionKey) {
 	}()
 }
 
+// hostCommands are the commands the window runs itself, with the interaction
+// mode that says so. They lead the catalog and take their name over an agent
+// command of the same name: a model picker the window can drive hides the
+// terminal's, the way orca's host-owned rows do.
+func (a *App) hostCommands(k core.SessionKey, s core.Session) []core.Command {
+	var out []core.Command
+	if a.modelManager(k) {
+		out = append(out, core.Command{
+			Name: "model", Description: S("command.desc.model"), Aliases: []string{"models"},
+			Mode: core.CommandModePicker, Origin: core.CommandOriginHost,
+		})
+	}
+	if a.effortManager(k) {
+		out = append(out, core.Command{
+			Name: "thinking", Description: S("command.desc.thinking"), Aliases: []string{"effort"},
+			Mode: core.CommandModePicker, Origin: core.CommandOriginHost,
+		})
+	}
+	if a.capsOf(k).Has(core.CapNew) {
+		out = append(out, core.Command{
+			Name: "new", Description: S("command.desc.new"), Aliases: []string{"new-chat"},
+			Mode: core.CommandModePicker, Origin: core.CommandOriginHost,
+		})
+	}
+	return out
+}
+
+// commandCatalog is the session's whole slash menu: host commands first, then
+// the agent's own rows (its reported catalog when there is one, else the
+// curated list for its agent).
 func (a *App) commandCatalog(k core.SessionKey) []core.Command {
 	session, _ := a.client.Session(k)
-	base := curatedCommands(session.Agent, a.capsOf(k))
-	if len(session.CommandDetails) > 0 {
-		base = mergeCommands(base, session.CommandDetails)
-	} else if len(session.Commands) > 0 {
-		extra := make([]core.Command, 0, len(session.Commands))
-		for _, name := range session.Commands {
-			extra = append(extra, core.Command{Name: name})
+	host := a.hostCommands(k, session)
+	hostNames := map[string]bool{}
+	for _, cmd := range host {
+		hostNames[strings.ToLower(cmd.Name)] = true
+		for _, alias := range cmd.Aliases {
+			hostNames[strings.ToLower(alias)] = true
 		}
-		base = mergeCommands(base, extra)
 	}
-	if cached := a.commandCache[k]; len(cached) > 0 {
-		base = mergeCommands(base, cached)
+	var agentRows []core.Command
+	if reported := a.reportedCommands(k, session); len(reported) > 0 {
+		agentRows = agentCommandsFromReported(session.Agent, reported)
+	} else {
+		agentRows = curatedCommands(session.Agent, a.capsOf(k))
 	}
-	// Every menu row is normalized once, so an alias reported by a runtime
-	// still finds its canonical row.
-	for i := range base {
-		base[i].Name = normalizeCommandName(session.Agent, base[i].Name)
-		aliases := make([]string, 0, len(base[i].Aliases))
-		for _, alias := range base[i].Aliases {
-			alias = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(alias), "/"))
-			if alias != "" && alias != base[i].Name {
-				aliases = append(aliases, alias)
+	// A terminal-mode row means "hand this to the agent's own TUI and show
+	// it". A structured runtime (ACP, Hermes) takes its commands as prompt
+	// text, so the same name stays a compose row there.
+	if session.Runtime != "tui" {
+		for i := range agentRows {
+			if agentRows[i].Mode == core.CommandModeTerminal {
+				agentRows[i].Mode = core.CommandModeCompose
 			}
 		}
-		base[i].Aliases = appendUnique(nil, aliases...)
 	}
-	return base
+	out := make([]core.Command, 0, len(host)+len(agentRows))
+	out = append(out, host...)
+	for _, cmd := range agentRows {
+		name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(cmd.Name, "/")))
+		if name == "" || hostNames[name] {
+			continue
+		}
+		cmd.Name = name
+		cmd.Origin = commandGroupOf(cmd)
+		if cmd.Mode == "" {
+			cmd.Mode = core.CommandModeCompose
+		}
+		aliases := make([]string, 0, len(cmd.Aliases))
+		for _, alias := range cmd.Aliases {
+			alias = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(alias, "/")))
+			if alias == "" || alias == name || hostNames[alias] {
+				continue
+			}
+			aliases = appendUnique(aliases, alias)
+		}
+		cmd.Aliases = aliases
+		out = append(out, cmd)
+	}
+	return out
+}
+
+func commandGroupOf(cmd core.Command) string {
+	switch cmd.Origin {
+	case core.CommandOriginHost, core.CommandOriginSkill:
+		return cmd.Origin
+	}
+	if cmd.Kind == "skill" {
+		return core.CommandOriginSkill
+	}
+	return core.CommandOriginAgent
+}
+
+func commandOriginRank(origin string) int {
+	switch origin {
+	case core.CommandOriginHost:
+		return 0
+	case core.CommandOriginSkill:
+		return 2
+	}
+	return 1
+}
+
+// lookupCommand resolves a typed command by its name or one of its aliases in
+// the session's own catalog.
+func (a *App) lookupCommand(k core.SessionKey, name string) (core.Command, bool) {
+	name = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(name, "/")))
+	if name == "" {
+		return core.Command{}, false
+	}
+	for _, cmd := range a.commandCatalog(k) {
+		if strings.EqualFold(cmd.Name, name) {
+			return cmd, true
+		}
+		for _, alias := range cmd.Aliases {
+			if strings.EqualFold(alias, name) {
+				return cmd, true
+			}
+		}
+	}
+	return core.Command{}, false
 }
 
 func filterCommands(commands []core.Command, query string) []core.Command {
@@ -271,6 +494,10 @@ func filterCommands(commands []core.Command, query string) []core.Command {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
+		oi, oj := commandOriginRank(commandGroupOf(out[i].cmd)), commandOriginRank(commandGroupOf(out[j].cmd))
+		if oi != oj {
+			return oi < oj
+		}
 		if out[i].rank != out[j].rank {
 			return out[i].rank < out[j].rank
 		}
@@ -297,7 +524,7 @@ type commandMenuKey struct {
 func commandItemsSignature(items []core.Command) string {
 	var b strings.Builder
 	for _, cmd := range items {
-		fmt.Fprintf(&b, "%s|%s|%s;", cmd.Name, cmd.Description, cmd.ArgumentHint)
+		fmt.Fprintf(&b, "%s|%s|%s|%s|%s;", cmd.Name, cmd.Description, cmd.ArgumentHint, cmd.Mode, commandGroupOf(cmd))
 	}
 	return b.String()
 }
@@ -348,9 +575,15 @@ func (a *App) commandMenuView(k core.SessionKey) {
 			ui.Text(S("command.noMatch")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Padding(Space8, Space12))
 			return
 		}
-		ui.ScrollView().Style(style.MaxHeight(220), style.Width(style.Fill)).Children(func() {
+		ui.ScrollView().Style(style.MaxHeight(240), style.Width(style.Fill)).Children(func() {
 			ui.Column().Style(style.Gap(0), style.Width(style.Fill)).Children(func() {
+				lastGroup := ""
 				for i, cmd := range items {
+					group := commandGroupOf(cmd)
+					if group != lastGroup {
+						lastGroup = group
+						ui.Text(S("command.group."+group)).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(a.pal.Text3), style.Padding(Space8, Space12, Space4, Space12)).Role(ui.RoleText).Unselectable()
+					}
 					a.commandMenuRow(k, cmd, i, i == index)
 				}
 			})
@@ -358,11 +591,25 @@ func (a *App) commandMenuView(k core.SessionKey) {
 	})
 }
 
+func commandModeTag(mode string) string {
+	switch mode {
+	case core.CommandModePicker:
+		return S("command.mode.picker")
+	case core.CommandModeTerminal:
+		return S("command.mode.terminal")
+	}
+	return ""
+}
+
 func (a *App) commandMenuRow(k core.SessionKey, cmd core.Command, index int, selected bool) {
 	desc := cmd.Description
+	tag := commandModeTag(cmd.Mode)
 	label := "/" + cmd.Name
 	if desc != "" {
 		label += " — " + desc
+	}
+	if tag != "" {
+		label += " (" + tag + ")"
 	}
 	row := ui.Row().Key("cmd-"+cmd.Name).Style(style.Width(style.Fill), style.MinHeight(32), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
 	if selected {
@@ -376,21 +623,49 @@ func (a *App) commandMenuRow(k core.SessionKey, cmd core.Command, index int, sel
 		if cmd.ArgumentHint != "" {
 			ui.Text(cmd.ArgumentHint).Style(style.Font(MonoCode), style.FontSize(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
 		}
+		if tag != "" {
+			ui.Text(tag).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true))
+		}
 	})
 	row.OnClick(func() { a.applyCommand(k, cmd) })
 }
 
-func (a *App) applyCommand(k core.SessionKey, cmd core.Command) {
-	if !a.hasSel.Get() || a.selected.Get() != k {
-		return
-	}
-	text := "/" + cmd.Name + " "
-	a.composer.Set(text)
+func (a *App) clearComposerCommand(k core.SessionKey) {
+	a.composer.Set("")
+	a.commandIndex = 0
+	a.commandSuppressed = ""
+	a.saveDraft()
+	a.refresh()
+}
+
+func (a *App) insertCommand(k core.SessionKey, cmd core.Command) {
+	a.composer.Set("/" + cmd.Name + " ")
 	a.commandIndex = 0
 	a.commandSuppressed = ""
 	a.saveDraft()
 	a.composerFocus.Set(true)
 	a.refresh()
+}
+
+// applyCommand is what choosing a menu row does, by the command's mode:
+// Compose fills the composer, Picker opens its window panel, Terminal hands
+// the command to the agent's own TUI and shows the terminal.
+func (a *App) applyCommand(k core.SessionKey, cmd core.Command) {
+	if !a.hasSel.Get() || a.selected.Get() != k {
+		return
+	}
+	switch cmd.Mode {
+	case core.CommandModePicker:
+		if a.runPickerCommand(k, cmd, "", "") {
+			return
+		}
+	case core.CommandModeTerminal:
+		if a.runTerminalCommand(k, cmd.Name, "", "") {
+			a.clearComposerCommand(k)
+			return
+		}
+	}
+	a.insertCommand(k, cmd)
 }
 
 // composerCommandKey handles the slash menu before the editor sees Up, Down,
@@ -416,18 +691,33 @@ func (a *App) composerCommandKey(k core.SessionKey, key ui.TextKey) bool {
 		a.commandIndex = ((a.commandIndex+step)%len(items) + len(items)) % len(items)
 		a.refresh()
 		return true
-	case (key.Key == ui.KeyTab || key.Key == ui.KeyEnter) && key.Mods == 0:
+	case key.Key == ui.KeyTab && key.Mods == 0:
 		if len(items) == 0 {
 			return false
 		}
 		idx := ((a.commandIndex % len(items)) + len(items)) % len(items)
 		cmd := items[idx]
-		next := "/" + cmd.Name + " "
-		key.SetText(next)
+		key.SetText("/" + cmd.Name + " ")
 		a.commandIndex = 0
 		a.commandSuppressed = ""
 		a.saveDraft()
 		a.refresh()
+		return true
+	case key.Key == ui.KeyEnter && key.Mods == 0:
+		if len(items) == 0 {
+			return false
+		}
+		idx := ((a.commandIndex % len(items)) + len(items)) % len(items)
+		cmd := items[idx]
+		if cmd.Mode == core.CommandModeCompose {
+			key.SetText("/" + cmd.Name + " ")
+			a.commandIndex = 0
+			a.commandSuppressed = ""
+			a.saveDraft()
+			a.refresh()
+			return true
+		}
+		a.applyCommand(k, cmd)
 		return true
 	case key.Key == ui.KeyEscape && key.Mods == 0:
 		a.commandSuppressed = text

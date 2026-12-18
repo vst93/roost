@@ -483,7 +483,35 @@ type Command struct {
 	ArgumentHint string   `json:"argumentHint,omitempty"`
 	Kind         string   `json:"kind,omitempty"`
 	Aliases      []string `json:"aliases,omitempty"`
+	// Mode says what choosing the command does. Empty behaves as Compose.
+	Mode string `json:"mode,omitempty"`
+	// Origin says whose command this is: the window's (host) or the agent's.
+	Origin string `json:"origin,omitempty"`
 }
+
+// Command modes separate what choosing a row does. They are the window's
+// normalized interaction model: a person reads the mode badge on the row and
+// knows whether the command fills the composer, opens a window picker, or
+// hands the terminal to the agent.
+const (
+	// CommandModeCompose inserts "/name " into the composer for the person to
+	// finish or send. It is the default for an agent command.
+	CommandModeCompose = "compose"
+	// CommandModePicker opens a window-owned panel: the model and reasoning
+	// picker, the new-conversation sheet.
+	CommandModePicker = "picker"
+	// CommandModeTerminal sends the command to the agent's own TUI and shows
+	// the terminal, because the screen it opens cannot be drawn in chat.
+	CommandModeTerminal = "terminal"
+)
+
+// Command origins group the slash menu: window-owned commands first, then the
+// agent's own catalog, then skills when a runtime reports them as a command.
+const (
+	CommandOriginHost  = "host"
+	CommandOriginAgent = "agent"
+	CommandOriginSkill = "skill"
+)
 
 // ModelOption is one model a runtime offers for a session.
 type ModelOption struct {
@@ -492,6 +520,16 @@ type ModelOption struct {
 	Provider    string `json:"provider,omitempty"`
 	Description string `json:"description,omitempty"`
 	Current     bool   `json:"current,omitempty"`
+}
+
+// EffortOption is one reasoning depth a runtime offers for a session. ID is
+// what the runtime accepts when switching; Level is the normalised depth the
+// window compares across agents.
+type EffortOption struct {
+	ID      string `json:"id"`
+	Level   string `json:"level,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Current bool   `json:"current,omitempty"`
 }
 
 // ContextUsage counts tokens in the model's context window at a reported instant.
