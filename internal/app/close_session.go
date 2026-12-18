@@ -78,19 +78,29 @@ func (a *App) closeButton(s core.Session) {
 		ui.Icon(icon("close")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.Text2), style.GroupHover(style.TextColor(a.pal.Danger)))
 	})
 	b.OnClick(func() {
-		if !a.settings.Get().ConfirmClose {
-			a.closeSession(s)
-			return
-		}
-		body := S("pane.closeConfirmBody")
-		if title := a.sessionTitle(s); title != "" {
-			body = title + "\n" + body
-		}
-		a.confirm = confirmState{open: true, title: S("pane.closeConfirmTitle"), body: body, action: S("pane.closeConfirmAction"), onYes: func() {
-			a.closeSession(s)
-		}}
-		a.refresh()
+		a.requestCloseSession(s)
 	})
+}
+
+// requestCloseSession is the one path to closing a pane: the header's close
+// button and the phone's overflow menu both ask here, so the confirmation
+// setting applies to both.
+func (a *App) requestCloseSession(s core.Session) {
+	if !a.closable(s) {
+		return
+	}
+	if !a.settings.Get().ConfirmClose {
+		a.closeSession(s)
+		return
+	}
+	body := S("pane.closeConfirmBody")
+	if title := a.sessionTitle(s); title != "" {
+		body = title + "\n" + body
+	}
+	a.confirm = confirmState{open: true, title: S("pane.closeConfirmTitle"), body: body, action: S("pane.closeConfirmAction"), onYes: func() {
+		a.closeSession(s)
+	}}
+	a.refresh()
 }
 
 // confirmOverlay draws the destructive confirmation outside the settings page:

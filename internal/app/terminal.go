@@ -517,6 +517,50 @@ func (a *App) terminalHeaderActions() {
 		paneWidth -= a.sidebarWidth
 	}
 	compactTools := paneWidth < 600
+	if a.phone() {
+		// A phone's header has room for one action cluster, not five 44-point
+		// buttons beside the title: new tab, the two splits, keyboard focus,
+		// copy and close are one overflow menu.
+		ui.Row().Style(style.Height(a.headerSurfaceHeight()), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
+			more := bareIconSquare("more", S("header.more"), a.actionSize())
+			more.PopoverMenuButton(func(m *ui.Menu) {
+				if a.terminalCreator(t.key.Source) != nil {
+					m.Item(S("terminal.new")).Disabled(a.creatingTerminal).OnClick(func() {
+						a.createTerminal(t.pane)
+					})
+				}
+				if a.splitter(t.key.Source) != nil && t.pane.ID != "" {
+					m.Item(S("pane.splitRight")).Disabled(a.splittingPane).OnClick(func() {
+						a.splitPane(t.pane, adapter.SplitRight)
+					})
+					m.Item(S("pane.splitDown")).Disabled(a.splittingPane).OnClick(func() {
+						a.splitPane(t.pane, adapter.SplitDown)
+					})
+				}
+				if keyboard {
+					m.Item(S("terminal.focus")).Disabled(!ready).OnClick(func() {
+						t.focusGrid = true
+						if t.native != nil && t.native.grid.Valid() {
+							t.native.grid.Focus()
+							t.focusGrid = false
+						}
+						a.refresh()
+					})
+				}
+				m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {
+					t.copyErr = a.writeClipboard(snapshotText(t))
+					t.copied = t.copyErr == nil
+				})
+				if a.closable(t.pane) {
+					m.Separator()
+					m.Item(S("pane.close")).OnClick(func() {
+						a.requestCloseSession(t.pane)
+					})
+				}
+			}, a.glassMenu())
+		})
+		return
+	}
 	ui.Row().Style(style.Height(a.headerSurfaceHeight()), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
 		if a.terminalCreator(t.key.Source) != nil {
 			bareIconSquare("plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {

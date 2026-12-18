@@ -1,0 +1,220 @@
+package app
+
+import (
+	"context"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
+)
+
+// phoneHeaderFixture is a herdr-like runtime that can close a pane, open a
+// terminal, and split it: everything the phone header has to fold into its
+// overflow menu.
+type phoneHeaderFixture struct {
+	workspaceFixture
+}
+
+func (f phoneHeaderFixture) CloseSession(context.Context, core.Session) error { return nil }
+func (f phoneHeaderFixture) CreateTerminal(context.Context, core.Session) (string, error) {
+	return "w1:p2", nil
+}
+func (f phoneHeaderFixture) SplitPane(context.Context, core.Session, adapter.SplitDirection) (string, error) {
+	return "w1:p2", nil
+}
+
+func attachPhoneHeaderFixture(t *testing.T, a *App) {
+	t.Helper()
+	a.client.Add(t.Context(), core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}, func(core.Source) (adapter.Adapter, error) {
+		return phoneHeaderFixture{workspaceFixture: workspaceFixture{sent: make(chan string, 4)}}, nil
+	})
+	waitSessions(t, a)
+}
+
+func namedNodes(tt *ui.Tester, name string) []ui.AccessInfo {
+	var out []ui.AccessInfo
+	for _, n := range tt.AccessAll() {
+		if n.Name == name && n.Bounds.W > 0 && n.Bounds.H > 0 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func TestPhoneHidesTheFloatingGearAndKeepsTheTabSettings(t *testing.T) {
+	// Phone: the bottom-left floating gear is gone (the tab bar already has
+	// Settings), and the tab remains.
+	a := phoneApp(t, "ios")
+	a.showSessionList()
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	settings := namedNodes(tt, S("header.settings"))
+	if len(settings) != 1 {
+		t.Fatalf("phone has %d controls named Settings, want only the tab bar's", len(settings))
+	}
+	if settings[0].Bounds.X < 200 {
+		t.Errorf("the phone's Settings control is at x=%g, which is the sidebar gear's place", settings[0].Bounds.X)
+	}
+	if _, ok := tt.AccessNamed(S("tab.settings")); !ok {
+		t.Error("the phone has no settings tab")
+	}
+	// Desktop narrow window at the same size keeps the floating gear: a narrow
+	// desktop is not a phone.
+	d := phoneApp(t, "linux")
+	d.showSessionList()
+	dtt := ui.NewTester(d.View, 390, 844)
+	dtt.Frame()
+	desk := namedNodes(dtt, S("header.settings"))
+	if len(desk) != 1 || desk[0].Bounds.X >= 100 {
+		t.Errorf("a narrow desktop lost its sidebar settings gear: %+v", desk)
+	}
+}
+
+func TestPhoneListToolbarKeepsRoomForSearch(t *testing.T) {
+	a := phoneApp(t, "ios")
+	a.showSessionList()
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("sidebar.recentSearches")); ok {
+		t.Error("recent searches is still an inline button inside the phone search field")
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, S("header.search"))
+	if !ok {
+		t.Fatal("no search field on the phone list")
+	}
+	if field.Bounds.W < 150 {
+		t.Errorf("phone search field is %g wide, want at least 150", field.Bounds.W)
+	}
+	more, ok := tt.AccessNamed(S("header.more"))
+	if !ok {
+		t.Fatal("no overflow button in the phone list toolbar")
+	}
+	tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
+	tt.Frame()
+	if !tt.HasText(S("header.new")) {
+		t.Errorf("the phone list overflow menu does not offer a new session: %v", tt.Texts())
+	}
+	// A narrow desktop window keeps the desktop toolbar: recent searches stays
+	// inside the search field instead of moving to an overflow menu.
+	d := phoneApp(t, "linux")
+	d.showSessionList()
+	dtt := ui.NewTester(d.View, 390, 844)
+	dtt.Frame()
+	if _, ok := dtt.AccessNamed(S("sidebar.recentSearches")); !ok {
+		t.Error("a narrow desktop lost its recent searches button")
+	}
+}
+
+func TestPhoneHeaderFoldsActionsAndFits(t *testing.T) {
+	const w, h = 390, 844
+	a := newTestNoSource(t)
+	a.platform = "ios"
+	attachPhoneHeaderFixture(t, a)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p2"}
+	a.open(k)
+	waitLoad(t, a)
+	for _, width := range []float32{320, 360, w} {
+		tt := ui.NewTester(a.View, width, h)
+		tt.Advance(MotionDuration * 3)
+		tt.Frame()
+		// Only one action cluster control on the phone: the overflow button.
+		more, ok := tt.AccessNamed(S("header.more"))
+		if !ok {
+			t.Fatalf("width %g: no header overflow", width)
+		}
+		if more.Bounds.W < TouchTarget || more.Bounds.H < TouchTarget {
+			t.Errorf("width %g: overflow is %g×%g", width, more.Bounds.W, more.Bounds.H)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleButton, S("pane.close")); ok {
+			t.Errorf("width %g: close is a visible header button on a phone", width)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleButton, S("header.search")); ok {
+			t.Errorf("width %g: search is a visible header button on a phone", width)
+		}
+		for _, n := range tt.AccessAll() {
+			b := n.Bounds
+			if b.W <= 0 || b.H <= 0 || b.Y+b.H > 70 {
+				continue
+			}
+			if b.X < -0.5 || b.X+b.W > width+0.5 {
+				t.Errorf("width %g: header control %q spans x=%g..%g, outside the window", width, n.Name, b.X, b.X+b.W)
+			}
+		}
+		tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
+		tt.Frame()
+		if !tt.HasText(S("header.search")) || !tt.HasText(S("pane.close")) {
+			t.Errorf("width %g: overflow menu is missing search or close: %v", width, tt.Texts())
+		}
+	}
+}
+
+func TestPhoneTerminalHeaderFoldsItsActions(t *testing.T) {
+	const w, h = 390, 844
+	for _, width := range []float32{320, 390} {
+		a := newTestNoSource(t)
+		a.platform = "ios"
+		attachPhoneHeaderFixture(t, a)
+		k := core.SessionKey{Source: "herdr", ID: "w1:p2"}
+		a.open(k)
+		waitLoad(t, a)
+		a.openTerminal()
+		waitTerminal(t, a)
+		tt := ui.NewTester(a.View, width, h)
+		tt.Advance(MotionDuration * 3)
+		tt.Frame()
+		more, ok := tt.AccessNamed(S("header.more"))
+		if !ok {
+			t.Fatalf("width %g: no terminal header overflow", width)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleButton, S("pane.splitRight")); ok {
+			t.Errorf("width %g: split right is still an inline header button on a phone", width)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleButton, S("terminal.new")); ok {
+			t.Errorf("width %g: new terminal is still an inline header button on a phone", width)
+		}
+		for _, n := range tt.AccessAll() {
+			b := n.Bounds
+			if b.W <= 0 || b.H <= 0 || b.Y+b.H > 70 {
+				continue
+			}
+			if b.X < -0.5 || b.X+b.W > width+0.5 {
+				t.Errorf("width %g: terminal header control %q spans x=%g..%g, outside the window", width, n.Name, b.X, b.X+b.W)
+			}
+		}
+		tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
+		tt.Frame()
+		for _, want := range []string{S("pane.splitRight"), S("pane.splitDown"), S("terminal.new"), S("pane.close")} {
+			if !tt.HasText(want) {
+				t.Errorf("width %g: terminal overflow menu is missing %q: %v", width, want, tt.Texts())
+			}
+		}
+	}
+}
+
+// The desktop header keeps its inline actions: the phone's folding is a phone
+// decision, not a window-width one.
+func TestDesktopHeaderKeepsInlineActions(t *testing.T) {
+	a := newTestNoSource(t)
+	a.platform = "linux"
+	attachPhoneHeaderFixture(t, a)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p2"}
+	a.open(k)
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("header.search")); !ok {
+		t.Error("desktop chat header lost its search button")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("pane.close")); !ok {
+		t.Error("desktop chat header lost its close button")
+	}
+	a.openTerminal()
+	waitTerminal(t, a)
+	tt.Frame()
+	for _, want := range []string{S("terminal.new"), S("pane.splitRight"), S("pane.splitDown")} {
+		if _, ok := tt.AccessByRole(ui.RoleButton, want); !ok {
+			t.Errorf("desktop terminal header lost its inline %q button", want)
+		}
+	}
+}

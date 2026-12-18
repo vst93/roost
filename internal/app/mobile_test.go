@@ -158,24 +158,19 @@ func TestPhoneTabBarIsNamedAndIconLed(t *testing.T) {
 func TestPhoneControlsAreThumbSized(t *testing.T) {
 	for _, c := range []struct {
 		platform string
-		want     float32
-	}{{"ios", TouchTarget}, {"android", TouchTarget}, {"linux", headerActionSize}} {
+		want     string
+		size     float32
+	}{{"ios", S("header.more"), TouchTarget}, {"android", S("header.more"), TouchTarget}, {"linux", S("header.search"), headerActionSize}} {
 		a := phoneApp(t, c.platform)
 		tt := ui.NewTester(a.View, 390, 844)
 		tt.Frame()
-		actions := 0
-		for _, want := range []string{S("header.search"), S("header.more")} {
-			info, ok := tt.AccessByRole(ui.RoleButton, want)
-			if !ok {
-				continue
-			}
-			actions++
-			if info.Bounds.H < c.want || info.Bounds.W < c.want {
-				t.Errorf("platform %q: %q is %g×%g, want at least %g×%g", c.platform, want, info.Bounds.W, info.Bounds.H, c.want, c.want)
-			}
+		node, ok := tt.AccessNamed(c.want)
+		if !ok {
+			t.Errorf("platform %q: no header action %q found", c.platform, c.want)
+			continue
 		}
-		if actions == 0 {
-			t.Errorf("platform %q: no header actions found", c.platform)
+		if node.Bounds.H < c.size || node.Bounds.W < c.size {
+			t.Errorf("platform %q: %q is %g×%g, want at least %g×%g", c.platform, c.want, node.Bounds.W, node.Bounds.H, c.size, c.size)
 		}
 	}
 }

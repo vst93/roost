@@ -308,8 +308,33 @@ func (a *App) nextNeeds() {
 func (a *App) sidebarToolbar(kind inventoryKind) {
 	a.ensureSidebarSignals()
 	a.resolveWorkspaceSource()
-	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space12, Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+	padH, gap := Space12, Space8
+	if a.phone() {
+		// The phone row is tighter at both ends so the search field keeps more
+		// of the width beside its controls.
+		padH, gap = Space8, Space4
+	}
+	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, padH, Space4, padH), style.Gap(gap), style.Align(style.Center)).Children(func() {
 		a.sidebarSearchField(kind)
+		if a.phone() {
+			// A phone's top row keeps only the controls a person presses while
+			// reading or narrowing the list: the search field, alerts when there
+			// are any, and the filter. Creating a session and recent searches are
+			// occasional, so they live in one overflow menu instead of taking the
+			// width the search field needs.
+			if n := len(a.client.Asks()); n > 0 {
+				a.glassIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
+					a.openRequests()
+				})
+			} else if n := len(a.needsSessions()); n > 0 {
+				a.glassIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()).Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
+					a.nextNeeds()
+				})
+			}
+			a.sidebarFilterButton()
+			a.sidebarPhoneOverflow(kind)
+			return
+		}
 		if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
 			a.glassIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
 				a.openNewChat()
@@ -332,22 +357,79 @@ func (a *App) sidebarToolbar(kind inventoryKind) {
 				a.nextNeeds()
 			})
 		}
-		trigger := a.glassIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
-		// The panel is sized to the room under this control, and that place
-		// is known when the trigger paints, not when it is made.
-		trigger.Draw(func(_ *ui.Painter, r ui.Rect) {
-			a.filterTrigger = r
-		})
-		if a.sidebarNav.refocusFilters {
-			trigger.Focus()
-			a.sidebarNav.refocusFilters = false
-		}
-		trigger.OnClick(func() {
-			a.sidebarNav.panel.Set(!a.sidebarNav.panel.Peek())
-		})
-		a.sidebarFilterPanel(trigger)
+		a.sidebarFilterButton()
 	})
 }
+
+// sidebarFilterButton is the one filter trigger, shared by the desktop row and
+// the phone row: the panel opens under the control it belongs to, which is why
+// its last painted place is kept.
+func (a *App) sidebarFilterButton() {
+	trigger := a.glassIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
+	trigger.Draw(func(_ *ui.Painter, r ui.Rect) {
+		a.filterTrigger = r
+	})
+	if a.sidebarNav.refocusFilters {
+		trigger.Focus()
+		a.sidebarNav.refocusFilters = false
+	}
+	trigger.OnClick(func() {
+		a.sidebarNav.panel.Set(!a.sidebarNav.panel.Peek())
+	})
+	a.sidebarFilterPanel(trigger)
+}
+
+// sidebarPhoneOverflow holds the list actions a phone's top row does not show
+// inline: creating a session (or a workspace), and the recent searches that on
+// desktop sit inside the search field.
+func (a *App) sidebarPhoneOverflow(kind inventoryKind) {
+	more := a.glassIconSquare("more", S("header.more"), a.actionSize()).Tooltip(S("header.more"))
+	more.PopoverMenuButton(func(m *ui.Menu) {
+		added := false
+		if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
+			m.Item(S("header.new")).OnClick(func() {
+				a.openNewChat()
+			})
+			added = true
+		}
+		if kind == inventoryHerdr {
+			from := a.newTerminalTarget()
+			if a.workspaceCreator(from.Source) != nil {
+				m.Item(S("workspace.new")).Disabled(a.creatingTerminal).OnClick(func() {
+					a.createWorkspace(from)
+				})
+				added = true
+			}
+		}
+		if history := a.sidebarSearch.history; len(history) > 0 {
+			if added {
+				m.Separator()
+			}
+			added = true
+			for i, entry := range history {
+				if i >= 5 {
+					break
+				}
+				entry := entry
+				m.Item(entry).OnClick(func() {
+					a.setSidebarQuery(entry)
+					if a.sidebarSearchFieldEl != nil {
+						a.sidebarSearchFieldEl.Focus()
+					}
+					a.refresh()
+				})
+			}
+			m.Item(S("sidebar.clearSearchHistory")).OnClick(func() {
+				a.clearSidebarSearchHistory()
+				a.refresh()
+			})
+		}
+		if !added {
+			m.Item(S("sidebar.noRecentSearches")).Disabled(true)
+		}
+	}, a.glassMenu())
+}
+
 func (a *App) sidebarControls() {
 	a.ensureSidebarSignals()
 	// The scope row sits under the glass toolbar with the same inner inset as

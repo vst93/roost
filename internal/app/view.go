@@ -1212,11 +1212,15 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		})
 		a.sessionInventory()
 		a.sidebarFooter()
-		// Settings floats at the bottom-left over the list; its glass face
-		// separates it from the connection line when the footer has one.
-		ui.Box().Style(style.Position(style.Absolute), style.Left(Space12), style.Bottom(paneInset+Space4), style.ZIndex(4)).Children(func() {
-			a.sidebarSettings()
-		})
+		// Settings floats at the bottom-left over the list on desktop; its glass
+		// face separates it from the connection line when the footer has one.
+		// A phone already has the tab bar's gear, so the floating one is a second
+		// way to the same page taking room from the list.
+		if !a.phone() {
+			ui.Box().Style(style.Position(style.Absolute), style.Left(Space12), style.Bottom(paneInset+Space4), style.ZIndex(4)).Children(func() {
+				a.sidebarSettings()
+			})
+		}
 	})
 }
 
@@ -2174,7 +2178,13 @@ func (a *App) sidebarEmpty() {
 	})
 }
 func (a *App) sidebarFooter() {
-	ui.Column().Style(style.Padding(0, Space12, paneInset, Space12+a.actionSize()+Space8), style.Gap(Space4)).Children(func() {
+	// The desktop gear floats over the list's bottom-left, so the footer starts
+	// to its right; a phone has no gear there and keeps the list's own inset.
+	left := Space12 + a.actionSize() + Space8
+	if a.phone() {
+		left = Space12
+	}
+	ui.Column().Style(style.Padding(0, Space12, paneInset, left), style.Gap(Space4)).Children(func() {
 		a.connectionLine()
 		a.demoNotice()
 	})
@@ -2298,7 +2308,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 						ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
 					})
 				}
-				if !compactTools {
+				if !compactTools && !a.phone() {
 					searchBtn := bareIconSquare("search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
 					searchBtn.OnClick(func() {
 						if a.searching.Get() {
@@ -2371,11 +2381,18 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 								st.WideChat = !st.WideChat
 							})
 						})
+						if a.phone() && a.closable(s) {
+							m.Separator()
+							m.Item(S("pane.close")).OnClick(func() {
+								a.requestCloseSession(s)
+							})
+						}
 					}, a.glassMenu())
 				}
-				// The close control is always the last in the cluster, at every
-				// width, so the destructive action keeps one place.
-				if a.closable(s) {
+				// The close control is always the last in the cluster on desktop,
+				// so the destructive action keeps one place. A phone's cluster is
+				// one overflow button, so close lives in its menu.
+				if a.closable(s) && !a.phone() {
 					a.closeButton(s)
 				}
 			})

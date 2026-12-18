@@ -325,6 +325,24 @@ func (a *App) sidebarSearchField(kind inventoryKind) {
 			}
 			return false
 		})
+		if a.phone() {
+			// On a phone the field shares its row with the other top controls, so
+			// it cannot give a permanent 44-point slot to a clear button that is
+			// invisible while the field is empty: the clear control comes and goes
+			// with the text. Recent searches moved to the list's overflow menu for
+			// the same reason: a second 44-point control inside the field left the
+			// text being typed about 66 points wide.
+			ui.Show(func() bool { return getSignal(q) != "" }, func() {
+				clear := bareIconSquare("close", S("sidebar.clearSearch"), a.tapSize(22))
+				clear.OnClick(func() {
+					a.rememberSidebarSearch(q.Peek())
+					a.setSidebarQuery("")
+					in.Focus()
+					a.refresh()
+				})
+			})
+			return
+		}
 		// The clear button's slot is always reserved, so the field never
 		// changes width when the first character is typed.
 		clearSlot := ui.Box().Style(style.Width(a.tapSize(22)), style.Height(a.tapSize(22)), style.NoShrink(true))
