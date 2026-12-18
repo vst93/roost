@@ -10,6 +10,7 @@ import (
 	"github.com/vst93/roost/internal/adapter/hermes"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/relay"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
 	"net"
@@ -42,6 +43,12 @@ func sourceFailure(err error) (title, hint string) {
 		return S("source.missing"), S("source.missingHint")
 	case adapter.IsUnsupported(err):
 		return S("source.unsupported"), S("source.unsupportedHint")
+	case errors.Is(err, relay.ErrSSHAuth):
+		return S("source.sshAuth"), S("source.sshAuthHint")
+	case errors.Is(err, relay.ErrSSHHostKey):
+		return S("source.sshHostKey"), S("source.sshHostKeyHint")
+	case errors.Is(err, relay.ErrSSHRemote):
+		return S("source.sshRemote"), S("source.sshRemoteHint")
 	default:
 		return S("source.unknown"), S("source.unknownHint")
 	}

@@ -273,8 +273,16 @@ func validateRemoteSource(src core.Source) error {
 		if strings.TrimSpace(src.SSHHost) == "" {
 			return fmt.Errorf("%s", S("remote.invalidAddress"))
 		}
-		if src.Kind != core.KindHermes && strings.TrimSpace(src.SSHRemoteAddr) == "" && strings.TrimSpace(src.Addr) == "" {
-			return fmt.Errorf("%s", S("remote.sshRemoteMissing"))
+		// The remote socket path is optional: the host resolves the tool's
+		// own default socket unless the person names another.
+		switch src.SSHAuth {
+		case "", "agent", "password":
+		case "key":
+			if strings.TrimSpace(src.SSHKeyPath) == "" {
+				return fmt.Errorf("%s", S("remote.sshKeyMissing"))
+			}
+		default:
+			return fmt.Errorf("%s", S("remote.sshAuthUnknown"))
 		}
 		return nil
 	case "relay-http":

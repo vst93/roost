@@ -141,3 +141,187 @@ func TestQuickSettingsDoesNotScaleOnSwitch(t *testing.T) {
 		t.Fatalf("quick settings moved/scaled on switch: before=%+v after=%+v", before.Bounds, after.Bounds)
 	}
 }
+
+// The panel is a hover stop on the chat page, not a leftover to find again
+// after settings. Clicking the gear closes it, and returning to the chat with
+// the pointer still resting on the gear does not reopen it; only leaving the
+// gear and visiting it again does.
+func TestQuickSettingsClosesOnClickAndStaysClosedOnReturn(t *testing.T) {
+	a := newTestNoSource(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	gear, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
+	if !ok {
+		t.Fatal("settings button missing")
+	}
+	at := ui.Point{X: gear.Bounds.X + gear.Bounds.W/2, Y: gear.Bounds.Y + gear.Bounds.H/2}
+	tt.MoveTo(at)
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	if _, open := tt.AccessByRole(ui.RoleRadio, S("settings.themeLight")); !open {
+		t.Fatal("hovering the gear did not open quick settings")
+	}
+	tt.ClickAt(at)
+	tt.Frame()
+	if a.screen.Get() != ScreenSettings {
+		t.Fatal("gear click did not open the full settings page")
+	}
+	if _, open := tt.AccessByRole(ui.RoleButton, S("quick.allSettings")); open {
+		t.Fatal("quick settings stayed on screen after clicking into settings")
+	}
+	// Back to the chat with the pointer still where the gear is: no popup.
+	if err := tt.Click(S("settings.backToChat")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.screen.Get() != ScreenChat {
+		t.Fatal("back button did not return to the chat")
+	}
+	if _, open := tt.AccessByRole(ui.RoleButton, S("quick.allSettings")); open {
+		t.Fatal("quick settings reopened on return to the chat")
+	}
+	// Leaving and visiting the gear again opens it once more.
+	tt.MoveTo(ui.Point{X: 20, Y: 350})
+	tt.Frame()
+	tt.MoveTo(at)
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	if _, open := tt.AccessByRole(ui.RoleRadio, S("settings.themeLight")); !open {
+		t.Fatal("hovering the gear again did not reopen quick settings")
+	}
+}
+
+// The panel's last row is the door to the full settings page, above the gear
+// and inside the panel.
+func TestQuickSettingsHasAnAllSettingsRow(t *testing.T) {
+	a := newTestNoSource(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	gear, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
+	if !ok {
+		t.Fatal("settings button missing")
+	}
+	tt.MoveTo(ui.Point{X: gear.Bounds.X + gear.Bounds.W/2, Y: gear.Bounds.Y + gear.Bounds.H/2})
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	row, ok := tt.AccessByRole(ui.RoleButton, S("quick.allSettings"))
+	if !ok {
+		t.Fatalf("quick settings has no all-settings row: %v", tt.Texts())
+	}
+	light, ok := tt.AccessByRole(ui.RoleRadio, S("settings.themeLight"))
+	if !ok {
+		t.Fatal("theme choices missing")
+	}
+	if row.Bounds.Y < light.Bounds.Y+light.Bounds.H {
+		t.Fatalf("all-settings row sits above the choices: row=%+v choices=%+v", row.Bounds, light.Bounds)
+	}
+	if row.Bounds.Y+row.Bounds.H > gear.Bounds.Y {
+		t.Fatalf("all-settings row is below the gear: row=%+v gear=%+v", row.Bounds, gear.Bounds)
+	}
+	tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
+	tt.Frame()
+	if a.screen.Get() != ScreenSettings {
+		t.Fatal("all-settings row did not open the full settings page")
+	}
+	if _, open := tt.AccessByRole(ui.RoleButton, S("quick.allSettings")); open {
+		t.Fatal("quick settings stayed on screen after the all-settings row")
+	}
+}
+
+// Moving onto the gear and clicking straight away is a click into settings, not
+// a hover stop: no quick panel may show on the way there, or come back with the
+// person.
+func TestQuickSettingsFastClickNeverShowsThePanel(t *testing.T) {
+	a := newTestNoSource(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	gear, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
+	if !ok {
+		t.Fatal("settings button missing")
+	}
+	at := ui.Point{X: gear.Bounds.X + gear.Bounds.W/2, Y: gear.Bounds.Y + gear.Bounds.H/2}
+	tt.MoveTo(ui.Point{X: 120, Y: 400})
+	tt.Frame()
+	tt.ClickAt(at)
+	tt.Frame()
+	if a.screen.Get() != ScreenSettings {
+		t.Fatalf("gear click did not open settings: screen=%v", a.screen.Get())
+	}
+	if _, open := tt.AccessByRole(ui.RoleButton, S("quick.allSettings")); open {
+		t.Fatal("quick settings showed on the settings screen after a click straight onto the gear")
+	}
+	// Hover opened it earlier in this test run; returning to the chat must not
+	// carry it back.
+	a.closeSettings()
+	tt.Frame()
+	tt.Advance(400 * time.Millisecond)
+	if _, open := tt.AccessByRole(ui.RoleButton, S("quick.allSettings")); open {
+		t.Fatal("quick settings reopened on returning from settings")
+	}
+}
+
+// The panel waits for the pointer to rest on the gear: a pass over it does not
+// open it, and the wait is cancelled by leaving before it elapses.
+func TestQuickSettingsHoverWaitsForThePointerToRest(t *testing.T) {
+	a := newTestNoSource(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	gear, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
+	if !ok {
+		t.Fatal("settings button missing")
+	}
+	at := ui.Point{X: gear.Bounds.X + gear.Bounds.W/2, Y: gear.Bounds.Y + gear.Bounds.H/2}
+	tt.MoveTo(at)
+	tt.Frame()
+	if _, open := tt.AccessByRole(ui.RoleButton, S("quick.allSettings")); open {
+		t.Fatal("quick settings opened the moment the pointer touched the gear")
+	}
+	tt.MoveTo(ui.Point{X: 120, Y: 400})
+	tt.Advance(400 * time.Millisecond)
+	if _, open := tt.AccessByRole(ui.RoleButton, S("quick.allSettings")); open {
+		t.Fatal("a pointer that passed over the gear opened quick settings")
+	}
+	tt.MoveTo(at)
+	tt.Advance(quickHoverOpenDelay + 120*time.Millisecond)
+	if _, open := tt.AccessByRole(ui.RoleButton, S("quick.allSettings")); !open {
+		t.Fatal("resting on the gear did not open quick settings")
+	}
+}
+
+// A pointer that moves on the gear itself after returning from settings is a
+// fresh hover; a pointer left resting there is not.
+func TestQuickSettingsReturningWithPointerOnGearStaysClosed(t *testing.T) {
+	a := newTestNoSource(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	gear, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
+	if !ok {
+		t.Fatal("settings button missing")
+	}
+	at := ui.Point{X: gear.Bounds.X + gear.Bounds.W/2, Y: gear.Bounds.Y + gear.Bounds.H/2}
+	tt.MoveTo(at)
+	tt.Advance(quickHoverOpenDelay + 120*time.Millisecond)
+	if _, open := tt.AccessByRole(ui.RoleButton, S("quick.allSettings")); !open {
+		t.Fatal("resting on the gear did not open quick settings")
+	}
+	tt.ClickAt(at)
+	tt.Frame()
+	if a.screen.Get() != ScreenSettings {
+		t.Fatalf("gear click did not open settings: screen=%v", a.screen.Get())
+	}
+	// Back to the chat by keyboard, pointer still on the gear: no popup, even
+	// after the delay.
+	a.closeSettings()
+	tt.Advance(quickHoverOpenDelay + 200*time.Millisecond)
+	if _, open := tt.AccessByRole(ui.RoleButton, S("quick.allSettings")); open {
+		t.Fatal("quick settings reopened on returning with the pointer resting on the gear")
+	}
+	// Moving away and back is a fresh hover.
+	tt.MoveTo(ui.Point{X: 120, Y: 400})
+	tt.Frame()
+	tt.MoveTo(at)
+	tt.Advance(quickHoverOpenDelay + 120*time.Millisecond)
+	if _, open := tt.AccessByRole(ui.RoleButton, S("quick.allSettings")); !open {
+		t.Fatal("returning to the gear did not open quick settings again")
+	}
+}

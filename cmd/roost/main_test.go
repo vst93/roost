@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/egoist/mygo"
+)
 
 // The entry point is the one Go package here with no test, and most of it is
 // mygo's window plumbing that cannot run without a display. One piece is pure
@@ -62,5 +66,20 @@ func TestShortEnvironmentValuesDoNotPanic(t *testing.T) {
 			}()
 			languageIsChinese(env(map[string]string{"LANG": v}))
 		}()
+	}
+}
+
+// A release build links mygo.json's version as mygo's package version; the
+// app reports that rather than a stale source constant, so the binary, the
+// installer and the tag agree.
+func TestAppVersionPrefersThePackagedVersion(t *testing.T) {
+	defer func(v string) { mygo.App.SetVersion(v) }(mygo.App.Version())
+	mygo.App.SetVersion("1.4.2")
+	if got := appVersion(); got != "1.4.2" {
+		t.Fatalf("appVersion() = %q, want the packaged version", got)
+	}
+	mygo.App.SetVersion("")
+	if got := appVersion(); got != version {
+		t.Fatalf("appVersion() without a packaged version = %q, want the source default %q", got, version)
 	}
 }

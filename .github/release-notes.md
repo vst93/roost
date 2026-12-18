@@ -8,6 +8,8 @@ roost 是 MyGo 原生应用：桌面端与手机端都是同一个 Go 程序自�
 - 构建时间：{{BUILD_TIME}}
 - Workflow 运行记录：{{RUN_URL}}
 
+{{CHANGES}}
+
 ## 一、主应用 roost（带界面）
 
 | 你的系统 / 设备 | 推荐下载 | 其他文件与说明 |

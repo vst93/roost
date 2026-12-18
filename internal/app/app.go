@@ -399,6 +399,7 @@ type App struct {
 	previewVersion             uint64
 	previewDone                *ui.Signal[bool]
 	sent                       map[core.SessionKey]*core.Event
+	sentMeta                   map[core.SessionKey]sentMeta
 	queued                     map[core.SessionKey][]queuedMessage
 	queueSeq                   uint64
 	queueGates                 map[core.SessionKey]queueTurnGate
@@ -458,6 +459,7 @@ type App struct {
 	userMarkdown               markdown.Options
 	folded                     map[string]bool
 	quickOpen                  *ui.Signal[bool]
+	quickHoverSuppressed       bool
 	contentMode                int
 	searching                  *ui.Signal[bool]
 	query                      *ui.Signal[string]
@@ -534,6 +536,10 @@ type settingsForm struct {
 	sshUser       *ui.Signal[string]
 	sshPort       *ui.Signal[string]
 	sshRemoteAddr *ui.Signal[string]
+	sshAuth       *ui.Signal[int]
+	sshKeyPath    *ui.Signal[string]
+	sshKeyPass    *ui.Signal[string]
+	sshPassword   *ui.Signal[string]
 	relayTarget   *ui.Signal[string]
 	token         *ui.Signal[string]
 	user          *ui.Signal[string]
@@ -551,6 +557,9 @@ type formValues struct {
 	kind, transport            int
 	sshHost, sshUser, sshPort  string
 	sshRemoteAddr, relayTarget string
+	sshAuth                    int
+	sshKeyPath                 string
+	sshKeyPass, sshPassword    string
 	token, user, pass          string
 }
 
@@ -692,11 +701,10 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.BaseURL = relayBaseURL(src)
 			cfg.RelayBase = strings.TrimRight(strings.TrimSpace(src.Addr), "/")
 		} else if src.Transport == "ssh" && src.SSHHost != "" {
-			remoteAddr := src.SSHRemoteAddr
-			if remoteAddr == "" {
-				remoteAddr = "127.0.0.1:9119"
-			}
-			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: remoteAddr}
+			// Hermes listens on loopback TCP; its default is known without
+			// asking the host.
+			remoteAddr, remoteKind, _, _ := sshTunnelTargets(src)
+			sshCfg := a.sshConfig(src, remoteAddr, remoteKind)
 			cfg.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
@@ -710,16 +718,15 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 	case core.KindHerdrTUI:
 		cfg := herdrtui.Config{Socket: src.Addr, SourceID: src.ID}
 		if src.Transport == "ssh" && src.SSHHost != "" {
-			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr}
-			if sshCfg.RemoteAddr == "" {
-				sshCfg.RemoteAddr = src.Addr
-			}
+			// An empty path asks the remote host for its default socket,
+			// the way herdr's own discovery does.
+			remoteAddr, remoteKind, terminalAddr, terminalKind := sshTunnelTargets(src)
+			sshCfg := a.sshConfig(src, remoteAddr, remoteKind)
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
-			if socket, ok := herdrtui.ClientSocketPath(sshCfg.RemoteAddr); ok {
-				terminalSSH := sshCfg
-				terminalSSH.RemoteAddr = socket
+			if terminalAddr != "" || terminalKind != "" {
+				terminalSSH := a.sshConfig(src, terminalAddr, terminalKind)
 				cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
 					return relay.DialSSHStdio(ctx, terminalSSH)
 				}
@@ -738,10 +745,8 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 	case core.KindHerdrCore:
 		cfg := herdrcore.Config{Socket: src.Addr, SourceID: src.ID}
 		if src.Transport == "ssh" && src.SSHHost != "" {
-			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr}
-			if sshCfg.RemoteAddr == "" {
-				sshCfg.RemoteAddr = src.Addr
-			}
+			remoteAddr, remoteKind, _, _ := sshTunnelTargets(src)
+			sshCfg := a.sshConfig(src, remoteAddr, remoteKind)
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
@@ -772,6 +777,17 @@ func (a *App) secret(id core.SourceID, field string) string {
 		return ""
 	}
 	return string(b)
+}
+
+// sshConfig is the SSH tunnel described by src, with the credential that lives
+// in the system keychain. The auth method is part of the saved source, the
+// secrets are not.
+func (a *App) sshConfig(src core.Source, remoteAddr, remoteKind string) relay.SSHConfig {
+	return relay.SSHConfig{
+		Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: remoteAddr, RemoteKind: remoteKind,
+		Auth: src.SSHAuth, KeyPath: src.SSHKeyPath,
+		Password: a.secret(src.ID, "sshpass"), KeyPassphrase: a.secret(src.ID, "sshkeypass"),
+	}
 }
 func (a *App) Close() {
 	a.stopDiscovery()
@@ -1020,14 +1036,8 @@ func (a *App) load(k core.SessionKey) {
 				a.findNotice = ""
 			}
 			a.applySentAttachments(k, page.Events)
-			matchedSent := false
-			if sent := a.sent[k]; sent != nil {
-				matchedSent = adoptSentAttachments(page.Events, sent)
-				if matchedSent || transcriptHasUserText(page.Events, sent.Text) {
-					matchedSent = true
-					delete(a.sent, k)
-				}
-			}
+			page.Events = projectAttachmentRefs(page.Events)
+			a.settleSent(k, page.Events)
 			loadedOlder := a.transcriptHistoryFull.Peek()
 			if loadedOlder {
 				a.transcript.Set(mergeTranscriptSnapshot(a.transcript.Get(), page.Events))
@@ -1089,7 +1099,7 @@ func (a *App) loadOlderTranscript() {
 					seen[ev.ID] = true
 				}
 				var prepend []core.Event
-				for _, ev := range page.Events {
+				for _, ev := range projectAttachmentRefs(page.Events) {
 					if !seen[ev.ID] {
 						prepend = append(prepend, ev)
 					}
@@ -1423,46 +1433,22 @@ func (a *App) drainPending() {
 
 const localSentID = "local-sent"
 
+// transcriptHasUserText reports whether the read returned the message this
+// window sent. See sent.go for the matching rules: a runtime may rewrite
+// whitespace and may append attachment references to the prompt text.
 func transcriptHasUserText(events []core.Event, text string) bool {
-	want := strings.Join(strings.Fields(text), " ")
+	want := normalizeMessageText(text)
 	if want == "" {
 		return false
 	}
-	for i := len(events) - 1; i >= 0 && i >= len(events)-12; i-- {
+	for i := len(events) - 1; i >= 0; i-- {
 		e := events[i]
 		if e.Role != core.RoleUser || e.Kind != core.EventMessage {
 			continue
 		}
-		if strings.Join(strings.Fields(e.Text), " ") == want {
+		if normalizeMessageText(e.Text) == want {
 			return true
 		}
-	}
-	return false
-}
-
-// adoptSentAttachments carries the composer's attachment list onto the
-// runtime's copy of a just-sent message when the runtime does not echo them
-// (terminal-backed agents only receive their paths). It reports whether the
-// snapshot already holds the sent message.
-func adoptSentAttachments(events []core.Event, sent *core.Event) bool {
-	if sent == nil {
-		return false
-	}
-	want := strings.Join(strings.Fields(sent.Text), " ")
-	for i := len(events) - 1; i >= 0 && i >= len(events)-12; i-- {
-		e := &events[i]
-		if e.Role != core.RoleUser || e.Kind != core.EventMessage {
-			continue
-		}
-		matchesText := want != "" && strings.Join(strings.Fields(e.Text), " ") == want
-		matchesMedia := want == "" && len(sent.Attachments) > 0 && (len(e.Attachments) > 0 || strings.TrimSpace(e.Text) == "")
-		if !matchesText && !matchesMedia {
-			continue
-		}
-		if len(e.Attachments) == 0 && len(sent.Attachments) > 0 {
-			e.Attachments = copyAttachments(sent.Attachments)
-		}
-		return true
 	}
 	return false
 }
@@ -1709,6 +1695,7 @@ func (a *App) send() {
 		a.sent = make(map[core.SessionKey]*core.Event)
 	}
 	a.sent[k] = &core.Event{ID: localSentID, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: time.Now(), Streaming: true, Attachments: copyAttachments(atts)}
+	a.noteSent(k, a.sent[k])
 	a.rememberSentAttachments(k, text, atts)
 	sentSig := attachmentSignature(atts)
 	started := time.Now()
@@ -1732,12 +1719,13 @@ func (a *App) send() {
 		a.update(func() {
 			delete(a.draining, k)
 			if err != nil {
-				delete(a.sent, k)
+				a.forgetSent(k)
 				a.toastErr(S("composer.sendUnconfirmed"))
 				a.refresh()
 				a.pumpQueues()
 				return
 			}
+			a.markSentAccepted(k)
 			selected := a.hasSel.Get() && a.selected.Get() == k
 			clearDraft := false
 			saveErr := a.local.Update(k, func(s *store.SessionLocal) {

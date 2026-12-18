@@ -89,6 +89,7 @@ func (a *App) clearSourceCredentials() {
 	id := a.form.editing.ID
 	_, err := writeSourceCredentials(mygo.Secrets, id, []sourceCredential{
 		{field: "token", remove: true}, {field: "user", remove: true}, {field: "pass", remove: true},
+		{field: "sshpass", remove: true}, {field: "sshkeypass", remove: true},
 	})
 	if err != nil {
 		a.form.err = err
@@ -99,6 +100,8 @@ func (a *App) clearSourceCredentials() {
 	a.form.token.Set("")
 	a.form.user.Set("")
 	a.form.pass.Set("")
+	a.form.sshPassword.Set("")
+	a.form.sshKeyPass.Set("")
 	a.form.testMsg = ""
 	a.form.err = nil
 	a.replaceConnections()

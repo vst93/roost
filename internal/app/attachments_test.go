@@ -375,3 +375,79 @@ func TestTranscriptKeepsSentAttachmentsAcrossTerminalStyleRefreshes(t *testing.T
 	}
 	t.Fatal("user event disappeared after refresh")
 }
+
+// Paste that carries both text and files: the text must still be inserted,
+// and the files attached.
+func TestPasteTextAndFilesTogether(t *testing.T) {
+	f := &mediaFixture{session: core.Session{ID: "one", Source: "media", Title: "Paste", Status: core.StatusIdle, Writable: true}}
+	a, k, tt := mediaApp(t, f)
+	editor, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label"))
+	if !ok {
+		t.Fatal("composer editor missing")
+	}
+	tt.ClickAt(ui.Point{X: editor.Bounds.X + 8, Y: editor.Bounds.Y + editor.Bounds.H/2})
+	dir := t.TempDir()
+	f1 := filepath.Join(dir, "a.txt")
+	os.WriteFile(f1, []byte("one"), 0o600)
+	files, _ := transfer.FileData(f1)
+	items := append([]transfer.Item{transfer.NewItem(transfer.Bytes(transfer.Text, []byte("hello text")))}, files.Items()...)
+	tt.SetClipboardData(transfer.New(items...))
+	tt.Command("paste")
+	tt.Frame()
+	if a.composer.Get() != "hello text" {
+		t.Fatalf("text paste lost: %q", a.composer.Get())
+	}
+	if len(a.attachmentsOf(k)) != 1 {
+		t.Fatalf("file paste lost: %+v", a.attachmentsOf(k))
+	}
+}
+
+// A file manager copies a file's path as text as well as the file list. The
+// path must not be pasted into the composer beside the attachment chip.
+func TestPasteFilePathsAsTextAreConsumed(t *testing.T) {
+	f := &mediaFixture{session: core.Session{ID: "one", Source: "media", Title: "Paste", Status: core.StatusIdle, Writable: true}}
+	a, k, tt := mediaApp(t, f)
+	editor, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label"))
+	if !ok {
+		t.Fatal("composer editor missing")
+	}
+	tt.ClickAt(ui.Point{X: editor.Bounds.X + 8, Y: editor.Bounds.Y + editor.Bounds.H/2})
+	dir := t.TempDir()
+	f1 := filepath.Join(dir, "a.txt")
+	os.WriteFile(f1, []byte("one"), 0o600)
+	files, _ := transfer.FileData(f1)
+	items := append(files.Items(), transfer.NewItem(transfer.Bytes(transfer.Text, []byte(f1))))
+	tt.SetClipboardData(transfer.New(items...))
+	tt.Command("paste")
+	tt.Frame()
+	if a.composer.Get() != "" {
+		t.Fatalf("the file path was pasted as text: %q", a.composer.Get())
+	}
+	if len(a.attachmentsOf(k)) != 1 {
+		t.Fatalf("file paste lost: %+v", a.attachmentsOf(k))
+	}
+}
+
+// A pasted image with words beside it keeps the words: only the references
+// themselves are consumed.
+func TestPasteImageWithCaptionKeepsTheCaption(t *testing.T) {
+	f := &mediaFixture{session: core.Session{ID: "one", Source: "media", Title: "Paste", Status: core.StatusIdle, Writable: true}}
+	a, k, tt := mediaApp(t, f)
+	editor, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label"))
+	if !ok {
+		t.Fatal("composer editor missing")
+	}
+	tt.ClickAt(ui.Point{X: editor.Bounds.X + 8, Y: editor.Bounds.Y + editor.Bounds.H/2})
+	tt.SetClipboardData(transfer.New(transfer.NewItem(
+		transfer.Bytes(transfer.PNG, mediaPNG(t)),
+		transfer.Bytes(transfer.Text, []byte("what is this")),
+	)))
+	tt.Command("paste")
+	tt.Frame()
+	if a.composer.Get() != "what is this" {
+		t.Fatalf("caption lost: %q", a.composer.Get())
+	}
+	if len(a.attachmentsOf(k)) != 1 {
+		t.Fatalf("image paste lost: %+v", a.attachmentsOf(k))
+	}
+}

@@ -38,6 +38,12 @@ func (a *App) openSettings() {
 	if a.blockQueueEditNavigation() {
 		return
 	}
+	// The quick-settings panel is a stop on the chat page, not something to
+	// carry into settings and back: clicking the gear navigates away, so the
+	// panel closes and the way back shows no leftover popup.
+	if a.quickOpen != nil {
+		a.quickOpen.Set(false)
+	}
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
@@ -59,6 +65,13 @@ func (a *App) closeSettings() {
 	a.cancelFormTest()
 	a.stopDiscovery()
 	a.confirm = confirmState{}
+	// The quick panel belongs to the chat page: coming back must not show a
+	// popup the person already left, and a pointer still resting on the gear
+	// waits until it actually moves (sidebar's pointer move re-arms hover).
+	if a.quickOpen != nil {
+		a.quickOpen.Set(false)
+	}
+	a.quickHoverSuppressed = true
 	a.screen.Set(ScreenChat)
 	a.settingsSources = false
 	a.settingsPage = settingsSourcePage
@@ -75,6 +88,8 @@ func (a *App) formSnapshot() formValues {
 		kind: a.form.kind.Peek(), transport: a.form.transport.Peek(),
 		sshHost: a.form.sshHost.Peek(), sshUser: a.form.sshUser.Peek(), sshPort: a.form.sshPort.Peek(),
 		sshRemoteAddr: a.form.sshRemoteAddr.Peek(), relayTarget: a.form.relayTarget.Peek(),
+		sshAuth: a.form.sshAuth.Peek(), sshKeyPath: a.form.sshKeyPath.Peek(),
+		sshKeyPass: a.form.sshKeyPass.Peek(), sshPassword: a.form.sshPassword.Peek(),
 		token: a.form.token.Peek(), user: a.form.user.Peek(), pass: a.form.pass.Peek(),
 	}
 }
@@ -245,17 +260,21 @@ func (a *App) editSource(src core.Source) {
 	a.form.sshUser.Set(src.SSHUser)
 	a.form.sshPort.Set(sshPort)
 	a.form.sshRemoteAddr.Set(src.SSHRemoteAddr)
+	a.form.sshAuth.Set(sshAuthIndex(src.SSHAuth))
+	a.form.sshKeyPath.Set(src.SSHKeyPath)
 	a.form.relayTarget.Set(src.RelayTarget)
 	if src.ID != "" {
 		a.form.token.Set(a.secret(src.ID, "token"))
 		a.form.user.Set(a.secret(src.ID, "user"))
 		a.form.pass.Set(a.secret(src.ID, "pass"))
+		a.form.sshPassword.Set(a.secret(src.ID, "sshpass"))
+		a.form.sshKeyPass.Set(a.secret(src.ID, "sshkeypass"))
 	}
 	a.form.base = a.formSnapshot()
 	a.refresh()
 }
 func newSettingsForm() settingsForm {
-	return settingsForm{name: ui.NewSignal(""), addr: ui.NewSignal(""), kind: ui.NewSignal(0), transport: ui.NewSignal(0), sshHost: ui.NewSignal(""), sshUser: ui.NewSignal(""), sshPort: ui.NewSignal(""), sshRemoteAddr: ui.NewSignal(""), relayTarget: ui.NewSignal(""), token: ui.NewSignal(""), user: ui.NewSignal(""), pass: ui.NewSignal("")}
+	return settingsForm{name: ui.NewSignal(""), addr: ui.NewSignal(""), kind: ui.NewSignal(0), transport: ui.NewSignal(0), sshHost: ui.NewSignal(""), sshUser: ui.NewSignal(""), sshPort: ui.NewSignal(""), sshRemoteAddr: ui.NewSignal(""), sshAuth: ui.NewSignal(0), sshKeyPath: ui.NewSignal(""), sshKeyPass: ui.NewSignal(""), sshPassword: ui.NewSignal(""), relayTarget: ui.NewSignal(""), token: ui.NewSignal(""), user: ui.NewSignal(""), pass: ui.NewSignal("")}
 }
 
 var sourceKindNames = []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP", "DSH"}
@@ -656,10 +675,8 @@ func (a *App) sourceFields() {
 				}, func(tr int) {
 					switch tr {
 					case 1:
-						field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
-						field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
-						field(S("remote.sshPort"), a.form.sshPort, "22", "")
-						field(S("remote.sshSocket"), a.form.sshRemoteAddr, "127.0.0.1:9119", "")
+						a.sshFields(field, compact)
+						a.sshAuthFields(compact)
 					case 2:
 						field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
 						field(S("remote.relayTarget"), a.form.relayTarget, "", S("remote.relayTargetHint"))
@@ -700,10 +717,8 @@ func (a *App) sourceFields() {
 				}, func(tr int) {
 					switch tr {
 					case 1:
-						field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
-						field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
-						field(S("remote.sshPort"), a.form.sshPort, "22", "")
-						field(S("remote.sshSocket"), a.form.sshRemoteAddr, "/run/user/1000/herdr.sock", "")
+						a.sshFields(field, compact)
+						a.sshAuthFields(compact)
 					case 2:
 						field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
 						field(S("remote.relayTarget"), a.form.relayTarget, "", S("remote.relayTargetHint"))
@@ -730,6 +745,115 @@ func (a *App) sourceFields() {
 		a.rev.Get()
 		if a.confirm.open {
 			a.confirmDialog()
+		}
+	})
+}
+
+// sshFields are the connection half of an SSH tunnel: where to connect, and
+// under a fold, which socket on the far side to reach. The fold starts closed
+// because the host resolves the tool's own default socket; a person only opens
+// it when the far side keeps herdr somewhere else.
+func (a *App) sshFields(field func(label string, v *ui.Signal[string], placeholder, hint string), compact bool) {
+	field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", "")
+	field(S("remote.sshUser"), a.form.sshUser, "ubuntu", "")
+	field(S("remote.sshPort"), a.form.sshPort, "22", "")
+	socket := "/run/user/1000/herdr.sock"
+	if kindOf(a.form.kind.Peek()) == core.KindHermes {
+		socket = "127.0.0.1:9119"
+	}
+	// The fold's own state: open when the source already carries a path, so an
+	// older source's explicit socket is never hidden from the person editing it.
+	open := ui.NewSignal(strings.TrimSpace(a.form.sshRemoteAddr.Peek()) != "")
+	ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+		b := ui.ButtonBase().Style(
+			style.Width(style.Fill),
+			style.MinHeight(a.actionSize()),
+			style.Padding(0, 0),
+			style.Gap(Space4),
+			style.Justify(style.Start),
+			style.Align(style.Center),
+			style.Radius(RadiusControl),
+			style.Hover(style.Background(a.pal.hoverWash())),
+			style.Pressed(style.Background(a.pal.pressWash())),
+			ui.Animate(colourTransition()),
+		).Label(S("remote.sshSocketCustom")).Tooltip(S("remote.sshSocketCustomHint"))
+		b.FocusRing(true)
+		b.Expanded(open)
+		b.OnClick(func() {
+			open.Set(!open.Peek())
+		})
+		b.Children(func() {
+			ui.Dynamic(func() {
+				name := "chevron-right"
+				if open.Peek() {
+					name = "chevron-down"
+				}
+				ui.Icon(icon(name)).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text2))
+				ui.Text(S("remote.sshSocketCustom")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			})
+		})
+	})
+	ui.Dynamic(func() {
+		if !open.Get() {
+			return
+		}
+		field(S("remote.sshSocket"), a.form.sshRemoteAddr, socket, S("remote.sshSocketHint"))
+	})
+}
+
+// sshAuthFields is how the SSH client proves who it is. A remote machine
+// reached over SSH has its own login: without a method and its credential a
+// herdr or Hermes source over SSH cannot connect at all. The method and the key
+// path are saved with the source; the password and key passphrase go to the
+// system keychain like every other credential.
+func (a *App) sshAuthFields(compact bool) {
+	ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+		ui.Text(S("remote.sshAuth")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+		row := lensRow{key: "ssh-auth", selected: a.form.sshAuth.Peek()}
+		for i, name := range []string{S("remote.sshAuthAgent"), S("remote.sshAuthKey"), S("remote.sshAuthPassword")} {
+			row.options = append(row.options, lensOption{key: itoa(i), label: name})
+		}
+		a.lensControl([]lensRow{row}, func(_, option int) {
+			if option >= 0 && option < len(sshAuthMethods) {
+				a.form.sshAuth.Set(option)
+			}
+		})
+		ui.Text(S("remote.sshAuthHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+	})
+	ui.DynamicOn(func() int { return a.form.sshAuth.Get() }, func(method int) {
+		switch sshAuthMethod(method) {
+		case "key":
+			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+				ui.Text(S("remote.sshKeyPath")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+				in := a.textInput(a.form.sshKeyPath)
+				in.Placeholder("~/.ssh/id_ed25519")
+				in.Label(S("remote.sshKeyPath"))
+				in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+				if compact {
+					in.Element = in.Element.Style(style.MinHeight(TouchTarget))
+				}
+			})
+			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+				ui.Text(S("remote.sshKeyPass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+				in := a.textInput(a.form.sshKeyPass).Password(true)
+				in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+				if compact {
+					in.Element = in.Element.Style(style.MinHeight(TouchTarget))
+				}
+				in.Label(S("remote.sshKeyPass"))
+				ui.Text(S("remote.sshKeyPassHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+			})
+		case "password":
+			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+				ui.Text(S("remote.sshPassword")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+				in := a.textInput(a.form.sshPassword).Password(true)
+				in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+				if compact {
+					in.Element = in.Element.Style(style.MinHeight(TouchTarget))
+				}
+				in.Label(S("remote.sshPassword"))
+				ui.Text(S("remote.sshPasswordHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+			})
 		}
 	})
 }
@@ -847,6 +971,7 @@ func (a *App) formSource() core.Source {
 		Kind: kindOf(a.form.kind.Get()), Name: strings.TrimSpace(a.form.name.Get()), Addr: strings.TrimSpace(a.form.addr.Get()),
 		SSHHost: strings.TrimSpace(a.form.sshHost.Get()), SSHUser: strings.TrimSpace(a.form.sshUser.Get()),
 		SSHRemoteAddr: strings.TrimSpace(a.form.sshRemoteAddr.Get()), RelayTarget: strings.TrimSpace(a.form.relayTarget.Get()),
+		SSHAuth: sshAuthMethod(a.form.sshAuth.Get()), SSHKeyPath: strings.TrimSpace(a.form.sshKeyPath.Get()),
 	}
 	if p, err := strconv.Atoi(strings.TrimSpace(a.form.sshPort.Get())); err == nil && p > 0 {
 		src.SSHPort = p
@@ -886,12 +1011,13 @@ func (a *App) testSource() {
 		}
 	}
 	token, user, pass := a.form.token.Get(), a.form.user.Get(), a.form.pass.Get()
+	sshSecrets := a.formSSHSecrets()
 	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 	a.form.testCancel = cancel
 	a.refresh()
 	go func() {
 		defer cancel()
-		ad, err := a.buildWith(src, token, user, pass)
+		ad, err := a.buildWith(src, token, user, pass, sshSecrets)
 		var sessions []core.Session
 		var caps core.Cap
 		if err == nil {
@@ -905,7 +1031,7 @@ func (a *App) testSource() {
 			}
 			a.form.testing = false
 			a.form.testCancel = nil
-			if a.form.addr.Get() != src.Addr || a.form.name.Get() != src.Name || kindOf(a.form.kind.Get()) != src.Kind || a.form.token.Get() != token || a.form.user.Get() != user || a.form.pass.Get() != pass || a.form.transport.Peek() != transportIndex(src.Transport) {
+			if a.form.addr.Get() != src.Addr || a.form.name.Get() != src.Name || kindOf(a.form.kind.Get()) != src.Kind || a.form.token.Get() != token || a.form.user.Get() != user || a.form.pass.Get() != pass || a.form.transport.Peek() != transportIndex(src.Transport) || a.formSSHSecrets() != sshSecrets {
 				a.form.testMsg, a.form.testErr = S("source.testChanged"), true
 				return
 			}
@@ -918,7 +1044,14 @@ func (a *App) testSource() {
 		})
 	}()
 }
-func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adapter, error) {
+
+// formSSHSecrets are the SSH credentials as they stand in the form: a probe
+// must use what is typed, not what was last saved.
+func (a *App) formSSHSecrets() sshSecrets {
+	return sshSecrets{password: a.form.sshPassword.Get(), keyPassphrase: a.form.sshKeyPass.Get()}
+}
+
+func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets sshSecrets) (adapter.Adapter, error) {
 	switch src.Kind {
 	case core.KindHermes:
 		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID, Token: token, User: user, Pass: pass}
@@ -926,11 +1059,8 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 			cfg.BaseURL = relayBaseURL(src)
 			cfg.RelayBase = strings.TrimRight(strings.TrimSpace(src.Addr), "/")
 		} else if src.Transport == "ssh" && src.SSHHost != "" {
-			remoteAddr := src.SSHRemoteAddr
-			if remoteAddr == "" {
-				remoteAddr = "127.0.0.1:9119"
-			}
-			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: remoteAddr}
+			remoteAddr, remoteKind, _, _ := sshTunnelTargets(src)
+			sshCfg := sshConfigWith(src, remoteAddr, remoteKind, sshSecrets)
 			cfg.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
@@ -944,16 +1074,13 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 	case core.KindHerdrTUI:
 		cfg := herdrtui.Config{Socket: src.Addr, SourceID: src.ID}
 		if src.Transport == "ssh" && src.SSHHost != "" {
-			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr}
-			if sshCfg.RemoteAddr == "" {
-				sshCfg.RemoteAddr = src.Addr
-			}
+			remoteAddr, remoteKind, terminalAddr, terminalKind := sshTunnelTargets(src)
+			sshCfg := sshConfigWith(src, remoteAddr, remoteKind, sshSecrets)
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
-			if socket, ok := herdrtui.ClientSocketPath(sshCfg.RemoteAddr); ok {
-				terminalSSH := sshCfg
-				terminalSSH.RemoteAddr = socket
+			if terminalAddr != "" || terminalKind != "" {
+				terminalSSH := sshConfigWith(src, terminalAddr, terminalKind, sshSecrets)
 				cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
 					return relay.DialSSHStdio(ctx, terminalSSH)
 				}
@@ -971,10 +1098,8 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 	case core.KindHerdrCore:
 		cfg := herdrcore.Config{Socket: src.Addr, SourceID: src.ID}
 		if src.Transport == "ssh" && src.SSHHost != "" {
-			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr}
-			if sshCfg.RemoteAddr == "" {
-				sshCfg.RemoteAddr = src.Addr
-			}
+			remoteAddr, remoteKind, _, _ := sshTunnelTargets(src)
+			sshCfg := sshConfigWith(src, remoteAddr, remoteKind, sshSecrets)
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
@@ -1033,7 +1158,13 @@ func (a *App) saveSource() {
 	if !a.prepareReconnect() {
 		return
 	}
-	rollback, err := writeSourceCredentials(mygo.Secrets, src.ID, []sourceCredential{{field: "token", value: a.form.token.Get()}, {field: "user", value: a.form.user.Get()}, {field: "pass", value: a.form.pass.Get()}})
+	rollback, err := writeSourceCredentials(mygo.Secrets, src.ID, []sourceCredential{
+		{field: "token", value: a.form.token.Get()},
+		{field: "user", value: a.form.user.Get()},
+		{field: "pass", value: a.form.pass.Get()},
+		{field: "sshpass", value: a.form.sshPassword.Get()},
+		{field: "sshkeypass", value: a.form.sshKeyPass.Get()},
+	})
 	if err != nil {
 		a.form.err = err
 		a.refresh()
@@ -1085,7 +1216,7 @@ func (a *App) removeSource(id core.SourceID) {
 			a.inventoryFilters[i].source.Set("")
 		}
 	}
-	for _, field := range []string{"token", "user", "pass"} {
+	for _, field := range []string{"token", "user", "pass", "sshpass", "sshkeypass"} {
 		if err := mygo.Secrets.Delete(string(id) + "/" + field); err != nil {
 			a.toastErr(S("remote.credentialsLeft"))
 			break
@@ -1146,6 +1277,11 @@ func (a *App) replaceConnections() {
 	a.askHolders = nil
 	a.askDrafts = map[string]string{}
 	a.clearPreview()
+	// An echo belongs to the connection that accepted its message: a replaced
+	// connection will never report it back, so keeping it would pin a stale
+	// line to the foot of every conversation.
+	a.sent = nil
+	a.sentMeta = nil
 	a.loading.Set(false)
 	old := a.client
 	a.client = client.New()

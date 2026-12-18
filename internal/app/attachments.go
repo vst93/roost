@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -242,12 +243,18 @@ func (a *App) clearAttachments(k core.SessionKey) {
 }
 
 // pasteIntoComposer attaches images and files from the clipboard before the
-// editor inserts text. Returning true consumes the paste; a text-only paste
-// returns false so the native editor inserts it as usual.
+// editor inserts text. Returning true consumes the paste; returning false lets
+// the native editor insert the clipboard's text as usual.
+//
+// A clipboard can carry both: a screenshot copied beside a caption, or a file
+// manager's copy that offers its paths as text too. Consuming such a paste
+// silently dropped the words, so the text is consumed only when it is nothing
+// but the attached references (or empty); anything else is left for the editor.
 func (a *App) pasteIntoComposer(k core.SessionKey, text string) bool {
 	c := ui.Current()
 	clip := c.Clipboard()
 	data := clip.Data(transfer.PNG, transfer.FileList, transfer.URIList, transfer.Text)
+	var attached []string
 	took := false
 	if png, err := data.Read(transfer.PNG); err == nil && len(png) > 0 {
 		if a.addClipboardImage(k, png) {
@@ -255,13 +262,67 @@ func (a *App) pasteIntoComposer(k core.SessionKey, text string) bool {
 		}
 	}
 	if files, err := data.Files(); err == nil && len(files) > 0 {
+		before := len(a.attachmentsOf(k))
 		a.addAttachmentPaths(k, files)
-		took = true
+		if len(a.attachmentsOf(k)) > before {
+			took = true
+			attached = files
+		}
 	}
 	if !took {
 		return false
 	}
-	return true
+	return textIsOnlyAttachmentRefs(text, attached)
+}
+
+// textIsOnlyAttachmentRefs reports whether the clipboard's text is just the
+// references of the files being attached: one path (or file URL) per line,
+// naming an attached file. Such text would otherwise paste the paths into the
+// composer beside the attachment chips.
+func textIsOnlyAttachmentRefs(text string, attached []string) bool {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return true
+	}
+	if len(attached) == 0 {
+		// An image paste with words beside it: the words are the person's.
+		return false
+	}
+	names := map[string]bool{}
+	for _, path := range attached {
+		names[path] = true
+		names[filepath.Base(path)] = true
+		names["file://"+filepath.ToSlash(path)] = true
+	}
+	lines := 0
+	for _, line := range strings.Split(trimmed, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		lines++
+		if !names[line] && !names[unescapeFileURL(line)] {
+			return false
+		}
+	}
+	return lines > 0
+}
+
+// unescapeFileURL turns a file:// URL into its local path for comparison.
+func unescapeFileURL(s string) string {
+	if !strings.HasPrefix(s, "file://") {
+		return s
+	}
+	path := strings.TrimPrefix(s, "file://")
+	path = strings.TrimPrefix(path, "localhost")
+	if u, err := url.PathUnescape(path); err == nil {
+		path = u
+	}
+	// A Windows file URL keeps a leading slash before the drive letter.
+	if len(path) > 2 && path[0] == '/' && path[2] == ':' {
+		path = path[1:]
+	}
+	return path
 }
 
 func (a *App) pickAttachments(k core.SessionKey) {
@@ -716,6 +777,12 @@ func (a *App) rememberSentAttachments(k core.SessionKey, text string, atts []cor
 	a.sentAttachments[k] = log
 }
 
+// applySentAttachments folds the recorded attachments back onto the runtime's
+// copy of a message this window sent. The match is the same one the echo uses
+// (see messageMatchesSent): the runtime may have appended the attachment
+// references to the prompt text, so the text is compared with those lines set
+// aside, and the stored copy has them stripped once the attachment rows carry
+// the same fact.
 func (a *App) applySentAttachments(k core.SessionKey, events []core.Event) {
 	log := a.sentAttachments[k]
 	if len(log) == 0 || len(events) == 0 {
@@ -723,26 +790,20 @@ func (a *App) applySentAttachments(k core.SessionKey, events []core.Event) {
 	}
 	used := map[int]bool{}
 	for _, rec := range log {
-		want := strings.Join(strings.Fields(rec.text), " ")
+		sent := &core.Event{Role: core.RoleUser, Kind: core.EventMessage, Text: rec.text, Attachments: rec.attachments}
 		for i := len(events) - 1; i >= 0; i-- {
 			if used[i] {
 				continue
 			}
 			e := &events[i]
-			if e.Role != core.RoleUser || e.Kind != core.EventMessage {
-				continue
-			}
-			if want == "" {
-				if strings.TrimSpace(e.Text) != "" {
-					continue
-				}
-			} else if strings.Join(strings.Fields(e.Text), " ") != want {
+			if !messageMatchesSent(*e, sent) {
 				continue
 			}
 			used[i] = true
 			if len(e.Attachments) == 0 {
 				e.Attachments = copyAttachments(rec.attachments)
 			}
+			e.Text = stripAttachmentRefLines(e.Text, rec.attachments)
 			break
 		}
 	}

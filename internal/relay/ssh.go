@@ -2,8 +2,6 @@ package relay
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -25,14 +23,47 @@ type SSHConfig struct {
 	Host       string
 	User       string
 	Port       int
-	RemoteAddr string // remote Unix socket path (e.g. /run/user/1000/herdr.sock) or host:port
+	RemoteAddr string // remote Unix socket path (e.g. /run/user/1000/herdr.sock) or host:port; empty resolves the default for RemoteKind
+	// RemoteKind names the default far-side target when RemoteAddr is empty:
+	// "herdr" (herdr's API socket), "herdr-core" (herdr-core's socket) or
+	// "herdr-client" (herdr's terminal control socket, derived from the API
+	// socket). The socket is resolved on the remote host the way the tool's
+	// own discovery does, so a person does not have to type it.
+	RemoteKind string
+	// Auth chooses how the client proves who it is: "" or "agent" uses the
+	// SSH agent and the keys in ~/.ssh; "key" reads KeyPath; "password" uses
+	// Password. A source that names no method keeps the old behaviour, so a
+	// stored source needs no migration.
+	Auth string
+	// KeyPath is the private key file for Auth "key". A leading ~ expands to
+	// the home directory.
+	KeyPath string
+	// Password is the SSH password for Auth "password".
+	Password string
+	// KeyPassphrase decrypts KeyPath when the key is encrypted.
+	KeyPassphrase string
 }
+
+// Errors a person can act on: they say what part of the SSH handshake failed
+// without echoing the host, the user or any credential.
+var (
+	// ErrSSHAuth reports that the server refused the credentials or that no
+	// usable method was configured.
+	ErrSSHAuth = errors.New("ssh: authentication failed")
+	// ErrSSHHostKey reports that the host key is missing from known_hosts or
+	// does not match it.
+	ErrSSHHostKey = errors.New("ssh: host key not trusted")
+	// ErrSSHRemote reports that the far side's default socket could not be
+	// resolved, so the source needs an explicit remote socket path.
+	ErrSSHRemote = errors.New("ssh: remote socket not found")
+)
 
 // DialSSHStdio dials an authenticated SSH session using pure Go (golang.org/x/crypto/ssh)
 // without spawning an external process, and opens a direct-streamlocal (or direct-tcpip)
 // channel to RemoteAddr.
 func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
-	if strings.TrimSpace(cfg.Host) == "" || strings.TrimSpace(cfg.RemoteAddr) == "" {
+	remote := strings.TrimSpace(cfg.RemoteAddr)
+	if strings.TrimSpace(cfg.Host) == "" || (remote == "" && strings.TrimSpace(cfg.RemoteKind) == "") {
 		return nil, errors.New("ssh: host and remote socket are required")
 	}
 	port := cfg.Port
@@ -43,9 +74,12 @@ func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 	if user == "" {
 		user = os.Getenv("USER")
 	}
-	auths := sshAuthMethods()
+	auths, err := sshAuthMethods(cfg)
+	if err != nil {
+		return nil, err
+	}
 	if len(auths) == 0 {
-		return nil, errors.New("ssh: no SSH agent or private key available")
+		return nil, fmt.Errorf("%w: no SSH agent or private key available", ErrSSHAuth)
 	}
 	hostKeyCB, err := sshHostKeyCallback()
 	if err != nil {
@@ -66,33 +100,147 @@ func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 	c, chans, reqs, err := ssh.NewClientConn(rawConn, addr, clientCfg)
 	if err != nil {
 		_ = rawConn.Close()
-		return nil, err
+		return nil, classifySSHError(err)
 	}
 	client := ssh.NewClient(c, chans, reqs)
+	if remote == "" {
+		cached, ok := cachedSSHRemoteDefault(cfg)
+		if !ok {
+			resolved, err := resolveSSHRemoteAddr(client, cfg)
+			if err != nil {
+				_ = client.Close()
+				return nil, err
+			}
+			rememberSSHRemoteDefault(cfg, resolved)
+			cached = resolved
+		}
+		remote = cached
+	}
 
 	var stream net.Conn
-	if strings.HasPrefix(cfg.RemoteAddr, "/") {
+	if strings.HasPrefix(remote, "/") {
 		// OpenSSH direct-streamlocal@openssh.com for remote Unix domain sockets.
 		ch, reqs, err := client.OpenChannel("direct-streamlocal@openssh.com", ssh.Marshal(struct {
 			SocketPath string
 			Reserved1  string
 			Reserved2  uint32
-		}{SocketPath: cfg.RemoteAddr}))
+		}{SocketPath: remote}))
 		if err != nil {
 			_ = client.Close()
-			return nil, fmt.Errorf("ssh streamlocal %s: %w", cfg.RemoteAddr, err)
+			if strings.TrimSpace(cfg.RemoteAddr) == "" {
+				forgetSSHRemoteDefault(cfg)
+			}
+			return nil, fmt.Errorf("ssh streamlocal %s: %w", remote, err)
 		}
 		go ssh.DiscardRequests(reqs)
 		stream = &sshChannelConn{Channel: ch, client: client}
 	} else {
-		ch, err := client.Dial("tcp", cfg.RemoteAddr)
+		ch, err := client.Dial("tcp", remote)
 		if err != nil {
 			_ = client.Close()
-			return nil, fmt.Errorf("ssh dial %s: %w", cfg.RemoteAddr, err)
+			if strings.TrimSpace(cfg.RemoteAddr) == "" {
+				forgetSSHRemoteDefault(cfg)
+			}
+			return nil, fmt.Errorf("ssh dial %s: %w", remote, err)
 		}
 		stream = &sshNetConn{Conn: ch, client: client}
 	}
 	return stream, nil
+}
+
+// resolveSSHRemoteAddr finds the default socket on the far side, the way the
+// tool's own discovery does. A kind of "herdr-client" derives the terminal
+// control socket from herdr's API socket.
+func resolveSSHRemoteAddr(client *ssh.Client, cfg SSHConfig) (string, error) {
+	kind := strings.TrimSpace(cfg.RemoteKind)
+	script, ok := sshRemoteScript(kind)
+	if !ok {
+		return "", fmt.Errorf("%w: unknown remote target %q", ErrSSHRemote, kind)
+	}
+	out, err := runSSHScript(client, script)
+	if err != nil {
+		return "", fmt.Errorf("%w: the host did not report a default socket", ErrSSHRemote)
+	}
+	addr := strings.TrimSpace(out)
+	if kind == "herdr-client" {
+		addr = herdrClientSocketPath(addr)
+	}
+	if addr == "" {
+		return "", fmt.Errorf("%w: the host reported no default socket", ErrSSHRemote)
+	}
+	return addr, nil
+}
+
+// sshRemoteDefaults caches what a host reported as its default socket, so a
+// reconnecting adapter does not run a shell command on every dial. A dial that
+// fails drops the entry, and the TTL drops it anyway: the far side's
+// environment may have changed since.
+var sshRemoteDefaults sync.Map // map[string]sshRemoteDefault
+
+type sshRemoteDefault struct {
+	at   time.Time
+	addr string
+}
+
+const sshRemoteDefaultTTL = time.Minute
+
+func sshRemoteDefaultKey(cfg SSHConfig) string {
+	port := cfg.Port
+	if port <= 0 {
+		port = 22
+	}
+	return strings.TrimSpace(cfg.User) + "@" + strings.TrimSpace(cfg.Host) + ":" + strconv.Itoa(port) + "/" + strings.TrimSpace(cfg.RemoteKind)
+}
+
+func cachedSSHRemoteDefault(cfg SSHConfig) (string, bool) {
+	v, ok := sshRemoteDefaults.Load(sshRemoteDefaultKey(cfg))
+	if !ok {
+		return "", false
+	}
+	d := v.(sshRemoteDefault)
+	if time.Since(d.at) > sshRemoteDefaultTTL {
+		return "", false
+	}
+	return d.addr, true
+}
+
+func rememberSSHRemoteDefault(cfg SSHConfig, addr string) {
+	sshRemoteDefaults.Store(sshRemoteDefaultKey(cfg), sshRemoteDefault{at: time.Now(), addr: addr})
+}
+
+func forgetSSHRemoteDefault(cfg SSHConfig) {
+	sshRemoteDefaults.Delete(sshRemoteDefaultKey(cfg))
+}
+
+// sshRemoteScript is the shell command that prints the default socket path on
+// the far side, matching herdrtui.Discover and herdrcore.Discover. The snippet
+// uses only double quotes, so wrapping it in single quotes for sh keeps it
+// intact whatever the login shell is.
+func sshRemoteScript(kind string) (string, bool) {
+	const herdr = `if [ -n "$HERDR_SOCKET_PATH" ]; then printf %s "$HERDR_SOCKET_PATH"; elif [ -n "$HERDR_SOCKET" ]; then printf %s "$HERDR_SOCKET"; else d="${XDG_CONFIG_HOME:-$HOME/.config}/herdr"; if [ -n "$HERDR_SESSION" ]; then printf %s "$d/sessions/$HERDR_SESSION/herdr.sock"; else printf %s "$d/herdr.sock"; fi; fi`
+	const herdrCore = `if [ -n "$HC_SOCKET" ]; then printf %s "$HC_SOCKET"; else d="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; printf %s "$d/herdr-core/${HC_SESSION:-default}.sock"; fi`
+	switch kind {
+	case "herdr", "herdr-client":
+		return herdr, true
+	case "herdr-core":
+		return herdrCore, true
+	}
+	return "", false
+}
+
+// runSSHScript runs a POSIX shell snippet on the far side and returns its
+// output.
+func runSSHScript(client *ssh.Client, script string) (string, error) {
+	sess, err := client.NewSession()
+	if err != nil {
+		return "", err
+	}
+	defer sess.Close()
+	out, err := sess.Output("sh -c '" + script + "'")
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
 }
 
 func sshHostKeyCallback() (ssh.HostKeyCallback, error) {
@@ -103,10 +251,70 @@ func sshHostKeyCallback() (ssh.HostKeyCallback, error) {
 			return cb, nil
 		}
 	}
-	return nil, errors.New("ssh: ~/.ssh/known_hosts not found or unreadable; refusing unverified host key")
+	return nil, fmt.Errorf("%w: ~/.ssh/known_hosts not found or unreadable", ErrSSHHostKey)
 }
 
-func sshAuthMethods() []ssh.AuthMethod {
+// classifySSHError turns the handshake errors a person can fix into the two
+// sentinels the app classifies, keeping the original text for logs.
+func classifySSHError(err error) error {
+	var keyErr *knownhosts.KeyError
+	switch {
+	case errors.As(err, &keyErr):
+		if len(keyErr.Want) == 0 {
+			return fmt.Errorf("%w: host key is not in ~/.ssh/known_hosts", ErrSSHHostKey)
+		}
+		return fmt.Errorf("%w: host key does not match ~/.ssh/known_hosts", ErrSSHHostKey)
+	case strings.Contains(err.Error(), "unable to authenticate"), strings.Contains(err.Error(), "no supported methods"):
+		return fmt.Errorf("%w: the server refused the offered credentials", ErrSSHAuth)
+	}
+	return err
+}
+
+// sshAuthMethods builds the methods of the configured authentication. An empty
+// Auth keeps the agent-and-keys behaviour existing sources rely on.
+func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, error) {
+	switch cfg.Auth {
+	case "", "agent":
+		methods := sshAgentAndDefaultKeys()
+		if cfg.KeyPath != "" {
+			signer, err := readSSHKey(cfg.KeyPath, cfg.KeyPassphrase)
+			if err != nil {
+				return nil, err
+			}
+			methods = append(methods, ssh.PublicKeys(signer))
+		}
+		return methods, nil
+	case "key":
+		if strings.TrimSpace(cfg.KeyPath) == "" {
+			return nil, fmt.Errorf("%w: no private key path configured", ErrSSHAuth)
+		}
+		signer, err := readSSHKey(cfg.KeyPath, cfg.KeyPassphrase)
+		if err != nil {
+			return nil, err
+		}
+		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
+	case "password":
+		if cfg.Password == "" {
+			return nil, fmt.Errorf("%w: no password configured", ErrSSHAuth)
+		}
+		password := cfg.Password
+		return []ssh.AuthMethod{
+			ssh.Password(password),
+			// Servers commonly offer keyboard-interactive for the same
+			// password, so answer its prompts with it.
+			ssh.KeyboardInteractive(func(_, _ string, questions []string, _ []bool) ([]string, error) {
+				answers := make([]string, len(questions))
+				for i := range answers {
+					answers[i] = password
+				}
+				return answers, nil
+			}),
+		}, nil
+	}
+	return nil, fmt.Errorf("%w: unknown authentication method", ErrSSHAuth)
+}
+
+func sshAgentAndDefaultKeys() []ssh.AuthMethod {
 	var methods []ssh.AuthMethod
 	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
 		if nc, err := net.DialTimeout("unix", sock, 2*time.Second); err == nil {
@@ -125,10 +333,48 @@ func sshAuthMethods() []ssh.AuthMethod {
 			}
 		}
 	}
-	// Fallback ephemeral key signer is never used for auth; keep methods explicit.
-	_ = ed25519.PublicKeySize
-	_ = rand.Reader
 	return methods
+}
+
+// readSSHKey loads a private key, expanding ~ and decrypting it with the
+// passphrase when one is needed. Failures name the reason, never the key.
+func readSSHKey(path, passphrase string) (ssh.Signer, error) {
+	resolved, err := expandHome(strings.TrimSpace(path))
+	if err != nil {
+		return nil, fmt.Errorf("%w: the private key path is not valid", ErrSSHAuth)
+	}
+	data, err := os.ReadFile(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("%w: cannot read the private key file", ErrSSHAuth)
+	}
+	if passphrase != "" {
+		signer, err := ssh.ParsePrivateKeyWithPassphrase(data, []byte(passphrase))
+		if err != nil {
+			return nil, fmt.Errorf("%w: the private key could not be decrypted with that passphrase", ErrSSHAuth)
+		}
+		return signer, nil
+	}
+	signer, err := ssh.ParsePrivateKey(data)
+	if err != nil {
+		var missing *ssh.PassphraseMissingError
+		if errors.As(err, &missing) {
+			return nil, fmt.Errorf("%w: the private key needs a passphrase", ErrSSHAuth)
+		}
+		return nil, fmt.Errorf("%w: the private key could not be read", ErrSSHAuth)
+	}
+	return signer, nil
+}
+
+// expandHome resolves a leading ~ or ~/ against the home directory.
+func expandHome(path string) (string, error) {
+	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, path[1:]), nil
+	}
+	return path, nil
 }
 
 type sshChannelConn struct {

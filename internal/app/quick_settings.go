@@ -10,10 +10,10 @@ import (
 	"github.com/vst93/roost/internal/store"
 )
 
-type quickSettingsState struct {
-	open, dismissed bool
-	showAt, hideAt  time.Time
-}
+// quickHoverOpenDelay is how long the pointer rests on the gear before the
+// quick panel opens: a pointer passing over it, or one that clicks straight
+// away, must not see a popup it never asked for.
+const quickHoverOpenDelay = 180 * time.Millisecond
 
 func (a *App) sidebarSettings() {
 	// The gear floats over the sidebar list on its own pane of liquid glass.
@@ -36,7 +36,7 @@ func (a *App) sidebarSettings() {
 			ui.Icon(icon("gear")).Style(style.Width(Space16), style.Height(Space16))
 		})
 		trigger.OnClick(func() {
-			a.openSettings()
+			a.openQuickSettingsPage()
 		})
 	})
 
@@ -52,12 +52,39 @@ func (a *App) sidebarSettings() {
 	keyOpen := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
 	inside := ui.NewSignal(false)
+	// A hover open waits for the pointer to rest on the gear; leaving it, or
+	// clicking it, cancels the wait so a click into settings never shows a
+	// panel on the way out.
+	var hoverTimer func()
+	cancelHoverOpen := func() {
+		if hoverTimer != nil {
+			hoverTimer()
+			hoverTimer = nil
+		}
+	}
+	ui.OnCleanup(cancelHoverOpen)
+	// scheduleHoverOpen waits for the pointer to rest on the gear before the
+	// panel opens: a pointer passing over it, or one that clicks straight away,
+	// must not see a popup it never asked for.
+	scheduleHoverOpen := func() {
+		if a.quickHoverSuppressed || open.Peek() || hoverTimer != nil || !hovered.Peek() {
+			return
+		}
+		c := ui.Current()
+		hoverTimer = c.After(quickHoverOpenDelay, func() {
+			hoverTimer = nil
+			if hovered.Peek() && !a.quickHoverSuppressed && a.screen.Peek() == ScreenChat {
+				open.Set(true)
+			}
+		})
+	}
 	// Down, Enter and Space from the trigger open the panel and hand the
 	// keyboard to its first row, so the panel is reachable from the keyboard
 	// as it is from the pointer.
 	trigger.OnKey(func(k ui.KeyEvent) bool {
 		switch k.Key {
 		case ui.KeyDown, ui.KeySpace:
+			cancelHoverOpen()
 			keyOpen.Set(true)
 			open.Set(true)
 			return true
@@ -70,9 +97,17 @@ func (a *App) sidebarSettings() {
 	})
 	trigger.OnHover(func(in bool) {
 		hovered.Set(in)
-		if in {
-			open.Set(true)
+		if !in {
+			cancelHoverOpen()
+			return
 		}
+		scheduleHoverOpen()
+	})
+	// A pointer that moves while resting on the gear after a click into
+	// settings is a fresh hover: moving anywhere in the sidebar re-arms it.
+	trigger.OnPointerMove(func(float32, float32) {
+		a.quickHoverSuppressed = false
+		scheduleHoverOpen()
 	})
 	trigger.HasPopup(ui.PopupDialog).Expanded(open)
 	ui.PopoverBase(trigger, open, func(panel ui.Element) {
@@ -80,6 +115,7 @@ func (a *App) sidebarSettings() {
 		panel.OnHover(func(in bool) {
 			inside.Set(in)
 			if in {
+				cancelHoverOpen()
 				open.Set(true)
 			}
 		})
@@ -111,6 +147,45 @@ func (a *App) sidebarSettings() {
 
 func quickSettingsMinWidth() float32 { return 280 }
 
+// openQuickSettingsPage is the way out of the hover panel into the full
+// settings page. openSettings closes the panel itself, so a click is a
+// destination rather than a stop on the way: coming back from settings must
+// not show a popup the person already left. The gear is rebuilt when the page
+// comes back, and a pointer still resting on it is reported as entering the
+// fresh node, so hover stays disarmed until the pointer moves again
+// (sidebar's pointer move re-arms it).
+func (a *App) openQuickSettingsPage() {
+	a.quickHoverSuppressed = true
+	a.openSettings()
+}
+
+// quickSettingsFooter adds the one action that is not a quick choice: the door
+// to the full settings page, for everything the panel does not carry.
+func (a *App) quickSettingsFooter() {
+	ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(a.pal.Stroke), style.Margin(Space4, 0, Space4, 0))
+	b := ui.ButtonBase().Style(
+		style.Width(style.Fill),
+		style.MinHeight(a.actionSize()),
+		style.Padding(0, Space8),
+		style.Gap(Space8),
+		style.Justify(style.Start),
+		style.Align(style.Center),
+		style.Radius(RadiusControl),
+		style.Hover(style.Background(a.pal.hoverWash())),
+		style.Pressed(style.Background(a.pal.pressWash())),
+		ui.Animate(colourTransition()),
+	).Label(S("quick.allSettings")).Tooltip(S("quick.allSettingsHint"))
+	b.FocusRing(true)
+	b.Children(func() {
+		ui.Icon(icon("gear")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.Text2))
+		ui.Text(S("quick.allSettings")).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MaxLines(1))
+		ui.Icon(icon("chevron-right")).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text3))
+	})
+	b.OnClick(func() {
+		a.openQuickSettingsPage()
+	})
+}
+
 func (a *App) quickSettingsChoices(focusFirst bool) (keyboardWithin bool) {
 	s := a.settings.Get()
 	themes := []string{"system", "light", "dark"}
@@ -131,6 +206,7 @@ func (a *App) quickSettingsChoices(focusFirst bool) (keyboardWithin bool) {
 			func(i int) {
 				a.setSettings(func(s *store.Settings) { s.Lang = languages[i] })
 			})
+		a.quickSettingsFooter()
 		keyboardWithin = themeFocused || languageFocused
 	})
 	return keyboardWithin

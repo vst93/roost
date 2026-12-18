@@ -1169,7 +1169,11 @@ func (a *App) latestButton() {
 func (a *App) sidebar(bar ui.TitleBar) {
 	c := ui.Current()
 	winW, _ := windowSize(c)
-	pane := ui.Column().Style(style.Height(style.Fill))
+	pane := ui.Column().Style(style.Height(style.Fill)).OnPointerMove(func(x, y float32) {
+		// Any real movement re-arms the gear's hover after a click into
+		// settings; a pointer left resting on the gear never produces one.
+		a.quickHoverSuppressed = false
+	})
 	if wide() {
 		pane.Style(style.Width(func() float32 { return clampSidebarWidth(a.sidebarWidthValue(), winW) }))
 	} else {
@@ -2500,7 +2504,8 @@ func (a *App) transcriptRows() (rows []core.Event, live int) {
 	rows = a.transcript.Get()
 	live = -1
 	if sent := a.sent[a.selected.Get()]; sent != nil && a.hasSel.Get() {
-		if !transcriptHasUserText(a.transcript.Get(), sent.Text) {
+		baseline := a.sentMeta[a.selected.Get()].baseline
+		if findSentEvent(a.transcript.Get(), sent, baseline) == nil {
 			rows = append(append([]core.Event(nil), rows...), *sent)
 		}
 	}

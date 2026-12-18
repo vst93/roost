@@ -165,10 +165,12 @@ func (a *App) sidebarResizeHandle(winW float32) {
 }
 
 // sidebarResizeGuide marks the default width while the seam is being dragged:
-// a dashed vertical line at SidebarWidth and a small label naming that width.
-// When the drag snaps onto it the line becomes solid and the label fills with
-// the accent, so the magnet has a visible catch instead of silently changing
-// the width. It takes no input and disappears as soon as the drag ends.
+// a dashed vertical guide at SidebarWidth and a small label naming that width.
+// The dashes are wide enough to read as a guide rather than a seam of their
+// own. When the drag snaps onto it the dashes thicken and brighten and the
+// label fills with the accent, so the magnet has a visible catch without the
+// guide turning into a solid wall. It takes no input and disappears as soon as
+// the drag ends.
 func (a *App) sidebarResizeGuide(winW float32, bar ui.TitleBar) {
 	hidden := func() bool {
 		return a.sidebarResizeActive == nil || !a.sidebarResizeActive.Get()
@@ -179,21 +181,30 @@ func (a *App) sidebarResizeGuide(winW float32, bar ui.TitleBar) {
 		style.Top(0),
 		style.Bottom(0),
 		style.Left(x),
-		style.Width(1),
+		style.Width(2),
 		style.ZIndex(9),
 	).IgnoreInput(true).Hidden(hidden)
 	line.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if a.sidebarResizeSnapped() {
-			p.Fill(ui.Rect{X: r.X, Y: r.Y + Space8, W: 1, H: r.H - 2*Space8}, a.pal.AccentText, 0)
+		top, bottom := r.Y+Space8, r.Y+r.H-Space8
+		if bottom <= top {
 			return
 		}
-		ink := a.pal.AccentText.Alpha(.65)
-		for y := r.Y + Space8; y < r.Y+r.H-Space8; y += Space8 {
-			h := min(Space4, r.Y+r.H-Space8-y)
+		// Dashes of 8 with an 8-point gap read as a guide at 1px, where the
+		// old 4/4 rhythm blurred into a solid rule. Snapping keeps the dashed
+		// shape and only thickens and brightens it, so the catch is felt
+		// without the line turning into a wall.
+		width, dash, gap := float32(1), Space8, Space8
+		ink := a.pal.AccentText.Alpha(.5)
+		if a.sidebarResizeSnapped() {
+			width, dash, gap = 2, Space8, Space8
+			ink = a.pal.AccentText
+		}
+		for y := top; y < bottom; y += dash + gap {
+			h := min(dash, bottom-y)
 			if h <= 0 {
 				break
 			}
-			p.Fill(ui.Rect{X: r.X, Y: y, W: 1, H: h}, ink, 0)
+			p.Fill(ui.Rect{X: r.X, Y: y, W: width, H: h}, ink, width/2)
 		}
 	})
 	top := a.headerTop(bar) + ToolbarHeight + Space8

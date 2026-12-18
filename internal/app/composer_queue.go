@@ -349,6 +349,7 @@ func (a *App) startQueued(k core.SessionKey, id uint64, selected bool) bool {
 		Text: text, At: time.Now(), Streaming: true, Attachments: copyAttachments(atts),
 	}
 	a.sent[k] = sentEvent
+	a.noteSent(k, sentEvent)
 	a.rememberSentAttachments(k, text, atts)
 	if a.draining == nil {
 		a.draining = map[core.SessionKey]bool{}
@@ -372,7 +373,7 @@ func (a *App) startQueued(k core.SessionKey, id uint64, selected bool) bool {
 			idx := a.queueIndexOf(k, id)
 			if a.client != cl {
 				if a.sent[k] == sentEvent {
-					delete(a.sent, k)
+					a.forgetSent(k)
 				}
 				if idx >= 0 {
 					a.queued[k][idx].state = queueFailed
@@ -385,7 +386,7 @@ func (a *App) startQueued(k core.SessionKey, id uint64, selected bool) bool {
 			}
 			if err != nil {
 				if a.sent[k] == sentEvent {
-					delete(a.sent, k)
+					a.forgetSent(k)
 				}
 				if idx >= 0 {
 					a.queued[k][idx].state = queueFailed
@@ -406,6 +407,9 @@ func (a *App) startQueued(k core.SessionKey, id uint64, selected bool) bool {
 			}
 			if idx >= 0 {
 				a.removeQueuedIndex(k, idx)
+			}
+			if a.sent[k] == sentEvent {
+				a.markSentAccepted(k)
 			}
 			_ = a.local.Update(k, func(s *store.SessionLocal) {
 				s.LastSent = text

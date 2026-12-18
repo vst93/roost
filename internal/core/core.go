@@ -185,6 +185,13 @@ type Source struct {
 	SSHUser       string `json:"sshUser,omitempty"`
 	SSHPort       int    `json:"sshPort,omitempty"`
 	SSHRemoteAddr string `json:"sshRemoteAddr,omitempty"`
+	// SSHAuth is how the SSH client authenticates: "agent" (the SSH agent
+	// and the keys in ~/.ssh), "key" (SSHKeyPath, with an optional passphrase
+	// in the keychain) or "password" (a password in the keychain). Empty
+	// keeps the agent behaviour existing sources rely on.
+	SSHAuth string `json:"sshAuth,omitempty"`
+	// SSHKeyPath is the private key file for SSHAuth "key".
+	SSHKeyPath string `json:"sshKeyPath,omitempty"`
 }
 
 // Session is one conversation, as a list row shows it.

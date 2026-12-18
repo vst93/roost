@@ -134,8 +134,8 @@ func TestRemoteValidationRejectsUnsupportedTransportsAndKinds(t *testing.T) {
 	if err := validateRemoteSource(core.Source{Kind: core.KindHerdrTUI, Addr: "/tmp/herdr.sock"}); err == nil {
 		t.Error("a direct remote herdr source was accepted")
 	}
-	if err := validateRemoteSource(core.Source{Kind: core.KindHerdrTUI, Transport: "ssh", SSHHost: "dev"}); err == nil {
-		t.Error("a remote SSH herdr source without a remote socket was accepted")
+	if err := validateRemoteSource(core.Source{Kind: core.KindHerdrTUI, Transport: "ssh", SSHHost: "dev"}); err != nil {
+		t.Errorf("a remote SSH herdr source with the default socket was rejected: %v", err)
 	}
 	if err := validateRemoteSource(core.Source{Kind: core.KindHerdrTUI, Transport: "ssh", SSHHost: "dev", SSHRemoteAddr: "/run/herdr.sock"}); err != nil {
 		t.Errorf("valid remote SSH herdr rejected: %v", err)

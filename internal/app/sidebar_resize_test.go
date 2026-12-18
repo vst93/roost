@@ -150,7 +150,7 @@ func TestSidebarResizeSnapsToTheDefaultGuide(t *testing.T) {
 		t.Fatalf("width near the guide = %g, want the default %g", a.sidebarWidth, SidebarWidth)
 	}
 	// While caught on the guide the label names it in the accent fill, and
-	// the guide line is solid rather than dashed.
+	// the guide line stays dashed but thickens and brightens.
 	want := fmt.Sprintf(S("sidebar.resizeDefault"), int(SidebarWidth))
 	if !tt.HasText(want) {
 		t.Fatalf("snapped guide label missing: %v", tt.Texts())
