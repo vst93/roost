@@ -210,8 +210,13 @@ func TestSSHTunnelTargets(t *testing.T) {
 	}
 	hermes := core.Source{Kind: core.KindHermes, Transport: "ssh", SSHHost: "dev"}
 	addr, kind, termAddr, termKind = sshTunnelTargets(hermes)
-	if addr != "127.0.0.1:9119" || kind != "" || termAddr != "" || termKind != "" {
-		t.Fatalf("hermes defaults = %q/%q %q/%q", addr, kind, termAddr, termKind)
+	if addr != "" || kind != "hermes" || termAddr != "" || termKind != "" {
+		t.Fatalf("hermes defaults = %q/%q %q/%q, want auto hermes discovery", addr, kind, termAddr, termKind)
+	}
+	hermes.SSHRemoteAddr = "127.0.0.1:9200"
+	addr, kind, termAddr, termKind = sshTunnelTargets(hermes)
+	if addr != "127.0.0.1:9200" || kind != "" || termAddr != "" || termKind != "" {
+		t.Fatalf("hermes explicit = %q/%q %q/%q", addr, kind, termAddr, termKind)
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 func sourceFailure(err error) (title, hint string) {
 	var httpErr *hermes.HTTPError
 	var network net.Error
+	var unavailable *adapter.Unavailable
 	switch {
 	case errors.As(err, &httpErr):
 		key := "source.unknown"
@@ -51,6 +52,8 @@ func sourceFailure(err error) (title, hint string) {
 		return S("source.missing"), S("source.missingHint")
 	case adapter.IsUnsupported(err):
 		return S("source.unsupported"), S("source.unsupportedHint")
+	case errors.As(err, &unavailable):
+		return S("source.unreachable"), S("source.unreachableHint")
 	default:
 		return S("source.unknown"), S("source.unknownHint")
 	}

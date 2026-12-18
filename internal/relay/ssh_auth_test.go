@@ -12,6 +12,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +36,9 @@ type sshFixture struct {
 	// defaultSock is what the far side reports as its default socket for the
 	// kind asked (HERDR_SOCKET_PATH, HC_SOCKET, ...).
 	defaultSock string
+	// discovery overrides the shell probe output when set, so a test can model
+	// a host that reports several candidates or extra profile noise.
+	discovery string
 }
 
 func newSSHFixture(t *testing.T, user, password string, pub ssh.PublicKey) *sshFixture {
@@ -109,9 +114,17 @@ func (f *sshFixture) session(ch ssh.NewChannel) {
 			if req.WantReply {
 				_ = req.Reply(true, nil)
 			}
-			// Anything the client asks resolves to the fixture's default:
-			// the shell snippet only runs on a real host.
-			_, _ = s.Write([]byte(f.defaultSock + "\n"))
+			// Anything the client asks resolves to the fixture's discovery
+			// output (its default socket unless a test set another): the shell
+			// snippet only runs on a real host.
+			out := f.discovery
+			if out == "" {
+				out = f.defaultSock
+			}
+			if !strings.HasSuffix(out, "\n") {
+				out += "\n"
+			}
+			_, _ = s.Write([]byte(out))
 			_ = s.CloseWrite()
 			_, _ = s.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
 			return
@@ -547,5 +560,63 @@ func TestSSHClassifiesHandshakeErrors(t *testing.T) {
 	cfg := SSHConfig{}
 	if _, err := DialSSHStdio(context.Background(), cfg); !errors.Is(err, ErrSSHHandshake) {
 		t.Fatalf("incomplete config error = %v, want ErrSSHHandshake", err)
+	}
+}
+
+// The remote probe reports candidates in preference order; a host whose first
+// candidate is absent still connects when a later one works, and stray lines
+// from a login profile are ignored.
+func TestSSHAutoDiscoveryTriesCandidates(t *testing.T) {
+	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
+	f.withHome(t)
+	missing := filepath.Join(t.TempDir(), "missing.sock")
+	f.discovery = "Welcome to the server\n" + missing + "\n" + f.sock + "\n"
+	cfg := f.config("password")
+	cfg.Password = "s3cret"
+	cfg.RemoteAddr = ""
+	cfg.RemoteKind = "herdr"
+	if err := f.roundTrip(t, cfg); err != nil {
+		t.Fatalf("auto discovery did not fall through to the second candidate: %v", err)
+	}
+	// An explicit address is never silently replaced by auto discovery.
+	cfg.RemoteAddr = missing
+	cfg.RemoteKind = ""
+	if err := f.roundTrip(t, cfg); !errors.Is(err, ErrSSHRemote) {
+		t.Fatalf("explicit missing socket error = %v, want ErrSSHRemote", err)
+	}
+}
+
+// parseSSHRemoteCandidates keeps only lines that look like the target kind and
+// de-duplicates them in order; herdr-client derives each sibling socket.
+func TestParseSSHRemoteCandidates(t *testing.T) {
+	herdrOut := "welcome\r\n/home/u/.config/herdr/herdr.sock\r\n\n/tmp/herdr-1/herdr.sock\n/home/u/.config/herdr/herdr.sock\nnot-a-path\n"
+	got := parseSSHRemoteCandidates("herdr", herdrOut)
+	want := []string{"/home/u/.config/herdr/herdr.sock", "/tmp/herdr-1/herdr.sock"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("herdr candidates = %v, want %v", got, want)
+	}
+	got = parseSSHRemoteCandidates("herdr-client", "/run/herdr.sock\n/run/herdr-client.sock\n")
+	want = []string{"/run/herdr-client.sock", "/run/herdr-client-client.sock"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("herdr-client candidates = %v, want %v", got, want)
+	}
+	got = parseSSHRemoteCandidates("hermes", "banner\n127.0.0.1:9119\n[::1]:9119\n127.0.0.1:9119\nbad\n")
+	want = []string{"127.0.0.1:9119", "[::1]:9119"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("hermes candidates = %v, want %v", got, want)
+	}
+	// Every script must be safe to wrap in single quotes on the remote side
+	// and must always exit 0 so a missing optional directory is not a probe error.
+	for _, kind := range []string{"herdr", "herdr-client", "herdr-core", "hermes"} {
+		script, ok := sshRemoteScript(kind)
+		if !ok || script == "" {
+			t.Fatalf("no discovery script for %s", kind)
+		}
+		if strings.Contains(script, "'") {
+			t.Fatalf("the %s discovery script contains a single quote, which breaks sh -c wrapping", kind)
+		}
+		if !strings.HasSuffix(strings.TrimSpace(script), "exit 0") {
+			t.Fatalf("the %s discovery script does not end with exit 0", kind)
+		}
 	}
 }

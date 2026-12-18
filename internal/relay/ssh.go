@@ -24,11 +24,12 @@ type SSHConfig struct {
 	User       string
 	Port       int
 	RemoteAddr string // remote Unix socket path (e.g. /run/user/1000/herdr.sock) or host:port; empty resolves the default for RemoteKind
-	// RemoteKind names the default far-side target when RemoteAddr is empty:
-	// "herdr" (herdr's API socket), "herdr-core" (herdr-core's socket) or
+	// RemoteKind names the far-side target to discover when RemoteAddr is
+	// empty: "herdr" (herdr's API socket), "herdr-core" (herdr-core's socket),
 	// "herdr-client" (herdr's terminal control socket, derived from the API
-	// socket). The socket is resolved on the remote host the way the tool's
-	// own discovery does, so a person does not have to type it.
+	// socket) or "hermes" (Hermes' loopback HTTP address). Discovery probes
+	// common defaults and environment variables on the remote host and tries
+	// each candidate in order, so a person does not have to type an address.
 	RemoteKind string
 	// Auth chooses how the client proves who it is: "" or "agent" uses the
 	// SSH agent and the keys in ~/.ssh; "key" reads KeyPath; "password" uses
@@ -115,21 +116,50 @@ func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 		return nil, classifySSHError(err)
 	}
 	client := ssh.NewClient(c, chans, reqs)
-	if remote == "" {
-		cached, ok := cachedSSHRemoteDefault(cfg)
-		if !ok {
-			resolved, err := resolveSSHRemoteAddr(client, cfg)
-			if err != nil {
-				_ = client.Close()
-				return nil, err
-			}
-			rememberSSHRemoteDefault(cfg, resolved)
-			cached = resolved
+	if remote != "" {
+		// An explicit address is used as given: the person chose it.
+		stream, err := openSSHRemoteTarget(client, remote)
+		if err != nil {
+			_ = client.Close()
+			return nil, err
 		}
-		remote = cached
+		return stream, nil
 	}
+	// Auto mode: try the cached winner first, then ask the remote host for all
+	// plausible targets and try each in order.
+	if cached, ok := cachedSSHRemoteDefault(cfg); ok {
+		if stream, err := openSSHRemoteTarget(client, cached); err == nil {
+			return stream, nil
+		}
+		forgetSSHRemoteDefault(cfg)
+	}
+	candidates, err := resolveSSHRemoteAddrs(client, cfg)
+	if err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+	var tried []string
+	var lastErr error
+	for _, addr := range candidates {
+		stream, err := openSSHRemoteTarget(client, addr)
+		if err == nil {
+			rememberSSHRemoteDefault(cfg, addr)
+			return stream, nil
+		}
+		tried = append(tried, addr)
+		lastErr = err
+	}
+	_ = client.Close()
+	if lastErr == nil {
+		lastErr = errors.New("no candidate was reachable")
+	}
+	return nil, fmt.Errorf("%w: no remote target among [%s]: %v", ErrSSHRemote, strings.Join(tried, ", "), lastErr)
+}
 
-	var stream net.Conn
+// openSSHRemoteTarget opens one remote Unix socket or TCP address on an
+// already-authenticated SSH client. A failed attempt leaves the client usable
+// for the next candidate.
+func openSSHRemoteTarget(client *ssh.Client, remote string) (net.Conn, error) {
 	if strings.HasPrefix(remote, "/") {
 		// OpenSSH direct-streamlocal@openssh.com for remote Unix domain sockets.
 		ch, reqs, err := client.OpenChannel("direct-streamlocal@openssh.com", ssh.Marshal(struct {
@@ -138,49 +168,70 @@ func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 			Reserved2  uint32
 		}{SocketPath: remote}))
 		if err != nil {
-			_ = client.Close()
-			if strings.TrimSpace(cfg.RemoteAddr) == "" {
-				forgetSSHRemoteDefault(cfg)
-			}
 			return nil, fmt.Errorf("%w: remote socket %s could not be opened: %v", ErrSSHRemote, remote, err)
 		}
 		go ssh.DiscardRequests(reqs)
-		stream = &sshChannelConn{Channel: ch, client: client}
-	} else {
-		ch, err := client.Dial("tcp", remote)
-		if err != nil {
-			_ = client.Close()
-			if strings.TrimSpace(cfg.RemoteAddr) == "" {
-				forgetSSHRemoteDefault(cfg)
-			}
-			return nil, fmt.Errorf("%w: remote service %s could not be reached: %v", ErrSSHRemote, remote, err)
-		}
-		stream = &sshNetConn{Conn: ch, client: client}
+		return &sshChannelConn{Channel: ch, client: client}, nil
 	}
-	return stream, nil
+	ch, err := client.Dial("tcp", remote)
+	if err != nil {
+		return nil, fmt.Errorf("%w: remote service %s could not be reached: %v", ErrSSHRemote, remote, err)
+	}
+	return &sshNetConn{Conn: ch, client: client}, nil
 }
 
-// resolveSSHRemoteAddr finds the default socket on the far side, the way the
-// tool's own discovery does. A kind of "herdr-client" derives the terminal
-// control socket from herdr's API socket.
-func resolveSSHRemoteAddr(client *ssh.Client, cfg SSHConfig) (string, error) {
+// resolveSSHRemoteAddrs asks the remote host for every plausible target of
+// kind, in preference order. A kind of "herdr-client" derives the terminal
+// control socket from each herdr API socket candidate.
+func resolveSSHRemoteAddrs(client *ssh.Client, cfg SSHConfig) ([]string, error) {
 	kind := strings.TrimSpace(cfg.RemoteKind)
 	script, ok := sshRemoteScript(kind)
 	if !ok {
-		return "", fmt.Errorf("%w: unknown remote target %q", ErrSSHRemote, kind)
+		return nil, fmt.Errorf("%w: unknown remote target %q", ErrSSHRemote, kind)
 	}
 	out, err := runSSHScript(client, script)
 	if err != nil {
-		return "", fmt.Errorf("%w: the host did not report a default socket", ErrSSHRemote)
+		return nil, fmt.Errorf("%w: could not discover the remote target: %v", ErrSSHRemote, err)
 	}
-	addr := strings.TrimSpace(out)
-	if kind == "herdr-client" {
-		addr = herdrClientSocketPath(addr)
+	addrs := parseSSHRemoteCandidates(kind, out)
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("%w: the host reported no remote target", ErrSSHRemote)
 	}
-	if addr == "" {
-		return "", fmt.Errorf("%w: the host reported no default socket", ErrSSHRemote)
+	return addrs, nil
+}
+
+// parseSSHRemoteCandidates reads one candidate per line, ignoring stray lines
+// a login profile may print on stdout and de-duplicating while keeping order.
+func parseSSHRemoteCandidates(kind, out string) []string {
+	var addrs []string
+	seen := map[string]bool{}
+	socket := kind != "hermes"
+	for _, line := range strings.Split(out, "\n") {
+		addr := strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if addr == "" {
+			continue
+		}
+		if socket {
+			if !strings.HasPrefix(addr, "/") {
+				continue
+			}
+			if kind == "herdr-client" {
+				derived := herdrClientSocketPath(addr)
+				if derived == "" {
+					continue
+				}
+				addr = derived
+			}
+		} else if _, _, err := net.SplitHostPort(addr); err != nil {
+			continue
+		}
+		if seen[addr] {
+			continue
+		}
+		seen[addr] = true
+		addrs = append(addrs, addr)
 	}
-	return addr, nil
+	return addrs
 }
 
 // sshRemoteDefaults caches what a host reported as its default socket, so a
@@ -224,18 +275,99 @@ func forgetSSHRemoteDefault(cfg SSHConfig) {
 	sshRemoteDefaults.Delete(sshRemoteDefaultKey(cfg))
 }
 
-// sshRemoteScript is the shell command that prints the default socket path on
-// the far side, matching herdrtui.Discover and herdrcore.Discover. The snippet
-// uses only double quotes, so wrapping it in single quotes for sh keeps it
-// intact whatever the login shell is.
+// sshRemoteScript is the shell command that prints candidate targets on the
+// far side, one per line, in preference order. It only prints paths that look
+// like defaults or existing sockets, and always exits 0 so a missing optional
+// directory never reads as a failed probe. The snippet uses only double
+// quotes, so wrapping it in single quotes for sh keeps it intact whatever the
+// login shell is.
 func sshRemoteScript(kind string) (string, bool) {
-	const herdr = `if [ -n "$HERDR_SOCKET_PATH" ]; then printf %s "$HERDR_SOCKET_PATH"; elif [ -n "$HERDR_SOCKET" ]; then printf %s "$HERDR_SOCKET"; else d="${XDG_CONFIG_HOME:-$HOME/.config}/herdr"; if [ -n "$HERDR_SESSION" ]; then printf %s "$d/sessions/$HERDR_SESSION/herdr.sock"; else printf %s "$d/herdr.sock"; fi; fi`
-	const herdrCore = `if [ -n "$HC_SOCKET" ]; then printf %s "$HC_SOCKET"; else d="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; printf %s "$d/herdr-core/${HC_SESSION:-default}.sock"; fi`
+	const herdr = `p() { [ -n "$1" ] && printf "%s\n" "$1"; }
+show() { [ -n "$1" ] || return 0; [ -S "$1" ] && printf "%s\n" "$1"; return 0; }
+p "$HERDR_SOCKET_PATH"
+p "$HERDR_SOCKET"
+c="$XDG_CONFIG_HOME"
+if [ -z "$c" ] && [ -n "$HOME" ]; then c="$HOME/.config"; fi
+s="$HERDR_SESSION"
+uid=$(id -u 2>/dev/null)
+hc="$HOME/.config"
+for d in "$c/herdr" "$hc/herdr" "$HOME/Library/Application Support/herdr"; do
+  [ -n "$d" ] || continue
+  if [ -n "$s" ]; then show "$d/sessions/$s/herdr.sock"; fi
+  show "$d/herdr.sock"
+  for f in "$d"/sessions/*/herdr.sock "$d"/*.sock; do
+    [ -S "$f" ] && printf "%s\n" "$f"
+  done
+done
+for r in "$XDG_RUNTIME_DIR" "${HOME:+$HOME/.cache}" /tmp; do
+  [ -n "$r" ] || continue
+  show "$r/herdr.sock"
+  show "$r/herdr/herdr.sock"
+  for f in "$r"/herdr-*.sock "$r"/herdr/*.sock "$r"/herdr-*/herdr.sock; do
+    [ -S "$f" ] && printf "%s\n" "$f"
+  done
+done
+if [ -n "$uid" ]; then
+  r="/run/user/$uid"
+  show "$r/herdr.sock"
+  show "$r/herdr/herdr.sock"
+  for f in "$r"/herdr-*.sock "$r"/herdr/*.sock "$r"/herdr-*/herdr.sock; do
+    [ -S "$f" ] && printf "%s\n" "$f"
+  done
+fi
+if [ -n "$c" ]; then p "$c/herdr/herdr.sock"; fi
+if [ -n "$c" ] && [ -n "$s" ]; then p "$c/herdr/sessions/$s/herdr.sock"; fi
+if [ -n "$hc" ]; then p "$hc/herdr/herdr.sock"; fi
+if [ -n "$uid" ]; then p "/run/user/$uid/herdr.sock"; fi
+if [ -n "$XDG_RUNTIME_DIR" ]; then p "$XDG_RUNTIME_DIR/herdr.sock"; fi
+exit 0`
+	const herdrCore = `p() { [ -n "$1" ] && printf "%s\n" "$1"; }
+show() { [ -n "$1" ] || return 0; [ -S "$1" ] && printf "%s\n" "$1"; return 0; }
+p "$HC_SOCKET"
+session="$HC_SESSION"
+[ -n "$session" ] || session=default
+uid=$(id -u 2>/dev/null)
+rt="$XDG_RUNTIME_DIR"
+if [ -n "$rt" ]; then
+  show "$rt/herdr-core/$session.sock"
+  for f in "$rt"/herdr-core/*.sock; do [ -S "$f" ] && printf "%s\n" "$f"; done
+fi
+if [ -n "$uid" ]; then
+  r="/run/user/$uid"
+  show "$r/herdr-core/$session.sock"
+  for f in "$r"/herdr-core/*.sock; do [ -S "$f" ] && printf "%s\n" "$f"; done
+fi
+for r in /tmp "$HOME/.local/state" "$HOME/.config"; do
+  [ -n "$r" ] || continue
+  show "$r/herdr-core/$session.sock"
+  for f in "$r"/herdr-core/*.sock; do [ -S "$f" ] && printf "%s\n" "$f"; done
+done
+if [ -n "$rt" ]; then p "$rt/herdr-core/$session.sock"; fi
+if [ -n "$uid" ]; then p "/run/user/$uid/herdr-core/$session.sock"; fi
+p "/tmp/herdr-core/$session.sock"
+if [ -n "$HOME" ]; then p "$HOME/.local/state/herdr-core/$session.sock"; fi
+exit 0`
+	const hermes = `p() { [ -n "$1" ] && printf "%s\n" "$1"; }
+h="$HERMES_DASHBOARD_HOST"
+[ -n "$h" ] || h="$HERMES_HOST"
+port="$HERMES_DASHBOARD_PORT"
+[ -n "$port" ] || port="$HERMES_PORT"
+if [ -n "$h" ] || [ -n "$port" ]; then
+  [ -n "$h" ] || h=127.0.0.1
+  [ -n "$port" ] || port=9119
+  p "$h:$port"
+fi
+p "127.0.0.1:9119"
+p "localhost:9119"
+p "[::1]:9119"
+exit 0`
 	switch kind {
 	case "herdr", "herdr-client":
 		return herdr, true
 	case "herdr-core":
 		return herdrCore, true
+	case "hermes":
+		return hermes, true
 	}
 	return "", false
 }

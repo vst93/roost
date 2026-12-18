@@ -37,6 +37,7 @@ func TestSourceFailureStructuredAndPrivate(t *testing.T) {
 		{"deadline", &adapter.Unavailable{Addr: marker, Err: context.DeadlineExceeded}, "source.timeout"},
 		{"path", &os.PathError{Op: "stat", Path: marker, Err: os.ErrNotExist}, "source.missing"},
 		{"capability", &adapter.Unsupported{What: marker}, "source.unsupported"},
+		{"unavailable_eof", &adapter.Unavailable{Addr: marker, Err: fmt.Errorf("eof %s", marker)}, "source.unreachable"},
 		{"ssh_auth", fmt.Errorf("dial: %w: %s", relay.ErrSSHAuth, marker), "source.sshAuth"},
 		{"ssh_host_key", fmt.Errorf("handshake: %w: %s", relay.ErrSSHHostKey, marker), "source.sshHostKey"},
 		{"ssh_remote", fmt.Errorf("channel: %w: %s", relay.ErrSSHRemote, marker), "source.sshRemote"},

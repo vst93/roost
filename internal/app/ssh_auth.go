@@ -40,6 +40,8 @@ func remoteDefaultKind(kind core.SourceKind) string {
 		return "herdr"
 	case core.KindHerdrCore:
 		return "herdr-core"
+	case core.KindHermes:
+		return "hermes"
 	}
 	return ""
 }
@@ -54,10 +56,10 @@ func sshTunnelTargets(src core.Source) (remoteAddr, remoteKind, terminalAddr, te
 	}
 	remoteKind = remoteDefaultKind(src.Kind)
 	if src.Kind == core.KindHermes {
-		if remoteAddr == "" {
-			remoteAddr = "127.0.0.1:9119"
+		if remoteAddr != "" {
+			remoteKind = ""
 		}
-		return remoteAddr, "", "", ""
+		return remoteAddr, remoteKind, "", ""
 	}
 	if remoteAddr != "" {
 		remoteKind = ""
