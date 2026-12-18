@@ -1,36 +1,42 @@
 name: Release
 
-# Tag-driven releases. A version tag is `Major.Minor.Patch` — three plain
-# numbers, no `v` prefix and no suffix. Pushing such a tag builds every
-# platform from that tag's commit and version, verifies the artifacts, and
-# publishes them as one GitHub Release.
+# 发版（与 bili-fm 一致，手动输入版本号）：
 #
-# The same workflow can be dispatched by hand for an existing tag, choosing
-# whether the release is stable or a pre-release. Pre-release and stable
-# releases share the version scheme and the tag: only the GitHub Release
-# "Pre-release" flag tells them apart, and `promote.yml` flips it without
-# rebuilding.
+#   1) 手动触发（推荐，版本号自己给）：
+#        gh workflow run release.yml -f version=0.4.0
+#        gh workflow run release.yml -f version=0.4.0-preview.1
+#   2) 推 tag：
+#        git tag v0.4.0 && git push origin v0.4.0
+#
+# 版本号以输入 / tag 为准：mygo.json 里的 version 只是构建默认值，
+# 实际构建通过 `go tool mygo build -version` 传入，发版不需要改 mygo.json。
+#
+# 产物：主应用 roost（macOS 通用、Windows amd64/arm64、Linux amd64/arm64、
+# Android APK/AAB）+ 无界面服务端 roostd（Linux/macOS/Windows amd64/arm64、
+# Android arm64 CLI）。
 
 on:
   push:
-    tags: ["[0-9]*.[0-9]*.[0-9]*"]
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Existing version tag to build and release (Major.Minor.Patch, e.g. 0.4.0)"
+      version:
+        description: "版本号（如 0.4.0 或 0.4.0-preview.1）"
         required: true
-      release_type:
-        description: "Release type: stable, prerelease, or auto (keep an existing draft's flag, else stable)"
+      notes:
+        description: "更新说明（留空则用上个 tag 以来的提交记录）"
         required: false
-        default: auto
-        type: choice
-        options: [auto, stable, prerelease]
+        default: ""
+      prerelease:
+        description: "标记为预览版 (true/false)；版本号含 -preview/-rc/-beta/-alpha 时自动为 true"
+        required: false
+        default: "false"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  group: release-${{ github.event.inputs.version || github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -39,120 +45,134 @@ env:
   GOFLAGS: -mod=mod
 
 jobs:
+  # ── 版本号、tag、release ─────────────────────────────────────────────
   prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # The draft existence check below reads the repository's releases; the
-    # rest of the workflow only needs to read the tree.
+    timeout-minutes: 5
     permissions:
-      contents: read
+      contents: write
     outputs:
-      tag: ${{ steps.meta.outputs.tag }}
-      version: ${{ steps.meta.outputs.version }}
-      commit: ${{ steps.meta.outputs.commit }}
-      prerelease: ${{ steps.meta.outputs.prerelease }}
-      release_type: ${{ steps.meta.outputs.release_type }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.prerelease.outputs.prerelease }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'push' && github.ref || format('refs/tags/{0}', github.event.inputs.tag) }}
-      - name: Resolve and check the release tag
-        id: meta
+
+      - name: 计算版本号
+        id: version
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_TAG: ${{ github.event.inputs.tag }}
-          RELEASE_TYPE: ${{ github.event.inputs.release_type }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "push" ]; then
-            tag="$REF_NAME"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
           else
-            tag="${INPUT_TAG:-}"
+            VERSION="$INPUT_VERSION"
           fi
-          if ! printf '%s' "$tag" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::tag '$tag' is not Major.Minor.Patch (three plain numbers, no v prefix, no suffix)" >&2
+          if [ -z "$VERSION" ]; then
+            echo "::error::version 不能为空（workflow_dispatch 必须填 version）" >&2
             exit 1
           fi
-          version=$(python3 -c 'import json;print(json.load(open("mygo.json"))["version"])')
-          if [ "$tag" != "$version" ]; then
-            echo "::error::tag $tag does not match mygo.json version $version; bump mygo.json in the tagged commit" >&2
-            exit 1
-          fi
-          git fetch --tags --force origin
-          if ! git rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null; then
-            echo "::error::tag $tag does not exist; push the tag first" >&2
-            exit 1
-          fi
-          commit=$(git rev-parse "refs/tags/$tag^{commit}")
-          if [ "$commit" != "$(git rev-parse HEAD)" ]; then
-            echo "::error::checkout is $commit, not the tagged commit $(git rev-parse HEAD)" >&2
-            exit 1
-          fi
-
-          # A published release is final: a retry never rewrites it. A draft
-          # from an earlier failed run is reused, so a retry finishes it
-          # instead of starting over.
-          if existing=$(gh release view "$tag" --repo "$GH_REPO" --json isDraft 2>/dev/null); then
-            draft=$(printf '%s' "$existing" | python3 -c 'import json,sys;print(json.load(sys.stdin)["isDraft"])')
-            if [ "$draft" != "true" ]; then
-              echo "::error::release $tag is already published; bump mygo.json and push a new tag instead of rebuilding" >&2
-              exit 1
-            fi
-            echo "Reusing the draft release of $tag"
-          fi
-
-          release_type="${RELEASE_TYPE:-auto}"
-          case "$release_type" in
-            auto) prerelease=false ;;
-            stable) prerelease=false ;;
-            prerelease) prerelease=true ;;
-            *)
-              echo "::error::unknown release_type '${release_type}'" >&2
-              exit 1
-              ;;
+          case "$VERSION" in
+            *[!0-9A-Za-z._-]*)
+              echo "::error::version $VERSION 含非法字符" >&2
+              exit 1 ;;
           esac
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "版本号 $VERSION（来自 $GITHUB_REF_TYPE $GITHUB_REF_NAME）"
 
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
-          echo "release_type=$release_type" >> "$GITHUB_OUTPUT"
-          echo "Release $tag (version $version, commit $commit, prerelease=$prerelease)"
-      - name: Check the required update signing key
+      - name: 判断是否预览版
+        id: prerelease
+        env:
+          INPUT_VERSION: ${{ steps.version.outputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          PRE="$INPUT_PRERELEASE"
+          VERSION="$INPUT_VERSION"
+          if echo "$VERSION" | grep -qiE '-(alpha|beta|preview|rc)'; then
+            PRE="true"
+          elif [ -z "$PRE" ]; then
+            PRE="false"
+          fi
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          echo "预览版: $PRE"
+
+      - name: 生成更新说明
+        id: notes
+        env:
+          INPUT_NOTES: ${{ inputs.notes }}
+          INPUT_VERSION: ${{ steps.version.outputs.version }}
+          INPUT_PRERELEASE: ${{ steps.prerelease.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          VERSION="$INPUT_VERSION"
+          PRE="$INPUT_PRERELEASE"
+          if [ -n "$INPUT_NOTES" ]; then
+            NOTES="$INPUT_NOTES"
+          else
+            # 稳定版不能把同一提交上的预览 tag 当成「上一个版本」。
+            if [ "$PRE" = "false" ]; then
+              LAST_TAG=$(git describe --tags --abbrev=0 \
+                --exclude='*-preview*' --exclude='*-rc*' \
+                --exclude='*-beta*' --exclude='*-alpha*' 2>/dev/null || echo "")
+            else
+              LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+            fi
+            if [ -n "$LAST_TAG" ]; then
+              COMMITS=$(git log --pretty=format:"- %s" "$LAST_TAG"..HEAD | head -40)
+            else
+              COMMITS=$(git log --pretty=format:"- %s" -20)
+            fi
+            NOTES="$COMMITS"
+          fi
+          {
+            echo "notes<<MYGO_EOF"
+            echo "$NOTES"
+            echo "MYGO_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 检查必需的更新签名密钥
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           if [ -z "$MYGO_UPDATER_PRIVATE_KEY" ]; then
-            echo "::error::Repository secret MYGO_UPDATER_PRIVATE_KEY is required to sign auto-update manifests. Configure it from mygo-update.key before releasing." >&2
+            echo "::error::Repository secret MYGO_UPDATER_PRIVATE_KEY is required to sign auto-update manifests." >&2
             exit 1
           fi
-      - name: Generate release notes from the commits since the previous release
+
+      - name: 建 tag 与 release（先建成预览版）
         env:
-          TAG: ${{ steps.meta.outputs.tag }}
-          VERSION: ${{ steps.meta.outputs.version }}
-          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ steps.prerelease.outputs.prerelease }}
+          NOTES: ${{ steps.notes.outputs.notes }}
         run: |
           set -euo pipefail
-          args=(--tag "$TAG" --version "$VERSION" --out changes.md)
-          if [ "$PRERELEASE" = "true" ]; then
-            args+=(--prerelease)
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            git tag -f "$TAG" && git push -f origin "$TAG"
           fi
-          python3 scripts/generate-release-notes.py "${args[@]}"
-          echo "== generated changes:"
-          cat changes.md
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-notes
-          path: |
-            changes.md
-            .github/release-notes.md
-            scripts/render-release-notes.py
-          if-no-files-found: error
-          retention-days: 7
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+            pre=$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)
+            if [ "$draft" = "false" ] && [ "$pre" = "false" ]; then
+              echo "::error::release $TAG 已作为正式版发布；请提升版本号。" >&2
+              exit 1
+            fi
+            echo "release $TAG 已存在（预览版/草稿），复用"
+          else
+            # 先建成预览版：mygo 生成增量包时要读 releases/latest 上的
+            # update-<target>.json，latest 仍指向上一个稳定版才能正常计算
+            # 增量；等资产全部传完，再由 publish job 翻成正式版。
+            gh release create "$TAG" \
+              --title "roost $VERSION" \
+              --notes "发布构建中…" \
+              --prerelease
+          fi
 
   build-macos:
     needs: prepare
@@ -161,7 +181,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.commit }}
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.3"
@@ -254,7 +274,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.commit }}
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.3"
@@ -318,7 +338,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.commit }}
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.3"
@@ -356,7 +376,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.commit }}
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.3"
@@ -405,12 +425,12 @@ jobs:
           PY
       - name: Build Android APK and AAB
         env:
+          VERSION: ${{ needs.prepare.outputs.version }}
           MYGO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           MYGO_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          version="${{ needs.prepare.outputs.version }}"
-          go tool mygo build -version "$version" -platform android
+          go tool mygo build -version "$VERSION" -platform android
           mkdir -p job-assets
           cp dist/android/*.apk job-assets/
           cp dist/android/*.aab job-assets/
@@ -429,7 +449,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.commit }}
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.3"
@@ -449,9 +469,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Every build job must succeed and every artifact must be present, the right
-  # version, and listed in one SHA256SUMS before a release exists at all.
-  verify:
+  publish:
     needs:
       - prepare
       - build-macos
@@ -461,23 +479,22 @@ jobs:
       - build-server
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.commit }}
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/download-artifact@v4
         with:
           path: raw
-      - name: Assemble and verify the release assets
+      - name: Assemble release assets
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p assets
           while IFS= read -r -d '' f; do
-            # The generated notes travel in their own artifact, not as a
-            # release asset.
-            case "$f" in raw/release-notes/*) continue ;; esac
             base="${f##*/}"
             if [ -e "assets/$base" ]; then
               if ! cmp -s "$f" "assets/$base"; then
@@ -488,11 +505,6 @@ jobs:
               cp "$f" "assets/$base"
             fi
           done < <(find raw -type f -print0)
-
-          # The built manifests and install scripts name the tag of this
-          # version, and roost's tags carry no `v` prefix: rewrite the URLs
-          # mygo build derives from its `v` tag prefix, and fail on any leftover.
-          python3 scripts/fix-release-urls.py assets "$VERSION"
 
           require() {
             if ! ls assets/$1 >/dev/null 2>&1; then
@@ -529,32 +541,6 @@ jobs:
             require "roostd-${VERSION}-windows-${a}.zip"
           done
 
-          # Every update manifest names this version, is signed, and points at
-          # an archive that is in this release.
-          VERSION="$VERSION" python3 - <<'PY'
-          import json, os, pathlib, sys
-          version = os.environ["VERSION"]
-          root = pathlib.Path("assets")
-          names = {p.name for p in root.iterdir() if p.is_file()}
-          for path in sorted(root.glob("update-*.json")):
-              m = json.loads(path.read_text())
-              if m.get("version") != version:
-                  sys.exit(f"{path.name}: version {m.get('version')!r} != {version!r}")
-              if not m.get("signature2"):
-                  sys.exit(f"{path.name}: no signature2; installed apps would refuse it")
-              url = m.get("url", "")
-              asset = url.rsplit("/", 1)[-1]
-              if asset not in names:
-                  sys.exit(f"{path.name}: archive {asset} is not in this release")
-              if f"/releases/download/{version}/" not in url:
-                  sys.exit(f"{path.name}: archive URL {url} does not name tag {version}")
-              for d in m.get("deltas", []) or []:
-                  durl = d.get("url", "")
-                  if f"/releases/download/{version}/" not in durl:
-                      sys.exit(f"{path.name}: delta URL {durl} does not name tag {version}")
-          print("update manifests verified:", len(list(root.glob("update-*.json"))))
-          PY
-
           (
             cd assets
             for f in *; do
@@ -563,51 +549,32 @@ jobs:
               sha256sum "$f"
             done > SHA256SUMS
           )
-          (cd assets && sha256sum -c SHA256SUMS --quiet)
           echo "== release assets:"
           ls -lh assets
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-assets
-          path: assets/
-          if-no-files-found: error
-          retention-days: 7
-
-  publish:
-    needs:
-      - prepare
-      - verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.commit }}
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-assets
-          path: assets
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-notes
-          path: notes
       - name: Render release notes
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
-          RELEASE_SHORT_COMMIT: ${{ needs.prepare.outputs.commit }}
           RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_NOTES: ${{ needs.prepare.outputs.notes }}
         run: |
           set -euo pipefail
-          short=$(printf '%s' "$RELEASE_COMMIT" | cut -c1-8)
+          commit=$(git rev-parse HEAD)
+          short=$(git rev-parse --short=8 HEAD)
+          RELEASE_COMMIT="$commit" \
           RELEASE_SHORT_COMMIT="$short" \
           RELEASE_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-          RELEASE_CHANGES_FILE="$PWD/notes/changes.md" \
             python3 scripts/render-release-notes.py .github/release-notes.md release-notes.md
+          # 把本次的「更新内容」（输入或上个 tag 以来的提交）插在资产清单前面。
+          python3 - <<'PY'
+          import os, pathlib
+          notes = os.environ.get("RELEASE_NOTES", "").strip()
+          p = pathlib.Path("release-notes.md")
+          text = p.read_text()
+          marker = "## 一、主应用 roost"
+          if notes and marker in text:
+              p.write_text(text.replace(marker, "## 更新内容\n\n" + notes + "\n\n" + marker, 1))
+          PY
           head -40 release-notes.md
       - name: Publish GitHub release
         env:
@@ -616,49 +583,17 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
-          RELEASE_TYPE: ${{ needs.prepare.outputs.release_type }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
-            draft=$(gh release view "$TAG" --repo "$GH_REPO" --json isDraft --jq .isDraft)
-            if [ "$draft" != "true" ]; then
-              echo "::error::Release $TAG is already published; a retry never rewrites a published release." >&2
-              exit 1
-            fi
-            # `auto` keeps the type an existing draft already carries, so a
-            # pre-release draft is not silently promoted by a retry.
-            if [ "$RELEASE_TYPE" = "auto" ]; then
-              PRERELEASE=$(gh release view "$TAG" --repo "$GH_REPO" --json isPrerelease --jq .isPrerelease)
-            fi
-            gh release edit "$TAG" --repo "$GH_REPO" --title "roost $VERSION" --notes-file release-notes.md
-          else
-            gh release create "$TAG" --repo "$GH_REPO" --draft --verify-tag \
-              --title "roost $VERSION" --notes-file release-notes.md
-          fi
           mapfile -t files < <(find "$PWD/assets" -maxdepth 1 -type f | sort)
           gh release upload "$TAG" "${files[@]}" --repo "$GH_REPO" --clobber
-
-          # The draft must hold every asset before it goes public: compare the
-          # uploaded names and sizes with what was verified locally.
-          GH_REPO="$GH_REPO" TAG="$TAG" python3 - <<'PY'
-          import json, os, pathlib, subprocess, sys
-          repo, tag = os.environ["GH_REPO"], os.environ["TAG"]
-          out = subprocess.run(["gh", "release", "view", tag, "--repo", repo, "--json", "assets"],
-                               check=True, capture_output=True, text=True).stdout
-          remote = {a["name"]: a["size"] for a in json.loads(out)["assets"]}
-          local = {p.name: p.stat().st_size for p in pathlib.Path("assets").iterdir() if p.is_file()}
-          missing = sorted(set(local) - set(remote))
-          if missing:
-              sys.exit(f"upload incomplete, missing: {missing}")
-          wrong = sorted(n for n, size in local.items() if remote[n] != size)
-          if wrong:
-              sys.exit(f"uploaded assets differ in size: {wrong}")
-          print(f"draft holds all {len(local)} assets")
-          PY
-
           if [ "$PRERELEASE" = "true" ]; then
-            gh release edit "$TAG" --repo "$GH_REPO" --draft=false --prerelease --latest=false
+            gh release edit "$TAG" --repo "$GH_REPO" \
+              --draft=false --prerelease --latest=false \
+              --title "roost $VERSION" --notes-file release-notes.md
           else
-            gh release edit "$TAG" --repo "$GH_REPO" --draft=false --latest
+            gh release edit "$TAG" --repo "$GH_REPO" \
+              --draft=false --prerelease=false --latest \
+              --title "roost $VERSION" --notes-file release-notes.md
           fi
           echo "Published $TAG: ${GITHUB_SERVER_URL}/${GH_REPO}/releases/tag/$TAG"

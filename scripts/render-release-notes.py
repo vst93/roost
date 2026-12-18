@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Render .github/release-notes.md with the current release metadata.
-
-The template's {{CHANGES}} placeholder is filled from the file named by
-RELEASE_CHANGES_FILE, which scripts/generate-release-notes.py writes from the
-commits since the previous release. That keeps the hand-written asset guide in
-the template and the generated "what changed" section separate.
-"""
+"""Render .github/release-notes.md with the current release metadata."""
 import os
 import pathlib
 import sys
@@ -25,13 +19,6 @@ def main() -> int:
         print("usage: render-release-notes.py <template> <output>", file=sys.stderr)
         return 2
     template = pathlib.Path(sys.argv[1]).read_text()
-    changes_file = os.environ.get("RELEASE_CHANGES_FILE", "")
-    if "{{CHANGES}}" in template:
-        if not changes_file:
-            print("missing RELEASE_CHANGES_FILE for {{CHANGES}}", file=sys.stderr)
-            return 1
-        changes = pathlib.Path(changes_file).read_text().strip()
-        template = template.replace("{{CHANGES}}", changes)
     for placeholder, env in KEYS.items():
         value = os.environ.get(env, "")
         if not value:

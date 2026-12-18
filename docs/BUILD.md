@@ -173,72 +173,46 @@ done
 ```sh
 go tool mygo build            # macOS .app+.dmg / Windows exe+安装器 / Linux tar+deb+rpm+PKGBUILD
 go tool mygo build -platform darwin/universal,windows/amd64,linux/amd64
+./scripts/release.sh --dry-run   # 三平台构建，列出将要发布的产物
+./scripts/release.sh             # 构建并发布 GitHub release（会推 tag）
 ```
-
-正式发版请走 GitHub Actions 的 `.github/workflows/release.yml`（见下节）：推送版本 tag 即可，不需要在本机手工构建上传。`scripts/release.sh` 只是本地三平台快速验证的辅助脚本，它发布的 tag 带 `v` 前缀，不符合现在的版本号规范。
 
 需要 `mygo.json`（应用名、标识符、版本、图标）。见 `mygo.json` 与 mygo 的 `docs/distribution.md`。
 
 ## GitHub Actions 发版（完整多平台）
 
-仓库的 `.github/workflows/release.yml` 是唯一发版入口，同时构建**主应用 `roost`**（macOS 通用、Windows amd64/arm64、Linux amd64/arm64、Android APK/AAB）和**服务端 `roostd`**（Linux/macOS/Windows amd64/arm64 与 Android arm64 CLI）。
+仓库的 `.github/workflows/release.yml` 是完整发版入口，同时构建**主应用 `roost`**（macOS 通用、Windows amd64/arm64、Linux amd64/arm64、Android APK/AAB）和**服务端 `roostd`**（Linux/macOS/Windows amd64/arm64 与 Android arm64 CLI）。
 
-### 版本号与 Tag 规则
-
-- 版本号统一是 `Major.Minor.Patch` 三段纯数字，例如 `0.4.0`：**不带 `v` 前缀，也没有 Alpha / Beta / RC 等后缀**。
-- Tag 就是版本号本身（`0.4.0`），必须与 `mygo.json` 的 `version` 完全一致；`prepare` 作业会校验这一点，不一致直接失败。
-- 发布以 Tag 对应的 Commit 与版本号作为唯一构建依据：所有构建作业 checkout 该 tag 的 commit，并用 `go tool mygo build -version <version>` 构建，应用内版本（`mygo.App.Version()`）、安装包版本（dmg / NSIS / deb / rpm / APK versionCode）与 Tag 一致。
-
-### 触发方式
+触发方式（版本号手动输入，与 bili-fm 一致）：
 
 ```sh
-# 1. 把 mygo.json 的 version 改成新版本（例如 0.4.0）并提交
-git commit -am "Release 0.4.0"
-git push origin main
-# 2. 打 tag 并推送，自动触发发版
-git tag 0.4.0
-git push origin 0.4.0
+# 1. 手动触发（推荐，版本号自己给）：
+gh workflow run release.yml -f version=0.4.0
+gh workflow run release.yml -f version=0.4.0-preview.1
+# 2. 或者推 tag：
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
-也可以手动触发：Actions → Release → Run workflow，填写已存在的 tag，并选择发布类型（`stable` / `prerelease` / `auto`）。
+版本号以输入（或 tag）为准：`mygo.json` 里的 `version` 只是构建默认值，
+workflow 会用 `go tool mygo build -version "$VERSION"` 覆盖它，发版不需要改
+`mygo.json`。可选输入：`notes`（更新说明，留空则自动取上个 tag 以来的提交）、
+`prerelease`（版本号含 `-preview`/`-rc`/`-beta`/`-alpha` 时自动为 true）。
 
-### 流程
+流程先计算版本号、检查必需密钥，打 `v<version>` tag 并把 release 先建成预览版
+（这样 mygo 生成增量包时 `releases/latest` 仍指向上一个稳定版），然后并行构建
+各平台，最后在一个发布作业中汇总资产、生成统一的 `SHA256SUMS`、渲染
+`.github/release-notes.md` 为 GitHub Release 说明，上传资产并把 release 翻成正式版
+（预览版保持 prerelease，不设为 latest）。已发布的正式版不会被覆盖，需先提升
+版本号。任一平台失败时不会发布 release；修正后可在 Actions 中重跑失败作业。
 
-1. `prepare` 校验 tag 格式、tag 与 `mygo.json` 版本一致、tag 存在且指向本次 checkout 的 commit；若该 tag 已有**已发布**的 Release 则直接失败（不覆盖已发布版本），若只是**草稿**则复用。同时检查必需的更新签名密钥，并按上一个发布版本到当前版本的提交生成 Release Notes。
-2. `build-macos` / `build-windows` / `build-linux` / `build-android` / `build-server` 并行构建并上传各自的产物。
-3. `verify` 汇总所有产物：把 mygo 按 `v` 前缀生成的更新清单/安装脚本 URL 改成本仓库的无前缀 tag（`scripts/fix-release-urls.py`），校验每类产物齐全、更新清单版本/签名/归档链接正确，生成统一的 `SHA256SUMS` 并自检。
-4. `publish` 渲染 Release 说明（`.github/release-notes.md` 模板 + 自动生成的变更段落），先创建/更新**草稿** Release 并上传全部产物与 `SHA256SUMS`，确认草稿里的资产名与大小和校验过的完全一致后，才正式发布。
-
-任一构建或校验失败都不会发布 Release。修正后重跑失败作业即可：草稿会被复用，已上传资产按名覆盖，不会移动 tag 或改写已发布版本。
-
-### Release Notes
-
-- 自动生成：`scripts/generate-release-notes.py` 取上一个发布 tag 到当前 tag 的提交，按类型归入「新增功能 / 问题修复 / 体验改进 / 破坏性变更」四节，过滤掉只涉及 CI、测试、文档、依赖升级和发版自身的提交，`BREAKING CHANGE:` 会归入破坏性变更，`(#123)` 变成 PR 链接。
-- 模板：`.github/release-notes.md` 保留产物用途说明，`{{CHANGES}}` 处插入上面生成的变更段落。
-- 本地预览：
-
-```sh
-python3 scripts/generate-release-notes.py --tag 0.4.0 --out /tmp/changes.md
-RELEASE_VERSION=0.4.0 RELEASE_TAG=0.4.0 RELEASE_COMMIT=deadbeef RELEASE_SHORT_COMMIT=deadbeef \
-RELEASE_RUN_URL=https://github.com/vst93/roost/actions RELEASE_BUILD_TIME=2026-01-01T00:00:00Z \
-RELEASE_CHANGES_FILE=/tmp/changes.md \
-  python3 scripts/render-release-notes.py .github/release-notes.md /tmp/release-notes.md
-```
-
-### 测试版本与正式版本
-
-正式版本与测试版本使用**相同的版本号规范、相同的构建流程**，区别只在 GitHub Release 的 **Pre-release** 属性：
-
-- 手动触发 Release 时选择 `prerelease`，发布出来的是 Pre-release（不会被 `releases/latest` 指向，已安装客户端默认不自动升级）。
-- 要转成正式版本：Actions → **Promote release** → Run workflow，填同一个 tag。`.github/workflows/promote.yml` 只改 Release 的 Pre-release 标志并设为 Latest，**不改 Tag、不重新构建、不重传产物**。
-
-### 必需的仓库 Secret
+必需的仓库 Secret：
 
 | Secret | 说明 |
 |---|---|
 | `MYGO_UPDATER_PRIVATE_KEY` | 自动更新签名密钥 `mygo-update.key` 的内容；缺失时 workflow 在构建前失败（否则已安装客户端无法更新） |
 
-### 可选的代码签名 Secrets（不配置也能出包）
+可选的代码签名 Secrets（不配置也能出包）：
 
 | Secret | 说明 |
 |---|---|
@@ -246,6 +220,14 @@ RELEASE_CHANGES_FILE=/tmp/changes.md \
 | `APPLE_ID` / `APPLE_TEAM_ID` / `APPLE_APP_PASSWORD` | 配置后对 macOS 应用和 dmg 做 notarization 并 staple；未配置则只签名不公证 |
 | `WINDOWS_CERTIFICATE` / `WINDOWS_CERTIFICATE_PASSWORD` | base64 的 `.pfx` 代码签名证书与密码；在 Ubuntu 上用 `osslsigncode` 签名 Windows exe 与安装器 |
 | `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` | Android 上架签名 keystore（base64 编码的 `.jks`/`.keystore`）、密码与 key alias；`ANDROID_KEY_PASSWORD` 未设时默认同 keystore 密码。未配置时用 debug key 签名，仅供侧载，AAB 不能上 Google Play |
+
+构建产物与用途差异统一写在 `.github/release-notes.md`（每次发版会替换版本号、tag、提交和 workflow 链接）；发版前可在本地预览：
+
+```sh
+RELEASE_VERSION=0.3.1 RELEASE_TAG=v0.3.1 RELEASE_COMMIT=deadbeef RELEASE_SHORT_COMMIT=deadbeef \
+RELEASE_RUN_URL=https://github.com/vst93/roost/actions RELEASE_BUILD_TIME=2026-01-01T00:00:00Z \
+  python3 scripts/render-release-notes.py .github/release-notes.md /tmp/release-notes.md
+```
 
 Android 构建由 workflow 安装 Android SDK platform 36、build-tools 36.0.0 与 NDK 28.2（`scripts/setup-android-sdk.sh` 也可在本机复用）；首次会下载 Gradle，workflow 会缓存 `~/.gradle`。Android 主应用使用远程客户端模式，不提供本机 Unix socket、本地历史和桌面辅助终端；`roostd` 的 Android 包是命令行中继，两者用途不同，详见发版说明。
 
