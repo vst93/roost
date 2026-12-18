@@ -120,6 +120,20 @@ func TestSectionHeadingIsShorterThanARow(t *testing.T) {
 	}
 }
 
+// A heading's block is exactly SectionHeaderHeight on desktop, with its label
+// centered vertically. Asymmetric vertical padding used to make the block 29
+// high and sit the text off center.
+func TestSectionHeadingBlockIsVerticallyCentered(t *testing.T) {
+	tt := sectionHeadingTestApp(t)
+	heading, ok := tt.Find(S("bucket.needsYou"))
+	if !ok {
+		t.Fatalf("no heading: %v", tt.Texts())
+	}
+	if absF(heading.H-SectionHeaderHeight) > 0.5 {
+		t.Errorf("the heading block is %.1f high, want %.1f so its label is centered", heading.H, SectionHeaderHeight)
+	}
+}
+
 func absF(v float32) float32 {
 	if v < 0 {
 		return -v

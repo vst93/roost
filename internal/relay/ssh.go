@@ -243,15 +243,87 @@ func runSSHScript(client *ssh.Client, script string) (string, error) {
 	return string(out), nil
 }
 
+// sshHostKeyCallback verifies the host key against ~/.ssh/known_hosts and
+// roost's own known_hosts file. A host that neither file records yet is
+// trusted on first use and its key is written to roost's file, so later
+// connections verify it; ~/.ssh is only ever read. A key that differs from a
+// recorded one or is revoked is still refused.
 func sshHostKeyCallback() (ssh.HostKeyCallback, error) {
 	home, err := os.UserHomeDir()
-	if err == nil {
-		kh := filepath.Join(home, ".ssh", "known_hosts")
-		if cb, err := knownhosts.New(kh); err == nil {
-			return cb, nil
+	if err != nil {
+		return nil, fmt.Errorf("%w: cannot locate the home directory", ErrSSHHostKey)
+	}
+	userPath := filepath.Join(home, ".ssh", "known_hosts")
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		configDir = filepath.Join(home, ".config")
+	}
+	roostPath := filepath.Join(configDir, "roost", "known_hosts")
+	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+		return verifyOrTrustSSHHostKey(userPath, roostPath, hostname, remote, key)
+	}, nil
+}
+
+// sshKnownHostsMu serialises the check-then-append on known_hosts, so two
+// concurrent dials to a new host cannot race each other into a duplicate.
+var sshKnownHostsMu sync.Mutex
+
+func verifyOrTrustSSHHostKey(userPath, roostPath, hostname string, remote net.Addr, key ssh.PublicKey) error {
+	sshKnownHostsMu.Lock()
+	defer sshKnownHostsMu.Unlock()
+	for _, path := range []string{userPath, roostPath} {
+		check, err := knownhosts.New(path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return fmt.Errorf("%w: known_hosts is unreadable", ErrSSHHostKey)
+		}
+		err = check(hostname, remote, key)
+		if err == nil {
+			return nil
+		}
+		var keyErr *knownhosts.KeyError
+		var revoked *knownhosts.RevokedError
+		switch {
+		case errors.As(err, &revoked):
+			return fmt.Errorf("%w: host key is revoked", ErrSSHHostKey)
+		case errors.As(err, &keyErr) && len(keyErr.Want) == 0:
+			// Unknown in this file; a later file may still record it.
+		default:
+			return fmt.Errorf("%w: host key does not match the recorded one", ErrSSHHostKey)
 		}
 	}
-	return nil, fmt.Errorf("%w: ~/.ssh/known_hosts not found or unreadable", ErrSSHHostKey)
+	address := hostname
+	if address == "" && remote != nil {
+		address = remote.String()
+	}
+	if err := appendKnownHost(roostPath, address, key); err != nil {
+		return fmt.Errorf("%w: could not record the host key", ErrSSHHostKey)
+	}
+	return nil
+}
+
+// appendKnownHost records key for address in roost's own known_hosts file,
+// creating its directory with private permissions when it does not exist yet.
+func appendKnownHost(path, address string, key ssh.PublicKey) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	line := knownhosts.Line([]string{address}, key) + "\n"
+	if data, err := os.ReadFile(path); err == nil && len(data) > 0 && data[len(data)-1] != '\n' {
+		line = "\n" + line
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.WriteString(line)
+	cerr := f.Close()
+	if werr != nil {
+		return werr
+	}
+	return cerr
 }
 
 // classifySSHError turns the handshake errors a person can fix into the two

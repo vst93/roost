@@ -25,7 +25,7 @@ AllowStreamLocalForwarding yes
 LogLevel VERBOSE
 EOF
 /usr/sbin/sshd -f sshd_config -E sshd.log
-# host key 必须先被接受，否则 roost 会正确拒绝（knownhosts: key is unknown）
+# host key 首次连接会自动记录到 roost 自己的 known_hosts（不改 ~/.ssh）；如需预先固定，也可手工写入
 ssh-keyscan -p 2222 -t ed25519 127.0.0.1 >> ~/.ssh/known_hosts
 
 # 2. 跑验证

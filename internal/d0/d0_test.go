@@ -76,6 +76,7 @@ var wantWriters = []string{
 	"cmd/roost/configdir_native.go",
 	"internal/app/attachments.go",
 	"internal/relay/relay.go",
+	"internal/relay/ssh.go",
 	"internal/store/platform_native.go",
 	"scripts/local-observe/main.go",
 	"scripts/local-observe/search-fixture/main.go",

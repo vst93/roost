@@ -1870,19 +1870,19 @@ func (a *App) sidebarSectionHeader(it sidebarItem, closed bool) {
 	})
 }
 func (a *App) sectionHeading(title, count string, closed bool) ui.Element {
-	row := ui.Row().Style(style.Width(style.Fill), style.Padding(Space8, Space16, Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.MinHeight(max(SectionHeaderHeight, a.tapMin())), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(title)
+	row := ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space16, 0, Space8), style.Gap(Space8), style.Align(style.Center), style.MinHeight(max(SectionHeaderHeight, a.tapMin())), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(title)
 	chevron := []style.Attr{style.Width(10), style.Height(10), style.TextColor(a.pal.Text3)}
 	if !closed {
 		chevron = append(chevron, style.Opacity(0), style.Hover(style.Opacity(1)), style.FocusVisible(style.Opacity(1)))
 	}
 	row.Children(func() {
-		ui.Text(title).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(a.pal.Text2), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+		ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.LetterSpacing(TrackingLabel(12)), style.FixedLineHeight(16), style.TextColor(a.pal.Text2), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 		name := "chevron-down"
 		if closed {
 			name = "chevron-right"
 		}
 		ui.Icon(icon(name)).Style(chevron...)
-		ui.Text(count).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true))
+		ui.Text(count).Style(style.FontSize(12), style.FixedLineHeight(16), style.TextColor(a.pal.Text3), style.NoShrink(true))
 	})
 	return row
 }

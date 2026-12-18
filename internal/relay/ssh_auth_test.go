@@ -242,6 +242,7 @@ func (f *sshFixture) withHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 }
 
 func (f *sshFixture) config(auth string) SSHConfig {
@@ -308,23 +309,110 @@ func TestSSHPasswordAndKeyAuthentication(t *testing.T) {
 	})
 }
 
-// The host key is still checked: a key that is not in known_hosts is refused
-// with the sentinel the app classifies, rather than silently trusted.
-func TestSSHRefusesAnUnknownHostKey(t *testing.T) {
+// A host that is not recorded in known_hosts yet is trusted on first use: the
+// key is written to roost's own known_hosts, so the next connection verifies
+// it, and the user's ~/.ssh is left untouched.
+func TestSSHTrustsUnknownHostKeyOnFirstUse(t *testing.T) {
 	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
-	home := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
+	host, port, _ := net.SplitHostPort(f.ln.Addr().String())
+	wantLine := knownHostsLine(host, port, f.hostKey.PublicKey()) + "\n"
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, path string)
+	}{
+		{"empty known_hosts", func(t *testing.T, path string) {
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"no known_hosts file", func(t *testing.T, path string) {}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+			configDir, err := os.UserConfigDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(configDir, "roost", "known_hosts")
+			tc.setup(t, path)
+			cfg := f.config("password")
+			cfg.Password = "s3cret"
+			if err := f.roundTrip(t, cfg); err != nil {
+				t.Fatalf("first connection to an unknown host failed: %v", err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("host key was not recorded: %v", err)
+			}
+			if string(data) != wantLine {
+				t.Fatalf("known_hosts = %q, want %q", data, wantLine)
+			}
+			if info, err := os.Stat(path); err == nil && info.Mode().Perm()&0o077 != 0 {
+				t.Fatalf("known_hosts mode = %v, want private", info.Mode().Perm())
+			}
+			if _, err := os.Stat(filepath.Join(home, ".ssh")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("first-use trust touched ~/.ssh (err %v)", err)
+			}
+			if err := f.roundTrip(t, cfg); err != nil {
+				t.Fatalf("second connection after recording the key failed: %v", err)
+			}
+			if again, err := os.ReadFile(path); err != nil || string(again) != string(data) {
+				t.Fatalf("second connection rewrote known_hosts: %q (err %v)", again, err)
+			}
+		})
+	}
+}
+
+// A key that differs from the one recorded is still refused: first use trusts
+// an unknown host, not a changed identity, whether the record lives in the
+// user's known_hosts or roost's.
+func TestSSHRefusesAMismatchedHostKey(t *testing.T) {
+	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
+	_, otherPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
 		t.Fatal(err)
 	}
-	// An empty known_hosts: the host is simply unknown.
-	if err := os.WriteFile(filepath.Join(home, ".ssh", "known_hosts"), nil, 0o600); err != nil {
+	otherPub, err := ssh.NewPublicKey(otherPriv.Public())
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", home)
-	cfg := f.config("password")
-	cfg.Password = "s3cret"
-	if err := f.roundTrip(t, cfg); !errors.Is(err, ErrSSHHostKey) {
-		t.Fatalf("unknown host key error = %v, want ErrSSHHostKey", err)
+	host, port, _ := net.SplitHostPort(f.ln.Addr().String())
+	existing := knownHostsLine(host, port, otherPub) + "\n"
+	for _, where := range []string{"user known_hosts", "roost known_hosts"} {
+		t.Run(where, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+			var path string
+			if where == "user known_hosts" {
+				path = filepath.Join(home, ".ssh", "known_hosts")
+			} else {
+				configDir, err := os.UserConfigDir()
+				if err != nil {
+					t.Fatal(err)
+				}
+				path = filepath.Join(configDir, "roost", "known_hosts")
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg := f.config("password")
+			cfg.Password = "s3cret"
+			if err := f.roundTrip(t, cfg); !errors.Is(err, ErrSSHHostKey) {
+				t.Fatalf("mismatched host key error = %v, want ErrSSHHostKey", err)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != existing {
+				t.Fatalf("known_hosts changed after a mismatch: %q (err %v)", data, err)
+			}
+		})
 	}
 }
 
