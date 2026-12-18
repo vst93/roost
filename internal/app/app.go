@@ -30,13 +30,15 @@ import (
 )
 
 type App struct {
-	win         *mygo.Window
-	viewCtx     atomic.Pointer[ui.Context]
-	ctx         context.Context
-	pendingMu   sync.Mutex
-	pending     []func()
-	secretMu    sync.Mutex
-	secretCache map[string]string
+	win          *mygo.Window
+	viewCtx      atomic.Pointer[ui.Context]
+	ctx          context.Context
+	pendingMu    sync.Mutex
+	pending      []func()
+	secretMu     sync.Mutex
+	secretCache  map[string]string
+	lastPasteSig string
+	lastPasteAt  time.Time
 	// App is the window's whole state. It lives for the run; the view is a function
 	// of it, rebuilt on every frame.
 	// pending holds the callbacks update queued while there was no window to

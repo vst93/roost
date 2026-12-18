@@ -267,7 +267,7 @@ func TestModelAndThinkingCommandsOpenTheRoutePicker(t *testing.T) {
 	if !a.submitCommand("/model") {
 		t.Fatal("/model was not handled")
 	}
-	if !a.routeOpen.Peek() || a.routePickerStageNow() != routePickerEdit {
+	if !a.routeOpen.Peek() || a.routePickerStageNow() != routePickerModel {
 		t.Fatalf("/model did not open the model editor: open=%v stage=%v", a.routeOpen.Peek(), a.routePickerStageNow())
 	}
 	if a.composer.Get() != "" {
@@ -343,7 +343,7 @@ func TestModelPickerRendersProvidersForPiAndHidesThemForCodex(t *testing.T) {
 				models: modelList,
 			}
 			a, _, tt := mediaApp(t, f)
-			a.openRoutePicker(routePickerEdit)
+			a.openRoutePicker(routePickerModel)
 			for i := 0; i < 40 && !tt.HasText("Model A"); i++ {
 				waitTickOf(a)
 				tt.Frame()
@@ -351,12 +351,20 @@ func TestModelPickerRendersProvidersForPiAndHidesThemForCodex(t *testing.T) {
 			if !tt.HasText("Model A") {
 				t.Fatalf("model picker did not load: %v", tt.Texts())
 			}
-			if got := tt.HasText("beta"); got != tc.seeProvider {
-				t.Errorf("provider chip visible = %v, want %v (%v)", got, tc.seeProvider, tt.Texts())
+			_, hasProvider := tt.AccessByRole(ui.RolePopUpButton, S("composer.provider"))
+			if hasProvider != tc.seeProvider {
+				t.Errorf("provider selector visible = %v, want %v (%v)", hasProvider, tc.seeProvider, tt.Texts())
 			}
 			if tc.seeProvider {
+				if err := tt.Click(S("composer.provider")); err != nil {
+					t.Fatalf("open provider selector: %v", err)
+				}
+				tt.Frame()
+				if !tt.HasText("beta") {
+					t.Fatalf("provider menu lacks beta: %v", tt.Texts())
+				}
 				if err := tt.Click("beta"); err != nil {
-					t.Fatalf("click provider chip: %v", err)
+					t.Fatalf("choose provider beta: %v", err)
 				}
 				tt.Frame()
 				for i := 0; i < 20 && !tt.HasText("Model B"); i++ {
@@ -385,7 +393,7 @@ func TestEffortPickerChangesTheSessionsReasoningDepth(t *testing.T) {
 		},
 	}
 	a, _, tt := mediaApp(t, f)
-	a.openRoutePicker(routePickerEdit)
+	a.openRoutePicker(routePickerEffort)
 	for i := 0; i < 40 && !tt.HasText("high"); i++ {
 		waitTickOf(a)
 		tt.Frame()
@@ -513,20 +521,24 @@ func TestRoutePickerOpensWithoutReportedModel(t *testing.T) {
 		waitTickOf(a)
 		tt.Frame()
 	}
-	if !tt.HasText("Model A") || !tt.HasText(S("composer.models")) {
-		t.Fatalf("model editor did not open: %v", tt.Texts())
+	if !tt.HasText("Model A") {
+		t.Fatalf("model page did not open: %v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleTextField, S("composer.modelSearch")); !ok {
+		t.Fatalf("model page lacks its search field: %v", tt.Texts())
 	}
 }
 
-// The card opens on a view-only summary (two tiles side by side on desktop,
-// stacked on a narrow window). Either tile expands one shared editor holding
-// models and reasoning depth together; choosing a value updates in place and
-// the back arrow returns to the summary already showing the new route.
-func TestRoutePickerSummaryAndEditorsFlow(t *testing.T) {
+// The route card opens on the session information page. Model and reasoning
+// depth are ordinary rows there; choosing one opens its own secondary page,
+// and the back arrow returns to the information page already showing the new
+// value.
+func TestRoutePickerDetailsAndSecondaryPages(t *testing.T) {
 	f := &mediaFixture{
 		session: core.Session{
 			ID: "one", Source: "media", Title: "Picker", Status: core.StatusIdle,
 			Model: "model-a", Provider: "acme", ThinkingEffort: "low", Writable: true,
+			Agent: "pi", Cwd: "/tmp/project",
 		},
 		models: []core.ModelOption{
 			{ID: "model-a", Name: "Model A", Provider: "acme", Current: true},
@@ -537,61 +549,44 @@ func TestRoutePickerSummaryAndEditorsFlow(t *testing.T) {
 	a, k, tt := mediaApp(t, f)
 	a.openRoutePicker()
 	tt.Frame()
-	modelTile, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": model-a")
+	// The root page lists the session's facts; model and depth are rows, not tiles.
+	for _, text := range []string{S("composer.routeTitle"), "model-a", "acme", "low", "/tmp/project"} {
+		if !tt.HasText(text) {
+			t.Fatalf("information page lacks %q: %v", text, tt.Texts())
+		}
+	}
+	if tt.HasText("Model B") || tt.HasText("high") || tt.HasText("Deep reasoning") {
+		t.Fatalf("information page leaked secondary-page rows: %v", tt.Texts())
+	}
+	modelRow, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": model-a")
 	if !ok {
-		t.Fatalf("model tile missing: %v", tt.Texts())
+		t.Fatalf("model row missing: %v", tt.Texts())
 	}
-	effortTile, ok := tt.AccessByRole(ui.RoleButton, S("composer.efforts")+": low")
+	effortRow, ok := tt.AccessByRole(ui.RoleButton, S("composer.efforts")+": low")
 	if !ok {
-		t.Fatalf("effort tile missing: %v", tt.Texts())
+		t.Fatalf("reasoning row missing: %v", tt.Texts())
 	}
-	if modelTile.Bounds.Y != effortTile.Bounds.Y || effortTile.Bounds.X <= modelTile.Bounds.X+modelTile.Bounds.W {
-		t.Errorf("desktop summary tiles are not side by side: model=%+v effort=%+v", modelTile.Bounds, effortTile.Bounds)
-	}
-	if tt.HasText("Model B") || tt.HasText("high") {
-		t.Errorf("summary leaked editor rows: %v", tt.Texts())
+	if effortRow.Bounds.Y <= modelRow.Bounds.Y {
+		t.Errorf("information rows are not stacked in order: %+v %+v", modelRow.Bounds, effortRow.Bounds)
 	}
 
-	// Either tile opens the same combined editor on one page.
+	// Model row → model secondary page.
 	if err := tt.Click(S("composer.model") + ": model-a"); err != nil {
-		t.Fatalf("click model tile: %v", err)
-	}
-	tt.Frame()
-	for i := 0; i < 20 && !(tt.HasText("Model B") && tt.HasText("high")); i++ {
-		waitTickOf(a)
-		tt.Frame()
-	}
-	if a.routePickerStageNow() != routePickerEdit {
-		t.Fatalf("stage = %v, want edit", a.routePickerStageNow())
-	}
-	if !tt.HasText("Model B") || !tt.HasText("high") || !tt.HasText(S("composer.modelSearch")) {
-		t.Fatalf("combined editor did not show models, depth and search: %v", tt.Texts())
-	}
-	if !tt.HasText(S("composer.models")) || !tt.HasText(S("composer.efforts")) {
-		t.Fatalf("combined editor lacks a section title: %v", tt.Texts())
-	}
-
-	// Back folds to the summary without changing anything.
-	if err := tt.Click(S("composer.routeBack")); err != nil {
-		t.Fatalf("click back: %v", err)
-	}
-	tt.Frame()
-	if a.routePickerStageNow() != routePickerView {
-		t.Fatalf("stage after back = %v, want summary", a.routePickerStageNow())
-	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": model-a"); !ok {
-		t.Fatalf("summary did not return: %v", tt.Texts())
-	}
-
-	// Choosing a model updates the session and stays in the editor so a depth
-	// can be chosen on the same page.
-	if err := tt.Click(S("composer.model") + ": model-a"); err != nil {
-		t.Fatalf("click model tile again: %v", err)
+		t.Fatalf("click model row: %v", err)
 	}
 	tt.Frame()
 	for i := 0; i < 20 && !tt.HasText("Model B"); i++ {
 		waitTickOf(a)
 		tt.Frame()
+	}
+	if a.routePickerStageNow() != routePickerModel {
+		t.Fatalf("stage = %v, want model page", a.routePickerStageNow())
+	}
+	if !tt.HasText("Model B") || tt.HasText("high") {
+		t.Fatalf("model page did not open correctly: %v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleTextField, S("composer.modelSearch")); !ok {
+		t.Fatalf("model page lacks its search field: %v", tt.Texts())
 	}
 	if err := tt.Click("Model B"); err != nil {
 		t.Fatalf("click Model B: %v", err)
@@ -602,13 +597,35 @@ func TestRoutePickerSummaryAndEditorsFlow(t *testing.T) {
 		return f.modelSet == "model-b"
 	})
 	tt.Frame()
-	if a.routePickerStageNow() != routePickerEdit {
-		t.Errorf("stage after choosing model = %v, want to stay in the editor", a.routePickerStageNow())
+	if a.routePickerStageNow() != routePickerModel {
+		t.Errorf("stage after choosing model = %v, want to stay on the model page", a.routePickerStageNow())
 	}
-	if s, _ := a.client.Session(k); s.Model != "model-b" {
-		t.Errorf("session model = %q, want model-b", s.Model)
+	if err := tt.Click(S("composer.routeBack")); err != nil {
+		t.Fatalf("click back: %v", err)
 	}
-	// Choosing a depth on the same page does not require leaving it either.
+	tt.Frame()
+	if a.routePickerStageNow() != routePickerView {
+		t.Fatalf("stage after back = %v, want details", a.routePickerStageNow())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": model-b"); !ok {
+		t.Errorf("details did not show the new model: %v", tt.Texts())
+	}
+
+	// Reasoning row → depth secondary page.
+	if err := tt.Click(S("composer.efforts") + ": low"); err != nil {
+		t.Fatalf("click reasoning row: %v", err)
+	}
+	tt.Frame()
+	for i := 0; i < 20 && !tt.HasText("high"); i++ {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	if a.routePickerStageNow() != routePickerEffort {
+		t.Fatalf("stage = %v, want depth page", a.routePickerStageNow())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleTextField, S("composer.modelSearch")); ok || tt.HasText("Model A") {
+		t.Errorf("depth page leaked model page content: %v", tt.Texts())
+	}
 	if err := tt.Click("high"); err != nil {
 		t.Fatalf("click high: %v", err)
 	}
@@ -618,34 +635,18 @@ func TestRoutePickerSummaryAndEditorsFlow(t *testing.T) {
 		return f.effortSet == "high"
 	})
 	tt.Frame()
-	if a.routePickerStageNow() != routePickerEdit {
-		t.Errorf("stage after choosing depth = %v, want to stay in the editor", a.routePickerStageNow())
+	if a.routePickerStageNow() != routePickerEffort {
+		t.Errorf("stage after choosing depth = %v, want to stay on the depth page", a.routePickerStageNow())
 	}
 	if err := tt.Click(S("composer.routeBack")); err != nil {
-		t.Fatalf("click back after choices: %v", err)
+		t.Fatalf("click back after depth: %v", err)
 	}
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": model-b"); !ok {
-		t.Errorf("summary did not show the new model: %v", tt.Texts())
-	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.efforts")+": high"); !ok {
-		t.Errorf("summary did not show the new depth: %v", tt.Texts())
+		t.Errorf("details did not show the new depth: %v", tt.Texts())
 	}
-
-	// On a narrow window the same summary stacks.
-	compact := ui.NewTester(a.View, 390, 844)
-	compact.Frame()
-	compact.Frame()
-	modelTile, ok = compact.AccessByRole(ui.RoleButton, S("composer.model")+": model-b")
-	if !ok {
-		t.Fatalf("narrow model tile missing: %v", compact.Texts())
-	}
-	effortTile, ok = compact.AccessByRole(ui.RoleButton, S("composer.efforts")+": high")
-	if !ok {
-		t.Fatalf("narrow effort tile missing: %v", compact.Texts())
-	}
-	if effortTile.Bounds.Y <= modelTile.Bounds.Y {
-		t.Errorf("narrow summary did not stack: model=%+v effort=%+v", modelTile.Bounds, effortTile.Bounds)
+	if s, _ := a.client.Session(k); s.Model != "model-b" || s.ThinkingEffort != "high" {
+		t.Errorf("session route = %s / %s", s.Model, s.ThinkingEffort)
 	}
 }
 
@@ -807,9 +808,8 @@ func TestRouteChoicesStayInChatAndReopenWithTheNewValues(t *testing.T) {
 	}
 }
 
-// The model editor is searchable: a query narrows the list (across providers
-// when searching), the provider row returns when it clears, and the All chip
-// browses every provider.
+// The model page is searchable and its provider selector is a compact menu.
+// A query searches across providers; clearing restores the provider scope.
 func TestModelEditorSearchAndProviderScope(t *testing.T) {
 	f := &mediaFixture{
 		session: core.Session{
@@ -824,21 +824,29 @@ func TestModelEditorSearchAndProviderScope(t *testing.T) {
 		},
 	}
 	a, _, tt := mediaApp(t, f)
-	a.openRoutePicker(routePickerEdit)
+	a.openRoutePicker(routePickerModel)
 	tt.Frame()
-	for i := 0; i < 30 && !tt.HasText("Model B"); i++ {
+	for i := 0; i < 30 && !tt.HasText("Model A"); i++ {
 		waitTickOf(a)
 		tt.Frame()
 	}
-	// The default provider scope hides the other provider's models.
-	if tt.HasText("Model B") {
-		t.Fatalf("model list did not start scoped to the current provider: %v", tt.Texts())
+	// The default provider scope hides the other provider's models, and the
+	// provider is a single closed selector instead of flat tabs.
+	if tt.HasText("Model B") || tt.HasText("beta") {
+		t.Fatalf("model list started unscoped: %v", tt.Texts())
 	}
+	if _, ok := tt.AccessByRole(ui.RolePopUpButton, S("composer.provider")); !ok {
+		t.Fatalf("provider selector missing: %v", tt.Texts())
+	}
+	if err := tt.Click(S("composer.provider")); err != nil {
+		t.Fatalf("open provider selector: %v", err)
+	}
+	tt.Frame()
 	if !tt.HasText(S("composer.allProviders")) || !tt.HasText("beta") {
-		t.Fatalf("provider scope row missing: %v", tt.Texts())
+		t.Fatalf("provider menu missing options: %v", tt.Texts())
 	}
 	if err := tt.Click("beta"); err != nil {
-		t.Fatalf("click provider chip: %v", err)
+		t.Fatalf("choose provider beta: %v", err)
 	}
 	tt.Frame()
 	for i := 0; i < 20 && !tt.HasText("Model B"); i++ {
@@ -903,8 +911,24 @@ func TestModelEditorSearchAndProviderScope(t *testing.T) {
 		t.Fatalf("click clear: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("Model B") || !tt.HasText(S("composer.allProviders")) {
-		t.Fatalf("clearing the search did not restore the provider row and list: %v", tt.Texts())
+	if !tt.HasText("Model B") {
+		t.Fatalf("clearing the search did not restore the list: %v", tt.Texts())
 	}
 
+	// The All scope browses every provider.
+	if err := tt.Click(S("composer.provider")); err != nil {
+		t.Fatalf("open provider selector: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(S("composer.allProviders")); err != nil {
+		t.Fatalf("choose all providers: %v", err)
+	}
+	tt.Frame()
+	for i := 0; i < 20 && !tt.HasText("Model A"); i++ {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	if !tt.HasText("Model A") || !tt.HasText("Model B") || !tt.HasText("GPT X") {
+		t.Fatalf("all-provider scope did not show every model: %v", tt.Texts())
+	}
 }

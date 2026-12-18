@@ -88,7 +88,7 @@ func (a *App) runPickerCommand(k core.SessionKey, cmd core.Command, arg, sent st
 		if cmd.Origin != core.CommandOriginHost || arg != "" {
 			return false
 		}
-		a.openRoutePicker(routePickerEdit)
+		a.openRoutePicker(routePickerModel)
 	case "thinking":
 		if cmd.Origin != core.CommandOriginHost || !a.effortManager(k) {
 			return false
@@ -96,7 +96,7 @@ func (a *App) runPickerCommand(k core.SessionKey, cmd core.Command, arg, sent st
 		if arg != "" {
 			a.setEffortLevel(k, arg)
 		} else {
-			a.openRoutePicker(routePickerEdit)
+			a.openRoutePicker(routePickerEffort)
 		}
 	case "new":
 		if arg != "" {

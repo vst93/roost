@@ -330,9 +330,9 @@ func TestModelPickerSwitchesTheSessionModel(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: route.Bounds.X + route.Bounds.W/2, Y: route.Bounds.Y + route.Bounds.H/2})
 	tt.Frame()
-	// The card opens on the summary; the model tile expands the editor.
+	// The card opens on the session information page; its model row opens the model page.
 	if err := tt.Click(S("composer.model") + ": model-a"); err != nil {
-		t.Fatalf("click model tile: %v", err)
+		t.Fatalf("click model row: %v", err)
 	}
 	for i := 0; i < 20 && !tt.HasText("Model B"); i++ {
 		waitTickOf(a)
@@ -349,10 +349,13 @@ func TestModelPickerSwitchesTheSessionModel(t *testing.T) {
 		defer f.mu.Unlock()
 		return f.modelSet == "model-b"
 	})
+	if err := tt.Click(S("composer.routeBack")); err != nil {
+		t.Fatalf("click back: %v", err)
+	}
 	tt.Frame()
-	// The card folds back to the summary already showing the new model.
-	if !tt.HasText("model-b") {
-		t.Errorf("summary did not show the new model: %v", tt.Texts())
+	// The information page already shows the new model.
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": model-b"); !ok {
+		t.Errorf("information page did not show the new model: %v", tt.Texts())
 	}
 }
 
@@ -474,5 +477,99 @@ func TestPasteImageWithCaptionKeepsTheCaption(t *testing.T) {
 	}
 	if len(a.attachmentsOf(k)) != 1 {
 		t.Fatalf("image paste lost: %+v", a.attachmentsOf(k))
+	}
+}
+
+// One paste gesture on macOS can arrive twice; the same clipboard content
+// within the same moment must attach once.
+func TestRepeatedPasteOfSameImageAttachesOnce(t *testing.T) {
+	f := &mediaFixture{session: core.Session{ID: "one", Source: "media", Title: "Paste", Status: core.StatusIdle, Writable: true}}
+	a, k, tt := mediaApp(t, f)
+	editor, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label"))
+	if !ok {
+		t.Fatal("composer editor missing")
+	}
+	tt.ClickAt(ui.Point{X: editor.Bounds.X + 8, Y: editor.Bounds.Y + editor.Bounds.H/2})
+	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, mediaPNG(t)))))
+	tt.Command("paste")
+	tt.Command("paste")
+	tt.Frame()
+	if got := a.attachmentsOf(k); len(got) != 1 {
+		t.Fatalf("one paste produced %d attachments: %+v", len(got), got)
+	}
+}
+
+// A copied image file can offer both its file reference and an embedded PNG
+// preview; the file reference wins so the image is attached once.
+func TestPastedImageFileWithPreviewAttachesOnce(t *testing.T) {
+	f := &mediaFixture{session: core.Session{ID: "one", Source: "media", Title: "Paste", Status: core.StatusIdle, Writable: true}}
+	a, k, tt := mediaApp(t, f)
+	editor, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label"))
+	if !ok {
+		t.Fatal("composer editor missing")
+	}
+	tt.ClickAt(ui.Point{X: editor.Bounds.X + 8, Y: editor.Bounds.Y + editor.Bounds.H/2})
+	path := filepath.Join(t.TempDir(), "photo.png")
+	if err := os.WriteFile(path, mediaPNG(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files, err := transfer.FileData(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := append(files.Items(), transfer.NewItem(transfer.Bytes(transfer.PNG, mediaPNG(t))))
+	tt.SetClipboardData(transfer.New(items...))
+	tt.Command("paste")
+	tt.Frame()
+	got := a.attachmentsOf(k)
+	if len(got) != 1 {
+		t.Fatalf("pasted image file attached %d copies: %+v", len(got), got)
+	}
+	if got[0].Name != "photo.png" || got[0].Path != path {
+		t.Fatalf("attachment = %+v, want the file reference", got[0])
+	}
+}
+
+// A runtime copy that carries only an unreadable path still renders the image
+// this window sent, because the local bytes are folded into its row.
+func TestRuntimeAttachmentRowKeepsLocalImageBytes(t *testing.T) {
+	png := mediaPNG(t)
+	local := core.Attachment{Kind: core.AttachmentImage, Name: "shot.png", MIME: "image/png", Size: int64(len(png)), Data: png}
+	runtimeRow := core.Attachment{Kind: core.AttachmentImage, Name: "shot.png", Path: "/missing/from/runtime/shot.png"}
+	merged := mergeSentAttachments([]core.Attachment{runtimeRow}, []core.Attachment{local})
+	if len(merged) != 1 || len(merged[0].Data) == 0 {
+		t.Fatalf("merged attachments = %+v", merged)
+	}
+	a := &App{}
+	if _, ok := a.attachmentImage(merged[0], 512); !ok {
+		t.Fatal("merged runtime attachment cannot be decoded")
+	}
+}
+
+// The image preview must settle to a stable frame: no periodic rebuild of
+// the overlay restarts its entrance animation while it is open.
+func TestAttachmentPreviewFrameIsStable(t *testing.T) {
+	png := mediaPNG(t)
+	f := &mediaFixture{session: core.Session{ID: "one", Source: "media", Title: "Preview", Status: core.StatusIdle, Writable: true}}
+	a, _, _ := mediaApp(t, f)
+	att := core.Attachment{Kind: core.AttachmentImage, Name: "shot.png", MIME: "image/png", Size: int64(len(png)), Data: png}
+	a.openAttachmentPreview(att)
+	tt := ui.NewTester(a.View, 560, 420)
+	tt.Frame()
+	prev := cloneImage(tt.Image())
+	stable := 0
+	for i := 0; i < 40 && stable < 14; i++ {
+		waitTickOf(a)
+		tt.Frame()
+		cur := cloneImage(tt.Image())
+		if changedRatio(prev, cur, 2) <= 0.001 {
+			stable++
+		} else {
+			stable = 0
+		}
+		prev = cur
+	}
+	if stable < 14 {
+		t.Fatalf("preview frame never stayed still (last run of identical frames: %d)", stable)
 	}
 }

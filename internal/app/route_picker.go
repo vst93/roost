@@ -10,19 +10,20 @@ import (
 	"github.com/vst93/roost/internal/view"
 )
 
-// The route picker has two faces. The summary is compact and read-only: the
-// current model and reasoning depth sit beside one another with a quiet change
-// affordance. Choosing either opens one editor that holds both choices — the
-// searchable model browser on the left, the reasoning depths on the right — so
-// the route is adjusted on one page. Values update in place; Done (or the back
-// arrow) returns to the summary, already showing the new route. /model and
-// /thinking open the editor directly.
+// The route control opens a session information card. The root page is a
+// read-only listing of the facts the window knows about the session — agent,
+// model, provider, reasoning depth, context, last response and place. Model
+// and reasoning depth are two interactive rows among them that open their own
+// secondary pages; changing a provider happens in the model page through a
+// compact selector instead of a wall of flat tabs. /model and /thinking open
+// their page directly.
 
 type routePickerStage int
 
 const (
 	routePickerView routePickerStage = iota
-	routePickerEdit
+	routePickerModel
+	routePickerEffort
 )
 
 func (a *App) setRouteStage(stage routePickerStage) {
@@ -49,6 +50,7 @@ func (a *App) resetRoutePicker() {
 
 type routePickerKey struct {
 	stage      routePickerStage
+	agent      string
 	model      string
 	provider   string
 	depthLevel string
@@ -63,13 +65,14 @@ type routePickerKey struct {
 	branch     string
 	canModels  bool
 	canEffort  bool
-	narrow     bool
 }
 
 func (a *App) routePickerCard(panel ui.Element, k composerContextKey, open *ui.Signal[bool]) {
 	c := ui.Current()
 	panelW, _ := windowSize(c)
+	cardW := min(float32(440), panelW-2*Space16)
 	panel.Label(S("composer.routeTitle"))
+	panel.Style(style.Width(cardW), style.Radius(RadiusPanel), style.Padding(Space16), style.Gap(Space12), style.Margin(0, 0, Space8, 0))
 	a.popoverSurface(panel)
 
 	hasModels := k.hasSession && a.modelManager(k.key)
@@ -85,6 +88,26 @@ func (a *App) routePickerCard(panel ui.Element, k composerContextKey, open *ui.S
 				a.fetchModels(k.key, open, options, busy, errSig)
 			}
 		})
+		ui.Watch(func() string { return modelOptionsSignature(options.Get()) }, func(sig string, _ string) {
+			list := options.Peek()
+			if len(list) == 0 {
+				return
+			}
+			providers := modelProviders(list, a.providerSwitchable(k.key, list))
+			if len(providers) == 0 {
+				return
+			}
+			current := providerFilter.Peek()
+			if current == allProvidersScope {
+				return
+			}
+			for _, provider := range providers {
+				if provider == current {
+					return
+				}
+			}
+			providerFilter.Set(defaultProviderFilter(list, providers))
+		})
 	}
 	efforts := ui.NewSignalFunc([]core.EffortOption(nil), func(a, b []core.EffortOption) bool { return effortOptionsSignature(a) == effortOptionsSignature(b) })
 	effortBusy := ui.NewSignal(false)
@@ -99,68 +122,73 @@ func (a *App) routePickerCard(panel ui.Element, k composerContextKey, open *ui.S
 
 	ui.DynamicOn(func() routePickerKey {
 		stage := a.routePickerStageNow()
-		editW := min(float32(600), panelW-2*Space16)
-		narrow := editW < 520
 		return routePickerKey{
-			stage: stage, model: k.model, provider: k.provider,
+			stage: stage, agent: k.agent, model: k.model, provider: k.provider,
 			depthLevel: k.effortLevel, depthRaw: k.effortRaw,
 			known: k.hasContext, used: k.used, size: k.size,
 			hasTokens: k.hasTokens, tokensIn: k.tokensIn, tokensOut: k.tokensOut,
 			cwd: k.cwd, branch: k.branch, canModels: hasModels, canEffort: hasEffort,
-			narrow: narrow,
 		}
 	}, func(key routePickerKey) {
-		cardW := min(float32(420), panelW-2*Space16)
-		if key.stage == routePickerEdit {
-			cardW = min(float32(600), panelW-2*Space16)
-		}
-		panel.Style(style.Width(cardW), style.Radius(RadiusPanel), style.Padding(Space16), style.Gap(Space12), style.Margin(0, 0, Space8, 0))
 		ui.Column().Style(style.Width(style.Fill), style.Gap(Space12)).Children(func() {
-			if key.stage == routePickerEdit {
-				a.routePickerEditor(k, open, key, options, busy, errSig, providerFilter, query, efforts, effortBusy, effortErr)
-				return
-			}
-			a.routePickerSummary(k, open, key, hasModels, hasEffort)
-		})
-		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke))
-		ui.Row().Style(style.Width(style.Fill), style.Gap(Space12), style.Align(style.Start)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
-				if k.hasContext {
-					ui.Text(fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(k.used)), view.Tokens(int(k.size)))).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)).Selectable()
-				} else {
-					ui.Text(S("composer.contextUnavailable")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
+			switch key.stage {
+			case routePickerModel:
+				a.routePickerPageHead(S("composer.model"), func() { a.backToDetails(providerFilter, query) })
+				a.modelSearchField(query, true)
+				if key.canModels {
+					a.modelPickerView(k.key, open, options, busy, errSig, providerFilter, query)
+					return
 				}
-				if k.hasTokens {
-					ui.Text(fmt.Sprintf(S("composer.responseTokens"), view.Tokens(k.tokensIn), view.Tokens(k.tokensOut))).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)).Selectable()
-				}
-				if k.cwd != "" || k.branch != "" {
-					ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-						if k.cwd != "" {
-							ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).Children(func() {
-								ui.Icon(icon("folder")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
-								ui.Text(cwdTail(k.cwd, cardW*0.55)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")).Tooltip(k.cwd).Selectable()
-							})
-						}
-						if k.branch != "" {
-							ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).Children(func() {
-								ui.Icon(icon("branch")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
-								ui.Text(k.branch).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")).Selectable()
-							})
-						}
+				if a.capsOf(k.key).Has(core.CapSend) {
+					a.button(S("composer.changeModelCommand")).Style(style.FontSize(12)).OnClick(func() {
+						a.openAgentModelCommand(k.key, open)
 					})
 				}
-			})
+			case routePickerEffort:
+				a.routePickerPageHead(S("composer.efforts"), func() { a.setRouteStage(routePickerView) })
+				if key.canEffort {
+					a.effortPickerView(k.key, open, efforts, effortBusy, effortErr, 320)
+				}
+			default:
+				a.routePickerDetails(k, open, key, hasModels, hasEffort)
+			}
 		})
 	})
 }
 
-// routePickerSummary is the compact read-only face. Two fields sit side by side
-// (stacked on a narrow window) with their values and a change chevron; no
-// catalogues are listed here.
-func (a *App) routePickerSummary(k composerContextKey, open *ui.Signal[bool], key routePickerKey, hasModels, hasEffort bool) {
+func (a *App) backToDetails(providerFilter, query *ui.Signal[string]) {
+	if query != nil {
+		query.Set("")
+	}
+	if providerFilter != nil {
+		providerFilter.Set("")
+	}
+	a.setRouteStage(routePickerView)
+}
+
+// routePickerDetails is the root page: one quiet list of the session's facts.
+func (a *App) routePickerDetails(k composerContextKey, open *ui.Signal[bool], key routePickerKey, hasModels, hasEffort bool) {
+	ui.Text(S("composer.routeTitle")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
 	modelValue := key.model
 	if modelValue == "" {
 		modelValue = S("composer.routeEmpty")
+	}
+	modelSub := ""
+	if key.model == "" && key.provider == "" {
+		modelSub = S("composer.routeUnset")
+	}
+	var modelClick func()
+	switch {
+	case hasModels:
+		modelClick = func() {
+			if key.canEffort && a.modelManager(k.key) {
+				a.setRouteStage(routePickerModel)
+			} else {
+				a.setRouteStage(routePickerModel)
+			}
+		}
+	case a.capsOf(k.key).Has(core.CapSend):
+		modelClick = func() { a.openAgentModelCommand(k.key, open) }
 	}
 	depthValue := effortLabel(key.depthLevel)
 	if depthValue == "" {
@@ -169,57 +197,70 @@ func (a *App) routePickerSummary(k composerContextKey, open *ui.Signal[bool], ke
 	if depthValue == "" {
 		depthValue = S("composer.effortUnset")
 	}
-	var onClick func()
-	switch {
-	case hasModels || hasEffort:
-		onClick = func() { a.setRouteStage(routePickerEdit) }
-	case a.capsOf(k.key).Has(core.CapSend):
-		onClick = func() { a.openAgentModelCommand(k.key, open) }
+	var depthClick func()
+	if hasEffort {
+		depthClick = func() { a.setRouteStage(routePickerEffort) }
 	}
-	modelTile := func() {
-		a.routeSummaryField(S("composer.model"), modelValue, key.provider, onClick)
-	}
-	depthTile := func() {
-		a.routeSummaryField(S("composer.efforts"), depthValue, effortDescription(key.depthLevel), onClick)
-	}
-	if key.narrow {
-		ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
-			modelTile()
-			depthTile()
-		})
-		return
-	}
-	ui.Row().Style(style.Width(style.Fill), style.Gap(0), style.Align(style.Stretch)).Children(func() {
-		modelTile()
-		ui.Box().Style(style.Width(1), style.AlignSelf(style.Stretch), style.Background(a.pal.Stroke))
-		depthTile()
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space4)).Children(func() {
+		if key.agent != "" {
+			a.infoRow(S("composer.agent"), agentDisplayName(key.agent), "", nil)
+		}
+		a.infoRow(S("composer.model"), modelValue, modelSub, modelClick)
+		if key.provider != "" {
+			a.infoRow(S("composer.provider"), key.provider, "", nil)
+		}
+		a.infoRow(S("composer.efforts"), depthValue, effortDescription(key.depthLevel), depthClick)
+		if key.known {
+			pct := fmt.Sprintf("%g%%", float64(key.used)/float64(key.size)*100)
+			a.infoRow(S("composer.context"), pct, fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(key.used)), view.Tokens(int(key.size))), nil)
+		} else {
+			a.infoRow(S("composer.context"), S("composer.contextUnavailable"), "", nil)
+		}
+		if key.hasTokens {
+			a.infoRow(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(key.tokensIn), view.Tokens(key.tokensOut)), "", nil)
+		}
+		if key.cwd != "" {
+			a.infoRow(S("composer.cwd"), key.cwd, "", nil)
+		}
+		if key.branch != "" {
+			a.infoRow(S("composer.branch"), key.branch, "", nil)
+		}
 	})
 }
 
-func (a *App) routeSummaryField(caption, value, sub string, onClick func()) ui.Element {
-	field := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4), style.Padding(Space8, Space12), style.Radius(RadiusCard), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Label(caption + ": " + value)
+func (a *App) infoRow(label, value, sub string, onClick func()) {
+	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(34), style.Padding(Space4, Space4), style.Gap(Space12), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition()))
 	if onClick != nil {
-		field = field.Focusable().Role(ui.RoleButton).Tooltip(caption + ": " + value)
-		field.FocusRing(true)
-		field.OnClick(onClick)
-	} else {
-		field = field.Role(ui.RoleText)
+		row = row.Focusable().Role(ui.RoleButton).Label(label + ": " + value)
+		row.FocusRing(true)
+		row.OnClick(onClick)
 	}
-	field.Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Align(style.Start)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
-				ui.Text(caption).Style(style.FontSize(FontLabel), style.FontWeight(style.Semibold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(a.pal.Text3))
-				ui.Text(value).Style(style.FontSize(FontBodySm), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-				if sub != "" {
-					ui.Text(sub).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-				}
-			})
-			if onClick != nil {
-				ui.Icon(icon("chevron-right")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text3), style.NoShrink(true), style.Padding(Space4, 0, 0, 0))
+	row.Children(func() {
+		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Width(92), style.NoShrink(true))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
+			ui.Text(value).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")).Tooltip(value)
+			if sub != "" {
+				ui.Text(sub).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 			}
 		})
+		if onClick != nil {
+			ui.Icon(icon("chevron-right")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text3), style.NoShrink(true))
+		}
 	})
-	return field
+}
+
+func (a *App) routePickerPageHead(title string, back func()) {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		btn := ui.ButtonBase().Style(style.Width(26), style.Height(26), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(S("composer.routeBack")).Tooltip(S("composer.routeBack"))
+		btn.FocusRing(true)
+		btn.Children(func() {
+			ui.Icon(icon("chevron-left")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
+		})
+		btn.OnClick(back)
+		ui.Text(title).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
+		ui.Spacer()
+		a.button(S("settings.done")).Style(style.FontSize(FontLabel), style.MinHeight(26)).OnClick(back)
+	})
 }
 
 func effortDescription(level string) string {
@@ -229,83 +270,6 @@ func effortDescription(level string) string {
 		return S("effort.desc." + level)
 	}
 	return ""
-}
-
-// routePickerEditor is the one editing page. The model browser (searchable,
-// scoped by provider tabs, all models when the query is present) and the
-// reasoning depths are both on this page; choices update in place, and Done
-// folds back to the summary.
-func (a *App) routePickerEditor(k composerContextKey, open *ui.Signal[bool], key routePickerKey, options *ui.Signal[[]core.ModelOption], busy *ui.Signal[bool], errSig *ui.Signal[string], providerFilter, query *ui.Signal[string], efforts *ui.Signal[[]core.EffortOption], effortBusy *ui.Signal[bool], effortErr *ui.Signal[string]) {
-	done := func() {
-		if query != nil {
-			query.Set("")
-		}
-		if providerFilter != nil {
-			providerFilter.Set("")
-		}
-		a.setRouteStage(routePickerView)
-	}
-	ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-		back := ui.ButtonBase().Style(style.Width(26), style.Height(26), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(S("composer.routeBack")).Tooltip(S("composer.routeBack"))
-		back.FocusRing(true)
-		back.Children(func() {
-			ui.Icon(icon("chevron-left")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
-		})
-		back.OnClick(done)
-		ui.Text(S("composer.routeTitle")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
-		ui.Spacer()
-		a.button(S("settings.done")).Style(style.FontSize(FontLabel), style.MinHeight(26)).OnClick(done)
-	})
-	sectionTitle := func(title string) {
-		ui.Text(title).Style(style.FontSize(FontLabel), style.FontWeight(style.Semibold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(a.pal.Text3))
-	}
-	modelsPane := func() {
-		if key.canModels {
-			sectionTitle(S("composer.models"))
-			a.modelSearchField(query, !key.narrow)
-			a.modelPickerView(k.key, open, options, busy, errSig, providerFilter, query)
-			return
-		}
-		if !key.canEffort && a.capsOf(k.key).Has(core.CapSend) {
-			a.button(S("composer.changeModelCommand")).Style(style.FontSize(12)).OnClick(func() {
-				a.openAgentModelCommand(k.key, open)
-			})
-		}
-	}
-	effortsPane := func() {
-		if !key.canEffort {
-			return
-		}
-		sectionTitle(S("composer.efforts"))
-		a.effortPickerView(k.key, open, efforts, effortBusy, effortErr, 320)
-	}
-	showModels := key.canModels || (!key.canEffort && a.capsOf(k.key).Has(core.CapSend))
-	if key.narrow {
-		ui.Column().Style(style.Width(style.Fill), style.Gap(Space16)).Children(func() {
-			if showModels {
-				ui.Column().Style(style.Gap(Space8)).Children(modelsPane)
-			}
-			if key.canEffort {
-				ui.Column().Style(style.Gap(Space8)).Children(effortsPane)
-			}
-		})
-		return
-	}
-	if !key.canModels || !key.canEffort {
-		ui.Column().Style(style.Width(style.Fill), style.Gap(Space16)).Children(func() {
-			if showModels {
-				ui.Column().Style(style.Gap(Space8)).Children(modelsPane)
-			}
-			if key.canEffort {
-				ui.Column().Style(style.Gap(Space8)).Children(effortsPane)
-			}
-		})
-		return
-	}
-	ui.Row().Style(style.Width(style.Fill), style.Gap(Space24), style.Align(style.Start)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space8)).Children(modelsPane)
-		ui.Column().Style(style.Width(200), style.NoShrink(true), style.Gap(Space8)).Children(effortsPane)
-	})
 }
 
 func (a *App) modelSearchField(query *ui.Signal[string], autoFocus bool) {
@@ -503,12 +467,10 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 		filter := ""
 		if providerSwitch {
 			if trimmedQuery != "" {
-				// Searching spans every provider; provider tabs return when the
-				// query is cleared.
 				filter = allProvidersScope
 			} else {
 				filter = key.provider
-				valid := false
+				valid := filter == allProvidersScope
 				for _, provider := range providers {
 					if provider == filter {
 						valid = true
@@ -518,35 +480,18 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 				if !valid {
 					filter = defaultProviderFilter(list, providers)
 				}
-				if len(providers) > 1 {
-					ui.Row().Style(style.Gap(Space16), style.Wrap(true), style.Width(style.Fill), style.Align(style.Center)).Children(func() {
-						for _, provider := range append([]string{allProvidersScope}, providers...) {
-							now := provider
-							on := now == filter
-							label := now
-							if now == allProvidersScope {
-								label = S("composer.allProviders")
-							}
-							tab := ui.ButtonBase().Style(style.Padding(Space4, 0), style.MinHeight(24), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
-							tab.Children(func() {
-								col := a.pal.Text3
-								weight := style.Regular
-								if on {
-									col = a.pal.Text
-									weight = style.Semibold
-								}
-								ui.Text(label).Style(style.FontSize(FontBodySm), style.FontWeight(weight), style.TextColor(col), style.MaxLines(1), style.SingleLine(true))
-							})
-							tab.OnClick(func() { providerFilter.Set(now) })
-						}
-					})
-				}
+			}
+			if len(providers) > 1 {
+				ui.Row().Style(style.Gap(Space12), style.Align(style.Center)).Children(func() {
+					ui.Text(S("composer.provider")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Width(92), style.NoShrink(true))
+					a.providerSelect(providerFilter, providers, filter)
+				})
 			}
 		}
 		entries := modelPickerEntries(list, providerSwitch, filter)
 		entries = filterModelEntries(entries, trimmedQuery)
 		if len(entries) == 0 {
-			ui.Text(fmt.Sprintf(S("composer.modelsNoMatch"), strings.TrimSpace(key.query))).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)).Style(style.Padding(Space8, 0))
+			ui.Text(fmt.Sprintf(S("composer.modelsNoMatch"), strings.TrimSpace(key.query))).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
 			return
 		}
 		truncated := false
@@ -554,7 +499,7 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 			entries = entries[:modelRenderLimit]
 			truncated = true
 		}
-		ui.ScrollView().Style(style.MaxHeight(280), style.Width(style.Fill)).Children(func() {
+		ui.ScrollView().Style(style.MaxHeight(300), style.Width(style.Fill)).Children(func() {
 			ui.Column().Style(style.Gap(0), style.Width(style.Fill)).Children(func() {
 				for _, entry := range entries {
 					a.modelPickerRow(k, entry, open)
@@ -564,6 +509,48 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 		if truncated {
 			ui.Text(fmt.Sprintf(S("composer.modelsTruncated"), modelRenderLimit)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
 		}
+	})
+}
+
+// providerSelect is the compact provider control on the model page: one row
+// showing the current provider; the list appears only when opened, with a
+// scroll for long installs instead of a wall of flat tabs.
+func (a *App) providerSelect(providerFilter *ui.Signal[string], providers []string, effective string) {
+	options := append([]string{allProvidersScope}, providers...)
+	sel := ui.SelectBase(providerFilter)
+	sel.Trigger.Label(S("composer.provider")).Style(style.Grow(1), style.Height(32), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill())).Children(func() {
+		ui.Text(func() string {
+			cur := providerFilter.Get()
+			if cur == "" {
+				cur = effective
+			}
+			if cur == allProvidersScope {
+				return S("composer.allProviders")
+			}
+			return cur
+		}).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+		ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3), style.NoShrink(true))
+	})
+	sel.Popup(func(panel ui.Element) {
+		panel.Style(style.MinWidth(220), style.Padding(Space4), style.Radius(RadiusCard), style.Overflow(style.Clip))
+		a.popoverSurface(panel)
+		_, h := windowSize(ui.Current())
+		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(min(float32(320), h/2))).Children(func() {
+			ui.Column().Style(style.Gap(0), style.Width(style.Fill)).Children(func() {
+				for _, option := range options {
+					value := option
+					label := value
+					if value == allProvidersScope {
+						label = S("composer.allProviders")
+					}
+					item := sel.Item(value).Label(label).Style(style.Width(style.Fill), style.MinHeight(32), style.Padding(Space4, Space8), style.Radius(RadiusControl))
+					item = a.popoverItem(item, false, value == effective)
+					item.Children(func() {
+						ui.Text(label).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+					})
+				}
+			})
+		})
 	})
 }
 

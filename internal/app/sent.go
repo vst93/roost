@@ -220,12 +220,96 @@ func adoptSentEvent(events []core.Event, sent *core.Event, baseline int) bool {
 		return false
 	}
 	if len(sent.Attachments) > 0 {
-		if len(e.Attachments) == 0 {
-			e.Attachments = copyAttachments(sent.Attachments)
-		}
+		e.Attachments = mergeSentAttachments(e.Attachments, sent.Attachments)
 		e.Text = stripAttachmentRefLines(e.Text, sent.Attachments)
 	}
 	return true
+}
+
+// mergeSentAttachments folds the local copy of the attachments this window
+// sent into the runtime's row: the bytes stay available for preview even when
+// the runtime stored only its own path or URL (which may not be readable here),
+// and rows of a runtime that stores no attachments appear as the local ones.
+func mergeSentAttachments(runtime, sent []core.Attachment) []core.Attachment {
+	if len(sent) == 0 {
+		return runtime
+	}
+	if len(runtime) == 0 {
+		return copyAttachments(sent)
+	}
+	out := copyAttachments(runtime)
+	used := make([]bool, len(sent))
+	match := func(r core.Attachment) *core.Attachment {
+		for i := range sent {
+			if !used[i] && r.ID != "" && sent[i].ID == r.ID {
+				used[i] = true
+				return &sent[i]
+			}
+		}
+		for i := range sent {
+			if !used[i] && r.Name != "" && sent[i].Name == r.Name {
+				used[i] = true
+				return &sent[i]
+			}
+		}
+		for i := range sent {
+			if !used[i] && r.Size > 0 && sent[i].Size == r.Size {
+				used[i] = true
+				return &sent[i]
+			}
+		}
+		for i := range sent {
+			if !used[i] {
+				used[i] = true
+				return &sent[i]
+			}
+		}
+		return nil
+	}
+	for i := range out {
+		r := &out[i]
+		local := match(*r)
+		if local == nil {
+			continue
+		}
+		if len(local.Data) > 0 && len(r.Data) == 0 {
+			r.Data = local.Data
+		}
+		if r.Path == "" {
+			r.Path = local.Path
+		}
+		if r.URL == "" {
+			r.URL = local.URL
+		}
+		if r.MIME == "" {
+			r.MIME = local.MIME
+		}
+		if r.Name == "" {
+			r.Name = local.Name
+		}
+		if r.Size == 0 {
+			r.Size = local.Size
+		}
+		if r.Kind == "" {
+			r.Kind = local.Kind
+		}
+		if !r.IsImage() && local.IsImage() && local.Kind != "" {
+			r.Kind = core.AttachmentImage
+		}
+		if r.Width == 0 && local.Width > 0 {
+			r.Width = local.Width
+		}
+		if r.Height == 0 && local.Height > 0 {
+			r.Height = local.Height
+		}
+	}
+	// A runtime that kept fewer rows than were sent still shows all of them.
+	for i := range sent {
+		if !used[i] {
+			out = append(out, sent[i])
+		}
+	}
+	return out
 }
 
 // sentReadKind says what a read can tell us about a message that is not in it.

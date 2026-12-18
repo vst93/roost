@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"mime"
@@ -254,19 +255,37 @@ func (a *App) pasteIntoComposer(k core.SessionKey, text string) bool {
 	c := ui.Current()
 	clip := c.Clipboard()
 	data := clip.Data(transfer.PNG, transfer.FileList, transfer.URIList, transfer.Text)
+	files, filesErr := data.Files()
+	png, pngErr := data.Read(transfer.PNG)
+	// macOS may deliver the same paste twice (menu and key path) and an image
+	// file copy carries its icon/preview as PNG beside the file list. Treat a
+	// repeat of the same clipboard within a short window as one paste, and
+	// prefer the file reference over its embedded preview.
+	sigParts := []string{text}
+	if filesErr == nil && len(files) > 0 {
+		sigParts = append(sigParts, "files", strings.Join(files, "\x00"))
+	} else if pngErr == nil && len(png) > 0 {
+		sum := sha256.Sum256(png)
+		sigParts = append(sigParts, "png", fmt.Sprintf("%x", sum))
+	}
+	sig := strings.Join(sigParts, "\x01")
+	if a.lastPasteSig == sig && time.Since(a.lastPasteAt) < 400*time.Millisecond {
+		return true
+	}
+	a.lastPasteSig, a.lastPasteAt = sig, time.Now()
+
 	var attached []string
 	took := false
-	if png, err := data.Read(transfer.PNG); err == nil && len(png) > 0 {
-		if a.addClipboardImage(k, png) {
-			took = true
-		}
-	}
-	if files, err := data.Files(); err == nil && len(files) > 0 {
+	if filesErr == nil && len(files) > 0 {
 		before := len(a.attachmentsOf(k))
 		a.addAttachmentPaths(k, files)
 		if len(a.attachmentsOf(k)) > before {
 			took = true
 			attached = files
+		}
+	} else if pngErr == nil && len(png) > 0 {
+		if a.addClipboardImage(k, png) {
+			took = true
 		}
 	}
 	if !took {
@@ -647,10 +666,18 @@ func attachmentTooltip(att core.Attachment) string {
 }
 
 func (a *App) attachmentPreviewView() {
-	ui.Dynamic(func() {
-		a.rev.Get()
-		a.attachmentPreviewBody()
-	})
+	// overlays() already runs inside the window's revision-driven Dynamic;
+	// wrapping the preview in another tracked Dynamic rebuilt the overlay on
+	// every signal the image layout touched, restarting its entrance pose
+	// each frame and making the whole dialog jitter.
+	if a.attachmentPreview == nil {
+		return
+	}
+	// The overlays layer is a tracked Dynamic on the window revision. Building
+	// the preview under Untrack keeps the entrance animation and image
+	// signals from becoming dependencies of that layer, which restarted the
+	// animation on every tick and made the dialog jitter.
+	ui.Untrack(func() struct{} { a.attachmentPreviewBody(); return struct{}{} })
 }
 
 func (a *App) attachmentPreviewBody() {
@@ -800,9 +827,7 @@ func (a *App) applySentAttachments(k core.SessionKey, events []core.Event) {
 				continue
 			}
 			used[i] = true
-			if len(e.Attachments) == 0 {
-				e.Attachments = copyAttachments(rec.attachments)
-			}
+			e.Attachments = mergeSentAttachments(e.Attachments, rec.attachments)
 			e.Text = stripAttachmentRefLines(e.Text, rec.attachments)
 			break
 		}
