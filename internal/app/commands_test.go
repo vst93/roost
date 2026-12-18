@@ -508,11 +508,59 @@ func TestRoutePickerOpensWithoutReportedModel(t *testing.T) {
 	if !a.submitCommand("/model") {
 		t.Fatal("/model was not handled")
 	}
-	for i := 0; i < 40 && !tt.HasText(S("composer.routeTitle")); i++ {
+	for i := 0; i < 40 && !tt.HasText(S("composer.routeEmpty")); i++ {
 		waitTickOf(a)
 		tt.Frame()
 	}
-	if !tt.HasText(S("composer.routeTitle")) {
+	if !tt.HasText(S("composer.routeEmpty")) {
 		t.Fatalf("model and reasoning card did not open: %v", tt.Texts())
+	}
+}
+
+// The route picker composes models and reasoning depth side by side on desktop
+// and stacks them only when the window leaves no room for two panes.
+func TestRoutePickerIsTwoPaneOnDesktopAndStacksWhenNarrow(t *testing.T) {
+	f := &mediaFixture{
+		session: core.Session{
+			ID: "one", Source: "media", Title: "Picker", Status: core.StatusIdle,
+			Model: "model-a", Provider: "acme", Writable: true,
+		},
+		models:  []core.ModelOption{{ID: "model-a", Name: "Model A", Provider: "acme", Current: true}},
+		efforts: []core.EffortOption{{ID: "low", Level: "low", Current: true}, {ID: "high", Level: "high"}},
+	}
+	a, _, tt := mediaApp(t, f)
+	a.openRoutePicker()
+	for i := 0; i < 40 && !(tt.HasText("Model A") && tt.HasText("high")); i++ {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	models, ok := tt.Find(S("composer.models"))
+	if !ok {
+		t.Fatalf("models pane title missing: %v", tt.Texts())
+	}
+	efforts, ok := tt.Find(S("composer.efforts"))
+	if !ok {
+		t.Fatalf("efforts pane title missing: %v", tt.Texts())
+	}
+	if models.Y != efforts.Y || efforts.X <= models.X+models.W {
+		t.Errorf("desktop route picker is not two panes: models=%+v efforts=%+v", models, efforts)
+	}
+	if !tt.HasText("low") || !tt.HasText("high") {
+		t.Errorf("reasoning depths missing: %v", tt.Texts())
+	}
+
+	compact := ui.NewTester(a.View, 390, 844)
+	compact.Frame()
+	compact.Frame()
+	models, ok = compact.Find(S("composer.models"))
+	if !ok {
+		t.Fatalf("narrow models pane title missing: %v", compact.Texts())
+	}
+	efforts, ok = compact.Find(S("composer.efforts"))
+	if !ok {
+		t.Fatalf("narrow efforts pane title missing: %v", compact.Texts())
+	}
+	if efforts.Y <= models.Y {
+		t.Errorf("narrow route picker did not stack: models=%+v efforts=%+v", models, efforts)
 	}
 }

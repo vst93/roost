@@ -608,14 +608,18 @@ func (a *App) commandMenuView(k core.SessionKey) {
 			ui.Text(S("command.noMatch")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Padding(Space8, Space12))
 			return
 		}
-		ui.ScrollView().Style(style.MaxHeight(240), style.Width(style.Fill)).Children(func() {
+		ui.ScrollView().Style(style.MaxHeight(280), style.Width(style.Fill), style.Padding(Space4, 0)).Children(func() {
 			ui.Column().Style(style.Gap(0), style.Width(style.Fill)).Children(func() {
 				lastGroup := ""
 				for i, cmd := range items {
 					group := commandGroupOf(cmd)
 					if group != lastGroup {
+						top := Space4
+						if lastGroup != "" {
+							top = Space8
+						}
 						lastGroup = group
-						ui.Text(S("command.group."+group)).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(a.pal.Text3), style.Padding(Space8, Space12, Space4, Space12)).Role(ui.RoleText).Unselectable()
+						ui.Text(S("command.group."+group)).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(a.pal.Text3), style.Padding(top, Space8, Space4, Space8)).Role(ui.RoleText).Unselectable()
 					}
 					a.commandMenuRow(k, cmd, i, i == index)
 				}
@@ -646,12 +650,10 @@ func (a *App) commandMenuRow(k core.SessionKey, cmd core.Command, index int, sel
 	if tag != "" {
 		label += " (" + tag + ")"
 	}
-	row := ui.Row().Key("cmd-"+cmd.Name).Style(style.Width(style.Fill), style.MinHeight(32), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
-	if selected {
-		row.Style(style.Background(a.pal.Selected))
-	}
+	row := ui.Row().Key("cmd-"+cmd.Name).Style(style.Width(style.Fill), style.MinHeight(36), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl)).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
+	row = a.popoverItem(row, false, selected)
 	row.Children(func() {
-		ui.Text("/"+cmd.Name).Style(style.Font(MonoCode), style.FontSize(12), style.TextColor(a.pal.Text), style.NoShrink(true))
+		ui.Text("/"+cmd.Name).Style(style.Font(MonoCode), style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.NoShrink(true))
 		if desc != "" {
 			ui.Text(desc).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 		}
@@ -659,7 +661,9 @@ func (a *App) commandMenuRow(k core.SessionKey, cmd core.Command, index int, sel
 			ui.Text(cmd.ArgumentHint).Style(style.Font(MonoCode), style.FontSize(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
 		}
 		if tag != "" {
-			ui.Text(tag).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true))
+			ui.Row().Style(style.Padding(Space4, Space8), style.Radius(RadiusPill), style.Background(a.pal.fieldFill()), style.NoShrink(true)).Children(func() {
+				ui.Text(tag).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.NoShrink(true))
+			})
 		}
 	})
 	row.OnClick(func() { a.applyCommand(k, cmd) })

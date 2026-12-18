@@ -117,7 +117,7 @@ go build -o roost ./cmd/roost
 go test ./...
 ```
 
-`go test ./...` runs 892 tests (1068 counting subtests) across 23 packages. herdr reads the session file reported by `agent_session` and reuses its history reader for refreshes and older pages; when only the agent and cwd are known, the resolver follows each agent's own store (including CLAUDE_CONFIG_DIR, CODEX_HOME and PI_CODING_AGENT_DIR), Claude and Pi bucket encodings, and Codex archived .jsonl.zst rollouts. Codex, Claude and Pi history reads verify the existing file prefix before decoding appended records. Pi rebuilds the active ancestry when an append switches branches.
+`go test ./...` runs 893 tests (1069 counting subtests) across 23 packages. herdr reads the session file reported by `agent_session` and reuses its history reader for refreshes and older pages; when only the agent and cwd are known, the resolver follows each agent's own store (including CLAUDE_CONFIG_DIR, CODEX_HOME and PI_CODING_AGENT_DIR), Claude and Pi bucket encodings, and Codex archived .jsonl.zst rollouts. Codex, Claude and Pi history reads verify the existing file prefix before decoding appended records. Pi rebuilds the active ancestry when an append switches branches.
 
 The visual test command only writes its 34 pictures when `ROOST_SHOTS` points to an output directory. Tests cover adapters, transcript parsing, pagination, capability-driven UI, local state, keyboard behavior, and native terminal routing.
 
