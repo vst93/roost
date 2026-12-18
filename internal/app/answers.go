@@ -152,17 +152,35 @@ func (a *App) askCardBody(ask core.Ask) {
 			}
 			switch ask.Kind {
 			case core.AskApproval:
-				ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
-					for _, opt := range ask.Options {
-						button := a.button(opt.Label).Disabled(disabled)
-						if opt.Danger {
-							button.Style(s.TextColor(a.pal.Blocked))
+				// A phone stacks the choices: two buttons side by side on a
+				// 390-point card were 100 and 158 wide and the labels were cut.
+				if a.phone() {
+					ui.Column().Style(s.Gap(Space8)).Children(func() {
+						for _, opt := range ask.Options {
+							button := a.button(opt.Label).Disabled(disabled).Style(s.Width(s.Fill), s.Justify(s.Center))
+							if opt.Danger {
+								button.Style(s.TextColor(a.pal.Blocked))
+							}
+							opt := opt
+							button.OnClick(func() {
+								a.answerAsk(ask, opt.Value, nil, "")
+							})
 						}
-						button.OnClick(func() {
-							a.answerAsk(ask, opt.Value, nil, "")
-						})
-					}
-				})
+					})
+				} else {
+					ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+						for _, opt := range ask.Options {
+							button := a.button(opt.Label).Disabled(disabled)
+							if opt.Danger {
+								button.Style(s.TextColor(a.pal.Blocked))
+							}
+							opt := opt
+							button.OnClick(func() {
+								a.answerAsk(ask, opt.Value, nil, "")
+							})
+						}
+					})
+				}
 			case core.AskClarify:
 				if ask.Review {
 					a.structuredAnswerFields(ask, disabled)
@@ -243,8 +261,13 @@ func (a *App) clarifyFields(ask core.Ask, disabled, stale bool) {
 		values[q.ID] = value
 		ui.Text(q.Question).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		if len(q.Options) > 0 {
-			ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+			attrs := []s.Attr{s.Gap(Space8)}
+			if a.phone() {
+				attrs = append(attrs, s.Wrap(true))
+			}
+			ui.Row().Style(attrs...).Children(func() {
 				for _, opt := range q.Options {
+					opt := opt
 					button := a.button(opt).Style(s.Radius(RadiusPill), s.Dynamic(func() s.Attr {
 						if value.Get() == opt {
 							return s.Background(a.pal.Selected)

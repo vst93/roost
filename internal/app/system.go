@@ -203,6 +203,10 @@ func (a *App) shortcutEscape() {
 		a.returnToChat()
 	case a.searching.Get():
 		a.closeFind()
+	case a.phone() && a.hasSel.Get() && !wide():
+		// On a phone the conversation is a page pushed over the list: the
+		// system back returns to the list, as the swipe does.
+		a.showSessionList()
 	}
 }
 func (a *App) notify(ask core.Ask) {

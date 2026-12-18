@@ -56,6 +56,13 @@ func (a *App) openSettings() {
 	a.screen.Set(ScreenSettings)
 	a.settingsSources = false
 	a.settingsPage = settingsAppearancePage
+	a.settingsRoot = false
+	if a.phone() {
+		// A phone opens settings on its index of pages, not on the appearance
+		// page: the index is the phone's navigation.
+		a.settingsRoot = true
+		a.settingsPage = settingsSourcePage
+	}
 	a.cancelFormTest()
 	a.stopDiscovery()
 	a.confirm = confirmState{}
@@ -105,6 +112,25 @@ func (a *App) settingsView() {
 			a.rev.Get()
 			a.localStorageBanner()
 		})
+		// A phone navigates settings as a list of pages, not as a row of tabs:
+		// five tabs on a 390-point screen were 70 points each and clipped their
+		// own names. The root list replaces the tab row, and each page is a
+		// full screen with a back arrow.
+		if a.phone() {
+			ui.Dynamic(func() {
+				a.rev.Get()
+				if a.settingsRoot {
+					a.phoneSettingsRoot()
+					return
+				}
+				ui.Row().Key("settings-panes").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
+					a.sourcesColumn()
+					a.settingsForm()
+				})
+			})
+			a.toastLayer(func() float32 { return Space24 })
+			return
+		}
 		if compact {
 			ui.Dynamic(func() {
 				a.rev.Get()
@@ -120,6 +146,58 @@ func (a *App) settingsView() {
 		a.toastLayer(func() float32 { return Space24 })
 	})
 }
+
+// phoneSettingsRoot is the phone's settings index: one row per page, the
+// sources first because that is where a connection is set up.
+func (a *App) phoneSettingsRoot() {
+	ui.ScrollView().Key("phone-settings-root").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12), style.Gap(Space4)).Children(func() {
+			row := func(key, label, glyph string, detail func() string, onTap func()) {
+				ui.Column().Key("phone-settings-"+key).Role(ui.RoleButton).Focusable().Label(label).Style(style.Width(style.Fill), style.MinHeight(56), style.Padding(Space8, Space12), style.Gap(Space4), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Children(func() {
+					ui.Row().Style(style.Gap(Space12), style.Align(style.Center)).Children(func() {
+						if glyph != "" {
+							ui.Icon(icon(glyph)).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2), style.NoShrink(true))
+						}
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
+							ui.Text(label).Style(style.FontSize(FontInput), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+							if detail != nil {
+								ui.Text(detail()).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+							}
+						})
+						ui.Icon(icon("chevron-right")).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text3), style.NoShrink(true))
+					})
+				}).OnClick(onTap)
+			}
+			sourcesDetail := func() string {
+				s := a.settings.Get()
+				local, remote := 0, 0
+				for _, src := range s.Sources {
+					if sourceSection(s, src) == settingsLocal {
+						local++
+					} else {
+						remote++
+					}
+				}
+				return fmt.Sprintf("%s %d · %s %d", S("local.title"), local, S("remote.title"), remote)
+			}
+			row("sources", S("settings.sources"), "sessions", sourcesDetail, func() {
+				a.settingsRoot = false
+				a.settingsSources = true
+				a.settingsPage = settingsSourcePage
+				a.discoverLocal()
+				a.refresh()
+			})
+			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(a.pal.Stroke), style.Margin(Space4, Space4, Space4, Space4))
+			for _, page := range settingsPreferencePages {
+				page := page
+				row("page-"+itoa(int(page)), page.title(), page.icon(), nil, func() {
+					a.settingsRoot = false
+					a.showPreferences(page)
+				})
+			}
+		})
+	})
+}
 func (a *App) settingsPaneHeader() {
 	c := ui.Current()
 	compact := compactSettings()
@@ -131,7 +209,7 @@ func (a *App) settingsPaneHeader() {
 			ui.Dynamic(func() {
 				a.rev.Get()
 				backLabel := S("settings.backToChat")
-				if compact && (a.settingsPage != settingsSourcePage || a.settingsSources) {
+				if compact && (a.settingsPage != settingsSourcePage || a.settingsSources || a.phone() && !a.settingsRoot) {
 					backLabel = S("settings.returnContent")
 				}
 				size := max(a.actionSize(), settingsControlHeight())
@@ -139,7 +217,24 @@ func (a *App) settingsPaneHeader() {
 					a.backSettings(compact)
 				})
 			})
-			ui.Text(S("settings.title")).Style(style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
+			ui.Text(func() string {
+				a.rev.Get()
+				if a.phone() {
+					if a.settingsRoot {
+						return S("settings.title")
+					}
+					if a.form.editing != nil && a.settingsPage == settingsSourcePage {
+						if title := view.SourceLabel(*a.form.editing); title != "" {
+							return title
+						}
+					}
+					if a.settingsSources || a.settingsPage == settingsSourcePage {
+						return S("settings.sources")
+					}
+					return a.settingsPage.title()
+				}
+				return S("settings.title")
+			}).Style(style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke))
 	})
@@ -229,6 +324,7 @@ func hasSource(list []core.Source, id core.SourceID) bool {
 	return false
 }
 func (a *App) editSource(src core.Source) {
+	a.settingsRoot = false
 	a.settingsSources = false
 	a.settingsPage = settingsSourcePage
 	a.cancelFormTest()
@@ -385,6 +481,31 @@ func (a *App) settingsPrimaryButton(label string) ui.Element {
 	return b
 }
 func (a *App) backSettings(compact bool) {
+	if compact && a.phone() {
+		// A phone walks back up its own stack: editor or a section's page →
+		// sources list → settings root → chat, and a preference page → root →
+		// chat.
+		switch {
+		case a.settingsRoot:
+			a.closeSettings()
+		case a.settingsPage != settingsSourcePage:
+			a.settingsPage = settingsSourcePage
+			a.settingsRoot = true
+			a.refresh()
+		case a.form.editing != nil:
+			a.settingsSources = true
+			a.resetSettingsForm()
+			a.refresh()
+		case !a.settingsSources:
+			a.settingsSources = true
+			a.refresh()
+		default:
+			a.settingsSources = false
+			a.settingsRoot = true
+			a.refresh()
+		}
+		return
+	}
 	if compact && a.settingsPage != settingsSourcePage {
 		a.settingsPage = settingsSourcePage
 		a.refresh()

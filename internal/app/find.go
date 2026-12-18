@@ -154,6 +154,10 @@ func (a *App) searchBar() ui.Element {
 	width := min(float32(460), max(0, w-2*Space16))
 	height := float32(120)
 	if a.phone() {
+		// A phone's find bar is a sheet across the top of the pane: its row
+		// of controls is two lines there (the field and the four buttons do
+		// not fit one), so it needs the taller panel and the window's width.
+		width = w - 2*Space8
 		height = 156
 	}
 	if _, h := windowSize(c); h > 0 {
@@ -161,10 +165,17 @@ func (a *App) searchBar() ui.Element {
 	}
 	panel := ui.Column().Style(s.Width(width), s.Height(height), s.AlignSelf(s.End), s.Padding(Space12), s.Gap(Space8), s.Radius(RadiusPanel)).Material(a.pal.chrome())
 	panel.Children(func() {
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusCard), s.Padding(Space4, Space8)).Material(a.pal.controlGlass()).Children(func() {
+		rowAttrs := []s.Attr{s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusCard), s.Padding(Space4, Space8)}
+		if a.phone() {
+			rowAttrs = append(rowAttrs, s.Wrap(true))
+		}
+		ui.Row().Style(rowAttrs...).Material(a.pal.controlGlass()).Children(func() {
 			in := a.textInput(a.query)
 			in.Placeholder(S("search.placeholder"))
-			in.Element = in.Element.Style(s.Grow(1))
+			in.Element = in.Element.Style(s.Grow(1), s.MinWidth(0))
+			if a.phone() {
+				in.Element = in.Element.Style(s.Basis(float32(200)), s.MinWidth(160))
+			}
 			in.Label(S("search.label")).AutoFocus()
 			// The watch runs once as it is made, with the text the bar
 			// shows: that run must not forget the match the bar arrived on,

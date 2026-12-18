@@ -424,14 +424,36 @@ func (a *App) sidebarPhoneOverflow(kind inventoryKind) {
 				a.refresh()
 			})
 		}
-		if !added {
-			m.Item(S("sidebar.noRecentSearches")).Disabled(true)
+		// The desktop reaches these from the keyboard and the hover menus; a
+		// phone has neither, so the list's overflow menu carries them.
+		if added {
+			m.Separator()
 		}
+		if kind != inventoryHerdr {
+			m.Item(S("drafts.title")).OnClick(func() {
+				a.openDrafts()
+			})
+		}
+		m.Item(S("queues.title")).OnClick(func() {
+			a.openQueues()
+		})
+		m.Item(S("menu.refreshAll")).OnClick(func() {
+			a.refreshing.Set(true)
+			a.refreshAllSources()
+		})
+		m.Item(S("help.title")).OnClick(func() {
+			a.openShortcutHelp()
+		})
 	}, a.glassMenu())
 }
 
 func (a *App) sidebarControls() {
 	a.ensureSidebarSignals()
+	if a.phone() && len(a.locationConnections()) <= 1 && !a.sidebarFiltersActive() {
+		// On a phone the source name and an inactive count say nothing: the
+		// list starts directly under the search row and gains the strip.
+		return
+	}
 	// The scope row sits under the glass toolbar with the same inner inset as
 	// the toolbar's content (Space16 gutter + Space4 control padding): the
 	// source name lines up with the search icon, and the count with the right

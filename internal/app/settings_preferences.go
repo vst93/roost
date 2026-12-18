@@ -66,6 +66,7 @@ func (p settingsPage) icon() string {
 	}
 }
 func (a *App) showPreferences(page settingsPage) {
+	a.settingsRoot = false
 	a.settingsPage = page
 	a.settingsSources = false
 	// The page the settings view is on is what its key is made of, and the

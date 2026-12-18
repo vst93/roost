@@ -256,12 +256,16 @@ func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
 	open := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
 	inside := ui.NewSignal(false)
-	button.OnHover(func(in bool) {
-		hovered.Set(in)
-		if in {
-			open.Set(true)
-		}
-	})
+	// A phone has no hover: the list opens on a tap and closes on a choice or
+	// a press outside it. On desktop the pointer opens it as before.
+	if !a.phone() {
+		button.OnHover(func(in bool) {
+			hovered.Set(in)
+			if in {
+				open.Set(true)
+			}
+		})
+	}
 	button.OnClick(func() {
 		open.Set(!open.Peek())
 	})
@@ -271,6 +275,27 @@ func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
 	})
 	ui.PopoverBase(button, open, func(panel ui.Element) {
 		w, _ := windowSize(ui.Current())
+		if a.phone() {
+			// The fan of glass bars is a pointer's toy; a finger gets a plain
+			// column of rows, full width, each a thumb target.
+			panel.Style(s.Gap(Space4), s.Width(min(float32(420), w-2*Space16)), s.Padding(Space8), s.Radius(RadiusPanel), s.Margin(0, 0, Space8, 0))
+			a.popoverSurface(panel)
+			panel.Children(func() {
+				for i := len(history) - 1; i >= 0; i-- {
+					prompt := history[i]
+					row := ui.Row().Style(s.Width(s.Fill), s.MinHeight(TouchTarget), s.Padding(Space4, Space12), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl), s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(S("composer.historyUse") + ": " + prompt)
+					row.Children(func() {
+						ui.Text(promptHistorySummary(prompt)).Style(s.FontSize(FontBodySm), s.TextColor(a.pal.Text), s.MaxLines(1), s.Shrink(1), s.MinWidth(0), s.Ellipsis("…"))
+					})
+					row.OnClick(func() {
+						a.appendComposer(prompt)
+						open.Set(false)
+						a.refresh()
+					})
+				}
+			})
+			return
+		}
 		panel.Style(s.Gap(Space8), s.Width(min(320, w-2*Space16)), s.Margin(0, 0, Space8, 0))
 		panel.OnHover(func(in bool) {
 			inside.Set(in)
@@ -285,6 +310,11 @@ func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
 			}
 		})
 	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: Space8})
+	if a.phone() {
+		// The desktop list closes when the pointer leaves it; a phone has no
+		// pointer resting on it, so the tap alone decides when it closes.
+		return
+	}
 	closeTimer := newLocal(func() func() { return func() {} })
 	ui.Watch(func() bool {
 		return hovered.Get() || inside.Get()

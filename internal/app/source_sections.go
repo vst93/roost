@@ -52,6 +52,7 @@ func sourceSection(s store.Settings, src core.Source) settingsSection {
 	return settingsLocal
 }
 func (a *App) chooseSettingsSection(section settingsSection) {
+	a.settingsRoot = false
 	a.settingsSources = false
 	a.settingsPage = settingsSourcePage
 	a.cancelFormTest()

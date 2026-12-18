@@ -468,6 +468,8 @@ var en = map[string]string{
 	"search.resultMarker":   "Search result message",
 
 	"sidebar.pin":                "Pin in this group",
+	"sidebar.moveUp":             "Move up",
+	"sidebar.moveDown":           "Move down",
 	"sidebar.unpin":              "Unpin",
 	"sidebar.pinned":             "Pinned",
 	"sidebar.sameScreen":         "Same screen",
@@ -955,6 +957,7 @@ var en = map[string]string{
 	"menu.copyTitle":     "Copy title",
 	"menu.terminalHere":  "Open a local auxiliary shell here (not the agent terminal)",
 	"menu.refreshSource": "Refresh this source",
+	"menu.refreshAll":    "Refresh sources",
 	"toast.copied":       "Copied",
 	"queue.take":         "Take it back",
 	"queue.waiting":      "Waiting for the turn to end",
@@ -1381,6 +1384,8 @@ var zh = map[string]string{
 	"search.resultMarker":   "搜索结果消息",
 
 	"sidebar.pin":                "在当前分组置顶",
+	"sidebar.moveUp":             "上移",
+	"sidebar.moveDown":           "下移",
 	"sidebar.unpin":              "取消置顶",
 	"sidebar.pinned":             "已置顶",
 	"sidebar.sameScreen":         "同屏",
@@ -1851,6 +1856,7 @@ var zh = map[string]string{
 	"menu.copyTitle":     "复制标题",
 	"menu.terminalHere":  "在此打开本地辅助 shell（非 agent 终端）",
 	"menu.refreshSource": "刷新这个来源",
+	"menu.refreshAll":    "刷新来源",
 	"toast.copied":       "已复制",
 	"queue.take":         "取回",
 	"queue.waiting":      "等待当前回合结束",

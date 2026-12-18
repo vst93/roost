@@ -114,6 +114,31 @@ func (a *App) retrySource(id core.SourceID) {
 		})
 	}()
 }
+
+// refreshAllSources refreshes every connected source of the current inventory,
+// which is what a pull-to-refresh on the phone list asks for.
+func (a *App) refreshAllSources() {
+	conns := a.inventoryConnections()
+	if len(conns) == 0 {
+		a.refreshing.Set(false)
+		return
+	}
+	cl := a.client
+	go func() {
+		for _, conn := range conns {
+			if conn.State != client.StateConnected {
+				continue
+			}
+			_ = cl.Refresh(a.ctx, conn.Source.ID)
+		}
+		a.update(func() {
+			if a.client == cl {
+				a.refreshing.Set(false)
+			}
+		})
+	}()
+}
+
 func (a *App) refreshSource(id core.SourceID) {
 	conn, ok := a.client.Conn(id)
 	if !ok {

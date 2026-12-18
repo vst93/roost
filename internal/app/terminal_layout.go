@@ -277,7 +277,11 @@ func (a *App) screenPaneTile(t *termPane, focused bool) ui.Element {
 	attrs := []style.Attr{style.Grow(1), style.Basis(0), style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Gap(Space4)}
 	tile := ui.Column().Style(attrs...)
 	tile.Children(func() {
-		hattrs := []style.Attr{style.Height(22), style.NoShrink(true), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl)}
+		headH := float32(22)
+		if a.phone() {
+			headH = TouchTarget
+		}
+		hattrs := []style.Attr{style.Height(headH), style.NoShrink(true), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl)}
 		if focused {
 			hattrs = append(hattrs, style.Background(a.pal.Selected))
 		}

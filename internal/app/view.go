@@ -993,7 +993,15 @@ func (a *App) tabBar() {
 			label, glyph = S("tab.terminal"), "terminal"
 		}
 		tab(glyph, label, a.hasSel.Peek(), func() {
-			if !a.hasSel.Get() && !a.termOpen.Get() {
+			switch {
+			case a.termOpen.Get() && !a.terminalOnly():
+				// The middle tab is where the conversation is: from the
+				// terminal it goes back to the chat of the same session.
+				a.returnToChat()
+			case a.termOpen.Get() && a.terminalOnly():
+				// A terminal-only pane has no chat to show; staying here is
+				// the only sensible answer.
+			case !a.hasSel.Get():
 				a.selectFirst()
 			}
 		})
@@ -1175,6 +1183,12 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		// settings; a pointer left resting on the gear never produces one.
 		a.quickHoverSuppressed = false
 	})
+	if a.phone() {
+		// Pull the list down to refresh its sources: the phone's answer to
+		// the desktop's refresh entry, which has no hover menu to live in.
+		// The list refreshes its own connections when the pull fires.
+		pane.Style(style.Height(style.Fill))
+	}
 	if wide() {
 		pane.Style(style.Width(func() float32 { return clampSidebarWidth(a.sidebarWidthValue(), winW) }))
 	} else {
@@ -1188,21 +1202,41 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		// The top row is only identity: the brand and the inventory switch.
 		// Actions live in the workspace row below, and settings sits at the
 		// bottom-left where a person looks for it.
-		ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
-			ui.Text("roost").Style(style.Font(SerifDisplay), style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText), style.NoShrink(true))
-			ui.DynamicOn(func() string {
-				a.rev.Get()
-				return a.inventoryChoicesKey()
-			}, func(key string) {
-				// A switch with one choice cannot change anything: the
-				// module is already the only one shown, so keep the brand
-				// row and drop the control instead of drawing a dead tab.
-				if !strings.Contains(key, ",") {
-					return
-				}
-				a.inventorySelector()
+		if a.phone() {
+			// A phone has no room for a wordmark beside a three-segment
+			// switch: the brand is dropped and the module switch is the
+			// header, full width, at the top where the thumb reaches it.
+			ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space8, 0, Space8), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
+				ui.DynamicOn(func() string {
+					a.rev.Get()
+					return a.inventoryChoicesKey()
+				}, func(key string) {
+					if !strings.Contains(key, ",") {
+						// With one module there is nothing to switch: the row keeps
+						// the brand so it is not an empty band under the status bar.
+						ui.Text("roost").Style(style.Font(SerifDisplay), style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText), style.NoShrink(true))
+						return
+					}
+					a.inventorySelector()
+				})
 			})
-		})
+		} else {
+			ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
+				ui.Text("roost").Style(style.Font(SerifDisplay), style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText), style.NoShrink(true))
+				ui.DynamicOn(func() string {
+					a.rev.Get()
+					return a.inventoryChoicesKey()
+				}, func(key string) {
+					// A switch with one choice cannot change anything: the
+					// module is already the only one shown, so keep the brand
+					// row and drop the control instead of drawing a dead tab.
+					if !strings.Contains(key, ",") {
+						return
+					}
+					a.inventorySelector()
+				})
+			})
+		}
 		if !wide() {
 			a.localStorageBanner()
 		}
@@ -1876,7 +1910,9 @@ func (a *App) sidebarSectionHeader(it sidebarItem, closed bool) {
 func (a *App) sectionHeading(title, count string, closed bool) ui.Element {
 	row := ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space16, 0, Space8), style.Gap(Space8), style.Align(style.Center), style.MinHeight(max(SectionHeaderHeight, a.tapMin())), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(title)
 	chevron := []style.Attr{style.Width(10), style.Height(10), style.TextColor(a.pal.Text3)}
-	if !closed {
+	// Desktop hides the chevron until the row is hovered or focused; a phone
+	// has no hover, so the disclosure arrow is always shown there.
+	if !closed && !a.phone() {
 		chevron = append(chevron, style.Opacity(0), style.Hover(style.Opacity(1)), style.FocusVisible(style.Opacity(1)))
 	}
 	row.Children(func() {
@@ -1914,11 +1950,22 @@ func sidebarRowLabel(row view.Row, source string) string {
 	}
 	return label + " · " + string(row.Session.Source) + " / " + row.Session.ID
 }
+
+// sidebarRowHeight is the row's height: 48 on desktop, and taller on a phone
+// where the row is a thumb target and the second line needs room under the
+// first.
+func (a *App) sidebarRowHeight() float32 {
+	if a.phone() {
+		return RowHeight + Space8
+	}
+	return RowHeight
+}
+
 func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 	s := row.Session
 	sel := a.hasSel.Peek() && a.selected.Peek() == s.Key()
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
-		attrs := []style.Attr{style.Padding(Space4, Space16), style.Gap(Space4), style.Height(RowHeight), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())}
+		attrs := []style.Attr{style.Padding(Space4, Space16), style.Gap(Space4), style.Height(a.sidebarRowHeight()), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())}
 		if meta.searchChosen {
 			attrs = append(attrs, style.Background(a.pal.Selected))
 		}
@@ -2010,7 +2057,12 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 						if row.Unread > 0 {
 							ui.Text(fmt.Sprint(row.Unread)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.FontWeight(style.Bold), style.TextColor(a.pal.Bg), style.Background(a.pal.Text), style.Padding(0, Space4), style.Radius(RadiusPill))
 						}
-						a.closeButton(s)
+						// The row's own close is a pointer affordance; on a phone
+						// closing is in the long-press menu, so the row keeps its
+						// width for the title.
+						if !a.phone() {
+							a.closeButton(s)
+						}
 					})
 				})
 				// The agent's state sits at the row's right edge, centred on its
@@ -2084,6 +2136,15 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 			if a.hasSel.Get() && a.selected.Get() == s.Key() {
 				a.openTerminalIn(s.Cwd)
 			}
+		})
+	}
+	if a.phone() && a.canMoveRow(s) {
+		m.Separator()
+		m.Item(S("sidebar.moveUp")).OnClick(func() {
+			a.moveRowBy(s, -1)
+		})
+		m.Item(S("sidebar.moveDown")).OnClick(func() {
+			a.moveRowBy(s, 1)
 		})
 	}
 	m.Item(S("menu.refreshSource")).OnClick(func() {

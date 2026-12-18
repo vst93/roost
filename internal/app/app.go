@@ -381,6 +381,7 @@ type App struct {
 	historyResume              *ui.Signal[historyResumeState]
 	settingsSection            settingsSection
 	settingsSources            bool
+	settingsRoot               bool
 	formGen                    int
 	settingsPage               settingsPage
 	screen                     *ui.Signal[Screen]
@@ -502,6 +503,7 @@ type App struct {
 	terms                      map[core.SessionKey]*termPane
 	termLayout                 adapter.Layout
 	termOpen                   *ui.Signal[bool]
+	refreshing                 *ui.Signal[bool]
 	sidebarSearch              sidebarSearchState
 	sidebarSearchFieldEl       *ui.TextInputElement
 	focusSidebarSearchPending  bool
@@ -2227,6 +2229,9 @@ func (a *App) initSignals() {
 	}
 	if a.termOpen == nil {
 		a.termOpen = ui.NewSignal(false)
+	}
+	if a.refreshing == nil {
+		a.refreshing = ui.NewSignal(false)
 	}
 	if a.composerFocus == nil {
 		a.composerFocus = ui.NewSignal(false)

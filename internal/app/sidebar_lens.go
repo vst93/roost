@@ -101,6 +101,13 @@ func (a *App) sessionInventory() {
 	list.KeepOffset(true)
 	a.sidebarList = list
 	list.Key("session-sidebar").Style(s.Grow(1)).Label(S("tab.sessions")).ScrollbarInsets(s.Pad(0, Space4, 0, 0))
+	if a.phone() {
+		// Pulling the list past its top refreshes the sources: a phone has no
+		// hover menu and no keyboard, so this is its refresh gesture.
+		list.PullToRefresh(a.refreshing, func() {
+			a.refreshAllSources()
+		})
+	}
 	// The page is rebuilt when the selected session changes; restore the row
 	// that was at the top so choosing an item in a long history list does not
 	// throw the list back to its first row.

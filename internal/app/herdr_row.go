@@ -45,7 +45,7 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
 			// A rail on the row's left edge: consecutive panes of one screen
 			// draw one unbroken line, which is the mark that they share a
 			// screen without making them one row.
-			ui.Box().Style(style.Width(2), style.Height(RowHeight), style.NoShrink(true), style.Radius(1), style.Background(a.pal.Accent.Alpha(.45))).
+			ui.Box().Style(style.Width(2), style.Height(a.sidebarRowHeight()), style.NoShrink(true), style.Radius(1), style.Background(a.pal.Accent.Alpha(.45))).
 				Label(S("sidebar.sameScreen")).Tooltip(fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize))
 		}
 		ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {

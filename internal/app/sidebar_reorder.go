@@ -36,6 +36,44 @@ type reorderState struct {
 // (see herdr_order.go), so a runtime that cannot reorder still gets a movable
 // list: the drop is recorded locally rather than asked of herdr.
 func (a *App) reorderable() bool {
+	if a.phone() {
+		// A finger drag on a row fights the list's vertical scroll and the
+		// edge swipe back; a phone reorders from the row's long-press menu
+		// instead (Move up / Move down).
+		return false
+	}
+	return a.inventory.Peek() == inventoryHerdr && a.sidebarNav.sort == orderDefault
+}
+
+// moveRowBy moves one herdr row one slot up or down in the local order: the
+// phone's reorder gesture, where a drag would fight the scroll.
+func (a *App) moveRowBy(s core.Session, delta int) {
+	rows := a.herdrOrderedRows()
+	index := -1
+	for i, row := range rows {
+		if row.Session.Key() == s.Key() {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return
+	}
+	to := index + delta
+	if to < 0 || to >= len(rows) {
+		return
+	}
+	keys := make([]core.SessionKey, 0, len(rows))
+	for _, row := range rows {
+		keys = append(keys, row.Session.Key())
+	}
+	keys[index], keys[to] = keys[to], keys[index]
+	a.saveHerdrOrder(keys)
+}
+
+// reorderSiblingsPhone reports whether the phone's move commands can act on a
+// session: herdr's default order, which is the only list whose order is local.
+func (a *App) canMoveRow(s core.Session) bool {
 	return a.inventory.Peek() == inventoryHerdr && a.sidebarNav.sort == orderDefault
 }
 
@@ -118,7 +156,7 @@ func (a *App) reorderPointer(s core.Session, ev ui.PointerEvent) {
 		a.reorder.pressRowY = rowY
 		slots := make([]float32, len(rows))
 		for i, row := range rows {
-			y := rowY + float32(i-index)*RowHeight
+			y := rowY + float32(i-index)*a.sidebarRowHeight()
 			if el, ok := a.sidebarRows[row.Session.Key()]; ok {
 				if b := el.Bounds(); b.H > 0 {
 					y = b.Y
@@ -159,14 +197,14 @@ func (a *App) reorderPointer(s core.Session, ev ui.PointerEvent) {
 		a.reorder.dragY = y
 		a.reorderDragBump()
 		// The slot nearest the lifted row's centre becomes the target.
-		center := a.reorder.pressRowY + y + RowHeight/2
+		center := a.reorder.pressRowY + y + a.sidebarRowHeight()/2
 		to := a.reorder.from
 		best := float32(math.MaxFloat32)
 		for i, slotY := range a.reorder.slots {
 			if i >= len(rows) {
 				break
 			}
-			if d := abs32(slotY + RowHeight/2 - center); d < best {
+			if d := abs32(slotY + a.sidebarRowHeight()/2 - center); d < best {
 				best, to = d, i
 			}
 		}
@@ -189,7 +227,7 @@ func (a *App) reorderPointer(s core.Session, ev ui.PointerEvent) {
 				if i+1 < len(a.reorder.slots) && i < len(a.reorder.shifts) {
 					a.reorder.shifts[i] = a.reorder.slots[i+1] - a.reorder.slots[i]
 				} else if i < len(a.reorder.shifts) {
-					a.reorder.shifts[i] = RowHeight
+					a.reorder.shifts[i] = a.sidebarRowHeight()
 				}
 			}
 		} else if to > from {
@@ -197,7 +235,7 @@ func (a *App) reorderPointer(s core.Session, ev ui.PointerEvent) {
 				if i-1 >= 0 && i < len(a.reorder.slots) {
 					a.reorder.shifts[i] = a.reorder.slots[i-1] - a.reorder.slots[i]
 				} else {
-					a.reorder.shifts[i] = -RowHeight
+					a.reorder.shifts[i] = -a.sidebarRowHeight()
 				}
 			}
 		}

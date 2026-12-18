@@ -72,7 +72,15 @@ func (a *App) routePickerCard(panel ui.Element, k composerContextKey, open *ui.S
 	panelW, _ := windowSize(c)
 	cardW := min(float32(440), panelW-2*Space16)
 	panel.Label(S("composer.routeTitle"))
-	panel.Style(style.Width(cardW), style.Radius(RadiusPanel), style.Padding(Space16), style.Gap(Space12), style.Margin(0, 0, Space8, 0))
+	if a.phone() {
+		// A phone shows the card at the window's width: the popover anchored to
+		// the footer control was a narrow card squeezed over the editor it
+		// belongs to.
+		cardW = panelW - 2*Space8
+		panel.Style(style.Width(cardW), style.Radius(RadiusPanel), style.Padding(Space16), style.Gap(Space12), style.Margin(0, 0, Space8, 0))
+	} else {
+		panel.Style(style.Width(cardW), style.Radius(RadiusPanel), style.Padding(Space16), style.Gap(Space12), style.Margin(0, 0, Space8, 0))
+	}
 	a.popoverSurface(panel)
 
 	hasModels := k.hasSession && a.modelManager(k.key)
@@ -248,7 +256,11 @@ func (a *App) contextInfoRow(value, sub string, fraction float64, known bool) {
 }
 
 func (a *App) infoRow(label, value, sub string, onClick func()) {
-	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(34), style.Padding(Space4, Space4), style.Gap(Space12), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition()))
+	minH := float32(34)
+	if a.phone() {
+		minH = TouchTarget
+	}
+	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(minH), style.Padding(Space4, Space4), style.Gap(Space12), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition()))
 	if onClick != nil {
 		row = row.Focusable().Role(ui.RoleButton).Label(label + ": " + value)
 		row.FocusRing(true)
@@ -269,8 +281,12 @@ func (a *App) infoRow(label, value, sub string, onClick func()) {
 }
 
 func (a *App) routePickerPageHead(title string, back func()) {
+	btnSize := float32(26)
+	if a.phone() {
+		btnSize = TouchTarget
+	}
 	ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-		btn := ui.ButtonBase().Style(style.Width(26), style.Height(26), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(S("composer.routeBack")).Tooltip(S("composer.routeBack"))
+		btn := ui.ButtonBase().Style(style.Width(btnSize), style.Height(btnSize), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(S("composer.routeBack")).Tooltip(S("composer.routeBack"))
 		btn.FocusRing(true)
 		btn.Children(func() {
 			ui.Icon(icon("chevron-left")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
@@ -278,7 +294,7 @@ func (a *App) routePickerPageHead(title string, back func()) {
 		btn.OnClick(back)
 		ui.Text(title).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
 		ui.Spacer()
-		a.button(S("settings.done")).Style(style.FontSize(FontLabel), style.MinHeight(26)).OnClick(back)
+		a.button(S("settings.done")).Style(style.FontSize(FontLabel), style.MinHeight(btnSize)).OnClick(back)
 	})
 }
 
@@ -295,17 +311,21 @@ func (a *App) modelSearchField(query *ui.Signal[string], autoFocus bool) {
 	if query == nil {
 		return
 	}
-	row := ui.Row().Style(style.Width(style.Fill), style.Height(34), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()))
+	fieldH, clearSize := float32(34), float32(20)
+	if a.phone() {
+		fieldH, clearSize = TouchTarget, TouchTarget
+	}
+	row := ui.Row().Style(style.Width(style.Fill), style.Height(fieldH), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()))
 	row.Children(func() {
 		ui.Icon(icon("search")).Style(style.Width(13), style.Height(13), style.TextColor(a.pal.Text3), style.NoShrink(true))
 		in := a.textInput(query)
 		in.Placeholder(S("composer.modelSearchHint")).Label(S("composer.modelSearch"))
-		in.Element = in.Element.Style(style.Height(30), style.FontSize(FontBodySm), style.Padding(0), style.Grow(1), style.MinWidth(0), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
+		in.Element = in.Element.Style(style.Height(fieldH-Space8), style.FontSize(FontBodySm), style.Padding(0), style.Grow(1), style.MinWidth(0), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
 		if autoFocus {
 			in.AutoFocus()
 		}
 		ui.Show(func() bool { return query.Get() != "" }, func() {
-			clear := ui.ButtonBase().Style(style.Width(20), style.Height(20), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(S("composer.modelSearchClear")).Tooltip(S("composer.modelSearchClear"))
+			clear := ui.ButtonBase().Style(style.Width(clearSize), style.Height(clearSize), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(S("composer.modelSearchClear")).Tooltip(S("composer.modelSearchClear"))
 			clear.Children(func() {
 				ui.Icon(icon("close")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3))
 			})
@@ -537,7 +557,11 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 func (a *App) providerSelect(providerFilter *ui.Signal[string], providers []string, effective string) {
 	options := append([]string{allProvidersScope}, providers...)
 	sel := ui.SelectBase(providerFilter)
-	sel.Trigger.Label(S("composer.provider")).Style(style.Grow(1), style.Height(32), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill())).Children(func() {
+	triggerH := float32(32)
+	if a.phone() {
+		triggerH = TouchTarget
+	}
+	sel.Trigger.Label(S("composer.provider")).Style(style.Grow(1), style.Height(triggerH), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill())).Children(func() {
 		ui.Text(func() string {
 			cur := providerFilter.Get()
 			if cur == "" {
@@ -562,7 +586,7 @@ func (a *App) providerSelect(providerFilter *ui.Signal[string], providers []stri
 					if value == allProvidersScope {
 						label = S("composer.allProviders")
 					}
-					item := sel.Item(value).Label(label).Style(style.Width(style.Fill), style.MinHeight(32), style.Padding(Space4, Space8), style.Radius(RadiusControl))
+					item := sel.Item(value).Label(label).Style(style.Width(style.Fill), style.MinHeight(a.tapSize(32)), style.Padding(Space4, Space8), style.Radius(RadiusControl))
 					item = a.popoverItem(item, false, value == effective)
 					item.Children(func() {
 						ui.Text(label).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
@@ -575,7 +599,7 @@ func (a *App) providerSelect(providerFilter *ui.Signal[string], providers []stri
 
 func (a *App) modelPickerRow(k core.SessionKey, entry modelPickerEntry, open *ui.Signal[bool]) {
 	opt := entry.Option
-	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(40), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(entry.Label).Tooltip(opt.Description)
+	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(max(40, a.tapMin())), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(entry.Label).Tooltip(opt.Description)
 	if opt.Current {
 		row.Style(style.Background(a.pal.Selected))
 	}
@@ -665,7 +689,7 @@ func (a *App) effortPickerView(k core.SessionKey, open *ui.Signal[bool], options
 
 func (a *App) effortPickerRow(k core.SessionKey, opt core.EffortOption, open *ui.Signal[bool]) {
 	label := effortOptionLabel(opt)
-	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(44), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
+	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(max(44, a.tapMin())), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
 	if opt.Current {
 		row.Style(style.Background(a.pal.Selected))
 	}
