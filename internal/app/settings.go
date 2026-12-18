@@ -1175,9 +1175,15 @@ func (a *App) saveSource() {
 		if back := rollback(); back != nil {
 			a.form.err = back
 		}
+		a.forgetSecrets(src.ID)
 		a.refresh()
 		return
 	}
+	a.rememberSecret(src.ID, "token", a.form.token.Get())
+	a.rememberSecret(src.ID, "user", a.form.user.Get())
+	a.rememberSecret(src.ID, "pass", a.form.pass.Get())
+	a.rememberSecret(src.ID, "sshpass", a.form.sshPassword.Get())
+	a.rememberSecret(src.ID, "sshkeypass", a.form.sshKeyPass.Get())
 	a.settingsSection = sourceSection(s, src)
 	a.resetSettingsForm()
 	a.replaceConnections()
@@ -1222,6 +1228,7 @@ func (a *App) removeSource(id core.SourceID) {
 			break
 		}
 	}
+	a.forgetSecrets(id)
 	a.resetSettingsForm()
 	a.replaceConnections()
 	a.refresh()

@@ -30,11 +30,13 @@ import (
 )
 
 type App struct {
-	win       *mygo.Window
-	viewCtx   atomic.Pointer[ui.Context]
-	ctx       context.Context
-	pendingMu sync.Mutex
-	pending   []func
+	win         *mygo.Window
+	viewCtx     atomic.Pointer[ui.Context]
+	ctx         context.Context
+	pendingMu   sync.Mutex
+	pending     []func()
+	secretMu    sync.Mutex
+	secretCache map[string]string
 	// App is the window's whole state. It lives for the run; the view is a function
 	// of it, rebuilt on every frame.
 	// pending holds the callbacks update queued while there was no window to
@@ -334,7 +336,6 @@ type App struct {
 	// initSignals makes every view state signal the app has not made yet. The
 	// window's view runs once, so what it shows lives in signals; handlers write
 	// them, and only the properties that read them update.
-	()
 	drainingPending bool
 	stop            context.CancelFunc
 	theme           *ui.Theme
@@ -617,6 +618,7 @@ func (a *App) syncRelay() {
 		tok = relay.GenerateToken()
 		a.relayToken = tok
 		_ = mygo.Secrets.Set("roost-relay/token", []byte(tok))
+		a.rememberSecret("roost-relay", "token", tok)
 	}
 	srv := relay.NewServer(relay.Config{ListenAddr: listen, Token: tok, Targets: a.relayTargets(s)})
 	if err := srv.Start(a.ctx); err != nil {
@@ -774,23 +776,77 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 	}
 	return nil, &adapter.Unsupported{What: string(src.Kind)}
 }
+
+// secret returns a stored credential, reading the system keychain at most
+// once per key for the lifetime of this window. macOS asks the person to
+// authorise each keychain item a rebuilt app touches; caching keeps one visit
+// from prompting for the same item again and lets startup read only the
+// credentials the connection actually needs.
 func (a *App) secret(id core.SourceID, field string) string {
-	b, err := mygo.Secrets.Get(string(id) + "/" + field)
-	if err != nil {
-		return ""
+	key := string(id) + "/" + field
+	a.secretMu.Lock()
+	if value, ok := a.secretCache[key]; ok {
+		a.secretMu.Unlock()
+		return value
 	}
-	return string(b)
+	a.secretMu.Unlock()
+	value := ""
+	if b, err := mygo.Secrets.Get(key); err == nil {
+		value = string(b)
+	}
+	a.secretMu.Lock()
+	if a.secretCache == nil {
+		a.secretCache = map[string]string{}
+	}
+	a.secretCache[key] = value
+	a.secretMu.Unlock()
+	return value
+}
+
+// rememberSecret records a credential this window just wrote, so the rest of
+// the session sees it without going back to the keychain.
+func (a *App) rememberSecret(id core.SourceID, field, value string) {
+	if value == "" {
+		return
+	}
+	a.secretMu.Lock()
+	if a.secretCache == nil {
+		a.secretCache = map[string]string{}
+	}
+	a.secretCache[string(id)+"/"+field] = value
+	a.secretMu.Unlock()
+}
+
+// forgetSecrets drops cached credentials for one source after they were
+// removed or rewritten elsewhere.
+func (a *App) forgetSecrets(id core.SourceID) {
+	prefix := string(id) + "/"
+	a.secretMu.Lock()
+	for key := range a.secretCache {
+		if strings.HasPrefix(key, prefix) {
+			delete(a.secretCache, key)
+		}
+	}
+	a.secretMu.Unlock()
 }
 
 // sshConfig is the SSH tunnel described by src, with the credential that lives
 // in the system keychain. The auth method is part of the saved source, the
 // secrets are not.
 func (a *App) sshConfig(src core.Source, remoteAddr, remoteKind string) relay.SSHConfig {
-	return relay.SSHConfig{
+	cfg := relay.SSHConfig{
 		Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: remoteAddr, RemoteKind: remoteKind,
 		Auth: src.SSHAuth, KeyPath: src.SSHKeyPath,
-		Password: a.secret(src.ID, "sshpass"), KeyPassphrase: a.secret(src.ID, "sshkeypass"),
 	}
+	// Read only the credential the chosen method uses. Agent auth touches no
+	// keychain item at all, and key auth never reads the password field.
+	switch src.SSHAuth {
+	case "password":
+		cfg.Password = a.secret(src.ID, "sshpass")
+	case "key":
+		cfg.KeyPassphrase = a.secret(src.ID, "sshkeypass")
+	}
+	return cfg
 }
 func (a *App) Close() {
 	a.stopDiscovery()

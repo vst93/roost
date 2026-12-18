@@ -96,6 +96,7 @@ func (a *App) clearSourceCredentials() {
 		a.refresh()
 		return
 	}
+	a.forgetSecrets(id)
 	a.cancelFormTest()
 	a.form.token.Set("")
 	a.form.user.Set("")
