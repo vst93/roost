@@ -93,7 +93,7 @@ jobs:
         run: |
           PRE="$INPUT_PRERELEASE"
           VERSION="$INPUT_VERSION"
-          if echo "$VERSION" | grep -qiE '-(alpha|beta|preview|rc)'; then
+          if echo "$VERSION" | grep -qiE -e '-(alpha|beta|preview|rc)'; then
             PRE="true"
           elif [ -z "$PRE" ]; then
             PRE="false"
