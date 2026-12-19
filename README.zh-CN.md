@@ -105,7 +105,7 @@ roost 只观察并连接你已经运行的 agent。关掉 roost，原有服务�
 
 ## 支持平台
 
-macOS（通用版，13+）、Windows（x86_64 / ARM64）、Linux（x86_64 / ARM64，
+macOS（Apple Silicon / Intel 分开打包，13+）、Windows（x86_64 / ARM64）、Linux（x86_64 / ARM64，
 deb/rpm 或便携归档）、Android（远程客户端）。桌面端支持签名自动更新。
 
 ## 从源码构建

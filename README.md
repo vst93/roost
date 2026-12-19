@@ -123,7 +123,7 @@ history has no reply box, and a source without approvals has no approve button.
 
 ## Platforms
 
-macOS (universal, 13+), Windows (x86_64 and ARM64), Linux (x86_64 and ARM64;
+macOS (Apple Silicon and Intel, 13+), Windows (x86_64 and ARM64), Linux (x86_64 and ARM64;
 deb/rpm or the portable archive), and Android (remote client). Desktop builds
 have signed auto-updates.
 

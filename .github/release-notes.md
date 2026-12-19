@@ -12,14 +12,15 @@ roost 是 MyGo 原生应用：桌面端与手机端都是同一个 Go 程序自�
 
 | 你的系统 / 设备 | 推荐下载 | 其他文件与说明 |
 |---|---|---|
-| **macOS**（Intel + Apple Silicon 通用） | `roost-{{VERSION}}.dmg` | 拖入“应用程序”安装。`roost-{{VERSION}}-macos-universal.zip` 是同一个 `.app` 的压缩包（适合脚本/手动分发）。原生窗口 + 原生终端，不需要 WebView。 |
+| **macOS（Apple Silicon）** | `roost-{{VERSION}}-arm64.dmg` | 拖入“应用程序”安装。`roost-{{VERSION}}-macos-arm64.zip` 是同一个 `.app` 的压缩包（适合脚本/手动分发）。原生窗口 + 原生终端，不需要 WebView。 |
+| **macOS（Intel）** | `roost-{{VERSION}}-amd64.dmg` | 同上，Intel 机型使用；压缩包为 `roost-{{VERSION}}-macos-amd64.zip`。 |
 | **Windows x64** | `roost-setup-{{VERSION}}-amd64.exe` | 安装程序（NSIS，按用户安装）。`roost-{{VERSION}}-windows-amd64.tar.gz` 是自动更新/便携解包使用的归档。 |
 | **Windows ARM64** | `roost-setup-{{VERSION}}-arm64.exe` | 面向 ARM64 Windows 的原生版本；更新归档为 `roost-{{VERSION}}-windows-arm64.tar.gz`。 |
 | **Linux x64** | `roost_*_amd64.deb`（Debian/Ubuntu）或 `roost-{{VERSION}}-1.x86_64.rpm` | 也提供通用归档 `roost-{{VERSION}}-linux-amd64.tar.gz`（内含可执行文件、`.desktop`、图标与原生库；需要 GTK 4.14+）。 |
 | **Linux ARM64** | `roost_*_arm64.deb` 或 `roost-{{VERSION}}-1.aarch64.rpm` | 也提供 `roost-{{VERSION}}-linux-arm64.tar.gz`。 |
-| **Android**（8.0 / API 26 及以上，arm64 / armv7 / x86_64 通用） | `roost-{{VERSION}}.apk`（侧载安装） | `roost-{{VERSION}}.aab` 是 Android App Bundle，给 Google Play 上传使用（需配置正式签名密钥）。Android 版是**远程客户端**：没有本机 Unix socket、本地历史文件和桌面辅助终端，手机上的 `127.0.0.1` 指的是手机自己；请连接手机上可达的 Hermes / Relay 服务。Android 版目前按维护态发布，以竖屏布局为主，横屏/冷启动/输入法全场景真机验收不完整。 |
+| **Android**（8.0 / API 26 及以上） | 按机型选 `roost-{{VERSION}}-arm64-v8a.apk`（绝大多数现代手机）、`roost-{{VERSION}}-armeabi-v7a.apk`（较老的 32 位设备）或 `roost-{{VERSION}}-x86_64.apk`（模拟器） | `roost-{{VERSION}}.aab` 是包含全部架构的 Android App Bundle，给 Google Play 上传使用（商店按设备只下发对应架构）。Android 版是**远程客户端**：没有本机 Unix socket、本地历史文件和桌面辅助终端，手机上的 `127.0.0.1` 指的是手机自己；请连接手机上可达的 Hermes / Relay 服务。Android 版目前按维护态发布，以竖屏布局为主，横屏/冷启动/输入法全场景真机验收不完整。 |
 
-桌面版的**应用内自动更新**使用 `update-darwin-universal.json`、`update-windows-amd64.json`、
+桌面版的**应用内自动更新**使用 `update-darwin-arm64.json`、`update-darwin-amd64.json`、`update-windows-amd64.json`、
 `update-windows-arm64.json`、`update-linux-amd64.json`、`update-linux-arm64.json`，以及各自平台对应的
 `roost-{{VERSION}}-<target>.tar.gz` 归档。这些文件由自动更新程序读取，普通用户不需要手动下载；
 不要删除它们。Android 不使用自动更新清单，升级请安装新的 APK 或通过应用商店。

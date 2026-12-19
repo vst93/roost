@@ -246,19 +246,22 @@ jobs:
               json.dump(cfg, f, indent=2)
               f.write("\n")
           PY
-      - name: Build macOS universal app
+      - name: Build macOS apps (amd64 + arm64)
         env:
           GH_TOKEN: ${{ github.token }}
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           version="${{ needs.prepare.outputs.version }}"
-          go tool mygo build -version "$version" -platform "darwin/universal"
+          go tool mygo build -version "$version" -platform "darwin/amd64,darwin/arm64"
           mkdir -p job-assets
-          cp dist/darwin-universal/*.dmg job-assets/
-          cp "dist/darwin-universal/roost-${version}-darwin-universal.tar.gz" job-assets/
-          cp dist/darwin-universal/update-darwin-universal.json job-assets/
-          ditto -c -k --keepParent dist/darwin-universal/roost.app "job-assets/roost-${version}-macos-universal.zip"
+          for arch in amd64 arm64; do
+            src="dist/darwin-${arch}"
+            cp "$src"/*.dmg job-assets/
+            cp "$src/roost-${version}-darwin-${arch}.tar.gz" job-assets/
+            cp "$src/update-darwin-${arch}.json" job-assets/
+            ditto -c -k --keepParent "$src/roost.app" "job-assets/roost-${version}-macos-${arch}.zip"
+          done
           ls -lh job-assets
       - uses: actions/upload-artifact@v4
         with:
@@ -430,10 +433,23 @@ jobs:
           MYGO_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          go tool mygo build -version "$VERSION" -platform android
           mkdir -p job-assets
-          cp dist/android/*.apk job-assets/
+          # 全架构 AAB 留给应用商店按设备分发
+          go tool mygo build -version "$VERSION" -platform android
           cp dist/android/*.aab job-assets/
+          # 侧载 APK 按 ABI 分开打，避免把一个三架构的大包推给所有机型
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            ABI="$abi" python3 - <<'PY'
+          import json, os
+          cfg = json.load(open("mygo.json"))
+          cfg.setdefault("android", {})["abis"] = [os.environ["ABI"]]
+          with open("mygo.json", "w") as f:
+              json.dump(cfg, f, indent=2)
+              f.write("\n")
+          PY
+            go tool mygo build -version "$VERSION" -platform android
+            cp "dist/android/roost-${VERSION}.apk" "job-assets/roost-${VERSION}-${abi}.apk"
+          done
           ls -lh job-assets
       - uses: actions/upload-artifact@v4
         with:
@@ -512,10 +528,12 @@ jobs:
               exit 1
             fi
           }
-          require "roost-${VERSION}*.dmg"
-          require "roost-${VERSION}-macos-universal.zip"
-          require "roost-${VERSION}-darwin-universal.tar.gz"
-          require "update-darwin-universal.json"
+          for a in amd64 arm64; do
+            require "roost-${VERSION}-${a}.dmg"
+            require "roost-${VERSION}-macos-${a}.zip"
+            require "roost-${VERSION}-darwin-${a}.tar.gz"
+            require "update-darwin-${a}.json"
+          done
           require "roost-setup-${VERSION}-amd64.exe"
           require "roost-setup-${VERSION}-arm64.exe"
           require "roost-${VERSION}-windows-amd64.tar.gz"
@@ -532,8 +550,10 @@ jobs:
           require "update-linux-amd64.json"
           require "update-linux-arm64.json"
           require "install.sh"
-          require "roost-${VERSION}.apk"
           require "roost-${VERSION}.aab"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            require "roost-${VERSION}-${abi}.apk"
+          done
           for t in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 android-arm64; do
             require "roostd-${VERSION}-${t}.tar.gz"
           done

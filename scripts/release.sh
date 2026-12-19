@@ -56,7 +56,7 @@ fi
 echo "== building $tag for three desktops"
 MYGO_UPDATER_PRIVATE_KEY="$key" go tool mygo build \
   -version "$version" \
-  -platform darwin/universal,windows/amd64,linux/amd64
+  -platform darwin/amd64,darwin/arm64,windows/amd64,linux/amd64
 
 echo "== packaging headless roostd for servers"
 ./scripts/package-server.sh --version "$version" --out dist/roostd
@@ -71,7 +71,8 @@ mapfile -t assets < <(
      dist/linux-amd64/update-*.json \
      dist/windows-amd64/roost.exe \
      dist/windows-amd64/update-*.json \
-     dist/darwin-universal/update-*.json \
+     dist/darwin-amd64/update-*.json \
+     dist/darwin-arm64/update-*.json \
      dist/SHA256SUMS \
      dist/roostd/roostd-*.tar.gz \
      dist/roostd/roostd-*.zip \
@@ -86,10 +87,12 @@ if [ "$DRY" = "1" ]; then
   exit 0
 fi
 
-# The macOS app is a directory; it travels as one archive.
-ditto -c -k --keepParent dist/darwin-universal/roost.app dist/roost-macos-universal.zip 2>/dev/null \
-  || (cd dist/darwin-universal && zip -qry ../roost-macos-universal.zip roost.app)
-assets+=("dist/roost-macos-universal.zip")
+# The macOS app is a directory; it travels as one archive per architecture.
+for arch in amd64 arm64; do
+  ditto -c -k --keepParent "dist/darwin-$arch/roost.app" "dist/roost-macos-$arch.zip" 2>/dev/null \
+    || (cd "dist/darwin-$arch" && zip -qry "../roost-macos-$arch.zip" roost.app)
+  assets+=("dist/roost-macos-$arch.zip")
+done
 
 # The tag must name the code being released. `gh release create` makes a tag
 # from the *remote* default branch's head, so a release built before the commit
