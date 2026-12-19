@@ -32,6 +32,9 @@ type Conn struct {
 	Err error
 	// ConnState is where the connection is in its life.
 	State State
+	// wake ends a backoff wait early when the app comes back to the foreground
+	// or regains a network.
+	wake chan struct{}
 }
 
 // State is a connection's health, which the header and the sidebar show.
@@ -122,7 +125,7 @@ func (c *Client) Add(ctx context.Context, src core.Source, build Factory) *Conn 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	c.cancels[src.ID] = cancel
-	conn := &Conn{Source: src, State: StateConnecting, ctx: ctx}
+	conn := &Conn{Source: src, State: StateConnecting, ctx: ctx, wake: make(chan struct{}, 1)}
 	c.conns[src.ID] = conn
 	c.mu.Unlock()
 
@@ -205,10 +208,17 @@ func (c *Client) run(ctx context.Context, conn *Conn) {
 		// context that owns it. The delay is jittered so that sources which fail
 		// together — the usual case, since they share one network — do not come
 		// back in lockstep and pile onto the same runtime.
-		if !waitOut(ctx, jitter(backoff)) {
+		cont, woken := waitOutWake(ctx, jitter(backoff), conn.wake)
+		if !cont {
 			return
 		}
-		backoff = nextBackoff(backoff)
+		if woken {
+			// A wake means the world changed (foreground, new network): start
+			// the schedule over instead of serving the rest of a long backoff.
+			backoff = backoffFirst
+		} else {
+			backoff = nextBackoff(backoff)
+		}
 	}
 }
 
@@ -246,6 +256,41 @@ func waitOut(ctx context.Context, d time.Duration) bool {
 		return false
 	case <-t.C:
 		return true
+	}
+}
+
+// waitOutWake is waitOut that also ends when wake receives. It reports whether
+// to keep going and whether a wake ended the wait.
+func waitOutWake(ctx context.Context, d time.Duration, wake <-chan struct{}) (cont, woken bool) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false, false
+	case <-wake:
+		return true, true
+	case <-t.C:
+		return true, false
+	}
+}
+
+// Wake ends the backoff wait of every connection that is waiting to retry, so
+// a phone that just came back to the foreground or changed networks retries
+// now rather than after the schedule's delay.
+func (c *Client) Wake() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	for _, conn := range c.conns {
+		if conn.wake == nil {
+			continue
+		}
+		select {
+		case conn.wake <- struct{}{}:
+		default:
+		}
 	}
 }
 

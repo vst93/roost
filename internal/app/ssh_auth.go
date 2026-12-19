@@ -18,6 +18,9 @@ import (
 type sshSecrets struct {
 	password      string
 	keyPassphrase string
+	// keyData is imported key material from the form (phones); a saved
+	// imported key is read from the vault by the caller.
+	keyData []byte
 }
 
 // sshConfigWith builds the tunnel description for src. remoteAddr is the
@@ -27,7 +30,7 @@ func sshConfigWith(src core.Source, remoteAddr, remoteKind string, secrets sshSe
 	return relay.SSHConfig{
 		Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: remoteAddr, RemoteKind: remoteKind,
 		Auth: src.SSHAuth, KeyPath: src.SSHKeyPath,
-		Password: secrets.password, KeyPassphrase: secrets.keyPassphrase,
+		Password: secrets.password, KeyPassphrase: secrets.keyPassphrase, KeyData: secrets.keyData,
 	}
 }
 

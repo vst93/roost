@@ -75,6 +75,8 @@ var writeAPIs = []string{
 var wantWriters = []string{
 	"cmd/roost/configdir_native.go",
 	"internal/app/attachments.go",
+	"internal/app/ssh_key_picker.go",
+	"internal/app/ssh_key_vault.go",
 	"internal/relay/relay.go",
 	"internal/relay/ssh.go",
 	"internal/store/platform_native.go",

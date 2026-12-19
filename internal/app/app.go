@@ -30,13 +30,16 @@ import (
 )
 
 type App struct {
-	win          *mygo.Window
-	viewCtx      atomic.Pointer[ui.Context]
-	ctx          context.Context
-	pendingMu    sync.Mutex
-	pending      []func()
-	secretMu     sync.Mutex
-	secretCache  map[string]string
+	win         *mygo.Window
+	viewCtx     atomic.Pointer[ui.Context]
+	ctx         context.Context
+	pendingMu   sync.Mutex
+	pending     []func()
+	secretMu    sync.Mutex
+	secretCache map[string]string
+	// vaultSecrets lets tests stand in for the system credential store that
+	// wraps imported SSH keys; nil means mygo.Secrets.
+	vaultSecrets sourceKeychain
 	lastPasteSig string
 	lastPasteAt  time.Time
 	// App is the window's whole state. It lives for the run; the view is a function
@@ -548,6 +551,7 @@ type settingsForm struct {
 	sshRemoteAddr *ui.Signal[string]
 	sshAuth       *ui.Signal[int]
 	sshKeyPath    *ui.Signal[string]
+	sshKeyLabel   *ui.Signal[string]
 	sshKeyPass    *ui.Signal[string]
 	sshPassword   *ui.Signal[string]
 	relayTarget   *ui.Signal[string]
@@ -560,6 +564,10 @@ type settingsForm struct {
 	testMsg       string
 	testErr       bool
 	err           error
+	// sshKeyData is a private key chosen through the picker on a phone, held
+	// in memory until Save imports it into the encrypted vault. It never goes
+	// into settings.json.
+	sshKeyData []byte
 }
 
 type formValues struct {
@@ -569,6 +577,8 @@ type formValues struct {
 	sshRemoteAddr, relayTarget string
 	sshAuth                    int
 	sshKeyPath                 string
+	sshKeyLabel                string
+	sshKeySize                 int
 	sshKeyPass, sshPassword    string
 	token, user, pass          string
 }
@@ -607,6 +617,11 @@ func (a *App) syncRelay() {
 		a.relaySrv = nil
 	}
 	a.relayErr = nil
+	if a.phone() {
+		// The built-in relay shares local sources; a phone has none, and
+		// binding a loopback port there only wastes a listener.
+		return
+	}
 	s := a.settings.Get()
 	if !s.RelayEnabled {
 		return
@@ -851,6 +866,14 @@ func (a *App) sshConfig(src core.Source, remoteAddr, remoteKind string) relay.SS
 		cfg.Password = a.secret(src.ID, "sshpass")
 	case "key":
 		cfg.KeyPassphrase = a.secret(src.ID, "sshkeypass")
+		if src.SSHKeyStored {
+			if data, err := a.keyVault().load(src.ID); err == nil {
+				cfg.KeyData = data
+				cfg.KeyPath = ""
+			} else {
+				cfg.KeyPath = ""
+			}
+		}
 	}
 	return cfg
 }
@@ -1480,6 +1503,30 @@ func (a *App) clearPreview() {
 	a.previewDone.Set(false)
 	a.previewVersion++
 }
+
+// ResumeConnections is what a phone or laptop does when it returns to the
+// foreground or regains a network: connections waiting on backoff retry at
+// once, and established ones re-read their lists instead of trusting sockets
+// the system may have torn down while the app was away.
+func (a *App) ResumeConnections() {
+	if a == nil || a.client == nil {
+		return
+	}
+	a.client.Wake()
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	for _, conn := range a.client.Conns() {
+		if conn.State != client.StateConnected {
+			continue
+		}
+		go func(id core.SourceID) {
+			_ = a.client.Refresh(ctx, id)
+		}(conn.Source.ID)
+	}
+}
+
 func (a *App) update(fn func()) {
 	if a.win != nil {
 		a.win.Update(func() {

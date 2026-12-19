@@ -35,6 +35,15 @@ func (a *App) stopDiscovery() {
 
 func (a *App) discoverLocal() {
 	a.stopDiscovery()
+	if a.phone() {
+		// A phone has no local Hermes or herdr runtime to find: the Android and
+		// iOS apps are remote clients. Scanning loopback only filled the
+		// services page with rows that could never connect.
+		a.discovery.results = nil
+		a.discovery.loading = false
+		a.refresh()
+		return
+	}
 	s := a.settings.Get()
 	home, _ := os.UserHomeDir()
 	// Detect tools even while History is hidden so the settings switches stay

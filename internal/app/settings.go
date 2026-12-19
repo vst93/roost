@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"github.com/egoist/mygo"
@@ -59,9 +60,11 @@ func (a *App) openSettings() {
 	a.settingsRoot = false
 	if a.phone() {
 		// A phone opens settings on its index of pages, not on the appearance
-		// page: the index is the phone's navigation.
+		// page: the index is the phone's navigation. Its connections are
+		// remote ones: there is no local runtime inside the app sandbox.
 		a.settingsRoot = true
 		a.settingsPage = settingsSourcePage
+		a.settingsSection = settingsRemote
 	}
 	a.cancelFormTest()
 	a.stopDiscovery()
@@ -97,6 +100,7 @@ func (a *App) formSnapshot() formValues {
 		sshHost: a.form.sshHost.Peek(), sshUser: a.form.sshUser.Peek(), sshPort: a.form.sshPort.Peek(),
 		sshRemoteAddr: a.form.sshRemoteAddr.Peek(), relayTarget: a.form.relayTarget.Peek(),
 		sshAuth: a.form.sshAuth.Peek(), sshKeyPath: a.form.sshKeyPath.Peek(),
+		sshKeyLabel: a.form.sshKeyLabel.Peek(), sshKeySize: len(a.form.sshKeyData),
 		sshKeyPass: a.form.sshKeyPass.Peek(), sshPassword: a.form.sshPassword.Peek(),
 		token: a.form.token.Peek(), user: a.form.user.Peek(), pass: a.form.pass.Peek(),
 	}
@@ -184,7 +188,13 @@ func (a *App) phoneSettingsRoot() {
 				a.settingsRoot = false
 				a.settingsSources = true
 				a.settingsPage = settingsSourcePage
-				a.discoverLocal()
+				if a.phone() {
+					// Phones connect to remote sources only; never land on the
+					// local-services scan of their own loopback.
+					a.settingsSection = settingsRemote
+				} else {
+					a.discoverLocal()
+				}
 				a.refresh()
 			})
 			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(a.pal.Stroke), style.Margin(Space4, Space4, Space4, Space4))
@@ -357,8 +367,16 @@ func (a *App) editSource(src core.Source) {
 	a.form.sshUser.Set(src.SSHUser)
 	a.form.sshPort.Set(sshPort)
 	a.form.sshRemoteAddr.Set(src.SSHRemoteAddr)
-	a.form.sshAuth.Set(sshAuthIndex(src.SSHAuth))
+	authIndex := sshAuthIndex(src.SSHAuth)
+	if a.phone() && tr == 1 && src.ID == "" && (src.SSHAuth == "" || src.SSHAuth == "agent") {
+		// A phone has no SSH agent and no ~/.ssh: a brand new SSH source
+		// starts on an imported private key rather than a method that can
+		// never sign in there.
+		authIndex = 1
+	}
+	a.form.sshAuth.Set(authIndex)
 	a.form.sshKeyPath.Set(src.SSHKeyPath)
+	a.form.sshKeyLabel.Set(src.SSHKeyName)
 	a.form.relayTarget.Set(src.RelayTarget)
 	if src.ID != "" {
 		a.form.token.Set(a.secret(src.ID, "token"))
@@ -371,7 +389,7 @@ func (a *App) editSource(src core.Source) {
 	a.refresh()
 }
 func newSettingsForm() settingsForm {
-	return settingsForm{name: ui.NewSignal(""), addr: ui.NewSignal(""), kind: ui.NewSignal(0), transport: ui.NewSignal(0), sshHost: ui.NewSignal(""), sshUser: ui.NewSignal(""), sshPort: ui.NewSignal(""), sshRemoteAddr: ui.NewSignal(""), sshAuth: ui.NewSignal(0), sshKeyPath: ui.NewSignal(""), sshKeyPass: ui.NewSignal(""), sshPassword: ui.NewSignal(""), relayTarget: ui.NewSignal(""), token: ui.NewSignal(""), user: ui.NewSignal(""), pass: ui.NewSignal("")}
+	return settingsForm{name: ui.NewSignal(""), addr: ui.NewSignal(""), kind: ui.NewSignal(0), transport: ui.NewSignal(0), sshHost: ui.NewSignal(""), sshUser: ui.NewSignal(""), sshPort: ui.NewSignal(""), sshRemoteAddr: ui.NewSignal(""), sshAuth: ui.NewSignal(0), sshKeyPath: ui.NewSignal(""), sshKeyLabel: ui.NewSignal(""), sshKeyPass: ui.NewSignal(""), sshPassword: ui.NewSignal(""), relayTarget: ui.NewSignal(""), token: ui.NewSignal(""), user: ui.NewSignal(""), pass: ui.NewSignal("")}
 }
 
 var sourceKindNames = []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP", "DSH"}
@@ -947,23 +965,47 @@ func (a *App) sshAuthFields(compact bool) {
 	})
 	ui.DynamicOn(func() int { return a.form.sshAuth.Get() }, func(method int) {
 		switch sshAuthMethod(method) {
+		case "agent":
+			if a.phone() {
+				ui.Text(S("remote.sshAgentPhoneHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+			}
 		case "key":
-			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
-				ui.Text(S("remote.sshKeyPath")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-				ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
-					in := a.textInput(a.form.sshKeyPath)
-					in.Placeholder("~/.ssh/id_ed25519")
-					in.Label(S("remote.sshKeyPath"))
-					in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
-					if compact {
-						in.Element = in.Element.Style(style.MinHeight(TouchTarget))
-					}
-					a.settingsButton(S("remote.sshKeyBrowse")).Style(style.NoShrink(true), style.MinHeight(TouchTarget)).OnClick(func() {
-						a.pickSSHKeyPath()
+			if a.phone() {
+				// Phones have no filesystem path to keep: the picked key is
+				// imported into the encrypted vault and settings hold only its
+				// name.
+				ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+					ui.Text(S("remote.sshKeyStored")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+					ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
+						a.settingsButton(S("remote.sshKeyImport")).Style(style.MinHeight(TouchTarget)).OnClick(func() {
+							a.pickSSHKeyPath()
+						})
+						ui.Dynamic(func() {
+							if name := a.form.sshKeyLabel.Get(); name != "" {
+								ui.Text(fmt.Sprintf(S("remote.sshKeyImported"), name)).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+							}
+						})
 					})
+					ui.Text(S("remote.sshKeyStoredHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 				})
-				ui.Text(S("remote.sshKeyPathHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-			})
+			} else {
+				ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+					ui.Text(S("remote.sshKeyPath")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+					ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
+						in := a.textInput(a.form.sshKeyPath)
+						in.Placeholder("~/.ssh/id_ed25519")
+						in.Label(S("remote.sshKeyPath"))
+						in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+						if compact {
+							in.Element = in.Element.Style(style.MinHeight(TouchTarget))
+						}
+						a.settingsButton(S("remote.sshKeyBrowse")).Style(style.NoShrink(true), style.MinHeight(TouchTarget)).OnClick(func() {
+							a.pickSSHKeyPath()
+						})
+					})
+					ui.Text(S("remote.sshKeyPathHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+				})
+			}
 			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 				ui.Text(S("remote.sshKeyPass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 				in := a.textInput(a.form.sshKeyPass).Password(true)
@@ -1122,6 +1164,21 @@ func (a *App) formSource() core.Source {
 	if a.form.editing != nil {
 		src.ID = a.form.editing.ID
 		src.Remote, src.ViaHub = a.form.editing.Remote, a.form.editing.ViaHub
+		src.SSHKeyStored, src.SSHKeyName = a.form.editing.SSHKeyStored, a.form.editing.SSHKeyName
+	}
+	if src.SSHAuth != "key" {
+		src.SSHKeyStored, src.SSHKeyName = false, ""
+	} else if a.phone() {
+		switch {
+		case len(a.form.sshKeyData) > 0:
+			src.SSHKeyStored = true
+			src.SSHKeyName = a.form.sshKeyLabel.Get()
+			src.SSHKeyPath = ""
+		case a.form.editing != nil && a.form.editing.SSHKeyStored:
+			src.SSHKeyStored = true
+			src.SSHKeyName = a.form.sshKeyLabel.Get()
+			src.SSHKeyPath = ""
+		}
 	}
 	return src
 }
@@ -1167,13 +1224,17 @@ func (a *App) testSource() {
 			}
 			a.form.testing = false
 			a.form.testCancel = nil
-			if a.formSnapshot() != startForm || a.formSSHSecrets() != sshSecrets {
+			if a.formSnapshot() != startForm || !sameSSHSecrets(a.formSSHSecrets(), sshSecrets) {
 				a.form.testMsg, a.form.testErr = S("source.testChanged"), true
 				return
 			}
 			a.form.testErr = err != nil
 			if err != nil {
-				a.form.testMsg = sourceErrorText(err)
+				msg := sourceErrorText(err)
+				if a.phone() && sourceLoopback(src) {
+					msg += "\n" + S("source.phoneLoopbackHint")
+				}
+				a.form.testMsg = msg
 				return
 			}
 			a.form.testMsg = fmt.Sprintf("%s · %s (%d)", S("source.testPassed"), view.CapSummary(caps), len(sessions))
@@ -1192,16 +1253,30 @@ func (a *App) validateRemoteForm(src core.Source) error {
 		return fmt.Errorf("%s", S("remote.sshPasswordMissing"))
 	}
 	if src.Transport == "ssh" && src.SSHAuth == "key" {
-		path, err := expandSSHKeyPath(src.SSHKeyPath)
-		if err != nil {
-			return fmt.Errorf("%s", S("remote.sshKeyNotFound"))
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return fmt.Errorf("%s", S("remote.sshKeyNotFound"))
-		}
-		if info.IsDir() {
-			return fmt.Errorf("%s", S("remote.sshKeyNotFile"))
+		switch {
+		case len(a.form.sshKeyData) > 0:
+			// A freshly picked key waits in the form for Save to import it.
+		case src.SSHKeyStored:
+			// A saved source already carries its key in the vault; a new one
+			// must have picked one first.
+			if src.ID == "" || len(a.form.sshKeyLabel.Get()) == 0 && src.SSHKeyName == "" {
+				return fmt.Errorf("%s", S("remote.sshKeyMissing"))
+			}
+			if _, err := a.keyVault().load(src.ID); err != nil {
+				return fmt.Errorf("%s", S("remote.sshKeyNotFound"))
+			}
+		default:
+			path, err := expandSSHKeyPath(src.SSHKeyPath)
+			if err != nil {
+				return fmt.Errorf("%s", S("remote.sshKeyNotFound"))
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				return fmt.Errorf("%s", S("remote.sshKeyNotFound"))
+			}
+			if info.IsDir() {
+				return fmt.Errorf("%s", S("remote.sshKeyNotFile"))
+			}
 		}
 	}
 	return nil
@@ -1209,8 +1284,20 @@ func (a *App) validateRemoteForm(src core.Source) error {
 
 // formSSHSecrets are the SSH credentials as they stand in the form: a probe
 // must use what is typed, not what was last saved.
+func sameSSHSecrets(a, b sshSecrets) bool {
+	return a.password == b.password && a.keyPassphrase == b.keyPassphrase && bytes.Equal(a.keyData, b.keyData)
+}
+
 func (a *App) formSSHSecrets() sshSecrets {
-	return sshSecrets{password: a.form.sshPassword.Get(), keyPassphrase: a.form.sshKeyPass.Get()}
+	s := sshSecrets{password: a.form.sshPassword.Get(), keyPassphrase: a.form.sshKeyPass.Get()}
+	if len(a.form.sshKeyData) > 0 {
+		s.keyData = a.form.sshKeyData
+	} else if a.form.editing != nil && a.form.editing.SSHKeyStored && a.form.editing.ID != "" {
+		if data, err := a.keyVault().load(a.form.editing.ID); err == nil {
+			s.keyData = data
+		}
+	}
+	return s
 }
 
 func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets sshSecrets) (adapter.Adapter, error) {
@@ -1321,6 +1408,28 @@ func (a *App) saveSource() {
 	if !a.prepareReconnect() {
 		return
 	}
+	// Imported private keys live in the encrypted vault, never in settings.json.
+	// The old file (if any) is kept so a failed save can put it back.
+	vault := a.keyVault()
+	oldKeyID := core.SourceID("")
+	var previousKey []byte
+	var wroteKey bool
+	if a.phone() && src.SSHAuth == "key" && len(a.form.sshKeyData) > 0 {
+		oldKeyID = src.ID
+		prev, err := vault.store(src.ID, a.form.sshKeyData)
+		if err != nil {
+			a.form.err = fmt.Errorf("%s", S("local.credentialsFailed"))
+			a.refresh()
+			return
+		}
+		previousKey, wroteKey = prev, true
+	}
+	rollbackVault := func() error {
+		if !wroteKey {
+			return nil
+		}
+		return vault.restore(oldKeyID, previousKey)
+	}
 	rollback, err := writeSourceCredentials(mygo.Secrets, src.ID, []sourceCredential{
 		{field: "token", value: a.form.token.Get()},
 		{field: "user", value: a.form.user.Get()},
@@ -1329,6 +1438,7 @@ func (a *App) saveSource() {
 		{field: "sshkeypass", value: a.form.sshKeyPass.Get()},
 	})
 	if err != nil {
+		_ = rollbackVault()
 		a.form.err = err
 		a.refresh()
 		return
@@ -1338,9 +1448,18 @@ func (a *App) saveSource() {
 		if back := rollback(); back != nil {
 			a.form.err = back
 		}
+		if back := rollbackVault(); back != nil {
+			a.form.err = back
+		}
 		a.forgetSecrets(src.ID)
 		a.refresh()
 		return
+	}
+	// Drop a stored key that the saved configuration no longer references
+	// (the method changed away from "key", or a phone source stopped using an
+	// imported one). A freshly imported key is already in place.
+	if !(src.SSHKeyStored && src.SSHAuth == "key") {
+		_ = vault.remove(src.ID)
 	}
 	a.rememberSecret(src.ID, "token", a.form.token.Get())
 	a.rememberSecret(src.ID, "user", a.form.user.Get())
@@ -1390,6 +1509,9 @@ func (a *App) removeSource(id core.SourceID) {
 			a.toastErr(S("remote.credentialsLeft"))
 			break
 		}
+	}
+	if err := a.keyVault().remove(id); err != nil {
+		a.toastErr(S("remote.credentialsLeft"))
 	}
 	a.forgetSecrets(id)
 	a.resetSettingsForm()

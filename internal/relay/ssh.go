@@ -41,8 +41,12 @@ type SSHConfig struct {
 	KeyPath string
 	// Password is the SSH password for Auth "password".
 	Password string
-	// KeyPassphrase decrypts KeyPath when the key is encrypted.
+	// KeyPassphrase decrypts KeyPath (or KeyData) when the key is encrypted.
 	KeyPassphrase string
+	// KeyData carries the private key itself, for a key imported into roost's
+	// own storage (phones have no durable path outside the app sandbox). It
+	// takes precedence over KeyPath when non-empty.
+	KeyData []byte
 }
 
 // Errors a person can act on: they say what part of the SSH handshake failed
@@ -494,14 +498,26 @@ func classifySSHError(err error) error {
 	return fmt.Errorf("%w: %v", ErrSSHHandshake, err)
 }
 
+// sshConfigKeySigner loads the private key of a "key" configuration from its
+// imported bytes when present, else from its file path.
+func sshConfigKeySigner(cfg SSHConfig) (ssh.Signer, error) {
+	if len(cfg.KeyData) > 0 {
+		return readSSHKeyData(cfg.KeyData, cfg.KeyPassphrase)
+	}
+	if strings.TrimSpace(cfg.KeyPath) == "" {
+		return nil, fmt.Errorf("%w: no private key configured", ErrSSHAuth)
+	}
+	return readSSHKey(cfg.KeyPath, cfg.KeyPassphrase)
+}
+
 // sshAuthMethods builds the methods of the configured authentication. An empty
 // Auth keeps the agent-and-keys behaviour existing sources rely on.
 func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, error) {
 	switch cfg.Auth {
 	case "", "agent":
 		methods := sshAgentAndDefaultKeys()
-		if cfg.KeyPath != "" {
-			signer, err := readSSHKey(cfg.KeyPath, cfg.KeyPassphrase)
+		if cfg.KeyPath != "" || len(cfg.KeyData) > 0 {
+			signer, err := sshConfigKeySigner(cfg)
 			if err != nil {
 				return nil, err
 			}
@@ -509,10 +525,7 @@ func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, error) {
 		}
 		return methods, nil
 	case "key":
-		if strings.TrimSpace(cfg.KeyPath) == "" {
-			return nil, fmt.Errorf("%w: no private key path configured", ErrSSHAuth)
-		}
-		signer, err := readSSHKey(cfg.KeyPath, cfg.KeyPassphrase)
+		signer, err := sshConfigKeySigner(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -560,8 +573,8 @@ func sshAgentAndDefaultKeys() []ssh.AuthMethod {
 	return methods
 }
 
-// readSSHKey loads a private key, expanding ~ and decrypting it with the
-// passphrase when one is needed. Failures name the reason, never the key.
+// readSSHKey loads a private key file, expanding ~ and decrypting it with
+// the passphrase when one is needed. Failures name the reason, never the key.
 func readSSHKey(path, passphrase string) (ssh.Signer, error) {
 	resolved, err := expandHome(strings.TrimSpace(path))
 	if err != nil {
@@ -571,22 +584,7 @@ func readSSHKey(path, passphrase string) (ssh.Signer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: cannot read the private key file", ErrSSHAuth)
 	}
-	if passphrase != "" {
-		signer, err := ssh.ParsePrivateKeyWithPassphrase(data, []byte(passphrase))
-		if err != nil {
-			return nil, fmt.Errorf("%w: the private key could not be decrypted with that passphrase", ErrSSHAuth)
-		}
-		return signer, nil
-	}
-	signer, err := ssh.ParsePrivateKey(data)
-	if err != nil {
-		var missing *ssh.PassphraseMissingError
-		if errors.As(err, &missing) {
-			return nil, fmt.Errorf("%w: the private key needs a passphrase", ErrSSHAuth)
-		}
-		return nil, fmt.Errorf("%w: the private key could not be read", ErrSSHAuth)
-	}
-	return signer, nil
+	return readSSHKeyData(data, passphrase)
 }
 
 // expandHome resolves a leading ~ or ~/ against the home directory.

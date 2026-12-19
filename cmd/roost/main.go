@@ -131,6 +131,16 @@ func main() {
 		})
 		application.NewTray()
 		application.Start()
+		// Coming back to the foreground or onto a new network is the moment
+		// connections need a nudge: mobile OSes kill sockets while an app is
+		// away, and laptops lose Wi-Fi links. Waiting out a backoff made the
+		// app look offline long after the network was back.
+		mygo.Power.OnResume(func() { application.ResumeConnections() })
+		mygo.Network.OnChanged(func(status mygo.NetworkStatus) {
+			if status.Online {
+				application.ResumeConnections()
+			}
+		})
 		if pendingURL != "" {
 			application.HandleURL(pendingURL)
 			pendingURL = ""

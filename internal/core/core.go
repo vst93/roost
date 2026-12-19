@@ -192,6 +192,13 @@ type Source struct {
 	SSHAuth string `json:"sshAuth,omitempty"`
 	// SSHKeyPath is the private key file for SSHAuth "key".
 	SSHKeyPath string `json:"sshKeyPath,omitempty"`
+	// SSHKeyStored marks a key that was imported into roost's own encrypted
+	// storage instead of referenced by path, so a phone sandbox (whose file
+	// picker only grants a temporary copy) keeps working across restarts.
+	SSHKeyStored bool `json:"sshKeyStored,omitempty"`
+	// SSHKeyName is the original file name of an imported key, shown to the
+	// person; the key material itself never lives in settings.json.
+	SSHKeyName string `json:"sshKeyName,omitempty"`
 }
 
 // Session is one conversation, as a list row shows it.

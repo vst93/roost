@@ -14,7 +14,9 @@ import (
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
 	"net"
+	"net/url"
 	"os"
+	"strings"
 )
 
 func sourceFailure(err error) (title, hint string) {
@@ -43,6 +45,10 @@ func sourceFailure(err error) (title, hint string) {
 		return S("source.sshRemote"), S("source.sshRemoteHint")
 	case errors.Is(err, relay.ErrSSHHandshake):
 		return S("source.sshHandshake"), S("source.sshHandshakeHint")
+	case errors.Is(err, os.ErrPermission):
+		// A refused socket is not an unreachable runtime: on phones the OS (or
+		// an OEM's per-app network switch) can deny network access outright.
+		return S("source.networkBlocked"), S("source.networkBlockedHint")
 	case errors.As(err, &network):
 		if network.Timeout() {
 			return S("source.timeout"), S("source.timeoutHint")
@@ -61,6 +67,37 @@ func sourceFailure(err error) (title, hint string) {
 func sourceErrorText(err error) string {
 	title, hint := sourceFailure(err)
 	return title + "\n" + hint
+}
+
+// sourceLoopback reports whether a source points at this device's own loopback.
+// On a phone 127.0.0.1 is the phone itself, not the computer running Hermes.
+func sourceLoopback(src core.Source) bool {
+	if src.Transport == "ssh" || src.ViaHub != "" {
+		return false
+	}
+	addr := strings.TrimSpace(src.Addr)
+	if addr == "" {
+		return src.Kind == core.KindHermes
+	}
+	u, err := url.Parse(addr)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// sourceHint adds the phone's own explanation when a loopback source cannot
+// work there, without hiding the classified failure.
+func (a *App) sourceHint(src core.Source, hint string) string {
+	if a.phone() && sourceLoopback(src) {
+		return S("source.phoneLoopbackHint")
+	}
+	return hint
 }
 func (a *App) openSourceSettings(id core.SourceID) {
 	if a.blockQueueEditNavigation() {
@@ -172,6 +209,7 @@ func (a *App) sourceDiagnostics(id core.SourceID) {
 			title, hint = S("conn.connecting"), S("source.connectingHint")
 		} else if conn.State != client.StateConnected {
 			title, hint = sourceFailure(conn.Err)
+			hint = a.sourceHint(conn.Source, hint)
 			col = a.pal.Blocked
 		}
 		ui.Text(title).Style(style.FontSize(12), style.TextColor(col))

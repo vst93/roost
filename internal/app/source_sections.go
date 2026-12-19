@@ -52,6 +52,9 @@ func sourceSection(s store.Settings, src core.Source) settingsSection {
 	return settingsLocal
 }
 func (a *App) chooseSettingsSection(section settingsSection) {
+	if a.phone() && section == settingsLocal {
+		section = settingsRemote
+	}
 	a.settingsRoot = false
 	a.settingsSources = false
 	a.settingsPage = settingsSourcePage
@@ -109,7 +112,11 @@ func (a *App) sourcesColumn() {
 						}
 						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke), style.Margin(Space8, 0, Space8, 0))
 					}
-					for _, section := range []settingsSection{settingsLocal, settingsRemote} {
+					sections := []settingsSection{settingsLocal, settingsRemote}
+					if a.phone() {
+						sections = []settingsSection{settingsRemote}
+					}
+					for _, section := range sections {
 						selected := a.settingsPage == settingsSourcePage && a.settingsSection == section
 						a.settingsNavButton(section.title(), "sessions", selected).Style(style.Width(style.Fill)).OnClick(func() {
 							if a.settingsSection == section {
@@ -288,7 +295,7 @@ func validateRemoteSource(src core.Source) error {
 		switch src.SSHAuth {
 		case "", "agent", "password":
 		case "key":
-			if strings.TrimSpace(src.SSHKeyPath) == "" {
+			if !src.SSHKeyStored && strings.TrimSpace(src.SSHKeyPath) == "" {
 				return fmt.Errorf("%s", S("remote.sshKeyMissing"))
 			}
 		default:
