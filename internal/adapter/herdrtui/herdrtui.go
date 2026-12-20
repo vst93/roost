@@ -322,13 +322,20 @@ func (p *pool) call(ctx context.Context, method string, params any, out any) err
 }
 
 // Transport errors can occur after delivery; only reads may retry them.
+//
+// A reused connection the server has already closed is the normal case, not an
+// exception: herdr closes a socket after answering a request. Locally the next
+// write fails with EPIPE, but over SSH or a relay the close arrives as a clean
+// EOF on read, which used to surface as "the runtime is not reachable" on an
+// otherwise healthy connection.
 func isTransportBreak(err error) bool {
 	var u *adapter.Unavailable
 	if !errors.As(err, &u) {
 		return false
 	}
-	return errors.Is(u.Err, io.ErrClosedPipe) || errors.Is(u.Err, syscall.EPIPE) ||
-		errors.Is(u.Err, syscall.ECONNRESET)
+	return errors.Is(u.Err, errUnavailable) || errors.Is(u.Err, io.EOF) ||
+		errors.Is(u.Err, io.ErrUnexpectedEOF) || errors.Is(u.Err, io.ErrClosedPipe) ||
+		errors.Is(u.Err, syscall.EPIPE) || errors.Is(u.Err, syscall.ECONNRESET)
 }
 
 func (p *pool) callOn(ctx context.Context, c *conn, method string, params any, out any) (retErr error) {

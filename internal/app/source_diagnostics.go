@@ -66,6 +66,9 @@ func sourceFailure(err error) (title, hint string) {
 }
 func sourceErrorText(err error) string {
 	title, hint := sourceFailure(err)
+	if detail := sshErrorDetail(err); detail != "" {
+		return title + "\n" + hint + "\n" + detail
+	}
 	return title + "\n" + hint
 }
 
@@ -201,7 +204,7 @@ func (a *App) sourceDiagnostics(id core.SourceID) {
 	}
 	ui.Column().Style(style.Gap(Space8)).Children(func() {
 		ui.Text(S("source.savedConnection")+" · "+string(id)).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-		title, hint := S("conn.connected"), ""
+		title, hint, detail := S("conn.connected"), "", ""
 		col := a.pal.Text2
 		if a.sourceRetrying[id] {
 			title = S("source.retrying")
@@ -210,11 +213,15 @@ func (a *App) sourceDiagnostics(id core.SourceID) {
 		} else if conn.State != client.StateConnected {
 			title, hint = sourceFailure(conn.Err)
 			hint = a.sourceHint(conn.Source, hint)
+			detail = sshErrorDetail(conn.Err)
 			col = a.pal.Blocked
 		}
 		ui.Text(title).Style(style.FontSize(12), style.TextColor(col))
 		if hint != "" {
 			ui.Text(hint).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
+		}
+		if detail != "" {
+			ui.Text(detail).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 		}
 		if conn.State != client.StateConnected && conn.Adapter != nil {
 			a.settingsButton(S("source.retry")).Style(style.FontSize(11)).Disabled(a.sourceRetrying[id] || conn.State == client.StateConnecting).OnClick(func() {

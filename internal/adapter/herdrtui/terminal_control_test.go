@@ -494,3 +494,40 @@ func TestTerminalControlDeliversClipboardToLateSink(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// Over SSH or a relay a server-closed pooled connection often surfaces as a
+// clean EOF on read rather than EPIPE on write. A read-only call on a reused
+// connection must retry on a fresh dial instead of reporting the whole runtime
+// unreachable.
+func TestPoolRetriesAReusedConnectionClosedByTheServer(t *testing.T) {
+	dials := 0
+	p := newPool("herdr.sock", func(context.Context) (net.Conn, error) {
+		dials++
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			// First connection: read the request, then close without answering,
+			// which is what a server that closed an idle connection looks like.
+			buf := make([]byte, 1024)
+			_, _ = server.Read(buf)
+			if dials > 1 {
+				_, _ = server.Write([]byte(`{"id":"r1","result":{"panes":[]}}` + "\n"))
+			}
+		}()
+		return client, nil
+	})
+	ctx := context.Background()
+	first, reused, err := p.get(ctx)
+	if err != nil || reused {
+		t.Fatalf("first get = %v reused=%v", err, reused)
+	}
+	// Answer nothing on the first connection and hand it back to the pool.
+	p.put(first)
+	var out struct{ Panes []any }
+	if err := p.call(ctx, "pane.list", struct{}{}, &out); err != nil {
+		t.Fatalf("call on a reused, server-closed connection failed: %v (dials=%d)", err, dials)
+	}
+	if dials < 2 {
+		t.Fatalf("dials = %d, want a fresh dial after the reused connection closed", dials)
+	}
+}

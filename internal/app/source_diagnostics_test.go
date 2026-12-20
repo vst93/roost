@@ -59,3 +59,40 @@ func TestSourceFailureStructuredAndPrivate(t *testing.T) {
 		}
 	}
 }
+
+func TestSSHErrorDetailNamesTheCauseWithoutLeakingRawText(t *testing.T) {
+	old := i18n.Get()
+	t.Cleanup(func() { i18n.Set(old) })
+	marker := "ISOLATED_PRIVATE_ERROR_BODY"
+	cases := []struct {
+		name string
+		err  error
+		key  string
+	}{
+		{"auth needs passphrase", fmt.Errorf("dial: %w: the private key needs a passphrase", relay.ErrSSHAuth), "sshDetail.authNeedsPassphrase"},
+		{"auth bad passphrase", fmt.Errorf("dial: %w: the private key could not be decrypted with that passphrase", relay.ErrSSHAuth), "sshDetail.authBadPassphrase"},
+		{"auth refused", fmt.Errorf("dial: %w: the server refused the offered credentials", relay.ErrSSHAuth), "sshDetail.authRefused"},
+		{"handshake reset", fmt.Errorf("%w: read tcp: connection reset by peer", relay.ErrSSHHandshake), "sshDetail.handshakeReset"},
+		{"handshake eof", fmt.Errorf("%w: EOF", relay.ErrSSHHandshake), "sshDetail.handshakeEOF"},
+		{"handshake algorithm", fmt.Errorf("%w: ssh: no common algorithm for host key", relay.ErrSSHHandshake), "sshDetail.handshakeAlgorithm"},
+		{"host key mismatch", fmt.Errorf("%w: host key does not match the recorded one", relay.ErrSSHHostKey), "sshDetail.hostKeyMismatch"},
+		{"remote no target", fmt.Errorf("%w: no remote target among [/tmp/x.sock]", relay.ErrSSHRemote), "sshDetail.remoteNoTarget"},
+		{"remote socket failed", fmt.Errorf("%w: remote socket /tmp/x.sock could not be opened: rejected", relay.ErrSSHRemote), "sshDetail.remoteSocketFailed"},
+	}
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		i18n.Set(lang)
+		for _, tc := range cases {
+			t.Run(string(lang)+"/"+tc.name, func(t *testing.T) {
+				got := sshErrorDetail(tc.err)
+				if got != S(tc.key) {
+					t.Fatalf("detail = %q, want %q", got, S(tc.key))
+				}
+				// The classified text may name the cause, never echo raw text.
+				wrapped := fmt.Errorf("%s: %v", tc.err, marker)
+				if strings.Contains(sshErrorDetail(wrapped), marker) || strings.Contains(sourceErrorText(wrapped), marker) {
+					t.Fatal("raw error detail exposed")
+				}
+			})
+		}
+	}
+}

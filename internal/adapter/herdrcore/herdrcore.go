@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -215,65 +216,103 @@ func (p *pool) call(ctx context.Context, method string, params any, out any) (re
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	c, err := p.get(ctx)
-	if err != nil {
-		return err
-	}
-	finished := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() { c.close(); close(finished) })
-	defer func() {
-		if !stop() {
-			<-finished
+	// The core keeps one persistent connection. If the server (or an SSH/relay
+	// hop) closed it while it sat idle, the first read or write fails; retrying
+	// once on a fresh connection keeps a healthy runtime from looking unreachable.
+	reused := false
+	p.mu.Lock()
+	reused = p.conn != nil
+	p.mu.Unlock()
+	for attempt := 0; ; attempt++ {
+		c, err := p.get(ctx)
+		if err != nil {
+			return err
+		}
+		finished := make(chan struct{})
+		stop := context.AfterFunc(ctx, func() { c.close(); close(finished) })
+		deadlineCleanup := func() {
+			if !stop() {
+				<-finished
+			}
+			if err := ctx.Err(); err != nil {
+				p.drop(c)
+				retErr = err
+			}
 		}
 		if err := ctx.Err(); err != nil {
+			deadlineCleanup()
+			return err
+		}
+
+		p.mu.Lock()
+		p.next++
+		id := p.next
+		p.mu.Unlock()
+
+		frame, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+		if err != nil {
+			deadlineCleanup()
+			return err
+		}
+		if dl, ok := ctx.Deadline(); ok {
+			_ = c.SetDeadline(dl)
+		} else {
+			_ = c.SetDeadline(time.Now().Add(DefaultTimeout))
+		}
+		var opErr error
+		if _, err := c.Write(append(frame, '\n')); err != nil {
 			p.drop(c)
-			retErr = err
+			opErr = &adapter.Unavailable{Addr: p.path, Err: err}
+		} else {
+			line, rerr := readLine(c.rd)
+			if rerr != nil {
+				p.drop(c)
+				opErr = &adapter.Unavailable{Addr: p.path, Err: rerr}
+			} else {
+				var resp struct {
+					Result json.RawMessage `json:"result"`
+					Error  *rpcError       `json:"error"`
+				}
+				if uerr := json.Unmarshal(line, &resp); uerr != nil {
+					p.drop(c)
+					deadlineCleanup()
+					return fmt.Errorf("herdr-core: unreadable answer to %s: %w", method, uerr)
+				}
+				if resp.Error != nil {
+					deadlineCleanup()
+					return resp.Error
+				}
+				if out != nil && len(resp.Result) > 0 {
+					if uerr := json.Unmarshal(resp.Result, out); uerr != nil {
+						deadlineCleanup()
+						return fmt.Errorf("herdr-core: %s answer: %w", method, uerr)
+					}
+				}
+				deadlineCleanup()
+				return nil
+			}
 		}
-	}()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	p.mu.Lock()
-	p.next++
-	id := p.next
-	p.mu.Unlock()
-
-	frame, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
-	if err != nil {
-		return err
-	}
-	if dl, ok := ctx.Deadline(); ok {
-		_ = c.SetDeadline(dl)
-	} else {
-		_ = c.SetDeadline(time.Now().Add(DefaultTimeout))
-	}
-	if _, err := c.Write(append(frame, '\n')); err != nil {
-		p.drop(c)
-		return &adapter.Unavailable{Addr: p.path, Err: err}
-	}
-	line, err := readLine(c.rd)
-	if err != nil {
-		p.drop(c)
-		return &adapter.Unavailable{Addr: p.path, Err: err}
-	}
-	var resp struct {
-		Result json.RawMessage `json:"result"`
-		Error  *rpcError       `json:"error"`
-	}
-	if err := json.Unmarshal(line, &resp); err != nil {
-		p.drop(c)
-		return fmt.Errorf("herdr-core: unreadable answer to %s: %w", method, err)
-	}
-	if resp.Error != nil {
-		return resp.Error
-	}
-	if out != nil && len(resp.Result) > 0 {
-		if err := json.Unmarshal(resp.Result, out); err != nil {
-			return fmt.Errorf("herdr-core: %s answer: %w", method, err)
+		deadlineCleanup()
+		if opErr != nil {
+			if reused && attempt == 0 && isCoreTransportBreak(opErr) {
+				reused = false
+				continue
+			}
+			return opErr
 		}
 	}
-	return nil
+}
+
+// isCoreTransportBreak reports a connection that died between calls, which is
+// safe to retry once on a fresh dial for the same reason as herdrtui's pool.
+func isCoreTransportBreak(err error) bool {
+	var u *adapter.Unavailable
+	if !errors.As(err, &u) {
+		return false
+	}
+	return errors.Is(u.Err, io.EOF) || errors.Is(u.Err, io.ErrUnexpectedEOF) ||
+		errors.Is(u.Err, io.ErrClosedPipe) || errors.Is(u.Err, syscall.EPIPE) ||
+		errors.Is(u.Err, syscall.ECONNRESET)
 }
 
 func readLine(rd *bufio.Reader) ([]byte, error) {

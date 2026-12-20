@@ -114,6 +114,11 @@ func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The TCP connection succeeded; from here the client must speak first. An
+	// SSH server that resets or closes before the handshake completes is a
+	// handshake failure, not an unreachable source, and saying so is what lets
+	// a person tell a firewall/proxy in front of the port apart from a wrong
+	// address.
 	c, chans, reqs, err := ssh.NewClientConn(rawConn, addr, clientCfg)
 	if err != nil {
 		_ = rawConn.Close()
@@ -478,6 +483,12 @@ func appendKnownHost(path, address string, key ssh.PublicKey) error {
 // sentinels the app classifies, keeping the original text for logs.
 func classifySSHError(err error) error {
 	if errors.Is(err, ErrSSHHostKey) || errors.Is(err, ErrSSHAuth) || errors.Is(err, ErrSSHRemote) {
+		return err
+	}
+	// "ssh: handshake failed: ..." is the library's own wrapper. Keeping its
+	// text under our sentinel preserves the concrete cause (connection reset,
+	// no common algorithm, ...) instead of only the generic sentinel.
+	if errors.Is(err, ErrSSHHandshake) {
 		return err
 	}
 	var keyErr *knownhosts.KeyError
