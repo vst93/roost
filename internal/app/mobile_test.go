@@ -299,7 +299,7 @@ func TestPhoneHeaderFitsTheWindow(t *testing.T) {
 
 func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 	static := map[ui.AccessRole]bool{ui.RoleNone: true, ui.RoleGroup: true, ui.RoleText: true, ui.RoleImage: true, ui.RoleList: true, ui.RoleListItem: true, ui.RoleScroll: true, ui.RoleListBox: true, ui.RoleDialog: true, ui.RolePopup: true, ui.RoleTooltip: true, ui.RoleToolbar: true, ui.RoleTabList: true, ui.RoleMenu: true, ui.RoleMenuBar: true, ui.RoleSeparator: true, ui.RoleStatus: true, ui.RoleProgress: true, ui.RoleTable: true, ui.RoleRow: true, ui.RoleCell: true, ui.RoleRegion: true, ui.RoleLog: true, ui.RoleTimer: true, ui.RoleAlert: true, ui.RoleArticle: true, ui.RoleNavigation: true, ui.RoleMain: true, ui.RoleSearch: true, ui.RoleHeading: true, ui.RoleColumnHeader: true, ui.RoleRowHeader: true, ui.RoleTabPanel: true, ui.RoleDeletion: true, ui.RoleInsertion: true}
-	pressToOpen := map[string]string{"moreMenu": S("header.more"), "sourceFilterOpen": S("sidebar.sourceFilter"), "findScopeOpen": S("search.scope")}
+	pressToOpen := map[string]string{"moreMenu": S("header.more"), "findScopeOpen": S("search.scope")}
 	scenes := []struct {
 		name string
 		set  func(*App, *testing.T)
@@ -361,6 +361,8 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 			return w, nil
 		})
 		a.hasSel.Set(false)
+		a.sidebarNav.sources.Set([]core.SourceID{"second"})
+		a.sidebarNav.panel.Set(true)
 	}}, {"findScopeOpen", func(a *App, t *testing.T) {
 		g := a.groups()
 		if len(g) > 0 && len(g[0].Rows) > 0 {

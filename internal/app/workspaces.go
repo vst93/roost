@@ -54,6 +54,17 @@ func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 	})
 	rows = a.applyHerdrOrder(rows)
 	markHerdrScreens(rows)
+	// Several hosts in one view get a source heading above the chosen shape:
+	// panes from different machines are never interleaved, and a drag stays
+	// inside its host. With one host the list keeps its single-level shape.
+	if rowsHaveMultipleSources(rows) {
+		return a.herdrSourceItems(rows)
+	}
+	return a.herdrShapeItems(rows)
+}
+
+// herdrShapeItems lays the chosen grouping over one host's panes.
+func (a *App) herdrShapeItems(rows []view.Row) []sidebarItem {
 	switch a.sidebarNav.grouping {
 	case groupWorkspace:
 		return a.herdrWorkspaceItems(rows)
@@ -61,6 +72,58 @@ func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 		return a.herdrKindItems(rows)
 	}
 	return inventoryRows(rows)
+}
+
+// herdrSourceItems puts a host heading above each source's run of the list:
+// with local and remote panes live at once, two same-kind groups are two
+// groups because they belong to two machines, and the heading says so.
+func (a *App) herdrSourceItems(rows []view.Row) []sidebarItem {
+	var order []core.SourceID
+	seen := map[core.SourceID]bool{}
+	for _, conn := range a.inventoryConnections() {
+		for _, row := range rows {
+			if row.Session.Source == conn.Source.ID && !seen[row.Session.Source] {
+				order = append(order, row.Session.Source)
+				seen[row.Session.Source] = true
+				break
+			}
+		}
+	}
+	for _, row := range rows {
+		if !seen[row.Session.Source] {
+			order = append(order, row.Session.Source)
+			seen[row.Session.Source] = true
+		}
+	}
+	var out []sidebarItem
+	for _, source := range order {
+		var sub []view.Row
+		for _, row := range rows {
+			if row.Session.Source == source {
+				sub = append(sub, row)
+			}
+		}
+		key := workspaceKey{source: source, id: "source", mode: groupSource}
+		out = append(out, sidebarItem{
+			header: true, workspace: key, fold: &key,
+			group: view.Group{Title: a.sourceName(source), Rows: sub},
+		})
+		if a.collapsedWorkspaces[key] {
+			continue
+		}
+		shape := a.herdrShapeItems(sub)
+		// The flat shape has no group of its own: tag its rows with the host
+		// so a drag cannot leave the source it started in.
+		if a.sidebarNav.grouping != groupWorkspace && a.sidebarNav.grouping != groupPaneType {
+			for i := range shape {
+				if shape[i].row.Session.ID != "" {
+					shape[i].workspace = key
+				}
+			}
+		}
+		out = append(out, shape...)
+	}
+	return out
 }
 
 // herdrWorkspaceItems groups the panes by the workspace they live in.
@@ -73,7 +136,6 @@ func (a *App) herdrWorkspaceItems(rows []view.Row) []sidebarItem {
 	var keys []workspaceKey
 	groups := map[workspaceKey][]view.Row{}
 	labels := map[workspaceKey]string{}
-	multiple := rowsHaveMultipleSources(rows)
 	for _, row := range rows {
 		s := row.Session
 		key := workspaceKey{source: s.Source, id: s.Workspace, mode: groupWorkspace}
@@ -82,10 +144,6 @@ func (a *App) herdrWorkspaceItems(rows []view.Row) []sidebarItem {
 			label := s.WorkspaceLabel
 			if label == "" {
 				label = a.sourceName(s.Source)
-			} else if multiple {
-				// Two hosts can name a workspace the same thing; the host is
-				// what tells the two folded sections apart.
-				label += " · " + a.sourceName(s.Source)
 			}
 			labels[key] = label
 		}

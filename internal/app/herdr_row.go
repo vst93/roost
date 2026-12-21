@@ -67,10 +67,6 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
 					})
 					shown = true
 				}
-				if a.multiSourceShown() {
-					ui.Text(func() string { return a.sourceName(s.Source) }).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(a.sourceName(s.Source))
-					shown = true
-				}
 				if row.ScreenSize > 1 {
 					ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize)).Tooltip(S("sidebar.sameScreen")).Children(func() {
 						ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent.Alpha(.8)), style.NoShrink(true))

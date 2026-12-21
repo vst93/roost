@@ -100,6 +100,7 @@ const (
 	groupStatus
 	groupTool
 	groupProject
+	groupSource
 )
 
 // Scope facet values (local vs remote).

@@ -171,18 +171,24 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if _, ok := tt.Find("Fixture B"); !ok {
-		t.Fatal("G1 multi-source header has no source chip")
+	// Choices live collected in the filter panel, not as a row of chips in
+	// the sidebar header.
+	if _, ok := tt.Find("Fixture B"); ok {
+		t.Fatal("G1 source choices are still flat in the sidebar header")
 	}
+	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
+		t.Fatalf("G3 filter panel cannot be opened: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("Fixture B"); err != nil {
-		t.Fatalf("G3 source chip cannot be pressed: %v", err)
+		t.Fatalf("G3 source row cannot be pressed: %v", err)
 	}
 	tt.Frame()
 	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{"B"}) {
-		t.Fatalf("G1 the chip did not narrow the range (sources=%v); clicking it must be what filters", got)
+		t.Fatalf("G1 the source row did not narrow the range (sources=%v); clicking it must be what filters", got)
 	}
-	if !drawn(tt, "Fixture B") {
-		t.Error("G1 the chosen source chip is not drawn")
+	if !drawn(tt, S("sidebar.oneSource")) {
+		t.Error("G1 active scope summary is not drawn in the header strip")
 	}
 	for _, g := range a.filteredGroups() {
 		for _, row := range g.Rows {
@@ -191,9 +197,10 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 			}
 		}
 	}
-	// Multi-select: adding another source shows both lists at once.
+	// Multi-select: adding another source shows both lists at once, and the
+	// panel stays open while several are chosen.
 	if err := tt.Click("Fixture A"); err != nil {
-		t.Fatalf("G3 second source chip cannot be pressed: %v", err)
+		t.Fatalf("G3 second source row cannot be pressed: %v", err)
 	}
 	tt.Frame()
 	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{"A", "B"}) {
@@ -228,8 +235,8 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	if !reflect.DeepEqual(keysBefore, keysAfter) {
 		t.Error("G1 choosing a source changed the client session keys")
 	}
-	if err := tt.Click(S("sidebar.all")); err != nil {
-		t.Fatalf("G3 All chip cannot be pressed: %v", err)
+	if err := tt.Click(S("sidebar.allSources")); err != nil {
+		t.Fatalf("G3 All row cannot be pressed: %v", err)
 	}
 	tt.Frame()
 	if len(a.sidebarNav.sources.Get()) != 0 {
@@ -446,17 +453,16 @@ func TestHermesSidebarUsesOneChronologicalList(t *testing.T) {
 
 var _ = view.SourceLabel
 
-// A phone's source scope is one compact trigger whose sheet stays open while
-// several hosts/tools are toggled, so choosing a second source is one tap away
-// rather than reopening the menu.
-func TestPhoneSourcePickerSelectsSeveral(t *testing.T) {
+// On a phone the source choices are collected in the filter sheet too: the
+// sheet stays open while several hosts/tools are toggled.
+func TestPhoneSourceFilterSelectsSeveral(t *testing.T) {
 	a := r10TwoSources(t)
 	a.platform = "ios"
 	a.hasSel.Set(false)
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
-	if err := tt.Click(S("sidebar.sourceFilter")); err != nil {
-		t.Fatalf("open source picker: %v", err)
+	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
+		t.Fatalf("open filter sheet: %v", err)
 	}
 	tt.Frame()
 	if err := tt.Click("Fixture B"); err != nil {
@@ -464,17 +470,17 @@ func TestPhoneSourcePickerSelectsSeveral(t *testing.T) {
 	}
 	tt.Frame()
 	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{"B"}) {
-		t.Fatalf("picker chose %v, want only B", got)
+		t.Fatalf("filter sheet chose %v, want only B", got)
 	}
 	if _, ok := tt.Find("Fixture A"); !ok {
-		t.Fatal("picker closed after choosing one source")
+		t.Fatal("filter sheet closed after choosing one source")
 	}
 	if err := tt.Click("Fixture A"); err != nil {
 		t.Fatalf("choose second source: %v", err)
 	}
 	tt.Frame()
 	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{"A", "B"}) {
-		t.Fatalf("picker kept %v, want both A and B", got)
+		t.Fatalf("filter sheet kept %v, want both A and B", got)
 	}
 	if err := tt.Click(S("sidebar.allSources")); err != nil {
 		t.Fatalf("choose all sources: %v", err)

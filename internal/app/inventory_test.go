@@ -199,6 +199,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 		t.Fatalf("herdr mode should show both connections by default: %+v", got)
 	}
 	target := a.selected.Get()
+	click(S("sidebar.filtersLabel"))
 	click(other.Name)
 	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{other.ID}) {
 		t.Fatalf("herdr chip chose %v, want only %q", got, other.ID)
@@ -214,13 +215,23 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 		t.Fatalf("multi-select kept %v, want local and remote", got)
 	}
 	seen := map[core.SourceID]bool{}
+	sourceHeaders := 0
 	for _, item := range a.sidebarItems() {
+		if item.header && item.workspace.mode == groupSource {
+			sourceHeaders++
+		}
 		if item.row.Session.ID != "" {
 			seen[item.row.Session.Source] = true
+			if item.workspace.source != item.row.Session.Source {
+				t.Fatalf("flat row %v can be dragged outside its host", item.row.Session.Key())
+			}
 		}
 	}
 	if !seen["herdr"] || !seen[other.ID] {
 		t.Fatalf("multi-select did not show panes from both connections: %v", seen)
+	}
+	if sourceHeaders != 2 {
+		t.Fatalf("multi-host flat list has %d host headings, want 2", sourceHeaders)
 	}
 	if a.selected.Get() != target {
 		t.Fatal("changing source scope changed the selected pane")
@@ -228,9 +239,8 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	// Drop the local chip again so the grouping assertions below cover one host.
 	click("Local herdr")
 	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{other.ID}) {
-		t.Fatalf("removing one chip kept %v, want only %q", got, other.ID)
+		t.Fatalf("removing one source kept %v, want only %q", got, other.ID)
 	}
-	click(S("sidebar.filtersLabel"))
 	click(S("sidebar.groupWorkspace"))
 	items = a.sidebarItems()
 	if len(items) != 3 || !items[0].header || items[0].group.Title != "Roost" {
@@ -245,6 +255,54 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	a.sidebarNav.paneType = paneAny
 	a.sidebarNav.grouping = groupNone
 }
+
+func TestHerdrMultiSourceGroupsByHostAroundKindGroups(t *testing.T) {
+	a := focusTestApp(t)
+	t.Cleanup(a.client.Close)
+	w := attachWorkspaceFixture(t, a)
+	other := core.Source{ID: "other-herdr", Kind: core.KindHerdrTUI, Name: "Other herdr", Remote: true}
+	a.client.Add(t.Context(), other, func(core.Source) (adapter.Adapter, error) {
+		return w, nil
+	})
+	waitConnState(t, a, other.ID, client.StateConnected)
+	a.setInventory(inventoryHerdr)
+	a.sidebarNav.grouping = groupPaneType
+	items := a.sidebarItems()
+	var current core.SourceID
+	hosts := map[core.SourceID]bool{}
+	kindsByHost := map[core.SourceID]map[string]bool{}
+	for _, item := range items {
+		switch {
+		case item.header && item.workspace.mode == groupSource:
+			current = item.workspace.source
+			hosts[current] = true
+			if kindsByHost[current] == nil {
+				kindsByHost[current] = map[string]bool{}
+			}
+		case item.header:
+			if current == "" {
+				t.Fatalf("kind heading %+v appears before its host heading", item.group.Title)
+			}
+			kindsByHost[current][item.group.Title] = true
+		case item.row.Session.ID != "":
+			if item.row.Session.Source != current {
+				t.Fatalf("row %v sits under host %q", item.row.Session.Key(), current)
+			}
+			if item.workspace.source != item.row.Session.Source {
+				t.Fatalf("kind-group drag for %v is not scoped to its host", item.row.Session.Key())
+			}
+		}
+	}
+	for _, host := range []core.SourceID{"herdr", other.ID} {
+		if !hosts[host] {
+			t.Errorf("no host heading for %q", host)
+		}
+		if !kindsByHost[host][S("sidebar.agents")] || !kindsByHost[host][S("sidebar.shells")] {
+			t.Errorf("host %q lost a pane-kind group: %v", host, kindsByHost[host])
+		}
+	}
+}
+
 func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)

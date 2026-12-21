@@ -263,16 +263,19 @@ func TestSidebarHeaderIsTwoCompactRows(t *testing.T) {
 	}
 }
 
-// The source filter popup highlights the option under the pointer and stays
-// open through an unrelated refresh; only choosing or dismissing closes it.
-func TestSourceFilterPopupHoverAndStability(t *testing.T) {
+// The source choices live in the filter panel; its rows highlight under the
+// pointer and stay open while several are toggled.
+func TestSourceFilterPanelSelectsSeveral(t *testing.T) {
 	a := r10TwoSources(t)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
+	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
+		t.Fatalf("open filter panel: %v", err)
+	}
 	tt.Frame()
 	opt, ok := tt.Find("Fixture B")
 	if !ok {
-		t.Fatalf("source option missing: %v", tt.Texts())
+		t.Fatalf("source row missing: %v", tt.Texts())
 	}
 	px, py := int(opt.X+8), int(opt.Y+opt.H/2)
 	rest := tt.Image().RGBAAt(px, py)
@@ -283,12 +286,12 @@ func TestSourceFilterPopupHoverAndStability(t *testing.T) {
 	hovered := tt.Image().RGBAAt(px, py)
 	delta := absInt(int(hovered.R)-int(rest.R)) + absInt(int(hovered.G)-int(rest.G)) + absInt(int(hovered.B)-int(rest.B))
 	if delta < 12 {
-		t.Fatalf("source option shows no hover effect: rest=%v hovered=%v delta=%d", rest, hovered, delta)
+		t.Fatalf("source row shows no hover effect: rest=%v hovered=%v delta=%d", rest, hovered, delta)
 	}
 	a.refresh()
 	tt.Frame()
 	if _, ok := tt.Find("Fixture B"); !ok {
-		t.Fatal("an unrelated refresh removed the source chip")
+		t.Fatal("an unrelated refresh removed the source row")
 	}
 	if err := tt.Click("Fixture B"); err != nil {
 		t.Fatalf("choose source: %v", err)

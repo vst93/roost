@@ -152,19 +152,6 @@ func sourceInScope(selected []core.SourceID, id core.SourceID) bool {
 	return len(selected) == 0 || slices.Contains(selected, id)
 }
 
-// multiSourceShown reports whether the current scope draws more than one
-// connection, so a herdr row can say which host it came from.
-func (a *App) multiSourceShown() bool {
-	selected := peekSignal(a.sidebarNav.sources)
-	if len(selected) > 1 {
-		return true
-	}
-	if len(selected) == 1 {
-		return false
-	}
-	return len(a.inventoryConnections()) > 1
-}
-
 func rowsHaveMultipleSources(rows []view.Row) bool {
 	first := core.SourceID("")
 	for _, row := range rows {
@@ -515,7 +502,7 @@ func (a *App) sidebarControls() {
 	// source name lines up with the search icon, and the count with the right
 	// edge of the action glyphs. It is a quiet 24-point strip, not a second
 	// toolbar, so the list starts close beneath it.
-	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space16), style.Gap(Space8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 		a.sourceScope()
 		// The count is what the conditions leave of the list, so it follows
 		// the revision: a filter chosen anywhere in the window is read here.
@@ -540,44 +527,6 @@ func (a *App) sidebarControls() {
 func (a *App) headingCountInks() (matched, total style.Color) {
 	return a.pal.Text2, a.pal.Text3
 }
-func (a *App) sourceScope() {
-	// Rebuild the chips only when the connection set really changes: a
-	// periodic list refresh must not replace them under a press.
-	ui.DynamicOn(func() string {
-		a.rev.Get()
-		conns := a.inventoryConnections()
-		settings := a.settings.Get()
-		var b strings.Builder
-		for _, conn := range conns {
-			fmt.Fprintf(&b, "%s|%s|%d|%v|", conn.Source.ID, view.SourceLabel(conn.Source), sourceSection(settings, conn.Source), conn.State)
-		}
-		return b.String()
-	}, func(_ string) {
-		a.sourceScopeBody(a.inventoryConnections())
-	})
-}
-
-// sourceScopeBody is the host/tool scope under the search row: a static name
-// when there is only one source, a row of toggle chips on desktop, and one
-// compact multi-select button on a phone where a wrapped chip row would take
-// too much of the window. Chips are multi-select: a source can be added or
-// removed without opening a menu, and an empty choice means every source.
-func (a *App) sourceScopeBody(conns []*client.Conn) {
-	if len(conns) == 0 {
-		return
-	}
-	if len(conns) == 1 {
-		ui.Row().Style(style.Grow(1), style.MinHeight(max(Space24, a.tapMin())), style.Padding(0, Space4), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-			ui.Text(view.SourceLabel(conns[0].Source)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
-		})
-		return
-	}
-	if a.phone() {
-		a.sourceScopePicker(conns)
-		return
-	}
-	a.sourceScopeChips(conns)
-}
 
 // sourceScopeTexts names the scope control for the inventory it belongs to:
 // hosts in herdr, tools in History, sources in Hermes.
@@ -591,146 +540,126 @@ func sourceScopeTexts(kind inventoryKind) (label, all string) {
 	return S("sidebar.sourceFilter"), S("sidebar.allSources")
 }
 
-func (a *App) sourceScopeChips(conns []*client.Conn) {
-	n := &a.sidebarNav
-	selected := func() []core.SourceID {
-		return slices.Clone(getSignal(n.sources))
-	}
-	chosen := func(id core.SourceID) func() bool {
-		return func() bool {
-			return slices.Contains(selected(), id)
+// sourceScopeCount is how many hosts/tools the active choice covers, in the
+// inventory's own noun.
+func sourceScopeCount(kind inventoryKind, n int) string {
+	switch kind {
+	case inventoryHerdr:
+		if n == 1 {
+			return S("sidebar.oneHost")
 		}
+		return fmt.Sprintf(S("sidebar.hostsCount"), n)
+	case inventoryHistory:
+		if n == 1 {
+			return S("sidebar.oneTool")
+		}
+		return fmt.Sprintf(S("sidebar.toolsCount"), n)
 	}
-	chip := func(key, label string, on func() bool, tip string, click func()) ui.Element {
-		b := ui.ButtonBase().Key(key).Label(label).Role(ui.RoleCheckBox).Checked(on)
-		b.Style(
-			style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center),
-			style.Padding(0, Space8), style.Radius(RadiusPill), style.NoShrink(true),
-			style.MinHeight(max(Space24, a.tapMin())), style.MaxWidth(168), style.MinWidth(0),
+	if n == 1 {
+		return S("sidebar.oneSource")
+	}
+	return fmt.Sprintf(S("sidebar.sourcesCount"), n)
+}
+
+// sourceScope is the quiet summary of an active host/tool choice. The choices
+// themselves live collected in the filter panel, because switching a source is
+// rare; an always-visible row of chips crowded the header and wrapped. When
+// nothing is chosen the strip keeps only its offset for the count on the right.
+func (a *App) sourceScope() {
+	n := &a.sidebarNav
+	ui.Show(func() bool { return len(getSignal(n.sources)) > 0 }, func() {
+		kind := a.inventory.Peek()
+		label, _ := sourceScopeTexts(kind)
+		summary := func() string {
+			return sourceScopeCount(kind, len(getSignal(n.sources)))
+		}
+		trigger := ui.ButtonBase().Key("source-scope-summary").Label(func() string { return label + " · " + summary() }).Style(
+			style.Padding(0, Space8), style.Gap(Space4), style.Radius(RadiusPill),
+			style.Background(a.pal.AccentTint), style.MinHeight(max(Space24, a.tapMin())), style.NoShrink(true),
+			style.Hover(style.Background(a.pal.AccentTint)), ui.Animate(colourTransition()),
+		).FocusRing(true).Tooltip(func() string { return label + " · " + summary() })
+		trigger.OnClick(func() {
+			open := !n.panel.Peek()
+			n.panel.Set(open)
+		})
+		trigger.Children(func() {
+			ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).Children(func() {
+				ui.Text(summary).Style(style.FontSize(FontLabel), style.TextColor(a.pal.AccentText), style.MaxLines(1), style.SingleLine(true))
+				ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.AccentText), style.NoShrink(true))
+			})
+		})
+	})
+	ui.Show(func() bool { return len(getSignal(n.sources)) == 0 }, func() {
+		ui.Spacer()
+	})
+}
+
+// sourceFilterSection is the source choices collected into the filter panel:
+// the All row, then each host/tool under its Local or Remote heading. The rows
+// stay open while several are toggled, so a multi-source choice is one visit.
+func (a *App) sourceFilterSection(conns []*client.Conn) {
+	n := &a.sidebarNav
+	label, allText := sourceScopeTexts(a.inventory.Peek())
+	row := func(key, name string, on func() bool, click func()) {
+		item := ui.ButtonBase().Key(key).Label(name).Role(ui.RoleCheckBox).Checked(on)
+		item.Style(
+			style.Width(style.Fill), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(Space8),
+			style.Padding(Space4, Space8), style.Radius(RadiusControl), style.MinHeight(max(a.actionSize(), a.tapMin())),
 			ui.Animate(colourTransition()),
 			style.Dynamic(func() style.Attr {
 				if on() {
 					return style.Of(style.Background(a.pal.AccentTint), style.Hover(style.Background(a.pal.AccentTint)))
 				}
-				return style.Of(style.Background(style.Transparent), style.Hover(style.Background(a.pal.hoverWash())))
+				return style.Of(style.Hover(style.Background(a.pal.hoverWash())))
 			}),
-		).FocusRing(true).Tooltip(tip).OnClick(click)
-		b.Children(func() {
-			ui.Text(label).Style(style.FontSize(12), style.FixedLineHeight(16), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0),
-				style.TextColor(func() style.Color {
-					if on() {
-						return a.pal.AccentText
-					}
-					return a.pal.Text2
-				}))
+		).FocusRing(true).OnClick(click)
+		item.Children(func() {
+			ui.Text(func() string {
+				if on() {
+					return "✓"
+				}
+				return ""
+			}).Style(style.Width(12), style.TextColor(a.pal.AccentText), style.NoShrink(true)).AccessHidden(true)
+			ui.Text(name).Style(style.FontSize(12), style.TextColor(func() style.Color {
+				if on() {
+					return a.pal.AccentText
+				}
+				return a.pal.Text
+			}), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1))
 		})
-		return b
 	}
-	label, allText := sourceScopeTexts(a.inventory.Peek())
-	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4), style.Wrap(true), style.Align(style.Center)).Role(ui.RoleGroup).Label(label).Children(func() {
-		chip("source-chip-all", S("sidebar.all"), func() bool { return len(getSignal(n.sources)) == 0 }, allText, func() {
+	ui.Column().Style(style.Gap(Space4)).Role(ui.RoleGroup).Label(label).Children(func() {
+		a.label(label, a.pal.Text3)
+		row("source-filter-all", allText, func() bool { return len(getSignal(n.sources)) == 0 }, func() {
 			a.setSidebarSources(nil)
 		})
 		settings := a.settings.Get()
+		hasLocal, hasRemote := false, false
 		for _, conn := range conns {
-			id := conn.Source.ID
-			name := view.SourceLabel(conn.Source)
-			tip := name + " · " + sourceSection(settings, conn.Source).title()
-			chip("source-chip-"+string(id), name, chosen(id), tip, func() {
-				a.toggleSidebarSource(id)
-			})
+			if sourceSection(settings, conn.Source) == settingsRemote {
+				hasRemote = true
+			} else {
+				hasLocal = true
+			}
 		}
-	})
-}
-
-// sourceScopePicker is the phone's compact multi-select: one trigger naming
-// the current choice, opening a list whose rows stay open while several are
-// toggled, as a checklist rather than a one-shot menu.
-func (a *App) sourceScopePicker(conns []*client.Conn) {
-	c := ui.Current()
-	n := &a.sidebarNav
-	open := ui.NewSignal(false)
-	label, allText := sourceScopeTexts(a.inventory.Peek())
-	trigger := ui.ButtonBase().Key("source-filter-trigger").Label(label).Style(
-		style.Grow(1), style.MinWidth(0), style.Padding(0, Space4), style.Radius(RadiusPill),
-		style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
-		style.MinHeight(max(Space24, a.tapMin())),
-	).FocusRing(true)
-	trigger.Children(func() {
-		ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
-			ui.Text(func() string {
-				ids := getSignal(n.sources)
-				if len(ids) == 0 {
-					return allText
+		for _, section := range []settingsSection{settingsLocal, settingsRemote} {
+			heading := false
+			for _, conn := range conns {
+				if sourceSection(settings, conn.Source) != section {
+					continue
 				}
-				names := make([]string, 0, len(ids))
-				for _, id := range ids {
-					names = append(names, a.sourceName(id))
+				if hasLocal && hasRemote && !heading {
+					a.label(section.title(), a.pal.Text3).Style(style.Padding(Space4, Space8, 0, Space8))
+					heading = true
 				}
-				return strings.Join(names, ", ")
-			}).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
-			ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3), style.NoShrink(true))
-		})
-	})
-	trigger.OnClick(func() {
-		open.Set(!open.Peek())
-	})
-	ui.PopoverBase(trigger, open, func(panel ui.Element) {
-		panel.Style(style.Padding(Space4), style.Radius(RadiusControl), style.Overflow(style.Clip))
-		a.popoverSurface(panel)
-		_, height := windowSize(c)
-		ui.ScrollView().Key("source-filter-options").Style(style.MaxHeight(min(float32(360), height/2))).Children(func() {
-			row := func(key, label string, on func() bool, click func()) {
-				item := ui.ButtonBase().Key(key).Label(label).Role(ui.RoleCheckBox).Checked(on)
-				item.Style(
-					style.Width(style.Fill), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(Space8),
-					style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()),
-					ui.Animate(colourTransition()),
-					style.Dynamic(func() style.Attr {
-						if on() {
-							return style.Of(style.Background(a.pal.AccentTint), style.Hover(style.Background(a.pal.AccentTint)))
-						}
-						return style.Of(style.Hover(style.Background(a.pal.hoverWash())))
-					}),
-				).FocusRing(true).OnClick(click)
-				item.Children(func() {
-					ui.Text(func() string {
-						if on() {
-							return "✓"
-						}
-						return ""
-					}).Style(style.Width(12), style.TextColor(a.pal.AccentText), style.NoShrink(true))
-					ui.Text(label).Style(style.FontSize(12), style.TextColor(func() style.Color {
-						if on() {
-							return a.pal.AccentText
-						}
-						return a.pal.Text
-					}), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1))
+				id := conn.Source.ID
+				row("source-filter-"+string(id), view.SourceLabel(conn.Source), func() bool {
+					return slices.Contains(getSignal(n.sources), id)
+				}, func() {
+					a.toggleSidebarSource(id)
 				})
 			}
-			row("source-option-all", allText, func() bool { return len(getSignal(n.sources)) == 0 }, func() {
-				a.setSidebarSources(nil)
-			})
-			settings := a.settings.Get()
-			for _, section := range []settingsSection{settingsLocal, settingsRemote} {
-				heading := false
-				for _, conn := range conns {
-					if sourceSection(settings, conn.Source) != section {
-						continue
-					}
-					if !heading {
-						a.label(section.title(), a.pal.Text3).Style(style.Padding(Space8, Space12))
-						heading = true
-					}
-					id := conn.Source.ID
-					row("source-option-"+string(id), view.SourceLabel(conn.Source), func() bool {
-						return slices.Contains(getSignal(n.sources), id)
-					}, func() {
-						a.toggleSidebarSource(id)
-					})
-				}
-			}
-		})
+		}
 	})
 }
 
@@ -820,6 +749,13 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 				return float64(min(h*.74, max(120, room()-140)))
 			})).Children(func() {
 				ui.Column().Style(style.Gap(Space8), style.Padding(0, Space12, Space12, Space12)).Children(func() {
+					ui.Dynamic(func() {
+						a.rev.Get()
+						conns := a.inventoryConnections()
+						if len(conns) > 1 || len(getSignal(n.sources)) > 0 {
+							a.sourceFilterSection(conns)
+						}
+					})
 					for _, section := range surface.sections {
 						if section.facet != nil {
 							if value := a.facetValue(kind, section.facet.label); value != nil {
