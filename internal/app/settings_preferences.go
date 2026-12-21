@@ -260,6 +260,11 @@ func (a *App) appearanceFields(s store.Settings) {
 				s.ConfirmClose = on
 			})
 		})
+		a.preferenceSwitch(S("settings.skipCloseConfirm"), s.SkipCloseConfirm, func(on bool) {
+			a.setSettings(func(s *store.Settings) {
+				s.SkipCloseConfirm = on
+			})
+		})
 	})
 }
 func (a *App) terminalPreferenceFields(s store.Settings) {

@@ -685,7 +685,7 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 	})
 	state := a.watchTerminalScreen(t)
 	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
-		if a.term != t || !t.focusGrid || t.native == nil {
+		if !a.deckActive() || a.term != t || !t.focusGrid || t.native == nil {
 			return
 		}
 		if grid := t.native.grid; grid.Valid() {

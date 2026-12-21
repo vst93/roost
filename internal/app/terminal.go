@@ -175,11 +175,13 @@ func (a *App) loadTerminalLayout(t *termPane) {
 	}()
 }
 
-// applyTerminalLayout opens the other panes of a split tab as tiles of the same
-// screen. It waits until every pane is known before adding any, so a screen is
-// either the layout the runtime reported or the single focused pane.
+// applyTerminalLayout makes the open screen match the runtime's layout: panes
+// that left are released, new ones are opened, and the geometry (including a
+// screen that collapsed back to one pane) is the runtime's. It validates every
+// pane before changing anything, so a partial answer never half-rewrites the
+// screen.
 func (a *App) applyTerminalLayout(t *termPane, layout adapter.Layout) {
-	if layout.Zoomed || len(layout.Panes) < 2 {
+	if layout.Zoomed || len(layout.Panes) == 0 {
 		return
 	}
 	if layout.Tab != "" && t.pane.Tab != "" && layout.Tab != t.pane.Tab {
@@ -188,9 +190,11 @@ func (a *App) applyTerminalLayout(t *termPane, layout adapter.Layout) {
 	if layout.Workspace != "" && t.pane.Workspace != "" && layout.Workspace != t.pane.Workspace {
 		return
 	}
+	wanted := make(map[core.SessionKey]bool, len(layout.Panes))
 	var add []*termPane
 	for _, pane := range layout.Panes {
 		k := core.SessionKey{Source: t.key.Source, ID: pane.ID}
+		wanted[k] = true
 		if _, ok := a.terms[k]; ok {
 			continue
 		}
@@ -203,8 +207,17 @@ func (a *App) applyTerminalLayout(t *termPane, layout adapter.Layout) {
 	if a.terms == nil {
 		a.terms = map[core.SessionKey]*termPane{}
 	}
+	for k, pt := range a.terms {
+		if !wanted[k] {
+			a.closeTermPane(pt)
+			delete(a.terms, k)
+		}
+	}
 	for _, pt := range add {
 		a.terms[pt.key] = pt
+	}
+	if a.term != nil && !wanted[a.term.key] && t != nil && wanted[t.key] {
+		a.term = t
 	}
 	a.termLayout = layout
 	for _, pt := range add {
@@ -312,34 +325,38 @@ func (a *App) readTerminalPane(t *termPane) {
 		})
 	}()
 }
-func (a *App) closeTerminal() {
-	closeOne := func(t *termPane) {
-		if t == nil {
-			return
-		}
-		if t.input != nil && t.input.text.Get() != "" {
-			if a.terminalInputs == nil {
-				a.terminalInputs = map[terminalIdentity]*terminalInputDraft{}
-			}
-			a.terminalInputs[identityOf(t.pane)] = t.input
-		}
-		if t.cancel != nil {
-			t.cancel()
-			t.seq++
-		}
-		if t.native != nil {
-			t.native.Close()
-		}
-		if t.term != nil {
-			t.term.Close()
-		}
+
+// closeTermPane releases one pane's live view and keeps any draft it had.
+func (a *App) closeTermPane(t *termPane) {
+	if t == nil {
+		return
 	}
+	if t.input != nil && t.input.text.Get() != "" {
+		if a.terminalInputs == nil {
+			a.terminalInputs = map[terminalIdentity]*terminalInputDraft{}
+		}
+		a.terminalInputs[identityOf(t.pane)] = t.input
+	}
+	if t.cancel != nil {
+		t.cancel()
+		t.seq++
+	}
+	if t.native != nil {
+		t.native.Close()
+		t.native = nil
+	}
+	if t.term != nil {
+		t.term.Close()
+		t.term = nil
+	}
+}
+func (a *App) closeTerminal() {
 	for _, t := range a.terms {
-		closeOne(t)
+		a.closeTermPane(t)
 	}
 	if a.term != nil {
 		if cur, ok := a.terms[a.term.key]; !ok || cur != a.term {
-			closeOne(a.term)
+			a.closeTermPane(a.term)
 		}
 	}
 	a.terms = nil

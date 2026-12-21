@@ -23,6 +23,129 @@ func (a *App) closable(s core.Session) bool {
 	_, ok = conn.Adapter.(adapter.Closer)
 	return ok
 }
+
+// closeScreenTarget picks the pane the screen should focus after the closed
+// pane leaves: the next one in the screen's own order, wrapping to the previous
+// one at the end. A split screen stays open on that neighbour instead of
+// dropping to the list.
+func (a *App) closeScreenTarget(s core.Session) (core.SessionKey, bool) {
+	if !a.originalTerminalVisible() || a.term == nil || len(a.terms) < 2 {
+		return core.SessionKey{}, false
+	}
+	closedKey := s.Key()
+	if a.terms[closedKey] == nil {
+		return core.SessionKey{}, false
+	}
+	tab := a.term.pane.Tab
+	if a.termLayout.Tab != "" && tab != "" && a.termLayout.Tab != tab {
+		return core.SessionKey{}, false
+	}
+	var order []core.SessionKey
+	for _, p := range a.termLayout.Panes {
+		k := core.SessionKey{Source: s.Source, ID: p.ID}
+		if a.terms[k] != nil {
+			order = append(order, k)
+		}
+	}
+	if len(order) < 2 {
+		for k := range a.terms {
+			if k.Source == s.Source {
+				order = append(order, k)
+			}
+		}
+	}
+	at := -1
+	for i, k := range order {
+		if k == closedKey {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return core.SessionKey{}, false
+	}
+	for i := at + 1; i < len(order); i++ {
+		if order[i] != closedKey && a.terms[order[i]] != nil {
+			return order[i], true
+		}
+	}
+	for i := at - 1; i >= 0; i-- {
+		if order[i] != closedKey && a.terms[order[i]] != nil {
+			return order[i], true
+		}
+	}
+	return core.SessionKey{}, false
+}
+
+// nextSidebarKeyAfter is the next tab in the list's order: the row after the
+// closed one, or the previous row when it was last. Empty when the list has
+// nothing else.
+func (a *App) nextSidebarKeyAfter(k core.SessionKey) core.SessionKey {
+	var keys []core.SessionKey
+	for _, it := range a.sidebarItems() {
+		if it.row.Session.ID == "" {
+			continue
+		}
+		keys = append(keys, it.row.Session.Key())
+	}
+	at := -1
+	for i, key := range keys {
+		if key == k {
+			at = i
+			break
+		}
+	}
+	if len(keys) == 0 {
+		return core.SessionKey{}
+	}
+	if at < 0 {
+		return keys[0]
+	}
+	if at+1 < len(keys) {
+		return keys[at+1]
+	}
+	if at-1 >= 0 {
+		return keys[at-1]
+	}
+	return core.SessionKey{}
+}
+
+// finishSplitClose stays on the split screen after one pane closed, focusing
+// its neighbour and applying the runtime's new geometry for the tab.
+func (a *App) finishSplitClose(closed core.SessionKey, target *termPane, layout adapter.Layout, haveLayout bool) {
+	if closedPane := a.terms[closed]; closedPane != nil && closedPane != target {
+		a.closeTermPane(closedPane)
+		delete(a.terms, closed)
+	}
+	a.splitDrag = splitDragState{}
+	a.splitAreas = nil
+	a.splitSeq++
+	if sess, ok := a.client.Session(target.key); ok {
+		target.pane = sess
+	}
+	// Take the keyboard before the selection changes: the page can rebuild as
+	// the signal is set, and the single view it makes consumes this flag.
+	target.focusGrid = true
+	if a.term == nil || a.selected.Get() == closed || a.term.key == closed {
+		a.term = target
+		a.selected.Set(target.key)
+		a.hasSel.Set(true)
+		a.clearUnread(target.key)
+		a.selectSessionInventory(target.pane)
+		if len(a.navigation.keys) == 0 {
+			a.navigation.record(a.selected.Peek())
+		}
+		a.navigation.record(target.key)
+	}
+	a.termOpen.Set(true)
+	if haveLayout {
+		a.applyTerminalLayout(target, layout)
+	} else {
+		a.loadTerminalLayout(target)
+	}
+	a.refresh()
+}
+
 func (a *App) closeSession(s core.Session) {
 	if !a.closable(s) || a.closingSession {
 		return
@@ -35,16 +158,27 @@ func (a *App) closeSession(s core.Session) {
 	if !ok {
 		return
 	}
+	closedKey := s.Key()
+	splitTarget, splitClose := a.closeScreenTarget(s)
+	nextKey := a.nextSidebarKeyAfter(closedKey)
 	a.closingSession = true
 	cl := a.client
-	seq := a.loadSeq
-	wasOpen := a.hasSel.Get() && a.selected.Get() == s.Key()
+	wasOpen := a.hasSel.Get() && a.selected.Get() == closedKey
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 		defer cancel()
 		err := closer.CloseSession(ctx, s)
 		if err == nil {
 			err = cl.Refresh(ctx, s.Source)
+		}
+		var layout adapter.Layout
+		haveLayout := false
+		if err == nil && splitClose {
+			if _, ok := cl.Session(splitTarget); ok {
+				if l, lerr := cl.Layout(ctx, splitTarget); lerr == nil {
+					layout, haveLayout = l, true
+				}
+			}
 		}
 		a.update(func() {
 			a.closingSession = false
@@ -55,10 +189,33 @@ func (a *App) closeSession(s core.Session) {
 				a.toastErr(fmt.Sprintf(S("terminal.closeFailed"), err))
 				return
 			}
+			if splitClose && a.originalTerminalVisible() && a.terms[closedKey] != nil {
+				if target := a.terms[splitTarget]; target != nil {
+					if _, ok := cl.Session(splitTarget); ok {
+						a.finishSplitClose(closedKey, target, layout, haveLayout)
+						return
+					}
+				}
+			}
 			// A pane reopened while the close was in flight is the new
 			// conversation, not the one being closed.
-			if wasOpen && a.selected.Get() == s.Key() && a.loadSeq == seq {
+			cur, reopened := cl.Session(closedKey)
+			reopened = reopened && identityOf(cur) != identityOf(s)
+			if wasOpen && a.selected.Get() == closedKey && !reopened {
+				if nextKey.ID != "" {
+					if _, ok := cl.Session(nextKey); ok {
+						a.open(nextKey)
+						return
+					}
+				}
 				a.showSessionList()
+				return
+			}
+			if !wasOpen && a.terms[closedKey] != nil && a.originalTerminalVisible() {
+				a.closeTermPane(a.terms[closedKey])
+				delete(a.terms, closedKey)
+				a.loadTerminalLayout(a.term)
+				a.refresh()
 			}
 		})
 	}()
@@ -89,7 +246,8 @@ func (a *App) requestCloseSession(s core.Session) {
 	if !a.closable(s) {
 		return
 	}
-	if !a.settings.Get().ConfirmClose {
+	st := a.settings.Get()
+	if st.SkipCloseConfirm || !st.ConfirmClose {
 		a.closeSession(s)
 		return
 	}

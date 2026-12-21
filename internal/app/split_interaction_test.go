@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,7 @@ type splitRightFixture struct {
 	mu      sync.Mutex
 	split   bool
 	down    bool
+	closed  string
 	ratio   float64
 	resizes []splitResizeCall
 	sent    chan string
@@ -32,7 +34,7 @@ type splitRightFixture struct {
 
 func (f *splitRightFixture) List(context.Context) ([]core.Session, error) {
 	f.mu.Lock()
-	split := f.split
+	split, closed := f.split, f.closed
 	f.mu.Unlock()
 	out := []core.Session{{
 		ID: "w1:p1", Title: "first shell", Status: core.StatusIdle, Runtime: "tui",
@@ -46,7 +48,17 @@ func (f *splitRightFixture) List(context.Context) ([]core.Session, error) {
 			Tab: "w1:t1", TabLabel: "Screen", TabOrder: 1, TerminalID: "term2", TerminalOnly: true,
 		})
 	}
+	if closed != "" {
+		out = slices.DeleteFunc(out, func(s core.Session) bool { return s.ID == closed })
+	}
 	return out, nil
+}
+
+func (f *splitRightFixture) CloseSession(_ context.Context, s core.Session) error {
+	f.mu.Lock()
+	f.closed = s.ID
+	f.mu.Unlock()
+	return nil
 }
 
 func (f *splitRightFixture) ReadScreen(_ context.Context, pane string) (adapter.Screen, error) {
@@ -66,8 +78,17 @@ func (f *splitRightFixture) layoutLocked(s core.Session) adapter.Layout {
 		Workspace: "w1", Tab: "w1:t1", Area: adapter.LayoutRect{X: 0, Y: 0, W: 100, H: 40},
 		FocusedPaneID: s.ID,
 	}
-	if !f.split {
-		layout.Panes = []adapter.LayoutPane{{ID: "w1:p1", Rect: adapter.LayoutRect{W: 100, H: 40}, Focused: true}}
+	if !f.split || f.closed != "" {
+		remaining := s.ID
+		if remaining == f.closed || remaining == "" {
+			if f.closed == "w1:p2" {
+				remaining = "w1:p1"
+			} else {
+				remaining = "w1:p2"
+			}
+		}
+		layout.FocusedPaneID = remaining
+		layout.Panes = []adapter.LayoutPane{{ID: remaining, Rect: adapter.LayoutRect{W: 100, H: 40}, Focused: true}}
 		return layout
 	}
 	ratio := f.ratio
