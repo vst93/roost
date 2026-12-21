@@ -968,17 +968,7 @@ func (a *App) open(k core.SessionKey) {
 	// Another pane of the screen already open is a focus move, not a new
 	// terminal: clicking a sibling row keeps the split screen and focuses it.
 	if t, ok := a.termInScreen(k); ok && a.originalTerminalVisible() {
-		a.selected.Set(k)
-		a.hasSel.Set(true)
-		a.term = t
-		if len(a.navigation.keys) == 0 {
-			a.navigation.record(a.selected.Peek())
-		}
-		a.navigation.record(k)
-		a.clearUnread(k)
-		a.selectSessionInventory(t.pane)
-		t.focusGrid = true
-		a.refresh()
+		a.focusTermPane(t)
 		return
 	}
 	if _, isRoom := core.RoomIDOf(k); isRoom {

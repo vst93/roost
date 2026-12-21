@@ -107,22 +107,24 @@ func (a *App) termInScreen(k core.SessionKey) (*termPane, bool) {
 // focusTermPane moves the keyboard and the selection to another tile of the
 // same screen, without closing the terminal or rebuilding the screen.
 func (a *App) focusTermPane(t *termPane) {
-	if t == nil || a.term == t {
+	if t == nil {
 		return
 	}
 	cur, ok := a.terms[t.key]
 	if !ok || cur != t {
 		return
 	}
-	a.term = t
-	a.selected.Set(t.key)
-	a.hasSel.Set(true)
-	a.clearUnread(t.key)
-	a.selectSessionInventory(t.pane)
-	if len(a.navigation.keys) == 0 {
-		a.navigation.record(a.selected.Peek())
+	if a.term != t {
+		a.term = t
+		a.selected.Set(t.key)
+		a.hasSel.Set(true)
+		a.clearUnread(t.key)
+		a.selectSessionInventory(t.pane)
+		if len(a.navigation.keys) == 0 {
+			a.navigation.record(a.selected.Peek())
+		}
+		a.navigation.record(t.key)
 	}
-	a.navigation.record(t.key)
 	t.focusGrid = true
 	a.refresh()
 }
@@ -395,51 +397,8 @@ func (a *App) terminalView() {
 	})
 }
 func (a *App) originalTerminalView() {
-	c := ui.Current()
 	t := a.term
-	// A read may finish after the pane mounted. Keep the grid mounted across
-	// snapshots, but replace the loading view when its renderer arrives.
-	type paneState struct {
-		native                   *terminalScreen
-		current, keyboard, ready bool
-	}
-	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
-		if !a.termLive(t) || t.native == nil {
-			return
-		}
-		st := a.settings.Get()
-		if !t.native.paddingMatches(st.TerminalPaddingX, st.TerminalPaddingY) {
-			t.native.Close()
-			t.native, _ = a.newTerminalScreen(t)
-		}
-	})
-	state := ui.NewMemo(func() paneState {
-		a.rev.Get()
-		s, exists := a.client.Session(t.key)
-		current := exists && identityOf(s) == identityOf(t.pane) && a.connected(t.key)
-		keyboard := false
-		if conn, ok := a.client.Conn(t.key.Source); ok && t.native != nil && conn.Caps.Has(core.CapTerminal|core.CapKeys) {
-			_, keyboard = conn.Adapter.(adapter.TerminalKeys)
-		}
-		return paneState{t.native, current, keyboard, current && !t.readAt.IsZero() && t.err == nil && t.keyErr == nil && !a.navigationBlocked()}
-	})
-	ui.Watch(func() time.Duration {
-		a.rev.Get()
-		p := state.Get()
-		if !p.keyboard || !p.ready || t.loading || c.WindowHidden().Get() || p.native.live.Load() {
-			return 0
-		}
-		return a.terminalPollDelay(t)
-	}, func(delay, _ time.Duration) {
-		if delay > 0 {
-			ui.OnCleanup(c.After(delay, func() {
-				if a.termLive(t) && t.native != nil && !t.native.live.Load() {
-					t.inputReceived = false
-					a.readTerminal()
-				}
-			}))
-		}
-	})
+	state := a.watchTerminalScreen(t)
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, Space4, paneInset, Space4), style.Gap(Space4)).Children(func() {
 		ui.Dynamic(func() {
 			a.rev.Get()
@@ -456,22 +415,7 @@ func (a *App) originalTerminalView() {
 			}
 		})
 		sheet.Children(func() {
-			ui.DynamicOn(state.Get, func(p paneState) {
-				if p.native == nil {
-					a.terminalTextView(t)
-					return
-				}
-				st := a.settings.Get()
-				t.nativeFocused = p.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, p.keyboard && p.ready)
-			})
-			ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
-				if !a.termLive(t) || t.native == nil {
-					return
-				}
-				st := a.settings.Get()
-				t.native.noteSize(t)
-				t.native.applyLook(a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect)
-			})
+			a.terminalPaneBody(t, state)
 		})
 		ui.Show(func() bool { return !state.Get().keyboard }, func() {
 			a.terminalInputView(t)
@@ -549,10 +493,11 @@ func (a *App) terminalHeaderActions() {
 					})
 				}
 				if a.splitter(t.key.Source) != nil && t.pane.ID != "" {
-					m.Item(S("pane.splitRight")).Disabled(a.splittingPane).OnClick(func() {
+					disabled := a.splittingPane || a.splitLimitReached(t.pane)
+					m.Item(S("pane.splitRight")).Disabled(disabled).OnClick(func() {
 						a.splitPane(t.pane, adapter.SplitRight)
 					})
-					m.Item(S("pane.splitDown")).Disabled(a.splittingPane).OnClick(func() {
+					m.Item(S("pane.splitDown")).Disabled(disabled).OnClick(func() {
 						a.splitPane(t.pane, adapter.SplitDown)
 					})
 				}
@@ -636,7 +581,9 @@ func (a *App) terminalHeaderActions() {
 	})
 }
 func (a *App) terminalTextView(t *termPane) {
-	ui.ScrollView().Key(identityOf(t.pane)).Style(style.Grow(1), style.Width(style.Fill), style.Padding(Space12, Space16)).TrackScroll(t.scroll).Children(func() {
+	ui.ScrollView().Key(identityOf(t.pane)).Style(style.Grow(1), style.Width(style.Fill), style.Padding(Space12, Space16)).TrackScroll(t.scroll).OnClick(func() {
+		a.focusTermPane(t)
+	}).Children(func() {
 		ui.Text(func() string {
 			a.rev.Get()
 			if t.screen.Text != "" {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -175,19 +176,28 @@ func (a *App) deckActive() bool {
 }
 
 // terminalDeckKey changes only when the structure of the terminal body changes
-// (single pane or which panes make up the screen), so focus moving between
-// tiles does not remake the grids.
+// (single pane or the layout of panes that make up the screen), so focus
+// moving between tiles does not remake the grids.
 func (a *App) terminalDeckKey() string {
 	t := a.term
 	if t == nil || !t.original {
 		return ""
 	}
-	if root := a.screenTree(); root != nil && a.termLayout.Tab != "" {
-		var ids []string
+	if root := a.screenTree(); root != nil {
+		var b strings.Builder
+		b.WriteString("deck:")
+		b.WriteString(string(t.key.Source))
+		b.WriteByte(':')
+		b.WriteString(a.termLayout.Tab)
+		b.WriteByte(':')
+		b.WriteString(termDeckSignature(root))
 		for _, p := range a.termLayout.Panes {
-			ids = append(ids, p.ID)
+			fmt.Fprintf(&b, "|p:%s@%d,%d,%d,%d", p.ID, p.Rect.X, p.Rect.Y, p.Rect.W, p.Rect.H)
 		}
-		return "deck:" + string(t.key.Source) + ":" + a.termLayout.Tab + ":" + strings.Join(ids, ",")
+		for _, sp := range a.termLayout.Splits {
+			fmt.Fprintf(&b, "|s:%s@%d,%d,%d,%d", sp.Direction, sp.Rect.X, sp.Rect.Y, sp.Rect.W, sp.Rect.H)
+		}
+		return b.String()
 	}
 	return "single:" + string(t.key.Source) + ":" + t.key.ID
 }
@@ -196,22 +206,20 @@ func (a *App) terminalDeckKey() string {
 // in the runtime's own layout, with the focused pane carrying the status line
 // and the keyboard.
 func (a *App) originalTerminalDeckView() {
+	root := a.screenTree()
+	if root == nil || a.term == nil {
+		return
+	}
+	source := a.term.key.Source
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, Space4, paneInset, Space4), style.Gap(Space4)).Children(func() {
 		ui.Dynamic(func() {
 			a.rev.Get()
-			if a.term != nil {
-				a.terminalStatus(a.term, true)
+			if cur := a.term; cur != nil {
+				a.terminalStatus(cur, a.terminalPaneState(cur).current)
 			}
 		})
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
-			ui.Dynamic(func() {
-				a.rev.Get()
-				root := a.screenTree()
-				if root == nil || a.term == nil {
-					return
-				}
-				a.appendScreenNode(root, a.term.key.Source)
-			})
+			a.appendScreenNode(root, source)
 		})
 		ui.Show(func() bool {
 			a.rev.Get()
@@ -236,7 +244,7 @@ func (a *App) appendScreenNode(n *screenNode, source core.SourceID) {
 	if n.paneID != "" {
 		k := core.SessionKey{Source: source, ID: n.paneID}
 		t := a.terms[k]
-		el := a.screenPaneTile(t, t != nil && a.term == t)
+		el := a.screenPaneTile(t)
 		el.Style(style.Grow(n.weight), style.Basis(0), style.MinWidth(0), style.MinHeight(0))
 		return
 	}
@@ -273,66 +281,135 @@ func (a *App) termPaneReady(t *termPane) (keyboard, ready bool) {
 	return keyboard, ready
 }
 
-func (a *App) screenPaneTile(t *termPane, focused bool) ui.Element {
-	attrs := []style.Attr{style.Grow(1), style.Basis(0), style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Gap(Space4)}
-	tile := ui.Column().Style(attrs...)
-	tile.Children(func() {
-		headH := float32(22)
-		if a.phone() {
-			headH = TouchTarget
-		}
-		hattrs := []style.Attr{style.Height(headH), style.NoShrink(true), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl)}
-		if focused {
-			hattrs = append(hattrs, style.Background(a.pal.Selected))
-		}
-		header := ui.Row().Style(hattrs...).Label(S("pane.focusTile")).OnClick(func() {
-			a.focusTermPane(t)
-		})
-		header.Children(func() {
-			if t == nil {
-				return
-			}
-			title := a.sessionTitle(t.pane)
-			if strings.TrimSpace(title) == "" {
-				title = t.pane.TabLabel
-			}
-			if strings.TrimSpace(title) == "" {
-				title = t.pane.ID
-			}
-			if t.pane.Agent != "" {
-				a.herdrAgentBadge(t.pane.Agent)
-			} else {
-				ui.Icon(icon("terminal")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
-			}
-			ui.Text(title).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1))
-		})
-		if t == nil {
+// screenPaneTile is one pane of a split screen. The tile carries no heading of
+// its own: the sidebar already names every pane, and a second copy over each
+// half only took rows from the terminal.
+func (a *App) screenPaneTile(t *termPane) ui.Element {
+	tile := ui.Column().Style(style.Grow(1), style.Basis(0), style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0))
+	if t == nil {
+		return tile
+	}
+	// A click anywhere on the tile focuses its pane: the border, the padding,
+	// or the grid the terminal draws.
+	tile.OnClick(func() {
+		a.focusTermPane(t)
+	})
+	state := a.watchTerminalScreen(t)
+	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
+		if a.term != t || !t.focusGrid || t.native == nil {
 			return
 		}
-		sattrs := []style.Attr{style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Radius(RadiusPanel), style.Overflow(style.Clip), style.Background(a.pal.Bg), style.BorderWidth(1), style.BorderColor(a.pal.Hairline)}
-		if focused {
-			sattrs[len(sattrs)-1] = style.BorderColor(a.pal.Accent)
+		if grid := t.native.grid; grid.Valid() {
+			t.focusGrid = false
+			grid.Focus()
 		}
-		sheet := ui.Column().Style(sattrs...).Key("terminal-sheet:" + t.key.ID)
+	})
+	tile.Children(func() {
+		sheet := ui.Column().Key("terminal-sheet:"+t.key.ID).Style(
+			style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0),
+			style.Radius(RadiusPanel), style.Overflow(style.Clip),
+		).OnClick(func() {
+			a.focusTermPane(t)
+		})
+		a.terminalGlass(sheet)
+		sheet.Style(style.Dynamic(func() style.Attr {
+			a.rev.Get()
+			if a.term == t {
+				return style.BorderColor(a.pal.Accent)
+			}
+			return style.BorderColor(a.pal.Hairline)
+		}))
 		sheet.Draw(func(_ *ui.Painter, _ ui.Rect) {
-			if t.native != nil {
+			if a.termLive(t) && t.native != nil {
 				t.native.noteSize(t)
 			}
 		})
 		sheet.Children(func() {
-			if t.native == nil {
-				a.terminalTextView(t)
-				return
-			}
-			st := a.settings.Get()
-			kb, ready := a.termPaneReady(t)
-			t.nativeFocused = t.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, focused && kb && ready)
+			a.terminalPaneBody(t, state)
 		})
 	})
-	if focused {
-		tile.Style(style.Grow(1), style.Basis(0), style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Gap(Space4))
-	}
 	return tile
+}
+
+// termPaneState is what a pane's grid depends on to be mounted and ready: a
+// renderer, a session identity and a connection that still hold, and a screen
+// that has been read. Focus is not part of it, so moving between tiles does
+// not remake the grid that holds the keyboard.
+type termPaneState struct {
+	native                   *terminalScreen
+	current, keyboard, ready bool
+}
+
+func (a *App) terminalPaneState(t *termPane) termPaneState {
+	s, exists := a.client.Session(t.key)
+	current := exists && identityOf(s) == identityOf(t.pane) && a.connected(t.key)
+	keyboard := false
+	if conn, ok := a.client.Conn(t.key.Source); ok && t.native != nil && conn.Caps.Has(core.CapTerminal|core.CapKeys) {
+		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
+	}
+	return termPaneState{t.native, current, keyboard, current && !t.readAt.IsZero() && t.err == nil && t.keyErr == nil && !a.navigationBlocked()}
+}
+
+// watchTerminalScreen keeps one pane's renderer and its snapshot polling alive
+// wherever the pane is drawn: the single terminal view or one tile of a split
+// screen. It returns the memo the grid is mounted from.
+func (a *App) watchTerminalScreen(t *termPane) *ui.Memo[termPaneState] {
+	c := ui.Current()
+	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
+		if t == nil || !a.termLive(t) || t.native == nil {
+			return
+		}
+		st := a.settings.Get()
+		if !t.native.paddingMatches(st.TerminalPaddingX, st.TerminalPaddingY) {
+			t.native.Close()
+			t.native, _ = a.newTerminalScreen(t)
+		}
+	})
+	state := ui.NewMemo(func() termPaneState {
+		a.rev.Get()
+		return a.terminalPaneState(t)
+	})
+	ui.Watch(func() time.Duration {
+		a.rev.Get()
+		p := state.Get()
+		if !p.keyboard || !p.ready || t.loading || c.WindowHidden().Get() || p.native.live.Load() {
+			return 0
+		}
+		return a.terminalPollDelay(t)
+	}, func(delay, _ time.Duration) {
+		if delay > 0 {
+			ui.OnCleanup(c.After(delay, func() {
+				if a.termLive(t) && t.native != nil && !t.native.live.Load() {
+					t.inputReceived = false
+					a.readTerminalPane(t)
+				}
+			}))
+		}
+	})
+	return state
+}
+
+// terminalPaneBody draws one pane's grid, or its text fallback while its
+// renderer is still arriving. DynamicOn is keyed by the pane state and fn is
+// not tracked, so updates inside the terminal (rows, selection, live frames)
+// repaint without remaking the grid and losing its focus.
+func (a *App) terminalPaneBody(t *termPane, state *ui.Memo[termPaneState]) {
+	ui.DynamicOn(state.Get, func(p termPaneState) {
+		if p.native == nil {
+			a.terminalTextView(t)
+			return
+		}
+		st := a.settings.Get()
+		t.nativeFocused = p.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, p.keyboard && p.ready)
+	})
+	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
+		if !a.termLive(t) || t.native == nil {
+			return
+		}
+		st := a.settings.Get()
+		t.native.noteSize(t)
+		t.native.applyLook(a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect)
+	})
 }
 
 // termDeckSignature is a short description used in diagnostics and tests.

@@ -23,6 +23,12 @@ import (
 // you are in, which is how herdr's API counts them, and "left" and "up" are those same
 // cuts seen from the other side.
 
+// maxScreenPanes is the most panes one tab may hold, across both split
+// directions together: one pane plus three cuts. Past it the cut buttons are
+// disabled and a cut request is refused, so a screen cannot grow into a grid
+// of slivers that no terminal can draw.
+const maxScreenPanes = 4
+
 // splitter is the runtime that can cut a pane for this source.
 func (a *App) splitter(source core.SourceID) adapter.Splitter {
 	conn, ok := a.client.Conn(source)
@@ -40,7 +46,7 @@ func (a *App) splitter(source core.SourceID) adapter.Splitter {
 // both halves.
 func (a *App) splitPane(from core.Session, direction adapter.SplitDirection) {
 	splitter := a.splitter(from.Source)
-	if splitter == nil || a.splittingPane || a.navigationBlocked() || !a.persistDraft() {
+	if splitter == nil || a.splittingPane || a.navigationBlocked() || a.splitLimitReached(from) || !a.persistDraft() {
 		return
 	}
 	a.splittingPane = true
@@ -72,25 +78,69 @@ func (a *App) splitPane(from core.Session, direction adapter.SplitDirection) {
 			if !a.originalTerminalVisible() {
 				a.openTerminal()
 			}
+			if a.term != nil && a.originalTerminalVisible() {
+				a.term.focusGrid = true
+			}
 		})
 	}()
+}
+
+// screenPaneCount is how many panes the pane's tab currently holds. The
+// runtime's listing is the usual answer; the open screen's layout covers a
+// runtime that omits panes from that list, and is checked against the tab so a
+// stale layout cannot count a different screen.
+func (a *App) screenPaneCount(s core.Session) int {
+	count := 0
+	if a.client != nil && s.Source != "" && s.Tab != "" {
+		for _, other := range a.client.Sessions() {
+			if other.Source != s.Source || other.Tab != s.Tab {
+				continue
+			}
+			if s.Workspace != "" && other.Workspace != "" && other.Workspace != s.Workspace {
+				continue
+			}
+			count++
+		}
+	}
+	if a.termLayout.Tab != "" && (s.Tab == "" || a.termLayout.Tab == s.Tab) &&
+		(s.Workspace == "" || a.termLayout.Workspace == "" || a.termLayout.Workspace == s.Workspace) &&
+		len(a.termLayout.Panes) > count {
+		count = len(a.termLayout.Panes)
+	}
+	if count < 1 {
+		count = 1
+	}
+	return count
+}
+
+// splitLimitReached reports whether the pane's tab already has as many panes
+// as a screen may hold.
+func (a *App) splitLimitReached(s core.Session) bool {
+	return a.screenPaneCount(s) >= maxScreenPanes
 }
 
 // splitButtons are the two cuts, on the terminal's header.
 //
 // They are drawn only when the runtime can do it, and only for a pane that is really
 // there: a split of a pane the runtime no longer lists is a request it would refuse.
+// At the screen's pane limit both are disabled with the reason in their tip.
 func (a *App) splitButtons(s core.Session) {
 	if a.splitter(s.Source) == nil || s.ID == "" {
 		return
 	}
+	limited := a.splitLimitReached(s)
+	disabled := a.splittingPane || limited
+	rightTip, downTip := S("pane.splitRightHint"), S("pane.splitDownHint")
+	if limited {
+		rightTip, downTip = S("pane.splitLimit"), S("pane.splitLimit")
+	}
 	right := bareIconSquare("split-right", S("pane.splitRight"), a.actionSize()).
-		Disabled(a.splittingPane).Tooltip(S("pane.splitRightHint"))
+		Disabled(disabled).Tooltip(rightTip)
 	right.OnClick(func() {
 		a.splitPane(s, adapter.SplitRight)
 	})
 	down := bareIconSquare("split-down", S("pane.splitDown"), a.actionSize()).
-		Disabled(a.splittingPane).Tooltip(S("pane.splitDownHint"))
+		Disabled(disabled).Tooltip(downTip)
 	down.OnClick(func() {
 		a.splitPane(s, adapter.SplitDown)
 	})
