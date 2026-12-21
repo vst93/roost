@@ -11,12 +11,29 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
+// idleSource reports only a finished session, so a refresh can be identical
+// without a live turn making the transcript eligible to change.
+type idleSource struct{ *fake.World }
+
+func (s idleSource) List(ctx context.Context) ([]core.Session, error) {
+	ss, err := s.World.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, session := range ss {
+		if session.ID == "s4" {
+			return []core.Session{session}, nil
+		}
+	}
+	return nil, nil
+}
+
 // A re-list that returns exactly the same sessions tells the window nothing
 // changed: its notice carries Unchanged so the open transcript is not re-read.
 func TestRefreshMarksAnUnchangedList(t *testing.T) {
 	c := New()
 	defer c.Close()
-	w := fake.New()
+	w := idleSource{World: fake.New()}
 	w.SetSource("demo")
 	w.Limited = core.CapList | core.CapRead
 	c.Add(context.Background(), core.Source{ID: "demo", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) {
@@ -49,7 +66,7 @@ func TestRefreshMarksAnUnchangedList(t *testing.T) {
 		t.Fatalf("unchanged refresh notice = %+v, want Unchanged", last)
 	}
 
-	w.Retitle("s1", "Renamed elsewhere")
+	w.Retitle("s4", "Renamed elsewhere")
 	changed, err = c.refresh(context.Background(), conn, false, false)
 	if err != nil {
 		t.Fatal(err)
@@ -113,5 +130,41 @@ func TestRoomRefreshIsThrottledUntilForced(t *testing.T) {
 	c.refreshRooms(context.Background(), conn, true)
 	if got := w.count(); got != 2 {
 		t.Fatalf("forced room read = %d, want 2", got)
+	}
+}
+
+// While a turn is running, an identical session list still cannot skip the
+// transcript read: file-backed agents append intermediate output without
+// changing any session field. The refresh notice must therefore stay marked
+// changed for an active source.
+func TestRefreshWhileActiveIsNotUnchanged(t *testing.T) {
+	c := New()
+	defer c.Close()
+	w := fake.New()
+	w.SetSource("demo")
+	c.Add(context.Background(), core.Source{ID: "demo", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) {
+		return w, nil
+	})
+	waitFor(t, func() bool { return len(c.Sessions()) > 0 })
+
+	var mu sync.Mutex
+	var notices []core.Notice
+	c.Subscribe(func(n core.Notice) {
+		mu.Lock()
+		notices = append(notices, n)
+		mu.Unlock()
+	})
+	c.mu.Lock()
+	conn := c.conns["demo"]
+	c.mu.Unlock()
+
+	if _, err := c.refresh(context.Background(), conn, false, false); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	last := notices[len(notices)-1]
+	mu.Unlock()
+	if last.Unchanged {
+		t.Fatalf("active refresh notice = %+v, want the transcript re-read while working", last)
 	}
 }

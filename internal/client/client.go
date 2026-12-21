@@ -1275,7 +1275,12 @@ func (c *Client) refresh(ctx context.Context, conn *Conn, force, rooms bool) (bo
 	}
 	c.mu.Unlock()
 	c.refreshRooms(ctx, conn, force || rooms)
-	if force || changed {
+	// An identical list is not proof the open transcript is unchanged while a
+	// turn is still running: a file-backed agent appends intermediate replies and
+	// tool rows without changing any session field. Keeping the notice marked
+	// changed makes the window reload the transcript on the active cadence
+	// instead of waiting for the final working -> done status edge.
+	if force || changed || c.sourceActive(id) {
 		c.notify(core.Notice{Source: id})
 	} else {
 		c.notify(core.Notice{Source: id, Unchanged: true})
