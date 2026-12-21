@@ -276,3 +276,114 @@ func TestComposerReadOnlyHasNoSendAction(t *testing.T) {
 		t.Fatal("read-only action mutated draft")
 	}
 }
+
+type enterSendFixture struct {
+	testFixture
+	sent chan core.SendRequest
+}
+
+func (enterSendFixture) Caps() core.Cap { return core.CapList | core.CapRead | core.CapSend }
+func (f enterSendFixture) Send(_ context.Context, req core.SendRequest) error {
+	f.sent <- req
+	return nil
+}
+
+// The Enter-sends setting swaps the composer's two chords: plain Enter sends
+// and Ctrl/Cmd+Enter inserts a new line, while the default keeps Enter as the
+// newline and Ctrl/Cmd+Enter as send. The editor's description follows it.
+func TestComposerEnterSendSetting(t *testing.T) {
+	f := enterSendFixture{sent: make(chan core.SendRequest, 4)}
+	a := newTestWith(t, func(core.Source) (adapter.Adapter, error) { return f, nil })
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := core.SessionKey{Source: "demo", ID: "recent"}
+	a.open(k)
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("composer.label")); err != nil {
+		t.Fatal(err)
+	}
+	// Default: Enter adds a line, Ctrl/Cmd+Enter sends it once.
+	tt.Type("first line")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := a.composer.Get(); got != "first line\n" {
+		t.Fatalf("default Enter left %q, want a newline", got)
+	}
+	tt.Type("second line")
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	waitForApp(t, a, func() bool { return len(f.sent) == 1 })
+	req := <-f.sent
+	if req.Text != "first line\nsecond line" {
+		t.Fatalf("default submit sent %q", req.Text)
+	}
+	waitForApp(t, a, func() bool { return !a.draining[k] && a.composer.Get() == "" })
+
+	a.setSettings(func(st *store.Settings) { st.EnterSends = true })
+	tt.Frame()
+	field, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label"))
+	if !ok || !strings.Contains(field.Description, composerKeysFor(true)) {
+		t.Fatalf("swapped description = %q, want %q", field.Description, composerKeysFor(true))
+	}
+	if containsText(tt.Texts(), S("composer.newlineKey")) {
+		t.Fatal("default hint stayed after swapping")
+	}
+	// The fixture emits no status notice, so drop the turn gate the first send
+	// installed before trying the next turn.
+	a.queueGates = nil
+	if err := tt.Click(S("composer.label")); err != nil {
+		t.Fatalf("click composer after swap: %v", err)
+	}
+	tt.Type("sent by enter")
+	tt.Key(0, ui.KeyEnter)
+	waitForApp(t, a, func() bool { return len(f.sent) == 1 })
+	req = <-f.sent
+	if req.Text != "sent by enter" {
+		t.Fatalf("swapped Enter sent %q", req.Text)
+	}
+	waitForApp(t, a, func() bool { return !a.draining[k] && a.composer.Get() == "" })
+	// The swapped alternate chord inserts a line, on either platform modifier.
+	tt.Click(S("composer.label"))
+	tt.Type("alpha")
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	tt.Frame()
+	if got := a.composer.Get(); got != "alpha\n" {
+		t.Fatalf("swapped Ctrl+Enter left %q, want alpha newline", got)
+	}
+	tt.Type("beta")
+	tt.Key(ui.Cmd, ui.KeyEnter)
+	tt.Frame()
+	if got := a.composer.Get(); got != "alpha\nbeta\n" {
+		t.Fatalf("swapped Cmd+Enter left %q, want a second newline", got)
+	}
+	select {
+	case req := <-f.sent:
+		t.Fatalf("newline chord sent unexpectedly: %+v", req)
+	default:
+	}
+}
+
+// The Appearance page carries the Enter-sends switch, off by default.
+func TestAppearanceOffersEnterToSend(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	a.openSettings()
+	a.showPreferences(settingsAppearancePage)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	label := S("settings.enterSends")
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, label)
+	if !ok {
+		t.Fatalf("appearance has no %q switch: %v", label, tt.Texts())
+	}
+	if a.settings.Get().EnterSends || sw.Checked {
+		t.Fatal("Enter-to-send must default off")
+	}
+	tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
+	tt.Frame()
+	if !a.settings.Get().EnterSends {
+		t.Fatal("tapping the switch did not turn Enter-to-send on")
+	}
+}

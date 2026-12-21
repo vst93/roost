@@ -70,6 +70,10 @@ type Settings struct {
 	// ConfirmClose asks before closing a pane from the window. It defaults on
 	// for existing settings files as well as new installs.
 	ConfirmClose bool `json:"confirm_close"`
+	// EnterSends swaps the composer's Enter chords: Enter sends and the
+	// platform's modifier+Enter inserts a new line. It is off by default, so
+	// Enter makes a new line and Ctrl/Cmd+Enter sends.
+	EnterSends bool `json:"enter_sends,omitempty"`
 	// TerminalPadding is the native terminal's inner room around its cell grid.
 	// Zero values use the defaults of 16 DIPs horizontally and 12 vertically.
 	TerminalPaddingX float32 `json:"terminal_padding_x,omitempty"`

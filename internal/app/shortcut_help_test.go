@@ -50,6 +50,38 @@ func TestShortcutHelpCatalogPlatformsAndTranslations(t *testing.T) {
 		}
 	}
 }
+
+// With Enter-to-send on, the guide swaps the submit and newline chords, and on
+// macOS it names Cmd rather than Ctrl.
+func TestShortcutHelpFollowsEnterSendSetting(t *testing.T) {
+	defer i18n.Set(i18n.EN)
+	i18n.Set(i18n.EN)
+	for _, tc := range []struct {
+		goos       string
+		enterSends bool
+		submitKeys string
+		newlineKey string
+	}{
+		{"linux", false, "Ctrl+Enter", "Enter / Shift+Enter"},
+		{"linux", true, "Enter", "Ctrl+Enter / Shift+Enter"},
+		{"darwin", false, "Cmd+Enter", "Enter / Shift+Enter"},
+		{"darwin", true, "Enter", "Cmd+Enter / Shift+Enter"},
+	} {
+		got := map[string]shortcutEntry{}
+		for _, e := range shortcutEntriesFor(tc.goos, tc.enterSends) {
+			got[e.id] = e
+		}
+		if got["submit"].keys != tc.submitKeys || got["newline"].keys != tc.newlineKey {
+			t.Errorf("%s enterSends=%v: submit=%q newline=%q", tc.goos, tc.enterSends, got["submit"].keys, got["newline"].keys)
+		}
+		for _, id := range []string{"submit", "newline"} {
+			if S(got[id].hint) == got[id].hint {
+				t.Errorf("%s: hint %q is untranslated", tc.goos, got[id].hint)
+			}
+		}
+	}
+}
+
 func TestShortcutHelpReadOnlyModalAndSettingsPreservation(t *testing.T) {
 	a := newTestNoSource(t)
 	defer a.client.Close()

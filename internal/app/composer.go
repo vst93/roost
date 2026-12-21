@@ -16,13 +16,42 @@ import (
 func composerSubmit(key ui.Key, mods ui.Modifiers) bool {
 	return key == ui.KeyEnter && (mods == ui.Ctrl || mods == ui.Cmd)
 }
-func composerKeys() string {
-	mod := "Ctrl"
-	if runtime.GOOS == "darwin" {
-		mod = "⌘"
-	}
-	return fmt.Sprintf(S("composer.newlineKey"), mod) + " · " + S("composer.recallKey")
+
+// composerEnterSends reports whether the composer's Enter chords are swapped:
+// plain Enter sends, the platform's modifier+Enter makes a new line.
+func (a *App) composerEnterSends() bool {
+	return a.settings != nil && a.settings.Get().EnterSends
 }
+
+// composerSubmitChord is the send chord for the current setting: the platform's
+// Ctrl/Cmd+Enter by default, or plain Enter when the swap is on.
+func (a *App) composerSubmitChord(key ui.Key, mods ui.Modifiers) bool {
+	if key != ui.KeyEnter {
+		return false
+	}
+	if a.composerEnterSends() {
+		return mods == 0
+	}
+	return composerSubmit(key, mods)
+}
+
+func composerModifierLabel() string {
+	if runtime.GOOS == "darwin" {
+		return "⌘"
+	}
+	return "Ctrl"
+}
+
+func composerKeys() string { return composerKeysFor(false) }
+
+func composerKeysFor(enterSends bool) string {
+	if enterSends {
+		return fmt.Sprintf(S("composer.sendKey"), composerModifierLabel()) + " · " + S("composer.recallKey")
+	}
+	return fmt.Sprintf(S("composer.newlineKey"), composerModifierLabel()) + " · " + S("composer.recallKey")
+}
+
+func (a *App) composerKeys() string { return composerKeysFor(a.composerEnterSends()) }
 func composerEditorMaxHeight(height float32) float32 {
 	return min(280, max(TouchTarget, height*.45))
 }
@@ -407,13 +436,18 @@ func (a *App) composerView() {
 }
 
 func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
+	enterSends := a.composerEnterSends()
 	in := a.textArea(a.composer)
+	returnKey := ui.ReturnDefault
+	if enterSends {
+		returnKey = ui.ReturnSend
+	}
 	in.Lines(1, 100).Placeholder(func() string {
 		a.rev.Get()
 		return a.composerPlaceholder(k)
-	}).ReturnKey(ui.ReturnDefault)
+	}).ReturnKey(returnKey)
 	in.Element = in.Element.Style(style.Width(style.Fill), style.MinHeight(TouchTarget), style.MaxHeight(maxHeight), style.Padding(Space8), style.FixedLineHeight(21), style.FontSize(FontInput), style.Radius(RadiusControl), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
-	in.Label(S("composer.label")).Description(composerKeys())
+	in.Label(S("composer.label")).Description(a.composerKeys())
 	in.OnChange(func() {
 		a.commandIndex = 0
 		a.commandSuppressed = ""
@@ -433,15 +467,20 @@ func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 				return true
 			}
 		}
-		if !composerSubmit(key.Key, key.Mods) {
-			return false
+		if a.composerSubmitChord(key.Key, key.Mods) {
+			if a.selected.Get() == k && a.hasSel.Get() {
+				a.composer.Set(key.Text())
+				a.send()
+				key.SetText(a.composer.Get())
+			}
+			return true
 		}
-		if a.selected.Get() == k && a.hasSel.Get() {
-			a.composer.Set(key.Text())
-			a.send()
-			key.SetText(a.composer.Get())
+		if enterSends && key.Key == ui.KeyEnter && (key.Mods == ui.Ctrl || key.Mods == ui.Cmd) {
+			start, end := in.TextSelection()
+			in.ReplaceText(start, end, "\n")
+			return true
 		}
-		return true
+		return false
 	})
 	// A focus asked for by a handler runs once, as the request lands: the
 	// composer is not rebuilt for it, so a watch on the request hands the
@@ -693,7 +732,7 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 	tooltip := func() string {
 		kind, label, hint, _, _, _ := a.composerActionState(k)
 		if kind == composerActionSend {
-			t := label + "\n" + composerKeys()
+			t := label + "\n" + a.composerKeys()
 			if hint != "" {
 				t += "\n" + hint
 			}

@@ -37,6 +37,9 @@ type composerKey struct {
 	// wide is the reading width: the composer is as wide as the prose it
 	// answers, and a switch of it remakes this column.
 	wide bool
+	// enterSends swaps Enter and the submit chord, so the editor's keyboard
+	// hint and its mobile return key follow the setting.
+	enterSends bool
 }
 
 type navKey struct {
@@ -1145,7 +1148,8 @@ func (a *App) chatArea(listInset float32) {
 			// it, so the menu that reviews them is remade with them.
 			ui.DynamicOn(func() composerKey {
 				a.rev.Get()
-				return composerKey{key: a.selected.Peek(), asks: len(a.asksOf(a.selected.Peek())), wide: a.settings.Get().WideChat}
+				st := a.settings.Get()
+				return composerKey{key: a.selected.Peek(), asks: len(a.asksOf(a.selected.Peek())), wide: st.WideChat, enterSends: st.EnterSends}
 			}, func(composerKey) {
 				ui.Show(func() bool { return a.latestVisible() }, func() {
 					ui.Row().Key("latest-overlay").Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(0, 0, Space8, 0)).PassThrough(true).Children(func() {

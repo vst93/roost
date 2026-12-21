@@ -24,6 +24,9 @@ func TestDefaultsAreDark(t *testing.T) {
 	if !settings.ConfirmClose {
 		t.Error("close confirmation defaults off; it must ask by default")
 	}
+	if settings.EnterSends {
+		t.Error("Enter-to-send defaults on; Enter must make a new line by default")
+	}
 }
 
 func TestTerminalSettingsLegacyDefaultsAndExplicitDisable(t *testing.T) {

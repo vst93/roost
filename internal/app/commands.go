@@ -715,7 +715,7 @@ func (a *App) applyCommand(k core.SessionKey, cmd core.Command) {
 // composerCommandKey handles the slash menu before the editor sees Up, Down,
 // Tab, Enter or Escape. Returning true consumes the key.
 func (a *App) composerCommandKey(k core.SessionKey, key ui.TextKey) bool {
-	if composerSubmit(key.Key, key.Mods) {
+	if a.composerSubmitChord(key.Key, key.Mods) {
 		return false
 	}
 	text := key.Text()
