@@ -13,21 +13,20 @@ import (
 // herdrRow draws a herdr pane as a roost row: the pane's title on top and one
 // compact line of what tells it apart from its neighbours below.
 //
-// herdr's own row layout is a terminal sidebar's vocabulary: workspace, tab and
-// agent tokens repeated on every pane, with branch and directory depending on
-// which of its two layouts a pane happens to use. In this window that read as a
-// pile of workspace names and tab labels and left the things a person scans for
-// — the branch, the directory, whether the pane is an agent or a shell — either
-// buried or missing. The fixed shape below keeps the title first and puts the
-// live facts beside it in the order people look for them:
+// The leading mark on the title names the pane's agent (its vendor mark when
+// the window knows one, otherwise its name). Terminal rows show only the path
+// their terminal title carries, without the host prefix. The second line keeps
+// the live facts in the order people scan for them:
 //
-//	agent rows:     title / [agent] [workspace] [branch] [directory] [flags]
-//	terminal rows:  title / [terminal] [workspace] [branch] [directory] [flags]
+//	agent rows:     [agent] title / [workspace] [directory] [branch] [flags]
+//	terminal rows:  path / [terminal] [workspace] [directory] [branch] [flags]
 //
 // The workspace appears only in the flat and by-kind views; when the list is
 // grouped by workspace the heading already names it. The directory is left out
-// when the title already is that directory's name. Everything that does not fit
-// keeps its full text in a tooltip, and the status mark stays at the right edge.
+// when the title already is that directory's name. Each second-line field is
+// clipped to a fixed length so a long branch or workspace cannot squeeze the
+// fields after it off the row; its full text stays in the tooltip. The status
+// mark stays at the right edge.
 func (a *App) herdrRow(s core.Session, row view.Row, sel, showRemote bool, remoteName string) {
 	titleText := row.Title
 	dir := herdrDirName(s.Cwd)
@@ -40,6 +39,10 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel, showRemote bool, remot
 			titleText = s.TabLabel
 		}
 	}
+	rawTitle := titleText
+	if s.Agent == "" {
+		titleText = herdrTerminalTitle(titleText)
+	}
 	ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 		if row.ScreenSize > 1 {
 			// A rail on the row's left edge: consecutive panes of one screen
@@ -50,27 +53,29 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel, showRemote bool, remot
 		}
 		ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+				if s.Agent != "" {
+					a.herdrAgentLead(s.Agent)
+				}
 				title := ui.Text(titleText).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 				if sel || row.Unread > 0 {
 					title.Style(style.FontWeight(style.Bold))
 				}
 				if s.TerminalTitle != "" && s.TerminalTitle != titleText {
 					title.Tooltip(s.TerminalTitle)
+				} else if rawTitle != titleText {
+					title.Tooltip(rawTitle)
 				}
 			})
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MaxLines(1), style.MinWidth(0)).Children(func() {
 				shown := false
-				if s.Agent != "" {
-					a.herdrAgentBadge(s.Agent)
-					shown = true
-				} else {
+				if s.Agent == "" {
 					ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(S("tab.terminal")).Tooltip(S("tab.terminal")).Children(func() {
 						ui.Icon(icon("terminal")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text3), style.NoShrink(true))
 					})
 					shown = true
 				}
 				if showRemote {
-					a.herdrRemoteMark(s.Source, remoteName)
+					a.herdrRemoteMark(s.Source, herdrClip(remoteName, herdrMetaMax))
 					shown = true
 				}
 				if row.ScreenSize > 1 {
@@ -80,25 +85,25 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel, showRemote bool, remot
 					})
 				}
 				if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" && s.WorkspaceLabel != titleText && s.WorkspaceLabel != dir {
-					ui.Text(s.WorkspaceLabel).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.WorkspaceLabel)
-					shown = true
-				}
-				if branch := strings.TrimSpace(s.GitBranch); branch != "" {
-					ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
-						ui.Icon(icon("branch")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
-						ui.Text(branch).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(S("composer.branch") + ": " + branch)
-					})
+					ui.Text(herdrClip(s.WorkspaceLabel, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.WorkspaceLabel)
 					shown = true
 				}
 				if dir != "" && dir != titleText {
 					ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
 						ui.Icon(icon("folder")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
-						ui.Text(dir).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.Cwd)
+						ui.Text(herdrClip(dir, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.Cwd)
+					})
+					shown = true
+				}
+				if branch := strings.TrimSpace(s.GitBranch); branch != "" {
+					ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
+						ui.Icon(icon("branch")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
+						ui.Text(herdrClip(branch, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(S("composer.branch") + ": " + branch)
 					})
 					shown = true
 				}
 				if !shown && s.TabLabel != "" && s.TabLabel != titleText {
-					ui.Text(s.TabLabel).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.TabLabel)
+					ui.Text(herdrClip(s.TabLabel, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.TabLabel)
 				}
 				ui.Spacer()
 				a.herdrMarks(s, row)
@@ -110,9 +115,29 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel, showRemote bool, remot
 	})
 }
 
-// herdrAgentBadge is the agent mark and name at the start of an agent row's
-// metadata line. A known vendor gets its mark; an unknown one gets the generic
-// agent drawing in the row's muted ink, so the kind is still readable.
+// herdrMetaMax bounds one second-line field, in runes including the ellipsis.
+// Without it a long branch or directory takes the width of the row and clips
+// every field after it to nothing.
+const herdrMetaMax = 14
+
+// herdrClip shortens a metadata field to max runes including its ellipsis.
+func herdrClip(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if max <= 0 {
+		return s
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	if max == 1 {
+		return "…"
+	}
+	return string(r[:max-1]) + "…"
+}
+
+// herdrAgentBadge is the agent mark and name used in a split screen's tile
+// header. The sidebar row's leading mark is herdrAgentLead.
 func (a *App) herdrAgentBadge(agent string) {
 	ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(agent).Tooltip(agent).Children(func() {
 		if _, known := agentIcon(agent); known {
@@ -122,6 +147,64 @@ func (a *App) herdrAgentBadge(agent string) {
 		}
 		ui.Text(agent).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1))
 	})
+}
+
+// herdrAgentLead is the agent mark at the start of an agent row's title line.
+// A known vendor gets its own mark; an agent the window has no drawing for
+// keeps its name, because a generic drawing beside a name says less than the
+// name alone.
+func (a *App) herdrAgentLead(agent string) {
+	agent = strings.TrimSpace(agent)
+	if agent == "" {
+		return
+	}
+	if _, known := agentIcon(agent); known {
+		ui.Row().Style(style.NoShrink(true), style.Width(14), style.Height(14), style.Align(style.Center), style.Justify(style.Center)).Label(agent).Tooltip(agent).Children(func() {
+			agentMark(agent, 14)
+		})
+		return
+	}
+	ui.Text(herdrClip(agent, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.NoShrink(true)).Tooltip(agent)
+}
+
+// herdrTerminalTitle drops a terminal title's machine prefix, leaving its path:
+// a shell that titles itself "host: ~/work/app" shows only "~/work/app" in the
+// list, with the original title in the tooltip. Titles that do not carry a
+// machine:path shape are left as they are.
+func herdrTerminalTitle(title string) string {
+	title = strings.TrimSpace(title)
+	i := strings.Index(title, ":")
+	if i <= 0 {
+		return title
+	}
+	host := strings.TrimSpace(title[:i])
+	rest := strings.TrimSpace(title[i+1:])
+	if host == "" || len([]rune(host)) <= 1 || strings.ContainsAny(host, "/\\") {
+		return title
+	}
+	if !herdrLooksLikePath(rest) {
+		return title
+	}
+	return rest
+}
+
+func herdrLooksLikePath(s string) bool {
+	if s == "" {
+		return false
+	}
+	if strings.HasPrefix(s, "~/") || s == "~" || (strings.HasPrefix(s, "~") && strings.Contains(s, "/")) {
+		return true
+	}
+	if strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") {
+		return true
+	}
+	if strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") {
+		return true
+	}
+	if len(s) >= 3 && ((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) && s[1] == ':' && (s[2] == '/' || s[2] == '\\') {
+		return true
+	}
+	return false
 }
 
 // herdrDirName is the last segment of a working directory, the part a person
