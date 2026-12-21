@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/vst93/roost/internal/adapter"
 )
@@ -12,7 +13,39 @@ import (
 var sgr = regexp.MustCompile(`\x1b\[[0-9:;]*m`)
 
 func (a *Adapter) ReadScreen(ctx context.Context, paneID string) (adapter.Screen, error) {
-	return a.readSnapshot(ctx, paneID, true)
+	if screen, ok := a.cachedScreenFor(paneID); ok {
+		return screen, nil
+	}
+	screen, err := a.readSnapshot(ctx, paneID, true)
+	if err == nil {
+		a.rememberScreen(paneID, screen)
+	}
+	return screen, err
+}
+
+func (a *Adapter) cachedScreenFor(paneID string) (adapter.Screen, bool) {
+	a.screenMu.Lock()
+	defer a.screenMu.Unlock()
+	entry, ok := a.screens[paneID]
+	if !ok || time.Since(entry.at) >= screenCacheTTL {
+		return adapter.Screen{}, false
+	}
+	return entry.screen, true
+}
+
+func (a *Adapter) rememberScreen(paneID string, screen adapter.Screen) {
+	a.screenMu.Lock()
+	if a.screens == nil {
+		a.screens = map[string]cachedScreen{}
+	}
+	a.screens[paneID] = cachedScreen{screen: screen, at: time.Now()}
+	a.screenMu.Unlock()
+}
+
+func (a *Adapter) invalidateScreenCache() {
+	a.screenMu.Lock()
+	a.screens = nil
+	a.screenMu.Unlock()
 }
 
 func (a *Adapter) readSnapshot(ctx context.Context, paneID string, styled bool) (adapter.Screen, error) {

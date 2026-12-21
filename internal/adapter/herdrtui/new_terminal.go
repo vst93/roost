@@ -49,5 +49,6 @@ func (a *Adapter) CreateTerminal(ctx context.Context, from core.Session) (string
 	if reply.Root.PaneID == "" {
 		return "", errors.New("herdr returned no root pane for the new tab")
 	}
+	a.invalidateLayoutCache()
 	return reply.Root.PaneID, nil
 }

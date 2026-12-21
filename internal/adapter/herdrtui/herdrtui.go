@@ -72,6 +72,11 @@ type Config struct {
 	// lets a pane over SSH read its conversation instead of its terminal screen.
 	// Nil means remote session files cannot be read.
 	FetchFile func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (size, mod int64, remotePrefix string, err error)
+	// FetchFileMeta is FetchFile with the mtime the mirror last saw for path.
+	// The far side can then skip hashing a large unchanged prefix: a switch
+	// between agents checks metadata instead of re-reading the whole file. When
+	// nil, FetchFile is used the old way.
+	FetchFileMeta func(ctx context.Context, path string, offset int64, prefixHash string, knownMod int64, dst io.Writer) (size, mod int64, remotePrefix string, err error)
 }
 
 // Adapter is a herdr TUI connection.
@@ -127,7 +132,31 @@ type Adapter struct {
 	mirrorMu  sync.Mutex
 	mirrorDir string
 	mirrors   map[string]*mirrorState
+	// Switching between a few agents must not pay for a new SSH round trip for
+	// the same unchanged screen or layout. Both caches are short-lived: they
+	// bridge a revisit, while the live terminal stream and the regular list
+	// cycle keep the data fresh.
+	screenMu sync.Mutex
+	screens  map[string]cachedScreen
+	layoutMu sync.Mutex
+	layouts  map[string]cachedLayout
 }
+
+type cachedScreen struct {
+	screen adapter.Screen
+	at     time.Time
+}
+
+type cachedLayout struct {
+	layout adapter.Layout
+	at     time.Time
+}
+
+// These are variables so a test can shorten them or show an expired cache.
+var (
+	screenCacheTTL = 2 * time.Second
+	layoutCacheTTL = 5 * time.Second
+)
 
 // New builds the connection. It does not dial.
 func New(cfg Config) *Adapter {
@@ -716,6 +745,10 @@ func (a *Adapter) invalidateLabels() {
 	a.labelsMu.Lock()
 	a.labelsValid = false
 	a.labelsMu.Unlock()
+	// Topology or lost-stream recovery can reshape a tab; the next layout or
+	// screen read must ask the runtime again.
+	a.invalidateLayoutCache()
+	a.invalidateScreenCache()
 }
 
 // statusOf maps Herdr's strict AgentStatus vocabulary. `clear` is the OSC
@@ -810,7 +843,7 @@ func (a *Adapter) screenTranscript(ctx context.Context, paneID string) ([]core.E
 }
 
 func (a *Adapter) historyReader(ctx context.Context, paneID string) (*history.Adapter, string) {
-	if !a.localFilesystem() && a.cfg.FetchFile == nil {
+	if !a.localFilesystem() && a.cfg.FetchFile == nil && a.cfg.FetchFileMeta == nil {
 		return nil, ""
 	}
 	a.mu.Lock()
@@ -848,7 +881,7 @@ func (a *Adapter) historyReader(ctx context.Context, paneID string) (*history.Ad
 // runtime names, if any.
 func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
 	local := a.localFilesystem()
-	if !local && a.cfg.FetchFile == nil {
+	if !local && a.cfg.FetchFile == nil && a.cfg.FetchFileMeta == nil {
 		return
 	}
 	const fileCheckTTL = 30 * time.Second

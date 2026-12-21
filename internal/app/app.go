@@ -407,6 +407,7 @@ type App struct {
 	transcriptHistoryFull      *ui.Signal[bool]
 	historyCursor              *ui.Signal[string]
 	loading                    *ui.Signal[bool]
+	loadingQuiet               bool
 	loadErr                    *ui.Signal[error]
 	loadCancel                 context.CancelFunc
 	loadSeq                    uint64
@@ -519,6 +520,7 @@ type App struct {
 	splitDrag                  splitDragState
 	splitAreas                 map[string]ui.Element
 	splitSeq                   uint64
+	warmTerms                  map[core.SessionKey]*warmTerm
 	termOpen                   *ui.Signal[bool]
 	refreshing                 *ui.Signal[bool]
 	sidebarSearch              sidebarSearchState
@@ -768,6 +770,9 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
 				return relay.FetchSSHFile(ctx, sshCfg, path, offset, prefixHash, dst)
 			}
+			cfg.FetchFileMeta = func(ctx context.Context, path string, offset int64, prefixHash string, knownMod int64, dst io.Writer) (int64, int64, string, error) {
+				return relay.FetchSSHFileKnown(ctx, sshCfg, path, offset, prefixHash, knownMod, dst)
+			}
 			if terminalAddr != "" || terminalKind != "" {
 				terminalSSH := a.sshConfig(src, terminalAddr, terminalKind)
 				cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
@@ -909,11 +914,16 @@ func (a *App) Close() {
 	if a.client != nil {
 		a.client.Close()
 	}
-	if a.term != nil && a.term.native != nil {
-		a.term.native.Close()
+	a.closeWarmTerms()
+	for _, t := range a.terms {
+		if t != nil {
+			a.closeTermPane(t)
+		}
 	}
-	if a.term != nil && a.term.term != nil {
-		a.term.term.Close()
+	if a.term != nil {
+		if cur, ok := a.terms[a.term.key]; !ok || cur != a.term {
+			a.closeTermPane(a.term)
+		}
 	}
 }
 func (a *App) selectFirst() bool {
@@ -993,9 +1003,16 @@ func (a *App) open(k core.SessionKey) {
 		return
 	}
 	if a.term != nil {
-		a.closeTerminal()
+		if a.term.original {
+			a.stashTerminal()
+		} else {
+			a.closeTerminal()
+		}
 	}
 	a.saveReading()
+	if a.hasSel.Get() && a.selected.Peek() != k {
+		a.rememberTranscript(a.selected.Peek())
+	}
 	returning := a.navigation.visited(k)
 	if len(a.navigation.keys) == 0 {
 		a.navigation.record(a.selected.Get())
@@ -1017,7 +1034,8 @@ func (a *App) open(k core.SessionKey) {
 	a.transcriptOlder.Set(false)
 	a.transcriptHistoryFull.Set(false)
 	a.historyCursor.Set("")
-	if cached, ok := a.transcriptCache[k]; ok {
+	cached, hasCache := a.transcriptCache[k]
+	if hasCache {
 		a.transcript.Set(cached.events)
 		a.transcriptMore.Set(cached.more)
 		a.historyCursor.Set(cached.cursor)
@@ -1035,6 +1053,7 @@ func (a *App) open(k core.SessionKey) {
 	a.queueBacklogExpanded = false
 	a.queueDetail = nil
 	a.loading.Set(true)
+	a.loadingQuiet = hasCache
 	a.loadErr.Set(nil)
 	a.restoreOnLoad = returning
 	a.readingTarget, a.hasPendingScrollID = -1, false
@@ -1050,8 +1069,24 @@ func (a *App) open(k core.SessionKey) {
 		}
 		a.loadSeq++
 		a.loading.Set(false)
+		a.loadingQuiet = false
 		a.restoreOnLoad = false
 		a.openTerminal()
+	} else if hasCache && a.revisitCacheFresh(k, cached) {
+		// A remote conversation visited a moment ago is already on screen.
+		// Keep it without paying for another SSH round trip; a later visit or
+		// any live change still reloads it at the normal cadence.
+		if a.loadCancel != nil {
+			a.loadCancel()
+			a.loadCancel = nil
+		}
+		a.loadSeq++
+		a.loading.Set(false)
+		a.loadingQuiet = false
+		if a.restoreOnLoad {
+			a.restoreReading(k)
+			a.restoreOnLoad = false
+		}
 	} else {
 		a.load(k)
 	}
@@ -1101,7 +1136,11 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.closeQueues()
 	a.drafts = nil
 	if a.term != nil {
-		a.closeTerminal()
+		if a.term.original {
+			a.stashTerminal()
+		} else {
+			a.closeTerminal()
+		}
 	}
 	a.saveReading()
 	if len(a.navigation.keys) == 0 {
@@ -1172,6 +1211,7 @@ func (a *App) load(k core.SessionKey) {
 			}
 			a.loadCancel = nil
 			a.loading.Set(false)
+			a.loadingQuiet = false
 			if err != nil {
 				a.loadErr.Set(err)
 				if a.findTarget != nil {
@@ -1289,6 +1329,7 @@ func (a *App) refreshTranscript() {
 		a.transcriptRefreshPending = true
 		return
 	}
+	a.loadingQuiet = false
 	a.load(a.selected.Get())
 }
 func mergeTranscriptSnapshot(existing, latest []core.Event) []core.Event {
@@ -2184,9 +2225,15 @@ type transcriptSnapshot struct {
 	events []core.Event
 	more   bool
 	cursor string
+	at     time.Time
 }
 
-const transcriptCacheLimit = 8
+const transcriptCacheLimit = 24
+
+// transcriptRevisitFresh bounds how long a remote conversation revisited after
+// a quick switch stands without another round trip. It only covers a rapid
+// revisit; a later visit, a live change or a periodic refresh reads as usual.
+var transcriptRevisitFresh = 2 * time.Second
 
 func (a *App) rememberTranscript(k core.SessionKey) {
 	if len(a.transcript.Peek()) == 0 {
@@ -2196,12 +2243,52 @@ func (a *App) rememberTranscript(k core.SessionKey) {
 		a.transcriptCache = map[core.SessionKey]transcriptSnapshot{}
 	}
 	if _, exists := a.transcriptCache[k]; !exists && len(a.transcriptCache) >= transcriptCacheLimit {
-		for old := range a.transcriptCache {
-			delete(a.transcriptCache, old)
-			break
+		var oldestKey core.SessionKey
+		var oldest time.Time
+		found := false
+		for key, snap := range a.transcriptCache {
+			if !found || snap.at.Before(oldest) {
+				oldestKey, oldest, found = key, snap.at, true
+			}
+		}
+		if found {
+			delete(a.transcriptCache, oldestKey)
 		}
 	}
-	a.transcriptCache[k] = transcriptSnapshot{events: a.transcript.Peek(), more: a.transcriptMore.Peek(), cursor: a.historyCursor.Peek()}
+	a.transcriptCache[k] = transcriptSnapshot{events: a.transcript.Peek(), more: a.transcriptMore.Peek(), cursor: a.historyCursor.Peek(), at: time.Now()}
+}
+
+// revisitCacheFresh reports whether a remote conversation's cached snapshot can
+// stand for a quick return: it must be recent and the conversation idle, so an
+// actively working session still reads immediately.
+func (a *App) revisitCacheFresh(k core.SessionKey, snap transcriptSnapshot) bool {
+	if snap.at.IsZero() || time.Since(snap.at) >= transcriptRevisitFresh {
+		return false
+	}
+	src := a.sourceOf(k.Source)
+	if conn, ok := a.client.Conn(k.Source); ok {
+		src.Remote = src.Remote || conn.Source.Remote
+		src.ViaHub = firstNonEmptyString(src.ViaHub, conn.Source.ViaHub)
+		src.Transport = firstNonEmptyString(src.Transport, conn.Source.Transport)
+	}
+	if !src.Remote && src.ViaHub == "" && src.Transport == "" {
+		return false
+	}
+	if s, ok := a.client.Session(k); ok {
+		if s.Status == core.StatusWorking || s.Status == core.StatusBlocked {
+			return false
+		}
+	}
+	return true
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 func (a *App) rowFor(k core.SessionKey) (view.Row, bool) {
 	for _, g := range a.groups() {

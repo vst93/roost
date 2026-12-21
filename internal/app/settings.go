@@ -1332,6 +1332,9 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
 				return relay.FetchSSHFile(ctx, sshCfg, path, offset, prefixHash, dst)
 			}
+			cfg.FetchFileMeta = func(ctx context.Context, path string, offset int64, prefixHash string, knownMod int64, dst io.Writer) (int64, int64, string, error) {
+				return relay.FetchSSHFileKnown(ctx, sshCfg, path, offset, prefixHash, knownMod, dst)
+			}
 			if terminalAddr != "" || terminalKind != "" {
 				terminalSSH := sshConfigWith(src, terminalAddr, terminalKind, sshSecrets)
 				cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {

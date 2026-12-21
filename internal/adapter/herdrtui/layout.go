@@ -2,6 +2,7 @@ package herdrtui
 
 import (
 	"context"
+	"time"
 
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
@@ -14,6 +15,9 @@ import (
 func (a *Adapter) Layout(ctx context.Context, s core.Session) (adapter.Layout, error) {
 	if s.ID == "" {
 		return adapter.Layout{}, &adapter.NoSession{ID: s.ID}
+	}
+	if layout, ok := a.cachedLayoutFor(s); ok {
+		return layout, nil
 	}
 	p, err := a.rpc()
 	if err != nil {
@@ -31,7 +35,45 @@ func (a *Adapter) Layout(ctx context.Context, s core.Session) (adapter.Layout, e
 	if reply.Layout.TabID == "" && len(reply.Layout.Panes) == 0 {
 		return adapter.Layout{}, &adapter.Unsupported{What: "herdr pane.layout"}
 	}
-	return reply.Layout.adapterLayout(), nil
+	layout := reply.Layout.adapterLayout()
+	a.rememberLayout(s, layout)
+	return layout, nil
+}
+
+func layoutCacheKey(s core.Session) string {
+	if s.Tab != "" {
+		return s.Workspace + "\x00" + s.Tab
+	}
+	return "pane\x00" + s.ID
+}
+
+func (a *Adapter) cachedLayoutFor(s core.Session) (adapter.Layout, bool) {
+	a.layoutMu.Lock()
+	defer a.layoutMu.Unlock()
+	entry, ok := a.layouts[layoutCacheKey(s)]
+	if !ok || time.Since(entry.at) >= layoutCacheTTL {
+		return adapter.Layout{}, false
+	}
+	return entry.layout, true
+}
+
+func (a *Adapter) rememberLayout(s core.Session, layout adapter.Layout) {
+	a.layoutMu.Lock()
+	if a.layouts == nil {
+		a.layouts = map[string]cachedLayout{}
+	}
+	entry := cachedLayout{layout: layout, at: time.Now()}
+	a.layouts[layoutCacheKey(s)] = entry
+	for _, pane := range layout.Panes {
+		a.layouts[layoutCacheKey(core.Session{Workspace: layout.Workspace, Tab: layout.Tab, ID: pane.ID})] = entry
+	}
+	a.layoutMu.Unlock()
+}
+
+func (a *Adapter) invalidateLayoutCache() {
+	a.layoutMu.Lock()
+	a.layouts = nil
+	a.layoutMu.Unlock()
 }
 
 // ResizeSplit moves the divider beside a pane through herdr's `pane.resize`.
@@ -74,7 +116,10 @@ func (a *Adapter) ResizeSplit(ctx context.Context, s core.Session, direction ada
 	if reply.Resize.Layout.TabID == "" && len(reply.Resize.Layout.Panes) == 0 {
 		return adapter.Layout{}, &adapter.Unsupported{What: "herdr pane.resize"}
 	}
-	return reply.Resize.Layout.adapterLayout(), nil
+	layout := reply.Resize.Layout.adapterLayout()
+	a.invalidateLayoutCache()
+	a.rememberLayout(s, layout)
+	return layout, nil
 }
 
 type layoutRect struct {

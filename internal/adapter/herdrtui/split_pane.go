@@ -51,5 +51,6 @@ func (a *Adapter) SplitPane(ctx context.Context, s core.Session, direction adapt
 	if reply.Pane.PaneID == "" {
 		return "", errors.New("herdr returned no pane for the split")
 	}
+	a.invalidateLayoutCache()
 	return reply.Pane.PaneID, nil
 }

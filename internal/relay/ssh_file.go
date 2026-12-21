@@ -24,6 +24,14 @@ import (
 // command. The script uses only POSIX tools and prints its metadata on the
 // first line; the rest is the file bytes.
 func FetchSSHFile(ctx context.Context, cfg SSHConfig, path string, offset int64, prefixHash string, dst io.Writer) (size, mod int64, remotePrefix string, err error) {
+	return FetchSSHFileKnown(ctx, cfg, path, offset, prefixHash, -1, dst)
+}
+
+// FetchSSHFileKnown is FetchSSHFile with the mtime the caller last saw. When the
+// far side still reports that same mtime and size, it answers from the metadata
+// without hashing the whole prefix; a changed mtime or size hashes as before so
+// a rewritten file is still caught.
+func FetchSSHFileKnown(ctx context.Context, cfg SSHConfig, path string, offset int64, prefixHash string, knownMod int64, dst io.Writer) (size, mod int64, remotePrefix string, err error) {
 	if offset < 0 {
 		offset = 0
 	}
@@ -35,7 +43,7 @@ func FetchSSHFile(ctx context.Context, cfg SSHConfig, path string, offset int64,
 		if err != nil {
 			return 0, 0, "", err
 		}
-		size, mod, remotePrefix, written, err := fetchSSHFileOnce(ctx, lease.client, path, offset, prefixHash, dst)
+		size, mod, remotePrefix, written, err := fetchSSHFileOnce(ctx, lease.client, path, offset, prefixHash, knownMod, dst)
 		if err == nil {
 			lease.release()
 			return size, mod, remotePrefix, nil
@@ -62,14 +70,16 @@ func FetchSSHFile(ctx context.Context, cfg SSHConfig, path string, offset int64,
 	return 0, 0, "", fmt.Errorf("%w: reading %s", ErrSSHRemote, path)
 }
 
-const sshFileScript = `p="$1"; off="$2"; want="$3"
+const sshFileScript = `p="$1"; off="$2"; want="$3"; known="$4"
 [ -f "$p" ] || exit 2
 [ -r "$p" ] || exit 3
 s=$(wc -c < "$p") || exit 4
 m=$(stat -c %Y "$p" 2>/dev/null || stat -f %m "$p" 2>/dev/null || echo 0)
 h="-"
 if [ "$off" -gt 0 ] && [ -n "$want" ] && [ "$s" -ge "$off" ]; then
-  if command -v sha256sum >/dev/null 2>&1; then
+  if [ "$s" = "$off" ] && [ -n "$known" ] && [ "$known" != "-1" ] && [ "$m" = "$known" ]; then
+    h="$want"
+  elif command -v sha256sum >/dev/null 2>&1; then
     h=$(head -c "$off" "$p" | sha256sum | cut -d " " -f 1)
   elif command -v shasum >/dev/null 2>&1; then
     h=$(head -c "$off" "$p" | shasum -a 256 | cut -d " " -f 1)
@@ -81,8 +91,8 @@ if [ "$s" -gt "$off" ]; then
 fi
 exit 0`
 
-func sshFileCommand(path string, offset int64, prefixHash string) string {
-	return "sh -c " + shellQuote(sshFileScript) + " sh " + shellQuote(path) + " " + strconv.FormatInt(offset, 10) + " " + shellQuote(prefixHash)
+func sshFileCommand(path string, offset int64, prefixHash string, knownMod int64) string {
+	return "sh -c " + shellQuote(sshFileScript) + " sh " + shellQuote(path) + " " + strconv.FormatInt(offset, 10) + " " + shellQuote(prefixHash) + " " + strconv.FormatInt(knownMod, 10)
 }
 
 // shellQuote wraps a value in single quotes for a POSIX shell, escaping each
@@ -94,7 +104,7 @@ func shellQuote(s string) string {
 // fetchSSHFileOnce runs one file read on client. written reports whether body
 // bytes reached dst, so a dead pooled connection may only be retried before the
 // copy starts; retrying after a partial copy would duplicate data.
-func fetchSSHFileOnce(ctx context.Context, client *ssh.Client, path string, offset int64, prefixHash string, dst io.Writer) (size, mod int64, remotePrefix string, written bool, err error) {
+func fetchSSHFileOnce(ctx context.Context, client *ssh.Client, path string, offset int64, prefixHash string, knownMod int64, dst io.Writer) (size, mod int64, remotePrefix string, written bool, err error) {
 	sess, err := client.NewSession()
 	if err != nil {
 		return 0, 0, "", false, err
@@ -107,7 +117,7 @@ func fetchSSHFileOnce(ctx context.Context, client *ssh.Client, path string, offs
 	if err != nil {
 		return 0, 0, "", false, err
 	}
-	if err := sess.Start(sshFileCommand(path, offset, prefixHash)); err != nil {
+	if err := sess.Start(sshFileCommand(path, offset, prefixHash, knownMod)); err != nil {
 		return 0, 0, "", false, err
 	}
 	rd := bufio.NewReaderSize(stdout, 32<<10)

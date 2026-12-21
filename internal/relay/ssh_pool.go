@@ -29,7 +29,12 @@ import (
 // a short idle window so the next poll reuses it, then it is closed. A client
 // that dies is dropped on the spot and the next dial authenticates again.
 const (
-	sshClientIdleTTL    = 45 * time.Second
+	// A remote source's reconciliation poll can relax to a minute while it has
+	// a push stream, and a person may read for longer between switches. Keeping
+	// the authenticated client for two minutes (with a keepalive every 15s) is
+	// what avoids paying another TCP + key-exchange handshake on the next
+	// switch, without making a dead link linger.
+	sshClientIdleTTL    = 2 * time.Minute
 	sshKeepAliveEvery   = 15 * time.Second
 	sshKeepAliveTimeout = 5 * time.Second
 )

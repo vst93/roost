@@ -31,5 +31,6 @@ func (a *Adapter) CloseSession(ctx context.Context, s core.Session) error {
 		}
 		return err
 	}
+	a.invalidateLayoutCache()
 	return nil
 }

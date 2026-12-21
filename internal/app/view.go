@@ -2936,7 +2936,7 @@ func (a *App) transcriptBanners() {
 	if a.loadErr.Get() != nil {
 		ui.Text(a.historyErrorText(a.loadErr.Get())).Style(style.FontSize(11), style.TextColor(a.pal.Blocked), style.Padding(Space8, Space24))
 	}
-	if a.loading.Get() {
+	if a.loading.Get() && !a.loadingQuiet {
 		ui.Text(S("state.loadingTitle")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(Space8, Space24))
 	}
 	a.transcriptHistoryControls()
@@ -3533,6 +3533,7 @@ func (a *App) errorPane(err error) {
 				a.retrySource(a.selected.Get().Source)
 			} else {
 				a.loading.Set(true)
+				a.loadingQuiet = false
 				a.loadErr.Set(nil)
 				a.load(a.selected.Get())
 			}

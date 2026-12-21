@@ -42,6 +42,7 @@ func (a *Adapter) CreateWorkspace(ctx context.Context, from core.Session) (strin
 	if reply.Root.PaneID == "" {
 		return "", errors.New("herdr returned no root pane for the new workspace")
 	}
+	a.invalidateLayoutCache()
 	return reply.Root.PaneID, nil
 }
 

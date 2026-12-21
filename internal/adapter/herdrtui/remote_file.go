@@ -12,25 +12,33 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 // mirrorState is one remote session file copied into a local scratch path so
 // the history reader can parse it with the same append cache it uses for a
 // local agent. size and mod belong to the remote file as of the last fetch.
 type mirrorState struct {
-	mu    sync.Mutex
-	local string
-	known bool
-	size  int64
-	mod   int64
+	mu        sync.Mutex
+	local     string
+	known     bool
+	size      int64
+	mod       int64
+	checkedAt time.Time
 }
+
+// remoteMirrorFreshFor is how long a verified remote mirror stands without
+// asking the far side again when the runtime supports metadata-aware fetches.
+// It only coalesces a rapid revisit; the normal list/transcript refresh cadence
+// is unchanged, and an active pane's next read past the window revalidates.
+var remoteMirrorFreshFor = 2 * time.Second
 
 // mirrorSessionFile keeps a local copy of a remote session file in step with
 // the far side and returns the local path the history adapter reads. Only the
 // bytes after what was already copied are transferred when the agent appends;
 // a rewritten or truncated file is copied again from the start.
 func (a *Adapter) mirrorSessionFile(ctx context.Context, remotePath string) (string, error) {
-	if a.cfg.FetchFile == nil {
+	if a.cfg.FetchFile == nil && a.cfg.FetchFileMeta == nil {
 		return "", errors.New("no remote file reader")
 	}
 	st, err := a.mirrorFor(remotePath)
@@ -39,6 +47,12 @@ func (a *Adapter) mirrorSessionFile(ctx context.Context, remotePath string) (str
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	metaFetch := a.cfg.FetchFileMeta
+	if metaFetch != nil && st.known && !st.checkedAt.IsZero() && time.Since(st.checkedAt) < remoteMirrorFreshFor {
+		if info, err := os.Stat(st.local); err == nil && info.Size() == st.size {
+			return st.local, nil
+		}
+	}
 	if !st.known {
 		_ = os.Remove(st.local)
 	}
@@ -50,9 +64,20 @@ func (a *Adapter) mirrorSessionFile(ctx context.Context, remotePath string) (str
 	if offset > 0 {
 		prefixHash = localPrefixHash(st.local, offset)
 	}
+	knownMod := int64(-1)
+	if metaFetch != nil && offset > 0 && st.known && st.mod > 0 {
+		knownMod = st.mod
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		w := &mirrorWriter{path: st.local, offset: offset}
-		size, mod, remotePrefix, err := a.cfg.FetchFile(ctx, remotePath, offset, prefixHash, w)
+		var size, mod int64
+		var remotePrefix string
+		var err error
+		if metaFetch != nil {
+			size, mod, remotePrefix, err = metaFetch(ctx, remotePath, offset, prefixHash, knownMod, w)
+		} else {
+			size, mod, remotePrefix, err = a.cfg.FetchFile(ctx, remotePath, offset, prefixHash, w)
+		}
 		closeErr := w.close()
 		if err != nil {
 			// A failed copy must leave the previous mirror intact so the next
@@ -83,7 +108,7 @@ func (a *Adapter) mirrorSessionFile(ctx context.Context, remotePath string) (str
 			_ = os.Remove(st.local)
 			continue
 		}
-		st.known, st.size, st.mod = true, size, mod
+		st.known, st.size, st.mod, st.checkedAt = true, size, mod, time.Now()
 		return st.local, nil
 	}
 	return st.local, nil

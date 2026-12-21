@@ -76,12 +76,142 @@ func (a *App) hasOriginalTerminal() bool {
 // newScreenPane is one herdr pane opened as a terminal view: the focused pane
 // or one tile of the screen its tab lays out.
 func (a *App) newScreenPane(s core.Session) *termPane {
+	if t := a.takeWarmTerm(s); t != nil {
+		return t
+	}
 	t := &termPane{original: true, key: s.Key(), pane: s, source: a.sourceOf(s.Source), scroll: ui.NewScrollState()}
 	t.input = a.terminalInputs[identityOf(s)]
 	delete(a.terminalInputs, identityOf(s))
 	if t.input == nil {
 		t.input = &terminalInputDraft{text: ui.NewSignal("")}
 	}
+	return t
+}
+
+// Recently viewed terminal panes stay warm for a short while, as hidden tabs do
+// in a browser: switching to another session and back reuses the live terminal
+// control stream and its emulator instead of paying for a new SSH channel,
+// resize handshake and screen fetch. The cache is bounded and expires, and an
+// explicit close releases every entry at once.
+const (
+	termWarmLimit = 4
+	termWarmTTL   = 2 * time.Minute
+)
+
+type warmTerm struct {
+	pane  *termPane
+	at    time.Time
+	timer *time.Timer
+}
+
+func (a *App) putWarmTerm(t *termPane) {
+	if t == nil {
+		return
+	}
+	if !t.original || t.native == nil {
+		a.closeTermPane(t)
+		return
+	}
+	if t.cancel != nil {
+		t.cancel()
+		t.cancel = nil
+		t.seq++
+		t.loading = false
+	}
+	t.focusGrid = false
+	if a.warmTerms == nil {
+		a.warmTerms = map[core.SessionKey]*warmTerm{}
+	}
+	if old, ok := a.warmTerms[t.key]; ok {
+		if old.pane == t {
+			return
+		}
+		a.evictWarm(old)
+	}
+	for len(a.warmTerms) >= termWarmLimit {
+		var oldest *warmTerm
+		for _, e := range a.warmTerms {
+			if oldest == nil || e.at.Before(oldest.at) {
+				oldest = e
+			}
+		}
+		if oldest == nil {
+			break
+		}
+		a.evictWarm(oldest)
+	}
+	key := t.key
+	e := &warmTerm{pane: t, at: time.Now()}
+	e.timer = time.AfterFunc(termWarmTTL, func() {
+		a.update(func() { a.expireWarmTerm(key, t) })
+	})
+	a.warmTerms[key] = e
+}
+
+func (a *App) evictWarm(e *warmTerm) {
+	if e == nil {
+		return
+	}
+	if e.timer != nil {
+		e.timer.Stop()
+		e.timer = nil
+	}
+	for k, cur := range a.warmTerms {
+		if cur == e {
+			delete(a.warmTerms, k)
+			break
+		}
+	}
+	a.closeTermPane(e.pane)
+}
+
+func (a *App) expireWarmTerm(key core.SessionKey, pane *termPane) {
+	e, ok := a.warmTerms[key]
+	if !ok || e.pane != pane {
+		return
+	}
+	a.evictWarm(e)
+}
+
+func (a *App) dropWarmTerm(key core.SessionKey) {
+	if e, ok := a.warmTerms[key]; ok {
+		a.evictWarm(e)
+	}
+}
+
+func (a *App) closeWarmTerms() {
+	for _, e := range a.warmTerms {
+		if e.timer != nil {
+			e.timer.Stop()
+			e.timer = nil
+		}
+		a.closeTermPane(e.pane)
+	}
+	a.warmTerms = nil
+}
+
+func (a *App) takeWarmTerm(s core.Session) *termPane {
+	key := s.Key()
+	e, ok := a.warmTerms[key]
+	if !ok {
+		return nil
+	}
+	delete(a.warmTerms, key)
+	if e.timer != nil {
+		e.timer.Stop()
+		e.timer = nil
+	}
+	t := e.pane
+	cur, exists := a.client.Session(key)
+	if !exists || identityOf(cur) != identityOf(t.pane) {
+		a.closeTermPane(t)
+		return nil
+	}
+	t.pane, t.key, t.source = cur, key, a.sourceOf(cur.Source)
+	t.err, t.keyErr, t.pasteErr, t.resizeErr = nil, nil, nil, nil
+	t.loading, t.cancel = false, nil
+	t.seq++
+	t.nativeTried = t.native != nil
 	return t
 }
 
@@ -140,15 +270,32 @@ func (a *App) openTerminal() {
 		}
 		return
 	}
-	a.closeTerminal()
+	if a.term != nil {
+		if a.term.original {
+			a.stashTerminal()
+		} else {
+			a.closeTerminal()
+		}
+	}
 	a.closeFind()
 	a.turnGlide = turnGlide{}
-	t := a.newScreenPane(s)
+	t := a.takeWarmTerm(s)
+	reused := t != nil
+	if t == nil {
+		t = a.newScreenPane(s)
+	}
+	if reused {
+		t.focusGrid = true
+	}
 	a.term = t
 	a.terms = map[core.SessionKey]*termPane{s.Key(): t}
 	a.termLayout = adapter.Layout{}
 	a.termOpen.Set(true)
-	a.readTerminal()
+	// A warm live screen is already current; a warm snapshot refreshes when it
+	// is older than a moment, and a cold pane always reads once.
+	if t.native == nil || t.readAt.IsZero() || !t.native.live.Load() && time.Since(t.readAt) >= time.Second {
+		a.readTerminal()
+	}
 	a.loadTerminalLayout(t)
 }
 
@@ -228,7 +375,11 @@ func (a *App) applyTerminalLayout(t *termPane, layout adapter.Layout) {
 
 func (a *App) returnToChat() {
 	dirty := a.term != nil && a.term.historyDirty && a.term.key == a.selected.Peek()
-	a.closeTerminal()
+	if a.term != nil && a.term.original {
+		a.stashTerminal()
+	} else {
+		a.closeTerminal()
+	}
 	if dirty {
 		a.refreshTranscript()
 	}
@@ -350,13 +501,30 @@ func (a *App) closeTermPane(t *termPane) {
 		t.term = nil
 	}
 }
-func (a *App) closeTerminal() {
-	for _, t := range a.terms {
-		a.closeTermPane(t)
-	}
-	if a.term != nil {
+
+// stashTerminal keeps the active terminal's panes warm while another page is
+// shown, so switching back does not reconnect.
+func (a *App) stashTerminal() { a.detachTerminal(true) }
+
+// detachTerminal leaves the active terminal screen: stash=true keeps its panes
+// in the warm cache, while false closes the active panes (the warm cache of
+// other sessions stays intact unless closeTerminal was called).
+func (a *App) detachTerminal(stash bool) {
+	if stash && a.term != nil && a.term.original && len(a.terms) > 0 {
+		for _, t := range a.terms {
+			a.putWarmTerm(t)
+		}
 		if cur, ok := a.terms[a.term.key]; !ok || cur != a.term {
 			a.closeTermPane(a.term)
+		}
+	} else {
+		for _, t := range a.terms {
+			a.closeTermPane(t)
+		}
+		if a.term != nil {
+			if cur, ok := a.terms[a.term.key]; !ok || cur != a.term {
+				a.closeTermPane(a.term)
+			}
 		}
 	}
 	a.terms = nil
@@ -367,6 +535,11 @@ func (a *App) closeTerminal() {
 	a.term = nil
 	a.termOpen.Set(false)
 	a.refresh()
+}
+
+func (a *App) closeTerminal() {
+	a.closeWarmTerms()
+	a.detachTerminal(false)
 }
 func (a *App) terminalView() {
 	if a.term == nil {

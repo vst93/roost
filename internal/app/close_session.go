@@ -197,11 +197,15 @@ func (a *App) closeSession(s core.Session) {
 					}
 				}
 			}
+			a.dropWarmTerm(closedKey)
 			// A pane reopened while the close was in flight is the new
 			// conversation, not the one being closed.
 			cur, reopened := cl.Session(closedKey)
 			reopened = reopened && identityOf(cur) != identityOf(s)
 			if wasOpen && a.selected.Get() == closedKey && !reopened {
+				if a.term != nil && a.term.key == closedKey {
+					a.detachTerminal(false)
+				}
 				if nextKey.ID != "" {
 					if _, ok := cl.Session(nextKey); ok {
 						a.open(nextKey)
