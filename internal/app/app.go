@@ -957,6 +957,10 @@ func (a *App) open(k core.SessionKey) {
 	a.closeQueues()
 	a.drafts = nil
 	if a.hasSel.Get() && a.selected.Get() == k {
+		if a.unreadOf(k) > 0 {
+			a.clearUnread(k)
+			a.refresh()
+		}
 		if session, ok := a.session(); ok {
 			a.selectSessionInventory(session)
 			if session.TerminalOnly {

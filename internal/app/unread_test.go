@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 	"image/png"
 	"testing"
 	"time"
@@ -45,6 +46,26 @@ func TestOpeningASessionClearsItsUnread(t *testing.T) {
 	}
 	if got := a.unreadOf(k); got != 0 {
 		t.Errorf("unread after opening = %d, want 0", got)
+	}
+}
+
+// Clicking the row that is already open still counts as reading it: a stale
+// unread left from an earlier run goes away on the click, even though open has
+// no selection change to make.
+func TestClickingTheOpenRowClearsItsUnread(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	k := core.SessionKey{Source: "demo", ID: "s4"}
+	a.selected.Set(k)
+	a.hasSel.Set(true)
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
+		s.Unread = 2
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.open(k)
+	if got := a.unreadOf(k); got != 0 {
+		t.Errorf("unread after clicking the open row = %d, want 0", got)
 	}
 }
 

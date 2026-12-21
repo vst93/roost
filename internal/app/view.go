@@ -184,8 +184,12 @@ func (a *App) overlays() {
 		a.draftsView()
 		a.queuesView()
 		a.shortcutHelpView()
-		a.confirmOverlay()
 	})
+	// The close confirmation is keyed by what it asks rather than remade
+	// with every revision: polling and streaming underneath keep moving the
+	// revision, and a layer remade under them replays its arrival pose each
+	// time, which reads as the dialog shaking in place.
+	a.confirmOverlay()
 }
 
 func (a *App) overlaySurface(panel ui.Element) ui.Element {
