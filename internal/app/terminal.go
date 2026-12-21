@@ -344,6 +344,9 @@ func (a *App) closeTerminal() {
 	}
 	a.terms = nil
 	a.termLayout = adapter.Layout{}
+	a.splitDrag = splitDragState{}
+	a.splitAreas = nil
+	a.splitSeq++
 	a.term = nil
 	a.termOpen.Set(false)
 	a.refresh()

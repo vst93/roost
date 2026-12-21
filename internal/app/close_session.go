@@ -110,9 +110,22 @@ type confirmOverlayKey struct {
 	title, body, act string
 }
 
+// dismissConfirm closes the confirmation without acting on it.
+func (a *App) dismissConfirm() {
+	if !a.confirm.open {
+		return
+	}
+	a.confirm = confirmState{}
+	a.refresh()
+}
+
 // confirmOverlay draws the destructive confirmation outside the settings page:
 // closing a pane from the header asks here, while settings keeps its inline
 // card for removing a source.
+//
+// It is a centered, non-modal layer: a press outside it closes the dialog and
+// still reaches what is under the pointer, so a confirmation never stands
+// between a person and the rest of the window.
 func (a *App) confirmOverlay() {
 	ui.DynamicOn(func() confirmOverlayKey {
 		a.rev.Get()
@@ -129,16 +142,21 @@ func (a *App) confirmOverlay() {
 		c := ui.Current()
 		w, _ := windowSize(c)
 		ui.Overlay(func() {
-			back := a.overlayBack()
+			back := a.overlayBackWith(false)
+			back.Style(style.Align(style.Center), style.Justify(style.Center))
 			back.Children(func() {
-				a.overlaySurface(ui.Column().Style(style.Width(min(float32(420), w-32)), style.Padding(Space16), style.Gap(Space12), style.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(a.confirm.title).Children(func() {
+				panel := ui.Column().Style(
+					style.Width(min(float32(420), w-32)),
+					style.Padding(Space16),
+					style.Gap(Space12),
+					style.Radius(RadiusPanel),
+				).Role(ui.RoleDialog).Label(a.confirm.title).OnPressOutside(a.dismissConfirm)
+				panel = a.floatingSurface(panel, a.pal.glassSurface(.78, .74))
+				panel.Children(func() {
 					ui.Text(a.confirm.title).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
 					ui.Text(a.confirm.body).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 					ui.Row().Style(style.Gap(Space8), style.Wrap(true), style.Justify(style.End)).Children(func() {
-						a.button(S("settings.cancel")).OnClick(func() {
-							a.confirm = confirmState{}
-							a.refresh()
-						})
+						a.button(S("settings.cancel")).OnClick(a.dismissConfirm)
 						action := a.confirm.action
 						if action == "" {
 							action = S("settings.delete")
@@ -156,10 +174,7 @@ func (a *App) confirmOverlay() {
 					})
 				})
 			})
-			back.OverlayShortcut(0, ui.KeyEscape, func() {
-				a.confirm = confirmState{}
-				a.refresh()
-			})
+			back.OverlayShortcut(0, ui.KeyEscape, a.dismissConfirm)
 		})
 	})
 }

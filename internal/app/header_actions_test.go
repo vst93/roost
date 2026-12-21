@@ -214,3 +214,68 @@ func TestHeaderWithoutCloseHasNoCloseControl(t *testing.T) {
 		t.Fatal("a pane that cannot be closed still drew a close control")
 	}
 }
+
+// The close confirmation sits in the middle of the window, lets a press reach
+// what is behind it, and closes when the press lands outside it.
+func TestCloseConfirmationIsCenteredAndPassesClicksThrough(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		platform      string
+		width, height float32
+	}{
+		{"desktop", "linux", 1240, 820},
+		{"phone", "ios", 390, 844},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := focusTestApp(t)
+			a.platform = tc.platform
+			t.Cleanup(a.client.Close)
+			attachClosableFixture(t, a, make(chan core.Session, 2))
+			a.open(core.SessionKey{Source: "herdr", ID: "w1:p2"})
+			waitLoad(t, a)
+			tt := ui.NewTester(a.View, tc.width, tc.height)
+			tt.Frame()
+			if tc.platform == "ios" {
+				// On a phone the header's close control lives in the overflow menu.
+				more, ok := tt.AccessNamed(S("header.more"))
+				if !ok {
+					t.Fatal("no phone overflow control")
+				}
+				tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
+				tt.Frame()
+			}
+			if err := tt.Click(S("pane.close")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tt.Advance(MotionOverlay * 2)
+			tt.Frame()
+			dialog, ok := tt.AccessByRole(ui.RoleDialog, S("pane.closeConfirmTitle"))
+			if !ok {
+				t.Fatalf("confirmation not found: %v", tt.Texts())
+			}
+			cx := dialog.Bounds.X + dialog.Bounds.W/2
+			cy := dialog.Bounds.Y + dialog.Bounds.H/2
+			if abs32(cx-tc.width/2) > 2 || abs32(cy-tc.height/2) > 2 {
+				t.Errorf("dialog center = (%g, %g), want (%g, %g)", cx, cy, tc.width/2, tc.height/2)
+			}
+			// A press outside closes the confirmation and still reaches the
+			// window beneath it.
+			b := a.sidebarRows[core.SessionKey{Source: "herdr", ID: "w1:p1"}].Bounds()
+			tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+			waitTickOf(a)
+			if a.confirm.open {
+				t.Fatal("pressing outside did not close the confirmation")
+			}
+			if a.hasSel.Get() && a.selected.Peek().ID == "w1:p1" {
+				return
+			}
+			// On the phone the sidebar is not on screen behind the dialog; a
+			// background press still closes it even when no row was hit.
+			if !tt.HasText(S("pane.closeConfirmTitle")) {
+				return
+			}
+			t.Fatal("the confirmation stayed open after a press outside")
+		})
+	}
+}

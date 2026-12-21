@@ -91,6 +91,26 @@ type Splitter interface {
 	SplitPane(ctx context.Context, session core.Session, direction SplitDirection) (paneID string, err error)
 }
 
+// SplitResizeDirection is the way a pane grows when a split's ratio moves: Right
+// or Down enlarge it toward that side, Left or Up shrink it from that side.
+type SplitResizeDirection int
+
+const (
+	SplitResizeLeft SplitResizeDirection = iota
+	SplitResizeRight
+	SplitResizeUp
+	SplitResizeDown
+)
+
+// SplitResizer moves the divider between a pane and its neighbour.
+//
+// amount is a fraction of the split's extent, a positive delta: one side grows
+// by that much and the other gives up the same space. The runtime returns the
+// tab's layout after the change, which is the only geometry the window draws.
+type SplitResizer interface {
+	ResizeSplit(ctx context.Context, session core.Session, direction SplitResizeDirection, amount float64) (Layout, error)
+}
+
 // LayoutRect is a rectangle in terminal cells inside a tab's layout area.
 type LayoutRect struct{ X, Y, W, H int }
 

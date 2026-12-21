@@ -57,6 +57,47 @@ func TestLayoutReadsPaneGeometry(t *testing.T) {
 	}
 }
 
+// Moving a split divider sends herdr's pane.resize with the pane, direction and
+// ratio delta, and reads back the tab's new geometry.
+func TestResizeSplitSendsPaneResizeAndReadsLayout(t *testing.T) {
+	var params map[string]any
+	sock := fakeHerdrSocket(t, func(method string, raw json.RawMessage) any {
+		if method != "pane.resize" {
+			return nil
+		}
+		_ = json.Unmarshal(raw, &params)
+		return map[string]any{"resize": map[string]any{
+			"changed": true,
+			"layout": map[string]any{
+				"workspace_id":    "w1",
+				"tab_id":          "w1:t1",
+				"zoomed":          false,
+				"area":            map[string]any{"x": 0, "y": 0, "width": 100, "height": 40},
+				"focused_pane_id": "w1:p1",
+				"panes": []map[string]any{
+					{"pane_id": "w1:p1", "focused": true, "rect": map[string]any{"x": 0, "y": 0, "width": 60, "height": 40}},
+					{"pane_id": "w1:p2", "focused": false, "rect": map[string]any{"x": 60, "y": 0, "width": 40, "height": 40}},
+				},
+				"splits": []map[string]any{
+					{"id": "s1", "direction": "right", "ratio": 0.6, "rect": map[string]any{"x": 0, "y": 0, "width": 100, "height": 40}},
+				},
+			},
+		}}
+	})
+	a := New(Config{Socket: sock, SourceID: "tui"})
+	t.Cleanup(func() { _ = a.Close() })
+	layout, err := a.ResizeSplit(context.Background(), core.Session{ID: "w1:p1"}, adapter.SplitResizeRight, 0.1)
+	if err != nil {
+		t.Fatalf("resize: %v", err)
+	}
+	if params["pane_id"] != "w1:p1" || params["direction"] != "right" || params["amount"] != 0.1 {
+		t.Errorf("pane.resize params = %v", params)
+	}
+	if len(layout.Panes) != 2 || layout.Panes[0].Rect.W != 60 || len(layout.Splits) != 1 || layout.Splits[0].Ratio != 0.6 {
+		t.Errorf("layout = %+v", layout)
+	}
+}
+
 // A runtime without pane.layout answers Unsupported rather than an empty layout.
 func TestLayoutUnsupportedOnOlderRuntime(t *testing.T) {
 	sock := fakeHerdrSocket(t, func(method string, raw json.RawMessage) any {

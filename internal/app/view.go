@@ -234,9 +234,14 @@ func (a *App) panelSearch(row ui.Element, value *ui.Signal[string], label, place
 	})
 	return field
 }
-func (a *App) overlayBack() ui.Element {
+func (a *App) overlayBack() ui.Element { return a.overlayBackWith(true) }
+
+func (a *App) overlayBackWith(modal bool) ui.Element {
 	c := ui.Current()
-	back := ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0)).Modal()
+	back := ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
+	if modal {
+		back.Modal()
+	}
 	scrim, blur := style.RGBA(0, 0, 0, .32), OverlayBlur
 	if a.pal.isLight() {
 		scrim, blur = style.RGBA(255, 255, 255, .22), Space16

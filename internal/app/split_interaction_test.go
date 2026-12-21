@@ -14,11 +14,20 @@ import (
 
 // splitRightFixture is a herdr runtime with a two-pane left/right screen and a
 // keyboard path, so the split deck is exercised with real native terminal views.
+type splitResizeCall struct {
+	pane      string
+	direction adapter.SplitResizeDirection
+	amount    float64
+}
+
 type splitRightFixture struct {
 	workspaceFixture
-	mu    sync.Mutex
-	split bool
-	sent  chan string
+	mu      sync.Mutex
+	split   bool
+	down    bool
+	ratio   float64
+	resizes []splitResizeCall
+	sent    chan string
 }
 
 func (f *splitRightFixture) List(context.Context) ([]core.Session, error) {
@@ -52,24 +61,71 @@ func (f *splitRightFixture) SplitPane(_ context.Context, s core.Session, _ adapt
 	return "w1:p2", nil
 }
 
-func (f *splitRightFixture) Layout(_ context.Context, s core.Session) (adapter.Layout, error) {
-	f.mu.Lock()
-	split := f.split
-	f.mu.Unlock()
+func (f *splitRightFixture) layoutLocked(s core.Session) adapter.Layout {
 	layout := adapter.Layout{
 		Workspace: "w1", Tab: "w1:t1", Area: adapter.LayoutRect{X: 0, Y: 0, W: 100, H: 40},
 		FocusedPaneID: s.ID,
 	}
-	if !split {
+	if !f.split {
 		layout.Panes = []adapter.LayoutPane{{ID: "w1:p1", Rect: adapter.LayoutRect{W: 100, H: 40}, Focused: true}}
-		return layout, nil
+		return layout
 	}
+	ratio := f.ratio
+	if ratio <= 0 || ratio >= 1 {
+		ratio = 0.5
+	}
+	if f.down {
+		first := int(ratio*40 + 0.5)
+		layout.Panes = []adapter.LayoutPane{
+			{ID: "w1:p1", Rect: adapter.LayoutRect{X: 0, Y: 0, W: 100, H: first}},
+			{ID: "w1:p2", Rect: adapter.LayoutRect{X: 0, Y: first, W: 100, H: 40 - first}, Focused: true},
+		}
+		layout.Splits = []adapter.LayoutSplit{{ID: "s1", Direction: "down", Ratio: ratio, Rect: adapter.LayoutRect{W: 100, H: 40}}}
+		return layout
+	}
+	first := int(ratio*100 + 0.5)
 	layout.Panes = []adapter.LayoutPane{
-		{ID: "w1:p1", Rect: adapter.LayoutRect{X: 0, Y: 0, W: 50, H: 40}},
-		{ID: "w1:p2", Rect: adapter.LayoutRect{X: 50, Y: 0, W: 50, H: 40}, Focused: true},
+		{ID: "w1:p1", Rect: adapter.LayoutRect{X: 0, Y: 0, W: first, H: 40}},
+		{ID: "w1:p2", Rect: adapter.LayoutRect{X: first, Y: 0, W: 100 - first, H: 40}, Focused: true},
 	}
-	layout.Splits = []adapter.LayoutSplit{{ID: "s1", Direction: "right", Ratio: 0.5, Rect: adapter.LayoutRect{W: 100, H: 40}}}
-	return layout, nil
+	layout.Splits = []adapter.LayoutSplit{{ID: "s1", Direction: "right", Ratio: ratio, Rect: adapter.LayoutRect{W: 100, H: 40}}}
+	return layout
+}
+
+func (f *splitRightFixture) Layout(_ context.Context, s core.Session) (adapter.Layout, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.layoutLocked(s), nil
+}
+
+func (f *splitRightFixture) ResizeSplit(_ context.Context, s core.Session, dir adapter.SplitResizeDirection, amount float64) (adapter.Layout, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.resizes = append(f.resizes, splitResizeCall{pane: s.ID, direction: dir, amount: amount})
+	ratio := f.ratio
+	if ratio <= 0 || ratio >= 1 {
+		ratio = 0.5
+	}
+	switch dir {
+	case adapter.SplitResizeRight, adapter.SplitResizeDown:
+		ratio += amount
+	case adapter.SplitResizeLeft, adapter.SplitResizeUp:
+		ratio -= amount
+	}
+	if ratio < 0.1 {
+		ratio = 0.1
+	}
+	if ratio > 0.9 {
+		ratio = 0.9
+	}
+	f.ratio = ratio
+	return f.layoutLocked(s), nil
+}
+
+func (f *splitRightFixture) resizeCalls() []splitResizeCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]splitResizeCall(nil), f.resizes...)
 }
 
 func (f *splitRightFixture) SendTerminalKeys(_ context.Context, pane core.Session, text string, keys ...string) error {
@@ -90,7 +146,7 @@ func (f *splitRightFixture) SendTerminalBytes(_ context.Context, pane core.Sessi
 
 func attachSplitRightFixture(t *testing.T, a *App) *splitRightFixture {
 	t.Helper()
-	f := &splitRightFixture{sent: make(chan string, 8)}
+	f := &splitRightFixture{ratio: 0.5, sent: make(chan string, 8)}
 	if f.workspaceFixture.sent == nil {
 		f.workspaceFixture.sent = make(chan string, 8)
 	}
@@ -203,4 +259,130 @@ func TestClickingAPaneFocusesItsTerminal(t *testing.T) {
 	clickPane(0, "w1:p1", "a")
 	tt.Frame()
 	clickPane(1, "w1:p2", "b")
+}
+
+// Dragging the seam between two split panes previews the new ratio and asks the
+// runtime for it on release: the first side grows by what the second gives up.
+func TestDraggingSplitDividerResizesBothSides(t *testing.T) {
+	if err := loadTerminalRenderer(); err != nil {
+		t.Skipf("native terminal library unavailable: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		down bool
+		axis int // 0 horizontal, 1 vertical
+		move float32
+		grow adapter.SplitResizeDirection
+		back adapter.SplitResizeDirection
+		tail string
+	}{
+		{"side by side", false, 0, 120, adapter.SplitResizeRight, adapter.SplitResizeLeft, "w1:p2"},
+		{"stacked", true, 1, 80, adapter.SplitResizeDown, adapter.SplitResizeUp, "w1:p2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestNoSource(t)
+			t.Cleanup(a.client.Close)
+			t.Cleanup(a.closeTerminal)
+			f := attachSplitRightFixture(t, a)
+			f.down = tc.down
+			a.setInventory(inventoryHerdr)
+			k := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+			a.open(k)
+			waitLoad(t, a)
+			a.openTerminal()
+			waitTerminal(t, a)
+			s, _ := a.client.Session(k)
+			dir := adapter.SplitRight
+			if tc.down {
+				dir = adapter.SplitDown
+			}
+			a.splitPane(s, dir)
+			waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
+			for _, id := range []string{"w1:p1", "w1:p2"} {
+				key := core.SessionKey{Source: "herdr", ID: id}
+				waitForApp(t, a, func() bool {
+					p := a.terms[key]
+					return p != nil && !p.readAt.IsZero() && p.native != nil
+				})
+			}
+			tt := ui.NewTester(a.View, 1240, 820)
+			tt.Frame()
+			tt.Frame()
+			gridBounds := func() []ui.Rect {
+				var out []ui.Rect
+				for _, n := range tt.Access().Nodes {
+					if n.Label == S("terminal.grid") {
+						out = append(out, ui.Rect{X: float32(n.Bounds.X), Y: float32(n.Bounds.Y), W: float32(n.Bounds.W), H: float32(n.Bounds.H)})
+					}
+				}
+				return out
+			}
+			before := gridBounds()
+			if len(before) != 2 {
+				t.Fatalf("grids = %d, want 2", len(before))
+			}
+			p1 := a.terms[core.SessionKey{Source: "herdr", ID: "w1:p1"}]
+			p2 := a.terms[core.SessionKey{Source: "herdr", ID: "w1:p2"}]
+			grid1, grid2 := p1.native.grid.ID(), p2.native.grid.ID()
+			handle, ok := tt.AccessByRole(ui.RoleSeparator, S("pane.resizeHandle"))
+			if !ok {
+				t.Fatalf("no resize divider: %v", tt.Texts())
+			}
+			start := ui.Point{X: handle.Bounds.X + handle.Bounds.W/2, Y: handle.Bounds.Y + handle.Bounds.H/2}
+			end := start
+			if tc.axis == 0 {
+				end.X += tc.move
+			} else {
+				end.Y += tc.move
+			}
+			tt.Drag(start, end)
+			waitForApp(t, a, func() bool { return len(f.resizeCalls()) == 1 && !a.splitDrag.pending && !a.splitDrag.active })
+			a.drainPending()
+			tt.Frame()
+			calls := f.resizeCalls()
+			if calls[0].pane != "w1:p1" || calls[0].direction != tc.grow || calls[0].amount <= 0 {
+				t.Fatalf("resize call = %+v, want pane w1:p1 growing %v", calls[0], tc.grow)
+			}
+			if r := a.termLayout.Splits[0].Ratio; r <= 0.5 {
+				t.Fatalf("layout ratio = %g, want above 0.5", r)
+			}
+			after := gridBounds()
+			if len(after) != 2 {
+				t.Fatalf("%s: grids after drag = %d, want 2", tc.name, len(after))
+			}
+			if tc.axis == 0 {
+				if after[0].W <= before[0].W || after[1].W >= before[1].W || after[0].H != before[0].H || after[1].H != before[1].H {
+					t.Fatalf("%s: bounds before %+v after %+v, want first wider and second narrower", tc.name, before, after)
+				}
+			} else {
+				if after[0].H <= before[0].H || after[1].H >= before[1].H || after[0].W != before[0].W || after[1].W != before[1].W {
+					t.Fatalf("%s: bounds before %+v after %+v, want first taller and second shorter", tc.name, before, after)
+				}
+			}
+			if p1.native.grid.ID() != grid1 || p2.native.grid.ID() != grid2 || !p1.native.grid.Valid() || !p2.native.grid.Valid() {
+				t.Fatal("resizing remade the terminal grids")
+			}
+
+			// Dragging the other way shrinks the first side by growing the second.
+			handle, ok = tt.AccessByRole(ui.RoleSeparator, S("pane.resizeHandle"))
+			if !ok {
+				t.Fatal("no resize divider after the first drag")
+			}
+			start = ui.Point{X: handle.Bounds.X + handle.Bounds.W/2, Y: handle.Bounds.Y + handle.Bounds.H/2}
+			end = start
+			if tc.axis == 0 {
+				end.X -= tc.move
+			} else {
+				end.Y -= tc.move
+			}
+			tt.Drag(start, end)
+			waitForApp(t, a, func() bool { return len(f.resizeCalls()) == 2 && !a.splitDrag.pending && !a.splitDrag.active })
+			a.drainPending()
+			tt.Frame()
+			calls = f.resizeCalls()
+			if calls[1].pane != tc.tail || calls[1].direction != tc.back || calls[1].amount <= 0 {
+				t.Fatalf("second resize call = %+v, want pane %s growing %v", calls[1], tc.tail, tc.back)
+			}
+		})
+	}
 }

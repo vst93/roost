@@ -1555,6 +1555,20 @@ func (c *Client) Layout(ctx context.Context, k core.SessionKey) (adapter.Layout,
 	return layouter.Layout(ctx, s)
 }
 
+// ResizeSplit asks the runtime to move the divider beside a pane, growing or
+// shrinking it by amount. The returned layout is the tab's new geometry.
+func (c *Client) ResizeSplit(ctx context.Context, expected core.Session, direction adapter.SplitResizeDirection, amount float64) (adapter.Layout, error) {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return adapter.Layout{}, err
+	}
+	resizer, ok := conn.Adapter.(adapter.SplitResizer)
+	if !ok {
+		return adapter.Layout{}, &adapter.Unsupported{What: "pane resize"}
+	}
+	return resizer.ResizeSplit(ctx, s, direction, amount)
+}
+
 func (c *Client) terminalTarget(expected core.Session) (*Conn, core.Session, error) {
 	conn, ok := c.Conn(expected.Source)
 	if !ok || conn.State != StateConnected {

@@ -119,7 +119,7 @@ func (a *App) herdrOrderedRows() []view.Row {
 	slices.SortStableFunc(rows, func(x, y view.Row) int {
 		return herdrRowOrder(x.Session, y.Session)
 	})
-	return a.applyHerdrOrder(rows)
+	return normalizeHerdrSpaces(a.applyHerdrOrder(rows))
 }
 
 // saveHerdrOrder records a drag's result. The list is the whole order, so the

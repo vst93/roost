@@ -510,6 +510,9 @@ type App struct {
 	term                       *termPane
 	terms                      map[core.SessionKey]*termPane
 	termLayout                 adapter.Layout
+	splitDrag                  splitDragState
+	splitAreas                 map[string]ui.Element
+	splitSeq                   uint64
 	termOpen                   *ui.Signal[bool]
 	refreshing                 *ui.Signal[bool]
 	sidebarSearch              sidebarSearchState

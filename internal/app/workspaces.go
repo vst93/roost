@@ -37,6 +37,42 @@ func herdrRowOrder(x, y core.Session) int {
 	)
 }
 
+// herdrSpaceKey is the workspace identity panes are grouped and dragged by: a
+// named workspace merges across hosts as in the workspace grouping, while a
+// nameless one stays per-host.
+func herdrSpaceKey(s core.Session) workspaceKey {
+	if s.Workspace == "" {
+		return workspaceKey{source: s.Source, id: "", mode: groupWorkspace}
+	}
+	return workspaceKey{id: s.Workspace, mode: groupWorkspace}
+}
+
+// normalizeHerdrSpaces keeps every workspace's panes together, in the order
+// their workspace first appears: panes in one workspace have no order of their
+// own, and the list draws and drags them as one block.
+func normalizeHerdrSpaces(rows []view.Row) []view.Row {
+	if len(rows) < 2 {
+		return rows
+	}
+	var keys []workspaceKey
+	blocks := map[workspaceKey][]view.Row{}
+	for _, row := range rows {
+		k := herdrSpaceKey(row.Session)
+		if _, ok := blocks[k]; !ok {
+			keys = append(keys, k)
+		}
+		blocks[k] = append(blocks[k], row)
+	}
+	if len(keys) <= 1 {
+		return rows
+	}
+	out := make([]view.Row, 0, len(rows))
+	for _, k := range keys {
+		out = append(out, blocks[k]...)
+	}
+	return out
+}
+
 // herdrItems is the list as one of three shapes.
 //
 //   - not grouped: every pane, in the local order over the runtime's.
@@ -53,6 +89,7 @@ func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 		return herdrRowOrder(x.Session, y.Session)
 	})
 	rows = a.applyHerdrOrder(rows)
+	rows = normalizeHerdrSpaces(rows)
 	markHerdrScreens(rows)
 	multi := rowsHaveMultipleSources(rows)
 	var out []sidebarItem
@@ -111,10 +148,7 @@ func (a *App) herdrWorkspaceItems(rows []view.Row) []sidebarItem {
 		// A workspace name is the heading people read; the same workspace
 		// name on two hosts merges into one section, and its rows carry the
 		// host mark. Only a nameless workspace stays per-host.
-		key := workspaceKey{id: s.Workspace, mode: groupWorkspace}
-		if s.Workspace == "" {
-			key = workspaceKey{source: s.Source, id: "", mode: groupWorkspace}
-		}
+		key := herdrSpaceKey(s)
 		if _, ok := groups[key]; !ok {
 			keys = append(keys, key)
 			label := s.WorkspaceLabel

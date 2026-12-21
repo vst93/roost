@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 )
 
@@ -23,6 +25,27 @@ type screenNode struct {
 	first  *screenNode
 	second *screenNode
 	weight float32
+	// key identifies the split for divider drags: the runtime's split id, or a
+	// stable fallback when a runtime does not name splits.
+	key string
+	// ratio is the first child's share of the split at build time, used when
+	// no runtime split with this key is found.
+	ratio float64
+	// parentSplit and parentSide place this node as a child of a split, so its
+	// grow weight can follow the split's ratio while a divider is dragged.
+	parentSplit string
+	parentSide  int
+}
+
+// firstPaneID is the first pane leaf under a node, used for fallback split keys.
+func firstPaneID(n *screenNode) string {
+	for n != nil && n.paneID == "" {
+		n = n.first
+	}
+	if n == nil {
+		return ""
+	}
+	return n.paneID
 }
 
 type screenItem struct {
@@ -116,6 +139,19 @@ func buildScreenTree(layout adapter.Layout) *screenNode {
 			first.weight = float32(max(direct[0].rect.W, 1))
 			second.weight = float32(max(direct[1].rect.W, 1))
 		}
+		if split != nil && split.ID != "" {
+			node.key = split.ID
+		} else {
+			node.key = dir + ":" + firstPaneID(first) + ":" + firstPaneID(second)
+		}
+		node.ratio = 0.5
+		if split != nil && split.Ratio > 0 && split.Ratio < 1 {
+			node.ratio = split.Ratio
+		} else if sum := float64(first.weight + second.weight); sum > 0 {
+			node.ratio = float64(first.weight) / sum
+		}
+		first.parentSplit, first.parentSide = node.key, 0
+		second.parentSplit, second.parentSide = node.key, 1
 		return node
 	}
 	for _, p := range layout.Panes {
@@ -192,14 +228,137 @@ func (a *App) terminalDeckKey() string {
 		b.WriteByte(':')
 		b.WriteString(termDeckSignature(root))
 		for _, p := range a.termLayout.Panes {
-			fmt.Fprintf(&b, "|p:%s@%d,%d,%d,%d", p.ID, p.Rect.X, p.Rect.Y, p.Rect.W, p.Rect.H)
+			fmt.Fprintf(&b, "|p:%s", p.ID)
 		}
 		for _, sp := range a.termLayout.Splits {
-			fmt.Fprintf(&b, "|s:%s@%d,%d,%d,%d", sp.Direction, sp.Rect.X, sp.Rect.Y, sp.Rect.W, sp.Rect.H)
+			fmt.Fprintf(&b, "|s:%s", sp.ID)
 		}
 		return b.String()
 	}
 	return "single:" + string(t.key.Source) + ":" + t.key.ID
+}
+
+// splitWeights is the split whose ratio a divider drag is moving, or that a
+// pending runtime resize is committing. Keeping it beside the layout means the
+// pane weights can follow the pointer without remaking the terminal grids.
+type splitDragState struct {
+	active     bool // pointer is down on the divider
+	pending    bool // waiting for the runtime to apply the ratio
+	key        string
+	source     core.SourceID
+	direction  string // "right" or "down"
+	startRatio float64
+	ratio      float64
+	start      float32
+	extent     float32
+	growPane   string
+	shrinkPane string
+	seq        uint64
+}
+
+// splitRatio returns the ratio the split should draw at: the drag preview while
+// one is active or waiting, otherwise the runtime's last layout.
+func (a *App) splitRatio(key string) (float64, bool) {
+	if (a.splitDrag.active || a.splitDrag.pending) && a.splitDrag.key == key {
+		return a.splitDrag.ratio, true
+	}
+	for _, sp := range a.termLayout.Splits {
+		if sp.ID == key && sp.Ratio > 0 && sp.Ratio < 1 {
+			return sp.Ratio, true
+		}
+	}
+	return 0, false
+}
+
+// splitGrowWeight is the grow weight of one side of a split: the ratio times
+// a fixed scale, so both sides share the split's space and taking more by one
+// takes the same from the other.
+func (a *App) splitGrowWeight(key string, side int, fallback float32) float32 {
+	if key == "" {
+		return fallback
+	}
+	ratio, ok := a.splitRatio(key)
+	if !ok {
+		return fallback
+	}
+	if side == 0 {
+		return float32(ratio * 1000)
+	}
+	return float32((1 - ratio) * 1000)
+}
+
+// splitEdgePanes picks the pane touching a split border in each child: the
+// first child's outer-edge pane is what grows toward right/down, and the second
+// child's outer-edge pane is what grows toward left/up when the first shrinks.
+func (a *App) splitEdgePanes(n *screenNode) (growPane, shrinkPane string) {
+	down := n.split != nil && n.split.Direction == "down"
+	rects := make(map[string]adapter.LayoutRect, len(a.termLayout.Panes))
+	for _, p := range a.termLayout.Panes {
+		rects[p.ID] = p.Rect
+	}
+	var firstIDs, secondIDs []string
+	var collect func(*screenNode, *[]string)
+	collect = func(node *screenNode, out *[]string) {
+		if node == nil {
+			return
+		}
+		if node.paneID != "" {
+			*out = append(*out, node.paneID)
+			return
+		}
+		collect(node.first, out)
+		collect(node.second, out)
+	}
+	collect(n.first, &firstIDs)
+	collect(n.second, &secondIDs)
+	edge := func(id string, trailing bool) (float32, bool) {
+		r, ok := rects[id]
+		if !ok {
+			return 0, false
+		}
+		if down {
+			if trailing {
+				return float32(r.Y + r.H), true
+			}
+			return float32(r.Y), true
+		}
+		if trailing {
+			return float32(r.X + r.W), true
+		}
+		return float32(r.X), true
+	}
+	pick := func(ids []string, trailing, maxEdge bool) string {
+		best, bestEdge, found := "", float32(0), false
+		for _, id := range ids {
+			v, ok := edge(id, trailing)
+			if !ok {
+				continue
+			}
+			if !found || (maxEdge && v > bestEdge) || (!maxEdge && v < bestEdge) {
+				best, bestEdge, found = id, v, true
+			}
+		}
+		return best
+	}
+	growPane = pick(firstIDs, true, true)
+	if growPane == "" {
+		growPane = firstPaneID(n.first)
+	}
+	shrinkPane = pick(secondIDs, false, false)
+	if shrinkPane == "" {
+		shrinkPane = firstPaneID(n.second)
+	}
+	return growPane, shrinkPane
+}
+
+// splitResizer is the runtime that can move a split divider for this source.
+func (a *App) splitResizer(source core.SourceID) adapter.SplitResizer {
+	conn, ok := a.client.Conn(source)
+	if !ok || conn.State != client.StateConnected {
+		return nil
+	}
+	resizer, _ := conn.Adapter.(adapter.SplitResizer)
+	return resizer
 }
 
 // originalTerminalDeckView draws the open tab as one screen: one tile per pane
@@ -210,6 +369,7 @@ func (a *App) originalTerminalDeckView() {
 	if root == nil || a.term == nil {
 		return
 	}
+	a.splitAreas = map[string]ui.Element{}
 	source := a.term.key.Source
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, Space4, paneInset, Space4), style.Gap(Space4)).Children(func() {
 		ui.Dynamic(func() {
@@ -241,24 +401,253 @@ func (a *App) appendScreenNode(n *screenNode, source core.SourceID) {
 	if n == nil {
 		return
 	}
+	applyWeight := func(el ui.Element, n *screenNode) {
+		attrs := []style.Attr{style.Basis(0), style.MinWidth(0), style.MinHeight(0)}
+		if n.parentSplit != "" {
+			attrs = append(attrs, style.Dynamic(func() style.Attr {
+				a.rev.Get()
+				return style.Grow(a.splitGrowWeight(n.parentSplit, n.parentSide, n.weight))
+			}))
+		} else {
+			attrs = append(attrs, style.Grow(n.weight))
+		}
+		el.Style(attrs...)
+	}
 	if n.paneID != "" {
 		k := core.SessionKey{Source: source, ID: n.paneID}
 		t := a.terms[k]
 		el := a.screenPaneTile(t)
-		el.Style(style.Grow(n.weight), style.Basis(0), style.MinWidth(0), style.MinHeight(0))
+		applyWeight(el, n)
 		return
 	}
+	down := n.split != nil && n.split.Direction == "down"
 	var el ui.Element
-	if n.split != nil && n.split.Direction == "down" {
+	if down {
 		el = ui.Column()
 	} else {
 		el = ui.Row()
 	}
-	el.Style(style.Grow(n.weight), style.Basis(0), style.MinWidth(0), style.MinHeight(0), style.Width(style.Fill), style.Height(style.Fill), style.Gap(Space4))
+	el.Style(style.Width(style.Fill), style.Height(style.Fill))
+	applyWeight(el, n)
+	if n.key != "" {
+		a.splitAreas[n.key] = el
+	}
 	el.Children(func() {
 		a.appendScreenNode(n.first, source)
+		a.splitDivider(n, source, down)
 		a.appendScreenNode(n.second, source)
 	})
+}
+
+// splitDivider is the draggable seam between the two sides of a split. It
+// takes the place of the gap the two tiles had before, so a drag moves the
+// border and one side grows while the other gives up the same space.
+func (a *App) splitDivider(n *screenNode, source core.SourceID, down bool) {
+	var attrs []style.Attr
+	if down {
+		attrs = []style.Attr{
+			style.Width(style.Fill), style.Height(Space4), style.NoShrink(true),
+			style.Cursor(style.CursorResizeRow),
+			style.Hover(style.Background(a.pal.hoverWash())),
+			style.Pressed(style.Background(a.pal.pressWash())),
+			ui.Animate(colourTransition()),
+		}
+	} else {
+		attrs = []style.Attr{
+			style.Width(Space4), style.Height(style.Fill), style.NoShrink(true),
+			style.Cursor(style.CursorResizeColumn),
+			style.Hover(style.Background(a.pal.hoverWash())),
+			style.Pressed(style.Background(a.pal.pressWash())),
+			ui.Animate(colourTransition()),
+		}
+	}
+	handle := ui.Box().Style(attrs...).Role(ui.RoleSeparator).Label(S("pane.resizeHandle"))
+	handle.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		active := a.splitDrag.active && a.splitDrag.key == n.key
+		if !p.Hovered() && !p.Pressed() && !active {
+			return
+		}
+		ink := a.pal.Accent
+		if down {
+			y := r.Y + r.H/2
+			p.Fill(ui.Rect{X: r.X + Space8, Y: y - 1, W: max(r.W-2*Space8, 0), H: 2}, ink, 1)
+		} else {
+			x := r.X + r.W/2
+			p.Fill(ui.Rect{X: x - 1, Y: r.Y + Space8, W: 2, H: max(r.H-2*Space8, 0)}, ink, 1)
+		}
+	})
+	handle.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			a.startSplitDrag(n, source, down, ev)
+		case ui.PointerMove:
+			if !a.splitDrag.active || a.splitDrag.key != n.key {
+				return
+			}
+			a.moveSplitDrag(ev)
+		case ui.PointerRelease, ui.PointerCancel:
+			if !a.splitDrag.active || a.splitDrag.key != n.key {
+				return
+			}
+			a.endSplitDrag(ev.Kind == ui.PointerCancel)
+		}
+	})
+}
+
+// startSplitDrag begins a divider drag. It reads the split's box in pixels and
+// its ratio from the runtime's layout; the preview changes only what the window
+// draws until the drop asks for the new ratio.
+func (a *App) startSplitDrag(n *screenNode, source core.SourceID, down bool, ev ui.PointerEvent) {
+	if n == nil || n.key == "" || a.splitDrag.active || a.splitDrag.pending {
+		return
+	}
+	if a.splitResizer(source) == nil {
+		return
+	}
+	ratio, ok := a.splitRatio(n.key)
+	if !ok || ratio <= 0 || ratio >= 1 {
+		ratio = n.ratio
+	}
+	if ratio <= 0 || ratio >= 1 {
+		ratio = 0.5
+	}
+	el := a.splitAreas[n.key]
+	b := el.Bounds()
+	extent := b.W
+	if down {
+		extent = b.H
+	}
+	if extent <= 0 {
+		return
+	}
+	growPane, shrinkPane := a.splitEdgePanes(n)
+	if growPane == "" || shrinkPane == "" {
+		return
+	}
+	start := ev.Window.X
+	if down {
+		start = ev.Window.Y
+	}
+	dir := "right"
+	if down {
+		dir = "down"
+	}
+	a.splitDrag = splitDragState{
+		active: true, key: n.key, source: source, direction: dir,
+		startRatio: ratio, ratio: ratio, start: start, extent: extent,
+		growPane: growPane, shrinkPane: shrinkPane,
+	}
+	a.refresh()
+}
+
+func clampSplitRatio(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func (a *App) moveSplitDrag(ev ui.PointerEvent) {
+	d := &a.splitDrag
+	if !d.active || d.extent <= 0 {
+		return
+	}
+	pos := ev.Window.X
+	if d.direction == "down" {
+		pos = ev.Window.Y
+	}
+	const minRatio, maxRatio = 0.1, 0.9
+	lo := clampSplitRatio(d.startRatio-0.5, minRatio, maxRatio)
+	hi := clampSplitRatio(d.startRatio+0.5, minRatio, maxRatio)
+	target := clampSplitRatio(d.startRatio+float64((pos-d.start)/d.extent), lo, hi)
+	if target == d.ratio {
+		return
+	}
+	d.ratio = target
+	a.refresh()
+}
+
+func (a *App) endSplitDrag(canceled bool) {
+	d := a.splitDrag
+	if !d.active {
+		return
+	}
+	if canceled || abs64(d.ratio-d.startRatio) < 0.0001 {
+		a.splitDrag = splitDragState{}
+		a.refresh()
+		return
+	}
+	resizer := a.splitResizer(d.source)
+	if resizer == nil {
+		a.splitDrag = splitDragState{}
+		a.refresh()
+		return
+	}
+	a.splitSeq++
+	seq := a.splitSeq
+	d.active = false
+	d.pending = true
+	d.seq = seq
+	a.splitDrag = d
+	source, key := d.source, d.key
+	grow, shrink := d.growPane, d.shrinkPane
+	dir := d.direction
+	delta := d.ratio - d.startRatio
+	paneID := grow
+	growth := adapter.SplitResizeRight
+	growAmount := delta
+	if delta < 0 {
+		paneID = shrink
+		growAmount = -delta
+		if dir == "down" {
+			growth = adapter.SplitResizeUp
+		} else {
+			growth = adapter.SplitResizeLeft
+		}
+	} else if dir == "down" {
+		growth = adapter.SplitResizeDown
+	}
+	cl := a.client
+	a.refresh()
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+		defer cancel()
+		session, ok := cl.Session(core.SessionKey{Source: source, ID: paneID})
+		if !ok {
+			session = core.Session{ID: paneID}
+		}
+		layout, err := resizer.ResizeSplit(ctx, session, growth, growAmount)
+		a.update(func() {
+			if a.splitSeq != seq || cl != a.client {
+				return
+			}
+			if a.splitDrag.key == key {
+				a.splitDrag = splitDragState{}
+			}
+			if err != nil {
+				a.toastErr(fmt.Sprintf(S("pane.resizeFailed"), err))
+				a.refresh()
+				return
+			}
+			if a.term != nil && a.term.original && a.term.key.Source == source {
+				a.termLayout = layout
+			}
+			a.refresh()
+		})
+	}()
+}
+
+func abs64(v float64) float64 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // termPaneReady tells whether a pane's grid can take keyboard input and whether
