@@ -293,6 +293,16 @@ func TestHerdrMultiSourceMergesKindGroupsWithSourceMarks(t *testing.T) {
 	if len(headings) != 2 || headings[S("sidebar.agents")] != 1 || headings[S("sidebar.shells")] != 1 {
 		t.Fatalf("kind headings = %v, want one merged Agents and one Shells", headings)
 	}
+	// The host badges are drawn in the rows themselves, not only in the model.
+	a.refresh()
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for _, name := range []string{"Local herdr", "Other herdr"} {
+		b, ok := tt.Find(name)
+		if !ok || b.W < 24 || b.H <= 0 {
+			t.Errorf("host badge %q is missing or clipped: %+v (found=%t)", name, b, ok)
+		}
+	}
 	for _, host := range []core.SourceID{"herdr", other.ID} {
 		if agentsByHost[host] != 1 || shellsByHost[host] != 1 {
 			t.Errorf("host %q rows: agents=%d shells=%d, want one each", host, agentsByHost[host], shellsByHost[host])

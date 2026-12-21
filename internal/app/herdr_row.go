@@ -49,13 +49,18 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel, showSource bool) {
 				Label(S("sidebar.sameScreen")).Tooltip(fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize))
 		}
 		ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {
-			title := ui.Text(titleText).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
-			if sel || row.Unread > 0 {
-				title.Style(style.FontWeight(style.Bold))
-			}
-			if s.TerminalTitle != "" && s.TerminalTitle != titleText {
-				title.Tooltip(s.TerminalTitle)
-			}
+			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+				title := ui.Text(titleText).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+				if sel || row.Unread > 0 {
+					title.Style(style.FontWeight(style.Bold))
+				}
+				if s.TerminalTitle != "" && s.TerminalTitle != titleText {
+					title.Tooltip(s.TerminalTitle)
+				}
+				if showSource {
+					a.herdrSourceTag(s.Source)
+				}
+			})
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MaxLines(1), style.MinWidth(0)).Children(func() {
 				shown := false
 				if s.Agent != "" {
@@ -65,10 +70,6 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel, showSource bool) {
 					ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(S("tab.terminal")).Tooltip(S("tab.terminal")).Children(func() {
 						ui.Icon(icon("terminal")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text3), style.NoShrink(true))
 					})
-					shown = true
-				}
-				if showSource {
-					a.herdrSourceTag(s.Source)
 					shown = true
 				}
 				if row.ScreenSize > 1 {
@@ -162,15 +163,21 @@ func (a *App) herdrMarks(s core.Session, row view.Row) {
 	}
 }
 
-// herdrSourceTag names the host a pane lives on in a multi-host list: a small
-// coloured dot keeps hosts apart by glance and the name says which one it is.
-// The dot is decorative; the row's accessible label already names the source.
+// herdrSourceTag names the host a pane lives on in a multi-host list. It sits
+// at the right of the row's title line, where the metadata line cannot crowd
+// or clip it: a quiet tinted pill in the host's own colour, with a dot and the
+// host's name so colour is never the only cue. The label's row already names
+// the source for assistive technology; the dot is decorative.
 func (a *App) herdrSourceTag(source core.SourceID) {
 	label := a.sourceName(source)
 	color := a.sourceMarkColor(source)
-	ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Label(label).Tooltip(label).Children(func() {
+	ui.Row().Style(
+		style.Gap(Space4), style.Align(style.Center), style.Padding(0, Space4),
+		style.Height(18), style.Radius(RadiusPill), style.NoShrink(true),
+		style.Background(color.Alpha(.15)),
+	).Label(label).Tooltip(label).Children(func() {
 		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(color), style.NoShrink(true))
-		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.MaxWidth(96))
+		ui.Text(label).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.TextColor(color), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(88))
 	})
 }
 

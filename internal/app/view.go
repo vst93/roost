@@ -1886,7 +1886,7 @@ func (a *App) sidebarRow(it sidebarItem, index int) {
 		a.searchResultRow(it)
 		return
 	}
-	a.sessionRow(it.row, sidebarItem{})
+	a.sessionRow(it.row, it)
 }
 func sidebarSessionRows(items []sidebarItem) []view.Row {
 	out := make([]view.Row, 0, len(items))
