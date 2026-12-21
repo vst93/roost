@@ -195,30 +195,42 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	})
 	waitConnState(t, a, other.ID, client.StateConnected)
 	click("Herdr")
-	if got := a.sidebarFilterStatus(); got.listed != 2 {
-		t.Fatalf("herdr mode mixed two connections: %+v", got)
+	if got := a.sidebarFilterStatus(); got.listed != 4 {
+		t.Fatalf("herdr mode should show both connections by default: %+v", got)
 	}
-	click(S("sidebar.sourceFilter"))
+	target := a.selected.Get()
 	click(other.Name)
-	if a.sidebarNav.source.Get() != other.ID {
-		t.Fatal("herdr connection cannot be switched")
+	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{other.ID}) {
+		t.Fatalf("herdr chip chose %v, want only %q", got, other.ID)
 	}
 	for _, item := range a.sidebarItems() {
 		if item.row.Session.ID != "" && item.row.Session.Source != other.ID {
 			t.Fatal("a pane from the previous connection is still listed")
 		}
 	}
-	target := a.selected.Get()
+	// A second chip adds the local host back instead of replacing the remote.
+	click("Local herdr")
+	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{"herdr", other.ID}) {
+		t.Fatalf("multi-select kept %v, want local and remote", got)
+	}
+	seen := map[core.SourceID]bool{}
+	for _, item := range a.sidebarItems() {
+		if item.row.Session.ID != "" {
+			seen[item.row.Session.Source] = true
+		}
+	}
+	if !seen["herdr"] || !seen[other.ID] {
+		t.Fatalf("multi-select did not show panes from both connections: %v", seen)
+	}
+	if a.selected.Get() != target {
+		t.Fatal("changing source scope changed the selected pane")
+	}
+	// Drop the local chip again so the grouping assertions below cover one host.
+	click("Local herdr")
+	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{other.ID}) {
+		t.Fatalf("removing one chip kept %v, want only %q", got, other.ID)
+	}
 	click(S("sidebar.filtersLabel"))
-	remote, ok := tt.AccessByRole(ui.RoleRadio, S("sidebar.remote"))
-	if !ok || remote.Bounds.W == 0 || remote.Bounds.H == 0 {
-		t.Fatal("connection location filter is missing")
-	}
-	tt.ClickAt(ui.Point{X: remote.Bounds.X + remote.Bounds.W/2, Y: remote.Bounds.Y + remote.Bounds.H/2})
-	tt.Frame()
-	if a.sidebarNav.location != scopeRemote || a.sidebarNav.source.Get() != other.ID || a.selected.Get() != target {
-		t.Fatal("remote filter did not preserve the current pane and narrow connections")
-	}
 	click(S("sidebar.groupWorkspace"))
 	items = a.sidebarItems()
 	if len(items) != 3 || !items[0].header || items[0].group.Title != "Roost" {

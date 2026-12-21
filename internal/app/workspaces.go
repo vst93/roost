@@ -73,6 +73,7 @@ func (a *App) herdrWorkspaceItems(rows []view.Row) []sidebarItem {
 	var keys []workspaceKey
 	groups := map[workspaceKey][]view.Row{}
 	labels := map[workspaceKey]string{}
+	multiple := rowsHaveMultipleSources(rows)
 	for _, row := range rows {
 		s := row.Session
 		key := workspaceKey{source: s.Source, id: s.Workspace, mode: groupWorkspace}
@@ -81,6 +82,10 @@ func (a *App) herdrWorkspaceItems(rows []view.Row) []sidebarItem {
 			label := s.WorkspaceLabel
 			if label == "" {
 				label = a.sourceName(s.Source)
+			} else if multiple {
+				// Two hosts can name a workspace the same thing; the host is
+				// what tells the two folded sections apart.
+				label += " · " + a.sourceName(s.Source)
 			}
 			labels[key] = label
 		}

@@ -8,12 +8,15 @@ import (
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
+	"slices"
 	"sort"
 	"strings"
 )
 
 type sidebarState struct {
-	source         *ui.Signal[core.SourceID]
+	// sources are the chosen hosts/tools for this inventory. An empty slice
+	// means every source, so clearing the last chip returns to the full list.
+	sources        *ui.Signal[[]core.SourceID]
 	query          string
 	querySig       *ui.Signal[string]
 	filter         int
@@ -139,6 +142,43 @@ func getSignal[T any](s *ui.Signal[T]) T {
 	return s.Get()
 }
 
+func newSourcesSignal(ids []core.SourceID) *ui.Signal[[]core.SourceID] {
+	return ui.NewSignalFunc(slices.Clone(ids), slices.Equal)
+}
+
+// sourceInScope reports whether id is shown by the chosen sources: an empty
+// choice is every source.
+func sourceInScope(selected []core.SourceID, id core.SourceID) bool {
+	return len(selected) == 0 || slices.Contains(selected, id)
+}
+
+// multiSourceShown reports whether the current scope draws more than one
+// connection, so a herdr row can say which host it came from.
+func (a *App) multiSourceShown() bool {
+	selected := peekSignal(a.sidebarNav.sources)
+	if len(selected) > 1 {
+		return true
+	}
+	if len(selected) == 1 {
+		return false
+	}
+	return len(a.inventoryConnections()) > 1
+}
+
+func rowsHaveMultipleSources(rows []view.Row) bool {
+	first := core.SourceID("")
+	for _, row := range rows {
+		if first == "" {
+			first = row.Session.Source
+			continue
+		}
+		if row.Session.Source != first {
+			return true
+		}
+	}
+	return false
+}
+
 func sidebarPreferenceKey(kind inventoryKind) string {
 	switch kind {
 	case inventoryHerdr:
@@ -150,10 +190,22 @@ func sidebarPreferenceKey(kind inventoryKind) string {
 	}
 }
 func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
-	return store.SidebarPreferences{Source: peekSignal(n.source), Query: n.query, Filter: n.filter, Drafts: peekSignal(n.drafts), Pinned: peekSignal(n.pinned), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
+	return store.SidebarPreferences{Sources: slices.Clone(peekSignal(n.sources)), Query: n.query, Filter: n.filter, Drafts: peekSignal(n.drafts), Pinned: peekSignal(n.pinned), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
 }
 func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
-	return sidebarState{source: ui.NewSignal(p.Source), query: p.Query, querySig: ui.NewSignal(p.Query), filter: p.Filter, drafts: ui.NewSignal(p.Drafts), pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location, paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin}
+	// Older files stored one source in Source; read it as a one-source choice.
+	sources := slices.Clone(p.Sources)
+	if len(sources) == 0 && p.Source != "" {
+		sources = []core.SourceID{p.Source}
+	}
+	return sidebarState{sources: newSourcesSignal(sources), query: p.Query, querySig: ui.NewSignal(p.Query), filter: p.Filter, drafts: ui.NewSignal(p.Drafts), pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location, paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin}
+}
+
+func sidebarPreferencesEqual(x, y store.SidebarPreferences) bool {
+	x.Source, y.Source = "", ""
+	return x.Query == y.Query && x.Filter == y.Filter && x.Drafts == y.Drafts && x.Pinned == y.Pinned &&
+		x.Sort == y.Sort && x.Location == y.Location && x.PaneType == y.PaneType &&
+		x.Grouping == y.Grouping && x.Origin == y.Origin && slices.Equal(x.Sources, y.Sources)
 }
 
 // ensureSidebarSignals fills in the signals a hand-built sidebarState (the way
@@ -162,8 +214,8 @@ func (a *App) ensureSidebarSignals() {
 	if a.sidebarNav.panel == nil {
 		a.sidebarNav.panel = ui.NewSignal(false)
 	}
-	if a.sidebarNav.source == nil {
-		a.sidebarNav.source = ui.NewSignal(core.SourceID(""))
+	if a.sidebarNav.sources == nil {
+		a.sidebarNav.sources = newSourcesSignal(nil)
 	}
 	if a.sidebarNav.querySig == nil {
 		a.sidebarNav.querySig = ui.NewSignal(a.sidebarNav.query)
@@ -204,15 +256,19 @@ func (a *App) saveSidebarPreferences(sourceChanged bool) {
 	}
 	key := sidebarPreferenceKey(a.inventory.Get())
 	previous := a.settings.Get().Sidebar[key]
+	if len(previous.Sources) == 0 && previous.Source != "" {
+		previous.Sources = []core.SourceID{previous.Source}
+		previous.Source = ""
+	}
 	prefs := sidebarPreferencesOf(a.sidebarNav)
 	if !sourceChanged {
-		prefs.Source = previous.Source
+		prefs.Sources = slices.Clone(previous.Sources)
 	}
-	if prefs == previous {
+	if sidebarPreferencesEqual(prefs, previous) {
 		return
 	}
 	if err := a.settings.Update(func(s *store.Settings) {
-		if prefs == (store.SidebarPreferences{}) {
+		if sidebarPreferencesEqual(prefs, store.SidebarPreferences{}) {
 			delete(s.Sidebar, key)
 			return
 		}
@@ -449,7 +505,7 @@ func (a *App) sidebarPhoneOverflow(kind inventoryKind) {
 
 func (a *App) sidebarControls() {
 	a.ensureSidebarSignals()
-	if a.phone() && len(a.locationConnections()) <= 1 && !a.sidebarFiltersActive() {
+	if a.phone() && len(a.inventoryConnections()) <= 1 && !a.sidebarFiltersActive() {
 		// On a phone the source name and an inactive count say nothing: the
 		// list starts directly under the search row and gains the strip.
 		return
@@ -461,7 +517,6 @@ func (a *App) sidebarControls() {
 	// toolbar, so the list starts close beneath it.
 	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 		a.sourceScope()
-		ui.Spacer()
 		// The count is what the conditions leave of the list, so it follows
 		// the revision: a filter chosen anywhere in the window is read here.
 		ui.Dynamic(func() {
@@ -486,12 +541,11 @@ func (a *App) headingCountInks() (matched, total style.Color) {
 	return a.pal.Text2, a.pal.Text3
 }
 func (a *App) sourceScope() {
-	// Rebuild the trigger only when the connection set really changes: a
-	// periodic list refresh must not replace the trigger under an open
-	// popup, which would dismiss the choice the person is making.
+	// Rebuild the chips only when the connection set really changes: a
+	// periodic list refresh must not replace them under a press.
 	ui.DynamicOn(func() string {
 		a.rev.Get()
-		conns := a.locationConnections()
+		conns := a.inventoryConnections()
 		settings := a.settings.Get()
 		var b strings.Builder
 		for _, conn := range conns {
@@ -499,50 +553,164 @@ func (a *App) sourceScope() {
 		}
 		return b.String()
 	}, func(_ string) {
-		a.sourceScopeBody(a.locationConnections())
+		a.sourceScopeBody(a.inventoryConnections())
 	})
 }
 
+// sourceScopeBody is the host/tool scope under the search row: a static name
+// when there is only one source, a row of toggle chips on desktop, and one
+// compact multi-select button on a phone where a wrapped chip row would take
+// too much of the window. Chips are multi-select: a source can be added or
+// removed without opening a menu, and an empty choice means every source.
 func (a *App) sourceScopeBody(conns []*client.Conn) {
-	c := ui.Current()
-	if len(conns) <= 1 {
-		if len(conns) == 1 {
-			ui.Row().Style(style.MinHeight(max(Space24, a.tapMin())), style.Padding(0, Space4), style.Align(style.Center)).Children(func() {
-				ui.Text(view.SourceLabel(conns[0].Source)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
-			})
-		}
+	if len(conns) == 0 {
 		return
 	}
-	sel := ui.SelectBase(a.sidebarNav.source)
-	// Read as a dependency, not a peek: the range is chosen in this control,
-	// and its label has to follow that choice without remaking the trigger.
-	sel.Trigger.Label(S("sidebar.sourceFilter")).Style(style.Padding(0, Space4), style.Radius(RadiusPill), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition()), style.NoShrink(true), style.MinWidth(0), style.MinHeight(max(Space24, a.tapMin()))).Children(func() {
-		ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).Children(func() {
-			ui.Text(func() string {
-				if current := getSignal(a.sidebarNav.source); current != "" {
-					return a.sourceName(current)
+	if len(conns) == 1 {
+		ui.Row().Style(style.Grow(1), style.MinHeight(max(Space24, a.tapMin())), style.Padding(0, Space4), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+			ui.Text(view.SourceLabel(conns[0].Source)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+		})
+		return
+	}
+	if a.phone() {
+		a.sourceScopePicker(conns)
+		return
+	}
+	a.sourceScopeChips(conns)
+}
+
+// sourceScopeTexts names the scope control for the inventory it belongs to:
+// hosts in herdr, tools in History, sources in Hermes.
+func sourceScopeTexts(kind inventoryKind) (label, all string) {
+	switch kind {
+	case inventoryHerdr:
+		return S("sidebar.hostFilter"), S("sidebar.allHosts")
+	case inventoryHistory:
+		return S("sidebar.toolFilter"), S("sidebar.allTools")
+	}
+	return S("sidebar.sourceFilter"), S("sidebar.allSources")
+}
+
+func (a *App) sourceScopeChips(conns []*client.Conn) {
+	n := &a.sidebarNav
+	selected := func() []core.SourceID {
+		return slices.Clone(getSignal(n.sources))
+	}
+	chosen := func(id core.SourceID) func() bool {
+		return func() bool {
+			return slices.Contains(selected(), id)
+		}
+	}
+	chip := func(key, label string, on func() bool, tip string, click func()) ui.Element {
+		b := ui.ButtonBase().Key(key).Label(label).Role(ui.RoleCheckBox).Checked(on)
+		b.Style(
+			style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center),
+			style.Padding(0, Space8), style.Radius(RadiusPill), style.NoShrink(true),
+			style.MinHeight(max(Space24, a.tapMin())), style.MaxWidth(168), style.MinWidth(0),
+			ui.Animate(colourTransition()),
+			style.Dynamic(func() style.Attr {
+				if on() {
+					return style.Of(style.Background(a.pal.AccentTint), style.Hover(style.Background(a.pal.AccentTint)))
 				}
-				return S("sidebar.allSources")
+				return style.Of(style.Background(style.Transparent), style.Hover(style.Background(a.pal.hoverWash())))
+			}),
+		).FocusRing(true).Tooltip(tip).OnClick(click)
+		b.Children(func() {
+			ui.Text(label).Style(style.FontSize(12), style.FixedLineHeight(16), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0),
+				style.TextColor(func() style.Color {
+					if on() {
+						return a.pal.AccentText
+					}
+					return a.pal.Text2
+				}))
+		})
+		return b
+	}
+	label, allText := sourceScopeTexts(a.inventory.Peek())
+	ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4), style.Wrap(true), style.Align(style.Center)).Role(ui.RoleGroup).Label(label).Children(func() {
+		chip("source-chip-all", S("sidebar.all"), func() bool { return len(getSignal(n.sources)) == 0 }, allText, func() {
+			a.setSidebarSources(nil)
+		})
+		settings := a.settings.Get()
+		for _, conn := range conns {
+			id := conn.Source.ID
+			name := view.SourceLabel(conn.Source)
+			tip := name + " · " + sourceSection(settings, conn.Source).title()
+			chip("source-chip-"+string(id), name, chosen(id), tip, func() {
+				a.toggleSidebarSource(id)
+			})
+		}
+	})
+}
+
+// sourceScopePicker is the phone's compact multi-select: one trigger naming
+// the current choice, opening a list whose rows stay open while several are
+// toggled, as a checklist rather than a one-shot menu.
+func (a *App) sourceScopePicker(conns []*client.Conn) {
+	c := ui.Current()
+	n := &a.sidebarNav
+	open := ui.NewSignal(false)
+	label, allText := sourceScopeTexts(a.inventory.Peek())
+	trigger := ui.ButtonBase().Key("source-filter-trigger").Label(label).Style(
+		style.Grow(1), style.MinWidth(0), style.Padding(0, Space4), style.Radius(RadiusPill),
+		style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+		style.MinHeight(max(Space24, a.tapMin())),
+	).FocusRing(true)
+	trigger.Children(func() {
+		ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+			ui.Text(func() string {
+				ids := getSignal(n.sources)
+				if len(ids) == 0 {
+					return allText
+				}
+				names := make([]string, 0, len(ids))
+				for _, id := range ids {
+					names = append(names, a.sourceName(id))
+				}
+				return strings.Join(names, ", ")
 			}).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 			ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3), style.NoShrink(true))
 		})
 	})
-	sel.Popup(func(panel ui.Element) {
+	trigger.OnClick(func() {
+		open.Set(!open.Peek())
+	})
+	ui.PopoverBase(trigger, open, func(panel ui.Element) {
 		panel.Style(style.Padding(Space4), style.Radius(RadiusControl), style.Overflow(style.Clip))
 		a.popoverSurface(panel)
 		_, height := windowSize(c)
 		ui.ScrollView().Key("source-filter-options").Style(style.MaxHeight(min(float32(360), height/2))).Children(func() {
-			current := a.sidebarNav.source.Peek()
-			option := func(id core.SourceID, name string) {
-				item := sel.Item(id).Label(name).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))
-				a.popoverItem(item, false, id == current)
+			row := func(key, label string, on func() bool, click func()) {
+				item := ui.ButtonBase().Key(key).Label(label).Role(ui.RoleCheckBox).Checked(on)
+				item.Style(
+					style.Width(style.Fill), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(Space8),
+					style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()),
+					ui.Animate(colourTransition()),
+					style.Dynamic(func() style.Attr {
+						if on() {
+							return style.Of(style.Background(a.pal.AccentTint), style.Hover(style.Background(a.pal.AccentTint)))
+						}
+						return style.Of(style.Hover(style.Background(a.pal.hoverWash())))
+					}),
+				).FocusRing(true).OnClick(click)
 				item.Children(func() {
-					ui.Text(name).Style(style.FontSize(12), style.TextColor(a.pal.Text), style.MaxLines(1))
+					ui.Text(func() string {
+						if on() {
+							return "✓"
+						}
+						return ""
+					}).Style(style.Width(12), style.TextColor(a.pal.AccentText), style.NoShrink(true))
+					ui.Text(label).Style(style.FontSize(12), style.TextColor(func() style.Color {
+						if on() {
+							return a.pal.AccentText
+						}
+						return a.pal.Text
+					}), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1))
 				})
 			}
-			if a.inventory.Peek() != inventoryHerdr {
-				option("", S("sidebar.allSources"))
-			}
+			row("source-option-all", allText, func() bool { return len(getSignal(n.sources)) == 0 }, func() {
+				a.setSidebarSources(nil)
+			})
 			settings := a.settings.Get()
 			for _, section := range []settingsSection{settingsLocal, settingsRemote} {
 				heading := false
@@ -554,21 +722,58 @@ func (a *App) sourceScopeBody(conns []*client.Conn) {
 						a.label(section.title(), a.pal.Text3).Style(style.Padding(Space8, Space12))
 						heading = true
 					}
-					option(conn.Source.ID, view.SourceLabel(conn.Source))
+					id := conn.Source.ID
+					row("source-option-"+string(id), view.SourceLabel(conn.Source), func() bool {
+						return slices.Contains(getSignal(n.sources), id)
+					}, func() {
+						a.toggleSidebarSource(id)
+					})
 				}
 			}
 		})
 	})
-	ui.Watch(func() core.SourceID {
-		return getSignal(a.sidebarNav.source)
-	}, func(v, _ core.SourceID) {
-		a.sidebarScrollAnchor = ""
-		if a.sidebarList != nil {
-			a.sidebarList.ScrollTo(0, style.Start)
-		}
-		a.saveSidebarPreferences(true)
-	})
 }
+
+// setSidebarSources replaces the host/tool scope for this inventory, resets
+// the reading position, and persists the choice to this inventory only.
+func (a *App) setSidebarSources(ids []core.SourceID) {
+	a.ensureSidebarSignals()
+	next := slices.Clone(ids)
+	if len(next) == 0 {
+		next = nil
+	}
+	if slices.Equal(a.sidebarNav.sources.Peek(), next) {
+		return
+	}
+	a.sidebarNav.sources.Set(next)
+	a.sidebarScrollAnchor = ""
+	if a.sidebarList != nil {
+		a.sidebarList.ScrollTo(0, style.Start)
+	}
+	a.saveSidebarPreferences(true)
+}
+
+// toggleSidebarSource adds id to or removes it from the scope. The stored
+// order follows the connection list; choosing every chip is still a choice of
+// those sources, while All clears the choice.
+func (a *App) toggleSidebarSource(id core.SourceID) {
+	a.ensureSidebarSignals()
+	cur := slices.Clone(a.sidebarNav.sources.Peek())
+	if slices.Contains(cur, id) {
+		cur = slices.DeleteFunc(cur, func(x core.SourceID) bool { return x == id })
+	} else {
+		cur = append(cur, id)
+	}
+	conns := a.inventoryConnections()
+	next := make([]core.SourceID, 0, len(cur))
+	for _, conn := range conns {
+		if slices.Contains(cur, conn.Source.ID) {
+			next = append(next, conn.Source.ID)
+		}
+	}
+	a.setSidebarSources(next)
+}
+
 func (a *App) sidebarFilterPanel(trigger ui.Element) {
 	a.ensureSidebarSignals()
 	c := ui.Current()
@@ -673,7 +878,7 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 			n.refocusFilters = true
 		}
 	})
-	if sidebarPreferencesOf(*n) != before {
+	if !sidebarPreferencesEqual(sidebarPreferencesOf(*n), before) {
 		a.saveSidebarPreferences(false)
 	}
 }

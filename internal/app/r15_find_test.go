@@ -151,7 +151,7 @@ func TestFindAndSidebarSearchKeepSeparateState(t *testing.T) {
 	a.sidebarNav.filter = statusUnread
 	a.sidebarNav.drafts.Set(true)
 	a.sidebarNav.pinned.Set(true)
-	a.sidebarNav.source.Set("demo")
+	a.sidebarNav.sources.Set([]core.SourceID{"demo"})
 	nav := a.sidebarNav
 	opts := a.findOptions
 	tt := ui.NewTester(a.View, 1240, 820)

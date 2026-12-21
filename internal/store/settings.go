@@ -27,15 +27,19 @@ import (
 // panel's open state and animation bookkeeping stay in memory; these values
 // describe how the inventory should normally be presented on the next launch.
 type SidebarPreferences struct {
-	Source   core.SourceID `json:"source,omitempty"`
-	Query    string        `json:"query,omitempty"`
-	Filter   int           `json:"filter,omitempty"`
-	Drafts   bool          `json:"drafts,omitempty"`
-	Pinned   bool          `json:"pinned,omitempty"`
-	Sort     int           `json:"sort,omitempty"`
-	Location int           `json:"location,omitempty"`
-	PaneType int           `json:"pane_type,omitempty"`
-	Grouping int           `json:"grouping,omitempty"`
+	// Source is the old single-source choice, kept so a settings file written
+	// before multi-select still opens on the source it was showing.
+	Source core.SourceID `json:"source,omitempty"`
+	// Sources is the multi-source choice; empty means every source.
+	Sources  []core.SourceID `json:"sources,omitempty"`
+	Query    string          `json:"query,omitempty"`
+	Filter   int             `json:"filter,omitempty"`
+	Drafts   bool            `json:"drafts,omitempty"`
+	Pinned   bool            `json:"pinned,omitempty"`
+	Sort     int             `json:"sort,omitempty"`
+	Location int             `json:"location,omitempty"`
+	PaneType int             `json:"pane_type,omitempty"`
+	Grouping int             `json:"grouping,omitempty"`
 	// Origin keeps scheduled and machine-started sessions out of the list a
 	// person browses. Zero is "people only", which is the default a fresh
 	// install gets; a stored value overrides it.

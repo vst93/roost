@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -268,10 +269,6 @@ func TestSourceFilterPopupHoverAndStability(t *testing.T) {
 	a := r10TwoSources(t)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if err := tt.Click(S("sidebar.sourceFilter")); err != nil {
-		t.Fatalf("open source filter: %v", err)
-	}
-	tt.Frame()
 	tt.Frame()
 	opt, ok := tt.Find("Fixture B")
 	if !ok {
@@ -291,13 +288,16 @@ func TestSourceFilterPopupHoverAndStability(t *testing.T) {
 	a.refresh()
 	tt.Frame()
 	if _, ok := tt.Find("Fixture B"); !ok {
-		t.Fatal("an unrelated refresh closed the source filter popup")
+		t.Fatal("an unrelated refresh removed the source chip")
 	}
 	if err := tt.Click("Fixture B"); err != nil {
 		t.Fatalf("choose source: %v", err)
 	}
+	if err := tt.Click("Fixture A"); err != nil {
+		t.Fatalf("choose second source: %v", err)
+	}
 	tt.Frame()
-	if a.sidebarNav.source.Get() != "B" {
-		t.Fatalf("source filter chose %q, want B", a.sidebarNav.source.Get())
+	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{"A", "B"}) {
+		t.Fatalf("source filter chose %v, want both A and B", got)
 	}
 }

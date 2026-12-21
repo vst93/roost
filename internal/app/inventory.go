@@ -99,28 +99,35 @@ func (a *App) setInventory(kind inventoryKind) {
 }
 func (a *App) selectSessionInventory(s core.Session) {
 	a.setInventory(a.sessionInventoryKind(s))
-	if a.inventory.Get() == inventoryHerdr && getSignal(a.sidebarNav.source) != s.Source {
-		a.sidebarNav.source.Set(s.Source)
-		if a.sidebarList != nil {
-			a.sidebarList.ScrollTo(0, style.Start)
+	if a.inventory.Get() == inventoryHerdr {
+		selected := a.sidebarNav.sources.Peek()
+		if len(selected) > 0 && !slices.Contains(selected, s.Source) {
+			a.setSidebarSources(append(slices.Clone(selected), s.Source))
 		}
 	}
 }
 
+// resolveWorkspaceSource keeps the chosen sources to this inventory's
+// connections: a removed or disabled host must not leave a filter that hides
+// everything. An empty choice means all sources, so it needs no repair.
 func (a *App) resolveWorkspaceSource() {
-	if a.inventory.Peek() != inventoryHerdr {
-		return
-	}
-	conns := a.locationConnections()
+	conns := a.inventoryConnections()
 	if len(conns) == 0 {
 		return
 	}
+	selected := a.sidebarNav.sources.Peek()
+	if len(selected) == 0 {
+		return
+	}
+	kept := make([]core.SourceID, 0, len(selected))
 	for _, conn := range conns {
-		if conn.Source.ID == getSignal(a.sidebarNav.source) {
-			return
+		if slices.Contains(selected, conn.Source.ID) {
+			kept = append(kept, conn.Source.ID)
 		}
 	}
-	a.sidebarNav.source.Set(conns[0].Source.ID)
+	if !slices.Equal(kept, selected) {
+		a.sidebarNav.sources.Set(kept)
+	}
 }
 func (a *App) cycleInventory() {
 	choices := a.inventoryChoices()
@@ -211,19 +218,10 @@ func (a *App) inventoryConnections() []*client.Conn {
 func (a *App) inventoryGroups(groups []view.Group) []view.Group {
 	for i := range groups {
 		groups[i].Rows = slices.DeleteFunc(groups[i].Rows, func(row view.Row) bool {
-			return a.sessionInventoryKind(row.Session) != a.inventory.Peek() || a.inventory.Peek() == inventoryHerdr && getSignal(a.sidebarNav.source) != "" && row.Session.Source != getSignal(a.sidebarNav.source)
+			return a.sessionInventoryKind(row.Session) != a.inventory.Peek()
 		})
 	}
 	return groups
-}
-func locationMatches(location int, section settingsSection) bool {
-	return location == scopeAny || (location == scopeRemote) == (section == settingsRemote)
-}
-func (a *App) locationConnections() []*client.Conn {
-	settings := a.settings.Get()
-	return slices.DeleteFunc(a.inventoryConnections(), func(c *client.Conn) bool {
-		return !locationMatches(a.sidebarNav.location, sourceSection(settings, c.Source))
-	})
 }
 
 type workspaceKey struct {

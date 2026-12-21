@@ -62,11 +62,23 @@ func (a *App) createWorkspace(from core.Session) {
 	}()
 }
 func (a *App) newTerminalTarget() core.Session {
-	source := peekSignal(a.sidebarNav.source)
-	if pane, ok := a.session(); ok && pane.Source == source && pane.Workspace != "" {
+	selected := peekSignal(a.sidebarNav.sources)
+	inScope := func(source core.SourceID) bool { return sourceInScope(selected, source) }
+	if pane, ok := a.session(); ok && inScope(pane.Source) && pane.Workspace != "" {
 		return pane
 	}
-	return core.Session{Source: source}
+	if len(selected) == 1 {
+		return core.Session{Source: selected[0]}
+	}
+	for _, conn := range a.inventoryConnections() {
+		if inScope(conn.Source.ID) && conn.State == client.StateConnected && a.workspaceCreator(conn.Source.ID) != nil {
+			return core.Session{Source: conn.Source.ID}
+		}
+	}
+	if len(selected) > 0 {
+		return core.Session{Source: selected[0]}
+	}
+	return core.Session{}
 }
 func (a *App) createTerminal(from core.Session) {
 	creator := a.terminalCreator(from.Source)

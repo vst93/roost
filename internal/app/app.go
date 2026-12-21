@@ -2247,8 +2247,8 @@ func (a *App) initSignals() {
 	if a.newChat.cwd == nil {
 		a.newChat.cwd = ui.NewSignal("")
 	}
-	if a.sidebarNav.source == nil {
-		a.sidebarNav.source = ui.NewSignal(core.SourceID(""))
+	if a.sidebarNav.sources == nil {
+		a.sidebarNav.sources = newSourcesSignal(nil)
 	}
 	if a.sidebarNav.drafts == nil {
 		a.sidebarNav.drafts = ui.NewSignal(false)
@@ -2340,7 +2340,7 @@ func (a *App) initSignals() {
 // newSidebarState is a sidebar state with its signals made.
 func newSidebarState() sidebarState {
 	n := sidebarState{
-		source:   ui.NewSignal(core.SourceID("")),
+		sources:  newSourcesSignal(nil),
 		querySig: ui.NewSignal(""),
 		drafts:   ui.NewSignal(false),
 		pinned:   ui.NewSignal(false),

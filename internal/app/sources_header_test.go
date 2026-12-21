@@ -29,14 +29,14 @@ func r10Header(t *testing.T, a *App, w, h int) (controls []string, // R10: the s
 	// session list, which is where the header budget has to hold too.
 	// G1: a source choice filters the list and nothing else.
 	// Drive the real dropdown. chooseSource does the two clicks and proves the
-	// popup was really on screen; a test that only assigns a.sidebarNav.source.Get()
+	// popup was really on screen; a test that only assigns a.sidebarNav.sources.Get()
 	// cannot satisfy it, because there would be no option to find.
 	// The trigger's visible text is the range: it must stop saying "all sources"
 	// and start naming the chosen one, or the click changed state invisibly.
 	// Single source must not offer a dropdown that cannot change anything.
 	// chooseSource picks a source through the real dropdown: open the trigger, find
 	// the option on screen, click it, and require the state to have followed. An
-	// implementation that assigns a.sidebarNav.source.Get() directly has no popup for the
+	// implementation that assigns a.sidebarNav.sources.Get() directly has no popup for the
 	// first assertion to find, so it fails here rather than passing silently.
 	// drawn reports whether the frame currently draws want anywhere, which is how
 	// the range trigger's own text can be checked: the trigger's label is a drawn
@@ -171,20 +171,18 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if _, ok := tt.Find(S("sidebar.sourceFilter")); !ok {
-		t.Fatal("G1 multi-source header has no range entry")
+	if _, ok := tt.Find("Fixture B"); !ok {
+		t.Fatal("G1 multi-source header has no source chip")
 	}
-	if !chooseSource(t, a, tt, "B") {
-		t.Fatal("G3 the range was not chosen through the dropdown")
+	if err := tt.Click("Fixture B"); err != nil {
+		t.Fatalf("G3 source chip cannot be pressed: %v", err)
 	}
-	if a.sidebarNav.source.Get() != "B" {
-		t.Fatalf("G1 the dropdown did not set the range (source=%q); clicking the option must be what filters", a.sidebarNav.source.Get())
-	}
-	if drawn(tt, S("sidebar.allSources")) {
-		t.Error("G1 the trigger still says all sources after choosing source B")
+	tt.Frame()
+	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{"B"}) {
+		t.Fatalf("G1 the chip did not narrow the range (sources=%v); clicking it must be what filters", got)
 	}
 	if !drawn(tt, "Fixture B") {
-		t.Error("G1 the trigger does not name the chosen source B")
+		t.Error("G1 the chosen source chip is not drawn")
 	}
 	for _, g := range a.filteredGroups() {
 		for _, row := range g.Rows {
@@ -192,6 +190,23 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 				t.Errorf("G1 range kept %v from another source", row.Session.Key())
 			}
 		}
+	}
+	// Multi-select: adding another source shows both lists at once.
+	if err := tt.Click("Fixture A"); err != nil {
+		t.Fatalf("G3 second source chip cannot be pressed: %v", err)
+	}
+	tt.Frame()
+	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{"A", "B"}) {
+		t.Fatalf("G1 multi-select kept %v, want both A and B", got)
+	}
+	seen := map[core.SourceID]bool{}
+	for _, g := range a.filteredGroups() {
+		for _, row := range g.Rows {
+			seen[row.Session.Source] = true
+		}
+	}
+	if !seen["A"] || !seen["B"] {
+		t.Errorf("G1 multi-select did not show both sources: %v", seen)
 	}
 	st := a.local.Get(target)
 	if a.selected.Get() != target || !a.hasSel.Get() {
@@ -213,11 +228,12 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	if !reflect.DeepEqual(keysBefore, keysAfter) {
 		t.Error("G1 choosing a source changed the client session keys")
 	}
-	if !chooseSource(t, a, tt, "") {
-		t.Fatal("G3 all sources was not restored through the dropdown")
+	if err := tt.Click(S("sidebar.all")); err != nil {
+		t.Fatalf("G3 All chip cannot be pressed: %v", err)
 	}
-	if a.sidebarNav.source.Get() != "" {
-		t.Fatalf("G1 restoring all sources left range=%q", a.sidebarNav.source.Get())
+	tt.Frame()
+	if len(a.sidebarNav.sources.Get()) != 0 {
+		t.Fatalf("G1 restoring all sources left range=%v", a.sidebarNav.sources.Get())
 	}
 	if len(a.filteredGroups()) == 0 || a.selected.Get() != target {
 		t.Error("G1 restoring all sources lost rows or changed selection")
@@ -228,29 +244,6 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	if _, ok := st2.Find(S("sidebar.sourceFilter")); ok {
 		t.Error("G1 single source renders a range dropdown")
 	}
-}
-
-func chooseSource(t *testing.T, a *App, tt *ui.Tester, id core.SourceID) bool {
-	t.Helper()
-	if err := tt.Click(S("sidebar.sourceFilter")); err != nil {
-		t.Fatalf("G3 the range trigger cannot be opened: %v", err)
-	}
-	tt.Frame()
-	option := S("sidebar.allSources")
-	if id != "" {
-		option = view.SourceLabel(core.Source{ID: id, Name: "Fixture " + string(id)})
-	}
-	if _, ok := tt.Find(option); !ok {
-		t.Fatalf("G3 the trigger opened no popup: %q is not on screen", option)
-	}
-	if err := tt.Click(option); err != nil {
-		t.Fatalf("G3 the %q option cannot be chosen: %v", option, err)
-	}
-	tt.Frame()
-	if a.sidebarNav.source.Get() != id {
-		t.Fatalf("G3 choosing %q left the range at %q", id, a.sidebarNav.source.Get())
-	}
-	return true
 }
 
 func drawn(tt *ui.Tester, want string) bool {
@@ -452,3 +445,42 @@ func TestHermesSidebarUsesOneChronologicalList(t *testing.T) {
 }
 
 var _ = view.SourceLabel
+
+// A phone's source scope is one compact trigger whose sheet stays open while
+// several hosts/tools are toggled, so choosing a second source is one tap away
+// rather than reopening the menu.
+func TestPhoneSourcePickerSelectsSeveral(t *testing.T) {
+	a := r10TwoSources(t)
+	a.platform = "ios"
+	a.hasSel.Set(false)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if err := tt.Click(S("sidebar.sourceFilter")); err != nil {
+		t.Fatalf("open source picker: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Fixture B"); err != nil {
+		t.Fatalf("choose first source: %v", err)
+	}
+	tt.Frame()
+	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{"B"}) {
+		t.Fatalf("picker chose %v, want only B", got)
+	}
+	if _, ok := tt.Find("Fixture A"); !ok {
+		t.Fatal("picker closed after choosing one source")
+	}
+	if err := tt.Click("Fixture A"); err != nil {
+		t.Fatalf("choose second source: %v", err)
+	}
+	tt.Frame()
+	if got := a.sidebarNav.sources.Get(); !slices.Equal(got, []core.SourceID{"A", "B"}) {
+		t.Fatalf("picker kept %v, want both A and B", got)
+	}
+	if err := tt.Click(S("sidebar.allSources")); err != nil {
+		t.Fatalf("choose all sources: %v", err)
+	}
+	tt.Frame()
+	if len(a.sidebarNav.sources.Get()) != 0 {
+		t.Fatalf("All left %v selected", a.sidebarNav.sources.Get())
+	}
+}

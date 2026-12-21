@@ -73,11 +73,11 @@ func TestSidebarFilterStatusCountsAndCurrentExclusion(t *testing.T) {
 	if a.sidebarFilterStatus().currentExcluded {
 		t.Fatal("closed conversation called filtered")
 	}
-	a.sidebarNav.source.Set("B")
+	a.sidebarNav.sources.Set([]core.SourceID{"B"})
 	if got := a.sidebarFilterStatus(); got.matched != 0 || got.listed != 6 {
 		t.Fatal("combined zero count", got)
 	}
-	for _, nav := range []sidebarState{navWith(func(n *sidebarState) { n.source.Set("A") }), navWith(func(n *sidebarState) { n.query = "x" }), navWith(func(n *sidebarState) { n.filter = statusNeeds }), navWith(func(n *sidebarState) { n.drafts.Set(true) }), navWith(func(n *sidebarState) { n.pinned.Set(true) })} {
+	for _, nav := range []sidebarState{navWith(func(n *sidebarState) { n.sources.Set([]core.SourceID{"A"}) }), navWith(func(n *sidebarState) { n.query = "x" }), navWith(func(n *sidebarState) { n.filter = statusNeeds }), navWith(func(n *sidebarState) { n.drafts.Set(true) }), navWith(func(n *sidebarState) { n.pinned.Set(true) })} {
 		a.sidebarNav = nav
 		if !a.sidebarFiltersActive() {
 			t.Fatal("missed active condition", nav)

@@ -131,11 +131,11 @@ func TestSidebarSearchMetadataStaysInInventoryAndDoesNotChangeDraft(t *testing.T
 	if items := a.sidebarSearchResultItems(); len(items) != 2 {
 		t.Fatalf("Hermes metadata matches = %d, want one per connected source", len(items))
 	}
-	a.sidebarNav.source.Set("A")
+	a.sidebarNav.sources.Set([]core.SourceID{"A"})
 	if items := a.sidebarSearchResultItems(); len(items) != 1 || items[0].row.Session.Source != "A" {
 		t.Fatalf("source scope results = %+v", items)
 	}
-	a.sidebarNav.source.Set("")
+	a.sidebarNav.sources.Set(nil)
 	a.sidebarNav.query = "same name"
 	if items := a.sidebarSearchResultItems(); len(items) != 6 {
 		t.Fatalf("source-name matches = %d, want 6", len(items))
@@ -158,7 +158,7 @@ func TestSidebarSearchMetadataStaysInInventoryAndDoesNotChangeDraft(t *testing.T
 func TestSidebarSearchRequestsOnlyScopedSources(t *testing.T) {
 	log := &searchCallLog{}
 	a := searchableScopeApp(t, log)
-	a.sidebarNav.source.Set("A")
+	a.sidebarNav.sources.Set([]core.SourceID{"A"})
 	a.setSidebarQuery("needle")
 	waitSidebarSearch(t, a)
 	if calls := log.snapshot(); len(calls) != 1 || calls[0] != "A:needle" {

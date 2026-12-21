@@ -144,9 +144,6 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 				facet(sidebarFacet{label: "sidebar.paneType", perRow: 3, options: []sidebarOption{
 					{"sidebar.all", paneAny}, {"sidebar.agents", paneChat}, {"sidebar.shells", paneShell},
 				}}),
-				facet(sidebarFacet{label: "sidebar.location", perRow: 3, options: []sidebarOption{
-					{"sidebar.all", scopeAny}, {"sidebar.local", scopeLocal}, {"sidebar.remote", scopeRemote},
-				}}),
 				// There is no order facet here, and that is the point: a live list
 				// has nothing to sort by. A pane has no conversation timestamp, and
 				// its name is whatever program is running in it this second. What a
@@ -191,9 +188,6 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 				}},
 				facet(sidebarFacet{label: "sidebar.origin", perRow: 3, options: []sidebarOption{
 					{"sidebar.originPeople", originPeople}, {"sidebar.originAutomated", originAutomated}, {"sidebar.all", originAll},
-				}}),
-				facet(sidebarFacet{label: "sidebar.location", perRow: 3, options: []sidebarOption{
-					{"sidebar.all", scopeAny}, {"sidebar.local", scopeLocal}, {"sidebar.remote", scopeRemote},
 				}}),
 				facet(sidebarFacet{label: "sidebar.sort", perRow: 3, options: []sidebarOption{
 					{"sidebar.sortRecent", orderDefault}, {"sidebar.sortOldest", orderOldest}, {"sidebar.sortName", orderName},
@@ -269,7 +263,6 @@ func surfaceDefaults(kind inventoryKind) map[string]int {
 	return map[string]int{
 		"sidebar.filterStatus": statusAny,
 		"sidebar.sort":         orderDefault,
-		"sidebar.location":     scopeAny,
 		"sidebar.origin":       originPeople,
 		"sidebar.paneType":     paneAny,
 	}
@@ -285,7 +278,7 @@ func (a *App) sidebarFiltersActive() bool {
 	if strings.TrimSpace(n.query) != "" {
 		return true
 	}
-	if kind != inventoryHerdr && peekSignal(n.source) != "" {
+	if len(peekSignal(n.sources)) > 0 {
 		return true
 	}
 	surface := sidebarSurfaceFor(kind, &n)
@@ -315,10 +308,8 @@ func (a *App) sidebarFiltersActive() bool {
 func (a *App) resetSidebarFilters() {
 	kind := a.inventory.Get()
 	n := &a.sidebarNav
-	// A source scope belongs to the inventory that can show more than one.
-	if kind != inventoryHerdr {
-		n.source.Set("")
-	}
+	n.sources.Set(nil)
+	n.location = scopeAny
 	a.cancelSidebarSearch()
 	a.sidebarSearch.hits = nil
 	a.sidebarSearch.err = nil
@@ -347,7 +338,7 @@ func (a *App) resetSidebarFilters() {
 	if a.sidebarList != nil {
 		a.sidebarList.ScrollTo(0, style.Start)
 	}
-	a.saveSidebarPreferences(kind != inventoryHerdr)
+	a.saveSidebarPreferences(true)
 }
 
 func sidebarRowMatchesQuery(a *App, row view.Row, lower string) bool {
@@ -368,22 +359,20 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 func (a *App) filterSidebarGroupsQuery(groups []view.Group, queryText string) []view.Group {
 	kind := a.inventory.Peek()
 	n := a.sidebarNav
-	settings := a.settings.Get()
 	query := strings.ToLower(strings.TrimSpace(queryText))
 	surface := sidebarSurfaceFor(kind, &n)
 	defaults := surfaceDefaults(kind)
 	statusFacet := a.facetCurrent(kind, sidebarFacet{label: "sidebar.filterStatus"})
 	originFacet := a.facetCurrent(kind, sidebarFacet{label: "sidebar.origin"})
 	paneFacet := a.facetCurrent(kind, sidebarFacet{label: "sidebar.paneType"})
-	scopeFacet := a.facetCurrent(kind, sidebarFacet{label: "sidebar.location"})
+	selectedSources := peekSignal(n.sources)
 	_ = defaults
 	_ = surface
 	for i := range groups {
 		kept := groups[i].Rows[:0]
 		for _, row := range groups[i].Rows {
 			s := row.Session
-			if scopeFacet != scopeAny &&
-				!locationMatches(scopeFacet, sourceSection(settings, a.sourceOf(s.Source))) {
+			if !sourceInScope(selectedSources, s.Source) {
 				continue
 			}
 			if kind == inventoryHerdr {
@@ -395,9 +384,6 @@ func (a *App) filterSidebarGroupsQuery(groups []view.Group, queryText string) []
 					continue
 				}
 				if peekSignal(n.drafts) && !row.Draft {
-					continue
-				}
-				if peekSignal(n.source) != "" && s.Source != peekSignal(n.source) {
 					continue
 				}
 			}

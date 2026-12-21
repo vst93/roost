@@ -1496,13 +1496,17 @@ func (a *App) removeSource(id core.SourceID) {
 		a.refresh()
 		return
 	}
-	if getSignal(a.sidebarNav.source) == id {
-		a.sidebarNav.source.Set("")
-	}
 	for i := range a.inventoryFilters {
-		if getSignal(a.inventoryFilters[i].source) == id {
-			a.inventoryFilters[i].source.Set("")
+		filters := &a.inventoryFilters[i]
+		if filters.sources == nil {
+			continue
 		}
+		selected := filters.sources.Peek()
+		if !slices.Contains(selected, id) {
+			continue
+		}
+		kept := slices.DeleteFunc(slices.Clone(selected), func(x core.SourceID) bool { return x == id })
+		filters.sources.Set(kept)
 	}
 	for _, field := range []string{"token", "user", "pass", "sshpass", "sshkeypass"} {
 		if err := mygo.Secrets.Delete(string(id) + "/" + field); err != nil {

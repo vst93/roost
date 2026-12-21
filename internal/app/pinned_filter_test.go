@@ -52,11 +52,11 @@ func TestPinnedFilterCompositionAndNoSelectionMutation(t *testing.T) {
 	if got := pinnedFilterKeys(a); !reflect.DeepEqual(got, []core.SessionKey{pin}) {
 		t.Fatal("AND composition", got)
 	}
-	a.sidebarNav.source.Set("B")
+	a.sidebarNav.sources.Set([]core.SourceID{"B"})
 	if len(pinnedFilterKeys(a)) != 0 {
 		t.Fatal("source combination widened")
 	}
-	a.sidebarNav.source.Set("A")
+	a.sidebarNav.sources.Set([]core.SourceID{"A"})
 	if a.selected.Get() != selected || a.composer.Get() != "UNSAVED" || !reflect.DeepEqual(before, a.local.All()) || !reflect.DeepEqual(sessions, a.client.Sessions()) {
 		t.Fatal("filter mutated selection/input/local/runtime")
 	}
@@ -64,7 +64,7 @@ func TestPinnedFilterCompositionAndNoSelectionMutation(t *testing.T) {
 		t.Fatal("next-needs inventory narrowed")
 	}
 	a.resetSidebarFilters()
-	if a.sidebarNav.pinned.Get() || a.sidebarNav.drafts.Get() || a.sidebarNav.source.Get() != "" || a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || len(pinnedFilterKeys(a)) != 6 {
+	if a.sidebarNav.pinned.Get() || a.sidebarNav.drafts.Get() || len(a.sidebarNav.sources.Get()) != 0 || a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || len(pinnedFilterKeys(a)) != 6 {
 		t.Fatal("reset incomplete")
 	}
 }

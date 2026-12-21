@@ -591,7 +591,11 @@ var en = map[string]string{
 	"composer.queueHint":   "Delivery waits for the current turn to finish.",
 
 	"sidebar.allSources":      "All sources",
+	"sidebar.allHosts":        "All hosts",
+	"sidebar.allTools":        "All tools",
 	"sidebar.sourceFilter":    "Filter by source",
+	"sidebar.hostFilter":      "Filter by host",
+	"sidebar.toolFilter":      "Filter by tool",
 	"sidebar.all":             "All",
 	"sidebar.unread":          "Unread",
 	"sidebar.nextNeeds":       "Next needing attention · %d",
@@ -1533,7 +1537,11 @@ var zh = map[string]string{
 	"composer.queueHint":   "当前轮次结束后发送。",
 
 	"sidebar.allSources":      "全部来源",
+	"sidebar.allHosts":        "全部主机",
+	"sidebar.allTools":        "全部工具",
 	"sidebar.sourceFilter":    "按来源筛选",
+	"sidebar.hostFilter":      "按主机筛选",
+	"sidebar.toolFilter":      "按工具筛选",
 	"sidebar.all":             "全部",
 	"sidebar.unread":          "未读",
 	"sidebar.nextNeeds":       "下一条待处理 · %d",

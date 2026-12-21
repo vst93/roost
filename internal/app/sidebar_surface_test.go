@@ -48,7 +48,7 @@ func TestEachInventoryOffersItsOwnFilterSurface(t *testing.T) {
 
 	hermes := sidebarSurfaceFor(inventoryHermes, &n)
 	hermesKeys := facetKeys(hermes)
-	for _, want := range []string{"sidebar.filterStatus", "sidebar.origin", "sidebar.location", "sidebar.sort", "sidebar.groupBy", "toggles"} {
+	for _, want := range []string{"sidebar.filterStatus", "sidebar.origin", "sidebar.sort", "sidebar.groupBy", "toggles"} {
 		if !containsKey(hermesKeys, want) {
 			t.Errorf("Hermes is missing %q: %v", want, hermesKeys)
 		}
@@ -62,7 +62,7 @@ func TestEachInventoryOffersItsOwnFilterSurface(t *testing.T) {
 
 	herdr := sidebarSurfaceFor(inventoryHerdr, &n)
 	herdrKeys := facetKeys(herdr)
-	for _, want := range []string{"sidebar.paneType", "sidebar.location", "sidebar.groupBy"} {
+	for _, want := range []string{"sidebar.paneType", "sidebar.groupBy"} {
 		if !containsKey(herdrKeys, want) {
 			t.Errorf("herdr is missing %q: %v", want, herdrKeys)
 		}
@@ -148,12 +148,12 @@ func TestResetRestoresEachInventoryDefault(t *testing.T) {
 		n.location = scopeRemote
 		n.origin = originAutomated
 		n.grouping = groupStatus
-		n.source.Set("H")
+		n.sources.Set([]core.SourceID{"H"})
 	})
 	a.resetSidebarFilters()
 	if a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || a.sidebarNav.drafts.Get() ||
 		a.sidebarNav.pinned.Get() || a.sidebarNav.sort != orderDefault || a.sidebarNav.location != scopeAny ||
-		a.sidebarNav.grouping != groupNone || a.sidebarNav.source.Get() != "" {
+		a.sidebarNav.grouping != groupNone || len(a.sidebarNav.sources.Get()) != 0 {
 		t.Fatalf("Hermes reset left conditions set: %+v", a.sidebarNav)
 	}
 	if a.sidebarNav.origin != originPeople {
@@ -228,7 +228,7 @@ func intString(v int) string {
 func TestHistoryGroupsByToolAndProject(t *testing.T) {
 	a := searchScopeTestApp(t)
 	a.setInventory(inventoryHistory)
-	if len(a.sidebarNav.source.Get()) != 0 || a.inventory.Get() != inventoryHistory {
+	if len(a.sidebarNav.sources.Get()) != 0 || a.inventory.Get() != inventoryHistory {
 		t.Fatal("could not switch to History")
 	}
 	// The fixture's read-only source is Claude; its rows are files.
