@@ -73,12 +73,13 @@ func normalizeHerdrSpaces(rows []view.Row) []view.Row {
 	return out
 }
 
-// herdrItems is the list as one of three shapes.
+// herdrItems is the list as one of four shapes.
 //
 //   - not grouped: every pane, in the local order over the runtime's.
 //   - by workspace: a heading per workspace, its panes under it.
 //   - by kind: a heading for the agents and one for the terminals, each pane under
 //     the one it belongs to.
+//   - by source: a heading per host/tool, its panes under it.
 //
 // The grouping is the view over one ordered list of panes, so every shape holds
 // the same order and a drag only changes the dragged row's place. Rows that share
@@ -98,6 +99,8 @@ func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 		out = a.herdrWorkspaceItems(rows)
 	case groupPaneType:
 		out = a.herdrKindItems(rows)
+	case groupSource:
+		out = a.herdrSourceItems(rows)
 	default:
 		out = inventoryRows(rows)
 	}
@@ -106,7 +109,9 @@ func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 	// rows carry nothing. A remote host's name joins the mark only when more
 	// than one remote host contributes, so it appears exactly when it is
 	// needed. Same-kind groups still merge across hosts.
-	if multi && a.settings != nil {
+	// Grouped by source, the heading already names the host, so repeating the
+	// remote mark on every row would be the same fact twice.
+	if multi && a.settings != nil && a.sidebarNav.grouping != groupSource {
 		settings := a.settings.Get()
 		remotes := map[core.SourceID]bool{}
 		for _, row := range rows {
@@ -159,14 +164,16 @@ func (a *App) herdrWorkspaceItems(rows []view.Row) []sidebarItem {
 		}
 		groups[key] = append(groups[key], row)
 	}
+	keys = a.orderHerdrGroups(groupWorkspace, keys)
 	var out []sidebarItem
 	for _, key := range keys {
+		groupRows := a.orderHerdrGroupRows(groupWorkspace, key, groups[key])
 		out = append(out, sidebarItem{
 			header: true, workspace: key, fold: &key,
-			group: view.Group{Title: labels[key], Rows: groups[key]},
+			group: view.Group{Title: labels[key], Rows: groupRows},
 		})
 		if !a.collapsedWorkspaces[key] {
-			out = append(out, groupedRows(key, groups[key])...)
+			out = append(out, groupedRows(key, groupRows)...)
 		}
 	}
 	return out
@@ -204,14 +211,48 @@ func (a *App) herdrKindItems(rows []view.Row) []sidebarItem {
 		}
 		groups[key] = append(groups[key], row)
 	}
+	keys = a.orderHerdrGroups(groupPaneType, keys)
 	var out []sidebarItem
 	for _, key := range keys {
+		groupRows := a.orderHerdrGroupRows(groupPaneType, key, groups[key])
 		out = append(out, sidebarItem{
 			header: true, workspace: key, fold: &key,
-			group: view.Group{Title: S(key.id), Rows: groups[key]},
+			group: view.Group{Title: S(key.id), Rows: groupRows},
 		})
 		if !a.collapsedWorkspaces[key] {
-			out = append(out, groupedRows(key, groups[key])...)
+			out = append(out, groupedRows(key, groupRows)...)
+		}
+	}
+	return out
+}
+
+// herdrSourceItems groups the panes by the connection they came from: each
+// computer or tool gets a heading and its panes sit under it. Within one
+// source the panes keep their workspace blocks, so a split workspace stays
+// together inside its source's group.
+func (a *App) herdrSourceItems(rows []view.Row) []sidebarItem {
+	var keys []workspaceKey
+	groups := map[workspaceKey][]view.Row{}
+	labels := map[workspaceKey]string{}
+	for _, row := range rows {
+		s := row.Session
+		key := workspaceKey{source: s.Source, id: string(s.Source), mode: groupSource}
+		if _, ok := groups[key]; !ok {
+			keys = append(keys, key)
+			labels[key] = a.sourceName(s.Source)
+		}
+		groups[key] = append(groups[key], row)
+	}
+	keys = a.orderHerdrGroups(groupSource, keys)
+	var out []sidebarItem
+	for _, key := range keys {
+		groupRows := a.orderHerdrGroupRows(groupSource, key, groups[key])
+		out = append(out, sidebarItem{
+			header: true, workspace: key, fold: &key,
+			group: view.Group{Title: labels[key], Rows: groupRows},
+		})
+		if !a.collapsedWorkspaces[key] {
+			out = append(out, groupedRows(key, groupRows)...)
 		}
 	}
 	return out

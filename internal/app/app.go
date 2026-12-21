@@ -351,6 +351,9 @@ type App struct {
 	theme           *ui.Theme
 	rev             *ui.Signal[uint64]
 	sidebarRows     map[core.SessionKey]ui.Element
+	// sidebarGroupHeaders locates each herdr group heading, so a group drag
+	// can measure the groups it moves among.
+	sidebarGroupHeaders map[workspaceKey]ui.Element
 	// sidebarIndicator is the selection fill's own motion. It lives here for
 	// the same reason: a choice of row rebuilds the page, and the fill has to
 	// know where it was to slide from there.
@@ -453,6 +456,9 @@ type App struct {
 	reorder                    reorderState
 	reorderSig                 *ui.Signal[uint64]
 	reorderDrag                *ui.Signal[float32]
+	groupReorder               groupReorderState
+	groupReorderSig            *ui.Signal[uint64]
+	groupReorderY              *ui.Signal[float32]
 	lensHandoff                map[string]lensHandoff
 	closingSession             bool
 	splittingPane              bool
@@ -1056,6 +1062,32 @@ func (a *App) open(k core.SessionKey) {
 	}
 	a.fetchCommands(k)
 	a.refresh()
+}
+
+// focusActiveInput hands the keyboard to the right pane after a choice in the
+// session list: the terminal grid when a terminal is showing, the composer when
+// the conversation can take a reply, or the transcript body otherwise. A list
+// row is focusable; without this a click leaves focus on the row and typed keys
+// never reach the pane.
+func (a *App) focusActiveInput() {
+	if a.termOpen.Get() && a.term != nil {
+		a.term.focusGrid = true
+		a.refresh()
+		return
+	}
+	if s, ok := a.session(); ok {
+		if a.capsOf(s.Key()).Has(core.CapSend) || !a.connected(s.Key()) {
+			a.composerFocus.Set(true)
+		} else {
+			a.bodyFocus.Set(true)
+		}
+		a.refresh()
+		return
+	}
+	if a.hasSel.Peek() {
+		a.bodyFocus.Set(true)
+		a.refresh()
+	}
 }
 func (a *App) openRoom(k core.SessionKey) {
 	room, ok := a.client.Room(k)
@@ -2280,6 +2312,12 @@ func (a *App) initSignals() {
 	}
 	if a.reorderDrag == nil {
 		a.reorderDrag = ui.NewSignal(float32(0))
+	}
+	if a.groupReorderSig == nil {
+		a.groupReorderSig = ui.NewSignal(uint64(0))
+	}
+	if a.groupReorderY == nil {
+		a.groupReorderY = ui.NewSignal(float32(0))
 	}
 	if a.searching == nil {
 		a.searching = ui.NewSignal(false)

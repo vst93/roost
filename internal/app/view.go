@@ -1939,6 +1939,9 @@ func (a *App) sectionClosed(it sidebarItem) bool {
 func (a *App) toggleSection(it sidebarItem) {
 	closed := a.sectionClosed(it)
 	if it.fold != nil {
+		if a.inventory.Peek() == inventoryHerdr && a.groupDropSuppressed(*it.fold) {
+			return
+		}
 		if a.collapsedWorkspaces == nil {
 			a.collapsedWorkspaces = map[workspaceKey]bool{}
 		}
@@ -1957,6 +1960,9 @@ func (a *App) sidebarSectionHeader(it sidebarItem, closed bool) {
 	row.OnClick(func() {
 		a.toggleSection(it)
 	})
+	if a.inventory.Peek() == inventoryHerdr && it.fold != nil {
+		a.groupReorderHeader(row, it.workspace)
+	}
 }
 func (a *App) sectionHeading(title, count string, closed bool) ui.Element {
 	row := ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space16, 0, Space8), style.Gap(Space8), style.Align(style.Center), style.MinHeight(max(SectionHeaderHeight, a.tapMin())), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(title)
@@ -2144,6 +2150,9 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 				return
 			}
 			a.open(s.Key())
+			if a.hasSel.Peek() && a.selected.Peek() == s.Key() && !a.blockQueueEditNavigation() {
+				a.focusActiveInput()
+			}
 		}).ContextMenu(func(m *ui.Menu) {
 			a.sessionMenu(m, s)
 		})

@@ -179,19 +179,27 @@ func TestSidebarDragStaysInsideItsGroup(t *testing.T) {
 			return view.Row{}
 		}
 		// Dragging shell two over shell one moves the whole w2 workspace before
-		// w1, and the rows stay in their kind sections.
+		// w1 inside the shells group only: the agents group keeps its order,
+		// and the flat order is untouched.
 		tt.Drag(center(findRow("w2:s1")), center(findRow("w1:s1")))
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
-		if saved := a.settings.Get().HerdrOrder; len(saved) != 4 ||
-			saved[0] != "herdr\x00w2:a1" || saved[1] != "herdr\x00w2:s1" ||
-			saved[2] != "herdr\x00w1:a1" || saved[3] != "herdr\x00w1:s1" {
-			t.Fatalf("saved order = %v, want w2 block before w1 block", saved)
+		prefs := a.settings.Get().HerdrGrouping["paneType"]
+		saved := prefs.Rows["sidebar.shells"]
+		wantShells := []string{herdrOrderKey(core.SessionKey{Source: "herdr", ID: "w2:s1"}), herdrOrderKey(core.SessionKey{Source: "herdr", ID: "w1:s1"})}
+		if !slices.Equal(saved, wantShells) {
+			t.Fatalf("shells row order = %v, want %v", saved, wantShells)
+		}
+		if got := a.settings.Get().HerdrOrder; len(got) != 0 {
+			t.Fatalf("a grouped drag rewrote the flat order: %v", got)
+		}
+		if got := prefs.Rows["sidebar.agents"]; len(got) != 0 {
+			t.Fatalf("a shells drag rewrote the agents order: %v", got)
 		}
 		after := sidebarSessionRows(a.sidebarFeed.Get())
-		if len(after) != 4 || after[0].Session.Agent == "" || after[1].Session.Agent == "" ||
-			after[2].Session.TerminalOnly != true || after[3].Session.TerminalOnly != true {
-			t.Fatalf("workspace drag mixed the kind sections: %+v", after)
+		if len(after) != 4 || after[0].Session.ID != "w1:a1" || after[1].Session.ID != "w2:a1" ||
+			after[2].Session.ID != "w2:s1" || after[3].Session.ID != "w1:s1" {
+			t.Fatalf("rows after the shells drag = %+v, want agents untouched and shells w2 before w1", after)
 		}
 		select {
 		case req := <-f.calls:
@@ -223,20 +231,35 @@ func TestSidebarDragStaysInsideItsGroup(t *testing.T) {
 			t.Fatalf("no row %s", id)
 			return view.Row{}
 		}
-		// Dragging inside w1 changes nothing.
+		// Dragging inside w1 changes nothing: the panes of one workspace are
+		// one block, and the view's groups are reordered by their headings.
 		tt.Drag(center(findRow("w1:p2")), center(findRow("w1:p1")))
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
 		if got := a.settings.Get().HerdrOrder; len(got) != 0 {
 			t.Fatalf("a drag inside one workspace changed the order: %v", got)
 		}
-		// Dragging w2 before w1 moves the whole w2 block among the workspaces.
-		tt.Drag(center(findRow("w2:p1")), center(findRow("w1:p1")))
+		headerPoint := func(title string) ui.Point {
+			for _, it := range a.sidebarItems() {
+				if it.header && it.group.Title == title {
+					b := a.sidebarGroupHeaders[it.workspace].Bounds()
+					return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+				}
+			}
+			t.Fatalf("no group heading %q", title)
+			return ui.Point{}
+		}
+		// Dragging the w2 heading above w1 records the group order for this
+		// grouping only; the flat row order stays untouched.
+		tt.Drag(headerPoint("Other"), headerPoint("Roost"))
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
-		if saved := a.settings.Get().HerdrOrder; len(saved) != 3 ||
-			saved[0] != "herdr\x00w2:p1" || saved[1] != "herdr\x00w1:p1" || saved[2] != "herdr\x00w1:p2" {
-			t.Fatalf("saved order = %v, want w2 before the w1 block", saved)
+		order := a.settings.Get().HerdrGrouping["workspace"].Order
+		if !slices.Equal(order, []string{"workspace:w2", "workspace:w1"}) {
+			t.Fatalf("workspace group order = %v, want w2 before w1", order)
+		}
+		if got := a.settings.Get().HerdrOrder; len(got) != 0 {
+			t.Fatalf("a group drag rewrote the flat order: %v", got)
 		}
 		ids := func() []string {
 			var out []string
@@ -246,7 +269,7 @@ func TestSidebarDragStaysInsideItsGroup(t *testing.T) {
 			return out
 		}
 		if got := ids(); !slices.Equal(got, []string{"w2:p1", "w1:p1", "w1:p2"}) {
-			t.Fatalf("workspace drag shows %v, want [w2:p1 w1:p1 w1:p2]", got)
+			t.Fatalf("workspace header drag shows %v, want [w2:p1 w1:p1 w1:p2]", got)
 		}
 		select {
 		case req := <-f.calls:
@@ -254,6 +277,122 @@ func TestSidebarDragStaysInsideItsGroup(t *testing.T) {
 		default:
 		}
 	})
+}
+
+// Grouping by pane type, a group heading drags the whole group, including
+// across the other kind: the view's own group order changes, while each group's
+// rows stay where they were.
+func TestGroupHeadingDragReordersGroupsWithinOneView(t *testing.T) {
+	sessions := []core.Session{
+		groupedPane("w1:a1", "agent one", 1, "w1", "Roost", "w1:t1", false),
+		groupedPane("w1:s1", "shell one", 2, "w1", "Roost", "w1:t2", true),
+		groupedPane("w2:a1", "agent two", 1, "w2", "Other", "w2:t1", false),
+		groupedPane("w2:s1", "shell two", 2, "w2", "Other", "w2:t2", true),
+	}
+	a, tt, f := dragApp(t, sessions, groupPaneType)
+	headerPoint := func(kind string) ui.Point {
+		for _, it := range a.sidebarItems() {
+			if it.header && it.workspace.id == kind {
+				b := a.sidebarGroupHeaders[it.workspace].Bounds()
+				return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+			}
+		}
+		t.Fatalf("no %s group heading", kind)
+		return ui.Point{}
+	}
+	shells := headerPoint("sidebar.shells")
+	agents := headerPoint("sidebar.agents")
+	// While the heading is dragged, the group is active and its rows stay in
+	// the list (they collapse under the heading through their own transforms).
+	tt.PressButton(shells, 0, 1)
+	tt.MoveTo(ui.Point{X: shells.X, Y: shells.Y - 10})
+	if !a.groupReorder.active || a.groupReorder.from != 1 {
+		t.Fatalf("heading drag did not start: active=%v from=%d", a.groupReorder.active, a.groupReorder.from)
+	}
+	if got := len(sidebarSessionRows(a.sidebarFeed.Get())); got != 4 {
+		t.Fatalf("dragging a group removed rows: %d left", got)
+	}
+	tt.MoveTo(agents)
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if a.groupReorder.to != 0 {
+		t.Fatalf("dragged group target = %d, want 0", a.groupReorder.to)
+	}
+	tt.ReleaseButton(agents, 0)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	order := a.settings.Get().HerdrGrouping["paneType"].Order
+	if !slices.Equal(order, []string{"sidebar.shells", "sidebar.agents"}) {
+		t.Fatalf("pane type group order = %v, want shells before agents", order)
+	}
+	if got := a.settings.Get().HerdrOrder; len(got) != 0 {
+		t.Fatalf("a group drag rewrote the flat order: %v", got)
+	}
+	var titles []string
+	for _, it := range a.sidebarItems() {
+		if it.header {
+			titles = append(titles, it.group.Title)
+		}
+	}
+	if !slices.Equal(titles, []string{S("sidebar.shells"), S("sidebar.agents")}) {
+		t.Fatalf("headings after drag = %v", titles)
+	}
+	// The drop is not a click: the heading stays open.
+	if a.collapsedWorkspaces[workspaceKey{id: "sidebar.shells", mode: groupPaneType}] {
+		t.Fatal("releasing a dragged heading folded the group")
+	}
+	// A plain click on a heading still folds it.
+	tt.ClickAt(headerPoint("sidebar.agents"))
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if !a.collapsedWorkspaces[workspaceKey{id: "sidebar.agents", mode: groupPaneType}] {
+		t.Fatal("clicking a heading did not fold the group")
+	}
+	select {
+	case req := <-f.calls:
+		t.Fatalf("a group drag reached the runtime: %+v", req)
+	default:
+	}
+}
+
+// Dragging one source heading moves that source's whole group, and the saved
+// order belongs to the source grouping view only.
+func TestSourceHeadingDragReordersSourceGroups(t *testing.T) {
+	a := focusTestApp(t)
+	t.Cleanup(a.client.Close)
+	w := attachWorkspaceFixture(t, a)
+	other := core.Source{ID: "other-herdr", Kind: core.KindHerdrTUI, Name: "Other herdr", Remote: true}
+	a.client.Add(t.Context(), other, func(core.Source) (adapter.Adapter, error) {
+		return w, nil
+	})
+	waitConnState(t, a, other.ID, client.StateConnected)
+	a.setInventory(inventoryHerdr)
+	a.sidebarNav.grouping = groupSource
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	var keys []workspaceKey
+	for _, it := range a.sidebarItems() {
+		if it.header {
+			keys = append(keys, it.workspace)
+		}
+	}
+	if len(keys) != 2 {
+		t.Fatalf("source headings = %d, want 2", len(keys))
+	}
+	point := func(k workspaceKey) ui.Point {
+		b := a.sidebarGroupHeaders[k].Bounds()
+		return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	}
+	tt.Drag(point(keys[1]), point(keys[0]))
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	want := []string{herdrGroupPersistKey(groupSource, keys[1]), herdrGroupPersistKey(groupSource, keys[0])}
+	if got := a.settings.Get().HerdrGrouping["source"].Order; !slices.Equal(got, want) {
+		t.Fatalf("source group order = %v, want %v", got, want)
+	}
+	if got := a.settings.Get().HerdrOrder; len(got) != 0 {
+		t.Fatalf("a source group drag rewrote the flat order: %v", got)
+	}
 }
 
 // A dropped workspace block keeps its place across later refreshes without the

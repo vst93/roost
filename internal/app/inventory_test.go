@@ -328,6 +328,32 @@ func TestHerdrMultiSourceMergesKindGroupsWithSourceMarks(t *testing.T) {
 	if workspaceHeadings != 1 || workspaceRows != 4 {
 		t.Fatalf("merged workspace: headings=%d rows=%d, want 1 and 4", workspaceHeadings, workspaceRows)
 	}
+	// Grouped by source, each host is its own heading and owns only its rows.
+	a.sidebarNav.grouping = groupSource
+	items = a.sidebarItems()
+	sourceHeadings := map[string]int{}
+	sourceRows := map[core.SourceID]int{}
+	source := core.SourceID("")
+	for _, item := range items {
+		if item.header {
+			sourceHeadings[item.group.Title]++
+			source = item.workspace.source
+			continue
+		}
+		if item.row.Session.ID == "" {
+			continue
+		}
+		sourceRows[item.row.Session.Source]++
+		if item.row.Session.Source != source {
+			t.Errorf("row %v is under source %q, want its own %q", item.row.Session.Key(), source, item.row.Session.Source)
+		}
+	}
+	if sourceHeadings["Local herdr"] != 1 || sourceHeadings["Other herdr"] != 1 {
+		t.Fatalf("source headings = %v, want one per host", sourceHeadings)
+	}
+	if sourceRows["herdr"] != 2 || sourceRows[other.ID] != 2 {
+		t.Fatalf("source rows = %v, want two under each host", sourceRows)
+	}
 }
 
 func TestHerdrNamesRemoteHostsOnlyWhenThereAreSeveral(t *testing.T) {

@@ -46,6 +46,14 @@ type SidebarPreferences struct {
 	Origin int `json:"origin,omitempty"`
 }
 
+// HerdrGroupingPrefs is one herdr grouping view's saved order: Order names
+// the groups in display order, Rows keeps the order inside each group keyed by
+// the group's persistence key.
+type HerdrGroupingPrefs struct {
+	Order []string            `json:"order,omitempty"`
+	Rows  map[string][]string `json:"rows,omitempty"`
+}
+
 // Settings is the whole configuration file.
 type Settings struct {
 	Sources []core.Source `json:"sources"`
@@ -86,6 +94,11 @@ type Settings struct {
 	// Each entry is "source\x00pane_id". The runtime's own order is the fallback
 	// for panes with no entry, and the order is never written back to herdr.
 	HerdrOrder []string `json:"herdr_order,omitempty"`
+	// HerdrGrouping keeps each herdr grouping view's own choices: the order of
+	// its groups, and the order of the rows inside each group. A drag inside a
+	// group only rewrites that group's rows, and a group drag only rewrites that
+	// view's group order, so one view never disturbs another.
+	HerdrGrouping map[string]HerdrGroupingPrefs `json:"herdr_grouping,omitempty"`
 	// InventoryOrder is the display order of the sidebar modules (hermes,
 	// herdr, history). Empty uses the default order. InventoryHidden lists
 	// modules hidden from the top bar; at least one module always stays visible.
@@ -138,6 +151,20 @@ func cloneSettings(s Settings) Settings {
 	s.InventoryOrder = append([]string(nil), s.InventoryOrder...)
 	s.InventoryHidden = append([]string(nil), s.InventoryHidden...)
 	s.HerdrOrder = append([]string(nil), s.HerdrOrder...)
+	if s.HerdrGrouping != nil {
+		m := make(map[string]HerdrGroupingPrefs, len(s.HerdrGrouping))
+		for k, v := range s.HerdrGrouping {
+			prefs := HerdrGroupingPrefs{Order: append([]string(nil), v.Order...)}
+			if v.Rows != nil {
+				prefs.Rows = make(map[string][]string, len(v.Rows))
+				for rk, rv := range v.Rows {
+					prefs.Rows[rk] = append([]string(nil), rv...)
+				}
+			}
+			m[k] = prefs
+		}
+		s.HerdrGrouping = m
+	}
 	return s
 }
 

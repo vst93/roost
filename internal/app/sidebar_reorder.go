@@ -34,6 +34,32 @@ type reorderState struct {
 	rowBlock    map[core.SessionKey]int
 	rowShifts   map[core.SessionKey]float32
 	suppressKey core.SessionKey
+	// scope is the group a row drag stays inside, when the list is grouped.
+	// The drag then saves only that group's rows, never another group's order.
+	scope        workspaceKey
+	scopeGrouped bool
+}
+
+// groupReorderState is dragging one whole group by its heading. The group
+// collapses to its heading while it moves, the groups it crosses slide to open
+// a place for it, and the drop saves this grouping view's own group order.
+type groupReorderState struct {
+	pressed     bool
+	active      bool
+	key         workspaceKey
+	pressY      float32
+	from, to    int
+	keys        []workspaceKey
+	slots       []float32
+	heights     []float32
+	headerH     []float32
+	shifts      []float32
+	dragY       float32
+	rowGroup    map[core.SessionKey]int
+	rowOffset   map[core.SessionKey]float32
+	headerGroup map[workspaceKey]int
+	suppress    workspaceKey
+	suppressSet bool
 }
 
 // reorderable reports whether the list can be dragged. The order is Roost's own
@@ -50,8 +76,14 @@ func (a *App) reorderable() bool {
 }
 
 // moveRowBy moves one herdr row one slot up or down in the local order: the
-// phone's reorder gesture, where a drag would fight the scroll.
+// phone's reorder gesture, where a drag would fight the scroll. In a grouped
+// view it moves the row's workspace block inside that group only, matching the
+// desktop heading and row drags.
 func (a *App) moveRowBy(s core.Session, delta int) {
+	if a.sidebarNav.grouping != groupNone {
+		a.moveGroupedRowBy(s, delta)
+		return
+	}
 	rows := a.herdrOrderedRows()
 	index := -1
 	for i, row := range rows {
@@ -75,6 +107,66 @@ func (a *App) moveRowBy(s core.Session, delta int) {
 	a.saveHerdrOrder(keys)
 }
 
+func (a *App) moveGroupedRowBy(s core.Session, delta int) {
+	grouping := a.sidebarNav.grouping
+	items := a.sidebarItems()
+	var scope workspaceKey
+	found := false
+	for _, it := range items {
+		if it.header && it.fold != nil {
+			scope = it.workspace
+			continue
+		}
+		if it.row.Session.Key() == s.Key() {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return
+	}
+	var rows []view.Row
+	for _, it := range items {
+		if it.row.Session.ID != "" && it.workspace == scope {
+			rows = append(rows, it.row)
+		}
+	}
+	if len(rows) < 2 {
+		return
+	}
+	var keys []workspaceKey
+	blocks := map[workspaceKey][]view.Row{}
+	for _, row := range rows {
+		k := herdrSpaceKey(row.Session)
+		if _, ok := blocks[k]; !ok {
+			keys = append(keys, k)
+		}
+		blocks[k] = append(blocks[k], row)
+	}
+	bi := -1
+	for i, k := range keys {
+		for _, row := range blocks[k] {
+			if row.Session.Key() == s.Key() {
+				bi = i
+				break
+			}
+		}
+		if bi >= 0 {
+			break
+		}
+	}
+	to := bi + delta
+	if bi < 0 || to < 0 || to >= len(keys) {
+		return
+	}
+	keys[bi], keys[to] = keys[to], keys[bi]
+	flat := make([]view.Row, 0, len(rows))
+	for _, k := range keys {
+		flat = append(flat, blocks[k]...)
+	}
+	a.saveHerdrGroupRowOrder(grouping, scope, flat)
+}
+
 // reorderSiblingsPhone reports whether the phone's move commands can act on a
 // session: herdr's default order, which is the only list whose order is local.
 func (a *App) canMoveRow(s core.Session) bool {
@@ -93,25 +185,433 @@ func (a *App) reorderDragBump() {
 	}
 }
 
+func (a *App) groupReorderBump() {
+	if a.groupReorderSig != nil {
+		a.groupReorderSig.Set(a.groupReorderSig.Peek() + 1)
+	}
+}
+
+func (a *App) groupReorderYBump() {
+	if a.groupReorderY != nil {
+		a.groupReorderY.Set(a.groupReorder.dragY)
+	}
+}
+
+// groupReorderDraggable reports whether a herdr grouping mode can drag its
+// group headings. An ungrouped list has no groups to reorder against each other.
+func (a *App) groupReorderDraggable() bool {
+	if !a.reorderable() {
+		return false
+	}
+	switch a.sidebarNav.grouping {
+	case groupWorkspace, groupPaneType, groupSource:
+		return true
+	}
+	return false
+}
+
+// groupDropSuppressed reports whether a heading click is the release of a
+// group drag rather than a request to fold the group.
+func (a *App) groupDropSuppressed(key workspaceKey) bool {
+	g := &a.groupReorder
+	if g.suppressSet && g.suppress == key {
+		g.suppressSet = false
+		return true
+	}
+	return false
+}
+
+// trackGroupHeader keeps the heading element so a group drag can measure where
+// its groups are on screen.
+func (a *App) trackGroupHeader(key workspaceKey, el ui.Element) {
+	if a.sidebarGroupHeaders == nil {
+		a.sidebarGroupHeaders = map[workspaceKey]ui.Element{}
+	}
+	a.sidebarGroupHeaders[key] = el
+	ui.OnCleanup(func() {
+		if a.sidebarGroupHeaders[key] == el {
+			delete(a.sidebarGroupHeaders, key)
+		}
+	})
+}
+
+// measureHerdrGroups reads the groups as the sidebar shows them: display order,
+// each group's top and full height, the heading's own height, and where each
+// row sits inside its group. Rows or headings the virtual list has not mounted
+// fall back to the row pitch so an off-screen group still has a place.
+func (a *App) measureHerdrGroups(pressed workspaceKey) bool {
+	items := ui.Untrack(a.sidebarFeed.Get)
+	if len(items) == 0 {
+		items = a.sidebarItems()
+	}
+	type groupScan struct {
+		key  workspaceKey
+		rows []core.SessionKey
+	}
+	var scans []groupScan
+	index := -1
+	for _, it := range items {
+		if it.header && it.fold != nil {
+			scans = append(scans, groupScan{key: it.workspace})
+			index++
+			continue
+		}
+		if it.row.Session.ID != "" && index >= 0 {
+			scans[index].rows = append(scans[index].rows, it.row.Session.Key())
+		}
+	}
+	if len(scans) < 2 {
+		return false
+	}
+	rowHeight := a.sidebarRowHeight()
+	fallbackHeaderH := max(SectionHeaderHeight, a.tapMin())
+	g := &a.groupReorder
+	g.keys = make([]workspaceKey, len(scans))
+	g.slots = make([]float32, len(scans))
+	g.heights = make([]float32, len(scans))
+	g.headerH = make([]float32, len(scans))
+	g.rowGroup = map[core.SessionKey]int{}
+	g.rowOffset = map[core.SessionKey]float32{}
+	g.headerGroup = map[workspaceKey]int{}
+	cursor := float32(0)
+	for gi, scan := range scans {
+		g.keys[gi] = scan.key
+		g.headerGroup[scan.key] = gi
+		top, hh := float32(0), float32(0)
+		measured := false
+		if el, ok := a.sidebarGroupHeaders[scan.key]; ok {
+			if b := el.Bounds(); b.H > 0 {
+				top, hh = b.Y, b.H
+				measured = true
+			}
+		}
+		if !measured {
+			top = cursor
+			hh = fallbackHeaderH
+		}
+		g.slots[gi] = top
+		g.headerH[gi] = hh
+		bottom := top + hh
+		for ri, rk := range scan.rows {
+			g.rowGroup[rk] = gi
+			rowTop := bottom
+			if el, ok := a.sidebarRows[rk]; ok {
+				if b := el.Bounds(); b.H > 0 {
+					rowTop = b.Y
+				}
+			}
+			if rowTop == bottom {
+				rowTop = top + hh + float32(ri)*rowHeight
+			}
+			g.rowOffset[rk] = rowTop - top
+			bottom = max(bottom, rowTop+rowHeight)
+		}
+		g.heights[gi] = max(bottom-top, hh)
+		cursor = top + g.heights[gi] + Space12
+	}
+	from, ok := g.headerGroup[pressed]
+	if !ok {
+		return false
+	}
+	g.from = from
+	return true
+}
+
+// groupShiftTarget is where a group sits relative to its laid-out place while
+// a group drag is active. The groups under the dragged one close the space its
+// rows gave up, and groups the dragged heading crosses slide to open its slot.
+func (a *App) groupShiftFor(gi int) float32 {
+	g := &a.groupReorder
+	if !g.active || gi < 0 || gi >= len(g.keys) || gi == g.from {
+		return 0
+	}
+	base := float32(0)
+	if gi > g.from && g.from >= 0 && g.from < len(g.heights) && g.from < len(g.headerH) {
+		base = -(g.heights[g.from] - g.headerH[g.from])
+	}
+	if gi < len(g.shifts) {
+		base += g.shifts[gi]
+	}
+	return base
+}
+
+func (a *App) groupShiftTarget(key workspaceKey) float32 {
+	gi, ok := a.groupReorder.headerGroup[key]
+	if !ok {
+		return 0
+	}
+	return a.groupShiftFor(gi)
+}
+
+func (a *App) rowGroupShiftTarget(key core.SessionKey) float32 {
+	gi, ok := a.groupReorder.rowGroup[key]
+	if !ok {
+		return 0
+	}
+	return a.groupShiftFor(gi)
+}
+
+func (a *App) rowCollapseTarget(key core.SessionKey) float32 {
+	g := &a.groupReorder
+	gi, ok := g.rowGroup[key]
+	if !ok || !g.active || gi != g.from {
+		return 0
+	}
+	return 1
+}
+
+func (a *App) groupLifted(key workspaceKey) bool {
+	g := &a.groupReorder
+	if !g.active {
+		return false
+	}
+	gi, ok := g.headerGroup[key]
+	return ok && gi == g.from
+}
+
+// groupReorderHeader wires one herdr group heading to drag its whole group.
+// The heading is the handle: pressing it and moving past the slop collapses the
+// group's rows into it, and the heading follows the pointer as the one block.
+func (a *App) groupReorderHeader(row ui.Element, key workspaceKey) {
+	if !a.groupReorderDraggable() {
+		return
+	}
+	a.trackGroupHeader(key, row)
+	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 180 * time.Millisecond, Bounce: 0.06}}
+	shift := ui.NewAnimated(0, spring)
+	ui.Watch(func() float32 {
+		if a.groupReorderSig != nil {
+			a.groupReorderSig.Get()
+		}
+		return a.groupShiftTarget(key)
+	}, func(v, _ float32) {
+		shift.Animate(v, spring)
+	})
+	row.Style(
+		style.Cursor(func() style.CursorShape {
+			if a.groupReorderLifted(key) {
+				return style.CursorGrabbing
+			}
+			return style.CursorGrab
+		}),
+		ui.LivePose(func() style.Transform {
+			if a.groupReorderSig != nil {
+				a.groupReorderSig.Get()
+			}
+			t := style.Transform{}
+			if a.groupReorder.active && a.groupReorder.key == key {
+				y := a.groupReorder.dragY
+				if a.groupReorderY != nil {
+					y = a.groupReorderY.Get()
+				}
+				t.Y = y
+				t.Scale = 1.015
+				return t
+			}
+			if _, ok := a.groupReorder.headerGroup[key]; ok {
+				t.Y = shift.Get()
+			}
+			return t
+		}),
+		style.Dynamic(func() style.Attr {
+			if a.groupReorderLifted(key) {
+				return style.Background(a.pal.Elevated)
+			}
+			return style.Of()
+		}),
+		style.ZIndex(func() int {
+			if a.groupReorderLifted(key) {
+				return 10
+			}
+			return 0
+		}),
+		style.Shadow(func() style.BoxShadow {
+			if a.groupReorderLifted(key) {
+				return style.BoxShadow{X: 0, Y: 6, Blur: Space16, Spread: 0, Color: a.pal.Shadow.Alpha(.24)}
+			}
+			return style.BoxShadow{}
+		}),
+		ui.Animate(&ui.Transition{
+			Animation: ui.Animation{Duration: motion(MotionQuick), Ease: ui.EaseOut},
+			Colors:    true, Shadow: true,
+		}),
+	)
+	row.OnPointer(func(ev ui.PointerEvent) {
+		a.groupReorderPointer(key, ev)
+	})
+}
+
+func (a *App) groupReorderLifted(key workspaceKey) bool {
+	if a.groupReorderSig != nil {
+		a.groupReorderSig.Get()
+	}
+	return a.groupLifted(key)
+}
+
+// groupReorderPointer drives dragging a group heading and commits its place
+// among the groups of the current grouping view.
+func (a *App) groupReorderPointer(key workspaceKey, ev ui.PointerEvent) {
+	g := &a.groupReorder
+	switch ev.Kind {
+	case ui.PointerPress:
+		if !a.measureHerdrGroups(key) {
+			return
+		}
+		if g.from < 0 || g.from >= len(g.keys) {
+			return
+		}
+		g.pressed = true
+		g.active = false
+		g.key = key
+		g.pressY = ev.Window.Y
+		g.to = g.from
+		g.shifts = nil
+		g.dragY = 0
+		g.suppressSet = false
+	case ui.PointerMove:
+		if !g.pressed || g.key != key || g.from < 0 || g.from >= len(g.keys) {
+			return
+		}
+		dy := ev.Window.Y - g.pressY
+		if !g.active {
+			if abs32(dy) < 4 {
+				return
+			}
+			g.active = true
+			g.to = g.from
+			g.shifts = make([]float32, len(g.keys))
+			g.dragY = 0
+			a.groupReorderYBump()
+			a.groupReorderBump()
+		}
+		n := len(g.keys)
+		collapseH := max(float32(0), g.heights[g.from]-g.headerH[g.from])
+		effSlot := func(i int) float32 {
+			slice := g.slots[i]
+			if i > g.from {
+				slice -= collapseH
+			}
+			return slice
+		}
+		y := dy
+		lo := effSlot(0) - effSlot(g.from)
+		hi := effSlot(n-1) + g.heights[n-1] - (effSlot(g.from) + g.headerH[g.from])
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		y = max(lo, min(y, hi))
+		g.dragY = y
+		a.groupReorderYBump()
+		draggedTop := effSlot(g.from) + y
+		to := g.from
+		if y > 0 {
+			travel := float32(0)
+			for i := g.from + 1; i < n; i++ {
+				travel += g.heights[i]
+				if draggedTop >= effSlot(g.from)+travel {
+					to = i
+				} else {
+					break
+				}
+			}
+		} else if y < 0 {
+			travel := float32(0)
+			for i := g.from - 1; i >= 0; i-- {
+				travel += g.heights[i]
+				if draggedTop <= effSlot(g.from)-travel {
+					to = i
+				} else {
+					break
+				}
+			}
+		}
+		if to < 0 {
+			to = 0
+		}
+		if to >= n {
+			to = n - 1
+		}
+		if to == g.to {
+			return
+		}
+		g.to = to
+		for i := range g.shifts {
+			g.shifts[i] = 0
+		}
+		fromH := g.headerH[g.from]
+		if to < g.from {
+			for i := to; i < g.from; i++ {
+				if i < len(g.shifts) {
+					g.shifts[i] = fromH
+				}
+			}
+		} else if to > g.from {
+			for i := g.from + 1; i <= to && i < len(g.shifts); i++ {
+				g.shifts[i] = -fromH
+			}
+		}
+		a.groupReorderBump()
+	case ui.PointerRelease, ui.PointerCancel:
+		if !g.pressed || g.key != key {
+			return
+		}
+		active, from, to := g.active, g.from, g.to
+		keys := g.keys
+		g.pressed = false
+		g.active = false
+		g.from, g.to = 0, 0
+		g.shifts = nil
+		g.dragY = 0
+		a.groupReorderYBump()
+		a.groupReorderBump()
+		if !active {
+			return
+		}
+		g.suppress, g.suppressSet = key, true
+		if ev.Kind == ui.PointerCancel || to == from || from < 0 || from >= len(keys) || to < 0 || to >= len(keys) {
+			return
+		}
+		var before *workspaceKey
+		if to < from {
+			k := keys[to]
+			before = &k
+		} else if to+1 < len(keys) {
+			k := keys[to+1]
+			before = &k
+		}
+		order := moveWorkspaceKey(keys, keys[from], before)
+		a.saveHerdrGroupOrder(a.sidebarNav.grouping, order)
+	}
+}
+
 // reorderBlockSiblings collects the rows a drag may move among and groups them
 // into workspace blocks: panes in one workspace have no order of their own, so
-// they move together as one unit. Grouped by pane type, the drag stays inside
-// that kind's section and moves whole workspace blocks within it.
-func (a *App) reorderBlockSiblings(items []sidebarItem, key core.SessionKey) ([]view.Row, [][]view.Row, []workspaceKey, int) {
+// they move together as one unit. Grouped, the drag stays inside the group the
+// row is shown under and moves whole workspace blocks within it.
+func (a *App) reorderBlockSiblings(items []sidebarItem, key core.SessionKey) ([]view.Row, [][]view.Row, []workspaceKey, int, workspaceKey, bool) {
 	grouping := a.sidebarNav.grouping
+	grouped := grouping != groupNone
 	var group workspaceKey
+	found := false
 	for _, it := range items {
-		if it.row.Session.Key() == key {
+		if it.header && !it.roomHeader {
 			group = it.workspace
+			continue
+		}
+		if it.row.Session.Key() == key {
+			found = true
 			break
 		}
+	}
+	if !found {
+		return nil, nil, nil, -1, workspaceKey{}, grouped
 	}
 	var rows []view.Row
 	for _, it := range items {
 		if it.row.Session.ID == "" {
 			continue
 		}
-		if grouping == groupPaneType && it.workspace != group {
+		if grouped && it.workspace != group {
 			continue
 		}
 		rows = append(rows, it.row)
@@ -133,11 +633,11 @@ func (a *App) reorderBlockSiblings(items []sidebarItem, key core.SessionKey) ([]
 	for bi, block := range blocks {
 		for _, row := range block {
 			if row.Session.Key() == key {
-				return rows, blocks, keys, bi
+				return rows, blocks, keys, bi, group, grouped
 			}
 		}
 	}
-	return nil, nil, nil, -1
+	return nil, nil, nil, -1, workspaceKey{}, grouped
 }
 
 // reorderPointer drives a block-based drag: every row of the pressed workspace
@@ -149,11 +649,13 @@ func (a *App) reorderPointer(s core.Session, ev ui.PointerEvent) {
 		// The siblings are read at press time, not when the row was made: a
 		// list reuses a row whose item did not change, and a row dragged once
 		// keeps an old place in a closure until the next rebuild.
-		rows, blocks, keys, blockIndex := a.reorderBlockSiblings(ui.Untrack(a.sidebarFeed.Get), s.Key())
+		rows, blocks, keys, blockIndex, scope, grouped := a.reorderBlockSiblings(ui.Untrack(a.sidebarFeed.Get), s.Key())
 		if blockIndex < 0 || len(blocks) < 2 {
 			return
 		}
 		a.reorder.pressed = true
+		a.reorder.scope = scope
+		a.reorder.scopeGrouped = grouped
 		a.reorder.pressKey = s.Key()
 		a.reorder.pressBlock = blockIndex
 		a.reorder.pressY = ev.Window.Y
@@ -337,7 +839,11 @@ func (a *App) reorderPointer(s core.Session, ev ui.PointerEvent) {
 			k := keys[to+1]
 			before = &k
 		}
-		a.commitWorkspaceMove(keys[from], before)
+		if a.reorder.scopeGrouped {
+			a.commitGroupRowMove(a.sidebarNav.grouping, a.reorder.scope, keys[from], before)
+		} else {
+			a.commitWorkspaceMove(keys[from], before)
+		}
 	}
 }
 
@@ -382,6 +888,24 @@ func (a *App) reorderRow(row ui.Element, s core.Session) {
 			shiftY.Jump(0)
 		}
 	})
+	groupShift := ui.NewAnimated(0, spring)
+	ui.Watch(func() float32 {
+		if a.groupReorderSig != nil {
+			a.groupReorderSig.Get()
+		}
+		return a.rowGroupShiftTarget(key)
+	}, func(v, _ float32) {
+		groupShift.Animate(v, spring)
+	})
+	collapse := ui.NewAnimated(0, spring)
+	ui.Watch(func() float32 {
+		if a.groupReorderSig != nil {
+			a.groupReorderSig.Get()
+		}
+		return a.rowCollapseTarget(key)
+	}, func(v, _ float32) {
+		collapse.Animate(v, spring)
+	})
 	row.Style(
 		style.Cursor(func() style.CursorShape {
 			if a.reorderSig != nil {
@@ -392,21 +916,37 @@ func (a *App) reorderRow(row ui.Element, s core.Session) {
 			}
 			return style.CursorGrab
 		}),
+		ui.LiveOpacity(func() float32 {
+			if a.groupReorderSig != nil {
+				a.groupReorderSig.Get()
+			}
+			return 1 - collapse.Get()
+		}),
 		ui.LivePose(func() style.Transform {
 			if a.reorderSig != nil {
 				a.reorderSig.Get()
 			}
-			if !a.reorder.active {
-				return style.Transform{}
+			if a.groupReorderSig != nil {
+				a.groupReorderSig.Get()
 			}
-			if a.reorderLifted(key) {
-				y := a.reorder.dragY
-				if a.reorderDrag != nil {
-					y = a.reorderDrag.Get()
+			t := style.Transform{}
+			if a.reorder.active {
+				if a.reorderLifted(key) {
+					y := a.reorder.dragY
+					if a.reorderDrag != nil {
+						y = a.reorderDrag.Get()
+					}
+					t.Y = y
+					t.Scale = 1.015
+				} else {
+					t.Y = shiftY.Get()
 				}
-				return style.Transform{Y: y, Scale: 1.015}
 			}
-			return style.Transform{Y: shiftY.Get()}
+			if _, ok := a.groupReorder.rowGroup[key]; ok {
+				offset := a.groupReorder.rowOffset[key]
+				t.Y += groupShift.Get() - collapse.Get()*offset
+			}
+			return t
 		}),
 		style.ZIndex(func() int {
 			if a.reorderLifted(key) {
@@ -452,6 +992,22 @@ func (a *App) commitWorkspaceMove(moved workspaceKey, before *workspaceKey) {
 		}
 		blocks[k] = append(blocks[k], row)
 	}
+	order := moveWorkspaceKey(keys, moved, before)
+	if len(order) != len(keys) {
+		return
+	}
+	flat := make([]core.SessionKey, 0, len(rows))
+	for _, k := range order {
+		for _, row := range blocks[k] {
+			flat = append(flat, row.Session.Key())
+		}
+	}
+	a.saveHerdrOrder(flat)
+}
+
+// moveWorkspaceKey puts moved at before (or the end when before is nil) in a
+// key order. It returns keys unchanged when moved is not in them.
+func moveWorkspaceKey(keys []workspaceKey, moved workspaceKey, before *workspaceKey) []workspaceKey {
 	from := -1
 	for i, k := range keys {
 		if k == moved {
@@ -460,14 +1016,11 @@ func (a *App) commitWorkspaceMove(moved workspaceKey, before *workspaceKey) {
 		}
 	}
 	if from < 0 {
-		return
+		return keys
 	}
 	remaining := make([]workspaceKey, 0, len(keys)-1)
-	for i, k := range keys {
-		if i != from {
-			remaining = append(remaining, k)
-		}
-	}
+	remaining = append(remaining, keys[:from]...)
+	remaining = append(remaining, keys[from+1:]...)
 	at := len(remaining)
 	if before != nil {
 		for i, k := range remaining {
@@ -477,17 +1030,45 @@ func (a *App) commitWorkspaceMove(moved workspaceKey, before *workspaceKey) {
 			}
 		}
 	}
-	order := make([]workspaceKey, 0, len(keys))
-	order = append(order, remaining[:at]...)
-	order = append(order, moved)
-	order = append(order, remaining[at:]...)
-	flat := make([]core.SessionKey, 0, len(rows))
-	for _, k := range order {
-		for _, row := range blocks[k] {
-			flat = append(flat, row.Session.Key())
+	out := make([]workspaceKey, 0, len(keys))
+	out = append(out, remaining[:at]...)
+	out = append(out, moved)
+	out = append(out, remaining[at:]...)
+	return out
+}
+
+// commitGroupRowMove records a row-block move inside one group only: the
+// group's own row order changes, and no other group or the flat list order is
+// rewritten.
+func (a *App) commitGroupRowMove(grouping int, scope, moved workspaceKey, before *workspaceKey) {
+	var rows []view.Row
+	for _, it := range a.sidebarItems() {
+		if it.row.Session.ID == "" || it.workspace != scope {
+			continue
 		}
+		rows = append(rows, it.row)
 	}
-	a.saveHerdrOrder(flat)
+	if len(rows) == 0 {
+		return
+	}
+	var keys []workspaceKey
+	blocks := map[workspaceKey][]view.Row{}
+	for _, row := range rows {
+		k := herdrSpaceKey(row.Session)
+		if _, ok := blocks[k]; !ok {
+			keys = append(keys, k)
+		}
+		blocks[k] = append(blocks[k], row)
+	}
+	order := moveWorkspaceKey(keys, moved, before)
+	if len(order) != len(keys) {
+		return
+	}
+	flat := make([]view.Row, 0, len(rows))
+	for _, k := range order {
+		flat = append(flat, blocks[k]...)
+	}
+	a.saveHerdrGroupRowOrder(grouping, scope, flat)
 }
 
 func rowIndex(rows []view.Row, key core.SessionKey) (int, bool) {

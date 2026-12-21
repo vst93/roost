@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/vst93/roost/internal/core"
@@ -31,11 +32,16 @@ func herdrOrderKey(k core.SessionKey) string {
 // runtime's order. Panes with no saved entry are inserted where the runtime has
 // them: after the pane the runtime puts just before them.
 func (a *App) applyHerdrOrder(rows []view.Row) []view.Row {
-	if len(rows) < 2 || a.settings == nil {
+	if a.settings == nil {
 		return rows
 	}
-	saved := a.settings.Get().HerdrOrder
-	if len(saved) == 0 {
+	return applySavedOrder(rows, a.settings.Get().HerdrOrder)
+}
+
+// applySavedOrder is the one implementation of a saved order laid over rows in
+// their fallback order, shared by the flat list and each grouping's groups.
+func applySavedOrder(rows []view.Row, saved []string) []view.Row {
+	if len(rows) < 2 || len(saved) == 0 {
 		return rows
 	}
 	rank := make(map[string]int, len(saved))
@@ -110,6 +116,139 @@ func markHerdrScreens(rows []view.Row) {
 		rows[i].ScreenSize = counts[key]
 		rows[i].ScreenPart = seen[key]
 	}
+}
+
+// herdrGroupingName keys the saved per-view orders in settings, so each
+// grouping keeps its own group order and within-group row order.
+func herdrGroupingName(grouping int) string {
+	switch grouping {
+	case groupWorkspace:
+		return "workspace"
+	case groupPaneType:
+		return "paneType"
+	case groupSource:
+		return "source"
+	}
+	return ""
+}
+
+// herdrGroupPersistKey names one group in a grouping view's saved state.
+func herdrGroupPersistKey(grouping int, k workspaceKey) string {
+	switch grouping {
+	case groupWorkspace:
+		if k.source != "" {
+			return "host:" + string(k.source)
+		}
+		return "workspace:" + k.id
+	case groupPaneType:
+		return k.id
+	case groupSource:
+		return "host:" + string(k.source)
+	}
+	return ""
+}
+
+// orderHerdrGroups puts groups in the saved order of this grouping view;
+// groups the saved order does not know keep the order they first appeared in.
+func (a *App) orderHerdrGroups(grouping int, keys []workspaceKey) []workspaceKey {
+	if len(keys) < 2 || a.settings == nil {
+		return keys
+	}
+	prefs := a.settings.Get().HerdrGrouping[herdrGroupingName(grouping)]
+	if len(prefs.Order) == 0 {
+		return keys
+	}
+	rank := make(map[string]int, len(prefs.Order))
+	for i, key := range prefs.Order {
+		if _, seen := rank[key]; !seen {
+			rank[key] = i
+		}
+	}
+	out := append([]workspaceKey(nil), keys...)
+	slices.SortStableFunc(out, func(x, y workspaceKey) int {
+		rx, okx := rank[herdrGroupPersistKey(grouping, x)]
+		ry, oky := rank[herdrGroupPersistKey(grouping, y)]
+		switch {
+		case okx && oky:
+			return cmp.Compare(rx, ry)
+		case okx:
+			return -1
+		case oky:
+			return 1
+		}
+		return 0
+	})
+	return out
+}
+
+// orderHerdrGroupRows lays a group's own saved row order over the rows it
+// holds, leaving the fallback order for rows the saved list does not name.
+func (a *App) orderHerdrGroupRows(grouping int, group workspaceKey, rows []view.Row) []view.Row {
+	if len(rows) < 2 || a.settings == nil {
+		return rows
+	}
+	prefs := a.settings.Get().HerdrGrouping[herdrGroupingName(grouping)]
+	if len(prefs.Rows) == 0 {
+		return rows
+	}
+	return applySavedOrder(rows, prefs.Rows[herdrGroupPersistKey(grouping, group)])
+}
+
+// updateHerdrGrouping replaces one grouping view's saved prefs.
+func (a *App) updateHerdrGrouping(mode string, fn func(*store.HerdrGroupingPrefs)) {
+	if mode == "" || a.settings == nil {
+		return
+	}
+	a.setSettings(func(s *store.Settings) {
+		if s.HerdrGrouping == nil {
+			s.HerdrGrouping = map[string]store.HerdrGroupingPrefs{}
+		}
+		prefs := s.HerdrGrouping[mode]
+		if prefs.Rows != nil {
+			rows := make(map[string][]string, len(prefs.Rows))
+			for k, v := range prefs.Rows {
+				rows[k] = append([]string(nil), v...)
+			}
+			prefs.Rows = rows
+		}
+		fn(&prefs)
+		s.HerdrGrouping[mode] = prefs
+	})
+}
+
+// saveHerdrGroupOrder records the order of the groups in one grouping view.
+func (a *App) saveHerdrGroupOrder(grouping int, keys []workspaceKey) {
+	mode := herdrGroupingName(grouping)
+	if mode == "" {
+		return
+	}
+	order := make([]string, len(keys))
+	for i, key := range keys {
+		order[i] = herdrGroupPersistKey(grouping, key)
+	}
+	a.updateHerdrGrouping(mode, func(p *store.HerdrGroupingPrefs) {
+		p.Order = order
+	})
+}
+
+// saveHerdrGroupRowOrder records the row order inside one group, without
+// touching any other group or the flat list's own order.
+func (a *App) saveHerdrGroupRowOrder(grouping int, group workspaceKey, rows []view.Row) {
+	mode := herdrGroupingName(grouping)
+	if mode == "" {
+		return
+	}
+	keys := make([]string, len(rows))
+	for i, row := range rows {
+		keys[i] = herdrOrderKey(row.Session.Key())
+	}
+	groupKey := herdrGroupPersistKey(grouping, group)
+	a.updateHerdrGrouping(mode, func(p *store.HerdrGroupingPrefs) {
+		if p.Rows == nil {
+			p.Rows = map[string][]string{}
+		}
+		p.Rows[groupKey] = keys
+	})
 }
 
 // herdrOrderedRows is every herdr pane in the order the list would show them

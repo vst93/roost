@@ -109,7 +109,7 @@ func TestGroupingOptionsMatchWhatEachInventoryHolds(t *testing.T) {
 		label string
 	}{
 		{inventoryHermes, []int{groupNone, groupStatus}, "conversations"},
-		{inventoryHerdr, []int{groupNone, groupWorkspace, groupPaneType}, "panes"},
+		{inventoryHerdr, []int{groupNone, groupWorkspace, groupPaneType, groupSource}, "panes"},
 		{inventoryHistory, []int{groupNone, groupTool, groupProject}, "saved files"},
 	} {
 		surface := sidebarSurfaceFor(tc.kind, &n)
