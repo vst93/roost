@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -188,8 +187,6 @@ func fileSizeMod(path string) (int64, time.Time, bool) {
 	return st.Size(), st.ModTime(), true
 }
 
-// samePath reports whether two paths name the same file, tolerating the case
-// differences and separators Windows paths carry.
-func samePath(a, b string) bool {
-	return filepath.Clean(a) == filepath.Clean(b)
-}
+// samePath reports whether two paths name the same location, tolerating the
+// case differences and separators Windows paths carry.
+func samePath(a, b string) bool { return sameDirectory(a, b) }

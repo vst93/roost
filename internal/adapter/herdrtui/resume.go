@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -156,5 +157,13 @@ func matchesSavedSession(ref sessionRef, s adapter.SavedSession) bool {
 	if ref.Kind == "id" {
 		return ref.Value == s.ID
 	}
-	return s.Kind == core.KindPi && ref.Kind == "path" && filepath.Clean(ref.Value) == filepath.Clean(s.Path)
+	return s.Kind == core.KindPi && ref.Kind == "path" && sameLocalPath(ref.Value, s.Path)
+}
+
+func sameLocalPath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }

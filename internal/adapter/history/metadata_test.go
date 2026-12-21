@@ -324,3 +324,18 @@ func TestHistoryListFollowsEnvironmentRoots(t *testing.T) {
 		t.Fatalf("pi env list = %d, err %v", len(ss), err)
 	}
 }
+
+func TestSameDirectoryNormalizesWindowsPaths(t *testing.T) {
+	if !sameDirectory(`C:\Users\Dev\Repo`, `c:/users/dev/repo/`) {
+		t.Error("Windows path spelling differences should name the same directory")
+	}
+	if sameDirectory("/home/u/app", "/home/u/other") {
+		t.Error("different Unix directories matched")
+	}
+	if !sameDirectory(`C:\Users\a\b`, "c:/users/a/b/") {
+		t.Error("Windows separators, drive case and trailing slash should match")
+	}
+	if !sameDirectory("/home/u/app/", "/home/u/app") {
+		t.Error("trailing slash should not change a Unix directory")
+	}
+}

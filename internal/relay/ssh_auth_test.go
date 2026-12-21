@@ -1,16 +1,20 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -46,6 +50,9 @@ type sshFixture struct {
 	// re-probe the far side.
 	accepts atomic.Int64
 	execs   atomic.Int64
+	// runShell executes an accepted exec request with the local sh, so a test
+	// can exercise a real remote shell script rather than a canned answer.
+	runShell bool
 }
 
 func newSSHFixture(t *testing.T, user, password string, pub ssh.PublicKey) *sshFixture {
@@ -121,6 +128,25 @@ func (f *sshFixture) session(ch ssh.NewChannel) {
 			f.execs.Add(1)
 			if req.WantReply {
 				_ = req.Reply(true, nil)
+			}
+			if f.runShell {
+				var payload struct{ Command string }
+				_ = ssh.Unmarshal(req.Payload, &payload)
+				cmd := exec.Command("sh", "-c", payload.Command)
+				cmd.Stdout = s
+				cmd.Stderr = s.Stderr()
+				status := 0
+				if err := cmd.Run(); err != nil {
+					var exit *exec.ExitError
+					if errors.As(err, &exit) {
+						status = exit.ExitCode()
+					} else {
+						status = 1
+					}
+				}
+				_ = s.CloseWrite()
+				_, _ = s.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(status)}))
+				return
 			}
 			// Anything the client asks resolves to the fixture's discovery
 			// output (its default socket unless a test set another): the shell
@@ -695,5 +721,58 @@ func TestSSHAutoDiscoveryProbesOnceAndReusesTheResult(t *testing.T) {
 	}
 	if got := f.accepts.Load(); got != 1 {
 		t.Fatalf("accepted %d SSH connection(s), want 1", got)
+	}
+}
+
+// FetchSSHFile reads a real remote file through the remote sh script: the
+// metadata header, the body at an offset, and a missing file mapped to
+// fs.ErrNotExist rather than a generic transport failure.
+func TestFetchSSHFileStreamsAndResumes(t *testing.T) {
+	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
+	f.withHome(t)
+	f.runShell = true
+	cfg := f.config("password")
+	cfg.Password = "s3cret"
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session file's.jsonl")
+	content := []byte("line one\nline two\n")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	var first bytes.Buffer
+	size, mod, _, err := FetchSSHFile(ctx, cfg, path, 0, "", &first)
+	if err != nil {
+		t.Fatalf("first fetch: %v", err)
+	}
+	if size != int64(len(content)) || mod == 0 || !bytes.Equal(first.Bytes(), content) {
+		t.Fatalf("first fetch = size %d mod %d body %q", size, mod, first.String())
+	}
+	prefix := sha256.Sum256(content)
+	prefixHex := hex.EncodeToString(prefix[:])
+	var second bytes.Buffer
+	size, _, remotePrefix, err := FetchSSHFile(ctx, cfg, path, int64(len(content)), prefixHex, &second)
+	if err != nil {
+		t.Fatalf("offset fetch: %v", err)
+	}
+	if size != int64(len(content)) || second.Len() != 0 || remotePrefix != prefixHex {
+		t.Fatalf("offset fetch = size %d prefix %q body %q, want no body and matching prefix", size, remotePrefix, second.String())
+	}
+	if err := os.WriteFile(path, append(content, []byte("line three\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var third bytes.Buffer
+	size, _, remotePrefix, err = FetchSSHFile(ctx, cfg, path, int64(len(content)), prefixHex, &third)
+	if err != nil {
+		t.Fatalf("append fetch: %v", err)
+	}
+	if size != int64(len(content)+len("line three\n")) || third.String() != "line three\n" || remotePrefix != prefixHex {
+		t.Fatalf("append fetch = size %d prefix %q body %q", size, remotePrefix, third.String())
+	}
+	var missing bytes.Buffer
+	if _, _, _, err := FetchSSHFile(ctx, cfg, filepath.Join(dir, "absent.jsonl"), 0, "", &missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing file error = %v, want os.ErrNotExist", err)
 	}
 }

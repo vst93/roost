@@ -64,6 +64,14 @@ type Config struct {
 	// this machine's Pi model catalog and switch through it; a tunnel's panes
 	// run on the other host.
 	Local bool
+	// FetchFile streams a session file that lives on the remote host. offset is
+	// the number of bytes already mirrored locally and prefixHash is the SHA-256
+	// of those bytes (empty for offset 0); the callback writes the remaining
+	// bytes to dst and returns the remote file's size, mtime and the SHA-256 it
+	// saw for the first offset bytes ("-" when the host cannot hash). It is what
+	// lets a pane over SSH read its conversation instead of its terminal screen.
+	// Nil means remote session files cannot be read.
+	FetchFile func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (size, mod int64, remotePrefix string, err error)
 }
 
 // Adapter is a herdr TUI connection.
@@ -115,6 +123,11 @@ type Adapter struct {
 	// read.
 	fileCheckMu sync.Mutex
 	fileChecked map[string]time.Time
+	// mirrorMu guards the scratch copies of remote session files. They let a
+	// remote pane reuse the local history parser and its append cache.
+	mirrorMu  sync.Mutex
+	mirrorDir string
+	mirrors   map[string]*mirrorState
 }
 
 // New builds the connection. It does not dial.
@@ -149,6 +162,13 @@ func (a *Adapter) Close() error {
 	if a.pool != nil {
 		a.pool.close()
 	}
+	a.mirrorMu.Lock()
+	dir := a.mirrorDir
+	a.mirrorDir, a.mirrors = "", nil
+	a.mirrorMu.Unlock()
+	if dir != "" {
+		_ = os.RemoveAll(dir)
+	}
 	return nil
 }
 
@@ -159,18 +179,70 @@ func (a *Adapter) Close() error {
 //  3. $HERDR_SESSION=<name> → <config>/herdr/sessions/<name>/herdr.sock
 //  4. <config>/herdr/herdr.sock
 //
-// <config> is $XDG_CONFIG_HOME, %APPDATA% on Windows, else ~/.config.
+// <config> follows the platform's config directory: $XDG_CONFIG_HOME on Linux,
+// ~/Library/Application Support on macOS, %APPDATA%/LOCALAPPDATA on Windows,
+// with ~/.config as the shared fallback. Existing sockets win over the first
+// candidate so a host that keeps its socket in the legacy ~/.config location
+// still finds it.
 func Discover() string {
 	for _, k := range []string{"HERDR_SOCKET_PATH", "HERDR_SOCKET"} {
 		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 			return v
 		}
 	}
-	dir := configDir()
-	if name := strings.TrimSpace(os.Getenv("HERDR_SESSION")); name != "" {
-		return filepath.Join(dir, "herdr", "sessions", name, "herdr.sock")
+	name := strings.TrimSpace(os.Getenv("HERDR_SESSION"))
+	var fallback string
+	for _, dir := range configDirs() {
+		var candidate string
+		if name != "" {
+			candidate = filepath.Join(dir, "herdr", "sessions", name, "herdr.sock")
+		} else {
+			candidate = filepath.Join(dir, "herdr", "herdr.sock")
+		}
+		if fallback == "" {
+			fallback = candidate
+		}
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
 	}
-	return filepath.Join(dir, "herdr", "herdr.sock")
+	if fallback != "" {
+		return fallback
+	}
+	if name != "" {
+		return filepath.Join(configDir(), "herdr", "sessions", name, "herdr.sock")
+	}
+	return filepath.Join(configDir(), "herdr", "herdr.sock")
+}
+
+func configDirs() []string {
+	var dirs []string
+	add := func(dir string) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			return
+		}
+		dir = filepath.Clean(dir)
+		for _, seen := range dirs {
+			if seen == dir {
+				return
+			}
+		}
+		dirs = append(dirs, dir)
+	}
+	if v := os.Getenv("XDG_CONFIG_HOME"); v != "" {
+		add(v)
+	}
+	if dir, err := os.UserConfigDir(); err == nil {
+		add(dir)
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		add(filepath.Join(home, ".config"))
+	}
+	if runtime.GOOS == "windows" {
+		add(os.Getenv("LOCALAPPDATA"))
+	}
+	return dirs
 }
 
 func configDir() string {
@@ -593,6 +665,9 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 				files[e.PaneID] = resolved
 				sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
 			}
+		} else if a.cfg.FetchFile != nil && e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
+			files[e.PaneID] = e.AgentSession.Value
+			sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
 		}
 		out = append(out, s)
 	}
@@ -735,33 +810,45 @@ func (a *Adapter) screenTranscript(ctx context.Context, paneID string) ([]core.E
 }
 
 func (a *Adapter) historyReader(ctx context.Context, paneID string) (*history.Adapter, string) {
-	if !a.localFilesystem() {
+	if !a.localFilesystem() && a.cfg.FetchFile == nil {
 		return nil, ""
 	}
 	a.mu.Lock()
-	path := a.files[paneID]
+	path, source := a.files[paneID], a.sources[paneID]
 	a.mu.Unlock()
 	// The first transcript request can precede the session list.
-	if path == "" {
+	if path == "" || source == "" {
 		a.refreshTranscriptFile(ctx, paneID)
+		a.mu.Lock()
+		path, source = a.files[paneID], a.sources[paneID]
+		a.mu.Unlock()
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	path = a.files[paneID]
-	kind, ok := history.AgentKind(a.sources[paneID])
+	kind, ok := history.AgentKind(source)
 	if path == "" || !ok {
 		return nil, ""
 	}
-	if a.history[kind] == nil {
-		a.history[kind] = history.New(history.Config{Kind: kind, SourceID: a.cfg.SourceID})
+	if !a.localFilesystem() {
+		local, err := a.mirrorSessionFile(ctx, path)
+		if err != nil {
+			return nil, ""
+		}
+		path = local
 	}
-	return a.history[kind], path
+	a.mu.Lock()
+	reader := a.history[kind]
+	if reader == nil {
+		reader = history.New(history.Config{Kind: kind, SourceID: a.cfg.SourceID})
+		a.history[kind] = reader
+	}
+	a.mu.Unlock()
+	return reader, path
 }
 
 // refreshTranscriptFile looks one pane up and records the session file its
 // runtime names, if any.
 func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
-	if !a.localFilesystem() {
+	local := a.localFilesystem()
+	if !local && a.cfg.FetchFile == nil {
 		return
 	}
 	const fileCheckTTL = 30 * time.Second
@@ -785,12 +872,14 @@ func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
 	}
 	files, sources := map[string]string{}, map[string]string{}
 	agentCwds := map[string]int{}
-	for _, e := range panes {
-		if e.PaneID == "" || e.AgentSession.Value != "" {
-			continue
-		}
-		if agent := firstNonEmpty(e.AgentSession.Agent, e.Agent); agent != "" {
-			agentCwds[strings.ToLower(agent)+"|"+firstNonEmpty(e.Foreground, e.Cwd)]++
+	if local {
+		for _, e := range panes {
+			if e.PaneID == "" || e.AgentSession.Value != "" {
+				continue
+			}
+			if agent := firstNonEmpty(e.AgentSession.Agent, e.Agent); agent != "" {
+				agentCwds[strings.ToLower(agent)+"|"+firstNonEmpty(e.Foreground, e.Cwd)]++
+			}
 		}
 	}
 	for _, e := range panes {
@@ -800,11 +889,13 @@ func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
 		path := ""
 		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
 			path = e.AgentSession.Value
-		} else if kind, ok := history.AgentKind(firstNonEmpty(e.AgentSession.Agent, e.Agent)); ok {
-			agent := firstNonEmpty(e.AgentSession.Agent, e.Agent)
-			key := strings.ToLower(agent) + "|" + firstNonEmpty(e.Foreground, e.Cwd)
-			if e.AgentSession.Value != "" || agentCwds[key] <= 1 {
-				path = history.ResolveSessionFile(kind, sessionReference(e.AgentSession), firstNonEmpty(e.Foreground, e.Cwd))
+		} else if local {
+			if kind, ok := history.AgentKind(firstNonEmpty(e.AgentSession.Agent, e.Agent)); ok {
+				agent := firstNonEmpty(e.AgentSession.Agent, e.Agent)
+				key := strings.ToLower(agent) + "|" + firstNonEmpty(e.Foreground, e.Cwd)
+				if e.AgentSession.Value != "" || agentCwds[key] <= 1 {
+					path = history.ResolveSessionFile(kind, sessionReference(e.AgentSession), firstNonEmpty(e.Foreground, e.Cwd))
+				}
 			}
 		}
 		if path == "" {

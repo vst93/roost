@@ -18,6 +18,7 @@ import (
 	"github.com/vst93/roost/internal/relay"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -1327,6 +1328,9 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 			sshCfg := sshConfigWith(src, remoteAddr, remoteKind, sshSecrets)
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
+			}
+			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
+				return relay.FetchSSHFile(ctx, sshCfg, path, offset, prefixHash, dst)
 			}
 			if terminalAddr != "" || terminalKind != "" {
 				terminalSSH := sshConfigWith(src, terminalAddr, terminalKind, sshSecrets)

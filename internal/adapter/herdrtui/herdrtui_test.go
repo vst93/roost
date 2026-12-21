@@ -3,11 +3,15 @@ package herdrtui
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -361,5 +365,127 @@ func TestTranscriptFindsTheSessionFileWithoutAList(t *testing.T) {
 	}
 	if page.Events[0].Text != "Found it." {
 		t.Errorf("text = %q, want the agent's message", page.Events[0].Text)
+	}
+}
+
+// TestRemotePaneTranscriptReadsTheSessionFile: over SSH the pane's session file
+// lives on the far side. Without the fetcher, the adapter fell back to the
+// terminal screen and every message arrived as terminal text. The remote file
+// must be read as the conversation, and an appended turn must arrive without
+// re-copying the whole file.
+func TestRemotePaneTranscriptReadsTheSessionFile(t *testing.T) {
+	const remotePath = "/home/remote/.pi/agent/sessions/--work--/s.jsonl"
+	line1 := `{"type":"session","version":3,"id":"s","timestamp":"2026-01-02T10:00:00Z","cwd":"/work"}` + "\n"
+	line2 := `{"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-02T10:00:01Z","message":{"role":"user","content":"one"}}` + "\n"
+	line3 := `{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-02T10:00:02Z","message":{"role":"assistant","content":"answer"}}` + "\n"
+	content := []byte(line1 + line2 + line3)
+	mod := int64(100)
+	var offsets []int64
+	sock := fakeHerdrSocket(t, func(method string, _ json.RawMessage) any {
+		if method == "pane.list" {
+			return map[string]any{"panes": []map[string]any{{
+				"pane_id": "w1:p1", "agent": "pi", "workspace_id": "w1",
+				"agent_session": map[string]any{
+					"source": "herdr:pi", "agent": "pi", "kind": "path", "value": remotePath},
+			}}}
+		}
+		if method == "pane.read" {
+			return map[string]any{"read": map[string]any{
+				"pane_id": "w1:p1", "workspace_id": "w1", "format": "text", "text": "$ pi\n",
+			}}
+		}
+		return nil
+	})
+	a := New(Config{
+		SourceID: "remote",
+		Dial:     func(ctx context.Context) (net.Conn, error) { return net.Dial("unix", sock) },
+		FetchFile: func(_ context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
+			offsets = append(offsets, offset)
+			if path != remotePath {
+				return 0, 0, "", errors.New("wrong remote path")
+			}
+			if offset < int64(len(content)) {
+				if _, err := dst.Write(content[offset:]); err != nil {
+					return 0, 0, "", err
+				}
+			}
+			prefix := "-"
+			if offset > 0 && offset <= int64(len(content)) {
+				sum := sha256.Sum256(content[:offset])
+				prefix = hex.EncodeToString(sum[:])
+			}
+			return int64(len(content)), mod, prefix, nil
+		},
+	})
+	defer a.Close()
+	evs, err := a.Transcript(t.Context(), "w1:p1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 2 || evs[0].Kind != core.EventMessage || evs[0].Text != "one" || evs[1].Text != "answer" {
+		t.Fatalf("remote transcript = %+v", evs)
+	}
+	for _, e := range evs {
+		if e.Kind == core.EventScreen {
+			t.Fatal("remote pane fell back to the terminal screen")
+		}
+	}
+	// The agent appends another turn: only the new bytes should be fetched.
+	line4 := `{"type":"message","id":"u2","parentId":"a1","timestamp":"2026-01-02T10:00:03Z","message":{"role":"user","content":"two"}}` + "\n"
+	content = append(content, line4...)
+	evs, err = a.Transcript(t.Context(), "w1:p1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 3 || evs[2].Text != "two" {
+		t.Fatalf("appended remote transcript = %+v", evs)
+	}
+	if len(offsets) != 2 || offsets[0] != 0 || offsets[1] <= 0 {
+		t.Fatalf("fetch offsets = %v, want the second read to resume at the copied size", offsets)
+	}
+	// A rewrite with the same byte size and a new mtime must be picked up.
+	content = []byte(strings.ReplaceAll(string(content), "two", "TWO"))
+	mod++
+	evs, err = a.Transcript(t.Context(), "w1:p1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 3 || evs[2].Text != "TWO" {
+		t.Fatalf("rewritten remote transcript = %+v", evs)
+	}
+	if offsets[len(offsets)-1] != 0 {
+		t.Fatalf("same-size rewrite offsets = %v, want a full re-read from 0", offsets)
+	}
+	// A rewrite that grows the file past the old offset must also be detected
+	// by the remote prefix hash instead of being mistaken for an append.
+	content = []byte(strings.ReplaceAll(string(content), "one", "one plus a longer opening"))
+	mod++
+	evs, err = a.Transcript(t.Context(), "w1:p1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) == 0 || evs[0].Text != "one plus a longer opening" {
+		t.Fatalf("grown rewrite transcript = %+v", evs)
+	}
+	if offsets[len(offsets)-1] != 0 {
+		t.Fatalf("grown rewrite offsets = %v, want a full re-read from 0", offsets)
+	}
+}
+
+func TestDiscoverFindsTheExistingPlatformSocket(t *testing.T) {
+	t.Setenv("HERDR_SOCKET_PATH", "")
+	t.Setenv("HERDR_SOCKET", "")
+	t.Setenv("HERDR_SESSION", "")
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	if err := os.MkdirAll(filepath.Join(dir, "herdr"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(dir, "herdr", "herdr.sock")
+	if err := os.WriteFile(sock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := Discover(); got != sock {
+		t.Fatalf("Discover = %q, want the existing platform socket %q", got, sock)
 	}
 }

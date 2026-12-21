@@ -3,13 +3,15 @@ package history
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
 // The agent stores are found the way the agents themselves find them: an
 // explicit environment override first, then the standard home location.
-// macOS and Linux use the same home layout; Windows uses APPDATA for Claude,
-// which os.UserHomeDir already resolves to the profile folder.
+// macOS and Linux share the ~/.claude, ~/.codex, ~/.pi and ~/.dsh layout;
+// Windows uses the profile folder os.UserHomeDir returns, which is where
+// Claude Code and the other CLIs keep their session stores.
 
 func homeDir() string {
 	home, err := os.UserHomeDir()
@@ -168,4 +170,38 @@ func claudeBucketMatches(name, encoded string) bool {
 	}
 	const maxLen = 200
 	return len(encoded) > maxLen && strings.HasPrefix(name, encoded[:maxLen]+"-")
+}
+
+// sameDirectory reports whether two working-directory strings name the same
+// directory. The agent's own session header may carry Windows backslashes or
+// a different drive/segment case than the pane's foreground_cwd, and comparing
+// the raw strings made the resolver miss the session and fall back to a
+// terminal screen.
+func sameDirectory(a, b string) bool {
+	normalize := func(p string) string {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return ""
+		}
+		p = strings.ReplaceAll(p, `\`, "/")
+		if len(p) > 1 {
+			p = strings.TrimRight(p, "/")
+		}
+		if len(p) >= 2 && p[1] == ':' {
+			p = strings.ToUpper(p[:1]) + p[1:]
+		}
+		return p
+	}
+	a, b = normalize(a), normalize(b)
+	if a == "" || b == "" {
+		return a == b
+	}
+	if runtime.GOOS == "windows" || looksLikeWindowsPath(a) || looksLikeWindowsPath(b) {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func looksLikeWindowsPath(p string) bool {
+	return len(p) >= 2 && p[1] == ':'
 }

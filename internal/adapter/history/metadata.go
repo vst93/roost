@@ -665,7 +665,7 @@ func newestCodexForCwd(root, cwd string) string {
 	sort.SliceStable(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
 	fallback := ""
 	for _, f := range files {
-		if codexMetaCwd(f.path) != cwd {
+		if !sameDirectory(codexMetaCwd(f.path), cwd) {
 			continue
 		}
 		if codexHasConversation(f.path) {
