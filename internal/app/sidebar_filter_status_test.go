@@ -234,3 +234,94 @@ func TestFilterTriggerCarriesNoCount(t *testing.T) {
 		t.Errorf("the trigger's content changes with the conditions: %v → %v", unfiltered, filtered)
 	}
 }
+
+// The filtered count sits in the toolbar row beside search and filter on a
+// desktop: no extra strip is spent on it, and the first row does not move down
+// when the list is narrowed.
+func TestDesktopCountSharesTheToolbarRow(t *testing.T) {
+	a := searchScopeTestApp(t)
+	a.selected.Set(a.sidebarItems()[0].row.Session.Key())
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	beforeRows := sidebarSessionRows(a.sidebarFeed.Peek())
+	firstBefore := a.sidebarRows[beforeRows[0].Session.Key()].Bounds().Y
+	search, ok := tt.Find(S("header.search"))
+	if !ok {
+		t.Fatal("no search field")
+	}
+	filter, ok := tt.Find(S("sidebar.filtersLabel"))
+	if !ok {
+		t.Fatal("no filter trigger")
+	}
+	a.sidebarNav.query = "pin"
+	a.refresh()
+	tt.Frame()
+	status := a.sidebarFilterStatus()
+	name := fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
+	count, ok := tt.AccessNamed(name)
+	if !ok {
+		t.Fatalf("no count %q in the toolbar: %v", name, tt.Texts())
+	}
+	cy := count.Bounds.Y + count.Bounds.H/2
+	sy := search.Y + search.H/2
+	fy := filter.Y + filter.H/2
+	if abs32(cy-sy) > 1 || abs32(cy-fy) > 1 {
+		t.Fatalf("count centre y=%g, search=%g, filter=%g: the count is not on the action row", cy, sy, fy)
+	}
+	if count.Bounds.X < search.X+search.W-1 || count.Bounds.X+count.Bounds.W > filter.X+1 {
+		t.Fatalf("count bounds %+v do not sit between search %+v and filter %+v", count.Bounds, search, filter)
+	}
+	afterRows := sidebarSessionRows(a.sidebarFeed.Peek())
+	if len(afterRows) > 0 {
+		firstAfter := a.sidebarRows[afterRows[0].Session.Key()].Bounds().Y
+		if abs32(firstAfter-firstBefore) > 1 {
+			t.Fatalf("narrowing moved the first row from y=%g to y=%g: the count took a strip", firstBefore, firstAfter)
+		}
+	}
+}
+
+// A phone prints the count as one compact fraction in the toolbar and never
+// adds the desktop source-scope strip under it.
+func TestPhoneCountIsCompactInTheToolbar(t *testing.T) {
+	a, tt := phoneHerdrListApp(t, groupNone)
+	rows := sidebarSessionRows(a.sidebarFeed.Peek())
+	firstY := a.sidebarRows[rows[0].Session.Key()].Bounds().Y
+	a.sidebarNav.paneType = paneShell
+	a.refresh()
+	tt.Frame()
+	field, ok := tt.AccessByRole(ui.RoleTextField, S("header.search"))
+	if !ok {
+		t.Fatal("no phone search field")
+	}
+	if field.Bounds.W < 150 {
+		t.Errorf("phone search field is %g wide with a count, want at least 150", field.Bounds.W)
+	}
+	status := a.sidebarFilterStatus()
+	label := fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
+	count, ok := tt.AccessNamed(label)
+	if !ok {
+		t.Fatalf("phone count %q missing", label)
+	}
+	if count.Bounds.Y+count.Bounds.H > field.Bounds.Y+field.Bounds.H+Space4 && count.Bounds.Y < field.Bounds.Y {
+		t.Fatalf("phone count %+v is not on the toolbar row with search %+v", count.Bounds, field.Bounds)
+	}
+	if !tt.HasText(fmt.Sprintf("%d/%d", status.matched, status.total)) {
+		t.Fatalf("phone did not draw the compact count: %v", tt.Texts())
+	}
+	filteredRows := sidebarSessionRows(a.sidebarFeed.Peek())
+	if len(filteredRows) > 0 {
+		if y := a.sidebarRows[filteredRows[0].Session.Key()].Bounds().Y; abs32(y-firstY) > 1 {
+			t.Fatalf("filtering on the phone added a row: first row y=%g -> %g", firstY, y)
+		}
+	}
+	// Choosing a source on a phone must not bring back a scope strip either.
+	a2 := r10TwoSources(t)
+	a2.platform = "ios"
+	a2.hasSel.Set(false)
+	a2.sidebarNav.sources.Set([]core.SourceID{"B"})
+	tt2 := ui.NewTester(a2.View, 390, 844)
+	tt2.Frame()
+	if _, ok := tt2.AccessNamed(S("sidebar.sourceFilter")); ok {
+		t.Fatal("phone drew a source-scope control outside the filter sheet")
+	}
+}

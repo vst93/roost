@@ -51,29 +51,27 @@ type sidebarState struct {
 	// The heading names what this inventory holds. "Conversations", "Panes"
 	// and "History" are three different things; using one word for all three
 	// made the switch look like a filter rather than a change of subject.
-	// The count is a view state, not news, so it lives in the heading and
-	// takes no line of its own. It appears only when something is narrowed:
-	// "matched / total" describes the list against what the sources hold.
-	// Unfiltered it stays away, because the group counts below already add
-	// up to the same number and printing it twice was the thing that read
-	// as a notification.
+	// The count is a view state, not news, so it shares the toolbar row with
+	// search and filter and takes no strip of its own. It appears only when
+	// something is narrowed: "matched / total" describes the list against what
+	// the sources hold. Unfiltered it stays away, because the group counts below
+	// already add up to the same number and printing it twice read as a
+	// notification.
 	//
 	// The two numbers are not the same information — what you can see, and
-	// what the conditions hide — so they are not the same ink. The row
+	// what the conditions hide — so they are not the same ink. The count
 	// carries one accessible name ("2 / 8 conversations"); the numbers
 	// themselves are hidden from assistive technology, or the name would be
-	// read twice.
-	// The row is always here, even when it holds nothing: inserting it as
-	// the conditions change rebuilt the heading's children while the panel
-	// was open, and the keyboard focus went with them. Empty text has no
-	// width, so an inactive heading looks the same as no row at all.
-	// Nothing is drawn on the trigger when conditions are set. The heading
-	// already says what they did ("1 / 6"), which is the stronger statement;
-	// a dot counting the conditions would be the same fact in a weaker form,
-	// and that is what the banner under the heading was before it went.
-	// headingCountInks are the two inks the heading's count uses. What the list
-	// shows and what the conditions hide are not the same information, so they are
-	// not the same ink; naming the pair here keeps the view from drifting into two
+	// read twice. Its slot keeps a stable width while the conditions change, so
+	// typing the first key of a search never shrinks the field under the caret.
+	// A phone prints the same fact as a compact fraction in that slot and does
+	// not draw the desktop-only source-scope strip under the toolbar.
+	// Nothing is drawn on the filter trigger when conditions are set: the count
+	// already says what they did ("1 / 6"), which is the stronger statement; a
+	// dot counting the conditions would be the same fact in a weaker form.
+	// headingCountInks are the two inks the count uses. What the list shows and
+	// what the conditions hide are not the same information, so they are not
+	// the same ink; naming the pair here keeps the view from drifting into two
 	// unrelated colours.
 	// sourceScope is the only range entry. A single source is a static label: a
 	// dropdown that cannot change anything is noise, and each row already says
@@ -351,7 +349,7 @@ func (a *App) nextNeeds() {
 func (a *App) sidebarToolbar(kind inventoryKind) {
 	a.ensureSidebarSignals()
 	a.resolveWorkspaceSource()
-	padH, gap := Space12, Space8
+	padH, gap := Space12, Space4
 	if a.phone() {
 		// The phone row is tighter at both ends so the search field keeps more
 		// of the width beside its controls.
@@ -359,12 +357,14 @@ func (a *App) sidebarToolbar(kind inventoryKind) {
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, padH, Space4, padH), style.Gap(gap), style.Align(style.Center)).Children(func() {
 		a.sidebarSearchField(kind)
+		a.sidebarCountInline()
 		if a.phone() {
 			// A phone's top row keeps only the controls a person presses while
-			// reading or narrowing the list: the search field, alerts when there
-			// are any, and the filter. Creating a session and recent searches are
-			// occasional, so they live in one overflow menu instead of taking the
-			// width the search field needs.
+			// reading or narrowing the list: the search field, the compact
+			// count while narrowed, alerts when there are any, and the filter.
+			// Creating a session and recent searches are occasional, so they
+			// live in one overflow menu instead of taking the width the search
+			// field needs.
 			if n := len(a.client.Asks()); n > 0 {
 				a.glassIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
 					a.openRequests()
@@ -490,37 +490,65 @@ func (a *App) sidebarPhoneOverflow(kind inventoryKind) {
 	}, a.glassMenu())
 }
 
-func (a *App) sidebarControls() {
-	a.ensureSidebarSignals()
-	if a.phone() && len(a.inventoryConnections()) <= 1 && !a.sidebarFiltersActive() {
-		// On a phone the source name and an inactive count say nothing: the
-		// list starts directly under the search row and gains the strip.
-		return
-	}
-	// The scope row sits under the glass toolbar with the same inner inset as
-	// the toolbar's content (Space16 gutter + Space4 control padding): the
-	// source name lines up with the search icon, and the count with the right
-	// edge of the action glyphs. It is a quiet 24-point strip, not a second
-	// toolbar, so the list starts close beneath it.
-	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space16), style.Gap(Space8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-		a.sourceScope()
-		// The count is what the conditions leave of the list, so it follows
-		// the revision: a filter chosen anywhere in the window is read here.
+// sidebarCountInline is the filtered-list count in the toolbar row, beside the
+// search field and its actions. It shares their line instead of taking a strip
+// of its own, and draws nothing while the list is unfiltered.
+//
+// Desktop keeps the two numbers distinct: what the conditions let through in
+// the brighter ink, what the sources hold in the dimmer one. A phone has less
+// room beside its search field and filter, so it prints the same fact as one
+// compact fraction with the same accessible name.
+func (a *App) sidebarCountInline() {
+	// The slot is reserved unfiltered too: adding the count as the first key
+	// lands would shrink the search field under the caret while it is typed
+	// in. Its width follows the inventory's total digits, which do not change
+	// as conditions are toggled, so the field stays put across the whole edit.
+	ui.Row().Style(style.Width(func() float32 {
+		a.rev.Get()
+		digits := len(fmt.Sprint(max(a.sidebarFilterStatus().total, 1)))
+		chars := float32(2*digits + 3)
+		if a.phone() {
+			chars = float32(2*digits + 1)
+		}
+		return chars*6.5 + Space4
+	}), style.Height(Space24), style.NoShrink(true), style.Align(style.Center), style.Justify(style.End)).Children(func() {
 		ui.Dynamic(func() {
 			a.rev.Get()
 			status := a.sidebarFilterStatus()
-			active := a.sidebarFiltersActive()
-			matchedText, totalText, countLabel := "", "", ""
-			if active {
-				matchedText = fmt.Sprint(status.matched)
-				totalText = "/ " + fmt.Sprint(status.total)
-				countLabel = fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
+			if !a.sidebarFiltersActive() {
+				return
 			}
 			matchedInk, totalInk := a.headingCountInks()
-			ui.Row().Style(style.Gap(Space4), style.Padding(0, Space4), style.Align(style.Center), style.MinHeight(max(Space24, a.tapMin()))).Role(ui.RoleText).Label(countLabel).Children(func() {
-				ui.Text(matchedText).Style(style.FontSize(FontLabel), style.TextColor(matchedInk), style.MaxLines(1)).AccessHidden(true)
-				ui.Text(totalText).Style(style.FontSize(FontLabel), style.TextColor(totalInk), style.MaxLines(1)).AccessHidden(true)
+			label := fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
+			if a.phone() {
+				ui.Row().Style(style.Align(style.Center), style.MinHeight(Space24)).Role(ui.RoleText).Label(label).Children(func() {
+					ui.Text(fmt.Sprintf("%d/%d", status.matched, status.total)).Style(
+						style.FontSize(FontLabel), style.TextColor(matchedInk), style.MaxLines(1), style.NoShrink(true),
+					).AccessHidden(true)
+				})
+				return
+			}
+			ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.MinHeight(Space24)).Role(ui.RoleText).Label(label).Children(func() {
+				ui.Text(fmt.Sprint(status.matched)).Style(style.FontSize(FontLabel), style.TextColor(matchedInk), style.MaxLines(1)).AccessHidden(true)
+				ui.Text("/ "+fmt.Sprint(status.total)).Style(style.FontSize(FontLabel), style.TextColor(totalInk), style.MaxLines(1)).AccessHidden(true)
 			})
+		})
+	})
+}
+
+// sidebarControls is the desktop-only source scope summary. It appears only
+// when a host/tool/source choice is active, in a quiet strip under the toolbar;
+// unfiltered it is not drawn at all. A phone keeps the scope choices in the
+// filter sheet and does not spend a strip on their summary, relying on the
+// compact filter sheet and the count in its toolbar.
+func (a *App) sidebarControls() {
+	if a.phone() {
+		return
+	}
+	n := &a.sidebarNav
+	ui.Show(func() bool { return len(getSignal(n.sources)) > 0 }, func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			a.sourceScope()
 		})
 	})
 }

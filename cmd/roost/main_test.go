@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 // The entry point is the one Go package here with no test, and most of it is
@@ -81,5 +82,18 @@ func TestAppVersionPrefersThePackagedVersion(t *testing.T) {
 	mygo.App.SetVersion("")
 	if got := appVersion(); got != version {
 		t.Fatalf("appVersion() without a packaged version = %q, want the source default %q", got, version)
+	}
+}
+
+// The desktop window remembers where and how large it was closed, and whether
+// it was maximized or full screen. MyGo keys that state by StateKey; without
+// one the frame would reset to 1240×820 every launch.
+func TestMainWindowRemembersItsFrame(t *testing.T) {
+	opts := mainWindowOptions(ui.View(func() {}))
+	if opts.StateKey == "" || opts.StateKey != mainWindowStateKey {
+		t.Fatalf("window StateKey = %q, want %q", opts.StateKey, mainWindowStateKey)
+	}
+	if opts.Width <= 0 || opts.Height <= 0 || opts.MinWidth <= 0 || opts.MinHeight <= 0 {
+		t.Errorf("window frame = %dx%d (min %dx%d), want positive defaults", opts.Width, opts.Height, opts.MinWidth, opts.MinHeight)
 	}
 }

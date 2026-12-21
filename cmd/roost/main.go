@@ -112,18 +112,7 @@ func main() {
 		// function of the app's state: the window keeps the view, and the app
 		// keeps the window.
 		application = app.New(nil, settings, local)
-		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "roost",
-			Width:     1240,
-			Height:    820,
-			MinWidth:  520,
-			MinHeight: 460,
-			StateKey:  "main",
-			// The view draws its own title bar under the window buttons, so
-			// the sidebar runs to the top of the window as it does in Codex.
-			TitleBarStyle: mygo.TitleBarHidden,
-			Content:       ui.View(application.View),
-		})
+		win := mygo.NewWindow(mainWindowOptions(ui.View(application.View)))
 		application.SetWindow(win)
 		mygo.App.SetMenu(application.Menu())
 		win.OnClosed(func() {
@@ -148,6 +137,32 @@ func main() {
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// mainWindowStateKey names the main window's remembered state. MyGo stores it
+// in the app's data directory beside the settings: the normal bounds, whether
+// the window was maximized or full screen, and on Windows the pixel bounds
+// alongside the DIPs so displays with different scales restore the right
+// place. Linux and macOS use the DIP bounds; off-screen or too-large bounds
+// from a disconnected display are fitted back onto a connected one.
+const mainWindowStateKey = "main"
+
+// mainWindowOptions is the desktop window's frame. StateKey makes it open where
+// it was closed, at its last size, and maximized or full screen as it was;
+// mobile and browser builds keep no window state.
+func mainWindowOptions(content mygo.Content) mygo.WindowOptions {
+	return mygo.WindowOptions{
+		Title:     "roost",
+		Width:     1240,
+		Height:    820,
+		MinWidth:  520,
+		MinHeight: 460,
+		StateKey:  mainWindowStateKey,
+		// The view draws its own title bar under the window buttons, so
+		// the sidebar runs to the top of the window as it does in Codex.
+		TitleBarStyle: mygo.TitleBarHidden,
+		Content:       content,
 	}
 }
 

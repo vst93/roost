@@ -193,7 +193,10 @@ func TestSidebarHeadingAndCountAgree(t *testing.T) {
 	a.inventory.Set(inventoryHermes)
 	a.sidebarNav = sidebarState{}
 	status := a.sidebarFilterStatus()
-	tt := ui.NewTester(a.sidebarControls, 320, 240)
+	tt := ui.NewTester(func() {
+		a.sidebarToolbar(a.inventory.Peek())
+		a.sidebarControls()
+	}, 320, 240)
 	tt.Frame()
 	// Nothing narrowed: no number is drawn, and the fixed inventory title is
 	// gone so the controls have room when the sidebar shrinks.
@@ -376,7 +379,10 @@ func TestSidebarCountIsTheSourceTotalNotThePageLength(t *testing.T) {
 	if status.listed != 100 {
 		t.Errorf("status.listed = %d, want the 100 rows this window holds", status.listed)
 	}
-	tt := ui.NewTester(a.sidebarControls, 320, 240)
+	tt := ui.NewTester(func() {
+		a.sidebarToolbar(a.inventory.Peek())
+		a.sidebarControls()
+	}, 320, 240)
 	tt.Frame()
 	// Nothing narrowed: no number in the heading, even though the source knows
 	// there are 140.
