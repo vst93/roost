@@ -224,8 +224,11 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 			rows++
 			seen[item.row.Session.Source] = true
 			remote := item.row.Session.Source == other.ID
-			if item.sourceTint.IsSet() != remote {
-				t.Fatalf("flat row %v remote tint=%t, want %t", item.row.Session.Key(), item.sourceTint.IsSet(), remote)
+			if item.showRemote != remote {
+				t.Fatalf("flat row %v remote mark=%t, want %t", item.row.Session.Key(), item.showRemote, remote)
+			}
+			if item.remoteName != "" {
+				t.Fatalf("single remote host named %q; the name is only for several remote hosts", item.remoteName)
 			}
 		}
 	}
@@ -278,8 +281,8 @@ func TestHerdrMultiSourceMergesKindGroupsWithSourceMarks(t *testing.T) {
 			current = item.workspace.id
 		case item.row.Session.ID != "":
 			remote := item.row.Session.Source == other.ID
-			if item.sourceTint.IsSet() != remote {
-				t.Errorf("row %v remote tint=%t, want %t", item.row.Session.Key(), item.sourceTint.IsSet(), remote)
+			if item.showRemote != remote {
+				t.Errorf("row %v remote mark=%t, want %t", item.row.Session.Key(), item.showRemote, remote)
 			}
 			if item.workspace.source != "" {
 				t.Errorf("kind group %v is split by host %q", item.workspace, item.workspace.source)
@@ -317,43 +320,47 @@ func TestHerdrMultiSourceMergesKindGroupsWithSourceMarks(t *testing.T) {
 		if item.row.Session.ID != "" {
 			workspaceRows++
 			remote := item.row.Session.Source == other.ID
-			if item.sourceTint.IsSet() != remote {
-				t.Errorf("workspace row %v remote tint=%t, want %t", item.row.Session.Key(), item.sourceTint.IsSet(), remote)
+			if item.showRemote != remote {
+				t.Errorf("workspace row %v remote mark=%t, want %t", item.row.Session.Key(), item.showRemote, remote)
 			}
 		}
 	}
 	if workspaceHeadings != 1 || workspaceRows != 4 {
 		t.Fatalf("merged workspace: headings=%d rows=%d, want 1 and 4", workspaceHeadings, workspaceRows)
 	}
-	// The remote row paints a colour rail in its left gutter; the local row
-	// stays plain, so the two cannot look the same on screen.
-	a.refresh()
-	tt := ui.NewTester(a.View, 1240, 820)
-	tt.Frame()
-	var localRow, remoteRow ui.Rect
+}
+
+func TestHerdrNamesRemoteHostsOnlyWhenThereAreSeveral(t *testing.T) {
+	a := focusTestApp(t)
+	t.Cleanup(a.client.Close)
+	w := attachWorkspaceFixture(t, a)
+	for _, src := range []core.Source{
+		{ID: "stage", Kind: core.KindHerdrTUI, Name: "Stage", Remote: true},
+		{ID: "prod", Kind: core.KindHerdrTUI, Name: "Prod", Remote: true},
+	} {
+		a.client.Add(t.Context(), src, func(core.Source) (adapter.Adapter, error) {
+			return w, nil
+		})
+		waitConnState(t, a, src.ID, client.StateConnected)
+	}
+	a.setInventory(inventoryHerdr)
+	names := map[core.SourceID]string{}
+	marked := map[core.SourceID]bool{}
 	for _, item := range a.sidebarItems() {
 		if item.row.Session.ID == "" {
 			continue
 		}
-		info, ok := tt.AccessNamed(sidebarRowLabel(item.row, a.sourceName(item.row.Session.Source)))
-		if !ok {
-			continue
-		}
-		if item.row.Session.Source == other.ID {
-			remoteRow = info.Bounds
-		} else if localRow == (ui.Rect{}) {
-			localRow = info.Bounds
-		}
+		source := item.row.Session.Source
+		marked[source] = item.showRemote
+		names[source] = item.remoteName
 	}
-	if localRow == (ui.Rect{}) || remoteRow == (ui.Rect{}) {
-		t.Fatalf("rows not found for tint check: local=%+v remote=%+v", localRow, remoteRow)
+	if marked["herdr"] {
+		t.Error("local rows should carry no remote mark")
 	}
-	img := tt.Image()
-	localPx := img.RGBAAt(int(localRow.X+17), int(localRow.Y+localRow.H/2))
-	remotePx := img.RGBAAt(int(remoteRow.X+17), int(remoteRow.Y+remoteRow.H/2))
-	delta := absInt(int(localPx.R)-int(remotePx.R)) + absInt(int(localPx.G)-int(remotePx.G)) + absInt(int(localPx.B)-int(remotePx.B))
-	if delta < 40 {
-		t.Fatalf("remote row rail is not visible: local=%v remote=%v delta=%d rects local=%+v remote=%+v", localPx, remotePx, delta, localRow, remoteRow)
+	for _, id := range []core.SourceID{"stage", "prod"} {
+		if !marked[id] || names[id] == "" {
+			t.Errorf("remote host %q mark=%t name=%q, want marked and named", id, marked[id], names[id])
+		}
 	}
 }
 

@@ -64,19 +64,32 @@ func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 	default:
 		out = inventoryRows(rows)
 	}
-	// With panes from several hosts in one list, remote rows carry a faint
-	// wash of their host's colour. Local rows carry none: local is the
-	// ordinary case, and a badge on every row read as clutter. Same-kind
-	// groups still merge across hosts.
+	// With panes from several hosts in one list, remote rows carry the app's
+	// small remote symbol — the same mark Hermes and History rows use. Local
+	// rows carry nothing. A remote host's name joins the mark only when more
+	// than one remote host contributes, so it appears exactly when it is
+	// needed. Same-kind groups still merge across hosts.
 	if multi && a.settings != nil {
 		settings := a.settings.Get()
+		remotes := map[core.SourceID]bool{}
+		for _, row := range rows {
+			source := row.Session.Source
+			if sourceSection(settings, a.sourceOf(source)) == settingsRemote {
+				remotes[source] = true
+			}
+		}
+		named := len(remotes) > 1
 		for i := range out {
 			if out[i].row.Session.ID == "" {
 				continue
 			}
 			source := out[i].row.Session.Source
-			if sourceSection(settings, a.sourceOf(source)) == settingsRemote {
-				out[i].sourceTint = a.sourceMarkColor(source)
+			if !remotes[source] {
+				continue
+			}
+			out[i].showRemote = true
+			if named {
+				out[i].remoteName = a.sourceName(source)
 			}
 		}
 	}

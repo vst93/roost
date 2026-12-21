@@ -623,7 +623,7 @@ func (a *App) sourceFilterSection(conns []*client.Conn) {
 				return ""
 			}).Style(style.Width(12), style.TextColor(a.pal.AccentText), style.NoShrink(true)).AccessHidden(true)
 			if remote {
-				a.sourceMarker(source)
+				a.remoteIconPill()
 			}
 			ui.Text(name).Style(style.FontSize(12), style.TextColor(func() style.Color {
 				if on() {

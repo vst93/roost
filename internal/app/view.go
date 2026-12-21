@@ -1681,10 +1681,13 @@ type sidebarItem struct {
 	row         view.Row
 	workspace   workspaceKey
 	fold        *workspaceKey
-	// sourceTint is the faint source colour a remote herdr row carries while
-	// the list draws several hosts. Local panes carry none: local is the
-	// ordinary case, and marking every row was noise.
-	sourceTint style.Color
+	// showRemote marks a remote herdr row when the list draws several hosts,
+	// so the row can carry the system's small remote mark. Local rows carry
+	// none: local is the ordinary case. remoteName is set only when more than
+	// one remote host is live, so the host's name appears exactly when it is
+	// needed to tell two remote machines apart.
+	showRemote bool
+	remoteName string
 }
 
 func (a *App) sidebarItems() []sidebarItem {
@@ -1985,26 +1988,14 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 	sel := a.hasSel.Peek() && a.selected.Peek() == s.Key()
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
 		attrs := []style.Attr{style.Padding(Space4, Space16), style.Gap(Space4), style.Height(a.sidebarRowHeight()), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())}
-		if meta.sourceTint.IsSet() {
-			attrs = append(attrs, style.Background(meta.sourceTint.Alpha(.12)))
-		}
 		if meta.searchChosen {
 			attrs = append(attrs, style.Background(a.pal.Selected))
 		}
 		e := ui.Column().Style(attrs...).Focusable().Role(ui.RoleButton).AccessSelected(sel || meta.searchChosen).Label(sidebarRowLabel(row, a.sourceName(s.Source)))
-		if meta.sourceTint.IsSet() {
-			// A short colour rail in the row's left gutter makes the remote
-			// host obvious at a glance; the faint wash alone was too easy to
-			// miss. Local rows have neither.
-			tint := meta.sourceTint
-			e.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				p.Fill(ui.Rect{X: r.X + 4, Y: r.Y + 8, W: 3, H: r.H - 16}, tint.Alpha(.9), 1.5)
-			})
-		}
 		a.trackSidebarRow(s.Key(), e)
 		e.Group().Children(func() {
 			if a.inventory.Peek() == inventoryHerdr {
-				a.herdrRow(s, row, sel)
+				a.herdrRow(s, row, sel, meta.showRemote, meta.remoteName)
 				return
 			}
 			connDown, connLabel := false, ""

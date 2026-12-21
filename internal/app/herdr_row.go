@@ -28,7 +28,7 @@ import (
 // grouped by workspace the heading already names it. The directory is left out
 // when the title already is that directory's name. Everything that does not fit
 // keeps its full text in a tooltip, and the status mark stays at the right edge.
-func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
+func (a *App) herdrRow(s core.Session, row view.Row, sel, showRemote bool, remoteName string) {
 	titleText := row.Title
 	dir := herdrDirName(s.Cwd)
 	if strings.TrimSpace(titleText) == "" {
@@ -67,6 +67,10 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
 					ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(S("tab.terminal")).Tooltip(S("tab.terminal")).Children(func() {
 						ui.Icon(icon("terminal")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text3), style.NoShrink(true))
 					})
+					shown = true
+				}
+				if showRemote {
+					a.herdrRemoteMark(s.Source, remoteName)
 					shown = true
 				}
 				if row.ScreenSize > 1 {
@@ -160,69 +164,28 @@ func (a *App) herdrMarks(s core.Session, row view.Row) {
 	}
 }
 
-func (a *App) sourceMarker(source core.SourceID) {
-	label := a.sourceName(source)
-	code := a.sourceCode(source)
-	color := a.sourceMarkColor(source)
-	ui.Row().Style(
-		style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center),
-		style.NoShrink(true), style.Radius(5), style.Background(color.Alpha(.18)),
-	).Label(label).Tooltip(label).AccessHidden(true).Children(func() {
-		ui.Text(code).Style(
-			style.FontSize(9), style.FixedLineHeight(12), style.FontWeight(style.Bold),
-			style.TextColor(color), style.MaxLines(1), style.SingleLine(true),
-		).AccessHidden(true)
+// remoteIconPill is the app's remote symbol in its small tinted pill, the
+// same mark Hermes and History rows use for a remote source. It is decorative
+// here: the row's accessible name already carries the host.
+func (a *App) remoteIconPill() ui.Element {
+	return ui.Row().Style(
+		style.Width(Space16), style.Height(Space16), style.Align(style.Center), style.Justify(style.Center),
+		style.NoShrink(true), style.Radius(RadiusPill), style.Background(a.pal.Accent.Alpha(.10)),
+	).AccessHidden(true).Children(func() {
+		ui.Icon(icon("remote")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.AccentText))
 	})
 }
 
-// sourceCode is the monogram a source marker carries: its first letter, or two
-// initials when another connected source starts with the same letter, so two
-// hosts with a shared first letter still tell themselves apart at a glance.
-func (a *App) sourceCode(source core.SourceID) string {
-	label := strings.TrimSpace(a.sourceName(source))
-	if label == "" {
-		return "?"
-	}
-	runes := []rune(label)
-	first := string(runes[0])
-	for _, conn := range a.inventoryConnections() {
-		if conn.Source.ID == source {
-			continue
+// herdrRemoteMark keeps remote panes readable inside a merged list without
+// decorating every row: one quiet system remote symbol, and the host's name
+// only when several remote hosts are live at once.
+func (a *App) herdrRemoteMark(source core.SourceID, name string) {
+	full := a.sourceName(source)
+	tip := S("sidebar.remote") + " · " + full
+	ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Label(tip).Tooltip(tip).Children(func() {
+		a.remoteIconPill()
+		if name != "" {
+			ui.Text(name).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(full)
 		}
-		other := []rune(strings.TrimSpace(view.SourceLabel(conn.Source)))
-		if len(other) > 0 && strings.EqualFold(string(other[0]), first) {
-			words := strings.Fields(label)
-			if len(words) >= 2 {
-				head, next := []rune(words[0]), []rune(words[1])
-				if len(head) > 0 && len(next) > 0 {
-					return strings.ToUpper(string(head[:1]) + string(next[:1]))
-				}
-			}
-			if len(runes) >= 2 {
-				return strings.ToUpper(string(runes[:2]))
-			}
-		}
-	}
-	return strings.ToUpper(first)
-}
-
-var (
-	darkSourceMarks  = []style.Color{style.Hex("#5aa9ff"), style.Hex("#4fd1c5"), style.Hex("#8bc34a"), style.Hex("#f2b84b"), style.Hex("#c58af9"), style.Hex("#ff8a80")}
-	lightSourceMarks = []style.Color{style.Hex("#1b6fd1"), style.Hex("#0f7b7b"), style.Hex("#2e7d32"), style.Hex("#a86a00"), style.Hex("#7a4bbf"), style.Hex("#c0392b")}
-)
-
-// sourceMarkColor gives each source a stable mark colour for the active theme.
-// It is a name hash rather than a connection order: adding a host must not
-// repaint the other hosts' dots.
-func (a *App) sourceMarkColor(source core.SourceID) style.Color {
-	palette := darkSourceMarks
-	if a.pal.isLight() {
-		palette = lightSourceMarks
-	}
-	h := uint32(2166136261)
-	for i := 0; i < len(source); i++ {
-		h ^= uint32(source[i])
-		h *= 16777619
-	}
-	return palette[int(h)%len(palette)]
+	})
 }
