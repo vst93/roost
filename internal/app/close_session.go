@@ -103,44 +103,63 @@ func (a *App) requestCloseSession(s core.Session) {
 	a.refresh()
 }
 
+// confirmOverlayKey is what a confirmation shows. The layer is mounted again
+// only when this changes; unchanged revisions leave its arrival pose alone.
+type confirmOverlayKey struct {
+	open             bool
+	title, body, act string
+}
+
 // confirmOverlay draws the destructive confirmation outside the settings page:
 // closing a pane from the header asks here, while settings keeps its inline
 // card for removing a source.
 func (a *App) confirmOverlay() {
-	if !a.confirm.open || a.screen.Peek() == ScreenSettings {
-		return
-	}
-	c := ui.Current()
-	w, _ := windowSize(c)
-	ui.Overlay(func() {
-		back := a.overlayBack()
-		back.Children(func() {
-			a.overlaySurface(ui.Column().Style(style.Width(min(float32(420), w-32)), style.Padding(Space16), style.Gap(Space12), style.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(a.confirm.title).Children(func() {
-				ui.Text(a.confirm.title).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
-				ui.Text(a.confirm.body).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-				ui.Row().Style(style.Gap(Space8), style.Wrap(true), style.Justify(style.End)).Children(func() {
-					a.button(S("settings.cancel")).AutoFocus().OnClick(func() {
-						a.confirm = confirmState{}
-						a.refresh()
-					})
-					action := a.confirm.action
-					if action == "" {
-						action = S("settings.delete")
-					}
-					a.button(action).Style(style.TextColor(a.pal.Danger), style.FontWeight(style.Bold)).OnClick(func() {
-						fn := a.confirm.onYes
-						a.confirm = confirmState{}
-						if fn != nil {
-							fn()
+	ui.DynamicOn(func() confirmOverlayKey {
+		a.rev.Get()
+		return confirmOverlayKey{
+			open:  a.confirm.open && a.screen.Peek() != ScreenSettings,
+			title: a.confirm.title,
+			body:  a.confirm.body,
+			act:   a.confirm.action,
+		}
+	}, func(k confirmOverlayKey) {
+		if !k.open {
+			return
+		}
+		c := ui.Current()
+		w, _ := windowSize(c)
+		ui.Overlay(func() {
+			back := a.overlayBack()
+			back.Children(func() {
+				a.overlaySurface(ui.Column().Style(style.Width(min(float32(420), w-32)), style.Padding(Space16), style.Gap(Space12), style.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(a.confirm.title).Children(func() {
+					ui.Text(a.confirm.title).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
+					ui.Text(a.confirm.body).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+					ui.Row().Style(style.Gap(Space8), style.Wrap(true), style.Justify(style.End)).Children(func() {
+						a.button(S("settings.cancel")).OnClick(func() {
+							a.confirm = confirmState{}
+							a.refresh()
+						})
+						action := a.confirm.action
+						if action == "" {
+							action = S("settings.delete")
 						}
-						a.refresh()
+						// The action is the dialog's default button, so Enter
+						// confirms in one key; Escape still cancels.
+						a.button(action).AutoFocus().Style(style.TextColor(a.pal.Danger), style.FontWeight(style.Bold)).OnClick(func() {
+							fn := a.confirm.onYes
+							a.confirm = confirmState{}
+							if fn != nil {
+								fn()
+							}
+							a.refresh()
+						})
 					})
 				})
 			})
-		})
-		back.OverlayShortcut(0, ui.KeyEscape, func() {
-			a.confirm = confirmState{}
-			a.refresh()
+			back.OverlayShortcut(0, ui.KeyEscape, func() {
+				a.confirm = confirmState{}
+				a.refresh()
+			})
 		})
 	})
 }

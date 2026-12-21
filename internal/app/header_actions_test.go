@@ -131,6 +131,53 @@ func TestClosingAPaneAsksFirst(t *testing.T) {
 	}
 }
 
+// The close confirmation settles and stays put while the screen underneath
+// keeps updating, and Enter confirms it as its default action.
+func TestCloseConfirmationHoldsStillAndEnterConfirms(t *testing.T) {
+	a := focusTestApp(t)
+	t.Cleanup(a.client.Close)
+	closed := make(chan core.Session, 2)
+	attachClosableFixture(t, a, closed)
+	a.open(core.SessionKey{Source: "herdr", ID: "w1:p2"})
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("pane.close")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	settled, ok := tt.AccessNamed(S("pane.closeConfirmTitle"))
+	if !ok {
+		t.Fatalf("closing a pane did not open its confirmation: %v", tt.Texts())
+	}
+	// Polling and streaming keep moving the revision underneath the dialog;
+	// its layer must not replay its arrival pose each time.
+	for i := 0; i < 4; i++ {
+		a.rev.Set(a.rev.Peek() + 1)
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+		got, ok := tt.AccessNamed(S("pane.closeConfirmTitle"))
+		if !ok {
+			t.Fatalf("rev %d: the confirmation vanished: %v", i, tt.Texts())
+		}
+		if got.Bounds != settled.Bounds {
+			t.Fatalf("rev %d: the confirmation moved from %+v to %+v", i, settled.Bounds, got.Bounds)
+		}
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	select {
+	case s := <-closed:
+		if s.ID != "w1:p2" {
+			t.Fatalf("closed %s, want w1:p2", s.ID)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Enter did not confirm the dialog")
+	}
+}
+
 // The appearance page carries the switch and writes the setting.
 func TestAppearanceOffersCloseConfirmation(t *testing.T) {
 	a := newTest(t)
