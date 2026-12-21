@@ -1972,6 +1972,8 @@ func sidebarRowLabel(row view.Row, source string) string {
 		label += " · " + S("status.blocked")
 	case row.Status == core.StatusDone && row.Unread > 0:
 		label += " · " + S("status.doneUnread")
+	case row.Status == core.StatusDone:
+		label += " · " + S("status.done")
 	}
 	return label + " · " + string(row.Session.Source) + " / " + row.Session.ID
 }

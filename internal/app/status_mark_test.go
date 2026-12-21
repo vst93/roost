@@ -57,17 +57,17 @@ func TestTheBlockedMatrixBreathes(t *testing.T) {
 	}
 }
 
-// Finished and unread stays lit: nothing is running, so the grid does not
-// move, and every diode is the same so it reads as one steady light.
+// Finished stays lit: nothing is running, so the grid does not move, and
+// unread is the brighter form of the same light.
 func TestTheFinishedMatrixStaysLit(t *testing.T) {
-	if ledLevel(1, 1, 0, markFinished, false) != ledLevel(1, 1, .4, markFinished, false) {
+	if ledLevel(1, 1, 0, markDoneUnread, false) != ledLevel(1, 1, .4, markDoneUnread, false) {
 		t.Error("the finished matrix moves")
 	}
-	if ledLevel(0, 0, .2, markFinished, false) != ledLevel(2, 2, .2, markFinished, false) {
+	if ledLevel(0, 0, .2, markDoneUnread, false) != ledLevel(2, 2, .2, markDoneUnread, false) {
 		t.Error("finished diodes are uneven")
 	}
-	if ledLevel(1, 1, 0, markFinished, false) == 0 {
-		t.Error("the finished matrix is unlit")
+	if ledLevel(1, 1, 0, markDoneUnread, false) <= ledLevel(1, 1, 0, markDone, false) {
+		t.Error("an unread finished row is not brighter than a read one")
 	}
 }
 
@@ -81,8 +81,8 @@ func TestStillMatrixRests(t *testing.T) {
 	}
 }
 
-// A finished row with something unread carries the steady light; a read one
-// says nothing, and neither does a quiet row that never finished a turn.
+// A finished row always carries the steady light, brighter when unread; a
+// quiet row that never finished a turn says nothing.
 func TestWhichRowsCarryAMark(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -93,8 +93,8 @@ func TestWhichRowsCarryAMark(t *testing.T) {
 	}{
 		{"working", core.StatusWorking, 0, markWorking, true},
 		{"blocked", core.StatusBlocked, 1, markBlocked, true},
-		{"finished unread", core.StatusDone, 2, markFinished, true},
-		{"finished read", core.StatusDone, 0, 0, false},
+		{"finished unread", core.StatusDone, 2, markDoneUnread, true},
+		{"finished read", core.StatusDone, 0, markDone, true},
 		{"idle", core.StatusIdle, 0, 0, false},
 		{"idle with unread", core.StatusIdle, 1, 0, false},
 		{"unknown", core.StatusUnknown, 0, 0, false},

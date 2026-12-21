@@ -27,12 +27,14 @@ import (
 //   - waiting on a person: the whole grid breathes in the blocked colour, all
 //     together and slowly. Nothing is running, so the motion is a call rather
 //     than a flow.
-//   - finished, not read yet: the whole grid is lit steadily in a cool done
-//     colour. Nothing is running, so nothing moves; the light stays on until
-//     the person opens the row and reads the reply.
-//   - stopped and read (idle, done, unknown): nothing at all. A mark that means
-//     "no news" is a mark a person learns to read past, and a row with nothing
-//     to say says nothing — not even a reserved box.
+//   - finished and not read yet: the whole grid is lit steadily in a cool done
+//     colour, at full brightness. Nothing is running, so nothing moves; the
+//     light stays on until the person opens the row and reads the reply.
+//   - finished and read: the same steady grid, dimmed. The turn is over and
+//     nothing needs the person, so the mark is a quiet fact rather than a call.
+//   - stopped with nothing to say (idle, unknown): nothing at all. A mark that
+//     means "no news" is a mark a person learns to read past, and a row with
+//     nothing to say says nothing — not even a reserved box.
 //
 // Each diode is a glowing core inside a soft halo, so the grid reads as light
 // on the row's surface rather than as nine flat dots. The mark is painted, not
@@ -57,7 +59,8 @@ type statusMarkKind int
 const (
 	markWorking statusMarkKind = iota
 	markBlocked
-	markFinished
+	markDoneUnread
+	markDone
 )
 
 // statusMark draws a row's state, or nothing when there is nothing to say.
@@ -77,7 +80,7 @@ func (a *App) statusMark(status core.Status, pending, unread int) {
 	switch kind {
 	case markBlocked:
 		ink = a.pal.BlockedLED
-	case markFinished:
+	case markDoneUnread, markDone:
 		ink = a.pal.DoneLED
 	}
 	box := ui.Box().Style(s.Width(statusMarkSize), s.Height(statusMarkSize), s.NoShrink(true))
@@ -89,17 +92,18 @@ func (a *App) statusMark(status core.Status, pending, unread int) {
 	switch kind {
 	case markBlocked:
 		box.Label(S("status.blocked"))
-	case markFinished:
+	case markDoneUnread:
 		box.Label(S("status.doneUnread"))
+	case markDone:
+		box.Label(S("status.done"))
 	default:
 		box.Label(S("status.working"))
 	}
 }
 
-// statusMarkKindFor decides which matrix a row carries, if any. A quiet row
-// says something only when a finished turn arrived while nobody was reading
-// it: that is the state the person still has to act on by looking. Everything
-// else stopped and read says nothing.
+// statusMarkKindFor decides which matrix a row carries, if any. A finished
+// turn always says so; one nobody has read yet is the brightest form of it.
+// Idle and unknown rows have nothing to say.
 func statusMarkKindFor(status core.Status, unread int) (statusMarkKind, bool) {
 	switch core.BucketOf(status) {
 	case core.BucketNeedsYou:
@@ -107,16 +111,19 @@ func statusMarkKindFor(status core.Status, unread int) (statusMarkKind, bool) {
 	case core.BucketWorking:
 		return markWorking, true
 	}
-	if status == core.StatusDone && unread > 0 {
-		return markFinished, true
+	if status == core.StatusDone {
+		if unread > 0 {
+			return markDoneUnread, true
+		}
+		return markDone, true
 	}
 	return markWorking, false
 }
 
 // paintLEDMatrix paints the grid: a wave for working, a breath for blocked,
-// a steady light for finished and unread.
+// a steady light for finished.
 func (a *App) paintLEDMatrix(p *ui.Painter, r ui.Rect, ink s.Color, kind statusMarkKind) {
-	still := p.ReduceMotion() || kind == markFinished
+	still := p.ReduceMotion() || kind == markDoneUnread || kind == markDone
 	phase := 0.0
 	if !still {
 		period := 1500 * time.Millisecond
@@ -164,10 +171,14 @@ func (a *App) paintLEDMatrix(p *ui.Painter, r ui.Rect, ink s.Color, kind statusM
 
 // ledLevel is how lit one diode is, from zero to one.
 func ledLevel(col, row int, phase float64, kind statusMarkKind, still bool) float32 {
-	if kind == markFinished {
+	switch kind {
+	case markDoneUnread:
 		// Finished and unread: the grid is fully lit and still. Nothing is
 		// running, so no motion; the light stays on until the row is read.
 		return .85
+	case markDone:
+		// Finished and read: the same still light, dimmed to a quiet fact.
+		return .42
 	}
 	if still {
 		if kind == markBlocked {
