@@ -64,14 +64,19 @@ func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 	default:
 		out = inventoryRows(rows)
 	}
-	// With panes from several hosts in one list, every row carries a small
-	// source mark (a colour dot and the host's name) instead of adding a
-	// separate host directory above the list. Same-kind groups merge across
-	// hosts, and the mark tells the rows apart.
-	if multi {
+	// With panes from several hosts in one list, remote rows carry a faint
+	// wash of their host's colour. Local rows carry none: local is the
+	// ordinary case, and a badge on every row read as clutter. Same-kind
+	// groups still merge across hosts.
+	if multi && a.settings != nil {
+		settings := a.settings.Get()
 		for i := range out {
-			if out[i].row.Session.ID != "" {
-				out[i].showSource = true
+			if out[i].row.Session.ID == "" {
+				continue
+			}
+			source := out[i].row.Session.Source
+			if sourceSection(settings, a.sourceOf(source)) == settingsRemote {
+				out[i].sourceTint = a.sourceMarkColor(source)
 			}
 		}
 	}

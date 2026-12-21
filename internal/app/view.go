@@ -1681,9 +1681,10 @@ type sidebarItem struct {
 	row         view.Row
 	workspace   workspaceKey
 	fold        *workspaceKey
-	// showSource marks a herdr row in a list that draws panes from several
-	// hosts, so the row can name its host beside its metadata.
-	showSource bool
+	// sourceTint is the faint source colour a remote herdr row carries while
+	// the list draws several hosts. Local panes carry none: local is the
+	// ordinary case, and marking every row was noise.
+	sourceTint style.Color
 }
 
 func (a *App) sidebarItems() []sidebarItem {
@@ -1984,6 +1985,9 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 	sel := a.hasSel.Peek() && a.selected.Peek() == s.Key()
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
 		attrs := []style.Attr{style.Padding(Space4, Space16), style.Gap(Space4), style.Height(a.sidebarRowHeight()), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())}
+		if meta.sourceTint.IsSet() {
+			attrs = append(attrs, style.Background(meta.sourceTint.Alpha(.10)))
+		}
 		if meta.searchChosen {
 			attrs = append(attrs, style.Background(a.pal.Selected))
 		}
@@ -1991,7 +1995,7 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 		a.trackSidebarRow(s.Key(), e)
 		e.Group().Children(func() {
 			if a.inventory.Peek() == inventoryHerdr {
-				a.herdrRow(s, row, sel, meta.showSource)
+				a.herdrRow(s, row, sel)
 				return
 			}
 			connDown, connLabel := false, ""

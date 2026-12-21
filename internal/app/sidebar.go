@@ -599,8 +599,10 @@ func (a *App) sourceScope() {
 // stay open while several are toggled, so a multi-source choice is one visit.
 func (a *App) sourceFilterSection(conns []*client.Conn) {
 	n := &a.sidebarNav
+	settings := a.settings.Get()
 	label, allText := sourceScopeTexts(a.inventory.Peek())
 	row := func(key, name string, source core.SourceID, on func() bool, click func()) {
+		remote := source != "" && sourceSection(settings, a.sourceOf(source)) == settingsRemote
 		item := ui.ButtonBase().Key(key).Label(name).Role(ui.RoleCheckBox).Checked(on)
 		item.Style(
 			style.Width(style.Fill), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(Space8),
@@ -620,7 +622,7 @@ func (a *App) sourceFilterSection(conns []*client.Conn) {
 				}
 				return ""
 			}).Style(style.Width(12), style.TextColor(a.pal.AccentText), style.NoShrink(true)).AccessHidden(true)
-			if source != "" {
+			if remote {
 				a.sourceMarker(source)
 			}
 			ui.Text(name).Style(style.FontSize(12), style.TextColor(func() style.Color {
@@ -636,7 +638,6 @@ func (a *App) sourceFilterSection(conns []*client.Conn) {
 		row("source-filter-all", allText, "", func() bool { return len(getSignal(n.sources)) == 0 }, func() {
 			a.setSidebarSources(nil)
 		})
-		settings := a.settings.Get()
 		hasLocal, hasRemote := false, false
 		for _, conn := range conns {
 			if sourceSection(settings, conn.Source) == settingsRemote {

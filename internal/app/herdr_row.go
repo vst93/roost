@@ -28,7 +28,7 @@ import (
 // grouped by workspace the heading already names it. The directory is left out
 // when the title already is that directory's name. Everything that does not fit
 // keeps its full text in a tooltip, and the status mark stays at the right edge.
-func (a *App) herdrRow(s core.Session, row view.Row, sel, showSource bool) {
+func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
 	titleText := row.Title
 	dir := herdrDirName(s.Cwd)
 	if strings.TrimSpace(titleText) == "" {
@@ -56,9 +56,6 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel, showSource bool) {
 				}
 				if s.TerminalTitle != "" && s.TerminalTitle != titleText {
 					title.Tooltip(s.TerminalTitle)
-				}
-				if showSource {
-					a.herdrSourceTag(s.Source)
 				}
 			})
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MaxLines(1), style.MinWidth(0)).Children(func() {
@@ -161,16 +158,6 @@ func (a *App) herdrMarks(s core.Session, row view.Row) {
 		ui.Text(fmt.Sprint(row.Unread)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.FontWeight(style.Bold), style.TextColor(a.pal.Bg), style.Background(a.pal.Text), style.Padding(0, Space4), style.Radius(RadiusPill)).
 			Tooltip(S("sidebar.unread"))
 	}
-}
-
-// herdrSourceTag marks which host a pane lives on in a multi-host list. It is
-// a tiny monogram at the start of the title line, not a long name pill at the
-// right (where the status mark lives): a fixed 16-point tinted tile carrying
-// one or two letters in the host's colour, with the full name in its tooltip
-// and the row's accessible name. Titles stay aligned, nothing truncates it,
-// and it reads like a small source avatar rather than a moving status chip.
-func (a *App) herdrSourceTag(source core.SourceID) {
-	a.sourceMarker(source)
 }
 
 func (a *App) sourceMarker(source core.SourceID) {

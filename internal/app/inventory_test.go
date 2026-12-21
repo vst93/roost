@@ -223,8 +223,9 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 		if item.row.Session.ID != "" {
 			rows++
 			seen[item.row.Session.Source] = true
-			if !item.showSource {
-				t.Fatalf("flat multi-host row %v has no source mark", item.row.Session.Key())
+			remote := item.row.Session.Source == other.ID
+			if item.sourceTint.IsSet() != remote {
+				t.Fatalf("flat row %v remote tint=%t, want %t", item.row.Session.Key(), item.sourceTint.IsSet(), remote)
 			}
 		}
 	}
@@ -276,8 +277,9 @@ func TestHerdrMultiSourceMergesKindGroupsWithSourceMarks(t *testing.T) {
 			headings[item.group.Title]++
 			current = item.workspace.id
 		case item.row.Session.ID != "":
-			if !item.showSource {
-				t.Errorf("row %v has no source mark", item.row.Session.Key())
+			remote := item.row.Session.Source == other.ID
+			if item.sourceTint.IsSet() != remote {
+				t.Errorf("row %v remote tint=%t, want %t", item.row.Session.Key(), item.sourceTint.IsSet(), remote)
 			}
 			if item.workspace.source != "" {
 				t.Errorf("kind group %v is split by host %q", item.workspace, item.workspace.source)
@@ -292,18 +294,6 @@ func TestHerdrMultiSourceMergesKindGroupsWithSourceMarks(t *testing.T) {
 	}
 	if len(headings) != 2 || headings[S("sidebar.agents")] != 1 || headings[S("sidebar.shells")] != 1 {
 		t.Fatalf("kind headings = %v, want one merged Agents and one Shells", headings)
-	}
-	// The host markers are compact monograms drawn in the rows themselves.
-	a.refresh()
-	tt := ui.NewTester(a.View, 1240, 820)
-	tt.Frame()
-	if a.sourceCode("herdr") != "L" || a.sourceCode(other.ID) != "O" {
-		t.Errorf("source monograms = %q/%q, want L/O", a.sourceCode("herdr"), a.sourceCode(other.ID))
-	}
-	for _, code := range []string{"L", "O"} {
-		if b, ok := tt.Find(code); !ok || b.W <= 0 || b.H <= 0 {
-			t.Errorf("source marker %q is missing: %+v (found=%t)", code, b, ok)
-		}
 	}
 
 	for _, host := range []core.SourceID{"herdr", other.ID} {
@@ -326,8 +316,9 @@ func TestHerdrMultiSourceMergesKindGroupsWithSourceMarks(t *testing.T) {
 		}
 		if item.row.Session.ID != "" {
 			workspaceRows++
-			if !item.showSource {
-				t.Errorf("workspace row %v has no source mark", item.row.Session.Key())
+			remote := item.row.Session.Source == other.ID
+			if item.sourceTint.IsSet() != remote {
+				t.Errorf("workspace row %v remote tint=%t, want %t", item.row.Session.Key(), item.sourceTint.IsSet(), remote)
 			}
 		}
 	}
