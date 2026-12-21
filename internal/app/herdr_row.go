@@ -163,22 +163,60 @@ func (a *App) herdrMarks(s core.Session, row view.Row) {
 	}
 }
 
-// herdrSourceTag names the host a pane lives on in a multi-host list. It sits
-// at the right of the row's title line, where the metadata line cannot crowd
-// or clip it: a quiet tinted pill in the host's own colour, with a dot and the
-// host's name so colour is never the only cue. The label's row already names
-// the source for assistive technology; the dot is decorative.
+// herdrSourceTag marks which host a pane lives on in a multi-host list. It is
+// a tiny monogram at the start of the title line, not a long name pill at the
+// right (where the status mark lives): a fixed 16-point tinted tile carrying
+// one or two letters in the host's colour, with the full name in its tooltip
+// and the row's accessible name. Titles stay aligned, nothing truncates it,
+// and it reads like a small source avatar rather than a moving status chip.
 func (a *App) herdrSourceTag(source core.SourceID) {
+	a.sourceMarker(source)
+}
+
+func (a *App) sourceMarker(source core.SourceID) {
 	label := a.sourceName(source)
+	code := a.sourceCode(source)
 	color := a.sourceMarkColor(source)
 	ui.Row().Style(
-		style.Gap(Space4), style.Align(style.Center), style.Padding(0, Space4),
-		style.Height(18), style.Radius(RadiusPill), style.NoShrink(true),
-		style.Background(color.Alpha(.15)),
-	).Label(label).Tooltip(label).Children(func() {
-		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(color), style.NoShrink(true))
-		ui.Text(label).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.TextColor(color), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(88))
+		style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center),
+		style.NoShrink(true), style.Radius(5), style.Background(color.Alpha(.18)),
+	).Label(label).Tooltip(label).AccessHidden(true).Children(func() {
+		ui.Text(code).Style(
+			style.FontSize(9), style.FixedLineHeight(12), style.FontWeight(style.Bold),
+			style.TextColor(color), style.MaxLines(1), style.SingleLine(true),
+		).AccessHidden(true)
 	})
+}
+
+// sourceCode is the monogram a source marker carries: its first letter, or two
+// initials when another connected source starts with the same letter, so two
+// hosts with a shared first letter still tell themselves apart at a glance.
+func (a *App) sourceCode(source core.SourceID) string {
+	label := strings.TrimSpace(a.sourceName(source))
+	if label == "" {
+		return "?"
+	}
+	runes := []rune(label)
+	first := string(runes[0])
+	for _, conn := range a.inventoryConnections() {
+		if conn.Source.ID == source {
+			continue
+		}
+		other := []rune(strings.TrimSpace(view.SourceLabel(conn.Source)))
+		if len(other) > 0 && strings.EqualFold(string(other[0]), first) {
+			words := strings.Fields(label)
+			if len(words) >= 2 {
+				head, next := []rune(words[0]), []rune(words[1])
+				if len(head) > 0 && len(next) > 0 {
+					return strings.ToUpper(string(head[:1]) + string(next[:1]))
+				}
+			}
+			if len(runes) >= 2 {
+				return strings.ToUpper(string(runes[:2]))
+			}
+		}
+	}
+	return strings.ToUpper(first)
 }
 
 var (

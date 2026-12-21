@@ -600,7 +600,7 @@ func (a *App) sourceScope() {
 func (a *App) sourceFilterSection(conns []*client.Conn) {
 	n := &a.sidebarNav
 	label, allText := sourceScopeTexts(a.inventory.Peek())
-	row := func(key, name string, on func() bool, click func()) {
+	row := func(key, name string, source core.SourceID, on func() bool, click func()) {
 		item := ui.ButtonBase().Key(key).Label(name).Role(ui.RoleCheckBox).Checked(on)
 		item.Style(
 			style.Width(style.Fill), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(Space8),
@@ -620,6 +620,9 @@ func (a *App) sourceFilterSection(conns []*client.Conn) {
 				}
 				return ""
 			}).Style(style.Width(12), style.TextColor(a.pal.AccentText), style.NoShrink(true)).AccessHidden(true)
+			if source != "" {
+				a.sourceMarker(source)
+			}
 			ui.Text(name).Style(style.FontSize(12), style.TextColor(func() style.Color {
 				if on() {
 					return a.pal.AccentText
@@ -630,7 +633,7 @@ func (a *App) sourceFilterSection(conns []*client.Conn) {
 	}
 	ui.Column().Style(style.Gap(Space4)).Role(ui.RoleGroup).Label(label).Children(func() {
 		a.label(label, a.pal.Text3)
-		row("source-filter-all", allText, func() bool { return len(getSignal(n.sources)) == 0 }, func() {
+		row("source-filter-all", allText, "", func() bool { return len(getSignal(n.sources)) == 0 }, func() {
 			a.setSidebarSources(nil)
 		})
 		settings := a.settings.Get()
@@ -653,7 +656,7 @@ func (a *App) sourceFilterSection(conns []*client.Conn) {
 					heading = true
 				}
 				id := conn.Source.ID
-				row("source-filter-"+string(id), view.SourceLabel(conn.Source), func() bool {
+				row("source-filter-"+string(id), view.SourceLabel(conn.Source), id, func() bool {
 					return slices.Contains(getSignal(n.sources), id)
 				}, func() {
 					a.toggleSidebarSource(id)
