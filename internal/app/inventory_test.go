@@ -215,23 +215,21 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 		t.Fatalf("multi-select kept %v, want local and remote", got)
 	}
 	seen := map[core.SourceID]bool{}
-	sourceHeaders := 0
+	rows := 0
 	for _, item := range a.sidebarItems() {
-		if item.header && item.workspace.mode == groupSource {
-			sourceHeaders++
+		if item.header {
+			t.Fatalf("flat multi-host list added a heading: %+v", item.group.Title)
 		}
 		if item.row.Session.ID != "" {
+			rows++
 			seen[item.row.Session.Source] = true
-			if item.workspace.source != item.row.Session.Source {
-				t.Fatalf("flat row %v can be dragged outside its host", item.row.Session.Key())
+			if !item.showSource {
+				t.Fatalf("flat multi-host row %v has no source mark", item.row.Session.Key())
 			}
 		}
 	}
-	if !seen["herdr"] || !seen[other.ID] {
-		t.Fatalf("multi-select did not show panes from both connections: %v", seen)
-	}
-	if sourceHeaders != 2 {
-		t.Fatalf("multi-host flat list has %d host headings, want 2", sourceHeaders)
+	if !seen["herdr"] || !seen[other.ID] || rows != 4 {
+		t.Fatalf("multi-select did not show panes from both connections: rows=%d seen=%v", rows, seen)
 	}
 	if a.selected.Get() != target {
 		t.Fatal("changing source scope changed the selected pane")
@@ -256,7 +254,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	a.sidebarNav.grouping = groupNone
 }
 
-func TestHerdrMultiSourceGroupsByHostAroundKindGroups(t *testing.T) {
+func TestHerdrMultiSourceMergesKindGroupsWithSourceMarks(t *testing.T) {
 	a := focusTestApp(t)
 	t.Cleanup(a.client.Close)
 	w := attachWorkspaceFixture(t, a)
@@ -268,38 +266,60 @@ func TestHerdrMultiSourceGroupsByHostAroundKindGroups(t *testing.T) {
 	a.setInventory(inventoryHerdr)
 	a.sidebarNav.grouping = groupPaneType
 	items := a.sidebarItems()
-	var current core.SourceID
-	hosts := map[core.SourceID]bool{}
-	kindsByHost := map[core.SourceID]map[string]bool{}
+	headings := map[string]int{}
+	agentsByHost := map[core.SourceID]int{}
+	shellsByHost := map[core.SourceID]int{}
+	current := ""
 	for _, item := range items {
 		switch {
-		case item.header && item.workspace.mode == groupSource:
-			current = item.workspace.source
-			hosts[current] = true
-			if kindsByHost[current] == nil {
-				kindsByHost[current] = map[string]bool{}
-			}
 		case item.header:
-			if current == "" {
-				t.Fatalf("kind heading %+v appears before its host heading", item.group.Title)
-			}
-			kindsByHost[current][item.group.Title] = true
+			headings[item.group.Title]++
+			current = item.workspace.id
 		case item.row.Session.ID != "":
-			if item.row.Session.Source != current {
-				t.Fatalf("row %v sits under host %q", item.row.Session.Key(), current)
+			if !item.showSource {
+				t.Errorf("row %v has no source mark", item.row.Session.Key())
 			}
-			if item.workspace.source != item.row.Session.Source {
-				t.Fatalf("kind-group drag for %v is not scoped to its host", item.row.Session.Key())
+			if item.workspace.source != "" {
+				t.Errorf("kind group %v is split by host %q", item.workspace, item.workspace.source)
+			}
+			switch current {
+			case "sidebar.agents":
+				agentsByHost[item.row.Session.Source]++
+			case "sidebar.shells":
+				shellsByHost[item.row.Session.Source]++
 			}
 		}
 	}
+	if len(headings) != 2 || headings[S("sidebar.agents")] != 1 || headings[S("sidebar.shells")] != 1 {
+		t.Fatalf("kind headings = %v, want one merged Agents and one Shells", headings)
+	}
 	for _, host := range []core.SourceID{"herdr", other.ID} {
-		if !hosts[host] {
-			t.Errorf("no host heading for %q", host)
+		if agentsByHost[host] != 1 || shellsByHost[host] != 1 {
+			t.Errorf("host %q rows: agents=%d shells=%d, want one each", host, agentsByHost[host], shellsByHost[host])
 		}
-		if !kindsByHost[host][S("sidebar.agents")] || !kindsByHost[host][S("sidebar.shells")] {
-			t.Errorf("host %q lost a pane-kind group: %v", host, kindsByHost[host])
+	}
+	// The same workspace name on two hosts is one section with host marks.
+	a.sidebarNav.grouping = groupWorkspace
+	items = a.sidebarItems()
+	workspaceHeadings := 0
+	workspaceRows := 0
+	for _, item := range items {
+		if item.header {
+			workspaceHeadings++
+			if item.group.Title != "Roost" {
+				t.Errorf("workspace heading = %q, want Roost", item.group.Title)
+			}
+			continue
 		}
+		if item.row.Session.ID != "" {
+			workspaceRows++
+			if !item.showSource {
+				t.Errorf("workspace row %v has no source mark", item.row.Session.Key())
+			}
+		}
+	}
+	if workspaceHeadings != 1 || workspaceRows != 4 {
+		t.Fatalf("merged workspace: headings=%d rows=%d, want 1 and 4", workspaceHeadings, workspaceRows)
 	}
 }
 

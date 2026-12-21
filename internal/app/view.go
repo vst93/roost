@@ -1681,6 +1681,9 @@ type sidebarItem struct {
 	row         view.Row
 	workspace   workspaceKey
 	fold        *workspaceKey
+	// showSource marks a herdr row in a list that draws panes from several
+	// hosts, so the row can name its host beside its metadata.
+	showSource bool
 }
 
 func (a *App) sidebarItems() []sidebarItem {
@@ -1988,7 +1991,7 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 		a.trackSidebarRow(s.Key(), e)
 		e.Group().Children(func() {
 			if a.inventory.Peek() == inventoryHerdr {
-				a.herdrRow(s, row, sel)
+				a.herdrRow(s, row, sel, meta.showSource)
 				return
 			}
 			connDown, connLabel := false, ""

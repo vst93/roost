@@ -28,7 +28,7 @@ import (
 // grouped by workspace the heading already names it. The directory is left out
 // when the title already is that directory's name. Everything that does not fit
 // keeps its full text in a tooltip, and the status mark stays at the right edge.
-func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
+func (a *App) herdrRow(s core.Session, row view.Row, sel, showSource bool) {
 	titleText := row.Title
 	dir := herdrDirName(s.Cwd)
 	if strings.TrimSpace(titleText) == "" {
@@ -65,6 +65,10 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
 					ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(S("tab.terminal")).Tooltip(S("tab.terminal")).Children(func() {
 						ui.Icon(icon("terminal")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text3), style.NoShrink(true))
 					})
+					shown = true
+				}
+				if showSource {
+					a.herdrSourceTag(s.Source)
 					shown = true
 				}
 				if row.ScreenSize > 1 {
@@ -156,4 +160,37 @@ func (a *App) herdrMarks(s core.Session, row view.Row) {
 		ui.Text(fmt.Sprint(row.Unread)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.FontWeight(style.Bold), style.TextColor(a.pal.Bg), style.Background(a.pal.Text), style.Padding(0, Space4), style.Radius(RadiusPill)).
 			Tooltip(S("sidebar.unread"))
 	}
+}
+
+// herdrSourceTag names the host a pane lives on in a multi-host list: a small
+// coloured dot keeps hosts apart by glance and the name says which one it is.
+// The dot is decorative; the row's accessible label already names the source.
+func (a *App) herdrSourceTag(source core.SourceID) {
+	label := a.sourceName(source)
+	color := a.sourceMarkColor(source)
+	ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Label(label).Tooltip(label).Children(func() {
+		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(color), style.NoShrink(true))
+		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.MaxWidth(96))
+	})
+}
+
+var (
+	darkSourceMarks  = []style.Color{style.Hex("#5aa9ff"), style.Hex("#4fd1c5"), style.Hex("#8bc34a"), style.Hex("#f2b84b"), style.Hex("#c58af9"), style.Hex("#ff8a80")}
+	lightSourceMarks = []style.Color{style.Hex("#1b6fd1"), style.Hex("#0f7b7b"), style.Hex("#2e7d32"), style.Hex("#a86a00"), style.Hex("#7a4bbf"), style.Hex("#c0392b")}
+)
+
+// sourceMarkColor gives each source a stable mark colour for the active theme.
+// It is a name hash rather than a connection order: adding a host must not
+// repaint the other hosts' dots.
+func (a *App) sourceMarkColor(source core.SourceID) style.Color {
+	palette := darkSourceMarks
+	if a.pal.isLight() {
+		palette = lightSourceMarks
+	}
+	h := uint32(2166136261)
+	for i := 0; i < len(source); i++ {
+		h ^= uint32(source[i])
+		h *= 16777619
+	}
+	return palette[int(h)%len(palette)]
 }

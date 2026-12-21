@@ -54,74 +54,26 @@ func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 	})
 	rows = a.applyHerdrOrder(rows)
 	markHerdrScreens(rows)
-	// Several hosts in one view get a source heading above the chosen shape:
-	// panes from different machines are never interleaved, and a drag stays
-	// inside its host. With one host the list keeps its single-level shape.
-	if rowsHaveMultipleSources(rows) {
-		return a.herdrSourceItems(rows)
-	}
-	return a.herdrShapeItems(rows)
-}
-
-// herdrShapeItems lays the chosen grouping over one host's panes.
-func (a *App) herdrShapeItems(rows []view.Row) []sidebarItem {
+	multi := rowsHaveMultipleSources(rows)
+	var out []sidebarItem
 	switch a.sidebarNav.grouping {
 	case groupWorkspace:
-		return a.herdrWorkspaceItems(rows)
+		out = a.herdrWorkspaceItems(rows)
 	case groupPaneType:
-		return a.herdrKindItems(rows)
+		out = a.herdrKindItems(rows)
+	default:
+		out = inventoryRows(rows)
 	}
-	return inventoryRows(rows)
-}
-
-// herdrSourceItems puts a host heading above each source's run of the list:
-// with local and remote panes live at once, two same-kind groups are two
-// groups because they belong to two machines, and the heading says so.
-func (a *App) herdrSourceItems(rows []view.Row) []sidebarItem {
-	var order []core.SourceID
-	seen := map[core.SourceID]bool{}
-	for _, conn := range a.inventoryConnections() {
-		for _, row := range rows {
-			if row.Session.Source == conn.Source.ID && !seen[row.Session.Source] {
-				order = append(order, row.Session.Source)
-				seen[row.Session.Source] = true
-				break
+	// With panes from several hosts in one list, every row carries a small
+	// source mark (a colour dot and the host's name) instead of adding a
+	// separate host directory above the list. Same-kind groups merge across
+	// hosts, and the mark tells the rows apart.
+	if multi {
+		for i := range out {
+			if out[i].row.Session.ID != "" {
+				out[i].showSource = true
 			}
 		}
-	}
-	for _, row := range rows {
-		if !seen[row.Session.Source] {
-			order = append(order, row.Session.Source)
-			seen[row.Session.Source] = true
-		}
-	}
-	var out []sidebarItem
-	for _, source := range order {
-		var sub []view.Row
-		for _, row := range rows {
-			if row.Session.Source == source {
-				sub = append(sub, row)
-			}
-		}
-		key := workspaceKey{source: source, id: "source", mode: groupSource}
-		out = append(out, sidebarItem{
-			header: true, workspace: key, fold: &key,
-			group: view.Group{Title: a.sourceName(source), Rows: sub},
-		})
-		if a.collapsedWorkspaces[key] {
-			continue
-		}
-		shape := a.herdrShapeItems(sub)
-		// The flat shape has no group of its own: tag its rows with the host
-		// so a drag cannot leave the source it started in.
-		if a.sidebarNav.grouping != groupWorkspace && a.sidebarNav.grouping != groupPaneType {
-			for i := range shape {
-				if shape[i].row.Session.ID != "" {
-					shape[i].workspace = key
-				}
-			}
-		}
-		out = append(out, shape...)
 	}
 	return out
 }
@@ -138,7 +90,13 @@ func (a *App) herdrWorkspaceItems(rows []view.Row) []sidebarItem {
 	labels := map[workspaceKey]string{}
 	for _, row := range rows {
 		s := row.Session
-		key := workspaceKey{source: s.Source, id: s.Workspace, mode: groupWorkspace}
+		// A workspace name is the heading people read; the same workspace
+		// name on two hosts merges into one section, and its rows carry the
+		// host mark. Only a nameless workspace stays per-host.
+		key := workspaceKey{id: s.Workspace, mode: groupWorkspace}
+		if s.Workspace == "" {
+			key = workspaceKey{source: s.Source, id: "", mode: groupWorkspace}
+		}
 		if _, ok := groups[key]; !ok {
 			keys = append(keys, key)
 			label := s.WorkspaceLabel
@@ -186,7 +144,9 @@ func (a *App) herdrKindItems(rows []view.Row) []sidebarItem {
 		if row.Session.TerminalOnly {
 			kind = "sidebar.shells"
 		}
-		key := workspaceKey{source: row.Session.Source, id: kind, mode: groupPaneType}
+		// Agents from every host share one group, and so do shells: the row's
+		// source mark distinguishes which machine each pane lives on.
+		key := workspaceKey{id: kind, mode: groupPaneType}
 		if _, ok := groups[key]; !ok {
 			keys = append(keys, key)
 		}
