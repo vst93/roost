@@ -150,10 +150,20 @@ func TestHeldInputIsNotTypedIntoAnotherPane(t *testing.T) {
 		t.Fatal("the handshake never finished")
 	}
 	a.resizeMu.Lock()
-	held := a.heldInput
+	heldOther, heldOpened := len(a.heldInput["other"]), len(a.heldInput["w2:p3"])
 	a.resizeMu.Unlock()
-	if len(held) != 0 {
-		t.Fatalf("%d byte(s) for another pane are still queued", len(held))
+	if heldOther == 0 {
+		t.Fatal("input for another pane was consumed by the pane that opened")
+	}
+	if heldOpened != 0 {
+		t.Fatalf("%d byte(s) opened a pane without an input frame", heldOpened)
+	}
+	a.ReleaseTerminal(core.Session{ID: "other"})
+	a.resizeMu.Lock()
+	heldOther = len(a.heldInput["other"])
+	a.resizeMu.Unlock()
+	if heldOther != 0 {
+		t.Fatal("releasing the other pane kept its held input")
 	}
 }
 
@@ -170,7 +180,7 @@ func TestHeldInputIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.resizeMu.Lock()
-	held := len(a.heldInput)
+	held := len(a.heldInput["w2:p3"])
 	a.resizeMu.Unlock()
 	if held > heldInputLimit {
 		t.Fatalf("held input grew to %d bytes, past the %d bound", held, heldInputLimit)
@@ -188,7 +198,7 @@ func TestReleasingTheTerminalDropsItsHeldInput(t *testing.T) {
 	}
 	a.ReleaseTerminal(session)
 	a.resizeMu.Lock()
-	held := len(a.heldInput)
+	held := len(a.heldInput["w2:p3"])
 	a.resizeMu.Unlock()
 	if held != 0 {
 		t.Fatalf("%d byte(s) are still queued after release", held)

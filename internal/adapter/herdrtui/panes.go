@@ -83,16 +83,21 @@ func (a *Adapter) SendTerminalKeys(ctx context.Context, s core.Session, text str
 	return &adapter.NoSession{ID: s.ID}
 }
 
+// heldInputLimit bounds the bytes kept for a pane whose control stream has not
+// opened yet. A keystroke is a few bytes; a paste can be kilobytes. The bound is
+// what stops a broken handshake from growing a queue without one.
+const heldInputLimit = 64 << 10
+
 // SendTerminalBytes writes the exact byte sequence produced by the native
 // terminal emulator. Herdr's control stream is the only path that preserves
 // application mouse reporting and TUI key protocols.
 //
-// Input that arrives before the stream is writable is held, not refused. The
-// control stream is established by the resize handshake, which runs a round
-// trip behind the keystroke that opened the terminal: a person who starts typing
-// immediately used to lose those bytes to an "unavailable" error they could do
-// nothing about. Held bytes are sent in order as soon as the stream is ready,
-// and dropped if the pane is released or the adapter closes.
+// Each pane owns its own control stream, so a split screen's panes can all
+// receive input at once. Input that arrives before a pane's stream is writable
+// is held for that pane, not refused: the control stream is established by the
+// resize handshake, which runs a round trip behind the keystroke that opened
+// the terminal. Held bytes are sent in order as soon as that pane's stream is
+// ready, and dropped if the pane is released or the adapter closes.
 func (a *Adapter) SendTerminalBytes(ctx context.Context, s core.Session, data []byte) error {
 	if len(data) == 0 {
 		return nil
@@ -101,20 +106,31 @@ func (a *Adapter) SendTerminalBytes(ctx context.Context, s core.Session, data []
 		return err
 	}
 	a.resizeMu.Lock()
-	control := a.resizeControl
-	valid := control != nil && a.resizeTarget == s.ID && control.healthy()
-	a.resizeMu.Unlock()
-	if !valid {
-		a.holdTerminalInput(s.ID, data)
+	var stale *terminalControl
+	control := a.controls[s.ID]
+	if control != nil && !control.healthy() {
+		delete(a.controls, s.ID)
+		stale, control = control, nil
+	}
+	if control == nil {
+		if len(a.heldInput[s.ID])+len(data) <= heldInputLimit {
+			if a.heldInput == nil {
+				a.heldInput = map[string][]byte{}
+			}
+			a.heldInput[s.ID] = append(a.heldInput[s.ID], append([]byte(nil), data...)...)
+		}
+		a.resizeMu.Unlock()
+		if stale != nil {
+			stale.close()
+		}
 		return nil
+	}
+	a.resizeMu.Unlock()
+	if stale != nil {
+		stale.close()
 	}
 	return control.input(data)
 }
-
-// heldInputLimit bounds the bytes kept for a pane whose control stream has not
-// opened yet. A keystroke is a few bytes; a paste can be kilobytes. The bound is
-// what stops a broken handshake from growing a queue without one.
-const heldInputLimit = 64 << 10
 
 // SendTerminalPointer forwards one pointer report for a controlled pane.
 //
@@ -124,7 +140,7 @@ const heldInputLimit = 64 << 10
 // none. Encoding it here instead would put SGR bytes on a shell's prompt, which
 // is exactly what a terminal that never sees the pane's mouse modes does.
 //
-// A pointer report that arrives before the control stream is open is held with
+// A pointer report that arrives before the pane's stream is open is held with
 // the keystrokes, in order: a click on a full-screen program's first frame is as
 // time-sensitive as a key.
 func (a *Adapter) SendTerminalPointer(ctx context.Context, s core.Session, ev adapter.PointerEvent) error {
@@ -132,10 +148,17 @@ func (a *Adapter) SendTerminalPointer(ctx context.Context, s core.Session, ev ad
 		return err
 	}
 	a.resizeMu.Lock()
-	control := a.resizeControl
-	valid := control != nil && a.resizeTarget == s.ID && control.healthy()
+	var stale *terminalControl
+	control := a.controls[s.ID]
+	if control != nil && !control.healthy() {
+		delete(a.controls, s.ID)
+		stale, control = control, nil
+	}
 	a.resizeMu.Unlock()
-	if !valid {
+	if stale != nil {
+		stale.close()
+	}
+	if control == nil {
 		// Nothing is open yet. Holding an encoded report would mean choosing a
 		// wire shape before knowing the stream exists, so it is dropped rather
 		// than queued: a stale click delivered minutes later is worse than one
@@ -158,27 +181,33 @@ func sendPointer(control *terminalControl, ev adapter.PointerEvent) error {
 	case adapter.PointerScrollLeft, adapter.PointerScrollRight:
 		return nil
 	}
-	return control.mouse(TerminalMouseEvent{
-		Kind:      pointerKind(ev.Kind),
-		Button:    pointerButton(ev.Button),
-		Column:    ev.Column,
-		Row:       ev.Row,
-		Modifiers: ev.Modifiers,
-	})
-}
-
-func pointerKind(k adapter.PointerKind) int {
-	switch k {
-	case adapter.PointerDown:
-		return MouseDown
-	case adapter.PointerUp:
-		return MouseUp
-	case adapter.PointerDrag:
-		return MouseDrag
+	mods := 0
+	if ev.Modifiers&1 != 0 {
+		mods |= 1
 	}
-	return MouseMoved
+	if ev.Modifiers&2 != 0 {
+		mods |= 2
+	}
+	if ev.Modifiers&4 != 0 {
+		mods |= 4
+	}
+	mouse := TerminalMouseEvent{Button: pointerButton(ev.Button), Column: ev.Column, Row: ev.Row, Modifiers: mods}
+	switch ev.Kind {
+	case adapter.PointerDown:
+		mouse.Kind = MouseDown
+	case adapter.PointerDrag:
+		mouse.Kind = MouseDrag
+	case adapter.PointerMove:
+		mouse.Kind = MouseMoved
+	case adapter.PointerUp:
+		mouse.Kind = MouseUp
+	default:
+		return nil
+	}
+	return control.mouse(mouse)
 }
 
+// pointerButton maps the adapter's button names onto the wire's.
 func pointerButton(b adapter.PointerButton) int {
 	switch b {
 	case adapter.PointerRight:
@@ -189,117 +218,100 @@ func pointerButton(b adapter.PointerButton) int {
 	return MouseLeft
 }
 
-// holdTerminalInput keeps input for the pane that is about to open, dropping it
-// once the queue reaches its bound rather than holding everything forever.
-func (a *Adapter) holdTerminalInput(pane string, data []byte) {
-	a.resizeMu.Lock()
-	defer a.resizeMu.Unlock()
-	if a.resizeTarget != "" && a.resizeTarget != pane {
-		// A different pane's stream is open: this input is not for it, and
-		// keeping it would type into the wrong terminal later.
+// flushHeldInputLocked sends what arrived before the pane's stream opened, in
+// order. The caller holds resizeMu, which is the resize path: that is the
+// moment the pane's stream becomes writable.
+func (a *Adapter) flushHeldInputLocked(pane string) {
+	held := a.heldInput[pane]
+	delete(a.heldInput, pane)
+	if len(held) == 0 {
 		return
 	}
-	if len(a.heldInput)+len(data) > heldInputLimit {
+	control := a.controls[pane]
+	if control == nil || !control.healthy() {
 		return
 	}
-	a.heldInputPane = pane
-	a.heldInput = append(a.heldInput, append([]byte(nil), data...)...)
-}
-
-// flushHeldInputLocked sends what arrived before the stream opened, in order.
-// It is for a caller that already holds resizeMu, which is the resize path: that
-// is the moment the stream becomes writable.
-func (a *Adapter) flushHeldInputLocked() {
-	held, _, control, valid := a.takeHeldInputLocked()
-	if valid {
-		_ = control.input(held)
-	}
-}
-
-// takeHeldInputLocked drains the queue for the pane whose stream is now open.
-func (a *Adapter) takeHeldInputLocked() ([]byte, string, *terminalControl, bool) {
-	held, pane, control := a.heldInput, a.heldInputPane, a.resizeControl
-	a.heldInput, a.heldInputPane = nil, ""
-	valid := len(held) > 0 && control != nil && pane == a.resizeTarget && control.healthy()
-	return held, pane, control, valid
+	_ = control.input(held)
 }
 
 // dropHeldInput forgets queued input for a pane that is going away.
 func (a *Adapter) dropHeldInput(pane string) {
 	a.resizeMu.Lock()
-	if a.heldInputPane == pane {
-		a.heldInput, a.heldInputPane = nil, ""
-	}
+	delete(a.heldInput, pane)
 	a.resizeMu.Unlock()
 }
 
-// SetTerminalOutput attaches the ANSI frame sink for the selected pane. The
-// sink is fed by Herdr's control stream and may run on its reader goroutine.
-func (a *Adapter) SetTerminalOutput(s core.Session, onFrame func([]byte), onClose func(error)) {
+// terminalSinks are the callbacks one pane's control stream feeds. Each pane
+// has its own, so two panes of a split screen never deliver frames, mouse
+// modes or clipboard writes into each other's views.
+type terminalSinks struct {
+	frame     func([]byte)
+	closed    func(error)
+	mouse     func(bool)
+	clipboard func(string)
+}
+
+func (a *Adapter) paneSinks(pane string) terminalSinks {
+	a.frameMu.RLock()
+	defer a.frameMu.RUnlock()
+	return a.sinks[pane]
+}
+
+func (a *Adapter) setPaneSinks(pane string, fn func(*terminalSinks)) {
 	a.frameMu.Lock()
-	a.terminalFrame, a.terminalClosed = onFrame, onClose
+	if a.sinks == nil {
+		a.sinks = map[string]terminalSinks{}
+	}
+	s := a.sinks[pane]
+	fn(&s)
+	a.sinks[pane] = s
 	a.frameMu.Unlock()
+}
+
+// SetTerminalOutput attaches the ANSI frame sink for the selected pane. The
+// sink is fed by that pane's control stream and may run on its reader goroutine.
+func (a *Adapter) SetTerminalOutput(s core.Session, onFrame func([]byte), onClose func(error)) {
+	a.setPaneSinks(s.ID, func(sk *terminalSinks) {
+		sk.frame, sk.closed = onFrame, onClose
+	})
 	a.resizeMu.Lock()
-	control := a.resizeControl
-	if control != nil && a.resizeTarget == s.ID {
+	if control := a.controls[s.ID]; control != nil {
 		control.setFrame(onFrame, onClose)
 	}
 	a.resizeMu.Unlock()
 }
 
-func (a *Adapter) terminalOutput() (func([]byte), func(error)) {
-	a.frameMu.RLock()
-	defer a.frameMu.RUnlock()
-	return a.terminalFrame, a.terminalClosed
-}
-
 // SetTerminalMouse attaches the sink for whether the controlled pane's program
-// takes the mouse. Herdr sends ServerMessage::MouseCapture on the control stream
-// whenever that changes, which is the only way a client can learn it: the
-// terminal frames are already-rendered rows and never carry the program's own
-// mouse modes.
+// takes the mouse. Herdr sends ServerMessage::MouseCapture on that pane's
+// control stream whenever it changes, which is the only way a client can learn
+// it: the terminal frames are already-rendered rows and never carry the
+// program's own mouse modes.
 func (a *Adapter) SetTerminalMouse(s core.Session, onMouse func(bool)) {
-	a.frameMu.Lock()
-	a.terminalMouse = onMouse
-	a.frameMu.Unlock()
+	a.setPaneSinks(s.ID, func(sk *terminalSinks) { sk.mouse = onMouse })
 	a.resizeMu.Lock()
-	control := a.resizeControl
-	if control != nil && a.resizeTarget == s.ID {
+	if control := a.controls[s.ID]; control != nil {
 		control.setMouse(onMouse)
 	}
 	a.resizeMu.Unlock()
 }
 
 // SetTerminalClipboard attaches the sink for OSC 52 clipboard writes the
-// runtime forwards from the controlled pane. Herdr sends
-// ServerMessage::Clipboard on the control stream, so a program's copy reaches
-// this client as a side effect of the pane's PTY rather than as a rendered row.
+// runtime forwards from the controlled pane. Herdr sends ServerMessage::Clipboard
+// on that pane's control stream, so a program's copy reaches this client as a
+// side effect of the pane's PTY rather than a rendered row.
 func (a *Adapter) SetTerminalClipboard(s core.Session, onCopy func(string)) {
-	a.frameMu.Lock()
-	a.terminalClipboard = onCopy
-	a.frameMu.Unlock()
+	a.setPaneSinks(s.ID, func(sk *terminalSinks) { sk.clipboard = onCopy })
 	a.resizeMu.Lock()
-	control := a.resizeControl
-	if control != nil && a.resizeTarget == s.ID {
+	if control := a.controls[s.ID]; control != nil {
 		control.setClipboard(onCopy)
 	}
 	a.resizeMu.Unlock()
 }
 
-func (a *Adapter) terminalClipboardSink() func(string) {
-	a.frameMu.RLock()
-	defer a.frameMu.RUnlock()
-	return a.terminalClipboard
-}
-
-func (a *Adapter) terminalMouseSink() func(bool) {
-	a.frameMu.RLock()
-	defer a.frameMu.RUnlock()
-	return a.terminalMouse
-}
-
-// ResizeTerminal follows the versioned Herdr terminal-control protocol. It
-// holds one control stream for the active pane and sends only grid-size updates.
+// ResizeTerminal follows the versioned Herdr terminal-control protocol. Every
+// pane shown keeps its own control stream, sized for its own grid: a split
+// screen has several panes live at once, and one shared stream could only
+// carry input and frames for one of them.
 func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows, cellWidth, cellHeight int) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -307,17 +319,22 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 	if a.terminalCtx.Err() != nil {
 		return &adapter.Unavailable{Err: errors.New("herdr terminal connection is closed")}
 	}
-	frame, closed := a.terminalOutput()
+	sinks := a.paneSinks(s.ID)
 	a.resizeMu.Lock()
 	defer a.resizeMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if a.resizeControl != nil && (a.resizeTarget != s.ID || !a.resizeControl.healthy()) {
-		a.resizeControl.close()
-		a.resizeControl, a.resizeTarget = nil, ""
+	if a.terminalCtx.Err() != nil {
+		return &adapter.Unavailable{Err: errors.New("herdr terminal connection is closed")}
 	}
-	if a.resizeControl == nil {
+	control := a.controls[s.ID]
+	if control != nil && !control.healthy() {
+		control.close()
+		delete(a.controls, s.ID)
+		control = nil
+	}
+	if control == nil {
 		dial := a.cfg.TerminalDial
 		if dial == nil {
 			if a.cfg.Dial != nil {
@@ -333,48 +350,53 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 		}
 		handshake, cancel := context.WithCancel(ctx)
 		stop := context.AfterFunc(a.terminalCtx, cancel)
-		control, err := openTerminalControl(handshake, dial, s.ID, cols, rows, cellWidth, cellHeight)
+		opened, err := openTerminalControl(handshake, dial, s.ID, cols, rows, cellWidth, cellHeight)
 		stop()
 		cancel()
 		if err != nil {
 			return &adapter.Unavailable{Addr: "herdr terminal control", Err: err}
 		}
-		control.setFrame(frame, closed)
-		control.setMouse(a.terminalMouseSink())
-		control.setClipboard(a.terminalClipboardSink())
+		control = opened
+		control.setFrame(sinks.frame, sinks.closed)
+		control.setMouse(sinks.mouse)
+		control.setClipboard(sinks.clipboard)
 		control.setReport(func(report OSC7501Report) { a.handleOSC7501(s.ID, report) })
-		a.resizeControl, a.resizeTarget = control, s.ID
+		if a.controls == nil {
+			a.controls = map[string]*terminalControl{}
+		}
+		a.controls[s.ID] = control
 	}
-	if err := a.resizeControl.resize(cols, rows, cellWidth, cellHeight); err != nil {
-		a.resizeControl.close()
-		a.resizeControl, a.resizeTarget = nil, ""
+	if err := control.resize(cols, rows, cellWidth, cellHeight); err != nil {
+		control.close()
+		delete(a.controls, s.ID)
 		return &adapter.Unavailable{Addr: "herdr terminal resize", Err: err}
 	}
-	// The stream is writable now: send what was typed while it was opening.
-	a.flushHeldInputLocked()
+	// The pane's stream is writable now: send what was typed while it was opening.
+	a.flushHeldInputLocked(s.ID)
 	return nil
 }
 
-// ReleaseTerminal closes the held control stream when its native view leaves.
+// ReleaseTerminal closes one pane's control stream when its native view leaves,
+// leaving every other pane's stream alone.
 func (a *Adapter) ReleaseTerminal(s core.Session) {
 	a.frameMu.Lock()
-	a.terminalFrame, a.terminalClosed = nil, nil
-	a.terminalMouse = nil
-	a.terminalClipboard = nil
+	delete(a.sinks, s.ID)
 	a.frameMu.Unlock()
-	// Anything queued for this pane is dropped whether or not it currently owns
-	// the control stream: after release, nothing should arrive in it.
+	// Anything queued for this pane is dropped; after release, nothing should
+	// arrive in it.
 	a.dropHeldInput(s.ID)
 	a.resizeMu.Lock()
-	if a.resizeTarget != s.ID {
-		a.resizeMu.Unlock()
+	control := a.controls[s.ID]
+	if control != nil {
+		delete(a.controls, s.ID)
+	}
+	a.resizeMu.Unlock()
+	if control == nil {
 		return
 	}
-	control := a.resizeControl
-	a.resizeControl, a.resizeTarget = nil, ""
-	a.resizeMu.Unlock()
 	control.setFrame(nil, nil)
 	control.setMouse(nil)
+	control.setClipboard(nil)
 	control.setReport(nil)
 	control.close()
 }

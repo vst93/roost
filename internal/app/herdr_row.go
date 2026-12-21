@@ -27,7 +27,7 @@ import (
 // clipped to a fixed length so a long branch or workspace cannot squeeze the
 // fields after it off the row; its full text stays in the tooltip. The status
 // mark stays at the right edge.
-func (a *App) herdrRow(s core.Session, row view.Row, sel, showRemote bool, remoteName string) {
+func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote bool, remoteName string) {
 	titleText := row.Title
 	dir := herdrDirName(s.Cwd)
 	if strings.TrimSpace(titleText) == "" {
@@ -56,10 +56,12 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel, showRemote bool, remot
 				if s.Agent != "" {
 					a.herdrAgentLead(s.Agent)
 				}
-				title := ui.Text(titleText).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
-				if sel || row.Unread > 0 {
-					title.Style(style.FontWeight(style.Bold))
-				}
+				title := ui.Text(titleText).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0), style.Dynamic(func() style.Attr {
+					if sel() || row.Unread > 0 {
+						return style.FontWeight(style.Bold)
+					}
+					return style.FontWeight(style.Regular)
+				}))
 				if s.TerminalTitle != "" && s.TerminalTitle != titleText {
 					title.Tooltip(s.TerminalTitle)
 				} else if rawTitle != titleText {

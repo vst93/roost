@@ -129,51 +129,162 @@ func TestTerminalControlHandshakeResizeAndRelease(t *testing.T) {
 	}
 }
 
-func TestAdapterResizeTerminalKeepsOneStreamUntilRelease(t *testing.T) {
-	client, server := net.Pipe()
-	serverErr := make(chan error, 1)
-	go func() {
-		defer server.Close()
-		for _, want := range [][]byte{
-			encodeTerminalHello(100, 30, 9, 18),
-			encodeControlTerminal("w2:p3"),
-			encodeTerminalResize(100, 30, 9, 18),
-			encodeDetach(),
-		} {
-			got, err := readTerminalFrame(server)
-			if err != nil {
-				serverErr <- err
+// A split screen has several panes live at once: each keeps its own control
+// stream, carries its own input, and releasing one leaves the others open.
+func TestAdapterResizeTerminalKeepsAStreamPerPane(t *testing.T) {
+	serverFor := func(target string, cols, rows, cellWidth, cellHeight int, want [][]byte) (net.Conn, chan error) {
+		client, server := net.Pipe()
+		done := make(chan error, 1)
+		go func() {
+			defer server.Close()
+			readWant := func(want []byte) error {
+				got, err := readTerminalFrame(server)
+				if err != nil {
+					return err
+				}
+				if !bytes.Equal(got, want) {
+					return io.ErrUnexpectedEOF
+				}
+				return nil
+			}
+			if err := readWant(encodeTerminalHello(cols, rows, cellWidth, cellHeight)); err != nil {
+				done <- err
 				return
 			}
-			if !bytes.Equal(got, want) {
-				serverErr <- io.ErrUnexpectedEOF
+			if err := writeTerminalFrame(server, []byte{0, 22, 1, 0}); err != nil {
+				done <- err
 				return
 			}
-			if bytes.Equal(want, encodeTerminalHello(100, 30, 9, 18)) {
-				if err := writeTerminalFrame(server, []byte{0, 22, 1, 0}); err != nil {
-					serverErr <- err
+			if err := readWant(encodeControlTerminal(target)); err != nil {
+				done <- err
+				return
+			}
+			if err := readWant(encodeTerminalResize(cols, rows, cellWidth, cellHeight)); err != nil {
+				done <- err
+				return
+			}
+			for _, w := range want {
+				if err := readWant(w); err != nil {
+					done <- err
 					return
 				}
 			}
+			if err := readWant(encodeDetach()); err != nil {
+				done <- err
+				return
+			}
+			done <- nil
+		}()
+		return client, done
+	}
+	p1Client, p1Done := serverFor("w1:p1", 100, 30, 9, 18, [][]byte{encodeTerminalInput([]byte("x"))})
+	p2Client, p2Done := serverFor("w1:p2", 48, 30, 9, 18, [][]byte{encodeTerminalInput([]byte("y")), encodeTerminalInput([]byte("z"))})
+	dials := 0
+	a := New(Config{TerminalDial: func(context.Context) (net.Conn, error) {
+		dials++
+		if dials == 1 {
+			return p1Client, nil
 		}
-		serverErr <- nil
-	}()
-	a := New(Config{TerminalDial: func(context.Context) (net.Conn, error) { return client, nil }})
-	session := core.Session{ID: "w2:p3"}
-	if err := a.ResizeTerminal(context.Background(), session, 100, 30, 9, 18); err != nil {
+		return p2Client, nil
+	}})
+	defer a.Close()
+	p1, p2 := core.Session{ID: "w1:p1"}, core.Session{ID: "w1:p2"}
+	if err := a.ResizeTerminal(context.Background(), p1, 100, 30, 9, 18); err != nil {
 		t.Fatal(err)
 	}
-	if a.resizeControl == nil || a.resizeTarget != session.ID {
-		t.Fatal("terminal resize stream was not retained")
-	}
-	a.ReleaseTerminal(session)
-	if a.resizeControl != nil || a.resizeTarget != "" {
-		t.Fatal("terminal resize stream was not released")
-	}
-	if err := <-serverErr; err != nil {
+	if err := a.ResizeTerminal(context.Background(), p2, 48, 30, 9, 18); err != nil {
 		t.Fatal(err)
 	}
-	_ = a.Close()
+	a.resizeMu.Lock()
+	got := len(a.controls)
+	a.resizeMu.Unlock()
+	if got != 2 {
+		t.Fatalf("controls = %d, want one per pane", got)
+	}
+	if err := a.SendTerminalBytes(context.Background(), p1, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SendTerminalBytes(context.Background(), p2, []byte("y")); err != nil {
+		t.Fatal(err)
+	}
+	a.ReleaseTerminal(p1)
+	if err := <-p1Done; err != nil {
+		t.Fatalf("first pane stream: %v", err)
+	}
+	// Releasing the first pane must leave the second pane's stream open.
+	if err := a.SendTerminalBytes(context.Background(), p2, []byte("z")); err != nil {
+		t.Fatal(err)
+	}
+	a.resizeMu.Lock()
+	left := len(a.controls)
+	a.resizeMu.Unlock()
+	if left != 1 {
+		t.Fatalf("controls after releasing one pane = %d, want 1", left)
+	}
+	a.ReleaseTerminal(p2)
+	if err := <-p2Done; err != nil {
+		t.Fatalf("second pane stream: %v", err)
+	}
+	a.resizeMu.Lock()
+	got = len(a.controls)
+	a.resizeMu.Unlock()
+	if got != 0 {
+		t.Fatalf("controls after releasing both panes = %d, want 0", got)
+	}
+}
+
+// Each pane's control stream feeds its own sinks: a frame for one pane never
+// reaches the other pane's view.
+func TestTerminalOutputSinksArePerPane(t *testing.T) {
+	a := New(Config{})
+	defer a.Close()
+	makeControl := func() (*terminalControl, net.Conn) {
+		client, server := net.Pipe()
+		c := &terminalControl{conn: client, done: make(chan struct{})}
+		go c.drain()
+		return c, server
+	}
+	c1, s1 := makeControl()
+	c2, s2 := makeControl()
+	defer s1.Close()
+	defer s2.Close()
+	a.resizeMu.Lock()
+	a.controls = map[string]*terminalControl{"w1:p1": c1, "w1:p2": c2}
+	a.resizeMu.Unlock()
+	var mu sync.Mutex
+	got := map[string]string{}
+	sink := func(pane string) func([]byte) {
+		return func(frame []byte) {
+			mu.Lock()
+			got[pane] += string(frame)
+			mu.Unlock()
+		}
+	}
+	a.SetTerminalOutput(core.Session{ID: "w1:p1"}, sink("w1:p1"), nil)
+	a.SetTerminalOutput(core.Session{ID: "w1:p2"}, sink("w1:p2"), nil)
+	writeFrame := func(server net.Conn, text string) {
+		t.Helper()
+		payload := []byte{1, 7, 80, 24, 1, byte(len(text))}
+		payload = append(payload, text...)
+		if err := writeTerminalFrame(server, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFrame(s1, "one")
+	writeFrame(s2, "two")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		ok := got["w1:p1"] == "one" && got["w1:p2"] == "two"
+		mu.Unlock()
+		if ok {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Fatalf("pane frame sinks = %v, want one per pane", got)
 }
 
 func TestTerminalANSIFrameDecoder(t *testing.T) {

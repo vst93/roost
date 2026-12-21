@@ -77,6 +77,17 @@ func (f *splitRightFixture) SendTerminalKeys(_ context.Context, pane core.Sessio
 	return nil
 }
 
+// ResizeTerminal + SendTerminalBytes make this a raw-input runtime, as herdr is:
+// the terminal emulator's bytes are sent to the pane's own control stream.
+func (f *splitRightFixture) ResizeTerminal(context.Context, core.Session, int, int, int, int) error {
+	return nil
+}
+
+func (f *splitRightFixture) SendTerminalBytes(_ context.Context, pane core.Session, data []byte) error {
+	f.sent <- pane.ID + ":" + string(data) + ":"
+	return nil
+}
+
 func attachSplitRightFixture(t *testing.T, a *App) *splitRightFixture {
 	t.Helper()
 	f := &splitRightFixture{sent: make(chan string, 8)}
@@ -142,6 +153,33 @@ func TestClickingAPaneFocusesItsTerminal(t *testing.T) {
 		t.Fatalf("split grids are not side by side: %+v %+v", grids[0], grids[1])
 	}
 
+	waitType := func(pane, typed string) {
+		t.Helper()
+		tt.Type(typed)
+		tt.Frame()
+		want := pane + ":" + typed + ":"
+		select {
+		case got := <-f.sent:
+			if got != want {
+				t.Fatalf("typed %q went to %q, want %q", typed, got, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("typing in pane %s sent nothing", pane)
+		}
+	}
+	// The newly split pane has the keyboard without another click, and its raw
+	// bytes reach that pane.
+	if a.term == nil || a.term.key.ID != "w1:p2" {
+		t.Fatalf("new pane is not focused: %+v", a.term)
+	}
+	p2 := a.terms[core.SessionKey{Source: "herdr", ID: "w1:p2"}]
+	if p2 == nil || !p2.native.grid.Focused() || !p2.nativeFocused {
+		t.Fatalf("new pane's terminal grid is not focused (focused=%v)", p2 != nil && p2.nativeFocused)
+	}
+	waitType("w1:p2", "z")
+
+	p1 := a.terms[core.SessionKey{Source: "herdr", ID: "w1:p1"}]
+	p1Grid, p2Grid := p1.native.grid.ID(), p2.native.grid.ID()
 	clickPane := func(index int, pane string, typed string) {
 		t.Helper()
 		g := grids[index]
@@ -155,17 +193,12 @@ func TestClickingAPaneFocusesItsTerminal(t *testing.T) {
 		if p == nil || !p.native.grid.Focused() || !p.nativeFocused {
 			t.Fatalf("clicking pane %d did not focus its terminal grid", index+1)
 		}
-		tt.Type(typed)
-		tt.Frame()
-		want := pane + ":" + typed + ":"
-		select {
-		case got := <-f.sent:
-			if got != want {
-				t.Fatalf("typed %q went to %q, want %q", typed, got, want)
-			}
-		case <-time.After(time.Second):
-			t.Fatalf("typing in pane %s sent nothing (focused=%v)", pane, p.nativeFocused)
+		// Switching panes focuses the other terminal without remaking the page
+		// or the grids, so the window does not flash.
+		if p1.native.grid.ID() != p1Grid || p2.native.grid.ID() != p2Grid || !p1.native.grid.Valid() || !p2.native.grid.Valid() {
+			t.Fatalf("switching to pane %d remade the terminal grids", index+1)
 		}
+		waitType(pane, typed)
 	}
 	clickPane(0, "w1:p1", "a")
 	tt.Frame()

@@ -83,22 +83,21 @@ type Adapter struct {
 	closed         bool
 	terminalCtx    context.Context
 	terminalCancel context.CancelFunc
-	resizeMu       sync.Mutex
-	resizeControl  *terminalControl
-	resizeTarget   string
+	// resizeMu guards the control stream and held input of every pane. A split
+	// tab shows several panes at once, and each needs its own control stream:
+	// one stream controls one terminal and carries its frames and input.
+	resizeMu sync.Mutex
+	controls map[string]*terminalControl
 	// heldInput is terminal input that arrived before the control stream for
-	// heldInputPane was writable, so the first keystrokes are not lost.
-	heldInput         []byte
-	heldInputPane     string
-	frameMu           sync.RWMutex
-	terminalFrame     func([]byte)
-	terminalClosed    func(error)
-	terminalMouse     func(bool)
-	terminalClipboard func(string)
-	watchMu           sync.RWMutex
-	watchEmit         func(core.Notice)
-	watchActive       bool
-	agentPanes        map[string]bool
+	// that pane was writable, so the first keystrokes are not lost.
+	heldInput map[string][]byte
+	// frameMu guards the per-pane output sinks the control streams feed.
+	frameMu     sync.RWMutex
+	sinks       map[string]terminalSinks
+	watchMu     sync.RWMutex
+	watchEmit   func(core.Notice)
+	watchActive bool
+	agentPanes  map[string]bool
 	// files maps a pane to the session file its runtime reported, so a
 	// transcript reads the conversation rather than the screen.
 	files map[string]string
@@ -154,11 +153,12 @@ func (a *Adapter) Close() error {
 	a.mu.Unlock()
 	a.terminalCancel()
 	a.resizeMu.Lock()
-	control := a.resizeControl
-	a.resizeControl, a.resizeTarget = nil, ""
-	a.heldInput, a.heldInputPane = nil, ""
+	controls := a.controls
+	a.controls, a.heldInput = nil, nil
 	a.resizeMu.Unlock()
-	control.close()
+	for _, control := range controls {
+		control.close()
+	}
 	if a.pool != nil {
 		a.pool.close()
 	}

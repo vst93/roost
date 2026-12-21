@@ -50,6 +50,22 @@ type navKey struct {
 	Height   int
 }
 
+// pageSelection is the selection the page is built for. Every pane of an open
+// split screen shares one page: focusing another pane changes the selection and
+// the header or sidebar binding, not the layout the window draws. Without this
+// the whole page was remade on each pane switch and the window flashed.
+func (a *App) pageSelection() core.SessionKey {
+	sel := a.selected.Get()
+	if a.term != nil && a.term.original && a.deckActive() &&
+		(a.termLayout.Workspace != "" || a.termLayout.Tab != "") {
+		return core.SessionKey{
+			Source: sel.Source,
+			ID:     "\x00screen:" + a.termLayout.Workspace + ":" + a.termLayout.Tab,
+		}
+	}
+	return sel
+}
+
 func (a *App) View() {
 	c := ui.Current()
 	// The context the view is made in: notices are posted to it, so their
@@ -113,7 +129,7 @@ func (a *App) View() {
 		sz := size.Get()
 		return navKey{
 			Screen:   a.screen.Get(),
-			Sel:      a.selected.Get(),
+			Sel:      a.pageSelection(),
 			HasSel:   a.hasSel.Get(),
 			WideChat: a.settings.Get().WideChat,
 			Theme:    a.settings.Get().Theme,
@@ -1994,13 +2010,13 @@ func (a *App) sidebarRowHeight() float32 {
 
 func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 	s := row.Session
-	sel := a.hasSel.Peek() && a.selected.Peek() == s.Key()
+	sel := func() bool { return a.hasSel.Get() && a.selected.Get() == s.Key() }
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
 		attrs := []style.Attr{style.Padding(Space4, Space16), style.Gap(Space4), style.Height(a.sidebarRowHeight()), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())}
 		if meta.searchChosen {
 			attrs = append(attrs, style.Background(a.pal.Selected))
 		}
-		e := ui.Column().Style(attrs...).Focusable().Role(ui.RoleButton).AccessSelected(sel || meta.searchChosen).Label(sidebarRowLabel(row, a.sourceName(s.Source)))
+		e := ui.Column().Style(attrs...).Focusable().Role(ui.RoleButton).AccessSelected(func() bool { return sel() || meta.searchChosen }).Label(sidebarRowLabel(row, a.sourceName(s.Source)))
 		a.trackSidebarRow(s.Key(), e)
 		e.Group().Children(func() {
 			if a.inventory.Peek() == inventoryHerdr {
@@ -2020,10 +2036,12 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 			}
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 				ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {
-					title := ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
-					if sel || row.Unread > 0 {
-						title.Style(style.FontWeight(style.Bold))
-					}
+					ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Dynamic(func() style.Attr {
+						if sel() || row.Unread > 0 {
+							return style.FontWeight(style.Bold)
+						}
+						return style.FontWeight(style.Regular)
+					}))
 					ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 						if meta.searchSnippet != "" {
 							ui.Text(oneLine(meta.searchSnippet, 120)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
