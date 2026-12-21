@@ -64,13 +64,16 @@ type Palette struct {
 	Blocked s.Color
 	Done    s.Color
 	Unknown s.Color
-	// WorkingLED and BlockedLED are the status marks' light. The text status
-	// colours above are tuned to clear contrast as sentences, which makes them
-	// muddy as a glowing diode — especially on the light palette, where a
-	// brown working colour reads as an unlit LED. These are the saturated
-	// hues a diode emits, with the halo carrying the glow.
+	// WorkingLED, BlockedLED and DoneLED are the status marks' light. The
+	// text status colours above are tuned to clear contrast as sentences,
+	// which makes them muddy as a glowing diode — especially on the light
+	// palette, where a brown working colour reads as an unlit LED. These are
+	// the saturated hues a diode emits, with the halo carrying the glow.
+	// DoneLED is a cool blue, apart from working's green and blocked's red,
+	// so a finished turn waiting to be read is not mistaken for a running one.
 	WorkingLED s.Color
 	BlockedLED s.Color
+	DoneLED    s.Color
 
 	Bubble s.Color
 	Code   s.Color
@@ -140,9 +143,11 @@ func Dark() Palette {
 		Done:    s.Hex("#4be07a"),
 		Unknown: s.Hex("#9a9aa3"), // dot only: 3.2:1 on the same glass
 		// A diode's own light: green for working, red for waiting on a
-		// person, so the two states are unmistakable beside each other.
+		// person, cool blue for a finished turn not read yet, so the three
+		// states are unmistakable beside each other.
 		WorkingLED: s.Hex("#3ddc84"),
 		BlockedLED: s.Hex("#ff5d4d"),
+		DoneLED:    s.Hex("#59b8ff"),
 
 		// A user message is the one thing in the transcript that is *yours*,
 		// so it carries the accent's tint rather than a fourth grey: the three
@@ -191,9 +196,11 @@ func Light() Palette {
 		Done:    s.Hex("#1a522d"),
 		Unknown: s.Hex("#565660"),
 		// Saturated enough to glow on a white window, and still distinct:
-		// green for working, red for waiting on a person.
+		// green for working, red for waiting on a person, cool blue for a
+		// finished turn not read yet.
 		WorkingLED: s.Hex("#12a150"),
 		BlockedLED: s.Hex("#dc2f26"),
+		DoneLED:    s.Hex("#0b69c7"),
 
 		// The light palette's bubble is the same decision in the other
 		// direction: a blue-tinted surface a clear step off the canvas, so a

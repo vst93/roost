@@ -1965,10 +1965,13 @@ func (a *App) sessionSourceTag(id core.SourceID) {
 }
 func sidebarRowLabel(row view.Row, source string) string {
 	label := row.Title + " · " + source
-	if row.Status == core.StatusWorking {
+	switch {
+	case row.Status == core.StatusWorking:
 		label += " · " + S("status.working")
-	} else if row.Status == core.StatusBlocked {
+	case row.Status == core.StatusBlocked:
 		label += " · " + S("status.blocked")
+	case row.Status == core.StatusDone && row.Unread > 0:
+		label += " · " + S("status.doneUnread")
 	}
 	return label + " · " + string(row.Session.Source) + " / " + row.Session.ID
 }
@@ -2091,7 +2094,7 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 				// height: it is the answer for the whole row, not one more fact
 				// beside the age.
 				if !connDown {
-					a.statusMark(row.Status, row.Pending)
+					a.statusMark(row.Status, row.Pending, row.Unread)
 				}
 			})
 		})

@@ -111,7 +111,7 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel, showRemote bool, remot
 		})
 		// The state sits at the row's right edge, centred on its height: it
 		// answers "does this need me" for the whole row, not for one line of it.
-		a.statusMark(row.Status, row.Pending)
+		a.statusMark(row.Status, row.Pending, row.Unread)
 	})
 }
 

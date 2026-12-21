@@ -21,15 +21,18 @@ import (
 //
 // The mark is a 3×3 grid of LEDs:
 //
-//   - working: an amber wave travels diagonally through the grid. Each diode
+//   - working: a green wave travels diagonally through the grid. Each diode
 //     flashes as the crest reaches it and fades behind it, so the matrix reads
 //     as one thing moving rather than nine things blinking.
 //   - waiting on a person: the whole grid breathes in the blocked colour, all
 //     together and slowly. Nothing is running, so the motion is a call rather
 //     than a flow.
-//   - stopped (idle, done, unknown): nothing at all. A mark that means "no news"
-//     is a mark a person learns to read past, and a row with nothing to say
-//     says nothing — not even a reserved box.
+//   - finished, not read yet: the whole grid is lit steadily in a cool done
+//     colour. Nothing is running, so nothing moves; the light stays on until
+//     the person opens the row and reads the reply.
+//   - stopped and read (idle, done, unknown): nothing at all. A mark that means
+//     "no news" is a mark a person learns to read past, and a row with nothing
+//     to say says nothing — not even a reserved box.
 //
 // Each diode is a glowing core inside a soft halo, so the grid reads as light
 // on the row's surface rather than as nine flat dots. The mark is painted, not
@@ -48,8 +51,17 @@ const (
 	statusLEDGlow float32 = 2.5
 )
 
+// statusMarkKind is what a row's matrix is saying.
+type statusMarkKind int
+
+const (
+	markWorking statusMarkKind = iota
+	markBlocked
+	markFinished
+)
+
 // statusMark draws a row's state, or nothing when there is nothing to say.
-func (a *App) statusMark(status core.Status, pending int) {
+func (a *App) statusMark(status core.Status, pending, unread int) {
 	// A count of waiting requests is the loudest thing a row can say, and a number is
 	// the whole of it.
 	if pending > 0 {
@@ -57,35 +69,58 @@ func (a *App) statusMark(status core.Status, pending int) {
 			Label(S("status.waiting")).Tooltip(S("status.waiting"))
 		return
 	}
-	bucket := core.BucketOf(status)
-	if bucket != core.BucketNeedsYou && bucket != core.BucketWorking {
-		// Stopped says nothing and reserves nothing.
+	kind, ok := statusMarkKindFor(status, unread)
+	if !ok {
 		return
 	}
-	ink, blocked := a.pal.WorkingLED, false
-	if bucket == core.BucketNeedsYou {
-		ink, blocked = a.pal.BlockedLED, true
+	ink := a.pal.WorkingLED
+	switch kind {
+	case markBlocked:
+		ink = a.pal.BlockedLED
+	case markFinished:
+		ink = a.pal.DoneLED
 	}
 	box := ui.Box().Style(s.Width(statusMarkSize), s.Height(statusMarkSize), s.NoShrink(true))
 	// The mark is painted in the paint, not built: a state that changes every frame
 	// would otherwise lay the whole list out again for a few pixels of light.
 	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		a.paintLEDMatrix(p, r, ink, blocked)
+		a.paintLEDMatrix(p, r, ink, kind)
 	})
-	if bucket == core.BucketWorking {
-		box.Label(S("status.working"))
-	} else {
+	switch kind {
+	case markBlocked:
 		box.Label(S("status.blocked"))
+	case markFinished:
+		box.Label(S("status.doneUnread"))
+	default:
+		box.Label(S("status.working"))
 	}
 }
 
-// paintLEDMatrix paints the grid: a wave for working, a breath for blocked.
-func (a *App) paintLEDMatrix(p *ui.Painter, r ui.Rect, ink s.Color, blocked bool) {
-	still := p.ReduceMotion()
+// statusMarkKindFor decides which matrix a row carries, if any. A quiet row
+// says something only when a finished turn arrived while nobody was reading
+// it: that is the state the person still has to act on by looking. Everything
+// else stopped and read says nothing.
+func statusMarkKindFor(status core.Status, unread int) (statusMarkKind, bool) {
+	switch core.BucketOf(status) {
+	case core.BucketNeedsYou:
+		return markBlocked, true
+	case core.BucketWorking:
+		return markWorking, true
+	}
+	if status == core.StatusDone && unread > 0 {
+		return markFinished, true
+	}
+	return markWorking, false
+}
+
+// paintLEDMatrix paints the grid: a wave for working, a breath for blocked,
+// a steady light for finished and unread.
+func (a *App) paintLEDMatrix(p *ui.Painter, r ui.Rect, ink s.Color, kind statusMarkKind) {
+	still := p.ReduceMotion() || kind == markFinished
 	phase := 0.0
 	if !still {
 		period := 1500 * time.Millisecond
-		if blocked {
+		if kind == markBlocked {
 			period = 2200 * time.Millisecond
 		}
 		phase = float64(p.Now().UnixMilli()%period.Milliseconds()) / float64(period.Milliseconds())
@@ -94,7 +129,7 @@ func (a *App) paintLEDMatrix(p *ui.Painter, r ui.Rect, ink s.Color, blocked bool
 	hot := ink.Mix(s.RGBA(255, 255, 255, 1), .55)
 	for row := range statusLEDGrid {
 		for col := range statusLEDGrid {
-			level := ledLevel(col, row, phase, blocked, still)
+			level := ledLevel(col, row, phase, kind, still)
 			cx := r.X + statusLEDPitch*(float32(col)+.5)
 			cy := r.Y + statusLEDPitch*(float32(row)+.5)
 			// The halo: a soft bloom that fades to nothing, so an unlit diode
@@ -128,14 +163,19 @@ func (a *App) paintLEDMatrix(p *ui.Painter, r ui.Rect, ink s.Color, blocked bool
 }
 
 // ledLevel is how lit one diode is, from zero to one.
-func ledLevel(col, row int, phase float64, blocked, still bool) float32 {
+func ledLevel(col, row int, phase float64, kind statusMarkKind, still bool) float32 {
+	if kind == markFinished {
+		// Finished and unread: the grid is fully lit and still. Nothing is
+		// running, so no motion; the light stays on until the row is read.
+		return .85
+	}
 	if still {
-		if blocked {
+		if kind == markBlocked {
 			return .85
 		}
 		return .75
 	}
-	if blocked {
+	if kind == markBlocked {
 		// One slow breath of the whole grid: all together, because nothing is
 		// running and the only thing true is that it is calling out.
 		breath := .5 + .5*math.Cos(2*math.Pi*phase)

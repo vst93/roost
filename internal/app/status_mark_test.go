@@ -33,15 +33,15 @@ func TestAnIdleRowCarriesNoMark(t *testing.T) {
 // it a moment later, which is the whole difference between "busy now" and
 // "finished".
 func TestTheWorkingMatrixMoves(t *testing.T) {
-	if ledLevel(1, 1, 0, false, false) == ledLevel(1, 1, .4, false, false) {
+	if ledLevel(1, 1, 0, markWorking, false) == ledLevel(1, 1, .4, markWorking, false) {
 		t.Error("a different phase lit the diode the same")
 	}
 	// A full cycle is the same level again: the motion is periodic, not a drift.
-	if ledLevel(1, 1, .2, false, false) != ledLevel(1, 1, 1.2, false, false) {
+	if ledLevel(1, 1, .2, markWorking, false) != ledLevel(1, 1, 1.2, markWorking, false) {
 		t.Error("a full cycle is not the same level")
 	}
 	// The wave travels diagonally: a cell further along the diagonal fires later.
-	if ledLevel(0, 0, .2, false, false) <= ledLevel(2, 2, .2, false, false) {
+	if ledLevel(0, 0, .2, markWorking, false) <= ledLevel(2, 2, .2, markWorking, false) {
 		t.Error("the wave does not travel diagonally")
 	}
 }
@@ -49,30 +49,60 @@ func TestTheWorkingMatrixMoves(t *testing.T) {
 // The blocked matrix breathes as one: every diode is at the same level at any
 // instant, and that level changes over a cycle.
 func TestTheBlockedMatrixBreathes(t *testing.T) {
-	if ledLevel(0, 0, .1, true, false) != ledLevel(2, 2, .1, true, false) {
+	if ledLevel(0, 0, .1, markBlocked, false) != ledLevel(2, 2, .1, markBlocked, false) {
 		t.Error("blocked diodes are out of step")
 	}
-	if ledLevel(1, 1, 0, true, false) == ledLevel(1, 1, .5, true, false) {
+	if ledLevel(1, 1, 0, markBlocked, false) == ledLevel(1, 1, .5, markBlocked, false) {
 		t.Error("blocked does not breathe")
+	}
+}
+
+// Finished and unread stays lit: nothing is running, so the grid does not
+// move, and every diode is the same so it reads as one steady light.
+func TestTheFinishedMatrixStaysLit(t *testing.T) {
+	if ledLevel(1, 1, 0, markFinished, false) != ledLevel(1, 1, .4, markFinished, false) {
+		t.Error("the finished matrix moves")
+	}
+	if ledLevel(0, 0, .2, markFinished, false) != ledLevel(2, 2, .2, markFinished, false) {
+		t.Error("finished diodes are uneven")
+	}
+	if ledLevel(1, 1, 0, markFinished, false) == 0 {
+		t.Error("the finished matrix is unlit")
 	}
 }
 
 // Reduced motion rests the matrix lit, without asking for frames.
 func TestStillMatrixRests(t *testing.T) {
-	if ledLevel(0, 0, 0, false, true) != ledLevel(0, 0, .5, false, true) {
+	if ledLevel(0, 0, 0, markWorking, true) != ledLevel(0, 0, .5, markWorking, true) {
 		t.Error("still working matrix moves")
 	}
-	if ledLevel(0, 0, 0, true, true) != ledLevel(2, 2, .5, true, true) {
+	if ledLevel(0, 0, 0, markBlocked, true) != ledLevel(2, 2, .5, markBlocked, true) {
 		t.Error("still blocked matrix moves")
 	}
 }
 
-// The states keep the same box, so a title never shifts as a state changes.
-func TestEveryStateTakesTheSameBox(t *testing.T) {
-	if statusMarkSize != 12 {
-		t.Errorf("the mark is %.0f wide, want 12", statusMarkSize)
+// A finished row with something unread carries the steady light; a read one
+// says nothing, and neither does a quiet row that never finished a turn.
+func TestWhichRowsCarryAMark(t *testing.T) {
+	cases := []struct {
+		name   string
+		status core.Status
+		unread int
+		want   statusMarkKind
+		marked bool
+	}{
+		{"working", core.StatusWorking, 0, markWorking, true},
+		{"blocked", core.StatusBlocked, 1, markBlocked, true},
+		{"finished unread", core.StatusDone, 2, markFinished, true},
+		{"finished read", core.StatusDone, 0, 0, false},
+		{"idle", core.StatusIdle, 0, 0, false},
+		{"idle with unread", core.StatusIdle, 1, 0, false},
+		{"unknown", core.StatusUnknown, 0, 0, false},
 	}
-	if core.BucketOf(core.StatusIdle) == core.BucketNeedsYou || core.BucketOf(core.StatusIdle) == core.BucketWorking {
-		t.Error("an idle session is in a marked bucket")
+	for _, c := range cases {
+		kind, marked := statusMarkKindFor(c.status, c.unread)
+		if marked != c.marked || (marked && kind != c.want) {
+			t.Errorf("%s: mark = (%v, %t), want (%v, %t)", c.name, kind, marked, c.want, c.marked)
+		}
 	}
 }

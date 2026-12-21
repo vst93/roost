@@ -690,9 +690,10 @@ var en = map[string]string{
 	"state.noSessionsBody":     "This source is connected and has not reported any sessions. Start one in the agent itself and it appears here.",
 
 	// Status
-	"status.working": "working",
-	"status.blocked": "needs you",
-	"status.done":    "done",
+	"status.working":    "working",
+	"status.blocked":    "needs you",
+	"status.done":       "done",
+	"status.doneUnread": "finished, unread",
 
 	// Composer
 	"composer.placeholder":            "Write a message…",
@@ -1636,9 +1637,10 @@ var zh = map[string]string{
 	"state.noSessionsTitle":    "还没有会话",
 	"state.noSessionsBody":     "这个来源已经连上，只是它还没有报告任何会话。在 agent 那边开一个，这里就会出现。",
 
-	"status.working": "进行中",
-	"status.blocked": "等你处理",
-	"status.done":    "已完成",
+	"status.working":    "进行中",
+	"status.blocked":    "等你处理",
+	"status.done":       "已完成",
+	"status.doneUnread": "已完成，待阅读",
 
 	"composer.placeholder":            "输入消息…",
 	"composer.placeholderTo":          "给 %s 发消息…",
