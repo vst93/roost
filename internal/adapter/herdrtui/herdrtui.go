@@ -98,12 +98,29 @@ type Adapter struct {
 	// how to read that file.
 	sources map[string]string
 	history [history.Pi + 1]*history.Adapter
+	// listedAt records the last successful List, so Watch can avoid an
+	// immediate duplicate list right after the client already listed.
+	listedAt time.Time
+	listedOK bool
+	// labels cache workspace and tab labels: they change on topology events,
+	// not on every status poll, and fetching them is two extra round trips per
+	// list over SSH or a relay.
+	labelsMu    sync.Mutex
+	labelsAt    time.Time
+	labelsValid bool
+	workspaces  map[string]inventoryLabel
+	tabs        map[string]inventoryLabel
+	// fileChecked remembers when a pane's session file was looked up, so a
+	// screen-only pane does not trigger a full pane list on every transcript
+	// read.
+	fileCheckMu sync.Mutex
+	fileChecked map[string]time.Time
 }
 
 // New builds the connection. It does not dial.
 func New(cfg Config) *Adapter {
 	terminalCtx, terminalCancel := context.WithCancel(context.Background())
-	a := &Adapter{cfg: cfg, socket: cfg.Socket, terminalCtx: terminalCtx, terminalCancel: terminalCancel, files: map[string]string{}, sources: map[string]string{}, agentPanes: map[string]bool{}}
+	a := &Adapter{cfg: cfg, socket: cfg.Socket, terminalCtx: terminalCtx, terminalCancel: terminalCancel, files: map[string]string{}, sources: map[string]string{}, agentPanes: map[string]bool{}, fileChecked: map[string]time.Time{}}
 	if a.socket == "" && cfg.Dial == nil {
 		a.socket = Discover()
 	}
@@ -198,6 +215,12 @@ type pool struct {
 	mu     sync.Mutex
 	idle   []*conn
 	next   int64
+	// closesAfterAnswer is learned when a reused connection turns out to be
+	// closed by the server after answering (herdr's normal request/response
+	// behaviour over SSH and a relay). Once known, connections are closed
+	// instead of pooled, so the next request does not spend a round trip
+	// writing to a dead socket and retrying.
+	closesAfterAnswer bool
 }
 
 func newPool(path string, dialFn func(context.Context) (net.Conn, error)) *pool {
@@ -274,9 +297,14 @@ func (p *pool) put(c *conn) {
 		c.close()
 		return
 	}
-	c.idleSince = time.Now()
 	p.mu.Lock()
+	if p.closesAfterAnswer {
+		p.mu.Unlock()
+		c.close()
+		return
+	}
 	if len(p.idle) < 4 {
+		c.idleSince = time.Now()
 		p.idle = append(p.idle, c)
 		p.mu.Unlock()
 		return
@@ -312,6 +340,9 @@ func (p *pool) call(ctx context.Context, method string, params any, out any) err
 	}
 	err = p.callOn(ctx, c, method, params, out)
 	if err != nil && reused && isTransportBreak(err) {
+		p.mu.Lock()
+		p.closesAfterAnswer = true
+		p.mu.Unlock()
 		c2, err2 := p.dial(ctx)
 		if err2 != nil {
 			return err2
@@ -480,6 +511,14 @@ type sessionRef struct {
 	Value  string `json:"value"`
 }
 
+// localFilesystem reports whether the paths a pane reports exist on this
+// machine. Over SSH or a relay the pane's cwd and session files live on the
+// other host, so reading the local paths would either fail or, worse, read an
+// unrelated file that happens to share the path.
+func (a *Adapter) localFilesystem() bool {
+	return a.cfg.Dial == nil || a.cfg.Local
+}
+
 // List includes each pane in the connected workspace inventory.
 func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	p, err := a.rpc()
@@ -493,11 +532,12 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	out := make([]core.Session, 0, len(panes))
 	var workspaces, tabs map[string]inventoryLabel
 	if len(panes) > 0 {
-		workspaces, tabs, err = paneLabels(ctx, p)
+		workspaces, tabs, err = a.cachedPaneLabels(ctx, p)
 		if err != nil {
 			return nil, err
 		}
 	}
+	local := a.localFilesystem()
 	files, sources := map[string]string{}, map[string]string{}
 	agentPanes := map[string]bool{}
 	// Two panes of the same agent in one folder cannot be told apart by the
@@ -530,8 +570,13 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			// no Agent identity is a terminal-only pane.
 			TerminalOnly: e.Agent == "",
 		}
-		resolved := applyAgentContextWith(&s, e, agentCwds[strings.ToLower(firstNonEmpty(e.AgentSession.Agent, e.Agent))+"|"+firstNonEmpty(e.Foreground, e.Cwd)] <= 1)
-		s.GitBranch = cachedGitBranch(s.Cwd)
+		resolved := ""
+		if local {
+			resolved = applyAgentContextWith(&s, e, agentCwds[strings.ToLower(firstNonEmpty(e.AgentSession.Agent, e.Agent))+"|"+firstNonEmpty(e.Foreground, e.Cwd)] <= 1)
+			s.GitBranch = cachedGitBranch(s.Cwd)
+		} else {
+			applyRemoteAgentContext(&s, e)
+		}
 		// A pane with no title at all falls back to the directory it runs in,
 		// shortened: that is what tells two panes of the same agent apart.
 		if strings.TrimSpace(s.Title) == "" {
@@ -540,19 +585,62 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		if e.Agent != "" {
 			agentPanes[e.PaneID] = true
 		}
-		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
-			files[e.PaneID] = e.AgentSession.Value
-			sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
-		} else if resolved != "" {
-			files[e.PaneID] = resolved
-			sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
+		if local {
+			if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
+				files[e.PaneID] = e.AgentSession.Value
+				sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
+			} else if resolved != "" {
+				files[e.PaneID] = resolved
+				sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
+			}
 		}
 		out = append(out, s)
 	}
 	a.mu.Lock()
 	a.files, a.sources, a.agentPanes = files, sources, agentPanes
+	a.listedAt = time.Now()
+	a.listedOK = true
 	a.mu.Unlock()
+	a.fileCheckMu.Lock()
+	a.fileChecked = map[string]time.Time{}
+	a.fileCheckMu.Unlock()
 	return out, nil
+}
+
+// freshList reports whether List ran recently enough that Watch can subscribe
+// to the known pane set without immediately listing again.
+func (a *Adapter) freshList() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.listedOK && time.Since(a.listedAt) < 2*time.Second
+}
+
+// cachedPaneLabels fetches workspace and tab labels at most once per label TTL.
+// A topology change invalidates the cache, and a label rename is picked up when
+// the TTL expires.
+func (a *Adapter) cachedPaneLabels(ctx context.Context, p *pool) (map[string]inventoryLabel, map[string]inventoryLabel, error) {
+	const labelsTTL = 30 * time.Second
+	a.labelsMu.Lock()
+	if a.labelsValid && time.Since(a.labelsAt) < labelsTTL {
+		ws, tabs := a.workspaces, a.tabs
+		a.labelsMu.Unlock()
+		return ws, tabs, nil
+	}
+	a.labelsMu.Unlock()
+	ws, tabs, err := paneLabels(ctx, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	a.labelsMu.Lock()
+	a.workspaces, a.tabs, a.labelsAt, a.labelsValid = ws, tabs, time.Now(), true
+	a.labelsMu.Unlock()
+	return ws, tabs, nil
+}
+
+func (a *Adapter) invalidateLabels() {
+	a.labelsMu.Lock()
+	a.labelsValid = false
+	a.labelsMu.Unlock()
 }
 
 // statusOf maps Herdr's strict AgentStatus vocabulary. `clear` is the OSC
@@ -647,6 +735,9 @@ func (a *Adapter) screenTranscript(ctx context.Context, paneID string) ([]core.E
 }
 
 func (a *Adapter) historyReader(ctx context.Context, paneID string) (*history.Adapter, string) {
+	if !a.localFilesystem() {
+		return nil, ""
+	}
 	a.mu.Lock()
 	path := a.files[paneID]
 	a.mu.Unlock()
@@ -670,6 +761,20 @@ func (a *Adapter) historyReader(ctx context.Context, paneID string) (*history.Ad
 // refreshTranscriptFile looks one pane up and records the session file its
 // runtime names, if any.
 func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
+	if !a.localFilesystem() {
+		return
+	}
+	const fileCheckTTL = 30 * time.Second
+	a.fileCheckMu.Lock()
+	if at := a.fileChecked[paneID]; !at.IsZero() && time.Since(at) < fileCheckTTL {
+		a.fileCheckMu.Unlock()
+		return
+	}
+	if a.fileChecked == nil {
+		a.fileChecked = map[string]time.Time{}
+	}
+	a.fileChecked[paneID] = time.Now()
+	a.fileCheckMu.Unlock()
 	p, err := a.rpc()
 	if err != nil {
 		return

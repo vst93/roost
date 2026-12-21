@@ -824,26 +824,85 @@ func (s *Server) proxyHermes(w http.ResponseWriter, r *http.Request, target Targ
 	proxy.ServeHTTP(w, r)
 }
 
-// RelayDialer returns a DialContext function that tunnels a virtual stream over
-// an authenticated HTTP/HTTPS or Unix-socket Roost Relay endpoint for herdr RPC.
-func RelayHTTPClient(endpoint, token string) (*http.Client, string, error) {
-	u, err := url.Parse(strings.TrimSpace(endpoint))
+// sharedRelayTransport returns one HTTP transport per relay endpoint. Each
+// herdr RPC or terminal stream used to create its own client and transport, so
+// every request paid a fresh TCP/TLS handshake to the relay even though relays
+// keep HTTP connections alive. Sharing the transport lets request/response
+// traffic reuse one connection; closing a stream no longer tears down the
+// pool. A short idleness timeout closes unused connections on its own.
+func sharedRelayTransport(endpoint string) (*http.Transport, error) {
+	trimmed := strings.TrimSpace(endpoint)
+	u, err := url.Parse(trimmed)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	if u.Scheme == "unix" || strings.HasPrefix(endpoint, "/") {
+	if u.Scheme == "unix" || strings.HasPrefix(trimmed, "/") {
 		sockPath := u.Path
 		if sockPath == "" {
-			sockPath = endpoint
+			sockPath = trimmed
+		}
+		key := "unix:" + sockPath
+		if v, ok := relayTransports.Load(key); ok {
+			return v.(*http.Transport), nil
 		}
 		tr := &http.Transport{
+			Proxy: nil,
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "unix", sockPath)
 			},
+			MaxIdleConns:        8,
+			MaxIdleConnsPerHost: 8,
+			IdleConnTimeout:     90 * time.Second,
 		}
+		actual, _ := relayTransports.LoadOrStore(key, tr)
+		if prev, ok := actual.(*http.Transport); ok {
+			return prev, nil
+		}
+		return tr, nil
+	}
+	key := "tcp:" + strings.TrimRight(trimmed, "/")
+	if v, ok := relayTransports.Load(key); ok {
+		return v.(*http.Transport), nil
+	}
+	tr := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   10 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          16,
+		MaxIdleConnsPerHost:   8,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
+	actual, _ := relayTransports.LoadOrStore(key, tr)
+	if prev, ok := actual.(*http.Transport); ok {
+		return prev, nil
+	}
+	return tr, nil
+}
+
+var relayTransports sync.Map // endpoint key -> *http.Transport
+
+// RelayHTTPClient returns an HTTP client for the relay endpoint. The
+// transport is shared across connections to the same endpoint so repeated RPC
+// calls reuse an established connection instead of handshaking again.
+func RelayHTTPClient(endpoint, token string) (*http.Client, string, error) {
+	trimmed := strings.TrimSpace(endpoint)
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return nil, "", err
+	}
+	tr, err := sharedRelayTransport(trimmed)
+	if err != nil {
+		return nil, "", err
+	}
+	if u.Scheme == "unix" || strings.HasPrefix(trimmed, "/") {
 		return &http.Client{Transport: tr, Timeout: 30 * time.Second}, "http://relay.local", nil
 	}
-	return &http.Client{Timeout: 30 * time.Second}, strings.TrimRight(endpoint, "/"), nil
+	return &http.Client{Transport: tr, Timeout: 30 * time.Second}, strings.TrimRight(trimmed, "/"), nil
 }
 
 func callRPC(ctx context.Context, hc *http.Client, base, token, targetID, socket string, payload []byte) ([]byte, error) {
@@ -912,16 +971,17 @@ func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket str
 	if err != nil {
 		return nil, err
 	}
-	tr := &http.Transport{}
+	tr, terr := sharedRelayTransport(trimmed)
+	if terr != nil {
+		return nil, terr
+	}
 	var ticketBase string
 	if u.Scheme == "unix" || strings.HasPrefix(trimmed, "/") {
 		sockPath := u.Path
 		if sockPath == "" {
 			sockPath = trimmed
 		}
-		tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "unix", sockPath)
-		}
+		_ = sockPath
 		u, _ = url.Parse("ws://relay.local")
 	} else {
 		switch u.Scheme {
@@ -959,12 +1019,11 @@ func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket str
 	}
 	ws, err := dialStream(ctx, u.String(), tr, headers, ticketBase, token)
 	if err != nil {
-		tr.CloseIdleConnections()
 		return nil, err
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
 	stream := websocket.NetConn(streamCtx, ws, websocket.MessageBinary)
-	c := &streamConn{Conn: stream, ws: ws, cancel: cancel, tr: tr}
+	c := &streamConn{Conn: stream, ws: ws, cancel: cancel}
 	// The relay's tunnel is judged by the same rule as the server's: a peer that
 	// stops answering pings closes the stream instead of blocking the caller.
 	pingStream(streamCtx, ws, streamPingInterval, streamPingTimeout, func() { _ = c.Close() })
@@ -977,7 +1036,6 @@ type streamConn struct {
 	net.Conn
 	ws     *websocket.Conn
 	cancel context.CancelFunc
-	tr     *http.Transport
 	once   sync.Once
 }
 
@@ -986,9 +1044,6 @@ func (c *streamConn) Close() error {
 		c.cancel()
 		_ = c.Conn.Close()
 		_ = c.ws.CloseNow()
-		if c.tr != nil {
-			c.tr.CloseIdleConnections()
-		}
 	})
 	return nil
 }
@@ -1115,9 +1170,6 @@ func (c *rpcStreamConn) Close() error {
 		c.closed = true
 		if c.cancel != nil {
 			c.cancel()
-		}
-		if c.http != nil && c.http.Transport != nil {
-			c.http.CloseIdleConnections()
 		}
 		_ = c.pw.Close()
 		_ = c.pr.Close()

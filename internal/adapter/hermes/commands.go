@@ -70,7 +70,7 @@ func (a *Adapter) handleCommandReply(ctx context.Context, w *wsConn, runtime str
 	notice := joinCommandText(reply.Warning, reply.Notice)
 	switch reply.Type {
 	case "", "exec", "plugin":
-		a.ReadUsage(ctx, session.ID)
+		a.readUsage(ctx, session.ID, true)
 		return joinCommandText(reply.Output, notice), nil
 	case "send", "skill":
 		message := strings.TrimSpace(firstNonEmpty(reply.Message, reply.Display))
@@ -94,7 +94,7 @@ func (a *Adapter) handleCommandReply(ctx context.Context, w *wsConn, runtime str
 	case "prefill":
 		return joinCommandText(reply.Message, notice), nil
 	default:
-		a.ReadUsage(ctx, session.ID)
+		a.readUsage(ctx, session.ID, true)
 		return joinCommandText(reply.Output, reply.Message, notice), nil
 	}
 }

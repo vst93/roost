@@ -225,6 +225,28 @@ func (a *App) readTerminal() {
 	}
 }
 
+// terminalPollDelay is how long the terminal view waits before re-reading a
+// pane's screen when no live control stream is attached. A local socket answers
+// in microseconds; a screen read over SSH or a relay is a full round trip, so
+// remote panes poll several times slower and still refresh quickly after input.
+func (a *App) terminalPollDelay(t *termPane) time.Duration {
+	local := true
+	if t != nil {
+		src := t.source
+		local = !(src.Remote || src.ViaHub != "" || src.Transport != "")
+	}
+	if t != nil && t.inputReceived {
+		if local {
+			return 40 * time.Millisecond
+		}
+		return 150 * time.Millisecond
+	}
+	if local {
+		return 250 * time.Millisecond
+	}
+	return time.Second
+}
+
 func (a *App) readTerminalPane(t *termPane) {
 	if t == nil || !t.original || !a.termOpen.Get() || t.loading || !a.termLive(t) {
 		return
@@ -407,10 +429,7 @@ func (a *App) originalTerminalView() {
 		if !p.keyboard || !p.ready || t.loading || c.WindowHidden().Get() || p.native.live.Load() {
 			return 0
 		}
-		if t.inputReceived {
-			return 40 * time.Millisecond
-		}
-		return 250 * time.Millisecond
+		return a.terminalPollDelay(t)
 	}, func(delay, _ time.Duration) {
 		if delay > 0 {
 			ui.OnCleanup(c.After(delay, func() {

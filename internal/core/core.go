@@ -670,6 +670,10 @@ type Notice struct {
 	Message string `json:"message,omitempty"`
 	// Err is a transport failure the person must see, verbatim.
 	Err string `json:"err,omitempty"`
+	// Unchanged is true on a source-level notice from an automatic re-list
+	// that found exactly the same sessions. The window does not need to reload
+	// the open transcript for a poll that confirmed nothing changed.
+	Unchanged bool `json:"unchanged,omitempty"`
 	// RoomsChanged is true when the runtime says a group chat changed. The
 	// notice carries no payload on purpose: what changed is a room's state and
 	// log, and both are re-read rather than patched, so a missed or reordered

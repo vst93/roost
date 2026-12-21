@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,6 +41,11 @@ type sshFixture struct {
 	// discovery overrides the shell probe output when set, so a test can model
 	// a host that reports several candidates or extra profile noise.
 	discovery string
+	// accepts and execs count authenticated connections and discovery shells,
+	// so a test can assert that repeated dials share one connection and do not
+	// re-probe the far side.
+	accepts atomic.Int64
+	execs   atomic.Int64
 }
 
 func newSSHFixture(t *testing.T, user, password string, pub ssh.PublicKey) *sshFixture {
@@ -111,6 +118,7 @@ func (f *sshFixture) session(ch ssh.NewChannel) {
 	for req := range reqs {
 		switch req.Type {
 		case "exec":
+			f.execs.Add(1)
 			if req.WantReply {
 				_ = req.Reply(true, nil)
 			}
@@ -146,6 +154,7 @@ func (f *sshFixture) serve() {
 		if err != nil {
 			return
 		}
+		f.accepts.Add(1)
 		go f.handle(nc)
 	}
 }
@@ -618,5 +627,73 @@ func TestParseSSHRemoteCandidates(t *testing.T) {
 		if !strings.HasSuffix(strings.TrimSpace(script), "exit 0") {
 			t.Fatalf("the %s discovery script does not end with exit 0", kind)
 		}
+	}
+}
+
+// Two channels opened for the same host share the one authenticated SSH
+// connection: a herdr RPC or a Hermes HTTP connection must not pay a full
+// handshake per channel (the OpenSSH ControlMaster idea).
+func TestSSHReusesTheAuthenticatedConnectionAcrossDials(t *testing.T) {
+	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
+	f.withHome(t)
+	cfg := f.config("password")
+	cfg.Password = "s3cret"
+	for i := 0; i < 3; i++ {
+		if err := f.roundTrip(t, cfg); err != nil {
+			t.Fatalf("dial %d: %v", i+1, err)
+		}
+	}
+	if got := f.accepts.Load(); got != 1 {
+		t.Fatalf("accepted %d SSH connection(s) for three channels, want 1", got)
+	}
+}
+
+// Concurrent dials for one target coalesce into a single handshake rather than
+// starting several at once.
+func TestSSHConcurrentDialsShareOneHandshake(t *testing.T) {
+	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
+	f.withHome(t)
+	cfg := f.config("password")
+	cfg.Password = "s3cret"
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- f.roundTrip(t, cfg)
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent round trip: %v", err)
+		}
+	}
+	if got := f.accepts.Load(); got != 1 {
+		t.Fatalf("accepted %d SSH connection(s) for concurrent dials, want 1", got)
+	}
+}
+
+// Auto-discovery runs its shell probe once; later dials reuse the resolved
+// socket without starting another shell on the far side.
+func TestSSHAutoDiscoveryProbesOnceAndReusesTheResult(t *testing.T) {
+	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
+	f.withHome(t)
+	cfg := f.config("password")
+	cfg.Password = "s3cret"
+	cfg.RemoteAddr = ""
+	cfg.RemoteKind = "herdr"
+	for i := 0; i < 3; i++ {
+		if err := f.roundTrip(t, cfg); err != nil {
+			t.Fatalf("dial %d: %v", i+1, err)
+		}
+	}
+	if got := f.execs.Load(); got != 1 {
+		t.Fatalf("discovery shell ran %d time(s), want 1", got)
+	}
+	if got := f.accepts.Load(); got != 1 {
+		t.Fatalf("accepted %d SSH connection(s), want 1", got)
 	}
 }

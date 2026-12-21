@@ -55,6 +55,21 @@ func (a *App) View() {
 	// The context the view is made in: notices are posted to it, so their
 	// work runs at the start of a frame on the UI side.
 	a.viewCtx.Store(c)
+	// A hidden window keeps its push streams, but slows periodic remote polls.
+	// Showing it again refreshes connected sources at once.
+	wasHidden := c.WindowHidden().Peek()
+	ui.Watch(func() bool { return c.WindowHidden().Get() }, func(hidden, _ bool) {
+		if hidden == wasHidden {
+			return
+		}
+		wasHidden = hidden
+		if a.client != nil {
+			a.client.SetBackground(hidden)
+		}
+		if !hidden {
+			a.ResumeConnections()
+		}
+	})
 	// The reading width follows the window and the settings as they move:
 	// it is a memo over them, read wherever the width is bound. The window
 	// it reads has to be the one the view is in.

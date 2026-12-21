@@ -35,6 +35,8 @@ type Conn struct {
 	// wake ends a backoff wait early when the app comes back to the foreground
 	// or regains a network.
 	wake chan struct{}
+	// pace resets the list timer to the base cadence after a manual refresh.
+	pace chan struct{}
 }
 
 // State is a connection's health, which the header and the sidebar show.
@@ -86,6 +88,18 @@ type Client struct {
 	roomErr map[core.SourceID]error
 	// roomTimers coalesce a burst of change events into one re-read per source.
 	roomTimers map[core.SourceID]*time.Timer
+	// roomsAt records when a source's group chats were last read, so a list
+	// tick does not re-read every room's state each time.
+	roomsAt map[core.SourceID]time.Time
+	// waiting marks connections parked on a reconnect wait, so Wake does not
+	// leave stale tokens for connected sources.
+	waiting map[core.SourceID]bool
+	// lastNotice records the last push notice per source; a recent push relaxes
+	// nothing: it restarts the list cadence at its base interval.
+	lastNotice map[core.SourceID]time.Time
+	// background is true while the window is hidden/minimised: live push streams
+	// stay connected, but the periodic reconciliation list runs slower.
+	background bool
 }
 
 // New builds an empty client.
@@ -102,6 +116,9 @@ func New() *Client {
 		totals:       map[core.SourceID]int{},
 		rooms:        map[core.SourceID][]core.Room{},
 		roomErr:      map[core.SourceID]error{},
+		roomsAt:      map[core.SourceID]time.Time{},
+		waiting:      map[core.SourceID]bool{},
+		lastNotice:   map[core.SourceID]time.Time{},
 	}
 }
 
@@ -125,7 +142,7 @@ func (c *Client) Add(ctx context.Context, src core.Source, build Factory) *Conn 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	c.cancels[src.ID] = cancel
-	conn := &Conn{Source: src, State: StateConnecting, ctx: ctx, wake: make(chan struct{}, 1)}
+	conn := &Conn{Source: src, State: StateConnecting, ctx: ctx, wake: make(chan struct{}, 1), pace: make(chan struct{}, 1)}
 	c.conns[src.ID] = conn
 	c.mu.Unlock()
 
@@ -154,6 +171,14 @@ func (c *Client) Add(ctx context.Context, src core.Source, build Factory) *Conn 
 const (
 	backoffFirst = time.Second
 	backoffMax   = 30 * time.Second
+	// Remote targets sit behind a network that can be gone for minutes: a
+	// longer ceiling avoids paying for a SSH handshake every 30 seconds while
+	// a laptop is asleep. A local socket gets a fresh attempt sooner.
+	backoffMaxRemote = 2 * time.Minute
+	// Only a connection that stayed healthy for a while resets the retry
+	// schedule; a source that connects and immediately drops again must climb
+	// the ladder rather than hammering the runtime once a second.
+	backoffResetAfter = 10 * time.Second
 )
 
 // listInterval is how often a connected source is re-listed. It is slower than
@@ -176,10 +201,46 @@ func listIntervalFor(src core.Source) time.Duration {
 	return localListInterval
 }
 
+// nextListInterval is the adaptive list cadence. A source with a healthy push
+// stream (Watch) only re-lists to reconcile: when a re-list finds nothing new
+// the interval doubles up to four times its base, and any change, push notice
+// or manual refresh returns it to the base. Poll-only sources keep the base
+// cadence because the list is their only source of changes.
+func nextListInterval(base, current time.Duration, unchanged, canRelax bool) time.Duration {
+	if !unchanged || !canRelax {
+		return base
+	}
+	next := current * 2
+	if next < base {
+		return base
+	}
+	ceiling := base * 4
+	if next > ceiling {
+		return ceiling
+	}
+	return next
+}
+
 // roomRefreshDelay is how long a group-chat change waits for company before the
 // list is re-read. It is longer than a display frame because the read is several
 // round trips, and shorter than the interval a person would notice.
 const roomRefreshDelay = 250 * time.Millisecond
+
+// roomRefreshMinGap bounds how often a burst of group-chat change events can
+// re-read every room's state. The runtime signals changes as events; a busy
+// room emits a stream of them, and each read is one list call plus one state
+// call per room.
+const roomRefreshMinGap = time.Second
+
+// roomsReconcileInterval is the background cadence for re-reading a source's
+// group chats when no change event arrives. Change events carry the live path;
+// this is only the safety net for a missed event.
+func roomsReconcileInterval(src core.Source) time.Duration {
+	if src.Remote || src.ViaHub != "" || src.Transport != "" {
+		return time.Minute
+	}
+	return 15 * time.Second
+}
 
 // run keeps one connection alive: list, watch, and reconnect with backoff when
 // the runtime goes away.
@@ -188,27 +249,37 @@ func (c *Client) run(ctx context.Context, conn *Conn) {
 	// connectedOnce remembers that this source has worked at least once, which
 	// is what separates "reconnecting" from "never connected".
 	connectedOnce := false
+	ceiling := backoffCeilingFor(conn.Source)
 	for {
 		if ctx.Err() != nil {
 			return
 		}
 		wasConnected := conn.State == StateConnected
-		err := c.pump(ctx, conn)
+		held, err := c.pump(ctx, conn)
 		if ctx.Err() != nil {
 			return
 		}
-		if conn.State == StateConnected {
+		healthy := connectionHealthy(true, held)
+		if held > 0 || conn.State == StateConnected {
 			connectedOnce = true
 		}
 		if err != nil {
 			c.fail(conn, err, connectedOnce && !wasConnected || connectedOnce)
 		}
-		backoff = nextWait(backoff, connectedOnce)
+		// Reset only a connection that stayed healthy: a source that connects
+		// and dies immediately keeps climbing instead of retrying every second.
+		backoff = nextWait(backoff, healthy)
 		// A wait that can be told to end: a test drives it, and Close cancels the
 		// context that owns it. The delay is jittered so that sources which fail
 		// together — the usual case, since they share one network — do not come
 		// back in lockstep and pile onto the same runtime.
+		c.mu.Lock()
+		c.waiting[conn.Source.ID] = true
+		c.mu.Unlock()
 		cont, woken := waitOutWake(ctx, jitter(backoff), conn.wake)
+		c.mu.Lock()
+		delete(c.waiting, conn.Source.ID)
+		c.mu.Unlock()
 		if !cont {
 			return
 		}
@@ -216,18 +287,30 @@ func (c *Client) run(ctx context.Context, conn *Conn) {
 			// A wake means the world changed (foreground, new network): start
 			// the schedule over instead of serving the rest of a long backoff.
 			backoff = backoffFirst
+			ceiling = backoffCeilingFor(conn.Source)
 		} else {
-			backoff = nextBackoff(backoff)
+			backoff = nextBackoffTo(backoff, ceiling)
 		}
 	}
 }
 
-// nextWait is the delay a reconnect attempt should use. A source that has worked
-// before starts again from the shortest wait: the old rule kept the ceiling
-// forever, so one outage made every later recovery take half a minute. Only a
-// source that has never connected climbs the schedule.
-func nextWait(backoff time.Duration, connectedOnce bool) time.Duration {
-	if connectedOnce {
+func connectionHealthy(connected bool, held time.Duration) bool {
+	return connected && held >= backoffResetAfter
+}
+
+func backoffCeilingFor(src core.Source) time.Duration {
+	if src.Remote || src.ViaHub != "" || src.Transport != "" {
+		return backoffMaxRemote
+	}
+	return backoffMax
+}
+
+// nextWait is the delay a reconnect attempt should use. A connection that
+// stayed healthy before dropping starts again from the shortest wait; a link
+// that keeps failing climbs the schedule instead of being retried every
+// second.
+func nextWait(backoff time.Duration, healthy bool) time.Duration {
+	if healthy {
 		return backoffFirst
 	}
 	return backoff
@@ -274,17 +357,55 @@ func waitOutWake(ctx context.Context, d time.Duration, wake <-chan struct{}) (co
 	}
 }
 
+// SetBackground slows periodic re-listing while the window is hidden. Push
+// streams stay connected, so changes still arrive; the reconciliation poll is
+// only reduced. Showing the window again restores the normal cadence.
+func (c *Client) SetBackground(background bool) {
+	c.mu.Lock()
+	if c.closed || c.background == background {
+		c.mu.Unlock()
+		return
+	}
+	c.background = background
+	for _, conn := range c.conns {
+		if conn.pace != nil {
+			select {
+			case conn.pace <- struct{}{}:
+			default:
+			}
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *Client) backgrounded() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.background
+}
+
+// listBaseFor is the base cadence for one connection, slowed in the
+// background so a hidden window does not keep a remote link busy.
+func (c *Client) listBaseFor(conn *Conn) time.Duration {
+	base := listIntervalFor(conn.Source)
+	if c.backgrounded() {
+		base *= 3
+	}
+	return base
+}
+
 // Wake ends the backoff wait of every connection that is waiting to retry, so
 // a phone that just came back to the foreground or changed networks retries
-// now rather than after the schedule's delay.
+// now rather than after the schedule's delay. Connected sources are not given
+// a stale token; their list cadence is refreshed separately.
 func (c *Client) Wake() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
 		return
 	}
-	for _, conn := range c.conns {
-		if conn.wake == nil {
+	for id, conn := range c.conns {
+		if conn.wake == nil || !c.waiting[id] {
 			continue
 		}
 		select {
@@ -292,34 +413,52 @@ func (c *Client) Wake() {
 		default:
 		}
 	}
+	for _, conn := range c.conns {
+		if conn.pace != nil {
+			select {
+			case conn.pace <- struct{}{}:
+			default:
+			}
+		}
+	}
 }
 
 // nextBackoff is the doubling rule as a function, so its ceiling is one assertion
 // rather than an inference from a retry log.
 func nextBackoff(d time.Duration) time.Duration {
-	if d >= backoffMax {
-		return backoffMax
+	return nextBackoffTo(d, backoffMax)
+}
+
+func nextBackoffTo(d, ceiling time.Duration) time.Duration {
+	if ceiling <= 0 {
+		ceiling = backoffMax
+	}
+	if d >= ceiling {
+		return ceiling
 	}
 	d *= 2
-	if d > backoffMax {
-		return backoffMax
+	if d > ceiling {
+		return ceiling
 	}
 	return d
 }
 
 // pump does one connection's lifetime: read the list, then watch until the
-// connection ends.
-func (c *Client) pump(ctx context.Context, conn *Conn) error {
+// connection ends. It reports how long the connection stayed up after its
+// successful list, so the caller can tell a healthy link from a flap.
+func (c *Client) pump(ctx context.Context, conn *Conn) (held time.Duration, err error) {
 	listCtx, listCancel := context.WithTimeout(ctx, 20*time.Second)
 	sessions, err := conn.Adapter.List(listCtx)
 	listCancel()
 	if err != nil {
-		return err
+		return 0, err
 	}
+	connectedAt := time.Now()
+	defer func() { held = time.Since(connectedAt) }()
 	c.mu.Lock()
 	if c.closed || c.conns[conn.Source.ID] != conn {
 		c.mu.Unlock()
-		return context.Canceled
+		return 0, context.Canceled
 	}
 	conn.State = StateConnected
 	conn.Err = nil
@@ -347,9 +486,8 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 	c.mu.Unlock()
 	c.stateChanged()
 	// Rooms are read once here so the first paint already has them; afterwards
-	// they follow the same tick as the session list, plus the runtime's own
-	// change events.
-	c.refreshRooms(ctx, conn)
+	// they follow their own change events with a slow reconciliation cadence.
+	c.refreshRooms(ctx, conn, true)
 	c.notify(core.Notice{Source: conn.Source.ID})
 
 	// Push streams do not necessarily include sessions created elsewhere. Keep
@@ -370,26 +508,80 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 			})
 		}()
 	}
-	t := time.NewTicker(listIntervalFor(conn.Source))
-	defer t.Stop()
+	base := c.listBaseFor(conn)
+	interval := base
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	resetTimer := func(d time.Duration) {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(d)
+	}
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return 0, nil
 		case err := <-watchDone:
 			if adapter.IsUnsupported(err) {
 				// Older Herdr versions do not expose events.subscribe. Keep the
 				// existing list refresh path alive for those runtimes.
 				watchDone = nil
+				base = c.listBaseFor(conn)
+				interval = base
+				resetTimer(interval)
 				continue
 			}
-			return err
-		case <-t.C:
-			if err := c.refresh(ctx, conn); err != nil {
-				return err
+			return 0, err
+		case <-conn.pace:
+			base = c.listBaseFor(conn)
+			interval = base
+			resetTimer(interval)
+		case <-timer.C:
+			changed, err := c.refresh(ctx, conn, false, false)
+			if err != nil {
+				return 0, err
 			}
+			base = c.listBaseFor(conn)
+			relax := watchDone != nil && !c.sourceActive(conn.Source.ID) && !c.recentNotice(conn.Source.ID)
+			interval = nextListInterval(base, interval, !changed, relax)
+			timer.Reset(interval)
 		}
 	}
+}
+
+// sourceActive reports whether a source has a turn running or a question
+// waiting. A screen-backed runtime's transcript can change without the list
+// changing, so an active session keeps the base cadence instead of slowing to
+// the idle ceiling.
+func (c *Client) sourceActive(id core.SourceID) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, s := range c.sessions {
+		if s.Source == id && (s.Status == core.StatusWorking || s.Status == core.StatusBlocked) {
+			return true
+		}
+	}
+	return false
+}
+
+// recentNotice reports whether a push notice arrived since the last base
+// interval, in which case the reconciliation poll must not relax yet.
+func (c *Client) recentNotice(id core.SourceID) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	at := c.lastNotice[id]
+	if at.IsZero() {
+		return false
+	}
+	conn := c.conns[id]
+	if conn == nil {
+		return true
+	}
+	return time.Since(at) < listIntervalFor(conn.Source)
 }
 
 // fail records a connection failure and tells the listeners. reconnecting is
@@ -508,7 +700,15 @@ func (c *Client) roomsChanged(id core.SourceID) {
 		return
 	}
 	conn := c.conns[id]
-	c.roomTimers[id] = time.AfterFunc(roomRefreshDelay, func() {
+	delay := roomRefreshDelay
+	if last, ok := c.roomsAt[id]; ok {
+		if since := time.Since(last); since < roomRefreshMinGap {
+			if wait := roomRefreshMinGap - since; wait > delay {
+				delay = wait
+			}
+		}
+	}
+	c.roomTimers[id] = time.AfterFunc(delay, func() {
 		c.mu.Lock()
 		delete(c.roomTimers, id)
 		live := !c.closed && c.conns[id] == conn
@@ -516,7 +716,7 @@ func (c *Client) roomsChanged(id core.SourceID) {
 		if !live {
 			return
 		}
-		c.refreshRooms(conn.ctx, conn)
+		c.refreshRooms(conn.ctx, conn, true)
 		// The notice keeps the flag: the window has to redraw the room rows and
 		// re-read the open room's log, and those are its decisions, not this
 		// layer's.
@@ -647,6 +847,12 @@ func (c *Client) applyNoticeIf(n core.Notice, pushed bool, answered *core.Ask) b
 				}
 			}
 		}
+	}
+	if pushed && n.Source != "" {
+		if c.lastNotice == nil {
+			c.lastNotice = map[core.SourceID]time.Time{}
+		}
+		c.lastNotice[n.Source] = time.Now()
 	}
 	c.mu.Unlock()
 	c.notify(n)
@@ -1016,10 +1222,20 @@ func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
 	if !ok {
 		return errors.New("no connection")
 	}
-	return c.refresh(ctx, conn)
+	_, err := c.refresh(ctx, conn, true, true)
+	if err == nil && conn.pace != nil {
+		select {
+		case conn.pace <- struct{}{}:
+		default:
+		}
+	}
+	return err
 }
 
-func (c *Client) refresh(ctx context.Context, conn *Conn) error {
+// refresh re-lists a source and reports whether its sessions changed. force
+// marks a user-initiated refresh (the window should reload the open transcript
+// even when the list is identical) and rooms forces the slower room read.
+func (c *Client) refresh(ctx context.Context, conn *Conn, force, rooms bool) (bool, error) {
 	id := conn.Source.ID
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -1032,13 +1248,14 @@ func (c *Client) refresh(ctx context.Context, conn *Conn) error {
 			// source has worked, and it is the link that went away.
 			c.fail(conn, err, conn.State == StateConnected)
 		}
-		return err
+		return false, err
 	}
 	c.mu.Lock()
 	if c.closed || c.conns[id] != conn {
 		c.mu.Unlock()
-		return context.Canceled
+		return false, context.Canceled
 	}
+	before := c.sourceSessionsLocked(id)
 	conn.State, conn.Err = StateConnected, nil
 	delete(c.status, id)
 	for i := range sessions {
@@ -1051,10 +1268,29 @@ func (c *Client) refresh(ctx context.Context, conn *Conn) error {
 	}
 	c.recordTotalLocked(conn, len(sessions))
 	c.mergeLocked(id, sessions)
+	after := c.sourceSessionsLocked(id)
+	changed := !reflect.DeepEqual(before, after)
+	if force {
+		c.lastNotice[id] = time.Now()
+	}
 	c.mu.Unlock()
-	c.refreshRooms(ctx, conn)
-	c.notify(core.Notice{Source: id})
-	return nil
+	c.refreshRooms(ctx, conn, force || rooms)
+	if force || changed {
+		c.notify(core.Notice{Source: id})
+	} else {
+		c.notify(core.Notice{Source: id, Unchanged: true})
+	}
+	return changed, nil
+}
+
+func (c *Client) sourceSessionsLocked(id core.SourceID) []core.Session {
+	var out []core.Session
+	for _, s := range c.sessions {
+		if s.Source == id {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // refreshRooms re-reads one source's group chats.
@@ -1063,11 +1299,23 @@ func (c *Client) refresh(ctx context.Context, conn *Conn) error {
 // not a session, and a runtime that has no rooms is not a runtime that failed.
 // A connection without RoomReader, or one whose runtime refuses the groups
 // methods, simply keeps no rooms, and the sidebar draws no room section.
-func (c *Client) refreshRooms(ctx context.Context, conn *Conn) {
+func (c *Client) refreshRooms(ctx context.Context, conn *Conn, force bool) {
 	reader, ok := conn.Adapter.(adapter.RoomReader)
 	if !ok {
 		return
 	}
+	id := conn.Source.ID
+	c.mu.Lock()
+	if !force {
+		if last := c.roomsAt[id]; !last.IsZero() && time.Since(last) < roomsReconcileInterval(conn.Source) {
+			c.mu.Unlock()
+			return
+		}
+	}
+	// Record the attempt, not just the success, so a failing room read is on
+	// the same cadence instead of hammering the gateway every list tick.
+	c.roomsAt[id] = time.Now()
+	c.mu.Unlock()
 	rooms, err := reader.Rooms(ctx)
 	// Unsupported is "this runtime has no groups", which is not a failure: the
 	// section is absent, and nothing is reported to the person. A cancelled read
@@ -1215,6 +1463,9 @@ func (c *Client) remove(id core.SourceID, readOnlyOnly bool) {
 	delete(c.totals, id)
 	delete(c.rooms, id)
 	delete(c.roomErr, id)
+	delete(c.roomsAt, id)
+	delete(c.waiting, id)
+	delete(c.lastNotice, id)
 	c.mergeLocked(id, nil)
 	a := conn.Adapter
 	c.mu.Unlock()

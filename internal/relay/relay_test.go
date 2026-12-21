@@ -708,3 +708,23 @@ func TestRelayProxiesHermesWebSocketWithRelayTicket(t *testing.T) {
 		t.Fatalf("proxied hermes websocket reply = %q, %v", got, err)
 	}
 }
+
+// Relay RPC and stream connections to the same endpoint share one HTTP
+// transport, so repeated herdr calls reuse keep-alive connections instead of
+// paying a TCP/TLS handshake per request.
+func TestRelayHTTPClientSharesTransportPerEndpoint(t *testing.T) {
+	c1, base1, err := RelayHTTPClient("https://relay.example.test:9443/", "token-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, base2, err := RelayHTTPClient("https://relay.example.test:9443", "token-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base1 != base2 {
+		t.Fatalf("bases differ: %q and %q", base1, base2)
+	}
+	if c1.Transport == nil || c1.Transport != c2.Transport {
+		t.Fatal("two clients for the same relay endpoint did not share a transport")
+	}
+}

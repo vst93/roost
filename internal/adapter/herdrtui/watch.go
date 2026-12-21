@@ -34,37 +34,41 @@ func (a *Adapter) Watch(ctx context.Context, emit func(core.Notice)) error {
 		a.watchMu.Unlock()
 	}()
 
+	// The client lists before starting Watch, so an immediate second List is a
+	// duplicate set of RPCs. Reuse that result when it is fresh; a direct
+	// Watch call (no prior List) still lists first.
+	needList := !a.freshList()
 	for {
 		if ctx.Err() != nil {
 			return nil
 		}
-		listCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		sessions, listErr := a.List(listCtx)
-		cancel()
-		if listErr != nil {
-			if ctx.Err() != nil {
-				return nil
+		if needList {
+			listCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			sessions, listErr := a.List(listCtx)
+			cancel()
+			if listErr != nil {
+				if ctx.Err() != nil {
+					return nil
+				}
+				return listErr
 			}
-			return listErr
-		}
-		for _, session := range sessions {
-			if session.Agent != "" {
-				a.emitNotice(core.Notice{Session: session.ID, Status: session.Status})
+			for _, session := range sessions {
+				if session.Agent != "" {
+					a.emitNotice(core.Notice{Session: session.ID, Status: session.Status})
+				}
 			}
 		}
+		needList = true
 		a.mu.Lock()
 		paneIDs := make([]string, 0, len(a.agentPanes))
 		for paneID := range a.agentPanes {
 			paneIDs = append(paneIDs, paneID)
 		}
 		a.mu.Unlock()
-		if len(paneIDs) == 0 {
-			if !waitWatch(ctx, time.Second) {
-				return nil
-			}
-			continue
-		}
 
+		// Subscribing with topology events only is valid when no agent pane is
+		// open yet. It receives pane.created and wakes this loop instead of
+		// re-listing the whole runtime every second waiting for one.
 		err := a.watchSubscription(ctx, paneIDs)
 		if ctx.Err() != nil {
 			return nil
@@ -73,6 +77,7 @@ func (a *Adapter) Watch(ctx context.Context, emit func(core.Notice)) error {
 			return err
 		}
 		if errors.Is(err, errEventsLost) || errors.Is(err, errTopologyChanged) {
+			a.invalidateLabels()
 			if !waitWatch(ctx, time.Second) {
 				return nil
 			}
@@ -195,7 +200,7 @@ func (a *Adapter) watchSubscription(ctx context.Context, paneIDs []string) error
 			// The turn's end is when the session file just gained a response;
 			// reading it now puts the new occupancy on the row immediately
 			// instead of at the next list refresh.
-			a.emitNotice(core.Notice{Session: d.PaneID, Status: statusOf(d.AgentStatus), Usage: a.paneUsage(d.PaneID, nil)})
+			a.emitNotice(core.Notice{Session: d.PaneID, Status: statusOf(d.AgentStatus), Usage: a.paneUsage(d.PaneID, nil), TranscriptChanged: true})
 		case "pane_updated", "pane.updated":
 			var p agentEntry
 			if json.Unmarshal(event.Data, &p) != nil || p.PaneID == "" {

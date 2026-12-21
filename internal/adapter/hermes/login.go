@@ -110,7 +110,7 @@ func (l *loginState) login(ctx context.Context) error {
 	l.mu.Unlock()
 
 	jar, _ := newJar()
-	hc := &http.Client{Timeout: 25 * time.Second, Jar: jar, Transport: &http.Transport{Proxy: nil}}
+	hc := &http.Client{Timeout: 25 * time.Second, Jar: jar, Transport: l.transport()}
 
 	verifier, challenge, err := pkce()
 	if err != nil {
@@ -276,11 +276,22 @@ func (l *loginState) doRefresh(ctx context.Context) error {
 	return nil
 }
 
+func (l *loginState) transport() *http.Transport {
+	tr := &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 2, IdleConnTimeout: 60 * time.Second}
+	// The sign-in flow uses the same tunnel as the connection it signs in to:
+	// building a plain transport here would dial 127.0.0.1 locally over SSH or
+	// a relay instead of asking the remote gateway.
+	if l.cfg.DialContext != nil {
+		tr.DialContext = l.cfg.DialContext
+	}
+	return tr
+}
+
 func (l *loginState) http() *http.Client {
 	l.mu.Lock()
 	jar := l.jar
 	l.mu.Unlock()
-	c := &http.Client{Timeout: 25 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	c := &http.Client{Timeout: 25 * time.Second, Transport: l.transport()}
 	if jar != nil {
 		c.Jar = jar.jar
 	}

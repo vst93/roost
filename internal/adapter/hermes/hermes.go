@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"net"
 	"net/http"
@@ -79,9 +80,6 @@ type Adapter struct {
 	// that connects after one was asked answers it through approval.respond,
 	// which is a different call from replying to a live server request.
 	snapPrompts map[string]snapshotPrompt
-	// runtime maps a stored session id to the runtime id the gateway assigned,
-	// which lasts only as long as the connection that minted it.
-	runtime map[string]string
 	// generation is the execution generation `session.resume` last reported per
 	// runtime session. `session.interrupt` must name it: the gateway refuses a
 	// control addressed at a generation that has already moved on, which is how
@@ -101,7 +99,59 @@ type Adapter struct {
 	// rooms remembers whether this gateway has the groups.* family, so a
 	// runtime without group chats is asked once and then drawn without them.
 	rooms roomSupport
+	// listMu coalesces concurrent List calls: a ticker and a manual refresh
+	// (or a reconnect and a settings test) share one page walk rather than
+	// each starting their own.
+	listMu     sync.Mutex
+	listFlight *hermesListCall
+	// listCache remembers the last full listing's first page and total. When
+	// the head of a large listing is unchanged and the total matches, the
+	// older pages are reused instead of walking every page again.
+	listCacheValid    bool
+	listCacheFiltered bool
+	listCacheSig      string
+	listCacheTotal    int
+	listCacheRows     []sessionRow
+	listCacheAt       time.Time
+	// usage cache: switching between sessions should not re-read stats and
+	// info that arrived seconds ago.
+	usageMu sync.Mutex
+	usageAt map[string]time.Time
+	// room state cache reuses a room's state when groups.list reports the same
+	// revision, sequence and timestamp; only changed rooms ask for state.
+	roomCacheMu   sync.Mutex
+	roomCacheConn *wsConn
+	roomCache     map[string]cachedRoomState
+	// dialing coalesces concurrent WebSocket dials on a reconnect.
+	dialing *hermesDial
 }
+
+type hermesListCall struct {
+	done     chan struct{}
+	sessions []core.Session
+	err      error
+}
+
+type hermesDial struct {
+	done chan struct{}
+	conn *wsConn
+	err  error
+}
+
+type cachedRoomState struct {
+	revision  int64
+	latestSeq int64
+	updatedAt float64
+	state     groupState
+	at        time.Time
+}
+
+// listCacheTTL bounds how long an unchanged first page is trusted to stand for
+// the older pages too. A full walk still happens when the head or total moves
+// or after this window, so a change deeper in the list is reconciled.
+var listCacheTTL = 2 * time.Minute
+
+const usageCacheTTL = 10 * time.Second
 
 // ListTotal reports how many conversations the last List found, or 0 when the
 // service did not say. It is a count of the filtered set, so a window showing
@@ -128,8 +178,9 @@ func New(cfg Config) *Adapter {
 		},
 		asks:        map[string]core.Ask{},
 		snapPrompts: map[string]snapshotPrompt{},
-		runtime:     map[string]string{},
 		generation:  map[string]int64{},
+		usageAt:     map[string]time.Time{},
+		roomCache:   map[string]cachedRoomState{},
 		lastSeq:     map[string]int64{},
 		caps: core.CapList | core.CapRead | core.CapWatch | core.CapSend |
 			core.CapInterrupt | core.CapApprove | core.CapClarify |
@@ -384,6 +435,41 @@ func (p listPage) rows() []sessionRow {
 // source; those rows are filtered here as a fallback, and the count is taken
 // from what is left rather than from the page size.
 func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
+	a.listMu.Lock()
+	if call := a.listFlight; call != nil {
+		a.listMu.Unlock()
+		select {
+		case <-call.done:
+			return cloneSessions(call.sessions), call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	call := &hermesListCall{done: make(chan struct{})}
+	a.listFlight = call
+	a.listMu.Unlock()
+
+	sessions, err := a.listOnce(ctx)
+	call.sessions, call.err = sessions, err
+	a.listMu.Lock()
+	if a.listFlight == call {
+		a.listFlight = nil
+	}
+	a.listMu.Unlock()
+	close(call.done)
+	return cloneSessions(sessions), err
+}
+
+func cloneSessions(in []core.Session) []core.Session {
+	if in == nil {
+		return nil
+	}
+	out := make([]core.Session, len(in))
+	copy(out, in)
+	return out
+}
+
+func (a *Adapter) listOnce(ctx context.Context) ([]core.Session, error) {
 	rows, total, err := a.listConversations(ctx)
 	if err != nil {
 		return nil, err
@@ -449,33 +535,50 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 // rather than by the page's length; and a page that arrives exactly at `limit`
 // rows is indistinguishable from the last full page, so the service's own
 // `total` is what ends the walk without one extra request.
+//
+// The first page is the freshness probe for a large listing: when its rows,
+// the total and the source filter are unchanged since the last complete walk,
+// the remaining pages are reused from cache. That turns a periodic listing of
+// hundreds of conversations from N requests into one while keeping the
+// sidebar order, and a changed head or total triggers a full walk again.
 func (a *Adapter) listConversations(ctx context.Context) ([]sessionRow, int, error) {
-	var rows []sessionRow
-	seen := map[string]bool{}
-	total, offset := 0, 0
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
 	filtered := !a.listIgnoredFilter.Load()
-	for page := 0; page < listMaxPages; page++ {
-		if err := ctx.Err(); err != nil {
-			return nil, 0, err
-		}
+	fetch := func(offset int) (listPage, error) {
 		q := url.Values{}
 		q.Set("limit", strconv.Itoa(listPageSize))
 		q.Set("offset", strconv.Itoa(offset))
 		q.Set("order", "recent")
 		q.Set("archived", "exclude")
 		if filtered {
-			// The dashboard route's own source scope: a comma-separated list of
-			// the labels to leave out. A gateway that predates it ignores the
-			// parameter rather than refusing the request, which the fallback
-			// below covers.
 			q.Set("exclude_sources", strings.Join(core.AutomatedOrigins, ","))
 		}
 		var body listPage
 		if err := a.get(ctx, "/api/sessions", q, &body); err != nil {
-			return nil, 0, err
+			return listPage{}, err
 		}
-		if page == 0 {
-			total = body.Total
+		return body, nil
+	}
+	first, err := fetch(0)
+	if err != nil {
+		return nil, 0, err
+	}
+	sig := listSignature(first, filtered)
+	if a.listCacheValid && a.listCacheFiltered == filtered && a.listCacheTotal == first.Total &&
+		a.listCacheSig == sig && time.Since(a.listCacheAt) < listCacheTTL {
+		return append([]sessionRow(nil), a.listCacheRows...), a.listCacheTotal, nil
+	}
+
+	var rows []sessionRow
+	seen := map[string]bool{}
+	total := first.Total
+	body := first
+	offset := 0
+	for page := 0; page < listMaxPages; page++ {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
 		}
 		page1 := body.rows()
 		if len(page1) == 0 {
@@ -503,6 +606,14 @@ func (a *Adapter) listConversations(ctx context.Context) ([]sessionRow, int, err
 		if windowed < listPageSize {
 			break
 		}
+		if page+1 >= listMaxPages {
+			break
+		}
+		next, err := fetch(offset)
+		if err != nil {
+			return nil, 0, err
+		}
+		body = next
 	}
 	// A gateway that does not understand `exclude_sources` answers with the runs
 	// the request tried to leave out. Filtering here is the fallback, and it is
@@ -525,7 +636,42 @@ func (a *Adapter) listConversations(ctx context.Context) ([]sessionRow, int, err
 		// The rows are what the window has, so they are the honest number.
 		total = len(rows)
 	}
+	// Only store a cache when the filter mode has settled: a fallback that
+	// flipped listIgnoredFilter would make the cached first signature a lie.
+	if !a.listIgnoredFilter.Load() || !filtered {
+		a.listCacheValid = true
+		a.listCacheFiltered = filtered
+		a.listCacheSig = sig
+		a.listCacheTotal = total
+		a.listCacheRows = append([]sessionRow(nil), rows...)
+		a.listCacheAt = time.Now()
+	}
 	return rows, total, nil
+}
+
+// listSignature fingerprints the first page plus the reported total. The API's
+// `order=recent` means a new message moves a conversation to this page, so an
+// unchanged head and total are a sound signal that the tail did not change.
+func listSignature(body listPage, filtered bool) string {
+	h := fnv.New64a()
+	if filtered {
+		_, _ = h.Write([]byte{1})
+	} else {
+		_, _ = h.Write([]byte{0})
+	}
+	_, _ = fmt.Fprintf(h, "|%d|%d|", body.Total, body.Limit)
+	for _, r := range body.rows() {
+		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d\x00%v\x00%v\x00%s\x00%s\x00%.3f\x00%.3f||",
+			r.ID, r.Title, r.Source, r.MessageCount, r.Pinned, r.Archived, r.Preview, r.Model, floatValue(r.LastActive), floatValue(r.LastActivity))
+	}
+	return strconv.FormatUint(h.Sum64(), 16)
+}
+
+func floatValue(p *float64) float64 {
+	if p == nil {
+		return 0
+	}
+	return *p
 }
 
 // anyAutomated reports whether a page holds a session a schedule or another

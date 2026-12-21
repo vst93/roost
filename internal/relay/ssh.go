@@ -70,7 +70,9 @@ var (
 
 // DialSSHStdio dials an authenticated SSH session using pure Go (golang.org/x/crypto/ssh)
 // without spawning an external process, and opens a direct-streamlocal (or direct-tcpip)
-// channel to RemoteAddr.
+// channel to RemoteAddr. The authenticated SSH connection is shared: channels
+// opened for successive requests travel over one connection until it dies or
+// sits idle, instead of paying a handshake per channel.
 func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 	remote := strings.TrimSpace(cfg.RemoteAddr)
 	host := strings.TrimSpace(cfg.Host)
@@ -80,72 +82,69 @@ func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 	if host == "" || (remote == "" && strings.TrimSpace(cfg.RemoteKind) == "") {
 		return nil, fmt.Errorf("%w: host and remote target are required", ErrSSHHandshake)
 	}
-	port := cfg.Port
-	if port <= 0 {
-		port = 22
-	}
-	user := strings.TrimSpace(cfg.User)
-	if user == "" {
-		user = os.Getenv("USER")
-		if user == "" {
-			user = os.Getenv("USERNAME")
+	if remote == "" {
+		if _, ok := sshRemoteScript(strings.TrimSpace(cfg.RemoteKind)); !ok {
+			return nil, fmt.Errorf("%w: unknown remote target %q", ErrSSHRemote, strings.TrimSpace(cfg.RemoteKind))
 		}
 	}
-	auths, err := sshAuthMethods(cfg)
-	if err != nil {
+	for attempt := 0; attempt < 2; attempt++ {
+		lease, reused, err := sshPool.acquire(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		stream, retry, err := dialSSHRemoteTarget(ctx, lease.client, cfg)
+		if err == nil {
+			attachSSHLease(stream, lease.release)
+			return stream, nil
+		}
+		if retry && reused && ctx.Err() == nil {
+			lease.evict()
+			continue
+		}
+		lease.release()
 		return nil, err
 	}
-	if len(auths) == 0 {
-		return nil, fmt.Errorf("%w: no SSH agent or private key available", ErrSSHAuth)
+	return nil, fmt.Errorf("%w: the SSH connection closed during the request", ErrSSHRemote)
+}
+
+// attachSSHLease hands channel ownership to the returned net.Conn, so closing
+// the stream releases the shared connection without tearing it down.
+func attachSSHLease(conn net.Conn, release func()) {
+	switch c := conn.(type) {
+	case *sshChannelConn:
+		c.release = release
+	case *sshNetConn:
+		c.release = release
 	}
-	hostKeyCB, err := sshHostKeyCallback()
-	if err != nil {
-		return nil, err
-	}
-	clientCfg := &ssh.ClientConfig{
-		User:            user,
-		Auth:            auths,
-		HostKeyCallback: hostKeyCB,
-		Timeout:         10 * time.Second,
-	}
-	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	var d net.Dialer
-	rawConn, err := d.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return nil, err
-	}
-	// The TCP connection succeeded; from here the client must speak first. An
-	// SSH server that resets or closes before the handshake completes is a
-	// handshake failure, not an unreachable source, and saying so is what lets
-	// a person tell a firewall/proxy in front of the port apart from a wrong
-	// address.
-	c, chans, reqs, err := ssh.NewClientConn(rawConn, addr, clientCfg)
-	if err != nil {
-		_ = rawConn.Close()
-		return nil, classifySSHError(err)
-	}
-	client := ssh.NewClient(c, chans, reqs)
+}
+
+// dialSSHRemoteTarget resolves and opens one remote target over an
+// authenticated client. It returns retry=true only when the connection itself
+// looks dead, so the caller can replace it once.
+func dialSSHRemoteTarget(ctx context.Context, client *ssh.Client, cfg SSHConfig) (conn net.Conn, retry bool, err error) {
+	remote := strings.TrimSpace(cfg.RemoteAddr)
 	if remote != "" {
 		// An explicit address is used as given: the person chose it.
 		stream, err := openSSHRemoteTarget(client, remote)
 		if err != nil {
-			_ = client.Close()
-			return nil, err
+			return nil, sshOpenMayBeDead(err), err
 		}
-		return stream, nil
+		return stream, false, nil
 	}
-	// Auto mode: try the cached winner first, then ask the remote host for all
-	// plausible targets and try each in order.
+	// Auto mode: try the cached winner first, then the cached candidate list or
+	// ask the remote host for all plausible targets and try each in order.
 	if cached, ok := cachedSSHRemoteDefault(cfg); ok {
 		if stream, err := openSSHRemoteTarget(client, cached); err == nil {
-			return stream, nil
+			rememberSSHRemoteDefault(cfg, cached)
+			return stream, false, nil
+		} else if sshOpenMayBeDead(err) {
+			return nil, true, err
 		}
 		forgetSSHRemoteDefault(cfg)
 	}
 	candidates, err := resolveSSHRemoteAddrs(client, cfg)
 	if err != nil {
-		_ = client.Close()
-		return nil, err
+		return nil, sshOpenMayBeDead(err), err
 	}
 	var tried []string
 	var lastErr error
@@ -153,16 +152,18 @@ func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 		stream, err := openSSHRemoteTarget(client, addr)
 		if err == nil {
 			rememberSSHRemoteDefault(cfg, addr)
-			return stream, nil
+			return stream, false, nil
+		}
+		if sshOpenMayBeDead(err) {
+			return nil, true, err
 		}
 		tried = append(tried, addr)
 		lastErr = err
 	}
-	_ = client.Close()
 	if lastErr == nil {
 		lastErr = errors.New("no candidate was reachable")
 	}
-	return nil, fmt.Errorf("%w: no remote target among [%s]: %v", ErrSSHRemote, strings.Join(tried, ", "), lastErr)
+	return nil, false, fmt.Errorf("%w: no remote target among [%s]: %v", ErrSSHRemote, strings.Join(tried, ", "), lastErr)
 }
 
 // openSSHRemoteTarget opens one remote Unix socket or TCP address on an
@@ -177,16 +178,16 @@ func openSSHRemoteTarget(client *ssh.Client, remote string) (net.Conn, error) {
 			Reserved2  uint32
 		}{SocketPath: remote}))
 		if err != nil {
-			return nil, fmt.Errorf("%w: remote socket %s could not be opened: %v", ErrSSHRemote, remote, err)
+			return nil, fmt.Errorf("%w: remote socket %s could not be opened: %w", ErrSSHRemote, remote, err)
 		}
 		go ssh.DiscardRequests(reqs)
-		return &sshChannelConn{Channel: ch, client: client}, nil
+		return &sshChannelConn{Channel: ch}, nil
 	}
 	ch, err := client.Dial("tcp", remote)
 	if err != nil {
-		return nil, fmt.Errorf("%w: remote service %s could not be reached: %v", ErrSSHRemote, remote, err)
+		return nil, fmt.Errorf("%w: remote service %s could not be reached: %w", ErrSSHRemote, remote, err)
 	}
-	return &sshNetConn{Conn: ch, client: client}, nil
+	return &sshNetConn{Conn: ch}, nil
 }
 
 // resolveSSHRemoteAddrs asks the remote host for every plausible target of
@@ -200,7 +201,7 @@ func resolveSSHRemoteAddrs(client *ssh.Client, cfg SSHConfig) ([]string, error) 
 	}
 	out, err := runSSHScript(client, script)
 	if err != nil {
-		return nil, fmt.Errorf("%w: could not discover the remote target: %v", ErrSSHRemote, err)
+		return nil, fmt.Errorf("%w: could not discover the remote target: %w", ErrSSHRemote, err)
 	}
 	addrs := parseSSHRemoteCandidates(kind, out)
 	if len(addrs) == 0 {
@@ -254,7 +255,11 @@ type sshRemoteDefault struct {
 	addr string
 }
 
-const sshRemoteDefaultTTL = time.Minute
+// sshRemoteDefaultTTL is how long a discovered default socket is trusted
+// before the remote shell is asked again. A cached target that stops working
+// is forgotten at once, so a longer window costs nothing while the far side is
+// stable and avoids running a shell probe on every poll over SSH.
+const sshRemoteDefaultTTL = 10 * time.Minute
 
 func sshRemoteDefaultKey(cfg SSHConfig) string {
 	port := cfg.Port
@@ -612,17 +617,17 @@ func expandHome(path string) (string, error) {
 
 type sshChannelConn struct {
 	ssh.Channel
-	client *ssh.Client
-	once   sync.Once
-	dl     deadlineSet
+	release func()
+	once    sync.Once
+	dl      deadlineSet
 }
 
 func (c *sshChannelConn) Close() error {
 	var err error
 	c.once.Do(func() {
 		err = c.Channel.Close()
-		if c.client != nil {
-			_ = c.client.Close()
+		if c.release != nil {
+			c.release()
 		}
 	})
 	return err
@@ -673,15 +678,17 @@ func (c *sshChannelConn) SetWriteDeadline(t time.Time) error {
 
 type sshNetConn struct {
 	net.Conn
-	client *ssh.Client
-	once   sync.Once
+	release func()
+	once    sync.Once
 }
 
 func (c *sshNetConn) Close() error {
 	var err error
 	c.once.Do(func() {
 		err = c.Conn.Close()
-		_ = c.client.Close()
+		if c.release != nil {
+			c.release()
+		}
 	})
 	return err
 }

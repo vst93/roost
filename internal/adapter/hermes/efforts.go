@@ -80,6 +80,6 @@ func (a *Adapter) SetEffort(ctx context.Context, session core.Session, effortID 
 			return errors.New(reply.Warning)
 		}
 	}
-	a.ReadUsage(ctx, fmt.Sprint(session.ID))
+	a.readUsage(ctx, fmt.Sprint(session.ID), true)
 	return nil
 }

@@ -188,7 +188,7 @@ func (a *Adapter) SetModel(ctx context.Context, session core.Session, modelID st
 	if reply.Warning != "" {
 		return errors.New(reply.Warning)
 	}
-	a.ReadUsage(ctx, session.ID)
+	a.readUsage(ctx, session.ID, true)
 	return nil
 }
 

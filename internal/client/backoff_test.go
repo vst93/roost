@@ -75,3 +75,55 @@ func TestTheWaitFinishesWhenTheTimeDoes(t *testing.T) {
 		t.Errorf("waitOut returned after %v, before the 10ms it was given", elapsed)
 	}
 }
+
+// A flapping remote must climb the retry ladder even after it has worked once:
+// only a connection that stayed healthy long enough resets the schedule to the
+// shortest wait.
+func TestBackoffResetsOnlyAfterAHealthyConnection(t *testing.T) {
+	if connectionHealthy(true, 200*time.Millisecond) {
+		t.Fatal("a link that dropped in 200ms counted as healthy")
+	}
+	if !connectionHealthy(true, backoffResetAfter) {
+		t.Fatal("a connection that stayed up for the reset window was not healthy")
+	}
+	if connectionHealthy(false, time.Hour) {
+		t.Fatal("a connection that never reached connected was called healthy")
+	}
+	// Repeated quick failures keep climbing from the first wait to the ceiling.
+	d := backoffFirst
+	for i := 0; i < 8; i++ {
+		if connectionHealthy(true, time.Second) {
+			d = nextWait(d, true)
+		} else {
+			d = nextWait(d, false)
+			d = nextBackoffTo(d, backoffMaxRemote)
+		}
+	}
+	if d != backoffMaxRemote {
+		t.Fatalf("flapping remote settled at %v, want ceiling %v", d, backoffMaxRemote)
+	}
+	// A healthy drop starts over at the shortest wait.
+	if got := nextWait(backoffMaxRemote, true); got != backoffFirst {
+		t.Fatalf("wait after a healthy drop = %v, want %v", got, backoffFirst)
+	}
+}
+
+// A push-backed source's reconciliation poll relaxes up to four times its base
+// cadence while nothing changes; a poll-only source or a change keeps the base.
+func TestListCadenceRelaxesOnlyForUnchangedPushSources(t *testing.T) {
+	base := 15 * time.Second
+	cur := nextListInterval(base, base, true, false)
+	if cur != base {
+		t.Fatalf("poll-only cadence = %v, want base %v", cur, base)
+	}
+	cur = base
+	for i := 0; i < 4; i++ {
+		cur = nextListInterval(base, cur, true, true)
+	}
+	if cur != 4*base {
+		t.Fatalf("idle watch cadence = %v, want %v", cur, 4*base)
+	}
+	if got := nextListInterval(base, cur, false, true); got != base {
+		t.Fatalf("changed list cadence = %v, want base %v", got, base)
+	}
+}

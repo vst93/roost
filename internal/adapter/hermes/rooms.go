@@ -202,10 +202,13 @@ func (a *Adapter) Rooms(ctx context.Context) ([]core.Room, error) {
 		return nil, fmt.Errorf("hermes: groups.list: %w", err)
 	}
 	rooms := make([]core.Room, 0, len(listed.Rooms))
+	rawRooms := make([]groupRoom, 0, len(listed.Rooms))
+	listedIDs := make(map[string]bool, len(listed.Rooms))
 	for _, r := range listed.Rooms {
 		if r.Disbanded || r.DisbandedA > 0 {
 			continue
 		}
+		listedIDs[r.RoomID] = true
 		room := core.Room{
 			Source:    a.cfg.SourceID,
 			ID:        r.RoomID,
@@ -219,20 +222,65 @@ func (a *Adapter) Rooms(ctx context.Context) ([]core.Room, error) {
 			})
 		}
 		rooms = append(rooms, room)
+		rawRooms = append(rawRooms, r)
 	}
 
 	// The list is authoritative for membership; the state call adds what the
-	// room is doing. A state failure must not hide a room that the list just
-	// reported, so each answer is folded into its own room as it arrives, and the
-	// first real failure is carried out with the rooms: a room drawn without its
-	// driver is a smaller loss than a room that silently lost it.
+	// room is doing. A room whose revision, sequence and timestamp are unchanged
+	// since its last state read keeps the cached state instead of paying another
+	// round trip for the same answer. Only state that was actually read is
+	// cached, so a failed room is retried on the next refresh.
+	const roomStateTTL = 5 * time.Minute
+	a.roomCacheMu.Lock()
+	if a.roomCacheConn != w {
+		a.roomCacheConn = w
+		a.roomCache = map[string]cachedRoomState{}
+	}
+	if a.roomCache == nil {
+		a.roomCache = map[string]cachedRoomState{}
+	}
+	for id := range a.roomCache {
+		if !listedIDs[id] {
+			delete(a.roomCache, id)
+		}
+	}
+	a.roomCacheMu.Unlock()
+
 	states := make([]*groupState, len(rooms))
+	var missing []int
+	for i, r := range rawRooms {
+		a.roomCacheMu.Lock()
+		cached, ok := a.roomCache[r.RoomID]
+		a.roomCacheMu.Unlock()
+		if ok && cached.revision == r.Revision && cached.latestSeq == r.LatestSeq &&
+			cached.updatedAt == r.UpdatedAt && time.Since(cached.at) < roomStateTTL {
+			st := cached.state
+			states[i] = &st
+			continue
+		}
+		missing = append(missing, i)
+	}
+
+	// A state failure must not hide a room that the list just reported, so each
+	// answer is folded into its own room as it arrives, and the first real
+	// failure is carried out with the rooms: a room drawn without its driver is
+	// a smaller loss than a room that silently lost it.
 	var stateErr error
 	var errMu sync.Mutex
-	forEachBounded(len(rooms), roomStateConcurrency, func(i int) {
+	forEachBounded(len(missing), roomStateConcurrency, func(pos int) {
+		i := missing[pos]
+		r := rawRooms[i]
 		st, err := a.roomState(ctx, w, rooms[i].ID)
 		if err == nil {
 			states[i] = &st
+			a.roomCacheMu.Lock()
+			if a.roomCacheConn == w {
+				a.roomCache[r.RoomID] = cachedRoomState{
+					revision: r.Revision, latestSeq: r.LatestSeq, updatedAt: r.UpdatedAt,
+					state: st, at: time.Now(),
+				}
+			}
+			a.roomCacheMu.Unlock()
 			return
 		}
 		if adapter.IsUnsupported(err) {
@@ -252,6 +300,14 @@ func (a *Adapter) Rooms(ctx context.Context) ([]core.Room, error) {
 
 	sort.SliceStable(rooms, func(i, j int) bool { return rooms[i].Updated.After(rooms[j].Updated) })
 	return rooms, stateErr
+}
+
+// invalidateRoomCache drops cached room states after the gateway says a room
+// changed, so the next read asks for fresh driver status.
+func (a *Adapter) invalidateRoomCache() {
+	a.roomCacheMu.Lock()
+	a.roomCache = map[string]cachedRoomState{}
+	a.roomCacheMu.Unlock()
 }
 
 // roomStateConcurrency is how many rooms are asked for their state at once. The

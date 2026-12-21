@@ -47,6 +47,19 @@ func applyAgentContextWith(session *core.Session, pane agentEntry, allowDirLooku
 	return applyFileContext(session, agent, ref, pane, allowDirLookup, false)
 }
 
+// applyRemoteAgentContext applies only what the runtime itself reported over
+// the connection (the Pi extension's tokens). Session files and cwds live on
+// the remote host, so reading local paths would be wrong or wasted.
+func applyRemoteAgentContext(session *core.Session, pane agentEntry) {
+	ref := pane.AgentSession
+	agent := strings.ToLower(firstNonEmpty(ref.Agent, pane.Agent))
+	if agent == "pi" && pane.Tokens["roost_pi_session"] != "" {
+		if ref.Kind != "path" || ref.Value == "" || pane.Tokens["roost_pi_session"] == piSessionToken(ref.Value) {
+			applyPiExtension(session, pane)
+		}
+	}
+}
+
 // applyPiExtension applies the optional report from the Pi extension.
 func applyPiExtension(session *core.Session, pane agentEntry) {
 	session.Model, session.Provider = pane.Tokens["roost_pi_model"], pane.Tokens["roost_pi_provider"]
@@ -136,9 +149,14 @@ func (a *Adapter) recordPane(p agentEntry) {
 // recorded for it.
 func (a *Adapter) paneUsage(paneID string, pane *agentEntry) *core.SessionUsage {
 	session := core.Session{}
+	local := a.localFilesystem()
 	if pane != nil {
-		applyAgentContext(&session, *pane)
-	} else {
+		if local {
+			applyAgentContext(&session, *pane)
+		} else {
+			applyRemoteAgentContext(&session, *pane)
+		}
+	} else if local {
 		a.mu.Lock()
 		path, source := a.files[paneID], a.sources[paneID]
 		a.mu.Unlock()

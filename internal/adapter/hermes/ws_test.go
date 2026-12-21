@@ -62,6 +62,9 @@ func TestMessageDeltaAppendsAndCompleteReplaces(t *testing.T) {
 	if last.Event.Text != "Hello world" {
 		t.Errorf("text = %q", last.Event.Text)
 	}
+	if !last.TranscriptChanged {
+		t.Error("a completed turn did not ask for one snapshot refresh")
+	}
 }
 
 func TestNullDeltaIsNotAnEmptyMessage(t *testing.T) {

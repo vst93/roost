@@ -47,6 +47,12 @@ type wsConn struct {
 	// question itself is in the session snapshot, so the connection has to ask
 	// its adapter to read it.
 	onBlockingTool func(session string)
+	// onUsage notes that the gateway pushed a usage reading, so a later open
+	// does not spend two RPCs re-reading what just arrived.
+	onUsage func(session string)
+	// onGroupsChanged lets a change event drop cached room states, so the
+	// re-read that follows event carries fresh driver status.
+	onGroupsChanged func()
 	// asks records pending server requests by id.
 	asks  map[string]core.Ask
 	askMu sync.Mutex
@@ -176,33 +182,65 @@ func (a *Adapter) wsTicket(ctx context.Context) (string, error) {
 	return body.Ticket, nil
 }
 
-// conn returns the runtime connection, opening it if needed.
+// conn returns the runtime connection, opening it if needed. Concurrent
+// callers on a reconnect share one dial instead of each opening (and leaking)
+// a gateway socket.
 func (a *Adapter) conn(ctx context.Context) (*wsConn, error) {
-	a.mu.Lock()
-	w := a.ws
-	a.mu.Unlock()
-	if w != nil {
-		select {
-		case <-w.closed:
-			a.mu.Lock()
-			a.ws = nil
-			a.mu.Unlock()
-		default:
-			return w, nil
+	for {
+		a.mu.Lock()
+		if w := a.ws; w != nil {
+			select {
+			case <-w.closed:
+				a.ws = nil
+			default:
+				a.mu.Unlock()
+				return w, nil
+			}
 		}
+		if d := a.dialing; d != nil {
+			a.mu.Unlock()
+			select {
+			case <-d.done:
+				if d.conn != nil {
+					return d.conn, nil
+				}
+				return nil, d.err
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		d := &hermesDial{done: make(chan struct{})}
+		a.dialing = d
+		a.mu.Unlock()
+
+		w, err := a.dial(ctx)
+		if err == nil {
+			w.emit = a.notice
+			// A runtime session id lives only as long as the connection that
+			// minted it. A reconnect gets a fresh map so an old id is never
+			// addressed on the new gateway connection.
+			w.stored = map[string]string{}
+			w.onBlockingTool = a.refreshPrompts
+			w.onUsage = a.markUsage
+			w.onGroupsChanged = a.invalidateRoomCache
+		}
+		a.mu.Lock()
+		if a.dialing == d {
+			a.dialing = nil
+		}
+		if err == nil {
+			a.ws = w
+			a.generation = map[string]int64{}
+		}
+		d.conn, d.err = w, err
+		a.mu.Unlock()
+		close(d.done)
+		if err != nil {
+			return nil, err
+		}
+		go w.readLoop()
+		return w, nil
 	}
-	w, err := a.dial(ctx)
-	if err != nil {
-		return nil, err
-	}
-	w.emit = a.notice
-	w.stored = a.runtime
-	w.onBlockingTool = a.refreshPrompts
-	a.mu.Lock()
-	a.ws = w
-	a.mu.Unlock()
-	go w.readLoop()
-	return w, nil
 }
 
 func (w *wsConn) close() {
@@ -438,7 +476,9 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 		if d.Usage != nil {
 			ev.Tokens = &core.Tokens{In: d.Usage.InputTokens, Out: d.Usage.OutputTokens}
 		}
-		w.emit(core.Notice{Session: stored, Event: &ev, Status: core.StatusDone})
+		// The turn is complete: the window can replace the streamed tail with
+		// the service's own snapshot once, instead of waiting for a poll.
+		w.emit(core.Notice{Session: stored, Event: &ev, Status: core.StatusDone, TranscriptChanged: true})
 	case "thinking.delta", "reasoning.delta":
 		var d struct {
 			Text string `json:"text"`
@@ -505,11 +545,17 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 		// sidebar re-reads the list rather than patching it from the payload:
 		// the driver status is a snapshot, and a patch built from a partial
 		// event would draw a room that is no longer there.
+		if w.onGroupsChanged != nil {
+			w.onGroupsChanged()
+		}
 		w.emit(core.Notice{RoomsChanged: true})
 	case "session.usage":
 		var d usageFrame
 		if stored != "" && json.Unmarshal(p.Payload, &d) == nil {
 			if usage := d.reading(); usage != nil {
+				if w.onUsage != nil {
+					w.onUsage(stored)
+				}
 				w.emit(core.Notice{Session: stored, Usage: usage})
 			}
 		}
@@ -859,7 +905,7 @@ func (a *Adapter) refreshPrompts(session string) {
 	if err != nil {
 		return
 	}
-	if _, err := a.ensure(ctx, w, session); err != nil {
+	if _, err := a.resumeSession(ctx, w, session); err != nil {
 		return
 	}
 }
@@ -905,6 +951,7 @@ func (a *Adapter) respondPrompt(ctx context.Context, w *wsConn, key core.AskKey,
 	// refused the guesses.
 	gen := p.ExecutionGeneration
 	if gen == 0 {
+		a.refreshGeneration(ctx, w, rt, ask.Session)
 		a.mu.Lock()
 		gen = a.generation[rt]
 		a.mu.Unlock()
@@ -931,18 +978,24 @@ func (a *Adapter) respondPrompt(ctx context.Context, w *wsConn, key core.AskKey,
 	return nil
 }
 
-// ensure resumes a stored session into the current connection and returns its
-// runtime id, which only lasts as long as that connection.
+// ensure returns the runtime id of a stored session on this connection,
+// resuming it once when first needed. Subsequent operations reuse the cached
+// mapping without another session.resume round trip.
 func (a *Adapter) ensure(ctx context.Context, w *wsConn, stored string) (string, error) {
 	w.stMu.Lock()
 	for rt, st := range w.stored {
 		if st == stored {
 			w.stMu.Unlock()
-			a.refreshGeneration(ctx, w, rt, stored)
 			return rt, nil
 		}
 	}
 	w.stMu.Unlock()
+	return a.resumeSession(ctx, w, stored)
+}
+
+// resumeSession calls session.resume and folds the returned snapshot (runtime
+// id, execution generation, held prompts) into the connection's maps.
+func (a *Adapter) resumeSession(ctx context.Context, w *wsConn, stored string) (string, error) {
 	var snap struct {
 		SessionID           string           `json:"session_id"`
 		StoredSessionID     string           `json:"stored_session_id"`
@@ -964,10 +1017,14 @@ func (a *Adapter) ensure(ctx context.Context, w *wsConn, stored string) (string,
 		rt = stored
 	}
 	w.stMu.Lock()
+	for old, st := range w.stored {
+		if st == stored && old != rt {
+			delete(w.stored, old)
+		}
+	}
 	w.stored[rt] = stored
 	w.stMu.Unlock()
 	a.mu.Lock()
-	a.runtime[rt] = stored
 	a.generation[rt] = snap.ExecutionGeneration
 	a.mu.Unlock()
 	return rt, nil
@@ -983,6 +1040,9 @@ func (a *Adapter) Interrupt(ctx context.Context, sessionID string) error {
 	if err != nil {
 		return err
 	}
+	// A stop names the generation the person is looking at, so it is read
+	// again right before the stop rather than trusted from an earlier frame.
+	a.refreshGeneration(ctx, w, rt, sessionID)
 	a.mu.Lock()
 	gen := a.generation[rt]
 	a.mu.Unlock()

@@ -42,6 +42,10 @@ type App struct {
 	vaultSecrets sourceKeychain
 	lastPasteSig string
 	lastPasteAt  time.Time
+	// resumeMu coalesces the burst of power/network wakeups a phone or laptop
+	// delivers when it comes back online.
+	resumeMu   sync.Mutex
+	lastResume time.Time
 	// App is the window's whole state. It lives for the run; the view is a function
 	// of it, rebuilt on every frame.
 	// pending holds the callbacks update queued while there was no window to
@@ -1397,6 +1401,11 @@ func (a *App) flushNotices() {
 	}
 }
 func (a *App) applyNotice(n core.Notice) {
+	if n.Unchanged && n.Session == "" && n.Err == "" {
+		// A reconciliation poll confirmed the list is identical; there is no
+		// transcript or terminal read to schedule.
+		return
+	}
 	if n.RoomsChanged {
 		if a.hasSel.Get() {
 			if _, isRoom := core.RoomIDOf(a.selected.Get()); isRoom {
@@ -1513,6 +1522,16 @@ func (a *App) ResumeConnections() {
 		return
 	}
 	a.client.Wake()
+	// Foreground and network-change callbacks often arrive in a burst; one
+	// refresh per window is enough, and the rest would multiply list calls on
+	// every remote source.
+	a.resumeMu.Lock()
+	if !a.lastResume.IsZero() && time.Since(a.lastResume) < 1500*time.Millisecond {
+		a.resumeMu.Unlock()
+		return
+	}
+	a.lastResume = time.Now()
+	a.resumeMu.Unlock()
 	ctx := a.ctx
 	if ctx == nil {
 		ctx = context.Background()

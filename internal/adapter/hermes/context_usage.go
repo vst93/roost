@@ -110,14 +110,29 @@ func (d infoFrame) reading() *core.SessionUsage {
 // the context reading, and one that answers only `session.info` still gives the
 // model, so neither failure hides the other.
 func (a *Adapter) ReadUsage(ctx context.Context, session string) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
+	a.readUsage(ctx, session, false)
+}
+
+// readUsage reads the session's stats and route. A fresh reading is reused for
+// a short window (a gateway `session.usage` push refreshes that stamp), so
+// switching back to a session does not issue two RPCs every time. Mutating
+// commands pass force=true so the route they just changed is read again.
+func (a *Adapter) readUsage(ctx context.Context, session string, force bool) {
 	a.mu.Lock()
 	w := a.ws
 	a.mu.Unlock()
 	if w == nil {
 		return
 	}
+	a.usageMu.Lock()
+	if !force && time.Since(a.usageAt[session]) < usageCacheTTL {
+		a.usageMu.Unlock()
+		return
+	}
+	a.usageAt[session] = time.Now()
+	a.usageMu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	target := session
 	w.stMu.Lock()
 	for runtime, stored := range w.stored {
@@ -142,6 +157,17 @@ func (a *Adapter) ReadUsage(ctx context.Context, session string) {
 	if usage != nil {
 		a.notice(core.Notice{Session: session, Usage: usage})
 	}
+}
+
+// markUsage records that the gateway pushed a usage reading, so an open or
+// switch right after does not re-read the same numbers.
+func (a *Adapter) markUsage(session string) {
+	a.usageMu.Lock()
+	if a.usageAt == nil {
+		a.usageAt = map[string]time.Time{}
+	}
+	a.usageAt[session] = time.Now()
+	a.usageMu.Unlock()
 }
 
 // mergeReading layers two partial readings of the same session: what `stats`
