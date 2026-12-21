@@ -70,9 +70,6 @@ type Settings struct {
 	// ConfirmClose asks before closing a pane from the window. It defaults on
 	// for existing settings files as well as new installs.
 	ConfirmClose bool `json:"confirm_close"`
-	// SkipCloseConfirm makes the close button act at once, without the
-	// confirmation dialog. It is off by default: closing asks first.
-	SkipCloseConfirm bool `json:"skip_close_confirm,omitempty"`
 	// TerminalPadding is the native terminal's inner room around its cell grid.
 	// Zero values use the defaults of 16 DIPs horizontally and 12 vertically.
 	TerminalPaddingX float32 `json:"terminal_padding_x,omitempty"`

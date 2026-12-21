@@ -246,8 +246,7 @@ func (a *App) requestCloseSession(s core.Session) {
 	if !a.closable(s) {
 		return
 	}
-	st := a.settings.Get()
-	if st.SkipCloseConfirm || !st.ConfirmClose {
+	if !a.settings.Get().ConfirmClose {
 		a.closeSession(s)
 		return
 	}

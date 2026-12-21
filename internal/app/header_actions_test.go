@@ -199,47 +199,6 @@ func TestAppearanceOffersCloseConfirmation(t *testing.T) {
 	if a.settings.Get().ConfirmClose {
 		t.Fatal("tapping the switch did not turn close confirmation off")
 	}
-	skipLabel := S("settings.skipCloseConfirm")
-	skip, ok := tt.AccessByRole(ui.RoleSwitch, skipLabel)
-	if !ok {
-		t.Fatalf("appearance has no %q switch; it has %v", skipLabel, tt.Texts())
-	}
-	if a.settings.Get().SkipCloseConfirm || skip.Checked {
-		t.Fatal("skip close confirmation must default off")
-	}
-	tt.ClickAt(ui.Point{X: skip.Bounds.X + skip.Bounds.W/2, Y: skip.Bounds.Y + skip.Bounds.H/2})
-	tt.Frame()
-	if !a.settings.Get().SkipCloseConfirm {
-		t.Fatal("tapping skip close confirmation did not turn it on")
-	}
-}
-
-// With "skip confirmation" on, the close button closes the pane at once.
-func TestSkipCloseConfirmationClosesAtOnce(t *testing.T) {
-	a := focusTestApp(t)
-	t.Cleanup(a.client.Close)
-	closed := make(chan core.Session, 2)
-	attachClosableFixture(t, a, closed)
-	a.setSettings(func(st *store.Settings) { st.SkipCloseConfirm = true })
-	a.open(core.SessionKey{Source: "herdr", ID: "w1:p2"})
-	waitLoad(t, a)
-	tt := ui.NewTester(a.View, 1240, 820)
-	tt.Frame()
-	if err := tt.Click(S("pane.close")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.confirm.open || tt.HasText(S("pane.closeConfirmTitle")) {
-		t.Fatal("skip confirmation still opened the dialog")
-	}
-	select {
-	case s := <-closed:
-		if s.ID != "w1:p2" {
-			t.Fatalf("closed %s, want w1:p2", s.ID)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("skipping confirmation did not close the pane")
-	}
 }
 
 // A pane that cannot be closed has no close button and no empty slot for one.
