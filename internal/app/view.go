@@ -1986,12 +1986,21 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
 		attrs := []style.Attr{style.Padding(Space4, Space16), style.Gap(Space4), style.Height(a.sidebarRowHeight()), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())}
 		if meta.sourceTint.IsSet() {
-			attrs = append(attrs, style.Background(meta.sourceTint.Alpha(.10)))
+			attrs = append(attrs, style.Background(meta.sourceTint.Alpha(.12)))
 		}
 		if meta.searchChosen {
 			attrs = append(attrs, style.Background(a.pal.Selected))
 		}
 		e := ui.Column().Style(attrs...).Focusable().Role(ui.RoleButton).AccessSelected(sel || meta.searchChosen).Label(sidebarRowLabel(row, a.sourceName(s.Source)))
+		if meta.sourceTint.IsSet() {
+			// A short colour rail in the row's left gutter makes the remote
+			// host obvious at a glance; the faint wash alone was too easy to
+			// miss. Local rows have neither.
+			tint := meta.sourceTint
+			e.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(ui.Rect{X: r.X + 4, Y: r.Y + 8, W: 3, H: r.H - 16}, tint.Alpha(.9), 1.5)
+			})
+		}
 		a.trackSidebarRow(s.Key(), e)
 		e.Group().Children(func() {
 			if a.inventory.Peek() == inventoryHerdr {

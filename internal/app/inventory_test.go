@@ -325,6 +325,36 @@ func TestHerdrMultiSourceMergesKindGroupsWithSourceMarks(t *testing.T) {
 	if workspaceHeadings != 1 || workspaceRows != 4 {
 		t.Fatalf("merged workspace: headings=%d rows=%d, want 1 and 4", workspaceHeadings, workspaceRows)
 	}
+	// The remote row paints a colour rail in its left gutter; the local row
+	// stays plain, so the two cannot look the same on screen.
+	a.refresh()
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	var localRow, remoteRow ui.Rect
+	for _, item := range a.sidebarItems() {
+		if item.row.Session.ID == "" {
+			continue
+		}
+		info, ok := tt.AccessNamed(sidebarRowLabel(item.row, a.sourceName(item.row.Session.Source)))
+		if !ok {
+			continue
+		}
+		if item.row.Session.Source == other.ID {
+			remoteRow = info.Bounds
+		} else if localRow == (ui.Rect{}) {
+			localRow = info.Bounds
+		}
+	}
+	if localRow == (ui.Rect{}) || remoteRow == (ui.Rect{}) {
+		t.Fatalf("rows not found for tint check: local=%+v remote=%+v", localRow, remoteRow)
+	}
+	img := tt.Image()
+	localPx := img.RGBAAt(int(localRow.X+17), int(localRow.Y+localRow.H/2))
+	remotePx := img.RGBAAt(int(remoteRow.X+17), int(remoteRow.Y+remoteRow.H/2))
+	delta := absInt(int(localPx.R)-int(remotePx.R)) + absInt(int(localPx.G)-int(remotePx.G)) + absInt(int(localPx.B)-int(remotePx.B))
+	if delta < 40 {
+		t.Fatalf("remote row rail is not visible: local=%v remote=%v delta=%d rects local=%+v remote=%+v", localPx, remotePx, delta, localRow, remoteRow)
+	}
 }
 
 func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
