@@ -86,6 +86,10 @@ type Settings struct {
 	// Zero values use the defaults of 16 DIPs horizontally and 12 vertically.
 	TerminalPaddingX float32 `json:"terminal_padding_x,omitempty"`
 	TerminalPaddingY float32 `json:"terminal_padding_y,omitempty"`
+	// TerminalWidth bounds the phone terminal's column count. Zero fits the
+	// visible width; positive values cap it so a narrow column reflows the
+	// runtime's program instead of stretching old rows.
+	TerminalWidth int `json:"terminal_width,omitempty"`
 	// Sidebar stores durable filter and ordering choices by inventory name
 	// (hermes, herdr, history). It is intentionally separate from local
 	// drafts and reading positions: these are view preferences, not session data.

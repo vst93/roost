@@ -31,9 +31,11 @@ type termPane struct {
 	key            core.SessionKey
 	pane           core.Session
 	input          *terminalInputDraft
+	inputEl        *ui.TextInputElement
 	scroll         *ui.ScrollState
 	native         *terminalScreen
 	nativeTried    bool
+	phone          *phoneTerminal
 	nativeFocused  bool
 	focusGrid      bool
 	pasteErr       error
@@ -179,7 +181,7 @@ func (a *App) putWarmTerm(t *termPane) {
 	if t == nil {
 		return
 	}
-	if !t.original || t.native == nil {
+	if !t.original || t.native == nil && t.phone == nil {
 		a.closeTermPane(t)
 		return
 	}
@@ -366,7 +368,8 @@ func (a *App) openTerminal() {
 	a.termOpen.Set(true)
 	// A warm live screen is already current; a warm snapshot refreshes when it
 	// is older than a moment, and a cold pane always reads once.
-	if t.native == nil || t.readAt.IsZero() || !t.native.live.Load() && time.Since(t.readAt) >= time.Second {
+	live := t.native != nil && t.native.live.Load() || t.phone != nil && t.phone.live.Load()
+	if (t.native == nil && t.phone == nil) || t.readAt.IsZero() || !live && time.Since(t.readAt) >= time.Second {
 		a.readTerminal()
 	}
 	a.loadTerminalLayout(t)
@@ -517,6 +520,7 @@ func (a *App) readTerminalPane(t *termPane) {
 		return
 	}
 	tryNative := !t.nativeTried && !a.phone()
+	tryPhone := a.phone() && t.phone == nil
 	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 	t.cancel = cancel
 	t.loading = true
@@ -555,6 +559,10 @@ func (a *App) readTerminalPane(t *termPane) {
 					t.native, _ = a.newTerminalScreen(t)
 				}
 			}
+			if tryPhone {
+				t.resizeErr = nil
+				t.phone = a.newPhoneTerminal(t)
+			}
 		})
 	}()
 }
@@ -577,6 +585,10 @@ func (a *App) closeTermPane(t *termPane) {
 	if t.native != nil {
 		t.native.Close()
 		t.native = nil
+	}
+	if t.phone != nil {
+		t.phone.Close()
+		t.phone = nil
 	}
 	if t.term != nil {
 		t.term.Close()
@@ -695,7 +707,12 @@ func (a *App) originalTerminalView() {
 		// pane paints: what the screen shows follows there, without the
 		// pane being made again.
 		sheet.Draw(func(_ *ui.Painter, _ ui.Rect) {
-			if a.termLive(t) && t.native != nil {
+			if !a.termLive(t) {
+				return
+			}
+			if t.phone != nil {
+				t.phone.noteSize(t)
+			} else if t.native != nil {
 				t.native.noteSize(t)
 			}
 		})
@@ -790,6 +807,9 @@ func (a *App) terminalMoreMenu(m *ui.Menu, t *termPane, keyboard, ready, hasSnap
 		t.copyErr = a.writeClipboard(snapshotText(t))
 		t.copied = t.copyErr == nil
 	})
+	if a.phone() {
+		a.phoneTerminalMenu(m)
+	}
 	m.Separator()
 	m.Item(S("header.settings")).OnClick(func() {
 		a.openSettings()
@@ -937,6 +957,7 @@ func (a *App) terminalInputView(t *termPane) {
 		ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space8, Space4, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			ui.Row().Key("terminal-input-bar").Style(style.Grow(1), style.MinWidth(0), style.Height(a.actionSize()), style.Padding(0, Space4, 0, Space12), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
 				in := a.textInput(draft.text)
+				t.inputEl = in
 				in.Placeholder(S("terminal.input"))
 				in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.Height(a.actionSize()), style.Padding(0, Space4, 0, Space4), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent), style.FontSize(FontInput), style.Radius(RadiusPill))
 				in.Label(S("terminal.input")).Disabled(func() bool { a.rev.Get(); return draft.sending })
