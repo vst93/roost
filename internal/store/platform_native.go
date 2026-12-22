@@ -3,6 +3,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 )
@@ -39,6 +40,14 @@ func writeData(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(name, path)
+}
+
+// removeData deletes one stored file. A missing file is already removed.
+func removeData(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // dataDir is the directory the store's files live in.

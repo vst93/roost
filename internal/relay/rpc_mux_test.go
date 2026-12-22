@@ -194,6 +194,46 @@ func TestRelayRPCStreamTunnelsStreamingMethodsRaw(t *testing.T) {
 	}
 }
 
+// A resume probe keeps a healthy multiplexed link alive instead of forcing a
+// new WebSocket handshake before the refresh.
+func TestValidateRPCStreamsKeepsAHealthyLink(t *testing.T) {
+	sock := startFakeHerdrRPC(t, 0, nil)
+	srv := NewServer(Config{Token: "secret-token", Targets: []Target{{ID: "herdr-tui", Kind: "herdr-tui", Addr: sock}}})
+	var upgrades atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/rpc-stream" {
+			upgrades.Add(1)
+		}
+		srv.Handler().ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	dial := DialRPCStreamMux(ts.URL, "secret-token", "herdr-tui")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c1, err := dial(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c1.Close()
+	ValidateRPCStreams(ctx, 500*time.Millisecond)
+	c2, err := dial(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c2.Close()
+	if _, err := c2.Write([]byte(`{"id":"r1","method":"pane.list","params":{}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	got := readRPCLine(t, c2, bufio.NewReader(c2))
+	if got["id"] != "r1" {
+		t.Fatalf("answer after probe = %+v", got)
+	}
+	if upgrades.Load() != 1 {
+		t.Fatalf("relay stream upgrades = %d after healthy probe, want 1", upgrades.Load())
+	}
+}
+
 // An older relay without /v1/rpc-stream still works through /v1/rpc.
 func TestRelayRPCStreamFallsBackToHTTPWhenUnsupported(t *testing.T) {
 	sock := startFakeHerdrRPC(t, 0, nil)

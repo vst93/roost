@@ -51,8 +51,20 @@ var streamRPCMethods = map[string]bool{
 // persistent path after a short cooldown.
 func DialRPCStreamMux(endpoint, token, targetID string) func(context.Context) (net.Conn, error) {
 	d := &rpcMuxDialer{endpoint: endpoint, token: token, targetID: targetID}
+	rpcMuxDialers.mu.Lock()
+	rpcMuxDialers.set[d] = struct{}{}
+	rpcMuxDialers.mu.Unlock()
 	return d.dial
 }
+
+// rpcMuxDialers tracks every source's multiplexed link so a resume can probe
+// them before the window refreshes. The set is small (one per remote source)
+// and lives for the window's life; dialers whose settings were replaced simply
+// have no live mux left to probe.
+var rpcMuxDialers = struct {
+	mu  sync.Mutex
+	set map[*rpcMuxDialer]struct{}
+}{set: map[*rpcMuxDialer]struct{}{}}
 
 type rpcMuxDialer struct {
 	endpoint string
@@ -127,6 +139,49 @@ func (d *rpcMuxDialer) dial(ctx context.Context) (net.Conn, error) {
 		d.dialMu.Unlock()
 	}
 	return m.newConn(), nil
+}
+
+// ValidateRPCStreams pings every live multiplexed relay link and fails the
+// ones that do not answer within timeout. Like ValidateSSHConnections this is
+// for waking from sleep or a network change: a dead WebSocket that has not yet
+// noticed can make the first refresh wait out a request deadline, while a
+// failed ping clears it so the next request opens a fresh link.
+func ValidateRPCStreams(ctx context.Context, timeout time.Duration) {
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	rpcMuxDialers.mu.Lock()
+	dialers := make([]*rpcMuxDialer, 0, len(rpcMuxDialers.set))
+	for d := range rpcMuxDialers.set {
+		dialers = append(dialers, d)
+	}
+	rpcMuxDialers.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, d := range dialers {
+		wg.Add(1)
+		go func(d *rpcMuxDialer) {
+			defer wg.Done()
+			d.mu.Lock()
+			m := d.mux
+			d.mu.Unlock()
+			if m == nil || !m.alive() {
+				return
+			}
+			pctx, cancel := context.WithTimeout(ctx, timeout)
+			err := m.ws.Ping(pctx)
+			cancel()
+			if err == nil {
+				return
+			}
+			d.mu.Lock()
+			if d.mux == m {
+				d.mux = nil
+			}
+			d.mu.Unlock()
+			m.fail(err)
+		}(d)
+	}
+	wg.Wait()
 }
 
 type rpcMux struct {

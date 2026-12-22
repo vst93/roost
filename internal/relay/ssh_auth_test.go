@@ -56,6 +56,9 @@ type sshFixture struct {
 	// openDelay slows direct-streamlocal channel acceptance so a test can tell
 	// a pre-opened channel from one that still has to pay channel setup.
 	openDelay atomic.Int64
+	// silentRequests accepts the server's global request channel without
+	// replying, so keepalive probes time out instead of being answered.
+	silentRequests atomic.Bool
 }
 
 func newSSHFixture(t *testing.T, user, password string, pub ssh.PublicKey) *sshFixture {
@@ -209,7 +212,16 @@ func (f *sshFixture) handle(nc net.Conn) {
 	if err != nil {
 		return
 	}
-	go ssh.DiscardRequests(reqs)
+	go func() {
+		for req := range reqs {
+			if f.silentRequests.Load() {
+				continue
+			}
+			if req.WantReply {
+				_ = req.Reply(false, nil)
+			}
+		}
+	}()
 	for ch := range chans {
 		// The far side's shell: report the default socket the way herdr's own
 		// discovery does, for the script the client sends.
@@ -750,13 +762,13 @@ func TestSSHPrewarmsTheNextRPCChannel(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		sshSpares.mu.Lock()
-		_, ready := sshSpares.m[key]
+		ready := len(sshSpares.m[key]) >= sshSpareMax
 		sshSpares.mu.Unlock()
 		if ready {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("prewarmed channel never became ready")
+			t.Fatal("prewarmed channels never became ready")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -766,6 +778,85 @@ func TestSSHPrewarmsTheNextRPCChannel(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed >= openDelay/2 {
 		t.Fatalf("second dial took %v; it waited for channel setup instead of using the prewarmed channel", elapsed)
+	}
+}
+
+// A switch can fire several JSON-RPC reads at once (layout, screen, usage,
+// list). The spare pool feeds that burst without each channel paying its own
+// open round trip.
+func TestSSHPrewarmsAConcurrentRPCBurst(t *testing.T) {
+	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
+	f.withHome(t)
+	defer clearSSHSpares()
+	const openDelay = 250 * time.Millisecond
+	f.openDelay.Store(int64(openDelay))
+	cfg := f.config("password")
+	cfg.Password = "s3cret"
+	cfg.Prewarm = true
+	if err := f.roundTrip(t, cfg); err != nil {
+		t.Fatalf("first dial: %v", err)
+	}
+	key := sshSpareKey(cfg)
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		sshSpares.mu.Lock()
+		ready := len(sshSpares.m[key]) >= sshSpareMax
+		sshSpares.mu.Unlock()
+		if ready {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("prewarmed channels never became ready")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, sshSpareMax)
+	for i := 0; i < sshSpareMax; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			start := time.Now()
+			if err := f.roundTrip(t, cfg); err != nil {
+				errs <- err
+				return
+			}
+			if elapsed := time.Since(start); elapsed >= openDelay/2 {
+				errs <- fmt.Errorf("burst dial waited %v for channel setup", elapsed)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+}
+
+// A stale pooled connection is evicted by the resume probe so the refresh
+// that follows opens a fresh SSH connection instead of stalling on a half-open
+// link.
+func TestSSHResumeProbeEvictsAnUnresponsiveConnection(t *testing.T) {
+	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
+	f.withHome(t)
+	defer clearSSHSpares()
+	cfg := f.config("password")
+	cfg.Password = "s3cret"
+	if err := f.roundTrip(t, cfg); err != nil {
+		t.Fatalf("first dial: %v", err)
+	}
+	if got := f.accepts.Load(); got != 1 {
+		t.Fatalf("accepted %d SSH connections, want 1", got)
+	}
+	f.silentRequests.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	ValidateSSHConnections(ctx, 120*time.Millisecond)
+	if err := f.roundTrip(t, cfg); err != nil {
+		t.Fatalf("redial after probe: %v", err)
+	}
+	if got := f.accepts.Load(); got != 2 {
+		t.Fatalf("accepted %d SSH connections after probe, want 2 (probe should evict the silent link)", got)
 	}
 }
 

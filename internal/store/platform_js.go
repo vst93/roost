@@ -30,6 +30,11 @@ func writeData(path string, data []byte) error {
 	return nil
 }
 
+func removeData(path string) error {
+	storage().Call("removeItem", storagePrefix+path)
+	return nil
+}
+
 // dataDir keeps the desktop's file names as storage keys.
 func dataDir(name string) string {
 	if name == "" {

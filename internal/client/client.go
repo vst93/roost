@@ -37,6 +37,22 @@ type Conn struct {
 	wake chan struct{}
 	// pace resets the list timer to the base cadence after a manual refresh.
 	pace chan struct{}
+	// list single-flights List calls. A manual refresh, a resume refresh and
+	// the periodic poll can otherwise each open a remote list request for the
+	// same source at once; the runtime answers all of them with the same rows.
+	// It is a pointer so the value copies in Conn snapshots do not copy a mutex.
+	list *connListState
+}
+
+type connListState struct {
+	mu     sync.Mutex
+	flight *listFlight
+}
+
+type listFlight struct {
+	done     chan struct{}
+	sessions []core.Session
+	err      error
 }
 
 // State is a connection's health, which the header and the sidebar show.
@@ -142,7 +158,7 @@ func (c *Client) Add(ctx context.Context, src core.Source, build Factory) *Conn 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	c.cancels[src.ID] = cancel
-	conn := &Conn{Source: src, State: StateConnecting, ctx: ctx, wake: make(chan struct{}, 1), pace: make(chan struct{}, 1)}
+	conn := &Conn{Source: src, State: StateConnecting, ctx: ctx, wake: make(chan struct{}, 1), pace: make(chan struct{}, 1), list: &connListState{}}
 	c.conns[src.ID] = conn
 	c.mu.Unlock()
 
@@ -443,13 +459,53 @@ func nextBackoffTo(d, ceiling time.Duration) time.Duration {
 	return d
 }
 
+// listSessions runs one List for a connection and lets concurrent callers
+// share its answer. The in-flight call is owned by the connection, so one
+// caller timing out or reconnecting does not cancel another caller's shared
+// read; the connection's own context still cancels it on close.
+func (c *Client) listSessions(ctx context.Context, conn *Conn) ([]core.Session, error) {
+	state := conn.list
+	if state == nil {
+		state = &connListState{}
+		conn.list = state
+	}
+	state.mu.Lock()
+	if flight := state.flight; flight != nil {
+		state.mu.Unlock()
+		select {
+		case <-flight.done:
+			return flight.sessions, flight.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	flight := &listFlight{done: make(chan struct{})}
+	state.flight = flight
+	state.mu.Unlock()
+
+	base := conn.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	listCtx, cancel := context.WithTimeout(base, 20*time.Second)
+	sessions, err := conn.Adapter.List(listCtx)
+	cancel()
+
+	flight.sessions, flight.err = sessions, err
+	state.mu.Lock()
+	if state.flight == flight {
+		state.flight = nil
+	}
+	state.mu.Unlock()
+	close(flight.done)
+	return sessions, err
+}
+
 // pump does one connection's lifetime: read the list, then watch until the
 // connection ends. It reports how long the connection stayed up after its
 // successful list, so the caller can tell a healthy link from a flap.
 func (c *Client) pump(ctx context.Context, conn *Conn) (held time.Duration, err error) {
-	listCtx, listCancel := context.WithTimeout(ctx, 20*time.Second)
-	sessions, err := conn.Adapter.List(listCtx)
-	listCancel()
+	sessions, err := c.listSessions(ctx, conn)
 	if err != nil {
 		return 0, err
 	}
@@ -1327,7 +1383,7 @@ func (c *Client) refresh(ctx context.Context, conn *Conn, force, rooms bool) (bo
 	defer cancel()
 	stop := context.AfterFunc(conn.ctx, cancel)
 	defer stop()
-	sessions, err := conn.Adapter.List(ctx)
+	sessions, err := c.listSessions(ctx, conn)
 	if err != nil {
 		if ctx.Err() != context.Canceled {
 			// A refresh of an established connection is a reconnect: the

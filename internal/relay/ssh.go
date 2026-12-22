@@ -47,10 +47,10 @@ type SSHConfig struct {
 	// own storage (phones have no durable path outside the app sandbox). It
 	// takes precedence over KeyPath when non-empty.
 	KeyData []byte
-	// Prewarm keeps one idle channel open to the remote target so the next
-	// one-shot JSON-RPC request does not spend a round trip on channel setup.
-	// Only request/response callers should set it; long-lived terminal streams
-	// would just leave an unused channel waiting.
+	// Prewarm keeps a small pool of idle channels open to the remote target so
+	// a burst of one-shot JSON-RPC requests does not spend a round trip per
+	// request on channel setup. Only request/response callers should set it;
+	// long-lived terminal streams would just leave unused channels waiting.
 	Prewarm bool
 }
 
@@ -138,12 +138,16 @@ func dialSSHStdioOnce(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 
 // A Herdr JSON-RPC request opens its own channel because the API socket closes
 // after one answer. Opening that channel costs a round trip before the request
-// bytes can leave; keeping one already-open channel per target hides that round
-// trip when the person moves between agents or panes. Herdr closes a socket
-// that sends no initial request within 5 seconds, so the spare lives a little
-// less than that and is released unused rather than lingering as a dead
+// bytes can leave; keeping a few already-open channels per target hides that
+// round trip when the person moves between agents or panes and the window
+// fires several reads at once (list, layout, screen, usage). Herdr closes a
+// socket that sends no initial request within 5 seconds, so each spare lives a
+// little less than that and is released unused rather than lingering as a dead
 // channel.
-const sshSpareTTL = 4 * time.Second
+const (
+	sshSpareTTL = 4 * time.Second
+	sshSpareMax = 3
+)
 
 type sshSpareEntry struct {
 	conn net.Conn
@@ -153,81 +157,169 @@ type sshSpareEntry struct {
 var sshSpares = struct {
 	mu      sync.Mutex
 	gen     uint64
-	m       map[string]sshSpareEntry
-	opening map[string]bool
-}{m: map[string]sshSpareEntry{}, opening: map[string]bool{}}
+	m       map[string][]sshSpareEntry
+	opening map[string]int
+}{m: map[string][]sshSpareEntry{}, opening: map[string]int{}}
 
 func sshSpareKey(cfg SSHConfig) string {
 	return sshConnKey(cfg) + "\x00" + strings.TrimSpace(cfg.RemoteKind) + "\x00" + strings.TrimSpace(cfg.RemoteAddr)
 }
 
+// pruneSSHSparesLocked drops expired channels from one key's list. The caller
+// closes the returned connections after unlocking so a slow Close cannot hold
+// the spare map.
+func pruneSSHSparesLocked(key string) []net.Conn {
+	list := sshSpares.m[key]
+	now := time.Now()
+	var expired []net.Conn
+	keep := list[:0]
+	for _, entry := range list {
+		if now.Sub(entry.at) > sshSpareTTL {
+			expired = append(expired, entry.conn)
+			continue
+		}
+		keep = append(keep, entry)
+	}
+	if len(keep) == 0 {
+		delete(sshSpares.m, key)
+	} else {
+		sshSpares.m[key] = keep
+	}
+	return expired
+}
+
+func closeConns(conns []net.Conn) {
+	for _, conn := range conns {
+		_ = conn.Close()
+	}
+}
+
 func takeSSHSpare(cfg SSHConfig) net.Conn {
 	key := sshSpareKey(cfg)
 	sshSpares.mu.Lock()
-	entry, ok := sshSpares.m[key]
-	if ok {
-		delete(sshSpares.m, key)
+	expired := pruneSSHSparesLocked(key)
+	list := sshSpares.m[key]
+	var chosen net.Conn
+	if n := len(list); n > 0 {
+		chosen = list[n-1].conn
+		list = list[:n-1]
+		if len(list) == 0 {
+			delete(sshSpares.m, key)
+		} else {
+			sshSpares.m[key] = list
+		}
 	}
 	sshSpares.mu.Unlock()
-	if !ok {
-		return nil
-	}
-	if time.Since(entry.at) > sshSpareTTL {
-		_ = entry.conn.Close()
-		return nil
-	}
-	return entry.conn
+	closeConns(expired)
+	return chosen
 }
 
+// prewarmSSH fills the target's spare channels up to sshSpareMax. The first
+// fill for an auto-discovered target is kept to one channel so discovery runs
+// once and its answer is cached before the remaining channels open in
+// parallel.
 func prewarmSSH(cfg SSHConfig) {
 	key := sshSpareKey(cfg)
 	sshSpares.mu.Lock()
-	if entry, ok := sshSpares.m[key]; ok && time.Since(entry.at) <= sshSpareTTL {
+	expired := pruneSSHSparesLocked(key)
+	need := sshSpareMax - len(sshSpares.m[key]) - sshSpares.opening[key]
+	if need <= 0 {
 		sshSpares.mu.Unlock()
+		closeConns(expired)
 		return
 	}
-	if sshSpares.opening[key] {
-		sshSpares.mu.Unlock()
-		return
+	discovering := strings.TrimSpace(cfg.RemoteAddr) == ""
+	if discovering {
+		if _, ok := cachedSSHRemoteDefault(cfg); !ok && need > 1 {
+			need = 1
+		}
 	}
-	sshSpares.opening[key] = true
+	sshSpares.opening[key] += need
 	gen := sshSpares.gen
 	sshSpares.mu.Unlock()
+	closeConns(expired)
+	for i := 0; i < need; i++ {
+		go prewarmOneSSH(cfg, key, gen)
+	}
+}
 
+func prewarmOneSSH(cfg SSHConfig, key string, gen uint64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	conn, err := dialSSHStdioOnce(ctx, cfg)
 	cancel()
 
 	sshSpares.mu.Lock()
-	delete(sshSpares.opening, key)
+	if sshSpares.opening[key] > 0 {
+		sshSpares.opening[key]--
+	}
+	if sshSpares.opening[key] == 0 {
+		delete(sshSpares.opening, key)
+	}
+	expired := pruneSSHSparesLocked(key)
 	if err != nil || sshSpares.gen != gen {
 		sshSpares.mu.Unlock()
+		closeConns(expired)
 		if conn != nil {
 			_ = conn.Close()
 		}
 		return
 	}
-	if entry, ok := sshSpares.m[key]; ok && time.Since(entry.at) <= sshSpareTTL {
+	list := sshSpares.m[key]
+	if len(list) >= sshSpareMax {
 		sshSpares.mu.Unlock()
+		closeConns(expired)
 		_ = conn.Close()
 		return
 	}
-	if old, ok := sshSpares.m[key]; ok {
-		_ = old.conn.Close()
-	}
-	sshSpares.m[key] = sshSpareEntry{conn: conn, at: time.Now()}
+	sshSpares.m[key] = append(list, sshSpareEntry{conn: conn, at: time.Now()})
+	needMore := len(sshSpares.m[key]) < sshSpareMax
 	sshSpares.mu.Unlock()
+	closeConns(expired)
 	time.AfterFunc(sshSpareTTL, func() {
 		sshSpares.mu.Lock()
-		entry, ok := sshSpares.m[key]
-		if ok && entry.conn == conn {
+		list := sshSpares.m[key]
+		removed := false
+		keep := list[:0]
+		for _, entry := range list {
+			if entry.conn == conn {
+				removed = true
+				continue
+			}
+			keep = append(keep, entry)
+		}
+		if len(keep) == 0 {
 			delete(sshSpares.m, key)
-			sshSpares.mu.Unlock()
-			_ = conn.Close()
-			return
+		} else {
+			sshSpares.m[key] = keep
 		}
 		sshSpares.mu.Unlock()
+		if removed {
+			_ = conn.Close()
+		}
 	})
+	// A single discovery fill leaves room for the rest now that the target is
+	// cached. Filling on success only avoids spinning on a failed host.
+	if needMore {
+		prewarmSSH(cfg)
+	}
+}
+
+// dropSSHSparesForConn closes idle spare channels belonging to an evicted SSH
+// connection so the next dial cannot hand out a channel on the dead client.
+func dropSSHSparesForConn(connKey string) {
+	prefix := connKey + "\x00"
+	var closeList []net.Conn
+	sshSpares.mu.Lock()
+	for key, list := range sshSpares.m {
+		if strings.HasPrefix(key, prefix) {
+			for _, entry := range list {
+				closeList = append(closeList, entry.conn)
+			}
+			delete(sshSpares.m, key)
+		}
+	}
+	sshSpares.mu.Unlock()
+	closeConns(closeList)
 }
 
 // clearSSHSpares is used by tests to close any idle prewarmed channels.
@@ -235,12 +327,68 @@ func clearSSHSpares() {
 	sshSpares.mu.Lock()
 	sshSpares.gen++
 	entries := sshSpares.m
-	sshSpares.m = map[string]sshSpareEntry{}
-	sshSpares.opening = map[string]bool{}
+	sshSpares.m = map[string][]sshSpareEntry{}
+	sshSpares.opening = map[string]int{}
 	sshSpares.mu.Unlock()
-	for _, entry := range entries {
-		_ = entry.conn.Close()
+	for _, list := range entries {
+		for _, entry := range list {
+			_ = entry.conn.Close()
+		}
 	}
+}
+
+// ValidateSSHConnections probes every pooled SSH connection with a keepalive
+// and drops the ones that do not answer within timeout. A phone that slept or
+// lost Wi-Fi can wake holding a half-open TCP connection that will not report
+// an error until a request deadline expires; probing first turns that into a
+// fresh handshake instead of a stalled switch. Healthy clients answer in one
+// round trip and stay pooled.
+func ValidateSSHConnections(ctx context.Context, timeout time.Duration) {
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	type probe struct {
+		key    string
+		entry  *sshPoolEntry
+		client *ssh.Client
+	}
+	var probes []probe
+	sshPool.mu.Lock()
+	for key, entry := range sshPool.entries {
+		if entry.client != nil && !entry.closed {
+			probes = append(probes, probe{key: key, entry: entry, client: entry.client})
+		}
+	}
+	sshPool.mu.Unlock()
+	if len(probes) == 0 {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, p := range probes {
+		wg.Add(1)
+		go func(p probe) {
+			defer wg.Done()
+			replied := make(chan error, 1)
+			go func() {
+				_, _, err := p.client.SendRequest("keepalive@openssh.com", true, nil)
+				replied <- err
+			}()
+			timer := time.NewTimer(timeout)
+			defer timer.Stop()
+			select {
+			case err := <-replied:
+				if err != nil {
+					sshPool.evict(p.key, p.entry, p.client)
+					dropSSHSparesForConn(p.key)
+				}
+			case <-timer.C:
+				sshPool.evict(p.key, p.entry, p.client)
+				dropSSHSparesForConn(p.key)
+			case <-ctx.Done():
+			}
+		}(p)
+	}
+	wg.Wait()
 }
 
 // attachSSHLease hands channel ownership to the returned net.Conn, so closing

@@ -35,9 +35,20 @@ func TestCacheRoundTripsSourcesTranscriptsAndTerminals(t *testing.T) {
 	if c.Dirty() {
 		t.Fatal("save left the cache dirty")
 	}
-	info, err := os.Stat(filepath.Join(dir, "cache.json"))
+	indexPath := filepath.Join(dir, "cache", "index.json")
+	info, err := os.Stat(indexPath)
 	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("cache file = %v, err %v; want private 0600 file", info, err)
+		t.Fatalf("cache index = %v, err %v; want private 0600 file", info, err)
+	}
+	records, err := filepath.Glob(filepath.Join(dir, "cache", "*.json"))
+	if err != nil || len(records) != 4 {
+		t.Fatalf("cache records = %v, err %v; want index plus 3 records", records, err)
+	}
+	for _, file := range records {
+		info, err := os.Stat(file)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("cache file %s = %v, err %v; want private 0600 file", file, info, err)
+		}
 	}
 
 	reloaded := OpenCache(dir)
@@ -62,7 +73,10 @@ func TestCacheRoundTripsSourcesTranscriptsAndTerminals(t *testing.T) {
 
 func TestCacheDiscardsCorruptFileAndOversizedEntries(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "cache.json")
+	path := filepath.Join(dir, "cache", "index.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +90,7 @@ func TestCacheDiscardsCorruptFileAndOversizedEntries(t *testing.T) {
 	if err := c.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if reopened := OpenCache(dir); len(reopened.doc.Sources) != 1 {
+	if reopened := OpenCache(dir); reopened.recordCount(cacheKindSource) != 1 {
 		t.Fatal("saving did not replace the corrupt cache")
 	}
 
@@ -91,21 +105,63 @@ func TestCacheDiscardsCorruptFileAndOversizedEntries(t *testing.T) {
 	}
 }
 
+func TestCacheSaveTouchesOnlyChangedRecords(t *testing.T) {
+	dir := t.TempDir()
+	c := OpenCache(dir)
+	c.PutTranscript("a", "fp", []core.Event{{ID: "a", Kind: core.EventMessage, Text: "alpha"}}, false, "")
+	c.PutTranscript("b", "fp", []core.Event{{ID: "b", Kind: core.EventMessage, Text: "beta"}}, false, "")
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	indexData, err := os.ReadFile(c.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(indexData), "alpha") || strings.Contains(string(indexData), "beta") {
+		t.Fatal("the cache index carries transcript payloads instead of only metadata")
+	}
+	aPath := c.recordPathLocked(cacheKindTranscript, "a")
+	bPath := c.recordPathLocked(cacheKindTranscript, "b")
+	aBefore, err := os.Stat(aPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(15 * time.Millisecond)
+	c.PutTranscript("b", "fp", []core.Event{{ID: "b", Kind: core.EventMessage, Text: "beta changed"}}, false, "")
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	aAfter, err := os.Stat(aPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !aAfter.ModTime().Equal(aBefore.ModTime()) {
+		t.Fatal("saving one transcript rewrote another transcript's record")
+	}
+	if bAfter, err := os.Stat(bPath); err != nil || !bAfter.ModTime().After(aBefore.ModTime()) {
+		t.Fatalf("changed transcript record was not rewritten: %v, err %v", bAfter, err)
+	}
+	reloaded := OpenCache(dir)
+	if entry, ok := reloaded.Transcript("b", "fp"); !ok || len(entry.Events) != 1 || entry.Events[0].Text != "beta changed" {
+		t.Fatalf("reloaded changed transcript = %+v, ok=%v", entry, ok)
+	}
+}
+
 func TestCacheEvictsOldestTranscriptsAndTerminalScreens(t *testing.T) {
 	c := OpenCache(t.TempDir())
 	for i := 0; i < cacheMaxTranscripts+2; i++ {
 		c.PutTranscript(string(rune('a'+i)), "fp", []core.Event{{ID: "e", Kind: core.EventMessage, Text: "x"}}, false, "")
 	}
-	if len(c.doc.Transcripts) != cacheMaxTranscripts {
-		t.Fatalf("transcripts = %d, want %d", len(c.doc.Transcripts), cacheMaxTranscripts)
+	if got := c.recordCount(cacheKindTranscript); got != cacheMaxTranscripts {
+		t.Fatalf("transcripts = %d, want %d", got, cacheMaxTranscripts)
 	}
 	c2 := OpenCache(t.TempDir())
 	for i := 0; i < cacheMaxTerminals+2; i++ {
 		key := "term-" + string(rune('a'+i))
 		c2.PutTerminal(key, "fp", CacheTerminalEntry{Text: key})
 	}
-	if len(c2.doc.Terminals) != cacheMaxTerminals {
-		t.Fatalf("terminals = %d, want %d", len(c2.doc.Terminals), cacheMaxTerminals)
+	if got := c2.recordCount(cacheKindTerminal); got != cacheMaxTerminals {
+		t.Fatalf("terminals = %d, want %d", got, cacheMaxTerminals)
 	}
 	c2.PutTerminal("s\x00id\x00w\x00t\x00term", "fp", CacheTerminalEntry{Text: "session"})
 	c2.PutTerminal("s\x00id2\x00w\x00t\x00term", "fp", CacheTerminalEntry{Text: "other"})
@@ -118,8 +174,8 @@ func TestCacheEvictsOldestTranscriptsAndTerminalScreens(t *testing.T) {
 	if _, ok := c2.Terminal("s\x00id2\x00w\x00t\x00term", "fp"); !ok {
 		t.Fatal("another session's terminal was removed")
 	}
-	before := len(c2.doc.Terminals)
-	if !c2.DeleteTerminal("s\x00id2\x00w\x00t\x00term") || len(c2.doc.Terminals) != before-1 {
+	before := c2.recordCount(cacheKindTerminal)
+	if !c2.DeleteTerminal("s\x00id2\x00w\x00t\x00term") || c2.recordCount(cacheKindTerminal) != before-1 {
 		t.Fatal("DeleteTerminal did not remove the entry")
 	}
 }
