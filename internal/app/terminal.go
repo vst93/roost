@@ -914,6 +914,11 @@ func (a *App) terminalInputView(t *termPane) {
 			in.Placeholder(S("terminal.input"))
 			in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.MinHeight(a.actionSize()))
 			in.Label(S("terminal.input")).Disabled(func() bool { a.rev.Get(); return draft.sending })
+			if a.phone() {
+				in.OnSubmit(func() {
+					a.submitTerminalInput(t)
+				})
+			}
 			b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(func() bool {
 				a.rev.Get()
 				return draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text.Get()) == ""
