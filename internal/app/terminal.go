@@ -108,6 +108,11 @@ const (
 	termSnapshotTTL   = 30 * time.Minute
 )
 
+// termPersistTTL is how long a disk-cached terminal screen is shown on a cold
+// revisit while the fresh snapshot and control stream arrive. It is longer
+// than the in-memory window because the point is surviving a restart.
+var termPersistTTL = 24 * time.Hour
+
 type termSnapshot struct {
 	screen adapter.Screen
 	at     time.Time
@@ -141,15 +146,20 @@ func (a *App) rememberTermScreen(t *termPane) {
 		}
 	}
 	a.termSnapshots[id] = termSnapshot{screen: t.screen, at: now}
+	a.rememberCachedTerminal(t)
 }
 
 func (a *App) cachedTermScreen(s core.Session) (adapter.Screen, bool) {
 	id := identityOf(s)
-	snap, ok := a.termSnapshots[id]
-	if !ok || time.Since(snap.at) >= termSnapshotTTL {
-		return adapter.Screen{}, false
+	if snap, ok := a.termSnapshots[id]; ok && time.Since(snap.at) < termSnapshotTTL {
+		return snap.screen, true
 	}
-	return snap.screen, true
+	if termPersistTTL > 0 {
+		if screen, at, ok := a.cachedTerminal(id, a.cacheSource(s.Source)); ok && time.Since(at) < termPersistTTL {
+			return screen, true
+		}
+	}
+	return adapter.Screen{}, false
 }
 
 func (a *App) dropTermSnapshot(key core.SessionKey) {
@@ -158,6 +168,7 @@ func (a *App) dropTermSnapshot(key core.SessionKey) {
 			delete(a.termSnapshots, id)
 		}
 	}
+	a.dropCachedTerminalSession(key)
 }
 
 // Recently viewed terminal panes stay warm for a short while, as hidden tabs do

@@ -22,6 +22,7 @@ import (
 	"github.com/vst93/roost/internal/view"
 	"io"
 	"net"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -363,46 +364,52 @@ type App struct {
 	turnTop *ui.Signal[int]
 	// filterTrigger is where the filter button last painted: the panel it
 	// opens is as tall as the room under it.
-	filterTrigger              ui.Rect
-	pendingScroll              int
-	proseWidthMemo             *ui.Memo[float32]
-	readingTarget              int
-	readingTries               int
-	pendingScrollID            string
-	hasPendingScrollID         bool
-	hasPendingScroll           bool
-	transcriptFeed             *ui.Memo[[]transcriptItem]
-	sidebarFeed                *ui.Memo[[]sidebarItem]
-	pal                        Palette
-	settings                   *store.File
-	local                      *store.Local
-	requestReveal              *core.Ask
-	requestPanel               *requestPanel
-	titlePanel                 *localTitlePanel
-	shortcutPanel              *shortcutHelp
-	localRecovery              bool
-	localRecoveryNotice        string
-	drafts                     *draftPanel
-	client                     *client.Client
-	relaySrv                   *relay.Server
-	relayErr                   error
-	relayToken                 string
-	discovery                  discoveryState
-	historyInstalled           map[core.SourceKind]bool
-	historyResume              *ui.Signal[historyResumeState]
-	settingsSection            settingsSection
-	settingsSources            bool
-	settingsRoot               bool
-	formGen                    int
-	settingsPage               settingsPage
-	screen                     *ui.Signal[Screen]
-	selected                   *ui.Signal[core.SessionKey]
-	hasSel                     *ui.Signal[bool]
-	transcript                 *ui.Signal[[]core.Event]
-	turnSource                 *ui.Signal[[]core.Event]
-	turns                      *ui.Signal[[]conversationTurn]
-	transcriptCache            map[core.SessionKey]transcriptSnapshot
-	termSnapshots              map[terminalIdentity]termSnapshot
+	filterTrigger       ui.Rect
+	pendingScroll       int
+	proseWidthMemo      *ui.Memo[float32]
+	readingTarget       int
+	readingTries        int
+	pendingScrollID     string
+	hasPendingScrollID  bool
+	hasPendingScroll    bool
+	transcriptFeed      *ui.Memo[[]transcriptItem]
+	sidebarFeed         *ui.Memo[[]sidebarItem]
+	pal                 Palette
+	settings            *store.File
+	local               *store.Local
+	requestReveal       *core.Ask
+	requestPanel        *requestPanel
+	titlePanel          *localTitlePanel
+	shortcutPanel       *shortcutHelp
+	localRecovery       bool
+	localRecoveryNotice string
+	drafts              *draftPanel
+	client              *client.Client
+	relaySrv            *relay.Server
+	relayErr            error
+	relayToken          string
+	discovery           discoveryState
+	historyInstalled    map[core.SourceKind]bool
+	historyResume       *ui.Signal[historyResumeState]
+	settingsSection     settingsSection
+	settingsSources     bool
+	settingsRoot        bool
+	formGen             int
+	settingsPage        settingsPage
+	screen              *ui.Signal[Screen]
+	selected            *ui.Signal[core.SessionKey]
+	hasSel              *ui.Signal[bool]
+	transcript          *ui.Signal[[]core.Event]
+	turnSource          *ui.Signal[[]core.Event]
+	turns               *ui.Signal[[]conversationTurn]
+	transcriptCache     map[core.SessionKey]transcriptSnapshot
+	termSnapshots       map[terminalIdentity]termSnapshot
+	// cache is the on-disk copy of the last session lists, transcripts and
+	// terminal screens. It is optional: before this run wrote anything, or in
+	// a window built by a test, a nil cache simply keeps everything in memory.
+	cache                      *store.Cache
+	cacheSaveMu                sync.Mutex
+	cacheSaveTimer             *time.Timer
 	transcriptMore             *ui.Signal[bool]
 	transcriptOlder            *ui.Signal[bool]
 	transcriptHistoryFull      *ui.Signal[bool]
@@ -614,7 +621,17 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 			width = min(SidebarMaxWidth, max(SidebarMinWidth, w))
 		}
 	}
-	a := &App{win: win, ctx: ctx, stop: cancel, settings: settings, local: local, client: client.New(), folded: map[string]bool{}, unreadLive: map[core.SessionKey]bool{}, askDrafts: map[string]string{}, query: ui.NewSignal(""), composer: ui.NewSignal(""), sidebarWidth: width}
+	dir := ""
+	if local != nil && local.Path() != "" {
+		dir = filepath.Dir(local.Path())
+	} else if settings != nil && settings.Path() != "" {
+		dir = filepath.Dir(settings.Path())
+	}
+	var cache *store.Cache
+	if dir != "" {
+		cache = store.OpenCache(dir)
+	}
+	a := &App{win: win, ctx: ctx, stop: cancel, settings: settings, local: local, client: client.New(), cache: cache, folded: map[string]bool{}, unreadLive: map[core.SessionKey]bool{}, askDrafts: map[string]string{}, query: ui.NewSignal(""), composer: ui.NewSignal(""), sidebarWidth: width}
 	a.initSignals()
 	a.restoreSidebarPreferences()
 	a.restorePendingQueues()
@@ -628,8 +645,16 @@ func (a *App) Start() {
 	a.autoSelect = true
 	a.ensureVisibleInventory()
 	s := a.settings.Get()
-	for _, src := range visibleEnabledSources(s, nil) {
+	sources := visibleEnabledSources(s, nil)
+	seeded := a.seedCachedSources(sources)
+	for _, src := range sources {
 		a.client.Add(a.ctx, src, a.build)
+	}
+	if seeded && a.autoSelect && !a.hasSel.Get() && len(a.client.Sessions()) > 0 {
+		// The cached list is already on screen: open the same first row a
+		// fresh list would have picked, showing its cached conversation while
+		// the connection is still being made.
+		a.selectFirst()
 	}
 	a.syncRelay()
 	a.discoverLocal()
@@ -912,6 +937,7 @@ func (a *App) Close() {
 		a.draftSaveTimer = nil
 		_ = a.persistDraft()
 	}
+	a.flushCache()
 	a.stopDiscovery()
 	if a.relaySrv != nil {
 		_ = a.relaySrv.Close()
@@ -1052,7 +1078,7 @@ func (a *App) open(k core.SessionKey) {
 	a.transcriptOlder.Set(false)
 	a.transcriptHistoryFull.Set(false)
 	a.historyCursor.Set("")
-	cached, hasCache := a.transcriptCache[k]
+	cached, hasCache := a.cachedTranscript(k)
 	if hasCache {
 		a.transcript.Set(cached.events)
 		a.transcriptMore.Set(cached.more)
@@ -1180,7 +1206,7 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.transcriptOlder.Set(false)
 	a.transcriptHistoryFull.Set(false)
 	a.historyCursor.Set("")
-	if cached, ok := a.transcriptCache[k]; ok {
+	if cached, ok := a.cachedTranscript(k); ok {
 		a.transcript.Set(cached.events)
 	}
 	a.clearPreview()
@@ -1512,6 +1538,11 @@ func (a *App) applyNotice(n core.Notice) {
 		return
 	}
 	a.observeAnswerForms(n)
+	if n.Removed && n.Session != "" {
+		a.forgetCachedSession(core.SessionKey{Source: n.Source, ID: n.Session})
+	} else if n.Source != "" && n.Err == "" && (n.Session == "" || n.SessionInfo != nil) {
+		a.rememberSourceSessions(n.Source)
+	}
 	if a.autoSelect && !a.hasSel.Get() {
 		if !a.selectFirst() {
 			if sessions := a.client.Sessions(); len(sessions) > 0 {
@@ -2279,10 +2310,7 @@ const transcriptCacheLimit = 24
 // revisit; a later visit, a live change or a periodic refresh reads as usual.
 var transcriptRevisitFresh = 2 * time.Second
 
-func (a *App) rememberTranscript(k core.SessionKey) {
-	if len(a.transcript.Peek()) == 0 {
-		return
-	}
+func (a *App) putTranscriptCache(k core.SessionKey, snap transcriptSnapshot) {
 	if a.transcriptCache == nil {
 		a.transcriptCache = map[core.SessionKey]transcriptSnapshot{}
 	}
@@ -2290,16 +2318,57 @@ func (a *App) rememberTranscript(k core.SessionKey) {
 		var oldestKey core.SessionKey
 		var oldest time.Time
 		found := false
-		for key, snap := range a.transcriptCache {
-			if !found || snap.at.Before(oldest) {
-				oldestKey, oldest, found = key, snap.at, true
+		for key, entry := range a.transcriptCache {
+			if !found || entry.at.Before(oldest) {
+				oldestKey, oldest, found = key, entry.at, true
 			}
 		}
 		if found {
 			delete(a.transcriptCache, oldestKey)
 		}
 	}
-	a.transcriptCache[k] = transcriptSnapshot{events: a.transcript.Peek(), more: a.transcriptMore.Peek(), cursor: a.historyCursor.Peek(), at: time.Now()}
+	a.transcriptCache[k] = snap
+}
+
+func (a *App) rememberTranscript(k core.SessionKey) {
+	events := a.transcript.Peek()
+	if len(events) == 0 {
+		return
+	}
+	more, cursor := a.transcriptMore.Peek(), a.historyCursor.Peek()
+	prev, had := a.transcriptCache[k]
+	sameAsPrev := had && len(prev.events) == len(events) &&
+		(len(events) == 0 || &prev.events[0] == &events[0]) &&
+		prev.more == more && prev.cursor == cursor
+	now := time.Now()
+	a.putTranscriptCache(k, transcriptSnapshot{events: events, more: more, cursor: cursor, at: now})
+	if a.cache == nil || sameAsPrev {
+		return
+	}
+	src := a.cacheSource(k.Source)
+	if a.cache.PutTranscript(cacheTranscriptKey(k), cacheSourceFingerprint(src), events, more, cursor) {
+		a.scheduleCacheSave()
+	}
+}
+
+// cachedTranscript returns the in-memory snapshot or, after a restart, the one
+// from disk. A disk snapshot is kept without a fresh timestamp, so it paints
+// immediately but the normal load still runs to confirm it.
+func (a *App) cachedTranscript(k core.SessionKey) (transcriptSnapshot, bool) {
+	if snap, ok := a.transcriptCache[k]; ok {
+		return snap, true
+	}
+	if a.cache == nil {
+		return transcriptSnapshot{}, false
+	}
+	src := a.cacheSource(k.Source)
+	entry, ok := a.cache.Transcript(cacheTranscriptKey(k), cacheSourceFingerprint(src))
+	if !ok || len(entry.Events) == 0 {
+		return transcriptSnapshot{}, false
+	}
+	snap := transcriptSnapshot{events: entry.Events, more: entry.More, cursor: entry.Cursor}
+	a.putTranscriptCache(k, snap)
+	return snap, true
 }
 
 // revisitCacheFresh reports whether a remote conversation's cached snapshot can

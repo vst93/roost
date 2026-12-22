@@ -485,10 +485,18 @@ func (c *Client) pump(ctx context.Context, conn *Conn) (held time.Duration, err 
 	}
 	c.mu.Unlock()
 	c.stateChanged()
-	// Rooms are read once here so the first paint already has them; afterwards
-	// they follow their own change events with a slow reconciliation cadence.
-	c.refreshRooms(ctx, conn, true)
 	c.notify(core.Notice{Source: conn.Source.ID})
+	// Rooms are read beside the session list instead of before its notice: a
+	// slow groups RPC must not hold up opening the first conversation. The
+	// room rows appear when their own read lands.
+	if _, ok := conn.Adapter.(adapter.RoomReader); ok {
+		go func() {
+			c.refreshRooms(ctx, conn, true)
+			if ctx.Err() == nil {
+				c.notify(core.Notice{Source: conn.Source.ID, RoomsChanged: true})
+			}
+		}()
+	}
 
 	// Push streams do not necessarily include sessions created elsewhere. Keep
 	// listing alongside Watch; for non-watch sources this also wakes the app
@@ -947,6 +955,43 @@ func (c *Client) Sessions() []core.Session {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]core.Session(nil), c.sessions...)
+}
+
+// SessionsOf returns one source's rows, newest first, as the sidebar shows
+// them.
+func (c *Client) SessionsOf(id core.SourceID) []core.Session {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []core.Session
+	for _, session := range c.sessions {
+		if session.Source == id {
+			out = append(out, session)
+		}
+	}
+	return out
+}
+
+// SeedSessions puts a source's local-cached rows in place while its connection
+// is still starting. They are visible immediately and replaced by the first
+// successful List, so a cold start does not paint an empty sidebar while SSH
+// or a relay authenticates.
+func (c *Client) SeedSessions(id core.SourceID, sessions []core.Session) {
+	if len(sessions) == 0 {
+		return
+	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	cached := make([]core.Session, len(sessions))
+	for i, s := range sessions {
+		s.Source = id
+		cached[i] = s
+	}
+	c.mergeLocked(id, cached)
+	c.mu.Unlock()
+	c.stateChanged()
 }
 
 // Session finds one session.
