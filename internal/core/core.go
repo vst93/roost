@@ -654,8 +654,12 @@ type Notice struct {
 	// Status is the new status, empty when unchanged.
 	Status Status `json:"status,omitempty"`
 	// Event is a new transcript event, when the notice carries one.
-	Event             *Event        `json:"event,omitempty"`
-	SessionInfo       *Session      `json:"sessionInfo,omitempty"`
+	Event       *Event   `json:"event,omitempty"`
+	SessionInfo *Session `json:"sessionInfo,omitempty"`
+	// AgentSession updates only the pane's current session reference, so a
+	// /new or /clear reported behind a status change is visible before the next
+	// full list. A pointer to the zero value clears it.
+	AgentSession      *SessionRef   `json:"agentSession,omitempty"`
 	Usage             *SessionUsage `json:"usage,omitempty"`
 	TranscriptChanged bool          `json:"transcriptChanged,omitempty"`
 	// Ask is a new pending request, when the notice carries one.

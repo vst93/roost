@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"math"
 	"os"
@@ -446,14 +447,21 @@ func (a *App) applyTerminalLayout(t *termPane, layout adapter.Layout) {
 }
 
 func (a *App) returnToChat() {
-	dirty := a.term != nil && a.term.historyDirty && a.term.key == a.selected.Peek()
 	if a.term != nil && a.term.original {
 		a.stashTerminal()
 	} else {
 		a.closeTerminal()
 	}
-	if dirty {
+	if s, ok := a.session(); ok && !s.TerminalOnly {
+		// A /new or /clear typed in the terminal can replace the agent's
+		// session file without changing the pane's status, and herdr does not
+		// always emit a pane.updated event for that replacement. Drop the
+		// cached file path so the reload resolves the current session, then
+		// reconcile metadata without forcing a second transcript read.
+		cl := a.client
+		cl.ForgetSessionFile(s.Key())
 		a.refreshTranscript()
+		a.reconcileSourceSoon(cl, s.Source)
 	}
 }
 
@@ -991,4 +999,18 @@ func (a *App) copyText(text string) {
 		return
 	}
 	a.toast(S("toast.copied"))
+}
+
+// reconcileSourceSoon re-lists one source in the background without forcing a
+// transcript reload when nothing changed. A changed list still notifies the
+// window through the normal reconciliation notice.
+func (a *App) reconcileSourceSoon(cl *client.Client, id core.SourceID) {
+	if cl == nil || id == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+		defer cancel()
+		_ = cl.Reconcile(ctx, id)
+	}()
 }

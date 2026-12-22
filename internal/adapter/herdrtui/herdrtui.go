@@ -109,7 +109,11 @@ type Adapter struct {
 	// sources maps a pane to the agent's own name ("pi", "codex"), which says
 	// how to read that file.
 	sources map[string]string
-	history [history.Pi + 1]*history.Adapter
+	// sessionRefs remembers the session reference last reported for a pane so a
+	// /new or /clear that changes it can be noticed even when herdr emits no
+	// pane.updated event for a pure session replacement.
+	sessionRefs map[string]core.SessionRef
+	history     [history.Pi + 1]*history.Adapter
 	// listedAt records the last successful List, so Watch can avoid an
 	// immediate duplicate list right after the client already listed.
 	listedAt time.Time
@@ -645,6 +649,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	}
 	local := a.localFilesystem()
 	files, sources := map[string]string{}, map[string]string{}
+	refs := map[string]core.SessionRef{}
 	agentPanes := map[string]bool{}
 	// Two panes of the same agent in one folder cannot be told apart by the
 	// folder alone, so a pane without a session reference only falls back to
@@ -676,6 +681,9 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			// no Agent identity is a terminal-only pane.
 			TerminalOnly: e.Agent == "",
 		}
+		if ref := sessionReference(e.AgentSession); ref != nil {
+			refs[e.PaneID] = *ref
+		}
 		resolved := ""
 		if local {
 			resolved = applyAgentContextWith(&s, e, agentCwds[strings.ToLower(firstNonEmpty(e.AgentSession.Agent, e.Agent))+"|"+firstNonEmpty(e.Foreground, e.Cwd)] <= 1)
@@ -706,7 +714,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		out = append(out, s)
 	}
 	a.mu.Lock()
-	a.files, a.sources, a.agentPanes = files, sources, agentPanes
+	a.files, a.sources, a.agentPanes, a.sessionRefs = files, sources, agentPanes, refs
 	a.listedAt = time.Now()
 	a.listedOK = true
 	a.mu.Unlock()
@@ -920,6 +928,7 @@ func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
 		return
 	}
 	files, sources := map[string]string{}, map[string]string{}
+	refs := map[string]core.SessionRef{}
 	agentCwds := map[string]int{}
 	if local {
 		for _, e := range panes {
@@ -934,6 +943,9 @@ func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
 	for _, e := range panes {
 		if e.PaneID == "" {
 			continue
+		}
+		if ref := sessionReference(e.AgentSession); ref != nil {
+			refs[e.PaneID] = *ref
 		}
 		path := ""
 		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
@@ -954,17 +966,43 @@ func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
 		sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
 	}
 	a.mu.Lock()
-	if a.files == nil {
-		a.files = map[string]string{}
-	}
-	if a.sources == nil {
-		a.sources = map[string]string{}
-	}
-	for id, path := range files {
-		a.files[id] = path
-		a.sources[id] = sources[id]
-	}
+	oldRefs := a.sessionRefs
+	a.files, a.sources, a.sessionRefs = files, sources, refs
 	a.mu.Unlock()
+	for id, ref := range refs {
+		if old, ok := oldRefs[id]; !ok || old != ref {
+			changed := ref
+			a.emitNotice(core.Notice{Session: id, AgentSession: &changed})
+		}
+	}
+	for id, old := range oldRefs {
+		if _, ok := refs[id]; !ok && old.Value != "" {
+			cleared := core.SessionRef{}
+			a.emitNotice(core.Notice{Session: id, AgentSession: &cleared})
+		}
+	}
+}
+
+// ForgetSessionFile implements adapter.SessionFileRefresher.
+func (a *Adapter) ForgetSessionFile(paneID string) { a.forgetSessionFile(paneID) }
+
+// forgetSessionFile makes the next transcript read resolve a pane's session
+// file again. It runs when a status or session event may have replaced the
+// conversation (/new, /clear, /resume) and when the terminal hands control back
+// to the conversation view.
+func (a *Adapter) forgetSessionFile(paneID string) {
+	if paneID == "" {
+		return
+	}
+	a.mu.Lock()
+	delete(a.files, paneID)
+	delete(a.sources, paneID)
+	a.mu.Unlock()
+	a.fileCheckMu.Lock()
+	delete(a.fileChecked, paneID)
+	a.fileCheckMu.Unlock()
+	history.ForgetSessionFileResolution()
+	a.forgetScreen(paneID)
 }
 
 // TranscriptPage gives panes with a runtime-reported Agent session the same

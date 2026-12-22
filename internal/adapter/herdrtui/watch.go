@@ -199,9 +199,11 @@ func (a *Adapter) watchSubscription(ctx context.Context, paneIDs []string) error
 			}
 			// The turn's end is when the session file just gained a response;
 			// reading it now puts the new occupancy on the row immediately
-			// instead of at the next list refresh. The cached screen for this
-			// pane was taken before that change, so drop it first.
-			a.forgetScreen(d.PaneID)
+			// instead of at the next list refresh. A /new or /clear in the
+			// terminal can also replace the session file with a new path while
+			// leaving no pane.updated event, so re-resolve the file before the
+			// reload rather than trusting the cached path.
+			a.forgetSessionFile(d.PaneID)
 			a.emitNotice(core.Notice{Session: d.PaneID, Status: statusOf(d.AgentStatus), Usage: a.paneUsage(d.PaneID, nil), TranscriptChanged: true})
 		case "pane_updated", "pane.updated":
 			var p agentEntry
@@ -214,9 +216,13 @@ func (a *Adapter) watchSubscription(ctx context.Context, paneIDs []string) error
 				}
 				p = wrapped.Pane
 			}
-			a.recordPane(p)
+			changed := a.recordPane(p)
 			a.forgetScreen(p.PaneID)
-			a.emitNotice(core.Notice{Session: p.PaneID, Usage: a.paneUsage(p.PaneID, &p)})
+			ref := core.SessionRef{}
+			if sr := sessionReference(p.AgentSession); sr != nil {
+				ref = *sr
+			}
+			a.emitNotice(core.Notice{Session: p.PaneID, Usage: a.paneUsage(p.PaneID, &p), AgentSession: &ref, TranscriptChanged: changed})
 		}
 	}
 }

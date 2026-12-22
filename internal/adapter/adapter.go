@@ -193,6 +193,14 @@ type ScreenReader interface {
 	ReadScreen(ctx context.Context, sessionID string) (Screen, error)
 }
 
+// SessionFileRefresher is optionally implemented by a runtime-backed
+// transcript source. Dropping a pane's cached session-file resolution makes
+// the next transcript read discover a conversation replaced by /new or /clear
+// inside the runtime's own terminal.
+type SessionFileRefresher interface {
+	ForgetSessionFile(sessionID string)
+}
+
 // ScreenFreshReader is optionally implemented by a screen reader that keeps a
 // brief revisit cache. The terminal view asks for a fresh read so a snapshot
 // fallback sees the echo of just-typed input; a revisit cache must not hide it.

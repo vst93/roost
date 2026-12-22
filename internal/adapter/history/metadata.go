@@ -446,6 +446,16 @@ func firstNonEmptyString(vals ...string) string {
 // neither is known — an integration that is not installed — the newest session
 // file of that agent's store whose own cwd matches the pane's is used, which is
 // the conversation that pane is running when it is the only one there.
+// ForgetSessionFileResolution drops cached "newest session for this cwd"
+// resolutions. A command such as /new creates a new session file in the same
+// directory; without this the cached path keeps opening the previous
+// conversation until the cache expires.
+func ForgetSessionFileResolution() {
+	resolveMu.Lock()
+	clear(resolveCache)
+	resolveMu.Unlock()
+}
+
 func ResolveSessionFile(kind Kind, ref *core.SessionRef, cwd string) string {
 	var refKind, refValue string
 	if ref != nil {

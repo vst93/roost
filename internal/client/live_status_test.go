@@ -304,3 +304,26 @@ func TestARemovalDropsTheLiveStatus(t *testing.T) {
 		t.Errorf("a removed session's old status came back: %q, want idle", got)
 	}
 }
+
+// A push notice that only updates the pane's session reference must replace the
+// session's AgentSession, otherwise /new or /clear leaves commands and context
+// pinned to the previous conversation.
+func TestNoticeCarriesANewAgentSessionReference(t *testing.T) {
+	c, src := liveApp(t)
+	t.Cleanup(c.Close)
+	ref := &core.SessionRef{Source: "herdr:pi", Agent: "pi", Kind: "path", Value: "/tmp/new.jsonl"}
+	if !src.push(core.Notice{Source: "demo", Session: "s4", AgentSession: ref}) {
+		t.Fatal("watch source was not ready")
+	}
+	waitFor(t, func() bool {
+		s, ok := c.Session(core.SessionKey{Source: "demo", ID: "s4"})
+		return ok && s.AgentSession != nil && s.AgentSession.Value == "/tmp/new.jsonl"
+	})
+	if !src.push(core.Notice{Source: "demo", Session: "s4", AgentSession: &core.SessionRef{}}) {
+		t.Fatal("watch source was not ready")
+	}
+	waitFor(t, func() bool {
+		s, ok := c.Session(core.SessionKey{Source: "demo", ID: "s4"})
+		return ok && s.AgentSession == nil
+	})
+}

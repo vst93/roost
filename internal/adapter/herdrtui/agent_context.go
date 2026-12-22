@@ -121,27 +121,39 @@ func applyFileContext(session *core.Session, agent string, ref sessionRef, pane 
 }
 
 // recordPane keeps the pane's file and agent identity current when a watch
-// event carries a pane entry.
-func (a *Adapter) recordPane(p agentEntry) {
+// event carries a pane entry. It reports whether the pane's session reference
+// changed, so the caller can ask the window to reload that conversation.
+func (a *Adapter) recordPane(p agentEntry) bool {
 	if p.PaneID == "" {
-		return
+		return false
+	}
+	next := core.SessionRef{}
+	if ref := sessionReference(p.AgentSession); ref != nil {
+		next = *ref
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if a.agentPanes == nil {
 		a.agentPanes = map[string]bool{}
 	}
 	a.agentPanes[p.PaneID] = p.Agent != ""
-	if p.AgentSession.Kind == "path" && p.AgentSession.Value != "" {
-		if a.files == nil {
-			a.files = map[string]string{}
+	old, known := a.sessionRefs[p.PaneID]
+	changed := (!known && next.Value != "") || (known && old != next)
+	if changed {
+		if a.sessionRefs == nil {
+			a.sessionRefs = map[string]core.SessionRef{}
 		}
-		if a.sources == nil {
-			a.sources = map[string]string{}
-		}
-		a.files[p.PaneID] = p.AgentSession.Value
-		a.sources[p.PaneID] = firstNonEmpty(p.AgentSession.Source, p.AgentSession.Agent, p.Agent)
+		a.sessionRefs[p.PaneID] = next
+		delete(a.files, p.PaneID)
+		delete(a.sources, p.PaneID)
 	}
+	a.mu.Unlock()
+	if changed {
+		a.fileCheckMu.Lock()
+		delete(a.fileChecked, p.PaneID)
+		a.fileCheckMu.Unlock()
+		history.ForgetSessionFileResolution()
+	}
+	return changed
 }
 
 // paneUsage is the live reading a watch event carries for one pane, either

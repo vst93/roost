@@ -758,6 +758,19 @@ func (c *Client) applyNoticeIf(n core.Notice, pushed bool, answered *core.Ask) b
 			c.sessions = append(c.sessions, info)
 		}
 	}
+	if n.AgentSession != nil && n.Session != "" {
+		ref := *n.AgentSession
+		for i := range c.sessions {
+			if c.sessions[i].Source == n.Source && c.sessions[i].ID == n.Session {
+				if ref.Value == "" {
+					c.sessions[i].AgentSession = nil
+				} else {
+					c.sessions[i].AgentSession = &ref
+				}
+				break
+			}
+		}
+	}
 	if !pushed {
 		delete(c.liveStatus, core.SessionKey{Source: n.Source, ID: n.Session})
 	}
@@ -1230,6 +1243,34 @@ func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
 		}
 	}
 	return err
+}
+
+// Reconcile re-lists one source without forcing a transcript reload when the
+// list is identical. Background resyncs after a command or a terminal visit use
+// this so an unchanged poll does not start a redundant read or notice.
+func (c *Client) Reconcile(ctx context.Context, id core.SourceID) error {
+	c.mu.Lock()
+	conn := c.conns[id]
+	ok := !c.closed && conn != nil && conn.Adapter != nil
+	c.mu.Unlock()
+	if !ok {
+		return errors.New("no connection")
+	}
+	_, err := c.refresh(ctx, conn, false, false)
+	return err
+}
+
+// ForgetSessionFile asks a runtime-backed source to re-resolve a pane's
+// session file on the next transcript read (for /new or /clear typed in a
+// terminal).
+func (c *Client) ForgetSessionFile(k core.SessionKey) {
+	conn, ok := c.Conn(k.Source)
+	if !ok || conn.State != StateConnected {
+		return
+	}
+	if refresher, ok := conn.Adapter.(adapter.SessionFileRefresher); ok {
+		refresher.ForgetSessionFile(k.ID)
+	}
 }
 
 // refresh re-lists a source and reports whether its sessions changed. force

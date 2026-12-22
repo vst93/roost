@@ -192,6 +192,26 @@ func (a *App) runRuntimeCommand(k core.SessionKey, name, arg, sent string, showT
 			if showTerminal && a.hasSel.Get() && a.selected.Get() == k && !a.navigationBlocked() && a.capsOf(k).Has(core.CapTerminal) {
 				a.openTerminal()
 			} else {
+				if a.hasSel.Get() && a.selected.Get() == k {
+					a.refreshTranscript()
+					if sessionResetCommand(name) {
+						// The agent processes /new or /clear a moment after the
+						// command is accepted; reconcile shortly after so its
+						// new session file appears without waiting for the
+						// regular reconciliation poll.
+						a.reconcileSourceSoon(cl, k.Source)
+						for _, delay := range []time.Duration{350 * time.Millisecond, 1200 * time.Millisecond} {
+							time.AfterFunc(delay, func() {
+								if a.ctx.Err() != nil {
+									return
+								}
+								ctx, cancel := context.WithTimeout(a.ctx, 12*time.Second)
+								defer cancel()
+								_ = cl.Reconcile(ctx, k.Source)
+							})
+						}
+					}
+				}
 				a.refresh()
 			}
 		})
@@ -229,4 +249,12 @@ func (a *App) clearCommandDraft(k core.SessionKey, sent string) {
 			a.queueSaveError(err)
 		}
 	}
+}
+
+func sessionResetCommand(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(strings.TrimPrefix(name, "/"))) {
+	case "new", "new-chat", "clear", "reset", "resume", "fork", "clone":
+		return true
+	}
+	return false
 }

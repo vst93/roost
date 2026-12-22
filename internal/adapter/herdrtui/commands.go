@@ -38,10 +38,24 @@ func (a *Adapter) RunCommand(ctx context.Context, session core.Session, name, ar
 			if arg != "" {
 				text += " " + arg
 			}
-			return "", a.Send(ctx, core.SendRequest{Session: session.ID, Text: text})
+			err := a.Send(ctx, core.SendRequest{Session: session.ID, Text: text})
+			if err == nil && sessionChangingCommand(command) {
+				// The agent's next report/report_agent_session names a new file;
+				// do not keep reading the previous conversation meanwhile.
+				a.forgetSessionFile(session.ID)
+			}
+			return "", err
 		}
 	}
 	return "", &adapter.NoSession{ID: session.ID}
+}
+
+func sessionChangingCommand(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "new", "clear", "reset", "resume", "fork", "clone":
+		return true
+	}
+	return false
 }
 
 func sessionMatches(ref sessionRef, wanted *core.SessionRef) bool {
