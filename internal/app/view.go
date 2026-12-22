@@ -2764,9 +2764,31 @@ func (a *App) headerStatus(s core.Session) {
 		return
 	}
 	ui.Row().Style(style.Gap(Space4), style.NoShrink(true), style.Align(style.Center)).Children(func() {
-		ui.Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.Background(col))
+		a.statusDot(col, 8, "", a.headerStatusPulse(s))
 		ui.Text(label).Style(style.FontSize(11), style.TextColor(col), style.MaxLines(1))
 	})
+}
+
+// headerStatusPulse is the breathing period of the header's status dot, or
+// zero when the dot is a steady state mark.
+func (a *App) headerStatusPulse(s core.Session) time.Duration {
+	if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
+		switch conn.State {
+		case client.StateReconnecting:
+			return 1300 * time.Millisecond
+		case client.StateConnecting:
+			return 1800 * time.Millisecond
+		default:
+			return 2100 * time.Millisecond
+		}
+	}
+	switch s.Status {
+	case core.StatusWorking:
+		return 1300 * time.Millisecond
+	case core.StatusBlocked:
+		return 2100 * time.Millisecond
+	}
+	return 0
 }
 
 // phoneHeaderStatus keeps the status readable to assistive technology and a
@@ -2776,7 +2798,7 @@ func (a *App) phoneHeaderStatus(s core.Session) {
 	if label == "" {
 		return
 	}
-	ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(col), style.NoShrink(true)).Label(label).Tooltip(label)
+	a.statusDot(col, 8, label, a.headerStatusPulse(s))
 }
 func (a *App) sourceOf(id core.SourceID) core.Source {
 	for _, s := range a.settings.Get().Sources {
@@ -3731,18 +3753,27 @@ func (a *App) toastLayer(bottom func() float32) {
 		if len(ts) == 0 {
 			return
 		}
-		ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(bottom), style.ZIndex(3), style.Align(style.Center), style.Gap(Space8)).IgnoreInput(true).Children(func() {
+		col := ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(bottom), style.ZIndex(3), style.Align(style.Center), style.Gap(Space8)).IgnoreInput(true)
+		if !ui.Untrack(c.Preferences).ReduceMotion {
+			anim := ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut}
+			col = col.Style(
+				ui.Animate(&ui.Transition{Animation: anim, Pose: true, Opacity: true}),
+				style.Enter(style.Opacity(0), style.Y(12)),
+				style.Exit(style.Opacity(0), style.Y(8)),
+			)
+		}
+		col.Children(func() {
 			for _, t := range ts {
-				col := a.pal.Text2
+				ink := a.pal.Text2
 				if t.err {
-					col = a.pal.Blocked
+					ink = a.pal.Blocked
 				}
 				w, _ := windowSize(c)
 				a.floatingSurface(ui.Row().Style(style.MaxWidth(min(520, w-2*Space16)), style.Padding(Space8, Space16), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill)), a.pal.glassSurface(.78, .74)).Children(func() {
 					if t.err {
-						ui.Icon(icon("alert")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(col), style.NoShrink(true))
+						ui.Icon(icon("alert")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), style.NoShrink(true))
 					}
-					ui.Text(t.text).Style(style.FontSize(12), style.TextColor(col), style.MinWidth(0), style.Shrink(1))
+					ui.Text(t.text).Style(style.FontSize(12), style.TextColor(ink), style.MinWidth(0), style.Shrink(1))
 				})
 			}
 		})

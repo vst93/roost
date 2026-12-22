@@ -786,30 +786,43 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 	})
 	button = glassSheen(button, a.pal, nil)
 	button.Children(func() {
+		// Only the mode (and busy/stopping) is the key: enabled changes on every
+		// first keystroke and must not replay the icon's arrival, while Send
+		// becoming Stop or the spinner should transition smoothly.
+		actionEnter := ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick), Ease: ui.EaseOut}, Pose: true, Opacity: true})
 		ui.DynamicOn(func() composerActionVisual {
-			kind, _, _, on, busy, stopping := a.composerActionState(k)
-			return composerActionVisual{kind: kind, enabled: on, busy: busy, stopping: stopping}
+			kind, _, _, _, busy, stopping := a.composerActionState(k)
+			return composerActionVisual{kind: kind, busy: busy, stopping: stopping}
 		}, func(v composerActionVisual) {
 			still := ui.Untrack(c.Preferences).ReduceMotion
+			enabled := func() bool {
+				_, _, _, on, _, _ := a.composerActionState(k)
+				return on
+			}
 			if (v.busy || v.stopping) && !still {
-				ink := a.pal.Text2
-				if v.stopping {
-					ink = a.pal.Danger
-				} else if v.enabled {
-					ink = a.pal.OnAccent
+				ink := func() style.Color {
+					if v.stopping {
+						return a.pal.Danger
+					}
+					if enabled() {
+						return a.pal.OnAccent
+					}
+					return a.pal.Text2
 				}
-				ui.Spinner().Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink))
+				ui.Spinner().Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), actionEnter, style.Enter(style.Scale(.78), style.Opacity(0)))
 				return
 			}
 			switch v.kind {
 			case composerActionStop, composerActionStopping:
-				ui.Icon(icon("stop")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.stopInk()))
+				ui.Icon(icon("stop")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.stopInk()), actionEnter, style.Enter(style.Scale(.78), style.Opacity(0)))
 			default:
-				ink := a.pal.OnAccent
-				if !v.enabled {
-					ink = a.pal.Text3
+				ink := func() style.Color {
+					if !enabled() {
+						return a.pal.Text3
+					}
+					return a.pal.OnAccent
 				}
-				ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink))
+				ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), actionEnter, style.Enter(style.Scale(.78), style.Opacity(0)))
 			}
 		})
 	})

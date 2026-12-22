@@ -1271,6 +1271,14 @@ func (s *phoneTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 	defaultBG := s.pal.Panel
 	cursorRow, cursorCol := s.curRow, s.curCol
 	cursorVisible := s.curVisible && s.ready && cursorRow >= 0 && cursorRow < s.rows && cursorCol >= 0 && cursorCol < s.cols
+	if cursorVisible && !p.ReduceMotion() {
+		const blink = 530 * time.Millisecond
+		phase := p.Now().UnixNano() % int64(2*blink)
+		if phase >= int64(blink) {
+			cursorVisible = false
+		}
+		p.RepaintAfter(time.Duration(int64(2*blink) - phase))
+	}
 	shape := s.cursorStyle
 	if s.curShape != 0 {
 		switch s.curShape {

@@ -518,7 +518,14 @@ func (a *App) composerAttachmentStrip(k core.SessionKey) {
 	if len(list) == 0 {
 		return
 	}
-	ui.Row().Key("composer-attachments").Style(style.Width(style.Fill), style.Padding(0, Space4, Space4, Space4), style.Gap(Space8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+	strip := ui.Row().Key("composer-attachments").Style(style.Width(style.Fill), style.Padding(0, Space4, Space4, Space4), style.Gap(Space8), style.Wrap(true), style.Align(style.Center))
+	if !ui.Untrack(ui.Current().Preferences).ReduceMotion {
+		strip = strip.Style(
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
+			style.Enter(style.Opacity(0), style.Y(6)),
+		)
+	}
+	strip.Children(func() {
 		for i, att := range list {
 			a.attachmentChip(k, att, i)
 		}

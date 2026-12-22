@@ -18,7 +18,14 @@ func (a *App) composerQueue(k core.SessionKey) {
 	if len(queue) == 0 {
 		return
 	}
-	ui.Column().Key("composer-queue").Style(s.Gap(Space4)).Children(func() {
+	box := ui.Column().Key("composer-queue").Style(s.Gap(Space4))
+	if !ui.Untrack(ui.Current().Preferences).ReduceMotion {
+		box = box.Style(
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
+			s.Enter(s.Opacity(0), s.Y(6)),
+		)
+	}
+	box.Children(func() {
 		smallH := a.tapSize(22)
 		moreH := a.tapSize(26)
 		if a.queuePausedAt(k) {
