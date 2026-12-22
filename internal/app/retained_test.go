@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,7 +51,11 @@ func TestTerminalSnapshotArrivingAfterMount(t *testing.T) {
 	tt.Frame()
 	waitTerminal(t, a)
 	tt.Frame()
-	if !tt.HasText(rawShellPrompt) {
+	if a.term.mobile != nil {
+		if text := a.term.mobile.screenText(); !strings.Contains(text, "On branch main") || !strings.Contains(text, "$ git status") {
+			t.Fatalf("terminal did not render the snapshot: %q", text)
+		}
+	} else if !tt.HasText(rawShellPrompt) {
 		t.Fatalf("snapshot never replaced loading: %v", tt.Texts())
 	}
 }

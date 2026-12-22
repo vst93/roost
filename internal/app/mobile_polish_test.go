@@ -211,9 +211,10 @@ func TestPhonePreferencePageDropsTheDuplicateHeading(t *testing.T) {
 	}
 }
 
-// The phone terminal shows quick keys above its line editor and sends the
-// chosen key through the runtime's key entry.
-func TestPhoneTerminalShowsQuickKeys(t *testing.T) {
+// The phone terminal is the terminal itself: tapping the page focuses it,
+// the keyboard types straight into the pane, and there is no extra line input
+// or send button over the terminal.
+func TestPhoneTerminalIsDirectTerminalInput(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
 	a.platform = "ios"
@@ -223,26 +224,48 @@ func TestPhoneTerminalShowsQuickKeys(t *testing.T) {
 	waitTerminal(t, a)
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
-	for _, want := range []string{S("terminal.keyEsc"), S("terminal.keyTab"), S("terminal.keyCtrlC"), S("terminal.keyEnter"), S("terminal.keyUp")} {
-		info, ok := tt.AccessByRole(ui.RoleButton, want)
-		if !ok {
-			t.Fatalf("terminal quick key %q missing: %v", want, tt.Texts())
-		}
-		if info.Bounds.H < TouchTarget || info.Bounds.W < TouchTarget {
-			t.Errorf("quick key %q is %g×%g, want a thumb target", want, info.Bounds.W, info.Bounds.H)
+	if a.term.mobile == nil {
+		t.Fatal("phone terminal did not mount its terminal view")
+	}
+	for _, label := range []string{S("terminal.input"), S("terminal.submit"), "Esc", "Ctrl+C"} {
+		if _, ok := tt.AccessNamed(label); ok {
+			t.Fatalf("phone terminal still shows the special input control %q", label)
 		}
 	}
-	esc, _ := tt.AccessByRole(ui.RoleButton, S("terminal.keyEsc"))
-	tt.FingerDown(ui.Point{X: esc.Bounds.X + esc.Bounds.W/2, Y: esc.Bounds.Y + esc.Bounds.H/2})
-	tt.FingerUp(ui.Point{X: esc.Bounds.X + esc.Bounds.W/2, Y: esc.Bounds.Y + esc.Bounds.H/2})
+	grid, ok := tt.AccessNamed(S("terminal.grid"))
+	if !ok || grid.Bounds.W <= 0 || grid.Bounds.H <= 0 {
+		t.Fatalf("phone terminal grid missing: %+v", grid)
+	}
+	tt.ClickAt(ui.Point{X: grid.Bounds.X + grid.Bounds.W/2, Y: grid.Bounds.Y + grid.Bounds.H/2})
+	tt.Frame()
+	first := tt.TextInputState()
+	if !first.Active || first.ShowKeyboard == 0 {
+		t.Fatalf("tapping the terminal did not focus it for the keyboard: %+v", first)
+	}
+	tt.Type("echo hi")
 	deadline := time.After(2 * time.Second)
 	select {
 	case got := <-f.sent:
-		if got != "w1:p1::esc" {
-			t.Fatalf("quick key sent %q, want the Escape key", got)
+		if got != "w1:p1:echo hi:" {
+			t.Fatalf("phone terminal sent %q, want direct text input", got)
 		}
 	case <-deadline:
-		t.Fatal("quick key did not reach the terminal")
+		t.Fatal("typed text did not reach the terminal")
+	}
+	tt.Key(0, ui.KeyEnter)
+	deadline = time.After(2 * time.Second)
+	select {
+	case got := <-f.sent:
+		if got != "w1:p1::Enter" {
+			t.Fatalf("phone terminal sent %q, want Enter", got)
+		}
+	case <-deadline:
+		t.Fatal("Enter did not reach the terminal")
+	}
+	tt.ClickAt(ui.Point{X: grid.Bounds.X + grid.Bounds.W/2, Y: grid.Bounds.Y + grid.Bounds.H/2})
+	tt.Frame()
+	if second := tt.TextInputState(); second.ShowKeyboard <= first.ShowKeyboard {
+		t.Fatalf("tapping the focused terminal did not ask for the keyboard again: %d -> %d", first.ShowKeyboard, second.ShowKeyboard)
 	}
 }
 

@@ -4,6 +4,8 @@ go 1.27.3
 
 require (
 	github.com/BurntSushi/toml v1.6.0
+	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
+	github.com/charmbracelet/x/vt v0.1.2
 	github.com/coder/websocket v1.8.15
 	github.com/egoist/mygo v1.0.0-beta.12
 	github.com/kayrus/putty v1.0.5
@@ -15,12 +17,26 @@ require (
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
+	github.com/charmbracelet/colorprofile v0.4.3 // indirect
+	github.com/charmbracelet/x/ansi v0.11.9 // indirect
+	github.com/charmbracelet/x/exp/ordered v0.1.0 // indirect
+	github.com/charmbracelet/x/term v0.2.2 // indirect
+	github.com/charmbracelet/x/termios v0.1.1 // indirect
+	github.com/charmbracelet/x/windows v0.2.2 // indirect
+	github.com/clipperhouse/displaywidth v0.11.0 // indirect
+	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/cloudflare/circl v1.6.2 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
+	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
+	github.com/mattn/go-runewidth v0.0.30 // indirect
+	github.com/muesli/cancelreader v0.2.2 // indirect
+	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/ulikunitz/xz v0.5.15 // indirect
+	github.com/xo/terminfo v1.0.0 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/net v0.59.0 // indirect
+	golang.org/x/sync v0.24.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 )
@@ -29,5 +45,7 @@ tool github.com/egoist/mygo/cmd/mygo
 
 // Use the vst93 patch line with the retained-view IME fixes (composition,
 // voice input, deletion across rebuilt views) and phone keyboard tap/back
-// handling, otherwise mobile keyboards repeat text or stay open.
-replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.14-bili.10
+// handling, otherwise mobile keyboards repeat text or stay open. The latest
+// tag also re-shows the keyboard when a focused text client (the terminal)
+// is tapped again.
+replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.14-bili.11

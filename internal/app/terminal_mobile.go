@@ -1,0 +1,1028 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"image/color"
+	"math"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode"
+
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/vt"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
+	"github.com/vst93/roost/internal/core"
+)
+
+// Mobile platforms cannot load the desktop's Ghostty library, so the terminal
+// page runs a pure-Go VT emulator and paints its real cell grid. It is the
+// terminal itself: tapping the page focuses it, the soft keyboard types into
+// the emulator's input stream, and the size reports real cols/rows to the
+// remote pane so programs re-render for the phone instead of being squeezed.
+
+const (
+	mobileTermMinFont = 10
+	mobileTermMaxFont = 20
+)
+
+type mobileMetrics struct {
+	font            ui.Font
+	cellW, cellH    float32
+	ascent, descent float32
+}
+
+type mobileResizeTarget struct {
+	cols, rows, cellW, cellH int
+}
+
+type mobileGlyphKey struct {
+	text   string
+	family string
+	size   float32
+	weight int
+	italic bool
+}
+
+var mobileMonoOnce sync.Once
+var mobileMonoSelected string
+
+func mobileMonospaceFamilyPick() string {
+	candidates := []string{
+		"DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Menlo", "SF Mono",
+		"Droid Sans Mono", "Roboto Mono", "Consolas", "Courier New", "monospace",
+	}
+	for _, fam := range candidates {
+		f := ui.Font{Family: fam, Size: 13}
+		m, i := ui.Shape("M", f), ui.Shape("i", f)
+		if len(m) == 0 || len(i) == 0 {
+			continue
+		}
+		if m[0].Advance > 0 && math.Abs(float64(m[0].Advance-i[0].Advance)) < 0.01 {
+			return fam
+		}
+	}
+	return MonoCode
+}
+
+func mobileMonoFamily() string {
+	mobileMonoOnce.Do(func() { mobileMonoSelected = mobileMonospaceFamilyPick() })
+	return mobileMonoSelected
+}
+
+func mobileTermFontSize(size float32) float32 {
+	if size == 0 {
+		return FontCode
+	}
+	if size < mobileTermMinFont {
+		return mobileTermMinFont
+	}
+	if size > mobileTermMaxFont {
+		return mobileTermMaxFont
+	}
+	return size
+}
+
+func mobileMetricsFor(size float32) mobileMetrics {
+	size = mobileTermFontSize(size)
+	font := ui.Font{Family: mobileMonoFamily(), Size: size}
+	m := font.Metrics()
+	h := m.Ascent + m.Descent + m.LineGap
+	if minH := size * 1.35; h < minH {
+		h = minH
+	}
+	cellH := float32(math.Ceil(float64(h)))
+	adv := size * .6
+	if g := ui.Shape("M", font); len(g) > 0 && g[0].Advance > 0 {
+		adv = g[0].Advance
+	}
+	cellW := float32(math.Ceil(float64(adv)))
+	ascent := m.Ascent
+	if descent := cellH - ascent; descent < m.Descent {
+		ascent = cellH - m.Descent
+	}
+	return mobileMetrics{font: font, cellW: cellW, cellH: cellH, ascent: ascent, descent: m.Descent}
+}
+
+func mobilePaddingClamp(v, def float32) float32 {
+	if v <= 0 {
+		return def
+	}
+	if v > 32 {
+		return 32
+	}
+	return v
+}
+
+func mobileColor(c color.Color, fallback style.Color) style.Color {
+	if c == nil {
+		return fallback
+	}
+	r, g, b, a := c.RGBA()
+	if a == 0 {
+		return style.Transparent
+	}
+	return style.RGBA(uint8(r>>8), uint8(g>>8), uint8(b>>8), float32(a)/65535)
+}
+
+// mobileTerminal owns one pane's VT emulator and paints its grid.
+type mobileTerminal struct {
+	app  *App
+	cl   *client.Client
+	t    *termPane
+	key  core.SessionKey
+	pane core.Session
+
+	emu   *vt.Emulator
+	emuMu sync.Mutex
+
+	mu             sync.Mutex
+	cols, rows     int
+	metrics        mobileMetrics
+	pal            Palette
+	fontSize       float32
+	cursorStyle    string
+	copyOnSelect   bool
+	padX, padY     float32
+	boundsW        float32
+	boundsH        float32
+	grid           ui.Element
+	lastScreen     adapter.Screen
+	plain          string
+	ready, focused bool
+	preedit        string
+	caret          ui.Rect
+	cursorCol      int
+	cursorRow      int
+	glyphCache     map[mobileGlyphKey][]ui.Glyph
+
+	// programCursorStyle is zero until the program sends DECSCUSR, then
+	// stores vt.CursorStyle+1 so the zero value means "use the setting".
+	programCursorStyle atomic.Int32
+	programBlink       atomic.Bool
+
+	live      atomic.Bool
+	closed    atomic.Bool
+	canResize atomic.Bool
+	rawInput  bool
+	keyInput  bool
+
+	out     chan []byte
+	outOnce sync.Once
+	done    chan struct{}
+	wg      sync.WaitGroup
+
+	resizeMu      sync.Mutex
+	resizeBusy    bool
+	resizePending *mobileResizeTarget
+	resizeLast    *mobileResizeTarget
+	resizeRetryAt time.Time
+
+	repaintQueued atomic.Bool
+}
+
+func (a *App) newMobileTerminal(t *termPane) *mobileTerminal {
+	st := a.settings.Get()
+	s := &mobileTerminal{
+		app: a, cl: a.client, t: t, key: t.key, pane: t.pane,
+		cols: 40, rows: 20,
+		pal: a.pal, fontSize: mobileTermFontSize(st.TerminalFontSize), cursorStyle: st.TerminalCursor,
+		copyOnSelect: st.TerminalCopyOnSelect,
+		padX:         mobilePaddingClamp(st.TerminalPaddingX, 16), padY: mobilePaddingClamp(st.TerminalPaddingY, 12),
+		glyphCache: map[mobileGlyphKey][]ui.Glyph{},
+		done:       make(chan struct{}),
+	}
+	s.metrics = mobileMetricsFor(s.fontSize)
+	s.emu = vt.NewEmulator(s.cols, s.rows)
+	s.emu.SetCallbacks(vt.Callbacks{
+		CursorStyle: func(style vt.CursorStyle, blink bool) {
+			s.programCursorStyle.Store(int32(style) + 1)
+			s.programBlink.Store(blink)
+		},
+	})
+	s.lastScreen = adapter.Screen{}
+	s.emuMu.Lock()
+	s.emu.Write(snapshotVT(s.lastScreen, t.screen, 0))
+	s.lastScreen = t.screen
+	s.plain = s.plainTextLocked()
+	s.emuMu.Unlock()
+
+	if conn, ok := a.client.Conn(t.key.Source); ok {
+		_, raw := conn.Adapter.(adapter.TerminalByteSender)
+		_, keys := conn.Adapter.(adapter.TerminalKeys)
+		_, resizer := conn.Adapter.(adapter.TerminalResizer)
+		_, output := conn.Adapter.(adapter.TerminalOutputSink)
+		s.rawInput, s.keyInput = raw, keys
+		s.canResize.Store(resizer && conn.Caps.Has(core.CapTerminal))
+		if output && conn.Caps.Has(core.CapTerminal) {
+			s.cl.SetTerminalOutput(t.pane, func(frame []byte) {
+				if s.closed.Load() {
+					return
+				}
+				s.mu.Lock()
+				s.emuMu.Lock()
+				s.emu.Write(frame)
+				plain := s.plainTextLocked()
+				s.emuMu.Unlock()
+				s.plain = plain
+				s.mu.Unlock()
+				wasLive := s.live.Swap(true)
+				if !wasLive {
+					a.update(func() {
+						if a.termLive(t) && t.mobile == s {
+							a.refresh()
+						}
+					})
+				}
+				s.scheduleRepaint()
+			}, func(err error) {
+				if s.closed.Load() {
+					return
+				}
+				s.live.Store(false)
+				a.update(func() {
+					if !a.termLive(t) || t.mobile != s {
+						return
+					}
+					if err != nil {
+						t.resizeErr = err
+					}
+					a.refresh()
+				})
+			})
+		}
+	}
+	s.wg.Add(1)
+	go s.readInputLoop()
+	return s
+}
+
+func (s *mobileTerminal) readInputLoop() {
+	defer s.wg.Done()
+	buf := make([]byte, 2048)
+	for {
+		n, err := s.emu.Read(buf)
+		if err != nil {
+			return
+		}
+		if n > 0 {
+			s.enqueue(append([]byte(nil), buf[:n]...))
+		}
+	}
+}
+
+func (s *mobileTerminal) enqueue(data []byte) {
+	if len(data) == 0 || s.closed.Load() {
+		return
+	}
+	s.outOnce.Do(func() {
+		s.out = make(chan []byte, 64)
+		go s.writeLoop()
+	})
+	select {
+	case s.out <- data:
+	default:
+		// The link is behind. Dropping input is better than freezing the
+		// window; the terminal's own echo is what shows the loss.
+	}
+}
+
+func (s *mobileTerminal) writeLoop() {
+	for {
+		select {
+		case <-s.done:
+			return
+		case data := <-s.out:
+			if s.closed.Load() {
+				return
+			}
+			if s.rawInput {
+				s.sendRaw(data)
+			} else if s.keyInput {
+				s.sendSemantic(data)
+			}
+		}
+	}
+}
+
+func (s *mobileTerminal) sendRaw(data []byte) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	err := s.cl.SendTerminalBytes(ctx, s.pane, data)
+	cancel()
+	s.reportInputError(err)
+}
+
+func (s *mobileTerminal) sendSemantic(data []byte) {
+	events := mobileSemanticEvents(data)
+	for _, ev := range events {
+		if s.closed.Load() {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		err := s.cl.SendTerminalKeys(ctx, s.pane, ev.text, ev.keys...)
+		cancel()
+		if err != nil {
+			s.reportInputError(err)
+			return
+		}
+	}
+}
+
+func (s *mobileTerminal) reportInputError(err error) {
+	if err == nil || s.closed.Load() {
+		return
+	}
+	s.app.update(func() {
+		if s.app.termLive(s.t) && s.t.mobile == s {
+			s.t.keyErr = err
+			s.app.refresh()
+		}
+	})
+}
+
+type mobileSemanticEvent struct {
+	text string
+	keys []string
+}
+
+var mobileByteKeys = map[string]string{
+	"\r": "Enter", "\n": "Enter", "\x7f": "backspace", "\x08": "backspace",
+	"\t": "tab", "\x1b": "esc", "\x1b[Z": "shift+tab",
+	"\x1b[A": "up", "\x1b[B": "down", "\x1b[C": "right", "\x1b[D": "left",
+	"\x1bOA": "up", "\x1bOB": "down", "\x1bOC": "right", "\x1bOD": "left",
+	"\x1b[H": "home", "\x1b[F": "end", "\x1bOH": "home", "\x1bOF": "end",
+	"\x1b[2~": "insert", "\x1b[3~": "delete",
+	"\x1b[5~": "pageup", "\x1b[6~": "pagedown",
+	"\x1bOP": "f1", "\x1bOQ": "f2", "\x1bOR": "f3", "\x1bOS": "f4",
+	"\x1b[15~": "f5", "\x1b[17~": "f6", "\x1b[18~": "f7", "\x1b[19~": "f8",
+	"\x1b[20~": "f9", "\x1b[21~": "f10", "\x1b[23~": "f11", "\x1b[24~": "f12",
+}
+
+// mobileSemanticEvents converts raw terminal input into the semantic key calls
+// of a runtime that has no raw byte transport.
+func mobileSemanticEvents(data []byte) []mobileSemanticEvent {
+	var out []mobileSemanticEvent
+	var text strings.Builder
+	flush := func() {
+		if text.Len() > 0 {
+			out = append(out, mobileSemanticEvent{text: text.String()})
+			text.Reset()
+		}
+	}
+	for i := 0; i < len(data); {
+		rest := string(data[i:])
+		matched := ""
+		key := ""
+		for seq, name := range mobileByteKeys {
+			if strings.HasPrefix(rest, seq) && len(seq) > len(matched) {
+				matched, key = seq, name
+			}
+		}
+		if matched != "" {
+			flush()
+			out = append(out, mobileSemanticEvent{keys: []string{key}})
+			i += len(matched)
+			continue
+		}
+		b := data[i]
+		if b < 0x20 || b == 0x7f {
+			flush()
+			if b >= 1 && b <= 26 {
+				out = append(out, mobileSemanticEvent{keys: []string{"ctrl+" + string(rune('a'+b-1))}})
+			}
+			i++
+			continue
+		}
+		r, size := rune(b), 1
+		if b >= 0x80 {
+			// Let the terminal's UTF-8 decoding pass valid text through;
+			// invalid bytes are dropped rather than sent as garbage.
+			r, size = decodeMobileRune(data[i:])
+			if r == unicode.ReplacementChar && size == 1 {
+				i++
+				continue
+			}
+		}
+		text.WriteRune(r)
+		i += size
+	}
+	flush()
+	return out
+}
+
+func decodeMobileRune(b []byte) (rune, int) {
+	for n := 2; n <= 4 && n <= len(b); n++ {
+		var rr rune
+		ok := true
+		for j := 0; j < n; j++ {
+			if b[j]&0xc0 != 0x80 {
+				ok = false
+				break
+			}
+			if j == 0 {
+				rr = rune(b[j]) << (6 * uint(n-1))
+			} else {
+				rr |= rune(b[j]&0x3f) << (6 * uint(n-1-j))
+			}
+		}
+		if ok && (n == 2 || (rr >= 0x800 && n == 3) || (rr >= 0x10000 && n == 4)) {
+			// Validate by round-tripping through strings.
+			if s := strings.ToValidUTF8(string(b[:n]), ""); len(s) == n {
+				for _, v := range s {
+					return v, n
+				}
+			}
+		}
+	}
+	return unicode.ReplacementChar, 1
+}
+
+func (s *mobileTerminal) keyDown(ev ui.KeyEvent) bool {
+	if s.closed.Load() {
+		return false
+	}
+	key, ok := mobileUVKey(ev)
+	if !ok {
+		return false
+	}
+	s.emuMu.Lock()
+	s.emu.SendKey(uv.KeyPressEvent(key))
+	s.emuMu.Unlock()
+	return true
+}
+
+func (s *mobileTerminal) KeyReleased(ev ui.KeyEvent) bool {
+	return false
+}
+
+func mobileUVKey(ev ui.KeyEvent) (uv.Key, bool) {
+	mod := uv.KeyMod(0)
+	if ev.Mods&ui.Shift != 0 {
+		mod |= uv.ModShift
+	}
+	if ev.Mods&ui.Ctrl != 0 {
+		mod |= uv.ModCtrl
+	}
+	if ev.Mods&ui.Alt != 0 {
+		mod |= uv.ModAlt
+	}
+	if ev.Mods&ui.Super != 0 {
+		mod |= uv.ModSuper
+	}
+	k := uv.Key{Mod: mod}
+	switch ev.Key {
+	case ui.KeyEnter:
+		k.Code = uv.KeyEnter
+	case ui.KeyEscape:
+		k.Code = uv.KeyEscape
+	case ui.KeyBackspace:
+		k.Code = uv.KeyBackspace
+	case ui.KeyTab:
+		k.Code = uv.KeyTab
+	case ui.KeyDelete:
+		k.Code = uv.KeyDelete
+	case ui.KeyInsert:
+		k.Code = uv.KeyInsert
+	case ui.KeyHome:
+		k.Code = uv.KeyHome
+	case ui.KeyEnd:
+		k.Code = uv.KeyEnd
+	case ui.KeyPageUp:
+		k.Code = uv.KeyPgUp
+	case ui.KeyPageDown:
+		k.Code = uv.KeyPgDown
+	case ui.KeyLeft:
+		k.Code = uv.KeyLeft
+	case ui.KeyRight:
+		k.Code = uv.KeyRight
+	case ui.KeyUp:
+		k.Code = uv.KeyUp
+	case ui.KeyDown:
+		k.Code = uv.KeyDown
+	case ui.KeySpace:
+		if mod&(uv.ModCtrl|uv.ModAlt|uv.ModSuper) == 0 {
+			return uv.Key{}, false
+		}
+		k.Code = uv.KeySpace
+	case ui.KeyF1, ui.KeyF2, ui.KeyF3, ui.KeyF4, ui.KeyF5, ui.KeyF6,
+		ui.KeyF7, ui.KeyF8, ui.KeyF9, ui.KeyF10, ui.KeyF11, ui.KeyF12:
+		k.Code = uv.KeyF1 + rune(ev.Key-ui.KeyF1)
+	default:
+		if ev.Key >= ui.KeyA && ev.Key <= ui.KeyZ {
+			if mod&(uv.ModCtrl|uv.ModAlt|uv.ModSuper) == 0 {
+				// Printable keys type through the input method, as a native
+				// terminal's text input does, not as key sequences.
+				return uv.Key{}, false
+			}
+			k.Code = rune('a' + int(ev.Key-ui.KeyA))
+		} else if ev.Key >= ui.Key0 && ev.Key <= ui.Key9 {
+			if mod&(uv.ModCtrl|uv.ModAlt|uv.ModSuper) == 0 {
+				return uv.Key{}, false
+			}
+			k.Code = rune('0' + int(ev.Key-ui.Key0))
+		} else {
+			return uv.Key{}, false
+		}
+	}
+	return k, true
+}
+
+// TextClient: the soft keyboard and input method type straight into the pane.
+func (s *mobileTerminal) InsertText(text string, replace bool, from, to int) {
+	if s.closed.Load() || text == "" {
+		return
+	}
+	s.mu.Lock()
+	s.preedit = ""
+	s.mu.Unlock()
+	s.emuMu.Lock()
+	if strings.ContainsAny(text, "\r\n") {
+		s.emu.Paste(text)
+	} else {
+		s.emu.SendText(text)
+	}
+	s.emuMu.Unlock()
+	s.scheduleRepaint()
+}
+
+func (s *mobileTerminal) Compose(text string, caret int, replace bool, from, to int) {
+	s.mu.Lock()
+	s.preedit = text
+	s.mu.Unlock()
+	s.scheduleRepaint()
+}
+
+func (s *mobileTerminal) EndComposition() {
+	s.mu.Lock()
+	s.preedit = ""
+	s.mu.Unlock()
+	s.scheduleRepaint()
+}
+
+func (s *mobileTerminal) RefusesComposition() bool { return false }
+
+func (s *mobileTerminal) TextInputState() ui.TextInputState {
+	s.mu.Lock()
+	caret := s.caret
+	s.mu.Unlock()
+	return ui.TextInputState{Caret: caret}
+}
+
+func (s *mobileTerminal) plainTextLocked() string {
+	return strings.TrimRight(snapshotEscape.ReplaceAllString(s.emu.Render(), ""), " \n\t")
+}
+
+func (s *mobileTerminal) screenText() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.plain
+}
+
+func (s *mobileTerminal) applyLook(pal Palette, cursorStyle string, fontSize float32, copyOnSelect bool) {
+	s.mu.Lock()
+	fontSize = mobileTermFontSize(fontSize)
+	changed := s.pal != pal || s.cursorStyle != cursorStyle || s.copyOnSelect != copyOnSelect
+	s.pal, s.cursorStyle, s.copyOnSelect = pal, cursorStyle, copyOnSelect
+	if s.fontSize != fontSize {
+		s.fontSize = fontSize
+		s.metrics = mobileMetricsFor(fontSize)
+		s.glyphCache = map[mobileGlyphKey][]ui.Glyph{}
+		changed = true
+	}
+	if s.app != nil && s.app.settings != nil {
+		st := s.app.settings.Get()
+		px, py := mobilePaddingClamp(st.TerminalPaddingX, 16), mobilePaddingClamp(st.TerminalPaddingY, 12)
+		if s.padX != px || s.padY != py {
+			s.padX, s.padY = px, py
+			changed = true
+		}
+	}
+	s.mu.Unlock()
+	if changed && s.grid.Valid() {
+		s.grid.Repaint()
+	}
+}
+
+func (s *mobileTerminal) paddingMatches(float32, float32) bool { return true }
+
+func (s *mobileTerminal) Close() {
+	if s == nil || s.closed.Swap(true) {
+		return
+	}
+	s.live.Store(false)
+	close(s.done)
+	s.emuMu.Lock()
+	_ = s.emu.Close()
+	s.emuMu.Unlock()
+	if s.cl != nil {
+		s.cl.ReleaseTerminal(s.pane)
+	}
+	s.wg.Wait()
+}
+
+func (s *mobileTerminal) scheduleRepaint() {
+	if s.repaintQueued.Swap(true) {
+		return
+	}
+	s.app.update(func() {
+		s.repaintQueued.Store(false)
+		if s.grid.Valid() {
+			s.grid.Repaint()
+		}
+	})
+}
+
+func (s *mobileTerminal) noteSize(t *termPane) {
+	if s == nil || t == nil || s.closed.Load() {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastScreen == t.screen {
+		return
+	}
+	prev := s.lastScreen
+	s.lastScreen = t.screen
+	if !s.live.Load() {
+		s.emuMu.Lock()
+		s.emu.Write(snapshotVT(prev, t.screen, s.cols))
+		s.plain = s.plainTextLocked()
+		s.emuMu.Unlock()
+		if s.grid.Valid() {
+			s.grid.Repaint()
+		}
+	}
+}
+
+func (s *mobileTerminal) layoutLocked(width, height float32, t *termPane) bool {
+	if width <= 0 || height <= 0 {
+		return false
+	}
+	if s.metrics.cellW <= 0 || s.metrics.cellH <= 0 {
+		s.metrics = mobileMetricsFor(s.fontSize)
+	}
+	availW := width - 2*s.padX
+	availH := height - 2*s.padY
+	if availW < s.metrics.cellW {
+		availW = s.metrics.cellW
+	}
+	if availH < s.metrics.cellH {
+		availH = s.metrics.cellH
+	}
+	cols := max(1, int(availW/s.metrics.cellW))
+	rows := max(1, int(availH/s.metrics.cellH))
+	if cols == s.cols && rows == s.rows {
+		return false
+	}
+	s.cols, s.rows = cols, rows
+	s.emuMu.Lock()
+	s.emu.Resize(cols, rows)
+	if t != nil && !s.live.Load() {
+		s.emu.Write(snapshotVT(adapter.Screen{}, t.screen, cols))
+		s.plain = s.plainTextLocked()
+	}
+	s.emuMu.Unlock()
+	s.queueResizeLocked(cols, rows)
+	return true
+}
+
+func (s *mobileTerminal) queueResizeLocked(cols, rows int) {
+	if !s.canResize.Load() || s.closed.Load() {
+		return
+	}
+	target := mobileResizeTarget{
+		cols: cols, rows: rows,
+		cellW: max(1, int(math.Round(float64(s.metrics.cellW)))),
+		cellH: max(1, int(math.Round(float64(s.metrics.cellH)))),
+	}
+	s.resizeMu.Lock()
+	if s.resizeLast != nil && *s.resizeLast == target {
+		s.resizeMu.Unlock()
+		return
+	}
+	s.resizeLast = &target
+	s.resizePending = &target
+	if s.resizeBusy {
+		s.resizeMu.Unlock()
+		return
+	}
+	s.resizeBusy = true
+	s.resizeMu.Unlock()
+	go s.resizeLoop()
+}
+
+func (s *mobileTerminal) resizeLoop() {
+	for {
+		s.resizeMu.Lock()
+		target := s.resizePending
+		s.resizePending = nil
+		if target == nil || s.closed.Load() || !s.canResize.Load() || s.cl == nil {
+			s.resizeBusy = false
+			s.resizeMu.Unlock()
+			return
+		}
+		s.resizeMu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		err := s.cl.ResizeTerminal(ctx, s.pane, target.cols, target.rows, target.cellW, target.cellH)
+		cancel()
+		if s.closed.Load() {
+			s.resizeMu.Lock()
+			s.resizeBusy = false
+			s.resizeMu.Unlock()
+			return
+		}
+		s.app.update(func() {
+			if s.closed.Load() {
+				return
+			}
+			t := s.t
+			if t == nil || t.mobile != s || !s.app.termLive(t) {
+				return
+			}
+			t.resizeErr = err
+			if err != nil {
+				s.resizeMu.Lock()
+				s.resizeRetryAt = time.Now().Add(time.Second)
+				s.resizeMu.Unlock()
+				var unsupported *adapter.Unsupported
+				if errors.As(err, &unsupported) {
+					s.canResize.Store(false)
+				}
+				return
+			}
+			if !s.live.Load() {
+				s.app.readTerminalPane(t)
+			}
+			if s.grid.Valid() {
+				s.grid.Repaint()
+			}
+		})
+		if err != nil {
+			s.resizeMu.Lock()
+			s.resizeBusy = false
+			s.resizeMu.Unlock()
+			return
+		}
+	}
+}
+
+func (s *mobileTerminal) retryResizeIfDue() {
+	s.resizeMu.Lock()
+	if s.resizeRetryAt.IsZero() || time.Now().Before(s.resizeRetryAt) {
+		s.resizeMu.Unlock()
+		return
+	}
+	target := s.resizeLast
+	s.resizeRetryAt = time.Time{}
+	if target != nil && !s.resizeBusy && s.canResize.Load() && !s.closed.Load() {
+		cp := *target
+		s.resizePending = &cp
+		s.resizeBusy = true
+		s.resizeMu.Unlock()
+		go s.resizeLoop()
+		return
+	}
+	s.resizeMu.Unlock()
+}
+
+func (s *mobileTerminal) draw(t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
+	if s == nil || s.closed.Load() {
+		return false
+	}
+	s.applyLook(pal, cursorStyle, fontSize, copyOnSelect)
+	s.mu.Lock()
+	s.ready = ready
+	plain := s.plain
+	s.mu.Unlock()
+	s.retryResizeIfDue()
+	box := ui.Box().Key("terminal-mobile-grid").Style(
+		style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0), style.Overflow(style.Clip),
+	).Label(S("terminal.grid")).Role(ui.RoleLog)
+	box.TextClient(s)
+	box.OnKey(s.keyDown)
+	box.OnFocus(func(in bool) {
+		s.mu.Lock()
+		s.focused = in
+		s.mu.Unlock()
+		if t != nil {
+			t.nativeFocused = in && ready
+		}
+		s.scheduleRepaint()
+	})
+	box.OnClick(func() {
+		if t != nil && s.app != nil {
+			s.app.focusTermPane(t)
+		}
+		if !box.Focused() {
+			box.Focus()
+		}
+	})
+	if plain != "" {
+		box.Description(plain)
+	}
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		s.paint(t, p, r)
+	})
+	s.mu.Lock()
+	s.grid = box
+	s.mu.Unlock()
+	if t != nil && t.focusGrid {
+		box.Focus()
+		t.focusGrid = false
+	}
+	return box.Focused()
+}
+
+func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed.Load() {
+		return
+	}
+	if s.boundsW != r.W || s.boundsH != r.H {
+		s.boundsW, s.boundsH = r.W, r.H
+	}
+	s.layoutLocked(r.W, r.H, t)
+	if s.metrics.cellW <= 0 || s.metrics.cellH <= 0 || s.cols <= 0 || s.rows <= 0 {
+		return
+	}
+	s.emuMu.Lock()
+	defer s.emuMu.Unlock()
+	x0, y0 := r.X+s.padX, r.Y+s.padY
+	cellW, cellH := s.metrics.cellW, s.metrics.cellH
+	defaultFG := s.pal.Text
+	defaultBG := s.pal.Panel
+
+	pos := s.emu.CursorPosition()
+	curCol, curRow := pos.X, pos.Y
+	visible := s.ready && s.focused && !s.emu.CursorHidden() && curRow >= 0 && curRow < s.rows && curCol >= 0 && curCol < s.cols
+	blink := true
+	if v := s.programCursorStyle.Load(); v != 0 {
+		blink = s.programBlink.Load()
+	}
+	if visible && blink && !p.ReduceMotion() {
+		const period = 530 * time.Millisecond
+		phase := p.Now().UnixNano() % int64(2*period)
+		if phase >= int64(period) {
+			visible = false
+		}
+		p.RepaintAfter(time.Duration(int64(2*period) - phase))
+	}
+	shape := s.cursorStyle
+	if v := s.programCursorStyle.Load(); v != 0 {
+		switch vt.CursorStyle(v - 1) {
+		case vt.CursorUnderline:
+			shape = "underline"
+		case vt.CursorBar:
+			shape = "bar"
+		default:
+			shape = "block"
+		}
+	}
+
+	// Paint backgrounds in runs of the same colour.
+	for y := 0; y < s.rows; y++ {
+		runStart := -1
+		runBG := style.Transparent
+		flush := func(x int) {
+			if runStart >= 0 && runBG.A > 0 {
+				p.Fill(ui.Rect{X: x0 + float32(runStart)*cellW, Y: y0 + float32(y)*cellH, W: float32(x-runStart) * cellW, H: cellH}, runBG, 0)
+			}
+			runStart = -1
+			runBG = style.Transparent
+		}
+		for x := 0; x < s.cols; x++ {
+			cell := s.emu.CellAt(x, y)
+			if cell == nil || cell.Width == 0 {
+				continue
+			}
+			bg := style.Transparent
+			if cell.Style.Bg != nil {
+				bg = mobileColor(cell.Style.Bg, style.Transparent)
+			}
+			if cell.Style.Attrs&uv.AttrReverse != 0 {
+				fg := defaultFG
+				if cell.Style.Fg != nil {
+					fg = mobileColor(cell.Style.Fg, defaultFG)
+				}
+				bg = fg
+			}
+			if visible && shape == "block" && y == curRow && x == curCol {
+				bg = s.pal.Accent
+			}
+			if bg != runBG {
+				flush(x)
+				if bg.A > 0 {
+					runStart = x
+					runBG = bg
+				}
+			}
+		}
+		flush(s.cols)
+	}
+
+	baseline := y0 + (cellH-(s.metrics.ascent+s.metrics.descent))/2 + s.metrics.ascent
+	for y := 0; y < s.rows; y++ {
+		for x := 0; x < s.cols; x++ {
+			cell := s.emu.CellAt(x, y)
+			if cell == nil || cell.Width == 0 || cell.Content == "" || cell.Style.Attrs&uv.AttrConceal != 0 {
+				continue
+			}
+			fg := defaultFG
+			if cell.Style.Fg != nil {
+				fg = mobileColor(cell.Style.Fg, defaultFG)
+			}
+			bg := defaultBG
+			if cell.Style.Bg != nil {
+				bg = mobileColor(cell.Style.Bg, defaultBG)
+			} else {
+				bg = style.Transparent
+			}
+			if cell.Style.Attrs&uv.AttrReverse != 0 {
+				oldFG := fg
+				fg = bg
+				if fg.A == 0 {
+					fg = defaultBG
+				}
+				bg = oldFG
+			}
+			weight := 400
+			if cell.Style.Attrs&uv.AttrBold != 0 {
+				weight = 650
+			}
+			italic := cell.Style.Attrs&uv.AttrItalic != 0
+			if cell.Style.Attrs&uv.AttrFaint != 0 {
+				fg = fg.Mix(bg, .35)
+			}
+			isCursor := visible && shape == "block" && y == curRow && x == curCol
+			if isCursor {
+				fg = s.pal.OnAccent
+			}
+			glyphs := s.glyphsLocked(cell.Content, weight, italic)
+			cx := x0 + float32(x)*cellW
+			cy := y0 + float32(y)*cellH
+			if len(glyphs) > 0 {
+				p.Glyphs(glyphs, cx, baseline+float32(y)*cellH, fg)
+			}
+			if cell.Style.Underline != 0 {
+				p.Fill(ui.Rect{X: cx, Y: cy + cellH - 2, W: cellW, H: 1}, fg, 0)
+			}
+			if cell.Style.Attrs&uv.AttrStrikethrough != 0 {
+				p.Fill(ui.Rect{X: cx, Y: cy + cellH*.55, W: cellW, H: 1}, fg, 0)
+			}
+		}
+	}
+
+	// IME composition sits at the cursor, underlined, before it commits.
+	if s.preedit != "" && curRow >= 0 && curRow < s.rows {
+		px := x0 + float32(curCol)*cellW
+		py := y0 + float32(curRow)*cellH
+		fg := s.pal.Text
+		p.Fill(ui.Rect{X: px, Y: py + cellH - 2, W: cellW * float32(max(len([]rune(s.preedit)), 1)), H: 1}, s.pal.Accent, 0)
+		p.Glyphs(s.glyphsLocked(s.preedit, 400, false), px, baseline+float32(curRow)*cellH, fg)
+	}
+
+	caretCol := curCol
+	if s.preedit != "" {
+		caretCol += len([]rune(s.preedit))
+	}
+	caretCol = min(max(caretCol, 0), s.cols)
+	caretRow := min(max(curRow, 0), s.rows-1)
+	s.cursorCol, s.cursorRow = curCol, curRow
+	s.caret = ui.Rect{X: x0 + float32(caretCol)*cellW, Y: y0 + float32(caretRow)*cellH, W: max(cellW, 1), H: cellH}
+
+	if visible {
+		cx := x0 + float32(curCol)*cellW
+		cy := y0 + float32(curRow)*cellH
+		switch shape {
+		case "underline":
+			p.Fill(ui.Rect{X: cx, Y: cy + cellH - 2, W: cellW, H: 2}, s.pal.Accent, 1)
+		case "bar":
+			p.Fill(ui.Rect{X: cx, Y: cy + 1, W: 2, H: max(cellH-2, 1)}, s.pal.Accent, 1)
+		}
+	}
+}
+
+func (s *mobileTerminal) glyphsLocked(text string, weight int, italic bool) []ui.Glyph {
+	key := mobileGlyphKey{text: text, family: s.metrics.font.Family, size: s.metrics.font.Size, weight: weight, italic: italic}
+	if g, ok := s.glyphCache[key]; ok {
+		return g
+	}
+	f := s.metrics.font
+	f.Weight = weight
+	f.Italic = italic
+	g := ui.Shape(text, f)
+	if len(s.glyphCache) > 4096 {
+		s.glyphCache = map[mobileGlyphKey][]ui.Glyph{}
+	}
+	s.glyphCache[key] = g
+	return g
+}

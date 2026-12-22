@@ -384,6 +384,9 @@ func (a *App) originalTerminalDeckView() {
 		})
 		ui.Show(func() bool {
 			a.rev.Get()
+			if a.phone() {
+				return false
+			}
 			cur := a.term
 			if cur == nil {
 				return false
@@ -694,10 +697,16 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 	})
 	state := a.watchTerminalScreen(t)
 	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
-		if !a.deckActive() || a.term != t || !t.focusGrid || t.native == nil {
+		if !a.deckActive() || a.term != t || !t.focusGrid {
 			return
 		}
-		if grid := t.native.grid; grid.Valid() {
+		var grid ui.Element
+		if t.mobile != nil {
+			grid = t.mobile.grid
+		} else if t.native != nil {
+			grid = t.native.grid
+		}
+		if grid.Valid() {
 			t.focusGrid = false
 			grid.Focus()
 		}
@@ -718,7 +727,12 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 			return style.BorderColor(a.pal.Hairline)
 		}))
 		sheet.Draw(func(_ *ui.Painter, _ ui.Rect) {
-			if a.termLive(t) && t.native != nil {
+			if !a.termLive(t) {
+				return
+			}
+			if t.mobile != nil {
+				t.mobile.noteSize(t)
+			} else if t.native != nil {
 				t.native.noteSize(t)
 			}
 		})
@@ -753,17 +767,15 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 // not remake the grid that holds the keyboard.
 type termPaneState struct {
 	native                   *terminalScreen
+	mobile                   *mobileTerminal
 	current, keyboard, ready bool
 }
 
 func (a *App) terminalPaneState(t *termPane) termPaneState {
 	s, exists := a.client.Session(t.key)
 	current := exists && identityOf(s) == identityOf(t.pane) && a.connected(t.key)
-	keyboard := false
-	if conn, ok := a.client.Conn(t.key.Source); ok && t.native != nil && conn.Caps.Has(core.CapTerminal|core.CapKeys) {
-		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
-	}
-	return termPaneState{t.native, current, keyboard, current && !t.readAt.IsZero() && t.err == nil && t.keyErr == nil && !a.navigationBlocked()}
+	keyboard := a.terminalPaneKeyboard(t)
+	return termPaneState{t.native, t.mobile, current, keyboard, current && !t.readAt.IsZero() && t.err == nil && t.keyErr == nil && !a.navigationBlocked()}
 }
 
 // watchTerminalScreen keeps one pane's renderer and its snapshot polling alive
@@ -772,7 +784,7 @@ func (a *App) terminalPaneState(t *termPane) termPaneState {
 func (a *App) watchTerminalScreen(t *termPane) *ui.Memo[termPaneState] {
 	c := ui.Current()
 	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
-		if t == nil || !a.termLive(t) || t.native == nil {
+		if t == nil || !a.termLive(t) || t.mobile != nil || t.native == nil {
 			return
 		}
 		st := a.settings.Get()
@@ -788,14 +800,19 @@ func (a *App) watchTerminalScreen(t *termPane) *ui.Memo[termPaneState] {
 	ui.Watch(func() time.Duration {
 		a.rev.Get()
 		p := state.Get()
-		if !p.keyboard || !p.ready || t.loading || c.WindowHidden().Get() || p.native.live.Load() {
+		live := p.native != nil && p.native.live.Load() || p.mobile != nil && p.mobile.live.Load()
+		if !p.ready || t.loading || c.WindowHidden().Get() || live || !p.keyboard && p.mobile == nil {
 			return 0
 		}
 		return a.terminalPollDelay(t)
 	}, func(delay, _ time.Duration) {
 		if delay > 0 {
 			ui.OnCleanup(c.After(delay, func() {
-				if a.termLive(t) && t.native != nil && !t.native.live.Load() {
+				if !a.termLive(t) {
+					return
+				}
+				live := t.native != nil && t.native.live.Load() || t.mobile != nil && t.mobile.live.Load()
+				if !live {
 					t.inputReceived = false
 					a.readTerminalPane(t)
 				}
@@ -811,18 +828,30 @@ func (a *App) watchTerminalScreen(t *termPane) *ui.Memo[termPaneState] {
 // repaint without remaking the grid and losing its focus.
 func (a *App) terminalPaneBody(t *termPane, state *ui.Memo[termPaneState]) {
 	ui.DynamicOn(state.Get, func(p termPaneState) {
+		st := a.settings.Get()
+		if p.mobile != nil {
+			p.mobile.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, p.ready)
+			return
+		}
 		if p.native == nil {
 			a.terminalTextView(t)
 			return
 		}
-		st := a.settings.Get()
 		t.nativeFocused = p.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, p.keyboard && p.ready)
 	})
 	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
-		if !a.termLive(t) || t.native == nil {
+		if !a.termLive(t) {
 			return
 		}
 		st := a.settings.Get()
+		if t.mobile != nil {
+			t.mobile.noteSize(t)
+			t.mobile.applyLook(a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect)
+			return
+		}
+		if t.native == nil {
+			return
+		}
 		t.native.noteSize(t)
 		t.native.applyLook(a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect)
 	})

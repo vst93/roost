@@ -34,6 +34,7 @@ type termPane struct {
 	scroll         *ui.ScrollState
 	native         *terminalScreen
 	nativeTried    bool
+	mobile         *mobileTerminal
 	nativeFocused  bool
 	focusGrid      bool
 	pasteErr       error
@@ -179,7 +180,7 @@ func (a *App) putWarmTerm(t *termPane) {
 	if t == nil {
 		return
 	}
-	if !t.original || t.native == nil {
+	if !t.original || t.native == nil && t.mobile == nil {
 		a.closeTermPane(t)
 		return
 	}
@@ -366,7 +367,12 @@ func (a *App) openTerminal() {
 	a.termOpen.Set(true)
 	// A warm live screen is already current; a warm snapshot refreshes when it
 	// is older than a moment, and a cold pane always reads once.
-	if t.native == nil || t.readAt.IsZero() || !t.native.live.Load() && time.Since(t.readAt) >= time.Second {
+	mobileLive := t.mobile != nil && t.mobile.live.Load()
+	if a.phone() && t.mobile != nil {
+		if t.readAt.IsZero() || !mobileLive && time.Since(t.readAt) >= time.Second {
+			a.readTerminal()
+		}
+	} else if t.native == nil || t.readAt.IsZero() || !t.native.live.Load() && time.Since(t.readAt) >= time.Second {
 		a.readTerminal()
 	}
 	a.loadTerminalLayout(t)
@@ -517,6 +523,7 @@ func (a *App) readTerminalPane(t *termPane) {
 		return
 	}
 	tryNative := !t.nativeTried && !a.phone()
+	tryMobile := a.phone() && t.mobile == nil
 	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 	t.cancel = cancel
 	t.loading = true
@@ -566,6 +573,10 @@ func (a *App) readTerminalPane(t *termPane) {
 					a.refresh()
 				}
 			}
+			if tryMobile {
+				t.resizeErr = nil
+				t.mobile = a.newMobileTerminal(t)
+			}
 		})
 	}()
 }
@@ -588,6 +599,10 @@ func (a *App) closeTermPane(t *termPane) {
 	if t.native != nil {
 		t.native.Close()
 		t.native = nil
+	}
+	if t.mobile != nil {
+		t.mobile.Close()
+		t.mobile = nil
 	}
 	if t.term != nil {
 		t.term.Close()
@@ -706,14 +721,19 @@ func (a *App) originalTerminalView() {
 		// pane paints: what the screen shows follows there, without the
 		// pane being made again.
 		sheet.Draw(func(_ *ui.Painter, _ ui.Rect) {
-			if a.termLive(t) && t.native != nil {
+			if !a.termLive(t) {
+				return
+			}
+			if t.mobile != nil {
+				t.mobile.noteSize(t)
+			} else if t.native != nil {
 				t.native.noteSize(t)
 			}
 		})
 		sheet.Children(func() {
 			a.terminalPaneBody(t, state)
 		})
-		ui.Show(func() bool { return !state.Get().keyboard }, func() {
+		ui.Show(func() bool { return !state.Get().keyboard && !a.phone() }, func() {
 			a.terminalInputView(t)
 		})
 	})
@@ -755,19 +775,51 @@ func (a *App) terminalStatus(t *termPane, current bool) {
 		ui.Text(message).Style(style.Padding(0, Space8), style.FontSize(FontLabel), style.TextColor(ink)).Selectable()
 	}
 }
+
+// terminalPaneKeyboard reports whether the source can take keyboard input for
+// this pane. It is a property of the source, not of whether the terminal view
+// has finished mounting: a desktop terminal must not show the line-input
+// fallback while its native view is still loading.
+func (a *App) terminalPaneKeyboard(t *termPane) bool {
+	if t == nil {
+		return false
+	}
+	conn, ok := a.client.Conn(t.key.Source)
+	if !ok || !conn.Caps.Has(core.CapTerminal|core.CapKeys) {
+		return false
+	}
+	if _, ok := conn.Adapter.(adapter.TerminalKeys); ok {
+		return true
+	}
+	_, bytes := conn.Adapter.(adapter.TerminalByteSender)
+	_, resize := conn.Adapter.(adapter.TerminalResizer)
+	return bytes && resize
+}
+
 func (a *App) terminalActionState(t *termPane) (hasSnapshot, ready, keyboard bool) {
 	online := a.connected(t.key)
 	s, exists := a.client.Session(t.key)
 	current := exists && identityOf(s) == identityOf(t.pane)
 	hasSnapshot = !t.readAt.IsZero()
 	ready = online && current && hasSnapshot && t.err == nil && t.keyErr == nil
-	conn, _ := a.client.Conn(t.key.Source)
-	keyboard = conn != nil && conn.Caps.Has(core.CapTerminal|core.CapKeys)
-	if keyboard {
-		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
-	}
-	keyboard = keyboard && t.native != nil
+	keyboard = a.terminalPaneKeyboard(t)
 	return
+}
+
+func (a *App) focusTerminalGrid(t *termPane) {
+	if t == nil {
+		return
+	}
+	t.focusGrid = true
+	if t.native != nil && t.native.grid.Valid() {
+		t.native.grid.Focus()
+		t.focusGrid = false
+	}
+	if t.mobile != nil && t.mobile.grid.Valid() {
+		t.mobile.grid.Focus()
+		t.focusGrid = false
+	}
+	a.refresh()
 }
 
 // terminalMoreMenu is the phone's terminal overflow menu; the desktop header
@@ -789,12 +841,7 @@ func (a *App) terminalMoreMenu(m *ui.Menu, t *termPane, keyboard, ready, hasSnap
 	}
 	if keyboard {
 		m.Item(S("terminal.focus")).Disabled(!ready).OnClick(func() {
-			t.focusGrid = true
-			if t.native != nil && t.native.grid.Valid() {
-				t.native.grid.Focus()
-				t.focusGrid = false
-			}
-			a.refresh()
+			a.focusTerminalGrid(t)
 		})
 	}
 	m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {
@@ -857,12 +904,7 @@ func (a *App) terminalHeaderActions() {
 				b.Style(style.Background(a.pal.Selected), style.Radius(RadiusPill))
 			}
 			b.OnClick(func() {
-				t.focusGrid = true
-				if t.native != nil && t.native.grid.Valid() {
-					t.native.grid.Focus()
-					t.focusGrid = false
-				}
-				a.refresh()
+				a.focusTerminalGrid(t)
 			})
 		}
 		glyph := "copy"
@@ -879,12 +921,7 @@ func (a *App) terminalHeaderActions() {
 			more.PopoverMenuButton(func(m *ui.Menu) {
 				if keyboard {
 					m.Item(S("terminal.focus")).Disabled(!ready).OnClick(func() {
-						t.focusGrid = true
-						if t.native != nil && t.native.grid.Valid() {
-							t.native.grid.Focus()
-							t.focusGrid = false
-						}
-						a.refresh()
+						a.focusTerminalGrid(t)
 					})
 				}
 				m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {
@@ -942,9 +979,6 @@ func (a *App) terminalInputView(t *termPane) {
 				ui.Text(draft.err.Error()).Style(style.Padding(0, Space16), style.FontSize(12), style.TextColor(a.pal.Blocked)).Selectable()
 			}
 		})
-		if a.phone() {
-			a.terminalQuickKeys(t)
-		}
 		ui.Row().Style(style.Padding(0, Space8, Space4, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			in := a.textInput(draft.text)
 			in.Placeholder(S("terminal.input"))
@@ -967,93 +1001,6 @@ func (a *App) terminalInputView(t *termPane) {
 	})
 }
 
-// terminalQuickKeys gives a phone's terminal the keys a soft keyboard does not
-// carry: Esc, Tab, Ctrl+C and the arrow keys. They are a horizontal glass strip
-// above the line editor, touching the runtime's own key entry so TUI prompts
-// and menus work without a hardware keyboard.
-func (a *App) terminalQuickKeys(t *termPane) {
-	if t == nil {
-		return
-	}
-	conn, ok := a.client.Conn(t.key.Source)
-	if !ok || !conn.Caps.Has(core.CapTerminal|core.CapKeys) {
-		return
-	}
-	if _, ok := conn.Adapter.(adapter.TerminalKeys); !ok {
-		return
-	}
-	draft := t.input
-	keys := []struct {
-		label, visual, glyph, key string
-	}{
-		{S("terminal.keyEsc"), "Esc", "", "esc"},
-		{S("terminal.keyTab"), "Tab", "", "tab"},
-		{S("terminal.keyCtrlC"), "^C", "", "ctrl+c"},
-		{S("terminal.keyEnter"), "Enter", "", "Enter"},
-		{S("terminal.keyUp"), "", "arrow-up", "up"},
-		{S("terminal.keyDown"), "", "arrow-down", "down"},
-		{S("terminal.keyLeft"), "", "arrow-left", "left"},
-		{S("terminal.keyRight"), "", "arrow-right", "right"},
-	}
-	ui.ScrollView().Key("terminal-quick-keys").Style(style.Width(style.Fill), style.Height(a.actionSize())).Children(func() {
-		ui.Row().Style(style.Width(style.MaxContent), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-			for _, k := range keys {
-				k := k
-				label := k.label
-				b := ui.ButtonBase().Style(
-					style.Height(a.actionSize()), style.MinWidth(a.actionSize()), style.Padding(0, Space8),
-					style.Radius(RadiusPill), style.NoShrink(true),
-					style.Hover(style.Background(a.pal.hoverWash())),
-					style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.94)),
-					ui.Animate(colourTransition()),
-				).Label(label).Tooltip(label).Disabled(func() bool {
-					a.rev.Get()
-					return draft.sending || t.readAt.IsZero() || t.err != nil
-				})
-				b.Material(a.pal.controlGlass())
-				b.FocusRing(true)
-				b.Children(func() {
-					if k.glyph != "" {
-						ui.Icon(icon(k.glyph)).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.Text2))
-						return
-					}
-					ui.Text(k.visual).Style(style.Font(MonoCode), style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1)).Unselectable()
-				})
-				b.OnClick(func() { a.sendTerminalKey(t, k.key) })
-			}
-		})
-	})
-}
-
-func (a *App) sendTerminalKey(t *termPane, key string) {
-	if t == nil || !a.termLive(t) || !a.originalTerminalVisible() || t.input == nil {
-		return
-	}
-	draft := t.input
-	if draft.sending || t.readAt.IsZero() || t.err != nil || a.navigationBlocked() {
-		return
-	}
-	cl := a.client
-	a.tapHaptic()
-	draft.sending, draft.err = true, nil
-	t.inputReceived = true
-	a.refresh()
-	go func() {
-		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
-		defer cancel()
-		err := cl.SendTerminalKeys(ctx, t.pane, "", key)
-		a.update(func() {
-			if a.client != cl {
-				return
-			}
-			draft.sending = false
-			if err != nil {
-				draft.err = fmt.Errorf("%s %w", S("terminal.inputFailed"), err)
-			}
-			a.refresh()
-		})
-	}()
-}
 func (a *App) submitTerminalInput(t *termPane) {
 	draft := t.input
 	if !a.termLive(t) || !a.originalTerminalVisible() || draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text.Get()) == "" || a.navigationBlocked() {
