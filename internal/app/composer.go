@@ -600,7 +600,10 @@ func (a *App) composerContext(size float32) {
 					})
 				}
 			}
-			if k.hasSession {
+			if k.hasSession && !a.phone() {
+				// A phone's footer has room for the ring, the model and the
+				// actions; the project path and branch stay in the desktop line
+				// (the session details panel still has them).
 				a.composerPlace(k)
 			}
 			ui.Spacer()
@@ -740,7 +743,7 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 		}
 		return label
 	}
-	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Width(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Description(hint).Tooltip(tooltip).Disabled(func() bool { return !enabled() }).FocusRing(true)
+	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Width(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label).Description(hint).Tooltip(tooltip).Disabled(func() bool { return !enabled() }).FocusRing(true)
 	hovered, pressed := ui.NewSignal(false), ui.NewSignal(false)
 	button.OnHover(hovered.Set)
 	button.OnPointer(func(ev ui.PointerEvent) {

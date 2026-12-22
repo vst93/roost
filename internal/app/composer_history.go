@@ -252,7 +252,7 @@ func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
 		return
 	}
 	label := S("composer.history")
-	button := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Radius(RadiusPill)).Label(label).Tooltip(label).FocusRing(true)
+	button := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Radius(RadiusPill), s.Pressed(s.Scale(.94)), ui.Animate(colourTransition())).Label(label).Tooltip(label).FocusRing(true)
 	open := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
 	inside := ui.NewSignal(false)

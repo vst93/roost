@@ -152,26 +152,43 @@ func (a *App) settingsView() {
 	})
 }
 
-// phoneSettingsRoot is the phone's settings index: one row per page, the
-// sources first because that is where a connection is set up.
+// phoneSettingsRoot is the phone's settings index: one glass card for the
+// connection list and one for the preference pages, with icon tiles and full
+// width thumb rows instead of the desktop's compact sheet.
 func (a *App) phoneSettingsRoot() {
 	ui.ScrollView().Key("phone-settings-root").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12), style.Gap(Space4)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12), style.Gap(Space16)).Children(func() {
+			card := func(children func()) {
+				box := ui.Column().Style(style.Width(style.Fill), style.Radius(RadiusPanel), style.Overflow(style.Clip))
+				box.Material(a.pal.glassSurface(.40, .34))
+				box.Children(children)
+			}
 			row := func(key, label, glyph string, detail func() string, onTap func()) {
-				ui.Column().Key("phone-settings-"+key).Role(ui.RoleButton).Focusable().Label(label).Style(style.Width(style.Fill), style.MinHeight(56), style.Padding(Space8, Space12), style.Gap(Space4), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Children(func() {
-					ui.Row().Style(style.Gap(Space12), style.Align(style.Center)).Children(func() {
-						if glyph != "" {
-							ui.Icon(icon(glyph)).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2), style.NoShrink(true))
-						}
-						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
-							ui.Text(label).Style(style.FontSize(FontInput), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-							if detail != nil {
-								ui.Text(detail()).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-							}
+				row := ui.Row().Key("phone-settings-"+key).Role(ui.RoleButton).Focusable().Label(label).Style(
+					style.Width(style.Fill), style.MinHeight(58), style.Padding(Space8, Space12), style.Gap(Space12), style.Align(style.Center),
+					style.Hover(style.Background(a.pal.hoverWash())),
+					style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.985)),
+					ui.Animate(colourTransition()),
+				)
+				row.Children(func() {
+					if glyph != "" {
+						tile := ui.Box().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Background(a.pal.Selected.Alpha(.88)))
+						tile.Children(func() {
+							ui.Icon(icon(glyph)).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text))
 						})
-						ui.Icon(icon("chevron-right")).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text3), style.NoShrink(true))
+					}
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
+						ui.Text(label).Style(style.FontSize(FontInput), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+						if detail != nil {
+							ui.Text(detail()).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+						}
 					})
-				}).OnClick(onTap)
+					ui.Icon(icon("chevron-right")).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text3), style.NoShrink(true))
+				})
+				row.OnClick(onTap)
+			}
+			sep := func() {
+				ui.Box().Style(style.Height(1), style.Background(a.pal.Stroke), style.Margin(0, Space12, 0, Space12))
 			}
 			sourcesDetail := func() string {
 				s := a.settings.Get()
@@ -185,27 +202,33 @@ func (a *App) phoneSettingsRoot() {
 				}
 				return fmt.Sprintf("%s %d · %s %d", S("local.title"), local, S("remote.title"), remote)
 			}
-			row("sources", S("settings.sources"), "sessions", sourcesDetail, func() {
-				a.settingsRoot = false
-				a.settingsSources = true
-				a.settingsPage = settingsSourcePage
-				if a.phone() {
-					// Phones connect to remote sources only; never land on the
-					// local-services scan of their own loopback.
-					a.settingsSection = settingsRemote
-				} else {
-					a.discoverLocal()
-				}
-				a.refresh()
-			})
-			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(a.pal.Stroke), style.Margin(Space4, Space4, Space4, Space4))
-			for _, page := range settingsPreferencePages {
-				page := page
-				row("page-"+itoa(int(page)), page.title(), page.icon(), nil, func() {
+			card(func() {
+				row("sources", S("settings.sources"), "sessions", sourcesDetail, func() {
 					a.settingsRoot = false
-					a.showPreferences(page)
+					a.settingsSources = true
+					a.settingsPage = settingsSourcePage
+					if a.phone() {
+						// Phones connect to remote sources only; never land on the
+						// local-services scan of their own loopback.
+						a.settingsSection = settingsRemote
+					} else {
+						a.discoverLocal()
+					}
+					a.refresh()
 				})
-			}
+			})
+			card(func() {
+				for i, page := range settingsPreferencePages {
+					if i > 0 {
+						sep()
+					}
+					page := page
+					row("page-"+itoa(int(page)), page.title(), page.icon(), nil, func() {
+						a.settingsRoot = false
+						a.showPreferences(page)
+					})
+				}
+			})
 		})
 	})
 }

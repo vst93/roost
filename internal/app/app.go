@@ -446,6 +446,8 @@ type App struct {
 	composerOverlayHeight      *ui.Signal[float32]
 	platform                   string
 	swipe                      swipeState
+	narrowPageSet              bool
+	narrowPageConv             bool
 	sidebarWidth               float32
 	sidebarWidthSig            *ui.Signal[float32]
 	sidebarResizing            bool

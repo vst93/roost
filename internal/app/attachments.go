@@ -505,7 +505,7 @@ func formatAttachmentSize(n int64) string {
 
 func (a *App) composerAttachButton(k core.SessionKey, size float32) {
 	label := S("composer.attach")
-	button := ui.ButtonBase().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Tooltip(S("composer.attachHint")).FocusRing(true)
+	button := ui.ButtonBase().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label).Tooltip(S("composer.attachHint")).FocusRing(true)
 	button.OnClick(func() { a.pickAttachments(k) })
 	button = withGlassMaterial(button, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
 	button.Children(func() {

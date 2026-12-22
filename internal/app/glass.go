@@ -326,7 +326,7 @@ func (a *App) popoverItem(item ui.Element, highlighted, chosen bool) ui.Element 
 	item.Style(
 		s.Hover(s.Background(a.pal.hoverWash())),
 		s.Focused(s.Background(a.pal.hoverWash())),
-		s.Pressed(s.Background(a.pal.pressWash())),
+		s.Pressed(s.Background(a.pal.pressWash()), s.Scale(.985)),
 		ui.Animate(colourTransition()),
 	)
 	switch {

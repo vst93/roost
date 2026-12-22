@@ -58,6 +58,26 @@ func enterPose(el ui.Element, pose style.Transform, a ui.Animation) ui.Element {
 	return el.Style(attrs...)
 }
 
+// fadePageIn cross-fades a page as phone navigation moves between the session
+// list and a conversation. The pose stays fixed so touching a control while a
+// page is arriving never means chasing a moving target; Reduce Motion skips the
+// caller entirely so the page is simply present.
+func fadePageIn(el ui.Element, a ui.Animation) ui.Element {
+	return el.Style(
+		ui.Animate(&ui.Transition{Animation: a, Opacity: true}),
+		style.Enter(style.Opacity(0)),
+	)
+}
+
+// sheetUp raises a bottom sheet into place with a short fade instead of the
+// desktop dialog's centered scale.
+func sheetUp(el ui.Element, y float32, a ui.Animation) ui.Element {
+	return el.Style(
+		ui.Animate(&ui.Transition{Animation: a, Pose: true, Opacity: true}),
+		style.Enter(style.Opacity(0), style.Y(y)),
+	)
+}
+
 // withOpenGlassMaterial is withGlassMaterial for a control whose own open
 // state also presses it, as the composer's route and context popovers.
 func withOpenGlassMaterial(el ui.Element, open *ui.Signal[bool], normal, hover, press ui.Material) ui.Element {

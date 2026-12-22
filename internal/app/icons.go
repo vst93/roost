@@ -98,7 +98,7 @@ func icon(name string) *ui.SVG {
 // hit area be sized independently of the centred drawing.
 func iconButton(name, label string) ui.Element {
 	b := ui.ButtonBase().Style(s.Padding(0), s.Radius(RadiusPill), s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()))).Label(label).Tooltip(label)
-	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf())))
+	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()), s.Scale(.94)), ui.Animate(colourTransition()))
 	b.FocusRing(true)
 	return b.Children(func() {
 		ui.Icon(icon(name)).Style(s.Width(16), s.Height(16))
@@ -114,7 +114,7 @@ func iconSquare(name, label string, size float32) ui.Element {
 // rounded tile inside another rounded glass group.
 func bareIconSquare(name, label string, size float32) ui.Element {
 	b := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Radius(RadiusPill), s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()))).Label(label).Tooltip(label)
-	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf())))
+	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()), s.Scale(.94)), ui.Animate(colourTransition()))
 	b.FocusRing(true)
 	return b.Children(func() { ui.Icon(icon(name)).Style(s.Width(16), s.Height(16)) })
 }
@@ -131,6 +131,7 @@ func bareIconSquare(name, label string, size float32) ui.Element {
 func (a *App) glassIconSquare(name, label string, size float32) ui.Element {
 	b := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Radius(RadiusPill)).Label(label).Tooltip(label)
 	b.Material(iconGlassMaterial{a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed()})
+	b.Style(s.Pressed(s.Scale(.94)), ui.Animate(colourTransition()))
 	b.FocusRing(true)
 	return b.Children(func() { ui.Icon(icon(name)).Style(s.Width(16), s.Height(16)) })
 }
@@ -138,7 +139,7 @@ func (a *App) glassIconSquare(name, label string, size float32) ui.Element {
 func wordedIconButton(name, label string, size float32) ui.Element {
 	b := ui.Button("")
 	b.Label(label)
-	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf())))
+	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()), s.Scale(.97)), ui.Animate(colourTransition()))
 	b.FocusRing(true)
 	return b.Children(func() {
 		ui.Icon(icon(name)).Style(s.Width(size), s.Height(size))

@@ -216,7 +216,19 @@ func (a *App) overlaySurface(panel ui.Element) ui.Element {
 	if w, _ := windowSize(c); w > 0 {
 		panel = a.sheetPanel(panel, w)
 	}
-	return a.floatingSurface(panel, a.pal.glassSurface(.78, .74))
+	out := a.floatingSurface(panel, a.pal.glassSurface(.78, .74))
+	if a.phone() {
+		// A short grabber marks the bottom sheet as a sheet; it sits in the
+		// panel's top padding and never takes input.
+		ink := a.pal.Text3.Alpha(.55)
+		out.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			if r.H < 96 {
+				return
+			}
+			p.FillRadii(ui.Rect{X: r.X + r.W/2 - 18, Y: r.Y + 7, W: 36, H: 4}, [4]float32{2, 2, 2, 2}, ink)
+		})
+	}
+	return out
 }
 func (a *App) dialogInput(value *ui.Signal[string]) *ui.TextInputElement {
 	in := a.textInput(value)
@@ -228,7 +240,11 @@ func (a *App) dialogInput(value *ui.Signal[string]) *ui.TextInputElement {
 }
 func (a *App) panelSearch(row ui.Element, value *ui.Signal[string], label, placeholder string) *ui.TextInputElement {
 	var field *ui.TextInputElement
-	row.Style(style.MinWidth(0), style.Gap(Space8), style.Padding(0, Space12), style.Align(style.Center), style.Radius(RadiusCard), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.FocusVisible(style.BorderColor(a.pal.AccentText))).Material(a.pal.controlGlass())
+	radius := RadiusCard
+	if a.phone() {
+		radius = RadiusPill
+	}
+	row.Style(style.MinWidth(0), style.Gap(Space8), style.Padding(0, Space12), style.Align(style.Center), style.Radius(radius), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.FocusVisible(style.BorderColor(a.pal.AccentText))).Material(a.pal.controlGlass())
 	row.Children(func() {
 		ui.Icon(icon("search")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.Text2), style.NoShrink(true))
 		field = a.textInput(value)
@@ -263,7 +279,13 @@ func (a *App) overlayBackWith(modal bool) ui.Element {
 	// The arrival belongs to the layer's own root: a panel under it is made
 	// with the layer, and never counts as coming in.
 	if !ui.Untrack(c.Preferences).ReduceMotion {
-		back = enterPose(back, style.Transform{Scale: 1 - OverlayScale}, ui.Animation{Duration: MotionOverlay})
+		if a.phone() {
+			// A phone sheet rises from the bottom edge rather than growing from
+			// the middle of the screen.
+			back = sheetUp(back, 24, ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut})
+		} else {
+			back = enterPose(back, style.Transform{Scale: 1 - OverlayScale}, ui.Animation{Duration: MotionOverlay})
+		}
 	}
 	return back
 }
@@ -297,9 +319,11 @@ func (a *App) splitView() {
 func (a *App) narrowView() {
 	c := ui.Current()
 	bar := c.TitleBar().Peek()
-	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+	showConversation := a.hasSel.Peek() || a.termOpen.Peek()
+	pane := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
+	pane.Children(func() {
 		ui.Column().Style(style.Grow(1)).Children(func() {
-			if !a.hasSel.Peek() && !a.termOpen.Peek() {
+			if !showConversation {
 				a.sidebar(bar)
 				return
 			}
@@ -309,6 +333,12 @@ func (a *App) narrowView() {
 			a.tabBar()
 		}
 	})
+	if a.phone() && !ui.Untrack(c.Preferences).ReduceMotion && a.narrowPageSet && showConversation != a.narrowPageConv {
+		// Moving between the list and a conversation fades the new page in;
+		// the controls stay put so a fast tap is not chasing a moving target.
+		pane = fadePageIn(pane, ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut})
+	}
+	a.narrowPageSet, a.narrowPageConv = true, showConversation
 	if a.phone() {
 		a.swipeBack(pane)
 	}
@@ -364,6 +394,7 @@ func (a *App) button(label string) ui.Element {
 		b = b.Style(style.MinHeight(h))
 	}
 	b = withGlassMaterial(b, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
+	b = b.Style(style.Pressed(style.Scale(.97)), ui.Animate(colourTransition()))
 	return b.FocusRing(true)
 }
 func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), labels ...string) ui.Element {
@@ -993,6 +1024,7 @@ func (a *App) primaryButton(label string) ui.Element {
 		b = b.Style(style.MinHeight(h))
 	}
 	b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
+	b = b.Style(style.Pressed(style.Scale(.97)), ui.Animate(colourTransition()))
 	return b.FocusRing(true)
 }
 func (a *App) textInput(value *ui.Signal[string]) *ui.TextInputElement {
@@ -1012,44 +1044,69 @@ func (a *App) textArea(value *ui.Signal[string]) *ui.TextAreaElement {
 func (a *App) label(text string, col style.Color) ui.Element {
 	return ui.Text(text).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(col))
 }
+
+type tabBarState struct {
+	active      int
+	middleGlyph string
+	middleLabel string
+}
+
+func (a *App) tabBarStateKey() tabBarState {
+	active := 0
+	if a.hasSel.Peek() || a.termOpen.Peek() {
+		active = 1
+	}
+	glyph, label := "chat", S("tab.chat")
+	if a.originalTerminalVisible() || a.inventory.Peek() == inventoryHerdr && !a.hasSel.Peek() {
+		glyph, label = "terminal", S("tab.terminal")
+	}
+	return tabBarState{active: active, middleGlyph: glyph, middleLabel: label}
+}
+
 func (a *App) tabBar() {
-	ui.Row().Style(style.Height(ToolbarHeight), style.Gap(0), style.Align(style.Stretch), style.Background(a.pal.Elevated)).Children(func() {
-		tab := func(name, label string, on bool, fn func()) {
-			col := a.pal.Text3
-			if on {
-				col = a.pal.Text
-			}
-			e := ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.Hover.Alpha(.72))), style.Pressed(style.Background(a.pal.Selected.Alpha(.55)))).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
-			e.FocusRing(true)
-			e.Children(func() {
-				ui.Icon(icon(name)).Style(style.Width(TouchTarget/2), style.Height(TouchTarget/2), style.TextColor(col))
+	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space12, Space8, Space12), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+		ui.DynamicOn(func() tabBarState {
+			a.rev.Get()
+			return a.tabBarStateKey()
+		}, func(st tabBarState) {
+			dock := ui.Row().Style(style.Width(style.Fill), style.MaxWidth(360), style.Height(TouchTarget+Space12), style.Padding(Space4), style.Gap(Space4), style.Align(style.Stretch), style.Radius(RadiusPill))
+			dock.Draw(func(p *ui.Painter, r ui.Rect) {
+				a.paintLensHighlight(p, r, float32(st.active), 3)
 			})
-			e.OnClick(func() {
-				fn()
+			a.floatingSurface(dock, a.pal.glassSurface(.42, .36))
+			dock.Children(func() {
+				tab := func(index int, glyph, label string, fn func()) {
+					col := a.pal.Text3
+					if index == st.active {
+						col = a.pal.Text
+					}
+					e := ui.Column().Style(
+						style.Grow(1), style.Basis(0), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center),
+						style.Gap(Space4), style.Radius(RadiusPill),
+						style.Hover(style.Background(a.pal.Hover.Alpha(.35))),
+						style.Pressed(style.Scale(.95)),
+						ui.Animate(colourTransition()),
+					).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
+					e.FocusRing(true)
+					e.Children(func() {
+						ui.Icon(icon(glyph)).Style(style.Width(20), style.Height(20), style.TextColor(col))
+						ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(col), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")).AccessHidden(true)
+					})
+					e.OnClick(func() { fn() })
+				}
+				tab(0, "sessions", S("tab.sessions"), func() { a.showSessionList() })
+				tab(1, st.middleGlyph, st.middleLabel, func() {
+					switch {
+					case a.termOpen.Get() && !a.terminalOnly():
+						a.returnToChat()
+					case a.termOpen.Get() && a.terminalOnly():
+						// A terminal-only pane has no chat to show.
+					case !a.hasSel.Get():
+						a.selectFirst()
+					}
+				})
+				tab(2, "gear", S("tab.settings"), func() { a.openSettings() })
 			})
-		}
-		tab("sessions", S("tab.sessions"), !a.hasSel.Peek(), func() {
-			a.showSessionList()
-		})
-		label, glyph := S("tab.chat"), "chat"
-		if a.originalTerminalVisible() || a.inventory.Peek() == inventoryHerdr && !a.hasSel.Peek() {
-			label, glyph = S("tab.terminal"), "terminal"
-		}
-		tab(glyph, label, a.hasSel.Peek(), func() {
-			switch {
-			case a.termOpen.Get() && !a.terminalOnly():
-				// The middle tab is where the conversation is: from the
-				// terminal it goes back to the chat of the same session.
-				a.returnToChat()
-			case a.termOpen.Get() && a.terminalOnly():
-				// A terminal-only pane has no chat to show; staying here is
-				// the only sensible answer.
-			case !a.hasSel.Get():
-				a.selectFirst()
-			}
-		})
-		tab("gear", S("tab.settings"), false, func() {
-			a.openSettings()
 		})
 	})
 }
@@ -1196,6 +1253,7 @@ func (a *App) latestButton() {
 	pressed.tint = a.pal.Selected.Alpha(.42)
 	ink := a.pal.Text2
 	b = withGlassMaterial(b, surface, hovered, pressed)
+	b = b.Style(style.Pressed(style.Scale(.97)), ui.Animate(colourTransition()))
 	b.Children(func() {
 		ui.Icon(icon("arrow-down")).Style(style.Width(14), style.Height(14), style.TextColor(ink))
 		ui.Text(label).Style(style.FontSize(12), style.TextColor(ink))
@@ -2027,7 +2085,7 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 	s := row.Session
 	sel := func() bool { return a.hasSel.Get() && a.selected.Get() == s.Key() }
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
-		attrs := []style.Attr{style.Padding(Space4, Space16), style.Gap(Space4), style.Height(a.sidebarRowHeight()), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())}
+		attrs := []style.Attr{style.Padding(Space4, Space16), style.Gap(Space4), style.Height(a.sidebarRowHeight()), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.985)), ui.Animate(colourTransition())}
 		if meta.searchChosen {
 			attrs = append(attrs, style.Background(a.pal.Selected))
 		}
@@ -3485,7 +3543,10 @@ func motionFor(p ui.Preferences, d time.Duration) time.Duration {
 	return d
 }
 func colourTransition() *ui.Transition {
-	return &ui.Transition{Animation: ui.Animation{Duration: motion(MotionDuration)}, Colors: true}
+	// Pose rides on the same transition so a pressed control sinks a hair while
+	// its wash changes; hover and selection still move nothing because they carry
+	// no pose of their own.
+	return &ui.Transition{Animation: ui.Animation{Duration: motion(MotionDuration), Ease: ui.EaseOut}, Colors: true, Pose: true}
 }
 
 type stateSpec struct {
