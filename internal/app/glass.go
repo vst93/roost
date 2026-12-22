@@ -193,6 +193,31 @@ func (p Palette) stopInk() s.Color {
 	return p.Danger
 }
 
+// glassSheen lays a soft highlight from the top of a glass control down to
+// transparency. The material already refracts what is behind it; this is the
+// lit-from-above read the composer glass has, shared by the round action keys
+// that sit inside it. radius nil follows the control's pill/round shape.
+func glassSheen(el ui.Element, p Palette, radius func(ui.Rect) float32) ui.Element {
+	return el.Draw(func(pa *ui.Painter, r ui.Rect) {
+		if r.W <= 2 || r.H <= 2 {
+			return
+		}
+		top := s.RGBA(255, 255, 255, .16)
+		if p.isLight() {
+			top = s.RGBA(255, 255, 255, .28)
+		}
+		rad := min(r.W, r.H) / 2
+		if radius != nil {
+			rad = radius(r)
+		}
+		pa.FillGradient(
+			ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2},
+			ui.LinearGradient{From: top, To: s.RGBA(255, 255, 255, 0), Angle: 180, End: .62},
+			rad,
+		)
+	})
+}
+
 func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
 	tint := g.tint
 	if p.Preferences().ReduceTransparency {

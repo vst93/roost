@@ -157,7 +157,7 @@ func (a *App) newChatPanel(back ui.Element) {
 		})
 		ui.Column().Style(style.Gap(Space4)).Children(func() {
 			a.label(S("new.first"), a.pal.Text3)
-			in := a.textArea(a.newChat.text)
+			in := a.formTextArea(a.textArea(a.newChat.text))
 			in.Lines(2, 5).Placeholder(S("new.firstHint"))
 			in.Element = in.Element.Style(style.MaxHeight(120))
 			in.OnTextKey(func(k ui.TextKey) bool {

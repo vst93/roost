@@ -399,7 +399,7 @@ func (a *App) findSpans(text string) []ui.Span {
 		if at > start {
 			spans = append(spans, ui.Span{Text: string(haystack[start:at])})
 		}
-		spans = append(spans, ui.Span{Text: string(haystack[at : at+len(needle)]), Style: s.Of(s.TextColor(s.Hex("#1c1c1e")), s.Background(s.Hex("#ffd60a")), s.Radius(3), s.Padding(0, highlightPad))})
+		spans = append(spans, ui.Span{Text: string(haystack[at : at+len(needle)]), Style: s.Of(s.TextColor(a.pal.findInk()), s.Background(a.pal.findHighlight()), s.Radius(3), s.Padding(0, highlightPad))})
 		start = at + len(needle)
 	}
 	return spans
@@ -424,7 +424,7 @@ func (a *App) findRowTint(id string) s.Color {
 			alpha += .22 * float32(remaining) / float32(900*time.Millisecond)
 		}
 	}
-	return s.RGBA(255, 214, 10, alpha)
+	return a.pal.findHighlight().Alpha(alpha)
 }
 func (a *App) searchOverlay(bar ui.TitleBar) {
 	c := ui.Current()

@@ -45,7 +45,7 @@ func (a *App) structuredAnswerFields(ask core.Ask, disabled bool) {
 		if len(field.Options) > 0 {
 			a.structuredChoices(field, value, disabled)
 		} else {
-			a.textInput(value).Label(field.Question).Style(style.MinHeight(a.actionSize()), style.Width(style.Fill)).Disabled(disabled)
+			a.formInput(value).Label(field.Question).Style(style.MinHeight(a.actionSize()), style.Width(style.Fill)).Disabled(disabled)
 		}
 		if field.Optional && value.Peek() == "" {
 			continue

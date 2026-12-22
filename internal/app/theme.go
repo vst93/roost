@@ -505,6 +505,13 @@ func (a *App) markdownTheme() *markdown.Theme {
 	}
 }
 
+// findHighlight and findInk are the find bar's literal-match mark. It stays
+// the same bright yellow with dark ink in both themes: the mark sits inside
+// running text, where the surrounding prose can already be either light or
+// dark, and a mixed-contrast yellow keeps the matched word readable in both.
+func (p Palette) findHighlight() s.Color { return s.Hex("#ffd60a") }
+func (p Palette) findInk() s.Color       { return s.Hex("#1c1c1e") }
+
 func (p Palette) lensTint() (s.Color, s.Color) {
 	if p.isLight() {
 		// A step darker than the chat canvas, mirroring dark mode: the glass

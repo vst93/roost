@@ -920,6 +920,10 @@ func (a *App) terminalInputView(t *termPane) {
 		return
 	}
 	draft := t.input
+	blocked := func() bool {
+		a.rev.Get()
+		return draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text.Get()) == ""
+	}
 	ui.Column().Style(style.Width(style.Fill), style.Gap(0)).Children(func() {
 		ui.Dynamic(func() {
 			a.rev.Get()
@@ -930,23 +934,50 @@ func (a *App) terminalInputView(t *termPane) {
 		if a.phone() {
 			a.terminalQuickKeys(t)
 		}
-		ui.Row().Style(style.Padding(0, Space8, Space4, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			in := a.textInput(draft.text)
-			in.Placeholder(S("terminal.input"))
-			in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.MinHeight(a.actionSize()))
-			in.Label(S("terminal.input")).Disabled(func() bool { a.rev.Get(); return draft.sending })
-			if a.phone() {
-				in.OnSubmit(func() {
-					a.submitTerminalInput(t)
-				})
-			}
-			b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(func() bool {
-				a.rev.Get()
-				return draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text.Get()) == ""
+		ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space8, Space4, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			ui.Row().Key("terminal-input-bar").Style(style.Grow(1), style.MinWidth(0), style.Height(a.actionSize()), style.Padding(0, Space4, 0, Space12), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
+				in := a.textInput(draft.text)
+				in.Placeholder(S("terminal.input"))
+				in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.Height(a.actionSize()), style.Padding(0, Space4, 0, Space4), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent), style.FontSize(FontInput), style.Radius(RadiusPill))
+				in.Label(S("terminal.input")).Disabled(func() bool { a.rev.Get(); return draft.sending })
+				if a.phone() {
+					in.OnSubmit(func() {
+						a.submitTerminalInput(t)
+					})
+				}
 			})
-			b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
+			hovered, pressed := ui.NewSignal(false), ui.NewSignal(false)
+			b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Disabled(blocked).FocusRing(true)
+			b.OnHover(hovered.Set)
+			b.OnPointer(func(ev ui.PointerEvent) {
+				switch ev.Kind {
+				case ui.PointerPress:
+					pressed.Set(true)
+				case ui.PointerRelease, ui.PointerCancel:
+					pressed.Set(false)
+				}
+			})
+			b.MaterialFunc(func() ui.Material {
+				if blocked() {
+					return chromeGlass{tint: a.pal.Text.Alpha(.07), rim: a.pal.Text.Alpha(.10)}
+				}
+				if pressed.Get() {
+					return a.pal.primaryGlassPressed()
+				}
+				if hovered.Get() {
+					return a.pal.primaryGlassHover()
+				}
+				return a.pal.primaryGlass()
+			})
+			b = glassSheen(b, a.pal, nil)
 			b.Children(func() {
-				ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.OnAccent))
+				ui.DynamicOn(blocked, func(disabled bool) {
+					ink := a.pal.OnAccent
+					if disabled {
+						ink = a.pal.Text3
+					}
+					ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(ink))
+				})
 			})
 			b.OnClick(func() {
 				a.submitTerminalInput(t)

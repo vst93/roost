@@ -784,23 +784,7 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 			return a.pal.primaryGlass()
 		}
 	})
-	// A soft top sheen over the glass: the material already refracts the
-	// composer behind it, and this highlight gives the small action disc the
-	// same lit-from-above read as the composer glass itself.
-	button.Draw(func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 2 || r.H <= 2 {
-			return
-		}
-		top := style.RGBA(255, 255, 255, .16)
-		if a.pal.isLight() {
-			top = style.RGBA(255, 255, 255, .28)
-		}
-		p.FillGradient(
-			ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2},
-			ui.LinearGradient{From: top, To: style.RGBA(255, 255, 255, 0), Angle: 180, End: .62},
-			min(r.W, r.H)/2,
-		)
-	})
+	button = glassSheen(button, a.pal, nil)
 	button.Children(func() {
 		ui.DynamicOn(func() composerActionVisual {
 			kind, _, _, on, busy, stopping := a.composerActionState(k)

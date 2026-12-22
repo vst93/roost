@@ -232,9 +232,36 @@ func (a *App) overlaySurface(panel ui.Element) ui.Element {
 	}
 	return out
 }
-func (a *App) dialogInput(value *ui.Signal[string]) *ui.TextInputElement {
+
+// fieldLook is the surface every form field wears, whether it sits in a
+// dialog, an answer card or a settings sheet: the theme's field fill and rim
+// with the card radius, so a text field never looks like a bare default box.
+func (a *App) fieldLook() []style.Attr {
+	return []style.Attr{
+		style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()),
+		style.Background(a.pal.fieldFill()), style.Radius(RadiusCard),
+	}
+}
+
+// formInput is a single-line field with the shared form surface. Callers add
+// layout (Grow, MinHeight, Width) after it.
+func (a *App) formInput(value *ui.Signal[string]) *ui.TextInputElement {
 	in := a.textInput(value)
-	in.Element = in.Element.Style(style.Height(TouchTarget), style.FontSize(FontInput), style.Padding(0, Space12), style.Radius(RadiusCard), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()))
+	attrs := append(a.fieldLook(), style.Height(TouchTarget), style.Padding(0, Space12), style.FontSize(FontInput))
+	in.Element = in.Element.Style(attrs...)
+	return in
+}
+
+// formTextArea is a multi-line field with the shared form surface; a caller's
+// own Lines, Growth and MaxHeight still decide its shape.
+func (a *App) formTextArea(in *ui.TextAreaElement) *ui.TextAreaElement {
+	attrs := append(a.fieldLook(), style.Padding(Space8, Space12), style.FontSize(FontInput), style.FixedLineHeight(21))
+	in.Element = in.Element.Style(attrs...)
+	return in
+}
+
+func (a *App) dialogInput(value *ui.Signal[string]) *ui.TextInputElement {
+	in := a.formInput(value)
 	if a.phone() {
 		in.Element = in.Element.Style(style.MinHeight(TouchTarget))
 	}
@@ -2872,7 +2899,7 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 								label = S("search.resultMarker")
 							}
 							ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Padding(Space4, 0)).Children(func() {
-								ui.Box().Style(style.Width(5), style.Height(5), style.Radius(RadiusPill), style.Background(style.Hex("#ffd60a")))
+								ui.Box().Style(style.Width(5), style.Height(5), style.Radius(RadiusPill), style.Background(a.pal.findHighlight()))
 								ui.Text(label).Style(style.FontSize(11), style.TextColor(a.pal.Working))
 							})
 						}
