@@ -1935,13 +1935,12 @@ func (a *App) sidebarRow(it sidebarItem, index int) {
 		return
 	}
 	if it.header {
-		closed := a.sectionClosed(it)
 		wrap := ui.Row().Style(style.Padding(0, Space12))
 		if index > 0 {
 			wrap.Style(style.Margin(Space12, 0, 0, 0))
 		}
 		wrap.Children(func() {
-			a.sidebarSectionHeader(it, closed)
+			a.sidebarSectionHeader(it, func() bool { return a.sectionClosed(it) })
 		})
 		return
 	}
@@ -1985,7 +1984,7 @@ func (a *App) toggleSection(it sidebarItem) {
 	a.sidebarNav.collapsed[it.group.Bucket] = !closed
 	a.refresh()
 }
-func (a *App) sidebarSectionHeader(it sidebarItem, closed bool) {
+func (a *App) sidebarSectionHeader(it sidebarItem, closed func() bool) {
 	row := a.sectionHeading(it.group.Title, fmt.Sprint(len(it.group.Rows)), closed)
 	row.OnClick(func() {
 		a.toggleSection(it)
@@ -1994,21 +1993,35 @@ func (a *App) sidebarSectionHeader(it sidebarItem, closed bool) {
 		a.groupReorderHeader(row, it.workspace)
 	}
 }
-func (a *App) sectionHeading(title, count string, closed bool) ui.Element {
+
+// disclosureChevron draws a right-pointing chevron whose rotation follows
+// whether its section is open. AnimateTo moves the angle with the short
+// disclosure duration and rests at once under Reduce Motion.
+func (a *App) disclosureChevron(open func() bool, size float32, attrs ...style.Attr) ui.Element {
+	angle := ui.AnimateTo(func() float32 {
+		a.rev.Get()
+		if open() {
+			return 90
+		}
+		return 0
+	}, ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut})
+	base := []style.Attr{style.Width(size), style.Height(size), style.TextColor(a.pal.Text3), style.Rotate(func() float32 { return angle.Get() })}
+	base = append(base, attrs...)
+	return ui.Icon(icon("chevron-right")).Style(base...)
+}
+
+func (a *App) sectionHeading(title, count string, closed func() bool) ui.Element {
+	isClosed := closed()
 	row := ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space16, 0, Space8), style.Gap(Space8), style.Align(style.Center), style.MinHeight(max(SectionHeaderHeight, a.tapMin())), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(title)
-	chevron := []style.Attr{style.Width(10), style.Height(10), style.TextColor(a.pal.Text3)}
+	var chevronAttrs []style.Attr
 	// Desktop hides the chevron until the row is hovered or focused; a phone
 	// has no hover, so the disclosure arrow is always shown there.
-	if !closed && !a.phone() {
-		chevron = append(chevron, style.Opacity(0), style.Hover(style.Opacity(1)), style.FocusVisible(style.Opacity(1)))
+	if !isClosed && !a.phone() {
+		chevronAttrs = append(chevronAttrs, style.Opacity(0), style.Hover(style.Opacity(1)), style.FocusVisible(style.Opacity(1)))
 	}
 	row.Children(func() {
 		ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.LetterSpacing(TrackingLabel(12)), style.FixedLineHeight(16), style.TextColor(a.pal.Text2), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-		name := "chevron-down"
-		if closed {
-			name = "chevron-right"
-		}
-		ui.Icon(icon(name)).Style(chevron...)
+		a.disclosureChevron(func() bool { return !closed() }, 10, chevronAttrs...)
 		ui.Text(count).Style(style.FontSize(12), style.FixedLineHeight(16), style.TextColor(a.pal.Text3), style.NoShrink(true))
 	})
 	return row
@@ -3412,11 +3425,7 @@ func (a *App) thinkingGroupRow(it transcriptItem, prev core.Event, w float32) {
 			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(summary).Tooltip(summary)
 			row.Group()
 			row.Children(func() {
-				name := "chevron-right"
-				if open {
-					name = "chevron-down"
-				}
-				ui.Icon(icon(name)).Style(style.Width(9), style.Height(9), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
+				a.disclosureChevron(func() bool { return a.thinkingGroupOpen(it.ev.ID) }, 9, style.GroupHover(style.TextColor(a.pal.Text2)))
 				ui.Text(summary).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
 			})
 			row.OnClick(func() {
@@ -3468,11 +3477,7 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
 			row.Group()
 			row.Children(func() {
-				name := "chevron-right"
-				if open {
-					name = "chevron-down"
-				}
-				ui.Icon(icon(name)).Style(style.Width(9), style.Height(9), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
+				a.disclosureChevron(func() bool { return a.toolGroupOpen(it.ev.ID) }, 9, style.GroupHover(style.TextColor(a.pal.Text2)))
 				ui.Icon(icon("tool")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
 				ui.Text(summary).Style(style.Font("monospace"), style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.NoShrink(true))
 				if names != "" {
@@ -3541,11 +3546,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 		row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
 		row.Group()
 		row.Children(func() {
-			name := "chevron-right"
-			if open {
-				name = "chevron-down"
-			}
-			ui.Icon(icon(name)).Style(style.Width(9), style.Height(9), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
+			a.disclosureChevron(func() bool { return a.contentDisclosureOpen(e.ID) }, 9, style.GroupHover(style.TextColor(a.pal.Text2)))
 			if toolName != "" {
 				ui.Icon(icon("tool")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))).Tooltip(toolName).Label(toolName)
 			}
@@ -3794,11 +3795,7 @@ func (a *App) screenView(e core.Event) {
 	ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
 		row := ui.Row().Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
 		row.Children(func() {
-			name := "chevron-right"
-			if open || !collapsible {
-				name = "chevron-down"
-			}
-			ui.Icon(icon(name)).Style(style.Width(9), style.Height(9), style.TextColor(a.pal.Text3))
+			a.disclosureChevron(func() bool { return !collapsible || a.contentDisclosureOpen(e.ID) }, 9)
 			ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
 		})
 		if collapsible {

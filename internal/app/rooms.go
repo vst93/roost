@@ -84,7 +84,7 @@ func (a *App) inventoryRooms() []core.Room {
 }
 func (a *App) roomSectionHeader(it sidebarItem) {
 	ui.Column().Children(func() {
-		row := a.sectionHeading(S("rooms.section"), fmt.Sprint(it.roomCount), a.collapsedRooms)
+		row := a.sectionHeading(S("rooms.section"), fmt.Sprint(it.roomCount), func() bool { return a.collapsedRooms })
 		row.OnClick(func() {
 			a.collapsedRooms = !a.collapsedRooms
 			a.refresh()

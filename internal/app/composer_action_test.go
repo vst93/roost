@@ -42,6 +42,11 @@ func TestSendAndStopShareOneActionButton(t *testing.T) {
 	s.Status = core.StatusWorking
 	a.client.Apply(core.Notice{Source: key.Source, Session: key.ID, SessionInfo: &s, Status: s.Status})
 	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("the Send to Stop icon swap did not transition")
+	}
+	tt.Advance(MotionQuick * 2)
+	tt.Frame()
 	stop, ok := tt.AccessByRole(ui.RoleButton, S("composer.stop"))
 	if !ok {
 		t.Fatalf("a running turn has no stop action: %v", tt.Texts())
