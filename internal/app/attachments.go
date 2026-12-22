@@ -535,12 +535,17 @@ func (a *App) attachmentChip(k core.SessionKey, att core.Attachment, index int) 
 	if size != "" {
 		label += " · " + size
 	}
-	chip := ui.Row().Style(style.MaxWidth(230), style.Height(48), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl)).Material(a.pal.controlGlass()).Role(ui.RoleGroup).Label(label)
+	chipW, chipH, thumbSize, removeSize := float32(230), float32(48), a.tapSize(40), a.tapSize(22)
+	if a.phone() {
+		chipW = 320
+		chipH = thumbSize + 2*Space4
+	}
+	chip := ui.Row().Style(style.MaxWidth(chipW), style.Height(chipH), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl)).Material(a.pal.controlGlass()).Role(ui.RoleGroup).Label(label)
 	chip.Children(func() {
-		thumb := ui.Box().Style(style.Width(40), style.Height(40), style.NoShrink(true), style.Radius(RadiusControl), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(label)
+		thumb := ui.Box().Style(style.Width(thumbSize), style.Height(thumbSize), style.NoShrink(true), style.Radius(RadiusControl), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(label)
 		if entry, ok := a.attachmentImage(att, 256); ok {
 			thumb.Children(func() {
-				attachmentImageElement(entry).Fit(ui.Cover).Style(style.Width(40), style.Height(40))
+				attachmentImageElement(entry).Fit(ui.Cover).Style(style.Width(thumbSize), style.Height(thumbSize))
 			})
 		} else {
 			thumb.Children(func() {
@@ -554,7 +559,7 @@ func (a *App) attachmentChip(k core.SessionKey, att core.Attachment, index int) 
 				ui.Text(size).Style(style.FontSize(10), style.TextColor(a.pal.Text3), style.MaxLines(1))
 			}
 		})
-		remove := bareIconSquare("close", S("attachment.remove")+": "+name, 22)
+		remove := bareIconSquare("close", S("attachment.remove")+": "+name, removeSize)
 		remove.OnClick(func() { a.removeAttachment(k, index) })
 	})
 }

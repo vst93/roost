@@ -650,7 +650,7 @@ func (a *App) commandMenuRow(k core.SessionKey, cmd core.Command, index int, sel
 	if tag != "" {
 		label += " (" + tag + ")"
 	}
-	row := ui.Row().Key("cmd-"+cmd.Name).Style(style.Width(style.Fill), style.MinHeight(36), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl)).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
+	row := ui.Row().Key("cmd-"+cmd.Name).Style(style.Width(style.Fill), style.MinHeight(a.tapSize(36)), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl)).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
 	row = a.popoverItem(row, false, selected)
 	row.Children(func() {
 		ui.Text("/"+cmd.Name).Style(style.Font(MonoCode), style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.NoShrink(true))

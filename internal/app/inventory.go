@@ -144,10 +144,23 @@ func (a *App) paneSelector() {
 	}
 	selected := ui.NewSignal(initial)
 	ui.Watch(func() int { return selected.Get() }, func(v, _ int) {
-		if v == 1 && !showing {
+		if v == 1 && !a.originalTerminalVisible() {
 			a.openTerminal()
-		} else if v == 0 && showing {
+		} else if v == 0 && a.originalTerminalVisible() {
 			a.returnToChat()
+		}
+	})
+	// Terminal state can also change from the tab bar, Escape or the page's
+	// menu without remaking the page; keep the switch in step with it.
+	ui.Watch(func() int {
+		a.rev.Get()
+		if a.originalTerminalVisible() {
+			return 1
+		}
+		return 0
+	}, func(v, _ int) {
+		if selected.Peek() != v {
+			selected.Set(v)
 		}
 	})
 	// Icons, not words: "Terminal" does not fit a two-segment switch in the

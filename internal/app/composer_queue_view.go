@@ -19,11 +19,13 @@ func (a *App) composerQueue(k core.SessionKey) {
 		return
 	}
 	ui.Column().Key("composer-queue").Style(s.Gap(Space4)).Children(func() {
+		smallH := a.tapSize(22)
+		moreH := a.tapSize(26)
 		if a.queuePausedAt(k) {
-			ui.Row().Key("composer-queue-paused").Style(s.Width(s.Fill), s.Height(26), s.Padding(0, Space8), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl)).Material(a.pal.queueGlass()).Children(func() {
+			ui.Row().Key("composer-queue-paused").Style(s.Width(s.Fill), s.Height(a.tapSize(26)), s.Padding(0, Space8), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl)).Material(a.pal.queueGlass()).Children(func() {
 				ui.Icon(icon("alert")).Style(s.Width(12), s.Height(12), s.TextColor(a.pal.Working), s.NoShrink(true))
 				ui.Text(S("queue.pausedAfterStop")).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.MaxLines(1)).Tooltip(S("queue.pauseHint"))
-				a.button(S("queue.resume")).Style(s.FontSize(11), s.Height(22), s.MinHeight(22)).OnClick(func() {
+				a.button(S("queue.resume")).Style(s.FontSize(11), s.Height(smallH), s.MinHeight(smallH)).OnClick(func() {
 					a.resumeQueue(k)
 				})
 			})
@@ -41,7 +43,7 @@ func (a *App) composerQueue(k core.SessionKey) {
 		}
 		if !expanded && start > 0 {
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
-				a.button(fmt.Sprintf(S("queue.more"), start)).Style(s.FontSize(11), s.Height(22), s.MinHeight(22)).OnClick(func() {
+				a.button(fmt.Sprintf(S("queue.more"), start)).Style(s.FontSize(11), s.Height(moreH), s.MinHeight(moreH)).OnClick(func() {
 					a.queueBacklogExpanded = true
 					a.refresh()
 				})
@@ -52,7 +54,7 @@ func (a *App) composerQueue(k core.SessionKey) {
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(row)
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
-				a.button(S("queue.collapse")).Style(s.FontSize(11), s.Height(22), s.MinHeight(22)).OnClick(func() {
+				a.button(S("queue.collapse")).Style(s.FontSize(11), s.Height(moreH), s.MinHeight(moreH)).OnClick(func() {
 					a.queueBacklogExpanded = false
 					a.refresh()
 				})
@@ -96,7 +98,7 @@ func (a *App) composerQueueBar(k core.SessionKey, msg queuedMessage, index, tota
 	if msg.state == queueFailed && msg.err != "" {
 		tip += "\n" + msg.err
 	}
-	bar := ui.Row().Key(fmt.Sprintf("queue-%d", msg.id)).Style(s.Width(s.Fill), s.Height(26), s.Padding(0, Space8), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl)).Material(a.pal.queueGlass()).Role(ui.RoleGroup).Label(label).Tooltip(tip)
+	bar := ui.Row().Key(fmt.Sprintf("queue-%d", msg.id)).Style(s.Width(s.Fill), s.Height(a.tapSize(26)), s.Padding(0, Space8), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl)).Material(a.pal.queueGlass()).Role(ui.RoleGroup).Label(label).Tooltip(tip)
 	hovered := ui.NewSignal(false)
 	bar.OnHover(hovered.Set)
 	bar.MaterialFunc(func() ui.Material {
@@ -117,13 +119,13 @@ func (a *App) composerQueueBar(k core.SessionKey, msg queuedMessage, index, tota
 		if msg.state == queueFailed {
 			labelNow, tipNow = S("queue.retry"), S("queue.retryHint")
 		}
-		now := bareIconSquare("send", labelNow, 20)
+		now := bareIconSquare("send", labelNow, a.tapSize(20))
 		now.Tooltip(tipNow)
 		now.Disabled(a.draining[k] || msg.state == queueSending)
 		now.OnClick(func() {
 			a.sendQueuedNow(k, index)
 		})
-		take := bareIconSquare("close", S("queue.take"), 20)
+		take := bareIconSquare("close", S("queue.take"), a.tapSize(20))
 		take.Tooltip(S("queue.take"))
 		take.Disabled(msg.state == queueSending)
 		take.OnClick(func() {
