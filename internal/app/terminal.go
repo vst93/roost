@@ -807,9 +807,6 @@ func (a *App) terminalMoreMenu(m *ui.Menu, t *termPane, keyboard, ready, hasSnap
 		t.copyErr = a.writeClipboard(snapshotText(t))
 		t.copied = t.copyErr == nil
 	})
-	if a.phone() {
-		a.phoneTerminalMenu(m)
-	}
 	m.Separator()
 	m.Item(S("header.settings")).OnClick(func() {
 		a.openSettings()

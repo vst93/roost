@@ -179,7 +179,13 @@ func (a *App) paneSelector() {
 	// a fixed share of the window keeps it in the same place when the
 	// actions beside it change between Chat and Terminal.
 	w, _ := windowSize(ui.Current())
-	width := min(a.actionSize()*3+Space24, max(a.actionSize()*2+Space8, w*0.12))
+	minTrack := a.actionSize()*2 + Space8
+	if a.phone() {
+		// The tracked segments sit inside padding and a gap: keep each one a
+		// full 44-point thumb target.
+		minTrack = a.actionSize()*2 + Space12
+	}
+	width := min(a.actionSize()*3+Space24, max(minTrack, w*0.12))
 	track := a.glassSegmentTrack(parts.Group, selected, 2).Style(style.Width(width), style.NoShrink(true)).Label(S("tab.chat") + " / " + S("tab.terminal"))
 	track.Children(func() {
 		for i, glyph := range []string{"chat", "terminal"} {
@@ -189,44 +195,6 @@ func (a *App) paneSelector() {
 			}
 			seg := parts.Segment().Label(label).Tooltip(label).Group()
 			seg.Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.NoShrink(true), style.MinHeight(a.actionSize()), style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill), style.Background(style.Transparent), style.When(func() bool { return selected.Get() != i }, style.Hover(style.Background(a.pal.Hover.Alpha(.58)))))
-			seg.FocusRing(true)
-			seg.Children(func() {
-				ui.Icon(icon(glyph)).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2), style.GroupHover(style.TextColor(a.pal.Text)))
-			})
-		}
-	})
-}
-
-// phonePaneSwitch is the chat/terminal switch inside the phone header's
-// action pill. It is the same radio group as the desktop switch, but without
-// a second glass track or text labels: the two glyphs share the pill they sit
-// in, so the bar does not stack three separate floating pieces.
-func (a *App) phonePaneSwitch() {
-	initial := 0
-	if a.originalTerminalVisible() {
-		initial = 1
-	}
-	selected := a.paneSelectorSignal(initial)
-	parts := ui.SegmentedBase(selected)
-	parts.Group.Style(style.Gap(Space4), style.Align(style.Center)).Label(S("tab.chat") + " / " + S("tab.terminal")).Children(func() {
-		for i, glyph := range []string{"chat", "terminal"} {
-			label := S("tab.chat")
-			if i == 1 {
-				label = S("tab.terminal")
-			}
-			index := i
-			seg := parts.Segment().Label(label).Tooltip(label).Group()
-			seg.Style(
-				style.Width(a.actionSize()), style.Height(a.actionSize()), style.NoShrink(true),
-				style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill),
-				style.Pressed(style.Scale(.94)), ui.Animate(colourTransition()),
-				style.Dynamic(func() style.Attr {
-					if selected.Get() == index {
-						return style.Of(style.Background(a.pal.Selected.Alpha(.82)))
-					}
-					return style.Of(style.Background(style.Transparent), style.Hover(style.Background(a.pal.Hover.Alpha(.58))))
-				}),
-			)
 			seg.FocusRing(true)
 			seg.Children(func() {
 				ui.Icon(icon(glyph)).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2), style.GroupHover(style.TextColor(a.pal.Text)))

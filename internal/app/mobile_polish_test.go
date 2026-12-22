@@ -282,8 +282,15 @@ func TestPhoneSessionDrawerSwitchesSessionsWithoutLeavingDetail(t *testing.T) {
 	if err := tt.Click(S("header.sidebar")); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("opening the session drawer did not start its slide-in transition")
+	}
 	tt.Advance(MotionOverlay * 2)
 	tt.Frame()
+	if tt.Animating() {
+		t.Fatal("the session drawer slide-in never settled")
+	}
 	if !a.mobileDrawerOpen() || !a.hasSel.Get() {
 		t.Fatal("opening the drawer changed the selected session or did not open")
 	}

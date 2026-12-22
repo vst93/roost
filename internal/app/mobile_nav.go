@@ -116,36 +116,82 @@ func (a *App) mobileDrawerView() {
 	}
 	bar := c.TitleBar().Peek()
 	ui.Overlay(func() {
-		back := ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0)).Modal()
+		// Scrim and panel are siblings under the overlay's layer root. A panel
+		// nested inside a newly created scrim wrapper cannot run its own Enter
+		// transition, so the drawer used to flash in at x=0; as a direct layer
+		// child both its arrival and departure slide from the leading edge.
+		scrim := ui.Column().Style(
+			style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+		).Modal()
 		if !ui.Untrack(c.Preferences).ReduceTransparency {
-			back.Material(glass.Blur{Radius: OverlayBlur})
+			scrim.Material(glass.Blur{Radius: OverlayBlur})
 		}
 		if !ui.Untrack(c.Preferences).ReduceMotion {
 			anim := ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut}
-			back.Style(ui.Animate(&ui.Transition{Animation: anim, Opacity: true}), style.Enter(style.Opacity(0)), style.Exit(style.Opacity(0)))
+			scrim.Style(ui.Animate(&ui.Transition{Animation: anim, Opacity: true}), style.Enter(style.Opacity(0)), style.Exit(style.Opacity(0)))
 		}
-		back.Children(func() {
+		scrim.Children(func() {
 			ui.Box().Style(
 				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
 				style.Background(style.RGBA(0, 0, 0, .34)),
 			).OnClick(func() { a.closeMobileDrawer() })
 		})
-		back.Children(func() {
-			panel := ui.Column().Style(
-				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(drawerW),
-				style.Radius(0, RadiusPanel, RadiusPanel, 0), style.Overflow(style.Clip),
-			)
-			panel.Material(a.pal.glassSurface(.80, .72))
-			panel = a.pal.Elevation(panel)
-			if !ui.Untrack(c.Preferences).ReduceMotion {
-				panel = slideDrawerIn(panel, drawerW, ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut})
-			}
-			panel.Children(func() {
-				a.sidebar(bar)
-			})
+		panel := ui.Column().Style(
+			style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(drawerW),
+			style.Radius(0, RadiusPanel, RadiusPanel, 0), style.Overflow(style.Clip),
+		)
+		panel.Material(a.pal.glassSurface(.80, .72))
+		panel = a.pal.Elevation(panel)
+		if !ui.Untrack(c.Preferences).ReduceMotion {
+			panel = slideDrawerIn(panel, drawerW, ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut})
+		}
+		panel.Children(func() {
+			a.sidebar(bar)
 		})
 		// Escape closes the drawer before the system back returns to the list.
-		back.OverlayShortcut(0, ui.KeyEscape, func() { a.closeMobileDrawer() })
+		panel.OverlayShortcut(0, ui.KeyEscape, func() { a.closeMobileDrawer() })
+	})
+}
+
+// phoneNewActionFor is the current inventory's create action: a new
+// conversation for Hermes, or a new workspace for herdr. It backs both the
+// visible floating action button on the phone list and the list overflow menu.
+func (a *App) phoneNewActionFor(kind inventoryKind) (label string, run func(), ok bool) {
+	switch kind {
+	case inventoryHermes:
+		if len(a.client.Creatable()) > 0 {
+			return S("header.new"), func() { a.openNewChat() }, true
+		}
+	case inventoryHerdr:
+		from := a.newTerminalTarget()
+		if a.workspaceCreator(from.Source) != nil {
+			return S("workspace.new"), func() { a.createWorkspace(from) }, true
+		}
+	}
+	return "", nil, false
+}
+
+// phoneNewButton floats a visible create action over the phone list and its
+// drawer. The old entry lived only inside the header overflow menu, which is
+// why "new" looked absent on a phone.
+func (a *App) phoneNewButton(label string, run func()) {
+	surface := ui.Box().Style(
+		style.Width(52), style.Height(52), style.Radius(RadiusPill),
+	).Material(a.pal.glassSurface(.62, .58))
+	surface = a.pal.Elevation(surface)
+	surface.Children(func() {
+		b := ui.ButtonBase().Style(
+			style.Width(52), style.Height(52), style.Align(style.Center), style.Justify(style.Center),
+			style.Radius(RadiusPill), style.Hover(style.Background(a.pal.hoverWash())),
+			style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.94)), ui.Animate(colourTransition()),
+		).Label(label).Tooltip(label).Disabled(func() bool { return a.creatingTerminal }).FocusRing(true)
+		b.Children(func() {
+			ui.Icon(icon("plus")).Style(style.Width(22), style.Height(22), style.TextColor(a.pal.Text))
+		})
+		b.OnClick(func() {
+			a.tapHaptic()
+			run()
+		})
 	})
 }
 

@@ -227,11 +227,12 @@ func TestPhoneConversationHeaderStaysCompactAt320(t *testing.T) {
 		if title.Bounds.W < 60 {
 			t.Errorf("%g: title is %g wide, want readable", width, title.Bounds.W)
 		}
-		for _, name := range []string{S("header.sidebar"), S("header.more")} {
-			n, ok := tt.AccessNamed(name)
-			if !ok || n.Bounds.W < TouchTarget || n.Bounds.H < TouchTarget || !rectInside(n.Bounds, width, 70) {
-				t.Errorf("%g: header control %q is %+v", width, name, n.Bounds)
-			}
+		n, ok := tt.AccessNamed(S("header.sidebar"))
+		if !ok || n.Bounds.W < TouchTarget || n.Bounds.H < TouchTarget || !rectInside(n.Bounds, width, 70) {
+			t.Errorf("%g: sidebar opener is %+v", width, n.Bounds)
+		}
+		if _, ok := tt.AccessNamed(S("header.more")); ok {
+			t.Errorf("%g: phone conversation header still shows a 3-dot overflow", width)
 		}
 		for _, name := range []string{S("tab.chat"), S("tab.terminal")} {
 			n, ok := tt.AccessByRole(ui.RoleRadio, name)
@@ -239,11 +240,11 @@ func TestPhoneConversationHeaderStaysCompactAt320(t *testing.T) {
 				t.Errorf("%g: pane switch %q is %+v", width, name, n.Bounds)
 			}
 		}
-		// The title pill and action pill leave no title clipped under the
-		// switch cluster.
-		actions, _ := tt.AccessNamed(S("header.more"))
-		if title.Bounds.X+title.Bounds.W > actions.Bounds.X+0.5 {
-			t.Errorf("%g: title %+v overlaps the action cluster at x=%g", width, title.Bounds, actions.Bounds.X)
+		// The title pill and the switch leave no title clipped under the
+		// right cluster.
+		firstSwitch, _ := tt.AccessByRole(ui.RoleRadio, S("tab.chat"))
+		if title.Bounds.X+title.Bounds.W > firstSwitch.Bounds.X+0.5 {
+			t.Errorf("%g: title %+v overlaps the switch at x=%g", width, title.Bounds, firstSwitch.Bounds.X)
 		}
 	}
 }

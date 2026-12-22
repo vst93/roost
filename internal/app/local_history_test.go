@@ -95,7 +95,7 @@ func TestLocalHistorySwitchesAndMissingHerdr(t *testing.T) {
 		badge, ok := chat.AccessByRole(ui.RoleGroup, S("settings.readonly"))
 		ref := S("header.unfoldAll")
 		if layout.platform == "ios" {
-			ref = S("header.more")
+			ref = S("header.sidebar")
 		}
 		action, hasAction := chat.Find(ref)
 		if !ok || !hasAction || badge.Bounds.Y != action.Y || badge.Bounds.H != action.H || !rectInside(badge.Bounds, float32(layout.width), 844) || badge.Focusable {

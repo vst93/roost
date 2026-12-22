@@ -122,19 +122,26 @@ func TestPhoneHeaderFoldsActionsAndFits(t *testing.T) {
 		tt := ui.NewTester(a.View, width, h)
 		tt.Advance(MotionDuration * 3)
 		tt.Frame()
-		// Only one action cluster control on the phone: the overflow button.
-		more, ok := tt.AccessNamed(S("header.more"))
-		if !ok {
-			t.Fatalf("width %g: no header overflow", width)
-		}
-		if more.Bounds.W < TouchTarget || more.Bounds.H < TouchTarget {
-			t.Errorf("width %g: overflow is %g×%g", width, more.Bounds.W, more.Bounds.H)
+		// The conversation header has no 3-dot button: only the sidebar
+		// opener and the two chat/terminal switch segments remain.
+		if _, ok := tt.AccessNamed(S("header.more")); ok {
+			t.Errorf("width %g: phone conversation header still shows a 3-dot overflow", width)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleButton, S("pane.close")); ok {
 			t.Errorf("width %g: close is a visible header button on a phone", width)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleButton, S("header.search")); ok {
 			t.Errorf("width %g: search is a visible header button on a phone", width)
+		}
+		sidebar, ok := tt.AccessNamed(S("header.sidebar"))
+		if !ok || sidebar.Bounds.W < TouchTarget || sidebar.Bounds.H < TouchTarget {
+			t.Errorf("width %g: sidebar opener is %+v (%v)", width, sidebar.Bounds, ok)
+		}
+		for _, name := range []string{S("tab.chat"), S("tab.terminal")} {
+			n, ok := tt.AccessByRole(ui.RoleRadio, name)
+			if !ok || n.Bounds.W < TouchTarget || n.Bounds.H < TouchTarget {
+				t.Errorf("width %g: switch %q is %+v (%v)", width, name, n.Bounds, ok)
+			}
 		}
 		for _, n := range tt.AccessAll() {
 			b := n.Bounds
@@ -145,11 +152,24 @@ func TestPhoneHeaderFoldsActionsAndFits(t *testing.T) {
 				t.Errorf("width %g: header control %q spans x=%g..%g, outside the window", width, n.Name, b.X, b.X+b.W)
 			}
 		}
+		// Secondary conversation actions live in the drawer's overflow menu.
+		if err := tt.Click(S("header.sidebar")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(MotionOverlay * 2)
+		tt.Frame()
+		more, ok := tt.AccessNamed(S("header.more"))
+		if !ok || more.Bounds.W < TouchTarget || more.Bounds.H < TouchTarget {
+			t.Fatalf("width %g: drawer has no overflow control: %+v (%v)", width, more.Bounds, ok)
+		}
 		tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 		tt.Frame()
 		if !tt.HasText(S("header.search")) || !tt.HasText(S("pane.close")) {
-			t.Errorf("width %g: overflow menu is missing search or close: %v", width, tt.Texts())
+			t.Errorf("width %g: drawer overflow is missing search or close: %v", width, tt.Texts())
 		}
+		a.closeMobileDrawer()
+		tt.Advance(MotionOverlay * 2)
+		tt.Frame()
 	}
 }
 
@@ -167,9 +187,8 @@ func TestPhoneTerminalHeaderFoldsItsActions(t *testing.T) {
 		tt := ui.NewTester(a.View, width, h)
 		tt.Advance(MotionDuration * 3)
 		tt.Frame()
-		more, ok := tt.AccessNamed(S("header.more"))
-		if !ok {
-			t.Fatalf("width %g: no terminal header overflow", width)
+		if _, ok := tt.AccessNamed(S("header.more")); ok {
+			t.Errorf("width %g: phone terminal header still shows a 3-dot overflow", width)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleButton, S("pane.splitRight")); ok {
 			t.Errorf("width %g: split right is still an inline header button on a phone", width)
@@ -185,6 +204,15 @@ func TestPhoneTerminalHeaderFoldsItsActions(t *testing.T) {
 			if b.X < -0.5 || b.X+b.W > width+0.5 {
 				t.Errorf("width %g: terminal header control %q spans x=%g..%g, outside the window", width, n.Name, b.X, b.X+b.W)
 			}
+		}
+		if err := tt.Click(S("header.sidebar")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(MotionOverlay * 2)
+		tt.Frame()
+		more, ok := tt.AccessNamed(S("header.more"))
+		if !ok {
+			t.Fatalf("width %g: drawer has no overflow for terminal actions", width)
 		}
 		tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 		tt.Frame()

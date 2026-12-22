@@ -1313,6 +1313,13 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		})
 		a.sessionInventory()
 		a.sidebarFooter()
+		if a.phone() {
+			if label, run, ok := a.phoneNewActionFor(a.inventory.Peek()); ok {
+				ui.Column().Style(style.Position(style.Absolute), style.Right(Space16), style.Bottom(Space16), style.ZIndex(4)).Children(func() {
+					a.phoneNewButton(label, run)
+				})
+			}
+		}
 		// Settings floats at the bottom-left over the list on desktop; its glass
 		// face separates it from the connection line when the footer has one.
 		// A phone already has the tab bar's gear, so the floating one is a second
@@ -2554,9 +2561,9 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 }
 
 // phoneHeader is the phone's compact conversation/terminal bar: one pill for
-// the sidebar button and title, and one pill for the chat/terminal switch and
-// the overflow menu. The turn progress lives on the right edge like the
-// desktop rail instead of crowding this row.
+// the sidebar button and title and, on sources with a terminal, the
+// chat/terminal switch beside it. Secondary actions live in the drawer
+// overflow and the right-edge turn rail instead of crowding this row.
 func (a *App) phoneHeader(bar ui.TitleBar, s core.Session, ok bool) {
 	surfaceHeight := a.headerSurfaceHeight()
 	ui.Row().Style(style.Position(style.Absolute), style.Left(Space8), style.Right(Space8), style.Top(a.headerTop(bar)), style.Height(ToolbarHeight), style.Gap(Space4), style.Align(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
@@ -2580,23 +2587,45 @@ func (a *App) phoneHeader(bar ui.TitleBar, s core.Session, ok bool) {
 			return
 		}
 		caps := a.capsOf(a.selected.Peek())
-		ui.Row().Key("phone-header-actions").Style(style.Height(surfaceHeight), style.NoShrink(true), style.Gap(Space4), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
-			if !caps.Has(core.CapSend) {
-				label := S("settings.readonly")
-				ui.Box().Key("readonly-status").Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Label(label).Tooltip(S("composer.readonly")).Children(func() {
-					ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
-				})
-			}
-			if a.hasOriginalTerminal() && !a.terminalOnly() {
-				a.phonePaneSwitch()
-			}
-			if a.termOpen.Peek() && a.term != nil {
-				a.terminalMoreButton()
-				return
-			}
-			a.chatHeaderMore(s, caps)
+		if !caps.Has(core.CapSend) {
+			label := S("settings.readonly")
+			ui.Box().Key("readonly-status").Style(
+				style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center),
+				style.NoShrink(true), style.Radius(RadiusPill),
+			).Material(a.pal.barSurface()).Label(label).Tooltip(S("composer.readonly")).Children(func() {
+				ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
+			})
+		}
+		// Only the chat/terminal switch stays in the phone header. Search,
+		// disclosure, reading width, close, terminal actions and zoom live in
+		// the session drawer's overflow, keeping both header sides light.
+		if a.hasOriginalTerminal() && !a.terminalOnly() {
+			a.headerPaneSelector()
+		}
+	})
+}
+
+// chatPhoneMenu is the conversation context menu in the phone session drawer:
+// the secondary actions that are no longer crowded into the header.
+func (a *App) chatPhoneMenu(m *ui.Menu, s core.Session, caps core.Cap) {
+	m.Item(S("header.search")).OnClick(func() {
+		a.openFind()
+	})
+	m.Item(a.contentDisclosureMenuLabel()).OnClick(func() {
+		a.toggleContentDisclosure()
+	})
+	m.Separator()
+	m.Item(readingWidthMenuLabel(a.settings.Get().WideChat)).OnClick(func() {
+		a.setSettings(func(st *store.Settings) {
+			st.WideChat = !st.WideChat
 		})
 	})
+	if a.closable(s) {
+		m.Separator()
+		m.Item(S("pane.close")).OnClick(func() {
+			a.requestCloseSession(s)
+		})
+	}
 }
 
 // chatHeaderMore is the conversation header's overflow menu. It carries the

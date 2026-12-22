@@ -410,7 +410,7 @@ func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
 			events[0].Role, events[2].Role = core.RoleUser, core.RoleUser
 			a.transcript.Set(events)
 			tt.Frame()
-			labels = append(labels, S("turn.title"), S("header.more"))
+			labels = append(labels, S("turn.title"))
 		}
 		for _, label := range labels {
 			b, ok := tt.Find(label)

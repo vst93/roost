@@ -408,20 +408,24 @@ func (a *App) sidebarPhoneOverflow(kind inventoryKind) {
 	more := a.glassIconSquare("more", S("header.more"), a.actionSize()).Tooltip(S("header.more"))
 	more.PopoverMenuButton(func(m *ui.Menu) {
 		added := false
-		if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
-			m.Item(S("header.new")).OnClick(func() {
-				a.openNewChat()
-			})
+		if a.originalTerminalVisible() && a.term != nil {
+			t := a.term
+			hasSnapshot, ready, keyboard := a.terminalActionState(t)
+			a.terminalMoreMenu(m, t, keyboard, ready, hasSnapshot)
+			a.phoneTerminalMenu(m)
 			added = true
-		}
-		if kind == inventoryHerdr {
-			from := a.newTerminalTarget()
-			if a.workspaceCreator(from.Source) != nil {
-				m.Item(S("workspace.new")).Disabled(a.creatingTerminal).OnClick(func() {
-					a.createWorkspace(from)
-				})
+		} else if a.hasSel.Peek() {
+			if session, ok := a.session(); ok {
+				a.chatPhoneMenu(m, session, a.capsOf(a.selected.Peek()))
 				added = true
 			}
+		}
+		if label, run, ok := a.phoneNewActionFor(kind); ok {
+			if added {
+				m.Separator()
+			}
+			m.Item(label).Disabled(a.creatingTerminal).OnClick(run)
+			added = true
 		}
 		if history := a.sidebarSearch.history; len(history) > 0 {
 			if added {

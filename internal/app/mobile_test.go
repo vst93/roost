@@ -43,20 +43,22 @@ func TestPhoneHasNoPersistentBottomBar(t *testing.T) {
 	}
 }
 
-// Phone navigation lives in the page headers: the list carries a module menu
-// and Settings, and a conversation carries a sidebar opener and overflow.
+// Phone navigation lives in the page headers: the list carries a module menu,
+// a create action and Settings, and a conversation carries a sidebar opener
+// and the chat/terminal switch without a second overflow button.
 func TestPhoneNavigationIsInTheHeaders(t *testing.T) {
 	a := phoneApp(t, "ios")
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
-	for _, want := range []string{S("header.sidebar"), S("header.more")} {
-		info, ok := tt.AccessNamed(want)
-		if !ok {
-			t.Fatalf("conversation header has no %q", want)
-		}
-		if info.Bounds.H < TouchTarget || info.Bounds.W < TouchTarget {
-			t.Errorf("%q is %g×%g, want a thumb target", want, info.Bounds.W, info.Bounds.H)
-		}
+	info, ok := tt.AccessNamed(S("header.sidebar"))
+	if !ok {
+		t.Fatal("conversation header has no sidebar opener")
+	}
+	if info.Bounds.H < TouchTarget || info.Bounds.W < TouchTarget {
+		t.Errorf("sidebar opener is %g×%g, want a thumb target", info.Bounds.W, info.Bounds.H)
+	}
+	if _, ok := tt.AccessNamed(S("header.more")); ok {
+		t.Error("a phone conversation header still shows a 3-dot overflow")
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, S("tab.terminal")); ok {
 		t.Error("a Hermes conversation exposed a terminal switch")
@@ -78,12 +80,44 @@ func TestPhoneNavigationIsInTheHeaders(t *testing.T) {
 	}
 }
 
+// The phone list offers a visible floating New action instead of hiding it
+// inside the overflow menu; tapping it opens the new-session sheet.
+func TestPhoneListHasVisibleNewAction(t *testing.T) {
+	a := phoneApp(t, "ios")
+	a.showSessionList()
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	newBtn, ok := tt.AccessByRole(ui.RoleButton, S("header.new"))
+	if !ok {
+		t.Fatalf("phone list has no visible New action: %v", tt.Texts())
+	}
+	if newBtn.Bounds.W < 48 || newBtn.Bounds.H < 48 || newBtn.Bounds.X < 250 || newBtn.Bounds.Y < 600 {
+		t.Errorf("New action is at %+v, want a floating thumb button at the bottom right", newBtn.Bounds)
+	}
+	if err := tt.Click(S("header.new")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(S("new.title")) {
+		t.Fatalf("tapping New did not open the new-session sheet: %v", tt.Texts())
+	}
+	// The drawer carries the same visible create action.
+	a.closeNewChat()
+	tt.Frame()
+	tt.Click(S("header.sidebar"))
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	if n, ok := tt.AccessByRole(ui.RoleButton, S("header.new")); !ok || n.Bounds.W < 44 {
+		t.Errorf("session drawer has no visible New action: %+v (%v)", n.Bounds, ok)
+	}
+}
+
 func TestPhoneControlsAreThumbSized(t *testing.T) {
 	for _, c := range []struct {
 		platform string
 		want     string
 		size     float32
-	}{{"ios", S("header.more"), TouchTarget}, {"android", S("header.more"), TouchTarget}, {"linux", S("header.search"), headerActionSize}} {
+	}{{"ios", S("header.sidebar"), TouchTarget}, {"android", S("header.sidebar"), TouchTarget}, {"linux", S("header.search"), headerActionSize}} {
 		a := phoneApp(t, c.platform)
 		tt := ui.NewTester(a.View, 390, 844)
 		tt.Frame()
@@ -229,7 +263,7 @@ func TestPhoneHeaderFitsTheWindow(t *testing.T) {
 
 func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 	static := map[ui.AccessRole]bool{ui.RoleNone: true, ui.RoleGroup: true, ui.RoleText: true, ui.RoleImage: true, ui.RoleList: true, ui.RoleListItem: true, ui.RoleScroll: true, ui.RoleListBox: true, ui.RoleDialog: true, ui.RolePopup: true, ui.RoleTooltip: true, ui.RoleToolbar: true, ui.RoleTabList: true, ui.RoleMenu: true, ui.RoleMenuBar: true, ui.RoleSeparator: true, ui.RoleStatus: true, ui.RoleProgress: true, ui.RoleTable: true, ui.RoleRow: true, ui.RoleCell: true, ui.RoleRegion: true, ui.RoleLog: true, ui.RoleTimer: true, ui.RoleAlert: true, ui.RoleArticle: true, ui.RoleNavigation: true, ui.RoleMain: true, ui.RoleSearch: true, ui.RoleHeading: true, ui.RoleColumnHeader: true, ui.RoleRowHeader: true, ui.RoleTabPanel: true, ui.RoleDeletion: true, ui.RoleInsertion: true}
-	pressToOpen := map[string]string{"moreMenu": S("header.more"), "findScopeOpen": S("search.scope")}
+	pressToOpen := map[string]string{"moreMenu": S("header.sidebar"), "findScopeOpen": S("search.scope")}
 	scenes := []struct {
 		name string
 		set  func(*App, *testing.T)

@@ -73,10 +73,11 @@ func fadePageIn(el ui.Element, a ui.Animation) ui.Element {
 // when it closes. The offset is the drawer's width so it starts and ends
 // fully off screen.
 func slideDrawerIn(el ui.Element, offset float32, a ui.Animation) ui.Element {
+	pose := style.Pose(style.Transform{X: -offset})
 	return el.Style(
 		ui.Animate(&ui.Transition{Animation: a, Pose: true, Opacity: true}),
-		style.Enter(style.X(-offset), style.Opacity(0)),
-		style.Exit(style.X(-offset), style.Opacity(0)),
+		style.Enter(pose, style.Opacity(0)),
+		style.Exit(pose, style.Opacity(0)),
 	)
 }
 

@@ -251,6 +251,9 @@ func (a *App) requestCloseSession(s core.Session) {
 	if !a.closable(s) {
 		return
 	}
+	if a.phone() && a.mobileDrawerOpen() {
+		a.closeMobileDrawer()
+	}
 	if !a.settings.Get().ConfirmClose {
 		a.closeSession(s)
 		return

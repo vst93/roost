@@ -37,6 +37,13 @@ func (f *phoneTerminalFixture) SetTerminalOutput(_ core.Session, onFrame func([]
 func (f *phoneTerminalFixture) SendTerminalKeys(context.Context, core.Session, string, ...string) error {
 	return nil
 }
+func (f *phoneTerminalFixture) CloseSession(context.Context, core.Session) error { return nil }
+func (f *phoneTerminalFixture) CreateTerminal(context.Context, core.Session) (string, error) {
+	return "w1:p1", nil
+}
+func (f *phoneTerminalFixture) SplitPane(context.Context, core.Session, adapter.SplitDirection) (string, error) {
+	return "w1:p1", nil
+}
 func (f *phoneTerminalFixture) ReadScreen(context.Context, string) (adapter.Screen, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -239,15 +246,28 @@ func TestPhoneTerminalPinchAndMenuResizeTheRealGrid(t *testing.T) {
 		t.Fatalf("pinch resize = %+v, want cols %d", got, afterCols)
 	}
 
-	// The terminal header overflow offers the same dynamic zoom.
+	// The session drawer's overflow offers the same dynamic zoom for the
+	// terminal, without putting a 3-dot button in the header.
 	beforeResize = f.resizeCount()
 	fontBefore := a.settings.Get().TerminalFontSize
-	if err := tt.Click(S("header.more")); err != nil {
+	if err := tt.Click(S("header.sidebar")); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	more, ok := tt.AccessNamed(S("header.more"))
+	if !ok {
+		t.Fatal("drawer has no overflow menu for terminal actions")
+	}
+	tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 	tt.Frame()
 	if !tt.HasText(S("terminal.smallerText")) || !tt.HasText(S("terminal.largerText")) {
 		t.Fatalf("terminal overflow has no zoom controls: %v", tt.Texts())
+	}
+	for _, want := range []string{S("terminal.new"), S("pane.splitRight"), S("pane.splitDown"), S("pane.close")} {
+		if !tt.HasText(want) {
+			t.Errorf("drawer terminal menu is missing %q: %v", want, tt.Texts())
+		}
 	}
 	if err := tt.Click(S("terminal.smallerText")); err != nil {
 		t.Fatal(err)
