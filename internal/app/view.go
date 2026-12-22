@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -377,6 +378,19 @@ type swipeState struct {
 	lastX  float32
 }
 
+// tapHaptic and impactHaptic give phone actions the light tick the native
+// controls use. Desktops have no haptic engine; the calls are no-ops there and
+// only run on the phone layout.
+func (a *App) tapHaptic() {
+	if a.phone() {
+		mygo.Haptics.Selection()
+	}
+}
+func (a *App) impactHaptic() {
+	if a.phone() {
+		mygo.Haptics.Light()
+	}
+}
 func (a *App) phone() bool {
 	platform := a.platform
 	if platform == "" {
@@ -1092,7 +1106,10 @@ func (a *App) tabBar() {
 						ui.Icon(icon(glyph)).Style(style.Width(20), style.Height(20), style.TextColor(col))
 						ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(col), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")).AccessHidden(true)
 					})
-					e.OnClick(func() { fn() })
+					e.OnClick(func() {
+						a.tapHaptic()
+						fn()
+					})
 				}
 				tab(0, "sessions", S("tab.sessions"), func() { a.showSessionList() })
 				tab(1, st.middleGlyph, st.middleLabel, func() {
@@ -2093,6 +2110,17 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 	sel := func() bool { return a.hasSel.Get() && a.selected.Get() == s.Key() }
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
 		attrs := []style.Attr{style.Padding(Space4, Space16), style.Gap(Space4), style.Height(a.sidebarRowHeight()), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.985)), ui.Animate(colourTransition())}
+		if a.phone() {
+			// A phone's list has no sidebar lens to give the rows depth: the
+			// row itself carries a quiet rounded surface while the selected
+			// row stays transparent so the selection fill shows underneath.
+			attrs = append(attrs, style.Radius(RadiusCard), style.Margin(0, Space4, 0, Space4), style.Dynamic(func() style.Attr {
+				if sel() || meta.searchChosen {
+					return style.Background(style.Transparent)
+				}
+				return style.Background(a.pal.Elevated.Alpha(.20))
+			}))
+		}
 		if meta.searchChosen {
 			attrs = append(attrs, style.Background(a.pal.Selected))
 		}

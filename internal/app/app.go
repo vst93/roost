@@ -949,6 +949,7 @@ func (a *App) showSessionList() {
 	if a.blockQueueEditNavigation() {
 		return
 	}
+	a.tapHaptic()
 	if a.routeOpen != nil {
 		a.routeOpen.Set(false)
 	}
@@ -968,6 +969,7 @@ func (a *App) open(k core.SessionKey) {
 	if a.blockQueueEditNavigation() {
 		return
 	}
+	a.tapHaptic()
 	if a.routeOpen != nil {
 		a.routeOpen.Set(false)
 	}
@@ -1887,6 +1889,7 @@ func (a *App) send() {
 	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.newChat.open || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
 		return
 	}
+	a.impactHaptic()
 	k := a.selected.Get()
 	atts := copyAttachments(a.attachmentsOf(k))
 	if strings.TrimSpace(text) == "" && len(atts) == 0 {

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 )
 
@@ -191,5 +192,31 @@ func TestPhoneTerminalShowsQuickKeys(t *testing.T) {
 		}
 	case <-deadline:
 		t.Fatal("quick key did not reach the terminal")
+	}
+}
+
+// A phone's split terminal has no sidebar on screen, so each tile carries a
+// small label that names its pane.
+func TestPhoneSplitScreenLabelsEachPane(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	attachSplitScreenFixture(t, a)
+	a.setInventory(inventoryHerdr)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+	a.open(k)
+	waitLoad(t, a)
+	a.openTerminal()
+	waitTerminal(t, a)
+	s, _ := a.client.Session(k)
+	a.splitPane(s, adapter.SplitDown)
+	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	tt.Frame()
+	for _, title := range []string{"first shell", "second shell"} {
+		if !tt.HasText(title) {
+			t.Errorf("phone split screen has no label for %q: %v", title, tt.Texts())
+		}
 	}
 }

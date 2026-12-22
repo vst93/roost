@@ -725,6 +725,24 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 		sheet.Children(func() {
 			a.terminalPaneBody(t, state)
 		})
+		if a.phone() && a.deckActive() {
+			// The sidebar that names panes is off screen on a phone, so each
+			// split tile carries a small translucent label.
+			label := firstNonEmptyString(t.pane.Title, t.pane.Agent, t.pane.ID)
+			ink := a.pal.Text2
+			if a.term == t {
+				ink = a.pal.Text
+			}
+			sheet.Children(func() {
+				chip := ui.Row().Key("terminal-pane-label:"+t.key.ID).Style(
+					style.Position(style.Absolute), style.Top(Space4), style.Left(Space4), style.Right(Space4),
+					style.Align(style.Start), style.Radius(RadiusPill), style.Padding(0, Space8),
+				).Material(a.pal.controlGlass()).Role(ui.RoleGroup).Label(label).PassThrough(true)
+				chip.Children(func() {
+					ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(ink), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")).Tooltip(label)
+				})
+			})
+		}
 	})
 	return tile
 }

@@ -1001,6 +1001,7 @@ func (a *App) sendTerminalKey(t *termPane, key string) {
 		return
 	}
 	cl := a.client
+	a.tapHaptic()
 	draft.sending, draft.err = true, nil
 	t.inputReceived = true
 	a.refresh()
@@ -1031,6 +1032,7 @@ func (a *App) submitTerminalInput(t *termPane) {
 		return
 	}
 	text, cl := draft.text.Get(), a.client
+	a.impactHaptic()
 	draft.sending, draft.err = true, nil
 	t.inputReceived = true
 	a.refresh()

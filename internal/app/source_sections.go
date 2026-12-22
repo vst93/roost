@@ -235,6 +235,7 @@ func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 		}
 	})
 	row.OnClick(func() {
+		a.tapHaptic()
 		if sel {
 			a.settingsSources = false
 			a.settingsPage = settingsSourcePage

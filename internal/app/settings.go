@@ -185,7 +185,10 @@ func (a *App) phoneSettingsRoot() {
 					})
 					ui.Icon(icon("chevron-right")).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text3), style.NoShrink(true))
 				})
-				row.OnClick(onTap)
+				row.OnClick(func() {
+					a.tapHaptic()
+					onTap()
+				})
 			}
 			sep := func() {
 				ui.Box().Style(style.Height(1), style.Background(a.pal.Stroke), style.Margin(0, Space12, 0, Space12))

@@ -129,8 +129,12 @@ func (a *App) sessionInventory() {
 		visible := a.hasSel.Peek() && target.H > 0 && target.Y+target.H > viewport.Y && target.Y < viewport.Y+viewport.H
 		y := a.sidebarIndicator.update(p.Now(), a.selected.Peek(), target.Y, visible, p.Preferences().ReduceMotion)
 		if visible {
+			radius := RadiusControl
+			if a.phone() {
+				radius = RadiusCard
+			}
 			p.Clip(viewport, 0, func() {
-				p.Fill(ui.Rect{X: target.X, Y: y, W: target.W, H: target.H}, a.pal.Selected, RadiusControl)
+				p.Fill(ui.Rect{X: target.X, Y: y, W: target.W, H: target.H}, a.pal.Selected, radius)
 			})
 			if y != target.Y {
 				p.AnimationFrameRate(60)
