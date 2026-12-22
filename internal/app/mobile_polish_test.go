@@ -55,6 +55,15 @@ func TestPhoneListHeaderHasModuleMenuAndSearchPill(t *testing.T) {
 	if a.inventory.Peek() != inventoryHerdr {
 		t.Fatalf("module menu did not switch inventory: %v", a.inventory.Peek())
 	}
+	foundModule := false
+	for _, info := range tt.AccessAll() {
+		if info.Name == inventoryLabel(inventoryHerdr) && info.Bounds.W > 0 && info.Bounds.Y < 120 {
+			foundModule = true
+		}
+	}
+	if !foundModule {
+		t.Error("module button still names the previous module after switching")
+	}
 	field, ok := tt.AccessByRole(ui.RoleTextField, S("header.search"))
 	if !ok {
 		t.Fatal("phone search field missing")
@@ -313,6 +322,17 @@ func TestPhoneSessionDrawerSwitchesSessionsWithoutLeavingDetail(t *testing.T) {
 	tt.Frame()
 	if a.mobileDrawerOpen() || !a.hasSel.Get() || a.selected.Get() != target {
 		t.Fatal("Escape should close the drawer and keep the conversation")
+	}
+	// Tapping the scrim closes the drawer as well.
+	tt.Click(S("header.back"))
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	tt.Press(ui.Point{X: 375, Y: 400}, 0)
+	tt.Frame()
+	tt.Release(ui.Point{X: 375, Y: 400})
+	tt.Frame()
+	if a.mobileDrawerOpen() || a.selected.Get() != target {
+		t.Fatal("tapping the scrim did not close the drawer")
 	}
 }
 

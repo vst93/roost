@@ -104,7 +104,7 @@ func (a *App) phoneSidebarHeader(top float32) {
 		)
 		ui.DynamicOn(func() string {
 			a.rev.Get()
-			return a.inventoryChoicesKey()
+			return a.inventoryChoicesKey() + "|" + itoa(int(a.inventory.Peek()))
 		}, func(_ string) {
 			choices := a.inventoryChoices()
 			current := a.inventory.Peek()

@@ -905,6 +905,11 @@ func (a *App) sshConfig(src core.Source, remoteAddr, remoteKind string) relay.SS
 	return cfg
 }
 func (a *App) Close() {
+	if a.draftSaveTimer != nil {
+		a.draftSaveTimer.Stop()
+		a.draftSaveTimer = nil
+		_ = a.persistDraft()
+	}
 	a.stopDiscovery()
 	if a.relaySrv != nil {
 		_ = a.relaySrv.Close()
