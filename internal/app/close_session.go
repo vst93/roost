@@ -189,6 +189,7 @@ func (a *App) closeSession(s core.Session) {
 				a.toastErr(fmt.Sprintf(S("terminal.closeFailed"), err))
 				return
 			}
+			a.dropTermSnapshot(closedKey)
 			if splitClose && a.originalTerminalVisible() && a.terms[closedKey] != nil {
 				if target := a.terms[splitTarget]; target != nil {
 					if _, ok := cl.Session(splitTarget); ok {

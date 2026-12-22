@@ -17,31 +17,32 @@ import (
 )
 
 type termPane struct {
-	term          *auxiliaryTerminal
-	original      bool
-	source        core.Source
-	screen        adapter.Screen
-	readAt        time.Time
-	loading       bool
-	copied        bool
-	copyErr       error
-	cancel        context.CancelFunc
-	seq           uint64
-	key           core.SessionKey
-	pane          core.Session
-	input         *terminalInputDraft
-	scroll        *ui.ScrollState
-	native        *terminalScreen
-	nativeTried   bool
-	nativeFocused bool
-	focusGrid     bool
-	pasteErr      error
-	keyErr        error
-	resizeErr     error
-	inputReceived bool
-	historyDirty  bool
-	cwd           string
-	err           error
+	term           *auxiliaryTerminal
+	original       bool
+	source         core.Source
+	screen         adapter.Screen
+	readAt         time.Time
+	loading        bool
+	copied         bool
+	copyErr        error
+	cancel         context.CancelFunc
+	seq            uint64
+	key            core.SessionKey
+	pane           core.Session
+	input          *terminalInputDraft
+	scroll         *ui.ScrollState
+	native         *terminalScreen
+	nativeTried    bool
+	nativeFocused  bool
+	focusGrid      bool
+	pasteErr       error
+	keyErr         error
+	resizeErr      error
+	inputReceived  bool
+	historyDirty   bool
+	snapshotCached bool
+	cwd            string
+	err            error
 }
 type terminalInputDraft struct {
 	text    *ui.Signal[string]
@@ -85,7 +86,76 @@ func (a *App) newScreenPane(s core.Session) *termPane {
 	if t.input == nil {
 		t.input = &terminalInputDraft{text: ui.NewSignal("")}
 	}
+	// A cold revisit shows the last screen it painted while the fresh snapshot
+	// and control stream are on their way, rather than a loading placeholder.
+	// The text is not authoritative: the pane stays not-ready until the fresh
+	// read lands, so input is not forwarded against a guessed state.
+	if screen, ok := a.cachedTermScreen(s); ok {
+		t.screen = screen
+		t.snapshotCached = true
+	}
 	return t
+}
+
+// terminalSnapshotCache keeps the last painted screen of recently visited
+// terminals after their live pane is evicted. Live panes are limited by SSH
+// channel budgets (warmTerms); a plain text snapshot is cheap enough to keep
+// for more panes and longer, like T3 Code's cached pre-detach terminal buffer.
+const (
+	termSnapshotLimit = 32
+	termSnapshotTTL   = 30 * time.Minute
+)
+
+type termSnapshot struct {
+	screen adapter.Screen
+	at     time.Time
+}
+
+func (a *App) rememberTermScreen(t *termPane) {
+	if t == nil || t.screen.Text == "" && t.screen.ANSI == "" {
+		return
+	}
+	if a.termSnapshots == nil {
+		a.termSnapshots = map[terminalIdentity]termSnapshot{}
+	}
+	now := time.Now()
+	for id, snap := range a.termSnapshots {
+		if now.Sub(snap.at) >= termSnapshotTTL {
+			delete(a.termSnapshots, id)
+		}
+	}
+	id := identityOf(t.pane)
+	if _, exists := a.termSnapshots[id]; !exists && len(a.termSnapshots) >= termSnapshotLimit {
+		var oldestID terminalIdentity
+		var oldest time.Time
+		found := false
+		for key, snap := range a.termSnapshots {
+			if !found || snap.at.Before(oldest) {
+				oldestID, oldest, found = key, snap.at, true
+			}
+		}
+		if found {
+			delete(a.termSnapshots, oldestID)
+		}
+	}
+	a.termSnapshots[id] = termSnapshot{screen: t.screen, at: now}
+}
+
+func (a *App) cachedTermScreen(s core.Session) (adapter.Screen, bool) {
+	id := identityOf(s)
+	snap, ok := a.termSnapshots[id]
+	if !ok || time.Since(snap.at) >= termSnapshotTTL {
+		return adapter.Screen{}, false
+	}
+	return snap.screen, true
+}
+
+func (a *App) dropTermSnapshot(key core.SessionKey) {
+	for id := range a.termSnapshots {
+		if id.key == key {
+			delete(a.termSnapshots, id)
+		}
+	}
 }
 
 // Recently viewed terminal panes stay warm for a short while, as hidden tabs do
@@ -177,6 +247,7 @@ func (a *App) dropWarmTerm(key core.SessionKey) {
 	if e, ok := a.warmTerms[key]; ok {
 		a.evictWarm(e)
 	}
+	a.dropTermSnapshot(key)
 }
 
 func (a *App) closeWarmTerms() {
@@ -208,6 +279,7 @@ func (a *App) takeWarmTerm(s core.Session) *termPane {
 		return nil
 	}
 	t.pane, t.key, t.source = cur, key, a.sourceOf(cur.Source)
+	t.snapshotCached = false
 	t.err, t.keyErr, t.pasteErr, t.resizeErr = nil, nil, nil, nil
 	t.loading, t.cancel = false, nil
 	t.seq++
@@ -467,6 +539,8 @@ func (a *App) readTerminalPane(t *termPane) {
 				t.copied, t.copyErr = false, nil
 			}
 			t.screen, t.readAt = screen, time.Now()
+			t.snapshotCached = false
+			a.rememberTermScreen(t)
 			if tryNative {
 				t.nativeTried = true
 				if renderErr == nil {
@@ -643,6 +717,8 @@ func (a *App) terminalStatus(t *termPane, current bool) {
 		message, ink = t.pasteErr.Error(), a.pal.Working
 	case t.err != nil:
 		message, ink = S("terminal.readFailed")+" "+t.err.Error(), a.pal.Blocked
+	case t.snapshotCached:
+		message, ink = S("terminal.cached"), a.pal.Working
 	case !t.readAt.IsZero() && !current:
 		message, ink = S("terminal.cached"), a.pal.Working
 	}

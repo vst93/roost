@@ -193,6 +193,13 @@ type ScreenReader interface {
 	ReadScreen(ctx context.Context, sessionID string) (Screen, error)
 }
 
+// ScreenFreshReader is optionally implemented by a screen reader that keeps a
+// brief revisit cache. The terminal view asks for a fresh read so a snapshot
+// fallback sees the echo of just-typed input; a revisit cache must not hide it.
+type ScreenFreshReader interface {
+	ReadScreenFresh(ctx context.Context, sessionID string) (Screen, error)
+}
+
 // TerminalInput submits one explicit line to the addressed terminal.
 type TerminalInput interface {
 	SendTerminalInput(ctx context.Context, session core.Session, text string) error

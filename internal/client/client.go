@@ -1526,7 +1526,13 @@ func (c *Client) ReadScreen(ctx context.Context, k core.SessionKey) (adapter.Scr
 	if _, ok := c.Session(k); !ok {
 		return adapter.Screen{}, &adapter.NoSession{ID: k.ID}
 	}
-	screen, err := reader.ReadScreen(ctx, k.ID)
+	var screen adapter.Screen
+	var err error
+	if fresh, ok := conn.Adapter.(adapter.ScreenFreshReader); ok {
+		screen, err = fresh.ReadScreenFresh(ctx, k.ID)
+	} else {
+		screen, err = reader.ReadScreen(ctx, k.ID)
+	}
 	if err != nil {
 		return adapter.Screen{}, err
 	}

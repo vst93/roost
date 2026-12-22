@@ -230,3 +230,93 @@ func TestRelayRPCStreamFallsBackToHTTPWhenUnsupported(t *testing.T) {
 		t.Fatalf("HTTP RPC calls = %d, want 1", httpCalls.Load())
 	}
 }
+
+// A request that times out on a multiplexed link closes the link so the next
+// attempt dials a fresh one instead of waiting on the same silent socket. This
+// is what a laptop waking from sleep against a black-holed connection looks
+// like.
+func TestRelayRPCStreamDropsALinkAfterATimeout(t *testing.T) {
+	var calls atomic.Int32
+	release := make(chan struct{})
+	defer close(release)
+	sock := filepath.Join(t.TempDir(), "herdr.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(nc net.Conn) {
+				defer nc.Close()
+				rd := bufio.NewReaderSize(nc, 64<<10)
+				line, err := rd.ReadBytes('\n')
+				if err != nil {
+					return
+				}
+				if calls.Add(1) == 1 {
+					select {
+					case <-release:
+					case <-time.After(2 * time.Second):
+					}
+					return
+				}
+				var req struct {
+					ID json.RawMessage `json:"id"`
+				}
+				_ = json.Unmarshal(line, &req)
+				answer, _ := json.Marshal(map[string]any{
+					"id":     req.ID,
+					"result": map[string]any{"echo": "pane.list"},
+				})
+				_, _ = nc.Write(append(answer, '\n'))
+			}(nc)
+		}
+	}()
+	srv := NewServer(Config{Token: "secret-token", Targets: []Target{{ID: "herdr-tui", Kind: "herdr-tui", Addr: sock}}})
+	var upgrades atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/rpc-stream" {
+			upgrades.Add(1)
+		}
+		srv.Handler().ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	dial := DialRPCStreamMux(ts.URL, "secret-token", "herdr-tui")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	first, err := dial(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.Write([]byte(`{"id":"r1","method":"pane.list","params":{}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = first.SetReadDeadline(time.Now().Add(80 * time.Millisecond))
+	buf := make([]byte, 64)
+	if _, err := first.Read(buf); err == nil {
+		t.Fatal("silent backend answered the request")
+	}
+	first.Close()
+
+	second, err := dial(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if _, err := second.Write([]byte(`{"id":"r2","method":"pane.list","params":{}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	got := readRPCLine(t, second, bufio.NewReader(second))
+	if got["id"] != "r2" {
+		t.Fatalf("fresh link answer = %+v", got)
+	}
+	if upgrades.Load() < 2 {
+		t.Fatalf("relay stream upgrades = %d, want a fresh link after the timeout", upgrades.Load())
+	}
+}

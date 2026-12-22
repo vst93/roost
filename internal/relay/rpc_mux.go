@@ -214,9 +214,13 @@ func (m *rpcMux) fail(err error) {
 	if ws != nil {
 		_ = ws.CloseNow()
 	}
+	deliver := err
+	if !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		deliver = io.ErrUnexpectedEOF
+	}
 	for _, ch := range pending {
 		select {
-		case ch <- muxResult{err: err}:
+		case ch <- muxResult{err: deliver}:
 		default:
 		}
 	}
@@ -536,6 +540,11 @@ func (c *muxConn) Read(p []byte) (int, error) {
 		return n, nil
 	case <-timerC:
 		c.dropWait(ch, c.currentID())
+		// A request that timed out on a multiplexed link leaves the socket
+		// suspect: a half-open tunnel after sleep can still accept writes but
+		// never answer. Drop the link so the pool's retry dials a fresh one
+		// instead of queueing behind the same dead socket.
+		c.mux.fail(os.ErrDeadlineExceeded)
 		return 0, os.ErrDeadlineExceeded
 	case <-c.closedCh:
 		c.dropWait(ch, c.currentID())

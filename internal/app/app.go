@@ -402,6 +402,7 @@ type App struct {
 	turnSource                 *ui.Signal[[]core.Event]
 	turns                      *ui.Signal[[]conversationTurn]
 	transcriptCache            map[core.SessionKey]transcriptSnapshot
+	termSnapshots              map[terminalIdentity]termSnapshot
 	transcriptMore             *ui.Signal[bool]
 	transcriptOlder            *ui.Signal[bool]
 	transcriptHistoryFull      *ui.Signal[bool]

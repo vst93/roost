@@ -824,10 +824,21 @@ func (a *Adapter) Transcript(ctx context.Context, paneID string, limit int) ([]c
 }
 
 func (a *Adapter) screenTranscript(ctx context.Context, paneID string) ([]core.Event, error) {
+	return a.screenTranscriptWith(ctx, paneID, false)
+}
+
+func (a *Adapter) screenTranscriptWith(ctx context.Context, paneID string, fresh bool) ([]core.Event, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	text, truncated, err := a.readPane(ctx, paneID)
+	var text string
+	var truncated bool
+	var err error
+	if fresh {
+		text, truncated, err = a.readPaneFresh(ctx, paneID)
+	} else {
+		text, truncated, err = a.readPane(ctx, paneID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -967,7 +978,10 @@ func (a *Adapter) TranscriptPage(ctx context.Context, paneID, before string, lim
 			return page, err
 		}
 	}
-	events, err := a.screenTranscript(ctx, paneID)
+	// The window's explicit loads (send completion, turn end, periodic
+	// reconcile) ask for a fresh screen; its own revisit cache decides when a
+	// switch can skip the read altogether.
+	events, err := a.screenTranscriptWith(ctx, paneID, true)
 	return adapter.TranscriptPage{Events: events}, err
 }
 
@@ -975,6 +989,10 @@ func (a *Adapter) readPane(ctx context.Context, paneID string) (string, bool, er
 	if screen, ok := a.cachedScreenFor(paneID, false); ok {
 		return screen.Text, screen.Truncated, nil
 	}
+	return a.readPaneFresh(ctx, paneID)
+}
+
+func (a *Adapter) readPaneFresh(ctx context.Context, paneID string) (string, bool, error) {
 	screen, err := a.readSnapshot(ctx, paneID, false)
 	if err == nil {
 		a.rememberScreen(paneID, false, screen)

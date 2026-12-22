@@ -16,6 +16,13 @@ func (a *Adapter) ReadScreen(ctx context.Context, paneID string) (adapter.Screen
 	if screen, ok := a.cachedScreenFor(paneID, true); ok {
 		return screen, nil
 	}
+	return a.ReadScreenFresh(ctx, paneID)
+}
+
+// ReadScreenFresh reads the pane even when a cached screen is still inside its
+// revisit window. The terminal's snapshot polling and post-input refresh use
+// this so an echo is not hidden by the switch cache.
+func (a *Adapter) ReadScreenFresh(ctx context.Context, paneID string) (adapter.Screen, error) {
 	screen, err := a.readSnapshot(ctx, paneID, true)
 	if err == nil {
 		a.rememberScreen(paneID, true, screen)
