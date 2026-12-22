@@ -125,37 +125,72 @@ func (p Palette) controlGlassPressed() chromeGlass {
 	return chromeGlass{tint: p.Selected.Alpha(.65)}
 }
 
+// primaryGlass is the footer's Send action: tinted liquid glass rather than a
+// flat accent disc. Keeping some transparency lets the material's refraction
+// and edge light show through, and the light rim gives the rim its own edge
+// in the light theme where PaintMaterial draws it over the glass.
 func (p Palette) primaryGlass() chromeGlass {
-	return chromeGlass{tint: p.AccentFill.Alpha(.94), refract: true}
+	alpha, rim := float32(.90), float32(.20)
+	if p.isLight() {
+		alpha, rim = .92, .32
+	}
+	return chromeGlass{tint: p.AccentFill.Alpha(alpha), rim: p.OnAccent.Alpha(rim), refract: true}
 }
 
 func (p Palette) primaryGlassHover() chromeGlass {
-	return chromeGlass{tint: p.AccentHover.Alpha(.96), refract: true}
+	alpha, rim := float32(.94), float32(.26)
+	if p.isLight() {
+		alpha, rim = .96, .38
+	}
+	return chromeGlass{tint: p.AccentHover.Alpha(alpha), rim: p.OnAccent.Alpha(rim), refract: true}
 }
 
 func (p Palette) primaryGlassPressed() chromeGlass {
-	return chromeGlass{tint: p.AccentHover.Alpha(1)}
+	return chromeGlass{tint: p.AccentHover.Alpha(1), rim: p.OnAccent.Alpha(.16)}
 }
 
-// stopGlass is the running turn's action: the same glass pill as Send in the
-// destructive colour, with an ink that clears it in both palettes.
+// stopGlass is the running turn's action: clear danger-tinted glass with a
+// danger ink, not a solid red disc with a contrasting square. A low tint keeps
+// the material and the stop glyph calm beside the composer's other glass keys
+// while the warm colour still says "running".
 func (p Palette) stopGlass() chromeGlass {
-	return chromeGlass{tint: p.Danger.Alpha(.90), refract: true}
+	alpha, rim := float32(.24), float32(.42)
+	if p.isLight() {
+		alpha, rim = .16, .34
+	}
+	return chromeGlass{tint: p.Danger.Alpha(alpha), rim: p.Danger.Alpha(rim), refract: true}
 }
 
 func (p Palette) stopGlassHover() chromeGlass {
-	return chromeGlass{tint: p.Danger.Alpha(1), refract: true}
+	alpha, rim := float32(.32), float32(.56)
+	if p.isLight() {
+		alpha, rim = .24, .46
+	}
+	return chromeGlass{tint: p.Danger.Alpha(alpha), rim: p.Danger.Alpha(rim), refract: true}
 }
 
 func (p Palette) stopGlassPressed() chromeGlass {
-	return chromeGlass{tint: p.Danger.Alpha(1).Mix(p.Bg, .18), refract: true}
+	alpha, rim := float32(.40), float32(.58)
+	if p.isLight() {
+		alpha, rim = .32, .48
+	}
+	return chromeGlass{tint: p.Danger.Alpha(alpha), rim: p.Danger.Alpha(rim), refract: true}
 }
 
-func (p Palette) stopInk() s.Color {
+// stopGlassBusy is the stopping state while the interrupt is in flight: the
+// same glass at a lower tint so the spinner carries the change.
+func (p Palette) stopGlassBusy() chromeGlass {
+	alpha := float32(.18)
 	if p.isLight() {
-		return p.OnAccent
+		alpha = .12
 	}
-	return p.Bg
+	return chromeGlass{tint: p.Danger.Alpha(alpha), rim: p.Danger.Alpha(.30), refract: true}
+}
+
+// stopInk is the stop glyph itself: the palette's danger ink on the tinted
+// glass, which clears it as a graphic in both themes.
+func (p Palette) stopInk() s.Color {
+	return p.Danger
 }
 
 func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {

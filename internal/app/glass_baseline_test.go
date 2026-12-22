@@ -27,6 +27,8 @@ func TestGlassBaselineMaterials(t *testing.T) {
 		{material{"chrome", .28, .24, true, true}, func(p Palette) chromeGlass { return p.chrome() }},
 		{material{"composerGlass", .62, .58, true, true}, func(p Palette) chromeGlass { return p.composerGlass() }},
 		{material{"historyBar", .72, .68, true, true}, func(p Palette) chromeGlass { return p.historyGlass() }},
+		{material{"primaryGlass", .92, .90, true, true}, func(p Palette) chromeGlass { return p.primaryGlass() }},
+		{material{"stopGlass", .16, .24, true, true}, func(p Palette) chromeGlass { return p.stopGlass() }},
 		{material{"barSurface", .34, .30, false, true}, func(p Palette) chromeGlass { return p.barSurface() }},
 		{material{"segmentedTrack", .30, .26, false, true}, func(p Palette) chromeGlass { return p.segmentedTrack() }},
 		{material{"controlGlass", .25, .21, false, false}, func(p Palette) chromeGlass { return p.controlGlass() }},

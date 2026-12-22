@@ -770,10 +770,10 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 			}
 			return a.pal.stopGlass()
 		case composerActionStopping:
-			return chromeGlass{tint: a.pal.Danger.Alpha(.35)}
+			return a.pal.stopGlassBusy()
 		default:
 			if !on {
-				return chromeGlass{tint: a.pal.Text.Alpha(.08)}
+				return chromeGlass{tint: a.pal.Text.Alpha(.07), rim: a.pal.Text.Alpha(.10)}
 			}
 			if pressed.Get() {
 				return a.pal.primaryGlassPressed()
@@ -784,6 +784,23 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 			return a.pal.primaryGlass()
 		}
 	})
+	// A soft top sheen over the glass: the material already refracts the
+	// composer behind it, and this highlight gives the small action disc the
+	// same lit-from-above read as the composer glass itself.
+	button.Draw(func(p *ui.Painter, r ui.Rect) {
+		if r.W <= 2 || r.H <= 2 {
+			return
+		}
+		top := style.RGBA(255, 255, 255, .16)
+		if a.pal.isLight() {
+			top = style.RGBA(255, 255, 255, .28)
+		}
+		p.FillGradient(
+			ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2},
+			ui.LinearGradient{From: top, To: style.RGBA(255, 255, 255, 0), Angle: 180, End: .62},
+			min(r.W, r.H)/2,
+		)
+	})
 	button.Children(func() {
 		ui.DynamicOn(func() composerActionVisual {
 			kind, _, _, on, busy, stopping := a.composerActionState(k)
@@ -791,16 +808,22 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 		}, func(v composerActionVisual) {
 			still := ui.Untrack(c.Preferences).ReduceMotion
 			if (v.busy || v.stopping) && !still {
-				ui.Spinner().Style(style.Width(Space16), style.Height(Space16))
+				ink := a.pal.Text2
+				if v.stopping {
+					ink = a.pal.Danger
+				} else if v.enabled {
+					ink = a.pal.OnAccent
+				}
+				ui.Spinner().Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink))
 				return
 			}
 			switch v.kind {
 			case composerActionStop, composerActionStopping:
-				ui.Icon(icon("stop")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.stopInk()))
+				ui.Icon(icon("stop")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.stopInk()))
 			default:
 				ink := a.pal.OnAccent
 				if !v.enabled {
-					ink = a.pal.Text2
+					ink = a.pal.Text3
 				}
 				ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink))
 			}

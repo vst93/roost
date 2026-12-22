@@ -3,6 +3,7 @@ package app
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
@@ -67,5 +68,45 @@ func TestSendAndStopShareOneActionButton(t *testing.T) {
 	}
 	if back.Bounds != send.Bounds {
 		t.Errorf("send moved after a turn: before=%+v after=%+v", send.Bounds, back.Bounds)
+	}
+}
+
+// The Send and Stop actions are tinted liquid glass, not flat discs: their
+// glyphs stay readable on the material in both themes, and Stop keeps the
+// danger colour in the ink and a light tint instead of painting a solid red
+// circle.
+func TestComposerActionGlassesKeepTheirGlyphContrast(t *testing.T) {
+	over := func(fg, bg style.Color, alpha float32) style.Color {
+		mix := func(a, b uint8) uint8 {
+			return uint8(float32(a)*alpha + float32(b)*(1-alpha) + .5)
+		}
+		return style.RGB(mix(fg.R, bg.R), mix(fg.G, bg.G), mix(fg.B, bg.B))
+	}
+	for _, c := range []struct {
+		name string
+		pal  Palette
+	}{{"dark", Dark()}, {"light", Light()}} {
+		t.Run(c.name, func(t *testing.T) {
+			composer := over(c.pal.composerGlass().tint, c.pal.conversationCanvas(), float32(c.pal.composerGlass().tint.A)/255)
+			send := c.pal.primaryGlass()
+			if !send.refract || send.tint.A >= 240 {
+				t.Errorf("send glass is flat: %+v", send)
+			}
+			sendBG := over(send.tint, composer, float32(send.tint.A)/255)
+			if r := focusContrastRatio(c.pal.OnAccent, sendBG); r < 4.5 {
+				t.Errorf("send glyph contrast on glass %.2f, want >= 4.5", r)
+			}
+			stop := c.pal.stopGlass()
+			if !stop.refract || stop.tint.A >= 128 {
+				t.Errorf("stop glass is too solid: %+v", stop)
+			}
+			stopBG := over(stop.tint, composer, float32(stop.tint.A)/255)
+			if r := focusContrastRatio(c.pal.stopInk(), stopBG); r < 3 {
+				t.Errorf("stop glyph contrast on glass %.2f, want >= 3", r)
+			}
+			if c.pal.stopInk() != c.pal.Danger {
+				t.Errorf("stop ink is %+v, want the danger token %+v", c.pal.stopInk(), c.pal.Danger)
+			}
+		})
 	}
 }

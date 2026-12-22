@@ -40,6 +40,8 @@
 | `barSurface()` | `.34` / `.30` | **无** | 是 | 顶栏身份块、工具栏按钮组、终端工具栏 |
 | `segmentedTrack()` | `.30` / `.26` | **无** | 是 | 分段切换的轨道（Hermes/herdr/History、Chat/Terminal） |
 | `controlGlass()` | `.25` / `.21` | 无 | **否** | 贴在别的表面里的嵌套控件 |
+| `primaryGlass()` | `.92` / `.90` | 有（浅色可见） | 是 | 输入框主操作（Send）：着色液态玻璃，白色图标 |
+| `stopGlass()` | `.16` / `.24` | 有（浅色可见） | 是 | 输入框运行中的 Stop：浅危险色玻璃 + `Danger` 图标，不是实心红圆 |
 
 ### 面板内分段控件的移动透镜
 
@@ -53,6 +55,20 @@
 的文字和轨道仍然可见；同时保留 Clear shader 的 bezel 折射、边缘高光和液态光泽；它
 不是静止状态的第二层玻璃。实现位于 `internal/app/lens_control.go`，三处面板控件共用
 同一组件。
+
+### 输入框主操作与 Stop 按钮
+
+两者都是同一套 `chromeGlass` 的真实玻璃（`refract: true`），不是实色圆片：
+
+- Send 用稍带透明度的 `AccentFill` / `AccentHover`，让折射和边缘光透出来，白色图标保持
+  ≥4.5:1；浅色下额外描一圈 `OnAccent` 低透明白边。
+- 运行中（Stop）改用 `Danger` 的浅染色玻璃（深色 24%、浅色 16%），图标本身取 `Danger`
+  色；悬停/按下只提高染色，不再出现“深色方块压在亮红圆上”的硬对比。停止请求在途时染色
+  再降到 18%/12%，由 `Danger` 色的 spinner 表示状态。
+- 按钮在材质之上、图标之下画一层从顶部白色 16%/28% 到透明的渐变高光，和输入框玻璃的
+  受光方向一致；它是材质高光，不是投影或外发光。
+- 数值门禁：`glass_baseline_test.go` 固定了 `primaryGlass` / `stopGlass` 的 alpha、rim 和
+  refract，`composer_action_test.go` 固定了图标在两种主题下的对比度与 Stop 的浅染色。
 
 ### 为什么顶栏那两个没有 rim
 
