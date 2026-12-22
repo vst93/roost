@@ -382,7 +382,7 @@ func terminalCursorOption(style string) (terminal.CursorStyle, string) {
 }
 
 func terminalFontSize(size float32) float32 {
-	if size >= 10 && size <= 20 {
+	if size >= 11 && size <= 20 {
 		return size
 	}
 	return FontCode

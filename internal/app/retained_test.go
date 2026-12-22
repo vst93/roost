@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -51,14 +50,7 @@ func TestTerminalSnapshotArrivingAfterMount(t *testing.T) {
 	tt.Frame()
 	waitTerminal(t, a)
 	tt.Frame()
-	if a.term.phone != nil {
-		a.term.phone.mu.Lock()
-		plain := a.term.phone.plain
-		a.term.phone.mu.Unlock()
-		if !strings.Contains(strings.TrimSpace(plain), strings.TrimSpace(rawShellPrompt)) {
-			t.Fatalf("snapshot never replaced loading: %q / %v", plain, tt.Texts())
-		}
-	} else if !tt.HasText(rawShellPrompt) {
+	if !tt.HasText(rawShellPrompt) {
 		t.Fatalf("snapshot never replaced loading: %v", tt.Texts())
 	}
 }

@@ -288,30 +288,19 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 				s.TerminalCursor = []string{"bar", "underline", "block"}[i]
 			})
 		})
-		fontSize := int(s.TerminalFontSize)
-		if fontSize == 0 {
-			fontSize = int(FontCode)
+		sizes := [...]float32{12, 13, 14, 15, 16}
+		size := 1
+		for i, px := range sizes {
+			if s.TerminalFontSize == px {
+				size = i
+				break
+			}
 		}
-		a.preferenceSlider(S("settings.terminalFontSize"), fontSize, phoneTermMinFont, phoneTermMaxFont, func(n int) {
+		a.preferenceChoice("terminal-font-size", S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
 			a.setSettings(func(s *store.Settings) {
-				s.TerminalFontSize = float32(n)
+				s.TerminalFontSize = sizes[i]
 			})
 		})
-		if a.phone() {
-			widths := [...]int{0, 32, 40, 52, 64}
-			widthIdx := 0
-			for i, w := range widths {
-				if s.TerminalWidth == w {
-					widthIdx = i
-					break
-				}
-			}
-			a.preferenceChoice("terminal-width", S("settings.terminalWidth"), widthIdx, []string{S("settings.terminalWidthAuto"), "32", "40", "52", "64"}, func(i int) {
-				a.setSettings(func(s *store.Settings) {
-					s.TerminalWidth = widths[i]
-				})
-			})
-		}
 		presets := [...]struct{ x, y float32 }{{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20}}
 		labels := []string{"8 × 6", "12 × 8", "16 × 12", "20 × 16", "24 × 20"}
 		padding := 2

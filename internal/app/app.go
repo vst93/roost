@@ -1567,8 +1567,7 @@ func (a *App) applyNotice(n core.Notice) {
 				// again, not just the focused one.
 				read := false
 				for _, t := range a.terms {
-					live := t.native != nil && t.native.live.Load() || t.phone != nil && t.phone.live.Load()
-					if !live {
+					if t.native == nil || !t.native.live.Load() {
 						a.readTerminalPane(t)
 						read = true
 					}

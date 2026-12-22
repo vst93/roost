@@ -31,11 +31,9 @@ type termPane struct {
 	key            core.SessionKey
 	pane           core.Session
 	input          *terminalInputDraft
-	inputEl        *ui.TextInputElement
 	scroll         *ui.ScrollState
 	native         *terminalScreen
 	nativeTried    bool
-	phone          *phoneTerminal
 	nativeFocused  bool
 	focusGrid      bool
 	pasteErr       error
@@ -181,7 +179,7 @@ func (a *App) putWarmTerm(t *termPane) {
 	if t == nil {
 		return
 	}
-	if !t.original || t.native == nil && t.phone == nil {
+	if !t.original || t.native == nil {
 		a.closeTermPane(t)
 		return
 	}
@@ -368,8 +366,7 @@ func (a *App) openTerminal() {
 	a.termOpen.Set(true)
 	// A warm live screen is already current; a warm snapshot refreshes when it
 	// is older than a moment, and a cold pane always reads once.
-	live := t.native != nil && t.native.live.Load() || t.phone != nil && t.phone.live.Load()
-	if (t.native == nil && t.phone == nil) || t.readAt.IsZero() || !live && time.Since(t.readAt) >= time.Second {
+	if t.native == nil || t.readAt.IsZero() || !t.native.live.Load() && time.Since(t.readAt) >= time.Second {
 		a.readTerminal()
 	}
 	a.loadTerminalLayout(t)
@@ -520,7 +517,6 @@ func (a *App) readTerminalPane(t *termPane) {
 		return
 	}
 	tryNative := !t.nativeTried && !a.phone()
-	tryPhone := a.phone() && t.phone == nil
 	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 	t.cancel = cancel
 	t.loading = true
@@ -555,13 +551,20 @@ func (a *App) readTerminalPane(t *termPane) {
 			a.rememberTermScreen(t)
 			if tryNative {
 				t.nativeTried = true
-				if renderErr == nil {
-					t.native, _ = a.newTerminalScreen(t)
+				if renderErr != nil {
+					// A desktop terminal page is the built-in terminal, not a
+					// parsed snapshot: surface why the renderer could not load
+					// instead of silently falling back to text.
+					t.err = renderErr
+					a.refresh()
+					return
 				}
-			}
-			if tryPhone {
-				t.resizeErr = nil
-				t.phone = a.newPhoneTerminal(t)
+				var nativeErr error
+				t.native, nativeErr = a.newTerminalScreen(t)
+				if nativeErr != nil {
+					t.err = nativeErr
+					a.refresh()
+				}
 			}
 		})
 	}()
@@ -585,10 +588,6 @@ func (a *App) closeTermPane(t *termPane) {
 	if t.native != nil {
 		t.native.Close()
 		t.native = nil
-	}
-	if t.phone != nil {
-		t.phone.Close()
-		t.phone = nil
 	}
 	if t.term != nil {
 		t.term.Close()
@@ -707,12 +706,7 @@ func (a *App) originalTerminalView() {
 		// pane paints: what the screen shows follows there, without the
 		// pane being made again.
 		sheet.Draw(func(_ *ui.Painter, _ ui.Rect) {
-			if !a.termLive(t) {
-				return
-			}
-			if t.phone != nil {
-				t.phone.noteSize(t)
-			} else if t.native != nil {
+			if a.termLive(t) && t.native != nil {
 				t.native.noteSize(t)
 			}
 		})
@@ -951,51 +945,20 @@ func (a *App) terminalInputView(t *termPane) {
 		if a.phone() {
 			a.terminalQuickKeys(t)
 		}
-		ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space8, Space4, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			ui.Row().Key("terminal-input-bar").Style(style.Grow(1), style.MinWidth(0), style.Height(a.actionSize()), style.Padding(0, Space4, 0, Space12), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
-				in := a.textInput(draft.text)
-				t.inputEl = in
-				in.Placeholder(S("terminal.input"))
-				in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.Height(a.actionSize()), style.Padding(0, Space4, 0, Space4), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent), style.FontSize(FontInput), style.Radius(RadiusPill))
-				in.Label(S("terminal.input")).Disabled(func() bool { a.rev.Get(); return draft.sending })
-				if a.phone() {
-					in.OnSubmit(func() {
-						a.submitTerminalInput(t)
-					})
-				}
-			})
-			hovered, pressed := ui.NewSignal(false), ui.NewSignal(false)
-			b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Disabled(blocked).FocusRing(true)
-			b.OnHover(hovered.Set)
-			b.OnPointer(func(ev ui.PointerEvent) {
-				switch ev.Kind {
-				case ui.PointerPress:
-					pressed.Set(true)
-				case ui.PointerRelease, ui.PointerCancel:
-					pressed.Set(false)
-				}
-			})
-			b.MaterialFunc(func() ui.Material {
-				if blocked() {
-					return chromeGlass{tint: a.pal.Text.Alpha(.07), rim: a.pal.Text.Alpha(.10)}
-				}
-				if pressed.Get() {
-					return a.pal.primaryGlassPressed()
-				}
-				if hovered.Get() {
-					return a.pal.primaryGlassHover()
-				}
-				return a.pal.primaryGlass()
-			})
-			b = glassSheen(b, a.pal, nil)
-			b.Children(func() {
-				ui.DynamicOn(blocked, func(disabled bool) {
-					ink := a.pal.OnAccent
-					if disabled {
-						ink = a.pal.Text3
-					}
-					ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(ink))
+		ui.Row().Style(style.Padding(0, Space8, Space4, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			in := a.textInput(draft.text)
+			in.Placeholder(S("terminal.input"))
+			in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.MinHeight(a.actionSize()))
+			in.Label(S("terminal.input")).Disabled(func() bool { a.rev.Get(); return draft.sending })
+			if a.phone() {
+				in.OnSubmit(func() {
+					a.submitTerminalInput(t)
 				})
+			}
+			b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(blocked)
+			b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
+			b.Children(func() {
+				ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.OnAccent))
 			})
 			b.OnClick(func() {
 				a.submitTerminalInput(t)

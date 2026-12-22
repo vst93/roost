@@ -412,7 +412,6 @@ func (a *App) sidebarPhoneOverflow(kind inventoryKind) {
 			t := a.term
 			hasSnapshot, ready, keyboard := a.terminalActionState(t)
 			a.terminalMoreMenu(m, t, keyboard, ready, hasSnapshot)
-			a.phoneTerminalMenu(m)
 			added = true
 		} else if a.hasSel.Peek() {
 			if session, ok := a.session(); ok {
