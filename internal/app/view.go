@@ -3439,7 +3439,7 @@ func (a *App) thinkingGroupRow(it transcriptItem, prev core.Event, w float32) {
 			})
 		})
 		if open {
-			ui.Row().Style(style.Width(w), style.Align(style.Stretch), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8))).PassThrough(true).Children(func() {
+			ui.Row().Style(style.Width(w), style.Align(style.Stretch), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0), style.Y(8))).PassThrough(true).Children(func() {
 				ui.Box().Style(style.Width(1), style.Background(a.pal.Hairline), style.Margin(0, Space4, 0, Space12), style.NoShrink(true))
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
 					ui.Column().Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Background(a.pal.foldedSurface()), style.BorderWidth(1), style.BorderColor(a.pal.Stroke), style.Gap(Space8)).Children(func() {
@@ -3497,7 +3497,7 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 		if open {
 			// The group is one layer above its calls: a hairline down the left
 			// marks the nesting, and the calls sit indented under the header.
-			ui.Row().Style(style.Width(w), style.Align(style.Stretch), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8))).PassThrough(true).Children(func() {
+			ui.Row().Style(style.Width(w), style.Align(style.Stretch), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0), style.Y(8))).PassThrough(true).Children(func() {
 				ui.Box().Style(style.Width(1), style.Background(a.pal.Hairline), style.Margin(0, Space4, 0, Space12), style.NoShrink(true))
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
 					for _, e := range it.group {
@@ -3565,7 +3565,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 		})
 	})
 	if open {
-		ui.Column().Style(style.Padding(0, Space12), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8))).Children(func() {
+		ui.Column().Style(style.Padding(0, Space12), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0), style.Y(8))).Children(func() {
 			for _, q := range e.Questions {
 				ui.Text(q.Question).Style(style.FontSize(13), style.TextColor(a.pal.Text))
 				if len(q.Options) > 0 {
@@ -3815,7 +3815,7 @@ func (a *App) screenView(e core.Event) {
 	if collapsible && !open {
 		return
 	}
-	ui.Column().Style(style.Radius(RadiusCard), style.Background(a.pal.foldedSurface()), style.BorderWidth(1), style.BorderColor(a.pal.Stroke), style.Overflow(style.Clip)).Children(func() {
+	ui.Column().Style(style.Radius(RadiusCard), style.Background(a.pal.foldedSurface()), style.BorderWidth(1), style.BorderColor(a.pal.Stroke), style.Overflow(style.Clip), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0), style.Y(8))).Children(func() {
 		ui.Row().Style(style.Padding(Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			ui.Text(S("event.screenSource")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			ui.Spacer()

@@ -302,7 +302,7 @@ func (a *App) settingsPaneHeader() {
 }
 func (a *App) compactSettingsNavigation() {
 	ui.Row().Key("settings-navigation").Style(style.Padding(Space8, Space12), style.Gap(Space4), style.Align(style.Center)).Children(func() {
-		a.settingsNavButton(S("settings.sources"), "", a.settingsPage == settingsSourcePage).Style(style.Grow(1), style.Basis(0)).OnClick(func() {
+		a.settingsNavButton(S("settings.sources"), "", func() bool { return a.settingsPage == settingsSourcePage }).Style(style.Grow(1), style.Basis(0)).OnClick(func() {
 			if a.settingsPage == settingsSourcePage {
 				a.settingsSources = true
 			}
@@ -346,33 +346,55 @@ func (a *App) compactSettingsNavigation() {
 			if page == settingsRelayPage {
 				label = "Relay"
 			}
-			a.settingsNavButton(label, "", a.settingsPage == page).Style(style.Grow(1), style.Basis(0)).OnClick(func() {
+			a.settingsNavButton(label, "", func() bool { return a.settingsPage == page }).Style(style.Grow(1), style.Basis(0)).OnClick(func() {
 				a.showPreferences(page)
 			})
 		}
 	})
 }
-func (a *App) settingsNavButton(label, glyph string, selected bool) ui.Element {
-	st := []style.Attr{style.MinWidth(0), style.Radius(RadiusControl), style.MinHeight(max(a.actionSize(), settingsControlHeight())), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.985)), ui.Animate(colourTransition())}
-	if selected {
-		st = append(st, style.Background(a.pal.Selected))
+func (a *App) settingsNavButton(label, glyph string, selected func() bool) ui.Element {
+	// Read the revision so the bound selected state follows every page,
+	// section and compact-layout change without remaking the button.
+	isSelected := func() bool {
+		a.rev.Get()
+		return selected()
+	}
+	weight := func() style.Weight {
+		if isSelected() {
+			return style.Bold
+		}
+		return style.Regular
+	}
+	ink := func() style.Color {
+		if isSelected() {
+			return a.pal.AccentText
+		}
+		return a.pal.Text2
+	}
+	bg := func() style.Color {
+		if isSelected() {
+			return a.pal.Selected
+		}
+		return style.Transparent
+	}
+	st := []style.Attr{
+		style.MinWidth(0), style.Radius(RadiusControl), style.MinHeight(max(a.actionSize(), settingsControlHeight())),
+		style.Background(bg),
+		style.Hover(style.Background(a.pal.hoverWash())),
+		style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.985)),
+	}
+	if !reduceMotionNow() {
+		st = append(st, ui.Animate(colourTransition()))
 	}
 	if glyph != "" {
 		st = append(st, style.Justify(style.Start), style.Padding(0, Space12), style.Gap(Space8))
 	}
-	b := ui.ButtonBase().Label(label).AccessSelected(selected).Style(st...)
-	ink := a.pal.Text2
-	if selected {
-		ink = a.pal.AccentText
-	}
+	b := ui.ButtonBase().Label(label).AccessSelected(isSelected).Style(st...)
 	return b.Children(func() {
 		if glyph != "" {
 			ui.Icon(icon(glyph)).Style(style.Width(15), style.Height(15), style.TextColor(ink))
 		}
-		lst := []style.Attr{style.FontSize(13), style.TextColor(ink), style.MaxLines(1)}
-		if selected {
-			lst = append(lst, style.FontWeight(style.Bold))
-		}
+		lst := []style.Attr{style.FontSize(13), style.TextColor(ink), style.FontWeight(weight), style.MaxLines(1)}
 		ui.Text(label).Style(lst...)
 	})
 }

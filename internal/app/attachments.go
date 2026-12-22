@@ -523,6 +523,7 @@ func (a *App) composerAttachmentStrip(k core.SessionKey) {
 		strip = strip.Style(
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
 			style.Enter(style.Opacity(0), style.Y(6)),
+			style.Exit(style.Opacity(0), style.Y(6)),
 		)
 	}
 	strip.Children(func() {
@@ -547,7 +548,14 @@ func (a *App) attachmentChip(k core.SessionKey, att core.Attachment, index int) 
 		chipW = 320
 		chipH = thumbSize + 2*Space4
 	}
-	chip := ui.Row().Style(style.MaxWidth(chipW), style.Height(chipH), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl)).Material(a.pal.controlGlass()).Role(ui.RoleGroup).Label(label)
+	chip := ui.Row().Style(style.MaxWidth(chipW), style.Height(chipH), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl))
+	if !reduceMotionNow() {
+		chip = chip.Style(
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
+			style.Exit(style.Opacity(0), style.Y(4)),
+		)
+	}
+	chip = chip.Material(a.pal.controlGlass()).Role(ui.RoleGroup).Label(label)
 	chip.Children(func() {
 		thumb := ui.Box().Style(style.Width(thumbSize), style.Height(thumbSize), style.NoShrink(true), style.Radius(RadiusControl), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(label)
 		if entry, ok := a.attachmentImage(att, 256); ok {

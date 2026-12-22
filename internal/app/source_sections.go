@@ -102,11 +102,17 @@ func (a *App) sourcesColumn() {
 			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(Space16, Space12, Space24, Space12), style.Gap(Space8)).Children(func() {
 				ui.DynamicOn(func() string {
 					a.rev.Get()
-					return fmt.Sprintf("%d/%d/%v", a.settingsPage, a.settingsSection, compact)
+					// The selected destination is bound inside each button: the
+					// nav stays mounted while the page changes so its highlight
+					// cross-fades instead of rebuilding under the pointer. Motion
+					// preference is part of the key because a button built with a
+					// transition keeps animating colours under Reduce Motion until
+					// it is made without one.
+					return fmt.Sprintf("%v/%v/%v", compact, a.phone(), ui.Current().Preferences().ReduceMotion)
 				}, func(_ string) {
 					if !compact {
 						for _, page := range settingsPreferencePages {
-							a.settingsNavButton(page.title(), page.icon(), a.settingsPage == page).Style(style.Width(style.Fill)).OnClick(func() {
+							a.settingsNavButton(page.title(), page.icon(), func() bool { return a.settingsPage == page }).Style(style.Width(style.Fill)).OnClick(func() {
 								a.showPreferences(page)
 							})
 						}
@@ -117,7 +123,7 @@ func (a *App) sourcesColumn() {
 						sections = []settingsSection{settingsRemote}
 					}
 					for _, section := range sections {
-						selected := a.settingsPage == settingsSourcePage && a.settingsSection == section
+						selected := func() bool { return a.settingsPage == settingsSourcePage && a.settingsSection == section }
 						a.settingsNavButton(section.title(), "sessions", selected).Style(style.Width(style.Fill)).OnClick(func() {
 							if a.settingsSection == section {
 								a.settingsSources = false

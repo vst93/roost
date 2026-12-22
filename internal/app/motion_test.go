@@ -317,11 +317,10 @@ func TestSettingsPageSwitchCrossFades(t *testing.T) {
 				}
 				tt := ui.NewTester(a.View, w, h)
 				a.openSettings()
-				tt.Frame()
 				if reduce {
 					tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-					tt.Frame()
 				}
+				tt.Frame()
 				for i := 0; i < 20 && tt.Animating(); i++ {
 					tt.Advance(MotionOverlay)
 					tt.Frame()
@@ -382,5 +381,104 @@ func TestAnchorPanelsEnterAndRespectReduceMotion(t *testing.T) {
 	}
 	if tt.Animating() {
 		t.Fatal("the filter panel animated under Reduce Motion")
+	}
+}
+
+// Expanding a tool or thinking row fades its body in; folding it again lets
+// the body fade out instead of vanishing between frames.
+func TestDisclosureBodiesFadeInAndOut(t *testing.T) {
+	for _, reduce := range []bool{false, true} {
+		name := "motion"
+		if reduce {
+			name = "reduce"
+		}
+		t.Run(name, func(t *testing.T) {
+			a := newTest(t)
+			waitSessions(t, a)
+			a.hasSel.Set(true)
+			a.selected.Set(core.SessionKey{Source: "demo", ID: "s1"})
+			a.folded = map[string]bool{}
+			ev := core.Event{ID: "e1", Kind: core.EventThinking, Text: "unique body line"}
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				c.SetTheme(a.theme)
+				ui.Dynamic(func() {
+					a.rev.Get()
+					a.foldedRow(ev, 600)
+				})
+			}, 720, 800)
+			if reduce {
+				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			}
+			tt.Frame()
+			if tt.HasText("unique body line") {
+				t.Fatal("a closed disclosure drew its body")
+			}
+			a.folded["e1"] = true
+			a.rev.Set(a.rev.Peek() + 1)
+			tt.Frame()
+			if !tt.HasText("unique body line") {
+				t.Fatal("opening the disclosure drew no body")
+			}
+			if reduce && tt.Animating() {
+				t.Fatal("opening the disclosure animated under Reduce Motion")
+			}
+			if !reduce && !tt.Animating() {
+				t.Fatal("opening the disclosure skipped its entry")
+			}
+			tt.Advance(MotionQuick * 2)
+			tt.Frame()
+			a.folded["e1"] = false
+			a.rev.Set(a.rev.Peek() + 1)
+			tt.Frame()
+			if reduce && tt.Animating() {
+				t.Fatal("folding the disclosure animated under Reduce Motion")
+			}
+			if !reduce && !tt.Animating() {
+				t.Fatal("folding the disclosure skipped its exit")
+			}
+			tt.Advance(MotionQuick * 2)
+			tt.Frame()
+			if tt.Animating() {
+				t.Fatal("the disclosure exit never settled")
+			}
+			if tt.HasText("unique body line") {
+				t.Fatal("the folded body stayed in the tree")
+			}
+		})
+	}
+}
+
+// The settings navigation stays mounted while pages change, so its selected
+// background and ink cross-fade to the new destination instead of snapping.
+func TestSettingsNavigationSelectionCrossFades(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.settingsPage = settingsAppearancePage
+	tt := ui.NewTester(func() {
+		ui.DynamicOn(func() string { return "settings-nav" }, func(_ string) {
+			ui.Column().Children(func() {
+				a.settingsNavButton("Terminal", "terminal", func() bool { return a.settingsPage == settingsTerminalPage })
+			})
+		})
+	}, 300, 120)
+	tt.Frame()
+	a.settingsPage = settingsTerminalPage
+	a.rev.Set(a.rev.Peek() + 1)
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("the selected settings destination changed without a transition")
+	}
+	tt.Advance(MotionDuration * 2)
+	tt.Frame()
+	if tt.Animating() {
+		t.Fatal("the settings selection transition never settled")
+	}
+	btn, ok := tt.AccessByRole(ui.RoleButton, "Terminal")
+	if !ok {
+		t.Fatal("the settings navigation button disappeared")
+	}
+	if !btn.Selected {
+		t.Error("the new settings destination is not marked selected")
 	}
 }

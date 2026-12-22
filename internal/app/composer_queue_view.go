@@ -23,6 +23,7 @@ func (a *App) composerQueue(k core.SessionKey) {
 		box = box.Style(
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
 			s.Enter(s.Opacity(0), s.Y(6)),
+			s.Exit(s.Opacity(0), s.Y(6)),
 		)
 	}
 	box.Children(func() {
@@ -105,7 +106,14 @@ func (a *App) composerQueueBar(k core.SessionKey, msg queuedMessage, index, tota
 	if msg.state == queueFailed && msg.err != "" {
 		tip += "\n" + msg.err
 	}
-	bar := ui.Row().Key(fmt.Sprintf("queue-%d", msg.id)).Style(s.Width(s.Fill), s.Height(a.tapSize(26)), s.Padding(0, Space8), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl)).Material(a.pal.queueGlass()).Role(ui.RoleGroup).Label(label).Tooltip(tip)
+	bar := ui.Row().Key(fmt.Sprintf("queue-%d", msg.id)).Style(s.Width(s.Fill), s.Height(a.tapSize(26)), s.Padding(0, Space8), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl))
+	if !reduceMotionNow() {
+		bar = bar.Style(
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
+			s.Exit(s.Opacity(0), s.Y(4)),
+		)
+	}
+	bar = bar.Material(a.pal.queueGlass()).Role(ui.RoleGroup).Label(label).Tooltip(tip)
 	hovered := ui.NewSignal(false)
 	bar.OnHover(hovered.Set)
 	bar.MaterialFunc(func() ui.Material {
