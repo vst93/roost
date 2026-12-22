@@ -47,6 +47,11 @@ type SSHConfig struct {
 	// own storage (phones have no durable path outside the app sandbox). It
 	// takes precedence over KeyPath when non-empty.
 	KeyData []byte
+	// Prewarm keeps one idle channel open to the remote target so the next
+	// one-shot JSON-RPC request does not spend a round trip on channel setup.
+	// Only request/response callers should set it; long-lived terminal streams
+	// would just leave an unused channel waiting.
+	Prewarm bool
 }
 
 // Errors a person can act on: they say what part of the SSH handshake failed
@@ -74,19 +79,43 @@ var (
 // opened for successive requests travel over one connection until it dies or
 // sits idle, instead of paying a handshake per channel.
 func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
+	if err := checkSSHTarget(cfg); err != nil {
+		return nil, err
+	}
+	if spare := takeSSHSpare(cfg); spare != nil {
+		if cfg.Prewarm {
+			go prewarmSSH(cfg)
+		}
+		return spare, nil
+	}
+	conn, err := dialSSHStdioOnce(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Prewarm {
+		go prewarmSSH(cfg)
+	}
+	return conn, nil
+}
+
+func checkSSHTarget(cfg SSHConfig) error {
 	remote := strings.TrimSpace(cfg.RemoteAddr)
 	host := strings.TrimSpace(cfg.Host)
 	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
 		host = host[1 : len(host)-1]
 	}
 	if host == "" || (remote == "" && strings.TrimSpace(cfg.RemoteKind) == "") {
-		return nil, fmt.Errorf("%w: host and remote target are required", ErrSSHHandshake)
+		return fmt.Errorf("%w: host and remote target are required", ErrSSHHandshake)
 	}
 	if remote == "" {
 		if _, ok := sshRemoteScript(strings.TrimSpace(cfg.RemoteKind)); !ok {
-			return nil, fmt.Errorf("%w: unknown remote target %q", ErrSSHRemote, strings.TrimSpace(cfg.RemoteKind))
+			return fmt.Errorf("%w: unknown remote target %q", ErrSSHRemote, strings.TrimSpace(cfg.RemoteKind))
 		}
 	}
+	return nil
+}
+
+func dialSSHStdioOnce(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		lease, reused, err := sshPool.acquire(ctx, cfg)
 		if err != nil {
@@ -105,6 +134,113 @@ func DialSSHStdio(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 		return nil, err
 	}
 	return nil, fmt.Errorf("%w: the SSH connection closed during the request", ErrSSHRemote)
+}
+
+// A Herdr JSON-RPC request opens its own channel because the API socket closes
+// after one answer. Opening that channel costs a round trip before the request
+// bytes can leave; keeping one already-open channel per target hides that round
+// trip when the person moves between agents or panes. Herdr closes a socket
+// that sends no initial request within 5 seconds, so the spare lives a little
+// less than that and is released unused rather than lingering as a dead
+// channel.
+const sshSpareTTL = 4 * time.Second
+
+type sshSpareEntry struct {
+	conn net.Conn
+	at   time.Time
+}
+
+var sshSpares = struct {
+	mu      sync.Mutex
+	gen     uint64
+	m       map[string]sshSpareEntry
+	opening map[string]bool
+}{m: map[string]sshSpareEntry{}, opening: map[string]bool{}}
+
+func sshSpareKey(cfg SSHConfig) string {
+	return sshConnKey(cfg) + "\x00" + strings.TrimSpace(cfg.RemoteKind) + "\x00" + strings.TrimSpace(cfg.RemoteAddr)
+}
+
+func takeSSHSpare(cfg SSHConfig) net.Conn {
+	key := sshSpareKey(cfg)
+	sshSpares.mu.Lock()
+	entry, ok := sshSpares.m[key]
+	if ok {
+		delete(sshSpares.m, key)
+	}
+	sshSpares.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	if time.Since(entry.at) > sshSpareTTL {
+		_ = entry.conn.Close()
+		return nil
+	}
+	return entry.conn
+}
+
+func prewarmSSH(cfg SSHConfig) {
+	key := sshSpareKey(cfg)
+	sshSpares.mu.Lock()
+	if entry, ok := sshSpares.m[key]; ok && time.Since(entry.at) <= sshSpareTTL {
+		sshSpares.mu.Unlock()
+		return
+	}
+	if sshSpares.opening[key] {
+		sshSpares.mu.Unlock()
+		return
+	}
+	sshSpares.opening[key] = true
+	gen := sshSpares.gen
+	sshSpares.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	conn, err := dialSSHStdioOnce(ctx, cfg)
+	cancel()
+
+	sshSpares.mu.Lock()
+	delete(sshSpares.opening, key)
+	if err != nil || sshSpares.gen != gen {
+		sshSpares.mu.Unlock()
+		if conn != nil {
+			_ = conn.Close()
+		}
+		return
+	}
+	if entry, ok := sshSpares.m[key]; ok && time.Since(entry.at) <= sshSpareTTL {
+		sshSpares.mu.Unlock()
+		_ = conn.Close()
+		return
+	}
+	if old, ok := sshSpares.m[key]; ok {
+		_ = old.conn.Close()
+	}
+	sshSpares.m[key] = sshSpareEntry{conn: conn, at: time.Now()}
+	sshSpares.mu.Unlock()
+	time.AfterFunc(sshSpareTTL, func() {
+		sshSpares.mu.Lock()
+		entry, ok := sshSpares.m[key]
+		if ok && entry.conn == conn {
+			delete(sshSpares.m, key)
+			sshSpares.mu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		sshSpares.mu.Unlock()
+	})
+}
+
+// clearSSHSpares is used by tests to close any idle prewarmed channels.
+func clearSSHSpares() {
+	sshSpares.mu.Lock()
+	sshSpares.gen++
+	entries := sshSpares.m
+	sshSpares.m = map[string]sshSpareEntry{}
+	sshSpares.opening = map[string]bool{}
+	sshSpares.mu.Unlock()
+	for _, entry := range entries {
+		_ = entry.conn.Close()
+	}
 }
 
 // attachSSHLease hands channel ownership to the returned net.Conn, so closing

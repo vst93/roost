@@ -53,6 +53,9 @@ type sshFixture struct {
 	// runShell executes an accepted exec request with the local sh, so a test
 	// can exercise a real remote shell script rather than a canned answer.
 	runShell bool
+	// openDelay slows direct-streamlocal channel acceptance so a test can tell
+	// a pre-opened channel from one that still has to pay channel setup.
+	openDelay atomic.Int64
 }
 
 func newSSHFixture(t *testing.T, user, password string, pub ssh.PublicKey) *sshFixture {
@@ -217,6 +220,9 @@ func (f *sshFixture) handle(nc net.Conn) {
 		if ch.ChannelType() != "direct-streamlocal@openssh.com" {
 			_ = ch.Reject(ssh.UnknownChannelType, "unsupported")
 			continue
+		}
+		if d := time.Duration(f.openDelay.Load()); d > 0 {
+			time.Sleep(d)
 		}
 		var req struct {
 			SocketPath string
@@ -721,6 +727,45 @@ func TestSSHAutoDiscoveryProbesOnceAndReusesTheResult(t *testing.T) {
 	}
 	if got := f.accepts.Load(); got != 1 {
 		t.Fatalf("accepted %d SSH connection(s), want 1", got)
+	}
+}
+
+// Herdr opens one channel per JSON-RPC request because its API socket closes
+// after each answer. With Prewarm, the next channel is already open, so a
+// switch pays only the request round trip rather than channel setup plus the
+// request.
+func TestSSHPrewarmsTheNextRPCChannel(t *testing.T) {
+	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
+	f.withHome(t)
+	defer clearSSHSpares()
+	const openDelay = 250 * time.Millisecond
+	f.openDelay.Store(int64(openDelay))
+	cfg := f.config("password")
+	cfg.Password = "s3cret"
+	cfg.Prewarm = true
+	if err := f.roundTrip(t, cfg); err != nil {
+		t.Fatalf("first dial: %v", err)
+	}
+	key := sshSpareKey(cfg)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		sshSpares.mu.Lock()
+		_, ready := sshSpares.m[key]
+		sshSpares.mu.Unlock()
+		if ready {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("prewarmed channel never became ready")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	start := time.Now()
+	if err := f.roundTrip(t, cfg); err != nil {
+		t.Fatalf("second dial: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed >= openDelay/2 {
+		t.Fatalf("second dial took %v; it waited for channel setup instead of using the prewarmed channel", elapsed)
 	}
 }
 

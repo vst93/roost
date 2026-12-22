@@ -440,10 +440,15 @@ func (p *pool) call(ctx context.Context, method string, params any, out any) err
 		return err
 	}
 	err = p.callOn(ctx, c, method, params, out)
-	if err != nil && reused && isTransportBreak(err) {
-		p.mu.Lock()
-		p.closesAfterAnswer = true
-		p.mu.Unlock()
+	if err != nil && isTransportBreak(err) && ctx.Err() == nil {
+		if reused {
+			p.mu.Lock()
+			p.closesAfterAnswer = true
+			p.mu.Unlock()
+		}
+		// A fresh dial can also be dead: an SSH prewarmed channel or a relay
+		// stream may have been closed by the far side while it waited. The
+		// method is read-only, so retrying once on a fresh connection is safe.
 		c2, err2 := p.dial(ctx)
 		if err2 != nil {
 			return err2
@@ -967,7 +972,13 @@ func (a *Adapter) TranscriptPage(ctx context.Context, paneID, before string, lim
 }
 
 func (a *Adapter) readPane(ctx context.Context, paneID string) (string, bool, error) {
+	if screen, ok := a.cachedScreenFor(paneID, false); ok {
+		return screen.Text, screen.Truncated, nil
+	}
 	screen, err := a.readSnapshot(ctx, paneID, false)
+	if err == nil {
+		a.rememberScreen(paneID, false, screen)
+	}
 	return screen.Text, screen.Truncated, err
 }
 

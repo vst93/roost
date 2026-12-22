@@ -54,5 +54,8 @@ func dialStream(ctx context.Context, rawURL string, _ *http.Transport, _ http.He
 		rawURL = u.String()
 	}
 	ws, _, err := websocket.Dial(ctx, rawURL, nil)
-	return ws, err
+	if err != nil {
+		return nil, &relayDialStatusError{err: err}
+	}
+	return ws, nil
 }

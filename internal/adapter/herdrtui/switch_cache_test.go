@@ -184,3 +184,44 @@ func TestRemoteMirrorCoalescesRapidRevisitsAndPassesKnownMtime(t *testing.T) {
 		t.Fatalf("fetch metadata = %v (fetches=%d), want first -1 then known mtime 100", knownMods, fetches)
 	}
 }
+
+// A screen-backed transcript read (used over a relay, or when no session file
+// is available) is cached like the styled terminal screen, so flipping back to
+// an agent does not re-fetch the same pane text. A status or topology change
+// drops the pane's entry.
+func TestPlainScreenSnapshotIsCachedBriefly(t *testing.T) {
+	prev := screenCacheTTL
+	t.Cleanup(func() { screenCacheTTL = prev })
+	var reads atomic.Int32
+	sock := fakeHerdrSocket(t, func(method string, _ json.RawMessage) any {
+		if method == "pane.read" {
+			reads.Add(1)
+			return map[string]any{"read": map[string]any{
+				"pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "w1:t1",
+				"format": "text", "text": "prompt " + string(rune('0'+reads.Load())),
+			}}
+		}
+		return nil
+	})
+	a := New(Config{Socket: sock, SourceID: "src"})
+	defer a.Close()
+	first, _, err := a.readPane(context.Background(), "w1:p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := a.readPane(context.Background(), "w1:p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads.Load() != 1 || first != second {
+		t.Fatalf("plain reads = %d, want one cached read; %q vs %q", reads.Load(), first, second)
+	}
+	a.forgetScreen("w1:p1")
+	third, _, err := a.readPane(context.Background(), "w1:p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads.Load() != 2 || third == second {
+		t.Fatalf("forgotten screen stayed cached: %q (reads=%d)", third, reads.Load())
+	}
+}

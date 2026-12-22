@@ -234,6 +234,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/ticket", s.withAuth(s.handleTicket))
 	mux.HandleFunc("/v1/targets", s.withAuth(s.handleTargets))
 	mux.HandleFunc("/v1/rpc", s.withAuth(s.handleRPC))
+	mux.HandleFunc("/v1/rpc-stream", s.withStreamAuth(s.handleRPCStream))
 	mux.HandleFunc("/v1/stream", s.withStreamAuth(s.handleBinaryStream))
 	mux.HandleFunc("/v1/hermes/", s.withProxyAuth(s.handleHermesProxy))
 	mux.HandleFunc("/v1/hermes-target/", s.withProxyAuth(s.handleHermesTargetProxy))
@@ -610,6 +611,216 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(resp)
 }
 
+// forwardRPCOnce sends one JSON-RPC line to a Herdr point-to-point socket and
+// returns its single answer line. Herdr closes the connection after answering,
+// so each request gets its own backend connection while the client-side stream
+// stays shared.
+func forwardRPCOnce(ctx context.Context, addr string, payload []byte) ([]byte, error) {
+	nc, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "unix", addr)
+	if err != nil {
+		return nil, err
+	}
+	defer nc.Close()
+	stop := context.AfterFunc(ctx, func() { _ = nc.Close() })
+	defer stop()
+	deadline := time.Now().Add(25 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	_ = nc.SetDeadline(deadline)
+	if _, err := nc.Write(append(payload, '\n')); err != nil {
+		return nil, err
+	}
+	const maxResponse = 16 << 20
+	resp, readErr := bufio.NewReader(io.LimitReader(nc, maxResponse)).ReadBytes('\n')
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		return nil, readErr
+	}
+	if len(resp) == maxResponse && resp[len(resp)-1] != '\n' {
+		return nil, errors.New("backend response too large")
+	}
+	resp = bytes.TrimSpace(resp)
+	if len(resp) == 0 {
+		return nil, errors.New("empty backend response")
+	}
+	return resp, nil
+}
+
+func readRelayStreamLine(rd *bufio.Reader, max int) ([]byte, error) {
+	var buf []byte
+	for {
+		chunk, err := rd.ReadSlice('\n')
+		buf = append(buf, chunk...)
+		if len(buf) > max {
+			return nil, fmt.Errorf("line longer than %d bytes", max)
+		}
+		if err == nil {
+			return buf, nil
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if errors.Is(err, io.EOF) && len(buf) > 0 {
+			return buf, nil
+		}
+		return nil, err
+	}
+}
+
+func rpcStreamErrorLine(id json.RawMessage, code, message string) []byte {
+	if len(id) == 0 {
+		id = json.RawMessage("null")
+	}
+	line, _ := json.Marshal(struct {
+		ID    json.RawMessage `json:"id"`
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}{ID: id, Error: struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}{Code: code, Message: message}})
+	return line
+}
+
+// handleRPCStream carries many JSON-RPC requests over one authenticated
+// WebSocket. Requests are still one-shot to Herdr (its API accepts one request
+// per connection), but the client keeps a single link to the relay instead of
+// opening a new HTTP request for every read or switch. Streaming methods such
+// as events.subscribe ask for mode=raw, which tunnels the API socket directly so
+// their unsolicited event lines are never mixed into the multiplexed answers.
+func (s *Server) handleRPCStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	q := r.URL.Query()
+	if q.Get("socket") != "" {
+		http.Error(w, "socket override is not allowed; use target_id", http.StatusBadRequest)
+		return
+	}
+	targetID := q.Get("target_id")
+	if targetID == "" {
+		http.Error(w, "missing target_id", http.StatusBadRequest)
+		return
+	}
+	s.mu.RLock()
+	target, ok := s.targets[targetID]
+	s.mu.RUnlock()
+	if !ok {
+		http.Error(w, "unknown target", http.StatusNotFound)
+		return
+	}
+	if target.Kind != "herdr-tui" && target.Kind != "herdr-core" {
+		http.Error(w, "target does not expose JSON-RPC", http.StatusBadRequest)
+		return
+	}
+	if q.Get("mode") == "raw" {
+		backend, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(r.Context(), "unix", target.Addr)
+		if err != nil {
+			http.Error(w, "backend unavailable", http.StatusBadGateway)
+			return
+		}
+		s.proxyWebSocket(w, r, backend)
+		return
+	}
+	ws, err := s.acceptWebSocket(w, r)
+	if err != nil {
+		return
+	}
+	defer ws.Close(websocket.StatusNormalClosure, "")
+	stream := websocket.NetConn(r.Context(), ws, websocket.MessageBinary)
+	pingStream(r.Context(), ws, streamPingInterval, streamPingTimeout, func() { _ = stream.Close() })
+
+	rd := bufio.NewReaderSize(stream, 64<<10)
+	var writeMu sync.Mutex
+	// Bound concurrent backend connections per stream so one client cannot
+	// turn a multiplexed link into an unbounded fan-out.
+	inflight := make(chan struct{}, 32)
+	for {
+		line, err := readRelayStreamLine(rd, 4<<20)
+		if err != nil {
+			return
+		}
+		payload := bytes.TrimSpace(line)
+		if len(payload) == 0 {
+			continue
+		}
+		var id json.RawMessage
+		if json.Valid(payload) {
+			var head struct {
+				ID json.RawMessage `json:"id"`
+			}
+			_ = json.Unmarshal(payload, &head)
+			id = head.ID
+		}
+		select {
+		case inflight <- struct{}{}:
+		case <-r.Context().Done():
+			return
+		}
+		go func(payload []byte, id json.RawMessage) {
+			defer func() { <-inflight }()
+			var answer []byte
+			if !json.Valid(payload) {
+				answer = rpcStreamErrorLine(id, "invalid_request", "payload must be one JSON line")
+			} else if resp, err := forwardRPCOnce(r.Context(), target.Addr, payload); err != nil {
+				if r.Context().Err() != nil {
+					return
+				}
+				answer = rpcStreamErrorLine(id, "relay_unavailable", err.Error())
+			} else {
+				answer = resp
+			}
+			writeMu.Lock()
+			_, _ = stream.Write(append(answer, '\n'))
+			writeMu.Unlock()
+		}(append([]byte(nil), payload...), append(json.RawMessage(nil), id...))
+	}
+}
+
+func (s *Server) acceptWebSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {
+	acceptOpts := &websocket.AcceptOptions{
+		OriginPatterns:  append([]string(nil), s.allowedOrigins...),
+		CompressionMode: websocket.CompressionDisabled,
+	}
+	if s.allowAnyOrigin {
+		acceptOpts.InsecureSkipVerify = true
+	}
+	return websocket.Accept(w, r, acceptOpts)
+}
+
+// proxyWebSocket tunnels raw bytes between an accepted WebSocket and one
+// backend socket. The relay does not interpret the payload.
+func (s *Server) proxyWebSocket(w http.ResponseWriter, r *http.Request, backend net.Conn) {
+	defer backend.Close()
+	ws, err := s.acceptWebSocket(w, r)
+	if err != nil {
+		return
+	}
+	defer ws.Close(websocket.StatusNormalClosure, "")
+	stream := websocket.NetConn(r.Context(), ws, websocket.MessageBinary)
+	// A tunnel with no traffic must still prove it is alive. A half-open
+	// connection — the usual outcome of a suspended laptop or a dropped NAT
+	// entry — otherwise sits here forever while both ends believe it works.
+	pingStream(r.Context(), ws, streamPingInterval, streamPingTimeout, func() { _ = stream.Close() })
+	finished := make(chan error, 2)
+	go func() {
+		_, err := io.Copy(backend, stream)
+		finished <- err
+	}()
+	go func() {
+		_, err := io.Copy(stream, backend)
+		finished <- err
+	}()
+	select {
+	case <-r.Context().Done():
+	case <-finished:
+	}
+	_ = stream.Close()
+}
+
 // handleBinaryStream tunnels an authenticated Herdr terminal-control stream
 // over WebSocket. The relay carries binary payloads unchanged; it does not
 // interpret Herdr's versioned framing.
@@ -652,38 +863,7 @@ func (s *Server) handleBinaryStream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "backend unavailable", http.StatusBadGateway)
 		return
 	}
-	defer backend.Close()
-	acceptOpts := &websocket.AcceptOptions{
-		OriginPatterns:  append([]string(nil), s.allowedOrigins...),
-		CompressionMode: websocket.CompressionDisabled,
-	}
-	if s.allowAnyOrigin {
-		acceptOpts.InsecureSkipVerify = true
-	}
-	ws, err := websocket.Accept(w, r, acceptOpts)
-	if err != nil {
-		return
-	}
-	defer ws.Close(websocket.StatusNormalClosure, "")
-	stream := websocket.NetConn(r.Context(), ws, websocket.MessageBinary)
-	// A tunnel with no traffic must still prove it is alive. A half-open
-	// connection — the usual outcome of a suspended laptop or a dropped NAT
-	// entry — otherwise sits here forever while both ends believe it works.
-	pingStream(r.Context(), ws, streamPingInterval, streamPingTimeout, func() { _ = stream.Close() })
-	finished := make(chan error, 2)
-	go func() {
-		_, err := io.Copy(backend, stream)
-		finished <- err
-	}()
-	go func() {
-		_, err := io.Copy(stream, backend)
-		finished <- err
-	}()
-	select {
-	case <-r.Context().Done():
-	case <-finished:
-	}
-	_ = stream.Close()
+	s.proxyWebSocket(w, r, backend)
 }
 
 // Stream liveness. A tunnel is only useful while both ends answer, and neither
@@ -884,6 +1064,33 @@ func sharedRelayTransport(endpoint string) (*http.Transport, error) {
 	return tr, nil
 }
 
+// relayDialStatusError marks a WebSocket handshake that reached an HTTP server
+// but was not upgraded, which is how an older relay without a newer endpoint
+// answers. A transport failure has no response and must stay an error.
+type relayDialStatusError struct {
+	status int
+	err    error
+}
+
+func (e *relayDialStatusError) Error() string {
+	if e.err != nil {
+		return e.err.Error()
+	}
+	return fmt.Sprintf("relay: websocket handshake failed (status %d)", e.status)
+}
+
+func (e *relayDialStatusError) Unwrap() error { return e.err }
+
+// canFallBackToHTTPRPC reports whether a failed stream handshake means "this
+// relay does not serve the upgraded endpoint" rather than "the relay is
+// unreachable". The JS websocket API does not expose the HTTP status, so there
+// any handshake failure is treated as fallbackable and the HTTP call reports
+// the real transport error.
+func canFallBackToHTTPRPC(err error) bool {
+	var status *relayDialStatusError
+	return errors.As(err, &status)
+}
+
 var relayTransports sync.Map // endpoint key -> *http.Transport
 
 // RelayHTTPClient returns an HTTP client for the relay endpoint. The
@@ -963,9 +1170,11 @@ func DialRPCStream(ctx context.Context, endpoint, token, targetID, socket string
 	}, nil
 }
 
-// DialBinaryStream opens a persistent authenticated byte stream to a Herdr
-// client socket through the relay's WebSocket endpoint.
-func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket string) (net.Conn, error) {
+// dialRelayWebSocket opens an authenticated relay WebSocket at path with the
+// caller's extra query parameters. Both the terminal tunnel and the RPC stream
+// share the same endpoint parsing so unix sockets and Bearer/ticket auth behave
+// identically everywhere.
+func dialRelayWebSocket(ctx context.Context, endpoint, token, targetID, path string, extra url.Values) (*websocket.Conn, error) {
 	trimmed := strings.TrimSpace(endpoint)
 	u, err := url.Parse(trimmed)
 	if err != nil {
@@ -1004,20 +1213,32 @@ func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket str
 		bu.Fragment = ""
 		ticketBase = strings.TrimRight(bu.String(), "/")
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/v1/stream"
+	u.Path = strings.TrimRight(u.Path, "/") + path
 	q := u.Query()
+	for key, values := range extra {
+		for _, value := range values {
+			q.Set(key, value)
+		}
+	}
 	if targetID != "" {
 		q.Set("target_id", targetID)
-	}
-	if socket != "" {
-		q.Set("socket", socket)
 	}
 	u.RawQuery = q.Encode()
 	headers := make(http.Header)
 	if token != "" {
 		headers.Set("Authorization", "Bearer "+token)
 	}
-	ws, err := dialStream(ctx, u.String(), tr, headers, ticketBase, token)
+	return dialStream(ctx, u.String(), tr, headers, ticketBase, token)
+}
+
+// DialBinaryStream opens a persistent authenticated byte stream to a Herdr
+// client socket through the relay's WebSocket endpoint.
+func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket string) (net.Conn, error) {
+	extra := url.Values{}
+	if socket != "" {
+		extra.Set("socket", socket)
+	}
+	ws, err := dialRelayWebSocket(ctx, endpoint, token, targetID, "/v1/stream", extra)
 	if err != nil {
 		return nil, err
 	}

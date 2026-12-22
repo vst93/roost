@@ -764,8 +764,10 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			// the way herdr's own discovery does.
 			remoteAddr, remoteKind, terminalAddr, terminalKind := sshTunnelTargets(src)
 			sshCfg := a.sshConfig(src, remoteAddr, remoteKind)
+			rpcSSH := sshCfg
+			rpcSSH.Prewarm = true
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
-				return relay.DialSSHStdio(ctx, sshCfg)
+				return relay.DialSSHStdio(ctx, rpcSSH)
 			}
 			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
 				return relay.FetchSSHFile(ctx, sshCfg, path, offset, prefixHash, dst)
@@ -782,9 +784,7 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 		} else if src.Transport == "relay-http" && src.Addr != "" {
 			token := a.secret(src.ID, "token")
 			targetID := relayTargetID(src, "herdr-tui")
-			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
-				return relay.DialRPCStream(ctx, src.Addr, token, targetID, "")
-			}
+			cfg.Dial = relay.DialRPCStreamMux(src.Addr, token, targetID)
 			cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialBinaryStream(ctx, src.Addr, token, targetID, "")
 			}
@@ -795,15 +795,15 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 		if src.Transport == "ssh" && src.SSHHost != "" {
 			remoteAddr, remoteKind, _, _ := sshTunnelTargets(src)
 			sshCfg := a.sshConfig(src, remoteAddr, remoteKind)
+			rpcSSH := sshCfg
+			rpcSSH.Prewarm = true
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
-				return relay.DialSSHStdio(ctx, sshCfg)
+				return relay.DialSSHStdio(ctx, rpcSSH)
 			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
 			token := a.secret(src.ID, "token")
 			targetID := relayTargetID(src, "herdr-core")
-			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
-				return relay.DialRPCStream(ctx, src.Addr, token, targetID, "")
-			}
+			cfg.Dial = relay.DialRPCStreamMux(src.Addr, token, targetID)
 		}
 		return herdrcore.New(cfg), nil
 	case core.KindACP:

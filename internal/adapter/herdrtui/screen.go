@@ -13,32 +13,48 @@ import (
 var sgr = regexp.MustCompile(`\x1b\[[0-9:;]*m`)
 
 func (a *Adapter) ReadScreen(ctx context.Context, paneID string) (adapter.Screen, error) {
-	if screen, ok := a.cachedScreenFor(paneID); ok {
+	if screen, ok := a.cachedScreenFor(paneID, true); ok {
 		return screen, nil
 	}
 	screen, err := a.readSnapshot(ctx, paneID, true)
 	if err == nil {
-		a.rememberScreen(paneID, screen)
+		a.rememberScreen(paneID, true, screen)
 	}
 	return screen, err
 }
 
-func (a *Adapter) cachedScreenFor(paneID string) (adapter.Screen, bool) {
+// screenCacheKey keeps the ANSI screen and the plain transcript snapshot in
+// separate slots: they are different queries and one must not answer the other.
+func screenCacheKey(paneID string, styled bool) string {
+	if styled {
+		return paneID
+	}
+	return paneID + "\x00plain"
+}
+
+func (a *Adapter) cachedScreenFor(paneID string, styled bool) (adapter.Screen, bool) {
 	a.screenMu.Lock()
 	defer a.screenMu.Unlock()
-	entry, ok := a.screens[paneID]
+	entry, ok := a.screens[screenCacheKey(paneID, styled)]
 	if !ok || time.Since(entry.at) >= screenCacheTTL {
 		return adapter.Screen{}, false
 	}
 	return entry.screen, true
 }
 
-func (a *Adapter) rememberScreen(paneID string, screen adapter.Screen) {
+func (a *Adapter) rememberScreen(paneID string, styled bool, screen adapter.Screen) {
 	a.screenMu.Lock()
 	if a.screens == nil {
 		a.screens = map[string]cachedScreen{}
 	}
-	a.screens[paneID] = cachedScreen{screen: screen, at: time.Now()}
+	a.screens[screenCacheKey(paneID, styled)] = cachedScreen{screen: screen, at: time.Now()}
+	a.screenMu.Unlock()
+}
+
+func (a *Adapter) forgetScreen(paneID string) {
+	a.screenMu.Lock()
+	delete(a.screens, paneID)
+	delete(a.screens, screenCacheKey(paneID, false))
 	a.screenMu.Unlock()
 }
 
