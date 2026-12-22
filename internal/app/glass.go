@@ -279,13 +279,19 @@ func (a *App) floatingSurface(panel ui.Element, surface chromeGlass) ui.Element 
 }
 
 func (a *App) popoverSurface(panel ui.Element) ui.Element {
-	return a.floatingSurface(panel, a.pal.glassSurface(.68, .64))
+	out := a.floatingSurface(panel, a.pal.glassSurface(.68, .64))
+	if attrs := popoverEnter(); len(attrs) > 0 {
+		out.Style(attrs...)
+	}
+	return out
 }
 
 func (a *App) glassMenu() ui.PopoverMenuButtonOptions {
+	panel := []s.Attr{s.Padding(Space4), s.Radius(RadiusCard)}
+	panel = append(panel, popoverEnter()...)
 	return ui.PopoverMenuButtonOptions{
 		Placement: ui.Placement{Side: ui.SideBottom, Align: s.End},
-		Panel:     s.Of(s.Padding(Space4), s.Radius(RadiusCard)),
+		Panel:     s.Of(panel...),
 		Item:      s.Of(s.MinHeight(a.actionSize()), s.Radius(RadiusControl)),
 	}
 }

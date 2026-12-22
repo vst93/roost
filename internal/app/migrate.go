@@ -69,6 +69,36 @@ func fadePageIn(el ui.Element, a ui.Animation) ui.Element {
 	)
 }
 
+// pageSwitchFade cross-fades content swapped inside an existing panel, as
+// settings moves between preference pages. Reduce Motion skips the wrapper so
+// the new page is simply present and never starts at zero opacity.
+func pageSwitchFade(el ui.Element) ui.Element {
+	if reduceMotionNow() {
+		return el
+	}
+	return fadePageIn(el, ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut})
+}
+
+// reduceMotionNow reports the window's Reduce Motion preference at build
+// time, for the places that skip an entering pose altogether rather than
+// relying on a transition to finish it at once.
+func reduceMotionNow() bool {
+	c := ui.Current()
+	return c != nil && ui.Untrack(c.Preferences).ReduceMotion
+}
+
+// popoverEnter is the short scale-and-fade a panel beside its anchor plays
+// as it opens. It is empty under Reduce Motion.
+func popoverEnter() []style.Attr {
+	if reduceMotionNow() {
+		return nil
+	}
+	return []style.Attr{
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
+		style.Enter(style.Opacity(0), style.Scale(.98)),
+	}
+}
+
 // slideDrawerIn slides a side drawer from the leading edge in, and back out
 // when it closes. The offset is the drawer's width so it starts and ends
 // fully off screen.

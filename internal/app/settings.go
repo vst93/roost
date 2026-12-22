@@ -125,16 +125,20 @@ func (a *App) settingsView() {
 		// own names. The root list replaces the tab row, and each page is a
 		// full screen with a back arrow.
 		if a.phone() {
-			ui.Dynamic(func() {
+			ui.DynamicOn(func() bool {
 				a.rev.Get()
-				if a.settingsRoot {
-					a.phoneSettingsRoot()
+				return a.settingsRoot
+			}, func(root bool) {
+				if root {
+					pageSwitchFade(a.phoneSettingsRoot())
 					return
 				}
-				ui.Row().Key("settings-panes").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
+				row := ui.Row().Key("settings-panes").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Align(style.Stretch))
+				row.Children(func() {
 					a.sourcesColumn()
 					a.settingsForm()
 				})
+				pageSwitchFade(row)
 			})
 			a.toastLayer(func() float32 { return Space24 })
 			return
@@ -158,8 +162,9 @@ func (a *App) settingsView() {
 // phoneSettingsRoot is the phone's settings index: one glass card for the
 // connection list and one for the preference pages, with icon tiles and full
 // width thumb rows instead of the desktop's compact sheet.
-func (a *App) phoneSettingsRoot() {
-	ui.ScrollView().Key("phone-settings-root").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+func (a *App) phoneSettingsRoot() ui.Element {
+	scroll := ui.ScrollView().Key("phone-settings-root").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
+	scroll.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12), style.Gap(Space16)).Children(func() {
 			card := func(children func()) {
 				box := ui.Column().Style(style.Width(style.Fill), style.Radius(RadiusPanel), style.Overflow(style.Clip))
@@ -237,6 +242,7 @@ func (a *App) phoneSettingsRoot() {
 			})
 		})
 	})
+	return scroll
 }
 func (a *App) settingsPaneHeader() {
 	c := ui.Current()
@@ -347,7 +353,7 @@ func (a *App) compactSettingsNavigation() {
 	})
 }
 func (a *App) settingsNavButton(label, glyph string, selected bool) ui.Element {
-	st := []style.Attr{style.MinWidth(0), style.Radius(RadiusControl), style.MinHeight(max(a.actionSize(), settingsControlHeight())), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()))}
+	st := []style.Attr{style.MinWidth(0), style.Radius(RadiusControl), style.MinHeight(max(a.actionSize(), settingsControlHeight())), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.985)), ui.Animate(colourTransition())}
 	if selected {
 		st = append(st, style.Background(a.pal.Selected))
 	}
@@ -669,7 +675,8 @@ func (a *App) settingsForm() {
 				// The header already carries the page title on a phone; the
 				// page body is one glass card of preference rows instead of the
 				// desktop's large heading over a full-bleed list.
-				ui.ScrollView().Key(page).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+				scroll := ui.ScrollView().Key(page).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
+				scroll.Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12), style.Gap(Space16)).Children(func() {
 						card := ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12), style.Radius(RadiusPanel), style.Overflow(style.Clip))
 						card.Material(a.pal.glassSurface(.40, .34))
@@ -678,14 +685,17 @@ func (a *App) settingsForm() {
 						})
 					})
 				})
+				pageSwitchFade(scroll)
 				return
 			}
-			ui.ScrollView().Key(page).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			scroll := ui.ScrollView().Key(page).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
+			scroll.Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space24)).Children(func() {
 					a.settingsHeading(page.title())
 					a.preferenceFields(page)
 				})
 			})
+			pageSwitchFade(scroll)
 		})
 	})
 }

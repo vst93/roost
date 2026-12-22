@@ -291,3 +291,96 @@ func TestToastAnimatesIn(t *testing.T) {
 		t.Fatal("a toast animated under Reduce Motion")
 	}
 }
+
+// Moving between settings pages cross-fades the new page inside the same
+// workspace instead of replacing its contents between two frames. Reduce
+// Motion swaps the page at once without starting at zero opacity.
+func TestSettingsPageSwitchCrossFades(t *testing.T) {
+	for _, phone := range []bool{false, true} {
+		for _, reduce := range []bool{false, true} {
+			name := "desktop"
+			if phone {
+				name = "phone"
+			}
+			if reduce {
+				name += "-reduce"
+			}
+			t.Run(name, func(t *testing.T) {
+				var a *App
+				w, h := float32(1240), float32(820)
+				if phone {
+					a = phoneApp(t, "ios")
+					w, h = 390, 844
+				} else {
+					a = newTest(t)
+					waitSessions(t, a)
+				}
+				tt := ui.NewTester(a.View, w, h)
+				a.openSettings()
+				tt.Frame()
+				if reduce {
+					tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+					tt.Frame()
+				}
+				for i := 0; i < 20 && tt.Animating(); i++ {
+					tt.Advance(MotionOverlay)
+					tt.Frame()
+				}
+				a.showPreferences(settingsTerminalPage)
+				tt.Frame()
+				if !tt.HasText(S("settings.terminalFontSize")) {
+					t.Fatalf("terminal settings page did not appear: %v", tt.Texts())
+				}
+				if reduce && tt.Animating() {
+					t.Fatal("the page still animated under Reduce Motion")
+				}
+				if !reduce && !tt.Animating() {
+					t.Fatal("switching settings pages skipped its transition")
+				}
+				tt.Advance(MotionQuick * 2)
+				tt.Frame()
+				if tt.Animating() {
+					t.Fatal("the settings page transition never settled")
+				}
+			})
+		}
+	}
+}
+
+// A panel that opens beside its anchor scales and fades in, then settles;
+// Reduce Motion opens it in place without a moving frame.
+func TestAnchorPanelsEnterAndRespectReduceMotion(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for i := 0; i < 20 && tt.Animating(); i++ {
+		tt.Advance(MotionOverlay)
+		tt.Frame()
+	}
+	tt.Click(S("sidebar.filtersLabel"))
+	tt.Frame()
+	if !tt.HasText(S("sidebar.filtersShort")) {
+		t.Fatalf("the filter panel did not open: %v", tt.Texts())
+	}
+	if !tt.Animating() {
+		t.Fatal("the filter panel skipped its opening transition")
+	}
+	tt.Advance(MotionQuick * 2)
+	tt.Frame()
+	if tt.Animating() {
+		t.Fatal("the filter panel opening never settled")
+	}
+	tt.Click(S("sidebar.filtersLabel"))
+	tt.Frame()
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	tt.Click(S("sidebar.filtersLabel"))
+	tt.Frame()
+	if !tt.HasText(S("sidebar.filtersShort")) {
+		t.Fatal("the filter panel is missing under Reduce Motion")
+	}
+	if tt.Animating() {
+		t.Fatal("the filter panel animated under Reduce Motion")
+	}
+}
