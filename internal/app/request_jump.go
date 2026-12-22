@@ -59,7 +59,7 @@ func (a *App) requestJumpView(asks []core.Ask) {
 	blocked := a.navigationBlocked() || a.termOpen.Peek() || !a.hasSel.Peek()
 	row.Children(func() {
 		menu := ui.MenuBase(open)
-		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Style(s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.Panel)).Children(func() {
+		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Style(s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.Panel), s.Pressed(s.Scale(.94)), ui.Animate(colourTransition())).Children(func() {
 			ui.Row().Style(s.Gap(Space4), s.Align(s.Center)).Children(func() {
 				ui.Textf(S("requests.jumpCount"), len(asks)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				ui.Icon(icon("chevron-down")).Style(s.Width(10), s.Height(10), s.TextColor(a.pal.Text2))

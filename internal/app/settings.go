@@ -1121,18 +1121,31 @@ func (a *App) sourceActions(src *core.Source) {
 	ui.Dynamic(func() {
 		a.rev.Get()
 		testing := a.form.testing
-		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill)).Disabled(testing).OnClick(func() {
-				a.testSource()
+		if a.phone() {
+			// Two equal full-width keys at the bottom of a phone's source
+			// editor instead of a left test / right save row with a spacer.
+			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+				a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill), style.Grow(1), style.Basis(0), style.MinWidth(0)).Disabled(testing).OnClick(func() {
+					a.testSource()
+				})
+				a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill), style.Grow(1), style.Basis(0), style.MinWidth(0)).Disabled(func() bool {
+					return strings.TrimSpace(a.form.name.Get()) == ""
+				}).OnClick(a.saveSource)
 			})
-			if testing {
-				ui.Spinner()
-			}
-			ui.Spacer()
-			a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill)).Disabled(func() bool {
-				return strings.TrimSpace(a.form.name.Get()) == ""
-			}).OnClick(a.saveSource)
-		})
+		} else {
+			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+				a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill)).Disabled(testing).OnClick(func() {
+					a.testSource()
+				})
+				if testing {
+					ui.Spinner()
+				}
+				ui.Spacer()
+				a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill)).Disabled(func() bool {
+					return strings.TrimSpace(a.form.name.Get()) == ""
+				}).OnClick(a.saveSource)
+			})
+		}
 		if a.form.testMsg != "" {
 			col := a.pal.Done
 			if a.form.testErr {
@@ -1149,7 +1162,7 @@ func (a *App) sourceKindSelect(value *ui.Signal[string], kinds []string, onPick 
 	c := ui.Current()
 	sel := ui.SelectBase(value)
 	height := max(a.actionSize(), settingsControlHeight())
-	sel.Trigger.Label(S("settings.kind")).Style(style.MinHeight(height), style.Width(style.Fill), style.Padding(0, Space12), style.Gap(Space8), style.Radius(RadiusControl)).Material(a.pal.controlGlass()).Children(func() {
+	sel.Trigger.Label(S("settings.kind")).Style(style.MinHeight(height), style.Width(style.Fill), style.Padding(0, Space12), style.Gap(Space8), style.Radius(RadiusControl), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Material(a.pal.controlGlass()).Children(func() {
 		ui.Text(func() string { return value.Get() }).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 		ui.Icon(icon("chevron-down")).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text2))
 	})

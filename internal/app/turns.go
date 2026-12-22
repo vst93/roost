@@ -246,7 +246,7 @@ func turnPrompt(prompt string) string {
 func (a *App) turnPicker(turns []conversationTurn, current func() int, rail bool) {
 	c := ui.Current()
 	position := func() string { return fmt.Sprintf(S("turn.position"), current()+1, len(turns)) }
-	trigger := ui.ButtonBase().Key(a.selected.Peek()).Style(s.Width(a.actionSize()), s.Height(a.actionSize()), s.Padding(0, Space4), s.Radius(RadiusPill)).Label(S("turn.title")).Tooltip(position)
+	trigger := ui.ButtonBase().Key(a.selected.Peek()).Style(s.Width(a.actionSize()), s.Height(a.actionSize()), s.Padding(0, Space4), s.Radius(RadiusPill), s.Pressed(s.Scale(.94)), ui.Animate(colourTransition())).Label(S("turn.title")).Tooltip(position)
 	open := ui.NewSignal(false)
 	trigger.OnClick(func() {
 		open.Set(!open.Peek())
@@ -255,7 +255,7 @@ func (a *App) turnPicker(turns []conversationTurn, current func() int, rail bool
 	if !rail {
 		trigger = withOpenGlassMaterial(trigger, open, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
 	} else {
-		trigger.Style(s.Hover(s.Background(a.pal.Hover.Alpha(.18))), s.Pressed(s.Background(a.pal.Selected.Alpha(.28))))
+		trigger.Style(s.Hover(s.Background(a.pal.Hover.Alpha(.18))), s.Pressed(s.Background(a.pal.Selected.Alpha(.28)), s.Scale(.94)), ui.Animate(colourTransition()))
 	}
 	trigger.Children(func() {
 		ui.Text(func() string {
