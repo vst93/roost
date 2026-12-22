@@ -23,7 +23,6 @@ func (a *App) composerQueue(k core.SessionKey) {
 		box = box.Style(
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
 			s.Enter(s.Opacity(0), s.Y(6)),
-			s.Exit(s.Opacity(0), s.Y(6)),
 		)
 	}
 	box.Children(func() {
@@ -110,7 +109,7 @@ func (a *App) composerQueueBar(k core.SessionKey, msg queuedMessage, index, tota
 	if !reduceMotionNow() {
 		bar = bar.Style(
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
-			s.Exit(s.Opacity(0), s.Y(4)),
+			s.Enter(s.Opacity(0), s.Y(4)),
 		)
 	}
 	bar = bar.Material(a.pal.queueGlass()).Role(ui.RoleGroup).Label(label).Tooltip(tip)

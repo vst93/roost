@@ -153,13 +153,13 @@ type mobileTerminal struct {
 	boundsH        float32
 	grid           ui.Element
 	lastScreen     adapter.Screen
-	plain          string
 	ready, focused bool
 	preedit        string
 	caret          ui.Rect
 	cursorCol      int
 	cursorRow      int
 	glyphCache     map[mobileGlyphKey][]ui.Glyph
+	paintCells     []uv.Cell
 
 	// programCursorStyle is zero until the program sends DECSCUSR, then
 	// stores vt.CursorStyle+1 so the zero value means "use the setting".
@@ -209,7 +209,6 @@ func (a *App) newMobileTerminal(t *termPane) *mobileTerminal {
 	s.emuMu.Lock()
 	s.emu.Write(snapshotVT(s.lastScreen, t.screen, 0))
 	s.lastScreen = t.screen
-	s.plain = s.plainTextLocked()
 	s.emuMu.Unlock()
 
 	if conn, ok := a.client.Conn(t.key.Source); ok {
@@ -227,9 +226,7 @@ func (a *App) newMobileTerminal(t *termPane) *mobileTerminal {
 				s.mu.Lock()
 				s.emuMu.Lock()
 				s.emu.Write(frame)
-				plain := s.plainTextLocked()
 				s.emuMu.Unlock()
-				s.plain = plain
 				s.mu.Unlock()
 				wasLive := s.live.Swap(true)
 				if !wasLive {
@@ -578,12 +575,12 @@ func (s *mobileTerminal) plainTextLocked() string {
 }
 
 func (s *mobileTerminal) screenText() string {
-	if s == nil {
+	if s == nil || s.closed.Load() {
 		return ""
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.plain
+	s.emuMu.Lock()
+	defer s.emuMu.Unlock()
+	return s.plainTextLocked()
 }
 
 func (s *mobileTerminal) applyLook(pal Palette, cursorStyle string, fontSize float32, copyOnSelect bool) {
@@ -654,7 +651,6 @@ func (s *mobileTerminal) noteSize(t *termPane) {
 	if !s.live.Load() {
 		s.emuMu.Lock()
 		s.emu.Write(snapshotVT(prev, t.screen, s.cols))
-		s.plain = s.plainTextLocked()
 		s.emuMu.Unlock()
 		if s.grid.Valid() {
 			s.grid.Repaint()
@@ -687,7 +683,6 @@ func (s *mobileTerminal) layoutLocked(width, height float32, t *termPane) bool {
 	s.emu.Resize(cols, rows)
 	if t != nil && !s.live.Load() {
 		s.emu.Write(snapshotVT(adapter.Screen{}, t.screen, cols))
-		s.plain = s.plainTextLocked()
 	}
 	s.emuMu.Unlock()
 	s.queueResizeLocked(cols, rows)
@@ -800,7 +795,6 @@ func (s *mobileTerminal) draw(t *termPane, pal Palette, cursorStyle string, font
 	s.applyLook(pal, cursorStyle, fontSize, copyOnSelect)
 	s.mu.Lock()
 	s.ready = ready
-	plain := s.plain
 	s.mu.Unlock()
 	s.retryResizeIfDue()
 	box := ui.Box().Key("terminal-mobile-grid").Style(
@@ -825,9 +819,6 @@ func (s *mobileTerminal) draw(t *termPane, pal Palette, cursorStyle string, font
 			box.Focus()
 		}
 	})
-	if plain != "" {
-		box.Description(plain)
-	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		s.paint(t, p, r)
 	})
@@ -854,16 +845,31 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 	if s.metrics.cellW <= 0 || s.metrics.cellH <= 0 || s.cols <= 0 || s.rows <= 0 {
 		return
 	}
-	s.emuMu.Lock()
-	defer s.emuMu.Unlock()
 	x0, y0 := r.X+s.padX, r.Y+s.padY
 	cellW, cellH := s.metrics.cellW, s.metrics.cellH
 	defaultFG := s.pal.Text
 	defaultBG := s.pal.Panel
 
+	s.emuMu.Lock()
 	pos := s.emu.CursorPosition()
 	curCol, curRow := pos.X, pos.Y
-	visible := s.ready && s.focused && !s.emu.CursorHidden() && curRow >= 0 && curRow < s.rows && curCol >= 0 && curCol < s.cols
+	cursorHidden := s.emu.CursorHidden()
+	n := s.cols * s.rows
+	if cap(s.paintCells) < n {
+		s.paintCells = make([]uv.Cell, n)
+	}
+	cells := s.paintCells[:n]
+	for y := 0; y < s.rows; y++ {
+		for x := 0; x < s.cols; x++ {
+			if cell := s.emu.CellAt(x, y); cell != nil {
+				cells[y*s.cols+x] = *cell
+			} else {
+				cells[y*s.cols+x] = uv.EmptyCell
+			}
+		}
+	}
+	s.emuMu.Unlock()
+	visible := s.ready && s.focused && !cursorHidden && curRow >= 0 && curRow < s.rows && curCol >= 0 && curCol < s.cols
 	blink := true
 	if v := s.programCursorStyle.Load(); v != 0 {
 		blink = s.programBlink.Load()
@@ -900,8 +906,8 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 			runBG = style.Transparent
 		}
 		for x := 0; x < s.cols; x++ {
-			cell := s.emu.CellAt(x, y)
-			if cell == nil || cell.Width == 0 {
+			cell := &cells[y*s.cols+x]
+			if cell.Width == 0 {
 				continue
 			}
 			bg := style.Transparent
@@ -932,8 +938,8 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 	baseline := y0 + (cellH-(s.metrics.ascent+s.metrics.descent))/2 + s.metrics.ascent
 	for y := 0; y < s.rows; y++ {
 		for x := 0; x < s.cols; x++ {
-			cell := s.emu.CellAt(x, y)
-			if cell == nil || cell.Width == 0 || cell.Content == "" || cell.Style.Attrs&uv.AttrConceal != 0 {
+			cell := &cells[y*s.cols+x]
+			if cell.Width == 0 || cell.Content == "" || cell.Style.Attrs&uv.AttrConceal != 0 {
 				continue
 			}
 			fg := defaultFG

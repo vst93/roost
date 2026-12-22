@@ -384,8 +384,8 @@ func TestAnchorPanelsEnterAndRespectReduceMotion(t *testing.T) {
 	}
 }
 
-// Expanding a tool or thinking row fades its body in; folding it again lets
-// the body fade out instead of vanishing between frames.
+// Expanding a tool or thinking row fades its body in; folding it removes it
+// without leaving a ghost node behind.
 func TestDisclosureBodiesFadeInAndOut(t *testing.T) {
 	for _, reduce := range []bool{false, true} {
 		name := "motion"
@@ -431,17 +431,6 @@ func TestDisclosureBodiesFadeInAndOut(t *testing.T) {
 			a.folded["e1"] = false
 			a.rev.Set(a.rev.Peek() + 1)
 			tt.Frame()
-			if reduce && tt.Animating() {
-				t.Fatal("folding the disclosure animated under Reduce Motion")
-			}
-			if !reduce && !tt.Animating() {
-				t.Fatal("folding the disclosure skipped its exit")
-			}
-			tt.Advance(MotionQuick * 2)
-			tt.Frame()
-			if tt.Animating() {
-				t.Fatal("the disclosure exit never settled")
-			}
 			if tt.HasText("unique body line") {
 				t.Fatal("the folded body stayed in the tree")
 			}

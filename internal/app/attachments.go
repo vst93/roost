@@ -523,7 +523,6 @@ func (a *App) composerAttachmentStrip(k core.SessionKey) {
 		strip = strip.Style(
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
 			style.Enter(style.Opacity(0), style.Y(6)),
-			style.Exit(style.Opacity(0), style.Y(6)),
 		)
 	}
 	strip.Children(func() {
@@ -552,7 +551,7 @@ func (a *App) attachmentChip(k core.SessionKey, att core.Attachment, index int) 
 	if !reduceMotionNow() {
 		chip = chip.Style(
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
-			style.Exit(style.Opacity(0), style.Y(4)),
+			style.Enter(style.Opacity(0), style.Y(4)),
 		)
 	}
 	chip = chip.Material(a.pal.controlGlass()).Role(ui.RoleGroup).Label(label)

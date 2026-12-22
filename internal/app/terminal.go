@@ -558,19 +558,8 @@ func (a *App) readTerminalPane(t *termPane) {
 			a.rememberTermScreen(t)
 			if tryNative {
 				t.nativeTried = true
-				if renderErr != nil {
-					// A desktop terminal page is the built-in terminal, not a
-					// parsed snapshot: surface why the renderer could not load
-					// instead of silently falling back to text.
-					t.err = renderErr
-					a.refresh()
-					return
-				}
-				var nativeErr error
-				t.native, nativeErr = a.newTerminalScreen(t)
-				if nativeErr != nil {
-					t.err = nativeErr
-					a.refresh()
+				if renderErr == nil {
+					t.native, _ = a.newTerminalScreen(t)
 				}
 			}
 			if tryMobile {

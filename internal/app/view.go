@@ -1994,20 +1994,17 @@ func (a *App) sidebarSectionHeader(it sidebarItem, closed func() bool) {
 	}
 }
 
-// disclosureChevron draws a right-pointing chevron whose rotation follows
-// whether its section is open. AnimateTo moves the angle with the short
-// disclosure duration and rests at once under Reduce Motion.
-func (a *App) disclosureChevron(open func() bool, size float32, attrs ...style.Attr) ui.Element {
-	angle := ui.AnimateTo(func() float32 {
-		a.rev.Get()
-		if open() {
-			return 90
-		}
-		return 0
-	}, ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut})
-	base := []style.Attr{style.Width(size), style.Height(size), style.TextColor(a.pal.Text3), style.Rotate(func() float32 { return angle.Get() })}
+// disclosureChevron draws the section's arrow: down when open, right when
+// folded. The glyph is picked when the row is made, with no animated value or
+// revision watcher per row — a transcript can hold hundreds of these.
+func (a *App) disclosureChevron(open bool, size float32, attrs ...style.Attr) ui.Element {
+	name := "chevron-right"
+	if open {
+		name = "chevron-down"
+	}
+	base := []style.Attr{style.Width(size), style.Height(size), style.TextColor(a.pal.Text3)}
 	base = append(base, attrs...)
-	return ui.Icon(icon("chevron-right")).Style(base...)
+	return ui.Icon(icon(name)).Style(base...)
 }
 
 func (a *App) sectionHeading(title, count string, closed func() bool) ui.Element {
@@ -2021,7 +2018,7 @@ func (a *App) sectionHeading(title, count string, closed func() bool) ui.Element
 	}
 	row.Children(func() {
 		ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.LetterSpacing(TrackingLabel(12)), style.FixedLineHeight(16), style.TextColor(a.pal.Text2), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-		a.disclosureChevron(func() bool { return !closed() }, 10, chevronAttrs...)
+		a.disclosureChevron(!closed(), 10, chevronAttrs...)
 		ui.Text(count).Style(style.FontSize(12), style.FixedLineHeight(16), style.TextColor(a.pal.Text3), style.NoShrink(true))
 	})
 	return row
@@ -2785,15 +2782,11 @@ func (a *App) headerStatus(s core.Session) {
 // headerStatusPulse is the breathing period of the header's status dot, or
 // zero when the dot is a steady state mark.
 func (a *App) headerStatusPulse(s core.Session) time.Duration {
+	// Connection states stay steady: the breathing loop repaints at 30fps,
+	// and a connecting/offline source during startup must not keep the whole
+	// window redrawing while it loads.
 	if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
-		switch conn.State {
-		case client.StateReconnecting:
-			return 1300 * time.Millisecond
-		case client.StateConnecting:
-			return 1800 * time.Millisecond
-		default:
-			return 2100 * time.Millisecond
-		}
+		return 0
 	}
 	switch s.Status {
 	case core.StatusWorking:
@@ -3425,7 +3418,7 @@ func (a *App) thinkingGroupRow(it transcriptItem, prev core.Event, w float32) {
 			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(summary).Tooltip(summary)
 			row.Group()
 			row.Children(func() {
-				a.disclosureChevron(func() bool { return a.thinkingGroupOpen(it.ev.ID) }, 9, style.GroupHover(style.TextColor(a.pal.Text2)))
+				a.disclosureChevron(a.thinkingGroupOpen(it.ev.ID), 9, style.GroupHover(style.TextColor(a.pal.Text2)))
 				ui.Text(summary).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
 			})
 			row.OnClick(func() {
@@ -3439,7 +3432,7 @@ func (a *App) thinkingGroupRow(it transcriptItem, prev core.Event, w float32) {
 			})
 		})
 		if open {
-			ui.Row().Style(style.Width(w), style.Align(style.Stretch), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0), style.Y(8))).PassThrough(true).Children(func() {
+			ui.Row().Style(style.Width(w), style.Align(style.Stretch), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8))).PassThrough(true).Children(func() {
 				ui.Box().Style(style.Width(1), style.Background(a.pal.Hairline), style.Margin(0, Space4, 0, Space12), style.NoShrink(true))
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
 					ui.Column().Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Background(a.pal.foldedSurface()), style.BorderWidth(1), style.BorderColor(a.pal.Stroke), style.Gap(Space8)).Children(func() {
@@ -3477,7 +3470,7 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
 			row.Group()
 			row.Children(func() {
-				a.disclosureChevron(func() bool { return a.toolGroupOpen(it.ev.ID) }, 9, style.GroupHover(style.TextColor(a.pal.Text2)))
+				a.disclosureChevron(a.toolGroupOpen(it.ev.ID), 9, style.GroupHover(style.TextColor(a.pal.Text2)))
 				ui.Icon(icon("tool")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
 				ui.Text(summary).Style(style.Font("monospace"), style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.NoShrink(true))
 				if names != "" {
@@ -3497,7 +3490,7 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 		if open {
 			// The group is one layer above its calls: a hairline down the left
 			// marks the nesting, and the calls sit indented under the header.
-			ui.Row().Style(style.Width(w), style.Align(style.Stretch), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0), style.Y(8))).PassThrough(true).Children(func() {
+			ui.Row().Style(style.Width(w), style.Align(style.Stretch), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8))).PassThrough(true).Children(func() {
 				ui.Box().Style(style.Width(1), style.Background(a.pal.Hairline), style.Margin(0, Space4, 0, Space12), style.NoShrink(true))
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
 					for _, e := range it.group {
@@ -3546,7 +3539,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 		row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
 		row.Group()
 		row.Children(func() {
-			a.disclosureChevron(func() bool { return a.contentDisclosureOpen(e.ID) }, 9, style.GroupHover(style.TextColor(a.pal.Text2)))
+			a.disclosureChevron(a.contentDisclosureOpen(e.ID), 9, style.GroupHover(style.TextColor(a.pal.Text2)))
 			if toolName != "" {
 				ui.Icon(icon("tool")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))).Tooltip(toolName).Label(toolName)
 			}
@@ -3565,7 +3558,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 		})
 	})
 	if open {
-		ui.Column().Style(style.Padding(0, Space12), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0), style.Y(8))).Children(func() {
+		ui.Column().Style(style.Padding(0, Space12), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8))).Children(func() {
 			for _, q := range e.Questions {
 				ui.Text(q.Question).Style(style.FontSize(13), style.TextColor(a.pal.Text))
 				if len(q.Options) > 0 {
@@ -3760,7 +3753,6 @@ func (a *App) toastLayer(bottom func() float32) {
 			col = col.Style(
 				ui.Animate(&ui.Transition{Animation: anim, Pose: true, Opacity: true}),
 				style.Enter(style.Opacity(0), style.Y(12)),
-				style.Exit(style.Opacity(0), style.Y(8)),
 			)
 		}
 		col.Children(func() {
@@ -3795,7 +3787,7 @@ func (a *App) screenView(e core.Event) {
 	ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
 		row := ui.Row().Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
 		row.Children(func() {
-			a.disclosureChevron(func() bool { return !collapsible || a.contentDisclosureOpen(e.ID) }, 9)
+			a.disclosureChevron(!collapsible || a.contentDisclosureOpen(e.ID), 9)
 			ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
 		})
 		if collapsible {
@@ -3815,7 +3807,7 @@ func (a *App) screenView(e core.Event) {
 	if collapsible && !open {
 		return
 	}
-	ui.Column().Style(style.Radius(RadiusCard), style.Background(a.pal.foldedSurface()), style.BorderWidth(1), style.BorderColor(a.pal.Stroke), style.Overflow(style.Clip), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0), style.Y(8))).Children(func() {
+	ui.Column().Style(style.Radius(RadiusCard), style.Background(a.pal.foldedSurface()), style.BorderWidth(1), style.BorderColor(a.pal.Stroke), style.Overflow(style.Clip), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick)}, Colors: true}), style.Enter(style.Opacity(0), style.Y(8))).Children(func() {
 		ui.Row().Style(style.Padding(Space4, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			ui.Text(S("event.screenSource")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			ui.Spacer()
