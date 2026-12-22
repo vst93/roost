@@ -28,6 +28,6 @@ require (
 tool github.com/egoist/mygo/cmd/mygo
 
 // Use the vst93 patch line with the retained-view IME fixes (composition,
-// voice input and deletion across rebuilt views), otherwise mobile keyboards
-// repeat or lose text in the composer.
-replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.14-bili.9
+// voice input, deletion across rebuilt views) and phone keyboard tap/back
+// handling, otherwise mobile keyboards repeat text or stay open.
+replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.14-bili.10

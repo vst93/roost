@@ -336,7 +336,7 @@ func (a *App) relayPreferenceFields(s store.Settings) {
 		})
 		ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 			ui.Text(S("settings.relayListen")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-			in := a.textInput(listen)
+			in := a.phoneFieldInput(a.textInput(listen))
 			in.Placeholder("127.0.0.1:9443")
 			in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
 			in.Label(S("settings.relayListen"))

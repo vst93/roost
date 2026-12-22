@@ -15,7 +15,13 @@ const (
 	turnTickHeight   = Space24
 )
 
-func sideTurnRail() bool {
+// sideTurnRail reports whether the conversation shows its turn rail down the
+// right edge. A phone always does: its header is too narrow for a turn count
+// beside the title, and the rail is the same navigation the desktop uses.
+func (a *App) sideTurnRail() bool {
+	if a.phone() {
+		return true
+	}
 	c := ui.Current()
 	w, _ := windowSize(c)
 	return w >= turnRailMinWidth
@@ -178,29 +184,47 @@ func (a *App) turnRail(turns []conversationTurn, inset, bottom float32) {
 func (a *App) turnRailBody(turns []conversationTurn, inset, bottom float32, current int, marker *turnMarker) {
 	c := ui.Current()
 	_, height := windowSize(c)
-	count := min(len(turns), max(1, min(5, int((height-inset-bottom-ToolbarHeight-Space32)/turnTickHeight))))
-	ui.Column().Style(s.Position(s.Absolute), s.Right(Space12), s.Top(inset), s.Bottom(max(Space16, bottom)), s.Justify(s.Center), s.ZIndex(2)).PassThrough(true).Children(func() {
-		rail := ui.Column().Key(a.selected.Peek()).Style(s.Padding(Space4, 0), s.Align(s.Center))
+	tickH, tickW, markerW, right := float32(turnTickHeight), float32(Space32), float32(Space16), float32(Space12)
+	if a.phone() {
+		// A finger needs a 44-point target, but a phone's reading column is
+		// narrow: keep the visible tick a slim bar in the right gutter and
+		// align it to the edge instead of centering it in the hit box.
+		tickH, tickW, markerW, right = TouchTarget, TouchTarget, Space12, 0
+	}
+	count := min(len(turns), max(1, min(5, int((height-inset-bottom-ToolbarHeight-Space32)/tickH))))
+	ui.Column().Style(s.Position(s.Absolute), s.Right(right), s.Top(inset), s.Bottom(max(Space16, bottom)), s.Justify(s.Center), s.ZIndex(2)).PassThrough(true).Children(func() {
+		rail := ui.Column().Key(a.selected.Peek()).Style(s.Width(tickW), s.Padding(Space4, 0), s.Align(s.Center))
 		marker.first = turnWindowStart(current, count, len(turns))
 		start := marker.first
 		rail.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			if count == 0 {
 				return
 			}
-			target := Space4 + (float32(current-start)+.5)*turnTickHeight
+			target := Space4 + (float32(current-start)+.5)*tickH
 			y := marker.position(p.Now(), target, p.Preferences().ReduceMotion)
-			y = max(Space4+turnTickHeight/2, min(Space4+(float32(count)-.5)*turnTickHeight, y))
-			p.Fill(ui.Rect{X: r.X + (r.W-Space16)/2, Y: r.Y + y - 1.5, W: Space16, H: 3}, a.pal.Accent, 2)
+			y = max(Space4+tickH/2, min(Space4+(float32(count)-.5)*tickH, y))
+			x := r.X + (r.W-markerW)/2
+			if a.phone() {
+				x = r.X + r.W - markerW
+			}
+			p.Fill(ui.Rect{X: x, Y: r.Y + y - 1.5, W: markerW, H: 3}, a.pal.Accent, 2)
 			if y != target {
 				p.AnimationFrameRate(60)
 			}
 		}).Children(func() {
 			for i := start; i < start+count; i++ {
 				label := fmt.Sprintf(S("turn.position"), i+1, len(turns))
-				b := ui.ButtonBase().Key(a.transcript.Peek()[turns[i].row].ID).Style(s.Width(Space32), s.Height(turnTickHeight), s.Radius(RadiusPill)).Label(label).Tooltip(turnPrompt(turns[i].prompt)).AccessSelected(i == current)
+				b := ui.ButtonBase().Key(a.transcript.Peek()[turns[i].row].ID).Style(s.Width(tickW), s.Height(tickH), s.Radius(RadiusPill)).Label(label).Tooltip(turnPrompt(turns[i].prompt)).AccessSelected(i == current)
+				if a.phone() {
+					b.Style(s.Justify(s.End), s.Padding(0, Space4, 0, 0))
+				}
 				b.Group()
 				b.Children(func() {
-					ui.Box().Style(s.Width(Space8), s.Height(3), s.Radius(2), s.Background(a.pal.Text3.Alpha(.54)), s.GroupHover(s.Width(Space12), s.Background(a.pal.Text)), s.GroupPressed(s.Width(Space12), s.Background(a.pal.Text)))
+					bar := float32(Space8)
+					if a.phone() {
+						bar = Space4
+					}
+					ui.Box().Style(s.Width(bar), s.Height(3), s.Radius(2), s.Background(a.pal.Text3.Alpha(.54)), s.GroupHover(s.Width(Space12), s.Background(a.pal.Text)), s.GroupPressed(s.Width(Space12), s.Background(a.pal.Text)))
 				})
 				b.OnClick(func() {
 					a.jumpToTurn(turns[i])

@@ -404,7 +404,7 @@ func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
 			waitTerminal(t, a)
 		}
 		tt.Frame()
-		labels := []string{S("header.back"), S("tab.terminal")}
+		labels := []string{S("header.sidebar"), S("tab.terminal")}
 		if pane == "w1:p2" {
 			events := slices.Clone(a.transcript.Get())
 			events[0].Role, events[2].Role = core.RoleUser, core.RoleUser

@@ -126,6 +126,10 @@ func (a *App) roomRow(r core.Room) {
 			})
 		})
 		e.OnClick(func() {
+			if a.phone() {
+				a.openFromDrawer(k)
+				return
+			}
 			a.open(k)
 		})
 	})

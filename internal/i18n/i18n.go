@@ -446,6 +446,7 @@ var en = map[string]string{
 	"source.testPassed":               "Read check passed · not a send test",
 
 	"header.back":           "Back to sessions",
+	"header.sidebar":        "Open sessions",
 	"terminal.copy":         "Copy snapshot",
 	"terminal.copyFailed":   "Could not copy the snapshot.",
 	"terminal.source":       "Source · %s",
@@ -1417,6 +1418,7 @@ var zh = map[string]string{
 	"source.testPassed":               "读取检查通过 · 未测试发送",
 
 	"header.back":           "返回会话列表",
+	"header.sidebar":        "打开会话列表",
 	"terminal.copy":         "复制快照",
 	"terminal.copyFailed":   "快照复制失败。",
 	"terminal.source":       "来源 · %s",

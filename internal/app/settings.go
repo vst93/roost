@@ -243,7 +243,12 @@ func (a *App) settingsPaneHeader() {
 	compact := compactSettings()
 	bar := c.TitleBar().Peek()
 	ui.Column().Style(style.Width(style.Fill)).DragWindow().Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Padding(max(bar.Bottom, Space8), max(bar.Right, Space16), Space8, max(bar.Left, Space16)), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		side := max(bar.Right, Space16)
+		left := max(bar.Left, Space16)
+		if a.phone() {
+			side, left = max(bar.Right, Space12), max(bar.Left, Space12)
+		}
+		ui.Row().Style(style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Padding(max(bar.Bottom, Space8), side, Space8, left), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			// The back arrow says where it goes, and where that is follows
 			// the panes: it is bound, and remade as the revision moves.
 			ui.Dynamic(func() {
@@ -576,6 +581,18 @@ func (a *App) backSettings(compact bool) {
 	}
 	a.closeSettings()
 }
+
+// phoneFieldInput gives a single-line settings field the phone keyboard's
+// Done key, which ends editing and dismisses the keyboard, as a native form
+// field does.
+func (a *App) phoneFieldInput(in *ui.TextInputElement) *ui.TextInputElement {
+	if a.phone() {
+		in.ReturnKey(ui.ReturnDone)
+		in.OnSubmit(func() { ui.Current().ClearFocus() })
+	}
+	return in
+}
+
 func (a *App) settingsForm() {
 	compact := compactSettings()
 	padding, top := Space24, Space24
@@ -802,7 +819,7 @@ func (a *App) sourceFields() {
 	field := func(label string, v *ui.Signal[string], placeholder, hint string) {
 		ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 			ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-			in := a.textInput(v)
+			in := a.phoneFieldInput(a.textInput(v))
 			in.Placeholder(placeholder)
 			in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
 			if compact {
@@ -906,7 +923,7 @@ func (a *App) sourceFields() {
 			field(S("settings.user"), a.form.user, "", "")
 			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 				ui.Text(S("settings.pass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-				in := a.textInput(a.form.pass).Password(true).Label(S("settings.pass")).Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+				in := a.phoneFieldInput(a.textInput(a.form.pass)).Password(true).Label(S("settings.pass")).Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
 				if compact {
 					in = in.Style(style.MinHeight(TouchTarget))
 				}
@@ -1061,7 +1078,7 @@ func (a *App) sshAuthFields(compact bool) {
 				ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 					ui.Text(S("remote.sshKeyPath")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 					ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
-						in := a.textInput(a.form.sshKeyPath)
+						in := a.phoneFieldInput(a.textInput(a.form.sshKeyPath))
 						in.Placeholder("~/.ssh/id_ed25519")
 						in.Label(S("remote.sshKeyPath"))
 						in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
@@ -1077,7 +1094,7 @@ func (a *App) sshAuthFields(compact bool) {
 			}
 			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 				ui.Text(S("remote.sshKeyPass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-				in := a.textInput(a.form.sshKeyPass).Password(true)
+				in := a.phoneFieldInput(a.textInput(a.form.sshKeyPass)).Password(true)
 				in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
 				if compact {
 					in.Element = in.Element.Style(style.MinHeight(TouchTarget))
@@ -1088,7 +1105,7 @@ func (a *App) sshAuthFields(compact bool) {
 		case "password":
 			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 				ui.Text(S("remote.sshPassword")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-				in := a.textInput(a.form.sshPassword).Password(true)
+				in := a.phoneFieldInput(a.textInput(a.form.sshPassword)).Password(true)
 				in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
 				if compact {
 					in.Element = in.Element.Style(style.MinHeight(TouchTarget))

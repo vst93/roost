@@ -44,12 +44,12 @@ func TestPhoneHasNoPersistentBottomBar(t *testing.T) {
 }
 
 // Phone navigation lives in the page headers: the list carries a module menu
-// and Settings, and a conversation carries back (drawer) and overflow.
+// and Settings, and a conversation carries a sidebar opener and overflow.
 func TestPhoneNavigationIsInTheHeaders(t *testing.T) {
 	a := phoneApp(t, "ios")
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
-	for _, want := range []string{S("header.back"), S("header.more")} {
+	for _, want := range []string{S("header.sidebar"), S("header.more")} {
 		info, ok := tt.AccessNamed(want)
 		if !ok {
 			t.Fatalf("conversation header has no %q", want)
@@ -60,6 +60,9 @@ func TestPhoneNavigationIsInTheHeaders(t *testing.T) {
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, S("tab.terminal")); ok {
 		t.Error("a Hermes conversation exposed a terminal switch")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("header.back")); ok {
+		t.Error("a phone conversation header still shows a back arrow")
 	}
 	a.showSessionList()
 	tt.Frame()

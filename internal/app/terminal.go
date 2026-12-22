@@ -744,78 +744,95 @@ func (a *App) terminalStatus(t *termPane, current bool) {
 		ui.Text(message).Style(style.Padding(0, Space8), style.FontSize(FontLabel), style.TextColor(ink)).Selectable()
 	}
 }
-func (a *App) terminalHeaderActions() {
-	c := ui.Current()
-	t := a.term
-	if t == nil || !t.original {
-		return
-	}
+func (a *App) terminalActionState(t *termPane) (hasSnapshot, ready, keyboard bool) {
 	online := a.connected(t.key)
 	s, exists := a.client.Session(t.key)
 	current := exists && identityOf(s) == identityOf(t.pane)
-	hasSnapshot := !t.readAt.IsZero()
-	ready := online && current && hasSnapshot && t.err == nil && t.keyErr == nil
+	hasSnapshot = !t.readAt.IsZero()
+	ready = online && current && hasSnapshot && t.err == nil && t.keyErr == nil
 	conn, _ := a.client.Conn(t.key.Source)
-	keyboard := conn != nil && conn.Caps.Has(core.CapTerminal|core.CapKeys)
+	keyboard = conn != nil && conn.Caps.Has(core.CapTerminal|core.CapKeys)
 	if keyboard {
 		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
 	}
 	keyboard = keyboard && t.native != nil
+	return
+}
+
+// terminalMoreMenu is the phone's terminal overflow menu; the desktop header
+// keeps its inline actions.
+func (a *App) terminalMoreMenu(m *ui.Menu, t *termPane, keyboard, ready, hasSnapshot bool) {
+	if a.terminalCreator(t.key.Source) != nil {
+		m.Item(S("terminal.new")).Disabled(a.creatingTerminal).OnClick(func() {
+			a.createTerminal(t.pane)
+		})
+	}
+	if a.splitter(t.key.Source) != nil && t.pane.ID != "" {
+		disabled := a.splittingPane || a.splitLimitReached(t.pane)
+		m.Item(S("pane.splitRight")).Disabled(disabled).OnClick(func() {
+			a.splitPane(t.pane, adapter.SplitRight)
+		})
+		m.Item(S("pane.splitDown")).Disabled(disabled).OnClick(func() {
+			a.splitPane(t.pane, adapter.SplitDown)
+		})
+	}
+	if keyboard {
+		m.Item(S("terminal.focus")).Disabled(!ready).OnClick(func() {
+			t.focusGrid = true
+			if t.native != nil && t.native.grid.Valid() {
+				t.native.grid.Focus()
+				t.focusGrid = false
+			}
+			a.refresh()
+		})
+	}
+	m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {
+		t.copyErr = a.writeClipboard(snapshotText(t))
+		t.copied = t.copyErr == nil
+	})
+	m.Separator()
+	m.Item(S("header.settings")).OnClick(func() {
+		a.openSettings()
+	})
+	if a.closable(t.pane) {
+		m.Separator()
+		m.Item(S("pane.close")).OnClick(func() {
+			a.requestCloseSession(t.pane)
+		})
+	}
+}
+
+// terminalMoreButton adds the phone terminal header's overflow button to the
+// current header cluster.
+func (a *App) terminalMoreButton() {
+	t := a.term
+	if t == nil || !t.original {
+		return
+	}
+	hasSnapshot, ready, keyboard := a.terminalActionState(t)
+	more := bareIconSquare("more", S("header.more"), a.actionSize())
+	more.PopoverMenuButton(func(m *ui.Menu) {
+		a.terminalMoreMenu(m, t, keyboard, ready, hasSnapshot)
+	}, a.glassMenu())
+}
+
+func (a *App) terminalHeaderActions() {
+	t := a.term
+	if t == nil || !t.original {
+		return
+	}
+	hasSnapshot, ready, keyboard := a.terminalActionState(t)
+	if a.phone() {
+		a.terminalMoreButton()
+		return
+	}
+	c := ui.Current()
 	w, _ := windowSize(c)
 	paneWidth := w
 	if wide() {
 		paneWidth -= a.sidebarWidth
 	}
 	compactTools := paneWidth < 600
-	if a.phone() {
-		// A phone's header has room for one action cluster, not five 44-point
-		// buttons beside the title: new tab, the two splits, keyboard focus,
-		// copy and close are one overflow menu.
-		ui.Row().Style(style.Height(a.headerSurfaceHeight()), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
-			more := bareIconSquare("more", S("header.more"), a.actionSize())
-			more.PopoverMenuButton(func(m *ui.Menu) {
-				if a.terminalCreator(t.key.Source) != nil {
-					m.Item(S("terminal.new")).Disabled(a.creatingTerminal).OnClick(func() {
-						a.createTerminal(t.pane)
-					})
-				}
-				if a.splitter(t.key.Source) != nil && t.pane.ID != "" {
-					disabled := a.splittingPane || a.splitLimitReached(t.pane)
-					m.Item(S("pane.splitRight")).Disabled(disabled).OnClick(func() {
-						a.splitPane(t.pane, adapter.SplitRight)
-					})
-					m.Item(S("pane.splitDown")).Disabled(disabled).OnClick(func() {
-						a.splitPane(t.pane, adapter.SplitDown)
-					})
-				}
-				if keyboard {
-					m.Item(S("terminal.focus")).Disabled(!ready).OnClick(func() {
-						t.focusGrid = true
-						if t.native != nil && t.native.grid.Valid() {
-							t.native.grid.Focus()
-							t.focusGrid = false
-						}
-						a.refresh()
-					})
-				}
-				m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {
-					t.copyErr = a.writeClipboard(snapshotText(t))
-					t.copied = t.copyErr == nil
-				})
-				m.Separator()
-				m.Item(S("header.settings")).OnClick(func() {
-					a.openSettings()
-				})
-				if a.closable(t.pane) {
-					m.Separator()
-					m.Item(S("pane.close")).OnClick(func() {
-						a.requestCloseSession(t.pane)
-					})
-				}
-			}, a.glassMenu())
-		})
-		return
-	}
 	ui.Row().Style(style.Height(a.headerSurfaceHeight()), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
 		if a.terminalCreator(t.key.Source) != nil {
 			bareIconSquare("plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {

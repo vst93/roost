@@ -1061,7 +1061,7 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 	ui.Dynamic(func() {
 		a.rev.Get()
 		var turns []conversationTurn
-		if !a.termOpen.Get() && !sideTurnRail() {
+		if !a.termOpen.Get() && !a.sideTurnRail() {
 			a.transcript.Get()
 			turns = a.conversationTurns()
 		}
@@ -1133,7 +1133,7 @@ func (a *App) chatArea(listInset float32) {
 		ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(bottom)).Children(func() {
 			a.transcriptView(listInset, opaque)
 		})
-		if sideTurnRail() {
+		if a.sideTurnRail() {
 			ui.Dynamic(func() {
 				a.transcript.Get()
 				a.turnRail(a.conversationTurns(), listInset, a.composerOverlayHeight.Get()+Space12)
@@ -2156,6 +2156,13 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 				a.reorder.suppressKey = core.SessionKey{}
 				return
 			}
+			if a.phone() {
+				a.openFromDrawer(s.Key())
+				if !a.mobileDrawerOpen() && a.hasSel.Peek() && a.selected.Peek() == s.Key() && a.screen.Peek() == ScreenChat {
+					a.clearFocusOnPhone()
+				}
+				return
+			}
 			a.open(s.Key())
 			if a.hasSel.Peek() && a.selected.Peek() == s.Key() && !a.blockQueueEditNavigation() {
 				a.focusActiveInput()
@@ -2364,6 +2371,10 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 		return
 	}
 	s, ok := a.session()
+	if a.phone() {
+		a.phoneHeader(bar, s, ok)
+		return
+	}
 	surfaceHeight := a.headerSurfaceHeight()
 	ui.Row().Style(style.Position(style.Absolute), style.Left(Space8), style.Right(Space8), style.Top(a.headerTop(bar)), style.Height(ToolbarHeight), style.Gap(Space4), style.Align(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
 		ui.Row().Style(style.Height(surfaceHeight), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Radius(RadiusPanel)).DragWindow().Material(a.pal.barSurface()).Children(func() {
@@ -2483,7 +2494,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 						})
 					}
 				}
-				if !sideTurnRail() && len(turns) > 1 {
+				if !a.sideTurnRail() && len(turns) > 1 {
 
 					// The count is the turn the reading is at, so it follows
 					// the scroll's place as the rail does.
@@ -2501,38 +2512,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 					}, false)
 				}
 				if a.phone() || compactTools {
-					more := bareIconSquare("more", S("header.more"), a.actionSize())
-					more.PopoverMenuButton(func(m *ui.Menu) {
-						m.Item(S("header.search")).OnClick(func() {
-							a.openFind()
-						})
-						if caps.Has(core.CapNew) {
-							m.Item(S("header.new")).Disabled(!a.connected(a.selected.Get())).OnClick(func() {
-								a.openNewChat()
-							})
-						}
-						m.Item(a.contentDisclosureMenuLabel()).OnClick(func() {
-							a.toggleContentDisclosure()
-						})
-						m.Separator()
-						m.Item(readingWidthMenuLabel(a.settings.Get().WideChat)).OnClick(func() {
-							a.setSettings(func(st *store.Settings) {
-								st.WideChat = !st.WideChat
-							})
-						})
-						if a.phone() {
-							m.Separator()
-							m.Item(S("header.settings")).OnClick(func() {
-								a.openSettings()
-							})
-						}
-						if a.phone() && a.closable(s) {
-							m.Separator()
-							m.Item(S("pane.close")).OnClick(func() {
-								a.requestCloseSession(s)
-							})
-						}
-					}, a.glassMenu())
+					a.chatHeaderMore(s, caps)
 				}
 				// The close control is always the last in the cluster on desktop,
 				// so the destructive action keeps one place. A phone's cluster is
@@ -2545,6 +2525,91 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 		}
 	})
 }
+
+// phoneHeader is the phone's compact conversation/terminal bar: one pill for
+// the sidebar button and title, and one pill for the chat/terminal switch and
+// the overflow menu. The turn progress lives on the right edge like the
+// desktop rail instead of crowding this row.
+func (a *App) phoneHeader(bar ui.TitleBar, s core.Session, ok bool) {
+	surfaceHeight := a.headerSurfaceHeight()
+	ui.Row().Style(style.Position(style.Absolute), style.Left(Space8), style.Right(Space8), style.Top(a.headerTop(bar)), style.Height(ToolbarHeight), style.Gap(Space4), style.Align(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
+		ui.Row().Key("phone-header-identity").Style(style.Height(surfaceHeight), style.Padding(Space4), style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
+			sidebar := bareIconSquare("sidebar", S("header.sidebar"), a.actionSize())
+			sidebar.OnClick(func() { a.openMobileDrawer() })
+			if ok && s.TerminalOnly {
+				ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(S("tab.terminal")).Tooltip(S("tab.terminal"))
+			}
+			headerTitle := a.titleForKey(a.selected.Peek())
+			if ok {
+				headerTitle = a.sessionTitle(s)
+			}
+			ui.Text(headerTitle).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+			if ok {
+				a.phoneHeaderStatus(s)
+			}
+		})
+		ui.Spacer().PassThrough(true)
+		if !ok {
+			return
+		}
+		caps := a.capsOf(a.selected.Peek())
+		ui.Row().Key("phone-header-actions").Style(style.Height(surfaceHeight), style.NoShrink(true), style.Gap(Space4), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
+			if !caps.Has(core.CapSend) {
+				label := S("settings.readonly")
+				ui.Box().Key("readonly-status").Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Label(label).Tooltip(S("composer.readonly")).Children(func() {
+					ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
+				})
+			}
+			if a.hasOriginalTerminal() && !a.terminalOnly() {
+				a.phonePaneSwitch()
+			}
+			if a.termOpen.Peek() && a.term != nil {
+				a.terminalMoreButton()
+				return
+			}
+			a.chatHeaderMore(s, caps)
+		})
+	})
+}
+
+// chatHeaderMore is the conversation header's overflow menu. It carries the
+// desktop compact window's actions, and every one of a phone's: a phone has
+// no room for inline buttons beside its title.
+func (a *App) chatHeaderMore(s core.Session, caps core.Cap) {
+	more := bareIconSquare("more", S("header.more"), a.actionSize())
+	more.PopoverMenuButton(func(m *ui.Menu) {
+		m.Item(S("header.search")).OnClick(func() {
+			a.openFind()
+		})
+		if caps.Has(core.CapNew) {
+			m.Item(S("header.new")).Disabled(!a.connected(a.selected.Get())).OnClick(func() {
+				a.openNewChat()
+			})
+		}
+		m.Item(a.contentDisclosureMenuLabel()).OnClick(func() {
+			a.toggleContentDisclosure()
+		})
+		m.Separator()
+		m.Item(readingWidthMenuLabel(a.settings.Get().WideChat)).OnClick(func() {
+			a.setSettings(func(st *store.Settings) {
+				st.WideChat = !st.WideChat
+			})
+		})
+		if a.phone() {
+			m.Separator()
+			m.Item(S("header.settings")).OnClick(func() {
+				a.openSettings()
+			})
+		}
+		if a.phone() && a.closable(s) {
+			m.Separator()
+			m.Item(S("pane.close")).OnClick(func() {
+				a.requestCloseSession(s)
+			})
+		}
+	}, a.glassMenu())
+}
+
 func (a *App) headerPaneSelector() {
 	if !a.hasOriginalTerminal() && !a.originalTerminalVisible() {
 		return
@@ -2613,7 +2678,7 @@ func (a *App) toggleContentDisclosure() {
 	}
 	a.refresh()
 }
-func (a *App) headerStatus(s core.Session) {
+func (a *App) headerStatusInfo(s core.Session) (string, style.Color) {
 	label, col := "", a.pal.Text3
 	if conn, ok := a.client.Conn(s.Source); !ok || conn.State != client.StateConnected {
 		label, col = S("conn.offline"), a.pal.Blocked
@@ -2633,14 +2698,29 @@ func (a *App) headerStatus(s core.Session) {
 			label, col = S("status.blocked"), a.pal.Blocked
 		case core.StatusDone:
 			label, col = S("status.done"), a.pal.Done
-		default:
-			return
 		}
+	}
+	return label, col
+}
+func (a *App) headerStatus(s core.Session) {
+	label, col := a.headerStatusInfo(s)
+	if label == "" {
+		return
 	}
 	ui.Row().Style(style.Gap(Space4), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 		ui.Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.Background(col))
 		ui.Text(label).Style(style.FontSize(11), style.TextColor(col), style.MaxLines(1))
 	})
+}
+
+// phoneHeaderStatus keeps the status readable to assistive technology and a
+// tooltip while spending one dot on the narrow phone title row.
+func (a *App) phoneHeaderStatus(s core.Session) {
+	label, col := a.headerStatusInfo(s)
+	if label == "" {
+		return
+	}
+	ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(col), style.NoShrink(true)).Label(label).Tooltip(label)
 }
 func (a *App) sourceOf(id core.SourceID) core.Source {
 	for _, s := range a.settings.Get().Sources {

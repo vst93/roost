@@ -279,7 +279,7 @@ func TestPhoneSessionDrawerSwitchesSessionsWithoutLeavingDetail(t *testing.T) {
 	a := phoneApp(t, "ios")
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
-	if err := tt.Click(S("header.back")); err != nil {
+	if err := tt.Click(S("header.sidebar")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(MotionOverlay * 2)
@@ -305,14 +305,21 @@ func TestPhoneSessionDrawerSwitchesSessionsWithoutLeavingDetail(t *testing.T) {
 	b := row.Bounds()
 	tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	tt.Frame()
-	if a.mobileDrawerOpen() {
-		t.Fatal("picking a session did not close the drawer")
+	if !a.mobileDrawerOpen() {
+		t.Fatal("the drawer closed before the selection animation could play")
 	}
 	if a.selected.Get() != target {
 		t.Fatalf("drawer picked %v, want %v", a.selected.Get(), target)
 	}
+	tt.Advance(MotionDuration)
+	tt.Frame()
+	if a.mobileDrawerOpen() {
+		t.Fatal("picking a session did not close the drawer")
+	}
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
 	// Escape closes the drawer while keeping the open session.
-	tt.Click(S("header.back"))
+	tt.Click(S("header.sidebar"))
 	tt.Advance(MotionOverlay * 2)
 	tt.Frame()
 	if !a.mobileDrawerOpen() {
@@ -324,7 +331,7 @@ func TestPhoneSessionDrawerSwitchesSessionsWithoutLeavingDetail(t *testing.T) {
 		t.Fatal("Escape should close the drawer and keep the conversation")
 	}
 	// Tapping the scrim closes the drawer as well.
-	tt.Click(S("header.back"))
+	tt.Click(S("header.sidebar"))
 	tt.Advance(MotionOverlay * 2)
 	tt.Frame()
 	tt.Press(ui.Point{X: 375, Y: 400}, 0)

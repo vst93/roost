@@ -160,6 +160,15 @@ func (a *App) shortcuts() {
 	ui.Shortcut(ui.Ctrl, ui.KeyF, find)
 }
 func (a *App) shortcutEscape() {
+	if a.phone() {
+		// On a phone the back key dismisses the keyboard before it leaves
+		// the page: the focused field keeps the keyboard until focus goes,
+		// and settings used to navigate back while the keyboard stayed up.
+		if c := ui.Current(); c.FocusTakesText() {
+			c.ClearFocus()
+			return
+		}
+	}
 	switch {
 	case a.attachmentPreview != nil:
 		a.closeAttachmentPreview()

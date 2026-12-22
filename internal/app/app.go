@@ -447,6 +447,8 @@ type App struct {
 	platform                   string
 	swipe                      swipeState
 	mobileDrawer               *ui.Signal[bool]
+	keepMobileDrawer           bool
+	drawerCloseSeq             uint64
 	draftSaveTimer             *time.Timer
 	narrowPageSet              bool
 	narrowPageConv             bool
@@ -980,9 +982,7 @@ func (a *App) open(k core.SessionKey) {
 		return
 	}
 	a.tapHaptic()
-	if a.mobileDrawer != nil {
-		a.mobileDrawer.Set(false)
-	}
+	a.dismissMobileDrawerForNavigation()
 	if a.routeOpen != nil {
 		a.routeOpen.Set(false)
 	}
@@ -1147,9 +1147,7 @@ func (a *App) openRoom(k core.SessionKey) {
 	if !ok {
 		return
 	}
-	if a.mobileDrawer != nil {
-		a.mobileDrawer.Set(false)
-	}
+	a.dismissMobileDrawerForNavigation()
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil

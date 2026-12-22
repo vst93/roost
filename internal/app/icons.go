@@ -38,7 +38,7 @@ var iconSet = sync.OnceValue(func() map[string]*ui.SVG {
 		"send", "stop", "copy",
 		"nest", "queue", "sessions", "chat", "terminal", "keyboard",
 		"alert", "check", "expand", "fold", "lock", "context",
-		"monitor", "sun", "moon", "width-narrow", "width-wide", "fold-all", "unfold-all", "agent", "tool", "remote",
+		"monitor", "sun", "moon", "width-narrow", "width-wide", "fold-all", "unfold-all", "agent", "tool", "remote", "sidebar",
 		"agent-claude", "agent-codex", "agent-copilot", "agent-openai", "agent-pi",
 		"folder", "branch", "history", "split-right", "split-down",
 		"paperclip", "file", "image",

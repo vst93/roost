@@ -5,6 +5,8 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
+	"time"
 )
 
 // openMobileDrawer shows the session list as a side drawer over the open
@@ -15,6 +17,10 @@ func (a *App) openMobileDrawer() {
 	if !a.phone() || a.mobileDrawer == nil {
 		return
 	}
+	a.drawerCloseSeq++
+	// The drawer opens on the current selection; clearing the indicator keeps
+	// a selection slide from an earlier switch from replaying on open.
+	a.sidebarIndicator = selectionIndicator{}
 	a.mobileDrawer.Set(true)
 	a.tapHaptic()
 	a.refresh()
@@ -24,8 +30,56 @@ func (a *App) closeMobileDrawer() {
 	if a.mobileDrawer == nil || !a.mobileDrawer.Get() {
 		return
 	}
+	a.drawerCloseSeq++
 	a.mobileDrawer.Set(false)
 	a.refresh()
+}
+
+// dismissMobileDrawerForNavigation closes the drawer when navigation leaves a
+// row, unless a row click asked to keep it open for its selection transition.
+func (a *App) dismissMobileDrawerForNavigation() {
+	if a.keepMobileDrawer {
+		return
+	}
+	if a.mobileDrawer != nil && a.mobileDrawer.Get() {
+		a.mobileDrawer.Set(false)
+	}
+}
+
+// openFromDrawer switches to a session picked in the phone drawer: the row's
+// selection highlight slides to it while the drawer is still open, then the
+// drawer closes so the new conversation is revealed instead of snapping.
+func (a *App) openFromDrawer(k core.SessionKey) {
+	if !a.phone() || !a.mobileDrawerOpen() {
+		a.open(k)
+		return
+	}
+	if a.hasSel.Get() && a.selected.Get() == k {
+		a.closeMobileDrawer()
+		a.open(k)
+		return
+	}
+	a.keepMobileDrawer = true
+	a.open(k)
+	a.keepMobileDrawer = false
+	if a.mobileDrawerOpen() && a.hasSel.Get() && a.selected.Get() == k {
+		a.closeMobileDrawerAfter(MotionDuration)
+	}
+}
+
+func (a *App) closeMobileDrawerAfter(delay time.Duration) {
+	c := a.viewCtx.Load()
+	if c == nil {
+		a.closeMobileDrawer()
+		return
+	}
+	a.drawerCloseSeq++
+	seq := a.drawerCloseSeq
+	c.After(delay, func() {
+		if seq == a.drawerCloseSeq && a.mobileDrawerOpen() {
+			a.closeMobileDrawer()
+		}
+	})
 }
 
 func (a *App) mobileDrawerOpen() bool {
@@ -66,6 +120,10 @@ func (a *App) mobileDrawerView() {
 		if !ui.Untrack(c.Preferences).ReduceTransparency {
 			back.Material(glass.Blur{Radius: OverlayBlur})
 		}
+		if !ui.Untrack(c.Preferences).ReduceMotion {
+			anim := ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut}
+			back.Style(ui.Animate(&ui.Transition{Animation: anim, Opacity: true}), style.Enter(style.Opacity(0)), style.Exit(style.Opacity(0)))
+		}
 		back.Children(func() {
 			ui.Box().Style(
 				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
@@ -97,7 +155,7 @@ func (a *App) mobileDrawerView() {
 // leaves the row a comfortable thumb height and keeps the title readable at
 // 320 points.
 func (a *App) phoneSidebarHeader(top float32) {
-	ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
+	ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space4), style.Align(style.Center)).DragWindow().Children(func() {
 		ui.Text(S("tab.sessions")).Style(
 			style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(a.pal.Text),
 			style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
@@ -130,7 +188,7 @@ func (a *App) phoneSidebarHeader(top float32) {
 func (a *App) phoneModuleButton(current inventoryKind, choices []inventoryKind) {
 	label := inventoryLabel(current)
 	b := ui.ButtonBase().Style(
-		style.Height(a.actionSize()), style.Padding(0, Space12), style.Gap(Space4),
+		style.Height(a.actionSize()), style.Padding(0, Space8), style.Gap(Space4),
 		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
 		style.Radius(RadiusPill), style.Pressed(style.Scale(.95)),
 		ui.Animate(colourTransition()),
@@ -173,4 +231,16 @@ func (a *App) phoneSidebarToolbar(kind inventoryKind) {
 		}
 		a.sidebarFilterButton()
 	})
+}
+
+// clearFocusOnPhone drops the keyboard focus when a phone switches pages or
+// opens another conversation, so no keyboard lingers from the previous view.
+func (a *App) clearFocusOnPhone() {
+	if !a.phone() {
+		return
+	}
+	c := a.viewCtx.Load()
+	if c != nil && c.FocusTakesText() {
+		c.ClearFocus()
+	}
 }

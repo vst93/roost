@@ -69,12 +69,14 @@ func fadePageIn(el ui.Element, a ui.Animation) ui.Element {
 	)
 }
 
-// slideDrawerIn brings a side drawer in from the leading edge. The offset is
-// the drawer's width so it starts fully off screen.
+// slideDrawerIn slides a side drawer from the leading edge in, and back out
+// when it closes. The offset is the drawer's width so it starts and ends
+// fully off screen.
 func slideDrawerIn(el ui.Element, offset float32, a ui.Animation) ui.Element {
 	return el.Style(
 		ui.Animate(&ui.Transition{Animation: a, Pose: true, Opacity: true}),
 		style.Enter(style.X(-offset), style.Opacity(0)),
+		style.Exit(style.X(-offset), style.Opacity(0)),
 	)
 }
 

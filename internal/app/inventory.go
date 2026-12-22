@@ -136,12 +136,10 @@ func (a *App) cycleInventory() {
 
 const paneSelectorMaxWidth float32 = 176
 
-func (a *App) paneSelector() {
-	showing := a.originalTerminalVisible()
-	initial := 0
-	if showing {
-		initial = 1
-	}
+// paneSelectorSignal is the switch's own selection, wired both ways so a
+// choice opens the terminal or returns to chat and a change made elsewhere
+// (Escape, the page menu) moves the switch with it.
+func (a *App) paneSelectorSignal(initial int) *ui.Signal[int] {
 	selected := ui.NewSignal(initial)
 	ui.Watch(func() int { return selected.Get() }, func(v, _ int) {
 		if v == 1 && !a.originalTerminalVisible() {
@@ -163,6 +161,16 @@ func (a *App) paneSelector() {
 			selected.Set(v)
 		}
 	})
+	return selected
+}
+
+func (a *App) paneSelector() {
+	showing := a.originalTerminalVisible()
+	initial := 0
+	if showing {
+		initial = 1
+	}
+	selected := a.paneSelectorSignal(initial)
 	// Icons, not words: "Terminal" does not fit a two-segment switch in the
 	// header, and a clipped label names nothing. The label still carries the
 	// word for assistive technology and the tooltip.
@@ -188,6 +196,45 @@ func (a *App) paneSelector() {
 		}
 	})
 }
+
+// phonePaneSwitch is the chat/terminal switch inside the phone header's
+// action pill. It is the same radio group as the desktop switch, but without
+// a second glass track or text labels: the two glyphs share the pill they sit
+// in, so the bar does not stack three separate floating pieces.
+func (a *App) phonePaneSwitch() {
+	initial := 0
+	if a.originalTerminalVisible() {
+		initial = 1
+	}
+	selected := a.paneSelectorSignal(initial)
+	parts := ui.SegmentedBase(selected)
+	parts.Group.Style(style.Gap(Space4), style.Align(style.Center)).Label(S("tab.chat") + " / " + S("tab.terminal")).Children(func() {
+		for i, glyph := range []string{"chat", "terminal"} {
+			label := S("tab.chat")
+			if i == 1 {
+				label = S("tab.terminal")
+			}
+			index := i
+			seg := parts.Segment().Label(label).Tooltip(label).Group()
+			seg.Style(
+				style.Width(a.actionSize()), style.Height(a.actionSize()), style.NoShrink(true),
+				style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill),
+				style.Pressed(style.Scale(.94)), ui.Animate(colourTransition()),
+				style.Dynamic(func() style.Attr {
+					if selected.Get() == index {
+						return style.Of(style.Background(a.pal.Selected.Alpha(.82)))
+					}
+					return style.Of(style.Background(style.Transparent), style.Hover(style.Background(a.pal.Hover.Alpha(.58))))
+				}),
+			)
+			seg.FocusRing(true)
+			seg.Children(func() {
+				ui.Icon(icon(glyph)).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2), style.GroupHover(style.TextColor(a.pal.Text)))
+			})
+		}
+	})
+}
+
 func (a *App) inventorySelector() {
 	choices := a.inventoryChoices()
 	index := max(slices.Index(choices, a.inventory.Peek()), 0)
