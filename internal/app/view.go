@@ -3673,7 +3673,7 @@ func (a *App) screenView(e core.Event) {
 		label += " · " + S("event.screenCut")
 	}
 	ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
-		row := ui.Row().Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin())).Focusable().Role(ui.RoleButton).Label(label)
+		row := ui.Row().Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
 		row.Children(func() {
 			name := "chevron-right"
 			if open || !collapsible {

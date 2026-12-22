@@ -589,7 +589,7 @@ func (a *App) settingsForm() {
 				return
 			}
 			ui.ScrollView().Key("settings-content").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space16)).Children(func() {
+				content := func() {
 					ui.DynamicOn(func() string {
 						a.rev.Get()
 						return a.sourceContentKey()
@@ -602,7 +602,19 @@ func (a *App) settingsForm() {
 							a.manualSourcesIntro()
 						}
 					})
-				})
+				}
+				if a.phone() {
+					// A phone's source editor is one glass card; the header
+					// already names the source, so the body starts with the
+					// section label and fields instead of a bare desktop form.
+					ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12)).Children(func() {
+						card := ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space8), style.Radius(RadiusPanel), style.Overflow(style.Clip))
+						card.Material(a.pal.glassSurface(.40, .34))
+						card.Children(content)
+					})
+					return
+				}
+				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space16)).Children(content)
 			})
 			ui.DynamicOn(func() string {
 				a.rev.Get()

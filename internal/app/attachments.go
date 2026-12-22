@@ -606,7 +606,7 @@ func (a *App) transcriptImage(att core.Attachment) {
 	}
 	const tileW, tileH float32 = 132, 96
 	card := ui.Column().Style(style.Width(tileW), style.Gap(Space4)).Children(func() {
-		box := ui.Box().Style(style.Width(tileW), style.Height(tileH), style.Radius(RadiusCard), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface())).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(label)
+		box := ui.Box().Style(style.Width(tileW), style.Height(tileH), style.Radius(RadiusCard), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Pressed(style.Scale(.985)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(label)
 		if entry, ok := a.attachmentImage(att, 512); ok {
 			box.Children(func() {
 				attachmentImageElement(entry).Fit(ui.Cover).Style(style.Width(tileW), style.Height(tileH))
@@ -641,7 +641,7 @@ func (a *App) transcriptFile(att core.Attachment, maxW float32) {
 	if size != "" {
 		label += " · " + size
 	}
-	row := ui.Row().Style(style.Width(style.Fill), style.MaxWidth(min(maxW, 320)), style.Padding(Space8, Space12), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Material(a.pal.controlGlass()).Focusable().Role(ui.RoleButton).Label(label).Tooltip(attachmentTooltip(att))
+	row := ui.Row().Style(style.Width(style.Fill), style.MaxWidth(min(maxW, 320)), style.Padding(Space8, Space12), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Material(a.pal.controlGlass()).Focusable().Role(ui.RoleButton).Label(label).Tooltip(attachmentTooltip(att))
 	row.Children(func() {
 		ui.Icon(icon("file")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.Text2), style.NoShrink(true))
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
