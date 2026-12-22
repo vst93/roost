@@ -35,7 +35,7 @@ type keyVault struct {
 func (a *App) keyVault() keyVault {
 	s := a.vaultSecrets
 	if s == nil {
-		s = mygo.Secrets
+		s = appSecrets
 	}
 	return keyVault{dir: filepath.Join(filepath.Dir(a.settings.Path()), "keys"), secrets: s}
 }

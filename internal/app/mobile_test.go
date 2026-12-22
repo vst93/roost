@@ -21,137 +21,57 @@ func phoneApp(t *testing.T, platform string) *App {
 	return a
 }
 
-func TestPhoneIsTheOnlyLayoutWithATabBar(t *testing.T) {
-	for _, c := range // The phone layout's contract, as a test.
-	//
-	// A phone differs from a narrow desktop window in ways a screenshot cannot
-	// show: the tab bar, the thumb-sized controls, and a gesture back to the list.
-	// `phone()` reads runtime.GOOS, which a test cannot change, so these set
-	// App.platform — the field that exists for exactly this reason.
-	// phoneApp is an app on a phone's platform with one session open.
-	// TestPhoneIsTheOnlyLayoutWithATabBar: the tab bar belongs to a phone. A narrow
-	// desktop window has its own navigation, and a second one at the bottom would
-	// be two ways to do the same thing.
-	// TestPhoneTabBarIsNamedAndIconLed: every tab is a button with a name a screen
-	// reader reads, and its label is a word rather than a mark.
-	// A thumb-sized tab, not a strip of text.
-	// TestPhoneControlsAreThumbSized: on a phone every header action is the 44-point
-	// touch target. On a desktop the same row is 34, which a mouse hits and a thumb
-	// does not.
-	// TestSwipeBackFromTheEdgeReturnsToTheList is the gesture: a rightward drag that
-	// starts at the left edge goes back, and one that starts in the middle of a
-	// transcript does not — that would fight the scroller.
-	// TestSwipeBackIsOffOnADesktop: the same drag on a desktop must not navigate.
-	// A mouse drag across a transcript is a text selection.
-	// TestPhoneKeepsSafeAreaInsets: the phone's root is laid out inside the system's
-	// inset, and the tab bar sits above the home indicator rather than under it.
-	// The insets are applied once, by the root: a second application would put
-	// the bar well above the bottom edge.
-	// TestPhoneDialogIsASheet: on a phone a dialog sits on the bottom edge, at the
-	// window's full width, with only its top corners rounded — the shape of a sheet.
-	// A desktop keeps the inset dialog, because a dialog there is a thing you look
-	// at rather than a panel you pull.
-	// The dialog fades in; settle it before measuring.
-	// Its bottom edge is the window's, or as close as the fade allows.
-	// TestPhoneHeaderFitsTheWindow: at a phone's real widths the header must fit.
-	// The action cluster once ran 39 points past a 390-point window, which sliced
-	// the fourth button off the frame edge and made it and the terminal
-	// unreachable — while every desktop-width gate passed.
-	// not in the header band
-	// TestEveryPhoneTargetIsThumbSized: on a phone every control a finger can press
-	// is at least 44 DIPs on both axes — in every screen, not only the chat.
-	//
-	// The first version of this gate opened two scenes and looked only at
-	// RoleButton, so it passed while menus, segmented controls, switches and every
-	// dialog's buttons stayed 25–38 points. A gate that names its subjects is a gate
-	// that misses the ones it did not think of, so this one walks the whole
-	// accessibility tree and asks whether the role is *interactive*, not whether it
-	// is one of three names.
-	// Every role a thumb can land on, not just the buttons: the roles this
-	// map was missing — a drawn menu's rows, a popup button, a text field —
-	// were exactly where the sub-44 controls lived, so the gate reported zero
-	// failures while a menu of seven 32-point rows shipped. A gate whose role
-	// set is a guess measures the guess.
-	// A role a thumb can land on, written as the roles it *cannot*: text, a
-	// picture, a group holding things, the scroll area itself. Every other
-	// role is measured.
-	//
-	// This direction is the fix for a real failure, twice over. The first
-	// version listed the roles the author remembered, which left out a drawn
-	// menu's rows; adding them with a text replace silently did nothing,
-	// because gofmt had re-aligned the map first and the pattern no longer
-	// matched — so the gate kept passing while claiming to cover more. A rule
-	// with a growing list of exceptions is a rule that will be wrong again;
-	// an exclusion list is short, stable, and a new interactive role is
-	// covered the day it is added.
-	// pressToOpen names the control a scene has to press before its surface
-	// exists: a drawn menu, a dropdown's popup panel.
-	// Every remaining overlay is a scene too. The first version of this
-	// gate opened two states and reported zero failures; the dialogs it
-	// never opened were the ones with 28-point closes and 31-point
-	// actions, so "no phone target is under 44" was true of the gate and
-	// false of the app.
-	// The header's overflow menu: on a phone it carries the actions that
-	// did not fit, so its rows are the header.
-	// The header, and with it the overflow menu, exists only beside a
-	// conversation: a phone's session list has no toolbar of its own.
-	// The sidebar's filter panel: a field, four segments and two
-	// checkboxes, all of which were under 44 until this scene existed.
-	// The dropdowns. Their rows are built by `sel.Item` inside a popup
-	// panel that only exists once the trigger is pressed, so no scene that
-	// merely set state had ever measured one.
-	// The sidebar's source filter only exists with more than one
-	// source, so this scene connects a second one rather than
-	// photographing a screen where the trigger is absent.
-	// Scroll the transcript to its top so no row is measured through a clip
-	// that belongs to the scroll position rather than to the row.
-	// These surfaces are drawn as their trigger is pressed, so the
-	// scene presses it: a scene that only set state would photograph
-	// the screen behind them and measure nothing.
-	// Bounds is the *visible* box: a row scrolled partway out of its
-	// container reports only the sliver that shows, and a sliver says
-	// nothing about the size the row was given. The two containers that
-	// scroll on a phone are the transcript and the sidebar list; a
-	// control cut off by either is measured where it is whole.
-	// clippedByContainer reports whether a visible box was cut down by a scroll
-	// viewport above it. Bounds is the *visible* box, so a control scrolled partway
-	// out of its container reports only the sliver that shows — and a sliver says
-	// nothing about the size the control was given. Every scroll area is found by
-	// its role rather than by name, so a viewport added later is covered without
-	// this gate having to learn about it.
-	// A list scrolls its rows the same way a scroll area scrolls content,
-	// and either can cut a control at its edge.
-	// Only a viewport the control is actually inside can have clipped it.
-	// Flush with the viewport's own edge counts as cut: a row whose bottom
-	// lands exactly on the viewport's bottom is showing a partial height,
-	// which is how a 52-point row reports 38.
-	[]struct {
-		platform string
-		want     bool
-	}{{"ios", true}, {"android", true}, {"linux", false}, {"windows", false}, {"darwin", false}} {
-		a := phoneApp(t, c.platform)
+// A phone no longer keeps a persistent bottom tab bar: moving between the
+// session list and a conversation uses the header drawer/menu and each page
+// gets the full height. Hermes has no terminal page, so it shows no
+// chat/terminal switch either.
+func TestPhoneHasNoPersistentBottomBar(t *testing.T) {
+	for _, platform := range []string{"ios", "android", "linux", "windows", "darwin"} {
+		a := phoneApp(t, platform)
 		tt := ui.NewTester(a.View, 390, 844)
 		tt.Frame()
-		_, hasSessions := tt.AccessNamed(S("tab.sessions"))
-		if hasSessions != c.want {
-			t.Errorf("platform %q: tab bar present=%t, want %t", c.platform, hasSessions, c.want)
+		for _, gone := range []string{S("tab.sessions"), S("tab.chat"), S("tab.settings"), S("tab.terminal")} {
+			for _, info := range tt.AccessAll() {
+				if info.Role != ui.RoleButton {
+					continue
+				}
+				if info.Name == gone && info.Bounds.Y > 700 {
+					t.Errorf("platform %q: old bottom tab %q is still drawn at %+v", platform, gone, info.Bounds)
+				}
+			}
 		}
 	}
 }
 
-func TestPhoneTabBarIsNamedAndIconLed(t *testing.T) {
+// Phone navigation lives in the page headers: the list carries a module menu
+// and Settings, and a conversation carries back (drawer) and overflow.
+func TestPhoneNavigationIsInTheHeaders(t *testing.T) {
 	a := phoneApp(t, "ios")
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
-	for _, want := range []string{S("tab.sessions"), S("tab.chat"), S("tab.settings")} {
-		info, ok := tt.AccessByRole(ui.RoleButton, want)
+	for _, want := range []string{S("header.back"), S("header.more")} {
+		info, ok := tt.AccessNamed(want)
 		if !ok {
-			t.Errorf("tab %q is not a named button", want)
-			continue
+			t.Fatalf("conversation header has no %q", want)
 		}
-		if info.Bounds.H < 40 {
-			t.Errorf("tab %q is %g tall, want a thumb target", want, info.Bounds.H)
+		if info.Bounds.H < TouchTarget || info.Bounds.W < TouchTarget {
+			t.Errorf("%q is %g×%g, want a thumb target", want, info.Bounds.W, info.Bounds.H)
 		}
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("tab.terminal")); ok {
+		t.Error("a Hermes conversation exposed a terminal switch")
+	}
+	a.showSessionList()
+	tt.Frame()
+	settings, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
+	if !ok {
+		t.Fatal("phone list header has no Settings control")
+	}
+	if settings.Bounds.Y > 120 {
+		t.Errorf("list Settings control is at y=%g, want it in the header", settings.Bounds.Y)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("tab.sessions")); ok {
+		t.Error("list page still draws a bottom Sessions tab button")
 	}
 }
 
@@ -175,8 +95,8 @@ func TestPhoneControlsAreThumbSized(t *testing.T) {
 	}
 }
 
-func TestSwipeBackFromTheEdgeReturnsToTheList(t *testing.T) {
-	drag := func(fromX, toX float32) bool {
+func TestSwipeBackFromTheEdgeOpensTheSessionDrawer(t *testing.T) {
+	opens := func(fromX, toX float32) bool {
 		a := phoneApp(t, "ios")
 		tt := ui.NewTester(a.View, 390, 844)
 		tt.Frame()
@@ -191,16 +111,16 @@ func TestSwipeBackFromTheEdgeReturnsToTheList(t *testing.T) {
 		tt.Frame()
 		tt.Release(ui.Point{X: toX, Y: 404})
 		tt.Frame()
-		return !a.hasSel.Get()
+		return a.mobileDrawerOpen()
 	}
-	if !drag(8, 200) {
-		t.Error("a rightward drag from the left edge did not return to the session list")
+	if !opens(8, 200) {
+		t.Error("a rightward drag from the left edge did not open the session drawer")
 	}
-	if drag(200, 380) {
-		t.Error("a drag that began in the middle of the transcript navigated; it belongs to the scroller")
+	if opens(200, 380) {
+		t.Error("a drag that began in the middle of the transcript opened the drawer; it belongs to the scroller")
 	}
-	if drag(8, 40) {
-		t.Error("a short nudge from the edge navigated; the threshold is a quarter of the width")
+	if opens(8, 40) {
+		t.Error("a short nudge from the edge opened the drawer; the threshold is a quarter of the width")
 	}
 }
 
@@ -221,19 +141,26 @@ func TestSwipeBackIsOffOnADesktop(t *testing.T) {
 
 func TestPhoneKeepsSafeAreaInsets(t *testing.T) {
 	a := phoneApp(t, "ios")
+	a.showSessionList()
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.SetInsets(24, 0, 28, 0)
 	tt.Frame()
-	tab, ok := tt.AccessNamed(S("tab.sessions"))
+	gear, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
 	if !ok {
-		t.Fatal("no tab bar with insets applied")
+		t.Fatal("no Settings control in the list header")
 	}
-	bottom := tab.Bounds.Y + tab.Bounds.H
-	if bottom > 844 {
-		t.Errorf("the tab bar ends at y=%g, past the window's %d", bottom, 844)
+	if gear.Bounds.Y < 23.5 || gear.Bounds.Y+gear.Bounds.H > 844-28 {
+		t.Errorf("header Settings is %+v, outside the phone's safe area", gear.Bounds)
 	}
-	if bottom < 844-28-ToolbarHeight-4 {
-		t.Errorf("the tab bar ends at y=%g, which is above the safe area; the inset was applied twice", bottom)
+	list, ok := tt.AccessByRole(ui.RoleList, S("tab.sessions"))
+	if !ok {
+		t.Fatal("no session list on the phone")
+	}
+	if list.Bounds.Y < 23.5 || list.Bounds.Y+list.Bounds.H > 844-28+0.5 {
+		t.Errorf("session list %+v ignores the phone's safe area", list.Bounds)
+	}
+	if list.Bounds.Y+list.Bounds.H < 600 {
+		t.Errorf("session list ends at %g, leaving the page collapsed", list.Bounds.Y+list.Bounds.H)
 	}
 }
 

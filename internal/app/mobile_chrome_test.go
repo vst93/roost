@@ -42,22 +42,26 @@ func namedNodes(tt *ui.Tester, name string) []ui.AccessInfo {
 	return out
 }
 
-func TestPhoneHidesTheFloatingGearAndKeepsTheTabSettings(t *testing.T) {
-	// Phone: the bottom-left floating gear is gone (the tab bar already has
-	// Settings), and the tab remains.
+func TestPhoneSettingsGearLivesInListHeader(t *testing.T) {
+	// Phone: Settings is one glass key in the session list header, not a
+	// persistent bottom tab and not the desktop's floating bottom-left gear.
 	a := phoneApp(t, "ios")
 	a.showSessionList()
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
 	settings := namedNodes(tt, S("header.settings"))
 	if len(settings) != 1 {
-		t.Fatalf("phone has %d controls named Settings, want only the tab bar's", len(settings))
+		t.Fatalf("phone has %d controls named Settings, want one in the list header", len(settings))
 	}
-	if settings[0].Bounds.X < 200 {
-		t.Errorf("the phone's Settings control is at x=%g, which is the sidebar gear's place", settings[0].Bounds.X)
+	if settings[0].Bounds.X < 200 || settings[0].Bounds.Y > 120 {
+		t.Errorf("the phone's Settings control is at %+v, want the list header's right side", settings[0].Bounds)
 	}
-	if _, ok := tt.AccessNamed(S("tab.settings")); !ok {
-		t.Error("the phone has no settings tab")
+	if err := tt.Click(S("header.settings")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.screen.Peek() != ScreenSettings {
+		t.Fatal("the list header's Settings control did not open settings")
 	}
 	// Desktop narrow window at the same size keeps the floating gear: a narrow
 	// desktop is not a phone.

@@ -197,6 +197,9 @@ func (a *App) shortcutEscape() {
 	case a.screen.Get() == ScreenSettings:
 		a.backSettings(compactSettings())
 		a.refresh()
+	case a.phone() && a.mobileDrawer != nil && a.mobileDrawer.Get():
+		a.mobileDrawer.Set(false)
+		a.refresh()
 	case a.originalTerminalVisible() && a.terminalOnly() && !wide():
 		a.showSessionList()
 	case a.termOpen.Get() && !a.terminalOnly():

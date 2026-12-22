@@ -69,6 +69,15 @@ func fadePageIn(el ui.Element, a ui.Animation) ui.Element {
 	)
 }
 
+// slideDrawerIn brings a side drawer in from the leading edge. The offset is
+// the drawer's width so it starts fully off screen.
+func slideDrawerIn(el ui.Element, offset float32, a ui.Animation) ui.Element {
+	return el.Style(
+		ui.Animate(&ui.Transition{Animation: a, Pose: true, Opacity: true}),
+		style.Enter(style.X(-offset), style.Opacity(0)),
+	)
+}
+
 // sheetUp raises a bottom sheet into place with a short fade instead of the
 // desktop dialog's centered scale.
 func sheetUp(el ui.Element, y float32, a ui.Animation) ui.Element {

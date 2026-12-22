@@ -210,6 +210,7 @@ func (a *App) overlays() {
 	// revision, and a layer remade under them replays its arrival pose each
 	// time, which reads as the dialog shaking in place.
 	a.confirmOverlay()
+	a.mobileDrawerOverlay()
 }
 
 func (a *App) overlaySurface(panel ui.Element) ui.Element {
@@ -330,9 +331,6 @@ func (a *App) narrowView() {
 			}
 			a.conversationPane(bar)
 		})
-		if a.phone() {
-			a.tabBar()
-		}
 	})
 	if a.phone() && !ui.Untrack(c.Preferences).ReduceMotion && a.narrowPageSet && showConversation != a.narrowPageConv {
 		// Moving between the list and a conversation fades the new page in;
@@ -365,7 +363,7 @@ func (a *App) swipeBack(pane ui.Element) {
 				travel := a.swipe.lastX - a.swipe.startX
 				a.swipe = swipeState{}
 				if travel >= w/4 {
-					a.showSessionList()
+					a.openMobileDrawer()
 				}
 			}
 		}
@@ -1059,74 +1057,6 @@ func (a *App) label(text string, col style.Color) ui.Element {
 	return ui.Text(text).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.LetterSpacing(TrackingLabel(FontLabel)), style.TextColor(col))
 }
 
-type tabBarState struct {
-	active      int
-	middleGlyph string
-	middleLabel string
-}
-
-func (a *App) tabBarStateKey() tabBarState {
-	active := 0
-	if a.hasSel.Peek() || a.termOpen.Peek() {
-		active = 1
-	}
-	glyph, label := "chat", S("tab.chat")
-	if a.originalTerminalVisible() || a.inventory.Peek() == inventoryHerdr && !a.hasSel.Peek() {
-		glyph, label = "terminal", S("tab.terminal")
-	}
-	return tabBarState{active: active, middleGlyph: glyph, middleLabel: label}
-}
-
-func (a *App) tabBar() {
-	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space12, Space8, Space12), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
-		ui.DynamicOn(func() tabBarState {
-			a.rev.Get()
-			return a.tabBarStateKey()
-		}, func(st tabBarState) {
-			dock := ui.Row().Style(style.Width(style.Fill), style.MaxWidth(360), style.Height(TouchTarget+Space12), style.Padding(Space4), style.Gap(Space4), style.Align(style.Stretch), style.Radius(RadiusPill))
-			dock.Draw(func(p *ui.Painter, r ui.Rect) {
-				a.paintLensHighlight(p, r, float32(st.active), 3)
-			})
-			a.floatingSurface(dock, a.pal.glassSurface(.42, .36))
-			dock.Children(func() {
-				tab := func(index int, glyph, label string, fn func()) {
-					col := a.pal.Text3
-					if index == st.active {
-						col = a.pal.Text
-					}
-					e := ui.Column().Style(
-						style.Grow(1), style.Basis(0), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center),
-						style.Gap(Space4), style.Radius(RadiusPill),
-						style.Hover(style.Background(a.pal.Hover.Alpha(.35))),
-						style.Pressed(style.Scale(.95)),
-						ui.Animate(colourTransition()),
-					).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
-					e.FocusRing(true)
-					e.Children(func() {
-						ui.Icon(icon(glyph)).Style(style.Width(20), style.Height(20), style.TextColor(col))
-						ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(col), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")).AccessHidden(true)
-					})
-					e.OnClick(func() {
-						a.tapHaptic()
-						fn()
-					})
-				}
-				tab(0, "sessions", S("tab.sessions"), func() { a.showSessionList() })
-				tab(1, st.middleGlyph, st.middleLabel, func() {
-					switch {
-					case a.termOpen.Get() && !a.terminalOnly():
-						a.returnToChat()
-					case a.termOpen.Get() && a.terminalOnly():
-						// A terminal-only pane has no chat to show.
-					case !a.hasSel.Get():
-						a.selectFirst()
-					}
-				})
-				tab(2, "gear", S("tab.settings"), func() { a.openSettings() })
-			})
-		})
-	})
-}
 func (a *App) conversationPane(bar ui.TitleBar) {
 	ui.Dynamic(func() {
 		a.rev.Get()
@@ -1329,23 +1259,7 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		// Actions live in the workspace row below, and settings sits at the
 		// bottom-left where a person looks for it.
 		if a.phone() {
-			// A phone has no room for a wordmark beside a three-segment
-			// switch: the brand is dropped and the module switch is the
-			// header, full width, at the top where the thumb reaches it.
-			ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space8, 0, Space8), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
-				ui.DynamicOn(func() string {
-					a.rev.Get()
-					return a.inventoryChoicesKey()
-				}, func(key string) {
-					if !strings.Contains(key, ",") {
-						// With one module there is nothing to switch: the row keeps
-						// the brand so it is not an empty band under the status bar.
-						ui.Text("roost").Style(style.Font(SerifDisplay), style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText), style.NoShrink(true))
-						return
-					}
-					a.inventorySelector()
-				})
-			})
+			a.phoneSidebarHeader(top)
 		} else {
 			ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
 				ui.Text("roost").Style(style.Font(SerifDisplay), style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText), style.NoShrink(true))
@@ -2455,6 +2369,10 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 		ui.Row().Style(style.Height(surfaceHeight), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Radius(RadiusPanel)).DragWindow().Material(a.pal.barSurface()).Children(func() {
 			if !wide() {
 				bareIconSquare("chevron-left", S("header.back"), a.actionSize()).OnClick(func() {
+					if a.phone() {
+						a.openMobileDrawer()
+						return
+					}
 					a.showSessionList()
 				})
 			}
@@ -2602,6 +2520,12 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 								st.WideChat = !st.WideChat
 							})
 						})
+						if a.phone() {
+							m.Separator()
+							m.Item(S("header.settings")).OnClick(func() {
+								a.openSettings()
+							})
+						}
 						if a.phone() && a.closable(s) {
 							m.Separator()
 							m.Item(S("pane.close")).OnClick(func() {

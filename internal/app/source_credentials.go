@@ -14,6 +14,18 @@ type sourceKeychain interface {
 	Delete(string) error
 }
 
+// appKeychain adapts mygo.Secrets to the simple three-method store this app
+// snapshots and rolls back. Newer MyGo versions take extra SecretOptions on Set;
+// roost does not use them, and keeping the narrow interface keeps test doubles
+// and rollback code small.
+type appKeychain struct{}
+
+func (appKeychain) Get(key string) ([]byte, error)     { return mygo.Secrets.Get(key) }
+func (appKeychain) Set(key string, value []byte) error { return mygo.Secrets.Set(key, value) }
+func (appKeychain) Delete(key string) error            { return mygo.Secrets.Delete(key) }
+
+var appSecrets sourceKeychain = appKeychain{}
+
 type sourceCredential struct {
 	field, value string
 	remove       bool
@@ -87,7 +99,7 @@ func (a *App) clearSourceCredentials() {
 		return
 	}
 	id := a.form.editing.ID
-	_, err := writeSourceCredentials(mygo.Secrets, id, []sourceCredential{
+	_, err := writeSourceCredentials(appSecrets, id, []sourceCredential{
 		{field: "token", remove: true}, {field: "user", remove: true}, {field: "pass", remove: true},
 		{field: "sshpass", remove: true}, {field: "sshkeypass", remove: true},
 	})

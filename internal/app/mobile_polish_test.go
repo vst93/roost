@@ -6,26 +6,68 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 )
 
-// The phone tab bar is a floating glass dock with visible labels, not a flat
-// full-width desktop strip, and its selected pill stays inside the safe area.
-func TestPhoneTabBarIsAFloatingLabelledDock(t *testing.T) {
-	a := phoneApp(t, "ios")
+// The phone list header offers the module as a compact menu (instead of a
+// full-width segmented bar), and the search row is a wide glass capsule with
+// only the filter/alert actions beside it.
+func TestPhoneListHeaderHasModuleMenuAndSearchPill(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	waitSessions(t, a)
+	a.client.Add(t.Context(), core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}, func(core.Source) (adapter.Adapter, error) {
+		return workspaceFixture{sent: make(chan string, 4)}, nil
+	})
+	waitForApp(t, a, func() bool {
+		conn, ok := a.client.Conn("herdr")
+		return ok && conn.State == client.StateConnected
+	})
+	a.hasSel.Set(false)
+	a.setInventory(inventoryHermes)
+	a.refresh()
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
-	for _, want := range []string{S("tab.sessions"), S("tab.chat"), S("tab.settings")} {
-		info, ok := tt.AccessByRole(ui.RoleButton, want)
-		if !ok {
-			t.Fatalf("tab %q missing", want)
+	if !tt.HasText(S("tab.sessions")) {
+		t.Fatalf("phone list has no Sessions title: %v", tt.Texts())
+	}
+	var module ui.Rect
+	for _, info := range tt.AccessAll() {
+		if info.Name == inventoryLabel(inventoryHermes) && info.Bounds.W > 0 && info.Bounds.Y < 120 {
+			module = info.Bounds
+			break
 		}
-		if info.Bounds.X <= 0 || info.Bounds.X+info.Bounds.W >= 390 {
-			t.Errorf("tab %q spans x=%g..%g, want it inset inside the floating dock", want, info.Bounds.X, info.Bounds.X+info.Bounds.W)
-		}
-		if !tt.HasText(want) {
-			t.Errorf("tab %q has no visible label: %v", want, tt.Texts())
-		}
+	}
+	if module.W <= 0 {
+		t.Fatalf("current module is not a compact menu control: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: module.X + module.W/2, Y: module.Y + module.H/2})
+	tt.Frame()
+	if !tt.HasText(inventoryLabel(inventoryHerdr)) {
+		t.Fatalf("module menu has no Herdr entry: %v", tt.Texts())
+	}
+	if err := tt.Click(inventoryLabel(inventoryHerdr)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.inventory.Peek() != inventoryHerdr {
+		t.Fatalf("module menu did not switch inventory: %v", a.inventory.Peek())
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, S("header.search"))
+	if !ok {
+		t.Fatal("phone search field missing")
+	}
+	if field.Bounds.W < 170 {
+		t.Errorf("phone search field is %g wide, want the row's width beside the filter", field.Bounds.W)
+	}
+	more, ok := tt.AccessNamed(S("header.more"))
+	if !ok {
+		t.Fatal("list header overflow missing")
+	}
+	if more.Bounds.Y > field.Bounds.Y+field.Bounds.H {
+		t.Errorf("overflow %+v is below the search row %+v, want it in the header above", more.Bounds, field.Bounds)
 	}
 }
 
@@ -218,5 +260,81 @@ func TestPhoneSplitScreenLabelsEachPane(t *testing.T) {
 		if !tt.HasText(title) {
 			t.Errorf("phone split screen has no label for %q: %v", title, tt.Texts())
 		}
+	}
+}
+
+// Opening the session drawer from a conversation keeps the conversation
+// selected underneath; picking another row switches to it and closes the
+// drawer, and Escape closes the drawer without changing the selection.
+func TestPhoneSessionDrawerSwitchesSessionsWithoutLeavingDetail(t *testing.T) {
+	a := phoneApp(t, "ios")
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if err := tt.Click(S("header.back")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	if !a.mobileDrawerOpen() || !a.hasSel.Get() {
+		t.Fatal("opening the drawer changed the selected session or did not open")
+	}
+	items := a.sidebarItems()
+	var target core.SessionKey
+	for _, it := range items {
+		if !it.header && it.row.Session.ID != "" && it.row.Session.Key() != a.selected.Get() {
+			target = it.row.Session.Key()
+			break
+		}
+	}
+	if target.ID == "" {
+		t.Fatal("fixture has no second session for the drawer")
+	}
+	row, ok := a.sidebarRows[target]
+	if !ok {
+		t.Fatalf("drawer did not mount row %v", target)
+	}
+	b := row.Bounds()
+	tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+	tt.Frame()
+	if a.mobileDrawerOpen() {
+		t.Fatal("picking a session did not close the drawer")
+	}
+	if a.selected.Get() != target {
+		t.Fatalf("drawer picked %v, want %v", a.selected.Get(), target)
+	}
+	// Escape closes the drawer while keeping the open session.
+	tt.Click(S("header.back"))
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	if !a.mobileDrawerOpen() {
+		t.Fatal("drawer did not reopen")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.mobileDrawerOpen() || !a.hasSel.Get() || a.selected.Get() != target {
+		t.Fatal("Escape should close the drawer and keep the conversation")
+	}
+}
+
+// The phone composer keeps one copy of an input-method composition and a run
+// of backspaces clears the whole draft, matching a native text field.
+func TestPhoneComposerHandlesCompositionAndBackspace(t *testing.T) {
+	a := phoneApp(t, "ios")
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if err := tt.Click(S("composer.label")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Compose("你好", 2)
+	tt.Compose("你好世界", 4)
+	tt.Type("你好世界")
+	if got := a.composer.Get(); got != "你好世界" {
+		t.Fatalf("composition committed %q, want one copy", got)
+	}
+	for range len([]rune("你好世界")) {
+		tt.Key(0, ui.KeyBackspace)
+	}
+	if got := a.composer.Get(); got != "" {
+		t.Fatalf("holding backspace left %q, want an empty draft", got)
 	}
 }

@@ -446,6 +446,8 @@ type App struct {
 	composerOverlayHeight      *ui.Signal[float32]
 	platform                   string
 	swipe                      swipeState
+	mobileDrawer               *ui.Signal[bool]
+	draftSaveTimer             *time.Timer
 	narrowPageSet              bool
 	narrowPageConv             bool
 	sidebarWidth               float32
@@ -950,6 +952,9 @@ func (a *App) showSessionList() {
 		return
 	}
 	a.tapHaptic()
+	if a.mobileDrawer != nil {
+		a.mobileDrawer.Set(false)
+	}
 	if a.routeOpen != nil {
 		a.routeOpen.Set(false)
 	}
@@ -970,6 +975,9 @@ func (a *App) open(k core.SessionKey) {
 		return
 	}
 	a.tapHaptic()
+	if a.mobileDrawer != nil {
+		a.mobileDrawer.Set(false)
+	}
 	if a.routeOpen != nil {
 		a.routeOpen.Set(false)
 	}
@@ -1133,6 +1141,9 @@ func (a *App) openRoom(k core.SessionKey) {
 	room, ok := a.client.Room(k)
 	if !ok {
 		return
+	}
+	if a.mobileDrawer != nil {
+		a.mobileDrawer.Set(false)
 	}
 	a.requestReveal = nil
 	a.requestPanel = nil
@@ -2181,6 +2192,30 @@ func (a *App) restoreReading(k core.SessionKey) {
 func (a *App) saveDraft() {
 	a.persistDraft()
 }
+
+// scheduleDraftSave coalesces typing and IME composition edits into one local
+// write after a short pause. Writing local.json on every keystroke blocked the
+// UI thread on phones and fought the keyboard's composition updates.
+func (a *App) scheduleDraftSave(k core.SessionKey, text string) {
+	if a.draftSaveTimer != nil {
+		a.draftSaveTimer.Stop()
+	}
+	key, value := k, text
+	a.draftSaveTimer = time.AfterFunc(220*time.Millisecond, func() {
+		a.update(func() {
+			if a.local == nil || a.local.Err() != nil {
+				return
+			}
+			if a.local.Get(key).Draft == value {
+				return
+			}
+			_ = a.local.Update(key, func(s *store.SessionLocal) {
+				s.Draft = value
+				s.DraftUnconfirmed = false
+			})
+		})
+	})
+}
 func (a *App) persistDraft() bool {
 	if a.selected.Get().ID == "" {
 		return true
@@ -2315,6 +2350,9 @@ func (a *App) initSignals() {
 	}
 	if a.hasSel == nil {
 		a.hasSel = ui.NewSignal(false)
+	}
+	if a.mobileDrawer == nil {
+		a.mobileDrawer = ui.NewSignal(false)
 	}
 	if a.turnTop == nil {
 		a.turnTop = ui.NewSignal(0)

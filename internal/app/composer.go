@@ -451,7 +451,11 @@ func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 	in.OnChange(func() {
 		a.commandIndex = 0
 		a.commandSuppressed = ""
-		a.saveDraft()
+		if a.phone() {
+			a.scheduleDraftSave(k, a.composer.Peek())
+		} else {
+			a.saveDraft()
+		}
 	})
 	in.OnPaste(func(text string) bool {
 		return a.pasteIntoComposer(k, text)

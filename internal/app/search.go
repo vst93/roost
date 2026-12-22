@@ -261,15 +261,19 @@ func (a *App) sidebarSearchField(kind inventoryKind) {
 		q = ui.NewSignal(a.sidebarNav.query)
 		a.sidebarNav.querySig = q
 	}
+	radius, padSide := RadiusControl, Space8
+	if a.phone() {
+		radius, padSide = RadiusPill, Space12
+	}
 	field := ui.Row().Key("sidebar-search-field").Style(
 		style.Grow(1),
 		style.MinWidth(0),
 		style.Height(a.actionSize()),
 		style.MinHeight(a.actionSize()),
 		style.Gap(Space8),
-		style.Padding(0, Space8),
+		style.Padding(0, padSide),
 		style.Align(style.Center),
-		style.Radius(RadiusControl),
+		style.Radius(radius),
 		style.BorderWidth(1),
 		style.BorderColor(a.pal.fieldRim()),
 		style.FocusVisible(style.BorderColor(a.pal.AccentText)),

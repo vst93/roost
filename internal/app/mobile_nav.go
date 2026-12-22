@@ -1,0 +1,176 @@
+package app
+
+import (
+	"fmt"
+	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// openMobileDrawer shows the session list as a side drawer over the open
+// conversation, keeping the selected session open underneath. Switching to
+// another row swaps the conversation and closes the drawer; the conversation
+// behind never unmounts, so its scroll and editor keep their state.
+func (a *App) openMobileDrawer() {
+	if !a.phone() || a.mobileDrawer == nil {
+		return
+	}
+	a.mobileDrawer.Set(true)
+	a.tapHaptic()
+	a.refresh()
+}
+
+func (a *App) closeMobileDrawer() {
+	if a.mobileDrawer == nil || !a.mobileDrawer.Get() {
+		return
+	}
+	a.mobileDrawer.Set(false)
+	a.refresh()
+}
+
+func (a *App) mobileDrawerOpen() bool {
+	return a.mobileDrawer != nil && a.mobileDrawer.Get()
+}
+
+// mobileDrawerOverlay draws the phone's side drawer above the conversation
+// page and its header. A keyed layer keeps the list mounted while the drawer is
+// open instead of rebuilding it on every revision.
+func (a *App) mobileDrawerOverlay() {
+	if !a.phone() || a.mobileDrawer == nil {
+		return
+	}
+	ui.DynamicOn(func() bool {
+		a.rev.Get()
+		return a.screen.Get() == ScreenChat && a.hasSel.Get() && a.mobileDrawer.Get()
+	}, func(open bool) {
+		if !open {
+			return
+		}
+		a.mobileDrawerView()
+	})
+}
+
+func (a *App) mobileDrawerView() {
+	c := ui.Current()
+	w, h := windowSize(c)
+	if w <= 0 || h <= 0 {
+		return
+	}
+	drawerW := min(float32(360), w-56)
+	if drawerW < 220 {
+		drawerW = max(0, w-32)
+	}
+	bar := c.TitleBar().Peek()
+	ui.Overlay(func() {
+		back := ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0)).Modal()
+		if !ui.Untrack(c.Preferences).ReduceTransparency {
+			back.Material(glass.Blur{Radius: OverlayBlur})
+		}
+		back.Children(func() {
+			ui.Box().Style(
+				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+				style.Background(style.RGBA(0, 0, 0, .34)),
+			).OnClick(func() { a.closeMobileDrawer() })
+		})
+		back.Children(func() {
+			panel := ui.Column().Style(
+				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(drawerW),
+				style.Radius(0, RadiusPanel, RadiusPanel, 0), style.Overflow(style.Clip),
+			)
+			panel.Material(a.pal.glassSurface(.80, .72))
+			panel = a.pal.Elevation(panel)
+			if !ui.Untrack(c.Preferences).ReduceMotion {
+				panel = slideDrawerIn(panel, drawerW, ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut})
+			}
+			panel.Children(func() {
+				a.sidebar(bar)
+			})
+		})
+		// Escape closes the drawer before the system back returns to the list.
+		back.OverlayShortcut(0, ui.KeyEscape, func() { a.closeMobileDrawer() })
+	})
+}
+
+// phoneSidebarHeader is the phone list's top bar: a large page title, the
+// current module as a compact menu instead of a full-width segmented strip,
+// then Settings and the list overflow. Pulling the module switch into a menu
+// leaves the row a comfortable thumb height and keeps the title readable at
+// 320 points.
+func (a *App) phoneSidebarHeader(top float32) {
+	ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
+		ui.Text(S("tab.sessions")).Style(
+			style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(a.pal.Text),
+			style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
+		)
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			return a.inventoryChoicesKey()
+		}, func(_ string) {
+			choices := a.inventoryChoices()
+			current := a.inventory.Peek()
+			if len(choices) > 1 {
+				a.phoneModuleButton(current, choices)
+				return
+			}
+			// One module is already the only one shown; a quiet pill names it
+			// without pretending to be a switch.
+			ui.Text(inventoryLabel(current)).Style(
+				style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text3),
+				style.Padding(Space4, Space8), style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(.22)),
+				style.NoShrink(true),
+			)
+		})
+		a.glassIconSquare("gear", S("header.settings"), a.actionSize()).OnClick(func() {
+			a.openSettings()
+		})
+		a.sidebarPhoneOverflow(a.inventory.Peek())
+	})
+}
+
+func (a *App) phoneModuleButton(current inventoryKind, choices []inventoryKind) {
+	label := inventoryLabel(current)
+	b := ui.ButtonBase().Style(
+		style.Height(a.actionSize()), style.Padding(0, Space12), style.Gap(Space4),
+		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
+		style.Radius(RadiusPill), style.Pressed(style.Scale(.95)),
+		ui.Animate(colourTransition()),
+	).Label(label).Tooltip(S("sidebar.moduleMenu"))
+	b.Material(a.pal.controlGlass())
+	b.FocusRing(true)
+	b.Children(func() {
+		ui.Text(label).Style(style.FontSize(FontBodySm), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.MaxLines(1))
+		ui.Icon(icon("chevron-down")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text2), style.NoShrink(true))
+	})
+	b.PopoverMenuButton(func(m *ui.Menu) {
+		for _, kind := range choices {
+			kind := kind
+			m.Item(inventoryLabel(kind)).Checked(kind == current).OnClick(func() {
+				if a.inventory.Peek() != kind {
+					a.setInventory(kind)
+					a.tapHaptic()
+				}
+			})
+		}
+	}, a.glassMenu())
+}
+
+// phoneSidebarToolbar is the list's action row on a phone. With the module
+// switch and overflow moved up into the header, the search capsule gets the
+// full row beside the filter and alert controls, and the filtered count stays
+// on the same line.
+func (a *App) phoneSidebarToolbar(kind inventoryKind) {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space12, Space8, Space12), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		a.sidebarSearchField(kind)
+		a.sidebarCountInline()
+		if n := len(a.client.Asks()); n > 0 {
+			a.glassIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
+				a.openRequests()
+			})
+		} else if n := len(a.needsSessions()); n > 0 {
+			a.glassIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()).Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
+				a.nextNeeds()
+			})
+		}
+		a.sidebarFilterButton()
+	})
+}

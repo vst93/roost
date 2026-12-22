@@ -246,13 +246,18 @@ func TestSettingsMobileAdvancedKindAndSingleSafeArea(t *testing.T) {
 	tt.Resize(390, 844)
 	tt.SetInsets(24, 0, 28, 0)
 	tt.Frame()
-	var tab ui.Rect
-	for _, node := range tt.AccessAll() {
-		if node.Role == ui.RoleButton && node.Name == S("tab.settings") && node.Bounds.Y > tab.Y {
-			tab = node.Bounds
-		}
+	gear, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
+	if !ok {
+		t.Fatal("phone list header missing Settings")
 	}
-	if bottom := tab.Y + tab.H; bottom < 800 || bottom > 816 {
-		t.Fatal("insets duplicated or ignored", tab)
+	if gear.Bounds.Y < 23.5 || gear.Bounds.Y+gear.Bounds.H > 816 {
+		t.Fatal("phone header ignores safe area", gear.Bounds)
+	}
+	list, ok := tt.AccessByRole(ui.RoleList, S("tab.sessions"))
+	if !ok {
+		t.Fatal("phone session list missing")
+	}
+	if list.Bounds.Y+list.Bounds.H > 816.5 || list.Bounds.Y+list.Bounds.H < 600 {
+		t.Fatal("phone list ignores safe area or collapsed", list.Bounds)
 	}
 }

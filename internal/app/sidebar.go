@@ -349,35 +349,14 @@ func (a *App) nextNeeds() {
 func (a *App) sidebarToolbar(kind inventoryKind) {
 	a.ensureSidebarSignals()
 	a.resolveWorkspaceSource()
-	padH, gap := Space12, Space4
 	if a.phone() {
-		// The phone row is tighter at both ends so the search field keeps more
-		// of the width beside its controls.
-		padH, gap = Space8, Space4
+		a.phoneSidebarToolbar(kind)
+		return
 	}
+	padH, gap := Space12, Space4
 	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, padH, Space4, padH), style.Gap(gap), style.Align(style.Center)).Children(func() {
 		a.sidebarSearchField(kind)
 		a.sidebarCountInline()
-		if a.phone() {
-			// A phone's top row keeps only the controls a person presses while
-			// reading or narrowing the list: the search field, the compact
-			// count while narrowed, alerts when there are any, and the filter.
-			// Creating a session and recent searches are occasional, so they
-			// live in one overflow menu instead of taking the width the search
-			// field needs.
-			if n := len(a.client.Asks()); n > 0 {
-				a.glassIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
-					a.openRequests()
-				})
-			} else if n := len(a.needsSessions()); n > 0 {
-				a.glassIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()).Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
-					a.nextNeeds()
-				})
-			}
-			a.sidebarFilterButton()
-			a.sidebarPhoneOverflow(kind)
-			return
-		}
 		if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
 			a.glassIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
 				a.openNewChat()

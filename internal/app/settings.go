@@ -41,6 +41,9 @@ func (a *App) openSettings() {
 	if a.blockQueueEditNavigation() {
 		return
 	}
+	if a.mobileDrawer != nil {
+		a.mobileDrawer.Set(false)
+	}
 	// The quick-settings panel is a stop on the chat page, not something to
 	// carry into settings and back: clicking the gear navigates away, so the
 	// panel closes and the way back shows no leftover popup.
@@ -1527,7 +1530,7 @@ func (a *App) saveSource() {
 		}
 		return vault.restore(oldKeyID, previousKey)
 	}
-	rollback, err := writeSourceCredentials(mygo.Secrets, src.ID, []sourceCredential{
+	rollback, err := writeSourceCredentials(appSecrets, src.ID, []sourceCredential{
 		{field: "token", value: a.form.token.Get()},
 		{field: "user", value: a.form.user.Get()},
 		{field: "pass", value: a.form.pass.Get()},

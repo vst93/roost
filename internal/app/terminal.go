@@ -802,6 +802,10 @@ func (a *App) terminalHeaderActions() {
 					t.copyErr = a.writeClipboard(snapshotText(t))
 					t.copied = t.copyErr == nil
 				})
+				m.Separator()
+				m.Item(S("header.settings")).OnClick(func() {
+					a.openSettings()
+				})
 				if a.closable(t.pane) {
 					m.Separator()
 					m.Item(S("pane.close")).OnClick(func() {
