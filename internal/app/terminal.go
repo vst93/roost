@@ -956,6 +956,7 @@ func (a *App) terminalQuickKeys(t *termPane) {
 		{S("terminal.keyEsc"), "Esc", "", "esc"},
 		{S("terminal.keyTab"), "Tab", "", "tab"},
 		{S("terminal.keyCtrlC"), "^C", "", "ctrl+c"},
+		{S("terminal.keyEnter"), "Enter", "", "Enter"},
 		{S("terminal.keyUp"), "", "arrow-up", "up"},
 		{S("terminal.keyDown"), "", "arrow-down", "down"},
 		{S("terminal.keyLeft"), "", "arrow-left", "left"},

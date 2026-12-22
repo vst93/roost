@@ -171,7 +171,7 @@ func TestPhoneTerminalShowsQuickKeys(t *testing.T) {
 	waitTerminal(t, a)
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
-	for _, want := range []string{S("terminal.keyEsc"), S("terminal.keyTab"), S("terminal.keyCtrlC"), S("terminal.keyUp")} {
+	for _, want := range []string{S("terminal.keyEsc"), S("terminal.keyTab"), S("terminal.keyCtrlC"), S("terminal.keyEnter"), S("terminal.keyUp")} {
 		info, ok := tt.AccessByRole(ui.RoleButton, want)
 		if !ok {
 			t.Fatalf("terminal quick key %q missing: %v", want, tt.Texts())
