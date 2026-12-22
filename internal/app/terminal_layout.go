@@ -371,7 +371,8 @@ func (a *App) originalTerminalDeckView() {
 	}
 	a.splitAreas = map[string]ui.Element{}
 	source := a.term.key.Source
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, Space4, paneInset, Space4), style.Gap(Space4)).Children(func() {
+	inset := a.terminalSideInset()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, inset, paneInset, inset), style.Gap(Space4)).Children(func() {
 		ui.Dynamic(func() {
 			a.rev.Get()
 			if cur := a.term; cur != nil {
@@ -443,10 +444,15 @@ func (a *App) appendScreenNode(n *screenNode, source core.SourceID) {
 // takes the place of the gap the two tiles had before, so a drag moves the
 // border and one side grows while the other gives up the same space.
 func (a *App) splitDivider(n *screenNode, source core.SourceID, down bool) {
+	thick := Space4
+	if a.phone() {
+		// A finger needs more than a four-point seam to catch a split divider.
+		thick = Space12
+	}
 	var attrs []style.Attr
 	if down {
 		attrs = []style.Attr{
-			style.Width(style.Fill), style.Height(Space4), style.NoShrink(true),
+			style.Width(style.Fill), style.Height(thick), style.NoShrink(true),
 			style.Cursor(style.CursorResizeRow),
 			style.Hover(style.Background(a.pal.hoverWash())),
 			style.Pressed(style.Background(a.pal.pressWash())),
@@ -454,7 +460,7 @@ func (a *App) splitDivider(n *screenNode, source core.SourceID, down bool) {
 		}
 	} else {
 		attrs = []style.Attr{
-			style.Width(Space4), style.Height(style.Fill), style.NoShrink(true),
+			style.Width(thick), style.Height(style.Fill), style.NoShrink(true),
 			style.Cursor(style.CursorResizeColumn),
 			style.Hover(style.Background(a.pal.hoverWash())),
 			style.Pressed(style.Background(a.pal.pressWash())),
@@ -464,10 +470,13 @@ func (a *App) splitDivider(n *screenNode, source core.SourceID, down bool) {
 	handle := ui.Box().Style(attrs...).Role(ui.RoleSeparator).Label(S("pane.resizeHandle"))
 	handle.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		active := a.splitDrag.active && a.splitDrag.key == n.key
-		if !p.Hovered() && !p.Pressed() && !active {
+		if !p.Hovered() && !p.Pressed() && !active && !a.phone() {
 			return
 		}
 		ink := a.pal.Accent
+		if !p.Hovered() && !p.Pressed() && !active {
+			ink = a.pal.Text3.Alpha(.35)
+		}
 		if down {
 			y := r.Y + r.H/2
 			p.Fill(ui.Rect{X: r.X + Space8, Y: y - 1, W: max(r.W-2*Space8, 0), H: 2}, ink, 1)

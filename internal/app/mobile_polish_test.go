@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
@@ -117,4 +118,78 @@ func TestPhoneSettingsIndexUsesGroupedCards(t *testing.T) {
 func rowCenter(a *App, k core.SessionKey) ui.Point {
 	b := a.sidebarRows[k].Bounds()
 	return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+}
+
+// A phone's preference page does not repeat the header title as a desktop
+// heading and keeps its controls inside a glass card at 320 points.
+func TestPhonePreferencePageDropsTheDuplicateHeading(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	waitSessions(t, a)
+	a.openSettings()
+	tt := ui.NewTester(a.View, 320, 740)
+	tt.Frame()
+	if err := tt.Click(S("settings.appearance")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	count := 0
+	for _, text := range tt.Texts() {
+		if text == S("settings.appearance") {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("appearance title appears %d times on a phone page, want only the header: %v", count, tt.Texts())
+	}
+	if !tt.HasText(S("settings.theme")) {
+		t.Fatalf("theme preference missing: %v", tt.Texts())
+	}
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleText || n.Role == ui.RoleGroup || n.Role == ui.RoleDialog {
+			continue
+		}
+		if n.Bounds.W <= 0 || n.Bounds.H <= 0 {
+			continue
+		}
+		if n.Bounds.X < -0.5 || n.Bounds.X+n.Bounds.W > 320.5 {
+			t.Errorf("control %q overflows the 320-point phone: %+v", n.Name, n.Bounds)
+		}
+	}
+}
+
+// The phone terminal shows quick keys above its line editor and sends the
+// chosen key through the runtime's key entry.
+func TestPhoneTerminalShowsQuickKeys(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	f := attachKeyboardFixture(t, a)
+	a.setInventory(inventoryHerdr)
+	a.open(core.SessionKey{Source: "herdr", ID: "w1:p1"})
+	waitTerminal(t, a)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	for _, want := range []string{S("terminal.keyEsc"), S("terminal.keyTab"), S("terminal.keyCtrlC"), S("terminal.keyUp")} {
+		info, ok := tt.AccessByRole(ui.RoleButton, want)
+		if !ok {
+			t.Fatalf("terminal quick key %q missing: %v", want, tt.Texts())
+		}
+		if info.Bounds.H < TouchTarget || info.Bounds.W < TouchTarget {
+			t.Errorf("quick key %q is %g×%g, want a thumb target", want, info.Bounds.W, info.Bounds.H)
+		}
+	}
+	esc, _ := tt.AccessByRole(ui.RoleButton, S("terminal.keyEsc"))
+	tt.FingerDown(ui.Point{X: esc.Bounds.X + esc.Bounds.W/2, Y: esc.Bounds.Y + esc.Bounds.H/2})
+	tt.FingerUp(ui.Point{X: esc.Bounds.X + esc.Bounds.W/2, Y: esc.Bounds.Y + esc.Bounds.H/2})
+	deadline := time.After(2 * time.Second)
+	select {
+	case got := <-f.sent:
+		if got != "w1:p1::esc" {
+			t.Fatalf("quick key sent %q, want the Escape key", got)
+		}
+	case <-deadline:
+		t.Fatal("quick key did not reach the terminal")
+	}
 }

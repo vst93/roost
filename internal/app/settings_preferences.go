@@ -103,6 +103,10 @@ func (a *App) preferenceChoice(key, label string, index int, options []string, c
 			row.options = append(row.options, lensOption{key: itoa(i), label: name})
 		}
 		width := min(float32(340), max(float32(220), w-2*Space16))
+		if a.phone() {
+			// The preference rows live inside a padded glass card on a phone.
+			width = max(float32(160), w-2*Space12-2*Space12)
+		}
 		ui.Row().Style(style.Width(width), style.MinWidth(width), style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4))).Children(func() {
 			a.lensControl([]lensRow{row}, func(_, option int) {
 				index = option
@@ -125,6 +129,9 @@ func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)
 	layout.Style(style.Padding(Space12, 0)).Children(func() {
 		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
 		width := min(float32(340), max(float32(220), w-2*Space16))
+		if a.phone() {
+			width = max(float32(160), w-2*Space12-2*Space12)
+		}
 		ui.Row().Style(style.Width(width), style.MinWidth(width), style.Gap(Space12), style.Align(style.Center), style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4))).Children(func() {
 			v := ui.NewSignal(float64(value))
 			ui.Text(func() string { return fmt.Sprint(int(v.Get())) }).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MinWidth(Space16), style.TextAlign(style.End))

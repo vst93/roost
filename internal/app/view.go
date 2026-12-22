@@ -1248,6 +1248,11 @@ func (a *App) latestButton() {
 	label := S("chat.latest")
 	surface := a.pal.chrome()
 	b := ui.ButtonBase().Label(label).Style(style.Height(a.actionSize()), style.Padding(0, Space12), style.Gap(Space8), style.Radius(RadiusPill), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: Space12, Spread: 0, Color: a.pal.Shadow.Alpha(.20)}))
+	if a.phone() {
+		// A phone's jump control is one round glass key over the transcript,
+		// with the word kept as its accessible name and tooltip.
+		b.Style(style.Width(a.actionSize()), style.Padding(0), style.Gap(0), style.Justify(style.Center), style.Align(style.Center))
+	}
 	hovered, pressed := surface, surface
 	hovered.tint = a.pal.Hover.Alpha(.34)
 	pressed.tint = a.pal.Selected.Alpha(.42)
@@ -1256,7 +1261,9 @@ func (a *App) latestButton() {
 	b = b.Style(style.Pressed(style.Scale(.97)), ui.Animate(colourTransition()))
 	b.Children(func() {
 		ui.Icon(icon("arrow-down")).Style(style.Width(14), style.Height(14), style.TextColor(ink))
-		ui.Text(label).Style(style.FontSize(12), style.TextColor(ink))
+		if !a.phone() {
+			ui.Text(label).Style(style.FontSize(12), style.TextColor(ink))
+		}
 	})
 	b.OnClick(func() {
 		a.following.Set(true)
@@ -2781,7 +2788,7 @@ func (a *App) showLoadEarlier() bool {
 }
 
 func (a *App) loadEarlierRow() {
-	ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Justify(style.Center), style.Padding(Space4, transcriptPad)).Children(func() {
+	ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Justify(style.Center), style.Padding(Space4, a.transcriptGutter())).Children(func() {
 		b := a.button(S("history.loadEarlier")).Disabled(func() bool { return a.transcriptOlder.Get() })
 		b.OnClick(func() {
 			a.loadOlderTranscript()
@@ -2874,7 +2881,8 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 		})
 		transcript.Key("transcript").Style(style.Grow(1),
 			style.Padding(func() style.Edges {
-				pad := style.Edges{Top: Space16 + listInset, Right: transcriptPad, Bottom: Space16, Left: transcriptPad}
+				gutter := a.transcriptGutter()
+				pad := style.Edges{Top: Space16 + listInset, Right: gutter, Bottom: Space16, Left: gutter}
 				if !opaque && a.hasSel.Get() {
 					pad.Bottom += a.composerOverlayHeight.Get()
 				}
@@ -3038,7 +3046,7 @@ func (a *App) maybeLoadOlderTranscript() {
 func (a *App) transcriptHistoryControls() {
 	if _, isRoom := core.RoomIDOf(a.selected.Get()); isRoom {
 		if a.transcriptMore.Get() {
-			ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space4, transcriptPad)).Children(func() {
+			ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space4, a.transcriptGutter())).Children(func() {
 				ui.Text(S("rooms.truncated")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			})
 		}
@@ -3049,7 +3057,7 @@ func (a *App) transcriptHistoryControls() {
 	if a.loadErr.Get() == nil {
 		return
 	}
-	ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space4, transcriptPad), style.Gap(Space8)).Children(func() {
+	ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space4, a.transcriptGutter()), style.Gap(Space8)).Children(func() {
 		if a.transcriptMore.Peek() && inventoryOf(a.sourceOf(a.selected.Peek().Source).Kind) == inventoryHerdr {
 			button := a.button(S("action.retry")).Disabled(a.transcriptOlder.Peek())
 			button.OnClick(func() {
@@ -3088,13 +3096,22 @@ func readingWidthMenuLabel(wide bool) string {
 
 const transcriptPad = Space16
 
+// transcriptGutter is the side margin of the transcript: a phone spends less
+// of its narrow width on gutters and gives the reading column the room.
+func (a *App) transcriptGutter() float32 {
+	if a.phone() {
+		return Space12
+	}
+	return transcriptPad
+}
+
 func (a *App) proseWidth() float32 {
 	c := ui.Current()
 	w, _ := windowSize(c)
 	if wide() {
 		w -= a.sidebarWidth
 	}
-	avail := max(0, w-2*transcriptPad)
+	avail := max(0, w-2*a.transcriptGutter())
 	if a.settings.Get().WideChat {
 		return avail
 	}
@@ -3143,14 +3160,18 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 		if e.ID == localSentID && !ui.Untrack(c.Preferences).ReduceMotion {
 			bubble = enterPose(bubble, style.Transform{Scale: .94, Y: 8}, ui.Animation{Duration: MotionQuick})
 		}
+		bubbleRadius := RadiusCard
+		if a.phone() {
+			bubbleRadius = RadiusPanel
+		}
 		bubble.Children(func() {
 			ui.Row().Style(style.Justify(style.End)).Children(func() {
 				if len(e.Attachments) == 0 {
-					ui.Column().Style(style.MaxWidth(w*.90), style.MinWidth(0), style.Padding(Space12, Space16), style.Radius(RadiusCard), style.Background(a.pal.Bubble)).Children(func() {
+					ui.Column().Style(style.MaxWidth(w*.90), style.MinWidth(0), style.Padding(Space12, Space16), style.Radius(bubbleRadius), style.Background(a.pal.Bubble)).Children(func() {
 						a.transcriptMarkdown(e)
 					})
 				} else {
-					ui.Column().Style(style.MaxWidth(w*.90), style.MinWidth(0), style.Padding(Space12, Space16), style.Radius(RadiusCard), style.Background(a.pal.Bubble), style.Gap(Space8)).Children(func() {
+					ui.Column().Style(style.MaxWidth(w*.90), style.MinWidth(0), style.Padding(Space12, Space16), style.Radius(bubbleRadius), style.Background(a.pal.Bubble), style.Gap(Space8)).Children(func() {
 						a.eventAttachments(e.Attachments, maxf(0, w*.90-2*Space16))
 						if strings.TrimSpace(e.Text) != "" {
 							a.transcriptMarkdown(e)
@@ -3278,7 +3299,7 @@ func (a *App) thinkingGroupRow(it transcriptItem, prev core.Event, w float32) {
 	}
 	ui.Column().Style(style.Width(w), style.Padding(gap, 0, 0, 0), style.Gap(Space4)).Children(func() {
 		ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
-			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(summary).Tooltip(summary)
+			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(summary).Tooltip(summary)
 			row.Group()
 			row.Children(func() {
 				name := "chevron-right"
@@ -3334,7 +3355,7 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 	}
 	ui.Column().Style(style.Width(w), style.Padding(gap, 0, 0, 0), style.Gap(Space4)).Children(func() {
 		ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
-			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
+			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
 			row.Group()
 			row.Children(func() {
 				name := "chevron-right"
@@ -3407,7 +3428,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 		label = S("event.thinking")
 	}
 	ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
-		row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
+		row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
 		row.Group()
 		row.Children(func() {
 			name := "chevron-right"

@@ -671,10 +671,20 @@ func (a *App) terminalView() {
 		}
 	})
 }
+
+// terminalSideInset is the gutter around the terminal glass: a phone's glass
+// pane keeps a little more air from the edge.
+func (a *App) terminalSideInset() float32 {
+	if a.phone() {
+		return Space8
+	}
+	return Space4
+}
 func (a *App) originalTerminalView() {
 	t := a.term
 	state := a.watchTerminalScreen(t)
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, Space4, paneInset, Space4), style.Gap(Space4)).Children(func() {
+	inset := a.terminalSideInset()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, inset, paneInset, inset), style.Gap(Space4)).Children(func() {
 		ui.Dynamic(func() {
 			a.rev.Get()
 			a.terminalStatus(t, state.Get().current)
@@ -858,7 +868,11 @@ func (a *App) terminalHeaderActions() {
 	})
 }
 func (a *App) terminalTextView(t *termPane) {
-	ui.ScrollView().Key(identityOf(t.pane)).Style(style.Grow(1), style.Width(style.Fill), style.Padding(Space12, Space16)).TrackScroll(t.scroll).OnClick(func() {
+	padTop, padSide := Space12, Space16
+	if a.phone() {
+		padTop, padSide = Space8, Space12
+	}
+	ui.ScrollView().Key(identityOf(t.pane)).Style(style.Grow(1), style.Width(style.Fill), style.Padding(padTop, padSide)).TrackScroll(t.scroll).OnClick(func() {
 		a.focusTermPane(t)
 	}).Children(func() {
 		ui.Text(func() string {
@@ -885,29 +899,120 @@ func (a *App) terminalInputView(t *termPane) {
 		return
 	}
 	draft := t.input
-	ui.Dynamic(func() {
-		a.rev.Get()
-		if draft.err != nil {
-			ui.Text(draft.err.Error()).Style(style.Padding(0, Space16), style.FontSize(12), style.TextColor(a.pal.Blocked)).Selectable()
-		}
-	})
-	ui.Row().Style(style.Padding(0, Space8, Space4, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-		in := a.textInput(draft.text)
-		in.Placeholder(S("terminal.input"))
-		in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.MinHeight(a.actionSize()))
-		in.Label(S("terminal.input")).Disabled(func() bool { a.rev.Get(); return draft.sending })
-		b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill)).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(func() bool {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(0)).Children(func() {
+		ui.Dynamic(func() {
 			a.rev.Get()
-			return draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text.Get()) == ""
+			if draft.err != nil {
+				ui.Text(draft.err.Error()).Style(style.Padding(0, Space16), style.FontSize(12), style.TextColor(a.pal.Blocked)).Selectable()
+			}
 		})
-		b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
-		b.Children(func() {
-			ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.OnAccent))
-		})
-		b.OnClick(func() {
-			a.submitTerminalInput(t)
+		if a.phone() {
+			a.terminalQuickKeys(t)
+		}
+		ui.Row().Style(style.Padding(0, Space8, Space4, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			in := a.textInput(draft.text)
+			in.Placeholder(S("terminal.input"))
+			in.Element = in.Element.Style(style.Grow(1), style.MinWidth(0), style.MinHeight(a.actionSize()))
+			in.Label(S("terminal.input")).Disabled(func() bool { a.rev.Get(); return draft.sending })
+			b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(func() bool {
+				a.rev.Get()
+				return draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text.Get()) == ""
+			})
+			b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
+			b.Children(func() {
+				ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.OnAccent))
+			})
+			b.OnClick(func() {
+				a.submitTerminalInput(t)
+			})
 		})
 	})
+}
+
+// terminalQuickKeys gives a phone's terminal the keys a soft keyboard does not
+// carry: Esc, Tab, Ctrl+C and the arrow keys. They are a horizontal glass strip
+// above the line editor, touching the runtime's own key entry so TUI prompts
+// and menus work without a hardware keyboard.
+func (a *App) terminalQuickKeys(t *termPane) {
+	if t == nil {
+		return
+	}
+	conn, ok := a.client.Conn(t.key.Source)
+	if !ok || !conn.Caps.Has(core.CapTerminal|core.CapKeys) {
+		return
+	}
+	if _, ok := conn.Adapter.(adapter.TerminalKeys); !ok {
+		return
+	}
+	draft := t.input
+	keys := []struct {
+		label, visual, glyph, key string
+	}{
+		{S("terminal.keyEsc"), "Esc", "", "esc"},
+		{S("terminal.keyTab"), "Tab", "", "tab"},
+		{S("terminal.keyCtrlC"), "^C", "", "ctrl+c"},
+		{S("terminal.keyUp"), "", "arrow-up", "up"},
+		{S("terminal.keyDown"), "", "arrow-down", "down"},
+		{S("terminal.keyLeft"), "", "arrow-left", "left"},
+		{S("terminal.keyRight"), "", "arrow-right", "right"},
+	}
+	ui.ScrollView().Key("terminal-quick-keys").Style(style.Width(style.Fill), style.Height(a.actionSize())).Children(func() {
+		ui.Row().Style(style.Width(style.MaxContent), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			for _, k := range keys {
+				k := k
+				label := k.label
+				b := ui.ButtonBase().Style(
+					style.Height(a.actionSize()), style.MinWidth(a.actionSize()), style.Padding(0, Space8),
+					style.Radius(RadiusPill), style.NoShrink(true),
+					style.Hover(style.Background(a.pal.hoverWash())),
+					style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.94)),
+					ui.Animate(colourTransition()),
+				).Label(label).Tooltip(label).Disabled(func() bool {
+					a.rev.Get()
+					return draft.sending || t.readAt.IsZero() || t.err != nil
+				})
+				b.Material(a.pal.controlGlass())
+				b.FocusRing(true)
+				b.Children(func() {
+					if k.glyph != "" {
+						ui.Icon(icon(k.glyph)).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.Text2))
+						return
+					}
+					ui.Text(k.visual).Style(style.Font(MonoCode), style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1)).Unselectable()
+				})
+				b.OnClick(func() { a.sendTerminalKey(t, k.key) })
+			}
+		})
+	})
+}
+
+func (a *App) sendTerminalKey(t *termPane, key string) {
+	if t == nil || !a.termLive(t) || !a.originalTerminalVisible() || t.input == nil {
+		return
+	}
+	draft := t.input
+	if draft.sending || t.readAt.IsZero() || t.err != nil || a.navigationBlocked() {
+		return
+	}
+	cl := a.client
+	draft.sending, draft.err = true, nil
+	t.inputReceived = true
+	a.refresh()
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+		defer cancel()
+		err := cl.SendTerminalKeys(ctx, t.pane, "", key)
+		a.update(func() {
+			if a.client != cl {
+				return
+			}
+			draft.sending = false
+			if err != nil {
+				draft.err = fmt.Errorf("%s %w", S("terminal.inputFailed"), err)
+			}
+			a.refresh()
+		})
+	}()
 }
 func (a *App) submitTerminalInput(t *termPane) {
 	draft := t.input
@@ -921,6 +1026,7 @@ func (a *App) submitTerminalInput(t *termPane) {
 	}
 	text, cl := draft.text.Get(), a.client
 	draft.sending, draft.err = true, nil
+	t.inputReceived = true
 	a.refresh()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)

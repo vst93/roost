@@ -172,18 +172,36 @@ func (a *App) newChatPanel(back ui.Element) {
 		if a.newChat.err != nil {
 			ui.Text(a.newChat.err.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
 		}
-		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			if a.newChat.busy {
-				ui.Spinner()
-			}
-			ui.Spacer()
-			a.button(S("settings.cancel")).OnClick(func() {
-				a.closeNewChat()
+		if a.phone() {
+			// A phone sheet's primary action spans the width above a quiet
+			// cancel row, so it reads as the sheet's one action.
+			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill)).Children(func() {
+				if a.newChat.busy {
+					ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center)).Children(func() {
+						ui.Spinner()
+					})
+				}
+				a.button(S("settings.cancel")).Style(style.Width(style.Fill), style.Justify(style.Center)).OnClick(func() {
+					a.closeNewChat()
+				})
+				a.primaryButton(S("new.start")).Disabled(a.newChat.busy).Style(style.Width(style.Fill), style.Justify(style.Center)).OnClick(func() {
+					a.startNewChat()
+				})
 			})
-			a.primaryButton(S("new.start")).Disabled(a.newChat.busy).OnClick(func() {
-				a.startNewChat()
+		} else {
+			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+				if a.newChat.busy {
+					ui.Spinner()
+				}
+				ui.Spacer()
+				a.button(S("settings.cancel")).OnClick(func() {
+					a.closeNewChat()
+				})
+				a.primaryButton(S("new.start")).Disabled(a.newChat.busy).OnClick(func() {
+					a.startNewChat()
+				})
 			})
-		})
+		}
 	})
 	close := func() {
 		a.closeNewChat()

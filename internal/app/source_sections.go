@@ -200,13 +200,16 @@ func (a *App) sourcesPanelKey(s store.Settings, compact bool) string {
 
 func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 	sel := a.form.editing != nil && a.form.editing.ID == src.ID
-	row := ui.Column().Key(src.ID).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Style(style.Width(style.Fill), style.Padding(Space12, Space12), style.Radius(RadiusControl), style.Gap(Space4))
+	row := ui.Column().Key(src.ID).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Style(style.Width(style.Fill), style.Padding(Space12, Space12), style.Radius(RadiusControl), style.Gap(Space4), ui.Animate(colourTransition()))
 	if compactSettings() {
-		row.Style(style.MinHeight(56))
+		row.Style(style.MinHeight(56), style.Radius(RadiusCard), style.Background(a.pal.Elevated.Alpha(.30)), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.985)))
 	}
 	row.Style(style.Hover(style.Background(a.pal.Hover)))
 	if sel {
 		row.Style(style.Background(a.pal.Selected))
+	}
+	if a.phone() {
+		row.Style(style.Padding(Space12, Space16))
 	}
 	row.Children(func() {
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {

@@ -247,10 +247,20 @@ func (a *App) settingsPaneHeader() {
 					backLabel = S("settings.returnContent")
 				}
 				size := max(a.actionSize(), settingsControlHeight())
+				if a.phone() {
+					a.glassIconSquare("chevron-left", backLabel, size).OnClick(func() {
+						a.backSettings(compact)
+					})
+					return
+				}
 				bareIconSquare("chevron-left", backLabel, size).OnClick(func() {
 					a.backSettings(compact)
 				})
 			})
+			titleSize := float32(16)
+			if a.phone() {
+				titleSize = 18
+			}
 			ui.Text(func() string {
 				a.rev.Get()
 				if a.phone() {
@@ -268,7 +278,7 @@ func (a *App) settingsPaneHeader() {
 					return a.settingsPage.title()
 				}
 				return S("settings.title")
-			}).Style(style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
+			}).Style(style.FontSize(titleSize), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke))
 	})
@@ -620,6 +630,21 @@ func (a *App) settingsForm() {
 			if page == settingsSourcePage {
 				return
 			}
+			if a.phone() {
+				// The header already carries the page title on a phone; the
+				// page body is one glass card of preference rows instead of the
+				// desktop's large heading over a full-bleed list.
+				ui.ScrollView().Key(page).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+					ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12), style.Gap(Space16)).Children(func() {
+						card := ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12), style.Radius(RadiusPanel), style.Overflow(style.Clip))
+						card.Material(a.pal.glassSurface(.40, .34))
+						card.Children(func() {
+							a.preferenceFields(page)
+						})
+					})
+				})
+				return
+			}
 			ui.ScrollView().Key(page).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space24)).Children(func() {
 					a.settingsHeading(page.title())
@@ -735,8 +760,10 @@ func (a *App) sourceFields() {
 	if src.ID != "" {
 		title = view.SourceLabel(*src)
 	}
-	ui.Column().Style(style.Gap(Space4)).Children(func() {
-		a.settingsHeading(title)
+	ui.Column().Style(style.Padding(0, Space4), style.Gap(Space4)).Children(func() {
+		if !a.phone() {
+			a.settingsHeading(title)
+		}
 		ui.Text(func() string {
 			return a.settingsSection.title() + " · " + view.KindLabel(kindOf(a.form.kind.Get()))
 		}).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
@@ -1139,24 +1166,36 @@ func (a *App) confirmDialog() {
 	ui.Column().Style(style.Padding(Space12, Space16), style.Radius(RadiusCard), style.Gap(Space12), style.BorderWidth(1), style.BorderColor(a.pal.Stroke)).Material(a.pal.controlGlass()).Children(func() {
 		ui.Text(a.confirm.title).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
 		ui.Text(a.confirm.body).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-		ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
-			a.settingsButton(S("settings.cancel")).OnClick(func() {
-				a.confirm = confirmState{}
-				a.refresh()
-			})
-			action := a.confirm.action
-			if action == "" {
-				action = S("settings.delete")
+		action := a.confirm.action
+		if action == "" {
+			action = S("settings.delete")
+		}
+		confirmYes := func() {
+			fn := a.confirm.onYes
+			a.confirm = confirmState{}
+			if fn != nil {
+				fn()
 			}
-			a.settingsPrimaryButton(action).OnClick(func() {
-				fn := a.confirm.onYes
-				a.confirm = confirmState{}
-				if fn != nil {
-					fn()
-				}
-				a.refresh()
+			a.refresh()
+		}
+		if a.phone() {
+			// A phone sheet stacks its actions as full-width thumb rows.
+			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill)).Children(func() {
+				a.settingsButton(S("settings.cancel")).Style(style.Width(style.Fill), style.Justify(style.Center)).OnClick(func() {
+					a.confirm = confirmState{}
+					a.refresh()
+				})
+				a.settingsPrimaryButton(action).Style(style.Width(style.Fill), style.Justify(style.Center)).OnClick(confirmYes)
 			})
-		})
+		} else {
+			ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
+				a.settingsButton(S("settings.cancel")).OnClick(func() {
+					a.confirm = confirmState{}
+					a.refresh()
+				})
+				a.settingsPrimaryButton(action).OnClick(confirmYes)
+			})
+		}
 	})
 }
 
