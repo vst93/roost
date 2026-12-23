@@ -43,13 +43,23 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 	if s.Agent == "" {
 		titleText = herdrTerminalTitle(titleText)
 	}
+	runSize := row.ScreenRunSize
+	if runSize <= 0 {
+		runSize = row.ScreenSize
+	}
+	runPart := row.ScreenRunPart
+	if runPart <= 0 {
+		runPart = row.ScreenPart
+	}
+	separated := row.ScreenSize > 1 && runSize < row.ScreenSize
 	ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 		if row.ScreenSize > 1 {
-			// A rail on the row's left edge: consecutive panes of one screen
-			// draw one unbroken line, which is the mark that they share a
-			// screen without making them one row.
-			ui.Box().Style(style.Width(2), style.Height(a.sidebarRowHeight()), style.NoShrink(true), style.Radius(1), style.Background(a.pal.Accent.Alpha(.45))).
-				Label(S("sidebar.sameScreen")).Tooltip(fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize))
+			// A connector on the row's left edge marks a split screen without
+			// making its panes one row. The line is inset at the run's first
+			// and last pane so two screens stacked next to each other never
+			// merge into one line; a screen whose panes are separated by group
+			// headings or filters draws a dashed link instead.
+			a.herdrScreenRail(row, runPart, runSize, separated)
 		}
 		ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
@@ -81,9 +91,22 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 					shown = true
 				}
 				if row.ScreenSize > 1 {
-					ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize)).Tooltip(S("sidebar.sameScreen")).Children(func() {
+					partKey := "sidebar.sameScreenPart"
+					if separated {
+						partKey = "sidebar.sameScreenSeparatedPart"
+					}
+					partLabel := fmt.Sprintf(S(partKey), row.ScreenPart, row.ScreenSize)
+					countInk := a.pal.Text3
+					tip := S("sidebar.sameScreen")
+					badge := []style.Attr{style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)}
+					if separated {
+						countInk = a.pal.AccentText
+						tip = S("sidebar.sameScreenSeparated")
+						badge = append(badge, style.Padding(0, Space4), style.Radius(RadiusPill), style.Background(a.pal.Accent.Alpha(.10)))
+					}
+					ui.Row().Style(badge...).Label(partLabel).Tooltip(tip).Children(func() {
 						ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent.Alpha(.8)), style.NoShrink(true))
-						ui.Textf("%d/%d", row.ScreenPart, row.ScreenSize).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1))
+						ui.Textf("%d/%d", row.ScreenPart, row.ScreenSize).Style(style.FontSize(FontLabel), style.TextColor(countInk), style.MaxLines(1))
 					})
 				}
 				if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" && s.WorkspaceLabel != titleText && s.WorkspaceLabel != dir {
@@ -114,6 +137,58 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 		// The state sits at the row's right edge, centred on its height: it
 		// answers "does this need me" for the whole row, not for one line of it.
 		a.statusMark(row.Status, row.Pending, row.Unread)
+	})
+}
+
+// herdrScreenRail paints the split-screen connector: a solid line joining
+// contiguous panes of one screen, inset at the run's outer ends so separate
+// screens never read as one long rail, and a dashed line when the screen's
+// panes are spread across groups or filtered away.
+func (a *App) herdrScreenRail(row view.Row, runPart, runSize int, separated bool) {
+	tip := fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize)
+	label := S("sidebar.sameScreen")
+	if separated {
+		tip = fmt.Sprintf(S("sidebar.sameScreenSeparatedPart"), row.ScreenPart, row.ScreenSize)
+		label = S("sidebar.sameScreenSeparated")
+	}
+	box := ui.Box().Style(style.Width(2), style.Height(a.sidebarRowHeight()), style.NoShrink(true)).
+		Label(label).Tooltip(tip)
+	first := runPart <= 1
+	last := runPart >= runSize
+	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		top, bottom := r.Y, r.Y+r.H
+		if first {
+			top += Space8
+		}
+		if last {
+			bottom -= Space8
+		}
+		if bottom <= top {
+			return
+		}
+		x := r.X + (r.W-2)/2
+		ink := a.pal.Accent.Alpha(.55)
+		if !separated {
+			// Rounded caps only on the run's outer ends; internal pane joins
+			// stay square so panes read as one continuous line.
+			if first {
+				p.Fill(ui.Rect{X: x, Y: top, W: 2, H: 2}, ink, 1)
+				top++
+			}
+			if last {
+				p.Fill(ui.Rect{X: x, Y: bottom - 2, W: 2, H: 2}, ink, 1)
+				bottom--
+			}
+			if bottom > top {
+				p.Fill(ui.Rect{X: x, Y: top, W: 2, H: bottom - top}, ink, 0)
+			}
+			return
+		}
+		const dash, gap float32 = 4, 4
+		for y := top; y < bottom; y += dash + gap {
+			h := min(dash, bottom-y)
+			p.Fill(ui.Rect{X: x, Y: y, W: 2, H: h}, ink, 1)
+		}
 	})
 }
 

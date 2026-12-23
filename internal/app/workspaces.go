@@ -115,6 +115,7 @@ func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 	default:
 		out = inventoryRows(rows)
 	}
+	markHerdrScreenRuns(out)
 	// With panes from several hosts in one list, remote rows carry the app's
 	// small remote symbol — the same mark Hermes and History rows use. Local
 	// rows carry nothing. A remote host's name joins the mark only when more

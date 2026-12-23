@@ -44,6 +44,14 @@ type Row struct {
 	// pane, which needs no mark.
 	ScreenSize int
 	ScreenPart int
+	// ScreenRunSize and ScreenRunPart describe the contiguous run of the same
+	// screen's panes in the list as currently grouped: how many of them sit
+	// together here and this pane's place in that run. When ScreenRunSize is
+	// smaller than ScreenSize, some sibling panes live in another group (or
+	// are filtered out), and the connector is drawn as a dashed cross-group
+	// link instead of a solid contiguous rail.
+	ScreenRunSize int
+	ScreenRunPart int
 }
 
 // DotRole is the semantic color a status takes.

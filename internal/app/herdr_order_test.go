@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/vst93/roost/internal/core"
@@ -151,5 +152,55 @@ func TestSplitTabAndPlainTabInOneWorkspaceDifferByTheRail(t *testing.T) {
 	}
 	if marked["w1:p1"] != 2 || marked["w1:p2"] != 2 || marked["w1:p3"] != 0 {
 		t.Fatalf("screen marks = %v, want split panes marked and the plain tab unmarked", marked)
+	}
+}
+
+// Two split screens stacked together are separate runs: each screen's connector
+// starts and ends on its own panes and cannot merge with the next screen's rail.
+func TestAdjacentSplitScreensAreSeparateRuns(t *testing.T) {
+	sessions := []core.Session{
+		groupedPane("w1:p1", "first one", 1, "w1", "Roost", "w1:t1", false),
+		groupedPane("w1:p2", "first two", 1, "w1", "Roost", "w1:t1", true),
+		groupedPane("w1:p3", "second one", 2, "w1", "Roost", "w1:t2", false),
+		groupedPane("w1:p4", "second two", 2, "w1", "Roost", "w1:t2", true),
+	}
+	for _, grouping := range []int{groupNone, groupWorkspace} {
+		a, tt, _ := dragApp(t, sessions, grouping)
+		tt.Frame()
+		runs := map[string][2]int{}
+		for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
+			runs[row.Session.ID] = [2]int{row.ScreenRunPart, row.ScreenRunSize}
+		}
+		if runs["w1:p1"] != [2]int{1, 2} || runs["w1:p2"] != [2]int{2, 2} {
+			t.Fatalf("grouping %d: first screen runs = %v, want parts 1/2 then 2/2", grouping, runs)
+		}
+		if runs["w1:p3"] != [2]int{1, 2} || runs["w1:p4"] != [2]int{2, 2} {
+			t.Fatalf("grouping %d: second screen runs = %v, want its own parts 1/2 then 2/2", grouping, runs)
+		}
+	}
+}
+
+// When grouping by kind moves one pane of a split screen into Agents and its
+// sibling into Shells, each becomes a one-pane run of a two-pane screen, which
+// is the signal to draw the dashed cross-group connector instead of a solid
+// rail.
+func TestSplitScreenAcrossKindGroupsMarksSeparateRuns(t *testing.T) {
+	sessions := []core.Session{
+		groupedPane("w1:p1", "agent pane", 1, "w1", "Roost", "w1:t1", false),
+		groupedPane("w1:p2", "shell pane", 1, "w1", "Roost", "w1:t1", true),
+	}
+	a, tt, _ := dragApp(t, sessions, groupPaneType)
+	tt.Frame()
+	for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
+		if row.ScreenSize != 2 || row.ScreenRunSize != 1 || row.ScreenRunPart != 1 {
+			t.Fatalf("%s screen = size %d run %d/%d, want separated 1/1 of 2",
+				row.Session.ID, row.ScreenSize, row.ScreenRunPart, row.ScreenRunSize)
+		}
+	}
+	if !tt.HasText(S("sidebar.sameScreenSeparated")) {
+		t.Fatalf("separated split panes did not draw the cross-group mark: %v", tt.Texts())
+	}
+	if !tt.HasText(S("sidebar.sameScreenSeparatedPart")) && !tt.HasText(fmt.Sprintf(S("sidebar.sameScreenSeparatedPart"), 1, 2)) {
+		t.Fatalf("separated split panes lost their part tooltip: %v", tt.Texts())
 	}
 }
