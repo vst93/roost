@@ -150,57 +150,97 @@ func (a *App) openRequestConversation(p *requestPanel, d *requestSnapshot) {
 	a.requestReveal = &ask
 	a.refresh()
 }
+
+type requestsViewKey struct {
+	p         *requestPanel
+	detail    *requestSnapshot
+	query     string
+	asksSig   string
+	total     int
+	current   bool
+	listed    bool
+	connected bool
+	notice    string
+}
+
 func (a *App) requestsView() {
-	p := a.requestPanel
-	if p == nil {
-		return
-	}
-	w, h := windowSize()
-	ui.Overlay(func() {
-		back := a.overlayBack()
-		var panel ui.Element
-		back.Children(func() {
-			panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(640), w-32)), s.Height(min(float32(650), h-32)), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("requests.title")).Children(func() {
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
-					ui.Text(S("requests.title")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
-					a.button(S("settings.done")).OnClick(func() {
-						a.requestPanel = nil
+	ui.DynamicOn(func() requestsViewKey {
+		a.rev.Get()
+		p := a.requestPanel
+		if p == nil {
+			return requestsViewKey{}
+		}
+		k := requestsViewKey{p: p, detail: p.detail}
+		if d := p.detail; d != nil {
+			k.current = a.currentRequest(d)
+			_, k.listed = a.client.Session(requestSession(d.ask))
+			k.connected = a.connected(requestSession(d.ask))
+			k.notice = d.notice
+			return k
+		}
+		q := p.query.Get()
+		k.query = q
+		asks := a.client.Asks()
+		k.total = len(asks)
+		items := a.pendingRequests(q)
+		var b strings.Builder
+		for _, ask := range items {
+			fmt.Fprintf(&b, "%+v|", ask)
+		}
+		k.asksSig = b.String()
+		return k
+	}, func(k requestsViewKey) {
+		p := k.p
+		if p == nil {
+			return
+		}
+		w, h := windowSize()
+		ui.Overlay(func() {
+			back := a.overlayBack()
+			var panel ui.Element
+			back.Children(func() {
+				panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(640), w-32)), s.Height(min(float32(650), h-32)), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("requests.title")).Children(func() {
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+						ui.Text(S("requests.title")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+						a.button(S("settings.done")).OnClick(func() {
+							a.requestPanel = nil
+						})
 					})
-				})
-				if p.detail != nil {
-					a.requestDetailView(p, p.detail)
-					return
-				}
-				a.panelSearch(ui.Row().Key("request-filter").Style(s.NoShrink(true)), p.query, S("requests.filter"), S("requests.filter")).AutoFocus()
-				ui.Text(S("requests.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
-				items := a.pendingRequests(p.query.Peek())
-				ui.Textf(S("requests.shown"), len(items), len(a.client.Asks())).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-				ui.ScrollView().Key("request-inventory").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-						if len(items) == 0 {
-							ui.Text(S("requests.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-						}
-						for _, ask := range items {
-							ui.Column().Key(ask.Key()).Style(s.Gap(Space8), s.Padding(Space12)).Children(func() {
-								ui.Text(a.titleForKey(requestSession(ask))).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1))
-								ui.Text(localSessionLabel(requestSession(ask))+" · "+ask.ID).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
-								ui.Text(S(requestKind(ask))+" · "+view.AskTitle(ask)).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
-								ui.Row().Style(s.Justify(s.End)).Children(func() {
-									a.button(S("requests.review")).Label(fmt.Sprintf(S("requests.reviewLabel"), localSessionLabel(requestSession(ask)), ask.ID)).Style(s.FontSize(11)).OnClick(func() {
-										a.inspectRequest(p, ask)
+					if p.detail != nil {
+						a.requestDetailView(p, p.detail)
+						return
+					}
+					a.panelSearch(ui.Row().Key("request-filter").Style(s.NoShrink(true)), p.query, S("requests.filter"), S("requests.filter")).AutoFocus()
+					ui.Text(S("requests.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
+					items := a.pendingRequests(p.query.Peek())
+					ui.Textf(S("requests.shown"), len(items), k.total).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+					ui.ScrollView().Key("request-inventory").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+							if len(items) == 0 {
+								ui.Text(S("requests.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+							}
+							for _, ask := range items {
+								ui.Column().Key(ask.Key()).Style(s.Gap(Space8), s.Padding(Space12)).Children(func() {
+									ui.Text(a.titleForKey(requestSession(ask))).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1))
+									ui.Text(localSessionLabel(requestSession(ask))+" · "+ask.ID).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+									ui.Text(S(requestKind(ask))+" · "+view.AskTitle(ask)).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
+									ui.Row().Style(s.Justify(s.End)).Children(func() {
+										a.button(S("requests.review")).Label(fmt.Sprintf(S("requests.reviewLabel"), localSessionLabel(requestSession(ask)), ask.ID)).Style(s.FontSize(11)).OnClick(func() {
+											a.inspectRequest(p, ask)
+										})
 									})
 								})
-							})
-						}
+							}
+						})
 					})
 				})
 			})
+			close := func() {
+				a.dismissRequestLayer()
+			}
+			back.OverlayShortcut(0, ui.KeyEscape, close)
+			panel.OnPressOutside(close)
 		})
-		close := func() {
-			a.dismissRequestLayer()
-		}
-		back.OverlayShortcut(0, ui.KeyEscape, close)
-		panel.OnPressOutside(close)
 	})
 }
 func (a *App) requestDetailView(p *requestPanel, d *requestSnapshot) {

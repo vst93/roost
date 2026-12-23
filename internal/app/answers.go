@@ -108,9 +108,40 @@ func (a *App) finishAnswer(cl *client.Client, form *answerForm, st *answerState,
 		a.pumpQueues()
 	}
 }
+
+type askCardKey struct {
+	form      *answerForm
+	stale     bool
+	confirm   bool
+	busy      bool
+	failed    bool
+	errText   string
+	canAnswer bool
+}
+
+// askCard follows the card's own form and answer state, not every revision:
+// streaming or polling elsewhere does not remake its buttons under the pointer.
 func (a *App) askCard(ask core.Ask) {
-	ui.Dynamic(func() {
+	ui.DynamicOn(func() askCardKey {
 		a.rev.Get()
+		form := a.bindAnswerForm(ask)
+		if form.rev != nil {
+			form.rev.Get()
+		}
+		st := a.answers[ask.Key()]
+		k := askCardKey{
+			form:    form,
+			stale:   form.stale,
+			confirm: form.confirm,
+			busy:    st != nil && st.busy,
+			failed:  st != nil && st.err != nil,
+		}
+		if st != nil && st.err != nil {
+			k.errText = st.err.Error()
+		}
+		k.canAnswer = a.connected(core.SessionKey{Source: ask.Source, ID: ask.Session}) && a.capsOf(core.SessionKey{Source: ask.Source, ID: ask.Session}).Has(core.CapApprove)
+		return k
+	}, func(k askCardKey) {
 		a.askCardBody(ask)
 	})
 }

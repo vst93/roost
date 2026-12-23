@@ -112,14 +112,39 @@ func (a *App) startNewChat() {
 		}
 	}()
 }
+
+type newChatViewKey struct {
+	open    bool
+	busy    bool
+	err     string
+	src     core.SourceID
+	phone   bool
+	sources int
+}
+
 func (a *App) newChatView() {
-	if !a.newChat.open {
-		return
-	}
-	ui.Overlay(func() {
-		back := a.overlayBack()
-		back.Children(func() {
-			a.newChatPanel(back)
+	ui.DynamicOn(func() newChatViewKey {
+		a.rev.Get()
+		k := newChatViewKey{
+			open:    a.newChat.open,
+			busy:    a.newChat.busy,
+			src:     a.newChat.src,
+			phone:   a.phone(),
+			sources: len(a.newChat.sources),
+		}
+		if a.newChat.err != nil {
+			k.err = a.newChat.err.Error()
+		}
+		return k
+	}, func(k newChatViewKey) {
+		if !k.open {
+			return
+		}
+		ui.Overlay(func() {
+			back := a.overlayBack()
+			back.Children(func() {
+				a.newChatPanel(back)
+			})
 		})
 	})
 }

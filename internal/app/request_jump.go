@@ -8,6 +8,7 @@ import (
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
 	"sort"
+	"strings"
 )
 
 type requestJumpMenu struct {
@@ -80,10 +81,17 @@ func (a *App) requestJumpView(asks []core.Ask) {
 			ui.Text(S("requests.jumpHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(Space4, Space8))
 			// The rows keep the snapshot taken when the menu opened; what
 			// moves as the requests change is whether each of them is still
-			// the one the client holds, so they are made again with the
-			// revision that carries a change.
-			ui.Dynamic(func() {
+			// the one the client holds. The key changes only when that or the
+			// item list changes, so an unrelated revision does not remake a
+			// row under the pointer.
+			ui.DynamicOn(func() string {
 				a.rev.Get()
+				var b strings.Builder
+				for _, d := range items.Get() {
+					fmt.Fprintf(&b, "%s:%t|", d.ask.ID, a.currentRequest(d))
+				}
+				return b.String()
+			}, func(_ string) {
 				for _, d := range items.Peek() {
 					current := a.currentRequest(d)
 					ask := d.ask
@@ -98,7 +106,7 @@ func (a *App) requestJumpView(asks []core.Ask) {
 							ui.Text(S(requestKind(ask))+" · "+ask.ID).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1))
 							ui.Text(oneLine(view.AskTitle(ask), 160)).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
 							if !current {
-								ui.Text(S("requests.jumpChanged")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
+								ui.Text(S("requests.jumpChanged")).Style(s.FontSize(12), s.TextColor(a.pal.Blocked))
 							}
 						})
 					})

@@ -48,16 +48,16 @@ func (a *App) closeShortcutHelp() {
 	a.refresh()
 }
 func (a *App) shortcutUnavailable(id string) string {
-	if a.screen.Get() != ScreenChat {
+	if a.screen.Peek() != ScreenChat {
 		return "help.returnChat"
 	}
 	switch id {
 	case "find":
-		if !a.hasSel.Get() || a.termOpen.Get() {
+		if !a.hasSel.Peek() || a.termOpen.Peek() {
 			return "help.selectConversation"
 		}
 	case "title":
-		if !a.hasSel.Get() {
+		if !a.hasSel.Peek() {
 			return "help.selectConversation"
 		}
 	case "needs":
@@ -128,16 +128,25 @@ func filteredShortcutsFor(goos, query string, enterSends bool) []shortcutEntry {
 	return out
 }
 func (a *App) shortcutHelpView() {
-	// The panel opens by a handler setting it, so the layer is remade as the
-	// revision moves: an F1 pressed after the page was made still shows it.
-	ui.Dynamic(func() {
+	// The panel opens by a handler setting it, so its identity follows the
+	// revision; while it stays open, a revision does not remake the dialog
+	// and its controls under the pointer.
+	ui.DynamicOn(func() *shortcutHelp {
 		a.rev.Get()
-		a.shortcutHelpBody()
+		return a.shortcutPanel
+	}, func(p *shortcutHelp) {
+		if p == nil {
+			return
+		}
+		a.shortcutHelpBodyFor(p)
 	})
 }
 
 func (a *App) shortcutHelpBody() {
-	p := a.shortcutPanel
+	a.shortcutHelpBodyFor(a.shortcutPanel)
+}
+
+func (a *App) shortcutHelpBodyFor(p *shortcutHelp) {
 	if p == nil {
 		return
 	}
@@ -155,42 +164,59 @@ func (a *App) shortcutHelpBody() {
 				})
 				a.panelSearch(ui.Row().Key("shortcut-filter").Style(s.NoShrink(true)), p.query, S("help.filter"), S("help.filter")).AutoFocus()
 				ui.Text(S("help.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
-				items := filteredShortcutsFor(runtime.GOOS, p.query.Peek(), a.composerEnterSends())
-				ui.ScrollView().Key("shortcut-reference").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
-						if len(items) == 0 {
-							ui.Text(S("help.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+				ui.DynamicOn(func() string {
+					a.rev.Get()
+					q := p.query.Get()
+					enterSends := a.composerEnterSends()
+					items := filteredShortcutsFor(runtime.GOOS, q, enterSends)
+					var b strings.Builder
+					fmt.Fprintf(&b, "%s/%t|", q, enterSends)
+					for _, e := range items {
+						reason := ""
+						if e.action {
+							reason = a.shortcutUnavailable(e.id)
 						}
-						group := ""
-						for _, e := range items {
-							if group != e.group {
-								group = e.group
-								a.label(S("help."+group), a.pal.Text2).Style(s.Padding(Space8, 0))
+						fmt.Fprintf(&b, "%s:%s|", e.id, reason)
+					}
+					return b.String()
+				}, func(_ string) {
+					items := filteredShortcutsFor(runtime.GOOS, p.query.Peek(), a.composerEnterSends())
+					ui.ScrollView().Key("shortcut-reference").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+							if len(items) == 0 {
+								ui.Text(S("help.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 							}
-							ui.Row().Key(e.id).Style(s.Gap(Space12), s.Align(s.Start), s.Padding(Space12), s.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
-								reason := ""
-								if e.action {
-									reason = a.shortcutUnavailable(e.id)
+							group := ""
+							for _, e := range items {
+								if group != e.group {
+									group = e.group
+									a.label(S("help."+group), a.pal.Text2).Style(s.Padding(Space8, 0))
 								}
-								ui.Column().Style(s.Gap(Space8), s.Grow(1)).Children(func() {
-									ui.Row().Style(s.Gap(Space8), s.Wrap(true), s.Align(s.Center)).Children(func() {
-										ui.Text(S(e.label)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text))
-										if e.keys != "" {
-											ui.Text(e.keys).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+								ui.Row().Key(e.id).Style(s.Gap(Space12), s.Align(s.Start), s.Padding(Space12), s.Radius(RadiusCard)).Material(a.pal.controlGlass()).Children(func() {
+									reason := ""
+									if e.action {
+										reason = a.shortcutUnavailable(e.id)
+									}
+									ui.Column().Style(s.Gap(Space8), s.Grow(1)).Children(func() {
+										ui.Row().Style(s.Gap(Space8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+											ui.Text(S(e.label)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text))
+											if e.keys != "" {
+												ui.Text(e.keys).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+											}
+										})
+										ui.Text(S(e.hint)).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+										if reason != "" {
+											ui.Text(S(reason)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 										}
 									})
-									ui.Text(S(e.hint)).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-									if reason != "" {
-										ui.Text(S(reason)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+									if e.action {
+										a.button(S("help.open")).Label(fmt.Sprintf(S("help.openLabel"), S(e.label))).Style(s.FontSize(12), s.Width(62)).Disabled(reason != "").OnClick(func() {
+											a.runShortcutAction(p, e.id)
+										})
 									}
 								})
-								if e.action {
-									a.button(S("help.open")).Label(fmt.Sprintf(S("help.openLabel"), S(e.label))).Style(s.FontSize(12), s.Width(62)).Disabled(reason != "").OnClick(func() {
-										a.runShortcutAction(p, e.id)
-									})
-								}
-							})
-						}
+							}
+						})
 					})
 				})
 			})

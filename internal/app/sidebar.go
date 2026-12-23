@@ -763,8 +763,21 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 				return float64(min(h*.74, max(120, room()-140)))
 			})).Children(func() {
 				ui.Column().Style(style.Gap(Space8), style.Padding(0, Space12, Space12, Space12)).Children(func() {
-					ui.Dynamic(func() {
+					ui.DynamicOn(func() string {
 						a.rev.Get()
+						conns := a.inventoryConnections()
+						settings := a.settings.Get()
+						selected := getSignal(n.sources)
+						var b strings.Builder
+						fmt.Fprintf(&b, "%v/%d/%v|", a.inventory.Peek(), len(conns), selected)
+						for _, c := range conns {
+							fmt.Fprintf(&b, "%s/%s|", c.Source.ID, c.Source.Name)
+						}
+						for _, src := range settings.Sources {
+							fmt.Fprintf(&b, "%s/%s/%t|", src.ID, src.Name, sourceSection(settings, src) == settingsRemote)
+						}
+						return b.String()
+					}, func(_ string) {
 						conns := a.inventoryConnections()
 						if len(conns) > 1 || len(getSignal(n.sources)) > 0 {
 							a.sourceFilterSection(conns)

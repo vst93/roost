@@ -113,29 +113,32 @@ func (a *App) queueEditView(d *queueDetailState) {
 					ui.Text(S("queue.saveFailed")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
 				}
 				// What is under the editor is a question the form asks of
-				// the edit, not a property of the editor: it is bound, and
-				// remade as the revision moves, so an Escape shows its hint
-				// without remaking what was typed.
-				ui.Dynamic(func() {
+				// the edit, not a property of the editor: each branch is
+				// shown by its own condition, so a revision changes the
+				// answer without remaking what the pointer is on.
+				ui.Show(func() bool {
 					a.rev.Get()
-					if edit.discard {
-						ui.Text(S("queue.editDiscardHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-						ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
-							a.button(S("queue.keepEditing")).OnClick(func() {
-								edit.discard = false
-								a.refresh()
-							})
-							a.button(S("queue.discardEdit")).OnClick(func() {
-								d.edit = nil
-								d.err = nil
-								a.refresh()
-							})
+					return edit.discard
+				}, func() {
+					ui.Text(S("queue.editDiscardHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+					ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+						a.button(S("queue.keepEditing")).OnClick(func() {
+							edit.discard = false
+							a.refresh()
 						})
-					} else {
-						a.primaryButton(S("queue.saveEdit")).Disabled(!current || a.local.Err() != nil || !utf8.ValidString(edit.text.Peek()) || strings.TrimSpace(edit.text.Peek()) == "").OnClick(func() {
-							a.saveQueueEdit(d, edit)
+						a.button(S("queue.discardEdit")).OnClick(func() {
+							d.edit = nil
+							d.err = nil
+							a.refresh()
 						})
-					}
+					})
+				}, func() {
+					a.primaryButton(S("queue.saveEdit")).Disabled(func() bool {
+						a.rev.Get()
+						return !a.queueEditCurrent(d) || a.local.Err() != nil || !utf8.ValidString(edit.text.Get()) || strings.TrimSpace(edit.text.Get()) == ""
+					}).OnClick(func() {
+						a.saveQueueEdit(d, edit)
+					})
 				})
 			})
 		})

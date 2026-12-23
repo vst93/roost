@@ -113,10 +113,21 @@ func iconSquare(name, label string, size float32) ui.Element {
 // material, while an icon keeps only a quiet hover/pressed tint. This avoids a
 // rounded tile inside another rounded glass group.
 func bareIconSquare(name, label string, size float32) ui.Element {
+	return bareIconSquareGlyph(func() string { return name }, label, size)
+}
+
+// bareIconSquareGlyph is bareIconSquare with a drawing that follows glyph as
+// the control's state moves, without the button itself being made again (and
+// losing its hover and tooltip).
+func bareIconSquareGlyph(glyph func() string, label string, size float32) ui.Element {
 	b := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Radius(RadiusPill), s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()))).Label(label).Tooltip(label)
 	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()), s.Scale(.94)), ui.Animate(colourTransition()))
 	b.FocusRing(true)
-	return b.Children(func() { ui.Icon(icon(name)).Style(s.Width(16), s.Height(16)) })
+	return b.Children(func() {
+		ui.DynamicOn(glyph, func(name string) {
+			ui.Icon(icon(name)).Style(s.Width(16), s.Height(16))
+		})
+	})
 }
 
 // wordedIconButton is an icon followed by its word, as one button.

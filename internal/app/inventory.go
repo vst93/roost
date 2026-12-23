@@ -165,7 +165,7 @@ func (a *App) paneSelectorSignal(initial int) *ui.Signal[int] {
 }
 
 func (a *App) paneSelector() {
-	showing := a.originalTerminalVisible()
+	showing := a.termOpen.Peek() && a.term != nil && a.term.original
 	initial := 0
 	if showing {
 		initial = 1

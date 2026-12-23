@@ -128,19 +128,29 @@ func (a *App) splitButtons(s core.Session) {
 	if a.splitter(s.Source) == nil || s.ID == "" {
 		return
 	}
-	limited := a.splitLimitReached(s)
-	disabled := a.splittingPane || limited
-	rightTip, downTip := S("pane.splitRightHint"), S("pane.splitDownHint")
-	if limited {
-		rightTip, downTip = S("pane.splitLimit"), S("pane.splitLimit")
+	limited := func() bool {
+		a.rev.Get()
+		return a.splitLimitReached(s)
+	}
+	disabled := func() bool {
+		a.rev.Get()
+		return a.splittingPane || a.splitLimitReached(s)
+	}
+	tip := func(normal, limit string) func() string {
+		return func() string {
+			if limited() {
+				return S(limit)
+			}
+			return S(normal)
+		}
 	}
 	right := bareIconSquare("split-right", S("pane.splitRight"), a.actionSize()).
-		Disabled(disabled).Tooltip(rightTip)
+		Disabled(disabled).Tooltip(tip("pane.splitRightHint", "pane.splitLimit"))
 	right.OnClick(func() {
 		a.splitPane(s, adapter.SplitRight)
 	})
 	down := bareIconSquare("split-down", S("pane.splitDown"), a.actionSize()).
-		Disabled(disabled).Tooltip(downTip)
+		Disabled(disabled).Tooltip(tip("pane.splitDownHint", "pane.splitLimit"))
 	down.OnClick(func() {
 		a.splitPane(s, adapter.SplitDown)
 	})

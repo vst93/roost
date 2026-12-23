@@ -262,8 +262,9 @@ func (a *App) sourceDiagnostics(id core.SourceID) {
 	})
 }
 func (a *App) historyErrorText(err error) string {
-	if conn, ok := a.client.Conn(a.selected.Get().Source); ok && conn.State != client.StateConnected {
-		if a.sourceRetrying[a.selected.Get().Source] {
+	src := a.selected.Peek().Source
+	if conn, ok := a.client.Conn(src); ok && conn.State != client.StateConnected {
+		if a.sourceRetrying[src] {
 			return S("source.retrying")
 		}
 		return sourceErrorText(conn.Err)

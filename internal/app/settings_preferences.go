@@ -459,12 +459,27 @@ func (a *App) relayPreferenceFields(s store.Settings) {
 				})
 			})
 		})
-		ui.Dynamic(func() {
+		ui.DynamicOn(func() string {
 			a.rev.Get()
 			cur := a.settings.Get()
 			if !cur.RelayEnabled {
+				return ""
+			}
+			tok := a.relayToken
+			if tok == "" {
+				tok = a.secret("roost-relay", "token")
+			}
+			var b strings.Builder
+			fmt.Fprintf(&b, "%v/%s/%s|", a.relayErr, relayListenValue(cur.RelayListen), tok)
+			for _, t := range a.relayTargets(cur) {
+				fmt.Fprintf(&b, "%s:%s:%s|", t.ID, t.Kind, t.Addr)
+			}
+			return b.String()
+		}, func(key string) {
+			if key == "" {
 				return
 			}
+			cur := a.settings.Get()
 			if a.relayErr != nil {
 				ui.Text(a.relayErr.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
 			} else {

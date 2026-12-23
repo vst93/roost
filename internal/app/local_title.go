@@ -53,6 +53,7 @@ func (a *App) saveLocalTitle(p *localTitlePanel) {
 	}
 	if p.stale {
 		p.notice = "localTitle.changed"
+		a.refresh()
 		return
 	}
 	if err := a.local.SetTitle(p.key, p.original, p.text.Get()); err != nil {
@@ -64,58 +65,83 @@ func (a *App) saveLocalTitle(p *localTitlePanel) {
 			p.notice = "localTitle.changed"
 			p.stale = true
 		}
+		a.refresh()
 		return
 	}
 	a.closeLocalTitle()
 }
+
+type localTitleViewKey struct {
+	p          *localTitlePanel
+	notice     string
+	localErr   bool
+	runtime    string
+	hasRuntime bool
+}
+
 func (a *App) localTitleView() {
-	p := a.titlePanel
-	if p == nil {
-		return
-	}
-	w, h := windowSize()
-	ui.Overlay(func() {
-		back := a.overlayBack()
-		var panel ui.Element
-		back.Children(func() {
-			panel = a.overlaySurface(ui.Column().Style(style.Width(min(float32(560), w-32)), style.MaxHeight(h-32), style.Padding(Space16), style.Gap(Space12), style.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("localTitle.title")).Children(func() {
-				ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-					ui.Text(S("localTitle.title")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
-					a.button(S("settings.cancel")).OnClick(func() {
-						a.closeLocalTitle()
+	ui.DynamicOn(func() localTitleViewKey {
+		a.rev.Get()
+		p := a.titlePanel
+		if p == nil {
+			return localTitleViewKey{}
+		}
+		k := localTitleViewKey{p: p, notice: p.notice, localErr: a.local.Err() != nil}
+		if s, ok := a.client.Session(p.key); ok {
+			k.runtime = view.Title(s)
+			k.hasRuntime = true
+		}
+		return k
+	}, func(k localTitleViewKey) {
+		p := k.p
+		if p == nil {
+			return
+		}
+		w, h := windowSize()
+		ui.Overlay(func() {
+			back := a.overlayBack()
+			var panel ui.Element
+			back.Children(func() {
+				panel = a.overlaySurface(ui.Column().Style(style.Width(min(float32(560), w-32)), style.MaxHeight(h-32), style.Padding(Space16), style.Gap(Space12), style.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("localTitle.title")).Children(func() {
+					ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+						ui.Text(S("localTitle.title")).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
+						a.button(S("settings.cancel")).OnClick(func() {
+							a.closeLocalTitle()
+						})
 					})
-				})
-				ui.Text(localSessionLabel(p.key)+" · "+a.sourceName(p.key.Source)).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.MaxLines(2))
-				if s, ok := a.client.Session(p.key); ok {
-					ui.Textf(S("localTitle.runtime"), view.Title(s)).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.MaxLines(2))
-				}
-				ui.Text(S("localTitle.hint")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
-				in := a.dialogInput(p.text)
-				in.Placeholder(S("localTitle.field"))
-				in.Label(S("localTitle.field")).AutoFocus()
-				in.Element = in.Element.Style(style.Width(style.Fill))
-				if p.notice != "" {
-					ui.Text(S(p.notice)).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
-				}
-				if a.local.Err() != nil {
-					ui.Text(S("localTitle.unreadable")).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
-				}
-				ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
-					a.button(S("localTitle.reset")).Disabled(a.local.Err() != nil).OnClick(func() {
-						p.text.Set("")
-						p.notice = ""
-					})
-					ui.Spacer()
-					a.primaryButton(S("settings.save")).Disabled(a.local.Err() != nil).OnClick(func() {
-						a.saveLocalTitle(p)
+					ui.Text(localSessionLabel(p.key)+" · "+a.sourceName(p.key.Source)).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.MaxLines(2))
+					if k.hasRuntime {
+						ui.Textf(S("localTitle.runtime"), k.runtime).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.MaxLines(2))
+					}
+					ui.Text(S("localTitle.hint")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
+					in := a.dialogInput(p.text)
+					in.Placeholder(S("localTitle.field"))
+					in.Label(S("localTitle.field")).AutoFocus()
+					in.Element = in.Element.Style(style.Width(style.Fill))
+					if k.notice != "" {
+						ui.Text(S(k.notice)).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
+					}
+					if k.localErr {
+						ui.Text(S("localTitle.unreadable")).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
+					}
+					ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
+						a.button(S("localTitle.reset")).Disabled(k.localErr).OnClick(func() {
+							p.text.Set("")
+							p.notice = ""
+							a.refresh()
+						})
+						ui.Spacer()
+						a.primaryButton(S("settings.save")).Disabled(k.localErr).OnClick(func() {
+							a.saveLocalTitle(p)
+						})
 					})
 				})
 			})
+			close := func() {
+				a.closeLocalTitle()
+			}
+			back.OverlayShortcut(0, ui.KeyEscape, close)
+			panel.OnPressOutside(close)
 		})
-		close := func() {
-			a.closeLocalTitle()
-		}
-		back.OverlayShortcut(0, ui.KeyEscape, close)
-		panel.OnPressOutside(close)
 	})
 }

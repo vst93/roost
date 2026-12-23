@@ -935,9 +935,9 @@ func (a *App) terminalMoreButton() {
 	if t == nil || !t.original {
 		return
 	}
-	hasSnapshot, ready, keyboard := a.terminalActionState(t)
 	more := bareIconSquare("more", S("header.more"), a.actionSize())
 	a.menuButton(more, func(m *appMenu) {
+		hasSnapshot, ready, keyboard := a.terminalActionState(t)
 		a.terminalMoreMenu(m, t, keyboard, ready, hasSnapshot)
 	}, a.glassMenu())
 }
@@ -947,61 +947,98 @@ func (a *App) terminalHeaderActions() {
 	if t == nil || !t.original {
 		return
 	}
-	hasSnapshot, ready, keyboard := a.terminalActionState(t)
 	if a.phone() {
 		a.terminalMoreButton()
 		return
 	}
-
-	w, _ := windowSize()
-	paneWidth := w
-	if wide() {
-		paneWidth -= a.sidebarWidth
-	}
-	compactTools := paneWidth < 600
-	ui.Row().Style(style.Height(a.headerSurfaceHeight()), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
-		if a.terminalCreator(t.key.Source) != nil {
-			bareIconSquare("plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).OnClick(func() {
-				a.createTerminal(t.pane)
-			})
+	ui.DynamicOn(func() bool {
+		a.rev.Get()
+		w, _ := windowSize()
+		paneWidth := w
+		if wide() {
+			paneWidth -= a.sidebarWidth
 		}
-		a.splitButtons(t.pane)
-		if keyboard && !compactTools {
-			b := bareIconSquare("keyboard", S("terminal.focus"), a.actionSize()).AccessSelected(t.nativeFocused).Disabled(!ready)
-			if t.nativeFocused && ready {
-				b.Style(style.Background(a.pal.Selected), style.Radius(RadiusPill))
+		return paneWidth < 600
+	}, func(compactTools bool) {
+		surfaceHeight := a.headerSurfaceHeight()
+		ui.Row().Style(style.Height(surfaceHeight), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.terminalCreator(t.key.Source) != nil
+			}, func() {
+				bareIconSquare("plus", S("terminal.new"), a.actionSize()).Disabled(func() bool {
+					a.rev.Get()
+					return a.creatingTerminal
+				}).OnClick(func() {
+					a.createTerminal(t.pane)
+				})
+			})
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.splitter(t.key.Source) != nil && t.pane.ID != ""
+			}, func() {
+				a.splitButtons(t.pane)
+			})
+			if a.terminalPaneKeyboard(t) && !compactTools {
+				b := bareIconSquare("keyboard", S("terminal.focus"), a.actionSize()).AccessSelected(func() bool {
+					a.rev.Get()
+					return t.nativeFocused
+				}).Disabled(func() bool {
+					a.rev.Get()
+					_, ready, _ := a.terminalActionState(t)
+					return !ready
+				})
+				b.Style(style.When(func() bool {
+					a.rev.Get()
+					_, ready, _ := a.terminalActionState(t)
+					return t.nativeFocused && ready
+				}, style.Background(a.pal.Selected), style.Radius(RadiusPill)))
+				b.OnClick(func() {
+					a.focusTerminalGrid(t)
+				})
 			}
-			b.OnClick(func() {
-				a.focusTerminalGrid(t)
-			})
-		}
-		glyph := "copy"
-		if t.copied {
-			glyph = "check"
-		}
-		if !compactTools {
-			bareIconSquare(glyph, S("terminal.copy"), a.actionSize()).Disabled(!hasSnapshot).OnClick(func() {
-				t.copyErr = a.writeClipboard(snapshotText(t))
-				t.copied = t.copyErr == nil
-			})
-		} else {
-			more := bareIconSquare("more", S("header.more"), a.actionSize())
-			more.PopoverMenuButton(func(m *ui.Menu) {
-				if keyboard {
-					m.Item(S("terminal.focus")).Disabled(!ready).OnClick(func() {
-						a.focusTerminalGrid(t)
-					})
-				}
-				m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {
+			if !compactTools {
+				b := bareIconSquareGlyph(func() string {
+					a.rev.Get()
+					if t.copied {
+						return "check"
+					}
+					return "copy"
+				}, S("terminal.copy"), a.actionSize())
+				b.Disabled(func() bool {
+					a.rev.Get()
+					hasSnapshot, _, _ := a.terminalActionState(t)
+					return !hasSnapshot
+				})
+				b.OnClick(func() {
 					t.copyErr = a.writeClipboard(snapshotText(t))
 					t.copied = t.copyErr == nil
+					a.refresh()
 				})
-			}, a.glassMenu())
-		}
-		// The close control is always the last in the cluster, at every width.
-		if a.closable(t.pane) {
-			a.closeButton(t.pane)
-		}
+			} else {
+				more := bareIconSquare("more", S("header.more"), a.actionSize())
+				a.menuButton(more, func(m *appMenu) {
+					hasSnapshot, ready, keyboard := a.terminalActionState(t)
+					if keyboard {
+						m.Item(S("terminal.focus")).Disabled(!ready).OnClick(func() {
+							a.focusTerminalGrid(t)
+						})
+					}
+					m.Item(S("terminal.copy")).Disabled(!hasSnapshot).OnClick(func() {
+						t.copyErr = a.writeClipboard(snapshotText(t))
+						t.copied = t.copyErr == nil
+						a.refresh()
+					})
+				}, a.glassMenu())
+			}
+			// The close control is always the last in the cluster, at every width.
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.closable(t.pane)
+			}, func() {
+				a.closeButton(t.pane)
+			})
+		})
 	})
 }
 func (a *App) terminalTextView(t *termPane) {

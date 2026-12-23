@@ -187,24 +187,18 @@ func (a *App) View() {
 	})
 }
 
-// overlays draws every dialog over the page. They open and close by state
-// that handlers set, so the layer is remade as the revision moves, and a
-// dialog that opens late still appears.
+// overlays draws every dialog over the page. Each layer follows its own open
+// state and content key, so a dialog that opens late appears without polling
+// or streaming remaking the controls of the dialog that is already open.
 func (a *App) overlays() {
-	// Every layer opens and closes by state a handler sets, and what it
-	// shows follows the store: the set is remade as the revision moves, so
-	// a dialog that opens after the page was made still appears.
-	ui.Dynamic(func() {
-		a.rev.Get()
-		a.newChatView()
-		a.queueDetailView()
-		a.localTitleView()
-		a.requestsView()
-		a.localRecoveryView()
-		a.draftsView()
-		a.queuesView()
-		a.shortcutHelpView()
-	})
+	a.newChatView()
+	a.queueDetailView()
+	a.localTitleView()
+	a.requestsView()
+	a.localRecoveryView()
+	a.draftsView()
+	a.queuesView()
+	a.shortcutHelpView()
 	// The close confirmation is keyed by what it asks rather than remade
 	// with every revision: polling and streaming underneath keep moving the
 	// revision, and a layer remade under them replays its arrival pose each
@@ -1083,15 +1077,11 @@ func (a *App) label(text string, col style.Color) ui.Element {
 }
 
 func (a *App) conversationPane(bar ui.TitleBar) {
-	ui.Dynamic(func() {
-		a.rev.Get()
-		var turns []conversationTurn
-		if !a.termOpen.Get() && !a.sideTurnRail() {
-			a.transcript.Get()
-			turns = a.conversationTurns()
-		}
-		a.header(bar, turns)
-	})
+	// The header is made once with the page. What it shows follows its own
+	// bindings and keyed sections, so a revision underneath (polling,
+	// streaming, terminal reads) does not remake the action controls under
+	// the pointer and replay their hover and tooltip from rest.
+	a.header(bar)
 	// The terminal opens over the conversation by binding, not by remaking
 	// the page: the editor keeps its buffer and its undo history across the
 	// switch, as it did in 0.11.
@@ -1171,9 +1161,18 @@ func (a *App) chatArea(listInset float32) {
 			a.transcriptView(listInset, opaque)
 		})
 		if a.sideTurnRail() {
-			ui.Dynamic(func() {
+			ui.DynamicOn(func() string {
 				a.transcript.Get()
-				a.turnRail(a.conversationTurns(), listInset, a.composerOverlayHeight.Get()+Space12)
+				bottom := a.composerOverlayHeight.Get() + Space12
+				turns := a.conversationTurns()
+				var b strings.Builder
+				fmt.Fprintf(&b, "%g|", bottom)
+				for _, t := range turns {
+					fmt.Fprintf(&b, "%d:%s\x00", t.row, t.prompt)
+				}
+				return b.String()
+			}, func(string) {
+				a.turnRail(a.conversationTurns(), listInset, a.composerOverlayHeight.Peek()+Space12)
 			})
 		}
 		if !a.hasSel.Peek() {
@@ -2418,13 +2417,12 @@ func (a *App) connectionLine() {
 		})
 	}
 }
-func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
+func (a *App) header(bar ui.TitleBar) {
 	if !a.hasSel.Peek() {
 		return
 	}
-	s, ok := a.session()
 	if a.phone() {
-		a.phoneHeader(bar, s, ok)
+		a.phoneHeader(bar)
 		return
 	}
 	surfaceHeight := a.headerSurfaceHeight()
@@ -2439,141 +2437,293 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 					a.showSessionList()
 				})
 			}
-			headerTitle := a.titleForKey(a.selected.Peek())
-			if ok {
-				headerTitle = a.sessionTitle(s)
-			}
-			windowWidth, _ := windowSize()
-			paneWidth := windowWidth
-			if wide() {
-				paneWidth -= a.sidebarWidth
-			}
-			showMeta := paneWidth >= 640
 			ui.Row().Style(style.Gap(Space8), style.Shrink(1), style.MinWidth(0), style.Align(style.Center)).Children(func() {
-				if ok && s.Agent != "" {
-					if _, known := agentIcon(s.Agent); known {
-						ui.Row().Style(style.NoShrink(true)).Label(s.Agent).Tooltip(s.Agent).Children(func() {
-							agentMark(s.Agent, 14)
-						})
-					}
-				} else if ok && s.TerminalOnly {
-					ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(S("tab.terminal")).Tooltip(S("tab.terminal"))
-				}
+				a.headerAgentMark()
 				// The title takes its own width, not the row's spare space: a
 				// short name beside its meta should not be pushed apart by a
 				// growing text box.
-				ui.Text(headerTitle).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-				if !ok {
-					return
-				}
-				a.headerStatus(s)
-				meta := s.Cwd
-				fullMeta := s.Cwd
-				if meta == "" {
-					source := a.sourceOf(s.Source)
-					if conn, ok := a.client.Conn(s.Source); ok {
-						source = conn.Source
-					}
-					meta = view.SourceLabel(source)
-					fullMeta = meta
-					if meta == string(s.Source) {
-						meta, fullMeta = "", ""
-					}
-				} else {
-					meta = view.ToolTarget(meta)
-				}
-				if a.local.Get(s.Key()).Title != "" {
-					if meta != "" {
-						meta += " · "
-					}
-					meta += S("localTitle.marker")
-				}
-				if meta != "" && showMeta {
-					ui.Text(meta).Style(style.Font(MonoCode), style.FontSize(11), style.TextColor(a.pal.Text3), style.Shrink(1), style.MinWidth(0), style.MaxWidth(headerMetaMax), style.SingleLine(true), style.Ellipsis("…")).Tooltip(fullMeta)
-				}
+				ui.Text(func() string {
+					a.rev.Get()
+					return a.titleForKey(a.selected.Peek())
+				}).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+				a.headerStatus()
+				ui.Show(func() bool {
+					a.rev.Get()
+					meta, _ := a.headerSessionMeta()
+					return meta != "" && a.headerShowMeta()
+				}, func() {
+					ui.Text(func() string {
+						a.rev.Get()
+						meta, _ := a.headerSessionMeta()
+						return meta
+					}).Style(style.Font(MonoCode), style.FontSize(11), style.TextColor(a.pal.Text3), style.Shrink(1), style.MinWidth(0), style.MaxWidth(headerMetaMax), style.SingleLine(true), style.Ellipsis("…")).Tooltip(func() string {
+						a.rev.Get()
+						_, full := a.headerSessionMeta()
+						return full
+					})
+				})
 			})
 		})
 		ui.Spacer().PassThrough(true)
-		if ok {
-			caps := a.capsOf(a.selected.Peek())
-			if a.termOpen.Peek() {
+		ui.Show(func() bool {
+			a.rev.Get()
+			_, ok := a.session()
+			return ok
+		}, func() {
+			ui.Show(func() bool { return a.termOpen.Get() }, func() {
 				a.terminalHeaderActions()
-				a.headerPaneSelector()
-				return
-			}
-			w, _ := windowSize()
-			compactTools := a.hasOriginalTerminal() && w < 540
-			ui.Row().Style(style.Height(surfaceHeight), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
-				if !caps.Has(core.CapSend) {
-					label := S("settings.readonly")
-					ui.Box().Key("readonly-status").Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Label(label).Tooltip(S("composer.readonly")).Children(func() {
-						ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
-					})
-				}
-				if !compactTools && !a.phone() {
-					searchBtn := bareIconSquare("search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
-					searchBtn.OnClick(func() {
-						if a.searching.Get() {
-							a.closeFind()
-						} else {
-							a.openFind()
-						}
-					})
-				}
-				if !a.phone() && !compactTools {
-					contentIcon, contentLabel := "unfold-all", S("header.unfoldAll")
-					if a.contentMode > 0 {
-						contentIcon, contentLabel = "fold-all", S("header.foldAll")
-					}
-					bareIconSquare(contentIcon, contentLabel, a.actionSize()).OnClick(func() {
-						a.toggleContentDisclosure()
-					})
-					wideChat := a.settings.Get().WideChat
-					widthIcon, widthLabel := "width-narrow", S("header.readingStandard")
-					if wideChat {
-						widthIcon, widthLabel = "width-wide", S("header.readingWide")
-					}
-					widthBtn := bareIconSquare(widthIcon, widthLabel, a.actionSize())
-					widthBtn.Description(readingWidthAction(wideChat)).Tooltip(widthLabel + "\n" + readingWidthAction(wideChat))
-					widthBtn.OnClick(func() {
-						a.setSettings(func(st *store.Settings) {
-							st.WideChat = !wideChat
-						})
-					})
-					if caps.Has(core.CapNew) {
-						bareIconSquare("plus", S("header.new"), a.actionSize()).Disabled(!a.connected(a.selected.Peek())).OnClick(func() {
-							a.openNewChat()
-						})
-					}
-				}
-				if !a.sideTurnRail() && len(turns) > 1 {
-					// The count is the turn the reading is at, so it follows
-					// the scroll's place as the rail does.
-					// The count is a binding, not a remake: the trigger is
-					// pressed and focused like any button, and remaking it
-					// under the pointer would lose both. What it reads is read
-					// as a dependency, so the slide and a jump are heard.
-					a.turnPicker(turns, func() int {
-						a.rev.Get()
-						a.transcriptScroll.Y()
-						if a.turnTop != nil {
-							a.turnTop.Get()
-						}
-						return a.currentTurn(turns)
-					}, false)
-				}
-				if a.phone() || compactTools {
-					a.chatHeaderMore(s, caps)
-				}
-				// The close control is always the last in the cluster on desktop,
-				// so the destructive action keeps one place. A phone's cluster is
-				// one overflow button, so close lives in its menu.
-				if a.closable(s) && !a.phone() {
-					a.closeButton(s)
-				}
+			}, func() {
+				a.chatHeaderActions()
 			})
 			a.headerPaneSelector()
+		})
+	})
+}
+
+// headerAgentMark is the small agent or terminal mark beside the title.
+func (a *App) headerAgentMark() {
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		s, ok := a.session()
+		if !ok {
+			return ""
 		}
+		if s.Agent != "" {
+			if _, known := agentIcon(s.Agent); known {
+				return "agent:" + s.Agent
+			}
+		}
+		if s.TerminalOnly {
+			return "terminal"
+		}
+		return ""
+	}, func(kind string) {
+		switch {
+		case strings.HasPrefix(kind, "agent:"):
+			agent := strings.TrimPrefix(kind, "agent:")
+			ui.Row().Style(style.NoShrink(true)).Label(agent).Tooltip(agent).Children(func() {
+				agentMark(agent, 14)
+			})
+		case kind == "terminal":
+			ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(S("tab.terminal")).Tooltip(S("tab.terminal"))
+		}
+	})
+}
+
+// headerSessionMeta is the short metadata line beside the title and the full
+// text its tooltip carries.
+func (a *App) headerSessionMeta() (string, string) {
+	s, ok := a.session()
+	if !ok {
+		return "", ""
+	}
+	meta, fullMeta := s.Cwd, s.Cwd
+	if meta == "" {
+		source := a.sourceOf(s.Source)
+		if conn, ok := a.client.Conn(s.Source); ok {
+			source = conn.Source
+		}
+		meta = view.SourceLabel(source)
+		fullMeta = meta
+		if meta == string(s.Source) {
+			meta, fullMeta = "", ""
+		}
+	} else {
+		meta = view.ToolTarget(meta)
+	}
+	if a.local.Get(s.Key()).Title != "" {
+		if meta != "" {
+			meta += " · "
+		}
+		meta += S("localTitle.marker")
+	}
+	return meta, fullMeta
+}
+
+// headerShowMeta reports whether the header has room for the metadata line.
+func (a *App) headerShowMeta() bool {
+	paneWidth, _ := windowSize()
+	if wide() {
+		paneWidth -= a.sidebarWidth
+	}
+	return paneWidth >= 640
+}
+
+// headerStatusKey is what the header's status mark shows: the label and
+// whether it breathes. A revision that leaves both alone does not remake it.
+type headerStatusKey struct {
+	label  string
+	col    style.Color
+	period time.Duration
+}
+
+func (a *App) headerStatusSnapshot() headerStatusKey {
+	s, ok := a.session()
+	if !ok {
+		return headerStatusKey{}
+	}
+	label, col := a.headerStatusInfo(s)
+	return headerStatusKey{label: label, col: col, period: a.headerStatusPulse(s)}
+}
+
+func (a *App) headerStatus() {
+	ui.DynamicOn(func() headerStatusKey {
+		a.rev.Get()
+		return a.headerStatusSnapshot()
+	}, func(k headerStatusKey) {
+		if k.label == "" {
+			return
+		}
+		ui.Row().Style(style.Gap(Space4), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+			a.statusDot(k.col, 8, "", k.period)
+			ui.Text(k.label).Style(style.FontSize(11), style.TextColor(k.col), style.MaxLines(1))
+		})
+	})
+}
+
+// chatHeaderActions is the conversation header's inline action cluster. Its
+// buttons stay mounted across revisions; the key only remakes the cluster when
+// which controls exist changes.
+type chatHeaderActionsKey struct {
+	compact  bool
+	caps     core.Cap
+	closable bool
+}
+
+func (a *App) chatHeaderActions() {
+	ui.DynamicOn(func() chatHeaderActionsKey {
+		a.rev.Get()
+		w, _ := windowSize()
+		compact := a.hasOriginalTerminal() && w < 540
+		s, ok := a.session()
+		return chatHeaderActionsKey{
+			compact:  compact,
+			caps:     a.capsOf(a.selected.Peek()),
+			closable: ok && a.closable(s),
+		}
+	}, func(k chatHeaderActionsKey) {
+		s, _ := a.session()
+		surfaceHeight := a.headerSurfaceHeight()
+		ui.Row().Style(style.Height(surfaceHeight), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
+			if !k.caps.Has(core.CapSend) {
+				label := S("settings.readonly")
+				ui.Box().Key("readonly-status").Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Label(label).Tooltip(S("composer.readonly")).Children(func() {
+					ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
+				})
+			}
+			if !k.compact {
+				searchBtn := bareIconSquare("search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
+				searchBtn.OnClick(func() {
+					if a.searching.Get() {
+						a.closeFind()
+					} else {
+						a.openFind()
+					}
+				})
+			}
+			if !k.compact {
+				contentBtn := bareIconSquareGlyph(func() string {
+					a.rev.Get()
+					if a.contentMode > 0 {
+						return "fold-all"
+					}
+					return "unfold-all"
+				}, S("header.unfoldAll"), a.actionSize())
+				contentBtn.Label(func() string {
+					a.rev.Get()
+					if a.contentMode > 0 {
+						return S("header.foldAll")
+					}
+					return S("header.unfoldAll")
+				}).Tooltip(func() string {
+					a.rev.Get()
+					if a.contentMode > 0 {
+						return S("header.foldAll")
+					}
+					return S("header.unfoldAll")
+				})
+				contentBtn.OnClick(func() {
+					a.toggleContentDisclosure()
+				})
+				widthLabel := func() string {
+					if a.settings.Get().WideChat {
+						return S("header.readingWide")
+					}
+					return S("header.readingStandard")
+				}
+				widthBtn := bareIconSquareGlyph(func() string {
+					if a.settings.Get().WideChat {
+						return "width-wide"
+					}
+					return "width-narrow"
+				}, S("header.readingStandard"), a.actionSize())
+				widthBtn.Label(widthLabel).Description(func() string {
+					return readingWidthAction(a.settings.Get().WideChat)
+				}).Tooltip(func() string {
+					return widthLabel() + "\n" + readingWidthAction(a.settings.Get().WideChat)
+				})
+				widthBtn.OnClick(func() {
+					a.setSettings(func(st *store.Settings) {
+						st.WideChat = !st.WideChat
+					})
+				})
+				if k.caps.Has(core.CapNew) {
+					bareIconSquare("plus", S("header.new"), a.actionSize()).Disabled(func() bool {
+						a.rev.Get()
+						return !a.connected(a.selected.Peek())
+					}).OnClick(func() {
+						a.openNewChat()
+					})
+				}
+			}
+			if !a.sideTurnRail() {
+				// The count is a binding, not a remake: the trigger is
+				// pressed and focused like any button, and remaking it
+				// under the pointer would lose both. What it reads is read
+				// as a dependency, so the slide and a jump are heard.
+				a.headerTurnPicker()
+			}
+			if a.phone() || k.compact {
+				a.chatHeaderMore(s, k.caps)
+			}
+			// The close control is always the last in the cluster on desktop,
+			// so the destructive action keeps one place. A phone's cluster is
+			// one overflow button, so close lives in its menu.
+			if k.closable && !a.phone() {
+				a.closeButton(s)
+			}
+		})
+	})
+}
+
+// headerTurnPicker keeps the conversation's turn count and its list keyed by
+// the turns themselves, not by every revision: an idle poll does not remake
+// the trigger under the pointer.
+func (a *App) headerTurnPicker() {
+	ui.DynamicOn(func() string {
+		a.transcript.Get()
+		turns := a.conversationTurns()
+		if len(turns) < 2 {
+			return ""
+		}
+		var b strings.Builder
+		for _, t := range turns {
+			fmt.Fprintf(&b, "%d:%s\x00", t.row, t.prompt)
+		}
+		return b.String()
+	}, func(key string) {
+		if key == "" {
+			return
+		}
+		turns := a.conversationTurns()
+		a.turnPicker(turns, func() int {
+			a.rev.Get()
+			a.transcriptScroll.Y()
+			if a.turnTop != nil {
+				a.turnTop.Get()
+			}
+			return a.currentTurn(turns)
+		}, false)
 	})
 }
 
@@ -2581,44 +2731,56 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 // the sidebar button and title and, on sources with a terminal, the
 // chat/terminal switch beside it. Secondary actions live in the drawer
 // overflow and the right-edge turn rail instead of crowding this row.
-func (a *App) phoneHeader(bar ui.TitleBar, s core.Session, ok bool) {
+func (a *App) phoneHeader(bar ui.TitleBar) {
 	surfaceHeight := a.headerSurfaceHeight()
 	ui.Row().Style(style.Position(style.Absolute), style.Left(Space8), style.Right(Space8), style.Top(a.headerTop(bar)), style.Height(ToolbarHeight), style.Gap(Space4), style.Align(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
 		ui.Row().Key("phone-header-identity").Style(style.Height(surfaceHeight), style.Padding(Space4), style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
 			sidebar := bareIconSquare("sidebar", S("header.sidebar"), a.actionSize())
 			sidebar.OnClick(func() { a.openMobileDrawer() })
-			if ok && s.TerminalOnly {
-				ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(S("tab.terminal")).Tooltip(S("tab.terminal"))
-			}
-			headerTitle := a.titleForKey(a.selected.Peek())
-			if ok {
-				headerTitle = a.sessionTitle(s)
-			}
-			ui.Text(headerTitle).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-			if ok {
-				a.phoneHeaderStatus(s)
-			}
+			ui.DynamicOn(func() bool {
+				a.rev.Get()
+				s, ok := a.session()
+				return ok && s.TerminalOnly
+			}, func(terminalOnly bool) {
+				if terminalOnly {
+					ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(S("tab.terminal")).Tooltip(S("tab.terminal"))
+				}
+			})
+			ui.Text(func() string {
+				a.rev.Get()
+				return a.titleForKey(a.selected.Peek())
+			}).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+			a.phoneHeaderStatus()
 		})
 		ui.Spacer().PassThrough(true)
-		if !ok {
-			return
-		}
-		caps := a.capsOf(a.selected.Peek())
-		if !caps.Has(core.CapSend) {
-			label := S("settings.readonly")
-			ui.Box().Key("readonly-status").Style(
-				style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center),
-				style.NoShrink(true), style.Radius(RadiusPill),
-			).Material(a.pal.barSurface()).Label(label).Tooltip(S("composer.readonly")).Children(func() {
-				ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
+		ui.Show(func() bool {
+			a.rev.Get()
+			_, ok := a.session()
+			return ok
+		}, func() {
+			ui.Show(func() bool {
+				a.rev.Get()
+				_, ok := a.session()
+				return ok && !a.capsOf(a.selected.Peek()).Has(core.CapSend)
+			}, func() {
+				label := S("settings.readonly")
+				ui.Box().Key("readonly-status").Style(
+					style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center),
+					style.NoShrink(true), style.Radius(RadiusPill),
+				).Material(a.pal.barSurface()).Label(label).Tooltip(S("composer.readonly")).Children(func() {
+					ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
+				})
 			})
-		}
-		// Only the chat/terminal switch stays in the phone header. Search,
-		// disclosure, reading width, close, terminal actions and zoom live in
-		// the session drawer's overflow, keeping both header sides light.
-		if a.hasOriginalTerminal() && !a.terminalOnly() {
-			a.headerPaneSelector()
-		}
+			// Only the chat/terminal switch stays in the phone header. Search,
+			// disclosure, reading width, close, terminal actions and zoom live in
+			// the session drawer's overflow, keeping both header sides light.
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.hasOriginalTerminal() && !a.terminalOnly()
+			}, func() {
+				a.headerPaneSelector()
+			})
+		})
 	})
 }
 
@@ -2684,19 +2846,26 @@ func (a *App) chatHeaderMore(s core.Session, caps core.Cap) {
 }
 
 func (a *App) headerPaneSelector() {
-	if !a.hasOriginalTerminal() && !a.originalTerminalVisible() {
-		return
-	}
-	if a.terminalOnly() {
-		label := S("tab.terminal")
-		// The one-choice state is the same height as the action cluster beside
-		// it, and square: a status mark, not a smaller button.
-		ui.Box().Style(style.Width(a.headerSurfaceHeight()), style.Height(a.headerSurfaceHeight()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Label(label).Tooltip(label).Children(func() {
-			ui.Icon(icon("terminal")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
+	ui.Show(func() bool {
+		a.rev.Get()
+		return a.hasOriginalTerminal() || a.originalTerminalVisible()
+	}, func() {
+		ui.DynamicOn(func() bool {
+			a.rev.Get()
+			return a.terminalOnly()
+		}, func(only bool) {
+			if only {
+				label := S("tab.terminal")
+				// The one-choice state is the same height as the action cluster beside
+				// it, and square: a status mark, not a smaller button.
+				ui.Box().Style(style.Width(a.headerSurfaceHeight()), style.Height(a.headerSurfaceHeight()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Label(label).Tooltip(label).Children(func() {
+					ui.Icon(icon("terminal")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
+				})
+				return
+			}
+			a.paneSelector()
 		})
-		return
-	}
-	a.paneSelector()
+	})
 }
 func (a *App) headerTop(bar ui.TitleBar) float32 {
 	return max(0, bar.Bottom) + Space4
@@ -2775,16 +2944,6 @@ func (a *App) headerStatusInfo(s core.Session) (string, style.Color) {
 	}
 	return label, col
 }
-func (a *App) headerStatus(s core.Session) {
-	label, col := a.headerStatusInfo(s)
-	if label == "" {
-		return
-	}
-	ui.Row().Style(style.Gap(Space4), style.NoShrink(true), style.Align(style.Center)).Children(func() {
-		a.statusDot(col, 8, "", a.headerStatusPulse(s))
-		ui.Text(label).Style(style.FontSize(11), style.TextColor(col), style.MaxLines(1))
-	})
-}
 
 // headerStatusPulse is the breathing period of the header's status dot, or
 // zero when the dot is a steady state mark.
@@ -2806,12 +2965,16 @@ func (a *App) headerStatusPulse(s core.Session) time.Duration {
 
 // phoneHeaderStatus keeps the status readable to assistive technology and a
 // tooltip while spending one dot on the narrow phone title row.
-func (a *App) phoneHeaderStatus(s core.Session) {
-	label, col := a.headerStatusInfo(s)
-	if label == "" {
-		return
-	}
-	a.statusDot(col, 8, label, a.headerStatusPulse(s))
+func (a *App) phoneHeaderStatus() {
+	ui.DynamicOn(func() headerStatusKey {
+		a.rev.Get()
+		return a.headerStatusSnapshot()
+	}, func(k headerStatusKey) {
+		if k.label == "" {
+			return
+		}
+		a.statusDot(k.col, 8, k.label, k.period)
+	})
 }
 func (a *App) sourceOf(id core.SourceID) core.Source {
 	for _, s := range a.settings.Get().Sources {
@@ -2933,8 +3096,7 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 		// scroll, so an empty or failed read stays readable while the rows
 		// scroll beneath it.
 		ui.Column().Style(style.Position(style.Absolute), style.Top(listInset), style.Left(0), style.Right(0), style.Bottom(0), style.ZIndex(1)).PassThrough(true).Children(func() {
-			ui.Dynamic(func() {
-				a.rev.Get()
+			ui.DynamicOn(a.transcriptBannersKey, func(string) {
 				a.transcriptBanners()
 			})
 		})
@@ -3088,19 +3250,62 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 // transcriptBanners is the state pane, or the error and loading lines above
 // the list. It follows rev, so it changes with the load it describes without
 // remaking the list.
-func (a *App) transcriptBanners() {
+// transcriptBannersKey describes what the banners and state pane show, not
+// the revision that carried it: an unrelated update does not remake an action
+// button under the pointer.
+func (a *App) transcriptBannersKey() string {
+	a.rev.Get()
 	evs, live := a.transcriptRows()
 	hasPreview := live >= 0
 	count := len(evs)
 	if a.loading.Get() && count == 0 && !hasPreview {
+		return "loading"
+	}
+	if err := a.loadErr.Get(); err != nil && count == 0 && !hasPreview {
+		return "error:" + a.historyErrorText(err)
+	}
+	if !a.hasSel.Get() {
+		if spec, ok := a.emptySpec(); ok {
+			return fmt.Sprintf("spec:%t:%s:%s:%t:%s:%t", ok, spec.title, spec.body, spec.spinner, spec.mark, spec.actions != nil)
+		}
+		return fmt.Sprintf("none:%t", len(a.client.Sessions()) == 0)
+	}
+	if count == 0 {
+		body := "state.emptyBody"
+		if !a.connected(a.selected.Get()) {
+			body = "composer.offlineHint"
+		} else if !a.capsOf(a.selected.Get()).Has(core.CapSend) {
+			body = "state.emptyReadonlyBody"
+		}
+		return "empty:" + body
+	}
+	key := fmt.Sprintf("rows:%t:%t:", a.loadErr.Get() != nil, a.loading.Get() && !a.loadingQuiet)
+	if err := a.loadErr.Get(); err != nil {
+		key += a.historyErrorText(err)
+	}
+	if a.transcriptMore.Get() {
+		if _, isRoom := core.RoomIDOf(a.selected.Peek()); isRoom {
+			key += "/roomTruncated"
+		} else if inventoryOf(a.sourceOf(a.selected.Peek().Source).Kind) == inventoryHerdr {
+			key += fmt.Sprintf("/retry:%t", a.transcriptOlder.Get())
+		}
+	}
+	return key
+}
+
+func (a *App) transcriptBanners() {
+	evs, live := a.transcriptRows()
+	hasPreview := live >= 0
+	count := len(evs)
+	if a.loading.Peek() && count == 0 && !hasPreview {
 		a.statePane(stateSpec{spinner: true, title: S("state.loadingTitle"), body: S("state.loadingBody")})
 		return
 	}
-	if a.loadErr.Get() != nil && count == 0 && !hasPreview {
-		a.errorPane(a.loadErr.Get())
+	if a.loadErr.Peek() != nil && count == 0 && !hasPreview {
+		a.errorPane(a.loadErr.Peek())
 		return
 	}
-	if !a.hasSel.Get() {
+	if !a.hasSel.Peek() {
 		if spec, ok := a.emptySpec(); ok {
 			a.statePane(spec)
 			return
@@ -3114,18 +3319,18 @@ func (a *App) transcriptBanners() {
 	}
 	if count == 0 {
 		body := S("state.emptyBody")
-		if !a.connected(a.selected.Get()) {
+		if !a.connected(a.selected.Peek()) {
 			body = S("composer.offlineHint")
-		} else if !a.capsOf(a.selected.Get()).Has(core.CapSend) {
+		} else if !a.capsOf(a.selected.Peek()).Has(core.CapSend) {
 			body = S("state.emptyReadonlyBody")
 		}
 		a.statePane(stateSpec{title: S("state.emptyTitle"), body: body})
 		return
 	}
-	if a.loadErr.Get() != nil {
-		ui.Text(a.historyErrorText(a.loadErr.Get())).Style(style.FontSize(11), style.TextColor(a.pal.Blocked), style.Padding(Space8, Space24))
+	if a.loadErr.Peek() != nil {
+		ui.Text(a.historyErrorText(a.loadErr.Peek())).Style(style.FontSize(11), style.TextColor(a.pal.Blocked), style.Padding(Space8, Space24))
 	}
-	if a.loading.Get() && !a.loadingQuiet {
+	if a.loading.Peek() && !a.loadingQuiet {
 		ui.Text(S("state.loadingTitle")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(Space8, Space24))
 	}
 	a.transcriptHistoryControls()
@@ -3167,8 +3372,8 @@ func (a *App) maybeLoadOlderTranscript() {
 	a.loadOlderTranscript()
 }
 func (a *App) transcriptHistoryControls() {
-	if _, isRoom := core.RoomIDOf(a.selected.Get()); isRoom {
-		if a.transcriptMore.Get() {
+	if _, isRoom := core.RoomIDOf(a.selected.Peek()); isRoom {
+		if a.transcriptMore.Peek() {
 			ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space4, a.transcriptGutter())).Children(func() {
 				ui.Text(S("rooms.truncated")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			})
@@ -3177,7 +3382,7 @@ func (a *App) transcriptHistoryControls() {
 	}
 	// Paged histories draw the load-earlier control as the list's first row.
 	// What remains here is a failed read's recovery and herdr's retry.
-	if a.loadErr.Get() == nil {
+	if a.loadErr.Peek() == nil {
 		return
 	}
 	ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space4, a.transcriptGutter()), style.Gap(Space8)).Children(func() {
@@ -3739,18 +3944,20 @@ func (a *App) statePane(spec stateSpec) {
 func (a *App) errorPane(err error) {
 	body := a.historyErrorText(err)
 	a.statePane(stateSpec{mark: "alert", title: S("error.title"), body: body, actions: func() {
-		a.primaryButton(S("conn.retry")).Disabled(a.sourceRetrying[a.selected.Get().Source]).OnClick(func() {
-			if !a.connected(a.selected.Get()) {
-				a.retrySource(a.selected.Get().Source)
+		sel := a.selected.Peek()
+		a.primaryButton(S("conn.retry")).Disabled(a.sourceRetrying[sel.Source]).OnClick(func() {
+			k := a.selected.Peek()
+			if !a.connected(k) {
+				a.retrySource(k.Source)
 			} else {
 				a.loading.Set(true)
 				a.loadingQuiet = false
 				a.loadErr.Set(nil)
-				a.load(a.selected.Get())
+				a.load(k)
 			}
 		})
 		a.button(S("header.settings")).OnClick(func() {
-			a.openSourceSettings(a.selected.Get().Source)
+			a.openSourceSettings(a.selected.Peek().Source)
 		})
 	}})
 }

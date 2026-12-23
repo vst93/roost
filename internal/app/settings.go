@@ -116,8 +116,10 @@ func (a *App) settingsView() {
 	compact := compactSettings()
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		a.settingsPaneHeader()
-		ui.Dynamic(func() {
+		ui.Show(func() bool {
 			a.rev.Get()
+			return a.local.Err() != nil
+		}, func() {
 			a.localStorageBanner()
 		})
 		// A phone navigates settings as a list of pages, not as a row of tabs:
@@ -144,11 +146,11 @@ func (a *App) settingsView() {
 			return
 		}
 		if compact {
-			ui.Dynamic(func() {
+			ui.Show(func() bool {
 				a.rev.Get()
-				if !a.settingsSources {
-					a.compactSettingsNavigation()
-				}
+				return !a.settingsSources
+			}, func() {
+				a.compactSettingsNavigation()
 			})
 		}
 		ui.Row().Key("settings-panes").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Align(style.Stretch)).Children(func() {
@@ -262,23 +264,24 @@ func (a *App) settingsPaneHeader() {
 		}
 		ui.Row().Style(style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Padding(max(bar.Bottom, Space8), side, Space8, left), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			// The back arrow says where it goes, and where that is follows
-			// the panes: it is bound, and remade as the revision moves.
-			ui.Dynamic(func() {
+			// the panes: its label is bound, so a revision updates the word
+			// without remaking the control under the pointer.
+			backLabel := func() string {
 				a.rev.Get()
-				backLabel := S("settings.backToChat")
 				if compact && (a.settingsPage != settingsSourcePage || a.settingsSources || a.phone() && !a.settingsRoot) {
-					backLabel = S("settings.returnContent")
+					return S("settings.returnContent")
 				}
-				size := max(a.actionSize(), settingsControlHeight())
-				if a.phone() {
-					a.glassIconSquare("chevron-left", backLabel, size).OnClick(func() {
-						a.backSettings(compact)
-					})
-					return
-				}
-				bareIconSquare("chevron-left", backLabel, size).OnClick(func() {
-					a.backSettings(compact)
-				})
+				return S("settings.backToChat")
+			}
+			size := max(a.actionSize(), settingsControlHeight())
+			var back ui.Element
+			if a.phone() {
+				back = a.glassIconSquare("chevron-left", S("settings.backToChat"), size)
+			} else {
+				back = bareIconSquare("chevron-left", S("settings.backToChat"), size)
+			}
+			back.Label(backLabel).Tooltip(backLabel).OnClick(func() {
+				a.backSettings(compact)
 			})
 			titleSize := float32(16)
 			if a.phone() {
@@ -808,6 +811,17 @@ func (a *App) sectionTitle(title string) {
 		ui.Text(title).Role(ui.RoleHeading).Level(2).Style(style.FontSize(FontBodySm), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
 	})
 }
+
+type sourceDiagKey struct {
+	id       core.SourceID
+	exists   bool
+	enabled  bool
+	state    client.State
+	errText  string
+	retrying bool
+	source   core.Source
+}
+
 func (a *App) sourceFields() {
 	compact := compactSettings()
 	src := a.form.editing
@@ -824,17 +838,29 @@ func (a *App) sourceFields() {
 			return a.settingsSection.title() + " · " + view.KindLabel(kindOf(a.form.kind.Get()))
 		}).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 	})
-	ui.Dynamic(func() {
+	ui.DynamicOn(func() sourceDiagKey {
 		a.rev.Get()
+		k := sourceDiagKey{id: src.ID, enabled: a.settings.Get().Enabled(src.ID)}
 		if src.ID == "" {
+			return k
+		}
+		if conn, ok := a.client.Conn(src.ID); ok {
+			k.exists = true
+			k.state = conn.State
+			k.errText = errorText(conn.Err)
+			k.source = conn.Source
+		}
+		k.retrying = a.sourceRetrying[src.ID]
+		return k
+	}, func(k sourceDiagKey) {
+		if k.id == "" {
 			return
 		}
-		_, connected := a.client.Conn(src.ID)
-		if !connected && a.settings.Get().Enabled(src.ID) {
+		if !k.exists && k.enabled {
 			return
 		}
 		ui.Column().Style(style.Padding(Space12), style.Radius(RadiusCard), style.Background(a.pal.Bg)).Children(func() {
-			a.sourceDiagnostics(src.ID)
+			a.sourceDiagnostics(k.id)
 		})
 	})
 	field := func(label string, v *ui.Signal[string], placeholder, hint string) {
@@ -988,11 +1014,11 @@ func (a *App) sourceFields() {
 			a.refresh()
 		})
 	}
-	ui.Dynamic(func() {
+	ui.Show(func() bool {
 		a.rev.Get()
-		if a.confirm.open {
-			a.confirmDialog()
-		}
+		return a.confirm.open
+	}, func() {
+		a.confirmDialog()
 	})
 }
 
@@ -1162,44 +1188,70 @@ func (a *App) remoteTransportRow(kind core.SourceKind) {
 }
 
 func (a *App) sourceActions(src *core.Source) {
-	ui.Dynamic(func() {
+	testing := func() bool {
 		a.rev.Get()
-		testing := a.form.testing
-		if a.phone() {
-			// Two equal full-width keys at the bottom of a phone's source
-			// editor instead of a left test / right save row with a spacer.
-			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-				a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill), style.Grow(1), style.Basis(0), style.MinWidth(0)).Disabled(testing).OnClick(func() {
-					a.testSource()
-				})
-				a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill), style.Grow(1), style.Basis(0), style.MinWidth(0)).Disabled(func() bool {
-					return strings.TrimSpace(a.form.name.Get()) == ""
-				}).OnClick(a.saveSource)
+		return a.form.testing
+	}
+	if a.phone() {
+		// Two equal full-width keys at the bottom of a phone's source
+		// editor instead of a left test / right save row with a spacer.
+		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill), style.Grow(1), style.Basis(0), style.MinWidth(0)).Disabled(testing).OnClick(func() {
+				a.testSource()
 			})
-		} else {
-			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-				a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill)).Disabled(testing).OnClick(func() {
-					a.testSource()
-				})
-				if testing {
-					ui.Spinner()
-				}
-				ui.Spacer()
-				a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill)).Disabled(func() bool {
-					return strings.TrimSpace(a.form.name.Get()) == ""
-				}).OnClick(a.saveSource)
+			a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill), style.Grow(1), style.Basis(0), style.MinWidth(0)).Disabled(func() bool {
+				return strings.TrimSpace(a.form.name.Get()) == ""
+			}).OnClick(a.saveSource)
+		})
+	} else {
+		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill)).Disabled(testing).OnClick(func() {
+				a.testSource()
 			})
-		}
-		if a.form.testMsg != "" {
+			ui.Show(testing, func() {
+				ui.Spinner()
+			})
+			ui.Spacer()
+			a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill)).Disabled(func() bool {
+				return strings.TrimSpace(a.form.name.Get()) == ""
+			}).OnClick(a.saveSource)
+		})
+	}
+	ui.Show(func() bool {
+		a.rev.Get()
+		return a.form.testMsg != ""
+	}, func() {
+		ui.DynamicOn(func() struct {
+			msg string
+			err bool
+		} {
+			a.rev.Get()
+			return struct {
+				msg string
+				err bool
+			}{a.form.testMsg, a.form.testErr}
+		}, func(msg struct {
+			msg string
+			err bool
+		}) {
 			col := a.pal.Done
-			if a.form.testErr {
+			if msg.err {
 				col = a.pal.Blocked
 			}
-			ui.Text(a.form.testMsg).Style(style.FontSize(12), style.TextColor(col), style.Padding(Space8, Space4, 0, Space4))
-		}
-		if a.form.err != nil {
-			ui.Text(a.form.err.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked), style.Padding(Space8, Space4, 0, Space4))
-		}
+			ui.Text(msg.msg).Style(style.FontSize(12), style.TextColor(col), style.Padding(Space8, Space4, 0, Space4))
+		})
+	})
+	ui.Show(func() bool {
+		a.rev.Get()
+		return a.form.err != nil
+	}, func() {
+		ui.Text(func() string {
+			a.rev.Get()
+			if a.form.err != nil {
+				return a.form.err.Error()
+			}
+			return ""
+		}).Style(style.FontSize(12), style.TextColor(a.pal.Blocked), style.Padding(Space8, Space4, 0, Space4))
 	})
 }
 func (a *App) sourceKindSelect(value *ui.Signal[string], kinds []string, onPick func(int)) {

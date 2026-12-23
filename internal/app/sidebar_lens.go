@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
@@ -144,16 +145,34 @@ func (a *App) sessionInventory() {
 	// virtual list mounts its own rows, and a binding inside it would not run
 	// again as the state it shows changes. It is the state of a list with no
 	// rows left to draw, so it asks that question of the rows as they are now.
-	ui.Dynamic(func() {
+	ui.DynamicOn(func() string {
 		a.rev.Get()
 		if len(a.sidebarFeed.Get()) > 0 {
+			return "list"
+		}
+		if a.sidebarFilterStatus().listed > 0 {
+			return "filtered"
+		}
+		switch a.inventory.Peek() {
+		case inventoryHerdr:
+			return fmt.Sprintf("herdr/%t", len(a.inventoryConnections()) == 0)
+		case inventoryHistory:
+			return "history"
+		}
+		if len(a.client.Sessions()) > 0 {
+			return "noinventory"
+		}
+		spec, ok := a.emptySpec()
+		return fmt.Sprintf("empty/%t/%s/%s/%t/%s/%t", ok, spec.title, spec.body, spec.spinner, spec.mark, spec.actions != nil)
+	}, func(key string) {
+		if key == "list" {
 			return
 		}
 		if a.sidebarFilterStatus().listed > 0 {
 			a.filterNoMatchNotice()
-		} else if a.inventory.Get() == inventoryHerdr {
+		} else if a.inventory.Peek() == inventoryHerdr {
 			a.workspaceEmpty()
-		} else if a.inventory.Get() == inventoryHistory {
+		} else if a.inventory.Peek() == inventoryHistory {
 			ui.Column().Style(s.Padding(Space16), s.Gap(Space8)).Children(func() {
 				ui.Text(S("history.empty")).Style(s.FontSize(FontBodySm), s.TextColor(a.pal.Text2))
 				a.button(S("state.openSettings")).OnClick(func() {
