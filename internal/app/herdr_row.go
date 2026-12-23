@@ -58,8 +58,8 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 			// making its panes one row. The line is inset at the run's first
 			// and last pane so two screens stacked next to each other never
 			// merge into one line; a screen whose panes are separated by group
-			// headings or filters carries a shared tab tag on its badge and
-			// drops the dangling rail.
+			// headings or filters keeps the same coloured rail so the pair can
+			// be matched across groups by colour.
 			a.herdrScreenRail(row, runPart, runSize, separated)
 		}
 		ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -125,63 +125,50 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 	})
 }
 
-// herdrScreenBadge is the row's split-screen marker: a plain part count when
-// the screen's panes are contiguous here, and an accent capsule naming the
-// peer panes and their direction when grouping put them in another section.
-// Naming the actual peer pane is what makes the relationship readable across
-// a group heading, without inventing a code the person has to decode.
+// screenToneColor picks the stable colour for a split screen from the
+// palette's tone set.
+func (a *App) screenToneColor(tone int) style.Color {
+	if tone < 0 {
+		tone = -tone
+	}
+	if len(a.pal.ScreenTones) == 0 {
+		return a.pal.Accent
+	}
+	ink := a.pal.ScreenTones[tone%len(a.pal.ScreenTones)]
+	if !ink.IsSet() {
+		return a.pal.Accent
+	}
+	return ink
+}
+
+// herdrScreenBadge is the row's split-screen marker: the part count takes the
+// screen's tone, and a separated row lifts it into a subtle tone-tinted capsule
+// so the matching colour stands out in another group.
 func (a *App) herdrScreenBadge(row view.Row, separated bool) {
+	ink := a.screenToneColor(row.ScreenTone)
 	badge := []style.Attr{style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)}
-	if !separated {
-		label := fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize)
-		ui.Row().Style(badge...).Label(label).Tooltip(S("sidebar.sameScreen")).Children(func() {
-			ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent.Alpha(.8)), style.NoShrink(true))
-			ui.Textf("%d/%d", row.ScreenPart, row.ScreenSize).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1))
-		})
-		return
+	partKey := "sidebar.sameScreenPart"
+	tip := S("sidebar.sameScreen")
+	countInk := a.pal.Text3
+	if separated {
+		partKey = "sidebar.sameScreenSeparatedPart"
+		tip = S("sidebar.sameScreenSeparated")
+		countInk = ink
+		badge = append(badge, style.Padding(0, Space4), style.Radius(RadiusPill), style.Background(ink.Alpha(.14)))
 	}
-	badge = append(badge, style.Padding(0, Space4), style.Radius(RadiusPill), style.Background(a.pal.Accent.Alpha(.10)))
-	if len(row.ScreenPeers) == 0 {
-		label := fmt.Sprintf(S("sidebar.sameScreenSeparatedPart"), row.ScreenPart, row.ScreenSize)
-		ui.Row().Style(badge...).Label(label).Tooltip(S("sidebar.sameScreenSeparated")).Children(func() {
-			ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent), style.NoShrink(true))
-			ui.Textf("%d/%d", row.ScreenPart, row.ScreenSize).Style(style.FontSize(FontLabel), style.TextColor(a.pal.AccentText), style.MaxLines(1))
-		})
-		return
-	}
-	text := herdrClip(row.ScreenPeers[0], 10)
-	if extra := len(row.ScreenPeers) - 1; extra > 0 {
-		text += fmt.Sprintf(" +%d", extra)
-	}
-	label := fmt.Sprintf(S("sidebar.sameScreenWithPart"), row.ScreenPart, row.ScreenSize, text)
-	arrow := ""
-	if row.ScreenPeerDir < 0 {
-		arrow = "arrow-up"
-	} else if row.ScreenPeerDir > 0 {
-		arrow = "arrow-down"
-	}
-	ui.Row().Style(badge...).Label(label).Tooltip(label).Children(func() {
-		ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent), style.NoShrink(true))
-		if arrow != "" {
-			ui.Icon(icon(arrow)).Style(style.Width(9), style.Height(9), style.TextColor(a.pal.Accent.Alpha(.8)), style.NoShrink(true))
-		}
-		ui.Text(text).Style(style.FontSize(FontLabel), style.TextColor(a.pal.AccentText), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+	label := fmt.Sprintf(S(partKey), row.ScreenPart, row.ScreenSize)
+	ui.Row().Style(badge...).Label(label).Tooltip(tip).Children(func() {
+		ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(ink), style.NoShrink(true))
+		ui.Textf("%d/%d", row.ScreenPart, row.ScreenSize).Style(style.FontSize(FontLabel), style.TextColor(countInk), style.MaxLines(1))
 	})
 }
 
-// herdrScreenRail paints the split-screen connector: a line joining contiguous
-// panes of one screen, inset at the run's outer ends so separate screens never
-// read as one long rail. A screen spread across groups or filtered away has no
-// contiguous run to join and leaves the gutter empty, its identity carried by
-// the shared tab tag on the row's badge instead.
+// herdrScreenRail paints the split-screen connector in the screen's tone: a
+// line joining contiguous panes, inset at the run's outer ends so separate
+// screens never read as one long rail. Panes separated by a group heading keep
+// the same coloured segment, which is the cross-group link.
 func (a *App) herdrScreenRail(row view.Row, runPart, runSize int, separated bool) {
-	// A screen split across groups has no contiguous run to connect; its
-	// shared tab tag on the badge is the identity. Keep the gutter so the row
-	// lines up with the grouped panes without drawing a dangling stub.
-	if separated && runSize <= 1 {
-		ui.Box().Style(style.Width(2), style.Height(a.sidebarRowHeight()), style.NoShrink(true))
-		return
-	}
+	ink := a.screenToneColor(row.ScreenTone).Alpha(.8)
 	tip := fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize)
 	label := S("sidebar.sameScreen")
 	if separated {
@@ -204,7 +191,6 @@ func (a *App) herdrScreenRail(row view.Row, runPart, runSize int, separated bool
 			return
 		}
 		x := r.X + (r.W-2)/2
-		ink := a.pal.Accent.Alpha(.55)
 		// Rounded caps only on the run's outer ends; internal pane joins stay
 		// square so panes read as one continuous line.
 		if first {

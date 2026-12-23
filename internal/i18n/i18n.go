@@ -502,9 +502,8 @@ var en = map[string]string{
 	"sidebar.sameScreen":     "Same screen",
 	"sidebar.sameScreenPart": "Pane %d of %d on this screen",
 
-	"sidebar.sameScreenSeparated":     "Same screen, shown apart in this list",
-	"sidebar.sameScreenSeparatedPart": "Pane %d of %d on this screen · shown apart in this list",
-	"sidebar.sameScreenWithPart":      "Pane %d of %d on this screen · with %s",
+	"sidebar.sameScreenSeparated":     "Same screen · match the colour across groups",
+	"sidebar.sameScreenSeparatedPart": "Pane %d of %d on this screen · same colour marks the split across groups",
 
 	"sidebar.hasDraft":           "Has draft",
 	"sidebar.pinnedOnly":         "Pinned only",
@@ -1471,9 +1470,8 @@ var zh = map[string]string{
 	"sidebar.sameScreen":     "同屏",
 	"sidebar.sameScreenPart": "同屏第 %d 块，共 %d 块",
 
-	"sidebar.sameScreenSeparated":     "同屏，当前列表中分散显示",
-	"sidebar.sameScreenSeparatedPart": "同屏第 %d 块，共 %d 块 · 当前列表中分散显示",
-	"sidebar.sameScreenWithPart":      "同屏第 %d 块，共 %d 块 · 与 %s 同屏",
+	"sidebar.sameScreenSeparated":     "同屏 · 跨分组按颜色对应",
+	"sidebar.sameScreenSeparatedPart": "同屏第 %d 块，共 %d 块 · 同色标记表示同一分屏",
 
 	"sidebar.pinnedOnly":         "只看置顶",
 	"sidebar.hasDraft":           "有草稿",

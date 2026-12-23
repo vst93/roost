@@ -168,8 +168,10 @@ func TestAdjacentSplitScreensAreSeparateRuns(t *testing.T) {
 		a, tt, _ := dragApp(t, sessions, grouping)
 		tt.Frame()
 		runs := map[string][2]int{}
+		tones := map[string]int{}
 		for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
 			runs[row.Session.ID] = [2]int{row.ScreenRunPart, row.ScreenRunSize}
+			tones[row.Session.ID] = row.ScreenTone
 		}
 		if runs["w1:p1"] != [2]int{1, 2} || runs["w1:p2"] != [2]int{2, 2} {
 			t.Fatalf("grouping %d: first screen runs = %v, want parts 1/2 then 2/2", grouping, runs)
@@ -177,12 +179,15 @@ func TestAdjacentSplitScreensAreSeparateRuns(t *testing.T) {
 		if runs["w1:p3"] != [2]int{1, 2} || runs["w1:p4"] != [2]int{2, 2} {
 			t.Fatalf("grouping %d: second screen runs = %v, want its own parts 1/2 then 2/2", grouping, runs)
 		}
+		if tones["w1:p1"] != tones["w1:p2"] || tones["w1:p3"] != tones["w1:p4"] || tones["w1:p1"] == tones["w1:p3"] {
+			t.Fatalf("grouping %d: screen tones = %v, want one tone per split screen", grouping, tones)
+		}
 	}
 }
 
 // When grouping by kind moves one pane of a split screen into Agents and its
 // sibling into Shells, each becomes a one-pane run of a two-pane screen and
-// names the other pane with its direction instead of drawing a dangling line.
+// keeps the same tone so the left rail matches across the heading.
 func TestSplitScreenAcrossKindGroupsMarksSeparateRuns(t *testing.T) {
 	sessions := []core.Session{
 		groupedPane("w1:p1", "agent pane", 1, "w1", "Roost", "w1:t1", false),
@@ -190,25 +195,24 @@ func TestSplitScreenAcrossKindGroupsMarksSeparateRuns(t *testing.T) {
 	}
 	a, tt, _ := dragApp(t, sessions, groupPaneType)
 	tt.Frame()
-	for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
+	rows := sidebarSessionRows(a.sidebarFeed.Get())
+	tones := map[string]int{}
+	for _, row := range rows {
 		if row.ScreenSize != 2 || row.ScreenRunSize != 1 || row.ScreenRunPart != 1 {
 			t.Fatalf("%s screen = size %d run %d/%d, want separated 1/1 of 2",
 				row.Session.ID, row.ScreenSize, row.ScreenRunPart, row.ScreenRunSize)
 		}
-		switch row.Session.ID {
-		case "w1:p1":
-			if len(row.ScreenPeers) != 1 || row.ScreenPeers[0] != "shell pane" || row.ScreenPeerDir != 1 {
-				t.Fatalf("agent pane peers = %v dir %d, want [shell pane] below", row.ScreenPeers, row.ScreenPeerDir)
-			}
-		case "w1:p2":
-			if len(row.ScreenPeers) != 1 || row.ScreenPeers[0] != "agent pane" || row.ScreenPeerDir != -1 {
-				t.Fatalf("shell pane peers = %v dir %d, want [agent pane] above", row.ScreenPeers, row.ScreenPeerDir)
-			}
-		}
+		tones[row.Session.ID] = row.ScreenTone
 	}
-	wantAgent := fmt.Sprintf(S("sidebar.sameScreenWithPart"), 1, 2, "shell pane")
-	wantShell := fmt.Sprintf(S("sidebar.sameScreenWithPart"), 2, 2, "agent pane")
-	if !tt.HasText(wantAgent) || !tt.HasText(wantShell) {
-		t.Fatalf("separated panes did not name their peers (%q / %q): %v", wantAgent, wantShell, tt.Texts())
+	if tones["w1:p1"] != tones["w1:p2"] {
+		t.Fatalf("separated panes tones = %v, want the same tone across groups", tones)
+	}
+	for _, want := range []string{
+		fmt.Sprintf(S("sidebar.sameScreenSeparatedPart"), 1, 2),
+		fmt.Sprintf(S("sidebar.sameScreenSeparatedPart"), 2, 2),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("separated split panes lost their colour-matched label %q: %v", want, tt.Texts())
+		}
 	}
 }

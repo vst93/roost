@@ -79,6 +79,12 @@ type Palette struct {
 	Code   s.Color
 	Danger s.Color
 
+	// ScreenTones are the colours assigned to split-screen groups (herdr tabs)
+	// so their left rails and part badges can be matched across groups. They
+	// are graphic marks first and the dark/light values are tuned separately to
+	// stay legible on the sidebar glass.
+	ScreenTones [8]s.Color
+
 	// Shadow is the soft lift under a surface that genuinely floats over the
 	// window — a menu, a popup, a dialog. Nothing that sits in the flow gets
 	// one: a row, a card or a list with a shadow under it is a web page's card
@@ -157,6 +163,11 @@ func Dark() Palette {
 		Code:   s.Hex("#1c1c1e"),
 		Danger: s.Hex("#ff8a80"),
 
+		ScreenTones: [8]s.Color{
+			s.Hex("#57a9ff"), s.Hex("#b58cff"), s.Hex("#3fd0c9"), s.Hex("#f0c95c"),
+			s.Hex("#ff7fb3"), s.Hex("#7fd86a"), s.Hex("#ff9d5c"), s.Hex("#ff8f7a"),
+		},
+
 		Shadow: s.RGBA(0, 0, 0, 0.36),
 	}
 }
@@ -208,6 +219,11 @@ func Light() Palette {
 		Bubble: s.Hex("#b9d2f0"),
 		Code:   s.Hex("#ffffff"),
 		Danger: s.Hex("#a8180f"),
+
+		ScreenTones: [8]s.Color{
+			s.Hex("#0058b0"), s.Hex("#6b3fbf"), s.Hex("#00766e"), s.Hex("#7a5600"),
+			s.Hex("#a62b66"), s.Hex("#2c6b1f"), s.Hex("#a34400"), s.Hex("#a3341c"),
+		},
 
 		// On white, the same lift has to be lighter to read as a lift at all
 		// and not as a dirty edge.
