@@ -120,12 +120,12 @@ func forwardChord(goos string, primary ui.Modifiers) ui.KeyShortcut {
 	return ui.KeyShortcut{Mods: ui.Alt, Key: ui.KeyRight}
 }
 
-var shortcutActionGroups = []string{"navigate", "window", "reading", "editing"}
+var shortcutActionGroups = []string{"essentials", "sessions", "panels"}
 
 func sessionSlotActionDef(n int) shortcutActionDef {
 	return shortcutActionDef{
 		id:    fmt.Sprintf("session%d", n),
-		group: "window",
+		group: "sessions",
 		label: "shortcuts.sessionSlot",
 		hint:  "shortcuts.sessionSlotHint",
 		slot:  n,
@@ -136,28 +136,31 @@ func sessionSlotActionDef(n int) shortcutActionDef {
 
 func buildShortcutActionList() []shortcutActionDef {
 	list := []shortcutActionDef{
-		{id: "search", group: "navigate", label: "sidebar.searchLabel", hint: "help.search", def: primaryChord(ui.KeyK, 0), run: (*App).shortcutSearch},
-		{id: "drafts", group: "navigate", label: "drafts.title", hint: "help.drafts", def: primaryChord(ui.KeyD, ui.Shift), run: (*App).shortcutDrafts},
-		{id: "queues", group: "navigate", label: "queues.title", hint: "help.queues", def: primaryChord(ui.KeyO, ui.Shift), run: (*App).shortcutQueues},
-		{id: "needs", group: "navigate", label: "sidebar.nextNeedsLabel", hint: "help.needs", def: primaryChord(ui.KeyJ, ui.Shift), run: (*App).shortcutNeeds},
-		{id: "back", group: "navigate", label: "nav.back", hint: "help.trail", def: backChord, run: (*App).shortcutBack},
-		{id: "forward", group: "navigate", label: "nav.forward", hint: "help.trail", def: forwardChord, run: (*App).shortcutForward},
-		{id: "settings", group: "navigate", label: "settings.title", hint: "help.settings", def: primaryChord(ui.KeyComma, 0), run: (*App).shortcutOpenSettings},
-		{id: "inventory", group: "navigate", label: "help.inventory", hint: "help.inventoryHint", def: primaryChord(ui.KeyH, ui.Shift), run: (*App).shortcutCycleInventory},
-		{id: "terminal", group: "navigate", label: "help.terminal", hint: "help.terminalHint", def: primaryChord(ui.KeyT, ui.Shift), run: (*App).shortcutToggleTerminal},
-		{id: "newChat", group: "window", label: "header.new", hint: "shortcuts.newChatHint", def: primaryChord(ui.KeyN, 0), run: (*App).shortcutNewChat},
-		{id: "close", group: "window", label: "shortcuts.close", hint: "shortcuts.closeHint", def: primaryChord(ui.KeyW, 0), run: (*App).shortcutClose},
-		{id: "closeWindow", group: "window", label: "shortcuts.closeWindow", hint: "shortcuts.closeWindowHint", def: primaryChord(ui.KeyW, ui.Shift), run: (*App).shortcutCloseWindow},
-		{id: "refresh", group: "window", label: "header.refresh", hint: "shortcuts.refreshHint", def: primaryChord(ui.KeyR, 0), run: (*App).shortcutRefresh},
-		{id: "prevSession", group: "window", label: "shortcuts.prevSession", hint: "shortcuts.sessionHint", def: primaryChord(ui.KeyPageUp, 0), run: func(a *App) { a.shortcutStepSession(-1) }},
-		{id: "nextSession", group: "window", label: "shortcuts.nextSession", hint: "shortcuts.sessionHint", def: primaryChord(ui.KeyPageDown, 0), run: func(a *App) { a.shortcutStepSession(1) }},
+		// Frequently used commands come first.
+		{id: "search", group: "essentials", label: "shortcuts.search", hint: "help.search", def: primaryChord(ui.KeyK, 0), run: (*App).shortcutSearch},
+		{id: "find", group: "essentials", label: "shortcuts.find", hint: "help.find", def: primaryChord(ui.KeyF, 0), run: (*App).shortcutFind},
+		{id: "newChat", group: "essentials", label: "header.new", hint: "shortcuts.newChatHint", def: primaryChord(ui.KeyN, 0), run: (*App).shortcutNewChat},
+		{id: "close", group: "essentials", label: "shortcuts.close", hint: "shortcuts.closeHint", def: primaryChord(ui.KeyW, 0), run: (*App).shortcutClose},
+		{id: "closeWindow", group: "essentials", label: "shortcuts.closeWindow", hint: "shortcuts.closeWindowHint", def: primaryChord(ui.KeyW, ui.Shift), run: (*App).shortcutCloseWindow},
+		{id: "settings", group: "essentials", label: "settings.title", hint: "help.settings", def: primaryChord(ui.KeyComma, 0), run: (*App).shortcutOpenSettings},
+		{id: "guide", group: "essentials", label: "help.title", hint: "help.guideHint", def: fixedChord(0, ui.KeyF1), run: (*App).shortcutOpenGuide},
+		// Session switching and navigation.
+		{id: "prevSession", group: "sessions", label: "shortcuts.prevSession", hint: "shortcuts.sessionHint", def: primaryChord(ui.KeyPageUp, 0), run: func(a *App) { a.shortcutStepSession(-1) }},
+		{id: "nextSession", group: "sessions", label: "shortcuts.nextSession", hint: "shortcuts.sessionHint", def: primaryChord(ui.KeyPageDown, 0), run: func(a *App) { a.shortcutStepSession(1) }},
 	}
 	for n := 1; n <= 9; n++ {
 		list = append(list, sessionSlotActionDef(n))
 	}
 	list = append(list,
-		shortcutActionDef{id: "find", group: "reading", label: "header.search", hint: "help.find", def: primaryChord(ui.KeyF, 0), run: (*App).shortcutFind},
-		shortcutActionDef{id: "guide", group: "editing", label: "help.title", hint: "help.guideHint", def: fixedChord(0, ui.KeyF1), run: (*App).shortcutOpenGuide},
+		shortcutActionDef{id: "back", group: "sessions", label: "nav.back", hint: "help.trail", def: backChord, run: (*App).shortcutBack},
+		shortcutActionDef{id: "forward", group: "sessions", label: "nav.forward", hint: "help.trail", def: forwardChord, run: (*App).shortcutForward},
+		shortcutActionDef{id: "needs", group: "sessions", label: "sidebar.nextNeedsLabel", hint: "help.needs", def: primaryChord(ui.KeyJ, ui.Shift), run: (*App).shortcutNeeds},
+		shortcutActionDef{id: "inventory", group: "sessions", label: "help.inventory", hint: "help.inventoryHint", def: primaryChord(ui.KeyH, ui.Shift), run: (*App).shortcutCycleInventory},
+		shortcutActionDef{id: "terminal", group: "sessions", label: "help.terminal", hint: "help.terminalHint", def: primaryChord(ui.KeyT, ui.Shift), run: (*App).shortcutToggleTerminal},
+		shortcutActionDef{id: "refresh", group: "sessions", label: "header.refresh", hint: "shortcuts.refreshHint", def: primaryChord(ui.KeyR, 0), run: (*App).shortcutRefresh},
+		// Lower-frequency panels and local data.
+		shortcutActionDef{id: "drafts", group: "panels", label: "drafts.title", hint: "help.drafts", def: primaryChord(ui.KeyD, ui.Shift), run: (*App).shortcutDrafts},
+		shortcutActionDef{id: "queues", group: "panels", label: "queues.title", hint: "help.queues", def: primaryChord(ui.KeyO, ui.Shift), run: (*App).shortcutQueues},
 	)
 	return list
 }

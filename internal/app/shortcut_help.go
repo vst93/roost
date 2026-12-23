@@ -43,32 +43,36 @@ func shortcutEntriesForSettings(goos string, enterSends bool, settings store.Set
 		submitHint, newlineHint = "help.submitHintSwap", "help.newlineHintSwap"
 	}
 	return []shortcutEntry{
-		{"search", "navigate", "sidebar.searchLabel", keys("search"), "help.search", true},
-		{"drafts", "navigate", "drafts.title", keys("drafts"), "help.drafts", true},
-		{"queues", "navigate", "queues.title", keys("queues"), "help.queues", true},
-		{"title", "navigate", "localTitle.title", "", "localTitle.hint", true},
-		{"requests", "navigate", "requests.title", "", "requests.hint", true},
-		{"needs", "navigate", "sidebar.nextNeedsLabel", keys("needs"), "help.needs", true},
-		{"back", "navigate", "nav.back", keys("back"), "help.trail", true},
-		{"forward", "navigate", "nav.forward", keys("forward"), "help.trail", true},
-		{"settings", "navigate", "settings.title", keys("settings"), "help.settings", true},
-		{"inventory", "navigate", "help.inventory", keys("inventory"), "help.inventoryHint", false},
-		{"terminal", "navigate", "help.terminal", keys("terminal"), "help.terminalHint", false},
-		{"newChat", "window", "header.new", keys("newChat"), "shortcuts.newChatHint", false},
-		{"close", "window", "shortcuts.close", keys("close"), "shortcuts.closeHint", false},
-		{"closeWindow", "window", "shortcuts.closeWindow", keys("closeWindow"), "shortcuts.closeWindowHint", false},
-		{"refresh", "window", "header.refresh", keys("refresh"), "shortcuts.refreshHint", false},
-		{"prevSession", "window", "shortcuts.prevSession", keys("prevSession"), "shortcuts.sessionHint", false},
-		{"nextSession", "window", "shortcuts.nextSession", keys("nextSession"), "shortcuts.sessionHint", false},
-		{"number", "window", "help.number", sessionNumberKeys(goos, settings), "help.numberHint", false},
-		{"find", "reading", "header.search", keys("find"), "help.find", true},
+		// Frequently used commands first, matching the Settings page order.
+		{"search", "essentials", "shortcuts.search", keys("search"), "help.search", true},
+		{"find", "essentials", "shortcuts.find", keys("find"), "help.find", true},
+		{"newChat", "essentials", "header.new", keys("newChat"), "shortcuts.newChatHint", false},
+		{"close", "essentials", "shortcuts.close", keys("close"), "shortcuts.closeHint", false},
+		{"closeWindow", "essentials", "shortcuts.closeWindow", keys("closeWindow"), "shortcuts.closeWindowHint", false},
+		{"settings", "essentials", "settings.title", keys("settings"), "help.settings", true},
+		{"guide", "essentials", "help.title", keys("guide"), "help.guideHint", false},
+		// Session switching and navigation.
+		{"prevSession", "sessions", "shortcuts.prevSession", keys("prevSession"), "shortcuts.sessionHint", false},
+		{"nextSession", "sessions", "shortcuts.nextSession", keys("nextSession"), "shortcuts.sessionHint", false},
+		{"number", "sessions", "help.number", sessionNumberKeys(goos, settings), "help.numberHint", false},
+		{"back", "sessions", "nav.back", keys("back"), "help.trail", true},
+		{"forward", "sessions", "nav.forward", keys("forward"), "help.trail", true},
+		{"needs", "sessions", "sidebar.nextNeedsLabel", keys("needs"), "help.needs", true},
+		{"inventory", "sessions", "help.inventory", keys("inventory"), "help.inventoryHint", false},
+		{"terminal", "sessions", "help.terminal", keys("terminal"), "help.terminalHint", false},
+		{"refresh", "sessions", "header.refresh", keys("refresh"), "shortcuts.refreshHint", false},
+		// Panels, local data and navigation actions without default chords.
+		{"drafts", "panels", "drafts.title", keys("drafts"), "help.drafts", true},
+		{"queues", "panels", "queues.title", keys("queues"), "help.queues", true},
+		{"title", "panels", "localTitle.title", "", "localTitle.hint", true},
+		{"requests", "panels", "requests.title", "", "requests.hint", true},
+		// Fixed interaction keys, not rebindable commands.
 		{"findNext", "reading", "help.findNext", "Enter / Shift+Enter", "help.findNextHint", false},
 		{"result", "reading", "help.result", "↑ / ↓ / Enter", "help.resultHint", false},
 		{"answer", "editing", "help.answer", mod + "+Enter", "help.answerHint", false},
 		{"submit", "editing", "help.submit", submitKeys, submitHint, false},
 		{"newline", "editing", "help.newline", newlineKeys, newlineHint, false},
 		{"escape", "editing", "help.escape", "Escape", "help.escapeHint", false},
-		{"guide", "editing", "help.title", keys("guide"), "help.guideHint", false},
 	}
 }
 

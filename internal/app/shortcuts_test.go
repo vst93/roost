@@ -121,7 +121,7 @@ func TestShortcutsSettingsPageRecordsRefusesAndResets(t *testing.T) {
 	if got := a.settings.Get().Shortcuts["close"]; got != stored {
 		t.Fatalf("conflicting chord changed the override to %q", got)
 	}
-	if want := fmt.Sprintf(S("shortcuts.conflict"), S("sidebar.searchLabel")); !tt.HasText(want) {
+	if want := fmt.Sprintf(S("shortcuts.conflict"), S("shortcuts.search")); !tt.HasText(want) {
 		t.Fatalf("recording a conflicting chord did not show %q: %v", want, tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -183,5 +183,27 @@ func TestShortcutSettingsRowsStayOnOneLine(t *testing.T) {
 	}
 	if step := next.Bounds.Y - rec.Bounds.Y; step > 48 {
 		t.Fatalf("shortcut rows are too tall: %.1f points apart", step)
+	}
+}
+
+// Shortcut catalog order puts the most used commands first in both Settings
+// and the guide, and names sidebar search separately from in-conversation find.
+func TestShortcutCatalogEssentialsFirst(t *testing.T) {
+	a := newTestNoSource(t)
+	if got := shortcutActionGroups[0]; got != "essentials" {
+		t.Fatalf("first settings group = %q, want essentials", got)
+	}
+	entries := a.shortcutEntries()
+	if len(entries) < 7 {
+		t.Fatalf("shortcut entries = %d", len(entries))
+	}
+	wantIDs := []string{"search", "find", "newChat", "close", "closeWindow", "settings", "guide"}
+	for i, id := range wantIDs {
+		if entries[i].id != id || entries[i].group != "essentials" {
+			t.Fatalf("entry %d = %s/%s, want %s/essentials", i, entries[i].id, entries[i].group, id)
+		}
+	}
+	if entries[0].label != "shortcuts.search" || entries[1].label != "shortcuts.find" {
+		t.Fatalf("search labels = %q / %q", entries[0].label, entries[1].label)
 	}
 }

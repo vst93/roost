@@ -37,7 +37,7 @@ func (a *App) Menu() *mygo.Menu {
 		a.navigateConversation(-1)
 	})}, {Label: S("nav.forward"), Accelerator: acc("forward"), Click: click(func() {
 		a.navigateConversation(1)
-	})}, {Label: i18n.S("sidebar.searchLabel"), Accelerator: acc("search"), Click: click(a.focusSidebarSearch)}, {Label: i18n.S("header.search"), Accelerator: acc("find"), Click: click(func() {
+	})}, {Label: S("shortcuts.search"), Accelerator: acc("search"), Click: click(a.focusSidebarSearch)}, {Label: S("shortcuts.find"), Accelerator: acc("find"), Click: click(func() {
 		a.openFind()
 	})}, {Label: i18n.S("header.refresh"), Accelerator: acc("refresh"), Click: click(func() {
 		if a.hasSel.Get() {
