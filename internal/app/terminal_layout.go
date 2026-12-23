@@ -875,15 +875,13 @@ func (a *App) terminalPaneBody(t *termPane, state *ui.Memo[termPaneState]) {
 		if t == nil || !a.termLive(t) || a.term != t || !t.focusGrid {
 			return
 		}
-		var grid ui.Element
-		if t.mobile != nil {
-			grid = t.mobile.grid
-		} else if t.native != nil {
-			grid = t.native.grid
-		}
+		grid := a.paneGrid(t)
 		if grid.Valid() {
-			t.focusGrid = false
-			grid.Focus()
+			if a.focusPaneGrid(t) {
+				t.focusGrid = false
+			} else {
+				a.retryPaneGridFocus(c, t)
+			}
 		}
 	})
 	ui.DynamicOn(state.Get, func(p termPaneState) {

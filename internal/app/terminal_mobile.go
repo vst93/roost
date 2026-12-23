@@ -1091,7 +1091,11 @@ func (s *mobileTerminal) draw(t *termPane, pal Palette, cursorStyle string, font
 	s.mu.Unlock()
 	if t != nil && t.focusGrid {
 		box.Focus()
-		t.focusGrid = false
+		if box.Focused() {
+			t.focusGrid = false
+		} else if s.app != nil {
+			s.app.retryPaneGridFocus(ui.Current(), t)
+		}
 	}
 	return box.Focused()
 }

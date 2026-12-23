@@ -218,27 +218,28 @@ func pointerButton(b adapter.PointerButton) int {
 	return MouseLeft
 }
 
-// flushHeldInputLocked sends what arrived before the pane's stream opened, in
-// order. The caller holds resizeMu, which is the resize path: that is the
-// moment the pane's stream becomes writable.
-func (a *Adapter) flushHeldInputLocked(pane string) {
-	held := a.heldInput[pane]
-	delete(a.heldInput, pane)
-	if len(held) == 0 {
-		return
-	}
-	control := a.controls[pane]
-	if control == nil || !control.healthy() {
-		return
-	}
-	_ = control.input(held)
-}
-
-// dropHeldInput forgets queued input for a pane that is going away.
-func (a *Adapter) dropHeldInput(pane string) {
+// acquirePaneOp serializes control-stream setup and resizing for one pane
+// without taking a lock shared by the other panes or the window thread. The
+// returned release must be called once done.
+func (a *Adapter) acquirePaneOp(ctx context.Context, pane string) (func(), error) {
 	a.resizeMu.Lock()
-	delete(a.heldInput, pane)
+	if a.paneOps == nil {
+		a.paneOps = map[string]chan struct{}{}
+	}
+	lock := a.paneOps[pane]
+	if lock == nil {
+		lock = make(chan struct{}, 1)
+		a.paneOps[pane] = lock
+	}
 	a.resizeMu.Unlock()
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-a.terminalCtx.Done():
+		return nil, &adapter.Unavailable{Err: errors.New("herdr terminal connection is closed")}
+	}
 }
 
 // terminalSinks are the callbacks one pane's control stream feeds. Each pane
@@ -312,6 +313,10 @@ func (a *Adapter) SetTerminalClipboard(s core.Session, onCopy func(string)) {
 // pane shown keeps its own control stream, sized for its own grid: a split
 // screen has several panes live at once, and one shared stream could only
 // carry input and frames for one of them.
+//
+// The network handshake and the resize write run outside resizeMu, so a slow
+// or half-open transport on one pane cannot hold up another pane's input or
+// block the window thread when it attaches a terminal sink.
 func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows, cellWidth, cellHeight int) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -319,20 +324,34 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 	if a.terminalCtx.Err() != nil {
 		return &adapter.Unavailable{Err: errors.New("herdr terminal connection is closed")}
 	}
-	sinks := a.paneSinks(s.ID)
-	a.resizeMu.Lock()
-	defer a.resizeMu.Unlock()
+	unlock, err := a.acquirePaneOp(ctx, s.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if a.terminalCtx.Err() != nil {
 		return &adapter.Unavailable{Err: errors.New("herdr terminal connection is closed")}
 	}
+	a.resizeMu.Lock()
+	gen := a.controlGen[s.ID]
 	control := a.controls[s.ID]
+	var stale *terminalControl
 	if control != nil && !control.healthy() {
-		control.close()
 		delete(a.controls, s.ID)
-		control = nil
+		stale, control = control, nil
+	}
+	a.resizeMu.Unlock()
+	if stale != nil {
+		a.closeControlAsync(stale)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if a.terminalCtx.Err() != nil {
+		return &adapter.Unavailable{Err: errors.New("herdr terminal connection is closed")}
 	}
 	if control == nil {
 		dial := a.cfg.TerminalDial
@@ -356,38 +375,74 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 		if err != nil {
 			return &adapter.Unavailable{Addr: "herdr terminal control", Err: err}
 		}
+		// A release while the handshake was in flight owns the pane now: do
+		// not install a stream nobody will close.
+		a.resizeMu.Lock()
+		if a.terminalCtx.Err() != nil {
+			a.resizeMu.Unlock()
+			a.closeControlAsync(opened)
+			return &adapter.Unavailable{Err: errors.New("herdr terminal connection is closed")}
+		}
+		if a.controlGen[s.ID] != gen {
+			a.resizeMu.Unlock()
+			a.closeControlAsync(opened)
+			return &adapter.Unavailable{Err: errors.New("herdr terminal released")}
+		}
+		if a.controls == nil {
+			a.controls = map[string]*terminalControl{}
+		}
 		control = opened
+		a.controls[s.ID] = control
+		sinks := a.paneSinks(s.ID)
 		control.setFrame(sinks.frame, sinks.closed)
 		control.setMouse(sinks.mouse)
 		control.setClipboard(sinks.clipboard)
 		control.setReport(func(report OSC7501Report) { a.handleOSC7501(s.ID, report) })
-		if a.controls == nil {
-			a.controls = map[string]*terminalControl{}
-		}
-		a.controls[s.ID] = control
+		a.resizeMu.Unlock()
 	}
 	if err := control.resize(cols, rows, cellWidth, cellHeight); err != nil {
-		control.close()
-		delete(a.controls, s.ID)
+		a.resizeMu.Lock()
+		if a.controls[s.ID] == control {
+			delete(a.controls, s.ID)
+		}
+		a.resizeMu.Unlock()
+		a.closeControlAsync(control)
 		return &adapter.Unavailable{Addr: "herdr terminal resize", Err: err}
 	}
-	// The pane's stream is writable now: send what was typed while it was opening.
-	a.flushHeldInputLocked(s.ID)
+	// The pane's stream is writable now: send what was typed while it was
+	// opening, outside the map lock so a slow write cannot block other panes.
+	a.resizeMu.Lock()
+	var held []byte
+	if a.controlGen[s.ID] == gen {
+		held = a.heldInput[s.ID]
+		delete(a.heldInput, s.ID)
+	}
+	a.resizeMu.Unlock()
+	if len(held) > 0 && control.healthy() {
+		_ = control.input(held)
+	}
 	return nil
 }
 
 // ReleaseTerminal closes one pane's control stream when its native view leaves,
-// leaving every other pane's stream alone.
+// leaving every other pane's stream alone. Closing is handed to a goroutine so
+// a view teardown on the window thread cannot wait on a slow transport.
 func (a *Adapter) ReleaseTerminal(s core.Session) {
 	a.frameMu.Lock()
 	delete(a.sinks, s.ID)
 	a.frameMu.Unlock()
-	// Anything queued for this pane is dropped; after release, nothing should
-	// arrive in it.
-	a.dropHeldInput(s.ID)
 	a.resizeMu.Lock()
-	control := a.controls[s.ID]
-	if control != nil {
+	// Anything queued for this pane is dropped; after release, nothing should
+	// arrive in it. The generation bump makes an in-flight resize drop a stream
+	// it opened before the release.
+	delete(a.heldInput, s.ID)
+	if a.controlGen == nil {
+		a.controlGen = map[string]uint64{}
+	}
+	a.controlGen[s.ID]++
+	var control *terminalControl
+	if a.controls != nil {
+		control = a.controls[s.ID]
 		delete(a.controls, s.ID)
 	}
 	a.resizeMu.Unlock()
@@ -398,7 +453,7 @@ func (a *Adapter) ReleaseTerminal(s core.Session) {
 	control.setMouse(nil)
 	control.setClipboard(nil)
 	control.setReport(nil)
-	control.close()
+	a.closeControlAsync(control)
 }
 
 // ForegroundProgram reports the program a pane's foreground process group runs.

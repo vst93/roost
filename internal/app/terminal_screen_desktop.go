@@ -21,6 +21,7 @@ import (
 )
 
 type terminalScreen struct {
+	app                 *App
 	view                *terminal.Terminal
 	conn                *paneKeyboard
 	last                adapter.Screen
@@ -41,7 +42,11 @@ type terminalScreen struct {
 	grid ui.Element
 	// osc strips OSC 52 clipboard writes from live frames and yields their
 	// text, so a program's copy reaches roost's clipboard on the main thread.
-	osc osc52Scanner
+	// Live frames arrive on the control stream's goroutine while a snapshot
+	// can be fed on the window thread, so the scanner's framing state is
+	// guarded.
+	oscMu sync.Mutex
+	osc   osc52Scanner
 	// onCopy receives text a program wrote through OSC 52, on the goroutine
 	// that feeds the frame. The app marshals it to the main thread.
 	onCopy func(string)
@@ -623,7 +628,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			}
 		}
 	}
-	screen = &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect, toggleTerminal: a.toggleTerminalShortcut, toggleChord: func() ui.KeyShortcut { return a.shortcutChord("terminal") }}
+	screen = &terminalScreen{app: a, view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect, toggleTerminal: a.toggleTerminalShortcut, toggleChord: func() ui.KeyShortcut { return a.shortcutChord("terminal") }}
 	screen.onFocus = func() {
 		a.update(func() {
 			if a.termLive(t) {
@@ -783,7 +788,9 @@ func (s *terminalScreen) receiveClipboard(data string) {
 // is passed through untouched, so titles, hyperlinks and other controls keep
 // reaching the emulator exactly as the runtime painted them.
 func (s *terminalScreen) feed(frame []byte) {
+	s.oscMu.Lock()
 	clean, copies := s.osc.Feed(frame)
+	s.oscMu.Unlock()
 	if len(clean) > 0 {
 		s.view.Feed(clean)
 	}
@@ -798,7 +805,9 @@ func (s *terminalScreen) feed(frame []byte) {
 // whenever it changes, so a program's OSC 52 write would be seen again on
 // every later refresh; identical consecutive snapshot copies are dropped.
 func (s *terminalScreen) feedSnapshot(frame []byte) {
+	s.oscMu.Lock()
 	clean, copies := s.osc.Feed(frame)
+	s.oscMu.Unlock()
 	if len(clean) > 0 {
 		s.view.Feed(clean)
 	}
@@ -905,9 +914,18 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 			grid = grid.OnShortcut(chord.Mods, chord.Key, s.toggleTerminal)
 		}
 	}
-	if t.focusGrid || t.nativeFocused {
+	if t.focusGrid {
 		grid.Focus()
-		t.focusGrid = false
+		if grid.Focused() {
+			t.focusGrid = false
+		} else if s.app != nil {
+			s.app.retryPaneGridFocus(c, t)
+		}
+	} else if t.nativeFocused && selected {
+		// Keep a persistent grid focused across a state remount, but never let
+		// an unfocused split tile's stale flag pull focus away from the selected
+		// one.
+		grid.Focus()
 	}
 
 	s.grid = grid

@@ -891,15 +891,67 @@ func (a *App) focusTerminalGrid(t *termPane) {
 	}
 	t.resumeInput()
 	t.focusGrid = true
-	if t.native != nil && t.native.grid.Valid() {
-		t.native.grid.Focus()
-		t.focusGrid = false
-	}
-	if t.mobile != nil && t.mobile.grid.Valid() {
-		t.mobile.grid.Focus()
+	if a.focusPaneGrid(t) {
 		t.focusGrid = false
 	}
 	a.refresh()
+}
+
+// paneGrid is the mounted terminal grid of a pane, or an invalid element while
+// its terminal view is not mounted.
+func (a *App) paneGrid(t *termPane) ui.Element {
+	if t == nil {
+		return ui.Element{}
+	}
+	if t.mobile != nil {
+		return t.mobile.grid
+	}
+	if t.native != nil {
+		return t.native.grid
+	}
+	return ui.Element{}
+}
+
+// focusPaneGrid gives the keyboard to a pane's mounted grid and reports
+// whether it landed. Focus() is a no-op for an element that is not shown yet,
+// as a grid made in the same frame as a split screen; callers keep the pending
+// request instead of losing it.
+func (a *App) focusPaneGrid(t *termPane) bool {
+	grid := a.paneGrid(t)
+	if !grid.Valid() {
+		return false
+	}
+	grid.Focus()
+	return grid.Focused()
+}
+
+// retryPaneGridFocus hands the keyboard to a split pane after its freshly made
+// grid is shown. The first frame of a split remakes both grids; a focus request
+// from that build can race the new element becoming visible, leaving the old
+// pane focused while the new pane looks selected. Retrying a few frames fixes
+// that without waiting for a state change that may never come.
+func (a *App) retryPaneGridFocus(c *ui.Context, t *termPane) {
+	a.retryPaneGridFocusN(c, t, 0)
+}
+
+func (a *App) retryPaneGridFocusN(c *ui.Context, t *termPane, tries int) {
+	if c == nil || t == nil || tries > 30 {
+		return
+	}
+	c.After(8*time.Millisecond, func() {
+		if !a.termLive(t) || a.term != t || !t.focusGrid {
+			return
+		}
+		grid := a.paneGrid(t)
+		if !grid.Valid() {
+			return
+		}
+		if a.focusPaneGrid(t) {
+			t.focusGrid = false
+			return
+		}
+		a.retryPaneGridFocusN(c, t, tries+1)
+	})
 }
 
 // terminalMoreMenu is the phone's terminal overflow menu; the desktop header

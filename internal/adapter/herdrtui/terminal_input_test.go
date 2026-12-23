@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -236,5 +237,103 @@ func TestSilentRuntimeIsReportedAtTheFirstByteBound(t *testing.T) {
 	}
 	if elapsed > 2*time.Second {
 		t.Fatalf("the silent runtime was reported after %v, want about %v", elapsed.Round(time.Millisecond), firstByteTimeout)
+	}
+}
+
+// A pane whose control handshake is stuck on a half-open link must not hold up
+// another pane's input, its sink attachment, or the window thread's teardown.
+// Holding one lock across the dial is what let a single stalled SSH channel
+// freeze every terminal on the split screen.
+func TestAStuckPaneHandshakeDoesNotBlockAnotherPane(t *testing.T) {
+	gate := make(chan struct{})
+	var calls atomic.Int32
+	p2 := newGatedDial(t)
+	// The dial ignores its context, as SSH's OpenChannel does on a dead link.
+	a := New(Config{TerminalDial: func(context.Context) (net.Conn, error) {
+		if calls.Add(1) == 1 {
+			<-gate
+			return nil, errors.New("dial released")
+		}
+		return p2.client, nil
+	}})
+	defer func() {
+		close(gate)
+		_ = a.Close()
+	}()
+
+	p1Ctx, cancelP1 := context.WithCancel(context.Background())
+	defer cancelP1()
+	first := core.Session{ID: "w3:p1"}
+	p1Done := make(chan error, 1)
+	go func() {
+		p1Done <- a.ResizeTerminal(p1Ctx, first, 80, 24, 9, 18)
+	}()
+	// Wait until the first dial is genuinely parked.
+	deadline := time.Now().Add(2 * time.Second)
+	for calls.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if calls.Load() == 0 {
+		t.Fatal("the first pane never started dialing")
+	}
+
+	p2Session := core.Session{ID: "w3:p2"}
+	p2Done := p2.answer(t, [][]byte{encodeTerminalInput([]byte("y"))})
+	second := make(chan error, 1)
+	go func() {
+		second <- a.ResizeTerminal(context.Background(), p2Session, 80, 24, 9, 18)
+	}()
+	select {
+	case err := <-second:
+		if err != nil {
+			t.Fatalf("second pane resize: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a stuck handshake on one pane blocked another pane's resize")
+	}
+
+	// Attaching the second pane's sinks runs on the window thread.
+	sinksDone := make(chan struct{})
+	go func() {
+		a.SetTerminalOutput(p2Session, func([]byte) {}, nil)
+		close(sinksDone)
+	}()
+	select {
+	case <-sinksDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("sink attachment blocked while another pane was dialing")
+	}
+
+	if err := a.SendTerminalBytes(context.Background(), p2Session, []byte("y")); err != nil {
+		t.Fatalf("second pane input: %v", err)
+	}
+	select {
+	case err := <-p2Done:
+		if err != nil {
+			t.Fatalf("second pane input did not arrive: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a stuck handshake on one pane blocked another pane's input")
+	}
+
+	// Releasing a pane is a window-thread path; it must not wait on the dial.
+	releaseDone := make(chan struct{})
+	go func() {
+		a.ReleaseTerminal(first)
+		close(releaseDone)
+	}()
+	select {
+	case <-releaseDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("releasing one pane blocked behind a stuck dial")
+	}
+
+	// The dial's context still ends the stalled resize even when the transport
+	// ignores cancellation; a late connection is closed by the wrapper.
+	cancelP1()
+	select {
+	case <-p1Done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelling a stuck handshake did not return")
 	}
 }

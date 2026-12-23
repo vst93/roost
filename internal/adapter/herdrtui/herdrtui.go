@@ -98,11 +98,22 @@ type Adapter struct {
 	closed         bool
 	terminalCtx    context.Context
 	terminalCancel context.CancelFunc
-	// resizeMu guards the control stream and held input of every pane. A split
-	// tab shows several panes at once, and each needs its own control stream:
-	// one stream controls one terminal and carries its frames and input.
-	resizeMu sync.Mutex
-	controls map[string]*terminalControl
+	// resizeMu guards the control streams, their per-pane generations and held
+	// input. It is never held across network I/O: a slow or half-open dial for
+	// one pane must not freeze the other panes or the main thread. The map only
+	// answers which control belongs to a pane. A split tab shows several panes
+	// at once, and each needs its own control stream: one stream controls one
+	// terminal and carries its frames and input.
+	resizeMu   sync.Mutex
+	controls   map[string]*terminalControl
+	controlGen map[string]uint64
+	paneOps    map[string]chan struct{}
+	// closeTrack waits for control streams closed on their own goroutine, so
+	// releasing a pane never waits on the window thread and Close still joins
+	// every stream before returning.
+	closeTrackMu sync.Mutex
+	closeTracked bool
+	closeWG      sync.WaitGroup
 	// heldInput is terminal input that arrived before the control stream for
 	// that pane was writable, so the first keystrokes are not lost.
 	heldInput map[string][]byte
@@ -214,12 +225,16 @@ func (a *Adapter) Close() error {
 	controls := a.controls
 	a.controls, a.heldInput = nil, nil
 	a.resizeMu.Unlock()
+	a.closeTrackMu.Lock()
+	a.closeTracked = true
+	a.closeTrackMu.Unlock()
 	for _, control := range controls {
 		control.close()
 	}
 	if a.pool != nil {
 		a.pool.close()
 	}
+	a.closeWG.Wait()
 	a.mirrorMu.Lock()
 	dir := a.mirrorDir
 	a.mirrorDir, a.mirrors = "", nil
@@ -228,6 +243,26 @@ func (a *Adapter) Close() error {
 		_ = os.RemoveAll(dir)
 	}
 	return nil
+}
+
+// closeControlAsync closes a control stream without making the caller wait on
+// its transport. Adapter.Close waits for every such close to finish.
+func (a *Adapter) closeControlAsync(control *terminalControl) {
+	if control == nil {
+		return
+	}
+	a.closeTrackMu.Lock()
+	if a.closeTracked {
+		a.closeTrackMu.Unlock()
+		control.close()
+		return
+	}
+	a.closeWG.Add(1)
+	a.closeTrackMu.Unlock()
+	go func() {
+		defer a.closeWG.Done()
+		control.close()
+	}()
 }
 
 // Discover finds herdr's socket the way herdr's own tools do, first match wins:

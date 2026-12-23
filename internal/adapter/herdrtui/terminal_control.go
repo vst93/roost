@@ -70,9 +70,37 @@ type terminalControl struct {
 }
 
 func openTerminalControl(ctx context.Context, dial func(context.Context) (net.Conn, error), target string, cols, rows, cellWidth, cellHeight int) (*terminalControl, error) {
-	conn, err := dial(ctx)
-	if err != nil {
+	// Some transports ignore the context while opening a channel on a half-open
+	// link (SSH's OpenChannel has no context). Dial on its own goroutine so the
+	// caller's deadline still ends the wait; a connection that arrives late is
+	// closed rather than leaked into the caller's pane.
+	type dialResult struct {
+		conn net.Conn
+		err  error
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	dialed := make(chan dialResult, 1)
+	go func() {
+		c, err := dial(ctx)
+		dialed <- dialResult{c, err}
+	}()
+	var conn net.Conn
+	select {
+	case r := <-dialed:
+		if r.err != nil {
+			return nil, r.err
+		}
+		conn = r.conn
+	case <-ctx.Done():
+		go func() {
+			r := <-dialed
+			if r.conn != nil {
+				_ = r.conn.Close()
+			}
+		}()
+		return nil, ctx.Err()
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
