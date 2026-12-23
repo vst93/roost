@@ -12,7 +12,7 @@ import (
 func (a *App) Menu() *mygo.Menu {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) {
-			if a.requestPanel == nil && a.shortcutPanel == nil && a.herdrGuide == nil && a.titlePanel == nil && (a.queueDetail == nil || a.queueDetail.edit == nil) {
+			if a.requestPanel == nil && a.shortcutPanel == nil && a.herdrGuide == nil && a.titlePanel == nil && a.paneLabelPanel == nil && (a.queueDetail == nil || a.queueDetail.edit == nil) {
 				fn()
 			}
 		}
@@ -95,6 +95,8 @@ func (a *App) shortcutEscape() {
 		a.dismissRequestLayer()
 	case a.titlePanel != nil:
 		a.closeLocalTitle()
+	case a.paneLabelPanel != nil:
+		a.closePaneLabel()
 	case a.herdrGuide != nil:
 		a.closeHerdrGuide()
 	case a.shortcutPanel != nil:
@@ -112,7 +114,7 @@ func (a *App) shortcutEscape() {
 	case a.queues != nil:
 		a.closeQueues()
 	}
-	if a.requestPanel != nil || a.titlePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.drafts != nil || a.localRecovery || a.queueDetail != nil || a.queues != nil {
+	if a.requestPanel != nil || a.titlePanel != nil || a.paneLabelPanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.drafts != nil || a.localRecovery || a.queueDetail != nil || a.queues != nil {
 		return
 	}
 	if a.terminalHasKeyboardFocus() && !a.navigationBlocked() {

@@ -22,6 +22,7 @@ func (a *App) openLocalRecovery() {
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
+	a.paneLabelPanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil

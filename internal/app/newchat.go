@@ -43,6 +43,7 @@ func (a *App) openNewChat() {
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
+	a.paneLabelPanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	if a.local.Err() != nil {

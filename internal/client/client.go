@@ -1258,6 +1258,19 @@ func (c *Client) SetEffort(ctx context.Context, s core.Session, effortID string)
 	return manager.SetEffort(ctx, s, effortID)
 }
 
+// RenamePane sets or clears a runtime's own pane label.
+func (c *Client) RenamePane(ctx context.Context, session core.Session, label *string) error {
+	conn, ok := c.Conn(session.Source)
+	if !ok || conn.Adapter == nil {
+		return &adapter.Unavailable{Err: errors.New("no connection for " + string(session.Source))}
+	}
+	renamer, ok := conn.Adapter.(adapter.PaneRenamer)
+	if !ok {
+		return &adapter.Unsupported{What: "pane label rename"}
+	}
+	return renamer.RenamePane(ctx, session, label)
+}
+
 // Interrupt stops a turn.
 func (c *Client) Interrupt(ctx context.Context, k core.SessionKey) error {
 	conn, ok := c.Conn(k.Source)

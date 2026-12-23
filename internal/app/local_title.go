@@ -38,6 +38,7 @@ func (a *App) openLocalTitle(k core.SessionKey) {
 	if _, ok := a.client.Session(k); !ok {
 		return
 	}
+	a.paneLabelPanel = nil
 	a.shortcutPanel = nil
 	current := a.local.Get(k).Title
 	a.titlePanel = &localTitlePanel{key: k, text: ui.NewSignal(current), original: current}

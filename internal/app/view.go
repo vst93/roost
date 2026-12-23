@@ -201,6 +201,7 @@ func (a *App) overlays() {
 	a.newChatView()
 	a.queueDetailView()
 	a.localTitleView()
+	a.paneLabelView()
 	a.requestsView()
 	a.localRecoveryView()
 	a.draftsView()
@@ -2248,6 +2249,11 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 	m.Item(S("localTitle.title")).OnClick(func() {
 		a.openLocalTitle(s.Key())
 	})
+	if a.paneRenamer(s.Source) != nil {
+		m.Item(S("menu.renamePaneLabel")).OnClick(func() {
+			a.openPaneLabel(s.Key())
+		})
+	}
 	pinLabel := S("sidebar.pin")
 	if a.local.Get(s.Key()).Pinned {
 		pinLabel = S("sidebar.unpin")

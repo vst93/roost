@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ type Local struct {
 	err error
 	// sessions maps "source\x00id" to its state.
 	sessions map[string]*SessionLocal
+	// dirty marks state changed by Stage that has not reached disk yet.
+	dirty bool
 }
 
 // PendingAttachment is one attachment of a durable queued message. Data is
@@ -300,6 +303,7 @@ func (l *Local) RetryLoad(k core.SessionKey, draft string) error {
 		return err
 	}
 	l.sessions, l.err = raw, nil
+	l.dirty = false
 	return nil
 }
 
@@ -319,10 +323,48 @@ func (l *Local) Get(k core.SessionKey) SessionLocal {
 // Update serializes memory and disk changes together. On failure it keeps the
 // old state, so a caller can safely leave its composer intact and not send.
 func (l *Local) Update(k core.SessionKey, fn func(*SessionLocal)) error {
-	return l.update(k, func(s *SessionLocal) error { fn(s); return nil })
+	return l.mutate(k, func(s *SessionLocal) error { fn(s); return nil }, true)
 }
 
 func (l *Local) update(k core.SessionKey, fn func(*SessionLocal) error) error {
+	return l.mutate(k, fn, true)
+}
+
+// Stage validates and applies a state change in memory without touching disk.
+// It is for state that must not block a frame, such as reading position and
+// unread counts; Flush persists it in one write, and any later Update or Forget
+// persists it with its own change. A sealed store still refuses the change.
+func (l *Local) Stage(k core.SessionKey, fn func(*SessionLocal)) error {
+	return l.mutate(k, func(s *SessionLocal) error { fn(s); return nil }, false)
+}
+
+// Flush writes state changed by Stage to disk. Calling it with nothing staged
+// is a no-op.
+func (l *Local) Flush() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.err != nil {
+		return l.err
+	}
+	if !l.dirty {
+		return nil
+	}
+	return l.persistLocked()
+}
+
+func (l *Local) persistLocked() error {
+	data, err := json.Marshal(l.sessions)
+	if err == nil {
+		err = writeAtomic(l.path, data)
+	}
+	if err != nil {
+		return err
+	}
+	l.dirty = false
+	return nil
+}
+
+func (l *Local) mutate(k core.SessionKey, fn func(*SessionLocal) error, persist bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.err != nil {
@@ -347,19 +389,26 @@ func (l *Local) update(k core.SessionKey, fn func(*SessionLocal) error) error {
 		return err
 	}
 	next.Title = title
-	l.sessions[id] = &next
-	data, err := json.Marshal(l.sessions)
-	if err == nil {
-		err = writeAtomic(l.path, data)
+	if exists && reflect.DeepEqual(*old, next) {
+		return nil
 	}
-	if err != nil {
+	l.sessions[id] = &next
+	if !persist {
+		l.dirty = true
+		return nil
+	}
+	dirtyBefore := l.dirty
+	l.dirty = true
+	if err := l.persistLocked(); err != nil {
 		if exists {
 			l.sessions[id] = old
 		} else {
 			delete(l.sessions, id)
 		}
+		l.dirty = dirtyBefore
+		return err
 	}
-	return err
+	return nil
 }
 
 // Forget uses the same ordered persistence boundary as Update.
@@ -374,15 +423,20 @@ func (l *Local) Forget(k core.SessionKey) error {
 	}
 	id := key(k)
 	old, exists := l.sessions[id]
+	if !exists && !l.dirty {
+		return nil
+	}
 	delete(l.sessions, id)
-	data, err := json.Marshal(l.sessions)
-	if err == nil {
-		err = writeAtomic(l.path, data)
+	dirtyBefore := l.dirty
+	l.dirty = true
+	if err := l.persistLocked(); err != nil {
+		if exists {
+			l.sessions[id] = old
+		}
+		l.dirty = dirtyBefore
+		return err
 	}
-	if err != nil && exists {
-		l.sessions[id] = old
-	}
-	return err
+	return nil
 }
 
 // All returns every session's state, for the sidebar's draft and queue hints.

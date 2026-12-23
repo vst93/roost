@@ -389,6 +389,7 @@ type App struct {
 	requestReveal       *core.Ask
 	requestPanel        *requestPanel
 	titlePanel          *localTitlePanel
+	paneLabelPanel      *paneLabelPanel
 	shortcutPanel       *shortcutHelp
 	herdrGuide          *herdrGuideState
 	shortcutsGen        int
@@ -421,6 +422,8 @@ type App struct {
 	cache                      *store.Cache
 	cacheSaveMu                sync.Mutex
 	cacheSaveTimer             *time.Timer
+	localSaveMu                sync.Mutex
+	localSaveTimer             *time.Timer
 	transcriptMore             *ui.Signal[bool]
 	transcriptOlder            *ui.Signal[bool]
 	transcriptHistoryFull      *ui.Signal[bool]
@@ -988,6 +991,7 @@ func (a *App) Close() {
 		_ = a.persistDraft()
 	}
 	a.flushCache()
+	a.flushLocal()
 	a.stopDiscovery()
 	if a.relaySrv != nil {
 		_ = a.relaySrv.Close()
@@ -1066,6 +1070,7 @@ func (a *App) open(k core.SessionKey) {
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
+	a.paneLabelPanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
@@ -1115,6 +1120,9 @@ func (a *App) open(k core.SessionKey) {
 	// Follow the end only when the session was read at its end: a saved
 	// reading position must survive the rebuild the selection causes.
 	a.following.Set(a.local.Get(k).Follow || a.local.Get(k).ScrollID == "")
+	// Switching pages is local state and must land before any remote read:
+	// the terminal or agent page appears now, then its screen/transcript (and
+	// any login inside that read) continues off the UI thread.
 	a.selected.Set(k)
 	a.hasSel.Set(true)
 	if session, ok := a.session(); ok {
@@ -1227,6 +1235,7 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
+	a.paneLabelPanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
@@ -1559,13 +1568,38 @@ func coalesceStreamNotices(in []core.Notice) []core.Notice {
 	}
 	return out
 }
+
+// noticeFlushBudget bounds how many notices one UI turn applies. A remote
+// stream reconnecting or catching up can queue hundreds of events; draining
+// all of them in one turn starves input and leaves the page frozen until the
+// burst ends. The rest stays queued for the next short turn.
+const noticeFlushBudget = 64
+
 func (a *App) flushNotices() {
 	a.noticeMu.Lock()
 	q := a.noticeQueue
 	a.noticeQueue = nil
 	a.noticeFlushScheduled = false
 	a.noticeMu.Unlock()
-	for _, n := range coalesceStreamNotices(q) {
+	notices := coalesceStreamNotices(q)
+	if len(notices) > noticeFlushBudget {
+		rest := append([]core.Notice(nil), notices[noticeFlushBudget:]...)
+		notices = notices[:noticeFlushBudget]
+		a.noticeMu.Lock()
+		a.noticeQueue = append(rest, a.noticeQueue...)
+		if a.win != nil {
+			a.noticeFlushScheduled = true
+			a.noticeMu.Unlock()
+			time.AfterFunc(2*time.Millisecond, func() {
+				a.update(func() {
+					a.flushNotices()
+				})
+			})
+		} else {
+			a.noticeMu.Unlock()
+		}
+	}
+	for _, n := range notices {
 		a.applyNotice(n)
 	}
 }
@@ -2006,7 +2040,7 @@ func (a *App) connected(k core.SessionKey) bool {
 }
 func (a *App) send() {
 	text := a.composer.Get()
-	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.titlePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.newChat.open || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
+	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.titlePanel != nil || a.paneLabelPanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.newChat.open || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
 		return
 	}
 	a.impactHaptic()
@@ -2237,14 +2271,16 @@ func (a *App) saveReading() {
 	id := a.transcript.Get()[first].ID
 	atEnd := a.following.Get()
 	k := a.selected.Get()
-	a.local.Update(k, func(s *store.SessionLocal) {
+	if err := a.local.Stage(k, func(s *store.SessionLocal) {
 		if atEnd {
 			s.ScrollID = ""
 		} else {
 			s.ScrollID = id
 		}
 		s.Follow = atEnd
-	})
+	}); err == nil {
+		a.scheduleLocalSave()
+	}
 }
 
 // settleReadingRow scrolls to the row a session was read at until it shows
@@ -2319,10 +2355,12 @@ func (a *App) scheduleDraftSave(k core.SessionKey, text string) {
 			if a.local.Get(key).Draft == value {
 				return
 			}
-			_ = a.local.Update(key, func(s *store.SessionLocal) {
+			if err := a.local.Stage(key, func(s *store.SessionLocal) {
 				s.Draft = value
 				s.DraftUnconfirmed = false
-			})
+			}); err == nil {
+				a.scheduleLocalSave()
+			}
 		})
 	})
 }

@@ -53,6 +53,7 @@ func (a *App) openSettings() {
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
+	a.paneLabelPanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
@@ -1773,6 +1774,7 @@ func (a *App) replaceConnections() {
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
+	a.paneLabelPanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil

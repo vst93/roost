@@ -83,6 +83,7 @@ func (a *App) openDrafts() {
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
+	a.paneLabelPanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.closeNewChat()

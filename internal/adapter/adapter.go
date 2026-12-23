@@ -208,6 +208,13 @@ type ScreenFreshReader interface {
 	ReadScreenFresh(ctx context.Context, sessionID string) (Screen, error)
 }
 
+// PaneRenamer sets the runtime's own label for one pane. A nil label clears the
+// manual label and lets the runtime fall back to its own title. The rename is a
+// runtime change, not a local display override.
+type PaneRenamer interface {
+	RenamePane(ctx context.Context, session core.Session, label *string) error
+}
+
 // TerminalInput submits one explicit line to the addressed terminal.
 type TerminalInput interface {
 	SendTerminalInput(ctx context.Context, session core.Session, text string) error

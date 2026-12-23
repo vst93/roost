@@ -15,18 +15,22 @@ func (a *App) markUnread(k core.SessionKey) {
 	if a.hasSel.Get() && a.selected.Get() == k {
 		return
 	}
-	a.local.Update(k, func(s *store.SessionLocal) {
+	if err := a.local.Stage(k, func(s *store.SessionLocal) {
 		s.Unread++
-	})
+	}); err == nil {
+		a.scheduleLocalSave()
+	}
 }
 func (a *App) clearUnread(k core.SessionKey) {
 	delete(a.unreadLive, k)
 	if a.local.Get(k).Unread == 0 {
 		return
 	}
-	a.local.Update(k, func(s *store.SessionLocal) {
+	if err := a.local.Stage(k, func(s *store.SessionLocal) {
 		s.Unread = 0
-	})
+	}); err == nil {
+		a.scheduleLocalSave()
+	}
 }
 func (a *App) unreadOf(k core.SessionKey) int {
 	return a.local.Get(k).Unread
