@@ -836,6 +836,12 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialBinaryStream(ctx, src.Addr, token, targetID, "")
 			}
+			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
+				return relay.FetchRelayFile(ctx, src.Addr, token, targetID, path, offset, prefixHash, dst)
+			}
+			cfg.FetchFileMeta = func(ctx context.Context, path string, offset int64, prefixHash string, knownMod int64, dst io.Writer) (int64, int64, string, error) {
+				return relay.FetchRelayFileKnown(ctx, src.Addr, token, targetID, path, offset, prefixHash, knownMod, dst)
+			}
 			cfg.FetchFileTail = func(ctx context.Context, path string, maxBytes int64, dst io.Writer) (int64, int64, error) {
 				return relay.FetchRelayFileTail(ctx, src.Addr, token, targetID, path, maxBytes, dst)
 			}

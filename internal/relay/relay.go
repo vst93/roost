@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
 	"encoding/hex"
@@ -237,6 +238,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/rpc", s.withAuth(s.handleRPC))
 	mux.HandleFunc("/v1/rpc-stream", s.withStreamAuth(s.handleRPCStream))
 	mux.HandleFunc("/v1/stream", s.withStreamAuth(s.handleBinaryStream))
+	mux.HandleFunc("/v1/file", s.withAuth(s.handleFile))
 	mux.HandleFunc("/v1/file-tail", s.withAuth(s.handleFileTail))
 	mux.HandleFunc("/v1/hermes/", s.withProxyAuth(s.handleHermesProxy))
 	mux.HandleFunc("/v1/hermes-target/", s.withProxyAuth(s.handleHermesTargetProxy))
@@ -612,6 +614,103 @@ func (s *Server) handleFileTail(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Roost-File-Mod", strconv.FormatInt(st.ModTime().Unix(), 10))
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, io.LimitReader(f, max))
+}
+
+// handleFile streams a session file from a herdr host, starting at offset.
+// It is the relay counterpart of FetchSSHFile: a remote pane mirrors the
+// agent's own transcript instead of reading only the terminal's recent screen,
+// and resumes from the bytes it already copied when the agent appends.
+func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	q := r.URL.Query()
+	if q.Get("socket") != "" {
+		http.Error(w, "socket override is not allowed; use target_id", http.StatusBadRequest)
+		return
+	}
+	targetID, path := q.Get("target_id"), q.Get("path")
+	if targetID == "" || path == "" || !filepath.IsAbs(path) {
+		http.Error(w, "missing target_id or absolute path", http.StatusBadRequest)
+		return
+	}
+	s.mu.RLock()
+	target, ok := s.targets[targetID]
+	s.mu.RUnlock()
+	if !ok {
+		http.Error(w, "unknown target", http.StatusNotFound)
+		return
+	}
+	if target.Kind != "herdr-tui" && target.Kind != "herdr-core" {
+		http.Error(w, "target does not expose session files", http.StatusBadRequest)
+		return
+	}
+	offset := int64(0)
+	if raw := q.Get("offset"); raw != "" {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v > 0 {
+			offset = v
+		}
+	}
+	prefixHash := strings.TrimSpace(q.Get("prefix_hash"))
+	if offset == 0 {
+		prefixHash = ""
+	}
+	knownMod := int64(-1)
+	if raw := q.Get("known_mod"); raw != "" {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			knownMod = v
+		}
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			http.Error(w, "file not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "cannot read file", http.StatusInternalServerError)
+		return
+	}
+	if !st.Mode().IsRegular() {
+		http.Error(w, "file not found", http.StatusNotFound)
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			http.Error(w, "file not found", http.StatusNotFound)
+		} else if errors.Is(err, os.ErrPermission) {
+			http.Error(w, "permission denied", http.StatusForbidden)
+		} else {
+			http.Error(w, "cannot read file", http.StatusInternalServerError)
+		}
+		return
+	}
+	defer f.Close()
+	mod := st.ModTime().Unix()
+	remotePrefix := "-"
+	if offset > 0 && st.Size() >= offset {
+		// An unchanged file with the caller's mtime answers from the prefix it
+		// already has, avoiding a full-file hash on every metadata check.
+		if st.Size() == offset && knownMod >= 0 && mod == knownMod && prefixHash != "" {
+			remotePrefix = prefixHash
+		} else {
+			h := sha256.New()
+			if _, err := io.CopyN(h, f, offset); err == nil {
+				remotePrefix = hex.EncodeToString(h.Sum(nil))
+			}
+		}
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Roost-File-Size", strconv.FormatInt(st.Size(), 10))
+	w.Header().Set("X-Roost-File-Mod", strconv.FormatInt(mod, 10))
+	w.Header().Set("X-Roost-File-Prefix", remotePrefix)
+	w.WriteHeader(http.StatusOK)
+	if st.Size() > offset {
+		if _, err := f.Seek(offset, io.SeekStart); err == nil {
+			_, _ = io.Copy(w, f)
+		}
+	}
 }
 
 func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
@@ -1226,6 +1325,77 @@ func callRPC(ctx context.Context, hc *http.Client, base, token, targetID, socket
 		return nil, fmt.Errorf("relay %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
 	}
 	return data, nil
+}
+
+// FetchRelayFile streams a session file from the relay host, matching
+// FetchSSHFile: offset bytes are already mirrored locally, only the remainder
+// is written to dst, and prefixHash/knownMod let the far side answer whether
+// the copied prefix is still valid.
+func FetchRelayFile(ctx context.Context, endpoint, token, targetID, path string, offset int64, prefixHash string, dst io.Writer) (size, mod int64, remotePrefix string, err error) {
+	return FetchRelayFileKnown(ctx, endpoint, token, targetID, path, offset, prefixHash, -1, dst)
+}
+
+// FetchRelayFileKnown is FetchRelayFile with the mtime the mirror last saw.
+func FetchRelayFileKnown(ctx context.Context, endpoint, token, targetID, path string, offset int64, prefixHash string, knownMod int64, dst io.Writer) (size, mod int64, remotePrefix string, err error) {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset == 0 {
+		prefixHash = ""
+	}
+	hc, base, err := RelayHTTPClient(endpoint, token)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	stream := *hc
+	stream.Timeout = 2 * time.Minute
+	u, err := url.Parse(base + "/v1/file")
+	if err != nil {
+		return 0, 0, "", err
+	}
+	q := u.Query()
+	q.Set("target_id", targetID)
+	q.Set("path", path)
+	q.Set("offset", strconv.FormatInt(offset, 10))
+	if prefixHash != "" {
+		q.Set("prefix_hash", prefixHash)
+	}
+	if knownMod >= 0 {
+		q.Set("known_mod", strconv.FormatInt(knownMod, 10))
+	}
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := stream.Do(req)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		if resp.StatusCode == http.StatusNotFound {
+			return 0, 0, "", fmt.Errorf("%w: %s", os.ErrNotExist, path)
+		}
+		if resp.StatusCode == http.StatusForbidden {
+			return 0, 0, "", fmt.Errorf("%w: %s", os.ErrPermission, path)
+		}
+		return 0, 0, "", fmt.Errorf("relay %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	size, _ = strconv.ParseInt(resp.Header.Get("X-Roost-File-Size"), 10, 64)
+	mod, _ = strconv.ParseInt(resp.Header.Get("X-Roost-File-Mod"), 10, 64)
+	remotePrefix = resp.Header.Get("X-Roost-File-Prefix")
+	if remotePrefix == "" {
+		remotePrefix = "-"
+	}
+	if _, err := io.Copy(dst, resp.Body); err != nil {
+		return 0, 0, remotePrefix, err
+	}
+	return size, mod, remotePrefix, nil
 }
 
 // FetchRelayFileTail reads the last maxBytes of a session file on the relay

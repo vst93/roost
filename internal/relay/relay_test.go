@@ -3,6 +3,8 @@ package relay
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -767,6 +769,83 @@ func TestRelayFileTailReturnsLastBytesAndRequiresAuth(t *testing.T) {
 	}
 	var missing strings.Builder
 	if _, _, err := FetchRelayFileTail(ctx, ts.URL, "secret-token", "herdr-tui", filepath.Join(dir, "absent.jsonl"), 8, &missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing file error = %v, want os.ErrNotExist", err)
+	}
+}
+
+// A relay-http herdr pane mirrors the agent's own session file, not just the
+// terminal screen: the whole transcript is streamed, later reads resume from
+// the copied prefix, and a rewritten file is detected by the prefix digest.
+func TestRelayFileStreamsAndResumesSessionTranscript(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	content := []byte("{\"type\":\"session\"}\n{\"type\":\"message\"}\n")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(Config{
+		Token:   "secret-token",
+		Targets: []Target{{ID: "herdr-tui", Kind: "herdr-tui", Addr: filepath.Join(dir, "herdr.sock")}},
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/v1/file?target_id=herdr-tui&path=" + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", resp.StatusCode)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var whole strings.Builder
+	size, mod, prefix, err := FetchRelayFile(ctx, ts.URL, "secret-token", "herdr-tui", path, 0, "", &whole)
+	if err != nil {
+		t.Fatalf("relay file fetch: %v", err)
+	}
+	if size != int64(len(content)) || mod == 0 || prefix != "-" || whole.String() != string(content) {
+		t.Fatalf("file = size %d mod %d prefix %q body %q", size, mod, prefix, whole.String())
+	}
+
+	const split = 18
+	sum := sha256.Sum256(content[:split])
+	prefixHex := hex.EncodeToString(sum[:])
+	var rest strings.Builder
+	size2, mod2, fetchedPrefix, err := FetchRelayFileKnown(ctx, ts.URL, "secret-token", "herdr-tui", path, split, prefixHex, mod, &rest)
+	if err != nil {
+		t.Fatalf("resumed fetch: %v", err)
+	}
+	if size2 != int64(len(content)) || mod2 != mod || fetchedPrefix != prefixHex || rest.String() != string(content[split:]) {
+		t.Fatalf("resume = size %d mod %d prefix %q body %q", size2, mod2, fetchedPrefix, rest.String())
+	}
+
+	var empty strings.Builder
+	_, _, samePrefix, err := FetchRelayFileKnown(ctx, ts.URL, "secret-token", "herdr-tui", path, int64(len(content)), prefixHex, mod, &empty)
+	if err != nil || samePrefix != prefixHex || empty.Len() != 0 {
+		t.Fatalf("unchanged resume = prefix %q body %q err %v", samePrefix, empty.String(), err)
+	}
+
+	if err := os.WriteFile(path, []byte("rewritten contents, same length!!"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var changed strings.Builder
+	_, _, rewrittenPrefix, err := FetchRelayFile(ctx, ts.URL, "secret-token", "herdr-tui", path, split, prefixHex, &changed)
+	if err != nil {
+		t.Fatalf("rewritten fetch: %v", err)
+	}
+	sum2 := sha256.Sum256([]byte("rewritten contents, same length!!")[:split])
+	if rewrittenPrefix != hex.EncodeToString(sum2[:]) {
+		t.Fatalf("rewritten prefix = %q, want %q", rewrittenPrefix, hex.EncodeToString(sum2[:]))
+	}
+	if !strings.HasSuffix(changed.String(), string([]byte("rewritten contents, same length!!")[split:])) {
+		t.Fatalf("rewritten body = %q", changed.String())
+	}
+
+	var missing strings.Builder
+	if _, _, _, err := FetchRelayFile(ctx, ts.URL, "secret-token", "herdr-tui", filepath.Join(dir, "absent.jsonl"), 0, "", &missing); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing file error = %v, want os.ErrNotExist", err)
 	}
 }
