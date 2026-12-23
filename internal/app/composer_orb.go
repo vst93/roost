@@ -80,7 +80,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 	}
 	// The resting marble is quiet grey-white smoke, translucent enough to
 	// sit softly in the footer instead of reading as a dark hole.
-	quietBase := p.Text3.Mix(p.Elevated, .70)
+	quietBase := p.Text3.Mix(p.Elevated, .45)
 	if !light {
 		quietBase = p.Text3.Mix(white, .28)
 	}
@@ -173,22 +173,23 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			dim:     .14,
 		}
 	case !enabled:
-		// Disabled is the faintest state: barely-there pearl glass that still
-		// keeps the button's place in the footer.
-		base := quietBase.Mix(p.Text3, .35)
-		body, edge, dim := float32(.10), float32(.09), float32(.06)
+		// Disabled is the quieter state: slightly more transparent pearl
+		// glass, still with enough edge contrast to keep its place in the
+		// footer visible in both themes.
+		base := quietBase.Mix(p.Text3, .28)
+		body, edge, dim := float32(.18), float32(.22), float32(.12)
 		if light {
-			base = p.Text3.Mix(p.Elevated, .78)
-			body, edge, dim = .08, .08, .05
+			base = p.Text3.Mix(p.Elevated, .58)
+			body, edge, dim = .16, .20, .11
 		}
 		return orbTone{
 			base:   base,
-			deep:   base.Mix(midnight, .12),
-			glow:   base.Mix(white, .80),
+			deep:   base.Mix(midnight, .20),
+			glow:   base.Mix(white, .84),
 			hues:   quietHues,
 			flow:   .06,
 			spin:   .012,
-			energy: .30,
+			energy: .38,
 			body:   body,
 			edge:   edge,
 			dim:    dim,
@@ -196,15 +197,15 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 	default:
 		return orbTone{
 			base:   quietBase,
-			deep:   quietBase.Mix(midnight, .14),
-			glow:   quietBase.Mix(white, .88),
+			deep:   quietBase.Mix(midnight, .24),
+			glow:   quietBase.Mix(white, .90),
 			hues:   quietHues,
 			flow:   .14,
 			spin:   .032,
-			energy: .42,
-			body:   .14,
-			edge:   .13,
-			dim:    .08,
+			energy: .54,
+			body:   .28,
+			edge:   .32,
+			dim:    .18,
 		}
 	}
 }
@@ -212,8 +213,8 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 // orbShell is the clear glass around the liquid. The state colour lives in
 // the liquid, so the shell stays neutral and the same in every state.
 func (p Palette) orbShell() chromeGlass {
-	surface := p.glassSurface(.14, .11)
-	surface.rim = p.glassRim().Alpha(.55)
+	surface := p.glassSurface(.20, .16)
+	surface.rim = p.glassRim().Alpha(.70)
 	return surface
 }
 

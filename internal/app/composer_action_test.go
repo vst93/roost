@@ -228,7 +228,7 @@ func TestComposerOrbColoursAndMotionFollowState(t *testing.T) {
 				t.Errorf("%s orb is too solid: body=%.2f edge=%.2f dim=%.2f", name, tone.body, tone.edge, tone.dim)
 			}
 		}
-		if idle.body > .16 || idle.edge > .16 || idle.dim > .10 {
+		if idle.body > .30 || idle.edge > .34 || idle.dim > .20 {
 			t.Errorf("the resting orb is not translucent enough: body=%.2f edge=%.2f dim=%.2f", idle.body, idle.edge, idle.dim)
 		}
 		if stop.base.R <= stop.base.B {
