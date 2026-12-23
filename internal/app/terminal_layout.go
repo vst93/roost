@@ -699,6 +699,7 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 		a.focusTermPane(t)
 	})
 	state := a.watchTerminalScreen(t)
+	hovered := ui.NewSignal(false)
 	tile.Children(func() {
 		sheet := ui.Column().Key("terminal-sheet:"+t.key.ID).Style(
 			style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0),
@@ -706,14 +707,23 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 		).OnClick(func() {
 			a.focusTermPane(t)
 		})
-		a.terminalGlass(sheet)
-		sheet.Style(style.Dynamic(func() style.Attr {
-			a.rev.Get()
-			if a.term == t {
-				return style.BorderColor(a.pal.Accent)
-			}
-			return style.BorderColor(a.pal.Hairline)
-		}))
+		sheet.OnHover(hovered.Set)
+		a.terminalGlassPane(sheet, false)
+		// The pane's own rim is drawn by the focus overlay, so the base border
+		// stays as the inset box without drawing a second line under it.
+		sheet.Style(
+			style.BorderColor(style.Transparent),
+			style.Dynamic(func() style.Attr {
+				a.rev.Get()
+				active := a.term == t
+				hot := hovered.Get() && !active
+				return style.Shadow(a.pal.paneFocusShadow(active, hot))
+			}),
+			ui.Animate(&ui.Transition{
+				Animation: ui.Animation{Duration: motion(MotionDuration), Ease: ui.EaseOut},
+				Shadow:    true,
+			}),
+		)
 		sheet.Draw(func(_ *ui.Painter, _ ui.Rect) {
 			if !a.termLive(t) {
 				return
@@ -724,8 +734,27 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 				t.native.noteSize(t)
 			}
 		})
+		emphasis := ui.AnimateTo(func() float32 {
+			if a.rev.Get(); a.term == t {
+				return 1
+			}
+			if hovered.Get() {
+				return paneHoverFocus
+			}
+			return 0
+		}, ui.Animation{Duration: MotionDuration, Ease: ui.EaseOut})
 		sheet.Children(func() {
 			a.terminalPaneBody(t, state)
+			overlay := ui.Box().Key("terminal-pane-focus:"+t.key.ID).Style(
+				style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
+			).IgnoreInput(true)
+			overlay.Draw(func(p *ui.Painter, r ui.Rect) {
+				a.paintPaneFocus(p, r, emphasis.Peek())
+			})
+			ui.Effect(func() {
+				emphasis.Get()
+				overlay.Repaint()
+			})
 		})
 		if a.phone() && a.deckActive() {
 			// The sidebar that names panes is off screen on a phone, so each

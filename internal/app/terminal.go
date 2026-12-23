@@ -806,17 +806,29 @@ func (a *App) originalTerminalView() {
 	})
 }
 func (a *App) terminalGlass(sheet ui.Element) {
+	a.terminalGlassPane(sheet, true)
+}
+
+// terminalGlassPane paints the glass of a terminal pane. rim says whether the
+// pane draws its own inner white highlight; a single pane does, while a split
+// tile passes false because its focus overlay draws one rim whose light
+// follows which half holds the keyboard.
+func (a *App) terminalGlassPane(sheet ui.Element, rim bool) {
 	c := ui.Current()
 	if ui.Untrack(c.Preferences).ReduceTransparency {
 		sheet.Style(style.Background(a.pal.Bg), style.BorderWidth(1), style.BorderColor(a.pal.Hairline))
 		return
 	}
-	top, bottom, rim := a.pal.Elevated.Alpha(.24), a.pal.Bg.Alpha(.12), style.RGBA(255, 255, 255, .12)
+	top, bottom, edge := a.pal.Elevated.Alpha(.24), a.pal.Bg.Alpha(.12), style.RGBA(255, 255, 255, .12)
 	if a.pal.isLight() {
-		top, bottom, rim = a.pal.Bg.Alpha(.50), a.pal.Bg.Alpha(.10), style.RGBA(255, 255, 255, .64)
+		top, bottom, edge = a.pal.Bg.Alpha(.50), a.pal.Bg.Alpha(.10), style.RGBA(255, 255, 255, .64)
 	}
-	sheet.Style(ui.GradientFill(ui.LinearGradient{From: top, To: bottom, Angle: 155}), style.BorderWidth(1), style.BorderColor(a.pal.Stroke)).DrawOver(func(p *ui.Painter, r ui.Rect) {
-		p.Border(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, rim, 1, RadiusPanel-1)
+	sheet.Style(ui.GradientFill(ui.LinearGradient{From: top, To: bottom, Angle: 155}), style.BorderWidth(1), style.BorderColor(a.pal.Stroke))
+	if !rim {
+		return
+	}
+	sheet.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		p.Border(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, edge, 1, RadiusPanel-1)
 	})
 }
 func (a *App) terminalStatus(t *termPane, current bool) {
