@@ -12,8 +12,9 @@ import (
 // orbTone is the liquid inside the composer's one action button. The button
 // is a clean glass marble with no glyph: everything it says is colour and
 // motion. Send rests in a slow cool swirl, a send in flight turns teal and
-// speeds up, a running turn is a soft rose-peach swirl that rotates steadily,
-// and an interrupt already in flight is the same rose swirl at its quickest.
+// speeds up, a running turn is a light honey-apricot swirl that rotates
+// steadily, and an interrupt already in flight is the same warm swirl at its
+// quickest.
 type orbTone struct {
 	base, deep, glow s.Color
 	hues             [4]s.Color
@@ -61,9 +62,9 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 	// that they still read as light inside the glass.
 	lift := func(c s.Color) s.Color {
 		if light {
-			return c.Mix(white, .24)
+			return c.Mix(white, .32)
 		}
-		return c.Mix(white, .08)
+		return c.Mix(white, .18)
 	}
 	cool := [4]s.Color{
 		lift(p.ScreenTones[1]), // violet
@@ -73,67 +74,67 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 	}
 	switch {
 	case kind == composerActionStop:
-		// A soft rose-peach marble: pink, peach and coral smoke over a rose
-		// body. It stays clearly warm beside the blue Send marble, without
-		// the alarming saturated red of a warning light.
-		rose := p.ScreenTones[4].Mix(p.ScreenTones[6], .12)
+		// A light honey-apricot marble: golden amber, apricot and a touch of
+		// soft lime smoke over a champagne body. No red: it stays clearly warm
+		// beside the cool blue Send marble without looking like an alarm.
+		gold, apricot, lime := p.ScreenTones[3], p.ScreenTones[6], p.ScreenTones[5]
+		base := gold.Mix(apricot, .35)
 		if light {
-			rose = rose.Mix(white, .42)
+			base = base.Mix(white, .56)
 		} else {
-			rose = rose.Mix(white, .22)
+			base = base.Mix(white, .44)
 		}
-		pink := p.ScreenTones[4]
 		soft := [4]s.Color{
-			lift(pink.Mix(p.ScreenTones[6], .30)).Mix(white, .18),
-			lift(pink).Mix(white, .24),
-			lift(pink.Mix(p.ScreenTones[7], .26)).Mix(white, .20),
-			lift(pink.Mix(white, .28)).Mix(white, .10),
+			lift(gold).Mix(white, .20),
+			lift(apricot).Mix(white, .24),
+			lift(lime).Mix(white, .26),
+			lift(gold.Mix(white, .30)).Mix(white, .18),
 		}
 		return orbTone{
-			base:   rose,
-			deep:   rose.Mix(midnight, .30),
-			glow:   rose.Mix(white, .66),
+			base:   base,
+			deep:   base.Mix(midnight, .24),
+			glow:   base.Mix(white, .74),
 			hues:   soft,
 			flow:   .54,
 			spin:   .26,
-			energy: .86,
-			body:   .40,
-			edge:   .38,
-			dim:    .26,
+			energy: .80,
+			body:   .30,
+			edge:   .32,
+			dim:    .20,
 		}
 	case kind == composerActionStopping:
-		rose := p.ScreenTones[4].Mix(p.ScreenTones[6], .12)
+		gold, apricot, lime := p.ScreenTones[3], p.ScreenTones[6], p.ScreenTones[5]
+		base := gold.Mix(apricot, .35)
 		if light {
-			rose = rose.Mix(white, .38)
+			base = base.Mix(white, .52)
 		} else {
-			rose = rose.Mix(white, .20)
+			base = base.Mix(white, .40)
 		}
-		pink := p.ScreenTones[4]
 		soft := [4]s.Color{
-			lift(pink.Mix(p.ScreenTones[6], .26)).Mix(white, .26),
-			lift(pink).Mix(white, .30),
-			lift(pink.Mix(p.ScreenTones[7], .22)).Mix(white, .28),
-			lift(pink.Mix(white, .32)).Mix(white, .18),
+			lift(gold).Mix(white, .28),
+			lift(apricot).Mix(white, .32),
+			lift(lime).Mix(white, .34),
+			lift(gold.Mix(white, .36)).Mix(white, .26),
 		}
 		return orbTone{
-			base:   rose,
-			deep:   rose.Mix(midnight, .32),
-			glow:   rose.Mix(white, .62),
+			base:   base,
+			deep:   base.Mix(midnight, .26),
+			glow:   base.Mix(white, .70),
 			hues:   soft,
 			flow:   .78,
 			spin:   .38,
-			energy: .82,
-			body:   .36,
-			edge:   .36,
-			dim:    .24,
+			energy: .74,
+			body:   .28,
+			edge:   .30,
+			dim:    .18,
 		}
 	case busy:
-		base := p.Accent.Mix(p.Done, .46)
+		base := p.Accent.Mix(p.Done, .46).Mix(white, .10)
 		teal := lift(base.Mix(p.ScreenTones[2], .45))
 		return orbTone{
 			base: base,
-			deep: base.Mix(midnight, .56),
-			glow: base.Mix(white, .64),
+			deep: base.Mix(midnight, .44),
+			glow: base.Mix(white, .70),
 			hues: [4]s.Color{
 				teal,
 				lift(p.ScreenTones[5]),
@@ -142,10 +143,10 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			},
 			flow:   .74,
 			spin:   .34,
-			energy: .96,
-			body:   .44,
-			edge:   .54,
-			dim:    .46,
+			energy: .84,
+			body:   .36,
+			edge:   .44,
+			dim:    .36,
 		}
 	case !enabled:
 		// A light, quiet marble: pearl grey smoke in a clear glass shell, slow
@@ -154,22 +155,21 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 		// a dark hole in the footer.
 		var base s.Color
 		if light {
-			base = p.Text3.Mix(p.Elevated, .64)
+			base = p.Text3.Mix(p.Elevated, .70)
 		} else {
-			base = p.Text3.Mix(white, .12)
+			base = p.Text3.Mix(white, .18)
 		}
-		muted := func(c s.Color) s.Color { return c.Mix(p.Text3, .55).Mix(white, .18) }
-		body, edge, dim := float32(.44), float32(.36), float32(.26)
+		muted := func(c s.Color) s.Color { return c.Mix(p.Text3, .55).Mix(white, .24) }
+		body, edge, dim := float32(.40), float32(.28), float32(.20)
 		if light {
 			// Over a light window the quieter glass needs less body to stay
 			// pearl-light instead of turning into a grey disc.
-			base = p.Text3.Mix(p.Elevated, .70)
-			body, edge, dim = .34, .30, .22
+			body, edge, dim = .30, .26, .18
 		}
 		return orbTone{
 			base: base,
-			deep: base.Mix(midnight, .24),
-			glow: base.Mix(white, .66),
+			deep: base.Mix(midnight, .20),
+			glow: base.Mix(white, .72),
 			hues: [4]s.Color{
 				muted(cool[0]),
 				muted(cool[1]),
@@ -178,23 +178,24 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			},
 			flow:   .12,
 			spin:   .020,
-			energy: .40,
+			energy: .36,
 			body:   body,
 			edge:   edge,
 			dim:    dim,
 		}
 	default:
+		base := p.Accent.Mix(white, .08)
 		return orbTone{
-			base:   p.Accent,
-			deep:   p.Accent.Mix(midnight, .56),
-			glow:   p.Accent.Mix(white, .64),
+			base:   base,
+			deep:   base.Mix(midnight, .44),
+			glow:   base.Mix(white, .72),
 			hues:   cool,
 			flow:   .24,
 			spin:   .055,
-			energy: .94,
-			body:   .46,
-			edge:   .58,
-			dim:    .52,
+			energy: .84,
+			body:   .36,
+			edge:   .44,
+			dim:    .36,
 		}
 	}
 }

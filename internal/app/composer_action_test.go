@@ -212,7 +212,7 @@ func TestComposerOrbColoursAndMotionFollowState(t *testing.T) {
 			t.Errorf("Send is not cool blue: %+v", idle.base)
 		}
 		if stop.base.R <= stop.base.B {
-			t.Errorf("Stop is not warm rose: %+v", stop.base)
+			t.Errorf("Stop is not a warm light hue: %+v", stop.base)
 		}
 	}
 	t.Run("dark", func(t *testing.T) { check(Dark()) })
