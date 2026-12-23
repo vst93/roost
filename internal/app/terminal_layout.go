@@ -812,6 +812,10 @@ func (a *App) watchTerminalScreen(t *termPane) *ui.Memo[termPaneState] {
 // not tracked, so updates inside the terminal (rows, selection, live frames)
 // repaint without remaking the grid and losing its focus.
 func (a *App) terminalPaneBody(t *termPane, state *ui.Memo[termPaneState]) {
+	c := ui.Current()
+	if t != nil && t.native != nil {
+		t.native.armResizeRetry(c)
+	}
 	// Focus requests happen without a pane-state change (refocusing the pane
 	// that is already open, or returning to a warm one), so the grid's own draw
 	// is not always rerun. This watches revisions and hands the keyboard to the
@@ -859,6 +863,7 @@ func (a *App) terminalPaneBody(t *termPane, state *ui.Memo[termPaneState]) {
 		}
 		t.native.noteSize(t)
 		t.native.applyLook(a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect)
+		t.native.armResizeRetry(c)
 	})
 }
 

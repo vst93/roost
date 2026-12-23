@@ -58,10 +58,11 @@ type terminalScreen struct {
 	// lastSnapCopy is the last clipboard text taken out of a snapshot feed.
 	// A snapshot re-feeds the whole screen whenever any cell changes, so the
 	// same OSC 52 would otherwise be copied again on every refresh.
-	lastSnapCopy  string
-	live          atomic.Bool
-	typing        atomic.Bool
-	resizeRetryAt time.Time
+	lastSnapCopy     string
+	live             atomic.Bool
+	typing           atomic.Bool
+	resizeRetryAt    time.Time
+	resizeRetryArmed bool
 }
 
 // Herdr owns the terminal. MyGo has a display grid and an output sink for
@@ -140,11 +141,16 @@ func (p *paneKeyboard) retryResize() {
 	}
 	p.resizeMu.Unlock()
 	if err == nil {
-		p.flushRaw()
+		if p.rawCapable.Load() {
+			p.flushRaw()
+		} else {
+			p.paused.Store(false)
+		}
 	} else {
 		var unsupported *adapter.Unsupported
 		if errors.As(err, &unsupported) {
 			p.disableRaw()
+			p.paused.Store(false)
 		}
 	}
 }
@@ -448,6 +454,7 @@ func (s *terminalScreen) setMouseTracking(on bool) {
 func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	ctx, stop := context.WithCancel(a.ctx)
 	cl, pane := a.client, t.pane
+	var screen *terminalScreen
 	var resize func(context.Context, int, int, int, int) error
 	liveControl, rawInput, pointerInput := false, false, false
 	if source, ok := cl.Conn(t.key.Source); ok {
@@ -477,6 +484,9 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			a.update(func() {
 				if a.termLive(t) && a.client == cl {
 					t.keyErr = err
+					if screen != nil && screen.resizeRetryAt.IsZero() {
+						screen.resizeRetryAt = time.Now().Add(time.Second)
+					}
 				}
 			})
 		}}
@@ -580,7 +590,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			}
 		}
 	}
-	screen := &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect, toggleTerminal: a.toggleTerminalShortcut}
+	screen = &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect, toggleTerminal: a.toggleTerminalShortcut}
 	screen.onFocus = func() {
 		a.update(func() {
 			if a.termLive(t) {
@@ -614,12 +624,16 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 				return
 			}
 			t.resizeErr = err
-			if err == nil && conn.rawCapable.Load() {
-				t.keyErr = nil
-				conn.paused.Store(false)
+			if err == nil {
+				screen.resizeRetryAt = time.Time{}
+				screen.resizeRetryArmed = false
+				if conn.rawCapable.Load() {
+					t.keyErr = nil
+					conn.paused.Store(false)
+				}
 			}
 			var unsupported *adapter.Unsupported
-			if liveControl && err != nil && !errors.As(err, &unsupported) {
+			if err != nil && !errors.As(err, &unsupported) && !a.navigationBlocked() {
 				screen.resizeRetryAt = time.Now().Add(time.Second)
 			}
 		})
@@ -664,7 +678,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 				}
 				screen.live.Store(false)
 				t.resizeErr = err
-				screen.resizeRetryAt = time.Now().Add(time.Second)
+				screen.resizeRetryAt = time.Now().Add(500 * time.Millisecond)
 				a.readTerminal()
 			})
 		})
@@ -822,26 +836,39 @@ func (s *terminalScreen) noteSize(t *termPane) {
 	}
 }
 
+// armResizeRetry schedules one retry after a failed or closed terminal control
+// stream. It runs from both the grid draw and the pane revision watch: a failed
+// resize does not change the grid's key, so the draw alone would never run
+// again and a remote pane could sit with no control stream and swallow every
+// keystroke forever.
+func (s *terminalScreen) armResizeRetry(c *ui.Context) {
+	if s == nil || c == nil || s.resizeRetryAt.IsZero() || s.resizeRetryArmed {
+		return
+	}
+	remaining := s.resizeRetryAt.Sub(c.Now())
+	if remaining <= 0 {
+		s.resizeRetryAt = time.Time{}
+		go s.conn.retryResize()
+		return
+	}
+	s.resizeRetryArmed = true
+	c.After(remaining, func() {
+		s.resizeRetryArmed = false
+		s.resizeRetryAt = time.Time{}
+		go s.conn.retryResize()
+	})
+}
+
 func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
 	c := ui.Current()
-	if !s.resizeRetryAt.IsZero() && !c.WindowHidden().Peek() {
-		if remaining := s.resizeRetryAt.Sub(c.Now()); remaining > 0 {
-			c.After(remaining, func() {
-				s.resizeRetryAt = time.Time{}
-				go s.conn.retryResize()
-			})
-		} else {
-			s.resizeRetryAt = time.Time{}
-			go s.conn.retryResize()
-		}
-	}
+	s.armResizeRetry(c)
 	s.applyLook(pal, cursorStyle, fontSize, copyOnSelect)
 	s.noteSize(t)
 	grid := terminal.View(s.view).Key("terminal-grid:"+t.key.ID).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).
 		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true).
 		OnShortcut(ui.Cmd|ui.Shift, ui.KeyT, s.toggleTerminal).
 		OnShortcut(ui.Ctrl|ui.Shift, ui.KeyT, s.toggleTerminal)
-	if t.focusGrid {
+	if t.focusGrid || t.nativeFocused {
 		grid.Focus()
 		t.focusGrid = false
 	}

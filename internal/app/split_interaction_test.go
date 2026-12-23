@@ -154,11 +154,14 @@ func (f *splitRightFixture) SendTerminalKeys(_ context.Context, pane core.Sessio
 	return nil
 }
 
-// ResizeTerminal + SendTerminalBytes make this a raw-input runtime, as herdr is:
-// the terminal emulator's bytes are sent to the pane's own control stream.
+// ResizeTerminal, ReleaseTerminal + SendTerminalBytes make this a raw-input
+// runtime, as herdr is: the terminal emulator's bytes are sent to the pane's
+// own control stream.
 func (f *splitRightFixture) ResizeTerminal(context.Context, core.Session, int, int, int, int) error {
 	return nil
 }
+
+func (f *splitRightFixture) ReleaseTerminal(core.Session) {}
 
 func (f *splitRightFixture) SendTerminalBytes(_ context.Context, pane core.Session, data []byte) error {
 	f.sent <- pane.ID + ":" + string(data) + ":"

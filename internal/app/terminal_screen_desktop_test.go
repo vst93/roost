@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"strings"
@@ -441,5 +442,99 @@ func TestPaneKeyboardRecoversAfterATransientWriteFailure(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("input stayed dead after the write failure was cleared")
+	}
+}
+
+type flakyResizeFixture struct {
+	*splitRightFixture
+	mu       sync.Mutex
+	failures map[string]int
+	attempts map[string]int
+}
+
+func (f *flakyResizeFixture) ResizeTerminal(ctx context.Context, s core.Session, cols, rows, cellWidth, cellHeight int) error {
+	f.mu.Lock()
+	if f.attempts == nil {
+		f.attempts = map[string]int{}
+	}
+	f.attempts[s.ID]++
+	fail := f.failures[s.ID] > 0
+	if fail {
+		f.failures[s.ID]--
+	}
+	f.mu.Unlock()
+	if fail {
+		return errors.New("transient remote resize failure")
+	}
+	return f.splitRightFixture.ResizeTerminal(ctx, s, cols, rows, cellWidth, cellHeight)
+}
+
+func (f *flakyResizeFixture) attemptCount(pane string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.attempts[pane]
+}
+
+// A transient failure opening a split pane's control stream must retry and
+// restore input on its own: the grid stays mounted while it fails, so a retry
+// armed only inside the grid's draw would never run and every key would be
+// held forever.
+func TestSplitPaneRecoversInputAfterFailedTerminalControl(t *testing.T) {
+	if err := loadTerminalRenderer(); err != nil {
+		t.Skipf("native terminal library unavailable: %v", err)
+	}
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	t.Cleanup(a.closeTerminal)
+	base := &splitRightFixture{ratio: 0.5, sent: make(chan string, 8)}
+	f := &flakyResizeFixture{splitRightFixture: base, failures: map[string]int{"w1:p2": 1}}
+	a.client.Add(t.Context(), core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}, func(core.Source) (adapter.Adapter, error) {
+		return f, nil
+	})
+	waitSessions(t, a)
+	a.setInventory(inventoryHerdr)
+	p1 := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+	a.open(p1)
+	waitLoad(t, a)
+	a.openTerminal()
+	waitTerminal(t, a)
+	s, _ := a.client.Session(p1)
+	a.splitPane(s, adapter.SplitRight)
+	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
+	for _, id := range []string{"w1:p1", "w1:p2"} {
+		k := core.SessionKey{Source: "herdr", ID: id}
+		waitForApp(t, a, func() bool { return a.terms[k] != nil && !a.terms[k].readAt.IsZero() && a.terms[k].native != nil })
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	waitForApp(t, a, func() bool { return f.attemptCount("w1:p2") >= 1 })
+	// Advance past the retry delay; the retry must succeed without a click or
+	// refocus, and typed bytes must reach the focused split pane again.
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	for range 20 {
+		a.drainPending()
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+		if f.attemptCount("w1:p2") >= 2 {
+			break
+		}
+	}
+	if got := f.attemptCount("w1:p2"); got < 2 {
+		t.Fatalf("terminal control retry attempts = %d, want >= 2", got)
+	}
+	if a.terms[core.SessionKey{Source: "herdr", ID: "w1:p2"}].keyErr != nil {
+		t.Fatalf("input stayed in error after retry: %v", a.terms[core.SessionKey{Source: "herdr", ID: "w1:p2"}].keyErr)
+	}
+	tt.Type("z")
+	tt.Frame()
+	select {
+	case got := <-base.sent:
+		if got != "w1:p2:z:" {
+			t.Fatalf("typed after recovery = %q, want w1:p2:z:", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("input stayed dead after the terminal control recovered")
 	}
 }
