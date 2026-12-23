@@ -10,7 +10,7 @@ import (
 )
 
 func (a *App) shortcutFields(s store.Settings) {
-	ui.Column().Style(style.Width(style.Fill), style.Gap(Space24)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space16)).Children(func() {
 		ui.Column().Style(style.Gap(Space4)).Children(func() {
 			a.preferenceChoice("shortcuts-primary-modifier", S("shortcuts.primaryModifier"), primaryModifierIndex(s.PrimaryModifier, runtime.GOOS), primaryModifierOptionLabels(), func(i int) {
 				choice := []string{primaryCtrl, primarySuper, primaryAlt}[i]
@@ -37,7 +37,7 @@ func (a *App) shortcutFields(s store.Settings) {
 			return fmt.Sprintf("%s:%d", resolvePrimaryName(st.PrimaryModifier, runtime.GOOS), a.shortcutsGen)
 		}, func(_ string) {
 			for _, group := range shortcutActionGroups {
-				ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(Space4)).Children(func() {
 					a.preferenceSectionHeading(S("help." + group))
 					ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 						for _, def := range shortcutActionList {
@@ -56,6 +56,7 @@ func (a *App) shortcutFields(s store.Settings) {
 
 func (a *App) shortcutPreferenceRow(def shortcutActionDef) {
 	label := shortcutActionLabel(def)
+	hint := shortcutActionHint(def)
 	sig := ui.NewSignal(a.shortcutChord(def.id))
 	rec := ui.ShortcutRecorder(sig).Label(label).Placeholder(S("shortcuts.record"))
 	rec.Validate(func(chord ui.KeyShortcut) error {
@@ -67,15 +68,21 @@ func (a *App) shortcutPreferenceRow(def shortcutActionDef) {
 	rec.OnChange(func() {
 		a.setShortcutOverride(def.id, sig.Peek())
 	})
-	labelContent := func() {
-		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text))
-		if hint := shortcutActionHint(def); hint != "" {
-			ui.Text(hint).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4))
+	ui.Row().Style(style.Gap(Space12), style.Align(style.Center), style.Padding(Space4, 0)).Children(func() {
+		title := ui.Text(label).Style(
+			style.FontSize(13),
+			style.TextColor(a.pal.Text),
+			style.Grow(1),
+			style.MinWidth(0),
+			style.MaxLines(1),
+			style.SingleLine(true),
+			style.Ellipsis("…"),
+		)
+		if hint != "" {
+			title.Tooltip(hint).Description(hint)
 		}
-	}
-	controls := func() {
-		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			rec.Element = rec.Element.Style(style.NoShrink(false), style.MinWidth(120), style.Width(170))
+		ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			rec.Element = rec.Element.Style(style.NoShrink(true), style.Width(140), style.MinWidth(120))
 			ui.Show(func() bool {
 				a.rev.Get()
 				return shortcutHasOverride(a.settings.Get(), def.id)
@@ -86,19 +93,6 @@ func (a *App) shortcutPreferenceRow(def shortcutActionDef) {
 				})
 			})
 		})
-	}
-	w, _ := windowSize()
-	narrow := a.phone() || w < 600
-	if narrow {
-		ui.Column().Style(style.Gap(Space8), style.Padding(Space12, 0)).Children(func() {
-			ui.Column().Style(style.Gap(Space4), style.MinWidth(0)).Children(labelContent)
-			controls()
-		})
-		return
-	}
-	ui.Row().Style(style.Gap(Space16), style.Align(style.Center), style.Padding(Space12, 0)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(labelContent)
-		controls()
 	})
 }
 
