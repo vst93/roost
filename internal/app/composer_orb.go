@@ -139,6 +139,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			lift(lime).Mix(white, .26),
 			lift(gold.Mix(white, .30)).Mix(white, .18),
 		}
+		glyph := p.stopInk().Mix(base, .22)
 		return orbTone{
 			base:    base,
 			deep:    base.Mix(midnight, .24),
@@ -149,9 +150,9 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .54,
 			spin:    .26,
 			energy:  .80,
-			glyph:   p.stopInk().Alpha(.84),
+			glyph:   glyph.Alpha(.60),
 			arrow:   0,
-			hint:    1,
+			hint:    .35,
 			cadence: .42,
 			body:    .18,
 			edge:    .20,
@@ -171,6 +172,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			lift(lime).Mix(white, .34),
 			lift(gold.Mix(white, .36)).Mix(white, .26),
 		}
+		glyph := p.stopInk().Mix(base, .18)
 		return orbTone{
 			base:    base,
 			deep:    base.Mix(midnight, .26),
@@ -181,9 +183,9 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .78,
 			spin:    .38,
 			energy:  .74,
-			glyph:   p.stopInk().Alpha(.52),
+			glyph:   glyph.Alpha(.34),
 			arrow:   0,
-			hint:    .55,
+			hint:    .20,
 			cadence: .42,
 			body:    .16,
 			edge:    .18,
@@ -622,9 +624,11 @@ func (st *composerOrbPaint) paintActionGlyph(p *ui.Painter, cx, cy, rad float32,
 	}
 	if t.arrow < .99 {
 		weight := 1 - t.arrow
-		scale := float32(1 + h*.03)
+		scale := float32(1 + h*.025)
 		if !still && t.hint > 0 {
-			scale += t.hint * .045 * wave
+			// Stop breathes only a breath: enough to feel alive in the glass,
+			// not a pulsing block in the middle of the marble.
+			scale += t.hint * .015 * wave
 		}
 		st.drawOrbSquare(p, cx, cy, rad, scale, ink.Alpha(weight), shadow*weight)
 	}
@@ -652,18 +656,42 @@ func (st *composerOrbPaint) drawOrbArrow(p *ui.Painter, cx, cy, rad, stroke floa
 	p.StrokePath(&st.path, stroke, col)
 }
 
-// drawOrbSquare paints the rounded stop square with the same recessed-glass
-// treatment: shadow offset down, soft halo, filled rounded rect.
+// drawOrbSquare paints the rounded stop square as a soft etched glass mark:
+// a translucent warm wash and a thin rounded outline, with a quiet refraction
+// shadow below it rather than a solid red block.
 func (st *composerOrbPaint) drawOrbSquare(p *ui.Painter, cx, cy, rad, scale float32, col s.Color, shadowAlpha float32) {
 	half := rad * .285 * scale
-	radius := half * .38
+	radius := half * .42
 	box := ui.Rect{X: cx - half, Y: cy - half, W: 2 * half, H: 2 * half}
 	if shadowAlpha > 0 {
-		p.Fill(ui.Rect{X: box.X + rad*.02, Y: box.Y + rad*.06, W: box.W, H: box.H}, s.RGBA(6, 14, 28, shadowAlpha), radius)
+		p.Fill(ui.Rect{X: box.X + rad*.02, Y: box.Y + rad*.06, W: box.W, H: box.H}, s.RGBA(6, 14, 28, shadowAlpha*.55), radius)
 	}
-	pad := rad * .045
-	p.Fill(ui.Rect{X: box.X - pad, Y: box.Y - pad, W: box.W + 2*pad, H: box.H + 2*pad}, col.Alpha(.16), radius+pad*.6)
-	p.Fill(box, col, radius)
+	pad := rad * .055
+	p.Fill(ui.Rect{X: box.X - pad, Y: box.Y - pad, W: box.W + 2*pad, H: box.H + 2*pad}, col.Alpha(.10), radius+pad*.6)
+	// The interior stays glassy: a faint tinted wash that never becomes a
+	// flat solid square.
+	p.FillRadialGradient(box, ui.RadialGradient{
+		Center: ui.Point{X: .42, Y: .38},
+		Radius: half * 1.35,
+		Stops: []ui.GradientStop{
+			{Color: col.Alpha(.22), At: 0},
+			{Color: col.Alpha(.12), At: .56},
+			{Color: col.Alpha(.06), At: 1},
+		},
+	}, radius)
+	// Thin rounded outline, drawn as the same etched line as the Send arrow.
+	const k = .5523
+	x0, y0, x1, y1 := box.X, box.Y, box.X+box.W, box.Y+box.H
+	st.path.Reset()
+	st.path.MoveTo(x0+radius, y0).LineTo(x1-radius, y0)
+	st.path.QuadTo(x1, y0, x1, y0+radius).LineTo(x1, y1-radius)
+	st.path.QuadTo(x1, y1, x1-radius, y1).LineTo(x0+radius, y1)
+	st.path.QuadTo(x0, y1, x0, y1-radius).LineTo(x0, y0+radius)
+	st.path.QuadTo(x0, y0, x0+radius, y0).Close()
+	st.path.Cap(ui.RoundCap).Join(ui.RoundJoin)
+	stroke := max(1.1, rad*.105)
+	p.StrokePath(&st.path, stroke*2.0, col.Alpha(.12))
+	p.StrokePath(&st.path, stroke, col)
 }
 
 const (
