@@ -840,16 +840,11 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 			return a.pal.primaryGlass()
 		}
 	})
-	orb := &composerOrbPaint{}
-	button = button.Draw(func(p *ui.Painter, r ui.Rect) {
-		orb.paint(p, r, a, k)
-	})
+	button = glassSheen(button, a.pal, nil)
 	button.Children(func() {
 		// Only the mode (and busy/stopping) is the key: enabled changes on every
 		// first keystroke and must not replay the icon's arrival, while Send
-		// becoming Stop or the spinner should transition smoothly. The old
-		// glyph leaves while the new one arrives, so the swap reads as one
-		// gesture in place rather than a cut between two drawings.
+		// becoming Stop or the spinner should transition smoothly.
 		actionEnter := ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick), Ease: ui.EaseOut}, Pose: true, Opacity: true})
 		ui.DynamicOn(func() composerActionVisual {
 			kind, _, _, _, busy, stopping := a.composerActionState(k)
@@ -865,18 +860,17 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 					if v.stopping {
 						return a.pal.Danger
 					}
-					return a.pal.OnAccent
+					if enabled() {
+						return a.pal.OnAccent
+					}
+					return a.pal.Text2
 				}
-				ui.Spinner().Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), actionEnter,
-					style.Enter(style.Scale(.6), style.Opacity(0)),
-					style.Exit(style.Scale(.6), style.Opacity(0)))
+				ui.Spinner().Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), actionEnter, style.Enter(style.Scale(.78), style.Opacity(0)))
 				return
 			}
 			switch v.kind {
 			case composerActionStop, composerActionStopping:
-				ui.Icon(icon("stop")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.stopInk()), actionEnter,
-					style.Enter(style.Scale(.58), style.Rotate(-55), style.Opacity(0)),
-					style.Exit(style.Scale(.58), style.Rotate(55), style.Opacity(0)))
+				ui.Icon(icon("stop")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.stopInk()), actionEnter, style.Enter(style.Scale(.78), style.Opacity(0)))
 			default:
 				ink := func() style.Color {
 					if !enabled() {
@@ -884,9 +878,7 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 					}
 					return a.pal.OnAccent
 				}
-				ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), actionEnter,
-					style.Enter(style.Scale(.58), style.Rotate(45), style.Opacity(0)),
-					style.Exit(style.Scale(.58), style.Rotate(-45), style.Opacity(0)))
+				ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), actionEnter, style.Enter(style.Scale(.78), style.Opacity(0)))
 			}
 		})
 	})
