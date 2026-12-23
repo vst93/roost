@@ -70,6 +70,10 @@ type Settings struct {
 	Active core.SourceID `json:"active,omitempty"`
 	// TerminalCursor is "bar", "underline" or "block"; empty defaults to "bar".
 	TerminalCursor string `json:"terminal_cursor,omitempty"`
+	// SplitPaneFocus selects how the focused pane of a split screen is
+	// marked: SplitPaneFocusGlass is the liquid-glass highlight and
+	// SplitPaneFocusBorder is the original accent outline. Empty means glass.
+	SplitPaneFocus string `json:"split_pane_focus,omitempty"`
 	// TerminalFontSize is the terminal font size in DIPs; 0 uses FontCode (13).
 	TerminalFontSize float32 `json:"terminal_font_size,omitempty"`
 	// TerminalCopyOnSelect copies a native terminal selection to the clipboard.
@@ -127,7 +131,21 @@ type Settings struct {
 	// RelayEnabled runs Roost's built-in authenticated relay server inside the desktop app.
 	RelayEnabled bool   `json:"relay_enabled,omitempty"`
 	RelayListen  string `json:"relay_listen,omitempty"`
+	// PrimaryModifier is the main modifier of desktop shortcuts: "ctrl",
+	// "super" or "alt". Empty uses the platform default: Ctrl on Windows and
+	// Linux, Command (Super) on macOS.
+	PrimaryModifier string `json:"primary_modifier,omitempty"`
+	// Shortcuts holds per-command overrides keyed by action id, as Electron
+	// style accelerators. An absent entry uses the action's default; an empty
+	// string disables that shortcut.
+	Shortcuts map[string]string `json:"shortcuts,omitempty"`
 }
+
+// SplitPaneFocus choices, stored in Settings.SplitPaneFocus.
+const (
+	SplitPaneFocusGlass  = "glass"
+	SplitPaneFocusBorder = "border"
+)
 
 type SourceAccess struct {
 	Local    bool `json:"local,omitempty"`
@@ -154,6 +172,13 @@ func cloneSettings(s Settings) Settings {
 	}
 	s.InventoryOrder = append([]string(nil), s.InventoryOrder...)
 	s.InventoryHidden = append([]string(nil), s.InventoryHidden...)
+	if s.Shortcuts != nil {
+		m := make(map[string]string, len(s.Shortcuts))
+		for k, v := range s.Shortcuts {
+			m[k] = v
+		}
+		s.Shortcuts = m
+	}
 	s.HerdrOrder = append([]string(nil), s.HerdrOrder...)
 	if s.HerdrGrouping != nil {
 		m := make(map[string]HerdrGroupingPrefs, len(s.HerdrGrouping))
@@ -183,6 +208,7 @@ func Defaults() Settings {
 		ConfirmClose:         true,
 		TerminalPaddingX:     16,
 		TerminalPaddingY:     12,
+		SplitPaneFocus:       SplitPaneFocusGlass,
 	}
 }
 
@@ -205,6 +231,9 @@ func unmarshalSettings(data []byte, s *Settings) error {
 	}
 	if _, ok := fields["confirm_close"]; !ok {
 		s.ConfirmClose = true
+	}
+	if _, ok := fields["split_pane_focus"]; !ok || s.SplitPaneFocus == "" {
+		s.SplitPaneFocus = SplitPaneFocusGlass
 	}
 	if s.TerminalPaddingX == 0 {
 		s.TerminalPaddingX = 16

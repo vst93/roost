@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 )
 
 // The focused pane is lit glass, not a drawn outline: its top lip catches a
@@ -224,5 +225,109 @@ func TestUnselectedSplitPaneHidesItsTerminalCursor(t *testing.T) {
 	}
 	if p2.native.cursorAllowed {
 		t.Fatal("old pane kept its cursor after focus moved")
+	}
+}
+
+// The terminal page offers the split focus style, defaults to liquid glass,
+// and saves the original line-border style when chosen.
+func TestTerminalSettingsChooseSplitFocusStyle(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.openSettings()
+	a.showPreferences(settingsTerminalPage)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if _, ok := tt.Find(S("settings.splitPaneFocus")); !ok {
+		t.Fatalf("the terminal page has no split focus choice: %v", tt.Texts())
+	}
+	glass, ok := tt.AccessByRole(ui.RoleRadio, S("settings.splitPaneGlass"))
+	if !ok || !glass.Checked {
+		t.Fatalf("liquid glass is not the selected default: %+v", glass)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleRadio, S("settings.splitPaneBorder")); !ok {
+		t.Fatalf("the line border option is missing: %v", tt.Texts())
+	}
+	if err := tt.Click(S("settings.splitPaneBorder")); err != nil {
+		t.Fatalf("choose line border: %v", err)
+	}
+	tt.Frame()
+	if got := a.settings.Get().SplitPaneFocus; got != store.SplitPaneFocusBorder {
+		t.Fatalf("split focus setting = %q, want border", got)
+	}
+	if err := tt.Click(S("settings.splitPaneGlass")); err != nil {
+		t.Fatalf("choose liquid glass: %v", err)
+	}
+	tt.Frame()
+	if got := a.settings.Get().SplitPaneFocus; got != store.SplitPaneFocusGlass {
+		t.Fatalf("split focus setting = %q, want glass", got)
+	}
+}
+
+// The original line-border style stays flat: no veil on the resting half and
+// no hover preview, only the accent/hairline outline changing with focus.
+func TestSplitFocusLineBorderStyleStaysFlat(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.setSettings(func(s *store.Settings) {
+		s.SplitPaneFocus = store.SplitPaneFocusBorder
+	})
+	attachSplitScreenFixture(t, a)
+	a.setInventory(inventoryHerdr)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+	a.open(k)
+	waitLoad(t, a)
+	a.openTerminal()
+	waitTerminal(t, a)
+	ref, _ := a.client.Session(k)
+	a.splitPane(ref, adapter.SplitDown)
+	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	b := a.splitAreas["s1"].Bounds()
+	paneH := (b.H - Space4) / 2
+	x := b.X + b.W*.72
+	topMid := ui.Point{X: x, Y: b.Y + paneH*.72}
+	bottomMid := ui.Point{X: x, Y: b.Y + paneH + Space4 + paneH*.72}
+	image := tt.Image()
+	at := func(p ui.Point) int {
+		c := image.RGBAAt(int(p.X), int(p.Y))
+		return (int(c.R) + int(c.G) + int(c.B)) / 3
+	}
+	top, bottom := at(topMid), at(bottomMid)
+	if top != bottom {
+		t.Fatalf("line style veils a pane: top %d, bottom %d", top, bottom)
+	}
+	tt.MoveTo(topMid)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	image = tt.Image()
+	if got := at(topMid); got != top {
+		t.Fatalf("line style hovered the resting pane: %d -> %d", top, got)
+	}
+	tt.ClickAt(topMid)
+	a.drainPending()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if a.term == nil || a.term.key.ID != "w1:p1" {
+		t.Fatalf("clicking the upper pane focused %+v", a.term)
+	}
+	image = tt.Image()
+	if got := at(topMid); got != top {
+		t.Fatalf("line style changed the pane surface on focus: %d -> %d", top, got)
+	}
+	// Switching back to liquid glass takes effect without reopening the split.
+	a.setSettings(func(s *store.Settings) {
+		s.SplitPaneFocus = store.SplitPaneFocusGlass
+	})
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	image = tt.Image()
+	if at(topMid) <= at(bottomMid) {
+		t.Fatalf("switching back to glass did not veil the resting pane: top %d, bottom %d", at(topMid), at(bottomMid))
 	}
 }

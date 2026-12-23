@@ -391,6 +391,15 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 				s.TerminalCursor = []string{"bar", "underline", "block"}[i]
 			})
 		})
+		splitFocus := 0
+		if s.SplitPaneFocus == store.SplitPaneFocusBorder {
+			splitFocus = 1
+		}
+		a.preferenceChoice("split-pane-focus", S("settings.splitPaneFocus"), splitFocus, []string{S("settings.splitPaneGlass"), S("settings.splitPaneBorder")}, func(i int) {
+			a.setSettings(func(s *store.Settings) {
+				s.SplitPaneFocus = []string{store.SplitPaneFocusGlass, store.SplitPaneFocusBorder}[i]
+			})
+		})
 		sizes := [...]float32{12, 13, 14, 15, 16}
 		size := 1
 		for i, px := range sizes {

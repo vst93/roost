@@ -12,6 +12,7 @@ import (
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 )
 
 // A herdr tab is one screen, and its split layout is the runtime's: the panes
@@ -700,6 +701,10 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 	})
 	state := a.watchTerminalScreen(t)
 	hovered := ui.NewSignal(false)
+	lineStyle := ui.NewMemo(func() bool {
+		a.rev.Get()
+		return a.settings != nil && a.settings.Get().SplitPaneFocus == store.SplitPaneFocusBorder
+	})
 	tile.Children(func() {
 		sheet := ui.Column().Key("terminal-sheet:"+t.key.ID).Style(
 			style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0),
@@ -709,17 +714,23 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 		})
 		sheet.OnHover(hovered.Set)
 		a.terminalGlassPane(sheet, false)
-		// The pane's own rim is drawn by the focus overlay, so the base border
-		// stays as the inset box without drawing a second line under it.
-		sheet.Style(
-			style.BorderColor(style.Transparent),
-			style.Dynamic(func() style.Attr {
-				a.rev.Get()
-				active := a.term == t
-				hot := !active && hovered.Get()
-				return style.Shadow(a.pal.paneFocusShadow(active, hot))
-			}),
-		)
+		// In the liquid-glass style the pane's own rim is drawn by the focus
+		// overlay, so the base border stays as the inset box without drawing a
+		// second line under it. The original style keeps the accent/hairline
+		// border on the sheet itself and casts no glass shadow.
+		sheet.Style(style.Dynamic(func() style.Attr {
+			a.rev.Get()
+			active := a.term == t
+			if lineStyle.Get() {
+				border := a.pal.Hairline
+				if active {
+					border = a.pal.Accent
+				}
+				return style.Of(style.BorderColor(border), style.Shadow(style.BoxShadow{}))
+			}
+			hot := !active && hovered.Get()
+			return style.Of(style.BorderColor(style.Transparent), style.Shadow(a.pal.paneFocusShadow(active, hot)))
+		}))
 		sheet.Draw(func(_ *ui.Painter, _ ui.Rect) {
 			if !a.termLive(t) {
 				return
@@ -734,6 +745,9 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 			if a.rev.Get(); a.term == t {
 				return 1
 			}
+			if lineStyle.Get() {
+				return 0
+			}
 			if hovered.Get() {
 				return paneHoverFocus
 			}
@@ -745,10 +759,15 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 				style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
 			).IgnoreInput(true)
 			overlay.Draw(func(p *ui.Painter, r ui.Rect) {
+				if lineStyle.Peek() {
+					a.paintPaneLineStyle(p, r)
+					return
+				}
 				a.paintPaneFocus(p, r, emphasis.Peek())
 			})
 			ui.Effect(func() {
 				emphasis.Get()
+				lineStyle.Get()
 				overlay.Repaint()
 			})
 		})

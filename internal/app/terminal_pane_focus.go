@@ -88,6 +88,19 @@ func clamp01(v float32) float32 {
 	return v
 }
 
+// paintPaneLineStyle draws the original split focus mark's inner highlight.
+// The sheet itself carries the accent/hairline line border in this style.
+func (a *App) paintPaneLineStyle(p *ui.Painter, r ui.Rect) {
+	if r.W < 4 || r.H < 4 {
+		return
+	}
+	rim := s.RGBA(255, 255, 255, .12)
+	if a.pal.isLight() {
+		rim = s.RGBA(255, 255, 255, .64)
+	}
+	p.Border(r, rim, 1, RadiusPanel-1)
+}
+
 // paintPaneFocus draws the focus treatment over one split pane, inside its
 // clipped glass, at k from 0 (resting) to 1 (focused).
 func (a *App) paintPaneFocus(p *ui.Painter, r ui.Rect, k float32) {

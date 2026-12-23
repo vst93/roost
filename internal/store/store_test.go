@@ -27,6 +27,9 @@ func TestDefaultsAreDark(t *testing.T) {
 	if settings.EnterSends {
 		t.Error("Enter-to-send defaults on; Enter must make a new line by default")
 	}
+	if settings.SplitPaneFocus != SplitPaneFocusGlass {
+		t.Errorf("split focus default = %q, want glass", settings.SplitPaneFocus)
+	}
 }
 
 func TestTerminalSettingsLegacyDefaultsAndExplicitDisable(t *testing.T) {
@@ -39,13 +42,14 @@ func TestTerminalSettingsLegacyDefaultsAndExplicitDisable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := legacy.Get(); !got.TerminalCopyOnSelect || got.TerminalPaddingX != 16 || got.TerminalPaddingY != 12 || !got.ConfirmClose {
-		t.Fatalf("legacy terminal settings = copy:%v padding:%g×%g confirm:%v", got.TerminalCopyOnSelect, got.TerminalPaddingX, got.TerminalPaddingY, got.ConfirmClose)
+	if got := legacy.Get(); !got.TerminalCopyOnSelect || got.TerminalPaddingX != 16 || got.TerminalPaddingY != 12 || !got.ConfirmClose || got.SplitPaneFocus != SplitPaneFocusGlass {
+		t.Fatalf("legacy terminal settings = copy:%v padding:%g×%g confirm:%v splitfocus:%q", got.TerminalCopyOnSelect, got.TerminalPaddingX, got.TerminalPaddingY, got.ConfirmClose, got.SplitPaneFocus)
 	}
 	settings := legacy.Get()
 	settings.TerminalCopyOnSelect = false
 	settings.ConfirmClose = false
 	settings.TerminalPaddingX, settings.TerminalPaddingY = 12, 8
+	settings.SplitPaneFocus = SplitPaneFocusBorder
 	if err := legacy.Save(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -53,8 +57,8 @@ func TestTerminalSettingsLegacyDefaultsAndExplicitDisable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reloaded.Get(); got.TerminalCopyOnSelect || got.ConfirmClose || got.TerminalPaddingX != 12 || got.TerminalPaddingY != 8 {
-		t.Fatalf("saved terminal settings = copy:%v confirm:%v padding:%g×%g", got.TerminalCopyOnSelect, got.ConfirmClose, got.TerminalPaddingX, got.TerminalPaddingY)
+	if got := reloaded.Get(); got.TerminalCopyOnSelect || got.ConfirmClose || got.TerminalPaddingX != 12 || got.TerminalPaddingY != 8 || got.SplitPaneFocus != SplitPaneFocusBorder {
+		t.Fatalf("saved terminal settings = copy:%v confirm:%v padding:%g×%g splitfocus:%q", got.TerminalCopyOnSelect, got.ConfirmClose, got.TerminalPaddingX, got.TerminalPaddingY, got.SplitPaneFocus)
 	}
 }
 
