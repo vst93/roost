@@ -58,23 +58,25 @@
 
 ### 输入框主操作与 Stop 按钮
 
-两者都是同一套 `chromeGlass` 的真实玻璃（`refract: true`），不是实色圆片：
+输入框右下角只有一个按钮，现在是一颗没有图标的液态玻璃球
+（`internal/app/composer_orb.go`）：
 
-- Send 用稍带透明度的 `AccentFill` / `AccentHover`，让折射和边缘光透出来，白色图标保持
-  ≥4.5:1；浅色下额外描一圈 `OnAccent` 低透明白边。
-- 运行中（Stop）改用 `Danger` 的浅染色玻璃（深色 24%、浅色 16%），图标本身取 `Danger`
-  色；悬停/按下只提高染色，不再出现“深色方块压在亮红圆上”的硬对比。停止请求在途时染色
-  再降到 18%/12%，由 `Danger` 色的 spinner 表示状态。
-- 按钮在材质之上、图标之下画一层从顶部白色 16%/28% 到透明的渐变高光，和输入框玻璃的
-  受光方向一致；它是材质高光，不是投影或外发光。
-- 数值门禁：`glass_baseline_test.go` 固定了 `primaryGlass` / `stopGlass` 的 alpha、rim 和
-  refract，`composer_action_test.go` 固定了图标在两种主题下的对比度与 Stop 的浅染色。
-- 按钮内部是一颗液态玻璃球（`composer_orb.go`，`Draw` 直接绘制，不走材质基线的数值）：
-  球面受光、上下两层缓慢起伏的液面、沿利萨如轨迹游动的焦散光斑，以及左上方的定点高光；
-  中心在图标后留一层沉稳的底色（浅色主题的深色图标用浅底，其余用深底），液体仍从底色
-  透出并围绕边缘流动。不同状态有各自的色相：Send 用 Accent 蓝，发送中（busy）转青绿，
-  Stop 用 Danger 红，Stopping 是压暗的同色，不可用的 Send 是中性灰；状态切换时内部色调
-  按 `MotionOverlay` 交叉过渡，液体持续流动，`Reduce Motion` 下停在一帧静止的液面。
+- 外壳是中性 `chromeGlass`（`refract: true`），提供真实折射与边缘光；状态颜色和动态全在
+  球内的液体里，因此 Send → Stop 不换图标也不换位置，只换液体与转速。
+- 球内由 `Draw` 直接绘制：底色球体、旋转的彩色 conic 色带、两层反向流动的液面、六团
+  沿轨道游走的多色烟雾/光斑，以及球缘暗角、底部液体辉光、左上高光和玻璃内缘亮边。
+- 状态色：Send 为冷色蓝青（Accent 底 + 紫/青/粉/绿烟雾）；发送中（busy）转青绿；运行
+  中 Stop 为暖色红橙（Danger 底 + 橙/粉/琥珀/珊瑚）；Stopping 是压暗的同色暖流；不可用
+  的 Send 是慢速的灰调烟雾。
+- 动效：静止/未执行时缓慢流动（约 0.24 圈/秒的漂移、0.055 圈/秒的色带转动）；运行中
+  与发送中明显提速并保持规则转动（Stop 0.26、busy 0.34、Stopping 0.38 圈/秒），液面
+  与烟雾轨道同步加速；状态切换时颜色按 `MotionOverlay` 交叉过渡。`Reduce Motion` 下液
+  体停在一帧静止的球面，但状态换色仍会重绘。
+- 按钮不再绘制 send/stop 图标或 spinner；可访问名称、Tooltip 和焦点环仍保留在按钮本身
+  （`composer.send` / `composer.stop` / `composer.stopping`）。
+- 数值门禁：`glass_baseline_test.go` 仍固定 `primaryGlass` / `stopGlass` 等基线材质
+  （`primaryGlass` 继续用于终端提交按钮等）；`composer_action_test.go` 固定球体动画、
+  Reduce Motion 静止、位置不变、Stop 顶部红色调以及各状态的色相与转速关系。
 
 ### 为什么顶栏那两个没有 rim
 

@@ -776,7 +776,6 @@ func (a *App) composerActionKind(k core.SessionKey) composerActionKind {
 // Stop are two states of the same glass pill, not two buttons that trade
 // places as a turn starts and ends.
 func (a *App) composerActionButton(k core.SessionKey, size float32) {
-	c := ui.Current()
 	label := func() string {
 		_, label, _, _, _, _ := a.composerActionState(k)
 		return label
@@ -804,91 +803,15 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 		return label
 	}
 	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Width(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label).Description(hint).Tooltip(tooltip).Disabled(func() bool { return !enabled() }).FocusRing(true)
-	hovered, pressed := ui.NewSignal(false), ui.NewSignal(false)
-	button.OnHover(hovered.Set)
-	button.OnPointer(func(ev ui.PointerEvent) {
-		switch ev.Kind {
-		case ui.PointerPress:
-			pressed.Set(true)
-		case ui.PointerRelease, ui.PointerCancel:
-			pressed.Set(false)
-		}
-	})
 	button.MaterialFunc(func() ui.Material {
-		kind, _, _, on, _, _ := a.composerActionState(k)
-		switch kind {
-		case composerActionStop:
-			if pressed.Get() {
-				return a.pal.stopGlassPressed()
-			}
-			if hovered.Get() {
-				return a.pal.stopGlassHover()
-			}
-			return a.pal.stopGlass()
-		case composerActionStopping:
-			return a.pal.stopGlassBusy()
-		default:
-			if !on {
-				return chromeGlass{tint: a.pal.Text.Alpha(.07), rim: a.pal.Text.Alpha(.10)}
-			}
-			if pressed.Get() {
-				return a.pal.primaryGlassPressed()
-			}
-			if hovered.Get() {
-				return a.pal.primaryGlassHover()
-			}
-			return a.pal.primaryGlass()
-		}
+		// Reading the tone tracks the session, preview and composer, so a state
+		// change repaints the orb even when Reduce Motion holds it still. The
+		// shell itself is neutral: the colour is the liquid drawn inside it.
+		return orbShellMaterial{shell: a.pal.orbShell(), tone: a.composerOrbTone(k)}
 	})
 	orb := &composerOrbPaint{}
 	button = button.Draw(func(p *ui.Painter, r ui.Rect) {
 		orb.paint(p, r, a, k)
-	})
-	button.Children(func() {
-		// Only the mode (and busy/stopping) is the key: enabled changes on every
-		// first keystroke and must not replay the icon's arrival, while Send
-		// becoming Stop or the spinner should transition smoothly. The old
-		// glyph leaves while the new one arrives, so the swap reads as one
-		// gesture in place rather than a cut between two drawings.
-		actionEnter := ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motion(MotionQuick), Ease: ui.EaseOut}, Pose: true, Opacity: true})
-		ui.DynamicOn(func() composerActionVisual {
-			kind, _, _, _, busy, stopping := a.composerActionState(k)
-			return composerActionVisual{kind: kind, busy: busy, stopping: stopping}
-		}, func(v composerActionVisual) {
-			still := ui.Untrack(c.Preferences).ReduceMotion
-			enabled := func() bool {
-				_, _, _, on, _, _ := a.composerActionState(k)
-				return on
-			}
-			if (v.busy || v.stopping) && !still {
-				ink := func() style.Color {
-					if v.stopping {
-						return a.pal.Danger
-					}
-					return a.pal.OnAccent
-				}
-				ui.Spinner().Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), actionEnter,
-					style.Enter(style.Scale(.6), style.Opacity(0)),
-					style.Exit(style.Scale(.6), style.Opacity(0)))
-				return
-			}
-			switch v.kind {
-			case composerActionStop, composerActionStopping:
-				ui.Icon(icon("stop")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.stopInk()), actionEnter,
-					style.Enter(style.Scale(.58), style.Rotate(-55), style.Opacity(0)),
-					style.Exit(style.Scale(.58), style.Rotate(55), style.Opacity(0)))
-			default:
-				ink := func() style.Color {
-					if !enabled() {
-						return a.pal.Text3
-					}
-					return a.pal.OnAccent
-				}
-				ui.Icon(icon("send")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), actionEnter,
-					style.Enter(style.Scale(.58), style.Rotate(45), style.Opacity(0)),
-					style.Exit(style.Scale(.58), style.Rotate(-45), style.Opacity(0)))
-			}
-		})
 	})
 	button.OnClick(func() {
 		kind, _, _, _, _, _ := a.composerActionState(k)
@@ -899,13 +822,6 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 			a.send()
 		}
 	})
-}
-
-type composerActionVisual struct {
-	kind     composerActionKind
-	enabled  bool
-	busy     bool
-	stopping bool
 }
 
 func (a *App) previousPrompt(k core.SessionKey) string {

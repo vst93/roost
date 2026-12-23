@@ -11,7 +11,7 @@ import (
 )
 
 // Send and Stop are one button in one place: the turn's state changes what the
-// button does and how it is tinted, not where it sits.
+// glass marble does and how its liquid is coloured, not where it sits.
 func TestSendAndStopShareOneActionButton(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
@@ -44,10 +44,7 @@ func TestSendAndStopShareOneActionButton(t *testing.T) {
 	s.Status = core.StatusWorking
 	a.client.Apply(core.Notice{Source: key.Source, Session: key.ID, SessionInfo: &s, Status: s.Status})
 	tt.Frame()
-	if !tt.Animating() {
-		t.Fatal("the Send to Stop icon swap did not transition")
-	}
-	tt.Advance(MotionQuick * 2)
+	tt.Advance(MotionOverlay * 2)
 	tt.Frame()
 	stop, ok := tt.AccessByRole(ui.RoleButton, S("composer.stop"))
 	if !ok {
@@ -179,6 +176,47 @@ func TestComposerOrbLiquidMovesAndRestsUnderReduceMotion(t *testing.T) {
 	if n := moved(still, tt.Image(), send.Bounds); n != 0 {
 		t.Errorf("the orb moved %d pixels under Reduce Motion, want a still orb", n)
 	}
+}
+
+// The liquid marble rests with a slow cool drift, and quickens into a
+// regular rotation while something runs. Every state has more than one hue
+// inside it rather than a flat single-colour disc.
+func TestComposerOrbColoursAndMotionFollowState(t *testing.T) {
+	check := func(pal Palette) {
+		t.Helper()
+		idle := pal.orbTone(composerActionSend, true, false, false)
+		disabled := pal.orbTone(composerActionSend, false, false, false)
+		busy := pal.orbTone(composerActionSend, false, true, false)
+		stop := pal.orbTone(composerActionStop, true, false, false)
+		stopping := pal.orbTone(composerActionStopping, false, false, true)
+		if disabled.spin >= idle.spin || disabled.flow >= idle.flow {
+			t.Errorf("disabled Send is not the slowest: disabled=%+v idle=%+v", disabled, idle)
+		}
+		if stop.spin <= idle.spin*2 || stop.flow <= idle.flow*1.5 {
+			t.Errorf("a running turn does not quicken the orb: idle spin=%.3f flow=%.2f, stop spin=%.3f flow=%.2f",
+				idle.spin, idle.flow, stop.spin, stop.flow)
+		}
+		if busy.spin <= idle.spin || stopping.spin < stop.spin || stopping.flow < stop.flow {
+			t.Errorf("in-flight states do not speed up: idle=%+v busy=%+v stop=%+v stopping=%+v", idle, busy, stop, stopping)
+		}
+		for name, tone := range map[string]orbTone{"idle": idle, "busy": busy, "stop": stop} {
+			seen := map[style.Color]bool{tone.base: true}
+			for _, h := range tone.hues {
+				seen[h] = true
+			}
+			if len(seen) < 4 {
+				t.Errorf("%s orb has %d hues, want a multi-colour liquid", name, len(seen))
+			}
+		}
+		if idle.base.B <= idle.base.R {
+			t.Errorf("Send is not cool blue: %+v", idle.base)
+		}
+		if stop.base.R <= stop.base.B {
+			t.Errorf("Stop is not warm red: %+v", stop.base)
+		}
+	}
+	t.Run("dark", func(t *testing.T) { check(Dark()) })
+	t.Run("light", func(t *testing.T) { check(Light()) })
 }
 
 func abs(v int) int {
