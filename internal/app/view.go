@@ -2297,7 +2297,7 @@ func (a *App) connTrouble() (conn *client.Conn, connecting bool) {
 }
 func (a *App) emptySpec() (stateSpec, bool) {
 	if len(a.client.Conns()) == 0 {
-		return stateSpec{mark: "nest", title: S("state.noSourceTitle"), body: S("state.noSourceBody"), actions: func() {
+		return stateSpec{title: S("state.noSourceTitle"), body: S("state.noSourceBody"), actions: func() {
 			wordedIconButton("plus", S("state.addSource"), 13).Style(style.MinHeight(a.tapMin())).OnClick(func() {
 				a.openSettings()
 			})
@@ -2306,7 +2306,7 @@ func (a *App) emptySpec() (stateSpec, bool) {
 	conn, connecting := a.connTrouble()
 	if conn == nil {
 		if len(a.client.Sessions()) == 0 {
-			return stateSpec{mark: "nest", title: S("state.noSessionsTitle"), body: S("state.noSessionsBody"), actions: func() {
+			return stateSpec{title: S("state.noSessionsTitle"), body: S("state.noSessionsBody"), actions: func() {
 				a.button(S("state.openSettings")).OnClick(func() {
 					a.openSettings()
 				})
@@ -3093,7 +3093,7 @@ func (a *App) transcriptBanners() {
 			a.statePane(spec)
 			return
 		}
-		a.statePane(stateSpec{mark: "nest", title: S("session.noneSelected"), body: S("session.noneHint"), actions: func() {
+		a.statePane(stateSpec{title: S("session.noneSelected"), body: S("session.noneHint"), actions: func() {
 			a.primaryButton(S("session.openFirst")).Disabled(len(a.client.Sessions()) == 0).OnClick(func() {
 				a.selectFirst()
 			})
@@ -3107,7 +3107,7 @@ func (a *App) transcriptBanners() {
 		} else if !a.capsOf(a.selected.Get()).Has(core.CapSend) {
 			body = S("state.emptyReadonlyBody")
 		}
-		a.statePane(stateSpec{mark: "nest", title: S("state.emptyTitle"), body: body})
+		a.statePane(stateSpec{title: S("state.emptyTitle"), body: body})
 		return
 	}
 	if a.loadErr.Get() != nil {

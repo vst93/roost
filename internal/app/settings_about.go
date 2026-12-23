@@ -2,11 +2,19 @@ package app
 
 import (
 	"runtime"
+	"sync"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/brand"
 	roostversion "github.com/vst93/roost/internal/version"
 )
+
+// aboutLogo is the app's own launcher artwork, cached because the About page
+// is rebuilt on every theme or language switch.
+var aboutLogo = sync.OnceValue(func() *ui.Bitmap {
+	return ui.NewBitmap(brand.AppIcon(128))
+})
 
 // aboutFields is the About page: the version at the top, the facts that help
 // someone identify a build, the project links, and where this device keeps its
@@ -59,11 +67,10 @@ func (a *App) aboutHero(v string) {
 	).Material(a.pal.controlGlass())
 	hero.Children(func() {
 		tile := ui.Box().Style(
-			style.Width(56), style.Height(56), style.NoShrink(true), style.Radius(RadiusPanel),
-			style.Background(a.pal.AccentTint), style.Align(style.Center), style.Justify(style.Center),
+			style.Width(56), style.Height(56), style.NoShrink(true), style.Radius(RadiusPanel), style.Overflow(style.Clip),
 		)
 		tile.Children(func() {
-			ui.Icon(icon("nest")).Style(style.Width(32), style.Height(32), style.TextColor(a.pal.AccentText))
+			ui.Image(aboutLogo()).Fit(ui.Cover).Style(style.Width(56), style.Height(56))
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Wrap(true)).Children(func() {
