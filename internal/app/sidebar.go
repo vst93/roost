@@ -227,11 +227,10 @@ func (a *App) restoreSidebarPreferences() {
 		a.sidebarNav = a.inventoryFilters[inventoryHermes]
 		return
 	}
-	if !a.inventoryVisible(a.inventory.Get()) {
-		choices := a.inventoryChoices()
-		if len(choices) > 0 {
-			a.inventory.Set(choices[0])
-		}
+	// Startup opens the leftmost visible module in the saved order rather
+	// than always starting on Hermes; hidden modules are skipped.
+	if choices := a.inventoryChoices(); len(choices) > 0 {
+		a.inventory.Set(choices[0])
 	}
 	a.sidebarNav = a.inventoryFilters[a.inventory.Get()]
 }

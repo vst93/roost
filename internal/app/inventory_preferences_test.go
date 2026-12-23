@@ -73,6 +73,29 @@ func TestSidebarSettingsReordersHidesAndPersistsModules(t *testing.T) {
 	}
 }
 
+// A fresh window opens the leftmost visible module in the saved order, not
+// always Hermes: hiding a module and reordering the rest must decide startup.
+func TestStartupOpensLeftmostVisibleModule(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.setSettings(func(s *store.Settings) {
+		s.InventoryOrder = []string{"history", "herdr", "hermes"}
+		s.InventoryHidden = []string{"herdr"}
+	})
+	settings, err := store.Open(filepath.Dir(a.settings.Path()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened := New(nil, settings, a.local)
+	defer reopened.Close()
+	if reopened.inventory.Get() != inventoryHistory {
+		t.Fatalf("startup inventory = %v, want the first visible module History", reopened.inventory.Get())
+	}
+	if reopened.sidebarNav.panel != reopened.inventoryFilters[inventoryHistory].panel {
+		t.Fatal("the sidebar did not bind the startup module's own filters")
+	}
+}
+
 func TestSidebarSettingsOrderDrivesTopSelector(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
