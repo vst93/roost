@@ -52,8 +52,8 @@ github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
 github.com/ulikunitz/xz v0.5.15 h1:9DNdB5s+SgV3bQ2ApL10xRc35ck0DuIX/isZvIk+ubY=
 github.com/ulikunitz/xz v0.5.15/go.mod h1:nbz6k7qbPmH4IRqmfOplQw/tblSgqTqBwxkY0oWt/14=
-github.com/vst93/mygo v1.0.0-beta.14-bili.11 h1:wmfEFACZxyJ1H9BqNAHCuLNW9PZHxMjpOf1yyMIWzhI=
-github.com/vst93/mygo v1.0.0-beta.14-bili.11/go.mod h1:Ix43RZN0SpQ1RvK34nomLe0t/cbZ68/qaPB0TQ0tirA=
+github.com/vst93/mygo v1.0.0-beta.15-bili.1 h1:PoL8TIhw5ukXZm0ben3Rcl4pG1OFfHP4UsXxy/+X1+E=
+github.com/vst93/mygo v1.0.0-beta.15-bili.1/go.mod h1:n36WkzLCQcZyfVJ2I5oIN55EilQSkf0urk0t20nQZoY=
 github.com/xo/terminfo v1.0.0 h1:2ZpYzqWzyyytjk3TP6aJVDhkMAkc99/1xKQdA3TDTBY=
 github.com/xo/terminfo v1.0.0/go.mod h1:RbqR21r5mrJuqunuUZ/Dhy/avygyECGrLceyNeo4LiM=
 github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 h1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=

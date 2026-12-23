@@ -61,11 +61,10 @@ func (a *App) retryLocalState() {
 	a.refresh()
 }
 func (a *App) localRecoveryView() {
-	c := ui.Current()
 	if !a.localRecovery {
 		return
 	}
-	w, h := windowSize(c)
+	w, h := windowSize()
 	ui.Overlay(func() {
 		back := a.overlayBack()
 		var panel ui.Element

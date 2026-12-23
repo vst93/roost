@@ -106,7 +106,7 @@ func (a *App) mobileDrawerOverlay() {
 
 func (a *App) mobileDrawerView() {
 	c := ui.Current()
-	w, h := windowSize(c)
+	w, h := windowSize()
 	if w <= 0 || h <= 0 {
 		return
 	}

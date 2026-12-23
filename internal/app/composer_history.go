@@ -40,13 +40,12 @@ type historyList struct {
 }
 
 func historyLean(button ui.Element, count int) float32 {
-	c := ui.Current()
 	if count < 2 {
 		return 0
 	}
 	room := float32(0)
 	if b := button.Bounds(); b.W > 0 {
-		if w, _ := windowSize(c); w > 0 {
+		if w, _ := windowSize(); w > 0 {
 			room = w - Space16 - (b.X + b.W)
 		}
 	}
@@ -274,7 +273,7 @@ func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
 		ui.Icon(icon("history")).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.Text2))
 	})
 	ui.PopoverBase(button, open, func(panel ui.Element) {
-		w, _ := windowSize(ui.Current())
+		w, _ := windowSize()
 		if a.phone() {
 			// The fan of glass bars is a pointer's toy; a finger gets a plain
 			// column of rows, full width, each a thumb target.

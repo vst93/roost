@@ -22,8 +22,8 @@ func (a *App) sideTurnRail() bool {
 	if a.phone() {
 		return true
 	}
-	c := ui.Current()
-	w, _ := windowSize(c)
+
+	w, _ := windowSize()
 	return w >= turnRailMinWidth
 }
 
@@ -182,8 +182,7 @@ func (a *App) turnRail(turns []conversationTurn, inset, bottom float32) {
 }
 
 func (a *App) turnRailBody(turns []conversationTurn, inset, bottom float32, current int, marker *turnMarker) {
-	c := ui.Current()
-	_, height := windowSize(c)
+	_, height := windowSize()
 	tickH, tickW, markerW, right := float32(turnTickHeight), float32(Space32), float32(Space16), float32(Space12)
 	if a.phone() {
 		// A finger needs a 44-point target, but a phone's reading column is
@@ -268,7 +267,6 @@ func turnPrompt(prompt string) string {
 	return prompt
 }
 func (a *App) turnPicker(turns []conversationTurn, current func() int, rail bool) {
-	c := ui.Current()
 	position := func() string { return fmt.Sprintf(S("turn.position"), current()+1, len(turns)) }
 	trigger := ui.ButtonBase().Key(a.selected.Peek()).Style(s.Width(a.actionSize()), s.Height(a.actionSize()), s.Padding(0, Space4), s.Radius(RadiusPill), s.Pressed(s.Scale(.94)), ui.Animate(colourTransition())).Label(S("turn.title")).Tooltip(position)
 	open := ui.NewSignal(false)
@@ -296,7 +294,7 @@ func (a *App) turnPicker(turns []conversationTurn, current func() int, rail bool
 		place = ui.Placement{Side: ui.SideBottom, Align: s.End}
 	}
 	ui.PopoverBase(trigger, open, func(panel ui.Element) {
-		w, h := windowSize(c)
+		w, h := windowSize()
 		panel.Style(s.Width(min(float32(304), w-2*Space16)), s.Radius(RadiusPanel), s.Overflow(s.Clip))
 		a.popoverSurface(panel)
 		ui.Row().Style(s.Align(s.Center), s.Padding(Space12), s.Gap(Space8)).Children(func() {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -115,6 +116,9 @@ func TestTheFrameCostsWhatChanged(t *testing.T) {
 	if d := statsDiff(tt.Stats(), before); d.Made > 8 || d.Bindings > 24 {
 		t.Errorf("scrolling made %d nodes and ran %d bindings over 10 notches, want a few rows entering and no rebuild", d.Made, d.Bindings)
 	}
+	// A wheel notch glides for 150 ms; let the last one settle so the
+	// hover check below measures the pointer, not the scroll still arriving.
+	tt.Advance(300 * time.Millisecond)
 
 	// Hovering rows: no binding, and only the rows under the pointer restyle.
 	before = tt.Stats()

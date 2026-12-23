@@ -884,8 +884,8 @@ func (a *App) terminalHeaderActions() {
 		a.terminalMoreButton()
 		return
 	}
-	c := ui.Current()
-	w, _ := windowSize(c)
+
+	w, _ := windowSize()
 	paneWidth := w
 	if wide() {
 		paneWidth -= a.sidebarWidth

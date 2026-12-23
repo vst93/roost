@@ -44,7 +44,6 @@ func (a *App) jumpToRequest(cl *client.Client, d *requestSnapshot) {
 	a.refresh()
 }
 func (a *App) requestJumpView(asks []core.Ask) {
-	c := ui.Current()
 	if len(asks) < 2 {
 		return
 	}
@@ -75,7 +74,7 @@ func (a *App) requestJumpView(asks []core.Ask) {
 			}
 		})
 		menu.Popup(func(panel ui.Element) {
-			w, h := windowSize(c)
+			w, h := windowSize()
 			panel.Style(s.Width(min(float32(400), w-36)), s.MaxHeight(min(float32(360), h*.55)), s.Padding(Space4), s.Gap(Space4), s.Radius(RadiusControl), s.Overflow(s.Clip))
 			a.popoverSurface(panel)
 			ui.Text(S("requests.jumpHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(Space4, Space8))

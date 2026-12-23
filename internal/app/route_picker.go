@@ -68,8 +68,7 @@ type routePickerKey struct {
 }
 
 func (a *App) routePickerCard(panel ui.Element, k composerContextKey, open *ui.Signal[bool]) {
-	c := ui.Current()
-	panelW, _ := windowSize(c)
+	panelW, _ := windowSize()
 	cardW := min(float32(440), panelW-2*Space16)
 	panel.Label(S("composer.routeTitle"))
 	if a.phone() {
@@ -530,7 +529,7 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 		entries := modelPickerEntries(list, providerSwitch, filter)
 		entries = filterModelEntries(entries, trimmedQuery)
 		if len(entries) == 0 {
-			ui.Text(fmt.Sprintf(S("composer.modelsNoMatch"), strings.TrimSpace(key.query))).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
+			ui.Textf(S("composer.modelsNoMatch"), strings.TrimSpace(key.query)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
 			return
 		}
 		truncated := false
@@ -546,7 +545,7 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 			})
 		})
 		if truncated {
-			ui.Text(fmt.Sprintf(S("composer.modelsTruncated"), modelRenderLimit)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
+			ui.Textf(S("composer.modelsTruncated"), modelRenderLimit).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
 		}
 	})
 }
@@ -577,7 +576,7 @@ func (a *App) providerSelect(providerFilter *ui.Signal[string], providers []stri
 	sel.Popup(func(panel ui.Element) {
 		panel.Style(style.MinWidth(220), style.Padding(Space4), style.Radius(RadiusCard), style.Overflow(style.Clip))
 		a.popoverSurface(panel)
-		_, h := windowSize(ui.Current())
+		_, h := windowSize()
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(min(float32(320), h/2))).Children(func() {
 			ui.Column().Style(style.Gap(0), style.Width(style.Fill)).Children(func() {
 				for _, option := range options {

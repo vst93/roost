@@ -150,12 +150,11 @@ func promptHistorySignature(history []string) string {
 }
 
 func (a *App) composerView() {
-	c := ui.Current()
 	k := a.selected.Peek()
 	if _, isRoom := core.RoomIDOf(k); isRoom {
 		return
 	}
-	_, h := windowSize(c)
+	_, h := windowSize()
 	ui.Column().Key("composer-area").Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space12, 0), style.Gap(Space8)).Children(func() {
 		a.requestJumpView(a.asksOf(k))
 		ui.DynamicOn(func() composerPendingKey {
@@ -619,12 +618,11 @@ func (a *App) composerContext(size float32) {
 	})
 }
 func (a *App) composerPlace(k composerContextKey) {
-	c := ui.Current()
 	dir := k.cwd
 	if dir == "" {
 		return
 	}
-	w, _ := windowSize(c)
+	w, _ := windowSize()
 	label := cwdTail(dir, w*0.35)
 	if label == "" {
 		return
@@ -870,7 +868,6 @@ func composerSubmitHint() string {
 	return mod + "+Enter"
 }
 func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[bool]) {
-	c := ui.Current()
 	depth := effortLabel(k.effortLevel)
 	if depth == "" {
 		depth = k.effortRaw
@@ -880,7 +877,7 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 	if known {
 		fraction = float64(k.used) / float64(k.size)
 	}
-	w, _ := windowSize(c)
+	w, _ := windowSize()
 	model, provider := k.model, k.provider
 	label := model
 	if depth != "" && label != "" {

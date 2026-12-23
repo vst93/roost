@@ -64,7 +64,6 @@ func (a *App) removeQueued(d *queueDetailState) {
 	}
 }
 func (a *App) queueDetailView() {
-	c := ui.Current()
 	d := a.queueDetail
 	if d == nil {
 		return
@@ -75,7 +74,7 @@ func (a *App) queueDetailView() {
 	}
 	current := a.queueDetailCurrent(d)
 	busy := a.draining[d.key]
-	w, h := windowSize(c)
+	w, h := windowSize()
 	ui.Overlay(func() {
 		back := a.overlayBack()
 		var panel ui.Element

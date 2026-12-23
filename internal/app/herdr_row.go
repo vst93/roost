@@ -83,7 +83,7 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 				if row.ScreenSize > 1 {
 					ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize)).Tooltip(S("sidebar.sameScreen")).Children(func() {
 						ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent.Alpha(.8)), style.NoShrink(true))
-						ui.Text(fmt.Sprintf("%d/%d", row.ScreenPart, row.ScreenSize)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1))
+						ui.Textf("%d/%d", row.ScreenPart, row.ScreenSize).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1))
 					})
 				}
 				if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" && s.WorkspaceLabel != titleText && s.WorkspaceLabel != dir {

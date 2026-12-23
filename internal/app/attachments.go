@@ -711,8 +711,8 @@ func (a *App) attachmentPreviewBody() {
 	if att == nil {
 		return
 	}
-	c := ui.Current()
-	w, h := windowSize(c)
+
+	w, h := windowSize()
 	ui.Overlay(func() {
 		back := a.overlayBack()
 		var panel ui.Element

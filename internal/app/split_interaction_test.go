@@ -218,9 +218,9 @@ func TestClickingAPaneFocusesItsTerminal(t *testing.T) {
 	// A left/right split lays the two terminal grids side by side and each is
 	// sized for its half of the screen, not zero or full-width.
 	var grids []ui.Rect
-	for _, n := range tt.Access().Nodes {
-		if n.Label == S("terminal.grid") {
-			grids = append(grids, ui.Rect{X: float32(n.Bounds.X), Y: float32(n.Bounds.Y), W: float32(n.Bounds.W), H: float32(n.Bounds.H)})
+	for _, n := range tt.AccessAll() {
+		if n.Name == S("terminal.grid") {
+			grids = append(grids, n.Bounds)
 		}
 	}
 	if len(grids) != 2 {
@@ -331,9 +331,9 @@ func TestDraggingSplitDividerResizesBothSides(t *testing.T) {
 			tt.Frame()
 			gridBounds := func() []ui.Rect {
 				var out []ui.Rect
-				for _, n := range tt.Access().Nodes {
-					if n.Label == S("terminal.grid") {
-						out = append(out, ui.Rect{X: float32(n.Bounds.X), Y: float32(n.Bounds.Y), W: float32(n.Bounds.W), H: float32(n.Bounds.H)})
+				for _, n := range tt.AccessAll() {
+					if n.Name == S("terminal.grid") {
+						out = append(out, n.Bounds)
 					}
 				}
 				return out

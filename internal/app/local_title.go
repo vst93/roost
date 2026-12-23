@@ -69,12 +69,11 @@ func (a *App) saveLocalTitle(p *localTitlePanel) {
 	a.closeLocalTitle()
 }
 func (a *App) localTitleView() {
-	c := ui.Current()
 	p := a.titlePanel
 	if p == nil {
 		return
 	}
-	w, h := windowSize(c)
+	w, h := windowSize()
 	ui.Overlay(func() {
 		back := a.overlayBack()
 		var panel ui.Element

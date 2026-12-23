@@ -243,7 +243,6 @@ func (a *App) askCardBody(ask core.Ask) {
 	})
 }
 func (a *App) clarifyFields(ask core.Ask, disabled, stale bool) {
-	c := ui.Current()
 	for _, q := range ask.Questions {
 		if q.Multi {
 			ui.Text(S("ask.multiUnsupported")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
@@ -283,7 +282,7 @@ func (a *App) clarifyFields(ask core.Ask, disabled, stale bool) {
 				}
 			})
 		} else {
-			_, h := windowSize(c)
+			_, h := windowSize()
 			form := a.answerForms[ask.Key()]
 			in := a.formTextArea(a.textArea(value))
 			in.Lines(1, 6).Placeholder(q.Question).ReadOnly(stale)

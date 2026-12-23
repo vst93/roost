@@ -178,7 +178,7 @@ func (a *App) paneSelector() {
 	// The Chat/Terminal switch is a primary control, so it is given room:
 	// a fixed share of the window keeps it in the same place when the
 	// actions beside it change between Chat and Terminal.
-	w, _ := windowSize(ui.Current())
+	w, _ := windowSize()
 	minTrack := a.actionSize()*2 + Space8
 	if a.phone() {
 		// The tracked segments sit inside padding and a gap: keep each one a

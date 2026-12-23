@@ -22,7 +22,6 @@ type localQueue struct {
 }
 
 func (a *App) localQueues(query string) []localQueue {
-
 	var out []localQueue
 	for k, st := range a.local.All() {
 		if len(st.Queue) == 0 {
@@ -116,12 +115,11 @@ func (a *App) openQueueConversation(p *queueOverview, k core.SessionKey) {
 	}
 }
 func (a *App) queuesView() {
-	c := ui.Current()
 	p := a.queues
 	if p == nil || a.queueDetail != nil {
 		return
 	}
-	w, h := windowSize(c)
+	w, h := windowSize()
 	ui.Overlay(func() {
 		back := a.overlayBack()
 		var panel ui.Element

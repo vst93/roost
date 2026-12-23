@@ -304,8 +304,8 @@ func (a *App) confirmOverlay() {
 		if !k.open {
 			return
 		}
-		c := ui.Current()
-		w, _ := windowSize(c)
+
+		w, _ := windowSize()
 		ui.Overlay(func() {
 			back := a.overlayBackWith(false)
 			back.Style(style.Align(style.Center), style.Justify(style.Center))

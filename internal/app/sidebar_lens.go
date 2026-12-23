@@ -77,7 +77,6 @@ func (a *App) trackSidebarRow(key core.SessionKey, row ui.Element) {
 }
 
 func (a *App) sessionInventory() {
-
 	// The explanation for a chosen conversation the conditions hide goes
 	// above the list, not in it: it is a sentence, not a row to be chosen,
 	// and a row of a virtual list is a thing assistive technology focuses.

@@ -214,8 +214,7 @@ func (a *App) overlays() {
 }
 
 func (a *App) overlaySurface(panel ui.Element) ui.Element {
-	c := ui.Current()
-	if w, _ := windowSize(c); w > 0 {
+	if w, _ := windowSize(); w > 0 {
 		panel = a.sheetPanel(panel, w)
 	}
 	out := a.floatingSurface(panel, a.pal.glassSurface(.78, .74))
@@ -328,14 +327,13 @@ func (a *App) sheetPanel(panel ui.Element, width float32) ui.Element {
 const narrowWidth = 880
 
 func wide() bool {
-	c := ui.Current()
-	w, _ := windowSize(c)
+	w, _ := windowSize()
 	return w >= narrowWidth
 }
 func (a *App) splitView() {
 	c := ui.Current()
 	bar := c.TitleBar().Peek()
-	w, _ := windowSize(c)
+	w, _ := windowSize()
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		a.sidebar(bar)
 		ui.Column().Style(style.Grow(1), style.Height(style.Fill)).Children(func() {
@@ -374,7 +372,7 @@ func (a *App) swipeBack(pane ui.Element) {
 		a.swipe = swipeState{}
 		return
 	}
-	w, _ := windowSize(ui.Current())
+	w, _ := windowSize()
 	pane.OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
 		case ui.PointerPress:
@@ -1259,8 +1257,7 @@ func (a *App) latestButton() {
 	})
 }
 func (a *App) sidebar(bar ui.TitleBar) {
-	c := ui.Current()
-	winW, _ := windowSize(c)
+	winW, _ := windowSize()
 	pane := ui.Column().Style(style.Height(style.Fill)).OnPointerMove(func(x, y float32) {
 		// Any real movement re-arms the gear's hover after a click into
 		// settings; a pointer left resting on the gear never produces one.
@@ -2410,7 +2407,6 @@ func (a *App) connectionLine() {
 	}
 }
 func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
-	c := ui.Current()
 	if !a.hasSel.Peek() {
 		return
 	}
@@ -2435,7 +2431,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 			if ok {
 				headerTitle = a.sessionTitle(s)
 			}
-			windowWidth, _ := windowSize(c)
+			windowWidth, _ := windowSize()
 			paneWidth := windowWidth
 			if wide() {
 				paneWidth -= a.sidebarWidth
@@ -2493,7 +2489,7 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 				a.headerPaneSelector()
 				return
 			}
-			w, _ := windowSize(c)
+			w, _ := windowSize()
 			compactTools := a.hasOriginalTerminal() && w < 540
 			ui.Row().Style(style.Height(surfaceHeight), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
 				if !caps.Has(core.CapSend) {
@@ -2539,7 +2535,6 @@ func (a *App) header(bar ui.TitleBar, turns []conversationTurn) {
 					}
 				}
 				if !a.sideTurnRail() && len(turns) > 1 {
-
 					// The count is the turn the reading is at, so it follows
 					// the scroll's place as the rail does.
 					// The count is a binding, not a remake: the trigger is
@@ -3222,8 +3217,7 @@ func (a *App) transcriptGutter() float32 {
 }
 
 func (a *App) proseWidth() float32 {
-	c := ui.Current()
-	w, _ := windowSize(c)
+	w, _ := windowSize()
 	if wide() {
 		w -= a.sidebarWidth
 	}
@@ -3683,7 +3677,6 @@ type stateSpec struct {
 }
 
 func (a *App) statePane(spec stateSpec) {
-	c := ui.Current()
 	ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(Space12), style.Padding(Space24)).Children(func() {
 		if spec.spinner {
 			ui.Spinner()
@@ -3691,7 +3684,7 @@ func (a *App) statePane(spec stateSpec) {
 			ui.Icon(icon(spec.mark)).Style(style.Width(32), style.Height(32), style.TextColor(a.pal.Text3))
 		}
 		if spec.title != "" {
-			w, _ := windowSize(c)
+			w, _ := windowSize()
 			size := FontSubhead
 			switch {
 			case w >= 1100:
@@ -3761,7 +3754,7 @@ func (a *App) toastLayer(bottom func() float32) {
 				if t.err {
 					ink = a.pal.Blocked
 				}
-				w, _ := windowSize(c)
+				w, _ := windowSize()
 				a.floatingSurface(ui.Row().Style(style.MaxWidth(min(520, w-2*Space16)), style.Padding(Space8, Space16), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill)), a.pal.glassSurface(.78, .74)).Children(func() {
 					if t.err {
 						ui.Icon(icon("alert")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), style.NoShrink(true))

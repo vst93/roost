@@ -1,8 +1,6 @@
 package app
 
 import (
-	"fmt"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/store"
@@ -124,7 +122,7 @@ func (a *App) sidebarResizeHandle(winW float32) {
 				return
 			}
 			if ev.Clicks >= 2 {
-				w, _ := windowSize(ui.Current())
+				w, _ := windowSize()
 				a.setSidebarWidth(clampSidebarWidth(SidebarWidth, w))
 				a.saveSidebarWidth()
 				a.refresh()
@@ -141,7 +139,7 @@ func (a *App) sidebarResizeHandle(winW float32) {
 			if !a.sidebarResizing {
 				return
 			}
-			w, _ := windowSize(ui.Current())
+			w, _ := windowSize()
 			next := a.sidebarResizeStartW + (ev.Window.X - a.sidebarResizeStartX)
 			snapped := snapSidebarWidth(next, w)
 			if was := a.sidebarResizeSnap; was != (abs32(snapped-clampSidebarWidth(SidebarWidth, w)) < 0.5) {
@@ -224,7 +222,7 @@ func (a *App) sidebarResizeGuide(winW float32, bar ui.TitleBar) {
 		}),
 	).IgnoreInput(true).Hidden(hidden)
 	label.Children(func() {
-		ui.Text(fmt.Sprintf(S("sidebar.resizeDefault"), int(SidebarWidth))).Style(style.FontSize(FontLabel), style.TextColor(func() style.Color {
+		ui.Textf(S("sidebar.resizeDefault"), int(SidebarWidth)).Style(style.FontSize(FontLabel), style.TextColor(func() style.Color {
 			a.rev.Get()
 			if a.sidebarResizeSnapped() {
 				return a.pal.OnAccent

@@ -151,12 +151,11 @@ func (a *App) openRequestConversation(p *requestPanel, d *requestSnapshot) {
 	a.refresh()
 }
 func (a *App) requestsView() {
-	c := ui.Current()
 	p := a.requestPanel
 	if p == nil {
 		return
 	}
-	w, h := windowSize(c)
+	w, h := windowSize()
 	ui.Overlay(func() {
 		back := a.overlayBack()
 		var panel ui.Element

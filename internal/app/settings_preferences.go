@@ -87,8 +87,7 @@ func (a *App) preferenceFields(page settingsPage) {
 	}
 }
 func (a *App) preferenceChoice(key, label string, index int, options []string, change func(int)) {
-	c := ui.Current()
-	w, _ := windowSize(c)
+	w, _ := windowSize()
 	if !compactSettings() {
 		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
 	}
@@ -117,8 +116,7 @@ func (a *App) preferenceChoice(key, label string, index int, options []string, c
 }
 
 func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)) {
-	c := ui.Current()
-	w, _ := windowSize(c)
+	w, _ := windowSize()
 	if !compactSettings() {
 		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
 	}

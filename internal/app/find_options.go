@@ -101,7 +101,6 @@ func (a *App) setFindOptions(scope findScope, matchCase bool) {
 }
 
 func (a *App) findOptionsView() {
-	c := ui.Current()
 	ui.Row().Style(style.Padding(Space4, Space8, Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusCard)).
 		Material(a.pal.controlGlass()).Children(func() {
 		o := a.findOptions
@@ -115,7 +114,7 @@ func (a *App) findOptionsView() {
 		sel.Popup(func(panel ui.Element) {
 			panel.Style(style.Padding(Space4), style.Radius(RadiusControl), style.Overflow(style.Clip))
 			a.popoverSurface(panel)
-			_, h := windowSize(c)
+			_, h := windowSize()
 			ui.ScrollView().Key("find-scope-options").Style(style.MaxHeight(min(float32(220), h/2))).Children(func() {
 				for i, label := range findScopeLabels {
 					item := sel.Item(findScope(i)).Label(S(label)).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))

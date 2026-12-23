@@ -7,7 +7,7 @@ require (
 	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
 	github.com/charmbracelet/x/vt v0.1.2
 	github.com/coder/websocket v1.8.15
-	github.com/egoist/mygo v1.0.0-beta.12
+	github.com/egoist/mygo v1.0.0-beta.15
 	github.com/kayrus/putty v1.0.5
 	github.com/klauspost/compress v1.18.6
 	github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78
@@ -35,7 +35,6 @@ require (
 	github.com/ulikunitz/xz v0.5.15 // indirect
 	github.com/xo/terminfo v1.0.0 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
-	golang.org/x/net v0.59.0 // indirect
 	golang.org/x/sync v0.24.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
@@ -48,4 +47,4 @@ tool github.com/egoist/mygo/cmd/mygo
 // handling, otherwise mobile keyboards repeat text or stay open. The latest
 // tag also re-shows the keyboard when a focused text client (the terminal)
 // is tapped again.
-replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.14-bili.11
+replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.15-bili.1

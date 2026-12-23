@@ -168,12 +168,11 @@ func localSessionLabel(k core.SessionKey) string {
 	return string(k.Source) + " / " + k.ID
 }
 func (a *App) draftsView() {
-	c := ui.Current()
 	d := a.drafts
 	if d == nil {
 		return
 	}
-	w, h := windowSize(c)
+	w, h := windowSize()
 	ui.Overlay(func() {
 		back := a.overlayBack()
 		var panel ui.Element

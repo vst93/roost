@@ -137,12 +137,11 @@ func (a *App) shortcutHelpView() {
 }
 
 func (a *App) shortcutHelpBody() {
-	c := ui.Current()
 	p := a.shortcutPanel
 	if p == nil {
 		return
 	}
-	w, h := windowSize(c)
+	w, h := windowSize()
 	ui.Overlay(func() {
 		back := a.overlayBack()
 		var panel ui.Element

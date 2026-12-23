@@ -85,10 +85,9 @@ func (a *App) saveQueueEdit(d *queueDetailState, edit *queueItemEdit) {
 }
 
 func (a *App) queueEditView(d *queueDetailState) {
-	c := ui.Current()
 	edit := d.edit
 	current := a.queueEditCurrent(d)
-	w, h := windowSize(c)
+	w, h := windowSize()
 	ui.Overlay(func() {
 		back := a.overlayBack()
 		var panel ui.Element

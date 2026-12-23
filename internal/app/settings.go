@@ -534,13 +534,13 @@ func remoteSourcesWide() bool {
 	if compactSettings() {
 		return false
 	}
-	c := ui.Current()
-	w, _ := windowSize(c)
+
+	w, _ := windowSize()
 	return w >= 880
 }
 func compactSettings() bool {
 	c := ui.Current()
-	w, _ := windowSize(c)
+	w, _ := windowSize()
 	safe := c.SafeArea().Get()
 	right, left := safe.Right, safe.Left
 	return w-left-right < 720
@@ -1100,7 +1100,7 @@ func (a *App) sshAuthFields(compact bool) {
 						})
 						ui.Dynamic(func() {
 							if name := a.form.sshKeyLabel.Get(); name != "" {
-								ui.Text(fmt.Sprintf(S("remote.sshKeyImported"), name)).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+								ui.Textf(S("remote.sshKeyImported"), name).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 							}
 						})
 					})
@@ -1214,7 +1214,6 @@ func (a *App) sourceActions(src *core.Source) {
 	})
 }
 func (a *App) sourceKindSelect(value *ui.Signal[string], kinds []string, onPick func(int)) {
-	c := ui.Current()
 	sel := ui.SelectBase(value)
 	height := max(a.actionSize(), settingsControlHeight())
 	sel.Trigger.Label(S("settings.kind")).Style(style.MinHeight(height), style.Width(style.Fill), style.Padding(0, Space12), style.Gap(Space8), style.Radius(RadiusControl), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Material(a.pal.controlGlass()).Children(func() {
@@ -1223,7 +1222,7 @@ func (a *App) sourceKindSelect(value *ui.Signal[string], kinds []string, onPick 
 	})
 	sel.Popup(func(panel ui.Element) {
 		a.popoverSurface(panel.Style(style.MinWidth(200), style.Padding(Space4), style.Radius(RadiusCard), style.Overflow(style.Clip)))
-		_, h := windowSize(c)
+		_, h := windowSize()
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(min(360, h/2))).Children(func() {
 			for _, kind := range kinds {
 				item := sel.Item(kind).Label(kind).Style(style.Width(style.Fill), style.MinHeight(height), style.Padding(0, Space12), style.Radius(RadiusControl))

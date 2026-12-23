@@ -504,7 +504,7 @@ func (a *App) sidebarCountInline() {
 			label := fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
 			if a.phone() {
 				ui.Row().Style(style.Align(style.Center), style.MinHeight(Space24)).Role(ui.RoleText).Label(label).Children(func() {
-					ui.Text(fmt.Sprintf("%d/%d", status.matched, status.total)).Style(
+					ui.Textf("%d/%d", status.matched, status.total).Style(
 						style.FontSize(FontLabel), style.TextColor(matchedInk), style.MaxLines(1), style.NoShrink(true),
 					).AccessHidden(true)
 				})
@@ -719,8 +719,8 @@ func (a *App) toggleSidebarSource(id core.SourceID) {
 
 func (a *App) sidebarFilterPanel(trigger ui.Element) {
 	a.ensureSidebarSignals()
-	c := ui.Current()
-	winW, h := windowSize(c)
+
+	winW, h := windowSize()
 	w := min(float32(400), winW-2*Space8)
 	if w < 240 {
 		w = max(200, winW-2*Space8)

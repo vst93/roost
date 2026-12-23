@@ -92,7 +92,6 @@ func (a *App) contextRing(fraction float64, known bool) {
 }
 
 func (a *App) contextDetails(size float32, s core.Session, model, provider string, tokens *core.Tokens, effort core.Reasoning) {
-	c := ui.Current()
 	window := S("composer.contextUnavailable")
 	label := S("composer.context")
 	u := s.ContextUsage
@@ -120,7 +119,7 @@ func (a *App) contextDetails(size float32, s core.Session, model, provider strin
 		}
 	})
 	ui.PopoverBase(trigger, open, func(panel ui.Element) {
-		w, _ := windowSize(c)
+		w, _ := windowSize()
 		panel.Style(style.Width(min(320, w-2*Space16)), style.Radius(RadiusPanel), style.Padding(Space16), style.Gap(Space12), style.Margin(0, 0, Space8, 0))
 		a.popoverSurface(panel)
 		field := func(title, value string) {

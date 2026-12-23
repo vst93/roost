@@ -147,7 +147,7 @@ func (a *App) locateHistoryRow(i int) {
 }
 func (a *App) searchBar() ui.Element {
 	c := ui.Current()
-	w, _ := windowSize(c)
+	w, _ := windowSize()
 	if wide() {
 		w -= a.sidebarWidth
 	}
@@ -160,7 +160,7 @@ func (a *App) searchBar() ui.Element {
 		width = w - 2*Space8
 		height = 156
 	}
-	if _, h := windowSize(c); h > 0 {
+	if _, h := windowSize(); h > 0 {
 		height = min(height, max(80, h-a.headerReserve(c.TitleBar().Peek())-Space24))
 	}
 	panel := ui.Column().Style(s.Width(width), s.Height(height), s.AlignSelf(s.End), s.Padding(Space12), s.Gap(Space8), s.Radius(RadiusPanel)).Material(a.pal.chrome())
@@ -427,8 +427,7 @@ func (a *App) findRowTint(id string) s.Color {
 	return a.pal.findHighlight().Alpha(alpha)
 }
 func (a *App) searchOverlay(bar ui.TitleBar) {
-	c := ui.Current()
-	_, h := windowSize(c)
+	_, h := windowSize()
 	ui.Overlay(func() {
 		left := float32(0)
 		if wide() {
