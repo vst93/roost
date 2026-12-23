@@ -81,7 +81,7 @@ func TestAppearanceIsReachableByKeyboard(t *testing.T) {
 }
 
 // TestAppearanceControlsAllArrive is G2: the whole section — the heading, the
-// theme options and the language options — ends up fully inside the smallest
+// theme options and the reading width — ends up fully inside the smallest
 // window as the keyboard walks through it.
 func TestAppearanceControlsAllArrive(t *testing.T) {
 	a := r25Settings(t)
@@ -102,7 +102,7 @@ func TestAppearanceControlsAllArrive(t *testing.T) {
 		// The labels are drawn text, not focus stops, so they are read from the
 		// accessibility tree each frame: the point is where they are, not where
 		// the focus is.
-		for _, name := range []string{S("settings.appearance"), S("settings.theme"), S("settings.language")} {
+		for _, name := range []string{S("settings.appearance"), S("settings.theme"), S("settings.readingWidth")} {
 			if r, ok := tt.Find(name); ok {
 				note(name, r)
 			}
@@ -113,7 +113,7 @@ func TestAppearanceControlsAllArrive(t *testing.T) {
 		tt.Key(0, ui.KeyTab)
 		tt.Frame()
 	}
-	for _, want := range []string{S("settings.appearance"), S("settings.theme"), S("settings.language")} {
+	for _, want := range []string{S("settings.appearance"), S("settings.theme"), S("settings.readingWidth")} {
 		if !seen[want] {
 			t.Errorf("G2 %dx%d the keyboard never showed %q fully inside the window", w, h, want)
 		}

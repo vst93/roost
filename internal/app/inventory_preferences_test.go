@@ -16,7 +16,7 @@ func TestSidebarSettingsReordersHidesAndPersistsModules(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.openSettings()
-	a.showPreferences(settingsSidebarPage)
+	a.showPreferences(settingsAppearancePage)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	if got := a.inventoryChoices(); len(got) != 3 || got[0] != inventoryHermes || got[1] != inventoryHerdr || got[2] != inventoryHistory {

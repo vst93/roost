@@ -163,7 +163,7 @@ func (a *App) localHistoryServices() {
 		for _, kind := range localHistoryKinds() {
 			label := historyToolName(kind)
 			available := a.historyInstalled[kind]
-			a.settingsSwitch(label, enabled[kind], !available, func(on bool) {
+			a.settingsSwitch(label, "", enabled[kind], !available, func(on bool) {
 				a.setHistoryAccess(kind, on)
 			})
 		}

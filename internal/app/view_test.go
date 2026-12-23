@@ -269,11 +269,6 @@ func TestLanguageSwitchChangesTheInterface(t *testing.T) {
 			if !tt.HasText("Settings") {
 				t.Fatalf("the interface is not English before the switch; texts = %q", tt.Texts())
 			}
-			if tabTo(tt, S("settings.appearance"), 40) == 0 {
-				t.Fatal("Tab never reached Appearance")
-			}
-			tt.Key(0, ui.KeyEnter)
-			tt.Frame()
 			steps := tabTo(tt, "English", 40)
 			if steps == 0 {
 				t.Fatalf("Tab never reached the language group in 40 presses; controls = %v", accessSummary(tt))

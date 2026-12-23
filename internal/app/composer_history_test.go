@@ -773,7 +773,7 @@ func TestTheHistoryLimitAndOrderAreSettings(t *testing.T) {
 func TestSettingsCarryTheHistoryLengthAndOrder(t *testing.T) {
 	a := newTestNoSource(t)
 	a.openSettings()
-	a.showPreferences(settingsAppearancePage)
+	a.showPreferences(settingsChatPage)
 	tt := ui.NewTester(a.View, 1240, 900)
 	tt.Frame()
 	tt.Frame()

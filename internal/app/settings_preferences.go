@@ -15,11 +15,27 @@ type settingsPage int
 
 const (
 	settingsSourcePage settingsPage = iota
+	settingsGeneralPage
 	settingsAppearancePage
-	settingsSidebarPage
+	settingsChatPage
 	settingsTerminalPage
 	settingsRelayPage
+	settingsAboutPage
 )
+
+// settingsPageGroup is one group in the settings navigation. The desktop
+// sidebar labels each group, and the phone index renders each as its own glass
+// card, so both layouts share the same information architecture.
+type settingsPageGroup struct {
+	titleKey string
+	pages    []settingsPage
+}
+
+var settingsPreferenceGroups = []settingsPageGroup{
+	{titleKey: "settings.groupPreferences", pages: []settingsPage{settingsGeneralPage, settingsAppearancePage, settingsChatPage, settingsTerminalPage}},
+	{titleKey: "settings.groupSharing", pages: []settingsPage{settingsRelayPage}},
+	{titleKey: "", pages: []settingsPage{settingsAboutPage}},
+}
 
 var settingsPreferencePages = [...]settingsPage{
 	// The same control as the filter panel and the quick settings: a flat trough with a
@@ -39,32 +55,67 @@ var settingsPreferencePages = [...]settingsPage{
 	// end of them is nearest the editor. Both are its own setting rather than a
 	// constant because the right answer is the person's window: a short one has
 	// room for a handful, and a tall one for more.
-	settingsAppearancePage, settingsSidebarPage, settingsTerminalPage, settingsRelayPage}
+	settingsGeneralPage, settingsAppearancePage, settingsChatPage, settingsTerminalPage, settingsRelayPage, settingsAboutPage}
 
 func (p settingsPage) title() string {
 	switch p {
+	case settingsGeneralPage:
+		return S("settings.general")
+	case settingsChatPage:
+		return S("settings.chat")
 	case settingsTerminalPage:
 		return S("tab.terminal")
 	case settingsRelayPage:
-		return "Roost Relay"
-	case settingsSidebarPage:
-		return S("settings.sidebar")
+		return S("settings.relayTitle")
+	case settingsAboutPage:
+		return S("settings.about")
 	default:
 		return S("settings.appearance")
 	}
 }
+
+func (p settingsPage) navTitle() string {
+	if p == settingsRelayPage {
+		return S("settings.relayShort")
+	}
+	return p.title()
+}
+
+func (p settingsPage) description() string {
+	switch p {
+	case settingsGeneralPage:
+		return S("settings.generalDesc")
+	case settingsAppearancePage:
+		return S("settings.appearanceDesc")
+	case settingsChatPage:
+		return S("settings.chatDesc")
+	case settingsTerminalPage:
+		return S("settings.terminalDesc")
+	case settingsRelayPage:
+		return S("settings.relayIntro")
+	}
+	return ""
+}
+
 func (p settingsPage) icon() string {
 	switch p {
+	case settingsGeneralPage:
+		return "monitor"
+	case settingsAppearancePage:
+		return "sun"
+	case settingsChatPage:
+		return "chat"
 	case settingsTerminalPage:
 		return "terminal"
 	case settingsRelayPage:
-		return "sessions"
-	case settingsSidebarPage:
-		return "filter"
+		return "remote"
+	case settingsAboutPage:
+		return "info"
 	default:
 		return "gear"
 	}
 }
+
 func (a *App) showPreferences(page settingsPage) {
 	a.settingsRoot = false
 	a.settingsPage = page
@@ -73,19 +124,36 @@ func (a *App) showPreferences(page settingsPage) {
 	// key is only re-read as the revision moves.
 	a.refresh()
 }
+
 func (a *App) preferenceFields(page settingsPage) {
-	s := a.settings.Get()
-	switch page {
-	case settingsAppearancePage:
-		a.appearanceFields(s)
-	case settingsSidebarPage:
-		a.sidebarPreferenceFields(s)
-	case settingsTerminalPage:
-		a.terminalPreferenceFields(s)
-	case settingsRelayPage:
-		a.relayPreferenceFields(s)
+	if page == settingsAboutPage {
+		a.aboutFields()
+		return
 	}
+	s := a.settings.Get()
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space12)).Children(func() {
+		if desc := page.description(); desc != "" {
+			ui.Text(desc).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.5))
+		}
+		switch page {
+		case settingsGeneralPage:
+			a.generalFields(s)
+		case settingsAppearancePage:
+			a.appearanceFields(s)
+		case settingsChatPage:
+			a.chatFields(s)
+		case settingsTerminalPage:
+			a.terminalPreferenceFields(s)
+		case settingsRelayPage:
+			a.relayPreferenceFields(s)
+		}
+	})
 }
+
+func (a *App) preferenceSectionHeading(title string) {
+	ui.Text(title).Role(ui.RoleHeading).Level(2).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text2), style.Padding(Space4, 0))
+}
+
 func (a *App) preferenceChoice(key, label string, index int, options []string, change func(int)) {
 	w, _ := windowSize()
 	if !compactSettings() {
@@ -147,14 +215,22 @@ func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)
 		})
 	})
 }
+
 func (a *App) preferenceSwitch(label string, value bool, change func(bool)) {
-	a.settingsSwitch(label, value, false, change)
+	a.settingsSwitch(label, "", value, false, change)
 }
-func (a *App) settingsSwitch(label string, value, disabled bool, change func(bool)) {
+
+func (a *App) preferenceSwitchHint(label, hint string, value bool, change func(bool)) {
+	a.settingsSwitch(label, hint, value, false, change)
+}
+
+func (a *App) settingsSwitch(label, hint string, value, disabled bool, change func(bool)) {
 	ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space16), style.Align(style.Center)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
 			ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text))
-			if disabled {
+			if hint != "" {
+				ui.Text(hint).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4))
+			} else if disabled {
 				ui.Text(S("history.notInstalled")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 			}
 		})
@@ -197,81 +273,110 @@ func (a *App) settingsSwitchControl(label string, value, disabled bool, change f
 	})
 	return sw
 }
-func (a *App) appearanceFields(s store.Settings) {
+
+func (a *App) generalFields(s store.Settings) {
+	lang := 0
+	if s.Lang == "zh-Hans" {
+		lang = 1
+	}
 	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-		theme := 0
-		switch s.Theme {
-		case "dark":
-			theme = 1
-		case "light":
-			theme = 2
-		}
-		a.preferenceChoice("theme", S("settings.theme"), theme, []string{S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")}, func(i int) {
-			a.setSettings(func(s *store.Settings) {
-				s.Theme = []string{"system", "dark", "light"}[i]
-			})
-		})
-		lang := 0
-		if s.Lang == "zh-Hans" {
-			lang = 1
-		}
 		a.preferenceChoice("language", S("settings.language"), lang, []string{"English", "中文"}, func(i int) {
 			a.setSettings(func(s *store.Settings) {
 				s.Lang = []string{"en", "zh-Hans"}[i]
 			})
 		})
-		width := 0
-		if s.WideChat {
-			width = 1
-		}
-		a.preferenceChoice("reading-width", S("settings.readingWidth"), width, []string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
-			a.setSettings(func(s *store.Settings) {
-				s.WideChat = i == 1
-			})
-		})
-		a.preferenceSlider(S("settings.historyLimit"), historyLimitOf(s.HistoryLimit), promptHistoryLimitMin, promptHistoryLimitMax, func(n int) {
-			a.setSettings(func(s *store.Settings) {
-				s.HistoryLimit = n
-			})
-		})
-		order := 0
-		if s.HistoryNewestFirst {
-			order = 1
-		}
-		a.preferenceChoice("history-order", S("settings.historyOrder"), order, []string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
-			a.setSettings(func(s *store.Settings) {
-				s.HistoryNewestFirst = i == 1
-			})
-		})
-		a.preferenceSwitch(S("settings.notifications"), s.Notify, func(on bool) {
+		a.preferenceSwitchHint(S("settings.notifications"), S("settings.notificationsHint"), s.Notify, func(on bool) {
 			a.setSettings(func(s *store.Settings) {
 				s.Notify = on
 			})
 		})
-		thinking := 0
-		switch s.ThinkingDisplay {
-		case "hidden":
-			thinking = 1
-		case "unified":
-			thinking = 2
-		}
-		a.preferenceChoice("thinking", S("settings.thinking"), thinking, []string{S("settings.thinkingInline"), S("settings.thinkingHidden"), S("settings.thinkingUnified")}, func(i int) {
-			a.setSettings(func(s *store.Settings) {
-				s.ThinkingDisplay = []string{"", "hidden", "unified"}[i]
-			})
-		})
-		a.preferenceSwitch(S("settings.confirmClose"), s.ConfirmClose, func(on bool) {
+		a.preferenceSwitchHint(S("settings.confirmClose"), S("settings.confirmCloseHint"), s.ConfirmClose, func(on bool) {
 			a.setSettings(func(s *store.Settings) {
 				s.ConfirmClose = on
 			})
 		})
-		a.preferenceSwitch(S("settings.enterSends"), s.EnterSends, func(on bool) {
-			a.setSettings(func(s *store.Settings) {
-				s.EnterSends = on
+	})
+}
+
+func (a *App) appearanceFields(s store.Settings) {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space24)).Children(func() {
+		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+			theme := 0
+			switch s.Theme {
+			case "light":
+				theme = 1
+			case "dark":
+				theme = 2
+			}
+			// Same order as the quick-settings panel: System, Light, Dark.
+			a.preferenceChoice("theme", S("settings.theme"), theme, []string{S("settings.themeSystem"), S("settings.themeLight"), S("settings.themeDark")}, func(i int) {
+				a.setSettings(func(s *store.Settings) {
+					s.Theme = []string{"system", "light", "dark"}[i]
+				})
+			})
+			width := 0
+			if s.WideChat {
+				width = 1
+			}
+			a.preferenceChoice("reading-width", S("settings.readingWidth"), width, []string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
+				a.setSettings(func(s *store.Settings) {
+					s.WideChat = i == 1
+				})
+			})
+		})
+		ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+			a.preferenceSectionHeading(S("settings.sidebar"))
+			a.sidebarPreferenceFields(s)
+		})
+	})
+}
+
+func (a *App) chatFields(s store.Settings) {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space24)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+			a.preferenceSectionHeading(S("settings.sectionReplies"))
+			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+				thinking := 0
+				switch s.ThinkingDisplay {
+				case "hidden":
+					thinking = 1
+				case "unified":
+					thinking = 2
+				}
+				a.preferenceChoice("thinking", S("settings.thinking"), thinking, []string{S("settings.thinkingInline"), S("settings.thinkingHidden"), S("settings.thinkingUnified")}, func(i int) {
+					a.setSettings(func(s *store.Settings) {
+						s.ThinkingDisplay = []string{"", "hidden", "unified"}[i]
+					})
+				})
+				a.preferenceSwitchHint(S("settings.enterSends"), S("settings.enterSendsHint"), s.EnterSends, func(on bool) {
+					a.setSettings(func(s *store.Settings) {
+						s.EnterSends = on
+					})
+				})
+			})
+		})
+		ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+			a.preferenceSectionHeading(S("settings.sectionComposerHistory"))
+			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+				a.preferenceSlider(S("settings.historyLimit"), historyLimitOf(s.HistoryLimit), promptHistoryLimitMin, promptHistoryLimitMax, func(n int) {
+					a.setSettings(func(s *store.Settings) {
+						s.HistoryLimit = n
+					})
+				})
+				order := 0
+				if s.HistoryNewestFirst {
+					order = 1
+				}
+				a.preferenceChoice("history-order", S("settings.historyOrder"), order, []string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
+					a.setSettings(func(s *store.Settings) {
+						s.HistoryNewestFirst = i == 1
+					})
+				})
 			})
 		})
 	})
 }
+
 func (a *App) terminalPreferenceFields(s store.Settings) {
 	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 		cursor := 0
@@ -313,17 +418,17 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 				s.TerminalPaddingX, s.TerminalPaddingY = presets[i].x, presets[i].y
 			})
 		})
-		a.preferenceSwitch(S("settings.terminalCopyOnSelect"), s.TerminalCopyOnSelect, func(on bool) {
+		a.preferenceSwitchHint(S("settings.terminalCopyOnSelect"), S("settings.terminalCopyOnSelectHint"), s.TerminalCopyOnSelect, func(on bool) {
 			a.setSettings(func(s *store.Settings) {
 				s.TerminalCopyOnSelect = on
 			})
 		})
 	})
 }
+
 func (a *App) relayPreferenceFields(s store.Settings) {
 	listen := ui.NewSignal(relayListenValue(s.RelayListen))
 	ui.Column().Style(style.Gap(Space12)).Children(func() {
-		ui.Text(S("settings.relayIntro")).Style(style.FontSize(13), style.TextColor(a.pal.Text2))
 		a.preferenceSwitch(S("settings.relayServer"), s.RelayEnabled, func(on bool) {
 			a.setSettings(func(s *store.Settings) {
 				s.RelayEnabled = on

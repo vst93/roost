@@ -48,17 +48,17 @@ func TestQuickSettingsChineseOptionsFit(t *testing.T) {
 	}
 }
 
-func TestSettingsOpensOnAppearance(t *testing.T) {
+func TestSettingsOpensOnGeneral(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.openSettings()
-	if a.settingsPage != settingsAppearancePage {
-		t.Fatalf("settings opened on page %d, want appearance", a.settingsPage)
+	if a.settingsPage != settingsGeneralPage {
+		t.Fatalf("settings opened on page %d, want general", a.settingsPage)
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleRadio, S("settings.themeDark")); !ok {
-		t.Fatalf("appearance controls are not on screen: %v", tt.Texts())
+	if !tt.HasText(S("settings.language")) || !tt.HasText(S("settings.notifications")) {
+		t.Fatalf("general controls are not on screen: %v", tt.Texts())
 	}
 	if tt.HasText(S("local.intro")) {
 		t.Fatal("the local services page was still showing")

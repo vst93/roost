@@ -183,7 +183,7 @@ func TestAppearanceOffersCloseConfirmation(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.openSettings()
-	a.showPreferences(settingsAppearancePage)
+	a.showPreferences(settingsGeneralPage)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	label := S("settings.confirmClose")

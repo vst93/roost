@@ -16,22 +16,19 @@ import (
 	"github.com/vst93/roost/internal/app"
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/store"
+	roostversion "github.com/vst93/roost/internal/version"
 )
 
 // version is the fallback for builds that carry no packaged version, such as
 // `go build` during development. `mygo build` links mygo.json's version into
 // the binary as mygo's package version, and that is what a release reports, so
 // the app's own version always agrees with the tag and the installer.
-var version = "0.3.0"
+var version = roostversion.Fallback
 
 // appVersion is the version this build reports: the packaged one when the
-// build linked it, else the source default.
-func appVersion() string {
-	if v := mygo.App.Version(); v != "" {
-		return v
-	}
-	return version
-}
+// build linked it, else the source default. The settings pages read the same
+// value so the window and the command line cannot disagree.
+func appVersion() string { return roostversion.Current() }
 
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "version") {

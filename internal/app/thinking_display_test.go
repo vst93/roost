@@ -82,7 +82,7 @@ func TestAppearanceOffersThinkingDisplay(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.openSettings()
-	a.showPreferences(settingsAppearancePage)
+	a.showPreferences(settingsChatPage)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	for _, label := range []string{S("settings.thinking"), S("settings.thinkingInline"), S("settings.thinkingHidden"), S("settings.thinkingUnified")} {

@@ -370,7 +370,7 @@ func TestAppearanceOffersEnterToSend(t *testing.T) {
 	t.Cleanup(a.client.Close)
 	waitSessions(t, a)
 	a.openSettings()
-	a.showPreferences(settingsAppearancePage)
+	a.showPreferences(settingsChatPage)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	label := S("settings.enterSends")

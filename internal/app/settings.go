@@ -17,6 +17,7 @@ import (
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/relay"
 	"github.com/vst93/roost/internal/store"
+	roostversion "github.com/vst93/roost/internal/version"
 	"github.com/vst93/roost/internal/view"
 	"io"
 	"net"
@@ -60,10 +61,10 @@ func (a *App) openSettings() {
 	a.queueDetail = nil
 	a.screen.Set(ScreenSettings)
 	a.settingsSources = false
-	a.settingsPage = settingsAppearancePage
+	a.settingsPage = settingsGeneralPage
 	a.settingsRoot = false
 	if a.phone() {
-		// A phone opens settings on its index of pages, not on the appearance
+		// A phone opens settings on its index of pages, not on a preference
 		// page: the index is the phone's navigation. Its connections are
 		// remote ones: there is no local runtime inside the app sandbox.
 		a.settingsRoot = true
@@ -228,18 +229,21 @@ func (a *App) phoneSettingsRoot() ui.Element {
 					a.refresh()
 				})
 			})
-			card(func() {
-				for i, page := range settingsPreferencePages {
-					if i > 0 {
-						sep()
+			for _, group := range settingsPreferenceGroups {
+				group := group
+				card(func() {
+					for i, page := range group.pages {
+						if i > 0 {
+							sep()
+						}
+						page := page
+						row("page-"+itoa(int(page)), page.title(), page.icon(), nil, func() {
+							a.settingsRoot = false
+							a.showPreferences(page)
+						})
 					}
-					page := page
-					row("page-"+itoa(int(page)), page.title(), page.icon(), nil, func() {
-						a.settingsRoot = false
-						a.showPreferences(page)
-					})
-				}
-			})
+				})
+			}
 		})
 	})
 	return scroll
@@ -296,13 +300,18 @@ func (a *App) settingsPaneHeader() {
 				}
 				return S("settings.title")
 			}).Style(style.FontSize(titleSize), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text("v"+roostversion.Current()).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true)).Tooltip(fmt.Sprintf(S("about.version"), roostversion.Current()))
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke))
 	})
 }
 func (a *App) compactSettingsNavigation() {
-	ui.Row().Key("settings-navigation").Style(style.Padding(Space8, Space12), style.Gap(Space4), style.Align(style.Center)).Children(func() {
-		a.settingsNavButton(S("settings.sources"), "", func() bool { return a.settingsPage == settingsSourcePage }).Style(style.Grow(1), style.Basis(0)).OnClick(func() {
+	// The compact layout has every destination in one strip. It scrolls
+	// horizontally rather than squeezing labels when the window is narrow, and
+	// each destination keeps its own natural width so a translated label never
+	// gets cut in half.
+	ui.Row().Key("settings-navigation").Style(style.Width(style.Fill), style.Overflow(style.ScrollX), style.Padding(Space8, Space12), style.Gap(Space4), style.Align(style.Center)).Children(func() {
+		a.settingsNavButton(S("settings.sources"), "", func() bool { return a.settingsPage == settingsSourcePage }).Style(style.NoShrink(true), style.Padding(0, Space8)).OnClick(func() {
 			if a.settingsPage == settingsSourcePage {
 				a.settingsSources = true
 			}
@@ -311,47 +320,18 @@ func (a *App) compactSettingsNavigation() {
 			// hiding the form is a remaking, not a property of an element.
 			a.refresh()
 		})
-		for _, page := range // cancelFormTest invalidates both transport work and any queued UI result.
-		// closeSettings returns to the chat.
-		// Keep the source editor mounted so preference navigation preserves its undo history.
-		// editSource opens a source in the form.
-		// newSettingsForm is an empty source form with its editors' signals made.
-		// Keep settings actions touchable without enlarging desktop controls.
-		// segmentedHeight is the height a segmented control's *track* needs for its
-		// segments to be thumb-sized: the track insets them by Space4/2 of padding and
-		// a 1-point border on each side.
-		// settingsControlHeight is the touch floor for a settings action. It is not the
-		// same question as `tapMin`: a phone's sheet wants 44, and so does a 320-wide
-		// window where the form is compact, because that layout is reached by resizing
-		// a window down and the buttons stay under a finger or a trackpad at that size.
-		// settingsButton and settingsPrimaryButton are the settings surfaces' controls:
-		// the shared constructor plus that compact-layout floor.
-		// One field: a label, an input of a readable width, and the hint under it
-		// rather than as the placeholder, where it disappeared the moment a value
-		// was there.
-		// testSource probes the source in the form without saving it.
-		// A probe belongs to this form instance and these exact values.
-		// It cannot publish into a different source or newly edited fields.
-		// buildWith builds an adapter with credentials that are not saved yet, which
-		// is what the Test button runs before anything is written to disk.
-		// saveSource writes the form to the settings and connects it.
-		// Already persisted drafts and paused queues before saving.
-		// reconnect rebuilds every connection from the settings.
-		// Answers and especially secret fields belong to this connection only.
-		// Replacing a source keeps cached history, but invalidates its live preview.
-		// Close synchronously seals the old client before another UI action can
-		// enqueue work against it. Adapter Close only releases roost resources.
-		settingsPreferencePages {
-			label := page.title()
-			if page == settingsRelayPage {
-				label = "Relay"
-			}
-			a.settingsNavButton(label, "", func() bool { return a.settingsPage == page }).Style(style.Grow(1), style.Basis(0)).OnClick(func() {
+		for _, page := range settingsPreferencePages {
+			page := page
+			a.settingsNavButton(page.navTitle(), "", func() bool { return a.settingsPage == page }).Style(style.NoShrink(true), style.Padding(0, Space8)).OnClick(func() {
 				a.showPreferences(page)
 			})
 		}
 	})
 }
+func (a *App) settingsNavGroup(label string) {
+	a.label(label, a.pal.Text3).Style(style.Padding(Space8, Space4, Space4, Space4))
+}
+
 func (a *App) settingsNavButton(label, glyph string, selected func() bool) ui.Element {
 	// Read the revision so the bound selected state follows every page,
 	// section and compact-layout change without remaking the button.
