@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
@@ -314,5 +315,131 @@ func TestPaneKeyboardPreservesMouseInputForLiveAndSnapshotPaths(t *testing.T) {
 				t.Fatal("mouse bytes were silently dropped")
 			}
 		})
+	}
+}
+
+// Opening a terminal, returning to the same row after focus wandered, and
+// switching to another session and back all leave the grid ready for typing.
+// The focus request must reach an already-mounted grid even when the pane
+// state did not change and its own draw is not rerun.
+func TestTerminalFocusSurvivesOpeningRefocusAndWarmSwitch(t *testing.T) {
+	if err := loadTerminalRenderer(); err != nil {
+		t.Skipf("native terminal library unavailable: %v", err)
+	}
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	t.Cleanup(a.closeTerminal)
+	f := attachKeyboardFixture(t, a)
+	t.Cleanup(a.stopDiscovery)
+	a.setInventory(inventoryHerdr)
+	p1 := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+	p2 := core.SessionKey{Source: "herdr", ID: "w1:p2"}
+
+	// Opening a cold terminal directly (as the session shortcut does) takes
+	// the keyboard instead of leaving it on whatever was focused before.
+	a.open(p1)
+	waitTerminal(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if a.term == nil || a.term.native == nil || !a.term.native.grid.Focused() {
+		t.Fatalf("fresh terminal did not take the keyboard: focusGrid=%v focused=%v", a.term.focusGrid, a.term.native != nil && a.term.native.grid.Focused())
+	}
+	tt.Type("a")
+	expectSent := func(want string) {
+		t.Helper()
+		select {
+		case got := <-f.sent:
+			if got != want {
+				t.Fatalf("sent %q, want %q", got, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("missing input %q (focused=%v)", want, a.term != nil && a.term.nativeFocused)
+		}
+	}
+	expectSent("w1:p1:a:")
+
+	// Clicking elsewhere and then the same row again restores the grid focus,
+	// even though the terminal pane and its state are unchanged.
+	if err := tt.Click(S("header.search")); err != nil {
+		t.Fatalf("click search: %v", err)
+	}
+	tt.Frame()
+	if a.term.native.grid.Focused() {
+		t.Fatal("precondition: search kept the terminal grid focused")
+	}
+	label := ""
+	for _, it := range a.sidebarItems() {
+		if it.row.Session.ID == "w1:p1" {
+			label = sidebarRowLabel(it.row, a.sourceName(it.row.Session.Source))
+		}
+	}
+	if label == "" {
+		t.Fatal("no sidebar row for w1:p1")
+	}
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("click shell row: %v", err)
+	}
+	tt.Frame()
+	if !a.term.native.grid.Focused() {
+		t.Fatalf("re-clicking the open terminal row left focus behind: focusGrid=%v", a.term.focusGrid)
+	}
+	tt.Type("b")
+	expectSent("w1:p1:b:")
+
+	// A paused keyboard and key error left by an earlier transient failure do
+	// not follow a warm pane into its next visit.
+	a.term.native.conn.paused.Store(true)
+	a.term.keyErr = errors.New("transient")
+	a.open(p2)
+	waitLoad(t, a)
+	tt.Frame()
+	a.open(p1)
+	waitTerminal(t, a)
+	tt.Frame()
+	if !a.term.native.grid.Focused() {
+		t.Fatalf("warm terminal did not take the keyboard back: focusGrid=%v", a.term.focusGrid)
+	}
+	tt.Type("c")
+	expectSent("w1:p1:c:")
+}
+
+// A failed write must not kill the input writer goroutine: once the pane is
+// resumed, the next key still goes out instead of queueing forever.
+func TestPaneKeyboardRecoversAfterATransientWriteFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	failed := make(chan error, 1)
+	got := make(chan string, 2)
+	attempts := 0
+	conn := &paneKeyboard{ctx: ctx, stop: cancel, failed: func(err error) {
+		failed <- err
+	}}
+	conn.rawCapable.Store(true)
+	conn.sendBytes = func(_ context.Context, data []byte) error {
+		attempts++
+		if attempts == 1 {
+			return errors.New("stream closed")
+		}
+		got <- string(data)
+		return nil
+	}
+	conn.Write([]byte("a"))
+	select {
+	case <-failed:
+	case <-time.After(time.Second):
+		t.Fatal("the failed write was not reported")
+	}
+	if !conn.paused.Load() {
+		t.Fatal("a failed write did not pause input")
+	}
+	conn.paused.Store(false)
+	conn.Write([]byte("b"))
+	select {
+	case v := <-got:
+		if v != "b" {
+			t.Fatalf("recovered input = %q, want b", v)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("input stayed dead after the write failure was cleared")
 	}
 }

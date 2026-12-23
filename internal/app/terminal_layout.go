@@ -696,21 +696,6 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 		a.focusTermPane(t)
 	})
 	state := a.watchTerminalScreen(t)
-	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
-		if !a.deckActive() || a.term != t || !t.focusGrid {
-			return
-		}
-		var grid ui.Element
-		if t.mobile != nil {
-			grid = t.mobile.grid
-		} else if t.native != nil {
-			grid = t.native.grid
-		}
-		if grid.Valid() {
-			t.focusGrid = false
-			grid.Focus()
-		}
-	})
 	tile.Children(func() {
 		sheet := ui.Column().Key("terminal-sheet:"+t.key.ID).Style(
 			style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0),
@@ -827,6 +812,26 @@ func (a *App) watchTerminalScreen(t *termPane) *ui.Memo[termPaneState] {
 // not tracked, so updates inside the terminal (rows, selection, live frames)
 // repaint without remaking the grid and losing its focus.
 func (a *App) terminalPaneBody(t *termPane, state *ui.Memo[termPaneState]) {
+	// Focus requests happen without a pane-state change (refocusing the pane
+	// that is already open, or returning to a warm one), so the grid's own draw
+	// is not always rerun. This watches revisions and hands the keyboard to the
+	// mounted grid when a request is pending, in both the single-pane and split
+	// views, before anything else can leave focus behind.
+	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
+		if t == nil || !a.termLive(t) || a.term != t || !t.focusGrid {
+			return
+		}
+		var grid ui.Element
+		if t.mobile != nil {
+			grid = t.mobile.grid
+		} else if t.native != nil {
+			grid = t.native.grid
+		}
+		if grid.Valid() {
+			t.focusGrid = false
+			grid.Focus()
+		}
+	})
 	ui.DynamicOn(state.Get, func(p termPaneState) {
 		st := a.settings.Get()
 		if p.mobile != nil {

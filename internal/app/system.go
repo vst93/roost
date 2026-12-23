@@ -67,14 +67,8 @@ func (a *App) shortcuts() {
 	}
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyH, cycle)
 	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyH, cycle)
-	openTerminal := func() {
-		if a.navigationBlocked() || !a.hasOriginalTerminal() || a.terminalOnly() {
-			return
-		}
-		a.openTerminal()
-	}
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyT, openTerminal)
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyT, openTerminal)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyT, a.toggleTerminalShortcut)
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyT, a.toggleTerminalShortcut)
 	back, forward := func() {
 		if !a.navigationBlocked() {
 			a.navigateConversation(-1)
@@ -159,6 +153,18 @@ func (a *App) shortcuts() {
 	ui.Shortcut(ui.Cmd, ui.KeyF, find)
 	ui.Shortcut(ui.Ctrl, ui.KeyF, find)
 }
+
+// toggleTerminalShortcut shows the terminal over a conversation, or returns
+// to the conversation. It is also called from the terminal grid on platforms
+// where the grid would otherwise consume the Ctrl+Shift+T key before the
+// window shortcut sees it.
+func (a *App) toggleTerminalShortcut() {
+	if a.navigationBlocked() || !a.hasOriginalTerminal() || a.terminalOnly() {
+		return
+	}
+	a.openTerminal()
+}
+
 func (a *App) shortcutEscape() {
 	if a.phone() {
 		// On a phone the back key dismisses the keyboard before it leaves

@@ -46,6 +46,10 @@ type terminalScreen struct {
 	// onFocus is called when the grid is clicked, so a click on a tile of a
 	// split screen focuses that pane before the grid takes the keyboard.
 	onFocus func()
+	// toggleTerminal lets the app's terminal toggle shortcut run while the
+	// native grid has the keyboard on platforms where Ctrl is not passed
+	// through to window shortcuts.
+	toggleTerminal func()
 	// fgProgram and fgAt are the last answer about what the pane runs, with
 	// when it was asked (see foregroundProgram in terminal_nested.go).
 	fgMu      sync.Mutex
@@ -311,6 +315,12 @@ func (p *paneKeyboard) writeLoop() {
 		case <-p.ctx.Done():
 			return
 		case item := <-p.out:
+			// Input waits while paused for an explicit focus/switch or a
+			// successful resize to resume it; draining the queue without
+			// sending keeps a broken stream from replaying stale keys later.
+			if p.paused.Load() {
+				continue
+			}
 			if item.pointer != nil {
 				if p.pointer != nil {
 					p.pointer(*item.pointer)
@@ -332,7 +342,9 @@ func (p *paneKeyboard) writeLoop() {
 				if p.failed != nil {
 					p.failed(err)
 				}
-				return
+				// Stay alive: a failed write must not kill the only writer
+				// goroutine, or later resumed input would queue forever.
+				continue
 			}
 		}
 	}
@@ -456,7 +468,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			if err == nil {
 				a.update(func() {
 					if a.termLive(t) && a.client == cl {
-						t.inputReceived, t.pasteErr = true, nil
+						t.inputReceived, t.pasteErr, t.keyErr = true, nil, nil
 					}
 				})
 			}
@@ -568,7 +580,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			}
 		}
 	}
-	screen := &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect}
+	screen := &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect, toggleTerminal: a.toggleTerminalShortcut}
 	screen.onFocus = func() {
 		a.update(func() {
 			if a.termLive(t) {
@@ -826,7 +838,9 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 	s.applyLook(pal, cursorStyle, fontSize, copyOnSelect)
 	s.noteSize(t)
 	grid := terminal.View(s.view).Key("terminal-grid:"+t.key.ID).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).
-		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true)
+		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true).
+		OnShortcut(ui.Cmd|ui.Shift, ui.KeyT, s.toggleTerminal).
+		OnShortcut(ui.Ctrl|ui.Shift, ui.KeyT, s.toggleTerminal)
 	if t.focusGrid {
 		grid.Focus()
 		t.focusGrid = false

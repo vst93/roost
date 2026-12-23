@@ -294,6 +294,7 @@ func (a *App) takeWarmTerm(s core.Session) *termPane {
 	t.pane, t.key, t.source = cur, key, a.sourceOf(cur.Source)
 	t.snapshotCached = false
 	t.err, t.keyErr, t.pasteErr, t.resizeErr = nil, nil, nil, nil
+	t.resumeInput()
 	t.loading, t.cancel = false, nil
 	t.seq++
 	t.nativeTried = t.native != nil
@@ -319,6 +320,19 @@ func (a *App) termInScreen(k core.SessionKey) (*termPane, bool) {
 	return t, ok && t != nil
 }
 
+// resumeInput clears a paused keyboard and the error that paused it, so an
+// explicit focus or a return to a warm pane retries input instead of leaving
+// the pane silently dropping every key.
+func (t *termPane) resumeInput() {
+	if t == nil {
+		return
+	}
+	t.keyErr = nil
+	if t.native != nil {
+		t.native.resumeKeyboard()
+	}
+}
+
 // focusTermPane moves the keyboard and the selection to another tile of the
 // same screen, without closing the terminal or rebuilding the screen.
 func (a *App) focusTermPane(t *termPane) {
@@ -340,6 +354,7 @@ func (a *App) focusTermPane(t *termPane) {
 		}
 		a.navigation.record(t.key)
 	}
+	t.resumeInput()
 	t.focusGrid = true
 	a.refresh()
 }
@@ -352,7 +367,13 @@ func (a *App) openTerminal() {
 	if a.originalTerminalVisible() && identityOf(a.term.pane) == identityOf(s) {
 		if !a.terminalOnly() {
 			a.returnToChat()
+			return
 		}
+		a.term.resumeInput()
+		if !a.phone() {
+			a.term.focusGrid = true
+		}
+		a.refresh()
 		return
 	}
 	if a.term != nil {
@@ -365,11 +386,11 @@ func (a *App) openTerminal() {
 	a.closeFind()
 	a.turnGlide = turnGlide{}
 	t := a.takeWarmTerm(s)
-	reused := t != nil
 	if t == nil {
 		t = a.newScreenPane(s)
 	}
-	if reused {
+	t.resumeInput()
+	if !a.phone() {
 		t.focusGrid = true
 	}
 	a.term = t
@@ -657,9 +678,23 @@ func (a *App) terminalView() {
 		ui.DynamicOn(func() string {
 			a.rev.Get()
 			return a.terminalDeckKey()
-		}, func(_ string) {
+		}, func(string) {
 			if a.term == nil {
 				return
+			}
+			// The body is being made again, so the grids kept from the previous
+			// view are stale: a pending focus request must wait for the freshly
+			// drawn grid rather than focusing the one about to be disposed.
+			for _, pt := range a.terms {
+				if pt == nil {
+					continue
+				}
+				if pt.native != nil {
+					pt.native.grid = ui.Element{}
+				}
+				if pt.mobile != nil {
+					pt.mobile.grid = ui.Element{}
+				}
 			}
 			if a.deckActive() {
 				a.originalTerminalDeckView()
@@ -810,6 +845,7 @@ func (a *App) focusTerminalGrid(t *termPane) {
 	if t == nil {
 		return
 	}
+	t.resumeInput()
 	t.focusGrid = true
 	if t.native != nil && t.native.grid.Valid() {
 		t.native.grid.Focus()
