@@ -353,3 +353,23 @@ func TestUsageReadingPrefersTheExactOccupancy(t *testing.T) {
 		t.Fatalf("an empty frame invented a reading: %+v", got)
 	}
 }
+
+// A failed turn reports the service's error text as an error row, so the
+// conversation shows why no answer arrived.
+func TestMessageCompleteErrorBecomesErrorEvent(t *testing.T) {
+	s := newSink()
+	s.conn.stored["rt1"] = "saved1"
+	s.event("message.complete", "rt1", 3, map[string]any{
+		"text": "", "error": "provider returned 521", "failure_reason": "upstream",
+	})
+	if len(s.notes) != 1 {
+		t.Fatalf("notes = %+v", s.notes)
+	}
+	n := s.notes[0]
+	if n.Session != "saved1" || n.Event == nil || n.Event.Kind != core.EventError || n.Event.Text != "provider returned 521" {
+		t.Fatalf("error notice = %+v / %+v", n, n.Event)
+	}
+	if n.Status != core.StatusDone || !n.TranscriptChanged {
+		t.Fatalf("status/refresh = %v/%v", n.Status, n.TranscriptChanged)
+	}
+}

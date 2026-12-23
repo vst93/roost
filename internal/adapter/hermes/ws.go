@@ -461,6 +461,9 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 				InputTokens  int `json:"input_tokens"`
 				OutputTokens int `json:"output_tokens"`
 			} `json:"usage"`
+			Status        string `json:"status"`
+			Error         string `json:"error"`
+			FailureReason string `json:"failure_reason"`
 		}
 		_ = json.Unmarshal(p.Payload, &d)
 		text := ""
@@ -469,16 +472,32 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 		} else if d.Content != nil {
 			text = *d.Content
 		}
-		ev := core.Event{
-			ID: runtimeEventID(p.SessionID, p.Seq), Kind: core.EventMessage,
-			Role: core.RoleAssistant, Text: text, At: at,
-		}
+		errText := firstNonEmpty(d.Error, d.FailureReason)
+		baseID := runtimeEventID(p.SessionID, p.Seq)
+		var tokens *core.Tokens
 		if d.Usage != nil {
-			ev.Tokens = &core.Tokens{In: d.Usage.InputTokens, Out: d.Usage.OutputTokens}
+			tokens = &core.Tokens{In: d.Usage.InputTokens, Out: d.Usage.OutputTokens}
 		}
-		// The turn is complete: the window can replace the streamed tail with
-		// the service's own snapshot once, instead of waiting for a poll.
-		w.emit(core.Notice{Session: stored, Event: &ev, Status: core.StatusDone, TranscriptChanged: true})
+		if text != "" || errText == "" {
+			ev := core.Event{
+				ID: baseID, Kind: core.EventMessage,
+				Role: core.RoleAssistant, Text: text, At: at, Tokens: tokens,
+			}
+			if errText != "" {
+				w.emit(core.Notice{Session: stored, Event: &ev})
+			} else {
+				// The turn is complete: the window can replace the streamed tail
+				// with the service's own snapshot once, instead of waiting for a poll.
+				w.emit(core.Notice{Session: stored, Event: &ev, Status: core.StatusDone, TranscriptChanged: true})
+			}
+		}
+		if errText != "" {
+			errEv := core.Event{
+				ID: baseID + "-error", Kind: core.EventError,
+				Role: core.RoleSystem, Text: errText, At: at, Tokens: tokens,
+			}
+			w.emit(core.Notice{Session: stored, Event: &errEv, Status: core.StatusDone, TranscriptChanged: true})
+		}
 	case "thinking.delta", "reasoning.delta":
 		var d struct {
 			Text string `json:"text"`

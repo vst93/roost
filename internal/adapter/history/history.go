@@ -624,7 +624,8 @@ func (a *Adapter) mapLineState(line []byte, n int, codexPaginated *bool) []core.
 		// Tool calls, results, titles and headers can also carry content.
 		if !bytes.Contains(line, first) && !bytes.Contains(line, second) &&
 			!bytes.Contains(line, []byte(`"tool/`)) && !bytes.Contains(line, []byte(`"session`)) &&
-			!bytes.Contains(line, []byte(`\u`)) {
+			!bytes.Contains(line, []byte(`"error"`)) && !bytes.Contains(line, []byte(`"step/`)) &&
+			!bytes.Contains(line, []byte(`"turn/`)) && !bytes.Contains(line, []byte(`\u`)) {
 			return nil
 		}
 	}
@@ -643,7 +644,7 @@ func (a *Adapter) mapLineState(line []byte, n int, codexPaginated *bool) []core.
 
 func mapClaude(row map[string]any, n int) []core.Event {
 	typ, _ := row["type"].(string)
-	if typ != "user" && typ != "assistant" {
+	if typ != "user" && typ != "assistant" && typ != "error" {
 		return nil
 	}
 	id := fmt.Sprintf("l%d", n)
@@ -659,6 +660,22 @@ func mapClaude(row map[string]any, n int) []core.Event {
 	model, _ := msg["model"].(string)
 	if model == "<synthetic>" {
 		model = ""
+	}
+	if apiError, _ := row["isApiErrorMessage"].(bool); typ == "error" || apiError {
+		text := contentText(msg["content"])
+		if strings.TrimSpace(text) == "" {
+			text = errorMessageText(row["error"])
+		}
+		if strings.TrimSpace(text) == "" {
+			text = errorMessageText(msg)
+		}
+		if strings.TrimSpace(text) == "" {
+			text = errorMessageText(row)
+		}
+		if strings.TrimSpace(text) == "" {
+			return nil
+		}
+		return []core.Event{historyError(id, text, at)}
 	}
 	reasoning := core.ReasoningOf(row["effort"])
 	var tokens *core.Tokens
@@ -975,7 +992,7 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 		if strings.TrimSpace(text) != "" {
 			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: r, Text: text, At: at})
 		}
-		return piResponseMetadata(msg, out)
+		return piErrorEvents(msg, id, at, piResponseMetadata(msg, out))
 	}
 	blocks, _ := msg["content"].([]any)
 	var atts []core.Attachment
@@ -1017,7 +1034,31 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: r, At: at, Attachments: atts})
 		}
 	}
-	return piResponseMetadata(msg, out)
+	return piErrorEvents(msg, id, at, piResponseMetadata(msg, out))
+}
+
+// piErrorEvents turns Pi's failed/aborted assistant record into a visible
+// error row. Pi stores the provider's message in `errorMessage` and leaves
+// `content` empty, so the turn used to render as nothing at all.
+func piErrorEvents(msg map[string]any, id string, at time.Time, out []core.Event) []core.Event {
+	if role, _ := msg["role"].(string); role != "assistant" {
+		return out
+	}
+	stopReason, _ := msg["stopReason"].(string)
+	text := strings.TrimSpace(jsonText(msg["errorMessage"]))
+	if text == "" && strings.EqualFold(stopReason, "error") {
+		text = "The model request failed."
+	}
+	if text == "" {
+		return out
+	}
+	if n := len(out); n > 0 && out[n-1].Kind == core.EventMessage && strings.TrimSpace(out[n-1].Text) == text {
+		return out
+	}
+	if at.IsZero() {
+		at = timestamp(msg)
+	}
+	return append(out, historyError(id+"-error", text, at))
 }
 
 // Each assistant record describes one model response, including tool-only calls.

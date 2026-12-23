@@ -1190,6 +1190,10 @@ func eventsOf(m messageRow) []core.Event {
 		if strings.TrimSpace(text) != "" {
 			out = append(out, core.Event{ID: id, Kind: core.EventNotice, Role: core.RoleSystem, Text: text, At: at})
 		}
+	case "error":
+		if strings.TrimSpace(text) != "" {
+			out = append(out, core.Event{ID: id, Kind: core.EventError, Role: core.RoleSystem, Text: text, At: at})
+		}
 	}
 	for i, call := range toolCalls(m.ToolCalls) {
 		out = append(out, core.Event{

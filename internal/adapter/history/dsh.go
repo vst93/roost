@@ -394,23 +394,43 @@ func mapDSH(row map[string]any, n int) []core.Event {
 		if msg == nil {
 			return nil
 		}
+		var out []core.Event
 		text := dshContentText(msg["content"])
 		atts := attachmentsFromContent(msg["content"])
-		if !hasTextOrAttachments(text, atts) {
-			return nil
-		}
-		event := core.Event{ID: id, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at, Attachments: atts}
-		if source, _ := msg["source"].(map[string]any); source != nil {
-			event.Provider, _ = source["provider"].(string)
-			event.Model, _ = source["model"].(string)
-		}
-		if usage, _ := data["usage"].(map[string]any); usage != nil {
-			in, out := dshUsageTokens(usage)
-			if in > 0 || out > 0 {
-				event.Tokens = &core.Tokens{In: int(in), Out: int(out)}
+		if hasTextOrAttachments(text, atts) {
+			event := core.Event{ID: id, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at, Attachments: atts}
+			if source, _ := msg["source"].(map[string]any); source != nil {
+				event.Provider, _ = source["provider"].(string)
+				event.Model, _ = source["model"].(string)
 			}
+			if usage, _ := data["usage"].(map[string]any); usage != nil {
+				in, out := dshUsageTokens(usage)
+				if in > 0 || out > 0 {
+					event.Tokens = &core.Tokens{In: int(in), Out: int(out)}
+				}
+			}
+			out = append(out, event)
 		}
-		return []core.Event{event}
+		if errText := firstNonEmptyString(errorMessageText(data["error"]), errorMessageText(msg["error"])); errText != "" {
+			out = append(out, historyError(id+"-error", errText, at))
+		}
+		return out
+	case "step/end", "turn/end":
+		reason, _ := data["reason"].(map[string]any)
+		kind, _ := reason["kind"].(string)
+		switch strings.ToLower(strings.TrimSpace(kind)) {
+		case "error", "failed", "failure", "aborted", "cancelled":
+			text := firstNonEmptyString(errorMessageText(reason["message"]), errorMessageText(reason["error"]), errorMessageText(reason["detail"]))
+			if text == "" {
+				text = kind
+			}
+			return []core.Event{historyError(id+"-error", text, at)}
+		}
+	case "error":
+		text := firstNonEmptyString(errorMessageText(data["error"]), errorMessageText(data))
+		if text != "" {
+			return []core.Event{historyError(id, text, at)}
+		}
 	case "tool/call":
 		callID, _ := data["callId"].(string)
 		name, _ := data["name"].(string)

@@ -111,6 +111,32 @@ func historyTool(name, input string) core.Event {
 	return e
 }
 
+func historyError(id, text string, at time.Time) core.Event {
+	return core.Event{ID: id, Kind: core.EventError, Role: core.RoleSystem, Text: strings.TrimSpace(text), At: at}
+}
+
+// errorMessageText extracts the human-readable message from the different
+// error envelopes agents write: a string, an {message} object, or nested
+// {error: {message}} shapes.
+func errorMessageText(v any) string {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x)
+	case map[string]any:
+		for _, k := range []string{"message", "errorMessage", "error_message", "detail", "reason"} {
+			if s, ok := x[k].(string); ok && strings.TrimSpace(s) != "" {
+				return strings.TrimSpace(s)
+			}
+		}
+		for _, k := range []string{"error", "cause", "details"} {
+			if s := errorMessageText(x[k]); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
 func historyResult(id, callID, text string, at time.Time, failed bool) core.Event {
 	status := "completed"
 	if failed {

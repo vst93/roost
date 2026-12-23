@@ -288,6 +288,21 @@ func mapCodexMode(row map[string]any, n int, paginated bool) []core.Event {
 			return []core.Event{{ID: id, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at}}
 		case "item_completed":
 			return mapCodexCompleted(payload, id, at)
+		case "task_complete":
+			if text := errorMessageText(payload["error"]); text != "" {
+				return []core.Event{historyError(id+"-error", text, at)}
+			}
+		case "error", "stream_error":
+			text := errorMessageText(payload["error"])
+			if text == "" {
+				text = errorMessageText(payload["message"])
+			}
+			if text == "" {
+				text = errorMessageText(payload)
+			}
+			if text != "" {
+				return []core.Event{historyError(id+"-error", text, at)}
+			}
 		}
 	}
 	return nil

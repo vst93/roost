@@ -46,7 +46,7 @@ func (a *App) markdownDiagnostic(doc *parser.Document, index int) bool {
 
 func (a *App) diagnosticView(text string, collapsible bool) {
 	lines := strings.Count(strings.TrimRight(text, "\r\n"), "\n") + 1
-	box := ui.Column().Style(s.AlignSelf(s.Stretch), s.Background(a.pal.Code), s.Radius(RadiusCard), s.Overflow(s.Clip))
+	box := ui.Column().Style(s.AlignSelf(s.Stretch), s.Background(a.pal.Code), s.Radius(RadiusCard), s.BorderWidth(1), s.BorderColor(a.pal.Blocked.Alpha(.30)), s.Overflow(s.Clip))
 	// The box is folded by its own button, so the fold is a signal: a
 	// component's body runs once, and a plain value would never fold.
 	open := ui.NewSignal(false)
@@ -102,7 +102,7 @@ func (a *App) diagnosticView(text string, collapsible bool) {
 			} else if a.contentMode < 0 {
 				visible = false
 			}
-			if !collapsible || !visible {
+			if collapsible && !visible {
 				return
 			}
 			_, h := windowSize()

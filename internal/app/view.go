@@ -3308,7 +3308,10 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 		case core.EventTool, core.EventThinking:
 			a.foldedRow(e, w)
 		case core.EventError:
-			a.diagnosticView(e.Text, longDiagnostic(e.Text))
+			// A runtime error is the one thing a transcript must never fold away
+			// or reduce to an empty header: show the message, clamped to a
+			// scrollable height for a long traceback.
+			a.diagnosticView(e.Text, false)
 		case core.EventNotice:
 			if commandFailure(e.Text) {
 				a.diagnosticView(e.Text, longDiagnostic(e.Text))
@@ -3449,6 +3452,17 @@ func (a *App) thinkingGroupRow(it transcriptItem, prev core.Event, w float32) {
 func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 	open := it.open
 	summary, names, label := toolGroupSummary(it.group)
+	failed := false
+	for _, e := range it.group {
+		if e.ToolStatus == "failed" || e.ToolStatus == "error" {
+			failed = true
+			break
+		}
+	}
+	groupInk, iconName := a.pal.Text, "tool"
+	if failed {
+		groupInk, iconName = a.pal.Blocked, "alert"
+	}
 	grouped := sameRun(prev, it.ev)
 	gap := Space24
 	if prev.ID == "" {
@@ -3465,8 +3479,8 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 			row.Group()
 			row.Children(func() {
 				a.disclosureChevron(a.toolGroupOpen(it.ev.ID), 9, style.GroupHover(style.TextColor(a.pal.Text2)))
-				ui.Icon(icon("tool")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
-				ui.Text(summary).Style(style.Font("monospace"), style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.NoShrink(true))
+				ui.Icon(icon(iconName)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2)))
+				ui.Text(summary).Style(style.Font("monospace"), style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(groupInk), style.NoShrink(true))
 				if names != "" {
 					ui.Text(names).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(a.pal.Text3), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 				}
@@ -3519,6 +3533,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 		text += e.Output
 	}
 	toolName := ""
+	failed := e.Kind == core.EventTool && (e.ToolStatus == "failed" || e.ToolStatus == "error")
 	if e.Kind == core.EventTool {
 		toolName = e.Tool
 		if summary, output, ok := terminalResult(text); ok {
@@ -3529,16 +3544,20 @@ func (a *App) foldedRow(e core.Event, w float32) {
 	if e.Kind == core.EventThinking {
 		label = S("event.thinking")
 	}
+	labelInk, toolIcon := a.pal.Text2, "tool"
+	if failed {
+		labelInk, toolIcon = a.pal.Blocked, "alert"
+	}
 	ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
 		row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
 		row.Group()
 		row.Children(func() {
 			a.disclosureChevron(a.contentDisclosureOpen(e.ID), 9, style.GroupHover(style.TextColor(a.pal.Text2)))
 			if toolName != "" {
-				ui.Icon(icon("tool")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))).Tooltip(toolName).Label(toolName)
+				ui.Icon(icon(toolIcon)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))).Tooltip(toolName).Label(toolName)
 			}
-			if !a.searchRichText(label, 12, a.pal.Text2) {
-				ui.Text(label).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
+			if !a.searchRichText(label, 12, labelInk) {
+				ui.Text(label).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(labelInk), style.Grow(1), style.MaxLines(1))
 			}
 		})
 		row.OnClick(func() {
