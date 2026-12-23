@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/egoist/mygo"
 	"github.com/vst93/roost/internal/core"
@@ -25,6 +26,25 @@ func (appKeychain) Set(key string, value []byte) error { return mygo.Secrets.Set
 func (appKeychain) Delete(key string) error            { return mygo.Secrets.Delete(key) }
 
 var appSecrets sourceKeychain = appKeychain{}
+
+// secretStore is the credential store this window uses: the system keychain
+// normally, or the dev-only file beside settings.json under `mygo dev` (see
+// secret_file.go). Tests that inject a store set a.secrets before first use.
+func (a *App) secretStore() sourceKeychain {
+	a.secretStoreOnce.Do(func() {
+		if a.secrets != nil {
+			a.secretStoreImpl = a.secrets
+			return
+		}
+		if mygo.IsDev() && a.settings != nil && a.settings.Path() != "" {
+			dir := filepath.Dir(a.settings.Path())
+			a.secretStoreImpl = openDevSecretFile(filepath.Join(dir, "secrets.dev.json"), appSecrets)
+			return
+		}
+		a.secretStoreImpl = appSecrets
+	})
+	return a.secretStoreImpl
+}
 
 type sourceCredential struct {
 	field, value string
@@ -99,7 +119,7 @@ func (a *App) clearSourceCredentials() {
 		return
 	}
 	id := a.form.editing.ID
-	_, err := writeSourceCredentials(appSecrets, id, []sourceCredential{
+	_, err := writeSourceCredentials(a.secretStore(), id, []sourceCredential{
 		{field: "token", remove: true}, {field: "user", remove: true}, {field: "pass", remove: true},
 		{field: "sshpass", remove: true}, {field: "sshkeypass", remove: true},
 	})

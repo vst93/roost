@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/vst93/roost/internal/core"
@@ -214,5 +215,36 @@ func TestSplitScreenAcrossKindGroupsMarksSeparateRuns(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Fatalf("separated split panes lost their colour-matched label %q: %v", want, tt.Texts())
 		}
+	}
+}
+
+// Grouped by pane kind, the headings keep their fixed default order when a new
+// terminal or agent changes which kind owns the first row. Only a manual
+// heading drag changes that order.
+func TestPaneTypeGroupOrderIsStableAsPanesArrive(t *testing.T) {
+	sessions := []core.Session{
+		groupedPane("w1:s1", "shell", 1, "w1", "Roost", "w1:t1", true),
+		groupedPane("w1:a1", "agent", 2, "w1", "Roost", "w1:t2", false),
+	}
+	withEarlierShell := append([]core.Session{
+		groupedPane("w0:s0", "new shell", 0, "w0", "Earlier", "w0:t0", true),
+	}, sessions...)
+	titles := func(list []core.Session) []string {
+		a, tt, _ := dragApp(t, list, groupPaneType)
+		tt.Frame()
+		var out []string
+		for _, it := range a.sidebarItems() {
+			if it.header {
+				out = append(out, it.group.Title)
+			}
+		}
+		return out
+	}
+	want := []string{S("sidebar.agents"), S("sidebar.shells")}
+	if got := titles(sessions); !slices.Equal(got, want) {
+		t.Fatalf("kind headings = %v, want %v", got, want)
+	}
+	if got := titles(withEarlierShell); !slices.Equal(got, want) {
+		t.Fatalf("kind headings after a terminal arrived = %v, want %v", got, want)
 	}
 }

@@ -136,11 +136,11 @@ func TestTheHerdrGroupingsAreViewsOfOneList(t *testing.T) {
 
 	a.sidebarNav.grouping = groupPaneType
 	items = a.sidebarItems()
-	if len(items) != 4 || !items[0].header || items[0].group.Title != S("sidebar.shells") {
+	if len(items) != 4 || !items[0].header || items[0].group.Title != S("sidebar.agents") {
 		t.Fatalf("by kind: %+v", items)
 	}
-	if items[2].group.Title != S("sidebar.agents") {
-		t.Errorf("the second heading is %q, want the agents", items[2].group.Title)
+	if items[2].group.Title != S("sidebar.shells") {
+		t.Errorf("the second heading is %q, want the shells", items[2].group.Title)
 	}
 	// Every pane is still there, once: a grouping is a view, not a filter.
 	seen := map[string]int{}

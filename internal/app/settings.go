@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
@@ -1571,7 +1570,7 @@ func (a *App) saveSource() {
 		}
 		return vault.restore(oldKeyID, previousKey)
 	}
-	rollback, err := writeSourceCredentials(appSecrets, src.ID, []sourceCredential{
+	rollback, err := writeSourceCredentials(a.secretStore(), src.ID, []sourceCredential{
 		{field: "token", value: a.form.token.Get()},
 		{field: "user", value: a.form.user.Get()},
 		{field: "pass", value: a.form.pass.Get()},
@@ -1650,7 +1649,7 @@ func (a *App) removeSource(id core.SourceID) {
 		filters.sources.Set(kept)
 	}
 	for _, field := range []string{"token", "user", "pass", "sshpass", "sshkeypass"} {
-		if err := mygo.Secrets.Delete(string(id) + "/" + field); err != nil {
+		if err := a.secretStore().Delete(string(id) + "/" + field); err != nil {
 			a.toastErr(S("remote.credentialsLeft"))
 			break
 		}

@@ -190,18 +190,37 @@ func herdrGroupPersistKey(grouping int, k workspaceKey) string {
 	return ""
 }
 
-// orderHerdrGroups puts groups in the saved order of this grouping view;
-// groups the saved order does not know keep the order they first appeared in.
+// herdrGroupDefaultRank is the fixed default order of a grouping whose groups
+// have fixed identities, such as the two pane kinds. Without it the kind that
+// happens to own the first row would lead, so adding a terminal could swap the
+// headings even though nobody dragged them. Groupings whose groups come from
+// the data (workspace, source) keep the order their rows first give them.
+func herdrGroupDefaultRank(grouping int, key workspaceKey) (int, bool) {
+	if grouping != groupPaneType {
+		return 0, false
+	}
+	switch key.id {
+	case "sidebar.agents":
+		return 0, true
+	case "sidebar.shells":
+		return 1, true
+	}
+	return 0, false
+}
+
+// orderHerdrGroups puts groups in the saved order of this grouping view, then
+// in their fixed default order; groups the saved order does not know follow
+// the groups it names.
 func (a *App) orderHerdrGroups(grouping int, keys []workspaceKey) []workspaceKey {
-	if len(keys) < 2 || a.settings == nil {
+	if len(keys) < 2 {
 		return keys
 	}
-	prefs := a.settings.Get().HerdrGrouping[herdrGroupingName(grouping)]
-	if len(prefs.Order) == 0 {
-		return keys
+	var saved []string
+	if a.settings != nil {
+		saved = a.settings.Get().HerdrGrouping[herdrGroupingName(grouping)].Order
 	}
-	rank := make(map[string]int, len(prefs.Order))
-	for i, key := range prefs.Order {
+	rank := make(map[string]int, len(saved))
+	for i, key := range saved {
 		if _, seen := rank[key]; !seen {
 			rank[key] = i
 		}
@@ -216,6 +235,16 @@ func (a *App) orderHerdrGroups(grouping int, keys []workspaceKey) []workspaceKey
 		case okx:
 			return -1
 		case oky:
+			return 1
+		}
+		dx, okdx := herdrGroupDefaultRank(grouping, x)
+		dy, okdy := herdrGroupDefaultRank(grouping, y)
+		switch {
+		case okdx && okdy:
+			return cmp.Compare(dx, dy)
+		case okdx:
+			return -1
+		case okdy:
 			return 1
 		}
 		return 0

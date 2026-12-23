@@ -39,9 +39,18 @@ type App struct {
 	pending     []func()
 	secretMu    sync.Mutex
 	secretCache map[string]string
+	// secretStoreOnce picks the credential store once: the system keychain in
+	// release builds, a dev-only file beside settings.json in development so a
+	// rebuilt debug app is not asked for the login keychain password on every
+	// launch. secretStoreImpl is that chosen store.
+	secretStoreOnce sync.Once
+	secretStoreImpl sourceKeychain
 	// vaultSecrets lets tests stand in for the system credential store that
-	// wraps imported SSH keys; nil means mygo.Secrets.
+	// wraps imported SSH keys; nil means the window's secretStore.
 	vaultSecrets sourceKeychain
+	// secrets overrides the window's credential store (tests only); nil picks
+	// the keychain or the dev file in secretStore.
+	secrets      sourceKeychain
 	lastPasteSig string
 	lastPasteAt  time.Time
 	// resumeMu coalesces the burst of power/network wakeups a phone or laptop
@@ -686,7 +695,7 @@ func (a *App) syncRelay() {
 	} else {
 		tok = relay.GenerateToken()
 		a.relayToken = tok
-		_ = mygo.Secrets.Set("roost-relay/token", []byte(tok))
+		_ = a.secretStore().Set("roost-relay/token", []byte(tok))
 		a.rememberSecret("roost-relay", "token", tok)
 	}
 	srv := relay.NewServer(relay.Config{ListenAddr: listen, Token: tok, Targets: a.relayTargets(s)})
@@ -869,7 +878,7 @@ func (a *App) secret(id core.SourceID, field string) string {
 	}
 	a.secretMu.Unlock()
 	value := ""
-	if b, err := mygo.Secrets.Get(key); err == nil {
+	if b, err := a.secretStore().Get(key); err == nil {
 		value = string(b)
 	}
 	a.secretMu.Lock()
