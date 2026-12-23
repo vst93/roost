@@ -13,62 +13,31 @@ import (
 	"github.com/vst93/roost/internal/view"
 )
 
-type reorderFixture struct {
-	workspaceFixture
-	calls chan string
-}
-
-func (f reorderFixture) List(context.Context) ([]core.Session, error) {
-	var out []core.Session
-	for _, p := range []struct {
-		id, ws, label string
-		order, tab    int
-	}{
-		{"w1:p1", "w1", "Roost", 1, 1},
-		{"w1:p2", "w1", "Roost", 2, 2},
-		{"w2:p1", "w2", "Other", 1, 1},
-		{"w2:p2", "w2", "Other", 2, 2},
-		{"w3:p1", "w3", "Third", 1, 1},
-	} {
-		out = append(out, core.Session{ID: p.id, Title: "pane " + p.id, Agent: "pi", Status: core.StatusIdle,
-			Runtime: "tui", Workspace: p.ws, WorkspaceLabel: p.label, WorkspaceOrder: p.order,
-			Tab: p.ws + ":t" + string(rune('0'+p.tab)), TabLabel: p.id, TabOrder: p.tab, TerminalID: "term-" + p.id})
+// A drag in the herdr sidebar moves one screen block: split panes share a tab
+// and move together, while a separate tab in the same workspace keeps its own
+// place and is dragged on its own.
+func TestSidebarDragMovesOnlySplitScreenTogether(t *testing.T) {
+	sessions := []core.Session{
+		groupedPane("w1:p1", "split one", 1, "w1", "Roost", "w1:t1", false),
+		groupedPane("w1:p2", "split two", 1, "w1", "Roost", "w1:t1", true),
+		groupedPane("w1:p3", "other tab", 2, "w1", "Roost", "w1:t2", false),
+		groupedPane("w2:p1", "other workspace", 3, "w2", "Other", "w2:t1", false),
 	}
-	return out, nil
-}
-
-func (f reorderFixture) Reorder(_ context.Context, req adapter.ReorderRequest) error {
-	f.calls <- req.Session.ID + ">" + req.Before
-	return nil
-}
-
-// A drag in the herdr sidebar moves a whole workspace block: its panes have no
-// order of their own, so they stay together and the whole block lands among the
-// other workspaces.
-func TestSidebarDragMovesAWorkspaceBlock(t *testing.T) {
-	a := newTestNoSource(t)
-	t.Cleanup(a.client.Close)
-	f := reorderFixture{workspaceFixture: workspaceFixture{sent: make(chan string, 4)}, calls: make(chan string, 4)}
-	a.client.Add(t.Context(), core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}, func(core.Source) (adapter.Adapter, error) {
-		return f, nil
-	})
-	waitSessions(t, a)
-	a.setInventory(inventoryHerdr)
-	tt := ui.NewTester(a.View, 1240, 820)
+	a, tt, f := dragApp(t, sessions, groupNone)
 	tt.Frame()
-	rows := sidebarSessionRows(a.sidebarFeed.Peek())
-	if len(rows) != 5 {
-		t.Fatalf("sidebar has %d rows, want 5", len(rows))
+	rows := sidebarSessionRows(a.sidebarFeed.Get())
+	if got := []string{rows[0].Session.ID, rows[1].Session.ID, rows[2].Session.ID, rows[3].Session.ID}; !slices.Equal(got, []string{"w1:p1", "w1:p2", "w1:p3", "w2:p1"}) {
+		t.Fatalf("initial rows = %v", got)
 	}
-	if got := []string{rows[0].Session.ID, rows[1].Session.ID, rows[2].Session.ID}; got[0] != "w1:p1" || got[1] != "w1:p2" || got[2] != "w2:p1" {
-		t.Fatalf("initial rows = %+v", got)
-	}
-	if !a.reorderable() {
-		t.Fatal("the herdr sidebar is not reorderable")
-	}
-	center := func(i int) ui.Point {
-		b := a.sidebarRows[rows[i].Session.Key()].Bounds()
-		return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	center := func(id string) ui.Point {
+		for _, row := range sidebarSessionRows(a.sidebarFeed.Peek()) {
+			if row.Session.ID == id {
+				b := a.sidebarRows[row.Session.Key()].Bounds()
+				return ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+			}
+		}
+		t.Fatalf("no row %s", id)
+		return ui.Point{}
 	}
 	ids := func() []string {
 		var out []string
@@ -77,32 +46,36 @@ func TestSidebarDragMovesAWorkspaceBlock(t *testing.T) {
 		}
 		return out
 	}
-	// Drag the first workspace past the last: both of its panes move together.
-	tt.Drag(center(0), center(4))
-	tt.Advance(500 * time.Millisecond)
+	// Drag the split screen to the end: both panes move together and the
+	// separate tab of the same workspace stays where it was.
+	tt.Drag(center("w1:p1"), center("w2:p1"))
+	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
-	want := []string{"w2:p1", "w2:p2", "w3:p1", "w1:p1", "w1:p2"}
+	want := []string{"w1:p3", "w2:p1", "w1:p1", "w1:p2"}
 	if got := ids(); !slices.Equal(got, want) {
-		t.Fatalf("drag w1 to the end shows %v, want %v", got, want)
+		t.Fatalf("after dragging the split screen: %v, want %v", got, want)
 	}
-	if saved := a.settings.Get().HerdrOrder; len(saved) != 5 || saved[4] != "herdr\x00w1:p2" {
-		t.Errorf("saved order = %v, want the w1 block saved together", saved)
+	// A tab in the same workspace is its own block: dragging it moves only
+	// that tab, never the split screen beside it.
+	tt.Drag(center("w1:p3"), center("w2:p1"))
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	want = []string{"w2:p1", "w1:p3", "w1:p1", "w1:p2"}
+	if got := ids(); !slices.Equal(got, want) {
+		t.Fatalf("after dragging the separate tab: %v, want %v", got, want)
 	}
-	// A small nudge inside one workspace changes nothing: its panes are a unit.
+	// A drag inside the split screen changes nothing: its panes are one block.
 	before := a.settings.Get().HerdrOrder
-	rows = sidebarSessionRows(a.sidebarFeed.Peek())
-	b := a.sidebarRows[rows[0].Session.Key()].Bounds()
-	start := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
-	tt.Drag(start, ui.Point{X: start.X, Y: start.Y + 10})
-	tt.Advance(300 * time.Millisecond)
+	tt.Drag(center("w1:p1"), center("w1:p2"))
+	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	if got := a.settings.Get().HerdrOrder; !slices.Equal(got, before) {
-		t.Fatalf("dragging inside a workspace reordered it: %v -> %v", before, got)
+		t.Fatalf("dragging inside a split screen reordered it: %v -> %v", before, got)
 	}
 	select {
 	case got := <-f.calls:
-		t.Fatalf("a drag reached the runtime: %s", got)
-	case <-time.After(60 * time.Millisecond):
+		t.Fatalf("a drag reached the runtime: %+v", got)
+	default:
 	}
 }
 
@@ -231,13 +204,21 @@ func TestSidebarDragStaysInsideItsGroup(t *testing.T) {
 			t.Fatalf("no row %s", id)
 			return view.Row{}
 		}
-		// Dragging inside w1 changes nothing: the panes of one workspace are
-		// one block, and the view's groups are reordered by their headings.
+		// Dragging one tab over another inside w1 reorders only that workspace
+		// group's rows; the split/tab blocks are separate even when they share
+		// a workspace.
 		tt.Drag(center(findRow("w1:p2")), center(findRow("w1:p1")))
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
 		if got := a.settings.Get().HerdrOrder; len(got) != 0 {
-			t.Fatalf("a drag inside one workspace changed the order: %v", got)
+			t.Fatalf("a drag inside one workspace changed the flat order: %v", got)
+		}
+		wantRows := []string{
+			herdrOrderKey(core.SessionKey{Source: "herdr", ID: "w1:p2"}),
+			herdrOrderKey(core.SessionKey{Source: "herdr", ID: "w1:p1"}),
+		}
+		if got := a.settings.Get().HerdrGrouping["workspace"].Rows["workspace:w1"]; !slices.Equal(got, wantRows) {
+			t.Fatalf("workspace w1 row order = %v, want %v", got, wantRows)
 		}
 		headerPoint := func(title string) ui.Point {
 			for _, it := range a.sidebarItems() {
@@ -268,8 +249,8 @@ func TestSidebarDragStaysInsideItsGroup(t *testing.T) {
 			}
 			return out
 		}
-		if got := ids(); !slices.Equal(got, []string{"w2:p1", "w1:p1", "w1:p2"}) {
-			t.Fatalf("workspace header drag shows %v, want [w2:p1 w1:p1 w1:p2]", got)
+		if got := ids(); !slices.Equal(got, []string{"w2:p1", "w1:p2", "w1:p1"}) {
+			t.Fatalf("workspace header drag shows %v, want [w2:p1 w1:p2 w1:p1]", got)
 		}
 		select {
 		case req := <-f.calls:
@@ -443,8 +424,8 @@ func TestDroppedRowKeepsItsPlaceInTheLocalOrder(t *testing.T) {
 func TestDraggingFollowsThePointer(t *testing.T) {
 	sessions := []core.Session{
 		groupedPane("w1:p1", "one", 1, "w1", "Roost", "w1:t1", false),
-		groupedPane("w1:p2", "two", 2, "w1", "Roost", "w1:t2", false),
-		groupedPane("w2:p1", "other", 1, "w2", "Other", "w2:t1", false),
+		groupedPane("w1:p2", "two", 1, "w1", "Roost", "w1:t1", false),
+		groupedPane("w2:p1", "other", 2, "w2", "Other", "w2:t1", false),
 	}
 	a, tt, _ := dragApp(t, sessions, groupNone)
 	rows := sidebarSessionRows(a.sidebarFeed.Peek())

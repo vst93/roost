@@ -75,35 +75,24 @@ func (a *App) reorderable() bool {
 	return a.inventory.Peek() == inventoryHerdr && a.sidebarNav.sort == orderDefault
 }
 
-// moveRowBy moves one herdr row one slot up or down in the local order: the
-// phone's reorder gesture, where a drag would fight the scroll. In a grouped
-// view it moves the row's workspace block inside that group only, matching the
+// moveRowBy moves the herdr screen block containing a row one block up or down
+// in the local order: the phone's reorder gesture, where a drag would fight the
+// scroll. Split panes move as their one screen; another tab is another block.
+// In a grouped view it moves the block inside that group only, matching the
 // desktop heading and row drags.
 func (a *App) moveRowBy(s core.Session, delta int) {
 	if a.sidebarNav.grouping != groupNone {
 		a.moveGroupedRowBy(s, delta)
 		return
 	}
-	rows := a.herdrOrderedRows()
-	index := -1
-	for i, row := range rows {
-		if row.Session.Key() == s.Key() {
-			index = i
-			break
-		}
-	}
-	if index < 0 {
-		return
-	}
-	to := index + delta
-	if to < 0 || to >= len(rows) {
+	rows, ok := moveBlocksBy(a.herdrOrderedRows(), s.Key(), delta)
+	if !ok {
 		return
 	}
 	keys := make([]core.SessionKey, 0, len(rows))
 	for _, row := range rows {
 		keys = append(keys, row.Session.Key())
 	}
-	keys[index], keys[to] = keys[to], keys[index]
 	a.saveHerdrOrder(keys)
 }
 
@@ -131,13 +120,22 @@ func (a *App) moveGroupedRowBy(s core.Session, delta int) {
 			rows = append(rows, it.row)
 		}
 	}
-	if len(rows) < 2 {
-		return
+	if moved, ok := moveBlocksBy(rows, s.Key(), delta); ok {
+		a.saveHerdrGroupRowOrder(grouping, scope, moved)
+	}
+}
+
+// moveBlocksBy moves the screen block containing key by delta whole blocks
+// within rows and returns the flattened order. It reports false when the move
+// would leave the list or the key is absent.
+func moveBlocksBy(rows []view.Row, key core.SessionKey, delta int) ([]view.Row, bool) {
+	if len(rows) < 2 || delta == 0 {
+		return nil, false
 	}
 	var keys []workspaceKey
 	blocks := map[workspaceKey][]view.Row{}
 	for _, row := range rows {
-		k := herdrSpaceKey(row.Session)
+		k := herdrBlockKey(row.Session)
 		if _, ok := blocks[k]; !ok {
 			keys = append(keys, k)
 		}
@@ -146,7 +144,7 @@ func (a *App) moveGroupedRowBy(s core.Session, delta int) {
 	bi := -1
 	for i, k := range keys {
 		for _, row := range blocks[k] {
-			if row.Session.Key() == s.Key() {
+			if row.Session.Key() == key {
 				bi = i
 				break
 			}
@@ -157,14 +155,14 @@ func (a *App) moveGroupedRowBy(s core.Session, delta int) {
 	}
 	to := bi + delta
 	if bi < 0 || to < 0 || to >= len(keys) {
-		return
+		return nil, false
 	}
 	keys[bi], keys[to] = keys[to], keys[bi]
 	flat := make([]view.Row, 0, len(rows))
 	for _, k := range keys {
 		flat = append(flat, blocks[k]...)
 	}
-	a.saveHerdrGroupRowOrder(grouping, scope, flat)
+	return flat, true
 }
 
 // reorderSiblingsPhone reports whether the phone's move commands can act on a
@@ -579,15 +577,16 @@ func (a *App) groupReorderPointer(key workspaceKey, ev ui.PointerEvent) {
 			k := keys[to+1]
 			before = &k
 		}
-		order := moveWorkspaceKey(keys, keys[from], before)
+		order := moveKey(keys, keys[from], before)
 		a.saveHerdrGroupOrder(a.sidebarNav.grouping, order)
 	}
 }
 
 // reorderBlockSiblings collects the rows a drag may move among and groups them
-// into workspace blocks: panes in one workspace have no order of their own, so
-// they move together as one unit. Grouped, the drag stays inside the group the
-// row is shown under and moves whole workspace blocks within it.
+// into screen blocks: split panes share a tab and move together as one unit,
+// while tabs in one workspace are separate blocks with their own places.
+// Grouped, the drag stays inside the group the row is shown under and moves
+// whole screen blocks within it.
 func (a *App) reorderBlockSiblings(items []sidebarItem, key core.SessionKey) ([]view.Row, [][]view.Row, []workspaceKey, int, workspaceKey, bool) {
 	grouping := a.sidebarNav.grouping
 	grouped := grouping != groupNone
@@ -620,7 +619,7 @@ func (a *App) reorderBlockSiblings(items []sidebarItem, key core.SessionKey) ([]
 	var keys []workspaceKey
 	indexByKey := map[workspaceKey]int{}
 	for _, row := range rows {
-		k := herdrSpaceKey(row.Session)
+		k := herdrBlockKey(row.Session)
 		bi, ok := indexByKey[k]
 		if !ok {
 			bi = len(blocks)
@@ -640,9 +639,9 @@ func (a *App) reorderBlockSiblings(items []sidebarItem, key core.SessionKey) ([]
 	return nil, nil, nil, -1, workspaceKey{}, grouped
 }
 
-// reorderPointer drives a block-based drag: every row of the pressed workspace
-// follows the pointer, the workspace blocks it crosses slide aside to open its
-// slot, and the drop records the new workspace order.
+// reorderPointer drives a block-based drag: every row of the pressed screen
+// follows the pointer, the screen blocks it crosses slide aside to open its
+// slot, and the drop records the new block order.
 func (a *App) reorderPointer(s core.Session, ev ui.PointerEvent) {
 	switch ev.Kind {
 	case ui.PointerPress:
@@ -726,7 +725,7 @@ func (a *App) reorderPointer(s core.Session, ev ui.PointerEvent) {
 			a.reorder.dragY = 0
 			a.reorderBump()
 		}
-		// The lifted workspace block follows the pointer, clamped inside the
+		// The lifted screen block follows the pointer, clamped inside the
 		// run of sibling blocks so it cannot be dragged out of its section.
 		y := dy
 		if n := len(a.reorder.slots); n > 0 && a.reorder.from >= 0 && a.reorder.from < n {
@@ -842,12 +841,12 @@ func (a *App) reorderPointer(s core.Session, ev ui.PointerEvent) {
 		if a.reorder.scopeGrouped {
 			a.commitGroupRowMove(a.sidebarNav.grouping, a.reorder.scope, keys[from], before)
 		} else {
-			a.commitWorkspaceMove(keys[from], before)
+			a.commitBlockMove(keys[from], before)
 		}
 	}
 }
 
-// reorderLifted reports whether a row belongs to the workspace block being
+// reorderLifted reports whether a row belongs to the screen block being
 // dragged.
 func (a *App) reorderLifted(key core.SessionKey) bool {
 	if a.reorderSig != nil {
@@ -976,9 +975,9 @@ func (a *App) reorderRow(row ui.Element, s core.Session) {
 	})
 }
 
-// commitWorkspaceMove records a drop: the whole workspace block moves, before
-// another workspace block or to the end, and every pane stays inside its block.
-func (a *App) commitWorkspaceMove(moved workspaceKey, before *workspaceKey) {
+// commitBlockMove records a drop: the whole screen block moves, before another
+// screen block or to the end, and every split pane stays inside its block.
+func (a *App) commitBlockMove(moved workspaceKey, before *workspaceKey) {
 	rows := a.herdrOrderedRows()
 	if len(rows) == 0 {
 		return
@@ -986,13 +985,13 @@ func (a *App) commitWorkspaceMove(moved workspaceKey, before *workspaceKey) {
 	var keys []workspaceKey
 	blocks := map[workspaceKey][]view.Row{}
 	for _, row := range rows {
-		k := herdrSpaceKey(row.Session)
+		k := herdrBlockKey(row.Session)
 		if _, ok := blocks[k]; !ok {
 			keys = append(keys, k)
 		}
 		blocks[k] = append(blocks[k], row)
 	}
-	order := moveWorkspaceKey(keys, moved, before)
+	order := moveKey(keys, moved, before)
 	if len(order) != len(keys) {
 		return
 	}
@@ -1005,9 +1004,9 @@ func (a *App) commitWorkspaceMove(moved workspaceKey, before *workspaceKey) {
 	a.saveHerdrOrder(flat)
 }
 
-// moveWorkspaceKey puts moved at before (or the end when before is nil) in a
-// key order. It returns keys unchanged when moved is not in them.
-func moveWorkspaceKey(keys []workspaceKey, moved workspaceKey, before *workspaceKey) []workspaceKey {
+// moveKey puts moved at before (or the end when before is nil) in a key order.
+// It returns keys unchanged when moved is not in them.
+func moveKey[T comparable](keys []T, moved T, before *T) []T {
 	from := -1
 	for i, k := range keys {
 		if k == moved {
@@ -1018,7 +1017,7 @@ func moveWorkspaceKey(keys []workspaceKey, moved workspaceKey, before *workspace
 	if from < 0 {
 		return keys
 	}
-	remaining := make([]workspaceKey, 0, len(keys)-1)
+	remaining := make([]T, 0, len(keys)-1)
 	remaining = append(remaining, keys[:from]...)
 	remaining = append(remaining, keys[from+1:]...)
 	at := len(remaining)
@@ -1030,7 +1029,7 @@ func moveWorkspaceKey(keys []workspaceKey, moved workspaceKey, before *workspace
 			}
 		}
 	}
-	out := make([]workspaceKey, 0, len(keys))
+	out := make([]T, 0, len(keys))
 	out = append(out, remaining[:at]...)
 	out = append(out, moved)
 	out = append(out, remaining[at:]...)
@@ -1054,13 +1053,13 @@ func (a *App) commitGroupRowMove(grouping int, scope, moved workspaceKey, before
 	var keys []workspaceKey
 	blocks := map[workspaceKey][]view.Row{}
 	for _, row := range rows {
-		k := herdrSpaceKey(row.Session)
+		k := herdrBlockKey(row.Session)
 		if _, ok := blocks[k]; !ok {
 			keys = append(keys, k)
 		}
 		blocks[k] = append(blocks[k], row)
 	}
-	order := moveWorkspaceKey(keys, moved, before)
+	order := moveKey(keys, moved, before)
 	if len(order) != len(keys) {
 		return
 	}

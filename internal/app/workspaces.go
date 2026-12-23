@@ -37,9 +37,9 @@ func herdrRowOrder(x, y core.Session) int {
 	)
 }
 
-// herdrSpaceKey is the workspace identity panes are grouped and dragged by: a
-// named workspace merges across hosts as in the workspace grouping, while a
-// nameless one stays per-host.
+// herdrSpaceKey is the workspace identity panes are grouped by: a named
+// workspace merges across hosts as in the workspace grouping, while a nameless
+// one stays per-host.
 func herdrSpaceKey(s core.Session) workspaceKey {
 	if s.Workspace == "" {
 		return workspaceKey{source: s.Source, id: "", mode: groupWorkspace}
@@ -47,17 +47,28 @@ func herdrSpaceKey(s core.Session) workspaceKey {
 	return workspaceKey{id: s.Workspace, mode: groupWorkspace}
 }
 
-// normalizeHerdrSpaces keeps every workspace's panes together, in the order
-// their workspace first appears: panes in one workspace have no order of their
-// own, and the list draws and drags them as one block.
-func normalizeHerdrSpaces(rows []view.Row) []view.Row {
+// herdrBlockKey is the block a herdr row is dragged and ordered as: one screen
+// (tab). Split panes share a tab and move together; tabs created in the same
+// workspace have distinct ids and stay separate blocks. A pane with no tab
+// identity is its own block.
+func herdrBlockKey(s core.Session) workspaceKey {
+	if s.Tab == "" {
+		return workspaceKey{source: s.Source, id: s.ID, mode: groupWorkspace}
+	}
+	return workspaceKey{source: s.Source, id: s.Workspace + "\x00" + s.Tab, mode: groupWorkspace}
+}
+
+// normalizeHerdrBlocks keeps every screen's panes together, in the order the
+// screen first appears: a split tab draws and drags as one block, while separate
+// tabs in one workspace keep their own places in the order.
+func normalizeHerdrBlocks(rows []view.Row) []view.Row {
 	if len(rows) < 2 {
 		return rows
 	}
 	var keys []workspaceKey
 	blocks := map[workspaceKey][]view.Row{}
 	for _, row := range rows {
-		k := herdrSpaceKey(row.Session)
+		k := herdrBlockKey(row.Session)
 		if _, ok := blocks[k]; !ok {
 			keys = append(keys, k)
 		}
@@ -90,7 +101,7 @@ func (a *App) herdrItems(rows []view.Row) []sidebarItem {
 		return herdrRowOrder(x.Session, y.Session)
 	})
 	rows = a.applyHerdrOrder(rows)
-	rows = normalizeHerdrSpaces(rows)
+	rows = normalizeHerdrBlocks(rows)
 	markHerdrScreens(rows)
 	multi := rowsHaveMultipleSources(rows)
 	var out []sidebarItem
