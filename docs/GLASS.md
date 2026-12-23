@@ -69,6 +69,12 @@
   受光方向一致；它是材质高光，不是投影或外发光。
 - 数值门禁：`glass_baseline_test.go` 固定了 `primaryGlass` / `stopGlass` 的 alpha、rim 和
   refract，`composer_action_test.go` 固定了图标在两种主题下的对比度与 Stop 的浅染色。
+- 按钮内部是一颗液态玻璃球（`composer_orb.go`，`Draw` 直接绘制，不走材质基线的数值）：
+  球面受光、上下两层缓慢起伏的液面、沿利萨如轨迹游动的焦散光斑，以及左上方的定点高光；
+  中心在图标后留一层沉稳的底色（浅色主题的深色图标用浅底，其余用深底），液体仍从底色
+  透出并围绕边缘流动。不同状态有各自的色相：Send 用 Accent 蓝，发送中（busy）转青绿，
+  Stop 用 Danger 红，Stopping 是压暗的同色，不可用的 Send 是中性灰；状态切换时内部色调
+  按 `MotionOverlay` 交叉过渡，液体持续流动，`Reduce Motion` 下停在一帧静止的液面。
 
 ### 为什么顶栏那两个没有 rim
 

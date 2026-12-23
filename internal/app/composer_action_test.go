@@ -1,7 +1,9 @@
 package app
 
 import (
+	"image"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -114,4 +116,74 @@ func TestComposerActionGlassesKeepTheirGlyphContrast(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The action button's liquid light keeps moving while it rests, and stops
+// moving under Reduce Motion so the desktop's preference is honoured by the
+// drawing as well as by transitions.
+func TestComposerOrbLiquidMovesAndRestsUnderReduceMotion(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	var key core.SessionKey
+	for _, s := range a.client.Sessions() {
+		if s.Status != core.StatusWorking && s.Pending == 0 {
+			key = s.Key()
+			break
+		}
+	}
+	if key.ID == "" {
+		t.Fatal("no quiet session in the fixture")
+	}
+	a.open(key)
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click(S("composer.label")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("x")
+	tt.Frame()
+	tt.Advance(MotionOverlay)
+	tt.Frame()
+	send, ok := tt.AccessByRole(ui.RoleButton, S("composer.send"))
+	if !ok {
+		t.Fatalf("no send action for the orb: %v", tt.Texts())
+	}
+	moved := func(before, after *image.RGBA, r ui.Rect) int {
+		n := 0
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			for x := int(r.X); x < int(r.X+r.W); x++ {
+				c1, c2 := before.RGBAAt(x, y), after.RGBAAt(x, y)
+				d := abs(int(c1.R)-int(c2.R)) + abs(int(c1.G)-int(c2.G)) + abs(int(c1.B)-int(c2.B))
+				if d > 12 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	before := cloneImage(tt.Image())
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+	if moved(before, tt.Image(), send.Bounds) == 0 {
+		t.Error("the liquid light in the action orb never moved")
+	}
+
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	still := cloneImage(tt.Image())
+	tt.Advance(220 * time.Millisecond)
+	tt.Frame()
+	if n := moved(still, tt.Image(), send.Bounds); n != 0 {
+		t.Errorf("the orb moved %d pixels under Reduce Motion, want a still orb", n)
+	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
