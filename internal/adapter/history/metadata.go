@@ -101,6 +101,17 @@ func scanMetadata(kind Kind, path string) Metadata {
 		}
 		r = io.LimitReader(f, tail)
 	}
+	return scanMetadataReader(kind, r)
+}
+
+// ReadMetadataTail parses metadata from the last bytes of a session file. It
+// lets a remote pane read its route and context from a tail fetched over SSH
+// or a relay without copying the whole transcript locally.
+func ReadMetadataTail(kind Kind, data []byte) Metadata {
+	return scanMetadataReader(kind, bytes.NewReader(data))
+}
+
+func scanMetadataReader(kind Kind, r io.Reader) Metadata {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
 	if d := driverFor(kind); d != nil && d.metadata != nil {

@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -236,6 +237,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/rpc", s.withAuth(s.handleRPC))
 	mux.HandleFunc("/v1/rpc-stream", s.withStreamAuth(s.handleRPCStream))
 	mux.HandleFunc("/v1/stream", s.withStreamAuth(s.handleBinaryStream))
+	mux.HandleFunc("/v1/file-tail", s.withAuth(s.handleFileTail))
 	mux.HandleFunc("/v1/hermes/", s.withProxyAuth(s.handleHermesProxy))
 	mux.HandleFunc("/v1/hermes-target/", s.withProxyAuth(s.handleHermesTargetProxy))
 	return s.withCORS(mux)
@@ -532,6 +534,84 @@ func (s *Server) handleTargets(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"targets": out})
+}
+
+// maxRelayFileTail bounds the tail bytes one file-tail request may return. A
+// session metadata reader needs at most 512 KiB; the ceiling keeps the relay
+// from becoming a general-purpose file download endpoint.
+const maxRelayFileTail = 1 << 20
+
+// handleFileTail returns the last bytes of a session file on the relay host.
+// It exists so a remote herdr pane can read its agent's model and context from
+// the same session file a local pane reads, instead of only the Pi extension's
+// tokens. Paths must be absolute and targets must be herdr runtimes.
+func (s *Server) handleFileTail(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	q := r.URL.Query()
+	if q.Get("socket") != "" {
+		http.Error(w, "socket override is not allowed; use target_id", http.StatusBadRequest)
+		return
+	}
+	targetID, path := q.Get("target_id"), q.Get("path")
+	if targetID == "" || path == "" || !filepath.IsAbs(path) {
+		http.Error(w, "missing target_id or absolute path", http.StatusBadRequest)
+		return
+	}
+	s.mu.RLock()
+	target, ok := s.targets[targetID]
+	s.mu.RUnlock()
+	if !ok {
+		http.Error(w, "unknown target", http.StatusNotFound)
+		return
+	}
+	if target.Kind != "herdr-tui" && target.Kind != "herdr-core" {
+		http.Error(w, "target does not expose session files", http.StatusBadRequest)
+		return
+	}
+	max := int64(512 << 10)
+	if raw := q.Get("max"); raw != "" {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v > 0 {
+			max = v
+		}
+	}
+	if max > maxRelayFileTail {
+		max = maxRelayFileTail
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			http.Error(w, "file not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "cannot read file", http.StatusInternalServerError)
+		return
+	}
+	if !st.Mode().IsRegular() {
+		http.Error(w, "file not found", http.StatusNotFound)
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		http.Error(w, "cannot read file", http.StatusInternalServerError)
+		return
+	}
+	defer f.Close()
+	start := st.Size() - max
+	if start < 0 {
+		start = 0
+	}
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		http.Error(w, "cannot read file", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Roost-File-Size", strconv.FormatInt(st.Size(), 10))
+	w.Header().Set("X-Roost-File-Mod", strconv.FormatInt(st.ModTime().Unix(), 10))
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, io.LimitReader(f, max))
 }
 
 func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
@@ -1146,6 +1226,52 @@ func callRPC(ctx context.Context, hc *http.Client, base, token, targetID, socket
 		return nil, fmt.Errorf("relay %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
 	}
 	return data, nil
+}
+
+// FetchRelayFileTail reads the last maxBytes of a session file on the relay
+// host. It mirrors FetchSSHFileTail for relay-http sources so remote panes get
+// the same model, reasoning and context readings as local ones.
+func FetchRelayFileTail(ctx context.Context, endpoint, token, targetID, path string, maxBytes int64, dst io.Writer) (size, mod int64, err error) {
+	hc, base, err := RelayHTTPClient(endpoint, token)
+	if err != nil {
+		return 0, 0, err
+	}
+	u, err := url.Parse(base + "/v1/file-tail")
+	if err != nil {
+		return 0, 0, err
+	}
+	q := u.Query()
+	q.Set("target_id", targetID)
+	q.Set("path", path)
+	if maxBytes > 0 {
+		q.Set("max", strconv.FormatInt(maxBytes, 10))
+	}
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		if resp.StatusCode == http.StatusNotFound {
+			return 0, 0, fmt.Errorf("%w: %s", os.ErrNotExist, path)
+		}
+		return 0, 0, fmt.Errorf("relay %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	size, _ = strconv.ParseInt(resp.Header.Get("X-Roost-File-Size"), 10, 64)
+	mod, _ = strconv.ParseInt(resp.Header.Get("X-Roost-File-Mod"), 10, 64)
+	if _, err := io.Copy(dst, io.LimitReader(resp.Body, maxRelayFileTail+1)); err != nil {
+		return 0, 0, err
+	}
+	return size, mod, nil
 }
 
 // DialRPCStream adapts Roost Relay's /v1/rpc HTTP endpoint into a net.Conn

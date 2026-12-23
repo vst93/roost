@@ -284,3 +284,110 @@ func fetchSSHFileOnce(ctx context.Context, client *ssh.Client, path string, offs
 	}
 	return size, mod, remotePrefix, written, nil
 }
+
+// FetchSSHFileTail reads the last maxBytes of a remote file together with the
+// file's full size and mtime. It lets a remote pane read the metadata at the
+// tail of its agent's session file without transferring a long transcript.
+func FetchSSHFileTail(ctx context.Context, cfg SSHConfig, path string, maxBytes int64, dst io.Writer) (size, mod int64, err error) {
+	if maxBytes <= 0 {
+		maxBytes = 512 << 10
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		lease, reused, err := sshPool.acquire(ctx, cfg)
+		if err != nil {
+			return 0, 0, err
+		}
+		size, mod, written, err := fetchSSHFileTailOnce(ctx, lease.client, path, maxBytes, dst)
+		if err == nil {
+			lease.release()
+			return size, mod, nil
+		}
+		var exit *ssh.ExitError
+		if !written && !errors.As(err, &exit) && reused && ctx.Err() == nil {
+			lease.evict()
+			continue
+		}
+		lease.release()
+		if errors.As(err, &exit) {
+			switch exit.ExitStatus() {
+			case 2:
+				return 0, 0, fmt.Errorf("%w: %s", fs.ErrNotExist, path)
+			case 3:
+				return 0, 0, fmt.Errorf("%w: %s", fs.ErrPermission, path)
+			}
+		}
+		if ctx.Err() != nil {
+			return 0, 0, ctx.Err()
+		}
+		return 0, 0, fmt.Errorf("%w: reading %s: %v", ErrSSHRemote, path, err)
+	}
+	return 0, 0, fmt.Errorf("%w: reading %s", ErrSSHRemote, path)
+}
+
+const sshFileTailScript = `p="$1"; n="$2"
+[ -f "$p" ] || exit 2
+[ -r "$p" ] || exit 3
+s=$(wc -c < "$p") || exit 4
+m=$(stat -c %Y "$p" 2>/dev/null || stat -f %m "$p" 2>/dev/null || echo 0)
+printf '%s %s\n' "$s" "$m" || exit 5
+if [ "$s" -gt "$n" ]; then
+  tail -c "$n" "$p" || exit 6
+elif [ "$s" -gt 0 ]; then
+  cat "$p" || exit 6
+fi
+exit 0`
+
+func sshFileTailCommand(path string, maxBytes int64) string {
+	return "sh -c " + shellQuote(sshFileTailScript) + " sh " + shellQuote(path) + " " + strconv.FormatInt(maxBytes, 10)
+}
+
+func fetchSSHFileTailOnce(ctx context.Context, client *ssh.Client, path string, maxBytes int64, dst io.Writer) (size, mod int64, written bool, err error) {
+	sess, err := client.NewSession()
+	if err != nil {
+		return 0, 0, false, err
+	}
+	defer sess.Close()
+	stop := context.AfterFunc(ctx, func() { _ = sess.Close() })
+	defer stop()
+
+	stdout, err := sess.StdoutPipe()
+	if err != nil {
+		return 0, 0, false, err
+	}
+	if err := sess.Start(sshFileTailCommand(path, maxBytes)); err != nil {
+		return 0, 0, false, err
+	}
+	rd := bufio.NewReaderSize(stdout, 32<<10)
+	line, err := rd.ReadString('\n')
+	if err != nil {
+		if waitErr := sess.Wait(); waitErr != nil {
+			return 0, 0, false, waitErr
+		}
+		return 0, 0, false, err
+	}
+	fields := strings.Fields(line)
+	if len(fields) != 2 {
+		if waitErr := sess.Wait(); waitErr != nil {
+			return 0, 0, false, waitErr
+		}
+		return 0, 0, false, fmt.Errorf("unexpected header %q", line)
+	}
+	size, err = strconv.ParseInt(fields[0], 10, 64)
+	if err != nil {
+		_ = sess.Wait()
+		return 0, 0, false, fmt.Errorf("unexpected size %q", fields[0])
+	}
+	mod, err = strconv.ParseInt(fields[1], 10, 64)
+	if err != nil {
+		_ = sess.Wait()
+		return 0, 0, false, fmt.Errorf("unexpected mtime %q", fields[1])
+	}
+	if _, err := io.Copy(dst, rd); err != nil {
+		_ = sess.Wait()
+		return 0, 0, true, err
+	}
+	if err := sess.Wait(); err != nil {
+		return 0, 0, true, err
+	}
+	return size, mod, false, nil
+}

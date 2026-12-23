@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -726,5 +727,46 @@ func TestRelayHTTPClientSharesTransportPerEndpoint(t *testing.T) {
 	}
 	if c1.Transport == nil || c1.Transport != c2.Transport {
 		t.Fatal("two clients for the same relay endpoint did not share a transport")
+	}
+}
+
+// A relay-http remote source can read the tail of a session file on the relay
+// host, so its herdr panes recognise model and context like SSH sources do.
+func TestRelayFileTailReturnsLastBytesAndRequiresAuth(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	content := []byte("0123456789abcdefghij")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(Config{
+		Token:   "secret-token",
+		Targets: []Target{{ID: "herdr-tui", Kind: "herdr-tui", Addr: filepath.Join(dir, "herdr.sock")}},
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/v1/file-tail?target_id=herdr-tui&path=" + path + "&max=8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", resp.StatusCode)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var tail strings.Builder
+	size, mod, err := FetchRelayFileTail(ctx, ts.URL, "secret-token", "herdr-tui", path, 8, &tail)
+	if err != nil {
+		t.Fatalf("relay tail fetch: %v", err)
+	}
+	if size != int64(len(content)) || mod == 0 || tail.String() != "cdefghij" {
+		t.Fatalf("tail = size %d mod %d body %q", size, mod, tail.String())
+	}
+	var missing strings.Builder
+	if _, _, err := FetchRelayFileTail(ctx, ts.URL, "secret-token", "herdr-tui", filepath.Join(dir, "absent.jsonl"), 8, &missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing file error = %v, want os.ErrNotExist", err)
 	}
 }

@@ -77,6 +77,11 @@ type Config struct {
 	// between agents checks metadata instead of re-reading the whole file. When
 	// nil, FetchFile is used the old way.
 	FetchFileMeta func(ctx context.Context, path string, offset int64, prefixHash string, knownMod int64, dst io.Writer) (size, mod int64, remotePrefix string, err error)
+	// FetchFileTail reads the last maxBytes of a session file on the remote
+	// host and returns the file's full size and mtime. It lets a remote pane
+	// read model, reasoning and context from its agent's session file without
+	// copying the whole transcript.
+	FetchFileTail func(ctx context.Context, path string, maxBytes int64, dst io.Writer) (size, mod int64, err error)
 	// Branch reads the branch checked out at dir on the host that runs the
 	// runtime. herdr's pane listing does not report a branch, so a remote
 	// connection sets this to read the far-side repository; a local connection
@@ -141,6 +146,10 @@ type Adapter struct {
 	mirrorMu  sync.Mutex
 	mirrorDir string
 	mirrors   map[string]*mirrorState
+	// metaMu guards cached remote session metadata, keyed by agent kind and
+	// remote path, so a list or watch burst does not re-read the same tail.
+	metaMu    sync.Mutex
+	metaCache map[string]*remoteMetaEntry
 	// Switching between a few agents must not pay for a new SSH round trip for
 	// the same unchanged screen or layout. Both caches are short-lived: they
 	// bridge a revisit, while the live terminal stream and the regular list
@@ -665,8 +674,11 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	}
 	local := a.localFilesystem()
 	branches := map[string]string{}
-	if !local && a.cfg.Branch != nil {
-		branches = a.remoteBranches(ctx, panes)
+	if !local {
+		if a.cfg.Branch != nil {
+			branches = a.remoteBranches(ctx, panes)
+		}
+		a.prefetchRemoteMetadata(ctx, panes)
 	}
 	files, sources := map[string]string{}, map[string]string{}
 	refs := map[string]core.SessionRef{}
@@ -709,7 +721,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			resolved = applyAgentContextWith(&s, e, agentCwds[strings.ToLower(firstNonEmpty(e.AgentSession.Agent, e.Agent))+"|"+firstNonEmpty(e.Foreground, e.Cwd)] <= 1)
 			s.GitBranch = cachedGitBranch(s.Cwd)
 		} else {
-			applyRemoteAgentContext(&s, e)
+			a.applyRemoteAgentContext(ctx, &s, e, false)
 			s.GitBranch = branches[s.Cwd]
 		}
 		// A pane with no title at all falls back to the directory it runs in,
@@ -728,7 +740,8 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 				files[e.PaneID] = resolved
 				sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
 			}
-		} else if a.cfg.FetchFile != nil && e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
+		} else if (a.cfg.FetchFile != nil || a.cfg.FetchFileMeta != nil || a.cfg.FetchFileTail != nil) &&
+			e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
 			files[e.PaneID] = e.AgentSession.Value
 			sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
 		}

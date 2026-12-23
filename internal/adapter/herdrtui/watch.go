@@ -204,7 +204,7 @@ func (a *Adapter) watchSubscription(ctx context.Context, paneIDs []string) error
 			// leaving no pane.updated event, so re-resolve the file before the
 			// reload rather than trusting the cached path.
 			a.forgetSessionFile(d.PaneID)
-			a.emitNotice(core.Notice{Session: d.PaneID, Status: statusOf(d.AgentStatus), Usage: a.paneUsage(d.PaneID, nil), TranscriptChanged: true})
+			a.emitNotice(core.Notice{Session: d.PaneID, Status: statusOf(d.AgentStatus), Usage: a.paneUsage(ctx, d.PaneID, nil, true), TranscriptChanged: true})
 		case "pane_updated", "pane.updated":
 			var p agentEntry
 			if json.Unmarshal(event.Data, &p) != nil || p.PaneID == "" {
@@ -222,7 +222,7 @@ func (a *Adapter) watchSubscription(ctx context.Context, paneIDs []string) error
 			if sr := sessionReference(p.AgentSession); sr != nil {
 				ref = *sr
 			}
-			a.emitNotice(core.Notice{Session: p.PaneID, Usage: a.paneUsage(p.PaneID, &p), AgentSession: &ref, TranscriptChanged: changed})
+			a.emitNotice(core.Notice{Session: p.PaneID, Usage: a.paneUsage(ctx, p.PaneID, &p, true), AgentSession: &ref, TranscriptChanged: changed})
 		}
 	}
 }

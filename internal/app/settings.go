@@ -1465,6 +1465,9 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 			cfg.FetchFileMeta = func(ctx context.Context, path string, offset int64, prefixHash string, knownMod int64, dst io.Writer) (int64, int64, string, error) {
 				return relay.FetchSSHFileKnown(ctx, sshCfg, path, offset, prefixHash, knownMod, dst)
 			}
+			cfg.FetchFileTail = func(ctx context.Context, path string, maxBytes int64, dst io.Writer) (int64, int64, error) {
+				return relay.FetchSSHFileTail(ctx, sshCfg, path, maxBytes, dst)
+			}
 			cfg.Branch = func(ctx context.Context, dir string) (string, bool, error) {
 				return relay.FetchSSHBranch(ctx, sshCfg, dir)
 			}
@@ -1481,6 +1484,9 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 			}
 			cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialBinaryStream(ctx, src.Addr, token, targetID, "")
+			}
+			cfg.FetchFileTail = func(ctx context.Context, path string, maxBytes int64, dst io.Writer) (int64, int64, error) {
+				return relay.FetchRelayFileTail(ctx, src.Addr, token, targetID, path, maxBytes, dst)
 			}
 		}
 		return herdrtui.New(cfg), nil

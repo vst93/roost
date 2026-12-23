@@ -77,9 +77,11 @@ func (a *Adapter) handleCommandReply(ctx context.Context, w *wsConn, runtime str
 		if message == "" {
 			return notice, nil
 		}
-		if _, err := w.call(ctx, "prompt.submit", submitParams(runtime, message)); err != nil {
+		rawSubmit, err := w.call(ctx, "prompt.submit", submitParams(runtime, message))
+		if err != nil {
 			return "", err
 		}
+		a.noteSubmitStatus(session.ID, rawSubmit)
 		return joinCommandText(reply.Notice, reply.Display), nil
 	case "alias":
 		if strings.TrimSpace(reply.Target) == "" {

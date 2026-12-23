@@ -81,10 +81,12 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 			text = fmt.Sprintf("[User attached images: %s]", strings.Join(names, ", "))
 		}
 	}
-	if _, err := w.call(ctx, "prompt.submit", submitParams(runtime, text)); err != nil {
+	raw, err := w.call(ctx, "prompt.submit", submitParams(runtime, text))
+	if err != nil {
 		detachImages()
 		return err
 	}
+	a.noteSubmitStatus(req.Session, raw)
 	return nil
 }
 

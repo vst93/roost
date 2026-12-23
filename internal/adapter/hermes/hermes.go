@@ -117,6 +117,13 @@ type Adapter struct {
 	// info that arrived seconds ago.
 	usageMu sync.Mutex
 	usageAt map[string]time.Time
+	// activeListUnsupported remembers that this gateway has no
+	// session.active_list, so a listing does not ask for it on every poll.
+	activeListUnsupported atomic.Bool
+	// lastActiveStatuses is the last status emitted from the gateway's active
+	// session snapshot, so only real changes reach the window.
+	statusMu           sync.Mutex
+	lastActiveStatuses map[string]core.Status
 	// room state cache reuses a room's state when groups.list reports the same
 	// revision, sequence and timestamp; only changed rooms ask for state.
 	roomCacheMu   sync.Mutex
@@ -511,6 +518,17 @@ func (a *Adapter) listOnce(ctx context.Context) ([]core.Session, error) {
 		a.listTotal.Store(int64(total))
 	} else {
 		a.listTotal.Store(int64(len(out)))
+	}
+	// The REST listing has no live status: a turn started from another client,
+	// a TUI, or a phone is invisible there. The gateway's process-wide active
+	// session snapshot names each stored conversation and its own status word,
+	// which is what makes Working and Needs-you show up over a remote link too.
+	if statuses, ok := a.activeStatuses(ctx, false); ok {
+		for i := range out {
+			if st, found := statuses[out[i].ID]; found {
+				out[i].Status = st
+			}
+		}
 	}
 	// The runtime's own status wins over the REST row's guess, when the
 	// gateway is connected and knows better.

@@ -747,14 +747,24 @@ func (a *Adapter) Watch(ctx context.Context, emit func(core.Notice)) error {
 		ask.Source = a.cfg.SourceID
 		emit(core.Notice{Source: a.cfg.SourceID, Session: ask.Session, Ask: &ask})
 	}
-	select {
-	case <-ctx.Done():
-		return nil
-	case <-w.closed:
-		if cause := w.cause(); cause != nil {
-			return cause
+	// An already-running or waiting session has no live event left to replay
+	// here, so read the gateway's process-wide active snapshot once now and
+	// keep reconciling it while the watch stays open.
+	a.syncActiveStatuses(ctx, emit)
+	ticker := time.NewTicker(activeListInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-w.closed:
+			if cause := w.cause(); cause != nil {
+				return cause
+			}
+			return nil
+		case <-ticker.C:
+			a.syncActiveStatuses(ctx, emit)
 		}
-		return nil
 	}
 }
 
@@ -1001,6 +1011,7 @@ func (a *Adapter) resumeSession(ctx context.Context, w *wsConn, stored string) (
 		StoredSessionID     string           `json:"stored_session_id"`
 		SessionKey          string           `json:"session_key"`
 		Resumed             string           `json:"resumed"`
+		Status              string           `json:"status"`
 		ExecutionGeneration int64            `json:"execution_generation"`
 		Prompts             []snapshotPrompt `json:"prompts"`
 	}
@@ -1027,6 +1038,9 @@ func (a *Adapter) resumeSession(ctx context.Context, w *wsConn, stored string) (
 	a.mu.Lock()
 	a.generation[rt] = snap.ExecutionGeneration
 	a.mu.Unlock()
+	if st := activeStatusOf(snap.Status); st == core.StatusWorking || st == core.StatusBlocked {
+		a.notice(core.Notice{Session: stored, Status: st})
+	}
 	return rt, nil
 }
 
@@ -1171,9 +1185,11 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 		if rt == "" {
 			rt = stored
 		}
-		if _, err := w.call(ctx, "prompt.submit", submitParams(rt, opts.Text)); err != nil {
+		rawSubmit, err := w.call(ctx, "prompt.submit", submitParams(rt, opts.Text))
+		if err != nil {
 			return core.Session{}, err
 		}
+		a.noteSubmitStatus(stored, rawSubmit)
 	}
 	return core.Session{
 		ID:       stored,
@@ -1185,4 +1201,172 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 		Updated:  time.Now(),
 		Writable: true,
 	}, nil
+}
+
+// activeSessionRow is one entry of `session.active_list`: the gateway's own
+// process-wide view of live conversations. `id` is the runtime id minted for
+// the connection and `session_key` is the stored id the listing and transcript
+// use; `status` is the service's word (waiting, working, starting, idle).
+type activeSessionRow struct {
+	ID         string `json:"id"`
+	SessionKey string `json:"session_key"`
+	Status     string `json:"status"`
+	Title      string `json:"title"`
+}
+
+// activeStatusOf maps the gateway's live status vocabulary onto roost's. An
+// unknown word answers "" rather than guessing, so the list keeps whatever the
+// REST row already said.
+func activeStatusOf(word string) core.Status {
+	switch strings.ToLower(strings.TrimSpace(word)) {
+	case "waiting", "blocked":
+		return core.StatusBlocked
+	case "working", "starting", "streaming", "running":
+		return core.StatusWorking
+	case "idle":
+		return core.StatusIdle
+	}
+	return ""
+}
+
+// activeStatuses reads session.active_list and returns stored session id ->
+// status. It also records each runtime-id to stored-id mapping in the
+// connection so live events for a session this client never resumed still name
+// the row the sidebar knows. A gateway without the method answers "not found"
+// once; the caller keeps the listing's own statuses.
+func (a *Adapter) activeStatuses(ctx context.Context, connect bool) (map[string]core.Status, bool) {
+	if a.activeListUnsupported.Load() {
+		return nil, false
+	}
+	var w *wsConn
+	if connect {
+		var err error
+		w, err = a.conn(ctx)
+		if err != nil {
+			return nil, false
+		}
+	} else {
+		// A listing does not dial the runtime socket just to ask for statuses:
+		// Watch opens it right after the list and reads the active snapshot
+		// immediately. When a watch is already open, the listing still overlays
+		// the fresh statuses without another connection.
+		a.mu.Lock()
+		w = a.ws
+		a.mu.Unlock()
+		if w == nil {
+			return nil, false
+		}
+		select {
+		case <-w.closed:
+			return nil, false
+		default:
+		}
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	raw, err := w.call(callCtx, "session.active_list", map[string]any{})
+	if err != nil {
+		if isMethodNotFound(err) || isMethodUnavailable(err) {
+			a.activeListUnsupported.Store(true)
+		}
+		return nil, false
+	}
+	var payload struct {
+		Sessions []activeSessionRow `json:"sessions"`
+	}
+	if json.Unmarshal(raw, &payload) != nil {
+		return nil, false
+	}
+	out := map[string]core.Status{}
+	w.stMu.Lock()
+	for _, row := range payload.Sessions {
+		if row.ID != "" && row.SessionKey != "" {
+			w.stored[row.ID] = row.SessionKey
+		}
+		stored := row.SessionKey
+		if stored == "" && row.ID != "" {
+			stored = w.stored[row.ID]
+		}
+		if stored == "" {
+			stored = row.ID
+		}
+		if stored == "" {
+			continue
+		}
+		if st := activeStatusOf(row.Status); st != "" {
+			out[stored] = st
+		}
+	}
+	w.stMu.Unlock()
+	return out, true
+}
+
+// activeListInterval is how often an open watch re-reads the gateway's live
+// session snapshot. Push events only stream a session this connection holds,
+// so a turn running in another client or terminal would otherwise never change
+// its row; the interval is a variable so tests can shorten it.
+var activeListInterval = 3 * time.Second
+
+// syncActiveStatuses reads the live session snapshot and emits a notice only
+// when a session's status changed. Idle snapshots clear a previous working or
+// waiting status, while a session that simply disappears also returns to idle.
+func (a *Adapter) syncActiveStatuses(ctx context.Context, emit func(core.Notice)) {
+	statuses, ok := a.activeStatuses(ctx, true)
+	if !ok {
+		return
+	}
+	a.statusMu.Lock()
+	if a.lastActiveStatuses == nil {
+		a.lastActiveStatuses = map[string]core.Status{}
+	}
+	prev := a.lastActiveStatuses
+	next := make(map[string]core.Status, len(statuses))
+	var notices []core.Notice
+	for id, st := range statuses {
+		next[id] = st
+		p, seen := prev[id]
+		switch st {
+		case core.StatusWorking, core.StatusBlocked:
+			if !seen || p != st {
+				notices = append(notices, core.Notice{Session: id, Status: st})
+			}
+		case core.StatusIdle:
+			if seen && p != core.StatusIdle && p != core.StatusDone {
+				notices = append(notices, core.Notice{Session: id, Status: core.StatusIdle})
+			}
+		}
+	}
+	for id, p := range prev {
+		if _, still := statuses[id]; !still && p != core.StatusIdle && p != core.StatusDone {
+			notices = append(notices, core.Notice{Session: id, Status: core.StatusIdle})
+		}
+	}
+	a.lastActiveStatuses = next
+	a.statusMu.Unlock()
+	for _, n := range notices {
+		n.Source = a.cfg.SourceID
+		if emit != nil {
+			emit(n)
+		} else {
+			a.notice(n)
+		}
+	}
+}
+
+// noteSubmitStatus reflects the status prompt.submit answers with (usually
+// "streaming") on the stored session right away, before the first streamed
+// message arrives over a remote link.
+func (a *Adapter) noteSubmitStatus(stored string, raw json.RawMessage) {
+	if stored == "" {
+		return
+	}
+	var reply struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal(raw, &reply) != nil {
+		return
+	}
+	if st := activeStatusOf(reply.Status); st == core.StatusWorking || st == core.StatusBlocked {
+		a.notice(core.Notice{Session: stored, Status: st})
+	}
 }

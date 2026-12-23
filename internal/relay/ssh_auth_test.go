@@ -966,3 +966,33 @@ func TestFetchSSHBranchReadsRepositoryAndWorktree(t *testing.T) {
 		t.Fatalf("non-repository = %q, %v, %v; want no branch and no error", branch, ok, err)
 	}
 }
+
+// FetchSSHFileTail returns only the end of a remote file plus its full size
+// and mtime, which is what a remote pane's metadata reader needs.
+func TestFetchSSHFileTailReadsLastBytes(t *testing.T) {
+	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
+	f.withHome(t)
+	f.runShell = true
+	cfg := f.config("password")
+	cfg.Password = "s3cret"
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	content := []byte("0123456789abcdefghij")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var tail bytes.Buffer
+	size, mod, err := FetchSSHFileTail(ctx, cfg, path, 8, &tail)
+	if err != nil {
+		t.Fatalf("tail fetch: %v", err)
+	}
+	if size != int64(len(content)) || mod == 0 || tail.String() != "cdefghij" {
+		t.Fatalf("tail = size %d mod %d body %q", size, mod, tail.String())
+	}
+	var missing bytes.Buffer
+	if _, _, err := FetchSSHFileTail(ctx, cfg, filepath.Join(dir, "absent.jsonl"), 8, &missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing file error = %v, want os.ErrNotExist", err)
+	}
+}

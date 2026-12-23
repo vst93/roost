@@ -1,10 +1,14 @@
 package herdrtui
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/vst93/roost/internal/adapter/history"
 	"github.com/vst93/roost/internal/core"
@@ -47,17 +51,143 @@ func applyAgentContextWith(session *core.Session, pane agentEntry, allowDirLooku
 	return applyFileContext(session, agent, ref, pane, allowDirLookup, false)
 }
 
-// applyRemoteAgentContext applies only what the runtime itself reported over
-// the connection (the Pi extension's tokens). Session files and cwds live on
-// the remote host, so reading local paths would be wrong or wasted.
-func applyRemoteAgentContext(session *core.Session, pane agentEntry) {
+// remoteMetadataTail is how many bytes from the end of a remote session file
+// are enough to read the latest model, reasoning and context reading. It
+// matches the local metadata reader's tail window.
+const remoteMetadataTail = 512 << 10
+
+// remoteMetadataTTL keeps periodic listings from re-transferring a session tail
+// that has already been read. Watch status changes and pane updates bypass it
+// with a fresh read, so a turn's new occupancy lands immediately.
+var remoteMetadataTTL = 30 * time.Second
+
+type remoteMetaEntry struct {
+	mu   sync.Mutex
+	at   time.Time
+	meta history.Metadata
+	ok   bool
+}
+
+// applyRemoteAgentContext fills a remote pane's route and context from what
+// the runtime reported over the connection (the Pi extension's tokens) and
+// from the agent's own session file on the remote host. Local paths are never
+// read for a remote pane; the session file is fetched through SSH or a relay.
+func (a *Adapter) applyRemoteAgentContext(ctx context.Context, session *core.Session, pane agentEntry, fresh bool) {
 	ref := pane.AgentSession
 	agent := strings.ToLower(firstNonEmpty(ref.Agent, pane.Agent))
+	fillOnly := false
 	if agent == "pi" && pane.Tokens["roost_pi_session"] != "" {
+		// A stale report describes another conversation in the same terminal;
+		// fall through to the file the pane currently names.
 		if ref.Kind != "path" || ref.Value == "" || pane.Tokens["roost_pi_session"] == piSessionToken(ref.Value) {
 			applyPiExtension(session, pane)
+			fillOnly = true
 		}
 	}
+	kind, ok := history.AgentKind(agent)
+	if !ok || ref.Kind != "path" || ref.Value == "" {
+		return
+	}
+	meta := a.remoteMetadata(ctx, kind, ref.Value, fresh)
+	mergeMetadata(session, meta, fillOnly)
+}
+
+// remoteMetadata reads a remote session file's route and occupancy through the
+// configured fetcher. The result is cached briefly by kind and path; a watch
+// status update asks for a fresh reading so the context ring moves when a turn
+// ends.
+func (a *Adapter) remoteMetadata(ctx context.Context, kind history.Kind, path string, fresh bool) history.Metadata {
+	if a.localFilesystem() {
+		return history.ReadMetadata(kind, path)
+	}
+	if a.cfg.FetchFileTail == nil && a.cfg.FetchFile == nil && a.cfg.FetchFileMeta == nil {
+		return history.Metadata{}
+	}
+	key := strconv.Itoa(int(kind)) + "|" + path
+	a.metaMu.Lock()
+	if a.metaCache == nil {
+		a.metaCache = map[string]*remoteMetaEntry{}
+	}
+	entry := a.metaCache[key]
+	if entry == nil {
+		entry = &remoteMetaEntry{}
+		a.metaCache[key] = entry
+	}
+	a.metaMu.Unlock()
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.ok && !fresh && time.Since(entry.at) < remoteMetadataTTL {
+		return entry.meta
+	}
+	meta := a.readRemoteMetadata(ctx, kind, path)
+	entry.meta, entry.at, entry.ok = meta, time.Now(), true
+	return meta
+}
+
+func (a *Adapter) readRemoteMetadata(ctx context.Context, kind history.Kind, path string) history.Metadata {
+	lower := strings.ToLower(path)
+	compressed := strings.HasSuffix(lower, ".zst") || strings.HasSuffix(lower, ".zstd")
+	if !compressed && a.cfg.FetchFileTail != nil {
+		var buf bytes.Buffer
+		if _, _, err := a.cfg.FetchFileTail(ctx, path, remoteMetadataTail, &buf); err == nil {
+			return history.ReadMetadataTail(kind, buf.Bytes())
+		}
+	}
+	if a.cfg.FetchFile != nil || a.cfg.FetchFileMeta != nil {
+		if local, err := a.mirrorSessionFile(ctx, path); err == nil {
+			return history.ReadMetadata(kind, local)
+		}
+	}
+	return history.Metadata{}
+}
+
+// prefetchRemoteMetadata resolves the unique remote session files in a pane
+// listing in parallel, bounded like remoteBranches so one listing cannot flood
+// the far side with shell or HTTP requests.
+func (a *Adapter) prefetchRemoteMetadata(ctx context.Context, panes []agentEntry) {
+	if a.cfg.FetchFileTail == nil && a.cfg.FetchFile == nil && a.cfg.FetchFileMeta == nil {
+		return
+	}
+	type target struct {
+		kind history.Kind
+		path string
+	}
+	seen := map[target]bool{}
+	var targets []target
+	for _, e := range panes {
+		if e.AgentSession.Kind != "path" || e.AgentSession.Value == "" {
+			continue
+		}
+		agent := strings.ToLower(firstNonEmpty(e.AgentSession.Agent, e.Agent))
+		kind, ok := history.AgentKind(agent)
+		if !ok {
+			continue
+		}
+		t := target{kind: kind, path: e.AgentSession.Value}
+		if !seen[t] {
+			seen[t] = true
+			targets = append(targets, t)
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for _, t := range targets {
+		wg.Add(1)
+		go func(t target) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+			a.remoteMetadata(ctx, t.kind, t.path, false)
+		}(t)
+	}
+	wg.Wait()
 }
 
 // applyPiExtension applies the optional report from the Pi extension.
@@ -91,7 +221,13 @@ func applyFileContext(session *core.Session, agent string, ref sessionRef, pane 
 	if path == "" {
 		return ""
 	}
-	meta := history.ReadMetadata(kind, path)
+	mergeMetadata(session, history.ReadMetadata(kind, path), fillOnly)
+	return path
+}
+
+// mergeMetadata folds a session file's reading into a session. fillOnly keeps
+// what the Pi extension already reported and fills only the missing fields.
+func mergeMetadata(session *core.Session, meta history.Metadata, fillOnly bool) {
 	if fillOnly {
 		if session.Model == "" && meta.Model != "" {
 			session.Model, session.Provider = meta.Model, meta.Provider
@@ -104,7 +240,7 @@ func applyFileContext(session *core.Session, agent string, ref sessionRef, pane 
 		if session.ContextUsage == nil && meta.Context != nil {
 			session.ContextUsage = meta.Context
 		}
-		return path
+		return
 	}
 	if meta.Model != "" {
 		session.Model, session.Provider = meta.Model, meta.Provider
@@ -117,7 +253,6 @@ func applyFileContext(session *core.Session, agent string, ref sessionRef, pane 
 	if meta.Context != nil {
 		session.ContextUsage = meta.Context
 	}
-	return path
 }
 
 // recordPane keeps the pane's file and agent identity current when a watch
@@ -159,24 +294,28 @@ func (a *Adapter) recordPane(p agentEntry) bool {
 // paneUsage is the live reading a watch event carries for one pane, either
 // from the pane entry the event itself included or from the file the last list
 // recorded for it.
-func (a *Adapter) paneUsage(paneID string, pane *agentEntry) *core.SessionUsage {
+func (a *Adapter) paneUsage(ctx context.Context, paneID string, pane *agentEntry, fresh bool) *core.SessionUsage {
 	session := core.Session{}
 	local := a.localFilesystem()
 	if pane != nil {
 		if local {
 			applyAgentContext(&session, *pane)
 		} else {
-			applyRemoteAgentContext(&session, *pane)
+			a.applyRemoteAgentContext(ctx, &session, *pane, fresh)
 		}
-	} else if local {
+	} else {
 		a.mu.Lock()
 		path, source := a.files[paneID], a.sources[paneID]
 		a.mu.Unlock()
 		if path != "" {
 			if kind, ok := history.AgentKind(source); ok {
-				meta := history.ReadMetadata(kind, path)
-				session.Model, session.Provider, session.ContextUsage = meta.Model, meta.Provider, meta.Context
-				session.ThinkingEffort, session.ThinkingRaw = meta.Reasoning.Level, meta.Reasoning.Raw
+				if local {
+					meta := history.ReadMetadata(kind, path)
+					mergeMetadata(&session, meta, false)
+				} else {
+					meta := a.remoteMetadata(ctx, kind, path, fresh)
+					mergeMetadata(&session, meta, false)
+				}
 			}
 		}
 	}
