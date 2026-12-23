@@ -122,6 +122,15 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 		}
 		return white.Alpha(alpha)
 	}
+	// Stop's mark is a neutral etched stone square rather than a red glyph:
+	// it sits in the marble like the arrow does, without shouting over the
+	// warm liquid.
+	stoneInk := func(alpha float32) s.Color {
+		if light {
+			return p.Text3.Alpha(alpha)
+		}
+		return p.Text2.Alpha(alpha)
+	}
 	switch {
 	case kind == composerActionStop:
 		// Warm translucent honey glass; the live blobs inside shuffle through
@@ -139,7 +148,6 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			lift(lime).Mix(white, .26),
 			lift(gold.Mix(white, .30)).Mix(white, .18),
 		}
-		glyph := p.stopInk().Mix(base, .22)
 		return orbTone{
 			base:    base,
 			deep:    base.Mix(midnight, .24),
@@ -150,7 +158,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .54,
 			spin:    .26,
 			energy:  .80,
-			glyph:   glyph.Alpha(.60),
+			glyph:   stoneInk(.64),
 			arrow:   0,
 			hint:    .35,
 			cadence: .42,
@@ -172,7 +180,6 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			lift(lime).Mix(white, .34),
 			lift(gold.Mix(white, .36)).Mix(white, .26),
 		}
-		glyph := p.stopInk().Mix(base, .18)
 		return orbTone{
 			base:    base,
 			deep:    base.Mix(midnight, .26),
@@ -183,7 +190,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .78,
 			spin:    .38,
 			energy:  .74,
-			glyph:   glyph.Alpha(.34),
+			glyph:   stoneInk(.36),
 			arrow:   0,
 			hint:    .20,
 			cadence: .42,

@@ -247,8 +247,8 @@ func TestComposerOrbColoursAndMotionFollowState(t *testing.T) {
 			t.Errorf("glyph guidance motion is wrong: idle hint=%.2f cadence=%.2f disabled hint=%.2f cadence=%.2f",
 				idle.hint, idle.cadence, disabled.hint, disabled.cadence)
 		}
-		if stop.glyph.A == 0 || stop.glyph.R <= stop.glyph.B {
-			t.Errorf("Stop glyph is not the warm danger ink: %+v", stop.glyph)
+		if stop.glyph.A == 0 || diff(stop.glyph.R, stop.glyph.B) > 16 || diff(stop.glyph.G, stop.glyph.B) > 16 {
+			t.Errorf("Stop glyph is not neutral stone ink: %+v", stop.glyph)
 		}
 		if stop.hint == 0 || stop.cadence == 0 || busy.hint == 0 || busy.cadence == 0 {
 			t.Errorf("Stop/busy glyph has no motion hint: stop=%+v busy=%+v", stop, busy)
