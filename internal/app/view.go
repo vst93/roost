@@ -3470,6 +3470,9 @@ func side(e core.Event) core.Role {
 	}
 	return core.RoleAssistant
 }
+func detailRow(e core.Event) bool {
+	return e.Kind == core.EventTool || e.Kind == core.EventThinking || e.Kind == core.EventError
+}
 func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 	c := ui.Current()
 	grouped := sameRun(prev, e)
@@ -3478,7 +3481,7 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 		gap = 0
 	} else if grouped {
 		gap = Space12
-		if (prev.Kind == core.EventTool || prev.Kind == core.EventThinking) && (e.Kind == core.EventTool || e.Kind == core.EventThinking) {
+		if detailRow(prev) && detailRow(e) {
 			gap = Space4
 		}
 	}
@@ -3515,20 +3518,15 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 		return
 	}
 	ui.Column().Style(style.Width(w), style.Padding(gap, 0, 0, 0), style.Gap(Space8)).Children(func() {
-		if !grouped && e.Kind != core.EventTool {
+		if !grouped && e.Kind != core.EventTool && e.Kind != core.EventError {
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).PassThrough(true).Children(func() {
 				a.eventTime(e)
 				ui.Spacer()
 			})
 		}
 		switch e.Kind {
-		case core.EventTool, core.EventThinking:
+		case core.EventTool, core.EventThinking, core.EventError:
 			a.foldedRow(e, w)
-		case core.EventError:
-			// A runtime error is the one thing a transcript must never fold away
-			// or reduce to an empty header: show the message, clamped to a
-			// scrollable height for a long traceback.
-			a.diagnosticView(e.Text, false)
 		case core.EventNotice:
 			if commandFailure(e.Text) {
 				a.diagnosticView(e.Text, longDiagnostic(e.Text))
@@ -3751,7 +3749,6 @@ func (a *App) foldedRow(e core.Event, w float32) {
 		text += e.Output
 	}
 	toolName := ""
-	failed := e.Kind == core.EventTool && (e.ToolStatus == "failed" || e.ToolStatus == "error")
 	if e.Kind == core.EventTool {
 		toolName = e.Tool
 		if summary, output, ok := terminalResult(text); ok {
@@ -3759,20 +3756,25 @@ func (a *App) foldedRow(e core.Event, w float32) {
 			text = output
 		}
 	}
+	failed := e.Kind == core.EventError || e.Kind == core.EventTool && (e.ToolStatus == "failed" || e.ToolStatus == "error")
+	iconName, iconLabel := "tool", toolName
 	if e.Kind == core.EventThinking {
 		label = S("event.thinking")
 	}
-	labelInk, toolIcon := a.pal.Text2, "tool"
+	if e.Kind == core.EventError {
+		iconName, iconLabel = "alert", S("event.error")
+	}
+	labelInk := a.pal.Text2
 	if failed {
-		labelInk, toolIcon = a.pal.Blocked.Alpha(.75), "alert"
+		labelInk, iconName = a.pal.Blocked.Alpha(.75), "alert"
 	}
 	ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
 		row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
 		row.Group()
 		row.Children(func() {
 			a.disclosureChevron(a.contentDisclosureOpen(e.ID), 9, style.GroupHover(style.TextColor(a.pal.Text2)))
-			if toolName != "" {
-				ui.Icon(icon(toolIcon)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))).Tooltip(toolName).Label(toolName)
+			if toolName != "" || e.Kind == core.EventError {
+				ui.Icon(icon(iconName)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))).Tooltip(iconLabel).Label(iconLabel)
 			}
 			if !a.searchRichText(label, 12, labelInk) {
 				ui.Text(label).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(labelInk), style.Grow(1), style.MaxLines(1))
@@ -3820,7 +3822,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 				ui.ScrollView().Style(style.MaxHeight(320), style.Padding(Space8, Space12, Space12, Space12)).Children(func() {
 					if !a.searchRichText(text, 12, a.pal.Text2) {
 						st := []style.Attr{style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.5)}
-						if e.Kind == core.EventTool {
+						if e.Kind == core.EventTool || e.Kind == core.EventError {
 							st = append(st, style.Font(MonoCode))
 						}
 						ui.Text(text).Style(st...).Selectable()

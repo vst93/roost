@@ -115,7 +115,7 @@ func (a *App) locateHistoryRow(i int) {
 	e := a.transcript.Get()[i]
 	a.findID = e.ID
 	a.findPulseUntil = time.Now().Add(900 * time.Millisecond)
-	if e.Kind == core.EventTool || e.Kind == core.EventThinking {
+	if detailRow(e) {
 		if a.folded == nil {
 			a.folded = map[string]bool{}
 		}

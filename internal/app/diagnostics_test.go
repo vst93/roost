@@ -7,20 +7,63 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
-// An agent error row must show its message in the conversation, not just a
-// header or nothing at all.
-func TestErrorEventShowsItsMessage(t *testing.T) {
+// An agent error row folds like a tool call row: the line is there, the body
+// opens on a click, and the disclosure mode folds or opens it with the rest.
+func TestErrorEventFoldsLikeToolRow(t *testing.T) {
 	a := focusTestApp(t)
 	e := core.Event{ID: "err", Kind: core.EventError, Role: core.RoleSystem, Text: "Error reading response: malformed server-sent event JSON."}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme)
-		a.eventRow(e, core.Event{}, a.proseWidth())
+		ui.Dynamic(func() {
+			a.rev.Get()
+			a.eventRow(e, core.Event{}, a.proseWidth())
+		})
 	}, 390, 820)
 	tt.Frame()
 	tt.Frame()
+	if !tt.HasText(S("event.error")) {
+		t.Fatal("the error row is not shown in the transcript")
+	}
+	if tt.HasText("malformed server-sent event JSON") {
+		t.Fatal("the error body is open before the row was clicked")
+	}
+	if err := tt.Click(S("event.error")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !tt.HasText("malformed server-sent event JSON") {
-		t.Fatal("the error message is not visible in the transcript")
+		t.Fatal("opening the error row did not show its message")
+	}
+}
+
+// The user's disclosure choice reaches error rows too: opening every detail
+// shows the body without a click, and folding every detail closes it again.
+func TestErrorEventFollowsDisclosureMode(t *testing.T) {
+	a := focusTestApp(t)
+	e := core.Event{ID: "err-mode", Kind: core.EventError, Role: core.RoleSystem, Text: "provider returned 521"}
+	var tt *ui.Tester
+	tt = ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(a.theme)
+		ui.Dynamic(func() {
+			a.rev.Get()
+			a.eventRow(e, core.Event{}, a.proseWidth())
+		})
+	}, 390, 820)
+	tt.Frame()
+	tt.Frame()
+	a.contentMode = 1
+	a.rev.Set(a.rev.Peek() + 1)
+	tt.Frame()
+	if !tt.HasText("provider returned 521") {
+		t.Fatal("opening every detail did not open the error body")
+	}
+	a.contentMode = -1
+	a.rev.Set(a.rev.Peek() + 1)
+	tt.Frame()
+	if tt.HasText("provider returned 521") {
+		t.Fatal("folding every detail did not close the error body")
 	}
 }
 
@@ -33,12 +76,19 @@ func TestLongErrorEventStillShowsBody(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme)
-		a.eventRow(e, core.Event{}, a.proseWidth())
+		ui.Dynamic(func() {
+			a.rev.Get()
+			a.eventRow(e, core.Event{}, a.proseWidth())
+		})
 	}, 390, 820)
 	tt.Frame()
 	tt.Frame()
+	if err := tt.Click(S("event.error")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if !tt.HasText("failure at startup") {
-		t.Fatal("the long error body is not visible")
+		t.Fatal("the long error body is not visible after opening the row")
 	}
 }
 
