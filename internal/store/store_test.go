@@ -133,3 +133,33 @@ func TestLocalFollowsByDefault(t *testing.T) {
 		t.Error("a fresh session should follow its end")
 	}
 }
+
+func TestShortcutPreferencesRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	f, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Get(); got.PrimaryModifier != "" || len(got.Shortcuts) != 0 {
+		t.Fatalf("fresh shortcut settings = %q %v, want platform defaults", got.PrimaryModifier, got.Shortcuts)
+	}
+	if err := f.Update(func(s *Settings) {
+		s.PrimaryModifier = "alt"
+		s.Shortcuts = map[string]string{"close": "Alt+W", "search": ""}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := f.Get()
+	got.Shortcuts["close"] = "changed"
+	if again := f.Get(); again.Shortcuts["close"] != "Alt+W" {
+		t.Fatal("Get returned the map without cloning it")
+	}
+	reloaded, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := reloaded.Get()
+	if saved.PrimaryModifier != "alt" || saved.Shortcuts["close"] != "Alt+W" || saved.Shortcuts["search"] != "" {
+		t.Fatalf("shortcut settings after reopen = %q %v", saved.PrimaryModifier, saved.Shortcuts)
+	}
+}

@@ -265,7 +265,7 @@ func (a *App) requestCloseSession(s core.Session) {
 	if title := a.sessionTitle(s); title != "" {
 		body = title + "\n" + body
 	}
-	a.confirm = confirmState{open: true, title: S("pane.closeConfirmTitle"), body: body, action: S("pane.closeConfirmAction"), onYes: func() {
+	a.confirm = confirmState{open: true, title: S("pane.closeConfirmTitle"), body: body, action: S("pane.closeConfirmAction"), closeShortcut: true, onYes: func() {
 		a.closeSession(s)
 	}}
 	a.refresh()
@@ -284,6 +284,21 @@ func (a *App) dismissConfirm() {
 		return
 	}
 	a.confirm = confirmState{}
+	a.refresh()
+}
+
+// quickCloseConfirm accepts a close confirmation with the close shortcut
+// again: pressing the same chord in the dialog means "close now", skipping
+// the second confirmation a person already saw.
+func (a *App) quickCloseConfirm() {
+	if !a.confirm.open || !a.confirm.closeShortcut {
+		return
+	}
+	fn := a.confirm.onYes
+	a.confirm = confirmState{}
+	if fn != nil {
+		fn()
+	}
 	a.refresh()
 }
 
@@ -342,6 +357,9 @@ func (a *App) confirmOverlay() {
 					})
 				})
 			})
+			if chord := a.shortcutChord("close"); a.confirm.closeShortcut && !chord.IsZero() {
+				back.OverlayShortcut(chord.Mods, chord.Key, a.quickCloseConfirm)
+			}
 			back.OverlayShortcut(0, ui.KeyEscape, a.dismissConfirm)
 		})
 	})

@@ -16,6 +16,7 @@ type settingsPage int
 const (
 	settingsSourcePage settingsPage = iota
 	settingsGeneralPage
+	settingsShortcutsPage
 	settingsAppearancePage
 	settingsChatPage
 	settingsTerminalPage
@@ -32,7 +33,7 @@ type settingsPageGroup struct {
 }
 
 var settingsPreferenceGroups = []settingsPageGroup{
-	{titleKey: "settings.groupPreferences", pages: []settingsPage{settingsGeneralPage, settingsAppearancePage, settingsChatPage, settingsTerminalPage}},
+	{titleKey: "settings.groupPreferences", pages: []settingsPage{settingsGeneralPage, settingsShortcutsPage, settingsAppearancePage, settingsChatPage, settingsTerminalPage}},
 	{titleKey: "settings.groupSharing", pages: []settingsPage{settingsRelayPage}},
 	{titleKey: "", pages: []settingsPage{settingsAboutPage}},
 }
@@ -55,12 +56,14 @@ var settingsPreferencePages = [...]settingsPage{
 	// end of them is nearest the editor. Both are its own setting rather than a
 	// constant because the right answer is the person's window: a short one has
 	// room for a handful, and a tall one for more.
-	settingsGeneralPage, settingsAppearancePage, settingsChatPage, settingsTerminalPage, settingsRelayPage, settingsAboutPage}
+	settingsGeneralPage, settingsShortcutsPage, settingsAppearancePage, settingsChatPage, settingsTerminalPage, settingsRelayPage, settingsAboutPage}
 
 func (p settingsPage) title() string {
 	switch p {
 	case settingsGeneralPage:
 		return S("settings.general")
+	case settingsShortcutsPage:
+		return S("settings.shortcuts")
 	case settingsChatPage:
 		return S("settings.chat")
 	case settingsTerminalPage:
@@ -75,8 +78,11 @@ func (p settingsPage) title() string {
 }
 
 func (p settingsPage) navTitle() string {
-	if p == settingsRelayPage {
+	switch p {
+	case settingsRelayPage:
 		return S("settings.relayShort")
+	case settingsShortcutsPage:
+		return S("settings.shortcutsShort")
 	}
 	return p.title()
 }
@@ -85,6 +91,8 @@ func (p settingsPage) description() string {
 	switch p {
 	case settingsGeneralPage:
 		return S("settings.generalDesc")
+	case settingsShortcutsPage:
+		return S("settings.shortcutsDesc")
 	case settingsAppearancePage:
 		return S("settings.appearanceDesc")
 	case settingsChatPage:
@@ -101,6 +109,8 @@ func (p settingsPage) icon() string {
 	switch p {
 	case settingsGeneralPage:
 		return "monitor"
+	case settingsShortcutsPage:
+		return "keyboard"
 	case settingsAppearancePage:
 		return "sun"
 	case settingsChatPage:
@@ -138,6 +148,8 @@ func (a *App) preferenceFields(page settingsPage) {
 		switch page {
 		case settingsGeneralPage:
 			a.generalFields(s)
+		case settingsShortcutsPage:
+			a.shortcutFields(s)
 		case settingsAppearancePage:
 			a.appearanceFields(s)
 		case settingsChatPage:

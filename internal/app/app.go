@@ -390,6 +390,7 @@ type App struct {
 	requestPanel        *requestPanel
 	titlePanel          *localTitlePanel
 	shortcutPanel       *shortcutHelp
+	shortcutsGen        int
 	localRecovery       bool
 	localRecoveryNotice string
 	drafts              *draftPanel
@@ -572,11 +573,12 @@ type toast struct {
 	err  bool
 }
 type confirmState struct {
-	action string
-	open   bool
-	title  string
-	body   string
-	onYes  func()
+	action        string
+	open          bool
+	title         string
+	body          string
+	onYes         func()
+	closeShortcut bool
 }
 type settingsForm struct {
 	editing       *core.Source
@@ -1875,6 +1877,9 @@ func (a *App) setSettings(fn func(*store.Settings)) {
 	a.applyLook()
 	if inventoryHiddenChanged(before, a.settings.Get()) {
 		a.applyInventoryVisibility()
+	}
+	if a.win != nil && shortcutSettingsChanged(before, a.settings.Get()) {
+		mygo.App.SetMenu(a.Menu())
 	}
 	a.ensureVisibleInventory()
 	a.refresh()

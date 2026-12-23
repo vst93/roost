@@ -4,6 +4,7 @@ import (
 	"fmt"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/store"
 	"runtime"
 	"strings"
 )
@@ -16,13 +17,23 @@ type shortcutEntry struct {
 
 func shortcutEntries(goos string) []shortcutEntry { return shortcutEntriesFor(goos, false) }
 
-func shortcutEntriesFor(goos string, enterSends bool) []shortcutEntry { // Reference text is platform-specific. Commands are an explicit navigation-only
+func shortcutEntriesFor(goos string, enterSends bool) []shortcutEntry {
+	return shortcutEntriesForSettings(goos, enterSends, store.Settings{})
+}
+
+func shortcutEntriesForSettings(goos string, enterSends bool, settings store.Settings) []shortcutEntry { // Reference text is platform-specific. Commands are an explicit navigation-only
 	// allowlist: typing a query or pressing Enter in the filter never executes one.
 	// Re-check known IDs; never dispatch arbitrary names, shell commands or text.
 
-	mod, back, forward := "Ctrl", "Alt+←", "Alt+→"
+	keys := func(id string) string {
+		return shortcutDisplay(goos, effectiveShortcutFor(settings, goos, id))
+	}
+	// Editing keys are fixed platform interactions, not rebindable commands:
+	// they name the platform's own modifier, independent of the primary
+	// modifier chosen for the app's shortcuts.
+	mod := "Ctrl"
 	if goos == "darwin" {
-		mod, back, forward = "Cmd", "Cmd+[", "Cmd+]"
+		mod = "Cmd"
 	}
 	submitKeys, newlineKeys := mod+"+Enter", "Enter / Shift+Enter"
 	submitHint, newlineHint := "help.submitHint", "help.newlineHint"
@@ -31,8 +42,64 @@ func shortcutEntriesFor(goos string, enterSends bool) []shortcutEntry { // Refer
 		newlineKeys = mod + "+Enter / Shift+Enter"
 		submitHint, newlineHint = "help.submitHintSwap", "help.newlineHintSwap"
 	}
-	return []shortcutEntry{{"search", "navigate", "sidebar.searchLabel", mod + "+K", "help.search", true}, {"drafts", "navigate", "drafts.title", mod + "+Shift+D", "help.drafts", true}, {"queues", "navigate", "queues.title", mod + "+Shift+O", "help.queues", true}, {"title", "navigate", "localTitle.title", "", "localTitle.hint", true}, {"requests", "navigate", "requests.title", "", "requests.hint", true}, {"needs", "navigate", "sidebar.nextNeedsLabel", mod + "+Shift+J", "help.needs", true}, {"back", "navigate", "nav.back", back, "help.trail", true}, {"forward", "navigate", "nav.forward", forward, "help.trail", true}, {"settings", "navigate", "settings.title", mod + "+,", "help.settings", true}, {"inventory", "navigate", "help.inventory", mod + "+Shift+H", "help.inventoryHint", false}, {"terminal", "navigate", "help.terminal", mod + "+Shift+T", "help.terminalHint", false}, {"number", "navigate", "help.number", mod + "+1…9", "help.numberHint", false}, {"find", "reading", "header.search", mod + "+F", "help.find", true}, {"findNext", "reading", "help.findNext", "Enter / Shift+Enter", "help.findNextHint", false}, {"result", "reading", "help.result", "↑ / ↓ / Enter", "help.resultHint", false}, {"answer", "editing", "help.answer", mod + "+Enter", "help.answerHint", false}, {"submit", "editing", "help.submit", submitKeys, submitHint, false}, {"newline", "editing", "help.newline", newlineKeys, newlineHint, false}, {"escape", "editing", "help.escape", "Escape", "help.escapeHint", false}, {"guide", "editing", "help.title", "F1", "help.guideHint", false}}
+	return []shortcutEntry{
+		{"search", "navigate", "sidebar.searchLabel", keys("search"), "help.search", true},
+		{"drafts", "navigate", "drafts.title", keys("drafts"), "help.drafts", true},
+		{"queues", "navigate", "queues.title", keys("queues"), "help.queues", true},
+		{"title", "navigate", "localTitle.title", "", "localTitle.hint", true},
+		{"requests", "navigate", "requests.title", "", "requests.hint", true},
+		{"needs", "navigate", "sidebar.nextNeedsLabel", keys("needs"), "help.needs", true},
+		{"back", "navigate", "nav.back", keys("back"), "help.trail", true},
+		{"forward", "navigate", "nav.forward", keys("forward"), "help.trail", true},
+		{"settings", "navigate", "settings.title", keys("settings"), "help.settings", true},
+		{"inventory", "navigate", "help.inventory", keys("inventory"), "help.inventoryHint", false},
+		{"terminal", "navigate", "help.terminal", keys("terminal"), "help.terminalHint", false},
+		{"newChat", "window", "header.new", keys("newChat"), "shortcuts.newChatHint", false},
+		{"close", "window", "shortcuts.close", keys("close"), "shortcuts.closeHint", false},
+		{"closeWindow", "window", "shortcuts.closeWindow", keys("closeWindow"), "shortcuts.closeWindowHint", false},
+		{"refresh", "window", "header.refresh", keys("refresh"), "shortcuts.refreshHint", false},
+		{"prevSession", "window", "shortcuts.prevSession", keys("prevSession"), "shortcuts.sessionHint", false},
+		{"nextSession", "window", "shortcuts.nextSession", keys("nextSession"), "shortcuts.sessionHint", false},
+		{"number", "window", "help.number", sessionNumberKeys(goos, settings), "help.numberHint", false},
+		{"find", "reading", "header.search", keys("find"), "help.find", true},
+		{"findNext", "reading", "help.findNext", "Enter / Shift+Enter", "help.findNextHint", false},
+		{"result", "reading", "help.result", "↑ / ↓ / Enter", "help.resultHint", false},
+		{"answer", "editing", "help.answer", mod + "+Enter", "help.answerHint", false},
+		{"submit", "editing", "help.submit", submitKeys, submitHint, false},
+		{"newline", "editing", "help.newline", newlineKeys, newlineHint, false},
+		{"escape", "editing", "help.escape", "Escape", "help.escapeHint", false},
+		{"guide", "editing", "help.title", keys("guide"), "help.guideHint", false},
+	}
 }
+
+func sessionNumberKeys(goos string, settings store.Settings) string {
+	var chords [9]ui.KeyShortcut
+	uniform := true
+	for i := 0; i < 9; i++ {
+		chords[i] = effectiveShortcutFor(settings, goos, fmt.Sprintf("session%d", i+1))
+		if chords[i].IsZero() || chords[i].Key != ui.Key(int(ui.Key1)+i) || i > 0 && chords[i].Mods != chords[0].Mods {
+			uniform = false
+		}
+	}
+	if uniform {
+		prefix := shortcutModsDisplay(goos, chords[0].Mods)
+		if prefix != "" {
+			return prefix + "+1…9"
+		}
+		return "1…9"
+	}
+	var parts []string
+	for _, chord := range chords {
+		if text := shortcutDisplay(goos, chord); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	if len(parts) > 4 {
+		return strings.Join(parts[:4], " / ") + " …"
+	}
+	return strings.Join(parts, " / ")
+}
+
 func (a *App) shortcutHelpBlocked() bool {
 	return a.requestPanel != nil || a.titlePanel != nil || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery
 }
@@ -117,9 +184,13 @@ func filteredShortcuts(goos, query string) []shortcutEntry {
 }
 
 func filteredShortcutsFor(goos, query string, enterSends bool) []shortcutEntry {
+	return filterShortcutEntries(shortcutEntriesFor(goos, enterSends), query)
+}
+
+func filterShortcutEntries(entries []shortcutEntry, query string) []shortcutEntry {
 	query = strings.ToLower(strings.TrimSpace(query))
 	var out []shortcutEntry
-	for _, e := range shortcutEntriesFor(goos, enterSends) {
+	for _, e := range entries {
 		hay := S(e.label) + " " + S(e.hint) + " " + e.keys + " " + S("help."+e.group)
 		if query == "" || strings.Contains(strings.ToLower(hay), query) {
 			out = append(out, e)
@@ -127,6 +198,11 @@ func filteredShortcutsFor(goos, query string, enterSends bool) []shortcutEntry {
 	}
 	return out
 }
+
+func (a *App) shortcutEntries() []shortcutEntry {
+	return shortcutEntriesForSettings(runtime.GOOS, a.composerEnterSends(), a.shortcutSettings())
+}
+
 func (a *App) shortcutHelpView() {
 	// The panel opens by a handler setting it, so its identity follows the
 	// revision; while it stays open, a revision does not remake the dialog
@@ -167,20 +243,19 @@ func (a *App) shortcutHelpBodyFor(p *shortcutHelp) {
 				ui.DynamicOn(func() string {
 					a.rev.Get()
 					q := p.query.Get()
-					enterSends := a.composerEnterSends()
-					items := filteredShortcutsFor(runtime.GOOS, q, enterSends)
+					items := filterShortcutEntries(a.shortcutEntries(), q)
 					var b strings.Builder
-					fmt.Fprintf(&b, "%s/%t|", q, enterSends)
+					fmt.Fprintf(&b, "%s|", q)
 					for _, e := range items {
 						reason := ""
 						if e.action {
 							reason = a.shortcutUnavailable(e.id)
 						}
-						fmt.Fprintf(&b, "%s:%s|", e.id, reason)
+						fmt.Fprintf(&b, "%s:%s:%s|", e.id, e.keys, reason)
 					}
 					return b.String()
 				}, func(_ string) {
-					items := filteredShortcutsFor(runtime.GOOS, p.query.Peek(), a.composerEnterSends())
+					items := filterShortcutEntries(a.shortcutEntries(), p.query.Peek())
 					ui.ScrollView().Key("shortcut-reference").Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 						ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
 							if len(items) == 0 {

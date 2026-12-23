@@ -52,6 +52,9 @@ type terminalScreen struct {
 	// native grid has the keyboard on platforms where Ctrl is not passed
 	// through to window shortcuts.
 	toggleTerminal func()
+	// toggleChord reads the terminal toggle's current shortcut, so rebinding
+	// it in Settings also works while the native grid has the keyboard.
+	toggleChord func() ui.KeyShortcut
 	// fgProgram and fgAt are the last answer about what the pane runs, with
 	// when it was asked (see foregroundProgram in terminal_nested.go).
 	fgMu      sync.Mutex
@@ -620,7 +623,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			}
 		}
 	}
-	screen = &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect, toggleTerminal: a.toggleTerminalShortcut}
+	screen = &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect, toggleTerminal: a.toggleTerminalShortcut, toggleChord: func() ui.KeyShortcut { return a.shortcutChord("terminal") }}
 	screen.onFocus = func() {
 		a.update(func() {
 			if a.termLive(t) {
@@ -896,9 +899,12 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 	s.allowCursor(selected)
 	s.noteSize(t)
 	grid := terminal.View(s.view).Key("terminal-grid:"+t.key.ID).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).
-		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true).
-		OnShortcut(ui.Cmd|ui.Shift, ui.KeyT, s.toggleTerminal).
-		OnShortcut(ui.Ctrl|ui.Shift, ui.KeyT, s.toggleTerminal)
+		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true)
+	if s.toggleChord != nil {
+		if chord := s.toggleChord(); !chord.IsZero() {
+			grid = grid.OnShortcut(chord.Mods, chord.Key, s.toggleTerminal)
+		}
+	}
 	if t.focusGrid || t.nativeFocused {
 		grid.Focus()
 		t.focusGrid = false

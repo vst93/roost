@@ -7,7 +7,6 @@ import (
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/view"
-	"runtime"
 )
 
 func (a *App) Menu() *mygo.Menu {
@@ -18,6 +17,7 @@ func (a *App) Menu() *mygo.Menu {
 			}
 		}
 	}
+	acc := func(id string) string { return a.shortcutChord(id).Accelerator() }
 	return mygo.NewMenu([]* // Menu is the application menu: the standard edit and window roles a person
 	// expects on a desktop, plus roost's own.
 	// shortcuts are the window-level keys: choosing a session, and the settings.
@@ -33,125 +33,37 @@ func (a *App) Menu() *mygo.Menu {
 	// Only a blocked session earns a notification: a session that finished is not
 	// an interruption, and a window that cries wolf gets muted.
 	// setBadge keeps the window title honest about what is waiting.
-	mygo.MenuItem{{Label: "roost", Submenu: []*mygo.MenuItem{{Role: mygo.RoleAbout}, {Type: mygo.MenuItemSeparator}, {Label: i18n.S("header.settings"), Accelerator: "CmdOrCtrl+,", Click: click(a.openSettings)}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleHide}, {Role: mygo.RoleQuit}}}, {Label: "Edit", Submenu: []*mygo.MenuItem{{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RoleSelectAll}}}, {Label: "View", Submenu: []*mygo.MenuItem{{Label: S("help.title"), Click: click(a.openShortcutHelp)}, {Label: S("requests.title"), Click: click(a.openRequests)}, {Label: S("nav.back"), Click: click(func() {
+	mygo.MenuItem{{Label: "roost", Submenu: []*mygo.MenuItem{{Role: mygo.RoleAbout}, {Type: mygo.MenuItemSeparator}, {Label: i18n.S("header.settings"), Accelerator: acc("settings"), Click: click(a.openSettings)}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleHide}, {Role: mygo.RoleQuit}}}, {Label: "Edit", Submenu: []*mygo.MenuItem{{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RoleSelectAll}}}, {Label: "View", Submenu: []*mygo.MenuItem{{Label: S("help.title"), Accelerator: acc("guide"), Click: click(a.openShortcutHelp)}, {Label: S("requests.title"), Click: click(a.openRequests)}, {Label: S("nav.back"), Accelerator: acc("back"), Click: click(func() {
 		a.navigateConversation(-1)
-	})}, {Label: S("nav.forward"), Click: click(func() {
+	})}, {Label: S("nav.forward"), Accelerator: acc("forward"), Click: click(func() {
 		a.navigateConversation(1)
-	})}, {Label: i18n.S("sidebar.searchLabel"), Accelerator: "CmdOrCtrl+K", Click: click(a.focusSidebarSearch)}, {Label: i18n.S("header.search"), Accelerator: "CmdOrCtrl+F", Click: click(func() {
+	})}, {Label: i18n.S("sidebar.searchLabel"), Accelerator: acc("search"), Click: click(a.focusSidebarSearch)}, {Label: i18n.S("header.search"), Accelerator: acc("find"), Click: click(func() {
 		a.openFind()
-	})}, {Label: i18n.S("header.refresh"), Accelerator: "CmdOrCtrl+R", Click: click(func() {
+	})}, {Label: i18n.S("header.refresh"), Accelerator: acc("refresh"), Click: click(func() {
 		if a.hasSel.Get() {
 			a.refreshSource(a.selected.Get().Source)
 		}
 	})}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleToggleFullScreen}}}, {Label: "Window", Submenu: []*mygo.MenuItem{{Role: mygo.RoleMinimize}, {Role: mygo.RoleZoom}}}})
 }
 func (a *App) shortcuts() {
+	// Escape always backs out of the top layer: it is fixed interaction, not
+	// a command a person rebinds.
 	ui.Shortcut(0, ui.KeyEscape, a.shortcutEscape)
-	ui.Shortcut(0, ui.KeyF1, func() {
-		if !a.shortcutHelpBlocked() {
-			a.openShortcutHelp()
+	// Every configurable command is registered from the current settings.
+	// The dynamic key changes only when a binding or the primary modifier
+	// changes, so a refresh elsewhere leaves the window's shortcuts in place.
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		return a.shortcutRegistrationKey()
+	}, func(_ string) {
+		for _, binding := range a.registeredShortcuts() {
+			id := binding.id
+			chord := binding.chord
+			ui.Shortcut(chord.Mods, chord.Key, func() {
+				a.performShortcut(id)
+			})
 		}
 	})
-	cycle := func() {
-		if a.navigationBlocked() {
-			return
-		}
-		if wide() || !a.hasSel.Get() {
-			a.cycleInventory()
-			return
-		}
-		a.showSessionList()
-		if !a.hasSel.Get() {
-			a.cycleInventory()
-		}
-	}
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyH, cycle)
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyH, cycle)
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyT, a.toggleTerminalShortcut)
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyT, a.toggleTerminalShortcut)
-	back, forward := func() {
-		if !a.navigationBlocked() {
-			a.navigateConversation(-1)
-		}
-	}, func() {
-		if !a.navigationBlocked() {
-			a.navigateConversation(1)
-		}
-	}
-	if runtime.GOOS != "darwin" {
-		ui.Shortcut(ui.Alt, ui.KeyLeft, back)
-		ui.Shortcut(ui.Alt, ui.KeyRight, forward)
-	}
-	ui.Shortcut(ui.Cmd, ui.KeyBracketLeft, back)
-	ui.Shortcut(ui.Cmd, ui.KeyBracketRight, forward)
-	idle := func(fn func()) {
-		if a.newChat.open || a.confirm.open || a.screen.Get() != ScreenChat {
-			return
-		}
-		fn()
-	}
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, func() {
-		idle(a.openQueues)
-	})
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyO, func() {
-		idle(a.openQueues)
-	})
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyD, func() {
-		idle(a.openDrafts)
-	})
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyD, func() {
-		idle(a.openDrafts)
-	})
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyJ, func() {
-		if a.newChat.open || a.confirm.open {
-			return
-		}
-		a.nextNeeds()
-	})
-	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyJ, func() {
-		if a.newChat.open || a.confirm.open {
-			return
-		}
-		a.nextNeeds()
-	})
-	keys := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
-	for i, key := range keys {
-		index := i
-		open := func() {
-			n := 0
-			for _, it := range a.sidebarItems() {
-				if it.header {
-					continue
-				}
-				if n == index {
-					a.open(it.row.Session.Key())
-					return
-				}
-				n++
-			}
-		}
-		ui.Shortcut(ui.Cmd, key, open)
-		ui.Shortcut(ui.Ctrl, key, open)
-	}
-	ui.Shortcut(ui.Cmd, ui.KeyComma, a.openSettings)
-	ui.Shortcut(ui.Ctrl, ui.KeyComma, a.openSettings)
-	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
-		if runtime.GOOS == "darwin" || !a.terminalHasKeyboardFocus() {
-			a.focusSidebarSearch()
-		}
-	})
-	ui.Shortcut(ui.Ctrl, ui.KeyK, func() {
-		if !a.terminalHasKeyboardFocus() {
-			a.focusSidebarSearch()
-		}
-	})
-	find := func() {
-		if !a.termOpen.Get() {
-			a.openFind()
-		}
-	}
-	ui.Shortcut(ui.Cmd, ui.KeyF, find)
-	ui.Shortcut(ui.Ctrl, ui.KeyF, find)
 }
 
 // toggleTerminalShortcut shows the terminal over a conversation, or returns
