@@ -158,7 +158,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .54,
 			spin:    .26,
 			energy:  .80,
-			glyph:   stoneInk(.64),
+			glyph:   stoneInk(.50),
 			arrow:   0,
 			hint:    .35,
 			cadence: .42,
@@ -190,7 +190,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .78,
 			spin:    .38,
 			energy:  .74,
-			glyph:   stoneInk(.36),
+			glyph:   stoneInk(.26),
 			arrow:   0,
 			hint:    .20,
 			cadence: .42,
@@ -216,7 +216,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .74,
 			spin:    .34,
 			energy:  .84,
-			glyph:   white.Alpha(.88),
+			glyph:   white.Alpha(.74),
 			arrow:   1,
 			hint:    .78,
 			cadence: .85,
@@ -242,7 +242,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .06,
 			spin:    .012,
 			energy:  .38,
-			glyph:   sendQuietInk(.46),
+			glyph:   sendQuietInk(.34),
 			arrow:   1,
 			hint:    0,
 			cadence: 0,
@@ -259,7 +259,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .14,
 			spin:    .032,
 			energy:  .54,
-			glyph:   sendInk(.86),
+			glyph:   sendInk(.72),
 			arrow:   1,
 			hint:    1,
 			cadence: .42,
@@ -614,7 +614,7 @@ func (st *composerOrbPaint) paintActionGlyph(p *ui.Painter, cx, cy, rad float32,
 	if t.glyph.A == 0 {
 		return
 	}
-	ink := t.glyph.Alpha(1 + .24*h)
+	ink := t.glyph.Alpha(1 + .18*h)
 	shadow := float32(.26)
 	if t.arrow > .01 {
 		weight := t.arrow
