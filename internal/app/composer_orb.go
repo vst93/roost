@@ -11,16 +11,17 @@ import (
 
 // orbTone is the liquid inside the composer's one action button. The button
 // is a clean glass marble with no glyph: everything it says is colour and
-// motion. Send rests in a slow cool swirl, a send in flight turns teal and
-// speeds up, a running turn is a light honey-apricot swirl that rotates
-// steadily, and an interrupt already in flight is the same warm swirl at its
-// quickest.
+// motion. At rest it is quiet translucent grey-white smoke; once a turn runs
+// its inner blocks drift and shuffle through the palette, and an interrupt
+// already in flight is the quickest swirl of all.
 type orbTone struct {
 	base, deep, glow s.Color
 	hues             [4]s.Color
-	flow             float32 // wave/drift cycles per second
-	spin             float32 // regular turns per second of the swirl
-	energy           float32 // strength of the light, 0 to 1
+	sparks           [8]s.Color // palette the live blobs pick random colours from
+	shuffle          float32    // 0 keeps hues fixed, 1 recolours the blobs randomly
+	flow             float32    // drift cycles per second
+	spin             float32    // regular turns per second of the swirl
+	energy           float32    // strength of the light, 0 to 1
 	// body, edge and dim keep the glass readable on the small button: how
 	// solid the tinted body is, how deep its edge goes and how much the rim
 	// vignette darkens it.
@@ -30,18 +31,22 @@ type orbTone struct {
 func (t orbTone) mix(o orbTone, k float32) orbTone {
 	lerp := func(a, b float32) float32 { return a + (b-a)*k }
 	out := orbTone{
-		base:   t.base.Mix(o.base, k),
-		deep:   t.deep.Mix(o.deep, k),
-		glow:   t.glow.Mix(o.glow, k),
-		flow:   lerp(t.flow, o.flow),
-		spin:   lerp(t.spin, o.spin),
-		energy: lerp(t.energy, o.energy),
-		body:   lerp(t.body, o.body),
-		edge:   lerp(t.edge, o.edge),
-		dim:    lerp(t.dim, o.dim),
+		base:    t.base.Mix(o.base, k),
+		deep:    t.deep.Mix(o.deep, k),
+		glow:    t.glow.Mix(o.glow, k),
+		flow:    lerp(t.flow, o.flow),
+		spin:    lerp(t.spin, o.spin),
+		shuffle: lerp(t.shuffle, o.shuffle),
+		energy:  lerp(t.energy, o.energy),
+		body:    lerp(t.body, o.body),
+		edge:    lerp(t.edge, o.edge),
+		dim:     lerp(t.dim, o.dim),
 	}
 	for i := range t.hues {
 		out.hues[i] = t.hues[i].Mix(o.hues[i], k)
+	}
+	for i := range t.sparks {
+		out.sparks[i] = t.sparks[i].Mix(o.sparks[i], k)
 	}
 	return out
 }
@@ -57,14 +62,15 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 	white := s.RGBA(255, 255, 255, 1)
 	midnight := s.RGBA(6, 14, 28, 1)
 	light := p.isLight()
-	// Smoke sits on a dark tinted body in both themes; in the light theme the
-	// palette's screen tones are deep, so lift them toward white just enough
-	// that they still read as light inside the glass.
 	lift := func(c s.Color) s.Color {
 		if light {
 			return c.Mix(white, .32)
 		}
 		return c.Mix(white, .18)
+	}
+	var sparks [8]s.Color
+	for i, c := range p.ScreenTones {
+		sparks[i] = lift(c)
 	}
 	cool := [4]s.Color{
 		lift(p.ScreenTones[1]), // violet
@@ -72,11 +78,23 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 		lift(p.ScreenTones[4]), // pink
 		lift(p.ScreenTones[5]), // green
 	}
+	// The resting marble is quiet grey-white smoke, translucent enough to
+	// sit softly in the footer instead of reading as a dark hole.
+	quietBase := p.Text3.Mix(p.Elevated, .70)
+	if !light {
+		quietBase = p.Text3.Mix(white, .28)
+	}
+	quiet := func(c s.Color) s.Color { return c.Mix(quietBase, .68).Mix(white, .26) }
+	quietHues := [4]s.Color{
+		quiet(cool[0]),
+		quiet(cool[1]),
+		quiet(cool[2]),
+		quiet(cool[3]),
+	}
 	switch {
 	case kind == composerActionStop:
-		// A light honey-apricot marble: golden amber, apricot and a touch of
-		// soft lime smoke over a champagne body. No red: it stays clearly warm
-		// beside the cool blue Send marble without looking like an alarm.
+		// Warm translucent honey glass; the live blobs inside shuffle through
+		// the palette while the turn runs.
 		gold, apricot, lime := p.ScreenTones[3], p.ScreenTones[6], p.ScreenTones[5]
 		base := gold.Mix(apricot, .35)
 		if light {
@@ -91,16 +109,18 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			lift(gold.Mix(white, .30)).Mix(white, .18),
 		}
 		return orbTone{
-			base:   base,
-			deep:   base.Mix(midnight, .24),
-			glow:   base.Mix(white, .74),
-			hues:   soft,
-			flow:   .54,
-			spin:   .26,
-			energy: .80,
-			body:   .30,
-			edge:   .32,
-			dim:    .20,
+			base:    base,
+			deep:    base.Mix(midnight, .24),
+			glow:    base.Mix(white, .74),
+			hues:    soft,
+			sparks:  sparks,
+			shuffle: 1,
+			flow:    .54,
+			spin:    .26,
+			energy:  .80,
+			body:    .18,
+			edge:    .20,
+			dim:     .12,
 		}
 	case kind == composerActionStopping:
 		gold, apricot, lime := p.ScreenTones[3], p.ScreenTones[6], p.ScreenTones[5]
@@ -117,85 +137,74 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			lift(gold.Mix(white, .36)).Mix(white, .26),
 		}
 		return orbTone{
-			base:   base,
-			deep:   base.Mix(midnight, .26),
-			glow:   base.Mix(white, .70),
-			hues:   soft,
-			flow:   .78,
-			spin:   .38,
-			energy: .74,
-			body:   .28,
-			edge:   .30,
-			dim:    .18,
+			base:    base,
+			deep:    base.Mix(midnight, .26),
+			glow:    base.Mix(white, .70),
+			hues:    soft,
+			sparks:  sparks,
+			shuffle: 1,
+			flow:    .78,
+			spin:    .38,
+			energy:  .74,
+			body:    .16,
+			edge:    .18,
+			dim:     .10,
 		}
 	case busy:
 		base := p.Accent.Mix(p.Done, .46).Mix(white, .10)
 		teal := lift(base.Mix(p.ScreenTones[2], .45))
 		return orbTone{
-			base: base,
-			deep: base.Mix(midnight, .44),
-			glow: base.Mix(white, .70),
+			base:   base,
+			deep:   base.Mix(midnight, .44),
+			glow:   base.Mix(white, .70),
+			sparks: sparks,
 			hues: [4]s.Color{
 				teal,
 				lift(p.ScreenTones[5]),
 				lift(p.ScreenTones[1]),
 				lift(p.ScreenTones[0]),
 			},
-			flow:   .74,
-			spin:   .34,
-			energy: .84,
-			body:   .36,
-			edge:   .44,
-			dim:    .36,
+			shuffle: 1,
+			flow:    .74,
+			spin:    .34,
+			energy:  .84,
+			body:    .18,
+			edge:    .22,
+			dim:     .14,
 		}
 	case !enabled:
-		// A light, quiet marble: pearl grey smoke in a clear glass shell, slow
-		// enough to read as resting rather than off. It is deliberately a step
-		// lighter than the neutral controls around it so it does not look like
-		// a dark hole in the footer.
-		var base s.Color
+		// Disabled is the faintest state: barely-there pearl glass that still
+		// keeps the button's place in the footer.
+		base := quietBase.Mix(p.Text3, .35)
+		body, edge, dim := float32(.10), float32(.09), float32(.06)
 		if light {
-			base = p.Text3.Mix(p.Elevated, .70)
-		} else {
-			base = p.Text3.Mix(white, .18)
-		}
-		muted := func(c s.Color) s.Color { return c.Mix(p.Text3, .55).Mix(white, .24) }
-		body, edge, dim := float32(.40), float32(.28), float32(.20)
-		if light {
-			// Over a light window the quieter glass needs less body to stay
-			// pearl-light instead of turning into a grey disc.
-			body, edge, dim = .30, .26, .18
+			base = p.Text3.Mix(p.Elevated, .78)
+			body, edge, dim = .08, .08, .05
 		}
 		return orbTone{
-			base: base,
-			deep: base.Mix(midnight, .20),
-			glow: base.Mix(white, .72),
-			hues: [4]s.Color{
-				muted(cool[0]),
-				muted(cool[1]),
-				muted(cool[2]),
-				muted(cool[3]),
-			},
-			flow:   .12,
-			spin:   .020,
-			energy: .36,
+			base:   base,
+			deep:   base.Mix(midnight, .12),
+			glow:   base.Mix(white, .80),
+			hues:   quietHues,
+			flow:   .06,
+			spin:   .012,
+			energy: .30,
 			body:   body,
 			edge:   edge,
 			dim:    dim,
 		}
 	default:
-		base := p.Accent.Mix(white, .08)
 		return orbTone{
-			base:   base,
-			deep:   base.Mix(midnight, .44),
-			glow:   base.Mix(white, .72),
-			hues:   cool,
-			flow:   .24,
-			spin:   .055,
-			energy: .84,
-			body:   .36,
-			edge:   .44,
-			dim:    .36,
+			base:   quietBase,
+			deep:   quietBase.Mix(midnight, .14),
+			glow:   quietBase.Mix(white, .88),
+			hues:   quietHues,
+			flow:   .14,
+			spin:   .032,
+			energy: .42,
+			body:   .14,
+			edge:   .13,
+			dim:    .08,
 		}
 	}
 }
@@ -203,7 +212,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 // orbShell is the clear glass around the liquid. The state colour lives in
 // the liquid, so the shell stays neutral and the same in every state.
 func (p Palette) orbShell() chromeGlass {
-	surface := p.glassSurface(.18, .14)
+	surface := p.glassSurface(.14, .11)
 	surface.rim = p.glassRim().Alpha(.55)
 	return surface
 }
@@ -231,6 +240,7 @@ type composerOrbPaint struct {
 	phaseAt  time.Time
 	phase    float64
 	spin     float64
+	elapsed  float64
 	hover    float32
 	path     ui.Path
 }
@@ -297,6 +307,7 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 		}
 		if dt > 0 {
 			st.hover += (targetHover - st.hover) * float32(1-math.Exp(-dt*16))
+			st.elapsed += dt
 		}
 	} else {
 		st.hover = targetHover
@@ -315,14 +326,41 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 	d := min(r.W, r.H)
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	rad := d / 2
-	e := t.energy * (1 + .18*h)
+	e := t.energy * (1 + .10*h)
 	if pressed {
 		e *= .86
+	}
+	// Hovering lifts the opacity of the liquid and its inner blocks so the
+	// resting marble reads as ready to pick rather than inert.
+	op := float32(1 + .40*h)
+	if pressed {
+		op *= .88
 	}
 	box := ui.Rect{X: cx - rad, Y: cy - rad, W: 2 * rad, H: 2 * rad}
 	flowAng := phase * 2 * math.Pi
 	spinAng := spin * 2 * math.Pi
 	white := s.RGBA(255, 255, 255, 1)
+	// While a turn runs the inner blocks pick new palette colours every beat,
+	// cross-fading into the next choice instead of snapping.
+	blobColor := func(i int) s.Color {
+		base := t.hues[i%len(t.hues)]
+		if t.shuffle <= 0 {
+			return base
+		}
+		slot := int64(st.elapsed / orbColourPeriod)
+		k := float32(1)
+		if still {
+			slot = 0
+		} else {
+			frac := st.elapsed/orbColourPeriod - float64(slot)
+			k = float32(min(1, frac/orbColourBlend))
+			k = k * k * (3 - 2*k)
+		}
+		a := t.sparks[orbSparkIndex(i, slot-1, len(t.sparks))]
+		b := t.sparks[orbSparkIndex(i, slot, len(t.sparks))]
+		return base.Mix(a.Mix(b, k), t.shuffle)
+	}
+	c0, c1, c2, c3 := blobColor(0), blobColor(1), blobColor(2), blobColor(3)
 
 	p.Clip(box, rad, func() {
 		// The liquid body: a tinted sphere with a deep edge so the glass has
@@ -331,10 +369,10 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 			Center: ui.Point{X: .5, Y: .46},
 			Radius: rad * 1.04,
 			Stops: []ui.GradientStop{
-				{Color: t.base.Alpha(t.body), At: 0},
-				{Color: t.base.Alpha(t.body * .56), At: .46},
-				{Color: t.deep.Alpha(t.edge * .62), At: .78},
-				{Color: t.deep.Alpha(t.edge), At: 1},
+				{Color: t.base.Alpha(min(1, t.body*(1+.30*h))), At: 0},
+				{Color: t.base.Alpha(min(1, t.body*.56*(1+.30*h))), At: .46},
+				{Color: t.deep.Alpha(min(1, t.edge*.62*op)), At: .78},
+				{Color: t.deep.Alpha(min(1, t.edge*op)), At: 1},
 			},
 		}, rad)
 
@@ -344,13 +382,13 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 		p.FillConicGradient(box, ui.ConicGradient{
 			Angle: angle,
 			Stops: []ui.GradientStop{
-				{Color: t.hues[0].Alpha(.24 * e), At: 0},
-				{Color: t.hues[1].Alpha(.34 * e), At: .18},
-				{Color: t.hues[2].Alpha(.20 * e), At: .36},
-				{Color: t.hues[3].Alpha(.34 * e), At: .55},
-				{Color: t.hues[0].Alpha(.24 * e), At: .74},
-				{Color: t.hues[2].Alpha(.30 * e), At: .89},
-				{Color: t.hues[0].Alpha(.24 * e), At: 1},
+				{Color: c0.Alpha(min(1, .22*e*op)), At: 0},
+				{Color: c1.Alpha(min(1, .30*e*op)), At: .18},
+				{Color: c2.Alpha(min(1, .18*e*op)), At: .36},
+				{Color: c3.Alpha(min(1, .30*e*op)), At: .55},
+				{Color: c0.Alpha(min(1, .22*e*op)), At: .74},
+				{Color: c2.Alpha(min(1, .26*e*op)), At: .89},
+				{Color: c0.Alpha(min(1, .22*e*op)), At: 1},
 			},
 		}, rad)
 
@@ -372,33 +410,14 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 			}, rad)
 		}
 
-		// Two liquid waves drift across the orb, the front one counter to the
-		// back, each colored by two of the state's hues.
-		st.paintWave(p, cx, cy, rad, .10, .085, flowAng+spinAng*.8, ui.LinearGradient{
-			Stops: []ui.GradientStop{
-				{Color: t.hues[0].Alpha(.36 * e), At: 0},
-				{Color: t.hues[2].Alpha(.22 * e), At: .54},
-				{Color: t.deep.Alpha(.28 * e), At: 1},
-			},
-			Angle: 180,
-		})
-		st.paintWave(p, cx, cy, rad, .36, .10, -flowAng*1.35+spinAng*1.25+.9, ui.LinearGradient{
-			Stops: []ui.GradientStop{
-				{Color: t.hues[1].Alpha(.40 * e), At: 0},
-				{Color: t.hues[3].Alpha(.24 * e), At: .48},
-				{Color: t.deep.Alpha(.34 * e), At: 1},
-			},
-			Angle: 180,
-		})
-
 		// Soft billows of coloured smoke: five moderate lobes, each in one of
 		// the state's hues (the last warmed by the glow), orbiting at their own
 		// radius as the swirl turns. Five keeps every hue distinct at the
 		// button's small size instead of blending into muddy colour.
 		for i := 0; i < 5; i++ {
-			col := t.hues[i%len(t.hues)]
+			col := blobColor(i)
 			if i >= len(t.hues) {
-				col = col.Mix(t.glow, .55)
+				col = col.Mix(t.glow, .45)
 			}
 			ang := spinAng*(.60+.10*float64(i)) + flowAng*(.45+.12*float64(i)) + float64(i)*1.43
 			orbit := rad * float32(.38+.09*math.Sin(flowAng*.9+float64(i)*1.7))
@@ -409,9 +428,9 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 				Center: ui.Point{X: .5, Y: .5},
 				Radius: br,
 				Stops: []ui.GradientStop{
-					{Color: col.Alpha(.54 * e), At: 0},
-					{Color: col.Alpha(.30 * e), At: .42},
-					{Color: col.Alpha(.10 * e), At: .74},
+					{Color: col.Alpha(min(1, .34*e*op)), At: 0},
+					{Color: col.Alpha(min(1, .20*e*op)), At: .42},
+					{Color: col.Alpha(min(1, .07*e*op)), At: .74},
 					{Color: col.Alpha(0), At: 1},
 				},
 			}, 0)
@@ -502,32 +521,37 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 				{Color: white.Alpha(min(1, .72+.18*h)), At: 0},
 				{Color: white.Alpha(min(1, .16+.10*h)), At: .38},
 				{Color: t.glow.Alpha(min(1, .32*e+.18*h)), At: .72},
-				{Color: t.hues[1].Alpha(min(1, .58*e+.18*h)), At: 1},
+				{Color: c1.Alpha(min(1, (.50*e+.16*h)*op)), At: 1},
 			},
 			Angle: 180,
 		})
 	})
 }
 
-// paintWave fills the orb below a flowing wave line, from its bright crest
-// down to the deep body of the liquid.
-func (st *composerOrbPaint) paintWave(p *ui.Painter, cx, cy, rad, level, amp float32, phase float64, g ui.LinearGradient) {
-	const steps = 26
-	width := rad * 2.25
-	left := cx - width/2
-	top := func(x float32) float32 {
-		u := float64((x - cx) / rad)
-		w := math.Sin(u*2.9+phase) + .45*math.Sin(u*5.4-phase*1.6+1.15)
-		return cy + rad*(level+amp*float32(w))
+const (
+	orbColourPeriod = .85 // seconds each randomly chosen blob colour holds
+	orbColourBlend  = .28 // share of the period spent cross-fading
+)
+
+// orbSparkIndex is the deterministic random pick for one blob in one colour
+// beat. The hash keeps the painting pure and device-independent, and avoids
+// repeating the previous beat's colour so the change stays visible.
+func orbSparkIndex(blob int, slot int64, n int) int {
+	if n <= 1 {
+		return 0
 	}
-	st.path.Reset()
-	st.path.MoveTo(left, cy+rad*1.15)
-	st.path.LineTo(left, top(left))
-	for i := 1; i <= steps; i++ {
-		x := left + width*float32(i)/steps
-		st.path.LineTo(x, top(x))
+	hash := func(s int64) int {
+		x := uint64(s)*0x9e3779b97f4a7c15 ^ uint64(blob+1)*0xbf58476d1ce4e5b9
+		x ^= x >> 30
+		x *= 0xbf58476d1ce4e5b9
+		x ^= x >> 27
+		x *= 0x94d049bb133111eb
+		x ^= x >> 31
+		return int(x % uint64(n))
 	}
-	st.path.LineTo(left+width, cy+rad*1.15)
-	st.path.Close()
-	p.FillPathGradient(&st.path, g)
+	idx := hash(slot)
+	if slot > 0 && idx == hash(slot-1) {
+		idx = (idx + 1 + blob%(n-1)) % n
+	}
+	return idx
 }

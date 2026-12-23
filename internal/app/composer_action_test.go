@@ -178,9 +178,9 @@ func TestComposerOrbLiquidMovesAndRestsUnderReduceMotion(t *testing.T) {
 	}
 }
 
-// The liquid marble rests with a slow cool drift, and quickens into a
-// regular rotation while something runs. Every state has more than one hue
-// inside it rather than a flat single-colour disc.
+// The liquid marble rests as quiet, translucent grey-white smoke, and once a
+// turn runs its inner blocks shuffle through the palette while the swirl
+// quickens. Every state stays translucent rather than becoming a solid disc.
 func TestComposerOrbColoursAndMotionFollowState(t *testing.T) {
 	check := func(pal Palette) {
 		t.Helper()
@@ -208,11 +208,38 @@ func TestComposerOrbColoursAndMotionFollowState(t *testing.T) {
 				t.Errorf("%s orb has %d hues, want a multi-colour liquid", name, len(seen))
 			}
 		}
-		if idle.base.B <= idle.base.R {
-			t.Errorf("Send is not cool blue: %+v", idle.base)
+		diff := func(a, b uint8) int {
+			if a > b {
+				return int(a - b)
+			}
+			return int(b - a)
+		}
+		if diff(idle.base.R, idle.base.B) > 16 || diff(idle.base.G, idle.base.B) > 16 {
+			t.Errorf("resting Send is not grey-white: %+v", idle.base)
+		}
+		if idle.shuffle != 0 || disabled.shuffle != 0 {
+			t.Errorf("a resting orb should keep fixed hues: idle=%v disabled=%v", idle.shuffle, disabled.shuffle)
+		}
+		for name, tone := range map[string]orbTone{"busy": busy, "stop": stop, "stopping": stopping} {
+			if tone.shuffle <= 0 {
+				t.Errorf("%s orb does not shuffle its inner colours", name)
+			}
+			if tone.body > .22 || tone.edge > .24 || tone.dim > .16 {
+				t.Errorf("%s orb is too solid: body=%.2f edge=%.2f dim=%.2f", name, tone.body, tone.edge, tone.dim)
+			}
+		}
+		if idle.body > .16 || idle.edge > .16 || idle.dim > .10 {
+			t.Errorf("the resting orb is not translucent enough: body=%.2f edge=%.2f dim=%.2f", idle.body, idle.edge, idle.dim)
 		}
 		if stop.base.R <= stop.base.B {
 			t.Errorf("Stop is not a warm light hue: %+v", stop.base)
+		}
+		seenIdx := map[int]bool{}
+		for slot := int64(0); slot < 6; slot++ {
+			seenIdx[orbSparkIndex(0, slot, len(idle.sparks))] = true
+		}
+		if len(seenIdx) < 3 {
+			t.Errorf("blob colour beats barely change: %v", seenIdx)
 		}
 	}
 	t.Run("dark", func(t *testing.T) { check(Dark()) })
