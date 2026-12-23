@@ -3777,7 +3777,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 				ui.Icon(icon(iconName)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))).Tooltip(iconLabel).Label(iconLabel)
 			}
 			if !a.searchRichText(label, 12, labelInk) {
-				ui.Text(label).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(labelInk), style.Grow(1), style.MaxLines(1))
+				ui.Text(label).Style(style.Font("monospace"), style.FontSize(12), style.FixedLineHeight(16), style.TextColor(labelInk), style.Grow(1), style.MaxLines(1))
 			}
 		})
 		row.OnClick(func() {
