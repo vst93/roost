@@ -112,6 +112,11 @@ func TestSettingsPagesAreGroupedByTaskAndFitCompactNav(t *testing.T) {
 			t.Errorf("desktop navigation has no %q group heading: %v", group, tt.Texts())
 		}
 	}
+	prefsNav, okPrefs := tt.Find(S("settings.groupPreferences"))
+	sourcesNav, okSources := tt.Find(S("settings.sources"))
+	if !okPrefs || !okSources || prefsNav.Y >= sourcesNav.Y {
+		t.Fatalf("preferences should be the first navigation group: preferences=%+v sources=%+v", prefsNav, sourcesNav)
+	}
 	if _, ok := tt.AccessByRole(ui.RoleRadio, S("settings.themeDark")); ok {
 		t.Fatal("theme leaked from Appearance into General")
 	}
@@ -163,5 +168,20 @@ func TestSettingsPagesAreGroupedByTaskAndFitCompactNav(t *testing.T) {
 	sources, ok := narrow.AccessByRole(ui.RoleButton, S("settings.sources"))
 	if !ok || sources.Bounds.X < 0 || sources.Bounds.X+sources.Bounds.W > 520 {
 		t.Errorf("compact Sources button is missing or clipped: %+v (%v)", sources.Bounds, ok)
+	}
+	firstCompact, ok := narrow.AccessByRole(ui.RoleButton, settingsPreferenceGroups[0].pages[0].navTitle())
+	if !ok || ok && sources.Bounds.X <= firstCompact.Bounds.X {
+		t.Errorf("compact navigation should start with preferences: first=%+v sources=%+v", firstCompact.Bounds, sources.Bounds)
+	}
+
+	phone := newTestNoSource(t)
+	phone.platform = "ios"
+	phone.openSettings()
+	pt := ui.NewTester(phone.View, 390, 844)
+	pt.Frame()
+	generalRow, okGeneral := pt.AccessByRole(ui.RoleButton, S("settings.general"))
+	phoneSources, okPhoneSources := pt.AccessByRole(ui.RoleButton, S("settings.sources"))
+	if !okGeneral || !okPhoneSources || generalRow.Bounds.Y >= phoneSources.Bounds.Y {
+		t.Fatalf("phone settings index should list preferences before sources: general=%+v sources=%+v", generalRow.Bounds, phoneSources.Bounds)
 	}
 }

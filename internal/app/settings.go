@@ -61,7 +61,7 @@ func (a *App) openSettings() {
 	a.queueDetail = nil
 	a.screen.Set(ScreenSettings)
 	a.settingsSources = false
-	a.settingsPage = settingsGeneralPage
+	a.settingsPage = settingsPreferenceGroups[0].pages[0]
 	a.settingsRoot = false
 	if a.phone() {
 		// A phone opens settings on its index of pages, not on a preference
@@ -214,6 +214,21 @@ func (a *App) phoneSettingsRoot() ui.Element {
 				}
 				return fmt.Sprintf("%s %d · %s %d", S("local.title"), local, S("remote.title"), remote)
 			}
+			pageCard := func(group settingsPageGroup) {
+				card(func() {
+					for i, page := range group.pages {
+						if i > 0 {
+							sep()
+						}
+						page := page
+						row("page-"+itoa(int(page)), page.title(), page.icon(), nil, func() {
+							a.settingsRoot = false
+							a.showPreferences(page)
+						})
+					}
+				})
+			}
+			pageCard(settingsPreferenceGroups[0])
 			card(func() {
 				row("sources", S("settings.sources"), "sessions", sourcesDetail, func() {
 					a.settingsRoot = false
@@ -229,20 +244,8 @@ func (a *App) phoneSettingsRoot() ui.Element {
 					a.refresh()
 				})
 			})
-			for _, group := range settingsPreferenceGroups {
-				group := group
-				card(func() {
-					for i, page := range group.pages {
-						if i > 0 {
-							sep()
-						}
-						page := page
-						row("page-"+itoa(int(page)), page.title(), page.icon(), nil, func() {
-							a.settingsRoot = false
-							a.showPreferences(page)
-						})
-					}
-				})
+			for _, group := range settingsPreferenceGroups[1:] {
+				pageCard(group)
 			}
 		})
 	})
@@ -311,6 +314,14 @@ func (a *App) compactSettingsNavigation() {
 	// each destination keeps its own natural width so a translated label never
 	// gets cut in half.
 	ui.Row().Key("settings-navigation").Style(style.Width(style.Fill), style.Overflow(style.ScrollX), style.Padding(Space8, Space12), style.Gap(Space4), style.Align(style.Center)).Children(func() {
+		pageButton := func(page settingsPage) {
+			a.settingsNavButton(page.navTitle(), "", func() bool { return a.settingsPage == page }).Style(style.NoShrink(true), style.Padding(0, Space8)).OnClick(func() {
+				a.showPreferences(page)
+			})
+		}
+		for _, page := range settingsPreferenceGroups[0].pages {
+			pageButton(page)
+		}
 		a.settingsNavButton(S("settings.sources"), "", func() bool { return a.settingsPage == settingsSourcePage }).Style(style.NoShrink(true), style.Padding(0, Space8)).OnClick(func() {
 			if a.settingsPage == settingsSourcePage {
 				a.settingsSources = true
@@ -320,11 +331,10 @@ func (a *App) compactSettingsNavigation() {
 			// hiding the form is a remaking, not a property of an element.
 			a.refresh()
 		})
-		for _, page := range settingsPreferencePages {
-			page := page
-			a.settingsNavButton(page.navTitle(), "", func() bool { return a.settingsPage == page }).Style(style.NoShrink(true), style.Padding(0, Space8)).OnClick(func() {
-				a.showPreferences(page)
-			})
+		for _, group := range settingsPreferenceGroups[1:] {
+			for _, page := range group.pages {
+				pageButton(page)
+			}
 		}
 	})
 }

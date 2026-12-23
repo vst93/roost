@@ -110,6 +110,22 @@ func (a *App) sourcesColumn() {
 					// it is made without one.
 					return fmt.Sprintf("%v/%v/%v", compact, a.phone(), ui.Current().Preferences().ReduceMotion)
 				}, func(_ string) {
+					pageGroup := func(group settingsPageGroup) {
+						if group.titleKey != "" {
+							a.settingsNavGroup(S(group.titleKey))
+						} else {
+							ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke), style.Margin(Space8, 0, Space8, 0))
+						}
+						for _, page := range group.pages {
+							page := page
+							a.settingsNavButton(page.title(), page.icon(), func() bool { return a.settingsPage == page }).Style(style.Width(style.Fill)).OnClick(func() {
+								a.showPreferences(page)
+							})
+						}
+					}
+					if !compact {
+						pageGroup(settingsPreferenceGroups[0])
+					}
 					sections := []settingsSection{settingsLocal, settingsRemote}
 					if a.phone() {
 						sections = []settingsSection{settingsRemote}
@@ -138,18 +154,8 @@ func (a *App) sourcesColumn() {
 						})
 					}
 					if !compact {
-						for _, group := range settingsPreferenceGroups {
-							if group.titleKey != "" {
-								a.settingsNavGroup(S(group.titleKey))
-							} else {
-								ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke), style.Margin(Space8, 0, Space8, 0))
-							}
-							for _, page := range group.pages {
-								page := page
-								a.settingsNavButton(page.title(), page.icon(), func() bool { return a.settingsPage == page }).Style(style.Width(style.Fill)).OnClick(func() {
-									a.showPreferences(page)
-								})
-							}
+						for _, group := range settingsPreferenceGroups[1:] {
+							pageGroup(group)
 						}
 					}
 				})
