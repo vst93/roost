@@ -3461,7 +3461,8 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 	}
 	groupInk, iconName := a.pal.Text, "tool"
 	if failed {
-		groupInk, iconName = a.pal.Blocked, "alert"
+		// A failed tool stays legible without shouting over the conversation.
+		groupInk, iconName = a.pal.Blocked.Alpha(.75), "alert"
 	}
 	grouped := sameRun(prev, it.ev)
 	gap := Space24
@@ -3546,7 +3547,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 	}
 	labelInk, toolIcon := a.pal.Text2, "tool"
 	if failed {
-		labelInk, toolIcon = a.pal.Blocked, "alert"
+		labelInk, toolIcon = a.pal.Blocked.Alpha(.75), "alert"
 	}
 	ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
 		row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
