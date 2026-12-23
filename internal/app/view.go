@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 )
 
 // settingsKey is which settings page is shown.
@@ -3474,14 +3473,6 @@ func side(e core.Event) core.Role {
 func detailRow(e core.Event) bool {
 	return e.Kind == core.EventTool || e.Kind == core.EventThinking || e.Kind == core.EventError
 }
-func hasCJK(text string) bool {
-	for _, r := range text {
-		if unicode.Is(unicode.Han, r) {
-			return true
-		}
-	}
-	return false
-}
 func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 	c := ui.Current()
 	grouped := sameRun(prev, e)
@@ -3783,13 +3774,7 @@ func (a *App) foldedRow(e core.Event, w float32) {
 		row.Children(func() {
 			a.disclosureChevron(a.contentDisclosureOpen(e.ID), 9, style.GroupHover(style.TextColor(a.pal.Text2)))
 			if toolName != "" || e.Kind == core.EventError {
-				iconAttrs := []style.Attr{style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))}
-				if hasCJK(label) {
-					// CJK glyphs sit higher in their line box than Latin
-					// monospace, so lift the detail icon to meet their centre.
-					iconAttrs = append(iconAttrs, style.Y(-.4))
-				}
-				ui.Icon(icon(iconName)).Style(iconAttrs...).Tooltip(iconLabel).Label(iconLabel)
+				ui.Icon(icon(iconName)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))).Tooltip(iconLabel).Label(iconLabel)
 			}
 			if !a.searchRichText(label, 12, labelInk) {
 				ui.Text(label).Style(style.Font("monospace"), style.FontSize(12), style.FixedLineHeight(16), style.TextColor(labelInk), style.Grow(1), style.MaxLines(1))
