@@ -398,6 +398,9 @@ func (a *App) originalTerminalDeckView() {
 				a.terminalInputView(a.term)
 			}
 		})
+		if a.phone() && a.term != nil {
+			a.mobileTerminalKeys(a.term)
+		}
 	})
 }
 
@@ -787,6 +790,9 @@ func (a *App) watchTerminalScreen(t *termPane) *ui.Memo[termPaneState] {
 		p := state.Get()
 		live := p.native != nil && p.native.live.Load() || p.mobile != nil && p.mobile.live.Load()
 		if !p.ready || t.loading || c.WindowHidden().Get() || live || !p.keyboard && p.mobile == nil {
+			return 0
+		}
+		if a.phone() && !a.termOpen.Get() {
 			return 0
 		}
 		return a.terminalPollDelay(t)

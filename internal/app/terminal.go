@@ -364,6 +364,9 @@ func (a *App) openTerminal() {
 	if !ok {
 		return
 	}
+	if a.phone() {
+		a.clearFocusOnPhone()
+	}
 	if a.originalTerminalVisible() && identityOf(a.term.pane) == identityOf(s) {
 		if !a.terminalOnly() {
 			a.returnToChat()
@@ -374,6 +377,23 @@ func (a *App) openTerminal() {
 			a.term.focusGrid = true
 		}
 		a.refresh()
+		return
+	}
+	if a.phone() && a.term != nil && a.term.original && a.term.key == s.Key() && !a.termOpen.Peek() {
+		// The phone kept this terminal mounted under the conversation; flip
+		// back to it in place, without refetching or remaking its grid.
+		a.term.resumeInput()
+		a.closeFind()
+		a.turnGlide = turnGlide{}
+		a.termOpen.Set(true)
+		a.refresh()
+		if t := a.term; t != nil {
+			if t.mobile != nil {
+				t.mobile.scheduleRepaint()
+			} else if t.native != nil && t.native.grid.Valid() {
+				t.native.grid.Repaint()
+			}
+		}
 		return
 	}
 	if a.term != nil {
@@ -485,7 +505,16 @@ func (a *App) applyTerminalLayout(t *termPane, layout adapter.Layout) {
 }
 
 func (a *App) returnToChat() {
-	if a.term != nil && a.term.original {
+	if a.term != nil && a.term.original && a.phone() {
+		// A phone flips between chat and terminal from the same page: keep the
+		// live terminal mounted underneath instead of tearing it down and
+		// rebuilding its grid on the way back. Leaving the conversation (another
+		// session, the list, settings) still stashes it through open/stash as
+		// before.
+		a.clearFocusOnPhone()
+		a.termOpen.Set(false)
+		a.refresh()
+	} else if a.term != nil && a.term.original {
 		a.stashTerminal()
 	} else {
 		a.closeTerminal()
@@ -771,6 +800,9 @@ func (a *App) originalTerminalView() {
 		ui.Show(func() bool { return !state.Get().keyboard && !a.phone() }, func() {
 			a.terminalInputView(t)
 		})
+		if a.phone() {
+			a.mobileTerminalKeys(t)
+		}
 	})
 }
 func (a *App) terminalGlass(sheet ui.Element) {
@@ -860,7 +892,7 @@ func (a *App) focusTerminalGrid(t *termPane) {
 
 // terminalMoreMenu is the phone's terminal overflow menu; the desktop header
 // keeps its inline actions.
-func (a *App) terminalMoreMenu(m *ui.Menu, t *termPane, keyboard, ready, hasSnapshot bool) {
+func (a *App) terminalMoreMenu(m *appMenu, t *termPane, keyboard, ready, hasSnapshot bool) {
 	if a.terminalCreator(t.key.Source) != nil {
 		m.Item(S("terminal.new")).Disabled(a.creatingTerminal).OnClick(func() {
 			a.createTerminal(t.pane)
@@ -905,7 +937,7 @@ func (a *App) terminalMoreButton() {
 	}
 	hasSnapshot, ready, keyboard := a.terminalActionState(t)
 	more := bareIconSquare("more", S("header.more"), a.actionSize())
-	more.PopoverMenuButton(func(m *ui.Menu) {
+	a.menuButton(more, func(m *appMenu) {
 		a.terminalMoreMenu(m, t, keyboard, ready, hasSnapshot)
 	}, a.glassMenu())
 }

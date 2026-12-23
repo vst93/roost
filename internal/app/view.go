@@ -1096,6 +1096,16 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 	// the page: the editor keeps its buffer and its undo history across the
 	// switch, as it did in 0.11.
 	terminalNow := func() bool { return a.termOpen.Get() && a.term != nil }
+	// On a phone, flipping back to the conversation keeps the terminal view
+	// mounted and only hides it, so flipping back to the terminal is instant
+	// and its grid keeps its focus and rows. A terminal dropped by navigation
+	// (a.term == nil) still unmounts.
+	keepTerminal := func() bool {
+		if terminalNow() {
+			return true
+		}
+		return a.phone() && a.term != nil && a.term.original
+	}
 	ui.Column().Key("chat-pane-body").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Hidden(func() bool {
 		return terminalNow() || a.terminalOnly()
 	}).Children(func() {
@@ -1103,12 +1113,14 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 			a.conversationBody(bar)
 		}
 	})
-	ui.Show(terminalNow, func() {
+	ui.Show(keepTerminal, func() {
 		inset := a.headerTop(bar)
 		if a.hasSel.Peek() {
 			inset += (ToolbarHeight+a.headerSurfaceHeight())/2 + Space8
 		}
-		ui.Column().Key("terminal-pane-body").Style(style.Position(style.Absolute), style.Top(inset), style.Left(0), style.Right(0), style.Bottom(0)).Children(func() {
+		ui.Column().Key("terminal-pane-body").Style(style.Position(style.Absolute), style.Top(inset), style.Left(0), style.Right(0), style.Bottom(0)).Hidden(func() bool {
+			return !terminalNow()
+		}).Children(func() {
 			a.terminalView()
 		})
 	})
@@ -2612,7 +2624,7 @@ func (a *App) phoneHeader(bar ui.TitleBar, s core.Session, ok bool) {
 
 // chatPhoneMenu is the conversation context menu in the phone session drawer:
 // the secondary actions that are no longer crowded into the header.
-func (a *App) chatPhoneMenu(m *ui.Menu, s core.Session, caps core.Cap) {
+func (a *App) chatPhoneMenu(m *appMenu, s core.Session, caps core.Cap) {
 	m.Item(S("header.search")).OnClick(func() {
 		a.openFind()
 	})
@@ -2638,7 +2650,7 @@ func (a *App) chatPhoneMenu(m *ui.Menu, s core.Session, caps core.Cap) {
 // no room for inline buttons beside its title.
 func (a *App) chatHeaderMore(s core.Session, caps core.Cap) {
 	more := bareIconSquare("more", S("header.more"), a.actionSize())
-	more.PopoverMenuButton(func(m *ui.Menu) {
+	a.menuButton(more, func(m *appMenu) {
 		m.Item(S("header.search")).OnClick(func() {
 			a.openFind()
 		})

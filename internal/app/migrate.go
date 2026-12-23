@@ -105,10 +105,12 @@ func popoverEnter() []style.Attr {
 // fully off screen.
 func slideDrawerIn(el ui.Element, offset float32, a ui.Animation) ui.Element {
 	pose := style.Pose(style.Transform{X: -offset})
+	// Slide without fading the whole panel: a large translated surface is far
+	// cheaper to composite opaque than one whose every pixel is also blended.
 	return el.Style(
-		ui.Animate(&ui.Transition{Animation: a, Pose: true, Opacity: true}),
-		style.Enter(pose, style.Opacity(0)),
-		style.Exit(pose, style.Opacity(0)),
+		ui.Animate(&ui.Transition{Animation: a, Pose: true}),
+		style.Enter(pose),
+		style.Exit(pose),
 	)
 }
 

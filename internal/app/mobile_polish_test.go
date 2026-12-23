@@ -227,9 +227,15 @@ func TestPhoneTerminalIsDirectTerminalInput(t *testing.T) {
 	if a.term.mobile == nil {
 		t.Fatal("phone terminal did not mount its terminal view")
 	}
-	for _, label := range []string{S("terminal.input"), S("terminal.submit"), "Esc", "Ctrl+C"} {
+	for _, label := range []string{S("terminal.input"), S("terminal.submit")} {
 		if _, ok := tt.AccessNamed(label); ok {
 			t.Fatalf("phone terminal still shows the special input control %q", label)
+		}
+	}
+	// The phone's floating key toolbar supplies the keys a soft keyboard lacks.
+	for _, label := range []string{"Esc", "Tab", "Ctrl+C"} {
+		if _, ok := tt.AccessNamed(label); !ok {
+			t.Fatalf("phone terminal key toolbar is missing %q", label)
 		}
 	}
 	grid, ok := tt.AccessNamed(S("terminal.grid"))

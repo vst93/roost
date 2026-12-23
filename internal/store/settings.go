@@ -86,6 +86,10 @@ type Settings struct {
 	// Zero values use the defaults of 16 DIPs horizontally and 12 vertically.
 	TerminalPaddingX float32 `json:"terminal_padding_x,omitempty"`
 	TerminalPaddingY float32 `json:"terminal_padding_y,omitempty"`
+	// TerminalKeysCollapsed remembers whether the phone terminal's floating
+	// key toolbar was left collapsed, so reopening the terminal keeps it out
+	// of the way.
+	TerminalKeysCollapsed bool `json:"terminal_keys_collapsed,omitempty"`
 	// Sidebar stores durable filter and ordering choices by inventory name
 	// (hermes, herdr, history). It is intentionally separate from local
 	// drafts and reading positions: these are view preferences, not session data.

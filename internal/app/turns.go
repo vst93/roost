@@ -293,7 +293,7 @@ func (a *App) turnPicker(turns []conversationTurn, current func() int, rail bool
 	} else {
 		place = ui.Placement{Side: ui.SideBottom, Align: s.End}
 	}
-	ui.PopoverBase(trigger, open, func(panel ui.Element) {
+	a.popover(trigger, open, func(panel ui.Element) {
 		w, h := windowSize()
 		panel.Style(s.Width(min(float32(304), w-2*Space16)), s.Radius(RadiusPanel), s.Overflow(s.Clip))
 		a.popoverSurface(panel)

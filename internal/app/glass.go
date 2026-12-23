@@ -279,6 +279,12 @@ func (a *App) floatingSurface(panel ui.Element, surface chromeGlass) ui.Element 
 }
 
 func (a *App) popoverSurface(panel ui.Element) ui.Element {
+	if a.phone() {
+		// Phone popovers are opaque centered cards for a smooth transition;
+		// a glass surface animating over the whole page stutters on device.
+		panel.Style(s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke), s.Shadow(s.BoxShadow{}))
+		return panel
+	}
 	out := a.floatingSurface(panel, a.pal.glassSurface(.68, .64))
 	if attrs := popoverEnter(); len(attrs) > 0 {
 		out.Style(attrs...)

@@ -406,7 +406,7 @@ func (a *App) sidebarFilterButton() {
 // desktop sit inside the search field.
 func (a *App) sidebarPhoneOverflow(kind inventoryKind) {
 	more := a.glassIconSquare("more", S("header.more"), a.actionSize()).Tooltip(S("header.more"))
-	more.PopoverMenuButton(func(m *ui.Menu) {
+	a.menuButton(more, func(m *appMenu) {
 		added := false
 		if a.originalTerminalVisible() && a.term != nil {
 			t := a.term
@@ -738,7 +738,7 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 		}
 		return h - bottom - 3*Space8
 	}
-	ui.PopoverBase(trigger, n.panel, func(panel ui.Element) {
+	a.popover(trigger, n.panel, func(panel ui.Element) {
 		panel.Style(style.Width(w), style.Margin(Space4, 0, 0, 0), style.Radius(RadiusPanel), style.Overflow(style.Clip))
 		a.popoverSurface(panel)
 		ui.Column().Children(func() {
@@ -803,7 +803,7 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 			})
 			ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Padding(0, Space12, Space8, Space12)).Children(func() {
 				tools := bareIconSquare("more", S("sidebar.filterTools"), a.actionSize())
-				tools.PopoverMenuButton(func(m *ui.Menu) {
+				a.menuButton(tools, func(m *appMenu) {
 					if kind != inventoryHerdr {
 						m.Item(S("drafts.title")).OnClick(func() {
 							n.panel.Set(false)

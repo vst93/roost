@@ -906,7 +906,7 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 			ui.Text(summary).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.Shrink(1), style.MinWidth(0))
 		}
 	})
-	ui.PopoverBase(trigger, open, func(panel ui.Element) {
+	a.popover(trigger, open, func(panel ui.Element) {
 		a.routePickerCard(panel, k, open)
 	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: Space8})
 	ui.Watch(func() bool { return open.Get() }, func(v, wasOpen bool) {

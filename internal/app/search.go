@@ -365,7 +365,7 @@ func (a *App) sidebarSearchField(kind inventoryKind) {
 		history.OnClick(func() {
 			open.Set(!open.Peek())
 		})
-		ui.PopoverBase(history, open, func(panel ui.Element) {
+		a.popover(history, open, func(panel ui.Element) {
 			panel.Style(style.Width(min(float32(240), max(float32(180), a.sidebarWidthPeek()-2*Space24))), style.Padding(Space4), style.Radius(RadiusControl), style.Overflow(style.Clip))
 			a.popoverSurface(panel)
 			ui.Column().Style(style.Gap(Space4)).Children(func() {

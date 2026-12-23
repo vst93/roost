@@ -464,6 +464,7 @@ type App struct {
 	swipe                      swipeState
 	mobileDrawer               *ui.Signal[bool]
 	keepMobileDrawer           bool
+	terminalKeysCollapsed      *ui.Signal[bool]
 	drawerCloseSeq             uint64
 	draftSaveTimer             *time.Timer
 	narrowPageSet              bool
@@ -2465,6 +2466,13 @@ func (a *App) initSignals() {
 	}
 	if a.mobileDrawer == nil {
 		a.mobileDrawer = ui.NewSignal(false)
+	}
+	if a.terminalKeysCollapsed == nil {
+		collapsed := false
+		if a.settings != nil {
+			collapsed = a.settings.Get().TerminalKeysCollapsed
+		}
+		a.terminalKeysCollapsed = ui.NewSignal(collapsed)
 	}
 	if a.turnTop == nil {
 		a.turnTop = ui.NewSignal(0)

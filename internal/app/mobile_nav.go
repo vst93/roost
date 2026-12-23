@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
@@ -123,25 +122,29 @@ func (a *App) mobileDrawerView() {
 		scrim := ui.Column().Style(
 			style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
 		).Modal()
-		if !ui.Untrack(c.Preferences).ReduceTransparency {
-			scrim.Material(glass.Blur{Radius: OverlayBlur})
+		// No full-screen blur under the drawer: blurring the whole page on every
+		// slide frame was the drawer's stutter. A flat scrim keeps the slide
+		// smooth and still dims what it covers.
+		scrimStyle := style.RGBA(0, 0, 0, .34)
+		if a.pal.isLight() {
+			scrimStyle = style.RGBA(0, 0, 0, .20)
 		}
 		if !ui.Untrack(c.Preferences).ReduceMotion {
 			anim := ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut}
-			scrim.Style(ui.Animate(&ui.Transition{Animation: anim, Opacity: true}), style.Enter(style.Opacity(0)), style.Exit(style.Opacity(0)))
+			scrim.Style(ui.Animate(&ui.Transition{Animation: anim, Opacity: true}), style.Background(scrimStyle), style.Enter(style.Opacity(0)), style.Exit(style.Opacity(0)))
+		} else {
+			scrim.Style(style.Background(scrimStyle))
 		}
 		scrim.Children(func() {
 			ui.Box().Style(
 				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
-				style.Background(style.RGBA(0, 0, 0, .34)),
 			).OnClick(func() { a.closeMobileDrawer() })
 		})
 		panel := ui.Column().Style(
 			style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(drawerW),
 			style.Radius(0, RadiusPanel, RadiusPanel, 0), style.Overflow(style.Clip),
+			style.Background(a.pal.Panel), style.BorderWidth(1), style.BorderColor(a.pal.Stroke),
 		)
-		panel.Material(a.pal.glassSurface(.80, .72))
-		panel = a.pal.Elevation(panel)
 		if !ui.Untrack(c.Preferences).ReduceMotion {
 			panel = slideDrawerIn(panel, drawerW, ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut})
 		}
@@ -245,7 +248,7 @@ func (a *App) phoneModuleButton(current inventoryKind, choices []inventoryKind) 
 		ui.Text(label).Style(style.FontSize(FontBodySm), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.MaxLines(1))
 		ui.Icon(icon("chevron-down")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text2), style.NoShrink(true))
 	})
-	b.PopoverMenuButton(func(m *ui.Menu) {
+	a.menuButton(b, func(m *appMenu) {
 		for _, kind := range choices {
 			kind := kind
 			m.Item(inventoryLabel(kind)).Checked(kind == current).OnClick(func() {

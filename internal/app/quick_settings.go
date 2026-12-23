@@ -110,7 +110,7 @@ func (a *App) sidebarSettings() {
 		scheduleHoverOpen()
 	})
 	trigger.HasPopup(ui.PopupDialog).Expanded(open)
-	ui.PopoverBase(trigger, open, func(panel ui.Element) {
+	a.popover(trigger, open, func(panel ui.Element) {
 		panel.Style(style.Radius(RadiusPanel), style.Margin(Space4, 0, 0, 0), style.Origin(.92, 0))
 		panel.OnHover(func(in bool) {
 			inside.Set(in)

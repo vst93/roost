@@ -166,16 +166,35 @@ type mobileTerminal struct {
 	programCursorStyle atomic.Int32
 	programBlink       atomic.Bool
 
-	live      atomic.Bool
-	closed    atomic.Bool
-	canResize atomic.Bool
-	rawInput  bool
-	keyInput  bool
+	live         atomic.Bool
+	closed       atomic.Bool
+	canResize    atomic.Bool
+	rawInput     bool
+	keyInput     bool
+	pointerInput bool
 
-	out     chan []byte
-	outOnce sync.Once
-	done    chan struct{}
-	wg      sync.WaitGroup
+	out        chan []byte
+	outOnce    sync.Once
+	scrollOut  chan int
+	scrollOnce sync.Once
+	done       chan struct{}
+	wg         sync.WaitGroup
+
+	// Touch scrolling and double-tap keyboard toggle state (UI thread only,
+	// guarded by mu for reads from paint/test helpers).
+	pixelScroll       float32
+	scrollOffset      int
+	dragActive        bool
+	dragScrolling     bool
+	dragStartX        float32
+	dragStartY        float32
+	dragLastY         float32
+	dragSuppressClick bool
+	lastTapAt         time.Time
+	lastTapFromHidden bool
+	justFocused       bool
+	focusGainedAt     time.Time
+	pressFromHidden   bool
 
 	resizeMu      sync.Mutex
 	resizeBusy    bool
@@ -214,9 +233,10 @@ func (a *App) newMobileTerminal(t *termPane) *mobileTerminal {
 	if conn, ok := a.client.Conn(t.key.Source); ok {
 		_, raw := conn.Adapter.(adapter.TerminalByteSender)
 		_, keys := conn.Adapter.(adapter.TerminalKeys)
+		_, pointer := conn.Adapter.(adapter.TerminalPointer)
 		_, resizer := conn.Adapter.(adapter.TerminalResizer)
 		_, output := conn.Adapter.(adapter.TerminalOutputSink)
-		s.rawInput, s.keyInput = raw, keys
+		s.rawInput, s.keyInput, s.pointerInput = raw, keys, pointer
 		s.canResize.Store(resizer && conn.Caps.Has(core.CapTerminal))
 		if output && conn.Caps.Has(core.CapTerminal) {
 			s.cl.SetTerminalOutput(t.pane, func(frame []byte) {
@@ -304,6 +324,230 @@ func (s *mobileTerminal) writeLoop() {
 				s.sendSemantic(data)
 			}
 		}
+	}
+}
+
+// scrollLoop forwards touch/wheel scrolls as structured pointer reports, in
+// order and off the UI thread, so the runtime can scroll its own scrollback or
+// the program's mouse-mode view.
+func (s *mobileTerminal) scrollLoop() {
+	for {
+		select {
+		case <-s.done:
+			return
+		case rows := <-s.scrollOut:
+			if s.closed.Load() || s.cl == nil || rows == 0 {
+				continue
+			}
+			ev := adapter.PointerEvent{Lines: max(absMobileInt(rows), 1), Column: 1, Row: 1}
+			if rows < 0 {
+				ev.Kind = adapter.PointerScrollUp
+			} else {
+				ev.Kind = adapter.PointerScrollDown
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			err := s.cl.SendTerminalPointer(ctx, s.pane, ev)
+			cancel()
+			if err != nil && !s.closed.Load() {
+				s.reportInputError(err)
+			}
+		}
+	}
+}
+
+func absMobileInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// scrollRows applies a signed row delta: positive scrolls toward newer content
+// (down), negative toward history (up).
+func (s *mobileTerminal) scrollRows(rows int) {
+	if rows == 0 || s.closed.Load() {
+		return
+	}
+	if s.pointerInput {
+		s.scrollOnce.Do(func() {
+			s.scrollOut = make(chan int, 32)
+			go s.scrollLoop()
+		})
+		select {
+		case s.scrollOut <- rows:
+		default:
+		}
+		return
+	}
+	// Fallback for a runtime without structured pointer events: scroll the
+	// emulator's own scrollback when there is one.
+	s.mu.Lock()
+	s.scrollOffset -= rows
+	if s.scrollOffset < 0 {
+		s.scrollOffset = 0
+	}
+	s.mu.Unlock()
+	if s.grid.Valid() {
+		s.grid.Repaint()
+	}
+}
+
+// scrollPixels converts a DIP delta into whole rows, keeping the remainder so
+// a slow drag accumulates smoothly.
+func (s *mobileTerminal) scrollPixels(delta float32) bool {
+	if delta == 0 || s.closed.Load() {
+		return false
+	}
+	s.mu.Lock()
+	cellH := s.metrics.cellH
+	if cellH <= 0 {
+		s.mu.Unlock()
+		return false
+	}
+	s.pixelScroll += delta
+	rows := int(s.pixelScroll / cellH)
+	if rows != 0 {
+		s.pixelScroll -= float32(rows) * cellH
+	}
+	s.mu.Unlock()
+	if rows != 0 {
+		s.scrollRows(rows)
+	}
+	return true
+}
+
+// pointer handles the terminal's touch drag and scroll gestures. The grid is
+// the only scrollable thing on the page, so a vertical drag scrolls the pane
+// instead of selecting text, and does not click when it lifts.
+func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
+	if s == nil || s.closed.Load() {
+		return
+	}
+	hideFocus := false
+	s.mu.Lock()
+	switch ev.Kind {
+	case ui.PointerPress:
+		if ev.Button != 0 {
+			s.mu.Unlock()
+			return
+		}
+		s.dragActive = true
+		s.dragScrolling = false
+		s.dragStartX, s.dragStartY, s.dragLastY = ev.X, ev.Y, ev.Y
+		s.dragSuppressClick = false
+		// The engine focuses a text client as the finger lands; defer that
+		// focus for a touch until the tap is confirmed, so a scroll drag does
+		// not raise the keyboard.
+		now := time.Now()
+		if c := ui.Current(); c != nil {
+			now = c.Now()
+		}
+		s.pressFromHidden = s.justFocused && now.Sub(s.focusGainedAt) <= 80*time.Millisecond
+		s.justFocused = false
+		hideFocus = s.pressFromHidden && ev.Pointer == ui.PointerTouch
+	case ui.PointerMove:
+		if !s.dragActive {
+			s.mu.Unlock()
+			return
+		}
+		dx, dy := ev.X-s.dragStartX, ev.Y-s.dragStartY
+		if !s.dragScrolling {
+			if absF32(dy) > 6 && absF32(dy) > absF32(dx) {
+				s.dragScrolling = true
+				s.dragSuppressClick = true
+			} else {
+				s.mu.Unlock()
+				return
+			}
+		}
+		delta := s.dragLastY - ev.Y
+		s.dragLastY = ev.Y
+		s.mu.Unlock()
+		s.scrollPixels(delta)
+		return
+	case ui.PointerRelease, ui.PointerCancel:
+		if s.dragScrolling && ev.Kind == ui.PointerRelease {
+			s.dragSuppressClick = true
+		}
+		s.dragActive, s.dragScrolling = false, false
+	}
+	s.mu.Unlock()
+	if hideFocus {
+		if c := ui.Current(); c != nil {
+			c.ClearFocus()
+		}
+	}
+}
+
+func absF32(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// click focuses the pane and handles the double-tap that shows or hides the
+// soft keyboard: from a focused terminal it dismisses the keyboard, and from a
+// hidden one it keeps the keyboard up after the tap brings it back.
+func (s *mobileTerminal) click(t *termPane, box ui.Element) {
+	if s == nil || s.closed.Load() {
+		return
+	}
+	s.mu.Lock()
+	if s.dragSuppressClick {
+		s.dragSuppressClick = false
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	var now time.Time
+	if c := ui.Current(); c != nil {
+		now = c.Now()
+	} else {
+		now = time.Now()
+	}
+	s.mu.Lock()
+	doubleTap := !s.lastTapAt.IsZero() && now.Sub(s.lastTapAt) <= 350*time.Millisecond
+	fromHidden := s.lastTapFromHidden
+	pressFromHidden := s.pressFromHidden
+	s.pressFromHidden = false
+	s.justFocused = false
+	focused := s.focused
+	if doubleTap {
+		s.lastTapAt = time.Time{}
+		s.lastTapFromHidden = false
+	} else {
+		s.lastTapAt = now
+		s.lastTapFromHidden = pressFromHidden
+	}
+	s.mu.Unlock()
+	if doubleTap {
+		if fromHidden {
+			// The double-tap began with the keyboard hidden; the first tap opened
+			// it, so leave it open instead of closing it again on the second.
+			if !box.Focused() {
+				box.Focus()
+			}
+			return
+		}
+		if focused {
+			if c := ui.Current(); c != nil {
+				c.ClearFocus()
+			} else {
+				s.app.clearFocusOnPhone()
+			}
+		}
+		return
+	}
+	if t != nil && s.app != nil {
+		if s.app.term != t {
+			s.app.focusTermPane(t)
+		} else {
+			t.resumeInput()
+		}
+	}
+	if !box.Focused() {
+		box.Focus()
 	}
 }
 
@@ -631,9 +875,15 @@ func (s *mobileTerminal) scheduleRepaint() {
 	}
 	s.app.update(func() {
 		s.repaintQueued.Store(false)
-		if s.grid.Valid() {
-			s.grid.Repaint()
+		if !s.grid.Valid() {
+			return
 		}
+		// A terminal kept mounted under the phone conversation still takes live
+		// frames into its emulator, but paints nothing until it is shown again.
+		if s.app.phone() && !s.app.termOpen.Peek() {
+			return
+		}
+		s.grid.Repaint()
 	})
 }
 
@@ -802,9 +1052,28 @@ func (s *mobileTerminal) draw(t *termPane, pal Palette, cursorStyle string, font
 	).Label(S("terminal.grid")).Role(ui.RoleLog)
 	box.TextClient(s)
 	box.OnKey(s.keyDown)
+	box.OnScroll(func(ev ui.ScrollEvent) bool {
+		if s.dragActive {
+			return false
+		}
+		s.scrollPixels(ev.DY)
+		return true
+	})
+	box.OnPointer(s.pointer)
 	box.OnFocus(func(in bool) {
+		now := time.Now()
+		if c := ui.Current(); c != nil {
+			now = c.Now()
+		}
 		s.mu.Lock()
 		s.focused = in
+		if in {
+			s.justFocused = true
+			s.focusGainedAt = now
+		} else {
+			s.justFocused = false
+			s.lastTapFromHidden = false
+		}
 		s.mu.Unlock()
 		if t != nil {
 			t.nativeFocused = in && ready
@@ -812,12 +1081,7 @@ func (s *mobileTerminal) draw(t *termPane, pal Palette, cursorStyle string, font
 		s.scheduleRepaint()
 	})
 	box.OnClick(func() {
-		if t != nil && s.app != nil {
-			s.app.focusTermPane(t)
-		}
-		if !box.Focused() {
-			box.Focus()
-		}
+		s.click(t, box)
 	})
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		s.paint(t, p, r)
@@ -851,6 +1115,13 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 	defaultBG := s.pal.Panel
 
 	s.emuMu.Lock()
+	sbLen := s.emu.ScrollbackLen()
+	if s.scrollOffset > sbLen {
+		s.scrollOffset = sbLen
+	}
+	if s.scrollOffset < 0 {
+		s.scrollOffset = 0
+	}
 	pos := s.emu.CursorPosition()
 	curCol, curRow := pos.X, pos.Y
 	cursorHidden := s.emu.CursorHidden()
@@ -859,9 +1130,19 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 		s.paintCells = make([]uv.Cell, n)
 	}
 	cells := s.paintCells[:n]
+	top := sbLen - s.scrollOffset
 	for y := 0; y < s.rows; y++ {
+		gy := top + y
 		for x := 0; x < s.cols; x++ {
-			if cell := s.emu.CellAt(x, y); cell != nil {
+			var cell *uv.Cell
+			if gy < 0 {
+				cell = nil
+			} else if gy < sbLen {
+				cell = s.emu.ScrollbackCellAt(x, gy)
+			} else {
+				cell = s.emu.CellAt(x, gy-sbLen)
+			}
+			if cell != nil {
 				cells[y*s.cols+x] = *cell
 			} else {
 				cells[y*s.cols+x] = uv.EmptyCell
@@ -869,7 +1150,7 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 		}
 	}
 	s.emuMu.Unlock()
-	visible := s.ready && s.focused && !cursorHidden && curRow >= 0 && curRow < s.rows && curCol >= 0 && curCol < s.cols
+	visible := s.scrollOffset == 0 && s.ready && s.focused && !cursorHidden && curRow >= 0 && curRow < s.rows && curCol >= 0 && curCol < s.cols
 	blink := true
 	if v := s.programCursorStyle.Load(); v != 0 {
 		blink = s.programBlink.Load()

@@ -118,7 +118,7 @@ func (a *App) contextDetails(size float32, s core.Session, model, provider strin
 			ui.Text(percent).Style(style.FontSize(FontLabel), style.TextColor(a.pal.contextInk(fraction))).Unselectable()
 		}
 	})
-	ui.PopoverBase(trigger, open, func(panel ui.Element) {
+	a.popover(trigger, open, func(panel ui.Element) {
 		w, _ := windowSize()
 		panel.Style(style.Width(min(320, w-2*Space16)), style.Radius(RadiusPanel), style.Padding(Space16), style.Gap(Space12), style.Margin(0, 0, Space8, 0))
 		a.popoverSurface(panel)
