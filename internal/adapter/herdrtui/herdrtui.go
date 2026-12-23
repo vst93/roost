@@ -87,6 +87,12 @@ type Config struct {
 	// connection sets this to read the far-side repository; a local connection
 	// leaves it nil and reads its own filesystem.
 	Branch func(ctx context.Context, dir string) (branch string, ok bool, err error)
+	// Upload stages an attachment on the host that runs the runtime and returns
+	// a path that host can read. It is set for remote connections (SSH or a
+	// relay): a terminal-backed agent only receives paths in its prompt, and a
+	// local path does not exist on the far side. Nil means the runtime runs on
+	// this machine and reads local paths directly.
+	Upload adapter.AttachmentUploader
 }
 
 // Adapter is a herdr TUI connection.
@@ -1203,7 +1209,11 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	}
 	// `agent.prompt` is addressed at `target` and carries `text`: the live
 	// runtime refuses `pane_id` here with "missing field `target`".
-	params := map[string]any{"target": req.Session, "text": adapter.AttachmentText(req.Text, req.Attachments)}
+	atts, err := adapter.StageAttachments(ctx, req.Attachments, a.cfg.Upload)
+	if err != nil {
+		return err
+	}
+	params := map[string]any{"target": req.Session, "text": adapter.AttachmentText(req.Text, atts)}
 	// Never turn a prompt failure (including a lost reply) into key injection.
 	return p.call(ctx, "agent.prompt", params, nil)
 }

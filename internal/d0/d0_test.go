@@ -79,6 +79,7 @@ var wantWriters = []string{
 	"internal/app/ssh_key_vault.go",
 	"internal/relay/relay.go",
 	"internal/relay/ssh.go",
+	"internal/relay/upload.go",
 	"internal/store/platform_native.go",
 	"scripts/local-observe/main.go",
 	"scripts/local-observe/search-fixture/main.go",

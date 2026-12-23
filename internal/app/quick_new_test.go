@@ -1,0 +1,92 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
+	"github.com/vst93/roost/internal/core"
+)
+
+type quickNewFixture struct {
+	workspaceFixture
+	mu      sync.Mutex
+	cloned  []core.Session
+	fromCwd string
+	fromAgt string
+}
+
+func (f *quickNewFixture) List(ctx context.Context) ([]core.Session, error) {
+	list, err := f.workspaceFixture.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list[0].Cwd = "/repo"
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append(list, f.cloned...), nil
+}
+
+func (f *quickNewFixture) CloneSession(_ context.Context, from core.Session) (core.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fromCwd, f.fromAgt = from.Cwd, from.Agent
+	if from.Cwd != "/repo" || from.Agent != "pi" {
+		return core.Session{}, fmt.Errorf("clone saw cwd=%q agent=%q", from.Cwd, from.Agent)
+	}
+	s := core.Session{
+		ID: "w2:p1", Source: from.Source, Title: "Cloned agent", Agent: from.Agent, Cwd: from.Cwd,
+		Runtime: "tui", Workspace: "w2", Tab: "w2:t1", TerminalID: "term9", Status: core.StatusIdle,
+	}
+	f.cloned = append(f.cloned, s)
+	return s, nil
+}
+
+func TestAgentChatHeaderNewClonesTheCurrentAgentSession(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	fixture := &quickNewFixture{workspaceFixture: workspaceFixture{sent: make(chan string, 2)}}
+	src := core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}
+	a.client.Add(t.Context(), src, func(core.Source) (adapter.Adapter, error) {
+		return fixture, nil
+	})
+	waitConnState(t, a, src.ID, client.StateConnected)
+	waitSessions(t, a)
+	a.open(core.SessionKey{Source: "herdr", ID: "w1:p2"})
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	btn, ok := tt.AccessByRole(ui.RoleButton, S("header.new"))
+	if !ok {
+		t.Fatalf("agent chat header has no New control: %v", tt.Texts())
+	}
+	if btn.Bounds.W == 0 {
+		t.Fatal("New control has no size")
+	}
+	if err := tt.Click(S("header.new")); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if a.hasSel.Get() && a.selected.Get() == (core.SessionKey{Source: "herdr", ID: "w2:p1"}) {
+			break
+		}
+		waitTickOf(a)
+	}
+	if got := a.selected.Get(); got != (core.SessionKey{Source: "herdr", ID: "w2:p1"}) {
+		t.Fatalf("selected = %+v, want the cloned session", got)
+	}
+	if a.newChat.open {
+		t.Fatal("New opened the session dialog instead of cloning at once")
+	}
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	if fixture.fromCwd != "/repo" || fixture.fromAgt != "pi" {
+		t.Fatalf("clone saw cwd=%q agent=%q", fixture.fromCwd, fixture.fromAgt)
+	}
+}

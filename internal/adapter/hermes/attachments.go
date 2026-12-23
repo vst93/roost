@@ -169,8 +169,9 @@ func (a *Adapter) stageImage(ctx context.Context, w *wsConn, runtime string, att
 		return reply.Path
 	}
 	// A gateway on this machine can read the file itself; remote gateways get
-	// the bytes, which is the only path that works across machines.
-	if a.cfg.IsLoopback() && att.Path != "" {
+	// the bytes, which is the only path that works across machines. A tunneled
+	// gateway also answers on 127.0.0.1 but its filesystem is the far host's.
+	if a.cfg.SharesFilesystem() && att.Path != "" {
 		params := map[string]any{"session_id": runtime, "path": att.Path}
 		if raw, err := w.call(ctx, "image.attach", params); err == nil {
 			return parsePath(raw), nil
@@ -225,7 +226,7 @@ func (a *Adapter) stageFile(ctx context.Context, w *wsConn, runtime string, att 
 		}
 		return "@" + name, nil
 	}
-	if a.cfg.IsLoopback() && att.Path != "" {
+	if a.cfg.SharesFilesystem() && att.Path != "" {
 		raw, err := w.call(ctx, "file.attach", map[string]any{"session_id": runtime, "name": name, "path": att.Path})
 		if err == nil {
 			return parseReply(raw)
@@ -250,7 +251,7 @@ func (a *Adapter) stageFile(ctx context.Context, w *wsConn, runtime string, att 
 		"data_url":   "data:" + attachmentMIME(att, data) + ";base64," + base64.StdEncoding.EncodeToString(data),
 	})
 	if err != nil {
-		if isMethodNotFound(err) && att.Path != "" {
+		if isMethodNotFound(err) && a.cfg.SharesFilesystem() && att.Path != "" {
 			return "@" + att.Path, nil
 		}
 		return "", err

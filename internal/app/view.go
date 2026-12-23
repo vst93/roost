@@ -2588,6 +2588,7 @@ type chatHeaderActionsKey struct {
 	compact  bool
 	caps     core.Cap
 	closable bool
+	quickNew bool
 }
 
 func (a *App) chatHeaderActions() {
@@ -2600,6 +2601,7 @@ func (a *App) chatHeaderActions() {
 			compact:  compact,
 			caps:     a.capsOf(a.selected.Peek()),
 			closable: ok && a.closable(s),
+			quickNew: ok && a.canCloneSession(s),
 		}
 	}, func(k chatHeaderActionsKey) {
 		s, _ := a.session()
@@ -2667,12 +2669,16 @@ func (a *App) chatHeaderActions() {
 						st.WideChat = !st.WideChat
 					})
 				})
-				if k.caps.Has(core.CapNew) {
+				if k.caps.Has(core.CapNew) || k.quickNew {
 					bareIconSquare("plus", S("header.new"), a.actionSize()).Disabled(func() bool {
 						a.rev.Get()
 						return !a.connected(a.selected.Peek())
 					}).OnClick(func() {
-						a.openNewChat()
+						if s, ok := a.session(); ok {
+							a.newSessionFrom(s)
+						} else {
+							a.openNewChat()
+						}
 					})
 				}
 			}
@@ -2816,9 +2822,9 @@ func (a *App) chatHeaderMore(s core.Session, caps core.Cap) {
 		m.Item(S("header.search")).OnClick(func() {
 			a.openFind()
 		})
-		if caps.Has(core.CapNew) {
+		if caps.Has(core.CapNew) || a.canCloneSession(s) {
 			m.Item(S("header.new")).Disabled(!a.connected(a.selected.Get())).OnClick(func() {
-				a.openNewChat()
+				a.newSessionFrom(s)
 			})
 		}
 		m.Item(a.contentDisclosureMenuLabel()).OnClick(func() {

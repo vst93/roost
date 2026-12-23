@@ -52,6 +52,15 @@ type Config struct {
 	TLSKeyFile     string   // Optional PEM private key; requires TLSCertFile
 	AllowedOrigins []string // Optional browser origins (scheme://host[:port], or "*")
 	Version        string   // Optional reported by /health
+	// UploadDir is where uploaded attachments are staged for runtimes on this
+	// host. Empty uses the user's cache directory (falling back to a per-uid
+	// temporary directory).
+	UploadDir string
+	// UploadTTL is how long an uploaded attachment is kept before the relay
+	// prunes it. Zero uses 24 hours.
+	UploadTTL time.Duration
+	// UploadMaxBytes bounds one upload. Zero uses 20 MiB.
+	UploadMaxBytes int64
 }
 
 // Server exposes authenticated HTTP/HTTPS and Unix-socket endpoints that proxy
@@ -240,6 +249,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/stream", s.withStreamAuth(s.handleBinaryStream))
 	mux.HandleFunc("/v1/file", s.withAuth(s.handleFile))
 	mux.HandleFunc("/v1/file-tail", s.withAuth(s.handleFileTail))
+	mux.HandleFunc("/v1/uploads", s.withAuth(s.handleUpload))
 	mux.HandleFunc("/v1/hermes/", s.withProxyAuth(s.handleHermesProxy))
 	mux.HandleFunc("/v1/hermes-target/", s.withProxyAuth(s.handleHermesTargetProxy))
 	return s.withCORS(mux)
@@ -366,6 +376,7 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
+	go s.uploadCleanupLoop(runCtx)
 	go func() {
 		<-runCtx.Done()
 		_ = s.Close()

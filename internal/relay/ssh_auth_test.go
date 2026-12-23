@@ -139,6 +139,7 @@ func (f *sshFixture) session(ch ssh.NewChannel) {
 				var payload struct{ Command string }
 				_ = ssh.Unmarshal(req.Payload, &payload)
 				cmd := exec.Command("sh", "-c", payload.Command)
+				cmd.Stdin = s
 				cmd.Stdout = s
 				cmd.Stderr = s.Stderr()
 				status := 0

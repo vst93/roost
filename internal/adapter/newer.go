@@ -40,6 +40,14 @@ type CreateOptions struct {
 	Yolo *bool
 }
 
+// SessionCloner starts a new session described by an existing one: the same
+// working directory and the same agent tool. A runtime whose sessions are
+// panes (herdr) answers with a fresh workspace running that agent, which is
+// what the conversation header's New control asks for.
+type SessionCloner interface {
+	CloneSession(ctx context.Context, from core.Session) (core.Session, error)
+}
+
 // TerminalCreator opens a tab on the same runtime as its source pane. A zero
 // pane ID uses the requested workspace or the runtime's active workspace.
 type TerminalCreator interface {

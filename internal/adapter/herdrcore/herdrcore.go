@@ -47,6 +47,9 @@ type Config struct {
 	Dial func(context.Context) (net.Conn, error)
 	// SourceID is the roost source this connection belongs to.
 	SourceID core.SourceID
+	// Upload stages an attachment on the host that runs the runtime and returns
+	// a path that host can read. Remote connections set it; nil means local.
+	Upload adapter.AttachmentUploader
 }
 
 // Adapter is a herdr-core connection.
@@ -494,8 +497,12 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	if err != nil {
 		return err
 	}
+	atts, err := adapter.StageAttachments(ctx, req.Attachments, a.cfg.Upload)
+	if err != nil {
+		return err
+	}
 	return p.call(ctx, "terminal.send", map[string]any{
-		"terminal": req.Session, "text": adapter.AttachmentText(req.Text, req.Attachments), "wait": false,
+		"terminal": req.Session, "text": adapter.AttachmentText(req.Text, atts), "wait": false,
 	}, nil)
 }
 

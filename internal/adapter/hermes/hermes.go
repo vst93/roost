@@ -62,6 +62,15 @@ func (c Config) IsLoopback() bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// SharesFilesystem reports whether Hermes can open a path from this machine.
+// A tunneled connection addresses the remote gateway as 127.0.0.1, so loopback
+// alone is not enough: SSH dials through DialContext and a relay goes through
+// RelayBase. In both cases attachments must travel as bytes through Hermes's
+// own attach calls instead of naming a local path the remote host cannot see.
+func (c Config) SharesFilesystem() bool {
+	return c.IsLoopback() && c.DialContext == nil && c.RelayBase == ""
+}
+
 // Adapter is a Hermes connection.
 type Adapter struct {
 	cfg Config

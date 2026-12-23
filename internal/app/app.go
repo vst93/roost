@@ -458,6 +458,7 @@ type App struct {
 	routeOpen                  *ui.Signal[bool]
 	routeStage                 *ui.Signal[routePickerStage]
 	creatingTerminal           bool
+	creatingSession            bool
 	runningCommands            map[core.SessionKey]bool
 	composerFocus              *ui.Signal[bool]
 	composerOverlayHeight      *ui.Signal[float32]
@@ -825,6 +826,9 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.Branch = func(ctx context.Context, dir string) (string, bool, error) {
 				return relay.FetchSSHBranch(ctx, sshCfg, dir)
 			}
+			cfg.Upload = func(ctx context.Context, name string, data []byte) (string, error) {
+				return relay.UploadSSHFile(ctx, sshCfg, name, data)
+			}
 			if terminalAddr != "" || terminalKind != "" {
 				terminalSSH := a.sshConfig(src, terminalAddr, terminalKind)
 				cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
@@ -847,6 +851,9 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.FetchFileTail = func(ctx context.Context, path string, maxBytes int64, dst io.Writer) (int64, int64, error) {
 				return relay.FetchRelayFileTail(ctx, src.Addr, token, targetID, path, maxBytes, dst)
 			}
+			cfg.Upload = func(ctx context.Context, name string, data []byte) (string, error) {
+				return relay.UploadRelayFile(ctx, src.Addr, token, targetID, name, data)
+			}
 		}
 		return herdrtui.New(cfg), nil
 	case core.KindHerdrCore:
@@ -859,10 +866,16 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, rpcSSH)
 			}
+			cfg.Upload = func(ctx context.Context, name string, data []byte) (string, error) {
+				return relay.UploadSSHFile(ctx, sshCfg, name, data)
+			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
 			token := a.secret(src.ID, "token")
 			targetID := relayTargetID(src, "herdr-core")
 			cfg.Dial = relay.DialRPCStreamMux(src.Addr, token, targetID)
+			cfg.Upload = func(ctx context.Context, name string, data []byte) (string, error) {
+				return relay.UploadRelayFile(ctx, src.Addr, token, targetID, name, data)
+			}
 		}
 		return herdrcore.New(cfg), nil
 	case core.KindACP:
