@@ -206,6 +206,7 @@ func (a *App) overlays() {
 	a.draftsView()
 	a.queuesView()
 	a.shortcutHelpView()
+	a.herdrGuideView()
 	// The close confirmation is keyed by what it asks rather than remade
 	// with every revision: polling and streaming underneath keep moving the
 	// revision, and a layer remade under them replays its arrival pose each

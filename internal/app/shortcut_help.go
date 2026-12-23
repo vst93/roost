@@ -105,7 +105,7 @@ func sessionNumberKeys(goos string, settings store.Settings) string {
 }
 
 func (a *App) shortcutHelpBlocked() bool {
-	return a.requestPanel != nil || a.titlePanel != nil || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery
+	return a.requestPanel != nil || a.titlePanel != nil || a.herdrGuide != nil || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery
 }
 func (a *App) openShortcutHelp() {
 	if a.shortcutHelpBlocked() {

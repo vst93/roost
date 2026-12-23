@@ -39,11 +39,11 @@ irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1 | iex
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --pre-release
-curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --version 0.3.3
+curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --version 0.3.1
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Version 0.3.3
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Version 0.3.1
 ```
 
 **国内网络慢？** 两个脚本都会先直连 GitHub，失败后自动换镜像（ghfast.top、
@@ -57,6 +57,67 @@ Android 版是远程客户端，请连接手机可达的 Hermes 服务或 `roost
 其余文件——安装包、归档、无界面 `roostd` 服务端（Linux / macOS / Windows 的
 amd64 与 arm64，外加 Android arm64 命令行版）和校验和——都在
 [Releases](https://github.com/vst93/roost/releases)。桌面端支持基于签名的应用内自动更新。
+
+## herdr 接入引导
+
+roost 的主工作流基于 **herdr**：herdr 负责终端窗格和运行在窗格里的 coding agent，
+roost 读取它们的对话、发送回复，并随时切回真实终端。roost 不会安装、启动或修改
+herdr，只连接你自己运行的 herdr。
+
+roost 首次打开时会显示简短的开屏引导；之后也可以从「设置 → 通用 → herdr 工作流」
+或应用菜单重新打开。桌面端会按当前系统给出对应的安装 → 启动 → 连接步骤，命令可
+一键复制，并实时检查 herdr 可执行文件、socket 和 roost 连接状态。
+
+**macOS / Linux**
+
+```sh
+curl -fsSL https://herdr.dev/install.sh | sh
+herdr
+```
+
+macOS 也可以使用 `brew install herdr`。**Windows（PowerShell）：**
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"
+herdr
+```
+
+如果脚本执行被策略拦截，可以使用命令提示符备选命令：
+
+```cmd
+curl.exe -fsSLo install.cmd https://herdr.dev/install.cmd && install.cmd && del install.cmd
+```
+
+安装完成后，在项目目录运行 `herdr` 并在窗格里启动 coding agent，再到「设置 →
+来源 → 本地服务」开启发现到的 herdr 连接。Homebrew、mise、Nix 和手动下载方式见
+[herdr.dev](https://herdr.dev/tui/docs/install/)。
+
+**手机端**（Android / iOS）roost 是远程客户端，手机本身不需要安装 herdr；首次引导
+只说明远程使用方式：在电脑或服务器上运行 herdr 和 Agent，用 `roostd` 中继或 SSH
+共享连接，再在「设置 → 来源 → 远端来源」添加来源即可。
+
+## 版本与发布逻辑
+
+- **当前源码版本：`0.3.1`。** `mygo.json` 是默认版本号，
+  `internal/version.Fallback` 与之保持一致，供未打包的 `go build` 使用；正式构建
+  会链接 mygo 打包的版本号，因此应用、安装包、`roost --version` 与 GitHub tag
+  始终一致。
+- **发布版本由工作流决定。** `.github/workflows/release.yml` 使用手动输入的
+  `version` 或推送的 `v*` tag，在构建时覆盖 `mygo.json` 里的默认值。版本号含
+  `-alpha`、`-beta`、`-preview` 或 `-rc` 时自动发布为 GitHub 预览版，不会推进稳定版
+  `latest`。安装脚本默认安装最新稳定版；需要预览版时加 `--pre-release`
+  （Windows 为 `-PreRelease`），指定版本时加 `--version` / `-Version`。
+- **桌面端自动更新**读取每个 release 里签名的 `update-<target>.json` 和对应的
+  `roost-<version>-<target>.tar.gz` 归档；Android 不使用自动更新清单，直接安装新的
+  APK 或通过应用商店升级。
+- **服务端 `roostd` 与应用共享同一版本和 release。** 发布工作流会在同一个 tag 里用
+  `scripts/package-server.sh` 构建纯 Go 的 `roostd`，通过
+  `-X main.version=<version>` 注入版本号（`cmd/roostd` 的源码兜底值同样为
+  `0.3.1`）；`roostd version` 和 `roostd -version` 都会输出这个注入的版本号。
+  `roostd` 会为 Linux / macOS / Windows 的 amd64 与 arm64 以及 Android arm64 命令行
+  打包，并和主应用进入同一个 GitHub release 与统一的 `SHA256SUMS`。`roostd` 不在
+  自动更新清单里，升级时替换二进制并重启即可。本地的 `scripts/release.sh` 也会用
+  同一版本号同时打包桌面端和 `roostd`。
 
 ## 你能得到什么
 

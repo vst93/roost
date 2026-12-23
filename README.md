@@ -41,11 +41,11 @@ Install a preview or a specific version:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --pre-release
-curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --version 0.3.3
+curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --version 0.3.1
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Version 0.3.3
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Version 0.3.1
 ```
 
 **On a slow connection in mainland China?** Both scripts try GitHub directly
@@ -61,6 +61,75 @@ Everything else — installers, archives, headless `roostd` server builds for Li
 macOS, and Windows (amd64 and arm64) plus an Android arm64 CLI, and checksums —
 is on [Releases](https://github.com/vst93/roost/releases). Desktop builds update
 themselves from signed releases.
+
+## Herdr setup
+
+roost's main workflow is built around **herdr**. herdr owns the terminal panes
+and the coding agents running inside them; roost reads their conversations,
+sends your replies, and can switch back to the real terminal. roost never
+installs, starts, or reconfigures herdr — it connects to the herdr you run.
+
+The first time roost opens it shows a short setup guide, and the guide stays
+available from **Settings → General → Herdr workflow** and the app menu.
+Desktop builds detect the current platform and walk through install → start →
+connect with copyable commands and live status for the herdr binary, its socket,
+and the roost connection.
+
+**macOS / Linux**
+
+```sh
+curl -fsSL https://herdr.dev/install.sh | sh
+herdr
+```
+
+On macOS, `brew install herdr` is also supported. **Windows (PowerShell):**
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"
+herdr
+```
+
+If script execution is blocked, use the Command Prompt fallback:
+
+```cmd
+curl.exe -fsSLo install.cmd https://herdr.dev/install.cmd && install.cmd && del install.cmd
+```
+
+After installing, run `herdr` in a project folder, start your coding agent in a
+pane, then enable the discovered local herdr connection in **Settings → Sources
+→ Local services**. Homebrew, mise, Nix, and manual downloads are listed at
+[herdr.dev](https://herdr.dev/tui/docs/install/).
+
+**On phones** (Android/iOS), roost is a remote client, so there is nothing to
+install on the device. The first-run guide only explains the remote setup: run
+herdr and your agents on your computer or server, expose it with the `roostd`
+relay or SSH, then add a remote source in **Settings → Sources → Remote**.
+
+## Version and release logic
+
+- **Source version: `0.3.1`.** `mygo.json` is the default version, and
+  `internal/version.Fallback` mirrors it for unpackaged `go build` binaries.
+  Release builds link the version mygo was built with, so the app, installer,
+  `roost --version`, and GitHub tag agree.
+- **Releases are versioned by the workflow.** `.github/workflows/release.yml`
+  takes the version from its manual `version` input or from a pushed `v*` tag,
+  overriding `mygo.json` at build time. Versions containing `-alpha`, `-beta`,
+  `-preview`, or `-rc` are published as GitHub prereleases and do not advance
+  the stable `latest` release. The install scripts follow the latest stable
+  release by default; pass `--pre-release` / `-PreRelease` for previews or
+  `--version` / `-Version` for an exact version.
+- **Desktop auto-updates** read the signed `update-<target>.json` manifests and
+  matching `roost-<version>-<target>.tar.gz` archives from each release. Android
+  has no auto-update manifest: install the new APK or update through the store.
+- **Server `roostd` shares the same version and release.** The release workflow
+  builds it in the same tag with `scripts/package-server.sh`, which injects
+  `-X main.version=<version>` into the pure-Go binary (the source fallback in
+  `cmd/roostd` is also `0.3.1`). `roostd version` and `roostd -version` report
+  that injected version. `roostd` is packaged for Linux, macOS, and Windows
+  amd64/arm64 plus an Android arm64 CLI, and ships in the same GitHub release
+  and unified `SHA256SUMS` as the app. It is not part of the auto-update
+  manifests: replace the binary and restart it to upgrade. `scripts/release.sh`
+  packages both the desktop app and `roostd` locally with the same version.
 
 ## What you get
 

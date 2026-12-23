@@ -390,6 +390,7 @@ type App struct {
 	requestPanel        *requestPanel
 	titlePanel          *localTitlePanel
 	shortcutPanel       *shortcutHelp
+	herdrGuide          *herdrGuideState
 	shortcutsGen        int
 	localRecovery       bool
 	localRecoveryNotice string
@@ -675,6 +676,7 @@ func (a *App) Start() {
 	}
 	a.syncRelay()
 	a.discoverLocal()
+	a.maybeOpenHerdrGuide()
 }
 func (a *App) syncRelay() {
 	if a.relaySrv != nil {
@@ -2000,7 +2002,7 @@ func (a *App) connected(k core.SessionKey) bool {
 }
 func (a *App) send() {
 	text := a.composer.Get()
-	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.newChat.open || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
+	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.titlePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.newChat.open || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
 		return
 	}
 	a.impactHaptic()

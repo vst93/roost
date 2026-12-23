@@ -12,7 +12,7 @@ import (
 func (a *App) Menu() *mygo.Menu {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) {
-			if a.requestPanel == nil && a.shortcutPanel == nil && a.titlePanel == nil && (a.queueDetail == nil || a.queueDetail.edit == nil) {
+			if a.requestPanel == nil && a.shortcutPanel == nil && a.herdrGuide == nil && a.titlePanel == nil && (a.queueDetail == nil || a.queueDetail.edit == nil) {
 				fn()
 			}
 		}
@@ -33,7 +33,7 @@ func (a *App) Menu() *mygo.Menu {
 	// Only a blocked session earns a notification: a session that finished is not
 	// an interruption, and a window that cries wolf gets muted.
 	// setBadge keeps the window title honest about what is waiting.
-	mygo.MenuItem{{Label: "roost", Submenu: []*mygo.MenuItem{{Role: mygo.RoleAbout}, {Type: mygo.MenuItemSeparator}, {Label: i18n.S("header.settings"), Accelerator: acc("settings"), Click: click(a.openSettings)}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleHide}, {Role: mygo.RoleQuit}}}, {Label: "Edit", Submenu: []*mygo.MenuItem{{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RoleSelectAll}}}, {Label: "View", Submenu: []*mygo.MenuItem{{Label: S("help.title"), Accelerator: acc("guide"), Click: click(a.openShortcutHelp)}, {Label: S("requests.title"), Click: click(a.openRequests)}, {Label: S("nav.back"), Accelerator: acc("back"), Click: click(func() {
+	mygo.MenuItem{{Label: "roost", Submenu: []*mygo.MenuItem{{Role: mygo.RoleAbout}, {Type: mygo.MenuItemSeparator}, {Label: i18n.S("header.settings"), Accelerator: acc("settings"), Click: click(a.openSettings)}, {Label: S("herdr.guideOpen"), Click: click(a.openHerdrGuide)}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleHide}, {Role: mygo.RoleQuit}}}, {Label: "Edit", Submenu: []*mygo.MenuItem{{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RoleSelectAll}}}, {Label: "View", Submenu: []*mygo.MenuItem{{Label: S("help.title"), Accelerator: acc("guide"), Click: click(a.openShortcutHelp)}, {Label: S("requests.title"), Click: click(a.openRequests)}, {Label: S("nav.back"), Accelerator: acc("back"), Click: click(func() {
 		a.navigateConversation(-1)
 	})}, {Label: S("nav.forward"), Accelerator: acc("forward"), Click: click(func() {
 		a.navigateConversation(1)
@@ -95,6 +95,8 @@ func (a *App) shortcutEscape() {
 		a.dismissRequestLayer()
 	case a.titlePanel != nil:
 		a.closeLocalTitle()
+	case a.herdrGuide != nil:
+		a.closeHerdrGuide()
 	case a.shortcutPanel != nil:
 		a.closeShortcutHelp()
 	case a.drafts != nil:
@@ -110,7 +112,7 @@ func (a *App) shortcutEscape() {
 	case a.queues != nil:
 		a.closeQueues()
 	}
-	if a.requestPanel != nil || a.titlePanel != nil || a.shortcutPanel != nil || a.drafts != nil || a.localRecovery || a.queueDetail != nil || a.queues != nil {
+	if a.requestPanel != nil || a.titlePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.drafts != nil || a.localRecovery || a.queueDetail != nil || a.queues != nil {
 		return
 	}
 	if a.terminalHasKeyboardFocus() && !a.navigationBlocked() {

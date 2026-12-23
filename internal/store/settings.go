@@ -139,6 +139,10 @@ type Settings struct {
 	// style accelerators. An absent entry uses the action's default; an empty
 	// string disables that shortcut.
 	Shortcuts map[string]string `json:"shortcuts,omitempty"`
+	// HerdrGuideSeen remembers that the first-run herdr guide was shown, so
+	// later launches open straight into the window. The guide stays reachable
+	// from Settings and the menu.
+	HerdrGuideSeen bool `json:"herdr_guide_seen,omitempty"`
 }
 
 // SplitPaneFocus choices, stored in Settings.SplitPaneFocus.

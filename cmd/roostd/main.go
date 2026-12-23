@@ -22,7 +22,7 @@ import (
 )
 
 // version is set by the build: -X main.version=…
-var version = "0.3.0"
+var version = "0.3.1"
 
 type stringList []string
 

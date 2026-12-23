@@ -187,6 +187,9 @@ func (a *App) localServices() {
 		a.settingsButton(S("local.advanced")).OnClick(func() {
 			a.editSource(core.Source{Kind: core.KindHermes})
 		})
+		a.settingsButton(S("herdr.guideOpen")).OnClick(func() {
+			a.openHerdrGuide()
+		})
 	})
 	a.localHistoryServices()
 	a.sectionTitle(S("local.runtimeTitle"))

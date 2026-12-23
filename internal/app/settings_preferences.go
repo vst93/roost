@@ -308,6 +308,15 @@ func (a *App) generalFields(s store.Settings) {
 			})
 		})
 	})
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+		a.preferenceSectionHeading(S("herdr.guideSettingsTitle"))
+		ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space16), style.Align(style.Center)).Children(func() {
+			ui.Text(S("herdr.guideSettingsHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4), style.Grow(1), style.MinWidth(0))
+			a.settingsButton(S("herdr.guideOpen")).Style(style.NoShrink(true)).OnClick(func() {
+				a.openHerdrGuide()
+			})
+		})
+	})
 }
 
 func (a *App) appearanceFields(s store.Settings) {
