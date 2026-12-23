@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -58,7 +59,8 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 			// making its panes one row. The line is inset at the run's first
 			// and last pane so two screens stacked next to each other never
 			// merge into one line; a screen whose panes are separated by group
-			// headings or filters draws a dashed link instead.
+			// headings or filters carries a shared tab tag on its badge and
+			// drops the dangling rail.
 			a.herdrScreenRail(row, runPart, runSize, separated)
 		}
 		ui.Column().Style(style.Gap(Space4), style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -96,17 +98,27 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 						partKey = "sidebar.sameScreenSeparatedPart"
 					}
 					partLabel := fmt.Sprintf(S(partKey), row.ScreenPart, row.ScreenSize)
+					count := fmt.Sprintf("%d/%d", row.ScreenPart, row.ScreenSize)
 					countInk := a.pal.Text3
 					tip := S("sidebar.sameScreen")
 					badge := []style.Attr{style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)}
 					if separated {
+						// Across groups the screen's tab tag is the shared
+						// identity: both rows show the same tag and an
+						// accent-tinted capsule instead of an abstract line.
+						if tag := herdrScreenTag(s); tag != "" {
+							partLabel = tag + " · " + partLabel
+							count = fmt.Sprintf("%s · %s", tag, count)
+							tip = tag + " · " + S("sidebar.sameScreenSeparated")
+						} else {
+							tip = S("sidebar.sameScreenSeparated")
+						}
 						countInk = a.pal.AccentText
-						tip = S("sidebar.sameScreenSeparated")
 						badge = append(badge, style.Padding(0, Space4), style.Radius(RadiusPill), style.Background(a.pal.Accent.Alpha(.10)))
 					}
 					ui.Row().Style(badge...).Label(partLabel).Tooltip(tip).Children(func() {
 						ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent.Alpha(.8)), style.NoShrink(true))
-						ui.Textf("%d/%d", row.ScreenPart, row.ScreenSize).Style(style.FontSize(FontLabel), style.TextColor(countInk), style.MaxLines(1))
+						ui.Text(count).Style(style.FontSize(FontLabel), style.TextColor(countInk), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 					})
 				}
 				if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" && s.WorkspaceLabel != titleText && s.WorkspaceLabel != dir {
@@ -140,11 +152,39 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 	})
 }
 
-// herdrScreenRail paints the split-screen connector: a solid line joining
-// contiguous panes of one screen, inset at the run's outer ends so separate
-// screens never read as one long rail, and a dashed line when the screen's
-// panes are spread across groups or filtered away.
+// herdrScreenTag is the short shared identity of a screen across groups: a
+// named tab keeps its name, while a default numbered tab reads as T2 rather
+// than a bare digit that could be mistaken for a part number.
+func herdrScreenTag(s core.Session) string {
+	label := strings.TrimSpace(s.TabLabel)
+	if label == "" {
+		if s.TabOrder > 0 {
+			return fmt.Sprintf("T%d", s.TabOrder)
+		}
+		return ""
+	}
+	if s.TabOrder > 0 && label == fmt.Sprint(s.TabOrder) {
+		return fmt.Sprintf("T%d", s.TabOrder)
+	}
+	if _, err := strconv.Atoi(label); err == nil {
+		return "T" + label
+	}
+	return herdrClip(label, 10)
+}
+
+// herdrScreenRail paints the split-screen connector: a line joining contiguous
+// panes of one screen, inset at the run's outer ends so separate screens never
+// read as one long rail. A screen spread across groups or filtered away has no
+// contiguous run to join and leaves the gutter empty, its identity carried by
+// the shared tab tag on the row's badge instead.
 func (a *App) herdrScreenRail(row view.Row, runPart, runSize int, separated bool) {
+	// A screen split across groups has no contiguous run to connect; its
+	// shared tab tag on the badge is the identity. Keep the gutter so the row
+	// lines up with the grouped panes without drawing a dangling stub.
+	if separated && runSize <= 1 {
+		ui.Box().Style(style.Width(2), style.Height(a.sidebarRowHeight()), style.NoShrink(true))
+		return
+	}
 	tip := fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize)
 	label := S("sidebar.sameScreen")
 	if separated {
@@ -168,26 +208,18 @@ func (a *App) herdrScreenRail(row view.Row, runPart, runSize int, separated bool
 		}
 		x := r.X + (r.W-2)/2
 		ink := a.pal.Accent.Alpha(.55)
-		if !separated {
-			// Rounded caps only on the run's outer ends; internal pane joins
-			// stay square so panes read as one continuous line.
-			if first {
-				p.Fill(ui.Rect{X: x, Y: top, W: 2, H: 2}, ink, 1)
-				top++
-			}
-			if last {
-				p.Fill(ui.Rect{X: x, Y: bottom - 2, W: 2, H: 2}, ink, 1)
-				bottom--
-			}
-			if bottom > top {
-				p.Fill(ui.Rect{X: x, Y: top, W: 2, H: bottom - top}, ink, 0)
-			}
-			return
+		// Rounded caps only on the run's outer ends; internal pane joins stay
+		// square so panes read as one continuous line.
+		if first {
+			p.Fill(ui.Rect{X: x, Y: top, W: 2, H: 2}, ink, 1)
+			top++
 		}
-		const dash, gap float32 = 4, 4
-		for y := top; y < bottom; y += dash + gap {
-			h := min(dash, bottom-y)
-			p.Fill(ui.Rect{X: x, Y: y, W: 2, H: h}, ink, 1)
+		if last {
+			p.Fill(ui.Rect{X: x, Y: bottom - 2, W: 2, H: 2}, ink, 1)
+			bottom--
+		}
+		if bottom > top {
+			p.Fill(ui.Rect{X: x, Y: top, W: 2, H: bottom - top}, ink, 0)
 		}
 	})
 }

@@ -128,8 +128,8 @@ func markHerdrScreens(rows []view.Row) {
 // markHerdrScreenRuns records how many of a screen's panes are adjacent in the
 // final grouped list. A run covering every pane draws one solid connector; a
 // run that holds only part of a screen (a kind grouping that put an agent pane
-// in Agents and its shell sibling in Shells, or a filter that hid one) carries
-// a dashed connector so the relationship remains visible across groups.
+// in Agents and its shell sibling in Shells, or a filter that hid one) gets a
+// shared tab tag on the badge so the relationship remains visible across groups.
 func markHerdrScreenRuns(items []sidebarItem) {
 	for i := 0; i < len(items); {
 		if items[i].row.Session.ID == "" || items[i].row.ScreenSize < 2 {

@@ -181,14 +181,15 @@ func TestAdjacentSplitScreensAreSeparateRuns(t *testing.T) {
 }
 
 // When grouping by kind moves one pane of a split screen into Agents and its
-// sibling into Shells, each becomes a one-pane run of a two-pane screen, which
-// is the signal to draw the dashed cross-group connector instead of a solid
-// rail.
+// sibling into Shells, each becomes a one-pane run of a two-pane screen. They
+// keep a shared tab tag on a tinted capsule instead of a dangling connector.
 func TestSplitScreenAcrossKindGroupsMarksSeparateRuns(t *testing.T) {
 	sessions := []core.Session{
 		groupedPane("w1:p1", "agent pane", 1, "w1", "Roost", "w1:t1", false),
 		groupedPane("w1:p2", "shell pane", 1, "w1", "Roost", "w1:t1", true),
 	}
+	// One tab label is shared by both panes, as herdr reports it.
+	sessions[0].TabLabel, sessions[1].TabLabel = "1", "1"
 	a, tt, _ := dragApp(t, sessions, groupPaneType)
 	tt.Frame()
 	for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
@@ -197,10 +198,13 @@ func TestSplitScreenAcrossKindGroupsMarksSeparateRuns(t *testing.T) {
 				row.Session.ID, row.ScreenSize, row.ScreenRunPart, row.ScreenRunSize)
 		}
 	}
-	if !tt.HasText(S("sidebar.sameScreenSeparated")) {
-		t.Fatalf("separated split panes did not draw the cross-group mark: %v", tt.Texts())
+	wantLabel := fmt.Sprintf("T1 · %s", fmt.Sprintf(S("sidebar.sameScreenSeparatedPart"), 1, 2))
+	if !tt.HasText(wantLabel) {
+		t.Fatalf("separated split panes lost their cross-group label %q: %v", wantLabel, tt.Texts())
 	}
-	if !tt.HasText(S("sidebar.sameScreenSeparatedPart")) && !tt.HasText(fmt.Sprintf(S("sidebar.sameScreenSeparatedPart"), 1, 2)) {
-		t.Fatalf("separated split panes lost their part tooltip: %v", tt.Texts())
+	// Both rows carry the same tab identity token, so the pair is unambiguous
+	// even with a group heading between them.
+	if !tt.HasText("T1 · 1/2") || !tt.HasText("T1 · 2/2") {
+		t.Fatalf("separated panes did not show their shared tab tag: %v", tt.Texts())
 	}
 }

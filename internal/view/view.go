@@ -48,8 +48,8 @@ type Row struct {
 	// screen's panes in the list as currently grouped: how many of them sit
 	// together here and this pane's place in that run. When ScreenRunSize is
 	// smaller than ScreenSize, some sibling panes live in another group (or
-	// are filtered out), and the connector is drawn as a dashed cross-group
-	// link instead of a solid contiguous rail.
+	// are filtered out), and the row carries a shared screen tag instead of a
+	// dangling rail so the split remains recognisable across groups.
 	ScreenRunSize int
 	ScreenRunPart int
 }
