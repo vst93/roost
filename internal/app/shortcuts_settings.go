@@ -58,16 +58,6 @@ func (a *App) shortcutPreferenceRow(def shortcutActionDef) {
 	label := shortcutActionLabel(def)
 	hint := shortcutActionHint(def)
 	sig := ui.NewSignal(a.shortcutChord(def.id))
-	rec := ui.ShortcutRecorder(sig).Label(label).Placeholder(S("shortcuts.record"))
-	rec.Validate(func(chord ui.KeyShortcut) error {
-		if other := a.shortcutConflict(def.id, chord); other != "" {
-			return fmt.Errorf(S("shortcuts.conflict"), other)
-		}
-		return nil
-	})
-	rec.OnChange(func() {
-		a.setShortcutOverride(def.id, sig.Peek())
-	})
 	ui.Row().Style(style.Gap(Space12), style.Align(style.Center), style.Padding(Space4, 0)).Children(func() {
 		title := ui.Text(label).Style(
 			style.FontSize(13),
@@ -82,6 +72,16 @@ func (a *App) shortcutPreferenceRow(def shortcutActionDef) {
 			title.Tooltip(hint).Description(hint)
 		}
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			rec := ui.ShortcutRecorder(sig).Label(label).Placeholder(S("shortcuts.record"))
+			rec.Validate(func(chord ui.KeyShortcut) error {
+				if other := a.shortcutConflict(def.id, chord); other != "" {
+					return fmt.Errorf(S("shortcuts.conflict"), other)
+				}
+				return nil
+			})
+			rec.OnChange(func() {
+				a.setShortcutOverride(def.id, sig.Peek())
+			})
 			rec.Element = rec.Element.Style(style.NoShrink(true), style.Width(140), style.MinWidth(120))
 			ui.Show(func() bool {
 				a.rev.Get()

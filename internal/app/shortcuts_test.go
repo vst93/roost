@@ -154,3 +154,34 @@ func TestShortcutGuideShowsCurrentBindings(t *testing.T) {
 		t.Fatal("the help catalog did not show the rebound search shortcut")
 	}
 }
+
+// Each shortcut row is one compact line: the action name and recorder share
+// the same band, and consecutive rows are close together.
+func TestShortcutSettingsRowsStayOnOneLine(t *testing.T) {
+	a := newTestNoSource(t)
+	a.openSettings()
+	a.showPreferences(settingsShortcutsPage)
+	tt := ui.NewTester(a.View, 1000, 2400)
+	tt.Frame()
+	label, ok := tt.AccessByRole(ui.RoleText, S("shortcuts.close"))
+	if !ok {
+		t.Fatalf("close label missing: %v", tt.Texts())
+	}
+	rec, ok := tt.AccessByRole(ui.RoleButton, S("shortcuts.close"))
+	if !ok {
+		t.Fatal("close recorder missing")
+	}
+	if label.Bounds.Y >= rec.Bounds.Y+rec.Bounds.H || label.Bounds.Y+label.Bounds.H <= rec.Bounds.Y {
+		t.Fatalf("label and recorder are on separate lines: label=%+v recorder=%+v", label.Bounds, rec.Bounds)
+	}
+	if label.Bounds.X+label.Bounds.W > rec.Bounds.X {
+		t.Fatalf("label overlaps recorder: label=%+v recorder=%+v", label.Bounds, rec.Bounds)
+	}
+	next, ok := tt.AccessByRole(ui.RoleButton, S("shortcuts.closeWindow"))
+	if !ok {
+		t.Fatal("close-window recorder missing")
+	}
+	if step := next.Bounds.Y - rec.Bounds.Y; step > 48 {
+		t.Fatalf("shortcut rows are too tall: %.1f points apart", step)
+	}
+}
