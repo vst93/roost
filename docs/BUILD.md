@@ -199,6 +199,12 @@ workflow 会用 `go tool mygo build -version "$VERSION"` 覆盖它，发版不�
 `mygo.json`。可选输入：`notes`（更新说明，留空则自动取上个 tag 以来的提交）、
 `prerelease`（版本号含 `-preview`/`-rc`/`-beta`/`-alpha` 时自动为 true）。
 
+版本号的单一来源：源码兜底版本在 `internal/version/fallback/fallback.go`（`roostd` 也读它），
+`mygo.json` 的 `version` 必须与它一致（`internal/version` 的测试会检查）；发版时 workflow
+用 `-version` 覆盖构建版本。设置页与关于页通过 `internal/version` 读取并区分稳定版/预览版。
+桌面端自更新用 `internal/updater.Source`（实现 mygo `UpdateSource`）走可镜像回落的更新源；
+Android 等不能自更新的安装通过同一发布 feed（releases Atom）查询版本并下载对应 APK。
+
 流程先计算版本号、检查必需密钥，打 `v<version>` tag 并把 release 先建成预览版
 （这样 mygo 生成增量包时 `releases/latest` 仍指向上一个稳定版），然后并行构建
 各平台，最后在一个发布作业中汇总资产、生成统一的 `SHA256SUMS`、渲染
@@ -224,7 +230,7 @@ workflow 会用 `go tool mygo build -version "$VERSION"` 覆盖它，发版不�
 构建产物与用途差异统一写在 `.github/release-notes.md`（每次发版会替换版本号、tag、提交和 workflow 链接）；发版前可在本地预览：
 
 ```sh
-RELEASE_VERSION=0.3.1 RELEASE_TAG=v0.3.1 RELEASE_COMMIT=deadbeef RELEASE_SHORT_COMMIT=deadbeef \
+RELEASE_VERSION=0.3.12 RELEASE_TAG=v0.3.12 RELEASE_COMMIT=deadbeef RELEASE_SHORT_COMMIT=deadbeef \
 RELEASE_RUN_URL=https://github.com/vst93/roost/actions RELEASE_BUILD_TIME=2026-01-01T00:00:00Z \
   python3 scripts/render-release-notes.py .github/release-notes.md /tmp/release-notes.md
 ```

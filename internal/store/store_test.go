@@ -163,3 +163,35 @@ func TestShortcutPreferencesRoundTrip(t *testing.T) {
 		t.Fatalf("shortcut settings after reopen = %q %v", saved.PrimaryModifier, saved.Shortcuts)
 	}
 }
+
+func TestUpdateSettingsDefaultOnAndRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !legacy.Get().UpdateAutoCheck {
+		t.Fatal("automatic update checks must default on for older settings files")
+	}
+	if err := legacy.Update(func(s *Settings) {
+		s.UpdateAutoCheck = false
+		s.UpdateMirror = true
+		s.UpdateChannel = "preview"
+		s.UpdateCheckedOn = "2026-12-24"
+		s.UpdateNotifiedVersion = "0.4.0"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reloaded.Get()
+	if got.UpdateAutoCheck || !got.UpdateMirror || got.UpdateChannel != "preview" || got.UpdateCheckedOn != "2026-12-24" || got.UpdateNotifiedVersion != "0.4.0" {
+		t.Fatalf("update settings after reopen = %+v", got)
+	}
+}

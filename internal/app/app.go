@@ -532,6 +532,8 @@ type App struct {
 	queueDetail                *queueDetailState
 	queues                     *queueOverview
 	confirm                    confirmState
+	updates                    updateState
+	updateHooks                updateHooks
 	following                  *ui.Signal[bool]
 	notified                   map[core.AskKey]bool
 	noticeMu                   sync.Mutex
@@ -677,6 +679,8 @@ func (a *App) Start() {
 	a.syncRelay()
 	a.discoverLocal()
 	a.maybeOpenHerdrGuide()
+	a.configureUpdates()
+	a.startUpdateLoop()
 }
 func (a *App) syncRelay() {
 	if a.relaySrv != nil {

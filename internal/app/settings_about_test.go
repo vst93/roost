@@ -19,7 +19,7 @@ func TestAboutShowsVersionLinksAndLocalPaths(t *testing.T) {
 	a := newTestNoSource(t)
 	a.openSettings()
 	a.showPreferences(settingsAboutPage)
-	tt := ui.NewTester(a.View, 1240, 820)
+	tt := ui.NewTester(a.View, 1240, 1000)
 	tt.Frame()
 
 	if _, ok := tt.Find("v9.8.7"); !ok {
@@ -99,7 +99,7 @@ func TestSettingsPagesAreGroupedByTaskAndFitCompactNav(t *testing.T) {
 	waitSessions(t, a)
 	a.openSettings()
 
-	tt := ui.NewTester(a.View, 1240, 820)
+	tt := ui.NewTester(a.View, 1240, 1000)
 	tt.Frame()
 	if a.settingsPage != settingsGeneralPage {
 		t.Fatalf("settings opened on %d, want general", a.settingsPage)

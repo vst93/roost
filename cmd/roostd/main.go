@@ -19,10 +19,12 @@ import (
 	"github.com/vst93/roost/internal/adapter/herdrcore"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/relay"
+	"github.com/vst93/roost/internal/version/fallback"
 )
 
-// version is set by the build: -X main.version=…
-var version = "0.3.1"
+// version is set by the build: -X main.version=… It falls back to the shared
+// source-tree version, the same value mygo.json carries.
+var version = fallback.Version
 
 type stringList []string
 

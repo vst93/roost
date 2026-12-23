@@ -278,8 +278,10 @@ install_macos() {
   need hdiutil
   make_temp_dir
 
-  dmg_url="${GITHUB}/releases/download/${tag}/roost-${version}.dmg"
-  dmg="${TEMP_DIR}/roost-${version}.dmg"
+  # Releases ship the macOS app per architecture since 0.3: the DMG name
+  # carries the architecture next to the version.
+  dmg_url="${GITHUB}/releases/download/${tag}/roost-${version}-${arch}.dmg"
+  dmg="${TEMP_DIR}/roost-${version}-${arch}.dmg"
   download_asset "$dmg_url" "$dmg"
   verify_checksum "$dmg" "$tag"
 

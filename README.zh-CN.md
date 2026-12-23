@@ -39,11 +39,11 @@ irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1 | iex
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --pre-release
-curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --version 0.3.1
+curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --version 0.3.12
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Version 0.3.1
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Version 0.3.12
 ```
 
 **国内网络慢？** 两个脚本都会先直连 GitHub，失败后自动换镜像（ghfast.top、
@@ -96,28 +96,19 @@ curl.exe -fsSLo install.cmd https://herdr.dev/install.cmd && install.cmd && del 
 只说明远程使用方式：在电脑或服务器上运行 herdr 和 Agent，用 `roostd` 中继或 SSH
 共享连接，再在「设置 → 来源 → 远端来源」添加来源即可。
 
-## 版本与发布逻辑
+## 更新
 
-- **当前源码版本：`0.3.1`。** `mygo.json` 是默认版本号，
-  `internal/version.Fallback` 与之保持一致，供未打包的 `go build` 使用；正式构建
-  会链接 mygo 打包的版本号，因此应用、安装包、`roost --version` 与 GitHub tag
-  始终一致。
-- **发布版本由工作流决定。** `.github/workflows/release.yml` 使用手动输入的
-  `version` 或推送的 `v*` tag，在构建时覆盖 `mygo.json` 里的默认值。版本号含
-  `-alpha`、`-beta`、`-preview` 或 `-rc` 时自动发布为 GitHub 预览版，不会推进稳定版
-  `latest`。安装脚本默认安装最新稳定版；需要预览版时加 `--pre-release`
-  （Windows 为 `-PreRelease`），指定版本时加 `--version` / `-Version`。
-- **桌面端自动更新**读取每个 release 里签名的 `update-<target>.json` 和对应的
-  `roost-<version>-<target>.tar.gz` 归档；Android 不使用自动更新清单，直接安装新的
-  APK 或通过应用商店升级。
-- **服务端 `roostd` 与应用共享同一版本和 release。** 发布工作流会在同一个 tag 里用
-  `scripts/package-server.sh` 构建纯 Go 的 `roostd`，通过
-  `-X main.version=<version>` 注入版本号（`cmd/roostd` 的源码兜底值同样为
-  `0.3.1`）；`roostd version` 和 `roostd -version` 都会输出这个注入的版本号。
-  `roostd` 会为 Linux / macOS / Windows 的 amd64 与 arm64 以及 Android arm64 命令行
-  打包，并和主应用进入同一个 GitHub release 与统一的 `SHA256SUMS`。`roostd` 不在
-  自动更新清单里，升级时替换二进制并重启即可。本地的 `scripts/release.sh` 也会用
-  同一版本号同时打包桌面端和 `roostd`。
+- **桌面端**每天检查一次更新，在 **设置 → 关于** 里安装带签名的更新（也可用菜单
+  **roost → 检查更新…**）。关于页会显示当前版本、是稳定版还是预览版、安装方式，
+  并给出对应操作：常规桌面版应用内更新；deb/rpm 版通过系统包管理器更新；便携版
+  前往发布页下载。
+- **Android** 检查同一批发布版本，下载对应设备架构的 APK，打开后覆盖安装即可。
+- **预览版**：**设置 → 通用 → 更新通道** 可选「自动（跟随当前版本）」「仅稳定版」
+  「包含预览版」。安装脚本用 `--pre-release`（Windows 为 `-PreRelease`）或
+  `--version 0.4.0`（`-Version`）选择版本。
+- **GitHub 访问慢**：在 **设置 → 通用** 打开 **使用国内镜像加速**，检查更新和下载
+  会优先走 GitHub 镜像；关闭时先直连 GitHub，失败后自动尝试镜像。
+- **`roostd`** 与应用使用同一版本号；升级时替换二进制并重启即可。
 
 ## 你能得到什么
 

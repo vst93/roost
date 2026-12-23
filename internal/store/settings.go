@@ -143,6 +143,21 @@ type Settings struct {
 	// later launches open straight into the window. The guide stays reachable
 	// from Settings and the menu.
 	HerdrGuideSeen bool `json:"herdr_guide_seen,omitempty"`
+	// UpdateAutoCheck checks for a new version once a day after launch. It
+	// defaults on for existing settings files as well as new installs.
+	UpdateAutoCheck bool `json:"update_auto_check"`
+	// UpdateMirror prefers GitHub mirrors for update checks and downloads.
+	// Off means GitHub first, with mirrors as the automatic fallback.
+	UpdateMirror bool `json:"update_mirror,omitempty"`
+	// UpdateChannel is "" (follow the running build), "stable" (stable
+	// releases only) or "preview" (offer pre-releases too).
+	UpdateChannel string `json:"update_channel,omitempty"`
+	// UpdateCheckedOn is the local date (YYYY-MM-DD) of the last update
+	// check that ran, so automatic checks happen at most once a day.
+	UpdateCheckedOn string `json:"update_checked_on,omitempty"`
+	// UpdateNotifiedVersion is the version the last background check already
+	// announced, so the same version is not toasted again every launch.
+	UpdateNotifiedVersion string `json:"update_notified_version,omitempty"`
 }
 
 // SplitPaneFocus choices, stored in Settings.SplitPaneFocus.
@@ -213,6 +228,7 @@ func Defaults() Settings {
 		TerminalPaddingX:     16,
 		TerminalPaddingY:     12,
 		SplitPaneFocus:       SplitPaneFocusGlass,
+		UpdateAutoCheck:      true,
 	}
 }
 
@@ -235,6 +251,9 @@ func unmarshalSettings(data []byte, s *Settings) error {
 	}
 	if _, ok := fields["confirm_close"]; !ok {
 		s.ConfirmClose = true
+	}
+	if _, ok := fields["update_auto_check"]; !ok {
+		s.UpdateAutoCheck = true
 	}
 	if _, ok := fields["split_pane_focus"]; !ok || s.SplitPaneFocus == "" {
 		s.SplitPaneFocus = SplitPaneFocusGlass

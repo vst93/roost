@@ -23,7 +23,7 @@ roost 是 MyGo 原生应用：桌面端与手机端都是同一个 Go 程序自�
 桌面版的**应用内自动更新**使用 `update-darwin-arm64.json`、`update-darwin-amd64.json`、`update-windows-amd64.json`、
 `update-windows-arm64.json`、`update-linux-amd64.json`、`update-linux-arm64.json`，以及各自平台对应的
 `roost-{{VERSION}}-<target>.tar.gz` 归档。这些文件由自动更新程序读取，普通用户不需要手动下载；
-不要删除它们。Android 不使用自动更新清单，升级请安装新的 APK 或通过应用商店。
+不要删除它们。Android 不使用桌面端的更新清单，但应用内「检查更新」会读取发布版本并下载对应架构的 APK；也可以手动安装新的 APK 或通过应用商店升级。
 
 `install.sh` 是 Linux/macOS 的安装脚本（从本 release 下载匹配版本并安装到用户目录），
 `install.ps1` 是 Windows 的 PowerShell 安装脚本（下载安装程序并按 `SHA256SUMS` 校验）。

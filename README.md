@@ -41,11 +41,11 @@ Install a preview or a specific version:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --pre-release
-curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --version 0.3.1
+curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --version 0.3.12
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Version 0.3.1
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Version 0.3.12
 ```
 
 **On a slow connection in mainland China?** Both scripts try GitHub directly
@@ -105,31 +105,24 @@ install on the device. The first-run guide only explains the remote setup: run
 herdr and your agents on your computer or server, expose it with the `roostd`
 relay or SSH, then add a remote source in **Settings → Sources → Remote**.
 
-## Version and release logic
+## Updates
 
-- **Source version: `0.3.1`.** `mygo.json` is the default version, and
-  `internal/version.Fallback` mirrors it for unpackaged `go build` binaries.
-  Release builds link the version mygo was built with, so the app, installer,
-  `roost --version`, and GitHub tag agree.
-- **Releases are versioned by the workflow.** `.github/workflows/release.yml`
-  takes the version from its manual `version` input or from a pushed `v*` tag,
-  overriding `mygo.json` at build time. Versions containing `-alpha`, `-beta`,
-  `-preview`, or `-rc` are published as GitHub prereleases and do not advance
-  the stable `latest` release. The install scripts follow the latest stable
-  release by default; pass `--pre-release` / `-PreRelease` for previews or
-  `--version` / `-Version` for an exact version.
-- **Desktop auto-updates** read the signed `update-<target>.json` manifests and
-  matching `roost-<version>-<target>.tar.gz` archives from each release. Android
-  has no auto-update manifest: install the new APK or update through the store.
-- **Server `roostd` shares the same version and release.** The release workflow
-  builds it in the same tag with `scripts/package-server.sh`, which injects
-  `-X main.version=<version>` into the pure-Go binary (the source fallback in
-  `cmd/roostd` is also `0.3.1`). `roostd version` and `roostd -version` report
-  that injected version. `roostd` is packaged for Linux, macOS, and Windows
-  amd64/arm64 plus an Android arm64 CLI, and ships in the same GitHub release
-  and unified `SHA256SUMS` as the app. It is not part of the auto-update
-  manifests: replace the binary and restart it to upgrade. `scripts/release.sh`
-  packages both the desktop app and `roostd` locally with the same version.
+- **Desktop** checks for updates once a day and installs signed updates from
+  **Settings → About** (or **roost → Check for Updates…**). The About page shows
+  the version, whether it is a stable or preview build, how roost was installed,
+  and the matching update action: in-app install for the regular app, the
+  package manager for deb/rpm installs, or a download link for portable copies.
+- **Android** checks the same releases and downloads the APK for the device's
+  architecture; open it to install over the current app.
+- **Preview versions:** **Settings → General → Update channel** offers Auto
+  (follow the running build), Stable only, and Include previews. The install
+  scripts take `--pre-release` (`-PreRelease` on Windows) or `--version 0.4.0`
+  (`-Version`).
+- **Slow GitHub connections:** turn on **Use China mirror acceleration** in
+  **Settings → General**. It prefers GitHub mirrors for update checks and
+  downloads; when off, roost tries GitHub first and falls back to mirrors.
+- **`roostd`** shares the app's version and release; replace the binary and
+  restart to upgrade it.
 
 ## What you get
 

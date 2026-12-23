@@ -1,12 +1,14 @@
 package app
 
 import (
+	"fmt"
 	"runtime"
 	"sync"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/brand"
+	"github.com/vst93/roost/internal/updater"
 	roostversion "github.com/vst93/roost/internal/version"
 )
 
@@ -29,10 +31,7 @@ func (a *App) aboutFields() {
 		a.aboutSection("", func() {
 			a.aboutInfoRow(S("about.runtime"), runtime.GOOS+" · "+runtime.GOARCH)
 			a.aboutInfoRow(S("about.license"), S("about.licenseValue"))
-			ui.Column().Style(style.Padding(Space8, 0), style.Gap(Space4)).Children(func() {
-				ui.Text(S("about.updates")).Style(style.FontSize(13), style.TextColor(a.pal.Text))
-				ui.Text(S("about.updatesHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4))
-			})
+			a.aboutUpdateBlock()
 		})
 		a.aboutSection(S("about.links"), func() {
 			a.aboutLink(S("about.repository"), "https://github.com/vst93/roost")
@@ -78,6 +77,14 @@ func (a *App) aboutHero(v string) {
 				badge := ui.Row().Style(style.Padding(2, Space8), style.Radius(RadiusPill), style.Background(a.pal.AccentTint))
 				badge.Children(func() {
 					ui.Textf(S("about.version"), v).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText))
+				})
+				channel := S("about.channelStable")
+				if roostversion.IsPrerelease(v) {
+					channel = S("about.channelPreview")
+				}
+				chBadge := ui.Row().Style(style.Padding(Space4, Space8), style.Radius(RadiusPill), style.BorderWidth(1), style.BorderColor(a.pal.Stroke))
+				chBadge.Children(func() {
+					ui.Text(channel).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text2))
 				})
 			})
 			ui.Text(S("about.tagline")).Style(style.FontSize(13), style.TextColor(a.pal.Text2))
@@ -148,5 +155,85 @@ func (a *App) aboutPathRow(label, path string) {
 			style.FontSize(11), style.TextColor(a.pal.Text3),
 			style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"),
 		).Tooltip(path).Selectable()
+	})
+}
+
+// aboutUpdateBlock is the Updates row of the About page: how this install
+// updates, the current stage in words, and the actions for that stage. It
+// stays one compact block so the About page keeps its data rows in view.
+func (a *App) aboutUpdateBlock() {
+	ui.Column().Style(style.Padding(Space8, 0), style.Gap(Space4), style.Width(style.Fill)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			ui.Text(S("about.updates")).Style(style.FontSize(13), style.TextColor(a.pal.Text))
+			ui.Text(updateKindLabel(a.updateKind())).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Grow(1), style.MinWidth(0), style.MaxLines(2), style.LineHeight(1.3))
+		})
+		ui.Text(func() string {
+			a.rev.Get()
+			return a.updateStatusText()
+		}).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4))
+		ui.Show(func() bool {
+			a.rev.Get()
+			st := a.updates
+			return st.assetName != "" && (st.phase == updateAvailable || st.phase == updateDownloading || st.phase == updateReady)
+		}, func() {
+			ui.Text(func() string {
+				a.rev.Get()
+				return a.updates.assetName
+			}).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.SingleLine(true), style.Ellipsis("…"))
+		})
+		a.updateActionRow()
+	})
+}
+
+// updateActionRow rebuilds the buttons only when the stage, version or
+// install kind changes, so a progress tick does not remake the control under
+// the pointer.
+func (a *App) updateActionRow() {
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		st := a.updates
+		return fmt.Sprintf("%d:%s:%s:%s:%v", st.phase, st.stage, a.updateKind(), st.available, st.pending != nil)
+	}, func(_ string) {
+		a.updateButtons()
+	})
+}
+
+func (a *App) updateButtons() {
+	kind := a.updateKind()
+	st := a.updates
+	ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		if kind != updater.KindDev && kind != updater.KindWeb && kind != updater.KindStore {
+			check := a.settingsButton(S("update.check"))
+			if st.phase == updateChecking || st.phase == updateDownloading || st.phase == updateReady {
+				check = check.Disabled(true)
+			}
+			check.OnClick(func() { a.StartUpdateCheck(true) })
+		}
+		switch {
+		case st.phase == updateDownloading:
+			cancel := a.settingsButton(S("settings.cancel"))
+			cancel.OnClick(func() { a.CancelUpdateInstall() })
+		case st.phase == updateReady:
+			restart := a.settingsPrimaryButton(S("update.restart"))
+			restart.OnClick(func() { a.RestartToUpdate() })
+		case st.downloadURL != "" && (st.phase == updateAvailable || st.phase == updateFailed && st.stage == "install"):
+			switch kind {
+			case updater.KindSelf:
+				install := a.settingsPrimaryButton(S("update.install"))
+				install.OnClick(func() { a.InstallUpdate() })
+			case updater.KindAndroid:
+				download := a.settingsPrimaryButton(S("update.installAndroid"))
+				download.OnClick(func() { a.OpenUpdateDownload() })
+			default:
+				if kind.CanDownload() {
+					download := a.settingsPrimaryButton(S("update.openDownloads"))
+					download.OnClick(func() { a.OpenUpdateDownload() })
+				}
+			}
+		}
+		if (st.phase == updateAvailable || st.phase == updateReady) && st.releaseTag != "" {
+			notes := a.settingsButton(S("update.releaseNotes"))
+			notes.OnClick(func() { a.OpenUpdateReleaseNotes() })
+		}
 	})
 }

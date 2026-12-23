@@ -317,6 +317,39 @@ func (a *App) generalFields(s store.Settings) {
 			})
 		})
 	})
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+		a.preferenceSectionHeading(S("about.updates"))
+		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+			a.preferenceSwitchHint(S("update.autoCheck"), S("update.autoCheckHint"), s.UpdateAutoCheck, func(on bool) {
+				a.setSettings(func(st *store.Settings) {
+					st.UpdateAutoCheck = on
+				})
+				if on {
+					a.StartUpdateCheck(false)
+				}
+			})
+			a.preferenceSwitchHint(S("update.mirror"), S("update.mirrorHint"), s.UpdateMirror, func(on bool) {
+				a.setSettings(func(st *store.Settings) {
+					st.UpdateMirror = on
+				})
+				a.configureUpdates()
+			})
+			channel := 0
+			switch s.UpdateChannel {
+			case "stable":
+				channel = 1
+			case "preview":
+				channel = 2
+			}
+			a.preferenceChoice("update-channel", S("update.channel"), channel, []string{S("update.channelAuto"), S("update.channelStable"), S("update.channelPreview")}, func(i int) {
+				a.setSettings(func(st *store.Settings) {
+					st.UpdateChannel = []string{"", "stable", "preview"}[i]
+				})
+				a.configureUpdates()
+			})
+			ui.Text(S("update.channelHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4), style.Padding(0, 0, Space8, 0))
+		})
+	})
 }
 
 func (a *App) appearanceFields(s store.Settings) {
