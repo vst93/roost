@@ -1,12 +1,16 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 )
 
@@ -99,5 +103,71 @@ func TestTheFooterFollowsABranchSwitch(t *testing.T) {
 	}
 	if tt.HasText("feature/one") {
 		t.Errorf("the old branch is still on the footer: %v", tt.Texts())
+	}
+}
+
+// remoteBranchFixture behaves like a herdr listing over SSH: the pane listing
+// has no branch, while the adapter can read it through BranchReader.
+type remoteBranchFixture struct {
+	mu     sync.Mutex
+	branch string
+}
+
+func (f *remoteBranchFixture) setBranch(b string) {
+	f.mu.Lock()
+	f.branch = b
+	f.mu.Unlock()
+}
+
+func (f *remoteBranchFixture) Caps() core.Cap {
+	return core.CapList | core.CapRead | core.CapSend | core.CapInterrupt | core.CapApprove
+}
+func (f *remoteBranchFixture) Close() error { return nil }
+func (f *remoteBranchFixture) Transcript(context.Context, string, int) ([]core.Event, error) {
+	return nil, nil
+}
+func (f *remoteBranchFixture) List(context.Context) ([]core.Session, error) {
+	return []core.Session{{
+		ID: "w1:p1", Title: "Remote agent", Agent: "pi", Status: core.StatusIdle,
+		Cwd: "/srv/app", Workspace: "w1", Tab: "w1:t1", Writable: true,
+	}}, nil
+}
+func (f *remoteBranchFixture) Branch(context.Context, core.Session) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.branch, f.branch != ""
+}
+
+// A remote pane's branch comes from the far-side reader on the place tick,
+// rather than from a local HEAD that does not exist on this machine.
+func TestTheFooterFollowsARemoteBranch(t *testing.T) {
+	fixture := &remoteBranchFixture{branch: "feature/remote"}
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.client.Add(t.Context(), core.Source{ID: "R", Kind: core.KindHerdrTUI, Name: "Remote", Remote: true, Transport: "ssh"},
+		func(core.Source) (adapter.Adapter, error) { return fixture, nil })
+	waitSessions(t, a)
+	a.selected.Set(core.SessionKey{Source: "R", ID: "w1:p1"})
+	a.hasSel.Set(true)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Advance(placePollInterval)
+	deadline := time.Now().Add(3 * time.Second)
+	for !tt.HasText("feature/remote") && time.Now().Before(deadline) {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	if !tt.HasText("feature/remote") {
+		t.Fatalf("the remote branch never reached the footer: %v", tt.Texts())
+	}
+	fixture.setBranch("main")
+	tt.Advance(placePollInterval)
+	deadline = time.Now().Add(3 * time.Second)
+	for (!tt.HasText("main") || tt.HasText("feature/remote")) && time.Now().Before(deadline) {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	if !tt.HasText("main") || tt.HasText("feature/remote") {
+		t.Fatalf("the footer kept the old remote branch: %v", tt.Texts())
 	}
 }

@@ -70,6 +70,126 @@ func FetchSSHFileKnown(ctx context.Context, cfg SSHConfig, path string, offset i
 	return 0, 0, "", fmt.Errorf("%w: reading %s", ErrSSHRemote, path)
 }
 
+// FetchSSHBranch reads the branch checked out in dir on the far side, walking
+// up to the repository's .git directory (or following a worktree's gitdir
+// pointer) the same way the local reader does. found is false when dir is not
+// inside a repository or has no readable HEAD; that is an ordinary answer, not
+// an error.
+func FetchSSHBranch(ctx context.Context, cfg SSHConfig, dir string) (branch string, found bool, err error) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return "", false, nil
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		lease, reused, err := sshPool.acquire(ctx, cfg)
+		if err != nil {
+			return "", false, err
+		}
+		head, found, err := fetchSSHBranchOnce(ctx, lease.client, dir)
+		if err == nil {
+			lease.release()
+			if !found {
+				return "", false, nil
+			}
+			branch, ok := branchFromHead(head)
+			return branch, ok, nil
+		}
+		var exit *ssh.ExitError
+		if !errors.As(err, &exit) && reused && ctx.Err() == nil {
+			lease.evict()
+			continue
+		}
+		lease.release()
+		if errors.As(err, &exit) && exit.ExitStatus() == 2 {
+			return "", false, nil
+		}
+		if ctx.Err() != nil {
+			return "", false, ctx.Err()
+		}
+		return "", false, fmt.Errorf("%w: reading branch in %s: %v", ErrSSHRemote, dir, err)
+	}
+	return "", false, fmt.Errorf("%w: reading branch in %s", ErrSSHRemote, dir)
+}
+
+// sshBranchScript prints the contents of the repository HEAD found at or above
+// dir. It uses only POSIX tools; dir is passed as a positional argument, never
+// spliced into the script. Exit 2 means "no repository or no HEAD", which the
+// caller reports as no branch rather than as a transport failure.
+const sshBranchScript = `d="$1"
+[ -n "$d" ] || exit 2
+while :; do
+  g="$d/.git"
+  if [ -d "$g" ]; then
+    h="$g/HEAD"
+    [ -r "$h" ] || exit 2
+    cat "$h" || exit 2
+    exit 0
+  fi
+  if [ -f "$g" ]; then
+    IFS= read -r line < "$g" || exit 2
+    case "$line" in
+      gitdir:*)
+        gd=${line#gitdir:}
+        gd=$(printf '%s' "$gd" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        [ -n "$gd" ] || exit 2
+        case "$gd" in
+          /*) ;;
+          *) gd="$d/$gd" ;;
+        esac
+        h="$gd/HEAD"
+        [ -r "$h" ] || exit 2
+        cat "$h" || exit 2
+        exit 0
+        ;;
+    esac
+    exit 2
+  fi
+  p=$(dirname "$d") || exit 2
+  [ "$p" = "$d" ] && exit 2
+  d="$p"
+done`
+
+func sshBranchCommand(dir string) string {
+	return "sh -c " + shellQuote(sshBranchScript) + " sh " + shellQuote(dir)
+}
+
+func fetchSSHBranchOnce(ctx context.Context, client *ssh.Client, dir string) (head []byte, found bool, err error) {
+	sess, err := client.NewSession()
+	if err != nil {
+		return nil, false, err
+	}
+	defer sess.Close()
+	stop := context.AfterFunc(ctx, func() { _ = sess.Close() })
+	defer stop()
+	out, err := sess.Output(sshBranchCommand(dir))
+	if err != nil {
+		var exit *ssh.ExitError
+		if errors.As(err, &exit) && exit.ExitStatus() == 2 {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return out, true, nil
+}
+
+// branchFromHead turns a HEAD file's contents into the branch name, or a short
+// commit hash for a detached HEAD.
+func branchFromHead(data []byte) (string, bool) {
+	ref := strings.TrimSpace(string(data))
+	const prefix = "ref: refs/heads/"
+	if !strings.HasPrefix(ref, prefix) {
+		if strings.HasPrefix(ref, "ref: ") {
+			return "", false
+		}
+		if len(ref) >= 7 {
+			return ref[:7], true
+		}
+		return "", false
+	}
+	branch := strings.TrimPrefix(ref, prefix)
+	return branch, branch != ""
+}
+
 const sshFileScript = `p="$1"; off="$2"; want="$3"; known="$4"
 [ -f "$p" ] || exit 2
 [ -r "$p" ] || exit 3

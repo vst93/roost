@@ -1,8 +1,12 @@
 package herdrtui
 
 import (
+	"context"
+	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 )
 
@@ -99,5 +103,54 @@ func TestABranchSwitchIsSeenOnTheNextRead(t *testing.T) {
 	}
 	if got := cachedGitBranch(dir); got != "main" {
 		t.Errorf("branch after switch = %q, want main", got)
+	}
+}
+
+// A remote herdr listing has no branch field, so the adapter reads it through
+// the configured far-side reader and caches the answer across a list and the
+// composer's place tick.
+func TestRemoteListingReadsBranchThroughTheConfiguredReader(t *testing.T) {
+	sock := fakeHerdrSocket(t, func(method string, _ json.RawMessage) any {
+		if method == "pane.list" {
+			return map[string]any{"panes": []map[string]any{{
+				"pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "w1:t1",
+				"agent": "pi", "cwd": "/srv/app", "foreground_cwd": "/srv/app/sub",
+			}}}
+		}
+		return nil
+	})
+	var calls atomic.Int32
+	branch, ok, err := "feature/remote", true, error(nil)
+	a := New(Config{
+		SourceID: "remote",
+		Dial:     func(ctx context.Context) (net.Conn, error) { return net.Dial("unix", sock) },
+		Branch: func(_ context.Context, dir string) (string, bool, error) {
+			calls.Add(1)
+			if dir != "/srv/app/sub" {
+				t.Errorf("branch dir = %q, want the pane's foreground directory", dir)
+			}
+			return branch, ok, err
+		},
+	})
+	defer a.Close()
+	sessions, listErr := a.List(t.Context())
+	if listErr != nil {
+		t.Fatal(listErr)
+	}
+	if len(sessions) != 1 || sessions[0].GitBranch != "feature/remote" {
+		t.Fatalf("remote sessions = %+v, want branch feature/remote", sessions)
+	}
+	if got, found := a.Branch(t.Context(), sessions[0]); !found || got != "feature/remote" {
+		t.Fatalf("Branch = %q, %v; want cached feature/remote", got, found)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("branch reader calls = %d, want 1 inside the cache window", calls.Load())
+	}
+	old := branchCacheTTL
+	branchCacheTTL = -1
+	defer func() { branchCacheTTL = old }()
+	branch = "main"
+	if sessions, err = a.List(t.Context()); err != nil || sessions[0].GitBranch != "main" {
+		t.Fatalf("branch after switch = %+v, %v; want main", sessions, err)
 	}
 }

@@ -152,6 +152,15 @@ type Layouter interface {
 	Layout(ctx context.Context, session core.Session) (Layout, error)
 }
 
+// BranchReader resolves the checked-out git branch for a session on the host
+// that runs it. A runtime whose listing reports a branch needs no reader; this
+// is for refreshing a branch that changed in a terminal without waiting for
+// the next listing. A remote implementation may block, so callers run it off
+// the UI thread.
+type BranchReader interface {
+	Branch(ctx context.Context, session core.Session) (branch string, ok bool)
+}
+
 // CommandRunner runs a UI command supported by the runtime for this session.
 type CommandRunner interface {
 	RunCommand(ctx context.Context, session core.Session, name, arg string) (string, error)

@@ -101,3 +101,55 @@ func TestSameScreenMarkShownOnTheRow(t *testing.T) {
 		t.Errorf("row marks = %v, want both parts shown", tt.Texts())
 	}
 }
+
+// Separate tabs created in one workspace are not a split screen: herdr gives
+// each tab its own tab id, so only panes sharing one tab carry the rail.
+func TestSameWorkspaceTabsCarryNoSameScreenRail(t *testing.T) {
+	sessions := []core.Session{
+		groupedPane("w1:p1", "tab one", 1, "w1", "Roost", "w1:t1", false),
+		groupedPane("w1:p2", "tab two", 2, "w1", "Roost", "w1:t2", true),
+	}
+	for _, grouping := range []int{groupNone, groupWorkspace, groupPaneType} {
+		a, tt, _ := dragApp(t, sessions, grouping)
+		tt.Frame()
+		for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
+			if row.ScreenSize > 1 {
+				t.Fatalf("grouping %d: tab pane %s got ScreenSize %d", grouping, row.Session.ID, row.ScreenSize)
+			}
+		}
+		for _, text := range tt.Texts() {
+			if text == S("sidebar.sameScreen") {
+				t.Fatalf("grouping %d: a tab pane drew the same-screen rail: %v", grouping, tt.Texts())
+			}
+		}
+	}
+}
+
+// In one workspace a split tab and a plain tab share the heading, but only the
+// split tab's panes get the rail and part count.
+func TestSplitTabAndPlainTabInOneWorkspaceDifferByTheRail(t *testing.T) {
+	sessions := []core.Session{
+		groupedPane("w1:p1", "split one", 1, "w1", "Roost", "w1:t1", false),
+		groupedPane("w1:p2", "split two", 2, "w1", "Roost", "w1:t1", true),
+		groupedPane("w1:p3", "other tab", 3, "w1", "Roost", "w1:t2", false),
+	}
+	a, tt, _ := dragApp(t, sessions, groupWorkspace)
+	tt.Frame()
+	rails := 0
+	for _, text := range tt.Texts() {
+		if text == S("sidebar.sameScreen") {
+			rails++
+		}
+	}
+	if rails != 2 {
+		t.Fatalf("same-screen rails = %d, want 2 (only the split tab's panes): %v", rails, tt.Texts())
+	}
+	rows := sidebarSessionRows(a.sidebarFeed.Get())
+	marked := map[string]int{}
+	for _, row := range rows {
+		marked[row.Session.ID] = row.ScreenSize
+	}
+	if marked["w1:p1"] != 2 || marked["w1:p2"] != 2 || marked["w1:p3"] != 0 {
+		t.Fatalf("screen marks = %v, want split panes marked and the plain tab unmarked", marked)
+	}
+}

@@ -77,6 +77,11 @@ type Config struct {
 	// between agents checks metadata instead of re-reading the whole file. When
 	// nil, FetchFile is used the old way.
 	FetchFileMeta func(ctx context.Context, path string, offset int64, prefixHash string, knownMod int64, dst io.Writer) (size, mod int64, remotePrefix string, err error)
+	// Branch reads the branch checked out at dir on the host that runs the
+	// runtime. herdr's pane listing does not report a branch, so a remote
+	// connection sets this to read the far-side repository; a local connection
+	// leaves it nil and reads its own filesystem.
+	Branch func(ctx context.Context, dir string) (branch string, ok bool, err error)
 }
 
 // Adapter is a herdr TUI connection.
@@ -144,6 +149,16 @@ type Adapter struct {
 	screens  map[string]cachedScreen
 	layoutMu sync.Mutex
 	layouts  map[string]cachedLayout
+	// branchMu guards cached remote branch readings, so a listing with several
+	// panes in one directory and the composer's place tick share one read.
+	branchMu sync.Mutex
+	branches map[string]branchCacheEntry
+}
+
+type branchCacheEntry struct {
+	branch string
+	ok     bool
+	at     time.Time
 }
 
 type cachedScreen struct {
@@ -160,6 +175,7 @@ type cachedLayout struct {
 var (
 	screenCacheTTL = 2 * time.Second
 	layoutCacheTTL = 5 * time.Second
+	branchCacheTTL = 4 * time.Second
 )
 
 // New builds the connection. It does not dial.
@@ -648,6 +664,10 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		}
 	}
 	local := a.localFilesystem()
+	branches := map[string]string{}
+	if !local && a.cfg.Branch != nil {
+		branches = a.remoteBranches(ctx, panes)
+	}
 	files, sources := map[string]string{}, map[string]string{}
 	refs := map[string]core.SessionRef{}
 	agentPanes := map[string]bool{}
@@ -690,6 +710,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			s.GitBranch = cachedGitBranch(s.Cwd)
 		} else {
 			applyRemoteAgentContext(&s, e)
+			s.GitBranch = branches[s.Cwd]
 		}
 		// A pane with no title at all falls back to the directory it runs in,
 		// shortened: that is what tells two panes of the same agent apart.
@@ -730,6 +751,92 @@ func (a *Adapter) freshList() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.listedOK && time.Since(a.listedAt) < 2*time.Second
+}
+
+// Branch reads the checked-out branch for a session's working directory and
+// implements adapter.BranchReader. A remote read can block on a round trip;
+// callers ask it off the UI thread.
+func (a *Adapter) Branch(ctx context.Context, s core.Session) (string, bool) {
+	return a.branchAt(ctx, s.Cwd)
+}
+
+// branchAt reads a directory's branch, caching remote readings briefly so a
+// multi-pane listing and the composer's place tick do not each pay a round
+// trip. Local connections read HEAD directly (the path cache in gitbranch.go
+// already handles the walk).
+func (a *Adapter) branchAt(ctx context.Context, dir string) (string, bool) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return "", false
+	}
+	if a.localFilesystem() {
+		return LocalBranch(dir)
+	}
+	if a.cfg.Branch == nil {
+		return "", false
+	}
+	now := time.Now()
+	a.branchMu.Lock()
+	if entry, ok := a.branches[dir]; ok && now.Sub(entry.at) < branchCacheTTL {
+		a.branchMu.Unlock()
+		return entry.branch, entry.ok
+	}
+	a.branchMu.Unlock()
+	branch, ok, err := a.cfg.Branch(ctx, dir)
+	if err != nil {
+		return "", false
+	}
+	a.branchMu.Lock()
+	if a.branches == nil {
+		a.branches = map[string]branchCacheEntry{}
+	}
+	a.branches[dir] = branchCacheEntry{branch: branch, ok: ok, at: time.Now()}
+	a.branchMu.Unlock()
+	return branch, ok
+}
+
+// remoteBranches resolves the unique working directories of a pane listing in
+// parallel, bounded so one huge workspace cannot flood the far side.
+func (a *Adapter) remoteBranches(ctx context.Context, panes []agentEntry) map[string]string {
+	dirs := map[string]bool{}
+	for _, e := range panes {
+		if dir := firstNonEmpty(e.Foreground, e.Cwd); dir != "" {
+			dirs[dir] = true
+		}
+	}
+	out := make(map[string]string, len(dirs))
+	if len(dirs) == 0 {
+		return out
+	}
+	var (
+		wg  sync.WaitGroup
+		mu  sync.Mutex
+		sem = make(chan struct{}, 4)
+	)
+	for dir := range dirs {
+		wg.Add(1)
+		go func(dir string) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			default:
+			}
+			if branch, ok := a.branchAt(ctx, dir); ok {
+				mu.Lock()
+				out[dir] = branch
+				mu.Unlock()
+			}
+		}(dir)
+	}
+	wg.Wait()
+	return out
 }
 
 // cachedPaneLabels fetches workspace and tab labels at most once per label TTL.

@@ -1,10 +1,13 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
+	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
@@ -520,6 +523,57 @@ func (a *App) composerContext(size float32) {
 		return m
 	})
 	place := ui.NewSignal(uint64(0))
+	// A remote runtime's listing does not carry a branch, and the composer's
+	// place tick refreshes it off the UI thread so a switch in a remote
+	// terminal reaches the footer like a local one. The maps are touched only
+	// on the UI thread: the goroutine hands its answer back through a.update.
+	type remoteBranchEntry struct {
+		branch, cwd string
+		ok          bool
+		at          time.Time
+	}
+	liveBranches := map[core.SessionKey]remoteBranchEntry{}
+	branchFetching := map[core.SessionKey]bool{}
+	refreshRemoteBranch := func() {
+		s, ok := a.session()
+		if !ok || a.terminalOnly() || s.Cwd == "" {
+			return
+		}
+		src := a.sourceOf(s.Source)
+		if isLocalSource(src) {
+			return
+		}
+		conn, ok := a.client.Conn(s.Source)
+		if !ok || conn.State != client.StateConnected {
+			return
+		}
+		reader, ok := conn.Adapter.(adapter.BranchReader)
+		if !ok {
+			return
+		}
+		k := s.Key()
+		if branchFetching[k] {
+			return
+		}
+		branchFetching[k] = true
+		cl := a.client
+		go func() {
+			ctx, cancel := context.WithTimeout(a.ctx, 8*time.Second)
+			defer cancel()
+			branch, found := reader.Branch(ctx, s)
+			a.update(func() {
+				delete(branchFetching, k)
+				if a.client != cl {
+					return
+				}
+				prev, had := liveBranches[k]
+				liveBranches[k] = remoteBranchEntry{branch: branch, cwd: s.Cwd, ok: found, at: time.Now()}
+				if !had || prev.branch != branch || prev.cwd != s.Cwd || prev.ok != found {
+					place.Set(place.Peek() + 1)
+				}
+			})
+		}()
+	}
 	// A branch switched in a terminal changes no session notice, so the open
 	// session's local place is re-read on a quiet tick while the window shows.
 	ui.Watch(func() bool { return ui.Current().WindowHidden().Get() }, func(hidden, _ bool) {
@@ -536,6 +590,7 @@ func (a *App) composerContext(size float32) {
 					return
 				}
 				if a.hasSel.Peek() && !a.terminalOnly() {
+					refreshRemoteBranch()
 					place.Set(place.Peek() + 1)
 				}
 				schedule()
@@ -572,14 +627,17 @@ func (a *App) composerContext(size float32) {
 		branch := s.GitBranch
 		if has && s.Cwd != "" {
 			src := a.sourceOf(s.Source)
-			// A herdr pane's branch comes from this machine's repository, so
-			// re-reading HEAD keeps it current between list refreshes. Other
-			// runtimes may report their own branch; only fill one they left
-			// empty.
+			// A herdr pane's branch comes from the repository its terminal
+			// runs in, so re-reading keeps it current between list refreshes.
+			// Local panes read this machine's HEAD; remote panes use the last
+			// far-side reading from the adapter. Other runtimes may report
+			// their own branch; only fill one they left empty.
 			if isLocalSource(src) && (branch == "" || src.Kind == core.KindHerdrTUI) {
 				if b, ok := herdrtui.LocalBranch(s.Cwd); ok {
 					branch = b
 				}
+			} else if e, ok := liveBranches[s.Key()]; ok && e.cwd == s.Cwd && e.ok && e.branch != "" {
+				branch = e.branch
 			}
 		}
 		key := composerContextKey{

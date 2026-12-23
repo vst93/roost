@@ -912,3 +912,57 @@ func TestFetchSSHFileStreamsAndResumes(t *testing.T) {
 		t.Fatalf("missing file error = %v, want os.ErrNotExist", err)
 	}
 }
+
+// FetchSSHBranch walks up from a pane's directory on the far side, follows a
+// worktree's gitdir pointer, and reports a detached HEAD as its short hash. A
+// directory outside a repository is an ordinary no-branch answer.
+func TestFetchSSHBranchReadsRepositoryAndWorktree(t *testing.T) {
+	f := newSSHFixture(t, "ubuntu", "s3cret", nil)
+	f.withHome(t)
+	f.runShell = true
+	cfg := f.config("password")
+	cfg.Password = "s3cret"
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	repo := t.TempDir()
+	gitDir := filepath.Join(repo, ".git")
+	if err := os.MkdirAll(gitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/feature/remote\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(repo, "internal", "app")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if branch, ok, err := FetchSSHBranch(ctx, cfg, sub); err != nil || !ok || branch != "feature/remote" {
+		t.Fatalf("nested branch = %q, %v, %v; want feature/remote", branch, ok, err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("0123456789abcdef\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if branch, ok, err := FetchSSHBranch(ctx, cfg, repo); err != nil || !ok || branch != "0123456" {
+		t.Fatalf("detached branch = %q, %v, %v; want 0123456", branch, ok, err)
+	}
+
+	worktree := t.TempDir()
+	realGit := filepath.Join(worktree, "real-git")
+	if err := os.MkdirAll(realGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realGit, "HEAD"), []byte("ref: refs/heads/wt\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: "+realGit+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if branch, ok, err := FetchSSHBranch(ctx, cfg, worktree); err != nil || !ok || branch != "wt" {
+		t.Fatalf("worktree branch = %q, %v, %v; want wt", branch, ok, err)
+	}
+
+	if branch, ok, err := FetchSSHBranch(ctx, cfg, t.TempDir()); err != nil || ok || branch != "" {
+		t.Fatalf("non-repository = %q, %v, %v; want no branch and no error", branch, ok, err)
+	}
+}

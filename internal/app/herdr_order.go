@@ -90,17 +90,24 @@ func applySavedOrder(rows []view.Row, saved []string) []view.Row {
 // markHerdrScreens tags every pane that shares its runtime tab with another
 // pane: how many panes are on that screen and which one this is. Screens holding
 // one pane keep zero, which is the same as "no mark".
+//
+// herdr distinguishes the two ways a workspace holds several panes by tab id:
+// split panes share one tab (and herdr's pane.layout lists their splits), while
+// tabs created in the same workspace have distinct tab ids and one pane each.
+// Keying on workspace and tab therefore gives the same-screen rail only to a
+// split screen, never to separate tabs under one workspace.
 func markHerdrScreens(rows []view.Row) {
 	type screenKey struct {
-		source core.SourceID
-		tab    string
+		source    core.SourceID
+		workspace string
+		tab       string
 	}
 	counts := map[screenKey]int{}
 	for _, row := range rows {
 		if row.Session.Tab == "" {
 			continue
 		}
-		counts[screenKey{row.Session.Source, row.Session.Tab}]++
+		counts[screenKey{row.Session.Source, row.Session.Workspace, row.Session.Tab}]++
 	}
 	seen := map[screenKey]int{}
 	for i := range rows {
@@ -108,7 +115,7 @@ func markHerdrScreens(rows []view.Row) {
 		if s.Tab == "" {
 			continue
 		}
-		key := screenKey{s.Source, s.Tab}
+		key := screenKey{s.Source, s.Workspace, s.Tab}
 		if counts[key] < 2 {
 			continue
 		}
