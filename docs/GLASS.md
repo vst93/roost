@@ -77,6 +77,10 @@
   体停在一帧静止的球面，但状态换色仍会重绘。
 - 按钮不再绘制 send/stop 图标或 spinner；可访问名称、Tooltip 和焦点环仍保留在按钮本身
   （`composer.send` / `composer.stop` / `composer.stopping`）。
+- 悬浮反馈：指针进入后按钮轻微放大 3.5%，球内液体与色带按平滑缓动加速（最高约 1.8 倍），
+  同时亮起一圈内缘光晕、一道额外旋转的窄光扫、一颗绕轨道游走的小高光，高光与玻璃内缘
+  也同步提亮；按下时收敛为更紧的光与 .94 缩放。`Reduce Motion` 下保留静态的额外光效与
+  缩放，不加速流动。
 - 数值门禁：`glass_baseline_test.go` 仍固定 `primaryGlass` / `stopGlass` 等基线材质
   （`primaryGlass` 继续用于终端提交按钮等）；`composer_action_test.go` 固定球体动画、
   Reduce Motion 静止、位置不变、Stop 顶部仍属暖色（R>B）以及各状态的色相与转速关系。

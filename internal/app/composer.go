@@ -802,7 +802,7 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 		}
 		return label
 	}
-	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Width(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label).Description(hint).Tooltip(tooltip).Disabled(func() bool { return !enabled() }).DimDisabled(false).FocusRing(true)
+	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Width(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Hover(style.Scale(1.035)), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label).Description(hint).Tooltip(tooltip).Disabled(func() bool { return !enabled() }).DimDisabled(false).FocusRing(true)
 	button.MaterialFunc(func() ui.Material {
 		// Reading the tone tracks the session, preview and composer, so a state
 		// change repaints the orb even when Reduce Motion holds it still. The

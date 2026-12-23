@@ -231,6 +231,7 @@ type composerOrbPaint struct {
 	phaseAt  time.Time
 	phase    float64
 	spin     float64
+	hover    float32
 	path     ui.Path
 }
 
@@ -274,18 +275,39 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 	target := ui.Untrack(func() orbTone { return a.composerOrbTone(k) })
 	t := st.toneNow(now, target, still)
 
-	phase, spin := 0.22, 0.08
+	hovered, pressed := p.Hovered(), p.Pressed()
+	targetHover := float32(0)
+	if hovered {
+		targetHover = 1
+	}
+	if pressed {
+		targetHover = .45
+	}
+	var dt float64
 	if !still {
 		p.AnimationFrameRate(30)
 		if st.clock.IsZero() {
 			st.clock, st.phaseAt = now, now
 		} else {
-			dt := now.Sub(st.phaseAt).Seconds()
+			dt = now.Sub(st.phaseAt).Seconds()
 			st.phaseAt = now
-			if dt > 0 && dt < .25 {
-				st.phase += dt * float64(t.flow)
-				st.spin += dt * float64(t.spin)
+			if dt < 0 || dt >= .25 {
+				dt = 0
 			}
+		}
+		if dt > 0 {
+			st.hover += (targetHover - st.hover) * float32(1-math.Exp(-dt*16))
+		}
+	} else {
+		st.hover = targetHover
+	}
+	h := st.hover
+	rate := 1 + .8*h
+	phase, spin := 0.22, 0.08
+	if !still {
+		if dt > 0 {
+			st.phase += dt * float64(t.flow*rate)
+			st.spin += dt * float64(t.spin*rate)
 		}
 		phase, spin = st.phase, st.spin
 	}
@@ -293,13 +315,9 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 	d := min(r.W, r.H)
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	rad := d / 2
-	e := t.energy
-	if !still {
-		if p.Pressed() {
-			e *= .88
-		} else if p.Hovered() {
-			e = min(1, e*1.12)
-		}
+	e := t.energy * (1 + .18*h)
+	if pressed {
+		e *= .86
 	}
 	box := ui.Rect{X: cx - rad, Y: cy - rad, W: 2 * rad, H: 2 * rad}
 	flowAng := phase * 2 * math.Pi
@@ -335,6 +353,24 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 				{Color: t.hues[0].Alpha(.24 * e), At: 1},
 			},
 		}, rad)
+
+		// Under the pointer a second, narrower light sweep orbits the glass:
+		// the extra glint that says the marble is awake and answers the hand.
+		if h > .01 {
+			sweep := float32(math.Mod(spin*600+phase*240, 360))
+			p.FillConicGradient(box, ui.ConicGradient{
+				Angle: sweep,
+				Stops: []ui.GradientStop{
+					{Color: t.glow.Alpha(0), At: 0},
+					{Color: t.glow.Alpha(0), At: .56},
+					{Color: t.glow.Alpha(.24 * h), At: .68},
+					{Color: white.Alpha(.30 * h), At: .72},
+					{Color: t.glow.Alpha(.18 * h), At: .77},
+					{Color: t.glow.Alpha(0), At: .88},
+					{Color: t.glow.Alpha(0), At: 1},
+				},
+			}, rad)
+		}
 
 		// Two liquid waves drift across the orb, the front one counter to the
 		// back, each colored by two of the state's hues.
@@ -393,13 +429,28 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 			},
 		}, rad)
 
+		// Hovering lights a soft halo just inside the rim, so the whole marble
+		// looks lifted without adding a flat box or an outer shadow.
+		if h > .01 {
+			p.FillRadialGradient(box, ui.RadialGradient{
+				Center: ui.Point{X: .5, Y: .48},
+				Radius: rad * 1.02,
+				Stops: []ui.GradientStop{
+					{Color: t.glow.Alpha(0), At: .58},
+					{Color: t.glow.Alpha(.18 * h), At: .82},
+					{Color: white.Alpha(.16 * h), At: .92},
+					{Color: t.glow.Alpha(0), At: 1},
+				},
+			}, rad)
+		}
+
 		gx, gy := cx+rad*.10, cy+rad*.58
 		p.FillRadialGradient(ui.Rect{X: gx - rad*.55, Y: gy - rad*.36, W: rad * 1.10, H: rad * .72}, ui.RadialGradient{
 			Center: ui.Point{X: .5, Y: .5},
 			Radius: rad * .52,
 			Stops: []ui.GradientStop{
-				{Color: t.glow.Alpha(.26 * e), At: 0},
-				{Color: t.glow.Alpha(.09 * e), At: .55},
+				{Color: t.glow.Alpha(min(1, .26*e+.08*h)), At: 0},
+				{Color: t.glow.Alpha(min(1, .09*e+.03*h)), At: .55},
 				{Color: t.glow.Alpha(0), At: 1},
 			},
 		}, rad*.34)
@@ -410,8 +461,8 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 			Center: ui.Point{X: .5, Y: .5},
 			Radius: rad * .36,
 			Stops: []ui.GradientStop{
-				{Color: white.Alpha(.66 * e), At: 0},
-				{Color: white.Alpha(.18 * e), At: .48},
+				{Color: white.Alpha(min(1, .66*e*(1+.20*h))), At: 0},
+				{Color: white.Alpha(min(1, .18*e*(1+.35*h))), At: .48},
 				{Color: white.Alpha(0), At: 1},
 			},
 		}, rad*.26)
@@ -419,11 +470,28 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 			Center: ui.Point{X: .5, Y: .5},
 			Radius: rad * .16,
 			Stops: []ui.GradientStop{
-				{Color: white.Alpha(.88 * e), At: 0},
-				{Color: white.Alpha(.30 * e), At: .52},
+				{Color: white.Alpha(min(1, .88*e*(1+.12*h))), At: 0},
+				{Color: white.Alpha(min(1, .30*e*(1+.25*h))), At: .52},
 				{Color: white.Alpha(0), At: 1},
 			},
 		}, rad*.11)
+
+		// A small orbiting glint on hover, opposite the main highlight.
+		if h > .01 {
+			ga := spinAng*1.6 - flowAng*.9 + 2.1
+			ggx := cx + rad*.58*float32(math.Cos(ga))
+			ggy := cy + rad*.52*float32(math.Sin(ga))
+			gr := rad * .16
+			p.FillRadialGradient(ui.Rect{X: ggx - gr, Y: ggy - gr, W: 2 * gr, H: 2 * gr}, ui.RadialGradient{
+				Center: ui.Point{X: .5, Y: .5},
+				Radius: gr,
+				Stops: []ui.GradientStop{
+					{Color: white.Alpha(.72 * h), At: 0},
+					{Color: t.glow.Alpha(.30 * h), At: .46},
+					{Color: t.glow.Alpha(0), At: 1},
+				},
+			}, 0)
+		}
 
 		// Inner rim light and the hue catching the bottom lip: the edge of the
 		// glass ball itself.
@@ -431,10 +499,10 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 		st.path.Circle(cx, cy, rad-.8)
 		p.StrokePathGradient(&st.path, 1.4, ui.LinearGradient{
 			Stops: []ui.GradientStop{
-				{Color: white.Alpha(.72), At: 0},
-				{Color: white.Alpha(.16), At: .38},
-				{Color: t.glow.Alpha(.32 * e), At: .72},
-				{Color: t.hues[1].Alpha(.58 * e), At: 1},
+				{Color: white.Alpha(min(1, .72+.18*h)), At: 0},
+				{Color: white.Alpha(min(1, .16+.10*h)), At: .38},
+				{Color: t.glow.Alpha(min(1, .32*e+.18*h)), At: .72},
+				{Color: t.hues[1].Alpha(min(1, .58*e+.18*h)), At: 1},
 			},
 			Angle: 180,
 		})

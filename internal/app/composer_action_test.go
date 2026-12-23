@@ -219,6 +219,73 @@ func TestComposerOrbColoursAndMotionFollowState(t *testing.T) {
 	t.Run("light", func(t *testing.T) { check(Light()) })
 }
 
+// Hovering the marble answers with more than a cursor: the orb lifts a
+// little and its liquid lights up with the extra hover glow.
+func TestComposerOrbHoverLightsAndLifts(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	var key core.SessionKey
+	for _, s := range a.client.Sessions() {
+		if s.Status != core.StatusWorking && s.Pending == 0 {
+			key = s.Key()
+			break
+		}
+	}
+	if key.ID == "" {
+		t.Fatal("no quiet session in the fixture")
+	}
+	a.open(key)
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click(S("composer.label")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("x")
+	tt.Frame()
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	before, ok := tt.AccessByRole(ui.RoleButton, S("composer.send"))
+	if !ok {
+		t.Fatalf("no send orb: %v", tt.Texts())
+	}
+	luma := func(b ui.Rect) float32 {
+		img := tt.Image()
+		cx, cy := b.X+b.W/2, b.Y+b.H/2
+		r := min(b.W, b.H) / 2 * .78
+		var sum, n float32
+		for y := int(cy - r); y <= int(cy+r); y++ {
+			for x := int(cx - r); x <= int(cx+r); x++ {
+				dx, dy := float32(x)-cx, float32(y)-cy
+				if dx*dx+dy*dy > r*r {
+					continue
+				}
+				c := img.RGBAAt(x, y)
+				sum += .299*float32(c.R) + .587*float32(c.G) + .114*float32(c.B)
+				n++
+			}
+		}
+		return sum / max(n, 1)
+	}
+	dim := luma(before.Bounds)
+	tt.MoveTo(ui.Point{X: before.Bounds.X + before.Bounds.W/2, Y: before.Bounds.Y + before.Bounds.H/2})
+	tt.Frame()
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	after, ok := tt.AccessByRole(ui.RoleButton, S("composer.send"))
+	if !ok {
+		t.Fatalf("send orb vanished on hover: %v", tt.Texts())
+	}
+	if after.Bounds.W <= before.Bounds.W || after.Bounds.H <= before.Bounds.H {
+		t.Errorf("the orb did not lift on hover: before=%+v after=%+v", before.Bounds, after.Bounds)
+	}
+	if lit := luma(after.Bounds); lit <= dim+1.5 {
+		t.Errorf("hover added no light: mean luma %.1f -> %.1f", dim, lit)
+	}
+}
+
 func abs(v int) int {
 	if v < 0 {
 		return -v
