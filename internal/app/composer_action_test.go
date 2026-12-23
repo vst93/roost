@@ -237,6 +237,25 @@ func TestComposerOrbColoursAndMotionFollowState(t *testing.T) {
 		if stop.base.R <= stop.base.B {
 			t.Errorf("Stop is not a warm light hue: %+v", stop.base)
 		}
+		if idle.arrow < .99 || stop.arrow > .01 {
+			t.Errorf("Send/Stop glyph shape is wrong: idle arrow=%.2f stop arrow=%.2f", idle.arrow, stop.arrow)
+		}
+		if idle.glyph.A == 0 || disabled.glyph.A == 0 || disabled.glyph.A >= idle.glyph.A {
+			t.Errorf("disabled Send hides its glyph or is louder than enabled: idle=%+v disabled=%+v", idle.glyph, disabled.glyph)
+		}
+		if idle.hint == 0 || idle.cadence == 0 || disabled.hint != 0 || disabled.cadence != 0 {
+			t.Errorf("glyph guidance motion is wrong: idle hint=%.2f cadence=%.2f disabled hint=%.2f cadence=%.2f",
+				idle.hint, idle.cadence, disabled.hint, disabled.cadence)
+		}
+		if stop.glyph.A == 0 || stop.glyph.R <= stop.glyph.B {
+			t.Errorf("Stop glyph is not the warm danger ink: %+v", stop.glyph)
+		}
+		if stop.hint == 0 || stop.cadence == 0 || busy.hint == 0 || busy.cadence == 0 {
+			t.Errorf("Stop/busy glyph has no motion hint: stop=%+v busy=%+v", stop, busy)
+		}
+		if stopping.glyph.A >= stop.glyph.A {
+			t.Errorf("Stopping glyph is not quieter than Stop: stopping=%+v stop=%+v", stopping.glyph, stop.glyph)
+		}
 		seenIdx := map[int]bool{}
 		for slot := int64(0); slot < 6; slot++ {
 			seenIdx[orbSparkIndex(0, slot, len(idle.sparks))] = true

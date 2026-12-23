@@ -10,10 +10,11 @@ import (
 )
 
 // orbTone is the liquid inside the composer's one action button. The button
-// is a clean glass marble with no glyph: everything it says is colour and
-// motion. At rest it is quiet translucent grey-white smoke; once a turn runs
-// its inner blocks drift and shuffle through the palette, and an interrupt
-// already in flight is the quickest swirl of all.
+// is a clean glass marble with an etched caustic glyph inside: an upward arrow
+// for Send and a rounded square for Stop. At rest it is quiet translucent
+// grey-white smoke; once a turn runs its inner blocks drift and shuffle
+// through the palette, and an interrupt already in flight is the quickest
+// swirl of all.
 type orbTone struct {
 	base, deep, glow s.Color
 	hues             [4]s.Color
@@ -22,6 +23,16 @@ type orbTone struct {
 	flow             float32    // drift cycles per second
 	spin             float32    // regular turns per second of the swirl
 	energy           float32    // strength of the light, 0 to 1
+	// glyph is the light-etched action symbol inside the glass, with its
+	// alpha carrying the current emphasis. arrow is 1 for Send's upward arrow
+	// and 0 for Stop's square, so a state change morphs one into the other.
+	// hint and cadence drive the glyph's small demonstration motion: Send's
+	// arrow rises with an echoing launch, Stop's square breathes; a disabled
+	// or resting state keeps hint at zero and the glyph still.
+	glyph   s.Color
+	arrow   float32
+	hint    float32
+	cadence float32
 	// body, edge and dim keep the glass readable on the small button: how
 	// solid the tinted body is, how deep its edge goes and how much the rim
 	// vignette darkens it.
@@ -38,6 +49,10 @@ func (t orbTone) mix(o orbTone, k float32) orbTone {
 		spin:    lerp(t.spin, o.spin),
 		shuffle: lerp(t.shuffle, o.shuffle),
 		energy:  lerp(t.energy, o.energy),
+		glyph:   t.glyph.Mix(o.glyph, k),
+		arrow:   lerp(t.arrow, o.arrow),
+		hint:    lerp(t.hint, o.hint),
+		cadence: lerp(t.cadence, o.cadence),
 		body:    lerp(t.body, o.body),
 		edge:    lerp(t.edge, o.edge),
 		dim:     lerp(t.dim, o.dim),
@@ -91,6 +106,22 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 		quiet(cool[2]),
 		quiet(cool[3]),
 	}
+	// The glyph is ink on the glass, not a second surface: light enough for
+	// the tinted orb in dark mode, deep enough for the pale pastel orb in
+	// light mode, and always present (only quieter) when Send is disabled so a
+	// first-time reader can see what the marble will do before typing.
+	sendInk := func(alpha float32) s.Color {
+		if light {
+			return p.AccentFill.Alpha(alpha)
+		}
+		return white.Alpha(alpha)
+	}
+	sendQuietInk := func(alpha float32) s.Color {
+		if light {
+			return p.Text3.Alpha(alpha)
+		}
+		return white.Alpha(alpha)
+	}
 	switch {
 	case kind == composerActionStop:
 		// Warm translucent honey glass; the live blobs inside shuffle through
@@ -118,6 +149,10 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .54,
 			spin:    .26,
 			energy:  .80,
+			glyph:   p.stopInk().Alpha(.84),
+			arrow:   0,
+			hint:    1,
+			cadence: .42,
 			body:    .18,
 			edge:    .20,
 			dim:     .12,
@@ -146,6 +181,10 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .78,
 			spin:    .38,
 			energy:  .74,
+			glyph:   p.stopInk().Alpha(.52),
+			arrow:   0,
+			hint:    .55,
+			cadence: .42,
 			body:    .16,
 			edge:    .18,
 			dim:     .10,
@@ -168,6 +207,10 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .74,
 			spin:    .34,
 			energy:  .84,
+			glyph:   white.Alpha(.88),
+			arrow:   1,
+			hint:    .78,
+			cadence: .85,
 			body:    .18,
 			edge:    .22,
 			dim:     .14,
@@ -183,29 +226,37 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			body, edge, dim = .16, .20, .11
 		}
 		return orbTone{
-			base:   base,
-			deep:   base.Mix(midnight, .20),
-			glow:   base.Mix(white, .84),
-			hues:   quietHues,
-			flow:   .06,
-			spin:   .012,
-			energy: .38,
-			body:   body,
-			edge:   edge,
-			dim:    dim,
+			base:    base,
+			deep:    base.Mix(midnight, .20),
+			glow:    base.Mix(white, .84),
+			hues:    quietHues,
+			flow:    .06,
+			spin:    .012,
+			energy:  .38,
+			glyph:   sendQuietInk(.46),
+			arrow:   1,
+			hint:    0,
+			cadence: 0,
+			body:    body,
+			edge:    edge,
+			dim:     dim,
 		}
 	default:
 		return orbTone{
-			base:   quietBase,
-			deep:   quietBase.Mix(midnight, .24),
-			glow:   quietBase.Mix(white, .90),
-			hues:   quietHues,
-			flow:   .14,
-			spin:   .032,
-			energy: .54,
-			body:   .28,
-			edge:   .32,
-			dim:    .18,
+			base:    quietBase,
+			deep:    quietBase.Mix(midnight, .24),
+			glow:    quietBase.Mix(white, .90),
+			hues:    quietHues,
+			flow:    .14,
+			spin:    .032,
+			energy:  .54,
+			glyph:   sendInk(.86),
+			arrow:   1,
+			hint:    1,
+			cadence: .42,
+			body:    .28,
+			edge:    .32,
+			dim:     .18,
 		}
 	}
 }
@@ -513,6 +564,21 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 			}, 0)
 		}
 
+		// The etched action glyph sits above the liquid and under the rim:
+		// a familiar arrow for Send / a square for Stop so a first-time reader
+		// knows the marble's job without a label, with a small launch or
+		// breathing hint to show that it answers a press.
+		var wave, echo float32
+		echo = -1
+		if !still && t.hint > 0 && t.cadence > 0 {
+			cyc := math.Mod(st.elapsed*float64(t.cadence), 1)
+			wave = float32(math.Sin(cyc * 2 * math.Pi))
+			if cyc < .55 {
+				echo = float32(cyc / .55)
+			}
+		}
+		st.paintActionGlyph(p, cx, cy, rad, t, h, wave, echo, still)
+
 		// Inner rim light and the hue catching the bottom lip: the edge of the
 		// glass ball itself.
 		st.path.Reset()
@@ -527,6 +593,77 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 			Angle: 180,
 		})
 	})
+}
+
+// paintActionGlyph draws the etched symbol inside the glass. The arrow and
+// square cross-fade while the state changes, so the marble morphs from "send"
+// to "stop" in the same liquid rather than swapping a flat icon. The motion is
+// deliberately small: Send's arrow drifts upward and leaves a fading echo once
+// per beat to suggest launching, and Stop's square breathes in place. Reduce
+// Motion keeps the glyph visible with no drift, echo or pulse.
+func (st *composerOrbPaint) paintActionGlyph(p *ui.Painter, cx, cy, rad float32, t orbTone, h, wave, echo float32, still bool) {
+	if t.glyph.A == 0 {
+		return
+	}
+	ink := t.glyph.Alpha(1 + .24*h)
+	shadow := float32(.26)
+	if t.arrow > .01 {
+		weight := t.arrow
+		lift := h * rad * .035
+		if !still && t.hint > 0 {
+			lift += t.hint * rad * .045 * (.55 + .45*wave)
+		}
+		if !still && echo >= 0 && t.hint > 0 {
+			ga := .34 * (1 - echo) * min(1, echo*4) * t.hint
+			gy := cy - rad*(.06+.58*echo) - h*rad*.02
+			st.drawOrbArrow(p, cx, gy, rad*.92, max(1.4, rad*.145), t.glyph.Alpha(ga), 0)
+		}
+		st.drawOrbArrow(p, cx, cy-lift, rad, max(1.6, rad*.165), ink.Alpha(weight), shadow*weight)
+	}
+	if t.arrow < .99 {
+		weight := 1 - t.arrow
+		scale := float32(1 + h*.03)
+		if !still && t.hint > 0 {
+			scale += t.hint * .045 * wave
+		}
+		st.drawOrbSquare(p, cx, cy, rad, scale, ink.Alpha(weight), shadow*weight)
+	}
+}
+
+// drawOrbArrow paints the upward send arrow as a rounded stroke: a quiet dark
+// refraction copy below, a soft halo, then the light ink itself.
+func (st *composerOrbPaint) drawOrbArrow(p *ui.Painter, cx, cy, rad, stroke float32, col s.Color, shadowAlpha float32) {
+	build := func(x, y float32) {
+		halfW := rad * .30
+		top := y - rad*.30
+		bottom := y + rad*.31
+		shoulder := top + rad*.30
+		st.path.Reset()
+		st.path.MoveTo(x, bottom).LineTo(x, top)
+		st.path.MoveTo(x-halfW, shoulder).LineTo(x, top).LineTo(x+halfW, shoulder)
+		st.path.Cap(ui.RoundCap).Join(ui.RoundJoin)
+	}
+	if shadowAlpha > 0 {
+		build(cx+rad*.02, cy+rad*.06)
+		p.StrokePath(&st.path, stroke, s.RGBA(6, 14, 28, shadowAlpha))
+	}
+	build(cx, cy)
+	p.StrokePath(&st.path, stroke*2.1, col.Alpha(.16))
+	p.StrokePath(&st.path, stroke, col)
+}
+
+// drawOrbSquare paints the rounded stop square with the same recessed-glass
+// treatment: shadow offset down, soft halo, filled rounded rect.
+func (st *composerOrbPaint) drawOrbSquare(p *ui.Painter, cx, cy, rad, scale float32, col s.Color, shadowAlpha float32) {
+	half := rad * .285 * scale
+	radius := half * .38
+	box := ui.Rect{X: cx - half, Y: cy - half, W: 2 * half, H: 2 * half}
+	if shadowAlpha > 0 {
+		p.Fill(ui.Rect{X: box.X + rad*.02, Y: box.Y + rad*.06, W: box.W, H: box.H}, s.RGBA(6, 14, 28, shadowAlpha), radius)
+	}
+	pad := rad * .045
+	p.Fill(ui.Rect{X: box.X - pad, Y: box.Y - pad, W: box.W + 2*pad, H: box.H + 2*pad}, col.Alpha(.16), radius+pad*.6)
+	p.Fill(box, col, radius)
 }
 
 const (
