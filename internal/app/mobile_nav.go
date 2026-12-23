@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
@@ -140,10 +141,18 @@ func (a *App) mobileDrawerView() {
 				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
 			).OnClick(func() { a.closeMobileDrawer() })
 		})
+		safe := c.SafeArea()
 		panel := ui.Column().Style(
 			style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(drawerW),
 			style.Radius(0, RadiusPanel, RadiusPanel, 0), style.Overflow(style.Clip),
 			style.Background(a.pal.Panel), style.BorderWidth(1), style.BorderColor(a.pal.Stroke),
+			// The drawer is an overlay over the whole window, so the root's
+			// safe-area padding does not reach it: keep its header below the
+			// system status bar and its foot above the home indicator itself.
+			style.Dynamic(func() style.Attr {
+				area := safe.Get()
+				return style.Of(style.Padding(area.Top, 0, area.Bottom, 0))
+			}),
 		)
 		if !ui.Untrack(c.Preferences).ReduceMotion {
 			panel = slideDrawerIn(panel, drawerW, ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut})
@@ -292,4 +301,24 @@ func (a *App) clearFocusOnPhone() {
 	if c != nil && c.FocusTakesText() {
 		c.ClearFocus()
 	}
+}
+
+// mobileStatusBarGlass covers the system status bar area with a frosted
+// translucent cap. On a phone the conversation body runs up to the window's
+// top edge, so scrolling text passes behind this glass and remains faintly
+// readable through it instead of being cut off by an opaque strip.
+func (a *App) mobileStatusBarGlass() {
+	if !a.phone() {
+		return
+	}
+	c := ui.Current()
+	safe := c.SafeArea()
+	ui.Show(func() bool { return safe.Get().Top > 0 }, func() {
+		ui.Overlay(func() {
+			ui.Box().Style(
+				style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0),
+				style.Dynamic(func() style.Attr { return style.Of(style.Height(safe.Get().Top)) }),
+			).Material(glass.ScrollEdge{Hard: true, Background: a.pal.conversationCanvas()}).IgnoreInput(true)
+		})
+	})
 }

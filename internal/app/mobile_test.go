@@ -201,6 +201,42 @@ func TestPhoneKeepsSafeAreaInsets(t *testing.T) {
 	}
 }
 
+// The phone drawer is an overlay over the whole window, so it must clear the
+// system status bar itself; the conversation body extends under the status bar
+// glass so scrolling text shows faintly through it.
+func TestPhoneDrawerAndTranscriptClearTheStatusBar(t *testing.T) {
+	a := phoneApp(t, "ios")
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.SetInsets(44, 0, 34, 0)
+	tt.Frame()
+	tt.Frame()
+	if a.list == nil {
+		t.Fatal("conversation has no transcript list")
+	}
+	if b := a.list.Bounds(); b.Y > .5 || b.Y+b.H < 806 {
+		t.Errorf("transcript list %+v does not extend under the status bar", b)
+	}
+	if err := tt.Click(S("header.sidebar")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	settings, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
+	if !ok {
+		t.Fatalf("drawer has no Settings control: %v", tt.Texts())
+	}
+	if settings.Bounds.Y < 43.5 {
+		t.Errorf("drawer Settings overlaps the status bar: %+v", settings.Bounds)
+	}
+	newBtn, ok := tt.AccessByRole(ui.RoleButton, S("header.new"))
+	if !ok {
+		t.Fatalf("drawer has no New action: %v", tt.Texts())
+	}
+	if newBtn.Bounds.Y+newBtn.Bounds.H > 810.5 {
+		t.Errorf("drawer New action overlaps the home indicator: %+v", newBtn.Bounds)
+	}
+}
+
 func TestPhoneDialogIsASheet(t *testing.T) {
 	const w, h = 390, 844
 	for _, c := range []struct {

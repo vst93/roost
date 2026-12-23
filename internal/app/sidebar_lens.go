@@ -125,6 +125,12 @@ func (a *App) sessionInventory() {
 				a.sidebarScrollAnchor = sidebarItemKey(items[first])
 			}
 		}
+		if a.phone() {
+			// The selected phone row paints its own fill with its content, so
+			// the list does not need an overlay highlight that would stay put
+			// during overscroll.
+			return
+		}
 		target := a.sidebarRows[a.selected.Peek()].Bounds()
 		visible := a.hasSel.Peek() && target.H > 0 && target.Y+target.H > viewport.Y && target.Y < viewport.Y+viewport.H
 		y := a.sidebarIndicator.update(p.Now(), a.selected.Peek(), target.Y, visible, p.Preferences().ReduceMotion)

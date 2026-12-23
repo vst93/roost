@@ -52,6 +52,7 @@ type navKey struct {
 	Lang     string
 	Width    int
 	Height   int
+	SafeTop  float32
 }
 
 // pageSelection is the selection the page is built for. Every pane of an open
@@ -125,6 +126,7 @@ func (a *App) View() {
 	// being made: a rerun of the key can happen between frames, where
 	// ui.Current has no window.
 	size := c.Size()
+	safeArea := c.SafeArea()
 	ui.DynamicOn(func() navKey {
 		// The key is re-evaluated on every revision: a plain switch such as
 		// termOpen decides the layout, and remakes the page only when the key
@@ -140,6 +142,7 @@ func (a *App) View() {
 			Lang:     a.settings.Get().Lang,
 			Width:    int(sz.Width),
 			Height:   int(sz.Height),
+			SafeTop:  safeArea.Get().Top,
 		}
 	}, func(k navKey) {
 		// A theme or language switch changes the page's own colours and
@@ -191,6 +194,7 @@ func (a *App) View() {
 // state and content key, so a dialog that opens late appears without polling
 // or streaming remaking the controls of the dialog that is already open.
 func (a *App) overlays() {
+	a.mobileStatusBarGlass()
 	a.newChatView()
 	a.queueDetailView()
 	a.localTitleView()
@@ -1077,6 +1081,11 @@ func (a *App) label(text string, col style.Color) ui.Element {
 }
 
 func (a *App) conversationPane(bar ui.TitleBar) {
+	c := ui.Current()
+	safeTop := float32(0)
+	if a.phone() {
+		safeTop = c.SafeArea().Peek().Top
+	}
 	// The header is made once with the page. What it shows follows its own
 	// bindings and keyed sections, so a revision underneath (polling,
 	// streaming, terminal reads) does not remake the action controls under
@@ -1096,7 +1105,10 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 		}
 		return a.phone() && a.term != nil && a.term.original
 	}
-	ui.Column().Key("chat-pane-body").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Hidden(func() bool {
+	// On a phone the body starts at the window's top edge so scrolling text
+	// passes under the translucent status-bar cover; its own top padding keeps
+	// the first row clear of the status bar and header.
+	ui.Column().Key("chat-pane-body").Style(style.Position(style.Absolute), style.Top(-safeTop), style.Left(0), style.Right(0), style.Bottom(0)).Hidden(func() bool {
 		return terminalNow() || a.terminalOnly()
 	}).Children(func() {
 		if !a.terminalOnly() {
@@ -1125,12 +1137,16 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 }
 func (a *App) conversationBody(bar ui.TitleBar) {
 	c := ui.Current()
+	safeTop := float32(0)
+	if a.phone() {
+		safeTop = c.SafeArea().Peek().Top
+	}
 	var inset, listInset float32
 	if a.hasSel.Peek() {
 		if ui.Untrack(c.Preferences).ReduceTransparency || a.local.Err() != nil {
-			inset = a.headerReserve(bar)
+			inset = a.headerReserve(bar) + safeTop
 		} else {
-			listInset = a.headerReserve(bar)
+			listInset = a.headerReserve(bar) + safeTop
 		}
 	}
 	ui.Column().Style(style.Position(style.Absolute), style.Top(inset), style.Left(0), style.Right(0), style.Bottom(0)).Children(func() {
@@ -2077,17 +2093,17 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 	ui.Column().Style(style.Padding(0, Space12)).Children(func() {
 		attrs := []style.Attr{style.Padding(Space4, Space16), style.Gap(Space4), style.Height(a.sidebarRowHeight()), style.Justify(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.985)), ui.Animate(colourTransition())}
 		if a.phone() {
-			// A phone's list has no sidebar lens to give the rows depth: the
-			// row itself carries a quiet rounded surface while the selected
-			// row stays transparent so the selection fill shows underneath.
+			// A phone's list has no sidebar lens to give the rows depth, and
+			// the selection fill lives on the row itself so it moves and
+			// stretches with the row during a rubber-band scroll instead of
+			// staying fixed like an overlay above the list.
 			attrs = append(attrs, style.Radius(RadiusCard), style.Margin(0, Space4, 0, Space4), style.Dynamic(func() style.Attr {
 				if sel() || meta.searchChosen {
-					return style.Background(style.Transparent)
+					return style.Background(a.pal.Selected)
 				}
 				return style.Background(a.pal.Elevated.Alpha(.20))
 			}))
-		}
-		if meta.searchChosen {
+		} else if meta.searchChosen {
 			attrs = append(attrs, style.Background(a.pal.Selected))
 		}
 		e := ui.Column().Style(attrs...).Focusable().Role(ui.RoleButton).AccessSelected(func() bool { return sel() || meta.searchChosen }).Label(sidebarRowLabel(row, a.sourceName(s.Source)))
@@ -3089,6 +3105,11 @@ func (a *App) loadEarlierRow() {
 }
 
 func (a *App) transcriptView(listInset float32, opaque bool) {
+	c := ui.Current()
+	safeTop := float32(0)
+	if a.phone() {
+		safeTop = c.SafeArea().Peek().Top
+	}
 	a.md.WrapCode = !wide()
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).OnScroll(func(ev ui.ScrollEvent) bool {
 		_, dy := ev.Distance()
@@ -3196,7 +3217,7 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 			transcript.ScrollTo(a.pendingScroll, style.Start)
 		}
 		transcript.Draw(func(_ *ui.Painter, r ui.Rect) {
-			readingTop, rowAtTop = r.Y+Space16+1, 0
+			readingTop, rowAtTop = r.Y+safeTop+Space16+1, 0
 			targetFound = false
 		}).DrawOver(func(_ *ui.Painter, viewport ui.Rect) {
 			targetRow := turnRow(a.turnJump.id, a.transcript.Peek())
