@@ -181,15 +181,13 @@ func TestAdjacentSplitScreensAreSeparateRuns(t *testing.T) {
 }
 
 // When grouping by kind moves one pane of a split screen into Agents and its
-// sibling into Shells, each becomes a one-pane run of a two-pane screen. They
-// keep a shared tab tag on a tinted capsule instead of a dangling connector.
+// sibling into Shells, each becomes a one-pane run of a two-pane screen and
+// names the other pane with its direction instead of drawing a dangling line.
 func TestSplitScreenAcrossKindGroupsMarksSeparateRuns(t *testing.T) {
 	sessions := []core.Session{
 		groupedPane("w1:p1", "agent pane", 1, "w1", "Roost", "w1:t1", false),
 		groupedPane("w1:p2", "shell pane", 1, "w1", "Roost", "w1:t1", true),
 	}
-	// One tab label is shared by both panes, as herdr reports it.
-	sessions[0].TabLabel, sessions[1].TabLabel = "1", "1"
 	a, tt, _ := dragApp(t, sessions, groupPaneType)
 	tt.Frame()
 	for _, row := range sidebarSessionRows(a.sidebarFeed.Get()) {
@@ -197,14 +195,20 @@ func TestSplitScreenAcrossKindGroupsMarksSeparateRuns(t *testing.T) {
 			t.Fatalf("%s screen = size %d run %d/%d, want separated 1/1 of 2",
 				row.Session.ID, row.ScreenSize, row.ScreenRunPart, row.ScreenRunSize)
 		}
+		switch row.Session.ID {
+		case "w1:p1":
+			if len(row.ScreenPeers) != 1 || row.ScreenPeers[0] != "shell pane" || row.ScreenPeerDir != 1 {
+				t.Fatalf("agent pane peers = %v dir %d, want [shell pane] below", row.ScreenPeers, row.ScreenPeerDir)
+			}
+		case "w1:p2":
+			if len(row.ScreenPeers) != 1 || row.ScreenPeers[0] != "agent pane" || row.ScreenPeerDir != -1 {
+				t.Fatalf("shell pane peers = %v dir %d, want [agent pane] above", row.ScreenPeers, row.ScreenPeerDir)
+			}
+		}
 	}
-	wantLabel := fmt.Sprintf("T1 · %s", fmt.Sprintf(S("sidebar.sameScreenSeparatedPart"), 1, 2))
-	if !tt.HasText(wantLabel) {
-		t.Fatalf("separated split panes lost their cross-group label %q: %v", wantLabel, tt.Texts())
-	}
-	// Both rows carry the same tab identity token, so the pair is unambiguous
-	// even with a group heading between them.
-	if !tt.HasText("T1 · 1/2") || !tt.HasText("T1 · 2/2") {
-		t.Fatalf("separated panes did not show their shared tab tag: %v", tt.Texts())
+	wantAgent := fmt.Sprintf(S("sidebar.sameScreenWithPart"), 1, 2, "shell pane")
+	wantShell := fmt.Sprintf(S("sidebar.sameScreenWithPart"), 2, 2, "agent pane")
+	if !tt.HasText(wantAgent) || !tt.HasText(wantShell) {
+		t.Fatalf("separated panes did not name their peers (%q / %q): %v", wantAgent, wantShell, tt.Texts())
 	}
 }

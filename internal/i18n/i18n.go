@@ -504,6 +504,7 @@ var en = map[string]string{
 
 	"sidebar.sameScreenSeparated":     "Same screen, shown apart in this list",
 	"sidebar.sameScreenSeparatedPart": "Pane %d of %d on this screen · shown apart in this list",
+	"sidebar.sameScreenWithPart":      "Pane %d of %d on this screen · with %s",
 
 	"sidebar.hasDraft":           "Has draft",
 	"sidebar.pinnedOnly":         "Pinned only",
@@ -1472,6 +1473,7 @@ var zh = map[string]string{
 
 	"sidebar.sameScreenSeparated":     "同屏，当前列表中分散显示",
 	"sidebar.sameScreenSeparatedPart": "同屏第 %d 块，共 %d 块 · 当前列表中分散显示",
+	"sidebar.sameScreenWithPart":      "同屏第 %d 块，共 %d 块 · 与 %s 同屏",
 
 	"sidebar.pinnedOnly":         "只看置顶",
 	"sidebar.hasDraft":           "有草稿",

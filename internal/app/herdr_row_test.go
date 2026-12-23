@@ -233,21 +233,3 @@ func TestHerdrClip(t *testing.T) {
 		}
 	}
 }
-
-func TestHerdrScreenTagNamesTheSharedTab(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		s    core.Session
-		want string
-	}{
-		{"numbered default", core.Session{TabLabel: "2", TabOrder: 2}, "T2"},
-		{"named tab", core.Session{TabLabel: "review", TabOrder: 2}, "review"},
-		{"number without order", core.Session{TabLabel: "3"}, "T3"},
-		{"empty label uses order", core.Session{TabOrder: 4}, "T4"},
-		{"named tab clips", core.Session{TabLabel: "a-very-long-tab-name"}, "a-very-lo…"},
-	} {
-		if got := herdrScreenTag(tc.s); got != tc.want {
-			t.Errorf("%s: herdrScreenTag = %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}

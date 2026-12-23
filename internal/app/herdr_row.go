@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -93,33 +92,7 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 					shown = true
 				}
 				if row.ScreenSize > 1 {
-					partKey := "sidebar.sameScreenPart"
-					if separated {
-						partKey = "sidebar.sameScreenSeparatedPart"
-					}
-					partLabel := fmt.Sprintf(S(partKey), row.ScreenPart, row.ScreenSize)
-					count := fmt.Sprintf("%d/%d", row.ScreenPart, row.ScreenSize)
-					countInk := a.pal.Text3
-					tip := S("sidebar.sameScreen")
-					badge := []style.Attr{style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)}
-					if separated {
-						// Across groups the screen's tab tag is the shared
-						// identity: both rows show the same tag and an
-						// accent-tinted capsule instead of an abstract line.
-						if tag := herdrScreenTag(s); tag != "" {
-							partLabel = tag + " · " + partLabel
-							count = fmt.Sprintf("%s · %s", tag, count)
-							tip = tag + " · " + S("sidebar.sameScreenSeparated")
-						} else {
-							tip = S("sidebar.sameScreenSeparated")
-						}
-						countInk = a.pal.AccentText
-						badge = append(badge, style.Padding(0, Space4), style.Radius(RadiusPill), style.Background(a.pal.Accent.Alpha(.10)))
-					}
-					ui.Row().Style(badge...).Label(partLabel).Tooltip(tip).Children(func() {
-						ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent.Alpha(.8)), style.NoShrink(true))
-						ui.Text(count).Style(style.FontSize(FontLabel), style.TextColor(countInk), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-					})
+					a.herdrScreenBadge(row, separated)
 				}
 				if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" && s.WorkspaceLabel != titleText && s.WorkspaceLabel != dir {
 					ui.Text(herdrClip(s.WorkspaceLabel, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.WorkspaceLabel)
@@ -152,24 +125,48 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 	})
 }
 
-// herdrScreenTag is the short shared identity of a screen across groups: a
-// named tab keeps its name, while a default numbered tab reads as T2 rather
-// than a bare digit that could be mistaken for a part number.
-func herdrScreenTag(s core.Session) string {
-	label := strings.TrimSpace(s.TabLabel)
-	if label == "" {
-		if s.TabOrder > 0 {
-			return fmt.Sprintf("T%d", s.TabOrder)
+// herdrScreenBadge is the row's split-screen marker: a plain part count when
+// the screen's panes are contiguous here, and an accent capsule naming the
+// peer panes and their direction when grouping put them in another section.
+// Naming the actual peer pane is what makes the relationship readable across
+// a group heading, without inventing a code the person has to decode.
+func (a *App) herdrScreenBadge(row view.Row, separated bool) {
+	badge := []style.Attr{style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)}
+	if !separated {
+		label := fmt.Sprintf(S("sidebar.sameScreenPart"), row.ScreenPart, row.ScreenSize)
+		ui.Row().Style(badge...).Label(label).Tooltip(S("sidebar.sameScreen")).Children(func() {
+			ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent.Alpha(.8)), style.NoShrink(true))
+			ui.Textf("%d/%d", row.ScreenPart, row.ScreenSize).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1))
+		})
+		return
+	}
+	badge = append(badge, style.Padding(0, Space4), style.Radius(RadiusPill), style.Background(a.pal.Accent.Alpha(.10)))
+	if len(row.ScreenPeers) == 0 {
+		label := fmt.Sprintf(S("sidebar.sameScreenSeparatedPart"), row.ScreenPart, row.ScreenSize)
+		ui.Row().Style(badge...).Label(label).Tooltip(S("sidebar.sameScreenSeparated")).Children(func() {
+			ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent), style.NoShrink(true))
+			ui.Textf("%d/%d", row.ScreenPart, row.ScreenSize).Style(style.FontSize(FontLabel), style.TextColor(a.pal.AccentText), style.MaxLines(1))
+		})
+		return
+	}
+	text := herdrClip(row.ScreenPeers[0], 10)
+	if extra := len(row.ScreenPeers) - 1; extra > 0 {
+		text += fmt.Sprintf(" +%d", extra)
+	}
+	label := fmt.Sprintf(S("sidebar.sameScreenWithPart"), row.ScreenPart, row.ScreenSize, text)
+	arrow := ""
+	if row.ScreenPeerDir < 0 {
+		arrow = "arrow-up"
+	} else if row.ScreenPeerDir > 0 {
+		arrow = "arrow-down"
+	}
+	ui.Row().Style(badge...).Label(label).Tooltip(label).Children(func() {
+		ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Accent), style.NoShrink(true))
+		if arrow != "" {
+			ui.Icon(icon(arrow)).Style(style.Width(9), style.Height(9), style.TextColor(a.pal.Accent.Alpha(.8)), style.NoShrink(true))
 		}
-		return ""
-	}
-	if s.TabOrder > 0 && label == fmt.Sprint(s.TabOrder) {
-		return fmt.Sprintf("T%d", s.TabOrder)
-	}
-	if _, err := strconv.Atoi(label); err == nil {
-		return "T" + label
-	}
-	return herdrClip(label, 10)
+		ui.Text(text).Style(style.FontSize(FontLabel), style.TextColor(a.pal.AccentText), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+	})
 }
 
 // herdrScreenRail paints the split-screen connector: a line joining contiguous

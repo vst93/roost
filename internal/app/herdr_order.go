@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
@@ -128,9 +129,28 @@ func markHerdrScreens(rows []view.Row) {
 // markHerdrScreenRuns records how many of a screen's panes are adjacent in the
 // final grouped list. A run covering every pane draws one solid connector; a
 // run that holds only part of a screen (a kind grouping that put an agent pane
-// in Agents and its shell sibling in Shells, or a filter that hid one) gets a
-// shared tab tag on the badge so the relationship remains visible across groups.
+// in Agents and its shell sibling in Shells) also records the peer titles and
+// which way they sit, so the row can say where its missing panes are.
 func markHerdrScreenRuns(items []sidebarItem) {
+	type screenOcc struct {
+		idx   int
+		title string
+	}
+	byScreen := map[workspaceKey][]screenOcc{}
+	for i, it := range items {
+		if it.row.Session.ID == "" || it.row.ScreenSize < 2 {
+			continue
+		}
+		title := strings.TrimSpace(it.row.Title)
+		if title == "" {
+			title = strings.TrimSpace(it.row.Session.Title)
+		}
+		if title == "" {
+			title = it.row.Session.ID
+		}
+		key := herdrBlockKey(it.row.Session)
+		byScreen[key] = append(byScreen[key], screenOcc{idx: i, title: title})
+	}
 	for i := 0; i < len(items); {
 		if items[i].row.Session.ID == "" || items[i].row.ScreenSize < 2 {
 			i++
@@ -143,9 +163,32 @@ func markHerdrScreenRuns(items []sidebarItem) {
 			j++
 		}
 		run := j - i
+		peers := []string{}
+		above, below := false, false
+		for _, occ := range byScreen[key] {
+			if occ.idx >= i && occ.idx < j {
+				continue
+			}
+			peers = append(peers, occ.title)
+			if occ.idx < i {
+				above = true
+			} else {
+				below = true
+			}
+		}
+		dir := 0
+		if above && !below {
+			dir = -1
+		} else if below && !above {
+			dir = 1
+		}
 		for k := i; k < j; k++ {
 			items[k].row.ScreenRunSize = run
 			items[k].row.ScreenRunPart = k - i + 1
+			if len(peers) > 0 {
+				items[k].row.ScreenPeers = append([]string(nil), peers...)
+				items[k].row.ScreenPeerDir = dir
+			}
 		}
 		i = j
 	}

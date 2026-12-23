@@ -47,11 +47,13 @@ type Row struct {
 	// ScreenRunSize and ScreenRunPart describe the contiguous run of the same
 	// screen's panes in the list as currently grouped: how many of them sit
 	// together here and this pane's place in that run. When ScreenRunSize is
-	// smaller than ScreenSize, some sibling panes live in another group (or
-	// are filtered out), and the row carries a shared screen tag instead of a
-	// dangling rail so the split remains recognisable across groups.
+	// smaller than ScreenSize, sibling panes live outside this run (in another
+	// group or after a filter): ScreenPeers names them and ScreenPeerDir says
+	// whether they sit above (-1) or below (+1) this row.
 	ScreenRunSize int
 	ScreenRunPart int
+	ScreenPeers   []string
+	ScreenPeerDir int
 }
 
 // DotRole is the semantic color a status takes.
