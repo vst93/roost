@@ -63,11 +63,14 @@
 
 - 外壳是中性 `chromeGlass`（`refract: true`），提供真实折射与边缘光；状态颜色和动态全在
   球内的液体里，因此 Send → Stop 不换图标也不换位置，只换液体与转速。
-- 球内由 `Draw` 直接绘制：底色球体、旋转的彩色 conic 色带、两层反向流动的液面、六团
+- 球内由 `Draw` 直接绘制：底色球体、旋转的彩色 conic 色带、两层反向流动的液面、五团
   沿轨道游走的多色烟雾/光斑，以及球缘暗角、底部液体辉光、左上高光和玻璃内缘亮边。
+  层数与透明度按 32px 的小尺寸收敛，色带与烟雾都减淡，避免小圆内糊成一片脏色。
 - 状态色：Send 为冷色蓝青（Accent 底 + 紫/青/粉/绿烟雾）；发送中（busy）转青绿；运行
-  中 Stop 为暖色红橙（Danger 底 + 橙/粉/琥珀/珊瑚）；Stopping 是压暗的同色暖流；不可用
-  的 Send 是慢速的灰调烟雾。
+  中 Stop 不再用大面积警戒红，而是柔和的玫粉/蜜桃暖流（粉、桃、珊瑚烟雾 + 玫瑰粉底色，
+  仍保持暖色语义并与蓝色 Send 明显区分）；Stopping 是压暗的同色暖流；不可用的 Send 用
+  更浅的珠灰玻璃（并关闭工具包的半透明禁用压暗 `DimDisabled(false)`），不再像页脚里的
+  一个深色洞。
 - 动效：静止/未执行时缓慢流动（约 0.24 圈/秒的漂移、0.055 圈/秒的色带转动）；运行中
   与发送中明显提速并保持规则转动（Stop 0.26、busy 0.34、Stopping 0.38 圈/秒），液面
   与烟雾轨道同步加速；状态切换时颜色按 `MotionOverlay` 交叉过渡。`Reduce Motion` 下液
@@ -76,7 +79,7 @@
   （`composer.send` / `composer.stop` / `composer.stopping`）。
 - 数值门禁：`glass_baseline_test.go` 仍固定 `primaryGlass` / `stopGlass` 等基线材质
   （`primaryGlass` 继续用于终端提交按钮等）；`composer_action_test.go` 固定球体动画、
-  Reduce Motion 静止、位置不变、Stop 顶部红色调以及各状态的色相与转速关系。
+  Reduce Motion 静止、位置不变、Stop 顶部仍属暖色（R>B）以及各状态的色相与转速关系。
 
 ### 为什么顶栏那两个没有 rim
 

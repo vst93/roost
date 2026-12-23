@@ -12,14 +12,18 @@ import (
 // orbTone is the liquid inside the composer's one action button. The button
 // is a clean glass marble with no glyph: everything it says is colour and
 // motion. Send rests in a slow cool swirl, a send in flight turns teal and
-// speeds up, a running turn is warm red and rotates steadily, and an
-// interrupt already in flight is the same warm swirl at its quickest.
+// speeds up, a running turn is a soft rose-peach swirl that rotates steadily,
+// and an interrupt already in flight is the same rose swirl at its quickest.
 type orbTone struct {
 	base, deep, glow s.Color
 	hues             [4]s.Color
 	flow             float32 // wave/drift cycles per second
 	spin             float32 // regular turns per second of the swirl
 	energy           float32 // strength of the light, 0 to 1
+	// body, edge and dim keep the glass readable on the small button: how
+	// solid the tinted body is, how deep its edge goes and how much the rim
+	// vignette darkens it.
+	body, edge, dim float32
 }
 
 func (t orbTone) mix(o orbTone, k float32) orbTone {
@@ -31,6 +35,9 @@ func (t orbTone) mix(o orbTone, k float32) orbTone {
 		flow:   lerp(t.flow, o.flow),
 		spin:   lerp(t.spin, o.spin),
 		energy: lerp(t.energy, o.energy),
+		body:   lerp(t.body, o.body),
+		edge:   lerp(t.edge, o.edge),
+		dim:    lerp(t.dim, o.dim),
 	}
 	for i := range t.hues {
 		out.hues[i] = t.hues[i].Mix(o.hues[i], k)
@@ -64,46 +71,69 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 		lift(p.ScreenTones[4]), // pink
 		lift(p.ScreenTones[5]), // green
 	}
-	warm := [4]s.Color{
-		lift(p.ScreenTones[6]), // orange
-		lift(p.ScreenTones[4]), // pink
-		lift(p.ScreenTones[3]), // amber
-		lift(p.ScreenTones[7]), // coral
-	}
 	switch {
 	case kind == composerActionStop:
+		// A soft rose-peach marble: pink, peach and coral smoke over a rose
+		// body. It stays clearly warm beside the blue Send marble, without
+		// the alarming saturated red of a warning light.
+		rose := p.ScreenTones[4].Mix(p.ScreenTones[6], .12)
+		if light {
+			rose = rose.Mix(white, .42)
+		} else {
+			rose = rose.Mix(white, .22)
+		}
+		pink := p.ScreenTones[4]
+		soft := [4]s.Color{
+			lift(pink.Mix(p.ScreenTones[6], .30)).Mix(white, .18),
+			lift(pink).Mix(white, .24),
+			lift(pink.Mix(p.ScreenTones[7], .26)).Mix(white, .20),
+			lift(pink.Mix(white, .28)).Mix(white, .10),
+		}
 		return orbTone{
-			base:   p.Danger,
-			deep:   p.Danger.Mix(midnight, .64),
-			glow:   p.Danger.Mix(white, .58),
-			hues:   warm,
+			base:   rose,
+			deep:   rose.Mix(midnight, .30),
+			glow:   rose.Mix(white, .66),
+			hues:   soft,
 			flow:   .54,
 			spin:   .26,
-			energy: 1,
+			energy: .86,
+			body:   .40,
+			edge:   .38,
+			dim:    .26,
 		}
 	case kind == composerActionStopping:
-		base := p.Danger.Mix(p.Text3, .22)
+		rose := p.ScreenTones[4].Mix(p.ScreenTones[6], .12)
+		if light {
+			rose = rose.Mix(white, .38)
+		} else {
+			rose = rose.Mix(white, .20)
+		}
+		pink := p.ScreenTones[4]
+		soft := [4]s.Color{
+			lift(pink.Mix(p.ScreenTones[6], .26)).Mix(white, .26),
+			lift(pink).Mix(white, .30),
+			lift(pink.Mix(p.ScreenTones[7], .22)).Mix(white, .28),
+			lift(pink.Mix(white, .32)).Mix(white, .18),
+		}
 		return orbTone{
-			base: base,
-			deep: base.Mix(midnight, .60),
-			glow: base.Mix(white, .52),
-			hues: [4]s.Color{
-				warm[0].Mix(p.Text3, .16),
-				warm[1].Mix(p.Text3, .16),
-				warm[2].Mix(p.Text3, .16),
-				warm[3].Mix(p.Text3, .16),
-			},
+			base:   rose,
+			deep:   rose.Mix(midnight, .32),
+			glow:   rose.Mix(white, .62),
+			hues:   soft,
 			flow:   .78,
 			spin:   .38,
-			energy: .92,
+			energy: .82,
+			body:   .36,
+			edge:   .36,
+			dim:    .24,
 		}
 	case busy:
 		base := p.Accent.Mix(p.Done, .46)
 		teal := lift(base.Mix(p.ScreenTones[2], .45))
 		return orbTone{
 			base: base,
-			deep: base.Mix(midnight, .64),
-			glow: base.Mix(white, .62),
+			deep: base.Mix(midnight, .56),
+			glow: base.Mix(white, .64),
 			hues: [4]s.Color{
 				teal,
 				lift(p.ScreenTones[5]),
@@ -112,15 +142,34 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			},
 			flow:   .74,
 			spin:   .34,
-			energy: 1,
+			energy: .96,
+			body:   .44,
+			edge:   .54,
+			dim:    .46,
 		}
 	case !enabled:
-		base := p.Text3.Mix(p.Panel, .25)
-		muted := func(c s.Color) s.Color { return c.Mix(p.Text3, .62).Mix(white, .10) }
+		// A light, quiet marble: pearl grey smoke in a clear glass shell, slow
+		// enough to read as resting rather than off. It is deliberately a step
+		// lighter than the neutral controls around it so it does not look like
+		// a dark hole in the footer.
+		var base s.Color
+		if light {
+			base = p.Text3.Mix(p.Elevated, .64)
+		} else {
+			base = p.Text3.Mix(white, .12)
+		}
+		muted := func(c s.Color) s.Color { return c.Mix(p.Text3, .55).Mix(white, .18) }
+		body, edge, dim := float32(.44), float32(.36), float32(.26)
+		if light {
+			// Over a light window the quieter glass needs less body to stay
+			// pearl-light instead of turning into a grey disc.
+			base = p.Text3.Mix(p.Elevated, .70)
+			body, edge, dim = .34, .30, .22
+		}
 		return orbTone{
 			base: base,
-			deep: base.Mix(midnight, .62),
-			glow: base.Mix(white, .52),
+			deep: base.Mix(midnight, .24),
+			glow: base.Mix(white, .66),
 			hues: [4]s.Color{
 				muted(cool[0]),
 				muted(cool[1]),
@@ -129,17 +178,23 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			},
 			flow:   .12,
 			spin:   .020,
-			energy: .48,
+			energy: .40,
+			body:   body,
+			edge:   edge,
+			dim:    dim,
 		}
 	default:
 		return orbTone{
 			base:   p.Accent,
-			deep:   p.Accent.Mix(midnight, .64),
-			glow:   p.Accent.Mix(white, .62),
+			deep:   p.Accent.Mix(midnight, .56),
+			glow:   p.Accent.Mix(white, .64),
 			hues:   cool,
 			flow:   .24,
 			spin:   .055,
-			energy: .96,
+			energy: .94,
+			body:   .46,
+			edge:   .58,
+			dim:    .52,
 		}
 	}
 }
@@ -257,10 +312,10 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 			Center: ui.Point{X: .5, Y: .46},
 			Radius: rad * 1.04,
 			Stops: []ui.GradientStop{
-				{Color: t.base.Alpha(.54), At: 0},
-				{Color: t.base.Alpha(.28), At: .46},
-				{Color: t.deep.Alpha(.48), At: .78},
-				{Color: t.deep.Alpha(.88), At: 1},
+				{Color: t.base.Alpha(t.body), At: 0},
+				{Color: t.base.Alpha(t.body * .56), At: .46},
+				{Color: t.deep.Alpha(t.edge * .62), At: .78},
+				{Color: t.deep.Alpha(t.edge), At: 1},
 			},
 		}, rad)
 
@@ -270,13 +325,13 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 		p.FillConicGradient(box, ui.ConicGradient{
 			Angle: angle,
 			Stops: []ui.GradientStop{
-				{Color: t.hues[0].Alpha(.30 * e), At: 0},
-				{Color: t.hues[1].Alpha(.42 * e), At: .18},
-				{Color: t.hues[2].Alpha(.24 * e), At: .36},
-				{Color: t.hues[3].Alpha(.42 * e), At: .55},
-				{Color: t.hues[0].Alpha(.30 * e), At: .74},
-				{Color: t.hues[2].Alpha(.38 * e), At: .89},
-				{Color: t.hues[0].Alpha(.30 * e), At: 1},
+				{Color: t.hues[0].Alpha(.24 * e), At: 0},
+				{Color: t.hues[1].Alpha(.34 * e), At: .18},
+				{Color: t.hues[2].Alpha(.20 * e), At: .36},
+				{Color: t.hues[3].Alpha(.34 * e), At: .55},
+				{Color: t.hues[0].Alpha(.24 * e), At: .74},
+				{Color: t.hues[2].Alpha(.30 * e), At: .89},
+				{Color: t.hues[0].Alpha(.24 * e), At: 1},
 			},
 		}, rad)
 
@@ -284,41 +339,42 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 		// back, each colored by two of the state's hues.
 		st.paintWave(p, cx, cy, rad, .10, .085, flowAng+spinAng*.8, ui.LinearGradient{
 			Stops: []ui.GradientStop{
-				{Color: t.hues[0].Alpha(.44 * e), At: 0},
-				{Color: t.hues[2].Alpha(.28 * e), At: .54},
-				{Color: t.deep.Alpha(.34 * e), At: 1},
+				{Color: t.hues[0].Alpha(.36 * e), At: 0},
+				{Color: t.hues[2].Alpha(.22 * e), At: .54},
+				{Color: t.deep.Alpha(.28 * e), At: 1},
 			},
 			Angle: 180,
 		})
 		st.paintWave(p, cx, cy, rad, .36, .10, -flowAng*1.35+spinAng*1.25+.9, ui.LinearGradient{
 			Stops: []ui.GradientStop{
-				{Color: t.hues[1].Alpha(.50 * e), At: 0},
-				{Color: t.hues[3].Alpha(.30 * e), At: .48},
-				{Color: t.deep.Alpha(.42 * e), At: 1},
+				{Color: t.hues[1].Alpha(.40 * e), At: 0},
+				{Color: t.hues[3].Alpha(.24 * e), At: .48},
+				{Color: t.deep.Alpha(.34 * e), At: 1},
 			},
 			Angle: 180,
 		})
 
-		// Soft billows of coloured smoke: six large radial lobes, each in one
-		// of the state's hues (the last two warmed by the glow), orbiting at
-		// their own radius as the swirl turns.
-		for i := 0; i < 6; i++ {
+		// Soft billows of coloured smoke: five moderate lobes, each in one of
+		// the state's hues (the last warmed by the glow), orbiting at their own
+		// radius as the swirl turns. Five keeps every hue distinct at the
+		// button's small size instead of blending into muddy colour.
+		for i := 0; i < 5; i++ {
 			col := t.hues[i%len(t.hues)]
 			if i >= len(t.hues) {
-				col = col.Mix(t.glow, .60)
+				col = col.Mix(t.glow, .55)
 			}
-			ang := spinAng*(.60+.09*float64(i)) + flowAng*(.45+.12*float64(i)) + float64(i)*1.37
-			orbit := rad * float32(.42+.10*math.Sin(flowAng*.9+float64(i)*1.7))
+			ang := spinAng*(.60+.10*float64(i)) + flowAng*(.45+.12*float64(i)) + float64(i)*1.43
+			orbit := rad * float32(.38+.09*math.Sin(flowAng*.9+float64(i)*1.7))
 			bx := cx + orbit*float32(math.Cos(ang))
 			by := cy + orbit*float32(math.Sin(ang))*.9
-			br := rad * (.40 + .10*float32(math.Sin(ang*1.3+float64(i)*.8)))
+			br := rad * (.35 + .08*float32(math.Sin(ang*1.3+float64(i)*.8)))
 			p.FillRadialGradient(ui.Rect{X: bx - br, Y: by - br, W: 2 * br, H: 2 * br}, ui.RadialGradient{
 				Center: ui.Point{X: .5, Y: .5},
 				Radius: br,
 				Stops: []ui.GradientStop{
-					{Color: col.Alpha(.62 * e), At: 0},
-					{Color: col.Alpha(.36 * e), At: .42},
-					{Color: col.Alpha(.13 * e), At: .74},
+					{Color: col.Alpha(.54 * e), At: 0},
+					{Color: col.Alpha(.30 * e), At: .42},
+					{Color: col.Alpha(.10 * e), At: .74},
 					{Color: col.Alpha(0), At: 1},
 				},
 			}, 0)
@@ -331,8 +387,8 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 			Radius: rad * 1.02,
 			Stops: []ui.GradientStop{
 				{Color: t.deep.Alpha(0), At: .56},
-				{Color: t.deep.Alpha(.28 * e), At: .82},
-				{Color: t.deep.Alpha(.72 * e), At: 1},
+				{Color: t.deep.Alpha(t.dim * .38 * e), At: .82},
+				{Color: t.deep.Alpha(t.dim * e), At: 1},
 			},
 		}, rad)
 
@@ -341,8 +397,8 @@ func (st *composerOrbPaint) paint(p *ui.Painter, r ui.Rect, a *App, k core.Sessi
 			Center: ui.Point{X: .5, Y: .5},
 			Radius: rad * .52,
 			Stops: []ui.GradientStop{
-				{Color: t.glow.Alpha(.34 * e), At: 0},
-				{Color: t.glow.Alpha(.12 * e), At: .55},
+				{Color: t.glow.Alpha(.26 * e), At: 0},
+				{Color: t.glow.Alpha(.09 * e), At: .55},
 				{Color: t.glow.Alpha(0), At: 1},
 			},
 		}, rad*.34)
