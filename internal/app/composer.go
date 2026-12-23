@@ -723,8 +723,8 @@ func cwdTail(dir string, room float32) string {
 }
 
 // composerActionKind is which state the footer's one action button is in:
-// Send when the composer can submit, Stop while a turn runs, and Stopping
-// while the interrupt is in flight.
+// Send when the composer can submit, Stop while a turn runs with an empty
+// composer, and Stopping while the interrupt is in flight.
 type composerActionKind int
 
 const (
@@ -733,8 +733,15 @@ const (
 	composerActionStopping
 )
 
+// composerSwitchGuard is how long the shared action button refuses a click
+// that turns into Stop immediately after a send or queue. A double click on
+// Send must not land its second click on Stop and interrupt the turn.
+const composerSwitchGuard = 350 * time.Millisecond
+
 // composerActionState is the action button's whole visible state, read fresh
-// from the session, preview and composer signals.
+// from the session, preview and composer signals. A running turn only offers
+// Stop while the composer is empty: typed text, a draft, or attachments mean
+// the person is composing a follow-up to queue, not asking to end the turn.
 func (a *App) composerActionState(k core.SessionKey) (kind composerActionKind, label, hint string, enabled, busy, stopping bool) {
 	a.rev.Get()
 	a.preview.Get()
@@ -742,28 +749,37 @@ func (a *App) composerActionState(k core.SessionKey) (kind composerActionKind, l
 	if a.stopInFlight(k) {
 		return composerActionStopping, S("composer.stopping"), "", false, false, true
 	}
+	on, cp := a.connected(k), a.capsOf(k)
+	writable := on && cp.Has(core.CapSend) && a.local.Err() == nil
+	// A send or command already in flight owns the button: it stays disabled
+	// and says so even while the runtime still reports the previous turn
+	// working, instead of offering Stop over a delivery that is not settled.
+	if a.draining[k] || a.runningCommands[k] {
+		return composerActionSend, S("composer.sending"), "", false, true, false
+	}
 	s, ok := a.client.Session(k)
 	streaming := a.preview.Peek() != nil && a.preview.Peek().Streaming
 	running := ok && s.Status == core.StatusWorking || streaming
-	on, cp := a.connected(k), a.capsOf(k)
-	writable := on && cp.Has(core.CapSend) && a.local.Err() == nil
-	if running && writable && cp.Has(core.CapInterrupt) {
+	atts := a.attachmentsOf(k)
+	hasAttachments := len(atts) > 0
+	hasContent := strings.TrimSpace(a.composer.Get()) != "" || hasAttachments
+	if running && !hasContent && writable && cp.Has(core.CapInterrupt) {
 		return composerActionStop, S("composer.stop"), "", true, false, false
 	}
-	busy = a.draining[k] || a.runningCommands[k]
 	label = S("composer.send")
-	if busy {
-		label = S("composer.sending")
-	} else if h := a.promptBlocked(k); h != "" {
-		hint = S(h)
+	blocked := a.promptBlocked(k)
+	if blocked != "" {
+		hint = S(blocked)
 	}
-	hasAttachments := len(a.attachmentsOf(k)) > 0
-	enabled = writable && (strings.TrimSpace(a.composer.Get()) != "" || hasAttachments) && !busy && hint == ""
-	if hasAttachments && !cp.Has(core.CapAttachments) {
-		enabled = false
+	unsupported := hasAttachments && !cp.Has(core.CapAttachments)
+	if unsupported {
 		hint = S("attachment.unsupported")
 	}
-	return composerActionSend, label, hint, enabled, busy, false
+	if running && hasContent && !unsupported && blocked == "" {
+		hint = S("composer.queueHint")
+	}
+	enabled = writable && hasContent && !unsupported && blocked == ""
+	return composerActionSend, label, hint, enabled, false, false
 }
 
 // composerActionKind is the state alone, for visibility checks.
@@ -817,11 +833,29 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 		kind, _, _, _, _, _ := a.composerActionState(k)
 		switch kind {
 		case composerActionStop:
+			if a.stopGuarded(k) {
+				return
+			}
 			a.stopTurn()
 		case composerActionSend:
 			a.send()
 		}
 	})
+}
+
+// noteComposerDispatch records a send or queue for the switch guard.
+func (a *App) noteComposerDispatch(k core.SessionKey) {
+	if a.lastDispatch == nil {
+		a.lastDispatch = map[core.SessionKey]time.Time{}
+	}
+	a.lastDispatch[k] = time.Now()
+}
+
+// stopGuarded reports whether Stop is still inside the brief lockout after
+// Send, so a double click cannot end the turn it just queued a message for.
+func (a *App) stopGuarded(k core.SessionKey) bool {
+	at, ok := a.lastDispatch[k]
+	return ok && time.Since(at) < composerSwitchGuard
 }
 
 func (a *App) previousPrompt(k core.SessionKey) string {

@@ -76,7 +76,10 @@
   与烟雾轨道同步加速；状态切换时颜色按 `MotionOverlay` 交叉过渡。`Reduce Motion` 下液
   体停在一帧静止的球面，但状态换色仍会重绘。
 - 按钮不再绘制 send/stop 图标或 spinner；可访问名称、Tooltip 和焦点环仍保留在按钮本身
-  （`composer.send` / `composer.stop` / `composer.stopping`）。
+  （`composer.send` / `composer.stop` / `composer.stopping`）。运行中的会话只要编辑框有
+  非空白文字或附件，球体就回到 Send 的冷色并执行入队；输入清空后才切回暖色 Stop。
+  发送/命令在途显示禁用的 `composer.sending`，停止在途显示禁用的 `composer.stopping`，
+  二者都优先于回合运行态。
 - 悬浮反馈：指针进入后按钮轻微放大 3.5%，球内液体与色带按平滑缓动加速（最高约 1.8 倍），
   同时亮起一圈内缘光晕、一道额外旋转的窄光扫、一颗绕轨道游走的小高光，高光与玻璃内缘
   也同步提亮；按下时收敛为更紧的光与 .94 缩放。`Reduce Motion` 下保留静态的额外光效与

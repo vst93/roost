@@ -137,6 +137,7 @@ func (a *App) enqueue(k core.SessionKey, text string, attachments []core.Attachm
 	}
 	a.queueSeq++
 	id := a.queueSeq
+	a.noteComposerDispatch(k)
 	a.queued[k] = append(a.queued[k], queuedMessage{
 		id:          id,
 		text:        text,
@@ -333,6 +334,7 @@ func (a *App) startQueued(k core.SessionKey, id uint64, selected bool) bool {
 		a.queued[k][index].err = ""
 	}
 	a.queued[k][index].state = queueSending
+	a.noteComposerDispatch(k)
 	msg := a.queued[k][index]
 	text := msg.text
 	atts := copyAttachments(msg.attachments)

@@ -42,11 +42,21 @@ func TestComposerReportsContextAtNarrowWidths(t *testing.T) {
 		if !strings.Contains(b.Description, want) {
 			t.Fatalf("the route control should expose token usage to assistive technology: %+v", b)
 		}
-		for _, action := range []string{S("composer.stop")} {
-			btn, ok := tt.AccessByRole(ui.RoleButton, action)
-			if !ok || !rectInside(btn.Bounds, 320, 740) {
-				t.Fatalf("%s squeezed out by footer context: %+v", action, btn)
-			}
+		// A saved follow-up replaces Stop with the queueing Send action.
+		send, ok := tt.AccessByRole(ui.RoleButton, S("composer.send"))
+		if !ok || send.Disabled || !strings.Contains(send.Description, S("composer.queueHint")) || !rectInside(send.Bounds, 320, 740) {
+			t.Fatalf("%s squeezed out by footer context: %+v (%v)", S("composer.send"), send, tt.Texts())
+		}
+		if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.stop")); ok {
+			t.Fatalf("a drafted follow-up still offered Stop: %v", tt.Texts())
+		}
+		a.composer.Set("")
+		a.saveDraft()
+		a.refresh()
+		tt.Frame()
+		stop, ok := tt.AccessByRole(ui.RoleButton, S("composer.stop"))
+		if !ok || !rectInside(stop.Bounds, 320, 740) {
+			t.Fatalf("%s squeezed out by footer context: %+v", S("composer.stop"), stop)
 		}
 	}
 }

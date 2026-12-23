@@ -559,7 +559,11 @@ type App struct {
 	newChat                    newChatState
 	draining                   map[core.SessionKey]bool
 	interrupting               map[core.SessionKey]bool
-	mu                         sync.Mutex
+	// lastDispatch is when a prompt was last sent or queued per session. It
+	// arms the shared action button's short switch guard so the second click
+	// of a double click on Send cannot fall through to Stop.
+	lastDispatch map[core.SessionKey]time.Time
+	mu           sync.Mutex
 }
 type Screen int
 
@@ -2021,7 +2025,7 @@ func (a *App) send() {
 		a.toastErr(S("attachment.unsupported"))
 		return
 	}
-	if a.draining[k] || a.runningCommands[k] {
+	if a.draining[k] || a.runningCommands[k] || a.stopInFlight(k) {
 		return
 	}
 	if len(atts) == 0 && a.submitCommand(text) {
@@ -2051,6 +2055,7 @@ func (a *App) send() {
 		a.sent = make(map[core.SessionKey]*core.Event)
 	}
 	a.sent[k] = &core.Event{ID: localSentID, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: time.Now(), Streaming: true, Attachments: copyAttachments(atts)}
+	a.noteComposerDispatch(k)
 	a.noteSent(k, a.sent[k])
 	a.rememberSentAttachments(k, text, atts)
 	sentSig := attachmentSignature(atts)

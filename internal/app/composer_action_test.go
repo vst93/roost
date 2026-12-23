@@ -2,6 +2,9 @@ package app
 
 import (
 	"image"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -318,4 +321,156 @@ func abs(v int) int {
 		return -v
 	}
 	return v
+}
+
+// A running turn only shows Stop while the editor is empty. Once the person
+// writes a follow-up (or attaches something), the same action button becomes
+// Send and queues the message instead of ending the turn behind their back.
+func TestRunningTurnWithDraftSendsToQueueInsteadOfStop(t *testing.T) {
+	a, k, src := r32App(t)
+	t.Cleanup(func() { a.client.Close() })
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.stop")); !ok {
+		t.Fatalf("an empty running turn has no Stop: %v", tt.Texts())
+	}
+
+	// Whitespace is not a message: Stop stays available.
+	a.composer.Set("   ")
+	a.refresh()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.stop")); !ok {
+		t.Fatalf("whitespace hid Stop: %v", tt.Texts())
+	}
+
+	a.composer.Set("follow-up")
+	a.refresh()
+	tt.Frame()
+	send, ok := tt.AccessByRole(ui.RoleButton, S("composer.send"))
+	if !ok || send.Disabled {
+		t.Fatalf("a running turn with a draft has no enabled Send: %+v (%v)", send, tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.stop")); ok {
+		t.Fatal("a drafted follow-up still offered Stop at the action button")
+	}
+	if !strings.Contains(send.Description, S("composer.queueHint")) {
+		t.Errorf("the queueing Send does not explain that delivery waits: %q", send.Description)
+	}
+	if err := tt.Click(S("composer.send")); err != nil {
+		t.Fatalf("clicking queue Send: %v", err)
+	}
+	if got := a.queuedOf(k); len(got) != 1 || got[0].text != "follow-up" {
+		t.Fatalf("the follow-up was not queued: %+v", got)
+	}
+	if a.composer.Get() != "" {
+		t.Errorf("the editor kept %q after queueing", a.composer.Get())
+	}
+	if a.stopInFlight(k) || src.count() != 0 {
+		t.Fatal("sending the follow-up interrupted the running turn")
+	}
+
+	// The send empties the editor, so the button becomes Stop again. A quick
+	// second click is swallowed: a double click on Send must not stop the turn.
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.stop")); !ok {
+		t.Fatalf("the emptied running composer did not return to Stop: %v", tt.Texts())
+	}
+	if err := tt.Click(S("composer.stop")); err != nil {
+		t.Fatalf("clicking Stop during the switch guard: %v", err)
+	}
+	tt.Frame()
+	if a.stopInFlight(k) || src.count() != 0 {
+		t.Fatal("the second click of a Send double click reached Stop")
+	}
+
+	// Once the guard has passed, a deliberate Stop works.
+	time.Sleep(composerSwitchGuard + 25*time.Millisecond)
+	if err := tt.Click(S("composer.stop")); err != nil {
+		t.Fatalf("clicking Stop after the guard: %v", err)
+	}
+	waitForApp(t, a, func() bool { return a.stopInFlight(k) })
+	if src.count() != 1 {
+		t.Fatalf("the runtime was asked to stop %d time(s), want 1", src.count())
+	}
+	close(src.release)
+	waitForApp(t, a, func() bool { return !a.stopInFlight(k) })
+}
+
+// In-flight sends and interrupts own the action button before any turn state:
+// it stays a disabled Sending/Stopping indicator rather than turning into Stop
+// over work that has not settled.
+func TestComposerBusyStatesTakePriorityOverDraftAndStop(t *testing.T) {
+	a, k, src := r32App(t)
+	t.Cleanup(func() { a.client.Close() })
+	tt := ui.NewTester(a.View, 1240, 820)
+	a.composer.Set("draft")
+	a.draining = map[core.SessionKey]bool{k: true}
+	a.refresh()
+	tt.Frame()
+	sending, ok := tt.AccessByRole(ui.RoleButton, S("composer.sending"))
+	if !ok || !sending.Disabled {
+		t.Fatalf("a send in flight is not a disabled Sending action: %+v (%v)", sending, tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.stop")); ok {
+		t.Fatal("Stop appeared over a send still in flight")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.send")); ok {
+		t.Fatal("Send appeared over a send still in flight")
+	}
+	delete(a.draining, k)
+	a.refresh()
+	tt.Frame()
+	if send, ok := tt.AccessByRole(ui.RoleButton, S("composer.send")); !ok || send.Disabled {
+		t.Fatalf("Send did not return after the send settled: %+v", send)
+	}
+
+	// While a stop request is in flight the button stays Stopping even with a
+	// draft, so there is never a second Stop to press.
+	a.stopTurn()
+	tt.Frame()
+	stopping, ok := tt.AccessByRole(ui.RoleButton, S("composer.stopping"))
+	if !ok || !stopping.Disabled {
+		t.Fatalf("a pending stop is not a disabled Stopping action: %+v (%v)", stopping, tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.stop")); ok {
+		t.Fatal("Stop stayed pressable while stopping")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.send")); ok {
+		t.Fatal("Send replaced the Stopping indicator")
+	}
+	// The keyboard submit path respects the same lock instead of queueing a
+	// draft into a queue that the stop paused.
+	a.send()
+	if len(a.queuedOf(k)) != 0 || a.composer.Get() != "draft" {
+		t.Fatal("a submit during an in-flight stop queued or cleared the draft")
+	}
+	close(src.release)
+	waitForApp(t, a, func() bool { return !a.stopInFlight(k) })
+}
+
+// Attachments are content too: a running turn with only a file attached offers
+// queueing Send, not Stop.
+func TestRunningTurnWithAttachmentOffersQueueSend(t *testing.T) {
+	a, k, _ := r32App(t)
+	t.Cleanup(func() { a.client.Close() })
+	file := filepath.Join(t.TempDir(), "notes.md")
+	if err := os.WriteFile(file, []byte("# notes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.addAttachmentPaths(k, []string{file})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	send, ok := tt.AccessByRole(ui.RoleButton, S("composer.send"))
+	if !ok || send.Disabled {
+		t.Fatalf("an attached follow-up has no enabled Send: %+v (%v)", send, tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.stop")); ok {
+		t.Fatal("an attached follow-up still offered Stop")
+	}
+	if err := tt.Click(S("composer.send")); err != nil {
+		t.Fatalf("clicking queue Send: %v", err)
+	}
+	if got := a.queuedOf(k); len(got) != 1 || len(got[0].attachments) != 1 {
+		t.Fatalf("the attachment follow-up was not queued: %+v", got)
+	}
 }
