@@ -43,8 +43,9 @@ require (
 tool github.com/egoist/mygo/cmd/mygo
 
 // Use the vst93 patch line with the retained-view IME fixes (composition,
-// voice input, deletion across rebuilt views) and phone keyboard tap/back
-// handling, otherwise mobile keyboards repeat text or stay open. The latest
-// tag also re-shows the keyboard when a focused text client (the terminal)
-// is tapped again.
-replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.15-bili.1
+// voice input, deletion across rebuilt views), phone keyboard tap/back
+// handling, and Android WeType voice-input composition preservation, otherwise
+// mobile keyboards repeat text or stay open. The latest tag also re-shows the
+// keyboard when a focused text client (the terminal) is tapped again and
+// avoids duplicating rewritten text in document-less terminal clients.
+replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.15-bili.4

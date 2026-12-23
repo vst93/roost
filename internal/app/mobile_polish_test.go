@@ -277,6 +277,38 @@ func TestPhoneTerminalIsDirectTerminalInput(t *testing.T) {
 
 // A phone's split terminal has no sidebar on screen, so each tile carries a
 // small label that names its pane.
+// WeChat input method's voice input sets the selection it already has between
+// partial results on Android. The composer keeps the composition, so every
+// partial replaces the last instead of being appended.
+func TestPhoneComposerVoiceInputDoesNotDuplicatePartials(t *testing.T) {
+	a := phoneApp(t, "android")
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if err := tt.Click(S("composer.label")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	client := tt.TextInputState().Client
+	if client == nil {
+		t.Fatal("composer has no text input client")
+	}
+	setter, ok := client.(interface{ SetTextSelection(ui.TextInputRange) })
+	if !ok {
+		t.Fatal("composer client cannot set the selection")
+	}
+	for _, partial := range []string{"语", "语音", "语音输", "语音输入", "语音输入。"} {
+		n := ui.UTF16Len(partial)
+		client.SetMarkedText(nil, partial, ui.TextInputRange{Start: n, End: n})
+		setter.SetTextSelection(client.Selection().Range)
+		tt.Frame()
+	}
+	client.ReplaceText(nil, "语音输入。")
+	tt.Frame()
+	if got := a.composer.Get(); got != "语音输入。" {
+		t.Fatalf("voice input wrote %q, want %q", got, "语音输入。")
+	}
+}
+
 func TestPhoneSplitScreenLabelsEachPane(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
