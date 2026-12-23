@@ -119,6 +119,10 @@ func (a *App) View() {
 	c.SetTheme(a.theme)
 	a.shortcuts()
 	c.Root().Style(style.Background(a.pal.conversationCanvas()))
+	// The phone's status bar blending is global: one translucent glass cap
+	// over the window's top inset, above the page and below the overlays, no
+	// matter whether the page is the conversation, a list or settings.
+	a.mobileStatusBarGlass()
 	// The view builds once. The screen switch decides once which page is built;
 	// each page's chrome follows rev, and the transcript and sidebar lists
 	// follow their item signals without being remade.
@@ -194,7 +198,6 @@ func (a *App) View() {
 // state and content key, so a dialog that opens late appears without polling
 // or streaming remaking the controls of the dialog that is already open.
 func (a *App) overlays() {
-	a.mobileStatusBarGlass()
 	a.newChatView()
 	a.queueDetailView()
 	a.localTitleView()
