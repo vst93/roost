@@ -158,7 +158,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .54,
 			spin:    .26,
 			energy:  .80,
-			glyph:   stoneInk(.34),
+			glyph:   stoneInk(.24),
 			arrow:   0,
 			hint:    .35,
 			cadence: .42,
@@ -190,7 +190,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .78,
 			spin:    .38,
 			energy:  .74,
-			glyph:   stoneInk(.18),
+			glyph:   stoneInk(.12),
 			arrow:   0,
 			hint:    .20,
 			cadence: .42,
@@ -216,7 +216,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .74,
 			spin:    .34,
 			energy:  .84,
-			glyph:   white.Alpha(.54),
+			glyph:   white.Alpha(.38),
 			arrow:   1,
 			hint:    .78,
 			cadence: .85,
@@ -242,7 +242,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .06,
 			spin:    .012,
 			energy:  .38,
-			glyph:   sendQuietInk(.24),
+			glyph:   sendQuietInk(.16),
 			arrow:   1,
 			hint:    0,
 			cadence: 0,
@@ -259,7 +259,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .14,
 			spin:    .032,
 			energy:  .54,
-			glyph:   sendInk(.52),
+			glyph:   sendInk(.36),
 			arrow:   1,
 			hint:    1,
 			cadence: .42,
@@ -615,7 +615,7 @@ func (st *composerOrbPaint) paintActionGlyph(p *ui.Painter, cx, cy, rad float32,
 		return
 	}
 	ink := t.glyph.Alpha(1 + .14*h)
-	shadow := float32(.26)
+	shadow := float32(.18)
 	if t.arrow > .01 {
 		weight := t.arrow
 		lift := h * rad * .035
@@ -660,9 +660,9 @@ func (st *composerOrbPaint) drawOrbArrow(p *ui.Painter, cx, cy, rad, stroke floa
 		p.StrokePath(&st.path, stroke, s.RGBA(6, 14, 28, shadowAlpha*.85))
 	}
 	build(cx-rad*.01, cy-rad*.03)
-	p.StrokePath(&st.path, stroke*.75, s.RGBA(255, 255, 255, .14))
+	p.StrokePath(&st.path, stroke*.75, s.RGBA(255, 255, 255, .10))
 	build(cx, cy)
-	p.StrokePath(&st.path, stroke*1.8, col.Alpha(.10))
+	p.StrokePath(&st.path, stroke*1.8, col.Alpha(.07))
 	p.StrokePath(&st.path, stroke, col)
 }
 
@@ -700,8 +700,8 @@ func (st *composerOrbPaint) drawOrbSquare(p *ui.Painter, cx, cy, rad, scale floa
 	st.path.Cap(ui.RoundCap).Join(ui.RoundJoin)
 	stroke := max(1.1, rad*.095)
 	// Top-light lip, as if the outline were cut into the glass.
-	p.Fill(ui.Rect{X: box.X + radius*.4, Y: box.Y - rad*.012, W: box.W - radius*.8, H: max(1, rad*.035)}, s.RGBA(255, 255, 255, .12), rad*.02)
-	p.StrokePath(&st.path, stroke*1.8, col.Alpha(.08))
+	p.Fill(ui.Rect{X: box.X + radius*.4, Y: box.Y - rad*.012, W: box.W - radius*.8, H: max(1, rad*.035)}, s.RGBA(255, 255, 255, .09), rad*.02)
+	p.StrokePath(&st.path, stroke*1.8, col.Alpha(.05))
 	p.StrokePath(&st.path, stroke, col)
 }
 
