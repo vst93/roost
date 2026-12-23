@@ -1150,7 +1150,8 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 		}
 	}
 	s.emuMu.Unlock()
-	visible := s.scrollOffset == 0 && s.ready && s.focused && !cursorHidden && curRow >= 0 && curRow < s.rows && curCol >= 0 && curCol < s.cols
+	selected := s.app == nil || t == nil || s.app.term == t
+	visible := selected && s.scrollOffset == 0 && s.ready && s.focused && !cursorHidden && curRow >= 0 && curRow < s.rows && curCol >= 0 && curCol < s.cols
 	blink := true
 	if v := s.programCursorStyle.Load(); v != 0 {
 		blink = s.programBlink.Load()

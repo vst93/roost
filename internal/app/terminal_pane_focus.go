@@ -1,6 +1,8 @@
 package app
 
 import (
+	"time"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -16,11 +18,21 @@ import (
 // brings its rim and shadow partway up while its veil clears, so "where the
 // click will go" is visible before the click, and focus moving between halves
 // glides the light rather than snapping a border from one to the other.
+//
+// The treatment is drawn in cheap primitives — fills, a rounded border and
+// short gradients — and moves in paneFocusDuration: a full-pane blur, a path
+// mask or an animated wide shadow on every frame made the light feel heavier
+// than the terminal it was pointing at.
 
 // paneHoverFocus is how far a split pane comes toward the focused look while
 // the pointer rests on it: enough to answer the pointer, well short of the
 // pane that actually holds the keyboard.
 const paneHoverFocus float32 = .34
+
+// paneFocusDuration is the focus and hover glide on a split pane. Shorter than
+// the general state change: the pane is large, and at 120 ms the light was
+// still settling after the hand had already moved on.
+const paneFocusDuration = 80 * time.Millisecond
 
 // paneFocusVeil is the wash over a pane that is not focused. It is deliberately
 // light: a terminal is dense text, and a heavy scrim would dim the half a
@@ -33,63 +45,35 @@ func (p Palette) paneFocusVeil(k float32) s.Color {
 	return s.RGBA(0, 0, 0, rest*(1-clamp01(k)))
 }
 
-// paneFocusRim is the gradient of a pane's glass edge: the resting hairline
-// mixed toward the lit rim of the focused pane by k. The light is strongest at
-// the top lip, fades through the sides and gains a touch of the accent at the
-// bottom lip, where the glass catches what is under it.
-func (p Palette) paneFocusRim(k float32) ui.LinearGradient {
+// paneFocusRimColor is the one-pixel glass edge around a pane: the resting
+// hairline mixed toward the lit rim of the focused pane by k.
+func (p Palette) paneFocusRimColor(k float32) s.Color {
 	k = clamp01(k)
-	type pair struct{ rest, lit s.Color }
-	var pairs [4]pair
 	if p.isLight() {
 		rim := p.glassRim()
-		pairs = [4]pair{
-			{s.RGBA(255, 255, 255, 0), s.RGBA(255, 255, 255, .92)},
-			{rim.Alpha(.26), s.RGBA(255, 255, 255, .46)},
-			{rim.Alpha(.20), rim.Alpha(.44)},
-			{rim.Alpha(.28), p.Accent.Alpha(.26)},
-		}
-	} else {
-		pairs = [4]pair{
-			{s.RGBA(255, 255, 255, .12), s.RGBA(255, 255, 255, .58)},
-			{s.RGBA(255, 255, 255, .07), s.RGBA(255, 255, 255, .20)},
-			{s.RGBA(255, 255, 255, .05), p.Accent.Alpha(.10)},
-			{s.RGBA(255, 255, 255, .08), p.Accent.Alpha(.24)},
-		}
+		return rim.Alpha(.20).Mix(rim.Alpha(.40), k)
 	}
-	at := [4]float32{0, .30, .64, 1}
-	stops := make([]ui.GradientStop, 0, len(pairs))
-	for i, c := range pairs {
-		stops = append(stops, ui.GradientStop{Color: c.rest.Mix(c.lit, k), At: at[i]})
-	}
-	return ui.LinearGradient{Stops: stops, Angle: 180}
+	return s.RGBA(255, 255, 255, .08).Mix(s.RGBA(255, 255, 255, .24), k)
 }
 
-// paneFocusShadow is the lift under a split pane: a soft drop shadow offset
-// below it and, when focused, a faint bloom of the accent so the selected half
-// warms the seam around it without drawing a coloured line. Shadows are empty
-// at rest, so the unfocused deck stays flat.
+// paneFocusShadow is the lift under a split pane. One tight shadow instead of
+// a wide blur and an accent bloom: enough to separate the focused slab without
+// repainting a large blurred layer around all four sides.
 func (p Palette) paneFocusShadow(active, hot bool) []s.BoxShadow {
 	if p.isLight() {
 		if active {
-			return []s.BoxShadow{
-				{Y: 4, Blur: 18, Spread: -2, Color: s.RGBA(0, 0, 0, .16)},
-				{Blur: 14, Color: p.Accent.Alpha(.10)},
-			}
+			return []s.BoxShadow{{Y: 2, Blur: 10, Spread: -2, Color: s.RGBA(0, 0, 0, .10)}}
 		}
 		if hot {
-			return []s.BoxShadow{{Y: 2, Blur: 8, Color: s.RGBA(0, 0, 0, .08)}}
+			return []s.BoxShadow{{Y: 1, Blur: 4, Color: s.RGBA(0, 0, 0, .05)}}
 		}
 		return nil
 	}
 	if active {
-		return []s.BoxShadow{
-			{Y: 6, Blur: 24, Spread: -2, Color: s.RGBA(0, 0, 0, .46)},
-			{Blur: 18, Color: p.Accent.Alpha(.16)},
-		}
+		return []s.BoxShadow{{Y: 3, Blur: 12, Spread: -2, Color: s.RGBA(0, 0, 0, .30)}}
 	}
 	if hot {
-		return []s.BoxShadow{{Y: 2, Blur: 10, Color: s.RGBA(0, 0, 0, .26)}}
+		return []s.BoxShadow{{Y: 1, Blur: 4, Color: s.RGBA(0, 0, 0, .16)}}
 	}
 	return nil
 }
@@ -102,30 +86,6 @@ func clamp01(v float32) float32 {
 		return 1
 	}
 	return v
-}
-
-// roundedRectPath traces a rounded rectangle into path, its corners cubic as
-// the toolkit's own radius draws them.
-func roundedRectPath(path *ui.Path, r ui.Rect, radius float32) {
-	radius = max(min(radius, min(r.W, r.H)/2), 0)
-	if radius <= 0 {
-		path.MoveTo(r.X, r.Y).LineTo(r.X+r.W, r.Y).LineTo(r.X+r.W, r.Y+r.H).LineTo(r.X, r.Y+r.H).Close()
-		return
-	}
-	const corner = .55228475
-	k := radius * corner
-	x0, y0, x1, y1 := r.X, r.Y, r.X+r.W, r.Y+r.H
-	path.Reset()
-	path.MoveTo(x0+radius, y0).
-		LineTo(x1-radius, y0).
-		CubeTo(x1-radius+k, y0, x1, y0+radius-k, x1, y0+radius).
-		LineTo(x1, y1-radius).
-		CubeTo(x1, y1-radius+k, x1-radius+k, y1, x1-radius, y1).
-		LineTo(x0+radius, y1).
-		CubeTo(x0+radius-k, y1, x0, y1-radius+k, x0, y1-radius).
-		LineTo(x0, y0+radius).
-		CubeTo(x0, y0+radius-k, x0+radius-k, y0, x0+radius, y0).
-		Close()
 }
 
 // paintPaneFocus draws the focus treatment over one split pane, inside its
@@ -143,12 +103,13 @@ func (a *App) paintPaneFocus(p *ui.Painter, r ui.Rect, k float32) {
 	}
 	radius := min(RadiusPanel, min(r.W, r.H)/2)
 
-	// A quiet sheen across the upper glass, gone before it reaches the text.
+	// Soft light across the upper glass, gone before it reaches the text: one
+	// rectangle gradient rather than an inset blur around the whole pane.
 	sheen := float32(.06)
 	if a.pal.isLight() {
 		sheen = .12
 	}
-	if h := min(r.H*.26, 48); h > 0 {
+	if h := min(r.H*.24, 40); h > 0 {
 		p.FillGradient(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: h}, ui.LinearGradient{
 			Angle: 180,
 			Stops: []ui.GradientStop{
@@ -158,28 +119,18 @@ func (a *App) paintPaneFocus(p *ui.Painter, r ui.Rect, k float32) {
 		}, 0)
 	}
 
-	// Light catching the inside of the top lip, and a faint accent bloom in
-	// the glass around the edges: both stay inside the rim so the terminal
-	// keeps its own colours.
-	topLight := s.RGBA(255, 255, 255, .18)
+	// The rim itself: a hairline all round, a crisp specular top lip and a
+	// cooler accent-touched bottom lip. Parent clipping rounds the two strips
+	// at the corners, so no path mask is needed for a lit edge.
+	if rim := a.pal.paneFocusRimColor(k); rim.A > 0 {
+		p.Border(r, rim, 1.2, radius)
+	}
+	topLip := s.RGBA(255, 255, 255, .55)
+	bottomLip := a.pal.Accent.Alpha(.24)
 	if a.pal.isLight() {
-		topLight = s.RGBA(255, 255, 255, .62)
+		topLip = s.RGBA(255, 255, 255, .90)
+		bottomLip = a.pal.Accent.Alpha(.22)
 	}
-	p.InsetShadow(r, radius, 0, 1, 4, 0, topLight.Alpha(k))
-	bloom := a.pal.Accent.Alpha(.10)
-	if a.pal.isLight() {
-		bloom = a.pal.Accent.Alpha(.07)
-	}
-	p.InsetShadow(r, radius, 0, 0, 14, 0, bloom.Alpha(k))
-
-	// The rim itself: a gradient stroke around the rounded edge, lit at the
-	// top and cooling toward the bottom.
-	const inset, width = float32(.75), float32(1.5)
-	edge := ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}
-	if edge.W <= 0 || edge.H <= 0 {
-		return
-	}
-	var path ui.Path
-	roundedRectPath(&path, edge, max(min(radius-inset, min(edge.W, edge.H)/2), 0))
-	p.StrokePathGradient(&path, width, a.pal.paneFocusRim(k))
+	p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1.4}, topLip.Alpha(k), 0)
+	p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1.4, W: r.W, H: 1.4}, bottomLip.Alpha(k), 0)
 }

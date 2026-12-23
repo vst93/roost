@@ -160,16 +160,69 @@ func TestPaneFocusGlassTokens(t *testing.T) {
 		if len(p.paneFocusShadow(false, false)) != 0 {
 			t.Error("resting pane casts a shadow")
 		}
-		rim := p.paneFocusRim(1)
-		if len(rim.Stops) < 3 {
-			t.Fatalf("rim has %d stops, want a gradient", len(rim.Stops))
+		rest, focused := p.paneFocusRimColor(0), p.paneFocusRimColor(1)
+		if focused.A <= rest.A {
+			t.Errorf("focused rim alpha %d not above resting %d", focused.A, rest.A)
 		}
-		top, bottom := rim.Stops[0].Color, rim.Stops[len(rim.Stops)-1].Color
-		if top.A <= bottom.A {
-			t.Errorf("top lip alpha %d not brighter than bottom %d", top.A, bottom.A)
+		for _, sh := range p.paneFocusShadow(true, false) {
+			if sh.Blur > 12 {
+				t.Errorf("focused shadow blur %g, want a tight lift so the focus glide stays cheap", sh.Blur)
+			}
 		}
-		if bottom.B <= bottom.R {
-			t.Errorf("bottom lip has no accent cool tint: %+v", bottom)
-		}
+	}
+	if paneFocusDuration >= MotionDuration {
+		t.Errorf("pane focus duration %v is not quicker than MotionDuration %v", paneFocusDuration, MotionDuration)
+	}
+}
+
+// A split screen shows the cursor only in the pane that holds the keyboard:
+// the other pane keeps its terminal state but swaps in a no-op cursor painter,
+// so its cursor neither draws nor schedules a blink. Selecting it swaps the
+// real cursor back.
+func TestUnselectedSplitPaneHidesItsTerminalCursor(t *testing.T) {
+	if err := loadTerminalRenderer(); err != nil {
+		t.Skipf("native terminal library unavailable: %v", err)
+	}
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	t.Cleanup(a.closeTerminal)
+	attachSplitRightFixture(t, a)
+	a.setInventory(inventoryHerdr)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+	a.open(k)
+	waitLoad(t, a)
+	a.openTerminal()
+	waitTerminal(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	p1 := a.terms[k]
+	if p1 == nil || p1.native == nil || !p1.native.cursorAllowed {
+		t.Fatalf("single terminal pane does not allow its cursor: %+v", p1)
+	}
+	ref, _ := a.client.Session(k)
+	a.splitPane(ref, adapter.SplitRight)
+	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
+	tt.Frame()
+	tt.Frame()
+	k2 := core.SessionKey{Source: "herdr", ID: "w1:p2"}
+	p1, p2 := a.terms[k], a.terms[k2]
+	if p1 == nil || p1.native == nil || p2 == nil || p2.native == nil {
+		t.Fatal("split panes do not have native terminals")
+	}
+	if p1.native.cursorAllowed {
+		t.Fatal("unselected split pane allows and paints its cursor")
+	}
+	if !p2.native.cursorAllowed {
+		t.Fatal("selected split pane hid its cursor")
+	}
+	a.focusTermPane(p1)
+	tt.Frame()
+	tt.Frame()
+	if !p1.native.cursorAllowed {
+		t.Fatal("selecting the first pane did not restore its cursor")
+	}
+	if p2.native.cursorAllowed {
+		t.Fatal("old pane kept its cursor after focus moved")
 	}
 }

@@ -716,12 +716,8 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 			style.Dynamic(func() style.Attr {
 				a.rev.Get()
 				active := a.term == t
-				hot := hovered.Get() && !active
+				hot := !active && hovered.Get()
 				return style.Shadow(a.pal.paneFocusShadow(active, hot))
-			}),
-			ui.Animate(&ui.Transition{
-				Animation: ui.Animation{Duration: motion(MotionDuration), Ease: ui.EaseOut},
-				Shadow:    true,
 			}),
 		)
 		sheet.Draw(func(_ *ui.Painter, _ ui.Rect) {
@@ -742,7 +738,7 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 				return paneHoverFocus
 			}
 			return 0
-		}, ui.Animation{Duration: MotionDuration, Ease: ui.EaseOut})
+		}, ui.Animation{Duration: paneFocusDuration, Ease: ui.EaseOut})
 		sheet.Children(func() {
 			a.terminalPaneBody(t, state)
 			overlay := ui.Box().Key("terminal-pane-focus:"+t.key.ID).Style(
@@ -881,7 +877,7 @@ func (a *App) terminalPaneBody(t *termPane, state *ui.Memo[termPaneState]) {
 			a.terminalTextView(t)
 			return
 		}
-		t.nativeFocused = p.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, p.keyboard && p.ready)
+		t.nativeFocused = p.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, p.keyboard && p.ready, a.term == t)
 	})
 	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
 		if !a.termLive(t) {
@@ -896,6 +892,7 @@ func (a *App) terminalPaneBody(t *termPane, state *ui.Memo[termPaneState]) {
 		if t.native == nil {
 			return
 		}
+		t.native.allowCursor(a.term == t)
 		t.native.noteSize(t)
 		t.native.applyLook(a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect)
 		t.native.armResizeRetry(c)

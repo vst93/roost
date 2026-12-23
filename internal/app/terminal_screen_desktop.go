@@ -27,6 +27,8 @@ type terminalScreen struct {
 	pal                 Palette
 	cols, rows          int
 	cursor, initialized bool
+	cursorAllowed       bool
+	cursorUpdated       bool
 	cursorStyle         string
 	fontSize            float32
 	padding             terminal.Padding
@@ -387,6 +389,34 @@ func terminalPaletteForInput(p Palette, typing bool) *terminal.Theme {
 }
 
 func loadTerminalRenderer() error { return terminal.Load() }
+
+// noCursorPainter hides a terminal pane's cursor without touching the
+// emulator's own cursor state: an unselected pane of a split screen must not
+// blink or draw one, while the selected pane keeps the view's normal cursor.
+func noCursorPainter(*ui.Painter, terminal.CursorPaint) {}
+
+// allowCursor switches the pane's cursor painter between the view's own and a
+// no-op as its selection changes. It touches the view only when the answer
+// changes, so an idle frame and every ordinary repaint leave it alone.
+func (s *terminalScreen) allowCursor(on bool) {
+	if !s.cursorUpdated {
+		s.cursorUpdated = true
+		s.cursorAllowed = on
+		if !on {
+			s.view.SetCursorPainter(noCursorPainter)
+		}
+		return
+	}
+	if s.cursorAllowed == on {
+		return
+	}
+	s.cursorAllowed = on
+	if on {
+		s.view.SetCursorPainter(nil)
+	} else {
+		s.view.SetCursorPainter(noCursorPainter)
+	}
+}
 
 func terminalCursorOption(style string) (terminal.CursorStyle, string) {
 	switch style {
@@ -859,10 +889,11 @@ func (s *terminalScreen) armResizeRetry(c *ui.Context) {
 	})
 }
 
-func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
+func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready, selected bool) bool {
 	c := ui.Current()
 	s.armResizeRetry(c)
 	s.applyLook(pal, cursorStyle, fontSize, copyOnSelect)
+	s.allowCursor(selected)
 	s.noteSize(t)
 	grid := terminal.View(s.view).Key("terminal-grid:"+t.key.ID).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).
 		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true).
