@@ -158,7 +158,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .54,
 			spin:    .26,
 			energy:  .80,
-			glyph:   stoneInk(.50),
+			glyph:   stoneInk(.34),
 			arrow:   0,
 			hint:    .35,
 			cadence: .42,
@@ -190,7 +190,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .78,
 			spin:    .38,
 			energy:  .74,
-			glyph:   stoneInk(.26),
+			glyph:   stoneInk(.18),
 			arrow:   0,
 			hint:    .20,
 			cadence: .42,
@@ -216,7 +216,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .74,
 			spin:    .34,
 			energy:  .84,
-			glyph:   white.Alpha(.74),
+			glyph:   white.Alpha(.54),
 			arrow:   1,
 			hint:    .78,
 			cadence: .85,
@@ -242,7 +242,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .06,
 			spin:    .012,
 			energy:  .38,
-			glyph:   sendQuietInk(.34),
+			glyph:   sendQuietInk(.24),
 			arrow:   1,
 			hint:    0,
 			cadence: 0,
@@ -259,7 +259,7 @@ func (p Palette) orbTone(kind composerActionKind, enabled, busy, stopping bool) 
 			flow:    .14,
 			spin:    .032,
 			energy:  .54,
-			glyph:   sendInk(.72),
+			glyph:   sendInk(.52),
 			arrow:   1,
 			hint:    1,
 			cadence: .42,
@@ -614,7 +614,7 @@ func (st *composerOrbPaint) paintActionGlyph(p *ui.Painter, cx, cy, rad float32,
 	if t.glyph.A == 0 {
 		return
 	}
-	ink := t.glyph.Alpha(1 + .18*h)
+	ink := t.glyph.Alpha(1 + .14*h)
 	shadow := float32(.26)
 	if t.arrow > .01 {
 		weight := t.arrow
@@ -623,7 +623,7 @@ func (st *composerOrbPaint) paintActionGlyph(p *ui.Painter, cx, cy, rad float32,
 			lift += t.hint * rad * .045 * (.55 + .45*wave)
 		}
 		if !still && echo >= 0 && t.hint > 0 {
-			ga := .34 * (1 - echo) * min(1, echo*4) * t.hint
+			ga := .24 * (1 - echo) * min(1, echo*4) * t.hint
 			gy := cy - rad*(.06+.58*echo) - h*rad*.02
 			st.drawOrbArrow(p, cx, gy, rad*.92, max(1.4, rad*.145), t.glyph.Alpha(ga), 0)
 		}
@@ -641,8 +641,9 @@ func (st *composerOrbPaint) paintActionGlyph(p *ui.Painter, cx, cy, rad float32,
 	}
 }
 
-// drawOrbArrow paints the upward send arrow as a rounded stroke: a quiet dark
-// refraction copy below, a soft halo, then the light ink itself.
+// drawOrbArrow carves the upward send arrow into the glass: a soft dark
+// shadow below, a faint light lip above, and a translucent ink stroke that
+// lets the liquid behind read through the impression.
 func (st *composerOrbPaint) drawOrbArrow(p *ui.Painter, cx, cy, rad, stroke float32, col s.Color, shadowAlpha float32) {
 	build := func(x, y float32) {
 		halfW := rad * .30
@@ -656,38 +657,39 @@ func (st *composerOrbPaint) drawOrbArrow(p *ui.Painter, cx, cy, rad, stroke floa
 	}
 	if shadowAlpha > 0 {
 		build(cx+rad*.02, cy+rad*.06)
-		p.StrokePath(&st.path, stroke, s.RGBA(6, 14, 28, shadowAlpha))
+		p.StrokePath(&st.path, stroke, s.RGBA(6, 14, 28, shadowAlpha*.85))
 	}
+	build(cx-rad*.01, cy-rad*.03)
+	p.StrokePath(&st.path, stroke*.75, s.RGBA(255, 255, 255, .14))
 	build(cx, cy)
-	p.StrokePath(&st.path, stroke*2.1, col.Alpha(.16))
+	p.StrokePath(&st.path, stroke*1.8, col.Alpha(.10))
 	p.StrokePath(&st.path, stroke, col)
 }
 
-// drawOrbSquare paints the rounded stop square as a soft etched glass mark:
-// a translucent warm wash and a thin rounded outline, with a quiet refraction
-// shadow below it rather than a solid red block.
+// drawOrbSquare carves the rounded stop square into the glass: a quiet dark
+// shadow below, a faint light lip above and a translucent outline with only
+// a whisper of wash inside, so the liquid stays visible through the mark.
 func (st *composerOrbPaint) drawOrbSquare(p *ui.Painter, cx, cy, rad, scale float32, col s.Color, shadowAlpha float32) {
 	half := rad * .285 * scale
 	radius := half * .42
 	box := ui.Rect{X: cx - half, Y: cy - half, W: 2 * half, H: 2 * half}
 	if shadowAlpha > 0 {
-		p.Fill(ui.Rect{X: box.X + rad*.02, Y: box.Y + rad*.06, W: box.W, H: box.H}, s.RGBA(6, 14, 28, shadowAlpha*.55), radius)
+		p.Fill(ui.Rect{X: box.X + rad*.02, Y: box.Y + rad*.06, W: box.W, H: box.H}, s.RGBA(6, 14, 28, shadowAlpha*.50), radius)
 	}
 	pad := rad * .055
-	p.Fill(ui.Rect{X: box.X - pad, Y: box.Y - pad, W: box.W + 2*pad, H: box.H + 2*pad}, col.Alpha(.10), radius+pad*.6)
+	p.Fill(ui.Rect{X: box.X - pad, Y: box.Y - pad, W: box.W + 2*pad, H: box.H + 2*pad}, col.Alpha(.06), radius+pad*.6)
 	// The interior stays glassy: a faint tinted wash that never becomes a
 	// flat solid square.
 	p.FillRadialGradient(box, ui.RadialGradient{
 		Center: ui.Point{X: .42, Y: .38},
 		Radius: half * 1.35,
 		Stops: []ui.GradientStop{
-			{Color: col.Alpha(.22), At: 0},
-			{Color: col.Alpha(.12), At: .56},
-			{Color: col.Alpha(.06), At: 1},
+			{Color: col.Alpha(.14), At: 0},
+			{Color: col.Alpha(.08), At: .56},
+			{Color: col.Alpha(.04), At: 1},
 		},
 	}, radius)
 	// Thin rounded outline, drawn as the same etched line as the Send arrow.
-	const k = .5523
 	x0, y0, x1, y1 := box.X, box.Y, box.X+box.W, box.Y+box.H
 	st.path.Reset()
 	st.path.MoveTo(x0+radius, y0).LineTo(x1-radius, y0)
@@ -696,8 +698,10 @@ func (st *composerOrbPaint) drawOrbSquare(p *ui.Painter, cx, cy, rad, scale floa
 	st.path.QuadTo(x0, y1, x0, y1-radius).LineTo(x0, y0+radius)
 	st.path.QuadTo(x0, y0, x0+radius, y0).Close()
 	st.path.Cap(ui.RoundCap).Join(ui.RoundJoin)
-	stroke := max(1.1, rad*.105)
-	p.StrokePath(&st.path, stroke*2.0, col.Alpha(.12))
+	stroke := max(1.1, rad*.095)
+	// Top-light lip, as if the outline were cut into the glass.
+	p.Fill(ui.Rect{X: box.X + radius*.4, Y: box.Y - rad*.012, W: box.W - radius*.8, H: max(1, rad*.035)}, s.RGBA(255, 255, 255, .12), rad*.02)
+	p.StrokePath(&st.path, stroke*1.8, col.Alpha(.08))
 	p.StrokePath(&st.path, stroke, col)
 }
 
