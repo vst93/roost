@@ -88,6 +88,11 @@ CGO_ENABLED=0 GOFLAGS=-mod=mod go build -trimpath \
 # 先看版本
 ./roostd version
 
+# 查看本机中继是否在跑、跑的是哪个版本（探测 /health；退出码 0 表示正常）
+./roostd status
+./roostd status -listen 127.0.0.1:9443   # 也接受 http(s):// 地址
+./roostd status -socket /run/roostd.sock
+
 # 生成随机 token 并启动（token 只打印一次，放进客户端设置里）
 ./roostd serve -gen-token -listen 127.0.0.1:9443 \
   -hermes http://127.0.0.1:9119 -hermes-token "$HERMES_TOKEN" \
@@ -111,10 +116,17 @@ CGO_ENABLED=0 GOFLAGS=-mod=mod go build -trimpath \
 
 远端客户端经中继访问 Hermes 时，中继用来源自己的 bearer token 或 `-hermes-token` 连接后端；Hermes 的账号密码登录流不经过中继代理（直接连接或 SSH 隧道仍可使用账号登录）。
 
-命令行也接受 `roostd serve ...`（`serve` 可省略）与 `roostd version` / `roostd -version`。`roostd` 不会自启或安装
+命令行也接受 `roostd serve ...`（`serve` 可省略）与 `roostd version` / `roostd -version`；`roostd status` 探测运行中的中继并打印其版本（探测 `/health`，默认 `127.0.0.1:9443`，可用 `-listen` / `-socket` 指定，正常退出码 0）。`roostd` 不会自启或安装
 systemd/launchd 服务：按 D0 原则由你自己启动（需要常驻就交给你的进程管理器）。认证走 `Authorization: Bearer`；
 浏览器的 WebSocket 不能带请求头，因此先通过带认证的 `POST /v1/ticket` 换取一次性短时票据，再以
 `/v1/stream?ticket=...` 升级。中继只连接配置过的 target，不会接受客户端传入任意 socket 路径。
+
+安装脚本也能直接装服务端（不依赖 Go 或桌面环境）：`scripts/install.sh --server` 与
+`scripts/install.ps1 -Server` 下载对应平台的 `roostd` 归档、校验 SHA256SUMS 后装到
+`/usr/local/bin/roostd`（没有 sudo 时 `~/.local/bin`；Windows 为 `%LOCALAPPDATA%\Programs\roostd` 并加入用户 PATH）。
+它们和桌面端共用 `--version` / `--pre-release`、镜像回退与 `--lang zh`；环境变量 `ROOST_BIN_DIR`
+可改安装目录。升级就是重跑同一命令再重启 `roostd`（先写同目录临时文件再 rename，运行中的旧进程不挡替换）；
+Termux 会自动选 `android-arm64` 归档。
 
 打包（默认七个平台：Linux amd64/arm64、macOS amd64/arm64、Windows amd64/arm64 与 Android arm64）：
 

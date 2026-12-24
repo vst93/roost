@@ -6,6 +6,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash
 #   curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --pre-release
 #   curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --version 0.4.0
+#   curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --server
+#
+# --server installs the headless roostd relay binary instead of the desktop app.
 #
 # Behind a restricted network, GitHub failures fall back to mirrors; pass
 # --skip-github to use mirrors only, or --mirror <url> for a custom prefix.
@@ -26,6 +29,7 @@ GITHUB_MIRRORS=(
 )
 OPT_VERSION="${ROOST_VERSION:-}"
 OPT_PRE_RELEASE=false
+OPT_SERVER=false
 OPT_YES=false
 SKIP_GITHUB="${SKIP_GITHUB:-0}"
 OPT_MIRROR="${ROOST_MIRROR:-}"
@@ -63,6 +67,7 @@ t() {
       usage_options) fmt='选项:' ;;
       usage_help) fmt='  -v, --version <版本>      安装指定版本 (如 0.4.0)
   -p, --pre-release         安装最新预览版
+      --server              只安装无界面服务端 roostd
   -y, --yes                 不询问确认，适用于自动化环境
       --skip-github         只使用 GitHub 镜像下载
       --mirror <url>        指定镜像前缀，如 https://ghfast.top
@@ -108,6 +113,10 @@ t() {
       err_tar_format) fmt="%s 不是 .tar.gz 归档。" ;;
       err_tar_traversal) fmt="归档中包含越界路径，已中止。" ;;
       err_tar_missing) fmt="归档中没有 roost 可执行文件。" ;;
+      confirm_server) fmt="安装 roostd 服务端到 %s？" ;;
+      server_done) fmt="已安装 roostd %s：%s。用 roostd serve 启动，roostd status 查看状态；重新运行本脚本即可升级。" ;;
+      server_path_hint) fmt="%s 不在 PATH 中；请加入 PATH 或用完整路径运行 roostd。" ;;
+      err_tar_missing_server) fmt="归档中没有 roostd 可执行文件。" ;;
     esac
   else
     case "$key" in
@@ -117,6 +126,7 @@ t() {
       usage_options) fmt='Options:' ;;
       usage_help) fmt='  -v, --version <ver>       Install a specific version (e.g. 0.4.0)
   -p, --pre-release         Install the latest pre-release
+      --server              Install only the headless roostd server
   -y, --yes                 Skip confirmation prompts (unattended)
       --skip-github         Download through GitHub mirrors only
       --mirror <url>        Use a custom mirror prefix, e.g. https://ghfast.top
@@ -162,6 +172,10 @@ t() {
       err_tar_format) fmt="%s is not a .tar.gz archive." ;;
       err_tar_traversal) fmt="Archive contains unsafe paths; aborted." ;;
       err_tar_missing) fmt="Archive does not contain a roost executable." ;;
+      confirm_server) fmt="Install roostd into %s?" ;;
+      server_done) fmt="Installed roostd %s: %s. Start it with roostd serve, check it with roostd status, and re-run this script to upgrade." ;;
+      server_path_hint) fmt="%s is not on your PATH; add it or run roostd by its full path." ;;
+      err_tar_missing_server) fmt="Archive does not contain a roostd executable." ;;
     esac
   fi
   # shellcheck disable=SC2059
@@ -211,6 +225,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     -p|--pre-release)
       OPT_PRE_RELEASE=true
+      shift
+      ;;
+    --server)
+      OPT_SERVER=true
       shift
       ;;
     -y|--yes)
@@ -627,13 +645,84 @@ install_linux() {
   fi
 }
 
+# Termux 没有可用的 Linux 桌面包，发的服务端归档是 android 构建。
+server_platform_os() {
+  if [[ "${PREFIX:-}" == *com.termux* ]]; then
+    echo android
+  else
+    detect_os
+  fi
+}
+
+# 纯服务端 roostd：下载对应平台归档，校验后把静态二进制装进 bin 目录。
+install_server() {
+  local arch="$1" tag="$2" version="${2#v}" os archive_name archive_url archive
+  local staging names binary bin_dir staged
+
+  os="$(server_platform_os)"
+  archive_name="roostd-${version}-${os}-${arch}.tar.gz"
+  archive_url="${GITHUB}/releases/download/${tag}/${archive_name}"
+  make_temp_dir
+  archive="${TEMP_DIR}/${archive_name}"
+  download_asset "$archive_url" "$archive"
+  verify_checksum "$archive" "$tag"
+
+  staging="${TEMP_DIR}/stage"
+  names="${TEMP_DIR}/names"
+  mkdir -p "$staging"
+  tar -tzf "$archive" >"$names" 2>/dev/null || error "$(t err_tar_format "${archive_name}")"
+  if grep -Eq '^/|(^|/)\.\.(/|$)' "$names"; then
+    error "$(t err_tar_traversal)"
+  fi
+  tar -xzf "$archive" -C "$staging"
+  binary="${staging}/roostd"
+  [[ -x "$binary" ]] || error "$(t err_tar_missing_server)"
+
+  bin_dir="${ROOST_BIN_DIR:-}"
+  if [[ -z "$bin_dir" ]]; then
+    if [[ ${EUID:-$(id -u)} -eq 0 ]] || command -v sudo >/dev/null 2>&1; then
+      bin_dir="/usr/local/bin"
+    elif [[ -n "${PREFIX:-}" && -w "${PREFIX}/bin" ]]; then
+      bin_dir="${PREFIX}/bin"
+    else
+      bin_dir="${HOME}/.local/bin"
+    fi
+  fi
+
+  confirm_action "$(t confirm_server "${bin_dir}/roostd")"
+  # 先写同目录临时文件再 rename：正在运行的旧 roostd 不会挡住替换。
+  staged="${bin_dir}/.roostd.$$"
+  if [[ "$bin_dir" == "/usr/local/bin" && ${EUID:-$(id -u)} -ne 0 ]]; then
+    as_root install -d -m 0755 "$bin_dir"
+    as_root install -m 0755 "$binary" "$staged"
+    as_root mv -f "$staged" "${bin_dir}/roostd"
+  else
+    mkdir -p "$bin_dir"
+    install -m 0755 "$binary" "$staged"
+    mv -f "$staged" "${bin_dir}/roostd"
+  fi
+  ok "$(t server_done "$version" "${bin_dir}/roostd")"
+  if [[ ":${PATH}:" != *":${bin_dir}:"* ]]; then
+    warn "$(t server_path_hint "$bin_dir")"
+  fi
+}
+
 main() {
   local os arch tag
   need curl
-  printf '\n  %broost%b %b·%b %binstaller%b\n\n' "$BOLD" "$RESET" "$DIM" "$RESET" "$DIM" "$RESET" >&2
+  if [[ "$OPT_SERVER" == "true" ]]; then
+    printf '\n  %broostd%b %b·%b %binstaller%b\n\n' "$BOLD" "$RESET" "$DIM" "$RESET" "$DIM" "$RESET" >&2
+  else
+    printf '\n  %broost%b %b·%b %binstaller%b\n\n' "$BOLD" "$RESET" "$DIM" "$RESET" "$DIM" "$RESET" >&2
+  fi
   os="$(detect_os)"
   arch="$(detect_arch)"
   tag="$(resolve_tag)"
+
+  if [[ "$OPT_SERVER" == "true" ]]; then
+    install_server "$arch" "$tag"
+    return
+  fi
 
   case "$os" in
     macos) install_macos "$arch" "$tag" ;;

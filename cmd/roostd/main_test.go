@@ -2,6 +2,11 @@ package main
 
 import (
 	"bytes"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -43,6 +48,100 @@ func TestRoostdVersionAndErrors(t *testing.T) {
 	if code := run([]string{"-token", "t", "-listen", "127.0.0.1:0", "-hermes", "ftp://bad"}, &out, &errOut); code != 1 ||
 		!strings.Contains(errOut.String(), "http(s) URL") {
 		t.Fatalf("invalid hermes flag exit=%d err=%q", code, errOut.String())
+	}
+}
+
+func TestRoostdStatusReportsRunningRelay(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, `{"ok":true,"service":"roost-relay","version":"9.9.9"}`)
+	}))
+	defer srv.Close()
+
+	var out, errOut bytes.Buffer
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	if code := run([]string{"status", "-listen", addr}, &out, &errOut); code != 0 {
+		t.Fatalf("status exit=%d out=%q err=%q", code, out.String(), errOut.String())
+	}
+	if got, want := strings.TrimSpace(out.String()), "roostd 9.9.9 running at "+srv.URL; got != want {
+		t.Fatalf("status output = %q, want %q", got, want)
+	}
+
+	// A full URL is accepted as well and must not double the scheme.
+	out.Reset()
+	if code := run([]string{"status", "-listen", srv.URL}, &out, &errOut); code != 0 {
+		t.Fatalf("status by URL exit=%d err=%q", code, errOut.String())
+	}
+	if got, want := strings.TrimSpace(out.String()), "roostd 9.9.9 running at "+srv.URL; got != want {
+		t.Fatalf("status by URL output = %q, want %q", got, want)
+	}
+}
+
+func TestRoostdStatusFailsWhenNoRelayAnswers(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+
+	var out, errOut bytes.Buffer
+	if code := run([]string{"status", "-listen", addr}, &out, &errOut); code != 1 {
+		t.Fatalf("status on closed port exit=%d, want 1; err=%q", code, errOut.String())
+	}
+	if !strings.Contains(errOut.String(), "not running at http://"+addr) {
+		t.Fatalf("status err = %q", errOut.String())
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"status", "-listen", "::not-an-address"}, &out, &errOut); code != 2 {
+		t.Fatalf("invalid address exit=%d, want 2", code)
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"status", "extra"}, &out, &errOut); code != 2 {
+		t.Fatalf("status with positional arg exit=%d, want 2", code)
+	}
+}
+
+func TestRoostdStatusRejectsSomethingElseOnThePort(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"ok":true,"service":"another-service"}`)
+	}))
+	defer srv.Close()
+
+	var out, errOut bytes.Buffer
+	if code := run([]string{"status", "-listen", strings.TrimPrefix(srv.URL, "http://")}, &out, &errOut); code != 1 {
+		t.Fatalf("non-relay status exit=%d, want 1", code)
+	}
+	if !strings.Contains(errOut.String(), "is not a roost relay") {
+		t.Fatalf("non-relay err = %q", errOut.String())
+	}
+}
+
+func TestRoostdStatusProbesUnixSocket(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "relay.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"ok":true,"service":"roost-relay","version":"1.2.3"}`)
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	defer srv.Close()
+
+	var out, errOut bytes.Buffer
+	if code := run([]string{"status", "-socket", sock}, &out, &errOut); code != 0 {
+		t.Fatalf("socket status exit=%d out=%q err=%q", code, out.String(), errOut.String())
+	}
+	if got, want := strings.TrimSpace(out.String()), "roostd 1.2.3 running at unix://"+sock; got != want {
+		t.Fatalf("socket status output = %q, want %q", got, want)
 	}
 }
 

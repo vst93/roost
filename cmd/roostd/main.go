@@ -5,16 +5,20 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/vst93/roost/internal/adapter/herdrcore"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
@@ -36,12 +40,19 @@ func (s *stringList) Set(v string) error {
 
 type options struct {
 	version  bool
+	status   bool
 	genToken bool
 	cfg      relay.Config
+
+	statusListen string
+	statusSocket string
 }
 
 func parseFlags(args []string, output io.Writer, getenv func(string) string) (options, error) {
 	var opts options
+	if len(args) > 0 && args[0] == "status" {
+		return parseStatusFlags(args[1:], output)
+	}
 	if len(args) > 0 && args[0] == "serve" {
 		args = args[1:]
 	}
@@ -52,7 +63,7 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 	fs := flag.NewFlagSet("roostd", flag.ContinueOnError)
 	fs.SetOutput(output)
 	fs.Usage = func() {
-		fmt.Fprintf(output, "Usage: roostd [serve] [flags]\n\nStandalone Roost relay. Start it yourself; roostd never installs a service.\n\nFlags:\n")
+		fmt.Fprintf(output, "Usage: roostd [serve] [flags]\n       roostd status [flags]\n       roostd version\n\nStandalone Roost relay. Start it yourself; roostd never installs a service.\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	var (
@@ -105,6 +116,100 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 	return opts, nil
 }
 
+func parseStatusFlags(args []string, output io.Writer) (options, error) {
+	var opts options
+	fs := flag.NewFlagSet("roostd status", flag.ContinueOnError)
+	fs.SetOutput(output)
+	fs.Usage = func() {
+		fmt.Fprintf(output, "Usage: roostd status [flags]\n\nProbe a running Roost relay and report its version.\n\nFlags:\n")
+		fs.PrintDefaults()
+	}
+	listen := fs.String("listen", "127.0.0.1:9443", "Relay address to probe (host:port or http(s):// URL)")
+	socket := fs.String("socket", "", "Probe a relay on this Unix domain socket instead of TCP")
+	if err := fs.Parse(args); err != nil {
+		return opts, err
+	}
+	if fs.NArg() > 0 {
+		return opts, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	opts.status = true
+	opts.statusListen = *listen
+	opts.statusSocket = *socket
+	return opts, nil
+}
+
+// statusTimeout bounds one status probe so a hung relay never blocks the CLI.
+const statusTimeout = 3 * time.Second
+
+type relayHealth struct {
+	OK      bool   `json:"ok"`
+	Service string `json:"service"`
+	Version string `json:"version"`
+}
+
+// statusClient builds the health URL, the address to print, and the HTTP
+// client for either a TCP address or a Unix domain socket relay.
+func statusClient(listen, socket string) (healthURL, where string, client *http.Client, err error) {
+	client = &http.Client{Timeout: statusTimeout}
+	if socket != "" {
+		dialer := &net.Dialer{Timeout: statusTimeout}
+		client.Transport = &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return dialer.DialContext(ctx, "unix", socket)
+			},
+		}
+		return "http://roostd.invalid/health", "unix://" + socket, client, nil
+	}
+	base := strings.TrimSpace(listen)
+	if base == "" {
+		base = "127.0.0.1:9443"
+	}
+	if !strings.Contains(base, "://") {
+		base = "http://" + base
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", "", nil, fmt.Errorf("invalid relay address %q (want host:port or http(s)://host:port)", listen)
+	}
+	where = u.Scheme + "://" + u.Host
+	u.Path = strings.TrimRight(u.Path, "/") + "/health"
+	u.RawQuery, u.Fragment = "", ""
+	return u.String(), where, client, nil
+}
+
+func runStatus(opts options, stdout, stderr io.Writer) int {
+	healthURL, where, client, err := statusClient(opts.statusListen, opts.statusSocket)
+	if err != nil {
+		fmt.Fprintf(stderr, "roostd: %v\n", err)
+		return 2
+	}
+	resp, err := client.Get(healthURL)
+	if err != nil {
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			err = uerr.Err
+		}
+		fmt.Fprintf(stderr, "roostd: not running at %s (%v)\n", where, err)
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintf(stderr, "roostd: %s answered HTTP %d, not a roost relay\n", where, resp.StatusCode)
+		return 1
+	}
+	var health relayHealth
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&health); err != nil || !health.OK || health.Service != "roost-relay" {
+		fmt.Fprintf(stderr, "roostd: %s is not a roost relay\n", where)
+		return 1
+	}
+	reported := health.Version
+	if reported == "" {
+		reported = "(unknown version)"
+	}
+	fmt.Fprintf(stdout, "roostd %s running at %s\n", reported, where)
+	return 0
+}
+
 func listenIsLoopback(addr string) bool {
 	if addr == "" {
 		return true
@@ -135,6 +240,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if opts.version {
 		fmt.Fprintf(stdout, "roostd %s\n", version)
 		return 0
+	}
+	if opts.status {
+		return runStatus(opts, stdout, stderr)
 	}
 	if opts.cfg.Token == "" && opts.genToken {
 		opts.cfg.Token = relay.GenerateToken()

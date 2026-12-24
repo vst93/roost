@@ -59,6 +59,34 @@ Android 版是远程客户端，请连接手机可达的 Hermes 服务或 `roost
 amd64 与 arm64，外加 Android arm64 命令行版）和校验和——都在
 [Releases](https://github.com/vst93/roost/releases)。桌面端支持基于签名的应用内自动更新。
 
+## 服务端（`roostd`）
+
+手机 App 或另一台电脑要连常开的机器时，在那边装无界面中继：单个静态二进制，
+不需要桌面、显示环境或 GTK：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --server
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Server
+```
+
+装到 `/usr/local/bin/roostd`（没有 sudo 时是 `~/.local/bin`，Windows 为
+`%LOCALAPPDATA%\Programs\roostd`），支持与桌面端相同的 `--version` /
+`--pre-release` 参数。常用命令：
+
+```sh
+roostd version                                  # 已装版本
+roostd status                                   # 本机有没有在跑中继、是哪个版本
+roostd serve -gen-token -listen 127.0.0.1:9443  # 生成 token 并启动
+```
+
+再加上目标，如 `-hermes http://127.0.0.1:9119`、`-herdr-tui <socket>`；对外用 TLS
+（或 `-tls-cert` / `-tls-key`），客户端填地址和 token 即可连接。升级就是重新运行同一条
+安装命令再重启 `roostd`，用 `roostd status` 确认实际运行的版本。完整参数见
+[构建与打包](docs/BUILD.md)。
+
 ## herdr 接入引导
 
 roost 的主工作流基于 **herdr**：herdr 负责终端窗格和运行在窗格里的 coding agent，

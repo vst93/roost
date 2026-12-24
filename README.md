@@ -64,6 +64,35 @@ macOS, and Windows (amd64 and arm64) plus an Android arm64 CLI, and checksums â€
 is on [Releases](https://github.com/vst93/roost/releases). Desktop builds update
 themselves from signed releases.
 
+## Server (`roostd`)
+
+To reach an always-on machine from the phone app or another computer, install
+the headless relay on it â€” one static binary, no desktop, display, or GTK:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --server
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Server
+```
+
+It installs `roostd` into `/usr/local/bin` (or `~/.local/bin` without sudo,
+`%LOCALAPPDATA%\Programs\roostd` on Windows) and takes the same `--version` /
+`--pre-release` options as the desktop installer. Then:
+
+```sh
+roostd version                                  # installed version
+roostd status                                   # is a relay running, and which version?
+roostd serve -gen-token -listen 127.0.0.1:9443  # print a token and start
+```
+
+Add targets such as `-hermes http://127.0.0.1:9119` or `-herdr-tui <socket>`,
+put TLS in front (or pass `-tls-cert` / `-tls-key`), and enter the address and
+token in the client. Upgrading is the same install command, then restart
+`roostd`; `roostd status` confirms the running version. All flags and targets:
+[Build & packaging](docs/BUILD.md).
+
 ## Herdr setup
 
 roost's main workflow is built around **herdr**. herdr owns the terminal panes

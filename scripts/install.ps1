@@ -4,6 +4,9 @@
 #   irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Version 0.4.0
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -PreRelease
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Server
+#
+# -Server installs the headless roostd relay instead of the desktop app.
 #
 # Behind a restricted network, GitHub failures fall back to mirrors; pass
 # -SkipGitHub to use mirrors only, or -Mirror <url> for a custom prefix.
@@ -13,6 +16,7 @@
 param(
     [Alias('v')][string]$Version = $env:ROOST_VERSION,
     [switch]$PreRelease,
+    [switch]$Server,
     [switch]$SkipGitHub,
     [switch]$Silent,
     [Alias('m')][string]$Mirror = $env:ROOST_MIRROR,
@@ -140,13 +144,56 @@ try {
     $tag = Resolve-Tag
     $appVersion = $tag -replace '^v', ''
     $arch = Get-Arch
+
+    Write-Host ""
+    if ($Server) { Write-Host "  roostd installer" } else { Write-Host "  roost installer" }
+    Write-Host ""
+
+    if ($Server) {
+        $asset = "roostd-$appVersion-windows-$arch.zip"
+        $url = "$Github/releases/download/$tag/$asset"
+        $file = Join-Path $env:TEMP $asset
+
+        Write-Info (T "Detected Windows ($arch)" "检测到 Windows ($arch)")
+        Write-Info (T "Downloading $asset" "下载 $asset")
+        Get-WithMirrors $url $file
+        Test-Checksum $file $tag
+
+        $stage = Join-Path $env:TEMP "roostd-stage-$PID"
+        if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+        Expand-Archive -Path $file -DestinationPath $stage -Force
+        $bin = Get-ChildItem -Path $stage -Filter 'roostd.exe' -Recurse | Select-Object -First 1
+        if (-not $bin) { throw (T "Archive does not contain roostd.exe." "归档中没有 roostd.exe。") }
+
+        if ($env:ROOST_BIN_DIR) {
+            $dir = $env:ROOST_BIN_DIR
+        } else {
+            $dir = Join-Path $env:LOCALAPPDATA 'Programs\roostd'
+        }
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $target = Join-Path $dir 'roostd.exe'
+        try {
+            Copy-Item -Path $bin.FullName -Destination $target -Force
+        } catch {
+            throw (T "Could not replace $target; stop any running roostd and retry." "无法覆盖 $target；请先停止正在运行的 roostd 后重试。")
+        }
+        Remove-Item -Recurse -Force $stage
+
+        $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+        if (-not $userPath) { $userPath = '' }
+        if (($userPath -split ';') -notcontains $dir) {
+            if ($userPath) { $newPath = "$dir;$userPath" } else { $newPath = $dir }
+            [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+            Write-Info (T "Added $dir to your user PATH; open a new terminal to run roostd." "已把 $dir 加入用户 PATH，新开终端后可直接运行 roostd。")
+        }
+        Write-Info (T "Installed roostd $appVersion to $target. Start it with roostd serve, check it with roostd status; re-run this script to upgrade." "已安装 roostd $appVersion 到 $target。用 roostd serve 启动，roostd status 查看状态；重新运行本脚本即可升级。")
+        return
+    }
+
     $asset = "roost-setup-$appVersion-$arch.exe"
     $url = "$Github/releases/download/$tag/$asset"
     $file = Join-Path $env:TEMP $asset
 
-    Write-Host ""
-    Write-Host "  roost installer"
-    Write-Host ""
     Write-Info (T "Detected Windows ($arch)" "检测到 Windows ($arch)")
     Write-Info (T "Downloading $asset" "下载 $asset")
     Get-WithMirrors $url $file
