@@ -26,7 +26,7 @@ func parseInventoryID(id string) (inventoryKind, bool) {
 }
 
 func defaultInventoryOrder() []inventoryKind {
-	return []inventoryKind{inventoryHermes, inventoryHerdr, inventoryHistory}
+	return []inventoryKind{inventoryHerdr, inventoryHermes, inventoryHistory}
 }
 
 // inventorySettingsFrom normalizes the saved order and hidden set. Missing or

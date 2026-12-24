@@ -372,6 +372,7 @@ func TestSidebarCountIsTheSourceTotalNotThePageLength(t *testing.T) {
 	if got := len(a.client.Sessions()); got != 100 {
 		t.Fatalf("the fixture listed %d rows", got)
 	}
+	a.setInventory(inventoryHermes)
 	status := a.sidebarFilterStatus()
 	if status.total != 140 {
 		t.Errorf("status.total = %d, want the source's 140", status.total)

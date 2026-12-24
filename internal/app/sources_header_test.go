@@ -110,6 +110,10 @@ func r10TwoSources(t *testing.T) *App {
 	}
 	a.selected.Set(core.SessionKey{Source: "A", ID: "recent"})
 	a.hasSel.Set(true)
+	a.setSettings(func(s *store.Settings) {
+		s.InventoryOrder = []string{"hermes", "herdr", "history"}
+	})
+	a.setInventory(inventoryHermes)
 	return a
 }
 

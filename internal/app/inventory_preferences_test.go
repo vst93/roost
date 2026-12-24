@@ -19,14 +19,14 @@ func TestSidebarSettingsReordersHidesAndPersistsModules(t *testing.T) {
 	a.showPreferences(settingsAppearancePage)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if got := a.inventoryChoices(); len(got) != 3 || got[0] != inventoryHermes || got[1] != inventoryHerdr || got[2] != inventoryHistory {
+	if got := a.inventoryChoices(); len(got) != 3 || got[0] != inventoryHerdr || got[1] != inventoryHermes || got[2] != inventoryHistory {
 		t.Fatalf("default order = %v", got)
 	}
-	if err := tt.Click("Move Herdr up"); err != nil {
+	if err := tt.Click("Move Hermes up"); err != nil {
 		t.Fatalf("move up: %v", err)
 	}
 	tt.Frame()
-	if got := a.inventoryChoices(); len(got) != 3 || got[0] != inventoryHerdr || got[1] != inventoryHermes {
+	if got := a.inventoryChoices(); len(got) != 3 || got[0] != inventoryHermes || got[1] != inventoryHerdr {
 		t.Fatalf("reordered choices = %v", got)
 	}
 	sw, ok := tt.AccessByRole(ui.RoleSwitch, inventoryLabel(inventoryHistory))
@@ -70,6 +70,32 @@ func TestSidebarSettingsReordersHidesAndPersistsModules(t *testing.T) {
 	}
 	if reopened.inventory.Get() != inventoryHerdr {
 		t.Fatalf("reopened inventory = %v, want Herdr", reopened.inventory.Get())
+	}
+}
+
+func TestDefaultInventoryOrderPutsHerdrFirstAndKeepsSavedOrder(t *testing.T) {
+	order, hidden := inventorySettingsFrom(store.Settings{})
+	if len(order) != 3 || order[0] != inventoryHerdr || order[1] != inventoryHermes || order[2] != inventoryHistory || len(hidden) != 0 {
+		t.Fatalf("empty settings order = %v, hidden = %v", order, hidden)
+	}
+	order, _ = inventorySettingsFrom(store.Settings{InventoryOrder: []string{"hermes", "herdr", "history"}})
+	if len(order) != 3 || order[0] != inventoryHermes || order[1] != inventoryHerdr || order[2] != inventoryHistory {
+		t.Fatalf("saved order was changed: %v", order)
+	}
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	if got := a.inventoryChoices(); len(got) != 3 || got[0] != inventoryHerdr {
+		t.Fatalf("fresh app choices = %v, want Herdr first", got)
+	}
+	if a.inventory.Get() != inventoryHerdr {
+		t.Fatalf("fresh app inventory = %v, want Herdr", a.inventory.Get())
+	}
+	a.setSettings(func(s *store.Settings) {
+		s.InventoryOrder = []string{"hermes", "herdr", "history"}
+		s.InventoryHidden = nil
+	})
+	if got := a.inventoryChoices(); len(got) != 3 || got[0] != inventoryHermes || got[1] != inventoryHerdr || got[2] != inventoryHistory {
+		t.Fatalf("saved order choices = %v, want saved Hermes-first order", got)
 	}
 }
 

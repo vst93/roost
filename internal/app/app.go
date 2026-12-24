@@ -2737,7 +2737,7 @@ func (a *App) initSignals() {
 		a.bodyFocused = ui.NewSignal(false)
 	}
 	if a.inventory == nil {
-		a.inventory = ui.NewSignal(inventoryHermes)
+		a.inventory = ui.NewSignal(inventoryHerdr)
 	}
 	if a.termOpen == nil {
 		a.termOpen = ui.NewSignal(false)

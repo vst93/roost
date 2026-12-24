@@ -28,6 +28,7 @@ func focusTestApp(t *testing.T) *App {
 	a := newTestNoSource(t)
 	settings := a.settings.Get()
 	settings.Notify = false
+	settings.InventoryOrder = []string{"hermes", "herdr", "history"}
 	if err := a.settings.Save(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -44,5 +45,6 @@ func focusTestApp(t *testing.T) *App {
 	}
 	a.selected.Set(core.SessionKey{Source: "H", ID: "recent"})
 	a.hasSel.Set(true)
+	a.setInventory(inventoryHermes)
 	return a
 }

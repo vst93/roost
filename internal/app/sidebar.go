@@ -223,8 +223,8 @@ func (a *App) restoreSidebarPreferences() {
 	}
 	if a.inventory == nil {
 		// A bare App, as tests build one, has no inventory signal until
-		// initSignals runs; the default list is the hermes one.
-		a.sidebarNav = a.inventoryFilters[inventoryHermes]
+		// initSignals runs; the default list is the herdr one.
+		a.sidebarNav = a.inventoryFilters[inventoryHerdr]
 		return
 	}
 	// Startup opens the leftmost visible module in the saved order rather

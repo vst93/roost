@@ -136,6 +136,7 @@ func roomsTestApp(t *testing.T, fixture roomsFixture) *App {
 	waitForApp(t, a, func() bool {
 		return len(a.client.Rooms()) > 0
 	})
+	a.setInventory(inventoryHermes)
 	return a
 }
 

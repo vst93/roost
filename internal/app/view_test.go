@@ -101,6 +101,9 @@ func newTestWith(t *testing.T, factory func(core.Source) (adapter.Adapter, error
 	a.client.Subscribe(a.onNotice)
 	if factory != nil {
 		a.client.Add(a.ctx, core.Source{ID: "demo", Kind: core.KindHermes, Name: "Demo"}, factory)
+		// The fixture source is Hermes, so tests built on it start on that
+		// module; the default module order still puts Herdr first.
+		a.setInventory(inventoryHermes)
 	}
 	return a
 }

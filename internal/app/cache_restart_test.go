@@ -193,6 +193,7 @@ func TestStartOpensCachedConversationBeforeConnecting(t *testing.T) {
 	src := core.Source{ID: "remote", Kind: core.KindHermes, Name: "Remote", Addr: "http://127.0.0.1:1", Remote: true, Transport: "ssh", SSHHost: "example.invalid"}
 	s := settings.Get()
 	s.Sources = []core.Source{src}
+	s.InventoryOrder = []string{"hermes", "herdr", "history"}
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +233,7 @@ func TestPhoneStartLandsOnSessionList(t *testing.T) {
 	src := core.Source{ID: "remote", Kind: core.KindHermes, Name: "Remote", Addr: "http://127.0.0.1:1", Remote: true, Transport: "ssh", SSHHost: "example.invalid"}
 	s := settings.Get()
 	s.Sources = []core.Source{src}
+	s.InventoryOrder = []string{"hermes", "herdr", "history"}
 	if err := settings.Save(s); err != nil {
 		t.Fatal(err)
 	}

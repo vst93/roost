@@ -51,6 +51,7 @@ func searchScopeTestApp(t *testing.T) *App {
 	if err := a.settings.Save(s); err != nil {
 		t.Fatal(err)
 	}
+	a.setInventory(inventoryHermes)
 	return a
 }
 
@@ -99,6 +100,7 @@ func searchableScopeApp(t *testing.T, log *searchCallLog) *App {
 		})
 	}
 	waitSessions(t, a)
+	a.setInventory(inventoryHermes)
 	return a
 }
 
