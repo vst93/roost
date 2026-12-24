@@ -2,7 +2,6 @@ package app
 
 import (
 	"crypto/sha256"
-	"encoding/base64"
 	"fmt"
 	"mime"
 	"net/http"
@@ -376,15 +375,8 @@ func (a *App) attachmentDataFor(source core.SourceID, att core.Attachment) ([]by
 			return data, true
 		}
 	}
-	if strings.HasPrefix(att.URL, "data:") {
-		if i := strings.Index(att.URL, ","); i > 0 {
-			meta := att.URL[5:i]
-			if strings.HasSuffix(meta, ";base64") {
-				if raw, err := base64.StdEncoding.DecodeString(att.URL[i+1:]); err == nil {
-					return raw, true
-				}
-			}
-		}
+	if data, ok := decodeAttachmentDataURL(att.URL); ok {
+		return data, true
 	}
 	return nil, false
 }
@@ -593,7 +585,7 @@ func (a *App) attachmentChip(k core.SessionKey, att core.Attachment, index int) 
 	}
 	chip = chip.Material(a.pal.controlGlass()).Role(ui.RoleGroup).Label(label)
 	chip.Children(func() {
-		thumb := ui.Box().Style(style.Width(thumbSize), style.Height(thumbSize), style.NoShrink(true), style.Radius(RadiusControl), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(label)
+		thumb := ui.Box().Style(style.Width(thumbSize), style.Height(thumbSize), style.NoShrink(true), style.Radius(RadiusControl), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(attachmentTooltip(att))
 		if entry, ok := a.attachmentImageFor(k.Source, att, 256); ok {
 			thumb.Children(func() {
 				attachmentImageElement(entry).Fit(ui.Cover).Style(style.Width(thumbSize), style.Height(thumbSize))
@@ -657,7 +649,7 @@ func (a *App) transcriptImage(att core.Attachment) {
 	}
 	const tileW, tileH float32 = 132, 96
 	card := ui.Column().Style(style.Width(tileW), style.Gap(Space4)).Children(func() {
-		box := ui.Box().Style(style.Width(tileW), style.Height(tileH), style.Radius(RadiusCard), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Pressed(style.Scale(.985)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(label)
+		box := ui.Box().Style(style.Width(tileW), style.Height(tileH), style.Radius(RadiusCard), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Pressed(style.Scale(.985)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(attachmentTooltip(att))
 		if entry, ok := a.attachmentImageFor(a.currentAttachmentSource(), att, 512); ok {
 			box.Children(func() {
 				attachmentImageElement(entry).Fit(ui.Cover).Style(style.Width(tileW), style.Height(tileH))
@@ -692,27 +684,37 @@ func (a *App) transcriptFile(att core.Attachment, maxW float32) {
 	if size != "" {
 		label += " · " + size
 	}
-	row := ui.Row().Style(style.Width(style.Fill), style.MaxWidth(min(maxW, 320)), style.Padding(Space8, Space12), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Material(a.pal.controlGlass()).Focusable().Role(ui.RoleButton).Label(label).Tooltip(attachmentTooltip(att))
-	row.Children(func() {
-		ui.Icon(icon("file")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.Text2), style.NoShrink(true))
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
-			ui.Text(name).Style(style.FontSize(12), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-			if size != "" {
-				ui.Text(size).Style(style.FontSize(10), style.TextColor(a.pal.Text3), style.MaxLines(1))
-			}
+	outer := ui.Row().Style(style.Width(style.Fill), style.MaxWidth(min(maxW, 320)), style.Gap(Space4), style.Align(style.Center))
+	outer.Children(func() {
+		row := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Padding(Space8, Space12), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Material(a.pal.controlGlass()).Focusable().Role(ui.RoleButton).Label(label).Tooltip(attachmentTooltip(att))
+		row.Children(func() {
+			ui.Icon(icon("file")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.Text2), style.NoShrink(true))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
+				ui.Text(name).Style(style.FontSize(12), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+				if size != "" {
+					ui.Text(size).Style(style.FontSize(10), style.TextColor(a.pal.Text3), style.MaxLines(1))
+				}
+			})
 		})
+		if att.Path != "" || att.IsImage() || len(att.Data) > 0 || att.URL != "" {
+			row.OnClick(func() { a.openAttachment(att) })
+		}
+		save := bareIconSquare("download", S("attachment.save")+": "+name, a.tapSize(28))
+		save.OnClick(func() { a.saveAttachment(att, a.currentAttachmentSource()) })
 	})
-	if att.Path != "" || att.IsImage() {
-		row.OnClick(func() { a.openAttachment(att) })
-	}
 }
-
 func attachmentTooltip(att core.Attachment) string {
-	parts := []string{att.Name}
-	if att.MIME != "" {
-		parts = append(parts, att.MIME)
+	parts := []string{}
+	if name := attachmentDisplayName(att); name != "" {
+		parts = append(parts, name)
 	}
-	if size := formatAttachmentSize(att.Size); size != "" {
+	if kind := attachmentKindLabel(att); kind != "" {
+		parts = append(parts, kind)
+	}
+	if mimeType := attachmentDisplayMIME(att); mimeType != "" {
+		parts = append(parts, mimeType)
+	}
+	if size := formatAttachmentSize(attachmentDisplaySize(att)); size != "" {
 		parts = append(parts, size)
 	}
 	if att.Path != "" {
@@ -778,9 +780,8 @@ func (a *App) attachmentPreviewBody() {
 						}
 					})
 				})
-				if att.Path != "" {
-					ui.Text(att.Path).Style(style.Font(MonoCode), style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")).Tooltip(att.Path).Selectable()
-				}
+				a.attachmentInfoCard(*att, a.attachmentPreviewSource)
+				a.attachmentActions(*att, a.attachmentPreviewSource)
 			})
 		})
 		close := func() { a.closeAttachmentPreview() }
