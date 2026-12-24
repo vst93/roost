@@ -1320,36 +1320,31 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		if a.phone() {
 			a.phoneSidebarHeader(top)
 		} else {
+			// Window controls take their own band above the sidebar identity.
+			// The band is always a separate row, never shared with the brand or
+			// module switch, and the identity row keeps the same shape at every
+			// sidebar width; only the band's height follows the platform's
+			// title bar (traffic lights on macOS, caption buttons on Windows,
+			// GTK buttons on Linux, all zero in full screen).
+			controls := max(0, bar.Bottom)
+			if controls > 0 {
+				ui.Box().Style(style.Width(style.Fill), style.Height(controls)).DragWindow()
+			}
 			ui.DynamicOn(func() sidebarIdentityLayout {
 				a.rev.Get()
 				shown := strings.Contains(a.inventoryChoicesKey(), ",")
-				brand := shown && !a.hideLogo()
-				return sidebarIdentityLayout{
-					shown:  shown,
-					brand:  brand,
-					beside: a.sidebarBesideControls(bar, a.sidebarWidthNow(), brand),
-				}
+				return sidebarIdentityLayout{shown: shown, brand: shown && !a.hideLogo()}
 			}, func(layout sidebarIdentityLayout) {
 				if !layout.shown {
 					// With one module there is no switch, and the identity row has
-					// nothing left to carry: it disappears, leaving only the
-					// title-bar inset so the toolbar clears any left-side controls.
-					inset := Space4
-					if bar.Left > 0 {
-						inset = max(0, bar.Bottom) + Space4
+					// nothing left to carry: it disappears, leaving only the small
+					// top inset when there is no window-control band.
+					if controls == 0 {
+						ui.Box().Style(style.Width(style.Fill), style.Height(Space4)).DragWindow()
 					}
-					ui.Box().Style(style.Height(inset)).DragWindow()
 					return
 				}
-				rowTop, left := Space4, Space12
-				if bar.Left > 0 {
-					if layout.beside {
-						left = sidebarControlsLead(bar)
-					} else {
-						rowTop = max(0, bar.Bottom) + Space4
-					}
-				}
-				ui.Row().Style(style.Height(rowTop+ToolbarHeight), style.Padding(rowTop, Space12, 0, left), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
+				ui.Row().Style(style.Height(Space4+ToolbarHeight), style.Padding(Space4, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
 					if layout.brand {
 						a.brandTile()
 					}
@@ -2806,54 +2801,11 @@ func (a *App) headerPaneSelector() {
 }
 
 // sidebarIdentityLayout is what the sidebar's top identity row is made as:
-// whether it exists, whether the brand tile is in it, and whether it fits to
-// the right of left-side window controls instead of dropping below them.
+// whether it exists and whether the brand tile is in it. Its geometry is always
+// the same row under the window controls, at every sidebar width.
 type sidebarIdentityLayout struct {
-	shown  bool
-	brand  bool
-	beside bool
-}
-
-// sidebarInventoryMinWidth is the narrowest the module switch draws without
-// clipping its labels; below this the identity row drops under the controls.
-const sidebarInventoryMinWidth float32 = 132
-
-// sidebarControlsLead is the leading inset that clears left-side window
-// controls, such as macOS's traffic lights, while leaving as much air after
-// them as before them.
-func sidebarControlsLead(bar ui.TitleBar) float32 {
-	if bar.Left <= 0 {
-		return Space12
-	}
-	margin := bar.ControlsLeft
-	if margin < Space8 {
-		margin = Space8
-	}
-	return max(Space12, bar.Left+margin)
-}
-
-// sidebarWidthNow is the sidebar's current width in DIPs, following a resize
-// drag and the window's clamp.
-func (a *App) sidebarWidthNow() float32 {
-	w, _ := windowSize()
-	if wide() {
-		return clampSidebarWidth(a.sidebarWidthValue(), w)
-	}
-	return w
-}
-
-// sidebarBesideControls reports whether the identity row fits to the right of
-// left-side window controls within the sidebar's current width. When it does
-// not, the row drops below the controls and the sidebar keeps its full width.
-func (a *App) sidebarBesideControls(bar ui.TitleBar, width float32, brand bool) bool {
-	if bar.Left <= 0 {
-		return true
-	}
-	need := sidebarControlsLead(bar) + sidebarInventoryMinWidth + Space12
-	if brand {
-		need += a.actionSize() + 2*Space4 + Space8
-	}
-	return width >= need
+	shown bool
+	brand bool
 }
 
 // headerTop is the gap between the window's top and a floating header over
