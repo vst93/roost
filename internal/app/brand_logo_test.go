@@ -18,9 +18,9 @@ func brandCenterLuma(t *testing.T, tt *ui.Tester) int {
 }
 
 // The brand tile flips its inks with the theme: navy glass under cream rings
-// in the dark, cream glass under navy rings in the light. Hiding it through the
-// setting leaves the serif wordmark in its place.
-func TestSidebarBrandFollowsThemeAndHidesToWordmark(t *testing.T) {
+// in the dark, clear glass under navy rings in the light. Hiding it through
+// the setting removes the brand completely, with no wordmark left behind.
+func TestSidebarBrandFollowsThemeAndHides(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	waitSessions(t, a)
@@ -46,14 +46,49 @@ func TestSidebarBrandFollowsThemeAndHidesToWordmark(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleImage, "roost"); ok {
 		t.Fatal("logo tile is still drawn after HideLogo")
 	}
-	if !tt.HasText("roost") {
-		t.Fatalf("wordmark is missing after hiding the logo: %v", tt.Texts())
+	if tt.HasText("roost") {
+		t.Fatalf("a wordmark is still drawn after hiding the logo: %v", tt.Texts())
 	}
 
 	a.setSettings(func(s *store.Settings) { s.HideLogo = false })
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleImage, "roost"); !ok {
 		t.Fatal("turning HideLogo off did not bring the tile back")
+	}
+}
+
+// One visible module has no switch, so the identity row disappears with the
+// logo rather than leaving a lone emblem over the list.
+func TestSingleModuleDropsTheBrandRow(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	before, ok := tt.Find(S("header.search"))
+	if !ok {
+		t.Fatal("search field missing with several modules")
+	}
+	_, hasBrand := tt.AccessByRole(ui.RoleImage, "roost")
+	if !hasBrand {
+		t.Fatal("brand missing with several modules")
+	}
+	a.setSettings(func(s *store.Settings) {
+		s.InventoryHidden = []string{"herdr", "history"}
+	})
+	tt.Frame()
+	if _, ok := tt.Find("roost"); ok {
+		t.Fatal("brand still drawn with one module visible")
+	}
+	after, ok := tt.Find(S("header.search"))
+	if !ok {
+		t.Fatal("search field missing with one module")
+	}
+	if after.Y >= before.Y-2 {
+		t.Fatalf("search row stayed at y=%g (was %g): the identity row did not disappear", after.Y, before.Y)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleImage, "roost"); ok {
+		t.Fatal("sidebar logo survived the one-module row collapse")
 	}
 }
 
@@ -85,8 +120,8 @@ func TestAppearanceOffersHideLogo(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleImage, "roost"); ok {
 		t.Fatal("the sidebar kept the logo after hiding it in Appearance")
 	}
-	if !tt.HasText("roost") {
-		t.Fatalf("the wordmark did not replace the hidden logo: %v", tt.Texts())
+	if tt.HasText("roost") {
+		t.Fatalf("a wordmark replaced the hidden logo: %v", tt.Texts())
 	}
 }
 

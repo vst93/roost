@@ -9,13 +9,9 @@ import (
 	"github.com/vst93/roost/internal/brand"
 )
 
-// The two inks of the supplied mark.
+// The supplied mark's navy and cream.
 var (
-	brandNavy  = s.Hex("#14142b")
-	brandCream = s.Hex("#f0e6ce")
-)
-
-var (
+	brandNavy      = s.Hex("#14142b")
 	brandMarkCream = color.NRGBA{R: 240, G: 230, B: 206, A: 255}
 	brandMarkNavy  = color.NRGBA{R: 20, G: 20, B: 43, A: 255}
 )
@@ -33,12 +29,18 @@ var (
 )
 
 // brandGlass is the brand tile's material. Dark keeps the mark's navy in
-// liquid glass under cream rings; light flips the pair to a warm cream pane
-// with a navy ring, so the badge follows the window's light instead of sitting
-// on every theme as the same dark chip.
+// liquid glass under cream rings. Light is clear glass with a cool sky tint
+// and a lit white rim: the sidebar's own lens shows through it, so the badge
+// stays bright and transparent instead of sitting there as a dark or cream
+// chip.
 func (p Palette) brandGlass() chromeGlass {
 	if p.isLight() {
-		return chromeGlass{tint: brandCream.Alpha(.92), rim: brandNavy.Alpha(.20), refract: true}
+		return chromeGlass{
+			tint:    s.Hex("#cfe2f5").Alpha(.35),
+			rim:     s.RGBA(255, 255, 255, .85),
+			refract: true,
+			clear:   true,
+		}
 	}
 	return chromeGlass{tint: brandNavy.Alpha(.88), rim: s.RGBA(255, 255, 255, .30), refract: true}
 }
@@ -67,16 +69,7 @@ func (a *App) brandTile() ui.Element {
 	return tile
 }
 
-// hideLogo reports whether the settings ask for the wordmark in place of the
-// brand tile.
+// hideLogo reports whether the settings hide the sidebar's brand tile.
 func (a *App) hideLogo() bool {
 	return a.settings != nil && a.settings.Get().HideLogo
-}
-
-// brandWordmark is the sidebar identity when the logo tile is hidden.
-func (a *App) brandWordmark() ui.Element {
-	return ui.Text("roost").Style(
-		s.Font(SerifDisplay), s.FontSize(17), s.FontWeight(s.Bold),
-		s.TextColor(a.pal.AccentText), s.NoShrink(true),
-	)
 }

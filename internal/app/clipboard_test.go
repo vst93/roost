@@ -7,9 +7,8 @@ import (
 	"github.com/vst93/roost/internal/store"
 )
 
-// With one module left visible the switch has nothing to switch between, so
-// the header shows only the brand: a one-option segmented control is a dead
-// control, and the workspace row below is where the actions live.
+// With one module left visible the switch has nothing to switch between, and
+// the identity row has nothing left to carry, so the whole top row disappears.
 func TestSidebarHidesInventorySwitchWithOneVisibleModule(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
@@ -18,8 +17,8 @@ func TestSidebarHidesInventorySwitchWithOneVisibleModule(t *testing.T) {
 	})
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if _, ok := tt.Find("roost"); !ok {
-		t.Fatal("brand missing with one module visible")
+	if _, ok := tt.Find("roost"); ok {
+		t.Fatal("brand still drawn with one module visible")
 	}
 	for _, n := range tt.AccessAll() {
 		if n.Role == ui.RoleRadio && n.Bounds.W > 0 {

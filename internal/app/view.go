@@ -1311,33 +1311,41 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		}
 		top := a.headerTop(bar)
 		// The top row is only identity: the brand and the inventory switch.
+		// With a single module there is no switch, so the row goes with it.
 		// Actions live in the workspace row below, and settings sits at the
 		// bottom-left where a person looks for it.
 		if a.phone() {
 			a.phoneSidebarHeader(top)
 		} else {
-			ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
-				ui.DynamicOn(func() bool {
-					a.rev.Get()
-					return a.hideLogo()
-				}, func(hide bool) {
-					if hide {
-						a.brandWordmark()
-						return
-					}
-					a.brandTile()
-				})
-				ui.DynamicOn(func() string {
-					a.rev.Get()
-					return a.inventoryChoicesKey()
-				}, func(key string) {
-					// A switch with one choice cannot change anything: the
-					// module is already the only one shown, so keep the brand
-					// row and drop the control instead of drawing a dead tab.
-					if !strings.Contains(key, ",") {
-						return
-					}
-					a.inventorySelector()
+			ui.DynamicOn(func() bool {
+				a.rev.Get()
+				return strings.Contains(a.inventoryChoicesKey(), ",")
+			}, func(show bool) {
+				if !show {
+					// With one module there is no switch, and the identity row has
+					// nothing left to carry: it disappears, leaving only the
+					// title-bar inset so the toolbar clears the window controls.
+					ui.Box().Style(style.Height(top)).DragWindow()
+					return
+				}
+				ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
+					ui.DynamicOn(func() bool {
+						a.rev.Get()
+						return !a.hideLogo()
+					}, func(showBrand bool) {
+						if showBrand {
+							a.brandTile()
+						}
+					})
+					ui.DynamicOn(func() string {
+						a.rev.Get()
+						return a.inventoryChoicesKey()
+					}, func(key string) {
+						if !strings.Contains(key, ",") {
+							return
+						}
+						a.inventorySelector()
+					})
 				})
 			})
 		}
