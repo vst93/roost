@@ -1,6 +1,6 @@
 # roost
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27.3+-00ADD8.svg?logo=go)](https://go.dev)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-lightgrey.svg)](.)
 
@@ -172,4 +172,6 @@ go build -tags mygo_nowebview -o roost ./cmd/roost
 
 ## 许可证
 
-MIT
+[MIT + NO CLAUDE（MITNC-1.0）](LICENSE)：对除 Anthropic, PBC 及其关联方之外的所有人
+按 MIT 条款授权。它是基于 MIT 的 source-available 协议，不是 OSI 认可的开源协议。
+协议原文：<https://github.com/the-shop/mitnc>。

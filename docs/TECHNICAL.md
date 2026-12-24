@@ -146,4 +146,4 @@ Thanks to the maintainers of mygo, Hermes, herdr, ACP, Codex, Claude Code, and P
 
 ## License
 
-MIT
+MITNC-1.0 (MIT + NO CLAUDE), see [LICENSE](../LICENSE).

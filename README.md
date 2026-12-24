@@ -1,6 +1,6 @@
 # roost
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27.3+-00ADD8.svg?logo=go)](https://go.dev)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-lightgrey.svg)](.)
 
@@ -201,4 +201,7 @@ Implementation details and acknowledgements are in [docs/TECHNICAL.md](docs/TECH
 
 ## License
 
-MIT
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) — MIT-style permissions for
+everyone except Anthropic, PBC and its affiliates. It is a source-available
+license derived from MIT, not an OSI-approved open source license.
+License text: <https://github.com/the-shop/mitnc>.

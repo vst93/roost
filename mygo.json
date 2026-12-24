@@ -7,7 +7,7 @@
     "cleartextLocalhost": true
   },
   "version": "0.3.12",
-  "copyright": "MIT",
+  "copyright": "MITNC-1.0",
   "description": "Where your agents come home to roost.",
   "category": "developer-tools",
   "author": {
@@ -16,7 +16,7 @@
   "icon": "icon.png",
   "main": "./cmd/roost",
   "slug": "roost",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "publisher": "roost",
   "urlSchemes": [
     "roost"
