@@ -1317,7 +1317,7 @@ func (a *App) sidebar(bar ui.TitleBar) {
 			a.phoneSidebarHeader(top)
 		} else {
 			ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
-				ui.Text("roost").Style(style.Font(SerifDisplay), style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText), style.NoShrink(true))
+				a.brandTile()
 				ui.DynamicOn(func() string {
 					a.rev.Get()
 					return a.inventoryChoicesKey()
