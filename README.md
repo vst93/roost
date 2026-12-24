@@ -112,10 +112,12 @@ relay or SSH, then add a remote source in **Settings → Sources → Remote**.
 - **Desktop** checks for updates once a day and installs signed updates from
   **Settings → About** (or **roost → Check for Updates…**). The About page shows
   the version, whether it is a stable or preview build, how roost was installed,
-  and the matching update action: in-app install for the regular app, the
-  package manager for deb/rpm installs, or a download link for portable copies.
+  and the matching update action: in-app install for the regular app, or an
+  in-app download of the matching release file for package-manager and portable
+  copies (with the releases page kept as a fallback).
 - **Android** checks the same releases and downloads the APK for the device's
-  architecture; open it to install over the current app.
+  architecture inside the app, with progress, then opens the system installer;
+  grant "install unknown apps" when prompted and retry if needed.
 - **Preview versions:** **Settings → General → Update channel** offers Auto
   (follow the running build), Stable only, and Include previews. The install
   scripts take `--pre-release` (`-PreRelease` on Windows) or `--version 0.4.0`

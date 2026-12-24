@@ -203,7 +203,9 @@ workflow 会用 `go tool mygo build -version "$VERSION"` 覆盖它，发版不�
 `mygo.json` 的 `version` 必须与它一致（`internal/version` 的测试会检查）；发版时 workflow
 用 `-version` 覆盖构建版本。设置页与关于页通过 `internal/version` 读取并区分稳定版/预览版。
 桌面端自更新用 `internal/updater.Source`（实现 mygo `UpdateSource`）走可镜像回落的更新源；
-Android 等不能自更新的安装通过同一发布 feed（releases Atom）查询版本并下载对应 APK。
+Android 等不能自更新的安装通过同一发布 feed（releases Atom）查询版本，在应用内用同一更新源
+下载对应资产（Android 是对应 ABI 的 APK，下完经 FileProvider 拉起系统安装器；桌面手动/包管理器
+安装下载对应 DMG/安装程序/归档到下载目录并打开），都带进度与取消。
 
 流程先计算版本号、检查必需密钥，打 `v<version>` tag 并把 release 先建成预览版
 （这样 mygo 生成增量包时 `releases/latest` 仍指向上一个稳定版），然后并行构建

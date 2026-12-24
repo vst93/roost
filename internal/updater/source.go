@@ -156,6 +156,13 @@ func (b cancelBody) Close() error {
 // response. probe bounds each attempt when positive; the body stays readable
 // until it is closed, even though the attempt's context is canceled on Close.
 func (s Source) get(ctx context.Context, rawURL string, probe time.Duration) (io.ReadCloser, error) {
+	body, _, err := s.open(ctx, rawURL, probe)
+	return body, err
+}
+
+// open is get with the response's Content-Length, -1 when the server does
+// not send one.
+func (s Source) open(ctx context.Context, rawURL string, probe time.Duration) (io.ReadCloser, int64, error) {
 	client := s.client()
 	var last error
 	for _, base := range s.bases() {
@@ -185,12 +192,12 @@ func (s Source) get(ctx context.Context, rawURL string, probe time.Duration) (io
 			last = fmt.Errorf("%s: %s", u, resp.Status)
 			continue
 		}
-		return cancelBody{ReadCloser: resp.Body, cancel: cancel}, nil
+		return cancelBody{ReadCloser: resp.Body, cancel: cancel}, resp.ContentLength, nil
 	}
 	if last == nil {
 		last = errors.New("no update source configured")
 	}
-	return nil, last
+	return nil, 0, last
 }
 
 // Manifest returns the signed update manifest of the running target: the
@@ -218,6 +225,14 @@ func (s Source) Manifest(ctx context.Context, prereleases bool) (io.ReadCloser, 
 // any other URL is fetched as it is.
 func (s Source) Open(ctx context.Context, rawURL string) (io.ReadCloser, error) {
 	return s.get(ctx, rawURL, 0)
+}
+
+// OpenWithLength is Open with the response's Content-Length, -1 when the
+// server or mirror does not send one. It is what the in-app download of
+// release assets (APK, installers, archives) uses, so the progress bar knows
+// the total when it is available.
+func (s Source) OpenWithLength(ctx context.Context, rawURL string) (io.ReadCloser, int64, error) {
+	return s.open(ctx, rawURL, 0)
 }
 
 // Latest resolves the newest release from the repository's releases feed
@@ -277,6 +292,21 @@ func ReleasePageURL(tag string) string {
 // APKName is the release asset name of the side-loaded Android APK for abi.
 func APKName(ver, abi string) string {
 	return "roost-" + version.Normalize(ver) + "-" + abi + ".apk"
+}
+
+// DesktopAssetName is the release file a desktop build that cannot update
+// itself downloads for goos and goarch: the DMG on macOS, the setup
+// installer on Windows, and the portable archive on Linux.
+func DesktopAssetName(goos, goarch, ver string) string {
+	v := version.Normalize(ver)
+	switch goos {
+	case "darwin":
+		return "roost-" + v + "-" + goarch + ".dmg"
+	case "windows":
+		return "roost-setup-" + v + "-" + goarch + ".exe"
+	default:
+		return "roost-" + v + "-" + goos + "-" + goarch + ".tar.gz"
+	}
 }
 
 // AndroidABI maps a Go architecture to the Android ABI directory and APK

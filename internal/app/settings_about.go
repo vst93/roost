@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -189,15 +190,12 @@ func (a *App) aboutUpdateBlock() {
 			a.rev.Get()
 			return a.updates.phase == updateDownloading
 		}, func() {
-			ui.Show(func() bool {
-				a.rev.Get()
-				return a.updates.total > 0
-			}, func() { a.updateProgressBar() })
+			a.updateProgressBar()
 		})
 		ui.Show(func() bool {
 			a.rev.Get()
 			st := a.updates
-			return st.assetName != "" && (st.phase == updateAvailable || st.phase == updateDownloading || st.phase == updateReady)
+			return st.assetName != "" && (st.phase == updateAvailable || st.phase == updateDownloading || st.phase == updateInstalling || st.phase == updateReady || st.phase == updateFailed)
 		}, func() {
 			ui.Text(func() string {
 				a.rev.Get()
@@ -213,16 +211,39 @@ func (a *App) aboutUpdateBlock() {
 
 // updateProgressBar is the download track under the Updates status line: a
 // slim accent fill over a quiet track, drawn from the live stage so progress
-// ticks move it without remaking the block.
+// ticks move it without remaking the block. When the source did not send a
+// total, a travelling segment shows an indeterminate download instead of an
+// empty track; reduced motion rests it at a steady position.
 func (a *App) updateProgressBar() {
-	ui.Box().Style(style.Width(style.Fill), style.Height(4), style.Radius(RadiusPill)).Draw(func(p *ui.Painter, r ui.Rect) {
+	bar := ui.Box().Style(style.Width(style.Fill), style.Height(4), style.Radius(RadiusPill))
+	ui.Effect(func() {
+		a.rev.Get()
+		bar.Repaint()
+	})
+	bar.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, a.pal.fieldFill(), r.H/2)
 		st := a.updates
-		if st.total <= 0 || st.downloaded <= 0 {
+		if st.total > 0 {
+			if st.downloaded <= 0 {
+				return
+			}
+			fraction := float32(min(float64(st.downloaded)/float64(st.total), 1))
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * fraction, H: r.H}, a.pal.Accent, r.H/2)
 			return
 		}
-		fraction := float32(min(float64(st.downloaded)/float64(st.total), 1))
-		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * fraction, H: r.H}, a.pal.Accent, r.H/2)
+		w := min(r.W*0.28, r.W)
+		pos := float32(0.36)
+		if !p.ReduceMotion() {
+			const period = 1600 * time.Millisecond
+			u := float64(p.Now().UnixMilli()%period.Milliseconds()) / float64(period.Milliseconds())
+			if u > 0.5 {
+				u = 1 - u
+			}
+			pos = float32(u * 2)
+			p.RepaintAfter(time.Second / 60)
+		}
+		x := r.X + (r.W-w)*pos
+		p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: r.H}, a.pal.Accent, r.H/2)
 	})
 }
 
@@ -235,7 +256,7 @@ func (a *App) updateStatusInk() style.Color {
 		return a.pal.Blocked
 	case updateAvailable, updateReady:
 		return a.pal.Done
-	case updateChecking, updateDownloading:
+	case updateChecking, updateDownloading, updateInstalling:
 		return a.pal.Working
 	default:
 		return a.pal.Text3
@@ -249,7 +270,7 @@ func (a *App) updateActionRow() {
 	ui.DynamicOn(func() string {
 		a.rev.Get()
 		st := a.updates
-		return fmt.Sprintf("%d:%s:%s:%s:%v", st.phase, st.stage, a.updateKind(), st.available, st.pending != nil)
+		return fmt.Sprintf("%d:%s:%s:%s:%v:%v", st.phase, st.stage, a.updateKind(), st.available, st.pending != nil, st.downloadedPath != "")
 	}, func(_ string) {
 		a.updateButtons()
 	})
@@ -259,38 +280,103 @@ func (a *App) updateButtons() {
 	kind := a.updateKind()
 	st := a.updates
 	ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-		switch {
-		case st.phase == updateDownloading:
+		if st.phase == updateDownloading {
 			cancel := a.settingsButton(S("settings.cancel"))
 			cancel.OnClick(func() { a.CancelUpdateInstall() })
-		case st.phase == updateReady:
-			restart := a.settingsPrimaryButton(S("update.restart"))
-			restart.OnClick(func() { a.RestartToUpdate() })
-		case st.downloadURL != "" && (st.phase == updateAvailable || st.phase == updateFailed && st.stage == "install"):
-			switch kind {
-			case updater.KindSelf:
-				install := a.settingsPrimaryButton(S("update.install"))
-				install.OnClick(func() { a.InstallUpdate() })
-			case updater.KindAndroid:
-				download := a.settingsPrimaryButton(S("update.installAndroid"))
-				download.OnClick(func() { a.OpenUpdateDownload() })
-			default:
-				if kind.CanDownload() {
-					download := a.settingsPrimaryButton(S("update.openDownloads"))
-					download.OnClick(func() { a.OpenUpdateDownload() })
-				}
-			}
+		} else if label, action, ok := a.updatePrimaryAction(kind, st); ok {
+			primary := a.settingsPrimaryButton(label)
+			primary.OnClick(action)
 		}
 		if (st.phase == updateAvailable || st.phase == updateReady) && st.releaseTag != "" {
 			notes := a.settingsButton(S("update.releaseNotes"))
 			notes.OnClick(func() { a.OpenUpdateReleaseNotes() })
 		}
+		if kind == updater.KindAndroid && st.phase == updateFailed && st.stage == "noInstaller" && st.releaseTag != "" {
+			page := a.settingsButton(S("update.openReleasePage"))
+			page.OnClick(func() { a.OpenUpdateReleaseNotes() })
+		}
+		if (kind == updater.KindManual || kind == updater.KindPackage) && st.phase != updateChecking && st.phase != updateDownloading && st.phase != updateInstalling && st.releaseTag != "" {
+			page := a.settingsButton(S("update.openReleasePage"))
+			page.OnClick(func() { a.OpenUpdateReleaseNotes() })
+		}
 		if kind != updater.KindDev && kind != updater.KindWeb && kind != updater.KindStore {
 			check := a.settingsButton(S("update.check"))
-			if st.phase == updateChecking || st.phase == updateDownloading || st.phase == updateReady {
+			busy := st.phase == updateChecking || st.phase == updateDownloading || st.phase == updateInstalling || (st.phase == updateReady && kind == updater.KindSelf)
+			if busy {
 				check = check.Disabled(true)
 			}
 			check.OnClick(func() { a.StartUpdateCheck(true) })
 		}
 	})
+}
+
+func (a *App) updatePrimaryAction(kind updater.Kind, st updateState) (string, func(), bool) {
+	switch st.phase {
+	case updateAvailable:
+		switch kind {
+		case updater.KindSelf:
+			if st.pending == nil {
+				return "", nil, false
+			}
+			return S("update.install"), func() { a.InstallUpdate() }, true
+		case updater.KindAndroid:
+			if st.downloadedPath != "" {
+				return S("update.installAPK"), func() { a.InstallDownloadedUpdate() }, true
+			}
+			if st.assetURL == "" {
+				return "", nil, false
+			}
+			return S("update.installAndroid"), func() { a.InstallUpdate() }, true
+		case updater.KindManual, updater.KindPackage:
+			if st.assetURL == "" {
+				return "", nil, false
+			}
+			return S("update.download"), func() { a.InstallUpdate() }, true
+		}
+	case updateFailed:
+		switch st.stage {
+		case "check":
+			return S("update.retry"), func() { a.StartUpdateCheck(true) }, true
+		case "download":
+			return S("update.retry"), func() { a.InstallUpdate() }, true
+		case "permission", "install", "noInstaller":
+			if kind == updater.KindSelf {
+				if st.pending == nil {
+					return "", nil, false
+				}
+				return S("update.install"), func() { a.InstallUpdate() }, true
+			}
+			if kind == updater.KindAndroid && st.downloadedPath != "" {
+				return S("update.retryInstall"), func() { a.InstallDownloadedUpdate() }, true
+			}
+			if (kind == updater.KindManual || kind == updater.KindPackage) && st.downloadedPath != "" {
+				label := S("update.openFile")
+				if updateOpensFolder(kind, runtime.GOOS) {
+					label = S("update.openFolder")
+				}
+				return label, func() { a.InstallDownloadedUpdate() }, true
+			}
+			if st.assetURL != "" {
+				return S("update.retry"), func() { a.InstallUpdate() }, true
+			}
+		}
+	case updateReady:
+		switch kind {
+		case updater.KindSelf:
+			return S("update.restart"), func() { a.RestartToUpdate() }, true
+		case updater.KindAndroid:
+			if st.downloadedPath != "" {
+				return S("update.installAPK"), func() { a.InstallDownloadedUpdate() }, true
+			}
+		default:
+			if st.downloadedPath != "" {
+				label := S("update.openFile")
+				if updateOpensFolder(kind, runtime.GOOS) {
+					label = S("update.openFolder")
+				}
+				return label, func() { a.InstallDownloadedUpdate() }, true
+			}
+		}
+	}
+	return "", nil, false
 }

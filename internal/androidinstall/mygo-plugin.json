@@ -1,0 +1,10 @@
+{
+  "mobile": {
+    "id": "appinstall",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "AppInstallPlugin",
+      "permissions": ["REQUEST_INSTALL_PACKAGES"]
+    }
+  }
+}

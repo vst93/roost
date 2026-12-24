@@ -34,11 +34,12 @@ func (f *fakeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	body := f.body[u]
 	f.mu.Unlock()
 	return &http.Response{
-		StatusCode: code,
-		Status:     http.StatusText(code),
-		Body:       io.NopCloser(strings.NewReader(body)),
-		Header:     make(http.Header),
-		Request:    req,
+		StatusCode:    code,
+		Status:        http.StatusText(code),
+		Body:          io.NopCloser(strings.NewReader(body)),
+		Header:        make(http.Header),
+		Request:       req,
+		ContentLength: int64(len(body)),
 	}, nil
 }
 
@@ -229,5 +230,61 @@ func TestInstallKindClassification(t *testing.T) {
 	}
 	if !isWindowsAppsPath(`C:\Program Files\WindowsApps\Roost_1.0\roost.exe`) {
 		t.Error("WindowsApps path not recognized")
+	}
+}
+
+func TestSourceOpenWithLengthReportsSizeAndUnknown(t *testing.T) {
+	rt := newFakeTransport()
+	asset := gh + "/releases/download/v0.4.0/roost-0.4.0-linux-amd64.tar.gz"
+	rt.status[asset] = http.StatusOK
+	rt.body[asset] = "12345678"
+	src := testSource(rt, []string{}, false)
+	body, n, err := src.OpenWithLength(context.Background(), asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	if n != 8 {
+		t.Fatalf("OpenWithLength size = %d, want 8", n)
+	}
+	// A response without Content-Length reports -1, which the UI treats as an
+	// unknown total.
+	unknown := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode:    http.StatusOK,
+			Status:        http.StatusText(http.StatusOK),
+			Body:          io.NopCloser(strings.NewReader("abc")),
+			Header:        make(http.Header),
+			Request:       req,
+			ContentLength: -1,
+		}, nil
+	})
+	src = testSource(unknown, []string{}, false)
+	body, n, err = src.OpenWithLength(context.Background(), asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.Close()
+	if n != -1 {
+		t.Fatalf("OpenWithLength without Content-Length = %d, want -1", n)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestDesktopAssetName(t *testing.T) {
+	cases := []struct {
+		goos, goarch, ver, want string
+	}{
+		{"darwin", "arm64", "v0.4.0", "roost-0.4.0-arm64.dmg"},
+		{"windows", "amd64", "0.4.0", "roost-setup-0.4.0-amd64.exe"},
+		{"linux", "arm64", "0.4.0-preview.1", "roost-0.4.0-preview.1-linux-arm64.tar.gz"},
+	}
+	for _, tc := range cases {
+		if got := DesktopAssetName(tc.goos, tc.goarch, tc.ver); got != tc.want {
+			t.Errorf("DesktopAssetName(%s, %s, %s) = %q, want %q", tc.goos, tc.goarch, tc.ver, got, tc.want)
+		}
 	}
 }

@@ -4,16 +4,23 @@ package app
 //
 // Version numbers come from internal/version; the desktop self-update is
 // mygo's signed updater (UpdateSource = internal/updater's mirror-aware
-// source); Android and package-manager installs have no in-app installer, so
-// they check the same release feed and open the matching download instead.
+// source). Android, Windows/macOS installers that cannot replace themselves,
+// and package-manager builds all stream the matching release asset through the
+// same source with progress inside the About page: Android hands the APK to
+// the system installer through a native plugin, desktop builds open the
+// downloaded DMG/installer or its Downloads folder.
 // Every update check writes at most once a day, remembers the version it
 // announced, and never blocks the UI thread: network work runs in goroutines
 // and state changes are handed back through a.update.
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log"
+	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -38,6 +45,7 @@ const (
 	updateUpToDate
 	updateAvailable
 	updateDownloading
+	updateInstalling
 	updateReady
 	updateFailed
 	updateUnsupported
@@ -46,39 +54,44 @@ const (
 // updateCandidate is a newer version found by either updater path. self is
 // set only when mygo's updater can install it in place.
 type updateCandidate struct {
-	Version     string
-	Notes       string
-	self        *mygo.Update
-	releaseTag  string
-	downloadURL string
-	assetName   string
+	Version    string
+	Notes      string
+	self       *mygo.Update
+	releaseTag string
+	assetName  string
+	assetURL   string
 }
 
 // updateState is the update UI state. It lives on the UI thread: handlers
 // read and change it there, and background work hands its result over with
 // a.update.
 type updateState struct {
-	phase       updatePhase
-	stage       string // "check" or "install" while failed
-	available   string
-	releaseTag  string
-	downloadURL string
-	assetName   string
-	downloaded  int64
-	total       int64
-	pending     *mygo.Update
-	cancel      context.CancelFunc
+	phase          updatePhase
+	stage          string // "check", "download", "install", "permission" or "noInstaller" while failed
+	available      string
+	releaseTag     string
+	assetName      string
+	assetURL       string
+	downloadedPath string
+	downloaded     int64
+	total          int64
+	pending        *mygo.Update
+	cancel         context.CancelFunc
 }
 
-// updateHooks lets tests replace the network, system clock and install
-// steps. Nil fields use the real implementation.
+// updateHooks lets tests replace the network, system clock, download,
+// opening and install steps. Nil fields use the real implementation.
 type updateHooks struct {
-	kind    updater.Kind
-	check   func(context.Context) (*mygo.Update, error)
-	latest  func(context.Context, bool) (updater.Release, error)
-	install func(context.Context, *mygo.Update, func(downloaded, total int64)) error
-	open    func(string)
-	now     func() time.Time
+	kind        updater.Kind
+	check       func(context.Context) (*mygo.Update, error)
+	latest      func(context.Context, bool) (updater.Release, error)
+	install     func(context.Context, *mygo.Update, func(downloaded, total int64)) error
+	open        func(string)
+	now         func() time.Time
+	openAsset   func(context.Context, string) (io.ReadCloser, int64, error)
+	installAPK  func(context.Context, string) error
+	openPath    func(string) error
+	downloadDir func() (string, error)
 }
 
 func (a *App) settingsSnapshot() store.Settings {
@@ -144,7 +157,7 @@ func (a *App) startUpdateLoop() {
 	if a.ctx == nil {
 		return
 	}
-	mygo.Power.OnResume(func() { a.autoUpdateCheck() })
+	mygo.Power.OnResume(func() { a.update(func() { a.onUpdateResume() }) })
 	go func() {
 		timer := time.NewTimer(updateFirstCheckDelay)
 		defer timer.Stop()
@@ -162,6 +175,18 @@ func (a *App) startUpdateLoop() {
 
 func (a *App) autoUpdateCheck() {
 	a.update(func() { a.StartUpdateCheck(false) })
+}
+
+// onUpdateResume is the foreground pass. Android's installer is a separate
+// system activity: when roost comes back after opening it (the version is
+// still the running one), re-check right away so the person is not stuck on
+// a desktop "restart" state. Other kinds keep the once-a-day gate.
+func (a *App) onUpdateResume() {
+	if a.updateKind() == updater.KindAndroid && a.updates.phase == updateReady {
+		a.StartUpdateCheck(true)
+		return
+	}
+	a.StartUpdateCheck(false)
 }
 
 func (a *App) saveUpdateSetting(fn func(*store.Settings)) {
@@ -192,7 +217,7 @@ func (a *App) StartUpdateCheck(user bool) {
 	kind := a.updateKind()
 	cur := roostversion.Current()
 	s := a.settingsSnapshot()
-	running := a.updates.phase == updateChecking || a.updates.phase == updateDownloading
+	running := a.updates.phase == updateChecking || a.updates.phase == updateDownloading || a.updates.phase == updateInstalling
 	if running {
 		return
 	}
@@ -224,8 +249,7 @@ func (a *App) StartUpdateCheck(user bool) {
 		a.updates.stage = ""
 		a.updates.available = ""
 		a.updates.releaseTag = ""
-		a.updates.downloadURL = ""
-		a.updates.assetName = ""
+		a.updates.assetURL = ""
 		a.updates.downloaded, a.updates.total = 0, 0
 		a.updates.pending = nil
 		a.refresh()
@@ -247,11 +271,10 @@ func (a *App) StartUpdateCheck(user bool) {
 			if up != nil {
 				tag := roostversion.Tag(up.Version)
 				cand = &updateCandidate{
-					Version:     up.Version,
-					Notes:       up.Notes,
-					self:        up,
-					releaseTag:  tag,
-					downloadURL: updater.ReleasePageURL(tag),
+					Version:    up.Version,
+					Notes:      up.Notes,
+					self:       up,
+					releaseTag: tag,
 				}
 			}
 		} else {
@@ -262,11 +285,16 @@ func (a *App) StartUpdateCheck(user bool) {
 				rel, err = src.Latest(ctx, pre)
 			}
 			if err == nil && roostversion.Compare(rel.Version, cur) > 0 {
-				cand = &updateCandidate{Version: rel.Version, releaseTag: rel.Tag, downloadURL: updater.ReleasePageURL(rel.Tag)}
-				if kind == updater.KindAndroid {
+				cand = &updateCandidate{Version: rel.Version, releaseTag: rel.Tag}
+				switch kind {
+				case updater.KindAndroid:
 					abi := updater.AndroidABI(runtime.GOARCH)
 					cand.assetName = updater.APKName(rel.Version, abi)
-					cand.downloadURL = src.AssetURL(rel.Tag, cand.assetName)
+				case updater.KindPackage, updater.KindManual:
+					cand.assetName = updater.DesktopAssetName(runtime.GOOS, runtime.GOARCH, rel.Version)
+				}
+				if cand.assetName != "" {
+					cand.assetURL = src.AssetURL(rel.Tag, cand.assetName)
 				}
 			}
 		}
@@ -282,15 +310,24 @@ func (a *App) finishUpdateCheck(user bool, kind updater.Kind, cand *updateCandid
 		if user {
 			a.updates.phase = updateFailed
 			a.updates.stage = "check"
+			a.updates.assetName = ""
+			a.updates.assetURL = ""
+			a.updates.downloadedPath = ""
 			return
 		}
 		a.saveUpdateSetting(func(s *store.Settings) { s.UpdateCheckedOn = today })
 		return
 	}
 	a.saveUpdateSetting(func(s *store.Settings) { s.UpdateCheckedOn = today })
+	oldAsset := a.updates.assetName
+	oldPath := a.updates.downloadedPath
 	if cand == nil {
 		a.updates.pending = nil
 		a.updates.available = ""
+		a.updates.releaseTag = ""
+		a.updates.assetName = ""
+		a.updates.assetURL = ""
+		a.updates.downloadedPath = ""
 		if user {
 			a.updates.phase = updateUpToDate
 		} else {
@@ -302,9 +339,17 @@ func (a *App) finishUpdateCheck(user bool, kind updater.Kind, cand *updateCandid
 	a.updates.stage = ""
 	a.updates.available = cand.Version
 	a.updates.releaseTag = cand.releaseTag
-	a.updates.downloadURL = cand.downloadURL
 	a.updates.assetName = cand.assetName
+	a.updates.assetURL = cand.assetURL
 	a.updates.downloaded, a.updates.total = 0, 0
+	if cand.assetName != "" && cand.assetName == oldAsset {
+		a.updates.downloadedPath = oldPath
+	} else {
+		a.updates.downloadedPath = ""
+		if oldPath != "" {
+			_ = os.Remove(oldPath)
+		}
+	}
 	a.updates.pending = cand.self
 	notified := a.settingsSnapshot().UpdateNotifiedVersion
 	if !user && notified != cand.Version {
@@ -313,9 +358,31 @@ func (a *App) finishUpdateCheck(user bool, kind updater.Kind, cand *updateCandid
 	}
 }
 
-// InstallUpdate downloads and installs the available self-update, reporting
-// progress inline on the About page.
+// InstallUpdate starts the download (and for the signed desktop updater the
+// install) of the available update, reporting progress inline on the About
+// page.
 func (a *App) InstallUpdate() {
+	if a.ctx == nil {
+		return
+	}
+	kind := a.updateKind()
+	if kind == updater.KindSelf {
+		a.installSelfUpdate()
+		return
+	}
+	if a.updates.phase == updateChecking || a.updates.phase == updateDownloading || a.updates.phase == updateInstalling {
+		return
+	}
+	if a.updates.assetURL == "" || a.updates.assetName == "" {
+		return
+	}
+	if a.updates.phase != updateAvailable && !(a.updates.phase == updateFailed && (a.updates.stage == "download" || a.updates.stage == "install" || a.updates.stage == "permission" || a.updates.stage == "noInstaller")) {
+		return
+	}
+	a.startAssetDownload(kind)
+}
+
+func (a *App) installSelfUpdate() {
 	if a.updates.pending == nil || a.ctx == nil {
 		return
 	}
@@ -374,6 +441,158 @@ func (a *App) InstallUpdate() {
 	}()
 }
 
+// startAssetDownload streams the release asset (APK, installer, archive)
+// into the app's cache or Downloads directory through the mirror-aware source.
+func (a *App) startAssetDownload(kind updater.Kind) {
+	dir, err := a.updateDownloadDir(kind)
+	if err != nil {
+		log.Printf("roost: preparing update download: %v", err)
+		a.updates.phase = updateFailed
+		a.updates.stage = "download"
+		a.updates.downloaded, a.updates.total = 0, 0
+		a.refresh()
+		return
+	}
+	if a.updates.cancel != nil {
+		a.updates.cancel()
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.updates.cancel = cancel
+	a.updates.phase = updateDownloading
+	a.updates.stage = ""
+	a.updates.downloadedPath = ""
+	a.updates.downloaded, a.updates.total = 0, 0
+	a.refresh()
+	assetURL, assetName := a.updates.assetURL, a.updates.assetName
+	dest := filepath.Join(dir, assetName)
+	hooks := a.updateHooks
+	src := a.updateSource()
+	open := hooks.openAsset
+	if open == nil {
+		open = src.OpenWithLength
+	}
+	go func() {
+		body, total, err := open(ctx, assetURL)
+		if err != nil {
+			a.finishAssetDownload(kind, dest, err)
+			return
+		}
+		defer body.Close()
+		if total < 0 {
+			total = 0
+		}
+		a.update(func() {
+			if a.updates.phase == updateDownloading {
+				a.updates.downloaded, a.updates.total = 0, total
+			}
+		})
+		_, err = saveUpdateAsset(ctx, body, total, dest, func(downloaded, total int64) {
+			a.update(func() {
+				if a.updates.phase == updateDownloading {
+					a.updates.downloaded, a.updates.total = downloaded, total
+				}
+			})
+		})
+		a.finishAssetDownload(kind, dest, err)
+	}()
+}
+
+func (a *App) finishAssetDownload(kind updater.Kind, dest string, err error) {
+	a.update(func() {
+		if a.updates.phase != updateDownloading {
+			return
+		}
+		a.updates.cancel = nil
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				a.updates.phase = updateAvailable
+				a.updates.downloaded, a.updates.total = 0, 0
+				return
+			}
+			log.Printf("roost: downloading update failed: %v", err)
+			a.updates.phase = updateFailed
+			a.updates.stage = "download"
+			a.updates.downloaded, a.updates.total = 0, 0
+			return
+		}
+		a.updates.downloadedPath = dest
+		if kind == updater.KindAndroid {
+			a.startAPKInstall(dest)
+			return
+		}
+		a.updates.phase = updateReady
+		a.updates.stage = ""
+		if err := a.openDownloadedUpdate(); err != nil {
+			log.Printf("roost: opening downloaded update: %v", err)
+			a.updates.phase = updateFailed
+			a.updates.stage = "install"
+		}
+	})
+}
+
+// InstallDownloadedUpdate opens the already-downloaded file again: Android
+// hands the cached APK to the installer, desktops reopen the file or folder.
+func (a *App) InstallDownloadedUpdate() {
+	if a.ctx == nil || a.updates.downloadedPath == "" {
+		return
+	}
+	if a.updates.phase == updateChecking || a.updates.phase == updateDownloading || a.updates.phase == updateInstalling {
+		return
+	}
+	path := a.updates.downloadedPath
+	if a.updateKind() == updater.KindAndroid {
+		a.startAPKInstall(path)
+		return
+	}
+	if err := a.openDownloadedUpdate(); err != nil {
+		log.Printf("roost: opening downloaded update: %v", err)
+		a.updates.phase = updateFailed
+		a.updates.stage = "install"
+		a.refresh()
+		return
+	}
+	a.updates.phase = updateReady
+	a.updates.stage = ""
+	a.refresh()
+}
+
+func (a *App) startAPKInstall(path string) {
+	if a.ctx == nil {
+		return
+	}
+	a.updates.cancel = nil
+	a.updates.phase = updateInstalling
+	a.updates.stage = ""
+	a.refresh()
+	installer := a.apkInstaller()
+	go func() {
+		err := installer.Install(a.ctx, path)
+		a.update(func() { a.finishAPKInstall(path, err) })
+	}()
+}
+
+func (a *App) finishAPKInstall(path string, err error) {
+	if a.updates.phase != updateInstalling {
+		return
+	}
+	a.updates.cancel = nil
+	if err != nil {
+		if errors.Is(err, context.Canceled) || a.ctx.Err() != nil {
+			a.updates.phase = updateReady
+			return
+		}
+		log.Printf("roost: opening the Android installer: %v", err)
+		a.updates.phase = updateFailed
+		a.updates.stage = apkInstallStage(err)
+		return
+	}
+	// The system installer is a separate activity; the process is killed
+	// when the new package is installed, so the About page only says the
+	// installer opened and invites a re-check, never "restart".
+	a.updates.phase = updateReady
+	a.updates.stage = ""
+}
+
 func (a *App) CancelUpdateInstall() {
 	if a.updates.phase != updateDownloading {
 		return
@@ -389,13 +608,6 @@ func (a *App) CancelUpdateInstall() {
 
 func (a *App) RestartToUpdate() {
 	mygo.App.Relaunch()
-}
-
-// OpenUpdateDownload opens the release's APK or release page in the browser.
-// With mirror acceleration on, the URL goes through the first mirror, since
-// a browser cannot fall back between sources.
-func (a *App) OpenUpdateDownload() {
-	a.openUpdateURL(a.updates.downloadURL)
 }
 
 func (a *App) OpenUpdateReleaseNotes() {
@@ -451,18 +663,35 @@ func (a *App) updateStatusText() string {
 	case updateAvailable:
 		return fmt.Sprintf(S("update.available"), "v"+st.available)
 	case updateDownloading:
-		if st.total > 0 {
-			pct := st.downloaded * 100 / st.total
-			return fmt.Sprintf(S("update.downloading"), "v"+st.available, pct, formatAttachmentSize(st.downloaded), formatAttachmentSize(st.total))
-		}
-		return fmt.Sprintf(S("update.downloadingUnknown"), "v"+st.available, formatAttachmentSize(st.downloaded))
+		return updateDownloadText(st.available, st.downloaded, st.total)
+	case updateInstalling:
+		return S("update.installing")
 	case updateReady:
-		return fmt.Sprintf(S("update.ready"), "v"+st.available)
+		switch kind {
+		case updater.KindAndroid:
+			return fmt.Sprintf(S("update.androidReady"), "v"+st.available)
+		case updater.KindSelf:
+			return fmt.Sprintf(S("update.ready"), "v"+st.available)
+		default:
+			key := "update.downloadedInstaller"
+			if updateOpensFolder(kind, runtime.GOOS) {
+				key = "update.downloadedArchive"
+			}
+			return fmt.Sprintf(S(key), "v"+st.available)
+		}
 	case updateFailed:
-		if st.stage == "install" {
+		switch st.stage {
+		case "check":
+			return S("update.failedCheck")
+		case "download":
+			return S("update.failedDownload")
+		case "permission":
+			return S("update.failedPermission")
+		case "noInstaller":
+			return S("update.failedNoInstaller")
+		default:
 			return S("update.failedInstall")
 		}
-		return S("update.failedCheck")
 	case updateUnsupported:
 		return ""
 	default:
