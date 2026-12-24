@@ -24,6 +24,9 @@ func (*terminalScreen) paddingMatches(float32, float32) bool      { return true 
 func (*terminalScreen) Close()                                    {}
 func (*terminalScreen) noteSize(*termPane)                        {}
 func (*terminalScreen) applyLook(Palette, string, float32, bool)  {}
-func (*terminalScreen) draw(*termPane, Palette, string, float32, bool, bool) bool {
+func (*terminalScreen) draw(*termPane, Palette, string, float32, bool, bool, bool) bool {
 	return false
 }
+func (*terminalScreen) setReady(*termPane, bool)   {}
+func (*terminalScreen) allowCursor(bool)           {}
+func (*terminalScreen) armResizeRetry(*ui.Context) {}
