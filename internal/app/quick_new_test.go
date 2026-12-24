@@ -90,3 +90,30 @@ func TestAgentChatHeaderNewClonesTheCurrentAgentSession(t *testing.T) {
 		t.Fatalf("clone saw cwd=%q agent=%q", fixture.fromCwd, fixture.fromAgt)
 	}
 }
+
+func TestSlashNewClonesTheCurrentAgentSession(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	fixture := &quickNewFixture{workspaceFixture: workspaceFixture{sent: make(chan string, 2)}}
+	src := core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}
+	a.client.Add(t.Context(), src, func(core.Source) (adapter.Adapter, error) {
+		return fixture, nil
+	})
+	waitConnState(t, a, src.ID, client.StateConnected)
+	waitSessions(t, a)
+	a.open(core.SessionKey{Source: "herdr", ID: "w1:p2"})
+	waitLoad(t, a)
+	if !a.submitCommand("/new") {
+		t.Fatal("/new was not handled as a host command")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if a.hasSel.Get() && a.selected.Get() == (core.SessionKey{Source: "herdr", ID: "w2:p1"}) {
+			break
+		}
+		waitTickOf(a)
+	}
+	if got := a.selected.Get(); got != (core.SessionKey{Source: "herdr", ID: "w2:p1"}) {
+		t.Fatalf("selected = %+v, want the cloned session", got)
+	}
+}

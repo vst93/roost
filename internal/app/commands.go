@@ -365,7 +365,7 @@ func (a *App) hostCommands(k core.SessionKey, s core.Session) []core.Command {
 			Mode: core.CommandModePicker, Origin: core.CommandOriginHost,
 		})
 	}
-	if a.capsOf(k).Has(core.CapNew) {
+	if a.capsOf(k).Has(core.CapNew) || a.canCloneSession(s) {
 		out = append(out, core.Command{
 			Name: "new", Description: S("command.desc.new"), Aliases: []string{"new-chat"},
 			Mode: core.CommandModePicker, Origin: core.CommandOriginHost,

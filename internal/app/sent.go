@@ -82,14 +82,23 @@ func attachmentRefLine(line string, atts []core.Attachment) bool {
 		}
 	}
 	// A reference the runtime rewrote (Hermes stages the file under its own
-	// path and answers "@file:<staged>") is still a reference: it carries the
-	// @file: prefix no person types, or it names an absolute path with no
-	// sentence around it. Only accepted when the message actually had files,
+	// path and answers "@file:<staged>", and a terminal-backed agent stores
+	// the materialized or uploaded path as a bare line for a pasted image) is
+	// still a reference. Only accepted when the message actually had files,
 	// which is the caller's condition.
 	if strings.HasPrefix(l, "@file:") {
 		return true
 	}
+	if strings.HasPrefix(l, "@\"") && strings.HasSuffix(l, "\"") && len(l) >= 4 {
+		return true
+	}
+	if strings.HasPrefix(l, "@'") && strings.HasSuffix(l, "'") && len(l) >= 4 {
+		return true
+	}
 	if strings.HasPrefix(l, "@") && strings.ContainsAny(l, "/\\") && !strings.ContainsAny(l, " \t") {
+		return true
+	}
+	if isAbsoluteRefPath(l) {
 		return true
 	}
 	return false
