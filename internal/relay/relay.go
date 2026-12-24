@@ -263,7 +263,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/hermes-target/", s.withProxyAuth(s.handleHermesTargetProxy))
 	mux.HandleFunc("/v1/server/status", s.withAuth(s.handleServerStatus))
 	mux.HandleFunc("/v1/server/update", s.withAuth(s.handleServerUpdate))
-	return s.withCORS(mux)
+	return s.withCORS(withGzip(mux))
 }
 
 func (s *Server) originAllowed(r *http.Request) bool {
@@ -1037,7 +1037,7 @@ func (s *Server) handleRPCStream(w http.ResponseWriter, r *http.Request) {
 func (s *Server) acceptWebSocket(w http.ResponseWriter, r *http.Request) (*websocket.Conn, error) {
 	acceptOpts := &websocket.AcceptOptions{
 		OriginPatterns:  append([]string(nil), s.allowedOrigins...),
-		CompressionMode: websocket.CompressionDisabled,
+		CompressionMode: websocket.CompressionContextTakeover,
 	}
 	if s.allowAnyOrigin {
 		acceptOpts.InsecureSkipVerify = true

@@ -15,7 +15,7 @@ func dialStream(ctx context.Context, url string, tr *http.Transport, headers htt
 	ws, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{
 		HTTPClient:      &http.Client{Transport: tr},
 		HTTPHeader:      headers,
-		CompressionMode: websocket.CompressionDisabled,
+		CompressionMode: websocket.CompressionContextTakeover,
 	})
 	if err != nil {
 		if resp != nil {
