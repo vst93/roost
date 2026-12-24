@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -205,9 +206,15 @@ if [ "$off" -gt 0 ] && [ -n "$want" ] && [ "$s" -ge "$off" ]; then
     h=$(head -c "$off" "$p" | shasum -a 256 | cut -d " " -f 1)
   fi
 fi
-printf '%s %s %s\n' "$s" "$m" "$h" || exit 5
+gz="-"
+if command -v gzip >/dev/null 2>&1; then gz="gz"; fi
+printf '%s %s %s %s\n' "$s" "$m" "$h" "$gz" || exit 5
 if [ "$s" -gt "$off" ]; then
-  tail -c "+$((off+1))" "$p" || exit 6
+  if [ "$gz" = "gz" ]; then
+    tail -c "+$((off+1))" "$p" | gzip -c || exit 6
+  else
+    tail -c "+$((off+1))" "$p" || exit 6
+  fi
 fi
 exit 0`
 
@@ -249,7 +256,7 @@ func fetchSSHFileOnce(ctx context.Context, client *ssh.Client, path string, offs
 		return 0, 0, "", false, err
 	}
 	fields := strings.Fields(line)
-	if len(fields) < 2 || len(fields) > 3 {
+	if len(fields) < 2 || len(fields) > 4 {
 		if waitErr := sess.Wait(); waitErr != nil {
 			return 0, 0, "", false, waitErr
 		}
@@ -266,11 +273,33 @@ func fetchSSHFileOnce(ctx context.Context, client *ssh.Client, path string, offs
 		return 0, 0, "", false, fmt.Errorf("unexpected mtime %q", fields[1])
 	}
 	remotePrefix = "-"
-	if len(fields) == 3 {
+	if len(fields) >= 3 {
 		remotePrefix = fields[2]
 	}
+	compressed := false
+	if len(fields) == 4 {
+		switch fields[3] {
+		case "gz":
+			compressed = true
+		case "-":
+		default:
+			_ = sess.Wait()
+			return 0, 0, "", false, fmt.Errorf("unexpected header %q", line)
+		}
+	}
 	if size > offset {
-		if _, err := io.Copy(dst, rd); err != nil {
+		var body io.Reader = rd
+		var zr *gzip.Reader
+		if compressed {
+			zr, err = gzip.NewReader(rd)
+			if err != nil {
+				_ = sess.Wait()
+				return 0, 0, remotePrefix, false, err
+			}
+			defer zr.Close()
+			body = zr
+		}
+		if _, err := io.Copy(dst, body); err != nil {
 			_ = sess.Wait()
 			return 0, 0, remotePrefix, true, err
 		}
@@ -329,11 +358,21 @@ const sshFileTailScript = `p="$1"; n="$2"
 [ -r "$p" ] || exit 3
 s=$(wc -c < "$p") || exit 4
 m=$(stat -c %Y "$p" 2>/dev/null || stat -f %m "$p" 2>/dev/null || echo 0)
-printf '%s %s\n' "$s" "$m" || exit 5
+gz="-"
+if command -v gzip >/dev/null 2>&1; then gz="gz"; fi
+printf '%s %s %s\n' "$s" "$m" "$gz" || exit 5
 if [ "$s" -gt "$n" ]; then
-  tail -c "$n" "$p" || exit 6
+  if [ "$gz" = "gz" ]; then
+    tail -c "$n" "$p" | gzip -c || exit 6
+  else
+    tail -c "$n" "$p" || exit 6
+  fi
 elif [ "$s" -gt 0 ]; then
-  cat "$p" || exit 6
+  if [ "$gz" = "gz" ]; then
+    cat "$p" | gzip -c || exit 6
+  else
+    cat "$p" || exit 6
+  fi
 fi
 exit 0`
 
@@ -366,7 +405,7 @@ func fetchSSHFileTailOnce(ctx context.Context, client *ssh.Client, path string, 
 		return 0, 0, false, err
 	}
 	fields := strings.Fields(line)
-	if len(fields) != 2 {
+	if len(fields) < 2 || len(fields) > 3 {
 		if waitErr := sess.Wait(); waitErr != nil {
 			return 0, 0, false, waitErr
 		}
@@ -382,7 +421,28 @@ func fetchSSHFileTailOnce(ctx context.Context, client *ssh.Client, path string, 
 		_ = sess.Wait()
 		return 0, 0, false, fmt.Errorf("unexpected mtime %q", fields[1])
 	}
-	if _, err := io.Copy(dst, rd); err != nil {
+	compressed := false
+	if len(fields) == 3 {
+		switch fields[2] {
+		case "gz":
+			compressed = true
+		case "-":
+		default:
+			_ = sess.Wait()
+			return 0, 0, false, fmt.Errorf("unexpected header %q", line)
+		}
+	}
+	body := io.Reader(rd)
+	if compressed && size > 0 {
+		zr, err := gzip.NewReader(rd)
+		if err != nil {
+			_ = sess.Wait()
+			return 0, 0, false, err
+		}
+		defer zr.Close()
+		body = zr
+	}
+	if _, err := io.Copy(dst, body); err != nil {
 		_ = sess.Wait()
 		return 0, 0, true, err
 	}

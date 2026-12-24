@@ -138,15 +138,15 @@ func dialSSHStdioOnce(ctx context.Context, cfg SSHConfig) (net.Conn, error) {
 
 // A Herdr JSON-RPC request opens its own channel because the API socket closes
 // after one answer. Opening that channel costs a round trip before the request
-// bytes can leave; keeping a few already-open channels per target hides that
-// round trip when the person moves between agents or panes and the window
-// fires several reads at once (list, layout, screen, usage). Herdr closes a
-// socket that sends no initial request within 5 seconds, so each spare lives a
-// little less than that and is released unused rather than lingering as a dead
-// channel.
+// bytes can leave; keeping up to six already-open channels per target hides
+// that round trip when the person moves between agents or panes and the window
+// fires several reads at once (list, layout, screen, usage, detail and
+// preview). Herdr closes a socket that sends no initial request within 5
+// seconds, so each spare lives a little less than that and is released unused
+// rather than lingering as a dead channel.
 const (
 	sshSpareTTL = 4 * time.Second
-	sshSpareMax = 3
+	sshSpareMax = 6
 )
 
 type sshSpareEntry struct {
