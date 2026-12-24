@@ -7,9 +7,11 @@
 #   curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --pre-release
 #   curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh | bash -s -- --version 0.4.0
 #
-# 国内网络：GitHub 直连失败时会自动改用镜像；也可以加 --skip-github 只用镜像，
-# 或用 --mirror <url> 指定镜像前缀。curl 会读取 HTTPS_PROXY / ALL_PROXY 环境变量。
-# Windows 使用 scripts/install.ps1。
+# Behind a restricted network, GitHub failures fall back to mirrors; pass
+# --skip-github to use mirrors only, or --mirror <url> for a custom prefix.
+# curl honors HTTPS_PROXY / ALL_PROXY.
+# Messages are English by default; pass --lang zh (or ROOST_LANG=zh) for Chinese.
+# Windows: use scripts/install.ps1.
 
 set -euo pipefail
 
@@ -27,56 +29,183 @@ OPT_PRE_RELEASE=false
 OPT_YES=false
 SKIP_GITHUB="${SKIP_GITHUB:-0}"
 OPT_MIRROR="${ROOST_MIRROR:-}"
+UI_LANG="${ROOST_LANG:-en}"
 TEMP_DIR=""
+MOUNTED_VOLUME=""
+CURL_PID=""
+
+[[ "$UI_LANG" == zh* ]] && UI_LANG=zh || UI_LANG=en
 
 if [[ -t 2 ]]; then
-  BLUE='\033[1;34m'
-  YELLOW='\033[1;33m'
-  RED='\033[1;31m'
+  TTY=1
+  ACCENT='\033[38;5;81m'
+  BOLD='\033[1m'
+  DIM='\033[38;5;244m'
+  GREEN='\033[38;5;114m'
+  YELLOW='\033[38;5;221m'
+  RED='\033[38;5;203m'
   RESET='\033[0m'
 else
-  BLUE=''
-  YELLOW=''
-  RED=''
-  RESET=''
+  TTY=0
+  ACCENT='' BOLD='' DIM='' GREEN='' YELLOW='' RED='' RESET=''
 fi
 
-info()  { printf "%b==>%b %s\n" "$BLUE" "$RESET" "$*" >&2; }
-warn()  { printf "%b!!%b %s\n" "$YELLOW" "$RESET" "$*" >&2; }
-error() { printf "%b!!%b %s\n" "$RED" "$RESET" "$*" >&2; exit 1; }
-
-need() {
-  command -v "$1" >/dev/null 2>&1 || error "需要 '$1'，请先安装后重试。"
-}
-
-cleanup() {
-  if [[ -n "$TEMP_DIR" && -d "$TEMP_DIR" ]]; then
-    rm -rf "$TEMP_DIR"
-  fi
-}
-trap cleanup EXIT
-
-usage() {
-  cat <<'EOF'
-roost 安装脚本
-
-用法:
-  install.sh [选项]
-
-选项:
-  -v, --version <版本>      安装指定版本 (如 0.4.0)
+# t <key> [printf args...]: localized one-line message.
+t() {
+  local key="$1"
+  shift
+  local fmt=""
+  if [[ "$UI_LANG" == "zh" ]]; then
+    case "$key" in
+      usage_header) fmt='roost 安装脚本' ;;
+      usage_usage) fmt='用法:' ;;
+      usage_cmd) fmt='  install.sh [选项]' ;;
+      usage_options) fmt='选项:' ;;
+      usage_help) fmt='  -v, --version <版本>      安装指定版本 (如 0.4.0)
   -p, --pre-release         安装最新预览版
   -y, --yes                 不询问确认，适用于自动化环境
       --skip-github         只使用 GitHub 镜像下载
       --mirror <url>        指定镜像前缀，如 https://ghfast.top
-  -h, --help                显示帮助
-EOF
+      --lang <en|zh>        输出语言（默认英文）
+  -h, --help                显示帮助' ;;
+      need) fmt="需要 '%s'，请先安装后重试。" ;;
+      err_missing_version) fmt="%s 需要一个版本号。" ;;
+      err_missing_mirror) fmt="--mirror 需要一个地址。" ;;
+      err_unknown_arg) fmt="未知参数: %s (使用 --help 查看帮助)" ;;
+      err_conflict) fmt="--version 和 --pre-release 不能同时使用。" ;;
+      err_os) fmt="不支持的操作系统: %s" ;;
+      err_arch) fmt="不支持的架构: %s" ;;
+      pinned) fmt="指定版本: %s" ;;
+      err_no_version) fmt="无法获取最新版本号，请检查网络，或用 --version 指定版本。" ;;
+      latest_stable) fmt="最新稳定版: %s" ;;
+      latest_pre) fmt="最新预览版: %s" ;;
+      downloading) fmt="下载 %s" ;;
+      mirror) fmt="尝试镜像: %s" ;;
+      err_download) fmt="下载失败: %s\n请检查网络，或稍后重试；也可以用 --mirror 指定镜像。" ;;
+      warn_no_sums) fmt="未获取到 SHA256SUMS，跳过校验。" ;;
+      warn_no_entry) fmt="SHA256SUMS 中没有 %s，跳过校验。" ;;
+      err_checksum) fmt="%s 校验和不匹配，已中止安装。" ;;
+      verified) fmt="校验通过: %s" ;;
+      confirm_mac) fmt="将 roost 安装到 /Applications？" ;;
+      confirm_apt) fmt="使用 apt 安装 %s 及所需依赖？" ;;
+      confirm_rpm) fmt="使用 %s 安装 %s 及所需依赖？" ;;
+      confirm_tar) fmt="安装 roost 到 %s？" ;;
+      err_no_tty) fmt="当前环境无法交互确认；自动化安装请添加 --yes。" ;;
+      err_read) fmt="无法读取确认；自动化安装请添加 --yes。" ;;
+      err_cancel) fmt="已取消安装。" ;;
+      detected_macos) fmt="检测到 macOS (%s)" ;;
+      detected_linux) fmt="检测到 Linux (%s)" ;;
+      detected_debian) fmt="检测到 Debian / Ubuntu" ;;
+      detected_rpm) fmt="检测到 RPM 系发行版 (%s)" ;;
+      err_mount) fmt="无法挂载安装镜像: %s" ;;
+      mac_done) fmt="安装完成，可从启动台打开 roost。" ;;
+      mac_cleanup) fmt="清理挂载的镜像失败: %s" ;;
+      linux_no_pacman) fmt="没有 pacman 专用包，改用归档安装到 %s。" ;;
+      linux_no_pm) fmt="未检测到常见包管理器，改用归档安装到 %s。" ;;
+      linux_done) fmt="安装完成。以后重新运行本脚本即可升级。" ;;
+      linux_tar_done) fmt="安装完成。可从应用菜单或运行 %s 打开。" ;;
+      linux_tar_gtk) fmt="需要 GTK 4.14+（以及可用的显示环境）。以后重新运行本脚本即可升级。" ;;
+      err_tar_format) fmt="%s 不是 .tar.gz 归档。" ;;
+      err_tar_traversal) fmt="归档中包含越界路径，已中止。" ;;
+      err_tar_missing) fmt="归档中没有 roost 可执行文件。" ;;
+    esac
+  else
+    case "$key" in
+      usage_header) fmt='roost installer' ;;
+      usage_usage) fmt='Usage:' ;;
+      usage_cmd) fmt='  install.sh [options]' ;;
+      usage_options) fmt='Options:' ;;
+      usage_help) fmt='  -v, --version <ver>       Install a specific version (e.g. 0.4.0)
+  -p, --pre-release         Install the latest pre-release
+  -y, --yes                 Skip confirmation prompts (unattended)
+      --skip-github         Download through GitHub mirrors only
+      --mirror <url>        Use a custom mirror prefix, e.g. https://ghfast.top
+      --lang <en|zh>        Message language (default: en)
+  -h, --help                Show this help' ;;
+      need) fmt="'%s' is required; install it and retry." ;;
+      err_missing_version) fmt="%s needs a version." ;;
+      err_missing_mirror) fmt="--mirror needs a URL." ;;
+      err_unknown_arg) fmt="Unknown option: %s (try --help)" ;;
+      err_conflict) fmt="--version and --pre-release cannot be combined." ;;
+      err_os) fmt="Unsupported operating system: %s" ;;
+      err_arch) fmt="Unsupported architecture: %s" ;;
+      pinned) fmt="Pinned version: %s" ;;
+      err_no_version) fmt="Could not determine the latest version. Check your connection, or pass --version." ;;
+      latest_stable) fmt="Latest stable: %s" ;;
+      latest_pre) fmt="Latest pre-release: %s" ;;
+      downloading) fmt="Downloading %s" ;;
+      mirror) fmt="Trying mirror: %s" ;;
+      err_download) fmt="Download failed: %s\nCheck your connection and retry, or pass --mirror <url>." ;;
+      warn_no_sums) fmt="SHA256SUMS unavailable; skipping verification." ;;
+      warn_no_entry) fmt="SHA256SUMS has no entry for %s; skipping verification." ;;
+      err_checksum) fmt="%s checksum mismatch; installation aborted." ;;
+      verified) fmt="Verified %s" ;;
+      confirm_mac) fmt="Install roost into /Applications?" ;;
+      confirm_apt) fmt="Install %s with apt (and its dependencies)?" ;;
+      confirm_rpm) fmt="Install %s with %s (and its dependencies)?" ;;
+      confirm_tar) fmt="Install roost into %s?" ;;
+      err_no_tty) fmt="Cannot confirm in a non-interactive shell; pass --yes for unattended installs." ;;
+      err_read) fmt="Could not read confirmation; pass --yes for unattended installs." ;;
+      err_cancel) fmt="Installation cancelled." ;;
+      detected_macos) fmt="Detected macOS (%s)" ;;
+      detected_linux) fmt="Detected Linux (%s)" ;;
+      detected_debian) fmt="Detected Debian / Ubuntu" ;;
+      detected_rpm) fmt="Detected RPM-based distro (%s)" ;;
+      err_mount) fmt="Could not mount the disk image: %s" ;;
+      mac_done) fmt="Installed. Open roost from Launchpad." ;;
+      mac_cleanup) fmt="Could not detach the mounted image: %s" ;;
+      linux_no_pacman) fmt="No native pacman package; installing the archive into %s instead." ;;
+      linux_no_pm) fmt="No supported package manager found; installing the archive into %s instead." ;;
+      linux_done) fmt="Installed. Re-run this script to upgrade later." ;;
+      linux_tar_done) fmt="Installed. Launch it from your app menu or run %s." ;;
+      linux_tar_gtk) fmt="Requires GTK 4.14+ (and a display). Re-run this script to upgrade later." ;;
+      err_tar_format) fmt="%s is not a .tar.gz archive." ;;
+      err_tar_traversal) fmt="Archive contains unsafe paths; aborted." ;;
+      err_tar_missing) fmt="Archive does not contain a roost executable." ;;
+    esac
+  fi
+  # shellcheck disable=SC2059
+  printf "$fmt" "$@"
+}
+
+info()  { printf "  %b▸%b %s\n" "$ACCENT" "$RESET" "$*" >&2; }
+ok()    { printf "  %b✓%b %s\n" "$GREEN" "$RESET" "$*" >&2; }
+warn()  { printf "  %b!%b %s\n" "$YELLOW" "$RESET" "$*" >&2; }
+error() { printf "  %b✗%b %s\n" "$RED" "$RESET" "$*" >&2; exit 1; }
+
+need() {
+  command -v "$1" >/dev/null 2>&1 || error "$(t need "$1")"
+}
+
+cleanup() {
+  local rc=$?
+  if [[ -n "$CURL_PID" ]]; then
+    kill "$CURL_PID" 2>/dev/null || true
+  fi
+  if [[ -n "$MOUNTED_VOLUME" && -d "$MOUNTED_VOLUME" ]]; then
+    hdiutil detach "$MOUNTED_VOLUME" -quiet -force >/dev/null 2>&1 || true
+    MOUNTED_VOLUME=""
+  fi
+  if [[ -n "$TEMP_DIR" && -d "$TEMP_DIR" ]]; then
+    rm -rf "$TEMP_DIR"
+  fi
+  exit $rc
+}
+trap cleanup EXIT
+
+usage() {
+  printf '%s\n\n%s\n%s\n\n%s\n%s\n' \
+    "$(t usage_header)" \
+    "$(t usage_usage)" \
+    "$(t usage_cmd)" \
+    "$(t usage_options)" \
+    "$(t usage_help)"
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -v|--version)
-      [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || error "$1 需要一个版本号。"
+      [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || error "$(t err_missing_version "$1")"
       OPT_VERSION="$2"
       shift 2
       ;;
@@ -93,20 +222,25 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --mirror)
-      [[ $# -ge 2 && -n "$2" ]] || error "--mirror 需要一个地址。"
+      [[ $# -ge 2 && -n "$2" ]] || error "$(t err_missing_mirror)"
       OPT_MIRROR="$2"
+      shift 2
+      ;;
+    --lang)
+      [[ $# -ge 2 && -n "$2" ]] || error "$(t err_unknown_arg "--lang")"
+      if [[ "$2" == zh* ]]; then UI_LANG=zh; else UI_LANG=en; fi
       shift 2
       ;;
     -h|--help)
       usage
       exit 0
       ;;
-    *) error "未知参数: $1 (使用 --help 查看帮助)" ;;
+    *) error "$(t err_unknown_arg "$1")" ;;
   esac
 done
 
 if [[ -n "$OPT_VERSION" && "$OPT_PRE_RELEASE" == "true" ]]; then
-  error "--version 和 --pre-release 不能同时使用。"
+  error "$(t err_conflict)"
 fi
 [[ -n "$OPT_MIRROR" ]] && GITHUB_MIRRORS=("$OPT_MIRROR")
 
@@ -114,7 +248,7 @@ detect_os() {
   case "$(uname -s)" in
     Darwin) echo "macos" ;;
     Linux) echo "linux" ;;
-    *) error "不支持的操作系统: $(uname -s)" ;;
+    *) error "$(t err_os "$(uname -s)")" ;;
   esac
 }
 
@@ -122,7 +256,7 @@ detect_arch() {
   case "$(uname -m)" in
     x86_64|amd64) echo "amd64" ;;
     arm64|aarch64) echo "arm64" ;;
-    *) error "不支持的架构: $(uname -m)" ;;
+    *) error "$(t err_arch "$(uname -m)")" ;;
   esac
 }
 
@@ -149,7 +283,7 @@ resolve_tag() {
   if [[ -n "$OPT_VERSION" ]]; then
     local tag="$OPT_VERSION"
     [[ "$tag" == v* ]] || tag="v$tag"
-    info "指定版本: ${tag}"
+    info "$(t pinned "${tag}")"
     printf '%s\n' "$tag"
     return
   fi
@@ -186,17 +320,88 @@ resolve_tag() {
     done
   fi
 
-  [[ -n "$tag" ]] || error "无法获取最新版本号，请检查网络，或用 --version 指定版本。"
+  [[ -n "$tag" ]] || error "$(t err_no_version)"
   if [[ "$OPT_PRE_RELEASE" == "true" ]]; then
-    info "最新预览版: ${tag}"
+    info "$(t latest_pre "${tag}")"
   else
-    info "最新稳定版: ${tag}"
+    info "$(t latest_stable "${tag}")"
   fi
   printf '%s\n' "$tag"
 }
 
 make_temp_dir() {
   TEMP_DIR="$(mktemp -d)"
+}
+
+size_of() {
+  local n
+  n="$(stat -c%s "$1" 2>/dev/null || true)"
+  if [[ -z "$n" ]]; then
+    n="$(stat -f%z "$1" 2>/dev/null || true)"
+  fi
+  printf '%s' "${n:-0}"
+}
+
+format_size() {
+  awk -v b="$1" 'BEGIN {
+    if (b >= 1073741824) printf "%.1fGB", b / 1073741824;
+    else if (b >= 1048576) printf "%.1fMB", b / 1048576;
+    else if (b >= 1024) printf "%.0fKB", b / 1024;
+    else printf "%dB", b;
+  }'
+}
+
+# draw_progress <current> <total>: one compact in-place progress line.
+draw_progress() {
+  local cur="$1" total="$2" width=22 pct filled i bar=""
+  pct=$(( cur * 100 / total ))
+  (( pct > 100 )) && pct=100
+  filled=$(( pct * width / 100 ))
+  for ((i = 0; i < filled; i++)); do bar="${bar}█"; done
+  local rest=""
+  for ((i = filled; i < width; i++)); do rest="${rest}░"; done
+  printf '\r\033[K  %b%s%b%s%b  %b%3d%%%b  %s / %s' \
+    "$ACCENT" "$bar" "$DIM" "$rest" "$RESET" \
+    "$BOLD" "$pct" "$RESET" \
+    "$(format_size "$cur")" "$(format_size "$total")" >&2
+}
+
+# download_with_progress <url> <dest>: live compact bar, quiet when piped.
+download_with_progress() {
+  local url="$1" dest="$2" total=0 rc=0 err="${TEMP_DIR}/curl.err"
+  if [[ "$TTY" == "1" ]]; then
+    total="$(curl -fsIL --connect-timeout 15 "$url" 2>/dev/null | tr -d '\r' \
+      | awk 'tolower($1)=="content-length:"{v=$2} END{print v+0}' || true)"
+    total="${total:-0}"
+  fi
+
+  curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --show-error \
+    -o "$dest" "$url" 2>"$err" &
+  CURL_PID=$!
+
+  if [[ "$TTY" == "1" && "$total" -gt 0 ]]; then
+    while kill -0 "$CURL_PID" 2>/dev/null; do
+      draw_progress "$(size_of "$dest")" "$total"
+      sleep 0.1
+    done
+  fi
+  if wait "$CURL_PID"; then rc=0; else rc=$?; fi
+  CURL_PID=""
+
+  if [[ "$rc" -ne 0 ]]; then
+    [[ "$TTY" == "1" ]] && printf '\r\033[K' >&2
+    return "$rc"
+  fi
+  if [[ "$TTY" == "1" ]]; then
+    if [[ "$total" -le 0 ]]; then
+      total="$(size_of "$dest")"
+    fi
+    if [[ "$total" -gt 0 ]]; then
+      draw_progress "$total" "$total"
+      printf '\n' >&2
+    fi
+  fi
+  return 0
 }
 
 # 下载到 $2，直连失败自动换镜像。
@@ -209,18 +414,16 @@ download_asset() {
     urls+=("${u}/${url}")
   done
 
-  info "下载 $(basename "$destination") ..."
+  info "$(t downloading "$(basename "$destination")")"
   for u in "${urls[@]}"; do
     if [[ "$u" != "$url" ]]; then
-      info "尝试镜像: ${u%%/https://*}"
+      info "$(t mirror "${u%%/https://*}")"
     fi
-    if curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 --show-error --progress-bar \
-      -o "$destination" "$u"; then
+    if download_with_progress "$u" "$destination"; then
       return
     fi
   done
-  error "下载失败: ${url}
-请检查网络，或稍后重试；也可以用 --mirror 指定镜像。"
+  error "$(t err_download "$url")"
 }
 
 # 有 SHA256SUMS 就校验，校验不过直接中止。
@@ -228,13 +431,13 @@ verify_checksum() {
   local file="$1" tag="$2" sums name expected actual
   sums="${TEMP_DIR}/SHA256SUMS"
   fetch_first "${GITHUB}/releases/download/${tag}/SHA256SUMS" > "$sums" 2>/dev/null || {
-    warn "未获取到 SHA256SUMS，跳过校验。"
+    warn "$(t warn_no_sums)"
     return
   }
   name="$(basename "$file")"
   expected="$(awk -v n="$name" '$2 == n || $2 == "*"n { print $1; exit }' "$sums")"
   if [[ -z "$expected" ]]; then
-    warn "SHA256SUMS 中没有 ${name}，跳过校验。"
+    warn "$(t warn_no_entry "$name")"
     return
   fi
   if command -v sha256sum >/dev/null 2>&1; then
@@ -243,23 +446,23 @@ verify_checksum() {
     actual="$(shasum -a 256 "$file" | awk '{print $1}')"
   fi
   if [[ "$actual" != "$expected" ]]; then
-    error "${name} 校验和不匹配，已中止安装。"
+    error "$(t err_checksum "$name")"
   fi
-  info "校验通过: ${name}"
+  ok "$(t verified "$name")"
 }
 
 confirm_action() {
   local prompt="$1" reply
   [[ "$OPT_YES" == "true" ]] && return
 
-  printf "%b==>%b %s [Y/n] " "$BLUE" "$RESET" "$prompt" >/dev/tty 2>/dev/null \
-    || error "当前环境无法交互确认；自动化安装请添加 --yes。"
+  printf "  %b▸%b %s [Y/n] " "$ACCENT" "$RESET" "$prompt" >/dev/tty 2>/dev/null \
+    || error "$(t err_no_tty)"
   if ! IFS= read -r reply </dev/tty; then
-    error "无法读取确认；自动化安装请添加 --yes。"
+    error "$(t err_read)"
   fi
   case "$reply" in
     ''|y|Y|yes|YES) ;;
-    *) error "已取消安装。" ;;
+    *) error "$(t err_cancel)" ;;
   esac
 }
 
@@ -273,8 +476,8 @@ as_root() {
 }
 
 install_macos() {
-  local arch="$1" tag="$2" version="${2#v}" dmg_url dmg mountpoint app
-  info "检测到 macOS (${arch})"
+  local arch="$1" tag="$2" version="${2#v}" dmg_url dmg mountpoint app log candidate
+  info "$(t detected_macos "$arch")"
   need hdiutil
   make_temp_dir
 
@@ -285,14 +488,31 @@ install_macos() {
   download_asset "$dmg_url" "$dmg"
   verify_checksum "$dmg" "$tag"
 
-  mountpoint="$(hdiutil attach "$dmg" -nobrowse -quiet | sed -n 's#^.*\(/Volumes/.*\)$#\1#p' | tail -1)"
+  mountpoint="${TEMP_DIR}/mnt"
+  log="${TEMP_DIR}/hdiutil.log"
+  mkdir -p "$mountpoint"
+  if ! hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mountpoint" >"$log" 2>&1; then
+    error "$(t err_mount "$(tail -n 3 "$log" 2>/dev/null | tr '\n' ' ')")"
+  fi
+  MOUNTED_VOLUME="$mountpoint"
+
   app="${mountpoint}/roost.app"
-  [[ -n "$mountpoint" && -d "$app" ]] || error "无法挂载安装镜像。"
-  confirm_action "将 roost 安装到 /Applications？"
+  if [[ ! -d "$app" ]]; then
+    for candidate in "${mountpoint}"/*.app; do
+      [[ -d "$candidate" ]] && app="$candidate"
+      break
+    done
+  fi
+  [[ -d "$app" ]] || error "$(t err_mount "roost.app not found in image")"
+
+  confirm_action "$(t confirm_mac)"
   as_root ditto "$app" /Applications/roost.app
-  hdiutil detach "$mountpoint" -quiet
+  if ! hdiutil detach "$mountpoint" -quiet; then
+    warn "$(t mac_cleanup "$mountpoint")"
+  fi
+  MOUNTED_VOLUME=""
   as_root xattr -dr com.apple.quarantine /Applications/roost.app 2>/dev/null || true
-  info "安装完成，可从启动台打开 roost。"
+  ok "$(t mac_done)"
 }
 
 install_linux_deb() {
@@ -303,15 +523,15 @@ install_linux_deb() {
   esac
   package_name="roost_${version}_${deb_arch}.deb"
   package_url="${GITHUB}/releases/download/${tag}/${package_name}"
-  info "检测到 Debian / Ubuntu"
+  info "$(t detected_debian)"
   need apt-get
   make_temp_dir
   package="${TEMP_DIR}/${package_name}"
   download_asset "$package_url" "$package"
   verify_checksum "$package" "$tag"
-  confirm_action "使用 apt 安装 ${package_name} 及所需依赖？"
+  confirm_action "$(t confirm_apt "${package_name}")"
   as_root apt-get install -y "$package"
-  info "安装完成。以后重新运行本脚本即可升级。"
+  ok "$(t linux_done)"
 }
 
 install_linux_rpm() {
@@ -322,18 +542,18 @@ install_linux_rpm() {
   esac
   package_name="roost-${version}-1.${rpm_arch}.rpm"
   package_url="${GITHUB}/releases/download/${tag}/${package_name}"
-  info "检测到 RPM 系发行版 (${manager})"
+  info "$(t detected_rpm "$manager")"
   make_temp_dir
   package="${TEMP_DIR}/${package_name}"
   download_asset "$package_url" "$package"
   verify_checksum "$package" "$tag"
-  confirm_action "使用 ${manager} 安装 ${package_name} 及所需依赖？"
+  confirm_action "$(t confirm_rpm "$manager" "${package_name}")"
   case "$manager" in
     dnf) as_root dnf install -y "$package" ;;
     yum) as_root yum install -y "$package" ;;
     zypper) as_root zypper --non-interactive install "$package" ;;
   esac
-  info "安装完成。以后重新运行本脚本即可升级。"
+  ok "$(t linux_done)"
 }
 
 # 没有对应发行版的安装包（比如 Arch）时，把归档装到用户目录。
@@ -350,17 +570,17 @@ install_linux_tar() {
   archive="${TEMP_DIR}/${archive_name}"
   download_asset "$archive_url" "$archive"
   verify_checksum "$archive" "$tag"
-  confirm_action "安装 roost 到 ${app_dir}？"
+  confirm_action "$(t confirm_tar "${app_dir}")"
 
   staging="${TEMP_DIR}/stage"
   work="${TEMP_DIR}/check"
   mkdir -p "$staging" "$work"
-  tar -tzf "$archive" >"$work/names" 2>/dev/null || error "${archive_name} 不是 .tar.gz 归档。"
+  tar -tzf "$archive" >"$work/names" 2>/dev/null || error "$(t err_tar_format "${archive_name}")"
   if grep -Eq '^/|(^|/)\.\.(/|$)' "$work/names"; then
-    error "归档中包含越界路径，已中止。"
+    error "$(t err_tar_traversal)"
   fi
   tar -xzf "$archive" -C "$staging"
-  [[ -x "$staging/roost" ]] || error "归档中没有 roost 可执行文件。"
+  [[ -x "$staging/roost" ]] || error "$(t err_tar_missing)"
   rm -rf "$app_dir"
   mkdir -p "$HOME/.local"
   mv "$staging" "$app_dir"
@@ -380,17 +600,17 @@ install_linux_tar() {
   fi
   update-desktop-database "$data_home/applications" >/dev/null 2>&1 || true
 
-  info "安装完成。可从应用菜单或运行 ${bin_dir}/roost 打开。"
-  info "需要 GTK 4.14+（以及可用的显示环境）。以后重新运行本脚本即可升级。"
+  ok "$(t linux_tar_done "${bin_dir}/roost")"
+  info "$(t linux_tar_gtk)"
 }
 
 install_linux() {
   local arch="$1" tag="$2"
-  info "检测到 Linux (${arch})"
 
   if command -v pacman >/dev/null 2>&1; then
     # 发版产物里没有 pacman 包，装到用户目录。
-    warn "没有 pacman 专用包，改用归档安装到 ~/.local/roost.app。"
+    info "$(t detected_linux "$arch")"
+    warn "$(t linux_no_pacman "$HOME/.local/roost.app")"
     install_linux_tar "$arch" "$tag"
   elif command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
     install_linux_deb "$arch" "$tag"
@@ -401,7 +621,8 @@ install_linux() {
   elif command -v zypper >/dev/null 2>&1; then
     install_linux_rpm "$arch" "$tag" zypper
   else
-    warn "未检测到常见包管理器，改用归档安装到 ~/.local/roost.app。"
+    info "$(t detected_linux "$arch")"
+    warn "$(t linux_no_pm "$HOME/.local/roost.app")"
     install_linux_tar "$arch" "$tag"
   fi
 }
@@ -409,10 +630,10 @@ install_linux() {
 main() {
   local os arch tag
   need curl
+  printf '\n  %sroost%s %s·%s %sinstaller%s\n\n' "$BOLD" "$RESET" "$DIM" "$RESET" "$DIM" "$RESET" >&2
   os="$(detect_os)"
   arch="$(detect_arch)"
   tag="$(resolve_tag)"
-  info "roost 安装脚本"
 
   case "$os" in
     macos) install_macos "$arch" "$tag" ;;

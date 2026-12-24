@@ -49,7 +49,8 @@ curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh
 **国内网络慢？** 两个脚本都会先直连 GitHub，失败后自动换镜像（ghfast.top、
 ghproxy 等）。加 `--skip-github`（Windows：`-SkipGitHub`）只用镜像；加
 `--mirror <url>`（`-Mirror <url>`）指定镜像前缀。Linux / macOS 脚本同时读取
-`HTTPS_PROXY` / `ALL_PROXY` 环境变量。
+`HTTPS_PROXY` / `ALL_PROXY` 环境变量。脚本提示默认英文，加 `--lang zh`（Windows：
+`-Lang zh`）可切换为中文。
 
 **Android：** 从 [Releases](https://github.com/vst93/roost/releases) 下载 APK。
 Android 版是远程客户端，请连接手机可达的 Hermes 服务或 `roostd` 中继。

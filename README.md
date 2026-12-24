@@ -52,6 +52,8 @@ curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh
 first, then fall back to mirrors automatically. Add `--skip-github` (Windows:
 `-SkipGitHub`) to use mirrors only, or `--mirror <url>` (`-Mirror <url>`) to
 choose one. The Linux/macOS script also respects `HTTPS_PROXY` / `ALL_PROXY`.
+Script messages are in English by default; add `--lang zh` (Windows: `-Lang zh`)
+for Chinese.
 
 **Android:** download the APK from [Releases](https://github.com/vst93/roost/releases).
 The Android app is a remote client: point it at a Hermes service or a `roostd`

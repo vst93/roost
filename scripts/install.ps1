@@ -5,16 +5,22 @@
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -Version 0.4.0
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/vst93/roost/main/scripts/install.ps1))) -PreRelease
 #
-# 国内网络：GitHub 直连失败会自动换镜像；也可以加 -SkipGitHub 只用镜像，
-# 或用 -Mirror <url> 指定镜像前缀。也可以用环境变量 ROOST_VERSION / ROOST_MIRROR。
+# Behind a restricted network, GitHub failures fall back to mirrors; pass
+# -SkipGitHub to use mirrors only, or -Mirror <url> for a custom prefix.
+# ROOST_VERSION / ROOST_MIRROR env vars also work.
+# Messages are English by default; pass -Lang zh (or ROOST_LANG=zh) for Chinese.
 
 param(
     [Alias('v')][string]$Version = $env:ROOST_VERSION,
     [switch]$PreRelease,
     [switch]$SkipGitHub,
     [switch]$Silent,
-    [Alias('m')][string]$Mirror = $env:ROOST_MIRROR
+    [Alias('m')][string]$Mirror = $env:ROOST_MIRROR,
+    [string]$Lang = $env:ROOST_LANG
 )
+
+$UiLang = if ($Lang -like 'zh*') { 'zh' } else { 'en' }
+function T([string]$En, [string]$Zh) { if ($UiLang -eq 'zh') { $Zh } else { $En } }
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -35,14 +41,14 @@ if ($Mirror) {
     )
 }
 
-function Write-Info($Message) { Write-Host "==> $Message" }
+function Write-Info($Message) { Write-Host "  > $Message" }
 function Write-Warn2($Message) { Write-Warning $Message }
 
 function Resolve-Tag {
     if ($Version) {
         $tag = $Version.Trim()
         if ($tag -notmatch '^v') { $tag = "v$tag" }
-        Write-Info "指定版本: $tag"
+        Write-Info (T "Pinned version: $tag" "指定版本: $tag")
         return $tag
     }
 
@@ -52,18 +58,18 @@ function Resolve-Tag {
             $releases = Invoke-RestMethod -Uri "$Api/releases?per_page=20" -Headers $headers
             $rel = $releases | Where-Object { -not $_.draft } | Select-Object -First 1
             if ($rel -and $rel.tag_name) {
-                Write-Info "最新预览版: $($rel.tag_name)"
+                Write-Info (T "Latest pre-release: $($rel.tag_name)" "最新预览版: $($rel.tag_name)")
                 return $rel.tag_name
             }
         } else {
             $rel = Invoke-RestMethod -Uri "$Api/releases/latest" -Headers $headers
             if ($rel -and $rel.tag_name) {
-                Write-Info "最新稳定版: $($rel.tag_name)"
+                Write-Info (T "Latest stable: $($rel.tag_name)" "最新稳定版: $($rel.tag_name)")
                 return $rel.tag_name
             }
         }
     } catch {
-        Write-Warn2 "GitHub API 不可用，尝试从 releases/latest 获取版本号..."
+        Write-Warn2 (T "GitHub API unavailable; trying releases/latest..." "GitHub API 不可用，尝试从 releases/latest 获取版本号...")
     }
 
     # API 被限流或不可达时，从 releases/latest 的跳转地址取 tag。
@@ -80,7 +86,7 @@ function Resolve-Tag {
             }
         } catch { }
     }
-    throw "无法获取最新版本号，请检查网络，或用 -Version 指定版本。"
+    throw (T "Could not determine the latest version. Check your connection, or pass -Version." "无法获取最新版本号，请检查网络，或用 -Version 指定版本。")
 }
 
 function Get-WithMirrors([string]$Url, [string]$OutFile) {
@@ -89,14 +95,14 @@ function Get-WithMirrors([string]$Url, [string]$OutFile) {
     foreach ($m in $Mirrors) { $urls += "$m/$Url" }
     foreach ($u in $urls) {
         try {
-            if ($u -ne $Url) { Write-Info "尝试镜像: $u" }
+            if ($u -ne $Url) { Write-Info (T "Trying mirror: $u" "尝试镜像: $u") }
             Invoke-WebRequest -Uri $u -OutFile $OutFile -MaximumRedirection 10
             if ((Test-Path $OutFile) -and ((Get-Item $OutFile).Length -gt 0)) { return }
         } catch {
-            Write-Warn2 "下载失败: $($_.Exception.Message)"
+            Write-Warn2 (T "Download failed: $($_.Exception.Message)" "下载失败: $($_.Exception.Message)")
         }
     }
-    throw "下载失败: $Url（可稍后重试，或用 -Mirror 指定镜像）"
+    throw (T "Download failed: $Url (retry later, or pass -Mirror <url>)" "下载失败: $Url（可稍后重试，或用 -Mirror 指定镜像）")
 }
 
 function Test-Checksum([string]$File, [string]$Tag) {
@@ -105,19 +111,19 @@ function Test-Checksum([string]$File, [string]$Tag) {
     try {
         Get-WithMirrors "$Github/releases/download/$Tag/SHA256SUMS" $sums
     } catch {
-        Write-Warn2 "未获取到 SHA256SUMS，跳过校验。"
+        Write-Warn2 (T "SHA256SUMS unavailable; skipping verification." "未获取到 SHA256SUMS，跳过校验。")
         return
     }
     $pattern = "^[0-9a-fA-F]{64}\s+\*?$([regex]::Escape($name))\s*$"
     $found = Select-String -Path $sums -Pattern $pattern | Select-Object -First 1
     if (-not $found) {
-        Write-Warn2 "SHA256SUMS 中没有 $name，跳过校验。"
+        Write-Warn2 (T "SHA256SUMS has no entry for $name; skipping verification." "SHA256SUMS 中没有 $name，跳过校验。")
         return
     }
     $want = ($found.Line -split '\s+')[0].ToLower()
     $got = (Get-FileHash -Path $File -Algorithm SHA256).Hash.ToLower()
-    if ($want -ne $got) { throw "$name 校验和不匹配，已中止安装。" }
-    Write-Info "校验通过: $name"
+    if ($want -ne $got) { throw (T "$name checksum mismatch; installation aborted." "$name 校验和不匹配，已中止安装。") }
+    Write-Info (T "Verified $name" "校验通过: $name")
 }
 
 function Get-Arch {
@@ -126,7 +132,7 @@ function Get-Arch {
     switch ($raw.ToUpper()) {
         'AMD64' { return 'amd64' }
         'ARM64' { return 'arm64' }
-        default { throw "不支持的架构: $raw" }
+        default { throw (T "Unsupported architecture: $raw" "不支持的架构: $raw") }
     }
 }
 
@@ -138,20 +144,23 @@ try {
     $url = "$Github/releases/download/$tag/$asset"
     $file = Join-Path $env:TEMP $asset
 
-    Write-Info "roost 安装脚本（$tag / $arch）"
-    Write-Info "下载 $asset ..."
+    Write-Host ""
+    Write-Host "  roost installer"
+    Write-Host ""
+    Write-Info (T "Detected Windows ($arch)" "检测到 Windows ($arch)")
+    Write-Info (T "Downloading $asset" "下载 $asset")
     Get-WithMirrors $url $file
     Test-Checksum $file $tag
 
     if ($Silent) {
-        Write-Info "静默安装..."
+        Write-Info (T "Installing silently..." "静默安装...")
         $proc = Start-Process -FilePath $file -ArgumentList '/S' -PassThru -Wait
-        if ($proc.ExitCode -ne 0) { throw "安装程序退出码: $($proc.ExitCode)" }
-        Write-Info "安装完成，可从开始菜单打开 roost。"
+        if ($proc.ExitCode -ne 0) { throw (T "Installer exited with code $($proc.ExitCode)" "安装程序退出码: $($proc.ExitCode)") }
+        Write-Info (T "Installed. Open roost from the Start menu." "安装完成，可从开始菜单打开 roost。")
     } else {
-        Write-Info "即将启动安装程序（SmartScreen 提示“未知发布者”时点“仍要运行”）。"
+        Write-Info (T "Starting the installer (click Run anyway if SmartScreen warns about an unknown publisher)." "即将启动安装程序（SmartScreen 提示“未知发布者”时点“仍要运行”）。")
         Start-Process -FilePath $file -Wait
-        Write-Info "安装结束，可从开始菜单打开 roost。"
+        Write-Info (T "Install finished. Open roost from the Start menu." "安装结束，可从开始菜单打开 roost。")
     }
 } catch {
     Write-Error $_.Exception.Message
