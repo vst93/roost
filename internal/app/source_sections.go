@@ -227,9 +227,36 @@ func (a *App) sourcesPanelKey(s store.Settings, compact bool) string {
 	return b.String()
 }
 
+func (a *App) setSourceEnabled(src core.Source, enabled bool) {
+	if src.ID == "" {
+		return
+	}
+	s := a.settings.Get()
+	if !hasSource(s.Sources, src.ID) || s.Enabled(src.ID) == enabled {
+		return
+	}
+	if !a.prepareReconnect() {
+		return
+	}
+	if s.Access == nil {
+		s.Access = map[core.SourceID]store.SourceAccess{}
+	}
+	access := s.Access[src.ID]
+	access.Disabled = !enabled
+	s.Access[src.ID] = access
+	if err := a.settings.Save(s); err != nil {
+		a.toastErr(S("local.saveFailed"))
+		return
+	}
+	if !enabled && a.hasSel.Get() && a.selected.Get().Source == src.ID {
+		a.showSessionList()
+	}
+	a.replaceConnections()
+}
+
 func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 	sel := a.form.editing != nil && a.form.editing.ID == src.ID
-	row := ui.Column().Key(src.ID).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Style(style.Width(style.Fill), style.Padding(Space12, Space12), style.Radius(RadiusControl), style.Gap(Space4), ui.Animate(colourTransition()))
+	row := ui.Row().Key(src.ID).Style(style.Width(style.Fill), style.Padding(Space12, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), ui.Animate(colourTransition()))
 	if compactSettings() {
 		row.Style(style.MinHeight(56), style.Radius(RadiusCard), style.Background(a.pal.Elevated.Alpha(.30)), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.985)))
 	}
@@ -241,50 +268,59 @@ func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 		row.Style(style.Padding(Space12, Space16))
 	}
 	row.Children(func() {
-		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			ui.Text(view.SourceLabel(src)).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
-			col := a.pal.Unknown
-			if conn, ok := a.client.Conn(src.ID); ok {
-				switch conn.State {
-				case client.StateConnected:
-					col = a.pal.Done
-				case client.StateError, client.StateOffline:
-					col = a.pal.Blocked
-				case client.StateConnecting, client.StateReconnecting:
-					col = a.pal.Working
+		info := ui.Column().Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4), style.Pressed(style.Scale(.985)))
+		info.Children(func() {
+			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+				ui.Text(view.SourceLabel(src)).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+				col := a.pal.Unknown
+				if conn, ok := a.client.Conn(src.ID); ok {
+					switch conn.State {
+					case client.StateConnected:
+						col = a.pal.Done
+					case client.StateError, client.StateOffline:
+						col = a.pal.Blocked
+					case client.StateConnecting, client.StateReconnecting:
+						col = a.pal.Working
+					}
 				}
+				ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(col))
+			})
+			ui.Text(view.KindLabel(src.Kind)+" · "+string(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+			if !enabled {
+				ui.Text(S("source.disabled")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+			} else if src.Kind.ReadOnly() {
+				ui.Text(S("settings.readonly")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			}
-			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(col))
 		})
-		ui.Text(view.KindLabel(src.Kind)+" · "+string(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
-		if !enabled {
-			ui.Text(S("local.disabled")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-		} else if src.Kind.ReadOnly() {
-			ui.Text(S("settings.readonly")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-		}
-	})
-	row.OnClick(func() {
-		a.tapHaptic()
-		if sel {
-			a.settingsSources = false
-			a.settingsPage = settingsSourcePage
-			// Both decide which panes show, which is a remaking.
-			a.refresh()
-			return
-		}
-		if a.form.editing != nil && a.formChanged() {
-			current, next := *a.form.editing, src
-			a.confirm = confirmState{
-				open: true, title: S("remote.discardTitle"), action: S("remote.discardAction"),
-				body:  fmt.Sprintf(S("remote.discardBody"), view.SourceLabel(current)),
-				onYes: func() { a.editSource(next) },
+		info.OnClick(func() {
+			a.tapHaptic()
+			if sel {
+				a.settingsSources = false
+				a.settingsPage = settingsSourcePage
+				// Both decide which panes show, which is a remaking.
+				a.refresh()
+				return
 			}
-			a.refresh()
-			return
-		}
-		a.editSource(src)
+			if a.form.editing != nil && a.formChanged() {
+				current, next := *a.form.editing, src
+				a.confirm = confirmState{
+					open: true, title: S("remote.discardTitle"), action: S("remote.discardAction"),
+					body:  fmt.Sprintf(S("remote.discardBody"), view.SourceLabel(current)),
+					onYes: func() { a.editSource(next) },
+				}
+				a.refresh()
+				return
+			}
+			a.editSource(src)
+		})
+		toggleLabel := fmt.Sprintf(S("source.accessLabel"), view.SourceLabel(src))
+		a.settingsSwitchControl(toggleLabel, enabled, false, func(on bool) {
+			a.tapHaptic()
+			a.setSourceEnabled(src, on)
+		}).Style(style.Width(TouchTarget), style.Height(TouchTarget)).Tooltip(toggleLabel)
 	})
 }
+
 func (a *App) manualSourcesIntro() {
 	hint, add := S("remote.intro"), S("remote.add")
 	if a.settingsSection == settingsAdvanced {

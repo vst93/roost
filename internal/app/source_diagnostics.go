@@ -194,12 +194,15 @@ func (a *App) refreshSource(id core.SourceID) {
 	}()
 }
 func (a *App) sourceDiagnostics(id core.SourceID) {
+	if !a.settings.Get().Enabled(id) {
+		ui.Column().Style(style.Gap(Space8)).Children(func() {
+			ui.Text(S("source.disabled")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+			ui.Text(S("source.disabledHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+		})
+		return
+	}
 	conn, ok := a.client.Conn(id)
 	if !ok {
-		if !a.settings.Get().Enabled(id) {
-			ui.Text(S("local.disabled")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-			ui.Text(S("local.boundary")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-		}
 		return
 	}
 	ui.Column().Style(style.Gap(Space8)).Children(func() {
