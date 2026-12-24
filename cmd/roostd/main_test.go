@@ -6,9 +6,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vst93/roost/internal/relay"
 )
 
 func TestRoostdVersionAndErrors(t *testing.T) {
@@ -201,5 +204,140 @@ func TestRoostdParseServerFlags(t *testing.T) {
 
 	if _, err := parseFlags([]string{"-token", "t", "leftover"}, &bytes.Buffer{}, func(string) string { return "" }); err == nil {
 		t.Fatal("positional argument after flags must fail")
+	}
+}
+
+func TestRoostdConfigFileTargets(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "roostd.json")
+	in := relay.Config{
+		ListenAddr: "127.0.0.1:9443",
+		SocketPath: "",
+		Token:      "relay-token",
+		Targets: []relay.Target{
+			{ID: "hermes", Kind: "hermes", Addr: "http://127.0.0.1:9119", Token: "hermes-token"},
+			{ID: "herdr-tui-a", Kind: "herdr-tui", Addr: "/tmp/a.sock", ClientAddr: "/tmp/a-client.sock"},
+			{ID: "herdr-tui-b", Kind: "herdr-tui", Addr: "/tmp/b.sock"},
+		},
+	}
+	if err := saveConfigFile(path, in); err != nil {
+		t.Fatal(err)
+	}
+	read, err := loadConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []targetConfig{
+		{ID: "hermes", Kind: "hermes", Addr: "http://127.0.0.1:9119", Token: "hermes-token"},
+		{ID: "herdr-tui-a", Kind: "herdr-tui", Addr: "/tmp/a.sock", ClientAddr: "/tmp/a-client.sock"},
+		{ID: "herdr-tui-b", Kind: "herdr-tui", Addr: "/tmp/b.sock"},
+	}
+	if len(read.Targets) != len(want) {
+		t.Fatalf("targets = %+v, want %+v", read.Targets, want)
+	}
+	for i := range want {
+		if read.Targets[i] != want[i] {
+			t.Fatalf("target[%d] = %+v, want %+v", i, read.Targets[i], want[i])
+		}
+	}
+	// Legacy fields stay populated from the first target of each kind.
+	if read.Hermes == nil || *read.Hermes != "http://127.0.0.1:9119" || read.HermesToken == nil || *read.HermesToken != "hermes-token" {
+		t.Fatalf("legacy hermes fields = %v %v", read.Hermes, read.HermesToken)
+	}
+	if read.HerdrTui == nil || *read.HerdrTui != "/tmp/a.sock" || read.HerdrTuiClient == nil || *read.HerdrTuiClient != "/tmp/a-client.sock" {
+		t.Fatalf("legacy herdr_tui fields = %v %v", read.HerdrTui, read.HerdrTuiClient)
+	}
+	if read.HerdrCore == nil || *read.HerdrCore != "" {
+		t.Fatalf("legacy herdr_core field = %v", read.HerdrCore)
+	}
+}
+
+func TestRoostdConfigFileLegacyAndTargetsPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	noEnv := func(string) string { return "" }
+	cases := []struct {
+		name string
+		body string
+		want []relay.Target
+	}{
+		{
+			name: "legacy fields only",
+			body: `{"hermes":"http://127.0.0.1:9119","hermes_token":"tok","herdr_tui":"/tmp/tui.sock","herdr_core":""}`,
+			want: []relay.Target{
+				{ID: "hermes", Kind: "hermes", Addr: "http://127.0.0.1:9119", Token: "tok"},
+				{ID: "herdr-tui", Kind: "herdr-tui", Addr: "/tmp/tui.sock"},
+			},
+		},
+		{
+			name: "targets override legacy",
+			body: `{"hermes":"http://127.0.0.1:9119","herdr_tui":"/tmp/tui.sock","herdr_core":"","targets":[{"id":"h1","kind":"hermes","addr":"http://127.0.0.1:9200","token":"t1"},{"id":"h2","kind":"hermes","addr":"http://127.0.0.1:9201","token":"t2"}]}`,
+			want: []relay.Target{
+				{ID: "h1", Kind: "hermes", Addr: "http://127.0.0.1:9200", Token: "t1"},
+				{ID: "h2", Kind: "hermes", Addr: "http://127.0.0.1:9201", Token: "t2"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, strings.ReplaceAll(tc.name, " ", "-")+".json")
+			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			opts, err := parseFlags([]string{"-config", path, "-token", "relay-token"}, &bytes.Buffer{}, noEnv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(opts.cfg.Targets) != len(tc.want) {
+				t.Fatalf("targets = %+v, want %+v", opts.cfg.Targets, tc.want)
+			}
+			for i := range tc.want {
+				if opts.cfg.Targets[i] != tc.want[i] {
+					t.Fatalf("target[%d] = %+v, want %+v", i, opts.cfg.Targets[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestRoostdConfigFileRejectsBadTargets(t *testing.T) {
+	dir := t.TempDir()
+	noEnv := func(string) string { return "" }
+	cases := []struct {
+		name    string
+		targets string
+		wantErr string
+	}{
+		{
+			name:    "duplicate id",
+			targets: `[{"id":"x","kind":"hermes","addr":"http://127.0.0.1:1"},{"id":"x","kind":"herdr-tui","addr":"/tmp/a.sock"}]`,
+			wantErr: `duplicate target id "x"`,
+		},
+		{
+			name:    "empty id",
+			targets: `[{"id":"","kind":"hermes","addr":"http://127.0.0.1:1"}]`,
+			wantErr: "empty id",
+		},
+		{
+			name:    "empty addr",
+			targets: `[{"id":"x","kind":"hermes","addr":""}]`,
+			wantErr: "empty addr",
+		},
+		{
+			name:    "invalid kind",
+			targets: `[{"id":"x","kind":"bogus","addr":"/tmp/a"}]`,
+			wantErr: "x",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, strings.ReplaceAll(tc.name, " ", "-")+".json")
+			if err := os.WriteFile(path, []byte(`{"targets":`+tc.targets+`}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := parseFlags([]string{"-config", path, "-token", "relay-token"}, &bytes.Buffer{}, noEnv)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want containing %q", err, tc.wantErr)
+			}
+		})
 	}
 }

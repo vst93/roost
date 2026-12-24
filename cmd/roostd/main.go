@@ -170,18 +170,76 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 		AllowedOrigins: origins,
 		Version:        version,
 	}
-	if *flHermes != "" {
-		cfg.Targets = append(cfg.Targets, relay.Target{ID: "hermes", Kind: "hermes", Addr: *flHermes, Token: *flHermesToken})
-	}
-	if *flHerdrSock != "" {
-		cfg.Targets = append(cfg.Targets, relay.Target{ID: "herdr-tui", Kind: "herdr-tui", Addr: *flHerdrSock, ClientAddr: *flHerdrClient})
-	}
-	if *flHcSock != "" {
-		cfg.Targets = append(cfg.Targets, relay.Target{ID: "herdr-core", Kind: "herdr-core", Addr: *flHcSock, ClientAddr: *flHcClient})
+	if fileCfg != nil && len(fileCfg.Targets) > 0 {
+		fileTargets := make([]relay.Target, 0, len(fileCfg.Targets))
+		for _, t := range fileCfg.Targets {
+			fileTargets = append(fileTargets, relay.Target{ID: t.ID, Kind: t.Kind, Addr: t.Addr, ClientAddr: t.ClientAddr, Token: t.Token})
+		}
+		if err := validateTargets(fileTargets); err != nil {
+			return opts, fmt.Errorf("config %s: %w", configPath, err)
+		}
+		cfg.Targets = fileTargets
+		// Explicit legacy flags still work alongside a targets file.
+		explicit := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+		if explicit["hermes"] && *flHermes != "" {
+			cfg.Targets = upsertTarget(cfg.Targets, relay.Target{ID: "hermes", Kind: "hermes", Addr: *flHermes, Token: *flHermesToken})
+		}
+		if explicit["herdr-tui"] && *flHerdrSock != "" {
+			cfg.Targets = upsertTarget(cfg.Targets, relay.Target{ID: "herdr-tui", Kind: "herdr-tui", Addr: *flHerdrSock, ClientAddr: *flHerdrClient})
+		}
+		if explicit["herdr-core"] && *flHcSock != "" {
+			cfg.Targets = upsertTarget(cfg.Targets, relay.Target{ID: "herdr-core", Kind: "herdr-core", Addr: *flHcSock, ClientAddr: *flHcClient})
+		}
+		if err := validateTargets(cfg.Targets); err != nil {
+			return opts, fmt.Errorf("config %s: %w", configPath, err)
+		}
+	} else {
+		if *flHermes != "" {
+			cfg.Targets = append(cfg.Targets, relay.Target{ID: "hermes", Kind: "hermes", Addr: *flHermes, Token: *flHermesToken})
+		}
+		if *flHerdrSock != "" {
+			cfg.Targets = append(cfg.Targets, relay.Target{ID: "herdr-tui", Kind: "herdr-tui", Addr: *flHerdrSock, ClientAddr: *flHerdrClient})
+		}
+		if *flHcSock != "" {
+			cfg.Targets = append(cfg.Targets, relay.Target{ID: "herdr-core", Kind: "herdr-core", Addr: *flHcSock, ClientAddr: *flHcClient})
+		}
 	}
 	opts.cfg = cfg
 	opts.configPath = *flConfig
 	return opts, nil
+}
+
+// validateTargets rejects empty ids or addresses, duplicate ids, and targets
+// relay.ValidateTarget does not accept.
+func validateTargets(targets []relay.Target) error {
+	seen := map[string]bool{}
+	for _, t := range targets {
+		if strings.TrimSpace(t.ID) == "" {
+			return fmt.Errorf("target %q has an empty id", t.Kind)
+		}
+		if strings.TrimSpace(t.Addr) == "" {
+			return fmt.Errorf("target %q has an empty addr", t.ID)
+		}
+		if seen[t.ID] {
+			return fmt.Errorf("duplicate target id %q", t.ID)
+		}
+		seen[t.ID] = true
+		if err := relay.ValidateTarget(t); err != nil {
+			return fmt.Errorf("target %q: %w", t.ID, err)
+		}
+	}
+	return nil
+}
+
+func upsertTarget(targets []relay.Target, t relay.Target) []relay.Target {
+	for i := range targets {
+		if targets[i].ID == t.ID {
+			targets[i] = t
+			return targets
+		}
+	}
+	return append(targets, t)
 }
 
 func parseStatusFlags(args []string, output io.Writer) (options, error) {

@@ -15,18 +15,27 @@ import (
 // distinguish "absent" (keep the built-in default) from an explicit empty
 // string (disable that target).
 type configFile struct {
-	Listen          *string  `json:"listen,omitempty"`
-	Socket          *string  `json:"socket,omitempty"`
-	Token           *string  `json:"token,omitempty"`
-	Hermes          *string  `json:"hermes,omitempty"`
-	HermesToken     *string  `json:"hermes_token,omitempty"`
-	HerdrTui        *string  `json:"herdr_tui,omitempty"`
-	HerdrTuiClient  *string  `json:"herdr_tui_client,omitempty"`
-	HerdrCore       *string  `json:"herdr_core,omitempty"`
-	HerdrCoreClient *string  `json:"herdr_core_client,omitempty"`
-	TLSCert         *string  `json:"tls_cert,omitempty"`
-	TLSKey          *string  `json:"tls_key,omitempty"`
-	AllowOrigins    []string `json:"allow_origins,omitempty"`
+	Listen          *string        `json:"listen,omitempty"`
+	Socket          *string        `json:"socket,omitempty"`
+	Token           *string        `json:"token,omitempty"`
+	Hermes          *string        `json:"hermes,omitempty"`
+	HermesToken     *string        `json:"hermes_token,omitempty"`
+	HerdrTui        *string        `json:"herdr_tui,omitempty"`
+	HerdrTuiClient  *string        `json:"herdr_tui_client,omitempty"`
+	HerdrCore       *string        `json:"herdr_core,omitempty"`
+	HerdrCoreClient *string        `json:"herdr_core_client,omitempty"`
+	TLSCert         *string        `json:"tls_cert,omitempty"`
+	TLSKey          *string        `json:"tls_key,omitempty"`
+	AllowOrigins    []string       `json:"allow_origins,omitempty"`
+	Targets         []targetConfig `json:"targets,omitempty"`
+}
+
+type targetConfig struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Addr       string `json:"addr"`
+	ClientAddr string `json:"client_addr,omitempty"`
+	Token      string `json:"token,omitempty"`
 }
 
 func strPtr(s string) *string { return &s }
@@ -83,16 +92,31 @@ func saveConfigFile(path string, cfg relay.Config) error {
 		AllowOrigins: append([]string(nil), cfg.AllowedOrigins...),
 	}
 	for _, t := range cfg.Targets {
+		out.Targets = append(out.Targets, targetConfig{
+			ID:         t.ID,
+			Kind:       t.Kind,
+			Addr:       t.Addr,
+			ClientAddr: t.ClientAddr,
+			Token:      t.Token,
+		})
+		// Legacy fields keep the first target of each kind so older roostd
+		// binaries can still read a file written by this one.
 		switch t.Kind {
 		case "hermes":
-			out.Hermes = strPtr(t.Addr)
-			out.HermesToken = strPtr(t.Token)
+			if out.Hermes == nil {
+				out.Hermes = strPtr(t.Addr)
+				out.HermesToken = strPtr(t.Token)
+			}
 		case "herdr-tui":
-			out.HerdrTui = strPtr(t.Addr)
-			out.HerdrTuiClient = strPtr(t.ClientAddr)
+			if out.HerdrTui == nil {
+				out.HerdrTui = strPtr(t.Addr)
+				out.HerdrTuiClient = strPtr(t.ClientAddr)
+			}
 		case "herdr-core":
-			out.HerdrCore = strPtr(t.Addr)
-			out.HerdrCoreClient = strPtr(t.ClientAddr)
+			if out.HerdrCore == nil {
+				out.HerdrCore = strPtr(t.Addr)
+				out.HerdrCoreClient = strPtr(t.ClientAddr)
+			}
 		}
 	}
 	// Disabled targets stay present as empty strings so a later
