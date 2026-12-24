@@ -337,3 +337,74 @@ func TestClaudePaneListsAliasesAndUsesEffortCommand(t *testing.T) {
 		t.Fatalf("prompts = %v", prompts)
 	}
 }
+
+func listFreshPane(t *testing.T, agent string, cfg Config) core.Session {
+	t.Helper()
+	sock := fakeHerdrSocket(t, func(method string, _ json.RawMessage) any {
+		switch method {
+		case "pane.list":
+			return map[string]any{"panes": []agentEntry{{PaneID: "w1:p1", Agent: agent, Cwd: "/tmp/new"}}}
+		}
+		return map[string]any{}
+	})
+	cfg.Socket = sock
+	cfg.Local = true
+	a := New(cfg)
+	defer a.Close()
+	ss, err := a.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ss) != 1 {
+		t.Fatalf("panes = %+v", ss)
+	}
+	return ss[0]
+}
+
+func TestFreshPiPaneUsesConfiguredDefaults(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"defaultProvider":"magpie-local","defaultModel":"group/dsv41","defaultThinkingLevel":"high"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	catalog := `{"providers":{"magpie-local":{"name":"Magpie","models":[{"id":"group/dsv41","name":"DSv41","contextWindow":200000,"reasoning":true,"thinkingLevelMap":{"high":"high"}}]}}}`
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte(catalog), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := listFreshPane(t, "pi", Config{})
+	if s.Model != "group/dsv41" || s.Provider != "magpie-local" || s.ThinkingEffort != core.ReasoningHigh ||
+		s.ContextUsage == nil || s.ContextUsage.Size != 200000 || s.ContextUsage.Used != 0 {
+		t.Fatalf("fresh Pi session = model %q provider %q effort %q context %+v", s.Model, s.Provider, s.ThinkingEffort, s.ContextUsage)
+	}
+}
+
+func TestFreshCodexPaneUsesConfigAndCatalogDefaults(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("config.toml", "model = \"group/zzz\"\nmodel_provider = \"magpie\"\nmodel_reasoning_effort = \"high\"\nmodel_catalog_json = \"custom.json\"\n")
+	write("custom.json", `{"models":[{"slug":"group/zzz","display_name":"zzz","context_window":1048576,"default_reasoning_level":"medium"}]}`)
+	s := listFreshPane(t, "codex", Config{})
+	if s.Model != "group/zzz" || s.Provider != "magpie" || s.ThinkingEffort != core.ReasoningHigh ||
+		s.ContextUsage == nil || s.ContextUsage.Size != 1048576 || s.ContextUsage.Used != 0 {
+		t.Fatalf("fresh Codex session = model %q provider %q effort %q context %+v", s.Model, s.Provider, s.ThinkingEffort, s.ContextUsage)
+	}
+}
+
+func TestFreshClaudePaneUsesSettingsDefaults(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"model":"claude-sonnet-4-5","effortLevel":"high"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := listFreshPane(t, "claude", Config{})
+	if s.Model != "claude-sonnet-4-5" || s.ThinkingEffort != core.ReasoningHigh ||
+		s.ContextUsage == nil || s.ContextUsage.Size != 200000 || s.ContextUsage.Used != 0 {
+		t.Fatalf("fresh Claude session = model %q effort %q context %+v", s.Model, s.ThinkingEffort, s.ContextUsage)
+	}
+}

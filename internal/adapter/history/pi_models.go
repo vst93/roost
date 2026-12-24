@@ -50,6 +50,7 @@ type PiModel struct {
 	ProviderName   string
 	ID             string
 	Name           string
+	ContextWindow  int64
 	Reasoning      bool
 	ThinkingLevels []string
 }
@@ -130,6 +131,9 @@ var (
 	piCatalogMu    sync.Mutex
 	piCatalogCache = map[string]piCatalogFile{}
 )
+
+// PiAgentDir is where Pi keeps its agent state and catalogs.
+func PiAgentDir() string { return piAgentDir() }
 
 // piAgentDir is where Pi keeps its catalogs. PI_CODING_AGENT_DIR moves it.
 func piAgentDir() string {
@@ -314,7 +318,8 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 				}
 				catalog[m.ID] = PiModel{
 					Provider: id, ProviderName: display, ID: m.ID,
-					Name: name, Reasoning: reasoning, ThinkingLevels: piThinkingLevels(reasoning, levels),
+					Name: name, ContextWindow: window, Reasoning: reasoning,
+					ThinkingLevels: piThinkingLevels(reasoning, levels),
 				}
 			}
 			if window > 0 && name != "" {

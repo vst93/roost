@@ -56,18 +56,26 @@ func (a *Adapter) hasRemoteFileReader() bool {
 	return a.cfg.FetchFileTail != nil || a.cfg.FetchFile != nil || a.cfg.FetchFileMeta != nil
 }
 
-// remotePiModelsPath derives the remote catalog path from the Pi session file
-// the pane reports (<agent dir>/sessions/<slug>/<file>.jsonl).
-func remotePiModelsPath(session core.Session) string {
+// remotePiAgentDir derives the Pi agent dir from the session file the pane
+// reports (<agent dir>/sessions/<slug>/<file>.jsonl).
+func remotePiAgentDir(session core.Session) string {
 	if session.AgentSession == nil || session.AgentSession.Kind != "path" {
 		return ""
 	}
-	path := strings.ReplaceAll(strings.TrimSpace(session.AgentSession.Value), "\\", "/")
-	i := strings.LastIndex(path, "/sessions/")
+	p := strings.ReplaceAll(strings.TrimSpace(session.AgentSession.Value), "\\", "/")
+	i := strings.LastIndex(p, "/sessions/")
 	if i <= 0 {
 		return ""
 	}
-	return path[:i] + "/models.json"
+	return p[:i]
+}
+
+func remotePiModelsPath(session core.Session) string {
+	dir := remotePiAgentDir(session)
+	if dir == "" {
+		return ""
+	}
+	return joinRemotePath(dir, "models.json")
 }
 
 // readRemoteFile reads a file on the host that runs the runtime through the

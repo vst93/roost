@@ -43,6 +43,7 @@ func TestCreateReturnsTheInitialRoute(t *testing.T) {
 				"info": map[string]any{
 					"model": "claude-opus-4-5", "provider": "anthropic",
 					"cwd": "/work/new", "reasoning_effort": "high",
+					"context_length": 200000,
 				},
 			}
 		}
@@ -56,5 +57,8 @@ func TestCreateReturnsTheInitialRoute(t *testing.T) {
 	if s.ID != "saved1" || s.Model != "claude-opus-4-5" || s.Provider != "anthropic" ||
 		s.Cwd != "/work/new" || s.ThinkingEffort != core.ReasoningHigh {
 		t.Fatalf("created session = %+v", s)
+	}
+	if s.ContextUsage == nil || *s.ContextUsage != (core.ContextUsage{Used: 0, Size: 200000}) {
+		t.Fatalf("new session context window = %+v", s.ContextUsage)
 	}
 }

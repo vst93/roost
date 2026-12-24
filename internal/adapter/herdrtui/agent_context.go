@@ -298,6 +298,8 @@ func (a *Adapter) paneUsage(ctx context.Context, paneID string, pane *agentEntry
 	session := core.Session{}
 	local := a.localFilesystem()
 	if pane != nil {
+		session.Agent = firstNonEmpty(pane.Agent, pane.AgentSession.Agent)
+		session.AgentSession = sessionReference(pane.AgentSession)
 		if local {
 			applyAgentContext(&session, *pane)
 		} else {
@@ -308,6 +310,8 @@ func (a *Adapter) paneUsage(ctx context.Context, paneID string, pane *agentEntry
 		path, source := a.files[paneID], a.sources[paneID]
 		a.mu.Unlock()
 		if path != "" {
+			session.Agent = source
+			session.AgentSession = &core.SessionRef{Agent: source, Kind: "path", Value: path}
 			if kind, ok := history.AgentKind(source); ok {
 				if local {
 					meta := history.ReadMetadata(kind, path)
@@ -319,6 +323,7 @@ func (a *Adapter) paneUsage(ctx context.Context, paneID string, pane *agentEntry
 			}
 		}
 	}
+	a.fillAgentDefaults(ctx, &session)
 	if session.Model == "" && session.Provider == "" && session.ContextUsage == nil &&
 		session.ThinkingRaw == "" && session.ThinkingEffort == "" {
 		return nil

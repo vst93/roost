@@ -1277,6 +1277,21 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 			session.Agent = route.Agent
 		}
 	}
+	// A fresh session has nothing filling the window yet, but session.info may
+	// already name its size. Zero occupancy is truthful here and lets the
+	// session card show the window before the first turn.
+	if session.ContextUsage == nil {
+		size := snap.Info.ContextLength
+		if size <= 0 {
+			size = snap.Info.Usage.ContextMax
+		}
+		if size <= 0 {
+			size = snap.Info.Usage.ContextLength
+		}
+		if size > 0 {
+			session.ContextUsage = &core.ContextUsage{Used: 0, Size: size}
+		}
+	}
 	return session, nil
 }
 

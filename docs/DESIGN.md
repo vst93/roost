@@ -260,7 +260,7 @@
 - 输入框上方临时展示附件条：图片缩略图、文件名与大小；点击图片打开放大预览，点击文件交给系统打开，移除按钮在条内。粘贴剪贴板图片、拖入文件或点击「添加文件或图片」都进入同一个 `core.Attachment` 模型；发送时随 prompt 一起提交，失败不会丢失附件。
 - 对话记录中的用户/助手消息同样展示附件：图片以可点击的缩略图卡片网格呈现，文件以带类型图标、文件名和大小的卡片呈现；点击图片打开同一预览浮层，Esc 或点击遮罩关闭。历史来源（Claude/Codex/Pi/DSH/Hermes/ACP）解析出的图片与文件块复用这套展示。
 - 输入 `/` 在输入框上方弹出命令列表：按名称、别名和描述过滤，↑/↓ 选择，Enter/Tab 补全为规范命令并保留参数空格，Esc 收起。目录由各 Agent 的策划列表与运行时上报目录合并，别名统一归一化。
-- 模型行右侧的路线控件打开后除模型/推理强度/上下文信息外，还提供模型列表：Hermes 走 `model.options` + `config.set model`；通用协议 ACP 走会话配置项/`session/set_model`，并读取分组选项的供应商标签；herdr 终端型 Agent 中，Pi 与 Codex 读取各自模型目录（远端 pane 通过远端文件通道读取），Claude 使用内置别名，均通过 `/model` 无感切换，Pi 用 `/thinking`、Claude 用 `/effort` 切换思考深度；没有稳定中途切换能力的 Agent（如 DSH）保持原生命令回退，不强制跳到终端模式。切换后会话内热更新，不新建对话。
+- 模型行右侧的路线控件打开后除模型/推理强度/上下文信息外，还提供模型列表：Hermes 走 `model.options` + `config.set model`；通用协议 ACP 走会话配置项/`session/set_model`，并读取分组选项的供应商标签；herdr 终端型 Agent 中，Pi 与 Codex 读取各自模型目录（远端 pane 通过远端文件通道读取），Claude 使用内置别名，均通过 `/model` 无感切换，Pi 用 `/thinking`、Claude 用 `/effort` 切换思考深度；没有稳定中途切换能力的 Agent（如 DSH）保持原生命令回退，不强制跳到终端模式。切换后会话内热更新，不新建对话。新建会话尚无会话文件或回复时，也会先从 Agent 自己的配置与模型目录读取默认模型、思考深度和上下文窗口（Pi 读 settings.json/models.json，Codex 读 config.toml/模型目录，Claude 读 settings.json 与模型窗口），让会话信息在首轮回答前就完整显示。
 
 ### 待发送队列（参考 T3 code / orca）
 

@@ -305,6 +305,12 @@ const (
 	claudeLongWindow     = 1_000_000
 )
 
+// ClaudeContextWindow is the standard window for a Claude model before a
+// session has filled it, used to show the ring on a brand-new conversation.
+func ClaudeContextWindow(model string) int64 {
+	return claudeContextWindow(model, 0, false)
+}
+
 func claudeContextWindow(model string, used int64, wasLong bool) int64 {
 	m := strings.ToLower(strings.TrimSpace(model))
 	if !strings.HasPrefix(m, "claude") {

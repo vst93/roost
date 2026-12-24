@@ -51,8 +51,10 @@ func localCodexHome() string {
 }
 
 type codexConfig struct {
-	Model            string `toml:"model"`
-	ModelCatalogJSON string `toml:"model_catalog_json"`
+	Model                string `toml:"model"`
+	ModelProvider        string `toml:"model_provider"`
+	ModelCatalogJSON     string `toml:"model_catalog_json"`
+	ModelReasoningEffort string `toml:"model_reasoning_effort"`
 }
 
 type codexModelList struct {
@@ -66,6 +68,8 @@ type codexModelEntry struct {
 	Name                     string `json:"name"`
 	Description              string `json:"description"`
 	Visibility               string `json:"visibility"`
+	ContextWindow            int64  `json:"context_window"`
+	DefaultReasoningLevel    string `json:"default_reasoning_level"`
 	SupportedReasoningLevels []struct {
 		Effort string `json:"effort"`
 	} `json:"supported_reasoning_levels"`
@@ -112,18 +116,18 @@ func (a *Adapter) readAgentFile(ctx context.Context, remote bool, p string, maxB
 	return os.ReadFile(p)
 }
 
-// codexModelOptions reads Codex's own model catalog. Codex keeps the fetched
-// catalog in models_cache.json and can point config.toml at a custom catalog
-// (model_catalog_json); both use the same models/slug/display_name schema, so
-// the window can offer the same choices mid-session.
-func (a *Adapter) codexModelOptions(ctx context.Context, session core.Session) ([]core.ModelOption, error) {
+// loadCodexCatalog reads Codex's config.toml and its configured model catalog.
+// Codex keeps the fetched catalog in models_cache.json and can point
+// config.toml at a custom catalog (model_catalog_json); both use the same
+// models/slug/display_name schema.
+func (a *Adapter) loadCodexCatalog(ctx context.Context, session core.Session) (codexConfig, []codexModelEntry, error) {
 	remote := !a.cfg.Local
 	home := localCodexHome()
 	if remote {
 		home = remoteCodexHome(session)
 	}
 	if home == "" {
-		return codexCurrentOnly(session), nil
+		return codexConfig{}, nil, nil
 	}
 	var cfg codexConfig
 	configPath := filepath.Join(home, "config.toml")
@@ -133,19 +137,19 @@ func (a *Adapter) codexModelOptions(ctx context.Context, session core.Session) (
 	if data, err := a.readAgentFile(ctx, remote, configPath, 256<<10); err == nil {
 		_, _ = toml.Decode(string(data), &cfg)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return cfg, nil, err
 	}
 	baseCatalog := codexCatalogPath(home, "", remote)
 	catalogPath := codexCatalogPath(home, cfg.ModelCatalogJSON, remote)
 	data, err := a.readAgentFile(ctx, remote, catalogPath, 2<<20)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return cfg, nil, err
 	}
 	if errors.Is(err, os.ErrNotExist) && catalogPath != baseCatalog {
 		catalogPath = baseCatalog
 		data, err = a.readAgentFile(ctx, remote, catalogPath, 2<<20)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			return cfg, nil, err
 		}
 	}
 	var catalog codexModelList
@@ -154,10 +158,20 @@ func (a *Adapter) codexModelOptions(ctx context.Context, session core.Session) (
 			catalog = codexModelList{}
 		}
 	}
-	out := make([]core.ModelOption, 0, len(catalog.Models)+1)
+	return cfg, catalog.Models, nil
+}
+
+// codexModelOptions reads Codex's own model catalog so the window can offer
+// the same choices mid-session.
+func (a *Adapter) codexModelOptions(ctx context.Context, session core.Session) ([]core.ModelOption, error) {
+	_, entries, err := a.loadCodexCatalog(ctx, session)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]core.ModelOption, 0, len(entries)+1)
 	seen := map[string]bool{}
 	foundCurrent := false
-	for _, entry := range catalog.Models {
+	for _, entry := range entries {
 		id := strings.TrimSpace(entry.Slug)
 		if id == "" {
 			id = strings.TrimSpace(entry.ID)

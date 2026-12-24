@@ -171,6 +171,10 @@ type Adapter struct {
 	// catalog path on the remote host.
 	modelCatMu    sync.Mutex
 	modelCatCache map[string]remotePiCatalogEntry
+	// defaultsMu guards the short-lived per-agent defaults cache (catalog and
+	// config defaults) used to fill a fresh pane before it has any session file.
+	defaultsMu    sync.Mutex
+	defaultsCache map[string]cachedAgentDefaults
 	// Switching between a few agents must not pay for a new SSH round trip for
 	// the same unchanged screen or layout. Both caches are short-lived: they
 	// bridge a revisit, while the live terminal stream and the regular list
@@ -769,6 +773,10 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			a.applyRemoteAgentContext(ctx, &s, e, false)
 			s.GitBranch = branches[s.Cwd]
 		}
+		if strings.TrimSpace(s.Agent) == "" {
+			s.Agent = firstNonEmpty(e.AgentSession.Agent, e.Agent)
+		}
+		a.fillAgentDefaults(ctx, &s)
 		// A pane with no title at all falls back to the directory it runs in,
 		// shortened: that is what tells two panes of the same agent apart.
 		if strings.TrimSpace(s.Title) == "" {
