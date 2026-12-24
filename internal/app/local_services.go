@@ -2,11 +2,12 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,6 +17,10 @@ import (
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
 )
+
+// localDiscoveryScan is the bounded discovery pass; tests replace it with
+// fixture results without opening sockets or loopback ports.
+var localDiscoveryScan = discovery.Scan
 
 type discoveryState struct {
 	results []discovery.Result
@@ -69,7 +74,7 @@ func (a *App) discoverLocal() {
 	a.discovery.cancel = cancel
 	a.refresh()
 	go func() {
-		results := discovery.Scan(ctx, endpoints)
+		results := localDiscoveryScan(ctx, endpoints)
 		a.update(func() {
 			if seq != a.discovery.seq || ctx.Err() != nil {
 				return
@@ -77,6 +82,7 @@ func (a *App) discoverLocal() {
 			cancel()
 			a.discovery.cancel = nil
 			a.discovery.results, a.discovery.loading = results, false
+			a.autoEnableLocal(results)
 			a.refresh()
 		})
 	}()
@@ -153,6 +159,86 @@ func (a *App) setLocalAccess(src core.Source, enabled bool) {
 	a.replaceConnections()
 }
 
+func autoConnectState(st discovery.State) bool {
+	return st == discovery.Reachable || st == discovery.AuthRequired || st == discovery.Denied
+}
+
+// localSourceID derives a stable, reproducible source id from the normalized
+// endpoint key so a user's disable choice survives rescans and restarts.
+func localSourceID(e discovery.Endpoint) core.SourceID {
+	n, ok := discovery.Normalize(e)
+	if !ok {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(discovery.Key(n)))
+	return core.SourceID(fmt.Sprintf("local-%s-%s", n.Kind, hex.EncodeToString(sum[:6])))
+}
+
+// autoEnableLocal silently connects newly found running services. A matching
+// source, even a disabled one, is left untouched; the scan callback runs on the
+// main thread and reuses the conservative reconnect lifecycle.
+func (a *App) autoEnableLocal(results []discovery.Result) {
+	if a.phone() {
+		return
+	}
+	s := a.settings.Get()
+	seen := map[string]bool{}
+	var candidates []discovery.Endpoint
+	for _, r := range results {
+		if !autoConnectState(r.State) {
+			continue
+		}
+		e, ok := discovery.Normalize(r.Endpoint)
+		if !ok {
+			continue
+		}
+		key := discovery.Key(e)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		if len(matchingSources(s, e)) != 0 || hasSource(s.Sources, localSourceID(e)) {
+			continue
+		}
+		candidates = append(candidates, e)
+	}
+	if len(candidates) == 0 {
+		return
+	}
+	if !a.prepareReconnect() {
+		return
+	}
+	s = a.settings.Get()
+	if s.Access == nil {
+		s.Access = map[core.SourceID]store.SourceAccess{}
+	}
+	added := false
+	for _, e := range candidates {
+		if len(matchingSources(s, e)) != 0 {
+			continue
+		}
+		id := localSourceID(e)
+		if id == "" || hasSource(s.Sources, id) {
+			continue
+		}
+		s.Sources = append(s.Sources, core.Source{
+			ID: id, Kind: e.Kind, Addr: e.Addr, Name: view.KindLabel(e.Kind) + " · " + S("local.name"),
+		})
+		access := s.Access[id]
+		access.Local = true
+		access.Disabled = false
+		s.Access[id] = access
+		added = true
+	}
+	if !added {
+		return
+	}
+	if err := a.settings.Save(s); err != nil {
+		return
+	}
+	a.replaceConnections()
+}
+
 func (a *App) enableCandidate(e discovery.Endpoint) {
 	s := a.settings.Get()
 	if len(matchingSources(s, e)) != 0 {
@@ -162,8 +248,12 @@ func (a *App) enableCandidate(e discovery.Endpoint) {
 	if !ok {
 		return
 	}
+	id := localSourceID(e)
+	if id == "" {
+		return
+	}
 	a.setLocalAccess(core.Source{
-		ID:   core.SourceID(fmt.Sprintf("s%d", time.Now().UnixNano())),
+		ID:   id,
 		Kind: e.Kind, Addr: e.Addr, Name: view.KindLabel(e.Kind) + " · " + S("local.name"),
 	}, true)
 }
@@ -229,7 +319,7 @@ func (a *App) localServices() {
 				matches := matchingSources(s, r.Endpoint)
 				if len(matches) == 0 {
 					a.settingsButton(S("local.enable")).Label(S("local.enable") + " · " + r.Addr).
-						Disabled(a.discovery.loading || (r.State != discovery.Reachable && r.State != discovery.AuthRequired && r.State != discovery.Denied)).OnClick(func() {
+						Disabled(a.discovery.loading || !autoConnectState(r.State)).OnClick(func() {
 						a.enableCandidate(r.Endpoint)
 					})
 				}
