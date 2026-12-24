@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
@@ -17,6 +16,7 @@ type quickNewFixture struct {
 	workspaceFixture
 	mu      sync.Mutex
 	cloned  []core.Session
+	tabs    int
 	fromCwd string
 	fromAgt string
 	runs    []string
@@ -46,6 +46,14 @@ func (f *quickNewFixture) commands() []string {
 	return append([]string(nil), f.runs...)
 }
 
+func (f *quickNewFixture) CreateTerminal(_ context.Context, from core.Session) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fromCwd, f.fromAgt = from.Cwd, from.Agent
+	f.tabs++
+	return "w1:p9", nil
+}
+
 func (f *quickNewFixture) CloneSession(_ context.Context, from core.Session) (core.Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -61,7 +69,7 @@ func (f *quickNewFixture) CloneSession(_ context.Context, from core.Session) (co
 	return s, nil
 }
 
-func TestAgentChatHeaderNewClonesTheCurrentAgentSession(t *testing.T) {
+func TestAgentChatHeaderNewCreatesATabBesideTheCurrentPane(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
 	fixture := &quickNewFixture{workspaceFixture: workspaceFixture{sent: make(chan string, 2)}}
@@ -85,23 +93,18 @@ func TestAgentChatHeaderNewClonesTheCurrentAgentSession(t *testing.T) {
 	if err := tt.Click(S("header.new")); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if a.hasSel.Get() && a.selected.Get() == (core.SessionKey{Source: "herdr", ID: "w2:p1"}) {
-			break
-		}
-		waitTickOf(a)
-	}
-	if got := a.selected.Get(); got != (core.SessionKey{Source: "herdr", ID: "w2:p1"}) {
-		t.Fatalf("selected = %+v, want the cloned session", got)
-	}
-	if a.newChat.open {
-		t.Fatal("New opened the session dialog instead of cloning at once")
-	}
+	waitForApp(t, a, func() bool {
+		fixture.mu.Lock()
+		defer fixture.mu.Unlock()
+		return fixture.tabs == 1
+	})
 	fixture.mu.Lock()
 	defer fixture.mu.Unlock()
 	if fixture.fromCwd != "/repo" || fixture.fromAgt != "pi" {
-		t.Fatalf("clone saw cwd=%q agent=%q", fixture.fromCwd, fixture.fromAgt)
+		t.Fatalf("new tab saw cwd=%q agent=%q", fixture.fromCwd, fixture.fromAgt)
+	}
+	if len(fixture.cloned) != 0 {
+		t.Fatalf("header New cloned a workspace instead of opening a tab: %+v", fixture.cloned)
 	}
 }
 

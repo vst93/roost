@@ -64,9 +64,23 @@ func currentConfigString(raw json.RawMessage) string {
 	return ""
 }
 
+// SupportsModels narrows the generic ACP model manager to sessions whose peer
+// actually advertised a model select option. Peers without one keep their own
+// /model command instead of an empty window picker.
+func (a *Adapter) SupportsModels(session core.Session) bool {
+	c, err := a.current()
+	if err != nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.sessions[session.ID]
+	return s != nil && modelConfigOption(s.config) != nil
+}
+
 // Models lists the peer's advertised model choices. ACP exposes them as a
-// select config option (or, on older peers, only in the current route), so an
-// empty catalog leaves the app offering the agent's own /model command.
+// select config option, sometimes grouped by provider; the group becomes the
+// provider label so the window can filter long generic-protocol catalogs.
 func (a *Adapter) Models(ctx context.Context, session core.Session) ([]core.ModelOption, error) {
 	c, err := a.current()
 	if err != nil {
@@ -83,8 +97,13 @@ func (a *Adapter) Models(ctx context.Context, session core.Session) ([]core.Mode
 		return nil, nil
 	}
 	current := currentConfigString(opt.Current)
+	provider := ""
+	if providerOpt := providerConfigOption(s.config); providerOpt != nil {
+		provider = currentConfigString(providerOpt.Current)
+	}
 	choices := opt.selectChoices()
-	out := make([]core.ModelOption, 0, len(choices))
+	out := make([]core.ModelOption, 0, len(choices)+1)
+	foundCurrent := false
 	for _, choice := range choices {
 		if choice.Value == "" {
 			continue
@@ -93,13 +112,31 @@ func (a *Adapter) Models(ctx context.Context, session core.Session) ([]core.Mode
 		if name == "" {
 			name = choice.Value
 		}
+		choiceProvider := choice.Group
+		if choiceProvider == "" {
+			choiceProvider = provider
+		}
+		currentChoice := choice.Value == current
+		if currentChoice {
+			foundCurrent = true
+		}
 		out = append(out, core.ModelOption{
 			ID:          choice.Value,
 			Name:        name,
+			Provider:    choiceProvider,
 			Description: choice.Description,
-			Current:     choice.Value == current,
+			Current:     currentChoice,
 			ModelID:     choice.Value,
+			ProviderID:  choiceProvider,
 		})
+	}
+	// Older peers may advertise only the current route with no selectable
+	// choices; keep it visible instead of rendering an empty picker.
+	if current != "" && !foundCurrent {
+		out = append([]core.ModelOption{{
+			ID: current, Name: current, Provider: provider, Current: true,
+			ModelID: current, ProviderID: provider,
+		}}, out...)
 	}
 	return out, nil
 }

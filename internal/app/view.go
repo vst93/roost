@@ -201,7 +201,6 @@ func (a *App) View() {
 // state and content key, so a dialog that opens late appears without polling
 // or streaming remaking the controls of the dialog that is already open.
 func (a *App) overlays() {
-	a.newChatView()
 	a.queueDetailView()
 	a.localTitleView()
 	a.paneLabelView()
@@ -2550,7 +2549,7 @@ func (a *App) chatHeaderActions() {
 			compact:  compact,
 			caps:     a.capsOf(a.selected.Peek()),
 			closable: ok && a.closable(s),
-			quickNew: ok && a.canCloneSession(s),
+			quickNew: ok && (a.canCloneSession(s) || a.terminalCreator(s.Source) != nil),
 		}
 	}, func(k chatHeaderActionsKey) {
 		s, _ := a.session()
@@ -2626,7 +2625,7 @@ func (a *App) chatHeaderActions() {
 						if s, ok := a.session(); ok {
 							a.newSessionFrom(s)
 						} else {
-							a.openNewChat()
+							a.newSessionAction()
 						}
 					})
 				}
@@ -2764,7 +2763,7 @@ func (a *App) chatHeaderMore(s core.Session, caps core.Cap) {
 		m.Item(S("header.search")).OnClick(func() {
 			a.openFind()
 		})
-		if caps.Has(core.CapNew) || a.canCloneSession(s) {
+		if caps.Has(core.CapNew) || a.canCloneSession(s) || a.terminalCreator(s.Source) != nil {
 			m.Item(S("header.new")).Disabled(!a.connected(a.selected.Get())).OnClick(func() {
 				a.newSessionFrom(s)
 			})

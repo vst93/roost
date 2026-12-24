@@ -24,6 +24,19 @@ func effortConfigOption(options []configOption) *configOption {
 	return nil
 }
 
+// SupportsEfforts narrows the generic ACP effort manager to sessions whose
+// peer advertised a thought-level select option.
+func (a *Adapter) SupportsEfforts(session core.Session) bool {
+	c, err := a.current()
+	if err != nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.sessions[session.ID]
+	return s != nil && effortConfigOption(s.config) != nil
+}
+
 // Efforts lists the reasoning depths the peer advertises for this session.
 func (a *Adapter) Efforts(ctx context.Context, session core.Session) ([]core.EffortOption, error) {
 	c, err := a.current()
@@ -42,18 +55,27 @@ func (a *Adapter) Efforts(ctx context.Context, session core.Session) ([]core.Eff
 	}
 	current := currentConfigString(opt.Current)
 	choices := opt.selectChoices()
-	out := make([]core.EffortOption, 0, len(choices))
+	out := make([]core.EffortOption, 0, len(choices)+1)
+	foundCurrent := false
 	for _, choice := range choices {
 		if choice.Value == "" {
 			continue
 		}
 		level := core.ParseReasoning(choice.Value).Level
+		if choice.Value == current {
+			foundCurrent = true
+		}
 		out = append(out, core.EffortOption{
 			ID:      choice.Value,
 			Level:   level,
 			Name:    choice.Name,
 			Current: choice.Value == current,
 		})
+	}
+	if current != "" && !foundCurrent {
+		out = append([]core.EffortOption{{
+			ID: current, Level: core.ParseReasoning(current).Level, Current: true,
+		}}, out...)
 	}
 	return out, nil
 }

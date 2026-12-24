@@ -433,21 +433,21 @@ func (a *App) shortcutSearch() {
 }
 
 func (a *App) shortcutDrafts() {
-	if a.screen.Get() != ScreenChat || a.newChat.open || a.confirm.open {
+	if a.screen.Get() != ScreenChat || a.confirm.open {
 		return
 	}
 	a.openDrafts()
 }
 
 func (a *App) shortcutQueues() {
-	if a.screen.Get() != ScreenChat || a.newChat.open || a.confirm.open {
+	if a.screen.Get() != ScreenChat || a.confirm.open {
 		return
 	}
 	a.openQueues()
 }
 
 func (a *App) shortcutNeeds() {
-	if a.newChat.open || a.confirm.open {
+	if a.confirm.open {
 		return
 	}
 	a.nextNeeds()
@@ -500,7 +500,7 @@ func (a *App) shortcutNewChat() {
 	if a.navigationBlocked() {
 		return
 	}
-	a.openNewChat()
+	a.newSessionAction()
 }
 
 func (a *App) shortcutOpenGuide() {
@@ -508,7 +508,7 @@ func (a *App) shortcutOpenGuide() {
 }
 
 func (a *App) shortcutFind() {
-	if a.screen.Get() != ScreenChat || a.termOpen.Get() || a.shortcutPanel != nil || a.herdrGuide != nil || a.requestPanel != nil || a.titlePanel != nil || a.paneLabelPanel != nil || a.confirm.open || a.drafts != nil || a.queues != nil || a.newChat.open || a.localRecovery || a.attachmentPreview != nil {
+	if a.screen.Get() != ScreenChat || a.termOpen.Get() || a.shortcutPanel != nil || a.herdrGuide != nil || a.requestPanel != nil || a.titlePanel != nil || a.paneLabelPanel != nil || a.confirm.open || a.drafts != nil || a.queues != nil || a.localRecovery || a.attachmentPreview != nil {
 		return
 	}
 	a.openFind()
@@ -538,7 +538,7 @@ func (a *App) shortcutClose() {
 		}
 		return
 	}
-	if a.requestPanel != nil || a.titlePanel != nil || a.paneLabelPanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.attachmentPreview != nil || a.newChat.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery {
+	if a.requestPanel != nil || a.titlePanel != nil || a.paneLabelPanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.attachmentPreview != nil || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery {
 		return
 	}
 	if a.screen.Get() == ScreenChat {

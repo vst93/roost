@@ -137,7 +137,7 @@ func TestConversationNavigationUnavailableModalAndLateIntent(t *testing.T) {
 	other := core.SessionKey{Source: "B", ID: "recent"}
 	a.navigation.keys = []core.SessionKey{other, k}
 	blockers := []func(){func() {
-		a.newChat.open = true
+		a.requestPanel = &requestPanel{}
 	}, func() {
 		a.confirm.open = true
 	}, func() {
@@ -157,7 +157,7 @@ func TestConversationNavigationUnavailableModalAndLateIntent(t *testing.T) {
 		if a.selected.Get() != k || a.navigation.at != 1 || a.composer.Get() != "ONLY CURRENT" {
 			t.Fatal("modal navigation escaped")
 		}
-		a.newChat.open = false
+		a.requestPanel = nil
 		a.confirm.open = false
 		a.queueDetail = nil
 		a.queues = nil

@@ -222,3 +222,29 @@ func TestOnlyALivePaneCanBeClosed(t *testing.T) {
 		t.Error("a conversation offers close")
 	}
 }
+
+// Command+N follows the visible create actions: with a specific herdr pane
+// selected it opens another tab beside it; with no selected tab it falls back
+// to making a workspace.
+func TestNewShortcutCreatesATabWithSelectedPaneAndAWorkspaceOtherwise(t *testing.T) {
+	fixture := &workspaceCreatorFixture{}
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.client.Add(a.ctx, core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"},
+		func(core.Source) (adapter.Adapter, error) { return fixture, nil })
+	waitSessions(t, a)
+	a.setInventory(inventoryHerdr)
+	a.hasSel.Set(false)
+	a.shortcutNewChat()
+	waitForApp(t, a, func() bool { w, _ := fixture.counts(); return w > 0 })
+	if w, tb := fixture.counts(); w != 1 || tb != 0 {
+		t.Fatalf("with no pane selected the shortcut made %d workspaces and %d tabs", w, tb)
+	}
+	a.open(core.SessionKey{Source: "herdr", ID: "w1:p2"})
+	waitLoad(t, a)
+	a.shortcutNewChat()
+	waitForApp(t, a, func() bool { _, tb := fixture.counts(); return tb > 0 })
+	if w, tb := fixture.counts(); w != 1 || tb != 1 {
+		t.Fatalf("with a pane selected the shortcut made %d workspaces and %d tabs", w, tb)
+	}
+}

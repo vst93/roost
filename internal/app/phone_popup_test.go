@@ -103,12 +103,20 @@ func TestPhoneMenusOpenCenteredAndAct(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, S("header.new")); !ok {
 		t.Fatalf("menu item missing: %v", tt.Texts())
 	}
+	before := len(a.client.Sessions())
 	if err := tt.Click(S("header.new")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText(S("new.title")) {
-		t.Fatalf("choosing a menu item did not open its dialog: %v", tt.Texts())
+	if phoneDialogCount(tt) != 0 {
+		t.Fatalf("the menu stayed open after choosing an item: %v", tt.Texts())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && len(a.client.Sessions()) <= before {
+		waitTickOf(a)
+	}
+	if got := len(a.client.Sessions()); got <= before {
+		t.Fatalf("choosing New did not create a session: %d -> %d", before, got)
 	}
 }
 

@@ -140,7 +140,7 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 		t.Fatal("missing historical target not explained")
 	}
 	for _, set := range []func(){func() {
-		a.newChat.open = true
+		a.requestPanel = &requestPanel{}
 	}, func() {
 		a.confirm.open = true
 	}, func() {
@@ -157,7 +157,7 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 		if a.shortcutPanel != nil {
 			t.Fatal("guide stacked over existing modal")
 		}
-		a.newChat.open = false
+		a.requestPanel = nil
 		a.confirm.open = false
 		a.localRecovery = false
 		a.drafts = nil

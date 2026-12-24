@@ -86,7 +86,6 @@ func (a *App) openDrafts() {
 	a.paneLabelPanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
-	a.closeNewChat()
 	a.queueDetail = nil
 	a.drafts = &draftPanel{query: ui.NewSignal("")}
 	a.refresh()

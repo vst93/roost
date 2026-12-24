@@ -131,7 +131,6 @@ type App struct {
 	// bodyFocused says the transcript holds the keyboard, so it stays focusable
 	// while it does and drops out of the focus order when it lets go.
 	// tray is the menu bar icon, nil where the desktop has none.
-	// newChat is the panel that starts a session.
 	// A session can have one unanswered submit request at a time.
 	// interrupting is the set of sessions with a stop request in flight. The
 	// stop button is drawn from the runtime's working status, which does not
@@ -569,7 +568,6 @@ type App struct {
 	bodyFocused                *ui.Signal[bool]
 	tray                       *mygo.Tray
 	trayTitle, trayTip         string
-	newChat                    newChatState
 	draining                   map[core.SessionKey]bool
 	interrupting               map[core.SessionKey]bool
 	// lastDispatch is when a prompt was last sent or queued per session. It
@@ -2099,7 +2097,7 @@ func (a *App) connected(k core.SessionKey) bool {
 }
 func (a *App) send() {
 	text := a.composer.Get()
-	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.titlePanel != nil || a.paneLabelPanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.newChat.open || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
+	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.titlePanel != nil || a.paneLabelPanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
 		return
 	}
 	a.impactHaptic()
@@ -2656,12 +2654,6 @@ func (a *App) initSignals() {
 	}
 	if a.findOptions.scope == nil {
 		a.findOptions = newFindOptions()
-	}
-	if a.newChat.text == nil {
-		a.newChat.text = ui.NewSignal("")
-	}
-	if a.newChat.cwd == nil {
-		a.newChat.cwd = ui.NewSignal("")
 	}
 	if a.sidebarNav.sources == nil {
 		a.sidebarNav.sources = newSourcesSignal(nil)

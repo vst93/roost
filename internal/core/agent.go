@@ -35,11 +35,11 @@ var agentProfiles = map[string]AgentProfile{
 	},
 	"claude": {
 		ProviderSwitch: false,
-		Efforts:        []string{ReasoningLow, ReasoningMedium, ReasoningHigh},
+		Efforts:        []string{ReasoningLow, ReasoningMedium, ReasoningHigh, ReasoningXHigh, ReasoningMax},
 	},
 	"claude-code": {
 		ProviderSwitch: false,
-		Efforts:        []string{ReasoningLow, ReasoningMedium, ReasoningHigh},
+		Efforts:        []string{ReasoningLow, ReasoningMedium, ReasoningHigh, ReasoningXHigh, ReasoningMax},
 	},
 }
 

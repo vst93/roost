@@ -45,25 +45,13 @@ func TestNewSessionStartsAndOpens(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	before := len(a.client.Sessions())
-	a.openNewChat()
-	if !a.newChat.open {
-		t.Fatal("the panel did not open on a source that can create")
-	}
-	if len(a.newChat.sources) == 0 {
-		t.Fatal("no source offered")
-	}
-	a.newChat.text.Set("hello")
-	a.newChat.cwd.Set("/tmp/x")
-	a.startNewChat()
+	a.newSessionAction()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if !a.newChat.open && a.hasSel.Get() {
+		if a.hasSel.Get() && len(a.client.Sessions()) > before {
 			break
 		}
 		waitTickOf(a)
-	}
-	if a.newChat.open {
-		t.Fatalf("the panel stayed open: %v", a.newChat.err)
 	}
 	if !a.hasSel.Get() {
 		t.Fatal("the new session was not opened")
@@ -80,9 +68,10 @@ func TestNewSessionIsNotOfferedWithoutCapability(t *testing.T) {
 	if got := a.client.Creatable(); len(got) != 0 {
 		t.Errorf("a read-only source offered to start a session: %v", got)
 	}
-	a.openNewChat()
-	if a.newChat.open {
-		t.Error("the panel opened with no source that can create")
+	before := len(a.client.Sessions())
+	a.newSessionAction()
+	if got := len(a.client.Sessions()); got != before {
+		t.Errorf("a read-only source created a session: %d -> %d", before, got)
 	}
 }
 func TestAFinishedReplyReplacesTheStreamedOne(t *testing.T) {
@@ -415,5 +404,50 @@ func TestBuiltInDesktopRelayAndRemoteTransports(t *testing.T) {
 	})
 	if a.relaySrv != nil {
 		t.Fatal("expected built-in desktop relay to stop when disabled")
+	}
+}
+
+// The conversation header's New control creates a Hermes session directly on
+// the current source and directory; there is no intermediate dialog.
+func TestHermesHeaderNewCreatesASessionInTheCurrentDirectory(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	from := core.SessionKey{Source: "demo", ID: "s1"}
+	a.open(from)
+	waitLoad(t, a)
+	current, _ := a.session()
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	btn, ok := tt.AccessByRole(ui.RoleButton, S("header.new"))
+	if !ok {
+		t.Fatalf("Hermes conversation header has no New control: %v", tt.Texts())
+	}
+	before := len(a.client.Sessions())
+	tt.ClickAt(ui.Point{X: btn.Bounds.X + btn.Bounds.W/2, Y: btn.Bounds.Y + btn.Bounds.H/2})
+	deadline := time.Now().Add(5 * time.Second)
+	var created core.Session
+	for time.Now().Before(deadline) {
+		for _, s := range a.client.Sessions() {
+			if s.ID != from.ID && s.Title == "New session" {
+				created = s
+				break
+			}
+		}
+		if created.ID != "" && a.hasSel.Get() && a.selected.Get() == created.Key() {
+			break
+		}
+		waitTickOf(a)
+	}
+	tt.Frame()
+	if len(a.client.Sessions()) <= before || created.ID == "" {
+		t.Fatalf("header New did not create a session: %v", tt.Texts())
+	}
+	if created.Cwd != current.Cwd {
+		t.Errorf("new session cwd = %q, want %q", created.Cwd, current.Cwd)
+	}
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleDialog {
+			t.Fatalf("header New opened a dialog: %q", n.Name)
+		}
 	}
 }

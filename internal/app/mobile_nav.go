@@ -172,12 +172,11 @@ func (a *App) phoneNewActionFor(kind inventoryKind) (label string, run func(), o
 	switch kind {
 	case inventoryHermes:
 		if len(a.client.Creatable()) > 0 {
-			return S("header.new"), func() { a.openNewChat() }, true
+			return S("header.new"), func() { a.createSessionFrom(core.Session{}) }, true
 		}
 	case inventoryHerdr:
-		from := a.newTerminalTarget()
-		if a.workspaceCreator(from.Source) != nil {
-			return S("workspace.new"), func() { a.createWorkspace(from) }, true
+		if label, run, ok := a.herdrNewAction(); ok {
+			return label, run, true
 		}
 	}
 	return "", nil, false

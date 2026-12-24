@@ -162,17 +162,17 @@ func TestOverlayScalesAsItArrives(t *testing.T) {
 	waitSessions(t, a)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	a.openNewChat()
+	a.openRequests()
 	tt.Frame()
-	first, ok := tt.AccessNamed(S("new.title"))
+	first, ok := tt.AccessNamed(S("requests.title"))
 	if !ok || first.Bounds.W <= 0 {
-		t.Fatal("the new chat dialog did not open")
+		t.Fatal("the requests dialog did not open")
 	}
 	tt.Advance(MotionOverlay * 3)
 	tt.Frame()
-	settled, ok := tt.AccessNamed(S("new.title"))
+	settled, ok := tt.AccessNamed(S("requests.title"))
 	if !ok || settled.Bounds.W <= 0 {
-		t.Fatal("the new chat dialog closed while settling")
+		t.Fatal("the requests dialog closed while settling")
 	}
 	if first.Bounds.W >= settled.Bounds.W {
 		t.Errorf("the dialog is %g wide on its first frame and %g once settled: it appeared at full size, so it has no arrival", first.Bounds.W, settled.Bounds.W)
@@ -189,7 +189,7 @@ func TestDialogsOpenUnderReduceMotion(t *testing.T) {
 			waitSessions(t, a)
 			a.open(a.groups()[0].Rows[0].Session.Key())
 			waitLoad(t, a)
-			open := map[string]func(){"shortcut guide": a.openShortcutHelp, "new chat": a.openNewChat, "requests": a.openRequests, "queues": a.openQueues, "drafts": a.openDrafts, "local title": func() {
+			open := map[string]func(){"shortcut guide": a.openShortcutHelp, "requests": a.openRequests, "queues": a.openQueues, "drafts": a.openDrafts, "local title": func() {
 				a.openLocalTitle(a.selected.Get())
 			}}
 			for name, fn := range open {

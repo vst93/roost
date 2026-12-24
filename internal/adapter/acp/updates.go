@@ -31,6 +31,7 @@ type configChoice struct {
 	Value       string `json:"value"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Group       string `json:"group,omitempty"`
 }
 
 type configOption struct {
@@ -46,8 +47,20 @@ func (o configOption) selectChoices() []configChoice {
 		return nil
 	}
 	var flat []configChoice
-	if json.Unmarshal(o.Options, &flat) == nil {
-		return flat
+	flatOK := json.Unmarshal(o.Options, &flat) == nil
+	if flatOK {
+		// A grouped payload unmarshals into flat entries with no value; only
+		// an all-valued array is the flat shape.
+		allValued := len(flat) > 0
+		for _, choice := range flat {
+			if choice.Value == "" {
+				allValued = false
+				break
+			}
+		}
+		if allValued {
+			return flat
+		}
 	}
 	var groups []struct {
 		Group   string         `json:"group"`
@@ -57,9 +70,23 @@ func (o configOption) selectChoices() []configChoice {
 	if json.Unmarshal(o.Options, &groups) == nil {
 		var out []configChoice
 		for _, g := range groups {
-			out = append(out, g.Options...)
+			group := strings.TrimSpace(g.Group)
+			if group == "" {
+				group = strings.TrimSpace(g.Name)
+			}
+			for _, choice := range g.Options {
+				if choice.Group == "" {
+					choice.Group = group
+				}
+				out = append(out, choice)
+			}
 		}
-		return out
+		if len(out) > 0 {
+			return out
+		}
+	}
+	if flatOK {
+		return flat
 	}
 	return nil
 }

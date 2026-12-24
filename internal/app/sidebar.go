@@ -358,7 +358,7 @@ func (a *App) sidebarToolbar(kind inventoryKind) {
 		a.sidebarCountInline()
 		if kind == inventoryHermes && len(a.client.Creatable()) > 0 {
 			a.glassIconSquare("plus", S("header.new"), a.actionSize()).OnClick(func() {
-				a.openNewChat()
+				a.newSessionAction()
 			})
 		}
 		if kind == inventoryHerdr {

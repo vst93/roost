@@ -274,3 +274,26 @@ func TestProviderMenuSearchAndModelListScrollWithManyProviders(t *testing.T) {
 		t.Fatalf("model list did not scroll in all-providers scope: before=%q after=%q", beforeModel, after)
 	}
 }
+
+// A runtime without an in-window model catalog falls back to the agent's
+// /model command in the composer, instead of jumping into terminal mode.
+func TestAgentModelFallbackStaysInChat(t *testing.T) {
+	f := &mediaFixture{
+		session: core.Session{
+			ID: "one", Source: "media", Title: "Fallback", Status: core.StatusIdle,
+			Model: "model-a", Writable: true,
+		},
+	}
+	a, k, _ := mediaApp(t, f)
+	open := ui.NewSignal(true)
+	a.openAgentModelCommand(k, open)
+	if open.Peek() {
+		t.Error("the fallback left the route card open")
+	}
+	if a.termOpen.Peek() {
+		t.Error("the model fallback jumped into terminal mode")
+	}
+	if got := a.composer.Peek(); got != "/model " {
+		t.Errorf("composer = %q, want /model command", got)
+	}
+}

@@ -13,24 +13,43 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
-func isPiPane(session core.Session) bool {
-	return strings.EqualFold(strings.TrimSpace(session.Agent), "pi")
+// agentKind normalizes the runtime's own agent name to the family whose
+// model and reasoning controls this adapter knows how to drive.
+func agentKind(session core.Session) string {
+	switch strings.ToLower(strings.TrimSpace(session.Agent)) {
+	case "pi", "pi-coding-agent", "pi coding agent":
+		return "pi"
+	case "codex", "openai-codex":
+		return "codex"
+	case "claude", "claude-code", "claude code":
+		return "claude"
+	}
+	return ""
 }
 
 // SupportsModels reports whether this connection can list and switch models
-// for the session. A Pi pane qualifies locally through this machine's catalog
-// and remotely through the catalog on the host that runs the pane; its TUI
-// accepts "/model provider/id" as a typed command, so the switch stays in the
-// window instead of jumping to the terminal. Codex, Claude and DSH panes keep
-// the agent's own picker in the terminal.
+// for the session. The check is per agent family rather than Pi alone: a Pi
+// pane uses models.json, a Codex pane its configured model catalog, and a
+// Claude pane Claude's own aliases. All switch by typing "/model <id>" into
+// the pane, keeping the interaction in the window instead of the terminal.
+// Agents whose runtime has no mid-session model switch stay unsupported and
+// keep their own command.
 func (a *Adapter) SupportsModels(session core.Session) bool {
-	if !isPiPane(session) {
-		return false
-	}
-	if a.cfg.Local {
+	switch agentKind(session) {
+	case "pi":
+		if a.cfg.Local {
+			return true
+		}
+		return a.hasRemoteFileReader() && remotePiModelsPath(session) != ""
+	case "codex":
+		if a.cfg.Local {
+			return true
+		}
+		return a.hasRemoteFileReader() && remoteCodexHome(session) != ""
+	case "claude":
 		return true
 	}
-	return a.hasRemoteFileReader() && remotePiModelsPath(session) != ""
+	return false
 }
 
 func (a *Adapter) hasRemoteFileReader() bool {
@@ -49,6 +68,27 @@ func remotePiModelsPath(session core.Session) string {
 		return ""
 	}
 	return path[:i] + "/models.json"
+}
+
+// readRemoteFile reads a file on the host that runs the runtime through the
+// transport's existing remote file channel.
+func (a *Adapter) readRemoteFile(ctx context.Context, path string, maxBytes int64) ([]byte, error) {
+	if !a.hasRemoteFileReader() {
+		return nil, &adapter.Unsupported{What: "remote file"}
+	}
+	var buf bytes.Buffer
+	var err error
+	if a.cfg.FetchFileTail != nil {
+		_, _, err = a.cfg.FetchFileTail(ctx, path, maxBytes, &buf)
+	} else if a.cfg.FetchFile != nil {
+		_, _, _, err = a.cfg.FetchFile(ctx, path, 0, "", &buf)
+	} else {
+		_, _, _, err = a.cfg.FetchFileMeta(ctx, path, 0, "", -1, &buf)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 type remotePiCatalogEntry struct {
@@ -71,22 +111,14 @@ func (a *Adapter) remotePiModels(ctx context.Context, session core.Session) ([]h
 	}
 	a.modelCatMu.Unlock()
 
-	var buf bytes.Buffer
-	var err error
-	if a.cfg.FetchFileTail != nil {
-		_, _, err = a.cfg.FetchFileTail(ctx, catalogPath, 1<<20, &buf)
-	} else if a.cfg.FetchFile != nil {
-		_, _, _, err = a.cfg.FetchFile(ctx, catalogPath, 0, "", &buf)
-	} else {
-		_, _, _, err = a.cfg.FetchFileMeta(ctx, catalogPath, 0, "", -1, &buf)
-	}
+	data, err := a.readRemoteFile(ctx, catalogPath, 1<<20)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	models := history.PiModelsFromJSON(buf.Bytes())
+	models := history.PiModelsFromJSON(data)
 	a.modelCatMu.Lock()
 	if a.modelCatCache == nil {
 		a.modelCatCache = map[string]remotePiCatalogEntry{}
@@ -96,11 +128,17 @@ func (a *Adapter) remotePiModels(ctx context.Context, session core.Session) ([]h
 	return models, nil
 }
 
-// Models lists the models the Pi installation defines. Selecting one sends
-// "/model provider/id" to the pane.
+// Models lists the models the agent offers and which one is current.
+// Selecting one sends "/model <id>" to the pane.
 func (a *Adapter) Models(ctx context.Context, session core.Session) ([]core.ModelOption, error) {
 	if !a.SupportsModels(session) {
 		return nil, &adapter.Unsupported{What: "models"}
+	}
+	switch agentKind(session) {
+	case "codex":
+		return a.codexModelOptions(ctx, session)
+	case "claude":
+		return claudeModelOptions(session), nil
 	}
 	var models []history.PiModel
 	if a.cfg.Local {
@@ -152,8 +190,7 @@ func (a *Adapter) Models(ctx context.Context, session core.Session) ([]core.Mode
 	return out, nil
 }
 
-// SetModel switches a local Pi pane's model by typing the model reference its
-// TUI resolves exactly (provider/id).
+// SetModel switches the pane's model through the agent's own /model command.
 func (a *Adapter) SetModel(ctx context.Context, session core.Session, modelID string) error {
 	if !a.SupportsModels(session) {
 		return &adapter.Unsupported{What: "model switch"}
@@ -163,29 +200,45 @@ func (a *Adapter) SetModel(ctx context.Context, session core.Session, modelID st
 }
 
 // SupportsEfforts reports whether this connection can list and switch the
-// session's reasoning depth: a local Pi pane, through "/thinking <level>".
+// session's reasoning depth. Pi offers "/thinking <level>" and Claude Code
+// "/effort <level>"; agents with no mid-session depth command stay unsupported.
 func (a *Adapter) SupportsEfforts(session core.Session) bool {
-	return a.SupportsModels(session)
+	switch agentKind(session) {
+	case "pi":
+		return a.SupportsModels(session)
+	case "claude":
+		return true
+	}
+	return false
 }
 
-// Efforts lists the reasoning depths Pi offers for the session's model. Pi
-// computes the list from the model's thinkingLevelMap; an unknown model falls
-// back to the agent profile's standard vocabulary.
+// Efforts lists the reasoning depths the agent accepts for the session.
+// Pi computes them from the model's thinkingLevelMap; Claude uses its model
+// profile vocabulary.
 func (a *Adapter) Efforts(ctx context.Context, session core.Session) ([]core.EffortOption, error) {
 	if !a.SupportsEfforts(session) {
 		return nil, &adapter.Unsupported{What: "efforts"}
 	}
-	var models []history.PiModel
-	if a.cfg.Local {
-		models = history.PiModels()
-	} else {
-		var err error
-		models, err = a.remotePiModels(ctx, session)
-		if err != nil {
-			return nil, err
+	var levels []string
+	if agentKind(session) == "claude" {
+		if p, ok := core.AgentProfileFor(session.Agent); ok && len(p.Efforts) > 0 {
+			levels = p.Efforts
+		} else {
+			levels = []string{core.ReasoningLow, core.ReasoningMedium, core.ReasoningHigh}
 		}
+	} else {
+		var models []history.PiModel
+		if a.cfg.Local {
+			models = history.PiModels()
+		} else {
+			var err error
+			models, err = a.remotePiModels(ctx, session)
+			if err != nil {
+				return nil, err
+			}
+		}
+		levels = piEffortLevels(models, session)
 	}
-	levels := piEffortLevels(models, session)
 	current := core.ParseReasoning(session.ThinkingEffort)
 	if current.Level == "" {
 		current = core.ParseReasoning(session.ThinkingRaw)
@@ -218,8 +271,8 @@ func piEffortLevels(models []history.PiModel, session core.Session) []string {
 	}
 }
 
-// SetEffort switches a local Pi pane's reasoning depth with the agent's own
-// /thinking command.
+// SetEffort switches the pane's reasoning depth with the agent's own command
+// (/thinking for Pi, /effort for Claude Code).
 func (a *Adapter) SetEffort(ctx context.Context, session core.Session, effortID string) error {
 	if !a.SupportsEfforts(session) {
 		return &adapter.Unsupported{What: "effort switch"}
@@ -231,6 +284,10 @@ func (a *Adapter) SetEffort(ctx context.Context, session core.Session, effortID 
 	if level == "" {
 		return errors.New("unknown reasoning depth")
 	}
-	_, err := a.RunCommand(ctx, session, "thinking", level)
+	name := "thinking"
+	if agentKind(session) == "claude" {
+		name = "effort"
+	}
+	_, err := a.RunCommand(ctx, session, name, level)
 	return err
 }

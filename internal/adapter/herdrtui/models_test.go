@@ -58,8 +58,8 @@ func TestPiPaneListsModelsProvidersAndThinkingLevels(t *testing.T) {
 	if !a.SupportsModels(session) {
 		t.Fatal("a local Pi pane should be model-managed")
 	}
-	if a.SupportsModels(core.Session{ID: "w1:p1", Agent: "codex"}) {
-		t.Error("a Codex pane cannot switch provider through roost")
+	if a.SupportsModels(core.Session{ID: "w1:p1", Agent: "dsh"}) {
+		t.Error("a DSH pane has no mid-session model catalog here")
 	}
 	remote := New(Config{Socket: sock})
 	defer remote.Close()
@@ -202,5 +202,138 @@ func TestRemotePiPaneReadsCatalogThroughRemoteFileReader(t *testing.T) {
 	}
 	if Supports := a.SupportsModels(core.Session{ID: "w1:p1", Agent: "pi"}); Supports {
 		t.Error("a remote Pi pane with no session path cannot locate its catalog")
+	}
+}
+
+func TestCodexPaneReadsConfiguredCatalog(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	writeFile := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile("config.toml", "model_catalog_json = \"custom.json\"\n")
+	writeFile("custom.json", `{"models":[{"slug":"gpt-x","display_name":"GPT X","visibility":"list","supported_reasoning_levels":[{"effort":"high"}]},{"slug":"gpt-y","display_name":"GPT Y","visibility":"list"}]}`)
+	var prompts []string
+	sock := fakeHerdrSocket(t, func(method string, params json.RawMessage) any {
+		switch method {
+		case "pane.list":
+			return map[string]any{"panes": []agentEntry{{PaneID: "w1:p1", Agent: "codex"}}}
+		case "agent.prompt":
+			var p struct{ Text string }
+			_ = json.Unmarshal(params, &p)
+			prompts = append(prompts, p.Text)
+			return map[string]any{"type": "agent_prompted"}
+		}
+		return map[string]any{}
+	})
+	a := New(Config{Socket: sock, Local: true})
+	defer a.Close()
+	session := core.Session{ID: "w1:p1", Agent: "codex", Model: "gpt-x", Provider: "openai"}
+	if !a.SupportsModels(session) {
+		t.Fatal("a local Codex pane with a catalog should be model-managed")
+	}
+	if a.SupportsEfforts(session) {
+		t.Error("Codex has no mid-session effort command in this adapter")
+	}
+	models, err := a.Models(t.Context(), session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 2 || models[0].ID != "gpt-x" || models[0].Name != "GPT X" || !models[0].Current || models[1].ID != "gpt-y" || models[1].Current {
+		t.Fatalf("codex models = %+v", models)
+	}
+	if err := a.SetModel(t.Context(), session, "gpt-y"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(prompts, []string{"/model gpt-y"}) {
+		t.Fatalf("prompts = %v", prompts)
+	}
+}
+
+func TestRemoteCodexPaneReadsCatalogThroughRemoteFileReader(t *testing.T) {
+	var fetched []string
+	catalog := `{"models":[{"slug":"gpt-x","display_name":"GPT X"},{"slug":"gpt-y","display_name":"GPT Y"}]}`
+	a := New(Config{
+		Socket: "/nonexistent",
+		FetchFileTail: func(_ context.Context, path string, _ int64, dst io.Writer) (int64, int64, error) {
+			fetched = append(fetched, path)
+			switch path {
+			case "/home/r/.codex/config.toml":
+				body := "model_catalog_json = \"/home/r/.codex/custom.json\"\n"
+				_, _ = dst.Write([]byte(body))
+				return int64(len(body)), 1, nil
+			case "/home/r/.codex/custom.json":
+				_, _ = dst.Write([]byte(catalog))
+				return int64(len(catalog)), 1, nil
+			}
+			return 0, 0, os.ErrNotExist
+		},
+	})
+	session := core.Session{
+		ID: "w1:p2", Agent: "codex", Model: "gpt-x", Provider: "openai",
+		AgentSession: &core.SessionRef{Kind: "path", Value: "/home/r/.codex/sessions/2026/12/01/rollout-x.jsonl"},
+	}
+	if !a.SupportsModels(session) {
+		t.Fatal("a remote Codex pane with a catalog reader should be model-managed")
+	}
+	models, err := a.Models(t.Context(), session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 2 || models[0].ID != "gpt-x" || !models[0].Current {
+		t.Fatalf("remote codex models = %+v", models)
+	}
+	if !slices.Contains(fetched, "/home/r/.codex/config.toml") || !slices.Contains(fetched, "/home/r/.codex/custom.json") {
+		t.Fatalf("fetched paths = %v", fetched)
+	}
+}
+
+func TestClaudePaneListsAliasesAndUsesEffortCommand(t *testing.T) {
+	var prompts []string
+	sock := fakeHerdrSocket(t, func(method string, params json.RawMessage) any {
+		switch method {
+		case "pane.list":
+			return map[string]any{"panes": []agentEntry{{PaneID: "w1:p1", Agent: "claude"}}}
+		case "agent.prompt":
+			var p struct{ Text string }
+			_ = json.Unmarshal(params, &p)
+			prompts = append(prompts, p.Text)
+			return map[string]any{"type": "agent_prompted"}
+		}
+		return map[string]any{}
+	})
+	a := New(Config{Socket: sock, Local: true})
+	defer a.Close()
+	session := core.Session{ID: "w1:p1", Agent: "claude", Model: "claude-sonnet-4-5"}
+	if !a.SupportsModels(session) || !a.SupportsEfforts(session) {
+		t.Fatal("Claude should support mid-session model and effort commands")
+	}
+	models, err := a.Models(t.Context(), session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundSonnet, foundOpus := false, false
+	for _, m := range models {
+		if m.ID == "sonnet" && m.Current {
+			foundSonnet = true
+		}
+		if m.ID == "opus" {
+			foundOpus = true
+		}
+	}
+	if !foundSonnet || !foundOpus {
+		t.Fatalf("claude models = %+v", models)
+	}
+	if err := a.SetModel(t.Context(), session, "opus"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetEffort(t.Context(), session, "high"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(prompts, []string{"/model opus", "/effort high"}) {
+		t.Fatalf("prompts = %v", prompts)
 	}
 }

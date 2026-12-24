@@ -1790,7 +1790,6 @@ func (a *App) replaceConnections() {
 	a.sourceRetrying = nil
 	a.findTarget = nil
 	a.queueDetail = nil
-	a.closeNewChat()
 	if a.term != nil && a.term.original {
 		a.closeTerminal()
 	}

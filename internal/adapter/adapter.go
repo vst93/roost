@@ -101,8 +101,9 @@ type ModelManager interface {
 }
 
 // ModelSessionSupport narrows ModelManager to the sessions an adapter can
-// manage: a herdr connection can list and switch a local Pi pane's models,
-// but not a Codex pane's, even though both sessions share the connection.
+// manage: a herdr connection can manage the agent families whose catalog and
+// mid-session command it knows, while another pane on the same connection may
+// have no switchable catalog.
 type ModelSessionSupport interface {
 	SupportsModels(session core.Session) bool
 }

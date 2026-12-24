@@ -127,8 +127,6 @@ func (a *App) shortcutEscape() {
 	switch {
 	case a.confirm.open:
 		a.confirm.open = false
-	case a.newChat.open:
-		a.closeNewChat()
 	case a.screen.Get() == ScreenSettings:
 		a.backSettings(compactSettings())
 		a.refresh()

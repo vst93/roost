@@ -81,10 +81,11 @@ func TestPhoneNavigationIsInTheHeaders(t *testing.T) {
 }
 
 // The phone list offers a visible floating New action instead of hiding it
-// inside the overflow menu; tapping it opens the new-session sheet.
+// inside the overflow menu; tapping it creates the session directly.
 func TestPhoneListHasVisibleNewAction(t *testing.T) {
 	a := phoneApp(t, "ios")
 	a.showSessionList()
+	before := len(a.client.Sessions())
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
 	newBtn, ok := tt.AccessByRole(ui.RoleButton, S("header.new"))
@@ -97,13 +98,15 @@ func TestPhoneListHasVisibleNewAction(t *testing.T) {
 	if err := tt.Click(S("header.new")); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if !tt.HasText(S("new.title")) {
-		t.Fatalf("tapping New did not open the new-session sheet: %v", tt.Texts())
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && len(a.client.Sessions()) <= before {
+		waitTickOf(a)
 	}
-	// The drawer carries the same visible create action.
-	a.closeNewChat()
+	if got := len(a.client.Sessions()); got <= before {
+		t.Fatalf("tapping New did not create a session: %v", tt.Texts())
+	}
 	tt.Frame()
+	// The drawer carries the same visible create action.
 	tt.Click(S("header.sidebar"))
 	tt.Advance(MotionOverlay * 2)
 	tt.Frame()
@@ -325,9 +328,6 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 	}}, {"queues", func(a *App, t *testing.T) {
 		a.screen.Set(ScreenChat)
 		a.openQueues()
-	}}, {"newchat", func(a *App, t *testing.T) {
-		a.screen.Set(ScreenChat)
-		a.openNewChat()
 	}}, {"find", func(a *App, t *testing.T) {
 		g := a.groups()
 		if len(g) > 0 && len(g[0].Rows) > 0 {
