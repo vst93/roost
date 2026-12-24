@@ -12,12 +12,15 @@
 
 结构性判据：**生产源码不得启动 agent 二进制，roost 的进程树里也不得出现 agent 二进制。**
 版本探测、会话新建或续接都不能成为例外；Hermes 与 herdr 服务由用户独立运行。
+唯一允许的进程启动是用户显式要求的服务管理与自更新（`roostd service ...`、`roostd update`、远端 `/v1/server/update`、
+桌面端打开已下载更新），这些路径只涉及服务管理器（systemctl / launchctl / schtasks）和 roost 自身二进制。
 
 ## 八条硬规则
 
 1. **不改配置**
    不写、不改、不备份式地动：`~/.codex/config.toml`、`~/.claude/*`、`~/.pi/*`、`~/.hermes/*`、`~/.config/herdr/*`、shell rc（`.bashrc`/`.zshrc`）、git config。
-   不安装 herdr integration / 不注册 MCP / 不改 PATH。用户目录内只许写 roost 自己的 `~/.config/roost/`（设置与凭据，包括 hub token）；不把凭据写入仓库或日志。
+   不安装 herdr integration / 不注册 MCP / 不改 PATH。roost 自己的数据只写 `~/.config/roost/`（设置、凭据、`roostd.json` 配置，权限 0600）；不把凭据写入仓库或日志。
+   例外只是用户显式运行 `roostd service install` 时写入的服务单元文件（systemd unit / launchd plist / Windows 计划任务）与 `roostd update` 替换自身二进制；不涉及任何 agent 的配置。
 
 2. **不代理**
    不启动 agent 子进程，不向任何子进程注入 `http_proxy` / `https_proxy` / `ALL_PROXY`，不改 DNS、不接管流量。
@@ -41,9 +44,11 @@
    后台读取不抢焦点或改变工作区布局。用户点击历史记录的「继续对话」时，允许请正在运行的本地 herdr 聚焦同一会话，或在新 workspace 使用 Agent 的原生恢复参数。
    herdr 回复必须由用户显式选择已有 pane，并硬校验 workspace，再经 herdr 自己的 `agent.prompt` / `send-keys` 遥控；不自动挑选目标或在能力缺失时转发。
 
-7. **不常驻、不自启**
+7. **不隐式常驻、不自启**
    客户端可以**只读直接使用**（桌面直读、Web 连 hub），不需要任何后台进程。
-   `roostd serve` 是用户显式启动的可选进程：不装 systemd/launchd、不开机自启、不偷偷起轮询。
+   `roostd serve` 只在用户显式启动时运行；`roostd service install` 也是用户显式命令，用于注册后台服务与开机自启，
+   `roostd service disable` 关掉自启、`uninstall` 删除；绝不静默安装或自启，也不起轮询。
+   `roostd` 不自动检查更新：只有 `roostd update` 或带 token 的远端显式调用 `POST /v1/server/update` 才会升级并重启。
 
 8. **可退出、可解释**
    关掉 roost，一切照旧：不留 lock 或 roost 启动的子进程，不删除用户会话文件，不停止用户独立运行的服务。
@@ -59,7 +64,7 @@
 | 3 | 默认加行为参数？ | 无条件 `--skip-git-repo-check`、`-c model=…` |
 | 4 | 需要用户改配置才能用？ | "先在 config.toml 里加 provider" |
 | 5 | 目标明确且 workspace 已校验？ | 未显式选择 pane 或 workspace 不符仍发送 |
-| 6 | 常驻/自启？ | 客户端启动即拉一个 daemon |
+| 6 | 常驻/自启？ | 客户端启动即拉一个 daemon；没跑 `roostd service install` 就注册自启 |
 | 7 | 能干净退出？ | 留子进程、留锁文件 |
 | 8 | 通道可见？ | UI 不告诉用户消息会发到哪 |
 | 9 | 读了别人的库？ | 打开 `~/.hermes/state.db`、解析别人的 SQLite 表 |
@@ -70,11 +75,11 @@
 [D0 源码检查](../internal/d0/d0_test.go)把上面十行变成跑得起来的判据，扫描 `cmd/`、
 `internal/`、`scripts/`、`tools/` 下全部非测试 Go 文件（只解析标识符与字符串字面量，不解析注释）：
 
-- 规则 1：碰磁盘的只有 roost 自己的 store、入口与本地脚本，且不得命名别人的配置目录；
+- 规则 1：碰磁盘的只有 roost 自己的 store、入口、配置（`~/.config/roost/roostd.json`）、服务单元与本地脚本（`wantWriters` 白名单逐文件登记），且不得命名别人的配置目录；
 - 规则 2：不许 `os.Setenv`/`Unsetenv`，也不许出现任何 `*_proxy` 字样；
 - 规则 4：不许硬编码改变 agent 行为的旗标，Hermes 的 `yolo` 字段只允许在透传调用者选择的那个文件里出现；
 - 规则 5：不许导入 sqlite，也不许出现那个数据库文件名；
-- 规则 10：不许 `exec.Command`、`os.StartProcess` 或 `syscall.Exec` 等进程启动调用。历史安装探测可以使用 `exec.LookPath`。
+- 规则 10：除 `internal/service/`（systemctl / launchctl / schtasks / 自身重启）、`internal/app/update_assets.go`（打开已下载更新）与历史探测的 `exec.LookPath` 外，不许 `exec.Command`、`os.StartProcess` 或 `syscall.Exec` 等进程启动调用。
 
 每条规则都用故意违规的样例验过会红（见 `docs/evidence/R23-d0-selfcheck/`）。
 

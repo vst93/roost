@@ -849,3 +849,113 @@ func TestRelayFileStreamsAndResumesSessionTranscript(t *testing.T) {
 		t.Fatalf("missing file error = %v, want os.ErrNotExist", err)
 	}
 }
+
+func TestRelayServerHooksExposeStatusAndUpdate(t *testing.T) {
+	var statusCalls, updateCalls int
+	srv := NewServer(Config{
+		Token: "secret-token",
+		ServerStatus: func() any {
+			statusCalls++
+			return map[string]any{"version": "1.2.3", "os": "linux"}
+		},
+		ServerUpdate: func(_ context.Context, version string) (string, bool, error) {
+			updateCalls++
+			if version == "bad" {
+				return "", false, errors.New("no such release")
+			}
+			if version == "same" {
+				return "1.2.3", false, nil
+			}
+			return "1.2.4", true, nil
+		},
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	do := func(method, path, token, body string) (*http.Response, []byte) {
+		t.Helper()
+		req, err := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp, data
+	}
+
+	if resp, _ := do(http.MethodGet, "/v1/server/status", "", ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", resp.StatusCode)
+	}
+	if resp, _ := do(http.MethodPost, "/v1/server/update", "", "{}"); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated update = %d, want 401", resp.StatusCode)
+	}
+
+	resp, data := do(http.MethodGet, "/v1/server/status", "secret-token", "")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), `"version":"1.2.3"`) {
+		t.Fatalf("status = %d %s", resp.StatusCode, data)
+	}
+	if statusCalls != 1 {
+		t.Fatalf("status hook calls = %d, want 1", statusCalls)
+	}
+	if resp, _ := do(http.MethodPost, "/v1/server/status", "secret-token", ""); resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("POST status = %d, want 405", resp.StatusCode)
+	}
+
+	resp, data = do(http.MethodPost, "/v1/server/update", "secret-token", `{"version":"1.2.4"}`)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), `"restarting":true`) || !strings.Contains(string(data), `"version":"1.2.4"`) {
+		t.Fatalf("update = %d %s", resp.StatusCode, data)
+	}
+	if updateCalls != 1 {
+		t.Fatalf("update hook calls = %d, want 1", updateCalls)
+	}
+	// An empty body asks for the latest release.
+	if resp, _ := do(http.MethodPost, "/v1/server/update", "secret-token", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("empty-body update = %d", resp.StatusCode)
+	}
+	if updateCalls != 2 {
+		t.Fatalf("update hook calls = %d, want 2", updateCalls)
+	}
+	if resp, _ := do(http.MethodPost, "/v1/server/update", "secret-token", "not json"); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("malformed body = %d, want 400", resp.StatusCode)
+	}
+	resp, data = do(http.MethodPost, "/v1/server/update", "secret-token", `{"version":"same"}`)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), `"restarting":false`) {
+		t.Fatalf("already-current update = %d %s", resp.StatusCode, data)
+	}
+	resp, data = do(http.MethodPost, "/v1/server/update", "secret-token", `{"version":"bad"}`)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(data), "no such release") {
+		t.Fatalf("failed update = %d %s", resp.StatusCode, data)
+	}
+
+	// The desktop app's built-in relay leaves the hooks nil: both endpoints say so.
+	plain := NewServer(Config{Token: "secret-token"})
+	pts := httptest.NewServer(plain.Handler())
+	defer pts.Close()
+	req, _ := http.NewRequest(http.MethodGet, pts.URL+"/v1/server/status", nil)
+	req.Header.Set("Authorization", "Bearer secret-token")
+	r1, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1.Body.Close()
+	if r1.StatusCode != http.StatusNotImplemented {
+		t.Fatalf("built-in relay status = %d, want 501", r1.StatusCode)
+	}
+	req, _ = http.NewRequest(http.MethodPost, pts.URL+"/v1/server/update", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer secret-token")
+	r2, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2.Body.Close()
+	if r2.StatusCode != http.StatusNotImplemented {
+		t.Fatalf("built-in relay update = %d, want 501", r2.StatusCode)
+	}
+}

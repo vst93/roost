@@ -83,9 +83,28 @@ roostd serve -gen-token -listen 127.0.0.1:9443  # 生成 token 并启动
 ```
 
 再加上目标，如 `-hermes http://127.0.0.1:9119`、`-herdr-tui <socket>`；对外用 TLS
-（或 `-tls-cert` / `-tls-key`），客户端填地址和 token 即可连接。升级就是重新运行同一条
-安装命令再重启 `roostd`，用 `roostd status` 确认实际运行的版本。完整参数见
-[构建与打包](docs/BUILD.md)。
+（或 `-tls-cert` / `-tls-key`），客户端填地址和 token 即可连接。
+
+注册成后台服务并开机自启（Linux systemd、macOS launchd、Windows 计划任务）：
+
+```sh
+roostd service install -gen-token   # 写入配置、注册服务并立即启动
+roostd service status               # 管理器、是否安装、自启、运行中
+roostd service disable              # 保留服务，只关掉开机自启
+roostd service enable
+roostd service uninstall            # 删除服务，配置保留
+```
+
+升级服务端（下载、校验 SHA-256、替换二进制并重启服务）；它自己不会定时检查更新：
+
+```sh
+roostd update          # 升级到最新版
+roostd update -check   # 只检查有没有新版
+```
+
+持有中继 token 的远端客户端也能触发同样的升级：`GET /v1/server/status` 与
+`POST /v1/server/update`（可选 `{"version":"0.3.15"}`），升级后自动重启。完整参数、
+配置文件和平台说明见 [构建与打包](docs/BUILD.md)。
 
 ## herdr 接入引导
 

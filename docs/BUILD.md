@@ -112,12 +112,13 @@ CGO_ENABLED=0 GOFLAGS=-mod=mod go build -trimpath \
 | `-herdr-tui` / `-herdr-tui-client` | herdr TUI API socket 与可选的终端控制 client socket（默认按 API socket 推导） |
 | `-herdr-core` / `-herdr-core-client` | herdr-core 对应配置 |
 | `-tls-cert` / `-tls-key` | 直接启用 HTTPS（TLS 1.2+）；两者必须同时给。也可放在反向代理后面终止 TLS；非回环地址明文 HTTP 会打印警告 |
+| `-config` | JSON 配置文件（由 `roostd service install` 写入，亦可手写）；文件值作默认值，显式参数覆盖 |
 | `-allow-origin` | 允许的浏览器来源（`scheme://host[:port]`，可重复；或用 `*`）。浏览器跨源访问需要它，同时也控制 WebSocket 的 Origin 校验 |
 
 远端客户端经中继访问 Hermes 时，中继用来源自己的 bearer token 或 `-hermes-token` 连接后端；Hermes 的账号密码登录流不经过中继代理（直接连接或 SSH 隧道仍可使用账号登录）。
 
 命令行也接受 `roostd serve ...`（`serve` 可省略）与 `roostd version` / `roostd -version`；`roostd status` 探测运行中的中继并打印其版本（探测 `/health`，默认 `127.0.0.1:9443`，可用 `-listen` / `-socket` 指定，正常退出码 0）。`roostd` 不会自启或安装
-systemd/launchd 服务：按 D0 原则由你自己启动（需要常驻就交给你的进程管理器）。认证走 `Authorization: Bearer`；
+既可以直接前台运行，也可以用下面的 `roostd service install` 注册成后台服务。认证走 `Authorization: Bearer`；
 浏览器的 WebSocket 不能带请求头，因此先通过带认证的 `POST /v1/ticket` 换取一次性短时票据，再以
 `/v1/stream?ticket=...` 升级。中继只连接配置过的 target，不会接受客户端传入任意 socket 路径。
 
@@ -127,6 +128,37 @@ systemd/launchd 服务：按 D0 原则由你自己启动（需要常驻就交给
 它们和桌面端共用 `--version` / `--pre-release`、镜像回退与 `--lang zh`；环境变量 `ROOST_BIN_DIR`
 可改安装目录。升级就是重跑同一命令再重启 `roostd`（先写同目录临时文件再 rename，运行中的旧进程不挡替换）；
 Termux 会自动选 `android-arm64` 归档。
+
+## 后台服务与配置（roostd service / -config）
+
+`roostd service install` 是显式命令（不运行就不会装任何东西）：它把 serve 参数写入 roost 自己的
+`~/.config/roost/roostd.json`（0600，含 token），再写平台服务定义并立即启动：
+
+| 平台 | 注册位置 | 管理器 |
+|---|---|---|
+| Linux（root） | `/etc/systemd/system/roostd.service` | `systemctl`，`Restart=always` |
+| Linux（普通用户） | `~/.config/systemd/user/roostd.service` | `systemctl --user`（尽力 `loginctl enable-linger`） |
+| macOS（root） | `/Library/LaunchDaemons/dev.roost.roostd.plist` | `launchctl bootstrap system` |
+| macOS（普通用户） | `~/Library/LaunchAgents/dev.roost.roostd.plist` | `launchctl bootstrap gui/<uid>`，日志 `~/.config/roost/roostd.log` |
+| Windows | 计划任务 `roostd` | 管理员：`ONSTART /RU SYSTEM`；普通用户：`ONLOGON` |
+
+`roostd service install [-no-autostart] [serve flags...]` 接受与 `serve` 相同的参数（`-gen-token` 生成 token 写入配置并打印一次；
+`-config <path>` 可指定别的配置文件路径）。其余子命令：`status`（manager / installed / autostart / running）、
+`enable` / `disable`（只切换开机自启；macOS 关闭时会 bootout，Windows 关闭是 disable 任务）、`restart`、
+`uninstall`（删服务，保留配置文件）。`roostd serve -config <path>` 把该 JSON 当默认值，命令行参数仍可覆盖；
+配置文件里显式写 `""` 表示禁用该目标（不会回退到自动发现 socket）。
+
+## 升级（roostd update 与远端触发）
+
+`roostd` 不做定时检查、不做静默自动更新；升级只有显式触发：
+
+- 手动：`roostd update [-version <v>] [-check] [-mirror <url>] [-skip-github]`。从 releases.atom 取最新版（当前是预发布版时才收预发布），
+  下载 `roostd-<ver>-<os>-<arch>.tar.gz`（Windows `.zip`，Termux 自动用 android 归档），按同一份 `SHA256SUMS` 校验 SHA-256，
+  解出 `roostd` 写到同目录临时文件再 rename 覆盖自身（Windows 先把运行中的旧文件改名）。已注册服务时随即重启服务，否则提示手动重启。
+- 远端：`GET /v1/server/status` 返回 `{version, os, arch, service:{manager,installed,autostart,running}}`；
+  `POST /v1/server/update`（可选 body `{"version":"0.3.15"}`，空为最新）同步完成下载/校验/替换后返回 `{ok:true,version,restarting:true}`，
+  约 0.8 秒后重启（已注册服务走服务管理器 restart，前台运行则 re-exec 自身）。两者都要求中继 Bearer Token；
+  桌面端内置 relay 不提供这两个端点（返回 501）。
 
 打包（默认七个平台：Linux amd64/arm64、macOS amd64/arm64、Windows amd64/arm64 与 Android arm64）：
 

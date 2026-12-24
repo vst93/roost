@@ -61,6 +61,15 @@ type Config struct {
 	UploadTTL time.Duration
 	// UploadMaxBytes bounds one upload. Zero uses 20 MiB.
 	UploadMaxBytes int64
+	// ServerStatus reports the standalone server's own state for
+	// GET /v1/server/status. Nil in the desktop app's built-in relay, which
+	// has no separate server binary.
+	ServerStatus func() any
+	// ServerUpdate performs a server upgrade for POST /v1/server/update and
+	// returns the new version plus whether a restart was scheduled (false when
+	// the server was already current). The handler answers before the restart
+	// happens; the hook itself schedules it. Nil on the built-in relay.
+	ServerUpdate func(ctx context.Context, version string) (newVersion string, restarting bool, err error)
 }
 
 // Server exposes authenticated HTTP/HTTPS and Unix-socket endpoints that proxy
@@ -252,6 +261,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/uploads", s.withAuth(s.handleUpload))
 	mux.HandleFunc("/v1/hermes/", s.withProxyAuth(s.handleHermesProxy))
 	mux.HandleFunc("/v1/hermes-target/", s.withProxyAuth(s.handleHermesTargetProxy))
+	mux.HandleFunc("/v1/server/status", s.withAuth(s.handleServerStatus))
+	mux.HandleFunc("/v1/server/update", s.withAuth(s.handleServerUpdate))
 	return s.withCORS(mux)
 }
 
@@ -531,6 +542,59 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		body["version"] = s.cfg.Version
 	}
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// handleServerStatus answers GET /v1/server/status when the server exposes a
+// status hook (the standalone roostd does; the app's built-in relay does not).
+func (s *Server) handleServerStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.cfg.ServerStatus == nil {
+		http.Error(w, "this relay does not manage a server", http.StatusNotImplemented)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(s.cfg.ServerStatus())
+}
+
+// handleServerUpdate answers POST /v1/server/update: a remote client asks the
+// standalone server to upgrade itself (optionally to a pinned version) and
+// restart. roostd runs no periodic update check; this endpoint is the trigger.
+func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.cfg.ServerUpdate == nil {
+		http.Error(w, "this relay cannot update itself", http.StatusNotImplemented)
+		return
+	}
+	var req struct {
+		Version string `json:"version"`
+	}
+	if r.Body != nil {
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+		if err != nil {
+			http.Error(w, "cannot read request body", http.StatusBadRequest)
+			return
+		}
+		if len(bytes.TrimSpace(raw)) > 0 {
+			if err := json.Unmarshal(raw, &req); err != nil {
+				http.Error(w, "body must be a JSON object", http.StatusBadRequest)
+				return
+			}
+		}
+	}
+	newVersion, restarting, err := s.cfg.ServerUpdate(r.Context(), strings.TrimSpace(req.Version))
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "version": newVersion, "restarting": restarting})
 }
 
 func (s *Server) handleTargets(w http.ResponseWriter, r *http.Request) {

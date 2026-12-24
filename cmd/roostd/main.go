@@ -46,6 +46,7 @@ type options struct {
 
 	statusListen string
 	statusSocket string
+	configPath   string
 }
 
 func parseFlags(args []string, output io.Writer, getenv func(string) string) (options, error) {
@@ -60,29 +61,91 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 		opts.version = true
 		return opts, nil
 	}
+
+	// A -config file supplies defaults for every serve flag; explicit flags
+	// and environment variables still apply where the file leaves a field out.
+	var fileCfg *configFile
+	configPath := configArg(args)
+	if configPath != "" {
+		loaded, err := loadConfigFile(configPath)
+		if err != nil {
+			return opts, fmt.Errorf("config %s: %w", configPath, err)
+		}
+		fileCfg = loaded
+	}
+
+	listen := "127.0.0.1:9443"
+	sock := ""
+	token := getenv("ROOST_RELAY_TOKEN")
+	hermesURL := "http://127.0.0.1:9119"
+	hermesToken := getenv("ROOST_HERMES_TOKEN")
+	herdrSock := herdrtui.Discover()
+	herdrClient := ""
+	hcSock := herdrcore.Discover()
+	hcClient := ""
+	tlsCert, tlsKey := "", ""
+	var allowedOrigins []string
+	if fileCfg != nil {
+		if fileCfg.Listen != nil {
+			listen = *fileCfg.Listen
+		}
+		if fileCfg.Socket != nil {
+			sock = *fileCfg.Socket
+		}
+		if fileCfg.Token != nil && *fileCfg.Token != "" {
+			token = *fileCfg.Token
+		}
+		if fileCfg.Hermes != nil {
+			hermesURL = *fileCfg.Hermes
+		}
+		if fileCfg.HermesToken != nil && *fileCfg.HermesToken != "" {
+			hermesToken = *fileCfg.HermesToken
+		}
+		if fileCfg.HerdrTui != nil {
+			herdrSock = *fileCfg.HerdrTui
+		}
+		if fileCfg.HerdrTuiClient != nil {
+			herdrClient = *fileCfg.HerdrTuiClient
+		}
+		if fileCfg.HerdrCore != nil {
+			hcSock = *fileCfg.HerdrCore
+		}
+		if fileCfg.HerdrCoreClient != nil {
+			hcClient = *fileCfg.HerdrCoreClient
+		}
+		if fileCfg.TLSCert != nil {
+			tlsCert = *fileCfg.TLSCert
+		}
+		if fileCfg.TLSKey != nil {
+			tlsKey = *fileCfg.TLSKey
+		}
+		allowedOrigins = append([]string(nil), fileCfg.AllowOrigins...)
+	}
+
 	fs := flag.NewFlagSet("roostd", flag.ContinueOnError)
 	fs.SetOutput(output)
 	fs.Usage = func() {
-		fmt.Fprintf(output, "Usage: roostd [serve] [flags]\n       roostd status [flags]\n       roostd version\n\nStandalone Roost relay. Start it yourself; roostd never installs a service.\n\nFlags:\n")
+		fmt.Fprintf(output, "Usage: roostd [serve] [flags]\n       roostd status [flags]\n       roostd service <install|uninstall|enable|disable|restart|status> [flags]\n       roostd update [flags]\n       roostd version\n\nStandalone Roost relay. Nothing runs until you start it or register it with\n`roostd service install`; it never checks for updates on its own.\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	var (
-		listen      = fs.String("listen", "127.0.0.1:9443", "HTTP(S) listen address (empty disables TCP)")
-		sock        = fs.String("socket", "", "Optional Unix domain socket path (local IPC)")
-		token       = fs.String("token", getenv("ROOST_RELAY_TOKEN"), "Bearer token (or ROOST_RELAY_TOKEN; required unless -gen-token)")
-		genToken    = fs.Bool("gen-token", false, "Generate a random bearer token and print it to stdout")
-		hermesURL   = fs.String("hermes", "http://127.0.0.1:9119", "Local Hermes base URL (empty disables)")
-		hermesToken = fs.String("hermes-token", getenv("ROOST_HERMES_TOKEN"), "Token the relay uses to authenticate to Hermes")
-		herdrSock   = fs.String("herdr-tui", herdrtui.Discover(), "Local herdr TUI API socket path (empty disables)")
-		herdrClient = fs.String("herdr-tui-client", "", "Optional herdr TUI terminal-control client socket (derived automatically when empty)")
-		hcSock      = fs.String("herdr-core", herdrcore.Discover(), "Local herdr-core API socket path (empty disables)")
-		hcClient    = fs.String("herdr-core-client", "", "Optional herdr-core terminal-control client socket (derived automatically when empty)")
-		tlsCert     = fs.String("tls-cert", "", "TLS certificate PEM file (requires -tls-key)")
-		tlsKey      = fs.String("tls-key", "", "TLS private key PEM file (requires -tls-cert)")
-		showVersion = fs.Bool("version", false, "Print version and exit")
+		flConfig      = fs.String("config", configPath, "JSON config file supplying defaults for these flags")
+		flListen      = fs.String("listen", listen, "HTTP(S) listen address (empty disables TCP)")
+		flSock        = fs.String("socket", sock, "Optional Unix domain socket path (local IPC)")
+		flToken       = fs.String("token", token, "Bearer token (or ROOST_RELAY_TOKEN; required unless -gen-token)")
+		genToken      = fs.Bool("gen-token", false, "Generate a random bearer token and print it to stdout")
+		flHermes      = fs.String("hermes", hermesURL, "Local Hermes base URL (empty disables)")
+		flHermesToken = fs.String("hermes-token", hermesToken, "Token the relay uses to authenticate to Hermes")
+		flHerdrSock   = fs.String("herdr-tui", herdrSock, "Local herdr TUI API socket path (empty disables)")
+		flHerdrClient = fs.String("herdr-tui-client", herdrClient, "Optional herdr TUI terminal-control client socket (derived automatically when empty)")
+		flHcSock      = fs.String("herdr-core", hcSock, "Local herdr-core API socket path (empty disables)")
+		flHcClient    = fs.String("herdr-core-client", hcClient, "Optional herdr-core terminal-control client socket (derived automatically when empty)")
+		flTLSCert     = fs.String("tls-cert", tlsCert, "TLS certificate PEM file (requires -tls-key)")
+		flTLSKey      = fs.String("tls-key", tlsKey, "TLS private key PEM file (requires -tls-cert)")
+		showVersion   = fs.Bool("version", false, "Print version and exit")
 	)
-	var origins stringList
-	fs.Var(&origins, "allow-origin", "Allow a browser origin (scheme://host[:port] or *); repeatable")
+	var originFlags stringList
+	fs.Var(&originFlags, "allow-origin", "Allow a browser origin (scheme://host[:port] or *); repeatable")
 	if err := fs.Parse(args); err != nil {
 		return opts, err
 	}
@@ -94,25 +157,30 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 		return opts, nil
 	}
 	opts.genToken = *genToken
+	origins := allowedOrigins
+	if len(originFlags) > 0 {
+		origins = append([]string(nil), originFlags...)
+	}
 	cfg := relay.Config{
-		ListenAddr:     *listen,
-		SocketPath:     *sock,
-		Token:          *token,
-		TLSCertFile:    *tlsCert,
-		TLSKeyFile:     *tlsKey,
-		AllowedOrigins: append([]string(nil), origins...),
+		ListenAddr:     *flListen,
+		SocketPath:     *flSock,
+		Token:          *flToken,
+		TLSCertFile:    *flTLSCert,
+		TLSKeyFile:     *flTLSKey,
+		AllowedOrigins: origins,
 		Version:        version,
 	}
-	if *hermesURL != "" {
-		cfg.Targets = append(cfg.Targets, relay.Target{ID: "hermes", Kind: "hermes", Addr: *hermesURL, Token: *hermesToken})
+	if *flHermes != "" {
+		cfg.Targets = append(cfg.Targets, relay.Target{ID: "hermes", Kind: "hermes", Addr: *flHermes, Token: *flHermesToken})
 	}
-	if *herdrSock != "" {
-		cfg.Targets = append(cfg.Targets, relay.Target{ID: "herdr-tui", Kind: "herdr-tui", Addr: *herdrSock, ClientAddr: *herdrClient})
+	if *flHerdrSock != "" {
+		cfg.Targets = append(cfg.Targets, relay.Target{ID: "herdr-tui", Kind: "herdr-tui", Addr: *flHerdrSock, ClientAddr: *flHerdrClient})
 	}
-	if *hcSock != "" {
-		cfg.Targets = append(cfg.Targets, relay.Target{ID: "herdr-core", Kind: "herdr-core", Addr: *hcSock, ClientAddr: *hcClient})
+	if *flHcSock != "" {
+		cfg.Targets = append(cfg.Targets, relay.Target{ID: "herdr-core", Kind: "herdr-core", Addr: *flHcSock, ClientAddr: *flHcClient})
 	}
 	opts.cfg = cfg
+	opts.configPath = *flConfig
 	return opts, nil
 }
 
@@ -229,6 +297,14 @@ func listenIsLoopback(addr string) bool {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "service":
+			return runServiceCommand(args[1:], stdout, stderr)
+		case "update":
+			return runUpdateCommand(args[1:], stdout, stderr)
+		}
+	}
 	opts, err := parseFlags(args, stderr, os.Getenv)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -256,6 +332,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "roostd: %v\n", err)
 		return 1
 	}
+	opts.cfg.ServerStatus = serverStatusPayload
+	opts.cfg.ServerUpdate = remoteServerUpdate
 	srv := relay.NewServer(opts.cfg)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

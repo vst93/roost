@@ -89,9 +89,31 @@ roostd serve -gen-token -listen 127.0.0.1:9443  # print a token and start
 
 Add targets such as `-hermes http://127.0.0.1:9119` or `-herdr-tui <socket>`,
 put TLS in front (or pass `-tls-cert` / `-tls-key`), and enter the address and
-token in the client. Upgrading is the same install command, then restart
-`roostd`; `roostd status` confirms the running version. All flags and targets:
-[Build & packaging](docs/BUILD.md).
+token in the client.
+
+Run it in the background with auto-start at boot (Linux systemd, macOS launchd,
+Windows Task Scheduler):
+
+```sh
+roostd service install -gen-token   # save config, register the service, start it now
+roostd service status               # manager, installed, autostart, running
+roostd service disable              # keep the service, stop starting it at boot
+roostd service enable
+roostd service uninstall            # remove the service; the config stays
+```
+
+Update the server (download, SHA-256 check, replace the binary, restart the
+service). It never checks for updates on its own:
+
+```sh
+roostd update          # newest release
+roostd update -check   # only report whether a newer release exists
+```
+
+A remote client holding the relay token can do the same through the server:
+`GET /v1/server/status` and `POST /v1/server/update` (optional
+`{"version":"0.3.15"}`), which updates and restarts it. All flags, the config
+file and platform notes: [Build & packaging](docs/BUILD.md).
 
 ## Herdr setup
 

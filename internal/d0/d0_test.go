@@ -75,12 +75,23 @@ var writeAPIs = []string{
 var wantWriters = []string{
 	"cmd/roost/configdir_native.go",
 	"cmd/roost/windowstate_native.go",
+	"cmd/roostd/config.go",
+	"internal/adapter/herdrtui/herdrtui.go",
+	"internal/adapter/herdrtui/remote_file.go",
+	"internal/app/attachment_actions.go",
 	"internal/app/attachments.go",
+	"internal/app/remote_attachments.go",
+	"internal/app/secret_file.go",
 	"internal/app/ssh_key_picker.go",
 	"internal/app/ssh_key_vault.go",
+	"internal/app/update_assets.go",
+	"internal/app/updates.go",
 	"internal/relay/relay.go",
 	"internal/relay/ssh.go",
 	"internal/relay/upload.go",
+	"internal/serverupdate/serverupdate.go",
+	"internal/service/launchd.go",
+	"internal/service/systemd.go",
 	"internal/store/platform_native.go",
 	"scripts/local-observe/main.go",
 	"scripts/local-observe/search-fixture/main.go",
@@ -375,23 +386,42 @@ func TestD0Rule5NoOneElsesDatabase(t *testing.T) {
 	}
 }
 
-// TestD0Rule10RoostStartsNoProcess is PRINCIPLES rule 10, the one the project
-// exists for: roost does not execute an agent, a terminal, or anything else.
-// Every connection is to something the person already started.
+// execAllowed lists the only places a process may be started, and why: the
+// explicit service-manager and self-update commands (`roostd service ...`,
+// `roostd update`, POST /v1/server/update, and the desktop "open downloaded
+// update" action) are the person asking roost to act on itself. None of them
+// may name an agent or terminal.
+func execAllowed(file, api string) bool {
+	if strings.HasPrefix(file, "internal/service/") {
+		return true
+	}
+	if file == "internal/app/update_assets.go" && api == "exec.Command" {
+		return true
+	}
+	if file == "internal/app/local_history.go" && api == "exec.LookPath" {
+		return true
+	}
+	return false
+}
+
+// TestD0Rule10RoostStartsNoProcess is PRINCIPLES rule 10: roost never launches
+// an agent, a terminal, or anything else it connects to. The only processes it
+// starts are service-manager commands and its own replacement binary, and only
+// when the person explicitly runs a service/update command or remote trigger.
 func TestD0Rule10RoostStartsNoProcess(t *testing.T) {
 	tr := analyse(t)
-	const historyDiscovery = "internal/app/local_history.go"
 	for _, name := range execAPIs {
 		for _, s := range tr.calls[name] {
-			if name == "exec.LookPath" && s.file == historyDiscovery {
+			if execAllowed(s.file, name) {
 				continue
 			}
 			t.Errorf("D0 rule 10: %s starts a process — roost connects to what is already running and never launches an agent or a terminal (docs/PRINCIPLES.md rule 10)", s)
 		}
 	}
 	for _, imp := range tr.imports {
-		if imp.what == "os/exec" && imp.file != historyDiscovery {
-			t.Errorf("D0 rule 10: %s imports os/exec — the import alone is the door; nothing in this tree may start a process", imp)
+		if imp.what == "os/exec" && !strings.HasPrefix(imp.file, "internal/service/") &&
+			imp.file != "internal/app/update_assets.go" && imp.file != "internal/app/local_history.go" {
+			t.Errorf("D0 rule 10: %s imports os/exec outside the explicit service/update paths", imp)
 		}
 	}
 }

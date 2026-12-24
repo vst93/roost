@@ -1,0 +1,144 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/vst93/roost/internal/relay"
+)
+
+// configFile is the JSON file `roostd service install` writes under roost's
+// own config directory and `roostd serve -config <path>` reads. Pointer fields
+// distinguish "absent" (keep the built-in default) from an explicit empty
+// string (disable that target).
+type configFile struct {
+	Listen          *string  `json:"listen,omitempty"`
+	Socket          *string  `json:"socket,omitempty"`
+	Token           *string  `json:"token,omitempty"`
+	Hermes          *string  `json:"hermes,omitempty"`
+	HermesToken     *string  `json:"hermes_token,omitempty"`
+	HerdrTui        *string  `json:"herdr_tui,omitempty"`
+	HerdrTuiClient  *string  `json:"herdr_tui_client,omitempty"`
+	HerdrCore       *string  `json:"herdr_core,omitempty"`
+	HerdrCoreClient *string  `json:"herdr_core_client,omitempty"`
+	TLSCert         *string  `json:"tls_cert,omitempty"`
+	TLSKey          *string  `json:"tls_key,omitempty"`
+	AllowOrigins    []string `json:"allow_origins,omitempty"`
+}
+
+func strPtr(s string) *string { return &s }
+
+func defaultConfigPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "roost", "roostd.json"), nil
+}
+
+func loadConfigFile(path string) (*configFile, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var cfg configFile
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("invalid JSON: %w", err)
+	}
+	return &cfg, nil
+}
+
+// configArg finds -config before the flag set is built, so the file can supply
+// defaults for every other flag.
+func configArg(args []string) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "-config" || a == "--config":
+			if i+1 < len(args) {
+				return args[i+1]
+			}
+			return ""
+		case strings.HasPrefix(a, "-config="):
+			return strings.TrimPrefix(a, "-config=")
+		case strings.HasPrefix(a, "--config="):
+			return strings.TrimPrefix(a, "--config=")
+		}
+	}
+	return ""
+}
+
+// saveConfigFile writes the serve configuration to path with 0600 permissions
+// through a temp file, because it carries the relay bearer token.
+func saveConfigFile(path string, cfg relay.Config) error {
+	out := configFile{
+		Listen:       strPtr(cfg.ListenAddr),
+		Socket:       strPtr(cfg.SocketPath),
+		Token:        strPtr(cfg.Token),
+		TLSCert:      strPtr(cfg.TLSCertFile),
+		TLSKey:       strPtr(cfg.TLSKeyFile),
+		AllowOrigins: append([]string(nil), cfg.AllowedOrigins...),
+	}
+	for _, t := range cfg.Targets {
+		switch t.Kind {
+		case "hermes":
+			out.Hermes = strPtr(t.Addr)
+			out.HermesToken = strPtr(t.Token)
+		case "herdr-tui":
+			out.HerdrTui = strPtr(t.Addr)
+			out.HerdrTuiClient = strPtr(t.ClientAddr)
+		case "herdr-core":
+			out.HerdrCore = strPtr(t.Addr)
+			out.HerdrCoreClient = strPtr(t.ClientAddr)
+		}
+	}
+	// Disabled targets stay present as empty strings so a later
+	// `serve -config` does not rediscover sockets the person turned off.
+	if out.Hermes == nil {
+		out.Hermes = strPtr("")
+	}
+	if out.HerdrTui == nil {
+		out.HerdrTui = strPtr("")
+	}
+	if out.HerdrCore == nil {
+		out.HerdrCore = strPtr("")
+	}
+	data, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".roostd-config-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	cleanup := func() {
+		tmp.Close()
+		_ = os.Remove(name)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, path); err != nil {
+		_ = os.Remove(name)
+		return err
+	}
+	return nil
+}
