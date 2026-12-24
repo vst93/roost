@@ -50,6 +50,10 @@ type Config struct {
 	// Upload stages an attachment on the host that runs the runtime and returns
 	// a path that host can read. Remote connections set it; nil means local.
 	Upload adapter.AttachmentUploader
+	// FetchFile streams a file that lives on the host that runs the runtime,
+	// matching herdrtui's callback. Remote connections set it so an attachment
+	// path recorded in a prompt can be read back for preview.
+	FetchFile func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (size, mod int64, remotePrefix string, err error)
 }
 
 // Adapter is a herdr-core connection.
@@ -504,6 +508,18 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	return p.call(ctx, "terminal.send", map[string]any{
 		"terminal": req.Session, "text": adapter.AttachmentText(req.Text, atts), "wait": false,
 	}, nil)
+}
+
+// FetchAttachment implements adapter.AttachmentFetcher: read a file staged on
+// the host that runs the core, through the same file channel session files use.
+func (a *Adapter) FetchAttachment(ctx context.Context, path string, maxBytes int64) ([]byte, error) {
+	if a.cfg.FetchFile == nil {
+		return nil, &adapter.Unsupported{What: "attachment fetch"}
+	}
+	return adapter.FetchAttachmentBytes(maxBytes, func(dst io.Writer) error {
+		_, _, _, err := a.cfg.FetchFile(ctx, path, 0, "", dst)
+		return err
+	})
 }
 
 // Interrupt implements adapter.Interrupter: the core's own interrupt.

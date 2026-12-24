@@ -1193,6 +1193,20 @@ func (c *Client) SendWithAttachments(ctx context.Context, k core.SessionKey, tex
 	return s.Send(ctx, core.SendRequest{Session: k.ID, Text: text, Attachments: attachments})
 }
 
+// FetchAttachment reads a file staged on the host that runs a source's
+// runtime, so an attachment whose path lives there can be previewed here.
+func (c *Client) FetchAttachment(ctx context.Context, source core.SourceID, path string, maxBytes int64) ([]byte, error) {
+	conn, ok := c.Conn(source)
+	if !ok || conn.Adapter == nil {
+		return nil, &adapter.Unavailable{Err: errors.New("no connection for " + string(source))}
+	}
+	fetcher, ok := conn.Adapter.(adapter.AttachmentFetcher)
+	if !ok {
+		return nil, &adapter.Unsupported{What: "attachment fetch"}
+	}
+	return fetcher.FetchAttachment(ctx, path, maxBytes)
+}
+
 // Commands reads the session's advertised slash command catalog.
 func (c *Client) Commands(ctx context.Context, s core.Session) ([]core.Command, error) {
 	conn, ok := c.Conn(s.Source)

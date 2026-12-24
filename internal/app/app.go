@@ -451,8 +451,10 @@ type App struct {
 	attachments                map[core.SessionKey][]core.Attachment
 	sentAttachments            map[core.SessionKey][]sentAttachmentRecord
 	attachmentPreview          *core.Attachment
+	attachmentPreviewSource    core.SourceID
 	attachmentImages           map[string]attachmentImageEntry
 	attachmentImageOrder       []string
+	attachmentRemote           map[string]*remoteAttachmentState
 	commandIndex               int
 	commandSuppressed          string
 	commandCache               map[core.SessionKey][]core.Command
@@ -815,6 +817,9 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
+			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
+				return relay.FetchSSHFile(ctx, sshCfg, path, offset, prefixHash, dst)
+			}
 			if cfg.BaseURL == "" {
 				cfg.BaseURL = "http://127.0.0.1:9119"
 			}
@@ -886,6 +891,9 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, rpcSSH)
 			}
+			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
+				return relay.FetchSSHFile(ctx, sshCfg, path, offset, prefixHash, dst)
+			}
 			cfg.Upload = func(ctx context.Context, name string, data []byte) (string, error) {
 				return relay.UploadSSHFile(ctx, sshCfg, name, data)
 			}
@@ -893,6 +901,9 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			token := a.secret(src.ID, "token")
 			targetID := relayTargetID(src, "herdr-core")
 			cfg.Dial = relay.DialRPCStreamMux(src.Addr, token, targetID)
+			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
+				return relay.FetchRelayFile(ctx, src.Addr, token, targetID, path, offset, prefixHash, dst)
+			}
 			cfg.Upload = func(ctx context.Context, name string, data []byte) (string, error) {
 				return relay.UploadRelayFile(ctx, src.Addr, token, targetID, name, data)
 			}

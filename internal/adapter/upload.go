@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -17,6 +18,52 @@ const MaxAttachmentUploadBytes = 20 << 20
 // AttachmentUploader stages one file's bytes on the host that runs the
 // runtime and returns the path that host can read.
 type AttachmentUploader func(ctx context.Context, name string, data []byte) (string, error)
+
+// AttachmentFetcher reads a file staged on the host that runs the runtime,
+// such as an attachment uploaded before a prompt. It is the read side of
+// AttachmentUploader: a transcript may keep only the remote path, and the
+// window uses this to preview or open it locally.
+type AttachmentFetcher interface {
+	FetchAttachment(ctx context.Context, path string, maxBytes int64) ([]byte, error)
+}
+
+// FetchAttachmentBytes streams one remote file into memory through fetch,
+// bounded to maxBytes. fetch is the offset-zero half of a runtime's file
+// reader callback.
+func FetchAttachmentBytes(maxBytes int64, fetch func(dst io.Writer) error) ([]byte, error) {
+	if maxBytes <= 0 || maxBytes > MaxAttachmentUploadBytes {
+		maxBytes = MaxAttachmentUploadBytes
+	}
+	var buf bytes.Buffer
+	w := &boundedAttachmentWriter{buf: &buf, limit: maxBytes}
+	if err := fetch(w); err != nil {
+		if w.overflow {
+			return nil, fmt.Errorf("attachment is too large (limit %d MB)", maxBytes>>20)
+		}
+		return nil, err
+	}
+	if w.overflow {
+		return nil, fmt.Errorf("attachment is too large (limit %d MB)", maxBytes>>20)
+	}
+	if buf.Len() == 0 {
+		return nil, fmt.Errorf("attachment is empty")
+	}
+	return buf.Bytes(), nil
+}
+
+type boundedAttachmentWriter struct {
+	buf      *bytes.Buffer
+	limit    int64
+	overflow bool
+}
+
+func (w *boundedAttachmentWriter) Write(p []byte) (int, error) {
+	if w.limit > 0 && int64(w.buf.Len())+int64(len(p)) > w.limit {
+		w.overflow = true
+		return 0, fmt.Errorf("attachment is too large (limit %d MB)", w.limit>>20)
+	}
+	return w.buf.Write(p)
+}
 
 // StageAttachments uploads every attachment through upload and replaces its
 // local path with the returned remote path. Terminal-backed runtimes only

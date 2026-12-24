@@ -284,7 +284,9 @@ func mergeSentAttachments(runtime, sent []core.Attachment) []core.Attachment {
 		if len(local.Data) > 0 && len(r.Data) == 0 {
 			r.Data = local.Data
 		}
-		if r.Path == "" {
+		if local.Path != "" && (r.Path == "" || localFileExists(local.Path)) {
+			// Prefer the copy the person picked when it still exists here; the
+			// runtime's path may be a remote upload staging path.
 			r.Path = local.Path
 		}
 		if r.URL == "" {
@@ -319,6 +321,11 @@ func mergeSentAttachments(runtime, sent []core.Attachment) []core.Attachment {
 		}
 	}
 	return out
+}
+
+func localFileExists(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir()
 }
 
 // sentReadKind says what a read can tell us about a message that is not in it.

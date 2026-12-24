@@ -1497,6 +1497,9 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 			cfg.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
+			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
+				return relay.FetchSSHFile(ctx, sshCfg, path, offset, prefixHash, dst)
+			}
 			if cfg.BaseURL == "" {
 				cfg.BaseURL = "http://127.0.0.1:9119"
 			}
@@ -1563,6 +1566,9 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
+			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
+				return relay.FetchSSHFile(ctx, sshCfg, path, offset, prefixHash, dst)
+			}
 			cfg.Upload = func(ctx context.Context, name string, data []byte) (string, error) {
 				return relay.UploadSSHFile(ctx, sshCfg, name, data)
 			}
@@ -1570,6 +1576,9 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 			targetID := relayTargetID(src, "herdr-core")
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialRPCStream(ctx, src.Addr, token, targetID, "")
+			}
+			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
+				return relay.FetchRelayFile(ctx, src.Addr, token, targetID, path, offset, prefixHash, dst)
 			}
 			cfg.Upload = func(ctx context.Context, name string, data []byte) (string, error) {
 				return relay.UploadRelayFile(ctx, src.Addr, token, targetID, name, data)

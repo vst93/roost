@@ -45,6 +45,10 @@ type Config struct {
 	// RelayBase is the Roost Relay root when BaseURL points at /v1/hermes...;
 	// it lets a non-native WebSocket obtain a relay ticket for the handshake.
 	RelayBase string
+	// FetchFile streams a file that lives on the host running Hermes, matching
+	// the herdrtui file callback. SSH connections set it so an attachment path
+	// returned by image.attach_bytes/file.attach can be previewed locally.
+	FetchFile func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (size, mod int64, remotePrefix string, err error)
 }
 
 // IsLoopback reports whether the instance is on this machine, which decides

@@ -361,30 +361,18 @@ func (a *App) pickAttachments(k core.SessionKey) {
 }
 
 func (a *App) attachmentData(att core.Attachment) ([]byte, bool) {
+	return a.attachmentDataFor(a.currentAttachmentSource(), att)
+}
+
+func (a *App) attachmentDataFor(source core.SourceID, att core.Attachment) ([]byte, bool) {
 	if len(att.Data) > 0 {
 		return att.Data, true
 	}
 	if att.Path != "" {
-		f, err := os.Open(att.Path)
-		if err != nil {
-			return nil, false
+		if data, ok := readAttachmentFile(att.Path); ok {
+			return data, true
 		}
-		defer f.Close()
-		data := make([]byte, 0, min(int64(maxAttachmentBytes), max(att.Size, 0)))
-		buf := make([]byte, 64<<10)
-		for {
-			n, err := f.Read(buf)
-			if n > 0 {
-				data = append(data, buf[:n]...)
-				if len(data) > maxAttachmentBytes {
-					return nil, false
-				}
-			}
-			if err != nil {
-				break
-			}
-		}
-		if len(data) > 0 {
+		if data, ok := a.remoteAttachmentBytes(source, att.Path); ok {
 			return data, true
 		}
 	}
@@ -401,17 +389,50 @@ func (a *App) attachmentData(att core.Attachment) ([]byte, bool) {
 	return nil, false
 }
 
+func readAttachmentFile(path string) ([]byte, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.IsDir() {
+		return nil, false
+	}
+	data := make([]byte, 0, 64<<10)
+	buf := make([]byte, 64<<10)
+	for {
+		n, err := f.Read(buf)
+		if n > 0 {
+			data = append(data, buf[:n]...)
+			if len(data) > maxAttachmentBytes {
+				return nil, false
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	if len(data) > 0 {
+		return data, true
+	}
+	return nil, false
+}
+
 func (a *App) attachmentImage(att core.Attachment, maxSide int) (attachmentImageEntry, bool) {
+	return a.attachmentImageFor(a.currentAttachmentSource(), att, maxSide)
+}
+
+func (a *App) attachmentImageFor(source core.SourceID, att core.Attachment, maxSide int) (attachmentImageEntry, bool) {
 	if !att.IsImage() {
 		return attachmentImageEntry{}, false
 	}
-	key := fmt.Sprintf("%s|%d|%d|%s", att.Key(), maxSide, att.Size, att.Path)
+	key := fmt.Sprintf("%s|%s|%d|%d|%s", source, att.Key(), maxSide, att.Size, att.Path)
 	if a.attachmentImages != nil {
 		if entry, ok := a.attachmentImages[key]; ok {
 			return entry, true
 		}
 	}
-	data, ok := a.attachmentData(att)
+	data, ok := a.attachmentDataFor(source, att)
 	if !ok || len(data) == 0 {
 		return attachmentImageEntry{}, false
 	}
@@ -456,11 +477,13 @@ func attachmentImageElement(entry attachmentImageEntry) *ui.ImageElement {
 func (a *App) openAttachmentPreview(att core.Attachment) {
 	copied := att
 	a.attachmentPreview = &copied
+	a.attachmentPreviewSource = a.currentAttachmentSource()
 	a.refresh()
 }
 
 func (a *App) closeAttachmentPreview() {
 	a.attachmentPreview = nil
+	a.attachmentPreviewSource = ""
 	a.refresh()
 }
 
@@ -470,6 +493,20 @@ func (a *App) openAttachment(att core.Attachment) {
 		return
 	}
 	if att.Path != "" {
+		if _, err := os.Stat(att.Path); err == nil {
+			path := att.Path
+			go func() {
+				err := mygo.Shell.OpenPath(path)
+				if err != nil {
+					a.update(func() { a.toastErr(fmt.Sprintf(S("attachment.openFailed"), filepath.Base(path), err)) })
+				}
+			}()
+			return
+		}
+		if source := a.currentAttachmentSource(); a.remoteAttachmentFetchable(source) {
+			a.openRemoteAttachment(source, att)
+			return
+		}
 		path := att.Path
 		go func() {
 			err := mygo.Shell.OpenPath(path)
@@ -557,7 +594,7 @@ func (a *App) attachmentChip(k core.SessionKey, att core.Attachment, index int) 
 	chip = chip.Material(a.pal.controlGlass()).Role(ui.RoleGroup).Label(label)
 	chip.Children(func() {
 		thumb := ui.Box().Style(style.Width(thumbSize), style.Height(thumbSize), style.NoShrink(true), style.Radius(RadiusControl), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(label)
-		if entry, ok := a.attachmentImage(att, 256); ok {
+		if entry, ok := a.attachmentImageFor(k.Source, att, 256); ok {
 			thumb.Children(func() {
 				attachmentImageElement(entry).Fit(ui.Cover).Style(style.Width(thumbSize), style.Height(thumbSize))
 			})
@@ -621,7 +658,7 @@ func (a *App) transcriptImage(att core.Attachment) {
 	const tileW, tileH float32 = 132, 96
 	card := ui.Column().Style(style.Width(tileW), style.Gap(Space4)).Children(func() {
 		box := ui.Box().Style(style.Width(tileW), style.Height(tileH), style.Radius(RadiusCard), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Pressed(style.Scale(.985)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(label)
-		if entry, ok := a.attachmentImage(att, 512); ok {
+		if entry, ok := a.attachmentImageFor(a.currentAttachmentSource(), att, 512); ok {
 			box.Children(func() {
 				attachmentImageElement(entry).Fit(ui.Cover).Style(style.Width(tileW), style.Height(tileH))
 			})
@@ -697,7 +734,7 @@ func (a *App) previewLayer() {
 			return ""
 		}
 		att := *a.attachmentPreview
-		return fmt.Sprintf("%s|%s|%s|%d", att.Key(), att.Path, att.Name, att.Size)
+		return fmt.Sprintf("%s|%s|%s|%s|%d|%d", a.attachmentPreviewSource, att.Key(), att.Path, att.Name, att.Size, len(att.Data))
 	}, func(sig string) {
 		if sig == "" {
 			return
@@ -728,7 +765,7 @@ func (a *App) attachmentPreviewBody() {
 				})
 				ui.Box().Style(style.Grow(1), style.Width(style.Fill), style.Radius(RadiusCard), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					if att.IsImage() {
-						if entry, ok := a.attachmentImage(*att, 2048); ok {
+						if entry, ok := a.attachmentImageFor(a.attachmentPreviewSource, *att, 2048); ok {
 							attachmentImageElement(entry).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(style.Fill))
 							return
 						}
