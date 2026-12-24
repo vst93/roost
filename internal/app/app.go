@@ -1833,6 +1833,23 @@ func (a *App) update(fn func()) {
 	a.pendingMu.Unlock()
 }
 
+// updateQuiet runs background bookkeeping on the UI thread without marking
+// the whole view stale. Use it for a poll that usually finds nothing changed:
+// its own signal writes schedule the repaint only when something did change.
+func (a *App) updateQuiet(fn func()) {
+	if a.win != nil {
+		a.win.Update(func() {
+			if a.ctx.Err() == nil {
+				fn()
+			}
+		})
+		return
+	}
+	a.pendingMu.Lock()
+	a.pending = append(a.pending, fn)
+	a.pendingMu.Unlock()
+}
+
 // drainQueueEmpty reports whether the queued work has already been drained.
 func (a *App) drainQueueEmpty() bool {
 	a.pendingMu.Lock()

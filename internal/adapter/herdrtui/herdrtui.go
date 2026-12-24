@@ -60,9 +60,9 @@ type Config struct {
 	TerminalDial func(context.Context) (net.Conn, error)
 	// SourceID is the roost source this connection belongs to.
 	SourceID core.SourceID
-	// Local marks a connection on this machine. Only local Pi panes can read
-	// this machine's Pi model catalog and switch through it; a tunnel's panes
-	// run on the other host.
+	// Local marks a connection on this machine. A remote Pi pane reads its
+	// catalog from the host that runs it through FetchFileTail/FetchFile, so
+	// model and reasoning switching stay in the window over SSH and relay too.
 	Local bool
 	// FetchFile streams a session file that lives on the remote host. offset is
 	// the number of bytes already mirrored locally and prefixHash is the SHA-256
@@ -167,6 +167,10 @@ type Adapter struct {
 	// remote path, so a list or watch burst does not re-read the same tail.
 	metaMu    sync.Mutex
 	metaCache map[string]*remoteMetaEntry
+	// modelCatMu guards the remote Pi model catalog cache, keyed by the
+	// catalog path on the remote host.
+	modelCatMu    sync.Mutex
+	modelCatCache map[string]remotePiCatalogEntry
 	// Switching between a few agents must not pay for a new SSH round trip for
 	// the same unchanged screen or layout. Both caches are short-lived: they
 	// bridge a revisit, while the live terminal stream and the regular list

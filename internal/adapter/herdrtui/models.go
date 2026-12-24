@@ -1,9 +1,12 @@
 package herdrtui
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/history"
@@ -15,21 +18,100 @@ func isPiPane(session core.Session) bool {
 }
 
 // SupportsModels reports whether this connection can list and switch models
-// for the session. Only a local Pi pane qualifies: its model catalog is the
-// models.json on this machine and its TUI accepts "/model provider/id" as a
-// typed command. Codex, Claude and DSH panes keep the agent's own picker in
-// the terminal.
+// for the session. A Pi pane qualifies locally through this machine's catalog
+// and remotely through the catalog on the host that runs the pane; its TUI
+// accepts "/model provider/id" as a typed command, so the switch stays in the
+// window instead of jumping to the terminal. Codex, Claude and DSH panes keep
+// the agent's own picker in the terminal.
 func (a *Adapter) SupportsModels(session core.Session) bool {
-	return a.cfg.Local && isPiPane(session)
+	if !isPiPane(session) {
+		return false
+	}
+	if a.cfg.Local {
+		return true
+	}
+	return a.hasRemoteFileReader() && remotePiModelsPath(session) != ""
 }
 
-// Models lists the models the local Pi installation defines. Selecting one
-// sends "/model provider/id" to the pane.
+func (a *Adapter) hasRemoteFileReader() bool {
+	return a.cfg.FetchFileTail != nil || a.cfg.FetchFile != nil || a.cfg.FetchFileMeta != nil
+}
+
+// remotePiModelsPath derives the remote catalog path from the Pi session file
+// the pane reports (<agent dir>/sessions/<slug>/<file>.jsonl).
+func remotePiModelsPath(session core.Session) string {
+	if session.AgentSession == nil || session.AgentSession.Kind != "path" {
+		return ""
+	}
+	path := strings.ReplaceAll(strings.TrimSpace(session.AgentSession.Value), "\\", "/")
+	i := strings.LastIndex(path, "/sessions/")
+	if i <= 0 {
+		return ""
+	}
+	return path[:i] + "/models.json"
+}
+
+type remotePiCatalogEntry struct {
+	models []history.PiModel
+	at     time.Time
+}
+
+const remotePiCatalogTTL = 30 * time.Second
+
+func (a *Adapter) remotePiModels(ctx context.Context, session core.Session) ([]history.PiModel, error) {
+	catalogPath := remotePiModelsPath(session)
+	if catalogPath == "" || !a.hasRemoteFileReader() {
+		return nil, nil
+	}
+	a.modelCatMu.Lock()
+	if entry, ok := a.modelCatCache[catalogPath]; ok && time.Since(entry.at) < remotePiCatalogTTL {
+		models := append([]history.PiModel(nil), entry.models...)
+		a.modelCatMu.Unlock()
+		return models, nil
+	}
+	a.modelCatMu.Unlock()
+
+	var buf bytes.Buffer
+	var err error
+	if a.cfg.FetchFileTail != nil {
+		_, _, err = a.cfg.FetchFileTail(ctx, catalogPath, 1<<20, &buf)
+	} else if a.cfg.FetchFile != nil {
+		_, _, _, err = a.cfg.FetchFile(ctx, catalogPath, 0, "", &buf)
+	} else {
+		_, _, _, err = a.cfg.FetchFileMeta(ctx, catalogPath, 0, "", -1, &buf)
+	}
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	models := history.PiModelsFromJSON(buf.Bytes())
+	a.modelCatMu.Lock()
+	if a.modelCatCache == nil {
+		a.modelCatCache = map[string]remotePiCatalogEntry{}
+	}
+	a.modelCatCache[catalogPath] = remotePiCatalogEntry{models: append([]history.PiModel(nil), models...), at: time.Now()}
+	a.modelCatMu.Unlock()
+	return models, nil
+}
+
+// Models lists the models the Pi installation defines. Selecting one sends
+// "/model provider/id" to the pane.
 func (a *Adapter) Models(ctx context.Context, session core.Session) ([]core.ModelOption, error) {
 	if !a.SupportsModels(session) {
 		return nil, &adapter.Unsupported{What: "models"}
 	}
-	models := history.PiModels()
+	var models []history.PiModel
+	if a.cfg.Local {
+		models = history.PiModels()
+	} else {
+		var err error
+		models, err = a.remotePiModels(ctx, session)
+		if err != nil {
+			return nil, err
+		}
+	}
 	out := make([]core.ModelOption, 0, len(models)+1)
 	seen := map[string]bool{}
 	foundCurrent := false
@@ -93,7 +175,17 @@ func (a *Adapter) Efforts(ctx context.Context, session core.Session) ([]core.Eff
 	if !a.SupportsEfforts(session) {
 		return nil, &adapter.Unsupported{What: "efforts"}
 	}
-	levels := piEffortLevels(session)
+	var models []history.PiModel
+	if a.cfg.Local {
+		models = history.PiModels()
+	} else {
+		var err error
+		models, err = a.remotePiModels(ctx, session)
+		if err != nil {
+			return nil, err
+		}
+	}
+	levels := piEffortLevels(models, session)
 	current := core.ParseReasoning(session.ThinkingEffort)
 	if current.Level == "" {
 		current = core.ParseReasoning(session.ThinkingRaw)
@@ -105,8 +197,8 @@ func (a *Adapter) Efforts(ctx context.Context, session core.Session) ([]core.Eff
 	return out, nil
 }
 
-func piEffortLevels(session core.Session) []string {
-	for _, m := range history.PiModels() {
+func piEffortLevels(models []history.PiModel, session core.Session) []string {
+	for _, m := range models {
 		if m.ID == "" || !strings.EqualFold(m.ID, session.Model) {
 			continue
 		}

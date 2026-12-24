@@ -13,6 +13,7 @@ import (
 	"github.com/vst93/roost/internal/view"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -534,7 +535,25 @@ func (a *App) composerContext(size float32) {
 		at          time.Time
 	}
 	liveBranches := map[core.SessionKey]remoteBranchEntry{}
+	var branchMu sync.Mutex
 	branchFetching := map[core.SessionKey]bool{}
+	placeKey := func() string {
+		s, ok := a.session()
+		if !ok || a.terminalOnly() || s.Cwd == "" {
+			return ""
+		}
+		branch := s.GitBranch
+		src := a.sourceOf(s.Source)
+		if isLocalSource(src) && (branch == "" || src.Kind == core.KindHerdrTUI) {
+			if b, ok := herdrtui.LocalBranch(s.Cwd); ok {
+				branch = b
+			}
+		} else if e, ok := liveBranches[s.Key()]; ok && e.cwd == s.Cwd && e.ok && e.branch != "" {
+			branch = e.branch
+		}
+		return s.Cwd + "\x00" + branch
+	}
+	lastPlace := placeKey()
 	refreshRemoteBranch := func() {
 		s, ok := a.session()
 		if !ok || a.terminalOnly() || s.Cwd == "" {
@@ -553,23 +572,34 @@ func (a *App) composerContext(size float32) {
 			return
 		}
 		k := s.Key()
+		branchMu.Lock()
 		if branchFetching[k] {
+			branchMu.Unlock()
 			return
 		}
 		branchFetching[k] = true
+		branchMu.Unlock()
+		prev, had := liveBranches[k]
 		cl := a.client
 		go func() {
 			ctx, cancel := context.WithTimeout(a.ctx, 8*time.Second)
 			defer cancel()
 			branch, found := reader.Branch(ctx, s)
-			a.update(func() {
-				delete(branchFetching, k)
+			branchMu.Lock()
+			delete(branchFetching, k)
+			branchMu.Unlock()
+			// A quiet poll that finds the same branch schedules nothing on the
+			// UI thread: no update, no repaint, and the open card stays still.
+			if had && prev.branch == branch && prev.cwd == s.Cwd && prev.ok == found {
+				return
+			}
+			a.updateQuiet(func() {
 				if a.client != cl {
 					return
 				}
-				prev, had := liveBranches[k]
 				liveBranches[k] = remoteBranchEntry{branch: branch, cwd: s.Cwd, ok: found, at: time.Now()}
-				if !had || prev.branch != branch || prev.cwd != s.Cwd || prev.ok != found {
+				if key := placeKey(); key != lastPlace {
+					lastPlace = key
 					place.Set(place.Peek() + 1)
 				}
 			})
@@ -592,7 +622,10 @@ func (a *App) composerContext(size float32) {
 				}
 				if a.hasSel.Peek() && !a.terminalOnly() {
 					refreshRemoteBranch()
-					place.Set(place.Peek() + 1)
+					if key := placeKey(); key != lastPlace {
+						lastPlace = key
+						place.Set(place.Peek() + 1)
+					}
 				}
 				schedule()
 			})
@@ -607,7 +640,10 @@ func (a *App) composerContext(size float32) {
 	})
 	ui.Watch(func() bool { return ui.Current().WindowActive().Get() }, func(active, was bool) {
 		if active && !was {
-			place.Set(place.Peek() + 1)
+			if key := placeKey(); key != lastPlace {
+				lastPlace = key
+				place.Set(place.Peek() + 1)
+			}
 		}
 	})
 	ui.DynamicOn(func() composerContextKey {

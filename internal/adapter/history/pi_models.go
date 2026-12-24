@@ -62,7 +62,16 @@ func PiModels() []PiModel {
 	if dir == "" {
 		return nil
 	}
-	cat := readPiCatalog(filepath.Join(dir, "models.json"), parsePiModelsJSON)
+	return piModelsFromCatalog(readPiCatalog(filepath.Join(dir, "models.json"), parsePiModelsJSON))
+}
+
+// PiModelsFromJSON parses a models.json payload read from another host, for a
+// remote Pi pane whose catalog lives beside the remote sessions.
+func PiModelsFromJSON(data []byte) []PiModel {
+	return piModelsFromCatalog(parsePiModelsJSON(data))
+}
+
+func piModelsFromCatalog(cat *piCatalog) []PiModel {
 	if cat == nil || len(cat.models) == 0 {
 		return nil
 	}

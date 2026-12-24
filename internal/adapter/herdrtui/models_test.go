@@ -1,7 +1,9 @@
 package herdrtui
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -125,5 +127,80 @@ func TestPiPaneListsModelsProvidersAndThinkingLevels(t *testing.T) {
 	}
 	if !slices.Equal(levels, []string{"off", "minimal", "low", "medium", "high"}) {
 		t.Errorf("unmapped model efforts = %v", levels)
+	}
+}
+
+// A remote Pi pane reads its catalog from the host that runs it, so model and
+// reasoning switching stay in the window like a local pane instead of forcing
+// the terminal open.
+func TestRemotePiPaneReadsCatalogThroughRemoteFileReader(t *testing.T) {
+	var prompts []string
+	sock := fakeHerdrSocket(t, func(method string, params json.RawMessage) any {
+		switch method {
+		case "pane.list":
+			return map[string]any{"panes": []agentEntry{{
+				PaneID: "w1:p1", Agent: "pi",
+				AgentSession: sessionRef{Kind: "path", Value: "/home/remote/.pi/agent/sessions/--srv-app--/s.jsonl"},
+			}}}
+		case "agent.prompt":
+			var p struct{ Text string }
+			_ = json.Unmarshal(params, &p)
+			prompts = append(prompts, p.Text)
+			return map[string]any{"type": "agent_prompted"}
+		}
+		return map[string]any{}
+	})
+	catalog := `{"providers":{"p1":{"name":"Provider One","models":[{"id":"m1","name":"Model One","reasoning":true,"thinkingLevelMap":{"off":null,"low":"low","high":"high"}}]}}}`
+	var fetchedPath string
+	a := New(Config{
+		Socket: sock,
+		FetchFileTail: func(_ context.Context, path string, _ int64, dst io.Writer) (int64, int64, error) {
+			fetchedPath = path
+			_, _ = dst.Write([]byte(catalog))
+			return int64(len(catalog)), 1, nil
+		},
+	})
+	defer a.Close()
+	session := core.Session{
+		ID: "w1:p1", Agent: "pi", Model: "m1", Provider: "p1",
+		AgentSession: &core.SessionRef{Kind: "path", Value: "/home/remote/.pi/agent/sessions/--srv-app--/s.jsonl"},
+	}
+	if !a.SupportsModels(session) {
+		t.Fatal("a remote Pi pane with a catalog reader should be model-managed")
+	}
+	models, err := a.Models(t.Context(), session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fetchedPath != "/home/remote/.pi/agent/models.json" {
+		t.Fatalf("catalog path = %q", fetchedPath)
+	}
+	if len(models) != 1 || models[0].ID != "p1/m1" || models[0].Name != "Model One" || !models[0].Current {
+		t.Fatalf("remote models = %+v", models)
+	}
+	if err := a.SetModel(t.Context(), session, "p1/m1"); err != nil {
+		t.Fatal(err)
+	}
+	efforts, err := a.Efforts(t.Context(), session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundHigh := false
+	for _, opt := range efforts {
+		if opt.Level == core.ReasoningHigh {
+			foundHigh = true
+		}
+	}
+	if !foundHigh {
+		t.Fatalf("remote efforts = %+v", efforts)
+	}
+	if err := a.SetEffort(t.Context(), session, "high"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(prompts, []string{"/model p1/m1", "/thinking high"}) {
+		t.Fatalf("prompts = %v", prompts)
+	}
+	if Supports := a.SupportsModels(core.Session{ID: "w1:p1", Agent: "pi"}); Supports {
+		t.Error("a remote Pi pane with no session path cannot locate its catalog")
 	}
 }

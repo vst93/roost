@@ -443,14 +443,12 @@ func (a *App) filterSearchField(query *ui.Signal[string], label, hint, clearLabe
 	})
 }
 
-// openAgentModelCommand sends the agent's own /model command (for an agent
-// without a window model manager) or falls back to putting it in the composer.
+// openAgentModelCommand falls back to the agent's own /model command by
+// putting it in the composer, instead of jumping the window into terminal mode
+// just to switch a model. The person stays in the conversation and chooses
+// whether to run it.
 func (a *App) openAgentModelCommand(k core.SessionKey, open *ui.Signal[bool]) {
 	open.Set(false)
-	if a.runRuntimeCommand(k, "model", "", "", true) {
-		a.clearComposerForPicker(k)
-		return
-	}
 	a.composer.Set("/model ")
 	a.commandIndex = 0
 	a.commandSuppressed = ""

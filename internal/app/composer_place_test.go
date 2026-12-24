@@ -171,3 +171,50 @@ func TestTheFooterFollowsARemoteBranch(t *testing.T) {
 		t.Fatalf("the footer kept the old remote branch: %v", tt.Texts())
 	}
 }
+
+// The open session card must not be repainted by the background place poll:
+// a remote branch read that finds the same branch schedules nothing, so the
+// popover stops flickering every few seconds.
+func TestOpenRouteCardDoesNotRepaintOnQuietRemotePoll(t *testing.T) {
+	fixture := &remoteBranchFixture{branch: "feature/remote"}
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.client.Add(t.Context(), core.Source{ID: "R", Kind: core.KindHerdrTUI, Name: "Remote", Remote: true, Transport: "ssh"},
+		func(core.Source) (adapter.Adapter, error) { return fixture, nil })
+	waitSessions(t, a)
+	a.selected.Set(core.SessionKey{Source: "R", ID: "w1:p1"})
+	a.hasSel.Set(true)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Advance(placePollInterval)
+	deadline := time.Now().Add(3 * time.Second)
+	for !tt.HasText("feature/remote") && time.Now().Before(deadline) {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	if !tt.HasText("feature/remote") {
+		t.Fatalf("the remote branch never reached the footer: %v", tt.Texts())
+	}
+	a.openRoutePicker()
+	tt.Frame()
+	// Let the popover's entrance animation finish before taking the baseline.
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	rev := a.rev.Peek()
+	remakes := len(tt.Remakes())
+	for i := 0; i < 3; i++ {
+		tt.Advance(placePollInterval)
+		for j := 0; j < 5; j++ {
+			waitTickOf(a)
+			tt.Frame()
+		}
+	}
+	if a.rev.Peek() != rev {
+		t.Fatalf("quiet remote polls bumped the view revision %d -> %d", rev, a.rev.Peek())
+	}
+	for _, r := range tt.Remakes()[remakes:] {
+		if r.Remade() && (strings.Contains(r.At, "route_picker.go") || strings.Contains(r.At, "composer.go")) {
+			t.Errorf("open card remade on a quiet poll: %s made %d (%s)", r.At, r.Made, r.Cause)
+		}
+	}
+}
