@@ -224,3 +224,21 @@ func contains(hay, needle string) bool {
 	}
 	return false
 }
+
+func TestHeaderTitleCutsAtSeparatorsAndTrims(t *testing.T) {
+	if got := HeaderTitle("Review the build", 20); got != "Review the build" {
+		t.Errorf("short title changed to %q", got)
+	}
+	if got := HeaderTitle("workspace/feature/checkout", 20); got != "checkout" {
+		t.Errorf("slash title = %q, want its last segment", got)
+	}
+	if got := HeaderTitle("~/work/roost/internal/app/very-long-file-name.go", 20); len([]rune(got)) > 20 || !contains(got, "very-long") {
+		t.Errorf("long path title = %q, want the tail trimmed within 20 runes", got)
+	}
+	if got := HeaderTitle("Claude — Fix the flaky upload test that fails on CI", 20); !contains(got, "Fix the flaky") || len([]rune(got)) > 20 {
+		t.Errorf("dash title = %q, want the task part within 20 runes", got)
+	}
+	if got := HeaderTitle("Fix the flaky upload test", 12); len([]rune(got)) > 12 || !contains(got, "…") {
+		t.Errorf("plain long title = %q, want trimmed within 12 runes", got)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
@@ -206,7 +207,7 @@ func TestStartOpensCachedConversationBeforeConnecting(t *testing.T) {
 	}
 
 	a := New(nil, settings, store.OpenLocal(dir))
-	a.platform = "ios" // no local runtime discovery; the path is otherwise the same
+	a.platform = "linux" // no phone: a desktop still opens the first row beside the list
 	t.Cleanup(a.Close)
 	a.Start()
 	if !a.hasSel.Get() || a.selected.Get() != key {
@@ -217,5 +218,46 @@ func TestStartOpensCachedConversationBeforeConnecting(t *testing.T) {
 	}
 	if rows := sidebarSessionRows(a.sidebarFeed.Peek()); len(rows) != 1 || rows[0].Title != "Cached conversation" {
 		t.Fatalf("cached sidebar rows = %+v", rows)
+	}
+}
+
+// A phone opens on the session list: even with cached rows ready, start-up
+// does not jump into the first conversation before the person picks one.
+func TestPhoneStartLandsOnSessionList(t *testing.T) {
+	dir := t.TempDir()
+	settings, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := core.Source{ID: "remote", Kind: core.KindHermes, Name: "Remote", Addr: "http://127.0.0.1:1", Remote: true, Transport: "ssh", SSHHost: "example.invalid"}
+	s := settings.Get()
+	s.Sources = []core.Source{src}
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	key := core.SessionKey{Source: src.ID, ID: "s1"}
+	cache := store.OpenCache(dir)
+	cache.PutSourceSessions(src.ID, cacheSourceFingerprint(src), []core.Session{{
+		ID: "s1", Source: src.ID, Title: "Cached conversation", Status: core.StatusIdle, Updated: time.Unix(100, 0),
+	}})
+	cache.PutTranscript(cacheTranscriptKey(key), cacheSourceFingerprint(src), []core.Event{{ID: "e1", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "cached reply"}}, false, "")
+	if err := cache.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	a := New(nil, settings, store.OpenLocal(dir))
+	a.platform = "ios" // no local runtime discovery; the path is otherwise the same
+	t.Cleanup(a.Close)
+	a.Start()
+	if a.hasSel.Get() {
+		t.Fatalf("phone start opened a conversation instead of the session list: %+v", a.selected.Get())
+	}
+	if rows := sidebarSessionRows(a.sidebarFeed.Peek()); len(rows) != 1 || rows[0].Title != "Cached conversation" {
+		t.Fatalf("cached sidebar rows = %+v", rows)
+	}
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if !tt.HasText(S("tab.sessions")) || !tt.HasText("Cached conversation") {
+		t.Fatalf("phone start does not show the session list: %v", tt.Texts())
 	}
 }

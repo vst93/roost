@@ -834,25 +834,40 @@ func (a *App) terminalGlassPane(sheet ui.Element, rim bool) {
 func (a *App) terminalStatus(t *termPane, current bool) {
 	var message string
 	ink := a.pal.Text2
+	mark := ""
 	switch {
 	case t.copyErr != nil:
-		message, ink = S("terminal.copyFailed"), a.pal.Blocked
+		message, ink, mark = S("terminal.copyFailed"), a.pal.Blocked, "alert"
 	case t.keyErr != nil:
-		message, ink = S("terminal.inputFailed")+" "+t.keyErr.Error(), a.pal.Blocked
+		message, ink, mark = S("terminal.inputFailed")+" "+t.keyErr.Error(), a.pal.Blocked, "alert"
 	case t.resizeErr != nil:
-		message, ink = S("terminal.resizeFailed")+" "+t.resizeErr.Error(), a.pal.Blocked
+		message, ink, mark = S("terminal.resizeFailed")+" "+t.resizeErr.Error(), a.pal.Blocked, "alert"
 	case t.pasteErr != nil:
 		message, ink = t.pasteErr.Error(), a.pal.Working
 	case t.err != nil:
-		message, ink = S("terminal.readFailed")+" "+t.err.Error(), a.pal.Blocked
+		// A reconnect right after the app returns from the background is not
+		// a failure worth showing: the pane keeps its last screen and the
+		// status line stays empty until the quiet window has passed.
+		if !a.connTroubleHidden(t.key.Source) {
+			message, ink, mark = S("terminal.readFailed")+" "+t.err.Error(), a.pal.Blocked, "alert"
+		}
 	case t.snapshotCached:
 		message, ink = S("terminal.cached"), a.pal.Working
 	case !t.readAt.IsZero() && !current:
 		message, ink = S("terminal.cached"), a.pal.Working
 	}
-	if message != "" {
-		ui.Text(message).Style(style.Padding(0, Space8), style.FontSize(FontLabel), style.TextColor(ink)).Selectable()
-	}
+	// The status slot has one fixed height: a line appearing and clearing must
+	// not push the terminal glass up and down.
+	ui.Row().Style(style.Width(style.Fill), style.Height(20), style.Padding(0, Space8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+		if message == "" {
+			return
+		}
+		if mark != "" {
+			a.noticeChip(message, ink, mark)
+			return
+		}
+		ui.Text(oneLine(message, 240)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.TextColor(ink), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(message).Selectable()
+	})
 }
 
 // terminalPaneKeyboard reports whether the source can take keyboard input for
@@ -1145,7 +1160,9 @@ func (a *App) terminalInputView(t *termPane) {
 		ui.Dynamic(func() {
 			a.rev.Get()
 			if draft.err != nil {
-				ui.Text(draft.err.Error()).Style(style.Padding(0, Space16), style.FontSize(12), style.TextColor(a.pal.Blocked)).Selectable()
+				ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space8, Space4, Space8), style.MinWidth(0)).Children(func() {
+					a.noticeChip(draft.err.Error(), a.pal.Blocked, "alert")
+				})
 			}
 		})
 		ui.Row().Style(style.Padding(0, Space8, Space4, Space8), style.Gap(Space8), style.Align(style.Center)).Children(func() {

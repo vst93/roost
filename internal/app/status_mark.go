@@ -188,38 +188,3 @@ func ledLevel(col, row int, phase float64, kind statusMarkKind, still bool) floa
 	u -= math.Floor(u)
 	return .16 + .84*float32(math.Pow(1-u, 3))
 }
-
-// statusDot is the compact status indicator used in headers: a small LED
-// with a breathing halo while an agent is working or waiting, and a steady
-// dot when there is nothing in flight. It follows the pane's LED language at
-// the smaller size, so a running conversation feels alive in the header too.
-func (a *App) statusDot(col s.Color, size float32, label string, period time.Duration) ui.Element {
-	box := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).DrawOver(func(p *ui.Painter, r ui.Rect) {
-		still := p.ReduceMotion() || period <= 0
-		level := float32(1)
-		if !still {
-			phase := float64(p.Now().UnixNano()%int64(period)) / float64(period)
-			breath := .5 + .5*math.Cos(2*math.Pi*phase)
-			level = .45 + .55*float32(math.Pow(breath, 1.4))
-			p.AnimationFrameRate(30)
-		}
-		cx, cy := r.X+r.W/2, r.Y+r.H/2
-		halo := r.W * .50
-		p.FillRadialGradient(ui.Rect{X: cx - halo, Y: cy - halo, W: halo * 2, H: halo * 2}, ui.RadialGradient{
-			Center: ui.Point{X: .5, Y: .5}, Radius: halo,
-			Stops: []ui.GradientStop{{Color: col.Alpha(.34 * level), At: 0}, {Color: col.Alpha(0), At: 1}},
-		}, halo)
-		core := r.W * .30
-		p.FillRadialGradient(ui.Rect{X: cx - core, Y: cy - core, W: core * 2, H: core * 2}, ui.RadialGradient{
-			Center: ui.Point{X: .42, Y: .38}, Radius: core,
-			Stops: []ui.GradientStop{
-				{Color: col.Mix(s.RGBA(255, 255, 255, 1), .35).Alpha(.55 + .45*level), At: 0},
-				{Color: col.Alpha(.60 + .40*level), At: 1},
-			},
-		}, core)
-	})
-	if label != "" {
-		box.Label(label).Tooltip(label)
-	}
-	return box
-}

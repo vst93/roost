@@ -307,7 +307,7 @@ func (a *App) composerView() {
 		})
 		ui.DynamicOn(func() composerAccessKey {
 			a.rev.Get()
-			on, cp := a.connected(k), a.capsOf(k)
+			on, cp := a.reachable(k), a.capsOf(k)
 			return composerAccessKey{
 				online: on, send: cp.Has(core.CapSend),
 				retrying: a.sourceRetrying[k.Source],
@@ -385,7 +385,7 @@ func (a *App) composerView() {
 		ui.Show(func() bool {
 			a.rev.Get()
 			a.composer.Get()
-			on, cp := a.connected(k), a.capsOf(k)
+			on, cp := a.reachable(k), a.capsOf(k)
 			return !(on && !cp.Has(core.CapSend) && a.composer.Get() == "")
 		}, func() {
 			ui.Column().Key("composer-glass").Style(style.Padding(Space4, Space8, Space8, Space8), style.Gap(Space4), style.Radius(RadiusPanel), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: Space16, Spread: 0, Color: a.pal.Shadow.Alpha(.18)})).Material(a.pal.composerGlass()).OnFileDrop(func(files []string) {
@@ -410,7 +410,7 @@ func (a *App) composerView() {
 					ui.DynamicOn(func() composerHistoryKey {
 						a.rev.Get()
 						a.transcript.Get()
-						on, cp := a.connected(k), a.capsOf(k)
+						on, cp := a.reachable(k), a.capsOf(k)
 						return composerHistoryKey{
 							history: promptHistorySignature(a.promptHistory(k)),
 							show:    on && cp.Has(core.CapSend) && a.local.Err() == nil,
@@ -423,7 +423,7 @@ func (a *App) composerView() {
 					ui.Show(func() bool {
 						a.rev.Get()
 						a.preview.Get()
-						on, cp := a.connected(k), a.capsOf(k)
+						on, cp := a.reachable(k), a.capsOf(k)
 						if a.composerActionKind(k) != composerActionSend {
 							return true
 						}
@@ -752,7 +752,7 @@ func (a *App) composerActionState(k core.SessionKey) (kind composerActionKind, l
 	if a.stopInFlight(k) {
 		return composerActionStopping, S("composer.stopping"), "", false, false, true
 	}
-	on, cp := a.connected(k), a.capsOf(k)
+	on, cp := a.reachable(k), a.capsOf(k)
 	writable := on && cp.Has(core.CapSend) && a.local.Err() == nil
 	// A send or command already in flight owns the button: it stays disabled
 	// and says so even while the runtime still reports the previous turn
@@ -974,7 +974,7 @@ func (a *App) composerPlaceholder(k core.SessionKey) string {
 	switch {
 	case len(a.asksOf(k)) > 0 || s.Status == core.StatusBlocked:
 		return S("composer.placeholderAnswer")
-	case !a.connected(k):
+	case !a.reachable(k):
 		return S("composer.placeholderOffline")
 	case s.Status == core.StatusWorking:
 		return S("composer.placeholderWaiting")

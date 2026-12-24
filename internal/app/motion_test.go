@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"testing"
@@ -214,48 +213,6 @@ func TestDialogsOpenUnderReduceMotion(t *testing.T) {
 				}()
 			}
 		})
-	}
-}
-
-// Running and waiting sessions breathe in the header too, with the same
-// continuous language as the sidebar LED matrix; steady states stay still.
-func TestHeaderStatusPulsePeriods(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-	for _, c := range []struct {
-		status core.Status
-		want   time.Duration
-	}{
-		{core.StatusWorking, 1300 * time.Millisecond},
-		{core.StatusBlocked, 2100 * time.Millisecond},
-		{core.StatusIdle, 0},
-		{core.StatusDone, 0},
-	} {
-		if got := a.headerStatusPulse(core.Session{Source: "demo", ID: "s1", Status: c.status}); got != c.want {
-			t.Errorf("%s pulse = %v, want %v", c.status, got, c.want)
-		}
-	}
-	// The dot changes its light over a cycle while it breathes, and rests
-	// under Reduce Motion.
-	tt := ui.NewTester(func() {
-		ui.Box().Style(style.Background(style.RGB(0, 0, 0)), style.Width(20), style.Height(20)).Children(func() {
-			a.statusDot(a.pal.Working, 16, "", 1300*time.Millisecond)
-		})
-	}, 40, 40)
-	tt.Frame()
-	first := cloneImage(tt.Image())
-	tt.Advance(650 * time.Millisecond)
-	tt.Frame()
-	if changedRatio(first, tt.Image(), 2) == 0 {
-		t.Error("a breathing status dot did not change over its cycle")
-	}
-	tt.SetReduceMotion(true)
-	tt.Frame()
-	still := cloneImage(tt.Image())
-	tt.Advance(650 * time.Millisecond)
-	tt.Frame()
-	if changedRatio(still, tt.Image(), 2) != 0 {
-		t.Error("a breathing status dot moved under Reduce Motion")
 	}
 }
 

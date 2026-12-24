@@ -525,6 +525,10 @@ type App struct {
 	findMarkdownCache          map[string]findMarkdownCacheEntry
 	form                       settingsForm
 	sourceRetrying             map[core.SourceID]bool
+	connErrMu                  sync.Mutex
+	connDownSince              map[core.SourceID]time.Time
+	resumeAt                   time.Time
+	resumeHealthy              map[core.SourceID]bool
 	toasts                     []toast
 	toastSig                   *ui.Signal[uint64]
 	askDrafts                  map[string]string
@@ -665,7 +669,10 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 	return a
 }
 func (a *App) Start() {
-	a.autoSelect = true
+	// A phone opens on the session list: the first row is one tap away and
+	// jumping into a conversation the person did not pick hides the list they
+	// came for. Desktops still open the first conversation beside the list.
+	a.autoSelect = !a.phone()
 	a.ensureVisibleInventory()
 	s := a.settings.Get()
 	sources := visibleEnabledSources(s, nil)
@@ -1498,6 +1505,7 @@ func (a *App) scheduleTranscriptRefresh() {
 func (a *App) subscribeClient() {
 	a.client.OnStateChange(func() {
 		a.update(func() {
+			a.trackConnStates()
 			a.bump()
 			a.pumpQueues()
 		})
@@ -1604,6 +1612,7 @@ func (a *App) flushNotices() {
 	}
 }
 func (a *App) applyNotice(n core.Notice) {
+	a.trackConnStates()
 	if n.Unchanged && n.Session == "" && n.Err == "" {
 		// A reconciliation poll confirmed the list is identical; there is no
 		// transcript or terminal read to schedule.
@@ -1729,6 +1738,19 @@ func (a *App) ResumeConnections() {
 	if a == nil || a.client == nil {
 		return
 	}
+	now := time.Now()
+	a.connErrMu.Lock()
+	a.resumeAt = now
+	a.resumeHealthy = map[core.SourceID]bool{}
+	for _, conn := range a.client.Conns() {
+		if conn.State == client.StateConnected {
+			a.resumeHealthy[conn.Source.ID] = true
+		}
+	}
+	a.connErrMu.Unlock()
+	// Once the return quiet ends, repaint so a link that did not recover shows
+	// its error instead of staying hidden.
+	a.scheduleConnTroubleReveal(connResumeQuiet)
 	a.client.Wake()
 	// Foreground and network-change callbacks often arrive in a burst; one
 	// refresh per window is enough, and the rest would multiply list calls on

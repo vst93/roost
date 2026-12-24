@@ -2121,7 +2121,7 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 				return
 			}
 			connDown, connLabel := false, ""
-			if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
+			if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected && !a.connTroubleHidden(s.Source) {
 				connDown = true
 				connLabel = S("conn.offline")
 				switch conn.State {
@@ -2434,14 +2434,13 @@ func (a *App) connectionLine() {
 	}
 	var errs []string
 	for _, conn := range conns {
-		if conn.Err != nil {
+		if conn.Err != nil && !a.connTroubleHidden(conn.Source.ID) {
 			errs = append(errs, conn.Source.Name)
 		}
 	}
 	if len(errs) > 0 {
-		ui.Row().Style(style.Padding(0, Space4), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(a.pal.Blocked))
-			ui.Text(S("conn.offline")+" · "+strings.Join(errs, ", ")).Style(style.FontSize(11), style.TextColor(a.pal.Blocked))
+		ui.Row().Style(style.Padding(0, Space4), style.Gap(Space8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+			a.noticeChip(S("conn.offline")+" · "+strings.Join(errs, ", "), a.pal.Blocked, "alert")
 		})
 	}
 }
@@ -2577,12 +2576,10 @@ func (a *App) headerShowMeta() bool {
 	return paneWidth >= 640
 }
 
-// headerStatusKey is what the header's status mark shows: the label and
-// whether it breathes. A revision that leaves both alone does not remake it.
+// headerStatusKey is the header's quiet status word. A revision that leaves it
+// alone does not remake the label.
 type headerStatusKey struct {
-	label  string
-	col    style.Color
-	period time.Duration
+	label string
 }
 
 func (a *App) headerStatusSnapshot() headerStatusKey {
@@ -2590,10 +2587,12 @@ func (a *App) headerStatusSnapshot() headerStatusKey {
 	if !ok {
 		return headerStatusKey{}
 	}
-	label, col := a.headerStatusInfo(s)
-	return headerStatusKey{label: label, col: col, period: a.headerStatusPulse(s)}
+	return headerStatusKey{label: a.headerStatusLabel(s)}
 }
 
+// headerStatus shows the agent's state as one muted word beside the title. The
+// colored dot that used to sit before it took a slot of its own and made the
+// title row busy; the sidebar's LED marks carry the color.
 func (a *App) headerStatus() {
 	ui.DynamicOn(func() headerStatusKey {
 		a.rev.Get()
@@ -2602,10 +2601,7 @@ func (a *App) headerStatus() {
 		if k.label == "" {
 			return
 		}
-		ui.Row().Style(style.Gap(Space4), style.NoShrink(true), style.Align(style.Center)).Children(func() {
-			a.statusDot(k.col, 8, "", k.period)
-			ui.Text(k.label).Style(style.FontSize(11), style.TextColor(k.col), style.MaxLines(1))
-		})
+		ui.Text(k.label).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 	})
 }
 
@@ -2782,9 +2778,11 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 			})
 			ui.Text(func() string {
 				a.rev.Get()
+				return view.HeaderTitle(a.titleForKey(a.selected.Peek()), phoneHeaderTitleMax)
+			}).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Shrink(1), style.MinWidth(0), style.MaxWidth(phoneHeaderTitleWidth()), style.SingleLine(true), style.Ellipsis("…")).Tooltip(func() string {
+				a.rev.Get()
 				return a.titleForKey(a.selected.Peek())
-			}).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-			a.phoneHeaderStatus()
+			})
 		})
 		ui.Spacer().PassThrough(true)
 		ui.Show(func() bool {
@@ -2914,6 +2912,20 @@ func (a *App) headerReserve(bar ui.TitleBar) float32 {
 const headerActionGap = Space4
 const titleMinWidth float32 = 96
 
+// phoneHeaderTitleMax bounds the conversation title on a phone: the bar is
+// narrow, and a long path-like title is cut at a separator and then trimmed.
+const phoneHeaderTitleMax = 20
+
+// phoneHeaderTitleWidth caps the title inside the phone's identity pill so a
+// long name never crowds the chat/terminal switch on the other side.
+func phoneHeaderTitleWidth() float32 {
+	w, _ := windowSize()
+	return phoneHeaderTitleWidthFor(w)
+}
+func phoneHeaderTitleWidthFor(w float32) float32 {
+	return min(float32(240), max(float32(88), w*.42))
+}
+
 // headerMetaMax bounds the path beside the title: the title names the
 // conversation, and a long directory must not push it out of the bar.
 const headerMetaMax float32 = 180
@@ -2954,61 +2966,30 @@ func (a *App) toggleContentDisclosure() {
 	}
 	a.refresh()
 }
-func (a *App) headerStatusInfo(s core.Session) (string, style.Color) {
-	label, col := "", a.pal.Text3
+func (a *App) headerStatusLabel(s core.Session) string {
 	if conn, ok := a.client.Conn(s.Source); !ok || conn.State != client.StateConnected {
-		label, col = S("conn.offline"), a.pal.Blocked
+		if ok && a.connTroubleHidden(s.Source) {
+			return ""
+		}
 		if ok {
 			switch conn.State {
 			case client.StateConnecting:
-				label, col = S("conn.connecting"), a.pal.Text3
+				return S("conn.connecting")
 			case client.StateReconnecting:
-				label, col = S("conn.reconnecting"), a.pal.Working
+				return S("conn.reconnecting")
 			}
 		}
-	} else {
-		switch s.Status {
-		case core.StatusWorking:
-			label, col = S("status.working"), a.pal.Working
-		case core.StatusBlocked:
-			label, col = S("status.blocked"), a.pal.Blocked
-		case core.StatusDone:
-			label, col = S("status.done"), a.pal.Done
-		}
-	}
-	return label, col
-}
-
-// headerStatusPulse is the breathing period of the header's status dot, or
-// zero when the dot is a steady state mark.
-func (a *App) headerStatusPulse(s core.Session) time.Duration {
-	// Connection states stay steady: the breathing loop repaints at 30fps,
-	// and a connecting/offline source during startup must not keep the whole
-	// window redrawing while it loads.
-	if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
-		return 0
+		return S("conn.offline")
 	}
 	switch s.Status {
 	case core.StatusWorking:
-		return 1300 * time.Millisecond
+		return S("status.working")
 	case core.StatusBlocked:
-		return 2100 * time.Millisecond
+		return S("status.blocked")
+	case core.StatusDone:
+		return S("status.done")
 	}
-	return 0
-}
-
-// phoneHeaderStatus keeps the status readable to assistive technology and a
-// tooltip while spending one dot on the narrow phone title row.
-func (a *App) phoneHeaderStatus() {
-	ui.DynamicOn(func() headerStatusKey {
-		a.rev.Get()
-		return a.headerStatusSnapshot()
-	}, func(k headerStatusKey) {
-		if k.label == "" {
-			return
-		}
-		a.statusDot(k.col, 8, k.label, k.period)
-	})
+	return ""
 }
 func (a *App) sourceOf(id core.SourceID) core.Source {
 	for _, s := range a.settings.Get().Sources {
@@ -3297,11 +3278,17 @@ func (a *App) transcriptBannersKey() string {
 	evs, live := a.transcriptRows()
 	hasPreview := live >= 0
 	count := len(evs)
+	loadErr := a.visibleLoadErr()
 	if a.loading.Get() && count == 0 && !hasPreview {
 		return "loading"
 	}
-	if err := a.loadErr.Get(); err != nil && count == 0 && !hasPreview {
-		return "error:" + a.historyErrorText(err)
+	if loadErr != nil && count == 0 && !hasPreview {
+		return "error:" + a.historyErrorText(loadErr)
+	}
+	if a.loadErr.Get() != nil && count == 0 && !hasPreview {
+		// A read that failed during a quiet reconnect reads as loading, not as
+		// an error, and its reveal is driven by the repo's connection timer.
+		return "loading"
 	}
 	if !a.hasSel.Get() {
 		if spec, ok := a.emptySpec(); ok {
@@ -3311,16 +3298,16 @@ func (a *App) transcriptBannersKey() string {
 	}
 	if count == 0 {
 		body := "state.emptyBody"
-		if !a.connected(a.selected.Get()) {
+		if !a.reachable(a.selected.Get()) {
 			body = "composer.offlineHint"
 		} else if !a.capsOf(a.selected.Get()).Has(core.CapSend) {
 			body = "state.emptyReadonlyBody"
 		}
 		return "empty:" + body
 	}
-	key := fmt.Sprintf("rows:%t:%t:", a.loadErr.Get() != nil, a.loading.Get() && !a.loadingQuiet)
-	if err := a.loadErr.Get(); err != nil {
-		key += a.historyErrorText(err)
+	key := fmt.Sprintf("rows:%t:%t:", loadErr != nil, a.loading.Get() && !a.loadingQuiet)
+	if loadErr != nil {
+		key += a.historyErrorText(loadErr)
 	}
 	if a.transcriptMore.Get() {
 		if _, isRoom := core.RoomIDOf(a.selected.Peek()); isRoom {
@@ -3340,8 +3327,12 @@ func (a *App) transcriptBanners() {
 		a.statePane(stateSpec{spinner: true, title: S("state.loadingTitle"), body: S("state.loadingBody")})
 		return
 	}
+	if err := a.visibleLoadErr(); err != nil && count == 0 && !hasPreview {
+		a.errorPane(err)
+		return
+	}
 	if a.loadErr.Peek() != nil && count == 0 && !hasPreview {
-		a.errorPane(a.loadErr.Peek())
+		a.statePane(stateSpec{spinner: true, title: S("state.loadingTitle"), body: S("state.loadingBody")})
 		return
 	}
 	if !a.hasSel.Peek() {
@@ -3358,7 +3349,7 @@ func (a *App) transcriptBanners() {
 	}
 	if count == 0 {
 		body := S("state.emptyBody")
-		if !a.connected(a.selected.Peek()) {
+		if !a.reachable(a.selected.Peek()) {
 			body = S("composer.offlineHint")
 		} else if !a.capsOf(a.selected.Peek()).Has(core.CapSend) {
 			body = S("state.emptyReadonlyBody")
@@ -3366,11 +3357,11 @@ func (a *App) transcriptBanners() {
 		a.statePane(stateSpec{title: S("state.emptyTitle"), body: body})
 		return
 	}
-	if a.loadErr.Peek() != nil {
-		ui.Text(a.historyErrorText(a.loadErr.Peek())).Style(style.FontSize(11), style.TextColor(a.pal.Blocked), style.Padding(Space8, Space24))
+	if err := a.visibleLoadErr(); err != nil {
+		a.centredNotice(a.historyErrorText(err), a.pal.Blocked, "alert")
 	}
 	if a.loading.Peek() && !a.loadingQuiet {
-		ui.Text(S("state.loadingTitle")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(Space8, Space24))
+		ui.Text(S("state.loadingTitle")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(Space8, Space24), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 	}
 	a.transcriptHistoryControls()
 }
@@ -3421,17 +3412,17 @@ func (a *App) transcriptHistoryControls() {
 	}
 	// Paged histories draw the load-earlier control as the list's first row.
 	// What remains here is a failed read's recovery and herdr's retry.
-	if a.loadErr.Peek() == nil {
+	if a.visibleLoadErr() == nil {
 		return
 	}
-	ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space4, a.transcriptGutter()), style.Gap(Space8)).Children(func() {
+	ui.Row().Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space4, a.transcriptGutter()), style.Gap(Space8), style.MinWidth(0)).Children(func() {
 		if a.transcriptMore.Peek() && inventoryOf(a.sourceOf(a.selected.Peek().Source).Kind) == inventoryHerdr {
 			button := a.button(S("action.retry")).Disabled(a.transcriptOlder.Peek())
 			button.OnClick(func() {
 				a.loadOlderTranscript()
 			})
 		}
-		ui.Text(S("history.loadFailed")).Style(style.FontSize(11), style.TextColor(a.pal.Blocked))
+		a.noticeChip(S("history.loadFailed"), a.pal.Blocked, "alert")
 	})
 }
 func (a *App) workingTailView(w float32) {

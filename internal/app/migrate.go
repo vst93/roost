@@ -5,6 +5,8 @@ package app
 // the 1.0 idiom (signals, states, paint-time values).
 
 import (
+	"time"
+
 	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -15,6 +17,18 @@ func windowSize() (w, h float32) {
 	c := ui.Current()
 	s := c.Size().Peek()
 	return s.Width, s.Height
+}
+
+// uiNow is the clock the interface runs on: the window's own clock while one
+// is present, so timers armed from background callbacks share the clock the
+// frame loop advances (a tester's clock only moves when it advances it).
+func (a *App) uiNow() time.Time {
+	if a != nil {
+		if c := a.viewCtx.Load(); c != nil {
+			return c.Now()
+		}
+	}
+	return time.Now()
 }
 
 // newLocal makes component-local state: a component runs once in 1.0, so a

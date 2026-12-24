@@ -523,7 +523,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 				if a.termLive(t) && a.client == cl {
 					t.keyErr = err
 					if screen != nil && screen.resizeRetryAt.IsZero() {
-						screen.resizeRetryAt = time.Now().Add(time.Second)
+						screen.resizeRetryAt = a.uiNow().Add(time.Second)
 					}
 				}
 			})
@@ -672,7 +672,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			}
 			var unsupported *adapter.Unsupported
 			if err != nil && !errors.As(err, &unsupported) && !a.navigationBlocked() {
-				screen.resizeRetryAt = time.Now().Add(time.Second)
+				screen.resizeRetryAt = a.uiNow().Add(time.Second)
 			}
 		})
 	}
@@ -716,7 +716,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 				}
 				screen.live.Store(false)
 				t.resizeErr = err
-				screen.resizeRetryAt = time.Now().Add(500 * time.Millisecond)
+				screen.resizeRetryAt = a.uiNow().Add(500 * time.Millisecond)
 				a.readTerminal()
 			})
 		})

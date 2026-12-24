@@ -1800,7 +1800,7 @@ func (a *App) replaceConnections() {
 	old := a.client
 	a.client = client.New()
 	a.subscribeClient()
-	a.autoSelect = !a.hasSel.Get() && a.selected.Get().ID == ""
+	a.autoSelect = !a.phone() && !a.hasSel.Get() && a.selected.Get().ID == ""
 	if a.loadCancel != nil {
 		a.loadCancel()
 		a.loadCancel = nil

@@ -188,6 +188,47 @@ func TitleWithLocal(s core.Session, local string) string {
 	return Title(s)
 }
 
+// headerTitleSeparators are the characters a long title is cut at before
+// falling back to a plain ellipsis: paths, "workspace · pane" labels and
+// "agent — task" titles all carry their most specific part after one of these.
+const headerTitleSeparators = `/\›>·|—:`
+
+// HeaderTitle is the conversation title as a narrow page header shows it. It
+// collapses whitespace and, once the title outgrows max runes, keeps the last
+// segment after a slash-like separator when that segment names the thing
+// better, then trims it to fit. The caller keeps the full title in a tooltip.
+func HeaderTitle(title string, max int) string {
+	title = strings.Join(strings.Fields(title), " ")
+	if max <= 0 || len([]rune(title)) <= max {
+		return title
+	}
+	if i := lastTitleSeparator(title); i >= 0 {
+		if tail := strings.TrimSpace(title[i:]); tail != "" {
+			title = tail
+		}
+	}
+	if len([]rune(title)) <= max {
+		return title
+	}
+	return core.TrimTitle(title, max-1)
+}
+
+// lastTitleSeparator is the byte index just past the rightmost separator that
+// leaves a usable tail, or -1 when there is none.
+func lastTitleSeparator(s string) int {
+	best := -1
+	for i, r := range s {
+		if !strings.ContainsRune(headerTitleSeparators, r) {
+			continue
+		}
+		width := len(string(r))
+		if tail := strings.TrimSpace(s[i+width:]); len([]rune(tail)) >= 3 {
+			best = i + width
+		}
+	}
+	return best
+}
+
 // Meta is a row's second line: the agent, when it last spoke, and how much it
 // has said. The parts that are unknown are left out rather than filled with a
 // placeholder.
