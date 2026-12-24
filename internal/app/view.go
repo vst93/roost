@@ -53,6 +53,7 @@ type navKey struct {
 	Width    int
 	Height   int
 	SafeTop  float32
+	TitleBar ui.TitleBar
 }
 
 // pageSelection is the selection the page is built for. Every pane of an open
@@ -131,6 +132,7 @@ func (a *App) View() {
 	// ui.Current has no window.
 	size := c.Size()
 	safeArea := c.SafeArea()
+	titleBar := c.TitleBar()
 	ui.DynamicOn(func() navKey {
 		// The key is re-evaluated on every revision: a plain switch such as
 		// termOpen decides the layout, and remakes the page only when the key
@@ -147,6 +149,7 @@ func (a *App) View() {
 			Width:    int(sz.Width),
 			Height:   int(sz.Height),
 			SafeTop:  safeArea.Get().Top,
+			TitleBar: titleBar.Get(),
 		}
 	}, func(k navKey) {
 		// A theme or language switch changes the page's own colours and
@@ -1317,26 +1320,39 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		if a.phone() {
 			a.phoneSidebarHeader(top)
 		} else {
-			ui.DynamicOn(func() bool {
+			ui.DynamicOn(func() sidebarIdentityLayout {
 				a.rev.Get()
-				return strings.Contains(a.inventoryChoicesKey(), ",")
-			}, func(show bool) {
-				if !show {
+				shown := strings.Contains(a.inventoryChoicesKey(), ",")
+				brand := shown && !a.hideLogo()
+				return sidebarIdentityLayout{
+					shown:  shown,
+					brand:  brand,
+					beside: a.sidebarBesideControls(bar, a.sidebarWidthNow(), brand),
+				}
+			}, func(layout sidebarIdentityLayout) {
+				if !layout.shown {
 					// With one module there is no switch, and the identity row has
 					// nothing left to carry: it disappears, leaving only the
-					// title-bar inset so the toolbar clears the window controls.
-					ui.Box().Style(style.Height(top)).DragWindow()
+					// title-bar inset so the toolbar clears any left-side controls.
+					inset := Space4
+					if bar.Left > 0 {
+						inset = max(0, bar.Bottom) + Space4
+					}
+					ui.Box().Style(style.Height(inset)).DragWindow()
 					return
 				}
-				ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
-					ui.DynamicOn(func() bool {
-						a.rev.Get()
-						return !a.hideLogo()
-					}, func(showBrand bool) {
-						if showBrand {
-							a.brandTile()
-						}
-					})
+				rowTop, left := Space4, Space12
+				if bar.Left > 0 {
+					if layout.beside {
+						left = sidebarControlsLead(bar)
+					} else {
+						rowTop = max(0, bar.Bottom) + Space4
+					}
+				}
+				ui.Row().Style(style.Height(rowTop+ToolbarHeight), style.Padding(rowTop, Space12, 0, left), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
+					if layout.brand {
+						a.brandTile()
+					}
 					ui.DynamicOn(func() string {
 						a.rev.Get()
 						return a.inventoryChoicesKey()
@@ -2788,8 +2804,67 @@ func (a *App) headerPaneSelector() {
 		})
 	})
 }
+
+// sidebarIdentityLayout is what the sidebar's top identity row is made as:
+// whether it exists, whether the brand tile is in it, and whether it fits to
+// the right of left-side window controls instead of dropping below them.
+type sidebarIdentityLayout struct {
+	shown  bool
+	brand  bool
+	beside bool
+}
+
+// sidebarInventoryMinWidth is the narrowest the module switch draws without
+// clipping its labels; below this the identity row drops under the controls.
+const sidebarInventoryMinWidth float32 = 132
+
+// sidebarControlsLead is the leading inset that clears left-side window
+// controls, such as macOS's traffic lights, while leaving as much air after
+// them as before them.
+func sidebarControlsLead(bar ui.TitleBar) float32 {
+	if bar.Left <= 0 {
+		return Space12
+	}
+	margin := bar.ControlsLeft
+	if margin < Space8 {
+		margin = Space8
+	}
+	return max(Space12, bar.Left+margin)
+}
+
+// sidebarWidthNow is the sidebar's current width in DIPs, following a resize
+// drag and the window's clamp.
+func (a *App) sidebarWidthNow() float32 {
+	w, _ := windowSize()
+	if wide() {
+		return clampSidebarWidth(a.sidebarWidthValue(), w)
+	}
+	return w
+}
+
+// sidebarBesideControls reports whether the identity row fits to the right of
+// left-side window controls within the sidebar's current width. When it does
+// not, the row drops below the controls and the sidebar keeps its full width.
+func (a *App) sidebarBesideControls(bar ui.TitleBar, width float32, brand bool) bool {
+	if bar.Left <= 0 {
+		return true
+	}
+	need := sidebarControlsLead(bar) + sidebarInventoryMinWidth + Space12
+	if brand {
+		need += a.actionSize() + 2*Space4 + Space8
+	}
+	return width >= need
+}
+
+// headerTop is the gap between the window's top and a floating header over
+// the conversation pane. Only window controls on the right share that corner
+// (Windows, and some Linux layouts); macOS's traffic lights sit over the
+// sidebar, so they must not push the conversation header or terminal down.
 func (a *App) headerTop(bar ui.TitleBar) float32 {
-	return max(0, bar.Bottom) + Space4
+	if bar.Right > 0 {
+		return max(0, bar.Bottom) + Space4
+	}
+	return Space4
 }
 func (a *App) headerSurfaceHeight() float32 {
 	return a.actionSize() + 2*Space4
