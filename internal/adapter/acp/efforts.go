@@ -15,7 +15,9 @@ import (
 func effortConfigOption(options []configOption) *configOption {
 	for i := range options {
 		o := &options[i]
-		if o.Category == "thought_level" || strings.EqualFold(o.ID, "thought_level") || strings.EqualFold(o.ID, "reasoning_effort") {
+		if strings.EqualFold(o.Category, "thought_level") || strings.EqualFold(o.Category, "reasoning_effort") ||
+			strings.EqualFold(o.ID, "thought_level") || strings.EqualFold(o.ID, "reasoning_effort") ||
+			strings.EqualFold(o.ID, "reasoning") || strings.EqualFold(o.ID, "effort") {
 			return o
 		}
 	}

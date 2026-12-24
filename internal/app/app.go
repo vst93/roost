@@ -568,6 +568,7 @@ type App struct {
 	bodyFocus                  *ui.Signal[bool]
 	bodyFocused                *ui.Signal[bool]
 	tray                       *mygo.Tray
+	trayTitle, trayTip         string
 	newChat                    newChatState
 	draining                   map[core.SessionKey]bool
 	interrupting               map[core.SessionKey]bool
@@ -1649,7 +1650,9 @@ func (a *App) applyNotice(n core.Notice) {
 	}
 	a.observeAnswerForms(n)
 	if n.Removed && n.Session != "" {
-		a.forgetCachedSession(core.SessionKey{Source: n.Source, ID: n.Session})
+		k := core.SessionKey{Source: n.Source, ID: n.Session}
+		a.forgetCachedSession(k)
+		a.clearUnread(k)
 	} else if n.Source != "" && n.Err == "" && (n.Session == "" || n.SessionInfo != nil) {
 		a.rememberSourceSessions(n.Source)
 	}

@@ -440,7 +440,7 @@ func (a *App) button(label string) ui.Element {
 	b = b.Style(style.Pressed(style.Scale(.97)), ui.Animate(colourTransition()))
 	return b.FocusRing(true)
 }
-func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), labels ...string) ui.Element {
+func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), badge func(int) (int, bool), labels ...string) ui.Element {
 	if len(labels) == 0 {
 		return ui.Element{}
 	}
@@ -1037,7 +1037,23 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 			segment := parts.Segment().Label(label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(a.actionSize()), style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill), style.Background(style.Transparent), style.Hover(style.Background(a.pal.Hover.Alpha(.58))))
 			segment.FocusRing(true)
 			segment.Children(func() {
-				ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.MaxLines(1), style.When(func() bool { return selected.Get() == i }, style.TextColor(a.pal.AccentText)))
+				ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
+					ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.MaxLines(1), style.Shrink(1), style.MinWidth(0), style.When(func() bool { return selected.Get() == i }, style.TextColor(a.pal.AccentText)))
+					if badge != nil {
+						ui.Dynamic(func() {
+							a.rev.Get()
+							count, urgent := badge(i)
+							if count <= 0 {
+								return
+							}
+							bg, ink := a.pal.AccentFill, a.pal.OnAccent
+							if urgent {
+								bg, ink = a.pal.Blocked, a.pal.Bg
+							}
+							ui.Text(attentionBadgeText(count)).Style(style.FontSize(10), style.FontWeight(style.Bold), style.FixedLineHeight(14), style.TextColor(ink), style.Background(bg), style.Padding(0, Space4), style.Radius(RadiusPill), style.NoShrink(true))
+						})
+					}
+				})
 			})
 		}
 	})

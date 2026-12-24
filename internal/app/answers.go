@@ -106,6 +106,7 @@ func (a *App) finishAnswer(cl *client.Client, form *answerForm, st *answerState,
 		cl.CompleteAnswer(ask)
 		a.clearAsk(ask.Key())
 		a.pumpQueues()
+		a.setBadge()
 	}
 }
 
