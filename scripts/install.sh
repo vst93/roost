@@ -630,7 +630,7 @@ install_linux() {
 main() {
   local os arch tag
   need curl
-  printf '\n  %sroost%s %s·%s %sinstaller%s\n\n' "$BOLD" "$RESET" "$DIM" "$RESET" "$DIM" "$RESET" >&2
+  printf '\n  %broost%b %b·%b %binstaller%b\n\n' "$BOLD" "$RESET" "$DIM" "$RESET" "$DIM" "$RESET" >&2
   os="$(detect_os)"
   arch="$(detect_arch)"
   tag="$(resolve_tag)"
