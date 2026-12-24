@@ -76,10 +76,10 @@ func MarkIcon(size int) image.Image {
 	return img
 }
 
-// MarkPNG returns the mark on a transparent background for tray templates.
-func MarkPNG(size int, c color.NRGBA) []byte {
+// MarkImage returns the mark alone on a transparent background, in c.
+func MarkImage(size int, c color.NRGBA) image.Image {
 	if size < 1 {
-		size = 32
+		size = 64
 	}
 	mask := trayMask()
 	inset := size / 10
@@ -88,8 +88,16 @@ func MarkPNG(size int, c color.NRGBA) []byte {
 	draw.CatmullRom.Scale(scaled, markBounds, mask, mask.Bounds(), draw.Src, nil)
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	draw.DrawMask(img, markBounds, image.NewUniform(c), image.Point{}, scaled, markBounds.Min, draw.Src)
+	return img
+}
+
+// MarkPNG returns the mark on a transparent background for tray templates.
+func MarkPNG(size int, c color.NRGBA) []byte {
+	if size < 1 {
+		size = 32
+	}
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
+	if err := png.Encode(&buf, MarkImage(size, c)); err != nil {
 		return nil
 	}
 	return buf.Bytes()
