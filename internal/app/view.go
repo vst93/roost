@@ -823,9 +823,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// A mouse can hit a 34-point target; a thumb cannot, and a phone's own bars use
 		// 44. The size is per window rather than per platform constant so the two
 		// layouts cannot drift: every action in a row takes the same value from here.
-		// headerStatus is the one word that says what the agent is doing, next to the
-		// title. The sidebar's dot is a glance; this is the answer to "why is nothing
-		// happening" without leaving the transcript.
 		// contentDisclosureOpen applies the toolbar's one-shot display mode while
 		// keeping each row's ordinary disclosure state intact. New tool/reasoning
 		// rows therefore follow the mode too, which is what makes the control useful
@@ -2465,15 +2462,12 @@ func (a *App) header(bar ui.TitleBar) {
 				})
 			}
 			ui.Row().Style(style.Gap(Space8), style.Shrink(1), style.MinWidth(0), style.Align(style.Center)).Children(func() {
-				a.headerAgentMark()
 				// The title takes its own width, not the row's spare space: a
-				// short name beside its meta should not be pushed apart by a
-				// growing text box.
+				// short name should not be pushed apart by a growing text box.
 				ui.Text(func() string {
 					a.rev.Get()
 					return a.titleForKey(a.selected.Peek())
 				}).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-				a.headerStatus()
 			})
 		})
 		ui.Spacer().PassThrough(true)
@@ -2489,65 +2483,6 @@ func (a *App) header(bar ui.TitleBar) {
 			})
 			a.headerPaneSelector()
 		})
-	})
-}
-
-// headerAgentMark is the small agent or terminal mark beside the title.
-func (a *App) headerAgentMark() {
-	ui.DynamicOn(func() string {
-		a.rev.Get()
-		s, ok := a.session()
-		if !ok {
-			return ""
-		}
-		if s.Agent != "" {
-			if _, known := agentIcon(s.Agent); known {
-				return "agent:" + s.Agent
-			}
-		}
-		if s.TerminalOnly {
-			return "terminal"
-		}
-		return ""
-	}, func(kind string) {
-		switch {
-		case strings.HasPrefix(kind, "agent:"):
-			agent := strings.TrimPrefix(kind, "agent:")
-			ui.Row().Style(style.NoShrink(true)).Label(agent).Tooltip(agent).Children(func() {
-				agentMark(agent, 14)
-			})
-		case kind == "terminal":
-			ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(S("tab.terminal")).Tooltip(S("tab.terminal"))
-		}
-	})
-}
-
-// headerStatusKey is the header's quiet status word. A revision that leaves it
-// alone does not remake the label.
-type headerStatusKey struct {
-	label string
-}
-
-func (a *App) headerStatusSnapshot() headerStatusKey {
-	s, ok := a.session()
-	if !ok {
-		return headerStatusKey{}
-	}
-	return headerStatusKey{label: a.headerStatusLabel(s)}
-}
-
-// headerStatus shows the agent's state as one muted word beside the title. The
-// colored dot that used to sit before it took a slot of its own and made the
-// title row busy; the sidebar's LED marks carry the color.
-func (a *App) headerStatus() {
-	ui.DynamicOn(func() headerStatusKey {
-		a.rev.Get()
-		return a.headerStatusSnapshot()
-	}, func(k headerStatusKey) {
-		if k.label == "" {
-			return
-		}
-		ui.Text(k.label).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 	})
 }
 
@@ -2713,15 +2648,6 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 		ui.Row().Key("phone-header-identity").Style(style.Height(surfaceHeight), style.Padding(Space4), style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
 			sidebar := bareIconSquare("sidebar", S("header.sidebar"), a.actionSize())
 			sidebar.OnClick(func() { a.openMobileDrawer() })
-			ui.DynamicOn(func() bool {
-				a.rev.Get()
-				s, ok := a.session()
-				return ok && s.TerminalOnly
-			}, func(terminalOnly bool) {
-				if terminalOnly {
-					ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(S("tab.terminal")).Tooltip(S("tab.terminal"))
-				}
-			})
 			ui.Text(func() string {
 				a.rev.Get()
 				return view.HeaderTitle(a.titleForKey(a.selected.Peek()), phoneHeaderTitleMax)
@@ -2908,31 +2834,6 @@ func (a *App) toggleContentDisclosure() {
 		a.contentMode = 1
 	}
 	a.refresh()
-}
-func (a *App) headerStatusLabel(s core.Session) string {
-	if conn, ok := a.client.Conn(s.Source); !ok || conn.State != client.StateConnected {
-		if ok && a.connTroubleHidden(s.Source) {
-			return ""
-		}
-		if ok {
-			switch conn.State {
-			case client.StateConnecting:
-				return S("conn.connecting")
-			case client.StateReconnecting:
-				return S("conn.reconnecting")
-			}
-		}
-		return S("conn.offline")
-	}
-	switch s.Status {
-	case core.StatusWorking:
-		return S("status.working")
-	case core.StatusBlocked:
-		return S("status.blocked")
-	case core.StatusDone:
-		return S("status.done")
-	}
-	return ""
 }
 func (a *App) sourceOf(id core.SourceID) core.Source {
 	for _, s := range a.settings.Get().Sources {

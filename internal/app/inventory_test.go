@@ -404,13 +404,14 @@ func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
 			waitTerminal(t, a)
 		}
 		tt.Frame()
-		labels := []string{S("header.sidebar"), S("tab.terminal")}
+		labels := []string{S("header.sidebar")}
 		if pane == "w1:p2" {
 			events := slices.Clone(a.transcript.Get())
 			events[0].Role, events[2].Role = core.RoleUser, core.RoleUser
 			a.transcript.Set(events)
 			tt.Frame()
-			labels = append(labels, S("turn.title"))
+			// The chat pane carries the chat/terminal switch and the turn rail.
+			labels = append(labels, S("tab.terminal"), S("turn.title"))
 		}
 		for _, label := range labels {
 			b, ok := tt.Find(label)
