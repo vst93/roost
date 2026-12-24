@@ -162,15 +162,38 @@ func (a *App) aboutPathRow(label, path string) {
 // updates, the current stage in words, and the actions for that stage. It
 // stays one compact block so the About page keeps its data rows in view.
 func (a *App) aboutUpdateBlock() {
-	ui.Column().Style(style.Padding(Space8, 0), style.Gap(Space4), style.Width(style.Fill)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			ui.Text(S("about.updates")).Style(style.FontSize(13), style.TextColor(a.pal.Text))
-			ui.Text(updateKindLabel(a.updateKind())).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Grow(1), style.MinWidth(0), style.MaxLines(2), style.LineHeight(1.3))
+	ui.Column().Style(style.Padding(Space8, 0), style.Gap(Space8), style.Width(style.Fill)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(Space12), style.Align(style.Start)).Children(func() {
+			ui.Text(S("about.updates")).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.NoShrink(true))
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.updateStatusText() != ""
+			}, func() {
+				ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4), style.Align(style.Center), style.Justify(style.End)).Children(func() {
+					ui.Box().Style(
+						style.Width(6), style.Height(6), style.NoShrink(true), style.Radius(RadiusPill),
+						style.Dynamic(func() style.Attr { return style.Background(a.updateStatusInk()) }),
+					)
+					ui.Text(func() string {
+						a.rev.Get()
+						return a.updateStatusText()
+					}).Style(
+						style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.35),
+						style.TextAlign(style.End), style.Shrink(1), style.MinWidth(0),
+					)
+				})
+			})
 		})
-		ui.Text(func() string {
+		ui.Text(updateKindLabel(a.updateKind())).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.LineHeight(1.4))
+		ui.Show(func() bool {
 			a.rev.Get()
-			return a.updateStatusText()
-		}).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4))
+			return a.updates.phase == updateDownloading
+		}, func() {
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.updates.total > 0
+			}, func() { a.updateProgressBar() })
+		})
 		ui.Show(func() bool {
 			a.rev.Get()
 			st := a.updates
@@ -179,10 +202,44 @@ func (a *App) aboutUpdateBlock() {
 			ui.Text(func() string {
 				a.rev.Get()
 				return a.updates.assetName
-			}).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.SingleLine(true), style.Ellipsis("…"))
+			}).Style(
+				style.Font(MonoCode), style.FontSize(11), style.TextColor(a.pal.Text3),
+				style.SingleLine(true), style.Ellipsis("…"),
+			)
 		})
 		a.updateActionRow()
 	})
+}
+
+// updateProgressBar is the download track under the Updates status line: a
+// slim accent fill over a quiet track, drawn from the live stage so progress
+// ticks move it without remaking the block.
+func (a *App) updateProgressBar() {
+	ui.Box().Style(style.Width(style.Fill), style.Height(4), style.Radius(RadiusPill)).Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(r, a.pal.fieldFill(), r.H/2)
+		st := a.updates
+		if st.total <= 0 || st.downloaded <= 0 {
+			return
+		}
+		fraction := float32(min(float64(st.downloaded)/float64(st.total), 1))
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * fraction, H: r.H}, a.pal.Accent, r.H/2)
+	})
+}
+
+// updateStatusInk is the status mark colour for the current stage: quiet when
+// nothing is known, accent-tinted for progress, green when up to date or ready
+// and red when a check or install failed.
+func (a *App) updateStatusInk() style.Color {
+	switch a.updates.phase {
+	case updateFailed:
+		return a.pal.Blocked
+	case updateAvailable, updateReady:
+		return a.pal.Done
+	case updateChecking, updateDownloading:
+		return a.pal.Working
+	default:
+		return a.pal.Text3
+	}
 }
 
 // updateActionRow rebuilds the buttons only when the stage, version or
@@ -202,13 +259,6 @@ func (a *App) updateButtons() {
 	kind := a.updateKind()
 	st := a.updates
 	ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-		if kind != updater.KindDev && kind != updater.KindWeb && kind != updater.KindStore {
-			check := a.settingsButton(S("update.check"))
-			if st.phase == updateChecking || st.phase == updateDownloading || st.phase == updateReady {
-				check = check.Disabled(true)
-			}
-			check.OnClick(func() { a.StartUpdateCheck(true) })
-		}
 		switch {
 		case st.phase == updateDownloading:
 			cancel := a.settingsButton(S("settings.cancel"))
@@ -234,6 +284,13 @@ func (a *App) updateButtons() {
 		if (st.phase == updateAvailable || st.phase == updateReady) && st.releaseTag != "" {
 			notes := a.settingsButton(S("update.releaseNotes"))
 			notes.OnClick(func() { a.OpenUpdateReleaseNotes() })
+		}
+		if kind != updater.KindDev && kind != updater.KindWeb && kind != updater.KindStore {
+			check := a.settingsButton(S("update.check"))
+			if st.phase == updateChecking || st.phase == updateDownloading || st.phase == updateReady {
+				check = check.Disabled(true)
+			}
+			check.OnClick(func() { a.StartUpdateCheck(true) })
 		}
 	})
 }
