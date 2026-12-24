@@ -93,8 +93,8 @@ const placePollInterval = 2 * time.Second
 type composerResponseMeta struct {
 	model, provider        string
 	effortLevel, effortRaw string
-	hasTokens              bool
-	tokensIn, tokensOut    int
+	usage                  core.TokenUsage
+	hasUsage               bool
 }
 
 type composerContextKey struct {
@@ -108,9 +108,8 @@ type composerContextKey struct {
 	modelLive   bool
 	effortLevel string
 	effortRaw   string
-	hasTokens   bool
-	tokensIn    int
-	tokensOut   int
+	tokenUsage  core.TokenUsage
+	hasUsage    bool
 	hasContext  bool
 	used        int64
 	size        int64
@@ -518,11 +517,10 @@ func (a *App) composerContext(size float32) {
 	// The response metadata is a memo over the transcript and preview: the
 	// place poll below wakes the footer without rescanning a long transcript.
 	meta := ui.NewMemo(func() composerResponseMeta {
-		model, provider, tokens, effort := latestResponseMetadata(a.transcript.Get(), a.preview.Get())
+		events, preview := a.transcript.Get(), a.preview.Get()
+		model, provider, _, effort := latestResponseMetadata(events, preview)
 		m := composerResponseMeta{model: model, provider: provider, effortLevel: effort.Level, effortRaw: effort.Raw}
-		if tokens != nil {
-			m.hasTokens, m.tokensIn, m.tokensOut = true, tokens.In, tokens.Out
-		}
+		m.usage, m.hasUsage = core.AggregateTokenUsage(events, preview)
 		return m
 	})
 	place := ui.NewSignal(uint64(0))
@@ -651,8 +649,10 @@ func (a *App) composerContext(size float32) {
 		if has && s.ContextUsage != nil && s.ContextUsage.Used >= 0 && s.ContextUsage.Size > 0 {
 			key.hasContext, key.used, key.size = true, s.ContextUsage.Used, s.ContextUsage.Size
 		}
-		if m.hasTokens {
-			key.hasTokens, key.tokensIn, key.tokensOut = true, m.tokensIn, m.tokensOut
+		if has && s.TokenUsage != nil && !s.TokenUsage.Empty() {
+			key.tokenUsage, key.hasUsage = *s.TokenUsage, true
+		} else if m.hasUsage {
+			key.tokenUsage, key.hasUsage = m.usage, true
 		}
 		return key
 	}, func(k composerContextKey) {

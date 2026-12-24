@@ -64,7 +64,8 @@ func TestClaudeMetadataReadsContextAndWindow(t *testing.T) {
 	if meta.Context == nil || *meta.Context != (core.ContextUsage{Used: 40702, Size: 200000}) {
 		t.Errorf("context = %+v", meta.Context)
 	}
-	if meta.Tokens == nil || meta.Tokens.In != 40702 || meta.Tokens.Out != 900 {
+	if meta.Tokens == nil || meta.Tokens.In != 40702 || meta.Tokens.Out != 900 ||
+		meta.Tokens.CacheRead != 40000 || meta.Tokens.CacheWrite != 700 {
 		t.Errorf("tokens = %+v", meta.Tokens)
 	}
 
@@ -337,5 +338,44 @@ func TestSameDirectoryNormalizesWindowsPaths(t *testing.T) {
 	}
 	if !sameDirectory("/home/u/app/", "/home/u/app") {
 		t.Error("trailing slash should not change a Unix directory")
+	}
+}
+
+// A Pi session records its route on start, before the first response fills
+// any context. The window comes from Pi's catalog, so the freshly opened pane
+// has a complete route and a truthful empty occupancy.
+func TestPiNewSessionReportsZeroContextWithCatalogWindow(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", home)
+	models := `{"providers":{"magpie-local":{"models":[{"id":"group/dsv41","contextWindow":200000}]}}}`
+	if err := os.WriteFile(filepath.Join(home, "models.json"), []byte(models), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "new.jsonl")
+	write(t, path, `{"type":"session","id":"s","version":3}
+{"type":"model_change","id":"m","parentId":null,"provider":"magpie-local","modelId":"group/dsv41"}
+{"type":"thinking_level_change","id":"t","parentId":"m","thinkingLevel":"high"}
+`)
+	meta := ReadMetadata(Pi, path)
+	if meta.Context == nil || *meta.Context != (core.ContextUsage{Used: 0, Size: 200000}) {
+		t.Fatalf("new session context = %+v", meta.Context)
+	}
+	if meta.Model != "group/dsv41" || meta.Provider != "magpie-local" {
+		t.Fatalf("new session route = %q/%q", meta.Model, meta.Provider)
+	}
+}
+
+func TestCodexMetadataReadsCumulativeTokenBuckets(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rollout.jsonl")
+	write(t, path, `{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":4000,"cached_input_tokens":1000,"cache_write_input_tokens":300,"output_tokens":200,"reasoning_output_tokens":50,"total_tokens":4200},"total_token_usage":{"input_tokens":10000,"cached_input_tokens":2000,"cache_write_input_tokens":100,"output_tokens":500,"reasoning_output_tokens":100,"total_tokens":10500}}}}`)
+	meta := ReadMetadata(Codex, path)
+	if meta.Tokens == nil || meta.Tokens.In != 4000 || meta.Tokens.Out != 200 ||
+		meta.Tokens.CacheRead != 1000 || meta.Tokens.CacheWrite != 300 || meta.Tokens.Reasoning != 50 {
+		t.Fatalf("last response tokens = %+v", meta.Tokens)
+	}
+	want := core.TokenUsage{Input: 7900, Output: 500, CacheRead: 2000, CacheWrite: 100, Reasoning: 100}
+	if meta.TokenUsage == nil || *meta.TokenUsage != want || meta.TokenUsage.Total() != 10500 {
+		t.Fatalf("cumulative tokens = %+v, want %+v", meta.TokenUsage, want)
 	}
 }

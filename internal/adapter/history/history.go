@@ -201,6 +201,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		meta := ReadMetadata(a.cfg.Kind, f.path)
 		s.Model, s.Provider = meta.Model, meta.Provider
 		s.ContextUsage = meta.Context
+		s.TokenUsage = meta.TokenUsage
 		if meta.Reasoning.Raw != "" || meta.Reasoning.Level != "" {
 			s.ThinkingEffort, s.ThinkingRaw = meta.Reasoning.Level, meta.Reasoning.Raw
 		}
@@ -404,7 +405,11 @@ func (a *Adapter) TranscriptPage(ctx context.Context, id, before string, limit i
 	if len(page) > 0 {
 		cursor = page[0].ID
 	}
-	return adapter.TranscriptPage{Events: page, HasMore: start > 0, Cursor: cursor}, nil
+	var usage *core.TokenUsage
+	if u, ok := core.AggregateTokenUsage(events, nil); ok {
+		usage = &u
+	}
+	return adapter.TranscriptPage{Events: page, HasMore: start > 0, Cursor: cursor, TokenUsage: usage}, nil
 }
 
 func (a *Adapter) events(ctx context.Context, id string) (cachedTranscript, error) {
@@ -684,11 +689,11 @@ func mapClaude(row map[string]any, n int) []core.Event {
 			if sample := claudeIterationUsage(usage); sample != nil {
 				usage = sample
 			}
-			in := jsonCount(usage["input_tokens"]) + jsonCount(usage["cache_creation_input_tokens"]) + jsonCount(usage["cache_read_input_tokens"])
-			out := jsonCount(usage["output_tokens"])
-			if in > 0 || out > 0 {
-				tokens = &core.Tokens{In: int(in), Out: int(out)}
-			}
+			tokens = usageTokens(
+				jsonCount(usage["input_tokens"]), jsonCount(usage["cache_read_input_tokens"]),
+				jsonCount(usage["cache_creation_input_tokens"]), jsonCount(usage["output_tokens"]),
+				usageReasoning(usage),
+			)
 		}
 	}
 	withMeta := func(e core.Event) core.Event {
@@ -1074,11 +1079,10 @@ func piResponseMetadata(msg map[string]any, events []core.Event) []core.Event {
 	// transcript row.
 	last.Reasoning = core.ReasoningOf(msg["thinkingLevel"], msg["thinking_level"], msg["providerThinkingLevel"])
 	usage, _ := msg["usage"].(map[string]any)
-	in := jsonCount(usage["input"]) + jsonCount(usage["cacheRead"]) + jsonCount(usage["cacheWrite"])
-	out := jsonCount(usage["output"])
-	if in > 0 || out > 0 {
-		last.Tokens = &core.Tokens{In: int(in), Out: int(out)}
-	}
+	last.Tokens = usageTokens(
+		jsonCount(usage["input"]), jsonCount(usage["cacheRead"]), jsonCount(usage["cacheWrite"]),
+		jsonCount(usage["output"]), usageReasoning(usage),
+	)
 	return events
 }
 

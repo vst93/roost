@@ -194,8 +194,8 @@ func TestUsageReportsContextWithoutCreatingATranscriptEvent(t *testing.T) {
 		"context_length":100000, "usage":{"context_used":22000,"context_max":100000}}`))
 	s.event("session.usage", "rt1", 2, json.RawMessage(`{"usage":{"context_used":0,"context_max":100000}}`))
 	s.event("session.usage", "rt1", 3, json.RawMessage(`{"input_tokens":42000,"context_length":100000}`))
-	if len(s.notes) != 2 {
-		t.Fatalf("expected two metadata notices, got %+v", s.notes)
+	if len(s.notes) != 3 {
+		t.Fatalf("expected three metadata notices, got %+v", s.notes)
 	}
 	for i, used := range []int64{82000, 0} {
 		n := s.notes[i]
@@ -206,6 +206,9 @@ func TestUsageReportsContextWithoutCreatingATranscriptEvent(t *testing.T) {
 	}
 	if got := s.notes[0].Usage; got.Provider != "openrouter" || got.Model != "anthropic/claude" {
 		t.Fatalf("model route = %+v", got)
+	}
+	if got := s.notes[2].Usage; got == nil || got.TokenUsage == nil || got.TokenUsage.Input != 42000 {
+		t.Fatalf("cumulative counters = %+v", got)
 	}
 }
 
@@ -351,6 +354,18 @@ func TestUsageReadingPrefersTheExactOccupancy(t *testing.T) {
 	// No agent yet: an empty frame is not a zero reading.
 	if got := (usageFrame{}).reading(); got != nil {
 		t.Fatalf("an empty frame invented a reading: %+v", got)
+	}
+	// The session-cumulative counters survive beside the context window and
+	// keep the provider's buckets apart.
+	usedCount := usageFrame{
+		InputTokens: 1000, OutputTokens: 400, CacheReadTokens: 5000,
+		CacheWriteTokens: 200, ReasoningTokens: 100, PromptTokens: 6200,
+	}
+	u := usedCount.reading()
+	if u == nil || u.TokenUsage == nil || *u.TokenUsage != (core.TokenUsage{
+		Input: 1000, Output: 400, CacheRead: 5000, CacheWrite: 200, Reasoning: 100,
+	}) || u.TokenUsage.Total() != 6600 {
+		t.Fatalf("token usage = %+v", u)
 	}
 }
 

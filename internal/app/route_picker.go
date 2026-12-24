@@ -2,7 +2,9 @@ package app
 
 import (
 	"fmt"
+	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -58,9 +60,8 @@ type routePickerKey struct {
 	known      bool
 	used       int64
 	size       int64
-	hasTokens  bool
-	tokensIn   int
-	tokensOut  int
+	tokenUsage core.TokenUsage
+	hasUsage   bool
 	cwd        string
 	branch     string
 	canModels  bool
@@ -133,11 +134,11 @@ func (a *App) routePickerCard(panel ui.Element, k composerContextKey, open *ui.S
 			stage: stage, agent: k.agent, model: k.model, provider: k.provider,
 			depthLevel: k.effortLevel, depthRaw: k.effortRaw,
 			known: k.hasContext, used: k.used, size: k.size,
-			hasTokens: k.hasTokens, tokensIn: k.tokensIn, tokensOut: k.tokensOut,
+			tokenUsage: k.tokenUsage, hasUsage: k.hasUsage,
 			cwd: k.cwd, branch: k.branch, canModels: hasModels, canEffort: hasEffort,
 		}
 	}, func(key routePickerKey) {
-		ui.Column().Style(style.Width(style.Fill), style.Gap(Space12)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(Space12)).Children(func() {
 			switch key.stage {
 			case routePickerModel:
 				a.routePickerPageHead(S("composer.model"), func() { a.backToDetails(providerFilter, query) })
@@ -175,7 +176,6 @@ func (a *App) backToDetails(providerFilter, query *ui.Signal[string]) {
 
 // routePickerDetails is the root page: one quiet list of the session's facts.
 func (a *App) routePickerDetails(k composerContextKey, open *ui.Signal[bool], key routePickerKey, hasModels, hasEffort bool) {
-	ui.Text(S("composer.routeTitle")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
 	modelValue := key.model
 	if modelValue == "" {
 		modelValue = S("composer.routeEmpty")
@@ -208,30 +208,134 @@ func (a *App) routePickerDetails(k composerContextKey, open *ui.Signal[bool], ke
 	if hasEffort {
 		depthClick = func() { a.setRouteStage(routePickerEffort) }
 	}
-	ui.Column().Style(style.Width(style.Fill), style.Gap(Space4)).Children(func() {
-		if key.agent != "" {
-			a.infoRow(S("composer.agent"), agentDisplayName(key.agent), "", nil)
+	_, h := windowSize()
+	detailH := min(float32(480), max(h-200, 180))
+	ui.ScrollView().Key("route-details-scroll").Style(style.Width(style.Fill), style.MaxHeight(detailH), style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(Space4)).Children(func() {
+			ui.Text(S("composer.routeTitle")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
+			if key.agent != "" {
+				a.infoRow(S("composer.agent"), agentDisplayName(key.agent), "", nil)
+			}
+			a.infoRow(S("composer.model"), modelValue, modelSub, modelClick)
+			if key.provider != "" {
+				a.infoRow(S("composer.provider"), key.provider, "", nil)
+			}
+			a.infoRow(S("composer.efforts"), depthValue, effortDescription(key.depthLevel), depthClick)
+			if key.known {
+				fraction := float64(key.used) / float64(key.size)
+				a.contextInfoRow(contextPercentText(fraction), fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(key.used)), view.Tokens(int(key.size))), fraction, true)
+			} else {
+				a.contextInfoRow(S("composer.contextUnavailable"), "", 0, false)
+			}
+			if key.hasUsage && key.tokenUsage.Total() > 0 {
+				a.usageInfoRow(key.tokenUsage)
+			}
+			if key.cwd != "" {
+				a.infoRow(S("composer.cwd"), key.cwd, "", nil)
+			}
+			if key.branch != "" {
+				a.infoRow(S("composer.branch"), key.branch, "", nil)
+			}
+		})
+	})
+}
+
+// usageSlice is one bucket of the session-wide token breakdown, with the
+// colour its segment and legend dot share.
+type usageSlice struct {
+	label  string
+	tokens int64
+	color  style.Color
+}
+
+// usageSlices splits the cumulative counters into disjoint buckets. Providers
+// report reasoning inside Output, so the thinking portion is taken out of
+// Output before both are drawn; otherwise the bar would count it twice.
+func (a *App) usageSlices(u core.TokenUsage) []usageSlice {
+	var out []usageSlice
+	add := func(labelKey string, tokens int64, tone int) {
+		if tokens > 0 {
+			out = append(out, usageSlice{label: S(labelKey), tokens: tokens, color: a.pal.ScreenTones[tone]})
 		}
-		a.infoRow(S("composer.model"), modelValue, modelSub, modelClick)
-		if key.provider != "" {
-			a.infoRow(S("composer.provider"), key.provider, "", nil)
+	}
+	add("composer.usageInput", u.Input, 0)
+	add("composer.usageCacheRead", u.CacheRead, 2)
+	add("composer.usageCacheWrite", u.CacheWrite, 3)
+	reasoning := min(u.Reasoning, u.Output)
+	if reasoning < 0 {
+		reasoning = 0
+	}
+	add("composer.usageOutput", u.Output-reasoning, 1)
+	add("composer.usageReasoning", reasoning, 5)
+	return out
+}
+
+func (a *App) usageBar(slices []usageSlice, total int64) ui.Element {
+	summary := fmt.Sprintf(S("composer.usageExact"), view.TokensExact(int(total)))
+	if len(slices) > 0 {
+		lines := []string{summary}
+		for _, sl := range slices {
+			lines = append(lines, fmt.Sprintf("%s %s · %s", sl.label, view.TokensExact(int(sl.tokens)), contextPercentText(float64(sl.tokens)/float64(total))))
 		}
-		a.infoRow(S("composer.efforts"), depthValue, effortDescription(key.depthLevel), depthClick)
-		if key.known {
-			fraction := float64(key.used) / float64(key.size)
-			a.contextInfoRow(contextPercentText(fraction), fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(key.used)), view.Tokens(int(key.size))), fraction, true)
-		} else {
-			a.contextInfoRow(S("composer.contextUnavailable"), "", 0, false)
+		summary = strings.Join(lines, "\n")
+	}
+	box := ui.Box().Style(style.Width(style.Fill), style.Height(8), style.Radius(RadiusPill), style.NoShrink(true)).Tooltip(summary)
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(r, a.pal.fieldFill(), r.H/2)
+		if total <= 0 || len(slices) == 0 {
+			return
 		}
-		if key.hasTokens {
-			a.infoRow(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(key.tokensIn), view.Tokens(key.tokensOut)), "", nil)
+		const gap float32 = 2
+		avail := r.W - gap*float32(max(len(slices)-1, 0))
+		if avail <= 0 {
+			avail = r.W
 		}
-		if key.cwd != "" {
-			a.infoRow(S("composer.cwd"), key.cwd, "", nil)
+		x := r.X
+		for i, sl := range slices {
+			w := avail * float32(float64(sl.tokens)/float64(total))
+			if i == len(slices)-1 {
+				w = r.X + r.W - x
+			} else if w < 1 {
+				w = 1
+			}
+			if maxW := r.X + r.W - x; w > maxW {
+				w = maxW
+			}
+			if w > 0 {
+				p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: r.H}, sl.color, r.H/2)
+			}
+			x += w + gap
 		}
-		if key.branch != "" {
-			a.infoRow(S("composer.branch"), key.branch, "", nil)
-		}
+	})
+	return box
+}
+
+// usageInfoRow shows the session's cumulative consumption as a total, a
+// proportional bar and a legend with each bucket's amount and share.
+func (a *App) usageInfoRow(u core.TokenUsage) {
+	total := u.Total()
+	if total <= 0 {
+		return
+	}
+	slices := a.usageSlices(u)
+	ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space4), style.Gap(Space12), style.Align(style.Start)).Children(func() {
+		ui.Text(S("composer.usageTotal")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Width(92), style.NoShrink(true))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space8)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(Space4), style.Align(style.Center)).Children(func() {
+				ui.Text(view.Tokens(int(total))).Style(style.FontSize(FontBodySm), style.FontWeight(style.Medium), style.TextColor(a.pal.Text)).Tooltip(fmt.Sprintf(S("composer.usageExact"), view.TokensExact(int(total))))
+				ui.Text(S("composer.usageTokens")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
+			})
+			a.usageBar(slices, total)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				for _, sl := range slices {
+					ui.Row().Style(style.Gap(Space4), style.Align(style.Center)).Children(func() {
+						ui.Box().Style(style.Width(8), style.Height(8), style.Radius(RadiusPill), style.Background(sl.color), style.NoShrink(true))
+						pct := contextPercentText(float64(sl.tokens) / float64(total))
+						ui.Text(fmt.Sprintf("%s %s · %s", sl.label, view.Tokens(int(sl.tokens)), pct)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
+					})
+				}
+			})
+		})
 	})
 }
 
@@ -307,6 +411,12 @@ func effortDescription(level string) string {
 }
 
 func (a *App) modelSearchField(query *ui.Signal[string], autoFocus bool) {
+	a.filterSearchField(query, S("composer.modelSearch"), S("composer.modelSearchHint"), S("composer.modelSearchClear"), autoFocus)
+}
+
+// filterSearchField is the compact search box shared by the model list and
+// the provider menu. A nil signal leaves it inert.
+func (a *App) filterSearchField(query *ui.Signal[string], label, hint, clearLabel string, autoFocus bool) {
 	if query == nil {
 		return
 	}
@@ -318,13 +428,13 @@ func (a *App) modelSearchField(query *ui.Signal[string], autoFocus bool) {
 	row.Children(func() {
 		ui.Icon(icon("search")).Style(style.Width(13), style.Height(13), style.TextColor(a.pal.Text3), style.NoShrink(true))
 		in := a.textInput(query)
-		in.Placeholder(S("composer.modelSearchHint")).Label(S("composer.modelSearch"))
+		in.Placeholder(hint).Label(label)
 		in.Element = in.Element.Style(style.Height(fieldH-Space8), style.FontSize(FontBodySm), style.Padding(0), style.Grow(1), style.MinWidth(0), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
 		if autoFocus {
 			in.AutoFocus()
 		}
 		ui.Show(func() bool { return query.Get() != "" }, func() {
-			clear := ui.ButtonBase().Style(style.Width(clearSize), style.Height(clearSize), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(S("composer.modelSearchClear")).Tooltip(S("composer.modelSearchClear"))
+			clear := ui.ButtonBase().Style(style.Width(clearSize), style.Height(clearSize), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(clearLabel).Tooltip(clearLabel)
 			clear.Children(func() {
 				ui.Icon(icon("close")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3))
 			})
@@ -433,22 +543,127 @@ func modelPickerEntries(list []core.ModelOption, providerSwitch bool, provider s
 	return out
 }
 
-// filterModelEntries narrows the list to entries whose name, id, provider or
-// description contain the query, case-insensitively.
-func filterModelEntries(list []modelPickerEntry, query string) []modelPickerEntry {
+// searchCompact lowercases a string and keeps only letters and digits, so a
+// query like "gptx" finds "GPT X" without depending on punctuation or spacing.
+func searchCompact(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func isSubsequence(needle, haystack string) bool {
+	if needle == "" {
+		return true
+	}
+	i := 0
+	for _, r := range haystack {
+		if r == rune(needle[i]) {
+			i++
+			if i == len(needle) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func allTermsIn(terms []string, text string) bool {
+	for _, term := range terms {
+		if !strings.Contains(text, term) {
+			return false
+		}
+	}
+	return true
+}
+
+// fuzzyQueryScore matches every word of the query in any order, either as a
+// substring or as a subsequence of the punctuation-free text. Lower scores are
+// better matches: exact and prefix names come before provider/id hits.
+func fuzzyQueryScore(query string, name string, fields ...string) (int, bool) {
 	query = strings.Join(strings.Fields(strings.ToLower(query)), " ")
 	if query == "" {
+		return 0, true
+	}
+	terms := strings.Fields(query)
+	nameLower := strings.ToLower(name)
+	haystack := strings.ToLower(strings.Join(append([]string{name}, fields...), " "))
+	compact := searchCompact(haystack)
+	for _, term := range terms {
+		if strings.Contains(haystack, term) {
+			continue
+		}
+		if compactTerm := searchCompact(term); compactTerm != "" && isSubsequence(compactTerm, compact) {
+			continue
+		}
+		return 0, false
+	}
+	switch {
+	case nameLower == query:
+		return 0, true
+	case strings.HasPrefix(nameLower, query):
+		return 1, true
+	case strings.Contains(nameLower, query):
+		return 2, true
+	case allTermsIn(terms, nameLower):
+		return 3, true
+	case allTermsIn(terms, haystack):
+		return 4, true
+	default:
+		return 5, true
+	}
+}
+
+func filterProviderOptions(options []string, query string, label func(string) string) []string {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return options
+	}
+	type scored struct {
+		value string
+		score int
+	}
+	var hits []scored
+	for _, opt := range options {
+		if score, ok := fuzzyQueryScore(query, label(opt), opt); ok {
+			hits = append(hits, scored{value: opt, score: score})
+		}
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].score < hits[j].score })
+	out := make([]string, len(hits))
+	for i, h := range hits {
+		out[i] = h.value
+	}
+	return out
+}
+
+// filterModelEntries narrows and ranks entries by the query across name, id,
+// provider and description. Every query word must match, in any order.
+func filterModelEntries(list []modelPickerEntry, query string) []modelPickerEntry {
+	if strings.TrimSpace(query) == "" {
 		return list
 	}
-	out := make([]modelPickerEntry, 0, len(list))
+	type scored struct {
+		entry modelPickerEntry
+		score int
+	}
+	var hits []scored
 	for _, entry := range list {
-		haystack := strings.ToLower(strings.Join([]string{
-			entry.Name, entry.Sub, entry.Label, entry.Option.ID,
-			entry.Option.ModelID, entry.Option.Provider, entry.Option.Description,
-		}, " "))
-		if strings.Contains(haystack, query) {
-			out = append(out, entry)
+		score, ok := fuzzyQueryScore(query, entry.Name,
+			entry.Sub, entry.Label, entry.Option.ID, entry.Option.ModelID,
+			entry.Option.Provider, entry.Option.Description,
+		)
+		if ok {
+			hits = append(hits, scored{entry: entry, score: score})
 		}
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].score < hits[j].score })
+	out := make([]modelPickerEntry, len(hits))
+	for i, h := range hits {
+		out[i] = h.entry
 	}
 	return out
 }
@@ -501,6 +716,13 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 		a.reconcileModelOptions(k, list)
 		providerSwitch := a.providerSwitchable(k, list)
 		providers := modelProviders(list, providerSwitch)
+		providerCounts := map[string]int{}
+		for _, opt := range list {
+			if provider := strings.TrimSpace(opt.Provider); provider != "" {
+				providerCounts[provider]++
+			}
+		}
+		totalModels := len(list)
 		trimmedQuery := strings.TrimSpace(key.query)
 		filter := ""
 		if providerSwitch {
@@ -522,7 +744,7 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 			if len(providers) > 1 {
 				ui.Row().Style(style.Gap(Space12), style.Align(style.Center)).Children(func() {
 					ui.Text(S("composer.provider")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Width(92), style.NoShrink(true))
-					a.providerSelect(providerFilter, providers, filter)
+					a.providerSelect(providerFilter, providers, filter, trimmedQuery != "", providerCounts, totalModels)
 				})
 			}
 		}
@@ -537,7 +759,9 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 			entries = entries[:modelRenderLimit]
 			truncated = true
 		}
-		ui.ScrollView().Style(style.MaxHeight(300), style.Width(style.Fill)).Children(func() {
+		_, h := windowSize()
+		listH := min(float32(360), max(h-300, 160))
+		ui.ScrollView().Key("model-picker-list").Style(style.Width(style.Fill), style.MaxHeight(listH), style.Grow(1), style.MinHeight(0)).Children(func() {
 			ui.Column().Style(style.Gap(0), style.Width(style.Fill)).Children(func() {
 				for _, entry := range entries {
 					a.modelPickerRow(k, entry, open)
@@ -551,46 +775,85 @@ func (a *App) modelPickerView(k core.SessionKey, open *ui.Signal[bool], options 
 }
 
 // providerSelect is the compact provider control on the model page: one row
-// showing the current provider; the list appears only when opened, with a
-// scroll for long installs instead of a wall of flat tabs.
-func (a *App) providerSelect(providerFilter *ui.Signal[string], providers []string, effective string) {
+// showing the current provider and its model count; the list appears only
+// when opened, searchable and scrollable for long installs instead of a wall
+// of flat tabs.
+func (a *App) providerSelect(providerFilter *ui.Signal[string], providers []string, effective string, searching bool, counts map[string]int, total int) {
 	options := append([]string{allProvidersScope}, providers...)
-	sel := ui.SelectBase(providerFilter)
+	open := ui.NewSignal(false)
+	providerQuery := ui.NewSignal("")
+	ui.Watch(func() bool { return open.Get() }, func(v, was bool) {
+		if !v && was {
+			providerQuery.Set("")
+		}
+	})
+	sel := ui.SelectBaseOpen(providerFilter, open)
 	triggerH := float32(32)
 	if a.phone() {
 		triggerH = TouchTarget
 	}
+	shown := func() string {
+		cur := providerFilter.Get()
+		if searching || cur == "" {
+			cur = effective
+		}
+		if cur == "" {
+			cur = effective
+		}
+		return cur
+	}
+	labelFor := func(value string) string {
+		if value == allProvidersScope {
+			return S("composer.allProviders")
+		}
+		return value
+	}
+	countFor := func(value string) int {
+		if value == allProvidersScope {
+			return total
+		}
+		return counts[value]
+	}
 	sel.Trigger.Label(S("composer.provider")).Style(style.Grow(1), style.Height(triggerH), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill())).Children(func() {
-		ui.Text(func() string {
-			cur := providerFilter.Get()
-			if cur == "" {
-				cur = effective
-			}
-			if cur == allProvidersScope {
-				return S("composer.allProviders")
-			}
-			return cur
-		}).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			ui.Text(func() string { return labelFor(shown()) }).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text(func() string {
+				if n := countFor(shown()); n > 0 {
+					return fmt.Sprint(n)
+				}
+				return ""
+			}).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true))
+		})
 		ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3), style.NoShrink(true))
 	})
 	sel.Popup(func(panel ui.Element) {
-		panel.Style(style.MinWidth(220), style.Padding(Space4), style.Radius(RadiusCard), style.Overflow(style.Clip))
+		panel.Style(style.MinWidth(240), style.Padding(Space8), style.Gap(Space8), style.Radius(RadiusCard), style.Overflow(style.Clip))
 		a.popoverSurface(panel)
-		_, h := windowSize()
-		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(min(float32(320), h/2))).Children(func() {
-			ui.Column().Style(style.Gap(0), style.Width(style.Fill)).Children(func() {
-				for _, option := range options {
-					value := option
-					label := value
-					if value == allProvidersScope {
-						label = S("composer.allProviders")
+		a.filterSearchField(providerQuery, S("composer.providerSearch"), S("composer.providerSearchHint"), S("composer.providerSearchClear"), true)
+		ui.DynamicOn(func() string { return providerQuery.Get() }, func(q string) {
+			visible := filterProviderOptions(options, q, labelFor)
+			if len(visible) == 0 {
+				ui.Textf(S("composer.providersNoMatch"), strings.TrimSpace(q)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Padding(Space4, Space4))
+				return
+			}
+			_, h := windowSize()
+			ui.ScrollView().Key("provider-options").Style(style.Width(style.Fill), style.MaxHeight(min(float32(320), h/2)), style.Grow(1), style.MinHeight(0)).Children(func() {
+				ui.Column().Style(style.Gap(0), style.Width(style.Fill)).Children(func() {
+					for _, option := range visible {
+						value := option
+						label := labelFor(value)
+						item := sel.Item(value).Label(label).Style(style.Width(style.Fill), style.MinHeight(a.tapSize(32)), style.Padding(Space4, Space8), style.Radius(RadiusControl))
+						item = a.popoverItem(item, false, value == effective)
+						item.Children(func() {
+							ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+								ui.Text(label).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+								if n := countFor(value); n > 0 {
+									ui.Text(fmt.Sprint(n)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true))
+								}
+							})
+						})
 					}
-					item := sel.Item(value).Label(label).Style(style.Width(style.Fill), style.MinHeight(a.tapSize(32)), style.Padding(Space4, Space8), style.Radius(RadiusControl))
-					item = a.popoverItem(item, false, value == effective)
-					item.Children(func() {
-						ui.Text(label).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-					})
-				}
+				})
 			})
 		})
 	})

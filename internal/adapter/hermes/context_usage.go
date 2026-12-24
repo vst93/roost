@@ -18,7 +18,17 @@ type usageFrame struct {
 	Provider string `json:"provider"`
 	Used     *int64 `json:"context_tokens"`
 	Size     int64  `json:"context_length"`
-	Usage    struct {
+	// Session-cumulative token counters. The gateway publishes them at the
+	// top level and repeats the status-bar projection in `usage`.
+	InputTokens      int64 `json:"input_tokens"`
+	OutputTokens     int64 `json:"output_tokens"`
+	PromptTokens     int64 `json:"prompt_tokens"`
+	CompletionTokens int64 `json:"completion_tokens"`
+	TotalTokens      int64 `json:"total_tokens"`
+	CacheReadTokens  int64 `json:"cache_read_tokens"`
+	CacheWriteTokens int64 `json:"cache_write_tokens"`
+	ReasoningTokens  int64 `json:"reasoning_tokens"`
+	Usage            struct {
 		Model      string   `json:"model"`
 		Used       *int64   `json:"context_used"`
 		Size       int64    `json:"context_max"`
@@ -62,40 +72,108 @@ func (d usageFrame) reading() *core.SessionUsage {
 	if d.Used != nil && *d.Used >= 0 && d.Size > 0 {
 		usage.Context = &core.ContextUsage{Used: *d.Used, Size: d.Size}
 	}
-	if usage.Model == "" && usage.Provider == "" && usage.Context == nil &&
+	usage.TokenUsage = d.tokenUsage()
+	if usage.Model == "" && usage.Provider == "" && usage.Context == nil && usage.TokenUsage == nil &&
 		usage.Reasoning.Raw == "" && usage.Agent == "" && usage.Cwd == "" && usage.ServiceTier == "" {
 		return nil
 	}
 	return &usage
 }
 
+// tokenUsage reads the session's cumulative counters. The top-level integers
+// are the full breakdown; an older ticker that carries only the nested
+// status-bar projection still describes input, output and reasoning.
+func (d usageFrame) tokenUsage() *core.TokenUsage {
+	if d.InputTokens > 0 || d.OutputTokens > 0 || d.PromptTokens > 0 || d.CompletionTokens > 0 ||
+		d.CacheReadTokens > 0 || d.CacheWriteTokens > 0 || d.ReasoningTokens > 0 || d.TotalTokens > 0 {
+		input, output := d.InputTokens, d.OutputTokens
+		if input == 0 && d.PromptTokens > 0 {
+			// prompt_tokens includes cache reads and writes; subtract them back
+			// out so the buckets stay disjoint.
+			input = max(0, d.PromptTokens-d.CacheReadTokens-d.CacheWriteTokens)
+		}
+		if output == 0 && d.CompletionTokens > 0 {
+			output = d.CompletionTokens
+		}
+		u := core.TokenUsage{
+			Input: input, Output: output, CacheRead: d.CacheReadTokens,
+			CacheWrite: d.CacheWriteTokens, Reasoning: d.ReasoningTokens,
+		}
+		if !u.Empty() || u.Reasoning > 0 {
+			return &u
+		}
+	}
+	if d.Usage.Input > 0 || d.Usage.Output > 0 || d.Usage.Reasoning > 0 {
+		u := core.TokenUsage{
+			Input: int64(d.Usage.Input), Output: int64(d.Usage.Output), Reasoning: int64(d.Usage.Reasoning),
+		}
+		if !u.Empty() || u.Reasoning > 0 {
+			return &u
+		}
+	}
+	return nil
+}
+
+// infoUsage is the nested `usage` object `session.info` carries: the same
+// status-bar reading as `session.usage`, which keeps the context window even
+// when it is reported beside the route rather than in a stats call.
+type infoUsage struct {
+	Model         string `json:"model"`
+	ContextUsed   *int64 `json:"context_used"`
+	ContextMax    int64  `json:"context_max"`
+	ContextTokens *int64 `json:"context_tokens"`
+	ContextLength int64  `json:"context_length"`
+}
+
+func (u infoUsage) context() *core.ContextUsage {
+	used, size := u.ContextUsed, u.ContextMax
+	if used == nil || *used < 0 || size <= 0 {
+		used, size = u.ContextTokens, u.ContextLength
+	}
+	if used != nil && *used >= 0 && size > 0 {
+		return &core.ContextUsage{Used: *used, Size: size}
+	}
+	return nil
+}
+
 // infoFrame is a `session.info` answer. It is the runtime's own description of
 // a session's route, and the only place Hermes reports the reasoning depth for
 // a session whose next turn has not started yet.
 type infoFrame struct {
-	SessionID       string `json:"session_id"`
-	Model           string `json:"model"`
-	Provider        string `json:"provider"`
-	ReasoningEffort string `json:"reasoning_effort"`
-	ReasoningWire   string `json:"reasoning_effort_wire"`
-	ServiceTier     string `json:"service_tier"`
-	Cwd             string `json:"cwd"`
-	ProfileName     string `json:"profile_name"`
-	Agent           string `json:"agent"`
-	Title           string `json:"title"`
+	SessionID       string    `json:"session_id"`
+	Model           string    `json:"model"`
+	Provider        string    `json:"provider"`
+	ReasoningEffort string    `json:"reasoning_effort"`
+	ReasoningWire   string    `json:"reasoning_effort_wire"`
+	ServiceTier     string    `json:"service_tier"`
+	Cwd             string    `json:"cwd"`
+	ProfileName     string    `json:"profile_name"`
+	Agent           string    `json:"agent"`
+	Title           string    `json:"title"`
+	ContextLength   int64     `json:"context_length"`
+	ContextTokens   *int64    `json:"context_tokens"`
+	Usage           infoUsage `json:"usage"`
 }
 
 func (d infoFrame) reading() *core.SessionUsage {
+	model := firstNonEmpty(d.Model, d.Usage.Model)
+	var context *core.ContextUsage
+	if nested := d.Usage.context(); nested != nil {
+		context = nested
+	} else if d.ContextTokens != nil && *d.ContextTokens >= 0 && d.ContextLength > 0 {
+		context = &core.ContextUsage{Used: *d.ContextTokens, Size: d.ContextLength}
+	}
 	usage := core.SessionUsage{
-		Model:       d.Model,
+		Model:       model,
 		Provider:    d.Provider,
 		Agent:       d.Agent,
 		Cwd:         d.Cwd,
 		ServiceTier: d.ServiceTier,
+		Context:     context,
 		Reasoning:   core.ReasoningOf(d.ReasoningEffort, d.ReasoningWire),
 	}
 	if usage.Model == "" && usage.Provider == "" && usage.Reasoning.Raw == "" &&
-		usage.Agent == "" && usage.Cwd == "" && usage.ServiceTier == "" {
+		usage.Agent == "" && usage.Cwd == "" && usage.ServiceTier == "" && usage.Context == nil {
 		return nil
 	}
 	return &usage
@@ -129,7 +207,6 @@ func (a *Adapter) readUsage(ctx context.Context, session string, force bool) {
 		a.usageMu.Unlock()
 		return
 	}
-	a.usageAt[session] = time.Now()
 	a.usageMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -155,6 +232,12 @@ func (a *Adapter) readUsage(ctx context.Context, session string, force bool) {
 		usage = mergeReading(usage, info.reading())
 	}
 	if usage != nil {
+		a.usageMu.Lock()
+		if a.usageAt == nil {
+			a.usageAt = map[string]time.Time{}
+		}
+		a.usageAt[session] = time.Now()
+		a.usageMu.Unlock()
 		a.notice(core.Notice{Session: session, Usage: usage})
 	}
 }
@@ -198,6 +281,9 @@ func mergeReading(base, extra *core.SessionUsage) *core.SessionUsage {
 	}
 	if out.Context == nil {
 		out.Context = extra.Context
+	}
+	if out.TokenUsage == nil {
+		out.TokenUsage = extra.TokenUsage
 	}
 	if out.Reasoning.Raw == "" {
 		out.Reasoning = extra.Reasoning

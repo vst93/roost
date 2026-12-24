@@ -408,3 +408,24 @@ func TestToolRowsNameWhatTheCallTouched(t *testing.T) {
 		})
 	}
 }
+
+func TestHistoryPageReportsWholeSessionTokenUsage(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.jsonl")
+	write(t, path, `{"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-4-5","content":"one","usage":{"input_tokens":100,"cache_read_input_tokens":400,"cache_creation_input_tokens":50,"output_tokens":20,"output_tokens_details":{"thinking_tokens":5}}}}
+{"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-4-5","content":"two","usage":{"input_tokens":50,"cache_read_input_tokens":100,"output_tokens":10}}}
+`)
+	a := New(Config{Kind: Claude, Root: dir})
+	page, err := a.TranscriptPage(context.Background(), path, "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The returned page is only the latest response; the usage covers both.
+	if len(page.Events) != 1 {
+		t.Fatalf("page events = %d", len(page.Events))
+	}
+	want := core.TokenUsage{Input: 150, Output: 30, CacheRead: 500, CacheWrite: 50, Reasoning: 5}
+	if page.TokenUsage == nil || *page.TokenUsage != want || page.TokenUsage.Total() != 730 {
+		t.Fatalf("page usage = %+v, want %+v", page.TokenUsage, want)
+	}
+}
