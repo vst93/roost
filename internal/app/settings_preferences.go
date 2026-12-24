@@ -377,6 +377,11 @@ func (a *App) appearanceFields(s store.Settings) {
 					s.WideChat = i == 1
 				})
 			})
+			a.preferenceSwitchHint(S("settings.hideLogo"), S("settings.hideLogoHint"), s.HideLogo, func(on bool) {
+				a.setSettings(func(s *store.Settings) {
+					s.HideLogo = on
+				})
+			})
 		})
 		ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
 			a.preferenceSectionHeading(S("settings.sidebar"))

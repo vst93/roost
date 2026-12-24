@@ -1317,7 +1317,16 @@ func (a *App) sidebar(bar ui.TitleBar) {
 			a.phoneSidebarHeader(top)
 		} else {
 			ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space8), style.Align(style.Center)).DragWindow().Children(func() {
-				a.brandTile()
+				ui.DynamicOn(func() bool {
+					a.rev.Get()
+					return a.hideLogo()
+				}, func(hide bool) {
+					if hide {
+						a.brandWordmark()
+						return
+					}
+					a.brandTile()
+				})
 				ui.DynamicOn(func() string {
 					a.rev.Get()
 					return a.inventoryChoicesKey()
