@@ -338,15 +338,15 @@ func clearSSHSpares() {
 }
 
 // ValidateSSHConnections probes every pooled SSH connection with a keepalive
-// and drops the ones that do not answer within timeout. A phone that slept or
-// lost Wi-Fi can wake holding a half-open TCP connection that will not report
-// an error until a request deadline expires; probing first turns that into a
-// fresh handshake instead of a stalled switch. Healthy clients answer in one
-// round trip and stay pooled.
+// and drops the ones that do not answer within timeout. A non-positive timeout
+// sizes each probe from that connection's recent RTT (clamped to 1.5s..8s,
+// 1.5s without a measurement). A phone that slept or lost Wi-Fi can wake
+// holding a half-open TCP connection that will not report an error until a
+// request deadline expires; probing first turns that into a fresh handshake
+// instead of a stalled switch. Healthy clients answer in one round trip and
+// stay pooled.
 func ValidateSSHConnections(ctx context.Context, timeout time.Duration) {
-	if timeout <= 0 {
-		timeout = 2 * time.Second
-	}
+	adaptive := timeout <= 0
 	type probe struct {
 		key    string
 		entry  *sshPoolEntry
@@ -368,18 +368,27 @@ func ValidateSSHConnections(ctx context.Context, timeout time.Duration) {
 		wg.Add(1)
 		go func(p probe) {
 			defer wg.Done()
+			probeTimeout := timeout
+			if adaptive {
+				rtt, ok := sshPool.entryRTT(p.entry)
+				probeTimeout = resumeProbeTimeoutFor(rtt, ok)
+			}
 			replied := make(chan error, 1)
 			go func() {
 				_, _, err := p.client.SendRequest("keepalive@openssh.com", true, nil)
 				replied <- err
 			}()
-			timer := time.NewTimer(timeout)
+			start := time.Now()
+			timer := time.NewTimer(probeTimeout)
 			defer timer.Stop()
 			select {
 			case err := <-replied:
+				elapsed := time.Since(start)
 				if err != nil {
 					sshPool.evict(p.key, p.entry, p.client)
 					dropSSHSparesForConn(p.key)
+				} else {
+					sshPool.recordRTT(p.key, p.entry, p.client, elapsed)
 				}
 			case <-timer.C:
 				sshPool.evict(p.key, p.entry, p.client)

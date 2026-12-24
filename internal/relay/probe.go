@@ -34,10 +34,13 @@ func ProbeRelayLatency(ctx context.Context, endpoint, token, targetID string) (t
 	trimmed := strings.TrimSpace(endpoint)
 	if m := liveRelayMux(trimmed, token, targetID); m != nil {
 		start := time.Now()
-		if err := m.ws.Ping(ctx); err != nil {
+		err := m.ws.Ping(ctx)
+		elapsed := time.Since(start)
+		if err != nil {
 			return 0, err
 		}
-		return time.Since(start), nil
+		m.recordRTT(elapsed)
+		return elapsed, nil
 	}
 	hc, base, err := RelayHTTPClient(endpoint, token)
 	if err != nil {
@@ -61,6 +64,7 @@ func ProbeRelayLatency(ctx context.Context, endpoint, token, targetID string) (t
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return 0, fmt.Errorf("relay health: HTTP %d", resp.StatusCode)
 	}
+	recordRecentRTT(relayRTTKey(trimmed, token, targetID), elapsed)
 	return elapsed, nil
 }
 
@@ -108,10 +112,12 @@ func ProbeSSHLatency(ctx context.Context, cfg SSHConfig) (time.Duration, error) 
 	}()
 	select {
 	case err := <-replied:
+		elapsed := time.Since(start)
 		if err != nil {
 			return 0, err
 		}
-		return time.Since(start), nil
+		sshPool.recordRTT(key, entry, client, elapsed)
+		return elapsed, nil
 	case <-ctx.Done():
 		return 0, ctx.Err()
 	}

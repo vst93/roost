@@ -1790,18 +1790,18 @@ func (a *App) ResumeConnections() {
 	}
 	// A resumed phone or laptop can be holding a half-open SSH connection or
 	// relay socket that will not report an error until a full request timeout.
-	// Probe those links first, with a short budget, so dead ones are replaced
-	// by fresh dials before the refresh reads run.
+	// Probe those links first, sizing each probe from its recent RTT, so dead
+	// ones are replaced by fresh dials before the refresh reads run.
 	go func() {
 		var probes sync.WaitGroup
 		probes.Add(2)
 		go func() {
 			defer probes.Done()
-			relay.ValidateSSHConnections(ctx, resumeProbeTimeout)
+			relay.ValidateSSHConnections(ctx, 0)
 		}()
 		go func() {
 			defer probes.Done()
-			relay.ValidateRPCStreams(ctx, resumeProbeTimeout)
+			relay.ValidateRPCStreams(ctx, 0)
 		}()
 		probes.Wait()
 		for _, conn := range a.client.Conns() {
@@ -1814,11 +1814,6 @@ func (a *App) ResumeConnections() {
 		}
 	}()
 }
-
-// resumeProbeTimeout bounds a resume health probe. It is short on purpose: a
-// healthy link answers in one round trip, and a dead one should be replaced
-// instead of holding the refresh for the full request timeout.
-const resumeProbeTimeout = 1500 * time.Millisecond
 
 func (a *App) update(fn func()) {
 	if a.win != nil {

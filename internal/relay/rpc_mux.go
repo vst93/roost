@@ -146,14 +146,14 @@ func (d *rpcMuxDialer) dial(ctx context.Context) (net.Conn, error) {
 }
 
 // ValidateRPCStreams pings every live multiplexed relay link and fails the
-// ones that do not answer within timeout. Like ValidateSSHConnections this is
-// for waking from sleep or a network change: a dead WebSocket that has not yet
-// noticed can make the first refresh wait out a request deadline, while a
-// failed ping clears it so the next request opens a fresh link.
+// ones that do not answer within timeout. A non-positive timeout asks each link
+// to size its probe from its recent RTT (clamped to 1.5s..8s, 1.5s without a
+// measurement). Like ValidateSSHConnections this is for waking from sleep or a
+// network change: a dead WebSocket that has not yet noticed can make the first
+// refresh wait out a request deadline, while a failed ping clears it so the
+// next request opens a fresh link.
 func ValidateRPCStreams(ctx context.Context, timeout time.Duration) {
-	if timeout <= 0 {
-		timeout = 2 * time.Second
-	}
+	adaptive := timeout <= 0
 	rpcMuxDialers.mu.Lock()
 	dialers := make([]*rpcMuxDialer, 0, len(rpcMuxDialers.set))
 	for d := range rpcMuxDialers.set {
@@ -171,10 +171,18 @@ func ValidateRPCStreams(ctx context.Context, timeout time.Duration) {
 			if m == nil || !m.alive() {
 				return
 			}
-			pctx, cancel := context.WithTimeout(ctx, timeout)
+			probeTimeout := timeout
+			if adaptive {
+				rtt, ok := m.recentRTTSample()
+				probeTimeout = resumeProbeTimeoutFor(rtt, ok)
+			}
+			pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+			start := time.Now()
 			err := m.ws.Ping(pctx)
+			elapsed := time.Since(start)
 			cancel()
 			if err == nil {
+				m.recordRTT(elapsed)
 				return
 			}
 			d.mu.Lock()
@@ -198,12 +206,14 @@ type rpcMux struct {
 
 	writeMu sync.Mutex
 
-	mu      sync.Mutex
-	closed  bool
-	err     error
-	pending map[string]chan muxResult
-	refs    int
-	idle    *time.Timer
+	mu        sync.Mutex
+	closed    bool
+	err       error
+	pending   map[string]chan muxResult
+	refs      int
+	idle      *time.Timer
+	recentRTT time.Duration
+	hasRTT    bool
 }
 
 type muxResult struct {
@@ -221,6 +231,8 @@ func openRPCMux(parent context.Context, endpoint, token, targetID string) (*rpcM
 		return nil, err
 	}
 	stream := websocket.NetConn(streamCtx, ws, websocket.MessageBinary)
+	key := relayRTTKey(endpoint, token, targetID)
+	seed, hasSeed := recentRTT(key)
 	m := &rpcMux{
 		endpoint: endpoint,
 		token:    token,
@@ -230,7 +242,10 @@ func openRPCMux(parent context.Context, endpoint, token, targetID string) (*rpcM
 		cancel:   cancel,
 		pending:  map[string]chan muxResult{},
 	}
-	pingStream(streamCtx, ws, streamPingInterval, streamPingTimeout, func() { m.fail(io.ErrUnexpectedEOF) })
+	if hasSeed {
+		m.recentRTT, m.hasRTT = seed, true
+	}
+	startPingStream(streamCtx, ws, key, m.setRecentRTT, func() { m.fail(io.ErrUnexpectedEOF) })
 	go m.readLoop(stream)
 	return m, nil
 }
@@ -239,6 +254,27 @@ func (m *rpcMux) alive() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return !m.closed
+}
+
+func (m *rpcMux) setRecentRTT(rtt time.Duration) {
+	if rtt < 0 {
+		rtt = 0
+	}
+	m.mu.Lock()
+	m.recentRTT = rtt
+	m.hasRTT = true
+	m.mu.Unlock()
+}
+
+func (m *rpcMux) recordRTT(rtt time.Duration) {
+	m.setRecentRTT(rtt)
+	recordRecentRTT(relayRTTKey(m.endpoint, m.token, m.targetID), rtt)
+}
+
+func (m *rpcMux) recentRTTSample() (time.Duration, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.recentRTT, m.hasRTT
 }
 
 // probeAlive pings the shared WebSocket with a short timeout so a single slow
@@ -255,10 +291,12 @@ func (m *rpcMux) probeAlive() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), rpcMuxProbeTimeout)
 	defer cancel()
+	start := time.Now()
 	if err := ws.Ping(ctx); err != nil {
 		m.fail(err)
 		return false
 	}
+	m.recordRTT(time.Since(start))
 	return true
 }
 
@@ -541,7 +579,8 @@ func (c *muxConn) switchToRaw(firstLine []byte) error {
 	}
 	stream := websocket.NetConn(streamCtx, ws, websocket.MessageBinary)
 	raw := &streamConn{Conn: stream, ws: ws, cancel: cancel}
-	pingStream(streamCtx, ws, streamPingInterval, streamPingTimeout, func() { _ = raw.Close() })
+	key := relayRTTKey(c.mux.endpoint, c.mux.token, c.mux.targetID)
+	startPingStream(streamCtx, ws, key, c.mux.setRecentRTT, func() { _ = raw.Close() })
 	if dl := c.dl.writeAt(); !dl.IsZero() {
 		_ = raw.SetWriteDeadline(dl)
 	}

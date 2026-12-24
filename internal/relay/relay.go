@@ -985,7 +985,7 @@ func (s *Server) handleRPCStream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ws.Close(websocket.StatusNormalClosure, "")
 	stream := websocket.NetConn(r.Context(), ws, websocket.MessageBinary)
-	pingStream(r.Context(), ws, streamPingInterval, streamPingTimeout, func() { _ = stream.Close() })
+	startPingStream(r.Context(), ws, "", nil, func() { _ = stream.Close() })
 
 	rd := bufio.NewReaderSize(stream, 64<<10)
 	var writeMu sync.Mutex
@@ -1058,7 +1058,7 @@ func (s *Server) proxyWebSocket(w http.ResponseWriter, r *http.Request, backend 
 	// A tunnel with no traffic must still prove it is alive. A half-open
 	// connection — the usual outcome of a suspended laptop or a dropped NAT
 	// entry — otherwise sits here forever while both ends believe it works.
-	pingStream(r.Context(), ws, streamPingInterval, streamPingTimeout, func() { _ = stream.Close() })
+	startPingStream(r.Context(), ws, "", nil, func() { _ = stream.Close() })
 	finished := make(chan error, 2)
 	go func() {
 		_, err := io.Copy(backend, stream)
@@ -1118,42 +1118,6 @@ func (s *Server) handleBinaryStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.proxyWebSocket(w, r, backend)
-}
-
-// Stream liveness. A tunnel is only useful while both ends answer, and neither
-// io.Copy below can tell a quiet tunnel from a dead one, so the WebSocket's own
-// ping carries that judgement: a pong that does not arrive closes the stream and
-// lets the two copies finish.
-// They are variables so a test can shorten them; nothing in production writes
-// to them.
-var (
-	streamPingInterval = 15 * time.Second
-	streamPingTimeout  = 5 * time.Second
-)
-
-// pingStream pings ws every interval until ctx ends or the peer stops answering
-// within timeout, then calls onDead once. It returns immediately; the pings run
-// in the background. The durations are passed in rather than read from the
-// package variables, so the goroutine owns everything it touches.
-func pingStream(ctx context.Context, ws *websocket.Conn, interval, timeout time.Duration, onDead func()) {
-	go func() {
-		t := time.NewTicker(interval)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				pctx, cancel := context.WithTimeout(ctx, timeout)
-				err := ws.Ping(pctx)
-				cancel()
-				if err != nil {
-					onDead()
-					return
-				}
-			}
-		}
-	}()
 }
 
 func herdrClientSocketPath(apiSocket string) string {
@@ -1618,7 +1582,7 @@ func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket str
 	c := &streamConn{Conn: stream, ws: ws, cancel: cancel}
 	// The relay's tunnel is judged by the same rule as the server's: a peer that
 	// stops answering pings closes the stream instead of blocking the caller.
-	pingStream(streamCtx, ws, streamPingInterval, streamPingTimeout, func() { _ = c.Close() })
+	startPingStream(streamCtx, ws, relayRTTKey(endpoint, token, targetID), nil, func() { _ = c.Close() })
 	return c, nil
 }
 

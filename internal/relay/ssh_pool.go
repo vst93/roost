@@ -45,14 +45,16 @@ type sshConnPool struct {
 }
 
 type sshPoolEntry struct {
-	key     string
-	client  *ssh.Client
-	refs    int
-	idle    *time.Timer
-	closed  bool
-	ready   chan struct{}
-	attempt uint64
-	lastErr error
+	key       string
+	client    *ssh.Client
+	refs      int
+	idle      *time.Timer
+	closed    bool
+	ready     chan struct{}
+	attempt   uint64
+	lastErr   error
+	recentRTT time.Duration
+	hasRTT    bool
 }
 
 type sshLease struct {
@@ -231,9 +233,10 @@ func (p *sshConnPool) evict(key string, e *sshPoolEntry, client *ssh.Client) {
 	_ = client.Close()
 }
 
-// watch drops the entry when the connection dies and runs a light keepalive so
-// a half-open link is noticed while the source is idle. On a shared connection
-// one keepalive every 15s is negligible next to a reconnect storm.
+// watch drops the entry when the connection dies and runs an adaptive keepalive
+// so a half-open link is noticed while the source is idle. On a shared
+// connection a heartbeat every 15s or more is negligible next to a reconnect
+// storm.
 func (p *sshConnPool) watch(key string, e *sshPoolEntry, client *ssh.Client) {
 	done := make(chan struct{})
 	go func() {
@@ -254,34 +257,67 @@ func (p *sshConnPool) watch(key string, e *sshPoolEntry, client *ssh.Client) {
 		}
 		p.mu.Unlock()
 	}()
-	go keepAliveSSH(client, done)
+	go keepAliveSSH(p, key, e, client, done)
 }
 
-func keepAliveSSH(client *ssh.Client, done <-chan struct{}) {
-	t := time.NewTicker(sshKeepAliveEvery)
-	defer t.Stop()
+func (p *sshConnPool) recordRTT(key string, entry *sshPoolEntry, client *ssh.Client, rtt time.Duration) {
+	if rtt < 0 {
+		rtt = 0
+	}
+	p.mu.Lock()
+	if entry != nil && p.entries[key] == entry && entry.client == client && !entry.closed {
+		entry.recentRTT = rtt
+		entry.hasRTT = true
+	}
+	p.mu.Unlock()
+}
+
+func (p *sshConnPool) entryRTT(entry *sshPoolEntry) (time.Duration, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if entry == nil {
+		return 0, false
+	}
+	return entry.recentRTT, entry.hasRTT
+}
+
+func keepAliveSSH(p *sshConnPool, key string, entry *sshPoolEntry, client *ssh.Client, done <-chan struct{}) {
+	var state pingRTTState
+	if rtt, ok := p.entryRTT(entry); ok {
+		state.seed(rtt)
+	}
 	for {
+		interval, timeout := pingParams(state, sshKeepAliveEvery, sshKeepAliveTimeout)
+		t := time.NewTimer(interval)
 		select {
 		case <-done:
+			t.Stop()
 			return
 		case <-t.C:
-			replied := make(chan error, 1)
-			go func() {
-				_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
-				replied <- err
-			}()
-			select {
-			case err := <-replied:
-				if err != nil {
-					_ = client.Close()
-					return
-				}
-			case <-time.After(sshKeepAliveTimeout):
+		}
+		replied := make(chan error, 1)
+		start := time.Now()
+		go func() {
+			_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
+			replied <- err
+		}()
+		timer := time.NewTimer(timeout)
+		select {
+		case err := <-replied:
+			timer.Stop()
+			if err != nil {
 				_ = client.Close()
 				return
-			case <-done:
-				return
 			}
+			elapsed := time.Since(start)
+			state.observe(elapsed)
+			p.recordRTT(key, entry, client, elapsed)
+		case <-timer.C:
+			_ = client.Close()
+			return
+		case <-done:
+			timer.Stop()
+			return
 		}
 	}
 }
