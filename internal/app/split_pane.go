@@ -50,6 +50,7 @@ func (a *App) splitPane(from core.Session, direction adapter.SplitDirection) {
 		return
 	}
 	a.splittingPane = true
+	stageOpen := a.phone() && a.mobileDeckStageOpen()
 	cl := a.client
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
@@ -80,6 +81,13 @@ func (a *App) splitPane(from core.Session, direction adapter.SplitDirection) {
 			}
 			if a.term != nil && a.originalTerminalVisible() {
 				a.term.focusGrid = true
+			}
+			if stageOpen && a.phone() {
+				// The split opened through navigation, which temporarily
+				// stashed the terminal; keep the stage switcher on screen so
+				// the new board appears in it.
+				a.ensureMobileDeckStage().Set(true)
+				a.refresh()
 			}
 		})
 	}()

@@ -495,6 +495,153 @@ func TestPhoneTerminalDeckSwipeSwitchesPanes(t *testing.T) {
 	}
 }
 
+// The switcher glass key belongs only to pure terminal pages; an agent pane
+// with the chat/terminal toggle does not invite splitting.
+func TestPhoneTerminalSwitcherOnlyOnPureTerminalPages(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	attachPhoneHeaderFixture(t, a)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p2"}
+	a.open(k)
+	waitLoad(t, a)
+	a.openTerminal()
+	waitTerminal(t, a)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("terminal.panes")); ok {
+		t.Fatal("an agent terminal page exposed the pane switcher")
+	}
+}
+
+// The switcher overlay can open a new split and the deck/overlay list the new
+// pane without leaving the stage view.
+func TestPhoneTerminalStageOpensNewSplit(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	attachSplitRightFixture(t, a)
+	a.setInventory(inventoryHerdr)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+	a.open(k)
+	waitLoad(t, a)
+	a.openTerminal()
+	waitTerminal(t, a)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click(S("terminal.panes")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	split, ok := tt.AccessByRole(ui.RoleButton, S("pane.splitRight"))
+	if !ok {
+		t.Fatalf("stage has no split right action: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: split.Bounds.X + split.Bounds.W/2, Y: split.Bounds.Y + split.Bounds.H/2})
+	tt.Frame()
+	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
+	tt.Frame()
+	tt.Frame()
+	if !a.mobileDeckStageOpen() {
+		t.Fatal("creating a split closed the stage overlay")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "second shell"); !ok {
+		t.Fatalf("stage did not list the new pane: %v", tt.Texts())
+	}
+}
+
+// Swiping a stage card left or right past the threshold closes that pane and
+// keeps the stage on the remaining board.
+func TestPhoneTerminalStageSwipeClosesPane(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	f := attachSplitRightFixture(t, a)
+	a.setInventory(inventoryHerdr)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+	a.open(k)
+	waitLoad(t, a)
+	a.openTerminal()
+	waitTerminal(t, a)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	s, _ := a.client.Session(k)
+	a.splitPane(s, adapter.SplitRight)
+	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click(S("terminal.panes")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	card, ok := tt.AccessByRole(ui.RoleButton, "first shell")
+	if !ok {
+		t.Fatalf("stage has no first pane card: %v", tt.Texts())
+	}
+	start := ui.Point{X: card.Bounds.X + card.Bounds.W/2, Y: card.Bounds.Y + card.Bounds.H/2}
+	tt.FingerDown(start)
+	tt.FingerMove(ui.Point{X: start.X - 60, Y: start.Y})
+	tt.Frame()
+	tt.FingerMove(ui.Point{X: start.X - 130, Y: start.Y})
+	tt.Frame()
+	tt.FingerUp(ui.Point{X: start.X - 130, Y: start.Y})
+	tt.Frame()
+	waitForApp(t, a, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.closed == "w1:p1"
+	})
+	waitForApp(t, a, func() bool { return len(a.terms) == 1 })
+	tt.Frame()
+	tt.Frame()
+	if a.term == nil || a.term.key.ID != "w1:p2" {
+		t.Fatalf("after closing the first pane the remaining pane is %+v", a.term)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "first shell"); ok {
+		t.Fatal("closed pane still has a stage card")
+	}
+}
+
+// The expanded terminal key dock pages horizontally between boards with a
+// native paged swipe, keeping the two-row layout and leaving a dot indicator.
+func TestPhoneTerminalKeyDockPagesBySwipe(t *testing.T) {
+	a, tt, f := openPhoneTerminalApp(t)
+	first, ok := tt.AccessNamed("Esc")
+	if !ok {
+		t.Fatal("first key page has no Esc key")
+	}
+	home, ok := tt.AccessNamed("Home")
+	if ok && home.Bounds.X+home.Bounds.W > 1 && home.Bounds.X < 390 {
+		t.Fatalf("second key page is visible before swiping: %+v", home.Bounds)
+	}
+	start := ui.Point{X: first.Bounds.X + first.Bounds.W/2, Y: first.Bounds.Y + first.Bounds.H/2}
+	tt.FingerDown(start)
+	tt.FingerMove(ui.Point{X: start.X - 80, Y: start.Y})
+	tt.Frame()
+	tt.FingerMove(ui.Point{X: start.X - 170, Y: start.Y})
+	tt.Frame()
+	tt.FingerUp(ui.Point{X: start.X - 170, Y: start.Y})
+	for i := 0; i < 200 && tt.Animating(); i++ {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	home, ok = tt.AccessNamed("Home")
+	if !ok {
+		t.Fatal("second key page has no Home key")
+	}
+	if home.Bounds.X < 0 || home.Bounds.X+home.Bounds.W > 390 {
+		t.Fatalf("swiping the key dock did not bring the next board on screen: %+v", home.Bounds)
+	}
+	if f.sentText() != "" {
+		t.Fatalf("swiping across the key dock sent terminal input %q", f.sentText())
+	}
+	_ = a
+}
+
 // Opening the session drawer from a conversation keeps the conversation
 // selected underneath; picking another row switches to it and closes the
 // drawer, and Escape closes the drawer without changing the selection.
