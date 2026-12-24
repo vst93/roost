@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -136,5 +137,92 @@ func TestSourceLatencyButtonDisabledWhileTesting(t *testing.T) {
 	row := view.SourceLabel(src) + " · " + string(src.ID)
 	if !tt.HasText(row) {
 		t.Fatalf("source row missing: %v", tt.Texts())
+	}
+}
+
+func siblingLatencyApp(t *testing.T) (*App, []core.Source) {
+	t.Helper()
+	a := newTestNoSource(t)
+	a.stopDiscovery()
+	base := "c500"
+	sources := []core.Source{
+		{ID: core.SourceID(base), ConnectionID: base, Kind: core.KindHermes, Name: "Edge", Remote: true, Transport: "ssh", SSHHost: "dev"},
+		{ID: core.SourceID(base + "-herdr-tui"), ConnectionID: base, Kind: core.KindHerdrTUI, Name: "Edge", Remote: true, Transport: "ssh", SSHHost: "dev"},
+		{ID: core.SourceID(base + "-herdr-core"), ConnectionID: base, Kind: core.KindHerdrCore, Name: "Edge", Remote: true, Transport: "ssh", SSHHost: "dev"},
+	}
+	s := a.settings.Get()
+	s.Sources = sources
+	if err := a.settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range sources {
+		cl := a.client
+		cl.Add(a.ctx, src, func(src core.Source) (adapter.Adapter, error) {
+			w := fake.New()
+			w.SetSource(src.ID)
+			return w, nil
+		})
+	}
+	for _, src := range sources {
+		waitForApp(t, a, func() bool {
+			conn, ok := a.client.Conn(src.ID)
+			return ok && conn.State == client.StateConnected
+		})
+	}
+	return a, sources
+}
+
+func TestSourceLatencySharedAcrossSiblingsOncePerConnection(t *testing.T) {
+	old := i18n.Get()
+	t.Cleanup(func() { i18n.Set(old) })
+	a, sources := siblingLatencyApp(t)
+	i18n.Set(i18n.EN)
+	var calls atomic.Int32
+	for _, src := range sources {
+		probe := func(context.Context) (time.Duration, error) {
+			calls.Add(1)
+			time.Sleep(10 * time.Millisecond)
+			return 18 * time.Millisecond, nil
+		}
+		a.client.SetLatencyProbe(src.ID, a.sharedLatencyProbe(a.client, secretOwner(src), probe))
+	}
+	a.client.ResumeLatency()
+	waitForApp(t, a, func() bool {
+		for _, src := range sources {
+			if _, ok := a.client.Latency(src.ID); !ok {
+				return false
+			}
+		}
+		return true
+	})
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("probe calls across three siblings = %d, want 1", got)
+	}
+	want := fmt.Sprintf(S("source.latencyValue"), "18 ms")
+	for _, src := range sources {
+		if got := a.latencyValueText(src.ID); got != want {
+			t.Fatalf("latency for %s = %q, want %q", src.ID, got, want)
+		}
+	}
+	// A manual test from a sibling updates the whole group's manual range.
+	tt := ui.NewTester(a.View, 1240, 1200)
+	a.screen.Set(ScreenSettings)
+	a.settingsPage = settingsSourcePage
+	a.settingsSection = settingsRemote
+	a.resetSettingsForm()
+	a.editSource(sources[1])
+	tt.Frame()
+	a.client.SetLatencyProbe(sources[1].ID, func(context.Context) (time.Duration, error) {
+		return 18 * time.Millisecond, nil
+	})
+	a.testSourceLatency(sources[1].ID)
+	waitForApp(t, a, func() bool {
+		_, ok := a.latencyResult[sources[1].ID]
+		return ok
+	})
+	for _, src := range sources {
+		if got := a.latencyManualText(src.ID); got == "" {
+			t.Fatalf("manual range missing on sibling %s", src.ID)
+		}
 	}
 }

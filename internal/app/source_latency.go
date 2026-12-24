@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vst93/roost/internal/client"
@@ -18,12 +19,118 @@ type sourceLatencyTest struct {
 	err    error
 }
 
+// latencyShareWindow bounds how long one connection's automatic probe result is
+// reused by its sibling rows instead of probing the same channel again.
+const latencyShareWindow = 5 * time.Second
+
+type latencyShareKey struct {
+	cl    *client.Client
+	owner core.SourceID
+}
+
+// sharedLatencyState coalesces probes for one connection: siblings share the
+// in-flight probe and its recent result, while a manual test bypasses the cache
+// so each of its attempts is a real round trip.
+type sharedLatencyState struct {
+	mu       sync.Mutex
+	inFlight chan struct{}
+	has      bool
+	manual   bool
+	rtt      time.Duration
+	err      error
+	at       time.Time
+}
+
+var latencyShares sync.Map
+
+func (s *sharedLatencyState) probe(ctx context.Context, fn client.LatencyProbe) (time.Duration, error) {
+	s.mu.Lock()
+	if s.manual {
+		s.mu.Unlock()
+		rtt, err := fn(ctx)
+		s.mu.Lock()
+		s.rtt, s.err, s.at, s.has = rtt, err, time.Now(), true
+		s.mu.Unlock()
+		return rtt, err
+	}
+	if s.has && time.Since(s.at) < latencyShareWindow {
+		rtt, err := s.rtt, s.err
+		s.mu.Unlock()
+		return rtt, err
+	}
+	if s.inFlight != nil {
+		wait := s.inFlight
+		s.mu.Unlock()
+		select {
+		case <-wait:
+			s.mu.Lock()
+			rtt, err := s.rtt, s.err
+			s.mu.Unlock()
+			return rtt, err
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+	wait := make(chan struct{})
+	s.inFlight = wait
+	s.mu.Unlock()
+	rtt, err := fn(ctx)
+	s.mu.Lock()
+	s.rtt, s.err, s.at, s.has = rtt, err, time.Now(), true
+	s.inFlight = nil
+	close(wait)
+	s.mu.Unlock()
+	return rtt, err
+}
+
+func latencyShareState(cl *client.Client, owner core.SourceID) *sharedLatencyState {
+	v, _ := latencyShares.LoadOrStore(latencyShareKey{cl: cl, owner: owner}, &sharedLatencyState{})
+	return v.(*sharedLatencyState)
+}
+
+// sharedLatencyProbe wraps a connection probe so its siblings reuse the same
+// in-flight probe or recent result.
+func (a *App) sharedLatencyProbe(cl *client.Client, owner core.SourceID, probe client.LatencyProbe) client.LatencyProbe {
+	if probe == nil {
+		return nil
+	}
+	state := latencyShareState(cl, owner)
+	return func(ctx context.Context) (time.Duration, error) {
+		return state.probe(ctx, probe)
+	}
+}
+
+func latencyOwnerOf(sources []core.Source, id core.SourceID) core.SourceID {
+	for _, src := range sources {
+		if src.ID == id {
+			return secretOwner(src)
+		}
+	}
+	return id
+}
+
+// connectionMemberIDs lists every sibling source sharing id's connection.
+func (a *App) connectionMemberIDs(id core.SourceID) []core.SourceID {
+	sources := a.settings.Get().Sources
+	owner := latencyOwnerOf(sources, id)
+	var ids []core.SourceID
+	for _, src := range sources {
+		if secretOwner(src) == owner {
+			ids = append(ids, src.ID)
+		}
+	}
+	if len(ids) == 0 {
+		ids = []core.SourceID{id}
+	}
+	return ids
+}
+
 // addSource is the single place the window connects a source, so relay and SSH
 // transports also get their latency probes registered in the client layer.
 func (a *App) addSource(cl *client.Client, src core.Source) {
 	cl.Add(a.ctx, src, a.build)
 	if probe := a.latencyProbe(src); probe != nil {
-		cl.SetLatencyProbe(src.ID, probe)
+		cl.SetLatencyProbe(src.ID, a.sharedLatencyProbe(cl, secretOwner(src), probe))
 	}
 }
 
@@ -68,15 +175,22 @@ func (a *App) testSourceLatency(id core.SourceID) {
 	if a.client == nil || id == "" {
 		return
 	}
-	if a.latencyTesting[id] || a.client.LatencyMeasuring(id) {
-		return
+	members := a.connectionMemberIDs(id)
+	for _, member := range members {
+		if a.latencyTesting[member] || a.client.LatencyMeasuring(member) {
+			return
+		}
 	}
 	if a.latencyTesting == nil {
 		a.latencyTesting = map[core.SourceID]bool{}
 	}
-	a.latencyTesting[id] = true
+	for _, member := range members {
+		a.latencyTesting[member] = true
+	}
 	a.refresh()
 	cl := a.client
+	owner := latencyOwnerOf(a.settings.Get().Sources, id)
+	a.setLatencyManual(cl, owner, true)
 	base := a.ctx
 	if base == nil {
 		base = context.Background()
@@ -86,27 +200,51 @@ func (a *App) testSourceLatency(id core.SourceID) {
 		defer cancel()
 		res, err := cl.TestLatency(ctx, id)
 		a.update(func() {
+			a.setLatencyManual(cl, owner, false)
 			if a.client != cl {
 				return
 			}
-			delete(a.latencyTesting, id)
+			for _, member := range members {
+				delete(a.latencyTesting, member)
+			}
 			if a.latencyResult == nil {
 				a.latencyResult = map[core.SourceID]sourceLatencyTest{}
 			}
-			a.latencyResult[id] = sourceLatencyTest{result: res, err: err}
+			for _, member := range members {
+				a.latencyResult[member] = sourceLatencyTest{result: res, err: err}
+			}
 			a.bump()
 		})
 	}()
 }
 
+func (a *App) setLatencyManual(cl *client.Client, owner core.SourceID, on bool) {
+	state := latencyShareState(cl, owner)
+	state.mu.Lock()
+	state.manual = on
+	if on {
+		state.has = false
+	}
+	state.mu.Unlock()
+}
+
 func (a *App) latencyValueText(id core.SourceID) string {
 	value := S("source.latencyNone")
 	if a.client != nil {
-		if sample, ok := a.client.Latency(id); ok {
-			if sample.Err != nil {
-				value = latencyFailureText(sample.Err)
+		var latest client.LatencySample
+		found := false
+		for _, member := range a.connectionMemberIDs(id) {
+			if sample, ok := a.client.Latency(member); ok {
+				if !found || sample.At.After(latest.At) {
+					latest, found = sample, true
+				}
+			}
+		}
+		if found {
+			if latest.Err != nil {
+				value = latencyFailureText(latest.Err)
 			} else {
-				value = formatLatencyDuration(sample.RTT)
+				value = formatLatencyDuration(latest.RTT)
 			}
 		}
 	}
@@ -115,6 +253,13 @@ func (a *App) latencyValueText(id core.SourceID) string {
 
 func (a *App) latencyManualText(id core.SourceID) string {
 	t, ok := a.latencyResult[id]
+	if !ok {
+		for _, member := range a.connectionMemberIDs(id) {
+			if t, ok = a.latencyResult[member]; ok {
+				break
+			}
+		}
+	}
 	if !ok {
 		return ""
 	}
