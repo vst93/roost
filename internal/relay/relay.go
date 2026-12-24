@@ -75,11 +75,13 @@ type Config struct {
 // Server exposes authenticated HTTP/HTTPS and Unix-socket endpoints that proxy
 // Hermes REST/WS requests and herdr JSON-RPC calls.
 type Server struct {
-	cfg     Config
-	token   string
-	mu      sync.RWMutex
-	targets map[string]Target
-	tickets map[string]time.Time
+	cfg       Config
+	token     string
+	mu        sync.RWMutex
+	targets   map[string]Target
+	tickets   map[string]time.Time
+	uploadsMu sync.Mutex
+	uploads   map[string]*stagedUpload
 
 	allowedOrigins []string
 	allowAnyOrigin bool
@@ -259,6 +261,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/file", s.withAuth(s.handleFile))
 	mux.HandleFunc("/v1/file-tail", s.withAuth(s.handleFileTail))
 	mux.HandleFunc("/v1/uploads", s.withAuth(s.handleUpload))
+	mux.HandleFunc("/v1/uploads/init", s.withAuth(s.handleUploadInit))
+	mux.HandleFunc("/v1/uploads/", s.withAuth(s.handleUploadSession))
 	mux.HandleFunc("/v1/hermes/", s.withProxyAuth(s.handleHermesProxy))
 	mux.HandleFunc("/v1/hermes-target/", s.withProxyAuth(s.handleHermesTargetProxy))
 	mux.HandleFunc("/v1/server/status", s.withAuth(s.handleServerStatus))
