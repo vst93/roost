@@ -39,6 +39,10 @@ const (
 	rpcMuxMaxLine          = 16 << 20
 )
 
+// rpcMuxProbeTimeout bounds the liveness ping sent when one request's read
+// deadline expires. A variable only so a test can shorten it.
+var rpcMuxProbeTimeout = 2 * time.Second
+
 // streamRPCMethods lists methods whose response can continue past the first
 // line, so they cannot share a multiplexed request/response stream.
 var streamRPCMethods = map[string]bool{
@@ -235,6 +239,27 @@ func (m *rpcMux) alive() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return !m.closed
+}
+
+// probeAlive pings the shared WebSocket with a short timeout so a single slow
+// request can be told apart from a dead link before the link is failed. A
+// missing pong fails the whole multiplexer; the caller only reports its own
+// timeout when the link answers.
+func (m *rpcMux) probeAlive() bool {
+	m.mu.Lock()
+	closed := m.closed
+	ws := m.ws
+	m.mu.Unlock()
+	if closed || ws == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), rpcMuxProbeTimeout)
+	defer cancel()
+	if err := ws.Ping(ctx); err != nil {
+		m.fail(err)
+		return false
+	}
+	return true
 }
 
 func (m *rpcMux) close() { m.fail(net.ErrClosed) }
@@ -595,11 +620,11 @@ func (c *muxConn) Read(p []byte) (int, error) {
 		return n, nil
 	case <-timerC:
 		c.dropWait(ch, c.currentID())
-		// A request that timed out on a multiplexed link leaves the socket
-		// suspect: a half-open tunnel after sleep can still accept writes but
-		// never answer. Drop the link so the pool's retry dials a fresh one
-		// instead of queueing behind the same dead socket.
-		c.mux.fail(os.ErrDeadlineExceeded)
+		// A slow answer alone is not a dead link. Probe before deciding: a
+		// live pong keeps the shared WebSocket and its other pending requests
+		// running, while an unanswered ping fails the link so the pool's retry
+		// dials a fresh one instead of queueing behind a half-open socket.
+		c.mux.probeAlive()
 		return 0, os.ErrDeadlineExceeded
 	case <-c.closedCh:
 		c.dropWait(ch, c.currentID())

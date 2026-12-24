@@ -2,17 +2,23 @@ package relay
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // startFakeHerdrRPC serves herdr's one-request-per-connection API socket. The
@@ -73,6 +79,65 @@ func readRPCLine(t *testing.T, conn net.Conn, rd *bufio.Reader) map[string]any {
 		t.Fatalf("answer %q: %v", line, err)
 	}
 	return out
+}
+
+// startFakeMuxRPCServer is a minimal /v1/rpc-stream peer: it keeps reading so
+// WebSocket pings are answered, and answers each JSON line after the delay
+// chosen for its method.
+func startFakeMuxRPCServer(t *testing.T, delayFor func(method string) time.Duration) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var upgrades atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/rpc-stream" {
+			http.NotFound(w, r)
+			return
+		}
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		upgrades.Add(1)
+		defer ws.CloseNow()
+		var writeMu sync.Mutex
+		write := func(line []byte) {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			_ = ws.Write(r.Context(), websocket.MessageBinary, line)
+		}
+		for {
+			_, data, err := ws.Read(r.Context())
+			if err != nil {
+				return
+			}
+			for _, line := range bytes.Split(data, []byte("\n")) {
+				line = bytes.TrimSpace(line)
+				if len(line) == 0 {
+					continue
+				}
+				var req struct {
+					ID     json.RawMessage `json:"id"`
+					Method string          `json:"method"`
+				}
+				if json.Unmarshal(line, &req) != nil {
+					continue
+				}
+				id := append(json.RawMessage(nil), req.ID...)
+				method := req.Method
+				go func() {
+					if d := delayFor(method); d > 0 {
+						time.Sleep(d)
+					}
+					answer, _ := json.Marshal(map[string]any{
+						"id":     id,
+						"result": map[string]any{"echo": method},
+					})
+					write(append(answer, '\n'))
+				}()
+			}
+		}
+	}))
+	t.Cleanup(ts.Close)
+	return ts, &upgrades
 }
 
 // One source uses one persistent relay WebSocket: sequential calls reuse it
@@ -271,92 +336,194 @@ func TestRelayRPCStreamFallsBackToHTTPWhenUnsupported(t *testing.T) {
 	}
 }
 
-// A request that times out on a multiplexed link closes the link so the next
-// attempt dials a fresh one instead of waiting on the same silent socket. This
-// is what a laptop waking from sleep against a black-holed connection looks
-// like.
-func TestRelayRPCStreamDropsALinkAfterATimeout(t *testing.T) {
-	var calls atomic.Int32
-	release := make(chan struct{})
-	defer close(release)
-	sock := filepath.Join(t.TempDir(), "herdr.sock")
-	ln, err := net.Listen("unix", sock)
+// A slow request on a live multiplexed link only fails itself: the pong from
+// the liveness probe keeps the WebSocket, its other pending request and later
+// calls working. The late answer for the abandoned request is dropped.
+func TestRelayRPCStreamRequestTimeoutKeepsLiveLink(t *testing.T) {
+	ts, upgrades := startFakeMuxRPCServer(t, func(method string) time.Duration {
+		switch method {
+		case "slow":
+			return 300 * time.Millisecond
+		case "medium":
+			return 200 * time.Millisecond
+		}
+		return 0
+	})
+	dial := DialRPCStreamMux(ts.URL, "secret-token", "herdr-tui")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c1, err := dial(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
-	go func() {
-		for {
-			nc, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func(nc net.Conn) {
-				defer nc.Close()
-				rd := bufio.NewReaderSize(nc, 64<<10)
-				line, err := rd.ReadBytes('\n')
-				if err != nil {
-					return
-				}
-				if calls.Add(1) == 1 {
-					select {
-					case <-release:
-					case <-time.After(2 * time.Second):
-					}
-					return
-				}
-				var req struct {
-					ID json.RawMessage `json:"id"`
-				}
-				_ = json.Unmarshal(line, &req)
-				answer, _ := json.Marshal(map[string]any{
-					"id":     req.ID,
-					"result": map[string]any{"echo": "pane.list"},
-				})
-				_, _ = nc.Write(append(answer, '\n'))
-			}(nc)
+	defer c1.Close()
+	c2, err := dial(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c2.Close()
+
+	if _, err := c1.Write([]byte(`{"id":"slow-1","method":"slow","params":{}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c2.Write([]byte(`{"id":"medium-1","method":"medium","params":{}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = c1.SetReadDeadline(time.Now().Add(80 * time.Millisecond))
+	start := time.Now()
+	if _, err := c1.Read(make([]byte, 4096)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("slow request read = %v, want deadline exceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("live link probe held the timed-out request for %v", elapsed)
+	}
+
+	_ = c2.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if got := readRPCLine(t, c2, bufio.NewReader(c2)); got["id"] != "medium-1" {
+		t.Fatalf("concurrent request across timeout = %+v, want medium-1", got)
+	}
+	_ = c1.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := c1.Write([]byte(`{"id":"after-1","method":"fast","params":{}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readRPCLine(t, c1, bufio.NewReader(c1)); got["id"] != "after-1" {
+		t.Fatalf("new request after timeout = %+v, want after-1", got)
+	}
+	time.Sleep(350 * time.Millisecond)
+	if _, err := c1.Write([]byte(`{"id":"after-2","method":"fast","params":{}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := readRPCLine(t, c1, bufio.NewReader(c1)); got["id"] != "after-2" {
+		t.Fatalf("request after late answer = %+v, want after-2", got)
+	}
+	if upgrades.Load() != 1 {
+		t.Fatalf("relay stream upgrades = %d after a live probe, want the original link", upgrades.Load())
+	}
+}
+
+// A late answer for an abandoned id is discarded silently and does not
+// pollute another request waiting on the same link.
+func TestRelayRPCStreamDropsLateAnswerForAbandonedID(t *testing.T) {
+	ts, upgrades := startFakeMuxRPCServer(t, func(method string) time.Duration {
+		switch method {
+		case "gone":
+			return 180 * time.Millisecond
+		case "live":
+			return 260 * time.Millisecond
 		}
-	}()
-	srv := NewServer(Config{Token: "secret-token", Targets: []Target{{ID: "herdr-tui", Kind: "herdr-tui", Addr: sock}}})
+		return 0
+	})
+	dial := DialRPCStreamMux(ts.URL, "secret-token", "herdr-tui")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := dial(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	if _, err := c.Write([]byte(`{"id":"gone","method":"gone","params":{}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+	if _, err := c.Read(make([]byte, 4096)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("abandoned request read = %v, want deadline exceeded", err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := c.Write([]byte(`{"id":"live","method":"live","params":{}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	got := readRPCLine(t, c, bufio.NewReader(c))
+	if got["id"] != "live" {
+		t.Fatalf("answer after late reply = %+v, want live", got)
+	}
+	result, _ := got["result"].(map[string]any)
+	if result["echo"] != "live" {
+		t.Fatalf("answer payload = %+v", got)
+	}
+	m := liveRelayMux(ts.URL, "secret-token", "herdr-tui")
+	if m == nil || !m.alive() {
+		t.Fatal("live link failed after discarding a late answer")
+	}
+	m.mu.Lock()
+	pending := len(m.pending)
+	m.mu.Unlock()
+	if pending != 0 {
+		t.Fatalf("pending entries leaked: %d", pending)
+	}
+	if upgrades.Load() != 1 {
+		t.Fatalf("relay stream upgrades = %d, want 1", upgrades.Load())
+	}
+}
+
+// A truly dead link fails the whole multiplexer: the timed-out request still
+// reports its deadline, the other pending request fails too, and the next dial
+// opens a fresh WebSocket.
+func TestRelayRPCStreamDeadLinkFailsWholeLink(t *testing.T) {
+	prevProbe := rpcMuxProbeTimeout
+	rpcMuxProbeTimeout = 150 * time.Millisecond
+	defer func() { rpcMuxProbeTimeout = prevProbe }()
+
+	done := make(chan struct{})
 	var upgrades atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/rpc-stream" {
-			upgrades.Add(1)
+		if r.URL.Path != "/v1/rpc-stream" {
+			http.NotFound(w, r)
+			return
 		}
-		srv.Handler().ServeHTTP(w, r)
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		upgrades.Add(1)
+		defer ws.CloseNow()
+		<-done
 	}))
 	defer ts.Close()
+	defer close(done)
 
 	dial := DialRPCStreamMux(ts.URL, "secret-token", "herdr-tui")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	first, err := dial(ctx)
+	c1, err := dial(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.Write([]byte(`{"id":"r1","method":"pane.list","params":{}}` + "\n")); err != nil {
+	defer c1.Close()
+	c2, err := dial(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	_ = first.SetReadDeadline(time.Now().Add(80 * time.Millisecond))
-	buf := make([]byte, 64)
-	if _, err := first.Read(buf); err == nil {
-		t.Fatal("silent backend answered the request")
-	}
-	first.Close()
+	defer c2.Close()
 
-	second, err := dial(ctx)
+	if _, err := c1.Write([]byte(`{"id":"dead-1","method":"slow","params":{}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c2.Write([]byte(`{"id":"dead-2","method":"other","params":{}}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = c1.SetReadDeadline(time.Now().Add(60 * time.Millisecond))
+	start := time.Now()
+	if _, err := c1.Read(make([]byte, 4096)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("timed-out request on dead link = %v, want deadline exceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("probe held the dead-link timeout for %v", elapsed)
+	}
+	_ = c2.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := c2.Read(make([]byte, 4096)); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("other pending request on dead link = %v, want unexpected EOF", err)
+	}
+	if liveRelayMux(ts.URL, "secret-token", "herdr-tui") != nil {
+		t.Fatal("dead multiplexed link is still tracked as alive")
+	}
+
+	c3, err := dial(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer second.Close()
-	if _, err := second.Write([]byte(`{"id":"r2","method":"pane.list","params":{}}` + "\n")); err != nil {
-		t.Fatal(err)
-	}
-	got := readRPCLine(t, second, bufio.NewReader(second))
-	if got["id"] != "r2" {
-		t.Fatalf("fresh link answer = %+v", got)
-	}
-	if upgrades.Load() < 2 {
-		t.Fatalf("relay stream upgrades = %d, want a fresh link after the timeout", upgrades.Load())
+	defer c3.Close()
+	if upgrades.Load() != 2 {
+		t.Fatalf("relay stream upgrades = %d, want a fresh link after dead probe", upgrades.Load())
 	}
 }
