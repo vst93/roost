@@ -30,6 +30,47 @@ type Metadata struct {
 	Reasoning core.Reasoning
 	Context   *core.ContextUsage
 	Tokens    *core.Tokens
+	// TokenUsage is the session's cumulative counters when the file stores
+	// them (Codex's total_token_usage), nil for a per-response-only format.
+	TokenUsage *core.TokenUsage
+}
+
+// usageTokens builds a turn's token record from disjoint provider buckets. In
+// stays the total prompt side (raw input + cache) so the transcript's existing
+// compact display keeps meaning; the bucket fields feed session totals.
+func usageTokens(rawInput, cacheRead, cacheWrite, output, reasoning int64) *core.Tokens {
+	if rawInput <= 0 && cacheRead <= 0 && cacheWrite <= 0 && output <= 0 {
+		return nil
+	}
+	if reasoning > output {
+		reasoning = output
+	}
+	return &core.Tokens{
+		In: int(rawInput + cacheRead + cacheWrite), Out: int(output),
+		CacheRead: int(cacheRead), CacheWrite: int(cacheWrite), Reasoning: int(reasoning),
+	}
+}
+
+// usageReasoning reads whichever nested reasoning counter a provider writes.
+func usageReasoning(usage map[string]any) int64 {
+	if usage == nil {
+		return 0
+	}
+	for _, key := range []string{"reasoning_tokens", "reasoningTokens", "reasoning", "thinking_tokens"} {
+		if n := jsonCount(usage[key]); n > 0 {
+			return n
+		}
+	}
+	for _, key := range []string{"output_tokens_details", "completion_tokens_details", "output_tokens_details"} {
+		if details, _ := usage[key].(map[string]any); details != nil {
+			for _, inner := range []string{"reasoning_tokens", "thinking_tokens"} {
+				if n := jsonCount(details[inner]); n > 0 {
+					return n
+				}
+			}
+		}
+	}
+	return 0
 }
 
 // Metadata reads the tail of a session file for its route and occupancy. A
@@ -123,9 +164,29 @@ func scanMetadataReader(kind Kind, r io.Reader) Metadata {
 type codexUsageNumbers struct {
 	InputTokens           int64 `json:"input_tokens"`
 	CachedInputTokens     int64 `json:"cached_input_tokens"`
+	CacheWriteInputTokens int64 `json:"cache_write_input_tokens"`
 	OutputTokens          int64 `json:"output_tokens"`
 	ReasoningOutputTokens int64 `json:"reasoning_output_tokens"`
 	TotalTokens           int64 `json:"total_tokens"`
+}
+
+// tokenUsage converts Codex's cumulative counters. Its input_tokens includes
+// cached tokens, so the cache buckets are subtracted back out of Input.
+func (n codexUsageNumbers) tokenUsage() *core.TokenUsage {
+	if n.InputTokens <= 0 && n.CachedInputTokens <= 0 && n.CacheWriteInputTokens <= 0 && n.OutputTokens <= 0 {
+		return nil
+	}
+	input := max(int64(0), n.InputTokens-n.CachedInputTokens-n.CacheWriteInputTokens)
+	output := n.OutputTokens
+	reasoning := min(n.ReasoningOutputTokens, output)
+	u := core.TokenUsage{
+		Input: input, Output: output, CacheRead: n.CachedInputTokens,
+		CacheWrite: n.CacheWriteInputTokens, Reasoning: reasoning,
+	}
+	if u.Empty() {
+		return nil
+	}
+	return &u
 }
 
 func scanCodexMetadata(sc *bufio.Scanner) Metadata {
@@ -198,6 +259,7 @@ func scanCodexMetadata(sc *bufio.Scanner) Metadata {
 				ModelContextWindow int64  `json:"model_context_window"`
 				Info               *struct {
 					LastTokenUsage     *codexUsageNumbers `json:"last_token_usage"`
+					TotalTokenUsage    *codexUsageNumbers `json:"total_token_usage"`
 					ModelContextWindow int64              `json:"model_context_window"`
 				} `json:"info"`
 			}
@@ -207,6 +269,9 @@ func scanCodexMetadata(sc *bufio.Scanner) Metadata {
 			}
 			if p.Model != "" {
 				meta.Model = p.Model
+			}
+			if total := p.Info.TotalTokenUsage; total != nil {
+				meta.TokenUsage = total.tokenUsage()
 			}
 			last := p.Info.LastTokenUsage
 			if last == nil {
@@ -223,9 +288,10 @@ func scanCodexMetadata(sc *bufio.Scanner) Metadata {
 			if used > 0 && window > 0 {
 				meta.Context = &core.ContextUsage{Used: used, Size: window}
 			}
-			if last.InputTokens > 0 || last.OutputTokens > 0 {
-				meta.Tokens = &core.Tokens{In: int(last.InputTokens), Out: int(last.OutputTokens)}
-			}
+			meta.Tokens = usageTokens(
+				max(int64(0), last.InputTokens-last.CachedInputTokens-last.CacheWriteInputTokens),
+				last.CachedInputTokens, last.CacheWriteInputTokens, last.OutputTokens, last.ReasoningOutputTokens,
+			)
 		}
 	}
 	return meta
@@ -297,7 +363,7 @@ func scanClaudeMetadata(sc *bufio.Scanner) Metadata {
 		if window := claudeContextWindow(meta.Model, used, wasLong); window > 0 {
 			meta.Context = &core.ContextUsage{Used: used, Size: window}
 		}
-		meta.Tokens = &core.Tokens{In: int(used), Out: int(out)}
+		meta.Tokens = usageTokens(in, cacheRead, cacheCreate, out, usageReasoning(usage))
 	}
 	return meta
 }
@@ -404,7 +470,16 @@ func scanPiMetadata(sc *bufio.Scanner) Metadata {
 			if window > 0 {
 				meta.Context = &core.ContextUsage{Used: used, Size: window}
 			}
-			meta.Tokens = &core.Tokens{In: int(in + cacheRead + cacheWrite), Out: int(out)}
+			meta.Tokens = usageTokens(in, cacheRead, cacheWrite, out, usageReasoning(usage))
+		}
+	}
+	// A new Pi session records its route on session start but has no response
+	// yet, so occupancy is a real zero. The window comes from Pi's model
+	// catalog; showing it before the first turn is what makes a freshly opened
+	// pane's footer complete.
+	if meta.Context == nil && meta.Model != "" {
+		if window := PiContextWindowFor(meta.Model, meta.Provider); window > 0 {
+			meta.Context = &core.ContextUsage{Used: 0, Size: window}
 		}
 	}
 	return meta

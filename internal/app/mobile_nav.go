@@ -255,12 +255,28 @@ func (a *App) phoneModuleButton(current inventoryKind, choices []inventoryKind) 
 	b.FocusRing(true)
 	b.Children(func() {
 		ui.Text(label).Style(style.FontSize(FontBodySm), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.MaxLines(1))
+		ui.Dynamic(func() {
+			a.rev.Get()
+			count, urgent := a.inventoryAttention(current)
+			if count <= 0 {
+				return
+			}
+			bg, ink := a.pal.AccentFill, a.pal.OnAccent
+			if urgent {
+				bg, ink = a.pal.Blocked, a.pal.Bg
+			}
+			ui.Text(attentionBadgeText(count)).Style(style.FontSize(10), style.FontWeight(style.Bold), style.FixedLineHeight(14), style.TextColor(ink), style.Background(bg), style.Padding(0, Space4), style.Radius(RadiusPill), style.NoShrink(true)).AccessHidden(true)
+		})
 		ui.Icon(icon("chevron-down")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text2), style.NoShrink(true))
 	})
 	a.menuButton(b, func(m *appMenu) {
 		for _, kind := range choices {
 			kind := kind
-			m.Item(inventoryLabel(kind)).Checked(kind == current).OnClick(func() {
+			itemLabel := inventoryLabel(kind)
+			if n, _ := a.inventoryAttention(kind); n > 0 {
+				itemLabel = fmt.Sprintf("%s (%d)", itemLabel, n)
+			}
+			m.Item(itemLabel).Checked(kind == current).OnClick(func() {
 				if a.inventory.Peek() != kind {
 					a.setInventory(kind)
 					a.tapHaptic()

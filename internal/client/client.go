@@ -685,6 +685,7 @@ func (c *Client) fail(conn *Conn, err error, reconnecting bool) {
 	for i := range c.sessions {
 		if c.sessions[i].Source == id {
 			c.sessions[i].ContextUsage = nil
+			c.sessions[i].TokenUsage = nil
 		}
 	}
 	c.status[id] = err.Error()
@@ -710,10 +711,7 @@ func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
 			}
 		}
 		if usage, ok := c.liveUsage[k]; ok {
-			sessions[i].Model, sessions[i].Provider, sessions[i].ContextUsage = usage.Model, usage.Provider, usage.Context
-			if usage.Reasoning.Raw != "" || usage.Reasoning.Level != "" {
-				sessions[i].ThinkingEffort, sessions[i].ThinkingRaw = usage.Reasoning.Level, usage.Reasoning.Raw
-			}
+			mergeUsage(&sessions[i], usage)
 		}
 		if n := c.pendingForLocked(src, sessions[i].ID); n > 0 {
 			sessions[i].Pending, sessions[i].Status = n, core.StatusBlocked
@@ -840,16 +838,31 @@ func (c *Client) applyNoticeIf(n core.Notice, pushed bool, answered *core.Ask) b
 	}
 	k := core.SessionKey{Source: n.Source, ID: n.Session}
 	if cacheStatus && n.Usage != nil && n.Session != "" && !n.Removed {
+		// A newly created session can report its route before the next list
+		// carries it. Keep the reading even when the row is not in the list yet,
+		// so mergeLocked can attach it when the row arrives instead of dropping
+		// the first, most useful reading.
+		var session core.Session
 		for i := range c.sessions {
 			if c.sessions[i].Key() == k {
-				session := &c.sessions[i]
-				mergeUsage(session, *n.Usage)
-				c.liveUsage[k] = core.SessionUsage{
-					Model: session.Model, Provider: session.Provider, Context: session.ContextUsage,
-					Reasoning: core.Reasoning{Level: session.ThinkingEffort, Raw: session.ThinkingRaw},
-				}
+				session = c.sessions[i]
 				break
 			}
+		}
+		if live, ok := c.liveUsage[k]; ok {
+			mergeUsage(&session, live)
+		}
+		mergeUsage(&session, *n.Usage)
+		for i := range c.sessions {
+			if c.sessions[i].Key() == k {
+				c.sessions[i] = session
+				break
+			}
+		}
+		c.liveUsage[k] = core.SessionUsage{
+			Model: session.Model, Provider: session.Provider, Context: session.ContextUsage,
+			TokenUsage: session.TokenUsage,
+			Reasoning:  core.Reasoning{Level: session.ThinkingEffort, Raw: session.ThinkingRaw},
 		}
 	}
 	if n.Removed {
@@ -948,6 +961,9 @@ func mergeUsage(session *core.Session, usage core.SessionUsage) {
 	}
 	if usage.Context != nil {
 		session.ContextUsage = usage.Context
+	}
+	if usage.TokenUsage != nil {
+		session.TokenUsage = usage.TokenUsage
 	}
 	if usage.Reasoning.Raw != "" || usage.Reasoning.Level != "" {
 		session.ThinkingEffort, session.ThinkingRaw = usage.Reasoning.Level, usage.Reasoning.Raw
@@ -1164,7 +1180,11 @@ func (c *Client) TranscriptPage(ctx context.Context, k core.SessionKey, before s
 		evs = evs[:cut]
 	}
 	if limit <= 0 || len(evs) <= limit {
-		return adapter.TranscriptPage{Events: evs, HasMore: false}, nil
+		page := adapter.TranscriptPage{Events: evs, HasMore: false}
+		if u, ok := core.AggregateTokenUsage(evs, nil); ok {
+			page.TokenUsage = &u
+		}
+		return page, nil
 	}
 	start := len(evs) - limit
 	page := evs[start:]
@@ -1172,7 +1192,11 @@ func (c *Client) TranscriptPage(ctx context.Context, k core.SessionKey, before s
 	if len(page) > 0 {
 		cursor = page[0].ID
 	}
-	return adapter.TranscriptPage{Events: page, HasMore: start > 0, Cursor: cursor}, nil
+	out := adapter.TranscriptPage{Events: page, HasMore: start > 0, Cursor: cursor}
+	if u, ok := core.AggregateTokenUsage(evs, nil); ok {
+		out.TokenUsage = &u
+	}
+	return out, nil
 }
 
 // Send delivers a reply through its source.

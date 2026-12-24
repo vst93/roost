@@ -1346,6 +1346,12 @@ func (a *App) load(k core.SessionKey) {
 			if a.findNotice == "search.historyFailed" {
 				a.findNotice = ""
 			}
+			if page.TokenUsage != nil && !page.TokenUsage.Empty() {
+				if cur, ok := a.client.Session(k); ok && (cur.TokenUsage == nil || cur.TokenUsage.Empty()) {
+					usage := *page.TokenUsage
+					a.applySessionFields(k, func(s *core.Session) { s.TokenUsage = &usage })
+				}
+			}
 			a.applySentAttachments(k, page.Events)
 			page.Events = projectAttachmentRefs(page.Events)
 			a.settleSent(k, page.Events)

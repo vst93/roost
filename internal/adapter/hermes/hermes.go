@@ -408,6 +408,13 @@ type sessionRow struct {
 	Unread       bool     `json:"unread"`
 	Model        string   `json:"model"`
 	Provider     string   `json:"provider"`
+	// Cumulative token counters stored on the session row. They cover the
+	// whole conversation even after its agent has gone idle or restarted.
+	InputTokens      int64 `json:"input_tokens"`
+	OutputTokens     int64 `json:"output_tokens"`
+	CacheReadTokens  int64 `json:"cache_read_tokens"`
+	CacheWriteTokens int64 `json:"cache_write_tokens"`
+	ReasoningTokens  int64 `json:"reasoning_tokens"`
 }
 
 // listPageSize is how many rows one `/api/sessions` request asks for. The
@@ -517,6 +524,12 @@ func (a *Adapter) listOnce(ctx context.Context) ([]core.Session, error) {
 			// The service reports what started the session; the sidebar uses it
 			// to keep scheduled jobs out of the list a person browses.
 			Origin: r.Source,
+		}
+		if usage := (core.TokenUsage{
+			Input: r.InputTokens, Output: r.OutputTokens, CacheRead: r.CacheReadTokens,
+			CacheWrite: r.CacheWriteTokens, Reasoning: r.ReasoningTokens,
+		}); !usage.Empty() {
+			s.TokenUsage = &usage
 		}
 		if s.Title == "" {
 			s.Title = firstLine(r.Preview, 60)

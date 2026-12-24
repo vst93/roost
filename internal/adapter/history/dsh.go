@@ -404,10 +404,7 @@ func mapDSH(row map[string]any, n int) []core.Event {
 				event.Model, _ = source["model"].(string)
 			}
 			if usage, _ := data["usage"].(map[string]any); usage != nil {
-				in, out := dshUsageTokens(usage)
-				if in > 0 || out > 0 {
-					event.Tokens = &core.Tokens{In: int(in), Out: int(out)}
-				}
+				event.Tokens = dshUsageTokens(usage)
 			}
 			out = append(out, event)
 		}
@@ -458,13 +455,17 @@ func mapDSH(row map[string]any, n int) []core.Event {
 	return nil
 }
 
-func dshUsageTokens(usage map[string]any) (in, out int64) {
-	in = firstPositiveCount(usage["inputTokens"], usage["input_tokens"])
-	out = firstPositiveCount(usage["outputTokens"], usage["output_tokens"])
+func dshUsageTokens(usage map[string]any) *core.Tokens {
+	in := firstPositiveCount(usage["inputTokens"], usage["input_tokens"])
+	out := firstPositiveCount(usage["outputTokens"], usage["output_tokens"])
 	cacheRead := firstPositiveCount(usage["cacheReadTokens"], usage["cachedInputTokens"], usage["cache_read_input_tokens"])
 	cacheWrite := firstPositiveCount(usage["cacheWriteTokens"], usage["cache_creation_input_tokens"])
-	in += cacheRead + cacheWrite
-	return in, out
+	reasoning := firstPositiveCount(usage["reasoningTokens"], usage["reasoning_tokens"], usage["reasoningOutputTokens"],
+		usage["reasoning_output_tokens"], usage["reasoning"])
+	if reasoning == 0 {
+		reasoning = usageReasoning(usage)
+	}
+	return usageTokens(in, cacheRead, cacheWrite, out, reasoning)
 }
 
 func firstPositiveCount(vals ...any) int64 {
@@ -502,14 +503,12 @@ func scanDSHMetadata(sc *bufio.Scanner) Metadata {
 			}
 		}
 		if usage, _ := row.Data["usage"].(map[string]any); usage != nil {
-			in, out := dshUsageTokens(usage)
+			tokens := dshUsageTokens(usage)
 			used := firstPositiveCount(usage["totalTokens"], usage["total_tokens"])
-			if used == 0 {
-				used = in + out
+			if used == 0 && tokens != nil {
+				used = int64(tokens.In + tokens.Out)
 			}
-			if in > 0 || out > 0 {
-				meta.Tokens = &core.Tokens{In: int(in), Out: int(out)}
-			}
+			meta.Tokens = tokens
 			window := firstPositiveCount(usage["modelContextWindow"], usage["model_context_window"], usage["contextWindow"], usage["context_window"])
 			if used > 0 && window > 0 {
 				meta.Context = &core.ContextUsage{Used: used, Size: window}

@@ -12,4 +12,4 @@
 package fallback
 
 // Version is the last released roost version without its leading "v".
-const Version = "0.3.12"
+const Version = "0.3.13"

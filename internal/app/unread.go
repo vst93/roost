@@ -19,6 +19,7 @@ func (a *App) markUnread(k core.SessionKey) {
 		s.Unread++
 	}); err == nil {
 		a.scheduleLocalSave()
+		a.setBadge()
 	}
 }
 func (a *App) clearUnread(k core.SessionKey) {
@@ -30,11 +31,54 @@ func (a *App) clearUnread(k core.SessionKey) {
 		s.Unread = 0
 	}); err == nil {
 		a.scheduleLocalSave()
+		a.setBadge()
 	}
 }
 func (a *App) unreadOf(k core.SessionKey) int {
 	return a.local.Get(k).Unread
 }
+
+// inventoryOfSource maps a source to the module that shows it. It is what lets
+// a notification count belong to the module the person is not currently on.
+func (a *App) inventoryOfSource(id core.SourceID) inventoryKind {
+	if conn, ok := a.client.Conn(id); ok {
+		return inventoryOf(conn.Source.Kind)
+	}
+	if a.settings != nil {
+		for _, src := range a.settings.Get().Sources {
+			if src.ID == id {
+				return inventoryOf(src.Kind)
+			}
+		}
+	}
+	return inventoryHermes
+}
+
+// inventoryAttention is the number the top-bar module switch shows beside a
+// module: events that arrived while it was not open, plus requests waiting on
+// the person. urgent marks a pending request, which is the stronger state.
+func (a *App) inventoryAttention(kind inventoryKind) (count int, urgent bool) {
+	for _, ask := range a.client.Asks() {
+		if a.inventoryOfSource(ask.Source) == kind {
+			count++
+			urgent = true
+		}
+	}
+	for k, st := range a.local.All() {
+		if st.Unread > 0 && a.inventoryOfSource(k.Source) == kind {
+			count += st.Unread
+		}
+	}
+	return count, urgent
+}
+
+func attentionBadgeText(n int) string {
+	if n > 99 {
+		return "99+"
+	}
+	return itoa(n)
+}
+
 func (a *App) unreadTotal() int {
 	total := 0
 	for _, st := range // Unread is what arrived in a session the person is not looking at.
@@ -114,7 +158,7 @@ func (a *App) NewTray() {
 		a.restoreWindow()
 	})
 	a.tray = t
-	a.updateTray(a.anyAsk(), a.unreadTotal())
+	a.setBadge()
 }
 func trayAvailable() bool {
 	switch runtime.GOOS {
