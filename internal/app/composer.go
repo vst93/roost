@@ -486,6 +486,9 @@ func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 			in.ReplaceText(start, end, "\n")
 			return true
 		}
+		if a.handleShortcutKey(key.Mods, key.Key) {
+			return true
+		}
 		return false
 	})
 	// A focus asked for by a handler runs once, as the request lands: the

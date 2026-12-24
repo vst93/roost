@@ -108,14 +108,16 @@ func fixedChord(mods ui.Modifiers, key ui.Key) func(string, ui.Modifiers) ui.Key
 
 func backChord(goos string, primary ui.Modifiers) ui.KeyShortcut {
 	if goos == "darwin" {
-		return ui.KeyShortcut{Mods: primary, Key: ui.KeyLeft}
+		// Command+[ is the Mac's back chord; Command+Left is line start in
+		// every text field, so binding back there would steal editing.
+		return ui.KeyShortcut{Mods: primary, Key: ui.KeyBracketLeft}
 	}
 	return ui.KeyShortcut{Mods: ui.Alt, Key: ui.KeyLeft}
 }
 
 func forwardChord(goos string, primary ui.Modifiers) ui.KeyShortcut {
 	if goos == "darwin" {
-		return ui.KeyShortcut{Mods: primary, Key: ui.KeyRight}
+		return ui.KeyShortcut{Mods: primary, Key: ui.KeyBracketRight}
 	}
 	return ui.KeyShortcut{Mods: ui.Alt, Key: ui.KeyRight}
 }
@@ -383,6 +385,42 @@ func (a *App) performShortcut(id string) {
 		return
 	}
 	def.run(a)
+}
+
+// shortcutIDFor reports the action a chord currently runs, if any. It reads
+// the same de-duplicated bindings registered with the window, so a hand-edited
+// duplicate keeps the earlier action there too.
+func (a *App) shortcutIDFor(mods ui.Modifiers, key ui.Key) string {
+	for _, binding := range a.registeredShortcuts() {
+		if binding.chord.Mods == mods && binding.chord.Key == key {
+			return binding.id
+		}
+	}
+	return ""
+}
+
+// handleShortcutKey runs a configurable shortcut before a focused text field
+// or terminal consumes the chord for its own editing. On Linux and Windows
+// text fields take Ctrl+A/C/V/X/Z and terminal grids take nearly every
+// Control chord; checking here makes an explicitly configured app command win
+// on every platform. Elements call this from OnTextKey or OnKey and return
+// true when it handled the key.
+func (a *App) handleShortcutKey(mods ui.Modifiers, key ui.Key) bool {
+	if key == ui.KeyUnknown {
+		return false
+	}
+	// A dialog, menu or panel overlay holds the window's shortcuts while it
+	// is open; the engine does that for ui.Shortcut, and this direct path
+	// must not run the background command behind them.
+	if c := ui.Current(); c != nil && c.FocusInOverlay() {
+		return false
+	}
+	id := a.shortcutIDFor(mods, key)
+	if id == "" {
+		return false
+	}
+	a.performShortcut(id)
+	return true
 }
 
 // shortcutSearch keeps the old platform rule: on platforms where the terminal

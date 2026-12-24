@@ -51,6 +51,8 @@ func main() {
 		log.Printf("roost: settings: %v", err)
 	}
 	local := store.OpenLocal(dir)
+	windowStates := newWindowStateStore(dir)
+	mygo.App.SetWindowStateStore(windowStates)
 
 	// One instance: a second launch brings the running window forward and hands
 	// it its command line, which on Windows and Linux is how a deep link
@@ -111,8 +113,10 @@ func main() {
 		application = app.New(nil, settings, local)
 		win := mygo.NewWindow(mainWindowOptions(ui.View(application.View)))
 		application.SetWindow(win)
+		trackWindowState(win, windowStates, mainWindowStateKey)
 		mygo.App.SetMenu(application.Menu())
 		win.OnClosed(func() {
+			windowStates.Flush()
 			application.Close()
 		})
 		application.NewTray()
@@ -151,10 +155,10 @@ const mainWindowStateKey = "main"
 func mainWindowOptions(content mygo.Content) mygo.WindowOptions {
 	return mygo.WindowOptions{
 		Title:     "roost",
-		Width:     1240,
-		Height:    820,
-		MinWidth:  520,
-		MinHeight: 460,
+		Width:     windowDefaultWidth,
+		Height:    windowDefaultHeight,
+		MinWidth:  windowMinWidth,
+		MinHeight: windowMinHeight,
 		StateKey:  mainWindowStateKey,
 		// The view draws its own title bar under the window buttons, so
 		// the sidebar runs to the top of the window as it does in Codex.

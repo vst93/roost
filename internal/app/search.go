@@ -306,6 +306,9 @@ func (a *App) sidebarSearchField(kind inventoryKind) {
 			a.saveSidebarPreferences(false)
 		})
 		in.OnTextKey(func(k ui.TextKey) bool {
+			if a.handleShortcutKey(k.Mods, k.Key) {
+				return true
+			}
 			switch k.Key {
 			case ui.KeyEscape:
 				if strings.TrimSpace(q.Peek()) != "" {

@@ -191,7 +191,7 @@ func (a *App) newChatPanel(back ui.Element) {
 					a.startNewChat()
 					return true
 				}
-				return false
+				return a.handleShortcutKey(k.Mods, k.Key)
 			})
 		})
 		if a.newChat.err != nil {

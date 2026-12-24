@@ -909,6 +909,11 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 	s.noteSize(t)
 	grid := terminal.View(s.view).Key("terminal-grid:"+t.key.ID).Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).
 		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true)
+	if s.app != nil {
+		grid = grid.OnKey(func(k ui.KeyEvent) bool {
+			return s.app.handleShortcutKey(k.Mods, k.Key)
+		})
+	}
 	if s.toggleChord != nil {
 		if chord := s.toggleChord(); !chord.IsZero() {
 			grid = grid.OnShortcut(chord.Mods, chord.Key, s.toggleTerminal)

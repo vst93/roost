@@ -335,7 +335,7 @@ func TestANewMessageArrivesInViewWhenStoppedNearTheEnd(t *testing.T) {
 			if a.following.Get() != c.follows {
 				t.Fatalf("%g from the end: following=%v, want %v", c.offset, a.following.Get(), c.follows)
 			}
-			before := a.transcriptScroll.Y()
+			beforeRow, beforeOff, beforeOK, _ := a.transcriptScroll.DebugRow()
 			a.transcript.Set(append(a.transcript.Get(), core.Event{ID: "new", Kind: core.EventMessage, Role: core.RoleAssistant, Text: strings.Repeat("a brand new line. ", 6)}))
 			a.refresh()
 			tt.Frame()
@@ -348,8 +348,9 @@ func TestANewMessageArrivesInViewWhenStoppedNearTheEnd(t *testing.T) {
 				}
 				return
 			}
-			if a.transcriptScroll.Y() != before {
-				t.Fatalf("reading history was yanked from %g to %g", before, a.transcriptScroll.Y())
+			row, off, ok, _ := a.transcriptScroll.DebugRow()
+			if !beforeOK || !ok || row != beforeRow || off != beforeOff {
+				t.Fatalf("reading history was yanked from row %d off %g to row %d off %g", beforeRow, beforeOff, row, off)
 			}
 		})
 	}

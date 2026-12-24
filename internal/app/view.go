@@ -1072,6 +1072,7 @@ func (a *App) textInput(value *ui.Signal[string]) *ui.TextInputElement {
 	if h := a.tapMin(); h > 0 {
 		e.Element = e.Element.Style(style.MinHeight(h))
 	}
+	e.OnTextKey(func(k ui.TextKey) bool { return a.handleShortcutKey(k.Mods, k.Key) })
 	return e
 }
 func (a *App) textArea(value *ui.Signal[string]) *ui.TextAreaElement {
@@ -1079,6 +1080,7 @@ func (a *App) textArea(value *ui.Signal[string]) *ui.TextAreaElement {
 	if h := a.tapMin(); h > 0 {
 		e.Element = e.Element.Style(style.MinHeight(h))
 	}
+	e.OnTextKey(func(k ui.TextKey) bool { return a.handleShortcutKey(k.Mods, k.Key) })
 	return e
 }
 func (a *App) label(text string, col style.Color) ui.Element {
@@ -3547,8 +3549,18 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 				}
 			})
 			if !grouped {
-				ui.Row().Style(style.Justify(style.End), style.Gap(Space8), style.Align(style.Center)).PassThrough(true).Children(func() {
+				ui.Row().Style(style.Justify(style.End), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin())).PassThrough(true).Children(func() {
 					a.eventTime(e)
+					if text := a.eventMessageText(e); text != "" {
+						// A message action is for the pointer and assistive
+						// technology, not a tab stop of its own: a long
+						// conversation would otherwise put hundreds of copy
+						// buttons between the header and the composer.
+						b := iconSquare("copy", S("action.copy"), a.tapSize(24)).TabStop(false)
+						b.OnClick(func() {
+							a.copyText(text)
+						})
+					}
 				})
 			}
 		})
@@ -3585,7 +3597,7 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 				} else {
 					a.transcriptMarkdown(e)
 				}
-				a.eventTokens(e)
+				a.assistantReplyFooter(e)
 				return
 			}
 			if e.Role == core.RoleUser {
@@ -3632,16 +3644,59 @@ func (a *App) eventTime(e core.Event) {
 		ui.Text(t).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)).Tooltip(e.At.Local().Format(time.DateTime))
 	}
 }
+func (a *App) eventMessageText(e core.Event) string {
+	if e.ID == livePreviewID {
+		if p := a.preview.Peek(); p != nil {
+			return p.Text
+		}
+		return ""
+	}
+	return e.Text
+}
+func eventHasTokens(e core.Event) bool {
+	return e.Tokens != nil && (e.Tokens.In != 0 || e.Tokens.Out != 0)
+}
 func (a *App) eventTokens(e core.Event) {
-	if e.Tokens == nil {
+	if !eventHasTokens(e) {
 		return
 	}
 	in, out := e.Tokens.In, e.Tokens.Out
-	if in == 0 && out == 0 {
-		return
-	}
 	exact := fmt.Sprintf(S("event.tokensExact"), view.TokensExact(in), view.TokensExact(out))
 	ui.Textf("%s ↑ %s ↓", view.Tokens(in), view.Tokens(out)).Style(style.FontSize(10), style.TextColor(a.pal.Text3.Alpha(.75))).Tooltip(exact).Unselectable()
+}
+func (a *App) assistantReplyFooter(e core.Event) {
+	text := a.eventMessageText(e)
+	hasTokens := eventHasTokens(e)
+	if !hasTokens && strings.TrimSpace(text) == "" {
+		return
+	}
+	ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Wrap(true)).PassThrough(true).Children(func() {
+		if hasTokens {
+			a.eventTokens(e)
+		}
+		if strings.TrimSpace(text) != "" {
+			a.messageActionButton("copy", S("action.copyText"), func() {
+				a.copyText(markdownPlainText(text))
+			})
+			a.messageActionButton("file", S("action.copyMarkdown"), func() {
+				a.copyText(text)
+			})
+		}
+	})
+}
+func (a *App) messageActionButton(name, label string, fn func()) ui.Element {
+	b := wordedIconButton(name, label, 11)
+	b.Style(
+		style.MinHeight(a.tapSize(24)),
+		style.Padding(Space4, Space8),
+		style.Radius(RadiusControl),
+		style.TextColor(a.pal.Text3),
+		style.Hover(style.Background(a.pal.hoverWash()), style.TextColor(a.pal.Text2)),
+		style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.97)),
+	)
+	b.TabStop(false)
+	b.OnClick(fn)
+	return b
 }
 
 // thinkingGroupRow draws a turn's collected thinking as one collapsed block at

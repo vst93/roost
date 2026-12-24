@@ -859,6 +859,7 @@ var en = map[string]string{
 	"action.dismiss":                "Dismiss",
 	"action.copy":                   "Copy",
 	"action.copyText":               "Copy text",
+	"action.copyMarkdown":           "Copy Markdown",
 	"action.markRead":               "Mark as read",
 
 	// Settings
@@ -1993,6 +1994,7 @@ var zh = map[string]string{
 	"action.dismiss":                "忽略",
 	"action.copy":                   "复制",
 	"action.copyText":               "复制文本",
+	"action.copyMarkdown":           "复制 Markdown",
 	"action.markRead":               "标记已读",
 
 	"settings.title":                    "设置",

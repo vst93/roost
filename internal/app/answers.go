@@ -320,11 +320,11 @@ func (a *App) clarifyFields(ask core.Ask, disabled, stale bool) {
 			in.Element = in.Element.Style(s.MinHeight(0), s.MaxHeight(min(float32(120), h*.16)), s.Padding(Space8, Space12), s.FixedLineHeight(20), s.FontSize(13), s.Width(s.Fill))
 			in.Label(q.Question).Disabled(disabled && !stale)
 			in.OnTextKey(func(key ui.TextKey) bool {
-				if !clarifySubmit(key.Key, key.Mods) {
-					return false
+				if clarifySubmit(key.Key, key.Mods) {
+					a.submitClarify(ask, form, q.ID, key.Text())
+					return true
 				}
-				a.submitClarify(ask, form, q.ID, key.Text())
-				return true
+				return a.handleShortcutKey(key.Mods, key.Key)
 			})
 			ui.Show(func() bool { return in.Focused() && !disabled }, func() {
 				mod := "Ctrl"

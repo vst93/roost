@@ -207,3 +207,53 @@ func TestShortcutCatalogEssentialsFirst(t *testing.T) {
 		t.Fatalf("search labels = %q / %q", entries[0].label, entries[1].label)
 	}
 }
+
+// Platform defaults keep the native chords: Alt+Left/Right on Linux and
+// Windows, Command+[ / Command+] on macOS where Command+Left is line start.
+func TestShortcutPlatformDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		goos string
+		back ui.KeyShortcut
+		fwd  ui.KeyShortcut
+		slot ui.KeyShortcut
+	}{
+		{"linux", ui.KeyShortcut{Mods: ui.Alt, Key: ui.KeyLeft}, ui.KeyShortcut{Mods: ui.Alt, Key: ui.KeyRight}, ui.KeyShortcut{Mods: ui.Ctrl, Key: ui.Key1}},
+		{"windows", ui.KeyShortcut{Mods: ui.Alt, Key: ui.KeyLeft}, ui.KeyShortcut{Mods: ui.Alt, Key: ui.KeyRight}, ui.KeyShortcut{Mods: ui.Ctrl, Key: ui.Key1}},
+		{"darwin", ui.KeyShortcut{Mods: ui.Super, Key: ui.KeyBracketLeft}, ui.KeyShortcut{Mods: ui.Super, Key: ui.KeyBracketRight}, ui.KeyShortcut{Mods: ui.Super, Key: ui.Key1}},
+	} {
+		t.Run(tc.goos, func(t *testing.T) {
+			if got := effectiveShortcutFor(store.Settings{}, tc.goos, "back"); got != tc.back {
+				t.Errorf("back = %+v, want %+v", got, tc.back)
+			}
+			if got := effectiveShortcutFor(store.Settings{}, tc.goos, "forward"); got != tc.fwd {
+				t.Errorf("forward = %+v, want %+v", got, tc.fwd)
+			}
+			if got := effectiveShortcutFor(store.Settings{}, tc.goos, "session1"); got != tc.slot {
+				t.Errorf("session1 = %+v, want %+v", got, tc.slot)
+			}
+		})
+	}
+}
+
+// A configured shortcut wins over the editing shortcut a focused text field
+// would otherwise take for itself (Ctrl+A/C/V/X/Z on Linux and Windows), so
+// rebinding an app command to one of those keys works from the composer.
+func TestConfiguredShortcutBeatsTextFieldEditing(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.screen.Set(ScreenChat)
+	a.setSettings(func(st *store.Settings) {
+		st.Shortcuts = map[string]string{"search": (ui.KeyShortcut{Mods: ui.Ctrl, Key: ui.KeyA}).Accelerator()}
+	})
+	value := ui.NewSignal("editable")
+	tt := ui.NewTester(func() {
+		a.shortcuts()
+		a.textInput(value).AutoFocus()
+	}, 420, 300)
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyA)
+	tt.Frame()
+	if !a.focusSidebarSearchPending {
+		t.Fatal("the configured Ctrl+A shortcut was swallowed by the text field")
+	}
+}

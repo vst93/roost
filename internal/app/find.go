@@ -195,6 +195,9 @@ func (a *App) searchBar() ui.Element {
 				a.reindexFind()
 			})
 			in.OnTextKey(func(k ui.TextKey) bool {
+				if a.handleShortcutKey(k.Mods, k.Key) {
+					return true
+				}
 				switch k.Key {
 				case ui.KeyEscape:
 					a.closeFind()
