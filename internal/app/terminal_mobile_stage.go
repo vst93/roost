@@ -1,0 +1,451 @@
+package app
+
+import (
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
+)
+
+// screenPaneIDs lists the panes of a split tree in reading order: left/top
+// before right/bottom. The phone deck keeps that order when paging between
+// terminal boards.
+func screenPaneIDs(n *screenNode, out *[]string) {
+	if n == nil {
+		return
+	}
+	if n.paneID != "" {
+		*out = append(*out, n.paneID)
+		return
+	}
+	screenPaneIDs(n.first, out)
+	screenPaneIDs(n.second, out)
+}
+
+// mobileDeckPanesFrom resolves a split tree to the live panes it names.
+func (a *App) mobileDeckPanesFrom(root *screenNode) []*termPane {
+	if root == nil || a.term == nil {
+		return nil
+	}
+	source := a.term.key.Source
+	var ids []string
+	screenPaneIDs(root, &ids)
+	panes := make([]*termPane, 0, len(ids))
+	for _, id := range ids {
+		if t := a.terms[core.SessionKey{Source: source, ID: id}]; t != nil {
+			panes = append(panes, t)
+		}
+	}
+	return panes
+}
+
+// mobileDeckPanes is the current phone deck's panes in reading order. A
+// single-pane terminal is a deck of one, so the header switcher can still
+// open its stage card.
+func (a *App) mobileDeckPanes() []*termPane {
+	if root := a.screenTree(); root != nil {
+		return a.mobileDeckPanesFrom(root)
+	}
+	if a.term != nil && a.term.original {
+		return []*termPane{a.term}
+	}
+	return nil
+}
+
+// mobileDeckIndex returns the pane's position in the deck.
+func mobileDeckIndex(panes []*termPane, t *termPane) int {
+	for i, p := range panes {
+		if p == t {
+			return i
+		}
+	}
+	return -1
+}
+
+// mobileDeckStageOpen reports whether the phone's terminal switcher is showing.
+func (a *App) mobileDeckStageOpen() bool {
+	return a.mobileDeckStage != nil && a.mobileDeckStage.Peek()
+}
+
+func (a *App) ensureMobileDeckStage() *ui.Signal[bool] {
+	if a.mobileDeckStage == nil {
+		a.mobileDeckStage = ui.NewSignal(false)
+	}
+	return a.mobileDeckStage
+}
+
+// openMobileDeckStage opens the recents-style switcher for the current tab's
+// terminal panes.
+func (a *App) openMobileDeckStage() {
+	if !a.phone() || !a.originalTerminalVisible() {
+		return
+	}
+	a.ensureMobileDeckStage().Set(true)
+	a.tapHaptic()
+	a.refresh()
+}
+
+// closeMobileDeckStage dismisses the switcher without changing the active pane.
+func (a *App) closeMobileDeckStage() {
+	if a.mobileDeckStage == nil || !a.mobileDeckStage.Peek() {
+		return
+	}
+	a.mobileDeckStage.Set(false)
+	a.refresh()
+}
+
+// selectMobileDeckPane makes a pane the active board and closes the switcher.
+// The deck's selected-position animation runs underneath, so the chosen card
+// slides into the centre rather than snapping there.
+func (a *App) selectMobileDeckPane(t *termPane) {
+	if t == nil {
+		return
+	}
+	if a.term != t {
+		a.focusTermPane(t)
+	}
+	a.tapHaptic()
+	a.closeMobileDeckStage()
+}
+
+// switchMobileTerminalPane moves to the next or previous pane of the phone
+// deck, as a horizontal swipe or the switcher does.
+func (a *App) switchMobileTerminalPane(step int) {
+	if !a.phone() || step == 0 {
+		return
+	}
+	panes := a.mobileDeckPanes()
+	if len(panes) < 2 || a.term == nil {
+		return
+	}
+	at := mobileDeckIndex(panes, a.term)
+	if at < 0 {
+		return
+	}
+	next := (at + step + len(panes)) % len(panes)
+	if next == at {
+		return
+	}
+	a.focusTermPane(panes[next])
+	a.tapHaptic()
+}
+
+// mobileDeckStageButton is the glass key in the phone terminal header that
+// opens the stage/recents view for the current tab's terminal panes.
+func (a *App) mobileDeckStageButton() {
+	ui.Show(func() bool {
+		a.rev.Get()
+		return a.phone() && a.originalTerminalVisible()
+	}, func() {
+		b := a.glassIconSquare("panes", S("terminal.panes"), a.actionSize()).Tooltip(S("terminal.panes"))
+		b.OnClick(func() {
+			a.openMobileDeckStage()
+		})
+	})
+}
+
+// mobileDeckStageOverlay mounts the terminal switcher above the page and its
+// header, keyed by its open state so it does not rebuild while revs stream
+// underneath it.
+func (a *App) mobileDeckStageOverlay() {
+	if !a.phone() || a.mobileDeckStage == nil {
+		return
+	}
+	ui.DynamicOn(func() bool {
+		a.rev.Get()
+		return a.screen.Get() == ScreenChat && a.originalTerminalVisible() && a.mobileDeckStage.Get()
+	}, func(open bool) {
+		if !open {
+			return
+		}
+		a.mobileDeckStageView()
+	})
+}
+
+// mobileDeckStageView is the phone's stage/recents view: every pane of the
+// current tab as a labelled card with a live preview, with the active board
+// marked. Tapping a card switches to it and lets the centre deck animate.
+func (a *App) mobileDeckStageView() {
+	c := ui.Current()
+	panes := a.mobileDeckPanes()
+	if len(panes) == 0 {
+		return
+	}
+	safe := c.SafeArea()
+	ui.Overlay(func() {
+		reduceTransparency := ui.Untrack(c.Preferences).ReduceTransparency
+		reduceMotion := ui.Untrack(c.Preferences).ReduceMotion
+		anim := ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut}
+
+		scrim := ui.Column().Style(
+			style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+		).Modal()
+		if !reduceTransparency {
+			scrim.Material(glass.Blur{Radius: 18})
+		}
+		if !reduceMotion {
+			scrim.Style(
+				ui.Animate(&ui.Transition{Animation: anim, Opacity: true}),
+				style.Enter(style.Opacity(0)),
+			)
+		}
+		scrim.Children(func() {
+			scrimColor := style.RGBA(0, 0, 0, .40)
+			if a.pal.isLight() {
+				scrimColor = style.RGBA(0, 0, 0, .24)
+			}
+			ui.Box().Style(
+				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+				style.Background(scrimColor),
+			).OnClick(func() { a.closeMobileDeckStage() })
+		})
+
+		content := ui.Column().Style(
+			style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+			style.Gap(Space12),
+			style.Dynamic(func() style.Attr {
+				area := safe.Get()
+				return style.Of(style.Padding(area.Top+Space8, area.Right+Space16, area.Bottom+Space16, area.Left+Space16))
+			}),
+		)
+		if !reduceMotion {
+			content.Style(
+				ui.Animate(&ui.Transition{Animation: anim, Pose: true, Opacity: true}),
+				style.Enter(style.Opacity(0), style.Scale(.97), style.Y(12)),
+			)
+		}
+		content.Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Height(ToolbarHeight), style.Gap(Space8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				ui.Text(S("terminal.panes")).Style(
+					style.FontSize(20), style.FontWeight(style.Bold), style.TextColor(a.pal.Text),
+					style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
+				)
+				close := a.glassIconSquare("close", S("action.dismiss"), a.actionSize()).Tooltip(S("action.dismiss"))
+				close.OnClick(func() { a.closeMobileDeckStage() })
+			})
+			scroll := ui.ScrollView().Key("mobile-terminal-stage-scroll").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
+			scroll.Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, Space16, 0), style.Gap(Space12)).Children(func() {
+					for _, t := range panes {
+						t := t
+						a.mobileDeckStageCard(t)
+					}
+				})
+			})
+		})
+		content.OverlayShortcut(0, ui.KeyEscape, func() { a.closeMobileDeckStage() })
+	})
+}
+
+// mobileDeckStageCard is one pane in the phone switcher.
+func (a *App) mobileDeckStageCard(t *termPane) {
+	label := firstNonEmptyString(t.pane.Title, t.pane.Agent, t.pane.ID)
+	if label == "" {
+		label = t.key.ID
+	}
+	card := ui.Column().Key("terminal-stage-card:"+t.key.ID).Role(ui.RoleButton).Focusable().Label(label).Style(
+		style.Width(style.Fill), style.Height(174), style.NoShrink(true),
+		style.Radius(RadiusCard), style.Overflow(style.Clip),
+		style.Background(a.pal.Panel), style.BorderWidth(1),
+		style.Pressed(style.Scale(.985)), ui.Animate(colourTransition()),
+		style.Dynamic(func() style.Attr {
+			a.rev.Get()
+			if a.term == t {
+				return style.Of(style.BorderColor(a.pal.Accent.Alpha(.80)))
+			}
+			return style.Of(style.BorderColor(a.pal.Stroke))
+		}),
+	).OnClick(func() {
+		a.selectMobileDeckPane(t)
+	})
+	card.Children(func() {
+		ui.Row().Style(
+			style.Width(style.Fill), style.Height(TouchTarget), style.NoShrink(true),
+			style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center),
+		).Children(func() {
+			ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
+			ui.Text(label).Style(
+				style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text),
+				style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
+			).Tooltip(label)
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.term == t
+			}, func() {
+				ui.Text(S("terminal.panesCurrent")).Style(
+					style.FontSize(FontLabel), style.FontWeight(style.Semibold), style.TextColor(a.pal.AccentText),
+					style.Padding(Space4, Space8), style.Radius(RadiusPill), style.Background(a.pal.AccentTint),
+					style.NoShrink(true),
+				)
+			})
+		})
+		ui.Column().Style(
+			style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Overflow(style.Clip),
+			style.Padding(Space4, Space12, Space8, Space12), style.Background(a.pal.Code),
+		).Children(func() {
+			ui.Text(func() string {
+				a.rev.Get()
+				return mobileTerminalPreviewText(t)
+			}).Style(
+				style.Font(mobileMonoFamily()), style.FontSize(9), style.FixedLineHeight(11),
+				style.TextColor(a.pal.Text2), style.MaxLines(10),
+			)
+		})
+	})
+}
+
+// mobileTerminalPreviewText returns the tail of a pane's screen for the
+// switcher preview. It is static text, not a second grid: the live grid stays
+// mounted on the deck below so focus and resize state are never duplicated.
+func mobileTerminalPreviewText(t *termPane) string {
+	var text string
+	if t != nil {
+		if t.mobile != nil {
+			text = t.mobile.screenText()
+		} else {
+			text = t.screen.Text
+		}
+	}
+	text = strings.TrimRight(text, " \n\t")
+	if text == "" {
+		if t != nil && t.readAt.IsZero() {
+			return S("terminal.loading")
+		}
+		return S("terminal.empty")
+	}
+	lines := strings.Split(text, "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	if len(lines) > 10 {
+		lines = lines[len(lines)-10:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// mobileTerminalDeckView draws a phone split screen as a card stage: the
+// focused terminal is the large board in the centre, while the other panes
+// sit as scaled cards peeking from the sides. Switching animates the whole
+// row; swiping or the header's glass switcher moves between boards.
+func (a *App) mobileTerminalDeckView(root *screenNode) {
+	if a.term == nil {
+		return
+	}
+	panes := a.mobileDeckPanesFrom(root)
+	if len(panes) == 0 {
+		return
+	}
+	winW, _ := windowSize()
+	cardW := max(float32(1), winW-2*Space8)
+	selected := ui.AnimateTo(func() float32 {
+		a.rev.Get()
+		if i := mobileDeckIndex(panes, a.term); i >= 0 {
+			return float32(i)
+		}
+		return 0
+	}, ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.EaseOut})
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Dynamic(func() {
+			a.rev.Get()
+			if cur := a.term; cur != nil {
+				a.terminalStatus(cur, a.terminalPaneState(cur).current)
+			}
+		})
+		deck := ui.Box().Key("mobile-terminal-deck").Style(
+			style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Overflow(style.Clip),
+		)
+		deck.Children(func() {
+			for i, t := range panes {
+				i, t := i, t
+				state := a.watchTerminalScreen(t)
+				a.mobileTerminalCard(t, state, i, selected, cardW)
+			}
+		})
+		a.mobileTerminalKeys(a.term)
+	})
+}
+
+// mobileTerminalCard is one pane of the phone deck. Every card keeps a full
+// live grid laid out at the same size; moving between boards is a paint-time
+// pose animation, so the grids are never rebuilt and the remote panes do not
+// resize while the carousel slides.
+func (a *App) mobileTerminalCard(t *termPane, state *ui.Memo[termPaneState], index int, selected *ui.Animated, cardW float32) {
+	key := "terminal-card:" + t.key.ID
+	label := firstNonEmptyString(t.pane.Title, t.pane.Agent, t.pane.ID)
+	if label == "" {
+		label = t.key.ID
+	}
+	focus := func() {
+		if a.term != t {
+			a.focusTermPane(t)
+		}
+	}
+	card := ui.Column().Key(key).Style(
+		style.Position(style.Absolute), style.Left(Space8), style.Right(Space8), style.Top(Space8), style.Bottom(Space8),
+		style.MinWidth(0), style.MinHeight(0), style.Overflow(style.Clip),
+		style.Radius(RadiusCard), style.Background(a.pal.Panel), style.BorderWidth(1),
+		style.Dynamic(func() style.Attr {
+			a.rev.Get()
+			if a.term == t {
+				return style.Of(style.BorderColor(a.pal.Accent.Alpha(.75)), style.ZIndex(3))
+			}
+			return style.Of(style.BorderColor(a.pal.Stroke), style.ZIndex(1))
+		}),
+	).OnClick(focus)
+	card.Style(
+		ui.LivePose(func() style.Transform {
+			delta := float32(index) - selected.Get()
+			abs := absF32(delta)
+			scale := float32(1) - min(abs, 1)*.14
+			if abs > 1 {
+				scale -= min(abs-1, 2) * .04
+			}
+			if scale < .72 {
+				scale = .72
+			}
+			return style.Transform{
+				X: delta * cardW * .82, Y: min(abs, 2) * 6, Scale: scale,
+				OriginX: style.Frac(.5), OriginY: style.Frac(.5),
+			}
+		}),
+		ui.LiveOpacity(func() float32 {
+			abs := absF32(float32(index) - selected.Get())
+			if abs >= 2.2 {
+				return 0
+			}
+			return max(0, 1-abs*.42)
+		}),
+	)
+	card.Children(func() {
+		ui.Row().Key(key+":header").Style(
+			style.Width(style.Fill), style.Height(TouchTarget), style.NoShrink(true),
+			style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center),
+			style.Dynamic(func() style.Attr {
+				a.rev.Get()
+				if a.term == t {
+					return style.Of(style.Background(a.pal.AccentTint.Alpha(.55)))
+				}
+				return style.Of(style.Background(style.Transparent))
+			}),
+		).OnClick(focus).Role(ui.RoleGroup).Label(label).Children(func() {
+			ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
+			ui.Text(label).Style(
+				style.FontSize(FontBodySm), style.FontWeight(style.Semibold),
+				style.TextColor(func() style.Color {
+					a.rev.Get()
+					if a.term == t {
+						return a.pal.Text
+					}
+					return a.pal.Text2
+				}),
+				style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
+			).Tooltip(label)
+		})
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Overflow(style.Clip)).OnClick(focus).Children(func() {
+			a.terminalPaneBody(t, state)
+		})
+	})
+}

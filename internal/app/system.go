@@ -131,6 +131,8 @@ func (a *App) shortcutEscape() {
 	case a.phone() && a.mobileDrawer != nil && a.mobileDrawer.Get():
 		a.mobileDrawer.Set(false)
 		a.refresh()
+	case a.mobileDeckStageOpen():
+		a.closeMobileDeckStage()
 	case a.originalTerminalVisible() && a.terminalOnly() && !wide():
 		a.showSessionList()
 	case a.termOpen.Get() && !a.terminalOnly():

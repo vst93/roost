@@ -362,7 +362,7 @@ func TestPhoneSplitScreenLabelsEachPane(t *testing.T) {
 // A phone terminal is a full-bleed flat panel with no desktop glass inset,
 // and a split screen stacks its panes as full-width cards instead of
 // squeezing them side by side.
-func TestPhoneTerminalFillsWidthAndStacksSplitCards(t *testing.T) {
+func TestPhoneTerminalDeckEmphasizesActiveBoard(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
 	a.platform = "ios"
@@ -383,6 +383,9 @@ func TestPhoneTerminalFillsWidthAndStacksSplitCards(t *testing.T) {
 	if grid.Bounds.X > 0.5 || grid.Bounds.X+grid.Bounds.W < 389.5 {
 		t.Errorf("phone terminal grid %+v does not fill the width", grid.Bounds)
 	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("terminal.panes")); !ok {
+		t.Fatal("phone terminal header has no glass pane switcher")
+	}
 	s, _ := a.client.Session(k)
 	a.splitPane(s, adapter.SplitRight)
 	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
@@ -395,16 +398,100 @@ func TestPhoneTerminalFillsWidthAndStacksSplitCards(t *testing.T) {
 		}
 	}
 	if len(grids) != 2 {
-		t.Fatalf("phone split has %d terminal grids, want 2: %+v", len(grids), grids)
+		t.Fatalf("phone deck has %d terminal grids, want 2: %+v", len(grids), grids)
 	}
-	if grids[0].X != grids[1].X || grids[0].W < 300 || grids[1].W < 300 {
-		t.Fatalf("phone split cards are not full-width: %+v %+v", grids[0], grids[1])
+	active, peek := ui.Rect{}, ui.Rect{}
+	for _, b := range grids {
+		if b.W >= 300 {
+			active = b
+		} else if b.W > 0 {
+			peek = b
+		}
 	}
-	if grids[1].Y <= grids[0].Y+grids[0].H-0.5 {
-		t.Fatalf("phone split panes are not stacked vertically: %+v %+v", grids[0], grids[1])
+	if active.W < 300 || active.H < 300 {
+		t.Fatalf("active board is not prominent: %+v (all %+v)", active, grids)
+	}
+	if peek.W == 0 || peek.W >= active.W/2 {
+		t.Fatalf("other pane is not a peeking side card: %+v (active %+v)", peek, active)
 	}
 	if _, ok := tt.AccessNamed(S("pane.resizeHandle")); ok {
 		t.Error("phone split still draws a desktop split divider")
+	}
+	switcher, ok := tt.AccessByRole(ui.RoleButton, S("terminal.panes"))
+	if !ok || switcher.Bounds.X < 280 || switcher.Bounds.W < TouchTarget || switcher.Bounds.H < TouchTarget {
+		t.Fatalf("terminal switcher button is %+v (%v), want a glass control at the top right", switcher.Bounds, ok)
+	}
+	if err := tt.Click(S("terminal.panes")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	firstCard, ok := tt.AccessByRole(ui.RoleButton, "first shell")
+	if !ok {
+		t.Fatalf("switcher has no card for the first pane: %v", tt.Texts())
+	}
+	if secondCard, ok := tt.AccessByRole(ui.RoleButton, "second shell"); !ok || secondCard.Bounds.Y <= firstCard.Bounds.Y {
+		t.Fatalf("switcher cards are missing or not listed: %+v (%v)", secondCard.Bounds, ok)
+	}
+	tt.ClickAt(ui.Point{X: firstCard.Bounds.X + firstCard.Bounds.W/2, Y: firstCard.Bounds.Y + firstCard.Bounds.H/2})
+	tt.Frame()
+	if a.term == nil || a.term.key.ID != "w1:p1" {
+		t.Fatalf("switcher did not select the first pane: %+v", a.term)
+	}
+	if a.mobileDeckStageOpen() {
+		t.Fatal("selecting a card left the switcher open")
+	}
+	if !tt.Animating() {
+		t.Fatal("switching boards did not animate the deck")
+	}
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	if tt.Animating() {
+		t.Fatal("deck switch animation never settled")
+	}
+}
+
+// A horizontal swipe on the active board moves to the neighbouring pane and
+// plays the same deck transition.
+func TestPhoneTerminalDeckSwipeSwitchesPanes(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	attachSplitScreenFixture(t, a)
+	a.setInventory(inventoryHerdr)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+	a.open(k)
+	waitLoad(t, a)
+	a.openTerminal()
+	waitTerminal(t, a)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	s, _ := a.client.Session(k)
+	a.splitPane(s, adapter.SplitRight)
+	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
+	tt.Frame()
+	tt.Frame()
+	if a.term == nil || a.term.key.ID != "w1:p2" {
+		t.Fatalf("focused pane after split = %+v", a.term)
+	}
+	grid := a.term.mobile.grid.Bounds()
+	at := ui.Point{X: grid.X + grid.W/2, Y: grid.Y + grid.H/2}
+	tt.FingerDown(at)
+	tt.FingerMove(ui.Point{X: at.X + 70, Y: at.Y})
+	tt.Frame()
+	tt.FingerMove(ui.Point{X: at.X + 110, Y: at.Y})
+	tt.Frame()
+	tt.FingerUp(ui.Point{X: at.X + 110, Y: at.Y})
+	tt.Frame()
+	if a.term == nil || a.term.key.ID != "w1:p1" {
+		t.Fatalf("right swipe did not move to the previous board: %+v", a.term)
+	}
+	if !tt.Animating() {
+		t.Fatal("swipe switch did not animate the deck")
+	}
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	if tt.Animating() {
+		t.Fatal("swipe transition never settled")
 	}
 }
 

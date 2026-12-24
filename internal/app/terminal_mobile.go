@@ -186,8 +186,10 @@ type mobileTerminal struct {
 	scrollOffset      int
 	dragActive        bool
 	dragScrolling     bool
+	dragHorizontal    bool
 	dragStartX        float32
 	dragStartY        float32
+	dragLastX         float32
 	dragLastY         float32
 	dragSuppressClick bool
 	lastTapAt         time.Time
@@ -427,6 +429,7 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 		return
 	}
 	hideFocus := false
+	swipe := 0
 	s.mu.Lock()
 	switch ev.Kind {
 	case ui.PointerPress:
@@ -436,7 +439,8 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 		}
 		s.dragActive = true
 		s.dragScrolling = false
-		s.dragStartX, s.dragStartY, s.dragLastY = ev.X, ev.Y, ev.Y
+		s.dragHorizontal = false
+		s.dragStartX, s.dragStartY, s.dragLastX, s.dragLastY = ev.X, ev.Y, ev.X, ev.Y
 		s.dragSuppressClick = false
 		// The engine focuses a text client as the finger lands; defer that
 		// focus for a touch until the tap is confirmed, so a scroll drag does
@@ -457,7 +461,7 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 			return
 		}
 		dx, dy := ev.X-s.dragStartX, ev.Y-s.dragStartY
-		if !s.dragScrolling {
+		if !s.dragScrolling && !s.dragHorizontal {
 			if absF32(dy) > 6 && absF32(dy) > absF32(dx) {
 				s.dragScrolling = true
 				s.dragSuppressClick = true
@@ -473,10 +477,21 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 					}
 					return
 				}
+			} else if absF32(dx) > 12 && absF32(dx) > absF32(dy) {
+				// A horizontal drag is the phone deck's pane switch gesture;
+				// it never scrolls the terminal.
+				s.dragHorizontal = true
+				s.dragSuppressClick = true
+				s.tapArm.Set(false)
 			} else {
 				s.mu.Unlock()
 				return
 			}
+		}
+		if s.dragHorizontal {
+			s.dragLastX = ev.X
+			s.mu.Unlock()
+			return
 		}
 		delta := s.dragLastY - ev.Y
 		s.dragLastY = ev.Y
@@ -487,13 +502,24 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 		if s.dragScrolling && ev.Kind == ui.PointerRelease {
 			s.dragSuppressClick = true
 		}
-		s.dragActive, s.dragScrolling = false, false
+		if s.dragHorizontal && ev.Kind == ui.PointerRelease {
+			travel := s.dragLastX - s.dragStartX
+			if travel <= -44 {
+				swipe = 1
+			} else if travel >= 44 {
+				swipe = -1
+			}
+		}
+		s.dragActive, s.dragScrolling, s.dragHorizontal = false, false, false
 	}
 	s.mu.Unlock()
 	if hideFocus {
 		if c := ui.Current(); c != nil {
 			c.ClearFocus()
 		}
+	}
+	if swipe != 0 && s.app != nil {
+		s.app.switchMobileTerminalPane(swipe)
 	}
 }
 

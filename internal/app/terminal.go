@@ -512,6 +512,9 @@ func (a *App) applyTerminalLayout(t *termPane, layout adapter.Layout) {
 }
 
 func (a *App) returnToChat() {
+	if a.mobileDeckStage != nil {
+		a.mobileDeckStage.Set(false)
+	}
 	if a.term != nil && a.term.original && a.phone() {
 		// A phone flips between chat and terminal from the same page: keep the
 		// live terminal mounted underneath instead of tearing it down and
@@ -699,6 +702,9 @@ func (a *App) detachTerminal(stash bool) {
 	a.splitSeq++
 	a.term = nil
 	a.termOpen.Set(false)
+	if a.mobileDeckStage != nil {
+		a.mobileDeckStage.Set(false)
+	}
 	a.refresh()
 }
 

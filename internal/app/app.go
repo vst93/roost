@@ -469,6 +469,7 @@ type App struct {
 	platform                   string
 	swipe                      swipeState
 	mobileDrawer               *ui.Signal[bool]
+	mobileDeckStage            *ui.Signal[bool]
 	keepMobileDrawer           bool
 	terminalKeysCollapsed      *ui.Signal[bool]
 	drawerCloseSeq             uint64
@@ -1057,6 +1058,9 @@ func (a *App) showSessionList() {
 	a.tapHaptic()
 	if a.mobileDrawer != nil {
 		a.mobileDrawer.Set(false)
+	}
+	if a.mobileDeckStage != nil {
+		a.mobileDeckStage.Set(false)
 	}
 	if a.routeOpen != nil {
 		a.routeOpen.Set(false)
@@ -2606,6 +2610,9 @@ func (a *App) initSignals() {
 	}
 	if a.mobileDrawer == nil {
 		a.mobileDrawer = ui.NewSignal(false)
+	}
+	if a.mobileDeckStage == nil {
+		a.mobileDeckStage = ui.NewSignal(false)
 	}
 	if a.terminalKeysCollapsed == nil {
 		collapsed := false

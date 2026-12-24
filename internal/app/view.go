@@ -211,6 +211,7 @@ func (a *App) overlays() {
 	// time, which reads as the dialog shaking in place.
 	a.confirmOverlay()
 	a.mobileDrawerOverlay()
+	a.mobileDeckStageOverlay()
 }
 
 func (a *App) overlaySurface(panel ui.Element) ui.Element {
@@ -2730,6 +2731,7 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 			}, func() {
 				a.headerPaneSelector()
 			})
+			a.mobileDeckStageButton()
 		})
 	})
 }
