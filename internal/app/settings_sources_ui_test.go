@@ -151,8 +151,9 @@ func TestRemoteValidationRejectsUnsupportedTransportsAndKinds(t *testing.T) {
 	}
 }
 
-// Choosing a remote kind updates the fields and drops the direct transport for
-// kinds that need SSH or a relay.
+// Choosing a remote connection transport first gates the type choices: direct
+// allows Hermes only, while SSH and relay enable all three types and each type
+// keeps its own per-type field.
 func TestRemoteKindAndTransportUpdateFields(t *testing.T) {
 	a := settingsSourcesApp(t, settingsRemote)
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -161,20 +162,36 @@ func TestRemoteKindAndTransportUpdateFields(t *testing.T) {
 		t.Fatalf("add remote source: %v", err)
 	}
 	tt.Frame()
-	kind, ok := tt.AccessByRole(ui.RoleRadio, "herdr")
-	if !ok {
-		t.Fatalf("remote source has no kind selector: %v", tt.Texts())
+	if a.form.transport.Get() != 0 || !a.kindSelected(core.KindHermes) || a.kindSelected(core.KindHerdrTUI) {
+		t.Fatalf("new connection starts transport=%d kinds=%v, want direct Hermes only", a.form.transport.Get(), a.selectedKinds())
 	}
-	tt.ClickAt(ui.Point{X: kind.Bounds.X + kind.Bounds.W/2, Y: kind.Bounds.Y + kind.Bounds.H/2})
+	herdr, ok := tt.AccessByRole(ui.RoleCheckBox, "herdr")
+	if !ok {
+		t.Fatalf("remote source has no herdr type checkbox: %v", tt.Texts())
+	}
+	if !herdr.Disabled {
+		t.Fatal("herdr type stayed enabled under a direct connection")
+	}
+	sshOpt, ok := tt.AccessByRole(ui.RoleRadio, "SSH")
+	if !ok {
+		t.Fatalf("no SSH transport option: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: sshOpt.Bounds.X + sshOpt.Bounds.W/2, Y: sshOpt.Bounds.Y + sshOpt.Bounds.H/2})
 	tt.Frame()
-	if a.form.kind.Get() != 1 || a.form.editing.Kind != core.KindHerdrTUI || a.form.transport.Get() != 1 {
-		t.Fatalf("kind/transport = %d/%d, source kind %v, want herdr over SSH", a.form.kind.Get(), a.form.transport.Get(), a.form.editing.Kind)
+	if a.form.transport.Get() != 1 || a.form.transport.Get() == 0 {
+		t.Fatalf("transport = %d, want SSH", a.form.transport.Get())
 	}
 	if _, ok := tt.AccessByRole(ui.RoleTextField, S("remote.sshHost")); !ok {
 		t.Fatalf("SSH fields did not appear: %v", tt.Texts())
 	}
-	if _, ok := tt.Find(S("remote.transportDirect")); ok {
-		t.Fatal("a remote herdr source still offers a direct transport")
+	herdr, ok = tt.AccessByRole(ui.RoleCheckBox, "herdr")
+	if !ok || herdr.Disabled {
+		t.Fatalf("herdr checkbox missing or still disabled over SSH: %+v", herdr)
+	}
+	tt.ClickAt(ui.Point{X: herdr.Bounds.X + herdr.Bounds.W/2, Y: herdr.Bounds.Y + herdr.Bounds.H/2})
+	tt.Frame()
+	if !a.kindSelected(core.KindHermes) || !a.kindSelected(core.KindHerdrTUI) {
+		t.Fatalf("type choices = %v, want Hermes + herdr", a.selectedKinds())
 	}
 	relayOpt, ok := tt.AccessByRole(ui.RoleRadio, "Roost Relay")
 	if !ok {
@@ -196,8 +213,27 @@ func TestRemoteKindAndTransportUpdateFields(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleTextField, S("remote.sshHost")); ok {
 		t.Fatal("SSH fields stayed after choosing relay")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleTextField, S("remote.relayTarget")); !ok {
-		t.Fatal("relay target field is missing")
+	foundTargets := 0
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleTextField && strings.HasPrefix(n.Name, S("remote.relayTarget")) {
+			foundTargets++
+		}
+	}
+	if foundTargets != 2 {
+		t.Fatalf("relay target fields = %d, want one per selected type: %v", foundTargets, tt.Texts())
+	}
+	// Switching to Direct cancels non-Hermes types and explains why.
+	directOpt, ok := tt.AccessByRole(ui.RoleRadio, S("remote.transportDirect"))
+	if !ok {
+		t.Fatalf("no Direct option: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: directOpt.Bounds.X + directOpt.Bounds.W/2, Y: directOpt.Bounds.Y + directOpt.Bounds.H/2})
+	tt.Frame()
+	if a.form.transport.Get() != 0 || a.kindSelected(core.KindHerdrTUI) || !a.kindSelected(core.KindHermes) {
+		t.Fatalf("direct left transport=%d kinds=%v, want Hermes only", a.form.transport.Get(), a.selectedKinds())
+	}
+	if !tt.HasText(S("remote.directHermesOnly")) || !tt.HasText(S("remote.directRemovedKinds")) {
+		t.Fatalf("direct restriction explanation missing: %v", tt.Texts())
 	}
 }
 

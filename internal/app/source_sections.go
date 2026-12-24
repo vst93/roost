@@ -177,12 +177,13 @@ func (a *App) sourcesColumn() {
 							sources = append(sources, src)
 						}
 					}
+					groups := groupSources(sources)
 					a.label(S("settings.savedSources"), a.pal.Text2).Style(style.Padding(Space16, Space12, Space4, Space12))
-					if len(sources) == 0 {
+					if len(groups) == 0 {
 						ui.Text(S("remote.noSaved")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Padding(0, Space12, 0, Space12))
 					}
-					for _, src := range sources {
-						a.configuredSourceRow(src, s.Enabled(src.ID))
+					for _, group := range groups {
+						a.configuredSourceRow(group, groupEnabled(s, group))
 					}
 					label := S("remote.add")
 					if a.settingsSection == settingsLocal {
@@ -204,14 +205,14 @@ func (a *App) sourcesColumn() {
 	})
 }
 
-// sourcesPanelKey is the saved-source list's identity: it changes when a source
-// is added, edited, selected, enabled or reconnects, so the list rebuilds
-// without remaking the whole settings view.
+// sourcesPanelKey is the saved-source list's identity: it changes when a
+// connection, its type set, selection, enabled state or connection state
+// changes, so the list rebuilds without remaking the whole settings view.
 func (a *App) sourcesPanelKey(s store.Settings, compact bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d/%d/%v", a.settingsPage, a.settingsSection, compact)
 	if a.form.editing != nil {
-		b.WriteString("|e=" + string(a.form.editing.ID))
+		fmt.Fprintf(&b, "|e=%s:%s", a.form.editing.ID, secretOwner(*a.form.editing))
 	} else {
 		b.WriteString("|e=")
 	}
@@ -219,7 +220,7 @@ func (a *App) sourcesPanelKey(s store.Settings, compact bool) string {
 		if sourceSection(s, src) != a.settingsSection {
 			continue
 		}
-		fmt.Fprintf(&b, "|%s:%s:%s:%s:%v:%v:%s", src.ID, src.Kind, src.Name, src.Addr, src.Remote, s.Enabled(src.ID), a.latencyValueText(src.ID))
+		fmt.Fprintf(&b, "|g=%s|c=%s|%s:%s:%s:%s:%s:%v:%v:%s", secretOwner(src), src.ConnectionID, src.ID, src.Kind, src.Name, src.Addr, string(src.Kind), src.Remote, s.Enabled(src.ID), a.latencyValueText(src.ID))
 		if conn, ok := a.client.Conn(src.ID); ok {
 			fmt.Fprintf(&b, ":%v", conn.State)
 		}
@@ -227,12 +228,61 @@ func (a *App) sourcesPanelKey(s store.Settings, compact bool) string {
 	return b.String()
 }
 
+type sourceGroup struct {
+	ID      core.SourceID
+	Sources []core.Source
+}
+
+func groupSources(sources []core.Source) []sourceGroup {
+	index := map[core.SourceID]int{}
+	var out []sourceGroup
+	for _, src := range sources {
+		id := secretOwner(src)
+		if i, ok := index[id]; ok {
+			out[i].Sources = append(out[i].Sources, src)
+			continue
+		}
+		index[id] = len(out)
+		out = append(out, sourceGroup{ID: id, Sources: []core.Source{src}})
+	}
+	return out
+}
+func groupEnabled(s store.Settings, group sourceGroup) bool {
+	for _, src := range group.Sources {
+		if !s.Enabled(src.ID) {
+			return false
+		}
+	}
+	return true
+}
+func (a *App) groupSourcesFor(s store.Settings, src core.Source) sourceGroup {
+	owner := secretOwner(src)
+	group := sourceGroup{ID: owner}
+	for _, cand := range s.Sources {
+		if secretOwner(cand) == owner {
+			group.Sources = append(group.Sources, cand)
+		}
+	}
+	return group
+}
+
 func (a *App) setSourceEnabled(src core.Source, enabled bool) {
 	if src.ID == "" {
 		return
 	}
 	s := a.settings.Get()
-	if !hasSource(s.Sources, src.ID) || s.Enabled(src.ID) == enabled {
+	group := a.groupSourcesFor(s, src)
+	if len(group.Sources) == 0 {
+		return
+	}
+	allMatch := true
+	for _, member := range group.Sources {
+		if s.Enabled(member.ID) != enabled {
+			allMatch = false
+			break
+		}
+	}
+	if allMatch {
 		return
 	}
 	if !a.prepareReconnect() {
@@ -241,22 +291,35 @@ func (a *App) setSourceEnabled(src core.Source, enabled bool) {
 	if s.Access == nil {
 		s.Access = map[core.SourceID]store.SourceAccess{}
 	}
-	access := s.Access[src.ID]
-	access.Disabled = !enabled
-	s.Access[src.ID] = access
+	for _, member := range group.Sources {
+		access := s.Access[member.ID]
+		access.Disabled = !enabled
+		s.Access[member.ID] = access
+	}
 	if err := a.settings.Save(s); err != nil {
 		a.toastErr(S("local.saveFailed"))
 		return
 	}
-	if !enabled && a.hasSel.Get() && a.selected.Get().Source == src.ID {
-		a.showSessionList()
+	if !enabled && a.hasSel.Get() {
+		if group := a.groupSourcesFor(s, src); len(group.Sources) > 0 {
+			for _, member := range group.Sources {
+				if a.selected.Get().Source == member.ID {
+					a.showSessionList()
+					break
+				}
+			}
+		}
 	}
 	a.replaceConnections()
 }
 
-func (a *App) configuredSourceRow(src core.Source, enabled bool) {
-	sel := a.form.editing != nil && a.form.editing.ID == src.ID
-	row := ui.Row().Key(src.ID).Style(style.Width(style.Fill), style.Padding(Space12, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), ui.Animate(colourTransition()))
+func (a *App) configuredSourceRow(group sourceGroup, enabled bool) {
+	if len(group.Sources) == 0 {
+		return
+	}
+	src := group.Sources[0]
+	sel := a.form.editing != nil && secretOwner(*a.form.editing) == group.ID
+	row := ui.Row().Key(group.ID).Style(style.Width(style.Fill), style.Padding(Space12, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), ui.Animate(colourTransition()))
 	if compactSettings() {
 		row.Style(style.MinHeight(56), style.Radius(RadiusCard), style.Background(a.pal.Elevated.Alpha(.30)), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.985)))
 	}
@@ -268,24 +331,35 @@ func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 		row.Style(style.Padding(Space12, Space16))
 	}
 	row.Children(func() {
-		info := ui.Column().Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4), style.Pressed(style.Scale(.985)))
+		info := ui.Column().Label(view.SourceLabel(src)+" · "+string(group.ID)).Role(ui.RoleButton).Focusable().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4), style.Pressed(style.Scale(.985)))
 		info.Children(func() {
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
 				ui.Text(view.SourceLabel(src)).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 				col := a.pal.Unknown
-				if conn, ok := a.client.Conn(src.ID); ok {
-					switch conn.State {
-					case client.StateConnected:
-						col = a.pal.Done
-					case client.StateError, client.StateOffline:
-						col = a.pal.Blocked
-					case client.StateConnecting, client.StateReconnecting:
-						col = a.pal.Working
+				for _, member := range group.Sources {
+					if conn, ok := a.client.Conn(member.ID); ok {
+						switch conn.State {
+						case client.StateConnected:
+							col = a.pal.Done
+						case client.StateError, client.StateOffline:
+							col = a.pal.Blocked
+						case client.StateConnecting, client.StateReconnecting:
+							if col != a.pal.Blocked {
+								col = a.pal.Working
+							}
+						}
+						if col == a.pal.Done {
+							break
+						}
 					}
 				}
 				ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(col))
 			})
-			ui.Text(view.KindLabel(src.Kind)+" · "+string(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+			badges := make([]string, 0, len(group.Sources))
+			for _, member := range group.Sources {
+				badges = append(badges, sourceKindBadge(member.Kind))
+			}
+			ui.Text(sourceTransportLabel(src)+" · "+strings.Join(badges, " · ")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 			ui.Text(a.latencyValueText(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 			if !enabled {
 				ui.Text(S("source.disabled")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
@@ -356,6 +430,14 @@ func validateRemoteSource(src core.Source) error {
 		return fmt.Errorf("%s", S("remote.kindUnsupported"))
 	}
 	switch src.Transport {
+	case "", "direct":
+		if src.Kind != core.KindHermes {
+			return fmt.Errorf("%s", S("remote.directHermesOnly"))
+		}
+		if !validRemoteURL(src.Addr) {
+			return fmt.Errorf("%s", S("remote.invalidAddress"))
+		}
+		return nil
 	case "ssh":
 		if strings.TrimSpace(src.SSHHost) == "" {
 			return fmt.Errorf("%s", S("remote.sshHostMissing"))
@@ -382,12 +464,6 @@ func validateRemoteSource(src core.Source) error {
 		}
 		return nil
 	case "relay-http":
-		if !validRemoteURL(src.Addr) {
-			return fmt.Errorf("%s", S("remote.invalidAddress"))
-		}
-		return nil
-	}
-	if src.Kind == core.KindHermes {
 		if !validRemoteURL(src.Addr) {
 			return fmt.Errorf("%s", S("remote.invalidAddress"))
 		}

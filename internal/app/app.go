@@ -600,11 +600,21 @@ type confirmState struct {
 	onYes         func()
 	closeShortcut bool
 }
+type kindFieldDraft struct {
+	sshRemoteAddr *ui.Signal[string]
+	relayTarget   *ui.Signal[string]
+}
+
 type settingsForm struct {
 	editing       *core.Source
 	base          formValues
 	name          *ui.Signal[string]
 	kind          *ui.Signal[int]
+	kinds         *ui.Signal[[]core.SourceKind]
+	kindNotice    *ui.Signal[string]
+	drafts        map[core.SourceKind]*kindFieldDraft
+	connectionID  core.SourceID
+	siblings      []core.Source
 	addr          *ui.Signal[string]
 	transport     *ui.Signal[int]
 	sshHost       *ui.Signal[string]
@@ -635,6 +645,7 @@ type settingsForm struct {
 type formValues struct {
 	name, addr                 string
 	kind, transport            int
+	kinds, kindFields          string
 	sshHost, sshUser, sshPort  string
 	sshRemoteAddr, relayTarget string
 	sshAuth                    int
@@ -736,18 +747,29 @@ func (a *App) syncRelay() {
 }
 
 // relayTargets lists the local, enabled sources the built-in relay shares.
-// Every target uses its source ID; a single legacy alias per herdr kind keeps
-// older remote clients working.
+// Every source is its own target; a grouped connection defaults to the kind
+// name, while legacy single sources keep their source ID. A single legacy
+// alias per herdr kind keeps older remote clients working.
 func (a *App) relayTargets(s store.Settings) []relay.Target {
 	var out []relay.Target
 	seen := map[string]bool{}
 	legacy := map[string]bool{}
+	counts := map[core.SourceID]int{}
+	for _, src := range s.Sources {
+		counts[secretOwner(src)]++
+	}
 	add := func(t relay.Target) {
 		if t.ID == "" || t.Addr == "" || seen[t.ID] {
 			return
 		}
 		seen[t.ID] = true
 		out = append(out, t)
+	}
+	defaultID := func(src core.Source, kind string) string {
+		if counts[secretOwner(src)] > 1 || src.ConnectionID != "" {
+			return kind
+		}
+		return string(src.ID)
 	}
 	for _, src := range s.Sources {
 		if !s.Enabled(src.ID) || sourceSection(s, src) != settingsLocal || !inventoryVisibleIn(s, inventoryOf(src.Kind)) {
@@ -761,13 +783,13 @@ func (a *App) relayTargets(s store.Settings) []relay.Target {
 			}
 			// The relay proxies on behalf of remote clients, so it carries the
 			// source's own Hermes credential instead of forwarding the relay token.
-			add(relay.Target{ID: string(src.ID), Kind: "hermes", Addr: addr, Token: a.secret(src.ID, "token")})
+			add(relay.Target{ID: relayTargetID(src, defaultID(src, "hermes")), Kind: "hermes", Addr: addr, Token: a.secret(secretOwner(src), "token")})
 		case core.KindHerdrTUI:
 			addr := src.Addr
 			if addr == "" {
 				addr = herdrtui.Discover()
 			}
-			t := relay.Target{ID: string(src.ID), Kind: "herdr-tui", Addr: addr}
+			t := relay.Target{ID: relayTargetID(src, defaultID(src, "herdr-tui")), Kind: "herdr-tui", Addr: addr}
 			add(t)
 			if !legacy[t.Kind] {
 				legacy[t.Kind] = true
@@ -780,7 +802,7 @@ func (a *App) relayTargets(s store.Settings) []relay.Target {
 			if addr == "" {
 				addr = herdrcore.Discover()
 			}
-			t := relay.Target{ID: string(src.ID), Kind: "herdr-core", Addr: addr}
+			t := relay.Target{ID: relayTargetID(src, defaultID(src, "herdr-core")), Kind: "herdr-core", Addr: addr}
 			add(t)
 			if !legacy[t.Kind] {
 				legacy[t.Kind] = true
@@ -804,10 +826,10 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 	switch src.Kind {
 	case core.KindHermes:
 		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID}
-		cfg.Token = a.secret(src.ID, "token")
+		cfg.Token = a.secret(secretOwner(src), "token")
 		if cfg.Token == "" {
-			cfg.User = a.secret(src.ID, "user")
-			cfg.Pass = a.secret(src.ID, "pass")
+			cfg.User = a.secret(secretOwner(src), "user")
+			cfg.Pass = a.secret(secretOwner(src), "pass")
 		}
 		if src.Transport == "relay-http" && src.Addr != "" {
 			cfg.BaseURL = relayBaseURL(src)
@@ -864,7 +886,7 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 				}
 			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
-			token := a.secret(src.ID, "token")
+			token := a.secret(secretOwner(src), "token")
 			targetID := relayTargetID(src, "herdr-tui")
 			cfg.Dial = relay.DialRPCStreamMux(src.Addr, token, targetID)
 			cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
@@ -901,7 +923,7 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 				return relay.UploadSSHFile(ctx, sshCfg, name, data)
 			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
-			token := a.secret(src.ID, "token")
+			token := a.secret(secretOwner(src), "token")
 			targetID := relayTargetID(src, "herdr-core")
 			cfg.Dial = relay.DialRPCStreamMux(src.Addr, token, targetID)
 			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
@@ -924,6 +946,15 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 		return history.New(history.Config{Kind: history.DSH, Root: src.Addr, SourceID: src.ID}), nil
 	}
 	return nil, &adapter.Unsupported{What: string(src.Kind)}
+}
+
+// secretOwner names the credential owner of a source: all siblings of one
+// connection share the same credentials, while legacy sources use their ID.
+func secretOwner(src core.Source) core.SourceID {
+	if src.ConnectionID != "" {
+		return core.SourceID(src.ConnectionID)
+	}
+	return src.ID
 }
 
 // secret returns a stored credential, reading the system keychain at most
@@ -991,11 +1022,11 @@ func (a *App) sshConfig(src core.Source, remoteAddr, remoteKind string) relay.SS
 	// keychain item at all, and key auth never reads the password field.
 	switch src.SSHAuth {
 	case "password":
-		cfg.Password = a.secret(src.ID, "sshpass")
+		cfg.Password = a.secret(secretOwner(src), "sshpass")
 	case "key":
-		cfg.KeyPassphrase = a.secret(src.ID, "sshkeypass")
+		cfg.KeyPassphrase = a.secret(secretOwner(src), "sshkeypass")
 		if src.SSHKeyStored {
-			if data, err := a.keyVault().load(src.ID); err == nil {
+			if data, err := a.keyVault().load(secretOwner(src)); err == nil {
 				cfg.KeyData = data
 				cfg.KeyPath = ""
 			} else {

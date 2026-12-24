@@ -86,12 +86,11 @@ func TestPhoneSourceEditorDoesNotWrapTheWholeForm(t *testing.T) {
 	if !ok {
 		t.Fatal("connection heading missing")
 	}
-	field, ok := tt.Find(S("settings.name"))
-	if !ok {
+	if _, ok := tt.Find(S("settings.name")); !ok {
 		t.Fatal("name label missing")
 	}
 	img := tt.Image()
-	y := int((section.Y + section.H + field.Y) / 2)
+	y := int(section.Y - Space4)
 	got := img.RGBAAt(195, y)
 	phoneSettingsPixelIs(t, got, a.pal.conversationCanvas(), 3, "source form canvas")
 	tt.Close()

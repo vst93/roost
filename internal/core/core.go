@@ -162,8 +162,11 @@ func (c Cap) Names() []string {
 
 // Source is one configured connection, as the settings screen keeps it.
 type Source struct {
-	ID   SourceID   `json:"id"`
-	Kind SourceKind `json:"kind"`
+	ID SourceID `json:"id"`
+	// ConnectionID groups the per-kind sources of one connection. Empty means
+	// a legacy single-type source whose connection ID is ID.
+	ConnectionID string     `json:"connection,omitempty"`
+	Kind         SourceKind `json:"kind"`
 	// Name is what the person called it ("Laptop", "hermes local").
 	Name string `json:"name"`
 	// Addr is the base URL of a remote runtime, or the socket path of a local

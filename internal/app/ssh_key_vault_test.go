@@ -134,6 +134,7 @@ func TestPhoneImportsPickedSSHKey(t *testing.T) {
 	// Once saved, the descriptor names the stored key and the vault serves it.
 	saved := src
 	saved.ID = "s1"
+	saved.ConnectionID = ""
 	if _, err := a.keyVault().store(saved.ID, keyPEM); err != nil {
 		t.Fatal(err)
 	}

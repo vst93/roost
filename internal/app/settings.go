@@ -101,6 +101,7 @@ func (a *App) formSnapshot() formValues {
 	return formValues{
 		name: a.form.name.Peek(), addr: a.form.addr.Peek(),
 		kind: a.form.kind.Peek(), transport: a.form.transport.Peek(),
+		kinds: a.kindsFormSignature(), kindFields: a.kindFieldsSignature(),
 		sshHost: a.form.sshHost.Peek(), sshUser: a.form.sshUser.Peek(), sshPort: a.form.sshPort.Peek(),
 		sshRemoteAddr: a.form.sshRemoteAddr.Peek(), relayTarget: a.form.relayTarget.Peek(),
 		sshAuth: a.form.sshAuth.Peek(), sshKeyPath: a.form.sshKeyPath.Peek(),
@@ -108,6 +109,26 @@ func (a *App) formSnapshot() formValues {
 		sshKeyPass: a.form.sshKeyPass.Peek(), sshPassword: a.form.sshPassword.Peek(),
 		token: a.form.token.Peek(), user: a.form.user.Peek(), pass: a.form.pass.Peek(),
 	}
+}
+func (a *App) kindsFormSignature() string {
+	kinds := a.form.kinds.Peek()
+	var b strings.Builder
+	for _, kind := range kinds {
+		b.WriteString(string(kind))
+		b.WriteByte(',')
+	}
+	return b.String()
+}
+func (a *App) kindFieldsSignature() string {
+	var b strings.Builder
+	for _, kind := range a.form.kinds.Peek() {
+		draft := a.form.drafts[kind]
+		if draft == nil {
+			continue
+		}
+		fmt.Fprintf(&b, "%s:%s:%s|", kind, draft.sshRemoteAddr.Peek(), draft.relayTarget.Peek())
+	}
+	return b.String()
 }
 func (a *App) formChanged() bool {
 	return a.form.editing != nil && a.formSnapshot() != a.form.base
@@ -203,15 +224,15 @@ func (a *App) phoneSettingsRoot() ui.Element {
 			}
 			sourcesDetail := func() string {
 				s := a.settings.Get()
-				local, remote := 0, 0
+				var localSources, remoteSources []core.Source
 				for _, src := range s.Sources {
 					if sourceSection(s, src) == settingsLocal {
-						local++
+						localSources = append(localSources, src)
 					} else {
-						remote++
+						remoteSources = append(remoteSources, src)
 					}
 				}
-				return fmt.Sprintf("%s %d · %s %d", S("local.title"), local, S("remote.title"), remote)
+				return fmt.Sprintf("%s %d · %s %d", S("local.title"), len(groupSources(localSources)), S("remote.title"), len(groupSources(remoteSources)))
 			}
 			pageCard := func(group settingsPageGroup) {
 				card(func() {
@@ -412,6 +433,129 @@ func hasSource(list []core.Source, id core.SourceID) bool {
 	}
 	return false
 }
+func (a *App) sourceSiblings(src core.Source) []core.Source {
+	if src.ID == "" {
+		return nil
+	}
+	owner := secretOwner(src)
+	var out []core.Source
+	for _, cand := range a.settings.Get().Sources {
+		if secretOwner(cand) == owner {
+			out = append(out, cand)
+		}
+	}
+	return out
+}
+func (a *App) kindDraft(kind core.SourceKind) *kindFieldDraft {
+	if a.form.drafts == nil {
+		a.form.drafts = map[core.SourceKind]*kindFieldDraft{}
+	}
+	if d := a.form.drafts[kind]; d != nil {
+		return d
+	}
+	d := &kindFieldDraft{sshRemoteAddr: ui.NewSignal(""), relayTarget: ui.NewSignal("")}
+	a.form.drafts[kind] = d
+	return d
+}
+func (a *App) selectedKinds() []core.SourceKind {
+	kinds := slices.Clone(a.form.kinds.Peek())
+	if len(kinds) == 0 {
+		return []core.SourceKind{core.KindHermes}
+	}
+	// Tests and older call sites set form.kind or editing.Kind directly.
+	if len(kinds) == 1 && a.form.editing != nil {
+		kind := kinds[0]
+		if idx := a.form.kind.Peek(); idx >= 0 && idx < len(sourceKindNames) && kindOf(idx) != kind {
+			kind = kindOf(idx)
+		} else if a.form.editing.Kind != "" && a.form.editing.Kind != kind {
+			kind = a.form.editing.Kind
+		}
+		if kind != kinds[0] {
+			draft := a.kindDraft(kind)
+			if draft != a.form.drafts[kinds[0]] {
+				if draft.sshRemoteAddr.Peek() == "" && draft.relayTarget.Peek() == "" {
+					draft.sshRemoteAddr.Set(a.form.sshRemoteAddr.Peek())
+					draft.relayTarget.Set(a.form.relayTarget.Peek())
+				}
+			}
+			return []core.SourceKind{kind}
+		}
+	}
+	return kinds
+}
+func (a *App) kindSelected(kind core.SourceKind) bool {
+	return slices.Contains(a.form.kinds.Get(), kind)
+}
+func (a *App) setFormKinds(kinds []core.SourceKind) {
+	out := make([]core.SourceKind, 0, len(kinds))
+	seen := map[core.SourceKind]bool{}
+	for _, kind := range kinds {
+		if seen[kind] {
+			continue
+		}
+		seen[kind] = true
+		out = append(out, kind)
+		a.kindDraft(kind)
+	}
+	if len(out) == 0 {
+		out = []core.SourceKind{core.KindHermes}
+		a.kindDraft(core.KindHermes)
+	}
+	a.form.kinds.Set(out)
+	a.form.kind.Set(kindIndex(out[0]))
+	if a.form.editing != nil {
+		a.form.editing.Kind = out[0]
+	}
+	draft := a.kindDraft(out[0])
+	a.form.sshRemoteAddr = draft.sshRemoteAddr
+	a.form.relayTarget = draft.relayTarget
+}
+func (a *App) toggleRemoteKind(kind core.SourceKind) {
+	if a.form.transport.Peek() == 0 && kind != core.KindHermes {
+		return
+	}
+	kinds := slices.Clone(a.selectedKinds())
+	if i := slices.Index(kinds, kind); i >= 0 {
+		if len(kinds) <= 1 {
+			a.form.kindNotice.Set(S("remote.kindAtLeastOne"))
+			return
+		}
+		kinds = slices.Delete(kinds, i, i+1)
+	} else {
+		kinds = append(kinds, kind)
+	}
+	a.form.kindNotice.Set("")
+	a.setFormKinds(kinds)
+}
+func (a *App) applyTransportKindRules(tr int) {
+	if tr != 0 {
+		a.form.kindNotice.Set("")
+		return
+	}
+	kinds := slices.Clone(a.selectedKinds())
+	kept := make([]core.SourceKind, 0, len(kinds))
+	removed := false
+	for _, kind := range kinds {
+		if kind == core.KindHermes {
+			kept = append(kept, kind)
+		} else {
+			removed = true
+		}
+	}
+	if len(kept) == 0 {
+		kept = []core.SourceKind{core.KindHermes}
+		removed = true
+	}
+	a.setFormKinds(kept)
+	if removed {
+		a.form.kindNotice.Set(S("remote.directRemovedKinds"))
+	} else {
+		a.form.kindNotice.Set("")
+	}
+}
+func newConnectionID() core.SourceID {
+	return core.SourceID(fmt.Sprintf("c%d", time.Now().UnixNano()))
+}
 func (a *App) editSource(src core.Source) {
 	a.settingsRoot = false
 	a.settingsSources = false
@@ -422,53 +566,81 @@ func (a *App) editSource(src core.Source) {
 	if a.settingsSection != settingsLocal {
 		a.stopDiscovery()
 	}
+	siblings := a.sourceSiblings(src)
+	primary := src
+	if len(siblings) > 0 {
+		primary = siblings[0]
+	}
 	tr := 0
-	switch src.Transport {
+	switch primary.Transport {
 	case "ssh":
 		tr = 1
 	case "relay-http":
 		tr = 2
 	}
-	if a.settingsSection == settingsRemote && src.Kind != core.KindHermes && tr == 0 {
+	if a.settingsSection == settingsRemote && primary.Kind != core.KindHermes && tr == 0 {
 		tr = 1
 	}
 	sshPort := ""
-	if src.SSHPort > 0 {
-		sshPort = strconv.Itoa(src.SSHPort)
+	if primary.SSHPort > 0 {
+		sshPort = strconv.Itoa(primary.SSHPort)
 	}
 	a.resetSettingsForm()
-	a.form.editing = &src
-	a.form.name.Set(src.Name)
-	a.form.kind.Set(kindIndex(src.Kind))
-	a.form.addr.Set(src.Addr)
+	a.form.editing = &primary
+	a.form.siblings = siblings
+	if len(siblings) > 0 || primary.ID != "" {
+		a.form.connectionID = secretOwner(primary)
+	} else {
+		a.form.connectionID = newConnectionID()
+	}
+	a.form.name.Set(primary.Name)
+	a.form.addr.Set(primary.Addr)
 	a.form.transport.Set(tr)
-	a.form.sshHost.Set(src.SSHHost)
-	a.form.sshUser.Set(src.SSHUser)
+	a.form.sshHost.Set(primary.SSHHost)
+	a.form.sshUser.Set(primary.SSHUser)
 	a.form.sshPort.Set(sshPort)
-	a.form.sshRemoteAddr.Set(src.SSHRemoteAddr)
-	authIndex := sshAuthIndex(src.SSHAuth)
-	if a.phone() && tr == 1 && src.ID == "" && (src.SSHAuth == "" || src.SSHAuth == "agent") {
+	authIndex := sshAuthIndex(primary.SSHAuth)
+	if a.phone() && tr == 1 && len(siblings) == 0 && primary.ID == "" && (primary.SSHAuth == "" || primary.SSHAuth == "agent") {
 		// A phone has no SSH agent and no ~/.ssh: a brand new SSH source
 		// starts on an imported private key rather than a method that can
 		// never sign in there.
 		authIndex = 1
 	}
 	a.form.sshAuth.Set(authIndex)
-	a.form.sshKeyPath.Set(src.SSHKeyPath)
-	a.form.sshKeyLabel.Set(src.SSHKeyName)
-	a.form.relayTarget.Set(src.RelayTarget)
-	if src.ID != "" {
-		a.form.token.Set(a.secret(src.ID, "token"))
-		a.form.user.Set(a.secret(src.ID, "user"))
-		a.form.pass.Set(a.secret(src.ID, "pass"))
-		a.form.sshPassword.Set(a.secret(src.ID, "sshpass"))
-		a.form.sshKeyPass.Set(a.secret(src.ID, "sshkeypass"))
+	a.form.sshKeyPath.Set(primary.SSHKeyPath)
+	a.form.sshKeyLabel.Set(primary.SSHKeyName)
+	if len(siblings) > 0 {
+		kinds := make([]core.SourceKind, 0, len(siblings))
+		for _, sib := range siblings {
+			kinds = append(kinds, sib.Kind)
+			draft := a.kindDraft(sib.Kind)
+			draft.sshRemoteAddr.Set(sib.SSHRemoteAddr)
+			draft.relayTarget.Set(sib.RelayTarget)
+		}
+		a.setFormKinds(kinds)
+	} else {
+		draft := a.kindDraft(primary.Kind)
+		draft.sshRemoteAddr.Set(primary.SSHRemoteAddr)
+		draft.relayTarget.Set(primary.RelayTarget)
+		a.setFormKinds([]core.SourceKind{primary.Kind})
+	}
+	if primary.ID != "" {
+		owner := secretOwner(primary)
+		a.form.token.Set(a.secret(owner, "token"))
+		a.form.user.Set(a.secret(owner, "user"))
+		a.form.pass.Set(a.secret(owner, "pass"))
+		a.form.sshPassword.Set(a.secret(owner, "sshpass"))
+		a.form.sshKeyPass.Set(a.secret(owner, "sshkeypass"))
 	}
 	a.form.base = a.formSnapshot()
 	a.refresh()
 }
 func newSettingsForm() settingsForm {
-	return settingsForm{name: ui.NewSignal(""), addr: ui.NewSignal(""), kind: ui.NewSignal(0), transport: ui.NewSignal(0), sshHost: ui.NewSignal(""), sshUser: ui.NewSignal(""), sshPort: ui.NewSignal(""), sshRemoteAddr: ui.NewSignal(""), sshAuth: ui.NewSignal(0), sshKeyPath: ui.NewSignal(""), sshKeyLabel: ui.NewSignal(""), sshKeyPass: ui.NewSignal(""), sshPassword: ui.NewSignal(""), relayTarget: ui.NewSignal(""), token: ui.NewSignal(""), user: ui.NewSignal(""), pass: ui.NewSignal("")}
+	form := settingsForm{name: ui.NewSignal(""), addr: ui.NewSignal(""), kind: ui.NewSignal(0), kinds: ui.NewSignalFunc([]core.SourceKind{core.KindHermes}, slices.Equal), kindNotice: ui.NewSignal(""), transport: ui.NewSignal(0), sshHost: ui.NewSignal(""), sshUser: ui.NewSignal(""), sshPort: ui.NewSignal(""), sshRemoteAddr: ui.NewSignal(""), sshAuth: ui.NewSignal(0), sshKeyPath: ui.NewSignal(""), sshKeyLabel: ui.NewSignal(""), sshKeyPass: ui.NewSignal(""), sshPassword: ui.NewSignal(""), relayTarget: ui.NewSignal(""), token: ui.NewSignal(""), user: ui.NewSignal(""), pass: ui.NewSignal("")}
+	form.drafts = map[core.SourceKind]*kindFieldDraft{
+		core.KindHermes: {sshRemoteAddr: form.sshRemoteAddr, relayTarget: form.relayTarget},
+	}
+	return form
 }
 
 var sourceKindNames = []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP", "DSH"}
@@ -480,10 +652,7 @@ func sourceKindLabels(section settingsSection) []string {
 	return sourceKindNames
 }
 func remoteTransportChoices(kind core.SourceKind) (labels []string, values []int) {
-	if kind == core.KindHermes {
-		return []string{S("remote.transportDirect"), "SSH", "Roost Relay"}, []int{0, 1, 2}
-	}
-	return []string{"SSH", "Roost Relay"}, []int{1, 2}
+	return []string{S("remote.transportDirect"), "SSH", "Roost Relay"}, []int{0, 1, 2}
 }
 func kindIndex(k core.SourceKind) int {
 	switch k {
@@ -745,18 +914,19 @@ func (a *App) remoteSourceWorkspace(top, padding float32) {
 						sources = append(sources, src)
 					}
 				}
+				groups := groupSources(sources)
 				ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 					ui.Row().Style(style.Padding(Space16, Space16, Space8, Space16), style.Align(style.Center), style.Gap(Space8)).Children(func() {
 						a.label(S("settings.savedSources"), a.pal.Text2).Style(style.Grow(1))
-						ui.Text(fmt.Sprint(len(sources))).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
+						ui.Text(fmt.Sprint(len(groups))).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
 					})
 					ui.ScrollView().Key("remote-sources-list").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 						ui.Column().Style(style.Gap(Space4), style.Padding(0, Space8, Space12, Space8)).Children(func() {
-							if len(sources) == 0 {
+							if len(groups) == 0 {
 								ui.Text(S("remote.noSaved")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Padding(Space8, Space8))
 							}
-							for _, src := range sources {
-								a.configuredSourceRow(src, s.Enabled(src.ID))
+							for _, group := range groups {
+								a.configuredSourceRow(group, groupEnabled(s, group))
 							}
 						})
 					})
@@ -838,6 +1008,189 @@ type sourceDiagKey struct {
 	latencyTesting bool
 }
 
+func sourceKindBadge(k core.SourceKind) string {
+	switch k {
+	case core.KindHermes:
+		return "Hermes"
+	case core.KindHerdrTUI:
+		return "herdr"
+	case core.KindHerdrCore:
+		return "herdr-core"
+	}
+	return view.KindLabel(k)
+}
+func sourceTransportLabel(src core.Source) string {
+	switch src.Transport {
+	case "ssh":
+		return "SSH"
+	case "relay-http":
+		return "Roost Relay"
+	}
+	return S("remote.transportDirect")
+}
+
+func (a *App) remoteKindChoices() {
+	ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+		ui.Text(S("settings.kind")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+		ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
+			for _, kind := range []core.SourceKind{core.KindHermes, core.KindHerdrTUI, core.KindHerdrCore} {
+				kind := kind
+				label := sourceKindBadge(kind)
+				disabled := func() bool {
+					return a.form.transport.Get() == 0 && kind != core.KindHermes
+				}
+				b := ui.ButtonBase().Key("source-kind-" + string(kind)).Label(label).Role(ui.RoleCheckBox).FocusRing(true)
+				b.Checked(func() bool { return a.kindSelected(kind) })
+				b.Disabled(disabled)
+				b.Style(
+					style.MinHeight(a.actionSize()), style.Padding(0, Space12), style.Gap(Space4), style.Radius(RadiusControl),
+					style.Dynamic(func() style.Attr {
+						if a.kindSelected(kind) {
+							return style.Of(style.Background(a.pal.AccentTint), style.TextColor(a.pal.AccentText))
+						}
+						return style.Of(style.Hover(style.Background(a.pal.hoverWash())))
+					}),
+					ui.Animate(colourTransition()),
+				)
+				b.OnClick(func() {
+					a.toggleRemoteKind(kind)
+					a.refresh()
+				})
+				b.Children(func() {
+					ui.Text(func() string {
+						if a.kindSelected(kind) {
+							return "✓"
+						}
+						return ""
+					}).Style(style.Width(12), style.TextColor(a.pal.AccentText), style.NoShrink(true)).AccessHidden(true)
+					ui.Text(label).Style(style.FontSize(12), style.TextColor(func() style.Color {
+						if disabled() {
+							return a.pal.Text3
+						}
+						if a.kindSelected(kind) {
+							return a.pal.AccentText
+						}
+						return a.pal.Text
+					}), style.MaxLines(1), style.SingleLine(true))
+				})
+			}
+		})
+		ui.DynamicOn(func() bool {
+			return a.form.transport.Get() == 0
+		}, func(direct bool) {
+			if direct {
+				ui.Text(S("remote.directHermesOnly")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.LineHeight(1.4))
+			}
+		})
+		ui.DynamicOn(func() string {
+			return a.form.kindNotice.Get()
+		}, func(notice string) {
+			if notice != "" {
+				ui.Text(notice).Style(style.FontSize(11), style.TextColor(a.pal.Blocked), style.LineHeight(1.4))
+			}
+		})
+	})
+}
+func (a *App) relayTargetFields(field func(label string, v *ui.Signal[string], placeholder, hint string)) {
+	ui.DynamicOn(func() string {
+		return a.kindsFormSignature()
+	}, func(_ string) {
+		kinds := a.selectedKinds()
+		multi := len(kinds) > 1
+		for _, kind := range kinds {
+			label := S("remote.relayTarget")
+			if multi {
+				label += " · " + sourceKindBadge(kind)
+			}
+			field(label, a.kindDraft(kind).relayTarget, "", S("remote.relayTargetHint"))
+		}
+	})
+}
+func (a *App) sshSocketFields(field func(label string, v *ui.Signal[string], placeholder, hint string)) {
+	ui.DynamicOn(func() string {
+		return a.kindsFormSignature()
+	}, func(_ string) {
+		kinds := a.selectedKinds()
+		multi := len(kinds) > 1
+		for _, kind := range kinds {
+			kind := kind
+			draft := a.kindDraft(kind)
+			suffix := ""
+			if multi {
+				suffix = " · " + sourceKindBadge(kind)
+			}
+			socket := "/run/user/1000/herdr.sock"
+			if kind == core.KindHermes {
+				socket = "127.0.0.1:9119"
+			}
+			customLabel := S("remote.sshSocketCustom") + suffix
+			socketLabel := S("remote.sshSocket") + suffix
+			open := ui.NewSignal(strings.TrimSpace(draft.sshRemoteAddr.Peek()) != "")
+			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+				b := ui.ButtonBase().Style(
+					style.Width(style.Fill),
+					style.MinHeight(a.actionSize()),
+					style.Padding(0, 0),
+					style.Gap(Space4),
+					style.Justify(style.Start),
+					style.Align(style.Center),
+					style.Radius(RadiusControl),
+					style.Hover(style.Background(a.pal.hoverWash())),
+					style.Pressed(style.Background(a.pal.pressWash())),
+					ui.Animate(colourTransition()),
+				).Label(customLabel).Tooltip(S("remote.sshSocketCustomHint"))
+				b.FocusRing(true)
+				b.Expanded(open)
+				b.OnClick(func() {
+					open.Set(!open.Peek())
+				})
+				b.Children(func() {
+					ui.Dynamic(func() {
+						name := "chevron-right"
+						if open.Peek() {
+							name = "chevron-down"
+						}
+						ui.Icon(icon(name)).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text2))
+						ui.Text(customLabel).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+					})
+				})
+			})
+			ui.Dynamic(func() {
+				if !open.Get() {
+					return
+				}
+				field(socketLabel, draft.sshRemoteAddr, socket, S("remote.sshSocketHint"))
+			})
+		}
+	})
+}
+func (a *App) sourceHermesAuthFields(field func(label string, v *ui.Signal[string], placeholder, hint string), compact bool, src *core.Source) {
+	a.sectionTitle(S("settings.sectionAuth"))
+	field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
+	ui.Text(S("settings.orAccount")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(0, 0, Space4, 0))
+	field(S("settings.user"), a.form.user, "", "")
+	ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+		ui.Text(S("settings.pass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+		in := a.phoneFieldInput(a.textInput(a.form.pass)).Password(true).Label(S("settings.pass")).Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+		if compact {
+			in = in.Style(style.MinHeight(TouchTarget))
+		}
+	})
+}
+func (a *App) sourceClearCredentialsButton(src *core.Source) {
+	owner := secretOwner(*src)
+	if a.form.connectionID != "" {
+		owner = a.form.connectionID
+	}
+	if owner == "" {
+		return
+	}
+	ui.Text(S("remote.credentialsHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+	a.settingsButton(S("remote.clearCredentials")).OnClick(func() {
+		a.confirm = confirmState{open: true, title: S("remote.clearCredentials"), action: S("remote.confirmClear"), body: view.SourceLabel(*src) + " · " + string(owner) + "\n" + S("remote.clearCredentialsHint"), onYes: a.clearSourceCredentials}
+		a.refresh()
+	})
+}
 func (a *App) sourceFields() {
 	compact := compactSettings()
 	src := a.form.editing
@@ -847,11 +1200,11 @@ func (a *App) sourceFields() {
 		title = view.SourceLabel(*src)
 	}
 	ui.Column().Style(style.Padding(0, Space4), style.Gap(Space4)).Children(func() {
-		if !a.phone() {
+		if !a.phone() && !compact {
 			a.settingsHeading(title)
 		}
 		ui.Text(func() string {
-			return a.settingsSection.title() + " · " + view.KindLabel(kindOf(a.form.kind.Get()))
+			return a.settingsSection.title() + " · " + sourceKindBadge(kindOf(a.form.kind.Get()))
 		}).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 	})
 	ui.DynamicOn(func() sourceDiagKey {
@@ -900,6 +1253,61 @@ func (a *App) sourceFields() {
 			}
 		})
 	}
+	if !managed && a.settingsSection == settingsRemote {
+		a.sectionTitle(S("settings.sectionConnection"))
+		a.remoteTransportRow()
+		field(S("settings.name"), a.form.name, "Laptop", "")
+		a.remoteKindChoices()
+		ui.DynamicOn(func() int {
+			return a.form.transport.Get()
+		}, func(tr int) {
+			switch tr {
+			case 1:
+				a.sshFields(field, compact)
+				a.sshAuthFields(compact)
+				a.sshSocketFields(field)
+			case 2:
+				field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
+				a.relayTargetFields(field)
+			default:
+				field(S("settings.addr"), a.form.addr, S("settings.addrHint"), S("remote.addressHint"))
+			}
+		})
+		ui.DynamicOn(func() string {
+			return fmt.Sprintf("%d/%v", a.form.transport.Get(), a.form.kinds.Get())
+		}, func(_ string) {
+			hasHermes := slices.Contains(a.form.kinds.Peek(), core.KindHermes)
+			tr := a.form.transport.Peek()
+			if hasHermes {
+				a.sourceHermesAuthFields(field, compact, src)
+			} else if tr == 2 {
+				field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
+			}
+			if src.ID != "" && (hasHermes || tr == 2) {
+				a.sourceClearCredentialsButton(src)
+			}
+		})
+		if src.ID != "" {
+			a.settingsButton(S("settings.delete")).OnClick(func() {
+				id := src.ID
+				owner := secretOwner(*src)
+				if a.form.connectionID != "" {
+					owner = a.form.connectionID
+				}
+				a.confirm = confirmState{open: true, title: S("settings.delete"), body: view.SourceLabel(*src) + " · " + string(owner) + "\n" + S("remote.removeHint"), onYes: func() {
+					a.removeSource(id)
+				}}
+				a.refresh()
+			})
+		}
+		ui.Show(func() bool {
+			a.rev.Get()
+			return a.confirm.open
+		}, func() {
+			a.confirmDialog()
+		})
+		return
+	}
 	a.sectionTitle(S("settings.sectionConnection"))
 	field(S("settings.name"), a.form.name, "Laptop", "")
 	if !managed {
@@ -918,8 +1326,6 @@ func (a *App) sourceFields() {
 		ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 			ui.Text(S("settings.kind")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 			if len(labels) <= 4 {
-				// Three remote kinds fit one row and use the shared lens
-				// control, so the chosen kind is visible and animates.
 				selected := 0
 				if cur >= 0 && cur < len(sourceKindNames) {
 					if i := slices.Index(labels, sourceKindNames[cur]); i >= 0 {
@@ -960,7 +1366,7 @@ func (a *App) sourceFields() {
 		case kind == core.KindHermes:
 			if !managed {
 				if a.settingsSection == settingsRemote {
-					a.remoteTransportRow(kind)
+					a.remoteTransportRow()
 				}
 				ui.DynamicOn(func() int {
 					return a.form.transport.Get()
@@ -969,9 +1375,10 @@ func (a *App) sourceFields() {
 					case 1:
 						a.sshFields(field, compact)
 						a.sshAuthFields(compact)
+						a.sshSocketFields(field)
 					case 2:
 						field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
-						field(S("remote.relayTarget"), a.form.relayTarget, "", S("remote.relayTargetHint"))
+						a.relayTargetFields(field)
 					default:
 						hint := ""
 						if a.settingsSection == settingsRemote {
@@ -983,27 +1390,13 @@ func (a *App) sourceFields() {
 			} else {
 				ui.Text(src.Addr).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			}
-			a.sectionTitle(S("settings.sectionAuth"))
-			field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
-			ui.Text(S("settings.orAccount")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(0, 0, Space4, 0))
-			field(S("settings.user"), a.form.user, "", "")
-			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
-				ui.Text(S("settings.pass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-				in := a.phoneFieldInput(a.textInput(a.form.pass)).Password(true).Label(S("settings.pass")).Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
-				if compact {
-					in = in.Style(style.MinHeight(TouchTarget))
-				}
-			})
+			a.sourceHermesAuthFields(field, compact, src)
 			if src.ID != "" {
-				ui.Text(S("remote.credentialsHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-				a.settingsButton(S("remote.clearCredentials")).OnClick(func() {
-					a.confirm = confirmState{open: true, title: S("remote.clearCredentials"), action: S("remote.confirmClear"), body: view.SourceLabel(*src) + " · " + string(src.ID) + "\n" + S("remote.clearCredentialsHint"), onYes: a.clearSourceCredentials}
-					a.refresh()
-				})
+				a.sourceClearCredentialsButton(src)
 			}
 		case !managed:
 			if a.settingsSection == settingsRemote {
-				a.remoteTransportRow(kind)
+				a.remoteTransportRow()
 				ui.DynamicOn(func() int {
 					return a.form.transport.Get()
 				}, func(tr int) {
@@ -1011,9 +1404,10 @@ func (a *App) sourceFields() {
 					case 1:
 						a.sshFields(field, compact)
 						a.sshAuthFields(compact)
+						a.sshSocketFields(field)
 					case 2:
 						field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
-						field(S("remote.relayTarget"), a.form.relayTarget, "", S("remote.relayTargetHint"))
+						a.relayTargetFields(field)
 						field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
 					default:
 						field(S("settings.addr"), a.form.addr, "/run/user/1000/herdr.sock", S("remote.transportUnsupported"))
@@ -1041,10 +1435,7 @@ func (a *App) sourceFields() {
 	})
 }
 
-// sshFields are the connection half of an SSH tunnel: where to connect, and
-// under a fold, which socket on the far side to reach. The fold starts closed
-// because the host resolves the tool's own default socket; a person only opens
-// it when the far side keeps herdr somewhere else.
+// sshFields are the connection half of an SSH tunnel: where to connect.
 func (a *App) sshFields(field func(label string, v *ui.Signal[string], placeholder, hint string), compact bool) {
 	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 		ui.Text(S("remote.sshIntro")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
@@ -1052,48 +1443,6 @@ func (a *App) sshFields(field func(label string, v *ui.Signal[string], placehold
 	field(S("remote.sshHost"), a.form.sshHost, "dev.example.com", S("remote.sshHostHint"))
 	field(S("remote.sshUser"), a.form.sshUser, S("remote.sshUserPlaceholder"), S("remote.sshUserHint"))
 	field(S("remote.sshPort"), a.form.sshPort, "22", S("remote.sshPortHint"))
-	socket := "/run/user/1000/herdr.sock"
-	if kindOf(a.form.kind.Peek()) == core.KindHermes {
-		socket = "127.0.0.1:9119"
-	}
-	// The fold's own state: open when the source already carries a path, so an
-	// older source's explicit socket is never hidden from the person editing it.
-	open := ui.NewSignal(strings.TrimSpace(a.form.sshRemoteAddr.Peek()) != "")
-	ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
-		b := ui.ButtonBase().Style(
-			style.Width(style.Fill),
-			style.MinHeight(a.actionSize()),
-			style.Padding(0, 0),
-			style.Gap(Space4),
-			style.Justify(style.Start),
-			style.Align(style.Center),
-			style.Radius(RadiusControl),
-			style.Hover(style.Background(a.pal.hoverWash())),
-			style.Pressed(style.Background(a.pal.pressWash())),
-			ui.Animate(colourTransition()),
-		).Label(S("remote.sshSocketCustom")).Tooltip(S("remote.sshSocketCustomHint"))
-		b.FocusRing(true)
-		b.Expanded(open)
-		b.OnClick(func() {
-			open.Set(!open.Peek())
-		})
-		b.Children(func() {
-			ui.Dynamic(func() {
-				name := "chevron-right"
-				if open.Peek() {
-					name = "chevron-down"
-				}
-				ui.Icon(icon(name)).Style(style.Width(Space12), style.Height(Space12), style.TextColor(a.pal.Text2))
-				ui.Text(S("remote.sshSocketCustom")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-			})
-		})
-	})
-	ui.Dynamic(func() {
-		if !open.Get() {
-			return
-		}
-		field(S("remote.sshSocket"), a.form.sshRemoteAddr, socket, S("remote.sshSocketHint"))
-	})
 }
 
 // sshAuthFields is how the SSH client proves who it is. A remote machine
@@ -1183,8 +1532,8 @@ func (a *App) sshAuthFields(compact bool) {
 	})
 }
 
-func (a *App) remoteTransportRow(kind core.SourceKind) {
-	labels, values := remoteTransportChoices(kind)
+func (a *App) remoteTransportRow() {
+	labels, values := remoteTransportChoices(core.KindHermes)
 	ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 		ui.Text(S("remote.transport")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 		cur := a.form.transport.Peek()
@@ -1194,13 +1543,14 @@ func (a *App) remoteTransportRow(kind core.SourceKind) {
 				idx = i
 			}
 		}
-		row := lensRow{key: "remote-transport-" + string(kind), selected: idx}
+		row := lensRow{key: "remote-transport", selected: idx}
 		for i, label := range labels {
 			row.options = append(row.options, lensOption{key: itoa(i), label: label})
 		}
 		a.lensControl([]lensRow{row}, func(_, option int) {
 			if option >= 0 && option < len(values) {
 				a.form.transport.Set(values[option])
+				a.applyTransportKindRules(values[option])
 			}
 		})
 	})
@@ -1344,9 +1694,115 @@ func (a *App) confirmDialog() {
 	})
 }
 
+// formConnectionSources builds one source per selected type for the remote
+// connection in the form. Existing per-kind IDs stay untouched; a new
+// connection names its first type with the base connection ID and appends
+// "-kind" for the rest.
+func (a *App) formConnectionSources() ([]core.Source, bool) {
+	if a.form.editing == nil {
+		return nil, false
+	}
+	kinds := a.selectedKinds()
+	var existing []core.Source
+	if a.form.editing.ID != "" {
+		existing = a.sourceSiblings(*a.form.editing)
+	}
+	if len(existing) == 0 && len(a.form.siblings) > 0 {
+		existing = append([]core.Source(nil), a.form.siblings...)
+	}
+	existingByKind := map[core.SourceKind]core.Source{}
+	for _, ex := range existing {
+		existingByKind[ex.Kind] = ex
+	}
+	baseID := a.form.connectionID
+	if baseID == "" {
+		if a.form.editing.ID != "" {
+			baseID = secretOwner(*a.form.editing)
+		} else {
+			baseID = newConnectionID()
+		}
+		a.form.connectionID = baseID
+	}
+	newConn := len(existing) == 0
+	sshHost, sshUser, sshPort := normalizeSSHTarget(a.form.sshHost.Get(), a.form.sshUser.Get(), a.form.sshPort.Get())
+	base := core.Source{
+		Name:    strings.TrimSpace(a.form.name.Get()),
+		SSHHost: sshHost, SSHUser: sshUser,
+		SSHAuth: sshAuthMethod(a.form.sshAuth.Get()), SSHKeyPath: strings.TrimSpace(a.form.sshKeyPath.Get()),
+	}
+	if sshPort != "" {
+		if p, err := strconv.Atoi(sshPort); err == nil && p > 0 && p <= 65535 {
+			base.SSHPort = p
+		} else {
+			// Keep an invalid entry negative so validateRemoteSource can name
+			// it instead of silently dialing port 22.
+			base.SSHPort = -1
+		}
+	}
+	switch a.form.transport.Get() {
+	case 1:
+		base.Transport = "ssh"
+	case 2:
+		base.Transport = "relay-http"
+	}
+	base.Remote, base.ViaHub = a.form.editing.Remote, a.form.editing.ViaHub
+	base.SSHKeyStored, base.SSHKeyName = a.form.editing.SSHKeyStored, a.form.editing.SSHKeyName
+	if base.SSHAuth != "key" {
+		base.SSHKeyStored, base.SSHKeyName = false, ""
+	} else if a.phone() {
+		switch {
+		case len(a.form.sshKeyData) > 0:
+			base.SSHKeyStored = true
+			base.SSHKeyName = a.form.sshKeyLabel.Get()
+			base.SSHKeyPath = ""
+		case a.form.editing.SSHKeyStored:
+			base.SSHKeyStored = true
+			base.SSHKeyName = a.form.sshKeyLabel.Get()
+			base.SSHKeyPath = ""
+		}
+	}
+	addr := strings.TrimSpace(a.form.addr.Get())
+	out := make([]core.Source, 0, len(kinds))
+	for i, kind := range kinds {
+		src := base
+		src.Kind = kind
+		src.ConnectionID = string(baseID)
+		if ex, ok := existingByKind[kind]; ok {
+			src.ID = ex.ID
+		} else if newConn && i == 0 {
+			src.ID = baseID
+		} else {
+			src.ID = core.SourceID(string(baseID) + "-" + string(kind))
+		}
+		draft := a.kindDraft(kind)
+		switch src.Transport {
+		case "relay-http":
+			src.Addr = addr
+			src.RelayTarget = strings.TrimSpace(draft.relayTarget.Get())
+		case "ssh":
+			src.SSHRemoteAddr = strings.TrimSpace(draft.sshRemoteAddr.Get())
+			if ex, ok := existingByKind[kind]; ok {
+				src.Addr = ex.Addr
+			}
+		default:
+			src.Addr = addr
+		}
+		out = append(out, src)
+	}
+	return out, newConn
+}
+
 // formSource is the source described by the current form, before saving or
-// probing it.
+// probing it. A grouped connection returns its first type.
 func (a *App) formSource() core.Source {
+	if a.settingsSection == settingsRemote && a.form.editing != nil && !a.settings.Get().Access[a.form.editing.ID].Local {
+		if sources, _ := a.formConnectionSources(); len(sources) > 0 {
+			return sources[0]
+		}
+	}
+	return a.formSourceSingle()
+}
+func (a *App) formSourceSingle() core.Source {
 	sshHost, sshUser, sshPort := normalizeSSHTarget(a.form.sshHost.Get(), a.form.sshUser.Get(), a.form.sshPort.Get())
 	src := core.Source{
 		Kind: kindOf(a.form.kind.Get()), Name: strings.TrimSpace(a.form.name.Get()), Addr: strings.TrimSpace(a.form.addr.Get()),
@@ -1371,6 +1827,7 @@ func (a *App) formSource() core.Source {
 	}
 	if a.form.editing != nil {
 		src.ID = a.form.editing.ID
+		src.ConnectionID = a.form.editing.ConnectionID
 		src.Remote, src.ViaHub = a.form.editing.Remote, a.form.editing.ViaHub
 		src.SSHKeyStored, src.SSHKeyName = a.form.editing.SSHKeyStored, a.form.editing.SSHKeyName
 	}
@@ -1450,14 +1907,10 @@ func (a *App) testSource() {
 	}()
 }
 
-// validateRemoteForm is the form-level check for a remote source: the source
-// itself (host, port, auth method, key path) plus credentials that are only in
-// the form and not yet in the keychain.
-func (a *App) validateRemoteForm(src core.Source) error {
-	if err := validateRemoteSource(src); err != nil {
-		return err
-	}
-	if src.Transport == "ssh" && src.SSHAuth == "password" && src.ID == "" && a.form.sshPassword.Peek() == "" {
+// validateSSHFormCredentials is the form-level check for shared SSH login
+// details: the method's typed credential, or the stored key in the vault.
+func (a *App) validateSSHFormCredentials(src core.Source, owner core.SourceID, newConn bool) error {
+	if src.Transport == "ssh" && src.SSHAuth == "password" && newConn && a.form.sshPassword.Peek() == "" {
 		return fmt.Errorf("%s", S("remote.sshPasswordMissing"))
 	}
 	if src.Transport == "ssh" && src.SSHAuth == "key" {
@@ -1467,10 +1920,10 @@ func (a *App) validateRemoteForm(src core.Source) error {
 		case src.SSHKeyStored:
 			// A saved source already carries its key in the vault; a new one
 			// must have picked one first.
-			if src.ID == "" || len(a.form.sshKeyLabel.Get()) == 0 && src.SSHKeyName == "" {
+			if newConn || len(a.form.sshKeyLabel.Get()) == 0 && src.SSHKeyName == "" {
 				return fmt.Errorf("%s", S("remote.sshKeyMissing"))
 			}
-			if _, err := a.keyVault().load(src.ID); err != nil {
+			if _, err := a.keyVault().load(owner); err != nil {
 				return fmt.Errorf("%s", S("remote.sshKeyNotFound"))
 			}
 		default:
@@ -1490,6 +1943,16 @@ func (a *App) validateRemoteForm(src core.Source) error {
 	return nil
 }
 
+// validateRemoteForm is the form-level check for a remote source: the source
+// itself (host, port, auth method, key path) plus credentials that are only in
+// the form and not yet in the keychain.
+func (a *App) validateRemoteForm(src core.Source) error {
+	if err := validateRemoteSource(src); err != nil {
+		return err
+	}
+	return a.validateSSHFormCredentials(src, secretOwner(src), src.ID == "")
+}
+
 // formSSHSecrets are the SSH credentials as they stand in the form: a probe
 // must use what is typed, not what was last saved.
 func sameSSHSecrets(a, b sshSecrets) bool {
@@ -1501,7 +1964,7 @@ func (a *App) formSSHSecrets() sshSecrets {
 	if len(a.form.sshKeyData) > 0 {
 		s.keyData = a.form.sshKeyData
 	} else if a.form.editing != nil && a.form.editing.SSHKeyStored && a.form.editing.ID != "" {
-		if data, err := a.keyVault().load(a.form.editing.ID); err == nil {
+		if data, err := a.keyVault().load(secretOwner(*a.form.editing)); err == nil {
 			s.keyData = data
 		}
 	}
@@ -1632,6 +2095,10 @@ func (a *App) saveSource() {
 		a.refresh()
 		return
 	}
+	if a.settingsSection == settingsRemote && (a.form.editing == nil || !s.Access[a.form.editing.ID].Local) {
+		a.saveRemoteConnection()
+		return
+	}
 	if a.settingsSection == settingsRemote {
 		if err := a.validateRemoteForm(src); err != nil {
 			a.form.err = err
@@ -1660,13 +2127,16 @@ func (a *App) saveSource() {
 	}
 	// Imported private keys live in the encrypted vault, never in settings.json.
 	// The old file (if any) is kept so a failed save can put it back.
+	owner := secretOwner(src)
+	if owner == "" {
+		owner = src.ID
+	}
 	vault := a.keyVault()
-	oldKeyID := core.SourceID("")
+	oldKeyID := owner
 	var previousKey []byte
 	var wroteKey bool
 	if a.phone() && src.SSHAuth == "key" && len(a.form.sshKeyData) > 0 {
-		oldKeyID = src.ID
-		prev, err := vault.store(src.ID, a.form.sshKeyData)
+		prev, err := vault.store(owner, a.form.sshKeyData)
 		if err != nil {
 			a.form.err = fmt.Errorf("%s", S("local.credentialsFailed"))
 			a.refresh()
@@ -1680,7 +2150,7 @@ func (a *App) saveSource() {
 		}
 		return vault.restore(oldKeyID, previousKey)
 	}
-	rollback, err := writeSourceCredentials(a.secretStore(), src.ID, []sourceCredential{
+	rollback, err := writeSourceCredentials(a.secretStore(), owner, []sourceCredential{
 		{field: "token", value: a.form.token.Get()},
 		{field: "user", value: a.form.user.Get()},
 		{field: "pass", value: a.form.pass.Get()},
@@ -1701,7 +2171,7 @@ func (a *App) saveSource() {
 		if back := rollbackVault(); back != nil {
 			a.form.err = back
 		}
-		a.forgetSecrets(src.ID)
+		a.forgetSecrets(owner)
 		a.refresh()
 		return
 	}
@@ -1709,14 +2179,193 @@ func (a *App) saveSource() {
 	// (the method changed away from "key", or a phone source stopped using an
 	// imported one). A freshly imported key is already in place.
 	if !(src.SSHKeyStored && src.SSHAuth == "key") {
-		_ = vault.remove(src.ID)
+		_ = vault.remove(owner)
 	}
-	a.rememberSecret(src.ID, "token", a.form.token.Get())
-	a.rememberSecret(src.ID, "user", a.form.user.Get())
-	a.rememberSecret(src.ID, "pass", a.form.pass.Get())
-	a.rememberSecret(src.ID, "sshpass", a.form.sshPassword.Get())
-	a.rememberSecret(src.ID, "sshkeypass", a.form.sshKeyPass.Get())
+	a.rememberSecret(owner, "token", a.form.token.Get())
+	a.rememberSecret(owner, "user", a.form.user.Get())
+	a.rememberSecret(owner, "pass", a.form.pass.Get())
+	a.rememberSecret(owner, "sshpass", a.form.sshPassword.Get())
+	a.rememberSecret(owner, "sshkeypass", a.form.sshKeyPass.Get())
 	a.settingsSection = sourceSection(s, src)
+	a.resetSettingsForm()
+	a.replaceConnections()
+	a.refresh()
+}
+func (a *App) saveRemoteConnection() {
+	if a.form.editing == nil {
+		return
+	}
+	s := a.settings.Get()
+	if len(a.selectedKinds()) == 0 {
+		a.form.err = fmt.Errorf("%s", S("remote.kindRequired"))
+		a.refresh()
+		return
+	}
+	sources, newConn := a.formConnectionSources()
+	if len(sources) == 0 {
+		a.form.err = fmt.Errorf("%s", S("remote.kindRequired"))
+		a.refresh()
+		return
+	}
+	for _, src := range sources {
+		if err := validateRemoteSource(src); err != nil {
+			a.form.err = err
+			a.refresh()
+			return
+		}
+	}
+	baseID := a.form.connectionID
+	if baseID == "" {
+		baseID = secretOwner(sources[0])
+	}
+	if err := a.validateSSHFormCredentials(sources[0], baseID, newConn); err != nil {
+		a.form.err = err
+		a.refresh()
+		return
+	}
+	var existing []core.Source
+	if a.form.editing.ID != "" {
+		existing = a.sourceSiblings(*a.form.editing)
+	}
+	if len(existing) == 0 {
+		existing = append([]core.Source(nil), a.form.siblings...)
+	}
+	existingByKind := map[core.SourceKind]core.Source{}
+	for _, ex := range existing {
+		existingByKind[ex.Kind] = ex
+	}
+	generatedByKind := map[core.SourceKind]core.Source{}
+	for _, src := range sources {
+		generatedByKind[src.Kind] = src
+	}
+	var removed []core.SourceID
+	for _, ex := range existing {
+		if _, ok := generatedByKind[ex.Kind]; !ok {
+			removed = append(removed, ex.ID)
+		}
+	}
+	if !a.prepareReconnect() {
+		return
+	}
+	vault := a.keyVault()
+	oldKeyID := baseID
+	var previousKey []byte
+	var wroteKey bool
+	if a.phone() && sources[0].SSHAuth == "key" && len(a.form.sshKeyData) > 0 {
+		prev, err := vault.store(baseID, a.form.sshKeyData)
+		if err != nil {
+			a.form.err = fmt.Errorf("%s", S("local.credentialsFailed"))
+			a.refresh()
+			return
+		}
+		previousKey, wroteKey = prev, true
+	}
+	rollbackVault := func() error {
+		if !wroteKey {
+			return nil
+		}
+		return vault.restore(oldKeyID, previousKey)
+	}
+	rollback, err := writeSourceCredentials(a.secretStore(), baseID, []sourceCredential{
+		{field: "token", value: a.form.token.Get()},
+		{field: "user", value: a.form.user.Get()},
+		{field: "pass", value: a.form.pass.Get()},
+		{field: "sshpass", value: a.form.sshPassword.Get()},
+		{field: "sshkeypass", value: a.form.sshKeyPass.Get()},
+	})
+	if err != nil {
+		_ = rollbackVault()
+		a.form.err = err
+		a.refresh()
+		return
+	}
+	out := make([]core.Source, 0, len(s.Sources)+len(sources))
+	placed := map[core.SourceKind]bool{}
+	for _, cur := range s.Sources {
+		if secretOwner(cur) != baseID {
+			out = append(out, cur)
+			continue
+		}
+		if gen, ok := generatedByKind[cur.Kind]; ok {
+			out = append(out, gen)
+			placed[cur.Kind] = true
+		}
+	}
+	for _, gen := range sources {
+		if !placed[gen.Kind] {
+			out = append(out, gen)
+		}
+	}
+	s.Sources = out
+	for _, id := range removed {
+		delete(s.Access, id)
+		for kind, prefs := range s.Sidebar {
+			if prefs.Source == id {
+				prefs.Source = ""
+				s.Sidebar[kind] = prefs
+			}
+		}
+	}
+	disabledGroup := false
+	for _, ex := range existing {
+		if s.Access[ex.ID].Disabled {
+			disabledGroup = true
+			break
+		}
+	}
+	if disabledGroup {
+		if s.Access == nil {
+			s.Access = map[core.SourceID]store.SourceAccess{}
+		}
+		for _, gen := range sources {
+			if _, ok := existingByKind[gen.Kind]; ok {
+				continue
+			}
+			access := s.Access[gen.ID]
+			access.Disabled = true
+			s.Access[gen.ID] = access
+		}
+	}
+	if err := a.settings.Save(s); err != nil {
+		a.form.err = err
+		if back := rollback(); back != nil {
+			a.form.err = back
+		}
+		if back := rollbackVault(); back != nil {
+			a.form.err = back
+		}
+		a.forgetSecrets(baseID)
+		a.refresh()
+		return
+	}
+	if !(sources[0].SSHKeyStored && sources[0].SSHAuth == "key") {
+		_ = vault.remove(baseID)
+	}
+	a.rememberSecret(baseID, "token", a.form.token.Get())
+	a.rememberSecret(baseID, "user", a.form.user.Get())
+	a.rememberSecret(baseID, "pass", a.form.pass.Get())
+	a.rememberSecret(baseID, "sshpass", a.form.sshPassword.Get())
+	a.rememberSecret(baseID, "sshkeypass", a.form.sshKeyPass.Get())
+	if len(removed) > 0 {
+		for i := range a.inventoryFilters {
+			filters := &a.inventoryFilters[i]
+			if filters.sources == nil {
+				continue
+			}
+			selected := filters.sources.Peek()
+			changed := false
+			for _, id := range removed {
+				if slices.Contains(selected, id) {
+					selected = slices.DeleteFunc(slices.Clone(selected), func(x core.SourceID) bool { return x == id })
+					changed = true
+				}
+			}
+			if changed {
+				filters.sources.Set(selected)
+			}
+		}
+	}
+	a.settingsSection = sourceSection(s, sources[0])
 	a.resetSettingsForm()
 	a.replaceConnections()
 	a.refresh()
@@ -1724,18 +2373,30 @@ func (a *App) saveSource() {
 func (a *App) removeSource(id core.SourceID) {
 	a.cancelFormTest()
 	s := a.settings.Get()
-	kept := s.Sources[:0]
+	owner := id
 	for _, src := range s.Sources {
-		if src.ID != id {
-			kept = append(kept, src)
+		if src.ID == id {
+			owner = secretOwner(src)
+			break
 		}
 	}
+	var ids []core.SourceID
+	kept := s.Sources[:0]
+	for _, src := range s.Sources {
+		if secretOwner(src) != owner {
+			kept = append(kept, src)
+			continue
+		}
+		ids = append(ids, src.ID)
+	}
 	s.Sources = kept
-	delete(s.Access, id)
-	for kind, prefs := range s.Sidebar {
-		if prefs.Source == id {
-			prefs.Source = ""
-			s.Sidebar[kind] = prefs
+	for _, rid := range ids {
+		delete(s.Access, rid)
+		for kind, prefs := range s.Sidebar {
+			if prefs.Source == rid {
+				prefs.Source = ""
+				s.Sidebar[kind] = prefs
+			}
 		}
 	}
 	if !a.prepareReconnect() {
@@ -1752,22 +2413,27 @@ func (a *App) removeSource(id core.SourceID) {
 			continue
 		}
 		selected := filters.sources.Peek()
-		if !slices.Contains(selected, id) {
-			continue
+		changed := false
+		for _, rid := range ids {
+			if slices.Contains(selected, rid) {
+				selected = slices.DeleteFunc(slices.Clone(selected), func(x core.SourceID) bool { return x == rid })
+				changed = true
+			}
 		}
-		kept := slices.DeleteFunc(slices.Clone(selected), func(x core.SourceID) bool { return x == id })
-		filters.sources.Set(kept)
+		if changed {
+			filters.sources.Set(selected)
+		}
 	}
 	for _, field := range []string{"token", "user", "pass", "sshpass", "sshkeypass"} {
-		if err := a.secretStore().Delete(string(id) + "/" + field); err != nil {
+		if err := a.secretStore().Delete(string(owner) + "/" + field); err != nil {
 			a.toastErr(S("remote.credentialsLeft"))
 			break
 		}
 	}
-	if err := a.keyVault().remove(id); err != nil {
+	if err := a.keyVault().remove(owner); err != nil {
 		a.toastErr(S("remote.credentialsLeft"))
 	}
-	a.forgetSecrets(id)
+	a.forgetSecrets(owner)
 	a.resetSettingsForm()
 	a.replaceConnections()
 	a.refresh()

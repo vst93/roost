@@ -21,7 +21,13 @@ func TestSSHSourceEditorOffersAuthMethods(t *testing.T) {
 		t.Fatalf("add remote source: %v", err)
 	}
 	tt.Frame()
-	kind, ok := tt.AccessByRole(ui.RoleRadio, "herdr")
+	sshOpt, ok := tt.AccessByRole(ui.RoleRadio, "SSH")
+	if !ok {
+		t.Fatalf("remote source has no SSH transport: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: sshOpt.Bounds.X + sshOpt.Bounds.W/2, Y: sshOpt.Bounds.Y + sshOpt.Bounds.H/2})
+	tt.Frame()
+	kind, ok := tt.AccessByRole(ui.RoleCheckBox, "herdr")
 	if !ok {
 		t.Fatalf("remote source has no kind selector: %v", tt.Texts())
 	}
@@ -140,12 +146,23 @@ func TestSSHSocketPathIsBehindAClosedFold(t *testing.T) {
 		t.Fatalf("add remote source: %v", err)
 	}
 	tt.Frame()
-	kind, ok := tt.AccessByRole(ui.RoleRadio, "herdr")
+	sshOpt, ok := tt.AccessByRole(ui.RoleRadio, "SSH")
+	if !ok {
+		t.Fatalf("remote source has no SSH transport: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: sshOpt.Bounds.X + sshOpt.Bounds.W/2, Y: sshOpt.Bounds.Y + sshOpt.Bounds.H/2})
+	tt.Frame()
+	kind, ok := tt.AccessByRole(ui.RoleCheckBox, "herdr")
 	if !ok {
 		t.Fatalf("remote source has no kind selector: %v", tt.Texts())
 	}
 	tt.ClickAt(ui.Point{X: kind.Bounds.X + kind.Bounds.W/2, Y: kind.Bounds.Y + kind.Bounds.H/2})
 	tt.Frame()
+	hermes, ok := tt.AccessByRole(ui.RoleCheckBox, "Hermes")
+	if ok {
+		tt.ClickAt(ui.Point{X: hermes.Bounds.X + hermes.Bounds.W/2, Y: hermes.Bounds.Y + hermes.Bounds.H/2})
+		tt.Frame()
+	}
 	if n, ok := tt.AccessByRole(ui.RoleTextField, S("remote.sshSocket")); ok && n.Bounds.W > 0 {
 		t.Fatal("the custom socket field is on screen before opening the fold")
 	}
@@ -166,7 +183,15 @@ func TestSSHSocketPathIsBehindAClosedFold(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: toggle.Bounds.X + toggle.Bounds.W/2, Y: toggle.Bounds.Y + toggle.Bounds.H/2})
 	tt.Frame()
-	if n, ok := tt.AccessByRole(ui.RoleTextField, S("remote.sshSocket")); !ok || n.Bounds.W == 0 {
+	revealed := false
+	for i := 0; i < 20; i++ {
+		if n, ok := tt.AccessByRole(ui.RoleTextField, S("remote.sshSocket")); ok && n.Bounds.W > 0 {
+			revealed = true
+			break
+		}
+		tt.Scroll(ui.Point{X: 900, Y: 500}, 0, 300)
+	}
+	if !revealed {
 		t.Fatalf("opening the fold did not reveal the socket field: %v", tt.Texts())
 	}
 	// A source that already carries a custom path opens the fold with it, so
@@ -320,7 +345,13 @@ func TestSSHKeyFilePickerAndTestBeforeSaving(t *testing.T) {
 		t.Fatalf("add remote source: %v", err)
 	}
 	tt.Frame()
-	kind, ok := tt.AccessByRole(ui.RoleRadio, "herdr")
+	sshOpt, ok := tt.AccessByRole(ui.RoleRadio, "SSH")
+	if !ok {
+		t.Fatalf("no SSH transport: %v", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: sshOpt.Bounds.X + sshOpt.Bounds.W/2, Y: sshOpt.Bounds.Y + sshOpt.Bounds.H/2})
+	tt.Frame()
+	kind, ok := tt.AccessByRole(ui.RoleCheckBox, "herdr")
 	if !ok {
 		t.Fatalf("no herdr kind: %v", tt.Texts())
 	}

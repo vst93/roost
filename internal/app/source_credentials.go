@@ -118,7 +118,10 @@ func (a *App) clearSourceCredentials() {
 	if !a.prepareReconnect() {
 		return
 	}
-	id := a.form.editing.ID
+	id := secretOwner(*a.form.editing)
+	if a.form.connectionID != "" {
+		id = a.form.connectionID
+	}
 	_, err := writeSourceCredentials(a.secretStore(), id, []sourceCredential{
 		{field: "token", remove: true}, {field: "user", remove: true}, {field: "pass", remove: true},
 		{field: "sshpass", remove: true}, {field: "sshkeypass", remove: true},

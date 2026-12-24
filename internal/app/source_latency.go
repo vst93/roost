@@ -34,7 +34,7 @@ func (a *App) latencyProbe(src core.Source) client.LatencyProbe {
 			return nil
 		}
 		endpoint := src.Addr
-		token := a.secret(src.ID, "token")
+		token := a.secret(secretOwner(src), "token")
 		targetID := latencyRelayTarget(src)
 		return func(ctx context.Context) (time.Duration, error) {
 			return relay.ProbeRelayLatency(ctx, endpoint, token, targetID)
