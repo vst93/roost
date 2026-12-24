@@ -79,21 +79,20 @@ func applyConfig(info *core.Session, options []configOption) {
 	if options == nil {
 		return
 	}
-	model, effort, provider := "", "", ""
-	if opt := modelConfigOption(options); opt != nil {
-		_ = json.Unmarshal(opt.Current, &model)
-	}
-	if opt := effortConfigOption(options); opt != nil {
-		_ = json.Unmarshal(opt.Current, &effort)
-	}
-	if opt := providerConfigOption(options); opt != nil {
-		_ = json.Unmarshal(opt.Current, &provider)
+	model, effort := "", ""
+	for _, option := range options {
+		switch option.Category {
+		case "model":
+			_ = json.Unmarshal(option.Current, &model)
+		case "thought_level":
+			_ = json.Unmarshal(option.Current, &effort)
+		}
 	}
 	previousModel, previousProvider := info.Model, info.Provider
 	info.Model, info.ThinkingEffort = model, effort
-	info.Provider = provider
+	info.Provider = ""
 	// Hermes publishes provider:model IDs, including custom:<slug>:model.
-	if strings.EqualFold(info.Agent, "hermes") || strings.EqualFold(info.Agent, "hermes-agent") || info.Agent == "" {
+	if strings.EqualFold(info.Agent, "hermes") || strings.EqualFold(info.Agent, "hermes-agent") {
 		prefix, rest, ok := strings.Cut(model, ":")
 		if prefix == "custom" {
 			if slug, tail, found := strings.Cut(rest, ":"); found && slug != "" && tail != "" {

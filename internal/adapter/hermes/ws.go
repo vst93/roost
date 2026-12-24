@@ -458,16 +458,8 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 			Text    *string `json:"text"`
 			Content *string `json:"content"`
 			Usage   *struct {
-				InputTokens      int `json:"input_tokens"`
-				OutputTokens     int `json:"output_tokens"`
-				CacheReadTokens  int `json:"cache_read_tokens"`
-				CacheWriteTokens int `json:"cache_write_tokens"`
-				ReasoningTokens  int `json:"reasoning_tokens"`
-				Input            int `json:"input"`
-				Output           int `json:"output"`
-				Reasoning        int `json:"reasoning"`
-				Prompt           int `json:"prompt"`
-				Completion       int `json:"completion"`
+				InputTokens  int `json:"input_tokens"`
+				OutputTokens int `json:"output_tokens"`
 			} `json:"usage"`
 			Status        string `json:"status"`
 			Error         string `json:"error"`
@@ -484,31 +476,7 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 		baseID := runtimeEventID(p.SessionID, p.Seq)
 		var tokens *core.Tokens
 		if d.Usage != nil {
-			in, out := d.Usage.InputTokens, d.Usage.OutputTokens
-			if in == 0 {
-				in = d.Usage.Input
-			}
-			if out == 0 {
-				out = d.Usage.Output
-			}
-			if in == 0 && d.Usage.Prompt > 0 {
-				in = max(0, d.Usage.Prompt-d.Usage.CacheReadTokens-d.Usage.CacheWriteTokens)
-			}
-			if out == 0 && d.Usage.Completion > 0 {
-				out = d.Usage.Completion
-			}
-			reasoning := d.Usage.ReasoningTokens
-			if reasoning == 0 {
-				reasoning = d.Usage.Reasoning
-			}
-			if in > 0 || out > 0 || d.Usage.CacheReadTokens > 0 || d.Usage.CacheWriteTokens > 0 {
-				// In/Out include cache and reasoning to match the transcript
-				// metadata convention; the bucket fields keep the breakdown.
-				tokens = &core.Tokens{
-					In: in + d.Usage.CacheReadTokens + d.Usage.CacheWriteTokens, Out: out,
-					CacheRead: d.Usage.CacheReadTokens, CacheWrite: d.Usage.CacheWriteTokens, Reasoning: reasoning,
-				}
-			}
+			tokens = &core.Tokens{In: d.Usage.InputTokens, Out: d.Usage.OutputTokens}
 		}
 		if text != "" || errText == "" {
 			ev := core.Event{
@@ -1212,7 +1180,6 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 		StoredSessionID string           `json:"stored_session_id"`
 		SessionKey      string           `json:"session_key"`
 		Prompts         []snapshotPrompt `json:"prompts"`
-		Info            infoFrame        `json:"info"`
 	}
 	res, err := w.call(ctx, "session.create", params)
 	if err != nil {
@@ -1243,7 +1210,7 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 		}
 		a.noteSubmitStatus(stored, rawSubmit)
 	}
-	session := core.Session{
+	return core.Session{
 		ID:       stored,
 		Source:   a.cfg.SourceID,
 		Title:    opts.Title,
@@ -1252,32 +1219,7 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 		Agent:    "hermes",
 		Updated:  time.Now(),
 		Writable: true,
-	}
-	// session.create already answers the new session's route (the profile's
-	// default model/provider, or the override the client sent). Carry it on the
-	// returned session so the composer shows what the first turn will run on
-	// before any usage frame or list refresh arrives.
-	if route := snap.Info.reading(); route != nil {
-		if route.Model != "" {
-			session.Model = route.Model
-		}
-		if route.Provider != "" {
-			session.Provider = route.Provider
-		}
-		if route.Cwd != "" {
-			session.Cwd = route.Cwd
-		}
-		if route.Context != nil {
-			session.ContextUsage = route.Context
-		}
-		if route.Reasoning.Raw != "" || route.Reasoning.Level != "" {
-			session.ThinkingEffort, session.ThinkingRaw = route.Reasoning.Level, route.Reasoning.Raw
-		}
-		if route.Agent != "" {
-			session.Agent = route.Agent
-		}
-	}
-	return session, nil
+	}, nil
 }
 
 // activeSessionRow is one entry of `session.active_list`: the gateway's own

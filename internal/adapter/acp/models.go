@@ -36,20 +36,7 @@ func (a *Adapter) Commands(ctx context.Context, session core.Session) ([]core.Co
 func modelConfigOption(options []configOption) *configOption {
 	for i := range options {
 		o := &options[i]
-		if strings.EqualFold(o.Category, "model") || strings.EqualFold(o.ID, "model") {
-			return o
-		}
-	}
-	return nil
-}
-
-// providerConfigOption finds a separate provider select when a peer exposes
-// one beside the model select. Hermes folds the provider into the model id,
-// while other ACP agents may name them as two config options.
-func providerConfigOption(options []configOption) *configOption {
-	for i := range options {
-		o := &options[i]
-		if strings.EqualFold(o.Category, "provider") || strings.EqualFold(o.ID, "provider") {
+		if o.Category == "model" || strings.EqualFold(o.ID, "model") {
 			return o
 		}
 	}

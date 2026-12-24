@@ -228,10 +228,6 @@ type Session struct {
 	ThinkingRaw string `json:"thinkingRaw,omitempty"`
 	// ContextUsage is the runtime’s latest reported context occupancy.
 	ContextUsage *ContextUsage `json:"contextUsage,omitempty"`
-	// TokenUsage is the runtime’s cumulative token accounting for the whole
-	// session, when it reports one. Runtimes that only record per-response
-	// usage leave this nil and the window sums the transcript instead.
-	TokenUsage *TokenUsage `json:"tokenUsage,omitempty"`
 	// Commands are the slash command names advertised by the runtime.
 	Commands []string `json:"commands,omitempty"`
 	// CommandDetails carries the descriptions and argument hints a runtime
@@ -557,26 +553,6 @@ type ContextUsage struct {
 	Size int64 `json:"size"`
 }
 
-// TokenUsage is a session's cumulative token accounting, split into the buckets
-// providers bill. Input excludes cache reads and writes; Output includes
-// Reasoning (the thinking portion of the output), so Total counts every token
-// once: Input + Output + CacheRead + CacheWrite.
-type TokenUsage struct {
-	Input      int64 `json:"input,omitempty"`
-	Output     int64 `json:"output,omitempty"`
-	CacheRead  int64 `json:"cacheRead,omitempty"`
-	CacheWrite int64 `json:"cacheWrite,omitempty"`
-	Reasoning  int64 `json:"reasoning,omitempty"`
-}
-
-// Total is every token moved through the model, each counted once.
-func (u TokenUsage) Total() int64 {
-	return u.Input + u.Output + u.CacheRead + u.CacheWrite
-}
-
-// Empty reports whether the runtime reported no token movement at all.
-func (u TokenUsage) Empty() bool { return u.Total() <= 0 }
-
 // SessionUsage is optional live model, reasoning depth and context information
 // from the runtime. Every field is "what the runtime last said", so a reader
 // that has a fresher report wins field by field rather than as a whole.
@@ -584,9 +560,6 @@ type SessionUsage struct {
 	Model    string        `json:"model,omitempty"`
 	Provider string        `json:"provider,omitempty"`
 	Context  *ContextUsage `json:"context,omitempty"`
-	// TokenUsage is the runtime’s cumulative session counters, when reported
-	// beside the context window.
-	TokenUsage *TokenUsage `json:"tokenUsage,omitempty"`
 	// Reasoning is the thinking depth, normalised; Raw keeps the runtime's word.
 	Reasoning   Reasoning `json:"reasoning,omitempty"`
 	Agent       string    `json:"agent,omitempty"`
@@ -594,65 +567,10 @@ type SessionUsage struct {
 	ServiceTier string    `json:"serviceTier,omitempty"`
 }
 
-// Tokens is a turn's token accounting, shown as small metadata. In and Out are
-// the totals the turn row shows; the bucket fields preserve the provider's
-// breakdown for summing a session's consumption (In includes cache reads and
-// writes when known, Out includes reasoning).
+// Tokens is a turn's token accounting, shown as small metadata.
 type Tokens struct {
-	In         int `json:"in,omitempty"`
-	Out        int `json:"out,omitempty"`
-	CacheRead  int `json:"cacheRead,omitempty"`
-	CacheWrite int `json:"cacheWrite,omitempty"`
-	Reasoning  int `json:"reasoning,omitempty"`
-}
-
-// Usage converts a turn's accounting into cumulative buckets without counting
-// cache tokens twice.
-func (t Tokens) Usage() TokenUsage {
-	cacheRead, cacheWrite := int64(t.CacheRead), int64(t.CacheWrite)
-	input := int64(t.In) - cacheRead - cacheWrite
-	if input < 0 {
-		input = 0
-	}
-	output := int64(t.Out)
-	reasoning := int64(t.Reasoning)
-	if reasoning > output {
-		reasoning = output
-	}
-	return TokenUsage{
-		Input: input, Output: output, CacheRead: cacheRead, CacheWrite: cacheWrite, Reasoning: reasoning,
-	}
-}
-
-// AggregateTokenUsage sums the turn accounting carried by a transcript. Events
-// that share an id are one response split across blocks, so they count once.
-func AggregateTokenUsage(events []Event, preview *Event) (TokenUsage, bool) {
-	var total TokenUsage
-	seen := map[string]bool{}
-	add := func(e Event) {
-		if e.Streaming || e.Tokens == nil || (e.Tokens.In == 0 && e.Tokens.Out == 0) {
-			return
-		}
-		if e.ID != "" {
-			if seen[e.ID] {
-				return
-			}
-			seen[e.ID] = true
-		}
-		u := e.Tokens.Usage()
-		total.Input += u.Input
-		total.Output += u.Output
-		total.CacheRead += u.CacheRead
-		total.CacheWrite += u.CacheWrite
-		total.Reasoning += u.Reasoning
-	}
-	for _, e := range events {
-		add(e)
-	}
-	if preview != nil {
-		add(*preview)
-	}
-	return total, !total.Empty()
+	In  int `json:"in,omitempty"`
+	Out int `json:"out,omitempty"`
 }
 
 // AskKind is what a pending request wants from the person.

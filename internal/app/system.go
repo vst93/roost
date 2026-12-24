@@ -167,14 +167,13 @@ func (a *App) notify(ask core.Ask) {
 	_ = n.Show()
 }
 func (a *App) setBadge() {
-	asks, unread := a.anyAsk(), a.unreadTotal()
-	n := tasks + unread
+	if a.win == nil {
+		return
+	}
+	n := a.anyAsk()
 	title := "roost"
 	if n > 0 {
 		title = fmt.Sprintf("roost · %d", n)
 	}
-	if a.win != nil {
-		a.win.SetTitle(title)
-	}
-	a.updateTray(tasks, unread)
+	a.win.SetTitle(title)
 }

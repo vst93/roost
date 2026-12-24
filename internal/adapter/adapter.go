@@ -37,9 +37,6 @@ type TranscriptPage struct {
 	Events  []core.Event
 	HasMore bool
 	Cursor  string
-	// TokenUsage is the whole transcript's cumulative accounting when the
-	// source can sum it beyond the returned page.
-	TokenUsage *core.TokenUsage
 }
 
 // TranscriptPager is an optional interface for adapters that support loading

@@ -100,12 +100,6 @@ func (a *App) startNewChat() {
 				a.newChat.err = err
 				return
 			}
-			// Make the created session visible before opening it: adapters that
-			// return the initial route/config on create (ACP config options, a
-			// Hermes session.info, Pi's session header) must not be replaced by an
-			// empty row when the first usage notice lands ahead of the list poll.
-			created := s
-			cl.Apply(core.Notice{Source: created.Source, Session: created.ID, SessionInfo: &created})
 			a.closeNewChat()
 			a.open(core.SessionKey{Source: s.Source, ID: s.ID})
 			if s.UnsentPrompt != "" {

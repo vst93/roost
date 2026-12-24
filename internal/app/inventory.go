@@ -224,12 +224,7 @@ func (a *App) inventorySelector() {
 			sig.Set(i)
 		}
 	})
-	a.glassSegmented(sig, nil, func(i int) (int, bool) {
-		if i < 0 || i >= len(choices) {
-			return 0, false
-		}
-		return a.inventoryAttention(choices[i])
-	}, labels...).Style(style.Grow(1))
+	a.glassSegmented(sig, nil, labels...).Style(style.Grow(1))
 }
 
 // inventoryLabel is the tab's name: the sources it groups, or the history.

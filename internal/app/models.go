@@ -85,7 +85,6 @@ func (a *App) fetchModels(k core.SessionKey, open *ui.Signal[bool], options *ui.
 		return
 	}
 	if cached, ok := a.modelCache[k]; ok && time.Since(cached.at) < modelCacheTTL {
-		a.seedRouteFromModelList(k, cached.options)
 		a.reconcileModelOptions(k, cached.options)
 		options.Set(cached.options)
 		errSig.Set(cached.err)
@@ -110,7 +109,6 @@ func (a *App) fetchModels(k core.SessionKey, open *ui.Signal[bool], options *ui.
 			if a.client != cl {
 				return
 			}
-			a.seedRouteFromModelList(k, list)
 			a.reconcileModelOptions(k, list)
 			if a.modelCache == nil {
 				a.modelCache = map[core.SessionKey]modelOptionCache{}
@@ -236,38 +234,6 @@ func optionMatchesSession(opt core.ModelOption, s core.Session) bool {
 		return true
 	}
 	return strings.EqualFold(s.Provider, providerID) || strings.EqualFold(s.Provider, provider)
-}
-
-// seedRouteFromModelList fills a session's route from the runtime's own
-// `current` model choice when no usage reading has arrived yet. It is the
-// compatibility path for runtimes whose session creation reports no route but
-// whose model catalog knows the current one.
-func (a *App) seedRouteFromModelList(k core.SessionKey, list []core.ModelOption) {
-	s, ok := a.client.Session(k)
-	if !ok || s.Model != "" {
-		return
-	}
-	for _, opt := range list {
-		if !opt.Current {
-			continue
-		}
-		model := optionRouteModel(opt)
-		if model == "" {
-			continue
-		}
-		provider := strings.TrimSpace(opt.Provider)
-		if provider == "" {
-			provider = strings.TrimSpace(optionRouteProvider(opt))
-		}
-		a.applySessionFields(k, func(s *core.Session) {
-			s.Model = model
-			if provider != "" {
-				s.Provider = provider
-			}
-		})
-		a.patchModelCacheCurrent(k, model, provider)
-		return
-	}
 }
 
 func (a *App) reconcileModelOptions(k core.SessionKey, list []core.ModelOption) {
