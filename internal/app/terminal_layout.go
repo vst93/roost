@@ -803,6 +803,17 @@ type termPaneState struct {
 	current, keyboard, ready bool
 }
 
+// termPaneMount is what a pane's mounted view depends on: its renderer and
+// whether the source can take keys. Readiness, errors, connection state and
+// overlays change without remounting the grid: remaking a focused grid dropped
+// its keyboard focus and left a dialog opened over it with a dead node to give
+// the focus back to.
+type termPaneMount struct {
+	native   *terminalScreen
+	mobile   *mobileTerminal
+	keyboard bool
+}
+
 func (a *App) terminalPaneState(t *termPane) termPaneState {
 	s, exists := a.client.Session(t.key)
 	current := exists && identityOf(s) == identityOf(t.pane) && a.connected(t.key)
@@ -821,8 +832,12 @@ func (a *App) watchTerminalScreen(t *termPane) *ui.Memo[termPaneState] {
 		}
 		st := a.settings.Get()
 		if !t.native.paddingMatches(st.TerminalPaddingX, st.TerminalPaddingY) {
+			wasFocused := a.term == t && t.native.grid.Valid() && t.native.grid.Focused()
 			t.native.Close()
 			t.native, _ = a.newTerminalScreen(t)
+			if wasFocused {
+				t.focusGrid = true
+			}
 		}
 	})
 	state := ui.NewMemo(func() termPaneState {
@@ -870,9 +885,10 @@ func (a *App) terminalPaneBody(t *termPane, state *ui.Memo[termPaneState]) {
 	// that is already open, or returning to a warm one), so the grid's own draw
 	// is not always rerun. This watches revisions and hands the keyboard to the
 	// mounted grid when a request is pending, in both the single-pane and split
-	// views, before anything else can leave focus behind.
+	// views, before anything else can leave focus behind. A dialog holds the
+	// keyboard while one is open; the request waits for its close.
 	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
-		if t == nil || !a.termLive(t) || a.term != t || !t.focusGrid {
+		if t == nil || !a.termLive(t) || a.term != t || !t.focusGrid || a.navigationBlocked() {
 			return
 		}
 		grid := a.paneGrid(t)
@@ -884,24 +900,31 @@ func (a *App) terminalPaneBody(t *termPane, state *ui.Memo[termPaneState]) {
 			}
 		}
 	})
-	ui.DynamicOn(state.Get, func(p termPaneState) {
+	ui.DynamicOn(func() termPaneMount {
+		p := state.Get()
+		return termPaneMount{native: p.native, mobile: p.mobile, keyboard: p.keyboard}
+	}, func(m termPaneMount) {
 		st := a.settings.Get()
-		if p.mobile != nil {
-			p.mobile.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, p.ready)
+		ready := state.Peek().ready
+		if m.mobile != nil {
+			m.mobile.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, ready)
 			return
 		}
-		if p.native == nil {
+		if m.native == nil {
 			a.terminalTextView(t)
 			return
 		}
-		t.nativeFocused = p.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, p.keyboard && p.ready, a.term == t)
+		t.nativeFocused = m.native.draw(t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, m.keyboard && ready, a.term == t)
 	})
 	ui.Watch(func() uint64 { return a.rev.Get() }, func(_, _ uint64) {
 		if !a.termLive(t) {
 			return
 		}
 		st := a.settings.Get()
+		p := state.Peek()
+		ready := p.keyboard && p.ready
 		if t.mobile != nil {
+			t.mobile.setReady(p.ready)
 			t.mobile.noteSize(t)
 			t.mobile.applyLook(a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect)
 			return
@@ -909,6 +932,7 @@ func (a *App) terminalPaneBody(t *termPane, state *ui.Memo[termPaneState]) {
 		if t.native == nil {
 			return
 		}
+		t.native.setReady(t, ready)
 		t.native.allowCursor(a.term == t)
 		t.native.noteSize(t)
 		t.native.applyLook(a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect)

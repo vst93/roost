@@ -1076,7 +1076,7 @@ func (s *mobileTerminal) draw(t *termPane, pal Palette, cursorStyle string, font
 		}
 		s.mu.Unlock()
 		if t != nil {
-			t.nativeFocused = in && ready
+			t.nativeFocused = in
 		}
 		s.scheduleRepaint()
 	})
@@ -1089,15 +1089,36 @@ func (s *mobileTerminal) draw(t *termPane, pal Palette, cursorStyle string, font
 	s.mu.Lock()
 	s.grid = box
 	s.mu.Unlock()
-	if t != nil && t.focusGrid {
-		box.Focus()
-		if box.Focused() {
-			t.focusGrid = false
-		} else if s.app != nil {
-			s.app.retryPaneGridFocus(ui.Current(), t)
+	if t != nil && (t.focusGrid || t.nativeFocused && s.app != nil && s.app.term == t) {
+		if s.app != nil && s.app.navigationBlocked() {
+			t.focusGrid = true
+		} else {
+			box.Focus()
+			if box.Focused() {
+				t.focusGrid = false
+			} else if s.app != nil {
+				t.focusGrid = true
+				s.app.retryPaneGridFocus(ui.Current(), t)
+			}
 		}
 	}
 	return box.Focused()
+}
+
+// setReady follows whether the pane can take keys without remaking the grid,
+// keeping the keyboard and the cursor attached as connection and overlay state
+// change.
+func (s *mobileTerminal) setReady(ready bool) {
+	if s == nil || s.closed.Load() {
+		return
+	}
+	s.mu.Lock()
+	changed := s.ready != ready
+	s.ready = ready
+	s.mu.Unlock()
+	if changed {
+		s.scheduleRepaint()
+	}
 }
 
 func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {

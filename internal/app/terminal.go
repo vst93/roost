@@ -956,7 +956,7 @@ func (a *App) retryPaneGridFocusN(c *ui.Context, t *termPane, tries int) {
 		return
 	}
 	c.After(8*time.Millisecond, func() {
-		if !a.termLive(t) || a.term != t || !t.focusGrid {
+		if !a.termLive(t) || a.term != t || !t.focusGrid || a.navigationBlocked() {
 			return
 		}
 		grid := a.paneGrid(t)

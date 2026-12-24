@@ -26,6 +26,7 @@ type terminalScreen struct {
 	conn                *paneKeyboard
 	last                adapter.Screen
 	pal                 Palette
+	ready               bool
 	cols, rows          int
 	cursor, initialized bool
 	cursorAllowed       bool
@@ -919,18 +920,23 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 			grid = grid.OnShortcut(chord.Mods, chord.Key, s.toggleTerminal)
 		}
 	}
-	if t.focusGrid {
-		grid.Focus()
-		if grid.Focused() {
-			t.focusGrid = false
-		} else if s.app != nil {
-			s.app.retryPaneGridFocus(c, t)
+	s.ready = ready
+	if t.focusGrid || t.nativeFocused && selected {
+		// Keep a persistent grid focused across a remount, but never let an
+		// unfocused split tile's stale flag pull focus away from the selected
+		// one. A focus request that cannot land during this build stays pending
+		// for the retry rather than being dropped.
+		if s.app != nil && s.app.navigationBlocked() {
+			t.focusGrid = true
+		} else {
+			grid.Focus()
+			if grid.Focused() {
+				t.focusGrid = false
+			} else if s.app != nil {
+				t.focusGrid = true
+				s.app.retryPaneGridFocus(c, t)
+			}
 		}
-	} else if t.nativeFocused && selected {
-		// Keep a persistent grid focused across a state remount, but never let
-		// an unfocused split tile's stale flag pull focus away from the selected
-		// one.
-		grid.Focus()
 	}
 
 	s.grid = grid
@@ -940,8 +946,8 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 		// The pane is not made again for a press on its keyboard button:
 		// what that press decided is kept here as it happens, the bytes it
 		// takes too.
-		t.nativeFocused = on && ready
-		s.conn.ready.Store(on && ready)
+		t.nativeFocused = on
+		s.conn.ready.Store(on && s.ready)
 		if s.live.Load() {
 			return
 		}
@@ -978,4 +984,33 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 	}
 	s.conn.ready.Store(ready && focused)
 	return focused
+}
+
+// setReady follows whether the pane can take keys without remaking the grid:
+// connection, error and overlay state change readiness while the focused grid
+// stays mounted, so a dialog still has the same node to give the keyboard back
+// to and the stream's readiness follows.
+func (s *terminalScreen) setReady(t *termPane, ready bool) {
+	if s == nil || s.ready == ready {
+		return
+	}
+	s.ready = ready
+	focused := s.grid.Valid() && s.grid.Focused()
+	s.conn.ready.Store(ready && focused)
+	if t != nil {
+		t.nativeFocused = focused
+	}
+	if s.live.Load() {
+		return
+	}
+	cursor := ready && focused
+	if cursor == s.cursor && s.initialized {
+		return
+	}
+	if cursor {
+		s.view.Feed([]byte("\x1b[?25h"))
+	} else {
+		s.view.Feed([]byte("\x1b[?25l"))
+	}
+	s.cursor, s.initialized = cursor, true
 }
