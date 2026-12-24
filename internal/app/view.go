@@ -2474,21 +2474,6 @@ func (a *App) header(bar ui.TitleBar) {
 					return a.titleForKey(a.selected.Peek())
 				}).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 				a.headerStatus()
-				ui.Show(func() bool {
-					a.rev.Get()
-					meta, _ := a.headerSessionMeta()
-					return meta != "" && a.headerShowMeta()
-				}, func() {
-					ui.Text(func() string {
-						a.rev.Get()
-						meta, _ := a.headerSessionMeta()
-						return meta
-					}).Style(style.Font(MonoCode), style.FontSize(11), style.TextColor(a.pal.Text3), style.Shrink(1), style.MinWidth(0), style.MaxWidth(headerMetaMax), style.SingleLine(true), style.Ellipsis("…")).Tooltip(func() string {
-						a.rev.Get()
-						_, full := a.headerSessionMeta()
-						return full
-					})
-				})
 			})
 		})
 		ui.Spacer().PassThrough(true)
@@ -2535,45 +2520,6 @@ func (a *App) headerAgentMark() {
 			ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(S("tab.terminal")).Tooltip(S("tab.terminal"))
 		}
 	})
-}
-
-// headerSessionMeta is the short metadata line beside the title and the full
-// text its tooltip carries.
-func (a *App) headerSessionMeta() (string, string) {
-	s, ok := a.session()
-	if !ok {
-		return "", ""
-	}
-	meta, fullMeta := s.Cwd, s.Cwd
-	if meta == "" {
-		source := a.sourceOf(s.Source)
-		if conn, ok := a.client.Conn(s.Source); ok {
-			source = conn.Source
-		}
-		meta = view.SourceLabel(source)
-		fullMeta = meta
-		if meta == string(s.Source) {
-			meta, fullMeta = "", ""
-		}
-	} else {
-		meta = view.ToolTarget(meta)
-	}
-	if a.local.Get(s.Key()).Title != "" {
-		if meta != "" {
-			meta += " · "
-		}
-		meta += S("localTitle.marker")
-	}
-	return meta, fullMeta
-}
-
-// headerShowMeta reports whether the header has room for the metadata line.
-func (a *App) headerShowMeta() bool {
-	paneWidth, _ := windowSize()
-	if wide() {
-		paneWidth -= a.sidebarWidth
-	}
-	return paneWidth >= 640
 }
 
 // headerStatusKey is the header's quiet status word. A revision that leaves it
@@ -2926,9 +2872,6 @@ func phoneHeaderTitleWidthFor(w float32) float32 {
 	return min(float32(240), max(float32(88), w*.42))
 }
 
-// headerMetaMax bounds the path beside the title: the title names the
-// conversation, and a long directory must not push it out of the bar.
-const headerMetaMax float32 = 180
 const headerActionSize = 30
 
 func (a *App) tapMin() float32 {
