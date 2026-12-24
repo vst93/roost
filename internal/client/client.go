@@ -1296,17 +1296,18 @@ func (c *Client) SetEffort(ctx context.Context, s core.Session, effortID string)
 	return manager.SetEffort(ctx, s, effortID)
 }
 
-// RenamePane sets or clears a runtime's own pane label.
-func (c *Client) RenamePane(ctx context.Context, session core.Session, label *string) error {
+// RenameSession sets the runtime's own name for one session: a herdr pane
+// label or a hermes conversation title. An empty title clears a manual name.
+func (c *Client) RenameSession(ctx context.Context, session core.Session, title string) error {
 	conn, ok := c.Conn(session.Source)
 	if !ok || conn.Adapter == nil {
 		return &adapter.Unavailable{Err: errors.New("no connection for " + string(session.Source))}
 	}
-	renamer, ok := conn.Adapter.(adapter.PaneRenamer)
+	renamer, ok := conn.Adapter.(adapter.SessionRenamer)
 	if !ok {
-		return &adapter.Unsupported{What: "pane label rename"}
+		return &adapter.Unsupported{What: "session rename"}
 	}
-	return renamer.RenamePane(ctx, session, label)
+	return renamer.RenameSession(ctx, session, title)
 }
 
 // Interrupt stops a turn.

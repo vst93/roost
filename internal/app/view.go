@@ -198,8 +198,7 @@ func (a *App) View() {
 // or streaming remaking the controls of the dialog that is already open.
 func (a *App) overlays() {
 	a.queueDetailView()
-	a.localTitleView()
-	a.paneLabelView()
+	a.renameView()
 	a.requestsView()
 	a.localRecoveryView()
 	a.draftsView()
@@ -2287,12 +2286,13 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 	})
 }
 func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
-	m.Item(S("localTitle.title")).OnClick(func() {
-		a.openLocalTitle(s.Key())
-	})
-	if a.paneRenamer(s.Source) != nil {
-		m.Item(S("menu.renamePaneLabel")).OnClick(func() {
-			a.openPaneLabel(s.Key())
+	if a.sessionRenamer(s.Source) != nil {
+		label := S("menu.renamePaneLabel")
+		if a.renameTitled(s.Source) {
+			label = S("menu.renameSession")
+		}
+		m.Item(label).OnClick(func() {
+			a.openRename(s.Key())
 		})
 	}
 	pinLabel := S("sidebar.pin")

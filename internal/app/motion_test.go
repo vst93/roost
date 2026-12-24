@@ -189,9 +189,7 @@ func TestDialogsOpenUnderReduceMotion(t *testing.T) {
 			waitSessions(t, a)
 			a.open(a.groups()[0].Rows[0].Session.Key())
 			waitLoad(t, a)
-			open := map[string]func(){"shortcut guide": a.openShortcutHelp, "requests": a.openRequests, "queues": a.openQueues, "drafts": a.openDrafts, "local title": func() {
-				a.openLocalTitle(a.selected.Get())
-			}}
+			open := map[string]func(){"shortcut guide": a.openShortcutHelp, "requests": a.openRequests, "queues": a.openQueues, "drafts": a.openDrafts}
 			for name, fn := range open {
 				func() {
 					defer func() {

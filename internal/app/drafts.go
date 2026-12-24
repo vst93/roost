@@ -82,8 +82,7 @@ func (a *App) filterLocalDrafts(items []localDraft, query string) []localDraft {
 func (a *App) openDrafts() {
 	a.requestReveal = nil
 	a.requestPanel = nil
-	a.titlePanel = nil
-	a.paneLabelPanel = nil
+	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.queueDetail = nil

@@ -153,13 +153,11 @@ Settings entry may perform existing discovery, so native fixtures must keep the
 allowlist isolated; unit checks do not invoke real discovery. Opening this guide
 is not a promise to suspend polling, in-flight requests or armed queue scheduling.
 
-Local conversation titles: `docs/evidence/local-titles/` verifies per-source label
-persistence, original-title search, native context-menu target, explicit reset/save,
-write failure, absent-source inventories and sealed local state. Focused checks:
-`go test ./internal/store ./internal/view ./internal/app -run '^TestLocalTitle'`,
-including `-race` for this new scope. For native context menus, convert window-local
-accessibility bounds using the window's screen origin before clicking. Title editing
-must record no runtime rename/send RPC and must preserve drafts/uncertain queues.
+Session rename: roost keeps no local title. The service owns the name: herdr through
+`pane.rename` (empty clears the pane label), Hermes through the mutation-snapshot fence
+and `PATCH /api/sessions/{id}`, and saved history sources offer no rename at all.
+Focused checks: `go test ./internal/store ./internal/view ./internal/app ./internal/adapter/hermes -run 'TestRename|TestLegacyLocalTitle|TestNormalizeTitle|TestSidebarTitles'`.
+Legacy `title` fields in old `local.json` files still load (so no store is sealed) and are ignored.
 
 Loaded-history find options: `docs/evidence/find-options/` covers literal scope/case
 matching, tool/reasoning expansion, cross-source reset, delayed-result invalidation,

@@ -36,7 +36,12 @@ func TestRequestsInventoryIsolationCopiesAndNoAnswerData(t *testing.T) {
 	for _, ask := range []core.Ask{z, y, x} {
 		seedRequest(a, ask)
 	}
-	a.local.SetTitle(requestSession(x), "", "Local review")
+	if s, ok := a.client.Session(requestSession(x)); ok {
+		s.Title = "Local review"
+		a.client.Apply(core.Notice{Source: s.Source, Session: s.ID, SessionInfo: &s})
+	} else {
+		t.Fatal("no session for the review request")
+	}
 	a.askField(askFieldKey(x.Key(), "branch")).Set("PRIVATE ANSWER VALUE")
 	a.askDrafts[askFieldKey(y.Key(), "secret")] = "PRIVATE SECRET VALUE"
 	before := a.local.All()

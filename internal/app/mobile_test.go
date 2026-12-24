@@ -370,10 +370,10 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 			waitLoad(t, a)
 		}
 		a.openFind()
-	}}, {"localTitle", func(a *App, t *testing.T) {
+	}}, {"rename", func(a *App, t *testing.T) {
 		g := a.groups()
 		if len(g) > 0 && len(g[0].Rows) > 0 {
-			a.openLocalTitle(g[0].Rows[0].Session.Key())
+			a.openRename(g[0].Rows[0].Session.Key())
 		}
 	}}, {"sourceSettings", func(a *App, t *testing.T) {
 		g := a.groups()

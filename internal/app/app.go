@@ -387,8 +387,7 @@ type App struct {
 	local               *store.Local
 	requestReveal       *core.Ask
 	requestPanel        *requestPanel
-	titlePanel          *localTitlePanel
-	paneLabelPanel      *paneLabelPanel
+	renamePanel         *renamePanel
 	shortcutPanel       *shortcutHelp
 	herdrGuide          *herdrGuideState
 	shortcutsGen        int
@@ -1086,8 +1085,7 @@ func (a *App) open(k core.SessionKey) {
 	a.resetRoutePicker()
 	a.requestReveal = nil
 	a.requestPanel = nil
-	a.titlePanel = nil
-	a.paneLabelPanel = nil
+	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
@@ -1251,8 +1249,7 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.dismissMobileDrawerForNavigation()
 	a.requestReveal = nil
 	a.requestPanel = nil
-	a.titlePanel = nil
-	a.paneLabelPanel = nil
+	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
@@ -1932,7 +1929,7 @@ func queueHasFailure(q []queuedMessage) bool {
 
 func (a *App) localOf(k core.SessionKey) view.LocalState {
 	st := a.local.Get(k)
-	return view.LocalState{Title: st.Title, Pinned: st.Pinned, Draft: st.Draft, Queued: len(st.Queue) + len(a.queued[k]), Failed: st.Failed != "" || (st.QueueSending && !a.draining[k]) || queueHasFailure(a.queued[k]), Unread: st.Unread}
+	return view.LocalState{Pinned: st.Pinned, Draft: st.Draft, Queued: len(st.Queue) + len(a.queued[k]), Failed: st.Failed != "" || (st.QueueSending && !a.draining[k]) || queueHasFailure(a.queued[k]), Unread: st.Unread}
 }
 func (a *App) applyLook() {
 	s := a.settings.Get()
@@ -2097,7 +2094,7 @@ func (a *App) connected(k core.SessionKey) bool {
 }
 func (a *App) send() {
 	text := a.composer.Get()
-	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.titlePanel != nil || a.paneLabelPanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
+	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.renamePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
 		return
 	}
 	a.impactHaptic()
@@ -2277,8 +2274,21 @@ func (a *App) groups() []view.Group {
 		if conn, ok := a.client.Conn(sessions[i].Source); ok && conn.State != client.StateConnected {
 			sessions[i].Status = core.StatusUnknown
 		}
+		stripSidebarLive(&sessions[i])
 	}
 	return view.Sidebar(sessions, a.localOf)
+}
+
+// stripSidebarLive removes the fields a live runtime pushes as the chat view's
+// own readings. A sidebar row shows identity, status and activity, and the list
+// compares its items by value: leaving the usage counters, model route and
+// advertised commands in a row's session would remake every row — and drop the
+// hover on the row under the pointer — on each Hermes usage push.
+func stripSidebarLive(s *core.Session) {
+	s.ContextUsage = nil
+	s.TokenUsage = nil
+	s.Commands = nil
+	s.CommandDetails = nil
 }
 func (a *App) asksOf(k core.SessionKey) []core.Ask {
 	return a.client.AsksFor(k)

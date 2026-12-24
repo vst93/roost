@@ -7,7 +7,7 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
-func TestRenamePaneUsesHerdrLabelAndClear(t *testing.T) {
+func TestRenameSessionUsesHerdrLabelAndClear(t *testing.T) {
 	var calls []map[string]any
 	sock := fakeHerdrSocket(t, func(method string, params json.RawMessage) any {
 		if method == "pane.rename" {
@@ -22,11 +22,10 @@ func TestRenamePaneUsesHerdrLabelAndClear(t *testing.T) {
 	a := New(Config{Socket: sock, SourceID: "src"})
 	defer a.Close()
 	s := core.Session{ID: "w1:p1", Workspace: "w1", Tab: "w1:t1"}
-	label := "  Build server  "
-	if err := a.RenamePane(t.Context(), s, &label); err != nil {
+	if err := a.RenameSession(t.Context(), s, "  Build server  "); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.RenamePane(t.Context(), s, nil); err != nil {
+	if err := a.RenameSession(t.Context(), s, ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(calls) != 2 {
@@ -42,7 +41,7 @@ func TestRenamePaneUsesHerdrLabelAndClear(t *testing.T) {
 	if _, ok := calls[1]["pane_id"]; !ok {
 		t.Fatalf("clear lost pane id: %v", calls[1])
 	}
-	if err := a.RenamePane(t.Context(), core.Session{}, nil); err == nil {
+	if err := a.RenameSession(t.Context(), core.Session{}, ""); err == nil {
 		t.Fatal("empty pane id was accepted")
 	}
 }

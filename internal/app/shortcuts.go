@@ -508,7 +508,7 @@ func (a *App) shortcutOpenGuide() {
 }
 
 func (a *App) shortcutFind() {
-	if a.screen.Get() != ScreenChat || a.termOpen.Get() || a.shortcutPanel != nil || a.herdrGuide != nil || a.requestPanel != nil || a.titlePanel != nil || a.paneLabelPanel != nil || a.confirm.open || a.drafts != nil || a.queues != nil || a.localRecovery || a.attachmentPreview != nil {
+	if a.screen.Get() != ScreenChat || a.termOpen.Get() || a.shortcutPanel != nil || a.herdrGuide != nil || a.requestPanel != nil || a.renamePanel != nil || a.confirm.open || a.drafts != nil || a.queues != nil || a.localRecovery || a.attachmentPreview != nil {
 		return
 	}
 	a.openFind()
@@ -538,7 +538,7 @@ func (a *App) shortcutClose() {
 		}
 		return
 	}
-	if a.requestPanel != nil || a.titlePanel != nil || a.paneLabelPanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.attachmentPreview != nil || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery {
+	if a.requestPanel != nil || a.renamePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.attachmentPreview != nil || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery {
 		return
 	}
 	if a.screen.Get() == ScreenChat {

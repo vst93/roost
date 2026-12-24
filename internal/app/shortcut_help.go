@@ -64,7 +64,6 @@ func shortcutEntriesForSettings(goos string, enterSends bool, settings store.Set
 		// Panels, local data and navigation actions without default chords.
 		{"drafts", "panels", "drafts.title", keys("drafts"), "help.drafts", true},
 		{"queues", "panels", "queues.title", keys("queues"), "help.queues", true},
-		{"title", "panels", "localTitle.title", "", "localTitle.hint", true},
 		{"requests", "panels", "requests.title", "", "requests.hint", true},
 		// Fixed interaction keys, not rebindable commands.
 		{"findNext", "reading", "help.findNext", "Enter / Shift+Enter", "help.findNextHint", false},
@@ -105,7 +104,7 @@ func sessionNumberKeys(goos string, settings store.Settings) string {
 }
 
 func (a *App) shortcutHelpBlocked() bool {
-	return a.requestPanel != nil || a.titlePanel != nil || a.paneLabelPanel != nil || a.herdrGuide != nil || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery
+	return a.requestPanel != nil || a.renamePanel != nil || a.herdrGuide != nil || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery
 }
 func (a *App) openShortcutHelp() {
 	if a.shortcutHelpBlocked() {
@@ -163,8 +162,6 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 	switch id {
 	case "requests":
 		a.openRequests()
-	case "title":
-		a.openLocalTitle(a.selected.Get())
 	case "search":
 		a.focusSidebarSearch()
 	case "drafts":

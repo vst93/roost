@@ -225,7 +225,7 @@ func readLocal(path string) (map[string]*SessionLocal, error) {
 		if d.Decode(&st) != nil {
 			return nil, ErrLocalInvalid
 		}
-		if title, err := NormalizeLocalTitle(st.Title); err != nil || title != st.Title {
+		if title, err := NormalizeTitle(st.Title); err != nil || title != st.Title {
 			return nil, ErrLocalInvalid
 		}
 		for _, text := range st.Queue {
@@ -384,7 +384,7 @@ func (l *Local) mutate(k core.SessionKey, fn func(*SessionLocal) error, persist 
 	if err := fn(&next); err != nil {
 		return err
 	}
-	title, err := NormalizeLocalTitle(next.Title)
+	title, err := NormalizeTitle(next.Title)
 	if err != nil {
 		return err
 	}

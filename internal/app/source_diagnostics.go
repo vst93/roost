@@ -108,8 +108,7 @@ func (a *App) openSourceSettings(id core.SourceID) {
 	}
 	a.requestReveal = nil
 	a.requestPanel = nil
-	a.titlePanel = nil
-	a.paneLabelPanel = nil
+	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil

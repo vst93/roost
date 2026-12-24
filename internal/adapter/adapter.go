@@ -212,11 +212,13 @@ type ScreenFreshReader interface {
 	ReadScreenFresh(ctx context.Context, sessionID string) (Screen, error)
 }
 
-// PaneRenamer sets the runtime's own label for one pane. A nil label clears the
-// manual label and lets the runtime fall back to its own title. The rename is a
-// runtime change, not a local display override.
-type PaneRenamer interface {
-	RenamePane(ctx context.Context, session core.Session, label *string) error
+// SessionRenamer sets the runtime's own name for one session — a herdr pane
+// label or a Hermes conversation title. An empty title clears the manual name
+// and lets the runtime fall back to its own. The name lives in the service, so
+// every client sees it; roost keeps no local override. History sources do not
+// implement it: a saved conversation cannot be renamed.
+type SessionRenamer interface {
+	RenameSession(ctx context.Context, session core.Session, title string) error
 }
 
 // TerminalInput submits one explicit line to the addressed terminal.

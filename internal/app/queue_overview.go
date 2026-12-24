@@ -61,8 +61,7 @@ func (a *App) openQueues() {
 	}
 	a.requestReveal = nil
 	a.requestPanel = nil
-	a.titlePanel = nil
-	a.paneLabelPanel = nil
+	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.drafts = nil
 	a.queueDetail = nil

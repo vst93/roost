@@ -21,8 +21,11 @@ func TestPhoneHeaderDropsStatusDotAndShortensLongTitles(t *testing.T) {
 	a.open(k)
 	waitLoad(t, a)
 	full := "workspace/feature/very-long-branch-name-for-phone"
-	if err := a.local.SetTitle(k, "", full); err != nil {
-		t.Fatal(err)
+	if s, ok := a.client.Session(k); ok {
+		s.Title = full
+		a.client.Apply(core.Notice{Source: k.Source, Session: k.ID, SessionInfo: &s})
+	} else {
+		t.Fatal("no session to retitle")
 	}
 	a.refresh()
 	for _, width := range []float32{320, 390} {
