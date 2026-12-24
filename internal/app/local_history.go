@@ -101,7 +101,7 @@ func (a *App) syncLocalHistory() {
 	for _, src := range visibleEnabledSources(a.settings.Get(), a.historyInstalled) {
 		if defaultHistorySource(src) {
 			wanted[src.ID] = true
-			a.client.Add(a.ctx, src, a.build)
+			a.addSource(a.client, src)
 		}
 	}
 	for _, conn := range a.client.Conns() {

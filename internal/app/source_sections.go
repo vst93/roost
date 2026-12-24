@@ -219,7 +219,7 @@ func (a *App) sourcesPanelKey(s store.Settings, compact bool) string {
 		if sourceSection(s, src) != a.settingsSection {
 			continue
 		}
-		fmt.Fprintf(&b, "|%s:%s:%s:%s:%v:%v", src.ID, src.Kind, src.Name, src.Addr, src.Remote, s.Enabled(src.ID))
+		fmt.Fprintf(&b, "|%s:%s:%s:%s:%v:%v:%s", src.ID, src.Kind, src.Name, src.Addr, src.Remote, s.Enabled(src.ID), a.latencyValueText(src.ID))
 		if conn, ok := a.client.Conn(src.ID); ok {
 			fmt.Fprintf(&b, ":%v", conn.State)
 		}
@@ -286,6 +286,7 @@ func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 				ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(col))
 			})
 			ui.Text(view.KindLabel(src.Kind)+" · "+string(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+			ui.Text(a.latencyValueText(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 			if !enabled {
 				ui.Text(S("source.disabled")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 			} else if src.Kind.ReadOnly() {

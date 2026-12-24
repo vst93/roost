@@ -826,13 +826,16 @@ func (a *App) sectionTitle(title string) {
 }
 
 type sourceDiagKey struct {
-	id       core.SourceID
-	exists   bool
-	enabled  bool
-	state    client.State
-	errText  string
-	retrying bool
-	source   core.Source
+	id             core.SourceID
+	exists         bool
+	enabled        bool
+	state          client.State
+	errText        string
+	retrying       bool
+	source         core.Source
+	latency        string
+	latencyManual  string
+	latencyTesting bool
 }
 
 func (a *App) sourceFields() {
@@ -864,6 +867,9 @@ func (a *App) sourceFields() {
 			k.source = conn.Source
 		}
 		k.retrying = a.sourceRetrying[src.ID]
+		k.latency = a.latencyValueText(src.ID)
+		k.latencyManual = a.latencyManualText(src.ID)
+		k.latencyTesting = a.latencyTesting[src.ID] || (a.client != nil && a.client.LatencyMeasuring(src.ID))
 		return k
 	}, func(k sourceDiagKey) {
 		if k.id == "" {
@@ -1805,6 +1811,8 @@ func (a *App) replaceConnections() {
 	a.closeQueues()
 	a.drafts = nil
 	a.sourceRetrying = nil
+	a.latencyTesting = nil
+	a.latencyResult = nil
 	a.findTarget = nil
 	a.queueDetail = nil
 	if a.term != nil && a.term.original {
@@ -1836,13 +1844,13 @@ func (a *App) replaceConnections() {
 	old.Close()
 	for _, src := range sources {
 		if defaultHistorySource(src) {
-			cl.Add(a.ctx, src, a.build)
+			a.addSource(cl, src)
 		}
 	}
 	go func() {
 		for _, src := range sources {
 			if !defaultHistorySource(src) {
-				cl.Add(a.ctx, src, a.build)
+				a.addSource(cl, src)
 			}
 		}
 	}()

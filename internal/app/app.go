@@ -526,6 +526,8 @@ type App struct {
 	findMarkdownCache          map[string]findMarkdownCacheEntry
 	form                       settingsForm
 	sourceRetrying             map[core.SourceID]bool
+	latencyTesting             map[core.SourceID]bool
+	latencyResult              map[core.SourceID]sourceLatencyTest
 	connErrMu                  sync.Mutex
 	connDownSince              map[core.SourceID]time.Time
 	resumeAt                   time.Time
@@ -679,7 +681,7 @@ func (a *App) Start() {
 	sources := visibleEnabledSources(s, nil)
 	seeded := a.seedCachedSources(sources)
 	for _, src := range sources {
-		a.client.Add(a.ctx, src, a.build)
+		a.addSource(a.client, src)
 	}
 	if seeded && a.autoSelect && !a.hasSel.Get() && len(a.client.Sessions()) > 0 {
 		// The cached list is already on screen: open the same first row a
@@ -1781,6 +1783,7 @@ func (a *App) ResumeConnections() {
 	}
 	a.lastResume = time.Now()
 	a.resumeMu.Unlock()
+	a.client.ResumeLatency()
 	ctx := a.ctx
 	if ctx == nil {
 		ctx = context.Background()

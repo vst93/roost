@@ -116,6 +116,12 @@ type Client struct {
 	// background is true while the window is hidden/minimised: live push streams
 	// stay connected, but the periodic reconciliation list runs slower.
 	background bool
+	// latency holds the latest in-memory round-trip reading per source and the
+	// auto-probe schedule. It is never persisted and never polled on a timer.
+	latency      map[core.SourceID]*latencyState
+	probes       map[core.SourceID]LatencyProbe
+	latencyNow   func() time.Time
+	latencyAfter func(time.Duration, func()) func() bool
 }
 
 // New builds an empty client.
@@ -135,6 +141,10 @@ func New() *Client {
 		roomsAt:      map[core.SourceID]time.Time{},
 		waiting:      map[core.SourceID]bool{},
 		lastNotice:   map[core.SourceID]time.Time{},
+		latency:      map[core.SourceID]*latencyState{},
+		probes:       map[core.SourceID]LatencyProbe{},
+		latencyNow:   time.Now,
+		latencyAfter: defaultLatencyAfter,
 	}
 }
 
@@ -383,6 +393,9 @@ func (c *Client) SetBackground(background bool) {
 		return
 	}
 	c.background = background
+	if background {
+		c.stopLatencyTimersLocked()
+	}
 	for _, conn := range c.conns {
 		if conn.pace != nil {
 			select {
@@ -540,6 +553,7 @@ func (c *Client) pump(ctx context.Context, conn *Conn) (held time.Duration, err 
 		}
 	}
 	c.mu.Unlock()
+	c.scheduleLatencyAfterConnect(conn.Source.ID)
 	c.stateChanged()
 	c.notify(core.Notice{Source: conn.Source.ID})
 	// Rooms are read beside the session list instead of before its notice: a
@@ -1450,6 +1464,7 @@ func (c *Client) refresh(ctx context.Context, conn *Conn, force, rooms bool) (bo
 		return false, context.Canceled
 	}
 	before := c.sourceSessionsLocked(id)
+	wasConnected := conn.State == StateConnected
 	conn.State, conn.Err = StateConnected, nil
 	delete(c.status, id)
 	for i := range sessions {
@@ -1468,6 +1483,9 @@ func (c *Client) refresh(ctx context.Context, conn *Conn, force, rooms bool) (bo
 		c.lastNotice[id] = time.Now()
 	}
 	c.mu.Unlock()
+	if !wasConnected {
+		c.scheduleLatencyAfterConnect(id)
+	}
 	c.refreshRooms(ctx, conn, force || rooms)
 	// An identical list is not proof the open transcript is unchanged while a
 	// turn is still running: a file-backed agent appends intermediate replies and
@@ -1665,6 +1683,15 @@ func (c *Client) remove(id core.SourceID, readOnlyOnly bool) {
 	delete(c.roomsAt, id)
 	delete(c.waiting, id)
 	delete(c.lastNotice, id)
+	if st := c.latency[id]; st != nil {
+		if st.timerStop != nil {
+			st.timerStop()
+			st.timerStop = nil
+		}
+		st.timerGen++
+	}
+	delete(c.latency, id)
+	delete(c.probes, id)
 	c.mergeLocked(id, nil)
 	a := conn.Adapter
 	c.mu.Unlock()
@@ -1683,6 +1710,7 @@ func (c *Client) Close() {
 	}
 	c.closed = true
 	close(c.searchClosed)
+	c.stopLatencyTimersLocked()
 	for _, cancel := range c.cancels {
 		cancel()
 	}

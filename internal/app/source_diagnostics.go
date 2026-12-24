@@ -226,6 +226,23 @@ func (a *App) sourceDiagnostics(id core.SourceID) {
 		if detail != "" {
 			ui.Text(detail).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 		}
+		ui.Text(a.latencyValueText(id)).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
+		if manual := a.latencyManualText(id); manual != "" {
+			col := a.pal.Text2
+			if r, ok := a.latencyResult[id]; ok && r.err != nil {
+				col = a.pal.Blocked
+			}
+			ui.Text(manual).Style(style.FontSize(11), style.TextColor(col))
+		}
+		measuring := a.latencyTesting[id] || a.client.LatencyMeasuring(id)
+		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+			a.settingsButton(S("source.testLatency")).Style(style.FontSize(11)).Disabled(measuring).OnClick(func() {
+				a.testSourceLatency(id)
+			})
+			if measuring {
+				ui.Spinner()
+			}
+		})
 		if conn.State != client.StateConnected && conn.Adapter != nil {
 			a.settingsButton(S("source.retry")).Style(style.FontSize(11)).Disabled(a.sourceRetrying[id] || conn.State == client.StateConnecting).OnClick(func() {
 				a.retrySource(id)

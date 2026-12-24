@@ -208,7 +208,7 @@ func (a *App) syncVisibleConnections() {
 	}
 	for _, src := range desired {
 		if _, ok := a.client.Conn(src.ID); !ok {
-			a.client.Add(a.ctx, src, a.build)
+			a.addSource(a.client, src)
 		}
 	}
 }
