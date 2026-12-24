@@ -237,7 +237,10 @@ func (a *App) detachSource(src core.Source) {
 // order and visibility. Each row is rebuilt when the saved order changes so
 // the arrows and the last-visible guard follow the new state.
 func (a *App) sidebarPreferenceFields(s store.Settings) {
-	ui.Text(S("settings.sidebarTabsHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.5))
+	hint := ui.Text(S("settings.sidebarTabsHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.5))
+	if a.phone() {
+		hint.Style(style.Padding(0, Space12))
+	}
 	ui.DynamicOn(func() string {
 		a.rev.Get()
 		order, hidden := inventorySettingsFrom(a.settings.Get())
@@ -255,26 +258,28 @@ func (a *App) sidebarPreferenceFields(s store.Settings) {
 				visibleCount++
 			}
 		}
-		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-			for i, kind := range order {
-				i, kind := i, kind
-				label := inventoryLabel(kind)
-				visible := !hidden[kind]
-				ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-					ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0))
-					size := max(a.actionSize(), settingsControlHeight())
-					bareIconSquare("arrow-up", fmt.Sprintf(S("settings.moveUpLabel"), label), size).Disabled(i == 0).OnClick(func() {
-						a.moveInventoryTab(kind, -1)
+		a.preferenceGroup(func() {
+			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+				for i, kind := range order {
+					i, kind := i, kind
+					label := inventoryLabel(kind)
+					visible := !hidden[kind]
+					ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+						ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0))
+						size := max(a.actionSize(), settingsControlHeight())
+						bareIconSquare("arrow-up", fmt.Sprintf(S("settings.moveUpLabel"), label), size).Disabled(i == 0).OnClick(func() {
+							a.moveInventoryTab(kind, -1)
+						})
+						bareIconSquare("arrow-down", fmt.Sprintf(S("settings.moveDownLabel"), label), size).Disabled(i == len(order)-1).OnClick(func() {
+							a.moveInventoryTab(kind, 1)
+						})
+						disabled := visible && visibleCount <= 1
+						a.settingsSwitchControl(label, visible, disabled, func(on bool) {
+							a.setInventoryTabVisible(kind, on)
+						})
 					})
-					bareIconSquare("arrow-down", fmt.Sprintf(S("settings.moveDownLabel"), label), size).Disabled(i == len(order)-1).OnClick(func() {
-						a.moveInventoryTab(kind, 1)
-					})
-					disabled := visible && visibleCount <= 1
-					a.settingsSwitchControl(label, visible, disabled, func(on bool) {
-						a.setInventoryTabVisible(kind, on)
-					})
-				})
-			}
+				}
+			})
 		})
 	})
 }

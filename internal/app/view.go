@@ -3576,7 +3576,13 @@ func (a *App) assistantReplyFooter(e core.Event) {
 	if !hasTokens && strings.TrimSpace(text) == "" {
 		return
 	}
-	ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Wrap(true)).PassThrough(true).Children(func() {
+	footerMin := a.tapMin()
+	if a.phone() {
+		// Message copy actions are secondary controls on a phone: keep their
+		// own compact hit area instead of stretching them to the 44-point bar.
+		footerMin = Space32
+	}
+	ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MinHeight(footerMin), style.Wrap(true)).PassThrough(true).Children(func() {
 		if hasTokens {
 			a.eventTokens(e)
 		}
@@ -3592,8 +3598,12 @@ func (a *App) assistantReplyFooter(e core.Event) {
 }
 func (a *App) messageActionButton(name, label string, fn func()) ui.Element {
 	b := wordedIconButton(name, label, 11)
+	minHeight := a.tapSize(24)
+	if a.phone() {
+		minHeight = Space32
+	}
 	b.Style(
-		style.MinHeight(a.tapSize(24)),
+		style.MinHeight(minHeight),
 		style.Padding(Space4, Space8),
 		style.Radius(RadiusControl),
 		style.TextColor(a.pal.Text3),

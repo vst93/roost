@@ -188,7 +188,14 @@ func (a *App) sourcesColumn() {
 					if a.settingsSection == settingsLocal {
 						label = S("local.advanced")
 					}
-					wordedIconButton("plus", label, 13).Style(style.MinHeight(settingsControlHeight())).OnClick(func() {
+					add := wordedIconButton("plus", label, 13).Style(style.MinHeight(settingsControlHeight()))
+					if a.phone() {
+						// The add action is a liquid-glass key on a phone's sources
+						// page, matching the other lifted controls on the canvas.
+						add.Style(style.Width(style.Fill), style.Justify(style.Center), style.Radius(RadiusPill), style.BorderWidth(0)).
+							Material(a.pal.glassSurface(.40, .34))
+					}
+					add.OnClick(func() {
 						a.addManualSource()
 					})
 				})
@@ -279,11 +286,20 @@ func (a *App) configuredSourceRow(src core.Source, enabled bool) {
 	})
 }
 func (a *App) manualSourcesIntro() {
-	a.settingsHeading(a.settingsSection.title())
 	hint, add := S("remote.intro"), S("remote.add")
 	if a.settingsSection == settingsAdvanced {
 		hint, add = S("remote.advancedHint"), S("remote.addAdvanced")
 	}
+	if a.phone() {
+		// The header already names the page; a desktop-sized heading here just
+		// repeated it above the one action this state offers.
+		ui.Text(hint).Style(style.FontSize(13), style.TextColor(a.pal.Text2), style.LineHeight(1.5), style.Padding(Space4, Space4, 0, Space4))
+		a.settingsPrimaryButton(add).Style(style.Width(style.Fill), style.Justify(style.Center)).OnClick(func() {
+			a.addManualSource()
+		})
+		return
+	}
+	a.settingsHeading(a.settingsSection.title())
 	ui.Text(hint).Style(style.FontSize(13), style.TextColor(a.pal.Text2))
 	if compactSettings() {
 		ui.Row().Children(func() {

@@ -243,10 +243,13 @@ func TestPhoneTerminalHeaderFoldsItsActions(t *testing.T) {
 		}
 		tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 		tt.Frame()
-		for _, want := range []string{S("pane.splitRight"), S("pane.splitDown"), S("terminal.new"), S("pane.close")} {
+		for _, want := range []string{S("pane.splitRight"), S("terminal.new"), S("pane.close")} {
 			if !tt.HasText(want) {
 				t.Errorf("width %g: terminal overflow menu is missing %q: %v", width, want, tt.Texts())
 			}
+		}
+		if tt.HasText(S("pane.splitDown")) {
+			t.Errorf("width %g: phone terminal overflow still offers a second split direction: %v", width, tt.Texts())
 		}
 	}
 }

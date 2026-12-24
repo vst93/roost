@@ -12,19 +12,25 @@ import (
 func (a *App) shortcutFields(s store.Settings) {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(Space16)).Children(func() {
 		ui.Column().Style(style.Gap(Space4)).Children(func() {
-			a.preferenceChoice("shortcuts-primary-modifier", S("shortcuts.primaryModifier"), primaryModifierIndex(s.PrimaryModifier, runtime.GOOS), primaryModifierOptionLabels(), func(i int) {
-				choice := []string{primaryCtrl, primarySuper, primaryAlt}[i]
-				if choice == defaultPrimaryName(runtime.GOOS) {
-					choice = ""
-				}
-				a.setSettings(func(st *store.Settings) {
-					st.PrimaryModifier = choice
-					pruneShortcutConflicts(st)
+			a.preferenceGroup(func() {
+				a.preferenceChoice("shortcuts-primary-modifier", S("shortcuts.primaryModifier"), primaryModifierIndex(s.PrimaryModifier, runtime.GOOS), primaryModifierOptionLabels(), func(i int) {
+					choice := []string{primaryCtrl, primarySuper, primaryAlt}[i]
+					if choice == defaultPrimaryName(runtime.GOOS) {
+						choice = ""
+					}
+					a.setSettings(func(st *store.Settings) {
+						st.PrimaryModifier = choice
+						pruneShortcutConflicts(st)
+					})
 				})
 			})
 			ui.Text(S("shortcuts.primaryModifierHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Padding(0, Space12), style.LineHeight(1.4))
 		})
-		ui.Row().Style(style.Width(style.Fill), style.Gap(Space12), style.Align(style.Center)).Children(func() {
+		introRow := ui.Row().Style(style.Width(style.Fill), style.Gap(Space12), style.Align(style.Center))
+		if a.phone() {
+			introRow.Style(style.Padding(0, Space4), style.Align(style.Start))
+		}
+		introRow.Children(func() {
 			ui.Text(S("shortcuts.intro")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1), style.MinWidth(0), style.LineHeight(1.4))
 			a.settingsButton(S("shortcuts.resetAll")).Style(style.NoShrink(true)).Disabled(func() bool {
 				a.rev.Get()
@@ -39,14 +45,16 @@ func (a *App) shortcutFields(s store.Settings) {
 			for _, group := range shortcutActionGroups {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(Space4)).Children(func() {
 					a.preferenceSectionHeading(S("help." + group))
-					ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-						for _, def := range shortcutActionList {
-							if def.group != group {
-								continue
+					a.preferenceGroup(func() {
+						ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+							for _, def := range shortcutActionList {
+								if def.group != group {
+									continue
+								}
+								def := def
+								a.shortcutPreferenceRow(def)
 							}
-							def := def
-							a.shortcutPreferenceRow(def)
-						}
+						})
 					})
 				})
 			}

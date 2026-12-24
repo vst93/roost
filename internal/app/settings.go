@@ -169,9 +169,7 @@ func (a *App) phoneSettingsRoot() ui.Element {
 	scroll.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12), style.Gap(Space16)).Children(func() {
 			card := func(children func()) {
-				box := ui.Column().Style(style.Width(style.Fill), style.Radius(RadiusPanel), style.Overflow(style.Clip))
-				box.Material(a.pal.glassSurface(.40, .34))
-				box.Children(children)
+				a.phoneSettingsCard(0, 0, children)
 			}
 			row := func(key, label, glyph string, detail func() string, onTap func()) {
 				row := ui.Row().Key("phone-settings-"+key).Role(ui.RoleButton).Focusable().Label(label).Style(
@@ -256,56 +254,72 @@ func (a *App) settingsPaneHeader() {
 	c := ui.Current()
 	compact := compactSettings()
 	bar := c.TitleBar().Peek()
+	// The back arrow says where it goes, and where that is follows the panes:
+	// its label is bound, so a revision updates the word without remaking the
+	// control under the pointer.
+	backLabel := func() string {
+		a.rev.Get()
+		if compact && (a.settingsPage != settingsSourcePage || a.settingsSources || a.phone() && !a.settingsRoot) {
+			return S("settings.returnContent")
+		}
+		return S("settings.backToChat")
+	}
+	title := func() string {
+		a.rev.Get()
+		if a.phone() {
+			if a.settingsRoot {
+				return S("settings.title")
+			}
+			if a.form.editing != nil && a.settingsPage == settingsSourcePage {
+				if name := view.SourceLabel(*a.form.editing); name != "" {
+					return name
+				}
+			}
+			if a.settingsSources || a.settingsPage == settingsSourcePage {
+				return S("settings.sources")
+			}
+			return a.settingsPage.title()
+		}
+		return S("settings.title")
+	}
+	version := "v" + roostversion.Current()
+	versionTip := fmt.Sprintf(S("about.version"), roostversion.Current())
+	if a.phone() {
+		// A phone's settings header is one floating capsule of liquid glass over
+		// the canvas: the title and version stay in it, and the back arrow is a
+		// plain control inside the glass instead of a second pane of it.
+		ui.Column().Style(style.Width(style.Fill)).DragWindow().Children(func() {
+			ui.Column().Style(
+				style.Width(style.Fill),
+				style.Padding(max(bar.Bottom, Space12), max(bar.Right, Space12), Space8, max(bar.Left, Space12)),
+			).Children(func() {
+				ui.Row().Style(
+					style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center),
+					style.Height(a.actionSize()), style.Padding(0, Space12, 0, Space4), style.Gap(Space4), style.Align(style.Center),
+					style.Radius(RadiusPill),
+				).Material(a.pal.glassSurface(.42, .36)).Children(func() {
+					back := bareIconSquare("chevron-left", S("settings.backToChat"), a.actionSize())
+					back.Label(backLabel).Tooltip(backLabel).OnClick(func() {
+						a.backSettings(compact)
+					})
+					ui.Text(title).Style(style.FontSize(18), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+					ui.Text(version).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true)).Tooltip(versionTip)
+				})
+			})
+		})
+		return
+	}
 	ui.Column().Style(style.Width(style.Fill)).DragWindow().Children(func() {
 		side := max(bar.Right, Space16)
 		left := max(bar.Left, Space16)
-		if a.phone() {
-			side, left = max(bar.Right, Space12), max(bar.Left, Space12)
-		}
 		ui.Row().Style(style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Padding(max(bar.Bottom, Space8), side, Space8, left), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			// The back arrow says where it goes, and where that is follows
-			// the panes: its label is bound, so a revision updates the word
-			// without remaking the control under the pointer.
-			backLabel := func() string {
-				a.rev.Get()
-				if compact && (a.settingsPage != settingsSourcePage || a.settingsSources || a.phone() && !a.settingsRoot) {
-					return S("settings.returnContent")
-				}
-				return S("settings.backToChat")
-			}
 			size := max(a.actionSize(), settingsControlHeight())
-			var back ui.Element
-			if a.phone() {
-				back = a.glassIconSquare("chevron-left", S("settings.backToChat"), size)
-			} else {
-				back = bareIconSquare("chevron-left", S("settings.backToChat"), size)
-			}
+			back := bareIconSquare("chevron-left", S("settings.backToChat"), size)
 			back.Label(backLabel).Tooltip(backLabel).OnClick(func() {
 				a.backSettings(compact)
 			})
-			titleSize := float32(16)
-			if a.phone() {
-				titleSize = 18
-			}
-			ui.Text(func() string {
-				a.rev.Get()
-				if a.phone() {
-					if a.settingsRoot {
-						return S("settings.title")
-					}
-					if a.form.editing != nil && a.settingsPage == settingsSourcePage {
-						if title := view.SourceLabel(*a.form.editing); title != "" {
-							return title
-						}
-					}
-					if a.settingsSources || a.settingsPage == settingsSourcePage {
-						return S("settings.sources")
-					}
-					return a.settingsPage.title()
-				}
-				return S("settings.title")
-			}).Style(style.FontSize(titleSize), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-			ui.Text("v"+roostversion.Current()).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true)).Tooltip(fmt.Sprintf(S("about.version"), roostversion.Current()))
+			ui.Text(title).Style(style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text(version).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true)).Tooltip(versionTip)
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke))
 	})
@@ -647,14 +661,11 @@ func (a *App) settingsForm() {
 					})
 				}
 				if a.phone() {
-					// A phone's source editor is one glass card; the header
-					// already names the source, so the body starts with the
-					// section label and fields instead of a bare desktop form.
-					ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12)).Children(func() {
-						card := ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space8), style.Radius(RadiusPanel), style.Overflow(style.Clip))
-						card.Material(a.pal.glassSurface(.40, .34))
-						card.Children(content)
-					})
+					// A phone's source editor is a plain form on the canvas, not a
+					// white sheet around the whole page. Each field already sits on
+					// its own surface; the floating glass action bar below is the
+					// only thing lifted off the page.
+					ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12)).Children(content)
 					return
 				}
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space16)).Children(content)
@@ -667,6 +678,12 @@ func (a *App) settingsForm() {
 				return fmt.Sprintf("%d:%s", a.formGen, a.form.editing.ID)
 			}, func(key string) {
 				if key == "" || a.form.editing == nil {
+					return
+				}
+				if a.phone() {
+					ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space8, Space12)).Children(func() {
+						a.sourceActions(a.form.editing)
+					})
 					return
 				}
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(0, padding, Space12, padding)).Children(func() {
@@ -686,17 +703,13 @@ func (a *App) settingsForm() {
 				return
 			}
 			if a.phone() {
-				// The header already carries the page title on a phone; the
-				// page body is one glass card of preference rows instead of the
-				// desktop's large heading over a full-bleed list.
+				// The header already carries the page title on a phone, and each
+				// group of preference rows arrives in its own card: no single
+				// sheet wraps the whole page.
 				scroll := ui.ScrollView().Key(page).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
 				scroll.Children(func() {
-					ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12), style.Gap(Space16)).Children(func() {
-						card := ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12), style.Radius(RadiusPanel), style.Overflow(style.Clip))
-						card.Material(a.pal.glassSurface(.40, .34))
-						card.Children(func() {
-							a.preferenceFields(page)
-						})
+					a.phoneSettingsPageBody(func() {
+						a.preferenceFields(page)
 					})
 				})
 				pageSwitchFade(scroll)
@@ -1193,15 +1206,21 @@ func (a *App) sourceActions(src *core.Source) {
 		return a.form.testing
 	}
 	if a.phone() {
-		// Two equal full-width keys at the bottom of a phone's source
-		// editor instead of a left test / right save row with a spacer.
-		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-			a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill), style.Grow(1), style.Basis(0), style.MinWidth(0)).Disabled(testing).OnClick(func() {
-				a.testSource()
+		// Two equal full-width keys in one liquid-glass pill at the foot of a
+		// phone's source editor. The glass is the one lifted surface on the
+		// page, so the form itself can stay flat on the canvas.
+		bar := ui.Column().Style(
+			style.Width(style.Fill), style.Padding(Space4), style.Radius(RadiusPill),
+		).Material(a.pal.glassSurface(.46, .40))
+		bar.Children(func() {
+			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+				a.settingsButton(S("settings.test")).Style(style.Radius(RadiusPill), style.Grow(1), style.Basis(0), style.MinWidth(0)).Disabled(testing).OnClick(func() {
+					a.testSource()
+				})
+				a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill), style.Grow(1), style.Basis(0), style.MinWidth(0)).Disabled(func() bool {
+					return strings.TrimSpace(a.form.name.Get()) == ""
+				}).OnClick(a.saveSource)
 			})
-			a.settingsPrimaryButton(S("settings.save")).Style(style.Radius(RadiusPill), style.Grow(1), style.Basis(0), style.MinWidth(0)).Disabled(func() bool {
-				return strings.TrimSpace(a.form.name.Get()) == ""
-			}).OnClick(a.saveSource)
 		})
 	} else {
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {

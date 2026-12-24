@@ -76,3 +76,25 @@ func TestUserMessageCopyFollowsTimestamp(t *testing.T) {
 		t.Fatalf("copied user message = %q, want %q", got, e.Text)
 	}
 }
+
+func TestPhoneMessageCopyActionsStayCompact(t *testing.T) {
+	a := focusTestApp(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	e := core.Event{ID: "reply", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "**Bold** reply", Tokens: &core.Tokens{In: 1200, Out: 345}}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(a.theme)
+		a.eventRow(e, core.Event{}, 390)
+	}, 390, 844)
+	tt.Frame()
+	for _, label := range []string{S("action.copyText"), S("action.copyMarkdown")} {
+		btn, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Fatalf("phone copy action %q missing: %v", label, tt.Texts())
+		}
+		if btn.Bounds.H > Space32+0.5 || btn.Bounds.H >= TouchTarget {
+			t.Errorf("phone copy action %q is %g high, want a compact 32-point control", label, btn.Bounds.H)
+		}
+	}
+}

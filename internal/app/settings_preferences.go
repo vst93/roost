@@ -141,9 +141,17 @@ func (a *App) preferenceFields(page settingsPage) {
 		return
 	}
 	s := a.settings.Get()
-	ui.Column().Style(style.Width(style.Fill), style.Gap(Space12)).Children(func() {
+	gap := float32(Space12)
+	if a.phone() {
+		gap = Space16
+	}
+	ui.Column().Style(style.Width(style.Fill), style.Gap(gap)).Children(func() {
 		if desc := page.description(); desc != "" {
-			ui.Text(desc).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.5))
+			st := []style.Attr{style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.5)}
+			if a.phone() {
+				st = append(st, style.Padding(0, Space12))
+			}
+			ui.Text(desc).Style(st...)
 		}
 		switch page {
 		case settingsGeneralPage:
@@ -163,7 +171,12 @@ func (a *App) preferenceFields(page settingsPage) {
 }
 
 func (a *App) preferenceSectionHeading(title string) {
-	ui.Text(title).Role(ui.RoleHeading).Level(2).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text2), style.Padding(Space4, 0))
+	padX := float32(0)
+	if a.phone() {
+		// Align the heading with the text inside the grouped card below it.
+		padX = Space12
+	}
+	ui.Text(title).Role(ui.RoleHeading).Level(2).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text2), style.Padding(Space4, padX))
 }
 
 func (a *App) preferenceChoice(key, label string, index int, options []string, change func(int)) {
@@ -291,95 +304,103 @@ func (a *App) generalFields(s store.Settings) {
 	if s.Lang == "zh-Hans" {
 		lang = 1
 	}
-	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-		a.preferenceChoice("language", S("settings.language"), lang, []string{"English", "中文"}, func(i int) {
-			a.setSettings(func(s *store.Settings) {
-				s.Lang = []string{"en", "zh-Hans"}[i]
+	a.preferenceGroup(func() {
+		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+			a.preferenceChoice("language", S("settings.language"), lang, []string{"English", "中文"}, func(i int) {
+				a.setSettings(func(s *store.Settings) {
+					s.Lang = []string{"en", "zh-Hans"}[i]
+				})
 			})
-		})
-		a.preferenceSwitchHint(S("settings.notifications"), S("settings.notificationsHint"), s.Notify, func(on bool) {
-			a.setSettings(func(s *store.Settings) {
-				s.Notify = on
+			a.preferenceSwitchHint(S("settings.notifications"), S("settings.notificationsHint"), s.Notify, func(on bool) {
+				a.setSettings(func(s *store.Settings) {
+					s.Notify = on
+				})
 			})
-		})
-		a.preferenceSwitchHint(S("settings.confirmClose"), S("settings.confirmCloseHint"), s.ConfirmClose, func(on bool) {
-			a.setSettings(func(s *store.Settings) {
-				s.ConfirmClose = on
+			a.preferenceSwitchHint(S("settings.confirmClose"), S("settings.confirmCloseHint"), s.ConfirmClose, func(on bool) {
+				a.setSettings(func(s *store.Settings) {
+					s.ConfirmClose = on
+				})
 			})
 		})
 	})
 	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
 		a.preferenceSectionHeading(S("herdr.guideSettingsTitle"))
-		ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space16), style.Align(style.Center)).Children(func() {
-			ui.Text(S("herdr.guideSettingsHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4), style.Grow(1), style.MinWidth(0))
-			a.settingsButton(S("herdr.guideOpen")).Style(style.NoShrink(true)).OnClick(func() {
-				a.openHerdrGuide()
+		a.preferenceGroup(func() {
+			ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space16), style.Align(style.Center)).Children(func() {
+				ui.Text(S("herdr.guideSettingsHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4), style.Grow(1), style.MinWidth(0))
+				a.settingsButton(S("herdr.guideOpen")).Style(style.NoShrink(true)).OnClick(func() {
+					a.openHerdrGuide()
+				})
 			})
 		})
 	})
 	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
 		a.preferenceSectionHeading(S("about.updates"))
-		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-			a.preferenceSwitchHint(S("update.autoCheck"), S("update.autoCheckHint"), s.UpdateAutoCheck, func(on bool) {
-				a.setSettings(func(st *store.Settings) {
-					st.UpdateAutoCheck = on
+		a.preferenceGroup(func() {
+			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+				a.preferenceSwitchHint(S("update.autoCheck"), S("update.autoCheckHint"), s.UpdateAutoCheck, func(on bool) {
+					a.setSettings(func(st *store.Settings) {
+						st.UpdateAutoCheck = on
+					})
+					if on {
+						a.StartUpdateCheck(false)
+					}
 				})
-				if on {
-					a.StartUpdateCheck(false)
+				a.preferenceSwitchHint(S("update.mirror"), S("update.mirrorHint"), s.UpdateMirror, func(on bool) {
+					a.setSettings(func(st *store.Settings) {
+						st.UpdateMirror = on
+					})
+					a.configureUpdates()
+				})
+				channel := 0
+				switch s.UpdateChannel {
+				case "stable":
+					channel = 1
+				case "preview":
+					channel = 2
 				}
-			})
-			a.preferenceSwitchHint(S("update.mirror"), S("update.mirrorHint"), s.UpdateMirror, func(on bool) {
-				a.setSettings(func(st *store.Settings) {
-					st.UpdateMirror = on
+				a.preferenceChoice("update-channel", S("update.channel"), channel, []string{S("update.channelAuto"), S("update.channelStable"), S("update.channelPreview")}, func(i int) {
+					a.setSettings(func(st *store.Settings) {
+						st.UpdateChannel = []string{"", "stable", "preview"}[i]
+					})
+					a.configureUpdates()
 				})
-				a.configureUpdates()
+				ui.Text(S("update.channelHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4), style.Padding(0, 0, Space8, 0))
 			})
-			channel := 0
-			switch s.UpdateChannel {
-			case "stable":
-				channel = 1
-			case "preview":
-				channel = 2
-			}
-			a.preferenceChoice("update-channel", S("update.channel"), channel, []string{S("update.channelAuto"), S("update.channelStable"), S("update.channelPreview")}, func(i int) {
-				a.setSettings(func(st *store.Settings) {
-					st.UpdateChannel = []string{"", "stable", "preview"}[i]
-				})
-				a.configureUpdates()
-			})
-			ui.Text(S("update.channelHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4), style.Padding(0, 0, Space8, 0))
 		})
 	})
 }
 
 func (a *App) appearanceFields(s store.Settings) {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(Space24)).Children(func() {
-		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-			theme := 0
-			switch s.Theme {
-			case "light":
-				theme = 1
-			case "dark":
-				theme = 2
-			}
-			// Same order as the quick-settings panel: System, Light, Dark.
-			a.preferenceChoice("theme", S("settings.theme"), theme, []string{S("settings.themeSystem"), S("settings.themeLight"), S("settings.themeDark")}, func(i int) {
-				a.setSettings(func(s *store.Settings) {
-					s.Theme = []string{"system", "light", "dark"}[i]
+		a.preferenceGroup(func() {
+			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+				theme := 0
+				switch s.Theme {
+				case "light":
+					theme = 1
+				case "dark":
+					theme = 2
+				}
+				// Same order as the quick-settings panel: System, Light, Dark.
+				a.preferenceChoice("theme", S("settings.theme"), theme, []string{S("settings.themeSystem"), S("settings.themeLight"), S("settings.themeDark")}, func(i int) {
+					a.setSettings(func(s *store.Settings) {
+						s.Theme = []string{"system", "light", "dark"}[i]
+					})
 				})
-			})
-			width := 0
-			if s.WideChat {
-				width = 1
-			}
-			a.preferenceChoice("reading-width", S("settings.readingWidth"), width, []string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
-				a.setSettings(func(s *store.Settings) {
-					s.WideChat = i == 1
+				width := 0
+				if s.WideChat {
+					width = 1
+				}
+				a.preferenceChoice("reading-width", S("settings.readingWidth"), width, []string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
+					a.setSettings(func(s *store.Settings) {
+						s.WideChat = i == 1
+					})
 				})
-			})
-			a.preferenceSwitchHint(S("settings.hideLogo"), S("settings.hideLogoHint"), s.HideLogo, func(on bool) {
-				a.setSettings(func(s *store.Settings) {
-					s.HideLogo = on
+				a.preferenceSwitchHint(S("settings.hideLogo"), S("settings.hideLogoHint"), s.HideLogo, func(on bool) {
+					a.setSettings(func(s *store.Settings) {
+						s.HideLogo = on
+					})
 				})
 			})
 		})
@@ -394,41 +415,45 @@ func (a *App) chatFields(s store.Settings) {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(Space24)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
 			a.preferenceSectionHeading(S("settings.sectionReplies"))
-			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-				thinking := 0
-				switch s.ThinkingDisplay {
-				case "hidden":
-					thinking = 1
-				case "unified":
-					thinking = 2
-				}
-				a.preferenceChoice("thinking", S("settings.thinking"), thinking, []string{S("settings.thinkingInline"), S("settings.thinkingHidden"), S("settings.thinkingUnified")}, func(i int) {
-					a.setSettings(func(s *store.Settings) {
-						s.ThinkingDisplay = []string{"", "hidden", "unified"}[i]
+			a.preferenceGroup(func() {
+				ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+					thinking := 0
+					switch s.ThinkingDisplay {
+					case "hidden":
+						thinking = 1
+					case "unified":
+						thinking = 2
+					}
+					a.preferenceChoice("thinking", S("settings.thinking"), thinking, []string{S("settings.thinkingInline"), S("settings.thinkingHidden"), S("settings.thinkingUnified")}, func(i int) {
+						a.setSettings(func(s *store.Settings) {
+							s.ThinkingDisplay = []string{"", "hidden", "unified"}[i]
+						})
 					})
-				})
-				a.preferenceSwitchHint(S("settings.enterSends"), S("settings.enterSendsHint"), s.EnterSends, func(on bool) {
-					a.setSettings(func(s *store.Settings) {
-						s.EnterSends = on
+					a.preferenceSwitchHint(S("settings.enterSends"), S("settings.enterSendsHint"), s.EnterSends, func(on bool) {
+						a.setSettings(func(s *store.Settings) {
+							s.EnterSends = on
+						})
 					})
 				})
 			})
 		})
 		ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
 			a.preferenceSectionHeading(S("settings.sectionComposerHistory"))
-			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-				a.preferenceSlider(S("settings.historyLimit"), historyLimitOf(s.HistoryLimit), promptHistoryLimitMin, promptHistoryLimitMax, func(n int) {
-					a.setSettings(func(s *store.Settings) {
-						s.HistoryLimit = n
+			a.preferenceGroup(func() {
+				ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+					a.preferenceSlider(S("settings.historyLimit"), historyLimitOf(s.HistoryLimit), promptHistoryLimitMin, promptHistoryLimitMax, func(n int) {
+						a.setSettings(func(s *store.Settings) {
+							s.HistoryLimit = n
+						})
 					})
-				})
-				order := 0
-				if s.HistoryNewestFirst {
-					order = 1
-				}
-				a.preferenceChoice("history-order", S("settings.historyOrder"), order, []string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
-					a.setSettings(func(s *store.Settings) {
-						s.HistoryNewestFirst = i == 1
+					order := 0
+					if s.HistoryNewestFirst {
+						order = 1
+					}
+					a.preferenceChoice("history-order", S("settings.historyOrder"), order, []string{S("settings.historyOldestFirst"), S("settings.historyNewestFirst")}, func(i int) {
+						a.setSettings(func(s *store.Settings) {
+							s.HistoryNewestFirst = i == 1
+						})
 					})
 				})
 			})
@@ -437,58 +462,60 @@ func (a *App) chatFields(s store.Settings) {
 }
 
 func (a *App) terminalPreferenceFields(s store.Settings) {
-	ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-		cursor := 0
-		switch s.TerminalCursor {
-		case "underline":
-			cursor = 1
-		case "block":
-			cursor = 2
-		}
-		a.preferenceChoice("terminal-cursor", S("settings.terminalCursor"), cursor, []string{S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")}, func(i int) {
-			a.setSettings(func(s *store.Settings) {
-				s.TerminalCursor = []string{"bar", "underline", "block"}[i]
-			})
-		})
-		splitFocus := 0
-		if s.SplitPaneFocus == store.SplitPaneFocusBorder {
-			splitFocus = 1
-		}
-		a.preferenceChoice("split-pane-focus", S("settings.splitPaneFocus"), splitFocus, []string{S("settings.splitPaneGlass"), S("settings.splitPaneBorder")}, func(i int) {
-			a.setSettings(func(s *store.Settings) {
-				s.SplitPaneFocus = []string{store.SplitPaneFocusGlass, store.SplitPaneFocusBorder}[i]
-			})
-		})
-		sizes := [...]float32{12, 13, 14, 15, 16}
-		size := 1
-		for i, px := range sizes {
-			if s.TerminalFontSize == px {
-				size = i
-				break
+	a.preferenceGroup(func() {
+		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+			cursor := 0
+			switch s.TerminalCursor {
+			case "underline":
+				cursor = 1
+			case "block":
+				cursor = 2
 			}
-		}
-		a.preferenceChoice("terminal-font-size", S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
-			a.setSettings(func(s *store.Settings) {
-				s.TerminalFontSize = sizes[i]
+			a.preferenceChoice("terminal-cursor", S("settings.terminalCursor"), cursor, []string{S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")}, func(i int) {
+				a.setSettings(func(s *store.Settings) {
+					s.TerminalCursor = []string{"bar", "underline", "block"}[i]
+				})
 			})
-		})
-		presets := [...]struct{ x, y float32 }{{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20}}
-		labels := []string{"8 × 6", "12 × 8", "16 × 12", "20 × 16", "24 × 20"}
-		padding := 2
-		for i, preset := range presets {
-			if s.TerminalPaddingX == preset.x && s.TerminalPaddingY == preset.y {
-				padding = i
-				break
+			splitFocus := 0
+			if s.SplitPaneFocus == store.SplitPaneFocusBorder {
+				splitFocus = 1
 			}
-		}
-		a.preferenceChoice("terminal-padding", S("settings.terminalPadding"), padding, labels, func(i int) {
-			a.setSettings(func(s *store.Settings) {
-				s.TerminalPaddingX, s.TerminalPaddingY = presets[i].x, presets[i].y
+			a.preferenceChoice("split-pane-focus", S("settings.splitPaneFocus"), splitFocus, []string{S("settings.splitPaneGlass"), S("settings.splitPaneBorder")}, func(i int) {
+				a.setSettings(func(s *store.Settings) {
+					s.SplitPaneFocus = []string{store.SplitPaneFocusGlass, store.SplitPaneFocusBorder}[i]
+				})
 			})
-		})
-		a.preferenceSwitchHint(S("settings.terminalCopyOnSelect"), S("settings.terminalCopyOnSelectHint"), s.TerminalCopyOnSelect, func(on bool) {
-			a.setSettings(func(s *store.Settings) {
-				s.TerminalCopyOnSelect = on
+			sizes := [...]float32{12, 13, 14, 15, 16}
+			size := 1
+			for i, px := range sizes {
+				if s.TerminalFontSize == px {
+					size = i
+					break
+				}
+			}
+			a.preferenceChoice("terminal-font-size", S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
+				a.setSettings(func(s *store.Settings) {
+					s.TerminalFontSize = sizes[i]
+				})
+			})
+			presets := [...]struct{ x, y float32 }{{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20}}
+			labels := []string{"8 × 6", "12 × 8", "16 × 12", "20 × 16", "24 × 20"}
+			padding := 2
+			for i, preset := range presets {
+				if s.TerminalPaddingX == preset.x && s.TerminalPaddingY == preset.y {
+					padding = i
+					break
+				}
+			}
+			a.preferenceChoice("terminal-padding", S("settings.terminalPadding"), padding, labels, func(i int) {
+				a.setSettings(func(s *store.Settings) {
+					s.TerminalPaddingX, s.TerminalPaddingY = presets[i].x, presets[i].y
+				})
+			})
+			a.preferenceSwitchHint(S("settings.terminalCopyOnSelect"), S("settings.terminalCopyOnSelectHint"), s.TerminalCopyOnSelect, func(on bool) {
+				a.setSettings(func(s *store.Settings) {
+					s.TerminalCopyOnSelect = on
+				})
 			})
 		})
 	})
@@ -497,33 +524,39 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 func (a *App) relayPreferenceFields(s store.Settings) {
 	listen := ui.NewSignal(relayListenValue(s.RelayListen))
 	ui.Column().Style(style.Gap(Space12)).Children(func() {
-		a.preferenceSwitch(S("settings.relayServer"), s.RelayEnabled, func(on bool) {
-			a.setSettings(func(s *store.Settings) {
-				s.RelayEnabled = on
-				if on && strings.TrimSpace(s.RelayListen) == "" {
-					s.RelayListen = "127.0.0.1:9443"
-				}
+		a.preferenceGroup(func() {
+			a.preferenceSwitch(S("settings.relayServer"), s.RelayEnabled, func(on bool) {
+				a.setSettings(func(s *store.Settings) {
+					s.RelayEnabled = on
+					if on && strings.TrimSpace(s.RelayListen) == "" {
+						s.RelayListen = "127.0.0.1:9443"
+					}
+				})
 			})
-		})
-		ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
-			ui.Text(S("settings.relayListen")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-			in := a.phoneFieldInput(a.textInput(listen))
-			in.Placeholder("127.0.0.1:9443")
-			in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
-			in.Label(S("settings.relayListen"))
-			ui.Text(S("settings.relayListenHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-			a.settingsButton(S("settings.relayApply")).OnClick(func() {
-				addr := strings.TrimSpace(listen.Get())
-				if !validRelayListen(addr) {
-					a.toastErr(S("settings.relayInvalidListen"))
-					return
-				}
-				if addr == "" {
-					addr = "127.0.0.1:9443"
-				}
-				listen.Set(addr)
-				a.setSettings(func(st *store.Settings) {
-					st.RelayListen = addr
+			fieldCol := ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth))
+			if a.phone() {
+				fieldCol.Style(style.Padding(Space8, 0))
+			}
+			fieldCol.Children(func() {
+				ui.Text(S("settings.relayListen")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+				in := a.phoneFieldInput(a.textInput(listen))
+				in.Placeholder("127.0.0.1:9443")
+				in.Element = in.Element.Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+				in.Label(S("settings.relayListen"))
+				ui.Text(S("settings.relayListenHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+				a.settingsButton(S("settings.relayApply")).OnClick(func() {
+					addr := strings.TrimSpace(listen.Get())
+					if !validRelayListen(addr) {
+						a.toastErr(S("settings.relayInvalidListen"))
+						return
+					}
+					if addr == "" {
+						addr = "127.0.0.1:9443"
+					}
+					listen.Set(addr)
+					a.setSettings(func(st *store.Settings) {
+						st.RelayListen = addr
+					})
 				})
 			})
 		})
@@ -548,42 +581,51 @@ func (a *App) relayPreferenceFields(s store.Settings) {
 				return
 			}
 			cur := a.settings.Get()
-			if a.relayErr != nil {
-				ui.Text(a.relayErr.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
-			} else {
-				ui.Textf(S("settings.relayListening"), relayListenValue(cur.RelayListen)).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-			}
-			tok := a.relayToken
-			if tok == "" {
-				tok = a.secret("roost-relay", "token")
-			}
-			if tok != "" {
-				ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
-					ui.Text(S("settings.relayToken")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-					ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-						ui.Text(maskRelayToken(tok)).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1))
-						a.settingsButton(S("settings.relayCopyToken")).OnClick(func() {
-							if err := a.writeClipboard(tok); err != nil {
-								a.toastErr(err.Error())
-								return
-							}
-							a.toast(S("settings.relayTokenCopied"))
+			body := func() {
+				if a.relayErr != nil {
+					ui.Text(a.relayErr.Error()).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
+				} else {
+					ui.Textf(S("settings.relayListening"), relayListenValue(cur.RelayListen)).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+				}
+				tok := a.relayToken
+				if tok == "" {
+					tok = a.secret("roost-relay", "token")
+				}
+				if tok != "" {
+					ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+						ui.Text(S("settings.relayToken")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+						ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
+							ui.Text(maskRelayToken(tok)).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1))
+							a.settingsButton(S("settings.relayCopyToken")).OnClick(func() {
+								if err := a.writeClipboard(tok); err != nil {
+									a.toastErr(err.Error())
+									return
+								}
+								a.toast(S("settings.relayTokenCopied"))
+							})
 						})
+						ui.Text(S("settings.relayTokenHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 					})
-					ui.Text(S("settings.relayTokenHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+				}
+				ui.Column().Style(style.Gap(Space4), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+					ui.Text(S("settings.relayTargets")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+					targets := a.relayTargets(cur)
+					if len(targets) == 0 {
+						ui.Text(S("settings.relayNoTargets")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+						return
+					}
+					for _, t := range targets {
+						ui.Text(t.ID+" · "+t.Kind+" · "+t.Addr).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1))
+					}
 				})
 			}
-			ui.Column().Style(style.Gap(Space4), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
-				ui.Text(S("settings.relayTargets")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-				targets := a.relayTargets(cur)
-				if len(targets) == 0 {
-					ui.Text(S("settings.relayNoTargets")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
-					return
-				}
-				for _, t := range targets {
-					ui.Text(t.ID+" · "+t.Kind+" · "+t.Addr).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.MaxLines(1))
-				}
-			})
+			if a.phone() {
+				a.phoneSettingsCard(Space12, Space12, func() {
+					ui.Column().Style(style.Width(style.Fill), style.Gap(Space12)).Children(body)
+				})
+				return
+			}
+			body()
 		})
 	})
 }

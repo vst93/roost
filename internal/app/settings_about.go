@@ -61,10 +61,21 @@ func (a *App) aboutFields() {
 }
 
 func (a *App) aboutHero(v string) {
-	hero := ui.Row().Style(
+	heroStyle := []style.Attr{
 		style.Width(style.Fill), style.Padding(Space16), style.Gap(Space16), style.Align(style.Center),
-		style.Radius(RadiusPanel), style.BorderWidth(1), style.BorderColor(a.pal.Stroke),
-	).Material(a.pal.controlGlass())
+		style.Radius(RadiusPanel),
+	}
+	if a.phone() {
+		heroStyle = append(heroStyle, style.Overflow(style.Clip))
+	} else {
+		heroStyle = append(heroStyle, style.BorderWidth(1), style.BorderColor(a.pal.Stroke))
+	}
+	hero := ui.Row().Style(heroStyle...)
+	if a.phone() {
+		hero.Material(a.pal.glassSurface(.46, .40))
+	} else {
+		hero.Material(a.pal.controlGlass())
+	}
 	hero.Children(func() {
 		tile := ui.Box().Style(
 			style.Width(56), style.Height(56), style.NoShrink(true), style.Radius(RadiusPanel), style.Overflow(style.Clip),
@@ -98,10 +109,14 @@ func (a *App) aboutSection(title string, body func()) {
 		if title != "" {
 			a.preferenceSectionHeading(title)
 		}
-		ui.Column().Style(
+		card := ui.Column().Style(
 			style.Width(style.Fill), style.Padding(Space4, Space12), style.Radius(RadiusCard),
 			style.BorderWidth(1), style.BorderColor(a.pal.Stroke),
-		).Children(func() {
+		)
+		if a.phone() {
+			card.Style(style.Background(a.pal.phoneGroupSurface()), style.Radius(RadiusPanel))
+		}
+		card.Children(func() {
 			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(body)
 		})
 	})

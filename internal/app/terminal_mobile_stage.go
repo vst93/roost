@@ -134,9 +134,9 @@ func (a *App) switchMobileTerminalPane(step int) {
 	a.tapHaptic()
 }
 
-// mobileLiquidGlassIcon is a true liquid-glass round key: refraction, tint
+// mobileLiquidGlassButton is a true liquid-glass round key: refraction, tint
 // and the material's rim over the painted backdrop, not a flat tinted tile.
-func (a *App) mobileLiquidGlassIcon(name, label string, size float32) ui.Element {
+func (a *App) mobileLiquidGlassButton(name, label string, size, glyph float32) ui.Element {
 	b := ui.ButtonBase().Style(
 		style.Width(size), style.Height(size), style.Radius(RadiusPill),
 		style.Align(style.Center), style.Justify(style.Center),
@@ -149,9 +149,13 @@ func (a *App) mobileLiquidGlassIcon(name, label string, size float32) ui.Element
 	})
 	b = a.pal.Elevation(b)
 	b.Children(func() {
-		ui.Icon(icon(name)).Style(style.Width(18), style.Height(18), style.TextColor(a.pal.Text))
+		ui.Icon(icon(name)).Style(style.Width(glyph), style.Height(glyph), style.TextColor(a.pal.Text))
 	})
 	return b
+}
+
+func (a *App) mobileLiquidGlassIcon(name, label string, size float32) ui.Element {
+	return a.mobileLiquidGlassButton(name, label, size, 18)
 }
 
 // mobileDeckStageButton is the liquid-glass key in the phone header that opens
@@ -287,24 +291,17 @@ func (a *App) mobileDeckStageView() {
 					style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
 				)
 				if base != nil && base.pane.ID != "" && a.splitter(base.key.Source) != nil {
-					for _, split := range []struct {
-						glyph string
-						label string
-						dir   adapter.SplitDirection
-					}{
-						{"split-right", S("pane.splitRight"), adapter.SplitRight},
-						{"split-down", S("pane.splitDown"), adapter.SplitDown},
-					} {
-						split := split
-						btn := a.mobileLiquidGlassIcon(split.glyph, split.label, a.actionSize())
-						btn.Disabled(func() bool {
-							a.rev.Get()
-							return a.splittingPane || a.splitLimitReached(base.pane)
-						})
-						btn.OnClick(func() {
-							a.splitPane(base.pane, split.dir)
-						})
-					}
+					// Phone panes always page left/right, so the runtime's
+					// split direction has no visual meaning here: one split
+					// action is enough.
+					btn := a.mobileLiquidGlassIcon("split-right", S("pane.splitRight"), a.actionSize())
+					btn.Disabled(func() bool {
+						a.rev.Get()
+						return a.splittingPane || a.splitLimitReached(base.pane)
+					})
+					btn.OnClick(func() {
+						a.splitPane(base.pane, adapter.SplitRight)
+					})
 				}
 				close := a.mobileLiquidGlassIcon("close", S("action.dismiss"), a.actionSize())
 				close.OnClick(func() { a.closeMobileDeckStage() })
@@ -348,104 +345,112 @@ func (a *App) mobileDeckStageCard(t *termPane) {
 	drag := &stageCardDrag{}
 	alive := true
 	ui.OnCleanup(func() { alive = false })
-	card := ui.Column().Key("terminal-stage-card:"+t.key.ID).Role(ui.RoleButton).Focusable().Label(label).Style(
-		style.Width(style.Fill), style.Height(174), style.NoShrink(true),
-		style.Radius(RadiusCard), style.Overflow(style.Clip),
-		style.Background(a.pal.Panel), style.BorderWidth(1),
-		style.Pressed(style.Scale(.985)), ui.Animate(colourTransition()),
-		style.Dynamic(func() style.Attr {
-			a.rev.Get()
-			if a.term == t {
-				return style.Of(style.BorderColor(a.pal.Accent.Alpha(.80)))
-			}
-			return style.Of(style.BorderColor(a.pal.Stroke))
-		}),
-		ui.LivePose(ui.AnimatedPose{X: offset}),
-	)
-	card.OnPointer(func(ev ui.PointerEvent) {
-		x, y := ev.Window.X, ev.Window.Y
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button != 0 {
-				return
-			}
-			drag.active, drag.moved, drag.suppress = true, false, false
-			drag.startX, drag.startY, drag.lastX, drag.lastY = x, y, x, y
-			offset.Stop()
-		case ui.PointerMove:
-			if !drag.active {
-				return
-			}
-			drag.lastX, drag.lastY = x, y
-			dx, dy := x-drag.startX, y-drag.startY
-			if !drag.moved {
-				if absF32(dx) > 12 && absF32(dx) > absF32(dy) {
-					drag.moved, drag.suppress = true, true
-				} else {
-					return
-				}
-			}
-			maxDx := max(float32(120), winW*.72)
-			if dx > maxDx {
-				dx = maxDx
-			}
-			if dx < -maxDx {
-				dx = -maxDx
-			}
-			offset.Jump(dx)
-		case ui.PointerRelease, ui.PointerCancel:
-			if !drag.active {
-				return
-			}
-			drag.active = false
-			if !drag.moved {
-				return
-			}
-			dx := drag.lastX - drag.startX
-			dy := drag.lastY - drag.startY
-			if ev.Kind == ui.PointerRelease && absF32(dx) >= 88 && absF32(dx) > absF32(dy) && a.closable(t.pane) && !a.closingSession {
-				dir := float32(1)
-				if dx < 0 {
-					dir = -1
-				}
-				offset.Animate(dir*(winW+Space32), ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut})
-				a.impactHaptic()
-				a.closeSession(t.pane)
-				if c := ui.Current(); c != nil {
-					c.After(1200*time.Millisecond, func() {
-						if alive && a.terms[t.key] == t && a.mobileDeckStageOpen() {
-							offset.Set(0)
-						}
-					})
-				}
-				return
-			}
-			offset.Set(0)
-		}
-	})
-	card.OnClick(func() {
-		if drag.suppress {
-			drag.suppress = false
-			return
-		}
-		a.selectMobileDeckPane(t)
-	})
+	closable := a.closable(t.pane)
+	const closeSize float32 = 32
 	slot := ui.Column().Key("terminal-stage-slot:"+t.key.ID).Style(
 		style.Width(style.Fill), style.Height(174), style.NoShrink(true),
 		style.Radius(RadiusCard), style.Overflow(style.Clip),
 	)
 	slot.Children(func() {
-		ui.Row().Style(
+		// The danger wash is the feedback under a card while it is swiped
+		// away. It stays behind the card instead of becoming a card-sized
+		// control of its own.
+		ui.Box().Style(
 			style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
-			style.Background(a.pal.Danger.Alpha(.24)), style.Align(style.Center), style.Justify(style.Center), style.Gap(Space8),
-		).IgnoreInput(true).AccessHidden(true).Children(func() {
-			ui.Icon(icon("close")).Style(style.Width(18), style.Height(18), style.TextColor(a.pal.Danger))
-			ui.Text(S("pane.close")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Danger))
+			style.Background(a.pal.Danger.Alpha(.24)),
+		).IgnoreInput(true).AccessHidden(true)
+		card := ui.Column().Key("terminal-stage-card:"+t.key.ID).Role(ui.RoleButton).Focusable().Label(label).Style(
+			style.Width(style.Fill), style.Height(style.Fill), style.NoShrink(true),
+			style.Radius(RadiusCard), style.Overflow(style.Clip),
+			style.Background(a.pal.Panel), style.BorderWidth(1),
+			style.Pressed(style.Scale(.985)), ui.Animate(colourTransition()),
+			style.Dynamic(func() style.Attr {
+				a.rev.Get()
+				if a.term == t {
+					return style.Of(style.BorderColor(a.pal.Accent.Alpha(.80)))
+				}
+				return style.Of(style.BorderColor(a.pal.Stroke))
+			}),
+			ui.LivePose(ui.AnimatedPose{X: offset}),
+		)
+		card.OnPointer(func(ev ui.PointerEvent) {
+			x, y := ev.Window.X, ev.Window.Y
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button != 0 {
+					return
+				}
+				drag.active, drag.moved, drag.suppress = true, false, false
+				drag.startX, drag.startY, drag.lastX, drag.lastY = x, y, x, y
+				offset.Stop()
+			case ui.PointerMove:
+				if !drag.active {
+					return
+				}
+				drag.lastX, drag.lastY = x, y
+				dx, dy := x-drag.startX, y-drag.startY
+				if !drag.moved {
+					if absF32(dx) > 12 && absF32(dx) > absF32(dy) {
+						drag.moved, drag.suppress = true, true
+					} else {
+						return
+					}
+				}
+				maxDx := max(float32(120), winW*.72)
+				if dx > maxDx {
+					dx = maxDx
+				}
+				if dx < -maxDx {
+					dx = -maxDx
+				}
+				offset.Jump(dx)
+			case ui.PointerRelease, ui.PointerCancel:
+				if !drag.active {
+					return
+				}
+				drag.active = false
+				if !drag.moved {
+					return
+				}
+				dx := drag.lastX - drag.startX
+				dy := drag.lastY - drag.startY
+				if ev.Kind == ui.PointerRelease && absF32(dx) >= 88 && absF32(dx) > absF32(dy) && a.closable(t.pane) && !a.closingSession {
+					dir := float32(1)
+					if dx < 0 {
+						dir = -1
+					}
+					offset.Animate(dir*(winW+Space32), ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut})
+					a.impactHaptic()
+					a.closeSession(t.pane)
+					if c := ui.Current(); c != nil {
+						c.After(1200*time.Millisecond, func() {
+							if alive && a.terms[t.key] == t && a.mobileDeckStageOpen() {
+								offset.Set(0)
+							}
+						})
+					}
+					return
+				}
+				offset.Set(0)
+			}
 		})
+		card.OnClick(func() {
+			if drag.suppress {
+				drag.suppress = false
+				return
+			}
+			a.selectMobileDeckPane(t)
+		})
+		headerPad := Space12
+		if closable {
+			// Leave the floating close key its corner instead of letting the
+			// title or the current badge run under it.
+			headerPad = Space12 + closeSize + Space4
+		}
 		card.Children(func() {
 			ui.Row().Style(
 				style.Width(style.Fill), style.Height(TouchTarget), style.NoShrink(true),
-				style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center),
+				style.Padding(0, headerPad), style.Gap(Space8), style.Align(style.Center),
 			).Children(func() {
 				ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
 				ui.Text(label).Style(
@@ -476,6 +481,17 @@ func (a *App) mobileDeckStageCard(t *termPane) {
 				)
 			})
 		})
+		if closable {
+			// A sibling above the card, not a child of it: the card is itself a
+			// button, and a button nested inside a button is not an accessible
+			// control of its own.
+			close := a.mobileLiquidGlassButton("close", S("pane.close"), closeSize, 14)
+			close.Style(style.Position(style.Absolute), style.Right(Space8), style.Top(Space8), style.ZIndex(2))
+			close.OnClick(func() {
+				a.tapHaptic()
+				a.requestCloseSession(t.pane)
+			})
+		}
 	})
 }
 

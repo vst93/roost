@@ -137,8 +137,8 @@ func TestPhoneSheetSlidesUpFromTheBottom(t *testing.T) {
 	}
 }
 
-// The phone's settings index uses grouped glass cards with taller rows and an
-// icon tile, while keeping the page navigation and 44-point targets intact.
+// The phone's settings index uses grouped cards with taller rows and an icon
+// tile, while keeping the page navigation and 44-point targets intact.
 func TestPhoneSettingsIndexUsesGroupedCards(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
@@ -601,6 +601,66 @@ func TestPhoneTerminalStageSwipeClosesPane(t *testing.T) {
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, "first shell"); ok {
 		t.Fatal("closed pane still has a stage card")
+	}
+}
+
+// Every stage card closes from a small liquid-glass key floating in its
+// top-right corner, and only one split direction is offered on a phone.
+func TestPhoneTerminalStageHasCornerCloseAndOneSplitDirection(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	attachSplitRightFixture(t, a)
+	a.setInventory(inventoryHerdr)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+	a.open(k)
+	waitLoad(t, a)
+	a.openTerminal()
+	waitTerminal(t, a)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	s, _ := a.client.Session(k)
+	a.splitPane(s, adapter.SplitRight)
+	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click(S("terminal.panes")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(MotionOverlay * 2)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("pane.splitDown")); ok {
+		t.Fatal("phone stage still offers split down")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("pane.splitRight")); !ok {
+		t.Fatal("phone stage lost its split right action")
+	}
+	card, ok := tt.AccessByRole(ui.RoleButton, "first shell")
+	if !ok {
+		t.Fatalf("stage has no first pane card: %v", tt.Texts())
+	}
+	close, ok := tt.AccessByRole(ui.RoleButton, S("pane.close"))
+	if !ok {
+		t.Fatalf("stage has no close key: %v", tt.Texts())
+	}
+	if close.Bounds.W > 36 || close.Bounds.H > 36 {
+		t.Errorf("stage close key is %g×%g, want a small corner control", close.Bounds.W, close.Bounds.H)
+	}
+	if close.Bounds.W > card.Bounds.W/3 {
+		t.Errorf("close key width %g is close to the card width %g", close.Bounds.W, card.Bounds.W)
+	}
+	if close.Bounds.X < card.Bounds.X+card.Bounds.W*.7 || close.Bounds.Y > card.Bounds.Y+card.Bounds.H*.35 {
+		t.Errorf("close key %+v is not in the card's top-right corner %+v", close.Bounds, card.Bounds)
+	}
+	before := a.term.key
+	tt.ClickAt(ui.Point{X: close.Bounds.X + close.Bounds.W/2, Y: close.Bounds.Y + close.Bounds.H/2})
+	tt.Frame()
+	if !a.confirm.open {
+		t.Fatal("corner close key did not ask to close the pane")
+	}
+	if !a.mobileDeckStageOpen() || a.term.key != before {
+		t.Fatalf("corner close key also activated the card: stage=%v term=%s", a.mobileDeckStageOpen(), a.term.key.ID)
 	}
 }
 

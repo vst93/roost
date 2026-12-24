@@ -1031,11 +1031,10 @@ func (a *App) terminalMoreMenu(m *appMenu, t *termPane, keyboard, ready, hasSnap
 	}
 	if a.splitter(t.key.Source) != nil && t.pane.ID != "" {
 		disabled := a.splittingPane || a.splitLimitReached(t.pane)
+		// Phone panes page left/right as cards, so there is one split action
+		// rather than two directions that would look the same on screen.
 		m.Item(S("pane.splitRight")).Disabled(disabled).OnClick(func() {
 			a.splitPane(t.pane, adapter.SplitRight)
-		})
-		m.Item(S("pane.splitDown")).Disabled(disabled).OnClick(func() {
-			a.splitPane(t.pane, adapter.SplitDown)
 		})
 	}
 	if keyboard {
