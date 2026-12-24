@@ -271,9 +271,15 @@ func (a *App) newMobileTerminal(t *termPane) *mobileTerminal {
 					if !a.termLive(t) || t.mobile != s {
 						return
 					}
+					if !t.readAt.IsZero() {
+						t.snapshotCached = true
+					}
 					if err != nil {
 						t.resizeErr = err
 					}
+					t.controlLost = true
+					s.reconnectControl()
+					a.restartTerminalPaneRead(t)
 					a.refresh()
 				})
 			})
@@ -1069,7 +1075,8 @@ func (s *mobileTerminal) resizeLoop() {
 				return
 			}
 			if !s.live.Load() {
-				s.app.readTerminalPane(t)
+				t.controlLost = false
+				s.app.restartTerminalPaneRead(t)
 			}
 			if s.grid.Valid() {
 				s.grid.Repaint()
@@ -1082,6 +1089,26 @@ func (s *mobileTerminal) resizeLoop() {
 			return
 		}
 	}
+}
+
+// reconnectControl reattaches a pane whose control stream dropped without
+// waiting for the next layout draw or retry tick.
+func (s *mobileTerminal) reconnectControl() {
+	s.resizeMu.Lock()
+	if s.closed.Load() || !s.canResize.Load() || s.cl == nil || s.resizeLast == nil {
+		s.resizeMu.Unlock()
+		return
+	}
+	cp := *s.resizeLast
+	s.resizePending = &cp
+	s.resizeRetryAt = time.Time{}
+	if s.resizeBusy {
+		s.resizeMu.Unlock()
+		return
+	}
+	s.resizeBusy = true
+	s.resizeMu.Unlock()
+	go s.resizeLoop()
 }
 
 func (s *mobileTerminal) retryResizeIfDue() {

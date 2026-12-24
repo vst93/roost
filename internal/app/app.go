@@ -530,6 +530,8 @@ type App struct {
 	latencyResult              map[core.SourceID]sourceLatencyTest
 	connErrMu                  sync.Mutex
 	connDownSince              map[core.SourceID]time.Time
+	connStates                 map[core.SourceID]client.State
+	connReconnectRefresh       map[core.SourceID]bool
 	resumeAt                   time.Time
 	resumeHealthy              map[core.SourceID]bool
 	toasts                     []toast
@@ -1522,9 +1524,17 @@ func (a *App) scheduleTranscriptRefresh() {
 	})
 }
 func (a *App) subscribeClient() {
+	a.connErrMu.Lock()
+	a.connStates = nil
+	a.connReconnectRefresh = nil
+	a.connErrMu.Unlock()
 	a.client.OnStateChange(func() {
 		a.update(func() {
-			a.trackConnStates()
+			reconnected := a.trackConnStates()
+			for _, id := range reconnected {
+				a.refreshAfterReconnect(id)
+			}
+			a.markConnRefreshed(reconnected)
 			a.bump()
 			a.pumpQueues()
 		})
@@ -1631,7 +1641,14 @@ func (a *App) flushNotices() {
 	}
 }
 func (a *App) applyNotice(n core.Notice) {
-	a.trackConnStates()
+	reconnected := a.trackConnStates()
+	for _, id := range reconnected {
+		a.refreshAfterReconnect(id)
+	}
+	skipOpenRefresh := false
+	if n.Session == "" && n.Err == "" && n.Source != "" {
+		skipOpenRefresh = containsSourceID(reconnected, n.Source) || a.takeConnRefreshed(n.Source)
+	}
 	if n.Unchanged && n.Session == "" && n.Err == "" {
 		// A reconciliation poll confirmed the list is identical; there is no
 		// transcript or terminal read to schedule.
@@ -1706,7 +1723,7 @@ func (a *App) applyNotice(n core.Notice) {
 			a.transcriptOlder.Set(false)
 			a.loadErr.Set(errors.New(n.Err))
 		}
-		if n.Session == "" && n.Err == "" {
+		if n.Session == "" && n.Err == "" && !skipOpenRefresh {
 			if a.originalTerminalVisible() {
 				// Every tile of a split screen that has no live stream is read
 				// again, not just the focused one.

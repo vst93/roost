@@ -43,8 +43,11 @@ type termPane struct {
 	inputReceived  bool
 	historyDirty   bool
 	snapshotCached bool
-	cwd            string
-	err            error
+	// controlLost marks a pane whose live control stream dropped and must be
+	// reattached immediately. The old screen stays until a fresh snapshot lands.
+	controlLost bool
+	cwd         string
+	err         error
 }
 type terminalInputDraft struct {
 	text    *ui.Signal[string]
@@ -568,6 +571,24 @@ func (a *App) terminalPollDelay(t *termPane) time.Duration {
 		return 250 * time.Millisecond
 	}
 	return time.Second
+}
+
+// restartTerminalPaneRead cancels any in-flight snapshot read and starts a
+// fresh one, so a reattached control stream replaces the old screen with the
+// snapshot taken after it came back.
+func (a *App) restartTerminalPaneRead(t *termPane) {
+	if t == nil || !t.original || !a.termOpen.Get() || !a.termLive(t) {
+		return
+	}
+	if t.loading {
+		if t.cancel != nil {
+			t.cancel()
+			t.cancel = nil
+		}
+		t.seq++
+		t.loading = false
+	}
+	a.readTerminalPane(t)
 }
 
 func (a *App) readTerminalPane(t *termPane) {

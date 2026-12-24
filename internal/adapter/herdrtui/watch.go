@@ -38,6 +38,8 @@ func (a *Adapter) Watch(ctx context.Context, emit func(core.Notice)) error {
 	// duplicate set of RPCs. Reuse that result when it is fresh; a direct
 	// Watch call (no prior List) still lists first.
 	needList := !a.freshList()
+	recovered := false
+	delaySubscribe := false
 	for {
 		if ctx.Err() != nil {
 			return nil
@@ -53,9 +55,21 @@ func (a *Adapter) Watch(ctx context.Context, emit func(core.Notice)) error {
 				return listErr
 			}
 			for _, session := range sessions {
-				if session.Agent != "" {
+				if session.Agent != "" || recovered {
 					a.emitNotice(core.Notice{Session: session.ID, Status: session.Status})
 				}
+			}
+			if recovered {
+				// A source-wide notice wakes the open transcript and terminal
+				// screen so a missed event stream converges at once.
+				a.emitNotice(core.Notice{})
+			}
+			recovered = false
+		}
+		if delaySubscribe {
+			delaySubscribe = false
+			if !waitWatch(ctx, time.Second) {
+				return nil
 			}
 		}
 		needList = true
@@ -76,14 +90,16 @@ func (a *Adapter) Watch(ctx context.Context, emit func(core.Notice)) error {
 		if adapter.IsUnsupported(err) {
 			return err
 		}
-		if errors.Is(err, errEventsLost) || errors.Is(err, errTopologyChanged) {
-			a.invalidateLabels()
-			if !waitWatch(ctx, time.Second) {
-				return nil
-			}
-			continue
+		if err == nil {
+			return nil
 		}
-		return err
+		// Any lost or broken event stream must list and clear derived caches
+		// before it re-subscribes: errEventsLost, a topology change, or a
+		// transport/runtime error all leave the old pane set and screens stale.
+		a.resetStreamCaches()
+		recovered = true
+		needList = true
+		delaySubscribe = true
 	}
 }
 

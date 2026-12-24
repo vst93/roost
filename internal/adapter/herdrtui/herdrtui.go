@@ -937,6 +937,31 @@ func (a *Adapter) invalidateLabels() {
 	a.invalidateScreenCache()
 }
 
+// resetStreamCaches drops everything derived from the dead events.subscribe
+// stream before the next List rebuilds it: pane screens and layouts, session
+// file resolutions and parsed conversation caches, remote mirrors and metadata.
+// Otherwise a re-subscribed stream could keep painting the old screen or
+// conversation until its TTL ran out.
+func (a *Adapter) resetStreamCaches() {
+	a.invalidateLabels()
+	a.mu.Lock()
+	a.files = map[string]string{}
+	a.sources = map[string]string{}
+	a.sessionRefs = map[string]core.SessionRef{}
+	a.history = [history.Pi + 1]*history.Adapter{}
+	a.mu.Unlock()
+	a.fileCheckMu.Lock()
+	a.fileChecked = map[string]time.Time{}
+	a.fileCheckMu.Unlock()
+	a.metaMu.Lock()
+	a.metaCache = nil
+	a.metaMu.Unlock()
+	a.mirrorMu.Lock()
+	a.mirrors = nil
+	a.mirrorMu.Unlock()
+	history.ForgetSessionFileResolution()
+}
+
 // statusOf maps Herdr's strict AgentStatus vocabulary. `clear` is the OSC
 // 7501 removal signal and therefore returns the pane to idle; `error` has no
 // matching core bucket and remains unknown rather than being called done.

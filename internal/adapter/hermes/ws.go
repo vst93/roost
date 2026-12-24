@@ -62,7 +62,24 @@ type wsConn struct {
 	stMu   sync.Mutex
 	// lastSeq is the highest sequence seen per runtime session, for replay.
 	lastSeq map[string]int64
+	// baseSeq is the high-water mark inherited from the previous connection.
+	// Anything at or below it was already delivered before the reconnect; a
+	// sequence above it but below lastSeq is an out-of-order replay, not a
+	// duplicate, and is still delivered.
+	baseSeq map[string]int64
+	seen    map[string]map[int64]bool
 	seqMu   sync.Mutex
+	epoch   string
+	// knownStored maps runtime ids seen before a reconnect to their stored
+	// session, so replayed events still name the conversation the sidebar has.
+	knownStored map[string]string
+	// eventMu serializes live and replayed frames on one connection.
+	eventMu sync.Mutex
+	// callbacks persist replay position and mappings on the adapter across a
+	// reconnect.
+	persistSeq    func(runtime string, seq int64, epoch string)
+	persistStored func(runtime, stored string)
+	persistEpoch  func(epoch string, reset bool)
 	// closed is closed when the read loop ends.
 	closed chan struct{}
 	errMu  sync.Mutex
@@ -220,6 +237,7 @@ func (a *Adapter) conn(ctx context.Context) (*wsConn, error) {
 			// minted it. A reconnect gets a fresh map so an old id is never
 			// addressed on the new gateway connection.
 			w.stored = map[string]string{}
+			a.seedSeqState(w)
 			w.onBlockingTool = a.refreshPrompts
 			w.onUsage = a.markUsage
 			w.onGroupsChanged = a.invalidateRoomCache
@@ -408,11 +426,48 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 	if json.Unmarshal(raw, &p) != nil {
 		return
 	}
-	w.seqMu.Lock()
-	if p.Seq > w.lastSeq[p.SessionID] {
-		w.lastSeq[p.SessionID] = p.Seq
+	w.eventMu.Lock()
+	defer w.eventMu.Unlock()
+	if p.Type == "gateway.ready" {
+		var ready struct {
+			ReplayEpoch string `json:"replay_epoch"`
+		}
+		if json.Unmarshal(p.Payload, &ready) == nil && ready.ReplayEpoch != "" {
+			w.setEpoch(ready.ReplayEpoch)
+		}
 	}
-	w.seqMu.Unlock()
+	if p.Seq > 0 && p.SessionID != "" {
+		w.seqMu.Lock()
+		if w.lastSeq == nil {
+			w.lastSeq = map[string]int64{}
+		}
+		if w.seen == nil {
+			w.seen = map[string]map[int64]bool{}
+		}
+		last := w.lastSeq[p.SessionID]
+		if p.Seq <= last {
+			base, hasBase := w.baseSeq[p.SessionID]
+			if !hasBase && last > 0 {
+				base, hasBase = last, true
+			}
+			if hasBase && p.Seq <= base || w.seen[p.SessionID][p.Seq] {
+				w.seqMu.Unlock()
+				return
+			}
+		}
+		if w.seen[p.SessionID] == nil {
+			w.seen[p.SessionID] = map[int64]bool{}
+		}
+		w.seen[p.SessionID][p.Seq] = true
+		if p.Seq > last {
+			w.lastSeq[p.SessionID] = p.Seq
+		}
+		epoch := w.epoch
+		w.seqMu.Unlock()
+		if w.persistSeq != nil {
+			w.persistSeq(p.SessionID, p.Seq, epoch)
+		}
+	}
 	stored := w.storedID(p.SessionID)
 	at := time.Now()
 
@@ -723,8 +778,12 @@ func (w *wsConn) pendingAsks() []core.Ask {
 
 func (w *wsConn) storedID(runtime string) string {
 	w.stMu.Lock()
-	defer w.stMu.Unlock()
-	if s, ok := w.stored[runtime]; ok && s != "" {
+	s, ok := w.stored[runtime]
+	w.stMu.Unlock()
+	if ok && s != "" {
+		return s
+	}
+	if s := w.knownStored[runtime]; s != "" {
 		return s
 	}
 	return runtime
@@ -756,6 +815,146 @@ func choiceLabel(v string) string {
 		return "Don't allow"
 	}
 	return v
+}
+
+// --- replay state ---------------------------------------------------------
+
+// seedSeqState copies the adapter's replay position and runtime-to-stored map
+// into a fresh connection.
+func (a *Adapter) seedSeqState(w *wsConn) {
+	a.seqMu.Lock()
+	if len(a.lastSeq) > 0 {
+		w.lastSeq = make(map[string]int64, len(a.lastSeq))
+		w.baseSeq = make(map[string]int64, len(a.lastSeq))
+		for k, v := range a.lastSeq {
+			w.lastSeq[k] = v
+			w.baseSeq[k] = v
+		}
+	}
+	if len(a.seqStored) > 0 {
+		w.knownStored = make(map[string]string, len(a.seqStored))
+		for k, v := range a.seqStored {
+			w.knownStored[k] = v
+		}
+	}
+	w.epoch = a.seqEpoch
+	a.seqMu.Unlock()
+	w.persistSeq = a.recordSeq
+	w.persistStored = a.recordStored
+	w.persistEpoch = a.recordEpoch
+}
+
+func (a *Adapter) recordSeq(runtime string, seq int64, epoch string) {
+	if runtime == "" || seq <= 0 {
+		return
+	}
+	a.seqMu.Lock()
+	if a.lastSeq == nil {
+		a.lastSeq = map[string]int64{}
+	}
+	if seq > a.lastSeq[runtime] {
+		a.lastSeq[runtime] = seq
+	}
+	if epoch != "" {
+		a.seqEpoch = epoch
+	}
+	a.seqMu.Unlock()
+}
+
+func (a *Adapter) recordStored(runtime, stored string) {
+	if runtime == "" || stored == "" {
+		return
+	}
+	a.seqMu.Lock()
+	if a.seqStored == nil {
+		a.seqStored = map[string]string{}
+	}
+	a.seqStored[runtime] = stored
+	a.seqMu.Unlock()
+}
+
+func (a *Adapter) recordEpoch(epoch string, reset bool) {
+	if epoch == "" {
+		return
+	}
+	a.seqMu.Lock()
+	a.seqEpoch = epoch
+	if reset {
+		a.lastSeq = map[string]int64{}
+		a.seqStored = map[string]string{}
+	}
+	a.seqMu.Unlock()
+}
+
+func (w *wsConn) setEpoch(epoch string) {
+	if epoch == "" {
+		return
+	}
+	w.seqMu.Lock()
+	changed := w.epoch != "" && w.epoch != epoch
+	if changed {
+		w.lastSeq = map[string]int64{}
+		w.baseSeq = map[string]int64{}
+		w.seen = map[string]map[int64]bool{}
+	}
+	w.epoch = epoch
+	w.seqMu.Unlock()
+	if w.persistEpoch != nil {
+		w.persistEpoch(epoch, changed)
+	}
+}
+
+// replayMissed asks the gateway for the events after each session's last seen
+// sequence. Their sequence numbers pass through handleEvent, so an overlapping
+// live frame or a duplicate replay is dropped rather than emitted twice.
+func (a *Adapter) replayMissed(ctx context.Context, w *wsConn) {
+	type replayTarget struct {
+		runtime string
+		last    int64
+	}
+	a.seqMu.Lock()
+	epoch := a.seqEpoch
+	targets := make([]replayTarget, 0, len(a.lastSeq))
+	for runtime, last := range a.lastSeq {
+		if runtime != "" && last > 0 {
+			targets = append(targets, replayTarget{runtime: runtime, last: last})
+		}
+	}
+	a.seqMu.Unlock()
+	if len(targets) == 0 || ctx.Err() != nil {
+		return
+	}
+	for _, t := range targets {
+		if ctx.Err() != nil {
+			return
+		}
+		params := map[string]any{"session_id": t.runtime, "last_seen": t.last}
+		if epoch != "" {
+			params["replay_epoch"] = epoch
+		}
+		callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		raw, err := w.call(callCtx, "session.events.since", params)
+		cancel()
+		if err != nil {
+			continue
+		}
+		var rep struct {
+			Events           []json.RawMessage `json:"events"`
+			Truncated        bool              `json:"truncated"`
+			SnapshotRequired bool              `json:"snapshot_required"`
+			Epoch            string            `json:"epoch"`
+			ReplayEpoch      string            `json:"replay_epoch"`
+		}
+		if json.Unmarshal(raw, &rep) != nil || rep.Truncated || rep.SnapshotRequired {
+			continue
+		}
+		if epoch != "" && (rep.Epoch != "" && rep.Epoch != epoch || rep.ReplayEpoch != "" && rep.ReplayEpoch != epoch) {
+			continue
+		}
+		for _, ev := range rep.Events {
+			w.handleEvent(ev)
+		}
+	}
 }
 
 // --- the adapter's write surface -----------------------------------------
@@ -792,6 +991,9 @@ func (a *Adapter) Watch(ctx context.Context, emit func(core.Notice)) error {
 		return err
 	}
 	w.emit = emit
+	// A reconnect replays what the gateway buffered since the last sequence
+	// seen, and de-duplicates any overlap with live frames.
+	go a.replayMissed(ctx, w)
 	// Seed the pending requests from the runtime's own replay, so a window that
 	// opens after a request was asked still shows it.
 	for _, ask := range w.pendingAsks() {
@@ -1086,6 +1288,9 @@ func (a *Adapter) resumeSession(ctx context.Context, w *wsConn, stored string) (
 	}
 	w.stored[rt] = stored
 	w.stMu.Unlock()
+	if w.persistStored != nil {
+		w.persistStored(rt, stored)
+	}
 	a.mu.Lock()
 	a.generation[rt] = snap.ExecutionGeneration
 	a.mu.Unlock()
@@ -1230,6 +1435,9 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 		w.stMu.Lock()
 		w.stored[snap.SessionID] = stored
 		w.stMu.Unlock()
+		if w.persistStored != nil {
+			w.persistStored(snap.SessionID, stored)
+		}
 	}
 	a.takePrompts(stored, snap.Prompts, a.emit)
 	if opts.Text != "" {
@@ -1370,10 +1578,12 @@ func (a *Adapter) activeStatuses(ctx context.Context, connect bool) (map[string]
 		return nil, false
 	}
 	out := map[string]core.Status{}
+	var learned [][2]string
 	w.stMu.Lock()
 	for _, row := range payload.Sessions {
 		if row.ID != "" && row.SessionKey != "" {
 			w.stored[row.ID] = row.SessionKey
+			learned = append(learned, [2]string{row.ID, row.SessionKey})
 		}
 		stored := row.SessionKey
 		if stored == "" && row.ID != "" {
@@ -1390,6 +1600,11 @@ func (a *Adapter) activeStatuses(ctx context.Context, connect bool) (map[string]
 		}
 	}
 	w.stMu.Unlock()
+	if w.persistStored != nil {
+		for _, pair := range learned {
+			w.persistStored(pair[0], pair[1])
+		}
+	}
 	return out, true
 }
 

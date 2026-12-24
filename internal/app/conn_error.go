@@ -24,31 +24,134 @@ const (
 
 // trackConnStates records when each source's connection started failing, so a
 // brief reconnect can be kept quiet and a real outage still shown once it
-// lasts. It runs on the UI side before a revision is rendered.
-func (a *App) trackConnStates() {
+// lasts, and reports the sources that just moved from non-connected to
+// connected. It runs on the UI side before a revision is rendered.
+func (a *App) trackConnStates() []core.SourceID {
 	if a.client == nil {
-		return
+		return nil
 	}
 	now := time.Now()
 	started := false
+	var reconnected []core.SourceID
 	a.connErrMu.Lock()
 	if a.connDownSince == nil {
 		a.connDownSince = map[core.SourceID]time.Time{}
 	}
+	if a.connStates == nil {
+		a.connStates = map[core.SourceID]client.State{}
+	}
+	seen := map[core.SourceID]bool{}
 	for _, conn := range a.client.Conns() {
+		id := conn.Source.ID
+		seen[id] = true
+		prev, known := a.connStates[id]
+		a.connStates[id] = conn.State
 		if conn.State == client.StateConnected {
-			delete(a.connDownSince, conn.Source.ID)
+			delete(a.connDownSince, id)
+			if known && prev != client.StateConnected {
+				reconnected = append(reconnected, id)
+			}
 			continue
 		}
-		if _, ok := a.connDownSince[conn.Source.ID]; !ok {
-			a.connDownSince[conn.Source.ID] = now
+		if _, ok := a.connDownSince[id]; !ok {
+			a.connDownSince[id] = now
 			started = true
+		}
+	}
+	for id := range a.connStates {
+		if !seen[id] {
+			delete(a.connStates, id)
+			delete(a.connReconnectRefresh, id)
 		}
 	}
 	a.connErrMu.Unlock()
 	if started {
 		a.scheduleConnTroubleReveal(connTroubleQuiet)
 	}
+	return reconnected
+}
+
+func containsSourceID(ids []core.SourceID, id core.SourceID) bool {
+	for _, v := range ids {
+		if v == id {
+			return true
+		}
+	}
+	return false
+}
+
+// markConnRefreshed notes that a reconnected source's open view was already
+// refreshed on the state-change callback, so the source-wide push that follows
+// does not read it twice.
+func (a *App) markConnRefreshed(ids []core.SourceID) {
+	if len(ids) == 0 || !a.hasSel.Get() {
+		return
+	}
+	selected := a.selected.Peek().Source
+	a.connErrMu.Lock()
+	if a.connReconnectRefresh == nil {
+		a.connReconnectRefresh = map[core.SourceID]bool{}
+	}
+	for _, id := range ids {
+		if id == selected {
+			a.connReconnectRefresh[id] = true
+		}
+	}
+	a.connErrMu.Unlock()
+}
+
+func (a *App) takeConnRefreshed(id core.SourceID) bool {
+	if id == "" {
+		return false
+	}
+	a.connErrMu.Lock()
+	ok := a.connReconnectRefresh[id]
+	if ok {
+		delete(a.connReconnectRefresh, id)
+	}
+	a.connErrMu.Unlock()
+	return ok
+}
+
+// refreshAfterReconnect reads the open view once as soon as a source returns
+// from a non-connected state instead of waiting for the list interval: the
+// transcript reloads and every mounted terminal pane restarts its snapshot
+// read, replacing the stale screen with a fresh one when it lands.
+func (a *App) refreshAfterReconnect(source core.SourceID) {
+	if a == nil || a.client == nil || source == "" || !a.hasSel.Get() || a.selected.Peek().Source != source {
+		return
+	}
+	if conn, ok := a.client.Conn(source); !ok || conn.State != client.StateConnected {
+		return
+	}
+	if a.originalTerminalVisible() {
+		found := false
+		for _, t := range a.terms {
+			if t != nil && t.key.Source == source {
+				a.restartTerminalPaneRead(t)
+				found = true
+			}
+		}
+		if !found && a.term != nil && a.term.original && a.term.key.Source == source {
+			a.restartTerminalPaneRead(a.term)
+		}
+	}
+	s, ok := a.session()
+	if !ok {
+		return
+	}
+	if s.TerminalOnly {
+		if !a.originalTerminalVisible() {
+			a.openTerminal()
+		}
+		return
+	}
+	if a.terminalOnly() {
+		return
+	}
+	a.transcriptOlder.Set(false)
+	a.loadingQuiet = false
+	a.load(a.selected.Peek())
 }
 
 // scheduleConnTroubleReveal repaints once a quiet window has passed, so a

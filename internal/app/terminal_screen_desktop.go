@@ -670,6 +670,10 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 					t.keyErr = nil
 					conn.paused.Store(false)
 				}
+				if t.controlLost {
+					t.controlLost = false
+					a.restartTerminalPaneRead(t)
+				}
 			}
 			var unsupported *adapter.Unsupported
 			if err != nil && !errors.As(err, &unsupported) && !a.navigationBlocked() {
@@ -716,9 +720,19 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 					return
 				}
 				screen.live.Store(false)
+				if !t.readAt.IsZero() {
+					// Keep the old screen marked as a cached snapshot until the
+					// fresh one replaces it.
+					t.snapshotCached = true
+				}
 				t.resizeErr = err
-				screen.resizeRetryAt = a.uiNow().Add(500 * time.Millisecond)
-				a.readTerminal()
+				t.controlLost = true
+				screen.resizeRetryAt = time.Time{}
+				screen.resizeRetryArmed = false
+				if conn.resize != nil {
+					go conn.retryResize()
+				}
+				a.restartTerminalPaneRead(t)
 			})
 		})
 	}

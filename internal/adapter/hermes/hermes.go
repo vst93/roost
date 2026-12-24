@@ -97,8 +97,14 @@ type Adapter struct {
 	// runtime session. `session.interrupt` must name it: the gateway refuses a
 	// control addressed at a generation that has already moved on, which is how
 	// it keeps a stop from hitting the turn after the one the person meant.
-	generation   map[string]int64
+	generation map[string]int64
+	// lastSeq, seqStored and seqEpoch survive a reconnect: the gateway replays
+	// on the same session sequence within an epoch, so the replayed tail is
+	// de-duplicated instead of drawn twice.
+	seqMu        sync.Mutex
 	lastSeq      map[string]int64
+	seqStored    map[string]string
+	seqEpoch     string
 	caps         core.Cap
 	legacyPaging atomic.Bool
 	// listTotal is how many conversations the last List found on the service,
@@ -202,6 +208,7 @@ func New(cfg Config) *Adapter {
 		usageAt:     map[string]time.Time{},
 		roomCache:   map[string]cachedRoomState{},
 		lastSeq:     map[string]int64{},
+		seqStored:   map[string]string{},
 		caps: core.CapList | core.CapRead | core.CapWatch | core.CapSend |
 			core.CapInterrupt | core.CapApprove | core.CapClarify |
 			core.CapSearch | core.CapNew | core.CapResume | core.CapExpand |
