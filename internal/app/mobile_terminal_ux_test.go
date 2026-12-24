@@ -122,6 +122,13 @@ func TestPhoneTerminalDoubleTapTogglesKeyboard(t *testing.T) {
 	}
 	at := ui.Point{X: grid.Bounds.X + grid.Bounds.W/2, Y: grid.Bounds.Y + grid.Bounds.H/2}
 
+	// A single tap never raises the keyboard.
+	tt.ClickAt(at)
+	tt.Frame()
+	if st := tt.TextInputState(); st.Active {
+		t.Fatal("a single tap raised the keyboard")
+	}
+	tt.Advance(500 * time.Millisecond)
 	// From hidden: a double tap leaves the keyboard open.
 	tt.ClickAt(at)
 	tt.Frame()
@@ -130,6 +137,14 @@ func TestPhoneTerminalDoubleTapTogglesKeyboard(t *testing.T) {
 	if st := tt.TextInputState(); !st.Active {
 		t.Fatal("a double tap from hidden did not leave the keyboard open")
 	}
+	// A single tap with the keyboard open does not dismiss it.
+	tt.Advance(500 * time.Millisecond)
+	tt.ClickAt(at)
+	tt.Frame()
+	if st := tt.TextInputState(); !st.Active {
+		t.Fatal("a single tap dismissed the keyboard")
+	}
+	tt.Advance(500 * time.Millisecond)
 	// From visible: a double tap dismisses it.
 	tt.ClickAt(at)
 	tt.Frame()
@@ -170,6 +185,87 @@ func TestPhoneTerminalTouchDragScrollsThePane(t *testing.T) {
 	}
 	if !sawDown {
 		t.Fatalf("dragging up did not scroll toward newer output: %+v", events)
+	}
+}
+
+// The phone terminal's key entry sits at the bottom of the page, and opening
+// the key panel gives it layout space by lifting the terminal above it
+// instead of floating over the grid's last rows.
+func TestPhoneTerminalKeyDockPushesTheGridUp(t *testing.T) {
+	a, tt, _ := openPhoneTerminalApp(t)
+	grid, ok := tt.AccessNamed(S("terminal.grid"))
+	if !ok || grid.Bounds.H <= 0 {
+		t.Fatalf("phone terminal grid missing: %+v", grid)
+	}
+	keys, ok := tt.AccessNamed("Esc")
+	if !ok {
+		t.Fatal("expanded key dock has no Esc key")
+	}
+	if keys.Bounds.Y < grid.Bounds.Y+grid.Bounds.H {
+		t.Errorf("Esc key at y=%g overlaps the grid ending at %g", keys.Bounds.Y, grid.Bounds.Y+grid.Bounds.H)
+	}
+	toggle, ok := tt.AccessNamed(S("terminal.keys"))
+	if !ok || toggle.Bounds.Y < 600 {
+		t.Errorf("terminal key entry is %+v, want it at the bottom of the phone", toggle.Bounds)
+	}
+	expandedGrid := grid.Bounds
+	if err := tt.Click(S("terminal.keys")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	collapsedGrid, _ := tt.AccessNamed(S("terminal.grid"))
+	if collapsedGrid.Bounds.Y != expandedGrid.Y {
+		t.Errorf("collapsing the key dock moved the terminal top: %g -> %g", expandedGrid.Y, collapsedGrid.Bounds.Y)
+	}
+	if collapsedGrid.Bounds.H <= expandedGrid.H {
+		t.Errorf("collapsing the key dock did not return height to the grid: %g -> %g", expandedGrid.H, collapsedGrid.Bounds.H)
+	}
+	if _, ok := tt.AccessNamed("Esc"); ok {
+		t.Fatal("collapsed key dock still shows its keys")
+	}
+	if err := tt.Click(S("terminal.keys")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	reopened, _ := tt.AccessNamed(S("terminal.grid"))
+	if reopened.Bounds.H >= collapsedGrid.Bounds.H {
+		t.Errorf("expanding the key dock did not shrink the grid: %g -> %g", collapsedGrid.Bounds.H, reopened.Bounds.H)
+	}
+	_ = a
+}
+
+// A touch on the terminal is strictly a double-tap gesture for the keyboard:
+// single taps never raise it, and a single tap with it open leaves it open.
+func TestPhoneTerminalTouchTapIsStrictlyDouble(t *testing.T) {
+	_, tt, _ := openPhoneTerminalApp(t)
+	grid, _ := tt.AccessNamed(S("terminal.grid"))
+	at := ui.Point{X: grid.Bounds.X + grid.Bounds.W/2, Y: grid.Bounds.Y + grid.Bounds.H/2}
+	tap := func() {
+		tt.FingerDown(at)
+		tt.FingerUp(at)
+		tt.Frame()
+	}
+	tap()
+	if st := tt.TextInputState(); st.Active || st.ShowKeyboard != 0 {
+		t.Fatalf("a single touch raised the keyboard: %+v", st)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tap()
+	tap()
+	raised := tt.TextInputState()
+	if !raised.Active || raised.ShowKeyboard == 0 {
+		t.Fatalf("a double touch did not raise the keyboard: %+v", raised)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tap()
+	if st := tt.TextInputState(); !st.Active || st.ShowKeyboard != raised.ShowKeyboard {
+		t.Fatalf("a single touch changed the open keyboard: %+v", st)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tap()
+	tap()
+	if st := tt.TextInputState(); st.Active {
+		t.Fatal("a double touch did not dismiss the keyboard")
 	}
 }
 

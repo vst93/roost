@@ -318,22 +318,43 @@ func (a *App) clearFocusOnPhone() {
 	}
 }
 
-// mobileStatusBarGlass covers the system status bar area with a frosted
-// translucent cap. On a phone the conversation body runs up to the window's
-// top edge, so scrolling text passes behind this glass and remains faintly
-// readable through it instead of being cut off by an opaque strip.
-func (a *App) mobileStatusBarGlass() {
+// mobileTopFade is the phone title bar's backdrop: a progressive blur and
+// canvas tint that fade together into the page below. Unlike a hard scroll
+// edge it draws no bottom rule, so the status bar, the title row and the page
+// read as one continuous surface while the system glyphs keep a calm
+// background. The fade covers the status bar inset and the header row and
+// trails off below the header instead of cutting the content off at a line.
+type mobileTopFade struct {
+	bg   style.Color
+	blur float32
+}
+
+func (m mobileTopFade) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	if box.W <= 0 || box.H <= 0 {
+		return
+	}
+	if p.Preferences().ReduceTransparency {
+		p.FillRadii(box, radii, m.bg)
+		return
+	}
+	mask := ui.LinearGradient{From: style.RGBA(0, 0, 0, 1), To: style.RGBA(0, 0, 0, 0), Angle: 180}
+	glass.Blur{Radius: m.blur, Mask: &mask}.PaintMaterial(p, box, radii)
+	p.FillGradient(box, ui.LinearGradient{From: m.bg.Alpha(.88), To: m.bg.Alpha(0), Angle: 180}, 0)
+}
+
+// mobileHeaderBackdrop lays the phone's blended title bar under the header
+// controls and over the page body. The page still extends under it, so the
+// transcript keeps its full height and scrolls into the blur rather than
+// starting below an opaque band. The header controls sit above it (ZIndex 2),
+// so they stay sharp while only what scrolls behind them is softened.
+func (a *App) mobileHeaderBackdrop(bar ui.TitleBar, safeTop float32) {
 	if !a.phone() {
 		return
 	}
-	c := ui.Current()
-	safe := c.SafeArea()
-	ui.Show(func() bool { return safe.Get().Top > 0 }, func() {
-		ui.Overlay(func() {
-			ui.Box().Style(
-				style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0),
-				style.Dynamic(func() style.Attr { return style.Of(style.Height(safe.Get().Top)) }),
-			).Material(glass.ScrollEdge{Hard: true, Background: a.pal.conversationCanvas()}).IgnoreInput(true)
-		})
-	})
+	top := a.headerTop(bar)
+	height := safeTop + top + ToolbarHeight + Space16
+	ui.Box().Key("phone-header-backdrop").Style(
+		style.Position(style.Absolute), style.Top(-safeTop), style.Left(0), style.Right(0),
+		style.Height(height), style.ZIndex(1),
+	).Material(mobileTopFade{bg: a.pal.conversationCanvas(), blur: 18}).IgnoreInput(true)
 }

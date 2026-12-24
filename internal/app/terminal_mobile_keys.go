@@ -7,10 +7,13 @@ import (
 	"github.com/vst93/roost/internal/store"
 )
 
-// mobileTerminalKeys floats the phone terminal's extra-key toolbar above the
-// grid. A soft keyboard has no Esc, Tab, arrows or Ctrl chords, so the toolbar
-// sends them into the same VT emulator as typed text. It collapses to one
-// keyboard button and remembers that choice across visits and launches.
+// mobileTerminalKeys docks the phone terminal's extra-key toolbar at the
+// bottom of the page. A soft keyboard has no Esc, Tab, arrows or Ctrl chords,
+// so the toolbar sends them into the same VT emulator as typed text. It sits
+// in the layout below the terminal rather than floating over its corner: when
+// it opens, the terminal card gives up the height instead of having its last
+// rows covered. Collapsed, it leaves only a thumb-sized keyboard button and
+// remembers that choice across visits and launches.
 func (a *App) mobileTerminalKeys(t *termPane) {
 	if t == nil || !a.phone() {
 		return
@@ -21,18 +24,17 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 		}
 		return a.terminalKeysCollapsed.Get()
 	}
-	ui.Column().Style(
-		style.Position(style.Absolute), style.Right(Space8), style.Top(Space8),
-		style.Align(style.End), style.ZIndex(3),
-	).PassThrough(true).Children(func() {
+	ui.Column().Key("phone-terminal-keys").Style(
+		style.Width(style.Fill), style.NoShrink(true), style.Padding(Space4, Space8, Space8, Space8),
+		style.Gap(Space4), style.Background(a.pal.conversationCanvas()), style.ZIndex(3),
+	).Children(func() {
 		ui.Show(func() bool { return !collapsed() }, func() {
 			panel := ui.Column().Style(
-				style.Width(300), style.Padding(Space8), style.Gap(Space4),
-				style.Background(a.pal.Panel), style.BorderWidth(1), style.BorderColor(a.pal.Stroke),
-				style.Radius(RadiusPanel),
+				style.Width(style.Fill), style.Padding(Space8), style.Gap(Space4),
+				style.Background(a.pal.Panel), style.Radius(RadiusCard),
 			)
 			panel.Children(func() {
-				ui.Row().Style(style.Width(style.Fill), style.Gap(Space4), style.Align(style.Center)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					for _, k := range []mobileTerminalKey{
 						{label: "Esc", tooltip: "Esc", key: uv.Key{Code: uv.KeyEscape}},
 						{label: "Tab", tooltip: "Tab", key: uv.Key{Code: uv.KeyTab}},
@@ -44,7 +46,7 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 					}
 					a.mobileTerminalKeysToggle(collapsed)
 				})
-				ui.Row().Style(style.Width(style.Fill), style.Gap(Space4), style.Align(style.Center)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					for _, k := range []mobileTerminalKey{
 						{label: S("terminal.keyLeft"), tooltip: S("terminal.keyLeft"), glyph: "arrow-left", key: uv.Key{Code: uv.KeyLeft}},
 						{label: S("terminal.keyUp"), tooltip: S("terminal.keyUp"), glyph: "arrow-up", key: uv.Key{Code: uv.KeyUp}},
@@ -59,7 +61,9 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 			})
 		})
 		ui.Show(collapsed, func() {
-			a.mobileTerminalKeysToggle(collapsed)
+			ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center)).Children(func() {
+				a.mobileTerminalKeysToggle(collapsed)
+			})
 		})
 	})
 }

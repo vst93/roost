@@ -344,6 +344,11 @@ func (a *App) focusTermPane(t *termPane) {
 		return
 	}
 	if a.term != t {
+		if a.phone() {
+			// Selecting another card drops the old pane's keyboard; the new
+			// pane only raises it on its own double tap.
+			a.clearFocusOnPhone()
+		}
 		a.term = t
 		a.selected.Set(t.key)
 		a.hasSel.Set(true)
@@ -355,7 +360,9 @@ func (a *App) focusTermPane(t *termPane) {
 		a.navigation.record(t.key)
 	}
 	t.resumeInput()
-	t.focusGrid = true
+	if !a.phone() {
+		t.focusGrid = true
+	}
 	a.refresh()
 }
 
@@ -773,6 +780,10 @@ func (a *App) terminalSideInset() float32 {
 func (a *App) originalTerminalView() {
 	t := a.term
 	state := a.watchTerminalScreen(t)
+	if a.phone() {
+		a.mobileTerminalSingleView(t, state)
+		return
+	}
 	inset := a.terminalSideInset()
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, inset, paneInset, inset), style.Gap(Space4)).Children(func() {
 		ui.Dynamic(func() {
@@ -797,12 +808,38 @@ func (a *App) originalTerminalView() {
 		sheet.Children(func() {
 			a.terminalPaneBody(t, state)
 		})
-		ui.Show(func() bool { return !state.Get().keyboard && !a.phone() }, func() {
+		ui.Show(func() bool { return !state.Get().keyboard }, func() {
 			a.terminalInputView(t)
 		})
-		if a.phone() {
-			a.mobileTerminalKeys(t)
-		}
+	})
+}
+
+// mobileTerminalSingleView is the phone's single-pane terminal page: a flat
+// edge-to-edge terminal card above the bottom key dock. No glass inset or
+// rounded shell eats the small screen's width and height; the grid's own
+// padding keeps the text clear of the edges.
+func (a *App) mobileTerminalSingleView(t *termPane, state *ui.Memo[termPaneState]) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Dynamic(func() {
+			a.rev.Get()
+			a.terminalStatus(t, state.Get().current)
+		})
+		sheet := ui.Column().Key("terminal-glass").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Overflow(style.Clip))
+		a.terminalGlassPane(sheet, false)
+		sheet.Draw(func(_ *ui.Painter, _ ui.Rect) {
+			if !a.termLive(t) {
+				return
+			}
+			if t.mobile != nil {
+				t.mobile.noteSize(t)
+			} else if t.native != nil {
+				t.native.noteSize(t)
+			}
+		})
+		sheet.Children(func() {
+			a.terminalPaneBody(t, state)
+		})
+		a.mobileTerminalKeys(t)
 	})
 }
 func (a *App) terminalGlass(sheet ui.Element) {
@@ -815,6 +852,13 @@ func (a *App) terminalGlass(sheet ui.Element) {
 // follows which half holds the keyboard.
 func (a *App) terminalGlassPane(sheet ui.Element, rim bool) {
 	c := ui.Current()
+	if a.phone() {
+		// A phone's terminal is a flat, full-bleed panel: the desktop glass
+		// gradient, rim and rounded corners cost rows and columns a small
+		// screen cannot spare. The split view draws its own stacked cards.
+		sheet.Style(style.Background(a.pal.Panel))
+		return
+	}
 	if ui.Untrack(c.Preferences).ReduceTransparency {
 		sheet.Style(style.Background(a.pal.Bg), style.BorderWidth(1), style.BorderColor(a.pal.Hairline))
 		return

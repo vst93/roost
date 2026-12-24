@@ -133,10 +133,16 @@ func TestPhoneTerminalRendersLiveFramesAndResizesPane(t *testing.T) {
 		t.Fatalf("shorter window did not reduce rows: %+v -> %+v", first, next)
 	}
 
-	tt.ClickAt(ui.Point{X: grid.Bounds.X + grid.Bounds.W/2, Y: grid.Bounds.Y + grid.Bounds.H/2})
+	at := ui.Point{X: grid.Bounds.X + grid.Bounds.W/2, Y: grid.Bounds.Y + grid.Bounds.H/2}
+	tt.ClickAt(at)
+	tt.Frame()
+	if st := tt.TextInputState(); st.Active {
+		t.Fatal("a single tap raised the terminal keyboard")
+	}
+	tt.ClickAt(at)
 	tt.Frame()
 	if st := tt.TextInputState(); !st.Active {
-		t.Fatal("tapping the terminal did not focus it for the keyboard")
+		t.Fatal("double tapping the terminal did not focus it for the keyboard")
 	}
 	tt.Type("ls -la")
 	waitMobileCondition(t, a, "raw typed text", func() bool {

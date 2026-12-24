@@ -370,6 +370,10 @@ func (a *App) originalTerminalDeckView() {
 	if root == nil || a.term == nil {
 		return
 	}
+	if a.phone() {
+		a.mobileTerminalDeckView(root)
+		return
+	}
 	a.splitAreas = map[string]ui.Element{}
 	source := a.term.key.Source
 	inset := a.terminalSideInset()
@@ -385,9 +389,6 @@ func (a *App) originalTerminalDeckView() {
 		})
 		ui.Show(func() bool {
 			a.rev.Get()
-			if a.phone() {
-				return false
-			}
 			cur := a.term
 			if cur == nil {
 				return false
@@ -399,9 +400,122 @@ func (a *App) originalTerminalDeckView() {
 				a.terminalInputView(a.term)
 			}
 		})
-		if a.phone() && a.term != nil {
-			a.mobileTerminalKeys(a.term)
+	})
+}
+
+// screenPaneIDs lists the panes of a split tree in reading order: left/top
+// before right/bottom. A phone stacks them as cards instead of drawing the
+// desktop's nested rows and columns.
+func screenPaneIDs(n *screenNode, out *[]string) {
+	if n == nil {
+		return
+	}
+	if n.paneID != "" {
+		*out = append(*out, n.paneID)
+		return
+	}
+	screenPaneIDs(n.first, out)
+	screenPaneIDs(n.second, out)
+}
+
+// mobileTerminalDeckView draws a split screen on a phone as a vertical stack
+// of terminal cards. Side-by-side or top-and-bottom splits would each leave a
+// few unreadable columns or rows in half a phone; stacked cards give every
+// pane a readable grid, keep each one's name in its header, and scroll
+// between them. The active pane carries the accent border and receives the
+// keyboard on its own double tap.
+func (a *App) mobileTerminalDeckView(root *screenNode) {
+	if a.term == nil {
+		return
+	}
+	source := a.term.key.Source
+	var ids []string
+	screenPaneIDs(root, &ids)
+	var panes []*termPane
+	for _, id := range ids {
+		if t := a.terms[core.SessionKey{Source: source, ID: id}]; t != nil {
+			panes = append(panes, t)
 		}
+	}
+	if len(panes) == 0 {
+		return
+	}
+	_, winH := windowSize()
+	cardH := min(float32(420), max(float32(220), winH*.34))
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Dynamic(func() {
+			a.rev.Get()
+			if cur := a.term; cur != nil {
+				a.terminalStatus(cur, a.terminalPaneState(cur).current)
+			}
+		})
+		scroll := ui.ScrollView().Key("mobile-terminal-cards").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
+		scroll.Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(Space8), style.Gap(Space8)).Children(func() {
+				for _, t := range panes {
+					t := t
+					state := a.watchTerminalScreen(t)
+					a.mobileTerminalCard(t, state, cardH)
+				}
+			})
+		})
+		a.mobileTerminalKeys(a.term)
+	})
+}
+
+// mobileTerminalCard is one pane of a phone split screen: a flat card with a
+// name header and a live terminal grid below it.
+func (a *App) mobileTerminalCard(t *termPane, state *ui.Memo[termPaneState], height float32) {
+	key := "terminal-card:" + t.key.ID
+	label := firstNonEmptyString(t.pane.Title, t.pane.Agent, t.pane.ID)
+	if label == "" {
+		label = t.key.ID
+	}
+	focus := func() {
+		if a.term != t {
+			a.focusTermPane(t)
+		}
+	}
+	card := ui.Column().Key(key).Style(
+		style.Width(style.Fill), style.Height(height), style.MinHeight(0),
+		style.Radius(RadiusCard), style.Overflow(style.Clip),
+		style.Background(a.pal.Panel), style.BorderWidth(1),
+		style.Dynamic(func() style.Attr {
+			a.rev.Get()
+			if a.term == t {
+				return style.Of(style.BorderColor(a.pal.Accent.Alpha(.70)))
+			}
+			return style.Of(style.BorderColor(a.pal.Stroke))
+		}),
+	).OnClick(focus)
+	card.Children(func() {
+		ui.Row().Key(key+":header").Style(
+			style.Width(style.Fill), style.Height(TouchTarget), style.NoShrink(true),
+			style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center),
+			style.Dynamic(func() style.Attr {
+				a.rev.Get()
+				if a.term == t {
+					return style.Of(style.Background(a.pal.AccentTint.Alpha(.55)))
+				}
+				return style.Of(style.Background(style.Transparent))
+			}),
+		).OnClick(focus).Role(ui.RoleGroup).Label(label).Children(func() {
+			ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
+			ui.Text(label).Style(
+				style.FontSize(FontBodySm), style.FontWeight(style.Semibold),
+				style.TextColor(func() style.Color {
+					a.rev.Get()
+					if a.term == t {
+						return a.pal.Text
+					}
+					return a.pal.Text2
+				}),
+				style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
+			).Tooltip(label)
+		})
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Overflow(style.Clip)).OnClick(focus).Children(func() {
+			a.terminalPaneBody(t, state)
+		})
 	})
 }
 

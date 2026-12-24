@@ -110,6 +110,33 @@ func TestPhoneListToolbarKeepsRoomForSearch(t *testing.T) {
 	}
 }
 
+// The phone title row is one bar on the blurred backdrop instead of a tight
+// glass pill: the title keeps comfortable air before the switch or the edge.
+func TestPhoneHeaderTitleHasAirOnItsRight(t *testing.T) {
+	for _, width := range []float32{320, 390} {
+		a := newTestNoSource(t)
+		t.Cleanup(a.client.Close)
+		a.platform = "ios"
+		attachPhoneHeaderFixture(t, a)
+		k := core.SessionKey{Source: "herdr", ID: "w1:p2"}
+		a.open(k)
+		waitLoad(t, a)
+		tt := ui.NewTester(a.View, width, 844)
+		tt.Frame()
+		title, ok := tt.AccessNamed("Review the build")
+		if !ok {
+			t.Fatalf("%g: title missing: %v", width, tt.Texts())
+		}
+		limit := width - Space12
+		if sw, ok := tt.AccessByRole(ui.RoleRadio, S("tab.chat")); ok {
+			limit = sw.Bounds.X - Space8
+		}
+		if title.Bounds.X+title.Bounds.W > limit+0.5 {
+			t.Errorf("%g: title %+v runs into the space before the right band at %g", width, title.Bounds, limit)
+		}
+	}
+}
+
 func TestPhoneHeaderFoldsActionsAndFits(t *testing.T) {
 	const w, h = 390, 844
 	a := newTestNoSource(t)

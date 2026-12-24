@@ -195,6 +195,8 @@ type mobileTerminal struct {
 	justFocused       bool
 	focusGainedAt     time.Time
 	pressFromHidden   bool
+	tapArm            *ui.Signal[bool]
+	tapSeq            uint64
 
 	resizeMu      sync.Mutex
 	resizeBusy    bool
@@ -214,6 +216,7 @@ func (a *App) newMobileTerminal(t *termPane) *mobileTerminal {
 		copyOnSelect: st.TerminalCopyOnSelect,
 		padX:         mobilePaddingClamp(st.TerminalPaddingX, 16), padY: mobilePaddingClamp(st.TerminalPaddingY, 12),
 		glyphCache: map[mobileGlyphKey][]ui.Glyph{},
+		tapArm:     ui.NewSignal(false),
 		done:       make(chan struct{}),
 	}
 	s.metrics = mobileMetricsFor(s.fontSize)
@@ -444,7 +447,10 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 		}
 		s.pressFromHidden = s.justFocused && now.Sub(s.focusGainedAt) <= 80*time.Millisecond
 		s.justFocused = false
-		hideFocus = s.pressFromHidden && ev.Pointer == ui.PointerTouch
+		// A terminal on a phone only raises the keyboard on a double tap.
+		// The engine focuses a text client as the finger lands; undo that
+		// automatic focus so a single tap (or a drag) never shows the keyboard.
+		hideFocus = s.pressFromHidden
 	case ui.PointerMove:
 		if !s.dragActive {
 			s.mu.Unlock()
@@ -455,6 +461,18 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 			if absF32(dy) > 6 && absF32(dy) > absF32(dx) {
 				s.dragScrolling = true
 				s.dragSuppressClick = true
+				s.tapArm.Set(false)
+				// The second press of a would-be double tap may have focused
+				// the client before the drag revealed itself; drop that focus
+				// so scrolling never raises the keyboard.
+				if s.justFocused {
+					s.justFocused = false
+					s.mu.Unlock()
+					if c := ui.Current(); c != nil {
+						c.ClearFocus()
+					}
+					return
+				}
 			} else {
 				s.mu.Unlock()
 				return
@@ -486,9 +504,11 @@ func absF32(v float32) float32 {
 	return v
 }
 
-// click focuses the pane and handles the double-tap that shows or hides the
-// soft keyboard: from a focused terminal it dismisses the keyboard, and from a
-// hidden one it keeps the keyboard up after the tap brings it back.
+// click selects the pane on a single tap and toggles the soft keyboard only
+// on a double tap. A single tap must never raise the keyboard on a phone:
+// touches on the terminal are also how the page is read and scrolled, so the
+// keyboard is reserved for an explicit double tap. A double tap with the
+// keyboard hidden focuses the grid; one with it shown dismisses it.
 func (s *mobileTerminal) click(t *termPane, box ui.Element) {
 	if s == nil || s.closed.Load() {
 		return
@@ -509,45 +529,64 @@ func (s *mobileTerminal) click(t *termPane, box ui.Element) {
 	s.mu.Lock()
 	doubleTap := !s.lastTapAt.IsZero() && now.Sub(s.lastTapAt) <= 350*time.Millisecond
 	fromHidden := s.lastTapFromHidden
-	pressFromHidden := s.pressFromHidden
 	s.pressFromHidden = false
 	s.justFocused = false
 	focused := s.focused
 	if doubleTap {
 		s.lastTapAt = time.Time{}
 		s.lastTapFromHidden = false
+		s.tapSeq++
 	} else {
 		s.lastTapAt = now
-		s.lastTapFromHidden = pressFromHidden
+		s.lastTapFromHidden = !focused
 	}
 	s.mu.Unlock()
 	if doubleTap {
+		s.tapArm.Set(false)
 		if fromHidden {
-			// The double-tap began with the keyboard hidden; the first tap opened
-			// it, so leave it open instead of closing it again on the second.
+			// The double tap began with the keyboard hidden: show it.
 			if !box.Focused() {
 				box.Focus()
 			}
-			return
-		}
-		if focused {
+		} else if focused {
 			if c := ui.Current(); c != nil {
 				c.ClearFocus()
-			} else {
+			} else if s.app != nil {
 				s.app.clearFocusOnPhone()
 			}
 		}
+		s.mu.Lock()
+		s.justFocused = false
+		s.pressFromHidden = false
+		s.mu.Unlock()
 		return
 	}
-	if t != nil && s.app != nil {
-		if s.app.term != t {
-			s.app.focusTermPane(t)
-		} else {
-			t.resumeInput()
-		}
+	if focused {
+		// Open keyboard: a single tap leaves it alone and asks for nothing.
+		s.tapArm.Set(false)
+		return
 	}
-	if !box.Focused() {
-		box.Focus()
+	// Hidden keyboard: a single tap may pick which pane is active, and it
+	// arms the next press within the double-tap window to focus the client
+	// and ask for the keyboard. The arm expires so an unrelated later tap
+	// starts over.
+	if t != nil && s.app != nil && s.app.term != t {
+		s.app.focusTermPane(t)
+	}
+	s.mu.Lock()
+	s.tapSeq++
+	seq := s.tapSeq
+	s.mu.Unlock()
+	s.tapArm.Set(true)
+	if c := ui.Current(); c != nil {
+		c.After(350*time.Millisecond, func() {
+			s.mu.Lock()
+			same := s.tapSeq == seq
+			s.mu.Unlock()
+			if same {
+				s.tapArm.Set(false)
+			}
+		})
 	}
 }
 
@@ -1047,44 +1086,88 @@ func (s *mobileTerminal) draw(t *termPane, pal Palette, cursorStyle string, font
 	s.ready = ready
 	s.mu.Unlock()
 	s.retryResizeIfDue()
-	box := ui.Box().Key("terminal-mobile-grid").Style(
+	// The pointer surface sits above the text client and keeps the current
+	// focus on a press: a single tap therefore never steals the keyboard or
+	// asks the system to show it again. Only the double tap in click moves
+	// focus to the grid below.
+	var box ui.Element
+	holder := ui.Box().Key("terminal-mobile-grid").Style(
 		style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0), style.Overflow(style.Clip),
 	).Label(S("terminal.grid")).Role(ui.RoleLog)
-	box.TextClient(s)
-	box.OnKey(s.keyDown)
-	box.OnScroll(func(ev ui.ScrollEvent) bool {
-		if s.dragActive {
-			return false
+	holder.Children(func() {
+		box = ui.Box().Key("terminal-mobile-grid-client").Style(
+			style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0), style.Overflow(style.Clip),
+		)
+		box.TextClient(s)
+		box.OnKey(s.keyDown)
+		box.OnFocus(func(in bool) {
+			now := time.Now()
+			if c := ui.Current(); c != nil {
+				now = c.Now()
+			}
+			s.mu.Lock()
+			s.focused = in
+			if in {
+				s.justFocused = true
+				s.focusGainedAt = now
+			} else {
+				s.justFocused = false
+			}
+			s.mu.Unlock()
+			if t != nil {
+				t.nativeFocused = in
+			}
+			s.scheduleRepaint()
+		})
+		box.Draw(func(p *ui.Painter, r ui.Rect) {
+			s.paint(t, p, r)
+		})
+		wire := func(el ui.Element) {
+			el.OnScroll(func(ev ui.ScrollEvent) bool {
+				if s.dragActive {
+					return false
+				}
+				s.scrollPixels(ev.DY)
+				return true
+			})
+			el.OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind == ui.PointerPress {
+					s.tapArm.Set(false)
+				}
+				s.pointer(ev)
+			})
+			el.OnClick(func() {
+				s.click(t, box)
+			})
 		}
-		s.scrollPixels(ev.DY)
-		return true
-	})
-	box.OnPointer(s.pointer)
-	box.OnFocus(func(in bool) {
-		now := time.Now()
-		if c := ui.Current(); c != nil {
-			now = c.Now()
-		}
-		s.mu.Lock()
-		s.focused = in
-		if in {
-			s.justFocused = true
-			s.focusGainedAt = now
-		} else {
-			s.justFocused = false
-			s.lastTapFromHidden = false
-		}
-		s.mu.Unlock()
-		if t != nil {
-			t.nativeFocused = in
-		}
-		s.scheduleRepaint()
-	})
-	box.OnClick(func() {
-		s.click(t, box)
-	})
-	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		s.paint(t, p, r)
+		surface := ui.Box().Style(
+			style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.ZIndex(1),
+		).KeepFocus().PassThrough(func() bool {
+			if !s.tapArm.Get() {
+				return false
+			}
+			s.mu.Lock()
+			focused := s.focused
+			s.mu.Unlock()
+			return !focused
+		})
+		wire(surface)
+		box.OnScroll(func(ev ui.ScrollEvent) bool {
+			if s.dragActive {
+				return false
+			}
+			s.scrollPixels(ev.DY)
+			return true
+		})
+		box.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress {
+				s.tapArm.Set(false)
+			}
+			s.pointer(ev)
+		})
+		box.OnClick(func() {
+			s.click(t, box)
+		})
 	})
 	s.mu.Lock()
 	s.grid = box

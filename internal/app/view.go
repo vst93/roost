@@ -120,10 +120,6 @@ func (a *App) View() {
 	c.SetTheme(a.theme)
 	a.shortcuts()
 	c.Root().Style(style.Background(a.pal.conversationCanvas()))
-	// The phone's status bar blending is global: one translucent glass cap
-	// over the window's top inset, above the page and below the overlays, no
-	// matter whether the page is the conversation, a list or settings.
-	a.mobileStatusBarGlass()
 	// The view builds once. The screen switch decides once which page is built;
 	// each page's chrome follows rev, and the transcript and sidebar lists
 	// follow their item signals without being remade.
@@ -1108,6 +1104,9 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 	if a.phone() {
 		safeTop = c.SafeArea().Peek().Top
 	}
+	// The phone's status bar and title row share one progressive blur: the
+	// body still extends under it and fades into it, with no hard seam.
+	a.mobileHeaderBackdrop(bar, safeTop)
 	// The header is made once with the page. What it shows follows its own
 	// bindings and keyed sections, so a revision underneath (polling,
 	// streaming, terminal reads) does not remake the action controls under
@@ -2681,25 +2680,29 @@ func (a *App) headerTurnPicker() {
 	})
 }
 
-// phoneHeader is the phone's compact conversation/terminal bar: one pill for
-// the sidebar button and title and, on sources with a terminal, the
-// chat/terminal switch beside it. Secondary actions live in the drawer
-// overflow and the right-edge turn rail instead of crowding this row.
+// phoneHeader is the phone's conversation/terminal title row: the sidebar
+// opener and title on the left and, on sources with a terminal, the
+// chat/terminal switch on the right. It sits on the blended title-bar backdrop
+// rather than in glass pills of its own, so the top of the page reads as one
+// continuous bar. Secondary actions live in the drawer overflow and the
+// right-edge turn rail.
 func (a *App) phoneHeader(bar ui.TitleBar) {
-	surfaceHeight := a.headerSurfaceHeight()
-	ui.Row().Style(style.Position(style.Absolute), style.Left(Space8), style.Right(Space8), style.Top(a.headerTop(bar)), style.Height(ToolbarHeight), style.Gap(Space4), style.Align(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
-		ui.Row().Key("phone-header-identity").Style(style.Height(surfaceHeight), style.Padding(Space4), style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
+	ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(a.headerTop(bar)), style.Height(ToolbarHeight), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
+		ui.Row().Key("phone-header-identity").Style(style.Height(ToolbarHeight), style.Gap(Space4), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 			sidebar := bareIconSquare("sidebar", S("header.sidebar"), a.actionSize())
 			sidebar.OnClick(func() { a.openMobileDrawer() })
 			ui.Text(func() string {
 				a.rev.Get()
 				return view.HeaderTitle(a.titleForKey(a.selected.Peek()), phoneHeaderTitleMax)
-			}).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Shrink(1), style.MinWidth(0), style.MaxWidth(phoneHeaderTitleWidth()), style.SingleLine(true), style.Ellipsis("…")).Tooltip(func() string {
+			}).Style(
+				style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.Text),
+				style.Shrink(1), style.MinWidth(0), style.MaxWidth(phoneHeaderTitleWidth()),
+				style.SingleLine(true), style.Ellipsis("…"),
+			).Tooltip(func() string {
 				a.rev.Get()
 				return a.titleForKey(a.selected.Peek())
 			})
 		})
-		ui.Spacer().PassThrough(true)
 		ui.Show(func() bool {
 			a.rev.Get()
 			_, ok := a.session()
@@ -2713,8 +2716,8 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 				label := S("settings.readonly")
 				ui.Box().Key("readonly-status").Style(
 					style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center),
-					style.NoShrink(true), style.Radius(RadiusPill),
-				).Material(a.pal.barSurface()).Label(label).Tooltip(S("composer.readonly")).Children(func() {
+					style.NoShrink(true),
+				).Label(label).Tooltip(S("composer.readonly")).Children(func() {
 					ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
 				})
 			})
@@ -2805,7 +2808,14 @@ func (a *App) headerPaneSelector() {
 				label := S("tab.terminal")
 				// The one-choice state is the same height as the action cluster beside
 				// it, and square: a status mark, not a smaller button.
-				ui.Box().Style(style.Width(a.headerSurfaceHeight()), style.Height(a.headerSurfaceHeight()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Label(label).Tooltip(label).Children(func() {
+				size := a.headerSurfaceHeight()
+				box := ui.Box().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Tooltip(label)
+				if !a.phone() {
+					box.Material(a.pal.barSurface())
+				} else {
+					box.Style(style.Width(a.actionSize()), style.Height(a.actionSize()))
+				}
+				box.Children(func() {
 					ui.Icon(icon("terminal")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
 				})
 				return
@@ -2847,8 +2857,8 @@ const titleMinWidth float32 = 96
 // narrow, and a long path-like title is cut at a separator and then trimmed.
 const phoneHeaderTitleMax = 20
 
-// phoneHeaderTitleWidth caps the title inside the phone's identity pill so a
-// long name never crowds the chat/terminal switch on the other side.
+// phoneHeaderTitleWidth caps the title in the phone header so a long name
+// never crowds the chat/terminal switch on the other side.
 func phoneHeaderTitleWidth() float32 {
 	w, _ := windowSize()
 	return phoneHeaderTitleWidthFor(w)

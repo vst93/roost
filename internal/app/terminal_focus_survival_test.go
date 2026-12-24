@@ -136,8 +136,10 @@ func TestPhoneTerminalKeepsKeyboardAcrossAnOverlay(t *testing.T) {
 	at := ui.Point{X: grid.Bounds.X + grid.Bounds.W/2, Y: grid.Bounds.Y + grid.Bounds.H/2}
 	tt.ClickAt(at)
 	tt.Frame()
+	tt.ClickAt(at)
+	tt.Frame()
 	if st := tt.TextInputState(); !st.Active {
-		t.Fatal("tapping the terminal did not focus it")
+		t.Fatal("double tapping the terminal did not focus it")
 	}
 	tt.Type("x")
 	tt.Frame()

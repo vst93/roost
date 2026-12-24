@@ -242,11 +242,18 @@ func TestPhoneTerminalIsDirectTerminalInput(t *testing.T) {
 	if !ok || grid.Bounds.W <= 0 || grid.Bounds.H <= 0 {
 		t.Fatalf("phone terminal grid missing: %+v", grid)
 	}
-	tt.ClickAt(ui.Point{X: grid.Bounds.X + grid.Bounds.W/2, Y: grid.Bounds.Y + grid.Bounds.H/2})
+	at := ui.Point{X: grid.Bounds.X + grid.Bounds.W/2, Y: grid.Bounds.Y + grid.Bounds.H/2}
+	// A single tap only reads/selects the page; the keyboard waits for a double tap.
+	tt.ClickAt(at)
+	tt.Frame()
+	if st := tt.TextInputState(); st.Active {
+		t.Fatalf("a single tap focused the terminal for the keyboard: %+v", st)
+	}
+	tt.ClickAt(at)
 	tt.Frame()
 	first := tt.TextInputState()
 	if !first.Active || first.ShowKeyboard == 0 {
-		t.Fatalf("tapping the terminal did not focus it for the keyboard: %+v", first)
+		t.Fatalf("double tapping the terminal did not focus it for the keyboard: %+v", first)
 	}
 	tt.Type("echo hi")
 	deadline := time.After(2 * time.Second)
@@ -268,10 +275,29 @@ func TestPhoneTerminalIsDirectTerminalInput(t *testing.T) {
 	case <-deadline:
 		t.Fatal("Enter did not reach the terminal")
 	}
-	tt.ClickAt(ui.Point{X: grid.Bounds.X + grid.Bounds.W/2, Y: grid.Bounds.Y + grid.Bounds.H/2})
+	// One tap on the focused terminal leaves the keyboard alone; a double tap
+	// dismisses it, and another double tap brings it back.
+	tt.Advance(500 * time.Millisecond)
+	tt.ClickAt(at)
 	tt.Frame()
-	if second := tt.TextInputState(); second.ShowKeyboard <= first.ShowKeyboard {
-		t.Fatalf("tapping the focused terminal did not ask for the keyboard again: %d -> %d", first.ShowKeyboard, second.ShowKeyboard)
+	if st := tt.TextInputState(); !st.Active || st.ShowKeyboard != first.ShowKeyboard {
+		t.Fatalf("a single tap changed the focused terminal keyboard: %d -> %+v", first.ShowKeyboard, st)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.ClickAt(at)
+	tt.Frame()
+	tt.ClickAt(at)
+	tt.Frame()
+	if st := tt.TextInputState(); st.Active {
+		t.Fatal("double tapping the focused terminal did not dismiss the keyboard")
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.ClickAt(at)
+	tt.Frame()
+	tt.ClickAt(at)
+	tt.Frame()
+	if second := tt.TextInputState(); !second.Active || second.ShowKeyboard == 0 {
+		t.Fatalf("double tapping the hidden terminal did not reopen the keyboard: %+v", second)
 	}
 }
 
@@ -330,6 +356,55 @@ func TestPhoneSplitScreenLabelsEachPane(t *testing.T) {
 		if !tt.HasText(title) {
 			t.Errorf("phone split screen has no label for %q: %v", title, tt.Texts())
 		}
+	}
+}
+
+// A phone terminal is a full-bleed flat panel with no desktop glass inset,
+// and a split screen stacks its panes as full-width cards instead of
+// squeezing them side by side.
+func TestPhoneTerminalFillsWidthAndStacksSplitCards(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	attachSplitScreenFixture(t, a)
+	a.setInventory(inventoryHerdr)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+	a.open(k)
+	waitLoad(t, a)
+	a.openTerminal()
+	waitTerminal(t, a)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	tt.Frame()
+	grid, ok := tt.AccessNamed(S("terminal.grid"))
+	if !ok {
+		t.Fatal("phone single terminal grid missing")
+	}
+	if grid.Bounds.X > 0.5 || grid.Bounds.X+grid.Bounds.W < 389.5 {
+		t.Errorf("phone terminal grid %+v does not fill the width", grid.Bounds)
+	}
+	s, _ := a.client.Session(k)
+	a.splitPane(s, adapter.SplitRight)
+	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
+	tt.Frame()
+	tt.Frame()
+	var grids []ui.Rect
+	for _, n := range tt.AccessAll() {
+		if n.Name == S("terminal.grid") {
+			grids = append(grids, n.Bounds)
+		}
+	}
+	if len(grids) != 2 {
+		t.Fatalf("phone split has %d terminal grids, want 2: %+v", len(grids), grids)
+	}
+	if grids[0].X != grids[1].X || grids[0].W < 300 || grids[1].W < 300 {
+		t.Fatalf("phone split cards are not full-width: %+v %+v", grids[0], grids[1])
+	}
+	if grids[1].Y <= grids[0].Y+grids[0].H-0.5 {
+		t.Fatalf("phone split panes are not stacked vertically: %+v %+v", grids[0], grids[1])
+	}
+	if _, ok := tt.AccessNamed(S("pane.resizeHandle")); ok {
+		t.Error("phone split still draws a desktop split divider")
 	}
 }
 
