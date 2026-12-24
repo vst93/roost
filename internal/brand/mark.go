@@ -1,4 +1,4 @@
-// Package brand generates Roost's launcher, tray and interface marks from one image.
+// Package brand generates Roost's launcher and tray icons from one image.
 package brand
 
 import (
@@ -55,24 +55,6 @@ func AppIcon(size int) image.Image {
 	src := logoImage()
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
 	draw.CatmullRom.Scale(img, img.Bounds(), src, src.Bounds(), draw.Src, nil)
-	return img
-}
-
-// MarkIcon returns the mark on its navy tile, cropped closer than AppIcon so
-// the rings stay legible at interface sizes such as the sidebar's brand tile.
-func MarkIcon(size int) image.Image {
-	if size < 1 {
-		size = 64
-	}
-	src := logoImage()
-	mark := trayMask().Bounds()
-	side := max(mark.Dx(), mark.Dy())
-	// A little air keeps the rings off the tile's rounded corners.
-	side += side / 10
-	cx, cy := (mark.Min.X+mark.Max.X)/2, (mark.Min.Y+mark.Max.Y)/2
-	crop := image.Rect(cx-side/2, cy-side/2, cx+(side+1)/2, cy+(side+1)/2).Intersect(src.Bounds())
-	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	draw.CatmullRom.Scale(img, img.Bounds(), src, crop, draw.Src, nil)
 	return img
 }
 
