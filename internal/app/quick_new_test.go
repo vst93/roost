@@ -19,6 +19,7 @@ type quickNewFixture struct {
 	cloned  []core.Session
 	fromCwd string
 	fromAgt string
+	runs    []string
 }
 
 func (f *quickNewFixture) List(ctx context.Context) ([]core.Session, error) {
@@ -30,6 +31,19 @@ func (f *quickNewFixture) List(ctx context.Context) ([]core.Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append(list, f.cloned...), nil
+}
+
+func (f *quickNewFixture) RunCommand(_ context.Context, _ core.Session, name, arg string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.runs = append(f.runs, "/"+name+" "+arg)
+	return "", nil
+}
+
+func (f *quickNewFixture) commands() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.runs...)
 }
 
 func (f *quickNewFixture) CloneSession(_ context.Context, from core.Session) (core.Session, error) {
@@ -91,7 +105,10 @@ func TestAgentChatHeaderNewClonesTheCurrentAgentSession(t *testing.T) {
 	}
 }
 
-func TestSlashNewClonesTheCurrentAgentSession(t *testing.T) {
+// The composer's /new is the agent's own command: it resets the conversation
+// in the current pane, unlike the header's New control, which opens another
+// session beside it.
+func TestSlashNewResetsTheCurrentAgentConversation(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
 	fixture := &quickNewFixture{workspaceFixture: workspaceFixture{sent: make(chan string, 2)}}
@@ -101,19 +118,22 @@ func TestSlashNewClonesTheCurrentAgentSession(t *testing.T) {
 	})
 	waitConnState(t, a, src.ID, client.StateConnected)
 	waitSessions(t, a)
-	a.open(core.SessionKey{Source: "herdr", ID: "w1:p2"})
+	open := core.SessionKey{Source: "herdr", ID: "w1:p2"}
+	a.open(open)
 	waitLoad(t, a)
 	if !a.submitCommand("/new") {
-		t.Fatal("/new was not handled as a host command")
+		t.Fatal("/new was not handled by the window")
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if a.hasSel.Get() && a.selected.Get() == (core.SessionKey{Source: "herdr", ID: "w2:p1"}) {
-			break
-		}
-		waitTickOf(a)
+	waitForApp(t, a, func() bool { return len(fixture.commands()) == 1 })
+	if got := fixture.commands(); len(got) != 1 || got[0] != "/new " {
+		t.Fatalf("ran %v, want /new in the current pane", got)
 	}
-	if got := a.selected.Get(); got != (core.SessionKey{Source: "herdr", ID: "w2:p1"}) {
-		t.Fatalf("selected = %+v, want the cloned session", got)
+	if got := a.selected.Get(); got != open {
+		t.Fatalf("selected = %+v, want the current pane", got)
+	}
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	if len(fixture.cloned) != 0 {
+		t.Fatalf("slash /new cloned a session: %+v", fixture.cloned)
 	}
 }

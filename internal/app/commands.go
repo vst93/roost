@@ -137,7 +137,7 @@ func tc(name string) agentCommand {
 // the pane to the terminal instead of filling the composer.
 var curatedCatalogs = map[string][]agentCommand{
 	"pi": {
-		tc("model"), tc("thinking"), tc("new"), cc("compact"), tc("resume"),
+		tc("model"), tc("thinking"), rc("new"), cc("compact"), tc("resume"),
 		tc("fork"), tc("clone"), tc("tree"), tc("session"), cc("name"),
 		cc("export"), cc("import"), tc("share"), tc("copy"), cc("bug"),
 		tc("changelog"), tc("hotkeys"), tc("settings"), tc("scoped-models"),
@@ -146,7 +146,7 @@ var curatedCatalogs = map[string][]agentCommand{
 	"codex": {
 		tc("model"), cc("ide"), tc("permissions"), tc("keymap"), cc("vim"),
 		tc("experimental"), cc("approve"), tc("memories"), tc("skills"), cc("import"),
-		cc("hooks"), tc("review"), tc("rename"), tc("new"), cc("archive"),
+		cc("hooks"), tc("review"), tc("rename"), rc("new"), cc("archive"),
 		cc("delete"), tc("resume"), cc("fork"), cc("app"), cc("init"),
 		cc("compact"), cc("plan"), cc("goal"), cc("agent"), cc("side"),
 		cc("copy"), cc("raw"), cc("diff"), cc("mention"), tc("status"),
@@ -156,7 +156,7 @@ var curatedCatalogs = map[string][]agentCommand{
 	},
 	"claude": {
 		cc("clear"), cc("compact"), cc("init"), cc("review"), tc("usage"),
-		tc("status"), tc("config"), tc("help"), tc("resume"), tc("model"), tc("new"),
+		tc("status"), tc("config"), tc("help"), tc("resume"), tc("model"), rc("new"),
 	},
 	"hermes": {
 		rc("new"), rc("model"), rc("compact"), rc("clear"), rc("help"),
@@ -164,13 +164,13 @@ var curatedCatalogs = map[string][]agentCommand{
 		rc("usage"), rc("skills"), rc("mcp"),
 	},
 	"dsh": {
-		tc("new"), tc("model"), cc("compact"), cc("plan"), cc("goal"),
+		rc("new"), tc("model"), cc("compact"), cc("plan"), cc("goal"),
 		cc("permission"), cc("feedback"), cc("export"), cc("clear"), cc("help"), cc("status"),
 	},
 }
 
 var defaultCatalog = []agentCommand{
-	tc("new"), tc("model"), cc("compact"), cc("clear"), cc("help"), cc("status"), cc("context"),
+	rc("new"), tc("model"), cc("compact"), cc("clear"), cc("help"), cc("status"), cc("context"),
 }
 
 func agentFamily(agent string) string {
@@ -362,12 +362,6 @@ func (a *App) hostCommands(k core.SessionKey, s core.Session) []core.Command {
 	if a.effortManager(k) {
 		out = append(out, core.Command{
 			Name: "thinking", Description: S("command.desc.thinking"), Aliases: []string{"effort"},
-			Mode: core.CommandModePicker, Origin: core.CommandOriginHost,
-		})
-	}
-	if a.capsOf(k).Has(core.CapNew) || a.canCloneSession(s) {
-		out = append(out, core.Command{
-			Name: "new", Description: S("command.desc.new"), Aliases: []string{"new-chat"},
 			Mode: core.CommandModePicker, Origin: core.CommandOriginHost,
 		})
 	}

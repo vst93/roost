@@ -505,7 +505,7 @@ const (
 	// finish or send. It is the default for an agent command.
 	CommandModeCompose = "compose"
 	// CommandModePicker opens a window-owned panel: the model and reasoning
-	// picker, the new-conversation sheet.
+	// picker.
 	CommandModePicker = "picker"
 	// CommandModeTerminal sends the command to the agent's own TUI and shows
 	// the terminal, because the screen it opens cannot be drawn in chat.

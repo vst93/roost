@@ -138,3 +138,31 @@ func TestSlashNewCommandRefreshesTheConversation(t *testing.T) {
 		t.Fatal("/new did not trigger a source re-list after the agent accepted it")
 	}
 }
+
+// A TUI-backed agent resets the conversation in place without opening the
+// terminal view: /new is the agent's command, not the header's New session.
+func TestSlashNewInTUIRuntimeResetsInPlace(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	t.Cleanup(a.closeTerminal)
+	f := newResetConversationFixture()
+	f.runtime = "tui"
+	a.client.Add(t.Context(), core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}, func(core.Source) (adapter.Adapter, error) {
+		return f, nil
+	})
+	waitSessions(t, a)
+	a.setInventory(inventoryHerdr)
+	p1 := core.SessionKey{Source: "herdr", ID: "w1:p1"}
+	a.open(p1)
+	waitLoad(t, a)
+	if !a.submitCommand("/new") {
+		t.Fatal("/new was not handled by the window")
+	}
+	waitForApp(t, a, func() bool { return f.commands.Load() == 1 && transcriptText(a) == "new conversation" })
+	if a.termOpen.Get() {
+		t.Fatal("/new opened the terminal instead of resetting the conversation in chat")
+	}
+	if got := a.selected.Get(); got != p1 {
+		t.Fatalf("selected = %+v, want the current pane", got)
+	}
+}

@@ -856,9 +856,11 @@ func (a *App) terminalStatus(t *termPane, current bool) {
 	case !t.readAt.IsZero() && !current:
 		message, ink = S("terminal.cached"), a.pal.Working
 	}
-	// The status slot has one fixed height: a line appearing and clearing must
-	// not push the terminal glass up and down.
-	ui.Row().Style(style.Width(style.Fill), style.Height(20), style.Padding(0, Space8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+	// The status floats over the terminal's top edge: reserving a row above the
+	// glass left an empty band under the header, and a row below it pushed the
+	// glass off the pane's bottom. An overlay keeps the glass in place whether
+	// the line is showing or not.
+	ui.Row().Style(style.Position(style.Absolute), style.Top(0), style.Left(a.terminalSideInset()), style.Right(a.terminalSideInset()), style.Height(20), style.Padding(0, Space8), style.Align(style.Center), style.MinWidth(0), style.ZIndex(2)).Children(func() {
 		if message == "" {
 			return
 		}

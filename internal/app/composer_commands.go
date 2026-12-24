@@ -71,20 +71,6 @@ func (a *App) submitCommand(text string) bool {
 		a.toastErr(S("command.newUsage"))
 		return true
 	}
-	if name == "new" && a.canCloneSession(s) {
-		if a.persistDraft() {
-			a.clearCommandDraft(k, line)
-			a.cloneSession(s)
-		}
-		return true
-	}
-	if name == "new" && a.capsOf(k).Has(core.CapNew) {
-		if a.persistDraft() {
-			a.clearCommandDraft(k, line)
-			a.openNewChat()
-		}
-		return true
-	}
 	return a.runRuntimeCommand(k, name, arg, line, false)
 }
 
@@ -105,30 +91,6 @@ func (a *App) runPickerCommand(k core.SessionKey, cmd core.Command, arg, sent st
 		} else {
 			a.openRoutePicker(routePickerEffort)
 		}
-	case "new":
-		if arg != "" {
-			a.toastErr(S("command.newUsage"))
-			return true
-		}
-		session, ok := a.client.Session(k)
-		clone := ok && a.canCloneSession(session)
-		if !a.capsOf(k).Has(core.CapNew) && !clone {
-			return false
-		}
-		if !a.persistDraft() {
-			return true
-		}
-		if sent != "" {
-			a.clearCommandDraft(k, sent)
-		} else {
-			a.clearComposerForPicker(k)
-		}
-		if clone {
-			a.cloneSession(session)
-		} else {
-			a.openNewChat()
-		}
-		return true
 	default:
 		return false
 	}
