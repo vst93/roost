@@ -1032,48 +1032,22 @@ func sourceTransportLabel(src core.Source) string {
 func (a *App) remoteKindChoices() {
 	ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
 		ui.Text(S("settings.kind")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-		ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
-			for _, kind := range []core.SourceKind{core.KindHermes, core.KindHerdrTUI, core.KindHerdrCore} {
-				kind := kind
-				label := sourceKindBadge(kind)
-				disabled := func() bool {
+		kinds := []core.SourceKind{core.KindHermes, core.KindHerdrTUI, core.KindHerdrCore}
+		options := make([]multiSelectOption, 0, len(kinds))
+		for _, kind := range kinds {
+			kind := kind
+			options = append(options, multiSelectOption{
+				key:      "source-kind-" + string(kind),
+				label:    sourceKindBadge(kind),
+				selected: func() bool { return a.kindSelected(kind) },
+				disabled: func() bool {
 					return a.form.transport.Get() == 0 && kind != core.KindHermes
-				}
-				b := ui.ButtonBase().Key("source-kind-" + string(kind)).Label(label).Role(ui.RoleCheckBox).FocusRing(true)
-				b.Checked(func() bool { return a.kindSelected(kind) })
-				b.Disabled(disabled)
-				b.Style(
-					style.MinHeight(a.actionSize()), style.Padding(0, Space12), style.Gap(Space4), style.Radius(RadiusControl),
-					style.Dynamic(func() style.Attr {
-						if a.kindSelected(kind) {
-							return style.Of(style.Background(a.pal.AccentTint), style.TextColor(a.pal.AccentText))
-						}
-						return style.Of(style.Hover(style.Background(a.pal.hoverWash())))
-					}),
-					ui.Animate(colourTransition()),
-				)
-				b.OnClick(func() {
-					a.toggleRemoteKind(kind)
-					a.refresh()
-				})
-				b.Children(func() {
-					ui.Text(func() string {
-						if a.kindSelected(kind) {
-							return "✓"
-						}
-						return ""
-					}).Style(style.Width(12), style.TextColor(a.pal.AccentText), style.NoShrink(true)).AccessHidden(true)
-					ui.Text(label).Style(style.FontSize(12), style.TextColor(func() style.Color {
-						if disabled() {
-							return a.pal.Text3
-						}
-						if a.kindSelected(kind) {
-							return a.pal.AccentText
-						}
-						return a.pal.Text
-					}), style.MaxLines(1), style.SingleLine(true))
-				})
-			}
+				},
+			})
+		}
+		a.multiSelectControl([]multiSelectRow{{key: "source-kind", options: options}}, func(_, option int) bool {
+			a.toggleRemoteKind(kinds[option])
+			return true
 		})
 		ui.DynamicOn(func() bool {
 			return a.form.transport.Get() == 0
