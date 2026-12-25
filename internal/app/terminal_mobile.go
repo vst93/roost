@@ -154,6 +154,7 @@ type mobileTerminal struct {
 	grid           ui.Element
 	lastScreen     adapter.Screen
 	ready, focused bool
+	painted        bool
 	preedit        string
 	caret          ui.Rect
 	cursorCol      int
@@ -943,7 +944,7 @@ func (s *mobileTerminal) scheduleRepaint() {
 	if s.repaintQueued.Swap(true) {
 		return
 	}
-	s.app.update(func() {
+	paint := func() {
 		s.repaintQueued.Store(false)
 		if !s.grid.Valid() {
 			return
@@ -954,7 +955,14 @@ func (s *mobileTerminal) scheduleRepaint() {
 			return
 		}
 		s.grid.Repaint()
-	})
+	}
+	// Without a window (tests, headless) the queued update never drains, so
+	// run it inline instead of leaving repaintQueued stuck true.
+	if s.app.win == nil {
+		paint()
+		return
+	}
+	s.app.update(paint)
 }
 
 func (s *mobileTerminal) noteSize(t *termPane) {
@@ -1333,13 +1341,18 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 		}
 	}
 	s.emuMu.Unlock()
+	// The cursor belongs to the terminal, not to the grid's keyboard focus:
+	// the phone tap surface keeps focus off the grid, and a weak link can
+	// drop ready while the stream still shows a live or last painted screen.
 	selected := s.app == nil || t == nil || s.app.term == t
-	visible := selected && s.scrollOffset == 0 && s.ready && s.focused && !cursorHidden && curRow >= 0 && curRow < s.rows && curCol >= 0 && curCol < s.cols
+	haveScreen := s.ready || s.live.Load() || s.painted
+	focused := s.focused
+	visible := selected && s.scrollOffset == 0 && haveScreen && !cursorHidden && curRow >= 0 && curRow < s.rows && curCol >= 0 && curCol < s.cols
 	blink := true
 	if v := s.programCursorStyle.Load(); v != 0 {
 		blink = s.programBlink.Load()
 	}
-	if visible && blink && !p.ReduceMotion() {
+	if visible && focused && s.ready && blink && !p.ReduceMotion() {
 		const period = 530 * time.Millisecond
 		phase := p.Now().UnixNano() % int64(2*period)
 		if phase >= int64(period) {
@@ -1347,7 +1360,14 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 		}
 		p.RepaintAfter(time.Duration(int64(2*period) - phase))
 	}
+	cursorColor := s.pal.Accent
+	if !focused {
+		cursorColor = cursorColor.Alpha(.55)
+	}
 	shape := s.cursorStyle
+	if shape == "" {
+		shape = "bar"
+	}
 	if v := s.programCursorStyle.Load(); v != 0 {
 		switch vt.CursorStyle(v - 1) {
 		case vt.CursorUnderline:
@@ -1387,7 +1407,7 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 				bg = fg
 			}
 			if visible && shape == "block" && y == curRow && x == curCol {
-				bg = s.pal.Accent
+				bg = cursorColor
 			}
 			if bg != runBG {
 				flush(x)
@@ -1475,11 +1495,12 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 		cy := y0 + float32(curRow)*cellH
 		switch shape {
 		case "underline":
-			p.Fill(ui.Rect{X: cx, Y: cy + cellH - 2, W: cellW, H: 2}, s.pal.Accent, 1)
+			p.Fill(ui.Rect{X: cx, Y: cy + cellH - 2, W: cellW, H: 2}, cursorColor, 1)
 		case "bar":
-			p.Fill(ui.Rect{X: cx, Y: cy + 1, W: 2, H: max(cellH-2, 1)}, s.pal.Accent, 1)
+			p.Fill(ui.Rect{X: cx, Y: cy + 1, W: 2, H: max(cellH-2, 1)}, cursorColor, 1)
 		}
 	}
+	s.painted = true
 }
 
 func (s *mobileTerminal) glyphsLocked(text string, weight int, italic bool) []ui.Glyph {
