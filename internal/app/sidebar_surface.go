@@ -154,7 +154,7 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 			},
 			// Three shapes of one list: flat, by workspace, by kind. Each keeps the
 			// runtime's order inside it, so a drag lands where a person pointed.
-			group: &sidebarFacet{label: "sidebar.groupBy", perRow: 2, options: []sidebarOption{
+			group: &sidebarFacet{label: "sidebar.groupBy", perRow: 4, options: []sidebarOption{
 				{"sidebar.groupNone", groupNone}, {"sidebar.groupWorkspace", groupWorkspace},
 				{"sidebar.groupPaneType", groupPaneType}, {"sidebar.groupSource", groupSource},
 			}},

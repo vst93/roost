@@ -814,15 +814,28 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 				})
 			})
 			ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Padding(0, Space12, Space8, Space12)).Children(func() {
-				tools := bareIconSquare("more", S("sidebar.filterTools"), a.actionSize())
-				a.menuButton(tools, func(m *appMenu) {
-					if kind != inventoryHerdr {
-						m.Item(S("drafts.title")).OnClick(func() {
-							n.panel.Set(false)
-							a.openDrafts()
-						})
-					}
-				}, a.glassMenu())
+				// The tools button only exists when it has something to open: a
+				// herdr pane has no drafts, and a button whose menu is empty is
+				// a control that does nothing.
+				type menuEntry struct {
+					label   string
+					onClick func()
+				}
+				var items []menuEntry
+				if kind != inventoryHerdr {
+					items = append(items, menuEntry{S("drafts.title"), func() {
+						n.panel.Set(false)
+						a.openDrafts()
+					}})
+				}
+				if len(items) > 0 {
+					tools := bareIconSquare("more", S("sidebar.filterTools"), a.actionSize())
+					a.menuButton(tools, func(m *appMenu) {
+						for _, item := range items {
+							m.Item(item.label).OnClick(item.onClick)
+						}
+					}, a.glassMenu())
+				}
 				ui.Spacer()
 				active := a.sidebarFiltersActive()
 				a.button(S("sidebar.filterReset")).Style(style.FontSize(12), style.MinHeight(a.actionSize())).Disabled(!active).OnClick(func() {
