@@ -150,6 +150,9 @@ func TestPhoneSettingsIndexAndBackStack(t *testing.T) {
 		t.Fatal("phone settings did not open on the index")
 	}
 	for _, page := range settingsPreferencePages {
+		if page == settingsShortcutsPage {
+			continue // the phone index hides the shortcuts page
+		}
 		if _, ok := tt.AccessByRole(ui.RoleButton, page.title()); !ok {
 			t.Errorf("the settings index has no %q row: %v", page.title(), tt.Texts())
 		}

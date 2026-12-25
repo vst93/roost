@@ -248,10 +248,19 @@ func (a *App) phoneSettingsRoot() ui.Element {
 			pageCard := func(group settingsPageGroup) {
 				section(group.titleKey, func() {
 					card(func() {
-						for i, page := range group.pages {
-							if i > 0 {
+						// Phones have no shortcut help page in the index: the
+						// desktop sheet keeps that row, the phone list skips it so
+						// the card leads with the visible rows and their dividers
+						// count only what is there.
+						visible := 0
+						for _, page := range group.pages {
+							if a.phone() && page == settingsShortcutsPage {
+								continue
+							}
+							if visible > 0 {
 								sep()
 							}
+							visible++
 							page := page
 							row("page-"+itoa(int(page)), page.title(), page.icon(), nil, func() {
 								a.settingsRoot = false
