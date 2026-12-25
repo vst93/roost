@@ -912,7 +912,10 @@ func (a *App) terminalStatus(t *termPane, current bool) {
 	case t.keyErr != nil:
 		message, ink, mark = S("terminal.inputFailed")+" "+t.keyErr.Error(), a.pal.Blocked, "alert"
 	case t.resizeErr != nil:
-		message, ink, mark = S("terminal.resizeFailed")+" "+t.resizeErr.Error(), a.pal.Blocked, "alert"
+		var unsupported *adapter.Unsupported
+		if errors.As(t.resizeErr, &unsupported) {
+			message = S("terminal.resizeUnsupported")
+		}
 	case t.pasteErr != nil:
 		message, ink = t.pasteErr.Error(), a.pal.Working
 	case t.err != nil:

@@ -200,11 +200,13 @@ type mobileTerminal struct {
 	tapArm            *ui.Signal[bool]
 	tapSeq            uint64
 
-	resizeMu      sync.Mutex
-	resizeBusy    bool
-	resizePending *mobileResizeTarget
-	resizeLast    *mobileResizeTarget
-	resizeRetryAt time.Time
+	resizeMu        sync.Mutex
+	resizeBusy      bool
+	resizePending   *mobileResizeTarget
+	resizeLast      *mobileResizeTarget
+	resizeRetryAt   time.Time
+	resizeFails     int
+	lastResizeToast time.Time
 
 	repaintQueued atomic.Bool
 }
@@ -273,9 +275,6 @@ func (a *App) newMobileTerminal(t *termPane) *mobileTerminal {
 					}
 					if !t.readAt.IsZero() {
 						t.snapshotCached = true
-					}
-					if err != nil {
-						t.resizeErr = err
 					}
 					t.controlLost = true
 					s.reconnectControl()
@@ -1063,17 +1062,40 @@ func (s *mobileTerminal) resizeLoop() {
 			if t == nil || t.mobile != s || !s.app.termLive(t) {
 				return
 			}
-			t.resizeErr = err
 			if err != nil {
-				s.resizeMu.Lock()
-				s.resizeRetryAt = time.Now().Add(time.Second)
-				s.resizeMu.Unlock()
 				var unsupported *adapter.Unsupported
 				if errors.As(err, &unsupported) {
 					s.canResize.Store(false)
+					t.resizeErr = err
+					s.resizeMu.Lock()
+					s.resizeRetryAt = time.Time{}
+					s.resizeMu.Unlock()
+					return
+				}
+				// A resize failure is recoverable on weak networks: keep the
+				// pane usable, back off, and only nudge with a quiet toast.
+				now := time.Now()
+				s.resizeMu.Lock()
+				s.resizeFails++
+				backoff := time.Second << min(s.resizeFails-1, 3)
+				if backoff > 8*time.Second {
+					backoff = 8 * time.Second
+				}
+				s.resizeRetryAt = now.Add(backoff)
+				tell := s.resizeFails >= 3 && (s.lastResizeToast.IsZero() || now.Sub(s.lastResizeToast) >= 30*time.Second)
+				if tell {
+					s.lastResizeToast = now
+				}
+				s.resizeMu.Unlock()
+				if tell {
+					s.app.toast(S("terminal.resizeRetrying"))
 				}
 				return
 			}
+			t.resizeErr = nil
+			s.resizeMu.Lock()
+			s.resizeFails = 0
+			s.resizeMu.Unlock()
 			if !s.live.Load() {
 				t.controlLost = false
 				s.app.restartTerminalPaneRead(t)
