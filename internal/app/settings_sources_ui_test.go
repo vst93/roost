@@ -213,14 +213,10 @@ func TestRemoteKindAndTransportUpdateFields(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleTextField, S("remote.sshHost")); ok {
 		t.Fatal("SSH fields stayed after choosing relay")
 	}
-	foundTargets := 0
 	for _, n := range tt.AccessAll() {
-		if n.Role == ui.RoleTextField && strings.HasPrefix(n.Name, S("remote.relayTarget")) {
-			foundTargets++
+		if n.Role == ui.RoleTextField && strings.HasPrefix(n.Name, "Relay target ID") {
+			t.Fatalf("relay target field is still shown: %v", tt.Texts())
 		}
-	}
-	if foundTargets != 2 {
-		t.Fatalf("relay target fields = %d, want one per selected type: %v", foundTargets, tt.Texts())
 	}
 	// Switching to Direct cancels non-Hermes types and explains why.
 	directOpt, ok := tt.AccessByRole(ui.RoleRadio, S("remote.transportDirect"))

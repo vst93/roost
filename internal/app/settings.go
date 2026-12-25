@@ -1089,21 +1089,6 @@ func (a *App) remoteKindChoices() {
 		})
 	})
 }
-func (a *App) relayTargetFields(field func(label string, v *ui.Signal[string], placeholder, hint string)) {
-	ui.DynamicOn(func() string {
-		return a.kindsFormSignature()
-	}, func(_ string) {
-		kinds := a.selectedKinds()
-		multi := len(kinds) > 1
-		for _, kind := range kinds {
-			label := S("remote.relayTarget")
-			if multi {
-				label += " · " + sourceKindBadge(kind)
-			}
-			field(label, a.kindDraft(kind).relayTarget, "", S("remote.relayTargetHint"))
-		}
-	})
-}
 func (a *App) sshSocketFields(field func(label string, v *ui.Signal[string], placeholder, hint string)) {
 	ui.DynamicOn(func() string {
 		return a.kindsFormSignature()
@@ -1282,7 +1267,6 @@ func (a *App) sourceFields() {
 				a.sshSocketFields(field)
 			case 2:
 				field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
-				a.relayTargetFields(field)
 				field(S("settings.relayToken"), a.form.token, "", S("settings.relayTokenHint"))
 			default:
 				field(S("settings.addr"), a.form.addr, S("settings.addrHint"), S("remote.addressHint"))
@@ -1391,7 +1375,6 @@ func (a *App) sourceFields() {
 						a.sshSocketFields(field)
 					case 2:
 						field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
-						a.relayTargetFields(field)
 						field(S("settings.relayToken"), a.form.token, "", S("settings.relayTokenHint"))
 					default:
 						hint := ""
@@ -1421,7 +1404,6 @@ func (a *App) sourceFields() {
 						a.sshSocketFields(field)
 					case 2:
 						field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
-						a.relayTargetFields(field)
 						field(S("settings.relayToken"), a.form.token, "", S("settings.relayTokenHint"))
 					default:
 						field(S("settings.addr"), a.form.addr, "/run/user/1000/herdr.sock", S("remote.transportUnsupported"))
@@ -1795,7 +1777,9 @@ func (a *App) formConnectionSources() ([]core.Source, bool) {
 		switch src.Transport {
 		case "relay-http":
 			src.Addr = addr
-			src.RelayTarget = strings.TrimSpace(draft.relayTarget.Get())
+			if ex, ok := existingByKind[kind]; ok {
+				src.RelayTarget = ex.RelayTarget
+			}
 		case "ssh":
 			src.SSHRemoteAddr = strings.TrimSpace(draft.sshRemoteAddr.Get())
 			if ex, ok := existingByKind[kind]; ok {
@@ -1824,8 +1808,8 @@ func (a *App) formSourceSingle() core.Source {
 	src := core.Source{
 		Kind: kindOf(a.form.kind.Get()), Name: strings.TrimSpace(a.form.name.Get()), Addr: strings.TrimSpace(a.form.addr.Get()),
 		SSHHost: sshHost, SSHUser: sshUser,
-		SSHRemoteAddr: strings.TrimSpace(a.form.sshRemoteAddr.Get()), RelayTarget: strings.TrimSpace(a.form.relayTarget.Get()),
-		SSHAuth: sshAuthMethod(a.form.sshAuth.Get()), SSHKeyPath: strings.TrimSpace(a.form.sshKeyPath.Get()),
+		SSHRemoteAddr: strings.TrimSpace(a.form.sshRemoteAddr.Get()),
+		SSHAuth:       sshAuthMethod(a.form.sshAuth.Get()), SSHKeyPath: strings.TrimSpace(a.form.sshKeyPath.Get()),
 	}
 	if sshPort != "" {
 		if p, err := strconv.Atoi(sshPort); err == nil && p > 0 && p <= 65535 {
@@ -2003,7 +1987,7 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 		token, user, pass = hermesAuthValues(src, token, user, pass)
 		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID, Token: token, User: user, Pass: pass}
 		if src.Transport == "relay-http" && src.Addr != "" {
-			cfg.BaseURL = relayBaseURL(src)
+			cfg.BaseURL = a.relayBaseURL(src)
 			cfg.RelayBase = strings.TrimRight(strings.TrimSpace(src.Addr), "/")
 		} else if src.Transport == "ssh" && src.SSHHost != "" {
 			remoteAddr, remoteKind, _, _ := sshTunnelTargets(src)
@@ -2051,7 +2035,7 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 				}
 			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
-			targetID := relayTargetID(src, "herdr-tui")
+			targetID := a.relayTargetFor(src, "herdr-tui")
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialRPCStream(ctx, src.Addr, token, targetID, "")
 			}
@@ -2087,7 +2071,7 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 				return relay.UploadSSHFile(ctx, sshCfg, name, data)
 			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
-			targetID := relayTargetID(src, "herdr-core")
+			targetID := a.relayTargetFor(src, "herdr-core")
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialRPCStream(ctx, src.Addr, token, targetID, "")
 			}
@@ -2606,9 +2590,15 @@ func relayTargetID(src core.Source, fallback string) string {
 	}
 	return fallback
 }
-func relayBaseURL(src core.Source) string {
+func (a *App) relayBaseURL(src core.Source) string {
 	base := strings.TrimRight(strings.TrimSpace(src.Addr), "/")
-	if t := strings.TrimSpace(src.RelayTarget); t != "" {
+	t := strings.TrimSpace(src.RelayTarget)
+	if t == "" {
+		if id := a.relayTargetFor(src, "hermes"); id != "hermes" && id != "" {
+			t = id
+		}
+	}
+	if t != "" {
 		return base + "/v1/hermes-target/" + url.PathEscape(t)
 	}
 	return base + "/v1/hermes"

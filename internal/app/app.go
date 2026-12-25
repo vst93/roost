@@ -398,22 +398,26 @@ type App struct {
 	relaySrv            *relay.Server
 	relayErr            error
 	relayToken          string
-	discovery           discoveryState
-	historyInstalled    map[core.SourceKind]bool
-	historyResume       *ui.Signal[historyResumeState]
-	settingsSection     settingsSection
-	settingsSources     bool
-	settingsRoot        bool
-	formGen             int
-	settingsPage        settingsPage
-	screen              *ui.Signal[Screen]
-	selected            *ui.Signal[core.SessionKey]
-	hasSel              *ui.Signal[bool]
-	transcript          *ui.Signal[[]core.Event]
-	turnSource          *ui.Signal[[]core.Event]
-	turns               *ui.Signal[[]conversationTurn]
-	transcriptCache     map[core.SessionKey]transcriptSnapshot
-	termSnapshots       map[terminalIdentity]termSnapshot
+	// relayTargetsCache remembers discovered relay target IDs per relay
+	// address, token and kind for a minute, so building a connection does not
+	// ask the relay on every frame.
+	relayTargetsCache sync.Map
+	discovery         discoveryState
+	historyInstalled  map[core.SourceKind]bool
+	historyResume     *ui.Signal[historyResumeState]
+	settingsSection   settingsSection
+	settingsSources   bool
+	settingsRoot      bool
+	formGen           int
+	settingsPage      settingsPage
+	screen            *ui.Signal[Screen]
+	selected          *ui.Signal[core.SessionKey]
+	hasSel            *ui.Signal[bool]
+	transcript        *ui.Signal[[]core.Event]
+	turnSource        *ui.Signal[[]core.Event]
+	turns             *ui.Signal[[]conversationTurn]
+	transcriptCache   map[core.SessionKey]transcriptSnapshot
+	termSnapshots     map[terminalIdentity]termSnapshot
 	// cache is the on-disk copy of the last session lists, transcripts and
 	// terminal screens. It is optional: before this run wrote anything, or in
 	// a window built by a test, a nil cache simply keeps everything in memory.
@@ -833,7 +837,7 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 		token, user, pass := hermesAuthValues(src, a.hermesToken(src), user, pass)
 		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID, Token: token, User: user, Pass: pass}
 		if src.Transport == "relay-http" && src.Addr != "" {
-			cfg.BaseURL = relayBaseURL(src)
+			cfg.BaseURL = a.relayBaseURL(src)
 			cfg.RelayBase = strings.TrimRight(strings.TrimSpace(src.Addr), "/")
 		} else if src.Transport == "ssh" && src.SSHHost != "" {
 			// Hermes listens on loopback TCP; its default is known without
@@ -888,7 +892,7 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
 			token := a.secret(secretOwner(src), "token")
-			targetID := relayTargetID(src, "herdr-tui")
+			targetID := a.relayTargetFor(src, "herdr-tui")
 			cfg.Dial = relay.DialRPCStreamMux(src.Addr, token, targetID)
 			cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialBinaryStream(ctx, src.Addr, token, targetID, "")
@@ -925,7 +929,7 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
 			token := a.secret(secretOwner(src), "token")
-			targetID := relayTargetID(src, "herdr-core")
+			targetID := a.relayTargetFor(src, "herdr-core")
 			cfg.Dial = relay.DialRPCStreamMux(src.Addr, token, targetID)
 			cfg.FetchFile = func(ctx context.Context, path string, offset int64, prefixHash string, dst io.Writer) (int64, int64, string, error) {
 				return relay.FetchRelayFile(ctx, src.Addr, token, targetID, path, offset, prefixHash, dst)
@@ -947,6 +951,45 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 		return history.New(history.Config{Kind: history.DSH, Root: src.Addr, SourceID: src.ID}), nil
 	}
 	return nil, &adapter.Unsupported{What: string(src.Kind)}
+}
+
+// relayTargetFor picks the relay target a remote source dials for one kind.
+// An explicit legacy RelayTarget wins; otherwise the relay's own target list
+// is discovered and cached briefly, and any failure falls back to the kind
+// name, the alias a built-in relay registers for its first target.
+func (a *App) relayTargetFor(src core.Source, kind string) string {
+	if t := strings.TrimSpace(src.RelayTarget); t != "" {
+		return t
+	}
+	addr := strings.TrimRight(strings.TrimSpace(src.Addr), "/")
+	token := a.secret(secretOwner(src), "token")
+	key := addr + "|" + token + "|" + kind
+	type cachedTarget struct {
+		id  string
+		exp time.Time
+	}
+	if v, ok := a.relayTargetsCache.Load(key); ok {
+		if c, ok := v.(cachedTarget); ok && time.Now().Before(c.exp) {
+			if c.id != "" {
+				return c.id
+			}
+			return kind
+		}
+	}
+	if addr != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		targets, err := relay.DiscoverTargets(ctx, addr, token)
+		cancel()
+		if err == nil {
+			id := relay.PickTargetID(targets, kind)
+			a.relayTargetsCache.Store(key, cachedTarget{id: id, exp: time.Now().Add(60 * time.Second)})
+			if id != "" {
+				return id
+			}
+			return kind
+		}
+	}
+	return kind
 }
 
 // secretOwner names the credential owner of a source: all siblings of one
