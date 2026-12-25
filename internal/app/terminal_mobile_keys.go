@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -210,10 +212,59 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 			})
 		})
 		ui.Show(collapsed, func() {
-			ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center)).Children(func() {
+			ui.Row().Key("phone-terminal-keys-collapsed").Style(
+				style.Width(style.Fill), style.Height(TouchTarget),
+				style.Position(style.Relative), style.Align(style.Center), style.Justify(style.Center),
+			).Children(func() {
+				if a.phone() && a.term != nil && len(a.mobileDeckPanes()) > 1 {
+					a.mobileDeckPositionIndicator()
+				}
 				a.mobileTerminalKeysToggle(collapsed)
 			})
 		})
+	})
+}
+
+// mobileDeckPositionIndicator draws the glass capsule showing which card of
+// the phone terminal deck is focused. Its label and dots read a.rev, so
+// switching cards moves the active capsule without new state.
+func (a *App) mobileDeckPositionIndicator() {
+	deck := func() (idx, n int) {
+		a.rev.Get()
+		panes := a.mobileDeckPanes()
+		n = len(panes)
+		idx = mobileDeckIndex(panes, a.term)
+		if idx < 0 {
+			idx = 0
+		}
+		return idx, n
+	}
+	pos := func() string {
+		idx, n := deck()
+		return fmt.Sprintf("%d / %d", idx+1, n)
+	}
+	_, n := deck()
+	cap := ui.Row().Key("phone-terminal-deck-indicator").Style(
+		style.Position(style.Absolute), style.Left(0), style.Top((TouchTarget-28)/2),
+		style.Height(28), style.Padding(0, Space8), style.Gap(Space4),
+		style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(.55)),
+		style.Align(style.Center),
+	).IgnoreInput(true).Role(ui.RoleStatus).Label(pos).Tooltip(pos)
+	cap.Children(func() {
+		for i := 0; i < n; i++ {
+			i := i
+			ui.Box().Key("phone-terminal-deck-dot-"+itoa(i)).Style(
+				style.Height(5), style.Radius(RadiusPill),
+				style.Dynamic(func() style.Attr {
+					idx, _ := deck()
+					if idx == i {
+						return style.Of(style.Width(18), style.Background(a.pal.Accent))
+					}
+					return style.Of(style.Width(5), style.Background(a.pal.Text3.Alpha(.38)))
+				}),
+				ui.Animate(colourTransition()),
+			).AccessHidden(true)
+		}
 	})
 }
 
