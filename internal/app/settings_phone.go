@@ -24,11 +24,10 @@ func (a *App) phoneSettingsCard(padY, padX float32, children func()) ui.Element 
 		style.Width(style.Fill),
 		style.Padding(padY, padX),
 		style.Radius(RadiusPanel),
-		style.Background(a.pal.phoneGroupSurface()),
 		style.BorderWidth(1),
-		style.BorderColor(a.pal.Stroke),
+		style.BorderColor(a.pal.glassRim()),
 		style.Overflow(style.Clip),
-	).Children(children)
+	).Material(a.pal.glassSurface(.82, .52)).Children(children)
 }
 
 // preferenceGroup wraps a group of preference rows in its own card on a
@@ -46,6 +45,7 @@ func (a *App) preferenceGroup(children func()) {
 func (a *App) phoneSettingsPageBody(children func()) {
 	ui.Column().Style(
 		style.Width(style.Fill),
-		style.Padding(Space8, Space12, Space24, Space12),
+		style.Padding(Space16, Space16, 130, Space16),
+		style.Gap(Space16),
 	).Children(children)
 }

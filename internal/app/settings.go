@@ -134,7 +134,11 @@ func (a *App) formChanged() bool {
 }
 func (a *App) settingsView() {
 	compact := compactSettings()
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+	outer := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
+	if a.phone() {
+		outer.Style(style.Background(a.pal.conversationCanvas()))
+	}
+	outer.Children(func() {
 		a.settingsPaneHeader()
 		ui.Show(func() bool {
 			a.rev.Get()
@@ -187,9 +191,17 @@ func (a *App) settingsView() {
 func (a *App) phoneSettingsRoot() ui.Element {
 	scroll := ui.ScrollView().Key("phone-settings-root").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
 	scroll.Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12), style.Gap(Space16)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(Space16, Space16, 130, Space16), style.Gap(Space16)).Children(func() {
 			card := func(children func()) {
 				a.phoneSettingsCard(0, 0, children)
+			}
+			section := func(titleKey string, body func()) {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+					if titleKey != "" {
+						ui.Text(S(titleKey)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Padding(0, Space8))
+					}
+					body()
+				})
 			}
 			row := func(key, label, glyph string, detail func() string, onTap func()) {
 				row := ui.Row().Key("phone-settings-"+key).Role(ui.RoleButton).Focusable().Label(label).Style(
@@ -200,9 +212,9 @@ func (a *App) phoneSettingsRoot() ui.Element {
 				)
 				row.Children(func() {
 					if glyph != "" {
-						tile := ui.Box().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Background(a.pal.Selected.Alpha(.88)))
+						tile := ui.Box().Style(style.Width(36), style.Height(36), style.NoShrink(true), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Background(a.pal.AccentTint))
 						tile.Children(func() {
-							ui.Icon(icon(glyph)).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text))
+							ui.Icon(icon(glyph)).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.AccentText))
 						})
 					}
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
@@ -234,17 +246,19 @@ func (a *App) phoneSettingsRoot() ui.Element {
 				return fmt.Sprintf("%s %d · %s %d", S("local.title"), len(groupSources(localSources)), S("remote.title"), len(groupSources(remoteSources)))
 			}
 			pageCard := func(group settingsPageGroup) {
-				card(func() {
-					for i, page := range group.pages {
-						if i > 0 {
-							sep()
+				section(group.titleKey, func() {
+					card(func() {
+						for i, page := range group.pages {
+							if i > 0 {
+								sep()
+							}
+							page := page
+							row("page-"+itoa(int(page)), page.title(), page.icon(), nil, func() {
+								a.settingsRoot = false
+								a.showPreferences(page)
+							})
 						}
-						page := page
-						row("page-"+itoa(int(page)), page.title(), page.icon(), nil, func() {
-							a.settingsRoot = false
-							a.showPreferences(page)
-						})
-					}
+					})
 				})
 			}
 			pageCard(settingsPreferenceGroups[0])
