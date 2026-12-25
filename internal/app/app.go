@@ -783,7 +783,7 @@ func (a *App) relayTargets(s store.Settings) []relay.Target {
 			}
 			// The relay proxies on behalf of remote clients, so it carries the
 			// source's own Hermes credential instead of forwarding the relay token.
-			add(relay.Target{ID: relayTargetID(src, defaultID(src, "hermes")), Kind: "hermes", Addr: addr, Token: a.secret(secretOwner(src), "token")})
+			add(relay.Target{ID: relayTargetID(src, defaultID(src, "hermes")), Kind: "hermes", Addr: addr, Token: a.hermesToken(src)})
 		case core.KindHerdrTUI:
 			addr := src.Addr
 			if addr == "" {
@@ -825,12 +825,9 @@ func (a *App) updateRelayTargets() {
 func (a *App) build(src core.Source) (adapter.Adapter, error) {
 	switch src.Kind {
 	case core.KindHermes:
-		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID}
-		cfg.Token = a.secret(secretOwner(src), "token")
-		if cfg.Token == "" {
-			cfg.User = a.secret(secretOwner(src), "user")
-			cfg.Pass = a.secret(secretOwner(src), "pass")
-		}
+		user, pass := a.hermesAccount(src)
+		token, user, pass := hermesAuthValues(src, a.hermesToken(src), user, pass)
+		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID, Token: token, User: user, Pass: pass}
 		if src.Transport == "relay-http" && src.Addr != "" {
 			cfg.BaseURL = relayBaseURL(src)
 			cfg.RelayBase = strings.TrimRight(strings.TrimSpace(src.Addr), "/")
@@ -955,6 +952,41 @@ func secretOwner(src core.Source) core.SourceID {
 		return core.SourceID(src.ConnectionID)
 	}
 	return src.ID
+}
+
+// hermesToken is the Hermes credential of a source, separate from the Roost
+// relay token other transports dial with. Legacy sources stored it under
+// "token", so an unset auth mode still falls back to that key.
+func (a *App) hermesToken(src core.Source) string {
+	if tok := a.secret(secretOwner(src), "hermes-token"); tok != "" {
+		return tok
+	}
+	if src.HermesAuth == "" {
+		return a.secret(secretOwner(src), "token")
+	}
+	return ""
+}
+
+// hermesAccount is the stored Hermes account login of a source.
+func (a *App) hermesAccount(src core.Source) (user, pass string) {
+	owner := secretOwner(src)
+	return a.secret(owner, "user"), a.secret(owner, "pass")
+}
+
+// hermesAuthValues picks the credential pair a Hermes adapter uses for the
+// declared auth mode. An unset mode keeps the old rule: a token wins over an
+// account login.
+func hermesAuthValues(src core.Source, token, user, pass string) (string, string, string) {
+	switch src.HermesAuth {
+	case "account":
+		return "", user, pass
+	case "token":
+		return token, "", ""
+	}
+	if token != "" {
+		return token, "", ""
+	}
+	return "", user, pass
 }
 
 // secret returns a stored credential, reading the system keychain at most

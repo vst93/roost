@@ -202,6 +202,9 @@ type Source struct {
 	// SSHKeyName is the original file name of an imported key, shown to the
 	// person; the key material itself never lives in settings.json.
 	SSHKeyName string `json:"sshKeyName,omitempty"`
+	// HermesAuth is how a Hermes source authenticates: "token" or "account".
+	// Empty keeps the legacy rule (a stored token wins over user and pass).
+	HermesAuth string `json:"hermesAuth,omitempty"`
 }
 
 // Session is one conversation, as a list row shows it.

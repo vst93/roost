@@ -1843,6 +1843,21 @@ func (a *App) testSource() {
 		}
 	}
 	token, user, pass := a.form.token.Get(), a.form.user.Get(), a.form.pass.Get()
+	if src.Kind == core.KindHermes {
+		// Hermes authenticates with its own stored credential, never with the
+		// relay token a relay/remote connection shares the token field with.
+		switch src.HermesAuth {
+		case "account":
+			token = ""
+			_, user, pass = hermesAuthValues(src, "", user, pass)
+		case "token":
+			token, user, pass = hermesAuthValues(src, a.hermesToken(src), "", "")
+		default:
+			if tok := a.hermesToken(src); tok != "" {
+				token, user, pass = tok, "", ""
+			}
+		}
+	}
 	sshSecrets := a.formSSHSecrets()
 	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 	a.form.testCancel = cancel
@@ -1948,6 +1963,7 @@ func (a *App) formSSHSecrets() sshSecrets {
 func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets sshSecrets) (adapter.Adapter, error) {
 	switch src.Kind {
 	case core.KindHermes:
+		token, user, pass = hermesAuthValues(src, token, user, pass)
 		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID, Token: token, User: user, Pass: pass}
 		if src.Transport == "relay-http" && src.Addr != "" {
 			cfg.BaseURL = relayBaseURL(src)
