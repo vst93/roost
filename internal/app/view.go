@@ -2687,6 +2687,21 @@ func (a *App) headerTurnPicker() {
 // rather than in glass pills of its own, so the top of the page reads as one
 // continuous bar. Secondary actions live in the drawer overflow and the
 // right-edge turn rail.
+// phoneHeaderTitle is the phone header's title: the focused pane's name while a
+// split terminal deck is active, otherwise the session title.
+func (a *App) phoneHeaderTitle() string {
+	if a.phone() && a.term != nil {
+		if panes := a.mobileDeckPanes(); len(panes) > 1 {
+			if t := a.term; t != nil {
+				if label := firstNonEmptyString(t.pane.Title, t.pane.Agent, t.pane.ID); label != "" {
+					return label
+				}
+			}
+		}
+	}
+	return a.titleForKey(a.selected.Peek())
+}
+
 func (a *App) phoneHeader(bar ui.TitleBar) {
 	ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(a.headerTop(bar)), style.Height(ToolbarHeight), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
 		ui.Row().Key("phone-header-identity").Style(style.Height(ToolbarHeight), style.Gap(Space4), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -2694,14 +2709,14 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 			sidebar.OnClick(func() { a.openMobileDrawer() })
 			ui.Text(func() string {
 				a.rev.Get()
-				return view.HeaderTitle(a.titleForKey(a.selected.Peek()), phoneHeaderTitleMax)
+				return view.HeaderTitle(a.phoneHeaderTitle(), phoneHeaderTitleMax)
 			}).Style(
 				style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.Text),
 				style.Shrink(1), style.MinWidth(0), style.MaxWidth(phoneHeaderTitleWidth()),
 				style.SingleLine(true), style.Ellipsis("…"),
 			).Tooltip(func() string {
 				a.rev.Get()
-				return a.titleForKey(a.selected.Peek())
+				return a.phoneHeaderTitle()
 			})
 		})
 		ui.Show(func() bool {

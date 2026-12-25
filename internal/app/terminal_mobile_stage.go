@@ -592,7 +592,7 @@ func (a *App) mobileTerminalCard(t *termPane, state *ui.Memo[termPaneState], ind
 			}
 			return style.Of(style.BorderColor(a.pal.Stroke), style.ZIndex(1))
 		}),
-	).OnClick(focus)
+	).OnClick(focus).Role(ui.RoleGroup).Label(label)
 	card.Style(
 		ui.LivePose(func() style.Transform {
 			delta := float32(index) - selected.Get()
@@ -618,30 +618,6 @@ func (a *App) mobileTerminalCard(t *termPane, state *ui.Memo[termPaneState], ind
 		}),
 	)
 	card.Children(func() {
-		ui.Row().Key(key+":header").Style(
-			style.Width(style.Fill), style.Height(TouchTarget), style.NoShrink(true),
-			style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center),
-			style.Dynamic(func() style.Attr {
-				a.rev.Get()
-				if a.term == t {
-					return style.Of(style.Background(a.pal.AccentTint.Alpha(.55)))
-				}
-				return style.Of(style.Background(style.Transparent))
-			}),
-		).OnClick(focus).Role(ui.RoleGroup).Label(label).Children(func() {
-			ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
-			ui.Text(label).Style(
-				style.FontSize(FontBodySm), style.FontWeight(style.Semibold),
-				style.TextColor(func() style.Color {
-					a.rev.Get()
-					if a.term == t {
-						return a.pal.Text
-					}
-					return a.pal.Text2
-				}),
-				style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
-			).Tooltip(label)
-		})
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Overflow(style.Clip)).OnClick(focus).Children(func() {
 			a.terminalPaneBody(t, state)
 		})
