@@ -673,7 +673,7 @@ func TestPhoneTerminalKeyDockPagesBySwipe(t *testing.T) {
 		t.Fatal("first key page has no Esc key")
 	}
 	home, ok := tt.AccessNamed("Home")
-	if ok && home.Bounds.X+home.Bounds.W > 1 && home.Bounds.X < 390 {
+	if ok && home.Bounds.W > 0 && home.Bounds.H > 0 {
 		t.Fatalf("second key page is visible before swiping: %+v", home.Bounds)
 	}
 	start := ui.Point{X: first.Bounds.X + first.Bounds.W/2, Y: first.Bounds.Y + first.Bounds.H/2}
