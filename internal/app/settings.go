@@ -314,10 +314,11 @@ func (a *App) settingsPaneHeader() {
 				style.Padding(max(bar.Bottom, Space12), max(bar.Right, Space12), Space8, max(bar.Left, Space12)),
 			).Children(func() {
 				ui.Row().Style(
-					style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center),
+					style.Width(style.Fill),
 					style.Height(a.actionSize()), style.Padding(0, Space12, 0, Space4), style.Gap(Space4), style.Align(style.Center),
-					style.Radius(RadiusPill),
-				).Material(a.pal.glassSurface(.42, .36)).Children(func() {
+					style.Radius(RadiusCard),
+					style.BorderWidth(1), style.BorderColor(a.pal.glassRim()),
+				).Material(a.pal.glassSurface(.62, .58)).Children(func() {
 					back := bareIconSquare("chevron-left", S("settings.backToChat"), a.actionSize())
 					back.Label(backLabel).Tooltip(backLabel).OnClick(func() {
 						a.backSettings(compact)
