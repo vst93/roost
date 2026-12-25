@@ -125,9 +125,10 @@ func TestAppearanceOffersHideLogo(t *testing.T) {
 	}
 }
 
-// The phone settings page still carries the switch in a compact card: it fits
-// the minimum phone width and its touch target is a full control.
-func TestPhoneAppearanceHidesLogoFits(t *testing.T) {
+// The phone Appearance page omits the hide-logo switch: a phone has no
+// sidebar logo tile for it to hide, and its theme control stays reachable at
+// the minimum phone width.
+func TestPhoneAppearanceOmitsHideLogo(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	waitSessions(t, a)
@@ -139,11 +140,10 @@ func TestPhoneAppearanceHidesLogoFits(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	sw, ok := tt.AccessByRole(ui.RoleSwitch, S("settings.hideLogo"))
-	if !ok {
-		t.Fatalf("phone Appearance has no %q switch: %v", S("settings.hideLogo"), tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleSwitch, S("settings.hideLogo")); ok {
+		t.Fatal("phone Appearance still offers the desktop-only hide logo switch")
 	}
-	if sw.Bounds.X < 0 || sw.Bounds.X+sw.Bounds.W > 320 || sw.Bounds.W < TouchTarget || sw.Bounds.H < TouchTarget {
-		t.Fatalf("phone hide-logo switch is clipped or too small: %+v", sw.Bounds)
+	if _, ok := tt.AccessByRole(ui.RoleRadio, S("settings.themeDark")); !ok {
+		t.Fatalf("phone Appearance lost the theme control: %v", tt.Texts())
 	}
 }

@@ -2770,12 +2770,6 @@ func (a *App) chatPhoneMenu(m *appMenu, s core.Session, caps core.Cap) {
 	m.Item(a.contentDisclosureMenuLabel()).OnClick(func() {
 		a.toggleContentDisclosure()
 	})
-	m.Separator()
-	m.Item(readingWidthMenuLabel(a.settings.Get().WideChat)).OnClick(func() {
-		a.setSettings(func(st *store.Settings) {
-			st.WideChat = !st.WideChat
-		})
-	})
 	if a.closable(s) {
 		m.Separator()
 		m.Item(S("pane.close")).OnClick(func() {
@@ -2801,12 +2795,14 @@ func (a *App) chatHeaderMore(s core.Session, caps core.Cap) {
 		m.Item(a.contentDisclosureMenuLabel()).OnClick(func() {
 			a.toggleContentDisclosure()
 		})
-		m.Separator()
-		m.Item(readingWidthMenuLabel(a.settings.Get().WideChat)).OnClick(func() {
-			a.setSettings(func(st *store.Settings) {
-				st.WideChat = !st.WideChat
+		if !a.phone() {
+			m.Separator()
+			m.Item(readingWidthMenuLabel(a.settings.Get().WideChat)).OnClick(func() {
+				a.setSettings(func(st *store.Settings) {
+					st.WideChat = !st.WideChat
+				})
 			})
-		})
+		}
 		if a.phone() {
 			m.Separator()
 			m.Item(S("header.settings")).OnClick(func() {

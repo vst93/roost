@@ -70,6 +70,26 @@ func TestPhonePreferencePageUsesGroupedCards(t *testing.T) {
 	}
 }
 
+// The phone Appearance page keeps only what a phone can use: the reading
+// width and sidebar module settings describe the desktop layout.
+func TestPhoneAppearanceOmitsDesktopOnlySettings(t *testing.T) {
+	a := phoneSettingsPageFixture(t, settingsAppearancePage)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.SetInsets(24, 0, 28, 0)
+	tt.Frame()
+	tt.Advance(MotionDuration * 4)
+	tt.Frame()
+	for _, label := range []string{S("settings.readingWidth"), S("settings.sidebar"), S("settings.hideLogo")} {
+		if _, ok := tt.Find(label); ok {
+			t.Errorf("phone Appearance still shows the desktop-only %q setting", label)
+		}
+	}
+	if _, ok := tt.Find(S("settings.theme")); !ok {
+		t.Fatal("phone Appearance lost the theme setting")
+	}
+	tt.Close()
+}
+
 // The phone source editor is a flat form on the canvas now; only its action
 // bar is lifted.
 func TestPhoneSourceEditorDoesNotWrapTheWholeForm(t *testing.T) {

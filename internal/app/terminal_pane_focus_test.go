@@ -263,6 +263,27 @@ func TestTerminalSettingsChooseSplitFocusStyle(t *testing.T) {
 	}
 }
 
+// A phone's split screen is a card deck with its own focus treatment, so the
+// desktop split focus style choice is not shown there; the terminal settings
+// that still apply to the phone terminal stay.
+func TestPhoneTerminalSettingsOmitSplitFocusStyle(t *testing.T) {
+	a := phoneSettingsPageFixture(t, settingsTerminalPage)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.SetInsets(24, 0, 28, 0)
+	tt.Frame()
+	tt.Advance(MotionDuration * 4)
+	tt.Frame()
+	if _, ok := tt.Find(S("settings.splitPaneFocus")); ok {
+		t.Fatal("phone Terminal offers the desktop-only split focus style choice")
+	}
+	for _, label := range []string{S("settings.terminalCursor"), S("settings.terminalFontSize"), S("settings.terminalPadding"), S("settings.terminalCopyOnSelect")} {
+		if _, ok := tt.Find(label); !ok {
+			t.Errorf("phone Terminal lost %q", label)
+		}
+	}
+	tt.Close()
+}
+
 // The original line-border style stays flat: no veil on the resting half and
 // no hover preview, only the accent/hairline outline changing with focus.
 func TestSplitFocusLineBorderStyleStaysFlat(t *testing.T) {

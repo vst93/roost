@@ -87,17 +87,23 @@ func (p settingsPage) navTitle() string {
 	return p.title()
 }
 
-func (p settingsPage) description() string {
+func (p settingsPage) description(phone bool) string {
 	switch p {
 	case settingsGeneralPage:
 		return S("settings.generalDesc")
 	case settingsShortcutsPage:
 		return S("settings.shortcutsDesc")
 	case settingsAppearancePage:
+		if phone {
+			return S("settings.appearanceDescPhone")
+		}
 		return S("settings.appearanceDesc")
 	case settingsChatPage:
 		return S("settings.chatDesc")
 	case settingsTerminalPage:
+		if phone {
+			return S("settings.terminalDescPhone")
+		}
 		return S("settings.terminalDesc")
 	case settingsRelayPage:
 		return S("settings.relayIntro")
@@ -146,7 +152,7 @@ func (a *App) preferenceFields(page settingsPage) {
 		gap = Space16
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Gap(gap)).Children(func() {
-		if desc := page.description(); desc != "" {
+		if desc := page.description(a.phone()); desc != "" {
 			st := []style.Attr{style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.5)}
 			if a.phone() {
 				st = append(st, style.Padding(0, Space12))
@@ -388,26 +394,32 @@ func (a *App) appearanceFields(s store.Settings) {
 						s.Theme = []string{"system", "light", "dark"}[i]
 					})
 				})
-				width := 0
-				if s.WideChat {
-					width = 1
+				// A phone's conversation always fills the screen, and it has no
+				// sidebar logo tile: the desktop-only rows stay off its page.
+				if !a.phone() {
+					width := 0
+					if s.WideChat {
+						width = 1
+					}
+					a.preferenceChoice("reading-width", S("settings.readingWidth"), width, []string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
+						a.setSettings(func(s *store.Settings) {
+							s.WideChat = i == 1
+						})
+					})
+					a.preferenceSwitchHint(S("settings.hideLogo"), S("settings.hideLogoHint"), s.HideLogo, func(on bool) {
+						a.setSettings(func(s *store.Settings) {
+							s.HideLogo = on
+						})
+					})
 				}
-				a.preferenceChoice("reading-width", S("settings.readingWidth"), width, []string{S("settings.widthStandard"), S("settings.widthWide")}, func(i int) {
-					a.setSettings(func(s *store.Settings) {
-						s.WideChat = i == 1
-					})
-				})
-				a.preferenceSwitchHint(S("settings.hideLogo"), S("settings.hideLogoHint"), s.HideLogo, func(on bool) {
-					a.setSettings(func(s *store.Settings) {
-						s.HideLogo = on
-					})
-				})
 			})
 		})
-		ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
-			a.preferenceSectionHeading(S("settings.sidebar"))
-			a.sidebarPreferenceFields(s)
-		})
+		if !a.phone() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+				a.preferenceSectionHeading(S("settings.sidebar"))
+				a.sidebarPreferenceFields(s)
+			})
+		}
 	})
 }
 
@@ -476,15 +488,19 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 					s.TerminalCursor = []string{"bar", "underline", "block"}[i]
 				})
 			})
-			splitFocus := 0
-			if s.SplitPaneFocus == store.SplitPaneFocusBorder {
-				splitFocus = 1
-			}
-			a.preferenceChoice("split-pane-focus", S("settings.splitPaneFocus"), splitFocus, []string{S("settings.splitPaneGlass"), S("settings.splitPaneBorder")}, func(i int) {
-				a.setSettings(func(s *store.Settings) {
-					s.SplitPaneFocus = []string{store.SplitPaneFocusGlass, store.SplitPaneFocusBorder}[i]
+			// A phone's split screen is a card deck with its own focus look,
+			// so the desktop split focus style choice is not shown there.
+			if !a.phone() {
+				splitFocus := 0
+				if s.SplitPaneFocus == store.SplitPaneFocusBorder {
+					splitFocus = 1
+				}
+				a.preferenceChoice("split-pane-focus", S("settings.splitPaneFocus"), splitFocus, []string{S("settings.splitPaneGlass"), S("settings.splitPaneBorder")}, func(i int) {
+					a.setSettings(func(s *store.Settings) {
+						s.SplitPaneFocus = []string{store.SplitPaneFocusGlass, store.SplitPaneFocusBorder}[i]
+					})
 				})
-			})
+			}
 			sizes := [...]float32{12, 13, 14, 15, 16}
 			size := 1
 			for i, px := range sizes {
