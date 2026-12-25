@@ -89,6 +89,11 @@ type Client struct {
 	searchClosed chan struct{}
 	// Live status is authoritative over list endpoints that only report idle.
 	liveStatus map[core.SessionKey]core.Status
+	// Live background work, from a runtime's live-work roster: what a session
+	// still has running after its turn ended. Kept apart from the status word
+	// because both change independently — a turn can start while a background
+	// process is alive, and an approval is louder than either.
+	liveWork map[core.SessionKey]core.BackgroundWork
 	// REST lists can omit model routes and context window usage.
 	liveUsage map[core.SessionKey]core.SessionUsage
 	// totals is how many sessions each source says its listing holds, which can
@@ -134,6 +139,7 @@ func New() *Client {
 		status:       map[core.SourceID]string{},
 		cancels:      map[core.SourceID]context.CancelFunc{},
 		liveStatus:   map[core.SessionKey]core.Status{},
+		liveWork:     map[core.SessionKey]core.BackgroundWork{},
 		liveUsage:    map[core.SessionKey]core.SessionUsage{},
 		totals:       map[core.SourceID]int{},
 		rooms:        map[core.SourceID][]core.Room{},
@@ -639,7 +645,7 @@ func (c *Client) sourceActive(id core.SourceID) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, s := range c.sessions {
-		if s.Source == id && (s.Status == core.StatusWorking || s.Status == core.StatusBlocked) {
+		if s.Source == id && (s.Status.Running() || s.Status == core.StatusBlocked) {
 			return true
 		}
 	}
@@ -691,6 +697,11 @@ func (c *Client) fail(conn *Conn, err error, reconnecting bool) {
 			delete(c.liveStatus, k)
 		}
 	}
+	for k := range c.liveWork {
+		if k.Source == id {
+			delete(c.liveWork, k)
+		}
+	}
 	for k := range c.liveUsage {
 		if k.Source == id {
 			delete(c.liveUsage, k)
@@ -722,6 +733,18 @@ func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
 					sessions[i].Updated = prev.Updated
 					break
 				}
+			}
+		}
+		// The roster's count of what is still running outside the turn is
+		// live state the listing cannot carry on its own (a listing endpoint
+		// reports the turn, not the work it left behind).
+		if work, ok := c.liveWork[k]; ok {
+			live := work
+			sessions[i].Background = &live
+		}
+		if c.conns[src] != nil && c.conns[src].Caps.Has(core.CapWatch) {
+			if work, ok := c.liveWork[k]; ok {
+				sessions[i].Status = sessions[i].Status.WithBackground(work)
 			}
 		}
 		if usage, ok := c.liveUsage[k]; ok {
@@ -882,10 +905,21 @@ func (c *Client) applyNoticeIf(n core.Notice, pushed bool, answered *core.Ask) b
 	if n.Removed {
 		delete(c.liveUsage, k)
 		delete(c.liveStatus, k)
+		delete(c.liveWork, k)
 	} else if cacheStatus && n.Status != "" && n.Session != "" {
 		c.liveStatus[k] = n.Status
 	} else if cacheStatus && n.Event != nil && n.Session != "" && n.Event.Role == core.RoleAssistant && c.liveStatus[k] != core.StatusBlocked {
 		c.liveStatus[k] = core.StatusWorking
+	}
+	// The roster's live work is its own fact, and it outlives the turn: a
+	// notice that names it (even an empty count) replaces what this client
+	// knew, so a finished job clears the background word on the next read.
+	if n.Background != nil && n.Session != "" && !n.Removed {
+		if n.Background.Empty() {
+			delete(c.liveWork, k)
+		} else {
+			c.liveWork[k] = *n.Background
+		}
 	}
 	switch {
 	case n.Ask != nil:
@@ -919,10 +953,23 @@ func (c *Client) applyNoticeIf(n core.Notice, pushed bool, answered *core.Ask) b
 				}
 			}
 		}
-	case n.Status != "":
+	case n.Status != "" || n.Background != nil:
 		for i := range c.sessions {
-			if c.sessions[i].Source == n.Source && c.sessions[i].ID == n.Session {
-				c.sessions[i].Status = n.Status
+			if c.sessions[i].Source != n.Source || c.sessions[i].ID != n.Session {
+				continue
+			}
+			st := n.Status
+			if st == "" {
+				st = c.sessions[i].Status
+			}
+			if work, ok := c.liveWork[k]; ok {
+				c.sessions[i].Background = &work
+				st = st.WithBackground(work)
+			} else {
+				c.sessions[i].Background = nil
+			}
+			if st != "" {
+				c.sessions[i].Status = st
 				c.sessions[i].Updated = time.Now()
 			}
 		}

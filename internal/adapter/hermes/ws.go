@@ -1614,41 +1614,117 @@ func (a *Adapter) activeStatuses(ctx context.Context, connect bool) (map[string]
 // its row; the interval is a variable so tests can shorten it.
 var activeListInterval = 3 * time.Second
 
-// syncActiveStatuses reads the live session snapshot and emits a notice only
-// when a session's status changed. Idle snapshots clear a previous working or
-// waiting status, while a session that simply disappears also returns to idle.
+// syncActiveStatuses reconciles the two live feeds separately so a slow or
+// missing one never holds the other's notices back:
+//
+//   - `session.active_list` says whether a turn is running or waiting;
+//   - `subagent.roster` says what work the turn left running (background
+//     processes and subagents), which the active list reports as idle the
+//     moment the turn writes its reply.
+//
+// Each read is folded into the last known state and only real changes reach
+// the window.
 func (a *Adapter) syncActiveStatuses(ctx context.Context, emit func(core.Notice)) {
-	statuses, ok := a.activeStatuses(ctx, true)
-	if !ok {
-		return
+	// Each feed is read and folded in on its own. The active list is answered
+	// by every gateway and the roster is not, so a gateway that keeps the
+	// roster unanswered must not hold the turn's own status back.
+	if statuses, ok := a.activeStatuses(ctx, true); ok {
+		a.applyLiveState(emit, statuses, nil, false)
 	}
+	if work, ok := a.rosterWork(ctx, true); ok {
+		a.applyLiveState(emit, nil, work, true)
+	}
+}
+
+// applyLiveState folds one feed's reading into the adapter's last known live
+// state and emits a notice for every session whose effective status or live
+// work changed.
+//
+// statuses is the active list's reading (nil when this call did not read it);
+// work is the roster's reading, authoritative — including zero — when
+// workRead is true. A conversation the active list no longer mentions has an
+// idle turn; if the roster still counts work for it, it is background, which
+// is the ordinary shape of a long background job whose turn is long over.
+func (a *Adapter) applyLiveState(emit func(core.Notice), statuses map[string]core.Status, work map[string]core.BackgroundWork, workRead bool) {
 	a.statusMu.Lock()
 	if a.lastActiveStatuses == nil {
 		a.lastActiveStatuses = map[string]core.Status{}
 	}
-	prev := a.lastActiveStatuses
-	next := make(map[string]core.Status, len(statuses))
+	if a.lastActiveWork == nil {
+		a.lastActiveWork = map[string]core.BackgroundWork{}
+	}
+	prevStatus := a.lastActiveStatuses
+	prevWork := a.lastActiveWork
+	nextWork := make(map[string]core.BackgroundWork, len(work))
+	if workRead {
+		for id, w := range work {
+			if !w.Empty() {
+				nextWork[id] = w
+			}
+		}
+	} else {
+		for id, w := range prevWork {
+			nextWork[id] = w
+		}
+	}
+	ids := map[string]bool{}
+	for id := range prevStatus {
+		ids[id] = true
+	}
+	for id := range prevWork {
+		ids[id] = true
+	}
+	for id := range statuses {
+		ids[id] = true
+	}
+	for id := range nextWork {
+		ids[id] = true
+	}
+	nextStatus := make(map[string]core.Status, len(ids))
 	var notices []core.Notice
-	for id, st := range statuses {
-		next[id] = st
-		p, seen := prev[id]
-		switch st {
-		case core.StatusWorking, core.StatusBlocked:
-			if !seen || p != st {
-				notices = append(notices, core.Notice{Session: id, Status: st})
-			}
-		case core.StatusIdle:
-			if seen && p != core.StatusIdle && p != core.StatusDone {
-				notices = append(notices, core.Notice{Session: id, Status: core.StatusIdle})
+	for id := range ids {
+		base := prevStatus[id]
+		if statuses != nil {
+			if st, ok := statuses[id]; ok {
+				base = st
+			} else {
+				base = core.StatusIdle
 			}
 		}
-	}
-	for id, p := range prev {
-		if _, still := statuses[id]; !still && p != core.StatusIdle && p != core.StatusDone {
+		if base == "" {
+			base = core.StatusIdle
+		}
+		oldWork := prevWork[id]
+		newWork := nextWork[id]
+		oldSt := prevStatus[id]
+		newSt := base.WithBackground(newWork)
+		if newSt == "" {
+			newSt = core.StatusIdle
+		}
+		nextStatus[id] = newSt
+		if oldSt == newSt && oldWork == newWork {
+			continue
+		}
+		// A quiet conversation staying quiet (or going from unknown to idle) is
+		// not news; a busy one, or a count that moved, is.
+		quiet := func(st core.Status) bool { return st == "" || st == core.StatusIdle || st == core.StatusDone }
+		if quiet(oldSt) && quiet(newSt) && oldWork == newWork {
+			continue
+		}
+		if oldWork == newWork && quiet(newSt) && !quiet(oldSt) {
+			// Work ended and the turn is not running: back to idle.
 			notices = append(notices, core.Notice{Session: id, Status: core.StatusIdle})
+			continue
 		}
+		n := core.Notice{Session: id, Status: newSt}
+		if workRead {
+			w := newWork
+			n.Background = &w
+		}
+		notices = append(notices, n)
 	}
-	a.lastActiveStatuses = next
+	a.lastActiveStatuses = nextStatus
+	a.lastActiveWork = nextWork
 	a.statusMu.Unlock()
 	for _, n := range notices {
 		n.Source = a.cfg.SourceID

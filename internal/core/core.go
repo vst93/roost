@@ -21,6 +21,13 @@ type Status string
 const (
 	// StatusWorking is a turn in progress.
 	StatusWorking Status = "working"
+	// StatusBackground is a conversation whose turn has ended while work that
+	// turn started is still running: a background process
+	// (terminal(background=true)) or a subagent delegation. The runtime's
+	// session snapshot reports the turn as idle the moment it writes its
+	// reply, so only the runtime's own live-work roster can say this. It stays
+	// in the running section, because something is still running.
+	StatusBackground Status = "background"
 	// StatusBlocked is the agent waiting on the person: an approval, a
 	// clarification, a sudo password. This is the state the sidebar sorts
 	// first.
@@ -59,12 +66,14 @@ func (b Bucket) Title() string {
 
 // BucketOf maps a status to the section it shows in. done, idle and unknown
 // all sit in the quiet section: a session we cannot read the state of must not
-// push itself in front of one that needs a person.
+// push itself in front of one that needs a person. Background work is running
+// work: a conversation whose turn ended while its process or subagent still
+// runs belongs beside a running turn, not with the finished ones.
 func BucketOf(s Status) Bucket {
 	switch s {
 	case StatusBlocked:
 		return BucketNeedsYou
-	case StatusWorking:
+	case StatusWorking, StatusBackground:
 		return BucketWorking
 	default:
 		return BucketDone
@@ -290,6 +299,11 @@ type Session struct {
 	// runtime does not say, which is why callers must treat empty as unknown
 	// rather than as "regular".
 	Origin string `json:"origin,omitempty"`
+	// Background is the work the runtime reports still running for this
+	// conversation outside its turn: background processes and live subagents.
+	// Nil means the runtime did not say (or said there is none); the sidebar
+	// uses the count to say how much is running, never as a guess.
+	Background *BackgroundWork `json:"background,omitempty"`
 }
 
 // Origin values Hermes reports for a session's `source`. They are listed here
@@ -771,7 +785,50 @@ type Notice struct {
 	// log, and both are re-read rather than patched, so a missed or reordered
 	// event cannot leave the sidebar describing a room that no longer exists.
 	RoomsChanged bool `json:"roomsChanged,omitempty"`
+	// Background is the runtime's own count of work still running for a
+	// conversation whose turn has ended (background processes and live
+	// subagents), when the runtime can report it. Non-nil means the count is
+	// authoritative, including zero: the roster answered and nothing is left.
+	Background *BackgroundWork `json:"background,omitempty"`
 }
+
+// BackgroundWork is what a conversation still has running after its turn
+// ended, as the runtime's live-work roster counts it. Hermes reports this per
+// stored session id through `subagent.roster`; a runtime without that read
+// leaves it nil everywhere, so nothing is guessed.
+type BackgroundWork struct {
+	// Processes is running agent-owned background processes (a terminal call
+	// with background=true).
+	Processes int `json:"processes,omitempty"`
+	// Subagents is live delegated children.
+	Subagents int `json:"subagents,omitempty"`
+}
+
+// Running reports whether work is in progress for the session, whether the
+// turn itself (working) or something the turn left running (background). The
+// composer, the queue and the sidebar mark all mean this by "busy".
+func (s Status) Running() bool { return s == StatusWorking || s == StatusBackground }
+
+// Empty reports that nothing is running outside the turn.
+func (w BackgroundWork) Empty() bool { return w.Processes <= 0 && w.Subagents <= 0 }
+
+// WithBackground folds the live work a conversation still has after its turn
+// into its status word. A waiting approval and a running turn both outrank
+// background work: each is louder, and neither is in the quiet section anyway.
+// A quiet turn with work still alive reads as background, not as stopped.
+func (s Status) WithBackground(w BackgroundWork) Status {
+	if w.Empty() {
+		return s
+	}
+	switch s {
+	case StatusBlocked, StatusWorking:
+		return s
+	}
+	return StatusBackground
+}
+
+// Count is how many background items are running in total.
+func (w BackgroundWork) Count() int { return w.Processes + w.Subagents }
 
 // SendRequest is what the composer asks a source to do.
 type SendRequest struct {

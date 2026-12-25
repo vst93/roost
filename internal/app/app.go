@@ -2698,7 +2698,7 @@ func (a *App) revisitCacheFresh(k core.SessionKey, snap transcriptSnapshot) bool
 		return false
 	}
 	if s, ok := a.client.Session(k); ok {
-		if s.Status == core.StatusWorking || s.Status == core.StatusBlocked {
+		if s.Status.Running() || s.Status == core.StatusBlocked {
 			return false
 		}
 	}

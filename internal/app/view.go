@@ -1453,6 +1453,12 @@ type transcriptItem struct {
 	// only itself, a group covers the run it stands for.
 	last    int
 	working bool
+	// background marks an activity tail for work still running outside the
+	// turn, with the counts it should name: the row's text changes when the
+	// roster's counts do, so the list has to see them in the item.
+	background bool
+	bgProcess  int
+	bgSubagent int
 	// open is the row's disclosure state as it was built: a row whose item
 	// did not change is kept, so the state has to be part of the item or the
 	// fold controls would change nothing.
@@ -1484,6 +1490,9 @@ func transcriptItemKey(it transcriptItem) string {
 		return "load-earlier"
 	}
 	if it.working {
+		if it.background {
+			return fmt.Sprintf("background:%d:%d", it.bgProcess, it.bgSubagent)
+		}
 		return "working"
 	}
 	if it.thinking != nil {
@@ -2112,6 +2121,8 @@ func sidebarRowLabel(row view.Row, source string) string {
 	switch {
 	case row.Status == core.StatusWorking:
 		label += " · " + S("status.working")
+	case row.Status == core.StatusBackground:
+		label += " · " + S("status.background")
 	case row.Status == core.StatusBlocked:
 		label += " · " + S("status.blocked")
 	case row.Status == core.StatusDone && row.Unread > 0:
@@ -2972,7 +2983,7 @@ func (a *App) transcriptItems() []transcriptItem {
 		last := evs[n-1]
 		streamingReply = last.Kind == core.EventMessage && last.Role == core.RoleAssistant && last.Streaming
 	}
-	hasWorkingTail := a.hasSel.Get() && !hasPreview && !streamingReply && a.turnRunning()
+	hasWorkingTail := a.hasSel.Get() && !hasPreview && !streamingReply && (a.turnRunning() || !a.backgroundWorking().Empty())
 	items := make([]transcriptItem, 0, len(evs)+1)
 	if a.showLoadEarlier() {
 		items = append(items, transcriptItem{loadEarlier: true})
@@ -3000,7 +3011,14 @@ func (a *App) transcriptItems() []transcriptItem {
 		items = append(items, it)
 	}
 	if hasWorkingTail {
-		items = append(items, transcriptItem{index: len(evs), last: len(evs), working: true})
+		it := transcriptItem{index: len(evs), last: len(evs), working: true}
+		if !a.turnRunning() && hasPreview == false && !streamingReply {
+			if work := a.backgroundWorking(); !work.Empty() {
+				it.background = true
+				it.bgProcess, it.bgSubagent = work.Processes, work.Subagents
+			}
+		}
+		items = append(items, it)
 	}
 	return items
 }
@@ -3098,6 +3116,8 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 							rowAtTop = max(it.index, rowAtTop)
 						}
 					})
+				} else if it.background {
+					a.backgroundTailView(prose)
 				} else {
 					a.workingTailView(prose)
 				}
@@ -3357,6 +3377,25 @@ func (a *App) transcriptHistoryControls() {
 func (a *App) workingTailView(w float32) {
 	ui.Column().Style(style.Width(w), style.Padding(Space16, 0, 0, 0)).Children(func() {
 		a.transcriptActivity(S("event.processing"))
+	})
+}
+
+// backgroundTailView is the activity line a conversation keeps while work it
+// started is still running with no turn: a background process or a delegated
+// subagent. It names how much is alive, because "processing…" would claim a
+// turn that already wrote its reply.
+func (a *App) backgroundTailView(w float32) {
+	work := a.backgroundWorking()
+	label := S("event.background")
+	if work.Processes > 0 && work.Subagents > 0 {
+		label = fmt.Sprintf(S("event.backgroundMixed"), work.Processes, work.Subagents)
+	} else if work.Subagents > 0 {
+		label = fmt.Sprintf(S("event.backgroundSubagents"), work.Subagents)
+	} else if work.Processes > 0 {
+		label = fmt.Sprintf(S("event.backgroundProcesses"), work.Processes)
+	}
+	ui.Column().Style(style.Width(w), style.Padding(Space16, 0, 0, 0)).Children(func() {
+		a.transcriptActivity(label)
 	})
 }
 
@@ -3988,6 +4027,20 @@ func (a *App) errorPane(err error) {
 func (a *App) turnRunning() bool {
 	s, ok := a.session()
 	return ok && s.Status == core.StatusWorking
+}
+
+// backgroundWorking reports the work the open conversation still has running
+// after its turn ended, when its runtime can say (Hermes's live-work roster).
+// The transcript keeps an activity line while it is non-empty, so a long
+// background job does not read as a stopped conversation.
+func (a *App) backgroundWorking() core.BackgroundWork {
+	if !a.hasSel.Peek() {
+		return core.BackgroundWork{}
+	}
+	if s, ok := a.session(); ok && s.Background != nil {
+		return *s.Background
+	}
+	return core.BackgroundWork{}
 }
 
 // toastLayer draws the transient messages. The layer is remade whenever the

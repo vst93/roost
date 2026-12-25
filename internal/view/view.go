@@ -69,7 +69,7 @@ const (
 // RoleOf maps a status to its color role.
 func RoleOf(s core.Status) DotRole {
 	switch s {
-	case core.StatusWorking:
+	case core.StatusWorking, core.StatusBackground:
 		return DotWorking
 	case core.StatusBlocked:
 		return DotBlocked
@@ -233,6 +233,9 @@ func Meta(s core.Session) string {
 	}
 	if !s.Updated.IsZero() {
 		parts = append(parts, Ago(s.Updated, time.Now()))
+	}
+	if s.Background != nil && !s.Background.Empty() {
+		parts = append(parts, i18n.N("session.background", s.Background.Count()))
 	}
 	if s.Messages > 0 {
 		parts = append(parts, i18n.N("session.messages", s.Messages))

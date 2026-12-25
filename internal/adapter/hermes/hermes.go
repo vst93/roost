@@ -139,10 +139,16 @@ type Adapter struct {
 	// activeListUnsupported remembers that this gateway has no
 	// session.active_list, so a listing does not ask for it on every poll.
 	activeListUnsupported atomic.Bool
-	// lastActiveStatuses is the last status emitted from the gateway's active
-	// session snapshot, so only real changes reach the window.
+	// rosterUnsupported remembers that this gateway has no subagent.roster:
+	// its background processes and subagents cannot be told apart from an
+	// idle turn, and asking again every poll would only cost a round trip.
+	rosterUnsupported atomic.Bool
+	// lastActiveStatuses and lastActiveWork are the last live state emitted
+	// from the gateway's active session snapshot and live-work roster, so only
+	// real changes reach the window.
 	statusMu           sync.Mutex
 	lastActiveStatuses map[string]core.Status
+	lastActiveWork     map[string]core.BackgroundWork
 	// room state cache reuses a room's state when groups.list reports the same
 	// revision, sequence and timestamp; only changed rooms ask for state.
 	roomCacheMu   sync.Mutex
@@ -556,11 +562,28 @@ func (a *Adapter) listOnce(ctx context.Context) ([]core.Session, error) {
 	// a TUI, or a phone is invisible there. The gateway's process-wide active
 	// session snapshot names each stored conversation and its own status word,
 	// which is what makes Working and Needs-you show up over a remote link too.
-	if statuses, ok := a.activeStatuses(ctx, false); ok {
+	// The live-work roster adds the work a turn left running: a background
+	// process or a live subagent keeps the conversation in the running set even
+	// though the turn itself is over.
+	statuses, statusOK := a.activeStatuses(ctx, false)
+	work, workOK := a.rosterWork(ctx, false)
+	if statusOK || workOK {
 		for i := range out {
-			if st, found := statuses[out[i].ID]; found {
-				out[i].Status = st
+			id := out[i].ID
+			st := out[i].Status
+			if statusOK {
+				if live, found := statuses[id]; found {
+					st = live
+				}
 			}
+			if workOK {
+				w := work[id]
+				if !w.Empty() {
+					out[i].Background = &w
+				}
+				st = statusWithWork(st, w)
+			}
+			out[i].Status = st
 		}
 	}
 	// The runtime's own status wins over the REST row's guess, when the

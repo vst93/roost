@@ -247,7 +247,7 @@ func (a *App) pumpQueue(k core.SessionKey) {
 			return
 		}
 		if s, ok := a.client.Session(k); ok {
-			ended := (s.Status == core.StatusDone || s.Status == core.StatusIdle) &&
+			ended := (s.Status == core.StatusDone || s.Status == core.StatusIdle || s.Status == core.StatusBackground) &&
 				!gate.baseline.IsZero() && s.Updated.After(gate.baseline)
 			if gate.working || ended || time.Since(gate.at) >= queueTurnGrace {
 				delete(a.queueGates, k)

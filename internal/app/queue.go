@@ -24,7 +24,7 @@ func (a *App) queueOf(k core.SessionKey) []string { // A deliberate withdrawal r
 }
 func (a *App) queueReady(k core.SessionKey) bool {
 	s, ok := a.client.Session(k)
-	return ok && !s.TerminalOnly && a.connected(k) && a.capsOf(k).Has(core.CapSend) && (s.Status == core.StatusIdle || s.Status == core.StatusDone) && len(a.asksOf(k)) == 0
+	return ok && !s.TerminalOnly && a.connected(k) && a.capsOf(k).Has(core.CapSend) && (s.Status == core.StatusIdle || s.Status == core.StatusDone || s.Status == core.StatusBackground) && len(a.asksOf(k)) == 0
 }
 func retireQueueHead(s *store.SessionLocal) {
 	s.Failed, s.FailErr = "", ""

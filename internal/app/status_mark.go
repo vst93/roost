@@ -91,6 +91,12 @@ func (a *App) statusMark(status core.Status, pending, unread int) {
 		box.Label(S("status.blocked"))
 	case markDoneUnread:
 		box.Label(S("status.doneUnread"))
+	case markWorking:
+		label := S("status.working")
+		if status == core.StatusBackground {
+			label = S("status.background")
+		}
+		box.Label(label)
 	default:
 		box.Label(S("status.working"))
 	}

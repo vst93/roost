@@ -8,12 +8,13 @@ import (
 
 func TestBucketOfSortsNeedsYouFirst(t *testing.T) {
 	cases := map[Status]Bucket{
-		StatusBlocked: BucketNeedsYou,
-		StatusWorking: BucketWorking,
-		StatusDone:    BucketDone,
-		StatusIdle:    BucketDone,
-		StatusUnknown: BucketDone,
-		Status(""):    BucketDone,
+		StatusBlocked:    BucketNeedsYou,
+		StatusWorking:    BucketWorking,
+		StatusBackground: BucketWorking,
+		StatusDone:       BucketDone,
+		StatusIdle:       BucketDone,
+		StatusUnknown:    BucketDone,
+		Status(""):       BucketDone,
 	}
 	for st, want := range cases {
 		if got := BucketOf(st); got != want {

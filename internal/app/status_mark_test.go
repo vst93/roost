@@ -92,6 +92,7 @@ func TestWhichRowsCarryAMark(t *testing.T) {
 		marked bool
 	}{
 		{"working", core.StatusWorking, 0, markWorking, true},
+		{"background", core.StatusBackground, 0, markWorking, true},
 		{"blocked", core.StatusBlocked, 1, markBlocked, true},
 		{"finished unread", core.StatusDone, 2, markDoneUnread, true},
 		{"finished read", core.StatusDone, 0, 0, false},

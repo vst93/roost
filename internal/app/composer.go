@@ -798,11 +798,17 @@ func (a *App) composerActionState(k core.SessionKey) (kind composerActionKind, l
 	}
 	s, ok := a.client.Session(k)
 	streaming := a.preview.Peek() != nil && a.preview.Peek().Streaming
-	running := ok && s.Status == core.StatusWorking || streaming
+	// A turn in progress is what the Stop button stops. Background work the
+	// turn left behind (a background process, a delegated subagent) is not a
+	// turn: session.interrupt would not touch it, and offering Stop for it
+	// would promise something it cannot do. The composer stays a Send there,
+	// with a placeholder that names what is still running.
+	turnRunning := ok && s.Status == core.StatusWorking || streaming
+	running := ok && s.Status.Running() || streaming
 	atts := a.attachmentsOf(k)
 	hasAttachments := len(atts) > 0
 	hasContent := strings.TrimSpace(a.composer.Get()) != "" || hasAttachments
-	if running && !hasContent && writable && cp.Has(core.CapInterrupt) {
+	if turnRunning && !hasContent && writable && cp.Has(core.CapInterrupt) {
 		return composerActionStop, S("composer.stop"), "", true, false, false
 	}
 	label = S("composer.send")
@@ -816,6 +822,11 @@ func (a *App) composerActionState(k core.SessionKey) (kind composerActionKind, l
 	}
 	if running && hasContent && !unsupported && blocked == "" {
 		hint = S("composer.queueHint")
+		if !turnRunning {
+			// Background work is not a turn: the message starts a new turn
+			// rather than waiting behind anything.
+			hint = S("composer.backgroundHint")
+		}
 	}
 	enabled = writable && hasContent && !unsupported && blocked == ""
 	return composerActionSend, label, hint, enabled, false, false
@@ -1014,6 +1025,8 @@ func (a *App) composerPlaceholder(k core.SessionKey) string {
 		return S("composer.placeholderOffline")
 	case s.Status == core.StatusWorking:
 		return S("composer.placeholderWaiting")
+	case s.Status == core.StatusBackground:
+		return S("composer.placeholderBackground")
 	}
 	if s.Agent != "" {
 		return fmt.Sprintf(S("composer.placeholderTo"), agentDisplayName(s.Agent))
