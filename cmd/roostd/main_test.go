@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -69,8 +70,13 @@ func TestRoostdStatusReportsRunningRelay(t *testing.T) {
 	if code := run([]string{"status", "-listen", addr}, &out, &errOut); code != 0 {
 		t.Fatalf("status exit=%d out=%q err=%q", code, out.String(), errOut.String())
 	}
-	if got, want := strings.TrimSpace(out.String()), "roostd 9.9.9 running at "+srv.URL; got != want {
-		t.Fatalf("status output = %q, want %q", got, want)
+	for _, want := range []string{"roostd " + version, "Server", "address    " + srv.URL, "version    9.9.9"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("status output missing %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "Service") {
+		t.Fatalf("an explicit -listen must not describe this machine's own service:\n%s", out.String())
 	}
 
 	// A full URL is accepted as well and must not double the scheme.
@@ -78,8 +84,26 @@ func TestRoostdStatusReportsRunningRelay(t *testing.T) {
 	if code := run([]string{"status", "-listen", srv.URL}, &out, &errOut); code != 0 {
 		t.Fatalf("status by URL exit=%d err=%q", code, errOut.String())
 	}
-	if got, want := strings.TrimSpace(out.String()), "roostd 9.9.9 running at "+srv.URL; got != want {
-		t.Fatalf("status by URL output = %q, want %q", got, want)
+	if !strings.Contains(out.String(), "address    "+srv.URL) {
+		t.Fatalf("status by URL output = %q", out.String())
+	}
+	// JSON is a stable script interface: the probe's facts are all there.
+	out.Reset()
+	if code := run([]string{"status", "-json", "-listen", srv.URL}, &out, &errOut); code != 0 {
+		t.Fatalf("status -json exit=%d err=%q", code, errOut.String())
+	}
+	var report struct {
+		Version string `json:"version"`
+		Probe   *struct {
+			Where   string `json:"where"`
+			Version string `json:"version"`
+		} `json:"probe"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatalf("status -json output is not JSON: %v\n%s", err, out.String())
+	}
+	if report.Version != version || report.Probe == nil || report.Probe.Version != "9.9.9" || report.Probe.Where != srv.URL {
+		t.Fatalf("status -json report = %+v", report)
 	}
 }
 
@@ -97,6 +121,9 @@ func TestRoostdStatusFailsWhenNoRelayAnswers(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "not running at http://"+addr) {
 		t.Fatalf("status err = %q", errOut.String())
+	}
+	if !strings.Contains(out.String(), "not answering") {
+		t.Fatalf("status report did not say the server is not answering:\n%s", out.String())
 	}
 
 	out.Reset()
@@ -143,8 +170,8 @@ func TestRoostdStatusProbesUnixSocket(t *testing.T) {
 	if code := run([]string{"status", "-socket", sock}, &out, &errOut); code != 0 {
 		t.Fatalf("socket status exit=%d out=%q err=%q", code, out.String(), errOut.String())
 	}
-	if got, want := strings.TrimSpace(out.String()), "roostd 1.2.3 running at unix://"+sock; got != want {
-		t.Fatalf("socket status output = %q, want %q", got, want)
+	if !strings.Contains(out.String(), "address    unix://"+sock) || !strings.Contains(out.String(), "version    1.2.3") {
+		t.Fatalf("socket status output = %q", out.String())
 	}
 }
 

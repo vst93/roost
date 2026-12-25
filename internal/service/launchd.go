@@ -174,19 +174,66 @@ func (b *launchdBackend) SetAutostart(on bool) error {
 	return nil
 }
 
+// Start loads the agent and runs it now. After a `stop` bootout the job is
+// not loaded, so kickstart alone would fail; bootstrap is attempted first and
+// its "already loaded" refusal is ignored.
+func (b *launchdBackend) Start() error {
+	_, _ = b.run("launchctl", "bootstrap", b.domain(), b.plistPath)
+	return b.kickstart()
+}
+
+// Stop unloads the job, which is how launchd stops a KeepAlive service; the
+// plist stays in place so `start` can bootstrap it again.
+func (b *launchdBackend) Stop() error {
+	b.bootout()
+	return nil
+}
+
 func (b *launchdBackend) Restart() error {
 	return b.kickstart()
 }
 
 func (b *launchdBackend) Status() (Status, error) {
-	st := Status{Manager: b.Manager()}
+	st := Status{Manager: b.Manager(), Unit: b.plistPath, Log: b.logPath}
 	data, err := os.ReadFile(b.plistPath)
 	if err == nil {
 		st.Installed = true
 		st.Autostart = strings.Contains(string(data), "  <key>RunAtLoad</key>\n  <true/>\n")
+		st.Exec, st.ConfigPath = plistProgram(string(data))
 	}
 	if out, err := b.run("launchctl", "print", b.domain()+"/"+launchdLabel); err == nil && strings.Contains(out, "state = running") {
 		st.Running = true
 	}
 	return st, nil
+}
+
+// plistProgram reads the binary and the `-config` path a launchd property
+// list runs: ProgramArguments' first entry is the binary, the rest its flags.
+func plistProgram(plist string) (exec, configPath string) {
+	_, after, ok := strings.Cut(plist, "<key>ProgramArguments</key>")
+	if !ok {
+		return "", ""
+	}
+	_, after, ok = strings.Cut(after, "<array>")
+	if !ok {
+		return "", ""
+	}
+	rest := after
+	var words []string
+	for {
+		_, after, ok = strings.Cut(rest, "<string>")
+		if !ok {
+			break
+		}
+		value, tail, ok := strings.Cut(after, "</string>")
+		if !ok {
+			break
+		}
+		words = append(words, strings.TrimSpace(value))
+		rest = tail
+	}
+	if len(words) == 0 {
+		return "", ""
+	}
+	return words[0], configPathFromArgs(words[1:])
 }

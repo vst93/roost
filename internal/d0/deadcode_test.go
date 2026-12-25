@@ -27,7 +27,14 @@ import (
 // It should stay empty or nearly so: a method that exists only to satisfy an
 // interface is real code, and adding it here is the moment to say why it cannot
 // be found by name.
-var uncalled = map[string]string{}
+var uncalled = map[string]string{
+	// ui.TextClient is handed to the terminal element (box.TextClient(s)); the
+	// element calls these through the interface, never by name.
+	"app.InsertText":         "ui.TextClient: the element types through the interface while the soft keyboard is up",
+	"app.EndComposition":     "ui.TextClient: the element drops the composition through the interface on blur",
+	"app.KeyReleased":        "ui's key-release hook: the window tells the focused element that a key came up",
+	"app.RefusesComposition": "ui's compositionRefuser: an input method asks this before it starts composing",
+}
 
 // exportedFuncs finds every exported package-level function and method in
 // internal/, by file.

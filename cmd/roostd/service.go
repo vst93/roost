@@ -12,7 +12,7 @@ import (
 	"github.com/vst93/roost/internal/service"
 )
 
-const serviceUsage = "Usage: roostd service <install|uninstall|enable|disable|restart|status> [flags]"
+const serviceUsage = "Usage: roostd service <install|uninstall|enable|disable|start|stop|restart|status> [flags]"
 
 func runServiceCommand(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -29,10 +29,14 @@ func runServiceCommand(args []string, stdout, stderr io.Writer) int {
 		return serviceAutostartCommand(true, stdout, stderr)
 	case "disable":
 		return serviceAutostartCommand(false, stdout, stderr)
+	case "start":
+		return serviceLifecycleCommand("start", rest, stdout, stderr)
+	case "stop":
+		return serviceLifecycleCommand("stop", rest, stdout, stderr)
 	case "restart":
-		return serviceRestartCommand(stdout, stderr)
+		return serviceLifecycleCommand("restart", rest, stdout, stderr)
 	case "status":
-		return serviceStatusCommand(stdout, stderr)
+		return serviceStatusCommand(rest, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "roostd: unknown service action %q\n%s\n", action, serviceUsage)
 		return 2
@@ -150,26 +154,14 @@ func serviceAutostartCommand(on bool, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func serviceRestartCommand(stdout, stderr io.Writer) int {
-	b, err := service.Current()
-	if err != nil {
-		fmt.Fprintf(stderr, "roostd: %v\n", err)
-		return 1
+// serviceLifecycleCommand runs one of start/stop/restart against the installed
+// service, refusing when nothing is registered so the person is told to run
+// `roostd service install` rather than getting a manager error.
+func serviceLifecycleCommand(action string, args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		fmt.Fprintf(stderr, "roostd: service %s takes no arguments\n", action)
+		return 2
 	}
-	ok, err := service.RestartServiceIfInstalled()
-	if err != nil {
-		fmt.Fprintf(stderr, "roostd: %v\n", err)
-		return 1
-	}
-	if !ok {
-		fmt.Fprintln(stderr, "roostd: no service installed (run roostd service install)")
-		return 1
-	}
-	fmt.Fprintf(stdout, "roostd: service restarted (%s)\n", b.Manager())
-	return 0
-}
-
-func serviceStatusCommand(stdout, stderr io.Writer) int {
 	b, err := service.Current()
 	if err != nil {
 		fmt.Fprintf(stderr, "roostd: %v\n", err)
@@ -180,6 +172,39 @@ func serviceStatusCommand(stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "roostd: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "manager: %s\ninstalled: %t\nautostart: %t\nrunning: %t\n", st.Manager, st.Installed, st.Autostart, st.Running)
+	if !st.Installed {
+		fmt.Fprintln(stderr, "roostd: no service installed (run roostd service install)")
+		return 1
+	}
+	switch action {
+	case "start":
+		err = b.Start()
+	case "stop":
+		err = b.Stop()
+	case "restart":
+		err = b.Restart()
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "roostd: %v\n", err)
+		return 1
+	}
+	state := map[string]string{"start": "started", "stop": "stopped", "restart": "restarted"}[action]
+	fmt.Fprintf(stdout, "roostd: service %s (%s)\n", state, b.Manager())
 	return 0
+}
+
+// serviceStatusCommand prints the same report as `roostd status`, so the two
+// commands can never disagree: the service view is the status view, which
+// also carries the binary and live-server facts a person asking "is the
+// service running and which build is it" needs.
+func serviceStatusCommand(args []string, stdout, stderr io.Writer) int {
+	opts, err := parseStatusFlags(args, stderr)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		fmt.Fprintf(stderr, "roostd: %v\n", err)
+		return 2
+	}
+	return runStatus(opts, stdout, stderr)
 }

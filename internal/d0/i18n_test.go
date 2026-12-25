@@ -51,6 +51,15 @@ var allowUnreferenced = map[string]string{
 	"error.hermesDown":    "kept for a Hermes-specific first-run hint; source.unreachableHint covers it today",
 	"error.herdrDown":     "kept for a herdr-specific first-run hint; source.unreachableHint covers it today",
 	"error.herdrCoreDown": "kept for a herdr-core-specific first-run hint; source.unreachableHint covers it today",
+	"pane.focusTile":      "asserted absent by split_interaction_test.go: names the tile tooltip a regression would bring back",
+	// Kept for states the layout no longer draws: the words stay so a
+	// regression that names them reads a real sentence, and the tests
+	// assert they stay unshown by key.
+	"sidebar.local":       "names the local-source badge the sidebar no longer draws; the header tests assert its absence",
+	"tab.settings":        "names the settings tab the phone no longer docks; mobile_test asserts there is no tab bar",
+	"sidebar.searchLabel": "kept for the sidebar search field label; the field is placeholder-only today",
+	"terminal.keysShow":   "kept for the terminal keys toggle label; the dock toggles by glyph today",
+	"terminal.keysHide":   "kept for the terminal keys toggle label; the dock toggles by glyph today",
 }
 
 // keyLiteral matches the key vocabulary: dotted, lowercase, no spaces.

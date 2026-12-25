@@ -52,6 +52,14 @@ type Config struct {
 	TLSKeyFile     string   // Optional PEM private key; requires TLSCertFile
 	AllowedOrigins []string // Optional browser origins (scheme://host[:port], or "*")
 	Version        string   // Optional reported by /health
+	// StartedAt is when the server started; Zero uses the moment NewServer is
+	// called. It is what /health and /v1/server/status report as the process
+	// uptime, so a person can tell a restarted server from the one they meant.
+	StartedAt time.Time
+	// TargetSource, when set, reports how many targets the server serves right
+	// now. The built-in relay changes its targets at runtime (SetTargets), so a
+	// static count from Config would be wrong; nil reads len(Config.Targets).
+	TargetSource func() int
 	// UploadDir is where uploaded attachments are staged for runtimes on this
 	// host. Empty uses the user's cache directory (falling back to a per-uid
 	// temporary directory).
@@ -76,6 +84,7 @@ type Config struct {
 // Hermes REST/WS requests and herdr JSON-RPC calls.
 type Server struct {
 	cfg       Config
+	startedAt time.Time
 	token     string
 	mu        sync.RWMutex
 	targets   map[string]Target
@@ -211,8 +220,13 @@ func NewServer(cfg Config) *Server {
 		}
 	}
 	origins, allowAny, originErr := normalizeOrigins(cfg.AllowedOrigins)
+	startedAt := cfg.StartedAt
+	if startedAt.IsZero() {
+		startedAt = time.Now()
+	}
 	return &Server{
 		cfg:            cfg,
+		startedAt:      startedAt,
 		token:          cfg.Token,
 		targets:        targets,
 		tickets:        make(map[string]time.Time),
@@ -545,7 +559,22 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Version != "" {
 		body["version"] = s.cfg.Version
 	}
+	if !s.startedAt.IsZero() {
+		body["started_at"] = s.startedAt.UTC().Format(time.RFC3339)
+		body["uptime_s"] = int64(time.Since(s.startedAt).Seconds())
+	}
+	body["targets"] = s.targetCount()
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// targetCount is how many targets the server serves now.
+func (s *Server) targetCount() int {
+	if s.cfg.TargetSource != nil {
+		return s.cfg.TargetSource()
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.targets)
 }
 
 // handleServerStatus answers GET /v1/server/status when the server exposes a
@@ -559,8 +588,21 @@ func (s *Server) handleServerStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this relay does not manage a server", http.StatusNotImplemented)
 		return
 	}
+	payload := s.cfg.ServerStatus()
+	// Give every caller the same uptime facts the health probe reports, so a
+	// remote client can tell a restarted server from the one it was talking to.
+	if m, ok := payload.(map[string]any); ok {
+		if _, set := m["started_at"]; !set && !s.startedAt.IsZero() {
+			m["started_at"] = s.startedAt.UTC().Format(time.RFC3339)
+			m["uptime_s"] = int64(time.Since(s.startedAt).Seconds())
+		}
+		if _, set := m["targets"]; !set {
+			m["targets"] = s.targetCount()
+		}
+		payload = m
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(s.cfg.ServerStatus())
+	_ = json.NewEncoder(w).Encode(payload)
 }
 
 // handleServerUpdate answers POST /v1/server/update: a remote client asks the

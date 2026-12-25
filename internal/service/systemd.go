@@ -161,6 +161,20 @@ func (b *systemdBackend) SetAutostart(on bool) error {
 	return nil
 }
 
+func (b *systemdBackend) Start() error {
+	if out, err := b.systemctl("start", Name); err != nil {
+		return fmt.Errorf("systemctl start: %v: %s", err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+func (b *systemdBackend) Stop() error {
+	if out, err := b.systemctl("stop", Name); err != nil {
+		return fmt.Errorf("systemctl stop: %v: %s", err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
 func (b *systemdBackend) Restart() error {
 	if out, err := b.systemctl("restart", Name); err != nil {
 		return fmt.Errorf("systemctl restart: %v: %s", err, strings.TrimSpace(out))
@@ -169,9 +183,10 @@ func (b *systemdBackend) Restart() error {
 }
 
 func (b *systemdBackend) Status() (Status, error) {
-	st := Status{Manager: b.Manager()}
-	if _, err := os.Stat(b.unitPath); err == nil {
+	st := Status{Manager: b.Manager(), Unit: b.unitPath}
+	if data, err := os.ReadFile(b.unitPath); err == nil {
 		st.Installed = true
+		st.Exec, st.ConfigPath = systemdStart(string(data))
 	}
 	if out, err := b.systemctl("is-enabled", Name); err == nil && strings.HasPrefix(strings.TrimSpace(out), "enabled") {
 		st.Autostart = true
@@ -180,4 +195,22 @@ func (b *systemdBackend) Status() (Status, error) {
 		st.Running = true
 	}
 	return st, nil
+}
+
+// systemdStart reads the binary and the `-config` path a unit file's
+// ExecStart names. The binary is what tells a person which build the service
+// runs; the config path is the file the running server reads its targets from.
+func systemdStart(unit string) (exec, configPath string) {
+	for _, line := range strings.Split(unit, "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "ExecStart=")
+		if !ok {
+			continue
+		}
+		words := splitCommand(strings.TrimSpace(rest))
+		if len(words) == 0 {
+			return "", ""
+		}
+		return words[0], configPathFromArgs(words[1:])
+	}
+	return "", ""
 }

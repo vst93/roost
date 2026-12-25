@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // Name is the service name roostd registers under.
@@ -23,12 +24,25 @@ type Spec struct {
 	ConfigDir string   // roost's own directory (config and logs live there)
 }
 
-// Status is what `roostd service status` and GET /v1/server/status report.
+// Status is what `roostd status` / `roostd service status` and
+// GET /v1/server/status report about the registered background service.
 type Status struct {
 	Manager   string `json:"manager"`
 	Installed bool   `json:"installed"`
 	Autostart bool   `json:"autostart"`
 	Running   bool   `json:"running"`
+	// Unit is where the manager keeps its definition: the systemd unit path,
+	// the launchd plist path, or the Windows task name. Empty when unknown.
+	Unit string `json:"unit,omitempty"`
+	// Exec is the binary the registered service starts, as the manager's own
+	// definition names it. Empty when the definition cannot be read.
+	Exec string `json:"exec,omitempty"`
+	// Log is the file the manager writes the service's output to, for the
+	// managers that use one (launchd). Empty when output goes elsewhere.
+	Log string `json:"log,omitempty"`
+	// ConfigPath is the roostd JSON config the registered command starts with,
+	// read out of the service definition. Empty when the definition names none.
+	ConfigPath string `json:"config_path,omitempty"`
 }
 
 // Backend is one platform's service manager.
@@ -37,6 +51,8 @@ type Backend interface {
 	Install(spec Spec, autostart bool) error
 	Uninstall() error
 	SetAutostart(on bool) error
+	Start() error
+	Stop() error
 	Restart() error
 	Status() (Status, error)
 }
@@ -77,6 +93,59 @@ func checkSpec(spec Spec) ([]string, error) {
 		args = []string{"serve"}
 	}
 	return args, nil
+}
+
+// configPathFromArgs finds the config file a registered command names, so
+// status can say which file the service reads. It understands the three
+// spellings the flag parser accepts (-config x, --config x, -config=x).
+func configPathFromArgs(args []string) string {
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "-config" || args[i] == "--config":
+			if i+1 < len(args) {
+				return args[i+1]
+			}
+		case strings.HasPrefix(args[i], "-config="):
+			return strings.TrimPrefix(args[i], "-config=")
+		case strings.HasPrefix(args[i], "--config="):
+			return strings.TrimPrefix(args[i], "--config=")
+		}
+	}
+	return ""
+}
+
+// splitCommand splits one command line the way the unit files we write quote
+// it: whitespace separates arguments, double quotes group them, and a
+// backslash escapes the next character inside quotes.
+func splitCommand(line string) []string {
+	var out []string
+	var cur strings.Builder
+	inWord, inQuote := false, false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case c == '\\' && inQuote && i+1 < len(line):
+			i++
+			cur.WriteByte(line[i])
+		case c == '"' && !inQuote:
+			inQuote, inWord = true, true
+		case c == '"' && inQuote:
+			inQuote = false
+		case (c == ' ' || c == '\t') && !inQuote:
+			if inWord {
+				out = append(out, cur.String())
+				cur.Reset()
+				inWord = false
+			}
+		default:
+			cur.WriteByte(c)
+			inWord = true
+		}
+	}
+	if inWord {
+		out = append(out, cur.String())
+	}
+	return out
 }
 
 // RestartServiceIfInstalled restarts a registered service and reports whether

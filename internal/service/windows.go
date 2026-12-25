@@ -109,6 +109,20 @@ func (b *scheduledTaskBackend) SetAutostart(on bool) error {
 	return nil
 }
 
+func (b *scheduledTaskBackend) Start() error {
+	if out, err := b.run("schtasks", "/Run", "/TN", scheduledTaskName); err != nil {
+		return fmt.Errorf("schtasks run: %v: %s", err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+func (b *scheduledTaskBackend) Stop() error {
+	if out, err := b.run("schtasks", "/End", "/TN", scheduledTaskName); err != nil {
+		return fmt.Errorf("schtasks end: %v: %s", err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
 func (b *scheduledTaskBackend) Restart() error {
 	_, _ = b.run("schtasks", "/End", "/TN", scheduledTaskName)
 	time.Sleep(300 * time.Millisecond)
@@ -119,7 +133,7 @@ func (b *scheduledTaskBackend) Restart() error {
 }
 
 func (b *scheduledTaskBackend) Status() (Status, error) {
-	st := Status{Manager: b.Manager()}
+	st := Status{Manager: b.Manager(), Unit: scheduledTaskName}
 	if _, err := b.run("schtasks", "/Query", "/TN", scheduledTaskName); err != nil {
 		return st, nil
 	}
@@ -129,10 +143,33 @@ func (b *scheduledTaskBackend) Status() (Status, error) {
 		if strings.Contains(out, "<Enabled>false</Enabled>") {
 			st.Autostart = false
 		}
+		st.Exec, st.ConfigPath = taskCommand(out)
 	}
 	if out, err := b.run("powershell", "-NoProfile", "-NonInteractive", "-Command",
 		"(Get-ScheduledTask -TaskName '"+scheduledTaskName+"').State"); err == nil {
 		st.Running = strings.EqualFold(strings.TrimSpace(out), "Running")
 	}
 	return st, nil
+}
+
+// taskCommand reads the binary and the `-config` path a scheduled task's XML
+// names: the task stores its command line in <Command> and its arguments in
+// <Arguments>.
+func taskCommand(xml string) (exec, configPath string) {
+	command := xmlTag(xml, "Command")
+	args := splitCommand(xmlTag(xml, "Arguments"))
+	return command, configPathFromArgs(args)
+}
+
+// xmlTag returns the trimmed text of the first <tag>…</tag> in text.
+func xmlTag(text, tag string) string {
+	_, after, ok := strings.Cut(text, "<"+tag+">")
+	if !ok {
+		return ""
+	}
+	value, _, ok := strings.Cut(after, "</"+tag+">")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(value)
 }

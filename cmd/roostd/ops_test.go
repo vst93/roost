@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vst93/roost/internal/relay"
+	"github.com/vst93/roost/internal/service"
 )
 
 func TestConfigFileSuppliesDefaultsAndFlagsOverride(t *testing.T) {
@@ -183,4 +185,124 @@ func TestRoostdUsageMentionsServiceAndUpdate(t *testing.T) {
 		}
 	}
 	_ = fmt.Sprint()
+}
+
+// The status report is one implementation for `roostd status` and
+// `roostd service status`: the binary, the registered service (when there is
+// one), the config it reads, and the live server's own version and uptime.
+// A person asking "is it running, and which build is it" gets the whole answer
+// from either command, and an explicit -listen describes the server over there
+// instead of this machine's registration.
+func TestStatusReportMergesServiceConfigAndLiveProbe(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "roostd.json")
+	cfg := relay.Config{
+		ListenAddr: "127.0.0.1:9443",
+		Token:      "secret-relay-token",
+		Targets:    []relay.Target{{ID: "hermes", Kind: "hermes", Addr: "http://127.0.0.1:9119"}},
+	}
+	if err := saveConfigFile(cfgPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	rep := collectStatus(options{statusConfig: cfgPath, statusListen: "127.0.0.1:1"})
+	if rep.Version != version || rep.OS == "" || rep.Arch == "" {
+		t.Fatalf("binary part = %+v", rep)
+	}
+	if rep.Config == nil || rep.Config.Path != cfgPath || !rep.Config.TokenSet || rep.Config.Targets != 1 {
+		t.Fatalf("config part = %+v", rep.Config)
+	}
+	if strings.Contains(rep.Config.Path, "secret-relay-token") {
+		t.Fatal("the report carries the bearer token")
+	}
+	if rep.Probe != nil || rep.ProbeErr == "" {
+		t.Fatalf("a closed port must be a probe error, got probe=%+v err=%q", rep.Probe, rep.ProbeErr)
+	}
+}
+
+// The live probe talks to the server and takes its version, uptime and target
+// count from the server's own answer, not from the local binary.
+func TestProbeRelayReadsHealthFacts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"service":"roost-relay","version":"9.9.9","started_at":"2026-01-02T03:04:05Z","uptime_s":3725,"targets":3}`))
+	}))
+	defer srv.Close()
+
+	probe, err := probeRelay(srv.URL, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probe.Version != "9.9.9" || probe.UptimeS != 3725 || probe.Targets == nil || *probe.Targets != 3 {
+		t.Fatalf("probe = %+v", probe)
+	}
+	if probe.Where != srv.URL {
+		t.Fatalf("probe where = %q, want %q", probe.Where, srv.URL)
+	}
+	rep := collectStatus(options{statusListen: srv.URL})
+	if rep.Probe == nil || !rep.OutOfDate {
+		t.Fatalf("a server on another version must be flagged: %+v", rep)
+	}
+
+	// humanDuration and localTime are what the report prints for uptime.
+	if got := humanDuration(3725 * time.Second); got != "1h2m" {
+		t.Errorf("humanDuration(3725s) = %q, want 1h2m", got)
+	}
+	if got := humanDuration(90 * time.Second); got != "1m" {
+		t.Errorf("humanDuration(90s) = %q, want 1m", got)
+	}
+	if got := humanDuration(26 * time.Hour); got != "1d2h" {
+		t.Errorf("humanDuration(26h) = %q, want 1d2h", got)
+	}
+}
+
+// Rendering is plain text without a terminal: no ANSI escapes leak into pipes
+// or test output, and every section a person reads is present.
+func TestRenderStatusIsPlainTextWithoutATerminal(t *testing.T) {
+	rep := statusReport{
+		Version: "0.3.17", OS: "linux", Arch: "amd64",
+		Service: &service.Status{Manager: "systemd-user", Installed: true, Autostart: true, Running: true,
+			Unit: "/home/tar/.config/systemd/user/roostd.service", Exec: "/usr/local/bin/roostd",
+			ConfigPath: "/home/tar/.config/roost/roostd.json"},
+		Config: &configSummary{Path: "/home/tar/.config/roost/roostd.json", Listen: "0.0.0.0:1198", TokenSet: true, Targets: 3},
+		Probe:  &probeResult{Where: "http://127.0.0.1:1198", Version: "0.3.17", UptimeS: 7200, Targets: intPtr(3)},
+	}
+	var buf bytes.Buffer
+	renderStatus(&buf, rep, false)
+	out := buf.String()
+	for _, want := range []string{"roostd 0.3.17", "linux/amd64", "systemd-user", "running", "enabled",
+		"~/.config/systemd/user/roostd.service", "targets", "http://127.0.0.1:1198", "2h", "0.0.0.0:1198"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "\x1b[") {
+		t.Errorf("plain-text report carries ANSI escapes:\n%q", out)
+	}
+	if strings.Contains(out, "secret") {
+		t.Errorf("report leaks a secret:\n%s", out)
+	}
+}
+
+func intPtr(v int) *int { return &v }
+
+// `roostd service start|stop|restart` refuse an argument list and refuse to
+// run when nothing is installed, so the person is told what to run instead of
+// getting a manager error.
+func TestServiceLifecycleCommandsValidate(t *testing.T) {
+	var out, errOut bytes.Buffer
+	for _, action := range []string{"start", "stop", "restart"} {
+		errOut.Reset()
+		if code := run([]string{"service", action, "extra"}, &out, &errOut); code != 2 ||
+			!strings.Contains(errOut.String(), "takes no arguments") {
+			t.Fatalf("service %s with arg exit=%d err=%q", action, code, errOut.String())
+		}
+	}
+	errOut.Reset()
+	if code := run([]string{"service", "status", "extra"}, &out, &errOut); code != 2 {
+		t.Fatalf("service status with positional arg exit=%d, want 2", code)
+	}
 }
