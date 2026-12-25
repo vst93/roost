@@ -201,7 +201,6 @@ func (a *App) overlays() {
 	a.renameView()
 	a.requestsView()
 	a.localRecoveryView()
-	a.draftsView()
 	a.queuesView()
 	a.shortcutHelpView()
 	a.herdrGuideView()

@@ -24,7 +24,6 @@ func (a *App) openLocalRecovery() {
 	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
-	a.drafts = nil
 	a.queueDetail = nil
 	a.localRecovery = true
 	a.localRecoveryNotice = ""

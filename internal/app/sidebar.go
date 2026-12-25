@@ -20,7 +20,6 @@ type sidebarState struct {
 	query          string
 	querySig       *ui.Signal[string]
 	filter         int
-	drafts         *ui.Signal[bool]
 	pinned         *ui.Signal[bool]
 	panel          *ui.Signal[bool]
 	sort           int
@@ -175,7 +174,7 @@ func sidebarPreferenceKey(kind inventoryKind) string {
 	}
 }
 func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
-	return store.SidebarPreferences{Sources: slices.Clone(peekSignal(n.sources)), Query: n.query, Filter: n.filter, Drafts: peekSignal(n.drafts), Pinned: peekSignal(n.pinned), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
+	return store.SidebarPreferences{Sources: slices.Clone(peekSignal(n.sources)), Query: n.query, Filter: n.filter, Pinned: peekSignal(n.pinned), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
 }
 func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
 	// Older files stored one source in Source; read it as a one-source choice.
@@ -183,12 +182,12 @@ func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
 	if len(sources) == 0 && p.Source != "" {
 		sources = []core.SourceID{p.Source}
 	}
-	return sidebarState{sources: newSourcesSignal(sources), query: p.Query, querySig: ui.NewSignal(p.Query), filter: p.Filter, drafts: ui.NewSignal(p.Drafts), pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location, paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin}
+	return sidebarState{sources: newSourcesSignal(sources), query: p.Query, querySig: ui.NewSignal(p.Query), filter: p.Filter, pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location, paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin}
 }
 
 func sidebarPreferencesEqual(x, y store.SidebarPreferences) bool {
 	x.Source, y.Source = "", ""
-	return x.Query == y.Query && x.Filter == y.Filter && x.Drafts == y.Drafts && x.Pinned == y.Pinned &&
+	return x.Query == y.Query && x.Filter == y.Filter && x.Pinned == y.Pinned &&
 		x.Sort == y.Sort && x.Location == y.Location && x.PaneType == y.PaneType &&
 		x.Grouping == y.Grouping && x.Origin == y.Origin && slices.Equal(x.Sources, y.Sources)
 }
@@ -204,9 +203,6 @@ func (a *App) ensureSidebarSignals() {
 	}
 	if a.sidebarNav.querySig == nil {
 		a.sidebarNav.querySig = ui.NewSignal(a.sidebarNav.query)
-	}
-	if a.sidebarNav.drafts == nil {
-		a.sidebarNav.drafts = ui.NewSignal(false)
 	}
 	if a.sidebarNav.pinned == nil {
 		a.sidebarNav.pinned = ui.NewSignal(false)
@@ -452,11 +448,6 @@ func (a *App) sidebarPhoneOverflow(kind inventoryKind) {
 		// phone has neither, so the list's overflow menu carries them.
 		if added {
 			m.Separator()
-		}
-		if kind != inventoryHerdr {
-			m.Item(S("drafts.title")).OnClick(func() {
-				a.openDrafts()
-			})
 		}
 		m.Item(S("queues.title")).OnClick(func() {
 			a.openQueues()
@@ -814,28 +805,6 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 				})
 			})
 			ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Padding(0, Space12, Space8, Space12)).Children(func() {
-				// The tools button only exists when it has something to open: a
-				// herdr pane has no drafts, and a button whose menu is empty is
-				// a control that does nothing.
-				type menuEntry struct {
-					label   string
-					onClick func()
-				}
-				var items []menuEntry
-				if kind != inventoryHerdr {
-					items = append(items, menuEntry{S("drafts.title"), func() {
-						n.panel.Set(false)
-						a.openDrafts()
-					}})
-				}
-				if len(items) > 0 {
-					tools := bareIconSquare("more", S("sidebar.filterTools"), a.actionSize())
-					a.menuButton(tools, func(m *appMenu) {
-						for _, item := range items {
-							m.Item(item.label).OnClick(item.onClick)
-						}
-					}, a.glassMenu())
-				}
 				ui.Spacer()
 				active := a.sidebarFiltersActive()
 				a.button(S("sidebar.filterReset")).Style(style.FontSize(12), style.MinHeight(a.actionSize())).Disabled(!active).OnClick(func() {

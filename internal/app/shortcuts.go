@@ -161,7 +161,6 @@ func buildShortcutActionList() []shortcutActionDef {
 		shortcutActionDef{id: "terminal", group: "sessions", label: "help.terminal", hint: "help.terminalHint", def: primaryChord(ui.KeyT, ui.Shift), run: (*App).shortcutToggleTerminal},
 		shortcutActionDef{id: "refresh", group: "sessions", label: "header.refresh", hint: "shortcuts.refreshHint", def: primaryChord(ui.KeyR, 0), run: (*App).shortcutRefresh},
 		// Lower-frequency panels and local data.
-		shortcutActionDef{id: "drafts", group: "panels", label: "drafts.title", hint: "help.drafts", def: primaryChord(ui.KeyD, ui.Shift), run: (*App).shortcutDrafts},
 		shortcutActionDef{id: "queues", group: "panels", label: "queues.title", hint: "help.queues", def: primaryChord(ui.KeyO, ui.Shift), run: (*App).shortcutQueues},
 	)
 	return list
@@ -432,13 +431,6 @@ func (a *App) shortcutSearch() {
 	a.focusSidebarSearch()
 }
 
-func (a *App) shortcutDrafts() {
-	if a.screen.Get() != ScreenChat || a.confirm.open {
-		return
-	}
-	a.openDrafts()
-}
-
 func (a *App) shortcutQueues() {
 	if a.screen.Get() != ScreenChat || a.confirm.open {
 		return
@@ -508,7 +500,7 @@ func (a *App) shortcutOpenGuide() {
 }
 
 func (a *App) shortcutFind() {
-	if a.screen.Get() != ScreenChat || a.termOpen.Get() || a.shortcutPanel != nil || a.herdrGuide != nil || a.requestPanel != nil || a.renamePanel != nil || a.confirm.open || a.drafts != nil || a.queues != nil || a.localRecovery || a.attachmentPreview != nil {
+	if a.screen.Get() != ScreenChat || a.termOpen.Get() || a.shortcutPanel != nil || a.herdrGuide != nil || a.requestPanel != nil || a.renamePanel != nil || a.confirm.open || a.queues != nil || a.localRecovery || a.attachmentPreview != nil {
 		return
 	}
 	a.openFind()
@@ -538,7 +530,7 @@ func (a *App) shortcutClose() {
 		}
 		return
 	}
-	if a.requestPanel != nil || a.renamePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.attachmentPreview != nil || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery {
+	if a.requestPanel != nil || a.renamePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.attachmentPreview != nil || a.queueDetail != nil || a.queues != nil || a.localRecovery {
 		return
 	}
 	if a.screen.Get() == ScreenChat {

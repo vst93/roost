@@ -77,7 +77,7 @@ func TestSidebarFilterStatusCountsAndCurrentExclusion(t *testing.T) {
 	if got := a.sidebarFilterStatus(); got.matched != 0 || got.listed != 6 {
 		t.Fatal("combined zero count", got)
 	}
-	for _, nav := range []sidebarState{navWith(func(n *sidebarState) { n.sources.Set([]core.SourceID{"A"}) }), navWith(func(n *sidebarState) { n.query = "x" }), navWith(func(n *sidebarState) { n.filter = statusNeeds }), navWith(func(n *sidebarState) { n.drafts.Set(true) }), navWith(func(n *sidebarState) { n.pinned.Set(true) })} {
+	for _, nav := range []sidebarState{navWith(func(n *sidebarState) { n.sources.Set([]core.SourceID{"A"}) }), navWith(func(n *sidebarState) { n.query = "x" }), navWith(func(n *sidebarState) { n.filter = statusNeeds }), navWith(func(n *sidebarState) { n.pinned.Set(true) })} {
 		a.sidebarNav = nav
 		if !a.sidebarFiltersActive() {
 			t.Fatal("missed active condition", nav)
@@ -221,7 +221,6 @@ func TestFilterTriggerCarriesNoCount(t *testing.T) {
 		s.Pinned = true
 	})
 	a.sidebarNav.pinned.Set(true)
-	a.sidebarNav.drafts.Set(true)
 	tt.Frame()
 	filtered := inside(tt)
 	if len(unfiltered) != 0 {

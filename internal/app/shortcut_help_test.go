@@ -40,8 +40,8 @@ func TestShortcutHelpCatalogPlatformsAndTranslations(t *testing.T) {
 					t.Fatal("mutating/reference chord made executable")
 				}
 			}
-			got := filteredShortcuts(goos, "SHIFT+D")
-			if len(got) != 1 || got[0].id != "drafts" {
+			got := filteredShortcuts(goos, "SHIFT+O")
+			if len(got) != 1 || got[0].id != "queues" {
 				t.Fatal("key filter", got)
 			}
 			if len(filteredShortcuts(goos, "no-such-command")) != 0 {
@@ -110,16 +110,16 @@ func TestShortcutHelpReadOnlyModalAndSettingsPreservation(t *testing.T) {
 		t.Fatal("guide caused mutation")
 	}
 	a.closeShortcutHelp()
-	a.runShortcutAction(p, "drafts")
-	if a.drafts != nil {
+	a.runShortcutAction(p, "queues")
+	if a.queues != nil {
 		t.Fatal("stale owner ran action")
 	}
 	a.screen.Set(ScreenSettings)
 	a.form.name.Set("UNSAVED SOURCE NAME")
 	a.openShortcutHelp()
 	p = a.shortcutPanel
-	a.runShortcutAction(p, "drafts")
-	if a.shortcutPanel != p || a.form.name.Get() != "UNSAVED SOURCE NAME" || a.drafts != nil || a.shortcutUnavailable("drafts") != "help.returnChat" {
+	a.runShortcutAction(p, "queues")
+	if a.shortcutPanel != p || a.form.name.Get() != "UNSAVED SOURCE NAME" || a.queues != nil || a.shortcutUnavailable("queues") != "help.returnChat" {
 		t.Fatal("settings editor discarded")
 	}
 	a.closeShortcutHelp()
@@ -146,8 +146,6 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 	}, func() {
 		a.localRecovery = true
 	}, func() {
-		a.drafts = &draftPanel{}
-	}, func() {
 		a.queues = &queueOverview{}
 	}, func() {
 		a.queueDetail = &queueDetailState{}
@@ -160,21 +158,14 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 		a.requestPanel = nil
 		a.confirm.open = false
 		a.localRecovery = false
-		a.drafts = nil
 		a.queues = nil
 		a.queueDetail = nil
 	}
 	a.openShortcutHelp()
 	p := a.shortcutPanel
-	a.runShortcutAction(p, "drafts")
-	if a.shortcutPanel != nil || a.drafts == nil {
-		t.Fatal("draft destination did not replace guide")
-	}
-	a.closeDrafts()
-	a.openShortcutHelp()
-	a.runShortcutAction(a.shortcutPanel, "queues")
+	a.runShortcutAction(p, "queues")
 	if a.queues == nil || a.shortcutPanel != nil {
-		t.Fatal("queue destination")
+		t.Fatal("queue destination did not replace guide")
 	}
 	a.closeQueues()
 	a.openShortcutHelp()
@@ -229,13 +220,13 @@ func TestShortcutHelpF1EscapeAndNoFilterSubmit(t *testing.T) {
 		t.Fatal("F1 did not open")
 	}
 	p := a.shortcutPanel
-	p.query.Set("Shift+D")
+	p.query.Set("Shift+O")
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	tt.Key(ui.Ctrl, ui.KeyEnter)
 	tt.Frame()
-	if a.shortcutPanel != p || a.drafts != nil {
+	if a.shortcutPanel != p || a.queues != nil {
 		t.Fatal("filter submitted navigation")
 	}
 	tt.Key(ui.Ctrl, ui.KeyK)
@@ -259,8 +250,8 @@ func TestShortcutHelpStaleActionAndExternalNavigation(t *testing.T) {
 	a.openShortcutHelp()
 	p := a.shortcutPanel
 	a.confirm.open = true
-	a.runShortcutAction(p, "drafts")
-	if a.drafts != nil || a.shortcutPanel != p {
+	a.runShortcutAction(p, "queues")
+	if a.queues != nil || a.shortcutPanel != p {
 		t.Fatal("action crossed a newly opened confirmation")
 	}
 	a.confirm.open = false

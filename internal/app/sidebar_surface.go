@@ -130,9 +130,6 @@ const (
 func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 	// The surface hands out the state's toggle signals, so a state built as a
 	// literal with just the fields a caller cares about still gets live ones.
-	if n.drafts == nil {
-		n.drafts = ui.NewSignal(false)
-	}
 	if n.pinned == nil {
 		n.pinned = ui.NewSignal(false)
 	}
@@ -184,7 +181,6 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 				// the rest: a draft waiting and a pin. Below them are the range
 				// and order choices, which change less often.
 				{toggles: []sidebarToggle{
-					{"sidebar.hasDraft", n.drafts},
 					{"sidebar.pinnedOnly", n.pinned},
 				}},
 				facet(sidebarFacet{label: "sidebar.origin", perRow: 3, options: []sidebarOption{
@@ -333,7 +329,6 @@ func (a *App) resetSidebarFilters() {
 	// Toggles this inventory does not offer are cleared too: leaving a stored
 	// "pinned only" behind would silently narrow the list the next time the
 	// person opened an inventory that does offer it.
-	n.drafts.Set(false)
 	n.pinned.Set(false)
 	a.sidebarScrollAnchor = ""
 	if a.sidebarList != nil {
@@ -382,9 +377,6 @@ func (a *App) filterSidebarGroupsQuery(groups []view.Group, queryText string) []
 				}
 			} else {
 				if peekSignal(n.pinned) && !row.Pinned {
-					continue
-				}
-				if peekSignal(n.drafts) && !row.Draft {
 					continue
 				}
 			}

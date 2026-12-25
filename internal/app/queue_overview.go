@@ -63,7 +63,6 @@ func (a *App) openQueues() {
 	a.requestPanel = nil
 	a.renamePanel = nil
 	a.shortcutPanel = nil
-	a.drafts = nil
 	a.queueDetail = nil
 	a.queues = &queueOverview{query: ui.NewSignal("")}
 	a.refresh()

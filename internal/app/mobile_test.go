@@ -322,9 +322,6 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 	}}, {"requests", func(a *App, t *testing.T) {
 		a.screen.Set(ScreenChat)
 		a.openRequests()
-	}}, {"drafts", func(a *App, t *testing.T) {
-		a.screen.Set(ScreenChat)
-		a.openDrafts()
 	}}, {"queues", func(a *App, t *testing.T) {
 		a.screen.Set(ScreenChat)
 		a.openQueues()

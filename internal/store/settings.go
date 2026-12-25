@@ -34,7 +34,6 @@ type SidebarPreferences struct {
 	Sources  []core.SourceID `json:"sources,omitempty"`
 	Query    string          `json:"query,omitempty"`
 	Filter   int             `json:"filter,omitempty"`
-	Drafts   bool            `json:"drafts,omitempty"`
 	Pinned   bool            `json:"pinned,omitempty"`
 	Sort     int             `json:"sort,omitempty"`
 	Location int             `json:"location,omitempty"`

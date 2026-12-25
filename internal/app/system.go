@@ -103,12 +103,6 @@ func (a *App) shortcutEscape() {
 		a.closeHerdrGuide()
 	case a.shortcutPanel != nil:
 		a.closeShortcutHelp()
-	case a.drafts != nil:
-		if a.drafts.detail != nil {
-			a.drafts.detail = nil
-		} else {
-			a.closeDrafts()
-		}
 	case a.localRecovery:
 		a.localRecovery = false
 	case a.queueDetail != nil:
@@ -116,7 +110,7 @@ func (a *App) shortcutEscape() {
 	case a.queues != nil:
 		a.closeQueues()
 	}
-	if a.requestPanel != nil || a.renamePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.drafts != nil || a.localRecovery || a.queueDetail != nil || a.queues != nil {
+	if a.requestPanel != nil || a.renamePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.localRecovery || a.queueDetail != nil || a.queues != nil {
 		return
 	}
 	if a.terminalHasKeyboardFocus() && !a.navigationBlocked() {

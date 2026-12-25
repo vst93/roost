@@ -393,7 +393,6 @@ type App struct {
 	shortcutsGen        int
 	localRecovery       bool
 	localRecoveryNotice string
-	drafts              *draftPanel
 	client              *client.Client
 	relaySrv            *relay.Server
 	relayErr            error
@@ -1209,7 +1208,6 @@ func (a *App) open(k core.SessionKey) {
 	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
-	a.drafts = nil
 	if a.hasSel.Get() && a.selected.Get() == k {
 		if a.unreadOf(k) > 0 {
 			a.clearUnread(k)
@@ -1373,7 +1371,6 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
-	a.drafts = nil
 	if a.term != nil {
 		if a.term.original {
 			a.stashTerminal()
@@ -2226,7 +2223,7 @@ func (a *App) connected(k core.SessionKey) bool {
 }
 func (a *App) send() {
 	text := a.composer.Get()
-	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.renamePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
+	if a.termOpen.Get() || a.terminalOnly() || a.requestPanel != nil || !a.hasSel.Get() || a.renamePanel != nil || a.shortcutPanel != nil || a.herdrGuide != nil || a.queueDetail != nil || a.localRecovery || a.queues != nil || a.confirm.open || a.attachmentPreview != nil || a.screen.Get() != ScreenChat {
 		return
 	}
 	a.impactHaptic()
@@ -2803,9 +2800,6 @@ func (a *App) initSignals() {
 	if a.sidebarNav.sources == nil {
 		a.sidebarNav.sources = newSourcesSignal(nil)
 	}
-	if a.sidebarNav.drafts == nil {
-		a.sidebarNav.drafts = ui.NewSignal(false)
-	}
 	if a.sidebarNav.pinned == nil {
 		a.sidebarNav.pinned = ui.NewSignal(false)
 	}
@@ -2901,9 +2895,12 @@ func newSidebarState() sidebarState {
 	n := sidebarState{
 		sources:  newSourcesSignal(nil),
 		querySig: ui.NewSignal(""),
-		drafts:   ui.NewSignal(false),
 		pinned:   ui.NewSignal(false),
 		panel:    ui.NewSignal(false),
 	}
 	return n
+}
+
+func localSessionLabel(k core.SessionKey) string {
+	return string(k.Source) + " / " + k.ID
 }

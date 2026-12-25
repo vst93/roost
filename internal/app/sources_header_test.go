@@ -133,7 +133,7 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	for _, banned := range []string{S("sidebar.filter"), S("sidebar.hasDraft"), S("sidebar.pinnedOnly"), S("sidebar.unread")} {
+	for _, banned := range []string{S("sidebar.filter"), S("sidebar.pinnedOnly"), S("sidebar.unread")} {
 		if rect, ok := tt.Find(banned); ok {
 			t.Errorf("G0 default header still renders %q at %+v", banned, rect)
 		}
@@ -275,7 +275,7 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	if a.sidebarNav.panel.Get() {
 		t.Fatal("G3 the panel starts open")
 	}
-	for _, key := range []string{"sidebar.filter", "sidebar.hasDraft", "sidebar.pinnedOnly", "sidebar.sortRecent"} {
+	for _, key := range []string{"sidebar.filter", "sidebar.pinnedOnly", "sidebar.sortRecent"} {
 		if _, ok := tt.Find(S(key)); ok {
 			t.Errorf("G3 %q renders while the panel is closed", key)
 		}
@@ -314,7 +314,7 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, key := range []string{"sidebar.hasDraft", "sidebar.pinnedOnly", "sidebar.sortRecent"} {
+	for _, key := range []string{"sidebar.pinnedOnly", "sidebar.sortRecent"} {
 		if _, ok := tt.Find(S(key)); !ok {
 			t.Errorf("G3 the open panel is missing %q", key)
 		}

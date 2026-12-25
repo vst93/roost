@@ -142,7 +142,6 @@ func TestResetRestoresEachInventoryDefault(t *testing.T) {
 	a.sidebarNav = navWith(func(n *sidebarState) {
 		n.query = "x"
 		n.filter = statusNeeds
-		n.drafts.Set(true)
 		n.pinned.Set(true)
 		n.sort = orderName
 		n.location = scopeRemote
@@ -151,7 +150,7 @@ func TestResetRestoresEachInventoryDefault(t *testing.T) {
 		n.sources.Set([]core.SourceID{"H"})
 	})
 	a.resetSidebarFilters()
-	if a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || a.sidebarNav.drafts.Get() ||
+	if a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny ||
 		a.sidebarNav.pinned.Get() || a.sidebarNav.sort != orderDefault || a.sidebarNav.location != scopeAny ||
 		a.sidebarNav.grouping != groupNone || len(a.sidebarNav.sources.Get()) != 0 {
 		t.Fatalf("Hermes reset left conditions set: %+v", a.sidebarNav)
@@ -169,7 +168,7 @@ func TestResetRestoresEachInventoryDefault(t *testing.T) {
 // stored pane kind must not narrow a conversation list.
 func TestFilteredStateIsScopedToTheInventory(t *testing.T) {
 	a := focusTestApp(t)
-	a.sidebarNav = navWith(func(n *sidebarState) { n.origin = originAutomated; n.paneType = paneShell; n.drafts.Set(true) })
+	a.sidebarNav = navWith(func(n *sidebarState) { n.origin = originAutomated; n.paneType = paneShell })
 	if a.inventory.Get() != inventoryHermes {
 		t.Fatalf("unexpected inventory %v", a.inventory.Get())
 	}
@@ -272,15 +271,14 @@ func TestSwitchingInventoriesKeepsTheirConditionsApart(t *testing.T) {
 	a := focusTestApp(t)
 	attachWorkspaceFixture(t, a)
 	a.sidebarNav.query = "hermes-only"
-	a.sidebarNav.drafts.Set(true)
 	a.sidebarNav.filter = statusNeeds
 	a.setInventory(inventoryHerdr)
-	if a.sidebarNav.query != "" || a.sidebarNav.drafts.Get() || a.sidebarNav.filter != statusAny {
+	if a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny {
 		t.Fatalf("herdr inherited Hermes conditions: %+v", a.sidebarNav)
 	}
 	a.sidebarNav.paneType = paneChat
 	a.setInventory(inventoryHermes)
-	if a.sidebarNav.paneType != paneAny || a.sidebarNav.query != "hermes-only" || !a.sidebarNav.drafts.Get() {
+	if a.sidebarNav.paneType != paneAny || a.sidebarNav.query != "hermes-only" {
 		t.Fatalf("Hermes did not get its own conditions back: %+v", a.sidebarNav)
 	}
 	// And a herdr-only condition must not narrow the Hermes list.
@@ -291,9 +289,9 @@ func TestSwitchingInventoriesKeepsTheirConditionsApart(t *testing.T) {
 }
 
 // The panel's way out stays inside the window at every height it can be opened
-// at. The controls scroll; the tools entry and Reset do not, so a short window
-// cannot push the only reset below the window's own edge — which is what a
-// panel sized as a fraction of the window did.
+// at. The controls scroll; Reset does not, so a short window cannot push the
+// only reset below the window's own edge — which is what a panel sized as a
+// fraction of the window did.
 func TestFilterPanelKeepsItsBottomBarInTheWindow(t *testing.T) {
 	for _, size := range []struct{ w, h int }{{1240, 820}, {900, 560}, {900, 420}, {640, 380}} {
 		a := newTest(t)
@@ -304,28 +302,12 @@ func TestFilterPanelKeepsItsBottomBarInTheWindow(t *testing.T) {
 			t.Fatalf("%dx%d: the panel entry is unusable: %v", size.w, size.h, err)
 		}
 		tt.Frame()
-		tools, ok := tt.Find(S("sidebar.filterTools"))
-		if !ok {
-			t.Fatalf("%dx%d: the tools entry is not drawn", size.w, size.h)
-		}
-		if tools.Y < 0 || tools.Y+tools.H > float32(size.h) {
-			t.Errorf("%dx%d: the tools entry is outside the window: %+v", size.w, size.h, tools)
-		}
 		reset, ok := tt.Find(S("sidebar.filterReset"))
 		if !ok {
 			t.Fatalf("%dx%d: Reset is not drawn", size.w, size.h)
 		}
 		if reset.Y < 0 || reset.Y+reset.H > float32(size.h) {
 			t.Errorf("%dx%d: Reset is outside the window: %+v", size.w, size.h, reset)
-		}
-		// The tools entry and Reset share the bar at the bottom, so the panel's
-		// two ways out are one row rather than one of them scrolling away.
-		// The bar is one row: the two controls' vertical centres are within a
-		// few points of each other even though their heights differ.
-		toolsMid := tools.Y + tools.H/2
-		resetMid := reset.Y + reset.H/2
-		if d := toolsMid - resetMid; d < -float32(Space8) || d > float32(Space8) {
-			t.Errorf("%dx%d: tools and Reset are not on the same row: %+v vs %+v", size.w, size.h, tools, reset)
 		}
 	}
 }

@@ -145,8 +145,6 @@ func TestConversationNavigationUnavailableModalAndLateIntent(t *testing.T) {
 	}, func() {
 		a.queues = &queueOverview{}
 	}, func() {
-		a.drafts = &draftPanel{}
-	}, func() {
 		a.localRecovery = true
 	}, func() {
 		a.screen.Set(ScreenSettings)
@@ -161,7 +159,6 @@ func TestConversationNavigationUnavailableModalAndLateIntent(t *testing.T) {
 		a.confirm.open = false
 		a.queueDetail = nil
 		a.queues = nil
-		a.drafts = nil
 		a.localRecovery = false
 		a.screen.Set(ScreenChat)
 	}

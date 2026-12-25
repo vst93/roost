@@ -55,7 +55,6 @@ func (a *App) openSettings() {
 	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
-	a.drafts = nil
 	a.cancelFormTest()
 	a.queueDetail = nil
 	a.screen.Set(ScreenSettings)
@@ -2520,7 +2519,6 @@ func (a *App) replaceConnections() {
 	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
-	a.drafts = nil
 	a.sourceRetrying = nil
 	a.latencyTesting = nil
 	a.latencyResult = nil

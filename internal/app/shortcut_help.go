@@ -62,7 +62,6 @@ func shortcutEntriesForSettings(goos string, enterSends bool, settings store.Set
 		{"terminal", "sessions", "help.terminal", keys("terminal"), "help.terminalHint", false},
 		{"refresh", "sessions", "header.refresh", keys("refresh"), "shortcuts.refreshHint", false},
 		// Panels, local data and navigation actions without default chords.
-		{"drafts", "panels", "drafts.title", keys("drafts"), "help.drafts", true},
 		{"queues", "panels", "queues.title", keys("queues"), "help.queues", true},
 		{"requests", "panels", "requests.title", "", "requests.hint", true},
 		// Fixed interaction keys, not rebindable commands.
@@ -104,7 +103,7 @@ func sessionNumberKeys(goos string, settings store.Settings) string {
 }
 
 func (a *App) shortcutHelpBlocked() bool {
-	return a.requestPanel != nil || a.renamePanel != nil || a.herdrGuide != nil || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery
+	return a.requestPanel != nil || a.renamePanel != nil || a.herdrGuide != nil || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.localRecovery
 }
 func (a *App) openShortcutHelp() {
 	if a.shortcutHelpBlocked() {
@@ -154,7 +153,7 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 		return
 	}
 	switch id {
-	case "requests", "title", "search", "drafts", "queues", "needs", "back", "forward", "settings", "find":
+	case "requests", "title", "search", "queues", "needs", "back", "forward", "settings", "find":
 	default:
 		return
 	}
@@ -164,8 +163,6 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 		a.openRequests()
 	case "search":
 		a.focusSidebarSearch()
-	case "drafts":
-		a.openDrafts()
 	case "queues":
 		a.openQueues()
 	case "needs":

@@ -149,7 +149,6 @@ func TestFindAndSidebarSearchKeepSeparateState(t *testing.T) {
 	a := r15App(t)
 	a.sidebarNav.query = "SIDEBAR-QUERY"
 	a.sidebarNav.filter = statusUnread
-	a.sidebarNav.drafts.Set(true)
 	a.sidebarNav.pinned.Set(true)
 	a.sidebarNav.sources.Set([]core.SourceID{"demo"})
 	nav := a.sidebarNav

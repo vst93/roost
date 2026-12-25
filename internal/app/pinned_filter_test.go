@@ -46,7 +46,6 @@ func TestPinnedFilterCompositionAndNoSelectionMutation(t *testing.T) {
 	if got := pinnedFilterKeys(a); !reflect.DeepEqual(got, []core.SessionKey{need, pin, other}) {
 		t.Fatal("needs priority/source pin isolation", got)
 	}
-	a.sidebarNav.drafts.Set(true)
 	a.sidebarNav.query = "older"
 	a.sidebarNav.filter = statusUnread
 	if got := pinnedFilterKeys(a); !reflect.DeepEqual(got, []core.SessionKey{pin}) {
@@ -64,7 +63,7 @@ func TestPinnedFilterCompositionAndNoSelectionMutation(t *testing.T) {
 		t.Fatal("next-needs inventory narrowed")
 	}
 	a.resetSidebarFilters()
-	if a.sidebarNav.pinned.Get() || a.sidebarNav.drafts.Get() || len(a.sidebarNav.sources.Get()) != 0 || a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || len(pinnedFilterKeys(a)) != 6 {
+	if a.sidebarNav.pinned.Get() || len(a.sidebarNav.sources.Get()) != 0 || a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || len(pinnedFilterKeys(a)) != 6 {
 		t.Fatal("reset incomplete")
 	}
 }
@@ -93,7 +92,7 @@ func TestPinnedFilterKeyboardShortWindowAndNextNeeds(t *testing.T) {
 	if err := tt.Click(S("sidebar.pinnedOnly")); err != nil {
 		t.Fatal(err)
 	}
-	if !a.sidebarNav.pinned.Get() || a.sidebarNav.drafts.Get() || !reflect.DeepEqual(before, a.local.All()) || a.composer.Get() != "KEPT CURRENT" {
+	if !a.sidebarNav.pinned.Get() || !reflect.DeepEqual(before, a.local.All()) || a.composer.Get() != "KEPT CURRENT" {
 		t.Fatal("checkbox mutated unrelated state")
 	}
 	tt.Key(0, ui.KeySpace)
@@ -101,7 +100,6 @@ func TestPinnedFilterKeyboardShortWindowAndNextNeeds(t *testing.T) {
 		t.Fatal("keyboard toggle failed")
 	}
 	a.sidebarNav.pinned.Set(true)
-	a.sidebarNav.drafts.Set(true)
 	a.sidebarNav.query = "no-match"
 	a.refresh()
 	tt.Frame()
@@ -112,7 +110,7 @@ func TestPinnedFilterKeyboardShortWindowAndNextNeeds(t *testing.T) {
 	cancel()
 	a.ctx = ctx
 	a.nextNeeds()
-	if a.selected.Get() != (core.SessionKey{Source: "H", ID: "need"}) || a.sidebarNav.pinned.Get() || a.sidebarNav.drafts.Get() || a.sidebarNav.query != "" || a.local.Get(core.SessionKey{Source: "H", ID: "recent"}).Draft != "KEPT CURRENT" {
+	if a.selected.Get() != (core.SessionKey{Source: "H", ID: "need"}) || a.sidebarNav.pinned.Get() || a.sidebarNav.query != "" || a.local.Get(core.SessionKey{Source: "H", ID: "recent"}).Draft != "KEPT CURRENT" {
 		t.Fatal("next needs trapped by pinned filter or lost draft")
 	}
 }

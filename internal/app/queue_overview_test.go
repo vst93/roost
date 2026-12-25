@@ -54,10 +54,11 @@ func TestQueueOverviewUnavailableIsolationAndNoMutation(t *testing.T) {
 	if !reflect.DeepEqual(before, a.local.All()) || a.composer.Get() != "UNSAVED CURRENT" {
 		t.Fatal("viewing/submitting mutated")
 	}
-	a.openDrafts()
-	if a.queues != nil || a.queueDetail != nil {
+	a.openSettings()
+	if a.queues != nil || a.queueDetail != nil || a.screen.Get() != ScreenSettings {
 		t.Fatal("old queue intent retained")
 	}
+	a.screen.Set(ScreenChat)
 	if !reflect.DeepEqual(before, a.local.All()) {
 		t.Fatal("old panel mutation")
 	}
