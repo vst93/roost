@@ -320,6 +320,87 @@ func (a *App) mobileDeckStageView() {
 	})
 }
 
+// stagePreviewTTL is how often a stage card's preview text may refresh. The
+// switcher lists every pane, so rebuilding every preview on each screen tick
+// makes scrolling stutter; a slow tick keeps them live without that cost.
+const stagePreviewTTL = 400 * time.Millisecond
+
+// stagePreviewEntry is one cached preview: when it was built and the text.
+type stagePreviewEntry struct {
+	at   time.Time
+	text string
+}
+
+// stagePreviewTextFn builds a pane's preview text. Tests swap it to count how
+// often the switcher actually rebuilds a preview.
+var stagePreviewTextFn = mobileTerminalPreviewText
+
+// stageTick outlives any App: it is the low-frequency clock the stage cards
+// subscribe to instead of the app revision, which changes on every stream
+// frame.
+var stageTick = ui.NewSignal(uint64(0))
+
+// stagePreviewText returns the pane's preview text, rebuilt at most once per
+// stagePreviewTTL.
+func (a *App) stagePreviewText(t *termPane, now time.Time) string {
+	if t == nil {
+		return stagePreviewTextFn(t)
+	}
+	id := identityOf(t.pane)
+	id.key = t.key
+	if e, ok := a.stagePreviewCache[id]; ok && now.Sub(e.at) < stagePreviewTTL {
+		return e.text
+	}
+	text := stagePreviewTextFn(t)
+	if a.stagePreviewCache == nil {
+		a.stagePreviewCache = map[terminalIdentity]stagePreviewEntry{}
+	}
+	a.stagePreviewCache[id] = stagePreviewEntry{at: now, text: text}
+	return text
+}
+
+// stagePreviewTick is the signal the card previews follow. Reading it while
+// the switcher is open arms its timer; a closed switcher leaves no timer
+// running, so the tick stops with the page.
+func (a *App) stagePreviewTick() uint64 {
+	tick := stageTick.Get()
+	if a.mobileDeckStageOpen() {
+		a.armStagePreviewTick()
+	}
+	return tick
+}
+
+func (a *App) armStagePreviewTick() {
+	if a.ctx != nil && a.ctx.Err() != nil {
+		return
+	}
+	a.stageTickMu.Lock()
+	if a.stageTickArmed {
+		a.stageTickMu.Unlock()
+		return
+	}
+	a.stageTickArmed = true
+	a.stageTickMu.Unlock()
+	time.AfterFunc(stagePreviewTTL, func() {
+		a.stageTickMu.Lock()
+		a.stageTickArmed = false
+		a.stageTickMu.Unlock()
+		if a.ctx != nil && a.ctx.Err() != nil {
+			return
+		}
+		if !a.mobileDeckStageOpen() {
+			return
+		}
+		a.update(func() { bumpStagePreviewTick() })
+		a.armStagePreviewTick()
+	})
+}
+
+// bumpStagePreviewTick advances the preview clock by one step.
+func bumpStagePreviewTick() {
+	stageTick.Set(stageTick.Peek() + 1)
+}
+
 // stageCardDrag tracks one card's horizontal swipe without any reactive state:
 // it only feeds the card's paint-time offset while the finger moves.
 type stageCardDrag struct {
@@ -341,6 +422,25 @@ func (a *App) mobileDeckStageCard(t *termPane) {
 		label = t.key.ID
 	}
 	winW, _ := windowSize()
+	// The keyed stage layer remakes when the pane structure or selection
+	// changes, so a card's style follows the selection it was built for and
+	// never re-evaluates on a screen tick.
+	selected := a.term == t
+	border := a.pal.Stroke
+	if selected {
+		border = a.pal.Accent.Alpha(.80)
+	}
+	// A long deck only draws preview text near the selected card; a card far
+	// off screen fills in on a later tick once it scrolls into view.
+	showPreview := true
+	if panes := a.mobileDeckPanes(); len(panes) > 8 {
+		if sel := mobileDeckIndex(panes, a.term); sel >= 0 {
+			at := mobileDeckIndex(panes, t)
+			if at < 0 || at-sel > 3 || sel-at > 3 {
+				showPreview = false
+			}
+		}
+	}
 	offset := ui.NewAnimated(0, ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut})
 	drag := &stageCardDrag{}
 	alive := true
@@ -364,13 +464,7 @@ func (a *App) mobileDeckStageCard(t *termPane) {
 			style.Radius(RadiusCard), style.Overflow(style.Clip),
 			style.Background(a.pal.Panel), style.BorderWidth(1),
 			style.Pressed(style.Scale(.985)), ui.Animate(colourTransition()),
-			style.Dynamic(func() style.Attr {
-				a.rev.Get()
-				if a.term == t {
-					return style.Of(style.BorderColor(a.pal.Accent.Alpha(.80)))
-				}
-				return style.Of(style.BorderColor(a.pal.Stroke))
-			}),
+			style.BorderColor(border),
 			ui.LivePose(ui.AnimatedPose{X: offset}),
 		)
 		card.OnPointer(func(ev ui.PointerEvent) {
@@ -457,24 +551,26 @@ func (a *App) mobileDeckStageCard(t *termPane) {
 					style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text),
 					style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
 				).Tooltip(label)
-				ui.Show(func() bool {
-					a.rev.Get()
-					return a.term == t
-				}, func() {
+				if selected {
 					ui.Text(S("terminal.panesCurrent")).Style(
 						style.FontSize(FontLabel), style.FontWeight(style.Semibold), style.TextColor(a.pal.AccentText),
 						style.Padding(Space4, Space8), style.Radius(RadiusPill), style.Background(a.pal.AccentTint),
 						style.NoShrink(true),
 					)
-				})
+				}
 			})
 			ui.Column().Style(
 				style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Overflow(style.Clip),
 				style.Padding(Space4, Space12, Space8, Space12), style.Background(a.pal.Code),
 			).Children(func() {
+				if !showPreview {
+					return
+				}
 				ui.Text(func() string {
-					a.rev.Get()
-					return mobileTerminalPreviewText(t)
+					// Follow the slow preview tick, not a.rev: every pane's screen
+					// tick would otherwise re-lay every card.
+					a.stagePreviewTick()
+					return a.stagePreviewText(t, time.Now())
 				}).Style(
 					style.Font(mobileMonoFamily()), style.FontSize(9), style.FixedLineHeight(11),
 					style.TextColor(a.pal.Text2), style.MaxLines(10),

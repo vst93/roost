@@ -474,6 +474,9 @@ type App struct {
 	swipe                      swipeState
 	mobileDrawer               *ui.Signal[bool]
 	mobileDeckStage            *ui.Signal[bool]
+	stagePreviewCache          map[terminalIdentity]stagePreviewEntry
+	stageTickMu                sync.Mutex
+	stageTickArmed             bool
 	keepMobileDrawer           bool
 	terminalKeysCollapsed      *ui.Signal[bool]
 	drawerCloseSeq             uint64
