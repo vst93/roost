@@ -107,7 +107,7 @@ func (a *App) formSnapshot() formValues {
 		sshAuth: a.form.sshAuth.Peek(), sshKeyPath: a.form.sshKeyPath.Peek(),
 		sshKeyLabel: a.form.sshKeyLabel.Peek(), sshKeySize: len(a.form.sshKeyData),
 		sshKeyPass: a.form.sshKeyPass.Peek(), sshPassword: a.form.sshPassword.Peek(),
-		token: a.form.token.Peek(), user: a.form.user.Peek(), pass: a.form.pass.Peek(),
+		token: a.form.token.Peek(), hermesToken: a.form.hermesToken.Peek(), hermesAuth: a.form.hermesAuth.Peek(), user: a.form.user.Peek(), pass: a.form.pass.Peek(),
 	}
 }
 func (a *App) kindsFormSignature() string {
@@ -627,16 +627,40 @@ func (a *App) editSource(src core.Source) {
 	if primary.ID != "" {
 		owner := secretOwner(primary)
 		a.form.token.Set(a.secret(owner, "token"))
+		a.form.hermesToken.Set(a.hermesToken(primary))
 		a.form.user.Set(a.secret(owner, "user"))
 		a.form.pass.Set(a.secret(owner, "pass"))
 		a.form.sshPassword.Set(a.secret(owner, "sshpass"))
 		a.form.sshKeyPass.Set(a.secret(owner, "sshkeypass"))
 	}
+	a.form.hermesAuth.Set(a.hermesAuthIndex(primary, a.form.hermesToken.Get(), a.form.user.Get(), a.form.pass.Get()))
 	a.form.base = a.formSnapshot()
 	a.refresh()
 }
+
+// hermesAuthIndex is the auth method switch shown in the Hermes form.
+// An explicit saved mode wins; old sources with a stored account login and no
+// Hermes token open on the account form.
+func (a *App) hermesAuthIndex(src core.Source, token, user, pass string) int {
+	switch src.HermesAuth {
+	case "account":
+		return 1
+	case "token":
+		return 0
+	}
+	if token == "" && (user != "" || pass != "") {
+		return 1
+	}
+	return 0
+}
+func hermesAuthName(mode int) string {
+	if mode == 1 {
+		return "account"
+	}
+	return "token"
+}
 func newSettingsForm() settingsForm {
-	form := settingsForm{name: ui.NewSignal(""), addr: ui.NewSignal(""), kind: ui.NewSignal(0), kinds: ui.NewSignalFunc([]core.SourceKind{core.KindHermes}, slices.Equal), kindNotice: ui.NewSignal(""), transport: ui.NewSignal(0), sshHost: ui.NewSignal(""), sshUser: ui.NewSignal(""), sshPort: ui.NewSignal(""), sshRemoteAddr: ui.NewSignal(""), sshAuth: ui.NewSignal(0), sshKeyPath: ui.NewSignal(""), sshKeyLabel: ui.NewSignal(""), sshKeyPass: ui.NewSignal(""), sshPassword: ui.NewSignal(""), relayTarget: ui.NewSignal(""), token: ui.NewSignal(""), user: ui.NewSignal(""), pass: ui.NewSignal("")}
+	form := settingsForm{name: ui.NewSignal(""), addr: ui.NewSignal(""), kind: ui.NewSignal(0), kinds: ui.NewSignalFunc([]core.SourceKind{core.KindHermes}, slices.Equal), kindNotice: ui.NewSignal(""), transport: ui.NewSignal(0), sshHost: ui.NewSignal(""), sshUser: ui.NewSignal(""), sshPort: ui.NewSignal(""), sshRemoteAddr: ui.NewSignal(""), sshAuth: ui.NewSignal(0), sshKeyPath: ui.NewSignal(""), sshKeyLabel: ui.NewSignal(""), sshKeyPass: ui.NewSignal(""), sshPassword: ui.NewSignal(""), relayTarget: ui.NewSignal(""), token: ui.NewSignal(""), hermesToken: ui.NewSignal(""), hermesAuth: ui.NewSignal(0), user: ui.NewSignal(""), pass: ui.NewSignal("")}
 	form.drafts = map[core.SourceKind]*kindFieldDraft{
 		core.KindHermes: {sshRemoteAddr: form.sshRemoteAddr, relayTarget: form.relayTarget},
 	}
@@ -1140,15 +1164,31 @@ func (a *App) sshSocketFields(field func(label string, v *ui.Signal[string], pla
 }
 func (a *App) sourceHermesAuthFields(field func(label string, v *ui.Signal[string], placeholder, hint string), compact bool, src *core.Source) {
 	a.sectionTitle(S("settings.sectionAuth"))
-	field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
-	ui.Text(S("settings.orAccount")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(0, 0, Space4, 0))
-	field(S("settings.user"), a.form.user, "", "")
 	ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
-		ui.Text(S("settings.pass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
-		in := a.phoneFieldInput(a.textInput(a.form.pass)).Password(true).Label(S("settings.pass")).Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
-		if compact {
-			in = in.Style(style.MinHeight(TouchTarget))
+		row := lensRow{key: "hermes-auth", selected: a.form.hermesAuth.Peek(), options: []lensOption{
+			{key: "token", label: S("settings.hermesAuthToken")},
+			{key: "account", label: S("settings.hermesAuthAccount")},
+		}}
+		a.lensControl([]lensRow{row}, func(_, option int) {
+			if option == 0 || option == 1 {
+				a.form.hermesAuth.Set(option)
+				a.refresh()
+			}
+		})
+	})
+	ui.DynamicOn(func() int { return a.form.hermesAuth.Get() }, func(mode int) {
+		if mode == 1 {
+			field(S("settings.user"), a.form.user, "", "")
+			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
+				ui.Text(S("settings.pass")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
+				in := a.phoneFieldInput(a.textInput(a.form.pass)).Password(true).Label(S("settings.pass")).Style(style.Grow(1), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+				if compact {
+					in = in.Style(style.MinHeight(TouchTarget))
+				}
+			})
+			return
 		}
+		field(S("settings.hermesToken"), a.form.hermesToken, "", S("settings.hermesTokenHint"))
 	})
 }
 func (a *App) sourceClearCredentialsButton(src *core.Source) {
@@ -1218,7 +1258,7 @@ func (a *App) sourceFields() {
 			if compact {
 				in.Element = in.Element.Style(style.MinHeight(TouchTarget))
 			}
-			if label == S("settings.token") {
+			if label == S("settings.relayToken") || label == S("settings.hermesToken") {
 				in.Password(true)
 			}
 			in.Label(label)
@@ -1243,6 +1283,7 @@ func (a *App) sourceFields() {
 			case 2:
 				field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
 				a.relayTargetFields(field)
+				field(S("settings.relayToken"), a.form.token, "", S("settings.relayTokenHint"))
 			default:
 				field(S("settings.addr"), a.form.addr, S("settings.addrHint"), S("remote.addressHint"))
 			}
@@ -1254,8 +1295,6 @@ func (a *App) sourceFields() {
 			tr := a.form.transport.Peek()
 			if hasHermes {
 				a.sourceHermesAuthFields(field, compact, src)
-			} else if tr == 2 {
-				field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
 			}
 			if src.ID != "" && (hasHermes || tr == 2) {
 				a.sourceClearCredentialsButton(src)
@@ -1353,6 +1392,7 @@ func (a *App) sourceFields() {
 					case 2:
 						field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
 						a.relayTargetFields(field)
+						field(S("settings.relayToken"), a.form.token, "", S("settings.relayTokenHint"))
 					default:
 						hint := ""
 						if a.settingsSection == settingsRemote {
@@ -1382,7 +1422,7 @@ func (a *App) sourceFields() {
 					case 2:
 						field(S("remote.relayAddr"), a.form.addr, "https://relay.example.com:9443", "")
 						a.relayTargetFields(field)
-						field(S("settings.token"), a.form.token, "", S("settings.tokenHint"))
+						field(S("settings.relayToken"), a.form.token, "", S("settings.relayTokenHint"))
 					default:
 						field(S("settings.addr"), a.form.addr, "/run/user/1000/herdr.sock", S("remote.transportUnsupported"))
 					}
@@ -1748,6 +1788,9 @@ func (a *App) formConnectionSources() ([]core.Source, bool) {
 		} else {
 			src.ID = core.SourceID(string(baseID) + "-" + string(kind))
 		}
+		if kind == core.KindHermes {
+			src.HermesAuth = hermesAuthName(a.form.hermesAuth.Get())
+		}
 		draft := a.kindDraft(kind)
 		switch src.Transport {
 		case "relay-http":
@@ -1844,18 +1887,12 @@ func (a *App) testSource() {
 	}
 	token, user, pass := a.form.token.Get(), a.form.user.Get(), a.form.pass.Get()
 	if src.Kind == core.KindHermes {
-		// Hermes authenticates with its own stored credential, never with the
-		// relay token a relay/remote connection shares the token field with.
-		switch src.HermesAuth {
-		case "account":
-			token = ""
-			_, user, pass = hermesAuthValues(src, "", user, pass)
-		case "token":
-			token, user, pass = hermesAuthValues(src, a.hermesToken(src), "", "")
-		default:
-			if tok := a.hermesToken(src); tok != "" {
-				token, user, pass = tok, "", ""
-			}
+		// Hermes authenticates with its own credential, never with the Roost
+		// relay token the connection form keeps in the token field.
+		if src.HermesAuth == "account" {
+			token, user, pass = "", a.form.user.Get(), a.form.pass.Get()
+		} else {
+			token, user, pass = a.form.hermesToken.Get(), "", ""
 		}
 	}
 	sshSecrets := a.formSSHSecrets()
@@ -2075,6 +2112,23 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 	}
 	return nil, fmt.Errorf("roost: %s is not supported", view.KindLabel(src.Kind))
 }
+
+// formCredentials are the credentials the form would save: the Roost relay
+// token only for a relay-http connection, and the Hermes credential chosen by
+// the auth switch (Hermes token, or the account login).
+func (a *App) formCredentials(hasHermes bool) (token, hermesToken, user, pass string) {
+	if a.form.transport.Get() == 2 {
+		token = a.form.token.Get()
+	}
+	if hasHermes {
+		if a.form.hermesAuth.Get() == 1 {
+			user, pass = a.form.user.Get(), a.form.pass.Get()
+		} else {
+			hermesToken = a.form.hermesToken.Get()
+		}
+	}
+	return
+}
 func (a *App) saveSource() {
 	a.cancelFormTest()
 	a.normalizeSSHFormSignals()
@@ -2098,6 +2152,9 @@ func (a *App) saveSource() {
 	}
 	if s.Access[src.ID].Local {
 		src.Kind, src.Addr = a.form.editing.Kind, a.form.editing.Addr
+	}
+	if src.Kind == core.KindHermes {
+		src.HermesAuth = hermesAuthName(a.form.hermesAuth.Get())
 	}
 	if src.ID == "" {
 		src.ID = core.SourceID(fmt.Sprintf("s%d", time.Now().UnixNano()))
@@ -2140,10 +2197,12 @@ func (a *App) saveSource() {
 		}
 		return vault.restore(oldKeyID, previousKey)
 	}
+	token, hermesTok, user, pass := a.formCredentials(src.Kind == core.KindHermes)
 	rollback, err := writeSourceCredentials(a.secretStore(), owner, []sourceCredential{
-		{field: "token", value: a.form.token.Get()},
-		{field: "user", value: a.form.user.Get()},
-		{field: "pass", value: a.form.pass.Get()},
+		{field: "token", value: token, remove: token == ""},
+		{field: "hermes-token", value: hermesTok, remove: hermesTok == ""},
+		{field: "user", value: user, remove: user == ""},
+		{field: "pass", value: pass, remove: pass == ""},
 		{field: "sshpass", value: a.form.sshPassword.Get()},
 		{field: "sshkeypass", value: a.form.sshKeyPass.Get()},
 	})
@@ -2171,9 +2230,11 @@ func (a *App) saveSource() {
 	if !(src.SSHKeyStored && src.SSHAuth == "key") {
 		_ = vault.remove(owner)
 	}
-	a.rememberSecret(owner, "token", a.form.token.Get())
-	a.rememberSecret(owner, "user", a.form.user.Get())
-	a.rememberSecret(owner, "pass", a.form.pass.Get())
+	a.forgetSecrets(owner)
+	a.rememberSecret(owner, "token", token)
+	a.rememberSecret(owner, "hermes-token", hermesTok)
+	a.rememberSecret(owner, "user", user)
+	a.rememberSecret(owner, "pass", pass)
 	a.rememberSecret(owner, "sshpass", a.form.sshPassword.Get())
 	a.rememberSecret(owner, "sshkeypass", a.form.sshKeyPass.Get())
 	a.settingsSection = sourceSection(s, src)
@@ -2256,10 +2317,18 @@ func (a *App) saveRemoteConnection() {
 		}
 		return vault.restore(oldKeyID, previousKey)
 	}
+	hasHermes := false
+	for _, src := range sources {
+		if src.Kind == core.KindHermes {
+			hasHermes = true
+		}
+	}
+	token, hermesTok, user, pass := a.formCredentials(hasHermes)
 	rollback, err := writeSourceCredentials(a.secretStore(), baseID, []sourceCredential{
-		{field: "token", value: a.form.token.Get()},
-		{field: "user", value: a.form.user.Get()},
-		{field: "pass", value: a.form.pass.Get()},
+		{field: "token", value: token, remove: token == ""},
+		{field: "hermes-token", value: hermesTok, remove: hermesTok == ""},
+		{field: "user", value: user, remove: user == ""},
+		{field: "pass", value: pass, remove: pass == ""},
 		{field: "sshpass", value: a.form.sshPassword.Get()},
 		{field: "sshkeypass", value: a.form.sshKeyPass.Get()},
 	})
@@ -2331,9 +2400,11 @@ func (a *App) saveRemoteConnection() {
 	if !(sources[0].SSHKeyStored && sources[0].SSHAuth == "key") {
 		_ = vault.remove(baseID)
 	}
-	a.rememberSecret(baseID, "token", a.form.token.Get())
-	a.rememberSecret(baseID, "user", a.form.user.Get())
-	a.rememberSecret(baseID, "pass", a.form.pass.Get())
+	a.forgetSecrets(baseID)
+	a.rememberSecret(baseID, "token", token)
+	a.rememberSecret(baseID, "hermes-token", hermesTok)
+	a.rememberSecret(baseID, "user", user)
+	a.rememberSecret(baseID, "pass", pass)
 	a.rememberSecret(baseID, "sshpass", a.form.sshPassword.Get())
 	a.rememberSecret(baseID, "sshkeypass", a.form.sshKeyPass.Get())
 	if len(removed) > 0 {

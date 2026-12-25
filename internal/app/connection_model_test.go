@@ -57,7 +57,7 @@ func TestNewConnectionSavesThreeSiblingsWithStableIDsAndSharedFields(t *testing.
 	a.form.name.Set("Edge")
 	a.form.sshHost.Set("127.0.0.1")
 	a.form.sshPort.Set("1")
-	a.form.token.Set("secret-token")
+	a.form.hermesToken.Set("secret-token")
 	a.kindDraft(core.KindHermes).sshRemoteAddr.Set("127.0.0.1:9119")
 	a.kindDraft(core.KindHerdrTUI).sshRemoteAddr.Set("/tmp/herdr.sock")
 	a.kindDraft(core.KindHerdrCore).sshRemoteAddr.Set("/tmp/herdr-core.sock")
@@ -97,16 +97,16 @@ func TestNewConnectionSavesThreeSiblingsWithStableIDsAndSharedFields(t *testing.
 			t.Errorf("%s SSHRemoteAddr = %q, want %q", src.Kind, src.SSHRemoteAddr, wantRemote[src.Kind])
 		}
 	}
-	if keys.data[base+"/token"] != "secret-token" {
+	if keys.data[base+"/hermes-token"] != "secret-token" {
 		t.Fatalf("credentials under %q = %v, want shared connection owner", base, keys.data)
 	}
 	for _, id := range []string{base + "-herdr-tui", base + "-herdr-core"} {
-		if _, ok := keys.data[id+"/token"]; ok {
+		if _, ok := keys.data[id+"/hermes-token"]; ok {
 			t.Fatalf("cretential written under sibling id %q: %v", id, keys.data)
 		}
 	}
 	for _, src := range s.Sources {
-		if got := a.secret(secretOwner(src), "token"); got != "secret-token" {
+		if got := a.secret(secretOwner(src), "hermes-token"); got != "secret-token" {
 			t.Fatalf("secret for %s = %q", src.ID, got)
 		}
 	}

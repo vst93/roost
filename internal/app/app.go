@@ -628,6 +628,8 @@ type settingsForm struct {
 	sshPassword   *ui.Signal[string]
 	relayTarget   *ui.Signal[string]
 	token         *ui.Signal[string]
+	hermesToken   *ui.Signal[string]
+	hermesAuth    *ui.Signal[int]
 	user          *ui.Signal[string]
 	pass          *ui.Signal[string]
 	testing       bool
@@ -654,6 +656,8 @@ type formValues struct {
 	sshKeySize                 int
 	sshKeyPass, sshPassword    string
 	token, user, pass          string
+	hermesToken                string
+	hermesAuth                 int
 }
 
 func New(win *mygo.Window, settings *store.File, local *store.Local) *App {

@@ -123,7 +123,7 @@ func (a *App) clearSourceCredentials() {
 		id = a.form.connectionID
 	}
 	_, err := writeSourceCredentials(a.secretStore(), id, []sourceCredential{
-		{field: "token", remove: true}, {field: "user", remove: true}, {field: "pass", remove: true},
+		{field: "token", remove: true}, {field: "hermes-token", remove: true}, {field: "user", remove: true}, {field: "pass", remove: true},
 		{field: "sshpass", remove: true}, {field: "sshkeypass", remove: true},
 	})
 	if err != nil {
@@ -134,6 +134,7 @@ func (a *App) clearSourceCredentials() {
 	a.forgetSecrets(id)
 	a.cancelFormTest()
 	a.form.token.Set("")
+	a.form.hermesToken.Set("")
 	a.form.user.Set("")
 	a.form.pass.Set("")
 	a.form.sshPassword.Set("")
