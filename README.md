@@ -130,6 +130,38 @@ Add the address and token under **Settings → Sources → Remote** in the clien
 All flags, TLS options, and the config file are in
 [Build & packaging](docs/BUILD.md).
 
+## Tasks
+
+Turn a request into a ticket that an agent works on by itself. Tasks is a small queue
+that lives on the `roostd` machine — nothing is scheduled on your desktop, and the
+desktop app's built-in relay does not serve it.
+
+```sh
+roostd -tasks                       # opt in; state lives in roost/tasks under the config dir
+roostd tasks spaces create -name my-repo -base-dir /srv/my-repo -agent codex -branch main
+roostd tasks create -space <space> -title "Fix the flaky upload test"
+roostd tasks start <task>
+roostd tasks events -task <task>     # every state change, in order
+```
+
+Each ticket runs in its own git worktree on `roost/task-<id>`, created by roost under
+its own tasks directory. When the agent goes idle roost commits the worktree, merges it
+into the target branch in an integration worktree, runs the space's `verify` hook there
+and only then fast-forwards the target — or stops in **blocked** with the work kept for
+you to look at. `manual_accept` puts a ticket in **review** instead, and `approve`
+delivers the exact candidate commit you reviewed.
+
+- One environment = one machine running `roostd -tasks`; add its address as a Relay
+  connection and the Tasks page lists that machine's spaces and tickets. Environments are
+  not merged or scheduled across each other.
+- A space names the repo, the target branch, the agent kind, the concurrency limit, and
+  optional `setup` / `verify` / `cleanup` hooks.
+- The client speaks the same bearer-token API as everything else: `GET /v1/capabilities`
+  reports whether Tasks is enabled. `roostd tasks` is a thin CLI over it.
+
+Design notes, the data contract and the ADRs are in [docs/TASKS.md](docs/TASKS.md); the
+agent-facing skill is [skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md).
+
 ## Updates
 
 - Desktop checks for updates daily and installs them from **Settings → About**; Android downloads the APK in-app and opens the installer.

@@ -117,6 +117,30 @@ roostd update                       # 升级服务端并重启
 
 客户端在「设置 → 来源 → 远端来源」里填地址和 token 就能连。完整参数、TLS 和配置说明见 [构建与打包](docs/BUILD.md)。
 
+## 任务
+
+把一条需求变成工单，交给 agent 自己去做。Tasks 是跑在 `roostd` 那台机器上的一个小队列——不占用你的桌面，
+桌面应用内置的中继也不提供它。
+
+```sh
+roostd -tasks                       # 显式开启；数据放在配置目录下的 roost/tasks
+roostd tasks spaces create -name my-repo -base-dir /srv/my-repo -agent codex -branch main
+roostd tasks create -space <space> -title "修一下上传测试的偶发失败"
+roostd tasks start <task>
+roostd tasks events -task <task>     # 每一次状态变化，按顺序
+```
+
+每张工单在 roost 自己管理的 `roost/task-<id>` 分支和独立工作树里执行。agent 空闲后 roost 提交工作树，
+在集成工作树里把它合并进目标分支并跑空间的 `verify` 钩子，通过才快进目标分支；否则停在 **blocked**，
+成果留着给你看。开了 `manual_accept` 的工单会停在 **review**，`approve` 时交付你审过的那一个候选提交。
+
+- 一个环境 = 一台跑 `roostd -tasks` 的机器；把它的地址加成 Roost 中继连接，任务页就列出那台机器的空间和工单。
+  不同环境之间不合并、不跨环境调度。
+- 空间记录仓库、目标分支、agent 类型、并发上限，以及可选的 `setup` / `verify` / `cleanup` 钩子。
+- 客户端走同一套 bearer 令牌 API：`GET /v1/capabilities` 会报告 Tasks 是否开启。`roostd tasks` 只是它的一个薄 CLI。
+
+数据契约、设计取舍见 [docs/TASKS.md](docs/TASKS.md)，给 agent 用的技能见 [skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md)。
+
 ## 更新
 
 - 桌面端每天自动检查更新，在 **设置 → 关于** 里一键安装；Android 在应用内下载并拉起安装器。

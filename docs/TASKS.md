@@ -77,11 +77,11 @@ herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 
 | 阶段 | 状态 |
 |---|---|
 | P0 基线审查 | ✅ 本文件 |
-| P1 服务基础 | 进行中 |
-| P2 执行闭环 | 未开始 |
-| P3 交付闭环 | 未开始 |
-| P4 桌面与 Android | 未开始 |
-| P5 开放接口及发布 | 未开始 |
+| P1 服务基础 | ✅ 存储 / API / 客户端 / Git 检查（tasks-01..03） |
+| P2 执行闭环 | ✅ 队列、herdr 执行、事件、恢复（tasks-04..06） |
+| P3 交付闭环 | ✅ 集成合并 / verify / 快进 / 人工验收 / 清理（tasks-07..09） |
+| P4 桌面与 Android | ✅ 桌面 Tasks 覆盖层（环境→空间→工单→详情/动作/新建）+ 手机入口（tasks-11..13）；Android 复用同一 `internal/app` 构建 |
+| P5 开放接口及发布 | ✅ `roostd tasks` CLI（tasks-10）、`skills/roost-tasks/SKILL.md`、README 章节；见下「运维与回滚」 |
 
 ## P1 数据契约（后续轮次按此实现，改动需同步本表）
 
@@ -158,3 +158,20 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - UI 层级固定为：Tasks → 环境（服务器）→ 任务空间（项目）→ 工单；客户端每个环境一个 `TaskClient`。
 - 桌面端内置 relay 不挂 Tasks（见 ADR-1）；本机要跑任务需要本机运行 `roostd -tasks`，远端则是那台机器的 roostd
   （HTTPS 或 SSH 隧道到远端回环）。
+
+## 运维与回滚（P5）
+
+- **开启**：`roostd -tasks`（可配 `-tasks-dir`，默认 `<config>/roost/tasks`）。数据只有这一个目录：
+  `tasks.db`（SQLite，WAL）与 `worktrees/`、`integration/` 两个子目录。
+- **关闭**：去掉 `-tasks` 即回到旧行为；relay 不再挂载 `/v1/*` 任务路由，`/v1/capabilities` 不再带 `tasks`。
+  桌面端内置 relay 本来就不挂，所以关掉不影响任何既有功能。
+- **回滚**：任务数据是旁路数据，不在用户仓库里留东西（除交付到目标分支的提交与
+  `roost/task-<id>` 分支）。停掉 `-tasks` → 删除 tasks 目录即可；已交付的提交按普通 git 提交回退。
+  运行中的 pane 与 worktree 不会被强杀：取消/阻塞的现场保留，需人工 `workspace.close` 与
+  `git worktree remove`。
+- **迁移**：`PRAGMA user_version` 逐级迁移；当前只有 v1。降级到旧版本时服务不读新库（旧版本没有 tasks 代码）。
+- **CLI**：`roostd tasks <spaces|list|get|create|start|approve|cancel|retry|reopen|comment|steer|events>`，
+  `-server/-token/-json` 可放子命令前后；错误走 stderr 且退出码非 0。
+- **桌面端**：Tasks 入口在侧栏左下（桌面）/侧栏头部（手机）；环境 = 现有 Roost 中继连接（`relay-http`），
+  不新增凭据。内置 relay 不提供 Tasks，本机要跑任务需另起 `roostd -tasks` 并把它加成一条连接。
+- **Android**：与桌面共用 `internal/app`，无独立实现；手机端入口与新建工单复用同一覆盖层（底部 sheet）。
