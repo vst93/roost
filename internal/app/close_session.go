@@ -125,7 +125,11 @@ func (a *App) finishSplitClose(closed core.SessionKey, target *termPane, layout 
 	}
 	// Take the keyboard before the selection changes: the page can rebuild as
 	// the signal is set, and the single view it makes consumes this flag.
-	target.focusGrid = true
+	// A phone pane raises the keyboard only on its own double tap, so a
+	// closed pane must not hand focus back to the grid.
+	if !a.phone() {
+		target.focusGrid = true
+	}
 	if a.term == nil || a.selected.Get() == closed || a.term.key == closed {
 		a.term = target
 		a.selected.Set(target.key)

@@ -26,10 +26,11 @@ func TestSessionInfoReadingCarriesNestedContext(t *testing.T) {
 		got.Reasoning.Level != core.ReasoningHigh {
 		t.Fatalf("reading = %+v", got)
 	}
-	// A fresh session may report only the window; that is not a zero occupancy
-	// reading for a conversation that could already hold history.
+	// A fresh session may report only the window: keep it, marked unmeasured
+	// (Used -1) so the UI shows the size instead of losing the window, without
+	// claiming zero occupancy for a conversation that could already hold history.
 	onlyWindow := infoFrame{Model: "m", ContextLength: 200000}
-	if r := onlyWindow.reading(); r == nil || r.Model != "m" || r.Context != nil {
+	if r := onlyWindow.reading(); r == nil || r.Model != "m" || r.Context == nil || *r.Context != (core.ContextUsage{Used: -1, Size: 200000}) {
 		t.Fatalf("window-only reading = %+v", r)
 	}
 }
@@ -58,7 +59,7 @@ func TestCreateReturnsTheInitialRoute(t *testing.T) {
 		s.Cwd != "/work/new" || s.ThinkingEffort != core.ReasoningHigh {
 		t.Fatalf("created session = %+v", s)
 	}
-	if s.ContextUsage == nil || *s.ContextUsage != (core.ContextUsage{Used: 0, Size: 200000}) {
+	if s.ContextUsage == nil || *s.ContextUsage != (core.ContextUsage{Used: -1, Size: 200000}) {
 		t.Fatalf("new session context window = %+v", s.ContextUsage)
 	}
 }

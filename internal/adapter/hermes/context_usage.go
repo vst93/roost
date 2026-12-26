@@ -69,8 +69,12 @@ func (d usageFrame) reading() *core.SessionUsage {
 		ServiceTier: d.ServiceTier,
 		Reasoning:   core.ReasoningOf(d.ReasoningEffort, d.ReasoningWire),
 	}
-	if d.Used != nil && *d.Used >= 0 && d.Size > 0 {
-		usage.Context = &core.ContextUsage{Used: *d.Used, Size: d.Size}
+	if d.Size > 0 {
+		used := int64(-1)
+		if d.Used != nil && *d.Used >= 0 {
+			used = *d.Used
+		}
+		usage.Context = &core.ContextUsage{Used: used, Size: d.Size}
 	}
 	usage.TokenUsage = d.tokenUsage()
 	if usage.Model == "" && usage.Provider == "" && usage.Context == nil && usage.TokenUsage == nil &&
@@ -130,10 +134,13 @@ func (u infoUsage) context() *core.ContextUsage {
 	if used == nil || *used < 0 || size <= 0 {
 		used, size = u.ContextTokens, u.ContextLength
 	}
-	if used != nil && *used >= 0 && size > 0 {
+	if size <= 0 {
+		return nil
+	}
+	if used != nil && *used >= 0 {
 		return &core.ContextUsage{Used: *used, Size: size}
 	}
-	return nil
+	return &core.ContextUsage{Used: -1, Size: size}
 }
 
 // infoFrame is a `session.info` answer. It is the runtime's own description of
@@ -160,8 +167,12 @@ func (d infoFrame) reading() *core.SessionUsage {
 	var context *core.ContextUsage
 	if nested := d.Usage.context(); nested != nil {
 		context = nested
-	} else if d.ContextTokens != nil && *d.ContextTokens >= 0 && d.ContextLength > 0 {
-		context = &core.ContextUsage{Used: *d.ContextTokens, Size: d.ContextLength}
+	} else if d.ContextLength > 0 {
+		used := int64(-1)
+		if d.ContextTokens != nil && *d.ContextTokens >= 0 {
+			used = *d.ContextTokens
+		}
+		context = &core.ContextUsage{Used: used, Size: d.ContextLength}
 	}
 	usage := core.SessionUsage{
 		Model:       model,

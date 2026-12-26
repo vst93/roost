@@ -58,6 +58,8 @@ type routePickerKey struct {
 	depthLevel string
 	depthRaw   string
 	known      bool
+	unmeasured bool
+	countOnly  bool
 	used       int64
 	size       int64
 	tokenUsage core.TokenUsage
@@ -133,7 +135,7 @@ func (a *App) routePickerCard(panel ui.Element, k composerContextKey, open *ui.S
 		return routePickerKey{
 			stage: stage, agent: k.agent, model: k.model, provider: k.provider,
 			depthLevel: k.effortLevel, depthRaw: k.effortRaw,
-			known: k.hasContext, used: k.used, size: k.size,
+			known: k.hasContext, unmeasured: k.contextUnmeasured, countOnly: k.contextCountOnly, used: k.used, size: k.size,
 			tokenUsage: k.tokenUsage, hasUsage: k.hasUsage,
 			cwd: k.cwd, branch: k.branch, canModels: hasModels, canEffort: hasEffort,
 		}
@@ -221,7 +223,11 @@ func (a *App) routePickerDetails(k composerContextKey, open *ui.Signal[bool], ke
 				a.infoRow(S("composer.provider"), key.provider, "", nil)
 			}
 			a.infoRow(S("composer.efforts"), depthValue, effortDescription(key.depthLevel), depthClick)
-			if key.known {
+			if key.known && key.unmeasured {
+				a.contextInfoRow(fmt.Sprintf(S("composer.contextWindowTokens"), view.Tokens(int(key.size))), "", 0, false)
+			} else if key.known && key.countOnly {
+				a.contextInfoRow(fmt.Sprintf(S("composer.contextUsedTokens"), view.Tokens(int(key.used))), "", 0, false)
+			} else if key.known {
 				fraction := float64(key.used) / float64(key.size)
 				a.contextInfoRow(contextPercentText(fraction), fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(key.used)), view.Tokens(int(key.size))), fraction, true)
 			} else {

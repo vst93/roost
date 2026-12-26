@@ -200,8 +200,19 @@ func applyPiExtension(session *core.Session, pane agentEntry) {
 	}
 	used, usedErr := strconv.ParseInt(pane.Tokens["roost_pi_used"], 10, 64)
 	size, sizeErr := strconv.ParseInt(pane.Tokens["roost_pi_size"], 10, 64)
-	if usedErr == nil && sizeErr == nil && used >= 0 && size > 0 {
+	if usedErr == nil && used >= 0 && sizeErr == nil && size > 0 {
 		session.ContextUsage = &core.ContextUsage{Used: used, Size: size}
+		return
+	}
+	if sizeErr == nil && size > 0 {
+		// The extension reported the window before the first turn: keep it.
+		session.ContextUsage = &core.ContextUsage{Used: -1, Size: size}
+		return
+	}
+	if usedErr == nil && used >= 0 {
+		// Occupancy without a window: keep the count, filling the size from the
+		// model catalog later, when the list or the defaults pass knows it.
+		session.ContextUsage = &core.ContextUsage{Used: used, Size: 0}
 	}
 }
 

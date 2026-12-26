@@ -41,7 +41,7 @@ var iconSet = sync.OnceValue(func() map[string]*ui.SVG {
 		"monitor", "sun", "moon", "width-narrow", "width-wide", "fold-all", "unfold-all", "agent", "tool", "remote", "sidebar",
 		"agent-claude", "agent-codex", "agent-copilot", "agent-openai", "agent-pi",
 		"folder", "branch", "history", "split-right", "split-down",
-		"paperclip", "file", "image", "download",
+		"paperclip", "file", "image", "download", "sliders",
 	}
 	set := make(map[string]*ui.SVG, len(names))
 	for _, name := range names {

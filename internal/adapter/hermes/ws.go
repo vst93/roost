@@ -510,19 +510,23 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 		w.emit(core.Notice{Session: stored, Status: core.StatusWorking})
 	case "message.complete":
 		var d struct {
-			Text    *string `json:"text"`
-			Content *string `json:"content"`
-			Usage   *struct {
-				InputTokens      int `json:"input_tokens"`
-				OutputTokens     int `json:"output_tokens"`
-				CacheReadTokens  int `json:"cache_read_tokens"`
-				CacheWriteTokens int `json:"cache_write_tokens"`
-				ReasoningTokens  int `json:"reasoning_tokens"`
-				Input            int `json:"input"`
-				Output           int `json:"output"`
-				Reasoning        int `json:"reasoning"`
-				Prompt           int `json:"prompt"`
-				Completion       int `json:"completion"`
+			Text          *string `json:"text"`
+			Content       *string `json:"content"`
+			ContextTokens *int64  `json:"context_tokens"`
+			ContextLength int64   `json:"context_length"`
+			Usage         *struct {
+				InputTokens      int    `json:"input_tokens"`
+				OutputTokens     int    `json:"output_tokens"`
+				CacheReadTokens  int    `json:"cache_read_tokens"`
+				CacheWriteTokens int    `json:"cache_write_tokens"`
+				ReasoningTokens  int    `json:"reasoning_tokens"`
+				Input            int    `json:"input"`
+				Output           int    `json:"output"`
+				Reasoning        int    `json:"reasoning"`
+				Prompt           int    `json:"prompt"`
+				Completion       int    `json:"completion"`
+				ContextUsed      *int64 `json:"context_used"`
+				ContextMax       int64  `json:"context_max"`
 			} `json:"usage"`
 			Status        string `json:"status"`
 			Error         string `json:"error"`
@@ -538,6 +542,20 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 		errText := firstNonEmpty(d.Error, d.FailureReason)
 		baseID := runtimeEventID(p.SessionID, p.Seq)
 		var tokens *core.Tokens
+		var context *core.ContextUsage
+		if d.ContextLength > 0 || (d.Usage != nil && d.Usage.ContextMax > 0) {
+			size, used := d.ContextLength, d.ContextTokens
+			if d.Usage != nil && d.Usage.ContextMax > 0 {
+				size, used = d.Usage.ContextMax, d.Usage.ContextUsed
+			}
+			if size > 0 {
+				c := int64(-1)
+				if used != nil && *used >= 0 {
+					c = *used
+				}
+				context = &core.ContextUsage{Used: c, Size: size}
+			}
+		}
 		if d.Usage != nil {
 			in, out := d.Usage.InputTokens, d.Usage.OutputTokens
 			if in == 0 {
@@ -564,6 +582,9 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 					CacheRead: d.Usage.CacheReadTokens, CacheWrite: d.Usage.CacheWriteTokens, Reasoning: reasoning,
 				}
 			}
+		}
+		if context != nil {
+			w.emit(core.Notice{Session: stored, Usage: &core.SessionUsage{Context: context}})
 		}
 		if text != "" || errText == "" {
 			ev := core.Event{
@@ -662,6 +683,13 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 				if w.onUsage != nil {
 					w.onUsage(stored)
 				}
+				w.emit(core.Notice{Session: stored, Usage: usage})
+			}
+		}
+	case "session.info":
+		var d infoFrame
+		if stored != "" && json.Unmarshal(p.Payload, &d) == nil {
+			if usage := d.reading(); usage != nil {
 				w.emit(core.Notice{Session: stored, Usage: usage})
 			}
 		}

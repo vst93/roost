@@ -79,7 +79,7 @@ func (a *App) splitPane(from core.Session, direction adapter.SplitDirection) {
 			if !a.originalTerminalVisible() {
 				a.openTerminal()
 			}
-			if a.term != nil && a.originalTerminalVisible() {
+			if a.term != nil && a.originalTerminalVisible() && !a.phone() {
 				a.term.focusGrid = true
 			}
 			if stageOpen && a.phone() {

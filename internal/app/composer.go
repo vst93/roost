@@ -114,6 +114,12 @@ type composerContextKey struct {
 	hasContext  bool
 	used        int64
 	size        int64
+	// contextUnmeasured is set when the runtime reported only the window
+	// size: the details say so rather than reading as an empty window.
+	contextUnmeasured bool
+	// contextCountOnly is set when the runtime reported used tokens but no
+	// context window at all.
+	contextCountOnly bool
 }
 
 func pendingQueueKey(st store.SessionLocal) string {
@@ -682,8 +688,21 @@ func (a *App) composerContext(size float32) {
 			model: model, provider: providerLabel(provider), modelLive: modelLive,
 			effortLevel: effort.Level, effortRaw: effort.Raw,
 		}
-		if has && s.ContextUsage != nil && s.ContextUsage.Used >= 0 && s.ContextUsage.Size > 0 {
-			key.hasContext, key.used, key.size = true, s.ContextUsage.Used, s.ContextUsage.Size
+		if has && s.ContextUsage != nil && s.ContextUsage.Size > 0 {
+			// Used < 0 means the runtime reported the window but not its
+			// occupancy: keep the size so the ring shows an empty window
+			// instead of claiming the source reports nothing.
+			used := s.ContextUsage.Used
+			if used < 0 {
+				used = 0
+			}
+			key.hasContext, key.used, key.size = true, used, s.ContextUsage.Size
+			key.contextUnmeasured = s.ContextUsage.Used < 0
+		} else if has && s.ContextUsage != nil && s.ContextUsage.Used > 0 {
+			// Occupancy with no known window (a runtime that reported tokens
+			// without a catalog window): still show the count.
+			key.hasContext, key.used, key.size = true, s.ContextUsage.Used, 0
+			key.contextCountOnly = true
 		}
 		if has && s.TokenUsage != nil && !s.TokenUsage.Empty() {
 			key.tokenUsage, key.hasUsage = *s.TokenUsage, true
@@ -938,7 +957,7 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 	if depth == "" {
 		depth = k.effortRaw
 	}
-	known := k.hasContext
+	known := k.hasContext && !k.contextUnmeasured && !k.contextCountOnly
 	fraction := float64(0)
 	if known {
 		fraction = float64(k.used) / float64(k.size)
@@ -967,6 +986,10 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 	}
 	if known {
 		detail += "\n" + fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(k.used)), view.Tokens(int(k.size)))
+	} else if k.hasContext && k.contextUnmeasured {
+		detail += "\n" + fmt.Sprintf(S("composer.contextWindowTokens"), view.Tokens(int(k.size)))
+	} else if k.hasContext && k.contextCountOnly {
+		detail += "\n" + fmt.Sprintf(S("composer.contextUsedTokens"), view.Tokens(int(k.used)))
 	} else {
 		detail += "\n" + S("composer.contextUnavailable")
 	}

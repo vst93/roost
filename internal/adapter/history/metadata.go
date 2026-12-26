@@ -285,8 +285,12 @@ func scanCodexMetadata(sc *bufio.Scanner) Metadata {
 			if window <= 0 {
 				window = p.ModelContextWindow
 			}
-			if used > 0 && window > 0 {
-				meta.Context = &core.ContextUsage{Used: used, Size: window}
+			if window > 0 {
+				if used > 0 {
+					meta.Context = &core.ContextUsage{Used: used, Size: window}
+				} else if meta.Context == nil || meta.Context.Size != window {
+					meta.Context = &core.ContextUsage{Used: -1, Size: window}
+				}
 			}
 			meta.Tokens = usageTokens(
 				max(int64(0), last.InputTokens-last.CachedInputTokens-last.CacheWriteInputTokens),
@@ -367,7 +371,11 @@ func scanClaudeMetadata(sc *bufio.Scanner) Metadata {
 		}
 		wasLong := meta.Context != nil && meta.Context.Size == claudeLongWindow
 		if window := claudeContextWindow(meta.Model, used, wasLong); window > 0 {
-			meta.Context = &core.ContextUsage{Used: used, Size: window}
+			if used > 0 {
+				meta.Context = &core.ContextUsage{Used: used, Size: window}
+			} else if meta.Context == nil || meta.Context.Size != window {
+				meta.Context = &core.ContextUsage{Used: -1, Size: window}
+			}
 		}
 		meta.Tokens = usageTokens(in, cacheRead, cacheCreate, out, usageReasoning(usage))
 	}

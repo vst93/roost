@@ -572,6 +572,9 @@ type EffortOption struct {
 }
 
 // ContextUsage counts tokens in the model's context window at a reported instant.
+// Used is -1 when the runtime reported the window but not its occupancy; a
+// window alone is still worth showing before the first turn or on a gateway
+// that never reports tokens.
 type ContextUsage struct {
 	Used int64 `json:"used"`
 	Size int64 `json:"size"`

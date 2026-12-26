@@ -68,7 +68,11 @@ func applyAgentDefaults(session *core.Session, d agentDefaults) {
 			size = d.ContextSize
 		}
 		if size > 0 {
-			session.ContextUsage = &core.ContextUsage{Used: 0, Size: size}
+			used := int64(0)
+			if session.ContextUsage != nil && session.ContextUsage.Used > 0 {
+				used = session.ContextUsage.Used
+			}
+			session.ContextUsage = &core.ContextUsage{Used: used, Size: size}
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 )
 
 // screenPaneIDs lists the panes of a split tree in reading order: left/top
@@ -84,6 +86,7 @@ func (a *App) openMobileDeckStage() {
 	if !a.phone() || !a.originalTerminalVisible() || !a.terminalOnly() {
 		return
 	}
+	a.clearFocusOnPhone()
 	a.ensureMobileDeckStage().Set(true)
 	a.tapHaptic()
 	a.refresh()
@@ -95,6 +98,7 @@ func (a *App) closeMobileDeckStage() {
 		return
 	}
 	a.mobileDeckStage.Set(false)
+	a.clearFocusOnPhone()
 	a.refresh()
 }
 
@@ -105,6 +109,7 @@ func (a *App) selectMobileDeckPane(t *termPane) {
 	if t == nil {
 		return
 	}
+	a.clearFocusOnPhone()
 	if a.term != t {
 		a.focusTermPane(t)
 	}
@@ -306,15 +311,14 @@ func (a *App) mobileDeckStageView() {
 				close := a.mobileLiquidGlassIcon("close", S("action.dismiss"), a.actionSize())
 				close.OnClick(func() { a.closeMobileDeckStage() })
 			})
-			scroll := ui.ScrollView().Key("mobile-terminal-stage-scroll").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
-			scroll.Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, Space16, 0), style.Gap(Space12)).Children(func() {
-					for _, t := range panes {
-						t := t
-						a.mobileDeckStageCard(t)
-					}
+			// A virtualized list rather than a ScrollView of every card: a long
+			// deck scrolls by mounting only the cards near the viewport, not all
+			// of them and their previews at once.
+			ui.List(panes, func(t *termPane) string { return t.key.ID }, func(t *termPane, _ ui.ListRow) {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, Space12, 0)).Children(func() {
+					a.mobileDeckStageCard(t)
 				})
-			})
+			}).RowHeight(186).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
 		})
 		content.OverlayShortcut(0, ui.KeyEscape, func() { a.closeMobileDeckStage() })
 	})
@@ -716,6 +720,95 @@ func (a *App) mobileTerminalCard(t *termPane, state *ui.Memo[termPaneState], ind
 	card.Children(func() {
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Overflow(style.Clip)).OnClick(focus).Children(func() {
 			a.terminalPaneBody(t, state)
+		})
+	})
+}
+
+// mobileTerminalDisplayButton opens the phone terminal's quick display settings:
+// font size and inner padding changed live, so the page behind the sheet updates
+// as each option is tapped instead of after a trip to Settings.
+func (a *App) mobileTerminalDisplayButton() {
+	ui.Show(func() bool {
+		a.rev.Get()
+		return a.phone() && a.originalTerminalVisible()
+	}, func() {
+		open := ui.NewSignal(false)
+		b := a.mobileLiquidGlassIcon("sliders", S("terminal.display"), a.actionSize())
+		b.Expanded(open)
+		b.OnClick(func() {
+			open.Set(!open.Peek())
+		})
+		a.phoneDialogWith(open, func(panel ui.Element) {
+			panel.Style(style.Padding(Space16), style.Gap(Space12))
+			ui.Text(S("terminal.display")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
+			a.phoneTerminalChoice(S("terminal.fontSize"), func(st store.Settings) string {
+				return itoa(int(mobileTermFontSize(st.TerminalFontSize)))
+			}, []string{"12", "13", "14", "15", "16"}, func(i int) {
+				sizes := [...]float32{12, 13, 14, 15, 16}
+				a.setSettings(func(st *store.Settings) { st.TerminalFontSize = sizes[i] })
+			})
+			presets := [...]struct {
+				x, y  float32
+				label string
+			}{{8, 6, "8 × 6"}, {12, 8, "12 × 8"}, {16, 12, "16 × 12"}, {20, 16, "20 × 16"}, {24, 20, "24 × 20"}}
+			labels := make([]string, len(presets))
+			for i, p := range presets {
+				labels[i] = p.label
+			}
+			a.phoneTerminalChoice(S("terminal.padding"), func(st store.Settings) string {
+				x, y := mobilePaddingClamp(st.TerminalPaddingX, 16), mobilePaddingClamp(st.TerminalPaddingY, 12)
+				return fmt.Sprintf("%g × %g", x, y)
+			}, labels, func(i int) {
+				a.setSettings(func(st *store.Settings) {
+					st.TerminalPaddingX, st.TerminalPaddingY = presets[i].x, presets[i].y
+				})
+			})
+		})
+		ui.Watch(func() bool { return open.Get() }, func(v, was bool) {
+			if !v && was {
+				a.clearFocusOnPhone()
+			}
+		})
+	})
+}
+
+// phoneTerminalChoice draws one labelled preset row in the display sheet: the
+// current value and one tappable chip per option, updating live as chosen.
+func (a *App) phoneTerminalChoice(title string, current func(store.Settings) string, options []string, onPick func(int)) {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(Space8)).Children(func() {
+			ui.Text(title).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Grow(1))
+			ui.Text(func() string {
+				a.rev.Get()
+				if a.settings == nil {
+					return ""
+				}
+				return current(a.settings.Get())
+			}).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)).AccessHidden(true)
+		})
+		ui.Row().Style(style.Width(style.Fill), style.Gap(Space4), style.Wrap(true)).Children(func() {
+			for i, label := range options {
+				i := i
+				chip := ui.ButtonBase().Style(
+					style.Height(TouchTarget), style.MinWidth(TouchTarget), style.Padding(0, Space8),
+					style.Radius(RadiusPill), style.Align(style.Center), style.Justify(style.Center),
+					style.Pressed(style.Scale(.95)), ui.Animate(colourTransition()),
+				).Label(label).KeepFocus()
+				chip.Style(style.Dynamic(func() style.Attr {
+					a.rev.Get()
+					if a.settings != nil && current(a.settings.Get()) == label {
+						return style.Of(style.Background(a.pal.AccentTint), style.TextColor(a.pal.AccentText), style.BorderWidth(1), style.BorderColor(a.pal.Accent.Alpha(.5)))
+					}
+					return style.Of(style.Background(a.pal.Panel), style.TextColor(a.pal.Text2))
+				}))
+				chip.Children(func() {
+					ui.Text(label).Style(style.FontSize(FontLabel))
+				})
+				chip.OnClick(func() {
+					a.tapHaptic()
+					onPick(i)
+				})
+			}
 		})
 	})
 }

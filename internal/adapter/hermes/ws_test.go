@@ -388,3 +388,35 @@ func TestMessageCompleteErrorBecomesErrorEvent(t *testing.T) {
 		t.Fatalf("status/refresh = %v/%v", n.Status, n.TranscriptChanged)
 	}
 }
+
+// session.info pushed as an event is a usage source, and a window-only reading
+// is kept marked unmeasured rather than dropped.
+func TestSessionInfoPushCarriesWindow(t *testing.T) {
+	s := newSink()
+	s.conn.stored["rt1"] = "saved1"
+	s.event("session.info", "rt1", 1, json.RawMessage(`{"model":"m","provider":"p","context_length":200000}`))
+	if len(s.notes) != 1 || s.notes[0].Usage == nil || s.notes[0].Usage.Context == nil {
+		t.Fatalf("notes = %+v", s.notes)
+	}
+	if got := *s.notes[0].Usage.Context; got != (core.ContextUsage{Used: -1, Size: 200000}) {
+		t.Fatalf("context = %+v", got)
+	}
+}
+
+// message.complete carrying context_used/context_max reports context usage
+// even when the gateway never sends a session.usage frame.
+func TestMessageCompleteCarriesContext(t *testing.T) {
+	s := newSink()
+	s.conn.stored["rt1"] = "saved1"
+	s.event("message.complete", "rt1", 1, json.RawMessage(`{
+		"text":"hi","usage":{"input":100,"output":20,"context_used":13966,"context_max":1048576}}`))
+	var usage *core.SessionUsage
+	for _, n := range s.notes {
+		if n.Usage != nil && n.Usage.Context != nil {
+			usage = n.Usage
+		}
+	}
+	if usage == nil || *usage.Context != (core.ContextUsage{Used: 13966, Size: 1048576}) {
+		t.Fatalf("usage = %+v notices = %+v", usage, s.notes)
+	}
+}

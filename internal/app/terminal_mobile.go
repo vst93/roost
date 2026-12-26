@@ -174,12 +174,12 @@ type mobileTerminal struct {
 	keyInput     bool
 	pointerInput bool
 
-	out        chan []byte
-	outOnce    sync.Once
-	scrollOut  chan int
-	scrollOnce sync.Once
-	done       chan struct{}
-	wg         sync.WaitGroup
+	out         chan []byte
+	outOnce     sync.Once
+	pointerOut  chan adapter.PointerEvent
+	pointerOnce sync.Once
+	done        chan struct{}
+	wg          sync.WaitGroup
 
 	// Touch scrolling and double-tap keyboard toggle state (UI thread only,
 	// guarded by mu for reads from paint/test helpers).
@@ -200,6 +200,25 @@ type mobileTerminal struct {
 	pressFromHidden   bool
 	tapArm            *ui.Signal[bool]
 	tapSeq            uint64
+
+	// Long-press text selection on the phone grid. A hold arms selection;
+	// dragging then extends the range cell by cell, and lifting copies it when
+	// copy-on-select is on. Guarded by mu like the drag state above.
+	selecting    bool
+	selectShown  bool
+	selectAnchor cell
+	selectCursor cell
+	dragged      bool
+	// selSig shows the floating Copy button when a selection was made with
+	// copy-on-select off: the text stays selected until the person copies it.
+	selSig *ui.Signal[bool]
+	// longPressArmed is set while a press is held short of the long-press
+	// delay: moving past the slop or lifting first cancels it.
+	longPressArmed  bool
+	longPressCancel func()
+	// tapCell is the grid cell the current press landed on, for a click report
+	// when the finger lifts without scrolling or selecting.
+	tapCell cell
 
 	resizeMu        sync.Mutex
 	resizeBusy      bool
@@ -222,6 +241,7 @@ func (a *App) newMobileTerminal(t *termPane) *mobileTerminal {
 		padX:         mobilePaddingClamp(st.TerminalPaddingX, 16), padY: mobilePaddingClamp(st.TerminalPaddingY, 12),
 		glyphCache: map[mobileGlyphKey][]ui.Glyph{},
 		tapArm:     ui.NewSignal(false),
+		selSig:     ui.NewSignal(false),
 		done:       make(chan struct{}),
 	}
 	s.metrics = mobileMetricsFor(s.fontSize)
@@ -338,23 +358,17 @@ func (s *mobileTerminal) writeLoop() {
 	}
 }
 
-// scrollLoop forwards touch/wheel scrolls as structured pointer reports, in
-// order and off the UI thread, so the runtime can scroll its own scrollback or
-// the program's mouse-mode view.
-func (s *mobileTerminal) scrollLoop() {
+// pointerLoop forwards touch scrolls and taps as structured pointer reports,
+// in order and off the UI thread, so the runtime can scroll its own scrollback
+// or the program's mouse-mode view, and a full-screen program gets its click.
+func (s *mobileTerminal) pointerLoop() {
 	for {
 		select {
 		case <-s.done:
 			return
-		case rows := <-s.scrollOut:
-			if s.closed.Load() || s.cl == nil || rows == 0 {
+		case ev := <-s.pointerOut:
+			if s.closed.Load() || s.cl == nil {
 				continue
-			}
-			ev := adapter.PointerEvent{Lines: max(absMobileInt(rows), 1), Column: 1, Row: 1}
-			if rows < 0 {
-				ev.Kind = adapter.PointerScrollUp
-			} else {
-				ev.Kind = adapter.PointerScrollDown
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			err := s.cl.SendTerminalPointer(ctx, s.pane, ev)
@@ -363,6 +377,23 @@ func (s *mobileTerminal) scrollLoop() {
 				s.reportInputError(err)
 			}
 		}
+	}
+}
+
+// sendPointer queues one pointer event for the writer goroutine. Reports stay
+// in the order the finger made them; a burst that fills the queue drops the
+// newest event rather than blocking the UI thread.
+func (s *mobileTerminal) sendPointer(ev adapter.PointerEvent) {
+	if !s.pointerInput || s.closed.Load() {
+		return
+	}
+	s.pointerOnce.Do(func() {
+		s.pointerOut = make(chan adapter.PointerEvent, 64)
+		go s.pointerLoop()
+	})
+	select {
+	case s.pointerOut <- ev:
+	default:
 	}
 }
 
@@ -380,14 +411,13 @@ func (s *mobileTerminal) scrollRows(rows int) {
 		return
 	}
 	if s.pointerInput {
-		s.scrollOnce.Do(func() {
-			s.scrollOut = make(chan int, 32)
-			go s.scrollLoop()
-		})
-		select {
-		case s.scrollOut <- rows:
-		default:
+		ev := adapter.PointerEvent{Lines: max(absMobileInt(rows), 1), Column: 1, Row: 1}
+		if rows < 0 {
+			ev.Kind = adapter.PointerScrollUp
+		} else {
+			ev.Kind = adapter.PointerScrollDown
 		}
+		s.sendPointer(ev)
 		return
 	}
 	// Fallback for a runtime without structured pointer events: scroll the
@@ -436,6 +466,8 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 	}
 	hideFocus := false
 	swipe := 0
+	click := false
+	var tap cell
 	s.mu.Lock()
 	switch ev.Kind {
 	case ui.PointerPress:
@@ -448,6 +480,11 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 		s.dragHorizontal = false
 		s.dragStartX, s.dragStartY, s.dragLastX, s.dragLastY = ev.X, ev.Y, ev.X, ev.Y
 		s.dragSuppressClick = false
+		s.selecting = false
+		s.selectShown = false
+		s.dragged = false
+		s.tapCell = s.cellAtLocked(ev.X, ev.Y)
+		s.armLongPressLocked(ev.X, ev.Y)
 		// The engine focuses a text client as the finger lands; defer that
 		// focus for a touch until the tap is confirmed, so a scroll drag does
 		// not raise the keyboard.
@@ -466,11 +503,24 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 			s.mu.Unlock()
 			return
 		}
+		if s.selecting {
+			// Extend the selection to the cell under the finger.
+			s.selectCursor = s.cellAtLocked(ev.X, ev.Y)
+			s.dragSuppressClick = true
+			s.mu.Unlock()
+			s.repaintGrid()
+			return
+		}
+		if s.longPressArmed && absF32(ev.X-s.dragStartX) < 10 && absF32(ev.Y-s.dragStartY) < 10 {
+			s.mu.Unlock()
+			return
+		}
 		dx, dy := ev.X-s.dragStartX, ev.Y-s.dragStartY
 		if !s.dragScrolling && !s.dragHorizontal {
 			if absF32(dy) > 6 && absF32(dy) > absF32(dx) {
 				s.dragScrolling = true
 				s.dragSuppressClick = true
+				s.cancelLongPressLocked()
 				s.tapArm.Set(false)
 				// The second press of a would-be double tap may have focused
 				// the client before the drag revealed itself; drop that focus
@@ -488,6 +538,7 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 				// it never scrolls the terminal.
 				s.dragHorizontal = true
 				s.dragSuppressClick = true
+				s.cancelLongPressLocked()
 				s.tapArm.Set(false)
 			} else {
 				s.mu.Unlock()
@@ -505,6 +556,30 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 		s.scrollPixels(delta)
 		return
 	case ui.PointerRelease, ui.PointerCancel:
+		if s.selecting {
+			anchor, cursor := s.selectAnchor, s.selectCursor
+			s.selecting = false
+			s.dragActive, s.dragScrolling, s.dragHorizontal = false, false, false
+			s.dragSuppressClick = true
+			s.tapSeq++
+			s.cancelLongPressLocked()
+			text := s.selectionTextLocked(anchor, cursor)
+			copyOnSelect := s.copyOnSelect
+			s.mu.Unlock()
+			s.repaintGrid()
+			if copyOnSelect {
+				s.clearSelection()
+				if app := s.app; app != nil {
+					app.update(func() { _ = app.copyTerminalText(text) })
+				}
+			} else if text != "" {
+				s.selSig.Set(true)
+			} else {
+				s.clearSelection()
+			}
+			return
+		}
+		s.cancelLongPressLocked()
 		if s.dragScrolling && ev.Kind == ui.PointerRelease {
 			s.dragSuppressClick = true
 		}
@@ -516,9 +591,16 @@ func (s *mobileTerminal) pointer(ev ui.PointerEvent) {
 				swipe = -1
 			}
 		}
+		click = ev.Kind == ui.PointerRelease && !s.dragScrolling && !s.dragHorizontal && !s.dragSuppressClick
+		tap = s.tapCell
 		s.dragActive, s.dragScrolling, s.dragHorizontal = false, false, false
 	}
 	s.mu.Unlock()
+	if click {
+		col, row := tap.col+1, tap.row+1
+		s.sendPointer(adapter.PointerEvent{Kind: adapter.PointerDown, Button: adapter.PointerLeft, Column: col, Row: row})
+		s.sendPointer(adapter.PointerEvent{Kind: adapter.PointerUp, Button: adapter.PointerLeft, Column: col, Row: row})
+	}
 	if hideFocus {
 		if c := ui.Current(); c != nil {
 			c.ClearFocus()
@@ -883,6 +965,150 @@ func (s *mobileTerminal) TextInputState() ui.TextInputState {
 	caret := s.caret
 	s.mu.Unlock()
 	return ui.TextInputState{Caret: caret}
+}
+
+// longPressDelay is how long a finger rests on the grid before text selection
+// begins, matching the platform convention.
+const longPressDelay = 420 * time.Millisecond
+
+func (s *mobileTerminal) armLongPressLocked(x, y float32) {
+	s.cancelLongPressLocked()
+	s.longPressArmed = true
+	anchor := s.cellAtLocked(x, y)
+	var seq uint64
+	s.tapSeq++
+	seq = s.tapSeq
+	c := ui.Current()
+	if c == nil {
+		s.longPressArmed = false
+		return
+	}
+	s.longPressCancel = c.After(longPressDelay, func() {
+		s.mu.Lock()
+		if seq != s.tapSeq || !s.longPressArmed || s.closed.Load() || !s.dragActive {
+			s.mu.Unlock()
+			return
+		}
+		s.longPressArmed = false
+		s.selecting = true
+		s.selectShown = true
+		s.selectAnchor, s.selectCursor = anchor, anchor
+		s.dragSuppressClick = true
+		s.tapArm.Set(false)
+		s.mu.Unlock()
+		s.repaintGrid()
+		if s.app != nil {
+			s.app.impactHaptic()
+		}
+	})
+}
+
+func (s *mobileTerminal) cancelLongPressLocked() {
+	s.longPressArmed = false
+	if s.longPressCancel != nil {
+		s.longPressCancel()
+		s.longPressCancel = nil
+	}
+}
+
+// cellAtLocked maps a pointer position inside the grid's bounds to a screen
+// cell. Before the first paint the metrics are zero and the origin is assumed
+// to be the pointer, which selects the first cell.
+func (s *mobileTerminal) cellAtLocked(x, y float32) cell {
+	if s.metrics.cellW <= 0 || s.metrics.cellH <= 0 || s.cols <= 0 || s.rows <= 0 {
+		return cell{}
+	}
+	col := int((x - s.padX) / s.metrics.cellW)
+	row := int((y - s.padY) / s.metrics.cellH)
+	return cell{row: min(max(row, 0), s.rows-1), col: min(max(col, 0), s.cols-1)}
+}
+
+// selectionTextLocked reads the characters between two cells of the visible
+// grid, in reading order regardless of which end the finger finished at.
+func (s *mobileTerminal) selectionTextLocked(anchor, cursor cell) string {
+	a, c := anchor, cursor
+	if a.row > c.row || (a.row == c.row && a.col > c.col) {
+		a, c = c, a
+	}
+	s.emuMu.Lock()
+	defer s.emuMu.Unlock()
+	sbLen := s.emu.ScrollbackLen()
+	top := max(0, sbLen-s.scrollOffset)
+	var b strings.Builder
+	for row := a.row; row <= c.row; row++ {
+		from, to := 0, s.cols-1
+		if row == a.row {
+			from = a.col
+		}
+		if row == c.row {
+			to = c.col
+		}
+		var line strings.Builder
+		for col := from; col <= to; col++ {
+			gy := top + row
+			var cl *uv.Cell
+			if gy < sbLen {
+				cl = s.emu.ScrollbackCellAt(col, gy)
+			} else {
+				cl = s.emu.CellAt(col, gy-sbLen)
+			}
+			if cl != nil && cl.Width != 0 {
+				line.WriteString(cl.Content)
+			} else if cl != nil && cl.Width == 0 {
+				continue
+			} else {
+				line.WriteByte(' ')
+			}
+		}
+		b.WriteString(strings.TrimRight(line.String(), " "))
+		if row < c.row {
+			b.WriteByte('\n')
+		}
+	}
+	return strings.TrimRight(b.String(), " \n")
+}
+
+// clearSelection drops the visible selection after it has been copied or
+// dismissed.
+func (s *mobileTerminal) clearSelection() {
+	s.mu.Lock()
+	s.selecting, s.selectShown = false, false
+	s.selectAnchor, s.selectCursor = cell{}, cell{}
+	s.mu.Unlock()
+	s.selSig.Set(false)
+	s.repaintGrid()
+}
+
+// copySelection copies the current range on the UI thread, for the floating
+// Copy button shown when copy-on-select is off.
+func (s *mobileTerminal) copySelection() {
+	s.mu.Lock()
+	anchor, cursor := s.selectAnchor, s.selectCursor
+	shown := s.selectShown
+	s.mu.Unlock()
+	if !shown {
+		return
+	}
+	text := s.selectionText(anchor, cursor)
+	s.clearSelection()
+	if s.app != nil {
+		_ = s.app.copyTerminalText(text)
+	}
+}
+
+func (s *mobileTerminal) selectionText(anchor, cursor cell) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.selectionTextLocked(anchor, cursor)
+}
+
+func (s *mobileTerminal) repaintGrid() {
+	s.mu.Lock()
+	grid := s.grid
+	s.mu.Unlock()
+	if grid.Valid() {
+		grid.Repaint()
+	}
 }
 
 func (s *mobileTerminal) plainTextLocked() string {
@@ -1251,12 +1477,33 @@ func (s *mobileTerminal) draw(t *termPane, pal Palette, cursorStyle string, font
 		box.OnClick(func() {
 			s.click(t, box)
 		})
+		ui.Show(func() bool { return s.selSig.Get() }, func() {
+			copyBtn := ui.ButtonBase().Style(
+				style.Position(style.Absolute), style.Right(Space8), style.Top(Space8), style.ZIndex(2),
+				style.Height(Space32), style.Padding(0, Space12), style.Radius(RadiusPill),
+				style.Background(s.pal.Panel), style.BorderWidth(1), style.BorderColor(s.pal.Stroke),
+				style.Pressed(style.Scale(.95)), ui.Animate(colourTransition()),
+			).Label(S("action.copyText")).Tooltip(S("action.copyText")).KeepFocus()
+			copyBtn.Children(func() {
+				ui.Text(S("action.copyText")).Style(style.FontSize(FontLabel), style.FontWeight(style.Medium), style.TextColor(s.pal.Text))
+			})
+			copyBtn.OnClick(func() {
+				if s.app != nil {
+					s.app.tapHaptic()
+				}
+				s.copySelection()
+			})
+		})
 	})
 	s.mu.Lock()
 	s.grid = box
 	s.mu.Unlock()
 	if t != nil && (t.focusGrid || t.nativeFocused && s.app != nil && s.app.term == t) {
-		if s.app != nil && s.app.navigationBlocked() {
+		if s.app != nil && s.app.mobileDeckStageOpen() {
+			// The pane switcher is up: a pane action must not raise the
+			// keyboard behind the overlay.
+			t.focusGrid = false
+		} else if s.app != nil && s.app.navigationBlocked() {
 			t.focusGrid = true
 		} else {
 			box.Focus()
@@ -1418,6 +1665,30 @@ func (s *mobileTerminal) paint(t *termPane, p *ui.Painter, r ui.Rect) {
 			}
 		}
 		flush(s.cols)
+	}
+
+	if s.selectShown {
+		// Draw the selected range with a translucent accent wash so a long-press
+		// drag reads as a selection before it lifts.
+		a, c := s.selectAnchor, s.selectCursor
+		if a.row > c.row || (a.row == c.row && a.col > c.col) {
+			a, c = c, a
+		}
+		for row := a.row; row <= c.row && row < s.rows; row++ {
+			from, to := 0, s.cols-1
+			if row == a.row {
+				from = a.col
+			}
+			if row == c.row {
+				to = c.col
+			}
+			from = min(max(from, 0), s.cols-1)
+			to = min(max(to, 0), s.cols-1)
+			if to < from {
+				continue
+			}
+			p.Fill(ui.Rect{X: x0 + float32(from)*cellW, Y: y0 + float32(row)*cellH, W: float32(to-from+1) * cellW, H: cellH}, s.pal.Accent.Alpha(.22), 0)
+		}
 	}
 
 	baseline := y0 + (cellH-(s.metrics.ascent+s.metrics.descent))/2 + s.metrics.ascent

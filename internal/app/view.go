@@ -1481,6 +1481,21 @@ type transcriptItem struct {
 	// loadEarlier is the first row while the session has older pages. It is
 	// part of the list so it scrolls under the header with the prose.
 	loadEarlier bool
+	// reply is the answer-level copy state of an assistant message row, nil
+	// when the row is drawn on its own.
+	reply *replyCopy
+}
+
+// replyCopy is what an assistant message row knows of its whole answer for the
+// copy actions: the text of the answer's earlier message segments, whether the
+// last segment is the streaming preview (read when drawing or copying, never
+// stored here, so the preview row keeps its key as the text grows), and the
+// token accounting of the answer's last response. A non-nil empty replyCopy on
+// a row of an answer whose actions sit on a later row draws no actions.
+type replyCopy struct {
+	text   string
+	live   bool
+	tokens *core.Tokens
 }
 
 func transcriptItemKey(it transcriptItem) string {
@@ -2780,6 +2795,7 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 				}, func() {
 					a.headerPaneSelector()
 				})
+				a.mobileTerminalDisplayButton()
 				a.mobileDeckStageButton()
 				a.phoneWindowMore()
 			})
@@ -3017,6 +3033,71 @@ func (a *App) transcriptRows() (rows []core.Event, live int) {
 	return append(rows, *a.preview.Get()), n
 }
 
+// replySpans maps the last row of an assistant answer to its copy state, so an
+// answer split by tool calls has one pair of copy actions at its end and copies
+// every text segment of that answer. A user message, a system row or another
+// speaker ends an answer. live is the index of the streaming preview row, -1
+// when none: its text is read at draw time and only the earlier segments are
+// stored.
+func replySpans(evs []core.Event, live int) map[int]*replyCopy {
+	out := map[int]*replyCopy{}
+	type run struct {
+		speaker string
+		texts   []string
+		tokens  *core.Tokens
+		rows    []int
+		live    bool
+	}
+	var cur *run
+	flush := func() {
+		if cur == nil {
+			return
+		}
+		last := -1
+		if n := len(cur.rows); n > 0 {
+			last = cur.rows[n-1]
+		}
+		for _, i := range cur.rows {
+			if i != last {
+				out[i] = &replyCopy{}
+				continue
+			}
+			out[i] = &replyCopy{text: strings.Join(cur.texts, "\n\n"), live: cur.live, tokens: cur.tokens}
+		}
+		cur = nil
+	}
+	for i, e := range evs {
+		if e.Kind == core.EventMessage && e.Role == core.RoleAssistant {
+			if cur != nil && e.Speaker != cur.speaker {
+				flush()
+			}
+			if cur == nil {
+				cur = &run{speaker: e.Speaker}
+			}
+			cur.rows = append(cur.rows, i)
+			if i == live {
+				cur.live = true
+			} else if strings.TrimSpace(e.Text) != "" {
+				cur.texts = append(cur.texts, e.Text)
+			}
+			if eventHasTokens(e) {
+				cur.tokens = e.Tokens
+			}
+			continue
+		}
+		if e.Kind == core.EventTool || e.Kind == core.EventThinking || e.Kind == core.EventError || e.Kind == core.EventScreen {
+			if cur == nil {
+				cur = &run{}
+			}
+			cur.rows = append(cur.rows, i)
+			continue
+		}
+		flush()
+	}
+	flush()
+	return out
+}
+
 // transcriptItems is the list's rows: the events, plus the working tail that
 // follows the last event while a turn runs.
 func (a *App) transcriptItems() []transcriptItem {
@@ -3037,10 +3118,14 @@ func (a *App) transcriptItems() []transcriptItem {
 	preview := a.preview.Peek()
 	liveReply := hasPreview && preview != nil &&
 		preview.Kind == core.EventMessage && preview.Role == core.RoleAssistant
+	replies := replySpans(evs, live)
 	for _, it := range transcriptLayout(evs, a.thinkingMode()) {
 		if liveReply && it.group == nil && it.thinking == nil && it.index == live {
 			it.preview = true
 			it.ev = core.Event{ID: livePreviewID, Kind: preview.Kind, Role: preview.Role, Streaming: true}
+		}
+		if rc, ok := replies[it.last]; ok {
+			it.reply = rc
 		}
 		switch {
 		case it.thinking != nil:
@@ -3149,7 +3234,10 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 						case it.group != nil:
 							a.toolGroupRow(it, prevEvent(evs, it.index), prose)
 						default:
-							a.eventRow(it.ev, prevEvent(evs, it.index), prose)
+							a.eventRowReply(it.ev, prevEvent(evs, it.index), prose, it.reply)
+						}
+						if it.reply != nil && !(it.ev.Kind == core.EventMessage && it.ev.Role == core.RoleAssistant) {
+							a.assistantReplyFooter(core.Event{}, it.reply)
 						}
 						if it.last == len(evs)-1 && rowStreaming(evs) {
 							a.transcriptActivity(S("event.writing"))
@@ -3518,6 +3606,9 @@ func detailRow(e core.Event) bool {
 	return e.Kind == core.EventTool || e.Kind == core.EventThinking || e.Kind == core.EventError
 }
 func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
+	a.eventRowReply(e, prev, w, nil)
+}
+func (a *App) eventRowReply(e core.Event, prev core.Event, w float32, reply *replyCopy) {
 	c := ui.Current()
 	grouped := sameRun(prev, e)
 	gap := Space24
@@ -3602,7 +3693,7 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 				} else {
 					a.transcriptMarkdown(e)
 				}
-				a.assistantReplyFooter(e)
+				a.assistantReplyFooter(e, reply)
 				return
 			}
 			if e.Role == core.RoleUser {
@@ -3665,14 +3756,25 @@ func (a *App) eventTokens(e core.Event) {
 	if !eventHasTokens(e) {
 		return
 	}
-	in, out := e.Tokens.In, e.Tokens.Out
+	a.eventTokensOf(e.Tokens)
+}
+func (a *App) eventTokensOf(tokens *core.Tokens) {
+	in, out := tokens.In, tokens.Out
 	exact := fmt.Sprintf(S("event.tokensExact"), view.TokensExact(in), view.TokensExact(out))
 	ui.Textf("%s ↑ %s ↓", view.Tokens(in), view.Tokens(out)).Style(style.FontSize(10), style.TextColor(a.pal.Text3.Alpha(.75))).Tooltip(exact).Unselectable()
 }
-func (a *App) assistantReplyFooter(e core.Event) {
-	text := a.eventMessageText(e)
-	hasTokens := eventHasTokens(e)
-	if !hasTokens && strings.TrimSpace(text) == "" {
+func (a *App) assistantReplyFooter(e core.Event, reply *replyCopy) {
+	text, live, tokens := a.eventMessageText(e), false, e.Tokens
+	if reply != nil {
+		text, live, tokens = reply.text, reply.live, reply.tokens
+	}
+	hasTokens := tokens != nil && (tokens.In != 0 || tokens.Out != 0)
+	shown := text
+	if live {
+		shown = a.replyText(reply, e)
+	}
+	hasCopy := strings.TrimSpace(shown) != ""
+	if !hasTokens && !hasCopy {
 		return
 	}
 	footerMin := a.tapMin()
@@ -3683,17 +3785,41 @@ func (a *App) assistantReplyFooter(e core.Event) {
 	}
 	ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MinHeight(footerMin), style.Wrap(true)).PassThrough(true).Children(func() {
 		if hasTokens {
-			a.eventTokens(e)
+			a.eventTokensOf(tokens)
 		}
-		if strings.TrimSpace(text) != "" {
+		if hasCopy {
 			a.messageActionButton("copy", S("action.copyText"), func() {
-				a.copyText(markdownPlainText(text))
+				a.copyText(markdownPlainText(a.replyText(reply, e)))
 			})
 			a.messageActionButton("file", S("action.copyMarkdown"), func() {
-				a.copyText(text)
+				a.copyText(a.replyText(reply, e))
 			})
 		}
 	})
+}
+
+// replyText is the whole text the copy actions of a row copy: the answer's
+// saved segments plus, while streaming, the preview's current text.
+func (a *App) replyText(reply *replyCopy, e core.Event) string {
+	if reply == nil {
+		return a.eventMessageText(e)
+	}
+	if !reply.live {
+		return reply.text
+	}
+	live := ""
+	if p := a.preview.Peek(); p != nil {
+		live = p.Text
+	} else if e.Kind == core.EventMessage && e.Role == core.RoleAssistant && e.ID != livePreviewID {
+		live = e.Text
+	}
+	switch {
+	case strings.TrimSpace(live) == "":
+		return reply.text
+	case reply.text == "":
+		return live
+	}
+	return reply.text + "\n\n" + live
 }
 func (a *App) messageActionButton(name, label string, fn func()) ui.Element {
 	b := wordedIconButton(name, label, 11)

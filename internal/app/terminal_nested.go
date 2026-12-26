@@ -30,12 +30,6 @@ import (
 // drag is followed: a click is not a selection, and every other copy path (a
 // program's own OSC 52, the Copy keys, the header button) already arrives.
 
-// cell is one character cell of the terminal grid: row from the top of the
-// viewport, column from the left, both from zero.
-type cell struct {
-	row, col int
-}
-
 // selectionDrag follows one left-button drag over the grid. A press anchors it,
 // motion moves its other end, and the release ends it with the range it covers.
 type selectionDrag struct {

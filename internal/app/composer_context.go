@@ -95,14 +95,17 @@ func (a *App) contextDetails(size float32, s core.Session, model, provider strin
 	window := S("composer.contextUnavailable")
 	label := S("composer.context")
 	u := s.ContextUsage
-	known := u != nil && u.Used >= 0 && u.Size > 0
+	known := u != nil && u.Size > 0
+	measured := known && u.Used >= 0
 	fraction := float64(0)
 	percent := ""
-	if known {
+	if measured {
 		fraction = float64(u.Used) / float64(u.Size)
 		label = fmt.Sprintf(S("composer.contextPercent"), fraction*100)
 		percent = contextPercentText(fraction)
 		window = fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(u.Used)), view.Tokens(int(u.Size)))
+	} else if known {
+		window = fmt.Sprintf(S("composer.contextWindowTokens"), view.Tokens(int(u.Size)))
 	}
 	trigger := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.95)), ui.Animate(colourTransition())).Label(label).Description(window).Tooltip(label + "\n" + window)
 	open := ui.NewSignal(false)
@@ -113,8 +116,8 @@ func (a *App) contextDetails(size float32, s core.Session, model, provider strin
 	trigger = withOpenGlassMaterial(trigger, open, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
 	trigger.FocusRing(true)
 	trigger.Children(func() {
-		a.contextRing(fraction, known)
-		if known && a.proseWidth() >= 440 {
+		a.contextRing(fraction, measured)
+		if measured && a.proseWidth() >= 440 {
 			ui.Text(percent).Style(style.FontSize(FontLabel), style.TextColor(a.pal.contextInk(fraction))).Unselectable()
 		}
 	})
@@ -138,11 +141,11 @@ func (a *App) contextDetails(size float32, s core.Session, model, provider strin
 		field(S("composer.provider"), provider)
 		field(S(modelKey), model)
 		contextTitle := S("composer.contextWindow")
-		if known {
+		if measured {
 			contextTitle = label
 		}
 		field(contextTitle, window)
-		if known {
+		if measured {
 			a.contextProgressBar(fraction, true)
 		}
 		if tokens != nil {
