@@ -405,6 +405,9 @@ func execAllowed(file, api string) bool {
 	if file == "internal/tasks/git.go" {
 		return true
 	}
+	if file == "internal/tasks/hooks.go" {
+		return true
+	}
 	return false
 }
 

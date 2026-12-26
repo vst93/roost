@@ -352,3 +352,150 @@ func HasBranch(ctx context.Context, repoDir, branch string) bool {
 	_, err := runGit(ctx, repoDir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
 	return err == nil
 }
+
+// TargetRef resolves target to origin/<target> when that remote-tracking ref
+// exists, else to the local <target>. It never touches the network.
+func TargetRef(ctx context.Context, repoDir, target string) string {
+	if validateBranch(target) != nil {
+		return target
+	}
+	remote := "origin/" + target
+	if _, err := runGit(ctx, repoDir, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote); err == nil {
+		return remote
+	}
+	return target
+}
+
+// EnsureIntegrationWorktree makes path a worktree of repoDir checked out on an
+// existing branch. A path that already is that worktree on that branch is fine;
+// a path that exists for any other reason is an error and is never removed.
+func EnsureIntegrationWorktree(ctx context.Context, repoDir, path, branch string) error {
+	if err := validateBranch(branch); err != nil {
+		return err
+	}
+	if path == "" {
+		return ValidationError{Field: "path", Problem: "must not be empty"}
+	}
+	if info, err := os.Stat(path); err == nil {
+		if !info.IsDir() {
+			return ValidationError{Field: "path", Problem: "exists and is not a directory"}
+		}
+		cur, err := runGit(ctx, path, "rev-parse", "--abbrev-ref", "HEAD")
+		if err != nil {
+			return ValidationError{Field: "path", Problem: "exists and is not a git worktree"}
+		}
+		if strings.TrimSpace(cur) != branch {
+			return ValidationError{Field: "path", Problem: "worktree is on " + strings.TrimSpace(cur) + ", want " + branch}
+		}
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if !HasBranch(ctx, repoDir, branch) {
+		return ValidationError{Field: "branch", Problem: "does not exist"}
+	}
+	_, err := runGit(ctx, repoDir, "worktree", "add", path, branch)
+	return err
+}
+
+// AbortMerge aborts an in-progress merge in dir; errors are ignored because
+// the caller is already on a failure path.
+func AbortMerge(ctx context.Context, dir string) {
+	_, _ = runGit(ctx, dir, "merge", "--abort")
+}
+
+// MergeInto merges sourceRef into the branch checked out at dir with a merge
+// commit. On conflict or failure the merge is aborted and the error names the
+// conflicted files (first 20 porcelain lines). On success it returns the new
+// HEAD sha.
+func MergeInto(ctx context.Context, dir, sourceRef, message string) (string, error) {
+	if strings.TrimSpace(message) == "" {
+		message = "Merge " + sourceRef
+	}
+	if _, err := runGit(ctx, dir, "merge", "--no-ff", "--no-edit", "-m", message, sourceRef); err != nil {
+		status, _ := runGit(ctx, dir, "status", "--porcelain")
+		lines := splitLines(status)
+		if len(lines) > 20 {
+			lines = lines[:20]
+		}
+		AbortMerge(ctx, dir)
+		if len(lines) > 0 {
+			return "", fmt.Errorf("%w (conflicts: %s)", err, strings.Join(lines, "; "))
+		}
+		return "", err
+	}
+	return HeadSHA(ctx, dir)
+}
+
+// IsAncestor reports whether ancestor is reachable from descendant in dir. A
+// non-zero exit is an answer ("no"), not a failure.
+func IsAncestor(ctx context.Context, dir, ancestor, descendant string) bool {
+	_, err := runGit(ctx, dir, "merge-base", "--is-ancestor", ancestor, descendant)
+	return err == nil
+}
+
+// FastForwardRef moves refs/heads/<branch> to sha only when sha descends from
+// the branch's current commit. It uses a compare-and-swap update-ref and never
+// touches any working tree.
+func FastForwardRef(ctx context.Context, repoDir, branch, sha string) error {
+	if err := validateBranch(branch); err != nil {
+		return err
+	}
+	old, err := runGit(ctx, repoDir, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	if err != nil {
+		return fmt.Errorf("branch %s: %w", branch, err)
+	}
+	if !IsAncestor(ctx, repoDir, old, sha) {
+		return fmt.Errorf("not a fast-forward: %s is not an ancestor of %s", old, sha)
+	}
+	_, err = runGit(ctx, repoDir, "update-ref", "refs/heads/"+branch, sha, old)
+	return err
+}
+
+// BranchCheckout reports which worktree of repoDir has branch checked out, its
+// path, and whether that worktree has uncommitted or untracked changes. The
+// main worktree counts too.
+func BranchCheckout(ctx context.Context, repoDir, branch string) (string, bool, bool) {
+	if err := validateBranch(branch); err != nil {
+		return "", false, false
+	}
+	out, err := runGit(ctx, repoDir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return "", false, false
+	}
+	want := "refs/heads/" + branch
+	var cur string
+	for _, line := range splitLines(out) {
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			cur = strings.TrimSpace(strings.TrimPrefix(line, "worktree "))
+		case strings.TrimSpace(line) == "branch "+want:
+			if cur == "" {
+				return "", false, false
+			}
+			status, err := runGit(ctx, cur, "status", "--porcelain")
+			return cur, err == nil && strings.TrimSpace(status) != "", true
+		}
+	}
+	return "", false, false
+}
+
+// PushBranch pushes branch to remote without force and returns the trimmed
+// summary output. Failures come back as-is, truncated to 300 characters.
+func PushBranch(ctx context.Context, repoDir, remote, branch string) (string, error) {
+	if strings.TrimSpace(remote) == "" {
+		remote = "origin"
+	}
+	if err := validateBranch(branch); err != nil {
+		return "", err
+	}
+	out, err := runGit(ctx, repoDir, "push", remote, branch)
+	if err != nil {
+		msg := []rune(err.Error())
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+		return "", fmt.Errorf("%s", string(msg))
+	}
+	return strings.TrimSpace(out), nil
+}
