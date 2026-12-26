@@ -82,3 +82,44 @@ herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 
 | P3 交付闭环 | 未开始 |
 | P4 桌面与 Android | 未开始 |
 | P5 开放接口及发布 | 未开始 |
+
+## P1 数据契约（后续轮次按此实现，改动需同步本表）
+
+模块 `internal/tasks`，JSON 一律 snake_case（与 relay 一致）。时间用 RFC3339 UTC 字符串。
+
+### 表（`PRAGMA user_version` = 1）
+
+```sql
+meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)
+task_spaces(id TEXT PK, name, executor DEFAULT 'herdr-tui', target DEFAULT '', base_dir,
+            agent DEFAULT '', target_branch, concurrency INTEGER DEFAULT 2, remote DEFAULT '',
+            auto_push INTEGER DEFAULT 0, manual_accept INTEGER DEFAULT 0, hooks TEXT DEFAULT '{}',
+            revision INTEGER DEFAULT 1, created_at, updated_at)
+tasks(id TEXT PK, space_id, title, body DEFAULT '', acceptance DEFAULT '', priority INTEGER DEFAULT 0,
+      state DEFAULT 'backlog', deps TEXT DEFAULT '[]', revision INTEGER DEFAULT 1, created_at, updated_at)
+runs(id TEXT PK, task_id, seq INTEGER, state DEFAULT 'queued', phase DEFAULT '',
+     session TEXT DEFAULT '{}', workspace TEXT DEFAULT '{}', delivery TEXT DEFAULT '{}',
+     error DEFAULT '', created_at, updated_at)
+events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFAULT '', run_id DEFAULT '',
+       payload TEXT DEFAULT '{}')
+```
+
+状态：`backlog queued running review integrating done blocked canceled`。`hooks` 为
+`{"setup":"","verify":"","cleanup":""}`。
+
+### HTTP（relay bearer 认证）
+
+- `GET /v1/capabilities` → `{"server_id","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`
+- `GET /v1/task-spaces` → `{"spaces":[…]}`；`POST /v1/task-spaces`（`Idempotency-Key` 头可选）→ 201 `{"space":{…}}`
+- `GET|PATCH|DELETE /v1/task-spaces/{id}`；PATCH 体带 `revision`，过期 → 409；删除时有未完成任务 → 409
+- `GET /v1/tasks?space_id=&state=&limit=&cursor=` → `{"tasks":[…],"next":""}`；`POST /v1/tasks` → 201
+- `GET|PATCH /v1/tasks/{id}` → `{"task":{…},"runs":[…]}`
+- `POST /v1/tasks/{id}/{comment,steer,start,cancel,retry,approve,reopen}`
+- `GET /v1/task-events?after=<seq>&task_id=` → `{"events":[…],"last":<seq>}`
+- 错误统一 `{"error":{"code":"invalid|not_found|conflict|unsupported|internal","message":"…"}}`，状态码 400/404/409/501/500。
+
+### 客户端
+
+`internal/tasks/client.go`：`NewClient(baseURL string, hc *http.Client, token string) *Client`，
+方法 `Capabilities(ctx)`、`ListSpaces`、`CreateSpace`、`GetSpace`、`UpdateSpace`、`DeleteSpace`
+（`hc` 可替换 Transport 以走 SSH 隧道；`nil` 用默认）。CLI 与后续 UI 共用。
