@@ -28,6 +28,8 @@ type configFile struct {
 	TLSKey          *string        `json:"tls_key,omitempty"`
 	AllowOrigins    []string       `json:"allow_origins,omitempty"`
 	Targets         []targetConfig `json:"targets,omitempty"`
+	Tasks           *bool          `json:"tasks,omitempty"`
+	TasksDir        *string        `json:"tasks_dir,omitempty"`
 }
 
 type targetConfig struct {

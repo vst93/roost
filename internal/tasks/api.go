@@ -1,0 +1,179 @@
+package tasks
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+)
+
+// Capabilities describes what this server offers to a tasks client.
+type Capabilities struct {
+	ServerID string `json:"server_id"`
+	Protocol int    `json:"protocol"`
+	Tasks    struct {
+		Supported bool     `json:"supported"`
+		Enabled   bool     `json:"enabled"`
+		Executors []string `json:"executors"`
+	} `json:"tasks"`
+}
+
+type apiErrorBody struct {
+	Error struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	var body apiErrorBody
+	body.Error.Code = code
+	body.Error.Message = message
+	writeJSON(w, status, body)
+}
+
+func writeStoreError(w http.ResponseWriter, err error) {
+	var ve ValidationError
+	switch {
+	case errors.As(err, &ve):
+		writeError(w, http.StatusBadRequest, "invalid", err.Error())
+	case errors.Is(err, ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, ErrConflict):
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+	}
+}
+
+func decodeJSON(r *http.Request, v any) error {
+	if r.Body == nil {
+		return errors.New("empty body")
+	}
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	return nil
+}
+
+// NewHandler returns the Tasks HTTP API handler. Routes carry no /v1 prefix;
+// the relay adds it together with bearer authentication.
+func NewHandler(st *Store) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/capabilities", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		id, err := st.ServerID(r.Context())
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		var caps Capabilities
+		caps.ServerID = id
+		caps.Protocol = 1
+		caps.Tasks.Supported = true
+		caps.Tasks.Enabled = true
+		caps.Tasks.Executors = []string{"herdr-tui"}
+		writeJSON(w, http.StatusOK, caps)
+	})
+	mux.HandleFunc("/task-spaces", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			spaces, err := st.ListSpaces(r.Context())
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			if spaces == nil {
+				spaces = []Space{}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"spaces": spaces})
+		case http.MethodPost:
+			var sp Space
+			if err := decodeJSON(r, &sp); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+				return
+			}
+			sp.ID = ""
+			sp.Revision = 0
+			sp.CreatedAt = time.Time{}
+			sp.UpdatedAt = time.Time{}
+			key := r.Header.Get("Idempotency-Key")
+			if key != "" {
+				if existingID, ok, err := st.GetMeta(r.Context(), "idem:space:"+key); err != nil {
+					writeStoreError(w, err)
+					return
+				} else if ok {
+					if existing, err := st.GetSpace(r.Context(), existingID); err == nil {
+						writeJSON(w, http.StatusOK, map[string]any{"space": existing})
+						return
+					}
+				}
+			}
+			created, err := st.CreateSpace(r.Context(), sp)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			if key != "" {
+				if err := st.SetMeta(r.Context(), "idem:space:"+key, created.ID); err != nil {
+					writeStoreError(w, err)
+					return
+				}
+			}
+			writeJSON(w, http.StatusCreated, map[string]any{"space": created})
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+		}
+	})
+	mux.HandleFunc("/task-spaces/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		switch r.Method {
+		case http.MethodGet:
+			sp, err := st.GetSpace(r.Context(), id)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"space": sp})
+		case http.MethodPatch:
+			var sp Space
+			if err := decodeJSON(r, &sp); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+				return
+			}
+			if sp.Revision == 0 {
+				writeError(w, http.StatusBadRequest, "invalid", "revision: must be >= 1")
+				return
+			}
+			sp.ID = id
+			updated, err := st.UpdateSpace(r.Context(), sp)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"space": updated})
+		case http.MethodDelete:
+			if err := st.DeleteSpace(r.Context(), id); err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+		}
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found", "unknown path")
+	})
+	return mux
+}

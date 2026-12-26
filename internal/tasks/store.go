@@ -124,16 +124,36 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// GetMeta returns the value stored under key, or ok=false when it is absent.
+func (s *Store) GetMeta(ctx context.Context, key string) (string, bool, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("tasks: read meta %q: %w", key, err)
+	}
+	return value, true, nil
+}
+
+// SetMeta stores value under key, replacing any previous value.
+func (s *Store) SetMeta(ctx context.Context, key, value string) error {
+	if _, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)`, key, value); err != nil {
+		return fmt.Errorf("tasks: write meta %q: %w", key, err)
+	}
+	return nil
+}
+
 // ServerID returns this store's stable server identifier, generating and
 // persisting one on first use.
 func (s *Store) ServerID(ctx context.Context) (string, error) {
-	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = 'server_id'`).Scan(&id)
-	if err == nil && id != "" {
-		return id, nil
+	id, ok, err := s.GetMeta(ctx, "server_id")
+	if err != nil {
+		return "", err
 	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("tasks: read server_id: %w", err)
+	if ok && id != "" {
+		return id, nil
 	}
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
@@ -143,8 +163,9 @@ func (s *Store) ServerID(ctx context.Context) (string, error) {
 	if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO meta(key, value) VALUES('server_id', ?)`, id); err != nil {
 		return "", fmt.Errorf("tasks: store server_id: %w", err)
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = 'server_id'`).Scan(&id); err != nil {
-		return "", fmt.Errorf("tasks: read server_id: %w", err)
+	id, _, err = s.GetMeta(ctx, "server_id")
+	if err != nil {
+		return "", err
 	}
 	return id, nil
 }

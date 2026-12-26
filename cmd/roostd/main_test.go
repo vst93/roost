@@ -193,9 +193,14 @@ func TestRoostdParseServerFlags(t *testing.T) {
 		"-tls-key", "/tmp/key.pem",
 		"-allow-origin", "https://web.example.com,http://localhost:5173",
 		"-allow-origin", "https://second.example.com",
+		"-tasks",
+		"-tasks-dir", "/tmp/roost-tasks-data",
 	}, &bytes.Buffer{}, func(k string) string { return env[k] })
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !opts.tasks || opts.tasksDir != "/tmp/roost-tasks-data" {
+		t.Fatalf("tasks flags = %v %q, want true and /tmp/roost-tasks-data", opts.tasks, opts.tasksDir)
 	}
 	cfg := opts.cfg
 	if cfg.Token != "env-relay-token" || cfg.ListenAddr != "127.0.0.1:9443" || cfg.SocketPath != "/tmp/roostd.sock" ||
@@ -227,6 +232,9 @@ func TestRoostdParseServerFlags(t *testing.T) {
 	}
 	if !opts.genToken || opts.cfg.Token != "" || len(opts.cfg.Targets) != 0 {
 		t.Fatalf("gen-token parse = %+v", opts)
+	}
+	if opts.tasks || opts.tasksDir != "" {
+		t.Fatalf("tasks default = %v %q, want false and empty", opts.tasks, opts.tasksDir)
 	}
 
 	if _, err := parseFlags([]string{"-token", "t", "leftover"}, &bytes.Buffer{}, func(string) string { return "" }); err == nil {

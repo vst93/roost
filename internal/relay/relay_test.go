@@ -959,3 +959,36 @@ func TestRelayServerHooksExposeStatusAndUpdate(t *testing.T) {
 		t.Fatalf("built-in relay update = %d, want 501", r2.StatusCode)
 	}
 }
+
+func TestTasksHookRequiresAuth(t *testing.T) {
+	var hits int
+	hook := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"path":"` + r.URL.Path + `"}`))
+	})
+	srv := NewServer(Config{Token: "secret-token", Tasks: hook})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/v1/capabilities")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized || hits != 0 {
+		t.Fatalf("unauthenticated status = %d hits = %d, want 401 and no hook call", resp.StatusCode, hits)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/capabilities", nil)
+	req.Header.Set("Authorization", "Bearer secret-token")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || hits != 1 || !strings.Contains(string(body), `"/v1/capabilities"`) {
+		t.Fatalf("authenticated status = %d hits = %d body = %s", resp.StatusCode, hits, body)
+	}
+}

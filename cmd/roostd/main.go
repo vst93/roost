@@ -13,12 +13,14 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
 	"github.com/vst93/roost/internal/adapter/herdrcore"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/relay"
+	"github.com/vst93/roost/internal/tasks"
 	"github.com/vst93/roost/internal/version/fallback"
 )
 
@@ -45,6 +47,9 @@ type options struct {
 	statusConfig string
 	statusJSON   bool
 	configPath   string
+
+	tasks    bool
+	tasksDir string
 }
 
 func parseFlags(args []string, output io.Writer, getenv func(string) string) (options, error) {
@@ -82,6 +87,8 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 	hcSock := herdrcore.Discover()
 	hcClient := ""
 	tlsCert, tlsKey := "", ""
+	tasksEnabled := false
+	tasksDir := ""
 	var allowedOrigins []string
 	if fileCfg != nil {
 		if fileCfg.Listen != nil {
@@ -117,6 +124,12 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 		if fileCfg.TLSKey != nil {
 			tlsKey = *fileCfg.TLSKey
 		}
+		if fileCfg.Tasks != nil {
+			tasksEnabled = *fileCfg.Tasks
+		}
+		if fileCfg.TasksDir != nil {
+			tasksDir = *fileCfg.TasksDir
+		}
 		allowedOrigins = append([]string(nil), fileCfg.AllowOrigins...)
 	}
 
@@ -141,6 +154,8 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 		flTLSCert     = fs.String("tls-cert", tlsCert, "TLS certificate PEM file (requires -tls-key)")
 		flTLSKey      = fs.String("tls-key", tlsKey, "TLS private key PEM file (requires -tls-cert)")
 		showVersion   = fs.Bool("version", false, "Print version and exit")
+		flTasks       = fs.Bool("tasks", tasksEnabled, "Enable the opt-in Tasks module")
+		flTasksDir    = fs.String("tasks-dir", tasksDir, "Tasks data directory (default: roost/tasks under the config dir)")
 	)
 	var originFlags stringList
 	fs.Var(&originFlags, "allow-origin", "Allow a browser origin (scheme://host[:port] or *); repeatable")
@@ -205,6 +220,8 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 	}
 	opts.cfg = cfg
 	opts.configPath = *flConfig
+	opts.tasks = *flTasks
+	opts.tasksDir = *flTasksDir
 	return opts, nil
 }
 
@@ -293,6 +310,24 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err := relay.ValidateConfig(opts.cfg); err != nil {
 		fmt.Fprintf(stderr, "roostd: %v\n", err)
 		return 1
+	}
+	if opts.tasks {
+		dir := opts.tasksDir
+		if dir == "" {
+			base, err := os.UserConfigDir()
+			if err != nil {
+				fmt.Fprintf(stderr, "roostd: tasks: %v\n", err)
+				return 1
+			}
+			dir = filepath.Join(base, "roost", "tasks")
+		}
+		st, err := tasks.Open(filepath.Join(dir, "tasks.db"))
+		if err != nil {
+			fmt.Fprintf(stderr, "roostd: tasks: %v\n", err)
+			return 1
+		}
+		defer st.Close()
+		opts.cfg.Tasks = tasks.NewHandler(st)
 	}
 	opts.cfg.ServerStatus = serverStatusPayload
 	opts.cfg.ServerUpdate = remoteServerUpdate

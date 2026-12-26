@@ -1,0 +1,168 @@
+package tasks
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func newTestAPI(t *testing.T) (*Store, http.Handler) {
+	t.Helper()
+	st, err := Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st, NewHandler(st)
+}
+
+func doJSON(t *testing.T, h http.Handler, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestHandlerSpaces(t *testing.T) {
+	st, h := newTestAPI(t)
+	ctx := context.Background()
+	space := validSpace(t)
+	body, _ := json.Marshal(space)
+
+	rec := doJSON(t, h, http.MethodGet, "/capabilities", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("capabilities status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var caps Capabilities
+	if err := json.Unmarshal(rec.Body.Bytes(), &caps); err != nil {
+		t.Fatal(err)
+	}
+	if caps.Protocol != 1 || !caps.Tasks.Supported || !caps.Tasks.Enabled ||
+		len(caps.Tasks.Executors) != 1 || caps.Tasks.Executors[0] != "herdr-tui" {
+		t.Fatalf("capabilities = %+v", caps)
+	}
+	wantID, err := st.ServerID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caps.ServerID == "" || caps.ServerID != wantID {
+		t.Fatalf("server_id = %q, want %q", caps.ServerID, wantID)
+	}
+
+	rec = doJSON(t, h, http.MethodGet, "/task-spaces", "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"spaces":[]`) {
+		t.Fatalf("empty list status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	idem := map[string]string{"Idempotency-Key": "space-once"}
+	rec = doJSON(t, h, http.MethodPost, "/task-spaces", string(body), idem)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var created struct{ Space Space }
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.Space.ID == "" || created.Space.Revision != 1 {
+		t.Fatalf("created = %+v", created.Space)
+	}
+
+	rec = doJSON(t, h, http.MethodPost, "/task-spaces", string(body), idem)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("idempotent replay status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var replayed struct{ Space Space }
+	if err := json.Unmarshal(rec.Body.Bytes(), &replayed); err != nil {
+		t.Fatal(err)
+	}
+	if replayed.Space.ID != created.Space.ID {
+		t.Fatalf("replay id = %q, want %q", replayed.Space.ID, created.Space.ID)
+	}
+
+	rec = doJSON(t, h, http.MethodGet, "/task-spaces", "", nil)
+	var list struct{ Spaces []Space }
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Spaces) != 1 || list.Spaces[0].ID != created.Space.ID {
+		t.Fatalf("list = %+v", list.Spaces)
+	}
+
+	upd := created.Space
+	upd.Concurrency = 4
+	updBody, _ := json.Marshal(upd)
+	rec = doJSON(t, h, http.MethodPatch, "/task-spaces/"+created.Space.ID, string(updBody), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var patched struct{ Space Space }
+	if err := json.Unmarshal(rec.Body.Bytes(), &patched); err != nil {
+		t.Fatal(err)
+	}
+	if patched.Space.Concurrency != 4 || patched.Space.Revision != 2 {
+		t.Fatalf("patched = %+v", patched.Space)
+	}
+
+	rec = doJSON(t, h, http.MethodPatch, "/task-spaces/"+created.Space.ID, string(updBody), nil)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"conflict"`) {
+		t.Fatalf("stale patch status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, h, http.MethodDelete, "/task-spaces/sp_missing", "", nil)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
+		t.Fatalf("delete missing status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, h, http.MethodDelete, "/task-spaces/"+created.Space.ID, "", nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodGet, "/task-spaces/"+created.Space.ID, "", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("get after delete status = %d", rec.Code)
+	}
+}
+
+func TestHandlerErrors(t *testing.T) {
+	_, h := newTestAPI(t)
+
+	for _, tc := range []struct {
+		name, method, path, body, wantCode string
+		wantStatus                         int
+	}{
+		{"bad json", http.MethodPost, "/task-spaces", "{", "invalid", http.StatusBadRequest},
+		{"empty name", http.MethodPost, "/task-spaces", `{"name":"","base_dir":"/tmp","target_branch":"main","agent":"claude"}`, "invalid", http.StatusBadRequest},
+		{"missing revision", http.MethodPatch, "/task-spaces/sp_x", `{"name":"n"}`, "invalid", http.StatusBadRequest},
+		{"get missing", http.MethodGet, "/task-spaces/sp_nope", "", "not_found", http.StatusNotFound},
+		{"method not allowed", http.MethodDelete, "/task-spaces", "", "invalid", http.StatusMethodNotAllowed},
+	} {
+		rec := doJSON(t, h, tc.method, tc.path, tc.body, nil)
+		if rec.Code != tc.wantStatus || !strings.Contains(rec.Body.String(), `"code":"`+tc.wantCode+`"`) {
+			t.Errorf("%s: status = %d body=%s", tc.name, rec.Code, rec.Body.String())
+		}
+		if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+			t.Errorf("%s: content-type = %q", tc.name, ct)
+		}
+	}
+
+	rec := doJSON(t, h, http.MethodGet, "/nope", "", nil)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
+		t.Fatalf("unknown path status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// A valid space still works after all the error cases.
+	space := validSpace(t)
+	body, _ := json.Marshal(space)
+	rec = doJSON(t, h, http.MethodPost, "/task-spaces", string(body), nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create after errors status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}

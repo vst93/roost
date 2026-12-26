@@ -78,6 +78,10 @@ type Config struct {
 	// the server was already current). The handler answers before the restart
 	// happens; the hook itself schedules it. Nil on the built-in relay.
 	ServerUpdate func(ctx context.Context, version string) (newVersion string, restarting bool, err error)
+	// Tasks is the optional Tasks API handler mounted under /v1 behind the
+	// same bearer auth. Nil means the Tasks module is absent (the built-in
+	// relay never sets it).
+	Tasks http.Handler
 }
 
 // Server exposes authenticated HTTP/HTTPS and Unix-socket endpoints that proxy
@@ -281,6 +285,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/hermes-target/", s.withProxyAuth(s.handleHermesTargetProxy))
 	mux.HandleFunc("/v1/server/status", s.withAuth(s.handleServerStatus))
 	mux.HandleFunc("/v1/server/update", s.withAuth(s.handleServerUpdate))
+	if s.cfg.Tasks != nil {
+		for _, path := range []string{
+			"/v1/capabilities", "/v1/task-spaces", "/v1/task-spaces/",
+			"/v1/tasks", "/v1/tasks/", "/v1/task-events",
+		} {
+			mux.HandleFunc(path, s.withAuth(s.cfg.Tasks.ServeHTTP))
+		}
+	}
 	return s.withCORS(withGzip(mux))
 }
 

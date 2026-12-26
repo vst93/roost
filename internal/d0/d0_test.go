@@ -93,6 +93,7 @@ var wantWriters = []string{
 	"internal/service/launchd.go",
 	"internal/service/systemd.go",
 	"internal/store/platform_native.go",
+	"internal/tasks/store.go",
 	"scripts/local-observe/main.go",
 	"scripts/local-observe/search-fixture/main.go",
 	"scripts/sshverify.go",
