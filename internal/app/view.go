@@ -202,6 +202,7 @@ func (a *App) overlays() {
 	a.requestsView()
 	a.localRecoveryView()
 	a.queuesView()
+	a.tasksView()
 	a.shortcutHelpView()
 	a.herdrGuideView()
 	// The close confirmation is keyed by what it asks rather than remade
@@ -1394,6 +1395,9 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		if !a.phone() {
 			ui.Box().Style(style.Position(style.Absolute), style.Left(Space12), style.Bottom(paneInset+Space4), style.ZIndex(4)).Children(func() {
 				a.sidebarSettings()
+			})
+			ui.Box().Style(style.Position(style.Absolute), style.Left(Space12), style.Bottom(paneInset+Space4+a.actionSize()+Space8), style.ZIndex(4)).Children(func() {
+				a.sidebarTasks()
 			})
 		}
 	})

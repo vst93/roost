@@ -550,6 +550,7 @@ type App struct {
 	queueExpanded              bool
 	queueDetail                *queueDetailState
 	queues                     *queueOverview
+	tasks                      *tasksOverview
 	confirm                    confirmState
 	updates                    updateState
 	updateHooks                updateHooks
