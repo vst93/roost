@@ -3134,7 +3134,7 @@ func (a *App) transcriptItems() []transcriptItem {
 	for _, it := range transcriptLayout(evs, a.thinkingMode()) {
 		if liveReply && it.group == nil && it.thinking == nil && it.index == live {
 			it.preview = true
-			it.ev = core.Event{ID: livePreviewID, Kind: preview.Kind, Role: preview.Role, Streaming: true}
+			it.ev = core.Event{ID: livePreviewID, Kind: preview.Kind, Role: preview.Role, Streaming: preview.Streaming}
 		}
 		if rc, ok := replies[it.last]; ok {
 			it.reply = rc

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -73,5 +74,62 @@ func TestAStreamingReplyKeepsItsRowAndTheReadersPlace(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "tail line") {
 		t.Fatalf("the grown text is not on screen at the end: %v", tt.Texts())
+	}
+}
+
+// A long reply that has finished streams is measured once the row settles:
+// the live tail row used to be built with Streaming always true, so after the
+// snapshot replaced the streamed tail the tall row kept its stale streaming
+// height and only a refresh (a fold click) re-measured it and revealed the
+// content above the folds.
+func TestAFinishedLongReplySettlesWithoutARelayout(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "ios"
+	a.hasSel.Set(true)
+	a.selected.Set(core.SessionKey{Source: "demo", ID: "s1"})
+
+	var answer strings.Builder
+	for i := 0; i < 400; i++ {
+		fmt.Fprintf(&answer, "PARA%04d the answer grows here.\n\n", i)
+	}
+	a.transcript.Set([]core.Event{{ID: "u1", Kind: core.EventMessage, Role: core.RoleUser, Text: "question"}})
+	a.following.Set(true)
+	a.preview.Set(&core.Event{ID: "delta", Kind: core.EventMessage, Role: core.RoleAssistant, Streaming: true, Text: answer.String()})
+
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	tt.Frame()
+
+	// The snapshot carries the reply and the folds that follow it.
+	a.transcript.Set(append(a.transcript.Get(),
+		core.Event{ID: "a1", Kind: core.EventMessage, Role: core.RoleAssistant, Text: answer.String()},
+		core.Event{ID: "th1", Kind: core.EventThinking, Role: core.RoleAssistant, Text: "thinking one"},
+		core.Event{ID: "th2", Kind: core.EventThinking, Role: core.RoleAssistant, Text: "thinking two"},
+		core.Event{ID: "tl1", Kind: core.EventTool, Role: core.RoleTool, Tool: "Read", Title: "r", Text: "x"},
+		core.Event{ID: "tl2", Kind: core.EventTool, Role: core.RoleTool, Tool: "Grep", Title: "g", Text: "y"},
+	))
+	tt.Frame()
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	tt.Frame()
+
+	// The turn ends: the reply is done and the window refreshes.
+	a.finishStream()
+	a.refresh()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	tt.Frame()
+
+	items := a.transcriptFeed.Peek()
+	last := items[len(items)-1]
+	if !last.preview || last.ev.Streaming {
+		t.Fatalf("the finished reply's tail row is still streaming: %+v", last)
+	}
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "PARA0399") {
+		t.Fatalf("the tail of the long finished reply is not on screen: %v", tt.Texts())
 	}
 }
