@@ -32,6 +32,14 @@ type settingsPageGroup struct {
 	pages    []settingsPage
 }
 
+// settingsPageHiddenOnPhone reports whether a preference page only makes
+// sense with a local environment. A phone has no local sources and never runs
+// the built-in relay server, so the shortcut help sheet and the relay page are
+// dropped from its settings index; the desktop navigation keeps both.
+func settingsPageHiddenOnPhone(page settingsPage) bool {
+	return page == settingsShortcutsPage || page == settingsRelayPage
+}
+
 var settingsPreferenceGroups = []settingsPageGroup{
 	{titleKey: "settings.groupPreferences", pages: []settingsPage{settingsGeneralPage, settingsShortcutsPage, settingsAppearancePage, settingsChatPage, settingsTerminalPage}},
 	{titleKey: "settings.groupSharing", pages: []settingsPage{settingsRelayPage}},

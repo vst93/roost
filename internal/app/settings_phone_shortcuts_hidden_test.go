@@ -16,8 +16,8 @@ func phoneSettingsRootFixture(t *testing.T, platform string) *App {
 }
 
 // The phone settings index lists each preference page once, without the
-// desktop-only shortcuts page and without an orphaned divider where the row
-// used to be.
+// desktop-only shortcuts page or the built-in relay server page, and without
+// an orphaned divider or an empty "sharing" card where those rows used to be.
 func TestPhoneSettingsRootHidesShortcutsPage(t *testing.T) {
 	for _, platform := range []string{"ios", "android"} {
 		a := phoneSettingsRootFixture(t, platform)
@@ -32,6 +32,15 @@ func TestPhoneSettingsRootHidesShortcutsPage(t *testing.T) {
 		}
 		if _, ok := tt.Find(S("settings.shortcutsShort")); ok {
 			t.Fatalf("%s: phone settings root still lists a shortcuts entry", platform)
+		}
+		if _, ok := tt.Find(S("settings.relayTitle")); ok {
+			t.Fatalf("%s: phone settings root still lists the relay server page", platform)
+		}
+		if _, ok := tt.Find(S("settings.relayShort")); ok {
+			t.Fatalf("%s: phone settings root still lists a relay server entry", platform)
+		}
+		if _, ok := tt.Find(S("settings.groupSharing")); ok {
+			t.Fatalf("%s: phone settings root still shows the empty sharing group heading", platform)
 		}
 		general, ok := tt.Find(S("settings.general"))
 		if !ok {
@@ -71,6 +80,9 @@ func TestDesktopSettingsNavigationKeepsShortcutsPage(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.Find(S("settings.shortcuts")); !ok {
 		t.Fatal("desktop settings navigation lost the shortcuts page")
+	}
+	if _, ok := tt.Find(S("settings.relayTitle")); !ok {
+		t.Fatal("desktop settings navigation lost the relay server page")
 	}
 	tt.Close()
 }

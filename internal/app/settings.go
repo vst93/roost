@@ -246,21 +246,29 @@ func (a *App) phoneSettingsRoot() ui.Element {
 				return fmt.Sprintf("%s %d · %s %d", S("local.title"), len(groupSources(localSources)), S("remote.title"), len(groupSources(remoteSources)))
 			}
 			pageCard := func(group settingsPageGroup) {
+				// Phones have no local environment, so the desktop-only
+				// shortcut help and built-in relay server pages have no
+				// place in the index: the desktop sheet keeps those rows,
+				// the phone list skips them so the card leads with the
+				// visible rows and their dividers count only what is
+				// there. A group whose pages are all hidden is skipped
+				// whole so it leaves no heading and no empty card.
+				pages := make([]settingsPage, 0, len(group.pages))
+				for _, page := range group.pages {
+					if a.phone() && settingsPageHiddenOnPhone(page) {
+						continue
+					}
+					pages = append(pages, page)
+				}
+				if len(pages) == 0 {
+					return
+				}
 				section(group.titleKey, func() {
 					card(func() {
-						// Phones have no shortcut help page in the index: the
-						// desktop sheet keeps that row, the phone list skips it so
-						// the card leads with the visible rows and their dividers
-						// count only what is there.
-						visible := 0
-						for _, page := range group.pages {
-							if a.phone() && page == settingsShortcutsPage {
-								continue
-							}
-							if visible > 0 {
+						for i, page := range pages {
+							if i > 0 {
 								sep()
 							}
-							visible++
 							page := page
 							row("page-"+itoa(int(page)), page.title(), page.icon(), nil, func() {
 								a.settingsRoot = false
