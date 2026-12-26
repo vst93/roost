@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -63,6 +64,17 @@ type tasksOverview struct {
 	// rev guards the write-back of a read in flight: a response for an older
 	// environment or space must not overwrite what the person chose since.
 	rev int
+
+	// Detail view: task is the open task id, empty shows the list.
+	task string
+	// detailRev guards only detail reads, so a list refresh does not drop them.
+	detailRev int
+	detail    *tasks.Task
+	runs      []tasks.Run
+	events    []tasks.Event
+	detailErr string
+	busy      bool
+	actionErr string
 }
 
 func (a *App) openTasks() {
@@ -78,6 +90,13 @@ func (a *App) openTasks() {
 	t.list = nil
 	t.err = ""
 	t.loaded = false
+	t.task = ""
+	t.detail = nil
+	t.runs = nil
+	t.events = nil
+	t.detailErr = ""
+	t.actionErr = ""
+	t.busy = false
 	if envs := a.taskEnvs(); len(envs) > 0 {
 		t.env = envs[0].Source
 	}
@@ -109,6 +128,10 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 	t.spaces = nil
 	t.list = nil
 	t.loaded = false
+	t.task = ""
+	t.detail = nil
+	t.runs = nil
+	t.events = nil
 	a.refreshTasks()
 }
 
@@ -121,6 +144,10 @@ func (a *App) selectTasksSpace(id string) {
 	t.space = id
 	t.list = nil
 	t.loaded = false
+	t.task = ""
+	t.detail = nil
+	t.runs = nil
+	t.events = nil
 	a.refreshTasks()
 }
 
@@ -183,6 +210,169 @@ func (a *App) refreshTasks() {
 			a.bump()
 		})
 	}()
+}
+
+// openTaskDetail shows one task and reads its runs and events.
+func (a *App) openTaskDetail(id string) {
+	t := a.tasks
+	if t == nil {
+		return
+	}
+	t.task = id
+	t.detail = nil
+	t.runs = nil
+	t.events = nil
+	t.detailErr = ""
+	t.actionErr = ""
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		t.detailErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	t.detailRev++
+	rev := t.detailRev
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, nil, env.Token)
+		task, runs, err := cl.GetTask(ctx, id)
+		var events []tasks.Event
+		if err == nil {
+			events, _, err = cl.ListEvents(ctx, tasks.EventFilter{TaskID: id})
+		}
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.detailRev != rev || !cur.open || cur.task != id {
+				return
+			}
+			if err != nil {
+				cur.detailErr = err.Error()
+				cur.detail = nil
+				cur.runs = nil
+				cur.events = nil
+			} else {
+				cur.detail = &task
+				cur.runs = runs
+				cur.events = tailEvents(events, 20)
+			}
+			a.bump()
+		})
+	}()
+}
+
+// tailEvents keeps the newest n events in seq order.
+func tailEvents(events []tasks.Event, n int) []tasks.Event {
+	if len(events) <= n {
+		return events
+	}
+	return events[len(events)-n:]
+}
+
+// closeTaskDetail returns from the detail view to the list.
+func (a *App) closeTaskDetail() {
+	t := a.tasks
+	if t == nil {
+		return
+	}
+	t.detailRev++
+	t.task = ""
+	t.detail = nil
+	t.runs = nil
+	t.events = nil
+	t.detailErr = ""
+	t.actionErr = ""
+	a.refresh()
+}
+
+// taskAction runs one state action on the open task and reloads it on success.
+func (a *App) taskAction(action string) {
+	t := a.tasks
+	if t == nil || t.busy || t.detail == nil {
+		return
+	}
+	id := t.detail.ID
+	if action == "approve" {
+		sha := ""
+		if len(t.runs) > 0 {
+			sha = t.runs[len(t.runs)-1].Delivery.CandidateSHA
+		}
+		if sha == "" {
+			t.actionErr = S("tasks.action.noCandidate")
+			a.refresh()
+			return
+		}
+		a.runTaskAction(id, action, sha)
+		return
+	}
+	a.runTaskAction(id, action, "")
+}
+
+// runTaskAction posts the action in the background; approve carries candidate.
+func (a *App) runTaskAction(id, action, candidate string) {
+	t := a.tasks
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		t.actionErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	t.busy = true
+	t.actionErr = ""
+	t.detailRev++
+	rev := t.detailRev
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, nil, env.Token)
+		var err error
+		if action == "approve" {
+			_, err = cl.ApproveTask(ctx, id, candidate)
+		} else {
+			_, _, err = cl.TaskAction(ctx, id, action, "")
+		}
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.detailRev != rev || cur.task != id {
+				return
+			}
+			cur.busy = false
+			if err != nil {
+				cur.actionErr = err.Error()
+				a.bump()
+				return
+			}
+			a.refreshTasks()
+			a.openTaskDetail(id)
+		})
+	}()
+}
+
+// taskActionLabel names the one state action the detail view offers.
+func (a *App) taskActionLabel(st tasks.State) string {
+	switch st {
+	case tasks.StateBacklog:
+		return S("tasks.action.start")
+	case tasks.StateQueued, tasks.StateRunning, tasks.StateIntegrating:
+		return S("tasks.action.cancel")
+	case tasks.StateReview:
+		return S("tasks.action.approve")
+	case tasks.StateBlocked:
+		return S("tasks.action.retry")
+	case tasks.StateDone, tasks.StateCanceled:
+		return S("tasks.action.reopen")
+	}
+	return ""
 }
 
 func (a *App) taskStateColor(st tasks.State) s.Color {
@@ -258,7 +448,16 @@ func (a *App) tasksSignature() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|", t.env, t.space, t.loading, t.loaded, t.err)
+	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr)
+	if t.detail != nil {
+		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
+	}
+	for _, r := range t.runs {
+		fmt.Fprintf(&b, "r:%s:%s:%s;", r.ID, r.State, r.Delivery.CandidateSHA)
+	}
+	for _, ev := range t.events {
+		fmt.Fprintf(&b, "v:%d:%s;", ev.Seq, ev.Kind)
+	}
 	for _, e := range a.taskEnvs() {
 		fmt.Fprintf(&b, "e:%s:%s;", e.Source, e.Name)
 	}
@@ -314,6 +513,11 @@ func (a *App) tasksBody() {
 	if t.err != "" {
 		ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
 	}
+	if t.task != "" {
+		a.taskDetailBody(t)
+		ui.Text(S("tasks.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
+		return
+	}
 	switch {
 	case len(envs) == 0:
 		ui.Text(S("tasks.noEnv")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
@@ -326,7 +530,8 @@ func (a *App) tasksBody() {
 			ui.ScrollView().Key("tasks-list").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 					for _, tk := range t.list {
-						ui.Row().Key(tk.ID).Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space8, Space8)).Children(func() {
+						tk := tk
+						i := ui.Row().Key(tk.ID).Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space8, Space8)).Children(func() {
 							ui.Text(string(tk.State)).Style(
 								s.FontSize(10), s.TextColor(a.taskStateColor(tk.State)),
 								s.Padding(2, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated), s.NoShrink(true),
@@ -334,6 +539,7 @@ func (a *App) tasksBody() {
 							ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 							ui.Text(shortTaskID(tk.ID)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 						})
+						i.OnClick(func() { a.openTaskDetail(tk.ID) })
 					}
 				})
 			})
@@ -343,6 +549,159 @@ func (a *App) tasksBody() {
 		}
 	}
 	ui.Text(S("tasks.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
+}
+
+// taskActionName is the API action the detail view offers for a state.
+func taskActionName(st tasks.State) string {
+	switch st {
+	case tasks.StateBacklog:
+		return "start"
+	case tasks.StateQueued, tasks.StateRunning, tasks.StateIntegrating:
+		return "cancel"
+	case tasks.StateReview:
+		return "approve"
+	case tasks.StateBlocked:
+		return "retry"
+	case tasks.StateDone, tasks.StateCanceled:
+		return "reopen"
+	}
+	return ""
+}
+
+// taskEventsPayload clips an event payload to one short line.
+func taskEventsPayload(ev tasks.Event) string {
+	var raw string
+	switch v := ev.Payload.(type) {
+	case nil:
+		return ""
+	case string:
+		raw = v
+	case []byte:
+		raw = string(v)
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return ""
+		}
+		raw = string(b)
+	}
+	runes := []rune(raw)
+	if len(runes) > 120 {
+		return string(runes[:120]) + "…"
+	}
+	return raw
+}
+
+// taskDetailBody renders one task: header, fields, runs, events and actions.
+func (a *App) taskDetailBody(t *tasksOverview) {
+	if t.detailErr != "" {
+		ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+	}
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+		back := a.button(S("tasks.back"))
+		back.OnClick(func() { a.closeTaskDetail() })
+	})
+	d := t.detail
+	if d == nil {
+		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		return
+	}
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Start)).Children(func() {
+		ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
+		ui.Text(string(d.State)).Style(
+			s.FontSize(10), s.TextColor(a.taskStateColor(d.State)),
+			s.Padding(2, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated), s.NoShrink(true),
+		)
+	})
+	meta := shortTaskID(d.ID)
+	if d.Priority != 0 {
+		meta += fmt.Sprintf(" · p%d", d.Priority)
+	}
+	ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+	if len(d.Deps) > 0 {
+		ui.Text("deps: "+strings.Join(d.Deps, ", ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
+	}
+	if d.Body != "" {
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			ui.Text(S("tasks.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+			ui.Text(d.Body).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(4))
+		})
+	}
+	if d.Acceptance != "" {
+		ui.Text(d.Acceptance).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(3))
+	}
+	ui.ScrollView().Key("tasks-detail").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
+			a.taskDetailRuns(t)
+			a.taskDetailEvents(t)
+		})
+	})
+	a.taskDetailActions(t)
+}
+
+func (a *App) taskDetailRuns(t *tasksOverview) {
+	ui.Text(S("tasks.runs")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+	if len(t.runs) == 0 {
+		return
+	}
+	runs := t.runs
+	if len(runs) > 3 {
+		runs = runs[len(runs)-3:]
+	}
+	for _, r := range runs {
+		line := fmt.Sprintf("%s / %s", r.State, r.Phase)
+		if r.Workspace.Branch != "" {
+			line += " · " + r.Workspace.Branch
+		}
+		sha := r.Delivery.CandidateSHA
+		if len(sha) > 8 {
+			sha = sha[:8]
+		}
+		if sha != "" || r.Delivery.Verified || r.Delivery.Pushed {
+			line += fmt.Sprintf(" · %s verified=%t pushed=%t", sha, r.Delivery.Verified, r.Delivery.Pushed)
+		}
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			ui.Text(line).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
+			if r.Delivery.Note != "" {
+				ui.Text(r.Delivery.Note).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(2))
+			}
+		})
+	}
+}
+
+func (a *App) taskDetailEvents(t *tasksOverview) {
+	ui.Text(S("tasks.events")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+	for _, ev := range t.events {
+		line := fmt.Sprintf("#%d %s %s", ev.Seq, ev.Kind, taskEventsPayload(ev))
+		ui.Text(strings.TrimSpace(line)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(1), s.Ellipsis("…"))
+	}
+}
+
+func (a *App) taskDetailActions(t *tasksOverview) {
+	d := t.detail
+	if d == nil {
+		return
+	}
+	label := a.taskActionLabel(d.State)
+	action := taskActionName(d.State)
+	if label == "" || action == "" {
+		return
+	}
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+		if t.busy {
+			label = S("tasks.action.busy")
+		}
+		b := a.primaryButton(label).Disabled(t.busy)
+		b.OnClick(func() {
+			if t.busy {
+				return
+			}
+			a.taskAction(action)
+		})
+	})
+	if t.actionErr != "" {
+		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+	}
 }
 
 // shortTaskID keeps the tail of a task id, which is the part a person can tell

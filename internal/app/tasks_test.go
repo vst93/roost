@@ -1,11 +1,16 @@
 package app
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
+	"github.com/vst93/roost/internal/tasks"
 )
 
 // The environment list is the Relay connections already configured: no probe,
@@ -66,4 +71,69 @@ func TestTasksViewOpensEmptyWithoutAnEnvironment(t *testing.T) {
 		t.Fatalf("panel missing its title or environment chip; texts = %q", tt.Texts())
 	}
 	a.closeTasks()
+}
+
+// The detail view loads one task with its runs and events, and its state
+// action posts to the API and reloads the task in its new state.
+func TestTaskDetailActions(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	space, err := st.CreateSpace(ctx, tasks.Space{
+		Name: "demo", BaseDir: t.TempDir(), Agent: "claude", TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, tasks.Task{SpaceID: space.ID, Title: "detail me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = r.URL.Path[3:]
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true}
+
+	a.openTaskDetail(task.ID)
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil
+	})
+	if a.tasks.detail.ID != task.ID {
+		t.Fatalf("detail = %+v, want %s", a.tasks.detail, task.ID)
+	}
+	if len(a.tasks.events) == 0 {
+		t.Fatal("detail has no events")
+	}
+	a.taskAction("start")
+	waitForApp(t, a, func() bool {
+		return a.tasks.detail != nil && !a.tasks.busy && a.tasks.detail.State == tasks.StateQueued
+	})
+	if a.tasks.actionErr != "" {
+		t.Fatalf("actionErr = %q", a.tasks.actionErr)
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.back")) || !tt.HasText(S("tasks.runs")) {
+		t.Fatalf("detail missing its back button or runs heading; texts = %q", tt.Texts())
+	}
 }
