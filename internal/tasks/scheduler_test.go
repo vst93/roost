@@ -1,0 +1,344 @@
+package tasks
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeHerdrState is a mutable herdr TUI double for scheduler tests.
+type fakeHerdrState struct {
+	mu    sync.Mutex
+	panes []herdrPane
+	calls []herdrSeen
+	next  int
+}
+
+func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
+	t.Helper()
+	st := &fakeHerdrState{}
+	sock, _ := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		st.calls = append(st.calls, herdrSeen{method, params})
+		switch method {
+		case "pane.list":
+			return map[string]any{"panes": append([]herdrPane(nil), st.panes...)}, nil
+		case "workspace.create":
+			st.next++
+			ws := "ws_" + itoa(st.next)
+			pn := "pn_" + itoa(st.next)
+			st.panes = append(st.panes, herdrPane{
+				PaneID: pn, WorkspaceID: ws, Agent: "codex", AgentStatus: "running",
+			})
+			return map[string]any{
+				"workspace": map[string]any{"workspace_id": ws},
+				"root_pane": map[string]any{"pane_id": pn},
+			}, nil
+		case "agent.start", "agent.prompt", "workspace.close":
+			return map[string]any{"ok": true}, nil
+		}
+		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
+	})
+	return st, sock
+}
+
+func itoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}
+
+func (s *fakeHerdrState) setStatus(status string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.panes {
+		s.panes[i].AgentStatus = status
+	}
+}
+
+func (s *fakeHerdrState) addPane(paneID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.panes = append(s.panes, herdrPane{PaneID: paneID, WorkspaceID: "ws_manual", Agent: "codex", AgentStatus: "running"})
+}
+
+func (s *fakeHerdrState) callsOf(method string) []herdrSeen {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []herdrSeen
+	for _, c := range s.calls {
+		if c.Method == method {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func waitPrompted(t *testing.T, herdr *fakeHerdrState) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(herdr.callsOf("agent.prompt")) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("no prompt sent")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func startScheduler(t *testing.T, sock string) (*Store, *Module, string) {
+	t.Helper()
+	hermeticGit(t)
+	dir := t.TempDir()
+	st, err := Open(filepath.Join(dir, "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	mod := NewModule(st, dir, sock)
+	mod.tick = 30 * time.Millisecond
+	mod.idleDelay = 0
+	return st, mod, dir
+}
+
+func waitTaskState(t *testing.T, st *Store, id string, want State) Task {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		task, err := st.GetTask(context.Background(), id)
+		if err == nil && task.State == want {
+			return task
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("task %s state = %q (%v), want %s", id, task.State, err, want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func createQueuedTask(t *testing.T, st *Store, spID, title string, deps ...string) Task {
+	t.Helper()
+	ctx := context.Background()
+	task, err := st.CreateTask(ctx, Task{SpaceID: spID, Title: title, Deps: deps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err = st.TransitionTask(ctx, task.ID, StateQueued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task
+}
+
+func TestSchedulerRunsTask(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, dir := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Add the widget")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateReview)
+
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+	if !HasBranch(ctx, repo, "roost/task-"+task.ID) {
+		t.Fatal("worktree branch missing")
+	}
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if run.Workspace.Path != wt || run.Workspace.Branch != "roost/task-"+task.ID ||
+		run.Workspace.BaseSHA == "" || run.Delivery.SourceSHA == "" {
+		t.Fatalf("run = %+v", run)
+	}
+	prompts := herdr.callsOf("agent.prompt")
+	if len(prompts) == 0 {
+		t.Fatal("no prompt sent")
+	}
+	text, _ := prompts[0].Params["text"].(string)
+	if !strings.Contains(text, "Add the widget") {
+		t.Fatalf("prompt = %q", text)
+	}
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawRunState, sawTaskState bool
+	for _, ev := range events {
+		if ev.Kind == "run.state" {
+			sawRunState = true
+		}
+		if ev.Kind == "task.state" {
+			sawTaskState = true
+		}
+	}
+	if !sawRunState || !sawTaskState {
+		t.Fatalf("events missing run.state/task.state: %+v", events)
+	}
+}
+
+func TestSchedulerRespectsConcurrencyAndDeps(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := createQueuedTask(t, st, sp.ID, "Task A")
+	b := createQueuedTask(t, st, sp.ID, "Task B", a.ID)
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	time.Sleep(150 * time.Millisecond)
+	taskB, err := st.GetTask(ctx, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if taskB.State != StateQueued {
+		t.Fatalf("task B state = %q while A runs, want queued", taskB.State)
+	}
+
+	herdr.setStatus("idle")
+	waitTaskState(t, st, a.ID, StateReview)
+	// Deps gate on done, not review: B stays queued until A is approved.
+	time.Sleep(150 * time.Millisecond)
+	if taskB, err := st.GetTask(ctx, b.ID); err != nil || taskB.State != StateQueued {
+		t.Fatalf("task B = %+v err=%v, want queued while A is in review", taskB, err)
+	}
+	if _, err := st.TransitionTask(ctx, a.ID, StateDone); err != nil {
+		t.Fatal(err)
+	}
+	waitTaskState(t, st, b.ID, StateRunning)
+
+	// The A→review transition must precede B→running in the event log.
+	events, _, err := st.ListEvents(ctx, EventFilter{Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seqAReview, seqBRunning := int64(0), int64(0)
+	for _, ev := range events {
+		if ev.Kind != "task.state" {
+			continue
+		}
+		raw, _ := json.Marshal(ev.Payload)
+		var p struct{ From, To string }
+		_ = json.Unmarshal(raw, &p)
+		if ev.TaskID == a.ID && p.To == "review" && seqAReview == 0 {
+			seqAReview = ev.Seq
+		}
+		if ev.TaskID == b.ID && p.To == "running" && seqBRunning == 0 {
+			seqBRunning = ev.Seq
+		}
+	}
+	if seqAReview == 0 || seqBRunning == 0 || seqAReview > seqBRunning {
+		t.Fatalf("A review seq=%d, B running seq=%d", seqAReview, seqBRunning)
+	}
+}
+
+func TestSchedulerRecoveryDoesNotResend(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Interrupted")
+	if _, err := st.TransitionTask(ctx, task.ID, StateRunning); err != nil {
+		t.Fatal(err)
+	}
+	run, err := st.CreateRun(ctx, Run{
+		TaskID:  task.ID,
+		State:   RunRunning,
+		Phase:   "prompting",
+		Session: SessionRef{PaneID: "pn_manual", Agent: "codex"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	herdr.addPane("pn_manual")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateBlocked)
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) == 0 || runs[0].ID != run.ID || runs[0].State != RunFailed {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	if prompts := herdr.callsOf("agent.prompt"); len(prompts) != 0 {
+		t.Fatalf("recovery resent prompt: %+v", prompts)
+	}
+}
+
+func TestSchedulerCancelStopsDispatch(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Never mind")
+	if _, err := st.TransitionTask(ctx, task.ID, StateCanceled); err != nil {
+		t.Fatal(err)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	time.Sleep(200 * time.Millisecond)
+	got, err := st.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != StateCanceled {
+		t.Fatalf("task state = %q, want canceled", got.State)
+	}
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 0 {
+		t.Fatalf("canceled task got runs: %+v err=%v", runs, err)
+	}
+	if prompts := herdr.callsOf("agent.prompt"); len(prompts) != 0 {
+		t.Fatalf("canceled task was prompted: %+v", prompts)
+	}
+}

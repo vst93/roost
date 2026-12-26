@@ -48,8 +48,9 @@ type options struct {
 	statusJSON   bool
 	configPath   string
 
-	tasks    bool
-	tasksDir string
+	tasks     bool
+	tasksDir  string
+	herdrSock string
 }
 
 func parseFlags(args []string, output io.Writer, getenv func(string) string) (options, error) {
@@ -222,6 +223,7 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 	opts.configPath = *flConfig
 	opts.tasks = *flTasks
 	opts.tasksDir = *flTasksDir
+	opts.herdrSock = *flHerdrSock
 	return opts, nil
 }
 
@@ -311,6 +313,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "roostd: %v\n", err)
 		return 1
 	}
+	var tasksMod *tasks.Module
 	if opts.tasks {
 		dir := opts.tasksDir
 		if dir == "" {
@@ -327,13 +330,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		defer st.Close()
-		opts.cfg.Tasks = tasks.NewHandler(st)
+		tasksMod = tasks.NewModule(st, dir, opts.herdrSock)
+		opts.cfg.Tasks = tasksMod.Handler()
 	}
 	opts.cfg.ServerStatus = serverStatusPayload
 	opts.cfg.ServerUpdate = remoteServerUpdate
 	srv := relay.NewServer(opts.cfg)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if tasksMod != nil {
+		tasksMod.Start(ctx)
+		defer tasksMod.Close()
+	}
 	if err := srv.Start(ctx); err != nil {
 		fmt.Fprintf(stderr, "roostd: %v\n", err)
 		return 1
