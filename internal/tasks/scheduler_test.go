@@ -141,6 +141,7 @@ func TestSchedulerRunsTask(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 2,
+		ManualAccept: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -203,6 +204,7 @@ func TestSchedulerRespectsConcurrencyAndDeps(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		ManualAccept: true,
 	})
 	if err != nil {
 		t.Fatal(err)

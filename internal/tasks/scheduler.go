@@ -29,6 +29,10 @@ type Module struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+
+	// integMu guards integLocks, which serializes integration work per repo.
+	integMu    sync.Mutex
+	integLocks map[string]*sync.Mutex
 }
 
 // NewModule builds a scheduler over st whose worktrees live under dir and
@@ -394,10 +398,33 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	if err := m.saveRun(ctx, run); err != nil {
 		return
 	}
-	if _, err := m.st.TransitionRun(ctx, run.ID, RunReview, ""); err != nil {
+	sp, err := m.st.GetSpace(ctx, task.SpaceID)
+	if err != nil {
 		return
 	}
-	_, _ = m.st.TransitionTask(ctx, run.TaskID, StateReview)
+	if sp.ManualAccept {
+		if _, err := m.st.TransitionRun(ctx, run.ID, RunReview, ""); err != nil {
+			return
+		}
+		_, _ = m.st.TransitionTask(ctx, task.ID, StateReview)
+		return
+	}
+	if _, err := m.st.TransitionTask(ctx, task.ID, StateIntegrating); err != nil {
+		return
+	}
+	if _, err := m.st.TransitionRun(ctx, run.ID, RunRunning, "integrating"); err != nil {
+		return
+	}
+	if err := m.deliverCandidate(ctx, run, task, sp); err != nil {
+		m.failRun(ctx, run, err.Error())
+		_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
+		return
+	}
+	if err := m.completeDelivery(ctx, run, task, sp); err != nil {
+		m.failRun(ctx, run, err.Error())
+		_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
+		return
+	}
 }
 
 func (m *Module) pollActive(ctx context.Context) {

@@ -480,6 +480,45 @@ func BranchCheckout(ctx context.Context, repoDir, branch string) (string, bool, 
 	return "", false, false
 }
 
+// ResetHard moves dir's HEAD, index and worktree to sha, discarding any
+// uncommitted or staged leftovers.
+func ResetHard(ctx context.Context, dir, sha string) error {
+	_, err := runGit(ctx, dir, "reset", "--hard", sha)
+	return err
+}
+
+// DeleteBranch deletes a local branch with a safe (non-force) delete; git
+// refuses if the branch is not merged.
+func DeleteBranch(ctx context.Context, repoDir, branch string) error {
+	if err := validateBranch(branch); err != nil {
+		return err
+	}
+	_, err := runGit(ctx, repoDir, "branch", "-d", branch)
+	return err
+}
+
+// EnsureDetachedWorktree makes path a detached worktree of repoDir at sha.
+// A missing path is added; an existing path is checked out detached at sha and
+// failures are returned as-is (an unrelated directory is never removed).
+// Finally path is reset hard to sha so any leftover state is cleared.
+func EnsureDetachedWorktree(ctx context.Context, repoDir, path, sha string) error {
+	if path == "" {
+		return ValidationError{Field: "path", Problem: "must not be empty"}
+	}
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		if _, err := runGit(ctx, repoDir, "worktree", "add", "--detach", path, sha); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	} else {
+		if _, err := runGit(ctx, path, "checkout", "--detach", "--quiet", sha); err != nil {
+			return err
+		}
+	}
+	return ResetHard(ctx, path, sha)
+}
+
 // PushBranch pushes branch to remote without force and returns the trimmed
 // summary output. Failures come back as-is, truncated to 300 characters.
 func PushBranch(ctx context.Context, repoDir, remote, branch string) (string, error) {

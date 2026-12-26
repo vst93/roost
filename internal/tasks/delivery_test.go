@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -203,5 +204,160 @@ func TestRunHook(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 3*time.Second {
 		t.Fatalf("cancelled hook took %v, expected a quick return", elapsed)
+	}
+}
+
+// agentHerdr returns a fake herdr whose agent runs onPrompt in the worktree the
+// prompt names and then goes idle, so the scheduler finishes the run.
+func agentHerdr(t *testing.T, onPrompt func(workDir string)) string {
+	t.Helper()
+	var (
+		mu    sync.Mutex
+		panes []herdrPane
+		next  int
+	)
+	workDirOf := func(text string) string {
+		for _, line := range strings.Split(text, "\n") {
+			if strings.HasPrefix(line, "Work directory: ") {
+				return strings.TrimSpace(strings.TrimPrefix(line, "Work directory: "))
+			}
+		}
+		return ""
+	}
+	sock, _ := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch method {
+		case "pane.list":
+			return map[string]any{"panes": append([]herdrPane(nil), panes...)}, nil
+		case "workspace.create":
+			next++
+			ws, pn := "ws_"+itoa(next), "pn_"+itoa(next)
+			panes = append(panes, herdrPane{PaneID: pn, WorkspaceID: ws, Agent: "codex", AgentStatus: "running"})
+			return map[string]any{
+				"workspace": map[string]any{"workspace_id": ws},
+				"root_pane": map[string]any{"pane_id": pn},
+			}, nil
+		case "agent.start", "workspace.close":
+			return map[string]any{"ok": true}, nil
+		case "agent.prompt":
+			text, _ := params["text"].(string)
+			if onPrompt != nil {
+				onPrompt(workDirOf(text))
+			}
+			for i := range panes {
+				if panes[i].PaneID == params["target"] {
+					panes[i].AgentStatus = "idle"
+				}
+			}
+			return map[string]any{"ok": true}, nil
+		}
+		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
+	})
+	return sock
+}
+
+func TestAutoDeliveryFastForwards(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	bare := t.TempDir()
+	gitIn(t, bare, "init", "--bare")
+	gitIn(t, repo, "remote", "add", "origin", bare)
+
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "done.txt"), []byte("done\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "auto", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Remote: "origin", AutoPush: true, ManualAccept: false,
+		Hooks: Hooks{Verify: "test -f done.txt"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Write done.txt")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateDone)
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if run.State != RunDone || run.Delivery.FinalSHA == "" {
+		t.Fatalf("run = %+v", run)
+	}
+	if !run.Delivery.Verified || !run.Delivery.Pushed {
+		t.Fatalf("delivery = %+v, want verified and pushed", run.Delivery)
+	}
+	if run.Delivery.CandidateSHA != run.Delivery.FinalSHA {
+		t.Fatalf("candidate %s != final %s", run.Delivery.CandidateSHA, run.Delivery.FinalSHA)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != run.Delivery.FinalSHA {
+		t.Fatalf("main = %s, want %s", got, run.Delivery.FinalSHA)
+	}
+	if status := strings.TrimSpace(gitIn(t, repo, "status", "--porcelain")); status != "" {
+		t.Fatalf("target worktree not clean after fast-forward:\n%s", status)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "done.txt")); err != nil {
+		t.Fatalf("done.txt missing from main worktree: %v", err)
+	}
+	if got := strings.TrimSpace(gitIn(t, bare, "rev-parse", "refs/heads/main")); got != run.Delivery.FinalSHA {
+		t.Fatalf("remote main = %s, want %s", got, run.Delivery.FinalSHA)
+	}
+}
+
+func TestVerifyFailureBlocks(t *testing.T) {
+	ctx := context.Background()
+	repo, mainBefore := initRepoWithCommit(t)
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "done.txt"), []byte("done\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "verify", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Hooks: Hooks{Verify: "exit 1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Fails verify")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+
+	waitTaskState(t, st, task.ID, StateBlocked)
+	mod.Close()
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if run.Delivery.Verified {
+		t.Fatalf("delivery = %+v, want verified=false", run.Delivery)
+	}
+	if !strings.Contains(run.Delivery.Note, "verify failed") {
+		t.Fatalf("delivery note = %q", run.Delivery.Note)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main moved to %s after failed verify (was %s)", got, mainBefore)
+	}
+	integDir, err := mod.integDirFor(ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := strings.TrimSpace(gitIn(t, integDir, "status", "--porcelain")); status != "" {
+		t.Fatalf("integration worktree left dirty:\n%s", status)
 	}
 }
