@@ -148,3 +148,12 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - 校验：title 1..200 字符；deps 必须是同空间已存在的任务、不能含自己、不能成环；非法 → 400 invalid。
 - 执行只经 herdr TUI（`pane.list`/`workspace.create`/`agent.start`/`agent.prompt`/`workspace.close`）；
   socket 来自 roostd 的 `-herdr-tui`（或发现的默认路径），不可用时报明确错误，不换执行路径。
+
+## ADR-8 运行环境（服务器）是第一层分组（2026-12-27 用户定）
+
+- 一个「环境」= 一台运行 `roostd -tasks` 的服务器，用 `/v1/capabilities` 的 `server_id` 标识（稳定，存 tasks 库 meta）；
+  能力发现同时返回 `hostname` 供默认显示名，客户端可用自己的连接名覆盖。
+- 任务空间 / 工单 / 队列 / 交付都只属于一个环境，**不跨环境聚合、不跨环境调度、不融合多端能力**。
+- UI 层级固定为：Tasks → 环境（服务器）→ 任务空间（项目）→ 工单；客户端每个环境一个 `TaskClient`。
+- 桌面端内置 relay 不挂 Tasks（见 ADR-1）；本机要跑任务需要本机运行 `roostd -tasks`，远端则是那台机器的 roostd
+  （HTTPS 或 SSH 隧道到远端回环）。
