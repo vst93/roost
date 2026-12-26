@@ -396,28 +396,16 @@ func (a *App) sidebarFilterButton() {
 	a.sidebarFilterPanel(trigger)
 }
 
-// sidebarPhoneOverflow holds the list actions a phone's top row does not show
-// inline: creating a session (or a workspace), and the recent searches that on
-// desktop sit inside the search field.
+// sidebarPhoneOverflow holds the list's own actions that a phone's top row
+// does not show inline: creating a session (or a workspace), recent searches,
+// queues, a refresh and the shortcut reference. Actions of the open window
+// (search, disclosure, close, terminal actions) live on the window's own
+// header overflow instead, so this menu only holds what the list does.
 func (a *App) sidebarPhoneOverflow(kind inventoryKind) {
-	more := a.glassIconSquare("more", S("header.more"), a.actionSize()).Tooltip(S("header.more"))
+	more := a.mobileLiquidGlassIcon("more", S("header.more"), a.actionSize())
 	a.menuButton(more, func(m *appMenu) {
 		added := false
-		if a.originalTerminalVisible() && a.term != nil {
-			t := a.term
-			hasSnapshot, ready, keyboard := a.terminalActionState(t)
-			a.terminalMoreMenu(m, t, keyboard, ready, hasSnapshot)
-			added = true
-		} else if a.hasSel.Peek() {
-			if session, ok := a.session(); ok {
-				a.chatPhoneMenu(m, session, a.capsOf(a.selected.Peek()))
-				added = true
-			}
-		}
 		if label, run, ok := a.phoneNewActionFor(kind); ok {
-			if added {
-				m.Separator()
-			}
 			m.Item(label).Disabled(a.creatingTerminal).OnClick(run)
 			added = true
 		}

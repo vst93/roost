@@ -190,28 +190,41 @@ func (a *App) preferenceChoice(key, label string, index int, options []string, c
 	if !compactSettings() {
 		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
 	}
-	layout := ui.Row().Style(style.Align(style.Center), style.Gap(Space16))
-	if w < 540 {
-		layout = ui.Column().Style(style.Gap(Space8))
-	}
-	layout.Style(style.Padding(Space12, 0)).Children(func() {
+	// The row is made once, in the direction it lays out: a Row made and
+	// then replaced by a Column stayed in the parent as an empty child, and
+	// the parent's dividers drew a stray line where it sat.
+	body := func() {
 		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
 		row := lensRow{key: "pref-" + key, selected: index}
 		for i, name := range options {
 			row.options = append(row.options, lensOption{key: itoa(i), label: name})
 		}
 		width := min(float32(340), max(float32(220), w-2*Space16))
-		if a.phone() {
-			// The preference rows live inside a padded glass card on a phone.
-			width = max(float32(160), w-2*Space12-2*Space12)
+		trough := []style.Attr{
+			style.Width(width), style.MinWidth(width),
+			style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4)),
 		}
-		ui.Row().Style(style.Width(width), style.MinWidth(width), style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4))).Children(func() {
+		if a.phone() {
+			// The preference rows live inside a padded card on a phone: the
+			// trough fills the row's width instead of a fixed width that
+			// overran the card's inner padding on a narrow phone.
+			trough = []style.Attr{
+				style.Width(style.Fill), style.MinWidth(0),
+				style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4)),
+			}
+		}
+		ui.Row().Style(trough...).Children(func() {
 			a.lensControl([]lensRow{row}, func(_, option int) {
 				index = option
 				change(option)
 			})
 		})
-	})
+	}
+	if w < 540 {
+		ui.Column().Style(style.Padding(Space12, 0), style.Gap(Space8)).Children(body)
+		return
+	}
+	ui.Row().Style(style.Padding(Space12, 0), style.Align(style.Center), style.Gap(Space16)).Children(body)
 }
 
 func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)) {
@@ -219,17 +232,20 @@ func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)
 	if !compactSettings() {
 		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
 	}
-	layout := ui.Row().Style(style.Align(style.Center), style.Gap(Space16))
-	if w < 540 {
-		layout = ui.Column().Style(style.Gap(Space8))
-	}
-	layout.Style(style.Padding(Space12, 0)).Children(func() {
+	body := func() {
 		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
 		width := min(float32(340), max(float32(220), w-2*Space16))
-		if a.phone() {
-			width = max(float32(160), w-2*Space12-2*Space12)
+		attrs := []style.Attr{
+			style.Width(width), style.MinWidth(width), style.Gap(Space12), style.Align(style.Center),
+			style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4)),
 		}
-		ui.Row().Style(style.Width(width), style.MinWidth(width), style.Gap(Space12), style.Align(style.Center), style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4))).Children(func() {
+		if a.phone() {
+			attrs = []style.Attr{
+				style.Width(style.Fill), style.MinWidth(0), style.Gap(Space12), style.Align(style.Center),
+				style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4)),
+			}
+		}
+		ui.Row().Style(attrs...).Children(func() {
 			v := ui.NewSignal(float64(value))
 			ui.Text(func() string { return fmt.Sprint(int(v.Get())) }).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MinWidth(Space16), style.TextAlign(style.End))
 			ui.StepSlider(v, float64(lo), float64(hi), 1).Style(style.Grow(1), style.MinHeight(max(a.tapMin(), settingsControlHeight()))).Label(label)
@@ -244,7 +260,12 @@ func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)
 				change(int(nv))
 			})
 		})
-	})
+	}
+	if w < 540 {
+		ui.Column().Style(style.Padding(Space12, 0), style.Gap(Space8)).Children(body)
+		return
+	}
+	ui.Row().Style(style.Padding(Space12, 0), style.Align(style.Center), style.Gap(Space16)).Children(body)
 }
 
 func (a *App) preferenceSwitch(label string, value bool, change func(bool)) {

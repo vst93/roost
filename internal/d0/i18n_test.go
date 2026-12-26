@@ -59,7 +59,6 @@ var allowUnreferenced = map[string]string{
 	"tab.settings":        "names the settings tab the phone no longer docks; mobile_test asserts there is no tab bar",
 	"sidebar.searchLabel": "kept for the sidebar search field label; the field is placeholder-only today",
 	"terminal.keysShow":   "kept for the terminal keys toggle label; the dock toggles by glyph today",
-	"terminal.keysHide":   "kept for the terminal keys toggle label; the dock toggles by glyph today",
 }
 
 // keyLiteral matches the key vocabulary: dotted, lowercase, no spaces.

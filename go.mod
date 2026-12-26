@@ -47,5 +47,7 @@ tool github.com/egoist/mygo/cmd/mygo
 // handling, and Android WeType voice-input composition preservation, otherwise
 // mobile keyboards repeat text or stay open. The latest tag also re-shows the
 // keyboard when a focused text client (the terminal) is tapped again and
-// avoids duplicating rewritten text in document-less terminal clients.
-replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.15-bili.4
+// avoids duplicating rewritten text in document-less terminal clients. The
+// latest tag also focuses a text field and raises the keyboard only as a
+// finger's tap lifts, so a swipe from a field does not pop the keyboard.
+replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.15-bili.5

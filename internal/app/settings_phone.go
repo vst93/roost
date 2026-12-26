@@ -5,17 +5,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// phoneGroupSurface is the quiet surface a grouped list of phone settings sits
-// on. It is deliberately a flat tint rather than glass: a full-page sheet of
-// liquid glass whited out the whole page and said nothing about what belonged
-// together. Glass is kept for the bars and controls that float over the page.
-func (p Palette) phoneGroupSurface() style.Color {
-	if p.isLight() {
-		return p.Panel.Alpha(.94)
-	}
-	return p.Elevated.Alpha(.62)
-}
-
 // phoneSettingsCard is one semantic group on a phone settings page: a rounded
 // surface around only the rows that belong to that group, with the heading
 // outside it so the group is named rather than boxed in with its content.

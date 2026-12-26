@@ -48,6 +48,9 @@ func TestPhoneHeaderDropsStatusDotAndShortensLongTitles(t *testing.T) {
 		if sw, ok := tt.AccessByRole(ui.RoleRadio, S("tab.chat")); ok && title.Bounds.X+title.Bounds.W > sw.Bounds.X+0.5 {
 			t.Errorf("%g: title %+v overlaps the chat switch at x=%g", width, title.Bounds, sw.Bounds.X)
 		}
+		if more, ok := tt.AccessNamed(S("header.more")); ok && title.Bounds.X+title.Bounds.W > more.Bounds.X+0.5 {
+			t.Errorf("%g: title %+v overlaps the window overflow at x=%g", width, title.Bounds, more.Bounds.X)
+		}
 	}
 }
 

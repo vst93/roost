@@ -187,7 +187,7 @@ func (a *App) phoneNewActionFor(kind inventoryKind) (label string, run func(), o
 // why "new" looked absent on a phone.
 func (a *App) phoneNewButton(label string, run func()) {
 	surface := ui.Box().Style(
-		style.Width(52), style.Height(52), style.Radius(RadiusPill),
+		style.Width(52), style.Height(52), style.NoShrink(true), style.Radius(RadiusPill),
 	).Material(a.pal.glassSurface(.62, .58))
 	surface = a.pal.Elevation(surface)
 	surface.Children(func() {
@@ -206,83 +206,154 @@ func (a *App) phoneNewButton(label string, run func()) {
 	})
 }
 
-// phoneSidebarHeader is the phone list's top bar: a large page title, the
-// current module as a compact menu instead of a full-width segmented strip,
-// then Settings and the list overflow. Pulling the module switch into a menu
-// leaves the row a comfortable thumb height and keeps the title readable at
-// 320 points.
+// phoneSidebarHeader is the phone list's top bar: a large page title, then
+// Settings and the list overflow. The module switch lives in the bottom dock
+// beside the create action, where a thumb reaches it without leaving the list.
 func (a *App) phoneSidebarHeader(top float32) {
 	ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space4), style.Align(style.Center)).DragWindow().Children(func() {
 		ui.Text(S("tab.sessions")).Style(
 			style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(a.pal.Text),
 			style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
 		)
-		ui.DynamicOn(func() string {
-			a.rev.Get()
-			return a.inventoryChoicesKey() + "|" + itoa(int(a.inventory.Peek()))
-		}, func(_ string) {
-			choices := a.inventoryChoices()
-			current := a.inventory.Peek()
-			if len(choices) > 1 {
-				a.phoneModuleButton(current, choices)
-				return
-			}
-			// One module is already the only one shown; a quiet pill names it
-			// without pretending to be a switch.
-			ui.Text(inventoryLabel(current)).Style(
-				style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text3),
-				style.Padding(Space4, Space8), style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(.22)),
-				style.NoShrink(true),
-			)
-		})
-		a.glassIconSquare("gear", S("header.settings"), a.actionSize()).OnClick(func() {
+		a.mobileLiquidGlassIcon("gear", S("header.settings"), a.actionSize()).OnClick(func() {
 			a.openSettings()
 		})
 		a.sidebarPhoneOverflow(a.inventory.Peek())
 	})
 }
 
-func (a *App) phoneModuleButton(current inventoryKind, choices []inventoryKind) {
-	label := inventoryLabel(current)
-	b := ui.ButtonBase().Style(
-		style.Height(a.actionSize()), style.Padding(0, Space8), style.Gap(Space4),
-		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
-		style.Radius(RadiusPill), style.Pressed(style.Scale(.95)),
-		ui.Animate(colourTransition()),
-	).Label(label).Tooltip(S("sidebar.moduleMenu"))
-	b.Material(a.pal.controlGlass())
-	b.FocusRing(true)
-	b.Children(func() {
-		ui.Text(label).Style(style.FontSize(FontBodySm), style.FontWeight(style.Medium), style.TextColor(a.pal.Text), style.MaxLines(1))
-		ui.Dynamic(func() {
-			a.rev.Get()
-			count, urgent := a.inventoryAttention(current)
-			if count <= 0 {
-				return
-			}
-			bg, ink := a.pal.AccentFill, a.pal.OnAccent
-			if urgent {
-				bg, ink = a.pal.Blocked, a.pal.Bg
-			}
-			ui.Text(attentionBadgeText(count)).Style(style.FontSize(10), style.FontWeight(style.Bold), style.FixedLineHeight(14), style.TextColor(ink), style.Background(bg), style.Padding(0, Space4), style.Radius(RadiusPill), style.NoShrink(true))
-		})
-		ui.Icon(icon("chevron-down")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text2), style.NoShrink(true))
-	})
-	a.menuButton(b, func(m *appMenu) {
+// phoneModuleDock is the phone list's module switch at the bottom of the page,
+// left of the create key: one liquid-glass capsule whose segments are the
+// visible modules, each an icon over its name with its attention count. It is
+// the phone's own control rather than the desktop bar's segmented strip: it
+// sits under the thumb, shows every choice at once so switching is one tap,
+// and is left out when only one module is visible.
+func (a *App) phoneModuleDock(choices []inventoryKind) {
+	if len(choices) <= 1 {
+		return
+	}
+	cap := ui.Row().Key("phone-module-dock").Style(
+		style.Height(58), style.Padding(Space4), style.Gap(0),
+		style.Grow(1), style.MinWidth(0),
+		style.Align(style.Center), style.Radius(RadiusPill),
+	).Material(a.pal.glassSurface(.58, .51))
+	cap = a.pal.Elevation(cap)
+	cap.Role(ui.RoleTabList).Label(S("sidebar.moduleMenu"))
+	cap.Children(func() {
 		for _, kind := range choices {
 			kind := kind
-			itemLabel := inventoryLabel(kind)
-			if n, _ := a.inventoryAttention(kind); n > 0 {
-				itemLabel = fmt.Sprintf("%s (%d)", itemLabel, n)
+			selected := func() bool {
+				a.rev.Get()
+				return a.inventory.Peek() == kind
 			}
-			m.Item(itemLabel).Checked(kind == current).OnClick(func() {
+			label := inventoryLabel(kind)
+			seg := ui.ButtonBase().Style(
+				style.Height(50), style.Padding(0, Space4),
+				style.Grow(1), style.Basis(0), style.MinWidth(0),
+				style.Align(style.Center), style.Justify(style.Center),
+				style.Radius(RadiusPill),
+				style.Pressed(style.Scale(.95)),
+				ui.Animate(colourTransition()),
+			).Label(label).Tooltip(label).Role(ui.RoleTab).AccessSelected(selected).FocusRing(true)
+			seg.Style(style.Dynamic(func() style.Attr {
+				if selected() {
+					return style.Background(a.pal.Selected.Alpha(.86))
+				}
+				return style.Background(style.Transparent)
+			}))
+			seg.Children(func() {
+				ui.Column().Style(style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
+					ui.Box().Style(style.Width(20), style.Height(18), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						ui.Icon(icon(phoneModuleGlyph(kind))).Style(
+							style.Width(Space16), style.Height(Space16), style.NoShrink(true),
+							style.Dynamic(func() style.Attr {
+								if selected() {
+									return style.TextColor(a.pal.AccentText)
+								}
+								return style.TextColor(a.pal.Text2)
+							}),
+						)
+					})
+					ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
+						ui.Text(label).Style(
+							style.FontSize(10), style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0),
+							style.Dynamic(func() style.Attr {
+								if selected() {
+									return style.TextColor(a.pal.AccentText)
+								}
+								return style.TextColor(a.pal.Text2)
+							}),
+						)
+						ui.Dynamic(func() {
+							a.rev.Get()
+							count, urgent := a.inventoryAttention(kind)
+							if count <= 0 {
+								return
+							}
+							bg, ink := a.pal.AccentFill, a.pal.OnAccent
+							if urgent {
+								bg, ink = a.pal.Blocked, a.pal.Bg
+							}
+							ui.Text(attentionBadgeText(count)).Style(
+								style.FontSize(9), style.FontWeight(style.Bold), style.FixedLineHeight(12),
+								style.TextColor(ink), style.Background(bg), style.Padding(0, Space4),
+								style.Radius(RadiusPill), style.NoShrink(true),
+							)
+						})
+					})
+				})
+			})
+			seg.OnClick(func() {
 				if a.inventory.Peek() != kind {
 					a.setInventory(kind)
 					a.tapHaptic()
 				}
 			})
 		}
-	}, a.glassMenu())
+	})
+}
+
+// phoneModuleGlyph is the mark a module wears in the phone dock: the same
+// drawing the sidebar and the module menu use elsewhere.
+func phoneModuleGlyph(kind inventoryKind) string {
+	switch kind {
+	case inventoryHerdr:
+		return "terminal"
+	case inventoryHistory:
+		return "history"
+	default:
+		return "chat"
+	}
+}
+
+// phoneListBottomBar is the phone list's bottom bar: the module dock on the
+// left when there are modules to switch between, and the create key on the
+// right. It sits in the layout under the list rather than floating over it, so
+// the last row and the connection footer stay clear of it, and a thumb reaches
+// both controls without leaving the list.
+func (a *App) phoneListBottomBar() {
+	label, run, hasNew := a.phoneNewActionFor(a.inventory.Peek())
+	choices := a.inventoryChoices()
+	if len(choices) <= 1 && !hasNew {
+		return
+	}
+	ui.Row().Key("phone-list-bottom-bar").Style(
+		style.Width(style.Fill), style.NoShrink(true), style.Padding(Space4, Space16, Space12, Space16),
+		style.Align(style.Center), style.Gap(Space12),
+	).Children(func() {
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			return a.inventoryChoicesKey()
+		}, func(_ string) {
+			a.phoneModuleDock(a.inventoryChoices())
+		})
+		if len(choices) <= 1 {
+			ui.Spacer().PassThrough(true)
+		}
+		if hasNew {
+			a.phoneNewButton(label, run)
+		}
+	})
 }
 
 // phoneSidebarToolbar is the list's action row on a phone. With the module

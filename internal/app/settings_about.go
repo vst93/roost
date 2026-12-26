@@ -109,13 +109,19 @@ func (a *App) aboutSection(title string, body func()) {
 		if title != "" {
 			a.preferenceSectionHeading(title)
 		}
+		// The phone reuses the same grouped glass card as every other settings
+		// page: a flat tint here read as a different kind of surface, with a
+		// boundary that matched neither the canvas nor the cards around it.
+		if a.phone() {
+			a.phoneSettingsCard(Space4, Space12, func() {
+				ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(body)
+			})
+			return
+		}
 		card := ui.Column().Style(
 			style.Width(style.Fill), style.Padding(Space4, Space12), style.Radius(RadiusCard),
 			style.BorderWidth(1), style.BorderColor(a.pal.Stroke),
 		)
-		if a.phone() {
-			card.Style(style.Background(a.pal.phoneGroupSurface()), style.Radius(RadiusPanel))
-		}
 		card.Children(func() {
 			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(body)
 		})

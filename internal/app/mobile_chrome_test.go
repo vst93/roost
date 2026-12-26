@@ -149,10 +149,12 @@ func TestPhoneHeaderFoldsActionsAndFits(t *testing.T) {
 		tt := ui.NewTester(a.View, width, h)
 		tt.Advance(MotionDuration * 3)
 		tt.Frame()
-		// The conversation header has no 3-dot button: only the sidebar
-		// opener and the two chat/terminal switch segments remain.
-		if _, ok := tt.AccessNamed(S("header.more")); ok {
-			t.Errorf("width %g: phone conversation header still shows a 3-dot overflow", width)
+		// The header's overflow is a liquid-glass key on the window's own
+		// header: a phone window's actions live on the window, not inside the
+		// session drawer's list menu.
+		more, ok := tt.AccessNamed(S("header.more"))
+		if !ok || more.Bounds.W < TouchTarget || more.Bounds.H < TouchTarget || more.Bounds.Y > 70 {
+			t.Errorf("width %g: phone conversation header overflow is %+v (%v)", width, more.Bounds, ok)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleButton, S("pane.close")); ok {
 			t.Errorf("width %g: close is a visible header button on a phone", width)
@@ -179,20 +181,32 @@ func TestPhoneHeaderFoldsActionsAndFits(t *testing.T) {
 				t.Errorf("width %g: header control %q spans x=%g..%g, outside the window", width, n.Name, b.X, b.X+b.W)
 			}
 		}
-		// Secondary conversation actions live in the drawer's overflow menu.
+		// The window's secondary conversation actions are on the window's own
+		// overflow menu.
+		tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
+		tt.Frame()
+		if !tt.HasText(S("header.search")) || !tt.HasText(S("pane.close")) {
+			t.Errorf("width %g: window overflow is missing search or close: %v", width, tt.Texts())
+		}
+		tt.Frame()
+		// Escape closes the window menu before the drawer opens.
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		// The drawer's own overflow holds list actions only, never the
+		// window's actions.
 		if err := tt.Click(S("header.sidebar")); err != nil {
 			t.Fatal(err)
 		}
 		tt.Advance(MotionOverlay * 2)
 		tt.Frame()
-		more, ok := tt.AccessNamed(S("header.more"))
-		if !ok || more.Bounds.W < TouchTarget || more.Bounds.H < TouchTarget {
-			t.Fatalf("width %g: drawer has no overflow control: %+v (%v)", width, more.Bounds, ok)
+		drawerMore, ok := tt.AccessNamed(S("header.more"))
+		if !ok || drawerMore.Bounds.W < TouchTarget || drawerMore.Bounds.H < TouchTarget {
+			t.Fatalf("width %g: drawer has no overflow control: %+v (%v)", width, drawerMore.Bounds, ok)
 		}
-		tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
+		tt.ClickAt(ui.Point{X: drawerMore.Bounds.X + drawerMore.Bounds.W/2, Y: drawerMore.Bounds.Y + drawerMore.Bounds.H/2})
 		tt.Frame()
-		if !tt.HasText(S("header.search")) || !tt.HasText(S("pane.close")) {
-			t.Errorf("width %g: drawer overflow is missing search or close: %v", width, tt.Texts())
+		if tt.HasText(S("pane.close")) {
+			t.Errorf("width %g: the drawer overflow still offers the window action close: %v", width, tt.Texts())
 		}
 		a.closeMobileDrawer()
 		tt.Advance(MotionOverlay * 2)
@@ -214,8 +228,9 @@ func TestPhoneTerminalHeaderFoldsItsActions(t *testing.T) {
 		tt := ui.NewTester(a.View, width, h)
 		tt.Advance(MotionDuration * 3)
 		tt.Frame()
-		if _, ok := tt.AccessNamed(S("header.more")); ok {
-			t.Errorf("width %g: phone terminal header still shows a 3-dot overflow", width)
+		more, ok := tt.AccessNamed(S("header.more"))
+		if !ok || more.Bounds.W < TouchTarget || more.Bounds.H < TouchTarget || more.Bounds.Y > 70 {
+			t.Fatalf("width %g: phone terminal header overflow is %+v (%v)", width, more.Bounds, ok)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleButton, S("pane.splitRight")); ok {
 			t.Errorf("width %g: split right is still an inline header button on a phone", width)
@@ -231,15 +246,6 @@ func TestPhoneTerminalHeaderFoldsItsActions(t *testing.T) {
 			if b.X < -0.5 || b.X+b.W > width+0.5 {
 				t.Errorf("width %g: terminal header control %q spans x=%g..%g, outside the window", width, n.Name, b.X, b.X+b.W)
 			}
-		}
-		if err := tt.Click(S("header.sidebar")); err != nil {
-			t.Fatal(err)
-		}
-		tt.Advance(MotionOverlay * 2)
-		tt.Frame()
-		more, ok := tt.AccessNamed(S("header.more"))
-		if !ok {
-			t.Fatalf("width %g: drawer has no overflow for terminal actions", width)
 		}
 		tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 		tt.Frame()

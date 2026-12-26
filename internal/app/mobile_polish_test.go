@@ -8,12 +8,14 @@ import (
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 )
 
-// The phone list header offers the module as a compact menu (instead of a
-// full-width segmented bar), and the search row is a wide glass capsule with
-// only the filter/alert actions beside it.
-func TestPhoneListHeaderHasModuleMenuAndSearchPill(t *testing.T) {
+// The phone list's module switch is a bottom dock of liquid-glass segments,
+// left of the create key, instead of a menu on the top bar: the top bar keeps
+// only the page title, Settings and the list overflow, and the search row is a
+// wide glass capsule with only the filter/alert actions beside it.
+func TestPhoneListHasModuleDockAndSearchPill(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	a.platform = "ios"
@@ -33,36 +35,38 @@ func TestPhoneListHeaderHasModuleMenuAndSearchPill(t *testing.T) {
 	if !tt.HasText(S("tab.sessions")) {
 		t.Fatalf("phone list has no Sessions title: %v", tt.Texts())
 	}
-	var module ui.Rect
+	// The module switch is no longer in the top bar.
 	for _, info := range tt.AccessAll() {
 		if info.Name == inventoryLabel(inventoryHermes) && info.Bounds.W > 0 && info.Bounds.Y < 120 {
-			module = info.Bounds
-			break
+			t.Fatalf("the module switch is back in the list header: %+v", info.Bounds)
 		}
 	}
-	if module.W <= 0 {
-		t.Fatalf("current module is not a compact menu control: %v", tt.Texts())
+	// It is a bottom dock, beside the create key, with a segment per module.
+	dock, ok := tt.AccessByRole(ui.RoleTabList, S("sidebar.moduleMenu"))
+	if !ok {
+		t.Fatalf("phone list has no module dock: %v", tt.Texts())
 	}
-	tt.ClickAt(ui.Point{X: module.X + module.W/2, Y: module.Y + module.H/2})
-	tt.Frame()
-	if !tt.HasText(inventoryLabel(inventoryHerdr)) {
-		t.Fatalf("module menu has no Herdr entry: %v", tt.Texts())
+	if dock.Bounds.Y < 600 {
+		t.Errorf("module dock is at y=%g, want it at the bottom of the phone", dock.Bounds.Y)
+	}
+	var hermes ui.Rect
+	for _, info := range tt.AccessAll() {
+		if info.Name == inventoryLabel(inventoryHermes) && info.Bounds.W > 0 && info.Bounds.Y > 600 {
+			if info.Bounds.W < TouchTarget || info.Bounds.H < TouchTarget {
+				t.Errorf("module dock segment is %+v, want a thumb target", info.Bounds)
+			}
+			hermes = info.Bounds
+		}
+	}
+	if hermes.W <= 0 {
+		t.Fatalf("module dock has no Hermes segment: %v", tt.Texts())
 	}
 	if err := tt.Click(inventoryLabel(inventoryHerdr)); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.inventory.Peek() != inventoryHerdr {
-		t.Fatalf("module menu did not switch inventory: %v", a.inventory.Peek())
-	}
-	foundModule := false
-	for _, info := range tt.AccessAll() {
-		if info.Name == inventoryLabel(inventoryHerdr) && info.Bounds.W > 0 && info.Bounds.Y < 120 {
-			foundModule = true
-		}
-	}
-	if !foundModule {
-		t.Error("module button still names the previous module after switching")
+		t.Fatalf("module dock did not switch inventory: %v", a.inventory.Peek())
 	}
 	field, ok := tt.AccessByRole(ui.RoleTextField, S("header.search"))
 	if !ok {
@@ -77,6 +81,41 @@ func TestPhoneListHeaderHasModuleMenuAndSearchPill(t *testing.T) {
 	}
 	if more.Bounds.Y > field.Bounds.Y+field.Bounds.H {
 		t.Errorf("overflow %+v is below the search row %+v, want it in the header above", more.Bounds, field.Bounds)
+	}
+}
+
+// With a single visible module the bottom dock is left out entirely: a switch
+// that cannot switch anything is noise. The create key keeps its place.
+func TestPhoneListModuleDockHiddenWithOneModule(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	waitSessions(t, a)
+	a.hasSel.Set(false)
+	a.setSettings(func(s *store.Settings) {
+		s.InventoryHidden = []string{"herdr", "history"}
+	})
+	a.refresh()
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleTabList, S("sidebar.moduleMenu")); ok {
+		t.Error("a single visible module still draws the module dock")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("header.new")); !ok {
+		t.Error("the create key left with the dock")
+	}
+	// The desktop top bar keeps hiding its switch with one module, as before.
+	d := newTest(t)
+	t.Cleanup(d.client.Close)
+	waitSessions(t, d)
+	d.hasSel.Set(false)
+	d.setSettings(func(s *store.Settings) {
+		s.InventoryHidden = []string{"herdr", "history"}
+	})
+	dtt := ui.NewTester(d.View, 1240, 820)
+	dtt.Frame()
+	if _, ok := dtt.AccessByRole(ui.RoleTabList, "Options"); ok {
+		t.Error("desktop still draws a module selector with one module")
 	}
 }
 

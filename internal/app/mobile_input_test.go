@@ -231,8 +231,9 @@ func TestPhoneConversationHeaderStaysCompactAt320(t *testing.T) {
 		if !ok || n.Bounds.W < TouchTarget || n.Bounds.H < TouchTarget || !rectInside(n.Bounds, width, 70) {
 			t.Errorf("%g: sidebar opener is %+v", width, n.Bounds)
 		}
-		if _, ok := tt.AccessNamed(S("header.more")); ok {
-			t.Errorf("%g: phone conversation header still shows a 3-dot overflow", width)
+		more, ok := tt.AccessNamed(S("header.more"))
+		if !ok || more.Bounds.W < TouchTarget || more.Bounds.H < TouchTarget || !rectInside(more.Bounds, width, 70) {
+			t.Errorf("%g: window overflow is %+v (%v)", width, more.Bounds, ok)
 		}
 		for _, name := range []string{S("tab.chat"), S("tab.terminal")} {
 			n, ok := tt.AccessByRole(ui.RoleRadio, name)

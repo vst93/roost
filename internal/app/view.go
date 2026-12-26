@@ -1381,13 +1381,11 @@ func (a *App) sidebar(bar ui.TitleBar) {
 			a.sidebarControls()
 		})
 		a.sessionInventory()
-		a.sidebarFooter()
 		if a.phone() {
-			if label, run, ok := a.phoneNewActionFor(a.inventory.Peek()); ok {
-				ui.Column().Style(style.Position(style.Absolute), style.Right(Space16), style.Bottom(Space16), style.ZIndex(4)).Children(func() {
-					a.phoneNewButton(label, run)
-				})
-			}
+			a.phoneSidebarFooter()
+			a.phoneListBottomBar()
+		} else {
+			a.sidebarFooter()
 		}
 		// Settings floats at the bottom-left over the list on desktop; its glass
 		// face separates it from the connection line when the footer has one.
@@ -2461,6 +2459,31 @@ func (a *App) sidebarFooter() {
 		a.demoNotice()
 	})
 }
+
+// phoneSidebarFooter is the phone list's footer: the connection line and the
+// demo notice, inline pills above the bottom dock. The add-source action is
+// left out here: the dock's create key already opens the flow that adds a
+// source, and a second round key on the same edge read as a duplicate.
+func (a *App) phoneSidebarFooter() {
+	if a.inventory.Peek() != inventoryHermes || !a.isDemo() || len(a.client.Sessions()) == 0 {
+		a.connectionLine()
+		return
+	}
+	ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space16, Space8, Space16), style.Align(style.Center)).Children(func() {
+		pill := ui.Row().Style(
+			style.MinHeight(a.tapMin()), style.Gap(Space8), style.Align(style.Center),
+			style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(0.34)),
+			style.Padding(Space4, Space12), style.Pressed(style.Scale(.97)), ui.Animate(colourTransition()),
+		).Focusable().Role(ui.RoleButton).Label(S("conn.demo")).Tooltip(S("conn.demoHint"))
+		pill.OnClick(func() {
+			a.openSettings()
+		})
+		pill.Children(func() {
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(a.pal.Working))
+			ui.Text(S("conn.demo")).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(a.pal.Working), style.MaxLines(1)).Tooltip(S("conn.demoHint"))
+		})
+	})
+}
 func (a *App) demoNotice() {
 	if a.inventory.Peek() != inventoryHermes || !a.isDemo() || len(a.client.Sessions()) == 0 {
 		return
@@ -2713,9 +2736,12 @@ func (a *App) phoneHeaderTitle() string {
 }
 
 func (a *App) phoneHeader(bar ui.TitleBar) {
-	ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(a.headerTop(bar)), style.Height(ToolbarHeight), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
-		ui.Row().Key("phone-header-identity").Style(style.Height(ToolbarHeight), style.Gap(Space4), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
-			sidebar := bareIconSquare("sidebar", S("header.sidebar"), a.actionSize())
+	ui.Row().Key("phone-header").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(a.headerTop(bar)), style.Height(ToolbarHeight), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
+		ui.Row().Key("phone-header-identity").Style(style.Height(ToolbarHeight), style.Gap(Space8), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+			// The sidebar opener is a liquid-glass round key, the same glass as
+			// the other floating keys on a phone: a bare glyph on the blurred
+			// title bar read as a missing button rather than a control.
+			sidebar := a.mobileLiquidGlassIcon("sidebar", S("header.sidebar"), a.actionSize())
 			sidebar.OnClick(func() { a.openMobileDrawer() })
 			ui.Text(func() string {
 				a.rev.Get()
@@ -2729,46 +2755,70 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 				return a.phoneHeaderTitle()
 			})
 		})
-		ui.Show(func() bool {
-			a.rev.Get()
-			_, ok := a.session()
-			return ok
-		}, func() {
+		ui.Row().Key("phone-header-actions").Style(style.Height(ToolbarHeight), style.Gap(Space8), style.Align(style.Center), style.NoShrink(true)).PassThrough(true).Children(func() {
 			ui.Show(func() bool {
 				a.rev.Get()
 				_, ok := a.session()
-				return ok && !a.capsOf(a.selected.Peek()).Has(core.CapSend)
+				return ok
 			}, func() {
-				label := S("settings.readonly")
-				ui.Box().Key("readonly-status").Style(
-					style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center),
-					style.NoShrink(true),
-				).Label(label).Tooltip(S("composer.readonly")).Children(func() {
-					ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
+				ui.Show(func() bool {
+					a.rev.Get()
+					_, ok := a.session()
+					return ok && !a.capsOf(a.selected.Peek()).Has(core.CapSend)
+				}, func() {
+					label := S("settings.readonly")
+					ui.Box().Key("readonly-status").Style(
+						style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center),
+						style.NoShrink(true),
+					).Label(label).Tooltip(S("composer.readonly")).Children(func() {
+						ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
+					})
 				})
+				ui.Show(func() bool {
+					a.rev.Get()
+					return a.hasOriginalTerminal() && !a.terminalOnly()
+				}, func() {
+					a.headerPaneSelector()
+				})
+				a.mobileDeckStageButton()
+				a.phoneWindowMore()
 			})
-			// Only the chat/terminal switch stays in the phone header. Search,
-			// disclosure, reading width, close, terminal actions and zoom live in
-			// the session drawer's overflow, keeping both header sides light.
-			ui.Show(func() bool {
-				a.rev.Get()
-				return a.hasOriginalTerminal() && !a.terminalOnly()
-			}, func() {
-				a.headerPaneSelector()
-			})
-			a.mobileDeckStageButton()
 		})
 	})
 }
 
-// chatPhoneMenu is the conversation context menu in the phone session drawer:
-// the secondary actions that are no longer crowded into the header.
+// phoneWindowMore is the phone conversation/terminal header's overflow: the
+// actions of the open window (search, disclosure, close, terminal actions,
+// settings). They used to share the drawer's overflow with the list's own
+// actions, where a person looking for a window action met list commands that
+// were not about the page in front of them. Keeping them here means every
+// action of the window is on the window, beside its title.
+func (a *App) phoneWindowMore() {
+	more := a.mobileLiquidGlassIcon("more", S("header.more"), a.actionSize())
+	a.menuButton(more, func(m *appMenu) {
+		if t := a.term; a.originalTerminalVisible() && t != nil {
+			hasSnapshot, ready, keyboard := a.terminalActionState(t)
+			a.terminalMoreMenu(m, t, keyboard, ready, hasSnapshot)
+			return
+		}
+		if s, ok := a.session(); ok {
+			a.chatPhoneMenu(m, s, a.capsOf(a.selected.Peek()))
+		}
+	}, a.glassMenu())
+}
+
+// chatPhoneMenu is the conversation's window menu on a phone: search,
+// content disclosure, settings and closing the session.
 func (a *App) chatPhoneMenu(m *appMenu, s core.Session, caps core.Cap) {
 	m.Item(S("header.search")).OnClick(func() {
 		a.openFind()
 	})
 	m.Item(a.contentDisclosureMenuLabel()).OnClick(func() {
 		a.toggleContentDisclosure()
+	})
+	m.Separator()
+	m.Item(S("header.settings")).OnClick(func() {
+		a.openSettings()
 	})
 	if a.closable(s) {
 		m.Separator()

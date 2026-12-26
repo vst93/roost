@@ -236,20 +236,11 @@ func TestCloseConfirmationIsCenteredAndPassesClicksThrough(t *testing.T) {
 			tt := ui.NewTester(a.View, tc.width, tc.height)
 			tt.Frame()
 			if tc.platform == "ios" {
-				// On a phone the close control lives in the session drawer's
-				// overflow menu; the header keeps only the sidebar opener and
-				// the chat/terminal switch.
-				if _, ok := tt.AccessNamed(S("header.more")); ok {
-					t.Fatal("phone conversation header still has a 3-dot overflow")
-				}
-				if err := tt.Click(S("header.sidebar")); err != nil {
-					t.Fatal(err)
-				}
-				tt.Advance(MotionOverlay * 2)
-				tt.Frame()
+				// On a phone the close control lives in the window header's own
+				// overflow menu: the window's actions are on the window.
 				more, ok := tt.AccessNamed(S("header.more"))
 				if !ok {
-					t.Fatal("no drawer overflow control")
+					t.Fatal("phone conversation header has no window overflow")
 				}
 				tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 				tt.Frame()

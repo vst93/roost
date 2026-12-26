@@ -8,15 +8,60 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// The dock's keys are grouped by what they do and each group is a board of its
+// own: the arrows share one page with the Ctrl arrows, Home and End, never
+// split across pages by an unrelated flat list.
+func TestPhoneTerminalKeyGroupsKeepRelatedKeysTogether(t *testing.T) {
+	_, cols, pages := mobileTerminalKeyLayout(390, 0, 0)
+	boards := mobileTerminalKeyBoards(cols)
+	if pages != len(boards) {
+		t.Fatalf("pages = %d, want one per board %d", pages, len(boards))
+	}
+	pageOf := func(label string) int {
+		for i, b := range boards {
+			for _, k := range b.keys {
+				if k.label == label {
+					return i
+				}
+			}
+		}
+		return -1
+	}
+	left, up, down, right := pageOf(S("terminal.keyLeft")), pageOf(S("terminal.keyUp")), pageOf(S("terminal.keyDown")), pageOf(S("terminal.keyRight"))
+	if left < 0 || left != up || left != down || left != right {
+		t.Fatalf("arrows are split across pages %d/%d/%d/%d", left, up, down, right)
+	}
+	home, end := pageOf("Home"), pageOf("End")
+	if home != left || end != left {
+		t.Errorf("Home/End (pages %d/%d) are on a different page from the arrows (%d)", home, end, left)
+	}
+	// Every key of every table is on exactly one board.
+	seen := map[string]bool{}
+	for _, b := range boards {
+		for _, k := range b.keys {
+			if seen[k.label] {
+				t.Errorf("key %q appears on two boards", k.label)
+			}
+			seen[k.label] = true
+		}
+	}
+	for _, k := range mobileTerminalKeysAll() {
+		if !seen[k.label] {
+			t.Errorf("key %q is missing from the boards", k.label)
+		}
+	}
+}
+
 // At 390 wide the key dock's rows stretch edge to edge: the outer column
-// keeps its 8pt padding and the panel 4pt, and the keys divide the rest.
+// keeps its 8pt padding and the panel 4pt, and the keys divide the rest. The
+// hide key rides in the header row, so it is reachable from every board.
 func TestPhoneTerminalKeyDockFillsRowsAndPagesByWidth(t *testing.T) {
 	_, tt, _ := openPhoneTerminalApp(t)
 	pageW, cols, pages := mobileTerminalKeyLayout(390, 0, 0)
 	if cols < 7 {
 		t.Fatalf("390 wide dock fits %d keys per row, want at least 7 (pageW %g)", cols, pageW)
 	}
-	if want := mobileTerminalKeyPageCount(len(mobileTerminalKeysAll), cols); pages != want {
+	if want := len(mobileTerminalKeyBoards(cols)); pages != want {
 		t.Fatalf("pages = %d, want %d", pages, want)
 	}
 	first, ok := tt.AccessNamed("Esc")
@@ -64,34 +109,63 @@ func TestPhoneTerminalKeyDockFillsRowsAndPagesByWidth(t *testing.T) {
 	}
 }
 
-// The dock's newer keys reach the emulator: the extra Tab/Alt/Ctrl chords and
-// the function keys all send their sequences.
+// The hide key stays visible on the last board too: it lives in the dock's
+// header, not on the first page only.
+func TestPhoneTerminalKeyDockHideKeyOnEveryBoard(t *testing.T) {
+	_, tt, _ := openPhoneTerminalApp(t)
+	pageW, _, pages := mobileTerminalKeyLayout(390, 0, 0)
+	if pages < 2 {
+		t.Fatalf("fixture needs at least two boards, got %d", pages)
+	}
+	first, ok := tt.AccessNamed(S("terminal.keys"))
+	if !ok {
+		t.Fatalf("dock has no hide key: %v", tt.Texts())
+	}
+	for i := 1; i < pages; i++ {
+		at := ui.Point{X: 200, Y: first.Bounds.Y + first.Bounds.H/2}
+		tt.FingerDown(at)
+		tt.FingerMove(ui.Point{X: at.X - pageW*.7, Y: at.Y})
+		tt.Frame()
+		tt.FingerMove(ui.Point{X: at.X - pageW, Y: at.Y})
+		tt.Frame()
+		tt.FingerUp(ui.Point{X: at.X - pageW, Y: at.Y})
+		for j := 0; j < 200 && tt.Animating(); j++ {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+		tt.Advance(400 * time.Millisecond)
+		tt.Frame()
+		hide, ok := tt.AccessNamed(S("terminal.keys"))
+		if !ok {
+			t.Fatalf("board %d has no hide key", i)
+		}
+		if hide.Bounds.X < 0 || hide.Bounds.X+hide.Bounds.W > 390 {
+			t.Errorf("board %d hide key is off screen: %+v", i, hide.Bounds)
+		}
+	}
+	// Pressing it there collapses the dock from that board.
+	if err := tt.Click(S("terminal.keys")); err != nil {
+		t.Fatalf("click hide key on last board: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.AccessNamed("Esc"); ok {
+		t.Fatal("hiding the dock from the last board left its keys on screen")
+	}
+}
+
+// The dock's keys reach the emulator: the extra Tab/Alt/Ctrl chords and the
+// function keys all send their sequences.
 func TestPhoneTerminalKeyDockSendsNewKeys(t *testing.T) {
 	a, tt, f := openPhoneTerminalApp(t)
-	_, cols, pages := mobileTerminalKeyLayout(390, 0, 0)
+	_, cols, _ := mobileTerminalKeyLayout(390, 0, 0)
+	boards := mobileTerminalKeyBoards(cols)
 
-	// index of a label in the flat key table, and which board it lands on.
 	slot := func(label string) (page int, ok bool) {
-		idx := -1
-		for i, k := range mobileTerminalKeysAll {
-			if k.label == label {
-				idx = i
-			}
-		}
-		if idx < 0 {
-			return 0, false
-		}
-		cursor := 0
-		for p := 0; p < pages; p++ {
-			for row := 0; row < 2; row++ {
-				n := cols
-				if p == 0 && row == 0 {
-					n = cols - 1
-				}
-				if idx >= cursor && idx < cursor+n {
+		for p, b := range boards {
+			for _, k := range b.keys {
+				if k.label == label {
 					return p, true
 				}
-				cursor += n
 			}
 		}
 		return 0, false

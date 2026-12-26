@@ -57,8 +57,8 @@ func TestPhoneNavigationIsInTheHeaders(t *testing.T) {
 	if info.Bounds.H < TouchTarget || info.Bounds.W < TouchTarget {
 		t.Errorf("sidebar opener is %g×%g, want a thumb target", info.Bounds.W, info.Bounds.H)
 	}
-	if _, ok := tt.AccessNamed(S("header.more")); ok {
-		t.Error("a phone conversation header still shows a 3-dot overflow")
+	if _, ok := tt.AccessNamed(S("header.more")); !ok {
+		t.Error("a phone conversation header has no overflow for its window actions")
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, S("tab.terminal")); ok {
 		t.Error("a Hermes conversation exposed a terminal switch")
