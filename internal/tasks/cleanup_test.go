@@ -1,0 +1,255 @@
+package tasks
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// recordingHerdr is a fake herdr that records calls and lets the agent write
+// into the worktree the prompt names before going idle.
+func recordingHerdr(t *testing.T, onPrompt func(workDir string)) (*fakeHerdrState, string) {
+	t.Helper()
+	st := &fakeHerdrState{}
+	workDirOf := func(text string) string {
+		for _, line := range strings.Split(text, "\n") {
+			if strings.HasPrefix(line, "Work directory: ") {
+				return strings.TrimSpace(strings.TrimPrefix(line, "Work directory: "))
+			}
+		}
+		return ""
+	}
+	sock, _ := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		st.calls = append(st.calls, herdrSeen{method, params})
+		switch method {
+		case "pane.list":
+			return map[string]any{"panes": append([]herdrPane(nil), st.panes...)}, nil
+		case "workspace.create":
+			st.next++
+			ws, pn := "ws_"+itoa(st.next), "pn_"+itoa(st.next)
+			st.panes = append(st.panes, herdrPane{PaneID: pn, WorkspaceID: ws, Agent: "codex", AgentStatus: "running"})
+			return map[string]any{
+				"workspace": map[string]any{"workspace_id": ws},
+				"root_pane": map[string]any{"pane_id": pn},
+			}, nil
+		case "agent.start", "workspace.close":
+			return map[string]any{"ok": true}, nil
+		case "agent.prompt":
+			text, _ := params["text"].(string)
+			if onPrompt != nil {
+				onPrompt(workDirOf(text))
+			}
+			for i := range st.panes {
+				if st.panes[i].PaneID == params["target"] {
+					st.panes[i].AgentStatus = "idle"
+				}
+			}
+			return map[string]any{"ok": true}, nil
+		}
+		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
+	})
+	return st, sock
+}
+
+func waitEventKind(t *testing.T, st *Store, taskID, kind string) Event {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		events, _, err := st.ListEvents(context.Background(), EventFilter{TaskID: taskID, Limit: 500})
+		if err == nil {
+			for _, ev := range events {
+				if ev.Kind == kind {
+					return ev
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no %s event for task %s", kind, taskID)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func hasEventKind(t *testing.T, st *Store, taskID, kind string) bool {
+	t.Helper()
+	events, _, err := st.ListEvents(context.Background(), EventFilter{TaskID: taskID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if ev.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func TestCleanupAfterDone(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	herdr, sock := recordingHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "done.txt"), []byte("done\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, dir := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "auto", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Hooks: Hooks{Verify: "test -f done.txt"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Write done.txt")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateDone)
+	waitEventKind(t, st, task.ID, "cleanup.done")
+
+	if calls := herdr.callsOf("workspace.close"); len(calls) == 0 {
+		t.Fatal("fake herdr never received workspace.close")
+	}
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Fatalf("worktree %s still present: %v", wt, err)
+	}
+	if out := strings.TrimSpace(gitIn(t, repo, "branch", "--list", "roost/task-"+task.ID)); out != "" {
+		t.Fatalf("branch left behind: %q", out)
+	}
+}
+
+func TestCleanupKeepsDirtyWorktree(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	st, mod, dir := startScheduler(t, "")
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "dirty", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "Dirty cleanup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+	branch := "roost/task-" + task.ID
+	if _, err := CreateWorktree(ctx, repo, wt, branch, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "untracked.txt"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []State{StateQueued, StateRunning, StateReview, StateDone} {
+		if _, err := st.TransitionTask(ctx, task.ID, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run, err := st.CreateRun(ctx, Run{TaskID: task.ID, State: RunDone, Workspace: Workspace{Path: wt, Branch: branch}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitEventKind(t, st, task.ID, "cleanup.failed")
+	if hasEventKind(t, st, task.ID, "cleanup.done") {
+		t.Fatal("cleanup.done written for a dirty worktree")
+	}
+	if _, err := os.Stat(wt); err != nil {
+		t.Fatalf("dirty worktree was removed: %v", err)
+	}
+	if !HasBranch(ctx, repo, branch) {
+		t.Fatal("branch deleted even though cleanup failed")
+	}
+	if got := mod.cleanupStatus(ctx, run.ID); got != "cleanup.failed" {
+		t.Fatalf("cleanup status = %q, want cleanup.failed", got)
+	}
+}
+
+func TestCancelStopsRunning(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, dir := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "cancel", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Stop me")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	waitTaskState(t, st, task.ID, StateRunning)
+
+	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/cancel", "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"canceled"`) {
+		t.Fatalf("cancel status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	got, err := st.GetTask(ctx, task.ID)
+	if err != nil || got.State != StateCanceled {
+		t.Fatalf("task = %+v err=%v", got, err)
+	}
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 || runs[0].State != RunCanceled {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+
+	herdr.setStatus("idle")
+	time.Sleep(200 * time.Millisecond)
+	if got, err := st.GetTask(ctx, task.ID); err != nil || got.State != StateCanceled {
+		t.Fatalf("task after idle = %+v err=%v, want canceled", got, err)
+	}
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+	if _, err := os.Stat(wt); err != nil {
+		t.Fatalf("worktree gone after cancel: %v", err)
+	}
+	if !HasBranch(ctx, repo, "roost/task-"+task.ID) {
+		t.Fatal("branch gone after cancel")
+	}
+	herdr.mu.Lock()
+	panesLeft := len(herdr.panes)
+	herdr.mu.Unlock()
+	if panesLeft == 0 {
+		t.Fatal("pane gone after cancel")
+	}
+	if closes := herdr.callsOf("workspace.close"); len(closes) != 0 {
+		t.Fatalf("cancel closed the workspace: %+v", closes)
+	}
+	var sawCanceledRunState bool
+	events, _, _ := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	for _, ev := range events {
+		if ev.Kind != "run.state" {
+			continue
+		}
+		raw, _ := json.Marshal(ev.Payload)
+		var p struct{ To string }
+		_ = json.Unmarshal(raw, &p)
+		if p.To == "canceled" {
+			sawCanceledRunState = true
+		}
+	}
+	if !sawCanceledRunState {
+		t.Fatal("no run.state canceled event")
+	}
+}

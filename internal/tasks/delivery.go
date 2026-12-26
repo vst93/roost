@@ -154,6 +154,9 @@ func (m *Module) completeDelivery(ctx context.Context, run *Run, task Task, sp S
 	if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, ""); err != nil {
 		return err
 	}
-	_, err = m.st.TransitionTask(ctx, task.ID, StateDone)
-	return err
+	if _, err := m.st.TransitionTask(ctx, task.ID, StateDone); err != nil {
+		return err
+	}
+	m.cleanupRun(ctx, run, sp)
+	return nil
 }

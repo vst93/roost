@@ -57,6 +57,13 @@ func TestHandlerSpaces(t *testing.T) {
 	if caps.ServerID == "" || caps.ServerID != wantID {
 		t.Fatalf("server_id = %q, want %q", caps.ServerID, wantID)
 	}
+	wantHost, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caps.Hostname == "" || caps.Hostname != wantHost {
+		t.Fatalf("hostname = %q, want %q", caps.Hostname, wantHost)
+	}
 
 	rec = doJSON(t, h, http.MethodGet, "/task-spaces", "", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"spaces":[]`) {

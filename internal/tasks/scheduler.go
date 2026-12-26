@@ -477,6 +477,7 @@ func (m *Module) pollActive(ctx context.Context) {
 }
 
 func (m *Module) reconcile(ctx context.Context) {
+	m.reconcileCleanup(ctx)
 	runs, err := m.activeRuns(ctx)
 	if err != nil || len(runs) == 0 {
 		return

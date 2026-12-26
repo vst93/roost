@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"time"
 )
 
 // Capabilities describes what this server offers to a tasks client.
 type Capabilities struct {
 	ServerID string `json:"server_id"`
+	Hostname string `json:"hostname,omitempty"`
 	Protocol int    `json:"protocol"`
 	Tasks    struct {
 		Supported bool     `json:"supported"`
@@ -83,6 +85,9 @@ func newHandler(st *Store, mod *Module) http.Handler {
 		}
 		var caps Capabilities
 		caps.ServerID = id
+		if h, err := os.Hostname(); err == nil {
+			caps.Hostname = h
+		}
 		caps.Protocol = 1
 		caps.Tasks.Supported = true
 		caps.Tasks.Enabled = true

@@ -168,6 +168,9 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeStoreError(w, err)
 			return
 		}
+		if action == "cancel" {
+			cancelActiveRuns(ctx, st, id)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"task": task})
 	default:
 		writeError(w, http.StatusNotFound, "not_found", "unknown task action")
