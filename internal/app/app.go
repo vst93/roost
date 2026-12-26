@@ -883,6 +883,9 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.Branch = func(ctx context.Context, dir string) (string, bool, error) {
 				return relay.FetchSSHBranch(ctx, sshCfg, dir)
 			}
+			cfg.ResolveSession = func(ctx context.Context, agent, id, cwd string) (string, bool, error) {
+				return relay.ResolveSSHSessionFile(ctx, sshCfg, agent, id, cwd)
+			}
 			cfg.Upload = func(ctx context.Context, name string, data []byte) (string, error) {
 				return relay.UploadSSHFile(ctx, sshCfg, name, data)
 			}

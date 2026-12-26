@@ -93,6 +93,12 @@ type Config struct {
 	// local path does not exist on the far side. Nil means the runtime runs on
 	// this machine and reads local paths directly.
 	Upload adapter.AttachmentUploader
+	// ResolveSession finds the session file of an agent on the host that runs
+	// the runtime from the id or working directory the pane reports. herdr
+	// names either a path or the agent's own session id; a remote pane whose
+	// runtime only sends an id has no way to know the file without asking the
+	// far side. Nil means id-only references cannot be resolved.
+	ResolveSession func(ctx context.Context, agent, id, cwd string) (path string, ok bool, err error)
 }
 
 // Adapter is a herdr TUI connection.

@@ -451,3 +451,123 @@ func fetchSSHFileTailOnce(ctx context.Context, client *ssh.Client, path string, 
 	}
 	return size, mod, false, nil
 }
+
+// ResolveSSHSessionFile finds the session file an agent on the far host keeps
+// for an id or a working directory: herdr reports either a path or the agent's
+// own session id, and a remote pane with only an id could not read its route,
+// context or transcript without this. It runs one POSIX script and answers the
+// newest matching file, or ok=false when none exists or the directory is not
+// a repository-less ordinary answer.
+func ResolveSSHSessionFile(ctx context.Context, cfg SSHConfig, agent, id, cwd string) (path string, ok bool, err error) {
+	agent = strings.ToLower(strings.TrimSpace(agent))
+	if agent == "" {
+		return "", false, nil
+	}
+	script := sshResolveSessionScript
+	for attempt := 0; attempt < 2; attempt++ {
+		lease, reused, err := sshPool.acquire(ctx, cfg)
+		if err != nil {
+			return "", false, err
+		}
+		out, found, err := fetchSSHResolveOnce(ctx, lease.client, script, agent, id, cwd)
+		if err == nil {
+			lease.release()
+			return out, found, nil
+		}
+		var exit *ssh.ExitError
+		if !errors.As(err, &exit) && reused && ctx.Err() == nil {
+			lease.evict()
+			continue
+		}
+		lease.release()
+		if errors.As(err, &exit) && exit.ExitStatus() == 2 {
+			return "", false, nil
+		}
+		if ctx.Err() != nil {
+			return "", false, ctx.Err()
+		}
+		return "", false, fmt.Errorf("%w: resolving session %s: %v", ErrSSHRemote, id, err)
+	}
+	return "", false, fmt.Errorf("%w: resolving session %s", ErrSSHRemote, id)
+}
+
+const sshResolveSessionScript = `agent="$1"; id="$2"; cwd="$3"
+newest() {
+  for d in "$@"; do
+    [ -d "$d" ] || continue
+    find "$d" -name '*.jsonl' -type f 2>/dev/null | while IFS= read -r f; do
+      printf '%s %s\n' "$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)" "$f"
+    done | sort -rn | head -n 1 | cut -d' ' -f2- | grep . && exit 0
+  done
+}
+case "$agent" in
+  claude|claude-code)
+    root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+    if [ -n "$id" ]; then
+      for r in "$CLAUDE_CONFIG_DIR/projects" "$HOME/.claude/projects"; do
+        [ -n "$r" ] || continue
+        f=$(find "$r" -name "$id.jsonl" -type f 2>/dev/null | head -n 1)
+        [ -n "$f" ] && { printf '%s\n' "$f"; exit 0; }
+      done
+    fi
+    if [ -n "$cwd" ]; then
+      slug=$(printf '%s' "$cwd" | tr -c 'A-Za-z0-9' '-' | sed 's/-$//')
+      for r in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" "$HOME/.claude/projects"; do
+        [ -d "$r" ] || continue
+        f=$(newest "$r/$slug" "$r")
+        [ -n "$f" ] && { printf '%s\n' "$f"; exit 0; }
+      done
+    fi
+    ;;
+  pi|pi-coding-agent)
+    root="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/sessions"
+    if [ -n "$id" ]; then
+      for r in "$PI_CODING_AGENT_DIR/sessions" "$HOME/.pi/agent/sessions"; do
+        [ -d "$r" ] || continue
+        f=$(find "$r" -name "*$id*" -type f 2>/dev/null | head -n 1)
+        [ -n "$f" ] && { printf '%s\n' "$f"; exit 0; }
+      done
+    fi
+    if [ -n "$cwd" ]; then
+      prefix="--$(printf '%s' "$cwd" | sed 's#^/##; s#[/:]#-#g')"
+      for r in "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/sessions" "$HOME/.pi/agent/sessions"; do
+        [ -d "$r" ] || continue
+        f=$(newest "$r/$prefix--" "$r/$prefix-"* "$r")
+        [ -n "$f" ] && { printf '%s\n' "$f"; exit 0; }
+      done
+    fi
+    ;;
+  codex|openai-codex)
+    home="${CODEX_HOME:-$HOME/.codex}"
+    if [ -n "$id" ]; then
+      f=$(find "$home/sessions" "$home/archived_sessions" -name "*$id*" -type f 2>/dev/null | head -n 1)
+      [ -n "$f" ] && { printf '%s\n' "$f"; exit 0; }
+    fi
+    f=$(newest "$home/sessions" "$home/archived_sessions")
+    [ -n "$f" ] && { printf '%s\n' "$f"; exit 0; }
+    ;;
+esac
+exit 2`
+
+func fetchSSHResolveOnce(ctx context.Context, client *ssh.Client, script, agent, id, cwd string) (string, bool, error) {
+	sess, err := client.NewSession()
+	if err != nil {
+		return "", false, err
+	}
+	defer sess.Close()
+	stop := context.AfterFunc(ctx, func() { _ = sess.Close() })
+	defer stop()
+	out, err := sess.Output("sh -c " + shellQuote(script) + " sh " + shellQuote(agent) + " " + shellQuote(id) + " " + shellQuote(cwd))
+	if err != nil {
+		var exit *ssh.ExitError
+		if errors.As(err, &exit) && exit.ExitStatus() == 2 {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	path := strings.TrimSpace(string(out))
+	if path == "" {
+		return "", false, nil
+	}
+	return path, true, nil
+}

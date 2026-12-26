@@ -47,53 +47,12 @@ var mobileTerminalKeyGroups = []mobileTerminalKeyGroup{
 		{label: "Home", tooltip: "Home", key: uv.Key{Code: uv.KeyHome}},
 		{label: "End", tooltip: "End", key: uv.Key{Code: uv.KeyEnd}},
 	}},
-	{nameKey: "terminal.keyGroupCtrl", keys: []mobileTerminalKey{
-		{label: "Ctrl+A", tooltip: "Ctrl+A", key: uv.Key{Code: 'a', Mod: uv.ModCtrl}},
-		{label: "Ctrl+E", tooltip: "Ctrl+E", key: uv.Key{Code: 'e', Mod: uv.ModCtrl}},
-		{label: "Ctrl+U", tooltip: "Ctrl+U", key: uv.Key{Code: 'u', Mod: uv.ModCtrl}},
-		{label: "Ctrl+K", tooltip: "Ctrl+K", key: uv.Key{Code: 'k', Mod: uv.ModCtrl}},
-		{label: "Ctrl+W", tooltip: "Ctrl+W", key: uv.Key{Code: 'w', Mod: uv.ModCtrl}},
-		{label: "Ctrl+L", tooltip: "Ctrl+L", key: uv.Key{Code: 'l', Mod: uv.ModCtrl}},
-		{label: "Ctrl+R", tooltip: "Ctrl+R", key: uv.Key{Code: 'r', Mod: uv.ModCtrl}},
-		{label: "Ctrl+P", tooltip: "Ctrl+P", key: uv.Key{Code: 'p', Mod: uv.ModCtrl}},
-		{label: "Ctrl+N", tooltip: "Ctrl+N", key: uv.Key{Code: 'n', Mod: uv.ModCtrl}},
-		{label: "Ctrl+O", tooltip: "Ctrl+O", key: uv.Key{Code: 'o', Mod: uv.ModCtrl}},
-		{label: "Ctrl+T", tooltip: "Ctrl+T", key: uv.Key{Code: 't', Mod: uv.ModCtrl}},
-		{label: "Ctrl+S", tooltip: "Ctrl+S", key: uv.Key{Code: 's', Mod: uv.ModCtrl}},
-	}},
-	{nameKey: "terminal.keyGroupCtrlAlt", keys: []mobileTerminalKey{
-		{label: "Ctrl+B", tooltip: "Ctrl+B", key: uv.Key{Code: 'b', Mod: uv.ModCtrl}},
-		{label: "Ctrl+F", tooltip: "Ctrl+F", key: uv.Key{Code: 'f', Mod: uv.ModCtrl}},
-		{label: "Ctrl+G", tooltip: "Ctrl+G", key: uv.Key{Code: 'g', Mod: uv.ModCtrl}},
-		{label: "Ctrl+X", tooltip: "Ctrl+X", key: uv.Key{Code: 'x', Mod: uv.ModCtrl}},
-		{label: "Ctrl+V", tooltip: "Ctrl+V", key: uv.Key{Code: 'v', Mod: uv.ModCtrl}},
-		{label: "Ctrl+Q", tooltip: "Ctrl+Q", key: uv.Key{Code: 'q', Mod: uv.ModCtrl}},
-		{label: "C-S-C", tooltip: "Ctrl+Shift+C", key: uv.Key{Code: 'c', Mod: uv.ModCtrl | uv.ModShift}},
-		{label: "C-S-V", tooltip: "Ctrl+Shift+V", key: uv.Key{Code: 'v', Mod: uv.ModCtrl | uv.ModShift}},
-		{label: "M-B", tooltip: "Alt+B", key: uv.Key{Code: 'b', Mod: uv.ModAlt}},
-		{label: "M-F", tooltip: "Alt+F", key: uv.Key{Code: 'f', Mod: uv.ModAlt}},
-		{label: "M-D", tooltip: "Alt+D", key: uv.Key{Code: 'd', Mod: uv.ModAlt}},
-		{label: "M-Bksp", tooltip: "Alt+Backspace", key: uv.Key{Code: uv.KeyBackspace, Mod: uv.ModAlt}},
-	}},
-	{nameKey: "terminal.keyGroupFn", keys: []mobileTerminalKey{
-		{label: "F1", tooltip: "F1", key: uv.Key{Code: uv.KeyF1}},
-		{label: "F2", tooltip: "F2", key: uv.Key{Code: uv.KeyF2}},
-		{label: "F3", tooltip: "F3", key: uv.Key{Code: uv.KeyF3}},
-		{label: "F4", tooltip: "F4", key: uv.Key{Code: uv.KeyF4}},
-		{label: "F5", tooltip: "F5", key: uv.Key{Code: uv.KeyF5}},
-		{label: "F6", tooltip: "F6", key: uv.Key{Code: uv.KeyF6}},
-		{label: "F7", tooltip: "F7", key: uv.Key{Code: uv.KeyF7}},
-		{label: "F8", tooltip: "F8", key: uv.Key{Code: uv.KeyF8}},
-		{label: "F9", tooltip: "F9", key: uv.Key{Code: uv.KeyF9}},
-		{label: "F10", tooltip: "F10", key: uv.Key{Code: uv.KeyF10}},
-		{label: "F11", tooltip: "F11", key: uv.Key{Code: uv.KeyF11}},
-		{label: "F12", tooltip: "F12", key: uv.Key{Code: uv.KeyF12}},
-	}},
 }
 
-// mobileTerminalKeysAll is every key of every group, in dock order: the tests
-// and the geometry use it to check that no key is dropped between the groups
-// and the boards.
+// mobileTerminalKeysAll is every key of every group, in dock order. The dock
+// keeps only the common editing and navigation keys; combinations like Ctrl+C
+// come from the modifier keys (Ctrl, Alt, Shift) armed and paired with the
+// soft keyboard's own letters, so the dock does not fill pages of chords.
 func mobileTerminalKeysAll() []mobileTerminalKey {
 	var out []mobileTerminalKey
 	for _, g := range mobileTerminalKeyGroups {
@@ -201,13 +160,20 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 				style.Background(a.pal.Panel), style.Radius(RadiusCard),
 			)
 			panel.Children(func() {
-				// The dock's header: the current group's name, a dot per board,
-				// and the hide key at the trailing edge where a right thumb
-				// finds it from every board.
+				// The dock's header: sticky modifier keys (tap to arm for the
+				// next key, long press to lock), the current group's name and
+				// dots, and the hide key at the trailing edge.
 				ui.Row().Key("phone-terminal-key-header").Style(
 					style.Width(style.Fill), style.Height(TouchTarget), style.Padding(0, Space4, 0, Space8),
-					style.Gap(Space8), style.Align(style.Center),
+					style.Gap(Space4), style.Align(style.Center),
 				).Children(func() {
+					for _, m := range []struct {
+						label string
+						mod   ui.Modifiers
+					}{{"Ctrl", ui.Ctrl}, {"Alt", ui.Alt}, {"Shift", ui.Shift}} {
+						m := m
+						a.mobileTerminalModKey(t, m.label, m.mod)
+					}
 					ui.Text(func() string {
 						a.rev.Get()
 						i := pageIndex()
@@ -215,24 +181,7 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 							return ""
 						}
 						return S(mobileTerminalKeyGroups[boards[i].group].nameKey)
-					}).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text2), style.NoShrink(true)).AccessHidden(true)
-					ui.Row().Key("phone-terminal-key-indicator").Style(
-						style.Grow(1), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Start),
-					).IgnoreInput(true).AccessHidden(true).Children(func() {
-						for i := 0; i < pages; i++ {
-							i := i
-							ui.Box().Key("phone-terminal-key-dot-"+itoa(i)).Style(
-								style.Height(5), style.Radius(RadiusPill),
-								style.Dynamic(func() style.Attr {
-									if pageIndex() == i {
-										return style.Of(style.Width(18), style.Background(a.pal.Text))
-									}
-									return style.Of(style.Width(5), style.Background(a.pal.Text3.Alpha(.38)))
-								}),
-								ui.Animate(colourTransition()),
-							)
-						}
-					})
+					}).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text2), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")).AccessHidden(true)
 					a.mobileTerminalKeysHide(collapsed)
 				})
 				boardsRow := ui.Row().Key("phone-terminal-key-pages").ScrollSnap(style.SnapPaged).TrackScroll(scroll).Scrollbars(false).Style(
@@ -275,6 +224,56 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 
 // mobileTerminalKeysHide is the dock's close key in the header row: a small
 // glass key with a downward chevron that folds the dock away from any board.
+// mobileTerminalModKey is one sticky modifier key in the dock's header. A tap
+// arms it for the next key or typed character; a long press locks it on until
+// it is tapped off again.
+func (a *App) mobileTerminalModKey(t *termPane, label string, mod ui.Modifiers) {
+	b := ui.ButtonBase().Style(
+		style.Height(TouchTarget), style.MinWidth(TouchTarget), style.NoShrink(true),
+		style.Padding(0, Space8), style.Radius(RadiusControl),
+		style.Align(style.Center), style.Justify(style.Center),
+		style.Pressed(style.Scale(.94)), ui.Animate(colourTransition()),
+	).Label(label).Tooltip(label).KeepFocus()
+	b.Style(style.Dynamic(func() style.Attr {
+		a.rev.Get()
+		active, locked := false, false
+		if t != nil && t.mobile != nil {
+			t.mobile.modSig.Get()
+			active, locked = t.mobile.stickyActive(mod), t.mobile.stickyLockedOn(mod)
+		}
+		ink := a.pal.Text
+		if active {
+			ink = a.pal.AccentText
+		}
+		attrs := []style.Attr{
+			style.Background(a.pal.Elevated.Alpha(.55)),
+			style.TextColor(ink),
+		}
+		if active {
+			attrs = append(attrs, style.Background(a.pal.AccentTint), style.BorderWidth(1), style.BorderColor(a.pal.Accent.Alpha(.55)))
+		}
+		if locked {
+			attrs = append(attrs, style.BorderWidth(2))
+		}
+		return style.Of(attrs...)
+	}))
+	b.Children(func() {
+		ui.Text(label).Style(style.FontSize(FontLabel), style.FontWeight(style.Semibold))
+	})
+	b.OnClick(func() {
+		a.tapHaptic()
+		if t != nil && t.mobile != nil {
+			t.mobile.toggleSticky(mod, false)
+		}
+	})
+	b.OnLongPress(func() {
+		a.impactHaptic()
+		if t != nil && t.mobile != nil {
+			t.mobile.toggleSticky(mod, true)
+		}
+	})
+}
+
 func (a *App) mobileTerminalKeysHide(collapsed func() bool) {
 	b := ui.ButtonBase().Style(
 		style.Width(TouchTarget), style.Height(TouchTarget), style.NoShrink(true),

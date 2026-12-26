@@ -85,10 +85,25 @@ func (a *Adapter) applyRemoteAgentContext(ctx context.Context, session *core.Ses
 		}
 	}
 	kind, ok := history.AgentKind(agent)
-	if !ok || ref.Kind != "path" || ref.Value == "" {
+	if !ok {
 		return
 	}
-	meta := a.remoteMetadata(ctx, kind, ref.Value, fresh)
+	path := ""
+	if ref.Kind == "path" && ref.Value != "" {
+		path = ref.Value
+	} else if a.cfg.ResolveSession != nil && (ref.Value != "" || firstNonEmpty(pane.Foreground, pane.Cwd) != "") {
+		// A pane that reports the agent's own session id (or only a working
+		// directory) names no file. Ask the far side which file that agent
+		// keeps for it, so a remote pane reads the same route and context a
+		// local one does.
+		if p, ok, err := a.cfg.ResolveSession(ctx, agent, ref.Value, firstNonEmpty(pane.Foreground, pane.Cwd)); err == nil && ok && p != "" {
+			path = p
+		}
+	}
+	if path == "" {
+		return
+	}
+	meta := a.remoteMetadata(ctx, kind, path, fresh)
 	mergeMetadata(session, meta, fillOnly)
 }
 
@@ -155,15 +170,23 @@ func (a *Adapter) prefetchRemoteMetadata(ctx context.Context, panes []agentEntry
 	seen := map[target]bool{}
 	var targets []target
 	for _, e := range panes {
-		if e.AgentSession.Kind != "path" || e.AgentSession.Value == "" {
-			continue
-		}
 		agent := strings.ToLower(firstNonEmpty(e.AgentSession.Agent, e.Agent))
 		kind, ok := history.AgentKind(agent)
 		if !ok {
 			continue
 		}
-		t := target{kind: kind, path: e.AgentSession.Value}
+		path := ""
+		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
+			path = e.AgentSession.Value
+		} else if a.cfg.ResolveSession != nil && (e.AgentSession.Value != "" || firstNonEmpty(e.Foreground, e.Cwd) != "") {
+			if p, ok, err := a.cfg.ResolveSession(ctx, agent, e.AgentSession.Value, firstNonEmpty(e.Foreground, e.Cwd)); err == nil && ok {
+				path = p
+			}
+		}
+		if path == "" {
+			continue
+		}
+		t := target{kind: kind, path: path}
 		if !seen[t] {
 			seen[t] = true
 			targets = append(targets, t)

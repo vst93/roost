@@ -52,12 +52,21 @@ func (a *App) splitPane(from core.Session, direction adapter.SplitDirection) {
 	a.splittingPane = true
 	stageOpen := a.phone() && a.mobileDeckStageOpen()
 	cl := a.client
+	stageLayout := adapter.Layout{}
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
 		defer cancel()
 		id, err := splitter.SplitPane(ctx, from, direction)
 		if err == nil {
 			err = cl.Refresh(ctx, from.Source)
+		}
+		if err == nil && stageOpen {
+			// On a phone the switcher stays on screen: read the new layout here
+			// so the new card appears without storing and reopening the terminal,
+			// which remade the whole stage and flashed.
+			if lay, lerr := cl.Layout(ctx, from.Key()); lerr == nil {
+				stageLayout = lay
+			}
 		}
 		a.update(func() {
 			a.splittingPane = false
@@ -71,6 +80,16 @@ func (a *App) splitPane(from core.Session, direction adapter.SplitDirection) {
 			k := core.SessionKey{Source: from.Source, ID: id}
 			if _, visible := cl.Session(k); !visible || a.navigationBlocked() {
 				a.toast(S("pane.split"))
+				return
+			}
+			if stageOpen && a.phone() && a.originalTerminalVisible() && a.term != nil {
+				if len(stageLayout.Panes) > 0 {
+					a.applyTerminalLayout(a.term, stageLayout)
+				} else {
+					a.loadTerminalLayout(a.term)
+				}
+				a.mobileDeckStageKeyBump()
+				a.refresh()
 				return
 			}
 			a.open(k)

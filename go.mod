@@ -50,4 +50,4 @@ tool github.com/egoist/mygo/cmd/mygo
 // avoids duplicating rewritten text in document-less terminal clients. The
 // latest tag also focuses a text field and raises the keyboard only as a
 // finger's tap lifts, so a swipe from a field does not pop the keyboard.
-replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.15-bili.5
+replace github.com/egoist/mygo => github.com/vst93/mygo v1.0.0-beta.15-bili.6

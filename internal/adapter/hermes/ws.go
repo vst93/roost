@@ -80,6 +80,10 @@ type wsConn struct {
 	persistSeq    func(runtime string, seq int64, epoch string)
 	persistStored func(runtime, stored string)
 	persistEpoch  func(epoch string, reset bool)
+	// snapshots holds the last route reading each resumed session answered
+	// with, by runtime id: older gateways that lack session.info still give
+	// model, provider and context in the resume snapshot.
+	snapshots map[string]*core.SessionUsage
 	// closed is closed when the read loop ends.
 	closed chan struct{}
 	errMu  sync.Mutex
@@ -1295,6 +1299,7 @@ func (a *Adapter) resumeSession(ctx context.Context, w *wsConn, stored string) (
 		Status              string           `json:"status"`
 		ExecutionGeneration int64            `json:"execution_generation"`
 		Prompts             []snapshotPrompt `json:"prompts"`
+		Info                infoFrame        `json:"info"`
 	}
 	res, err := w.call(ctx, "session.resume", map[string]any{"session_id": stored})
 	if err != nil {
@@ -1322,10 +1327,31 @@ func (a *Adapter) resumeSession(ctx context.Context, w *wsConn, stored string) (
 	a.mu.Lock()
 	a.generation[rt] = snap.ExecutionGeneration
 	a.mu.Unlock()
+	if route := snap.Info.reading(); route != nil {
+		w.stMu.Lock()
+		if w.snapshots == nil {
+			w.snapshots = map[string]*core.SessionUsage{}
+		}
+		w.snapshots[rt] = route
+		w.stMu.Unlock()
+		if route.Context != nil {
+			// The snapshot is a fresher reading of the same session: publish it
+			// so a conversation opened before the stats call lands still shows
+			// its route and context.
+			a.notice(core.Notice{Session: stored, Usage: route})
+		}
+	}
 	if st := activeStatusOf(snap.Status); st == core.StatusWorking || st == core.StatusBlocked {
 		a.notice(core.Notice{Session: stored, Status: st})
 	}
 	return rt, nil
+}
+
+// snapshotFor returns the route reading a session's resume snapshot carried.
+func (w *wsConn) snapshotFor(runtime string) *core.SessionUsage {
+	w.stMu.Lock()
+	defer w.stMu.Unlock()
+	return w.snapshots[runtime]
 }
 
 // Interrupt implements adapter.Interrupter.

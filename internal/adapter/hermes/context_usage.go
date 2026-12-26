@@ -211,7 +211,14 @@ func (a *Adapter) readUsage(ctx context.Context, session string, force bool) {
 	w := a.ws
 	a.mu.Unlock()
 	if w == nil {
-		return
+		// Opening a conversation over SSH or a relay while the watch socket is
+		// down still asks the gateway for its stats: dial it on demand, as
+		// Send and Commands do.
+		var err error
+		w, err = a.conn(ctx)
+		if err != nil {
+			return
+		}
 	}
 	a.usageMu.Lock()
 	if !force && time.Since(a.usageAt[session]) < usageCacheTTL {
@@ -219,7 +226,7 @@ func (a *Adapter) readUsage(ctx context.Context, session string, force bool) {
 		return
 	}
 	a.usageMu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	target := session
 	w.stMu.Lock()
@@ -231,16 +238,37 @@ func (a *Adapter) readUsage(ctx context.Context, session string, force bool) {
 	}
 	w.stMu.Unlock()
 
-	var usage *core.SessionUsage
-	result, err := w.call(ctx, "session.stats", map[string]string{"session_id": target})
-	var stats usageFrame
-	if err == nil && json.Unmarshal(result, &stats) == nil {
-		usage = stats.reading()
+	read := func(id string) *core.SessionUsage {
+		var usage *core.SessionUsage
+		result, err := w.call(ctx, "session.stats", map[string]string{"session_id": id})
+		var stats usageFrame
+		if err == nil && json.Unmarshal(result, &stats) == nil {
+			usage = stats.reading()
+		}
+		result, err = w.call(ctx, "session.info", map[string]string{"session_id": id})
+		var info infoFrame
+		if err == nil && json.Unmarshal(result, &info) == nil {
+			usage = mergeReading(usage, info.reading())
+		}
+		return usage
 	}
-	result, err = w.call(ctx, "session.info", map[string]string{"session_id": target})
-	var info infoFrame
-	if err == nil && json.Unmarshal(result, &info) == nil {
-		usage = mergeReading(usage, info.reading())
+	usage := read(target)
+	if usage == nil && target == session {
+		// A stored session the gateway has not resumed on this connection has
+		// no runtime id yet, and session.stats/session.info answer 4007 for a
+		// stored id. Resume it once (as Send and Commands do) so opening a
+		// conversation over SSH or a relay reads its context too.
+		if rt, err := a.ensure(ctx, w, session); err == nil && rt != "" && rt != session {
+			target = rt
+			usage = read(target)
+		}
+	}
+	if usage == nil {
+		// Older gateways describe the route and context through session.resume's
+		// snapshot rather than session.info.
+		if snap := w.snapshotFor(target); snap != nil {
+			usage = snap
+		}
 	}
 	if usage != nil {
 		a.usageMu.Lock()

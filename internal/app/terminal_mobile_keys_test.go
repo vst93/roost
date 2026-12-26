@@ -212,12 +212,46 @@ func TestPhoneTerminalKeyDockSendsNewKeys(t *testing.T) {
 
 	press("S-Tab", "\x1b[Z")
 	press("C-←", "\x1b[1;5D")
-	before := f.sentText()
-	press("F1", "")
-	if f.sentText() == before {
-		t.Fatal("F1 sent nothing to the terminal")
+	// The dock no longer carries every Ctrl/F-key chord: a modifier key armed
+	// in the header pairs with the soft keyboard's own letter, and a long press
+	// locks it for a run of keys.
+	if _, ok := tt.AccessNamed("F1"); ok {
+		t.Error("the phone key dock still pages function keys")
 	}
-	if got := f.sentText()[len(before):]; !strings.Contains(got, "\x1b") {
-		t.Fatalf("F1 sent %q, want an escape sequence", got)
+	if err := tt.Click("Ctrl"); err != nil {
+		t.Fatalf("modifier key Ctrl missing: %v", err)
+	}
+	tt.Frame()
+	before := f.sentText()
+	a.term.mobile.InsertText("c", false, 0, 0)
+	waitMobileCondition(t, a, "sticky Ctrl+C", func() bool { return strings.Contains(f.sentText()[len(before):], "\x03") })
+	// One-shot: the next plain character is not a control code.
+	before = f.sentText()
+	a.term.mobile.InsertText("c", false, 0, 0)
+	waitMobileCondition(t, a, "plain c after one-shot Ctrl", func() bool { return strings.HasSuffix(f.sentText(), "c") })
+	if strings.Contains(f.sentText()[len(before):], "\x03") {
+		t.Fatal("one-shot Ctrl stayed armed after one key")
+	}
+	// Long press locks the modifier on until tapped off again.
+	if b, ok := tt.AccessNamed("Alt"); ok {
+		p := ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2}
+		tt.FingerDown(p)
+		tt.Advance(600 * time.Millisecond)
+		tt.FingerUp(p)
+		tt.Frame()
+		if !a.term.mobile.stickyLockedOn(ui.Alt) {
+			t.Fatal("a long press did not lock the modifier")
+		}
+		before = f.sentText()
+		a.term.mobile.InsertText("b", false, 0, 0)
+		a.term.mobile.InsertText("b", false, 0, 0)
+		waitMobileCondition(t, a, "locked Alt sends each key", func() bool {
+			return strings.Contains(f.sentText(), "\x1bb\x1bb") || strings.Count(f.sentText()[len(before):], "\x1b") >= 2
+		})
+		tt.Click("Alt")
+		tt.Frame()
+		if a.term.mobile.stickyActive(ui.Alt) {
+			t.Fatal("tapping a locked modifier did not release it")
+		}
 	}
 }

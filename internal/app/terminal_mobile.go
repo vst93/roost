@@ -216,6 +216,13 @@ type mobileTerminal struct {
 	// delay: moving past the slop or lifting first cancels it.
 	longPressArmed  bool
 	longPressCancel func()
+
+	// Sticky modifiers from the phone key dock: armed once for the next key
+	// or text, or locked by long press until tapped off again. modSig bumps
+	// so the dock's modifier keys repaint their active look.
+	stickyMods   ui.Modifiers
+	stickyLocked ui.Modifiers
+	modSig       *ui.Signal[uint64]
 	// tapCell is the grid cell the current press landed on, for a click report
 	// when the finger lifts without scrolling or selecting.
 	tapCell cell
@@ -242,6 +249,7 @@ func (a *App) newMobileTerminal(t *termPane) *mobileTerminal {
 		glyphCache: map[mobileGlyphKey][]ui.Glyph{},
 		tapArm:     ui.NewSignal(false),
 		selSig:     ui.NewSignal(false),
+		modSig:     ui.NewSignal(uint64(0)),
 		done:       make(chan struct{}),
 	}
 	s.metrics = mobileMetricsFor(s.fontSize)
@@ -840,6 +848,8 @@ func (s *mobileTerminal) keyDown(ev ui.KeyEvent) bool {
 	if s.closed.Load() {
 		return false
 	}
+	sticky := s.takeSticky()
+	ev.Mods |= sticky
 	key, ok := mobileUVKey(ev)
 	if !ok {
 		return false
@@ -850,24 +860,100 @@ func (s *mobileTerminal) keyDown(ev ui.KeyEvent) bool {
 	return true
 }
 
+// toggleSticky arms or locks a modifier from the phone key dock. A tap arms
+// it for the next key or typed character; a long press locks it until it is
+// tapped off again, so a run of combinations keeps the modifier.
+func (s *mobileTerminal) toggleSticky(mod ui.Modifiers, lock bool) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if lock {
+		if s.stickyLocked&mod != 0 {
+			s.stickyLocked &^= mod
+			s.stickyMods &^= mod
+		} else {
+			s.stickyLocked |= mod
+			s.stickyMods |= mod
+		}
+	} else if s.stickyLocked&mod != 0 {
+		// A tap on a locked modifier releases it.
+		s.stickyLocked &^= mod
+		s.stickyMods &^= mod
+	} else if s.stickyMods&mod != 0 {
+		s.stickyMods &^= mod
+	} else {
+		s.stickyMods |= mod
+	}
+	s.mu.Unlock()
+	s.bumpMods()
+}
+
+// stickyActive reports whether a modifier is armed or locked.
+func (s *mobileTerminal) stickyActive(mod ui.Modifiers) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stickyMods&mod != 0
+}
+
+// stickyLockedOn reports whether a modifier stays on until tapped off.
+func (s *mobileTerminal) stickyLockedOn(mod ui.Modifiers) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stickyLocked&mod != 0
+}
+
+// takeSticky returns the armed modifiers and releases the one-shot ones.
+func (s *mobileTerminal) takeSticky() ui.Modifiers {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	mods := s.stickyMods
+	oneShot := s.stickyMods &^ s.stickyLocked
+	s.stickyMods = s.stickyLocked
+	s.mu.Unlock()
+	if oneShot != 0 {
+		s.bumpMods()
+	}
+	return mods
+}
+
+func (s *mobileTerminal) bumpMods() {
+	if s.modSig != nil {
+		s.modSig.Set(s.modSig.Peek() + 1)
+	}
+}
+
 func (s *mobileTerminal) KeyReleased(ev ui.KeyEvent) bool {
 	return false
 }
 
-func mobileUVKey(ev ui.KeyEvent) (uv.Key, bool) {
+func mobileUVMods(mods ui.Modifiers) uv.KeyMod {
 	mod := uv.KeyMod(0)
-	if ev.Mods&ui.Shift != 0 {
+	if mods&ui.Shift != 0 {
 		mod |= uv.ModShift
 	}
-	if ev.Mods&ui.Ctrl != 0 {
+	if mods&ui.Ctrl != 0 {
 		mod |= uv.ModCtrl
 	}
-	if ev.Mods&ui.Alt != 0 {
+	if mods&ui.Alt != 0 {
 		mod |= uv.ModAlt
 	}
-	if ev.Mods&ui.Super != 0 {
+	if mods&ui.Super != 0 {
 		mod |= uv.ModSuper
 	}
+	return mod
+}
+
+func mobileUVKey(ev ui.KeyEvent) (uv.Key, bool) {
+	mod := mobileUVMods(ev.Mods)
 	k := uv.Key{Mod: mod}
 	switch ev.Key {
 	case ui.KeyEnter:
@@ -931,16 +1017,29 @@ func (s *mobileTerminal) InsertText(text string, replace bool, from, to int) {
 	if s.closed.Load() || text == "" {
 		return
 	}
+	mods := s.takeSticky()
 	s.mu.Lock()
 	s.preedit = ""
 	s.mu.Unlock()
 	s.emuMu.Lock()
-	if strings.ContainsAny(text, "\r\n") {
+	rs := []rune(text)
+	switch {
+	case len(rs) == 1 && mods&(ui.Ctrl|ui.Alt|ui.Super) != 0:
+		// A sticky modifier combines with the character the soft keyboard
+		// typed: Ctrl+C, Alt+b, and so on.
+		s.emu.SendKey(uv.KeyPressEvent(uv.Key{Code: unicode.ToLower(rs[0]), Mod: mobileUVMods(mods)}))
+	case mods&ui.Shift != 0 && !strings.ContainsAny(text, "\r\n"):
+		s.emu.SendText(strings.ToUpper(text))
+	case strings.ContainsAny(text, "\r\n"):
 		s.emu.Paste(text)
-	} else {
+	default:
 		s.emu.SendText(text)
 	}
 	s.emuMu.Unlock()
+	if mods&ui.Shift != 0 && len(rs) == 1 && !strings.ContainsAny(text, "\r\n") {
+		s.scheduleRepaint()
+		return
+	}
 	s.scheduleRepaint()
 }
 

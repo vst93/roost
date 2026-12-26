@@ -233,10 +233,12 @@ func (a *App) phoneModuleDock(choices []inventoryKind) {
 		return
 	}
 	cap := ui.Row().Key("phone-module-dock").Style(
-		style.Height(58), style.Padding(Space4), style.Gap(0),
+		style.Height(60), style.Padding(Space4), style.Gap(Space4),
 		style.Grow(1), style.MinWidth(0),
 		style.Align(style.Center), style.Radius(RadiusPill),
-	).Material(a.pal.glassSurface(.58, .51))
+	).Material(glass.Glass{
+		Style: glass.Regular, Tint: a.pal.Elevated.Alpha(.34), Clarity: .32,
+	})
 	cap = a.pal.Elevation(cap)
 	cap.Role(ui.RoleTabList).Label(S("sidebar.moduleMenu"))
 	cap.Children(func() {
@@ -252,17 +254,25 @@ func (a *App) phoneModuleDock(choices []inventoryKind) {
 				style.Grow(1), style.Basis(0), style.MinWidth(0),
 				style.Align(style.Center), style.Justify(style.Center),
 				style.Radius(RadiusPill),
-				style.Pressed(style.Scale(.95)),
+				style.Pressed(style.Scale(.94)),
 				ui.Animate(colourTransition()),
 			).Label(label).Tooltip(label).Role(ui.RoleTab).AccessSelected(selected).FocusRing(true)
+			seg.MaterialFunc(func() ui.Material {
+				if selected() {
+					return glass.Glass{
+						Style: glass.Regular, Tint: a.pal.AccentFill.Alpha(.26), Clarity: .58,
+					}
+				}
+				return glass.Glass{Style: glass.Clear, Tint: style.Transparent}
+			})
 			seg.Style(style.Dynamic(func() style.Attr {
 				if selected() {
-					return style.Background(a.pal.Selected.Alpha(.86))
+					return style.Of(style.BorderWidth(1), style.BorderColor(a.pal.Accent.Alpha(.35)))
 				}
-				return style.Background(style.Transparent)
+				return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent))
 			}))
 			seg.Children(func() {
-				ui.Column().Style(style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
+				ui.Column().Style(style.Gap(2), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
 					ui.Box().Style(style.Width(20), style.Height(18), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Icon(icon(phoneModuleGlyph(kind))).Style(
 							style.Width(Space16), style.Height(Space16), style.NoShrink(true),
@@ -276,7 +286,7 @@ func (a *App) phoneModuleDock(choices []inventoryKind) {
 					})
 					ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
 						ui.Text(label).Style(
-							style.FontSize(10), style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0),
+							style.FontSize(10), style.FontWeight(style.Semibold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0),
 							style.Dynamic(func() style.Attr {
 								if selected() {
 									return style.TextColor(a.pal.AccentText)

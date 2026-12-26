@@ -314,11 +314,13 @@ func (a *App) mobileDeckStageView() {
 			// A virtualized list rather than a ScrollView of every card: a long
 			// deck scrolls by mounting only the cards near the viewport, not all
 			// of them and their previews at once.
-			ui.List(panes, func(t *termPane) string { return t.key.ID }, func(t *termPane, _ ui.ListRow) {
+			cards := ui.List(panes, func(t *termPane) string { return t.key.ID }, func(t *termPane, _ ui.ListRow) {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, Space12, 0)).Children(func() {
 					a.mobileDeckStageCard(t)
 				})
-			}).RowHeight(186).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
+			}).RowHeight(186)
+			cards.Element = cards.Element.NoOverscroll()
+			cards.Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
 		})
 		content.OverlayShortcut(0, ui.KeyEscape, func() { a.closeMobileDeckStage() })
 	})
@@ -467,7 +469,6 @@ func (a *App) mobileDeckStageCard(t *termPane) {
 			style.Width(style.Fill), style.Height(style.Fill), style.NoShrink(true),
 			style.Radius(RadiusCard), style.Overflow(style.Clip),
 			style.Background(a.pal.Panel), style.BorderWidth(1),
-			style.Pressed(style.Scale(.985)), ui.Animate(colourTransition()),
 			style.BorderColor(border),
 			ui.LivePose(ui.AnimatedPose{X: offset}),
 		)
@@ -570,12 +571,11 @@ func (a *App) mobileDeckStageCard(t *termPane) {
 				if !showPreview {
 					return
 				}
-				ui.Text(func() string {
-					// Follow the slow preview tick, not a.rev: every pane's screen
-					// tick would otherwise re-lay every card.
-					a.stagePreviewTick()
-					return a.stagePreviewText(t, time.Now())
-				}).Style(
+				// A static snapshot of the pane's screen: scrolling the switcher
+				// must not re-lay every preview on a timer, and the real terminal
+				// stays mounted underneath, so the preview only needs to be a
+				// representative frame.
+				ui.Text(a.stagePreviewText(t, time.Now())).Style(
 					style.Font(mobileMonoFamily()), style.FontSize(9), style.FixedLineHeight(11),
 					style.TextColor(a.pal.Text2), style.MaxLines(10),
 				)
@@ -738,8 +738,26 @@ func (a *App) mobileTerminalDisplayButton() {
 		b.OnClick(func() {
 			open.Set(!open.Peek())
 		})
-		a.phoneDialogWith(open, func(panel ui.Element) {
-			panel.Style(style.Padding(Space16), style.Gap(Space12))
+		// A floating glass panel anchored to the button instead of a centered
+		// sheet: it floats beside the header so the terminal grid stays visible
+		// and each font/padding choice shows behind it live.
+		var anchor ui.Element
+		b.Ref(&anchor)
+		ui.PopoverBase(anchor, open, func(panel ui.Element) {
+			w, _ := windowSize()
+			panel.Style(
+				style.Width(min(300, max(w-2*Space16, 200))), style.Padding(Space12), style.Gap(Space8),
+				style.Radius(RadiusCard), style.Overflow(style.Clip),
+			)
+			panel.Material(glass.Glass{
+				Style: glass.Regular, Tint: a.pal.Elevated.Alpha(.42), Clarity: .34,
+			})
+			if !reduceMotionNow() {
+				panel.Style(
+					ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
+					style.Enter(style.Opacity(0), style.Scale(.96), style.Y(-4)),
+				)
+			}
 			ui.Text(S("terminal.display")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
 			a.phoneTerminalChoice(S("terminal.fontSize"), func(st store.Settings) string {
 				return itoa(int(mobileTermFontSize(st.TerminalFontSize)))
@@ -763,7 +781,7 @@ func (a *App) mobileTerminalDisplayButton() {
 					st.TerminalPaddingX, st.TerminalPaddingY = presets[i].x, presets[i].y
 				})
 			})
-		})
+		}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space8})
 		ui.Watch(func() bool { return open.Get() }, func(v, was bool) {
 			if !v && was {
 				a.clearFocusOnPhone()
@@ -799,7 +817,7 @@ func (a *App) phoneTerminalChoice(title string, current func(store.Settings) str
 					if a.settings != nil && current(a.settings.Get()) == label {
 						return style.Of(style.Background(a.pal.AccentTint), style.TextColor(a.pal.AccentText), style.BorderWidth(1), style.BorderColor(a.pal.Accent.Alpha(.5)))
 					}
-					return style.Of(style.Background(a.pal.Panel), style.TextColor(a.pal.Text2))
+					return style.Of(style.Background(a.pal.Elevated.Alpha(.38)), style.TextColor(a.pal.Text2))
 				}))
 				chip.Children(func() {
 					ui.Text(label).Style(style.FontSize(FontLabel))
@@ -811,4 +829,12 @@ func (a *App) phoneTerminalChoice(title string, current func(store.Settings) str
 			}
 		})
 	})
+}
+
+// mobileDeckStageKeyBump forces the keyed stage overlay to rebuild its card
+// list after the pane set changed without closing and reopening the overlay.
+func (a *App) mobileDeckStageKeyBump() {
+	if a.mobileDeckStage != nil && a.mobileDeckStage.Peek() {
+		a.refresh()
+	}
 }

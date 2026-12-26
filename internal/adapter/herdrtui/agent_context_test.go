@@ -138,3 +138,60 @@ func TestRemotePaneReadsRouteAndContextFromSessionTail(t *testing.T) {
 		t.Fatalf("fresh watch tail fetches = %d, want 2", tails)
 	}
 }
+
+// A remote pane that names only the agent's session id (or just its cwd) asks
+// the far side for the file, and then reads its route and context from it.
+func TestRemotePaneResolvesIDOnlySessionThroughHost(t *testing.T) {
+	body := `{"type":"session","id":"s","version":3}
+{"type":"model_change","id":"m","parentId":null,"provider":"p","modelId":"m"}
+{"type":"message","id":"x","parentId":"m","message":{"role":"assistant","model":"m","provider":"p","usage":{"input":100,"output":20,"cacheRead":0,"cacheWrite":0,"totalTokens":120},"stopReason":"stop"}}
+`
+	sock := fakeHerdrSocket(t, func(method string, _ json.RawMessage) any {
+		if method == "pane.list" {
+			return map[string]any{"panes": []map[string]any{{
+				"pane_id": "w1:p1", "agent": "pi", "workspace_id": "w1", "cwd": "/work/repo",
+				"agent_session": map[string]any{"source": "herdr:pi", "agent": "pi", "kind": "id", "value": "s1"},
+			}}}
+		}
+		return nil
+	})
+	const remotePath = "/home/remote/.pi/agent/sessions/--work-repo--/s.jsonl"
+	resolved := []string{}
+	a := New(Config{
+		SourceID: "remote",
+		Dial:     func(context.Context) (net.Conn, error) { return net.Dial("unix", sock) },
+		FetchFileTail: func(_ context.Context, path string, _ int64, dst io.Writer) (int64, int64, error) {
+			if _, err := dst.Write([]byte(body)); err != nil {
+				return 0, 0, err
+			}
+			return int64(len(body)), 1, nil
+		},
+		ResolveSession: func(_ context.Context, agent, id, cwd string) (string, bool, error) {
+			resolved = append(resolved, agent+"|"+id+"|"+cwd)
+			return remotePath, true, nil
+		},
+	})
+	defer a.Close()
+	// The window comes from the model catalog on this (fake "remote") side,
+	// since the test's far side is local to the test process.
+	dir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	cat := `{"providers":{"p":{"models":[{"id":"m","contextWindow":200000}]}}}`
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte(cat), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := a.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 1 {
+		t.Fatalf("sessions = %+v", sessions)
+	}
+	s := sessions[0]
+	if s.ContextUsage == nil || s.ContextUsage.Size != 200000 || s.ContextUsage.Used != 120 {
+		t.Fatalf("resolved remote context = %+v", s.ContextUsage)
+	}
+	if len(resolved) == 0 || resolved[0] != "pi|s1|/work/repo" {
+		t.Fatalf("resolver calls = %v", resolved)
+	}
+}

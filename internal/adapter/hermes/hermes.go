@@ -428,6 +428,13 @@ type sessionRow struct {
 	CacheReadTokens  int64 `json:"cache_read_tokens"`
 	CacheWriteTokens int64 `json:"cache_write_tokens"`
 	ReasoningTokens  int64 `json:"reasoning_tokens"`
+	// Context window readings, when the listing carries them: some gateways
+	// include the last known occupancy and window on the row itself, so a remote
+	// conversation shows its context before any websocket stats call lands.
+	ContextTokens *int64 `json:"context_tokens"`
+	ContextLength int64  `json:"context_length"`
+	ContextUsed   *int64 `json:"context_used"`
+	ContextMax    int64  `json:"context_max"`
 }
 
 // listPageSize is how many rows one `/api/sessions` request asks for. The
@@ -543,6 +550,23 @@ func (a *Adapter) listOnce(ctx context.Context) ([]core.Session, error) {
 			CacheWrite: r.CacheWriteTokens, Reasoning: r.ReasoningTokens,
 		}); !usage.Empty() {
 			s.TokenUsage = &usage
+		}
+		if ctx := (usageFrame{
+			Used: r.ContextTokens, Size: r.ContextLength,
+			Usage: struct {
+				Model      string   `json:"model"`
+				Used       *int64   `json:"context_used"`
+				Size       int64    `json:"context_max"`
+				Input      int      `json:"input"`
+				Output     int      `json:"output"`
+				Reasoning  int      `json:"reasoning"`
+				Total      int      `json:"total"`
+				CacheHit   *int     `json:"cache_hit_pct"`
+				AvgTPS     *float64 `json:"avg_tps"`
+				AvgLatency *float64 `json:"avg_latency_s"`
+			}{Used: r.ContextUsed, Size: r.ContextMax},
+		}).reading(); ctx != nil && ctx.Context != nil {
+			s.ContextUsage = ctx.Context
 		}
 		if s.Title == "" {
 			s.Title = firstLine(r.Preview, 60)
