@@ -137,3 +137,54 @@ func TestTaskDetailActions(t *testing.T) {
 		t.Fatalf("detail missing its back button or runs heading; texts = %q", tt.Texts())
 	}
 }
+
+// Creating a task from the form posts to the API, closes the form and reloads
+// the list with the new task.
+func TestTaskCreateForm(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	space, err := st.CreateSpace(ctx, tasks.Space{
+		Name: "demo", BaseDir: t.TempDir(), Agent: "claude", TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = r.URL.Path[3:]
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true, creating: true, newTitle: "Hello"}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.create")) || !tt.HasText(S("tasks.field.title")) {
+		t.Fatalf("create form missing; texts = %q", tt.Texts())
+	}
+	a.createTask()
+	waitForApp(t, a, func() bool {
+		return !a.tasks.creating && !a.tasks.createBusy && len(a.tasks.list) == 1
+	})
+	if a.tasks.createErr != "" || a.tasks.list[0].Title != "Hello" || a.tasks.newTitle != "" {
+		t.Fatalf("after create = %+v, err %q", a.tasks.list, a.tasks.createErr)
+	}
+	a.closeTasks()
+}

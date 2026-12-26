@@ -215,6 +215,9 @@ func (a *App) phoneSidebarHeader(top float32) {
 			style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(a.pal.Text),
 			style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
 		)
+		a.mobileLiquidGlassIcon("queue", S("tasks.title"), a.actionSize()).OnClick(func() {
+			a.openTasks()
+		})
 		a.mobileLiquidGlassIcon("gear", S("header.settings"), a.actionSize()).OnClick(func() {
 			a.openSettings()
 		})

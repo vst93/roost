@@ -75,6 +75,15 @@ type tasksOverview struct {
 	detailErr string
 	busy      bool
 	actionErr string
+
+	// Create form: shown in place of the list when creating is true.
+	creating   bool
+	newTitle   string
+	newBody    string
+	createErr  string
+	createBusy bool
+	titleSig   *ui.Signal[string]
+	bodySig    *ui.Signal[string]
 }
 
 func (a *App) openTasks() {
@@ -102,6 +111,88 @@ func (a *App) openTasks() {
 	}
 	a.refreshTasks()
 	a.refresh()
+}
+
+func (a *App) openTaskCreate() {
+	t := a.tasks
+	if t == nil || t.task != "" || t.space == "" {
+		return
+	}
+	t.creating = true
+	t.newTitle = ""
+	t.newBody = ""
+	t.createErr = ""
+	t.createBusy = false
+	t.titleSig = ui.NewSignal("")
+	t.bodySig = ui.NewSignal("")
+	a.refresh()
+}
+
+func (a *App) closeTaskCreate() {
+	t := a.tasks
+	if t == nil || t.createBusy {
+		return
+	}
+	t.creating = false
+	t.newTitle = ""
+	t.newBody = ""
+	t.createErr = ""
+	t.titleSig = nil
+	t.bodySig = nil
+	a.refresh()
+}
+
+// createTask posts the new task in the background and reloads the list on
+// success, keeping the form with the error on failure.
+func (a *App) createTask() {
+	t := a.tasks
+	if t == nil || t.createBusy {
+		return
+	}
+	title := strings.TrimSpace(t.newTitle)
+	if title == "" {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		t.createErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	space := t.space
+	body := t.newBody
+	t.createBusy = true
+	t.createErr = ""
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, nil, env.Token)
+		_, err := cl.CreateTask(ctx, tasks.Task{SpaceID: space, Title: title, Body: body})
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil {
+				return
+			}
+			cur.createBusy = false
+			if err != nil {
+				cur.createErr = err.Error()
+				a.bump()
+				return
+			}
+			cur.creating = false
+			cur.newTitle = ""
+			cur.newBody = ""
+			cur.createErr = ""
+			cur.titleSig = nil
+			cur.bodySig = nil
+			a.refreshTasks()
+		})
+	}()
 }
 
 func (a *App) closeTasks() {
@@ -448,7 +539,7 @@ func (a *App) tasksSignature() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr)
+	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr)
 	if t.detail != nil {
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
 	}
@@ -481,6 +572,11 @@ func (a *App) tasksBody() {
 	ui.Column().Style(s.Gap(Space4)).Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 			ui.Text(S("tasks.title")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+			if t.space != "" && t.task == "" && !t.creating {
+				a.button(S("tasks.new")).OnClick(func() {
+					a.openTaskCreate()
+				})
+			}
 			bareIconSquare("close", S("tasks.title"), a.actionSize()).OnClick(func() {
 				a.closeTasks()
 			})
@@ -525,6 +621,8 @@ func (a *App) tasksBody() {
 		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 	case t.space == "":
 		ui.Text(S("tasks.noSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+	case t.creating:
+		a.taskCreateForm(t)
 	default:
 		ui.Show(func() bool { return len(t.list) > 0 }, func() {
 			ui.ScrollView().Key("tasks-list").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
@@ -549,6 +647,57 @@ func (a *App) tasksBody() {
 		}
 	}
 	ui.Text(S("tasks.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
+}
+
+// taskCreateForm is the new-task form shown in place of the list: a title, an
+// optional body, and create/cancel.
+func (a *App) taskCreateForm(t *tasksOverview) {
+	if t.titleSig == nil {
+		t.titleSig = ui.NewSignal(t.newTitle)
+	}
+	if t.bodySig == nil {
+		t.bodySig = ui.NewSignal(t.newBody)
+	}
+	titleSig, bodySig := t.titleSig, t.bodySig
+	ui.Watch(func() string { return titleSig.Get() }, func(v, _ string) {
+		t.newTitle = v
+	})
+	ui.Watch(func() string { return bodySig.Get() }, func(v, _ string) {
+		t.newBody = v
+	})
+	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		in := a.formInput(titleSig)
+		in.Placeholder(S("tasks.field.title"))
+		in.Label(S("tasks.field.title"))
+		in.Element = in.Element.Style(s.Width(s.Fill))
+		in.AutoFocus()
+		body := a.formTextArea(a.textArea(bodySig))
+		body.Placeholder(S("tasks.field.body"))
+		body.Label(S("tasks.field.body"))
+		body.Lines(3, 8)
+		body.Element = body.Element.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+		if t.createErr != "" {
+			ui.Text(t.createErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		}
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			create := a.primaryButton(S("tasks.create")).Disabled(func() bool {
+				if t.createBusy {
+					return true
+				}
+				title := t.newTitle
+				if t.titleSig != nil {
+					title = t.titleSig.Get()
+				}
+				return strings.TrimSpace(title) == ""
+			})
+			create.OnClick(func() {
+				a.createTask()
+			})
+			a.button(S("tasks.cancel")).Disabled(t.createBusy).OnClick(func() {
+				a.closeTaskCreate()
+			})
+		})
+	})
 }
 
 // taskActionName is the API action the detail view offers for a state.
