@@ -1,0 +1,84 @@
+# Roost Tasks · P0 审查记录（能力矩阵与 ADR）
+
+> 对应设计草案 v1.0（2026-12-27）。本文件是 P0 交付：在固定基线上核对草案假设、记录取舍。
+> 基线提交：`8dd466f1`（2026-12-26，main）。后续阶段的状态写在本文件末尾的进度表里。
+
+## 一句话结论
+
+草案的方向与现有代码相容：**执行只经 herdr TUI**（它能建 workspace、起 agent、收状态事件），
+**roostd 不直接起 agent 进程**；需要新增的是 `internal/tasks` 模块、一个纯 Go SQLite 依赖，
+以及两处 D0 白名单修订（`git` 子进程与仓库级 git 身份）。任务模块默认关闭。
+
+## 能力矩阵（基线 `8dd466f1` 实测）
+
+| 草案依赖 | 现状（源码位置） | 结论 |
+|---|---|---|
+| relay 认证 / CORS / gzip / 上传 | `internal/relay/relay.go`：`withAuth`、`withStreamAuth`、`withCORS`、`withGzip` | 复用；任务路由走同一 bearer |
+| 路由可扩展且不惊动内置 relay | `Server.Handler()` 逐个 `HandleFunc`，配置来自 `relay.Config` | 加可选 `Tasks http.Handler` / `Capabilities func() any` 钩子；桌面内置 Relay 不设置即完全不生效 |
+| roostd 独立入口 / 服务安装 | `cmd/roostd/main.go`、`service.go`（systemd/launchd/schtasks） | 加 `-tasks`（默认 false）与 `-tasks-dir`；配置文件加 `"tasks": true` |
+| herdr TUI：建工作区 + 起 agent | `herdrtui/clone_session.go`、`resume.go`：`workspace.create`（带 `cwd`）、`agent.start`（`kind`/`pane_id`/`args`） | ✅ v1 唯一执行器 |
+| herdr TUI：发消息 / 收状态 / 关闭 | `agent.prompt`、`pane.agent_status_changed` 事件（`watch.go`）、`workspace.close` | ✅ 状态信号可用；完成仍以 verify 为准 |
+| herdr TUI：恢复原生会话 | `resume.go` 的 `agent.start args` + `pane.agent_session` | ✅ 返工可恢复原会话 |
+| herdr-core | 只有 `terminal.list/get/send/interrupt`（`herdrcore.go`） | ❌ 不能建工作区/起 agent，v1 不作为执行器 |
+| ACP | 有 `Create` 与 `Watch`（`acp.go`），但 idle/done 语义未验证 | ❌ v1 不开放任务执行 |
+| SSH 隧道 | `internal/relay/ssh.go` 纯 Go SSH，支持 direct-streamlocal 与 TCP 转发；桌面设置里已有 SSH 来源 | ✅ 远端走「SSH 转发到远端回环 roostd」；移动端是否具备同一能力留给 P4 实测 |
+| HTTPS + Token | TLS 配置、bearer、ticket | ✅ |
+| 附件 / 历史 / 终端 | `internal/relay/upload.go`、`internal/adapter/history`、终端流 | 复用，不重写 |
+| SQLite 纯 Go 驱动 | go.mod 无 SQLite | 新增 `modernc.org/sqlite`（CGO_ENABLED=0 不变，模块缓存已有） |
+| Git 操作 | 只有 herdr 适配器读分支（`herdrtui/gitbranch.go`）；无 worktree/merge/push | 新增 `internal/tasks` 的 git 层，调用系统 `git` |
+| D0 门禁 | `internal/d0/d0_test.go`：`wantWriters` 白名单、`execAllowed` 只放 service/update | 需按下方 ADR-4 修订白名单 |
+| 桌面 / Android UI | mygo，`internal/app`（约 8.6 万行）、`Settings → Sources`、`sidebarSurfaceFor` | P4 接入；本轮不动 UI |
+
+## ADR
+
+**ADR-1 模块边界**：新增 `internal/tasks`（server 侧 store/scheduler/executor/git/API/client），
+只被 `cmd/roostd` 引用。`internal/relay` 只增加两个可选钩子（`Tasks http.Handler`、`Capabilities func() any`），
+`internal/app` 的内置 relay 不设置它们——任务模块未启用时，协议与行为与现在完全一致。
+
+**ADR-2 存储**：SQLite（`modernc.org/sqlite`，driver 名 `sqlite`），文件
+`~/.config/roost/tasks/tasks.db`（`-tasks-dir` 可改），WAL + `busy_timeout`，`PRAGMA user_version` 做迁移。
+roostd 进程是唯一写者；状态迁移与事件追加在同一事务。工作树与集成工作树放
+`<tasks-dir>/worktrees/<space>/<task>` 与 `<tasks-dir>/integration/<repo-hash>`，都在 roost 自己的目录下。
+
+**ADR-3 执行器**：v1 只实现 herdr TUI 执行器（`workspace.create(cwd)` → `agent.start(kind, pane_id)` →
+`agent.prompt` → 订阅 `pane.agent_status_changed`）。roost 不 `exec` 任何 agent 二进制；
+herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 + 状态」后再开。
+`Agent idle/done` 只作验证触发信号，完成以 verify/交付为准。
+
+**ADR-4 D0 修订（有意为之，仅限 `internal/tasks`）**：
+- `internal/tasks` 的 git 层可以 `exec.Command("git", …)`（worktree/merge/rev-parse/push 等），
+  但**只允许 `git`**，且只作用于用户注册的空间目录与 roost 自己的 worktree 目录；`execAllowed` 按文件白名单放行，
+  并拒绝任何其他二进制名。这是对「rule 10 不启动进程」的有意例外，理由：草案要求真实 Git 语义（worktree、
+  fast-forward、不绕过 Git 改 ref），纯 Go 库给不了等价语义。
+- 仓库级 git 身份（`git config user.name/email`，仅 `--local`）只在用户确认初始化时写入，属于
+  「用户显式授权」的例外；不碰全局 git config。
+- 任务模块产生的写入都落在 `~/.config/roost/tasks/` 与空间仓库内，`wantWriters` 按文件登记。
+
+**ADR-5 Git 交付**：每任务一个 worktree + 分支 `roost/task-<id>`，启动时记录 base SHA；
+集成按 git common dir 串行（锁），在 roost 的集成 worktree 里合并候选并跑 verify；目标分支只有在
+用户检出目录干净且就在该分支时才 `merge --ff-only` 更新，否则阻塞并保留成果；永不 force push。
+
+**ADR-6 API**：`/v1/capabilities`、`/v1/task-spaces`、`/v1/tasks`、`/v1/task-events`，全部走 relay bearer；
+`TaskClient`（`internal/tasks/client.go`）同时服务 CLI 与后续 UI。创建带幂等键，更新带 revision 乐观并发，
+错误为结构化 JSON，事件带递增序号。服务端校验状态迁移。
+
+**ADR-7 能力发现**：`/v1/capabilities` 返回稳定 `server_id`（存在 tasks 库的 `meta` 表）、
+`protocol` 版本、`tasks{supported,enabled,executors}`。旧服务没有该端点 → 客户端按普通连接处理。
+
+## 与草案的偏差 / 待验证
+
+- 草案 P1 里的「统一 TaskClient、SSH/HTTPS 通道」中，客户端 `TaskClient` 随 P1 提供；UI 接线在 P4。
+- 移动端 SSH 隧道能力未在本轮实测，P4 再判；P1 只保证服务端与桌面客户端库可用。
+- herdr TUI 的 `agent.start` 是否对所有 agent kind 都成立（尤其 `hermes`）需 P2 实机验证；
+  失败时按 `Unsupported` 明示，不偷偷换执行路径。
+
+## 进度
+
+| 阶段 | 状态 |
+|---|---|
+| P0 基线审查 | ✅ 本文件 |
+| P1 服务基础 | 进行中 |
+| P2 执行闭环 | 未开始 |
+| P3 交付闭环 | 未开始 |
+| P4 桌面与 Android | 未开始 |
+| P5 开放接口及发布 | 未开始 |
