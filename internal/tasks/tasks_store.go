@@ -615,42 +615,6 @@ func (s *Store) ListRuns(ctx context.Context, taskID string) ([]Run, error) {
 	return out, nil
 }
 
-// UpdateRun persists the mutable fields of a run (state, phase, session,
-// workspace, delivery, error) and bumps updated_at. It writes no event and
-// does not touch the task revision.
-func (s *Store) UpdateRun(ctx context.Context, r Run) (Run, error) {
-	session, err := json.Marshal(r.Session)
-	if err != nil {
-		return Run{}, fmt.Errorf("tasks: encode session: %w", err)
-	}
-	workspace, err := json.Marshal(r.Workspace)
-	if err != nil {
-		return Run{}, fmt.Errorf("tasks: encode workspace: %w", err)
-	}
-	delivery, err := json.Marshal(r.Delivery)
-	if err != nil {
-		return Run{}, fmt.Errorf("tasks: encode delivery: %w", err)
-	}
-	now := nowUTC()
-	res, err := s.db.ExecContext(ctx, `UPDATE runs SET state=?, phase=?, session=?, workspace=?,
-		delivery=?, error=?, updated_at=? WHERE id=?`,
-		string(r.State), r.Phase, string(session), string(workspace), string(delivery), r.Error,
-		formatTime(now), r.ID)
-	if err != nil {
-		return Run{}, fmt.Errorf("tasks: update run: %w", err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return Run{}, fmt.Errorf("tasks: update run: %w", err)
-	}
-	if n == 0 {
-		return Run{}, ErrNotFound
-	}
-	r.UpdatedAt = now
-	row := s.db.QueryRowContext(ctx, `SELECT `+runColumns()+` FROM runs WHERE id = ?`, r.ID)
-	return scanRun(row)
-}
-
 // TransitionRun updates a run's state and phase and records a run.state event.
 func (s *Store) TransitionRun(ctx context.Context, id string, to RunState, phase string) (Run, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT `+runColumns()+` FROM runs WHERE id = ?`, id)

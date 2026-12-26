@@ -377,6 +377,12 @@ func TestD0Rule5NoOneElsesDatabase(t *testing.T) {
 	for _, imp := range tr.imports {
 		p := imp.what
 		if p == "database/sql" || strings.Contains(p, "sqlite") {
+			// internal/tasks keeps roost's own task queue in its own file
+			// (tasks.db under the tasks dir, docs/TASKS.md ADR-4); it is not an
+			// agent's database. Everywhere else the door stays welded shut.
+			if strings.HasPrefix(imp.file, "internal/tasks/") {
+				continue
+			}
 			t.Errorf("D0 rule 5: %s imports %q — roost reads the agent's jsonl, never its database (docs/PRINCIPLES.md rule 5)", imp, p)
 		}
 	}
