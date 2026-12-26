@@ -123,3 +123,28 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 `internal/tasks/client.go`：`NewClient(baseURL string, hc *http.Client, token string) *Client`，
 方法 `Capabilities(ctx)`、`ListSpaces`、`CreateSpace`、`GetSpace`、`UpdateSpace`、`DeleteSpace`
 （`hc` 可替换 Transport 以走 SSH 隧道；`nil` 用默认）。CLI 与后续 UI 共用。
+
+## P2 数据契约（任务 / 运行 / 事件 / 状态机）
+
+`Task`：`id`(tk_+12hex) `space_id` `title` `body` `acceptance` `priority`(int，大者先) `state` `deps`([]id)
+`revision` `created_at` `updated_at`。`Run`：`id`(rn_+12hex) `task_id` `seq`(从 1 递增) `state` `phase`
+`session{source,pane_id,agent,session}` `workspace{path,branch,base_sha,workspace_id}` `delivery{target_sha,source_sha,candidate_sha,final_sha,verified,pushed,note}` `error` `created_at` `updated_at`。
+`Event`：`seq`(全局递增) `ts` `kind` `space_id` `task_id` `run_id` `payload`(任意 JSON)。
+
+- 任务状态迁移（服务端校验，非法 → 409 conflict）：`start`: backlog→queued；调度器: queued→running；
+  Agent 停: running→review；`approve`: review→done；`retry`: blocked→queued；`reopen`: review|done|canceled→queued；
+  `cancel`: 任何非终态→canceled。每次迁移在同一事务里写一条 `task.state` 事件（payload 含 from/to）。
+- Run 状态：`queued → starting → running → review → done|failed`，另有 `canceled`。每次迁移写 `run.state` 事件。
+  一次派发一条 Run，`seq` 递增；返工优先复用上一次 Run 的 `session`/`workspace`（仍有效时）。
+- 队列：可调度 = `state=queued`、所有 deps 都是 `done`、无未结束 Run、空间与全局并发未满（全局默认 4，空间取 `concurrency`）；
+  顺序 priority 降序 → created_at 升序 → id。降低上限不杀运行中任务。
+- 事件：`task.created` `task.state` `run.state` `task.comment` `task.steer`（payload `{text,delivered}`）
+  `task.steer.delivered` `delivery.*`。`GET /v1/task-events?after=<seq>&task_id=&space_id=&limit=` → `{"events":[…],"last":N}`。
+- 追加 API：`POST /v1/tasks`（201 `{"task":…}`，体 `{space_id,title,body?,acceptance?,priority?,deps?}`）、
+  `GET /v1/tasks?space_id=&state=&limit=&cursor=`（created_at 降序，`{"tasks":[…],"next":""}`）、
+  `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、
+  `POST /v1/tasks/{id}/{comment,start,cancel,retry,reopen,approve,steer}`（comment/steer 体 `{"text":…}`，
+  返回 `{"event":…}`；其余返回 `{"task":…}`；steer 无运行中 Run → 409）。
+- 校验：title 1..200 字符；deps 必须是同空间已存在的任务、不能含自己、不能成环；非法 → 400 invalid。
+- 执行只经 herdr TUI（`pane.list`/`workspace.create`/`agent.start`/`agent.prompt`/`workspace.close`）；
+  socket 来自 roostd 的 `-herdr-tui`（或发现的默认路径），不可用时报明确错误，不换执行路径。
