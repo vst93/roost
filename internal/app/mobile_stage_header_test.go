@@ -82,10 +82,7 @@ func TestPhoneHeaderFollowsTheDeckPane(t *testing.T) {
 		t.Fatalf("stage card still draws a title header row: %+v", row)
 	}
 	// The stage/recents page keeps its own heading row.
-	if err := tt.Click(S("terminal.panes")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openPhoneTerminalStage(t, tt)
 	tt.Frame()
 	if !a.mobileDeckStageOpen() {
 		t.Fatal("switcher did not open")

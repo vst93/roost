@@ -2789,15 +2789,15 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 						ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
 					})
 				})
+				a.phoneWindowMore()
+				// The chat/terminal switch is the desktop one and sits last, at
+				// the right edge, so it stays in the same place in both modes.
 				ui.Show(func() bool {
 					a.rev.Get()
 					return a.hasOriginalTerminal() && !a.terminalOnly()
 				}, func() {
 					a.headerPaneSelector()
 				})
-				a.mobileTerminalDisplayButton()
-				a.mobileDeckStageButton()
-				a.phoneWindowMore()
 			})
 		})
 	})
@@ -2811,6 +2811,8 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 // action of the window is on the window, beside its title.
 func (a *App) phoneWindowMore() {
 	more := a.mobileLiquidGlassIcon("more", S("header.more"), a.actionSize())
+	var anchor ui.Element
+	more.Ref(&anchor)
 	a.menuButton(more, func(m *appMenu) {
 		if t := a.term; a.originalTerminalVisible() && t != nil {
 			hasSnapshot, ready, keyboard := a.terminalActionState(t)
@@ -2821,6 +2823,7 @@ func (a *App) phoneWindowMore() {
 			a.chatPhoneMenu(m, s, a.capsOf(a.selected.Peek()))
 		}
 	}, a.glassMenu())
+	a.mobileTerminalDisplayPopover(anchor)
 }
 
 // chatPhoneMenu is the conversation's window menu on a phone: search,

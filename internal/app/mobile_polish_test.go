@@ -422,9 +422,12 @@ func TestPhoneTerminalDeckEmphasizesActiveBoard(t *testing.T) {
 	if grid.Bounds.X > 0.5 || grid.Bounds.X+grid.Bounds.W < 389.5 {
 		t.Errorf("phone terminal grid %+v does not fill the width", grid.Bounds)
 	}
+	openPhoneTerminalMenu(t, tt)
 	if _, ok := tt.AccessByRole(ui.RoleButton, S("terminal.panes")); !ok {
-		t.Fatal("phone terminal header has no glass pane switcher")
+		t.Fatal("phone terminal overflow has no pane switcher")
 	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 	s, _ := a.client.Session(k)
 	a.splitPane(s, adapter.SplitRight)
 	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
@@ -456,14 +459,7 @@ func TestPhoneTerminalDeckEmphasizesActiveBoard(t *testing.T) {
 	if _, ok := tt.AccessNamed(S("pane.resizeHandle")); ok {
 		t.Error("phone split still draws a desktop split divider")
 	}
-	switcher, ok := tt.AccessByRole(ui.RoleButton, S("terminal.panes"))
-	if !ok || switcher.Bounds.X < 280 || switcher.Bounds.W < TouchTarget || switcher.Bounds.H < TouchTarget {
-		t.Fatalf("terminal switcher button is %+v (%v), want a glass control at the top right", switcher.Bounds, ok)
-	}
-	if err := tt.Click(S("terminal.panes")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openPhoneTerminalStage(t, tt)
 	firstCard, ok := tt.AccessByRole(ui.RoleButton, "first shell")
 	if !ok {
 		t.Fatalf("switcher has no card for the first pane: %v", tt.Texts())
@@ -570,10 +566,7 @@ func TestPhoneTerminalStageOpensNewSplit(t *testing.T) {
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
 	tt.Frame()
-	if err := tt.Click(S("terminal.panes")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openPhoneTerminalStage(t, tt)
 	split, ok := tt.AccessByRole(ui.RoleButton, S("pane.splitRight"))
 	if !ok {
 		t.Fatalf("stage has no split right action: %v", tt.Texts())
@@ -611,10 +604,7 @@ func TestPhoneTerminalStageSwipeClosesPane(t *testing.T) {
 	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
 	tt.Frame()
 	tt.Frame()
-	if err := tt.Click(S("terminal.panes")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openPhoneTerminalStage(t, tt)
 	card, ok := tt.AccessByRole(ui.RoleButton, "first shell")
 	if !ok {
 		t.Fatalf("stage has no first pane card: %v", tt.Texts())
@@ -663,12 +653,7 @@ func TestPhoneTerminalStageHasCornerCloseAndOneSplitDirection(t *testing.T) {
 	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
 	tt.Frame()
 	tt.Frame()
-	if err := tt.Click(S("terminal.panes")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Advance(MotionOverlay * 2)
-	tt.Frame()
+	openPhoneTerminalStage(t, tt)
 	if _, ok := tt.AccessByRole(ui.RoleButton, S("pane.splitDown")); ok {
 		t.Fatal("phone stage still offers split down")
 	}

@@ -15,14 +15,7 @@ import (
 // so the grid updates without leaving the page.
 func TestPhoneTerminalDisplaySheetTweaksFontAndPadding(t *testing.T) {
 	a, tt, _ := openPhoneTerminalApp(t)
-	btn, ok := tt.AccessNamed(S("terminal.display"))
-	if !ok {
-		t.Fatalf("phone terminal header has no display quick settings: %v", tt.Texts())
-	}
-	tt.ClickAt(ui.Point{X: btn.Bounds.X + btn.Bounds.W/2, Y: btn.Bounds.Y + btn.Bounds.H/2})
-	tt.Frame()
-	tt.Advance(MotionOverlay * 2)
-	tt.Frame()
+	openPhoneTerminalDisplay(t, tt)
 	if err := tt.Click("16"); err != nil {
 		t.Fatalf("font size 16 chip missing: %v", err)
 	}
@@ -199,6 +192,7 @@ func TestPhoneStageDoesNotRaiseKeyboardOnOpenOrSplit(t *testing.T) {
 	if !tt.TextInputState().Active {
 		t.Fatal("double tap did not focus the terminal")
 	}
+	openPhoneTerminalMenu(t, tt)
 	if err := tt.Click(S("terminal.panes")); err != nil {
 		t.Fatal(err)
 	}

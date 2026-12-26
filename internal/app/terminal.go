@@ -518,6 +518,9 @@ func (a *App) returnToChat() {
 	if a.mobileDeckStage != nil {
 		a.mobileDeckStage.Set(false)
 	}
+	if a.mobileDisplayOpen != nil {
+		a.mobileDisplayOpen.Set(false)
+	}
 	if a.term != nil && a.term.original && a.phone() {
 		// A phone flips between chat and terminal from the same page: keep the
 		// live terminal mounted underneath instead of tearing it down and
@@ -1048,6 +1051,17 @@ func (a *App) retryPaneGridFocusN(c *ui.Context, t *termPane, tries int) {
 // terminalMoreMenu is the phone's terminal overflow menu; the desktop header
 // keeps its inline actions.
 func (a *App) terminalMoreMenu(m *appMenu, t *termPane, keyboard, ready, hasSnapshot bool) {
+	if a.phone() {
+		if a.terminalOnly() {
+			m.Item(S("terminal.panes")).OnClick(func() {
+				a.openMobileDeckStage()
+			})
+		}
+		m.Item(S("terminal.display")).OnClick(func() {
+			a.openMobileDisplay()
+		})
+		m.Separator()
+	}
 	if a.terminalCreator(t.key.Source) != nil {
 		m.Item(S("terminal.new")).Disabled(a.creatingTerminal).OnClick(func() {
 			a.createTerminal(t.pane)

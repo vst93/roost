@@ -87,6 +87,9 @@ func (a *App) openMobileDeckStage() {
 		return
 	}
 	a.clearFocusOnPhone()
+	if a.mobileDisplayOpen != nil {
+		a.mobileDisplayOpen.Set(false)
+	}
 	a.ensureMobileDeckStage().Set(true)
 	a.tapHaptic()
 	a.refresh()
@@ -724,70 +727,71 @@ func (a *App) mobileTerminalCard(t *termPane, state *ui.Memo[termPaneState], ind
 	})
 }
 
-// mobileTerminalDisplayButton opens the phone terminal's quick display settings:
-// font size and inner padding changed live, so the page behind the sheet updates
-// as each option is tapped instead of after a trip to Settings.
-func (a *App) mobileTerminalDisplayButton() {
-	ui.Show(func() bool {
-		a.rev.Get()
-		return a.phone() && a.originalTerminalVisible()
-	}, func() {
-		open := ui.NewSignal(false)
-		b := a.mobileLiquidGlassIcon("sliders", S("terminal.display"), a.actionSize())
-		b.Expanded(open)
-		b.OnClick(func() {
-			open.Set(!open.Peek())
+// openMobileDisplay shows the phone terminal's quick display settings popover
+// from the header overflow menu.
+func (a *App) openMobileDisplay() {
+	if !a.phone() || !a.originalTerminalVisible() {
+		return
+	}
+	a.ensureMobileDisplayOpen().Set(true)
+	a.tapHaptic()
+	a.refresh()
+}
+
+func (a *App) ensureMobileDisplayOpen() *ui.Signal[bool] {
+	if a.mobileDisplayOpen == nil {
+		a.mobileDisplayOpen = ui.NewSignal(false)
+	}
+	return a.mobileDisplayOpen
+}
+
+// mobileTerminalDisplayPopover mounts the quick display settings as a floating
+// glass panel anchored to the overflow button, so the terminal grid stays
+// visible and each font/padding choice shows behind it live.
+func (a *App) mobileTerminalDisplayPopover(anchor ui.Element) {
+	if !a.phone() || !a.originalTerminalVisible() {
+		return
+	}
+	open := a.ensureMobileDisplayOpen()
+	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		w, _ := windowSize()
+		panel.Style(
+			style.Width(min(300, max(w-2*Space16, 200))), style.Padding(Space12), style.Gap(Space8),
+			style.Radius(RadiusCard), style.Overflow(style.Clip),
+		)
+		panel.Material(glass.Glass{
+			Style: glass.Regular, Tint: a.pal.Elevated.Alpha(.42), Clarity: .34,
 		})
-		// A floating glass panel anchored to the button instead of a centered
-		// sheet: it floats beside the header so the terminal grid stays visible
-		// and each font/padding choice shows behind it live.
-		var anchor ui.Element
-		b.Ref(&anchor)
-		ui.PopoverBase(anchor, open, func(panel ui.Element) {
-			w, _ := windowSize()
+		if !reduceMotionNow() {
 			panel.Style(
-				style.Width(min(300, max(w-2*Space16, 200))), style.Padding(Space12), style.Gap(Space8),
-				style.Radius(RadiusCard), style.Overflow(style.Clip),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
+				style.Enter(style.Opacity(0), style.Scale(.96), style.Y(-4)),
 			)
-			panel.Material(glass.Glass{
-				Style: glass.Regular, Tint: a.pal.Elevated.Alpha(.42), Clarity: .34,
-			})
-			if !reduceMotionNow() {
-				panel.Style(
-					ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
-					style.Enter(style.Opacity(0), style.Scale(.96), style.Y(-4)),
-				)
-			}
-			ui.Text(S("terminal.display")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
-			a.phoneTerminalChoice(S("terminal.fontSize"), func(st store.Settings) string {
-				return itoa(int(mobileTermFontSize(st.TerminalFontSize)))
-			}, []string{"12", "13", "14", "15", "16"}, func(i int) {
-				sizes := [...]float32{12, 13, 14, 15, 16}
-				a.setSettings(func(st *store.Settings) { st.TerminalFontSize = sizes[i] })
-			})
-			presets := [...]struct {
-				x, y  float32
-				label string
-			}{{8, 6, "8 × 6"}, {12, 8, "12 × 8"}, {16, 12, "16 × 12"}, {20, 16, "20 × 16"}, {24, 20, "24 × 20"}}
-			labels := make([]string, len(presets))
-			for i, p := range presets {
-				labels[i] = p.label
-			}
-			a.phoneTerminalChoice(S("terminal.padding"), func(st store.Settings) string {
-				x, y := mobilePaddingClamp(st.TerminalPaddingX, 16), mobilePaddingClamp(st.TerminalPaddingY, 12)
-				return fmt.Sprintf("%g × %g", x, y)
-			}, labels, func(i int) {
-				a.setSettings(func(st *store.Settings) {
-					st.TerminalPaddingX, st.TerminalPaddingY = presets[i].x, presets[i].y
-				})
-			})
-		}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space8})
-		ui.Watch(func() bool { return open.Get() }, func(v, was bool) {
-			if !v && was {
-				a.clearFocusOnPhone()
-			}
+		}
+		ui.Text(S("terminal.display")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
+		a.phoneTerminalChoice(S("terminal.fontSize"), func(st store.Settings) string {
+			return itoa(int(mobileTermFontSize(st.TerminalFontSize)))
+		}, []string{"12", "13", "14", "15", "16"}, func(i int) {
+			sizes := [...]float32{12, 13, 14, 15, 16}
+			a.setSettings(func(st *store.Settings) { st.TerminalFontSize = sizes[i] })
 		})
-	})
+		presets := [...]struct {
+			x, y  float32
+			label string
+		}{{8, 6, "8 × 6"}, {12, 8, "12 × 8"}, {16, 12, "16 × 12"}, {20, 16, "20 × 16"}, {24, 20, "24 × 20"}}
+		labels := make([]string, len(presets))
+		for i, p := range presets {
+			labels[i] = p.label
+		}
+		a.phoneTerminalChoice(S("terminal.padding"), func(st store.Settings) string {
+			x, y := mobilePaddingClamp(st.TerminalPaddingX, 16), mobilePaddingClamp(st.TerminalPaddingY, 12)
+			return fmt.Sprintf("%g × %g", x, y)
+		}, labels, func(i int) {
+			a.setSettings(func(st *store.Settings) {
+				st.TerminalPaddingX, st.TerminalPaddingY = presets[i].x, presets[i].y
+			})
+		})
+	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space8})
 }
 
 // phoneTerminalChoice draws one labelled preset row in the display sheet: the

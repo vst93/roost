@@ -473,6 +473,7 @@ type App struct {
 	swipe                      swipeState
 	mobileDrawer               *ui.Signal[bool]
 	mobileDeckStage            *ui.Signal[bool]
+	mobileDisplayOpen          *ui.Signal[bool]
 	stagePreviewCache          map[terminalIdentity]stagePreviewEntry
 	stageTickMu                sync.Mutex
 	stageTickArmed             bool
@@ -2741,6 +2742,9 @@ func (a *App) initSignals() {
 	}
 	if a.mobileDeckStage == nil {
 		a.mobileDeckStage = ui.NewSignal(false)
+	}
+	if a.mobileDisplayOpen == nil {
+		a.mobileDisplayOpen = ui.NewSignal(false)
 	}
 	if a.terminalKeysCollapsed == nil {
 		collapsed := false
