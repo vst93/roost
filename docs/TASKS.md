@@ -144,7 +144,8 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `GET /v1/tasks?space_id=&state=&limit=&cursor=`（created_at 降序，`{"tasks":[…],"next":""}`）、
   `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、
   `POST /v1/tasks/{id}/{comment,start,cancel,retry,reopen,approve,steer}`（comment/steer 体 `{"text":…}`，
-  返回 `{"event":…}`；其余返回 `{"task":…}`；steer 无运行中 Run → 409）。
+  返回 `{"event":…}`；其余返回 `{"task":…}`；steer 无运行中 Run → 409；approve 体 `{"candidate_sha":…}` 必填，
+  必须等于最后一次 Run 的 `delivery.candidate_sha`，否则 409 `candidate changed`，成功走交付把目标分支快进到候选）。
 - 校验：title 1..200 字符；deps 必须是同空间已存在的任务、不能含自己、不能成环；非法 → 400 invalid。
 - 执行只经 herdr TUI（`pane.list`/`workspace.create`/`agent.start`/`agent.prompt`/`workspace.close`）；
   socket 来自 roostd 的 `-herdr-tui`（或发现的默认路径），不可用时报明确错误，不换执行路径。

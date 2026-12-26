@@ -2,6 +2,9 @@ package tasks
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -359,5 +362,127 @@ func TestVerifyFailureBlocks(t *testing.T) {
 	}
 	if status := strings.TrimSpace(gitIn(t, integDir, "status", "--porcelain")); status != "" {
 		t.Fatalf("integration worktree left dirty:\n%s", status)
+	}
+}
+
+func TestManualAcceptRequiresCandidate(t *testing.T) {
+	ctx := context.Background()
+	repo, mainBefore := initRepoWithCommit(t)
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "manual.txt"), []byte("manual\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "manual", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		ManualAccept: true, Hooks: Hooks{Verify: "true"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Manual accept")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateReview)
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if run.Delivery.CandidateSHA == "" {
+		t.Fatalf("delivery = %+v, want candidate_sha", run.Delivery)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main moved to %s before approval (was %s)", got, mainBefore)
+	}
+
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1")
+		mod.Handler().ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+	post := func(body string) (int, string) {
+		req, err := http.NewRequest(http.MethodPost, ts.URL+"/v1/tasks/"+task.ID+"/approve", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(data)
+	}
+
+	if code, body := post(`{"candidate_sha":"deadbeef"}`); code != http.StatusConflict || !strings.Contains(body, "candidate changed") {
+		t.Fatalf("wrong candidate status=%d body=%s", code, body)
+	}
+	if code, body := post(``); code != http.StatusBadRequest || !strings.Contains(body, `"code":"invalid"`) {
+		t.Fatalf("empty approve status=%d body=%s", code, body)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main moved after rejected approvals: %s", got)
+	}
+	code, body := post(`{"candidate_sha":"` + run.Delivery.CandidateSHA + `"}`)
+	if code != http.StatusOK || !strings.Contains(body, `"state":"done"`) {
+		t.Fatalf("approve status=%d body=%s", code, body)
+	}
+	done, err := st.GetTask(ctx, task.ID)
+	if err != nil || done.State != StateDone {
+		t.Fatalf("task after approve = %+v err=%v", done, err)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != run.Delivery.CandidateSHA {
+		t.Fatalf("main = %s, want candidate %s", got, run.Delivery.CandidateSHA)
+	}
+}
+
+func TestDirtyTargetCheckoutBlocks(t *testing.T) {
+	ctx := context.Background()
+	repo, mainBefore := initRepoWithCommit(t)
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "auto.txt"), []byte("auto\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, "untracked.txt"), []byte("x\n"), 0o600); err != nil {
+			t.Errorf("dirty write: %v", err)
+		}
+	})
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "dirty", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		ManualAccept: false, Hooks: Hooks{Verify: "true"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Dirty target")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateBlocked)
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if !strings.Contains(run.Delivery.Note, "dirty") {
+		t.Fatalf("delivery note = %q, want dirty", run.Delivery.Note)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main moved to %s while target was dirty (was %s)", got, mainBefore)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "untracked.txt")); err != nil {
+		t.Fatalf("untracked file was removed: %v", err)
 	}
 }

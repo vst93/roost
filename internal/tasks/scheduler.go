@@ -49,7 +49,7 @@ func NewModule(st *Store, dir, herdrSocket string) *Module {
 
 // Handler returns the Tasks HTTP API handler.
 func (m *Module) Handler() http.Handler {
-	return NewHandler(m.st)
+	return newHandler(m.st, m)
 }
 
 // Start reconciles interrupted runs and then runs the tick loop until ctx is
@@ -402,13 +402,6 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	if err != nil {
 		return
 	}
-	if sp.ManualAccept {
-		if _, err := m.st.TransitionRun(ctx, run.ID, RunReview, ""); err != nil {
-			return
-		}
-		_, _ = m.st.TransitionTask(ctx, task.ID, StateReview)
-		return
-	}
 	if _, err := m.st.TransitionTask(ctx, task.ID, StateIntegrating); err != nil {
 		return
 	}
@@ -418,6 +411,16 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	if err := m.deliverCandidate(ctx, run, task, sp); err != nil {
 		m.failRun(ctx, run, err.Error())
 		_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
+		return
+	}
+	if sp.ManualAccept {
+		if _, err := m.st.TransitionRun(ctx, run.ID, RunReview, ""); err != nil {
+			return
+		}
+		if _, err := m.st.TransitionTask(ctx, task.ID, StateReview); err != nil {
+			return
+		}
+		_ = m.saveRun(ctx, run)
 		return
 	}
 	if err := m.completeDelivery(ctx, run, task, sp); err != nil {

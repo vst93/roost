@@ -264,3 +264,16 @@ func (c *Client) ListEvents(ctx context.Context, f EventFilter) ([]Event, int64,
 	}
 	return body.Events, body.Last, nil
 }
+
+// ApproveTask approves a task in review, binding the approval to the exact
+// candidate commit the user saw: POST /v1/tasks/{id}/approve.
+func (c *Client) ApproveTask(ctx context.Context, id, candidateSHA string) (Task, error) {
+	var body struct {
+		Task Task `json:"task"`
+	}
+	payload := map[string]string{"candidate_sha": candidateSHA}
+	if err := c.do(ctx, http.MethodPost, "/v1/tasks/"+url.PathEscape(id)+"/approve", payload, &body); err != nil {
+		return Task{}, err
+	}
+	return body.Task, nil
+}

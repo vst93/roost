@@ -244,9 +244,13 @@ func TestHandlerTasks(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"queued"`) {
 		t.Fatalf("start status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	rec = doJSON(t, h, http.MethodPost, "/tasks/"+taskID+"/approve", "", nil)
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+taskID+"/approve", `{"candidate_sha":"x"}`, nil)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"conflict"`) {
 		t.Fatalf("illegal approve status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+taskID+"/approve", `{}`, nil)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"invalid"`) {
+		t.Fatalf("approve without candidate status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	rec = doJSON(t, h, http.MethodGet, "/tasks/"+taskID, "", nil)

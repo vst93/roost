@@ -66,6 +66,10 @@ func decodeJSON(r *http.Request, v any) error {
 // NewHandler returns the Tasks HTTP API handler. Routes carry no /v1 prefix;
 // the relay adds it together with bearer authentication.
 func NewHandler(st *Store) http.Handler {
+	return newHandler(st, nil)
+}
+
+func newHandler(st *Store, mod *Module) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/capabilities", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -172,7 +176,7 @@ func NewHandler(st *Store) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 		}
 	})
-	registerTaskRoutes(mux, st)
+	registerTaskRoutes(mux, st, mod)
 	mux.HandleFunc("/git/inspect", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")

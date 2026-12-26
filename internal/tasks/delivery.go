@@ -115,7 +115,10 @@ func (m *Module) completeDelivery(ctx context.Context, run *Run, task Task, sp S
 	target := spaceTarget(sp)
 	path, dirty, found := BranchCheckout(ctx, sp.BaseDir, target)
 	if found && dirty {
-		return fmt.Errorf("target checkout is dirty: %s", path)
+		err := fmt.Errorf("target checkout is dirty: %s", path)
+		run.Delivery.Note = err.Error()
+		_ = m.saveRun(ctx, run)
+		return err
 	}
 	if found && filepath.Clean(path) != filepath.Clean(sp.BaseDir) {
 		return fmt.Errorf("target branch is checked out at %s", path)

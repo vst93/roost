@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func taskActionHandler(st *Store, w http.ResponseWriter, r *http.Request, id, action string) {
+func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Request, id, action string) {
 	ctx := r.Context()
 	switch action {
 	case "comment", "steer":
@@ -69,7 +69,62 @@ func taskActionHandler(st *Store, w http.ResponseWriter, r *http.Request, id, ac
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"event": ev})
-	case "start", "cancel", "retry", "reopen", "approve":
+	case "approve":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		var req struct {
+			CandidateSHA string `json:"candidate_sha"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+			return
+		}
+		req.CandidateSHA = strings.TrimSpace(req.CandidateSHA)
+		if req.CandidateSHA == "" {
+			writeError(w, http.StatusBadRequest, "invalid", "candidate_sha: must not be empty")
+			return
+		}
+		task, err := st.GetTask(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		if task.State != StateReview {
+			writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: review → done", task.State))
+			return
+		}
+		runs, err := st.ListRuns(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		if len(runs) == 0 || runs[len(runs)-1].Delivery.CandidateSHA != req.CandidateSHA {
+			writeError(w, http.StatusConflict, "conflict", "candidate changed")
+			return
+		}
+		run := runs[len(runs)-1]
+		if mod == nil {
+			writeError(w, http.StatusNotImplemented, "unsupported", "delivery is not available")
+			return
+		}
+		sp, err := st.GetSpace(ctx, task.SpaceID)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		if err := mod.completeDelivery(ctx, &run, task, sp); err != nil {
+			writeError(w, http.StatusConflict, "conflict", err.Error())
+			return
+		}
+		done, err := st.GetTask(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": done})
+	case "start", "cancel", "retry", "reopen":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 			return
@@ -107,12 +162,6 @@ func taskActionHandler(st *Store, w http.ResponseWriter, r *http.Request, id, ac
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"task": task})
 			return
-		case "approve":
-			if cur.State != StateReview {
-				writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: review → done", cur.State))
-				return
-			}
-			to = StateDone
 		}
 		task, err := st.TransitionTask(ctx, id, to)
 		if err != nil {
@@ -125,7 +174,7 @@ func taskActionHandler(st *Store, w http.ResponseWriter, r *http.Request, id, ac
 	}
 }
 
-func registerTaskRoutes(mux *http.ServeMux, st *Store) {
+func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 	mux.HandleFunc("/tasks", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		switch r.Method {
@@ -182,7 +231,7 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store) {
 		parts := strings.Split(rest, "/")
 		id := parts[0]
 		if len(parts) == 2 {
-			taskActionHandler(st, w, r, id, parts[1])
+			taskActionHandler(st, mod, w, r, id, parts[1])
 			return
 		}
 		if len(parts) > 2 {
