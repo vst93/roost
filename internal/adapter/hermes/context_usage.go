@@ -238,29 +238,40 @@ func (a *Adapter) readUsage(ctx context.Context, session string, force bool) {
 	}
 	w.stMu.Unlock()
 
-	read := func(id string) *core.SessionUsage {
+	read := func(id string) (*core.SessionUsage, error) {
 		var usage *core.SessionUsage
+		var firstErr error
 		result, err := w.call(ctx, "session.stats", map[string]string{"session_id": id})
 		var stats usageFrame
-		if err == nil && json.Unmarshal(result, &stats) == nil {
+		if err != nil {
+			firstErr = err
+		} else if json.Unmarshal(result, &stats) == nil {
 			usage = stats.reading()
 		}
 		result, err = w.call(ctx, "session.info", map[string]string{"session_id": id})
 		var info infoFrame
-		if err == nil && json.Unmarshal(result, &info) == nil {
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+		} else if json.Unmarshal(result, &info) == nil {
 			usage = mergeReading(usage, info.reading())
 		}
-		return usage
+		return usage, firstErr
 	}
-	usage := read(target)
-	if usage == nil && target == session {
-		// A stored session the gateway has not resumed on this connection has
-		// no runtime id yet, and session.stats/session.info answer 4007 for a
-		// stored id. Resume it once (as Send and Commands do) so opening a
-		// conversation over SSH or a relay reads its context too.
-		if rt, err := a.ensure(ctx, w, session); err == nil && rt != "" && rt != session {
+	usage, readErr := read(target)
+	if needsResume(readErr) || (usage == nil && target == session) {
+		// The runtime id is stale (the gateway reaped the session) or a stored
+		// session the gateway has not resumed on this connection has no runtime
+		// id yet: session.stats/session.info answer 4007 for a stored id. Resume
+		// it once (as Send and Commands do) so opening a conversation over SSH
+		// or a relay reads its context too.
+		w.forgetStored(session)
+		if rt, err := a.resumeSession(ctx, w, session); err == nil && rt != "" {
 			target = rt
-			usage = read(target)
+			if u, _ := read(target); u != nil {
+				usage = u
+			}
 		}
 	}
 	if usage == nil {

@@ -22,7 +22,7 @@ func TestHermesCommandRepliesBecomeText(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := a.handleCommandReply(context.Background(), nil, "rt", core.Session{ID: "s"}, json.RawMessage(tc.raw))
+			got, err := a.handleCommandReply(context.Background(), &attachedSession{a: a}, core.Session{ID: "s"}, json.RawMessage(tc.raw))
 			if err != nil {
 				t.Fatal(err)
 			}

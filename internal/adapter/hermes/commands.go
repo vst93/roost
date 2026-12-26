@@ -23,33 +23,41 @@ func (a *Adapter) RunCommand(ctx context.Context, session core.Session, name, ar
 	if err != nil {
 		return "", err
 	}
-	runtime, err := a.ensure(ctx, w, session.ID)
+	s, err := a.attach(ctx, w, session.ID)
 	if err != nil {
 		return "", err
 	}
+	return a.runCommand(ctx, s, session, name, arg)
+}
+
+func (a *Adapter) runCommand(ctx context.Context, s *attachedSession, session core.Session, name, arg string) (string, error) {
 	command := "/" + name
 	if arg != "" {
 		command += " " + arg
 	}
-	raw, err := w.call(ctx, "slash.exec", map[string]string{"session_id": runtime, "command": command})
+	raw, err := s.call("slash.exec", func(runtime string) map[string]any {
+		return map[string]any{"session_id": runtime, "command": command}
+	})
 	if err != nil {
 		if !isMethodNotFound(err) {
 			return "", err
 		}
-		return a.dispatchCommand(ctx, w, runtime, session, name, arg)
+		return a.dispatchCommand(ctx, s, session, name, arg)
 	}
-	return a.handleCommandReply(ctx, w, runtime, session, raw)
+	return a.handleCommandReply(ctx, s, session, raw)
 }
 
-func (a *Adapter) dispatchCommand(ctx context.Context, w *wsConn, runtime string, session core.Session, name, arg string) (string, error) {
-	raw, err := w.call(ctx, "command.dispatch", map[string]string{"session_id": runtime, "name": name, "arg": arg})
+func (a *Adapter) dispatchCommand(ctx context.Context, s *attachedSession, session core.Session, name, arg string) (string, error) {
+	raw, err := s.call("command.dispatch", func(runtime string) map[string]any {
+		return map[string]any{"session_id": runtime, "name": name, "arg": arg}
+	})
 	if err != nil {
 		if isMethodNotFound(err) {
 			return "", &adapter.Unsupported{What: "/" + name}
 		}
 		return "", err
 	}
-	return a.handleCommandReply(ctx, w, runtime, session, raw)
+	return a.handleCommandReply(ctx, s, session, raw)
 }
 
 type commandReply struct {
@@ -62,7 +70,7 @@ type commandReply struct {
 	Target  string `json:"target"`
 }
 
-func (a *Adapter) handleCommandReply(ctx context.Context, w *wsConn, runtime string, session core.Session, raw json.RawMessage) (string, error) {
+func (a *Adapter) handleCommandReply(ctx context.Context, s *attachedSession, session core.Session, raw json.RawMessage) (string, error) {
 	var reply commandReply
 	if err := json.Unmarshal(raw, &reply); err != nil {
 		return "", err
@@ -77,7 +85,9 @@ func (a *Adapter) handleCommandReply(ctx context.Context, w *wsConn, runtime str
 		if message == "" {
 			return notice, nil
 		}
-		rawSubmit, err := w.call(ctx, "prompt.submit", submitParams(runtime, message))
+		rawSubmit, err := s.call("prompt.submit", func(runtime string) map[string]any {
+			return submitParams(runtime, message)
+		})
 		if err != nil {
 			return "", err
 		}
@@ -88,11 +98,13 @@ func (a *Adapter) handleCommandReply(ctx context.Context, w *wsConn, runtime str
 			return notice, nil
 		}
 		// A quick alias resolves in the gateway; ask it to run the target text.
-		rawTarget, err := w.call(ctx, "slash.exec", map[string]string{"session_id": runtime, "command": strings.TrimSpace(reply.Target)})
+		rawTarget, err := s.call("slash.exec", func(runtime string) map[string]any {
+			return map[string]any{"session_id": runtime, "command": strings.TrimSpace(reply.Target)}
+		})
 		if err != nil {
 			return "", err
 		}
-		return a.handleCommandReply(ctx, w, runtime, session, rawTarget)
+		return a.handleCommandReply(ctx, s, session, rawTarget)
 	case "prefill":
 		return joinCommandText(reply.Message, notice), nil
 	default:

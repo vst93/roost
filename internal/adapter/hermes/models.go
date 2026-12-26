@@ -18,11 +18,13 @@ func (a *Adapter) Commands(ctx context.Context, session core.Session) ([]core.Co
 	if err != nil {
 		return nil, err
 	}
-	runtime, err := a.ensure(ctx, w, session.ID)
+	s, err := a.attach(ctx, w, session.ID)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := w.call(ctx, "commands.catalog", map[string]any{"session_id": runtime})
+	raw, err := s.call("commands.catalog", func(runtime string) map[string]any {
+		return map[string]any{"session_id": runtime}
+	})
 	if err != nil {
 		if isMethodNotFound(err) {
 			return nil, &adapter.Unsupported{What: "commands.catalog"}
@@ -77,11 +79,13 @@ func (a *Adapter) Models(ctx context.Context, session core.Session) ([]core.Mode
 	if err != nil {
 		return nil, err
 	}
-	runtime, err := a.ensure(ctx, w, session.ID)
+	s, err := a.attach(ctx, w, session.ID)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := w.call(ctx, "model.options", map[string]any{"session_id": runtime})
+	raw, err := s.call("model.options", func(runtime string) map[string]any {
+		return map[string]any{"session_id": runtime}
+	})
 	if err != nil {
 		if isMethodNotFound(err) {
 			return nil, &adapter.Unsupported{What: "model.options"}
@@ -161,14 +165,16 @@ func (a *Adapter) SetModel(ctx context.Context, session core.Session, modelID st
 	if err != nil {
 		return err
 	}
-	runtime, err := a.ensure(ctx, w, session.ID)
+	s, err := a.attach(ctx, w, session.ID)
 	if err != nil {
 		return err
 	}
-	raw, err := w.call(ctx, "config.set", map[string]any{
-		"session_id": runtime,
-		"key":        "model",
-		"value":      modelID,
+	raw, err := s.call("config.set", func(runtime string) map[string]any {
+		return map[string]any{
+			"session_id": runtime,
+			"key":        "model",
+			"value":      modelID,
+		}
 	})
 	if err != nil {
 		return err

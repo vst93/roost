@@ -27,7 +27,7 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	if err != nil {
 		return err
 	}
-	runtime, err := a.ensure(ctx, w, req.Session)
+	s, err := a.attach(ctx, w, req.Session)
 	if err != nil {
 		return err
 	}
@@ -38,7 +38,7 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 			images = append(images, att)
 			continue
 		}
-		ref, err := a.stageFile(ctx, w, runtime, att)
+		ref, err := a.stageFile(s, att)
 		if err != nil {
 			return err
 		}
@@ -53,11 +53,11 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	var stagedImages []string
 	detachImages := func() {
 		for _, path := range stagedImages {
-			_, _ = w.call(context.Background(), "image.detach", map[string]any{"session_id": runtime, "path": path})
+			_, _ = s.w.call(context.Background(), "image.detach", map[string]any{"session_id": s.id(), "path": path})
 		}
 	}
 	for _, att := range images {
-		path, err := a.stageImage(ctx, w, runtime, att)
+		path, err := a.stageImage(s, att)
 		if err != nil {
 			detachImages()
 			return err
@@ -81,7 +81,9 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 			text = fmt.Sprintf("[User attached images: %s]", strings.Join(names, ", "))
 		}
 	}
-	raw, err := w.call(ctx, "prompt.submit", submitParams(runtime, text))
+	raw, err := s.call("prompt.submit", func(runtime string) map[string]any {
+		return submitParams(runtime, text)
+	})
 	if err != nil {
 		detachImages()
 		return err
@@ -159,7 +161,7 @@ func attachmentName(att core.Attachment) string {
 	return "attachment"
 }
 
-func (a *Adapter) stageImage(ctx context.Context, w *wsConn, runtime string, att core.Attachment) (string, error) {
+func (a *Adapter) stageImage(s *attachedSession, att core.Attachment) (string, error) {
 	name := attachmentName(att)
 	parsePath := func(raw json.RawMessage) string {
 		var reply struct {
@@ -172,8 +174,9 @@ func (a *Adapter) stageImage(ctx context.Context, w *wsConn, runtime string, att
 	// the bytes, which is the only path that works across machines. A tunneled
 	// gateway also answers on 127.0.0.1 but its filesystem is the far host's.
 	if a.cfg.SharesFilesystem() && att.Path != "" {
-		params := map[string]any{"session_id": runtime, "path": att.Path}
-		if raw, err := w.call(ctx, "image.attach", params); err == nil {
+		if raw, err := s.call("image.attach", func(runtime string) map[string]any {
+			return map[string]any{"session_id": runtime, "path": att.Path}
+		}); err == nil {
 			return parsePath(raw), nil
 		} else if !isMethodNotFound(err) {
 			// Fall back to bytes: a path outside the gateway's allowed roots is
@@ -188,22 +191,24 @@ func (a *Adapter) stageImage(ctx context.Context, w *wsConn, runtime string, att
 		return "", fmt.Errorf("%s is empty", name)
 	}
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
-	params := map[string]any{
-		"session_id":     runtime,
-		"content_base64": base64.StdEncoding.EncodeToString(data),
-		"filename":       name,
-	}
-	if ext != "" {
-		params["ext"] = "." + ext
-	}
-	raw, err := w.call(ctx, "image.attach_bytes", params)
+	raw, err := s.call("image.attach_bytes", func(runtime string) map[string]any {
+		params := map[string]any{
+			"session_id":     runtime,
+			"content_base64": base64.StdEncoding.EncodeToString(data),
+			"filename":       name,
+		}
+		if ext != "" {
+			params["ext"] = "." + ext
+		}
+		return params
+	})
 	if err != nil {
 		return "", err
 	}
 	return parsePath(raw), nil
 }
 
-func (a *Adapter) stageFile(ctx context.Context, w *wsConn, runtime string, att core.Attachment) (string, error) {
+func (a *Adapter) stageFile(s *attachedSession, att core.Attachment) (string, error) {
 	name := attachmentName(att)
 	parseReply := func(raw json.RawMessage) (string, error) {
 		var reply struct {
@@ -227,7 +232,9 @@ func (a *Adapter) stageFile(ctx context.Context, w *wsConn, runtime string, att 
 		return "@" + name, nil
 	}
 	if a.cfg.SharesFilesystem() && att.Path != "" {
-		raw, err := w.call(ctx, "file.attach", map[string]any{"session_id": runtime, "name": name, "path": att.Path})
+		raw, err := s.call("file.attach", func(runtime string) map[string]any {
+			return map[string]any{"session_id": runtime, "name": name, "path": att.Path}
+		})
 		if err == nil {
 			return parseReply(raw)
 		}
@@ -245,10 +252,12 @@ func (a *Adapter) stageFile(ctx context.Context, w *wsConn, runtime string, att 
 	if len(data) == 0 {
 		return "", fmt.Errorf("%s is empty", name)
 	}
-	raw, err := w.call(ctx, "file.attach", map[string]any{
-		"session_id": runtime,
-		"name":       name,
-		"data_url":   "data:" + attachmentMIME(att, data) + ";base64," + base64.StdEncoding.EncodeToString(data),
+	raw, err := s.call("file.attach", func(runtime string) map[string]any {
+		return map[string]any{
+			"session_id": runtime,
+			"name":       name,
+			"data_url":   "data:" + attachmentMIME(att, data) + ";base64," + base64.StdEncoding.EncodeToString(data),
+		}
 	})
 	if err != nil {
 		if isMethodNotFound(err) && a.cfg.SharesFilesystem() && att.Path != "" {

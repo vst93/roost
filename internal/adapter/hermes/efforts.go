@@ -52,14 +52,16 @@ func (a *Adapter) SetEffort(ctx context.Context, session core.Session, effortID 
 	if err != nil {
 		return err
 	}
-	runtime, err := a.ensure(ctx, w, session.ID)
+	s, err := a.attach(ctx, w, session.ID)
 	if err != nil {
 		return err
 	}
-	raw, err := w.call(ctx, "config.set", map[string]any{
-		"session_id": runtime,
-		"key":        "reasoning",
-		"value":      value,
+	raw, err := s.call("config.set", func(runtime string) map[string]any {
+		return map[string]any{
+			"session_id": runtime,
+			"key":        "reasoning",
+			"value":      value,
+		}
 	})
 	if err != nil {
 		return err

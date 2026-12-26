@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -321,7 +322,18 @@ func rpcFailure(method string, e *struct {
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data,omitempty"`
 }) error {
-	return &rpcFailureError{code: e.Code, message: describeRPCFailure(method, e)}
+	out := &rpcFailureError{code: e.Code, message: describeRPCFailure(method, e), raw: e.Message}
+	if len(e.Data) > 0 {
+		var d struct {
+			Reason string `json:"reason"`
+			Field  string `json:"field"`
+			Detail string `json:"detail"`
+		}
+		if json.Unmarshal(e.Data, &d) == nil {
+			out.reason, out.field, out.detail = d.Reason, d.Field, d.Detail
+		}
+	}
+	return out
 }
 
 // rpcFailureError keeps the code beside the text. The code is the only part
@@ -332,9 +344,119 @@ func rpcFailure(method string, e *struct {
 type rpcFailureError struct {
 	code    int
 	message string
+	// raw is the service's own message before describeRPCFailure formatted it,
+	// and reason/field/detail are its structured refusal data. A refusal that
+	// means "this socket is not subscribed to the session" is recognised from
+	// these, not by reading our own formatted sentence back.
+	raw    string
+	reason string
+	field  string
+	detail string
 }
 
 func (e *rpcFailureError) Error() string { return e.message }
+
+// needsResume reports whether the gateway refused a session-scoped call
+// because this socket holds no live attachment for the session. The socket
+// stays open while the subscription can go away on its own: a reclaimed
+// runtime (idle TTL, LRU cap, WS-orphan reap), a fan-out overflow that drops
+// this peer's event mailbox, or a detach from another viewer. The gateway
+// answers such a call with `permission_denied field=subscription detail=resume
+// required` (older sidecars: `session not found` / `session no longer live;
+// retry resume`), and its own clients fix it the same way: resume the stored
+// id on this socket and repeat the call. The refusal is raised before anything
+// is admitted, so repeating it cannot deliver a prompt twice.
+func needsResume(err error) bool {
+	var e *rpcFailureError
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch e.code {
+	case 4001:
+		if e.reason == "permission_denied" && (e.field == "subscription" || strings.Contains(e.detail, "resume required")) {
+			return true
+		}
+		return e.raw == "session not found"
+	case 4007:
+		return strings.Contains(e.raw, "retry resume")
+	}
+	return false
+}
+
+// forgetStored drops the cached runtime-id mapping for a stored session (both
+// the live map and the reconnect-persisted names) so the next call resumes it
+// again. Called when the gateway says the runtime is gone (session.reclaimed)
+// or this peer's subscription overflowed (session.replay_gap), and before
+// re-subscribing after a refusal.
+func (w *wsConn) forgetStored(stored string) {
+	if stored == "" {
+		return
+	}
+	w.stMu.Lock()
+	for rt, st := range w.stored {
+		if st == stored {
+			delete(w.stored, rt)
+		}
+	}
+	for rt, st := range w.knownStored {
+		if st == stored {
+			delete(w.knownStored, rt)
+		}
+	}
+	w.stMu.Unlock()
+}
+
+// attachedSession is one stored session addressed on one connection: its
+// runtime id, kept current when a call has to resume again. Every
+// session-scoped RPC goes through call, so a dropped subscription recovers
+// instead of failing every later send as "delivery unconfirmed".
+type attachedSession struct {
+	a       *Adapter
+	ctx     context.Context
+	w       *wsConn
+	stored  string
+	runtime string
+}
+
+// attach resolves a stored session's runtime id, resuming when the connection
+// does not hold one yet.
+func (a *Adapter) attach(ctx context.Context, w *wsConn, stored string) (*attachedSession, error) {
+	rt, err := a.ensure(ctx, w, stored)
+	if err != nil {
+		return nil, err
+	}
+	return &attachedSession{a: a, ctx: ctx, w: w, stored: stored, runtime: rt}, nil
+}
+
+func (s *attachedSession) id() string { return s.runtime }
+
+// do runs one session-scoped step with the runtime id, resuming once and
+// repeating the step when the gateway says the socket is not subscribed.
+func (s *attachedSession) do(fn func(runtime string) error) error {
+	err := fn(s.runtime)
+	if err == nil || !needsResume(err) {
+		return err
+	}
+	s.w.forgetStored(s.stored)
+	rt, rerr := s.a.resumeSession(s.ctx, s.w, s.stored)
+	if rerr != nil {
+		return err
+	}
+	s.runtime = rt
+	return fn(rt)
+}
+
+// call runs one JSON-RPC method against the session, re-subscribing once on a
+// subscription refusal.
+func (s *attachedSession) call(method string, params func(runtime string) map[string]any) (json.RawMessage, error) {
+	var raw json.RawMessage
+	err := s.do(func(runtime string) error {
+		var e error
+		raw, e = s.w.call(s.ctx, method, params(runtime))
+		return e
+	})
+	return raw, err
+}
 
 // describeRPCFailure builds the sentence a person reads, including the detail
 // the service put in `data`.
@@ -680,6 +802,42 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 			w.onGroupsChanged()
 		}
 		w.emit(core.Notice{RoomsChanged: true})
+	case "session.reclaimed":
+		// The backend reclaimed a runtime session out from under its clients
+		// (idle TTL, LRU cap, or the WS-orphan reap). It is a broadcast, so the
+		// ids ride in the payload rather than params. Drop the cached mapping:
+		// the stored conversation is intact, and the next send has to resume it
+		// again. Re-read the transcript so the window reflects where it ended.
+		var d struct {
+			SessionID       string `json:"session_id"`
+			StoredSessionID string `json:"stored_session_id"`
+		}
+		_ = json.Unmarshal(p.Payload, &d)
+		target := d.StoredSessionID
+		if target == "" && d.SessionID != "" {
+			target = w.storedID(d.SessionID)
+		}
+		if target == "" {
+			target = d.SessionID
+		}
+		if d.SessionID != "" {
+			w.stMu.Lock()
+			delete(w.stored, d.SessionID)
+			w.stMu.Unlock()
+		}
+		w.forgetStored(target)
+		if target != "" {
+			w.emit(core.Notice{Session: target, TranscriptChanged: true})
+		}
+	case "session.replay_gap":
+		// This peer's event mailbox overflowed and the gateway dropped its
+		// subscription to the session while the socket stayed healthy. Later
+		// frames will not arrive and a submit would be refused as unsubscribed,
+		// so forget the mapping and re-read the transcript.
+		if p.SessionID != "" {
+			w.forgetStored(stored)
+			w.emit(core.Notice{Session: stored, TranscriptChanged: true})
+		}
 	case "session.usage":
 		var d usageFrame
 		if stored != "" && json.Unmarshal(p.Payload, &d) == nil {
@@ -811,11 +969,11 @@ func (w *wsConn) pendingAsks() []core.Ask {
 func (w *wsConn) storedID(runtime string) string {
 	w.stMu.Lock()
 	s, ok := w.stored[runtime]
-	w.stMu.Unlock()
-	if ok && s != "" {
-		return s
+	if !ok || s == "" {
+		s = w.knownStored[runtime]
 	}
-	if s := w.knownStored[runtime]; s != "" {
+	w.stMu.Unlock()
+	if s != "" {
 		return s
 	}
 	return runtime
@@ -1227,7 +1385,7 @@ func (a *Adapter) respondPrompt(ctx context.Context, w *wsConn, key core.AskKey,
 	a.asksMu.Lock()
 	ask := a.asks[key.ID]
 	a.asksMu.Unlock()
-	rt, err := a.ensure(ctx, w, ask.Session)
+	s, err := a.attach(ctx, w, ask.Session)
 	if err != nil {
 		return err
 	}
@@ -1244,33 +1402,32 @@ func (a *Adapter) respondPrompt(ctx context.Context, w *wsConn, key core.AskKey,
 	//
 	// Both were found by reading the gateway's own contracts after the live run
 	// refused the guesses.
-	gen := p.ExecutionGeneration
-	if gen == 0 {
-		a.refreshGeneration(ctx, w, rt, ask.Session)
-		a.mu.Lock()
-		gen = a.generation[rt]
-		a.mu.Unlock()
-	}
-	switch p.Kind {
-	case "clarify":
-		if _, err := w.call(ctx, "clarify.respond", map[string]any{
-			"session_id":           rt,
-			"execution_generation": gen,
-			"prompt_id":            p.PromptID,
-			"answer":               value,
-		}); err != nil {
+	return s.do(func(rt string) error {
+		gen := p.ExecutionGeneration
+		if gen == 0 {
+			a.refreshGeneration(ctx, w, rt, ask.Session)
+			a.mu.Lock()
+			gen = a.generation[rt]
+			a.mu.Unlock()
+		}
+		switch p.Kind {
+		case "clarify":
+			_, err := w.call(ctx, "clarify.respond", map[string]any{
+				"session_id":           rt,
+				"execution_generation": gen,
+				"prompt_id":            p.PromptID,
+				"answer":               value,
+			})
+			return err
+		default:
+			_, err := w.call(ctx, "approval.respond", map[string]any{
+				"session_id": rt,
+				"prompt_id":  p.PromptID,
+				"choice":     value,
+			})
 			return err
 		}
-	default:
-		if _, err := w.call(ctx, "approval.respond", map[string]any{
-			"session_id": rt,
-			"prompt_id":  p.PromptID,
-			"choice":     value,
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
+	})
 }
 
 // ensure returns the runtime id of a stored session on this connection,
@@ -1360,32 +1517,34 @@ func (a *Adapter) Interrupt(ctx context.Context, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	rt, err := a.ensure(ctx, w, sessionID)
+	s, err := a.attach(ctx, w, sessionID)
 	if err != nil {
 		return err
 	}
-	// A stop names the generation the person is looking at, so it is read
-	// again right before the stop rather than trusted from an earlier frame.
-	a.refreshGeneration(ctx, w, rt, sessionID)
-	a.mu.Lock()
-	gen := a.generation[rt]
-	a.mu.Unlock()
+	return s.do(func(rt string) error {
+		// A stop names the generation the person is looking at, so it is read
+		// again right before the stop rather than trusted from an earlier frame.
+		a.refreshGeneration(ctx, w, rt, sessionID)
+		a.mu.Lock()
+		gen := a.generation[rt]
+		a.mu.Unlock()
 
-	params := map[string]any{"session_id": rt}
-	if gen > 0 {
-		params["execution_generation"] = gen
-	}
-	if _, err := w.call(ctx, "session.interrupt", params); err != nil {
-		// `stale_generation` means the turn the stop was meant for is already
-		// over: the gateway refuses a control addressed at a generation that
-		// moved on, and refusing is right. From the person's side the thing they
-		// asked for has happened, so this is not a failure to show them.
-		if isStaleGeneration(err) {
-			return nil
+		params := map[string]any{"session_id": rt}
+		if gen > 0 {
+			params["execution_generation"] = gen
 		}
-		return err
-	}
-	return nil
+		if _, err := w.call(ctx, "session.interrupt", params); err != nil {
+			// `stale_generation` means the turn the stop was meant for is already
+			// over: the gateway refuses a control addressed at a generation that
+			// moved on, and refusing is right. From the person's side the thing they
+			// asked for has happened, so this is not a failure to show them.
+			if isStaleGeneration(err) {
+				return nil
+			}
+			return err
+		}
+		return nil
+	})
 }
 
 // isStaleGeneration reports the gateway's "that turn is already over".
@@ -1499,7 +1658,10 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 		if rt == "" {
 			rt = stored
 		}
-		rawSubmit, err := w.call(ctx, "prompt.submit", submitParams(rt, opts.Text))
+		s := &attachedSession{a: a, ctx: ctx, w: w, stored: stored, runtime: rt}
+		rawSubmit, err := s.call("prompt.submit", func(runtime string) map[string]any {
+			return submitParams(runtime, opts.Text)
+		})
 		if err != nil {
 			return core.Session{}, err
 		}
