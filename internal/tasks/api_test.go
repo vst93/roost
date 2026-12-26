@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -128,6 +129,33 @@ func TestHandlerSpaces(t *testing.T) {
 	rec = doJSON(t, h, http.MethodGet, "/task-spaces/"+created.Space.ID, "", nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("get after delete status = %d", rec.Code)
+	}
+
+	plain := t.TempDir()
+	rec = doJSON(t, h, http.MethodGet, "/git/inspect?dir="+plain+"&branch=main", "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"is_repo":false`) {
+		t.Fatalf("inspect non-repo status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodGet, "/git/inspect?branch=main", "", nil)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"invalid"`) {
+		t.Fatalf("inspect missing dir status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	repoDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repoDir, "seed.txt"), []byte("seed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	initBody, _ := json.Marshal(map[string]any{"dir": repoDir, "branch": "main", "commit": false})
+	rec = doJSON(t, h, http.MethodPost, "/git/init", string(initBody), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("init preview status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var preview InitResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Files) == 0 || preview.Commit != "" {
+		t.Fatalf("init preview = %+v", preview)
 	}
 }
 

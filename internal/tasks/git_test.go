@@ -1,0 +1,210 @@
+package tasks
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// hermeticGit points git at empty global/system config files so the tests
+// never depend on the machine's identity and never write to it.
+func hermeticGit(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty.gitconfig")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", empty)
+	t.Setenv("GIT_CONFIG_SYSTEM", empty)
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
+		if v, ok := os.LookupEnv(k); ok {
+			t.Cleanup(func() { os.Setenv(k, v) })
+			os.Unsetenv(k)
+		}
+	}
+}
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func TestInspectRepo(t *testing.T) {
+	hermeticGit(t)
+	ctx := context.Background()
+
+	plain := t.TempDir()
+	if err := os.WriteFile(filepath.Join(plain, "note.txt"), []byte("hi\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := InspectRepo(ctx, plain, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.IsRepo {
+		t.Fatalf("plain dir reported as repo: %+v", info)
+	}
+
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-b", "main")
+	gitIn(t, dir, "config", "--local", "user.name", "Test User")
+	gitIn(t, dir, "config", "--local", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-m", "first")
+
+	info, err = InspectRepo(ctx, dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.IsRepo || info.Root == "" || info.CommonDir == "" {
+		t.Fatalf("repo info incomplete: %+v", info)
+	}
+	if !info.HasCommits || info.Dirty || info.Branch != "main" {
+		t.Fatalf("repo state = %+v", info)
+	}
+	if len(info.Branches) == 0 || info.Branches[0] != "main" {
+		t.Fatalf("branches = %v", info.Branches)
+	}
+	if !info.TargetExists {
+		t.Fatalf("target_exists for main = false: %+v", info)
+	}
+	if !info.HasIdentity {
+		t.Fatalf("has_identity = false: %+v", info)
+	}
+	if len(info.Worktrees) == 0 {
+		t.Fatalf("worktrees empty: %+v", info)
+	}
+
+	other, err := InspectRepo(ctx, dir, "release")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.TargetExists {
+		t.Fatalf("target_exists for missing branch = true")
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "untracked.txt"), []byte("u\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dirty, err := InspectRepo(ctx, dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !dirty.Dirty {
+		t.Fatalf("dirty = false after untracked file")
+	}
+	found := false
+	for _, p := range dirty.Uncommitted {
+		if strings.Contains(p, "untracked.txt") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("uncommitted = %v", dirty.Uncommitted)
+	}
+}
+
+func TestInitRepoPreviewThenCommit(t *testing.T) {
+	hermeticGit(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	preview, err := InitRepo(ctx, dir, "main", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !preview.Info.IsRepo {
+		t.Fatalf("preview did not init repo: %+v", preview.Info)
+	}
+	if preview.Commit != "" {
+		t.Fatalf("preview commit = %q", preview.Commit)
+	}
+	if len(preview.Files) != 1 || preview.Files[0] != "README.md" {
+		t.Fatalf("preview files = %v", preview.Files)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		t.Fatalf(".git missing after preview: %v", err)
+	}
+	if preview.Info.HasIdentity {
+		t.Fatalf("identity present without config: %+v", preview.Info)
+	}
+
+	done, err := InitRepo(ctx, dir, "main", "Test User", "test@example.com", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Commit == "" || len(done.Commit) < 7 {
+		t.Fatalf("commit = %q", done.Commit)
+	}
+	if !done.Info.HasIdentity || !done.Info.HasCommits {
+		t.Fatalf("post-commit info = %+v", done.Info)
+	}
+	logOut := strings.TrimSpace(gitIn(t, dir, "log", "--oneline"))
+	if n := len(strings.Split(logOut, "\n")); n != 1 {
+		t.Fatalf("log has %d commits: %s", n, logOut)
+	}
+	if got := strings.TrimSpace(gitIn(t, dir, "config", "--local", "user.name")); got != "Test User" {
+		t.Fatalf("local user.name = %q", got)
+	}
+}
+
+func TestInitRepoRefusesExistingCommits(t *testing.T) {
+	hermeticGit(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-b", "main")
+	gitIn(t, dir, "config", "--local", "user.name", "Test User")
+	gitIn(t, dir, "config", "--local", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-m", "existing")
+	before := strings.TrimSpace(gitIn(t, dir, "rev-parse", "HEAD"))
+
+	_, err := InitRepo(ctx, dir, "main", "Other", "other@example.com", true)
+	var ve ValidationError
+	if !errors.As(err, &ve) || ve.Field != "dir" {
+		t.Fatalf("err = %v, want dir validation error", err)
+	}
+	if status := strings.TrimSpace(gitIn(t, dir, "status", "--porcelain")); status != "" {
+		t.Fatalf("status not clean: %q", status)
+	}
+	if after := strings.TrimSpace(gitIn(t, dir, "rev-parse", "HEAD")); after != before {
+		t.Fatalf("HEAD moved: %s -> %s", before, after)
+	}
+}
+
+func TestInitRepoNeedsIdentity(t *testing.T) {
+	hermeticGit(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := InitRepo(ctx, dir, "main", "", "", true)
+	var ve ValidationError
+	if !errors.As(err, &ve) || ve.Field != "identity" {
+		t.Fatalf("err = %v, want identity validation error", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		t.Fatalf(".git missing: %v", err)
+	}
+}

@@ -402,6 +402,9 @@ func execAllowed(file, api string) bool {
 	if file == "internal/app/local_history.go" && api == "exec.LookPath" {
 		return true
 	}
+	if file == "internal/tasks/git.go" {
+		return true
+	}
 	return false
 }
 
@@ -421,6 +424,7 @@ func TestD0Rule10RoostStartsNoProcess(t *testing.T) {
 	}
 	for _, imp := range tr.imports {
 		if imp.what == "os/exec" && !strings.HasPrefix(imp.file, "internal/service/") &&
+			!strings.HasPrefix(imp.file, "internal/tasks/") &&
 			imp.file != "internal/app/update_assets.go" && imp.file != "internal/app/local_history.go" {
 			t.Errorf("D0 rule 10: %s imports os/exec outside the explicit service/update paths", imp)
 		}

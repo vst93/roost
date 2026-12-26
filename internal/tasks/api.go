@@ -172,6 +172,42 @@ func NewHandler(st *Store) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 		}
 	})
+	mux.HandleFunc("/git/inspect", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		q := r.URL.Query()
+		info, err := InspectRepo(r.Context(), q.Get("dir"), q.Get("branch"))
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	})
+	mux.HandleFunc("/git/init", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		var req struct {
+			Dir    string `json:"dir"`
+			Branch string `json:"branch"`
+			Name   string `json:"name"`
+			Email  string `json:"email"`
+			Commit bool   `json:"commit"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+			return
+		}
+		res, err := InitRepo(r.Context(), req.Dir, req.Branch, req.Name, req.Email, req.Commit)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "unknown path")
 	})
