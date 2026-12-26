@@ -172,6 +172,7 @@ func NewHandler(st *Store) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 		}
 	})
+	registerTaskRoutes(mux, st)
 	mux.HandleFunc("/git/inspect", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")

@@ -194,3 +194,105 @@ func TestHandlerErrors(t *testing.T) {
 		t.Fatalf("create after errors status = %d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestHandlerTasks(t *testing.T) {
+	_, h := newTestAPI(t)
+	space := validSpace(t)
+	body, _ := json.Marshal(space)
+	rec := doJSON(t, h, http.MethodPost, "/task-spaces", string(body), nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create space status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var createdSpace struct{ Space Space }
+	if err := json.Unmarshal(rec.Body.Bytes(), &createdSpace); err != nil {
+		t.Fatal(err)
+	}
+	spaceID := createdSpace.Space.ID
+
+	rec = doJSON(t, h, http.MethodGet, "/tasks", "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"tasks":[]`) {
+		t.Fatalf("empty tasks status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, h, http.MethodPost, "/tasks",
+		`{"space_id":"`+spaceID+`","title":"ship it","priority":2}`, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create task status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var createdTask struct{ Task Task }
+	if err := json.Unmarshal(rec.Body.Bytes(), &createdTask); err != nil {
+		t.Fatal(err)
+	}
+	taskID := createdTask.Task.ID
+	if taskID == "" || createdTask.Task.State != StateBacklog {
+		t.Fatalf("created task = %+v", createdTask.Task)
+	}
+
+	rec = doJSON(t, h, http.MethodGet, "/tasks?space_id="+spaceID, "", nil)
+	var list struct {
+		Tasks []Task `json:"tasks"`
+		Next  string `json:"next"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || len(list.Tasks) != 1 || list.Tasks[0].ID != taskID || list.Next != "" {
+		t.Fatalf("list status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+taskID+"/start", "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"queued"`) {
+		t.Fatalf("start status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+taskID+"/approve", "", nil)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"conflict"`) {
+		t.Fatalf("illegal approve status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, h, http.MethodGet, "/tasks/"+taskID, "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"runs":[]`) {
+		t.Fatalf("get task status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+taskID+"/comment", `{"text":"looks good"}`, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"kind":"task.comment"`) {
+		t.Fatalf("comment status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+taskID+"/steer", `{"text":"slow down"}`, nil)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `no active run`) {
+		t.Fatalf("steer without run status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	patch := createdTask.Task
+	patch.Revision = 2
+	patch.Title = "ship it now"
+	// Fetch current revision: start bumped it.
+	rec = doJSON(t, h, http.MethodGet, "/tasks/"+taskID, "", nil)
+	var current struct{ Task Task }
+	if err := json.Unmarshal(rec.Body.Bytes(), &current); err != nil {
+		t.Fatal(err)
+	}
+	patch = current.Task
+	patch.Title = "ship it now"
+	patchBody, _ := json.Marshal(patch)
+	rec = doJSON(t, h, http.MethodPatch, "/tasks/"+taskID, string(patchBody), nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"title":"ship it now"`) {
+		t.Fatalf("patch status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, h, http.MethodGet, "/task-events?task_id="+taskID, "", nil)
+	var evs struct {
+		Events []Event `json:"events"`
+		Last   int64   `json:"last"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &evs); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || len(evs.Events) < 3 || evs.Last != evs.Events[len(evs.Events)-1].Seq {
+		t.Fatalf("events status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodDelete, "/tasks/"+taskID, "", nil)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("method not allowed status=%d", rec.Code)
+	}
+}

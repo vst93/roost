@@ -1,0 +1,249 @@
+package tasks
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+func taskActionHandler(st *Store, w http.ResponseWriter, r *http.Request, id, action string) {
+	ctx := r.Context()
+	switch action {
+	case "comment", "steer":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		var req struct {
+			Text string `json:"text"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+			return
+		}
+		text := strings.TrimSpace(req.Text)
+		if text == "" {
+			writeError(w, http.StatusBadRequest, "invalid", "text: must not be empty")
+			return
+		}
+		task, err := st.GetTask(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		if action == "comment" {
+			ev, err := st.AddEvent(ctx, Event{
+				Kind: "task.comment", SpaceID: task.SpaceID, TaskID: id,
+				Payload: map[string]any{"text": text},
+			})
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"event": ev})
+			return
+		}
+		runs, err := st.ListRuns(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		active := false
+		for _, run := range runs {
+			if run.State == RunQueued || run.State == RunStarting || run.State == RunRunning {
+				active = true
+				break
+			}
+		}
+		if !active {
+			writeError(w, http.StatusConflict, "conflict", "no active run")
+			return
+		}
+		ev, err := st.AddEvent(ctx, Event{
+			Kind: "task.steer", SpaceID: task.SpaceID, TaskID: id,
+			Payload: map[string]any{"text": text, "delivered": false},
+		})
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"event": ev})
+	case "start", "cancel", "retry", "reopen", "approve":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		cur, err := st.GetTask(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		var to State
+		switch action {
+		case "start":
+			if cur.State != StateBacklog {
+				writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: backlog → queued", cur.State))
+				return
+			}
+			to = StateQueued
+		case "cancel":
+			if isTerminal(cur.State) {
+				writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: cannot cancel", cur.State))
+				return
+			}
+			to = StateCanceled
+		case "retry":
+			if cur.State != StateBlocked {
+				writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: blocked → queued", cur.State))
+				return
+			}
+			to = StateQueued
+		case "reopen":
+			task, err := st.ReopenTask(ctx, id)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"task": task})
+			return
+		case "approve":
+			if cur.State != StateReview {
+				writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: review → done", cur.State))
+				return
+			}
+			to = StateDone
+		}
+		task, err := st.TransitionTask(ctx, id, to)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": task})
+	default:
+		writeError(w, http.StatusNotFound, "not_found", "unknown task action")
+	}
+}
+
+func registerTaskRoutes(mux *http.ServeMux, st *Store) {
+	mux.HandleFunc("/tasks", func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		switch r.Method {
+		case http.MethodGet:
+			q := r.URL.Query()
+			limit, _ := strconv.Atoi(q.Get("limit"))
+			tasks, next, err := st.ListTasks(ctx, TaskFilter{
+				SpaceID: q.Get("space_id"),
+				State:   q.Get("state"),
+				Cursor:  q.Get("cursor"),
+				Limit:   limit,
+			})
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			if tasks == nil {
+				tasks = []Task{}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks, "next": next})
+		case http.MethodPost:
+			var req struct {
+				SpaceID    string   `json:"space_id"`
+				Title      string   `json:"title"`
+				Body       string   `json:"body"`
+				Acceptance string   `json:"acceptance"`
+				Priority   int      `json:"priority"`
+				Deps       []string `json:"deps"`
+			}
+			if err := decodeJSON(r, &req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+				return
+			}
+			created, err := st.CreateTask(ctx, Task{
+				SpaceID: req.SpaceID, Title: req.Title, Body: req.Body,
+				Acceptance: req.Acceptance, Priority: req.Priority, Deps: req.Deps,
+			})
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusCreated, map[string]any{"task": created})
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+		}
+	})
+	mux.HandleFunc("/tasks/", func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/tasks"), "/")
+		if rest == "" {
+			writeError(w, http.StatusNotFound, "not_found", "unknown path")
+			return
+		}
+		parts := strings.Split(rest, "/")
+		id := parts[0]
+		if len(parts) == 2 {
+			taskActionHandler(st, w, r, id, parts[1])
+			return
+		}
+		if len(parts) > 2 {
+			writeError(w, http.StatusNotFound, "not_found", "unknown path")
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			task, err := st.GetTask(ctx, id)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			runs, err := st.ListRuns(ctx, id)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			if runs == nil {
+				runs = []Run{}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"task": task, "runs": runs})
+		case http.MethodPatch:
+			var t Task
+			if err := decodeJSON(r, &t); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+				return
+			}
+			if t.Revision == 0 {
+				writeError(w, http.StatusBadRequest, "invalid", "revision: must be >= 1")
+				return
+			}
+			t.ID = id
+			updated, err := st.UpdateTask(ctx, t)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"task": updated})
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+		}
+	})
+	mux.HandleFunc("/task-events", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		q := r.URL.Query()
+		after, _ := strconv.ParseInt(q.Get("after"), 10, 64)
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		events, last, err := st.ListEvents(r.Context(), EventFilter{
+			After: after, TaskID: q.Get("task_id"), SpaceID: q.Get("space_id"), Limit: limit,
+		})
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		if events == nil {
+			events = []Event{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"events": events, "last": last})
+	})
+}

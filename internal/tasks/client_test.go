@@ -68,6 +68,39 @@ func TestClientSpaces(t *testing.T) {
 		t.Fatalf("update = %+v, err = %v", updated, err)
 	}
 
+	task, err := c.CreateTask(ctx, Task{SpaceID: created.ID, Title: "client task"})
+	if err != nil || task.ID == "" || task.State != StateBacklog {
+		t.Fatalf("create task = %+v, err = %v", task, err)
+	}
+	tasks, next, err := c.ListTasks(ctx, TaskFilter{SpaceID: created.ID, Limit: 10})
+	if err != nil || len(tasks) != 1 || tasks[0].ID != task.ID || next != "" {
+		t.Fatalf("list tasks = %+v next=%q err=%v", tasks, next, err)
+	}
+	task.Title = "client task renamed"
+	updatedTask, err := c.UpdateTask(ctx, task)
+	if err != nil || updatedTask.Revision != 2 || updatedTask.Title != "client task renamed" {
+		t.Fatalf("update task = %+v, err = %v", updatedTask, err)
+	}
+	gotTask, _, err := c.TaskAction(ctx, task.ID, "start", "")
+	if err != nil || gotTask.State != StateQueued {
+		t.Fatalf("start task = %+v, err = %v", gotTask, err)
+	}
+	_, commentEv, err := c.TaskAction(ctx, task.ID, "comment", "hi")
+	if err != nil || commentEv == nil || commentEv.Kind != "task.comment" {
+		t.Fatalf("comment event = %+v, err = %v", commentEv, err)
+	}
+	_, runs, err := c.GetTask(ctx, task.ID)
+	if err != nil || len(runs) != 0 {
+		t.Fatalf("get task runs = %d, err = %v", len(runs), err)
+	}
+	events, last, err := c.ListEvents(ctx, EventFilter{TaskID: task.ID})
+	if err != nil || len(events) < 2 || last != events[len(events)-1].Seq {
+		t.Fatalf("events = %d last=%d err=%v", len(events), last, err)
+	}
+
+	if _, _, err := c.TaskAction(ctx, task.ID, "cancel", ""); err != nil {
+		t.Fatalf("cancel task: %v", err)
+	}
 	if err := c.DeleteSpace(ctx, created.ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}

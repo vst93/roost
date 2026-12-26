@@ -143,3 +143,124 @@ func (c *Client) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 func (c *Client) DeleteSpace(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/task-spaces/"+url.PathEscape(id), nil, nil)
 }
+
+// CreateTask posts a new task to POST /v1/tasks.
+func (c *Client) CreateTask(ctx context.Context, t Task) (Task, error) {
+	var body struct {
+		Task Task `json:"task"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/tasks", t, &body); err != nil {
+		return Task{}, err
+	}
+	return body.Task, nil
+}
+
+// ListTasks reads GET /v1/tasks and returns the page plus the next cursor.
+func (c *Client) ListTasks(ctx context.Context, f TaskFilter) ([]Task, string, error) {
+	q := url.Values{}
+	if f.SpaceID != "" {
+		q.Set("space_id", f.SpaceID)
+	}
+	if f.State != "" {
+		q.Set("state", f.State)
+	}
+	if f.Cursor != "" {
+		q.Set("cursor", f.Cursor)
+	}
+	if f.Limit > 0 {
+		q.Set("limit", fmt.Sprintf("%d", f.Limit))
+	}
+	path := "/v1/tasks"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	var body struct {
+		Tasks []Task `json:"tasks"`
+		Next  string `json:"next"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, &body); err != nil {
+		return nil, "", err
+	}
+	if body.Tasks == nil {
+		body.Tasks = []Task{}
+	}
+	return body.Tasks, body.Next, nil
+}
+
+// GetTask reads GET /v1/tasks/{id} together with its runs.
+func (c *Client) GetTask(ctx context.Context, id string) (Task, []Run, error) {
+	var body struct {
+		Task Task  `json:"task"`
+		Runs []Run `json:"runs"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/tasks/"+url.PathEscape(id), nil, &body); err != nil {
+		return Task{}, nil, err
+	}
+	if body.Runs == nil {
+		body.Runs = []Run{}
+	}
+	return body.Task, body.Runs, nil
+}
+
+// UpdateTask patches a task with PATCH /v1/tasks/{id}.
+func (c *Client) UpdateTask(ctx context.Context, t Task) (Task, error) {
+	var body struct {
+		Task Task `json:"task"`
+	}
+	if err := c.do(ctx, http.MethodPatch, "/v1/tasks/"+url.PathEscape(t.ID), t, &body); err != nil {
+		return Task{}, err
+	}
+	return body.Task, nil
+}
+
+// TaskAction posts an action to /v1/tasks/{id}/{action}. comment and steer
+// return the created event; the other actions return the updated task.
+func (c *Client) TaskAction(ctx context.Context, id, action, text string) (Task, *Event, error) {
+	path := "/v1/tasks/" + url.PathEscape(id) + "/" + url.PathEscape(action)
+	var payload any
+	if action == "comment" || action == "steer" {
+		payload = map[string]string{"text": text}
+	} else {
+		payload = map[string]any{}
+	}
+	var body struct {
+		Task  Task   `json:"task"`
+		Event *Event `json:"event"`
+	}
+	if err := c.do(ctx, http.MethodPost, path, payload, &body); err != nil {
+		return Task{}, nil, err
+	}
+	return body.Task, body.Event, nil
+}
+
+// ListEvents reads GET /v1/task-events.
+func (c *Client) ListEvents(ctx context.Context, f EventFilter) ([]Event, int64, error) {
+	q := url.Values{}
+	if f.After > 0 {
+		q.Set("after", fmt.Sprintf("%d", f.After))
+	}
+	if f.TaskID != "" {
+		q.Set("task_id", f.TaskID)
+	}
+	if f.SpaceID != "" {
+		q.Set("space_id", f.SpaceID)
+	}
+	if f.Limit > 0 {
+		q.Set("limit", fmt.Sprintf("%d", f.Limit))
+	}
+	path := "/v1/task-events"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	var body struct {
+		Events []Event `json:"events"`
+		Last   int64   `json:"last"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, &body); err != nil {
+		return nil, 0, err
+	}
+	if body.Events == nil {
+		body.Events = []Event{}
+	}
+	return body.Events, body.Last, nil
+}

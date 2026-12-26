@@ -64,3 +64,100 @@ type ValidationError struct {
 func (e ValidationError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Field, e.Problem)
 }
+
+// Task is one unit of work inside a space.
+type Task struct {
+	ID         string    `json:"id"`
+	SpaceID    string    `json:"space_id"`
+	Title      string    `json:"title"`
+	Body       string    `json:"body"`
+	Acceptance string    `json:"acceptance"`
+	Priority   int       `json:"priority"`
+	State      State     `json:"state"`
+	Deps       []string  `json:"deps"`
+	Revision   int64     `json:"revision"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// RunState is where a dispatched run sits in its lifecycle.
+type RunState string
+
+const (
+	RunQueued   RunState = "queued"
+	RunStarting RunState = "starting"
+	RunRunning  RunState = "running"
+	RunReview   RunState = "review"
+	RunDone     RunState = "done"
+	RunFailed   RunState = "failed"
+	RunCanceled RunState = "canceled"
+)
+
+// SessionRef points at the agent session a run used.
+type SessionRef struct {
+	Source  string `json:"source"`
+	PaneID  string `json:"pane_id"`
+	Agent   string `json:"agent"`
+	Session string `json:"session"`
+}
+
+// Workspace describes the git worktree a run worked in.
+type Workspace struct {
+	Path        string `json:"path"`
+	Branch      string `json:"branch"`
+	BaseSHA     string `json:"base_sha"`
+	WorkspaceID string `json:"workspace_id"`
+}
+
+// Delivery records what a run produced and whether it was integrated.
+type Delivery struct {
+	TargetSHA    string `json:"target_sha"`
+	SourceSHA    string `json:"source_sha"`
+	CandidateSHA string `json:"candidate_sha"`
+	FinalSHA     string `json:"final_sha"`
+	Verified     bool   `json:"verified"`
+	Pushed       bool   `json:"pushed"`
+	Note         string `json:"note"`
+}
+
+// Run is one dispatch of a task to an executor.
+type Run struct {
+	ID        string     `json:"id"`
+	TaskID    string     `json:"task_id"`
+	Seq       int        `json:"seq"`
+	State     RunState   `json:"state"`
+	Phase     string     `json:"phase"`
+	Session   SessionRef `json:"session"`
+	Workspace Workspace  `json:"workspace"`
+	Delivery  Delivery   `json:"delivery"`
+	Error     string     `json:"error"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+// Event is one entry of the append-only task event log.
+type Event struct {
+	Seq     int64     `json:"seq"`
+	TS      time.Time `json:"ts"`
+	Kind    string    `json:"kind"`
+	SpaceID string    `json:"space_id"`
+	TaskID  string    `json:"task_id"`
+	RunID   string    `json:"run_id"`
+	Payload any       `json:"payload"`
+}
+
+// TaskFilter narrows ListTasks.
+type TaskFilter struct {
+	SpaceID string
+	State   string
+	Cursor  string
+	Limit   int
+}
+
+// EventFilter narrows ListEvents.
+type EventFilter struct {
+	After   int64
+	TaskID  string
+	SpaceID string
+	Limit   int
+}
