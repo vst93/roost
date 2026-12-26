@@ -6,7 +6,7 @@
     "identifier": "dev.roost.client",
     "cleartextLocalhost": true
   },
-  "version": "0.3.18",
+  "version": "0.3.19",
   "copyright": "MITNC-1.0",
   "description": "Where your agents come home to roost.",
   "category": "developer-tools",
