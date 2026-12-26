@@ -988,7 +988,7 @@ func TestTasksHookRequiresAuth(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || hits != 1 || !strings.Contains(string(body), `"/v1/capabilities"`) {
+	if resp.StatusCode != http.StatusOK || hits != 1 || !strings.Contains(string(body), `"/capabilities"`) {
 		t.Fatalf("authenticated status = %d hits = %d body = %s", resp.StatusCode, hits, body)
 	}
 }

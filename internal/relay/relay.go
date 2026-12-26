@@ -286,11 +286,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/server/status", s.withAuth(s.handleServerStatus))
 	mux.HandleFunc("/v1/server/update", s.withAuth(s.handleServerUpdate))
 	if s.cfg.Tasks != nil {
+		// The Tasks handler owns paths below /v1 (see internal/tasks/api.go);
+		// strip the prefix so it sees the same routes the client library calls.
+		tasks := http.StripPrefix("/v1", s.cfg.Tasks)
 		for _, path := range []string{
 			"/v1/capabilities", "/v1/task-spaces", "/v1/task-spaces/",
-			"/v1/tasks", "/v1/tasks/", "/v1/task-events",
+			"/v1/tasks", "/v1/tasks/", "/v1/task-events", "/v1/git/",
 		} {
-			mux.HandleFunc(path, s.withAuth(s.cfg.Tasks.ServeHTTP))
+			mux.HandleFunc(path, s.withAuth(tasks.ServeHTTP))
 		}
 	}
 	return s.withCORS(withGzip(mux))
