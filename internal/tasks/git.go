@@ -262,3 +262,93 @@ func InitRepo(ctx context.Context, dir, branch, name, email string, commit bool)
 	res.Info = info
 	return res, nil
 }
+
+// CreateWorktree adds a new branch checked out at path from baseRef and returns
+// the branch's starting commit. An existing branch is never reused, and path
+// must be absent or an empty directory.
+func CreateWorktree(ctx context.Context, repoDir, path, branch, baseRef string) (string, error) {
+	if err := validateBranch(branch); err != nil {
+		return "", err
+	}
+	if path == "" {
+		return "", ValidationError{Field: "path", Problem: "must not be empty"}
+	}
+	info, err := os.Stat(path)
+	switch {
+	case err == nil:
+		if !info.IsDir() {
+			return "", ValidationError{Field: "path", Problem: "already exists and is not a directory"}
+		}
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return "", err
+		}
+		if len(entries) > 0 {
+			return "", ValidationError{Field: "path", Problem: "directory is not empty"}
+		}
+	case !os.IsNotExist(err):
+		return "", err
+	}
+	if HasBranch(ctx, repoDir, branch) {
+		return "", ValidationError{Field: "branch", Problem: "branch already exists"}
+	}
+	if baseRef == "" {
+		baseRef = "HEAD"
+	}
+	if _, err := runGit(ctx, repoDir, "worktree", "add", "-b", branch, path, baseRef); err != nil {
+		return "", err
+	}
+	return HeadSHA(ctx, path)
+}
+
+// RemoveWorktree removes a clean worktree (never forced) and prunes stale
+// worktree metadata. Uncommitted or untracked files make git refuse.
+func RemoveWorktree(ctx context.Context, repoDir, path string) error {
+	if path == "" {
+		return ValidationError{Field: "path", Problem: "must not be empty"}
+	}
+	if _, err := runGit(ctx, repoDir, "worktree", "remove", path); err != nil {
+		return err
+	}
+	if _, err := runGit(ctx, repoDir, "worktree", "prune"); err != nil {
+		return err
+	}
+	return nil
+}
+
+// HeadSHA returns the commit checked out at dir.
+func HeadSHA(ctx context.Context, dir string) (string, error) {
+	return runGit(ctx, dir, "rev-parse", "HEAD")
+}
+
+// CommitAll stages everything in dir and commits it when anything changed.
+// The repository's configured identity and hooks are used as-is.
+func CommitAll(ctx context.Context, dir, message string) (string, bool, error) {
+	if _, err := runGit(ctx, dir, "add", "-A"); err != nil {
+		return "", false, err
+	}
+	status, err := runGit(ctx, dir, "status", "--porcelain")
+	if err != nil {
+		return "", false, err
+	}
+	if strings.TrimSpace(status) == "" {
+		return "", false, nil
+	}
+	if _, err := runGit(ctx, dir, "commit", "-m", message); err != nil {
+		return "", false, err
+	}
+	sha, err := HeadSHA(ctx, dir)
+	if err != nil {
+		return "", false, err
+	}
+	return sha, true, nil
+}
+
+// HasBranch reports whether repoDir has a local branch of that name.
+func HasBranch(ctx context.Context, repoDir, branch string) bool {
+	if err := validateBranch(branch); err != nil {
+		return false
+	}
+	_, err := runGit(ctx, repoDir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+	return err == nil
+}

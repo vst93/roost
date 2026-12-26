@@ -1,0 +1,207 @@
+package tasks
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"time"
+)
+
+// herdrCallTimeout bounds one JSON-RPC round trip to the herdr TUI socket.
+const herdrCallTimeout = 10 * time.Second
+
+// herdrMaxResponse caps a single response line read from the socket.
+const herdrMaxResponse = 16 << 20
+
+var errHerdrNoSocket = errors.New("herdr: no socket configured")
+
+// herdrClient speaks herdr TUI's line-delimited JSON-RPC over a unix socket.
+// The server closes the connection after each reply, so every call dials anew.
+type herdrClient struct {
+	socket string
+}
+
+func newHerdrClient(socket string) *herdrClient {
+	return &herdrClient{socket: socket}
+}
+
+type herdrError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *herdrError) Error() string {
+	if e.Message == "" {
+		return e.Code
+	}
+	return e.Code + ": " + e.Message
+}
+
+type herdrPane struct {
+	PaneID       string `json:"pane_id"`
+	WorkspaceID  string `json:"workspace_id"`
+	Agent        string `json:"agent"`
+	AgentStatus  string `json:"agent_status"`
+	Cwd          string `json:"cwd"`
+	AgentSession struct {
+		Agent  string `json:"agent"`
+		Kind   string `json:"kind"`
+		Source string `json:"source"`
+		Value  string `json:"value"`
+	} `json:"agent_session"`
+}
+
+type herdrRequest struct {
+	ID     string `json:"id"`
+	Method string `json:"method"`
+	Params any    `json:"params"`
+}
+
+type herdrResponse struct {
+	ID     string          `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  *herdrError     `json:"error"`
+}
+
+func (c *herdrClient) call(ctx context.Context, method string, params any, out any) error {
+	if c == nil || c.socket == "" {
+		return errHerdrNoSocket
+	}
+	req, err := json.Marshal(herdrRequest{ID: "r1", Method: method, Params: params})
+	if err != nil {
+		return fmt.Errorf("herdr %s: %w", method, err)
+	}
+	req = append(req, '\n')
+
+	d := net.Dialer{Timeout: herdrCallTimeout}
+	conn, err := d.DialContext(ctx, "unix", c.socket)
+	if err != nil {
+		return fmt.Errorf("herdr %s: %w", method, err)
+	}
+	defer conn.Close()
+
+	deadline := time.Now().Add(herdrCallTimeout)
+	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
+		deadline = dl
+	}
+	_ = conn.SetDeadline(deadline)
+
+	if _, err := conn.Write(req); err != nil {
+		return fmt.Errorf("herdr %s: %w", method, err)
+	}
+	line, err := bufio.NewReader(io.LimitReader(conn, herdrMaxResponse)).ReadBytes('\n')
+	if err != nil && len(line) == 0 {
+		return fmt.Errorf("herdr %s: %w", method, err)
+	}
+	var resp herdrResponse
+	if err := json.Unmarshal(line, &resp); err != nil {
+		return fmt.Errorf("herdr %s: %w", method, err)
+	}
+	if resp.Error != nil {
+		return fmt.Errorf("herdr %s: %w", method, resp.Error)
+	}
+	if out == nil || len(resp.Result) == 0 || string(resp.Result) == "null" {
+		return nil
+	}
+	if err := json.Unmarshal(resp.Result, out); err != nil {
+		return fmt.Errorf("herdr %s: %w", method, err)
+	}
+	return nil
+}
+
+func herdrMethodNotFound(err error) bool {
+	var he *herdrError
+	if !errors.As(err, &he) {
+		return false
+	}
+	code := strings.ToLower(he.Code)
+	msg := strings.ToLower(he.Message)
+	if strings.Contains(code, "method") && strings.Contains(code, "not") {
+		return true
+	}
+	return strings.Contains(msg, "unknown method") || strings.Contains(msg, "method not found") ||
+		strings.Contains(msg, "no such method")
+}
+
+func (c *herdrClient) panes(ctx context.Context) ([]herdrPane, error) {
+	if c == nil || c.socket == "" {
+		return nil, errHerdrNoSocket
+	}
+	var listing struct {
+		Panes []herdrPane `json:"panes"`
+	}
+	err := c.call(ctx, "pane.list", map[string]any{}, &listing)
+	if err == nil {
+		return listing.Panes, nil
+	}
+	if !herdrMethodNotFound(err) {
+		return nil, err
+	}
+	var agents struct {
+		Agents []herdrPane `json:"agents"`
+	}
+	if err := c.call(ctx, "agent.list", map[string]any{}, &agents); err != nil {
+		return nil, err
+	}
+	return agents.Agents, nil
+}
+
+func (c *herdrClient) createWorkspace(ctx context.Context, cwd, label string) (workspaceID, paneID string, err error) {
+	if c == nil || c.socket == "" {
+		return "", "", errHerdrNoSocket
+	}
+	var res struct {
+		Workspace struct {
+			WorkspaceID string `json:"workspace_id"`
+		} `json:"workspace"`
+		RootPane struct {
+			PaneID string `json:"pane_id"`
+		} `json:"root_pane"`
+	}
+	if err := c.call(ctx, "workspace.create", map[string]any{"label": label, "cwd": cwd}, &res); err != nil {
+		return "", "", err
+	}
+	return res.Workspace.WorkspaceID, res.RootPane.PaneID, nil
+}
+
+func (c *herdrClient) startAgent(ctx context.Context, paneID, kind, name string) error {
+	if c == nil || c.socket == "" {
+		return errHerdrNoSocket
+	}
+	params := map[string]any{"name": name, "kind": kind, "pane_id": paneID}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		err := c.call(ctx, "agent.start", params, nil)
+		if err == nil {
+			return nil
+		}
+		var he *herdrError
+		if !errors.As(err, &he) || he.Code != "agent_pane_busy" || !time.Now().Before(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (c *herdrClient) prompt(ctx context.Context, paneID, text string) error {
+	if c == nil || c.socket == "" {
+		return errHerdrNoSocket
+	}
+	return c.call(ctx, "agent.prompt", map[string]any{"target": paneID, "text": text}, nil)
+}
+
+func (c *herdrClient) closeWorkspace(ctx context.Context, workspaceID string) error {
+	if c == nil || c.socket == "" {
+		return errHerdrNoSocket
+	}
+	return c.call(ctx, "workspace.close", map[string]any{"workspace_id": workspaceID}, nil)
+}
