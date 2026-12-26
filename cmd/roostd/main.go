@@ -137,7 +137,7 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 	fs := flag.NewFlagSet("roostd", flag.ContinueOnError)
 	fs.SetOutput(output)
 	fs.Usage = func() {
-		fmt.Fprintf(output, "Usage: roostd [serve] [flags]\n       roostd status [flags]\n       roostd service <install|uninstall|enable|disable|start|stop|restart|status> [flags]\n       roostd update [flags]\n       roostd version\n\nStandalone Roost relay. Nothing runs until you start it or register it with\n`roostd service install`; it never checks for updates on its own.\n\nCommands:\n  serve     run the relay in the foreground (default)\n  status    binary version, service registration, config and live server facts\n  service   register the background service and manage it\n  update    download, verify and replace this binary\n  version   print this binary's version\n\nFlags:\n")
+		fmt.Fprintf(output, "Usage: roostd [serve] [flags]\n       roostd status [flags]\n       roostd service <install|uninstall|enable|disable|start|stop|restart|status> [flags]\n       roostd update [flags]\n       roostd tasks <spaces|list|get|create|start|approve|cancel|retry|reopen|comment|steer|events> [flags]\n       roostd version\n\nStandalone Roost relay. Nothing runs until you start it or register it with\n`roostd service install`; it never checks for updates on its own.\n\nCommands:\n  serve     run the relay in the foreground (default)\n  status    binary version, service registration, config and live server facts\n  service   register the background service and manage it\n  update    download, verify and replace this binary\n  tasks     talk to a Tasks-enabled roostd (spaces, tasks, events)\n  version   print this binary's version\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	var (
@@ -284,6 +284,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return runServiceCommand(args[1:], stdout, stderr)
 		case "update":
 			return runUpdateCommand(args[1:], stdout, stderr)
+		case "tasks":
+			return runTasksCommand(args[1:], stdout, stderr)
 		}
 	}
 	opts, err := parseFlags(args, stderr, os.Getenv)
