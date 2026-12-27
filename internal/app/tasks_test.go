@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
@@ -1059,4 +1060,66 @@ func TestTaskPageStartsAtTheTop(t *testing.T) {
 	if !ok || card.Y > 320 {
 		t.Fatalf("ticket list starts too low: %+v ok=%v", card, ok)
 	}
+}
+
+// While the list holds a task that is still moving the panel arms its own
+// silent reread; once everything is terminal it stops arming.
+func TestTasksAutoPollWhileActive(t *testing.T) {
+	var active atomic.Bool
+	active.Store(true)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case r.URL.Path == "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","revision":1}]}`))
+		case r.URL.Path == "/v1/tasks":
+			state := "done"
+			if active.Load() {
+				state = "running"
+			}
+			_, _ = fmt.Fprintf(w, `{"tasks":[{"id":"t1","space_id":"sp1","title":"work","state":%q,"revision":1}],"next":""}`, state)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true}
+	a.screen.Set(ScreenTasks)
+
+	old := tasksPollInterval
+	tasksPollInterval = 30 * time.Millisecond
+	defer func() { tasksPollInterval = old }()
+
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.loaded && !a.tasks.loading && len(a.tasks.list) == 1
+	})
+	if !a.tasks.pollArmed {
+		t.Fatal("active task did not arm the poll")
+	}
+
+	active.Store(false)
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks.loaded && !a.tasks.loading && len(a.tasks.list) == 1 && a.tasks.list[0].State == tasks.StateDone
+	})
+	waitForApp(t, a, func() bool { return !a.tasks.pollArmed })
+	time.Sleep(4 * tasksPollInterval)
+	a.drainPending()
+	if a.tasks.pollArmed {
+		t.Fatal("poll stayed armed after every task finished")
+	}
+	a.closeTasks()
 }

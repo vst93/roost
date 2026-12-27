@@ -274,6 +274,10 @@ func (a *App) tasksAvailable() bool {
 	return len(a.usableTaskEnvs()) > 0
 }
 
+// tasksPollInterval is how often an open Tasks panel silently rereads its
+// data while any task is still moving. Tests shorten it.
+var tasksPollInterval = 3 * time.Second
+
 // tasksOverview is the Tasks overlay's whole state. Its zero value is closed
 // and safe to read.
 type tasksOverview struct {
@@ -292,6 +296,9 @@ type tasksOverview struct {
 	// rev guards the write-back of a read in flight: a response for an older
 	// environment or space must not overwrite what the person chose since.
 	rev int
+	// pollArmed is true while one auto-refresh timer is pending, so active
+	// work schedules only one timer instead of a new one per read.
+	pollArmed bool
 
 	// Detail view: task is the open task id, empty shows the list.
 	task string
@@ -625,6 +632,18 @@ func (a *App) tasksEnvByID(id core.SourceID) (tasksEnv, bool) {
 	return tasksEnv{}, false
 }
 
+// hasActiveWork reports whether any listed task is still queued or in flight,
+// which is when the panel keeps rereading itself.
+func (t *tasksOverview) hasActiveWork() bool {
+	for _, tk := range t.list {
+		switch tk.State {
+		case tasks.StateQueued, tasks.StateRunning, tasks.StateIntegrating, tasks.StateReview:
+			return true
+		}
+	}
+	return false
+}
+
 // refreshTasks starts a background read of spaces and, when one is chosen, its
 // tasks. The UI thread never does HTTP for this.
 func (a *App) refreshTasks() {
@@ -701,9 +720,38 @@ func (a *App) refreshTasks() {
 				cur.spaces = spaces
 				cur.list = list
 			}
+			if cur.hasActiveWork() {
+				a.armTasksPoll()
+			}
 			a.bump()
 		})
 	}()
+}
+
+// armTasksPoll schedules one silent reread of the panel. While a task is
+// active, each read arms the next one; once everything settles it stops.
+func (a *App) armTasksPoll() {
+	t := a.tasks
+	if t == nil || t.pollArmed {
+		return
+	}
+	t.pollArmed = true
+	time.AfterFunc(tasksPollInterval, func() {
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil {
+				return
+			}
+			cur.pollArmed = false
+			if !cur.open || a.screen.Peek() != ScreenTasks {
+				return
+			}
+			a.refreshTasks()
+			if cur.task != "" && cur.detail != nil && !cur.taskEdit && !cur.creating && cur.sf == nil && cur.tf == nil {
+				a.reloadTaskDetail(cur.task)
+			}
+		})
+	})
 }
 
 // refreshTasksNow re-probes every connection and rereads the open panel.
@@ -762,6 +810,49 @@ func (a *App) openTaskDetail(id string) {
 				cur.runs = runs
 				cur.events = tailEvents(events, 20)
 			}
+			a.bump()
+		})
+	}()
+}
+
+// reloadTaskDetail rereads the open task without clearing what is on screen:
+// the old detail stays visible until the new answer arrives.
+func (a *App) reloadTaskDetail(id string) {
+	t := a.tasks
+	if t == nil {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		return
+	}
+	t.detailRev++
+	rev := t.detailRev
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		task, runs, err := cl.GetTask(ctx, id)
+		var events []tasks.Event
+		if err == nil {
+			events, _, err = cl.ListEvents(ctx, tasks.EventFilter{TaskID: id})
+		}
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.detailRev != rev || !cur.open || cur.task != id {
+				return
+			}
+			if err != nil {
+				return
+			}
+			cur.detailErr = ""
+			cur.detail = &task
+			cur.runs = runs
+			cur.events = tailEvents(events, 20)
 			a.bump()
 		})
 	}()
