@@ -12,10 +12,11 @@ import (
 
 // fakeHerdrState is a mutable herdr TUI double for scheduler tests.
 type fakeHerdrState struct {
-	mu    sync.Mutex
-	panes []herdrPane
-	calls []herdrSeen
-	next  int
+	mu          sync.Mutex
+	panes       []herdrPane
+	calls       []herdrSeen
+	next        int
+	promptFails int
 }
 
 func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
@@ -39,7 +40,13 @@ func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
 				"workspace": map[string]any{"workspace_id": ws},
 				"root_pane": map[string]any{"pane_id": pn},
 			}, nil
-		case "agent.start", "agent.prompt", "workspace.close":
+		case "agent.prompt":
+			if st.promptFails > 0 {
+				st.promptFails--
+				return nil, map[string]any{"code": "agent_not_ready", "message": "agent not ready"}
+			}
+			return map[string]any{"ok": true}, nil
+		case "agent.start", "workspace.close":
 			return map[string]any{"ok": true}, nil
 		}
 		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
@@ -101,6 +108,8 @@ func startScheduler(t *testing.T, sock string) (*Store, *Module, string) {
 	mod := NewModule(st, dir, sock)
 	mod.tick = 30 * time.Millisecond
 	mod.idleDelay = 0
+	mod.busyGrace = 0
+	mod.promptWait = 2 * time.Second
 	return st, mod, dir
 }
 
@@ -342,5 +351,48 @@ func TestSchedulerCancelStopsDispatch(t *testing.T) {
 	}
 	if prompts := herdr.callsOf("agent.prompt"); len(prompts) != 0 {
 		t.Fatalf("canceled task was prompted: %+v", prompts)
+	}
+}
+
+func TestSchedulerWaitsForAgentReadyBeforePrompt(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	herdr.promptFails = 2
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Retry the prompt")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for len(herdr.callsOf("agent.prompt")) < 3 {
+		if time.Now().After(deadline) {
+			t.Fatalf("agent.prompt calls = %d, want >= 3", len(herdr.callsOf("agent.prompt")))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateDone)
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if run.Error != "" {
+		t.Fatalf("run error = %q, want empty", run.Error)
+	}
+	if run.Session.Busy {
+		t.Fatal("run session busy = true, want false")
 	}
 }

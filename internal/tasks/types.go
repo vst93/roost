@@ -99,6 +99,7 @@ type SessionRef struct {
 	PaneID  string `json:"pane_id"`
 	Agent   string `json:"agent"`
 	Session string `json:"session"`
+	Busy    bool   `json:"busy,omitempty"`
 }
 
 // Workspace describes the git worktree a run worked in.

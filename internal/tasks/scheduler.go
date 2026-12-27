@@ -26,6 +26,15 @@ type Module struct {
 	// Defaults to 10s; tests may shorten.
 	idleDelay time.Duration
 
+	// promptWait bounds how long executeRun retries a prompt while the agent
+	// is not yet ready. Defaults to 120s; tests may shorten.
+	promptWait time.Duration
+
+	// busyGrace is how long a run may sit idle without ever reporting
+	// "working" before it is considered finished. Defaults to 45s; tests may
+	// disable it.
+	busyGrace time.Duration
+
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -39,11 +48,13 @@ type Module struct {
 // whose executor is the herdr TUI listening on herdrSocket.
 func NewModule(st *Store, dir, herdrSocket string) *Module {
 	return &Module{
-		st:        st,
-		dir:       dir,
-		herdr:     newHerdrClient(herdrSocket),
-		tick:      2 * time.Second,
-		idleDelay: 10 * time.Second,
+		st:         st,
+		dir:        dir,
+		herdr:      newHerdrClient(herdrSocket),
+		tick:       2 * time.Second,
+		idleDelay:  10 * time.Second,
+		promptWait: 120 * time.Second,
+		busyGrace:  45 * time.Second,
 	}
 }
 
@@ -364,7 +375,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	}
 	run.State = RunRunning
 	run.Phase = "prompting"
-	if err := m.herdr.prompt(ctx, paneID, buildPrompt(task, sp, run.Workspace)); err != nil {
+	if err := m.herdr.promptWhenReady(ctx, paneID, buildPrompt(task, sp, run.Workspace), m.promptWait); err != nil {
 		m.failRun(ctx, &run, err.Error())
 		return
 	}
@@ -469,8 +480,16 @@ func (m *Module) pollActive(ctx context.Context) {
 				continue
 			}
 		}
-		if run.State == RunRunning && run.Phase == "running" && pane.AgentStatus == "idle" &&
-			time.Since(run.UpdatedAt) >= m.idleDelay {
+		if pane.AgentStatus == "working" && !run.Session.Busy {
+			run.Session.Busy = true
+			if err := m.saveRun(ctx, &run); err != nil {
+				continue
+			}
+		}
+		if run.State == RunRunning && run.Phase == "running" &&
+			(pane.AgentStatus == "idle" || pane.AgentStatus == "done") &&
+			time.Since(run.UpdatedAt) >= m.idleDelay &&
+			(run.Session.Busy || m.busyGrace == 0 || time.Since(run.UpdatedAt) >= m.busyGrace) {
 			m.finishRun(ctx, &run)
 		}
 	}
@@ -502,7 +521,9 @@ func (m *Module) reconcile(ctx context.Context) {
 			m.failRun(ctx, &run, "delivery uncertain")
 			continue
 		}
-		if run.State == RunRunning && run.Phase == "running" && pane.AgentStatus == "idle" {
+		if run.State == RunRunning && run.Phase == "running" &&
+			(pane.AgentStatus == "idle" || pane.AgentStatus == "done") &&
+			time.Since(run.UpdatedAt) >= m.idleDelay {
 			m.finishRun(ctx, &run)
 		}
 	}
@@ -570,7 +591,7 @@ func (m *Module) reconcileSteers(ctx context.Context) {
 		if _, ok := byID[paneID]; !ok {
 			continue
 		}
-		if err := m.herdr.prompt(ctx, paneID, s.text); err != nil {
+		if err := m.herdr.promptWhenReady(ctx, paneID, s.text, m.promptWait); err != nil {
 			continue
 		}
 		_, _ = m.st.AddEvent(ctx, Event{

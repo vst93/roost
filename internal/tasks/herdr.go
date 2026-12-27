@@ -199,6 +199,39 @@ func (c *herdrClient) prompt(ctx context.Context, paneID, text string) error {
 	return c.call(ctx, "agent.prompt", map[string]any{"target": paneID, "text": text}, nil)
 }
 
+func herdrPromptRetryable(err error) bool {
+	var he *herdrError
+	if !errors.As(err, &he) {
+		return false
+	}
+	switch strings.ToLower(he.Code) {
+	case "agent_not_ready", "agent_launch_pending", "agent_pane_busy":
+		return true
+	}
+	return false
+}
+
+func (c *herdrClient) promptWhenReady(ctx context.Context, paneID, text string, timeout time.Duration) error {
+	start := time.Now()
+	for {
+		err := c.prompt(ctx, paneID, text)
+		if err == nil {
+			return nil
+		}
+		if !herdrPromptRetryable(err) {
+			return err
+		}
+		if time.Since(start) >= timeout {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
 func (c *herdrClient) closeWorkspace(ctx context.Context, workspaceID string) error {
 	if c == nil || c.socket == "" {
 		return errHerdrNoSocket
