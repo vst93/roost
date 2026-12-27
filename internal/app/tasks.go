@@ -55,10 +55,12 @@ func (a *App) taskEnvs() []tasksEnv {
 // taskCap is one Relay connection's probe result. OK means its capabilities
 // report tasks.supported and tasks.enabled.
 type taskCap struct {
-	Checked  bool
-	OK       bool
-	Hostname string
-	Err      string
+	Checked   bool
+	OK        bool
+	Supported bool
+	Enabled   bool
+	Hostname  string
+	Err       string
 }
 
 // probeTasks asks every candidate Relay connection for its capabilities. A
@@ -83,7 +85,10 @@ func (a *App) probeTasks() {
 				OK:       err == nil && caps.Tasks.Supported && caps.Tasks.Enabled,
 				Hostname: caps.Hostname,
 			}
-			if err != nil {
+			if err == nil {
+				cap.Supported = caps.Tasks.Supported
+				cap.Enabled = caps.Tasks.Enabled
+			} else {
 				cap.Err = err.Error()
 			}
 			a.updateQuiet(func() {
@@ -95,6 +100,12 @@ func (a *App) probeTasks() {
 				}
 				a.taskCaps[e.Source] = cap
 				a.bump()
+				if a.tasks != nil && a.tasks.open {
+					cur := a.taskCaps[a.tasks.env]
+					if e.Source == a.tasks.env || (cap.OK && (a.tasks.env == "" || !cur.OK)) {
+						a.refreshTasks()
+					}
+				}
 			})
 		}()
 	}
@@ -375,6 +386,32 @@ func (a *App) refreshTasks() {
 	if t == nil || !t.open {
 		return
 	}
+	usable := a.usableTaskEnvs()
+	currentUsable := false
+	for _, e := range usable {
+		if e.Source == t.env {
+			currentUsable = true
+			break
+		}
+	}
+	if (t.env == "" || !currentUsable) && len(usable) > 0 {
+		t.env = usable[0].Source
+		t.space = ""
+		t.spaces = nil
+		t.list = nil
+		t.loaded = false
+		t.task = ""
+		t.detail = nil
+		t.runs = nil
+		t.events = nil
+		t.detailErr = ""
+		t.actionErr = ""
+		t.managing = false
+		t.spaceEdit = ""
+		t.sf = nil
+		t.spaceErr = ""
+		t.delID = ""
+	}
 	t.rev++
 	rev := t.rev
 	t.loading = true
@@ -421,6 +458,13 @@ func (a *App) refreshTasks() {
 			a.bump()
 		})
 	}()
+}
+
+// refreshTasksNow re-probes every connection and rereads the open panel.
+func (a *App) refreshTasksNow() {
+	a.probeTasks()
+	a.refreshTasks()
+	a.refresh()
 }
 
 // openTaskDetail shows one task and reads its runs and events.
@@ -700,6 +744,9 @@ func (a *App) tasksBody() {
 	ui.Column().Style(s.Gap(Space4)).Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 			ui.Text(S("tasks.title")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
+			a.button(S("tasks.refresh")).OnClick(func() {
+				a.refreshTasksNow()
+			})
 			if t.space != "" && t.task == "" && !t.creating && !t.managing {
 				a.button(S("tasks.new")).OnClick(func() {
 					a.openTaskCreate()

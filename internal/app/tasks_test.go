@@ -2,12 +2,17 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/tasks"
@@ -362,4 +367,84 @@ func TestTaskNoServiceHidesEntry(t *testing.T) {
 		t.Fatalf("noService state missing; texts = %q", tt.Texts())
 	}
 	a.closeTasks()
+}
+
+// Refreshing re-probes the connection: one that starts without Tasks becomes
+// usable without restarting the client, and the open panel selects it.
+func TestTaskRefreshReProbesAndSelectsEnv(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var enabled atomic.Bool
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/capabilities" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":%t,"executors":["herdr-tui"]}}`, enabled.Load())
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/v1/") {
+			http.NotFound(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1")
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.probeTasks()
+	waitForApp(t, a, func() bool { return a.taskCaps["relay"].Checked })
+	if cp := a.taskCaps["relay"]; !cp.Supported || cp.Enabled || cp.OK {
+		t.Fatalf("disabled cap = %+v, want supported and disabled", cp)
+	}
+	if envs := a.usableTaskEnvs(); len(envs) != 0 {
+		t.Fatalf("usable envs = %+v, want none while Tasks is off", envs)
+	}
+	a.tasks = &tasksOverview{open: true}
+	enabled.Store(true)
+	a.refreshTasksNow()
+	waitForApp(t, a, func() bool {
+		return a.tasksAvailable() && a.tasks != nil && a.tasks.env == "relay"
+	})
+	waitForApp(t, a, func() bool {
+		return a.tasks.loaded && !a.tasks.loading
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.refresh")) {
+		t.Fatalf("refresh button missing; texts = %q", tt.Texts())
+	}
+	a.closeTasks()
+}
+
+// Diagnostics names the Tasks service state for a relay-http connection.
+func TestSourceDiagnosticsShowsTaskService(t *testing.T) {
+	src := core.Source{
+		ID: "relay", Kind: core.KindHerdrTUI, Name: "Box", Remote: true,
+		Transport: "relay-http", Addr: "http://127.0.0.1:1",
+	}
+	a := settingsSourcesApp(t, settingsRemote, src)
+	t.Cleanup(a.Close)
+	a.client.Add(t.Context(), src, func(core.Source) (adapter.Adapter, error) {
+		return errorSourceFixture{}, nil
+	})
+	waitConnState(t, a, src.ID, client.StateError)
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true, Hostname: "box"}}
+	a.openSourceSettings(src.ID)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("source.tasks") + " · " + S("source.tasksReady") + " · box") {
+		t.Fatalf("tasks ready line missing; texts = %q", tt.Texts())
+	}
 }

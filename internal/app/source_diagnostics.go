@@ -257,6 +257,27 @@ func (a *App) sourceDiagnostics(id core.SourceID) {
 		} else {
 			ui.Text(S("source.capsUnknown")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
+		if conn.Source.Transport == "relay-http" {
+			cp := a.taskCaps[id]
+			if !cp.Checked {
+				a.probeTasks()
+			}
+			status := S("source.tasksMissing")
+			col := style.TextColor(a.pal.Text3)
+			switch {
+			case !cp.Checked:
+				status = S("source.tasksChecking")
+			case cp.OK:
+				status = S("source.tasksReady")
+				if cp.Hostname != "" {
+					status += " · " + cp.Hostname
+				}
+				col = style.TextColor(a.pal.Text2)
+			case cp.Supported && !cp.Enabled:
+				status = S("source.tasksDisabled")
+			}
+			ui.Text(S("source.tasks")+" · "+status).Style(style.FontSize(11), col)
+		}
 		drafts, queued, held := 0, 0, 0
 		for k, st := range a.local.All() {
 			if k.Source != id {
