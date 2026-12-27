@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -355,6 +356,15 @@ type spaceForm struct {
 	Cleanup      string
 	AutoPush     bool
 	ManualAccept bool
+	picking      bool
+	listDir      string
+	listing      *tasks.DirListing
+	listBusy     bool
+	listErr      string
+	repo         *tasks.RepoInfo
+	inspectBusy  bool
+	inspectErr   string
+	branches     []string
 	err          string
 	busy         bool
 	nameSig      *ui.Signal[string]
@@ -982,7 +992,18 @@ func (a *App) tasksSignature() string {
 	}
 	fmt.Fprintf(&b, "m:%t:%s:%s:%s|", t.managing, t.spaceEdit, t.delID, t.spaceErr)
 	if t.sf != nil {
-		fmt.Fprintf(&b, "f:%t:%s|", t.sf.busy, t.sf.err)
+		fmt.Fprintf(&b, "f:%t:%s:%s:%s:%s:%t:%s:%t:%s:%t:%s:%d|",
+			t.sf.busy, t.sf.err, t.sf.BaseDir, t.sf.Branch, t.sf.Agent,
+			t.sf.picking, t.sf.listDir, t.sf.listBusy, t.sf.listErr,
+			t.sf.inspectBusy, t.sf.inspectErr, len(t.sf.branches))
+		if t.sf.repo != nil {
+			fmt.Fprintf(&b, "repo:%t:%s;", t.sf.repo.IsRepo, t.sf.repo.Branch)
+		}
+		if t.sf.listing != nil {
+			for _, e := range t.sf.listing.Entries {
+				fmt.Fprintf(&b, "l:%s:%t;", e.Name, e.IsRepo)
+			}
+		}
 	}
 	if t.detail != nil {
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
@@ -1405,6 +1426,15 @@ func (a *App) openSpaceForm(id string) {
 		return
 	}
 	sf := &spaceForm{ID: id}
+	sf.picking = false
+	sf.listDir = ""
+	sf.listing = nil
+	sf.listBusy = false
+	sf.listErr = ""
+	sf.repo = nil
+	sf.inspectBusy = false
+	sf.inspectErr = ""
+	sf.branches = nil
 	if id != "new" {
 		for _, sp := range t.spaces {
 			if sp.ID != id {
@@ -1439,7 +1469,203 @@ func (a *App) openSpaceForm(id string) {
 	t.spaceEdit = id
 	t.delID = ""
 	t.spaceErr = ""
+	if id != "new" && strings.TrimSpace(sf.BaseDir) != "" {
+		a.inspectSpaceDir()
+	}
 	a.refresh()
+}
+
+// openDirPicker opens the folder browser under the directory field, starting
+// from the form's current path.
+func (a *App) openDirPicker() {
+	t := a.tasks
+	if t == nil || t.sf == nil {
+		return
+	}
+	sf := t.sf
+	sf.picking = true
+	if sf.listDir == "" {
+		sf.listDir = strings.TrimSpace(sf.BaseDir)
+	}
+	a.loadSpaceDirs(sf.listDir)
+	a.refresh()
+}
+
+// loadSpaceDirs lists the subdirectories of dir for the folder browser.
+func (a *App) loadSpaceDirs(dir string) {
+	t := a.tasks
+	if t == nil || t.sf == nil {
+		return
+	}
+	sf := t.sf
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		sf.listBusy = false
+		sf.listErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	sf.listBusy = true
+	sf.listErr = ""
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		ls, err := cl.BrowseDirs(ctx, dir)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.sf != sf {
+				return
+			}
+			sf.listBusy = false
+			if err != nil {
+				sf.listErr = err.Error()
+				a.bump()
+				return
+			}
+			sf.listDir = ls.Dir
+			sf.listing = &ls
+			a.bump()
+		})
+	}()
+}
+
+// pickSpaceDir uses path as the form's repository directory and reads its
+// branches.
+func (a *App) pickSpaceDir(path string) {
+	t := a.tasks
+	if t == nil || t.sf == nil {
+		return
+	}
+	sf := t.sf
+	sf.BaseDir = path
+	if sf.dirSig != nil {
+		sf.dirSig.Set(path)
+	}
+	sf.picking = false
+	sf.listErr = ""
+	a.inspectSpaceDir()
+	a.refresh()
+}
+
+// inspectSpaceDir reads the git state and branches of the form's directory.
+func (a *App) inspectSpaceDir() {
+	t := a.tasks
+	if t == nil || t.sf == nil {
+		return
+	}
+	sf := t.sf
+	dir := strings.TrimSpace(sf.BaseDir)
+	if dir == "" {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		sf.inspectBusy = false
+		sf.inspectErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	sf.inspectBusy = true
+	sf.inspectErr = ""
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		info, err := cl.InspectRepo(ctx, dir, "")
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.sf != sf {
+				return
+			}
+			sf.inspectBusy = false
+			if err != nil {
+				sf.inspectErr = err.Error()
+				sf.repo = nil
+				a.bump()
+				return
+			}
+			sf.repo = &info
+			sf.inspectErr = ""
+			if info.IsRepo {
+				if len(info.Branches) > 0 {
+					sf.branches = info.Branches
+				}
+				if strings.TrimSpace(sf.Branch) == "" {
+					b := info.Branch
+					if b == "" {
+						b = "main"
+					}
+					sf.Branch = b
+					if sf.branchSig != nil {
+						sf.branchSig.Set(b)
+					}
+				}
+			}
+			a.bump()
+		})
+	}()
+}
+
+// initSpaceDir initializes a git repository in the form's directory, then
+// reads its state again.
+func (a *App) initSpaceDir() {
+	t := a.tasks
+	if t == nil || t.sf == nil {
+		return
+	}
+	sf := t.sf
+	dir := strings.TrimSpace(sf.BaseDir)
+	if dir == "" {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		sf.inspectBusy = false
+		sf.inspectErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	branch := strings.TrimSpace(sf.Branch)
+	if branch == "" {
+		branch = "main"
+	}
+	sf.inspectBusy = true
+	sf.inspectErr = ""
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		_, err := cl.InitRepo(ctx, dir, branch, "", "", true)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.sf != sf {
+				return
+			}
+			sf.inspectBusy = false
+			if err != nil {
+				sf.inspectErr = err.Error()
+				a.bump()
+				return
+			}
+			a.inspectSpaceDir()
+		})
+	}()
 }
 
 // closeSpaceForm leaves the form without saving.
@@ -1654,6 +1880,77 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 	})
 }
 
+// spaceField lays out one labelled space form field: a visible label above
+// the input, with any hint added below by the caller.
+func (a *App) spaceField(labelKey string, in *ui.TextInputElement) ui.Element {
+	col := ui.Column().Style(s.Gap(Space4), s.Width(s.Fill))
+	col.Children(func() {
+		ui.Text(S(labelKey)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+		in.Label(S(labelKey))
+		in.Element = in.Element.Style(s.Width(s.Fill))
+		in.Element.ReparentTo(col)
+	})
+	return col
+}
+
+// tasksSpacePicker renders the folder browser under the directory field.
+func (a *App) tasksSpacePicker(sf *spaceForm) {
+	box := ui.Box().Style(
+		s.Width(s.Fill), s.Padding(Space8), s.Radius(RadiusCard),
+		s.BorderWidth(1), s.BorderColor(a.pal.Stroke), s.Background(a.pal.Elevated),
+	)
+	box.Children(func() {
+		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+				ui.Text(S("tasks.space.pickTitle")).Style(s.FontSize(12), s.TextColor(a.pal.Text))
+				ui.Text(sf.listDir).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			})
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				parent := ""
+				if sf.listing != nil {
+					parent = sf.listing.Parent
+				}
+				if parent != "" {
+					a.button(S("tasks.space.pickUp")).OnClick(func() {
+						a.loadSpaceDirs(parent)
+					})
+				}
+				a.button(S("tasks.space.pickHere")).OnClick(func() {
+					a.pickSpaceDir(sf.listDir)
+				})
+				a.button(S("tasks.cancel")).OnClick(func() {
+					sf.picking = false
+					a.refresh()
+				})
+			})
+			if sf.listBusy {
+				ui.Text(S("tasks.loading")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+			}
+			if sf.listErr != "" {
+				ui.Text(S("tasks.space.pickFail")+": "+sf.listErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
+			}
+			if sf.listing != nil && !sf.listBusy {
+				if len(sf.listing.Entries) == 0 {
+					ui.Text(S("tasks.space.pickEmpty")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+				}
+				for _, e := range sf.listing.Entries {
+					e := e
+					row := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space4, Space8), s.Radius(RadiusCard), s.Hover(s.Background(a.pal.hoverWash()))).Children(func() {
+						ui.Text(e.Name).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+						if e.IsRepo {
+							ui.Text("git").Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+						}
+					})
+					path := filepath.Join(sf.listDir, e.Name)
+					row.OnClick(func() {
+						a.loadSpaceDirs(path)
+					})
+				}
+			}
+		})
+	})
+}
+
 // tasksSpaceForm renders the create/edit form: fields, checkboxes, save and
 // cancel.
 func (a *App) tasksSpaceForm(t *tasksOverview) {
@@ -1700,30 +1997,62 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 		ui.ScrollView().Key("tasks-space-form").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 				name := a.formInput(nameSig)
-				name.Label(S("tasks.space.name"))
-				name.Element = name.Element.Style(s.Width(s.Fill))
+				a.spaceField("tasks.space.name", name)
 				dir := a.formInput(dirSig)
-				dir.Label(S("tasks.space.dir"))
-				dir.Element = dir.Element.Style(s.Width(s.Fill))
+				dirField := a.spaceField("tasks.space.dir", dir)
+				dirRow := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill))
+				dir.Element = dir.Element.Style(s.Grow(1), s.MinWidth(0))
+				dir.Element.ReparentTo(dirRow)
+				dirRow.Children(func() {
+					a.button(S("tasks.space.pick")).OnClick(func() {
+						a.openDirPicker()
+					})
+				})
+				dirRow.ReparentTo(dirField)
+				dirField.Children(func() {
+					ui.Text(S("tasks.space.dirHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+				})
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					inspect := a.button(S("tasks.space.inspect")).Disabled(sf.inspectBusy)
+					inspect.OnClick(func() {
+						a.inspectSpaceDir()
+					})
+					if sf.repo != nil && !sf.repo.IsRepo {
+						ui.Text(S("tasks.space.notRepo")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						initBtn := a.button(S("tasks.space.init")).Disabled(sf.inspectBusy)
+						initBtn.OnClick(func() {
+							a.initSpaceDir()
+						})
+					}
+				})
+				if sf.inspectErr != "" {
+					ui.Text(sf.inspectErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
+				}
+				if sf.picking {
+					a.tasksSpacePicker(sf)
+				}
 				branch := a.formInput(branchSig)
-				branch.Label(S("tasks.space.branch"))
-				branch.Element = branch.Element.Style(s.Width(s.Fill))
+				branchField := a.spaceField("tasks.space.branch", branch)
+				branchField.Children(func() {
+					ui.Text(S("tasks.space.branchHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+				})
 				agent := a.formInput(agentSig)
-				agent.Label(S("tasks.space.agent"))
-				agent.Element = agent.Element.Style(s.Width(s.Fill))
+				agentField := a.spaceField("tasks.space.agent", agent)
+				agentField.Children(func() {
+					ui.Text(S("tasks.space.agentHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+				})
 				conc := a.formInput(concSig)
-				conc.Label(S("tasks.space.concurrency"))
-				conc.Element = conc.Element.Style(s.Width(s.Fill))
+				concField := a.spaceField("tasks.space.concurrency", conc)
+				concField.Children(func() {
+					ui.Text(S("tasks.space.concHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+				})
 				ui.Text(S("tasks.space.hooks")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 				setup := a.formInput(setupSig)
-				setup.Label(S("tasks.space.setup"))
-				setup.Element = setup.Element.Style(s.Width(s.Fill))
+				a.spaceField("tasks.space.setup", setup)
 				verify := a.formInput(verifySig)
-				verify.Label(S("tasks.space.verify"))
-				verify.Element = verify.Element.Style(s.Width(s.Fill))
+				a.spaceField("tasks.space.verify", verify)
 				cleanup := a.formInput(cleanupSig)
-				cleanup.Label(S("tasks.space.cleanup"))
-				cleanup.Element = cleanup.Element.Style(s.Width(s.Fill))
+				a.spaceField("tasks.space.cleanup", cleanup)
 				autoPush := ui.NewSignal(sf.AutoPush)
 				ui.Checkbox(autoPush, S("tasks.space.autoPush")).Style(s.FontSize(12))
 				ui.Watch(func() bool { return autoPush.Get() }, func(v, _ bool) { sf.AutoPush = v })

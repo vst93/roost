@@ -690,3 +690,69 @@ func TestTaskEnvsIncludeDiscoveredSSH(t *testing.T) {
 		t.Fatalf("env[1] = %+v", envs[1])
 	}
 }
+
+// The space form's folder browser feeds the directory field, and reading the
+// picked folder fills the branch list and default branch.
+func TestSpaceFormDirPickerAndInspect(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		path := r.URL.Path[3:]
+		switch path {
+		case "/git/browse":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"dir":"/srv","entries":[{"name":"app","is_repo":true},{"name":"docs","is_repo":false}]}`))
+			return
+		case "/git/inspect":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"is_repo":true,"branch":"main","branches":["main","dev"],"has_commits":true}`))
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = path
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", managing: true}
+	a.openSpaceForm("new")
+	a.openDirPicker()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.sf != nil && a.tasks.sf.listing != nil
+	})
+	if a.tasks.sf.listErr != "" {
+		t.Fatalf("listErr = %q", a.tasks.sf.listErr)
+	}
+	a.pickSpaceDir("/srv/app")
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.sf != nil && a.tasks.sf.repo != nil
+	})
+	sf := a.tasks.sf
+	if sf.BaseDir != "/srv/app" || sf.Branch != "main" || len(sf.branches) != 2 {
+		t.Fatalf("after pick: dir=%q branch=%q branches=%v", sf.BaseDir, sf.Branch, sf.branches)
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for _, key := range []string{"tasks.space.dir", "tasks.space.pick", "tasks.space.dirHint"} {
+		if !tt.HasText(S(key)) {
+			t.Fatalf("space form missing %s; texts = %q", key, tt.Texts())
+		}
+	}
+}
