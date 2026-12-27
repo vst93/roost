@@ -24,7 +24,10 @@ delivery record.
   tunnels to that roostd; only `tasks.enabled` answers count as environments. The Tasks entry appears when this computer or a
   connection serves Tasks, unless **Settings → General → Tasks** is switched off.
   Spaces and tickets (create, edit title/body/acceptance/priority, state actions) are managed
-  in the Tasks page; Settings → Sources shows each Relay connection's task service state.
+  in the Tasks page — a full page now (spaces left, tickets right with state chips and search);
+  Settings → Sources shows each Relay connection's task service state. The space form is
+  sectioned, picks folders from the server, reads branches from the repo into editable
+  drop-downs, and auto-fills the current branch unless you typed one.
 
 ## Connect
 
