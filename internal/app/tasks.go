@@ -372,16 +372,19 @@ type spaceForm struct {
 	// branchTouched is true once the branch was chosen or typed by the user,
 	// so inspecting a folder does not overwrite it.
 	branchTouched bool
-	err           string
-	busy          bool
-	nameSig       *ui.Signal[string]
-	dirSig        *ui.Signal[string]
-	branchSig     *ui.Signal[string]
-	agentSig      *ui.Signal[string]
-	concSig       *ui.Signal[string]
-	setupSig      *ui.Signal[string]
-	verifySig     *ui.Signal[string]
-	cleanupSig    *ui.Signal[string]
+	// nameTouched is true once the name was typed by the user (or when
+	// editing an existing space), so picking a folder stops auto-filling it.
+	nameTouched bool
+	err         string
+	busy        bool
+	nameSig     *ui.Signal[string]
+	dirSig      *ui.Signal[string]
+	branchSig   *ui.Signal[string]
+	agentSig    *ui.Signal[string]
+	concSig     *ui.Signal[string]
+	setupSig    *ui.Signal[string]
+	verifySig   *ui.Signal[string]
+	cleanupSig  *ui.Signal[string]
 }
 
 func (a *App) openTasks() {
@@ -1853,6 +1856,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.inspectErr = ""
 	sf.branches = nil
 	sf.branchTouched = id != "new"
+	sf.nameTouched = id != "new"
 	if id != "new" {
 		for _, sp := range t.spaces {
 			if sp.ID != id {
@@ -1956,6 +1960,22 @@ func (a *App) loadSpaceDirs(dir string) {
 	}()
 }
 
+// autoSpaceName fills the space name from the folder name while the user has
+// not typed a name of their own.
+func (a *App) autoSpaceName(sf *spaceForm, dir string) {
+	if sf.nameTouched {
+		return
+	}
+	b := filepath.Base(filepath.Clean(strings.TrimSpace(dir)))
+	if b == "." || b == "/" || b == "" {
+		return
+	}
+	sf.Name = b
+	if sf.nameSig != nil {
+		sf.nameSig.Set(b)
+	}
+}
+
 // pickSpaceDir uses path as the form's repository directory and reads its
 // branches.
 func (a *App) pickSpaceDir(path string) {
@@ -1965,6 +1985,7 @@ func (a *App) pickSpaceDir(path string) {
 	}
 	sf := t.sf
 	sf.BaseDir = path
+	a.autoSpaceName(sf, path)
 	if sf.dirSig != nil {
 		sf.dirSig.Set(path)
 	}
@@ -2443,8 +2464,16 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	nameSig, dirSig, branchSig := sf.nameSig, sf.dirSig, sf.branchSig
 	agentSig, concSig := sf.agentSig, sf.concSig
 	setupSig, verifySig, cleanupSig := sf.setupSig, sf.verifySig, sf.cleanupSig
-	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) { sf.Name = v })
-	ui.Watch(func() string { return dirSig.Get() }, func(v, _ string) { sf.BaseDir = v })
+	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) {
+		if v != sf.Name {
+			sf.Name = v
+			sf.nameTouched = true
+		}
+	})
+	ui.Watch(func() string { return dirSig.Get() }, func(v, _ string) {
+		sf.BaseDir = v
+		a.autoSpaceName(sf, v)
+	})
 	ui.Watch(func() string { return branchSig.Get() }, func(v, _ string) {
 		if v != sf.Branch {
 			sf.Branch = v
@@ -2472,10 +2501,8 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 		})
 		ui.ScrollView().Key("tasks-space-form").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
-				// Repository: name, directory browser and branch inspection.
+				// Repository: directory first, then name, branch inspection.
 				a.spaceSection("tasks.section.repo")
-				name := a.formInput(nameSig)
-				a.spaceField("tasks.space.name", name)
 				dir := a.formInput(dirSig)
 				dirField := a.spaceField("tasks.space.dir", dir)
 				dirRow := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill))
@@ -2516,6 +2543,12 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				if sf.picking {
 					a.tasksSpacePicker(sf)
 				}
+				name := a.formInput(nameSig)
+				name.Placeholder(S("tasks.space.name"))
+				nameField := a.spaceField("tasks.space.name", name)
+				nameField.Children(func() {
+					a.spaceHint(S("tasks.space.nameHint"))
+				})
 				// Branch and agent share one row when there is room for two
 				// columns, and stack on a narrow window or a phone.
 				branchColumn := func() {

@@ -774,6 +774,57 @@ func TestSpaceFormDirPickerAndInspect(t *testing.T) {
 	}
 }
 
+// A new space's name follows the picked folder until the user types a name;
+// once typed, picking another folder leaves it alone.
+func TestSpaceFormNameFollowsDirUntilTouched(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/git/inspect" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"is_repo":true,"branch":"main","branches":["main"],"has_commits":true}`))
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1")
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", managing: true}
+	a.screen.Set(ScreenTasks)
+	a.openSpaceForm("new")
+	sf := a.tasks.sf
+	// Build a frame so the form's watchers are registered.
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	a.pickSpaceDir("/srv/my-app")
+	waitForApp(t, a, func() bool { return a.tasks.sf.repo != nil })
+	if sf.Name != "my-app" {
+		t.Fatalf("name = %q, want my-app", sf.Name)
+	}
+	sf.nameSig.Set("custom")
+	waitForApp(t, a, func() bool { return a.tasks.sf.Name == "custom" })
+	a.pickSpaceDir("/srv/other")
+	waitForApp(t, a, func() bool { return a.tasks.sf.repo != nil })
+	if sf.Name != "custom" || sf.BaseDir != "/srv/other" {
+		t.Fatalf("after second pick: name=%q dir=%q", sf.Name, sf.BaseDir)
+	}
+}
+
 // A new space form starts on branch main and concurrency 2, shows branch and
 // agent chips, and the create-task form shows visible field labels.
 func TestTaskSpaceFormDefaultsAndChips(t *testing.T) {
