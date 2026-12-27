@@ -146,6 +146,81 @@ func TestTaskDetailActions(t *testing.T) {
 	}
 }
 
+// Editing a backlog task from the detail form patches title and priority,
+// closes the form and reloads the detail with the new values.
+func TestTaskEditForm(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	space, err := st.CreateSpace(ctx, tasks.Space{
+		Name: "demo", BaseDir: t.TempDir(), Agent: "claude", TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, tasks.Task{SpaceID: space.ID, Title: "before"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = r.URL.Path[3:]
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true}
+
+	a.openTaskDetail(task.ID)
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.edit")) {
+		t.Fatalf("detail missing its edit button; texts = %q", tt.Texts())
+	}
+	a.openTaskEdit()
+	if !a.tasks.taskEdit || a.tasks.tf == nil {
+		t.Fatal("edit form did not open")
+	}
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.save")) || !tt.HasText(S("tasks.field.acceptance")) || !tt.HasText(S("tasks.field.priority")) {
+		t.Fatalf("edit form missing its fields; texts = %q", tt.Texts())
+	}
+	a.tasks.tf.Title = "after"
+	a.tasks.tf.Priority = "3"
+	a.saveTaskEdit()
+	waitForApp(t, a, func() bool {
+		return !a.tasks.taskEdit && a.tasks.detail != nil && a.tasks.detail.Title == "after"
+	})
+	if a.tasks.tf != nil {
+		t.Fatal("edit form state not cleared")
+	}
+	if a.tasks.detail.Title != "after" || a.tasks.detail.Priority != 3 {
+		t.Fatalf("detail = %+v, want title after and priority 3", a.tasks.detail)
+	}
+	a.closeTasks()
+}
+
 // Creating a task from the form posts to the API, closes the form and reloads
 // the list with the new task.
 func TestTaskCreateForm(t *testing.T) {

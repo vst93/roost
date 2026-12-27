@@ -180,6 +180,29 @@ type tasksOverview struct {
 	spaceErr  string
 	delID     string
 	sf        *spaceForm
+
+	// Edit form: taskEdit swaps the detail body for tf's fields.
+	taskEdit bool
+	tf       *taskForm
+}
+
+// taskForm is the task edit form's state. Signals are created when the form
+// opens and write back to the plain fields.
+type taskForm struct {
+	ID         string
+	Revision   int64
+	SpaceID    string
+	Deps       []string
+	Title      string
+	Body       string
+	Acceptance string
+	Priority   string
+	err        string
+	busy       bool
+	titleSig   *ui.Signal[string]
+	bodySig    *ui.Signal[string]
+	acceptSig  *ui.Signal[string]
+	prioSig    *ui.Signal[string]
 }
 
 // spaceForm is the space create/edit form's state. Signals are created when
@@ -543,6 +566,107 @@ func tailEvents(events []tasks.Event, n int) []tasks.Event {
 	return events[len(events)-n:]
 }
 
+// openTaskEdit shows the detail view's edit form filled from the open task.
+func (a *App) openTaskEdit() {
+	t := a.tasks
+	if t == nil || t.detail == nil {
+		return
+	}
+	d := t.detail
+	prio := ""
+	if d.Priority != 0 {
+		prio = strconv.Itoa(d.Priority)
+	}
+	tf := &taskForm{
+		ID: d.ID, Revision: d.Revision, SpaceID: d.SpaceID, Deps: d.Deps,
+		Title: d.Title, Body: d.Body, Acceptance: d.Acceptance, Priority: prio,
+	}
+	tf.titleSig = ui.NewSignal(tf.Title)
+	tf.bodySig = ui.NewSignal(tf.Body)
+	tf.acceptSig = ui.NewSignal(tf.Acceptance)
+	tf.prioSig = ui.NewSignal(tf.Priority)
+	t.tf = tf
+	t.taskEdit = true
+	a.refresh()
+}
+
+// closeTaskEdit leaves the edit form without saving.
+func (a *App) closeTaskEdit() {
+	t := a.tasks
+	if t == nil {
+		return
+	}
+	t.taskEdit = false
+	t.tf = nil
+	a.refresh()
+}
+
+// saveTaskEdit patches the open task in the background, then reloads the
+// detail and list; failures keep the form with the server's message.
+func (a *App) saveTaskEdit() {
+	t := a.tasks
+	if t == nil || t.tf == nil || t.tf.busy {
+		return
+	}
+	tf := t.tf
+	title := strings.TrimSpace(tf.Title)
+	if title == "" {
+		tf.err = S("tasks.edit.needTitle")
+		a.refresh()
+		return
+	}
+	prio := 0
+	if v := strings.TrimSpace(tf.Priority); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			tf.err = S("tasks.edit.badPriority")
+			a.refresh()
+			return
+		}
+		prio = n
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		tf.err = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	id := tf.ID
+	patch := tasks.Task{
+		ID: id, Revision: tf.Revision, SpaceID: tf.SpaceID, Deps: tf.Deps,
+		Title: title, Body: tf.Body, Acceptance: tf.Acceptance, Priority: prio,
+	}
+	tf.busy = true
+	tf.err = ""
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, nil, env.Token)
+		_, err := cl.UpdateTask(ctx, patch)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.tf != tf {
+				return
+			}
+			if err != nil {
+				tf.err = err.Error()
+				tf.busy = false
+				a.bump()
+				return
+			}
+			cur.taskEdit = false
+			cur.tf = nil
+			a.openTaskDetail(id)
+			a.refreshTasks()
+		})
+	}()
+}
+
 // closeTaskDetail returns from the detail view to the list.
 func (a *App) closeTaskDetail() {
 	t := a.tasks
@@ -717,7 +841,10 @@ func (a *App) tasksSignature() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr)
+	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|%t|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit)
+	if t.tf != nil {
+		fmt.Fprintf(&b, "tf:%t:%s|", t.tf.busy, t.tf.err)
+	}
 	fmt.Fprintf(&b, "m:%t:%s:%s:%s|", t.managing, t.spaceEdit, t.delID, t.spaceErr)
 	if t.sf != nil {
 		fmt.Fprintf(&b, "f:%t:%s|", t.sf.busy, t.sf.err)
@@ -968,13 +1095,20 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	if t.detailErr != "" {
 		ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
 	}
+	d := t.detail
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 		back := a.button(S("tasks.back"))
 		back.OnClick(func() { a.closeTaskDetail() })
+		if d != nil && (d.State == tasks.StateBacklog || d.State == tasks.StateBlocked) && !t.taskEdit {
+			a.button(S("tasks.edit")).OnClick(func() { a.openTaskEdit() })
+		}
 	})
-	d := t.detail
 	if d == nil {
 		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		return
+	}
+	if t.taskEdit {
+		a.taskEditForm(t)
 		return
 	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Start)).Children(func() {
@@ -1008,6 +1142,60 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 		})
 	})
 	a.taskDetailActions(t)
+}
+
+// taskEditForm renders the task edit form: title, body, acceptance, priority,
+// save and cancel.
+func (a *App) taskEditForm(t *tasksOverview) {
+	tf := t.tf
+	if tf == nil {
+		return
+	}
+	if tf.titleSig == nil {
+		tf.titleSig = ui.NewSignal(tf.Title)
+	}
+	if tf.bodySig == nil {
+		tf.bodySig = ui.NewSignal(tf.Body)
+	}
+	if tf.acceptSig == nil {
+		tf.acceptSig = ui.NewSignal(tf.Acceptance)
+	}
+	if tf.prioSig == nil {
+		tf.prioSig = ui.NewSignal(tf.Priority)
+	}
+	titleSig, bodySig, acceptSig, prioSig := tf.titleSig, tf.bodySig, tf.acceptSig, tf.prioSig
+	ui.Watch(func() string { return titleSig.Get() }, func(v, _ string) { tf.Title = v })
+	ui.Watch(func() string { return bodySig.Get() }, func(v, _ string) { tf.Body = v })
+	ui.Watch(func() string { return acceptSig.Get() }, func(v, _ string) { tf.Acceptance = v })
+	ui.Watch(func() string { return prioSig.Get() }, func(v, _ string) { tf.Priority = v })
+	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().Key("tasks-edit-form").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+				title := a.formInput(titleSig)
+				title.Label(S("tasks.field.title"))
+				title.Element = title.Element.Style(s.Width(s.Fill))
+				body := a.formTextArea(a.textArea(bodySig))
+				body.Label(S("tasks.field.body"))
+				body.Lines(3, 8)
+				body.Element = body.Element.Style(s.Width(s.Fill))
+				accept := a.formTextArea(a.textArea(acceptSig))
+				accept.Label(S("tasks.field.acceptance"))
+				accept.Lines(2, 6)
+				accept.Element = accept.Element.Style(s.Width(s.Fill))
+				prio := a.formInput(prioSig)
+				prio.Label(S("tasks.field.priority"))
+				prio.Element = prio.Element.Style(s.Width(s.Fill))
+			})
+		})
+		if tf.err != "" {
+			ui.Text(tf.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		}
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			save := a.primaryButton(S("tasks.save")).Disabled(tf.busy)
+			save.OnClick(func() { a.saveTaskEdit() })
+			a.button(S("tasks.cancel")).Disabled(tf.busy).OnClick(func() { a.closeTaskEdit() })
+		})
+	})
 }
 
 func (a *App) taskDetailRuns(t *tasksOverview) {
