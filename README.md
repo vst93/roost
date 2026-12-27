@@ -160,15 +160,18 @@ delivers the exact candidate commit you reviewed.
   count. Environments are not merged or scheduled across each other.
 - The Tasks entry (sidebar on desktop, header on the phone) shows when this computer or a
   connection serves Tasks, unless you switch **Settings → General → Tasks** off. Tasks opens
-  as its own page: spaces on the left, tickets on the right with state chips and a search box.
+  as its own page: spaces on the left, tickets on the right with state chips and a search box;
+  while work is in flight the page refreshes itself every few seconds.
 - A space names the repo, the target branch, the agent kind, the concurrency limit, and
   optional `setup` / `verify` / `cleanup` hooks. Spaces are created, edited and deleted in the
-  Tasks page itself (Spaces → New / Edit / Delete); the folder can be picked from a browser
-  that lists the server's directories, branches and agents are editable drop-downs read from
-  the chosen repository, and the form is split into sections. The CLI does the same over the
-  API.
-- A ticket can be created, edited (title, body, acceptance, priority) and driven through its
-  states from the Tasks page, alongside the state actions. Settings → Sources shows each Relay
+  Tasks page itself (Spaces → New / Edit / Delete). Pick the folder first (browse the
+  server's directories or paste a path); the space is named after the folder until you rename
+  it, and branches and agents are editable drop-downs read from the repository. The form is
+  split into sections. The CLI does the same over the API.
+- A ticket can be created, edited (the title is optional — the first line of the body is used
+  when it is empty — plus body, acceptance, priority) and driven through its states from the
+  Tasks page, alongside the state actions. A new ticket is queued right away unless you untick
+  **Start right away**. Settings → Sources shows each Relay
   connection's task service state (ready / module off / no service), and the Tasks page's
   Refresh re-probes connections after you enable the module on a server. `roostd tasks` is a
   thin CLI over the same API.

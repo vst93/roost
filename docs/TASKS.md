@@ -201,6 +201,22 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   并把远端 `origin/*` 分支也列出来。
 - 工单编辑表单桌面把标题与优先级放同一行。
 
+## ADR-12 Tasks 跑通闭环：进会话、判定、自动化（tasks6）
+
+- **prompt 进不了会话**：herdr 的 `agent.start` 只排队启动、立刻返回，此时 `agent.prompt` 会报
+  `agent_not_ready`。`promptWhenReady` 对 `agent_not_ready / agent_launch_pending / agent_pane_busy`
+  每 300ms 重试、最多等 120s（`agent_blocked` 不重试），不再一次失败就把 run 判失败。
+- **收工判定**：`Run.Session.Busy` 记录是否见过 `working`；没见过的 run 要过了 `busyGrace`（45s）
+  且 pane 为 `idle/done` 才收工，避免「刚启动就 idle 被当成做完」。
+- **空跑不算完成**：`CommitAll` 无提交且 HEAD == BaseSHA 时 `failRun` 并把任务置 `blocked`
+  （「agent finished without making any changes」），用户可重试。
+- **标题可选**：服务端 `taskTitleFrom` 从正文第一条非空行生成标题（≤80 字），标题和正文都空才报错；
+  客户端二者都空时禁用创建并提示。
+- **少填一步**：空间表单先选目录、空间名默认取目录名（用户改过不覆盖）；新建工单默认勾选
+  「立即开始」，创建后直接 `start` 进队列；目录与 Agent 都可输入下拉、自动带入仓库当前分支。
+- **页面自动刷新**：任务页有 `queued/running/integrating/review` 的工单时每 3s 静默重读列表，
+  详情打开时同频重读详情；全部落定即停。页面内容从顶部开始（不再垂直居中）。
+
 ## 运维与回滚（P5）
 
 - **开启**：`roostd -tasks`（可配 `-tasks-dir`，默认 `<config>/roost/tasks`）。数据只有这一个目录：
