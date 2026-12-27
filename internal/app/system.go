@@ -122,6 +122,9 @@ func (a *App) shortcutEscape() {
 	case a.screen.Get() == ScreenSettings:
 		a.backSettings(compactSettings())
 		a.refresh()
+	case a.screen.Get() == ScreenTasks:
+		a.backTasks()
+		a.refresh()
 	case a.phone() && a.mobileDrawer != nil && a.mobileDrawer.Get():
 		a.mobileDrawer.Set(false)
 		a.refresh()

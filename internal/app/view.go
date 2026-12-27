@@ -157,6 +157,12 @@ func (a *App) View() {
 		}
 		c.SetTheme(a.theme)
 		c.Root().Style(style.Background(a.pal.conversationCanvas()))
+		if a.screen.Peek() == ScreenTasks {
+			a.tasksPageView()
+			a.overlays()
+			a.previewLayer()
+			return
+		}
 		if a.screen.Peek() == ScreenSettings {
 			// The settings page remakes only when the page or section changes:
 			// its controls hold their own state, and remaking on every saved
@@ -202,7 +208,6 @@ func (a *App) overlays() {
 	a.requestsView()
 	a.localRecoveryView()
 	a.queuesView()
-	a.tasksView()
 	a.shortcutHelpView()
 	a.herdrGuideView()
 	// The close confirmation is keyed by what it asks rather than remade

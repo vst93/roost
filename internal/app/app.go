@@ -598,6 +598,7 @@ type Screen int
 const (
 	ScreenChat Screen = iota
 	ScreenSettings
+	ScreenTasks
 )
 
 type toast struct {

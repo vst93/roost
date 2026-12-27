@@ -387,6 +387,18 @@ func (a *App) openTasks() {
 		a.tasks = t
 	}
 	t.open = true
+	a.confirm = confirmState{}
+	a.requestPanel = nil
+	a.renamePanel = nil
+	a.shortcutPanel = nil
+	a.queueDetail = nil
+	if a.quickOpen != nil {
+		a.quickOpen.Set(false)
+	}
+	if a.mobileDrawer != nil {
+		a.mobileDrawer.Set(false)
+	}
+	a.screen.Set(ScreenTasks)
 	t.env = ""
 	t.space = ""
 	t.spaces = nil
@@ -501,7 +513,35 @@ func (a *App) closeTasks() {
 	}
 	a.tasks.open = false
 	a.tasks.rev++
+	if a.screen.Peek() == ScreenTasks {
+		a.screen.Set(ScreenChat)
+	}
 	a.refresh()
+}
+
+// backTasks walks back up the tasks stack: space form, task detail, create
+// form, space manager, and finally the chat page.
+func (a *App) backTasks() {
+	t := a.tasks
+	if t == nil {
+		return
+	}
+	switch {
+	case t.sf != nil && !t.sf.busy:
+		a.closeSpaceForm()
+	case t.spaceEdit != "":
+		a.closeSpaceForm()
+	case t.task != "" && !t.creating:
+		a.closeTaskDetail()
+	case t.creating:
+		a.closeTaskCreate()
+	case t.managing && t.sf == nil && t.delID == "":
+		t.managing = false
+		t.spaceErr = ""
+		a.refresh()
+	default:
+		a.closeTasks()
+	}
 }
 
 // selectTasksEnv switches environments and drops the space and list that
@@ -948,38 +988,68 @@ func (a *App) tasksChip(label string, active bool, onClick func()) {
 	b.OnClick(onClick)
 }
 
-func (a *App) tasksView() {
-	ui.DynamicOn(func() bool {
-		a.rev.Get()
-		return a.tasks != nil && a.tasks.open
-	}, func(open bool) {
-		if !open || a.tasks == nil {
+// tasksPageView is the Tasks screen: a full page on both desktop and phone,
+// with a header bar over the content the signature keys.
+func (a *App) tasksPageView() {
+	outer := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+	if a.phone() {
+		outer.Style(s.Background(a.pal.conversationCanvas()))
+	}
+	outer.Children(func() {
+		a.tasksPageHeader()
+		content := func() {
+			ui.DynamicOn(func() string {
+				a.rev.Get()
+				return a.tasksSignature()
+			}, func(string) {
+				a.tasksPageBody()
+			})
+		}
+		if a.phone() {
+			content()
 			return
 		}
-		w, h := windowSize()
-		ui.Overlay(func() {
-			back := a.overlayBack()
-			var panel ui.Element
-			back.Children(func() {
-				panelW := min(float32(720), w-32)
-				panelH := min(float32(640), h*0.7)
-				panel = a.overlaySurface(ui.Column().Style(
-					s.Width(panelW), s.Height(panelH), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel),
-				)).Role(ui.RoleDialog).Label(S("tasks.title")).Children(func() {
-					// Content is keyed by what it shows, so an unrelated revision
-					// does not remake the controls under the pointer.
-					ui.DynamicOn(func() string {
-						a.rev.Get()
-						return a.tasksSignature()
-					}, func(string) {
-						a.tasksBody()
-					})
-				})
-			})
-			close := func() { a.closeTasks() }
-			back.OverlayShortcut(0, ui.KeyEscape, close)
-			panel.OnPressOutside(close)
+		ui.Column().Style(
+			s.MaxWidth(1080), s.AlignSelf(s.Center), s.Width(s.Fill), s.Grow(1), s.MinHeight(0),
+		).Children(content)
+	})
+}
+
+// tasksPageHeader is the page's top bar: back arrow, title and refresh.
+func (a *App) tasksPageHeader() {
+	padX := float32(Space24)
+	if a.phone() {
+		padX = Space16
+	}
+	row := ui.Row().Style(
+		s.Width(s.Fill), s.Padding(Space16, padX, Space8, padX), s.Gap(Space12), s.Align(s.Center),
+	)
+	if !a.phone() {
+		row = row.Style(s.MaxWidth(1080), s.AlignSelf(s.Center))
+	}
+	row.Children(func() {
+		back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
+		back.OnClick(func() { a.backTasks() })
+		ui.Text(S("tasks.title")).Style(
+			s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+			s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
+		)
+		a.button(S("tasks.refresh")).OnClick(func() {
+			a.refreshTasksNow()
 		})
+	})
+}
+
+// tasksPageBody pads the page content and leaves room for the phone dock.
+func (a *App) tasksPageBody() {
+	padX, top, bottom := float32(Space24), float32(Space24), float32(Space16)
+	if a.phone() {
+		padX, top, bottom = Space16, Space16, PhoneDockRoom
+	}
+	ui.Column().Style(
+		s.Padding(top, padX, bottom, padX), s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
+	).Children(func() {
+		a.tasksBody()
 	})
 }
 
@@ -1039,20 +1109,17 @@ func (a *App) tasksBody() {
 		return
 	}
 	envs := a.usableTaskEnvs()
-	// Title and environment chips sit 4px apart so the chips read as the
-	// dialog's subtitle rather than a second toolbar.
-	ui.Column().Style(s.Gap(Space4)).Children(func() {
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
-			ui.Text(S("tasks.title")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
-			a.button(S("tasks.refresh")).OnClick(func() {
-				a.refreshTasksNow()
-			})
-			if t.space != "" && t.task == "" && !t.creating && !t.managing {
+	showNew := t.space != "" && t.task == "" && !t.creating && !t.managing
+	showManage := t.task == "" && !t.creating
+	if showNew || showManage {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Box().Style(s.Grow(1))
+			if showNew {
 				a.button(S("tasks.new")).OnClick(func() {
 					a.openTaskCreate()
 				})
 			}
-			if t.task == "" && !t.creating {
+			if showManage {
 				a.button(S("tasks.spaces.manage")).OnClick(func() {
 					t.managing = !t.managing
 					t.spaceEdit = ""
@@ -1062,21 +1129,20 @@ func (a *App) tasksBody() {
 					a.refresh()
 				})
 			}
-			bareIconSquare("close", S("tasks.title"), a.actionSize()).OnClick(func() {
-				a.closeTasks()
-			})
 		})
-		if len(envs) > 0 {
-			ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
-				for _, e := range envs {
-					e := e
-					a.tasksChip(e.Name, e.Source == t.env, func() {
-						a.selectTasksEnv(e.Source)
-					})
-				}
-			})
-		}
-	})
+	}
+	// The environment chips read as the page's subtitle rather than a second
+	// toolbar.
+	if len(envs) > 0 {
+		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+			for _, e := range envs {
+				e := e
+				a.tasksChip(e.Name, e.Source == t.env, func() {
+					a.selectTasksEnv(e.Source)
+				})
+			}
+		})
+	}
 	if len(envs) > 0 && len(t.spaces) > 0 {
 		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
 			for _, sp := range t.spaces {
@@ -2127,27 +2193,36 @@ func shortTaskID(id string) string {
 // sidebarTasks floats the Tasks entry above the settings gear in the same
 // liquid glass, for the same reason: the sidebar list runs under it.
 func (a *App) sidebarTasks() {
-	surface := ui.Box().Style(s.Height(a.actionSize()), s.Radius(RadiusPill)).Material(a.pal.glassSurface(.62, .58))
-	surface = a.pal.Elevation(surface)
-	var trigger ui.Element
-	surface.Children(func() {
-		trigger = ui.ButtonBase().Style(
-			s.Height(a.actionSize()),
-			s.Padding(0, Space12),
-			s.Radius(RadiusPill),
-			s.Hover(s.Background(a.pal.hoverWash())),
-			s.Pressed(s.Background(a.pal.pressWash())),
-			ui.Animate(colourTransition()),
-		).Label(S("tasks.title")).Tooltip(S("tasks.title"))
-		trigger.FocusRing(true)
-		trigger.Children(func() {
-			ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
-				ui.Icon(icon("queue")).Style(s.Width(Space16), s.Height(Space16))
-				ui.Text(S("tasks.title")).Style(s.FontSize(FontLabel), s.SingleLine(true))
+	ui.DynamicOn(func() bool {
+		a.rev.Get()
+		return a.screen.Peek() == ScreenTasks
+	}, func(active bool) {
+		surface := ui.Box().Style(s.Height(a.actionSize()), s.Radius(RadiusPill)).Material(a.pal.glassSurface(.62, .58))
+		surface = a.pal.Elevation(surface)
+		var trigger ui.Element
+		surface.Children(func() {
+			attrs := []s.Attr{
+				s.Height(a.actionSize()),
+				s.Padding(0, Space12),
+				s.Radius(RadiusPill),
+				s.Hover(s.Background(a.pal.hoverWash())),
+				s.Pressed(s.Background(a.pal.pressWash())),
+				ui.Animate(colourTransition()),
+			}
+			if active {
+				attrs = append(attrs, s.Background(a.pal.Elevated))
+			}
+			trigger = ui.ButtonBase().Style(attrs...).Label(S("tasks.title")).Tooltip(S("tasks.title"))
+			trigger.FocusRing(true)
+			trigger.Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					ui.Icon(icon("queue")).Style(s.Width(Space16), s.Height(Space16))
+					ui.Text(S("tasks.title")).Style(s.FontSize(FontLabel), s.SingleLine(true))
+				})
 			})
-		})
-		trigger.OnClick(func() {
-			a.openTasks()
+			trigger.OnClick(func() {
+				a.openTasks()
+			})
 		})
 	})
 }

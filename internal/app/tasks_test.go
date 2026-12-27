@@ -49,8 +49,8 @@ func TestTasksViewOpensEmptyWithoutAnEnvironment(t *testing.T) {
 	a := newTestNoSource(t)
 	defer a.client.Close()
 	a.openTasks()
-	if a.tasks == nil || !a.tasks.open {
-		t.Fatal("tasks panel did not open")
+	if a.tasks == nil || !a.tasks.open || a.screen.Peek() != ScreenTasks {
+		t.Fatal("tasks panel did not open as its own screen")
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
@@ -58,8 +58,8 @@ func TestTasksViewOpensEmptyWithoutAnEnvironment(t *testing.T) {
 		t.Fatalf("empty state missing; texts = %q", tt.Texts())
 	}
 	a.closeTasks()
-	if a.tasks.open {
-		t.Fatal("tasks panel did not close")
+	if a.tasks.open || a.screen.Peek() != ScreenChat {
+		t.Fatal("tasks panel did not close back to chat")
 	}
 	// With a capable environment configured the panel names it and asks for a
 	// space.
@@ -121,6 +121,7 @@ func TestTaskDetailActions(t *testing.T) {
 	})
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true}
+	a.screen.Set(ScreenTasks)
 
 	a.openTaskDetail(task.ID)
 	waitForApp(t, a, func() bool {
@@ -187,6 +188,7 @@ func TestTaskEditForm(t *testing.T) {
 	})
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true}
+	a.screen.Set(ScreenTasks)
 
 	a.openTaskDetail(task.ID)
 	waitForApp(t, a, func() bool {
@@ -258,6 +260,7 @@ func TestTaskCreateForm(t *testing.T) {
 	})
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true, creating: true, newTitle: "Hello"}
+	a.screen.Set(ScreenTasks)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	if !tt.HasText(S("tasks.create")) || !tt.HasText(S("tasks.field.title")) {
@@ -304,6 +307,7 @@ func TestTaskSpacesManageCRUD(t *testing.T) {
 	})
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	a.tasks = &tasksOverview{open: true, env: "relay"}
+	a.screen.Set(ScreenTasks)
 	a.refreshTasks()
 	waitForApp(t, a, func() bool {
 		return a.tasks != nil && a.tasks.loaded && !a.tasks.loading
@@ -487,6 +491,7 @@ func TestTaskRefreshReProbesAndSelectsEnv(t *testing.T) {
 		t.Fatalf("usable envs = %+v, want none while Tasks is off", envs)
 	}
 	a.tasks = &tasksOverview{open: true}
+	a.screen.Set(ScreenTasks)
 	enabled.Store(true)
 	a.refreshTasksNow()
 	waitForApp(t, a, func() bool {
@@ -732,6 +737,7 @@ func TestSpaceFormDirPickerAndInspect(t *testing.T) {
 	})
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	a.tasks = &tasksOverview{open: true, env: "relay", managing: true}
+	a.screen.Set(ScreenTasks)
 	a.openSpaceForm("new")
 	a.openDirPicker()
 	waitForApp(t, a, func() bool {
@@ -771,6 +777,7 @@ func TestTaskSpaceFormDefaultsAndChips(t *testing.T) {
 	})
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	a.tasks = &tasksOverview{open: true, env: "relay", managing: true}
+	a.screen.Set(ScreenTasks)
 	a.openSpaceForm("new")
 	sf := a.tasks.sf
 	if sf.Branch != "main" || sf.Concurrency != "2" {
@@ -791,10 +798,57 @@ func TestTaskSpaceFormDefaultsAndChips(t *testing.T) {
 	}
 
 	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp", loaded: true}
+	a.screen.Set(ScreenTasks)
 	a.openTaskCreate()
 	tt = ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	if !tt.HasText(S("tasks.field.title")) || !tt.HasText(S("tasks.field.body")) {
 		t.Fatalf("create form missing visible labels; texts = %q", tt.Texts())
+	}
+}
+
+// Walking back out of the Tasks page unwinds the open form, detail and space
+// manager before leaving for chat.
+func TestTaskPageBackNavigation(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.openTasks()
+	if a.screen.Peek() != ScreenTasks {
+		t.Fatal("openTasks did not switch to the tasks screen")
+	}
+	a.backTasks()
+	if a.screen.Peek() != ScreenChat || a.tasks.open {
+		t.Fatal("backTasks did not return to chat")
+	}
+
+	a.openTasks()
+	a.tasks.space = "sp"
+	a.openTaskDetail("task-1")
+	a.backTasks()
+	if a.screen.Peek() != ScreenTasks || a.tasks.task != "" {
+		t.Fatalf("backTasks left the page or kept the detail: screen=%v task=%q", a.screen.Peek(), a.tasks.task)
+	}
+
+	a.tasks.managing = true
+	a.openSpaceForm("new")
+	a.backTasks()
+	if a.screen.Peek() != ScreenTasks || a.tasks.sf != nil || a.tasks.spaceEdit != "" {
+		t.Fatalf("backTasks did not close the space form: screen=%v sf=%v edit=%q", a.screen.Peek(), a.tasks.sf, a.tasks.spaceEdit)
+	}
+	a.backTasks()
+	if a.tasks.managing {
+		t.Fatal("backTasks did not leave the space manager")
+	}
+	a.backTasks()
+	if a.screen.Peek() != ScreenChat || a.tasks.open {
+		t.Fatal("final backTasks did not return to chat")
 	}
 }
