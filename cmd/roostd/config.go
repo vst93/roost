@@ -41,6 +41,20 @@ type targetConfig struct {
 }
 
 func strPtr(s string) *string { return &s }
+func boolPtr(b bool) *bool    { return &b }
+
+// taskConfig is the Tasks module state that belongs in roostd.json but not in
+// relay.Config (whose Tasks field is the HTTP handler installed at startup).
+// parseFlags records what the next saveConfigFile should write: flags and the
+// loaded config file have already been merged, so an omitted flag keeps the
+// file's value instead of wiping the Tasks module.
+type taskConfigState struct {
+	set     bool
+	enabled *bool
+	dir     string
+}
+
+var savedTaskConfig taskConfigState
 
 func defaultConfigPath() (string, error) {
 	dir, err := os.UserConfigDir()
@@ -92,6 +106,23 @@ func saveConfigFile(path string, cfg relay.Config) error {
 		TLSCert:      strPtr(cfg.TLSCertFile),
 		TLSKey:       strPtr(cfg.TLSKeyFile),
 		AllowOrigins: append([]string(nil), cfg.AllowedOrigins...),
+	}
+	if savedTaskConfig.set {
+		if savedTaskConfig.enabled != nil {
+			out.Tasks = boolPtr(*savedTaskConfig.enabled)
+		}
+		if savedTaskConfig.dir != "" {
+			out.TasksDir = strPtr(savedTaskConfig.dir)
+		}
+	} else if prev, err := loadConfigFile(path); err == nil {
+		// No serve flags were parsed (e.g. a direct saveConfigFile call):
+		// keep the Tasks settings already on disk rather than dropping them.
+		if prev.Tasks != nil {
+			out.Tasks = boolPtr(*prev.Tasks)
+		}
+		if prev.TasksDir != nil && *prev.TasksDir != "" {
+			out.TasksDir = strPtr(*prev.TasksDir)
+		}
 	}
 	for _, t := range cfg.Targets {
 		out.Targets = append(out.Targets, targetConfig{

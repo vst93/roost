@@ -219,6 +219,25 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 			cfg.Targets = append(cfg.Targets, relay.Target{ID: "herdr-core", Kind: "herdr-core", Addr: *flHcSock, ClientAddr: *flHcClient})
 		}
 	}
+	explicitTask := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "tasks" {
+			explicitTask = true
+		}
+	})
+	// Keep the Tasks module in the config file: an explicit -tasks, a value
+	// already in the file, or a non-empty -tasks-dir all round-trip through
+	// saveConfigFile, so `service install` never drops the module.
+	fileHasTasks := fileCfg != nil && fileCfg.Tasks != nil
+	savedTaskConfig = taskConfigState{dir: *flTasksDir}
+	if explicitTask || fileHasTasks {
+		t := *flTasks
+		savedTaskConfig.enabled = &t
+		savedTaskConfig.set = true
+	}
+	if *flTasksDir != "" {
+		savedTaskConfig.set = true
+	}
 	opts.cfg = cfg
 	opts.configPath = *flConfig
 	opts.tasks = *flTasks

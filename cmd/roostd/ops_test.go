@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -304,5 +305,42 @@ func TestServiceLifecycleCommandsValidate(t *testing.T) {
 	errOut.Reset()
 	if code := run([]string{"service", "status", "extra"}, &out, &errOut); code != 2 {
 		t.Fatalf("service status with positional arg exit=%d, want 2", code)
+	}
+}
+
+func TestServiceInstallKeepsTasksInConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "roostd.json")
+	content := `{"listen":"127.0.0.1:9443","token":"x","tasks":true}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := loadConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Tasks == nil || !*loaded.Tasks {
+		t.Fatalf("loaded tasks = %v, want true", loaded.Tasks)
+	}
+	cfg := relay.Config{ListenAddr: "127.0.0.1:9443", Token: "x"}
+	if err := saveConfigFile(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := loadConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Tasks == nil || !*saved.Tasks {
+		t.Fatalf("saved tasks = %v, want true", saved.Tasks)
+	}
+	opts, err := parseFlags([]string{"-config", path, "-token", "x"}, io.Discard, os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !opts.tasks {
+		t.Fatal("opts.tasks = false, want true from the config file")
+	}
+	if savedTaskConfig.enabled == nil || !*savedTaskConfig.enabled {
+		t.Fatalf("saved tasks = %v, want true", savedTaskConfig.enabled)
 	}
 }

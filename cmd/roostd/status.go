@@ -69,6 +69,7 @@ type configSummary struct {
 	TLS         bool   `json:"tls,omitempty"`
 	TokenSet    bool   `json:"token_set"`
 	Targets     int    `json:"targets"`
+	Tasks       *bool  `json:"tasks,omitempty"`
 	SourceCount int    `json:"-"`
 }
 
@@ -301,6 +302,9 @@ func summarizeConfig(path string, cfg *configFile) *configSummary {
 	out.TokenSet = cfg.Token != nil && strings.TrimSpace(*cfg.Token) != ""
 	out.Targets = len(cfg.Targets)
 	out.SourceCount = out.Targets
+	if cfg.Tasks != nil {
+		out.Tasks = cfg.Tasks
+	}
 	if out.Targets == 0 {
 		// A legacy config (no targets array) names targets as fields.
 		for _, pair := range []struct {
@@ -419,6 +423,11 @@ func renderStatus(w io.Writer, rep statusReport, color bool) {
 		}
 		line("token", token)
 		line("targets", fmt.Sprintf("%d", c.Targets))
+		tasks := "off (restart with -tasks or set \"tasks\": true in the config file)"
+		if c.Tasks != nil && *c.Tasks {
+			tasks = "on"
+		}
+		line("tasks", tasks)
 	}
 
 	fmt.Fprintf(w, "\n%s\n", bold("Server"))
