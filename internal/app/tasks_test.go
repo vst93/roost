@@ -238,10 +238,14 @@ func TestTaskCreateForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var starts atomic.Int32
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
 			http.NotFound(w, r)
 			return
+		}
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start") {
+			starts.Add(1)
 		}
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = r.URL.Path[3:]
@@ -259,11 +263,15 @@ func TestTaskCreateForm(t *testing.T) {
 		}}
 	})
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
-	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true, creating: true}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true}
 	a.screen.Set(ScreenTasks)
+	a.openTaskCreate()
+	if !a.tasks.autoStart {
+		t.Fatal("autoStart should default on when the create form opens")
+	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.create")) || !tt.HasText(S("tasks.field.titleOptional")) {
+	if !tt.HasText(S("tasks.create")) || !tt.HasText(S("tasks.field.titleOptional")) || !tt.HasText(S("tasks.create.autoStart")) {
 		t.Fatalf("create form missing; texts = %q", tt.Texts())
 	}
 	// Both empty: clear error instead of a silent no-op.
@@ -272,7 +280,8 @@ func TestTaskCreateForm(t *testing.T) {
 		t.Fatalf("empty create err = %q", a.tasks.createErr)
 	}
 	a.tasks.createErr = ""
-	// Title empty, body filled: server derives the title.
+	// Title empty, body filled: server derives the title and the task is
+	// queued right away because autoStart defaults on.
 	a.tasks.titleSig.Set("")
 	a.tasks.bodySig.Set("do it")
 	a.tasks.newTitle = ""
@@ -283,6 +292,23 @@ func TestTaskCreateForm(t *testing.T) {
 	})
 	if a.tasks.createErr != "" || a.tasks.list[0].Title != "do it" || a.tasks.newTitle != "" {
 		t.Fatalf("after create = %+v, err %q", a.tasks.list, a.tasks.createErr)
+	}
+	if got := starts.Load(); got != 1 {
+		t.Fatalf("start calls after default create = %d, want 1", got)
+	}
+	// With autoStart off the task stays in backlog: no start call.
+	a.openTaskCreate()
+	a.tasks.autoStart = false
+	a.tasks.titleSig.Set("")
+	a.tasks.bodySig.Set("leave me in backlog")
+	a.tasks.newTitle = ""
+	a.tasks.newBody = "leave me in backlog"
+	a.createTask()
+	waitForApp(t, a, func() bool {
+		return !a.tasks.creating && !a.tasks.createBusy && len(a.tasks.list) == 2
+	})
+	if got := starts.Load(); got != 1 {
+		t.Fatalf("start calls after autoStart-off create = %d, want 1", got)
 	}
 	a.closeTasks()
 }

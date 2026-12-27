@@ -308,6 +308,7 @@ type tasksOverview struct {
 	creating   bool
 	newTitle   string
 	newBody    string
+	autoStart  bool
 	createErr  string
 	createBusy bool
 	titleSig   *ui.Signal[string]
@@ -446,6 +447,7 @@ func (a *App) openTaskCreate() {
 	t.creating = true
 	t.newTitle = ""
 	t.newBody = ""
+	t.autoStart = true
 	t.createErr = ""
 	t.createBusy = false
 	t.titleSig = ui.NewSignal("")
@@ -488,6 +490,7 @@ func (a *App) createTask() {
 		return
 	}
 	space := t.space
+	autoStart := t.autoStart
 	t.createBusy = true
 	t.createErr = ""
 	a.refresh()
@@ -496,10 +499,13 @@ func (a *App) createTask() {
 		parent = context.Background()
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
-		_, err := cl.CreateTask(ctx, tasks.Task{SpaceID: space, Title: title, Body: body})
+		created, err := cl.CreateTask(ctx, tasks.Task{SpaceID: space, Title: title, Body: body})
+		if err == nil && autoStart {
+			_, _, _ = cl.TaskAction(ctx, created.ID, "start", "")
+		}
 		a.updateQuiet(func() {
 			cur := a.tasks
 			if cur == nil {
@@ -1575,6 +1581,12 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 		body.Label(S("tasks.field.body"))
 		body.Lines(4, 10)
 		body.Element = body.Element.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+		auto := ui.NewSignal(t.autoStart)
+		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+			ui.Checkbox(auto, S("tasks.create.autoStart")).Style(s.FontSize(12))
+			a.spaceHint(S("tasks.create.autoStartHint"))
+		})
+		ui.Watch(func() bool { return auto.Get() }, func(v, _ bool) { t.autoStart = v })
 		if t.createErr != "" {
 			ui.Text(t.createErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
 		}
