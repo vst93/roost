@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -173,6 +174,9 @@ type taskCap struct {
 	OK        bool
 	Supported bool
 	Enabled   bool
+	// ModuleOff is true when roostd answered 404 on /v1/capabilities, i.e. it
+	// is running without the Tasks module.
+	ModuleOff bool
 	Hostname  string
 	Err       string
 }
@@ -202,6 +206,10 @@ func (a *App) probeTasks() {
 			cap.Enabled = caps.Tasks.Enabled
 		} else {
 			cap.Err = err.Error()
+			var apiErr *tasks.APIError
+			if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+				cap.ModuleOff = true
+			}
 		}
 		a.updateQuiet(func() {
 			if a.taskCapSeq != seq {

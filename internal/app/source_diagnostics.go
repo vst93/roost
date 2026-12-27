@@ -273,10 +273,16 @@ func (a *App) sourceDiagnostics(id core.SourceID) {
 					status += " · " + cp.Hostname
 				}
 				col = style.TextColor(a.pal.Text2)
+			case cp.ModuleOff:
+				status = S("source.tasksModuleOff")
+				col = style.TextColor(a.pal.Danger)
 			case cp.Supported && !cp.Enabled:
 				status = S("source.tasksDisabled")
 			}
 			ui.Text(S("source.tasks")+" · "+status).Style(style.FontSize(11), col)
+			if cp.ModuleOff {
+				ui.Text(S("source.tasksModuleOffHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+			}
 		}
 		drafts, queued, held := 0, 0, 0
 		for k, st := range a.local.All() {

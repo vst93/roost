@@ -472,6 +472,12 @@ func TestTaskNoServiceHidesEntry(t *testing.T) {
 	if a.tasksAvailable() {
 		t.Fatal("tasks reported available with no capable connection")
 	}
+	if c := a.taskCaps["bad"]; !c.ModuleOff || c.OK {
+		t.Fatalf("bad cap = %+v, want ModuleOff and not OK", c)
+	}
+	if S("source.tasksModuleOff") == "" || S("source.tasksModuleOff") == "source.tasksModuleOff" {
+		t.Fatalf("missing source.tasksModuleOff translation")
+	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	if tt.HasText(S("tasks.title")) {
