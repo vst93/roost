@@ -321,3 +321,28 @@ func TestRunAndEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskTitleFromBody(t *testing.T) {
+	ctx := context.Background()
+	st, sp := newTestStore(t)
+
+	tk, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Body: "Fix the flaky test\nmore"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if tk.Title != "Fix the flaky test" || tk.Body != "Fix the flaky test\nmore" {
+		t.Fatalf("body-derived task = %+v", tk)
+	}
+	upd, err := st.UpdateTask(ctx, Task{ID: tk.ID, Revision: tk.Revision, Title: "  ", Body: "Line one\nline two"})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if upd.Title != "Line one" {
+		t.Fatalf("update title = %q", upd.Title)
+	}
+	_, err = st.CreateTask(ctx, Task{SpaceID: sp.ID})
+	var ve ValidationError
+	if !errors.As(err, &ve) || ve.Field != "title" {
+		t.Fatalf("empty create err = %v", err)
+	}
+}

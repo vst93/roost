@@ -259,18 +259,29 @@ func TestTaskCreateForm(t *testing.T) {
 		}}
 	})
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
-	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true, creating: true, newTitle: "Hello"}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true, creating: true}
 	a.screen.Set(ScreenTasks)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.create")) || !tt.HasText(S("tasks.field.title")) {
+	if !tt.HasText(S("tasks.create")) || !tt.HasText(S("tasks.field.titleOptional")) {
 		t.Fatalf("create form missing; texts = %q", tt.Texts())
 	}
+	// Both empty: clear error instead of a silent no-op.
+	a.createTask()
+	if a.tasks.createErr != S("tasks.create.need") {
+		t.Fatalf("empty create err = %q", a.tasks.createErr)
+	}
+	a.tasks.createErr = ""
+	// Title empty, body filled: server derives the title.
+	a.tasks.titleSig.Set("")
+	a.tasks.bodySig.Set("do it")
+	a.tasks.newTitle = ""
+	a.tasks.newBody = "do it"
 	a.createTask()
 	waitForApp(t, a, func() bool {
 		return !a.tasks.creating && !a.tasks.createBusy && len(a.tasks.list) == 1
 	})
-	if a.tasks.createErr != "" || a.tasks.list[0].Title != "Hello" || a.tasks.newTitle != "" {
+	if a.tasks.createErr != "" || a.tasks.list[0].Title != "do it" || a.tasks.newTitle != "" {
 		t.Fatalf("after create = %+v, err %q", a.tasks.list, a.tasks.createErr)
 	}
 	a.closeTasks()

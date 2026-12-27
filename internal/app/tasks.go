@@ -472,7 +472,10 @@ func (a *App) createTask() {
 		return
 	}
 	title := strings.TrimSpace(t.newTitle)
-	if title == "" {
+	body := strings.TrimSpace(t.newBody)
+	if title == "" && body == "" {
+		t.createErr = S("tasks.create.need")
+		a.refresh()
 		return
 	}
 	env, ok := a.tasksEnvByID(t.env)
@@ -482,7 +485,6 @@ func (a *App) createTask() {
 		return
 	}
 	space := t.space
-	body := t.newBody
 	t.createBusy = true
 	t.createErr = ""
 	a.refresh()
@@ -1560,15 +1562,15 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 		in := a.formInput(titleSig)
-		in.Placeholder(S("tasks.field.title"))
-		in.Label(S("tasks.field.title"))
+		in.Placeholder(S("tasks.field.titleOptional"))
+		in.Label(S("tasks.field.titleOptional"))
 		in.Element = in.Element.Style(s.Width(s.Fill))
 		in.AutoFocus()
 		ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 		body := a.formTextArea(a.textArea(bodySig))
-		body.Placeholder(S("tasks.field.body"))
+		body.Placeholder(S("tasks.field.bodyPlaceholder"))
 		body.Label(S("tasks.field.body"))
-		body.Lines(3, 8)
+		body.Lines(4, 10)
 		body.Element = body.Element.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 		if t.createErr != "" {
 			ui.Text(t.createErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
@@ -1582,7 +1584,11 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				if t.titleSig != nil {
 					title = t.titleSig.Get()
 				}
-				return strings.TrimSpace(title) == ""
+				bodyText := t.newBody
+				if t.bodySig != nil {
+					bodyText = t.bodySig.Get()
+				}
+				return strings.TrimSpace(title) == "" && strings.TrimSpace(bodyText) == ""
 			})
 			create.OnClick(func() {
 				a.createTask()

@@ -28,6 +28,27 @@ func normalizeTitle(title string) (string, error) {
 	return title, nil
 }
 
+func taskTitleFrom(title, body string) (string, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		for _, line := range strings.Split(body, "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" {
+				runes := []rune(line)
+				if len(runes) > 80 {
+					runes = runes[:80]
+				}
+				title = string(runes)
+				break
+			}
+		}
+	}
+	if title == "" {
+		return "", ValidationError{Field: "title", Problem: "title or body must not be empty"}
+	}
+	return normalizeTitle(title)
+}
+
 func isTerminal(st State) bool {
 	return st == StateDone || st == StateCanceled
 }
@@ -116,7 +137,7 @@ func validateDeps(ctx context.Context, q interface {
 
 // CreateTask normalizes, validates and inserts a task plus its task.created event.
 func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
-	title, err := normalizeTitle(t.Title)
+	title, err := taskTitleFrom(t.Title, t.Body)
 	if err != nil {
 		return Task{}, err
 	}
@@ -295,7 +316,7 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) (Task, error) {
 	if err != nil {
 		return Task{}, err
 	}
-	title, err := normalizeTitle(t.Title)
+	title, err := taskTitleFrom(t.Title, t.Body)
 	if err != nil {
 		return Task{}, err
 	}
