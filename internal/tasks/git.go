@@ -107,8 +107,10 @@ func InspectRepo(ctx context.Context, dir, targetBranch string) (RepoInfo, error
 	if err := validateRepoDir(dir); err != nil {
 		return RepoInfo{}, err
 	}
-	if err := validateBranch(targetBranch); err != nil {
-		return RepoInfo{}, err
+	if targetBranch != "" {
+		if err := validateBranch(targetBranch); err != nil {
+			return RepoInfo{}, err
+		}
 	}
 	var info RepoInfo
 	root, err := runGit(ctx, dir, "rev-parse", "--show-toplevel")
@@ -132,6 +134,20 @@ func InspectRepo(ctx context.Context, dir, targetBranch string) (RepoInfo, error
 	}
 	if refs, err := runGit(ctx, dir, "for-each-ref", "--format=%(refname:short)", "refs/heads"); err == nil {
 		info.Branches = splitLines(refs)
+	}
+	if refs, err := runGit(ctx, dir, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin"); err == nil {
+		seen := make(map[string]bool, len(info.Branches))
+		for _, b := range info.Branches {
+			seen[b] = true
+		}
+		for _, b := range splitLines(refs) {
+			local := strings.TrimPrefix(b, "origin/")
+			if local == "HEAD" || local == "" || seen[local] {
+				continue
+			}
+			seen[local] = true
+			info.Branches = append(info.Branches, local)
+		}
 	}
 	for _, b := range info.Branches {
 		if b == targetBranch {

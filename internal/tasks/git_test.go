@@ -100,6 +100,36 @@ func TestInspectRepo(t *testing.T) {
 		t.Fatalf("target_exists for missing branch = true")
 	}
 
+	gitIn(t, dir, "branch", "dev")
+	auto, err := InspectRepo(ctx, dir, "")
+	if err != nil {
+		t.Fatalf("inspect with empty target branch: %v", err)
+	}
+	if !auto.IsRepo || auto.Branch != "main" || !auto.HasCommits {
+		t.Fatalf("empty branch inspect = %+v", auto)
+	}
+	if auto.TargetExists {
+		t.Fatalf("empty target branch reported as existing: %+v", auto)
+	}
+	hasMain, hasDev := false, false
+	for _, b := range auto.Branches {
+		if b == "main" {
+			hasMain = true
+		}
+		if b == "dev" {
+			hasDev = true
+		}
+	}
+	if !hasMain || !hasDev {
+		t.Fatalf("branches = %v, want main and dev", auto.Branches)
+	}
+	if _, err := InspectRepo(ctx, dir, "-bad"); !errors.As(err, &ValidationError{}) {
+		t.Fatalf("empty-branch check: inspect accepted -bad: %v", err)
+	}
+	if _, err := InspectRepo(ctx, dir, "bad name"); err == nil {
+		t.Fatalf("inspect accepted whitespace branch")
+	}
+
 	if err := os.WriteFile(filepath.Join(dir, "untracked.txt"), []byte("u\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -286,8 +316,8 @@ func TestListDirsAndClientGitMethods(t *testing.T) {
 	if err != nil || !initRes.Info.IsRepo {
 		t.Fatalf("client init = %+v err=%v", initRes, err)
 	}
-	if _, err := c.InspectRepo(ctx, repo, ""); err == nil {
-		t.Fatal("client inspect accepted empty branch")
+	if got, err := c.InspectRepo(ctx, repo, ""); err != nil || !got.IsRepo || got.Branch != "main" {
+		t.Fatalf("client inspect with empty branch = %+v err=%v", got, err)
 	}
 	if _, err := c.BrowseDirs(ctx, filepath.Join(tmp, "nope")); err == nil {
 		t.Fatal("client browse accepted missing dir")
