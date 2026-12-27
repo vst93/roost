@@ -83,6 +83,7 @@ herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 
 | P4 桌面与 Android | ✅ 桌面 Tasks 覆盖层（环境→空间→工单→详情/动作/新建）+ 手机入口（tasks-11..13）；Android 复用同一 `internal/app` 构建 |
 | 客户端探测与空间管理 | ✅ 按 `GET /v1/capabilities` 探测每个 relay-http 连接，只有 `tasks.enabled` 才算环境；无可用连接时隐藏桌面/手机入口；面板内建/改/删任务空间（二次确认、服务端错误原样显示）；标题栏「刷新」重新探测；来源诊断显示任务服务状态（tasks2-01..03） |
 | 桌面内嵌本地服务 + 开关 + 工单编辑 | ✅ 桌面进程内启动 Tasks 服务（本机环境、内置 relay 挂载给手机）；设置 → 通用 → 任务 总开关；工单标题/正文/验收/优先级可编辑（tasks3-01..03，见 ADR-9） |
+| SSH 远端发现 + 空间表单打磨 | ✅ SSH 连接经隧道发现远端 roostd 并成为任务环境；`/v1/git/browse` 目录浏览；空间表单标签/说明、文件夹选择器、Git 初始化、分支与 Agent 芯片（tasks4-01..04，见 ADR-10） |
 | P5 开放接口及发布 | ✅ `roostd tasks` CLI（tasks-10）、`skills/roost-tasks/SKILL.md`、README 章节；见下「运维与回滚」 |
 
 ## P1 数据契约（后续轮次按此实现，改动需同步本表）
@@ -173,6 +174,18 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   关掉（`settings.tasks_off`，默认关=开启）时，桌面侧栏与手机顶栏的 Tasks 入口整体显示；关闭开关只隐藏 UI，
   本地服务照常运行。
 - 客户端在覆盖层内完成任务空间增删改查与工单新建/编辑（标题、正文、验收、优先级）及状态操作。
+
+## ADR-10 SSH 远端发现与空间表单打磨（2026-12-27 用户定）
+
+- SSH 连接（`Transport=="ssh"`）也算任务候选：客户端经 SSH 读远端 `~/.config/roost/roostd.json`
+  的 `listen`/`token`（token 为空或模板占位时回退 `~/.config/roost/token`），`listen` 为通配地址时改拨
+  `127.0.0.1:<port>`，再用同一个 SSH 连接转发到该端口探测 `GET /v1/capabilities`；就绪才出现该环境。
+  手机端走同一段代码，因此不再只限 relay-http。
+- 服务端新增 `GET /v1/git/browse?dir=`（列子目录，标 `is_repo`，跳过隐藏项；空 dir = 用户主目录）；
+  客户端 `BrowseDirs` / `InspectRepo` / `InitRepo`。路径仍限定为服务端进程可读的绝对目录，不做任意写。
+- 空间表单：每个字段有可见标签与说明；目录有浏览选择器（可「选择此目录」，不是 Git 仓库时可初始化）；
+  选好目录后读取并列出分支芯片（手输保留）；Agent 有预设芯片（claude/codex/pi/dsh/hermes）；
+  新建默认分支 `main`、并发 `2`。工单新建/编辑表单同样有可见标签。
 
 ## 运维与回滚（P5）
 

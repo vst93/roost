@@ -154,14 +154,17 @@ delivers the exact candidate commit you reviewed.
 
 - One environment = one machine serving Tasks. On desktop this computer is an environment
   automatically (the app embeds the service; data lives in `tasks/` beside its settings).
-  Other machines are `roostd -tasks` instances added as Relay connections; the client probes
-  `GET /v1/capabilities` and only `tasks.enabled` answers count. Environments are not merged
-  or scheduled across each other.
+  Other machines are `roostd -tasks` instances added as Relay connections, or reached over
+  an SSH connection (the app reads `~/.config/roost/roostd.json` on that host and tunnels to
+  its roostd). The client probes `GET /v1/capabilities` and only `tasks.enabled` answers
+  count. Environments are not merged or scheduled across each other.
 - The Tasks entry (sidebar on desktop, header on the phone) shows when this computer or a
   connection serves Tasks, unless you switch **Settings → General → Tasks** off.
 - A space names the repo, the target branch, the agent kind, the concurrency limit, and
   optional `setup` / `verify` / `cleanup` hooks. Spaces are created, edited and deleted in the
-  Tasks page itself (Spaces → New / Edit / Delete); the CLI does the same over the API.
+  Tasks page itself (Spaces → New / Edit / Delete); the folder can be picked from a browser
+  that lists the server's directories, branches are read from the chosen repository, and the
+  agent has preset choices. The CLI does the same over the API.
 - A ticket can be created, edited (title, body, acceptance, priority) and driven through its
   states from the Tasks page, alongside the state actions. Settings → Sources shows each Relay
   connection's task service state (ready / module off / no service), and the Tasks page's

@@ -19,8 +19,9 @@ delivery record.
 - The desktop app embeds the same Tasks service: "This computer" is always an environment there
   (data in `tasks/` beside the app's settings), and its built-in relay serves Tasks to paired
   phones when enabled. Phones schedule nothing locally.
-- The client probes `GET /v1/capabilities` on every other Relay connection and treats only
-  `tasks.enabled` answers as environments. The Tasks entry appears when this computer or a
+- The client probes `GET /v1/capabilities` on every Relay connection, and over SSH connections
+  it first reads `~/.config/roost/roostd.json` (falling back to `~/.config/roost/token`) and
+  tunnels to that roostd; only `tasks.enabled` answers count as environments. The Tasks entry appears when this computer or a
   connection serves Tasks, unless **Settings → General → Tasks** is switched off.
   Spaces and tickets (create, edit title/body/acceptance/priority, state actions) are managed
   in the Tasks page; Settings → Sources shows each Relay connection's task service state.
