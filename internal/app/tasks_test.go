@@ -852,3 +852,61 @@ func TestTaskPageBackNavigation(t *testing.T) {
 		t.Fatal("final backTasks did not return to chat")
 	}
 }
+
+// The ticket list filters by state and title query, keeps the chip counts,
+// and shows the filter controls and localized state labels.
+func TestTaskListFilters(t *testing.T) {
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"s1","name":"demo"}]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[{"id":"t1","title":"Alpha","state":"backlog"},{"id":"t2","title":"Beta","state":"running"},{"id":"t3","title":"Gamma","state":"running"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(svc.Close)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "s1", loaded: true,
+		spaces: []tasks.Space{{ID: "s1", Name: "demo"}},
+		list: []tasks.Task{
+			{ID: "t1", Title: "Alpha", State: tasks.StateBacklog},
+			{ID: "t2", Title: "Beta", State: tasks.StateRunning},
+			{ID: "t3", Title: "Gamma", State: tasks.StateRunning},
+		},
+	}
+	a.screen.Set(ScreenTasks)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText("Alpha") || !tt.HasText("Beta") || !tt.HasText("Gamma") {
+		t.Fatalf("all tickets missing; texts = %q", tt.Texts())
+	}
+	if !tt.HasText(S("tasks.all")+" 3") || !tt.HasText(S("tasks.search")) || !tt.HasText(a.taskStateLabel(tasks.StateRunning)) {
+		t.Fatalf("filter row missing labels; texts = %q", tt.Texts())
+	}
+	a.tasks.filter = string(tasks.StateRunning)
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if tt.HasText("Alpha") || !tt.HasText("Beta") || !tt.HasText("Gamma") {
+		t.Fatalf("state filter wrong; texts = %q", tt.Texts())
+	}
+	a.tasks.query = "gam"
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if tt.HasText("Alpha") || tt.HasText("Beta") || !tt.HasText("Gamma") {
+		t.Fatalf("query filter wrong; texts = %q", tt.Texts())
+	}
+}

@@ -277,14 +277,18 @@ func (a *App) tasksAvailable() bool {
 // tasksOverview is the Tasks overlay's whole state. Its zero value is closed
 // and safe to read.
 type tasksOverview struct {
-	open    bool
-	env     core.SourceID
-	space   string
-	spaces  []tasks.Space
-	list    []tasks.Task
-	loading bool
-	err     string
-	loaded  bool
+	open   bool
+	env    core.SourceID
+	space  string
+	spaces []tasks.Space
+	list   []tasks.Task
+	// filter is the chosen state ("", all) and query the title/id search.
+	filter   string
+	query    string
+	querySig *ui.Signal[string]
+	loading  bool
+	err      string
+	loaded   bool
 	// rev guards the write-back of a read in flight: a response for an older
 	// environment or space must not overwrite what the person chose since.
 	rev int
@@ -403,6 +407,9 @@ func (a *App) openTasks() {
 	t.space = ""
 	t.spaces = nil
 	t.list = nil
+	t.filter = ""
+	t.query = ""
+	t.querySig = nil
 	t.err = ""
 	t.loaded = false
 	t.task = ""
@@ -579,6 +586,9 @@ func (a *App) selectTasksSpace(id string) {
 	}
 	t.space = id
 	t.list = nil
+	t.filter = ""
+	t.query = ""
+	t.querySig = nil
 	t.loaded = false
 	t.task = ""
 	t.detail = nil
@@ -968,6 +978,34 @@ func (a *App) taskStateColor(st tasks.State) s.Color {
 	}
 }
 
+// taskStateLabel is the localized name of a task state, for pills and rows.
+func (a *App) taskStateLabel(st tasks.State) string {
+	return S("tasks.state." + string(st))
+}
+
+// taskStateOrder lists the states in lifecycle order for the filter chips.
+var taskStateOrder = []tasks.State{
+	tasks.StateBacklog, tasks.StateQueued, tasks.StateRunning, tasks.StateReview,
+	tasks.StateIntegrating, tasks.StateDone, tasks.StateBlocked, tasks.StateCanceled,
+}
+
+// filteredTasks returns the tasks matching the chosen state and title query.
+// t.list stays complete so the chip counts keep their totals.
+func (a *App) filteredTasks(t *tasksOverview) []tasks.Task {
+	q := strings.ToLower(strings.TrimSpace(t.query))
+	out := make([]tasks.Task, 0, len(t.list))
+	for _, tk := range t.list {
+		if t.filter != "" && string(tk.State) != t.filter {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(tk.Title), q) && !strings.Contains(strings.ToLower(tk.ID), q) {
+			continue
+		}
+		out = append(out, tk)
+	}
+	return out
+}
+
 // taskAgentChoices are the agent kinds offered as chips in the space form.
 var taskAgentChoices = []string{"claude", "codex", "pi", "dsh", "hermes"}
 
@@ -1059,7 +1097,7 @@ func (a *App) tasksSignature() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|%t|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit)
+	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|%t|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.query)
 	if t.tf != nil {
 		fmt.Fprintf(&b, "tf:%t:%s|", t.tf.busy, t.tf.err)
 	}
@@ -1109,28 +1147,6 @@ func (a *App) tasksBody() {
 		return
 	}
 	envs := a.usableTaskEnvs()
-	showNew := t.space != "" && t.task == "" && !t.creating && !t.managing
-	showManage := t.task == "" && !t.creating
-	if showNew || showManage {
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			ui.Box().Style(s.Grow(1))
-			if showNew {
-				a.button(S("tasks.new")).OnClick(func() {
-					a.openTaskCreate()
-				})
-			}
-			if showManage {
-				a.button(S("tasks.spaces.manage")).OnClick(func() {
-					t.managing = !t.managing
-					t.spaceEdit = ""
-					t.spaceErr = ""
-					t.delID = ""
-					t.sf = nil
-					a.refresh()
-				})
-			}
-		})
-	}
 	// The environment chips read as the page's subtitle rather than a second
 	// toolbar.
 	if len(envs) > 0 {
@@ -1143,19 +1159,21 @@ func (a *App) tasksBody() {
 			}
 		})
 	}
-	if len(envs) > 0 && len(t.spaces) > 0 {
-		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
-			for _, sp := range t.spaces {
-				sp := sp
-				label := sp.Name
-				if label == "" {
-					label = sp.ID
+	if a.phone() || !a.wideLayout {
+		if len(envs) > 0 && len(t.spaces) > 0 {
+			ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+				for _, sp := range t.spaces {
+					sp := sp
+					label := sp.Name
+					if label == "" {
+						label = sp.ID
+					}
+					a.tasksChip(label, sp.ID == t.space, func() {
+						a.selectTasksSpace(sp.ID)
+					})
 				}
-				a.tasksChip(label, sp.ID == t.space, func() {
-					a.selectTasksSpace(sp.ID)
-				})
-			}
-		})
+			})
+		}
 	}
 	if t.err != "" {
 		ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
@@ -1181,46 +1199,337 @@ func (a *App) tasksBody() {
 		} else {
 			ui.Text(S("tasks.noService")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		}
-	case t.loading && !t.loaded:
-		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-	case t.managing:
+	case t.spaceEdit != "":
 		a.tasksSpacesBody(t)
-	case t.space == "":
-		if t.loaded && len(t.spaces) == 0 {
-			ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-			a.button(S("tasks.spaces.new")).OnClick(func() {
-				t.managing = true
-				a.openSpaceForm("new")
-			})
-		} else if len(t.spaces) > 0 {
-			a.tasksSpacesBody(t)
-		}
 	case t.creating:
 		a.taskCreateForm(t)
+	case !a.phone() && a.wideLayout:
+		a.tasksWideColumns(t)
+	case t.managing:
+		a.tasksSpacesBody(t)
 	default:
-		ui.Show(func() bool { return len(t.list) > 0 }, func() {
-			ui.ScrollView().Key("tasks-list").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-					for _, tk := range t.list {
-						tk := tk
-						i := ui.Row().Key(tk.ID).Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space8, Space8)).Children(func() {
-							ui.Text(string(tk.State)).Style(
-								s.FontSize(10), s.TextColor(a.taskStateColor(tk.State)),
-								s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated), s.NoShrink(true),
-							)
-							ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-							ui.Text(shortTaskID(tk.ID)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
-						})
-						i.OnClick(func() { a.openTaskDetail(tk.ID) })
+		a.tasksNarrowList(t)
+	}
+}
+
+// tasksStatePill names a state in its colour, on a tint of it.
+func (a *App) tasksStatePill(st tasks.State) ui.Element {
+	col := a.taskStateColor(st)
+	return ui.Text(a.taskStateLabel(st)).Style(
+		s.FontSize(10), s.TextColor(col), s.Padding(Space4, Space8),
+		s.Radius(RadiusPill), s.Background(col.Alpha(.14)), s.NoShrink(true),
+	)
+}
+
+// tasksFilterRow is the state chips plus the title search field shared by the
+// desktop right column and the narrow list.
+func (a *App) tasksFilterRow(t *tasksOverview) {
+	counts := map[tasks.State]int{}
+	for _, tk := range t.list {
+		counts[tk.State]++
+	}
+	if t.querySig == nil {
+		t.querySig = ui.NewSignal(t.query)
+	}
+	sig := t.querySig
+	ui.Watch(func() string { return sig.Get() }, func(v, prev string) {
+		if v == prev || t.query == v {
+			return
+		}
+		t.query = v
+		a.refresh()
+	})
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+		a.tasksChip(S("tasks.all")+" "+strconv.Itoa(len(t.list)), t.filter == "", func() {
+			t.filter = ""
+			a.refresh()
+		})
+		for _, st := range taskStateOrder {
+			if counts[st] == 0 {
+				continue
+			}
+			st := st
+			a.tasksChip(a.taskStateLabel(st)+" "+strconv.Itoa(counts[st]), t.filter == string(st), func() {
+				if t.filter == string(st) {
+					t.filter = ""
+				} else {
+					t.filter = string(st)
+				}
+				a.refresh()
+			})
+		}
+		ui.Box().Style(s.Grow(1))
+		search := a.formInput(sig)
+		search.Placeholder(S("tasks.search"))
+		search.Label(S("tasks.search"))
+		if a.phone() {
+			search.Element = search.Element.Style(s.Width(s.Fill))
+		} else {
+			search.Element = search.Element.Style(s.Width(220))
+		}
+	})
+}
+
+// taskCard is one ticket row in the list: state pill, title, id and priority.
+func (a *App) taskCard(tk tasks.Task) {
+	card := ui.Box().Key(tk.ID).Style(
+		s.Width(s.Fill), s.Padding(Space12, Space12), s.Radius(RadiusCard),
+		s.Background(a.pal.Elevated), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+	)
+	card.Children(func() {
+		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.tasksStatePill(tk.State)
+				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(shortTaskID(tk.ID)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+			})
+			if tk.Priority > 0 {
+				ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+			}
+		})
+	})
+	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+}
+
+// tasksEmptyState centers a message and optional action in the list's room.
+func (a *App) tasksEmptyState(message, actionLabel string, action func()) {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(Space8)).Children(func() {
+		ui.Icon(icon("queue")).Style(s.Width(24), s.Height(24), s.TextColor(a.pal.Text3))
+		ui.Text(message).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		if action != nil {
+			a.primaryButton(actionLabel).OnClick(action)
+		}
+	})
+}
+
+// tasksSpaceCard is one space in the desktop left column; while managing it
+// also offers edit and delete.
+func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
+	selected := sp.ID == t.space
+	card := ui.Box().Key(sp.ID).Style(
+		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard), s.Gap(Space4),
+		s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+	)
+	if selected {
+		card = card.Style(s.Background(a.pal.Elevated), s.BorderColor(a.pal.Accent))
+	} else {
+		card = card.Style(s.Hover(s.Background(a.pal.hoverWash())))
+	}
+	card.Children(func() {
+		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+			name := sp.Name
+			if name == "" {
+				name = sp.ID
+			}
+			nameStyle := []s.Attr{s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…")}
+			if selected {
+				nameStyle = append(nameStyle, s.FontWeight(s.Bold))
+			}
+			ui.Text(name).Style(nameStyle...)
+			ui.Text(sp.TargetBranch+" · "+sp.Agent).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			if t.managing {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Padding(Space4, 0, 0, 0)).Children(func() {
+					a.button(S("tasks.spaces.edit")).OnClick(func() {
+						a.openSpaceForm(sp.ID)
+					})
+					label := S("tasks.spaces.delete")
+					confirm := t.delID == sp.ID
+					if confirm {
+						label = S("tasks.spaces.confirm")
+					}
+					del := a.button(label)
+					if confirm {
+						del = del.Style(s.TextColor(a.pal.Danger), s.FontWeight(s.Bold))
+					}
+					del.OnClick(func() {
+						if t.delID != sp.ID {
+							t.delID = sp.ID
+							a.refresh()
+							return
+						}
+						a.deleteSpace(sp.ID)
+					})
+				})
+			}
+		})
+	})
+	card.OnClick(func() { a.selectTasksSpace(sp.ID) })
+}
+
+// tasksWideColumns is the desktop layout: spaces on the left, the chosen
+// space's tickets with their filters on the right.
+func (a *App) tasksWideColumns(t *tasksOverview) {
+	ui.Row().Style(s.Gap(Space16), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(260), s.NoShrink(true), s.Gap(Space8), s.MinHeight(0)).Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+				ui.Text(S("tasks.spaces.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1))
+				a.button(S("tasks.spaces.new")).OnClick(func() {
+					a.openSpaceForm("new")
+				})
+				manage := a.button(S("tasks.spaces.manage"))
+				if t.managing {
+					manage = manage.Style(s.TextColor(a.pal.AccentText))
+				}
+				manage.OnClick(func() {
+					t.managing = !t.managing
+					t.spaceEdit = ""
+					t.spaceErr = ""
+					t.delID = ""
+					t.sf = nil
+					a.refresh()
+				})
+			})
+			if t.spaceErr != "" {
+				ui.Text(t.spaceErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
+			}
+			ui.ScrollView().Key("tasks-spaces").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+					if len(t.spaces) == 0 {
+						if !t.loading {
+							ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+						}
+						return
+					}
+					for _, sp := range t.spaces {
+						a.tasksSpaceCard(t, sp)
 					}
 				})
 			})
 		})
-		if len(t.list) == 0 && !t.loading {
-			ui.Text(S("tasks.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(Space12)).Children(func() {
+			name := ""
+			for _, sp := range t.spaces {
+				if sp.ID == t.space {
+					name = sp.Name
+					if name == "" {
+						name = sp.ID
+					}
+					break
+				}
+			}
+			if name == "" {
+				name = t.space
+			}
+			if name == "" {
+				name = S("tasks.spaces.title")
+			}
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Text(name).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				if t.space != "" {
+					a.primaryButton(S("tasks.new")).OnClick(func() {
+						a.openTaskCreate()
+					})
+				}
+			})
+			switch {
+			case t.space == "":
+				if t.loading && !t.loaded {
+					ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+				} else if len(t.spaces) == 0 {
+					a.tasksEmptyState(S("tasks.spaces.empty"), S("tasks.spaces.new"), func() {
+						t.managing = true
+						a.openSpaceForm("new")
+					})
+				} else {
+					ui.Text(S("tasks.selectSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+				}
+			case len(t.list) == 0 && !t.loading:
+				a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
+			default:
+				a.tasksFilterRow(t)
+				visible := a.filteredTasks(t)
+				switch {
+				case t.loading && !t.loaded:
+					ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+				case len(visible) == 0 && len(t.list) > 0:
+					ui.Column().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space24, 0)).Children(func() {
+						ui.Text(S("tasks.noMatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+						a.button(S("tasks.filter.clear")).OnClick(func() {
+							t.filter = ""
+							t.query = ""
+							if t.querySig != nil {
+								t.querySig.Set("")
+							}
+							a.refresh()
+						})
+					})
+				default:
+					ui.ScrollView().Key("tasks-cards").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+							for _, tk := range visible {
+								a.taskCard(tk)
+							}
+						})
+					})
+				}
+			}
+		})
+	})
+}
+
+// tasksNarrowList is the phone/narrow layout: the action row, then either the
+// spaces list, a space prompt, or the filtered ticket cards.
+func (a *App) tasksNarrowList(t *tasksOverview) {
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Box().Style(s.Grow(1))
+		if t.space != "" {
+			a.button(S("tasks.new")).OnClick(func() {
+				a.openTaskCreate()
+			})
+		}
+		a.button(S("tasks.spaces.manage")).OnClick(func() {
+			t.managing = !t.managing
+			t.spaceEdit = ""
+			t.spaceErr = ""
+			t.delID = ""
+			t.sf = nil
+			a.refresh()
+		})
+	})
+	switch {
+	case t.space == "":
+		if t.loaded && len(t.spaces) == 0 {
+			ui.Column().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space24, 0)).Children(func() {
+				ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+				a.button(S("tasks.spaces.new")).OnClick(func() {
+					t.managing = true
+					a.openSpaceForm("new")
+				})
+			})
+		} else if len(t.spaces) > 0 {
+			ui.Text(S("tasks.selectSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		}
+	case len(t.list) == 0 && !t.loading:
+		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
+	default:
+		a.tasksFilterRow(t)
+		visible := a.filteredTasks(t)
+		switch {
+		case t.loading && !t.loaded:
+			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		case len(visible) == 0 && len(t.list) > 0:
+			ui.Column().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space24, 0)).Children(func() {
+				ui.Text(S("tasks.noMatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+				a.button(S("tasks.filter.clear")).OnClick(func() {
+					t.filter = ""
+					t.query = ""
+					if t.querySig != nil {
+						t.querySig.Set("")
+					}
+					a.refresh()
+				})
+			})
+		default:
+			ui.ScrollView().Key("tasks-cards").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+					for _, tk := range visible {
+						a.taskCard(tk)
+					}
+				})
+			})
 		}
 	}
-	ui.Text(S("tasks.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
 }
 
 // taskCreateForm is the new-task form shown in place of the list: a title, an
@@ -1340,10 +1649,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Start)).Children(func() {
 		ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
-		ui.Text(string(d.State)).Style(
-			s.FontSize(10), s.TextColor(a.taskStateColor(d.State)),
-			s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated), s.NoShrink(true),
-		)
+		a.tasksStatePill(d.State)
 	})
 	meta := shortTaskID(d.ID)
 	if d.Priority != 0 {
