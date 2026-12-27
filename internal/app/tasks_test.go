@@ -498,3 +498,53 @@ func TestTaskLocalStaysOffOnPhone(t *testing.T) {
 		t.Fatal("phone started the local tasks service")
 	}
 }
+
+// The Tasks switch hides the entry and blocks opening the panel without
+// stopping the service, and turning it back on restores both at once.
+func TestTaskSwitchHidesEntryAndBlocksOpen(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHerdrTUI, Name: "Box", Remote: true, Transport: "relay-http", Addr: svc.URL}}
+	})
+	a.probeTasks()
+	waitForApp(t, a, func() bool { return a.tasksAvailable() })
+	a.setSettings(func(st *store.Settings) { st.TasksOff = true })
+	if a.tasksAvailable() {
+		t.Fatal("tasks still available with the switch off")
+	}
+	a.openTasks()
+	if a.tasks != nil && a.tasks.open {
+		t.Fatal("tasks panel opened with the switch off")
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if tt.HasText(S("tasks.title")) {
+		t.Fatalf("desktop entry shown with the switch off; texts = %q", tt.Texts())
+	}
+	a.setSettings(func(st *store.Settings) { st.TasksOff = false })
+	if !a.tasksAvailable() {
+		t.Fatal("tasks not available after turning the switch back on")
+	}
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.title")) {
+		t.Fatalf("desktop entry missing after turning the switch back on; texts = %q", tt.Texts())
+	}
+}
+
+// The general settings page exposes the Tasks switch.
+func TestTaskSwitchShownInGeneralSettings(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.openSettings()
+	if a.settingsPage != settingsGeneralPage {
+		t.Fatalf("settings opened on page %d, want general", a.settingsPage)
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("settings.tasks")) {
+		t.Fatalf("Tasks switch missing from general settings; texts = %q", tt.Texts())
+	}
+}

@@ -132,6 +132,9 @@ func (a *App) usableTaskEnvs() []tasksEnv {
 
 // tasksAvailable says whether any connection can serve the Tasks panel.
 func (a *App) tasksAvailable() bool {
+	if a.settings != nil && a.settings.Get().TasksOff {
+		return false
+	}
 	return len(a.usableTaskEnvs()) > 0
 }
 
@@ -207,6 +210,9 @@ type spaceForm struct {
 }
 
 func (a *App) openTasks() {
+	if a.settings != nil && a.settings.Get().TasksOff {
+		return
+	}
 	t := a.tasks
 	if t == nil {
 		t = &tasksOverview{}

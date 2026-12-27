@@ -356,6 +356,12 @@ func (a *App) generalFields(s store.Settings) {
 					s.ConfirmClose = on
 				})
 			})
+			a.preferenceSwitchHint(S("settings.tasks"), S("settings.tasksHint"), !s.TasksOff, func(on bool) {
+				a.setSettings(func(st *store.Settings) {
+					st.TasksOff = !on
+				})
+				a.probeTasks()
+			})
 		})
 	})
 	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {

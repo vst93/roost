@@ -111,6 +111,10 @@ type Settings struct {
 	// modules hidden from the top bar; at least one module always stays visible.
 	InventoryOrder  []string `json:"inventory_order,omitempty"`
 	InventoryHidden []string `json:"inventory_hidden,omitempty"`
+	// TasksOff hides the Tasks entry and keeps its panel from opening, even
+	// while the local or a remote service is running. Off by default, so Tasks
+	// is shown.
+	TasksOff bool `json:"tasks_off,omitempty"`
 	// HideLogo shows the roost wordmark in the sidebar header instead of the
 	// brand tile. Off by default, so the logo is shown.
 	HideLogo bool `json:"hide_logo,omitempty"`
