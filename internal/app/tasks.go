@@ -1707,10 +1707,35 @@ func (a *App) taskEditForm(t *tasksOverview) {
 	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.ScrollView().Key("tasks-edit-form").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-				ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-				title := a.formInput(titleSig)
-				title.Label(S("tasks.field.title"))
-				title.Element = title.Element.Style(s.Width(s.Fill))
+				// Title and priority share one row on a wide desktop so the
+				// two short fields read as a header rather than a stack.
+				titleColumn := func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+						ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						title := a.formInput(titleSig)
+						title.Label(S("tasks.field.title"))
+						title.Element = title.Element.Style(s.Width(s.Fill))
+					})
+				}
+				prioColumn := func() {
+					ui.Column().Style(s.Width(120), s.Gap(Space4)).Children(func() {
+						ui.Text(S("tasks.field.priority")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						prio := a.formInput(prioSig)
+						prio.Label(S("tasks.field.priority"))
+						prio.Element = prio.Element.Style(s.Width(s.Fill))
+					})
+				}
+				if a.wideLayout && !a.phone() {
+					ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+						titleColumn()
+						prioColumn()
+					})
+				} else {
+					ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+						titleColumn()
+						prioColumn()
+					})
+				}
 				ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				body := a.formTextArea(a.textArea(bodySig))
 				body.Label(S("tasks.field.body"))
@@ -1721,10 +1746,6 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				accept.Label(S("tasks.field.acceptance"))
 				accept.Lines(2, 6)
 				accept.Element = accept.Element.Style(s.Width(s.Fill))
-				ui.Text(S("tasks.field.priority")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-				prio := a.formInput(prioSig)
-				prio.Label(S("tasks.field.priority"))
-				prio.Element = prio.Element.Style(s.Width(s.Fill))
 			})
 		})
 		if tf.err != "" {
@@ -2272,6 +2293,20 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 	})
 }
 
+// spaceSection names one block of the space form: the settings section
+// caption above the fields that belong to it.
+func (a *App) spaceSection(titleKey string) ui.Element {
+	return ui.Text(S(titleKey)).Style(
+		s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text2),
+		s.Padding(Space8, 0, Space4, 0),
+	)
+}
+
+// spaceHint is the muted one-line explanation under a field.
+func (a *App) spaceHint(text string) ui.Element {
+	return ui.Text(text).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+}
+
 // spaceField lays out one labelled space form field: a visible label above
 // the input, with any hint added below by the caller.
 func (a *App) spaceField(labelKey string, in *ui.TextInputElement) ui.Element {
@@ -2281,6 +2316,18 @@ func (a *App) spaceField(labelKey string, in *ui.TextInputElement) ui.Element {
 		in.Label(S(labelKey))
 		in.Element = in.Element.Style(s.Width(s.Fill))
 		in.Element.ReparentTo(col)
+	})
+	return col
+}
+
+// spaceAreaField is spaceField for a multi-line hook command field.
+func (a *App) spaceAreaField(labelKey string, area *ui.TextAreaElement) ui.Element {
+	col := ui.Column().Style(s.Gap(Space4), s.Width(s.Fill))
+	col.Children(func() {
+		ui.Text(S(labelKey)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+		area.Label(S(labelKey))
+		area.Element = area.Element.Style(s.Width(s.Fill))
+		area.Element.ReparentTo(col)
 	})
 	return col
 }
@@ -2325,26 +2372,33 @@ func (a *App) tasksSpacePicker(sf *spaceForm) {
 				if len(sf.listing.Entries) == 0 {
 					ui.Text(S("tasks.space.pickEmpty")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 				}
-				for _, e := range sf.listing.Entries {
-					e := e
-					row := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space4, Space8), s.Radius(RadiusCard), s.Hover(s.Background(a.pal.hoverWash()))).Children(func() {
-						ui.Text(e.Name).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-						if e.IsRepo {
-							ui.Text("git").Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+				ui.ScrollView().Key("tasks-dir-list").Style(s.MaxHeight(240), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill)).Children(func() {
+						for _, e := range sf.listing.Entries {
+							e := e
+							row := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space4, Space8), s.Radius(RadiusCard), s.Hover(s.Background(a.pal.hoverWash()))).Children(func() {
+								ui.Text(e.Name).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+								if e.IsRepo {
+									ui.Text("git").Style(
+										s.FontSize(10), s.TextColor(a.pal.Text3),
+										s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
+									)
+								}
+							})
+							path := filepath.Join(sf.listDir, e.Name)
+							row.OnClick(func() {
+								a.loadSpaceDirs(path)
+							})
 						}
 					})
-					path := filepath.Join(sf.listDir, e.Name)
-					row.OnClick(func() {
-						a.loadSpaceDirs(path)
-					})
-				}
+				})
 			}
 		})
 	})
 }
 
-// tasksSpaceForm renders the create/edit form: fields, checkboxes, save and
-// cancel.
+// tasksSpaceForm renders the create/edit form: sections for repository,
+// execution, hooks and delivery, with save and cancel pinned below.
 func (a *App) tasksSpaceForm(t *tasksOverview) {
 	sf := t.sf
 	if sf == nil {
@@ -2390,9 +2444,24 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	ui.Watch(func() string { return setupSig.Get() }, func(v, _ string) { sf.Setup = v })
 	ui.Watch(func() string { return verifySig.Get() }, func(v, _ string) { sf.Verify = v })
 	ui.Watch(func() string { return cleanupSig.Get() }, func(v, _ string) { sf.Cleanup = v })
-	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+	titleKey := "tasks.space.edit"
+	if t.spaceEdit == "new" {
+		titleKey = "tasks.space.new"
+	}
+	ui.Column().Style(s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Text(S(titleKey)).Style(
+				s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
+			)
+			a.button(S("tasks.cancel")).OnClick(func() {
+				a.closeSpaceForm()
+			})
+		})
 		ui.ScrollView().Key("tasks-space-form").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+				// Repository: name, directory browser and branch inspection.
+				a.spaceSection("tasks.section.repo")
 				name := a.formInput(nameSig)
 				a.spaceField("tasks.space.name", name)
 				dir := a.formInput(dirSig)
@@ -2407,61 +2476,111 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				})
 				dirRow.ReparentTo(dirField)
 				dirField.Children(func() {
-					ui.Text(S("tasks.space.dirHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+					a.spaceHint(S("tasks.space.dirHint"))
 				})
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-					inspect := a.button(S("tasks.space.inspect")).Disabled(sf.inspectBusy)
+					inspectLabel := S("tasks.space.inspect")
+					if sf.inspectBusy {
+						inspectLabel = S("tasks.loading")
+					}
+					inspect := a.button(inspectLabel).Disabled(sf.inspectBusy)
 					inspect.OnClick(func() {
 						a.inspectSpaceDir()
 					})
+					if sf.repo != nil && sf.repo.IsRepo {
+						a.spaceHint(S("tasks.space.repoOk") + " · " + sf.repo.Branch)
+					}
 					if sf.repo != nil && !sf.repo.IsRepo {
-						ui.Text(S("tasks.space.notRepo")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						a.spaceHint(S("tasks.space.notRepo"))
 						initBtn := a.button(S("tasks.space.init")).Disabled(sf.inspectBusy)
 						initBtn.OnClick(func() {
 							a.initSpaceDir()
 						})
 					}
+					if sf.inspectErr != "" {
+						ui.Text(sf.inspectErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
+					}
 				})
-				if sf.inspectErr != "" {
-					ui.Text(sf.inspectErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
-				}
 				if sf.picking {
 					a.tasksSpacePicker(sf)
 				}
-				branch := ui.Combobox(branchSig, func() []string { return sf.branches })
-				branch.Label(S("tasks.space.branch")).Placeholder(S("tasks.space.branch"))
-				branch.Element = branch.Element.Style(s.Width(s.Fill))
-				branchField := a.spaceField("tasks.space.branch", branch)
-				branchField.Children(func() {
-					ui.Text(S("tasks.space.branchHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
-					if len(sf.branches) > 0 {
-						ui.Text(fmt.Sprintf(S("tasks.space.branchCount"), len(sf.branches))).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
-					}
+				// Branch and agent share one row when there is room for two
+				// columns, and stack on a narrow window or a phone.
+				branchColumn := func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+						branch := ui.Combobox(branchSig, func() []string { return sf.branches })
+						branch.Label(S("tasks.space.branch")).Placeholder(S("tasks.space.branch"))
+						branch.Element = branch.Element.Style(s.Width(s.Fill))
+						branchField := a.spaceField("tasks.space.branch", branch)
+						branchField.Children(func() {
+							a.spaceHint(S("tasks.space.branchHint"))
+							if len(sf.branches) > 0 {
+								a.spaceHint(fmt.Sprintf(S("tasks.space.branchCount"), len(sf.branches)))
+							}
+						})
+					})
+				}
+				agentColumn := func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+						agent := ui.Combobox(agentSig, taskAgentChoices)
+						agent.Label(S("tasks.space.agent")).Placeholder(S("tasks.space.agent"))
+						agent.Element = agent.Element.Style(s.Width(s.Fill))
+						agentField := a.spaceField("tasks.space.agent", agent)
+						agentField.Children(func() {
+							a.spaceHint(S("tasks.space.agentHint"))
+						})
+					})
+				}
+				if a.wideLayout && !a.phone() {
+					ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+						branchColumn()
+						agentColumn()
+					})
+				} else {
+					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+						branchColumn()
+						agentColumn()
+					})
+				}
+				// Execution: how many tickets may run at once.
+				a.spaceSection("tasks.section.run")
+				concWrap := ui.Column().Style(s.Width(160))
+				if a.phone() {
+					concWrap = concWrap.Style(s.Width(s.Fill))
+				}
+				concWrap.Children(func() {
+					conc := a.formInput(concSig)
+					concField := a.spaceField("tasks.space.concurrency", conc)
+					concField.Children(func() {
+						a.spaceHint(S("tasks.space.concHint"))
+					})
 				})
-				agent := ui.Combobox(agentSig, taskAgentChoices)
-				agent.Label(S("tasks.space.agent")).Placeholder(S("tasks.space.agent"))
-				agent.Element = agent.Element.Style(s.Width(s.Fill))
-				agentField := a.spaceField("tasks.space.agent", agent)
-				agentField.Children(func() {
-					ui.Text(S("tasks.space.agentHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
-				})
-				conc := a.formInput(concSig)
-				concField := a.spaceField("tasks.space.concurrency", conc)
-				concField.Children(func() {
-					ui.Text(S("tasks.space.concHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
-				})
-				ui.Text(S("tasks.space.hooks")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
-				setup := a.formInput(setupSig)
-				a.spaceField("tasks.space.setup", setup)
-				verify := a.formInput(verifySig)
-				a.spaceField("tasks.space.verify", verify)
-				cleanup := a.formInput(cleanupSig)
-				a.spaceField("tasks.space.cleanup", cleanup)
+				// Hooks: the shell commands around a run, as multi-line
+				// editors so a longer command line is readable.
+				a.spaceSection("tasks.section.hooks")
+				a.spaceHint(S("tasks.space.hooksHint"))
+				setup := a.formTextArea(a.textArea(setupSig))
+				setup.Lines(2, 4)
+				a.spaceAreaField("tasks.space.setup", setup)
+				verify := a.formTextArea(a.textArea(verifySig))
+				verify.Lines(2, 4)
+				a.spaceAreaField("tasks.space.verify", verify)
+				cleanup := a.formTextArea(a.textArea(cleanupSig))
+				cleanup.Lines(2, 4)
+				a.spaceAreaField("tasks.space.cleanup", cleanup)
+				// Delivery: push and approval switches with an explanation.
+				a.spaceSection("tasks.section.delivery")
 				autoPush := ui.NewSignal(sf.AutoPush)
-				ui.Checkbox(autoPush, S("tasks.space.autoPush")).Style(s.FontSize(12))
+				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+					ui.Checkbox(autoPush, S("tasks.space.autoPush")).Style(s.FontSize(12))
+					a.spaceHint(S("tasks.space.autoPushHint"))
+				})
 				ui.Watch(func() bool { return autoPush.Get() }, func(v, _ bool) { sf.AutoPush = v })
 				manualAccept := ui.NewSignal(sf.ManualAccept)
-				ui.Checkbox(manualAccept, S("tasks.space.manualAccept")).Style(s.FontSize(12))
+				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+					ui.Checkbox(manualAccept, S("tasks.space.manualAccept")).Style(s.FontSize(12))
+					a.spaceHint(S("tasks.space.manualAcceptHint"))
+				})
 				ui.Watch(func() bool { return manualAccept.Get() }, func(v, _ bool) { sf.ManualAccept = v })
 			})
 		})

@@ -810,6 +810,34 @@ func TestTaskSpaceFormDefaultsAndChips(t *testing.T) {
 	}
 }
 
+// The space form is laid out in sections: repository, execution, hooks and
+// delivery, with hints under the delivery switches and save pinned below.
+func TestTaskSpaceFormSections(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", managing: true}
+	a.screen.Set(ScreenTasks)
+	a.openSpaceForm("new")
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for _, key := range []string{
+		"tasks.section.repo", "tasks.section.hooks", "tasks.section.delivery",
+		"tasks.space.autoPushHint", "tasks.spaces.save",
+	} {
+		if !tt.HasText(S(key)) {
+			t.Fatalf("space form missing %s; texts = %q", key, tt.Texts())
+		}
+	}
+}
+
 // Walking back out of the Tasks page unwinds the open form, detail and space
 // manager before leaving for chat.
 func TestTaskPageBackNavigation(t *testing.T) {
