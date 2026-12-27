@@ -396,6 +396,8 @@ type App struct {
 	client              *client.Client
 	relaySrv            *relay.Server
 	relayErr            error
+	localTasks          *localTasks
+	tasksLocalErr       string
 	relayToken          string
 	// relayTargetsCache remembers discovered relay target IDs per relay
 	// address, token and kind for a minute, so building a connection does not
@@ -716,6 +718,7 @@ func (a *App) Start() {
 		// the connection is still being made.
 		a.selectFirst()
 	}
+	a.startLocalTasks()
 	a.syncRelay()
 	a.probeTasks()
 	a.discoverLocal()
@@ -753,7 +756,7 @@ func (a *App) syncRelay() {
 		_ = a.secretStore().Set("roost-relay/token", []byte(tok))
 		a.rememberSecret("roost-relay", "token", tok)
 	}
-	srv := relay.NewServer(relay.Config{ListenAddr: listen, Token: tok, Targets: a.relayTargets(s)})
+	srv := relay.NewServer(relay.Config{ListenAddr: listen, Token: tok, Targets: a.relayTargets(s), Tasks: a.tasksRelayHandler()})
 	if err := srv.Start(a.ctx); err != nil {
 		a.relayErr = fmt.Errorf(S("settings.relayError"), err.Error())
 		return
@@ -1138,6 +1141,7 @@ func (a *App) Close() {
 		_ = a.relaySrv.Close()
 		a.relaySrv = nil
 	}
+	a.stopLocalTasks()
 	if a.term != nil && a.term.cancel != nil {
 		a.term.cancel()
 	}

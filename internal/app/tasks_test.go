@@ -448,3 +448,53 @@ func TestSourceDiagnosticsShowsTaskService(t *testing.T) {
 		t.Fatalf("tasks ready line missing; texts = %q", tt.Texts())
 	}
 }
+
+// The desktop embeds the Tasks service on loopback: it shows up as the first
+// environment, passes probing, enforces its bearer token and serves the API.
+func TestTaskLocalStartsAndServesAPI(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.startLocalTasks()
+	t.Cleanup(a.stopLocalTasks)
+	if a.localTasks == nil {
+		t.Fatalf("local tasks did not start: %s", a.tasksLocalErr)
+	}
+	envs := a.taskEnvs()
+	if len(envs) == 0 || envs[0].Source != "local" {
+		t.Fatalf("envs = %+v, want local first", envs)
+	}
+	env := envs[0]
+	resp, err := http.Get(env.Base + "/v1/capabilities")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 without a token", resp.StatusCode)
+	}
+	a.probeTasks()
+	waitForApp(t, a, func() bool { return a.tasksAvailable() })
+	cl := tasks.NewClient(env.Base, nil, env.Token)
+	ctx := context.Background()
+	if _, err := cl.CreateSpace(ctx, tasks.Space{Name: "local", BaseDir: t.TempDir(), Agent: "claude", TargetBranch: "main"}); err != nil {
+		t.Fatalf("create space: %v", err)
+	}
+	spaces, err := cl.ListSpaces(ctx)
+	if err != nil {
+		t.Fatalf("list spaces: %v", err)
+	}
+	if len(spaces) != 1 || spaces[0].Name != "local" {
+		t.Fatalf("spaces = %+v", spaces)
+	}
+}
+
+// A phone has no local runtimes, so it never starts the embedded service.
+func TestTaskLocalStaysOffOnPhone(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "ios"
+	a.startLocalTasks()
+	if a.localTasks != nil {
+		t.Fatal("phone started the local tasks service")
+	}
+}

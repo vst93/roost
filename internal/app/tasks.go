@@ -30,6 +30,14 @@ func (a *App) taskEnvs() []tasksEnv {
 		return nil
 	}
 	var out []tasksEnv
+	if a.localTasks != nil {
+		out = append(out, tasksEnv{
+			Source: "local",
+			Name:   S("tasks.localEnv"),
+			Base:   a.localTasks.base,
+			Token:  a.localTasks.token,
+		})
+	}
 	for _, src := range a.settings.Get().Sources {
 		if src.Transport != "relay-http" {
 			continue
