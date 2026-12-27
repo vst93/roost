@@ -82,6 +82,7 @@ herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 
 | P3 交付闭环 | ✅ 集成合并 / verify / 快进 / 人工验收 / 清理（tasks-07..09） |
 | P4 桌面与 Android | ✅ 桌面 Tasks 覆盖层（环境→空间→工单→详情/动作/新建）+ 手机入口（tasks-11..13）；Android 复用同一 `internal/app` 构建 |
 | 客户端探测与空间管理 | ✅ 按 `GET /v1/capabilities` 探测每个 relay-http 连接，只有 `tasks.enabled` 才算环境；无可用连接时隐藏桌面/手机入口；面板内建/改/删任务空间（二次确认、服务端错误原样显示）；标题栏「刷新」重新探测；来源诊断显示任务服务状态（tasks2-01..03） |
+| 桌面内嵌本地服务 + 开关 + 工单编辑 | ✅ 桌面进程内启动 Tasks 服务（本机环境、内置 relay 挂载给手机）；设置 → 通用 → 任务 总开关；工单标题/正文/验收/优先级可编辑（tasks3-01..03，见 ADR-9） |
 | P5 开放接口及发布 | ✅ `roostd tasks` CLI（tasks-10）、`skills/roost-tasks/SKILL.md`、README 章节；见下「运维与回滚」 |
 
 ## P1 数据契约（后续轮次按此实现，改动需同步本表）
@@ -159,6 +160,19 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - UI 层级固定为：Tasks → 环境（服务器）→ 任务空间（项目）→ 工单；客户端每个环境一个 `TaskClient`。
 - 桌面端内置 relay 不挂 Tasks（见 ADR-1）；本机要跑任务需要本机运行 `roostd -tasks`，远端则是那台机器的 roostd
   （HTTPS 或 SSH 隧道到远端回环）。
+- **已由 ADR-9 取代**：桌面端现在内嵌本地 Tasks 服务，「本机」自动成为一个环境。
+
+## ADR-9 桌面端内嵌本地 Tasks 服务 + 设置总开关（2026-12-27 用户定）
+
+- 桌面应用（非手机）启动时在进程内启动同一套 `internal/tasks` 模块：数据 `<设置目录>/tasks/tasks.db`，
+  herdr 执行器 socket 取第一个本地 herdr-tui 来源（否则 `~/.config/herdr/herdr.sock`），HTTP 端点只监听
+  `127.0.0.1:0` 并带一次性随机 bearer 令牌，作为「本机」环境出现在环境列表最前。
+- 桌面内置 relay 开启时同时挂载同一个 Tasks handler（`relay.Config.Tasks`），配对的手机/远端客户端连上来
+  即可看到并管理该机的任务；手机端自身不启动本地服务。
+- 入口总闸：本机或任一探测到 `tasks.enabled` 的 relay-http 连接存在，且用户没有在 **设置 → 通用 → 任务**
+  关掉（`settings.tasks_off`，默认关=开启）时，桌面侧栏与手机顶栏的 Tasks 入口整体显示；关闭开关只隐藏 UI，
+  本地服务照常运行。
+- 客户端在覆盖层内完成任务空间增删改查与工单新建/编辑（标题、正文、验收、优先级）及状态操作。
 
 ## 运维与回滚（P5）
 
@@ -173,6 +187,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **迁移**：`PRAGMA user_version` 逐级迁移；当前只有 v1。降级到旧版本时服务不读新库（旧版本没有 tasks 代码）。
 - **CLI**：`roostd tasks <spaces|list|get|create|start|approve|cancel|retry|reopen|comment|steer|events>`，
   `-server/-token/-json` 可放子命令前后；错误走 stderr 且退出码非 0。
-- **桌面端**：Tasks 入口在侧栏左下（桌面）/侧栏头部（手机）；环境 = 现有 Roost 中继连接（`relay-http`），
-  不新增凭据。内置 relay 不提供 Tasks，本机要跑任务需另起 `roostd -tasks` 并把它加成一条连接。
+- **桌面端**：Tasks 入口在侧栏左下（桌面）/侧栏头部（手机），仅当本机服务就绪或某连接探测到 `tasks.enabled`、
+  且「设置 → 通用 → 任务」开关开着时显示。本机环境来自内嵌服务（端口随机、令牌每次启动生成，不写配置）；
+  远端环境 = 现有 Roost 中继连接（`relay-http`），不新增凭据。关闭开关只隐藏入口，不停止本地服务。
 - **Android**：与桌面共用 `internal/app`，无独立实现；手机端入口与新建工单复用同一覆盖层（底部 sheet）。

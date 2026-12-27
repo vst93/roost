@@ -133,8 +133,9 @@ All flags, TLS options, and the config file are in
 ## Tasks
 
 Turn a request into a ticket that an agent works on by itself. Tasks is a small queue
-that lives on the `roostd` machine — nothing is scheduled on your desktop, and the
-desktop app's built-in relay does not serve it.
+that runs on `roostd` machines, and the desktop app embeds the same service locally so you
+can use it without installing anything (its built-in relay serves Tasks to paired phones
+too). Nothing is scheduled on a phone.
 
 ```sh
 roostd -tasks                       # opt in; state lives in roost/tasks under the config dir
@@ -151,18 +152,21 @@ and only then fast-forwards the target — or stops in **blocked** with the work
 you to look at. `manual_accept` puts a ticket in **review** instead, and `approve`
 delivers the exact candidate commit you reviewed.
 
-- One environment = one machine running `roostd -tasks`; add its address as a Relay
-  connection and the client probes `GET /v1/capabilities`. Only connections that answer with
-  `tasks.enabled` become environments, and the Tasks entry (sidebar on desktop, header on the
-  phone) only appears when at least one connection does. Environments are not merged or
-  scheduled across each other.
+- One environment = one machine serving Tasks. On desktop this computer is an environment
+  automatically (the app embeds the service; data lives in `tasks/` beside its settings).
+  Other machines are `roostd -tasks` instances added as Relay connections; the client probes
+  `GET /v1/capabilities` and only `tasks.enabled` answers count. Environments are not merged
+  or scheduled across each other.
+- The Tasks entry (sidebar on desktop, header on the phone) shows when this computer or a
+  connection serves Tasks, unless you switch **Settings → General → Tasks** off.
 - A space names the repo, the target branch, the agent kind, the concurrency limit, and
   optional `setup` / `verify` / `cleanup` hooks. Spaces are created, edited and deleted in the
   Tasks page itself (Spaces → New / Edit / Delete); the CLI does the same over the API.
-- The client speaks the same bearer-token API as everything else. Settings → Sources shows
-  each Relay connection's task service state (ready / module off / no service), and the Tasks
-  page's Refresh re-probes connections after you enable the module on a server. `roostd tasks`
-  is a thin CLI over it.
+- A ticket can be created, edited (title, body, acceptance, priority) and driven through its
+  states from the Tasks page, alongside the state actions. Settings → Sources shows each Relay
+  connection's task service state (ready / module off / no service), and the Tasks page's
+  Refresh re-probes connections after you enable the module on a server. `roostd tasks` is a
+  thin CLI over the same API.
 
 Design notes, the data contract and the ADRs are in [docs/TASKS.md](docs/TASKS.md); the
 agent-facing skill is [skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md).

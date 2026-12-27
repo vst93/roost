@@ -16,12 +16,14 @@ delivery record.
 - Every environment has a stable `server_id` from `GET /v1/capabilities`, plus a `hostname` for display.
 - Task spaces, tickets and runs belong to exactly one environment. Nothing is aggregated or scheduled
   across servers.
-- The desktop app's built-in relay does **not** serve Tasks. A local environment needs a local
-  `roostd -tasks`; a remote one needs roostd on that host (HTTPS, or an SSH tunnel to its loopback).
-- The client probes `GET /v1/capabilities` on every Relay connection and treats only
-  `tasks.enabled` answers as environments; the Tasks entry appears only when one exists.
-  Spaces can be created, edited and deleted in the Tasks page (Spaces → New / Edit / Delete),
-  and Settings → Sources shows each Relay connection's task service state.
+- The desktop app embeds the same Tasks service: "This computer" is always an environment there
+  (data in `tasks/` beside the app's settings), and its built-in relay serves Tasks to paired
+  phones when enabled. Phones schedule nothing locally.
+- The client probes `GET /v1/capabilities` on every other Relay connection and treats only
+  `tasks.enabled` answers as environments. The Tasks entry appears when this computer or a
+  connection serves Tasks, unless **Settings → General → Tasks** is switched off.
+  Spaces and tickets (create, edit title/body/acceptance/priority, state actions) are managed
+  in the Tasks page; Settings → Sources shows each Relay connection's task service state.
 
 ## Connect
 
