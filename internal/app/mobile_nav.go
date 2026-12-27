@@ -280,7 +280,7 @@ func (a *App) phoneModuleDock(choices []inventoryKind) {
 				return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent))
 			}))
 			seg.Children(func() {
-				ui.Column().Style(style.Gap(2), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
+				ui.Column().Style(style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
 					ui.Box().Style(style.Width(20), style.Height(18), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Icon(icon(phoneModuleGlyph(kind))).Style(
 							style.Width(Space16), style.Height(Space16), style.NoShrink(true),

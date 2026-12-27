@@ -981,7 +981,7 @@ func (a *App) tasksBody() {
 						i := ui.Row().Key(tk.ID).Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space8, Space8)).Children(func() {
 							ui.Text(string(tk.State)).Style(
 								s.FontSize(10), s.TextColor(a.taskStateColor(tk.State)),
-								s.Padding(2, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated), s.NoShrink(true),
+								s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated), s.NoShrink(true),
 							)
 							ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 							ui.Text(shortTaskID(tk.ID)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
@@ -1115,7 +1115,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 		ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
 		ui.Text(string(d.State)).Style(
 			s.FontSize(10), s.TextColor(a.taskStateColor(d.State)),
-			s.Padding(2, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated), s.NoShrink(true),
+			s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated), s.NoShrink(true),
 		)
 	})
 	meta := shortTaskID(d.ID)
@@ -1127,7 +1127,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 		ui.Text("deps: "+strings.Join(d.Deps, ", ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 	}
 	if d.Body != "" {
-		ui.Column().Style(s.Gap(2)).Children(func() {
+		ui.Column().Style(s.Gap(Space4)).Children(func() {
 			ui.Text(S("tasks.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 			ui.Text(d.Body).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(4))
 		})
@@ -1219,7 +1219,7 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 		if sha != "" || r.Delivery.Verified || r.Delivery.Pushed {
 			line += fmt.Sprintf(" · %s verified=%t pushed=%t", sha, r.Delivery.Verified, r.Delivery.Pushed)
 		}
-		ui.Column().Style(s.Gap(2)).Children(func() {
+		ui.Column().Style(s.Gap(Space4)).Children(func() {
 			ui.Text(line).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
 			if r.Delivery.Note != "" {
 				ui.Text(r.Delivery.Note).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(2))
@@ -1489,7 +1489,7 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 			for _, sp := range t.spaces {
 				sp := sp
 				ui.Row().Key(sp.ID).Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space8, Space8)).Children(func() {
-					ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+					ui.Column().Style(s.Gap(Space4), s.Grow(1), s.MinWidth(0)).Children(func() {
 						name := sp.Name
 						if name == "" {
 							name = sp.ID

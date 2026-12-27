@@ -191,7 +191,7 @@ func (a *App) settingsView() {
 func (a *App) phoneSettingsRoot() ui.Element {
 	scroll := ui.ScrollView().Key("phone-settings-root").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
 	scroll.Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(Space16, Space16, 130, Space16), style.Gap(Space16)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(Space16, Space16, PhoneDockRoom, Space16), style.Gap(Space16)).Children(func() {
 			card := func(children func()) {
 				a.phoneSettingsCard(0, 0, children)
 			}

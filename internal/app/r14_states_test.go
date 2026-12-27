@@ -135,7 +135,7 @@ func TestErrorStateKeepsARecoveryAction(t *testing.T) {
 	tt.Frame()
 	texts := tt.Texts()
 	joined := strings.Join(texts, "\n")
-	if !strings.Contains(joined, "Connection error") && !strings.Contains(joined, "Runtime request failed") {
+	if !strings.Contains(joined, S("source.unreachable")) && !strings.Contains(joined, "Connection error") && !strings.Contains(joined, "Runtime request failed") {
 		t.Errorf("G2 the error does not say which step failed: %v", texts)
 	}
 	if r14Has(texts, "Error") || r14Has(texts, "错误") {

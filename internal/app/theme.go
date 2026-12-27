@@ -273,6 +273,10 @@ const (
 	// TouchTarget is the smallest tappable control on a phone.
 	TouchTarget float32 = 44
 
+	// PhoneDockRoom is the bottom inset for a phone settings page: the fixed
+	// module dock plus breathing room, not a spacing step.
+	PhoneDockRoom float32 = 130
+
 	// Space4 … Space32 are the spacing scale. Every gap is one of these.
 	Space4  float32 = 4
 	Space8  float32 = 8

@@ -34,7 +34,7 @@ func (a *App) preferenceGroup(children func()) {
 func (a *App) phoneSettingsPageBody(children func()) {
 	ui.Column().Style(
 		style.Width(style.Fill),
-		style.Padding(Space16, Space16, 130, Space16),
+		style.Padding(Space16, Space16, PhoneDockRoom, Space16),
 		style.Gap(Space16),
 	).Children(children)
 }
