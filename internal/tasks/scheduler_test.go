@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -17,6 +18,18 @@ type fakeHerdrState struct {
 	calls       []herdrSeen
 	next        int
 	promptFails int
+	lastCwd     string
+	onPrompt    func(paneID string)
+}
+
+// writeOnPrompt makes the fake agent create a file in its worktree whenever a
+// prompt is delivered, simulating an agent that does real work.
+func (s *fakeHerdrState) writeOnPrompt() {
+	s.onPrompt = func(string) {
+		if err := os.WriteFile(filepath.Join(s.lastCwd, "agent-change.txt"), []byte("x"), 0o644); err != nil {
+			panic(err)
+		}
+	}
 }
 
 func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
@@ -30,6 +43,9 @@ func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
 		case "pane.list":
 			return map[string]any{"panes": append([]herdrPane(nil), st.panes...)}, nil
 		case "workspace.create":
+			if cwd, _ := params["cwd"].(string); cwd != "" {
+				st.lastCwd = cwd
+			}
 			st.next++
 			ws := "ws_" + itoa(st.next)
 			pn := "pn_" + itoa(st.next)
@@ -44,6 +60,10 @@ func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
 			if st.promptFails > 0 {
 				st.promptFails--
 				return nil, map[string]any{"code": "agent_not_ready", "message": "agent not ready"}
+			}
+			if st.onPrompt != nil {
+				paneID, _ := params["target"].(string)
+				st.onPrompt(paneID)
 			}
 			return map[string]any{"ok": true}, nil
 		case "agent.start", "workspace.close":
@@ -145,6 +165,7 @@ func createQueuedTask(t *testing.T, st *Store, spID, title string, deps ...strin
 func TestSchedulerRunsTask(t *testing.T) {
 	ctx := context.Background()
 	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
 	st, mod, dir := startScheduler(t, sock)
 	repo, _ := initRepoWithCommit(t)
 
@@ -208,6 +229,7 @@ func TestSchedulerRunsTask(t *testing.T) {
 func TestSchedulerRespectsConcurrencyAndDeps(t *testing.T) {
 	ctx := context.Background()
 	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
 	st, mod, _ := startScheduler(t, sock)
 	repo, _ := initRepoWithCommit(t)
 
@@ -358,6 +380,7 @@ func TestSchedulerWaitsForAgentReadyBeforePrompt(t *testing.T) {
 	ctx := context.Background()
 	herdr, sock := newFakeHerdrState(t)
 	herdr.promptFails = 2
+	herdr.writeOnPrompt()
 	st, mod, _ := startScheduler(t, sock)
 	repo, _ := initRepoWithCommit(t)
 
@@ -394,5 +417,40 @@ func TestSchedulerWaitsForAgentReadyBeforePrompt(t *testing.T) {
 	}
 	if run.Session.Busy {
 		t.Fatal("run session busy = true, want false")
+	}
+}
+
+func TestSchedulerNoChangesBlocksTask(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Idle agent")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateBlocked)
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	if runs[0].State != RunFailed {
+		t.Fatalf("run state = %q, want failed", runs[0].State)
+	}
+	if !strings.Contains(runs[0].Error, "without making any changes") {
+		t.Fatalf("run error = %q, want without making any changes", runs[0].Error)
 	}
 }

@@ -405,6 +405,11 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 			return
 		}
 	}
+	if !committed && sha == run.Workspace.BaseSHA {
+		m.failRun(ctx, run, "agent finished without making any changes")
+		_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
+		return
+	}
 	run.Delivery.SourceSHA = sha
 	if err := m.saveRun(ctx, run); err != nil {
 		return
