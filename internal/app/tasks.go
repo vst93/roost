@@ -928,6 +928,9 @@ func (a *App) taskStateColor(st tasks.State) s.Color {
 	}
 }
 
+// taskAgentChoices are the agent kinds offered as chips in the space form.
+var taskAgentChoices = []string{"claude", "codex", "pi", "dsh", "hermes"}
+
 // tasksChip is a pill that reads as one choice among a row of them.
 func (a *App) tasksChip(label string, active bool, onClick func()) {
 	ink, bg := a.pal.Text2, a.pal.Elevated
@@ -1171,11 +1174,13 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 		t.newBody = v
 	})
 	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 		in := a.formInput(titleSig)
 		in.Placeholder(S("tasks.field.title"))
 		in.Label(S("tasks.field.title"))
 		in.Element = in.Element.Style(s.Width(s.Fill))
 		in.AutoFocus()
+		ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 		body := a.formTextArea(a.textArea(bodySig))
 		body.Placeholder(S("tasks.field.body"))
 		body.Label(S("tasks.field.body"))
@@ -1327,17 +1332,21 @@ func (a *App) taskEditForm(t *tasksOverview) {
 	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.ScrollView().Key("tasks-edit-form").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+				ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				title := a.formInput(titleSig)
 				title.Label(S("tasks.field.title"))
 				title.Element = title.Element.Style(s.Width(s.Fill))
+				ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				body := a.formTextArea(a.textArea(bodySig))
 				body.Label(S("tasks.field.body"))
 				body.Lines(3, 8)
 				body.Element = body.Element.Style(s.Width(s.Fill))
+				ui.Text(S("tasks.field.acceptance")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				accept := a.formTextArea(a.textArea(acceptSig))
 				accept.Label(S("tasks.field.acceptance"))
 				accept.Lines(2, 6)
 				accept.Element = accept.Element.Style(s.Width(s.Fill))
+				ui.Text(S("tasks.field.priority")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				prio := a.formInput(prioSig)
 				prio.Label(S("tasks.field.priority"))
 				prio.Element = prio.Element.Style(s.Width(s.Fill))
@@ -1456,6 +1465,9 @@ func (a *App) openSpaceForm(id string) {
 			sf.ManualAccept = sp.ManualAccept
 			break
 		}
+	} else {
+		sf.Branch = "main"
+		sf.Concurrency = "2"
 	}
 	sf.nameSig = ui.NewSignal(sf.Name)
 	sf.dirSig = ui.NewSignal(sf.BaseDir)
@@ -2036,10 +2048,37 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				branchField.Children(func() {
 					ui.Text(S("tasks.space.branchHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
 				})
+				if len(sf.branches) > 0 {
+					ui.Row().Style(s.Gap(Space4), s.Wrap(true)).Children(func() {
+						for _, b := range sf.branches {
+							b := b
+							a.tasksChip(b, b == sf.Branch, func() {
+								sf.Branch = b
+								if branchSig != nil {
+									branchSig.Set(b)
+								}
+								a.refresh()
+							})
+						}
+					})
+				}
 				agent := a.formInput(agentSig)
 				agentField := a.spaceField("tasks.space.agent", agent)
 				agentField.Children(func() {
 					ui.Text(S("tasks.space.agentHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+				})
+				ui.Text(S("tasks.space.agentChoices")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+				ui.Row().Style(s.Gap(Space4), s.Wrap(true)).Children(func() {
+					for _, ag := range taskAgentChoices {
+						ag := ag
+						a.tasksChip(ag, ag == sf.Agent, func() {
+							sf.Agent = ag
+							if agentSig != nil {
+								agentSig.Set(ag)
+							}
+							a.refresh()
+						})
+					}
 				})
 				conc := a.formInput(concSig)
 				concField := a.spaceField("tasks.space.concurrency", conc)

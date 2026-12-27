@@ -756,3 +756,45 @@ func TestSpaceFormDirPickerAndInspect(t *testing.T) {
 		}
 	}
 }
+
+// A new space form starts on branch main and concurrency 2, shows branch and
+// agent chips, and the create-task form shows visible field labels.
+func TestTaskSpaceFormDefaultsAndChips(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", managing: true}
+	a.openSpaceForm("new")
+	sf := a.tasks.sf
+	if sf.Branch != "main" || sf.Concurrency != "2" {
+		t.Fatalf("new space defaults: branch=%q concurrency=%q", sf.Branch, sf.Concurrency)
+	}
+	sf.branches = []string{"main", "dev"}
+	sf.Agent = "pi"
+	if sf.agentSig != nil {
+		sf.agentSig.Set("pi")
+	}
+	a.refresh()
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for _, want := range []string{S("tasks.space.agentChoices"), "claude", "dev", S("tasks.space.agentHint")} {
+		if !tt.HasText(want) {
+			t.Fatalf("space form missing %q; texts = %q", want, tt.Texts())
+		}
+	}
+
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp", loaded: true}
+	a.openTaskCreate()
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.field.title")) || !tt.HasText(S("tasks.field.body")) {
+		t.Fatalf("create form missing visible labels; texts = %q", tt.Texts())
+	}
+}
