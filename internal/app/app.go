@@ -551,6 +551,8 @@ type App struct {
 	queueDetail                *queueDetailState
 	queues                     *queueOverview
 	tasks                      *tasksOverview
+	taskCaps                   map[core.SourceID]taskCap
+	taskCapSeq                 int
 	confirm                    confirmState
 	updates                    updateState
 	updateHooks                updateHooks
@@ -715,6 +717,7 @@ func (a *App) Start() {
 		a.selectFirst()
 	}
 	a.syncRelay()
+	a.probeTasks()
 	a.discoverLocal()
 	a.maybeOpenHerdrGuide()
 	a.configureUpdates()
@@ -2119,6 +2122,7 @@ func (a *App) setSettings(fn func(*store.Settings)) {
 		return
 	}
 	a.syncRelay()
+	a.probeTasks()
 	a.applyLook()
 	if inventoryHiddenChanged(before, a.settings.Get()) {
 		a.applyInventoryVisibility()

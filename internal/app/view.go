@@ -1396,8 +1396,13 @@ func (a *App) sidebar(bar ui.TitleBar) {
 			ui.Box().Style(style.Position(style.Absolute), style.Left(Space12), style.Bottom(paneInset+Space4), style.ZIndex(4)).Children(func() {
 				a.sidebarSettings()
 			})
-			ui.Box().Style(style.Position(style.Absolute), style.Left(Space12), style.Bottom(paneInset+Space4+a.actionSize()+Space8), style.ZIndex(4)).Children(func() {
-				a.sidebarTasks()
+			ui.Show(func() bool {
+				a.rev.Get()
+				return a.tasksAvailable()
+			}, func() {
+				ui.Box().Style(style.Position(style.Absolute), style.Left(Space12), style.Bottom(paneInset+Space4+a.actionSize()+Space8), style.ZIndex(4)).Children(func() {
+					a.sidebarTasks()
+				})
 			})
 		}
 	})

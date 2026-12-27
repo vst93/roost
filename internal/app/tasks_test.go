@@ -56,11 +56,13 @@ func TestTasksViewOpensEmptyWithoutAnEnvironment(t *testing.T) {
 	if a.tasks.open {
 		t.Fatal("tasks panel did not close")
 	}
-	// With an environment configured the panel names it and asks for a space;
-	// an unreachable address reports the error instead of panicking.
+	// With a capable environment configured the panel names it and asks for a
+	// space.
+	svc := capabilitiesServer(t, true)
 	a.setSettings(func(st *store.Settings) {
-		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Name: "Build box", Remote: true, Transport: "relay-http", Addr: "http://127.0.0.1:1"}}
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Name: "Build box", Remote: true, Transport: "relay-http", Addr: svc.URL}}
 	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	a.openTasks()
 	if a.tasks.env != "relay" {
 		t.Fatalf("env = %q, want the first relay source", a.tasks.env)
@@ -112,6 +114,7 @@ func TestTaskDetailActions(t *testing.T) {
 			Transport: "relay-http", Addr: ts.URL,
 		}}
 	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true}
 
 	a.openTaskDetail(task.ID)
@@ -173,6 +176,7 @@ func TestTaskCreateForm(t *testing.T) {
 			Transport: "relay-http", Addr: ts.URL,
 		}}
 	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true, creating: true, newTitle: "Hello"}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
@@ -185,6 +189,82 @@ func TestTaskCreateForm(t *testing.T) {
 	})
 	if a.tasks.createErr != "" || a.tasks.list[0].Title != "Hello" || a.tasks.newTitle != "" {
 		t.Fatalf("after create = %+v, err %q", a.tasks.list, a.tasks.createErr)
+	}
+	a.closeTasks()
+}
+
+// capabilitiesServer answers GET /v1/capabilities with enabled, or 404 when
+// the connection does not serve Tasks.
+func capabilitiesServer(t *testing.T, enabled bool) *httptest.Server {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !enabled || r.URL.Path != "/v1/capabilities" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+	}))
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+// Only a connection whose capabilities report Tasks enabled is a task
+// environment, and the desktop entry appears only while one exists.
+func TestTaskProbeEnablesOnlyCapableEnvs(t *testing.T) {
+	good := capabilitiesServer(t, true)
+	bad := capabilitiesServer(t, false)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{
+			{ID: "good", Kind: core.KindHerdrTUI, Name: "Good", Remote: true, Transport: "relay-http", Addr: good.URL},
+			{ID: "bad", Kind: core.KindHerdrTUI, Name: "Bad", Remote: true, Transport: "relay-http", Addr: bad.URL},
+		}
+	})
+	a.probeTasks()
+	waitForApp(t, a, func() bool { return a.tasksAvailable() })
+	envs := a.usableTaskEnvs()
+	if len(envs) != 1 || envs[0].Source != "good" {
+		t.Fatalf("usable envs = %+v, want only good", envs)
+	}
+	if c := a.taskCaps["good"]; !c.Checked || !c.OK || c.Hostname != "box" {
+		t.Fatalf("good cap = %+v", c)
+	}
+	if c := a.taskCaps["bad"]; !c.Checked || c.OK || c.Err == "" {
+		t.Fatalf("bad cap = %+v", c)
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.title")) {
+		t.Fatalf("desktop entry missing with a usable connection; texts = %q", tt.Texts())
+	}
+}
+
+// With no connection serving Tasks the entry stays hidden and opening the
+// panel explains what to enable.
+func TestTaskNoServiceHidesEntry(t *testing.T) {
+	bad := capabilitiesServer(t, false)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "bad", Kind: core.KindHerdrTUI, Name: "Bad", Remote: true, Transport: "relay-http", Addr: bad.URL}}
+	})
+	a.probeTasks()
+	waitForApp(t, a, func() bool { return a.taskCaps["bad"].Checked })
+	if a.tasksAvailable() {
+		t.Fatal("tasks reported available with no capable connection")
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if tt.HasText(S("tasks.title")) {
+		t.Fatalf("desktop entry shown without a task service; texts = %q", tt.Texts())
+	}
+	a.openTasks()
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.noService")) {
+		t.Fatalf("noService state missing; texts = %q", tt.Texts())
 	}
 	a.closeTasks()
 }

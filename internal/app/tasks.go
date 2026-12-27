@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -48,6 +49,70 @@ func (a *App) taskEnvs() []tasksEnv {
 		})
 	}
 	return out
+}
+
+// taskCap is one Relay connection's probe result. OK means its capabilities
+// report tasks.supported and tasks.enabled.
+type taskCap struct {
+	Checked  bool
+	OK       bool
+	Hostname string
+	Err      string
+}
+
+// probeTasks asks every candidate Relay connection for its capabilities. A
+// newer probe discards the answers of an older one.
+func (a *App) probeTasks() {
+	envs := a.taskEnvs()
+	a.taskCapSeq++
+	seq := a.taskCapSeq
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	for _, e := range envs {
+		e := e
+		go func() {
+			ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+			defer cancel()
+			cl := tasks.NewClient(e.Base, &http.Client{Timeout: 3 * time.Second}, e.Token)
+			caps, err := cl.Capabilities(ctx)
+			cap := taskCap{
+				Checked:  true,
+				OK:       err == nil && caps.Tasks.Supported && caps.Tasks.Enabled,
+				Hostname: caps.Hostname,
+			}
+			if err != nil {
+				cap.Err = err.Error()
+			}
+			a.updateQuiet(func() {
+				if a.taskCapSeq != seq {
+					return
+				}
+				if a.taskCaps == nil {
+					a.taskCaps = map[core.SourceID]taskCap{}
+				}
+				a.taskCaps[e.Source] = cap
+				a.bump()
+			})
+		}()
+	}
+}
+
+// usableTaskEnvs is the subset of candidate connections that serve Tasks.
+func (a *App) usableTaskEnvs() []tasksEnv {
+	var out []tasksEnv
+	for _, e := range a.taskEnvs() {
+		if a.taskCaps[e.Source].OK {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// tasksAvailable says whether any connection can serve the Tasks panel.
+func (a *App) tasksAvailable() bool {
+	return len(a.usableTaskEnvs()) > 0
 }
 
 // tasksOverview is the Tasks overlay's whole state. Its zero value is closed
@@ -106,11 +171,12 @@ func (a *App) openTasks() {
 	t.detailErr = ""
 	t.actionErr = ""
 	t.busy = false
-	if envs := a.taskEnvs(); len(envs) > 0 {
+	if envs := a.usableTaskEnvs(); len(envs) > 0 {
 		t.env = envs[0].Source
 	}
 	a.refreshTasks()
 	a.refresh()
+	a.probeTasks()
 }
 
 func (a *App) openTaskCreate() {
@@ -263,8 +329,11 @@ func (a *App) refreshTasks() {
 	t.loading = true
 	t.err = ""
 	env, ok := a.tasksEnvByID(t.env)
-	if !ok {
+	if !ok || !a.taskCaps[t.env].OK {
 		t.loading = false
+		t.loaded = false
+		t.spaces = nil
+		t.list = nil
 		a.refresh()
 		return
 	}
@@ -549,8 +618,12 @@ func (a *App) tasksSignature() string {
 	for _, ev := range t.events {
 		fmt.Fprintf(&b, "v:%d:%s;", ev.Seq, ev.Kind)
 	}
-	for _, e := range a.taskEnvs() {
+	for _, e := range a.usableTaskEnvs() {
 		fmt.Fprintf(&b, "e:%s:%s;", e.Source, e.Name)
+	}
+	for _, e := range a.taskEnvs() {
+		c := a.taskCaps[e.Source]
+		fmt.Fprintf(&b, "c:%s:%t:%t:%s;", e.Source, c.Checked, c.OK, c.Hostname)
 	}
 	for _, sp := range t.spaces {
 		fmt.Fprintf(&b, "s:%s:%s;", sp.ID, sp.Name)
@@ -566,7 +639,7 @@ func (a *App) tasksBody() {
 	if t == nil {
 		return
 	}
-	envs := a.taskEnvs()
+	envs := a.usableTaskEnvs()
 	// Title and environment chips sit 4px apart so the chips read as the
 	// dialog's subtitle rather than a second toolbar.
 	ui.Column().Style(s.Gap(Space4)).Children(func() {
@@ -615,8 +688,21 @@ func (a *App) tasksBody() {
 		return
 	}
 	switch {
-	case len(envs) == 0:
+	case len(a.taskEnvs()) == 0:
 		ui.Text(S("tasks.noEnv")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+	case len(envs) == 0:
+		checking := false
+		for _, e := range a.taskEnvs() {
+			if !a.taskCaps[e.Source].Checked {
+				checking = true
+				break
+			}
+		}
+		if checking {
+			ui.Text(S("tasks.checking")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		} else {
+			ui.Text(S("tasks.noService")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+		}
 	case t.loading && !t.loaded:
 		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 	case t.space == "":
