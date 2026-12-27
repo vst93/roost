@@ -134,10 +134,13 @@ roostd tasks events -task <task>     # 每一次状态变化，按顺序
 在集成工作树里把它合并进目标分支并跑空间的 `verify` 钩子，通过才快进目标分支；否则停在 **blocked**，
 成果留着给你看。开了 `manual_accept` 的工单会停在 **review**，`approve` 时交付你审过的那一个候选提交。
 
-- 一个环境 = 一台跑 `roostd -tasks` 的机器；把它的地址加成 Roost 中继连接，任务页就列出那台机器的空间和工单。
+- 一个环境 = 一台跑 `roostd -tasks` 的机器；把它的地址加成 Roost 中继连接，客户端会探测 `GET /v1/capabilities`。
+  只有回答 `tasks.enabled` 的连接才算任务环境，并且至少有一个可用连接时，任务入口（桌面侧栏 / 手机顶栏）才会出现。
   不同环境之间不合并、不跨环境调度。
 - 空间记录仓库、目标分支、agent 类型、并发上限，以及可选的 `setup` / `verify` / `cleanup` 钩子。
-- 客户端走同一套 bearer 令牌 API：`GET /v1/capabilities` 会报告 Tasks 是否开启。`roostd tasks` 只是它的一个薄 CLI。
+  空间在任务页里直接新建、编辑、删除（空间 → 新建 / 编辑 / 删除）；CLI 走同一套 API。
+- 客户端走同一套 bearer 令牌 API。设置 → 来源 里会显示每个中继连接的任务服务状态（就绪 / 模块未启用 / 无服务）；
+  在服务端开启 `-tasks` 后，点任务页的「刷新」会重新探测。`roostd tasks` 只是它的一个薄 CLI。
 
 数据契约、设计取舍见 [docs/TASKS.md](docs/TASKS.md)，给 agent 用的技能见 [skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md)。
 

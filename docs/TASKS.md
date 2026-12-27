@@ -81,6 +81,7 @@ herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 
 | P2 执行闭环 | ✅ 队列、herdr 执行、事件、恢复（tasks-04..06） |
 | P3 交付闭环 | ✅ 集成合并 / verify / 快进 / 人工验收 / 清理（tasks-07..09） |
 | P4 桌面与 Android | ✅ 桌面 Tasks 覆盖层（环境→空间→工单→详情/动作/新建）+ 手机入口（tasks-11..13）；Android 复用同一 `internal/app` 构建 |
+| 客户端探测与空间管理 | ✅ 按 `GET /v1/capabilities` 探测每个 relay-http 连接，只有 `tasks.enabled` 才算环境；无可用连接时隐藏桌面/手机入口；面板内建/改/删任务空间（二次确认、服务端错误原样显示）；标题栏「刷新」重新探测；来源诊断显示任务服务状态（tasks2-01..03） |
 | P5 开放接口及发布 | ✅ `roostd tasks` CLI（tasks-10）、`skills/roost-tasks/SKILL.md`、README 章节；见下「运维与回滚」 |
 
 ## P1 数据契约（后续轮次按此实现，改动需同步本表）

@@ -152,12 +152,17 @@ you to look at. `manual_accept` puts a ticket in **review** instead, and `approv
 delivers the exact candidate commit you reviewed.
 
 - One environment = one machine running `roostd -tasks`; add its address as a Relay
-  connection and the Tasks page lists that machine's spaces and tickets. Environments are
-  not merged or scheduled across each other.
+  connection and the client probes `GET /v1/capabilities`. Only connections that answer with
+  `tasks.enabled` become environments, and the Tasks entry (sidebar on desktop, header on the
+  phone) only appears when at least one connection does. Environments are not merged or
+  scheduled across each other.
 - A space names the repo, the target branch, the agent kind, the concurrency limit, and
-  optional `setup` / `verify` / `cleanup` hooks.
-- The client speaks the same bearer-token API as everything else: `GET /v1/capabilities`
-  reports whether Tasks is enabled. `roostd tasks` is a thin CLI over it.
+  optional `setup` / `verify` / `cleanup` hooks. Spaces are created, edited and deleted in the
+  Tasks page itself (Spaces → New / Edit / Delete); the CLI does the same over the API.
+- The client speaks the same bearer-token API as everything else. Settings → Sources shows
+  each Relay connection's task service state (ready / module off / no service), and the Tasks
+  page's Refresh re-probes connections after you enable the module on a server. `roostd tasks`
+  is a thin CLI over it.
 
 Design notes, the data contract and the ADRs are in [docs/TASKS.md](docs/TASKS.md); the
 agent-facing skill is [skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md).

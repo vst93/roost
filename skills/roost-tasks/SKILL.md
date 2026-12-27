@@ -18,6 +18,10 @@ delivery record.
   across servers.
 - The desktop app's built-in relay does **not** serve Tasks. A local environment needs a local
   `roostd -tasks`; a remote one needs roostd on that host (HTTPS, or an SSH tunnel to its loopback).
+- The client probes `GET /v1/capabilities` on every Relay connection and treats only
+  `tasks.enabled` answers as environments; the Tasks entry appears only when one exists.
+  Spaces can be created, edited and deleted in the Tasks page (Spaces → New / Edit / Delete),
+  and Settings → Sources shows each Relay connection's task service state.
 
 ## Connect
 
