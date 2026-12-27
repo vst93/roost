@@ -369,16 +369,19 @@ type spaceForm struct {
 	inspectBusy  bool
 	inspectErr   string
 	branches     []string
-	err          string
-	busy         bool
-	nameSig      *ui.Signal[string]
-	dirSig       *ui.Signal[string]
-	branchSig    *ui.Signal[string]
-	agentSig     *ui.Signal[string]
-	concSig      *ui.Signal[string]
-	setupSig     *ui.Signal[string]
-	verifySig    *ui.Signal[string]
-	cleanupSig   *ui.Signal[string]
+	// branchTouched is true once the branch was chosen or typed by the user,
+	// so inspecting a folder does not overwrite it.
+	branchTouched bool
+	err           string
+	busy          bool
+	nameSig       *ui.Signal[string]
+	dirSig        *ui.Signal[string]
+	branchSig     *ui.Signal[string]
+	agentSig      *ui.Signal[string]
+	concSig       *ui.Signal[string]
+	setupSig      *ui.Signal[string]
+	verifySig     *ui.Signal[string]
+	cleanupSig    *ui.Signal[string]
 }
 
 func (a *App) openTasks() {
@@ -1006,7 +1009,7 @@ func (a *App) filteredTasks(t *tasksOverview) []tasks.Task {
 	return out
 }
 
-// taskAgentChoices are the agent kinds offered as chips in the space form.
+// taskAgentChoices are the agent kinds offered as suggestions in the space form.
 var taskAgentChoices = []string{"claude", "codex", "pi", "dsh", "hermes"}
 
 // tasksChip is a pill that reads as one choice among a row of them.
@@ -1816,6 +1819,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.inspectBusy = false
 	sf.inspectErr = ""
 	sf.branches = nil
+	sf.branchTouched = id != "new"
 	if id != "new" {
 		for _, sp := range t.spaces {
 			if sp.ID != id {
@@ -1933,6 +1937,9 @@ func (a *App) pickSpaceDir(path string) {
 	}
 	sf.picking = false
 	sf.listErr = ""
+	sf.repo = nil
+	sf.branches = nil
+	sf.branchTouched = false
 	a.inspectSpaceDir()
 	a.refresh()
 }
@@ -1982,10 +1989,11 @@ func (a *App) inspectSpaceDir() {
 			sf.repo = &info
 			sf.inspectErr = ""
 			if info.IsRepo {
-				if len(info.Branches) > 0 {
-					sf.branches = info.Branches
+				sf.branches = info.Branches
+				if sf.branches == nil {
+					sf.branches = []string{}
 				}
-				if strings.TrimSpace(sf.Branch) == "" {
+				if !sf.branchTouched {
 					b := info.Branch
 					if b == "" {
 						b = "main"
@@ -2371,7 +2379,12 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	setupSig, verifySig, cleanupSig := sf.setupSig, sf.verifySig, sf.cleanupSig
 	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) { sf.Name = v })
 	ui.Watch(func() string { return dirSig.Get() }, func(v, _ string) { sf.BaseDir = v })
-	ui.Watch(func() string { return branchSig.Get() }, func(v, _ string) { sf.Branch = v })
+	ui.Watch(func() string { return branchSig.Get() }, func(v, _ string) {
+		if v != sf.Branch {
+			sf.Branch = v
+			sf.branchTouched = true
+		}
+	})
 	ui.Watch(func() string { return agentSig.Get() }, func(v, _ string) { sf.Agent = v })
 	ui.Watch(func() string { return concSig.Get() }, func(v, _ string) { sf.Concurrency = v })
 	ui.Watch(func() string { return setupSig.Get() }, func(v, _ string) { sf.Setup = v })
@@ -2415,42 +2428,22 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				if sf.picking {
 					a.tasksSpacePicker(sf)
 				}
-				branch := a.formInput(branchSig)
+				branch := ui.Combobox(branchSig, func() []string { return sf.branches })
+				branch.Label(S("tasks.space.branch")).Placeholder(S("tasks.space.branch"))
+				branch.Element = branch.Element.Style(s.Width(s.Fill))
 				branchField := a.spaceField("tasks.space.branch", branch)
 				branchField.Children(func() {
 					ui.Text(S("tasks.space.branchHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+					if len(sf.branches) > 0 {
+						ui.Text(fmt.Sprintf(S("tasks.space.branchCount"), len(sf.branches))).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+					}
 				})
-				if len(sf.branches) > 0 {
-					ui.Row().Style(s.Gap(Space4), s.Wrap(true)).Children(func() {
-						for _, b := range sf.branches {
-							b := b
-							a.tasksChip(b, b == sf.Branch, func() {
-								sf.Branch = b
-								if branchSig != nil {
-									branchSig.Set(b)
-								}
-								a.refresh()
-							})
-						}
-					})
-				}
-				agent := a.formInput(agentSig)
+				agent := ui.Combobox(agentSig, taskAgentChoices)
+				agent.Label(S("tasks.space.agent")).Placeholder(S("tasks.space.agent"))
+				agent.Element = agent.Element.Style(s.Width(s.Fill))
 				agentField := a.spaceField("tasks.space.agent", agent)
 				agentField.Children(func() {
 					ui.Text(S("tasks.space.agentHint")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
-				})
-				ui.Text(S("tasks.space.agentChoices")).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
-				ui.Row().Style(s.Gap(Space4), s.Wrap(true)).Children(func() {
-					for _, ag := range taskAgentChoices {
-						ag := ag
-						a.tasksChip(ag, ag == sf.Agent, func() {
-							sf.Agent = ag
-							if agentSig != nil {
-								agentSig.Set(ag)
-							}
-							a.refresh()
-						})
-					}
 				})
 				conc := a.formInput(concSig)
 				concField := a.spaceField("tasks.space.concurrency", conc)

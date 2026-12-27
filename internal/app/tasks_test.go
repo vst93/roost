@@ -717,7 +717,7 @@ func TestSpaceFormDirPickerAndInspect(t *testing.T) {
 			return
 		case "/git/inspect":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"is_repo":true,"branch":"main","branches":["main","dev"],"has_commits":true}`))
+			_, _ = w.Write([]byte(`{"is_repo":true,"branch":"master","branches":["master","dev"],"has_commits":true}`))
 			return
 		}
 		r2 := r.Clone(r.Context())
@@ -751,7 +751,7 @@ func TestSpaceFormDirPickerAndInspect(t *testing.T) {
 		return a.tasks != nil && a.tasks.sf != nil && a.tasks.sf.repo != nil
 	})
 	sf := a.tasks.sf
-	if sf.BaseDir != "/srv/app" || sf.Branch != "main" || len(sf.branches) != 2 {
+	if sf.BaseDir != "/srv/app" || sf.Branch != "master" || len(sf.branches) != 2 {
 		t.Fatalf("after pick: dir=%q branch=%q branches=%v", sf.BaseDir, sf.Branch, sf.branches)
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -791,10 +791,13 @@ func TestTaskSpaceFormDefaultsAndChips(t *testing.T) {
 	a.refresh()
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	for _, want := range []string{S("tasks.space.agentChoices"), "claude", "dev", S("tasks.space.agentHint")} {
+	for _, want := range []string{S("tasks.space.agentHint"), S("tasks.space.branchHint"), S("tasks.spaces.save")} {
 		if !tt.HasText(want) {
 			t.Fatalf("space form missing %q; texts = %q", want, tt.Texts())
 		}
+	}
+	if sf.Branch != "main" {
+		t.Fatalf("branch chip changed the branch to %q", sf.Branch)
 	}
 
 	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp", loaded: true}
