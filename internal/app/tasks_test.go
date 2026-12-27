@@ -941,3 +941,34 @@ func TestTaskListFilters(t *testing.T) {
 		t.Fatalf("query filter wrong; texts = %q", tt.Texts())
 	}
 }
+
+// The page starts at the top: the header sits in the top bar and the ticket
+// list begins right under it, not centred halfway down the window.
+func TestTaskPageStartsAtTheTop(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "s1", loaded: true,
+		spaces: []tasks.Space{{ID: "s1", Name: "demo", TargetBranch: "main", Agent: "pi"}},
+		list:   []tasks.Task{{ID: "t1", Title: "Alpha", State: tasks.StateBacklog}},
+	}
+	a.screen.Set(ScreenTasks)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	title, ok := tt.Find(S("tasks.title"))
+	if !ok || title.Y > 80 {
+		t.Fatalf("page header not at the top: %+v ok=%v", title, ok)
+	}
+	card, ok := tt.Find("Alpha")
+	if !ok || card.Y > 320 {
+		t.Fatalf("ticket list starts too low: %+v ok=%v", card, ok)
+	}
+}

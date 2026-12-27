@@ -1037,7 +1037,6 @@ func (a *App) tasksPageView() {
 		outer.Style(s.Background(a.pal.conversationCanvas()))
 	}
 	outer.Children(func() {
-		a.tasksPageHeader()
 		content := func() {
 			ui.DynamicOn(func() string {
 				a.rev.Get()
@@ -1047,12 +1046,22 @@ func (a *App) tasksPageView() {
 			})
 		}
 		if a.phone() {
+			a.tasksPageHeader()
 			content()
 			return
 		}
-		ui.Column().Style(
-			s.MaxWidth(1080), s.AlignSelf(s.Center), s.Width(s.Fill), s.Grow(1), s.MinHeight(0),
-		).Children(content)
+		// The page column is a row child stretched over the height, so the
+		// centred max width is a horizontal bound only; as a direct column
+		// child AlignSelf would centre the whole page vertically.
+		ui.Row().Style(
+			s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.MaxWidth(1080),
+			s.AlignSelf(s.Center), s.Align(s.Stretch),
+		).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
+				a.tasksPageHeader()
+				content()
+			})
+		})
 	})
 }
 
@@ -1065,9 +1074,6 @@ func (a *App) tasksPageHeader() {
 	row := ui.Row().Style(
 		s.Width(s.Fill), s.Padding(Space16, padX, Space8, padX), s.Gap(Space12), s.Align(s.Center),
 	)
-	if !a.phone() {
-		row = row.Style(s.MaxWidth(1080), s.AlignSelf(s.Center))
-	}
 	row.Children(func() {
 		back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
 		back.OnClick(func() { a.backTasks() })
@@ -1363,8 +1369,8 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
 // tasksWideColumns is the desktop layout: spaces on the left, the chosen
 // space's tickets with their filters on the right.
 func (a *App) tasksWideColumns(t *tasksOverview) {
-	ui.Row().Style(s.Gap(Space16), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(260), s.NoShrink(true), s.Gap(Space8), s.MinHeight(0)).Children(func() {
+	ui.Row().Style(s.Gap(Space16), s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Width(260), s.NoShrink(true), s.Gap(Space8), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 				ui.Text(S("tasks.spaces.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1))
 				a.button(S("tasks.spaces.new")).OnClick(func() {
@@ -1400,7 +1406,7 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 				})
 			})
 		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(Space12)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(Space12), s.Height(s.Fill)).Children(func() {
 			name := ""
 			for _, sp := range t.spaces {
 				if sp.ID == t.space {
