@@ -219,6 +219,9 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 ## 运维与回滚（P5）
 
+- **开关不丢**：`roostd service install`（含 `-tasks`）把 `tasks`/`tasks_dir` 写进 `roostd.json`，`roostd status` 的 `Config` 段
+  显示 `tasks on/off`。客户端来源诊断能区分「roostd 在跑但没开任务模块」（`/v1/capabilities` 404，显示「模块未开启」及开启提示）
+  与「这台机器没有任务服务」。
 - **开启**：`roostd -tasks`（可配 `-tasks-dir`，默认 `<config>/roost/tasks`）。数据只有这一个目录：
   `tasks.db`（SQLite，WAL）与 `worktrees/`、`integration/` 两个子目录。
 - **关闭**：去掉 `-tasks` 即回到旧行为；relay 不再挂载 `/v1/*` 任务路由，`/v1/capabilities` 不再带 `tasks`。
