@@ -257,7 +257,7 @@ func (a *App) sourceDiagnostics(id core.SourceID) {
 		} else {
 			ui.Text(S("source.capsUnknown")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 		}
-		if conn.Source.Transport == "relay-http" {
+		if conn.Source.Transport == "relay-http" || conn.Source.Transport == "ssh" {
 			cp := a.taskCaps[id]
 			if !cp.Checked {
 				a.probeTasks()

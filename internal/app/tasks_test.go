@@ -623,3 +623,70 @@ func TestTaskSwitchShownInGeneralSettings(t *testing.T) {
 		t.Fatalf("Tasks switch missing from general settings; texts = %q", tt.Texts())
 	}
 }
+
+// parseRoostdConfig reads the listen address and token of a remote roostd,
+// mapping all-interface listens to loopback and treating a placeholder token
+// as absent so the caller falls back to the token file.
+func TestParseRoostdConfig(t *testing.T) {
+	addr, token, err := parseRoostdConfig([]byte(`{"listen":"0.0.0.0:1198","token":"abc"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if addr != "127.0.0.1:1198" || token != "abc" {
+		t.Fatalf("addr=%q token=%q", addr, token)
+	}
+	addr, token, err = parseRoostdConfig([]byte(`{"listen":"0.0.0.0:1198","token":"{{SECRET_x}}"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if addr != "127.0.0.1:1198" || token != "" {
+		t.Fatalf("placeholder token: addr=%q token=%q", addr, token)
+	}
+	if _, _, err := parseRoostdConfig([]byte(`{bad`)); err == nil {
+		t.Fatal("bad JSON did not error")
+	}
+}
+
+// sshRoostdAddr keeps an explicit remote host and maps wildcard or empty
+// listens to loopback because the tunnel dials on the far side itself.
+func TestSSHRoostdAddr(t *testing.T) {
+	cases := map[string]string{
+		"":              "127.0.0.1:9443",
+		"0.0.0.0:1198":  "127.0.0.1:1198",
+		":8080":         "127.0.0.1:8080",
+		"[::]:9":        "127.0.0.1:9",
+		"10.0.0.5:9443": "10.0.0.5:9443",
+	}
+	for in, want := range cases {
+		if got := sshRoostdAddr(in); got != want {
+			t.Errorf("sshRoostdAddr(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A discovered SSH environment joins taskEnvs() in source order, before any
+// other discovered SSH source that appears later in settings.
+func TestTaskEnvsIncludeDiscoveredSSH(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{
+			{ID: "ssh-a", Kind: core.KindHermes, Name: "Alpha", Remote: true, Transport: "ssh", SSHHost: "alpha.example"},
+			{ID: "ssh-b", Kind: core.KindHermes, Remote: true, Transport: "ssh", SSHHost: "beta.example"},
+		}
+	})
+	a.sshTaskEnvs = map[core.SourceID]tasksEnv{
+		"ssh-a": {Source: "ssh-a", Name: "Alpha", Base: "http://127.0.0.1:1198", Token: "token-a"},
+		"ssh-b": {Source: "ssh-b", Name: "beta.example", Base: "http://127.0.0.1:9443", Token: "token-b"},
+	}
+	envs := a.taskEnvs()
+	if len(envs) != 2 {
+		t.Fatalf("envs = %+v, want both discovered ssh sources", envs)
+	}
+	if envs[0].Source != "ssh-a" || envs[0].Name != "Alpha" || envs[0].Base != "http://127.0.0.1:1198" {
+		t.Fatalf("env[0] = %+v", envs[0])
+	}
+	if envs[1].Source != "ssh-b" || envs[1].Name != "beta.example" || envs[1].Base != "http://127.0.0.1:9443" {
+		t.Fatalf("env[1] = %+v", envs[1])
+	}
+}

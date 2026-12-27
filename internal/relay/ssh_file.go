@@ -14,6 +14,75 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// ReadSSHFile reads a small remote file over the shared SSH connection. A
+// leading ~/ expands to the remote home directory. Files over 256KB are
+// rejected so a mistaken path cannot flood the client.
+func ReadSSHFile(ctx context.Context, cfg SSHConfig, path string) ([]byte, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		lease, reused, err := sshPool.acquire(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		data, err := readSSHFileOnce(ctx, lease.client, path)
+		if err == nil {
+			lease.release()
+			return data, nil
+		}
+		var exit *ssh.ExitError
+		if !errors.As(err, &exit) && reused && ctx.Err() == nil {
+			lease.evict()
+			continue
+		}
+		lease.release()
+		if errors.As(err, &exit) {
+			return nil, fmt.Errorf("%w: %s", fs.ErrNotExist, path)
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("%w: reading %s: %v", ErrSSHRemote, path, err)
+	}
+	return nil, fmt.Errorf("%w: reading %s", ErrSSHRemote, path)
+}
+
+const sshReadFileMax = 256 << 10
+
+const sshReadFileScript = `p="$1"; case "$p" in "~/"*) p="$HOME/${p#\~/}";; esac; cat -- "$p"`
+
+func sshReadFileCommand(path string) string {
+	return "sh -c " + shellQuote(sshReadFileScript) + " sh " + shellQuote(path)
+}
+
+func readSSHFileOnce(ctx context.Context, client *ssh.Client, path string) ([]byte, error) {
+	sess, err := client.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	defer sess.Close()
+	stop := context.AfterFunc(ctx, func() { _ = sess.Close() })
+	defer stop()
+	stdout, err := sess.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := sess.Start(sshReadFileCommand(path)); err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(stdout, sshReadFileMax+1))
+	if err != nil {
+		_ = sess.Wait()
+		return nil, err
+	}
+	if len(data) > sshReadFileMax {
+		_ = sess.Wait()
+		return nil, fmt.Errorf("file exceeds %d bytes", sshReadFileMax)
+	}
+	if err := sess.Wait(); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
 // FetchSSHFile streams a file from the far side over the shared SSH
 // connection. offset is the number of bytes the caller already has: the
 // returned size and mod describe the whole remote file, and only the bytes

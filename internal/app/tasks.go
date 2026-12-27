@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/relay"
 	"github.com/vst93/roost/internal/tasks"
 )
 
@@ -23,6 +25,7 @@ type tasksEnv struct {
 	Name   string
 	Base   string // "http://host:port", no trailing slash
 	Token  string
+	hc     *http.Client
 }
 
 func (a *App) taskEnvs() []tasksEnv {
@@ -57,7 +60,109 @@ func (a *App) taskEnvs() []tasksEnv {
 			Token:  a.secret(src.ID, "token"),
 		})
 	}
+	for _, src := range a.settings.Get().Sources {
+		if src.Transport != "ssh" {
+			continue
+		}
+		if env, ok := a.sshTaskEnvs[src.ID]; ok {
+			out = append(out, env)
+		}
+	}
 	return out
+}
+
+// sshTaskSources lists the SSH connections that may host a remote roostd.
+func (a *App) sshTaskSources() []core.Source {
+	if a.settings == nil {
+		return nil
+	}
+	var out []core.Source
+	for _, src := range a.settings.Get().Sources {
+		if src.Transport == "ssh" && src.SSHHost != "" {
+			out = append(out, src)
+		}
+	}
+	return out
+}
+
+// parseRoostdConfig reads a remote roostd.json: its listen address and bearer
+// token. A token still holding a template placeholder is treated as absent so
+// the caller falls back to the token file.
+func parseRoostdConfig(data []byte) (addr, token string, err error) {
+	var cfg struct {
+		Listen string `json:"listen"`
+		Token  string `json:"token"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return "", "", err
+	}
+	token = strings.TrimSpace(cfg.Token)
+	if strings.Contains(token, "{{") {
+		token = ""
+	}
+	return sshRoostdAddr(cfg.Listen), token, nil
+}
+
+// sshRoostdAddr turns roostd's listen address into loopback when it listens on
+// every interface, because the tunnel dials from the far side itself.
+func sshRoostdAddr(listen string) string {
+	listen = strings.TrimSpace(listen)
+	if listen == "" {
+		return "127.0.0.1:9443"
+	}
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return listen
+	}
+	switch host {
+	case "", "0.0.0.0", "::":
+		return net.JoinHostPort("127.0.0.1", port)
+	}
+	return listen
+}
+
+// discoverSSHTasks reads the remote roostd config over SSH and builds an
+// environment whose HTTP client tunnels through that same connection.
+func (a *App) discoverSSHTasks(src core.Source) (tasksEnv, error) {
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
+	defer cancel()
+	cfg := a.sshConfig(src, "", "")
+	data, err := relay.ReadSSHFile(ctx, cfg, "~/.config/roost/roostd.json")
+	if err != nil {
+		return tasksEnv{}, err
+	}
+	addr, token, err := parseRoostdConfig(data)
+	if err != nil {
+		return tasksEnv{}, err
+	}
+	if token == "" {
+		raw, err := relay.ReadSSHFile(ctx, cfg, "~/.config/roost/token")
+		if err != nil {
+			return tasksEnv{}, err
+		}
+		token = strings.TrimSpace(string(raw))
+		if token == "" {
+			return tasksEnv{}, fmt.Errorf("remote roostd token is empty")
+		}
+	}
+	dialCfg := a.sshConfig(src, addr, "")
+	hc := &http.Client{
+		Timeout: 8 * time.Second,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return relay.DialSSHStdio(ctx, dialCfg)
+			},
+		},
+	}
+	name := src.Name
+	if name == "" {
+		name = src.SSHHost
+	}
+	return tasksEnv{Source: src.ID, Name: name, Base: "http://" + addr, Token: token, hc: hc}, nil
 }
 
 // taskCap is one Relay connection's probe result. OK means its capabilities
@@ -81,40 +186,70 @@ func (a *App) probeTasks() {
 	if parent == nil {
 		parent = context.Background()
 	}
+	probe := func(e tasksEnv) {
+		ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(e.Base, e.hc, e.Token)
+		caps, err := cl.Capabilities(ctx)
+		cap := taskCap{
+			Checked:  true,
+			OK:       err == nil && caps.Tasks.Supported && caps.Tasks.Enabled,
+			Hostname: caps.Hostname,
+		}
+		if err == nil {
+			cap.Supported = caps.Tasks.Supported
+			cap.Enabled = caps.Tasks.Enabled
+		} else {
+			cap.Err = err.Error()
+		}
+		a.updateQuiet(func() {
+			if a.taskCapSeq != seq {
+				return
+			}
+			if a.taskCaps == nil {
+				a.taskCaps = map[core.SourceID]taskCap{}
+			}
+			a.taskCaps[e.Source] = cap
+			a.bump()
+			if a.tasks != nil && a.tasks.open {
+				cur := a.taskCaps[a.tasks.env]
+				if e.Source == a.tasks.env || (cap.OK && (a.tasks.env == "" || !cur.OK)) {
+					a.refreshTasks()
+				}
+			}
+		})
+	}
 	for _, e := range envs {
 		e := e
+		go probe(e)
+	}
+	for _, src := range a.sshTaskSources() {
+		src := src
 		go func() {
-			ctx, cancel := context.WithTimeout(parent, 3*time.Second)
-			defer cancel()
-			cl := tasks.NewClient(e.Base, &http.Client{Timeout: 3 * time.Second}, e.Token)
-			caps, err := cl.Capabilities(ctx)
-			cap := taskCap{
-				Checked:  true,
-				OK:       err == nil && caps.Tasks.Supported && caps.Tasks.Enabled,
-				Hostname: caps.Hostname,
-			}
-			if err == nil {
-				cap.Supported = caps.Tasks.Supported
-				cap.Enabled = caps.Tasks.Enabled
-			} else {
-				cap.Err = err.Error()
+			env, err := a.discoverSSHTasks(src)
+			if err != nil {
+				a.updateQuiet(func() {
+					if a.taskCapSeq != seq {
+						return
+					}
+					if a.taskCaps == nil {
+						a.taskCaps = map[core.SourceID]taskCap{}
+					}
+					a.taskCaps[src.ID] = taskCap{Checked: true}
+					a.bump()
+				})
+				return
 			}
 			a.updateQuiet(func() {
 				if a.taskCapSeq != seq {
 					return
 				}
-				if a.taskCaps == nil {
-					a.taskCaps = map[core.SourceID]taskCap{}
+				if a.sshTaskEnvs == nil {
+					a.sshTaskEnvs = map[core.SourceID]tasksEnv{}
 				}
-				a.taskCaps[e.Source] = cap
-				a.bump()
-				if a.tasks != nil && a.tasks.open {
-					cur := a.taskCaps[a.tasks.env]
-					if e.Source == a.tasks.env || (cap.OK && (a.tasks.env == "" || !cur.OK)) {
-						a.refreshTasks()
-					}
-				}
+				a.sshTaskEnvs[src.ID] = env
 			})
+			probe(env)
 		}()
 	}
 }
@@ -326,7 +461,7 @@ func (a *App) createTask() {
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
-		cl := tasks.NewClient(env.Base, nil, env.Token)
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		_, err := cl.CreateTask(ctx, tasks.Task{SpaceID: space, Title: title, Body: body})
 		a.updateQuiet(func() {
 			cur := a.tasks
@@ -471,7 +606,7 @@ func (a *App) refreshTasks() {
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
-		cl := tasks.NewClient(env.Base, nil, env.Token)
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		spaces, err := cl.ListSpaces(ctx)
 		var list []tasks.Task
 		if err == nil && space != "" {
@@ -532,7 +667,7 @@ func (a *App) openTaskDetail(id string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
-		cl := tasks.NewClient(env.Base, nil, env.Token)
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		task, runs, err := cl.GetTask(ctx, id)
 		var events []tasks.Event
 		if err == nil {
@@ -646,7 +781,7 @@ func (a *App) saveTaskEdit() {
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
-		cl := tasks.NewClient(env.Base, nil, env.Token)
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		_, err := cl.UpdateTask(ctx, patch)
 		a.updateQuiet(func() {
 			cur := a.tasks
@@ -727,7 +862,7 @@ func (a *App) runTaskAction(id, action, candidate string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
-		cl := tasks.NewClient(env.Base, nil, env.Token)
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		var err error
 		if action == "approve" {
 			_, err = cl.ApproveTask(ctx, id, candidate)
@@ -1391,7 +1526,7 @@ func (a *App) saveSpace() {
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
-		cl := tasks.NewClient(env.Base, nil, env.Token)
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		var saved tasks.Space
 		var err error
 		if edit == "new" {
@@ -1441,7 +1576,7 @@ func (a *App) deleteSpace(id string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
-		cl := tasks.NewClient(env.Base, nil, env.Token)
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		err := cl.DeleteSpace(ctx, id)
 		a.updateQuiet(func() {
 			cur := a.tasks

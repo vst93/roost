@@ -555,6 +555,7 @@ type App struct {
 	tasks                      *tasksOverview
 	taskCaps                   map[core.SourceID]taskCap
 	taskCapSeq                 int
+	sshTaskEnvs                map[core.SourceID]tasksEnv
 	confirm                    confirmState
 	updates                    updateState
 	updateHooks                updateHooks
