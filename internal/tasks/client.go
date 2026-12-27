@@ -277,3 +277,45 @@ func (c *Client) ApproveTask(ctx context.Context, id, candidateSHA string) (Task
 	}
 	return body.Task, nil
 }
+
+// BrowseDirs reads GET /v1/git/browse?dir=.
+func (c *Client) BrowseDirs(ctx context.Context, dir string) (DirListing, error) {
+	q := url.Values{}
+	q.Set("dir", dir)
+	var listing DirListing
+	if err := c.do(ctx, http.MethodGet, "/v1/git/browse?"+q.Encode(), nil, &listing); err != nil {
+		return DirListing{}, err
+	}
+	if listing.Entries == nil {
+		listing.Entries = []DirEntry{}
+	}
+	return listing, nil
+}
+
+// InspectRepo reads GET /v1/git/inspect?dir=&branch=.
+func (c *Client) InspectRepo(ctx context.Context, dir, branch string) (RepoInfo, error) {
+	q := url.Values{}
+	q.Set("dir", dir)
+	q.Set("branch", branch)
+	var info RepoInfo
+	if err := c.do(ctx, http.MethodGet, "/v1/git/inspect?"+q.Encode(), nil, &info); err != nil {
+		return RepoInfo{}, err
+	}
+	return info, nil
+}
+
+// InitRepo posts POST /v1/git/init.
+func (c *Client) InitRepo(ctx context.Context, dir, branch, name, email string, commit bool) (InitResult, error) {
+	payload := map[string]any{
+		"dir":    dir,
+		"branch": branch,
+		"name":   name,
+		"email":  email,
+		"commit": commit,
+	}
+	var res InitResult
+	if err := c.do(ctx, http.MethodPost, "/v1/git/init", payload, &res); err != nil {
+		return InitResult{}, err
+	}
+	return res, nil
+}

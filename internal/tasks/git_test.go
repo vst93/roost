@@ -3,6 +3,9 @@ package tasks
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -206,5 +209,87 @@ func TestInitRepoNeedsIdentity(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		t.Fatalf(".git missing: %v", err)
+	}
+}
+
+func TestListDirsAndClientGitMethods(t *testing.T) {
+	hermeticGit(t)
+	ctx := context.Background()
+	tmp := t.TempDir()
+	for _, d := range []string{"a", "b", "repo/.git"} {
+		if err := os.MkdirAll(filepath.Join(tmp, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(tmp, ".hidden"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	listing, err := ListDirs(ctx, tmp+"/./")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listing.Dir != filepath.Clean(tmp) {
+		t.Fatalf("dir = %q", listing.Dir)
+	}
+	if listing.Parent != filepath.Dir(tmp) {
+		t.Fatalf("parent = %q", listing.Parent)
+	}
+	if len(listing.Entries) != 3 || listing.Entries[0].Name != "a" ||
+		listing.Entries[1].Name != "b" || listing.Entries[2].Name != "repo" {
+		t.Fatalf("entries = %+v", listing.Entries)
+	}
+	if listing.Entries[0].IsRepo || listing.Entries[1].IsRepo || !listing.Entries[2].IsRepo {
+		t.Fatalf("repo flags = %+v", listing.Entries)
+	}
+
+	if _, err := ListDirs(ctx, filepath.Join(tmp, "nope")); err == nil {
+		t.Fatal("missing dir did not fail")
+	}
+	empty, err := ListDirs(ctx, filepath.Join(tmp, "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(empty.Entries) != 0 || empty.Entries == nil {
+		t.Fatalf("empty entries = %#v", empty.Entries)
+	}
+
+	_, h := newTestAPI(t)
+	rec := doJSON(t, h, http.MethodGet, "/git/browse?dir="+url.QueryEscape(tmp), "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"is_repo":true`) {
+		t.Fatalf("browse status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodPost, "/git/browse", "", nil)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("browse POST status = %d", rec.Code)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1")
+		h.ServeHTTP(w, r2)
+	}))
+	t.Cleanup(srv.Close)
+	c := NewClient(srv.URL, srv.Client(), "")
+	got, err := c.BrowseDirs(ctx, tmp)
+	if err != nil || len(got.Entries) != 3 || !got.Entries[2].IsRepo {
+		t.Fatalf("client browse = %+v err=%v", got, err)
+	}
+	repo := filepath.Join(tmp, "repo")
+	gitIn(t, repo, "init", "-b", "main")
+	info, err := c.InspectRepo(ctx, repo, "main")
+	if err != nil || !info.IsRepo {
+		t.Fatalf("client inspect = %+v err=%v", info, err)
+	}
+	fresh := filepath.Join(tmp, "b")
+	initRes, err := c.InitRepo(ctx, fresh, "main", "", "", false)
+	if err != nil || !initRes.Info.IsRepo {
+		t.Fatalf("client init = %+v err=%v", initRes, err)
+	}
+	if _, err := c.InspectRepo(ctx, repo, ""); err == nil {
+		t.Fatal("client inspect accepted empty branch")
+	}
+	if _, err := c.BrowseDirs(ctx, filepath.Join(tmp, "nope")); err == nil {
+		t.Fatal("client browse accepted missing dir")
 	}
 }

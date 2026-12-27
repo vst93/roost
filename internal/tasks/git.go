@@ -538,3 +538,62 @@ func PushBranch(ctx context.Context, repoDir, remote, branch string) (string, er
 	}
 	return strings.TrimSpace(out), nil
 }
+
+// DirEntry is one subdirectory offered by the directory browser.
+type DirEntry struct {
+	Name   string `json:"name"`
+	IsRepo bool   `json:"is_repo"`
+}
+
+// DirListing is the response of the directory browser.
+type DirListing struct {
+	Dir     string     `json:"dir"`
+	Parent  string     `json:"parent,omitempty"`
+	Entries []DirEntry `json:"entries"`
+}
+
+// ListDirs lists the subdirectories of dir (default: the user's home). Hidden
+// entries (leading dot) are skipped. IsRepo marks a child containing .git.
+func ListDirs(ctx context.Context, dir string) (DirListing, error) {
+	if err := ctx.Err(); err != nil {
+		return DirListing{}, err
+	}
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return DirListing{}, ValidationError{Field: "dir", Problem: "cannot determine home directory"}
+		}
+		dir = home
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return DirListing{}, ValidationError{Field: "dir", Problem: "must be an existing directory"}
+	}
+	dir = filepath.Clean(abs)
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return DirListing{}, ValidationError{Field: "dir", Problem: "must be an existing directory"}
+	}
+	des, err := os.ReadDir(dir)
+	if err != nil {
+		return DirListing{}, ValidationError{Field: "dir", Problem: "cannot read directory: " + err.Error()}
+	}
+	listing := DirListing{Dir: dir, Entries: []DirEntry{}}
+	if parent := filepath.Dir(dir); parent != dir {
+		listing.Parent = parent
+	}
+	for _, e := range des {
+		name := e.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		full := filepath.Join(dir, name)
+		fi, err := os.Stat(full)
+		if err != nil || !fi.IsDir() {
+			continue
+		}
+		_, gitErr := os.Stat(filepath.Join(full, ".git"))
+		listing.Entries = append(listing.Entries, DirEntry{Name: name, IsRepo: gitErr == nil})
+	}
+	return listing, nil
+}
