@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -149,6 +150,41 @@ type tasksOverview struct {
 	createBusy bool
 	titleSig   *ui.Signal[string]
 	bodySig    *ui.Signal[string]
+
+	// Space management: managing swaps the list for the spaces view, and
+	// spaceEdit is the open form ("" none, "new" create, else space id).
+	managing  bool
+	spaceEdit string
+	spaceErr  string
+	delID     string
+	sf        *spaceForm
+}
+
+// spaceForm is the space create/edit form's state. Signals are created when
+// the form opens and write back to the plain fields.
+type spaceForm struct {
+	ID           string
+	Revision     int64
+	Name         string
+	BaseDir      string
+	Branch       string
+	Agent        string
+	Concurrency  string
+	Setup        string
+	Verify       string
+	Cleanup      string
+	AutoPush     bool
+	ManualAccept bool
+	err          string
+	busy         bool
+	nameSig      *ui.Signal[string]
+	dirSig       *ui.Signal[string]
+	branchSig    *ui.Signal[string]
+	agentSig     *ui.Signal[string]
+	concSig      *ui.Signal[string]
+	setupSig     *ui.Signal[string]
+	verifySig    *ui.Signal[string]
+	cleanupSig   *ui.Signal[string]
 }
 
 func (a *App) openTasks() {
@@ -171,6 +207,11 @@ func (a *App) openTasks() {
 	t.detailErr = ""
 	t.actionErr = ""
 	t.busy = false
+	t.managing = false
+	t.spaceEdit = ""
+	t.spaceErr = ""
+	t.delID = ""
+	t.sf = nil
 	if envs := a.usableTaskEnvs(); len(envs) > 0 {
 		t.env = envs[0].Source
 	}
@@ -289,6 +330,11 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 	t.detail = nil
 	t.runs = nil
 	t.events = nil
+	t.delID = ""
+	t.managing = false
+	t.spaceEdit = ""
+	t.sf = nil
+	t.spaceErr = ""
 	a.refreshTasks()
 }
 
@@ -305,6 +351,11 @@ func (a *App) selectTasksSpace(id string) {
 	t.detail = nil
 	t.runs = nil
 	t.events = nil
+	t.delID = ""
+	t.spaceEdit = ""
+	t.sf = nil
+	t.spaceErr = ""
+	t.managing = false
 	a.refreshTasks()
 }
 
@@ -609,6 +660,10 @@ func (a *App) tasksSignature() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr)
+	fmt.Fprintf(&b, "m:%t:%s:%s:%s|", t.managing, t.spaceEdit, t.delID, t.spaceErr)
+	if t.sf != nil {
+		fmt.Fprintf(&b, "f:%t:%s|", t.sf.busy, t.sf.err)
+	}
 	if t.detail != nil {
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
 	}
@@ -645,9 +700,19 @@ func (a *App) tasksBody() {
 	ui.Column().Style(s.Gap(Space4)).Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 			ui.Text(S("tasks.title")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
-			if t.space != "" && t.task == "" && !t.creating {
+			if t.space != "" && t.task == "" && !t.creating && !t.managing {
 				a.button(S("tasks.new")).OnClick(func() {
 					a.openTaskCreate()
+				})
+			}
+			if t.task == "" && !t.creating {
+				a.button(S("tasks.spaces.manage")).OnClick(func() {
+					t.managing = !t.managing
+					t.spaceEdit = ""
+					t.spaceErr = ""
+					t.delID = ""
+					t.sf = nil
+					a.refresh()
 				})
 			}
 			bareIconSquare("close", S("tasks.title"), a.actionSize()).OnClick(func() {
@@ -705,8 +770,18 @@ func (a *App) tasksBody() {
 		}
 	case t.loading && !t.loaded:
 		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+	case t.managing:
+		a.tasksSpacesBody(t)
 	case t.space == "":
-		ui.Text(S("tasks.noSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+		if t.loaded && len(t.spaces) == 0 {
+			ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+			a.button(S("tasks.spaces.new")).OnClick(func() {
+				t.managing = true
+				a.openSpaceForm("new")
+			})
+		} else if len(t.spaces) > 0 {
+			a.tasksSpacesBody(t)
+		}
 	case t.creating:
 		a.taskCreateForm(t)
 	default:
@@ -937,6 +1012,355 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 	if t.actionErr != "" {
 		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
 	}
+}
+
+// openSpaceForm shows the space create/edit form; id "new" is a blank space.
+func (a *App) openSpaceForm(id string) {
+	t := a.tasks
+	if t == nil {
+		return
+	}
+	sf := &spaceForm{ID: id}
+	if id != "new" {
+		for _, sp := range t.spaces {
+			if sp.ID != id {
+				continue
+			}
+			sf.ID = sp.ID
+			sf.Revision = sp.Revision
+			sf.Name = sp.Name
+			sf.BaseDir = sp.BaseDir
+			sf.Branch = sp.TargetBranch
+			sf.Agent = sp.Agent
+			if sp.Concurrency > 0 {
+				sf.Concurrency = strconv.Itoa(sp.Concurrency)
+			}
+			sf.Setup = sp.Hooks.Setup
+			sf.Verify = sp.Hooks.Verify
+			sf.Cleanup = sp.Hooks.Cleanup
+			sf.AutoPush = sp.AutoPush
+			sf.ManualAccept = sp.ManualAccept
+			break
+		}
+	}
+	sf.nameSig = ui.NewSignal(sf.Name)
+	sf.dirSig = ui.NewSignal(sf.BaseDir)
+	sf.branchSig = ui.NewSignal(sf.Branch)
+	sf.agentSig = ui.NewSignal(sf.Agent)
+	sf.concSig = ui.NewSignal(sf.Concurrency)
+	sf.setupSig = ui.NewSignal(sf.Setup)
+	sf.verifySig = ui.NewSignal(sf.Verify)
+	sf.cleanupSig = ui.NewSignal(sf.Cleanup)
+	t.sf = sf
+	t.spaceEdit = id
+	t.delID = ""
+	t.spaceErr = ""
+	a.refresh()
+}
+
+// closeSpaceForm leaves the form without saving.
+func (a *App) closeSpaceForm() {
+	t := a.tasks
+	if t == nil || (t.sf != nil && t.sf.busy) {
+		return
+	}
+	t.spaceEdit = ""
+	t.sf = nil
+	t.delID = ""
+	a.refresh()
+}
+
+// saveSpace creates or updates the space in the open form and reloads the
+// list on success, keeping the form with the server's message on failure.
+func (a *App) saveSpace() {
+	t := a.tasks
+	if t == nil || t.sf == nil || t.sf.busy {
+		return
+	}
+	sf := t.sf
+	name := strings.TrimSpace(sf.Name)
+	dir := strings.TrimSpace(sf.BaseDir)
+	branch := strings.TrimSpace(sf.Branch)
+	agent := strings.TrimSpace(sf.Agent)
+	if name == "" || dir == "" || branch == "" || agent == "" {
+		sf.err = S("tasks.spaces.need")
+		a.refresh()
+		return
+	}
+	conc := 0
+	if v := strings.TrimSpace(sf.Concurrency); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			sf.err = err.Error()
+			a.refresh()
+			return
+		}
+		conc = n
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		sf.err = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	edit := t.spaceEdit
+	var sp tasks.Space
+	if edit != "new" {
+		found := false
+		for _, ex := range t.spaces {
+			if ex.ID == edit {
+				sp = ex
+				found = true
+				break
+			}
+		}
+		if !found {
+			sf.err = S("tasks.noEnv")
+			a.refresh()
+			return
+		}
+	}
+	sp.Name = name
+	sp.BaseDir = dir
+	sp.TargetBranch = branch
+	sp.Agent = agent
+	sp.Concurrency = conc
+	sp.AutoPush = sf.AutoPush
+	sp.ManualAccept = sf.ManualAccept
+	sp.Hooks = tasks.Hooks{
+		Setup:   strings.TrimSpace(sf.Setup),
+		Verify:  strings.TrimSpace(sf.Verify),
+		Cleanup: strings.TrimSpace(sf.Cleanup),
+	}
+	sf.busy = true
+	sf.err = ""
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, nil, env.Token)
+		var saved tasks.Space
+		var err error
+		if edit == "new" {
+			saved, err = cl.CreateSpace(ctx, sp)
+		} else {
+			saved, err = cl.UpdateSpace(ctx, sp)
+		}
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.sf != sf {
+				return
+			}
+			sf.busy = false
+			if err != nil {
+				sf.err = err.Error()
+				a.bump()
+				return
+			}
+			cur.managing = false
+			cur.spaceEdit = ""
+			cur.sf = nil
+			cur.delID = ""
+			cur.spaceErr = ""
+			cur.space = saved.ID
+			a.refreshTasks()
+		})
+	}()
+}
+
+// deleteSpace removes a space in the background and reloads the list on
+// success, keeping the server's message on failure.
+func (a *App) deleteSpace(id string) {
+	t := a.tasks
+	if t == nil || id == "" {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		t.spaceErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, nil, env.Token)
+		err := cl.DeleteSpace(ctx, id)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil {
+				return
+			}
+			if err != nil {
+				cur.spaceErr = err.Error()
+				a.bump()
+				return
+			}
+			if cur.space == id {
+				cur.space = ""
+				cur.list = nil
+				cur.loaded = false
+			}
+			cur.delID = ""
+			cur.spaceErr = ""
+			a.refreshTasks()
+		})
+	}()
+}
+
+// tasksSpacesBody shows the space manager: the space list with edit and
+// delete, or the open form.
+func (a *App) tasksSpacesBody(t *tasksOverview) {
+	if t.spaceEdit != "" {
+		a.tasksSpaceForm(t)
+		return
+	}
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		a.button(S("tasks.spaces.new")).OnClick(func() {
+			a.openSpaceForm("new")
+		})
+	})
+	if t.spaceErr != "" {
+		ui.Text(t.spaceErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+	}
+	if len(t.spaces) == 0 && !t.loading {
+		ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+		return
+	}
+	ui.ScrollView().Key("tasks-spaces").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+			for _, sp := range t.spaces {
+				sp := sp
+				ui.Row().Key(sp.ID).Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space8, Space8)).Children(func() {
+					ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+						name := sp.Name
+						if name == "" {
+							name = sp.ID
+						}
+						ui.Text(name).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+						ui.Text(sp.BaseDir).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+						ui.Text(sp.TargetBranch+" · "+sp.Agent).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true))
+					})
+					a.button(S("tasks.spaces.edit")).OnClick(func() {
+						a.openSpaceForm(sp.ID)
+					})
+					label := S("tasks.spaces.delete")
+					if t.delID == sp.ID {
+						label = S("tasks.spaces.confirm")
+					}
+					a.button(label).OnClick(func() {
+						if t.delID != sp.ID {
+							t.delID = sp.ID
+							a.refresh()
+							return
+						}
+						a.deleteSpace(sp.ID)
+					})
+				})
+			}
+		})
+	})
+}
+
+// tasksSpaceForm renders the create/edit form: fields, checkboxes, save and
+// cancel.
+func (a *App) tasksSpaceForm(t *tasksOverview) {
+	sf := t.sf
+	if sf == nil {
+		return
+	}
+	if sf.nameSig == nil {
+		sf.nameSig = ui.NewSignal(sf.Name)
+	}
+	if sf.dirSig == nil {
+		sf.dirSig = ui.NewSignal(sf.BaseDir)
+	}
+	if sf.branchSig == nil {
+		sf.branchSig = ui.NewSignal(sf.Branch)
+	}
+	if sf.agentSig == nil {
+		sf.agentSig = ui.NewSignal(sf.Agent)
+	}
+	if sf.concSig == nil {
+		sf.concSig = ui.NewSignal(sf.Concurrency)
+	}
+	if sf.setupSig == nil {
+		sf.setupSig = ui.NewSignal(sf.Setup)
+	}
+	if sf.verifySig == nil {
+		sf.verifySig = ui.NewSignal(sf.Verify)
+	}
+	if sf.cleanupSig == nil {
+		sf.cleanupSig = ui.NewSignal(sf.Cleanup)
+	}
+	nameSig, dirSig, branchSig := sf.nameSig, sf.dirSig, sf.branchSig
+	agentSig, concSig := sf.agentSig, sf.concSig
+	setupSig, verifySig, cleanupSig := sf.setupSig, sf.verifySig, sf.cleanupSig
+	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) { sf.Name = v })
+	ui.Watch(func() string { return dirSig.Get() }, func(v, _ string) { sf.BaseDir = v })
+	ui.Watch(func() string { return branchSig.Get() }, func(v, _ string) { sf.Branch = v })
+	ui.Watch(func() string { return agentSig.Get() }, func(v, _ string) { sf.Agent = v })
+	ui.Watch(func() string { return concSig.Get() }, func(v, _ string) { sf.Concurrency = v })
+	ui.Watch(func() string { return setupSig.Get() }, func(v, _ string) { sf.Setup = v })
+	ui.Watch(func() string { return verifySig.Get() }, func(v, _ string) { sf.Verify = v })
+	ui.Watch(func() string { return cleanupSig.Get() }, func(v, _ string) { sf.Cleanup = v })
+	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().Key("tasks-space-form").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+				name := a.formInput(nameSig)
+				name.Label(S("tasks.space.name"))
+				name.Element = name.Element.Style(s.Width(s.Fill))
+				dir := a.formInput(dirSig)
+				dir.Label(S("tasks.space.dir"))
+				dir.Element = dir.Element.Style(s.Width(s.Fill))
+				branch := a.formInput(branchSig)
+				branch.Label(S("tasks.space.branch"))
+				branch.Element = branch.Element.Style(s.Width(s.Fill))
+				agent := a.formInput(agentSig)
+				agent.Label(S("tasks.space.agent"))
+				agent.Element = agent.Element.Style(s.Width(s.Fill))
+				conc := a.formInput(concSig)
+				conc.Label(S("tasks.space.concurrency"))
+				conc.Element = conc.Element.Style(s.Width(s.Fill))
+				ui.Text(S("tasks.space.hooks")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+				setup := a.formInput(setupSig)
+				setup.Label(S("tasks.space.setup"))
+				setup.Element = setup.Element.Style(s.Width(s.Fill))
+				verify := a.formInput(verifySig)
+				verify.Label(S("tasks.space.verify"))
+				verify.Element = verify.Element.Style(s.Width(s.Fill))
+				cleanup := a.formInput(cleanupSig)
+				cleanup.Label(S("tasks.space.cleanup"))
+				cleanup.Element = cleanup.Element.Style(s.Width(s.Fill))
+				autoPush := ui.NewSignal(sf.AutoPush)
+				ui.Checkbox(autoPush, S("tasks.space.autoPush")).Style(s.FontSize(12))
+				ui.Watch(func() bool { return autoPush.Get() }, func(v, _ bool) { sf.AutoPush = v })
+				manualAccept := ui.NewSignal(sf.ManualAccept)
+				ui.Checkbox(manualAccept, S("tasks.space.manualAccept")).Style(s.FontSize(12))
+				ui.Watch(func() bool { return manualAccept.Get() }, func(v, _ bool) { sf.ManualAccept = v })
+			})
+		})
+		if sf.err != "" {
+			ui.Text(sf.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		}
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			save := a.primaryButton(S("tasks.spaces.save")).Disabled(sf.busy)
+			save.OnClick(func() {
+				a.saveSpace()
+			})
+			a.button(S("tasks.cancel")).Disabled(sf.busy).OnClick(func() {
+				a.closeSpaceForm()
+			})
+		})
+	})
 }
 
 // shortTaskID keeps the tail of a task id, which is the part a person can tell

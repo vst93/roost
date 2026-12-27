@@ -193,6 +193,101 @@ func TestTaskCreateForm(t *testing.T) {
 	a.closeTasks()
 }
 
+// The space manager creates a space from a blank form, edits it (revision
+// goes up), and deletes it after the two-step confirm, with the manager's
+// labels in the UI.
+func TestTaskSpacesManageCRUD(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = r.URL.Path[3:]
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay"}
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.loaded && !a.tasks.loading
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.spaces.manage")) || !tt.HasText(S("tasks.spaces.empty")) || !tt.HasText(S("tasks.spaces.new")) {
+		t.Fatalf("empty spaces view missing its labels; texts = %q", tt.Texts())
+	}
+	a.tasks.managing = true
+	a.openSpaceForm("new")
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.spaces.save")) || !tt.HasText(S("tasks.space.dir")) {
+		t.Fatalf("space form missing its labels; texts = %q", tt.Texts())
+	}
+	a.tasks.sf.Name = "demo"
+	a.tasks.sf.BaseDir = t.TempDir()
+	a.tasks.sf.Branch = "main"
+	a.tasks.sf.Agent = "claude"
+	a.tasks.sf.Concurrency = "2"
+	a.saveSpace()
+	waitForApp(t, a, func() bool {
+		return len(a.tasks.spaces) == 1 && a.tasks.space == a.tasks.spaces[0].ID
+	})
+	sp := a.tasks.spaces[0]
+	if sp.Name != "demo" || sp.Executor != "herdr-tui" || sp.Concurrency != 2 || a.tasks.spaceEdit != "" || a.tasks.managing {
+		t.Fatalf("created space = %+v, edit=%q managing=%t", sp, a.tasks.spaceEdit, a.tasks.managing)
+	}
+
+	a.tasks.managing = true
+	a.openSpaceForm(sp.ID)
+	a.tasks.sf.Name = "renamed"
+	a.saveSpace()
+	waitForApp(t, a, func() bool {
+		for _, cur := range a.tasks.spaces {
+			if cur.ID == sp.ID && cur.Name == "renamed" {
+				return true
+			}
+		}
+		return false
+	})
+	edited := a.tasks.spaces[0]
+	if edited.Revision <= sp.Revision {
+		t.Fatalf("revision = %d, want > %d", edited.Revision, sp.Revision)
+	}
+
+	a.tasks.managing = true
+	a.tasks.delID = sp.ID
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.spaces.confirm")) || !tt.HasText(S("tasks.spaces.edit")) {
+		t.Fatalf("space row missing edit or confirm; texts = %q", tt.Texts())
+	}
+	a.deleteSpace(sp.ID)
+	waitForApp(t, a, func() bool {
+		return a.tasks.loaded && !a.tasks.loading && len(a.tasks.spaces) == 0
+	})
+	if a.tasks.space != "" || a.tasks.delID != "" || a.tasks.spaceErr != "" {
+		t.Fatalf("after delete space=%q delID=%q err=%q", a.tasks.space, a.tasks.delID, a.tasks.spaceErr)
+	}
+	a.closeTasks()
+}
+
 // capabilitiesServer answers GET /v1/capabilities with enabled, or 404 when
 // the connection does not serve Tasks.
 func capabilitiesServer(t *testing.T, enabled bool) *httptest.Server {
