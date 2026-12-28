@@ -2462,6 +2462,9 @@ func (a *App) tasksBody() {
 	if t.err != "" {
 		ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
 	}
+	if t.actionErr != "" && t.task == "" && t.view != "queue" {
+		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+	}
 	if t.task != "" {
 		a.taskDetailBody(t)
 		ui.Text(S("tasks.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
@@ -3122,13 +3125,13 @@ func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task) {
 	card.OnClick(func() { a.openTaskDetail(tk.ID) })
 }
 
-func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error) {
+func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok func()) {
 	t := a.tasks
 	if t == nil || t.busy {
 		return
 	}
-	env, ok := a.tasksEnvByID(t.env)
-	if !ok {
+	env, okEnv := a.tasksEnvByID(t.env)
+	if !okEnv {
 		t.actionErr = S("tasks.noEnv")
 		a.refresh()
 		return
@@ -3156,6 +3159,10 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error) {
 				a.bump()
 				return
 			}
+			cur.actionErr = ""
+			if ok != nil {
+				ok()
+			}
 			a.refreshTasks()
 		})
 	}()
@@ -3165,14 +3172,14 @@ func (a *App) queueReorder(id string, position int) {
 	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
 		_, err := cl.ReorderTask(ctx, id, position)
 		return err
-	})
+	}, nil)
 }
 
 func (a *App) queueRunNow(id string) {
 	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
 		_, err := cl.RunTaskNow(ctx, id)
 		return err
-	})
+	}, nil)
 }
 
 // fetchQueueDetails reads explain for queued tasks (bounded to 20) and the
@@ -3235,6 +3242,133 @@ func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task)
 	}
 	wg.Wait()
 	return explain, runs
+}
+
+// taskCardMore is the small "⋯" control on a board or list card: it opens the
+// card's move menu without taking width from the title.
+func (a *App) taskCardMore(t *tasksOverview, tk tasks.Task) ui.Element {
+	label := S("tasks.card.more")
+	more := a.button("").Style(s.MinHeight(0), s.Padding(Space4, Space8), s.NoShrink(true)).Label(label).Tooltip(label)
+	more = more.Children(func() {
+		ui.Icon(icon("more")).Style(s.Width(14), s.Height(14), s.TextColor(a.pal.Text2))
+	})
+	return a.menuButton(more, a.taskCardMenu(t, tk))
+}
+
+// taskCardMenu fills the card's "⋯" menu: open the ticket, the state moves its
+// current state allows, queue ordering for queued cards and cancel.
+func (a *App) taskCardMenu(t *tasksOverview, tk tasks.Task) func(*appMenu) {
+	return func(m *appMenu) {
+		m.Item(S("tasks.card.open")).OnClick(func() { a.openTaskDetail(tk.ID) })
+		switch tk.State {
+		case tasks.StateBacklog:
+			m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
+		case tasks.StateQueued:
+			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+			if queued := a.queuedSiblings(t, tk.SpaceID); len(queued) > 1 {
+				idx := -1
+				for i, q := range queued {
+					if q.ID == tk.ID {
+						idx = i
+						break
+					}
+				}
+				if idx >= 0 {
+					m.Separator()
+					up := m.Item(S("tasks.card.move.up")).OnClick(func() { a.moveCardQueued(tk, -1) })
+					if idx == 0 {
+						up.Disabled(true)
+					}
+					down := m.Item(S("tasks.card.move.down")).OnClick(func() { a.moveCardQueued(tk, 1) })
+					if idx == len(queued)-1 {
+						down.Disabled(true)
+					}
+				}
+			}
+		case tasks.StateReview:
+			m.Item(S("tasks.card.move.todo")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
+			m.Item(S("tasks.action.accept")).OnClick(func() { a.acceptTaskAction(tk.ID) })
+			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+		case tasks.StateRunning, tasks.StateBlocked, tasks.StateIntegrating:
+			m.Separator()
+			m.Item(S("tasks.card.runningHint")).Disabled(true)
+		case tasks.StateCanceled:
+			m.Item(S("tasks.card.move.review")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateReview)) })
+		}
+		if tk.State != tasks.StateDone && tk.State != tasks.StateCanceled {
+			m.Separator()
+			m.Item(S("tasks.card.cancel")).Danger().OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
+		}
+	}
+}
+
+// moveTaskAction posts a manual state move for a card and reloads the list; a
+// failure lands in the tasks page's error bar.
+func (a *App) moveTaskAction(id, state string) {
+	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+		_, _, err := cl.TaskAction(ctx, id, "move", state)
+		return err
+	}, func() {
+		a.toast(a.taskStateLabel(tasks.State(state)))
+	})
+}
+
+// acceptTaskAction accepts a review task from a card menu and reloads the list.
+func (a *App) acceptTaskAction(id string) {
+	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+		_, err := cl.AcceptTask(ctx, id)
+		return err
+	}, func() { a.toast(S("tasks.action.accept")) })
+}
+
+// queuedSiblings returns the same-space queued tasks in queue order.
+func (a *App) queuedSiblings(t *tasksOverview, spaceID string) []tasks.Task {
+	if t == nil {
+		return nil
+	}
+	var queued []tasks.Task
+	for _, q := range t.list {
+		if q.State == tasks.StateQueued && (spaceID == "" || q.SpaceID == spaceID) {
+			queued = append(queued, q)
+		}
+	}
+	sort.SliceStable(queued, func(i, j int) bool {
+		if queued[i].Position != queued[j].Position {
+			return queued[i].Position < queued[j].Position
+		}
+		if queued[i].Priority != queued[j].Priority {
+			return queued[i].Priority > queued[j].Priority
+		}
+		if !queued[i].CreatedAt.Equal(queued[j].CreatedAt) {
+			return queued[i].CreatedAt.Before(queued[j].CreatedAt)
+		}
+		return queued[i].ID < queued[j].ID
+	})
+	return queued
+}
+
+// moveCardQueued moves a queued task one slot up (delta -1) or down (+1) in
+// its space's queue by posting the target 0-based position.
+func (a *App) moveCardQueued(tk tasks.Task, delta int) {
+	queued := a.queuedSiblings(a.tasks, tk.SpaceID)
+	idx := -1
+	for i, q := range queued {
+		if q.ID == tk.ID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return
+	}
+	pos := idx + delta
+	if pos < 0 || pos >= len(queued) {
+		return
+	}
+	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+		_, err := cl.ReorderTask(ctx, tk.ID, pos)
+		return err
+	}, nil)
 }
 
 // taskCard is one ticket row in the list: state pill, title, id and priority.
@@ -3316,6 +3450,7 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task) {
 				if len(meta) > 0 {
 					ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				}
+				a.taskCardMore(t, tk)
 			})
 			if tk.Priority > 0 {
 				ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
@@ -3564,7 +3699,7 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 								return
 							}
 							for _, tk := range items {
-								a.taskBoardCard(tk)
+								a.taskBoardCard(t, tk)
 							}
 						})
 					})
@@ -3575,7 +3710,7 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 }
 
 // taskBoardCard is one compact ticket card on the board.
-func (a *App) taskBoardCard(tk tasks.Task) {
+func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 	card := ui.Box().Key(tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
 		s.Background(a.pal.Elevated), s.Gap(Space4),
@@ -3589,6 +3724,7 @@ func (a *App) taskBoardCard(tk tasks.Task) {
 				if tk.Priority > 0 {
 					ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
+				a.taskCardMore(t, tk)
 			})
 			if reply := a.tasks.lastReply[tk.ID]; reply != "" {
 				ui.Text("· "+taskReplySummary(reply)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))

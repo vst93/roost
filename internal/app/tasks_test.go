@@ -2540,6 +2540,130 @@ func queueMockServer(t *testing.T, list []tasks.Task, explain map[string]tasks.T
 	return srv, read
 }
 
+// cardMenuMockServer serves the task reads a board or list needs and records
+// each move/reorder POST as "METHOD path body". It also counts GET /v1/tasks
+// so a test can tell the list was refreshed after an action.
+func cardMenuMockServer(t *testing.T, list []tasks.Task) (*httptest.Server, func() []string, func() int) {
+	t.Helper()
+	var mu sync.Mutex
+	var calls []string
+	gets := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		path := r.URL.Path
+		switch {
+		case path == "/v1/capabilities" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case path == "/v1/task-spaces" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","concurrency":2,"revision":1}]}`))
+		case path == "/v1/task-agents" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"agents":[]}`))
+		case path == "/v1/task-host" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":0,"queued":0}}`))
+		case path == "/v1/inbox" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"items":[],"counts":{}}`))
+		case path == "/v1/tasks" && r.Method == http.MethodGet:
+			mu.Lock()
+			gets++
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": list})
+		case strings.HasSuffix(path, "/move") && r.Method == http.MethodPost:
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			calls = append(calls, r.Method+" "+path+" "+string(b))
+			mu.Unlock()
+			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tasks/"), "/move")
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: id, SpaceID: "sp1", State: tasks.StateQueued}})
+		case strings.HasSuffix(path, "/reorder") && r.Method == http.MethodPost:
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			calls = append(calls, r.Method+" "+path+" "+string(b))
+			mu.Unlock()
+			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tasks/"), "/reorder")
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: id, SpaceID: "sp1", State: tasks.StateQueued}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	read := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), calls...)
+	}
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return gets
+	}
+	return srv, read, count
+}
+
+// newTasksMockApp wires a relay task source to svc and opens the panel on sp1.
+func newTasksMockApp(t *testing.T, svc *httptest.Server, view string) *App {
+	t.Helper()
+	a := newTestNoSource(t)
+	t.Cleanup(func() { a.client.Close() })
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true, view: view}
+	a.screen.Set(ScreenTasks)
+	return a
+}
+
+// The board card menu adds a backlog ticket to the queue through the move
+// endpoint and rereads the list.
+func TestBoardCardMoveToQueue(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "tb1", SpaceID: "sp1", Number: 1, Title: "Backlog one", State: tasks.StateBacklog},
+	}
+	svc, calls, gets := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "board")
+
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 1
+	})
+	before := gets()
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText("Backlog one") {
+		t.Fatalf("board missing the backlog card; texts = %q", tt.Texts())
+	}
+	a.moveTaskAction("tb1", string(tasks.StateQueued))
+	waitForApp(t, a, func() bool {
+		return len(calls()) > 0 && gets() > before
+	})
+	if got := calls()[0]; got != `POST /v1/tasks/tb1/move {"state":"queued"}` {
+		t.Fatalf("move call = %s, want POST /v1/tasks/tb1/move {\"state\":\"queued\"}", got)
+	}
+}
+
+// Moving a queued card up posts the neighbour's zero-based position.
+func TestCardMoveUpReorders(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "tq1", SpaceID: "sp1", Number: 1, Position: 1, Title: "Alpha", State: tasks.StateQueued},
+		{ID: "tq2", SpaceID: "sp1", Number: 2, Position: 2, Title: "Beta", State: tasks.StateQueued},
+	}
+	svc, calls, _ := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "board")
+
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 2
+	})
+	a.moveCardQueued(list[1], -1)
+	waitForApp(t, a, func() bool { return len(calls()) > 0 })
+	if got := calls()[0]; got != `POST /v1/tasks/tq2/reorder {"position":0}` {
+		t.Fatalf("reorder call = %s, want POST /v1/tasks/tq2/reorder {\"position\":0}", got)
+	}
+}
+
 // The queue view lists running tasks and queued tasks in position order,
 // shows why a queued task is blocked, and posts a reorder to the task's new
 // queue position.
