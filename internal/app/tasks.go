@@ -378,6 +378,9 @@ type tasksOverview struct {
 	detail    *tasks.Task
 	runs      []tasks.Run
 	events    []tasks.Event
+	// lastReply keeps the newest agent reply per task id, read from the events
+	// the detail view already loads; list and board cards show it.
+	lastReply map[string]string
 	detailErr string
 	busy      bool
 	actionErr string
@@ -703,12 +706,10 @@ func (a *App) createTask() {
 		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
-		created, err := cl.CreateTask(ctx, tasks.Task{
+		_, err := cl.CreateTask(ctx, tasks.Task{
 			SpaceID: space, AgentID: agentID, Title: title, Body: body, Priority: prio, Delivery: delivery, Deps: deps,
+			Start: autoStart,
 		})
-		if err == nil && autoStart {
-			_, _, _ = cl.TaskAction(ctx, created.ID, "start", "")
-		}
 		a.updateQuiet(func() {
 			cur := a.tasks
 			if cur == nil {
@@ -1023,6 +1024,7 @@ func (a *App) openTaskDetail(id string) {
 				cur.detail = &task
 				cur.runs = runs
 				cur.events = tailEvents(events, 20)
+				cur.recordLastReply(id, events)
 			}
 			a.bump()
 		})
@@ -1067,6 +1069,7 @@ func (a *App) reloadTaskDetail(id string) {
 			cur.detail = &task
 			cur.runs = runs
 			cur.events = tailEvents(events, 20)
+			cur.recordLastReply(id, events)
 			a.bump()
 		})
 	}()
@@ -1078,6 +1081,70 @@ func tailEvents(events []tasks.Event, n int) []tasks.Event {
 		return events
 	}
 	return events[len(events)-n:]
+}
+
+// recordLastReply keeps the newest agent reply of one task, taken from the
+// events the detail view already read.
+func (t *tasksOverview) recordLastReply(id string, events []tasks.Event) {
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind != "task.agent.reply" {
+			continue
+		}
+		text := taskEventReplyText(events[i])
+		if text == "" {
+			continue
+		}
+		if t.lastReply == nil {
+			t.lastReply = map[string]string{}
+		}
+		t.lastReply[id] = text
+		return
+	}
+}
+
+// taskEventReplyText is the agent's answer carried by a task.agent.reply
+// event, clipped to 1200 characters.
+func taskEventReplyText(ev tasks.Event) string {
+	text := ""
+	switch v := ev.Payload.(type) {
+	case map[string]any:
+		text, _ = v["text"].(string)
+	case string:
+		text = v
+	case []byte:
+		text = string(v)
+	case json.RawMessage:
+		text = string(v)
+	}
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "{") {
+		var body struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal([]byte(text), &body) == nil && body.Text != "" {
+			text = body.Text
+		}
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	runes := []rune(text)
+	if len(runes) > 1200 {
+		return string(runes[:1200]) + "…"
+	}
+	return text
+}
+
+// taskReplySummary folds a reply onto one line, clipped to 80 characters for
+// the list and board cards.
+func taskReplySummary(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	runes := []rune(text)
+	if len(runes) > 80 {
+		return string(runes[:80]) + "…"
+	}
+	return text
 }
 
 // openTaskEdit shows the detail view's edit form filled from the open task.
@@ -1849,7 +1916,7 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "ag:%s:%s:%s;", ag.ID, ag.Name, ag.Kind)
 	}
 	for _, tk := range t.list {
-		fmt.Fprintf(&b, "t:%s:%s:%s;", tk.ID, tk.State, tk.Title)
+		fmt.Fprintf(&b, "t:%s:%s:%s:%s;", tk.ID, tk.State, tk.Title, t.lastReply[tk.ID])
 	}
 	return b.String()
 }
@@ -2021,6 +2088,9 @@ func (a *App) taskCard(tk tasks.Task) {
 			})
 			if tk.Priority > 0 {
 				ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+			}
+			if reply := a.tasks.lastReply[tk.ID]; reply != "" {
+				ui.Text("· "+taskReplySummary(reply)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			}
 		})
 	})
@@ -2282,6 +2352,9 @@ func (a *App) taskBoardCard(tk tasks.Task) {
 					ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
 			})
+			if reply := a.tasks.lastReply[tk.ID]; reply != "" {
+				ui.Text("· "+taskReplySummary(reply)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			}
 		})
 	})
 	card.OnClick(func() { a.openTaskDetail(tk.ID) })
@@ -2584,6 +2657,9 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 		ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
 		a.tasksStatePill(d.State)
 	})
+	if d.State == tasks.StateQueued || d.State == tasks.StateRunning {
+		ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(12), s.TextColor(a.pal.AccentText))
+	}
 	meta := shortTaskID(d.ID)
 	if d.Priority != 0 {
 		meta += fmt.Sprintf(" · p%d", d.Priority)
@@ -2867,6 +2943,17 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 func (a *App) taskDetailEvents(t *tasksOverview) {
 	ui.Text(S("tasks.events")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 	for _, ev := range t.events {
+		if ev.Kind == "task.agent.reply" {
+			text := taskEventReplyText(ev)
+			if text == "" {
+				continue
+			}
+			ui.Column().Style(s.Gap(Space4), s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard), s.Background(a.pal.Elevated)).Children(func() {
+				ui.Text(S("tasks.event.agentReply")).Style(s.FontSize(11), s.TextColor(a.pal.AccentText))
+				ui.Text(text).Style(s.FontSize(12), s.TextColor(a.pal.Text))
+			})
+			continue
+		}
 		line := fmt.Sprintf("#%d %s %s", ev.Seq, ev.Kind, taskEventsPayload(ev))
 		ui.Text(strings.TrimSpace(line)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(1), s.Ellipsis("…"))
 	}

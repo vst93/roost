@@ -448,8 +448,8 @@ func TestTaskCreateForm(t *testing.T) {
 	if a.tasks.createErr != "" || a.tasks.list[0].Title != "do it" || a.tasks.newTitle != "" {
 		t.Fatalf("after create = %+v, err %q", a.tasks.list, a.tasks.createErr)
 	}
-	if got := starts.Load(); got != 1 {
-		t.Fatalf("start calls after default create = %d, want 1", got)
+	if got := starts.Load(); got != 0 {
+		t.Fatalf("separate start calls after default create = %d, want 0 (start is in the create body)", got)
 	}
 	// With autoStart off the task stays in backlog: no start call.
 	a.openTaskCreate()
@@ -462,8 +462,8 @@ func TestTaskCreateForm(t *testing.T) {
 	waitForApp(t, a, func() bool {
 		return !a.tasks.creating && !a.tasks.createBusy && len(a.tasks.list) == 2
 	})
-	if got := starts.Load(); got != 1 {
-		t.Fatalf("start calls after autoStart-off create = %d, want 1", got)
+	if got := starts.Load(); got != 0 {
+		t.Fatalf("start calls after autoStart-off create = %d, want 0", got)
 	}
 	a.closeTasks()
 }
@@ -2088,4 +2088,143 @@ func TestSpaceFormSendsAgentID(t *testing.T) {
 	if !strings.Contains(bodies[0], `"agent_id":"ag_1"`) {
 		t.Fatalf("space post body missing agent_id: %s", bodies[0])
 	}
+}
+
+// Creating with autoStart posts start in the same POST /v1/tasks request and
+// never issues a second /start call.
+func TestCreateTaskSendsStartInOneRequest(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	space, err := st.CreateSpace(ctx, tasks.Space{
+		Name: "demo", BaseDir: t.TempDir(), Agent: "claude", TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var createBodies []map[string]any
+	var starts atomic.Int32
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/tasks" {
+			b, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			var body map[string]any
+			_ = json.Unmarshal(b, &body)
+			mu.Lock()
+			createBodies = append(createBodies, body)
+			mu.Unlock()
+		}
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start") {
+			starts.Add(1)
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = r.URL.Path[3:]
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true}
+	a.screen.Set(ScreenTasks)
+	a.openTaskCreate()
+	a.tasks.titleSig.Set("one shot")
+	a.tasks.newTitle = "one shot"
+	a.createTask()
+	waitForApp(t, a, func() bool {
+		return !a.tasks.creating && !a.tasks.createBusy && len(a.tasks.list) == 1
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(createBodies) != 1 {
+		t.Fatalf("create bodies = %d, want 1", len(createBodies))
+	}
+	if v, _ := createBodies[0]["start"].(bool); !v {
+		t.Fatalf("create body start = %v, want true (body %+v)", createBodies[0]["start"], createBodies[0])
+	}
+	if got := starts.Load(); got != 0 {
+		t.Fatalf("separate /start calls = %d, want 0", got)
+	}
+	a.closeTasks()
+}
+
+// The detail view shows the agent's answer event as an Agent message.
+func TestTaskDetailShowsAgentReply(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	space, err := st.CreateSpace(ctx, tasks.Space{
+		Name: "demo", BaseDir: t.TempDir(), Agent: "claude", TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, tasks.Task{SpaceID: space.ID, Title: "reply me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddEvent(ctx, tasks.Event{
+		Kind: "task.agent.reply", SpaceID: space.ID, TaskID: task.ID,
+		Payload: map[string]any{"text": "已完成，改了 a.txt"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = r.URL.Path[3:]
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true}
+	a.screen.Set(ScreenTasks)
+	a.openTaskDetail(task.ID)
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil && len(a.tasks.events) > 0
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText("已完成，改了 a.txt") {
+		t.Fatalf("detail missing agent reply; texts = %q", tt.Texts())
+	}
+	if !tt.HasText(S("tasks.event.agentReply")) {
+		t.Fatalf("detail missing agent reply label; texts = %q", tt.Texts())
+	}
+	if got := a.tasks.lastReply[task.ID]; got != "已完成，改了 a.txt" {
+		t.Fatalf("lastReply = %q, want the reply text", got)
+	}
+	a.closeTasks()
 }
