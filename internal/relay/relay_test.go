@@ -1002,7 +1002,7 @@ func TestTasksHookMountsAgentRoutes(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	for _, want := range []string{"/task-agents", "/task-agents/ag_1", "/task-spaces/models"} {
+	for _, want := range []string{"/task-agents", "/task-agents/ag_1", "/task-spaces/models", "/task-host", "/inbox", "/inbox/ack", "/inbox/ack-all"} {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1"+strings.TrimSuffix(want, "/ag_1"), nil)
 		if want == "/task-agents/ag_1" {
 			req, _ = http.NewRequest(http.MethodGet, ts.URL+"/v1/task-agents/ag_1", nil)
