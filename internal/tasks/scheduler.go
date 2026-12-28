@@ -587,6 +587,11 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	if err != nil {
 		return
 	}
+	sp, err := m.st.GetSpace(ctx, task.SpaceID)
+	if err != nil {
+		return
+	}
+	delivery := DeliveryFor(task, sp)
 	msg := "Task " + task.ID + ": " + task.Title
 	sha, committed, err := CommitAll(ctx, run.Workspace.Path, msg)
 	if err != nil {
@@ -600,6 +605,15 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 			return
 		}
 	}
+	if delivery == "none" {
+		run.Delivery.Note = "not delivered (delivery: none)"
+		run.Delivery.SourceSHA = sha
+		_ = m.saveRun(ctx, run)
+		_, _ = m.st.TransitionRun(ctx, run.ID, RunDone, "")
+		_, _ = m.st.TransitionTask(ctx, task.ID, StateDone)
+		m.cleanupRun(ctx, run, sp)
+		return
+	}
 	if !committed && sha == run.Workspace.BaseSHA {
 		reason := "agent finished without making any changes"
 		note := "The previous attempt made no changes in the work directory. Do the work now: edit the files, commit or leave them modified, then stop."
@@ -612,10 +626,6 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	}
 	run.Delivery.SourceSHA = sha
 	if err := m.saveRun(ctx, run); err != nil {
-		return
-	}
-	sp, err := m.st.GetSpace(ctx, task.SpaceID)
-	if err != nil {
 		return
 	}
 	if _, err := m.st.TransitionTask(ctx, task.ID, StateIntegrating); err != nil {
@@ -639,7 +649,7 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
 		return
 	}
-	if sp.ManualAccept {
+	if delivery == "manual" {
 		if _, err := m.st.TransitionRun(ctx, run.ID, RunReview, ""); err != nil {
 			return
 		}

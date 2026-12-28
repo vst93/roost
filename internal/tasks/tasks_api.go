@@ -216,6 +216,7 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 				Body       string   `json:"body"`
 				Acceptance string   `json:"acceptance"`
 				Priority   int      `json:"priority"`
+				Delivery   string   `json:"delivery"`
 				Deps       []string `json:"deps"`
 			}
 			if err := decodeJSON(r, &req); err != nil {
@@ -224,7 +225,7 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 			}
 			created, err := st.CreateTask(ctx, Task{
 				SpaceID: req.SpaceID, Title: req.Title, Body: req.Body,
-				Acceptance: req.Acceptance, Priority: req.Priority, Deps: req.Deps,
+				Acceptance: req.Acceptance, Priority: req.Priority, Delivery: req.Delivery, Deps: req.Deps,
 			})
 			if err != nil {
 				writeStoreError(w, err)

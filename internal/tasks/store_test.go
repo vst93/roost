@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -187,8 +188,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 2 {
-		t.Fatalf("user_version = %d, want 2", version)
+	if version != 3 {
+		t.Fatalf("user_version = %d, want 3", version)
 	}
 	for _, table := range []string{"meta", "task_spaces", "tasks", "runs", "events"} {
 		var name string
@@ -206,8 +207,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store2.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 2 {
-		t.Fatalf("user_version after reopen = %d, want 1", version)
+	if version != 3 {
+		t.Fatalf("user_version after reopen = %d, want 3", version)
 	}
 }
 
@@ -257,5 +258,108 @@ func TestSpaceModelAndArgs(t *testing.T) {
 		if !errors.As(err, &ve) || ve.Field != "agent_args" {
 			t.Fatalf("long agent_args err = %v", err)
 		}
+	}
+}
+
+func TestSpaceAndTaskDeliveryRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	sp := validSpace(t)
+	sp.Delivery = "manual"
+	created, err := store.CreateSpace(ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Delivery != "manual" || !created.ManualAccept {
+		t.Fatalf("created = %+v, want delivery=manual manual_accept=true", created)
+	}
+	got, err := store.GetSpace(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Delivery != "manual" {
+		t.Fatalf("got delivery = %q, want manual", got.Delivery)
+	}
+
+	tk, err := store.CreateTask(ctx, Task{SpaceID: created.ID, Title: "round trip", Delivery: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Delivery != "none" {
+		t.Fatalf("task delivery = %q, want none", tk.Delivery)
+	}
+	gotTask, err := store.GetTask(ctx, tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotTask.Delivery != "none" {
+		t.Fatalf("got task delivery = %q, want none", gotTask.Delivery)
+	}
+	gotTask.Delivery = "auto"
+	updatedTask, err := store.UpdateTask(ctx, gotTask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updatedTask.Delivery != "auto" {
+		t.Fatalf("updated task delivery = %q, want auto", updatedTask.Delivery)
+	}
+
+	bad := validSpace(t)
+	bad.Delivery = "bogus"
+	if _, err := store.CreateSpace(ctx, bad); err == nil {
+		t.Fatal("invalid space delivery accepted")
+	} else {
+		var ve ValidationError
+		if !errors.As(err, &ve) || ve.Field != "delivery" {
+			t.Fatalf("space delivery err = %v, want ValidationError delivery", err)
+		}
+	}
+	if _, err := store.CreateTask(ctx, Task{SpaceID: created.ID, Title: "bad", Delivery: "bogus"}); err == nil {
+		t.Fatal("invalid task delivery accepted")
+	} else {
+		var ve ValidationError
+		if !errors.As(err, &ve) || ve.Field != "delivery" {
+			t.Fatalf("task delivery err = %v, want ValidationError delivery", err)
+		}
+	}
+
+	// A v2 database with manual_accept=1 migrates to delivery=manual.
+	oldPath := filepath.Join(t.TempDir(), "old.db")
+	raw, err := sql.Open("sqlite", oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE task_spaces ADD COLUMN model TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE task_spaces ADD COLUMN agent_args TEXT NOT NULL DEFAULT ''`,
+		`PRAGMA user_version = 2`,
+		`INSERT INTO task_spaces(id, name, base_dir, agent, target_branch, manual_accept, created_at, updated_at)
+			VALUES('sp_old', 'old', '/tmp', 'codex', 'main', 1, '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z')`,
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			raw.Close()
+			t.Fatalf("seed v2: %v", err)
+		}
+	}
+	raw.Close()
+	migrated, err := Open(oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrated.Close()
+	oldSpace, err := migrated.GetSpace(ctx, "sp_old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oldSpace.Delivery != "manual" {
+		t.Fatalf("migrated delivery = %q, want manual", oldSpace.Delivery)
 	}
 }

@@ -101,7 +101,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 2 {
+	if version >= 3 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -128,6 +128,24 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("tasks: migrate v2 agent_args: %w", err)
 		}
 		if _, err := tx.Exec(`PRAGMA user_version = 2`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
+	}
+	if version < 3 {
+		if _, err := tx.Exec(`ALTER TABLE task_spaces ADD COLUMN delivery TEXT NOT NULL DEFAULT ''`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v3 space delivery: %w", err)
+		}
+		if _, err := tx.Exec(`ALTER TABLE tasks ADD COLUMN delivery TEXT NOT NULL DEFAULT ''`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v3 task delivery: %w", err)
+		}
+		if _, err := tx.Exec(`UPDATE task_spaces SET delivery='manual' WHERE manual_accept=1`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v3 manual_accept: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 3`); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("tasks: set user_version: %w", err)
 		}
@@ -236,6 +254,17 @@ func normalizeSpace(sp *Space) error {
 	if sp.Concurrency < 1 || sp.Concurrency > 32 {
 		return ValidationError{Field: "concurrency", Problem: "must be 1..32"}
 	}
+	if sp.Delivery == "" {
+		if sp.ManualAccept {
+			sp.Delivery = "manual"
+		} else {
+			sp.Delivery = "auto"
+		}
+	}
+	if !validDelivery(sp.Delivery) {
+		return ValidationError{Field: "delivery", Problem: "must be auto, manual or none"}
+	}
+	sp.ManualAccept = sp.Delivery == "manual"
 	return nil
 }
 
@@ -273,10 +302,10 @@ func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
 	sp.UpdatedAt = now
 	_, err = s.db.ExecContext(ctx, `INSERT INTO task_spaces(
 		id, name, executor, target, base_dir, agent, model, agent_args, target_branch, concurrency,
-		remote, auto_push, manual_accept, hooks, revision, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		remote, auto_push, manual_accept, delivery, hooks, revision, created_at, updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
-		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), string(hooks), sp.Revision,
+		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, string(hooks), sp.Revision,
 		formatTime(sp.CreatedAt), formatTime(sp.UpdatedAt))
 	if err != nil {
 		return Space{}, fmt.Errorf("tasks: insert space: %w", err)
@@ -295,7 +324,7 @@ func boolInt(b bool) int {
 func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT
 		id, name, executor, target, base_dir, agent, model, agent_args, target_branch, concurrency,
-		remote, auto_push, manual_accept, hooks, revision, created_at, updated_at
+		remote, auto_push, manual_accept, delivery, hooks, revision, created_at, updated_at
 		FROM task_spaces ORDER BY created_at, id`)
 	if err != nil {
 		return nil, fmt.Errorf("tasks: list spaces: %w", err)
@@ -319,7 +348,7 @@ func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 func (s *Store) GetSpace(ctx context.Context, id string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
 		id, name, executor, target, base_dir, agent, model, agent_args, target_branch, concurrency,
-		remote, auto_push, manual_accept, hooks, revision, created_at, updated_at
+		remote, auto_push, manual_accept, delivery, hooks, revision, created_at, updated_at
 		FROM task_spaces WHERE id = ?`, id)
 	sp, err := scanSpace(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -341,7 +370,7 @@ func scanSpace(sc scanner) (Space, error) {
 	)
 	if err := sc.Scan(
 		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.Model, &sp.AgentArgs, &sp.TargetBranch,
-		&sp.Concurrency, &sp.Remote, &autoPush, &manualAccept, &hooks, &sp.Revision,
+		&sp.Concurrency, &sp.Remote, &autoPush, &manualAccept, &sp.Delivery, &hooks, &sp.Revision,
 		&createdAt, &updatedAt,
 	); err != nil {
 		return Space{}, err
@@ -378,10 +407,10 @@ func (s *Store) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 	now := nowUTC()
 	res, err := s.db.ExecContext(ctx, `UPDATE task_spaces SET
 		name=?, executor=?, target=?, base_dir=?, agent=?, model=?, agent_args=?, target_branch=?, concurrency=?,
-		remote=?, auto_push=?, manual_accept=?, hooks=?, revision=revision+1, updated_at=?
+		remote=?, auto_push=?, manual_accept=?, delivery=?, hooks=?, revision=revision+1, updated_at=?
 		WHERE id=? AND revision=?`,
 		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
-		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), string(hooks), formatTime(now),
+		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, string(hooks), formatTime(now),
 		sp.ID, sp.Revision)
 	if err != nil {
 		return Space{}, fmt.Errorf("tasks: update space: %w", err)

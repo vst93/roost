@@ -486,3 +486,119 @@ func TestDirtyTargetCheckoutBlocks(t *testing.T) {
 		t.Fatalf("untracked file was removed: %v", err)
 	}
 }
+
+func TestSchedulerDeliveryNoneCompletesWithoutChanges(t *testing.T) {
+	ctx := context.Background()
+	repo, mainBefore := initRepoWithCommit(t)
+	sock := agentHerdr(t, nil)
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "none", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Delivery: "none", Hooks: Hooks{Verify: "exit 1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Answer a question")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateDone)
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	if runs[0].State != RunDone || !strings.Contains(runs[0].Delivery.Note, "delivery: none") {
+		t.Fatalf("run = %+v, want done with none note", runs[0])
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main moved to %s (was %s)", got, mainBefore)
+	}
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if ev.Kind == "task.retry" {
+			t.Fatalf("delivery none produced task.retry: %+v", ev)
+		}
+	}
+}
+
+func TestSchedulerDeliveryNoneMakesChangesButDoesNotMerge(t *testing.T) {
+	ctx := context.Background()
+	repo, mainBefore := initRepoWithCommit(t)
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "answer.txt"), []byte("42\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "none", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Delivery: "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Research and answer")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateDone)
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	if runs[0].State != RunDone {
+		t.Fatalf("run state = %q, want done", runs[0].State)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main moved to %s (was %s)", got, mainBefore)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "answer.txt")); err == nil {
+		t.Fatal("answer.txt merged into target worktree")
+	}
+}
+
+func TestSchedulerManualDeliveryStopsInReview(t *testing.T) {
+	ctx := context.Background()
+	repo, mainBefore := initRepoWithCommit(t)
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "manual.txt"), []byte("manual\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "manual", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Delivery: "manual", Hooks: Hooks{Verify: "true"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Delivery manual")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateReview)
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	if runs[0].Delivery.CandidateSHA == "" {
+		t.Fatalf("run = %+v, want candidate_sha", runs[0])
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main moved to %s (was %s)", got, mainBefore)
+	}
+}

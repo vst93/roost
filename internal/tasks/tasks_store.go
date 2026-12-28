@@ -142,6 +142,9 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 		return Task{}, err
 	}
 	t.Title = title
+	if t.Delivery != "" && !validDelivery(t.Delivery) {
+		return Task{}, ValidationError{Field: "delivery", Problem: "must be auto, manual or none"}
+	}
 	if t.SpaceID == "" {
 		return Task{}, ValidationError{Field: "space_id", Problem: "must not be empty"}
 	}
@@ -181,9 +184,9 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO tasks(
-		id, space_id, title, body, acceptance, priority, state, deps, revision, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		t.ID, t.SpaceID, t.Title, t.Body, t.Acceptance, t.Priority, string(t.State), string(depsJSON),
+		id, space_id, title, body, acceptance, priority, delivery, state, deps, revision, created_at, updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		t.ID, t.SpaceID, t.Title, t.Body, t.Acceptance, t.Priority, t.Delivery, string(t.State), string(depsJSON),
 		t.Revision, formatTime(t.CreatedAt), formatTime(t.UpdatedAt)); err != nil {
 		return Task{}, fmt.Errorf("tasks: insert task: %w", err)
 	}
@@ -203,7 +206,7 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 }
 
 func taskColumns() string {
-	return `id, space_id, title, body, acceptance, priority, state, deps, revision, created_at, updated_at`
+	return `id, space_id, title, body, acceptance, priority, delivery, state, deps, revision, created_at, updated_at`
 }
 
 func scanTask(sc scanner) (Task, error) {
@@ -212,7 +215,7 @@ func scanTask(sc scanner) (Task, error) {
 		state, deps    string
 		created, updat string
 	)
-	if err := sc.Scan(&t.ID, &t.SpaceID, &t.Title, &t.Body, &t.Acceptance, &t.Priority,
+	if err := sc.Scan(&t.ID, &t.SpaceID, &t.Title, &t.Body, &t.Acceptance, &t.Priority, &t.Delivery,
 		&state, &deps, &t.Revision, &created, &updat); err != nil {
 		return Task{}, err
 	}
@@ -321,6 +324,9 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) (Task, error) {
 		return Task{}, err
 	}
 	t.Title = title
+	if t.Delivery != "" && !validDelivery(t.Delivery) {
+		return Task{}, ValidationError{Field: "delivery", Problem: "must be auto, manual or none"}
+	}
 	if t.SpaceID == "" {
 		t.SpaceID = existing.SpaceID
 	}
@@ -334,9 +340,9 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) (Task, error) {
 	}
 	now := nowUTC()
 	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET
-		title=?, body=?, acceptance=?, priority=?, deps=?, revision=revision+1, updated_at=?
+		title=?, body=?, acceptance=?, priority=?, delivery=?, deps=?, revision=revision+1, updated_at=?
 		WHERE id=? AND revision=?`,
-		t.Title, t.Body, t.Acceptance, t.Priority, string(depsJSON), formatTime(now),
+		t.Title, t.Body, t.Acceptance, t.Priority, t.Delivery, string(depsJSON), formatTime(now),
 		t.ID, t.Revision)
 	if err != nil {
 		return Task{}, fmt.Errorf("tasks: update task: %w", err)
@@ -354,7 +360,7 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) (Task, error) {
 var taskTransitions = map[State]map[State]bool{
 	StateBacklog:     {StateQueued: true},
 	StateQueued:      {StateRunning: true},
-	StateRunning:     {StateQueued: true, StateIntegrating: true, StateReview: true, StateBlocked: true},
+	StateRunning:     {StateQueued: true, StateIntegrating: true, StateReview: true, StateDone: true, StateBlocked: true},
 	StateReview:      {StateDone: true, StateQueued: true, StateIntegrating: true},
 	StateIntegrating: {StateQueued: true, StateReview: true, StateDone: true, StateBlocked: true},
 	StateBlocked:     {StateQueued: true},

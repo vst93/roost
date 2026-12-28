@@ -191,6 +191,7 @@ func (c *tasksCLI) spaces(args []string) int {
 		remote := fs.String("remote", "", "git remote for pushes")
 		autoPush := fs.Bool("auto-push", false, "push delivered commits")
 		manualAccept := fs.Bool("manual-accept", false, "require approve before done")
+		delivery := fs.String("delivery", "", "delivery mode: auto, manual or none")
 		model := fs.String("model", "", "model id passed to the agent as --model")
 		agentArgs := fs.String("agent-args", "", "extra agent CLI arguments")
 		target := fs.String("target", "", "target checkout directory")
@@ -203,7 +204,7 @@ func (c *tasksCLI) spaces(args []string) int {
 		if *name == "" || *baseDir == "" || *agent == "" || *branch == "" {
 			return c.usageErr("spaces create needs -name, -base-dir, -agent and -branch")
 		}
-		sp, err := c.client.CreateSpace(context.Background(), tasks.Space{
+		sp := tasks.Space{
 			Name:         *name,
 			BaseDir:      *baseDir,
 			Agent:        *agent,
@@ -215,7 +216,11 @@ func (c *tasksCLI) spaces(args []string) int {
 			Model:        *model,
 			AgentArgs:    *agentArgs,
 			Target:       *target,
-		})
+		}
+		if *delivery != "" {
+			sp.Delivery = *delivery
+		}
+		sp, err := c.client.CreateSpace(context.Background(), sp)
 		if err != nil {
 			return c.fail(err)
 		}
@@ -317,6 +322,7 @@ func (c *tasksCLI) create(args []string) int {
 	body := fs.String("body", "", "task body")
 	acceptance := fs.String("acceptance", "", "acceptance criteria")
 	priority := fs.Int("priority", 0, "higher runs first")
+	delivery := fs.String("delivery", "", "delivery mode: auto, manual or none")
 	deps := fs.String("deps", "", "comma-separated dependency task ids")
 	if code, ok := c.parse(fs, args); !ok {
 		return code
@@ -333,14 +339,18 @@ func (c *tasksCLI) create(args []string) int {
 			depList = append(depList, d)
 		}
 	}
-	t, err := c.client.CreateTask(context.Background(), tasks.Task{
+	task := tasks.Task{
 		SpaceID:    *space,
 		Title:      *title,
 		Body:       *body,
 		Acceptance: *acceptance,
 		Priority:   *priority,
 		Deps:       depList,
-	})
+	}
+	if *delivery != "" {
+		task.Delivery = *delivery
+	}
+	t, err := c.client.CreateTask(context.Background(), task)
 	if err != nil {
 		return c.fail(err)
 	}

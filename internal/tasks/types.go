@@ -45,10 +45,30 @@ type Space struct {
 	Remote       string    `json:"remote,omitempty"`
 	AutoPush     bool      `json:"auto_push"`
 	ManualAccept bool      `json:"manual_accept"`
+	Delivery     string    `json:"delivery"`
 	Hooks        Hooks     `json:"hooks"`
 	Revision     int64     `json:"revision"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// DeliveryFor resolves the delivery mode of a task: the task's own delivery
+// when set, otherwise the space default, falling back to legacy manual_accept.
+func DeliveryFor(t Task, sp Space) string {
+	if t.Delivery != "" {
+		return t.Delivery
+	}
+	if sp.Delivery != "" {
+		return sp.Delivery
+	}
+	if sp.ManualAccept {
+		return "manual"
+	}
+	return "auto"
+}
+
+func validDelivery(v string) bool {
+	return v == "auto" || v == "manual" || v == "none"
 }
 
 // ErrNotFound is returned when a row does not exist.
@@ -75,6 +95,7 @@ type Task struct {
 	Body       string    `json:"body"`
 	Acceptance string    `json:"acceptance"`
 	Priority   int       `json:"priority"`
+	Delivery   string    `json:"delivery,omitempty"`
 	State      State     `json:"state"`
 	Deps       []string  `json:"deps"`
 	Revision   int64     `json:"revision"`
