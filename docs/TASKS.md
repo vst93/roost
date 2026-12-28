@@ -283,6 +283,20 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   merge 到 main 并 `cleanup.done`；「只回 OK 不改文件」的工单在同一 pane/workspace 上自动续跑 2 次后 `blocked`，
   事件流含两条 `task.retry`；手动 retry 复位后再次自动续跑。
 
+## ADR-15 交付方式可选、追问续聊与人工挪状态（tasks13）
+
+**原则**：交付（merge）是任务的**配置**，不是状态流转的必要条件。不是每个工单都改代码（调研、问答、运维）。
+
+- **交付方式 `delivery`**（schema v3：`task_spaces.delivery`、`tasks.delivery`；`manual_accept=1` 迁移为 `manual`）：
+  - `auto`：合并到目标分支，跑 verify，完成（原有默认行为）；
+  - `manual`：合并出 candidate 后停在 `review`，等人 `approve`（无 candidate 的 `none` 不会进 review）；
+  - `none`：不 merge、不跑 verify，**Agent 不改文件也不算失败**（跳过无改动续跑判定），运行结束即 `running → done`，`delivery.note = "not delivered (delivery: none)"`。
+  - 空间给默认值，工单可覆盖（`Task.Delivery` 空=继承）。解析 `DeliveryFor(task, space)`。
+- **追问续聊 `POST /tasks/{id}/followup {text}`**（`reject` 为别名，前缀 `changes requested: `）：写入 `task.comment`（`followup:true`），并把任务重新排队：`backlog/review/blocked → queued`、`done/canceled → ReopenTask`、`queued/running/integrating` 仅留评论。下一次运行复用同一 worktree 与 Agent pane（tasks12），prompt 通过 `promptNotes` 自动带上该评论 → 「连续对话」。blocked 时会补一条 `auto:false` 的 `task.retry` 重置自动续跑预算。
+- **人工挪状态 `POST /tasks/{id}/move {state, note}`**：任意状态 → `backlog|queued|review|done|canceled`（不许 `running`），写 `task.state` 事件 `manual:true`；挪到 `queued` 顺带重置自动续跑预算；挪到 `canceled` 走取消清理。终态也可挪回（相当于 reopen）。
+- **客户端**：空间表单的「需要人工确认」勾选换成交付方式下拉；工单新建/编辑可覆盖交付方式；详情底部输入框按状态自动选 `steer`/`followup`/`comment`；详情动作行加「挪到」下拉 + 按钮。
+- **测试**：服务端 delivery 往返/迁移/none 两种收尾/手动 review，followup 三态与 move；客户端空间保存 delivery、详情 done 走 followup。`docs/TECHNICAL.md` 计数同步。
+
 ## 运维与回滚（P5）
 
 - **开关不丢**：`roostd service install`（含 `-tasks`）把 `tasks`/`tasks_dir` 写进 `roostd.json`，`roostd status` 的 `Config` 段

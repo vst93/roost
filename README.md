@@ -173,7 +173,13 @@ delivers the exact candidate commit you reviewed.
 - A ticket can be created, edited (the title is optional — the first line of the body is used
   when it is empty — plus body, acceptance, priority) and driven through its states from the
   Tasks page, alongside the state actions. A new ticket is queued right away unless you untick
-  **Start right away**. A run that makes no changes, fails its verify hook, or hits an
+  **Start right away**. Each space (and each ticket) picks a **delivery**: `auto` merges the
+  agent's branch into the target branch, `manual` stops in **review** for your approval, and
+  `none` leaves git alone — the ticket just finishes with the agent's reply (for research or
+  question-style tickets). Commenting on a finished, blocked or in-review ticket continues the
+  conversation: it queues a follow-up run in the same agent session and worktree with your note
+  in the prompt. You can also move a ticket to any state by hand. A run that makes no changes,
+  fails its verify hook, or hits an
   infrastructure error is retried automatically with the reason (and the ticket's comments)
   passed into the next prompt — up to two times before the ticket stops in **blocked** —
   reusing its worktree and agent session, so a manual retry continues where the last one
