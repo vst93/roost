@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -344,5 +345,54 @@ func TestTaskTitleFromBody(t *testing.T) {
 	var ve ValidationError
 	if !errors.As(err, &ve) || ve.Field != "title" {
 		t.Fatalf("empty create err = %v", err)
+	}
+}
+
+func TestTaskNumberAndPosition(t *testing.T) {
+	ctx := context.Background()
+	st, sp := newTestStore(t)
+	other, err := st.CreateSpace(ctx, Space{
+		Name: "other", BaseDir: t.TempDir(), Agent: "claude", TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var first Task
+	for i := 1; i <= 3; i++ {
+		tk, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: fmt.Sprintf("task %d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tk.Number != i || tk.Position != i {
+			t.Fatalf("task %d: number=%d position=%d", i, tk.Number, tk.Position)
+		}
+		got, err := st.GetTask(ctx, tk.ID)
+		if err != nil || got.Number != i || got.Position != i {
+			t.Fatalf("get task %d = %+v err=%v", i, got, err)
+		}
+		if i == 1 {
+			first = tk
+		}
+	}
+
+	foreign, err := st.CreateTask(ctx, Task{SpaceID: other.ID, Title: "foreign"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if foreign.Number != 1 || foreign.Position != 1 {
+		t.Fatalf("cross-space task number=%d position=%d, want 1/1", foreign.Number, foreign.Position)
+	}
+
+	// A queued task in the space makes the next task queue behind it.
+	if _, err := st.TransitionTask(ctx, first.ID, StateQueued); err != nil {
+		t.Fatal(err)
+	}
+	next, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "fourth"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Number != 4 || next.Position != 2 {
+		t.Fatalf("next task number=%d position=%d, want 4/2", next.Number, next.Position)
 	}
 }

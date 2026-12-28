@@ -257,6 +257,50 @@ func newHandler(st *Store, mod *Module) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 		}
 	})
+	mux.HandleFunc("/task-host", func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		switch r.Method {
+		case http.MethodGet:
+			status, err := st.HostStatus(ctx)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"host": status})
+		case http.MethodPatch:
+			var req struct {
+				MaxConcurrency *int  `json:"max_concurrency"`
+				Paused         *bool `json:"paused"`
+			}
+			if err := decodeJSON(r, &req); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+				return
+			}
+			hs, err := st.GetHostSettings(ctx)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			if req.MaxConcurrency != nil {
+				hs.MaxConcurrency = *req.MaxConcurrency
+			}
+			if req.Paused != nil {
+				hs.Paused = *req.Paused
+			}
+			if err := st.SetHostSettings(ctx, hs); err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			status, err := st.HostStatus(ctx)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"host": status})
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+		}
+	})
 	registerTaskRoutes(mux, st, mod)
 	mux.HandleFunc("/git/inspect", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

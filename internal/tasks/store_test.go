@@ -3,7 +3,10 @@ package tasks
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -188,8 +191,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 4 {
-		t.Fatalf("user_version = %d, want 4", version)
+	if version != 5 {
+		t.Fatalf("user_version = %d, want 5", version)
 	}
 	for _, table := range []string{"meta", "task_spaces", "tasks", "runs", "events"} {
 		var name string
@@ -207,8 +210,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store2.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 4 {
-		t.Fatalf("user_version after reopen = %d, want 4", version)
+	if version != 5 {
+		t.Fatalf("user_version after reopen = %d, want 5", version)
 	}
 }
 
@@ -497,5 +500,232 @@ func TestAgentRefsClearedOnDelete(t *testing.T) {
 		if !errors.As(err, &ve) || ve.Field != "agent_id" {
 			t.Fatalf("task agent err = %v, want ValidationError agent_id", err)
 		}
+	}
+}
+
+func TestSpaceSettingsDefaults(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	created, err := store.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Isolation != "direct" || !created.AutoSchedule || !created.AutoCommit ||
+		created.AutoMerge || !created.HumanReview || created.AutoRetry {
+		t.Fatalf("new space defaults = %+v", created)
+	}
+	got, err := store.GetSpace(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Isolation != "direct" || !got.AutoSchedule || !got.AutoCommit ||
+		got.AutoMerge || !got.HumanReview || got.AutoRetry {
+		t.Fatalf("stored space defaults = %+v", got)
+	}
+
+	// HTTP create with only legacy fields also gets the conservative defaults.
+	sp := validSpace(t)
+	body, _ := json.Marshal(map[string]any{
+		"name": sp.Name, "base_dir": sp.BaseDir, "agent": sp.Agent, "target_branch": sp.TargetBranch,
+	})
+	rec := doJSON(t, NewHandler(store), http.MethodPost, "/task-spaces", string(body), nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct{ Space Space }
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Space.Isolation != "direct" || resp.Space.AutoMerge || !resp.Space.HumanReview || resp.Space.AutoRetry || !resp.Space.AutoCommit {
+		t.Fatalf("http space defaults = %+v", resp.Space)
+	}
+}
+
+func TestSpaceSettingsMigrationFromDelivery(t *testing.T) {
+	ctx := context.Background()
+	oldPath := filepath.Join(t.TempDir(), "v4.db")
+	raw, err := sql.Open("sqlite", oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(schema); err != nil {
+		raw.Close()
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE task_spaces ADD COLUMN model TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE task_spaces ADD COLUMN agent_args TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE task_spaces ADD COLUMN delivery TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE tasks ADD COLUMN delivery TEXT NOT NULL DEFAULT ''`,
+		`UPDATE task_spaces SET delivery='manual' WHERE manual_accept=1`,
+		`CREATE TABLE IF NOT EXISTS task_agents(
+			id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, model TEXT NOT NULL DEFAULT '',
+			args TEXT NOT NULL DEFAULT '', instructions TEXT NOT NULL DEFAULT '',
+			revision INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`ALTER TABLE task_spaces ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE tasks ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''`,
+		`PRAGMA user_version = 4`,
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			raw.Close()
+			t.Fatalf("seed v4: %v", err)
+		}
+	}
+	for _, stmt := range []string{
+		`INSERT INTO task_spaces(id, name, base_dir, agent, target_branch, auto_push, manual_accept, delivery, created_at, updated_at) VALUES
+			('sp_auto', 'auto', '/tmp', 'codex', 'main', 1, 0, 'auto', '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z'),
+			('sp_manual', 'manual', '/tmp', 'codex', 'main', 0, 1, 'manual', '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z'),
+			('sp_none', 'none', '/tmp', 'codex', 'main', 0, 0, 'none', '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z')`,
+		`INSERT INTO tasks(id, space_id, title, state, created_at, updated_at) VALUES
+			('tk_b', 'sp_auto', 'second', 'backlog', '2025-01-02T00:00:00Z', '2025-01-02T00:00:00Z'),
+			('tk_a', 'sp_auto', 'first', 'backlog', '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z'),
+			('tk_x', 'sp_none', 'other space', 'backlog', '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z')`,
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			raw.Close()
+			t.Fatalf("seed rows: %v", err)
+		}
+	}
+	raw.Close()
+
+	st, err := Open(oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	auto, err := st.GetSpace(ctx, "sp_auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if auto.Isolation != "worktree" || !auto.AutoSchedule || !auto.AutoCommit || !auto.AutoRetry ||
+		auto.HumanReview || !auto.AutoMerge || !auto.AutoPush {
+		t.Fatalf("migrated auto = %+v", auto)
+	}
+	manual, err := st.GetSpace(ctx, "sp_manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !manual.HumanReview || manual.AutoMerge || manual.Isolation != "worktree" {
+		t.Fatalf("migrated manual = %+v", manual)
+	}
+	none, err := st.GetSpace(ctx, "sp_none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if none.HumanReview || none.AutoMerge || none.AutoPush || none.Isolation != "worktree" {
+		t.Fatalf("migrated none = %+v", none)
+	}
+	if got := DeliveryFor(Task{}, auto); got != "auto" {
+		t.Fatalf("DeliveryFor(auto) = %q, want auto", got)
+	}
+	if got := DeliveryFor(Task{}, manual); got != "manual" {
+		t.Fatalf("DeliveryFor(manual) = %q, want manual", got)
+	}
+	if got := DeliveryFor(Task{}, none); got != "none" {
+		t.Fatalf("DeliveryFor(none) = %q, want none", got)
+	}
+
+	first, err := st.GetTask(ctx, "tk_a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := st.GetTask(ctx, "tk_b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := st.GetTask(ctx, "tk_x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Number != 1 || first.Position != 1 || second.Number != 2 || second.Position != 2 || other.Number != 1 || other.Position != 1 {
+		t.Fatalf("backfilled tasks = first%+v second%+v other%+v", first, second, other)
+	}
+}
+
+func TestHostSettingsDefaultsAndPatch(t *testing.T) {
+	ctx := context.Background()
+	st, h := newTestAPI(t)
+
+	hs, err := st.GetHostSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hs.MaxConcurrency != 2 || hs.Paused {
+		t.Fatalf("default host settings = %+v, want {2 false}", hs)
+	}
+	for _, bad := range []int{0, 17, -1} {
+		if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: bad}); err == nil {
+			t.Fatalf("SetHostSettings(%d) accepted", bad)
+		} else {
+			var ve ValidationError
+			if !errors.As(err, &ve) || ve.Field != "max_concurrency" {
+				t.Fatalf("SetHostSettings(%d) err = %v", bad, err)
+			}
+		}
+	}
+	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 3, Paused: true}); err != nil {
+		t.Fatal(err)
+	}
+	hs, err = st.GetHostSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hs.MaxConcurrency != 3 || !hs.Paused {
+		t.Fatalf("patched host settings = %+v, want {3 true}", hs)
+	}
+
+	rec := doJSON(t, h, http.MethodGet, "/task-host", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /task-host status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var status struct {
+		Host HostStatus `json:"host"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Host.ID == "" || status.Host.MaxConcurrency != 3 || !status.Host.Paused {
+		t.Fatalf("host status = %+v", status.Host)
+	}
+
+	// PATCH with only paused leaves max_concurrency alone; invalid is rejected.
+	rec = doJSON(t, h, http.MethodPatch, "/task-host", `{"paused":false}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Host.MaxConcurrency != 3 || status.Host.Paused {
+		t.Fatalf("host after partial patch = %+v", status.Host)
+	}
+	rec = doJSON(t, h, http.MethodPatch, "/task-host", `{"max_concurrency":17}`, nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("PATCH invalid status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+
+	// The client wrappers round-trip the same endpoint under /v1.
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1")
+		h.ServeHTTP(w, r2)
+	}))
+	defer ts.Close()
+	cl := NewClient(ts.URL, nil, "")
+	got, err := cl.HostStatus(ctx)
+	if err != nil || got.MaxConcurrency != 3 || got.Paused {
+		t.Fatalf("client HostStatus = %+v err=%v", got, err)
+	}
+	maxC := 4
+	paused := true
+	got, err = cl.UpdateHost(ctx, HostPatch{MaxConcurrency: &maxC, Paused: &paused})
+	if err != nil || got.MaxConcurrency != 4 || !got.Paused {
+		t.Fatalf("client UpdateHost = %+v err=%v", got, err)
 	}
 }

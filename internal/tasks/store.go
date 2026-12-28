@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -112,7 +113,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 4 {
+	if version >= 5 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -189,6 +190,37 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("tasks: set user_version: %w", err)
 		}
 	}
+	if version < 5 {
+		for _, stmt := range []string{
+			`ALTER TABLE task_spaces ADD COLUMN isolation TEXT NOT NULL DEFAULT 'direct'`,
+			`ALTER TABLE task_spaces ADD COLUMN auto_schedule INTEGER NOT NULL DEFAULT 1`,
+			`ALTER TABLE task_spaces ADD COLUMN auto_commit INTEGER NOT NULL DEFAULT 1`,
+			`ALTER TABLE task_spaces ADD COLUMN auto_merge INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE task_spaces ADD COLUMN human_review INTEGER NOT NULL DEFAULT 1`,
+			`ALTER TABLE task_spaces ADD COLUMN auto_retry INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE tasks ADD COLUMN number INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE tasks ADD COLUMN position INTEGER NOT NULL DEFAULT 0`,
+			`UPDATE task_spaces SET isolation='worktree', auto_schedule=1, auto_commit=1, auto_retry=1`,
+			`UPDATE task_spaces SET human_review=0, auto_merge=1 WHERE delivery='auto' OR (delivery='' AND manual_accept=0)`,
+			`UPDATE task_spaces SET human_review=0, auto_merge=0 WHERE delivery='none'`,
+			`UPDATE task_spaces SET human_review=1, auto_merge=0 WHERE delivery='manual' OR manual_accept=1`,
+			`UPDATE tasks SET number = (
+				SELECT COUNT(*) FROM tasks AS t2
+				WHERE t2.space_id = tasks.space_id
+				  AND (t2.created_at < tasks.created_at OR (t2.created_at = tasks.created_at AND t2.id <= tasks.id))
+			)`,
+			`UPDATE tasks SET position = number`,
+		} {
+			if _, err := tx.Exec(stmt); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("tasks: migrate v5: %w", err)
+			}
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 5`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
+	}
 	return tx.Commit()
 }
 
@@ -216,6 +248,81 @@ func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 		return fmt.Errorf("tasks: write meta %q: %w", key, err)
 	}
 	return nil
+}
+
+// HostSettings are the roostd-wide scheduler limits kept in meta.
+type HostSettings struct {
+	MaxConcurrency int  `json:"max_concurrency"`
+	Paused         bool `json:"paused"`
+}
+
+// HostStatus is GET/PATCH /v1/task-host's host object.
+type HostStatus struct {
+	ID             string `json:"id"`
+	MaxConcurrency int    `json:"max_concurrency"`
+	Paused         bool   `json:"paused"`
+	Active         int    `json:"active"`
+	Queued         int    `json:"queued"`
+}
+
+const defaultHostMaxConcurrency = 2
+
+// GetHostSettings reads the host settings from meta, returning the defaults
+// {MaxConcurrency: 2, Paused: false} when unset.
+func (s *Store) GetHostSettings(ctx context.Context) (HostSettings, error) {
+	hs := HostSettings{MaxConcurrency: defaultHostMaxConcurrency}
+	v, ok, err := s.GetMeta(ctx, "host.max_concurrency")
+	if err != nil {
+		return HostSettings{}, err
+	}
+	if ok {
+		if n, perr := strconv.Atoi(v); perr == nil && n >= 1 && n <= 16 {
+			hs.MaxConcurrency = n
+		}
+	}
+	p, ok, err := s.GetMeta(ctx, "host.paused")
+	if err != nil {
+		return HostSettings{}, err
+	}
+	if ok {
+		hs.Paused = p == "1" || p == "true"
+	}
+	return hs, nil
+}
+
+// SetHostSettings validates and persists the host settings.
+func (s *Store) SetHostSettings(ctx context.Context, hs HostSettings) error {
+	if hs.MaxConcurrency < 1 || hs.MaxConcurrency > 16 {
+		return ValidationError{Field: "max_concurrency", Problem: "must be 1..16"}
+	}
+	paused := "0"
+	if hs.Paused {
+		paused = "1"
+	}
+	if err := s.SetMeta(ctx, "host.max_concurrency", strconv.Itoa(hs.MaxConcurrency)); err != nil {
+		return err
+	}
+	return s.SetMeta(ctx, "host.paused", paused)
+}
+
+// HostStatus returns the host id, settings and current run/task counts.
+func (s *Store) HostStatus(ctx context.Context) (HostStatus, error) {
+	hs, err := s.GetHostSettings(ctx)
+	if err != nil {
+		return HostStatus{}, err
+	}
+	id, err := s.ServerID(ctx)
+	if err != nil {
+		return HostStatus{}, err
+	}
+	out := HostStatus{ID: id, MaxConcurrency: hs.MaxConcurrency, Paused: hs.Paused}
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs WHERE state IN ('starting', 'running')`).Scan(&out.Active); err != nil {
+		return HostStatus{}, fmt.Errorf("tasks: count active runs: %w", err)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE state = 'queued'`).Scan(&out.Queued); err != nil {
+		return HostStatus{}, fmt.Errorf("tasks: count queued tasks: %w", err)
+	}
+	return out, nil
 }
 
 // ServerID returns this store's stable server identifier, generating and
@@ -345,17 +452,18 @@ func normalizeSpace(sp *Space) error {
 	if sp.Concurrency < 1 || sp.Concurrency > 32 {
 		return ValidationError{Field: "concurrency", Problem: "must be 1..32"}
 	}
-	if sp.Delivery == "" {
-		if sp.ManualAccept {
-			sp.Delivery = "manual"
-		} else {
-			sp.Delivery = "auto"
-		}
-	}
-	if !validDelivery(sp.Delivery) {
+	if sp.Delivery != "" && !validDelivery(sp.Delivery) {
 		return ValidationError{Field: "delivery", Problem: "must be auto, manual or none"}
 	}
-	sp.ManualAccept = sp.Delivery == "manual"
+	if sp.Delivery != "" {
+		sp.ManualAccept = sp.Delivery == "manual"
+	}
+	if sp.Isolation == "" {
+		sp.Isolation = "direct"
+	}
+	if sp.Isolation != "direct" && sp.Isolation != "worktree" {
+		return ValidationError{Field: "isolation", Problem: "must be direct or worktree"}
+	}
 	return nil
 }
 
@@ -371,8 +479,24 @@ func parseTime(s string) (time.Time, error) {
 	return time.Parse(time.RFC3339, s)
 }
 
+// applySpaceDefaults fills the conservative settings for a brand-new space
+// (isolation is empty). Callers that pass an explicit isolation always supply
+// every field themselves.
+func applySpaceDefaults(sp *Space) {
+	if sp.Isolation != "" {
+		return
+	}
+	sp.Isolation = "direct"
+	sp.AutoSchedule = true
+	sp.AutoCommit = true
+	sp.AutoMerge = false
+	sp.HumanReview = true
+	sp.AutoRetry = false
+}
+
 // CreateSpace normalizes, validates and inserts a task space.
 func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
+	applySpaceDefaults(&sp)
 	if err := normalizeSpace(&sp); err != nil {
 		return Space{}, err
 	}
@@ -396,10 +520,11 @@ func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
 	sp.UpdatedAt = now
 	_, err = s.db.ExecContext(ctx, `INSERT INTO task_spaces(
 		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, target_branch, concurrency,
-		remote, auto_push, manual_accept, delivery, hooks, revision, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, hooks, revision, created_at, updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
-		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, string(hooks), sp.Revision,
+		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
+		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), string(hooks), sp.Revision,
 		formatTime(sp.CreatedAt), formatTime(sp.UpdatedAt))
 	if err != nil {
 		return Space{}, fmt.Errorf("tasks: insert space: %w", err)
@@ -418,7 +543,7 @@ func boolInt(b bool) int {
 func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT
 		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, target_branch, concurrency,
-		remote, auto_push, manual_accept, delivery, hooks, revision, created_at, updated_at
+		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, hooks, revision, created_at, updated_at
 		FROM task_spaces ORDER BY created_at, id`)
 	if err != nil {
 		return nil, fmt.Errorf("tasks: list spaces: %w", err)
@@ -442,7 +567,7 @@ func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 func (s *Store) GetSpace(ctx context.Context, id string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
 		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, target_branch, concurrency,
-		remote, auto_push, manual_accept, delivery, hooks, revision, created_at, updated_at
+		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, hooks, revision, created_at, updated_at
 		FROM task_spaces WHERE id = ?`, id)
 	sp, err := scanSpace(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -457,20 +582,27 @@ type scanner interface {
 
 func scanSpace(sc scanner) (Space, error) {
 	var (
-		sp                     Space
-		autoPush, manualAccept int
-		hooks                  string
-		createdAt, updatedAt   string
+		sp                                                          Space
+		autoPush, manualAccept                                      int
+		autoSchedule, autoCommit, autoMerge, humanReview, autoRetry int
+		hooks                                                       string
+		createdAt, updatedAt                                        string
 	)
 	if err := sc.Scan(
 		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.AgentID, &sp.Model, &sp.AgentArgs, &sp.TargetBranch,
-		&sp.Concurrency, &sp.Remote, &autoPush, &manualAccept, &sp.Delivery, &hooks, &sp.Revision,
+		&sp.Concurrency, &sp.Remote, &autoPush, &manualAccept, &sp.Delivery, &sp.Isolation,
+		&autoSchedule, &autoCommit, &autoMerge, &humanReview, &autoRetry, &hooks, &sp.Revision,
 		&createdAt, &updatedAt,
 	); err != nil {
 		return Space{}, err
 	}
 	sp.AutoPush = autoPush != 0
 	sp.ManualAccept = manualAccept != 0
+	sp.AutoSchedule = autoSchedule != 0
+	sp.AutoCommit = autoCommit != 0
+	sp.AutoMerge = autoMerge != 0
+	sp.HumanReview = humanReview != 0
+	sp.AutoRetry = autoRetry != 0
 	if hooks != "" {
 		if err := json.Unmarshal([]byte(hooks), &sp.Hooks); err != nil {
 			return Space{}, fmt.Errorf("tasks: decode hooks: %w", err)
@@ -504,10 +636,11 @@ func (s *Store) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 	now := nowUTC()
 	res, err := s.db.ExecContext(ctx, `UPDATE task_spaces SET
 		name=?, executor=?, target=?, base_dir=?, agent=?, agent_id=?, model=?, agent_args=?, target_branch=?, concurrency=?,
-		remote=?, auto_push=?, manual_accept=?, delivery=?, hooks=?, revision=revision+1, updated_at=?
+		remote=?, auto_push=?, manual_accept=?, delivery=?, isolation=?, auto_schedule=?, auto_commit=?, auto_merge=?, human_review=?, auto_retry=?, hooks=?, revision=revision+1, updated_at=?
 		WHERE id=? AND revision=?`,
 		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
-		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, string(hooks), formatTime(now),
+		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
+		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), string(hooks), formatTime(now),
 		sp.ID, sp.Revision)
 	if err != nil {
 		return Space{}, fmt.Errorf("tasks: update space: %w", err)

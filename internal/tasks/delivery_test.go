@@ -276,6 +276,7 @@ func TestAutoDeliveryFastForwards(t *testing.T) {
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "auto", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
 		Remote: "origin", AutoPush: true, ManualAccept: false,
+		Isolation: "worktree", AutoMerge: true, HumanReview: false,
 		Hooks: Hooks{Verify: "test -f done.txt"},
 	})
 	if err != nil {
@@ -458,7 +459,8 @@ func TestDirtyTargetCheckoutBlocks(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "dirty", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		ManualAccept: false, Hooks: Hooks{Verify: "true"},
+		ManualAccept: false, Isolation: "worktree", AutoMerge: true, HumanReview: false,
+		Hooks: Hooks{Verify: "true"},
 	})
 	if err != nil {
 		t.Fatal(err)

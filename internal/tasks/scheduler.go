@@ -15,8 +15,6 @@ import (
 	"time"
 )
 
-const defaultGlobalConcurrency = 4
-
 // maxAutoRetries bounds automatic retries between manual retries.
 const maxAutoRetries = 2
 
@@ -333,6 +331,10 @@ func baseRefFor(ctx context.Context, repoDir, target string) string {
 }
 
 func (m *Module) dispatch(ctx context.Context) {
+	hs, err := m.st.GetHostSettings(ctx)
+	if err != nil || hs.Paused {
+		return
+	}
 	spaces, err := m.st.ListSpaces(ctx)
 	if err != nil {
 		return
@@ -407,7 +409,7 @@ func (m *Module) dispatch(ctx context.Context) {
 	})
 
 	for _, t := range candidates {
-		if globalActive >= defaultGlobalConcurrency {
+		if globalActive >= hs.MaxConcurrency {
 			break
 		}
 		if busyTask[t.ID] {

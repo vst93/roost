@@ -336,6 +336,34 @@ func (c *Client) ApproveTask(ctx context.Context, id, candidateSHA string) (Task
 	return body.Task, nil
 }
 
+// HostPatch is the PATCH /v1/task-host body; nil fields are left unchanged.
+type HostPatch struct {
+	MaxConcurrency *int  `json:"max_concurrency,omitempty"`
+	Paused         *bool `json:"paused,omitempty"`
+}
+
+// HostStatus reads GET /v1/task-host.
+func (c *Client) HostStatus(ctx context.Context) (HostStatus, error) {
+	var body struct {
+		Host HostStatus `json:"host"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/task-host", nil, &body); err != nil {
+		return HostStatus{}, err
+	}
+	return body.Host, nil
+}
+
+// UpdateHost patches PATCH /v1/task-host and returns the updated host status.
+func (c *Client) UpdateHost(ctx context.Context, patch HostPatch) (HostStatus, error) {
+	var body struct {
+		Host HostStatus `json:"host"`
+	}
+	if err := c.do(ctx, http.MethodPatch, "/v1/task-host", patch, &body); err != nil {
+		return HostStatus{}, err
+	}
+	return body.Host, nil
+}
+
 // BrowseDirs reads GET /v1/git/browse?dir=.
 func (c *Client) BrowseDirs(ctx context.Context, dir string) (DirListing, error) {
 	q := url.Values{}

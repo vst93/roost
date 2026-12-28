@@ -61,6 +61,12 @@ type Space struct {
 	AutoPush     bool      `json:"auto_push"`
 	ManualAccept bool      `json:"manual_accept"`
 	Delivery     string    `json:"delivery"`
+	Isolation    string    `json:"isolation"`
+	AutoSchedule bool      `json:"auto_schedule"`
+	AutoCommit   bool      `json:"auto_commit"`
+	AutoMerge    bool      `json:"auto_merge"`
+	HumanReview  bool      `json:"human_review"`
+	AutoRetry    bool      `json:"auto_retry"`
 	Hooks        Hooks     `json:"hooks"`
 	Revision     int64     `json:"revision"`
 	CreatedAt    time.Time `json:"created_at"`
@@ -68,7 +74,8 @@ type Space struct {
 }
 
 // DeliveryFor resolves the delivery mode of a task: the task's own delivery
-// when set, otherwise the space default, falling back to legacy manual_accept.
+// when set, otherwise the space default (legacy rows), otherwise the new
+// space settings: human_review → manual, auto_merge → auto, else none.
 func DeliveryFor(t Task, sp Space) string {
 	if t.Delivery != "" {
 		return t.Delivery
@@ -76,10 +83,13 @@ func DeliveryFor(t Task, sp Space) string {
 	if sp.Delivery != "" {
 		return sp.Delivery
 	}
-	if sp.ManualAccept {
+	if sp.HumanReview {
 		return "manual"
 	}
-	return "auto"
+	if sp.AutoMerge {
+		return "auto"
+	}
+	return "none"
 }
 
 func validDelivery(v string) bool {
@@ -111,6 +121,8 @@ type Task struct {
 	Body       string    `json:"body"`
 	Acceptance string    `json:"acceptance"`
 	Priority   int       `json:"priority"`
+	Number     int       `json:"number"`
+	Position   int       `json:"position"`
 	Delivery   string    `json:"delivery,omitempty"`
 	State      State     `json:"state"`
 	Deps       []string  `json:"deps"`

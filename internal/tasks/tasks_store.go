@@ -186,11 +186,22 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 		return Task{}, fmt.Errorf("tasks: begin create task: %w", err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO tasks(
-		id, space_id, agent_id, title, body, acceptance, priority, delivery, state, deps, revision, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		t.ID, t.SpaceID, t.AgentID, t.Title, t.Body, t.Acceptance, t.Priority, t.Delivery, string(t.State), string(depsJSON),
-		t.Revision, formatTime(t.CreatedAt), formatTime(t.UpdatedAt)); err != nil {
+	// Number and position are allocated in the same statement so the write lock
+	// is taken once: number is per-space, position queues behind any queued task.
+	if err := tx.QueryRowContext(ctx, `INSERT INTO tasks(
+		id, space_id, agent_id, title, body, acceptance, priority, number, position, delivery, state, deps, revision, created_at, updated_at
+	) SELECT ?, ?, ?, ?, ?, ?, ?,
+		(SELECT COALESCE(MAX(number), 0) + 1 FROM tasks WHERE space_id = ?),
+		(SELECT CASE
+			WHEN COALESCE(MAX(position), 0) > 0 THEN MAX(position) + 1
+			ELSE (SELECT COALESCE(MAX(number), 0) + 1 FROM tasks WHERE space_id = ?)
+		END FROM tasks WHERE space_id = ? AND state = 'queued'),
+		?, ?, ?, ?, ?, ?
+	RETURNING number, position`,
+		t.ID, t.SpaceID, t.AgentID, t.Title, t.Body, t.Acceptance, t.Priority,
+		t.SpaceID, t.SpaceID, t.SpaceID,
+		t.Delivery, string(t.State), string(depsJSON), t.Revision, formatTime(t.CreatedAt), formatTime(t.UpdatedAt),
+	).Scan(&t.Number, &t.Position); err != nil {
 		return Task{}, fmt.Errorf("tasks: insert task: %w", err)
 	}
 	payload, err := json.Marshal(map[string]any{"title": t.Title, "state": string(t.State)})
@@ -209,7 +220,7 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 }
 
 func taskColumns() string {
-	return `id, space_id, agent_id, title, body, acceptance, priority, delivery, state, deps, revision, created_at, updated_at`
+	return `id, space_id, agent_id, title, body, acceptance, priority, number, position, delivery, state, deps, revision, created_at, updated_at`
 }
 
 func scanTask(sc scanner) (Task, error) {
@@ -218,7 +229,7 @@ func scanTask(sc scanner) (Task, error) {
 		state, deps    string
 		created, updat string
 	)
-	if err := sc.Scan(&t.ID, &t.SpaceID, &t.AgentID, &t.Title, &t.Body, &t.Acceptance, &t.Priority, &t.Delivery,
+	if err := sc.Scan(&t.ID, &t.SpaceID, &t.AgentID, &t.Title, &t.Body, &t.Acceptance, &t.Priority, &t.Number, &t.Position, &t.Delivery,
 		&state, &deps, &t.Revision, &created, &updat); err != nil {
 		return Task{}, err
 	}

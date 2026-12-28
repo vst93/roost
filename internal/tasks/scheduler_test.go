@@ -423,6 +423,7 @@ func TestSchedulerWaitsForAgentReadyBeforePrompt(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoMerge: true, HumanReview: false,
 	})
 	if err != nil {
 		t.Fatal(err)

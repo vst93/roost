@@ -271,6 +271,11 @@ func (c *tasksCLI) spaces(args []string) int {
 		autoPush := fs.Bool("auto-push", false, "push delivered commits")
 		manualAccept := fs.Bool("manual-accept", false, "require approve before done")
 		delivery := fs.String("delivery", "", "delivery mode: auto, manual or none")
+		isolation := fs.String("isolation", "direct", "isolation mode: direct or worktree")
+		noHumanReview := fs.Bool("no-human-review", false, "skip human review before merging")
+		autoMerge := fs.Bool("auto-merge", false, "merge delivered changes into the target branch")
+		autoRetry := fs.Bool("auto-retry", false, "retry failed runs automatically")
+		autoCommit := fs.Bool("auto-commit", true, "commit agent changes automatically")
 		model := fs.String("model", "", "model id passed to the agent as --model")
 		agentArgs := fs.String("agent-args", "", "extra agent CLI arguments")
 		target := fs.String("target", "", "target checkout directory")
@@ -293,6 +298,12 @@ func (c *tasksCLI) spaces(args []string) int {
 			Remote:       *remote,
 			AutoPush:     *autoPush,
 			ManualAccept: *manualAccept,
+			Isolation:    *isolation,
+			AutoSchedule: true,
+			AutoCommit:   *autoCommit,
+			AutoMerge:    *autoMerge,
+			HumanReview:  !*noHumanReview,
+			AutoRetry:    *autoRetry,
 			Model:        *model,
 			AgentArgs:    *agentArgs,
 			Target:       *target,
