@@ -2361,6 +2361,11 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 	m.Item(S("menu.open")).OnClick(func() {
 		a.open(s.Key())
 	})
+	if a.tasksAvailable() && len(a.taskEnvs()) > 0 {
+		m.Item(S("menu.createTask")).OnClick(func() {
+			a.createTaskFromSession(s)
+		})
+	}
 	m.Item(S("menu.copyID")).OnClick(func() {
 		a.copyText(s.ID)
 	})

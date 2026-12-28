@@ -1371,6 +1371,7 @@ var en = map[string]string{
 
 	// Row menu and toasts
 	"menu.open":            "Open",
+	"menu.createTask":      "Create task…",
 	"menu.renamePaneLabel": "Rename pane label",
 	"menu.renameSession":   "Rename conversation",
 	"menu.copyID":          "Copy session ID",
@@ -2764,6 +2765,7 @@ var zh = map[string]string{
 	"search.count":       "第 %d / %d",
 
 	"menu.open":            "打开",
+	"menu.createTask":      "创建任务…",
 	"menu.renamePaneLabel": "重命名标签",
 	"menu.renameSession":   "重命名会话",
 	"menu.copyID":          "复制会话 ID",

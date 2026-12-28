@@ -2919,3 +2919,51 @@ func TestTaskDetailChangesEmptyStates(t *testing.T) {
 		t.Fatalf("git task with no files missing noChanges note; texts = %q", tt.Texts())
 	}
 }
+
+// A session's context menu opens the Tasks create form with the title, the
+// session id and its cwd filled in, the space chosen by the cwd's base
+// directory, and nothing submitted.
+func TestCreateTaskFromSessionPrefills(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: "http://127.0.0.1:1",
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	sp := tasks.Space{ID: "sp1", Name: "proj", BaseDir: "/tmp/proj"}
+	a.tasks = &tasksOverview{open: true, env: "relay", spaces: []tasks.Space{
+		{ID: "sp0", Name: "root", BaseDir: "/tmp"},
+		sp,
+	}, loaded: true}
+
+	a.createTaskFromSession(core.Session{
+		ID: "sess-1", Source: "relay", Title: "Fix the thing", Cwd: "/tmp/proj/sub",
+	})
+	tk := a.tasks
+	if tk == nil || !tk.creating {
+		t.Fatal("create form did not open")
+	}
+	if tk.space != sp.ID {
+		t.Fatalf("space = %q, want the longest matching base %q", tk.space, sp.ID)
+	}
+	if tk.newTitle != "Fix the thing" {
+		t.Fatalf("newTitle = %q", tk.newTitle)
+	}
+	if !strings.Contains(tk.newBody, "sess-1") || !strings.Contains(tk.newBody, "/tmp/proj/sub") {
+		t.Fatalf("newBody = %q, want the session id and cwd", tk.newBody)
+	}
+	if tk.titleSig == nil || tk.titleSig.Get() != tk.newTitle || tk.bodySig.Get() != tk.newBody {
+		t.Fatalf("signals not seeded: title %v body %v", tk.titleSig, tk.bodySig)
+	}
+	// No matching base: the create form stays closed rather than guessing a space.
+	a.closeTaskCreate()
+	a.tasks.space = ""
+	a.createTaskFromSession(core.Session{ID: "sess-2", Source: "relay", Title: "Elsewhere", Cwd: "/srv/other"})
+	if a.tasks.creating {
+		t.Fatal("create form opened without a matching space")
+	}
+	a.closeTasks()
+}

@@ -682,6 +682,59 @@ func (a *App) openTaskCreate() {
 	a.refresh()
 }
 
+// createTaskFromSession opens the Tasks window with the create form filled in
+// from a conversation: its title and a body naming the session and its cwd,
+// never the transcript itself. Nothing is submitted; the person presses Create.
+func (a *App) createTaskFromSession(s core.Session) {
+	a.openTasks()
+	t := a.tasks
+	if t == nil || !t.open {
+		return
+	}
+	// Pick the space whose base directory holds the session's cwd, the longest
+	// base winning so a nested project lands in the inner space.
+	cwd := filepath.Clean(strings.TrimSpace(s.Cwd))
+	if cwd != "" && cwd != "." && cwd != "/" {
+		base := ""
+		for _, sp := range t.spaces {
+			b := filepath.Clean(sp.BaseDir)
+			if b == "" || b == "." {
+				continue
+			}
+			if cwd == b || strings.HasPrefix(cwd, b+"/") {
+				if len(b) > len(base) {
+					base = b
+					t.space = sp.ID
+				}
+			}
+		}
+	}
+	if t.space == "" {
+		return
+	}
+	a.openTaskCreate()
+	if !t.creating {
+		return
+	}
+	title := strings.TrimSpace(a.sessionTitle(s))
+	if r := []rune(title); len(r) > 120 {
+		title = strings.TrimSpace(string(r[:120]))
+	}
+	body := fmt.Sprintf("From session %s\n", s.ID)
+	if c := strings.TrimSpace(s.Cwd); c != "" {
+		body += fmt.Sprintf("cwd: %s\n", c)
+	}
+	t.newTitle = title
+	t.newBody = body
+	if t.titleSig != nil {
+		t.titleSig.Set(title)
+	}
+	if t.bodySig != nil {
+		t.bodySig.Set(body)
+	}
+	a.refresh()
+}
+
 func (a *App) closeTaskCreate() {
 	t := a.tasks
 	if t == nil || t.createBusy {
