@@ -948,6 +948,7 @@ func (a *App) refreshTasks() {
 	}
 	space := t.space
 	queueView := t.view == "queue"
+	listView := t.view == "" || t.view == "list"
 	parent := a.ctx
 	if parent == nil {
 		parent = context.Background()
@@ -982,8 +983,21 @@ func (a *App) refreshTasks() {
 		}
 		var explain map[string]tasks.TaskExplain
 		var queueRuns map[string]tasks.Run
-		if err == nil && queueView && space != "" {
-			explain, queueRuns = fetchQueueDetails(ctx, cl, list)
+		if err == nil && space != "" {
+			switch {
+			case queueView:
+				explain, queueRuns = fetchQueueDetails(ctx, cl, list)
+			case listView:
+				var running []tasks.Task
+				for _, tk := range list {
+					if tk.State == tasks.StateRunning {
+						running = append(running, tk)
+					}
+				}
+				if len(running) > 0 {
+					_, queueRuns = fetchQueueDetails(ctx, cl, running)
+				}
+			}
 		}
 		hr := <-hostCh
 		a.updateQuiet(func() {
@@ -1023,6 +1037,9 @@ func (a *App) refreshTasks() {
 				cur.list = list
 				if queueView {
 					cur.explain = explain
+					cur.queueRuns = queueRuns
+				} else if listView {
+					cur.explain = nil
 					cur.queueRuns = queueRuns
 				} else {
 					cur.explain = nil
@@ -2994,6 +3011,80 @@ func (a *App) taskCard(tk tasks.Task) {
 	card.OnClick(func() { a.openTaskDetail(tk.ID) })
 }
 
+// taskListElapsed is how long a running task has been running, read from the
+// latest run when it is known and from the task's own timestamps otherwise.
+func (a *App) taskListElapsed(t *tasksOverview, tk tasks.Task) string {
+	if tk.State != tasks.StateRunning {
+		return ""
+	}
+	if t != nil {
+		if run, ok := t.queueRuns[tk.ID]; ok {
+			return taskRunElapsed(run.CreatedAt, time.Now())
+		}
+	}
+	start := tk.UpdatedAt
+	if start.IsZero() {
+		start = tk.CreatedAt
+	}
+	return taskRunElapsed(start, time.Now())
+}
+
+// taskListCard is the phone/narrow list row: the desktop card's shape plus the
+// ticket number ahead of the title, a queued task's position and a running
+// task's elapsed time. The metadata stays on one line at a fixed side.
+func (a *App) taskListCard(t *tasksOverview, tk tasks.Task) {
+	title := tk.Title
+	if tk.Number > 0 {
+		title = fmt.Sprintf("#%d %s", tk.Number, tk.Title)
+	}
+	var meta []string
+	if tk.State == tasks.StateQueued && tk.Position > 0 {
+		meta = append(meta, fmt.Sprintf("Queue #%d", tk.Position))
+	}
+	if tk.State == tasks.StateRunning {
+		if agent := a.queueAgentName(t, tk); agent != "" {
+			meta = append(meta, agent)
+		}
+	}
+	if elapsed := a.taskListElapsed(t, tk); elapsed != "" {
+		meta = append(meta, elapsed)
+	}
+	if len(meta) == 0 && tk.Number == 0 {
+		meta = append(meta, shortTaskID(tk.ID))
+	}
+	card := ui.Box().Key(tk.ID).Style(
+		s.Width(s.Fill), s.Padding(Space12, Space12), s.Radius(RadiusCard),
+		s.Background(a.pal.Elevated), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+	)
+	card.Children(func() {
+		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.tasksStatePill(tk.State)
+				ui.Text(title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				if len(meta) > 0 {
+					ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				}
+			})
+			if tk.Priority > 0 {
+				ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			}
+			if reply := a.tasks.lastReply[tk.ID]; reply != "" {
+				ui.Text("· "+taskReplySummary(reply)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			}
+		})
+	})
+	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+}
+
+// tasksGroupHeader is one state heading in the grouped narrow list.
+func (a *App) tasksGroupHeader(st tasks.State, count int) {
+	ui.Text(strings.ToUpper(a.taskStateLabel(st))+" · "+strconv.Itoa(count)).Style(
+		s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(Space4, 0, 0, 0),
+		s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
+	)
+}
+
 // tasksEmptyState centers a message and optional action in the list's room.
 func (a *App) tasksEmptyState(message, actionLabel string, action func()) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(Space8)).Children(func() {
@@ -3309,10 +3400,29 @@ func (a *App) tasksNarrowList(t *tasksOverview) {
 				})
 			})
 		default:
+			grouped := t.filter == "" || t.filter == "needs"
 			ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-					for _, tk := range visible {
-						a.taskCard(tk)
+					if !grouped {
+						for _, tk := range visible {
+							a.taskListCard(t, tk)
+						}
+						return
+					}
+					for _, st := range taskStateOrder {
+						var group []tasks.Task
+						for _, tk := range visible {
+							if tk.State == st {
+								group = append(group, tk)
+							}
+						}
+						if len(group) == 0 {
+							continue
+						}
+						a.tasksGroupHeader(st, len(group))
+						for _, tk := range group {
+							a.taskListCard(t, tk)
+						}
 					}
 				})
 			})

@@ -1191,6 +1191,64 @@ func TestTaskListFilters(t *testing.T) {
 	}
 }
 
+// The narrow list groups tickets by state in lifecycle order with a muted
+// uppercase heading and count, shows the ticket number ahead of the title,
+// queued position and running time, and goes flat when a state is pinned.
+func TestTasksListGroupsByState(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	now := time.Now()
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "s1", loaded: true,
+		spaces: []tasks.Space{{ID: "s1", Name: "demo"}},
+		list: []tasks.Task{
+			{ID: "r1", Number: 1, Title: "Refactor connector", State: tasks.StateRunning, UpdatedAt: now.Add(-12 * time.Minute)},
+			{ID: "r2", Number: 2, Title: "Second runner", State: tasks.StateRunning, UpdatedAt: now.Add(-3 * time.Minute)},
+			{ID: "q1", Number: 24, Position: 1, Title: "Fix SSH reconnect", State: tasks.StateQueued},
+			{ID: "d1", Number: 30, Title: "Done ticket", State: tasks.StateDone},
+		},
+		queueRuns: map[string]tasks.Run{
+			"r1": {ID: "run1", TaskID: "r1", Seq: 1, State: tasks.RunRunning, CreatedAt: now.Add(-12 * time.Minute)},
+		},
+	}
+	a.screen.Set(ScreenTasks)
+
+	tt := ui.NewTester(a.View, 700, 820)
+	tt.Frame()
+	runningHead := strings.ToUpper(a.taskStateLabel(tasks.StateRunning)) + " · 2"
+	queuedHead := strings.ToUpper(a.taskStateLabel(tasks.StateQueued)) + " · 1"
+	doneHead := strings.ToUpper(a.taskStateLabel(tasks.StateDone)) + " · 1"
+	for _, want := range []string{runningHead, queuedHead, doneHead, "#1 Refactor connector", "#24 Fix SSH reconnect", "Queue #1", "12m"} {
+		if !tt.HasText(want) {
+			t.Fatalf("grouped list missing %q; texts = %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText(strings.ToUpper(a.taskStateLabel(tasks.StateBlocked)) + " · ") {
+		t.Fatal("empty state group should not render a heading")
+	}
+
+	a.tasks.filter = string(tasks.StateRunning)
+	tt = ui.NewTester(a.View, 700, 820)
+	tt.Frame()
+	if tt.HasText(queuedHead) || tt.HasText(doneHead) || tt.HasText(runningHead) {
+		t.Fatalf("state filter kept a group heading; texts = %q", tt.Texts())
+	}
+	if !tt.HasText("Refactor connector") || !tt.HasText("Second runner") {
+		t.Fatalf("running tasks missing under state filter; texts = %q", tt.Texts())
+	}
+	if tt.HasText("Fix SSH reconnect") || tt.HasText("Done ticket") {
+		t.Fatalf("other states leaked through the filter; texts = %q", tt.Texts())
+	}
+}
+
 // The page starts at the top: the header sits in the top bar and the ticket
 // list begins right under it, not centred halfway down the window.
 func TestTaskPageStartsAtTheTop(t *testing.T) {
