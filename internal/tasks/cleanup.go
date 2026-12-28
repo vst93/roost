@@ -44,7 +44,17 @@ func (m *Module) cleanupRun(ctx context.Context, run *Run, sp Space) {
 			return
 		}
 	}
-	if run.Workspace.Path != "" {
+	direct := run.Workspace.Kind == "direct" ||
+		(run.Workspace.Kind == "" && cleanDir(run.Workspace.Path) == cleanDir(sp.BaseDir))
+	if direct {
+		// Direct runs share the project directory: never delete or reset it.
+		_, _ = m.st.AddEvent(ctx, Event{
+			Kind: "cleanup.done", SpaceID: sp.ID, TaskID: run.TaskID, RunID: run.ID,
+			Payload: map[string]any{"worktree": "", "mode": "direct"},
+		})
+		return
+	}
+	if run.Workspace.Path != "" && run.Delivery.Integration != "unmerged" {
 		if _, err := os.Stat(run.Workspace.Path); err == nil {
 			if err := RemoveWorktree(ctx, sp.BaseDir, run.Workspace.Path); err != nil {
 				fail("remove_worktree", err)
@@ -53,7 +63,7 @@ func (m *Module) cleanupRun(ctx context.Context, run *Run, sp Space) {
 		}
 	}
 	branch := "roost/task-" + run.TaskID
-	if HasBranch(ctx, sp.BaseDir, branch) {
+	if run.Delivery.Integration != "unmerged" && HasBranch(ctx, sp.BaseDir, branch) {
 		if err := DeleteBranch(ctx, sp.BaseDir, branch); err != nil {
 			fail("delete_branch", err)
 			return

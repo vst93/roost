@@ -97,7 +97,8 @@ func (m *Module) deliverCandidate(ctx context.Context, run *Run, task Task, sp S
 		_ = ResetHard(ctx, integDir, targetSHA)
 		return fmt.Errorf("verify hook failed: %w", herr)
 	}
-	return nil
+	run.Delivery.Integration = "unmerged"
+	return m.saveRun(ctx, run)
 }
 
 // completeDelivery fast-forwards the target branch to the candidate, syncs the
@@ -140,6 +141,7 @@ func (m *Module) completeDelivery(ctx context.Context, run *Run, task Task, sp S
 	}
 
 	run.Delivery.FinalSHA = candidate
+	run.Delivery.Integration = "merged"
 	if sp.AutoPush && sp.Remote != "" {
 		if _, err := PushBranch(ctx, sp.BaseDir, sp.Remote, target); err != nil {
 			run.Delivery.Pushed = false

@@ -102,7 +102,7 @@ func TestCleanupAfterDone(t *testing.T) {
 	st, mod, dir := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "auto", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoMerge: true, HumanReview: false,
+		Isolation: "worktree", AutoSchedule: true, AutoMerge: true, HumanReview: false,
 		Hooks: Hooks{Verify: "test -f done.txt"},
 	})
 	if err != nil {

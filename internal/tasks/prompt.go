@@ -44,15 +44,27 @@ func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 		}
 		b.WriteString("\n")
 	}
+	direct := sp.Isolation == "direct"
+	if direct {
+		b.WriteString("Work in the project directory directly on the current branch; do not create a worktree or a new branch.\n")
+	}
 	switch DeliveryFor(t, sp) {
 	case "none":
 		b.WriteString("This is a question/research task: no code delivery is expected and the repository will not be merged.\n")
 		b.WriteString("Answer in your final message; do not commit, and do not leave changes behind unless the task asked for files.")
 	case "manual":
-		b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will open it for review before merging. Do not push.\n")
+		if direct {
+			b.WriteString("Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will open it for review. Do not push.\n")
+		} else {
+			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will open it for review before merging. Do not push.\n")
+		}
 		b.WriteString("When you are done, stop and give a short summary of what changed.")
 	default:
-		b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will merge it into the target branch for you. Do not push.\n")
+		if direct {
+			b.WriteString("Leave the result as a commit on this branch (or as uncommitted changes in the working tree). Do not push.\n")
+		} else {
+			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will merge it into the target branch for you. Do not push.\n")
+		}
 		b.WriteString("When you are done, stop and give a short summary of what changed.")
 	}
 	b.WriteString("\n")

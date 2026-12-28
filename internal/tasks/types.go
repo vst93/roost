@@ -154,12 +154,14 @@ type SessionRef struct {
 	Busy    bool   `json:"busy,omitempty"`
 }
 
-// Workspace describes the git worktree a run worked in.
+// Workspace describes where a run worked: directly in the project directory
+// (kind direct) or in an isolated git worktree (kind worktree).
 type Workspace struct {
 	Path        string `json:"path"`
 	Branch      string `json:"branch"`
 	BaseSHA     string `json:"base_sha"`
 	WorkspaceID string `json:"workspace_id"`
+	Kind        string `json:"kind,omitempty"`
 }
 
 // Delivery records what a run produced and whether it was integrated.
@@ -168,6 +170,7 @@ type Delivery struct {
 	SourceSHA    string `json:"source_sha"`
 	CandidateSHA string `json:"candidate_sha"`
 	FinalSHA     string `json:"final_sha"`
+	Integration  string `json:"integration,omitempty"`
 	Verified     bool   `json:"verified"`
 	Pushed       bool   `json:"pushed"`
 	Note         string `json:"note"`

@@ -276,7 +276,7 @@ func TestAutoDeliveryFastForwards(t *testing.T) {
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "auto", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
 		Remote: "origin", AutoPush: true, ManualAccept: false,
-		Isolation: "worktree", AutoMerge: true, HumanReview: false,
+		Isolation: "worktree", AutoSchedule: true, AutoMerge: true, HumanReview: false,
 		Hooks: Hooks{Verify: "test -f done.txt"},
 	})
 	if err != nil {
@@ -329,6 +329,7 @@ func TestVerifyFailureBlocks(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "verify", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, AutoCommit: true, HumanReview: true, AutoRetry: true,
 		Hooks: Hooks{Verify: "exit 1"},
 	})
 	if err != nil {
@@ -377,6 +378,7 @@ func TestManualAcceptRequiresCandidate(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "manual", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
 		ManualAccept: true, Hooks: Hooks{Verify: "true"},
 	})
 	if err != nil {
@@ -459,7 +461,7 @@ func TestDirtyTargetCheckoutBlocks(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "dirty", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		ManualAccept: false, Isolation: "worktree", AutoMerge: true, HumanReview: false,
+		ManualAccept: false, Isolation: "worktree", AutoSchedule: true, AutoMerge: true, HumanReview: false,
 		Hooks: Hooks{Verify: "true"},
 	})
 	if err != nil {
@@ -541,7 +543,7 @@ func TestSchedulerDeliveryNoneMakesChangesButDoesNotMerge(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "none", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Delivery: "none",
+		Isolation: "worktree", AutoSchedule: true, Delivery: "none",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -580,7 +582,7 @@ func TestSchedulerManualDeliveryStopsInReview(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "manual", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Delivery: "manual", Hooks: Hooks{Verify: "true"},
+		Isolation: "worktree", AutoSchedule: true, Delivery: "manual", Hooks: Hooks{Verify: "true"},
 	})
 	if err != nil {
 		t.Fatal(err)

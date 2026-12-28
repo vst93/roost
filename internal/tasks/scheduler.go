@@ -214,6 +214,9 @@ func (m *Module) autoRetry(ctx context.Context, run *Run, task Task, reason, not
 	if !retryable {
 		return false
 	}
+	if sp, err := m.st.GetSpace(ctx, task.SpaceID); err != nil || !sp.AutoRetry {
+		return false
+	}
 	attempt := m.autoAttempts(ctx, task.ID) + 1
 	if attempt > maxAutoRetries {
 		return false
@@ -330,6 +333,16 @@ func baseRefFor(ctx context.Context, repoDir, target string) string {
 	return target
 }
 
+func cleanDir(path string) string {
+	if path == "" {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(path)
+}
+
 func (m *Module) dispatch(ctx context.Context) {
 	hs, err := m.st.GetHostSettings(ctx)
 	if err != nil || hs.Paused {
@@ -362,6 +375,7 @@ func (m *Module) dispatch(ctx context.Context) {
 	globalActive := 0
 	spaceActive := map[string]int{}
 	busyTask := map[string]bool{}
+	busyDirs := map[string]bool{}
 	rrows, err := m.st.db.QueryContext(ctx, `SELECT r.task_id, r.state, t.space_id
 		FROM runs r JOIN tasks t ON t.id = r.task_id
 		WHERE r.state IN ('queued', 'starting', 'running')`)
@@ -378,6 +392,9 @@ func (m *Module) dispatch(ctx context.Context) {
 		if state == string(RunStarting) || state == string(RunRunning) {
 			globalActive++
 			spaceActive[spaceID]++
+			if sp, ok := spaceByID[spaceID]; ok {
+				busyDirs[cleanDir(sp.BaseDir)] = true
+			}
 		}
 	}
 	rrows.Close()
@@ -419,6 +436,12 @@ func (m *Module) dispatch(ctx context.Context) {
 		if !ok {
 			continue
 		}
+		if !sp.AutoSchedule {
+			continue
+		}
+		if sp.Isolation != "worktree" && busyDirs[cleanDir(sp.BaseDir)] {
+			continue
+		}
 		if spaceActive[sp.ID] >= sp.Concurrency {
 			continue
 		}
@@ -447,6 +470,7 @@ func (m *Module) dispatch(ctx context.Context) {
 		globalActive++
 		spaceActive[sp.ID]++
 		busyTask[t.ID] = true
+		busyDirs[cleanDir(sp.BaseDir)] = true
 
 		runID := run.ID
 		m.wg.Add(1)
@@ -474,8 +498,13 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		return
 	}
 
-	wtPath := filepath.Join(m.dir, "worktrees", sp.ID, task.ID)
-	branch := "roost/task-" + task.ID
+	direct := sp.Isolation != "worktree"
+	wsPath := sp.BaseDir
+	branch := ""
+	if !direct {
+		wsPath = filepath.Join(m.dir, "worktrees", sp.ID, task.ID)
+		branch = "roost/task-" + task.ID
+	}
 	target := spaceTarget(sp)
 
 	// Find the most recent earlier run of this task that had a workspace, so a
@@ -492,43 +521,60 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 
 	baseSHA := ""
 	reused := false
-	if prev != nil && prev.Workspace.Path == wtPath && WorktreeValid(ctx, wtPath) {
-		baseSHA = prev.Workspace.BaseSHA
-		if baseSHA == "" {
-			baseSHA, _ = HeadSHA(ctx, wtPath)
+	if direct {
+		if head, herr := HeadSHA(ctx, sp.BaseDir); herr == nil {
+			baseSHA = head
 		}
-		reused = true
+		if b, berr := runGit(ctx, sp.BaseDir, "symbolic-ref", "--short", "-q", "HEAD"); berr == nil {
+			branch = strings.TrimSpace(b)
+		}
+		if prev != nil && prev.Workspace.Kind == "direct" && cleanDir(prev.Workspace.Path) == cleanDir(sp.BaseDir) {
+			reused = true
+		}
 	} else {
-		if _, err := os.Stat(wtPath); err == nil {
-			_ = ForceRemoveWorktree(ctx, sp.BaseDir, wtPath)
-		}
-		if HasBranch(ctx, sp.BaseDir, branch) {
-			if sha, err := AddWorktreeForBranch(ctx, sp.BaseDir, wtPath, branch); err == nil {
-				baseSHA = sha
-				if prev != nil && prev.Workspace.BaseSHA != "" {
-					baseSHA = prev.Workspace.BaseSHA
-				}
-				reused = true
-			} else {
+		wtPath := wsPath
+		if prev != nil && prev.Workspace.Path == wtPath && WorktreeValid(ctx, wtPath) {
+			baseSHA = prev.Workspace.BaseSHA
+			if baseSHA == "" {
+				baseSHA, _ = HeadSHA(ctx, wtPath)
+			}
+			reused = true
+		} else {
+			if _, err := os.Stat(wtPath); err == nil {
 				_ = ForceRemoveWorktree(ctx, sp.BaseDir, wtPath)
-				_ = DeleteBranch(ctx, sp.BaseDir, branch)
+			}
+			if HasBranch(ctx, sp.BaseDir, branch) {
+				if sha, err := AddWorktreeForBranch(ctx, sp.BaseDir, wtPath, branch); err == nil {
+					baseSHA = sha
+					if prev != nil && prev.Workspace.BaseSHA != "" {
+						baseSHA = prev.Workspace.BaseSHA
+					}
+					reused = true
+				} else {
+					_ = ForceRemoveWorktree(ctx, sp.BaseDir, wtPath)
+					_ = DeleteBranch(ctx, sp.BaseDir, branch)
+				}
 			}
 		}
-	}
-	if !reused {
-		baseRef := baseRefFor(ctx, sp.BaseDir, target)
-		baseSHA, err = CreateWorktree(ctx, sp.BaseDir, wtPath, branch, baseRef)
-		if err != nil {
-			// Worktree creation failures are not retried automatically.
-			m.failRun(ctx, &run, err.Error())
-			return
+		if !reused {
+			baseRef := baseRefFor(ctx, sp.BaseDir, target)
+			baseSHA, err = CreateWorktree(ctx, sp.BaseDir, wtPath, branch, baseRef)
+			if err != nil {
+				// Worktree creation failures are not retried automatically.
+				m.failRun(ctx, &run, err.Error())
+				return
+			}
+		} else if baseSHA == "" {
+			baseSHA, _ = HeadSHA(ctx, wtPath)
 		}
-	} else if baseSHA == "" {
-		baseSHA, _ = HeadSHA(ctx, wtPath)
 	}
-	run.Workspace.Path = wtPath
+	run.Workspace.Path = wsPath
 	run.Workspace.Branch = branch
 	run.Workspace.BaseSHA = baseSHA
+	run.Workspace.Kind = "worktree"
+	if direct {
+		run.Workspace.Kind = "direct"
+	}
 	if err := m.saveRun(ctx, &run); err != nil {
 		return
 	}
@@ -555,7 +601,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		}
 	}
 	if !paneReused {
-		wsID, paneID, err := m.herdr.createWorkspace(ctx, wtPath, "roost task "+task.ID)
+		wsID, paneID, err := m.herdr.createWorkspace(ctx, wsPath, "roost task "+task.ID)
 		if err != nil {
 			if m.autoRetryInfra(ctx, &run, err) {
 				return
@@ -605,6 +651,106 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	}
 }
 
+// finishRunDirect ends a run that worked directly in the project directory:
+// no worktree, no merge, no push. The work sits on the current branch (or
+// stays uncommitted when auto_commit is off); verify still runs when a hook
+// is configured.
+func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Space) {
+	dir := run.Workspace.Path
+	if dir == "" {
+		dir = sp.BaseDir
+	}
+	delivery := DeliveryFor(task, sp)
+	isRepo := WorktreeValid(ctx, dir)
+	if delivery == "none" {
+		run.Delivery.Note = "not delivered (delivery: none)"
+		run.Delivery.Pushed = false
+		if isRepo {
+			run.Delivery.SourceSHA, _ = HeadSHA(ctx, dir)
+			run.Delivery.Integration = "not_applicable"
+		} else {
+			run.Delivery.Integration = "not_applicable"
+		}
+		_ = m.saveRun(ctx, run)
+		_, _ = m.st.TransitionRun(ctx, run.ID, RunDone, "")
+		_, _ = m.st.TransitionTask(ctx, task.ID, StateDone)
+		m.cleanupRun(ctx, run, sp)
+		return
+	}
+	if !isRepo {
+		run.Delivery.Integration = "not_applicable"
+		run.Delivery.Pushed = false
+	} else if sp.AutoCommit {
+		sha, committed := "", false
+		msg := "Task " + task.ID + ": " + task.Title
+		var err error
+		sha, committed, err = CommitAll(ctx, dir, msg)
+		if err != nil {
+			m.failRun(ctx, run, err.Error())
+			return
+		}
+		if !committed {
+			sha, err = HeadSHA(ctx, dir)
+			if err != nil {
+				m.failRun(ctx, run, err.Error())
+				return
+			}
+		}
+		run.Delivery.SourceSHA = sha
+		run.Delivery.FinalSHA = sha
+		run.Delivery.Integration = "merged"
+		run.Delivery.Pushed = false
+	} else {
+		sha, _ := HeadSHA(ctx, dir)
+		run.Delivery.SourceSHA = sha
+		run.Delivery.FinalSHA = sha
+		run.Delivery.Integration = "uncommitted"
+		run.Delivery.Pushed = false
+	}
+	if strings.TrimSpace(sp.Hooks.Verify) != "" {
+		out, ran, herr := runHook(ctx, dir, sp.Hooks.Verify)
+		run.Delivery.Verified = ran && herr == nil
+		if herr != nil {
+			run.Delivery.Note = "verify failed: " + tail(out, 500)
+			_ = m.saveRun(ctx, run)
+			note := truncateRunes(run.Delivery.Note, 600)
+			full := "The verify hook failed after your change:\n" + note + "\nFix the code so the verify command passes, then stop."
+			if m.autoRetry(ctx, run, task, "verify hook failed", full, true) {
+				return
+			}
+			m.failRun(ctx, run, "verify hook failed")
+			_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
+			return
+		}
+	}
+	if err := m.saveRun(ctx, run); err != nil {
+		return
+	}
+	m.finishDirectState(ctx, run, task, sp)
+}
+
+// finishDirectState moves a completed direct run to review or done and cleans
+// up its herdr pane.
+func (m *Module) finishDirectState(ctx context.Context, run *Run, task Task, sp Space) {
+	if sp.HumanReview {
+		if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, "review"); err != nil {
+			return
+		}
+		if _, err := m.st.TransitionTask(ctx, task.ID, StateReview); err != nil {
+			return
+		}
+		m.cleanupRun(ctx, run, sp)
+		return
+	}
+	if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, ""); err != nil {
+		return
+	}
+	if _, err := m.st.TransitionTask(ctx, task.ID, StateDone); err != nil {
+		return
+	}
+	m.cleanupRun(ctx, run, sp)
+}
+
 func (m *Module) finishRun(ctx context.Context, run *Run) {
 	task, err := m.st.GetTask(ctx, run.TaskID)
 	if err != nil {
@@ -613,6 +759,10 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	m.recordAgentReply(ctx, run, task)
 	sp, err := m.st.GetSpace(ctx, task.SpaceID)
 	if err != nil {
+		return
+	}
+	if sp.Isolation != "worktree" {
+		m.finishRunDirect(ctx, run, task, sp)
 		return
 	}
 	delivery := DeliveryFor(task, sp)
