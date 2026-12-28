@@ -157,7 +157,7 @@ func (a *App) View() {
 		}
 		c.SetTheme(a.theme)
 		c.Root().Style(style.Background(a.pal.conversationCanvas()))
-		if a.screen.Peek() == ScreenTasks {
+		if a.screen.Peek() == ScreenTasks && a.phone() {
 			a.tasksPageView()
 			a.overlays()
 			a.previewLayer()
@@ -217,6 +217,9 @@ func (a *App) overlays() {
 	a.confirmOverlay()
 	a.mobileDrawerOverlay()
 	a.mobileDeckStageOverlay()
+	if !a.phone() {
+		a.tasksWindowView()
+	}
 }
 
 func (a *App) overlaySurface(panel ui.Element) ui.Element {

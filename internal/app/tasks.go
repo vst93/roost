@@ -400,6 +400,14 @@ type tasksOverview struct {
 	// Edit form: taskEdit swaps the detail body for tf's fields.
 	taskEdit bool
 	tf       *taskForm
+
+	// Scroll positions kept across remakes and across closing the window, so
+	// reopening lands where the person left off.
+	cardsScroll  *ui.ScrollState
+	detailScroll *ui.ScrollState
+	editScroll   *ui.ScrollState
+	formScroll   *ui.ScrollState
+	dirsScroll   *ui.ScrollState
 }
 
 // taskForm is the task edit form's state. Signals are created when the form
@@ -484,31 +492,57 @@ func (a *App) openTasks() {
 	if a.mobileDrawer != nil {
 		a.mobileDrawer.Set(false)
 	}
-	a.screen.Set(ScreenTasks)
-	t.env = ""
-	t.space = ""
-	t.spaces = nil
-	t.list = nil
-	t.filter = ""
-	t.query = ""
-	t.querySig = nil
-	t.err = ""
-	t.loaded = false
-	t.task = ""
-	t.detail = nil
-	t.runs = nil
-	t.events = nil
-	t.detailErr = ""
-	t.actionErr = ""
-	t.busy = false
-	t.managing = false
-	t.spaceEdit = ""
-	t.spaceErr = ""
-	t.delID = ""
-	t.sf = nil
-	if envs := a.usableTaskEnvs(); len(envs) > 0 {
-		t.env = envs[0].Source
+	if t.querySig == nil {
+		t.querySig = ui.NewSignal(t.query)
 	}
+	if t.cardsScroll == nil {
+		t.cardsScroll = ui.NewScrollState()
+	}
+	if t.detailScroll == nil {
+		t.detailScroll = ui.NewScrollState()
+	}
+	if t.editScroll == nil {
+		t.editScroll = ui.NewScrollState()
+	}
+	if t.formScroll == nil {
+		t.formScroll = ui.NewScrollState()
+	}
+	if t.dirsScroll == nil {
+		t.dirsScroll = ui.NewScrollState()
+	}
+	if a.phone() {
+		a.screen.Set(ScreenTasks)
+	}
+	usable := a.usableTaskEnvs()
+	stillThere := false
+	for _, e := range usable {
+		if e.Source == t.env {
+			stillThere = true
+			break
+		}
+	}
+	if t.env == "" || (!stillThere && len(usable) > 0) {
+		if len(usable) > 0 {
+			t.env = usable[0].Source
+			t.space = ""
+			t.spaces = nil
+			t.list = nil
+			t.loaded = false
+			t.task = ""
+			t.detail = nil
+			t.runs = nil
+			t.events = nil
+			t.detailErr = ""
+			t.actionErr = ""
+			t.managing = false
+			t.spaceEdit = ""
+			t.sf = nil
+			t.spaceErr = ""
+			t.delID = ""
+		}
+	}
+	// The archived state stays; only the data is reread so a reopened window
+	// shows where it was with fresh numbers.
 	a.refreshTasks()
 	a.refresh()
 	a.probeTasks()
@@ -1202,36 +1236,57 @@ func (a *App) tasksChip(label string, active bool, onClick func()) {
 // tasksPageView is the Tasks screen: a full page on both desktop and phone,
 // with a header bar over the content the signature keys.
 func (a *App) tasksPageView() {
-	outer := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
-	if a.phone() {
-		outer.Style(s.Background(a.pal.conversationCanvas()))
+	// Phones show Tasks as their own full screen. Desktops draw it as a large
+	// floating window over whatever page is underneath, so opening and closing
+	// it leaves that page exactly as it was.
+	if !a.phone() {
+		a.tasksWindowView()
+		return
 	}
+	outer := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+	outer.Style(s.Background(a.pal.conversationCanvas()))
 	outer.Children(func() {
-		content := func() {
-			ui.DynamicOn(func() string {
-				a.rev.Get()
-				return a.tasksSignature()
-			}, func(string) {
-				a.tasksPageBody()
-			})
-		}
-		if a.phone() {
-			a.tasksPageHeader()
-			content()
-			return
-		}
-		// The page column is a row child stretched over the height, so the
-		// centred max width is a horizontal bound only; as a direct column
-		// child AlignSelf would centre the whole page vertically.
-		ui.Row().Style(
-			s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.MaxWidth(1080),
-			s.AlignSelf(s.Center), s.Align(s.Stretch),
-		).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill)).Children(func() {
+		a.tasksPageHeader()
+		a.tasksPageContent()
+	})
+}
+
+// tasksWindowView draws the desktop floating window: nine tenths of the
+// window in each direction, centred over the page behind it.
+func (a *App) tasksWindowView() {
+	t := a.tasks
+	if a.phone() || t == nil || !t.open {
+		return
+	}
+	w, h := windowSize()
+	if w <= 0 || h <= 0 {
+		return
+	}
+	pw, ph := w*0.9, h*0.9
+	ui.Overlay(func() {
+		back := a.overlayBack()
+		back.Children(func() {
+			panel := ui.Column().Style(
+				s.Width(pw), s.Height(ph),
+				s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+				s.Radius(RadiusPanel), s.Gap(0), s.Overflow(s.Clip),
+			).Role(ui.RoleDialog).Label(S("tasks.title"))
+			panel.Style(s.Shadow(s.BoxShadow{}))
+			panel.Children(func() {
 				a.tasksPageHeader()
-				content()
+				a.tasksPageContent()
 			})
 		})
+	})
+}
+
+// tasksPageContent is the page body, keyed so a state change remakes it.
+func (a *App) tasksPageContent() {
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		return a.tasksSignature()
+	}, func(string) {
+		a.tasksPageBody()
 	})
 }
 
@@ -1245,8 +1300,10 @@ func (a *App) tasksPageHeader() {
 		s.Width(s.Fill), s.Padding(Space16, padX, Space8, padX), s.Gap(Space12), s.Align(s.Center),
 	)
 	row.Children(func() {
-		back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
-		back.OnClick(func() { a.backTasks() })
+		if a.phone() {
+			back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
+			back.OnClick(func() { a.backTasks() })
+		}
 		ui.Text(S("tasks.title")).Style(
 			s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
 			s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
@@ -1254,6 +1311,10 @@ func (a *App) tasksPageHeader() {
 		a.button(S("tasks.refresh")).OnClick(func() {
 			a.refreshTasksNow()
 		})
+		if !a.phone() {
+			closeBtn := bareIconSquare("close", S("tasks.close"), a.actionSize())
+			closeBtn.OnClick(func() { a.closeTasks() })
+		}
 	})
 }
 
@@ -1637,7 +1698,7 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 						})
 					})
 				default:
-					ui.ScrollView().Key("tasks-cards").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 						ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 							for _, tk := range visible {
 								a.taskCard(tk)
@@ -1703,7 +1764,7 @@ func (a *App) tasksNarrowList(t *tasksOverview) {
 				})
 			})
 		default:
-			ui.ScrollView().Key("tasks-cards").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 					for _, tk := range visible {
 						a.taskCard(tk)
@@ -1860,7 +1921,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	if d.Acceptance != "" {
 		ui.Text(d.Acceptance).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(3))
 	}
-	ui.ScrollView().Key("tasks-detail").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+	ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
 			a.taskDetailRuns(t)
 			a.taskDetailEvents(t)
@@ -1894,7 +1955,7 @@ func (a *App) taskEditForm(t *tasksOverview) {
 	ui.Watch(func() string { return acceptSig.Get() }, func(v, _ string) { tf.Acceptance = v })
 	ui.Watch(func() string { return prioSig.Get() }, func(v, _ string) { tf.Priority = v })
 	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.ScrollView().Key("tasks-edit-form").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().Key("tasks-edit-form").TrackScroll(a.tasks.editScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 				// Title and priority share one row on a wide desktop so the
 				// two short fields read as a header rather than a stack.
@@ -2579,7 +2640,7 @@ func (a *App) tasksSpacePicker(sf *spaceForm) {
 				if len(sf.listing.Entries) == 0 {
 					ui.Text(S("tasks.space.pickEmpty")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 				}
-				ui.ScrollView().Key("tasks-dir-list").Style(s.MaxHeight(240), s.Width(s.Fill)).Children(func() {
+				ui.ScrollView().Key("tasks-dir-list").TrackScroll(a.tasks.dirsScroll).Style(s.MaxHeight(240), s.Width(s.Fill)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill)).Children(func() {
 						for _, e := range sf.listing.Entries {
 							e := e
@@ -2673,7 +2734,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				a.closeSpaceForm()
 			})
 		})
-		ui.ScrollView().Key("tasks-space-form").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().Key("tasks-space-form").TrackScroll(a.tasks.formScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
 				// Repository: directory first, then name, branch inspection.
 				a.spaceSection("tasks.section.repo")

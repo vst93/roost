@@ -50,8 +50,8 @@ func TestTasksViewOpensEmptyWithoutAnEnvironment(t *testing.T) {
 	a := newTestNoSource(t)
 	defer a.client.Close()
 	a.openTasks()
-	if a.tasks == nil || !a.tasks.open || a.screen.Peek() != ScreenTasks {
-		t.Fatal("tasks panel did not open as its own screen")
+	if a.tasks == nil || !a.tasks.open {
+		t.Fatal("tasks panel did not open")
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
@@ -947,35 +947,35 @@ func TestTaskPageBackNavigation(t *testing.T) {
 	})
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	a.openTasks()
-	if a.screen.Peek() != ScreenTasks {
-		t.Fatal("openTasks did not switch to the tasks screen")
+	if !a.tasks.open {
+		t.Fatal("openTasks did not open the window")
 	}
 	a.backTasks()
-	if a.screen.Peek() != ScreenChat || a.tasks.open {
-		t.Fatal("backTasks did not return to chat")
+	if a.tasks.open {
+		t.Fatal("backTasks did not close the window")
 	}
 
 	a.openTasks()
 	a.tasks.space = "sp"
 	a.openTaskDetail("task-1")
 	a.backTasks()
-	if a.screen.Peek() != ScreenTasks || a.tasks.task != "" {
-		t.Fatalf("backTasks left the page or kept the detail: screen=%v task=%q", a.screen.Peek(), a.tasks.task)
+	if !a.tasks.open || a.tasks.task != "" {
+		t.Fatalf("backTasks closed the window or kept the detail: open=%v task=%q", a.tasks.open, a.tasks.task)
 	}
 
 	a.tasks.managing = true
 	a.openSpaceForm("new")
 	a.backTasks()
-	if a.screen.Peek() != ScreenTasks || a.tasks.sf != nil || a.tasks.spaceEdit != "" {
-		t.Fatalf("backTasks did not close the space form: screen=%v sf=%v edit=%q", a.screen.Peek(), a.tasks.sf, a.tasks.spaceEdit)
+	if !a.tasks.open || a.tasks.sf != nil || a.tasks.spaceEdit != "" {
+		t.Fatalf("backTasks did not close the space form: open=%v sf=%v edit=%q", a.tasks.open, a.tasks.sf, a.tasks.spaceEdit)
 	}
 	a.backTasks()
 	if a.tasks.managing {
 		t.Fatal("backTasks did not leave the space manager")
 	}
 	a.backTasks()
-	if a.screen.Peek() != ScreenChat || a.tasks.open {
-		t.Fatal("final backTasks did not return to chat")
+	if a.tasks.open {
+		t.Fatal("final backTasks did not close the window")
 	}
 }
 
@@ -1178,5 +1178,79 @@ func TestSpaceFormFillsPhoneScreen(t *testing.T) {
 	}
 	if bottom := save.Y + save.H; bottom < h-36 || bottom > h-12 {
 		t.Fatalf("save row bottom = %.0f, want it at the foot of the %d-high screen (rect %+v)", bottom, h, save)
+	}
+}
+
+// On a desktop the Tasks page is a floating window nine tenths of the app in
+// each direction, centred, with a close button in its top right instead of a
+// back arrow.
+func TestTasksIsACentredWindow(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true, Transport: "relay-http", Addr: svc.URL}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "s1", loaded: true,
+		spaces: []tasks.Space{{ID: "s1", Name: "demo"}},
+		list:   []tasks.Task{{ID: "t1", Title: "Alpha", State: tasks.StateReview}}}
+	a.screen.Set(ScreenChat)
+	const w, h = 1240, 820
+	tt := ui.NewTester(a.View, w, h)
+	tt.Frame()
+	dialog, ok := tt.AccessByRole(ui.RoleDialog, S("tasks.title"))
+	if !ok {
+		t.Fatal("tasks window not found as a dialog")
+	}
+	if want := float32(w) * 0.9; dialog.Bounds.W < want-4 || dialog.Bounds.W > want+4 {
+		t.Fatalf("window width = %.0f, want %.0f", dialog.Bounds.W, want)
+	}
+	if want := float32(h) * 0.9; dialog.Bounds.H < want-4 || dialog.Bounds.H > want+4 {
+		t.Fatalf("window height = %.0f, want %.0f", dialog.Bounds.H, want)
+	}
+	if cx := dialog.Bounds.X + dialog.Bounds.W/2; cx < w/2-4 || cx > w/2+4 {
+		t.Fatalf("window not centred: centre x = %.0f", cx)
+	}
+	if _, ok := tt.AccessNamed(S("tasks.close")); !ok {
+		t.Fatal("close button missing")
+	}
+	if _, ok := tt.AccessNamed(S("tasks.back")); ok {
+		t.Fatal("back button still shown on the desktop window")
+	}
+}
+
+// Closing the window keeps what was open: the environment, space, filters,
+// open ticket and where every list was scrolled to.
+func TestTasksKeepsStateAcrossReopen(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true, Transport: "relay-http", Addr: svc.URL}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.openTasks()
+	cards, detail := a.tasks.cardsScroll, a.tasks.detailScroll
+	a.tasks.space = "s1"
+	a.tasks.filter = string(tasks.StateReview)
+	a.tasks.query = "alp"
+	if a.tasks.querySig != nil {
+		a.tasks.querySig.Set("alp")
+	}
+	a.tasks.task = "t1"
+	a.closeTasks()
+	if a.tasks.open {
+		t.Fatal("closeTasks left the window open")
+	}
+	a.openTasks()
+	if a.tasks.space != "s1" || a.tasks.filter != string(tasks.StateReview) || a.tasks.query != "alp" || a.tasks.task != "t1" {
+		t.Fatalf("reopen lost state: space=%q filter=%q query=%q task=%q", a.tasks.space, a.tasks.filter, a.tasks.query, a.tasks.task)
+	}
+	if a.tasks.querySig == nil || a.tasks.querySig.Get() != "alp" {
+		t.Fatal("reopen lost the search field's value")
+	}
+	if a.tasks.cardsScroll != cards || a.tasks.detailScroll != detail {
+		t.Fatal("reopen replaced the scroll state")
 	}
 }
