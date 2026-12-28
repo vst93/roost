@@ -992,3 +992,30 @@ func TestTasksHookRequiresAuth(t *testing.T) {
 		t.Fatalf("authenticated status = %d hits = %d body = %s", resp.StatusCode, hits, body)
 	}
 }
+
+func TestTasksHookMountsAgentRoutes(t *testing.T) {
+	hook := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"path":"` + r.URL.Path + `"}`))
+	})
+	srv := NewServer(Config{Token: "secret-token", Tasks: hook})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	for _, want := range []string{"/task-agents", "/task-agents/ag_1", "/task-spaces/models"} {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1"+strings.TrimSuffix(want, "/ag_1"), nil)
+		if want == "/task-agents/ag_1" {
+			req, _ = http.NewRequest(http.MethodGet, ts.URL+"/v1/task-agents/ag_1", nil)
+		}
+		req.Header.Set("Authorization", "Bearer secret-token")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"path":"`+want+`"`) {
+			t.Fatalf("%s: status = %d body = %s", want, resp.StatusCode, body)
+		}
+	}
+}

@@ -291,6 +291,7 @@ func (s *Server) Handler() http.Handler {
 		tasks := http.StripPrefix("/v1", s.cfg.Tasks)
 		for _, path := range []string{
 			"/v1/capabilities", "/v1/task-spaces", "/v1/task-spaces/",
+			"/v1/task-agents", "/v1/task-agents/",
 			"/v1/tasks", "/v1/tasks/", "/v1/task-events", "/v1/git/",
 		} {
 			mux.HandleFunc(path, s.withAuth(tasks.ServeHTTP))
