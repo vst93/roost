@@ -301,6 +301,54 @@ func newHandler(st *Store, mod *Module) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 		}
 	})
+	mux.HandleFunc("/inbox", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		onlyOpen := r.URL.Query().Get("only_open") == "1" || r.URL.Query().Get("only_open") == "true"
+		items, counts, err := st.ListInbox(r.Context(), onlyOpen)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": items, "counts": counts})
+	})
+	mux.HandleFunc("/inbox/ack", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		var req struct {
+			ID string `json:"id"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+			return
+		}
+		if req.ID == "" {
+			writeError(w, http.StatusBadRequest, "invalid", "id: must not be empty")
+			return
+		}
+		item, err := st.AckInbox(r.Context(), req.ID)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"item": item})
+	})
+	mux.HandleFunc("/inbox/ack-all", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		acked, err := st.AckAllInbox(r.Context())
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"acked": acked})
+	})
 	registerTaskRoutes(mux, st, mod)
 	mux.HandleFunc("/git/inspect", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

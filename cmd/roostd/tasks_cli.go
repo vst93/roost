@@ -100,6 +100,8 @@ func runTasksCommand(args []string, stdout, stderr io.Writer) int {
 		return cli.message(cmd, sub)
 	case "events":
 		return cli.events(sub)
+	case "inbox":
+		return cli.inbox(sub)
 	case "help", "-h", "--help":
 		cli.usage()
 		return 0
@@ -118,7 +120,7 @@ type tasksCLI struct {
 }
 
 func (c *tasksCLI) usage() {
-	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|agents|list|get|create|start|run-now|reorder|explain|approve|accept|merge|push|request-changes|cancel|retry|reopen|comment|steer|events> [flags]\n\n"+
+	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|agents|list|get|create|start|run-now|reorder|explain|approve|accept|merge|push|request-changes|cancel|retry|reopen|comment|steer|events|inbox> [flags]\n\n"+
 		"Global flags (before or after the subcommand):\n"+
 		"  -server URL   relay server (default ROOST_RELAY_SERVER or http://127.0.0.1:9443)\n"+
 		"  -token TOKEN  bearer token (default ROOST_RELAY_TOKEN)\n"+
@@ -700,6 +702,33 @@ func (c *tasksCLI) events(args []string) int {
 			payload = payload[:200]
 		}
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", ev.Seq, ev.TS.UTC().Format(time.RFC3339), ev.Kind, ev.TaskID, payload)
+	}
+	if err := tw.Flush(); err != nil {
+		return c.fail(err)
+	}
+	return 0
+}
+
+func (c *tasksCLI) inbox(args []string) int {
+	fs := flag.NewFlagSet("roostd tasks inbox", flag.ContinueOnError)
+	open := fs.Bool("open", false, "only show unread items")
+	if code, ok := c.parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() > 0 {
+		return c.usageErr("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	items, counts, err := c.client.ListInbox(context.Background(), *open)
+	if err != nil {
+		return c.fail(err)
+	}
+	if c.jsonOut {
+		return c.writeJSON(map[string]any{"items": items, "counts": counts})
+	}
+	tw := tabwriter.NewWriter(c.stdout, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tKIND\tREAD\tUPDATED\tTITLE")
+	for _, item := range items {
+		fmt.Fprintf(tw, "%s\t%s\t%t\t%s\t%s\n", item.ID, item.Kind, item.Read, item.UpdatedAt.UTC().Format(time.RFC3339), item.Title)
 	}
 	if err := tw.Flush(); err != nil {
 		return c.fail(err)

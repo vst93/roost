@@ -113,7 +113,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 6 {
+	if version >= 7 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -227,6 +227,16 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("tasks: migrate v6 timeout_seconds: %w", err)
 		}
 		if _, err := tx.Exec(`PRAGMA user_version = 6`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
+	}
+	if version < 7 {
+		if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS inbox_read(id TEXT PRIMARY KEY, read_at TEXT NOT NULL)`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v7 inbox_read: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 7`); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("tasks: set user_version: %w", err)
 		}
