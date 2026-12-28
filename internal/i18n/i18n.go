@@ -324,6 +324,11 @@ var en = map[string]string{
 	"tasks.save":                      "Save",
 	"tasks.field.acceptance":          "Acceptance (optional)",
 	"tasks.field.priority":            "Priority",
+	"tasks.field.priorityHint":        "Higher runs first; 0 is normal",
+	"tasks.field.priorityBad":         "Priority must be a number",
+	"tasks.field.deps":                "Depends on",
+	"tasks.field.depsHint":            "Runs after these tickets are done.",
+	"tasks.field.depsNone":            "No other tickets to depend on",
 	"tasks.edit.needTitle":            "Title is required.",
 	"tasks.edit.badPriority":          "Priority must be a number.",
 
@@ -1629,6 +1634,11 @@ var zh = map[string]string{
 	"tasks.save":                      "保存",
 	"tasks.field.acceptance":          "验收标准（可选）",
 	"tasks.field.priority":            "优先级",
+	"tasks.field.priorityHint":        "数值越大越先；0 为默认",
+	"tasks.field.priorityBad":         "优先级必须是数字",
+	"tasks.field.deps":                "依赖任务",
+	"tasks.field.depsHint":            "这些工单完成后才开始。",
+	"tasks.field.depsNone":            "暂无可依赖的工单",
 	"tasks.edit.needTitle":            "标题必填。",
 	"tasks.edit.badPriority":          "优先级必须是数字。",
 

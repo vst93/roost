@@ -390,14 +390,17 @@ type tasksOverview struct {
 	followUpBusy bool
 
 	// Create form: shown in place of the list when creating is true.
-	creating   bool
-	newTitle   string
-	newBody    string
-	autoStart  bool
-	createErr  string
-	createBusy bool
-	titleSig   *ui.Signal[string]
-	bodySig    *ui.Signal[string]
+	creating    bool
+	newTitle    string
+	newBody     string
+	newPriority string
+	newDeps     []string
+	autoStart   bool
+	createErr   string
+	createBusy  bool
+	titleSig    *ui.Signal[string]
+	bodySig     *ui.Signal[string]
+	newPrioSig  *ui.Signal[string]
 
 	// Space management: managing swaps the list for the spaces view, and
 	// spaceEdit is the open form ("" none, "new" create, else space id).
@@ -566,11 +569,14 @@ func (a *App) openTaskCreate() {
 	t.creating = true
 	t.newTitle = ""
 	t.newBody = ""
+	t.newPriority = ""
+	t.newDeps = nil
 	t.autoStart = true
 	t.createErr = ""
 	t.createBusy = false
 	t.titleSig = ui.NewSignal("")
 	t.bodySig = ui.NewSignal("")
+	t.newPrioSig = ui.NewSignal("")
 	a.refresh()
 }
 
@@ -582,9 +588,12 @@ func (a *App) closeTaskCreate() {
 	t.creating = false
 	t.newTitle = ""
 	t.newBody = ""
+	t.newPriority = ""
+	t.newDeps = nil
 	t.createErr = ""
 	t.titleSig = nil
 	t.bodySig = nil
+	t.newPrioSig = nil
 	a.refresh()
 }
 
@@ -602,6 +611,16 @@ func (a *App) createTask() {
 		a.refresh()
 		return
 	}
+	prio := 0
+	if v := strings.TrimSpace(t.newPriority); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			t.createErr = S("tasks.field.priorityBad")
+			a.refresh()
+			return
+		}
+		prio = n
+	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.createErr = S("tasks.noEnv")
@@ -610,6 +629,7 @@ func (a *App) createTask() {
 	}
 	space := t.space
 	autoStart := t.autoStart
+	deps := append([]string(nil), t.newDeps...)
 	t.createBusy = true
 	t.createErr = ""
 	a.refresh()
@@ -621,7 +641,9 @@ func (a *App) createTask() {
 		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
-		created, err := cl.CreateTask(ctx, tasks.Task{SpaceID: space, Title: title, Body: body})
+		created, err := cl.CreateTask(ctx, tasks.Task{
+			SpaceID: space, Title: title, Body: body, Priority: prio, Deps: deps,
+		})
 		if err == nil && autoStart {
 			_, _, _ = cl.TaskAction(ctx, created.ID, "start", "")
 		}
@@ -639,9 +661,12 @@ func (a *App) createTask() {
 			cur.creating = false
 			cur.newTitle = ""
 			cur.newBody = ""
+			cur.newPriority = ""
+			cur.newDeps = nil
 			cur.createErr = ""
 			cur.titleSig = nil
 			cur.bodySig = nil
+			cur.newPrioSig = nil
 			a.refreshTasks()
 		})
 	}()
@@ -1961,26 +1986,57 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 	if t.bodySig == nil {
 		t.bodySig = ui.NewSignal(t.newBody)
 	}
-	titleSig, bodySig := t.titleSig, t.bodySig
+	if t.newPrioSig == nil {
+		t.newPrioSig = ui.NewSignal(t.newPriority)
+	}
+	titleSig, bodySig, prioSig := t.titleSig, t.bodySig, t.newPrioSig
 	ui.Watch(func() string { return titleSig.Get() }, func(v, _ string) {
 		t.newTitle = v
 	})
 	ui.Watch(func() string { return bodySig.Get() }, func(v, _ string) {
 		t.newBody = v
 	})
+	ui.Watch(func() string { return prioSig.Get() }, func(v, _ string) {
+		t.newPriority = v
+	})
 	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-		in := a.formInput(titleSig)
-		in.Placeholder(S("tasks.field.titleOptional"))
-		in.Label(S("tasks.field.titleOptional"))
-		in.Element = in.Element.Style(s.Width(s.Fill))
-		in.AutoFocus()
+		titleColumn := func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+				ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				in := a.formInput(titleSig)
+				in.Placeholder(S("tasks.field.titleOptional"))
+				in.Label(S("tasks.field.titleOptional"))
+				in.Element = in.Element.Style(s.Width(s.Fill))
+				in.AutoFocus()
+			})
+		}
+		prioColumn := func() {
+			ui.Column().Style(s.Width(120), s.Gap(Space4)).Children(func() {
+				ui.Text(S("tasks.field.priority")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				prio := a.formInput(prioSig)
+				prio.Placeholder(S("tasks.field.priorityHint"))
+				prio.Label(S("tasks.field.priority"))
+				prio.Element = prio.Element.Style(s.Width(s.Fill))
+			})
+		}
+		if a.wideLayout && !a.phone() {
+			ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+				titleColumn()
+				prioColumn()
+			})
+		} else {
+			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+				titleColumn()
+				prioColumn()
+			})
+		}
 		ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 		body := a.formTextArea(a.textArea(bodySig))
 		body.Placeholder(S("tasks.field.bodyPlaceholder"))
 		body.Label(S("tasks.field.body"))
 		body.Lines(4, 10)
 		body.Element = body.Element.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+		a.taskDepsField(t.list, &t.newDeps, "")
 		auto := ui.NewSignal(t.autoStart)
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Checkbox(auto, S("tasks.create.autoStart")).Style(s.FontSize(12))
@@ -2012,6 +2068,53 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				a.closeTaskCreate()
 			})
 		})
+	})
+}
+
+// taskDepsField renders the dependency picker shared by the create and edit
+// forms: one check box per open task, with sel updated as they are toggled.
+func (a *App) taskDepsField(list []tasks.Task, sel *[]string, selfID string) {
+	ui.Text(S("tasks.field.deps")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+	ui.Text(S("tasks.field.depsHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+	var cand []tasks.Task
+	for _, tk := range list {
+		if tk.ID == selfID || tk.State == tasks.StateCanceled || tk.State == tasks.StateDone {
+			continue
+		}
+		cand = append(cand, tk)
+	}
+	if len(cand) == 0 {
+		ui.Text(S("tasks.field.depsNone")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+		return
+	}
+	ui.Row().Style(s.Gap(Space8), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+		for _, tk := range cand {
+			tk := tk
+			on := false
+			for _, id := range *sel {
+				if id == tk.ID {
+					on = true
+					break
+				}
+			}
+			sig := ui.NewSignal(on)
+			ui.Checkbox(sig, tk.Title+" · "+shortTaskID(tk.ID)).Style(s.FontSize(12))
+			ui.Watch(func() bool { return sig.Get() }, func(v, _ bool) {
+				cur := *sel
+				idx := -1
+				for i, id := range cur {
+					if id == tk.ID {
+						idx = i
+						break
+					}
+				}
+				if v && idx < 0 {
+					*sel = append(cur, tk.ID)
+				} else if !v && idx >= 0 {
+					*sel = append(cur[:idx:idx], cur[idx+1:]...)
+				}
+			})
+		}
 	})
 }
 
@@ -2175,6 +2278,7 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				accept.Label(S("tasks.field.acceptance"))
 				accept.Lines(2, 6)
 				accept.Element = accept.Element.Style(s.Width(s.Fill))
+				a.taskDepsField(t.list, &tf.Deps, tf.ID)
 			})
 		})
 		if tf.err != "" {

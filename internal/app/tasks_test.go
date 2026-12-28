@@ -1475,3 +1475,106 @@ func TestTaskBoardGroupsAndNeedsYou(t *testing.T) {
 		t.Fatalf("list cards missing after switching back; texts = %q", tt.Texts())
 	}
 }
+
+// The create form sends priority and dependency picks, rejects a non-numeric
+// priority without a request, and shows the dependency field in the UI.
+func TestTaskFormCarriesPriorityAndDeps(t *testing.T) {
+	type created struct {
+		Priority int      `json:"priority"`
+		Deps     []string `json:"deps"`
+	}
+	var mu sync.Mutex
+	var posts []created
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/v1/tasks" && r.Method == http.MethodPost:
+			var c created
+			_ = json.NewDecoder(r.Body).Decode(&c)
+			mu.Lock()
+			posts = append(posts, c)
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"task":{"id":"t3","space_id":"sp1","title":"X","revision":1,"state":"backlog"}}`))
+		case r.URL.Path == "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[],"next":""}`))
+		case r.URL.Path == "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo"}]}`))
+		default:
+			_, _ = w.Write([]byte(`{"task":{"id":"t3","space_id":"sp1","title":"X","revision":1,"state":"backlog"}}`))
+		}
+	}))
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "sp1", loaded: true,
+		list: []tasks.Task{
+			{ID: "t1", SpaceID: "sp1", Title: "backlog task", State: tasks.StateBacklog},
+			{ID: "t2", SpaceID: "sp1", Title: "done task", State: tasks.StateDone},
+		},
+	}
+	a.screen.Set(ScreenTasks)
+
+	a.openTaskCreate()
+	a.tasks.autoStart = false
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.field.deps")) || !tt.HasText(S("tasks.field.depsHint")) ||
+		!tt.HasText(S("tasks.field.priority")) {
+		t.Fatalf("create form missing priority/deps fields; texts = %q", tt.Texts())
+	}
+	if !tt.HasText("backlog task") {
+		t.Fatalf("create form missing the open-task dep candidate; texts = %q", tt.Texts())
+	}
+	if tt.HasText("done task") {
+		t.Fatalf("create form offered a done task as a dep; texts = %q", tt.Texts())
+	}
+	a.tasks.titleSig.Set("X")
+	a.tasks.newPrioSig.Set("5")
+	tt.Frame()
+	a.tasks.newDeps = []string{"t1"}
+	a.createTask()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		n := len(posts)
+		mu.Unlock()
+		return n == 1 && !a.tasks.creating && !a.tasks.createBusy
+	})
+	mu.Lock()
+	got := posts[0]
+	mu.Unlock()
+	if got.Priority != 5 || len(got.Deps) != 1 || got.Deps[0] != "t1" {
+		t.Fatalf("create body = %+v, want priority 5 deps [t1]", got)
+	}
+
+	a.openTaskCreate()
+	if !a.tasks.creating {
+		t.Fatalf("second create form did not open: space=%q task=%q", a.tasks.space, a.tasks.task)
+	}
+	a.tasks.titleSig.Set("Y")
+	a.tasks.newTitle = "Y"
+	a.tasks.newPrioSig.Set("abc")
+	a.tasks.newPriority = "abc"
+	if a.tasks.newTitle != "Y" || a.tasks.newPriority != "abc" {
+		t.Fatalf("form state = title %q prio %q", a.tasks.newTitle, a.tasks.newPriority)
+	}
+	a.createTask()
+	if a.tasks.createErr != S("tasks.field.priorityBad") {
+		t.Fatalf("bad priority err = %q", a.tasks.createErr)
+	}
+	mu.Lock()
+	n := len(posts)
+	mu.Unlock()
+	if n != 1 {
+		t.Fatalf("bad priority posted %d requests, want 1", n)
+	}
+	a.closeTasks()
+}
