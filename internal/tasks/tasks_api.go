@@ -176,6 +176,11 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 		}
 		if action == "cancel" {
 			cancelActiveRuns(ctx, st, id)
+			if mod != nil {
+				if done, err := st.GetTask(ctx, id); err == nil {
+					mod.cleanupCanceledTask(ctx, done)
+				}
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"task": task})
 	default:

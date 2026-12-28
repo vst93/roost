@@ -221,20 +221,17 @@ func TestCancelStopsRunning(t *testing.T) {
 		t.Fatalf("task after idle = %+v err=%v, want canceled", got, err)
 	}
 	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
-	if _, err := os.Stat(wt); err != nil {
-		t.Fatalf("worktree gone after cancel: %v", err)
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Fatalf("worktree still there after cancel (err=%v)", err)
 	}
-	if !HasBranch(ctx, repo, "roost/task-"+task.ID) {
-		t.Fatal("branch gone after cancel")
+	if HasBranch(ctx, repo, "roost/task-"+task.ID) {
+		t.Fatal("branch still there after cancel")
 	}
-	herdr.mu.Lock()
-	panesLeft := len(herdr.panes)
-	herdr.mu.Unlock()
-	if panesLeft == 0 {
-		t.Fatal("pane gone after cancel")
+	if closes := herdr.callsOf("workspace.close"); len(closes) == 0 {
+		t.Fatal("cancel did not close the workspace")
 	}
-	if closes := herdr.callsOf("workspace.close"); len(closes) != 0 {
-		t.Fatalf("cancel closed the workspace: %+v", closes)
+	if !hasEventKind(t, st, task.ID, "cleanup.done") {
+		t.Fatal("cancel wrote no cleanup.done event")
 	}
 	var sawCanceledRunState bool
 	events, _, _ := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})

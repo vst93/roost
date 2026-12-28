@@ -250,6 +250,39 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   表单卡片只按「哪张卡 + 忙碌/报错」定 key，输入内容不进 key。
 - 手机端表单仍是整页（移动端惯例），桌面端为对话框；两边共用表单构建函数。
 
+## ADR-14 自动续跑、会话/工作区复用与 Agent 模型配置（tasks12）
+
+**对齐 multica.ai 的要点**：把「任务（持续的工作）」和「运行（Agent 的一次执行）」分开；一次运行不交付
+不等于任务失败——自动带原因续跑；重试接着上次的会话与工作目录；Agent 是一个可配置的身份
+（运行时/工具 + 模型 + 参数）。roost 的落法：
+
+- **空间 Agent 配置**：`task_spaces` 新增 `model`、`agent_args`（schema v2，`ALTER TABLE`，旧库自动迁移）。
+  `model` 以 `--model <id>` 传给 herdr 的 `agent.start`（`args` 参数）；`agent_args` 做简单的引号感知分词
+  后一并传入。`model` 不允许空白/以 `-` 开头；`agent_args` 不含换行、≤500 字符。
+- **模型目录**：`GET /v1/task-spaces/models?agent=<kind>` 读 roostd 本机的 CLI 配置给出可选模型与默认值：
+  pi（`~/.pi/agent/settings.json` + `models.json` → `provider/id`）、codex（`~/.codex/config.toml` 的
+  `model` + `magpie-models.json` 的 `slug`）、claude（`~/.claude/settings.json` + sonnet/opus/haiku）；
+  其它工具返回空目录，客户端仍可手输。客户端空间表单的模型是可输入下拉，切换 Agent 时重新拉取。
+- **自动续跑**：新增事件 `task.retry`（`{auto, attempt, reason, note}`）。每个任务在「最后一次手动重试」之后
+  最多自动重试 2 次（`maxAutoRetries`），用尽后照旧 `blocked`。三种触发：
+  1. 运行结束但工作区毫无改动（`agent finished without making any changes`）；
+  2. `verify` 钩子失败（把 `verify failed: …` 输出作为 note）；
+  3. herdr/会话基础设施错误（建 workspace、启动 agent、投递 prompt 失败、pane 消失）。
+  自动重试把任务放回 `queued`（状态机允许 `running`/`integrating` → `queued`），dispatch 新建一条 run。
+  手动 `retry` 动作会写一条 `auto:false` 的 `task.retry` 事件，重置预算。
+- **带上下文的下一次 prompt**：`buildPromptNotes`在 prompt 末尾附加 `Notes:`，来源是任务最近 5 条
+  `task.comment`（`From the person: …`）和最近一条 `task.retry` 的 `note`（无改动提示 / verify 输出）。
+- **工作区与面板复用**：重跑时若上一 run 的 worktree 仍有效，直接复用（保留 agent 未提交/已提交的改动）；
+  目录残留但分支还在则 `git worktree add <path> <branch>` 接着用；目录损坏先 `worktree remove --force`
+  再重建。面板仍存活（`pane_id` 与 `workspace_id` 匹配且不在 working）时直接向同一 pane 发 prompt，
+  不再 `workspace.create`/`agent.start`——重试沿用同一 Agent 会话。这修掉了重试时报
+  `path: directory is not empty` 的根因。
+- **取消即清理**：`cancel` 动作在取消运行后立刻 `cleanupRun`（关 workspace、删 worktree 与分支，写
+  `cleanup.done`/`cleanup.failed`），不再等到下次重启的 reconcile。
+- **实测（0.3.27 前本地 roostd + herdr + pi）**：建空间→建工单→`start` 后自动 `running → integrating → done`，
+  merge 到 main 并 `cleanup.done`；「只回 OK 不改文件」的工单在同一 pane/workspace 上自动续跑 2 次后 `blocked`，
+  事件流含两条 `task.retry`；手动 retry 复位后再次自动续跑。
+
 ## 运维与回滚（P5）
 
 - **开关不丢**：`roostd service install`（含 `-tasks`）把 `tasks`/`tasks_dir` 写进 `roostd.json`，`roostd status` 的 `Config` 段

@@ -162,16 +162,22 @@ delivers the exact candidate commit you reviewed.
   connection serves Tasks, unless you switch **Settings → General → Tasks** off. Tasks opens
   as its own page: spaces on the left, tickets on the right with state chips and a search box;
   while work is in flight the page refreshes itself every few seconds.
-- A space names the repo, the target branch, the agent kind, the concurrency limit, and
-  optional `setup` / `verify` / `cleanup` hooks. Spaces are created, edited and deleted in the
-  Tasks page itself (Spaces → New / Edit / Delete). Pick the folder first (browse the
-  server's directories or paste a path); the space is named after the folder until you rename
-  it, and branches and agents are editable drop-downs read from the repository. The form is
+- A space names the repo, the target branch, the agent kind, the concurrency limit, the model
+  that agent runs with (picked from the models that machine's CLI knows, passed as
+  `--model`), optional extra CLI arguments, and optional `setup` / `verify` / `cleanup`
+  hooks. Spaces are created, edited and deleted in the Tasks page itself (Spaces → New /
+  Edit / Delete); on desktop the form is a card over the Tasks window. Pick the folder first
+  (browse the server's directories or paste a path); the space is named after the folder
+  until you rename it, and branches, agents and models are editable drop-downs. The form is
   split into sections. The CLI does the same over the API.
 - A ticket can be created, edited (the title is optional — the first line of the body is used
   when it is empty — plus body, acceptance, priority) and driven through its states from the
   Tasks page, alongside the state actions. A new ticket is queued right away unless you untick
-  **Start right away**. Settings → Sources shows each Relay
+  **Start right away**. A run that makes no changes, fails its verify hook, or hits an
+  infrastructure error is retried automatically with the reason (and the ticket's comments)
+  passed into the next prompt — up to two times before the ticket stops in **blocked** —
+  reusing its worktree and agent session, so a manual retry continues where the last one
+  stopped instead of starting over. Canceling cleans up the worktree and pane. Settings → Sources shows each Relay
   connection's task service state (ready / module off / no service), and the Tasks page's
   Refresh re-probes connections after you enable the module on a server. `roostd tasks` is a
   thin CLI over the same API.

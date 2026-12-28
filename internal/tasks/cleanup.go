@@ -65,6 +65,30 @@ func (m *Module) cleanupRun(ctx context.Context, run *Run, sp Space) {
 	})
 }
 
+// cleanupCanceledTask closes the workspace and removes the worktree of a task
+// that was just canceled. Like reconcileCleanup it only acts on paths the
+// module itself recorded, and it writes the same cleanup.done/failed events.
+func (m *Module) cleanupCanceledTask(ctx context.Context, task Task) {
+	if m == nil || task.State != StateCanceled {
+		return
+	}
+	sp, err := m.st.GetSpace(ctx, task.SpaceID)
+	if err != nil {
+		return
+	}
+	runs, err := m.st.ListRuns(ctx, task.ID)
+	if err != nil {
+		return
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		r := &runs[i]
+		if r.Workspace.Path != "" || r.Workspace.WorkspaceID != "" {
+			m.cleanupRun(ctx, r, sp)
+			return
+		}
+	}
+}
+
 // cancelActiveRuns transitions every unfinished run of taskID to canceled so
 // the poller stops tracking it. The pane and worktree stay for inspection.
 func cancelActiveRuns(ctx context.Context, st *Store, taskID string) {
