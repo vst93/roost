@@ -360,6 +360,12 @@ type tasksOverview struct {
 	// view; queueRuns holds the latest run of each running task.
 	explain   map[string]tasks.TaskExplain
 	queueRuns map[string]tasks.Run
+	// Inbox is read with every refresh so the view switch can show its open
+	// count even while another view is open.
+	inbox       []tasks.InboxItem
+	inboxCounts tasks.InboxCounts
+	inboxErr    string
+	inboxBusy   bool
 	// host is the scheduler status of the selected environment; nil when its
 	// read failed.
 	host        *tasks.Host
@@ -370,7 +376,7 @@ type tasksOverview struct {
 	// state name; query is the title/id search.
 	filter string
 	// view is "" or "list" for the ticket list, "board" for the board,
-	// "queue" for the queue view.
+	// "queue" for the queue view, "inbox" for the inbox view.
 	view     string
 	query    string
 	querySig *ui.Signal[string]
@@ -907,6 +913,10 @@ func (a *App) refreshTasks() {
 		t.list = nil
 		t.explain = nil
 		t.queueRuns = nil
+		t.inbox = nil
+		t.inboxCounts = tasks.InboxCounts{}
+		t.inboxErr = ""
+		t.inboxBusy = false
 		t.loaded = false
 		t.host = nil
 		t.hostErr = ""
@@ -965,6 +975,7 @@ func (a *App) refreshTasks() {
 		if agentErr != nil {
 			agents = nil
 		}
+		inbox, inboxCounts, inboxErr := cl.ListInbox(ctx, false)
 		var list []tasks.Task
 		if err == nil && space != "" {
 			list, _, err = cl.ListTasks(ctx, tasks.TaskFilter{SpaceID: space})
@@ -982,6 +993,13 @@ func (a *App) refreshTasks() {
 			}
 			cur.loading = false
 			cur.agentsBusy = false
+			if inboxErr != nil {
+				cur.inboxErr = inboxErr.Error()
+			} else {
+				cur.inbox = inbox
+				cur.inboxCounts = inboxCounts
+				cur.inboxErr = ""
+			}
 			cur.host = hr.host
 			if hr.err != nil {
 				cur.hostErr = hr.err.Error()
@@ -1999,6 +2017,18 @@ func (a *App) tasksSignature() string {
 	for _, ag := range t.agents {
 		fmt.Fprintf(&b, "ag:%s:%s:%s;", ag.ID, ag.Name, ag.Kind)
 	}
+	fmt.Fprintf(&b, "ib:%d:%t:%d:%s|", t.inboxCounts.Open, t.inboxBusy, len(t.inbox), t.inboxErr)
+	byKind := make([]string, 0, len(t.inboxCounts.ByKind))
+	for k := range t.inboxCounts.ByKind {
+		byKind = append(byKind, k)
+	}
+	sort.Strings(byKind)
+	for _, k := range byKind {
+		fmt.Fprintf(&b, "ibk:%s:%d;", k, t.inboxCounts.ByKind[k])
+	}
+	for _, it := range t.inbox {
+		fmt.Fprintf(&b, "i:%s:%s:%t;", it.ID, it.Kind, it.Read)
+	}
 	for _, tk := range t.list {
 		ex := t.explain[tk.ID]
 		fmt.Fprintf(&b, "t:%s:%s:%s:%d:%d:%s:%s;", tk.ID, tk.State, tk.Title, tk.Number, tk.Position, t.lastReply[tk.ID], ex.BlockedReason)
@@ -2191,6 +2221,8 @@ func (a *App) tasksBody() {
 		a.taskCreateForm(t)
 	case t.view == "queue":
 		a.tasksQueue(t)
+	case t.view == "inbox":
+		a.tasksInbox(t)
 	case !a.phone() && a.wideLayout:
 		a.tasksWideColumns(t)
 	case t.managing:
@@ -2271,9 +2303,9 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 	})
 }
 
-// tasksViewSwitch is the List/Board/Queue choice shown in the task views.
+// tasksViewSwitch is the List/Board/Queue/Inbox choice shown in the task views.
 func (a *App) tasksViewSwitch(t *tasksOverview) {
-	a.tasksChip(S("tasks.view.list"), t.view != "board" && t.view != "queue", func() {
+	a.tasksChip(S("tasks.view.list"), t.view != "board" && t.view != "queue" && t.view != "inbox", func() {
 		t.view = "list"
 		a.refresh()
 	})
@@ -2288,6 +2320,263 @@ func (a *App) tasksViewSwitch(t *tasksOverview) {
 		t.view = "queue"
 		a.refreshTasks()
 	})
+	inboxLabel := S("tasks.view.inbox")
+	if t.inboxCounts.Open > 0 {
+		inboxLabel += " " + strconv.Itoa(t.inboxCounts.Open)
+	}
+	a.tasksChip(inboxLabel, t.view == "inbox", func() {
+		if t.view == "inbox" {
+			return
+		}
+		t.view = "inbox"
+		a.refreshTasks()
+	})
+}
+
+// inboxKindIcon is the drawing shown at the left of an inbox row.
+func inboxKindIcon(kind string) string {
+	switch kind {
+	case "review":
+		return "tasks"
+	case "failed":
+		return "alert"
+	case "conflict":
+		return "branch"
+	case "done":
+		return "check"
+	}
+	return "info"
+}
+
+// inboxReasonShort clips a run's failure or conflict note to a readable length.
+func inboxReasonShort(reason string) string {
+	r := []rune(strings.TrimSpace(reason))
+	if len(r) > 60 {
+		return string(r[:60]) + "…"
+	}
+	return string(r)
+}
+
+// inboxOpenCounts recounts the open items locally after an ack.
+func inboxOpenCounts(items []tasks.InboxItem) tasks.InboxCounts {
+	c := tasks.InboxCounts{ByKind: map[string]int{}}
+	for _, it := range items {
+		if it.Read || it.Kind == "done" {
+			continue
+		}
+		c.Open++
+		c.ByKind[it.Kind]++
+	}
+	return c
+}
+
+// tasksInbox is the inbox view: unread review/failed/conflict entries that
+// need attention, then recent read or completed entries.
+func (a *App) tasksInbox(t *tasksOverview) {
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+		a.tasksViewSwitch(t)
+		ui.Box().Style(s.Grow(1))
+		if t.inboxCounts.Open > 0 || len(t.inbox) > 0 {
+			ackAll := a.button(S("tasks.inbox.ackAll")).Disabled(t.inboxBusy)
+			ackAll.OnClick(func() {
+				if t.inboxBusy {
+					return
+				}
+				a.ackAllInbox()
+			})
+		}
+	})
+	if t.inboxErr != "" {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Text(t.inboxErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3), s.Grow(1), s.MinWidth(0))
+			retry := a.button(S("tasks.inbox.refresh"))
+			retry.OnClick(func() { a.refreshTasks() })
+		})
+		if len(t.inbox) == 0 {
+			return
+		}
+	}
+	var attention, recent []tasks.InboxItem
+	for _, it := range t.inbox {
+		if !it.Read && (it.Kind == "review" || it.Kind == "failed" || it.Kind == "conflict") {
+			attention = append(attention, it)
+		}
+	}
+	for _, it := range t.inbox {
+		if it.Read || it.Kind == "done" {
+			recent = append(recent, it)
+		}
+	}
+	if len(recent) > 20 {
+		recent = recent[:20]
+	}
+	if len(attention) == 0 && len(recent) == 0 {
+		if t.loading && !t.loaded {
+			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		} else {
+			ui.Text(S("tasks.inbox.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		}
+		return
+	}
+	ui.ScrollView().Key("tasks-inbox").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+			a.queueSectionHeader(S("tasks.inbox.attention"), strconv.Itoa(len(attention)))
+			if len(attention) == 0 {
+				ui.Text(S("tasks.inbox.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			} else {
+				for _, it := range attention {
+					a.inboxRow(t, it, false)
+				}
+			}
+			if len(recent) > 0 {
+				a.queueSectionHeader(S("tasks.inbox.recent"), strconv.Itoa(len(recent)))
+				for _, it := range recent {
+					a.inboxRow(t, it, true)
+				}
+			}
+		})
+	})
+}
+
+// inboxRow is one inbox card: its glyph, number and title, kind/space/reason
+// line, an ack button while it needs attention, and a click into the detail.
+func (a *App) inboxRow(t *tasksOverview, item tasks.InboxItem, muted bool) {
+	col := a.pal.Text2
+	switch item.Kind {
+	case "review":
+		col = a.pal.AccentText
+	case "failed":
+		col = a.pal.Danger
+	case "conflict":
+		col = a.pal.Working
+	case "done":
+		col = a.pal.Text3
+	}
+	titleInk := a.pal.Text
+	if muted {
+		titleInk = a.pal.Text2
+	}
+	card := ui.Box().Key("inbox-"+item.ID).Style(
+		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
+		s.Background(a.pal.Elevated), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+	)
+	card.Children(func() {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Icon(icon(inboxKindIcon(item.Kind))).Style(s.Width(Space16), s.Height(Space16), s.TextColor(col), s.NoShrink(true))
+			ui.Column().Style(s.Gap(Space4), s.Grow(1), s.MinWidth(0)).Children(func() {
+				title := fmt.Sprintf("#%d %s", item.Number, item.Title)
+				ui.Text(title).Style(
+					s.FontSize(13), s.TextColor(titleInk), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
+				)
+				meta := []string{S("tasks.inbox.kind." + item.Kind)}
+				if sp, ok := a.taskSpaceByID(t, item.SpaceID); ok && sp.Name != "" {
+					meta = append(meta, sp.Name)
+				}
+				if reason := inboxReasonShort(item.Reason); reason != "" {
+					meta = append(meta, reason)
+				}
+				ui.Text(strings.Join(meta, " · ")).Style(
+					s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
+				)
+			})
+			if !muted && !item.Read {
+				ack := a.button(S("tasks.inbox.ack")).Disabled(t.inboxBusy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				ack.OnClick(func() { a.ackInbox(item.ID) })
+			}
+		})
+	})
+	card.OnClick(func() { a.openTaskDetail(item.TaskID) })
+}
+
+// ackInbox marks one inbox item read and updates the local list and counts.
+func (a *App) ackInbox(id string) {
+	t := a.tasks
+	if t == nil || t.inboxBusy {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		t.inboxErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	t.inboxBusy = true
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		_, err := cl.AckInbox(ctx, id)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil {
+				return
+			}
+			cur.inboxBusy = false
+			if err != nil {
+				cur.inboxErr = err.Error()
+				a.bump()
+				return
+			}
+			for i := range cur.inbox {
+				if cur.inbox[i].ID == id {
+					cur.inbox[i].Read = true
+				}
+			}
+			cur.inboxCounts = inboxOpenCounts(cur.inbox)
+			cur.inboxErr = ""
+			a.bump()
+		})
+	}()
+}
+
+// ackAllInbox marks every inbox item read and refreshes the local copy.
+func (a *App) ackAllInbox() {
+	t := a.tasks
+	if t == nil || t.inboxBusy {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		t.inboxErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	t.inboxBusy = true
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		_, err := cl.AckAllInbox(ctx)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil {
+				return
+			}
+			cur.inboxBusy = false
+			if err != nil {
+				cur.inboxErr = err.Error()
+				a.bump()
+				return
+			}
+			for i := range cur.inbox {
+				cur.inbox[i].Read = true
+			}
+			cur.inboxCounts = tasks.InboxCounts{ByKind: map[string]int{}}
+			cur.inboxErr = ""
+			a.bump()
+		})
+	}()
 }
 
 // tasksQueue is the queue view: running tasks, queued tasks in position order

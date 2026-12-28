@@ -2533,3 +2533,141 @@ func TestTasksQueueRunNow(t *testing.T) {
 		t.Fatalf("run_now call = %s, want {\"action\":\"run_now\"}", got)
 	}
 }
+
+// inboxMockServer serves the inbox endpoints plus the capabilities, spaces,
+// agents, host and tasks reads refreshTasks makes.
+func inboxMockServer(t *testing.T, items []tasks.InboxItem, counts tasks.InboxCounts) (*httptest.Server, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var calls []string
+	record := func(r *http.Request, body string) {
+		mu.Lock()
+		calls = append(calls, r.Method+" "+r.URL.Path+" "+body)
+		mu.Unlock()
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		path := r.URL.Path
+		switch {
+		case path == "/v1/capabilities" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case path == "/v1/task-spaces" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","concurrency":2,"revision":1}]}`))
+		case path == "/v1/task-agents" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"agents":[]}`))
+		case path == "/v1/task-host" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":0,"queued":0}}`))
+		case path == "/v1/tasks" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"tasks":[]}`))
+		case path == "/v1/inbox" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "counts": counts})
+		case path == "/v1/inbox/ack" && r.Method == http.MethodPost:
+			b, _ := io.ReadAll(r.Body)
+			record(r, string(b))
+			var req struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(b, &req)
+			item := tasks.InboxItem{ID: req.ID, Read: true}
+			for _, it := range items {
+				if it.ID == req.ID {
+					item = it
+					item.Read = true
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"item": item})
+		case path == "/v1/inbox/ack-all" && r.Method == http.MethodPost:
+			b, _ := io.ReadAll(r.Body)
+			record(r, string(b))
+			_ = json.NewEncoder(w).Encode(map[string]any{"acked": 1})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	read := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), calls...)
+	}
+	return srv, read
+}
+
+func newInboxTestApp(t *testing.T, svc *httptest.Server) *App {
+	t.Helper()
+	a := newTestNoSource(t)
+	t.Cleanup(func() { a.client.Close() })
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true, view: "inbox"}
+	a.screen.Set(ScreenTasks)
+	return a
+}
+
+// The inbox view splits unread attention items from recent ones, shows the
+// open count on its chip, and its Read button posts the ack for that item.
+func TestTasksInboxShowsAttentionAndAcks(t *testing.T) {
+	items := []tasks.InboxItem{
+		{ID: "review:tk_aaa", Kind: "review", TaskID: "tk_aaa", SpaceID: "sp1", Number: 1, Title: "Review me"},
+		{ID: "done:tk_bbb", Kind: "done", TaskID: "tk_bbb", SpaceID: "sp1", Number: 2, Title: "Finished one"},
+	}
+	counts := tasks.InboxCounts{Open: 1, ByKind: map[string]int{"review": 1}}
+	svc, calls := inboxMockServer(t, items, counts)
+	a := newInboxTestApp(t, svc)
+
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.inbox) == 2
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for _, want := range []string{
+		S("tasks.inbox.attention"), S("tasks.inbox.recent"),
+		"Review me", "Finished one", S("tasks.inbox.kind.review"), S("tasks.inbox.kind.done"),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("inbox view missing %q; texts = %q", want, tt.Texts())
+		}
+	}
+	if !tt.HasText(S("tasks.view.inbox") + " 1") {
+		t.Fatalf("inbox chip missing its open count; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.inbox.ack")); err != nil {
+		t.Fatalf("click ack: %v", err)
+	}
+	waitForApp(t, a, func() bool { return len(calls()) > 0 })
+	got := calls()[0]
+	if got != `POST /v1/inbox/ack {"id":"review:tk_aaa"}` {
+		t.Fatalf("ack call = %s", got)
+	}
+}
+
+// Mark all read posts ack-all for the environment.
+func TestTasksInboxAckAll(t *testing.T) {
+	items := []tasks.InboxItem{
+		{ID: "review:tk_aaa", Kind: "review", TaskID: "tk_aaa", SpaceID: "sp1", Number: 1, Title: "Review me"},
+	}
+	counts := tasks.InboxCounts{Open: 1, ByKind: map[string]int{"review": 1}}
+	svc, calls := inboxMockServer(t, items, counts)
+	a := newInboxTestApp(t, svc)
+
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.inbox) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("tasks.inbox.ackAll")); err != nil {
+		t.Fatalf("click ack all: %v", err)
+	}
+	waitForApp(t, a, func() bool { return len(calls()) > 0 })
+	got := calls()[0]
+	if !strings.HasPrefix(got, "POST /v1/inbox/ack-all") {
+		t.Fatalf("ack-all call = %s", got)
+	}
+}
