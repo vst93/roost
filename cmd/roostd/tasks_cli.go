@@ -191,6 +191,8 @@ func (c *tasksCLI) spaces(args []string) int {
 		remote := fs.String("remote", "", "git remote for pushes")
 		autoPush := fs.Bool("auto-push", false, "push delivered commits")
 		manualAccept := fs.Bool("manual-accept", false, "require approve before done")
+		model := fs.String("model", "", "model id passed to the agent as --model")
+		agentArgs := fs.String("agent-args", "", "extra agent CLI arguments")
 		target := fs.String("target", "", "target checkout directory")
 		if code, ok := c.parse(fs, rest); !ok {
 			return code
@@ -210,6 +212,8 @@ func (c *tasksCLI) spaces(args []string) int {
 			Remote:       *remote,
 			AutoPush:     *autoPush,
 			ManualAccept: *manualAccept,
+			Model:        *model,
+			AgentArgs:    *agentArgs,
 			Target:       *target,
 		})
 		if err != nil {
@@ -218,7 +222,11 @@ func (c *tasksCLI) spaces(args []string) int {
 		if c.jsonOut {
 			return c.writeJSON(map[string]any{"space": sp})
 		}
-		fmt.Fprintf(c.stdout, "%s\t%s branch=%s agent=%s conc=%d\n", sp.ID, sp.Name, sp.TargetBranch, sp.Agent, sp.Concurrency)
+		if sp.Model != "" {
+			fmt.Fprintf(c.stdout, "%s\t%s branch=%s agent=%s model=%s conc=%d\n", sp.ID, sp.Name, sp.TargetBranch, sp.Agent, sp.Model, sp.Concurrency)
+		} else {
+			fmt.Fprintf(c.stdout, "%s\t%s branch=%s agent=%s conc=%d\n", sp.ID, sp.Name, sp.TargetBranch, sp.Agent, sp.Concurrency)
+		}
 		return 0
 	case "get":
 		fs := flag.NewFlagSet("roostd tasks spaces get", flag.ContinueOnError)
