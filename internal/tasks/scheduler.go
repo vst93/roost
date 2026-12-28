@@ -365,7 +365,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	if err := m.saveRun(ctx, &run); err != nil {
 		return
 	}
-	if err := m.herdr.startAgent(ctx, paneID, sp.Agent, "roost-task-"+task.ID); err != nil {
+	if err := m.herdr.startAgent(ctx, paneID, sp.Agent, "roost-task-"+task.ID, spaceAgentArgs(sp)...); err != nil {
 		m.failRun(ctx, &run, err.Error())
 		return
 	}

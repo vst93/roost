@@ -38,6 +38,8 @@ type Space struct {
 	Target       string    `json:"target"`
 	BaseDir      string    `json:"base_dir"`
 	Agent        string    `json:"agent"`
+	Model        string    `json:"model,omitempty"`
+	AgentArgs    string    `json:"agent_args,omitempty"`
 	TargetBranch string    `json:"target_branch"`
 	Concurrency  int       `json:"concurrency"`
 	Remote       string    `json:"remote,omitempty"`

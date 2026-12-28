@@ -144,6 +144,13 @@ func newHandler(st *Store, mod *Module) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 		}
 	})
+	mux.HandleFunc("/task-spaces/models", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		writeJSON(w, http.StatusOK, AgentModels(r.URL.Query().Get("agent")))
+	})
 	mux.HandleFunc("/task-spaces/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		switch r.Method {

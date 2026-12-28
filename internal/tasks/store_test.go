@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -186,8 +187,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 1 {
-		t.Fatalf("user_version = %d, want 1", version)
+	if version != 2 {
+		t.Fatalf("user_version = %d, want 2", version)
 	}
 	for _, table := range []string{"meta", "task_spaces", "tasks", "runs", "events"} {
 		var name string
@@ -205,7 +206,56 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store2.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 1 {
+	if version != 2 {
 		t.Fatalf("user_version after reopen = %d, want 1", version)
+	}
+}
+
+func TestSpaceModelAndArgs(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	sp := validSpace(t)
+	sp.Model = " group/dsv41 "
+	sp.AgentArgs = " --verbose --x 1 "
+	created, err := store.CreateSpace(ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Model != "group/dsv41" || created.AgentArgs != "--verbose --x 1" {
+		t.Fatalf("created = %+v", created)
+	}
+	got, err := store.GetSpace(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Model != "group/dsv41" || got.AgentArgs != "--verbose --x 1" {
+		t.Fatalf("got = %+v", got)
+	}
+	for _, bad := range []string{"a b", "-x"} {
+		sp := validSpace(t)
+		sp.Model = bad
+		if _, err := store.CreateSpace(ctx, sp); err == nil {
+			t.Fatalf("model %q accepted", bad)
+		} else {
+			var ve ValidationError
+			if !errors.As(err, &ve) || ve.Field != "model" {
+				t.Fatalf("model %q err = %v", bad, err)
+			}
+		}
+	}
+	sp = validSpace(t)
+	sp.AgentArgs = strings.Repeat("a", 501)
+	if _, err := store.CreateSpace(ctx, sp); err == nil {
+		t.Fatal("long agent_args accepted")
+	} else {
+		var ve ValidationError
+		if !errors.As(err, &ve) || ve.Field != "agent_args" {
+			t.Fatalf("long agent_args err = %v", err)
+		}
 	}
 }

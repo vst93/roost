@@ -139,6 +139,20 @@ func (c *Client) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 	return body.Space, nil
 }
 
+// AgentModels reads GET /v1/task-spaces/models?agent=.
+func (c *Client) AgentModels(ctx context.Context, agent string) (AgentModelCatalog, error) {
+	q := url.Values{}
+	q.Set("agent", agent)
+	var cat AgentModelCatalog
+	if err := c.do(ctx, http.MethodGet, "/v1/task-spaces/models?"+q.Encode(), nil, &cat); err != nil {
+		return AgentModelCatalog{}, err
+	}
+	if cat.Models == nil {
+		cat.Models = []string{}
+	}
+	return cat, nil
+}
+
 // DeleteSpace deletes DELETE /v1/task-spaces/{id}.
 func (c *Client) DeleteSpace(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/task-spaces/"+url.PathEscape(id), nil, nil)

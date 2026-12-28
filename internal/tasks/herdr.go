@@ -169,11 +169,14 @@ func (c *herdrClient) createWorkspace(ctx context.Context, cwd, label string) (w
 	return res.Workspace.WorkspaceID, res.RootPane.PaneID, nil
 }
 
-func (c *herdrClient) startAgent(ctx context.Context, paneID, kind, name string) error {
+func (c *herdrClient) startAgent(ctx context.Context, paneID, kind, name string, args ...string) error {
 	if c == nil || c.socket == "" {
 		return errHerdrNoSocket
 	}
 	params := map[string]any{"name": name, "kind": kind, "pane_id": paneID}
+	if len(args) > 0 {
+		params["args"] = args
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		err := c.call(ctx, "agent.start", params, nil)
@@ -237,4 +240,58 @@ func (c *herdrClient) closeWorkspace(ctx context.Context, workspaceID string) er
 		return errHerdrNoSocket
 	}
 	return c.call(ctx, "workspace.close", map[string]any{"workspace_id": workspaceID}, nil)
+}
+
+// spaceAgentArgs builds the CLI arguments for a space's agent: an optional
+// --model flag followed by the space's extra args split with shell-like
+// single/double quote handling.
+func spaceAgentArgs(sp Space) []string {
+	args := []string{}
+	if sp.Model != "" {
+		args = append(args, "--model", sp.Model)
+	}
+	args = append(args, splitArgs(sp.AgentArgs)...)
+	return args
+}
+
+// splitArgs splits s on whitespace, honoring simple single/double quoting.
+// An unterminated quote runs literal to the end of the string.
+func splitArgs(s string) []string {
+	var (
+		out     []string
+		cur     strings.Builder
+		inToken bool
+		quote   rune
+	)
+	flush := func() {
+		if inToken {
+			out = append(out, cur.String())
+			cur.Reset()
+			inToken = false
+		}
+	}
+	for _, r := range s {
+		if quote != 0 {
+			if r == quote {
+				quote = 0
+				inToken = true
+			} else {
+				cur.WriteRune(r)
+				inToken = true
+			}
+			continue
+		}
+		switch {
+		case r == '\'' || r == '"':
+			quote = r
+			inToken = true
+		case r == ' ' || r == '\t' || r == '\n' || r == '\r':
+			flush()
+		default:
+			cur.WriteRune(r)
+			inToken = true
+		}
+	}
+	flush()
+	return out
 }

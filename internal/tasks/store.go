@@ -101,20 +101,36 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 1 {
+	if version >= 2 {
 		return nil
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("tasks: begin migration: %w", err)
 	}
-	if _, err := tx.Exec(schema); err != nil {
-		tx.Rollback()
-		return fmt.Errorf("tasks: migrate schema: %w", err)
+	if version < 1 {
+		if _, err := tx.Exec(schema); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate schema: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 1`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
 	}
-	if _, err := tx.Exec(`PRAGMA user_version = 1`); err != nil {
-		tx.Rollback()
-		return fmt.Errorf("tasks: set user_version: %w", err)
+	if version < 2 {
+		if _, err := tx.Exec(`ALTER TABLE task_spaces ADD COLUMN model TEXT NOT NULL DEFAULT ''`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v2 model: %w", err)
+		}
+		if _, err := tx.Exec(`ALTER TABLE task_spaces ADD COLUMN agent_args TEXT NOT NULL DEFAULT ''`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v2 agent_args: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 2`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
 	}
 	return tx.Commit()
 }
@@ -200,6 +216,20 @@ func normalizeSpace(sp *Space) error {
 	if strings.TrimSpace(sp.Agent) == "" {
 		return ValidationError{Field: "agent", Problem: "must not be empty"}
 	}
+	sp.Model = strings.TrimSpace(sp.Model)
+	if len([]rune(sp.Model)) > 120 {
+		return ValidationError{Field: "model", Problem: "must be a model id without spaces"}
+	}
+	if strings.ContainsAny(sp.Model, " \t\r\n") || strings.HasPrefix(sp.Model, "-") || strings.IndexFunc(sp.Model, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		return ValidationError{Field: "model", Problem: "must be a model id without spaces"}
+	}
+	sp.AgentArgs = strings.TrimSpace(sp.AgentArgs)
+	if len([]rune(sp.AgentArgs)) > 500 {
+		return ValidationError{Field: "agent_args", Problem: "must be at most 500 characters"}
+	}
+	if strings.ContainsAny(sp.AgentArgs, "\r\n\x00") {
+		return ValidationError{Field: "agent_args", Problem: "must not contain newlines or NUL"}
+	}
 	if sp.Concurrency == 0 {
 		sp.Concurrency = 2
 	}
@@ -242,10 +272,10 @@ func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
 	sp.CreatedAt = now
 	sp.UpdatedAt = now
 	_, err = s.db.ExecContext(ctx, `INSERT INTO task_spaces(
-		id, name, executor, target, base_dir, agent, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, model, agent_args, target_branch, concurrency,
 		remote, auto_push, manual_accept, hooks, revision, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.TargetBranch, sp.Concurrency,
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
 		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), string(hooks), sp.Revision,
 		formatTime(sp.CreatedAt), formatTime(sp.UpdatedAt))
 	if err != nil {
@@ -264,7 +294,7 @@ func boolInt(b bool) int {
 // ListSpaces returns all task spaces in creation order.
 func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT
-		id, name, executor, target, base_dir, agent, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, model, agent_args, target_branch, concurrency,
 		remote, auto_push, manual_accept, hooks, revision, created_at, updated_at
 		FROM task_spaces ORDER BY created_at, id`)
 	if err != nil {
@@ -288,7 +318,7 @@ func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 // GetSpace returns one task space by id.
 func (s *Store) GetSpace(ctx context.Context, id string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
-		id, name, executor, target, base_dir, agent, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, model, agent_args, target_branch, concurrency,
 		remote, auto_push, manual_accept, hooks, revision, created_at, updated_at
 		FROM task_spaces WHERE id = ?`, id)
 	sp, err := scanSpace(row)
@@ -310,7 +340,7 @@ func scanSpace(sc scanner) (Space, error) {
 		createdAt, updatedAt   string
 	)
 	if err := sc.Scan(
-		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.TargetBranch,
+		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.Model, &sp.AgentArgs, &sp.TargetBranch,
 		&sp.Concurrency, &sp.Remote, &autoPush, &manualAccept, &hooks, &sp.Revision,
 		&createdAt, &updatedAt,
 	); err != nil {
@@ -347,10 +377,10 @@ func (s *Store) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 	}
 	now := nowUTC()
 	res, err := s.db.ExecContext(ctx, `UPDATE task_spaces SET
-		name=?, executor=?, target=?, base_dir=?, agent=?, target_branch=?, concurrency=?,
+		name=?, executor=?, target=?, base_dir=?, agent=?, model=?, agent_args=?, target_branch=?, concurrency=?,
 		remote=?, auto_push=?, manual_accept=?, hooks=?, revision=revision+1, updated_at=?
 		WHERE id=? AND revision=?`,
-		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.TargetBranch, sp.Concurrency,
+		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
 		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), string(hooks), formatTime(now),
 		sp.ID, sp.Revision)
 	if err != nil {

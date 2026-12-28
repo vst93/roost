@@ -213,3 +213,40 @@ func containsAll(s string, parts ...string) bool {
 	}
 	return true
 }
+
+func TestStartAgentArgs(t *testing.T) {
+	ctx := context.Background()
+	sock, seen := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		if method == "agent.start" {
+			return map[string]any{"ok": true}, nil
+		}
+		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
+	})
+	c := newHerdrClient(sock)
+	if err := c.startAgent(ctx, "pn_1", "pi", "n", "--model", "group/dsv41"); err != nil {
+		t.Fatal(err)
+	}
+	var params map[string]any
+	for _, s := range seen() {
+		if s.Method == "agent.start" {
+			params = s.Params
+		}
+	}
+	args, ok := params["args"].([]any)
+	if !ok || len(args) != 2 || args[0] != "--model" || args[1] != "group/dsv41" {
+		t.Fatalf("agent.start params = %v", params)
+	}
+	got := spaceAgentArgs(Space{Model: "group/dsv41", AgentArgs: `--foo "bar baz" 'q x' --last "unclosed`})
+	want := []string{"--model", "group/dsv41", "--foo", "bar baz", "q x", "--last", "unclosed"}
+	if len(got) != len(want) {
+		t.Fatalf("spaceAgentArgs = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("spaceAgentArgs = %v, want %v", got, want)
+		}
+	}
+	if got := spaceAgentArgs(Space{}); len(got) != 0 {
+		t.Fatalf("empty spaceAgentArgs = %v", got)
+	}
+}
