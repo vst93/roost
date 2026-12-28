@@ -867,3 +867,89 @@ func TestFollowupOnDoneTaskRequeuesAndPromptCarriesText(t *testing.T) {
 		t.Fatalf("missing followup task.comment event: %+v", events)
 	}
 }
+
+func TestRunUsesAgentInstructionsAndModel(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	ag, err := st.CreateAgent(ctx, Agent{
+		Name: "terse", Kind: "pi", Model: "group/dsv41", Instructions: "Be terse.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", AgentID: ag.ID,
+		TargetBranch: "main", Concurrency: 1, Delivery: "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Use the configured agent")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateDone)
+
+	starts := herdr.callsOf("agent.start")
+	if len(starts) != 1 {
+		t.Fatalf("agent.start calls = %d, want 1", len(starts))
+	}
+	if got, _ := starts[0].Params["kind"].(string); got != ag.Kind {
+		t.Fatalf("agent.start kind = %q, want %q", got, ag.Kind)
+	}
+	args, _ := starts[0].Params["args"].([]any)
+	foundModel := false
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--model" && args[i+1] == "group/dsv41" {
+			foundModel = true
+		}
+	}
+	if !foundModel {
+		t.Fatalf("agent.start args = %v, want --model group/dsv41", args)
+	}
+	prompts := herdr.callsOf("agent.prompt")
+	text, _ := prompts[0].Params["text"].(string)
+	if !strings.HasPrefix(text, "Agent instructions:\nBe terse.") {
+		t.Fatalf("prompt = %q, want Agent instructions prefix", text)
+	}
+	// A task-level agent overrides the space's agent.
+	ag2, err := st.CreateAgent(ctx, Agent{Name: "task-agent", Kind: "claude", Instructions: "Be thorough."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task2, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, AgentID: ag2.ID, Title: "Task agent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, kind, _, _, instr := resolveAgent(task2, sp, st)
+	if name != "task-agent" || kind != "claude" || instr != "Be thorough." {
+		t.Fatalf("resolveAgent task override = %q %q %q", name, kind, instr)
+	}
+	if _, err := st.TransitionTask(ctx, task2.ID, StateQueued); err != nil {
+		t.Fatal(err)
+	}
+	waitCallCount(t, herdr, "agent.prompt", 2)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task2.ID, StateDone)
+	starts = herdr.callsOf("agent.start")
+	if len(starts) != 2 {
+		t.Fatalf("agent.start calls = %d, want 2", len(starts))
+	}
+	if got, _ := starts[1].Params["kind"].(string); got != "claude" {
+		t.Fatalf("second agent.start kind = %q, want claude", got)
+	}
+	prompts = herdr.callsOf("agent.prompt")
+	text, _ = prompts[1].Params["text"].(string)
+	if !strings.HasPrefix(text, "Agent instructions:\nBe thorough.") {
+		t.Fatalf("second prompt = %q, want task agent instructions", text)
+	}
+}

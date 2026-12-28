@@ -66,6 +66,17 @@ CREATE TABLE IF NOT EXISTS runs(
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS task_agents(
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	model TEXT NOT NULL DEFAULT '',
+	args TEXT NOT NULL DEFAULT '',
+	instructions TEXT NOT NULL DEFAULT '',
+	revision INTEGER NOT NULL DEFAULT 1,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events(
 	seq INTEGER PRIMARY KEY AUTOINCREMENT,
 	ts TEXT NOT NULL,
@@ -101,7 +112,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 3 {
+	if version >= 4 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -146,6 +157,34 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("tasks: migrate v3 manual_accept: %w", err)
 		}
 		if _, err := tx.Exec(`PRAGMA user_version = 3`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
+	}
+	if version < 4 {
+		if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS task_agents(
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	model TEXT NOT NULL DEFAULT '',
+	args TEXT NOT NULL DEFAULT '',
+	instructions TEXT NOT NULL DEFAULT '',
+	revision INTEGER NOT NULL DEFAULT 1,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+)`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v4 task_agents: %w", err)
+		}
+		if _, err := tx.Exec(`ALTER TABLE task_spaces ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v4 space agent_id: %w", err)
+		}
+		if _, err := tx.Exec(`ALTER TABLE tasks ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v4 task agent_id: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 4`); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("tasks: set user_version: %w", err)
 		}
@@ -204,6 +243,57 @@ func (s *Store) ServerID(ctx context.Context) (string, error) {
 	return id, nil
 }
 
+func validateModelField(model string) (string, error) {
+	model = strings.TrimSpace(model)
+	if len([]rune(model)) > 120 {
+		return "", ValidationError{Field: "model", Problem: "must be a model id without spaces"}
+	}
+	if strings.ContainsAny(model, " \t\r\n") || strings.HasPrefix(model, "-") || strings.IndexFunc(model, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		return "", ValidationError{Field: "model", Problem: "must be a model id without spaces"}
+	}
+	return model, nil
+}
+
+func validateArgsField(args string) (string, error) {
+	args = strings.TrimSpace(args)
+	if len([]rune(args)) > 500 {
+		return "", ValidationError{Field: "args", Problem: "must be at most 500 characters"}
+	}
+	if strings.ContainsAny(args, "\r\n\x00") {
+		return "", ValidationError{Field: "args", Problem: "must not contain newlines or NUL"}
+	}
+	return args, nil
+}
+
+func validAgentKind(kind string) bool {
+	return kind == "pi" || kind == "codex" || kind == "claude"
+}
+
+func normalizeAgent(a *Agent) error {
+	a.Name = strings.TrimSpace(a.Name)
+	if n := len([]rune(a.Name)); n < 1 || n > 80 {
+		return ValidationError{Field: "name", Problem: "must be 1..80 characters"}
+	}
+	a.Kind = strings.TrimSpace(a.Kind)
+	if !validAgentKind(a.Kind) {
+		return ValidationError{Field: "kind", Problem: "must be pi, codex or claude"}
+	}
+	model, err := validateModelField(a.Model)
+	if err != nil {
+		return err
+	}
+	a.Model = model
+	args, err := validateArgsField(a.Args)
+	if err != nil {
+		return err
+	}
+	a.Args = args
+	if len([]rune(a.Instructions)) > 4000 {
+		return ValidationError{Field: "instructions", Problem: "must be at most 4000 characters"}
+	}
+	return nil
+}
+
 func normalizeSpace(sp *Space) error {
 	sp.Name = strings.TrimSpace(sp.Name)
 	if n := len([]rune(sp.Name)); n < 1 || n > 120 {
@@ -234,20 +324,21 @@ func normalizeSpace(sp *Space) error {
 	if strings.TrimSpace(sp.Agent) == "" {
 		return ValidationError{Field: "agent", Problem: "must not be empty"}
 	}
-	sp.Model = strings.TrimSpace(sp.Model)
-	if len([]rune(sp.Model)) > 120 {
-		return ValidationError{Field: "model", Problem: "must be a model id without spaces"}
+	model, err := validateModelField(sp.Model)
+	if err != nil {
+		return err
 	}
-	if strings.ContainsAny(sp.Model, " \t\r\n") || strings.HasPrefix(sp.Model, "-") || strings.IndexFunc(sp.Model, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
-		return ValidationError{Field: "model", Problem: "must be a model id without spaces"}
+	sp.Model = model
+	args, verr := validateArgsField(sp.AgentArgs)
+	if verr != nil {
+		var ve ValidationError
+		if errors.As(verr, &ve) {
+			ve.Field = "agent_args"
+			return ve
+		}
+		return verr
 	}
-	sp.AgentArgs = strings.TrimSpace(sp.AgentArgs)
-	if len([]rune(sp.AgentArgs)) > 500 {
-		return ValidationError{Field: "agent_args", Problem: "must be at most 500 characters"}
-	}
-	if strings.ContainsAny(sp.AgentArgs, "\r\n\x00") {
-		return ValidationError{Field: "agent_args", Problem: "must not contain newlines or NUL"}
-	}
+	sp.AgentArgs = args
 	if sp.Concurrency == 0 {
 		sp.Concurrency = 2
 	}
@@ -285,6 +376,9 @@ func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
 	if err := normalizeSpace(&sp); err != nil {
 		return Space{}, err
 	}
+	if err := s.validateAgentRef(ctx, sp.AgentID); err != nil {
+		return Space{}, err
+	}
 	if sp.ID == "" {
 		buf := make([]byte, 6)
 		if _, err := rand.Read(buf); err != nil {
@@ -301,10 +395,10 @@ func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
 	sp.CreatedAt = now
 	sp.UpdatedAt = now
 	_, err = s.db.ExecContext(ctx, `INSERT INTO task_spaces(
-		id, name, executor, target, base_dir, agent, model, agent_args, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, target_branch, concurrency,
 		remote, auto_push, manual_accept, delivery, hooks, revision, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
 		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, string(hooks), sp.Revision,
 		formatTime(sp.CreatedAt), formatTime(sp.UpdatedAt))
 	if err != nil {
@@ -323,7 +417,7 @@ func boolInt(b bool) int {
 // ListSpaces returns all task spaces in creation order.
 func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT
-		id, name, executor, target, base_dir, agent, model, agent_args, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, target_branch, concurrency,
 		remote, auto_push, manual_accept, delivery, hooks, revision, created_at, updated_at
 		FROM task_spaces ORDER BY created_at, id`)
 	if err != nil {
@@ -347,7 +441,7 @@ func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 // GetSpace returns one task space by id.
 func (s *Store) GetSpace(ctx context.Context, id string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
-		id, name, executor, target, base_dir, agent, model, agent_args, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, target_branch, concurrency,
 		remote, auto_push, manual_accept, delivery, hooks, revision, created_at, updated_at
 		FROM task_spaces WHERE id = ?`, id)
 	sp, err := scanSpace(row)
@@ -369,7 +463,7 @@ func scanSpace(sc scanner) (Space, error) {
 		createdAt, updatedAt   string
 	)
 	if err := sc.Scan(
-		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.Model, &sp.AgentArgs, &sp.TargetBranch,
+		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.AgentID, &sp.Model, &sp.AgentArgs, &sp.TargetBranch,
 		&sp.Concurrency, &sp.Remote, &autoPush, &manualAccept, &sp.Delivery, &hooks, &sp.Revision,
 		&createdAt, &updatedAt,
 	); err != nil {
@@ -397,6 +491,9 @@ func (s *Store) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 	if err := normalizeSpace(&sp); err != nil {
 		return Space{}, err
 	}
+	if err := s.validateAgentRef(ctx, sp.AgentID); err != nil {
+		return Space{}, err
+	}
 	if sp.ID == "" {
 		return Space{}, ErrNotFound
 	}
@@ -406,10 +503,10 @@ func (s *Store) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 	}
 	now := nowUTC()
 	res, err := s.db.ExecContext(ctx, `UPDATE task_spaces SET
-		name=?, executor=?, target=?, base_dir=?, agent=?, model=?, agent_args=?, target_branch=?, concurrency=?,
+		name=?, executor=?, target=?, base_dir=?, agent=?, agent_id=?, model=?, agent_args=?, target_branch=?, concurrency=?,
 		remote=?, auto_push=?, manual_accept=?, delivery=?, hooks=?, revision=revision+1, updated_at=?
 		WHERE id=? AND revision=?`,
-		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
+		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
 		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, string(hooks), formatTime(now),
 		sp.ID, sp.Revision)
 	if err != nil {
@@ -443,6 +540,154 @@ func (s *Store) DeleteSpace(ctx context.Context, id string) error {
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM task_spaces WHERE id = ?`, id); err != nil {
 		return fmt.Errorf("tasks: delete space: %w", err)
+	}
+	return nil
+}
+
+// validateAgentRef checks that a non-empty agent id points at an existing
+// task_agents row.
+func (s *Store) validateAgentRef(ctx context.Context, id string) error {
+	if id == "" {
+		return nil
+	}
+	if _, err := s.GetAgent(ctx, id); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ValidationError{Field: "agent_id", Problem: fmt.Sprintf("unknown agent %q", id)}
+		}
+		return err
+	}
+	return nil
+}
+
+func agentColumns() string {
+	return `id, name, kind, model, args, instructions, revision, created_at, updated_at`
+}
+
+func scanAgent(sc scanner) (Agent, error) {
+	var (
+		a               Agent
+		created, update string
+	)
+	if err := sc.Scan(&a.ID, &a.Name, &a.Kind, &a.Model, &a.Args, &a.Instructions, &a.Revision, &created, &update); err != nil {
+		return Agent{}, err
+	}
+	var err error
+	if a.CreatedAt, err = parseTime(created); err != nil {
+		return Agent{}, fmt.Errorf("tasks: decode agent created_at: %w", err)
+	}
+	if a.UpdatedAt, err = parseTime(update); err != nil {
+		return Agent{}, fmt.Errorf("tasks: decode agent updated_at: %w", err)
+	}
+	return a, nil
+}
+
+// CreateAgent validates and inserts an agent.
+func (s *Store) CreateAgent(ctx context.Context, a Agent) (Agent, error) {
+	if err := normalizeAgent(&a); err != nil {
+		return Agent{}, err
+	}
+	if a.ID == "" {
+		id, err := newID("ag_")
+		if err != nil {
+			return Agent{}, err
+		}
+		a.ID = id
+	}
+	now := nowUTC()
+	a.Revision = 1
+	a.CreatedAt = now
+	a.UpdatedAt = now
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO task_agents(
+		id, name, kind, model, args, instructions, revision, created_at, updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?)`,
+		a.ID, a.Name, a.Kind, a.Model, a.Args, a.Instructions, a.Revision,
+		formatTime(a.CreatedAt), formatTime(a.UpdatedAt)); err != nil {
+		return Agent{}, fmt.Errorf("tasks: insert agent: %w", err)
+	}
+	return a, nil
+}
+
+// GetAgent returns one agent by id.
+func (s *Store) GetAgent(ctx context.Context, id string) (Agent, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+agentColumns()+` FROM task_agents WHERE id = ?`, id)
+	a, err := scanAgent(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Agent{}, ErrNotFound
+	}
+	return a, err
+}
+
+// ListAgents returns all agents ordered by created_at, id.
+func (s *Store) ListAgents(ctx context.Context) ([]Agent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+agentColumns()+` FROM task_agents ORDER BY created_at, id`)
+	if err != nil {
+		return nil, fmt.Errorf("tasks: list agents: %w", err)
+	}
+	defer rows.Close()
+	out := []Agent{}
+	for rows.Next() {
+		a, err := scanAgent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("tasks: list agents: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateAgent applies a to the stored agent if its revision still matches.
+func (s *Store) UpdateAgent(ctx context.Context, a Agent) (Agent, error) {
+	if err := normalizeAgent(&a); err != nil {
+		return Agent{}, err
+	}
+	if a.ID == "" {
+		return Agent{}, ErrNotFound
+	}
+	now := nowUTC()
+	res, err := s.db.ExecContext(ctx, `UPDATE task_agents SET
+		name=?, kind=?, model=?, args=?, instructions=?, revision=revision+1, updated_at=?
+		WHERE id=? AND revision=?`,
+		a.Name, a.Kind, a.Model, a.Args, a.Instructions, formatTime(now), a.ID, a.Revision)
+	if err != nil {
+		return Agent{}, fmt.Errorf("tasks: update agent: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return Agent{}, fmt.Errorf("tasks: update agent: %w", err)
+	}
+	if n == 0 {
+		if _, err := s.GetAgent(ctx, a.ID); err != nil {
+			return Agent{}, err
+		}
+		return Agent{}, ErrConflict
+	}
+	return s.GetAgent(ctx, a.ID)
+}
+
+// DeleteAgent removes an agent and clears space and task references to it.
+func (s *Store) DeleteAgent(ctx context.Context, id string) error {
+	if _, err := s.GetAgent(ctx, id); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("tasks: begin delete agent: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE task_spaces SET agent_id = '' WHERE agent_id = ?`, id); err != nil {
+		return fmt.Errorf("tasks: clear space agent refs: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET agent_id = '' WHERE agent_id = ?`, id); err != nil {
+		return fmt.Errorf("tasks: clear task agent refs: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM task_agents WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("tasks: delete agent: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("tasks: commit delete agent: %w", err)
 	}
 	return nil
 }

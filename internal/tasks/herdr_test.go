@@ -236,17 +236,17 @@ func TestStartAgentArgs(t *testing.T) {
 	if !ok || len(args) != 2 || args[0] != "--model" || args[1] != "group/dsv41" {
 		t.Fatalf("agent.start params = %v", params)
 	}
-	got := spaceAgentArgs(Space{Model: "group/dsv41", AgentArgs: `--foo "bar baz" 'q x' --last "unclosed`})
+	got := agentArgs("group/dsv41", `--foo "bar baz" 'q x' --last "unclosed`)
 	want := []string{"--model", "group/dsv41", "--foo", "bar baz", "q x", "--last", "unclosed"}
 	if len(got) != len(want) {
-		t.Fatalf("spaceAgentArgs = %v, want %v", got, want)
+		t.Fatalf("agentArgs = %v, want %v", got, want)
 	}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Fatalf("spaceAgentArgs = %v, want %v", got, want)
+			t.Fatalf("agentArgs = %v, want %v", got, want)
 		}
 	}
-	if got := spaceAgentArgs(Space{}); len(got) != 0 {
-		t.Fatalf("empty spaceAgentArgs = %v", got)
+	if got := agentArgs("", ""); len(got) != 0 {
+		t.Fatalf("empty agentArgs = %v", got)
 	}
 }

@@ -298,6 +298,22 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 	return out
 }
 
+// resolveAgent picks the agent settings for a task: the task's own agent id
+// first, then the space's agent id, falling back to the space's legacy
+// agent/model/agent_args fields when no agent row exists.
+func resolveAgent(task Task, sp Space, st *Store) (agentName, kind, model, args, instructions string) {
+	agentID := task.AgentID
+	if agentID == "" {
+		agentID = sp.AgentID
+	}
+	if agentID != "" && st != nil {
+		if a, err := st.GetAgent(context.Background(), agentID); err == nil {
+			return a.Name, a.Kind, a.Model, a.Args, a.Instructions
+		}
+	}
+	return sp.Agent, sp.Agent, sp.Model, sp.AgentArgs, ""
+}
+
 func spaceTarget(sp Space) string {
 	if sp.TargetBranch != "" {
 		return sp.TargetBranch
@@ -514,6 +530,8 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		return
 	}
 
+	agentName, kind, model, args, instructions := resolveAgent(task, sp, m.st)
+
 	paneReused := false
 	if reused && prev != nil && prev.Workspace.WorkspaceID != "" && prev.Session.PaneID != "" {
 		if panes, err := m.herdr.panes(ctx); err == nil {
@@ -522,7 +540,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 					p.AgentStatus != "working" {
 					run.Workspace.WorkspaceID = prev.Workspace.WorkspaceID
 					run.Session.PaneID = prev.Session.PaneID
-					run.Session.Agent = sp.Agent
+					run.Session.Agent = kind
 					run.Session.Session = p.AgentSession.Value
 					if err := m.saveRun(ctx, &run); err != nil {
 						return
@@ -548,11 +566,15 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 			return
 		}
 
-		run.Session.Agent = sp.Agent
+		run.Session.Agent = kind
 		if err := m.saveRun(ctx, &run); err != nil {
 			return
 		}
-		if err := m.herdr.startAgent(ctx, paneID, sp.Agent, "roost-task-"+task.ID, spaceAgentArgs(sp)...); err != nil {
+		startName := "roost-task-" + task.ID
+		if agentName != "" {
+			startName += "-" + agentName
+		}
+		if err := m.herdr.startAgent(ctx, paneID, kind, startName, agentArgs(model, args)...); err != nil {
 			if m.autoRetryInfra(ctx, &run, err) {
 				return
 			}
@@ -567,7 +589,8 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	run.State = RunRunning
 	run.Phase = "prompting"
 	paneID := run.Session.PaneID
-	if err := m.herdr.promptWhenReady(ctx, paneID, buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), m.promptWait); err != nil {
+	prompt := withInstructions(buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), instructions)
+	if err := m.herdr.promptWhenReady(ctx, paneID, prompt, m.promptWait); err != nil {
 		if m.autoRetryInfra(ctx, &run, err) {
 			return
 		}

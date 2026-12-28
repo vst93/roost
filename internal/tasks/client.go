@@ -158,6 +158,36 @@ func (c *Client) DeleteSpace(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/task-spaces/"+url.PathEscape(id), nil, nil)
 }
 
+// ListAgents reads GET /v1/task-agents.
+func (c *Client) ListAgents(ctx context.Context) ([]Agent, error) {
+	var body struct {
+		Agents []Agent `json:"agents"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/task-agents", nil, &body); err != nil {
+		return nil, err
+	}
+	if body.Agents == nil {
+		body.Agents = []Agent{}
+	}
+	return body.Agents, nil
+}
+
+// CreateAgent posts a new agent to POST /v1/task-agents.
+func (c *Client) CreateAgent(ctx context.Context, a Agent) (Agent, error) {
+	var body struct {
+		Agent Agent `json:"agent"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/task-agents", a, &body); err != nil {
+		return Agent{}, err
+	}
+	return body.Agent, nil
+}
+
+// DeleteAgent deletes DELETE /v1/task-agents/{id}.
+func (c *Client) DeleteAgent(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/task-agents/"+url.PathEscape(id), nil, nil)
+}
+
 // CreateTask posts a new task to POST /v1/tasks.
 func (c *Client) CreateTask(ctx context.Context, t Task) (Task, error) {
 	var body struct {

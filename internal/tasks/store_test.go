@@ -188,8 +188,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 {
-		t.Fatalf("user_version = %d, want 3", version)
+	if version != 4 {
+		t.Fatalf("user_version = %d, want 4", version)
 	}
 	for _, table := range []string{"meta", "task_spaces", "tasks", "runs", "events"} {
 		var name string
@@ -207,8 +207,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store2.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 {
-		t.Fatalf("user_version after reopen = %d, want 3", version)
+	if version != 4 {
+		t.Fatalf("user_version after reopen = %d, want 4", version)
 	}
 }
 
@@ -361,5 +361,141 @@ func TestSpaceAndTaskDeliveryRoundTrip(t *testing.T) {
 	}
 	if oldSpace.Delivery != "manual" {
 		t.Fatalf("migrated delivery = %q, want manual", oldSpace.Delivery)
+	}
+}
+
+func TestAgentsCRUD(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	created, err := store.CreateAgent(ctx, Agent{
+		Name: "  terse-pi  ", Kind: "pi", Model: " group/dsv41 ",
+		Args: " --verbose ", Instructions: "Be terse.",
+	})
+	if err != nil {
+		t.Fatalf("create agent: %v", err)
+	}
+	if created.ID == "" || created.Revision != 1 || created.Name != "terse-pi" ||
+		created.Model != "group/dsv41" || created.Args != "--verbose" || created.CreatedAt.IsZero() {
+		t.Fatalf("created agent = %+v", created)
+	}
+	got, err := store.GetAgent(ctx, created.ID)
+	if err != nil || got.Name != "terse-pi" || got.Instructions != "Be terse." {
+		t.Fatalf("get agent = %+v err=%v", got, err)
+	}
+	list, err := store.ListAgents(ctx)
+	if err != nil || len(list) != 1 || list[0].ID != created.ID {
+		t.Fatalf("list agents = %+v err=%v", list, err)
+	}
+
+	upd := created
+	upd.Instructions = "Be even terser."
+	updated, err := store.UpdateAgent(ctx, upd)
+	if err != nil {
+		t.Fatalf("update agent: %v", err)
+	}
+	if updated.Revision != 2 || updated.Instructions != "Be even terser." {
+		t.Fatalf("updated agent = %+v", updated)
+	}
+	stale := created
+	stale.Name = "stale"
+	if _, err := store.UpdateAgent(ctx, stale); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale update err = %v, want ErrConflict", err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		a    Agent
+	}{
+		{"bad kind", Agent{Name: "x", Kind: "gpt"}},
+		{"empty name", Agent{Name: " ", Kind: "pi"}},
+		{"bad model", Agent{Name: "x", Kind: "pi", Model: "a b"}},
+		{"dash model", Agent{Name: "x", Kind: "pi", Model: "-m"}},
+		{"long args", Agent{Name: "x", Kind: "pi", Args: strings.Repeat("a", 501)}},
+		{"long instructions", Agent{Name: "x", Kind: "pi", Instructions: strings.Repeat("a", 4001)}},
+	} {
+		_, err := store.CreateAgent(ctx, tc.a)
+		var ve ValidationError
+		if !errors.As(err, &ve) {
+			t.Fatalf("%s: err = %v, want ValidationError", tc.name, err)
+		}
+	}
+
+	if err := store.DeleteAgent(ctx, created.ID); err != nil {
+		t.Fatalf("delete agent: %v", err)
+	}
+	if _, err := store.GetAgent(ctx, created.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("get after delete err = %v, want ErrNotFound", err)
+	}
+	if err := store.DeleteAgent(ctx, created.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete missing err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestAgentRefsClearedOnDelete(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	ag, err := store.CreateAgent(ctx, Agent{Name: "helper", Kind: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := validSpace(t)
+	sp.AgentID = ag.ID
+	created, err := store.CreateSpace(ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, err := store.CreateTask(ctx, Task{SpaceID: created.ID, AgentID: ag.ID, Title: "with agent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.AgentID != ag.ID {
+		t.Fatalf("task agent id = %q, want %q", tk.AgentID, ag.ID)
+	}
+	if err := store.DeleteAgent(ctx, ag.ID); err != nil {
+		t.Fatalf("delete agent: %v", err)
+	}
+	gotSpace, err := store.GetSpace(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSpace.AgentID != "" {
+		t.Fatalf("space agent_id after delete = %q, want empty", gotSpace.AgentID)
+	}
+	gotTask, err := store.GetTask(ctx, tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotTask.AgentID != "" {
+		t.Fatalf("task agent_id after delete = %q, want empty", gotTask.AgentID)
+	}
+
+	// Validation: unknown agent refs are rejected on create and update.
+	bad := validSpace(t)
+	bad.AgentID = "ag_missing"
+	if _, err := store.CreateSpace(ctx, bad); err == nil {
+		t.Fatal("space with unknown agent accepted")
+	} else {
+		var ve ValidationError
+		if !errors.As(err, &ve) || ve.Field != "agent_id" {
+			t.Fatalf("space agent err = %v, want ValidationError agent_id", err)
+		}
+	}
+	if _, err := store.CreateTask(ctx, Task{SpaceID: created.ID, AgentID: "ag_missing", Title: "bad"}); err == nil {
+		t.Fatal("task with unknown agent accepted")
+	} else {
+		var ve ValidationError
+		if !errors.As(err, &ve) || ve.Field != "agent_id" {
+			t.Fatalf("task agent err = %v, want ValidationError agent_id", err)
+		}
 	}
 }

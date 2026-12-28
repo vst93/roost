@@ -76,6 +76,8 @@ func runTasksCommand(args []string, stdout, stderr io.Writer) int {
 	switch cmd {
 	case "spaces":
 		return cli.spaces(sub)
+	case "agents":
+		return cli.agents(sub)
 	case "list":
 		return cli.list(sub)
 	case "create":
@@ -108,7 +110,7 @@ type tasksCLI struct {
 }
 
 func (c *tasksCLI) usage() {
-	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|list|get|create|start|approve|cancel|retry|reopen|comment|steer|events> [flags]\n\n"+
+	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|agents|list|get|create|start|approve|cancel|retry|reopen|comment|steer|events> [flags]\n\n"+
 		"Global flags (before or after the subcommand):\n"+
 		"  -server URL   relay server (default ROOST_RELAY_SERVER or http://127.0.0.1:9443)\n"+
 		"  -token TOKEN  bearer token (default ROOST_RELAY_TOKEN)\n"+
@@ -151,6 +153,82 @@ func (c *tasksCLI) writeJSON(v any) int {
 	return 0
 }
 
+func (c *tasksCLI) agents(args []string) int {
+	if len(args) == 0 {
+		return c.usageErr("agents needs a subcommand: list, create, delete")
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "list":
+		fs := flag.NewFlagSet("roostd tasks agents list", flag.ContinueOnError)
+		if code, ok := c.parse(fs, rest); !ok {
+			return code
+		}
+		if fs.NArg() > 0 {
+			return c.usageErr("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+		}
+		agents, err := c.client.ListAgents(context.Background())
+		if err != nil {
+			return c.fail(err)
+		}
+		if c.jsonOut {
+			return c.writeJSON(map[string]any{"agents": agents})
+		}
+		tw := tabwriter.NewWriter(c.stdout, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tNAME\tKIND\tMODEL\tARGS")
+		for _, a := range agents {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.ID, a.Name, a.Kind, a.Model, a.Args)
+		}
+		if err := tw.Flush(); err != nil {
+			return c.fail(err)
+		}
+		return 0
+	case "create":
+		fs := flag.NewFlagSet("roostd tasks agents create", flag.ContinueOnError)
+		name := fs.String("name", "", "agent name")
+		kind := fs.String("kind", "", "agent kind: pi, codex or claude")
+		model := fs.String("model", "", "model id passed to the agent as --model")
+		args := fs.String("args", "", "extra agent CLI arguments")
+		instructions := fs.String("instructions", "", "fixed instructions prepended to prompts")
+		if code, ok := c.parse(fs, rest); !ok {
+			return code
+		}
+		if fs.NArg() > 0 {
+			return c.usageErr("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+		}
+		if *name == "" || *kind == "" {
+			return c.usageErr("agents create needs -name and -kind")
+		}
+		a, err := c.client.CreateAgent(context.Background(), tasks.Agent{
+			Name: *name, Kind: *kind, Model: *model, Args: *args, Instructions: *instructions,
+		})
+		if err != nil {
+			return c.fail(err)
+		}
+		if c.jsonOut {
+			return c.writeJSON(map[string]any{"agent": a})
+		}
+		fmt.Fprintf(c.stdout, "%s\t%s kind=%s\n", a.ID, a.Name, a.Kind)
+		return 0
+	case "delete":
+		fs := flag.NewFlagSet("roostd tasks agents delete", flag.ContinueOnError)
+		if code, ok := c.parse(fs, rest); !ok {
+			return code
+		}
+		if fs.NArg() != 1 {
+			return c.usageErr("usage: roostd tasks agents delete <id>")
+		}
+		id := fs.Arg(0)
+		if err := c.client.DeleteAgent(context.Background(), id); err != nil {
+			return c.fail(err)
+		}
+		fmt.Fprintf(c.stdout, "deleted %s\n", id)
+		return 0
+	default:
+		return c.usageErr("unknown agents subcommand %q", sub)
+	}
+}
+
 func (c *tasksCLI) spaces(args []string) int {
 	if len(args) == 0 {
 		return c.usageErr("spaces needs a subcommand: list, create, get, delete")
@@ -186,6 +264,7 @@ func (c *tasksCLI) spaces(args []string) int {
 		name := fs.String("name", "", "space name")
 		baseDir := fs.String("base-dir", "", "existing absolute checkout directory")
 		agent := fs.String("agent", "", "agent kind herdr runs")
+		agentID := fs.String("agent-id", "", "task agent id to use for this space")
 		branch := fs.String("branch", "", "target branch")
 		concurrency := fs.Int("concurrency", 2, "max concurrent tasks")
 		remote := fs.String("remote", "", "git remote for pushes")
@@ -208,6 +287,7 @@ func (c *tasksCLI) spaces(args []string) int {
 			Name:         *name,
 			BaseDir:      *baseDir,
 			Agent:        *agent,
+			AgentID:      *agentID,
 			TargetBranch: *branch,
 			Concurrency:  *concurrency,
 			Remote:       *remote,
@@ -323,6 +403,7 @@ func (c *tasksCLI) create(args []string) int {
 	acceptance := fs.String("acceptance", "", "acceptance criteria")
 	priority := fs.Int("priority", 0, "higher runs first")
 	delivery := fs.String("delivery", "", "delivery mode: auto, manual or none")
+	agentID := fs.String("agent-id", "", "task agent id to use for this task")
 	deps := fs.String("deps", "", "comma-separated dependency task ids")
 	if code, ok := c.parse(fs, args); !ok {
 		return code
@@ -341,6 +422,7 @@ func (c *tasksCLI) create(args []string) int {
 	}
 	task := tasks.Task{
 		SpaceID:    *space,
+		AgentID:    *agentID,
 		Title:      *title,
 		Body:       *body,
 		Acceptance: *acceptance,

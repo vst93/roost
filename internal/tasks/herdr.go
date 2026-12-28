@@ -242,15 +242,15 @@ func (c *herdrClient) closeWorkspace(ctx context.Context, workspaceID string) er
 	return c.call(ctx, "workspace.close", map[string]any{"workspace_id": workspaceID}, nil)
 }
 
-// spaceAgentArgs builds the CLI arguments for a space's agent: an optional
-// --model flag followed by the space's extra args split with shell-like
-// single/double quote handling.
-func spaceAgentArgs(sp Space) []string {
+// agentArgs builds the CLI arguments for an agent: an optional --model flag
+// followed by its extra args split with shell-like single/double quote
+// handling.
+func agentArgs(model, extra string) []string {
 	args := []string{}
-	if sp.Model != "" {
-		args = append(args, "--model", sp.Model)
+	if model != "" {
+		args = append(args, "--model", model)
 	}
-	args = append(args, splitArgs(sp.AgentArgs)...)
+	args = append(args, splitArgs(extra)...)
 	return args
 }
 

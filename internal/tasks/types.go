@@ -29,6 +29,20 @@ type Hooks struct {
 	Cleanup string `json:"cleanup,omitempty"`
 }
 
+// Agent is a configured agent: the CLI kind it runs, an optional model and
+// extra arguments, and fixed instructions prepended to every prompt.
+type Agent struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Kind         string    `json:"kind"` // pi | codex | claude
+	Model        string    `json:"model,omitempty"`
+	Args         string    `json:"args,omitempty"`
+	Instructions string    `json:"instructions,omitempty"`
+	Revision     int64     `json:"revision"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
 // Space is a configured place tasks run: a repository checkout and the agent
 // that works it.
 type Space struct {
@@ -38,6 +52,7 @@ type Space struct {
 	Target       string    `json:"target"`
 	BaseDir      string    `json:"base_dir"`
 	Agent        string    `json:"agent"`
+	AgentID      string    `json:"agent_id,omitempty"`
 	Model        string    `json:"model,omitempty"`
 	AgentArgs    string    `json:"agent_args,omitempty"`
 	TargetBranch string    `json:"target_branch"`
@@ -91,6 +106,7 @@ func (e ValidationError) Error() string {
 type Task struct {
 	ID         string    `json:"id"`
 	SpaceID    string    `json:"space_id"`
+	AgentID    string    `json:"agent_id,omitempty"`
 	Title      string    `json:"title"`
 	Body       string    `json:"body"`
 	Acceptance string    `json:"acceptance"`

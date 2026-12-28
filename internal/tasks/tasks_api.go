@@ -320,6 +320,7 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 		case http.MethodPost:
 			var req struct {
 				SpaceID    string   `json:"space_id"`
+				AgentID    string   `json:"agent_id"`
 				Title      string   `json:"title"`
 				Body       string   `json:"body"`
 				Acceptance string   `json:"acceptance"`
@@ -332,7 +333,7 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 				return
 			}
 			created, err := st.CreateTask(ctx, Task{
-				SpaceID: req.SpaceID, Title: req.Title, Body: req.Body,
+				SpaceID: req.SpaceID, AgentID: req.AgentID, Title: req.Title, Body: req.Body,
 				Acceptance: req.Acceptance, Priority: req.Priority, Delivery: req.Delivery, Deps: req.Deps,
 			})
 			if err != nil {

@@ -188,6 +188,75 @@ func newHandler(st *Store, mod *Module) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 		}
 	})
+	mux.HandleFunc("/task-agents", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			agents, err := st.ListAgents(r.Context())
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			if agents == nil {
+				agents = []Agent{}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"agents": agents})
+		case http.MethodPost:
+			var a Agent
+			if err := decodeJSON(r, &a); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+				return
+			}
+			a.ID = ""
+			a.Revision = 0
+			a.CreatedAt = time.Time{}
+			a.UpdatedAt = time.Time{}
+			created, err := st.CreateAgent(r.Context(), a)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusCreated, map[string]any{"agent": created})
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+		}
+	})
+	mux.HandleFunc("/task-agents/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		switch r.Method {
+		case http.MethodGet:
+			a, err := st.GetAgent(r.Context(), id)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"agent": a})
+		case http.MethodPatch:
+			var a Agent
+			if err := decodeJSON(r, &a); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+				return
+			}
+			if a.Revision == 0 {
+				writeError(w, http.StatusBadRequest, "invalid", "revision: must be >= 1")
+				return
+			}
+			a.ID = id
+			updated, err := st.UpdateAgent(r.Context(), a)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"agent": updated})
+		case http.MethodDelete:
+			if err := st.DeleteAgent(r.Context(), id); err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+		}
+	})
 	registerTaskRoutes(mux, st, mod)
 	mux.HandleFunc("/git/inspect", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

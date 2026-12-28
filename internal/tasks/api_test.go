@@ -468,3 +468,82 @@ func TestMoveTaskManual(t *testing.T) {
 		t.Fatalf("state after move = %s, want queued", resp.Task.State)
 	}
 }
+
+func TestHandlerAgents(t *testing.T) {
+	_, h := newTestAPI(t)
+
+	rec := doJSON(t, h, http.MethodPost, "/task-agents",
+		`{"name":"terse","kind":"pi","model":"group/dsv41","instructions":"Be terse."}`, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create agent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var created struct{ Agent Agent }
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.Agent.ID == "" || created.Agent.Revision != 1 || created.Agent.Kind != "pi" {
+		t.Fatalf("created agent = %+v", created.Agent)
+	}
+
+	rec = doJSON(t, h, http.MethodPost, "/task-agents", `{"name":"bad","kind":"gpt"}`, nil)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"invalid"`) {
+		t.Fatalf("invalid agent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, h, http.MethodGet, "/task-agents", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list agents status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var list struct{ Agents []Agent }
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Agents) != 1 || list.Agents[0].ID != created.Agent.ID {
+		t.Fatalf("agents = %+v", list.Agents)
+	}
+
+	rec = doJSON(t, h, http.MethodGet, "/task-agents/"+created.Agent.ID, "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"terse"`) {
+		t.Fatalf("get agent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodGet, "/task-agents/ag_missing", "", nil)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
+		t.Fatalf("get missing agent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	paused := created.Agent
+	paused.Instructions = "Be even terser."
+	patchBody, _ := json.Marshal(paused)
+	rec = doJSON(t, h, http.MethodPatch, "/task-agents/"+created.Agent.ID, string(patchBody), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch agent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var patched struct{ Agent Agent }
+	if err := json.Unmarshal(rec.Body.Bytes(), &patched); err != nil {
+		t.Fatal(err)
+	}
+	if patched.Agent.Revision != 2 || patched.Agent.Instructions != "Be even terser." {
+		t.Fatalf("patched agent = %+v", patched.Agent)
+	}
+	rec = doJSON(t, h, http.MethodPatch, "/task-agents/"+created.Agent.ID, string(patchBody), nil)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"conflict"`) {
+		t.Fatalf("stale patch agent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodPatch, "/task-agents/ag_missing", `{"name":"x","kind":"pi","revision":1}`, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("patch missing agent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, h, http.MethodDelete, "/task-agents/"+created.Agent.ID, "", nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete agent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodGet, "/task-agents/"+created.Agent.ID, "", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("get deleted agent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodDelete, "/task-agents/ag_missing", "", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("delete missing agent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}

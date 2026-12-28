@@ -54,3 +54,11 @@ func truncateRunes(s string, n int) string {
 	}
 	return string(r[:n])
 }
+
+// withInstructions prepends an agent's fixed instructions to the prompt.
+func withInstructions(prompt, instructions string) string {
+	if strings.TrimSpace(instructions) == "" {
+		return prompt
+	}
+	return "Agent instructions:\n" + instructions + "\n\n" + prompt
+}
