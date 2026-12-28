@@ -257,6 +257,13 @@ func newHandler(st *Store, mod *Module) http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 		}
 	})
+	mux.HandleFunc("/task-runtime", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"runtime": mod.runtimeStatus(r.Context())})
+	})
 	mux.HandleFunc("/task-host", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		switch r.Method {
