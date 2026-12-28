@@ -216,6 +216,13 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   「立即开始」，创建后直接 `start` 进队列；目录与 Agent 都可输入下拉、自动带入仓库当前分支。
 - **页面自动刷新**：任务页有 `queued/running/integrating/review` 的工单时每 3s 静默重读列表，
   详情打开时同频重读详情；全部落定即停。页面内容从顶部开始（不再垂直居中）。
+- **一个连接一个服务端**：任务环境按设置的「连接」分组（`ConnectionID`，无则按源 ID），同一连接下的
+  Hermes/herdr 多个源只出一个入口，已停用的连接不列出；token 按连接取（`secretOwner`）。
+  任务页上的服务器 chip 因此与连接数量一致。
+- **手机端页面铺满**：任务页是独立屏，不再为列表底栏预留 `PhoneDockRoom`，保存行贴底、表单滚动区撑到
+  保存行上方（`TestSpaceFormFillsPhoneScreen` 断言保存行底边落在屏幕底部 12–36px 内）。
+- **入口图标**：新增 `tasks` 图标（两行勾选清单），手机顶栏、侧栏入口用 `icon("tasks")`，
+  原标题下的递减三横线 `queue` 像排序/过滤。
 
 ## 运维与回滚（P5）
 
