@@ -59,6 +59,23 @@ var allowUnreferenced = map[string]string{
 	"tab.settings":        "names the settings tab the phone no longer docks; mobile_test asserts there is no tab bar",
 	"sidebar.searchLabel": "kept for the sidebar search field label; the field is placeholder-only today",
 	"terminal.keysShow":   "kept for the terminal keys toggle label; the dock toggles by glyph today",
+	// Added with the task-host/integration client slice; the UI that reads
+	// them lands in a follow-up.
+	"tasks.action.accept":              "task review action wired in the worktree integration UI follow-up",
+	"tasks.action.merge":               "task review action wired in the worktree integration UI follow-up",
+	"tasks.action.push":                "task review action wired in the worktree integration UI follow-up",
+	"tasks.action.requestChanges":      "task review action wired in the worktree integration UI follow-up",
+	"tasks.host.active":                "task host status label wired in the scheduler UI follow-up",
+	"tasks.host.concurrency":           "task host concurrency label wired in the scheduler UI follow-up",
+	"tasks.host.pause":                 "task host pause control wired in the scheduler UI follow-up",
+	"tasks.host.paused":                "task host status label wired in the scheduler UI follow-up",
+	"tasks.host.resume":                "task host resume control wired in the scheduler UI follow-up",
+	"tasks.host.running":               "task host status label wired in the scheduler UI follow-up",
+	"tasks.integration.conflict":       "worktree integration state label wired in the task detail follow-up",
+	"tasks.integration.merged":         "worktree integration state label wired in the task detail follow-up",
+	"tasks.integration.not_applicable": "worktree integration state label wired in the task detail follow-up",
+	"tasks.integration.uncommitted":    "worktree integration state label wired in the task detail follow-up",
+	"tasks.integration.unmerged":       "worktree integration state label wired in the task detail follow-up",
 }
 
 // keyLiteral matches the key vocabulary: dotted, lowercase, no spaces.

@@ -470,53 +470,66 @@ type taskForm struct {
 // spaceForm is the space create/edit form's state. Signals are created when
 // the form opens and write back to the plain fields.
 type spaceForm struct {
-	ID           string
-	Revision     int64
-	Name         string
-	BaseDir      string
-	Branch       string
-	Agent        string
-	AgentID      string
-	Model        string
-	Args         string
-	Concurrency  string
-	Setup        string
-	Verify       string
-	Cleanup      string
-	AutoPush     bool
-	ManualAccept bool
-	Delivery     string
-	picking      bool
-	listDir      string
-	listing      *tasks.DirListing
-	listBusy     bool
-	listErr      string
-	repo         *tasks.RepoInfo
-	inspectBusy  bool
-	inspectErr   string
-	branches     []string
-	modelSig     *ui.Signal[string]
-	argsSig      *ui.Signal[string]
-	models       []string
-	modelsFor    string
-	modelsBusy   bool
+	ID             string
+	Revision       int64
+	Name           string
+	BaseDir        string
+	Branch         string
+	Agent          string
+	AgentID        string
+	Model          string
+	Args           string
+	Concurrency    string
+	Setup          string
+	Verify         string
+	Cleanup        string
+	AutoPush       bool
+	AutoSchedule   bool
+	AutoCommit     bool
+	AutoMerge      bool
+	AutoRetry      bool
+	HumanReview    bool
+	Isolation      string
+	TimeoutSeconds string
+	Delivery       string
+	picking        bool
+	listDir        string
+	listing        *tasks.DirListing
+	listBusy       bool
+	listErr        string
+	repo           *tasks.RepoInfo
+	inspectBusy    bool
+	inspectErr     string
+	branches       []string
+	modelSig       *ui.Signal[string]
+	argsSig        *ui.Signal[string]
+	models         []string
+	modelsFor      string
+	modelsBusy     bool
 	// branchTouched is true once the branch was chosen or typed by the user,
 	// so inspecting a folder does not overwrite it.
 	branchTouched bool
 	// nameTouched is true once the name was typed by the user (or when
 	// editing an existing space), so picking a folder stops auto-filling it.
-	nameTouched bool
-	err         string
-	busy        bool
-	nameSig     *ui.Signal[string]
-	dirSig      *ui.Signal[string]
-	branchSig   *ui.Signal[string]
-	agentSig    *ui.Signal[string]
-	agentIDName *ui.Signal[string]
-	concSig     *ui.Signal[string]
-	setupSig    *ui.Signal[string]
-	verifySig   *ui.Signal[string]
-	cleanupSig  *ui.Signal[string]
+	nameTouched     bool
+	err             string
+	busy            bool
+	nameSig         *ui.Signal[string]
+	dirSig          *ui.Signal[string]
+	branchSig       *ui.Signal[string]
+	agentSig        *ui.Signal[string]
+	agentIDName     *ui.Signal[string]
+	concSig         *ui.Signal[string]
+	setupSig        *ui.Signal[string]
+	verifySig       *ui.Signal[string]
+	cleanupSig      *ui.Signal[string]
+	isoSig          *ui.Signal[string]
+	timeoutSig      *ui.Signal[string]
+	autoScheduleSig *ui.Signal[bool]
+	autoCommitSig   *ui.Signal[bool]
+	autoMergeSig    *ui.Signal[bool]
+	autoRetrySig    *ui.Signal[bool]
+	humanReviewSig  *ui.Signal[bool]
 }
 
 // agentForm is the agent create/edit form's state, mirroring spaceForm.
@@ -1777,7 +1790,9 @@ func spaceFormDialogKey(sf *spaceForm) string {
 	}
 	fmt.Fprintf(&b, "|br:%s", strings.Join(sf.branches, ","))
 	fmt.Fprintf(&b, "|m:%s:%d:%t", sf.modelsFor, len(sf.models), sf.modelsBusy)
-	fmt.Fprintf(&b, "|dl:%s", sf.Delivery)
+	fmt.Fprintf(&b, "|iso:%s", sf.Isolation)
+	fmt.Fprintf(&b, "|flags:%t%t%t%t%t%t",
+		sf.AutoSchedule, sf.AutoCommit, sf.AutoMerge, sf.AutoPush, sf.AutoRetry, sf.HumanReview)
 	fmt.Fprintf(&b, "|ag:%s", sf.AgentID)
 	return b.String()
 }
@@ -2136,7 +2151,6 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
 			if sp.Model != "" {
 				meta += " · " + sp.Model
 			}
-			meta = spaceDeliveryMeta(sp.Delivery, meta)
 			ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			if t.managing {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Padding(Space4, 0, 0, 0)).Children(func() {
@@ -3023,10 +3037,17 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 	}
 }
 
-// deliveryChoices are the space delivery modes, taskDeliveryChoices adds the
-// empty value meaning "inherit the space's delivery".
-var deliveryChoices = []string{"auto", "manual", "none"}
+// taskDeliveryChoices are the task delivery modes; the empty value inherits the
+// space default.
 var taskDeliveryChoices = []string{"", "auto", "manual", "none"}
+
+// isolationLabel maps one isolation value to its localized label.
+func isolationLabel(v string) string {
+	if v == "worktree" {
+		return S("tasks.isolation.worktree")
+	}
+	return S("tasks.isolation.direct")
+}
 
 // deliveryChoiceLabel is the localized label shown for one delivery value.
 func deliveryChoiceLabel(v string) string {
@@ -3055,16 +3076,6 @@ func chooseByLabel(values []string, label func(string) string, shown string) (st
 	return "", false
 }
 
-// spaceDeliveryMeta appends the delivery mode to a space card's meta line
-// unless it is the default auto mode, which stays compact.
-func spaceDeliveryMeta(delivery, meta string) string {
-	switch delivery {
-	case "manual", "none":
-		return meta + " · " + S("tasks.delivery."+delivery)
-	}
-	return meta
-}
-
 // moveStates are the targets the detail view's manual move offers.
 var moveStates = []string{"backlog", "queued", "review", "done", "canceled"}
 
@@ -3077,7 +3088,14 @@ func (a *App) openSpaceForm(id string) {
 		return
 	}
 	sf := &spaceForm{ID: id}
-	sf.Delivery = "auto"
+	sf.Isolation = "direct"
+	sf.AutoSchedule = true
+	sf.AutoCommit = true
+	sf.AutoMerge = false
+	sf.AutoPush = false
+	sf.AutoRetry = false
+	sf.HumanReview = true
+	sf.TimeoutSeconds = "0"
 	sf.picking = false
 	sf.listDir = ""
 	sf.listing = nil
@@ -3115,10 +3133,17 @@ func (a *App) openSpaceForm(id string) {
 			sf.Verify = sp.Hooks.Verify
 			sf.Cleanup = sp.Hooks.Cleanup
 			sf.AutoPush = sp.AutoPush
-			sf.ManualAccept = sp.ManualAccept
-			sf.Delivery = sp.Delivery
-			if sf.Delivery == "" {
-				sf.Delivery = "auto"
+			sf.AutoSchedule = sp.AutoSchedule
+			sf.AutoCommit = sp.AutoCommit
+			sf.AutoMerge = sp.AutoMerge
+			sf.AutoRetry = sp.AutoRetry
+			sf.HumanReview = sp.HumanReview
+			sf.Isolation = sp.Isolation
+			if sf.Isolation == "" {
+				sf.Isolation = "direct"
+			}
+			if sp.TimeoutSeconds > 0 {
+				sf.TimeoutSeconds = strconv.Itoa(sp.TimeoutSeconds)
 			}
 			break
 		}
@@ -3135,6 +3160,13 @@ func (a *App) openSpaceForm(id string) {
 	sf.setupSig = ui.NewSignal(sf.Setup)
 	sf.verifySig = ui.NewSignal(sf.Verify)
 	sf.cleanupSig = ui.NewSignal(sf.Cleanup)
+	sf.isoSig = ui.NewSignal(isolationLabel(sf.Isolation))
+	sf.timeoutSig = ui.NewSignal(sf.TimeoutSeconds)
+	sf.autoScheduleSig = ui.NewSignal(sf.AutoSchedule)
+	sf.autoCommitSig = ui.NewSignal(sf.AutoCommit)
+	sf.autoMergeSig = ui.NewSignal(sf.AutoMerge)
+	sf.autoRetrySig = ui.NewSignal(sf.AutoRetry)
+	sf.humanReviewSig = ui.NewSignal(sf.HumanReview)
 	t.sf = sf
 	t.spaceEdit = id
 	t.delID = ""
@@ -3327,6 +3359,12 @@ func (a *App) inspectSpaceDir() {
 			}
 			sf.repo = &info
 			sf.inspectErr = ""
+			if !info.IsRepo && sf.Isolation != "direct" {
+				sf.Isolation = "direct"
+				if sf.isoSig != nil {
+					sf.isoSig.Set(S("tasks.isolation.direct"))
+				}
+			}
 			if info.IsRepo {
 				sf.branches = info.Branches
 				if sf.branches == nil {
@@ -3438,6 +3476,23 @@ func (a *App) saveSpace() {
 		}
 		conc = n
 	}
+	timeout := 0
+	if v := strings.TrimSpace(sf.TimeoutSeconds); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 604800 {
+			sf.err = S("tasks.space.timeout") + ": " + "0..604800"
+			a.refresh()
+			return
+		}
+		timeout = n
+	}
+	isolation := strings.TrimSpace(sf.Isolation)
+	if isolation == "" || (isolation != "direct" && isolation != "worktree") {
+		isolation = "direct"
+	}
+	if sf.repo != nil && !sf.repo.IsRepo {
+		isolation = "direct"
+	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		sf.err = S("tasks.noEnv")
@@ -3461,24 +3516,40 @@ func (a *App) saveSpace() {
 			return
 		}
 	}
-	sp.Name = name
-	sp.BaseDir = dir
-	sp.TargetBranch = branch
-	sp.Agent = agent
-	sp.AgentID = sf.AgentID
-	sp.Model = sf.Model
-	sp.AgentArgs = sf.Args
-	sp.Concurrency = conc
-	sp.AutoPush = sf.AutoPush
-	sp.Delivery = sf.Delivery
-	if sp.Delivery == "" {
-		sp.Delivery = "auto"
+	fields := map[string]any{
+		"name":            name,
+		"base_dir":        dir,
+		"target_branch":   branch,
+		"agent":           agent,
+		"agent_id":        sf.AgentID,
+		"model":           sf.Model,
+		"agent_args":      sf.Args,
+		"concurrency":     conc,
+		"isolation":       isolation,
+		"auto_schedule":   sf.AutoSchedule,
+		"auto_commit":     sf.AutoCommit,
+		"auto_merge":      sf.AutoMerge,
+		"auto_push":       sf.AutoPush,
+		"auto_retry":      sf.AutoRetry,
+		"human_review":    sf.HumanReview,
+		"timeout_seconds": timeout,
+		"hooks": tasks.Hooks{
+			Setup:   strings.TrimSpace(sf.Setup),
+			Verify:  strings.TrimSpace(sf.Verify),
+			Cleanup: strings.TrimSpace(sf.Cleanup),
+		},
 	}
-	sp.ManualAccept = sp.Delivery == "manual"
-	sp.Hooks = tasks.Hooks{
-		Setup:   strings.TrimSpace(sf.Setup),
-		Verify:  strings.TrimSpace(sf.Verify),
-		Cleanup: strings.TrimSpace(sf.Cleanup),
+	if edit != "new" {
+		fields["revision"] = sp.Revision
+		if sp.Remote != "" {
+			fields["remote"] = sp.Remote
+		}
+		if sp.Executor != "" {
+			fields["executor"] = sp.Executor
+		}
+		if sp.Target != "" {
+			fields["target"] = sp.Target
+		}
 	}
 	sf.busy = true
 	sf.err = ""
@@ -3494,9 +3565,9 @@ func (a *App) saveSpace() {
 		var saved tasks.Space
 		var err error
 		if edit == "new" {
-			saved, err = cl.CreateSpace(ctx, sp)
+			saved, err = cl.CreateSpaceFields(ctx, fields)
 		} else {
-			saved, err = cl.UpdateSpace(ctx, sp)
+			saved, err = cl.UpdateSpaceFields(ctx, sp.ID, fields)
 		}
 		a.updateQuiet(func() {
 			cur := a.tasks
@@ -3598,7 +3669,6 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 							if sp.Model != "" {
 								meta += " · " + sp.Model
 							}
-							meta = spaceDeliveryMeta(sp.Delivery, meta)
 							ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true))
 						})
 						a.button(S("tasks.spaces.edit")).OnClick(func() {
@@ -4080,12 +4150,13 @@ func (a *App) tasksSpacePicker(sf *spaceForm) {
 }
 
 // tasksSpaceForm renders the create/edit form: sections for repository,
-// execution, hooks and delivery, with save and cancel pinned below.
+// execution, hooks and git/review, with save and cancel pinned below.
 func (a *App) tasksSpaceForm(t *tasksOverview) {
 	sf := t.sf
 	if sf == nil {
 		return
 	}
+	noGit := func() bool { return sf.repo != nil && !sf.repo.IsRepo }
 	if sf.nameSig == nil {
 		sf.nameSig = ui.NewSignal(sf.Name)
 	}
@@ -4116,10 +4187,34 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	if sf.cleanupSig == nil {
 		sf.cleanupSig = ui.NewSignal(sf.Cleanup)
 	}
+	if sf.isoSig == nil {
+		sf.isoSig = ui.NewSignal(isolationLabel(sf.Isolation))
+	}
+	if sf.timeoutSig == nil {
+		sf.timeoutSig = ui.NewSignal(sf.TimeoutSeconds)
+	}
+	if sf.autoScheduleSig == nil {
+		sf.autoScheduleSig = ui.NewSignal(sf.AutoSchedule)
+	}
+	if sf.autoCommitSig == nil {
+		sf.autoCommitSig = ui.NewSignal(sf.AutoCommit)
+	}
+	if sf.autoMergeSig == nil {
+		sf.autoMergeSig = ui.NewSignal(sf.AutoMerge)
+	}
+	if sf.autoRetrySig == nil {
+		sf.autoRetrySig = ui.NewSignal(sf.AutoRetry)
+	}
+	if sf.humanReviewSig == nil {
+		sf.humanReviewSig = ui.NewSignal(sf.HumanReview)
+	}
 	nameSig, dirSig, branchSig := sf.nameSig, sf.dirSig, sf.branchSig
 	agentSig, concSig := sf.agentSig, sf.concSig
 	modelSig, argsSig := sf.modelSig, sf.argsSig
 	setupSig, verifySig, cleanupSig := sf.setupSig, sf.verifySig, sf.cleanupSig
+	isoSig, timeoutSig := sf.isoSig, sf.timeoutSig
+	autoScheduleSig, autoCommitSig := sf.autoScheduleSig, sf.autoCommitSig
+	autoMergeSig, autoRetrySig, humanReviewSig := sf.autoMergeSig, sf.autoRetrySig, sf.humanReviewSig
 	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) {
 		if v != sf.Name {
 			sf.Name = v
@@ -4150,6 +4245,24 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	ui.Watch(func() string { return setupSig.Get() }, func(v, _ string) { sf.Setup = v })
 	ui.Watch(func() string { return verifySig.Get() }, func(v, _ string) { sf.Verify = v })
 	ui.Watch(func() string { return cleanupSig.Get() }, func(v, _ string) { sf.Cleanup = v })
+	ui.Watch(func() string { return isoSig.Get() }, func(v, _ string) {
+		if v == S("tasks.isolation.worktree") {
+			if noGit() {
+				sf.Isolation = "direct"
+				isoSig.Set(S("tasks.isolation.direct"))
+				return
+			}
+			sf.Isolation = "worktree"
+			return
+		}
+		sf.Isolation = "direct"
+	})
+	ui.Watch(func() string { return timeoutSig.Get() }, func(v, _ string) { sf.TimeoutSeconds = v })
+	ui.Watch(func() bool { return autoScheduleSig.Get() }, func(v, _ bool) { sf.AutoSchedule = v })
+	ui.Watch(func() bool { return autoCommitSig.Get() }, func(v, _ bool) { sf.AutoCommit = v })
+	ui.Watch(func() bool { return autoMergeSig.Get() }, func(v, _ bool) { sf.AutoMerge = v })
+	ui.Watch(func() bool { return autoRetrySig.Get() }, func(v, _ bool) { sf.AutoRetry = v })
+	ui.Watch(func() bool { return humanReviewSig.Get() }, func(v, _ bool) { sf.HumanReview = v })
 	titleKey := "tasks.space.edit"
 	if t.spaceEdit == "new" {
 		titleKey = "tasks.space.new"
@@ -4345,8 +4458,25 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 						argsColumn()
 					})
 				}
-				// Execution: how many tickets may run at once.
+				// Execution: isolation, concurrency, timeout and the run switches.
 				a.spaceSection("tasks.section.run")
+				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+					iso := ui.Combobox(isoSig, func() []string {
+						if noGit() {
+							return []string{S("tasks.isolation.direct")}
+						}
+						return []string{S("tasks.isolation.direct"), S("tasks.isolation.worktree")}
+					})
+					iso.Label(S("tasks.space.isolation")).Placeholder(S("tasks.space.isolation"))
+					iso.Element = iso.Element.Style(s.Width(s.Fill))
+					isoField := a.spaceField("tasks.space.isolation", iso)
+					isoField.Children(func() {
+						a.spaceHint(S("tasks.space.isolationHint"))
+						if noGit() {
+							a.spaceHint(S("tasks.space.isolationNeedsGit"))
+						}
+					})
+				})
 				concWrap := ui.Column().Style(s.Width(160))
 				if a.phone() {
 					concWrap = concWrap.Style(s.Width(s.Fill))
@@ -4357,6 +4487,20 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 					concField.Children(func() {
 						a.spaceHint(S("tasks.space.concHint"))
 					})
+				})
+				timeoutWrap := ui.Column().Style(s.Width(160))
+				if a.phone() {
+					timeoutWrap = timeoutWrap.Style(s.Width(s.Fill))
+				}
+				timeoutWrap.Children(func() {
+					timeout := a.formInput(timeoutSig)
+					timeout.Placeholder(S("tasks.space.timeoutOff"))
+					a.spaceField("tasks.space.timeout", timeout)
+				})
+				ui.Row().Style(s.Gap(Space16), s.Wrap(true), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					ui.Checkbox(autoScheduleSig, S("tasks.space.autoSchedule")).Style(s.FontSize(12))
+					ui.Checkbox(autoCommitSig, S("tasks.space.autoCommit")).Style(s.FontSize(12))
+					ui.Checkbox(autoRetrySig, S("tasks.space.autoRetry")).Style(s.FontSize(12))
 				})
 				// Hooks: the shell commands around a run, as multi-line
 				// editors so a longer command line is readable.
@@ -4371,33 +4515,12 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				cleanup := a.formTextArea(a.textArea(cleanupSig))
 				cleanup.Lines(2, 4)
 				a.spaceAreaField("tasks.space.cleanup", cleanup)
-				// Delivery: how a finished run's branch is handled, plus the push
-				// switch.
-				a.spaceSection("tasks.section.delivery")
-				autoPush := ui.NewSignal(sf.AutoPush)
-				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					ui.Checkbox(autoPush, S("tasks.space.autoPush")).Style(s.FontSize(12))
-					a.spaceHint(S("tasks.space.autoPushHint"))
-				})
-				ui.Watch(func() bool { return autoPush.Get() }, func(v, _ bool) { sf.AutoPush = v })
-				mode := sf.Delivery
-				if mode == "" {
-					mode = "auto"
-				}
-				delSig := ui.NewSignal(deliveryChoiceLabel(mode))
-				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					del := ui.Combobox(delSig, func() []string {
-						return labelsOf(deliveryChoices, deliveryChoiceLabel)
-					})
-					delField := a.spaceField("tasks.space.delivery", del)
-					delField.Children(func() {
-						a.spaceHint(S("tasks.space.deliveryHint"))
-					})
-				})
-				ui.Watch(func() string { return delSig.Get() }, func(v, _ string) {
-					if m, ok := chooseByLabel(deliveryChoices, deliveryChoiceLabel, v); ok {
-						sf.Delivery = m
-					}
+				// Git / Review: what happens to a finished run's branch and
+				// whether a person accepts the result.
+				a.spaceSection("tasks.section.git")
+				ui.Row().Style(s.Gap(Space16), s.Wrap(true), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					ui.Checkbox(humanReviewSig, S("tasks.space.humanReview")).Style(s.FontSize(12))
+					ui.Checkbox(autoMergeSig, S("tasks.space.autoMerge")).Style(s.FontSize(12))
 				})
 			})
 		})

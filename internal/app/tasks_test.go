@@ -1060,7 +1060,7 @@ func TestTaskSpaceFormDefaultsAndChips(t *testing.T) {
 }
 
 // The space form is laid out in sections: repository, execution, hooks and
-// delivery, with hints under the delivery switches and save pinned below.
+// git/review, with hints under the execution switches and save pinned below.
 func TestTaskSpaceFormSections(t *testing.T) {
 	svc := capabilitiesServer(t, true)
 	a := newTestNoSource(t)
@@ -1078,8 +1078,8 @@ func TestTaskSpaceFormSections(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	for _, key := range []string{
-		"tasks.section.repo", "tasks.section.hooks", "tasks.section.delivery",
-		"tasks.space.autoPushHint", "tasks.spaces.save",
+		"tasks.section.repo", "tasks.section.run", "tasks.section.hooks", "tasks.section.git",
+		"tasks.space.isolationHint", "tasks.spaces.save",
 	} {
 		if !tt.HasText(S(key)) {
 			t.Fatalf("space form missing %s; texts = %q", key, tt.Texts())
@@ -1802,8 +1802,9 @@ func TestSpaceFormModelCatalogAndSave(t *testing.T) {
 	}
 }
 
-// The space form's delivery choice is saved as the space's delivery mode.
-func TestSpaceFormSavesDeliveryMode(t *testing.T) {
+// The space form saves the execution settings: isolation, the run switches
+// and the timeout, and no longer sends a delivery field.
+func TestSpaceFormSavesExecutionSettings(t *testing.T) {
 	var mu sync.Mutex
 	var saved []byte
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1815,7 +1816,7 @@ func TestSpaceFormSavesDeliveryMode(t *testing.T) {
 				mu.Lock()
 				saved = append([]byte(nil), b...)
 				mu.Unlock()
-				_, _ = w.Write([]byte(`{"space":{"id":"sp1","name":"demo","delivery":"none"}}`))
+				_, _ = w.Write([]byte(`{"space":{"id":"sp1","name":"demo","isolation":"worktree"}}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"spaces":[]}`))
@@ -1848,7 +1849,10 @@ func TestSpaceFormSavesDeliveryMode(t *testing.T) {
 	sf.Branch = "main"
 	sf.Agent = "claude"
 	sf.Concurrency = "2"
-	sf.Delivery = "none"
+	sf.Isolation = "worktree"
+	sf.AutoMerge = true
+	sf.AutoRetry = true
+	sf.TimeoutSeconds = "1800"
 	a.saveSpace()
 	waitForApp(t, a, func() bool {
 		mu.Lock()
@@ -1858,8 +1862,13 @@ func TestSpaceFormSavesDeliveryMode(t *testing.T) {
 	mu.Lock()
 	body := string(saved)
 	mu.Unlock()
-	if !strings.Contains(body, `"delivery":"none"`) {
-		t.Fatalf("saved space body = %s, want delivery none", body)
+	for _, want := range []string{`"isolation":"worktree"`, `"auto_merge":true`, `"auto_retry":true`, `"timeout_seconds":1800`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("saved space body = %s, want %s", body, want)
+		}
+	}
+	if strings.Contains(body, `"delivery"`) {
+		t.Fatalf("saved space body = %s, want no delivery field", body)
 	}
 }
 

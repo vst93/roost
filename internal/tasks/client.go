@@ -409,26 +409,58 @@ type HostPatch struct {
 	Paused         *bool `json:"paused,omitempty"`
 }
 
+// Host names the host status object returned by GET/PATCH /v1/task-host.
+type Host = HostStatus
+
+// SpaceHost is the host status shape: identity, scheduler settings and the
+// current running/queued counts. It is the same shape as HostStatus.
+type SpaceHost = HostStatus
+
 // HostStatus reads GET /v1/task-host.
-func (c *Client) HostStatus(ctx context.Context) (HostStatus, error) {
+func (c *Client) HostStatus(ctx context.Context) (Host, error) {
 	var body struct {
-		Host HostStatus `json:"host"`
+		Host Host `json:"host"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/v1/task-host", nil, &body); err != nil {
-		return HostStatus{}, err
+		return Host{}, err
 	}
 	return body.Host, nil
 }
 
 // UpdateHost patches PATCH /v1/task-host and returns the updated host status.
-func (c *Client) UpdateHost(ctx context.Context, patch HostPatch) (HostStatus, error) {
+// The patch is any JSON-marshalable object, e.g. map[string]any{"paused": true}
+// or a HostPatch.
+func (c *Client) UpdateHost(ctx context.Context, patch any) (Host, error) {
 	var body struct {
-		Host HostStatus `json:"host"`
+		Host Host `json:"host"`
 	}
 	if err := c.do(ctx, http.MethodPatch, "/v1/task-host", patch, &body); err != nil {
-		return HostStatus{}, err
+		return Host{}, err
 	}
 	return body.Host, nil
+}
+
+// CreateSpaceFields posts an explicit space JSON object to POST /v1/task-spaces.
+func (c *Client) CreateSpaceFields(ctx context.Context, fields map[string]any) (Space, error) {
+	var body struct {
+		Space Space `json:"space"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/task-spaces", fields, &body); err != nil {
+		return Space{}, err
+	}
+	return body.Space, nil
+}
+
+// UpdateSpaceFields patches an explicit space JSON object at
+// PATCH /v1/task-spaces/{id}.
+func (c *Client) UpdateSpaceFields(ctx context.Context, id string, fields map[string]any) (Space, error) {
+	var body struct {
+		Space Space `json:"space"`
+	}
+	if err := c.do(ctx, http.MethodPatch, "/v1/task-spaces/"+url.PathEscape(id), fields, &body); err != nil {
+		return Space{}, err
+	}
+	return body.Space, nil
 }
 
 // BrowseDirs reads GET /v1/git/browse?dir=.
