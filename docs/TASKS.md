@@ -297,6 +297,24 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **客户端**：空间表单的「需要人工确认」勾选换成交付方式下拉；工单新建/编辑可覆盖交付方式；详情底部输入框按状态自动选 `steer`/`followup`/`comment`；详情动作行加「挪到」下拉 + 按钮。
 - **测试**：服务端 delivery 往返/迁移/none 两种收尾/手动 review，followup 三态与 move；客户端空间保存 delivery、详情 done 走 followup。`docs/TECHNICAL.md` 计数同步。
 
+## ADR-16 v2 任务模型（plan v2 落地，tasks15/16）
+
+- **三类状态分离**：
+  - Task：`backlog` / `queued` / `running` / `review` / `done` / `canceled` / `blocked`；
+  - Run：`queued` / `starting` / `running` / `review` / `done` / `failed` / `canceled` / `interrupted`；
+  - Integration（`run.delivery.integration`）：`not_applicable` / `uncommitted` / `unmerged` / `merged` / `conflict`。
+  - HTTP 值沿用旧名（`queued` = Todo、`running` = In Progress），界面按 plan 的叫法显示。
+- **模块开关与默认**：任务模块仍由「设置 → 通用 → 任务」开关控制；`settings.tasks_off` 现在会**真的停掉**内置本地服务与调度器（数据与 worktree 保留），重新打开即恢复。默认仍为开（沿用 ADR-9 用户决定）；没装 herdr 不影响其它功能。
+- **执行隔离**：默认 `direct`（同目录串行，不同空间共用目录也互斥）；`worktree` 可选（每任务独立 worktree，同任务多次 run 复用）。
+- **保守默认**：`auto_commit` 开、`auto_merge` 关、`auto_push` 关、`auto_retry` 关、`human_review` 开；主机并发默认 2。
+- **验收与集成分离**：`accept` 只验收（`review → done`）；合并（`merge`）/ 推送（`push`）是独立动作与策略；冲突进 `integration=conflict`，不自动做破坏性操作、不 force push。
+- **队列**：按 `position` 排序；`run_now` 插队但不绕过并发、依赖与暂停；`explain` 返回阻塞原因；`timeout_seconds` 超时结束运行。
+- **Inbox**：由任务状态与集成状态派生（`review` / `failed` / `conflict` / `done`），已读存在服务端 `inbox_read`；客户端有 Inbox 视图与未读计数，手机可切换 List/Queue/Inbox。
+- **重启恢复**：启动首次核对把不确定的 run 标 `interrupted` 并停止自动重试，等人工重试；`start` 幂等。
+- **成果查看**：`GET /v1/tasks/{id}/changes`、`/patch` 给出文件、增删行、提交、分支与集成状态；详情分 Activity / Changes / Runs。
+- **后台运行边界（plan §5）**：桌面内置服务随应用进程生命周期（关闭窗口/退出应用即停，系统休眠/关机同）；需要跨应用退出继续跑，请用独立 `roostd serve -tasks`（systemd 用户服务）。这是当前实现边界，不是「已支持后台常驻」。
+- **明确不做（plan §28）**：跨主机调度、中心协调 Agent、多角色编排、可视化工作流编辑器等。
+
 ## 运维与回滚（P5）
 
 - **开关不丢**：`roostd service install`（含 `-tasks`）把 `tasks`/`tasks_dir` 写进 `roostd.json`，`roostd status` 的 `Config` 段

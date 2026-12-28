@@ -188,6 +188,19 @@ delivers the exact candidate commit you reviewed.
   Refresh re-probes connections after you enable the module on a server. `roostd tasks` is a
   thin CLI over the same API.
 
+- Execution isolation: **Direct** (default) runs one ticket at a time in the space's own folder,
+  even when spaces share a folder; **Worktree** gives each ticket its own git worktree, reused
+  across runs.
+- List, Queue and Board views plus an **Inbox** of things that need you (review, failed, conflict,
+  done) with an unread count; the phone switches between List / Queue / Inbox.
+- Acceptance is separate from integration: `accept` only moves a reviewed ticket to done, merge and
+  push are explicit actions, and a conflict lands in `integration=conflict` without destructive
+  resets or force pushes.
+- A restart never reruns work: runs that were in flight when the app or roostd stopped are marked
+  **interrupted** and wait for a manual retry; `start` is idempotent.
+- Changes view: `GET /v1/tasks/{id}/changes` and `/patch` show files, line counts, commits and
+  integration state; ticket details split into Activity / Changes / Runs.
+
 Design notes, the data contract and the ADRs are in [docs/TASKS.md](docs/TASKS.md); the
 agent-facing skill is [skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md).
 

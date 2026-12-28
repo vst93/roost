@@ -150,6 +150,16 @@ roostd tasks events -task <task>     # 每一次状态变化，按顺序
   任务服务状态（就绪 / 模块未启用 / 无服务），在服务端开启 `-tasks` 后点任务页的「刷新」会重新探测。
   `roostd tasks` 只是同一套 API 的一个薄 CLI。
 
+- 执行隔离：默认 **Direct** 在空间目录里串行执行（不同空间共用同一目录也互斥）；可选 **Worktree**
+  给每个任务独立工作树，同任务多次运行复用。
+- 列表 / 队列 / 看板三种视图，外加 **Inbox** 汇总需要你处理的（待审、失败、冲突、完成）与未读计数；
+  手机可在 List / Queue / Inbox 间切换。
+- 验收与集成分离：`accept` 只把待审任务标为完成，合并与推送是独立动作；冲突进入 `integration=conflict`，
+  不自动做破坏性操作、不 force push。
+- 重启不重复执行：应用或 roostd 停止时在跑的运行会标成 **interrupted**，等人工重试；`start` 幂等。
+- 成果查看：`GET /v1/tasks/{id}/changes`、`/patch` 给出文件、增删行、提交与集成状态；
+  详情分 Activity / Changes / Runs。
+
 数据契约、设计取舍见 [docs/TASKS.md](docs/TASKS.md)，给 agent 用的技能见 [skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md)。
 
 ## 更新
