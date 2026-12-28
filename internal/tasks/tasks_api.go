@@ -1,11 +1,34 @@
 package tasks
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 )
+
+// decodeOptionalJSON decodes an optional request body: an empty body is valid.
+func decodeOptionalJSON(r *http.Request, v any) error {
+	if r.Body == nil {
+		return nil
+	}
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		return nil
+	}
+	return json.Unmarshal(data, v)
+}
+
+// effectiveAutoMerge reports whether a worktree task should merge on accept:
+// the explicit auto_merge switch or the legacy delivery="auto" setting.
+func effectiveAutoMerge(sp Space) bool {
+	return sp.AutoMerge || sp.Delivery == "auto"
+}
 
 func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Request, id, action string) {
 	ctx := r.Context()
@@ -114,7 +137,7 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"explain": explain})
-	case "approve":
+	case "accept", "approve":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 			return
@@ -122,13 +145,8 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 		var req struct {
 			CandidateSHA string `json:"candidate_sha"`
 		}
-		if err := decodeJSON(r, &req); err != nil {
+		if err := decodeOptionalJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
-			return
-		}
-		req.CandidateSHA = strings.TrimSpace(req.CandidateSHA)
-		if req.CandidateSHA == "" {
-			writeError(w, http.StatusBadRequest, "invalid", "candidate_sha: must not be empty")
 			return
 		}
 		task, err := st.GetTask(ctx, id)
@@ -140,16 +158,79 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: review → done", task.State))
 			return
 		}
+		sp, err := st.GetSpace(ctx, task.SpaceID)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
 		runs, err := st.ListRuns(ctx, id)
 		if err != nil {
 			writeStoreError(w, err)
 			return
 		}
-		if len(runs) == 0 || runs[len(runs)-1].Delivery.CandidateSHA != req.CandidateSHA {
-			writeError(w, http.StatusConflict, "conflict", "candidate changed")
+		var last *Run
+		if len(runs) > 0 {
+			last = &runs[len(runs)-1]
+		}
+		shouldMerge := sp.Isolation == "worktree" && effectiveAutoMerge(sp) &&
+			last != nil && last.Workspace.Kind != "direct" &&
+			last.Delivery.Integration != "merged" &&
+			last.Delivery.Integration != "not_applicable" &&
+			(last.Delivery.SourceSHA != "" || last.Delivery.CandidateSHA != "")
+		if shouldMerge {
+			if mod == nil {
+				writeError(w, http.StatusNotImplemented, "unsupported", "delivery is not available")
+				return
+			}
+			if err := mod.completeDelivery(ctx, last, task, sp); err != nil {
+				writeError(w, http.StatusConflict, "conflict", err.Error())
+				return
+			}
+			done, err := st.GetTask(ctx, id)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"task": done})
 			return
 		}
-		run := runs[len(runs)-1]
+		if last != nil && last.State != RunDone {
+			if _, err := st.TransitionRun(ctx, last.ID, RunDone, ""); err != nil {
+				writeStoreError(w, err)
+				return
+			}
+		}
+		done, err := st.TransitionTask(ctx, id, StateDone)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		runID := ""
+		if last != nil {
+			runID = last.ID
+		}
+		if _, err := st.AddEvent(ctx, Event{
+			Kind: "task.accepted", SpaceID: task.SpaceID, TaskID: id, RunID: runID,
+			Payload: map[string]any{},
+		}); err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": done})
+	case "merge":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		task, err := st.GetTask(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		if task.State != StateDone && task.State != StateReview {
+			writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: cannot merge", task.State))
+			return
+		}
 		if mod == nil {
 			writeError(w, http.StatusNotImplemented, "unsupported", "delivery is not available")
 			return
@@ -159,16 +240,106 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeStoreError(w, err)
 			return
 		}
-		if err := mod.completeDelivery(ctx, &run, task, sp); err != nil {
-			writeError(w, http.StatusConflict, "conflict", err.Error())
+		if sp.Isolation != "worktree" {
+			writeError(w, http.StatusConflict, "conflict", "direct: nothing to merge")
 			return
 		}
-		done, err := st.GetTask(ctx, id)
+		runs, err := st.ListRuns(ctx, id)
 		if err != nil {
 			writeStoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"task": done})
+		if len(runs) == 0 {
+			writeError(w, http.StatusConflict, "conflict", "no task branch to merge")
+			return
+		}
+		run := runs[len(runs)-1]
+		if run.Workspace.Kind == "direct" {
+			writeError(w, http.StatusConflict, "conflict", "direct: nothing to merge")
+			return
+		}
+		if run.Delivery.SourceSHA == "" && run.Delivery.CandidateSHA == "" {
+			writeError(w, http.StatusConflict, "conflict", "no task branch to merge")
+			return
+		}
+		if run.Delivery.Integration == "merged" {
+			writeJSON(w, http.StatusOK, map[string]any{"task": task})
+			return
+		}
+		if run.Workspace.Branch != "" && !HasBranch(ctx, sp.BaseDir, run.Workspace.Branch) {
+			writeError(w, http.StatusConflict, "conflict", "no task branch to merge")
+			return
+		}
+		if err := mod.mergeWorktreeRun(ctx, &run, task, sp); err != nil {
+			writeError(w, http.StatusConflict, "conflict", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": task})
+	case "push":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		task, err := st.GetTask(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		sp, err := st.GetSpace(ctx, task.SpaceID)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		if strings.TrimSpace(sp.Remote) == "" {
+			writeError(w, http.StatusBadRequest, "invalid", "remote: not configured")
+			return
+		}
+		if mod == nil {
+			writeError(w, http.StatusNotImplemented, "unsupported", "delivery is not available")
+			return
+		}
+		runs, err := st.ListRuns(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		var last *Run
+		if len(runs) > 0 {
+			last = &runs[len(runs)-1]
+		}
+		target := spaceTarget(sp)
+		sha, err := runGit(ctx, sp.BaseDir, "rev-parse", "refs/heads/"+target)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "push_failed", err.Error())
+			return
+		}
+		sha = strings.TrimSpace(sha)
+		if _, err := PushBranch(ctx, sp.BaseDir, sp.Remote, target); err != nil {
+			if last != nil {
+				last.Delivery.Pushed = false
+				_ = mod.saveRun(ctx, last)
+			}
+			writeError(w, http.StatusBadGateway, "push_failed", err.Error())
+			return
+		}
+		runID := ""
+		if last != nil {
+			runID = last.ID
+			last.Delivery.Pushed = true
+			if err := mod.saveRun(ctx, last); err != nil {
+				writeStoreError(w, err)
+				return
+			}
+		}
+		ev, err := st.AddEvent(ctx, Event{
+			Kind: "task.pushed", SpaceID: task.SpaceID, TaskID: id, RunID: runID,
+			Payload: map[string]any{"remote": sp.Remote, "sha": sha},
+		})
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": task, "event": ev})
 	case "start", "cancel", "retry", "reopen":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
@@ -233,7 +404,7 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"task": task})
-	case "followup", "reject":
+	case "followup", "reject", "request_changes":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 			return
@@ -254,7 +425,7 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusBadRequest, "invalid", "text: must be at most 4000 characters")
 			return
 		}
-		if action == "reject" {
+		if action == "reject" || action == "request_changes" {
 			text = "changes requested: " + text
 		}
 		task, err := st.GetTask(ctx, id)

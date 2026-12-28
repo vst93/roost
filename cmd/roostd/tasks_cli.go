@@ -84,8 +84,10 @@ func runTasksCommand(args []string, stdout, stderr io.Writer) int {
 		return cli.create(sub)
 	case "get":
 		return cli.get(sub)
-	case "start", "retry", "reopen", "cancel":
+	case "start", "retry", "reopen", "cancel", "accept", "merge", "push":
 		return cli.action(cmd, sub)
+	case "request-changes":
+		return cli.requestChanges(sub)
 	case "run-now":
 		return cli.runNow(sub)
 	case "reorder":
@@ -116,7 +118,7 @@ type tasksCLI struct {
 }
 
 func (c *tasksCLI) usage() {
-	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|agents|list|get|create|start|run-now|reorder|explain|approve|cancel|retry|reopen|comment|steer|events> [flags]\n\n"+
+	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|agents|list|get|create|start|run-now|reorder|explain|approve|accept|merge|push|request-changes|cancel|retry|reopen|comment|steer|events> [flags]\n\n"+
 		"Global flags (before or after the subcommand):\n"+
 		"  -server URL   relay server (default ROOST_RELAY_SERVER or http://127.0.0.1:9443)\n"+
 		"  -token TOKEN  bearer token (default ROOST_RELAY_TOKEN)\n"+
@@ -502,6 +504,9 @@ func (c *tasksCLI) get(args []string) int {
 		}
 		d := last.Delivery
 		summary := fmt.Sprintf("verified=%t pushed=%t", d.Verified, d.Pushed)
+		if d.Integration != "" {
+			summary += " integration=" + d.Integration
+		}
 		if d.CandidateSHA != "" {
 			summary += " candidate=" + d.CandidateSHA
 		}
@@ -521,7 +526,18 @@ func (c *tasksCLI) action(action string, args []string) int {
 	if fs.NArg() != 1 {
 		return c.usageErr("usage: roostd tasks %s <id>", action)
 	}
-	t, _, err := c.client.TaskAction(context.Background(), fs.Arg(0), action, "")
+	var t tasks.Task
+	var err error
+	switch action {
+	case "accept":
+		t, err = c.client.AcceptTask(context.Background(), fs.Arg(0))
+	case "merge":
+		t, err = c.client.MergeTask(context.Background(), fs.Arg(0))
+	case "push":
+		t, err = c.client.PushTask(context.Background(), fs.Arg(0))
+	default:
+		t, _, err = c.client.TaskAction(context.Background(), fs.Arg(0), action, "")
+	}
 	if err != nil {
 		return c.fail(err)
 	}
@@ -587,14 +603,40 @@ func (c *tasksCLI) explain(args []string) int {
 
 func (c *tasksCLI) approve(args []string) int {
 	fs := flag.NewFlagSet("roostd tasks approve", flag.ContinueOnError)
-	candidate := fs.String("candidate", "", "candidate commit SHA being approved")
+	candidate := fs.String("candidate", "", "candidate commit SHA being approved (optional)")
 	if code, ok := c.parse(fs, args); !ok {
 		return code
 	}
-	if fs.NArg() != 1 || *candidate == "" {
-		return c.usageErr("usage: roostd tasks approve <id> -candidate <sha>")
+	if fs.NArg() != 1 {
+		return c.usageErr("usage: roostd tasks approve <id> [-candidate <sha>]")
 	}
-	t, err := c.client.ApproveTask(context.Background(), fs.Arg(0), *candidate)
+	var t tasks.Task
+	var err error
+	if *candidate != "" {
+		t, err = c.client.ApproveTask(context.Background(), fs.Arg(0), *candidate)
+	} else {
+		t, err = c.client.AcceptTask(context.Background(), fs.Arg(0))
+	}
+	if err != nil {
+		return c.fail(err)
+	}
+	if c.jsonOut {
+		return c.writeJSON(map[string]any{"task": t})
+	}
+	fmt.Fprintln(c.stdout, t.State)
+	return 0
+}
+
+func (c *tasksCLI) requestChanges(args []string) int {
+	if len(args) < 2 {
+		return c.usageErr("usage: roostd tasks request-changes <id> <text...>")
+	}
+	id := args[0]
+	text := strings.Join(args[1:], " ")
+	if strings.TrimSpace(text) == "" {
+		return c.usageErr("request-changes needs non-empty text")
+	}
+	t, err := c.client.RequestChanges(context.Background(), id, text)
 	if err != nil {
 		return c.fail(err)
 	}

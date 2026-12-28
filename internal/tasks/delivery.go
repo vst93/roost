@@ -49,9 +49,32 @@ func tail(s string, n int) string {
 	return string(r[len(r)-n:])
 }
 
+// recordMergeEvent appends a task.merge event carrying ok and optional error.
+func (m *Module) recordMergeEvent(ctx context.Context, run *Run, task Task, sp Space, ok bool, errMsg string) {
+	if m == nil || m.st == nil {
+		return
+	}
+	payload := map[string]any{"ok": ok}
+	if errMsg != "" {
+		payload["error"] = errMsg
+	}
+	runID := ""
+	taskID := task.ID
+	if run != nil {
+		runID = run.ID
+		if run.TaskID != "" {
+			taskID = run.TaskID
+		}
+	}
+	_, _ = m.st.AddEvent(ctx, Event{
+		Kind: "task.merge", SpaceID: sp.ID, TaskID: taskID, RunID: runID, Payload: payload,
+	})
+}
+
 // deliverCandidate merges the run's source commit into a detached integration
-// worktree and runs the verify hook there. On failure the integration worktree
-// is reset to the target commit and the error returned.
+// worktree and runs the verify hook there. The merge is only for verification:
+// the target branch is untouched and the candidate stays the task commit.
+// On failure the integration worktree is reset to the target commit.
 func (m *Module) deliverCandidate(ctx context.Context, run *Run, task Task, sp Space) error {
 	integDir, err := m.integDirFor(ctx, sp)
 	if err != nil {
@@ -70,15 +93,22 @@ func (m *Module) deliverCandidate(ctx context.Context, run *Run, task Task, sp S
 		return err
 	}
 	run.Delivery.TargetSHA = targetSHA
+	if run.Delivery.CandidateSHA == "" {
+		run.Delivery.CandidateSHA = run.Delivery.SourceSHA
+	}
 
-	candidate, err := MergeInto(ctx, integDir, run.Delivery.SourceSHA, "Merge "+task.ID+": "+task.Title)
-	if err != nil {
+	if _, err := MergeInto(ctx, integDir, run.Delivery.SourceSHA, "Merge "+task.ID+": "+task.Title); err != nil {
+		run.Delivery.Integration = "conflict"
 		run.Delivery.Note = "merge conflict: " + err.Error()
 		_ = ResetHard(ctx, integDir, targetSHA)
 		_ = m.saveRun(ctx, run)
-		return err
+		m.recordMergeEvent(ctx, run, task, sp, false, run.Delivery.Note)
+		return fmt.Errorf("merge conflict: %w", err)
 	}
-	run.Delivery.CandidateSHA = candidate
+	run.Delivery.Integration = "unmerged"
+	if run.Delivery.SourceSHA != "" {
+		run.Delivery.CandidateSHA = run.Delivery.SourceSHA
+	}
 
 	out, ran, herr := runHook(ctx, integDir, sp.Hooks.Verify)
 	run.Delivery.Verified = ran && herr == nil
@@ -97,14 +127,14 @@ func (m *Module) deliverCandidate(ctx context.Context, run *Run, task Task, sp S
 		_ = ResetHard(ctx, integDir, targetSHA)
 		return fmt.Errorf("verify hook failed: %w", herr)
 	}
-	run.Delivery.Integration = "unmerged"
-	return m.saveRun(ctx, run)
+	return nil
 }
 
-// completeDelivery fast-forwards the target branch to the candidate, syncs the
-// user's checkout when it holds that branch, optionally pushes, and marks the
-// run and task done.
-func (m *Module) completeDelivery(ctx context.Context, run *Run, task Task, sp Space) error {
+// mergeWorktreeRun merges the run's task commit into the target branch,
+// updates the user's checkout when it holds that branch, optionally pushes,
+// and records the final integration state and task.merge event. On conflict
+// the target branch is left untouched and Integration becomes "conflict".
+func (m *Module) mergeWorktreeRun(ctx context.Context, run *Run, task Task, sp Space) error {
 	integDir, err := m.integDirFor(ctx, sp)
 	if err != nil {
 		return err
@@ -114,34 +144,72 @@ func (m *Module) completeDelivery(ctx context.Context, run *Run, task Task, sp S
 	defer mu.Unlock()
 
 	target := spaceTarget(sp)
+	targetSHA, err := runGit(ctx, sp.BaseDir, "rev-parse", "refs/heads/"+target)
+	if err != nil {
+		return err
+	}
+	source := run.Delivery.SourceSHA
+	if source == "" {
+		source = run.Delivery.CandidateSHA
+	}
+	if source == "" {
+		return fmt.Errorf("no source commit to merge")
+	}
+	if err := EnsureDetachedWorktree(ctx, sp.BaseDir, integDir, targetSHA); err != nil {
+		return err
+	}
+	run.Delivery.TargetSHA = targetSHA
+
+	mergeSHA, err := MergeInto(ctx, integDir, source, "Merge "+task.ID+": "+task.Title)
+	if err != nil {
+		_ = ResetHard(ctx, integDir, targetSHA)
+		msg := "merge conflict: " + err.Error()
+		run.Delivery.Integration = "conflict"
+		run.Delivery.Note = msg
+		_ = m.saveRun(ctx, run)
+		m.recordMergeEvent(ctx, run, task, sp, false, msg)
+		return fmt.Errorf("merge conflict: %w", err)
+	}
+
 	path, dirty, found := BranchCheckout(ctx, sp.BaseDir, target)
 	if found && dirty {
+		_ = ResetHard(ctx, integDir, targetSHA)
 		err := fmt.Errorf("target checkout is dirty: %s", path)
 		run.Delivery.Note = err.Error()
 		_ = m.saveRun(ctx, run)
+		m.recordMergeEvent(ctx, run, task, sp, false, err.Error())
 		return err
 	}
 	if found && filepath.Clean(path) != filepath.Clean(sp.BaseDir) {
-		return fmt.Errorf("target branch is checked out at %s", path)
+		_ = ResetHard(ctx, integDir, targetSHA)
+		err := fmt.Errorf("target branch is checked out at %s", path)
+		run.Delivery.Note = err.Error()
+		_ = m.saveRun(ctx, run)
+		m.recordMergeEvent(ctx, run, task, sp, false, err.Error())
+		return err
 	}
 
-	candidate := run.Delivery.CandidateSHA
-	if err := FastForwardRef(ctx, sp.BaseDir, target, candidate); err != nil {
+	if err := FastForwardRef(ctx, sp.BaseDir, target, mergeSHA); err != nil {
+		_ = ResetHard(ctx, integDir, targetSHA)
+		run.Delivery.Note = err.Error()
+		_ = m.saveRun(ctx, run)
+		m.recordMergeEvent(ctx, run, task, sp, false, err.Error())
 		return err
 	}
 	if found {
-		if _, err := runGit(ctx, sp.BaseDir, "merge", "--ff-only", candidate); err != nil {
+		if _, err := runGit(ctx, sp.BaseDir, "merge", "--ff-only", mergeSHA); err != nil {
 			return err
 		}
 		// update-ref moved the branch the checkout is on without touching the
-		// index or worktree; reset them to the candidate (checked clean above).
-		if err := ResetHard(ctx, sp.BaseDir, candidate); err != nil {
+		// index or worktree; reset them to mergeSHA (checked clean above).
+		if err := ResetHard(ctx, sp.BaseDir, mergeSHA); err != nil {
 			return err
 		}
 	}
 
-	run.Delivery.FinalSHA = candidate
+	run.Delivery.FinalSHA = mergeSHA
 	run.Delivery.Integration = "merged"
+	run.Delivery.Note = ""
 	if sp.AutoPush && sp.Remote != "" {
 		if _, err := PushBranch(ctx, sp.BaseDir, sp.Remote, target); err != nil {
 			run.Delivery.Pushed = false
@@ -151,6 +219,16 @@ func (m *Module) completeDelivery(ctx context.Context, run *Run, task Task, sp S
 		}
 	}
 	if err := m.saveRun(ctx, run); err != nil {
+		return err
+	}
+	m.recordMergeEvent(ctx, run, task, sp, true, "")
+	return nil
+}
+
+// completeDelivery merges the task commit into the target branch, marks the
+// run and task done, and cleans the run site up.
+func (m *Module) completeDelivery(ctx context.Context, run *Run, task Task, sp Space) error {
+	if err := m.mergeWorktreeRun(ctx, run, task, sp); err != nil {
 		return err
 	}
 	if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, ""); err != nil {

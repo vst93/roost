@@ -832,6 +832,7 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	if delivery == "none" {
 		run.Delivery.Note = "not delivered (delivery: none)"
 		run.Delivery.SourceSHA = sha
+		run.Delivery.Integration = "not_applicable"
 		_ = m.saveRun(ctx, run)
 		_, _ = m.st.TransitionRun(ctx, run.ID, RunDone, "")
 		_, _ = m.st.TransitionTask(ctx, task.ID, StateDone)
@@ -849,6 +850,8 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		return
 	}
 	run.Delivery.SourceSHA = sha
+	run.Delivery.CandidateSHA = sha
+	run.Delivery.Integration = "unmerged"
 	if err := m.saveRun(ctx, run); err != nil {
 		return
 	}

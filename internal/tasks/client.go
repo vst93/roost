@@ -274,7 +274,7 @@ func (c *Client) TaskAction(ctx context.Context, id, action, text string) (Task,
 	path := "/v1/tasks/" + url.PathEscape(id) + "/" + url.PathEscape(action)
 	var payload any
 	switch action {
-	case "comment", "steer", "followup", "reject":
+	case "comment", "steer", "followup", "reject", "request_changes":
 		payload = map[string]string{"text": text}
 	case "move":
 		payload = map[string]string{"state": text}
@@ -373,6 +373,34 @@ func (c *Client) ApproveTask(ctx context.Context, id, candidateSHA string) (Task
 		return Task{}, err
 	}
 	return body.Task, nil
+}
+
+// AcceptTask accepts a task in review (HumanReview acceptance): POST
+// /v1/tasks/{id}/accept. It merges only when the space's auto-merge policy is on.
+func (c *Client) AcceptTask(ctx context.Context, id string) (Task, error) {
+	t, _, err := c.TaskAction(ctx, id, "accept", "")
+	return t, err
+}
+
+// MergeTask merges a worktree task's branch into the space target branch:
+// POST /v1/tasks/{id}/merge.
+func (c *Client) MergeTask(ctx context.Context, id string) (Task, error) {
+	t, _, err := c.TaskAction(ctx, id, "merge", "")
+	return t, err
+}
+
+// PushTask pushes the space target branch to its configured remote:
+// POST /v1/tasks/{id}/push.
+func (c *Client) PushTask(ctx context.Context, id string) (Task, error) {
+	t, _, err := c.TaskAction(ctx, id, "push", "")
+	return t, err
+}
+
+// RequestChanges sends a task back for rework with the given note:
+// POST /v1/tasks/{id}/request_changes.
+func (c *Client) RequestChanges(ctx context.Context, id, text string) (Task, error) {
+	t, _, err := c.TaskAction(ctx, id, "request_changes", text)
+	return t, err
 }
 
 // HostPatch is the PATCH /v1/task-host body; nil fields are left unchanged.

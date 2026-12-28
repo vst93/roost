@@ -301,8 +301,11 @@ func TestAutoDeliveryFastForwards(t *testing.T) {
 	if !run.Delivery.Verified || !run.Delivery.Pushed {
 		t.Fatalf("delivery = %+v, want verified and pushed", run.Delivery)
 	}
-	if run.Delivery.CandidateSHA != run.Delivery.FinalSHA {
-		t.Fatalf("candidate %s != final %s", run.Delivery.CandidateSHA, run.Delivery.FinalSHA)
+	if run.Delivery.CandidateSHA != run.Delivery.SourceSHA {
+		t.Fatalf("candidate %s != source %s", run.Delivery.CandidateSHA, run.Delivery.SourceSHA)
+	}
+	if run.Delivery.Integration != "merged" {
+		t.Fatalf("integration = %q, want merged", run.Delivery.Integration)
 	}
 	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != run.Delivery.FinalSHA {
 		t.Fatalf("main = %s, want %s", got, run.Delivery.FinalSHA)
@@ -367,7 +370,7 @@ func TestVerifyFailureBlocks(t *testing.T) {
 	}
 }
 
-func TestManualAcceptRequiresCandidate(t *testing.T) {
+func TestLegacyApproveBodyAcceptedWithoutMerge(t *testing.T) {
 	ctx := context.Background()
 	repo, mainBefore := initRepoWithCommit(t)
 	sock := agentHerdr(t, func(workDir string) {
@@ -424,17 +427,7 @@ func TestManualAcceptRequiresCandidate(t *testing.T) {
 		data, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(data)
 	}
-
-	if code, body := post(`{"candidate_sha":"deadbeef"}`); code != http.StatusConflict || !strings.Contains(body, "candidate changed") {
-		t.Fatalf("wrong candidate status=%d body=%s", code, body)
-	}
-	if code, body := post(``); code != http.StatusBadRequest || !strings.Contains(body, `"code":"invalid"`) {
-		t.Fatalf("empty approve status=%d body=%s", code, body)
-	}
-	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
-		t.Fatalf("main moved after rejected approvals: %s", got)
-	}
-	code, body := post(`{"candidate_sha":"` + run.Delivery.CandidateSHA + `"}`)
+	code, body := post(`{"candidate_sha":"deadbeef"}`)
 	if code != http.StatusOK || !strings.Contains(body, `"state":"done"`) {
 		t.Fatalf("approve status=%d body=%s", code, body)
 	}
@@ -442,8 +435,8 @@ func TestManualAcceptRequiresCandidate(t *testing.T) {
 	if err != nil || done.State != StateDone {
 		t.Fatalf("task after approve = %+v err=%v", done, err)
 	}
-	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != run.Delivery.CandidateSHA {
-		t.Fatalf("main = %s, want candidate %s", got, run.Delivery.CandidateSHA)
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main = %s, want unchanged %s", got, mainBefore)
 	}
 }
 
