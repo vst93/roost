@@ -2967,3 +2967,91 @@ func TestCreateTaskFromSessionPrefills(t *testing.T) {
 	}
 	a.closeTasks()
 }
+
+// The phone home shows the scheduler's running and queued counts on two cards
+// above the list, with the pause switch beside the status.
+func TestTasksPhoneShowsStats(t *testing.T) {
+	var mu sync.Mutex
+	var patches []map[string]any
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","revision":1}]}`))
+		case "/v1/task-agents":
+			_, _ = w.Write([]byte(`{"agents":[]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[{"id":"t1","space_id":"sp1","number":1,"position":0,"title":"Alpha","state":"queued","revision":1}]}`))
+		case "/v1/task-host":
+			paused := false
+			if r.Method == http.MethodPatch {
+				b, _ := io.ReadAll(r.Body)
+				var body map[string]any
+				_ = json.Unmarshal(b, &body)
+				mu.Lock()
+				patches = append(patches, body)
+				mu.Unlock()
+				if v, ok := body["paused"].(bool); ok {
+					paused = v
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"host": map[string]any{
+				"id": "h1", "max_concurrency": 2, "paused": paused, "active": 1, "queued": 3,
+			}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(svc.Close)
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "ios"
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "sp1", loaded: true, view: "list",
+		spaces: []tasks.Space{{ID: "sp1", Name: "demo"}},
+	}
+	a.screen.Set(ScreenTasks)
+
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.host != nil && !a.tasks.loading && len(a.tasks.list) == 1
+	})
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	want := []string{"1", S("tasks.stats.running"), "3", S("tasks.stats.queued")}
+	texts := tt.Texts()
+	i := 0
+	for _, text := range texts {
+		if i < len(want) && text == want[i] {
+			i++
+		}
+	}
+	if i != len(want) {
+		t.Fatalf("phone stats cards missing %q; texts = %q", want, texts)
+	}
+	if err := tt.Click(S("tasks.host.pause")); err != nil {
+		t.Fatalf("click pause: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		n := len(patches)
+		mu.Unlock()
+		return n > 0
+	})
+	mu.Lock()
+	body := patches[0]
+	mu.Unlock()
+	if v, ok := body["paused"].(bool); !ok || !v {
+		t.Fatalf("PATCH body = %+v, want paused:true", body)
+	}
+}

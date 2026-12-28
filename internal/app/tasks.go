@@ -2314,6 +2314,66 @@ func (a *App) tasksHostBar(t *tasksOverview) {
 	})
 }
 
+// tasksMobileStats is the phone home's scheduler summary: the running and
+// queued counts on two cards, then the scheduler state and its pause switch.
+func (a *App) tasksMobileStats(t *tasksOverview) {
+	if t == nil || !a.phone() || t.space == "" {
+		return
+	}
+	if t.host == nil && t.hostErr != "" {
+		return
+	}
+	h := t.host
+	paused := h != nil && h.Paused
+	active, queued := 0, 0
+	if h != nil {
+		active, queued = h.Active, h.Queued
+	} else {
+		for _, tk := range t.list {
+			switch tk.State {
+			case tasks.StateRunning:
+				active++
+			case tasks.StateQueued:
+				queued++
+			}
+		}
+	}
+	statCell := func(n int, label string) {
+		ui.Column().Style(
+			s.Grow(1), s.MinWidth(0), s.Padding(Space8, Space12),
+			s.Radius(RadiusCard), s.Background(a.pal.Elevated), s.Gap(Space4),
+		).Children(func() {
+			ui.Text(strconv.Itoa(n)).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text))
+			ui.Text(label).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+		})
+	}
+	ui.Row().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+		statCell(active, S("tasks.stats.running"))
+		statCell(queued, S("tasks.stats.queued"))
+	})
+	status := S("tasks.host.active")
+	statusColor := a.pal.Text2
+	if paused {
+		status = S("tasks.host.paused")
+		statusColor = a.pal.Working
+	}
+	label := S("tasks.host.pause")
+	if paused {
+		label = S("tasks.host.resume")
+	}
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(statusColor), s.NoShrink(true))
+		ui.Text(status).Style(s.FontSize(12), s.TextColor(statusColor), s.Grow(1), s.MinWidth(0))
+		btn := a.button(label).Disabled(t.hostBusy)
+		btn.OnClick(func() {
+			if t.hostBusy {
+				return
+			}
+			a.updateHost(map[string]any{"paused": !paused})
+		})
+	})
+}
+
 // updateHost patches the host scheduler settings and rereads the panel on
 // success.
 func (a *App) updateHost(patch map[string]any) {
@@ -3573,6 +3633,7 @@ func (a *App) tasksNarrowList(t *tasksOverview) {
 	case len(t.list) == 0 && !t.loading:
 		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
 	default:
+		a.tasksMobileStats(t)
 		a.tasksFilterRow(t)
 		visible := a.filteredTasks(t)
 		switch {
