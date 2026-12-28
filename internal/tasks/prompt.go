@@ -31,6 +31,9 @@ func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 	b.WriteString("\n")
 	b.WriteString("Branch: ")
 	b.WriteString(ws.Branch)
+	b.WriteString("\n")
+	b.WriteString("Target branch: ")
+	b.WriteString(spaceTarget(sp))
 	b.WriteString("\n\n")
 	if len(notes) > 0 {
 		b.WriteString("Notes:\n")
@@ -41,7 +44,17 @@ func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("Only make changes inside this directory. Do not push. When you are done, stop and give a short summary.")
+	switch DeliveryFor(t, sp) {
+	case "none":
+		b.WriteString("This is a question/research task: no code delivery is expected and the repository will not be merged.\n")
+		b.WriteString("Answer in your final message; do not commit, and do not leave changes behind unless the task asked for files.")
+	case "manual":
+		b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will open it for review before merging. Do not push.\n")
+		b.WriteString("When you are done, stop and give a short summary of what changed.")
+	default:
+		b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will merge it into the target branch for you. Do not push.\n")
+		b.WriteString("When you are done, stop and give a short summary of what changed.")
+	}
 	b.WriteString("\n")
 	return b.String()
 }
