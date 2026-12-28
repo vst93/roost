@@ -1416,7 +1416,7 @@ func (a *App) tasksFormDialog() {
 			}
 			return "t|" + busy + "|" + err + "|" + t.detail.ID
 		case t.spaceEdit != "" && t.sf != nil:
-			return "s|" + strconv.FormatBool(t.sf.busy) + "|" + t.sf.err + "|" + t.spaceEdit
+			return spaceFormDialogKey(t.sf) + t.spaceEdit
 		}
 		return ""
 	}, func(key string) {
@@ -1474,6 +1474,27 @@ func (a *App) tasksFormDialog() {
 			})
 		})
 	})
+}
+
+// spaceFormDialogKey covers everything in the space form that changes
+// without typing: the folder browser, the repository inspection and the
+// branch list. Text fields are left out on purpose, so the card stays put
+// while someone fills it in.
+func spaceFormDialogKey(sf *spaceForm) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "s|%t|%s|%t|%s|%t|%s|%t|%s|%t",
+		sf.busy, sf.err, sf.picking, sf.listDir, sf.listBusy, sf.listErr, sf.inspectBusy, sf.inspectErr, sf.branchTouched)
+	if sf.repo != nil {
+		fmt.Fprintf(&b, "|repo:%t:%s", sf.repo.IsRepo, sf.repo.Branch)
+	}
+	if sf.listing != nil {
+		fmt.Fprintf(&b, "|ls:%s:%s", sf.listing.Dir, sf.listing.Parent)
+		for _, e := range sf.listing.Entries {
+			fmt.Fprintf(&b, ";%s:%t", e.Name, e.IsRepo)
+		}
+	}
+	fmt.Fprintf(&b, "|br:%s", strings.Join(sf.branches, ","))
+	return b.String()
 }
 
 // closeTasksForm dismisses whichever form is floating over the window.
@@ -3231,10 +3252,15 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	}
 	ui.Column().Style(s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			ui.Text(S(titleKey)).Style(
-				s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
-				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
-			)
+			if a.phone() {
+				ui.Text(S(titleKey)).Style(
+					s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+					s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
+				)
+			} else {
+				// The floating card's header already names the form.
+				ui.Box().Style(s.Grow(1))
+			}
 			a.button(S("tasks.cancel")).OnClick(func() {
 				a.closeSpaceForm()
 			})

@@ -1655,3 +1655,59 @@ func TestTaskFormsFloatOverTheDesktopWindow(t *testing.T) {
 		t.Fatalf("page behind the space dialog disappeared; texts = %q", tt.Texts())
 	}
 }
+
+// In the desktop dialog the directory picker and repository inspection still
+// appear: the card's key follows the picking and inspection state, which is
+// what repaints those parts without touching the text fields.
+func TestSpaceFormDirPickerInDesktopDialog(t *testing.T) {
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/git/browse":
+			_, _ = w.Write([]byte(`{"dir":"/srv","entries":[{"name":"app","is_repo":true},{"name":"docs","is_repo":false}]}`))
+		case "/v1/git/inspect":
+			_, _ = w.Write([]byte(`{"is_repo":true,"branch":"master","branches":["master","dev"],"has_commits":true}`))
+		case "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[],"next":""}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", loaded: true}
+	a.screen.Set(ScreenChat)
+	a.openSpaceForm("new")
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("tasks.space.pick")); err != nil {
+		t.Fatalf("choose folder button: %v", err)
+	}
+	waitForApp(t, a, func() bool { return a.tasks.sf != nil && a.tasks.sf.listing != nil })
+	tt.Frame()
+	if !a.tasks.sf.picking {
+		t.Fatal("picking did not start")
+	}
+	for _, want := range []string{S("tasks.space.pickTitle"), "app", "docs"} {
+		if !tt.HasText(want) {
+			t.Fatalf("picker missing %q after clicking Choose folder; texts = %q", want, tt.Texts())
+		}
+	}
+	a.pickSpaceDir("/srv/app")
+	waitForApp(t, a, func() bool { return a.tasks.sf != nil && a.tasks.sf.repo != nil })
+	tt.Frame()
+	if !tt.HasText(S("tasks.space.repoOk") + " · " + "master") {
+		t.Fatalf("inspect result not shown; texts = %q", tt.Texts())
+	}
+}
