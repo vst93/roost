@@ -1711,3 +1711,93 @@ func TestSpaceFormDirPickerInDesktopDialog(t *testing.T) {
 		t.Fatalf("inspect result not shown; texts = %q", tt.Texts())
 	}
 }
+
+func TestSpaceFormModelCatalogAndSave(t *testing.T) {
+	var mu sync.Mutex
+	var saved []byte
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/task-spaces/models":
+			if r.URL.Query().Get("agent") != "pi" {
+				_, _ = w.Write([]byte(`{"agent":"","default":"","models":[]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"agent":"pi","default":"group/dsv41","models":["group/dsv41","xy-codex/gpt-6-astra"]}`))
+		case "/v1/task-spaces":
+			if r.Method == http.MethodPost || r.Method == http.MethodPatch {
+				b, _ := io.ReadAll(r.Body)
+				mu.Lock()
+				saved = append([]byte(nil), b...)
+				mu.Unlock()
+				_, _ = w.Write([]byte(`{"space":{"id":"sp1","name":"demo","agent":"pi","model":"xy-codex/gpt-6-astra"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"spaces":[]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[],"next":""}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", loaded: true}
+	a.screen.Set(ScreenChat)
+	a.openSpaceForm("new")
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if a.tasks.sf.agentSig == nil || a.tasks.sf.modelSig == nil {
+		t.Fatal("space form signals were not created")
+	}
+	a.tasks.sf.agentSig.Set("pi")
+	tt.Frame()
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf != nil && len(a.tasks.sf.models) > 0
+	})
+	tt.Frame()
+	if _, ok := tt.AccessNamed("xy-codex/gpt-6-astra"); !ok && !tt.HasText("xy-codex/gpt-6-astra") {
+		if err := tt.Click(S("tasks.space.model")); err != nil {
+			t.Fatalf("model field: %v", err)
+		}
+		tt.Frame()
+	}
+	if _, ok := tt.AccessNamed("xy-codex/gpt-6-astra"); !ok && !tt.HasText("xy-codex/gpt-6-astra") {
+		t.Fatalf("model option not shown; texts = %q", tt.Texts())
+	}
+	sf := a.tasks.sf
+	sf.Name = "demo"
+	sf.BaseDir = t.TempDir()
+	sf.Branch = "main"
+	sf.Concurrency = "2"
+	if sf.modelSig == nil {
+		t.Fatal("model signal was not created")
+	}
+	sf.modelSig.Set("xy-codex/gpt-6-astra")
+	tt.Frame()
+	a.saveSpace()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(saved) > 0
+	})
+	mu.Lock()
+	body := string(saved)
+	mu.Unlock()
+	var got struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil || got.Model != "xy-codex/gpt-6-astra" {
+		t.Fatalf("saved space model = %q (err=%v), body = %s", got.Model, err, body)
+	}
+}

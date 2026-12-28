@@ -451,6 +451,8 @@ type spaceForm struct {
 	BaseDir      string
 	Branch       string
 	Agent        string
+	Model        string
+	Args         string
 	Concurrency  string
 	Setup        string
 	Verify       string
@@ -466,6 +468,11 @@ type spaceForm struct {
 	inspectBusy  bool
 	inspectErr   string
 	branches     []string
+	modelSig     *ui.Signal[string]
+	argsSig      *ui.Signal[string]
+	models       []string
+	modelsFor    string
+	modelsBusy   bool
 	// branchTouched is true once the branch was chosen or typed by the user,
 	// so inspecting a folder does not overwrite it.
 	branchTouched bool
@@ -1494,6 +1501,7 @@ func spaceFormDialogKey(sf *spaceForm) string {
 		}
 	}
 	fmt.Fprintf(&b, "|br:%s", strings.Join(sf.branches, ","))
+	fmt.Fprintf(&b, "|m:%s:%d:%t", sf.modelsFor, len(sf.models), sf.modelsBusy)
 	return b.String()
 }
 
@@ -1824,7 +1832,11 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
 				nameStyle = append(nameStyle, s.FontWeight(s.Bold))
 			}
 			ui.Text(name).Style(nameStyle...)
-			ui.Text(sp.TargetBranch+" · "+sp.Agent).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			meta := sp.TargetBranch + " · " + sp.Agent
+			if sp.Model != "" {
+				meta += " · " + sp.Model
+			}
+			ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			if t.managing {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Padding(Space4, 0, 0, 0)).Children(func() {
 					a.button(S("tasks.spaces.edit")).OnClick(func() {
@@ -2618,6 +2630,10 @@ func (a *App) openSpaceForm(id string) {
 	sf.branches = nil
 	sf.branchTouched = id != "new"
 	sf.nameTouched = id != "new"
+	sf.Model = ""
+	sf.Args = ""
+	sf.models = nil
+	sf.modelsFor = ""
 	if id != "new" {
 		for _, sp := range t.spaces {
 			if sp.ID != id {
@@ -2629,6 +2645,8 @@ func (a *App) openSpaceForm(id string) {
 			sf.BaseDir = sp.BaseDir
 			sf.Branch = sp.TargetBranch
 			sf.Agent = sp.Agent
+			sf.Model = sp.Model
+			sf.Args = sp.AgentArgs
 			if sp.Concurrency > 0 {
 				sf.Concurrency = strconv.Itoa(sp.Concurrency)
 			}
@@ -2658,7 +2676,47 @@ func (a *App) openSpaceForm(id string) {
 	if id != "new" && strings.TrimSpace(sf.BaseDir) != "" {
 		a.inspectSpaceDir()
 	}
+	a.loadTaskModels(sf)
 	a.refresh()
+}
+
+// loadTaskModels fetches the agent's local model catalog for the form in the
+// background so the model field can offer suggestions.
+func (a *App) loadTaskModels(sf *spaceForm) {
+	kind := strings.TrimSpace(sf.Agent)
+	if kind == "" || sf.modelsFor == kind {
+		return
+	}
+	t := a.tasks
+	if t == nil {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		return
+	}
+	sf.modelsBusy = true
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cat, err := tasks.NewClient(env.Base, env.hc, env.Token).AgentModels(ctx, kind)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.sf != sf {
+				return
+			}
+			sf.modelsBusy = false
+			if err == nil {
+				sf.models = append([]string(nil), cat.Models...)
+				sf.modelsFor = kind
+			}
+			a.bump()
+		})
+	}()
 }
 
 // openDirPicker opens the folder browser under the directory field, starting
@@ -2941,6 +2999,8 @@ func (a *App) saveSpace() {
 	sp.BaseDir = dir
 	sp.TargetBranch = branch
 	sp.Agent = agent
+	sp.Model = sf.Model
+	sp.AgentArgs = sf.Args
 	sp.Concurrency = conc
 	sp.AutoPush = sf.AutoPush
 	sp.ManualAccept = sf.ManualAccept
@@ -3064,7 +3124,11 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 						}
 						ui.Text(name).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 						ui.Text(sp.BaseDir).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-						ui.Text(sp.TargetBranch+" · "+sp.Agent).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true))
+						meta := sp.TargetBranch + " · " + sp.Agent
+						if sp.Model != "" {
+							meta += " · " + sp.Model
+						}
+						ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true))
 					})
 					a.button(S("tasks.spaces.edit")).OnClick(func() {
 						a.openSpaceForm(sp.ID)
@@ -3210,6 +3274,12 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	if sf.agentSig == nil {
 		sf.agentSig = ui.NewSignal(sf.Agent)
 	}
+	if sf.modelSig == nil {
+		sf.modelSig = ui.NewSignal(sf.Model)
+	}
+	if sf.argsSig == nil {
+		sf.argsSig = ui.NewSignal(sf.Args)
+	}
 	if sf.concSig == nil {
 		sf.concSig = ui.NewSignal(sf.Concurrency)
 	}
@@ -3224,6 +3294,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	}
 	nameSig, dirSig, branchSig := sf.nameSig, sf.dirSig, sf.branchSig
 	agentSig, concSig := sf.agentSig, sf.concSig
+	modelSig, argsSig := sf.modelSig, sf.argsSig
 	setupSig, verifySig, cleanupSig := sf.setupSig, sf.verifySig, sf.cleanupSig
 	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) {
 		if v != sf.Name {
@@ -3241,7 +3312,16 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 			sf.branchTouched = true
 		}
 	})
-	ui.Watch(func() string { return agentSig.Get() }, func(v, _ string) { sf.Agent = v })
+	ui.Watch(func() string { return agentSig.Get() }, func(v, _ string) {
+		if v != sf.Agent {
+			sf.Agent = v
+			sf.modelsFor = ""
+			sf.models = nil
+			a.loadTaskModels(sf)
+		}
+	})
+	ui.Watch(func() string { return modelSig.Get() }, func(v, _ string) { sf.Model = v })
+	ui.Watch(func() string { return argsSig.Get() }, func(v, _ string) { sf.Args = v })
 	ui.Watch(func() string { return concSig.Get() }, func(v, _ string) { sf.Concurrency = v })
 	ui.Watch(func() string { return setupSig.Get() }, func(v, _ string) { sf.Setup = v })
 	ui.Watch(func() string { return verifySig.Get() }, func(v, _ string) { sf.Verify = v })
@@ -3351,6 +3431,42 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
 						branchColumn()
 						agentColumn()
+					})
+				}
+				modelColumn := func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+						model := ui.Combobox(modelSig, func() []string { return sf.models })
+						model.Label(S("tasks.space.model")).Placeholder(S("tasks.space.modelDefault"))
+						model.Element = model.Element.Style(s.Width(s.Fill))
+						modelField := a.spaceField("tasks.space.model", model)
+						modelField.Children(func() {
+							hint := S("tasks.space.modelHint")
+							if sf.modelsBusy {
+								hint += " " + S("tasks.loading")
+							}
+							a.spaceHint(hint)
+						})
+					})
+				}
+				argsColumn := func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+						args := a.formInput(argsSig)
+						args.Placeholder(S("tasks.space.argsHint"))
+						argsField := a.spaceField("tasks.space.args", args)
+						argsField.Children(func() {
+							a.spaceHint(S("tasks.space.argsHint"))
+						})
+					})
+				}
+				if a.wideLayout && !a.phone() {
+					ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+						modelColumn()
+						argsColumn()
+					})
+				} else {
+					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+						modelColumn()
+						argsColumn()
 					})
 				}
 				// Execution: how many tickets may run at once.
