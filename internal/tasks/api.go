@@ -350,6 +350,54 @@ func newHandler(st *Store, mod *Module) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"acked": acked})
 	})
 	registerTaskRoutes(mux, st, mod)
+	mux.HandleFunc("/tasks/{id}/changes", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		if mod == nil {
+			writeError(w, http.StatusNotImplemented, "unsupported", "artifacts are not available")
+			return
+		}
+		ctx := r.Context()
+		task, err := st.GetTask(ctx, r.PathValue("id"))
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		sp, err := st.GetSpace(ctx, task.SpaceID)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		changes, err := mod.taskChanges(ctx, task, sp)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"changes": changes})
+	})
+	mux.HandleFunc("/tasks/{id}/patch", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		if mod == nil {
+			writeError(w, http.StatusNotImplemented, "unsupported", "artifacts are not available")
+			return
+		}
+		path := r.URL.Query().Get("path")
+		if path == "" {
+			writeError(w, http.StatusBadRequest, "invalid", "path: must not be empty")
+			return
+		}
+		patch, err := mod.taskPatch(r.Context(), r.PathValue("id"), path)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"patch": patch})
+	})
 	mux.HandleFunc("/git/inspect", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
