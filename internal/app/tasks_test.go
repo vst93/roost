@@ -2352,3 +2352,184 @@ func TestDetailShowsAcceptMergePush(t *testing.T) {
 		t.Fatalf("done detail missing Push; texts = %q", tt.Texts())
 	}
 }
+
+// queueMockServer serves the task endpoints the queue view reads and records
+// the reorder/run-now actions as {"action": ..., "position": ...} objects.
+func queueMockServer(t *testing.T, list []tasks.Task, explain map[string]tasks.TaskExplain, runs map[string][]tasks.Run) (*httptest.Server, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var calls []string
+	record := func(call map[string]any) {
+		b, _ := json.Marshal(call)
+		mu.Lock()
+		calls = append(calls, string(b))
+		mu.Unlock()
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		path := r.URL.Path
+		switch {
+		case path == "/v1/capabilities" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case path == "/v1/task-spaces" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","concurrency":2,"revision":1}]}`))
+		case path == "/v1/task-agents" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"agents":[]}`))
+		case path == "/v1/task-host" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":1,"queued":3}}`))
+		case path == "/v1/tasks" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": list})
+		case strings.HasSuffix(path, "/explain") && r.Method == http.MethodGet:
+			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tasks/"), "/explain")
+			ex := explain[id]
+			if ex.DepsBlocking == nil {
+				ex.DepsBlocking = []string{}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"explain": ex})
+		case strings.HasSuffix(path, "/reorder") && r.Method == http.MethodPost:
+			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tasks/"), "/reorder")
+			var body struct {
+				Position int `json:"position"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			record(map[string]any{"action": "reorder", "position": body.Position})
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: id, State: tasks.StateQueued, Position: body.Position}})
+		case strings.HasSuffix(path, "/run_now") && r.Method == http.MethodPost:
+			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tasks/"), "/run_now")
+			record(map[string]any{"action": "run_now"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: id, State: tasks.StateQueued}})
+		case strings.HasPrefix(path, "/v1/tasks/") && r.Method == http.MethodGet:
+			id := strings.TrimPrefix(path, "/v1/tasks/")
+			var task tasks.Task
+			for _, tk := range list {
+				if tk.ID == id {
+					task = tk
+					break
+				}
+			}
+			rs := runs[id]
+			if rs == nil {
+				rs = []tasks.Run{}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": task, "runs": rs})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	read := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), calls...)
+	}
+	return srv, read
+}
+
+// The queue view lists running tasks and queued tasks in position order,
+// shows why a queued task is blocked, and posts a reorder to the task's new
+// queue position.
+func TestTasksQueueViewOrdersAndMoves(t *testing.T) {
+	now := time.Now()
+	list := []tasks.Task{
+		{ID: "tq3", SpaceID: "sp1", Number: 3, Position: 2, Title: "Gamma", State: tasks.StateQueued},
+		{ID: "tq1", SpaceID: "sp1", Number: 1, Position: 0, Title: "Alpha", State: tasks.StateQueued},
+		{ID: "tr1", SpaceID: "sp1", Number: 4, Position: 0, Title: "Running one", State: tasks.StateRunning, AgentID: "ag1"},
+		{ID: "tq2", SpaceID: "sp1", Number: 2, Position: 1, Title: "Beta", State: tasks.StateQueued},
+	}
+	explain := map[string]tasks.TaskExplain{
+		"tq1": {State: tasks.StateQueued, Position: 0},
+		"tq2": {State: tasks.StateQueued, BlockedReason: "deps", DepsBlocking: []string{"dep-abcdef12"}, Position: 1},
+		"tq3": {State: tasks.StateQueued, Position: 2},
+	}
+	runs := map[string][]tasks.Run{
+		"tr1": {{ID: "rn1", TaskID: "tr1", Seq: 7, State: tasks.RunRunning, CreatedAt: now.Add(-5 * time.Minute)}},
+	}
+	svc, calls := queueMockServer(t, list, explain, runs)
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true, view: "queue"}
+	a.screen.Set(ScreenTasks)
+
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 4 &&
+			len(a.tasks.explain) == 3 && len(a.tasks.queueRuns) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for _, want := range []string{
+		S("tasks.view.queue"), S("tasks.queue.running"), S("tasks.queue.queued"),
+		S("tasks.queue.blocked"), "01", "02", "03", "Alpha", "Beta", "Gamma",
+		"Running one", "Run #7", S("tasks.queue.reason.deps"), "abcdef12",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("queue view missing %q; texts = %q", want, tt.Texts())
+		}
+	}
+	texts := tt.Texts()
+	pos := map[string]int{}
+	for i, text := range texts {
+		if _, ok := pos[text]; !ok {
+			pos[text] = i
+		}
+	}
+	if !(pos["01"] < pos["02"] && pos["02"] < pos["03"]) {
+		t.Fatalf("queue rows not ordered by position: 01=%d 02=%d 03=%d", pos["01"], pos["02"], pos["03"])
+	}
+
+	if err := tt.Click(S("tasks.queue.moveUp")); err != nil {
+		t.Fatalf("click move up: %v", err)
+	}
+	waitForApp(t, a, func() bool { return len(calls()) > 0 })
+	got := calls()[0]
+	if got != `{"action":"reorder","position":0}` {
+		t.Fatalf("reorder call = %s, want {\"action\":\"reorder\",\"position\":0}", got)
+	}
+}
+
+// Run now in the queue view posts the run_now action for the chosen queued
+// task.
+func TestTasksQueueRunNow(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "tq1", SpaceID: "sp1", Number: 1, Position: 0, Title: "Alpha", State: tasks.StateQueued},
+	}
+	explain := map[string]tasks.TaskExplain{
+		"tq1": {State: tasks.StateQueued, Position: 0},
+	}
+	svc, calls := queueMockServer(t, list, explain, nil)
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true, view: "queue"}
+	a.screen.Set(ScreenTasks)
+
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 1 && len(a.tasks.explain) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("tasks.queue.runNow")); err != nil {
+		t.Fatalf("click run now: %v", err)
+	}
+	waitForApp(t, a, func() bool { return len(calls()) > 0 })
+	got := calls()[0]
+	if got != `{"action":"run_now"}` {
+		t.Fatalf("run_now call = %s, want {\"action\":\"run_now\"}", got)
+	}
+}

@@ -8,8 +8,10 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -354,6 +356,10 @@ type tasksOverview struct {
 	space  string
 	spaces []tasks.Space
 	list   []tasks.Task
+	// explain holds the dispatch explanation for queued tasks in the queue
+	// view; queueRuns holds the latest run of each running task.
+	explain   map[string]tasks.TaskExplain
+	queueRuns map[string]tasks.Run
 	// host is the scheduler status of the selected environment; nil when its
 	// read failed.
 	host        *tasks.Host
@@ -363,7 +369,8 @@ type tasksOverview struct {
 	// filter is the chosen state ("", all), "needs" (review or blocked), or a
 	// state name; query is the title/id search.
 	filter string
-	// view is "" or "list" for the ticket list, "board" for the board.
+	// view is "" or "list" for the ticket list, "board" for the board,
+	// "queue" for the queue view.
 	view     string
 	query    string
 	querySig *ui.Signal[string]
@@ -612,6 +619,8 @@ func (a *App) openTasks() {
 			t.space = ""
 			t.spaces = nil
 			t.list = nil
+			t.explain = nil
+			t.queueRuns = nil
 			t.loaded = false
 			t.task = ""
 			t.detail = nil
@@ -811,6 +820,8 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 	t.space = ""
 	t.spaces = nil
 	t.list = nil
+	t.explain = nil
+	t.queueRuns = nil
 	t.loaded = false
 	t.host = nil
 	t.hostErr = ""
@@ -835,6 +846,8 @@ func (a *App) selectTasksSpace(id string) {
 	}
 	t.space = id
 	t.list = nil
+	t.explain = nil
+	t.queueRuns = nil
 	t.filter = ""
 	t.query = ""
 	t.querySig = nil
@@ -892,6 +905,8 @@ func (a *App) refreshTasks() {
 		t.space = ""
 		t.spaces = nil
 		t.list = nil
+		t.explain = nil
+		t.queueRuns = nil
 		t.loaded = false
 		t.host = nil
 		t.hostErr = ""
@@ -922,6 +937,7 @@ func (a *App) refreshTasks() {
 		return
 	}
 	space := t.space
+	queueView := t.view == "queue"
 	parent := a.ctx
 	if parent == nil {
 		parent = context.Background()
@@ -953,6 +969,11 @@ func (a *App) refreshTasks() {
 		if err == nil && space != "" {
 			list, _, err = cl.ListTasks(ctx, tasks.TaskFilter{SpaceID: space})
 		}
+		var explain map[string]tasks.TaskExplain
+		var queueRuns map[string]tasks.Run
+		if err == nil && queueView && space != "" {
+			explain, queueRuns = fetchQueueDetails(ctx, cl, list)
+		}
 		hr := <-hostCh
 		a.updateQuiet(func() {
 			cur := a.tasks
@@ -975,11 +996,20 @@ func (a *App) refreshTasks() {
 				cur.spaces = nil
 				cur.agents = nil
 				cur.list = nil
+				cur.explain = nil
+				cur.queueRuns = nil
 			} else {
 				cur.loaded = true
 				cur.spaces = spaces
 				cur.agents = agents
 				cur.list = list
+				if queueView {
+					cur.explain = explain
+					cur.queueRuns = queueRuns
+				} else {
+					cur.explain = nil
+					cur.queueRuns = nil
+				}
 			}
 			if cur.hasActiveWork() {
 				a.armTasksPoll()
@@ -1970,7 +2000,11 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "ag:%s:%s:%s;", ag.ID, ag.Name, ag.Kind)
 	}
 	for _, tk := range t.list {
-		fmt.Fprintf(&b, "t:%s:%s:%s:%s;", tk.ID, tk.State, tk.Title, t.lastReply[tk.ID])
+		ex := t.explain[tk.ID]
+		fmt.Fprintf(&b, "t:%s:%s:%s:%d:%d:%s:%s;", tk.ID, tk.State, tk.Title, tk.Number, tk.Position, t.lastReply[tk.ID], ex.BlockedReason)
+		if len(ex.DepsBlocking) > 0 {
+			fmt.Fprintf(&b, "dep:%s;", strings.Join(ex.DepsBlocking, ","))
+		}
 	}
 	return b.String()
 }
@@ -2155,6 +2189,8 @@ func (a *App) tasksBody() {
 		a.tasksSpacesBody(t)
 	case t.creating && a.phone():
 		a.taskCreateForm(t)
+	case t.view == "queue":
+		a.tasksQueue(t)
 	case !a.phone() && a.wideLayout:
 		a.tasksWideColumns(t)
 	case t.managing:
@@ -2222,14 +2258,7 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 		}
 		ui.Box().Style(s.Grow(1))
 		if !a.phone() && a.wideLayout {
-			a.tasksChip(S("tasks.view.list"), t.view != "board", func() {
-				t.view = "list"
-				a.refresh()
-			})
-			a.tasksChip(S("tasks.view.board"), t.view == "board", func() {
-				t.view = "board"
-				a.refresh()
-			})
+			a.tasksViewSwitch(t)
 		}
 		search := a.formInput(sig)
 		search.Placeholder(S("tasks.search"))
@@ -2240,6 +2269,415 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 			search.Element = search.Element.Style(s.Width(220))
 		}
 	})
+}
+
+// tasksViewSwitch is the List/Board/Queue choice shown in the task views.
+func (a *App) tasksViewSwitch(t *tasksOverview) {
+	a.tasksChip(S("tasks.view.list"), t.view != "board" && t.view != "queue", func() {
+		t.view = "list"
+		a.refresh()
+	})
+	a.tasksChip(S("tasks.view.board"), t.view == "board", func() {
+		t.view = "board"
+		a.refresh()
+	})
+	a.tasksChip(S("tasks.view.queue"), t.view == "queue", func() {
+		if t.view == "queue" {
+			return
+		}
+		t.view = "queue"
+		a.refreshTasks()
+	})
+}
+
+// tasksQueue is the queue view: running tasks, queued tasks in position order
+// with reorder/run-now controls, and the queued tasks the scheduler is holding
+// back with a reason.
+func (a *App) tasksQueue(t *tasksOverview) {
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+		a.tasksViewSwitch(t)
+	})
+	if !a.phone() && a.wideLayout && len(t.spaces) > 0 {
+		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+			for _, sp := range t.spaces {
+				sp := sp
+				label := sp.Name
+				if label == "" {
+					label = sp.ID
+				}
+				a.tasksChip(label, sp.ID == t.space, func() {
+					a.selectTasksSpace(sp.ID)
+				})
+			}
+		})
+	}
+	if t.actionErr != "" {
+		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+	}
+	if t.space == "" {
+		if t.loading && !t.loaded {
+			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		} else {
+			ui.Text(S("tasks.selectSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		}
+		return
+	}
+	var running, queued []tasks.Task
+	for _, tk := range t.list {
+		switch tk.State {
+		case tasks.StateRunning:
+			running = append(running, tk)
+		case tasks.StateQueued:
+			queued = append(queued, tk)
+		}
+	}
+	sort.SliceStable(queued, func(i, j int) bool {
+		if queued[i].Position != queued[j].Position {
+			return queued[i].Position < queued[j].Position
+		}
+		if queued[i].Priority != queued[j].Priority {
+			return queued[i].Priority > queued[j].Priority
+		}
+		if !queued[i].CreatedAt.Equal(queued[j].CreatedAt) {
+			return queued[i].CreatedAt.Before(queued[j].CreatedAt)
+		}
+		return queued[i].ID < queued[j].ID
+	})
+	if t.loading && !t.loaded && len(t.list) == 0 {
+		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		return
+	}
+	if len(running) == 0 && len(queued) == 0 {
+		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
+		return
+	}
+	active, limit := len(running), 0
+	if t.host != nil {
+		active = t.host.Active
+		limit = t.host.MaxConcurrency
+	}
+	if limit == 0 {
+		if sp, ok := a.taskSpaceByID(t, t.space); ok {
+			limit = sp.Concurrency
+		}
+	}
+	if limit == 0 {
+		limit = len(running)
+	}
+	ui.ScrollView().Key("tasks-queue").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+			a.queueSectionHeader(S("tasks.queue.running"), fmt.Sprintf("%d/%d", active, limit))
+			if len(running) == 0 {
+				a.queueEmptyNote()
+			} else {
+				for _, tk := range running {
+					a.queueRunningRow(t, tk)
+				}
+			}
+			a.queueSectionHeader(S("tasks.queue.queued"), strconv.Itoa(len(queued)))
+			if len(queued) == 0 {
+				a.queueEmptyNote()
+			} else {
+				for i, tk := range queued {
+					a.queueQueuedRow(t, tk, i, len(queued))
+				}
+			}
+			var blocked []tasks.Task
+			for _, tk := range queued {
+				if ex, ok := t.explain[tk.ID]; ok && ex.BlockedReason != "" {
+					blocked = append(blocked, tk)
+				}
+			}
+			a.queueSectionHeader(S("tasks.queue.blocked"), strconv.Itoa(len(blocked)))
+			if len(blocked) == 0 {
+				a.queueEmptyNote()
+			} else {
+				for _, tk := range blocked {
+					a.queueBlockedRow(t, tk)
+				}
+			}
+		})
+	})
+}
+
+func (a *App) queueSectionHeader(title, count string) {
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+		ui.Text(title).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+		ui.Text(count).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+	})
+}
+
+func (a *App) queueEmptyNote() {
+	ui.Text(S("tasks.queue.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
+}
+
+func (a *App) queueAgentName(t *tasksOverview, tk tasks.Task) string {
+	if tk.AgentID != "" {
+		return a.agentLabel(t, tk.AgentID)
+	}
+	for _, sp := range t.spaces {
+		if sp.ID == tk.SpaceID {
+			if sp.AgentID != "" {
+				return a.agentLabel(t, sp.AgentID)
+			}
+			if sp.Agent != "" {
+				return sp.Agent
+			}
+		}
+	}
+	return ""
+}
+
+func taskRunElapsed(start, now time.Time) string {
+	if start.IsZero() {
+		return ""
+	}
+	d := now.Sub(start)
+	if d < 0 {
+		d = 0
+	}
+	d = d.Round(time.Minute)
+	mins := int(d / time.Minute)
+	if mins >= 60 {
+		return fmt.Sprintf("%dh%dm", mins/60, mins%60)
+	}
+	return fmt.Sprintf("%dm", mins)
+}
+
+func (a *App) queueRunningRow(t *tasksOverview, tk tasks.Task) {
+	run, hasRun := t.queueRuns[tk.ID]
+	if !hasRun {
+		start := tk.UpdatedAt
+		if start.IsZero() {
+			start = tk.CreatedAt
+		}
+		run = tasks.Run{TaskID: tk.ID, Seq: 1, State: tasks.RunRunning, CreatedAt: start}
+	}
+	card := ui.Box().Key("queue-run-"+tk.ID).Style(
+		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
+		s.Background(a.pal.Elevated), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+	)
+	card.Children(func() {
+		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(fmt.Sprintf("Run #%d", run.Seq)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+			})
+			var meta []string
+			if agent := a.queueAgentName(t, tk); agent != "" {
+				meta = append(meta, agent)
+			}
+			if elapsed := taskRunElapsed(run.CreatedAt, time.Now()); elapsed != "" {
+				meta = append(meta, elapsed)
+			}
+			if len(meta) > 0 {
+				ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			}
+		})
+	})
+	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+}
+
+func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, idx, total int) {
+	card := ui.Box().Key("queue-"+tk.ID).Style(
+		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
+		s.Background(a.pal.Elevated), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+	)
+	card.Children(func() {
+		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Text(fmt.Sprintf("%02d", idx+1)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			})
+			ui.Row().Style(s.Gap(Space4), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				up := a.button(S("tasks.queue.moveUp")).Disabled(t.busy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				up.OnClick(func() {
+					if t.busy {
+						return
+					}
+					pos := tk.Position - 1
+					if pos < 0 {
+						pos = 0
+					}
+					a.queueReorder(tk.ID, pos)
+				})
+				down := a.button(S("tasks.queue.moveDown")).Disabled(t.busy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				down.OnClick(func() {
+					if t.busy {
+						return
+					}
+					pos := tk.Position + 1
+					if pos >= total {
+						pos = total - 1
+					}
+					a.queueReorder(tk.ID, pos)
+				})
+				runNow := a.button(S("tasks.queue.runNow")).Disabled(t.busy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				runNow.OnClick(func() {
+					if t.busy {
+						return
+					}
+					a.queueRunNow(tk.ID)
+				})
+			})
+		})
+	})
+	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+}
+
+func taskQueueReasonText(ex tasks.TaskExplain) string {
+	reason := ex.BlockedReason
+	if reason == "" {
+		return ""
+	}
+	norm := strings.ReplaceAll(reason, ":", ".")
+	if norm == "auto_schedule_off" {
+		norm = "auto_schedule.off"
+	}
+	text := S("tasks.queue.reason." + norm)
+	if reason == "deps" && len(ex.DepsBlocking) > 0 {
+		ids := make([]string, len(ex.DepsBlocking))
+		for i, id := range ex.DepsBlocking {
+			ids[i] = shortTaskID(id)
+		}
+		text += " (" + strings.Join(ids, ", ") + ")"
+	}
+	return text
+}
+
+func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task) {
+	ex := t.explain[tk.ID]
+	card := ui.Box().Key("queue-blocked-"+tk.ID).Style(
+		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
+		s.Background(a.pal.Elevated), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+	)
+	card.Children(func() {
+		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+			ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			if text := taskQueueReasonText(ex); text != "" {
+				ui.Text(text).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+			}
+		})
+	})
+	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+}
+
+func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error) {
+	t := a.tasks
+	if t == nil || t.busy {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		t.actionErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	t.busy = true
+	t.actionErr = ""
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		err := call(ctx, cl)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil {
+				return
+			}
+			cur.busy = false
+			if err != nil {
+				cur.actionErr = err.Error()
+				a.bump()
+				return
+			}
+			a.refreshTasks()
+		})
+	}()
+}
+
+func (a *App) queueReorder(id string, position int) {
+	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+		_, err := cl.ReorderTask(ctx, id, position)
+		return err
+	})
+}
+
+func (a *App) queueRunNow(id string) {
+	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+		_, err := cl.RunTaskNow(ctx, id)
+		return err
+	})
+}
+
+// fetchQueueDetails reads explain for queued tasks (bounded to 20) and the
+// latest run for running tasks so the queue view can show why a task waits
+// and how long it has been running.
+func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task) (map[string]tasks.TaskExplain, map[string]tasks.Run) {
+	var queued, running []tasks.Task
+	for _, tk := range list {
+		switch tk.State {
+		case tasks.StateQueued:
+			queued = append(queued, tk)
+		case tasks.StateRunning:
+			running = append(running, tk)
+		}
+	}
+	sort.SliceStable(queued, func(i, j int) bool { return queued[i].Position < queued[j].Position })
+	if len(queued) > 20 {
+		queued = queued[:20]
+	}
+	if len(running) > 20 {
+		running = running[:20]
+	}
+	explain := make(map[string]tasks.TaskExplain, len(queued))
+	runs := make(map[string]tasks.Run, len(running))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, tk := range queued {
+		tk := tk
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ex, err := cl.ExplainTask(ctx, tk.ID)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			explain[tk.ID] = ex
+			mu.Unlock()
+		}()
+	}
+	for _, tk := range running {
+		tk := tk
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, rs, err := cl.GetTask(ctx, tk.ID)
+			if err != nil || len(rs) == 0 {
+				return
+			}
+			latest := rs[len(rs)-1]
+			for _, r := range rs {
+				if r.State == tasks.RunRunning || r.State == tasks.RunStarting {
+					latest = r
+				}
+			}
+			mu.Lock()
+			runs[tk.ID] = latest
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return explain, runs
 }
 
 // taskCard is one ticket row in the list: state pill, title, id and priority.
@@ -2254,7 +2692,7 @@ func (a *App) taskCard(tk tasks.Task) {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				a.tasksStatePill(tk.State)
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-				ui.Text(shortTaskID(tk.ID)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				ui.Text(taskNumberLabel(tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 			})
 			if tk.Priority > 0 {
 				ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
@@ -2516,7 +2954,7 @@ func (a *App) taskBoardCard(tk tasks.Task) {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Text(shortTaskID(tk.ID)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0))
+				ui.Text(taskNumberLabel(tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0))
 				if tk.Priority > 0 {
 					ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
@@ -4728,6 +5166,15 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 			})
 		})
 	})
+}
+
+// taskNumberLabel is the short label on list and board cards: the task's
+// number, or the tail of its id for rows created before numbers existed.
+func taskNumberLabel(tk tasks.Task) string {
+	if tk.Number > 0 {
+		return fmt.Sprintf("#%d", tk.Number)
+	}
+	return shortTaskID(tk.ID)
 }
 
 // shortTaskID keeps the tail of a task id, which is the part a person can tell
