@@ -354,8 +354,11 @@ type tasksOverview struct {
 	space  string
 	spaces []tasks.Space
 	list   []tasks.Task
-	// filter is the chosen state ("", all) and query the title/id search.
-	filter   string
+	// filter is the chosen state ("", all), "needs" (review or blocked), or a
+	// state name; query is the title/id search.
+	filter string
+	// view is "" or "list" for the ticket list, "board" for the board.
+	view     string
 	query    string
 	querySig *ui.Signal[string]
 	loading  bool
@@ -1267,7 +1270,12 @@ func (a *App) filteredTasks(t *tasksOverview) []tasks.Task {
 	q := strings.ToLower(strings.TrimSpace(t.query))
 	out := make([]tasks.Task, 0, len(t.list))
 	for _, tk := range t.list {
-		if t.filter != "" && string(tk.State) != t.filter {
+		switch {
+		case t.filter == "needs":
+			if !needsYou(tk) {
+				continue
+			}
+		case t.filter != "" && string(tk.State) != t.filter:
 			continue
 		}
 		if q != "" && !strings.Contains(strings.ToLower(tk.Title), q) && !strings.Contains(strings.ToLower(tk.ID), q) {
@@ -1276,6 +1284,11 @@ func (a *App) filteredTasks(t *tasksOverview) []tasks.Task {
 		out = append(out, tk)
 	}
 	return out
+}
+
+// needsYou reports whether a task is waiting on a person: blocked or in review.
+func needsYou(tk tasks.Task) bool {
+	return tk.State == tasks.StateBlocked || tk.State == tasks.StateReview
 }
 
 // taskAgentChoices are the agent kinds offered as suggestions in the space form.
@@ -1405,7 +1418,7 @@ func (a *App) tasksSignature() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|%t|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.query)
+	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.view, t.query)
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
 	if t.tf != nil {
 		fmt.Fprintf(&b, "tf:%t:%s|", t.tf.busy, t.tf.err)
@@ -1553,6 +1566,16 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 			t.filter = ""
 			a.refresh()
 		})
+		if n := counts[tasks.StateBlocked] + counts[tasks.StateReview]; n > 0 {
+			a.tasksChip(S("tasks.filter.needs")+" "+strconv.Itoa(n), t.filter == "needs", func() {
+				if t.filter == "needs" {
+					t.filter = ""
+				} else {
+					t.filter = "needs"
+				}
+				a.refresh()
+			})
+		}
 		for _, st := range taskStateOrder {
 			if counts[st] == 0 {
 				continue
@@ -1568,6 +1591,16 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 			})
 		}
 		ui.Box().Style(s.Grow(1))
+		if !a.phone() && a.wideLayout {
+			a.tasksChip(S("tasks.view.list"), t.view != "board", func() {
+				t.view = "list"
+				a.refresh()
+			})
+			a.tasksChip(S("tasks.view.board"), t.view == "board", func() {
+				t.view = "board"
+				a.refresh()
+			})
+		}
 		search := a.formInput(sig)
 		search.Placeholder(S("tasks.search"))
 		search.Label(S("tasks.search"))
@@ -1764,17 +1797,95 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 						})
 					})
 				default:
-					ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-						ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-							for _, tk := range visible {
-								a.taskCard(tk)
-							}
+					if t.view == "board" {
+						a.tasksBoard(t, visible)
+					} else {
+						ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+							ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+								for _, tk := range visible {
+									a.taskCard(tk)
+								}
+							})
 						})
-					})
+					}
 				}
 			}
 		})
 	})
+}
+
+// taskBoardColumns are the five board columns in order, each with the states
+// that land in it. Canceled tasks are left out of the board.
+var taskBoardColumns = []struct {
+	label  string
+	states []tasks.State
+}{
+	{"tasks.board.backlog", []tasks.State{tasks.StateBacklog}},
+	{"tasks.board.queued", []tasks.State{tasks.StateQueued}},
+	{"tasks.board.running", []tasks.State{tasks.StateRunning, tasks.StateIntegrating}},
+	{"tasks.board.review", []tasks.State{tasks.StateReview, tasks.StateBlocked}},
+	{"tasks.board.done", []tasks.State{tasks.StateDone}},
+}
+
+// tasksBoard draws the desktop board: five fixed columns in a horizontal
+// scroll, each with its own vertical scroll of compact cards.
+func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
+	ui.ScrollView().Key("tasks-board").Style(
+		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.ScrollX),
+	).Children(func() {
+		ui.Row().Style(s.Gap(Space12), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+			for _, col := range taskBoardColumns {
+				col := col
+				var items []tasks.Task
+				for _, tk := range visible {
+					for _, st := range col.states {
+						if tk.State == st {
+							items = append(items, tk)
+							break
+						}
+					}
+				}
+				ui.Column().Style(s.Width(220), s.NoShrink(true), s.Gap(Space8), s.Height(s.Fill)).Children(func() {
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+						ui.Text(S(col.label)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+						ui.Text(strconv.Itoa(len(items))).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+					})
+					ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+							if len(items) == 0 {
+								ui.Text("—").Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+								return
+							}
+							for _, tk := range items {
+								a.taskBoardCard(tk)
+							}
+						})
+					})
+				})
+			}
+		})
+	})
+}
+
+// taskBoardCard is one compact ticket card on the board.
+func (a *App) taskBoardCard(tk tasks.Task) {
+	card := ui.Box().Key(tk.ID).Style(
+		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
+		s.Background(a.pal.Elevated), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+	)
+	card.Children(func() {
+		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+			ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Text(shortTaskID(tk.ID)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0))
+				if tk.Priority > 0 {
+					ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				}
+			})
+		})
+	})
+	card.OnClick(func() { a.openTaskDetail(tk.ID) })
 }
 
 // tasksNarrowList is the phone/narrow layout: the action row, then either the

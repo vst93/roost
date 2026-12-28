@@ -1408,3 +1408,70 @@ func TestTasksKeepsStateAcrossReopen(t *testing.T) {
 		t.Fatal("reopen replaced the scroll state")
 	}
 }
+
+// The board groups tasks into five fixed columns, skips canceled ones, and
+// the "Needs you" filter keeps only review and blocked tasks.
+func TestTaskBoardGroupsAndNeedsYou(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "s1", loaded: true, view: "board",
+		spaces: []tasks.Space{{ID: "s1", Name: "demo"}},
+		list: []tasks.Task{
+			{ID: "t-backlog", Title: "Backlog task", State: tasks.StateBacklog},
+			{ID: "t-queued", Title: "Queued task", State: tasks.StateQueued},
+			{ID: "t-running", Title: "Running task", State: tasks.StateRunning},
+			{ID: "t-integrating", Title: "Integrating task", State: tasks.StateIntegrating},
+			{ID: "t-review", Title: "Review task", State: tasks.StateReview},
+			{ID: "t-blocked", Title: "Blocked task", State: tasks.StateBlocked},
+			{ID: "t-done", Title: "Done task", State: tasks.StateDone},
+			{ID: "t-canceled", Title: "Canceled task", State: tasks.StateCanceled},
+		},
+	}
+	a.screen.Set(ScreenTasks)
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for _, key := range []string{
+		"tasks.board.backlog", "tasks.board.queued", "tasks.board.running",
+		"tasks.board.review", "tasks.board.done",
+	} {
+		if !tt.HasText(S(key)) {
+			t.Fatalf("board missing column %q; texts = %q", S(key), tt.Texts())
+		}
+	}
+
+	sigBefore := a.tasksSignature()
+	a.tasks.filter = "needs"
+	if a.tasksSignature() == sigBefore {
+		t.Fatal("tasksSignature did not change for the needs filter")
+	}
+	needs := a.filteredTasks(a.tasks)
+	if len(needs) != 2 {
+		t.Fatalf("needs filter kept %d tasks, want review+blocked only: %+v", len(needs), needs)
+	}
+	for _, tk := range needs {
+		if tk.State != tasks.StateReview && tk.State != tasks.StateBlocked {
+			t.Fatalf("needs filter kept %s (%s)", tk.Title, tk.State)
+		}
+	}
+
+	if err := tt.Click(S("tasks.view.list")); err != nil {
+		t.Fatalf("click list chip: %v", err)
+	}
+	tt.Frame()
+	if a.tasks.view == "board" {
+		t.Fatal("list chip did not leave the board")
+	}
+	if !tt.HasText("Review task") || !tt.HasText("Blocked task") {
+		t.Fatalf("list cards missing after switching back; texts = %q", tt.Texts())
+	}
+}
