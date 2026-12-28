@@ -69,6 +69,51 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"event": ev})
+	case "reorder":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		var req struct {
+			Position int `json:"position"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+			return
+		}
+		task, err := st.ReorderTask(ctx, id, req.Position)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": task})
+	case "run_now":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		task, err := st.RunTaskNow(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": task})
+	case "explain":
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		task, err := st.GetTask(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		explain, err := explainTask(ctx, st, task)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"explain": explain})
 	case "approve":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")

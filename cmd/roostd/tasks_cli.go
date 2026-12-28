@@ -86,6 +86,12 @@ func runTasksCommand(args []string, stdout, stderr io.Writer) int {
 		return cli.get(sub)
 	case "start", "retry", "reopen", "cancel":
 		return cli.action(cmd, sub)
+	case "run-now":
+		return cli.runNow(sub)
+	case "reorder":
+		return cli.reorder(sub)
+	case "explain":
+		return cli.explain(sub)
 	case "approve":
 		return cli.approve(sub)
 	case "comment", "steer":
@@ -110,7 +116,7 @@ type tasksCLI struct {
 }
 
 func (c *tasksCLI) usage() {
-	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|agents|list|get|create|start|approve|cancel|retry|reopen|comment|steer|events> [flags]\n\n"+
+	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|agents|list|get|create|start|run-now|reorder|explain|approve|cancel|retry|reopen|comment|steer|events> [flags]\n\n"+
 		"Global flags (before or after the subcommand):\n"+
 		"  -server URL   relay server (default ROOST_RELAY_SERVER or http://127.0.0.1:9443)\n"+
 		"  -token TOKEN  bearer token (default ROOST_RELAY_TOKEN)\n"+
@@ -523,6 +529,59 @@ func (c *tasksCLI) action(action string, args []string) int {
 		return c.writeJSON(map[string]any{"task": t})
 	}
 	fmt.Fprintln(c.stdout, t.State)
+	return 0
+}
+
+func (c *tasksCLI) runNow(args []string) int {
+	fs := flag.NewFlagSet("roostd tasks run-now", flag.ContinueOnError)
+	if code, ok := c.parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() != 1 {
+		return c.usageErr("usage: roostd tasks run-now <id>")
+	}
+	t, err := c.client.RunTaskNow(context.Background(), fs.Arg(0))
+	if err != nil {
+		return c.fail(err)
+	}
+	if c.jsonOut {
+		return c.writeJSON(map[string]any{"task": t})
+	}
+	fmt.Fprintln(c.stdout, t.State)
+	return 0
+}
+
+func (c *tasksCLI) reorder(args []string) int {
+	if len(args) != 2 {
+		return c.usageErr("usage: roostd tasks reorder <id> <position>")
+	}
+	pos, err := strconv.Atoi(args[1])
+	if err != nil {
+		return c.usageErr("reorder position must be an integer")
+	}
+	t, err := c.client.ReorderTask(context.Background(), args[0], pos)
+	if err != nil {
+		return c.fail(err)
+	}
+	if c.jsonOut {
+		return c.writeJSON(map[string]any{"task": t})
+	}
+	fmt.Fprintf(c.stdout, "%d\n", t.Position)
+	return 0
+}
+
+func (c *tasksCLI) explain(args []string) int {
+	if len(args) != 1 {
+		return c.usageErr("usage: roostd tasks explain <id>")
+	}
+	ex, err := c.client.ExplainTask(context.Background(), args[0])
+	if err != nil {
+		return c.fail(err)
+	}
+	if c.jsonOut {
+		return c.writeJSON(map[string]any{"explain": ex})
+	}
+	fmt.Fprintln(c.stdout, ex.BlockedReason)
 	return 0
 }
 

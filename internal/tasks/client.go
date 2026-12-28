@@ -291,6 +291,45 @@ func (c *Client) TaskAction(ctx context.Context, id, action, text string) (Task,
 	return body.Task, body.Event, nil
 }
 
+// ReorderTask posts POST /v1/tasks/{id}/reorder with the target 0-based queue
+// position.
+func (c *Client) ReorderTask(ctx context.Context, id string, position int) (Task, error) {
+	var body struct {
+		Task Task `json:"task"`
+	}
+	payload := map[string]any{"position": position}
+	if err := c.do(ctx, http.MethodPost, "/v1/tasks/"+url.PathEscape(id)+"/reorder", payload, &body); err != nil {
+		return Task{}, err
+	}
+	return body.Task, nil
+}
+
+// RunTaskNow posts POST /v1/tasks/{id}/run_now: put the task at the front of
+// its space's queue (and enqueue it when it is backlog).
+func (c *Client) RunTaskNow(ctx context.Context, id string) (Task, error) {
+	var body struct {
+		Task Task `json:"task"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/tasks/"+url.PathEscape(id)+"/run_now", map[string]any{}, &body); err != nil {
+		return Task{}, err
+	}
+	return body.Task, nil
+}
+
+// ExplainTask reads GET /v1/tasks/{id}/explain.
+func (c *Client) ExplainTask(ctx context.Context, id string) (TaskExplain, error) {
+	var body struct {
+		Explain TaskExplain `json:"explain"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/tasks/"+url.PathEscape(id)+"/explain", nil, &body); err != nil {
+		return TaskExplain{}, err
+	}
+	if body.Explain.DepsBlocking == nil {
+		body.Explain.DepsBlocking = []string{}
+	}
+	return body.Explain, nil
+}
+
 // ListEvents reads GET /v1/task-events.
 func (c *Client) ListEvents(ctx context.Context, f EventFilter) ([]Event, int64, error) {
 	q := url.Values{}

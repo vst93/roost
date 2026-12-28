@@ -639,3 +639,128 @@ func TestStartActionIsIdempotent(t *testing.T) {
 		t.Fatalf("start on done status=%d body=%s, want 409", rec.Code, rec.Body.String())
 	}
 }
+
+func TestTaskReorderRunNowAndExplain(t *testing.T) {
+	ctx := context.Background()
+	st, h := newTestAPI(t)
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(title string, deps ...string) Task {
+		t.Helper()
+		task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: title, Deps: deps})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	a, b, c := mk("a"), mk("b"), mk("c")
+	for _, id := range []string{a.ID, b.ID, c.ID} {
+		if _, err := st.TransitionTask(ctx, id, StateQueued); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var resp struct{ Task Task }
+	rec := doJSON(t, h, http.MethodPost, "/tasks/"+c.ID+"/reorder", `{"position":0}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reorder status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Task.Position != 0 {
+		t.Fatalf("reordered position = %d, want 0", resp.Task.Position)
+	}
+	gotA, _ := st.GetTask(ctx, a.ID)
+	gotB, _ := st.GetTask(ctx, b.ID)
+	if gotA.Position != 1 || gotB.Position != 2 {
+		t.Fatalf("positions after reorder: a=%d b=%d, want 1,2", gotA.Position, gotB.Position)
+	}
+	// Reorder on a non-queued task is a conflict.
+	backlog := mk("backlog")
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+backlog.ID+"/reorder", `{"position":0}`, nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("reorder backlog status=%d body=%s, want 409", rec.Code, rec.Body.String())
+	}
+	// Run now on a backlog task queues it at the front.
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+backlog.ID+"/run_now", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("run_now status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Task.State != StateQueued || resp.Task.Position != 0 {
+		t.Fatalf("run_now task = state %s pos %d, want queued pos 0", resp.Task.State, resp.Task.Position)
+	}
+	if gotC, _ := st.GetTask(ctx, c.ID); gotC.Position != 1 {
+		t.Fatalf("c position after run_now = %d, want 1", gotC.Position)
+	}
+	// Explain: deps blocking.
+	dep := mk("dependent", a.ID)
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+dep.ID+"/start", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("start dep status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodGet, "/tasks/"+dep.ID+"/explain", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("explain status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var exp struct{ Explain TaskExplain }
+	if err := json.Unmarshal(rec.Body.Bytes(), &exp); err != nil {
+		t.Fatal(err)
+	}
+	if exp.Explain.State != StateQueued || exp.Explain.BlockedReason != "deps" ||
+		len(exp.Explain.DepsBlocking) != 1 || exp.Explain.DepsBlocking[0] != a.ID {
+		t.Fatalf("explain deps = %+v", exp.Explain)
+	}
+	// Explain: host paused.
+	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 2, Paused: true}); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, http.MethodGet, "/tasks/"+dep.ID+"/explain", "", nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &exp); err != nil {
+		t.Fatal(err)
+	}
+	if exp.Explain.BlockedReason != "paused:host" {
+		t.Fatalf("explain paused host = %q", exp.Explain.BlockedReason)
+	}
+	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 2, Paused: false}); err != nil {
+		t.Fatal(err)
+	}
+	// Explain: space auto_schedule off and non-queued.
+	sp2 := sp
+	sp2.AutoSchedule = false
+	if _, err := st.UpdateSpace(ctx, sp2); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, h, http.MethodGet, "/tasks/"+dep.ID+"/explain", "", nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &exp); err != nil {
+		t.Fatal(err)
+	}
+	if exp.Explain.BlockedReason != "auto_schedule_off" {
+		t.Fatalf("explain auto_schedule off = %q", exp.Explain.BlockedReason)
+	}
+	rec = doJSON(t, h, http.MethodGet, "/tasks/"+backlog.ID+"/explain", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("explain backlog status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &exp); err != nil {
+		t.Fatal(err)
+	}
+	if exp.Explain.BlockedReason != "" && exp.Explain.State != StateQueued {
+		t.Fatalf("explain queued = %+v", exp.Explain)
+	}
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+backlog.ID+"/cancel", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cancel status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodGet, "/tasks/"+backlog.ID+"/explain", "", nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &exp); err != nil {
+		t.Fatal(err)
+	}
+	if exp.Explain.BlockedReason != "not_queued" {
+		t.Fatalf("explain canceled = %+v", exp.Explain)
+	}
+}

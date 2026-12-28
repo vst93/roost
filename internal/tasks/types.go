@@ -66,8 +66,9 @@ type Space struct {
 	AutoCommit   bool      `json:"auto_commit"`
 	AutoMerge    bool      `json:"auto_merge"`
 	HumanReview  bool      `json:"human_review"`
-	AutoRetry    bool      `json:"auto_retry"`
-	Hooks        Hooks     `json:"hooks"`
+	AutoRetry      bool      `json:"auto_retry"`
+	TimeoutSeconds int       `json:"timeout_seconds"`
+	Hooks          Hooks     `json:"hooks"`
 	Revision     int64     `json:"revision"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
@@ -200,6 +201,14 @@ type Event struct {
 	TaskID  string    `json:"task_id"`
 	RunID   string    `json:"run_id"`
 	Payload any       `json:"payload"`
+}
+
+// TaskExplain reports why a task is or is not dispatchable right now.
+type TaskExplain struct {
+	State         State    `json:"state"`
+	BlockedReason string   `json:"blocked_reason"`
+	DepsBlocking  []string `json:"deps_blocking"`
+	Position      int      `json:"position"`
 }
 
 // TaskFilter narrows ListTasks.

@@ -1085,3 +1085,125 @@ func TestAgentSessionReplyPicksLastAssistantText(t *testing.T) {
 		t.Fatalf("empty path = %q", got)
 	}
 }
+
+func TestAutoRetryRespectsSpaceSwitch(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name      string
+		autoRetry bool
+		wantRuns  int
+	}{
+		{"off", false, 1},
+		{"on", true, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			herdr, sock := newFakeHerdrState(t)
+			st, mod, _ := startScheduler(t, sock)
+			repo, _ := initRepoWithCommit(t)
+			sp, err := st.CreateSpace(ctx, Space{
+				Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+				Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoRetry: tc.autoRetry,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := createQueuedTask(t, st, sp.ID, "No changes")
+
+			runCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			mod.Start(runCtx)
+			defer mod.Close()
+
+			waitPrompted(t, herdr)
+			herdr.setStatus("idle")
+			waitTaskState(t, st, task.ID, StateBlocked)
+			runs, err := st.ListRuns(ctx, task.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(runs) != tc.wantRuns {
+				t.Fatalf("runs = %d, want %d", len(runs), tc.wantRuns)
+			}
+			for _, r := range runs {
+				if r.State != RunFailed {
+					t.Fatalf("run state = %q, want failed", r.State)
+				}
+			}
+			events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+			if err != nil {
+				t.Fatal(err)
+			}
+			autoAttempts := 0
+			for _, ev := range events {
+				if ev.Kind != "task.retry" {
+					continue
+				}
+				raw, _ := json.Marshal(ev.Payload)
+				var p struct {
+					Auto bool `json:"auto"`
+				}
+				_ = json.Unmarshal(raw, &p)
+				if p.Auto {
+					autoAttempts++
+				}
+			}
+			wantAuto := 0
+			if tc.autoRetry {
+				wantAuto = 2
+			}
+			if autoAttempts != wantAuto {
+				t.Fatalf("auto retry events = %d, want %d", autoAttempts, wantAuto)
+			}
+		})
+	}
+}
+
+func TestRunTimeoutFailsRun(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "timeout", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: true, TimeoutSeconds: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Slow task")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("working")
+	waitTaskState(t, st, task.ID, StateBlocked)
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) == 0 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if run.State != RunFailed {
+		t.Fatalf("run state = %q, want failed", run.State)
+	}
+	if !strings.Contains(run.Error, "timeout") {
+		t.Fatalf("run error = %q, want timeout", run.Error)
+	}
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawTimeout := false
+	for _, ev := range events {
+		if ev.Kind == "run.timeout" {
+			sawTimeout = true
+		}
+	}
+	if !sawTimeout {
+		t.Fatal("missing run.timeout event")
+	}
+}

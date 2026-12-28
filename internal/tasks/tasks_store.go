@@ -512,6 +512,167 @@ func (s *Store) MoveTask(ctx context.Context, id string, to State, note string) 
 	return s.GetTask(ctx, id)
 }
 
+// ReorderTask moves a queued task to position (0-based, clamped) among its
+// space's queued tasks, rewrites their positions to 0..n-1 and records a
+// task.reordered event.
+func (s *Store) ReorderTask(ctx context.Context, id string, position int) (Task, error) {
+	existing, err := s.GetTask(ctx, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if existing.State != StateQueued {
+		return Task{}, fmt.Errorf("%w: %s: only queued tasks can be reordered", ErrConflict, existing.State)
+	}
+	now := nowUTC()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, fmt.Errorf("tasks: begin reorder: %w", err)
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT `+taskColumns()+` FROM tasks
+		WHERE space_id = ? AND state = 'queued' ORDER BY position, priority DESC, created_at, id`, existing.SpaceID)
+	if err != nil {
+		return Task{}, fmt.Errorf("tasks: list queued tasks: %w", err)
+	}
+	var queued []Task
+	for rows.Next() {
+		t, serr := scanTask(rows)
+		if serr != nil {
+			rows.Close()
+			return Task{}, serr
+		}
+		queued = append(queued, t)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return Task{}, fmt.Errorf("tasks: list queued tasks: %w", err)
+	}
+	others := make([]Task, 0, len(queued))
+	for _, t := range queued {
+		if t.ID != id {
+			others = append(others, t)
+		}
+	}
+	if position < 0 {
+		position = 0
+	}
+	if position > len(others) {
+		position = len(others)
+	}
+	ordered := make([]Task, 0, len(others)+1)
+	ordered = append(ordered, others[:position]...)
+	ordered = append(ordered, existing)
+	ordered = append(ordered, others[position:]...)
+	for i, t := range ordered {
+		if t.ID == id {
+			if _, err := tx.ExecContext(ctx, `UPDATE tasks SET position=?, revision=revision+1, updated_at=? WHERE id=?`,
+				i, formatTime(now), t.ID); err != nil {
+				return Task{}, fmt.Errorf("tasks: reorder task: %w", err)
+			}
+			continue
+		}
+		if t.Position == i {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET position=?, updated_at=? WHERE id=?`,
+			i, formatTime(now), t.ID); err != nil {
+			return Task{}, fmt.Errorf("tasks: reorder task: %w", err)
+		}
+	}
+	if _, err := insertEvent(ctx, tx, Event{TS: now, Kind: "task.reordered", SpaceID: existing.SpaceID, TaskID: id,
+		Payload: map[string]any{"position": position}}); err != nil {
+		return Task{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Task{}, fmt.Errorf("tasks: commit reorder: %w", err)
+	}
+	return s.GetTask(ctx, id)
+}
+
+// RunTaskNow moves a backlog or queued task to the front of its space's queue
+// without changing its priority or bypassing scheduling rules. It enqueues a
+// backlog task and writes task.reordered (plus task.state for the transition).
+func (s *Store) RunTaskNow(ctx context.Context, id string) (Task, error) {
+	existing, err := s.GetTask(ctx, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if existing.State != StateBacklog && existing.State != StateQueued {
+		return Task{}, fmt.Errorf("%w: %s: cannot run now", ErrConflict, existing.State)
+	}
+	now := nowUTC()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, fmt.Errorf("tasks: begin run now: %w", err)
+	}
+	defer tx.Rollback()
+
+	var minPos sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT MIN(position) FROM tasks
+		WHERE space_id = ? AND state = 'queued' AND id <> ?`, existing.SpaceID, id).Scan(&minPos); err != nil {
+		return Task{}, fmt.Errorf("tasks: read queue front: %w", err)
+	}
+	newPos := 0
+	if minPos.Valid {
+		if minPos.Int64 > 0 {
+			newPos = int(minPos.Int64) - 1
+		} else {
+			// Shift every other queued task back one slot to make room at 0.
+			if _, err := tx.ExecContext(ctx, `UPDATE tasks SET position=position+1, updated_at=?
+				WHERE space_id = ? AND state = 'queued' AND id <> ?`,
+				formatTime(now), existing.SpaceID, id); err != nil {
+				return Task{}, fmt.Errorf("tasks: shift queue: %w", err)
+			}
+		}
+	}
+	var res sql.Result
+	if existing.State == StateBacklog {
+		res, err = tx.ExecContext(ctx, `UPDATE tasks SET state='queued', position=?, revision=revision+1, updated_at=?
+			WHERE id=? AND revision=?`,
+			newPos, formatTime(now), id, existing.Revision)
+		if err != nil {
+			return Task{}, fmt.Errorf("tasks: run now: %w", err)
+		}
+		n, rerr := res.RowsAffected()
+		if rerr != nil {
+			return Task{}, fmt.Errorf("tasks: run now: %w", rerr)
+		}
+		if n == 0 {
+			return Task{}, ErrConflict
+		}
+		payload, err := json.Marshal(map[string]string{"from": string(StateBacklog), "to": string(StateQueued)})
+		if err != nil {
+			return Task{}, fmt.Errorf("tasks: encode event: %w", err)
+		}
+		if _, err := insertEvent(ctx, tx, Event{TS: now, Kind: "task.state", SpaceID: existing.SpaceID, TaskID: id,
+			Payload: json.RawMessage(payload)}); err != nil {
+			return Task{}, err
+		}
+	} else {
+		res, err = tx.ExecContext(ctx, `UPDATE tasks SET position=?, revision=revision+1, updated_at=?
+			WHERE id=? AND revision=?`,
+			newPos, formatTime(now), id, existing.Revision)
+		if err != nil {
+			return Task{}, fmt.Errorf("tasks: run now: %w", err)
+		}
+		n, rerr := res.RowsAffected()
+		if rerr != nil {
+			return Task{}, fmt.Errorf("tasks: run now: %w", rerr)
+		}
+		if n == 0 {
+			return Task{}, ErrConflict
+		}
+	}
+	if _, err := insertEvent(ctx, tx, Event{TS: now, Kind: "task.reordered", SpaceID: existing.SpaceID, TaskID: id,
+		Payload: map[string]any{"position": newPos, "run_now": true}}); err != nil {
+		return Task{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Task{}, fmt.Errorf("tasks: commit run now: %w", err)
+	}
+	return s.GetTask(ctx, id)
+}
+
 type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }

@@ -343,62 +343,122 @@ func cleanDir(path string) string {
 	return filepath.Clean(path)
 }
 
-func (m *Module) dispatch(ctx context.Context) {
-	hs, err := m.st.GetHostSettings(ctx)
-	if err != nil || hs.Paused {
-		return
-	}
-	spaces, err := m.st.ListSpaces(ctx)
-	if err != nil {
-		return
-	}
-	spaceByID := map[string]Space{}
-	for _, sp := range spaces {
-		spaceByID[sp.ID] = sp
-	}
+type dispatchSnap struct {
+	host         HostSettings
+	spaces       map[string]Space
+	taskStates   map[string]State
+	globalActive int
+	spaceActive  map[string]int
+	busyTask     map[string]bool
+	busyDirs     map[string]bool
+}
 
-	taskStates := map[string]State{}
-	rows, err := m.st.db.QueryContext(ctx, `SELECT id, state FROM tasks`)
+func buildDispatchSnap(ctx context.Context, st *Store) (dispatchSnap, error) {
+	snap := dispatchSnap{
+		spaces:      map[string]Space{},
+		taskStates:  map[string]State{},
+		spaceActive: map[string]int{},
+		busyTask:    map[string]bool{},
+		busyDirs:    map[string]bool{},
+	}
+	hs, err := st.GetHostSettings(ctx)
 	if err != nil {
-		return
+		return snap, err
+	}
+	snap.host = hs
+	spaces, err := st.ListSpaces(ctx)
+	if err != nil {
+		return snap, err
+	}
+	for _, sp := range spaces {
+		snap.spaces[sp.ID] = sp
+	}
+	rows, err := st.db.QueryContext(ctx, `SELECT id, state FROM tasks`)
+	if err != nil {
+		return snap, err
 	}
 	for rows.Next() {
 		var id, state string
 		if err := rows.Scan(&id, &state); err != nil {
 			rows.Close()
-			return
+			return snap, err
 		}
-		taskStates[id] = State(state)
+		snap.taskStates[id] = State(state)
 	}
 	rows.Close()
-
-	globalActive := 0
-	spaceActive := map[string]int{}
-	busyTask := map[string]bool{}
-	busyDirs := map[string]bool{}
-	rrows, err := m.st.db.QueryContext(ctx, `SELECT r.task_id, r.state, t.space_id
+	if err := rows.Err(); err != nil {
+		return snap, err
+	}
+	rrows, err := st.db.QueryContext(ctx, `SELECT r.task_id, r.state, t.space_id
 		FROM runs r JOIN tasks t ON t.id = r.task_id
 		WHERE r.state IN ('queued', 'starting', 'running')`)
 	if err != nil {
-		return
+		return snap, err
 	}
 	for rrows.Next() {
 		var taskID, state, spaceID string
 		if err := rrows.Scan(&taskID, &state, &spaceID); err != nil {
 			rrows.Close()
-			return
+			return snap, err
 		}
-		busyTask[taskID] = true
+		snap.busyTask[taskID] = true
 		if state == string(RunStarting) || state == string(RunRunning) {
-			globalActive++
-			spaceActive[spaceID]++
-			if sp, ok := spaceByID[spaceID]; ok {
-				busyDirs[cleanDir(sp.BaseDir)] = true
+			snap.globalActive++
+			snap.spaceActive[spaceID]++
+			if sp, ok := snap.spaces[spaceID]; ok {
+				snap.busyDirs[cleanDir(sp.BaseDir)] = true
 			}
 		}
 	}
 	rrows.Close()
+	return snap, rrows.Err()
+}
 
+// dispatchBlocker reports why t cannot be dispatched right now, or "" when it
+// can. depsBlocking lists the task's dependencies that are not done yet.
+func dispatchBlocker(t Task, snap *dispatchSnap) (string, []string) {
+	depsBlocking := []string{}
+	for _, dep := range t.Deps {
+		if snap.taskStates[dep] != StateDone {
+			depsBlocking = append(depsBlocking, dep)
+		}
+	}
+	if t.State != StateQueued {
+		return "not_queued", depsBlocking
+	}
+	if snap.host.Paused {
+		return "paused:host", depsBlocking
+	}
+	sp, ok := snap.spaces[t.SpaceID]
+	if !ok {
+		return "not_queued", depsBlocking
+	}
+	if !sp.AutoSchedule {
+		return "auto_schedule_off", depsBlocking
+	}
+	if snap.globalActive >= snap.host.MaxConcurrency {
+		return "concurrency:host", depsBlocking
+	}
+	if snap.busyTask[t.ID] {
+		return "not_queued", depsBlocking
+	}
+	if sp.Isolation != "worktree" && snap.busyDirs[cleanDir(sp.BaseDir)] {
+		return "dir_busy", depsBlocking
+	}
+	if snap.spaceActive[sp.ID] >= sp.Concurrency {
+		return "concurrency:space", depsBlocking
+	}
+	if len(depsBlocking) > 0 {
+		return "deps", depsBlocking
+	}
+	return "", depsBlocking
+}
+
+func (m *Module) dispatch(ctx context.Context) {
+	snap, err := buildDispatchSnap(ctx, m.st)
+	if err != nil || snap.host.Paused {
+		return
+	}
 	crows, err := m.st.db.QueryContext(ctx, `SELECT `+taskColumns()+` FROM tasks WHERE state = 'queued'`)
 	if err != nil {
 		return
@@ -416,6 +476,9 @@ func (m *Module) dispatch(ctx context.Context) {
 
 	sort.Slice(candidates, func(i, j int) bool {
 		a, b := candidates[i], candidates[j]
+		if a.Position != b.Position {
+			return a.Position < b.Position
+		}
 		if a.Priority != b.Priority {
 			return a.Priority > b.Priority
 		}
@@ -426,36 +489,10 @@ func (m *Module) dispatch(ctx context.Context) {
 	})
 
 	for _, t := range candidates {
-		if globalActive >= hs.MaxConcurrency {
-			break
-		}
-		if busyTask[t.ID] {
+		if reason, _ := dispatchBlocker(t, &snap); reason != "" {
 			continue
 		}
-		sp, ok := spaceByID[t.SpaceID]
-		if !ok {
-			continue
-		}
-		if !sp.AutoSchedule {
-			continue
-		}
-		if sp.Isolation != "worktree" && busyDirs[cleanDir(sp.BaseDir)] {
-			continue
-		}
-		if spaceActive[sp.ID] >= sp.Concurrency {
-			continue
-		}
-		depsOK := true
-		for _, dep := range t.Deps {
-			if taskStates[dep] != StateDone {
-				depsOK = false
-				break
-			}
-		}
-		if !depsOK {
-			continue
-		}
-
+		sp := snap.spaces[t.SpaceID]
 		run, err := m.st.CreateRun(ctx, Run{TaskID: t.ID, State: RunQueued})
 		if err != nil {
 			continue
@@ -467,10 +504,10 @@ func (m *Module) dispatch(ctx context.Context) {
 			_, _ = m.st.TransitionRun(ctx, run.ID, RunCanceled, "")
 			continue
 		}
-		globalActive++
-		spaceActive[sp.ID]++
-		busyTask[t.ID] = true
-		busyDirs[cleanDir(sp.BaseDir)] = true
+		snap.globalActive++
+		snap.spaceActive[sp.ID]++
+		snap.busyTask[t.ID] = true
+		snap.busyDirs[cleanDir(sp.BaseDir)] = true
 
 		runID := run.ID
 		m.wg.Add(1)
@@ -479,6 +516,19 @@ func (m *Module) dispatch(ctx context.Context) {
 			m.executeRun(ctx, runID)
 		}()
 	}
+}
+
+// explainTask reports a task's state and why it is or is not dispatchable.
+func explainTask(ctx context.Context, st *Store, t Task) (TaskExplain, error) {
+	snap, err := buildDispatchSnap(ctx, st)
+	if err != nil {
+		return TaskExplain{}, err
+	}
+	reason, deps := dispatchBlocker(t, &snap)
+	if deps == nil {
+		deps = []string{}
+	}
+	return TaskExplain{State: t.State, BlockedReason: reason, DepsBlocking: deps, Position: t.Position}, nil
 }
 
 func (m *Module) executeRun(ctx context.Context, runID string) {
@@ -880,6 +930,17 @@ func (m *Module) pollActive(ctx context.Context) {
 	if err != nil || len(runs) == 0 {
 		return
 	}
+	remaining := make([]Run, 0, len(runs))
+	for i := range runs {
+		run := runs[i]
+		if m.checkRunTimeout(ctx, &run) {
+			continue
+		}
+		remaining = append(remaining, run)
+	}
+	if len(remaining) == 0 {
+		return
+	}
 	panes, err := m.herdr.panes(ctx)
 	if err != nil {
 		return
@@ -888,8 +949,8 @@ func (m *Module) pollActive(ctx context.Context) {
 	for _, p := range panes {
 		byID[p.PaneID] = p
 	}
-	for i := range runs {
-		run := runs[i]
+	for i := range remaining {
+		run := remaining[i]
 		paneID := run.Session.PaneID
 		if paneID == "" {
 			continue
@@ -928,6 +989,37 @@ func (m *Module) pollActive(ctx context.Context) {
 			m.finishRun(ctx, &run)
 		}
 	}
+}
+
+// checkRunTimeout stops a running run whose space timeout elapsed. It records
+// run.timeout, closes the agent workspace and fails (or auto-retries) the run.
+func (m *Module) checkRunTimeout(ctx context.Context, run *Run) bool {
+	if run.State != RunRunning {
+		return false
+	}
+	task, err := m.st.GetTask(ctx, run.TaskID)
+	if err != nil {
+		return false
+	}
+	sp, err := m.st.GetSpace(ctx, task.SpaceID)
+	if err != nil || sp.TimeoutSeconds <= 0 {
+		return false
+	}
+	timeout := time.Duration(sp.TimeoutSeconds) * time.Second
+	if time.Since(run.CreatedAt) <= timeout {
+		return false
+	}
+	_, _ = m.st.AddEvent(ctx, Event{Kind: "run.timeout", SpaceID: sp.ID, TaskID: task.ID, RunID: run.ID,
+		Payload: map[string]any{"seconds": sp.TimeoutSeconds}})
+	if run.Workspace.WorkspaceID != "" {
+		_ = m.herdr.closeWorkspace(ctx, run.Workspace.WorkspaceID)
+	}
+	reason := fmt.Sprintf("timeout after %ds", sp.TimeoutSeconds)
+	if m.autoRetry(ctx, run, task, reason, "", true) {
+		return true
+	}
+	m.failRun(ctx, run, reason)
+	return true
 }
 
 func (m *Module) reconcile(ctx context.Context) {
