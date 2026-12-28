@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -100,6 +101,8 @@ func runTasksCommand(args []string, stdout, stderr io.Writer) int {
 		return cli.message(cmd, sub)
 	case "events":
 		return cli.events(sub)
+	case "prune":
+		return cli.prune(sub)
 	case "inbox":
 		return cli.inbox(sub)
 	case "help", "-h", "--help":
@@ -120,11 +123,12 @@ type tasksCLI struct {
 }
 
 func (c *tasksCLI) usage() {
-	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|agents|list|get|create|start|run-now|reorder|explain|approve|accept|merge|push|request-changes|cancel|retry|reopen|comment|steer|events|inbox> [flags]\n\n"+
+	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|agents|list|get|create|start|run-now|reorder|explain|approve|accept|merge|push|request-changes|cancel|retry|reopen|comment|steer|events|inbox|prune> [flags]\n\n"+
 		"Global flags (before or after the subcommand):\n"+
 		"  -server URL   relay server (default ROOST_RELAY_SERVER or http://127.0.0.1:9443)\n"+
 		"  -token TOKEN  bearer token (default ROOST_RELAY_TOKEN)\n"+
-		"  -json         print raw JSON where supported\n")
+		"  -json         print raw JSON where supported\n"+
+		"  prune         delete events older than -days in the local tasks.db (-db path, -dry-run)\n")
 }
 
 // fail reports an API or transport error and returns the API-error exit code.
@@ -706,6 +710,51 @@ func (c *tasksCLI) events(args []string) int {
 	if err := tw.Flush(); err != nil {
 		return c.fail(err)
 	}
+	return 0
+}
+
+func (c *tasksCLI) prune(args []string) int {
+	fs := flag.NewFlagSet("roostd tasks prune", flag.ContinueOnError)
+	days := fs.Int("days", 30, "delete events older than this many days")
+	dbPath := fs.String("db", "", "path to tasks.db (default <config>/roost/tasks/tasks.db)")
+	dryRun := fs.Bool("dry-run", false, "only report how many events would be pruned")
+	if code, ok := c.parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() > 0 {
+		return c.usageErr("unexpected arguments: %s", strings.Join(fs.Args(), " "))
+	}
+	if *days <= 0 {
+		*days = 30
+	}
+	path := *dbPath
+	if path == "" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return c.fail(err)
+		}
+		path = filepath.Join(base, "roost", "tasks", "tasks.db")
+	}
+	st, err := tasks.Open(path)
+	if err != nil {
+		return c.fail(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	cutoff := time.Now().UTC().AddDate(0, 0, -*days).Truncate(time.Second)
+	if *dryRun {
+		n, err := st.CountEventsBefore(ctx, cutoff)
+		if err != nil {
+			return c.fail(err)
+		}
+		fmt.Fprintf(c.stdout, "would prune %d events older than %s\n", n, cutoff.Format("2006-01-02"))
+		return 0
+	}
+	n, err := st.PruneEvents(ctx, cutoff)
+	if err != nil {
+		return c.fail(err)
+	}
+	fmt.Fprintf(c.stdout, "pruned %d events older than %s\n", n, cutoff.Format("2006-01-02"))
 	return 0
 }
 

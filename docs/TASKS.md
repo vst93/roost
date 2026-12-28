@@ -329,9 +329,13 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   运行中的 pane 与 worktree 不会被强杀：取消/阻塞的现场保留，需人工 `workspace.close` 与
   `git worktree remove`。
 - **迁移**：`PRAGMA user_version` 逐级迁移；当前只有 v1。降级到旧版本时服务不读新库（旧版本没有 tasks 代码）。
-- **CLI**：`roostd tasks <spaces|list|get|create|start|approve|cancel|retry|reopen|comment|steer|events>`，
+- **CLI**：`roostd tasks <spaces|list|get|create|start|approve|cancel|retry|reopen|comment|steer|events|prune>`，
   `-server/-token/-json` 可放子命令前后；错误走 stderr 且退出码非 0。
 - **桌面端**：Tasks 入口在侧栏左下（桌面）/侧栏头部（手机），仅当本机服务就绪或某连接探测到 `tasks.enabled`、
   且「设置 → 通用 → 任务」开关开着时显示。本机环境来自内嵌服务（端口随机、令牌每次启动生成，不写配置）；
   远端环境 = 现有 Roost 中继连接（`relay-http`），不新增凭据。关闭开关只隐藏入口，不停止本地服务。
 - **Android**：与桌面共用 `internal/app`，无独立实现；手机端入口与新建工单复用同一覆盖层（底部 sheet）。
+- **历史事件清理**：事件表会随运行增长，手工/运维执行 `roostd tasks prune --days 30`（可加 `-db <tasks.db>`）删除早于 cutoff 的 `events` 行，
+  `--dry-run` 只报将要删除的条数；不自动定时清理，建议 cron 每周跑一次 `roostd tasks prune --days 30`。
+  `prune` 只删事件，**task/run 记录永久保留**（历史、交付与审计不被清掉），也不动 `inbox_read`、不碰 worktree。
+  worktree 与分支的磁盘回收沿用现有 cleanup（取消/完成时 `cleanupRun`、启动时 `reconcile`）；体积仍大时按「回滚」段停服务删 tasks 目录。

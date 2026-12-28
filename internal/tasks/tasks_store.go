@@ -774,6 +774,37 @@ func (s *Store) ListEvents(ctx context.Context, f EventFilter) ([]Event, int64, 
 	return out, last, nil
 }
 
+// CountEvents returns how many events the log holds.
+func (s *Store) CountEvents(ctx context.Context) (int64, error) {
+	var n int64
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM events`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("tasks: count events: %w", err)
+	}
+	return n, nil
+}
+
+// CountEventsBefore returns how many events are older than cutoff.
+func (s *Store) CountEventsBefore(ctx context.Context, cutoff time.Time) (int64, error) {
+	var n int64
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM events WHERE ts < ?`, formatTime(cutoff)).Scan(&n); err != nil {
+		return 0, fmt.Errorf("tasks: count events: %w", err)
+	}
+	return n, nil
+}
+
+// PruneEvents deletes events older than cutoff and returns how many rows went.
+func (s *Store) PruneEvents(ctx context.Context, cutoff time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE ts < ?`, formatTime(cutoff))
+	if err != nil {
+		return 0, fmt.Errorf("tasks: prune events: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("tasks: prune events rows: %w", err)
+	}
+	return n, nil
+}
+
 // CreateRun inserts a run for a task, assigning seq when it is zero.
 func (s *Store) CreateRun(ctx context.Context, r Run) (Run, error) {
 	if r.TaskID == "" {
