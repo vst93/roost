@@ -224,6 +224,21 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **入口图标**：新增 `tasks` 图标（两行勾选清单），手机顶栏、侧栏入口用 `icon("tasks")`，
   原标题下的递减三横线 `queue` 像排序/过滤。
 
+## ADR-13 悬浮窗口 + 详情/看板/依赖（tasks9）
+
+- **桌面悬浮窗口**：Tasks 不再切换整屏，而是画在当前页面之上的悬浮窗（`ui.Overlay` + `overlayBack`），
+  宽高各占应用窗口的 90%、居中，带描边与面板底色；右上角是关闭按钮（`tasks.close`），不再有返回箭头
+  （手机仍是整屏 + 返回）。`ScreenTasks` 仅手机使用；桌面 `openTasks` 不换屏，Esc 走 `backTasks()`。
+- **状态保留**：关闭只置 `open=false`，不重置环境/空间/过滤/搜索/详情/表单/看板视图；重开时只重读数据。
+  各滚动区用 `ui.ScrollState` + `TrackScroll`（`cardsScroll`/`detailScroll`/`editScroll`/`formScroll`/`dirsScroll`）记住位置。
+- **工单详情**：新增「追加 / 引导」输入（`running` 发 `steer`，其余发 `comment`），发送后重读详情事件；
+  新增交付证据块（工作区分支与 base、候选/最终 SHA、验证：已验证/未配置 verify/验证未通过、推送状态、备注、会话 agent 与 pane）。
+- **看板**：桌面宽屏可在「列表 / 看板」间切换；看板五列 Backlog / Queued / Running(含 integrating) / Review(含 blocked) / Done，
+  横向滚动、列内纵向滚动，卡片点击进详情（本轮不做拖拽）。`canceled` 只通过列表+过滤查看。
+- **需要你**：过滤 chip `Needs you`（`blocked` + `review`），有计数。
+- **优先级与依赖**：新建/编辑工单表单都能填优先级（数字，大者先）并勾选依赖（同空间、排除自己/已完成/已取消）；
+  服务端原有校验（存在、无环）继续生效。
+
 ## 运维与回滚（P5）
 
 - **开关不丢**：`roostd service install`（含 `-tasks`）把 `tasks`/`tasks_dir` 写进 `roostd.json`，`roostd status` 的 `Config` 段
