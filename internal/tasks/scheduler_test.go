@@ -75,6 +75,8 @@ func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
 			return map[string]any{"ok": true}, nil
 		case "agent.start", "workspace.close":
 			return map[string]any{"ok": true}, nil
+		case "agent.read":
+			return map[string]any{"text": "  我是 pi，已完成。\n"}, nil
 		}
 		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
 	})
@@ -951,5 +953,73 @@ func TestRunUsesAgentInstructionsAndModel(t *testing.T) {
 	text, _ = prompts[1].Params["text"].(string)
 	if !strings.HasPrefix(text, "Agent instructions:\nBe thorough.") {
 		t.Fatalf("second prompt = %q, want task agent instructions", text)
+	}
+}
+
+func TestFinishRunRecordsAgentReply(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Delivery: "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Record reply")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateDone)
+
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replies := 0
+	for _, ev := range events {
+		if ev.Kind != "task.agent.reply" {
+			continue
+		}
+		replies++
+		raw, _ := json.Marshal(ev.Payload)
+		var p struct {
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(raw, &p)
+		if !strings.Contains(p.Text, "已完成") {
+			t.Fatalf("reply text = %q, want 已完成", p.Text)
+		}
+	}
+	if replies != 1 {
+		t.Fatalf("task.agent.reply events = %d, want 1", replies)
+	}
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	mod.recordAgentReply(ctx, &runs[0], task)
+	events, _, err = st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := 0
+	for _, ev := range events {
+		if ev.Kind == "task.agent.reply" {
+			again++
+		}
+	}
+	if again != 1 {
+		t.Fatalf("task.agent.reply events after duplicate call = %d, want 1", again)
 	}
 }

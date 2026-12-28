@@ -137,11 +137,16 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 		var to State
 		switch action {
 		case "start":
-			if cur.State != StateBacklog {
+			switch cur.State {
+			case StateBacklog:
+				to = StateQueued
+			case StateQueued, StateRunning, StateIntegrating, StateReview:
+				writeJSON(w, http.StatusOK, map[string]any{"task": cur})
+				return
+			default:
 				writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: backlog → queued", cur.State))
 				return
 			}
-			to = StateQueued
 		case "cancel":
 			if isTerminal(cur.State) {
 				writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: cannot cancel", cur.State))
@@ -327,6 +332,7 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 				Priority   int      `json:"priority"`
 				Delivery   string   `json:"delivery"`
 				Deps       []string `json:"deps"`
+				Start      bool     `json:"start"`
 			}
 			if err := decodeJSON(r, &req); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
@@ -339,6 +345,11 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 			if err != nil {
 				writeStoreError(w, err)
 				return
+			}
+			if req.Start {
+				if queued, terr := st.TransitionTask(ctx, created.ID, StateQueued); terr == nil {
+					created = queued
+				}
 			}
 			writeJSON(w, http.StatusCreated, map[string]any{"task": created})
 		default:

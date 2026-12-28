@@ -114,6 +114,7 @@ type Task struct {
 	Delivery   string    `json:"delivery,omitempty"`
 	State      State     `json:"state"`
 	Deps       []string  `json:"deps"`
+	Start      bool      `json:"start,omitempty"`
 	Revision   int64     `json:"revision"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`

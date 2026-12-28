@@ -235,6 +235,27 @@ func (c *herdrClient) promptWhenReady(ctx context.Context, paneID, text string, 
 	}
 }
 
+func (c *herdrClient) readAgent(ctx context.Context, paneID string, lines int) (string, error) {
+	var out struct {
+		Text string `json:"text"`
+	}
+	err := c.call(ctx, "agent.read", map[string]any{
+		"target": paneID, "source": "recent", "format": "text",
+		"lines": lines, "strip_ansi": true}, &out)
+	if err != nil {
+		var vis struct {
+			Text string `json:"text"`
+		}
+		if verr := c.call(ctx, "agent.read", map[string]any{
+			"target": paneID, "source": "visible", "format": "text",
+			"lines": lines, "strip_ansi": true}, &vis); verr == nil {
+			return vis.Text, nil
+		}
+		return "", err
+	}
+	return out.Text, nil
+}
+
 func (c *herdrClient) closeWorkspace(ctx context.Context, workspaceID string) error {
 	if c == nil || c.socket == "" {
 		return errHerdrNoSocket

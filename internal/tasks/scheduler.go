@@ -610,6 +610,7 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	if err != nil {
 		return
 	}
+	m.recordAgentReply(ctx, run, task)
 	sp, err := m.st.GetSpace(ctx, task.SpaceID)
 	if err != nil {
 		return
@@ -687,6 +688,31 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
 		return
 	}
+}
+
+func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) {
+	paneID := run.Session.PaneID
+	if paneID == "" {
+		return
+	}
+	var n int
+	if err := m.st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM events
+		WHERE kind = 'task.agent.reply' AND run_id = ?`, run.ID).Scan(&n); err != nil || n > 0 {
+		return
+	}
+	txt, err := m.herdr.readAgent(ctx, paneID, 80)
+	if err != nil || strings.TrimSpace(txt) == "" {
+		return
+	}
+	txt = tail(txt, 4000)
+	txt = strings.TrimRight(txt, "\n\r \t")
+	if txt == "" {
+		return
+	}
+	_, _ = m.st.AddEvent(ctx, Event{
+		Kind: "task.agent.reply", SpaceID: task.SpaceID, TaskID: task.ID, RunID: run.ID,
+		Payload: map[string]any{"text": txt},
+	})
 }
 
 func (m *Module) pollActive(ctx context.Context) {

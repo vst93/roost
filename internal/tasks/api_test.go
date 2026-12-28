@@ -547,3 +547,95 @@ func TestHandlerAgents(t *testing.T) {
 		t.Fatalf("delete missing agent status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestCreateTaskWithStartQueues(t *testing.T) {
+	ctx := context.Background()
+	st, h := newTestAPI(t)
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := doJSON(t, h, http.MethodPost, "/tasks",
+		`{"space_id":"`+sp.ID+`","title":"auto start","start":true}`, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create with start status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var started struct{ Task Task }
+	if err := json.Unmarshal(rec.Body.Bytes(), &started); err != nil {
+		t.Fatal(err)
+	}
+	if started.Task.State != StateQueued {
+		t.Fatalf("state = %q, want queued", started.Task.State)
+	}
+
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: started.Task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawQueued := false
+	for _, ev := range events {
+		if ev.Kind != "task.state" {
+			continue
+		}
+		raw, _ := json.Marshal(ev.Payload)
+		var p struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		}
+		_ = json.Unmarshal(raw, &p)
+		if p.From == "backlog" && p.To == "queued" {
+			sawQueued = true
+		}
+	}
+	if !sawQueued {
+		t.Fatalf("missing backlog→queued task.state event: %+v", events)
+	}
+
+	rec = doJSON(t, h, http.MethodPost, "/tasks",
+		`{"space_id":"`+sp.ID+`","title":"stay backlog"}`, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create without start status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var plain struct{ Task Task }
+	if err := json.Unmarshal(rec.Body.Bytes(), &plain); err != nil {
+		t.Fatal(err)
+	}
+	if plain.Task.State != StateBacklog {
+		t.Fatalf("state without start = %q, want backlog", plain.Task.State)
+	}
+}
+
+func TestStartActionIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	st, h := newTestAPI(t)
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "idempotent start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.TransitionTask(ctx, task.ID, StateQueued); err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []State{StateQueued, StateRunning, StateIntegrating, StateReview} {
+		if to != StateQueued {
+			if _, err := st.TransitionTask(ctx, task.ID, to); err != nil {
+				t.Fatalf("transition to %s: %v", to, err)
+			}
+		}
+		rec := doJSON(t, h, http.MethodPost, "/tasks/"+task.ID+"/start", "", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("start on %s status=%d body=%s, want 200", to, rec.Code, rec.Body.String())
+		}
+	}
+	if _, err := st.TransitionTask(ctx, task.ID, StateDone); err != nil {
+		t.Fatal(err)
+	}
+	rec := doJSON(t, h, http.MethodPost, "/tasks/"+task.ID+"/start", "", nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("start on done status=%d body=%s, want 409", rec.Code, rec.Body.String())
+	}
+}
