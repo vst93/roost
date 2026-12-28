@@ -307,3 +307,164 @@ func TestHandlerTasks(t *testing.T) {
 		t.Fatalf("method not allowed status=%d", rec.Code)
 	}
 }
+
+func TestFollowupOnBlockedAndReview(t *testing.T) {
+	ctx := context.Background()
+	st, h := newTestAPI(t)
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	advance := func(tk Task, states ...State) Task {
+		t.Helper()
+		for _, to := range states {
+			tk, err = st.TransitionTask(ctx, tk.ID, to)
+			if err != nil {
+				t.Fatalf("transition %s→%s: %v", tk.State, to, err)
+			}
+		}
+		return tk
+	}
+	hasEvent := func(taskID, kind string, match func(map[string]any) bool) bool {
+		t.Helper()
+		events, _, err := st.ListEvents(ctx, EventFilter{TaskID: taskID, Limit: 500})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range events {
+			if ev.Kind != kind {
+				continue
+			}
+			raw, _ := json.Marshal(ev.Payload)
+			var p map[string]any
+			_ = json.Unmarshal(raw, &p)
+			if match(p) {
+				return true
+			}
+		}
+		return false
+	}
+
+	blocked, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "blocked one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked = advance(blocked, StateQueued, StateRunning, StateBlocked)
+	rec := doJSON(t, h, http.MethodPost, "/tasks/"+blocked.ID+"/followup", `{"text":"try again"}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("followup blocked status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Task Task `json:"task"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Task.State != StateQueued {
+		t.Fatalf("blocked followup state = %s, want queued", resp.Task.State)
+	}
+	if !hasEvent(blocked.ID, "task.retry", func(p map[string]any) bool {
+		auto, _ := p["auto"].(bool)
+		return !auto && p["reason"] == "followup"
+	}) {
+		t.Fatal("blocked followup did not write manual task.retry")
+	}
+	if !hasEvent(blocked.ID, "task.comment", func(p map[string]any) bool {
+		return p["text"] == "try again" && p["followup"] == true
+	}) {
+		t.Fatal("blocked followup did not write followup comment")
+	}
+
+	review, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "review one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	review = advance(review, StateQueued, StateRunning, StateReview)
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+review.ID+"/reject", `{"text":"rename it"}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reject status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Task.State != StateQueued {
+		t.Fatalf("reject state = %s, want queued", resp.Task.State)
+	}
+	if !hasEvent(review.ID, "task.comment", func(p map[string]any) bool {
+		return p["text"] == "changes requested: rename it" && p["followup"] == true
+	}) {
+		t.Fatal("reject did not write prefixed followup comment")
+	}
+}
+
+func TestMoveTaskManual(t *testing.T) {
+	ctx := context.Background()
+	st, h := newTestAPI(t)
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "move me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []State{StateQueued, StateRunning} {
+		task, err = st.TransitionTask(ctx, task.ID, to)
+		if err != nil {
+			t.Fatalf("transition to %s: %v", to, err)
+		}
+	}
+	var resp struct {
+		Task Task `json:"task"`
+	}
+	rec := doJSON(t, h, http.MethodPost, "/tasks/"+task.ID+"/move", `{"state":"done","note":"shipped by hand"}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("move running→done status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Task.State != StateDone {
+		t.Fatalf("state after move = %s, want done", resp.Task.State)
+	}
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manual := false
+	for _, ev := range events {
+		if ev.Kind != "task.state" {
+			continue
+		}
+		raw, _ := json.Marshal(ev.Payload)
+		var p struct {
+			From   string `json:"from"`
+			To     string `json:"to"`
+			Manual bool   `json:"manual"`
+			Note   string `json:"note"`
+		}
+		_ = json.Unmarshal(raw, &p)
+		if p.From == "running" && p.To == "done" && p.Manual && p.Note == "shipped by hand" {
+			manual = true
+		}
+	}
+	if !manual {
+		t.Fatalf("move did not write manual task.state event: %+v", events)
+	}
+
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+task.ID+"/move", `{"state":"running"}`, nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("move→running status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+task.ID+"/move", `{"state":"queued"}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("move done→queued status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Task.State != StateQueued {
+		t.Fatalf("state after move = %s, want queued", resp.Task.State)
+	}
+}

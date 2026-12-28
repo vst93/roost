@@ -183,6 +183,114 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"task": task})
+	case "followup", "reject":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		var req struct {
+			Text string `json:"text"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+			return
+		}
+		text := strings.TrimSpace(req.Text)
+		if text == "" {
+			writeError(w, http.StatusBadRequest, "invalid", "text: must not be empty")
+			return
+		}
+		if len([]rune(text)) > 4000 {
+			writeError(w, http.StatusBadRequest, "invalid", "text: must be at most 4000 characters")
+			return
+		}
+		if action == "reject" {
+			text = "changes requested: " + text
+		}
+		task, err := st.GetTask(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		from := task.State
+		switch from {
+		case StateBacklog, StateReview, StateBlocked:
+			task, err = st.TransitionTask(ctx, id, StateQueued)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+		case StateDone, StateCanceled:
+			task, err = st.ReopenTask(ctx, id)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+		case StateQueued, StateRunning, StateIntegrating:
+			// Already queued or in flight: the comment reaches the next run.
+		default:
+			writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: cannot follow up", from))
+			return
+		}
+		if from == StateBlocked {
+			if _, err := st.AddEvent(ctx, Event{Kind: "task.retry", SpaceID: task.SpaceID, TaskID: id,
+				Payload: map[string]any{"auto": false, "attempt": 0, "reason": "followup"}}); err != nil {
+				writeStoreError(w, err)
+				return
+			}
+		}
+		ev, err := st.AddEvent(ctx, Event{
+			Kind: "task.comment", SpaceID: task.SpaceID, TaskID: id,
+			Payload: map[string]any{"text": text, "followup": true},
+		})
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": task, "event": ev})
+	case "move":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		var req struct {
+			State string `json:"state"`
+			Note  string `json:"note"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+			return
+		}
+		to := State(strings.TrimSpace(req.State))
+		if !validMoveState(to) {
+			writeError(w, http.StatusBadRequest, "invalid", "state: must be backlog, queued, review, done or canceled")
+			return
+		}
+		if len([]rune(req.Note)) > 500 {
+			writeError(w, http.StatusBadRequest, "invalid", "note: must be at most 500 characters")
+			return
+		}
+		task, err := st.MoveTask(ctx, id, to, req.Note)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		if to == StateQueued {
+			if _, err := st.AddEvent(ctx, Event{Kind: "task.retry", SpaceID: task.SpaceID, TaskID: id,
+				Payload: map[string]any{"auto": false, "attempt": 0, "reason": "manual move"}}); err != nil {
+				writeStoreError(w, err)
+				return
+			}
+		}
+		if to == StateCanceled {
+			cancelActiveRuns(ctx, st, id)
+			if mod != nil {
+				if done, err := st.GetTask(ctx, id); err == nil {
+					mod.cleanupCanceledTask(ctx, done)
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": task})
 	default:
 		writeError(w, http.StatusNotFound, "not_found", "unknown task action")
 	}

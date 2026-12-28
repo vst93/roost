@@ -433,6 +433,68 @@ func (s *Store) transitionTask(ctx context.Context, id string, to State, reopen 
 	return s.GetTask(ctx, id)
 }
 
+var movableStates = map[State]bool{
+	StateBacklog:  true,
+	StateQueued:   true,
+	StateReview:   true,
+	StateDone:     true,
+	StateCanceled: true,
+}
+
+func validMoveState(to State) bool {
+	return movableStates[to]
+}
+
+// MoveTask moves a task to any movable state (backlog, queued, review, done or
+// canceled), including out of terminal states, and records a manual task.state
+// event carrying the note.
+func (s *Store) MoveTask(ctx context.Context, id string, to State, note string) (Task, error) {
+	if !validMoveState(to) {
+		return Task{}, ValidationError{Field: "state", Problem: "must be backlog, queued, review, done or canceled"}
+	}
+	if n := len([]rune(note)); n > 500 {
+		return Task{}, ValidationError{Field: "note", Problem: "must be at most 500 characters"}
+	}
+	existing, err := s.GetTask(ctx, id)
+	if err != nil {
+		return Task{}, err
+	}
+	now := nowUTC()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, fmt.Errorf("tasks: begin move: %w", err)
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE tasks SET state=?, revision=revision+1, updated_at=?
+		WHERE id=? AND revision=?`,
+		string(to), formatTime(now), id, existing.Revision)
+	if err != nil {
+		return Task{}, fmt.Errorf("tasks: move task: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return Task{}, fmt.Errorf("tasks: move task: %w", err)
+	}
+	if n == 0 {
+		return Task{}, ErrConflict
+	}
+	payload, err := json.Marshal(map[string]any{
+		"from": string(existing.State), "to": string(to), "manual": true, "note": note,
+	})
+	if err != nil {
+		return Task{}, fmt.Errorf("tasks: encode event: %w", err)
+	}
+	if _, err := insertEvent(ctx, tx, Event{
+		TS: now, Kind: "task.state", SpaceID: existing.SpaceID, TaskID: id, Payload: json.RawMessage(payload),
+	}); err != nil {
+		return Task{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Task{}, fmt.Errorf("tasks: commit move: %w", err)
+	}
+	return s.GetTask(ctx, id)
+}
+
 type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }

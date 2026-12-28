@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -789,5 +790,80 @@ func TestSchedulerRetryRecreatesMissingPaneInSameWorktree(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(wt, "agent-change.txt")); err != nil {
 		t.Fatalf("agent file missing after retry: %v", err)
+	}
+}
+
+func TestFollowupOnDoneTaskRequeuesAndPromptCarriesText(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Delivery: "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Write a line")
+	h := mod.Handler()
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateDone)
+
+	rec := doJSON(t, h, http.MethodPost, "/tasks/"+task.ID+"/followup", `{"text":"再加一行"}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("followup status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Task  Task  `json:"task"`
+		Event Event `json:"event"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Task.State != StateQueued {
+		t.Fatalf("task state after followup = %s, want queued", resp.Task.State)
+	}
+	if resp.Event.Kind != "task.comment" {
+		t.Fatalf("followup event kind = %q, want task.comment", resp.Event.Kind)
+	}
+
+	waitCallCount(t, herdr, "agent.prompt", 2)
+	prompts := herdr.callsOf("agent.prompt")
+	second, _ := prompts[1].Params["text"].(string)
+	if !strings.Contains(second, "再加一行") {
+		t.Fatalf("second prompt missing followup text: %q", second)
+	}
+
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, ev := range events {
+		if ev.Kind != "task.comment" {
+			continue
+		}
+		raw, _ := json.Marshal(ev.Payload)
+		var p struct {
+			Text     string `json:"text"`
+			Followup bool   `json:"followup"`
+		}
+		_ = json.Unmarshal(raw, &p)
+		if p.Text == "再加一行" && p.Followup {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing followup task.comment event: %+v", events)
 	}
 }
