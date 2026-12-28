@@ -366,7 +366,7 @@ func TestSchedulerRecoveryDoesNotResend(t *testing.T) {
 
 	waitTaskState(t, st, task.ID, StateBlocked)
 	runs, err := st.ListRuns(ctx, task.ID)
-	if err != nil || len(runs) == 0 || runs[0].ID != run.ID || runs[0].State != RunFailed {
+	if err != nil || len(runs) == 0 || runs[0].ID != run.ID || runs[0].State != RunInterrupted {
 		t.Fatalf("runs = %+v err=%v", runs, err)
 	}
 	if prompts := herdr.callsOf("agent.prompt"); len(prompts) != 0 {

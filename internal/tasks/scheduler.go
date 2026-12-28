@@ -39,9 +39,14 @@ type Module struct {
 	// disable it.
 	busyGrace time.Duration
 
-	mu     sync.Mutex
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	mu      sync.Mutex
+	started bool
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+
+	// bootReconciled is set by the first reconcile call, which runs at Start
+	// and handles runs persisted by a previous process as interrupted.
+	bootReconciled bool
 
 	// integMu guards integLocks, which serializes integration work per repo.
 	integMu    sync.Mutex
@@ -71,10 +76,11 @@ func (m *Module) Handler() http.Handler {
 // canceled or Close is called.
 func (m *Module) Start(ctx context.Context) {
 	m.mu.Lock()
-	if m.cancel != nil {
+	if m.started || m.cancel != nil {
 		m.mu.Unlock()
 		return
 	}
+	m.started = true
 	cctx, cancel := context.WithCancel(ctx)
 	m.cancel = cancel
 	m.mu.Unlock()
@@ -181,6 +187,31 @@ func (m *Module) failRun(ctx context.Context, run *Run, msg string) {
 	_, _ = m.st.TransitionTask(ctx, run.TaskID, StateBlocked)
 }
 
+// interruptRun marks a run left over from a previous roostd process as
+// interrupted, never auto-retried, and blocks its task until a manual retry.
+func (m *Module) interruptRun(ctx context.Context, run *Run, reason string) {
+	if run == nil || ctx.Err() != nil {
+		return
+	}
+	prev := run.State
+	run.Error = "interrupted: roostd restarted while the run was active"
+	if err := m.saveRun(ctx, run); err != nil {
+		return
+	}
+	if _, err := m.st.TransitionRun(ctx, run.ID, RunInterrupted, run.Phase); err != nil {
+		return
+	}
+	spaceID := ""
+	if task, err := m.st.GetTask(ctx, run.TaskID); err == nil {
+		spaceID = task.SpaceID
+	}
+	_, _ = m.st.AddEvent(ctx, Event{
+		Kind: "run.interrupted", SpaceID: spaceID, TaskID: run.TaskID, RunID: run.ID,
+		Payload: map[string]any{"reason": reason, "previous_state": string(prev)},
+	})
+	_, _ = m.st.TransitionTask(ctx, run.TaskID, StateBlocked)
+}
+
 // autoAttempts counts auto task.retry events after the last manual retry.
 func (m *Module) autoAttempts(ctx context.Context, taskID string) int {
 	rows, err := m.st.db.QueryContext(ctx, `SELECT payload FROM events
@@ -214,6 +245,11 @@ func (m *Module) autoRetry(ctx context.Context, run *Run, task Task, reason, not
 	if !retryable {
 		return false
 	}
+	if run != nil && (run.State == RunInterrupted ||
+		strings.HasPrefix(run.Error, "interrupted:") ||
+		strings.HasPrefix(reason, "interrupted:")) {
+		return false
+	}
 	if sp, err := m.st.GetSpace(ctx, task.SpaceID); err != nil || !sp.AutoRetry {
 		return false
 	}
@@ -236,6 +272,9 @@ func (m *Module) autoRetry(ctx context.Context, run *Run, task Task, reason, not
 
 // autoRetryInfra handles an infrastructure failure that is safe to retry.
 func (m *Module) autoRetryInfra(ctx context.Context, run *Run, err error) bool {
+	if err != nil && strings.HasPrefix(err.Error(), "interrupted:") {
+		return false
+	}
 	task, terr := m.st.GetTask(ctx, run.TaskID)
 	if terr != nil {
 		return false
@@ -1026,6 +1065,11 @@ func (m *Module) checkRunTimeout(ctx context.Context, run *Run) bool {
 }
 
 func (m *Module) reconcile(ctx context.Context) {
+	m.mu.Lock()
+	recovering := !m.bootReconciled
+	m.bootReconciled = true
+	m.mu.Unlock()
+
 	m.reconcileCleanup(ctx)
 	runs, err := m.activeRuns(ctx)
 	if err != nil || len(runs) == 0 {
@@ -1043,6 +1087,10 @@ func (m *Module) reconcile(ctx context.Context) {
 		run := runs[i]
 		paneID := run.Session.PaneID
 		pane, ok := byID[paneID]
+		if recovering {
+			m.reconcileRecovering(ctx, &run, pane, ok)
+			continue
+		}
 		if paneID == "" || !ok {
 			m.failRun(ctx, &run, "interrupted: pane no longer exists")
 			continue
@@ -1056,6 +1104,37 @@ func (m *Module) reconcile(ctx context.Context) {
 			time.Since(run.UpdatedAt) >= m.idleDelay {
 			m.finishRun(ctx, &run)
 		}
+	}
+}
+
+// reconcileRecovering handles an active run found by the startup reconcile.
+// A run persisted by an earlier process is never resumed or auto-retried: it
+// is marked interrupted unless its pane shows the agent still working.
+func (m *Module) reconcileRecovering(ctx context.Context, run *Run, pane herdrPane, paneExists bool) {
+	paneID := run.Session.PaneID
+	if paneID == "" || !paneExists {
+		m.interruptRun(ctx, run, "pane no longer exists")
+		return
+	}
+	if run.Phase == "prompting" {
+		m.interruptRun(ctx, run, "delivery uncertain")
+		return
+	}
+	if run.State == RunStarting || run.Phase == "starting" {
+		m.interruptRun(ctx, run, "starting")
+		return
+	}
+	if pane.AgentStatus == "working" || pane.AgentStatus == "running" {
+		return
+	}
+	if run.Phase != "running" {
+		m.interruptRun(ctx, run, "state uncertain")
+		return
+	}
+	if run.State == RunRunning && run.Phase == "running" &&
+		(pane.AgentStatus == "idle" || pane.AgentStatus == "done") &&
+		time.Since(run.UpdatedAt) >= m.idleDelay {
+		m.finishRun(ctx, run)
 	}
 }
 
