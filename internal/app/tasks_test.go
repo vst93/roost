@@ -1534,7 +1534,7 @@ func TestTaskFormCarriesPriorityAndDeps(t *testing.T) {
 	if !tt.HasText("backlog task") {
 		t.Fatalf("create form missing the open-task dep candidate; texts = %q", tt.Texts())
 	}
-	if tt.HasText("done task") {
+	if tt.HasText("done task ·") {
 		t.Fatalf("create form offered a done task as a dep; texts = %q", tt.Texts())
 	}
 	a.tasks.titleSig.Set("X")
@@ -1577,4 +1577,81 @@ func TestTaskFormCarriesPriorityAndDeps(t *testing.T) {
 		t.Fatalf("bad priority posted %d requests, want 1", n)
 	}
 	a.closeTasks()
+}
+
+// The desktop window must not be built anew on every frame the app redraws:
+// while it is open, an unrelated refresh leaves the window (and its body, when
+// nothing it shows moved) exactly as it was, so clicks and scrolling don't
+// pay for a rebuild of a nine-tenths window.
+func TestTasksWindowSurvivesUnrelatedFrames(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true, Transport: "relay-http", Addr: svc.URL}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "s1", loaded: true,
+		spaces: []tasks.Space{{ID: "s1", Name: "demo"}},
+		list:   []tasks.Task{{ID: "t1", Title: "Alpha", State: tasks.StateReview}}}
+	a.screen.Set(ScreenChat)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	n := len(tt.Remakes())
+	a.refresh()
+	tt.Frame()
+	for _, r := range tt.Remakes()[n:] {
+		if r.Remade() && strings.Contains(r.At, "tasks.go") {
+			t.Fatalf("%s made %d nodes anew (%s)", r.At, r.Made, r.Cause)
+		}
+	}
+}
+
+// On a desktop the create, edit and space forms are cards over the window,
+// not full-page takeovers: the ticket list stays visible behind the create
+// form, and the card is far smaller than the window.
+func TestTaskFormsFloatOverTheDesktopWindow(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true, Transport: "relay-http", Addr: svc.URL}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "s1", loaded: true,
+		spaces: []tasks.Space{{ID: "s1", Name: "demo"}},
+		list:   []tasks.Task{{ID: "t1", Title: "Alpha", State: tasks.StateReview}}}
+	a.screen.Set(ScreenChat)
+	tt := ui.NewTester(a.View, 1240, 820)
+
+	a.openTaskCreate()
+	tt.Frame()
+	dlg, ok := tt.AccessByRole(ui.RoleDialog, S("tasks.new"))
+	if !ok {
+		t.Fatal("create form is not a dialog")
+	}
+	if dlg.Bounds.W > 600 || dlg.Bounds.H > 620 {
+		t.Fatalf("create dialog is too big: %+v", dlg.Bounds)
+	}
+	if !tt.HasText("Alpha") {
+		t.Fatalf("list behind the create dialog disappeared; texts = %q", tt.Texts())
+	}
+	a.closeTaskCreate()
+
+	a.tasks.detail = &tasks.Task{ID: "t1", SpaceID: "s1", Title: "Alpha", State: tasks.StateBacklog, Revision: 1}
+	a.openTaskEdit()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleDialog, S("tasks.edit")); !ok {
+		t.Fatal("edit form is not a dialog")
+	}
+	a.closeTaskEdit()
+
+	a.openSpaceForm("new")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleDialog, S("tasks.spaces.new")); !ok {
+		t.Fatal("space form is not a dialog")
+	}
+	if !tt.HasText("Alpha") && !tt.HasText("demo") {
+		t.Fatalf("page behind the space dialog disappeared; texts = %q", tt.Texts())
+	}
 }

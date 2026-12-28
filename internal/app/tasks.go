@@ -880,7 +880,7 @@ func (a *App) armTasksPoll() {
 				return
 			}
 			cur.pollArmed = false
-			if !cur.open || a.screen.Peek() != ScreenTasks {
+			if !cur.open || (a.phone() && a.screen.Peek() != ScreenTasks) {
 				return
 			}
 			a.refreshTasks()
@@ -1355,32 +1355,141 @@ func (a *App) tasksPageView() {
 }
 
 // tasksWindowView draws the desktop floating window: nine tenths of the
-// window in each direction, centred over the page behind it.
+// window in each direction, centred over the page behind it. It is keyed on
+// whether the panel is open so the layer and everything in it survive ordinary
+// frames; only the body below rebuilds, and only when its own state moves.
 func (a *App) tasksWindowView() {
-	t := a.tasks
-	if a.phone() || t == nil || !t.open {
-		return
-	}
-	w, h := windowSize()
-	if w <= 0 || h <= 0 {
-		return
-	}
-	pw, ph := w*0.9, h*0.9
-	ui.Overlay(func() {
-		back := a.overlayBack()
-		back.Children(func() {
-			panel := ui.Column().Style(
-				s.Width(pw), s.Height(ph),
-				s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
-				s.Radius(RadiusPanel), s.Gap(0), s.Overflow(s.Clip),
-			).Role(ui.RoleDialog).Label(S("tasks.title"))
-			panel.Style(s.Shadow(s.BoxShadow{}))
-			panel.Children(func() {
-				a.tasksPageHeader()
-				a.tasksPageContent()
+	ui.DynamicOn(func() bool {
+		a.rev.Get()
+		return a.tasks != nil && a.tasks.open && !a.phone()
+	}, func(open bool) {
+		if !open {
+			return
+		}
+		w, h := windowSize()
+		if w <= 0 || h <= 0 {
+			return
+		}
+		pw, ph := w*0.9, h*0.9
+		ui.Overlay(func() {
+			// The window covers almost the whole app, so the backdrop has no
+			// room to show a blur through: a plain scrim is cheaper and looks
+			// the same.
+			back := a.overlayBackBlur(true, false)
+			back.Children(func() {
+				panel := ui.Column().Style(
+					s.Width(pw), s.Height(ph),
+					s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+					s.Radius(RadiusPanel), s.Gap(0),
+					s.Overflow(s.Clip),
+				).Role(ui.RoleDialog).Label(S("tasks.title"))
+				panel.Style(s.Shadow(s.BoxShadow{}))
+				panel.Children(func() {
+					a.tasksPageHeader()
+					a.tasksPageContent()
+				})
 			})
 		})
 	})
+}
+
+// tasksFormDialog floats a form over the Tasks window on desktop instead of
+// swapping the page for it: the list and the matched ticket stay in sight,
+// and the form is a card of a comfortable size rather than a full page.
+// Its key carries the kind and the notice state only, so typing in a field
+// never rebuilds the card around the cursor.
+func (a *App) tasksFormDialog() {
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		t := a.tasks
+		if a.phone() || t == nil || !t.open {
+			return ""
+		}
+		switch {
+		case t.creating:
+			return "c|" + strconv.FormatBool(t.createBusy) + "|" + t.createErr
+		case t.taskEdit && t.detail != nil:
+			busy, err := "", ""
+			if t.tf != nil {
+				busy = strconv.FormatBool(t.tf.busy)
+				err = t.tf.err
+			}
+			return "t|" + busy + "|" + err + "|" + t.detail.ID
+		case t.spaceEdit != "" && t.sf != nil:
+			return "s|" + strconv.FormatBool(t.sf.busy) + "|" + t.sf.err + "|" + t.spaceEdit
+		}
+		return ""
+	}, func(key string) {
+		if key == "" {
+			return
+		}
+		w, h := windowSize()
+		if w <= 0 || h <= 0 {
+			return
+		}
+		t := a.tasks
+		kind := key[:1]
+		title := S("tasks.new")
+		width := float32(560)
+		height := min(float32(560), h*0.80)
+		switch kind {
+		case "t":
+			title = S("tasks.edit")
+		case "s":
+			width = 620
+			height = min(float32(760), h*0.86)
+			if t.spaceEdit == "new" {
+				title = S("tasks.spaces.new")
+			} else {
+				title = S("tasks.spaces.edit")
+			}
+		}
+		ui.Overlay(func() {
+			// Same opaque window under it, so no blur to pay for.
+			back := a.overlayBackBlur(true, false)
+			back.Children(func() {
+				panel := ui.Column().Style(
+					s.Width(min(width, w-64)), s.Height(height),
+					s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+					s.Radius(RadiusPanel), s.Padding(Space16), s.Gap(Space12),
+					s.Overflow(s.Clip), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, .22)}),
+				).Role(ui.RoleDialog).Label(title)
+				panel.Children(func() {
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+						ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
+						closeBtn := bareIconSquare("close", S("tasks.close"), a.actionSize())
+						closeBtn.OnClick(func() { a.closeTasksForm() })
+					})
+					ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+						switch kind {
+						case "c":
+							a.taskCreateForm(t)
+						case "t":
+							a.taskEditForm(t)
+						case "s":
+							a.tasksSpaceForm(t)
+						}
+					})
+				})
+			})
+		})
+	})
+}
+
+// closeTasksForm dismisses whichever form is floating over the window.
+func (a *App) closeTasksForm() {
+	t := a.tasks
+	if t == nil {
+		return
+	}
+	switch {
+	case t.creating:
+		a.closeTaskCreate()
+	case t.taskEdit:
+		a.closeTaskEdit()
+	case t.spaceEdit != "":
+		a.closeSpaceForm()
+	}
 }
 
 // tasksPageContent is the page body, keyed so a state change remakes it.
@@ -1546,9 +1655,9 @@ func (a *App) tasksBody() {
 		} else {
 			ui.Text(S("tasks.noService")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		}
-	case t.spaceEdit != "":
+	case t.spaceEdit != "" && a.phone():
 		a.tasksSpacesBody(t)
-	case t.creating:
+	case t.creating && a.phone():
 		a.taskCreateForm(t)
 	case !a.phone() && a.wideLayout:
 		a.tasksWideColumns(t)
@@ -2176,7 +2285,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		return
 	}
-	if t.taskEdit {
+	if t.taskEdit && a.phone() {
 		a.taskEditForm(t)
 		return
 	}

@@ -219,6 +219,7 @@ func (a *App) overlays() {
 	a.mobileDeckStageOverlay()
 	if !a.phone() {
 		a.tasksWindowView()
+		a.tasksFormDialog()
 	}
 }
 
@@ -292,18 +293,26 @@ func (a *App) panelSearch(row ui.Element, value *ui.Signal[string], label, place
 }
 func (a *App) overlayBack() ui.Element { return a.overlayBackWith(true) }
 
-func (a *App) overlayBackWith(modal bool) ui.Element {
+// overlayBackWith is a modal backdrop over the whole window. The blur reads
+// what is underneath, so a large panel that leaves little of it visible skips
+// it (see overlayBackBlur).
+func (a *App) overlayBackWith(modal bool) ui.Element { return a.overlayBackBlur(modal, true) }
+
+// overlayBackBlur is the shared backdrop: a scrim, optionally blurring what
+// is behind it. Box shadows and strong blur over a large area are what made
+// the big Tasks window stutter, so it draws without the material.
+func (a *App) overlayBackBlur(modal, blur bool) ui.Element {
 	c := ui.Current()
 	back := ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
 	if modal {
 		back.Modal()
 	}
-	scrim, blur := style.RGBA(0, 0, 0, .32), OverlayBlur
+	scrim, blurR := style.RGBA(0, 0, 0, .32), OverlayBlur
 	if a.pal.isLight() {
-		scrim, blur = style.RGBA(255, 255, 255, .22), Space16
+		scrim, blurR = style.RGBA(255, 255, 255, .22), Space16
 	}
-	if !ui.Untrack(c.Preferences).ReduceTransparency {
-		back.Material(glass.Blur{Radius: blur})
+	if blur && !ui.Untrack(c.Preferences).ReduceTransparency {
+		back.Material(glass.Blur{Radius: blurR})
 	}
 	back.Children(func() {
 		ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Background(scrim)).IgnoreInput(true)
