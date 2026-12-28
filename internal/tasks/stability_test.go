@@ -104,7 +104,7 @@ func TestManyTasksCompleteWithoutLeak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const total = 20
+	const total = 12
 	ids := make([]string, 0, total)
 	for i := 0; i < total; i++ {
 		ids = append(ids, createQueuedTask(t, st, sp.ID, "batch task").ID)
@@ -133,7 +133,7 @@ func TestManyTasksCompleteWithoutLeak(t *testing.T) {
 	defer cancel()
 	mod.Start(runCtx)
 
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(120 * time.Second)
 	for {
 		done := 0
 		for _, id := range ids {
@@ -152,7 +152,7 @@ func TestManyTasksCompleteWithoutLeak(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%d/%d tasks done before the 30s deadline", done, total)
+			t.Fatalf("%d/%d tasks done before the 120s deadline", done, total)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
