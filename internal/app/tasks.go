@@ -389,18 +389,24 @@ type tasksOverview struct {
 	followUpErr  string
 	followUpBusy bool
 
+	// Manual move picker in the detail view.
+	moveState string
+	moveSig   *ui.Signal[string]
+
 	// Create form: shown in place of the list when creating is true.
-	creating    bool
-	newTitle    string
-	newBody     string
-	newPriority string
-	newDeps     []string
-	autoStart   bool
-	createErr   string
-	createBusy  bool
-	titleSig    *ui.Signal[string]
-	bodySig     *ui.Signal[string]
-	newPrioSig  *ui.Signal[string]
+	creating       bool
+	newTitle       string
+	newBody        string
+	newPriority    string
+	newDeps        []string
+	autoStart      bool
+	createErr      string
+	createBusy     bool
+	titleSig       *ui.Signal[string]
+	bodySig        *ui.Signal[string]
+	newPrioSig     *ui.Signal[string]
+	newDelivery    string
+	newDeliverySig *ui.Signal[string]
 
 	// Space management: managing swaps the list for the spaces view, and
 	// spaceEdit is the open form ("" none, "new" create, else space id).
@@ -426,20 +432,22 @@ type tasksOverview struct {
 // taskForm is the task edit form's state. Signals are created when the form
 // opens and write back to the plain fields.
 type taskForm struct {
-	ID         string
-	Revision   int64
-	SpaceID    string
-	Deps       []string
-	Title      string
-	Body       string
-	Acceptance string
-	Priority   string
-	err        string
-	busy       bool
-	titleSig   *ui.Signal[string]
-	bodySig    *ui.Signal[string]
-	acceptSig  *ui.Signal[string]
-	prioSig    *ui.Signal[string]
+	ID          string
+	Revision    int64
+	SpaceID     string
+	Deps        []string
+	Title       string
+	Body        string
+	Acceptance  string
+	Priority    string
+	Delivery    string
+	err         string
+	busy        bool
+	titleSig    *ui.Signal[string]
+	bodySig     *ui.Signal[string]
+	acceptSig   *ui.Signal[string]
+	prioSig     *ui.Signal[string]
+	deliverySig *ui.Signal[string]
 }
 
 // spaceForm is the space create/edit form's state. Signals are created when
@@ -459,6 +467,7 @@ type spaceForm struct {
 	Cleanup      string
 	AutoPush     bool
 	ManualAccept bool
+	Delivery     string
 	picking      bool
 	listDir      string
 	listing      *tasks.DirListing
@@ -578,12 +587,14 @@ func (a *App) openTaskCreate() {
 	t.newBody = ""
 	t.newPriority = ""
 	t.newDeps = nil
+	t.newDelivery = ""
 	t.autoStart = true
 	t.createErr = ""
 	t.createBusy = false
 	t.titleSig = ui.NewSignal("")
 	t.bodySig = ui.NewSignal("")
 	t.newPrioSig = ui.NewSignal("")
+	t.newDeliverySig = ui.NewSignal(deliveryChoiceLabel(""))
 	a.refresh()
 }
 
@@ -597,10 +608,12 @@ func (a *App) closeTaskCreate() {
 	t.newBody = ""
 	t.newPriority = ""
 	t.newDeps = nil
+	t.newDelivery = ""
 	t.createErr = ""
 	t.titleSig = nil
 	t.bodySig = nil
 	t.newPrioSig = nil
+	t.newDeliverySig = nil
 	a.refresh()
 }
 
@@ -637,6 +650,7 @@ func (a *App) createTask() {
 	space := t.space
 	autoStart := t.autoStart
 	deps := append([]string(nil), t.newDeps...)
+	delivery := t.newDelivery
 	t.createBusy = true
 	t.createErr = ""
 	a.refresh()
@@ -649,7 +663,7 @@ func (a *App) createTask() {
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		created, err := cl.CreateTask(ctx, tasks.Task{
-			SpaceID: space, Title: title, Body: body, Priority: prio, Deps: deps,
+			SpaceID: space, Title: title, Body: body, Priority: prio, Delivery: delivery, Deps: deps,
 		})
 		if err == nil && autoStart {
 			_, _, _ = cl.TaskAction(ctx, created.ID, "start", "")
@@ -670,10 +684,12 @@ func (a *App) createTask() {
 			cur.newBody = ""
 			cur.newPriority = ""
 			cur.newDeps = nil
+			cur.newDelivery = ""
 			cur.createErr = ""
 			cur.titleSig = nil
 			cur.bodySig = nil
 			cur.newPrioSig = nil
+			cur.newDeliverySig = nil
 			a.refreshTasks()
 		})
 	}()
@@ -917,6 +933,8 @@ func (a *App) openTaskDetail(id string) {
 	t.events = nil
 	t.detailErr = ""
 	t.actionErr = ""
+	t.moveState = ""
+	t.moveSig = nil
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.detailErr = S("tasks.noEnv")
@@ -1023,12 +1041,13 @@ func (a *App) openTaskEdit() {
 	}
 	tf := &taskForm{
 		ID: d.ID, Revision: d.Revision, SpaceID: d.SpaceID, Deps: d.Deps,
-		Title: d.Title, Body: d.Body, Acceptance: d.Acceptance, Priority: prio,
+		Title: d.Title, Body: d.Body, Acceptance: d.Acceptance, Priority: prio, Delivery: d.Delivery,
 	}
 	tf.titleSig = ui.NewSignal(tf.Title)
 	tf.bodySig = ui.NewSignal(tf.Body)
 	tf.acceptSig = ui.NewSignal(tf.Acceptance)
 	tf.prioSig = ui.NewSignal(tf.Priority)
+	tf.deliverySig = ui.NewSignal(deliveryChoiceLabel(tf.Delivery))
 	t.tf = tf
 	t.taskEdit = true
 	a.refresh()
@@ -1078,7 +1097,7 @@ func (a *App) saveTaskEdit() {
 	id := tf.ID
 	patch := tasks.Task{
 		ID: id, Revision: tf.Revision, SpaceID: tf.SpaceID, Deps: tf.Deps,
-		Title: title, Body: tf.Body, Acceptance: tf.Acceptance, Priority: prio,
+		Title: title, Body: tf.Body, Acceptance: tf.Acceptance, Priority: prio, Delivery: tf.Delivery,
 	}
 	tf.busy = true
 	tf.err = ""
@@ -1124,6 +1143,8 @@ func (a *App) closeTaskDetail() {
 	t.events = nil
 	t.detailErr = ""
 	t.actionErr = ""
+	t.moveState = ""
+	t.moveSig = nil
 	a.refresh()
 }
 
@@ -1195,8 +1216,53 @@ func (a *App) runTaskAction(id, action, candidate string) {
 	}()
 }
 
-// sendTaskFollowUp posts the detail view's bottom input as a steer while the
-// task is running, or as a comment otherwise, then reloads its events.
+// runTaskMove moves the open task to state through the manual move action,
+// then reloads the list and the detail.
+func (a *App) runTaskMove(id, state string) {
+	t := a.tasks
+	if t == nil || t.busy || state == "" {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		t.actionErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	t.busy = true
+	t.actionErr = ""
+	t.detailRev++
+	rev := t.detailRev
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		_, _, err := cl.TaskAction(ctx, id, "move", state)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.detailRev != rev || cur.task != id {
+				return
+			}
+			cur.busy = false
+			if err != nil {
+				cur.actionErr = err.Error()
+				a.bump()
+				return
+			}
+			a.refreshTasks()
+			a.openTaskDetail(id)
+		})
+	}()
+}
+
+// sendTaskFollowUp posts the detail view's bottom input: a steer while the
+// task is running, a follow-up that queues the agent again for any settled
+// state, and a plain comment while it is already queued or integrating.
 func (a *App) sendTaskFollowUp() {
 	t := a.tasks
 	if t == nil || t.followUpBusy || t.detail == nil {
@@ -1213,9 +1279,12 @@ func (a *App) sendTaskFollowUp() {
 		return
 	}
 	id := t.detail.ID
-	action := "comment"
-	if t.detail.State == tasks.StateRunning {
+	action := "followup"
+	switch t.detail.State {
+	case tasks.StateRunning:
 		action = "steer"
+	case tasks.StateQueued, tasks.StateIntegrating:
+		action = "comment"
 	}
 	t.followUpBusy = true
 	t.followUpErr = ""
@@ -1246,6 +1315,7 @@ func (a *App) sendTaskFollowUp() {
 				cur.followUpSig.Set("")
 			}
 			a.bump()
+			a.refreshTasks()
 			if cur.open && cur.task == id {
 				a.reloadTaskDetail(id)
 			}
@@ -1414,14 +1484,15 @@ func (a *App) tasksFormDialog() {
 		}
 		switch {
 		case t.creating:
-			return "c|" + strconv.FormatBool(t.createBusy) + "|" + t.createErr
+			return "c|" + strconv.FormatBool(t.createBusy) + "|" + t.createErr + "|dl:" + t.newDelivery
 		case t.taskEdit && t.detail != nil:
-			busy, err := "", ""
+			busy, err, delivery := "", "", ""
 			if t.tf != nil {
 				busy = strconv.FormatBool(t.tf.busy)
 				err = t.tf.err
+				delivery = t.tf.Delivery
 			}
-			return "t|" + busy + "|" + err + "|" + t.detail.ID
+			return "t|" + busy + "|" + err + "|" + t.detail.ID + "|dl:" + delivery
 		case t.spaceEdit != "" && t.sf != nil:
 			return spaceFormDialogKey(t.sf) + t.spaceEdit
 		}
@@ -1502,6 +1573,7 @@ func spaceFormDialogKey(sf *spaceForm) string {
 	}
 	fmt.Fprintf(&b, "|br:%s", strings.Join(sf.branches, ","))
 	fmt.Fprintf(&b, "|m:%s:%d:%t", sf.modelsFor, len(sf.models), sf.modelsBusy)
+	fmt.Fprintf(&b, "|dl:%s", sf.Delivery)
 	return b.String()
 }
 
@@ -1836,6 +1908,7 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
 			if sp.Model != "" {
 				meta += " · " + sp.Model
 			}
+			meta = spaceDeliveryMeta(sp.Delivery, meta)
 			ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			if t.managing {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Padding(Space4, 0, 0, 0)).Children(func() {
@@ -2131,7 +2204,10 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 	if t.newPrioSig == nil {
 		t.newPrioSig = ui.NewSignal(t.newPriority)
 	}
-	titleSig, bodySig, prioSig := t.titleSig, t.bodySig, t.newPrioSig
+	if t.newDeliverySig == nil {
+		t.newDeliverySig = ui.NewSignal(deliveryChoiceLabel(t.newDelivery))
+	}
+	titleSig, bodySig, prioSig, deliverySig := t.titleSig, t.bodySig, t.newPrioSig, t.newDeliverySig
 	ui.Watch(func() string { return titleSig.Get() }, func(v, _ string) {
 		t.newTitle = v
 	})
@@ -2140,6 +2216,11 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 	})
 	ui.Watch(func() string { return prioSig.Get() }, func(v, _ string) {
 		t.newPriority = v
+	})
+	ui.Watch(func() string { return deliverySig.Get() }, func(v, _ string) {
+		if d, ok := chooseByLabel(taskDeliveryChoices, deliveryChoiceLabel, v); ok {
+			t.newDelivery = d
+		}
 	})
 	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		titleColumn := func() {
@@ -2178,6 +2259,11 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 		body.Label(S("tasks.field.body"))
 		body.Lines(4, 10)
 		body.Element = body.Element.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+		del := ui.Combobox(deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
+		delField := a.spaceField("tasks.field.delivery", del)
+		delField.Children(func() {
+			a.spaceHint(S("tasks.field.deliveryHint"))
+		})
 		a.taskDepsField(t.list, &t.newDeps, "")
 		auto := ui.NewSignal(t.autoStart)
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
@@ -2373,11 +2459,19 @@ func (a *App) taskEditForm(t *tasksOverview) {
 	if tf.prioSig == nil {
 		tf.prioSig = ui.NewSignal(tf.Priority)
 	}
-	titleSig, bodySig, acceptSig, prioSig := tf.titleSig, tf.bodySig, tf.acceptSig, tf.prioSig
+	if tf.deliverySig == nil {
+		tf.deliverySig = ui.NewSignal(deliveryChoiceLabel(tf.Delivery))
+	}
+	titleSig, bodySig, acceptSig, prioSig, deliverySig := tf.titleSig, tf.bodySig, tf.acceptSig, tf.prioSig, tf.deliverySig
 	ui.Watch(func() string { return titleSig.Get() }, func(v, _ string) { tf.Title = v })
 	ui.Watch(func() string { return bodySig.Get() }, func(v, _ string) { tf.Body = v })
 	ui.Watch(func() string { return acceptSig.Get() }, func(v, _ string) { tf.Acceptance = v })
 	ui.Watch(func() string { return prioSig.Get() }, func(v, _ string) { tf.Priority = v })
+	ui.Watch(func() string { return deliverySig.Get() }, func(v, _ string) {
+		if d, ok := chooseByLabel(taskDeliveryChoices, deliveryChoiceLabel, v); ok {
+			tf.Delivery = d
+		}
+	})
 	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.ScrollView().Key("tasks-edit-form").TrackScroll(a.tasks.editScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
@@ -2420,6 +2514,11 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				accept.Label(S("tasks.field.acceptance"))
 				accept.Lines(2, 6)
 				accept.Element = accept.Element.Style(s.Width(s.Fill))
+				del := ui.Combobox(deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
+				delField := a.spaceField("tasks.field.delivery", del)
+				delField.Children(func() {
+					a.spaceHint(S("tasks.field.deliveryHint"))
+				})
 				a.taskDepsField(t.list, &tf.Deps, tf.ID)
 			})
 		})
@@ -2519,10 +2618,13 @@ func (a *App) taskDetailFollowUp(t *tasksOverview) {
 	sig := t.followUpSig
 	ui.Watch(func() string { return sig.Get() }, func(v, _ string) { t.followUp = v })
 	label := S("tasks.follow.comment")
-	placeholder := S("tasks.follow.commentPlaceholder")
-	if t.detail != nil && t.detail.State == tasks.StateRunning {
+	placeholder := S("tasks.follow.placeholder")
+	switch {
+	case t.detail != nil && t.detail.State == tasks.StateRunning:
 		label = S("tasks.follow.steer")
 		placeholder = S("tasks.follow.steerPlaceholder")
+	case t.detail != nil && t.detail.State == tasks.StateReview:
+		placeholder = S("tasks.follow.reviewPlaceholder")
 	}
 	if t.followUpBusy {
 		label = S("tasks.follow.sending")
@@ -2595,7 +2697,30 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 	if label == "" || action == "" {
 		return
 	}
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
+	if t.moveSig == nil {
+		cur := t.moveState
+		if cur == "" {
+			cur = string(d.State)
+		}
+		valid := false
+		for _, v := range moveStates {
+			if v == cur {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			cur = moveStates[0]
+		}
+		t.moveSig = ui.NewSignal(moveStateLabel(cur))
+	}
+	moveSig := t.moveSig
+	ui.Watch(func() string { return moveSig.Get() }, func(v, _ string) {
+		if m, ok := chooseByLabel(moveStates, moveStateLabel, v); ok {
+			t.moveState = m
+		}
+	})
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		if t.busy {
 			label = S("tasks.action.busy")
 		}
@@ -2606,11 +2731,72 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 			}
 			a.taskAction(action)
 		})
+		move := ui.Combobox(moveSig, func() []string { return labelsOf(moveStates, moveStateLabel) })
+		move.Label(S("tasks.move"))
+		move.Element = move.Element.Style(s.Width(110))
+		moveBtn := a.button(S("tasks.move")).Disabled(t.busy)
+		moveBtn.OnClick(func() {
+			if t.busy {
+				return
+			}
+			state := t.moveState
+			if m, ok := chooseByLabel(moveStates, moveStateLabel, moveSig.Get()); ok {
+				state = m
+			}
+			a.runTaskMove(d.ID, state)
+		})
 	})
 	if t.actionErr != "" {
 		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
 	}
 }
+
+// deliveryChoices are the space delivery modes, taskDeliveryChoices adds the
+// empty value meaning "inherit the space's delivery".
+var deliveryChoices = []string{"auto", "manual", "none"}
+var taskDeliveryChoices = []string{"", "auto", "manual", "none"}
+
+// deliveryChoiceLabel is the localized label shown for one delivery value.
+func deliveryChoiceLabel(v string) string {
+	if v == "" {
+		return S("tasks.delivery.inherit")
+	}
+	return S("tasks.delivery." + v)
+}
+
+// labelsOf maps values to the labels a combobox displays.
+func labelsOf(values []string, label func(string) string) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = label(v)
+	}
+	return out
+}
+
+// chooseByLabel maps a combobox's displayed label back to its value.
+func chooseByLabel(values []string, label func(string) string, shown string) (string, bool) {
+	for _, v := range values {
+		if label(v) == shown {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// spaceDeliveryMeta appends the delivery mode to a space card's meta line
+// unless it is the default auto mode, which stays compact.
+func spaceDeliveryMeta(delivery, meta string) string {
+	switch delivery {
+	case "manual", "none":
+		return meta + " · " + S("tasks.delivery."+delivery)
+	}
+	return meta
+}
+
+// moveStates are the targets the detail view's manual move offers.
+var moveStates = []string{"backlog", "queued", "review", "done", "canceled"}
+
+func moveStateLabel(v string) string { return S("tasks.state." + v) }
 
 // openSpaceForm shows the space create/edit form; id "new" is a blank space.
 func (a *App) openSpaceForm(id string) {
@@ -2619,6 +2805,7 @@ func (a *App) openSpaceForm(id string) {
 		return
 	}
 	sf := &spaceForm{ID: id}
+	sf.Delivery = "auto"
 	sf.picking = false
 	sf.listDir = ""
 	sf.listing = nil
@@ -2655,6 +2842,10 @@ func (a *App) openSpaceForm(id string) {
 			sf.Cleanup = sp.Hooks.Cleanup
 			sf.AutoPush = sp.AutoPush
 			sf.ManualAccept = sp.ManualAccept
+			sf.Delivery = sp.Delivery
+			if sf.Delivery == "" {
+				sf.Delivery = "auto"
+			}
 			break
 		}
 	} else {
@@ -3003,7 +3194,11 @@ func (a *App) saveSpace() {
 	sp.AgentArgs = sf.Args
 	sp.Concurrency = conc
 	sp.AutoPush = sf.AutoPush
-	sp.ManualAccept = sf.ManualAccept
+	sp.Delivery = sf.Delivery
+	if sp.Delivery == "" {
+		sp.Delivery = "auto"
+	}
+	sp.ManualAccept = sp.Delivery == "manual"
 	sp.Hooks = tasks.Hooks{
 		Setup:   strings.TrimSpace(sf.Setup),
 		Verify:  strings.TrimSpace(sf.Verify),
@@ -3128,6 +3323,7 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 						if sp.Model != "" {
 							meta += " · " + sp.Model
 						}
+						meta = spaceDeliveryMeta(sp.Delivery, meta)
 						ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true))
 					})
 					a.button(S("tasks.spaces.edit")).OnClick(func() {
@@ -3495,7 +3691,8 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				cleanup := a.formTextArea(a.textArea(cleanupSig))
 				cleanup.Lines(2, 4)
 				a.spaceAreaField("tasks.space.cleanup", cleanup)
-				// Delivery: push and approval switches with an explanation.
+				// Delivery: how a finished run's branch is handled, plus the push
+				// switch.
 				a.spaceSection("tasks.section.delivery")
 				autoPush := ui.NewSignal(sf.AutoPush)
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
@@ -3503,12 +3700,25 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 					a.spaceHint(S("tasks.space.autoPushHint"))
 				})
 				ui.Watch(func() bool { return autoPush.Get() }, func(v, _ bool) { sf.AutoPush = v })
-				manualAccept := ui.NewSignal(sf.ManualAccept)
+				mode := sf.Delivery
+				if mode == "" {
+					mode = "auto"
+				}
+				delSig := ui.NewSignal(deliveryChoiceLabel(mode))
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					ui.Checkbox(manualAccept, S("tasks.space.manualAccept")).Style(s.FontSize(12))
-					a.spaceHint(S("tasks.space.manualAcceptHint"))
+					del := ui.Combobox(delSig, func() []string {
+						return labelsOf(deliveryChoices, deliveryChoiceLabel)
+					})
+					delField := a.spaceField("tasks.space.delivery", del)
+					delField.Children(func() {
+						a.spaceHint(S("tasks.space.deliveryHint"))
+					})
 				})
-				ui.Watch(func() bool { return manualAccept.Get() }, func(v, _ bool) { sf.ManualAccept = v })
+				ui.Watch(func() string { return delSig.Get() }, func(v, _ string) {
+					if m, ok := chooseByLabel(deliveryChoices, deliveryChoiceLabel, v); ok {
+						sf.Delivery = m
+					}
+				})
 			})
 		})
 		if sf.err != "" {

@@ -196,7 +196,7 @@ func TestTaskDetailAddsCommentAndSteer(t *testing.T) {
 			return
 		}
 		if r.Method == http.MethodPost &&
-			(strings.HasSuffix(r.URL.Path, "/comment") || strings.HasSuffix(r.URL.Path, "/steer")) {
+			(strings.HasSuffix(r.URL.Path, "/comment") || strings.HasSuffix(r.URL.Path, "/steer") || strings.HasSuffix(r.URL.Path, "/followup")) {
 			b, _ := io.ReadAll(r.Body)
 			r.Body = io.NopCloser(bytes.NewReader(b))
 			var payload struct {
@@ -295,9 +295,9 @@ func TestTaskDetailAddsCommentAndSteer(t *testing.T) {
 		return false
 	})
 	mu.Lock()
-	if !strings.HasSuffix(posts[1].path, "/comment") || posts[1].text != "a note" {
+	if !strings.HasSuffix(posts[1].path, "/followup") || posts[1].text != "a note" {
 		mu.Unlock()
-		t.Fatalf("comment post = %+v", posts[1])
+		t.Fatalf("followup post = %+v", posts[1])
 	}
 	mu.Unlock()
 }
@@ -1800,4 +1800,147 @@ func TestSpaceFormModelCatalogAndSave(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &got); err != nil || got.Model != "xy-codex/gpt-6-astra" {
 		t.Fatalf("saved space model = %q (err=%v), body = %s", got.Model, err, body)
 	}
+}
+
+// The space form's delivery choice is saved as the space's delivery mode.
+func TestSpaceFormSavesDeliveryMode(t *testing.T) {
+	var mu sync.Mutex
+	var saved []byte
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/task-spaces":
+			if r.Method == http.MethodPost || r.Method == http.MethodPatch {
+				b, _ := io.ReadAll(r.Body)
+				mu.Lock()
+				saved = append([]byte(nil), b...)
+				mu.Unlock()
+				_, _ = w.Write([]byte(`{"space":{"id":"sp1","name":"demo","delivery":"none"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"spaces":[]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[],"next":""}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", loaded: true, managing: true}
+	a.screen.Set(ScreenTasks)
+	a.openSpaceForm("new")
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	sf := a.tasks.sf
+	sf.Name = "demo"
+	sf.BaseDir = t.TempDir()
+	sf.Branch = "main"
+	sf.Agent = "claude"
+	sf.Concurrency = "2"
+	sf.Delivery = "none"
+	a.saveSpace()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(saved) > 0
+	})
+	mu.Lock()
+	body := string(saved)
+	mu.Unlock()
+	if !strings.Contains(body, `"delivery":"none"`) {
+		t.Fatalf("saved space body = %s, want delivery none", body)
+	}
+}
+
+// A settled task's follow-up input posts the followup action, while a running
+// task still steers.
+func TestTaskDetailFollowupUsesFollowupAction(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	space, err := st.CreateSpace(ctx, tasks.Space{
+		Name: "demo", BaseDir: t.TempDir(), Agent: "claude", TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, tasks.Task{SpaceID: space.ID, Title: "follow me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.MoveTask(ctx, task.ID, tasks.StateDone, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	type post struct{ path, text string }
+	var mu sync.Mutex
+	var posts []post
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPost &&
+			(strings.HasSuffix(r.URL.Path, "/followup") || strings.HasSuffix(r.URL.Path, "/comment") || strings.HasSuffix(r.URL.Path, "/steer")) {
+			b, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			var payload struct {
+				Text string `json:"text"`
+			}
+			_ = json.Unmarshal(b, &payload)
+			mu.Lock()
+			posts = append(posts, post{path: r.URL.Path, text: payload.Text})
+			mu.Unlock()
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = r.URL.Path[3:]
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true, spaces: []tasks.Space{space}}
+	a.screen.Set(ScreenTasks)
+
+	a.openTaskDetail(task.ID)
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil && a.tasks.detail.State == tasks.StateDone
+	})
+	a.tasks.followUp = "please change it"
+	a.sendTaskFollowUp()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		n := len(posts)
+		mu.Unlock()
+		return n == 1 && !a.tasks.followUpBusy && a.tasks.detail != nil && a.tasks.detail.State == tasks.StateQueued
+	})
+	mu.Lock()
+	if !strings.HasSuffix(posts[0].path, "/followup") || posts[0].text != "please change it" {
+		mu.Unlock()
+		t.Fatalf("followup post = %+v", posts[0])
+	}
+	mu.Unlock()
 }

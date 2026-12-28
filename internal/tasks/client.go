@@ -232,9 +232,12 @@ func (c *Client) UpdateTask(ctx context.Context, t Task) (Task, error) {
 func (c *Client) TaskAction(ctx context.Context, id, action, text string) (Task, *Event, error) {
 	path := "/v1/tasks/" + url.PathEscape(id) + "/" + url.PathEscape(action)
 	var payload any
-	if action == "comment" || action == "steer" {
+	switch action {
+	case "comment", "steer", "followup", "reject":
 		payload = map[string]string{"text": text}
-	} else {
+	case "move":
+		payload = map[string]string{"state": text}
+	default:
 		payload = map[string]any{}
 	}
 	var body struct {
