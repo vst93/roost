@@ -777,8 +777,9 @@ func TestTaskLocalStaysOffOnPhone(t *testing.T) {
 	}
 }
 
-// The Tasks switch hides the entry and blocks opening the panel without
-// stopping the service, and turning it back on restores both at once.
+// The Tasks switch hides the entry and blocks opening the panel; turning it
+// on restores the entry, and the switch handler stops and restarts the local
+// service (TestTurningTasksOffStopsLocalService).
 func TestTaskSwitchHidesEntryAndBlocksOpen(t *testing.T) {
 	svc := capabilitiesServer(t, true)
 	a := newTestNoSource(t)
@@ -788,7 +789,7 @@ func TestTaskSwitchHidesEntryAndBlocksOpen(t *testing.T) {
 	})
 	a.probeTasks()
 	waitForApp(t, a, func() bool { return a.tasksAvailable() })
-	a.setSettings(func(st *store.Settings) { st.TasksOff = true })
+	a.setTasksEnabled(false)
 	if a.tasksAvailable() {
 		t.Fatal("tasks still available with the switch off")
 	}
@@ -801,14 +802,70 @@ func TestTaskSwitchHidesEntryAndBlocksOpen(t *testing.T) {
 	if tt.HasText(S("tasks.title")) {
 		t.Fatalf("desktop entry shown with the switch off; texts = %q", tt.Texts())
 	}
-	a.setSettings(func(st *store.Settings) { st.TasksOff = false })
-	if !a.tasksAvailable() {
-		t.Fatal("tasks not available after turning the switch back on")
-	}
+	a.setTasksEnabled(true)
+	t.Cleanup(a.stopLocalTasks)
+	waitForApp(t, a, func() bool { return a.tasksAvailable() })
 	tt = ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	if !tt.HasText(S("tasks.title")) {
 		t.Fatalf("desktop entry missing after turning the switch back on; texts = %q", tt.Texts())
+	}
+}
+
+// Turning the Tasks switch off stops the embedded service (listener,
+// scheduler, store) and turning it back on starts it again.
+func TestTurningTasksOffStopsLocalService(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.startLocalTasks()
+	t.Cleanup(a.stopLocalTasks)
+	if a.localTasks == nil {
+		t.Fatalf("local tasks did not start: %s", a.tasksLocalErr)
+	}
+	a.setTasksEnabled(false)
+	if a.localTasks != nil {
+		t.Fatal("local tasks still running after the switch was turned off")
+	}
+	if !a.settings.Get().TasksOff {
+		t.Fatal("TasksOff was not saved")
+	}
+	a.setTasksEnabled(true)
+	if a.localTasks == nil {
+		t.Fatalf("local tasks did not restart: %s", a.tasksLocalErr)
+	}
+	if a.settings.Get().TasksOff {
+		t.Fatal("TasksOff was not cleared")
+	}
+}
+
+// The settings page shows the task runtime status under the Tasks switch:
+// the roostd version, herdr availability and the scheduler's active/max.
+func TestTaskRuntimeStatusRendered(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case "/v1/task-runtime":
+			_, _ = w.Write([]byte(`{"runtime":{"version":"0.4.0","host_id":"h1","herdr_ok":true,"enabled":true,"paused":false,"max_concurrency":2,"active":1,"queued":0,"auto_schedule":true}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHerdrTUI, Name: "Box", Remote: true, Transport: "relay-http", Addr: ts.URL}}
+	})
+	a.probeTasks()
+	waitForApp(t, a, func() bool { return a.tasksAvailable() })
+	a.openSettings()
+	waitForApp(t, a, func() bool { return a.taskRuntime != nil && a.taskRuntime.loaded })
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText("0.4.0") || !tt.HasText("1/2") {
+		t.Fatalf("runtime status block missing; texts = %q", tt.Texts())
 	}
 }
 

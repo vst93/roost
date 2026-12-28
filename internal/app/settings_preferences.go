@@ -144,6 +144,9 @@ func (a *App) showPreferences(page settingsPage) {
 	a.settingsRoot = false
 	a.settingsPage = page
 	a.settingsSources = false
+	if page == settingsGeneralPage {
+		a.loadTaskRuntime()
+	}
 	// The page the settings view is on is what its key is made of, and the
 	// key is only re-read as the revision moves.
 	a.refresh()
@@ -357,13 +360,11 @@ func (a *App) generalFields(s store.Settings) {
 				})
 			})
 			a.preferenceSwitchHint(S("settings.tasks"), S("settings.tasksHint"), !s.TasksOff, func(on bool) {
-				a.setSettings(func(st *store.Settings) {
-					st.TasksOff = !on
-				})
-				a.probeTasks()
+				a.setTasksEnabled(on)
 			})
 		})
 	})
+	a.tasksRuntimeSection()
 	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
 		a.preferenceSectionHeading(S("herdr.guideSettingsTitle"))
 		a.preferenceGroup(func() {

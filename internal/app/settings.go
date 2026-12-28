@@ -73,6 +73,9 @@ func (a *App) openSettings() {
 	a.stopDiscovery()
 	a.confirm = confirmState{}
 	a.resetSettingsForm()
+	if a.settingsPage == settingsGeneralPage {
+		a.loadTaskRuntime()
+	}
 	a.refresh()
 }
 func (a *App) closeSettings() {

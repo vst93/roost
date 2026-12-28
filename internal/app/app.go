@@ -398,6 +398,7 @@ type App struct {
 	relayErr            error
 	localTasks          *localTasks
 	tasksLocalErr       string
+	taskRuntime         *taskRuntimeState
 	relayToken          string
 	// relayTargetsCache remembers discovered relay target IDs per relay
 	// address, token and kind for a minute, so building a connection does not
@@ -720,7 +721,9 @@ func (a *App) Start() {
 		// the connection is still being made.
 		a.selectFirst()
 	}
-	a.startLocalTasks()
+	if a.settings == nil || !a.settings.Get().TasksOff {
+		a.startLocalTasks()
+	}
 	a.syncRelay()
 	a.probeTasks()
 	a.discoverLocal()
