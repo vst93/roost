@@ -196,7 +196,7 @@ func TestTaskDetailAddsCommentAndSteer(t *testing.T) {
 			return
 		}
 		if r.Method == http.MethodPost &&
-			(strings.HasSuffix(r.URL.Path, "/comment") || strings.HasSuffix(r.URL.Path, "/steer") || strings.HasSuffix(r.URL.Path, "/followup")) {
+			(strings.HasSuffix(r.URL.Path, "/comment") || strings.HasSuffix(r.URL.Path, "/steer") || strings.HasSuffix(r.URL.Path, "/followup") || strings.HasSuffix(r.URL.Path, "/request_changes")) {
 			b, _ := io.ReadAll(r.Body)
 			r.Body = io.NopCloser(bytes.NewReader(b))
 			var payload struct {
@@ -275,8 +275,8 @@ func TestTaskDetailAddsCommentAndSteer(t *testing.T) {
 	})
 	tt = ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.follow.comment")) {
-		t.Fatalf("review detail missing comment input; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.follow.mode.rework")) || !tt.HasText(S("tasks.follow.rework")) {
+		t.Fatalf("review detail missing rework input; texts = %q", tt.Texts())
 	}
 	a.tasks.followUp = "a note"
 	a.sendTaskFollowUp()
@@ -295,9 +295,213 @@ func TestTaskDetailAddsCommentAndSteer(t *testing.T) {
 		return false
 	})
 	mu.Lock()
-	if !strings.HasSuffix(posts[1].path, "/followup") || posts[1].text != "a note" {
+	if !strings.HasSuffix(posts[1].path, "/request_changes") || posts[1].text != "a note" {
 		mu.Unlock()
-		t.Fatalf("followup post = %+v", posts[1])
+		t.Fatalf("request_changes post = %+v", posts[1])
+	}
+	mu.Unlock()
+}
+
+// A review task sends changes back by default, and a note left with the
+// comment chip is recorded without queueing the agent again.
+func TestFollowUpDefaultCommentOnReview(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	space, err := st.CreateSpace(ctx, tasks.Space{
+		Name: "demo", BaseDir: t.TempDir(), Agent: "claude", TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, tasks.Task{SpaceID: space.ID, Title: "review me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []tasks.State{tasks.StateQueued, tasks.StateRunning, tasks.StateReview} {
+		if _, err := st.TransitionTask(ctx, task.ID, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	type post struct{ path, text string }
+	var mu sync.Mutex
+	var posts []post
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPost &&
+			(strings.HasSuffix(r.URL.Path, "/comment") || strings.HasSuffix(r.URL.Path, "/request_changes") || strings.HasSuffix(r.URL.Path, "/followup")) {
+			b, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			var payload struct {
+				Text string `json:"text"`
+			}
+			_ = json.Unmarshal(b, &payload)
+			mu.Lock()
+			posts = append(posts, post{path: r.URL.Path, text: payload.Text})
+			mu.Unlock()
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = r.URL.Path[3:]
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true, spaces: []tasks.Space{space}}
+	a.screen.Set(ScreenTasks)
+
+	a.openTaskDetail(task.ID)
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil && a.tasks.detail.State == tasks.StateReview
+	})
+	if got := followModeFor(a.tasks.detail.State, a.tasks.followMode); got != "rework" {
+		t.Fatalf("review default mode = %q, want rework", got)
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.follow.rework")) || !tt.HasText(S("tasks.follow.mode.comment")) {
+		t.Fatalf("review detail missing rework label or note chip; texts = %q", tt.Texts())
+	}
+	a.tasks.followUp = "fix the tests"
+	a.sendTaskFollowUp()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		n := len(posts)
+		mu.Unlock()
+		return n == 1 && !a.tasks.followUpBusy && a.tasks.followMode == ""
+	})
+	mu.Lock()
+	if !strings.HasSuffix(posts[0].path, "/request_changes") || posts[0].text != "fix the tests" {
+		mu.Unlock()
+		t.Fatalf("default review post = %+v", posts[0])
+	}
+	mu.Unlock()
+
+	a.tasks.followMode = "comment"
+	a.tasks.followUp = "just a note"
+	a.sendTaskFollowUp()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		n := len(posts)
+		mu.Unlock()
+		return n == 2 && !a.tasks.followUpBusy
+	})
+	mu.Lock()
+	if !strings.HasSuffix(posts[1].path, "/comment") || posts[1].text != "just a note" {
+		mu.Unlock()
+		t.Fatalf("note post = %+v", posts[1])
+	}
+	for _, p := range posts {
+		if strings.HasSuffix(p.path, "/followup") {
+			mu.Unlock()
+			t.Fatalf("unexpected followup post: %+v", p)
+		}
+	}
+	mu.Unlock()
+}
+
+// A running task offers both a steer and a plain note; picking the note posts
+// a comment.
+func TestFollowUpRunningOffersSteerAndComment(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	space, err := st.CreateSpace(ctx, tasks.Space{
+		Name: "demo", BaseDir: t.TempDir(), Agent: "claude", TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, tasks.Task{SpaceID: space.ID, Title: "steer me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []tasks.State{tasks.StateQueued, tasks.StateRunning} {
+		if _, err := st.TransitionTask(ctx, task.ID, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	type post struct{ path, text string }
+	var mu sync.Mutex
+	var posts []post
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPost &&
+			(strings.HasSuffix(r.URL.Path, "/comment") || strings.HasSuffix(r.URL.Path, "/steer")) {
+			b, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			var payload struct {
+				Text string `json:"text"`
+			}
+			_ = json.Unmarshal(b, &payload)
+			mu.Lock()
+			posts = append(posts, post{path: r.URL.Path, text: payload.Text})
+			mu.Unlock()
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = r.URL.Path[3:]
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true, spaces: []tasks.Space{space}}
+	a.screen.Set(ScreenTasks)
+
+	a.openTaskDetail(task.ID)
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil && a.tasks.detail.State == tasks.StateRunning
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.follow.mode.steer")) || !tt.HasText(S("tasks.follow.mode.comment")) {
+		t.Fatalf("running detail missing steer/note chips; texts = %q", tt.Texts())
+	}
+	a.tasks.followMode = "comment"
+	a.tasks.followUp = "note while running"
+	a.sendTaskFollowUp()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		n := len(posts)
+		mu.Unlock()
+		return n == 1 && !a.tasks.followUpBusy && a.tasks.followMode == ""
+	})
+	mu.Lock()
+	if !strings.HasSuffix(posts[0].path, "/comment") || posts[0].text != "note while running" {
+		mu.Unlock()
+		t.Fatalf("running note post = %+v", posts[0])
 	}
 	mu.Unlock()
 }

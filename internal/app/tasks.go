@@ -415,12 +415,14 @@ type tasksOverview struct {
 	actionErr   string
 	sessionHint string
 
-	// Follow-up input in the detail view: a comment, or a steer while a run
-	// is active.
+	// Follow-up input in the detail view: a note, a steer while a run is
+	// active, or a rework that queues the agent again. followMode is the
+	// chosen action ("" means the state's default).
 	followUp     string
 	followUpSig  *ui.Signal[string]
 	followUpErr  string
 	followUpBusy bool
+	followMode   string
 
 	// Manual move picker in the detail view.
 	moveState string
@@ -1685,9 +1687,37 @@ func (a *App) runTaskMove(id, state string) {
 	}()
 }
 
-// sendTaskFollowUp posts the detail view's bottom input: a steer while the
-// task is running, a follow-up that queues the agent again for any settled
-// state, and a plain comment while it is already queued or integrating.
+// followModes lists the follow-up actions a state's input offers, default
+// first: a running agent takes a steer or a plain note; review takes a send
+// back or a note; a queued or integrating task takes only a note; anything
+// settled takes a rework that re-queues it or a note.
+func followModes(st tasks.State) []string {
+	switch st {
+	case tasks.StateRunning:
+		return []string{"steer", "comment"}
+	case tasks.StateReview:
+		return []string{"rework", "comment"}
+	case tasks.StateQueued, tasks.StateIntegrating:
+		return []string{"comment"}
+	}
+	return []string{"rework", "comment"}
+}
+
+// followModeFor resolves a chosen mode against the state's choices, falling
+// back to the state's default when the choice is empty or not offered.
+func followModeFor(st tasks.State, want string) string {
+	modes := followModes(st)
+	for _, m := range modes {
+		if m == want {
+			return m
+		}
+	}
+	return modes[0]
+}
+
+// sendTaskFollowUp posts the detail view's bottom input with the chosen mode:
+// a plain comment, a steer while running, a request_changes on review, or a
+// followup that queues the agent again for a settled task.
 func (a *App) sendTaskFollowUp() {
 	t := a.tasks
 	if t == nil || t.followUpBusy || t.detail == nil {
@@ -1704,12 +1734,17 @@ func (a *App) sendTaskFollowUp() {
 		return
 	}
 	id := t.detail.ID
+	state := t.detail.State
 	action := "followup"
-	switch t.detail.State {
-	case tasks.StateRunning:
-		action = "steer"
-	case tasks.StateQueued, tasks.StateIntegrating:
+	switch followModeFor(state, t.followMode) {
+	case "comment":
 		action = "comment"
+	case "steer":
+		action = "steer"
+	case "rework":
+		if state == tasks.StateReview {
+			action = "request_changes"
+		}
 	}
 	t.followUpBusy = true
 	t.followUpErr = ""
@@ -1735,6 +1770,7 @@ func (a *App) sendTaskFollowUp() {
 				return
 			}
 			cur.followUp = ""
+			cur.followMode = ""
 			cur.followUpErr = ""
 			if cur.followUpSig != nil {
 				cur.followUpSig.Set("")
@@ -4288,27 +4324,46 @@ func dashSHA(sha string) string {
 	return "—"
 }
 
-// taskDetailFollowUp is the bottom input: a steer while the task is running,
-// a comment otherwise.
+// taskDetailFollowUp is the bottom input: chips pick only the actions the
+// task's state supports (note only, steer, or send back), and the input and
+// button label follow the chosen mode.
 func (a *App) taskDetailFollowUp(t *tasksOverview) {
 	if t.followUpSig == nil {
 		t.followUpSig = ui.NewSignal(t.followUp)
 	}
 	sig := t.followUpSig
 	ui.Watch(func() string { return sig.Get() }, func(v, _ string) { t.followUp = v })
+	state := tasks.State("")
+	if t.detail != nil {
+		state = t.detail.State
+	}
+	mode := followModeFor(state, t.followMode)
 	label := S("tasks.follow.comment")
-	placeholder := S("tasks.follow.placeholder")
-	switch {
-	case t.detail != nil && t.detail.State == tasks.StateRunning:
+	placeholder := S("tasks.follow.commentPlaceholder")
+	switch mode {
+	case "steer":
 		label = S("tasks.follow.steer")
 		placeholder = S("tasks.follow.steerPlaceholder")
-	case t.detail != nil && t.detail.State == tasks.StateReview:
-		placeholder = S("tasks.follow.reviewPlaceholder")
+	case "rework":
+		label = S("tasks.follow.rework")
+		placeholder = S("tasks.follow.placeholder")
+		if state == tasks.StateReview {
+			placeholder = S("tasks.follow.reviewPlaceholder")
+		}
 	}
 	if t.followUpBusy {
 		label = S("tasks.follow.sending")
 	}
 	ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+			for _, m := range followModes(state) {
+				m := m
+				a.tasksChip(S("tasks.follow.mode."+m), m == mode, func() {
+					t.followMode = m
+					a.refresh()
+				})
+			}
+		})
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			in := a.formInput(sig)
 			in.Placeholder(placeholder)
