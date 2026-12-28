@@ -2729,3 +2729,42 @@ func TestTasksInboxAckAll(t *testing.T) {
 		t.Fatalf("ack-all call = %s", got)
 	}
 }
+
+// The view switch is on a phone too, so the Queue and Inbox views are
+// reachable on a narrow screen.
+func TestTasksViewSwitchVisibleOnPhone(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "tq1", SpaceID: "sp1", Number: 1, Position: 0, Title: "Alpha", State: tasks.StateQueued},
+	}
+	svc, _ := queueMockServer(t, list, map[string]tasks.TaskExplain{"tq1": {State: tasks.StateQueued}}, nil)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "ios"
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "sp1", loaded: true, view: "list",
+		spaces: []tasks.Space{{ID: "sp1", Name: "demo"}},
+		list:   list,
+	}
+	a.screen.Set(ScreenTasks)
+
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if !tt.HasText(S("tasks.view.queue")) {
+		t.Fatalf("phone tasks page missing the Queue chip; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.view.queue")); err != nil {
+		t.Fatalf("click queue chip: %v", err)
+	}
+	tt.Frame()
+	if a.tasks.view != "queue" {
+		t.Fatalf("view = %q, want queue after tapping the chip", a.tasks.view)
+	}
+	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading })
+}

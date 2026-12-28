@@ -2306,9 +2306,7 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 			})
 		}
 		ui.Box().Style(s.Grow(1))
-		if !a.phone() && a.wideLayout {
-			a.tasksViewSwitch(t)
-		}
+		a.tasksViewSwitch(t)
 		search := a.formInput(sig)
 		search.Placeholder(S("tasks.search"))
 		search.Label(S("tasks.search"))
