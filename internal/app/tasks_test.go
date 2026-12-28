@@ -3094,6 +3094,128 @@ func TestCreateTaskFromSessionPrefills(t *testing.T) {
 
 // The phone home shows the scheduler's running and queued counts on two cards
 // above the list, with the pause switch beside the status.
+func TestTaskDetailStopAndOpenSession(t *testing.T) {
+	var cancelCalls int32
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/v1/tasks/t1" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"task": tasks.Task{ID: "t1", SpaceID: "s1", Title: "running task", State: tasks.StateRunning, Revision: 1},
+				"runs": []tasks.Run{{
+					ID: "r1", TaskID: "t1", State: tasks.RunRunning, Phase: "working",
+					Workspace: tasks.Workspace{WorkspaceID: "ws_1"},
+				}},
+			})
+		case r.URL.Path == "/v1/tasks/t1/cancel" && r.Method == http.MethodPost:
+			atomic.AddInt32(&cancelCalls, 1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: "t1", State: tasks.StateRunning}})
+		case r.URL.Path == "/v1/task-events":
+			_, _ = w.Write([]byte(`{"events":[],"last":0}`))
+		case r.URL.Path == "/v1/tasks/t1/changes":
+			_, _ = w.Write([]byte(`{"changes":{"git":false}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer svc.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.client.SeedSessions("relay", []core.Session{{
+		ID: "sess-1", Source: "relay", Title: "task session", Workspace: "ws_1", Status: core.StatusWorking,
+	}})
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "s1", loaded: true}
+	a.screen.Set(ScreenTasks)
+
+	a.openTaskDetail("t1")
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil && len(a.tasks.runs) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.action.stop")) || !tt.HasText(S("tasks.action.openSession")) {
+		t.Fatalf("detail missing Stop/Open session; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.action.stop")); err != nil {
+		t.Fatalf("click stop: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return atomic.LoadInt32(&cancelCalls) > 0 && !a.tasks.busy
+	})
+	tt.Frame()
+	if err := tt.Click(S("tasks.action.openSession")); err != nil {
+		t.Fatalf("click open session: %v", err)
+	}
+	want := core.SessionKey{Source: "relay", ID: "sess-1"}
+	waitForApp(t, a, func() bool {
+		return a.hasSel.Get() && a.selected.Get() == want
+	})
+}
+
+// A conflict run shows the warning block with Retry merge, which posts merge.
+func TestTaskDetailConflictShowsRetry(t *testing.T) {
+	var mergeCalls int32
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/v1/tasks/t1" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"task": tasks.Task{ID: "t1", SpaceID: "s1", Title: "conflicted", State: tasks.StateReview, Revision: 1},
+				"runs": []tasks.Run{{
+					ID: "r1", TaskID: "t1", State: tasks.RunDone,
+					Delivery: tasks.Delivery{Integration: "conflict", Note: "merge conflict: CONFLICT (content)"},
+				}},
+			})
+		case r.URL.Path == "/v1/tasks/t1/merge" && r.Method == http.MethodPost:
+			atomic.AddInt32(&mergeCalls, 1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: "t1", State: tasks.StateDone}})
+		case r.URL.Path == "/v1/task-events":
+			_, _ = w.Write([]byte(`{"events":[],"last":0}`))
+		case r.URL.Path == "/v1/tasks/t1/changes":
+			_, _ = w.Write([]byte(`{"changes":{"git":false}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer svc.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "s1", loaded: true}
+	a.screen.Set(ScreenTasks)
+
+	a.openTaskDetail("t1")
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil && len(a.tasks.runs) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.conflict.title")) || !tt.HasText(S("tasks.conflict.retry")) {
+		t.Fatalf("detail missing conflict block; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.conflict.retry")); err != nil {
+		t.Fatalf("click retry merge: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return atomic.LoadInt32(&mergeCalls) > 0
+	})
+}
+
 func TestTasksPhoneShowsStats(t *testing.T) {
 	var mu sync.Mutex
 	var patches []map[string]any

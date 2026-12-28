@@ -16,6 +16,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/relay"
 	"github.com/vst93/roost/internal/tasks"
@@ -404,14 +405,15 @@ type tasksOverview struct {
 	// detailTab is the open detail's tab: "" or "activity", "changes", or
 	// "runs". changes holds the latest TaskChanges read for the open task,
 	// and patch is the expanded file's diff named by patchPath.
-	detailTab  string
-	changes    *tasks.TaskChanges
-	changesErr string
-	patch      string
-	patchErr   string
-	patchPath  string
-	busy       bool
-	actionErr  string
+	detailTab   string
+	changes     *tasks.TaskChanges
+	changesErr  string
+	patch       string
+	patchErr    string
+	patchPath   string
+	busy        bool
+	actionErr   string
+	sessionHint string
 
 	// Follow-up input in the detail view: a comment, or a steer while a run
 	// is active.
@@ -643,6 +645,7 @@ func (a *App) openTasks() {
 			t.events = nil
 			t.detailErr = ""
 			t.actionErr = ""
+			t.sessionHint = ""
 			t.managing = false
 			t.spaceEdit = ""
 			t.sf = nil
@@ -989,6 +992,7 @@ func (a *App) refreshTasks() {
 		t.events = nil
 		t.detailErr = ""
 		t.actionErr = ""
+		t.sessionHint = ""
 		t.managing = false
 		t.spaceEdit = ""
 		t.sf = nil
@@ -1161,6 +1165,7 @@ func (a *App) openTaskDetail(id string) {
 	t.events = nil
 	t.detailErr = ""
 	t.actionErr = ""
+	t.sessionHint = ""
 	t.moveState = ""
 	t.moveSig = nil
 	t.detailTab = "activity"
@@ -1354,6 +1359,7 @@ func (a *App) reloadTaskDetail(id string) {
 				return
 			}
 			cur.detailErr = ""
+			cur.sessionHint = ""
 			cur.detail = &task
 			cur.runs = runs
 			cur.events = tailEvents(events, 20)
@@ -1553,6 +1559,7 @@ func (a *App) closeTaskDetail() {
 	t.events = nil
 	t.detailErr = ""
 	t.actionErr = ""
+	t.sessionHint = ""
 	t.moveState = ""
 	t.moveSig = nil
 	t.detailTab = "activity"
@@ -1598,6 +1605,7 @@ func (a *App) runTaskAction(id, action, candidate string) {
 	}
 	t.busy = true
 	t.actionErr = ""
+	t.sessionHint = ""
 	t.detailRev++
 	rev := t.detailRev
 	a.refresh()
@@ -1647,6 +1655,7 @@ func (a *App) runTaskMove(id, state string) {
 	}
 	t.busy = true
 	t.actionErr = ""
+	t.sessionHint = ""
 	t.detailRev++
 	rev := t.detailRev
 	a.refresh()
@@ -2166,7 +2175,7 @@ func (a *App) tasksSignature() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.view, t.query)
+	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.sessionHint, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.view, t.query)
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
 	if t.host != nil {
 		fmt.Fprintf(&b, "h:%t:%d:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued, t.host.MaxConcurrency)
@@ -2209,7 +2218,7 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
 	}
 	for _, r := range t.runs {
-		fmt.Fprintf(&b, "r:%s:%s:%s:%s:%t;", r.ID, r.State, r.Delivery.CandidateSHA, r.Delivery.Integration, r.Delivery.Pushed)
+		fmt.Fprintf(&b, "r:%s:%s:%s:%s:%t:%s:%s;", r.ID, r.State, r.Delivery.CandidateSHA, r.Delivery.Integration, r.Delivery.Pushed, r.Workspace.WorkspaceID, r.Delivery.Note)
 	}
 	for _, ev := range t.events {
 		fmt.Fprintf(&b, "v:%d:%s;", ev.Seq, ev.Kind)
@@ -3138,6 +3147,7 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok 
 	}
 	t.busy = true
 	t.actionErr = ""
+	t.sessionHint = ""
 	a.refresh()
 	parent := a.ctx
 	if parent == nil {
@@ -4085,6 +4095,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 			}
 		})
 	})
+	a.taskDetailConflict(t)
 	a.taskDetailActions(t)
 	a.taskDetailFollowUp(t)
 }
@@ -4529,6 +4540,28 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 				a.taskAction(ex.action)
 			})
 		}
+		if len(t.runs) > 0 {
+			last := t.runs[len(t.runs)-1]
+			if last.Workspace.WorkspaceID != "" {
+				ob := a.button(S("tasks.action.openSession")).Disabled(t.busy)
+				ob.OnClick(func() {
+					if t.busy {
+						return
+					}
+					a.openTaskSession(t)
+				})
+			}
+			if last.State == tasks.RunRunning || last.State == tasks.RunStarting || last.State == tasks.RunQueued {
+				sb := a.button(S("tasks.action.stop")).Disabled(t.busy)
+				sb = sb.Style(s.TextColor(a.pal.Danger), s.FontWeight(s.Bold))
+				sb.OnClick(func() {
+					if t.busy {
+						return
+					}
+					a.taskAction("cancel")
+				})
+			}
+		}
 		move := ui.Combobox(moveSig, func() []string { return labelsOf(moveStates, moveStateLabel) })
 		move.Label(S("tasks.move"))
 		move.Element = move.Element.Style(s.Width(110))
@@ -4546,6 +4579,127 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 	})
 	if t.actionErr != "" {
 		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+	}
+	if t.sessionHint != "" {
+		ui.Text(t.sessionHint).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(3))
+	}
+}
+
+// latestTaskRun returns the newest run of the open task, when there is one.
+func latestTaskRun(t *tasksOverview) (tasks.Run, bool) {
+	if t == nil || len(t.runs) == 0 {
+		return tasks.Run{}, false
+	}
+	return t.runs[len(t.runs)-1], true
+}
+
+// taskWorkspaceSession finds the roost session bound to a herdr workspace.
+func (a *App) taskWorkspaceSession(ws string) (core.Session, bool) {
+	if ws == "" || a.client == nil {
+		return core.Session{}, false
+	}
+	for _, sess := range a.client.Sessions() {
+		if sess.Workspace == ws {
+			return sess, true
+		}
+	}
+	return core.Session{}, false
+}
+
+// openTaskSession opens the roost session of the latest run's herdr
+// workspace. When the local snapshot does not have it, the connected sources
+// are refreshed once and the lookup is tried again.
+func (a *App) openTaskSession(t *tasksOverview) {
+	last, ok := latestTaskRun(t)
+	if !ok || last.Workspace.WorkspaceID == "" {
+		return
+	}
+	ws := last.Workspace.WorkspaceID
+	t.sessionHint = ""
+	id, rev := t.task, t.detailRev
+	if sess, ok := a.taskWorkspaceSession(ws); ok {
+		a.openSessionFromTask(sess.Key())
+		return
+	}
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		if a.client != nil {
+			for _, conn := range a.client.Conns() {
+				if conn.State == client.StateConnected {
+					_ = a.client.Refresh(ctx, conn.Source.ID)
+				}
+			}
+		}
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || !cur.open || cur.task != id || cur.detailRev != rev {
+				return
+			}
+			if sess, ok := a.taskWorkspaceSession(ws); ok {
+				cur.sessionHint = ""
+				a.openSessionFromTask(sess.Key())
+				return
+			}
+			cur.sessionHint = S("tasks.openSession.missing")
+			a.bump()
+		})
+	}()
+}
+
+// openSessionFromTask leaves the tasks view and opens the session.
+func (a *App) openSessionFromTask(k core.SessionKey) {
+	a.closeTasks()
+	a.open(k)
+	if a.phone() {
+		a.screen.Set(ScreenChat)
+	}
+}
+
+// taskDetailConflict shows the merge-conflict block above the detail actions,
+// or a muted hint when the branch is not merged yet.
+func (a *App) taskDetailConflict(t *tasksOverview) {
+	last, ok := latestTaskRun(t)
+	if !ok {
+		return
+	}
+	switch last.Delivery.Integration {
+	case "conflict":
+		ui.Column().Style(
+			s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8, Space12), s.Radius(RadiusCard),
+			s.Background(a.pal.Working.Alpha(.14)),
+			s.BorderWidth(1), s.BorderColor(a.pal.Working.Alpha(.30)),
+		).Children(func() {
+			ui.Text(S("tasks.conflict.title")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Working))
+			if note := strings.TrimSpace(clipRunes(last.Delivery.Note, 160)); note != "" {
+				ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
+			}
+			ui.Text(S("tasks.conflict.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(3))
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+				if last.Workspace.WorkspaceID != "" {
+					ob := a.button(S("tasks.action.openSession")).Disabled(t.busy)
+					ob.OnClick(func() {
+						if t.busy {
+							return
+						}
+						a.openTaskSession(t)
+					})
+				}
+				rb := a.button(S("tasks.conflict.retry")).Disabled(t.busy)
+				rb.OnClick(func() {
+					if t.busy {
+						return
+					}
+					a.taskAction("merge")
+				})
+			})
+		})
+	case "unmerged":
+		ui.Text(S("tasks.integrationHint.unmerged")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 	}
 }
 
