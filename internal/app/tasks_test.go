@@ -1944,3 +1944,148 @@ func TestTaskDetailFollowupUsesFollowupAction(t *testing.T) {
 	}
 	mu.Unlock()
 }
+
+// Agents are listed in the space manager's Agents block and a new one is
+// created from the agent form with the kind, model and instructions typed in.
+func TestAgentsListedAndCreatedFromTasksWindow(t *testing.T) {
+	var mu sync.Mutex
+	var postBodies []string
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case r.URL.Path == "/v1/task-agents" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"agents":[{"id":"ag_1","name":"Reviewer","kind":"pi","model":"","args":"","instructions":"","revision":1}]}`))
+		case r.URL.Path == "/v1/task-agents" && r.Method == http.MethodPost:
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			postBodies = append(postBodies, string(b))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"agent":{"id":"ag_2","name":"Builder","kind":"codex","instructions":"be brief","revision":1}}`))
+		case r.URL.Path == "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"s1","name":"demo","revision":1}]}`))
+		case r.URL.Path == "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer svc.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay"}
+	a.screen.Set(ScreenTasks)
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks.loaded && !a.tasks.loading && len(a.tasks.agents) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText("Reviewer") {
+		t.Fatalf("agent row missing; texts = %q", tt.Texts())
+	}
+	if !tt.HasText(S("tasks.agents.new")) || !tt.HasText(S("tasks.agents.title")+" · 1") {
+		t.Fatalf("agents heading missing; texts = %q", tt.Texts())
+	}
+
+	a.openAgentForm(nil)
+	a.tasks.af.Name = "Builder"
+	a.tasks.af.Kind = "codex"
+	a.tasks.af.Instructions = "be brief"
+	a.saveAgentForm()
+	waitForApp(t, a, func() bool {
+		return a.tasks.af == nil && !a.tasks.agentsBusy && len(a.tasks.agents) == 1
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(postBodies) != 1 {
+		t.Fatalf("post bodies = %v", postBodies)
+	}
+	var body struct {
+		Name         string `json:"name"`
+		Kind         string `json:"kind"`
+		Instructions string `json:"instructions"`
+	}
+	if err := json.Unmarshal([]byte(postBodies[0]), &body); err != nil {
+		t.Fatalf("post body %q: %v", postBodies[0], err)
+	}
+	if body.Name != "Builder" || body.Kind != "codex" || body.Instructions != "be brief" {
+		t.Fatalf("agent post body = %+v", body)
+	}
+}
+
+// Saving the space form sends the assigned agent id in the request body.
+func TestSpaceFormSendsAgentID(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []string
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/task-spaces" {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			bodies = append(bodies, string(b))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"space":{"id":"sp_new","name":"demo","agent":"pi","agent_id":"ag_1","target_branch":"main","revision":1}}`))
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case "/v1/task-agents":
+			_, _ = w.Write([]byte(`{"agents":[{"id":"ag_1","name":"Reviewer","kind":"pi","revision":1}]}`))
+		case "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer svc.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", managing: true}
+	a.screen.Set(ScreenTasks)
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks.loaded && !a.tasks.loading && len(a.tasks.agents) == 1
+	})
+	a.openSpaceForm("new")
+	a.tasks.sf.Name = "demo"
+	a.tasks.sf.BaseDir = t.TempDir()
+	a.tasks.sf.Branch = "main"
+	a.tasks.sf.Agent = "pi"
+	a.tasks.sf.AgentID = "ag_1"
+	a.saveSpace()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		n := len(bodies)
+		mu.Unlock()
+		return n == 1 && a.tasks.sf == nil
+	})
+	if a.tasks.spaceErr != "" {
+		t.Fatalf("spaceErr=%q", a.tasks.spaceErr)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(bodies[0], `"agent_id":"ag_1"`) {
+		t.Fatalf("space post body missing agent_id: %s", bodies[0])
+	}
+}

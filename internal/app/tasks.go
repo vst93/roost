@@ -407,6 +407,8 @@ type tasksOverview struct {
 	newPrioSig     *ui.Signal[string]
 	newDelivery    string
 	newDeliverySig *ui.Signal[string]
+	newAgentID     string
+	newAgentSig    *ui.Signal[string]
 
 	// Space management: managing swaps the list for the spaces view, and
 	// spaceEdit is the open form ("" none, "new" create, else space id).
@@ -415,6 +417,16 @@ type tasksOverview struct {
 	spaceErr  string
 	delID     string
 	sf        *spaceForm
+
+	// Agents live beside spaces: the list from GET /v1/task-agents, the open
+	// form ("" closed, "new" create, else agent id), and the model catalog
+	// loaded for the form's current kind.
+	agents         []tasks.Agent
+	agentEdit      string
+	af             *agentForm
+	agentsBusy     bool
+	agentModels    []string
+	agentModelsFor string
 
 	// Edit form: taskEdit swaps the detail body for tf's fields.
 	taskEdit bool
@@ -441,6 +453,8 @@ type taskForm struct {
 	Acceptance  string
 	Priority    string
 	Delivery    string
+	AgentID     string
+	AgentSig    *ui.Signal[string]
 	err         string
 	busy        bool
 	titleSig    *ui.Signal[string]
@@ -459,6 +473,7 @@ type spaceForm struct {
 	BaseDir      string
 	Branch       string
 	Agent        string
+	AgentID      string
 	Model        string
 	Args         string
 	Concurrency  string
@@ -494,10 +509,29 @@ type spaceForm struct {
 	dirSig      *ui.Signal[string]
 	branchSig   *ui.Signal[string]
 	agentSig    *ui.Signal[string]
+	agentIDName *ui.Signal[string]
 	concSig     *ui.Signal[string]
 	setupSig    *ui.Signal[string]
 	verifySig   *ui.Signal[string]
 	cleanupSig  *ui.Signal[string]
+}
+
+// agentForm is the agent create/edit form's state, mirroring spaceForm.
+type agentForm struct {
+	ID           string
+	Name         string
+	Kind         string
+	Model        string
+	Args         string
+	Instructions string
+	revision     int64
+	busy         bool
+	err          string
+	nameSig      *ui.Signal[string]
+	kindSig      *ui.Signal[string]
+	modelSig     *ui.Signal[string]
+	argsSig      *ui.Signal[string]
+	instrSig     *ui.Signal[string]
 }
 
 func (a *App) openTasks() {
@@ -568,6 +602,8 @@ func (a *App) openTasks() {
 			t.sf = nil
 			t.spaceErr = ""
 			t.delID = ""
+			t.agentEdit = ""
+			t.af = nil
 		}
 	}
 	// The archived state stays; only the data is reread so a reopened window
@@ -588,6 +624,7 @@ func (a *App) openTaskCreate() {
 	t.newPriority = ""
 	t.newDeps = nil
 	t.newDelivery = ""
+	t.newAgentID = ""
 	t.autoStart = true
 	t.createErr = ""
 	t.createBusy = false
@@ -595,6 +632,7 @@ func (a *App) openTaskCreate() {
 	t.bodySig = ui.NewSignal("")
 	t.newPrioSig = ui.NewSignal("")
 	t.newDeliverySig = ui.NewSignal(deliveryChoiceLabel(""))
+	t.newAgentSig = ui.NewSignal(a.agentLabel(t, ""))
 	a.refresh()
 }
 
@@ -609,11 +647,13 @@ func (a *App) closeTaskCreate() {
 	t.newPriority = ""
 	t.newDeps = nil
 	t.newDelivery = ""
+	t.newAgentID = ""
 	t.createErr = ""
 	t.titleSig = nil
 	t.bodySig = nil
 	t.newPrioSig = nil
 	t.newDeliverySig = nil
+	t.newAgentSig = nil
 	a.refresh()
 }
 
@@ -651,6 +691,7 @@ func (a *App) createTask() {
 	autoStart := t.autoStart
 	deps := append([]string(nil), t.newDeps...)
 	delivery := t.newDelivery
+	agentID := t.newAgentID
 	t.createBusy = true
 	t.createErr = ""
 	a.refresh()
@@ -663,7 +704,7 @@ func (a *App) createTask() {
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		created, err := cl.CreateTask(ctx, tasks.Task{
-			SpaceID: space, Title: title, Body: body, Priority: prio, Delivery: delivery, Deps: deps,
+			SpaceID: space, AgentID: agentID, Title: title, Body: body, Priority: prio, Delivery: delivery, Deps: deps,
 		})
 		if err == nil && autoStart {
 			_, _, _ = cl.TaskAction(ctx, created.ID, "start", "")
@@ -685,11 +726,13 @@ func (a *App) createTask() {
 			cur.newPriority = ""
 			cur.newDeps = nil
 			cur.newDelivery = ""
+			cur.newAgentID = ""
 			cur.createErr = ""
 			cur.titleSig = nil
 			cur.bodySig = nil
 			cur.newPrioSig = nil
 			cur.newDeliverySig = nil
+			cur.newAgentSig = nil
 			a.refreshTasks()
 		})
 	}()
@@ -715,6 +758,8 @@ func (a *App) backTasks() {
 		return
 	}
 	switch {
+	case t.af != nil && !t.af.busy:
+		a.closeAgentForm()
 	case t.sf != nil && !t.sf.busy:
 		a.closeSpaceForm()
 	case t.spaceEdit != "":
@@ -861,6 +906,10 @@ func (a *App) refreshTasks() {
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		spaces, err := cl.ListSpaces(ctx)
+		agents, agentErr := cl.ListAgents(ctx)
+		if agentErr != nil {
+			agents = nil
+		}
 		var list []tasks.Task
 		if err == nil && space != "" {
 			list, _, err = cl.ListTasks(ctx, tasks.TaskFilter{SpaceID: space})
@@ -871,13 +920,16 @@ func (a *App) refreshTasks() {
 				return
 			}
 			cur.loading = false
+			cur.agentsBusy = false
 			if err != nil {
 				cur.err = err.Error()
 				cur.spaces = nil
+				cur.agents = nil
 				cur.list = nil
 			} else {
 				cur.loaded = true
 				cur.spaces = spaces
+				cur.agents = agents
 				cur.list = list
 			}
 			if cur.hasActiveWork() {
@@ -1042,12 +1094,14 @@ func (a *App) openTaskEdit() {
 	tf := &taskForm{
 		ID: d.ID, Revision: d.Revision, SpaceID: d.SpaceID, Deps: d.Deps,
 		Title: d.Title, Body: d.Body, Acceptance: d.Acceptance, Priority: prio, Delivery: d.Delivery,
+		AgentID: d.AgentID,
 	}
 	tf.titleSig = ui.NewSignal(tf.Title)
 	tf.bodySig = ui.NewSignal(tf.Body)
 	tf.acceptSig = ui.NewSignal(tf.Acceptance)
 	tf.prioSig = ui.NewSignal(tf.Priority)
 	tf.deliverySig = ui.NewSignal(deliveryChoiceLabel(tf.Delivery))
+	tf.AgentSig = ui.NewSignal(a.agentLabel(t, tf.AgentID))
 	t.tf = tf
 	t.taskEdit = true
 	a.refresh()
@@ -1096,7 +1150,7 @@ func (a *App) saveTaskEdit() {
 	}
 	id := tf.ID
 	patch := tasks.Task{
-		ID: id, Revision: tf.Revision, SpaceID: tf.SpaceID, Deps: tf.Deps,
+		ID: id, Revision: tf.Revision, SpaceID: tf.SpaceID, AgentID: tf.AgentID, Deps: tf.Deps,
 		Title: title, Body: tf.Body, Acceptance: tf.Acceptance, Priority: prio, Delivery: tf.Delivery,
 	}
 	tf.busy = true
@@ -1396,6 +1450,77 @@ func needsYou(tk tasks.Task) bool {
 // taskAgentChoices are the agent kinds offered as suggestions in the space form.
 var taskAgentChoices = []string{"claude", "codex", "pi", "dsh", "hermes"}
 
+// agentKinds are the kinds a configured agent may run.
+var agentKinds = []string{"pi", "codex", "claude"}
+
+// tfAgentID is the agent assigned in the open task edit form.
+func (t *tasksOverview) tfAgentID() string {
+	if t.tf == nil {
+		return ""
+	}
+	return t.tf.AgentID
+}
+
+// taskAgentByID finds one listed agent.
+func (a *App) taskAgentByID(t *tasksOverview, id string) (tasks.Agent, bool) {
+	if t == nil || id == "" {
+		return tasks.Agent{}, false
+	}
+	for _, ag := range t.agents {
+		if ag.ID == id {
+			return ag, true
+		}
+	}
+	return tasks.Agent{}, false
+}
+
+// agentOptionIDs are the assignable agents as ids, "" first for space default.
+func (a *App) agentOptionIDs(t *tasksOverview) []string {
+	ids := []string{""}
+	if t != nil {
+		for _, ag := range t.agents {
+			if ag.ID != "" {
+				ids = append(ids, ag.ID)
+			}
+		}
+	}
+	return ids
+}
+
+// agentLabel is the display name for an assigned agent id.
+func (a *App) agentLabel(t *tasksOverview, id string) string {
+	if id == "" {
+		return S("tasks.agent.none")
+	}
+	if ag, ok := a.taskAgentByID(t, id); ok {
+		if ag.Name != "" {
+			return ag.Name
+		}
+		return ag.ID
+	}
+	return id
+}
+
+// agentOptionLabels are the combobox labels matching agentOptionIDs.
+func (a *App) agentOptionLabels(t *tasksOverview) []string {
+	ids := a.agentOptionIDs(t)
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = a.agentLabel(t, id)
+	}
+	return out
+}
+
+// agentIDByLabel maps a combobox's shown label back to the agent id.
+func (a *App) agentIDByLabel(t *tasksOverview, shown string) (string, bool) {
+	for _, id := range a.agentOptionIDs(t) {
+		if a.agentLabel(t, id) == shown {
+			return id, true
+		}
+	}
+	return "", false
+}
+
 // tasksChip is a pill that reads as one choice among a row of them.
 func (a *App) tasksChip(label string, active bool, onClick func()) {
 	ink, bg := a.pal.Text2, a.pal.Elevated
@@ -1492,7 +1617,9 @@ func (a *App) tasksFormDialog() {
 				err = t.tf.err
 				delivery = t.tf.Delivery
 			}
-			return "t|" + busy + "|" + err + "|" + t.detail.ID + "|dl:" + delivery
+			return "t|" + busy + "|" + err + "|" + t.detail.ID + "|dl:" + delivery + "|ag:" + t.tfAgentID()
+		case t.agentEdit != "" && t.af != nil:
+			return agentFormDialogKey(t.af, t.agentModelsFor, len(t.agentModels))
 		case t.spaceEdit != "" && t.sf != nil:
 			return spaceFormDialogKey(t.sf) + t.spaceEdit
 		}
@@ -1521,6 +1648,14 @@ func (a *App) tasksFormDialog() {
 			} else {
 				title = S("tasks.spaces.edit")
 			}
+		case "a":
+			width = 580
+			height = min(float32(680), h*0.84)
+			if t.agentEdit == "new" {
+				title = S("tasks.agents.new")
+			} else {
+				title = S("tasks.edit")
+			}
 		}
 		ui.Overlay(func() {
 			// Same opaque window under it, so no blur to pay for.
@@ -1546,6 +1681,8 @@ func (a *App) tasksFormDialog() {
 							a.taskEditForm(t)
 						case "s":
 							a.tasksSpaceForm(t)
+						case "a":
+							a.tasksAgentForm(t)
 						}
 					})
 				})
@@ -1574,7 +1711,17 @@ func spaceFormDialogKey(sf *spaceForm) string {
 	fmt.Fprintf(&b, "|br:%s", strings.Join(sf.branches, ","))
 	fmt.Fprintf(&b, "|m:%s:%d:%t", sf.modelsFor, len(sf.models), sf.modelsBusy)
 	fmt.Fprintf(&b, "|dl:%s", sf.Delivery)
+	fmt.Fprintf(&b, "|ag:%s", sf.AgentID)
 	return b.String()
+}
+
+// agentFormDialogKey covers the agent form's non-typing state so typing keeps
+// the card stable. Text fields are left out on purpose.
+func agentFormDialogKey(af *agentForm, modelsFor string, models int) string {
+	if af == nil {
+		return ""
+	}
+	return fmt.Sprintf("a|%s|%t|%s|%s|%s|%d", af.ID, af.busy, af.err, af.Kind, modelsFor, models)
 }
 
 // closeTasksForm dismisses whichever form is floating over the window.
@@ -1588,6 +1735,8 @@ func (a *App) closeTasksForm() {
 		a.closeTaskCreate()
 	case t.taskEdit:
 		a.closeTaskEdit()
+	case t.agentEdit != "":
+		a.closeAgentForm()
 	case t.spaceEdit != "":
 		a.closeSpaceForm()
 	}
@@ -1656,12 +1805,16 @@ func (a *App) tasksSignature() string {
 	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.view, t.query)
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
 	if t.tf != nil {
-		fmt.Fprintf(&b, "tf:%t:%s|", t.tf.busy, t.tf.err)
+		fmt.Fprintf(&b, "tf:%t:%s:%s|", t.tf.busy, t.tf.err, t.tf.AgentID)
+	}
+	fmt.Fprintf(&b, "ag:%t:%s|", t.agentsBusy, t.agentEdit)
+	if t.af != nil {
+		fmt.Fprintf(&b, "af:%s:%s:%s:%t:%s|", t.af.ID, t.af.Name, t.af.Kind, t.af.busy, t.af.err)
 	}
 	fmt.Fprintf(&b, "m:%t:%s:%s:%s|", t.managing, t.spaceEdit, t.delID, t.spaceErr)
 	if t.sf != nil {
-		fmt.Fprintf(&b, "f:%t:%s:%s:%s:%s:%t:%s:%t:%s:%t:%s:%d|",
-			t.sf.busy, t.sf.err, t.sf.BaseDir, t.sf.Branch, t.sf.Agent,
+		fmt.Fprintf(&b, "f:%t:%s:%s:%s:%s:%s:%t:%s:%t:%s:%t:%s:%d|",
+			t.sf.busy, t.sf.err, t.sf.BaseDir, t.sf.Branch, t.sf.Agent, t.sf.AgentID,
 			t.sf.picking, t.sf.listDir, t.sf.listBusy, t.sf.listErr,
 			t.sf.inspectBusy, t.sf.inspectErr, len(t.sf.branches))
 		if t.sf.repo != nil {
@@ -1691,6 +1844,9 @@ func (a *App) tasksSignature() string {
 	}
 	for _, sp := range t.spaces {
 		fmt.Fprintf(&b, "s:%s:%s;", sp.ID, sp.Name)
+	}
+	for _, ag := range t.agents {
+		fmt.Fprintf(&b, "ag:%s:%s:%s;", ag.ID, ag.Name, ag.Kind)
 	}
 	for _, tk := range t.list {
 		fmt.Fprintf(&b, "t:%s:%s:%s;", tk.ID, tk.State, tk.Title)
@@ -1756,6 +1912,8 @@ func (a *App) tasksBody() {
 		} else {
 			ui.Text(S("tasks.noService")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		}
+	case t.agentEdit != "" && a.phone():
+		a.tasksAgentForm(t)
 	case t.spaceEdit != "" && a.phone():
 		a.tasksSpacesBody(t)
 	case t.creating && a.phone():
@@ -1978,6 +2136,7 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 					}
 				})
 			})
+			a.tasksAgentsSection(t)
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(Space12), s.Height(s.Fill)).Children(func() {
 			name := ""
@@ -2265,6 +2424,19 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 			a.spaceHint(S("tasks.field.deliveryHint"))
 		})
 		a.taskDepsField(t.list, &t.newDeps, "")
+		if t.newAgentSig == nil {
+			t.newAgentSig = ui.NewSignal(a.agentLabel(t, t.newAgentID))
+		}
+		agentSig := t.newAgentSig
+		ui.Watch(func() string { return agentSig.Get() }, func(v, _ string) {
+			if id, ok := a.agentIDByLabel(t, v); ok {
+				t.newAgentID = id
+			}
+		})
+		agentPick := ui.Combobox(agentSig, func() []string { return a.agentOptionLabels(t) })
+		agentPick.Label(S("tasks.field.agent")).Placeholder(S("tasks.agent.none"))
+		agentPick.Element = agentPick.Element.Style(s.Width(s.Fill))
+		a.spaceField("tasks.field.agent", agentPick)
 		auto := ui.NewSignal(t.autoStart)
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Checkbox(auto, S("tasks.create.autoStart")).Style(s.FontSize(12))
@@ -2519,6 +2691,19 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				delField.Children(func() {
 					a.spaceHint(S("tasks.field.deliveryHint"))
 				})
+				if tf.AgentSig == nil {
+					tf.AgentSig = ui.NewSignal(a.agentLabel(t, tf.AgentID))
+				}
+				agentSig := tf.AgentSig
+				ui.Watch(func() string { return agentSig.Get() }, func(v, _ string) {
+					if id, ok := a.agentIDByLabel(t, v); ok {
+						tf.AgentID = id
+					}
+				})
+				agentPick := ui.Combobox(agentSig, func() []string { return a.agentOptionLabels(t) })
+				agentPick.Label(S("tasks.field.agent")).Placeholder(S("tasks.agent.none"))
+				agentPick.Element = agentPick.Element.Style(s.Width(s.Fill))
+				a.spaceField("tasks.field.agent", agentPick)
 				a.taskDepsField(t.list, &tf.Deps, tf.ID)
 			})
 		})
@@ -2819,6 +3004,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.nameTouched = id != "new"
 	sf.Model = ""
 	sf.Args = ""
+	sf.AgentID = ""
 	sf.models = nil
 	sf.modelsFor = ""
 	if id != "new" {
@@ -2832,6 +3018,7 @@ func (a *App) openSpaceForm(id string) {
 			sf.BaseDir = sp.BaseDir
 			sf.Branch = sp.TargetBranch
 			sf.Agent = sp.Agent
+			sf.AgentID = sp.AgentID
 			sf.Model = sp.Model
 			sf.Args = sp.AgentArgs
 			if sp.Concurrency > 0 {
@@ -2856,6 +3043,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.dirSig = ui.NewSignal(sf.BaseDir)
 	sf.branchSig = ui.NewSignal(sf.Branch)
 	sf.agentSig = ui.NewSignal(sf.Agent)
+	sf.agentIDName = ui.NewSignal(a.agentLabel(t, sf.AgentID))
 	sf.concSig = ui.NewSignal(sf.Concurrency)
 	sf.setupSig = ui.NewSignal(sf.Setup)
 	sf.verifySig = ui.NewSignal(sf.Verify)
@@ -3190,6 +3378,7 @@ func (a *App) saveSpace() {
 	sp.BaseDir = dir
 	sp.TargetBranch = branch
 	sp.Agent = agent
+	sp.AgentID = sf.AgentID
 	sp.Model = sf.Model
 	sp.AgentArgs = sf.Args
 	sp.Concurrency = conc
@@ -3305,44 +3494,396 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 	}
 	if len(t.spaces) == 0 && !t.loading {
 		ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+	} else {
+		ui.ScrollView().Key("tasks-spaces").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+				for _, sp := range t.spaces {
+					sp := sp
+					ui.Row().Key(sp.ID).Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space8, Space8)).Children(func() {
+						ui.Column().Style(s.Gap(Space4), s.Grow(1), s.MinWidth(0)).Children(func() {
+							name := sp.Name
+							if name == "" {
+								name = sp.ID
+							}
+							ui.Text(name).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+							ui.Text(sp.BaseDir).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+							meta := sp.TargetBranch + " · " + sp.Agent
+							if sp.Model != "" {
+								meta += " · " + sp.Model
+							}
+							meta = spaceDeliveryMeta(sp.Delivery, meta)
+							ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true))
+						})
+						a.button(S("tasks.spaces.edit")).OnClick(func() {
+							a.openSpaceForm(sp.ID)
+						})
+						label := S("tasks.spaces.delete")
+						if t.delID == sp.ID {
+							label = S("tasks.spaces.confirm")
+						}
+						a.button(label).OnClick(func() {
+							if t.delID != sp.ID {
+								t.delID = sp.ID
+								a.refresh()
+								return
+							}
+							a.deleteSpace(sp.ID)
+						})
+					})
+				}
+			})
+		})
+	}
+	a.tasksAgentsSection(t)
+}
+
+// tasksAgentsSection is the Agents block at the bottom of the space manager:
+// a heading with the count, the new-agent action, and the agent rows.
+func (a *App) tasksAgentsSection(t *tasksOverview) {
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Text(S("tasks.agents.title")+" · "+strconv.Itoa(len(t.agents))).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1))
+		a.button(S("tasks.agents.new")).OnClick(func() {
+			a.openAgentForm(nil)
+		})
+	})
+	if len(t.agents) == 0 {
+		ui.Text(S("tasks.agents.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(3))
 		return
 	}
-	ui.ScrollView().Key("tasks-spaces").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-			for _, sp := range t.spaces {
-				sp := sp
-				ui.Row().Key(sp.ID).Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space8, Space8)).Children(func() {
-					ui.Column().Style(s.Gap(Space4), s.Grow(1), s.MinWidth(0)).Children(func() {
-						name := sp.Name
-						if name == "" {
-							name = sp.ID
-						}
-						ui.Text(name).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-						ui.Text(sp.BaseDir).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-						meta := sp.TargetBranch + " · " + sp.Agent
-						if sp.Model != "" {
-							meta += " · " + sp.Model
-						}
-						meta = spaceDeliveryMeta(sp.Delivery, meta)
-						ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true))
-					})
-					a.button(S("tasks.spaces.edit")).OnClick(func() {
-						a.openSpaceForm(sp.ID)
-					})
-					label := S("tasks.spaces.delete")
-					if t.delID == sp.ID {
-						label = S("tasks.spaces.confirm")
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		for _, ag := range t.agents {
+			ag := ag
+			row := ui.Row().Key(ag.ID).Style(
+				s.Gap(Space8), s.Align(s.Center), s.Padding(Space8, Space8), s.Radius(RadiusCard),
+				s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+			)
+			row.Children(func() {
+				ui.Text(ag.Name+" · "+ag.Kind).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			})
+			row.OnClick(func() { a.openAgentForm(&ag) })
+		}
+	})
+}
+
+// openAgentForm shows the agent create/edit form; nil creates a blank agent.
+func (a *App) openAgentForm(ag *tasks.Agent) {
+	t := a.tasks
+	if t == nil {
+		return
+	}
+	af := &agentForm{Kind: "pi"}
+	if ag != nil {
+		af.ID = ag.ID
+		af.Name = ag.Name
+		af.Kind = ag.Kind
+		af.Model = ag.Model
+		af.Args = ag.Args
+		af.Instructions = ag.Instructions
+		af.revision = ag.Revision
+	}
+	af.nameSig = ui.NewSignal(af.Name)
+	af.kindSig = ui.NewSignal(af.Kind)
+	af.modelSig = ui.NewSignal(af.Model)
+	af.argsSig = ui.NewSignal(af.Args)
+	af.instrSig = ui.NewSignal(af.Instructions)
+	t.af = af
+	if ag != nil {
+		t.agentEdit = ag.ID
+	} else {
+		t.agentEdit = "new"
+	}
+	t.agentModels = nil
+	t.agentModelsFor = ""
+	a.loadAgentModels(af)
+	a.refresh()
+}
+
+// closeAgentForm leaves the agent form without saving.
+func (a *App) closeAgentForm() {
+	t := a.tasks
+	if t == nil || (t.af != nil && t.af.busy) {
+		return
+	}
+	t.agentEdit = ""
+	t.af = nil
+	t.agentModels = nil
+	t.agentModelsFor = ""
+	a.refresh()
+}
+
+// loadAgentModels fetches the model catalog for the form's current kind.
+func (a *App) loadAgentModels(af *agentForm) {
+	kind := strings.TrimSpace(af.Kind)
+	if kind == "" || a.tasks.agentModelsFor == kind {
+		return
+	}
+	t := a.tasks
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		return
+	}
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cat, err := tasks.NewClient(env.Base, env.hc, env.Token).AgentModels(ctx, kind)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.af != af {
+				return
+			}
+			if err == nil {
+				cur.agentModels = append([]string(nil), cat.Models...)
+				cur.agentModelsFor = kind
+				a.bump()
+			}
+		})
+	}()
+}
+
+// saveAgentForm creates or updates the agent in the open form, then reloads
+// agents and the open panel so space and task pickers update.
+func (a *App) saveAgentForm() {
+	t := a.tasks
+	if t == nil || t.af == nil || t.af.busy {
+		return
+	}
+	af := t.af
+	name := strings.TrimSpace(af.Name)
+	if name == "" {
+		af.err = S("tasks.agent.name") + " *"
+		a.refresh()
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		af.err = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	edit := t.agentEdit
+	payload := tasks.Agent{
+		ID: af.ID, Name: name, Kind: strings.TrimSpace(af.Kind), Model: strings.TrimSpace(af.Model),
+		Args: strings.TrimSpace(af.Args), Instructions: af.Instructions, Revision: af.revision,
+	}
+	if payload.Kind == "" {
+		payload.Kind = "pi"
+	}
+	af.busy = true
+	af.err = ""
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		var saved tasks.Agent
+		var err error
+		if edit == "new" {
+			saved, err = cl.CreateAgent(ctx, payload)
+		} else {
+			saved, err = cl.UpdateAgent(ctx, payload)
+		}
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.af != af {
+				return
+			}
+			af.busy = false
+			if err != nil {
+				af.err = err.Error()
+				a.bump()
+				return
+			}
+			cur.agentEdit = ""
+			cur.af = nil
+			cur.agentModels = nil
+			cur.agentModelsFor = ""
+			cur.agentsBusy = true
+			a.refresh()
+			go func() {
+				ctx2, cancel2 := context.WithTimeout(parent, 10*time.Second)
+				defer cancel2()
+				agents, lerr := cl.ListAgents(ctx2)
+				a.updateQuiet(func() {
+					c := a.tasks
+					if c == nil {
+						return
 					}
-					a.button(label).OnClick(func() {
-						if t.delID != sp.ID {
-							t.delID = sp.ID
-							a.refresh()
-							return
-						}
-						a.deleteSpace(sp.ID)
-					})
+					c.agentsBusy = false
+					if lerr == nil {
+						c.agents = agents
+					}
+					_ = saved
+					a.refresh()
+				})
+			}()
+		})
+	}()
+}
+
+// deleteAgent asks once and then removes the agent in the open form.
+func (a *App) deleteAgent(id string) {
+	t := a.tasks
+	if t == nil || id == "" || t.agentsBusy {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		if t.af != nil {
+			t.af.err = S("tasks.noEnv")
+		}
+		a.refresh()
+		return
+	}
+	t.agentsBusy = true
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		err := cl.DeleteAgent(ctx, id)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil {
+				return
+			}
+			cur.agentsBusy = false
+			if err != nil {
+				if cur.af != nil {
+					cur.af.err = err.Error()
+				}
+				a.bump()
+				return
+			}
+			if cur.agentEdit == id {
+				cur.agentEdit = ""
+				cur.af = nil
+			}
+			cur.agentModels = nil
+			cur.agentModelsFor = ""
+			a.refresh()
+			go func() {
+				ctx2, cancel2 := context.WithTimeout(parent, 10*time.Second)
+				defer cancel2()
+				agents, lerr := cl.ListAgents(ctx2)
+				a.updateQuiet(func() {
+					c := a.tasks
+					if c == nil {
+						return
+					}
+					if lerr == nil {
+						c.agents = agents
+					}
+					a.refresh()
+				})
+			}()
+		})
+	}()
+}
+
+// tasksAgentForm renders the agent create/edit form: name, kind, model, args,
+// instructions, with save, delete (when editing) and cancel.
+func (a *App) tasksAgentForm(t *tasksOverview) {
+	af := t.af
+	if af == nil {
+		return
+	}
+	if af.nameSig == nil {
+		af.nameSig = ui.NewSignal(af.Name)
+	}
+	if af.kindSig == nil {
+		af.kindSig = ui.NewSignal(af.Kind)
+	}
+	if af.modelSig == nil {
+		af.modelSig = ui.NewSignal(af.Model)
+	}
+	if af.argsSig == nil {
+		af.argsSig = ui.NewSignal(af.Args)
+	}
+	if af.instrSig == nil {
+		af.instrSig = ui.NewSignal(af.Instructions)
+	}
+	nameSig, kindSig, modelSig, argsSig, instrSig := af.nameSig, af.kindSig, af.modelSig, af.argsSig, af.instrSig
+	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) { af.Name = v })
+	ui.Watch(func() string { return kindSig.Get() }, func(v, _ string) {
+		if v != af.Kind {
+			af.Kind = v
+			t.agentModels = nil
+			t.agentModelsFor = ""
+			a.loadAgentModels(af)
+		}
+	})
+	ui.Watch(func() string { return modelSig.Get() }, func(v, _ string) { af.Model = v })
+	ui.Watch(func() string { return argsSig.Get() }, func(v, _ string) { af.Args = v })
+	ui.Watch(func() string { return instrSig.Get() }, func(v, _ string) { af.Instructions = v })
+	ui.Column().Style(s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		if a.phone() {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Text(S("tasks.agents.new")).Style(
+					s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+					s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
+				)
+			})
+		}
+		ui.ScrollView().Key("tasks-agent-form").TrackScroll(a.tasks.formScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+				name := a.formInput(nameSig)
+				name.Placeholder(S("tasks.agent.name"))
+				a.spaceField("tasks.agent.name", name)
+				kind := ui.Combobox(kindSig, func() []string { return agentKinds })
+				kind.Label(S("tasks.agent.kind")).Placeholder(S("tasks.agent.kind"))
+				kind.Element = kind.Element.Style(s.Width(s.Fill))
+				a.spaceField("tasks.agent.kind", kind)
+				model := ui.Combobox(modelSig, func() []string { return t.agentModels })
+				model.Label(S("tasks.agent.model")).Placeholder(S("tasks.space.modelDefault"))
+				model.Element = model.Element.Style(s.Width(s.Fill))
+				a.spaceField("tasks.agent.model", model)
+				args := a.formInput(argsSig)
+				args.Placeholder(S("tasks.space.argsHint"))
+				a.spaceField("tasks.agent.args", args)
+				instr := a.formTextArea(a.textArea(instrSig))
+				instr.Placeholder(S("tasks.agent.instructionsHint"))
+				instr.Label(S("tasks.agent.instructions"))
+				instr.Lines(4, 8)
+				areaField := a.spaceAreaField("tasks.agent.instructions", instr)
+				areaField.Children(func() {
+					a.spaceHint(S("tasks.agent.instructionsHint"))
+				})
+			})
+		})
+		if af.err != "" {
+			ui.Text(af.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		}
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			save := a.primaryButton(S("tasks.agent.save")).Disabled(af.busy)
+			save.OnClick(func() { a.saveAgentForm() })
+			if t.agentEdit != "new" && af.ID != "" {
+				del := a.button(S("tasks.agent.delete")).Disabled(af.busy)
+				del.OnClick(func() {
+					a.confirm = confirmState{
+						open:   true,
+						title:  S("tasks.agent.delete"),
+						body:   S("tasks.agent.deleteConfirm"),
+						action: S("tasks.agent.delete"),
+						onYes:  func() { a.deleteAgent(af.ID) },
+					}
+					a.refresh()
 				})
 			}
+			a.button(S("tasks.cancel")).Disabled(af.busy).OnClick(func() {
+				a.closeAgentForm()
+			})
 		})
 	})
 }
@@ -3591,6 +4132,47 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				nameField.Children(func() {
 					a.spaceHint(S("tasks.space.nameHint"))
 				})
+				// Agent assignment: "" keeps the space's own kind/model below;
+				// picking a configured agent fills and locks the kind/model.
+				agentPickSig := sf.agentIDName
+				if agentPickSig == nil {
+					agentPickSig = ui.NewSignal(a.agentLabel(t, sf.AgentID))
+					sf.agentIDName = agentPickSig
+				}
+				ui.Watch(func() string { return agentPickSig.Get() }, func(v, _ string) {
+					if id, ok := a.agentIDByLabel(t, v); ok {
+						if id != sf.AgentID {
+							sf.AgentID = id
+							if ag, ok := a.taskAgentByID(t, id); ok {
+								if ag.Kind != "" {
+									sf.Agent = ag.Kind
+									if sf.agentSig != nil {
+										sf.agentSig.Set(ag.Kind)
+									}
+									sf.modelsFor = ""
+									sf.models = nil
+									a.loadTaskModels(sf)
+								}
+								if ag.Model != "" {
+									sf.Model = ag.Model
+									if sf.modelSig != nil {
+										sf.modelSig.Set(ag.Model)
+									}
+								}
+							}
+							a.refresh()
+						}
+					}
+				})
+				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+					pick := ui.Combobox(agentPickSig, func() []string { return a.agentOptionLabels(t) })
+					pick.Label(S("tasks.space.agent")).Placeholder(S("tasks.agent.none"))
+					pick.Element = pick.Element.Style(s.Width(s.Fill))
+					pickField := a.spaceField("tasks.space.agent", pick)
+					pickField.Children(func() {
+						a.spaceHint(S("tasks.agent.none"))
+					})
+				})
 				// Branch and agent share one row when there is room for two
 				// columns, and stack on a narrow window or a phone.
 				branchColumn := func() {
@@ -3607,8 +4189,14 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 						})
 					})
 				}
+				assigned, hasAssigned := a.taskAgentByID(t, sf.AgentID)
 				agentColumn := func() {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+						if hasAssigned && assigned.Kind != "" {
+							ui.Text(S("tasks.space.agent")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+							ui.Text(assigned.Kind).Style(s.FontSize(13), s.TextColor(a.pal.Text3))
+							return
+						}
 						agent := ui.Combobox(agentSig, taskAgentChoices)
 						agent.Label(S("tasks.space.agent")).Placeholder(S("tasks.space.agent"))
 						agent.Element = agent.Element.Style(s.Width(s.Fill))
@@ -3631,6 +4219,11 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				}
 				modelColumn := func() {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+						if hasAssigned && assigned.Model != "" {
+							ui.Text(S("tasks.space.model")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+							ui.Text(assigned.Model).Style(s.FontSize(13), s.TextColor(a.pal.Text3))
+							return
+						}
 						model := ui.Combobox(modelSig, func() []string { return sf.models })
 						model.Label(S("tasks.space.model")).Placeholder(S("tasks.space.modelDefault"))
 						model.Element = model.Element.Style(s.Width(s.Fill))

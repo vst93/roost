@@ -183,6 +183,17 @@ func (c *Client) CreateAgent(ctx context.Context, a Agent) (Agent, error) {
 	return body.Agent, nil
 }
 
+// UpdateAgent patches an agent with PATCH /v1/task-agents/{id}.
+func (c *Client) UpdateAgent(ctx context.Context, a Agent) (Agent, error) {
+	var body struct {
+		Agent Agent `json:"agent"`
+	}
+	if err := c.do(ctx, http.MethodPatch, "/v1/task-agents/"+url.PathEscape(a.ID), a, &body); err != nil {
+		return Agent{}, err
+	}
+	return body.Agent, nil
+}
+
 // DeleteAgent deletes DELETE /v1/task-agents/{id}.
 func (c *Client) DeleteAgent(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/task-agents/"+url.PathEscape(id), nil, nil)
