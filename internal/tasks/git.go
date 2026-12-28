@@ -317,6 +317,57 @@ func CreateWorktree(ctx context.Context, repoDir, path, branch, baseRef string) 
 	return HeadSHA(ctx, path)
 }
 
+// WorktreeValid reports whether path exists and is inside a git worktree.
+func WorktreeValid(ctx context.Context, path string) bool {
+	if path == "" {
+		return false
+	}
+	if _, err := os.Stat(path); err != nil {
+		return false
+	}
+	out, err := runGit(ctx, path, "rev-parse", "--is-inside-work-tree")
+	return err == nil && strings.TrimSpace(out) == "true"
+}
+
+// AddWorktreeForBranch checks out an existing branch at path and returns its
+// HEAD commit. path must be absent; an existing path is force-removed first.
+func AddWorktreeForBranch(ctx context.Context, repoDir, path, branch string) (string, error) {
+	if err := validateBranch(branch); err != nil {
+		return "", err
+	}
+	if path == "" {
+		return "", ValidationError{Field: "path", Problem: "must not be empty"}
+	}
+	if _, err := os.Stat(path); err == nil {
+		if err := ForceRemoveWorktree(ctx, repoDir, path); err != nil {
+			return "", err
+		}
+	}
+	if _, err := runGit(ctx, repoDir, "worktree", "add", path, branch); err != nil {
+		return "", err
+	}
+	return HeadSHA(ctx, path)
+}
+
+// ForceRemoveWorktree removes a worktree even with uncommitted or untracked
+// changes, falling back to deleting the directory, and prunes stale metadata.
+func ForceRemoveWorktree(ctx context.Context, repoDir, path string) error {
+	if path == "" {
+		return ValidationError{Field: "path", Problem: "must not be empty"}
+	}
+	_, rmErr := runGit(ctx, repoDir, "worktree", "remove", "--force", path)
+	if rmErr != nil {
+		if err := os.RemoveAll(path); err != nil {
+			return err
+		}
+	}
+	_, pruneErr := runGit(ctx, repoDir, "worktree", "prune")
+	if rmErr != nil && pruneErr != nil {
+		return pruneErr
+	}
+	return nil
+}
+
 // RemoveWorktree removes a clean worktree (never forced) and prunes stale
 // worktree metadata. Uncommitted or untracked files make git refuse.
 func RemoveWorktree(ctx context.Context, repoDir, path string) error {

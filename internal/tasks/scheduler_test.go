@@ -13,13 +13,15 @@ import (
 
 // fakeHerdrState is a mutable herdr TUI double for scheduler tests.
 type fakeHerdrState struct {
-	mu          sync.Mutex
-	panes       []herdrPane
-	calls       []herdrSeen
-	next        int
-	promptFails int
-	lastCwd     string
-	onPrompt    func(paneID string)
+	mu            sync.Mutex
+	panes         []herdrPane
+	calls         []herdrSeen
+	next          int
+	promptFails   int
+	lastCwd       string
+	onPrompt      func(paneID string)
+	holdPrompts   bool
+	heldPromptIDs []string
 }
 
 // writeOnPrompt makes the fake agent create a file in its worktree whenever a
@@ -61,8 +63,12 @@ func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
 				st.promptFails--
 				return nil, map[string]any{"code": "agent_not_ready", "message": "agent not ready"}
 			}
+			paneID, _ := params["target"].(string)
+			if st.holdPrompts {
+				st.heldPromptIDs = append(st.heldPromptIDs, paneID)
+				return map[string]any{"ok": true}, nil
+			}
 			if st.onPrompt != nil {
-				paneID, _ := params["target"].(string)
 				st.onPrompt(paneID)
 			}
 			return map[string]any{"ok": true}, nil
@@ -85,6 +91,34 @@ func (s *fakeHerdrState) setStatus(status string) {
 	for i := range s.panes {
 		s.panes[i].AgentStatus = status
 	}
+}
+
+func (s *fakeHerdrState) hold() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.holdPrompts = true
+	s.heldPromptIDs = nil
+}
+
+// release lets the held prompts run their onPrompt callback.
+func (s *fakeHerdrState) release() {
+	s.mu.Lock()
+	ids := append([]string(nil), s.heldPromptIDs...)
+	s.heldPromptIDs = nil
+	s.holdPrompts = false
+	cb := s.onPrompt
+	s.mu.Unlock()
+	if cb != nil {
+		for _, id := range ids {
+			cb(id)
+		}
+	}
+}
+
+func (s *fakeHerdrState) clearPanes() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.panes = nil
 }
 
 func (s *fakeHerdrState) addPane(paneID string) {
@@ -452,5 +486,180 @@ func TestSchedulerNoChangesBlocksTask(t *testing.T) {
 	}
 	if !strings.Contains(runs[0].Error, "without making any changes") {
 		t.Fatalf("run error = %q, want without making any changes", runs[0].Error)
+	}
+}
+
+func waitCallCount(t *testing.T, herdr *fakeHerdrState, method string, want int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if n := len(herdr.callsOf(method)); n >= want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s calls = %d, want >= %d", method, len(herdr.callsOf(method)), want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func waitRuns(t *testing.T, st *Store, taskID string, want int) []Run {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		runs, err := st.ListRuns(context.Background(), taskID)
+		if err == nil && len(runs) >= want {
+			return runs
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("runs = %d (%v), want >= %d", len(runs), err, want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestSchedulerRetryReusesWorkspaceAndPane(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
+	herdr.hold()
+	st, mod, dir := startScheduler(t, sock)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Hooks: Hooks{Verify: "exit 1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Reuse work")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.release()
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateBlocked)
+
+	runs := waitRuns(t, st, task.ID, 1)
+	first := runs[0]
+	pane1 := first.Session.PaneID
+	if pane1 == "" {
+		t.Fatalf("first run has no pane: %+v", first)
+	}
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+	if first.Workspace.Path != wt {
+		t.Fatalf("first workspace path = %q, want %q", first.Workspace.Path, wt)
+	}
+	if n := len(herdr.callsOf("workspace.create")); n != 1 {
+		t.Fatalf("workspace.create calls = %d, want 1", n)
+	}
+	if n := len(herdr.callsOf("agent.start")); n != 1 {
+		t.Fatalf("agent.start calls = %d, want 1", n)
+	}
+
+	// Retry: pane still alive, not working; prompts are held so the run keeps
+	// the pane without finishing.
+	herdr.setStatus("running")
+	herdr.hold()
+	if _, err := st.TransitionTask(ctx, task.ID, StateQueued); err != nil {
+		t.Fatal(err)
+	}
+	waitCallCount(t, herdr, "agent.prompt", 2)
+
+	if n := len(herdr.callsOf("workspace.create")); n != 1 {
+		t.Fatalf("workspace.create calls after retry = %d, want 1", n)
+	}
+	if n := len(herdr.callsOf("agent.start")); n != 1 {
+		t.Fatalf("agent.start calls after retry = %d, want 1", n)
+	}
+	prompts := herdr.callsOf("agent.prompt")
+	pane2, _ := prompts[1].Params["target"].(string)
+	if pane2 != pane1 {
+		t.Fatalf("retry prompt pane = %q, want %q", pane2, pane1)
+	}
+	runs = waitRuns(t, st, task.ID, 2)
+	second := runs[1]
+	if strings.Contains(second.Error, "directory is not empty") {
+		t.Fatalf("retry run error = %q", second.Error)
+	}
+	if second.Workspace.Path != wt || second.Workspace.WorkspaceID != first.Workspace.WorkspaceID {
+		t.Fatalf("second run workspace = %+v, want path %q ws %q", second.Workspace, wt, first.Workspace.WorkspaceID)
+	}
+	if !WorktreeValid(ctx, wt) {
+		t.Fatal("worktree gone after retry")
+	}
+	if _, err := os.Stat(filepath.Join(wt, "agent-change.txt")); err != nil {
+		t.Fatalf("agent file missing after retry: %v", err)
+	}
+}
+
+func TestSchedulerRetryRecreatesMissingPaneInSameWorktree(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
+	st, mod, dir := startScheduler(t, sock)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Hooks: Hooks{Verify: "exit 1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Lost pane")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateBlocked)
+
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+	runs := waitRuns(t, st, task.ID, 1)
+	first := runs[0]
+	if _, err := os.Stat(filepath.Join(wt, "agent-change.txt")); err != nil {
+		t.Fatalf("agent file missing before retry: %v", err)
+	}
+
+	// Simulate the agent pane being closed.
+	herdr.clearPanes()
+	if _, err := st.TransitionTask(ctx, task.ID, StateQueued); err != nil {
+		t.Fatal(err)
+	}
+	waitCallCount(t, herdr, "agent.prompt", 2)
+
+	creates := herdr.callsOf("workspace.create")
+	if len(creates) != 2 {
+		t.Fatalf("workspace.create calls = %d, want 2", len(creates))
+	}
+	cwd, _ := creates[1].Params["cwd"].(string)
+	if cwd != wt {
+		t.Fatalf("new workspace cwd = %q, want %q", cwd, wt)
+	}
+	if n := len(herdr.callsOf("agent.start")); n != 2 {
+		t.Fatalf("agent.start calls = %d, want 2", n)
+	}
+	runs = waitRuns(t, st, task.ID, 2)
+	second := runs[1]
+	if strings.Contains(second.Error, "directory is not empty") {
+		t.Fatalf("retry run error = %q", second.Error)
+	}
+	if second.Workspace.Path != wt || second.Workspace.WorkspaceID == first.Workspace.WorkspaceID {
+		t.Fatalf("second run workspace = %+v, want new workspace at %q", second.Workspace, wt)
+	}
+	if !HasBranch(ctx, repo, "roost/task-"+task.ID) {
+		t.Fatal("task branch missing after retry")
+	}
+	if _, err := os.Stat(filepath.Join(wt, "agent-change.txt")); err != nil {
+		t.Fatalf("agent file missing after retry: %v", err)
 	}
 }

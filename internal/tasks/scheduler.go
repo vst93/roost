@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -337,11 +338,53 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	wtPath := filepath.Join(m.dir, "worktrees", sp.ID, task.ID)
 	branch := "roost/task-" + task.ID
 	target := spaceTarget(sp)
-	baseRef := baseRefFor(ctx, sp.BaseDir, target)
-	baseSHA, err := CreateWorktree(ctx, sp.BaseDir, wtPath, branch, baseRef)
-	if err != nil {
-		m.failRun(ctx, &run, err.Error())
-		return
+
+	// Find the most recent earlier run of this task that had a workspace, so a
+	// retry can reuse its worktree and pane.
+	var prev *Run
+	if runs, err := m.st.ListRuns(ctx, task.ID); err == nil {
+		for i := range runs {
+			r := runs[i]
+			if r.ID != run.ID && r.Workspace.Path != "" {
+				prev = &r
+			}
+		}
+	}
+
+	baseSHA := ""
+	reused := false
+	if prev != nil && prev.Workspace.Path == wtPath && WorktreeValid(ctx, wtPath) {
+		baseSHA = prev.Workspace.BaseSHA
+		if baseSHA == "" {
+			baseSHA, _ = HeadSHA(ctx, wtPath)
+		}
+		reused = true
+	} else {
+		if _, err := os.Stat(wtPath); err == nil {
+			_ = ForceRemoveWorktree(ctx, sp.BaseDir, wtPath)
+		}
+		if HasBranch(ctx, sp.BaseDir, branch) {
+			if sha, err := AddWorktreeForBranch(ctx, sp.BaseDir, wtPath, branch); err == nil {
+				baseSHA = sha
+				if prev != nil && prev.Workspace.BaseSHA != "" {
+					baseSHA = prev.Workspace.BaseSHA
+				}
+				reused = true
+			} else {
+				_ = ForceRemoveWorktree(ctx, sp.BaseDir, wtPath)
+				_ = DeleteBranch(ctx, sp.BaseDir, branch)
+			}
+		}
+	}
+	if !reused {
+		baseRef := baseRefFor(ctx, sp.BaseDir, target)
+		baseSHA, err = CreateWorktree(ctx, sp.BaseDir, wtPath, branch, baseRef)
+		if err != nil {
+			m.failRun(ctx, &run, err.Error())
+			return
+		}
+	} else if baseSHA == "" {
+		baseSHA, _ = HeadSHA(ctx, wtPath)
 	}
 	run.Workspace.Path = wtPath
 	run.Workspace.Branch = branch
@@ -350,24 +393,45 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		return
 	}
 
-	wsID, paneID, err := m.herdr.createWorkspace(ctx, wtPath, "roost task "+task.ID)
-	if err != nil {
-		m.failRun(ctx, &run, err.Error())
-		return
+	paneReused := false
+	if reused && prev != nil && prev.Workspace.WorkspaceID != "" && prev.Session.PaneID != "" {
+		if panes, err := m.herdr.panes(ctx); err == nil {
+			for _, p := range panes {
+				if p.PaneID == prev.Session.PaneID && p.WorkspaceID == prev.Workspace.WorkspaceID &&
+					p.AgentStatus != "working" {
+					run.Workspace.WorkspaceID = prev.Workspace.WorkspaceID
+					run.Session.PaneID = prev.Session.PaneID
+					run.Session.Agent = sp.Agent
+					run.Session.Session = p.AgentSession.Value
+					if err := m.saveRun(ctx, &run); err != nil {
+						return
+					}
+					paneReused = true
+					break
+				}
+			}
+		}
 	}
-	run.Workspace.WorkspaceID = wsID
-	run.Session.PaneID = paneID
-	if err := m.saveRun(ctx, &run); err != nil {
-		return
-	}
+	if !paneReused {
+		wsID, paneID, err := m.herdr.createWorkspace(ctx, wtPath, "roost task "+task.ID)
+		if err != nil {
+			m.failRun(ctx, &run, err.Error())
+			return
+		}
+		run.Workspace.WorkspaceID = wsID
+		run.Session.PaneID = paneID
+		if err := m.saveRun(ctx, &run); err != nil {
+			return
+		}
 
-	run.Session.Agent = sp.Agent
-	if err := m.saveRun(ctx, &run); err != nil {
-		return
-	}
-	if err := m.herdr.startAgent(ctx, paneID, sp.Agent, "roost-task-"+task.ID, spaceAgentArgs(sp)...); err != nil {
-		m.failRun(ctx, &run, err.Error())
-		return
+		run.Session.Agent = sp.Agent
+		if err := m.saveRun(ctx, &run); err != nil {
+			return
+		}
+		if err := m.herdr.startAgent(ctx, paneID, sp.Agent, "roost-task-"+task.ID, spaceAgentArgs(sp)...); err != nil {
+			m.failRun(ctx, &run, err.Error())
+			return
+		}
 	}
 
 	if _, err := m.st.TransitionRun(ctx, run.ID, RunRunning, "prompting"); err != nil {
@@ -375,6 +439,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	}
 	run.State = RunRunning
 	run.Phase = "prompting"
+	paneID := run.Session.PaneID
 	if err := m.herdr.promptWhenReady(ctx, paneID, buildPrompt(task, sp, run.Workspace), m.promptWait); err != nil {
 		m.failRun(ctx, &run, err.Error())
 		return
