@@ -1026,10 +1026,10 @@ func TestFinishRunRecordsAgentReply(t *testing.T) {
 
 func TestHerdrAgentSlug(t *testing.T) {
 	cases := map[string]string{
-		"Reviewer":       "reviewer",
-		"Reviewer Bot":   "reviewer-bot",
-		"  QA_Lead #2 ":  "qa-lead-2",
-		"!!!":            "",
+		"Reviewer":              "reviewer",
+		"Reviewer Bot":          "reviewer-bot",
+		"  QA_Lead #2 ":         "qa-lead-2",
+		"!!!":                   "",
 		strings.Repeat("a", 60): strings.Repeat("a", 40),
 	}
 	for in, want := range cases {
