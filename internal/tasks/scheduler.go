@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -537,7 +538,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		if panes, err := m.herdr.panes(ctx); err == nil {
 			for _, p := range panes {
 				if p.PaneID == prev.Session.PaneID && p.WorkspaceID == prev.Workspace.WorkspaceID &&
-					p.AgentStatus != "working" {
+					p.Agent != "" && p.AgentStatus != "working" {
 					run.Workspace.WorkspaceID = prev.Workspace.WorkspaceID
 					run.Session.PaneID = prev.Session.PaneID
 					run.Session.Agent = kind
@@ -570,10 +571,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		if err := m.saveRun(ctx, &run); err != nil {
 			return
 		}
-		startName := "roost-task-" + task.ID
-		if agentName != "" {
-			startName += "-" + agentName
-		}
+		startName := herdrTaskAgentName(task.ID, agentName)
 		if err := m.herdr.startAgent(ctx, paneID, kind, startName, agentArgs(model, args)...); err != nil {
 			if m.autoRetryInfra(ctx, &run, err) {
 				return
@@ -700,8 +698,15 @@ func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) {
 		WHERE kind = 'task.agent.reply' AND run_id = ?`, run.ID).Scan(&n); err != nil || n > 0 {
 		return
 	}
-	txt, err := m.herdr.readAgent(ctx, paneID, 80)
-	if err != nil || strings.TrimSpace(txt) == "" {
+	txt := agentSessionReply(run.Session.Session)
+	if strings.TrimSpace(txt) == "" {
+		var err error
+		txt, err = m.herdr.readAgent(ctx, paneID, 80)
+		if err != nil {
+			return
+		}
+	}
+	if strings.TrimSpace(txt) == "" {
 		return
 	}
 	txt = tail(txt, 4000)
@@ -877,4 +882,122 @@ func (m *Module) reconcileSteers(ctx context.Context) {
 			Payload: map[string]any{"steer_seq": s.seq},
 		})
 	}
+}
+
+// herdrTaskAgentName builds the name herdr's agent.start accepts: lowercase
+// letters, digits and hyphens only, so task ids (tk_...) and agent display
+// names (e.g. "Reviewer") are both slugged.
+func herdrTaskAgentName(taskID, agentName string) string {
+	const maxLen = 32
+	name := "roost-" + herdrAgentSlug(taskID)
+	if len(name) > maxLen {
+		name = strings.TrimRight(name[:maxLen], "-")
+	}
+	slug := herdrAgentSlug(agentName)
+	if slug == "" {
+		return name
+	}
+	room := maxLen - len(name) - 1
+	if room < 3 {
+		return name
+	}
+	if len(slug) > room {
+		slug = strings.TrimRight(slug[:room], "-")
+	}
+	return name + "-" + slug
+}
+
+// herdrAgentSlug turns an agent's display name into the lowercase
+// [a-z0-9-] token herdr accepts in agent.start names.
+func herdrAgentSlug(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+			dash = false
+		case !dash && b.Len() > 0:
+			b.WriteByte('-')
+			dash = true
+		}
+		if b.Len() >= 40 {
+			break
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+// agentSessionReply returns the last assistant text of a JSONL agent session
+// file (pi, codex and claude all record {message:{role,content}} rows). It
+// returns "" when the path is missing or holds no assistant text.
+func agentSessionReply(path string) string {
+	if path == "" || !strings.HasSuffix(path, ".jsonl") {
+		return ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	var last string
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var row struct {
+			Type    string `json:"type"`
+			Message struct {
+				Role    string          `json:"role"`
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		}
+		if json.Unmarshal(line, &row) != nil {
+			continue
+		}
+		role := row.Message.Role
+		content := row.Message.Content
+		if role == "" {
+			role = row.Role
+			content = row.Content
+		}
+		if role != "assistant" || len(content) == 0 {
+			continue
+		}
+		if s := contentText(content); strings.TrimSpace(s) != "" {
+			last = s
+		}
+	}
+	return last
+}
+
+// contentText flattens an assistant content field: a plain string or a list
+// of {type:"text", text:"..."} blocks.
+func contentText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, blk := range blocks {
+		if blk.Type == "text" && blk.Text != "" {
+			if b.Len() > 0 {
+				b.WriteString("\n")
+			}
+			b.WriteString(blk.Text)
+		}
+	}
+	return b.String()
 }

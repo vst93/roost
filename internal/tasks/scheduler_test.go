@@ -1023,3 +1023,59 @@ func TestFinishRunRecordsAgentReply(t *testing.T) {
 		t.Fatalf("task.agent.reply events after duplicate call = %d, want 1", again)
 	}
 }
+
+func TestHerdrAgentSlug(t *testing.T) {
+	cases := map[string]string{
+		"Reviewer":       "reviewer",
+		"Reviewer Bot":   "reviewer-bot",
+		"  QA_Lead #2 ":  "qa-lead-2",
+		"!!!":            "",
+		strings.Repeat("a", 60): strings.Repeat("a", 40),
+	}
+	for in, want := range cases {
+		if got := herdrAgentSlug(in); got != want {
+			t.Fatalf("herdrAgentSlug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestHerdrTaskAgentName(t *testing.T) {
+	got := herdrTaskAgentName("tk_9b4d103a9785", "Reviewer Bot")
+	want := "roost-tk-9b4d103a9785-reviewer-b" // the 32-char cap trims the slug
+	if got != want {
+		t.Fatalf("herdrTaskAgentName = %q, want %q", got, want)
+	}
+	if got := herdrTaskAgentName("tk_abc", ""); got != "roost-tk-abc" {
+		t.Fatalf("without agent name = %q", got)
+	}
+	for _, name := range []string{
+		herdrTaskAgentName("tk_52d26404cc9c", "Reviewer"),
+		herdrTaskAgentName("tk_52d26404cc9c", "A Very Long Agent Display Name Indeed"),
+		herdrTaskAgentName("tk_"+strings.Repeat("x", 40), "Reviewer"),
+	} {
+		if len(name) == 0 || len(name) > 32 || name[0] < 'a' || name[0] > 'z' {
+			t.Fatalf("name %q breaks herdr rules (1-32 chars, lowercase start)", name)
+		}
+	}
+}
+func TestAgentSessionReplyPicksLastAssistantText(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "s.jsonl")
+	body := `{"type":"message","message":{"role":"user","content":"Task: hi"}}
+{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"first answer"}]}}
+{"type":"message","message":{"role":"assistant","content":[{"type":"thinking","text":"hmm"},{"type":"text","text":"final answer\nline two"}]}}
+{"type":"message","message":{"role":"toolResult","content":"noise"}}
+`
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := agentSessionReply(p); got != "final answer\nline two" {
+		t.Fatalf("agentSessionReply = %q", got)
+	}
+	if got := agentSessionReply(filepath.Join(dir, "missing.jsonl")); got != "" {
+		t.Fatalf("missing file = %q", got)
+	}
+	if got := agentSessionReply(""); got != "" {
+		t.Fatalf("empty path = %q", got)
+	}
+}

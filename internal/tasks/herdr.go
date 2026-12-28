@@ -236,24 +236,34 @@ func (c *herdrClient) promptWhenReady(ctx context.Context, paneID, text string, 
 }
 
 func (c *herdrClient) readAgent(ctx context.Context, paneID string, lines int) (string, error) {
-	var out struct {
+	// herdr's agent.read answers with a pane_read payload: the text lives under
+	// result.read.text (a bare {text} is accepted too for older builds).
+	type readResult struct {
 		Text string `json:"text"`
-	}
-	err := c.call(ctx, "agent.read", map[string]any{
-		"target": paneID, "source": "recent", "format": "text",
-		"lines": lines, "strip_ansi": true}, &out)
-	if err != nil {
-		var vis struct {
+		Read struct {
 			Text string `json:"text"`
+		} `json:"read"`
+	}
+	text := func(r readResult) string {
+		if strings.TrimSpace(r.Read.Text) != "" {
+			return r.Read.Text
 		}
-		if verr := c.call(ctx, "agent.read", map[string]any{
-			"target": paneID, "source": "visible", "format": "text",
-			"lines": lines, "strip_ansi": true}, &vis); verr == nil {
-			return vis.Text, nil
+		return r.Text
+	}
+	var err error
+	for _, source := range []string{"visible", "recent"} {
+		var out readResult
+		err = c.call(ctx, "agent.read", map[string]any{
+			"target": paneID, "source": source, "format": "text",
+			"lines": lines, "strip_ansi": true}, &out)
+		if err == nil && strings.TrimSpace(text(out)) != "" {
+			return text(out), nil
 		}
+	}
+	if err != nil {
 		return "", err
 	}
-	return out.Text, nil
+	return "", nil
 }
 
 func (c *herdrClient) closeWorkspace(ctx context.Context, workspaceID string) error {
