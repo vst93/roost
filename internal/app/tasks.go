@@ -30,6 +30,81 @@ type tasksEnv struct {
 	hc     *http.Client
 }
 
+// taskConnKey is the connection a source belongs to. A connection serving
+// several runtime kinds (Hermes and herdr on one host) shares a ConnectionID
+// and is one place Tasks can run; a legacy single-kind source is its own.
+func taskConnKey(src core.Source) core.SourceID {
+	if src.ConnectionID != "" {
+		return core.SourceID(src.ConnectionID)
+	}
+	return src.ID
+}
+
+// taskConnMembers groups the enabled sources of each connection that can host
+// Tasks (relay-http or SSH), in settings order. A disabled connection is left
+// out, and a connection appears once however many kinds it serves.
+func (a *App) taskConnMembers() [][]core.Source {
+	if a.settings == nil {
+		return nil
+	}
+	st := a.settings.Get()
+	var order []core.SourceID
+	groups := map[core.SourceID][]core.Source{}
+	for _, src := range st.Sources {
+		if !st.Enabled(src.ID) {
+			continue
+		}
+		if src.Transport != "relay-http" && src.Transport != "ssh" {
+			continue
+		}
+		key := taskConnKey(src)
+		if _, ok := groups[key]; !ok {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], src)
+	}
+	out := make([][]core.Source, 0, len(order))
+	for _, key := range order {
+		out = append(out, groups[key])
+	}
+	return out
+}
+
+// taskRelayEnv turns the relay-http member of a connection into an env when
+// it carries an http base URL.
+func (a *App) taskRelayEnv(members []core.Source) (tasksEnv, bool) {
+	for _, src := range members {
+		if src.Transport != "relay-http" {
+			continue
+		}
+		addr := strings.TrimSpace(src.Addr)
+		if !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
+			continue
+		}
+		name := src.Name
+		if name == "" {
+			name = addr
+		}
+		return tasksEnv{
+			Source: src.ID,
+			Name:   name,
+			Base:   strings.TrimRight(addr, "/"),
+			Token:  a.secret(secretOwner(src), "token"),
+		}, true
+	}
+	return tasksEnv{}, false
+}
+
+// taskSSHSource picks the SSH member of a connection.
+func taskSSHSource(members []core.Source) (core.Source, bool) {
+	for _, src := range members {
+		if src.Transport == "ssh" && src.SSHHost != "" {
+			return src, true
+		}
+	}
+	return core.Source{}, false
+}
+
 func (a *App) taskEnvs() []tasksEnv {
 	if a.settings == nil {
 		return nil
@@ -43,44 +118,29 @@ func (a *App) taskEnvs() []tasksEnv {
 			Token:  a.localTasks.token,
 		})
 	}
-	for _, src := range a.settings.Get().Sources {
-		if src.Transport != "relay-http" {
-			continue
-		}
-		addr := strings.TrimSpace(src.Addr)
-		if !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
-			continue
-		}
-		name := src.Name
-		if name == "" {
-			name = addr
-		}
-		out = append(out, tasksEnv{
-			Source: src.ID,
-			Name:   name,
-			Base:   strings.TrimRight(addr, "/"),
-			Token:  a.secret(src.ID, "token"),
-		})
-	}
-	for _, src := range a.settings.Get().Sources {
-		if src.Transport != "ssh" {
-			continue
-		}
-		if env, ok := a.sshTaskEnvs[src.ID]; ok {
+	for _, members := range a.taskConnMembers() {
+		if env, ok := a.taskRelayEnv(members); ok {
 			out = append(out, env)
+			continue
+		}
+		if src, ok := taskSSHSource(members); ok {
+			if env, found := a.sshTaskEnvs[src.ID]; found {
+				out = append(out, env)
+			}
 		}
 	}
 	return out
 }
 
-// sshTaskSources lists the SSH connections that may host a remote roostd.
+// sshTaskSources lists the SSH connections that may host a remote roostd, one
+// per connection.
 func (a *App) sshTaskSources() []core.Source {
 	if a.settings == nil {
 		return nil
 	}
 	var out []core.Source
-	for _, src := range a.settings.Get().Sources {
-		if src.Transport == "ssh" && src.SSHHost != "" {
+	for _, members := range a.taskConnMembers() {
+		if src, ok := taskSSHSource(members); ok {
 			out = append(out, src)
 		}
 	}
@@ -1201,7 +1261,10 @@ func (a *App) tasksPageHeader() {
 func (a *App) tasksPageBody() {
 	padX, top, bottom := float32(Space24), float32(Space24), float32(Space16)
 	if a.phone() {
-		padX, top, bottom = Space16, Space16, PhoneDockRoom
+		// The tasks page is its own screen: the phone list's bottom dock is not
+		// under it, so reserving the dock's room left a blank band below the
+		// save row and squeezed the form's scroll into the middle.
+		padX, top, bottom = Space16, Space16, Space24
 	}
 	ui.Column().Style(
 		s.Padding(top, padX, bottom, padX), s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
@@ -1414,7 +1477,7 @@ func (a *App) taskCard(tk tasks.Task) {
 // tasksEmptyState centers a message and optional action in the list's room.
 func (a *App) tasksEmptyState(message, actionLabel string, action func()) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(Space8)).Children(func() {
-		ui.Icon(icon("queue")).Style(s.Width(24), s.Height(24), s.TextColor(a.pal.Text3))
+		ui.Icon(icon("tasks")).Style(s.Width(24), s.Height(24), s.TextColor(a.pal.Text3))
 		ui.Text(message).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		if action != nil {
 			a.primaryButton(actionLabel).OnClick(action)
@@ -2790,7 +2853,7 @@ func (a *App) sidebarTasks() {
 			trigger.FocusRing(true)
 			trigger.Children(func() {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
-					ui.Icon(icon("queue")).Style(s.Width(Space16), s.Height(Space16))
+					ui.Icon(icon("tasks")).Style(s.Width(Space16), s.Height(Space16))
 					ui.Text(S("tasks.title")).Style(s.FontSize(FontLabel), s.SingleLine(true))
 				})
 			})

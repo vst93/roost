@@ -219,7 +219,7 @@ func (a *App) phoneSidebarHeader(top float32) {
 			a.rev.Get()
 			return a.tasksAvailable()
 		}, func() {
-			a.mobileLiquidGlassIcon("queue", S("tasks.title"), a.actionSize()).OnClick(func() {
+			a.mobileLiquidGlassIcon("tasks", S("tasks.title"), a.actionSize()).OnClick(func() {
 				a.openTasks()
 			})
 		})

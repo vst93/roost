@@ -1129,3 +1129,54 @@ func TestTasksAutoPollWhileActive(t *testing.T) {
 	}
 	a.closeTasks()
 }
+
+// One connection is one Tasks server, however many runtimes it serves, and a
+// disabled connection is not offered at all.
+func TestTaskEnvsOnePerConnection(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{
+			{ID: "lap", Kind: core.KindHermes, ConnectionID: "lap", Name: "Laptop", Remote: true, Transport: "relay-http", Addr: "http://127.0.0.1:9443"},
+			{ID: "lap-herdr", Kind: core.KindHerdrTUI, ConnectionID: "lap", Name: "Laptop", Remote: true, Transport: "relay-http", Addr: "http://127.0.0.1:9443"},
+			{ID: "off", Kind: core.KindHerdrTUI, ConnectionID: "off", Name: "Old box", Remote: true, Transport: "relay-http", Addr: "http://127.0.0.1:9555"},
+		}
+		st.Access = map[core.SourceID]store.SourceAccess{"off": {Disabled: true}}
+	})
+	a.rememberSecret("lap", "token", "s3cret")
+	envs := a.taskEnvs()
+	if len(envs) != 1 {
+		t.Fatalf("envs = %+v, want one per enabled connection", envs)
+	}
+	if envs[0].Name != "Laptop" || envs[0].Token != "s3cret" {
+		t.Fatalf("env = %+v, want the connection name and its shared token", envs[0])
+	}
+}
+
+// On a phone the space form runs to the bottom of its own screen: the save
+// row sits at the foot of the page instead of above a blank band left for the
+// list's dock, which is not on this screen.
+func TestSpaceFormFillsPhoneScreen(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "android"
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true, Transport: "relay-http", Addr: svc.URL}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "s1", loaded: true,
+		spaces: []tasks.Space{{ID: "s1", Name: "demo"}}}
+	a.screen.Set(ScreenTasks)
+	a.openSpaceForm("new")
+	const w, h = 390, 844
+	tt := ui.NewTester(a.View, w, h)
+	tt.Frame()
+	save, ok := tt.Find(S("tasks.spaces.save"))
+	if !ok {
+		t.Fatal("save button missing")
+	}
+	if bottom := save.Y + save.H; bottom < h-36 || bottom > h-12 {
+		t.Fatalf("save row bottom = %.0f, want it at the foot of the %d-high screen (rect %+v)", bottom, h, save)
+	}
+}
