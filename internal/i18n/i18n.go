@@ -437,6 +437,7 @@ var en = map[string]string{
 
 	"tasks.action.start":          "Start",
 	"tasks.action.cancel":         "Cancel",
+	"tasks.action.approve":        "Approve",
 	"tasks.action.accept":         "Accept",
 	"tasks.action.merge":          "Merge",
 	"tasks.action.push":           "Push",
@@ -1800,6 +1801,7 @@ var zh = map[string]string{
 
 	"tasks.action.start":          "开始",
 	"tasks.action.cancel":         "取消",
+	"tasks.action.approve":        "批准",
 	"tasks.action.accept":         "验收通过",
 	"tasks.action.merge":          "合并",
 	"tasks.action.push":           "推送",

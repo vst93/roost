@@ -354,6 +354,12 @@ type tasksOverview struct {
 	space  string
 	spaces []tasks.Space
 	list   []tasks.Task
+	// host is the scheduler status of the selected environment; nil when its
+	// read failed.
+	host        *tasks.Host
+	hostErr     string
+	hostBusy    bool
+	hostConcSig *ui.Signal[string]
 	// filter is the chosen state ("", all), "needs" (review or blocked), or a
 	// state name; query is the title/id search.
 	filter string
@@ -806,6 +812,9 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 	t.spaces = nil
 	t.list = nil
 	t.loaded = false
+	t.host = nil
+	t.hostErr = ""
+	t.hostConcSig = nil
 	t.task = ""
 	t.detail = nil
 	t.runs = nil
@@ -884,6 +893,9 @@ func (a *App) refreshTasks() {
 		t.spaces = nil
 		t.list = nil
 		t.loaded = false
+		t.host = nil
+		t.hostErr = ""
+		t.hostConcSig = nil
 		t.task = ""
 		t.detail = nil
 		t.runs = nil
@@ -919,6 +931,19 @@ func (a *App) refreshTasks() {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		type hostResult struct {
+			host *tasks.Host
+			err  error
+		}
+		hostCh := make(chan hostResult, 1)
+		go func() {
+			h, herr := cl.HostStatus(ctx)
+			if herr != nil {
+				hostCh <- hostResult{err: herr}
+				return
+			}
+			hostCh <- hostResult{host: &h}
+		}()
 		spaces, err := cl.ListSpaces(ctx)
 		agents, agentErr := cl.ListAgents(ctx)
 		if agentErr != nil {
@@ -928,6 +953,7 @@ func (a *App) refreshTasks() {
 		if err == nil && space != "" {
 			list, _, err = cl.ListTasks(ctx, tasks.TaskFilter{SpaceID: space})
 		}
+		hr := <-hostCh
 		a.updateQuiet(func() {
 			cur := a.tasks
 			if cur == nil || cur.rev != rev || !cur.open {
@@ -935,6 +961,15 @@ func (a *App) refreshTasks() {
 			}
 			cur.loading = false
 			cur.agentsBusy = false
+			cur.host = hr.host
+			if hr.err != nil {
+				cur.hostErr = hr.err.Error()
+			} else {
+				cur.hostErr = ""
+				if cur.hostConcSig != nil && hr.host != nil {
+					cur.hostConcSig.Set(strconv.Itoa(hr.host.MaxConcurrency))
+				}
+			}
 			if err != nil {
 				cur.err = err.Error()
 				cur.spaces = nil
@@ -1345,7 +1380,7 @@ func (a *App) runTaskAction(id, action, candidate string) {
 				return
 			}
 			a.refreshTasks()
-			a.openTaskDetail(id)
+			a.reloadTaskDetail(id)
 		})
 	}()
 }
@@ -1886,6 +1921,10 @@ func (a *App) tasksSignature() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.view, t.query)
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
+	if t.host != nil {
+		fmt.Fprintf(&b, "h:%t:%d:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued, t.host.MaxConcurrency)
+	}
+	fmt.Fprintf(&b, "hb:%t:%s|", t.hostBusy, t.hostErr)
 	if t.tf != nil {
 		fmt.Fprintf(&b, "tf:%t:%s:%s|", t.tf.busy, t.tf.err, t.tf.AgentID)
 	}
@@ -1912,7 +1951,7 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
 	}
 	for _, r := range t.runs {
-		fmt.Fprintf(&b, "r:%s:%s:%s;", r.ID, r.State, r.Delivery.CandidateSHA)
+		fmt.Fprintf(&b, "r:%s:%s:%s:%s:%t;", r.ID, r.State, r.Delivery.CandidateSHA, r.Delivery.Integration, r.Delivery.Pushed)
 	}
 	for _, ev := range t.events {
 		fmt.Fprintf(&b, "v:%d:%s;", ev.Seq, ev.Kind)
@@ -1936,6 +1975,121 @@ func (a *App) tasksSignature() string {
 	return b.String()
 }
 
+// taskHostConcurrencyChoices are the max concurrency values the host bar offers,
+// with the current value included when it is outside the usual list.
+func taskHostConcurrencyChoices(cur int) []string {
+	out := []string{"2", "4", "8"}
+	s := strconv.Itoa(cur)
+	for _, v := range out {
+		if v == s {
+			return out
+		}
+	}
+	return append(out, s)
+}
+
+// tasksHostBar shows the scheduler status of the active environment: how many
+// runs are active against the limit, whether it is paused, the concurrency
+// picker and the pause/resume switch.
+func (a *App) tasksHostBar(t *tasksOverview) {
+	if t == nil {
+		return
+	}
+	if t.host == nil {
+		if t.hostErr != "" {
+			ui.Text(t.hostErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
+		}
+		return
+	}
+	h := t.host
+	cur := strconv.Itoa(h.MaxConcurrency)
+	if t.hostConcSig == nil {
+		t.hostConcSig = ui.NewSignal(cur)
+	}
+	concSig := t.hostConcSig
+	ui.Watch(func() string { return concSig.Get() }, func(v, _ string) {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil || n <= 0 || t.host == nil || n == t.host.MaxConcurrency {
+			return
+		}
+		a.updateHost(map[string]any{"max_concurrency": n})
+	})
+	status := S("tasks.host.active")
+	statusColor := a.pal.Text2
+	if h.Paused {
+		status = S("tasks.host.paused")
+		statusColor = a.pal.Working
+	}
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Text(S("tasks.host.running")+" "+fmt.Sprintf("%d/%d", h.Active, h.MaxConcurrency)).Style(s.FontSize(12), s.TextColor(a.pal.Text))
+		ui.Text(status).Style(s.FontSize(12), s.TextColor(statusColor))
+		conc := ui.Combobox(concSig, func() []string { return taskHostConcurrencyChoices(h.MaxConcurrency) })
+		conc.Label(S("tasks.host.concurrency"))
+		conc.Element = conc.Element.Style(s.Width(90))
+		label := S("tasks.host.pause")
+		if h.Paused {
+			label = S("tasks.host.resume")
+		}
+		btn := a.button(label).Disabled(t.hostBusy)
+		btn.OnClick(func() {
+			if t.hostBusy {
+				return
+			}
+			a.updateHost(map[string]any{"paused": !h.Paused})
+		})
+	})
+}
+
+// updateHost patches the host scheduler settings and rereads the panel on
+// success.
+func (a *App) updateHost(patch map[string]any) {
+	t := a.tasks
+	if t == nil || t.hostBusy {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		t.hostErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	t.hostBusy = true
+	t.hostErr = ""
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		host, err := cl.UpdateHost(ctx, patch)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil {
+				return
+			}
+			cur.hostBusy = false
+			if err != nil {
+				cur.hostErr = err.Error()
+				if cur.host != nil && cur.hostConcSig != nil {
+					cur.hostConcSig.Set(strconv.Itoa(cur.host.MaxConcurrency))
+				}
+				a.bump()
+				return
+			}
+			h := host
+			cur.host = &h
+			cur.hostErr = ""
+			if cur.hostConcSig != nil {
+				cur.hostConcSig.Set(strconv.Itoa(h.MaxConcurrency))
+			}
+			a.refreshTasksNow()
+		})
+	}()
+}
+
 func (a *App) tasksBody() {
 	t := a.tasks
 	if t == nil {
@@ -1954,6 +2108,7 @@ func (a *App) tasksBody() {
 			}
 		})
 	}
+	a.tasksHostBar(t)
 	if a.phone() || !a.wideLayout {
 		if len(envs) > 0 && len(t.spaces) > 0 {
 			ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
@@ -2841,7 +2996,13 @@ func (a *App) taskDetailDelivery(t *tasksOverview) {
 		verify = S("tasks.delivery.unverified")
 	}
 	ui.Text(verify).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-	if r.Delivery.Pushed {
+	if r.Delivery.Integration != "" {
+		line := S("tasks.integration." + r.Delivery.Integration)
+		if r.Delivery.Pushed {
+			line += " · " + S("tasks.delivery.pushed")
+		}
+		ui.Text(line).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+	} else if r.Delivery.Pushed {
 		ui.Text(S("tasks.delivery.pushed")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 	} else if sp, ok := a.taskSpaceByID(t, t.detail.SpaceID); ok && !sp.AutoPush {
 		ui.Text(S("tasks.delivery.notPushed")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
@@ -3006,6 +3167,26 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 			t.moveState = m
 		}
 	})
+	type extraAction struct{ key, action string }
+	var extras []extraAction
+	switch d.State {
+	case tasks.StateReview:
+		extras = []extraAction{
+			{"tasks.action.accept", "accept"},
+			{"tasks.action.merge", "merge"},
+			{"tasks.action.push", "push"},
+		}
+	case tasks.StateDone:
+		if len(t.runs) > 0 {
+			last := t.runs[len(t.runs)-1]
+			if last.Delivery.Integration == "unmerged" {
+				extras = append(extras, extraAction{"tasks.action.merge", "merge"})
+			}
+			if last.Delivery.Integration == "merged" && !last.Delivery.Pushed {
+				extras = append(extras, extraAction{"tasks.action.push", "push"})
+			}
+		}
+	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		if t.busy {
 			label = S("tasks.action.busy")
@@ -3017,6 +3198,16 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 			}
 			a.taskAction(action)
 		})
+		for _, ex := range extras {
+			ex := ex
+			eb := a.button(S(ex.key)).Disabled(t.busy)
+			eb.OnClick(func() {
+				if t.busy {
+					return
+				}
+				a.taskAction(ex.action)
+			})
+		}
 		move := ui.Combobox(moveSig, func() []string { return labelsOf(moveStates, moveStateLabel) })
 		move.Label(S("tasks.move"))
 		move.Element = move.Element.Style(s.Width(110))

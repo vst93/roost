@@ -2237,3 +2237,118 @@ func TestTaskDetailShowsAgentReply(t *testing.T) {
 	}
 	a.closeTasks()
 }
+
+// The host bar shows the scheduler's active runs against max concurrency and
+// its pause button PATCHes the host settings.
+func TestHostBarShowsPauseAndToggles(t *testing.T) {
+	var mu sync.Mutex
+	var patches []map[string]any
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","revision":1}]}`))
+		case "/v1/task-agents":
+			_, _ = w.Write([]byte(`{"agents":[]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[]}`))
+		case "/v1/task-host":
+			paused := false
+			if r.Method == http.MethodPatch {
+				b, _ := io.ReadAll(r.Body)
+				var body map[string]any
+				_ = json.Unmarshal(b, &body)
+				mu.Lock()
+				patches = append(patches, body)
+				mu.Unlock()
+				if v, ok := body["paused"].(bool); ok {
+					paused = v
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"host": map[string]any{
+				"id": "h1", "max_concurrency": 2, "paused": paused, "active": 1, "queued": 0,
+			}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(svc.Close)
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true}
+	a.screen.Set(ScreenTasks)
+
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.host != nil && !a.tasks.loading
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText("1/2") {
+		t.Fatalf("host bar missing active/limit text; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.host.pause")); err != nil {
+		t.Fatalf("click pause: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		n := len(patches)
+		mu.Unlock()
+		return n > 0
+	})
+	mu.Lock()
+	body := patches[0]
+	mu.Unlock()
+	if v, ok := body["paused"].(bool); !ok || !v {
+		t.Fatalf("PATCH body = %+v, want paused:true", body)
+	}
+}
+
+// Review offers Accept/Merge/Push; a done task offers Merge while unmerged and
+// Push once merged but not pushed.
+func TestDetailShowsAcceptMergePush(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+
+	task := tasks.Task{ID: "t1", SpaceID: "s1", Title: "review me", State: tasks.StateReview, Revision: 1}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "s1", loaded: true,
+		task:   task.ID,
+		detail: &task,
+		runs: []tasks.Run{{
+			ID: "r1", TaskID: task.ID, State: tasks.RunDone,
+			Delivery: tasks.Delivery{Integration: "unmerged"},
+		}},
+	}
+	a.screen.Set(ScreenTasks)
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.action.accept")) || !tt.HasText(S("tasks.action.merge")) {
+		t.Fatalf("review detail missing Accept/Merge; texts = %q", tt.Texts())
+	}
+
+	done := task
+	done.State = tasks.StateDone
+	a.tasks.detail = &done
+	a.tasks.runs = []tasks.Run{{
+		ID: "r2", TaskID: task.ID, State: tasks.RunDone,
+		Delivery: tasks.Delivery{Integration: "merged", Pushed: false},
+	}}
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.action.push")) {
+		t.Fatalf("done detail missing Push; texts = %q", tt.Texts())
+	}
+}
