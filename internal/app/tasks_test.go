@@ -2768,3 +2768,97 @@ func TestTasksViewSwitchVisibleOnPhone(t *testing.T) {
 	}
 	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading })
 }
+
+func TestTaskDetailTabsSwitch(t *testing.T) {
+	var changesCalls int32
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/tasks/t1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"task": tasks.Task{ID: "t1", SpaceID: "s1", Title: "tab me", State: tasks.StateReview, Revision: 1},
+				"runs": []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunDone, Phase: "finished", Workspace: tasks.Workspace{Branch: "roost/task-tabs"}}},
+			})
+		case "/v1/task-events":
+			_, _ = w.Write([]byte(`{"events":[],"last":0}`))
+		case "/v1/tasks/t1/changes":
+			atomic.AddInt32(&changesCalls, 1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"changes": map[string]any{
+				"git": true, "branch": "roost/task-tabs", "integration": "uncommitted",
+				"files": []map[string]any{
+					{"path": "a.txt", "status": "M", "additions": 12, "deletions": 3},
+					{"path": "b.txt", "status": "A", "additions": 4, "deletions": 0},
+				},
+				"commits": []map[string]any{{"sha": "abcdef1234567890", "subject": "add b"}},
+			}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer svc.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "s1", loaded: true}
+	a.screen.Set(ScreenTasks)
+
+	a.openTaskDetail("t1")
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil && atomic.LoadInt32(&changesCalls) > 0
+	})
+	before := atomic.LoadInt32(&changesCalls)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.tab.activity")) || !tt.HasText(S("tasks.tab.changes")) {
+		t.Fatalf("detail missing tab chips; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.tab.changes")); err != nil {
+		t.Fatalf("click changes tab: %v", err)
+	}
+	waitForApp(t, a, func() bool { return atomic.LoadInt32(&changesCalls) > before && a.tasks.detailTab == "changes" })
+	tt.Frame()
+	if !tt.HasText("a.txt") || !tt.HasText("+12") {
+		t.Fatalf("changes tab missing file row; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.tab.runs")); err != nil {
+		t.Fatalf("click runs tab: %v", err)
+	}
+	tt.Frame()
+	if a.tasks.detailTab != "runs" || !tt.HasText("roost/task-tabs") {
+		t.Fatalf("runs tab missing run line; texts = %q", tt.Texts())
+	}
+}
+
+// The changes tab explains a task that produced no git changes and a git task
+// with nothing changed yet.
+func TestTaskDetailChangesEmptyStates(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	task := tasks.Task{ID: "t1", SpaceID: "s1", Title: "empty changes", State: tasks.StateBacklog, Revision: 1}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "s1", loaded: true,
+		task: "t1", detail: &task, detailTab: "changes",
+		changes: &tasks.TaskChanges{Git: false, Integration: "not_applicable"},
+	}
+	a.screen.Set(ScreenTasks)
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.changes.noGit")) {
+		t.Fatalf("non-git task missing noGit note; texts = %q", tt.Texts())
+	}
+	a.tasks.changes = &tasks.TaskChanges{Git: true, Files: []tasks.ChangeFile{}, Commits: []tasks.ChangeCommit{}}
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.changes.noChanges")) {
+		t.Fatalf("git task with no files missing noChanges note; texts = %q", tt.Texts())
+	}
+}

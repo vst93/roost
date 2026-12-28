@@ -401,8 +401,17 @@ type tasksOverview struct {
 	// the detail view already loads; list and board cards show it.
 	lastReply map[string]string
 	detailErr string
-	busy      bool
-	actionErr string
+	// detailTab is the open detail's tab: "" or "activity", "changes", or
+	// "runs". changes holds the latest TaskChanges read for the open task,
+	// and patch is the expanded file's diff named by patchPath.
+	detailTab  string
+	changes    *tasks.TaskChanges
+	changesErr string
+	patch      string
+	patchErr   string
+	patchPath  string
+	busy       bool
+	actionErr  string
 
 	// Follow-up input in the detail view: a comment, or a steer while a run
 	// is active.
@@ -1101,6 +1110,12 @@ func (a *App) openTaskDetail(id string) {
 	t.actionErr = ""
 	t.moveState = ""
 	t.moveSig = nil
+	t.detailTab = "activity"
+	t.changes = nil
+	t.changesErr = ""
+	t.patch = ""
+	t.patchErr = ""
+	t.patchPath = ""
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.detailErr = S("tasks.noEnv")
@@ -1138,6 +1153,113 @@ func (a *App) openTaskDetail(id string) {
 				cur.runs = runs
 				cur.events = tailEvents(events, 20)
 				cur.recordLastReply(id, events)
+			}
+			a.bump()
+		})
+	}()
+	a.loadTaskChanges()
+}
+
+// loadTaskChanges reads the open task's changed files and commits into the
+// detail state; failures stay silent in changesErr.
+func (a *App) loadTaskChanges() {
+	t := a.tasks
+	if t == nil || t.task == "" {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		return
+	}
+	id := t.task
+	rev := t.detailRev
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		changes, err := cl.TaskChanges(ctx, id)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.detailRev != rev || !cur.open || cur.task != id {
+				return
+			}
+			if err != nil {
+				cur.changesErr = err.Error()
+				cur.changes = nil
+			} else {
+				cur.changesErr = ""
+				cur.changes = &changes
+			}
+			a.bump()
+		})
+	}()
+}
+
+// selectDetailTab switches the open detail's lower pane and loads its data on
+// first entry into Changes.
+func (a *App) selectDetailTab(tab string) {
+	t := a.tasks
+	if t == nil {
+		return
+	}
+	if t.detailTab == tab || (t.detailTab == "" && tab == "activity") {
+		return
+	}
+	t.detailTab = tab
+	if tab == "changes" {
+		a.loadTaskChanges()
+	}
+	a.refresh()
+}
+
+// toggleTaskPatch expands a changed file's diff, or collapses it when the
+// same file is clicked again.
+func (a *App) toggleTaskPatch(path string) {
+	t := a.tasks
+	if t == nil || t.task == "" {
+		return
+	}
+	if t.patchPath == path {
+		t.patchPath = ""
+		t.patch = ""
+		t.patchErr = ""
+		a.refresh()
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		return
+	}
+	id := t.task
+	t.patchPath = path
+	t.patch = ""
+	t.patchErr = ""
+	a.refresh()
+	rev := t.detailRev
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		patch, err := cl.TaskPatch(ctx, id, path)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil || cur.detailRev != rev || !cur.open || cur.task != id || cur.patchPath != path {
+				return
+			}
+			if err != nil {
+				cur.patchErr = err.Error()
+				cur.patch = ""
+			} else {
+				cur.patchErr = ""
+				cur.patch = patch
 			}
 			a.bump()
 		})
@@ -1186,6 +1308,7 @@ func (a *App) reloadTaskDetail(id string) {
 			a.bump()
 		})
 	}()
+	a.loadTaskChanges()
 }
 
 // tailEvents keeps the newest n events in seq order.
@@ -1379,6 +1502,12 @@ func (a *App) closeTaskDetail() {
 	t.actionErr = ""
 	t.moveState = ""
 	t.moveSig = nil
+	t.detailTab = "activity"
+	t.changes = nil
+	t.changesErr = ""
+	t.patch = ""
+	t.patchErr = ""
+	t.patchPath = ""
 	a.refresh()
 }
 
@@ -2010,6 +2139,17 @@ func (a *App) tasksSignature() string {
 			for _, e := range t.sf.listing.Entries {
 				fmt.Fprintf(&b, "l:%s:%t;", e.Name, e.IsRepo)
 			}
+		}
+	}
+	fmt.Fprintf(&b, "dt:%s:%s:%s:%d:%s|", t.detailTab, t.changesErr, t.patchPath, len(t.patch), t.patchErr)
+	if t.changes != nil {
+		c := t.changes
+		fmt.Fprintf(&b, "ch:%t:%s:%s:%t:%s:%d:%d|", c.Git, c.Branch, c.Integration, c.Truncated, c.Note, len(c.Files), len(c.Commits))
+		for _, f := range c.Files {
+			fmt.Fprintf(&b, "cf:%s:%s:%d:%d;", f.Path, f.Status, f.Additions, f.Deletions)
+		}
+		for _, cm := range c.Commits {
+			fmt.Fprintf(&b, "cc:%s:%s;", cm.SHA, cm.Subject)
 		}
 	}
 	if t.detail != nil {
@@ -3684,8 +3824,15 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
 			a.taskDetailDelivery(t)
-			a.taskDetailRuns(t)
-			a.taskDetailEvents(t)
+			a.taskDetailTabs(t)
+			switch t.detailTab {
+			case "changes":
+				a.taskDetailChanges(t)
+			case "runs":
+				a.taskDetailRuns(t)
+			default:
+				a.taskDetailEvents(t)
+			}
 		})
 	})
 	a.taskDetailActions(t)
@@ -3918,6 +4065,95 @@ func (a *App) taskDetailFollowUp(t *tasksOverview) {
 			ui.Text(t.followUpErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
 		}
 	})
+}
+
+// taskDetailTabs is the Activity / Changes / Runs choice above the detail body.
+func (a *App) taskDetailTabs(t *tasksOverview) {
+	tab := t.detailTab
+	if tab == "" {
+		tab = "activity"
+	}
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+		a.tasksChip(S("tasks.tab.activity"), tab == "activity", func() { a.selectDetailTab("activity") })
+		a.tasksChip(S("tasks.tab.changes"), tab == "changes", func() { a.selectDetailTab("changes") })
+		a.tasksChip(S("tasks.tab.runs"), tab == "runs", func() { a.selectDetailTab("runs") })
+	})
+}
+
+// taskDetailChanges shows the open task's branch, integration state, commits
+// and changed files, with an expanded file's patch under the list.
+func (a *App) taskDetailChanges(t *tasksOverview) {
+	if t.changesErr != "" {
+		ui.Text(S("tasks.error")+": "+t.changesErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		return
+	}
+	c := t.changes
+	if c == nil {
+		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		return
+	}
+	if !c.Git {
+		note := c.Note
+		if note == "" {
+			note = S("tasks.changes.noGit")
+		}
+		ui.Text(note).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(3))
+		return
+	}
+	var status []string
+	if c.Branch != "" {
+		status = append(status, c.Branch)
+	}
+	if c.Integration != "" {
+		status = append(status, S("tasks.integration."+c.Integration))
+	}
+	if len(status) > 0 {
+		ui.Text(strings.Join(status, " · ")).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
+	}
+	if len(c.Commits) > 0 {
+		ui.Text(S("tasks.changes.commits")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+		commits := c.Commits
+		if len(commits) > 20 {
+			commits = commits[:20]
+		}
+		for _, cm := range commits {
+			ui.Text(shortSHA(cm.SHA)+" "+cm.Subject).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+		}
+	}
+	if len(c.Files) == 0 {
+		ui.Text(S("tasks.changes.noChanges")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		return
+	}
+	ui.Text(S("tasks.changes.files")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+	for _, f := range c.Files {
+		f := f
+		row := ui.Box().Key("task-change-"+f.Path).Style(
+			s.Width(s.Fill), s.Padding(Space4, Space8), s.Radius(RadiusCard),
+			s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+		)
+		row.Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Text(f.Status).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.AccentText), s.NoShrink(true))
+				ui.Text(f.Path).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(fmt.Sprintf("+%d −%d", f.Additions, f.Deletions)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+			})
+		})
+		row.OnClick(func() { a.toggleTaskPatch(f.Path) })
+		if t.patchPath == f.Path {
+			if t.patchErr != "" {
+				ui.Text(S("tasks.error")+": "+t.patchErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+			} else if t.patch == "" {
+				ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			} else {
+				ui.ScrollView().Key("task-patch").Style(s.MaxHeight(400), s.Width(s.Fill)).Children(func() {
+					ui.Text(t.patch).Style(s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.Text)).Selectable()
+				})
+			}
+		}
+	}
+	if c.Truncated {
+		ui.Text(S("tasks.changes.truncated")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+	}
 }
 
 func (a *App) taskDetailRuns(t *tasksOverview) {
