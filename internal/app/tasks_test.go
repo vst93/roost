@@ -1,12 +1,16 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -146,6 +150,156 @@ func TestTaskDetailActions(t *testing.T) {
 	if !tt.HasText(S("tasks.back")) || !tt.HasText(S("tasks.runs")) {
 		t.Fatalf("detail missing its back button or runs heading; texts = %q", tt.Texts())
 	}
+}
+
+// The detail view's bottom input posts a steer while the task is running and a
+// comment otherwise, then reloads the events; the delivery block shows the last
+// run's evidence.
+func TestTaskDetailAddsCommentAndSteer(t *testing.T) {
+	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	space, err := st.CreateSpace(ctx, tasks.Space{
+		Name: "demo", BaseDir: t.TempDir(), Agent: "claude", TargetBranch: "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, tasks.Task{SpaceID: space.ID, Title: "follow me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.TransitionTask(ctx, task.ID, tasks.StateQueued); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.TransitionTask(ctx, task.ID, tasks.StateRunning); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateRun(ctx, tasks.Run{
+		TaskID: task.ID, State: tasks.RunRunning, Phase: "working",
+		Workspace: tasks.Workspace{Branch: "roost/task-follow", BaseSHA: "1234567890abcdef"},
+		Delivery:  tasks.Delivery{CandidateSHA: "candidate1234567890", Note: "not verified: no verify hook"},
+		Session:   tasks.SessionRef{Agent: "claude", PaneID: "pn_1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	type post struct{ path, text string }
+	var mu sync.Mutex
+	var posts []post
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Path) < 3 || r.URL.Path[:3] != "/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPost &&
+			(strings.HasSuffix(r.URL.Path, "/comment") || strings.HasSuffix(r.URL.Path, "/steer")) {
+			b, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			var payload struct {
+				Text string `json:"text"`
+			}
+			_ = json.Unmarshal(b, &payload)
+			mu.Lock()
+			posts = append(posts, post{path: r.URL.Path, text: payload.Text})
+			mu.Unlock()
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = r.URL.Path[3:]
+		tasks.NewHandler(st).ServeHTTP(w, r2)
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: space.ID, loaded: true, spaces: []tasks.Space{space}}
+	a.screen.Set(ScreenTasks)
+
+	a.openTaskDetail(task.ID)
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil && a.tasks.detail.State == tasks.StateRunning && len(a.tasks.runs) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.follow.steer")) || !tt.HasText(S("tasks.delivery")) {
+		t.Fatalf("detail missing steer input or delivery block; texts = %q", tt.Texts())
+	}
+	if !tt.HasText("roost/task-follow") || !tt.HasText(S("tasks.delivery.unverified")) ||
+		!tt.HasText(S("tasks.delivery.notPushed")) || !tt.HasText(S("tasks.delivery.session")) {
+		t.Fatalf("delivery block missing evidence; texts = %q", tt.Texts())
+	}
+
+	a.tasks.followUp = "please steer"
+	a.sendTaskFollowUp()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		n := len(posts)
+		mu.Unlock()
+		if n != 1 || a.tasks.followUpBusy {
+			return false
+		}
+		for _, ev := range a.tasks.events {
+			if ev.Kind == "task.steer" {
+				return true
+			}
+		}
+		return false
+	})
+	mu.Lock()
+	if !strings.HasSuffix(posts[0].path, "/steer") || posts[0].text != "please steer" {
+		mu.Unlock()
+		t.Fatalf("steer post = %+v", posts[0])
+	}
+	mu.Unlock()
+	if a.tasks.followUp != "" || (a.tasks.followUpSig != nil && a.tasks.followUpSig.Get() != "") {
+		t.Fatalf("followUp not cleared: %q", a.tasks.followUp)
+	}
+
+	if _, err := st.TransitionTask(ctx, task.ID, tasks.StateReview); err != nil {
+		t.Fatal(err)
+	}
+	a.openTaskDetail(task.ID)
+	waitForApp(t, a, func() bool {
+		return a.tasks.detail != nil && a.tasks.detail.State == tasks.StateReview && len(a.tasks.runs) == 1
+	})
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.follow.comment")) {
+		t.Fatalf("review detail missing comment input; texts = %q", tt.Texts())
+	}
+	a.tasks.followUp = "a note"
+	a.sendTaskFollowUp()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		n := len(posts)
+		mu.Unlock()
+		if n != 2 || a.tasks.followUpBusy {
+			return false
+		}
+		for _, ev := range a.tasks.events {
+			if ev.Kind == "task.comment" {
+				return true
+			}
+		}
+		return false
+	})
+	mu.Lock()
+	if !strings.HasSuffix(posts[1].path, "/comment") || posts[1].text != "a note" {
+		mu.Unlock()
+		t.Fatalf("comment post = %+v", posts[1])
+	}
+	mu.Unlock()
 }
 
 // Editing a backlog task from the detail form patches title and priority,

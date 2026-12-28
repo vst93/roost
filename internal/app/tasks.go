@@ -379,6 +379,13 @@ type tasksOverview struct {
 	busy      bool
 	actionErr string
 
+	// Follow-up input in the detail view: a comment, or a steer while a run
+	// is active.
+	followUp     string
+	followUpSig  *ui.Signal[string]
+	followUpErr  string
+	followUpBusy bool
+
 	// Create form: shown in place of the list when creating is true.
 	creating   bool
 	newTitle   string
@@ -1153,6 +1160,64 @@ func (a *App) runTaskAction(id, action, candidate string) {
 	}()
 }
 
+// sendTaskFollowUp posts the detail view's bottom input as a steer while the
+// task is running, or as a comment otherwise, then reloads its events.
+func (a *App) sendTaskFollowUp() {
+	t := a.tasks
+	if t == nil || t.followUpBusy || t.detail == nil {
+		return
+	}
+	text := strings.TrimSpace(t.followUp)
+	if text == "" {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		t.followUpErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	id := t.detail.ID
+	action := "comment"
+	if t.detail.State == tasks.StateRunning {
+		action = "steer"
+	}
+	t.followUpBusy = true
+	t.followUpErr = ""
+	a.refresh()
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		_, _, err := cl.TaskAction(ctx, id, action, text)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil {
+				return
+			}
+			cur.followUpBusy = false
+			if err != nil {
+				cur.followUpErr = err.Error()
+				a.bump()
+				return
+			}
+			cur.followUp = ""
+			cur.followUpErr = ""
+			if cur.followUpSig != nil {
+				cur.followUpSig.Set("")
+			}
+			a.bump()
+			if cur.open && cur.task == id {
+				a.reloadTaskDetail(id)
+			}
+		})
+	}()
+}
+
 // taskActionLabel names the one state action the detail view offers.
 func (a *App) taskActionLabel(st tasks.State) string {
 	switch st {
@@ -1341,6 +1406,7 @@ func (a *App) tasksSignature() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%t/%t/%s|%t|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.query)
+	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
 	if t.tf != nil {
 		fmt.Fprintf(&b, "tf:%t:%s|", t.tf.busy, t.tf.err)
 	}
@@ -1923,11 +1989,13 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	}
 	ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
+			a.taskDetailDelivery(t)
 			a.taskDetailRuns(t)
 			a.taskDetailEvents(t)
 		})
 	})
 	a.taskDetailActions(t)
+	a.taskDetailFollowUp(t)
 }
 
 // taskEditForm renders the task edit form: title, body, acceptance, priority,
@@ -2006,6 +2074,119 @@ func (a *App) taskEditForm(t *tasksOverview) {
 			save.OnClick(func() { a.saveTaskEdit() })
 			a.button(S("tasks.cancel")).Disabled(tf.busy).OnClick(func() { a.closeTaskEdit() })
 		})
+	})
+}
+
+// taskDetailDelivery shows the last run's delivery evidence: workspace,
+// candidate and final commits, verification, push and session.
+func (a *App) taskDetailDelivery(t *tasksOverview) {
+	if len(t.runs) == 0 {
+		return
+	}
+	r := t.runs[len(t.runs)-1]
+	ui.Text(S("tasks.delivery")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+	stateLine := string(r.State)
+	if r.Phase != "" {
+		stateLine += " / " + r.Phase
+	}
+	ui.Text(stateLine).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
+	ws := r.Workspace.Branch
+	if sha := shortSHA(r.Workspace.BaseSHA); sha != "" {
+		if ws != "" {
+			ws += " · "
+		}
+		ws += sha
+	}
+	if ws != "" {
+		ui.Text(S("tasks.delivery.workspace")+": "+ws).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
+	}
+	ui.Text(S("tasks.delivery.candidate")+": "+dashSHA(r.Delivery.CandidateSHA)).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+	ui.Text(S("tasks.delivery.final")+": "+dashSHA(r.Delivery.FinalSHA)).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+	verify := S("tasks.delivery.verifyFailed")
+	switch {
+	case r.Delivery.Verified:
+		verify = S("tasks.delivery.verified")
+	case strings.Contains(r.Delivery.Note, "not verified"):
+		verify = S("tasks.delivery.unverified")
+	}
+	ui.Text(verify).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+	if r.Delivery.Pushed {
+		ui.Text(S("tasks.delivery.pushed")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+	} else if sp, ok := a.taskSpaceByID(t, t.detail.SpaceID); ok && !sp.AutoPush {
+		ui.Text(S("tasks.delivery.notPushed")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+	}
+	if note := strings.TrimSpace(r.Delivery.Note); note != "" && note != "not verified: no verify hook" {
+		ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(3))
+	}
+	sess := r.Session.Agent
+	if r.Session.PaneID != "" {
+		if sess != "" {
+			sess += " · "
+		}
+		sess += r.Session.PaneID
+	}
+	if sess != "" {
+		ui.Text(S("tasks.delivery.session")+": "+sess).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
+	}
+}
+
+func (a *App) taskSpaceByID(t *tasksOverview, id string) (tasks.Space, bool) {
+	for _, sp := range t.spaces {
+		if sp.ID == id {
+			return sp, true
+		}
+	}
+	return tasks.Space{}, false
+}
+
+func shortSHA(sha string) string {
+	if len(sha) > 8 {
+		return sha[:8]
+	}
+	return sha
+}
+
+func dashSHA(sha string) string {
+	if sha = shortSHA(sha); sha != "" {
+		return sha
+	}
+	return "—"
+}
+
+// taskDetailFollowUp is the bottom input: a steer while the task is running,
+// a comment otherwise.
+func (a *App) taskDetailFollowUp(t *tasksOverview) {
+	if t.followUpSig == nil {
+		t.followUpSig = ui.NewSignal(t.followUp)
+	}
+	sig := t.followUpSig
+	ui.Watch(func() string { return sig.Get() }, func(v, _ string) { t.followUp = v })
+	label := S("tasks.follow.comment")
+	placeholder := S("tasks.follow.commentPlaceholder")
+	if t.detail != nil && t.detail.State == tasks.StateRunning {
+		label = S("tasks.follow.steer")
+		placeholder = S("tasks.follow.steerPlaceholder")
+	}
+	if t.followUpBusy {
+		label = S("tasks.follow.sending")
+	}
+	ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			in := a.formInput(sig)
+			in.Placeholder(placeholder)
+			in.Label(label)
+			in.Element = in.Element.Style(s.Grow(1), s.MinWidth(0))
+			b := a.primaryButton(label).Disabled(t.followUpBusy)
+			b.OnClick(func() {
+				if t.followUpBusy {
+					return
+				}
+				a.sendTaskFollowUp()
+			})
+		})
+		if t.followUpErr != "" {
+			ui.Text(t.followUpErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		}
 	})
 }
 
