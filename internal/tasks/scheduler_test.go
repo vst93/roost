@@ -478,14 +478,142 @@ func TestSchedulerNoChangesBlocksTask(t *testing.T) {
 	waitTaskState(t, st, task.ID, StateBlocked)
 
 	runs, err := st.ListRuns(ctx, task.ID)
-	if err != nil || len(runs) != 1 {
+	if err != nil || len(runs) != 3 {
 		t.Fatalf("runs = %+v err=%v", runs, err)
 	}
-	if runs[0].State != RunFailed {
-		t.Fatalf("run state = %q, want failed", runs[0].State)
+	for _, run := range runs {
+		if run.State != RunFailed {
+			t.Fatalf("run state = %q, want failed", run.State)
+		}
+		if !strings.Contains(run.Error, "without making any changes") {
+			t.Fatalf("run error = %q, want without making any changes", run.Error)
+		}
 	}
-	if !strings.Contains(runs[0].Error, "without making any changes") {
-		t.Fatalf("run error = %q, want without making any changes", runs[0].Error)
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var attempts []int
+	for _, ev := range events {
+		if ev.Kind != "task.retry" {
+			continue
+		}
+		var p struct {
+			Auto    bool `json:"auto"`
+			Attempt int  `json:"attempt"`
+		}
+		raw, _ := json.Marshal(ev.Payload)
+		_ = json.Unmarshal(raw, &p)
+		if p.Auto {
+			attempts = append(attempts, p.Attempt)
+		}
+	}
+	if len(attempts) != 2 || attempts[0] != 1 || attempts[1] != 2 {
+		t.Fatalf("auto retry attempts = %v, want [1 2]", attempts)
+	}
+}
+
+func TestSchedulerAutoRetryResetsOnManualRetry(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Idle again")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateBlocked)
+	waitRuns(t, st, task.ID, 3)
+
+	// Simulate the API's manual retry: requeue plus an auto:false event.
+	if _, err := st.TransitionTask(ctx, task.ID, StateQueued); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddEvent(ctx, Event{Kind: "task.retry", SpaceID: sp.ID, TaskID: task.ID,
+		Payload: map[string]any{"auto": false, "attempt": 0, "reason": "manual"}}); err != nil {
+		t.Fatal(err)
+	}
+	waitTaskState(t, st, task.ID, StateBlocked)
+	waitRuns(t, st, task.ID, 6)
+
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var autoAttempts []int
+	manualCount := 0
+	for _, ev := range events {
+		if ev.Kind != "task.retry" {
+			continue
+		}
+		var p struct {
+			Auto    bool `json:"auto"`
+			Attempt int  `json:"attempt"`
+		}
+		raw, _ := json.Marshal(ev.Payload)
+		_ = json.Unmarshal(raw, &p)
+		if p.Auto {
+			autoAttempts = append(autoAttempts, p.Attempt)
+		} else {
+			manualCount++
+		}
+	}
+	if manualCount != 1 {
+		t.Fatalf("manual retry events = %d, want 1", manualCount)
+	}
+	if len(autoAttempts) != 4 || autoAttempts[0] != 1 || autoAttempts[1] != 2 ||
+		autoAttempts[2] != 1 || autoAttempts[3] != 2 {
+		t.Fatalf("auto retry attempts = %v, want [1 2 1 2]", autoAttempts)
+	}
+}
+
+func TestSchedulerPromptCarriesCommentsAndRetryNote(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Read the comment")
+	if _, err := st.AddEvent(ctx, Event{Kind: "task.comment", SpaceID: sp.ID, TaskID: task.ID,
+		Payload: map[string]any{"text": "请把 README 也改了"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitCallCount(t, herdr, "agent.prompt", 2)
+	waitTaskState(t, st, task.ID, StateBlocked)
+
+	prompts := herdr.callsOf("agent.prompt")
+	second, _ := prompts[1].Params["text"].(string)
+	if !strings.Contains(second, "请把 README 也改了") {
+		t.Fatalf("second prompt missing comment: %q", second)
+	}
+	if !strings.Contains(second, "made no changes") {
+		t.Fatalf("second prompt missing retry note: %q", second)
 	}
 }
 
@@ -545,7 +673,7 @@ func TestSchedulerRetryReusesWorkspaceAndPane(t *testing.T) {
 	herdr.setStatus("idle")
 	waitTaskState(t, st, task.ID, StateBlocked)
 
-	runs := waitRuns(t, st, task.ID, 1)
+	runs := waitRuns(t, st, task.ID, 3)
 	first := runs[0]
 	pane1 := first.Session.PaneID
 	if pane1 == "" {
@@ -569,7 +697,7 @@ func TestSchedulerRetryReusesWorkspaceAndPane(t *testing.T) {
 	if _, err := st.TransitionTask(ctx, task.ID, StateQueued); err != nil {
 		t.Fatal(err)
 	}
-	waitCallCount(t, herdr, "agent.prompt", 2)
+	waitCallCount(t, herdr, "agent.prompt", 4)
 
 	if n := len(herdr.callsOf("workspace.create")); n != 1 {
 		t.Fatalf("workspace.create calls after retry = %d, want 1", n)
@@ -578,12 +706,12 @@ func TestSchedulerRetryReusesWorkspaceAndPane(t *testing.T) {
 		t.Fatalf("agent.start calls after retry = %d, want 1", n)
 	}
 	prompts := herdr.callsOf("agent.prompt")
-	pane2, _ := prompts[1].Params["target"].(string)
+	pane2, _ := prompts[3].Params["target"].(string)
 	if pane2 != pane1 {
 		t.Fatalf("retry prompt pane = %q, want %q", pane2, pane1)
 	}
-	runs = waitRuns(t, st, task.ID, 2)
-	second := runs[1]
+	runs = waitRuns(t, st, task.ID, 4)
+	second := runs[3]
 	if strings.Contains(second.Error, "directory is not empty") {
 		t.Fatalf("retry run error = %q", second.Error)
 	}
@@ -624,7 +752,7 @@ func TestSchedulerRetryRecreatesMissingPaneInSameWorktree(t *testing.T) {
 	waitTaskState(t, st, task.ID, StateBlocked)
 
 	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
-	runs := waitRuns(t, st, task.ID, 1)
+	runs := waitRuns(t, st, task.ID, 3)
 	first := runs[0]
 	if _, err := os.Stat(filepath.Join(wt, "agent-change.txt")); err != nil {
 		t.Fatalf("agent file missing before retry: %v", err)
@@ -635,7 +763,7 @@ func TestSchedulerRetryRecreatesMissingPaneInSameWorktree(t *testing.T) {
 	if _, err := st.TransitionTask(ctx, task.ID, StateQueued); err != nil {
 		t.Fatal(err)
 	}
-	waitCallCount(t, herdr, "agent.prompt", 2)
+	waitCallCount(t, herdr, "agent.prompt", 4)
 
 	creates := herdr.callsOf("workspace.create")
 	if len(creates) != 2 {
@@ -648,8 +776,8 @@ func TestSchedulerRetryRecreatesMissingPaneInSameWorktree(t *testing.T) {
 	if n := len(herdr.callsOf("agent.start")); n != 2 {
 		t.Fatalf("agent.start calls = %d, want 2", n)
 	}
-	runs = waitRuns(t, st, task.ID, 2)
-	second := runs[1]
+	runs = waitRuns(t, st, task.ID, 4)
+	second := runs[3]
 	if strings.Contains(second.Error, "directory is not empty") {
 		t.Fatalf("retry run error = %q", second.Error)
 	}

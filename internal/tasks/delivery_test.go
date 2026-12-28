@@ -343,10 +343,10 @@ func TestVerifyFailureBlocks(t *testing.T) {
 	mod.Close()
 
 	runs, err := st.ListRuns(ctx, task.ID)
-	if err != nil || len(runs) != 1 {
+	if err != nil || len(runs) != 3 {
 		t.Fatalf("runs = %+v err=%v", runs, err)
 	}
-	run := runs[0]
+	run := runs[len(runs)-1]
 	if run.Delivery.Verified {
 		t.Fatalf("delivery = %+v, want verified=false", run.Delivery)
 	}

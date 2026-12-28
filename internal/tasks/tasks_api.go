@@ -168,6 +168,12 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeStoreError(w, err)
 			return
 		}
+		if action == "retry" {
+			if _, err := st.AddEvent(ctx, Event{Kind: "task.retry", SpaceID: task.SpaceID, TaskID: id, Payload: map[string]any{"auto": false, "attempt": 0, "reason": "manual"}}); err != nil {
+				writeStoreError(w, err)
+				return
+			}
+		}
 		if action == "cancel" {
 			cancelActiveRuns(ctx, st, id)
 		}

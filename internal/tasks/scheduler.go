@@ -9,11 +9,15 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
 
 const defaultGlobalConcurrency = 4
+
+// maxAutoRetries bounds automatic retries between manual retries.
+const maxAutoRetries = 2
 
 // Module is the Tasks scheduler: it reconciles persisted runs, polls active
 // agent panes and dispatches queued tasks. Only one tick runs at a time.
@@ -176,6 +180,122 @@ func (m *Module) failRun(ctx context.Context, run *Run, msg string) {
 		return
 	}
 	_, _ = m.st.TransitionTask(ctx, run.TaskID, StateBlocked)
+}
+
+// autoAttempts counts auto task.retry events after the last manual retry.
+func (m *Module) autoAttempts(ctx context.Context, taskID string) int {
+	rows, err := m.st.db.QueryContext(ctx, `SELECT payload FROM events
+		WHERE task_id = ? AND kind = 'task.retry' ORDER BY seq`, taskID)
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var pay string
+		if err := rows.Scan(&pay); err != nil {
+			return n
+		}
+		var p struct {
+			Auto bool `json:"auto"`
+		}
+		_ = json.Unmarshal([]byte(pay), &p)
+		if p.Auto {
+			n++
+		} else {
+			n = 0
+		}
+	}
+	return n
+}
+
+// autoRetry requeues a failed run's task for another attempt when retries
+// remain, returning true when the task was requeued.
+func (m *Module) autoRetry(ctx context.Context, run *Run, task Task, reason, note string, retryable bool) bool {
+	if !retryable {
+		return false
+	}
+	attempt := m.autoAttempts(ctx, task.ID) + 1
+	if attempt > maxAutoRetries {
+		return false
+	}
+	run.Error = reason
+	_ = m.saveRun(ctx, run)
+	if _, err := m.st.TransitionRun(ctx, run.ID, RunFailed, run.Phase); err != nil {
+		return false
+	}
+	_, _ = m.st.AddEvent(ctx, Event{Kind: "task.retry", SpaceID: task.SpaceID, TaskID: task.ID,
+		RunID: run.ID, Payload: map[string]any{"auto": true, "attempt": attempt, "reason": reason, "note": note}})
+	if _, err := m.st.TransitionTask(ctx, task.ID, StateQueued); err != nil {
+		return false
+	}
+	return true
+}
+
+// autoRetryInfra handles an infrastructure failure that is safe to retry.
+func (m *Module) autoRetryInfra(ctx context.Context, run *Run, err error) bool {
+	task, terr := m.st.GetTask(ctx, run.TaskID)
+	if terr != nil {
+		return false
+	}
+	return m.autoRetry(ctx, run, task, err.Error(), "", true)
+}
+
+// promptNotes gathers the last 5 human comments and the last non-empty auto
+// retry note for a task, in event order.
+func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
+	rows, err := m.st.db.QueryContext(ctx, `SELECT seq, kind, payload FROM events
+		WHERE task_id = ? AND kind IN ('task.comment', 'task.retry') ORDER BY seq`, taskID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	type noteItem struct {
+		seq  int64
+		text string
+	}
+	var comments []noteItem
+	var retry *noteItem
+	for rows.Next() {
+		var (
+			seq       int64
+			kind, pay string
+		)
+		if err := rows.Scan(&seq, &kind, &pay); err != nil {
+			break
+		}
+		if kind == "task.comment" {
+			var p struct {
+				Text string `json:"text"`
+			}
+			_ = json.Unmarshal([]byte(pay), &p)
+			if strings.TrimSpace(p.Text) == "" {
+				continue
+			}
+			comments = append(comments, noteItem{seq: seq, text: "From the person: " + p.Text})
+			continue
+		}
+		var p struct {
+			Note string `json:"note"`
+		}
+		_ = json.Unmarshal([]byte(pay), &p)
+		if strings.TrimSpace(p.Note) != "" {
+			retry = &noteItem{seq: seq, text: p.Note}
+		}
+	}
+	if len(comments) > 5 {
+		comments = comments[len(comments)-5:]
+	}
+	all := append([]noteItem(nil), comments...)
+	if retry != nil {
+		all = append(all, *retry)
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].seq < all[j].seq })
+	out := make([]string, 0, len(all))
+	for _, it := range all {
+		out = append(out, it.text)
+	}
+	return out
 }
 
 func spaceTarget(sp Space) string {
@@ -380,6 +500,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		baseRef := baseRefFor(ctx, sp.BaseDir, target)
 		baseSHA, err = CreateWorktree(ctx, sp.BaseDir, wtPath, branch, baseRef)
 		if err != nil {
+			// Worktree creation failures are not retried automatically.
 			m.failRun(ctx, &run, err.Error())
 			return
 		}
@@ -415,6 +536,9 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	if !paneReused {
 		wsID, paneID, err := m.herdr.createWorkspace(ctx, wtPath, "roost task "+task.ID)
 		if err != nil {
+			if m.autoRetryInfra(ctx, &run, err) {
+				return
+			}
 			m.failRun(ctx, &run, err.Error())
 			return
 		}
@@ -429,6 +553,9 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 			return
 		}
 		if err := m.herdr.startAgent(ctx, paneID, sp.Agent, "roost-task-"+task.ID, spaceAgentArgs(sp)...); err != nil {
+			if m.autoRetryInfra(ctx, &run, err) {
+				return
+			}
 			m.failRun(ctx, &run, err.Error())
 			return
 		}
@@ -440,7 +567,10 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	run.State = RunRunning
 	run.Phase = "prompting"
 	paneID := run.Session.PaneID
-	if err := m.herdr.promptWhenReady(ctx, paneID, buildPrompt(task, sp, run.Workspace), m.promptWait); err != nil {
+	if err := m.herdr.promptWhenReady(ctx, paneID, buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), m.promptWait); err != nil {
+		if m.autoRetryInfra(ctx, &run, err) {
+			return
+		}
 		m.failRun(ctx, &run, err.Error())
 		return
 	}
@@ -471,7 +601,12 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		}
 	}
 	if !committed && sha == run.Workspace.BaseSHA {
-		m.failRun(ctx, run, "agent finished without making any changes")
+		reason := "agent finished without making any changes"
+		note := "The previous attempt made no changes in the work directory. Do the work now: edit the files, commit or leave them modified, then stop."
+		if m.autoRetry(ctx, run, task, reason, note, true) {
+			return
+		}
+		m.failRun(ctx, run, reason)
 		_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
 		return
 	}
@@ -490,6 +625,16 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		return
 	}
 	if err := m.deliverCandidate(ctx, run, task, sp); err != nil {
+		if strings.HasPrefix(run.Delivery.Note, "verify failed") {
+			note := truncateRunes(run.Delivery.Note, 600)
+			full := "The verify hook failed after your change:\n" + note + "\nFix the code so the verify command passes, then stop."
+			if m.autoRetry(ctx, run, task, "verify hook failed", full, true) {
+				return
+			}
+			m.failRun(ctx, run, "verify hook failed")
+			_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
+			return
+		}
 		m.failRun(ctx, run, err.Error())
 		_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
 		return
@@ -535,7 +680,11 @@ func (m *Module) pollActive(ctx context.Context) {
 		}
 		pane, ok := byID[paneID]
 		if !ok {
-			m.failRun(ctx, &run, "pane no longer exists")
+			err := fmt.Errorf("pane no longer exists")
+			if m.autoRetryInfra(ctx, &run, err) {
+				continue
+			}
+			m.failRun(ctx, &run, err.Error())
 			continue
 		}
 		agent := pane.Agent

@@ -354,9 +354,9 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) (Task, error) {
 var taskTransitions = map[State]map[State]bool{
 	StateBacklog:     {StateQueued: true},
 	StateQueued:      {StateRunning: true},
-	StateRunning:     {StateIntegrating: true, StateReview: true, StateBlocked: true},
+	StateRunning:     {StateQueued: true, StateIntegrating: true, StateReview: true, StateBlocked: true},
 	StateReview:      {StateDone: true, StateQueued: true, StateIntegrating: true},
-	StateIntegrating: {StateReview: true, StateDone: true, StateBlocked: true},
+	StateIntegrating: {StateQueued: true, StateReview: true, StateDone: true, StateBlocked: true},
 	StateBlocked:     {StateQueued: true},
 }
 
