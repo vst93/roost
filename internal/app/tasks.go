@@ -2623,32 +2623,57 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 }
 
 // tasksViewSwitch is the List/Board/Queue/Inbox choice shown in the task views.
+// It is one segmented control rather than four loose chips: the filter chips
+// sit right below, and two rows of identical pills read as the same kind of
+// choice twice.
 func (a *App) tasksViewSwitch(t *tasksOverview) {
-	a.tasksChip(S("tasks.view.list"), t.view != "board" && t.view != "queue" && t.view != "inbox", func() {
-		t.view = "list"
-		a.refresh()
-	})
-	a.tasksChip(S("tasks.view.board"), t.view == "board", func() {
-		t.view = "board"
-		a.refresh()
-	})
-	a.tasksChip(S("tasks.view.queue"), t.view == "queue", func() {
-		if t.view == "queue" {
-			return
-		}
-		t.view = "queue"
-		a.refreshTasks()
-	})
 	inboxLabel := S("tasks.view.inbox")
 	if t.inboxCounts.Open > 0 {
 		inboxLabel += " " + strconv.Itoa(t.inboxCounts.Open)
 	}
-	a.tasksChip(inboxLabel, t.view == "inbox", func() {
-		if t.view == "inbox" {
-			return
+	seg := func(label string, active bool, onClick func()) {
+		ink := a.pal.Text2
+		attrs := []s.Attr{
+			s.Padding(Space4, Space12), s.Height(26), s.Radius(RadiusPill),
+			s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
 		}
-		t.view = "inbox"
-		a.refreshTasks()
+		if active {
+			ink = a.pal.OnAccent
+			attrs = append(attrs, s.Background(a.pal.AccentFill), s.Hover(s.Background(a.pal.AccentHover)))
+		}
+		b := ui.ButtonBase().Style(attrs...).Label(label)
+		b.FocusRing(true)
+		b.Children(func() {
+			ui.Text(label).Style(s.FontSize(12), s.TextColor(ink), s.SingleLine(true))
+		})
+		b.OnClick(onClick)
+	}
+	ui.Row().Style(
+		s.Gap(0), s.Padding(Space4), s.Radius(RadiusPill), s.Align(s.Center),
+		s.Background(a.pal.Bg), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+	).Children(func() {
+		seg(S("tasks.view.list"), t.view != "board" && t.view != "queue" && t.view != "inbox", func() {
+			t.view = "list"
+			a.refresh()
+		})
+		seg(S("tasks.view.board"), t.view == "board", func() {
+			t.view = "board"
+			a.refresh()
+		})
+		seg(S("tasks.view.queue"), t.view == "queue", func() {
+			if t.view == "queue" {
+				return
+			}
+			t.view = "queue"
+			a.refreshTasks()
+		})
+		seg(inboxLabel, t.view == "inbox", func() {
+			if t.view == "inbox" {
+				return
+			}
+			t.view = "inbox"
+			a.refreshTasks()
+		})
 	})
 }
 
@@ -4019,7 +4044,7 @@ func (a *App) tasksDetailPanel(t *tasksOverview) {
 		closeBtn := bareIconSquare("close", S("tasks.detail.close"), a.actionSize())
 		closeBtn.OnClick(func() { a.closeTaskDetail() })
 		if d != nil {
-			ui.Text(shortTaskID(d.ID)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+			ui.Text(taskNumberLabel(*d)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 			a.taskStatePillMenu(t, *d)
 			ui.Box().Style(s.Grow(1))
 			if (d.State == tasks.StateBacklog || d.State == tasks.StateBlocked) && !t.taskEdit {
@@ -4539,7 +4564,7 @@ func (a *App) taskDepsField(list []tasks.Task, sel *[]string, selfID string) {
 				}
 			}
 			sig := ui.NewSignal(on)
-			ui.Checkbox(sig, tk.Title+" · "+shortTaskID(tk.ID)).Style(s.FontSize(12))
+			ui.Checkbox(sig, tk.Title+" · "+taskNumberLabel(tk)).Style(s.FontSize(12))
 			ui.Watch(func() bool { return sig.Get() }, func(v, _ bool) {
 				cur := *sel
 				idx := -1
@@ -4628,7 +4653,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	if d.State == tasks.StateQueued || d.State == tasks.StateRunning {
 		ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(12), s.TextColor(a.pal.AccentText))
 	}
-	meta := shortTaskID(d.ID)
+	meta := taskNumberLabel(*d)
 	if d.Priority != 0 {
 		meta += fmt.Sprintf(" · p%d", d.Priority)
 	}

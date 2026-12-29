@@ -398,9 +398,9 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 			if d != nil {
 				// A task number and its space read as a place in the work;
 				// the raw tk_… id is an internal handle nobody recognises.
-				meta := ""
-				if d.Number > 0 {
-					meta = fmt.Sprintf("#%d", d.Number)
+				meta := taskNumberLabel(*d)
+				if d.Number == 0 {
+					meta = ""
 				}
 				if sp, ok := a.taskSpaceByID(t, d.SpaceID); ok && sp.Name != "" {
 					if meta != "" {
