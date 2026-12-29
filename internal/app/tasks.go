@@ -3816,7 +3816,7 @@ func (a *App) tasksMainHeader(t *tasksOverview) {
 			name = S("tasks.spaces.title")
 		}
 	}
-	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 		ui.Text(name).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 		if t.view != "inbox" && t.view != "queue" {
 			a.tasksViewSwitch(t)
