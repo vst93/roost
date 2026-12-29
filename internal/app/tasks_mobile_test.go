@@ -157,8 +157,17 @@ func TestPhoneTasksBoardSwipe(t *testing.T) {
 	if a.tasks.boardScroll.X() <= 0 || a.tasks.task != "" || a.taskDragActive || len(calls()) != 0 {
 		t.Fatalf("swipe x=%v task=%q calls=%v", a.tasks.boardScroll.X(), a.tasks.task, calls())
 	}
+	x, y := a.tasks.boardScroll.X(), a.tasks.columnScroll[tasks.StateQueued].Y()
 	if err := tt.Click("Second card"); err != nil || a.tasks.task != "review" {
 		t.Fatalf("tap after swipe: %v, task=%q", err, a.tasks.task)
+	}
+	tt.Frame()
+	if err := tt.Click(S("tasks.back")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if gotX, gotY := a.tasks.boardScroll.X(), a.tasks.columnScroll[tasks.StateQueued].Y(); gotX != x || gotY != y || a.tasks.task != "" || !tt.HasText("Second card") {
+		t.Fatalf("returned to board at (%v,%v), want (%v,%v)", gotX, gotY, x, y)
 	}
 }
 
