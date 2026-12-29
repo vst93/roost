@@ -2215,7 +2215,7 @@ func (a *App) tasksSignature() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.sessionHint, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.view, t.query)
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
-	fmt.Fprintf(&b, "drag:%t:%s:%s:%s:%d|", a.taskDragActive, a.taskDragTarget, a.taskDragFrom, a.taskDragID, a.taskDragHintSeq)
+	fmt.Fprintf(&b, "dh:%d|", a.taskDragHintSeq)
 	if t.host != nil {
 		fmt.Fprintf(&b, "h:%t:%d:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued, t.host.MaxConcurrency)
 	}
@@ -2564,7 +2564,6 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 			})
 		}
 		ui.Box().Style(s.Grow(1))
-		a.tasksViewSwitch(t)
 		search := a.formInput(sig)
 		search.Placeholder(S("tasks.search"))
 		search.Label(S("tasks.search"))
@@ -3455,11 +3454,11 @@ func (a *App) tasksGroupHeader(st tasks.State, count int) {
 		s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill),
 		s.Padding(Space4, Space4), s.Radius(RadiusCard),
 	)
-	if bg, ok := a.taskDropBackground(st); ok {
-		row = row.Style(s.Background(bg))
-	}
 	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		a.noteTaskDropSlot(st, r)
+		if bg, ok := a.taskDropBackground(st); ok {
+			p.Fill(r, bg, RadiusCard)
+		}
 	})
 	row.Children(func() {
 		ui.Text(strings.ToUpper(a.taskStateLabel(st))+" · "+strconv.Itoa(count)).Style(
@@ -4123,11 +4122,11 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 					}
 				}
 				colEl := ui.Column().Style(s.Width(220), s.NoShrink(true), s.Gap(Space8), s.Height(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
-				if bg, ok := a.taskDropBackground(col.target); ok {
-					colEl = colEl.Style(s.Background(bg))
-				}
 				colEl.DrawOver(func(p *ui.Painter, r ui.Rect) {
 					a.noteTaskDropSlot(col.target, r)
+					if bg, ok := a.taskDropBackground(col.target); ok {
+						p.Fill(r, bg, RadiusCard)
+					}
 				})
 				colEl.Children(func() {
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
