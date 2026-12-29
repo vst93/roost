@@ -1658,6 +1658,14 @@ func (a *App) runTaskMove(id, state string) {
 		a.refresh()
 		return
 	}
+	prev, hadDetail := tasks.State(""), false
+	if t.detail != nil && t.detail.ID == id {
+		prev, hadDetail = t.detail.State, true
+	}
+	title := shortTaskID(id)
+	if hadDetail {
+		title = taskNumberLabel(*t.detail)
+	}
 	t.busy = true
 	t.actionErr = ""
 	t.sessionHint = ""
@@ -1683,6 +1691,9 @@ func (a *App) runTaskMove(id, state string) {
 				cur.actionErr = err.Error()
 				a.bump()
 				return
+			}
+			if hadDetail && prev != tasks.State(state) {
+				a.armTaskUndo(id, title, prev, tasks.State(state))
 			}
 			a.refreshTasks()
 			a.openTaskDetail(id)
@@ -2033,6 +2044,13 @@ func (a *App) tasksWindowView() {
 						})
 					})
 				})
+				// The drag ghost floats over everything in the window, the detail
+				// drawer included: it is the thing the pointer is holding.
+				ui.Box().Style(
+					s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.ZIndex(25),
+				).IgnoreInput(true).DrawOver(func(p *ui.Painter, r ui.Rect) {
+					a.paintTaskDragGhost(p)
+				})
 			})
 		})
 	})
@@ -2194,6 +2212,7 @@ func (a *App) tasksPageContent() {
 		return a.tasksSignature()
 	}, func(string) {
 		a.tasksPageBody()
+		a.tasksUndoToast()
 	})
 }
 
@@ -2261,6 +2280,7 @@ func (a *App) tasksSignature() string {
 	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.sessionHint, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.view, t.query)
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
 	fmt.Fprintf(&b, "dh:%d|", a.taskDragHintSeq)
+	fmt.Fprintf(&b, "u:%d|", a.taskUndoSeq)
 	if t.host != nil {
 		fmt.Fprintf(&b, "h:%t:%d:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued, t.host.MaxConcurrency)
 	}
@@ -3552,14 +3572,7 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task) {
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
 	card.OnPointer(a.taskDragPointer(t, tk))
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		a.noteTaskCardRect(tk.ID, r)
-		if a.taskDragID == tk.ID {
-			a.taskDragH = r.H
-			if a.taskDragActive {
-				p.Fill(r, a.pal.Panel.Alpha(.55), RadiusCard)
-				p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, a.pal.AccentText.Alpha(.55), RadiusCard, 1.5)
-			}
-		}
+		a.paintTaskCardOver(p, r, tk)
 	})
 }
 
@@ -4301,14 +4314,7 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
 	card.OnPointer(a.taskDragPointer(t, tk))
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		a.noteTaskCardRect(tk.ID, r)
-		if a.taskDragID == tk.ID {
-			a.taskDragH = r.H
-			if a.taskDragActive {
-				p.Fill(r, a.pal.Panel.Alpha(.55), RadiusCard)
-				p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, a.pal.AccentText.Alpha(.55), RadiusCard, 1.5)
-			}
-		}
+		a.paintTaskCardOver(p, r, tk)
 	})
 }
 

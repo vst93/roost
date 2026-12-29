@@ -1,6 +1,10 @@
 package app
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -196,5 +200,72 @@ func TestTaskCardClickAfterDragIsIgnored(t *testing.T) {
 	a.openTaskCard("t1")
 	if a.tasks.task != "t1" {
 		t.Fatalf("plain click did not open the card")
+	}
+}
+
+// A drop moves the card in the list at once, before the server answers, so
+// the card does not snap back to its old stage while the request is in
+// flight; the toast then offers to undo the move.
+func TestTaskMoveAppliesBeforeServerAnswers(t *testing.T) {
+	release := make(chan struct{})
+	list := []tasks.Task{{ID: "tb1", SpaceID: "sp1", Number: 1, Title: "One", State: tasks.StateBacklog}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case r.URL.Path == "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","concurrency":2,"revision":1}]}`))
+		case r.URL.Path == "/v1/task-agents":
+			_, _ = w.Write([]byte(`{"agents":[]}`))
+		case r.URL.Path == "/v1/task-host":
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":0,"queued":0}}`))
+		case r.URL.Path == "/v1/tasks" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": list})
+		case strings.HasSuffix(r.URL.Path, "/move") && r.Method == http.MethodPost:
+			<-release
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": list[0]})
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	a := newTasksMockApp(t, srv, "board")
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return a.tasks != nil && len(a.tasks.list) == 1 && !a.tasks.loading })
+	a.moveTaskState("tb1", tasks.StateQueued, tasks.StateBacklog, true)
+	if got := a.tasks.list[0].State; got != tasks.StateQueued {
+		t.Fatalf("state after drop = %s, want queued before the answer", got)
+	}
+	close(release)
+	waitForApp(t, a, func() bool { return a.taskUndo != nil })
+	if a.taskUndo.Title != "#1" || a.taskUndo.From != tasks.StateBacklog || a.taskUndo.To != tasks.StateQueued {
+		t.Fatalf("undo = %+v", *a.taskUndo)
+	}
+}
+
+// The toast's Undo button takes the move back through the same endpoint.
+func TestTaskUndoButtonMovesBack(t *testing.T) {
+	list := []tasks.Task{{ID: "tb1", SpaceID: "sp1", Number: 1, Title: "One", State: tasks.StateBacklog, Revision: 1}}
+	svc, calls, _ := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "board")
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return a.tasks != nil && len(a.tasks.list) == 1 && !a.tasks.loading })
+	a.moveTaskState("tb1", tasks.StateQueued, tasks.StateBacklog, true)
+	waitForApp(t, a, func() bool { return a.taskUndo != nil && len(calls()) > 0 })
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.undo")) {
+		t.Fatalf("undo toast missing; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.undo")); err != nil {
+		t.Fatalf("click undo: %v", err)
+	}
+	waitForApp(t, a, func() bool { return len(calls()) >= 2 })
+	if got := calls()[1]; got != `POST /v1/tasks/tb1/move {"state":"backlog"}` {
+		t.Fatalf("undo call = %s", got)
+	}
+	if a.tasks.list[0].State != tasks.StateBacklog {
+		t.Fatalf("state after undo = %s", a.tasks.list[0].State)
 	}
 }
