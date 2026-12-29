@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -411,16 +412,21 @@ type tasksOverview struct {
 	// detailTab is the open detail's tab: "" or "activity", "changes", or
 	// "runs". changes holds the latest TaskChanges read for the open task,
 	// and patch is the expanded file's diff named by patchPath.
-	detailTab   string
-	changes     *tasks.TaskChanges
-	changesErr  string
-	patch       string
-	patchErr    string
-	patchLoaded bool
-	patchPath   string
-	busy        bool
-	actionErr   string
-	sessionHint string
+	detailTab    string
+	changes      *tasks.TaskChanges
+	changesErr   string
+	changesRev   uint64
+	changesBusy  bool
+	patchRev     uint64
+	patchBusy    bool
+	patchVersion uint64
+	patch        string
+	patchErr     string
+	patchLoaded  bool
+	patchPath    string
+	busy         bool
+	actionErr    string
+	sessionHint  string
 
 	// Composer in the detail view: the message being typed. What sending it
 	// does comes from the task's state (see followActionFor).
@@ -1231,9 +1237,8 @@ func (a *App) openTaskDetail(id string) {
 	t.expandedEvent = 0
 	t.changes = nil
 	t.changesErr = ""
-	t.patch = ""
-	t.patchErr = ""
-	t.patchPath = ""
+	t.changesBusy = false
+	t.resetPatch()
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.detailErr = S("tasks.noEnv")
@@ -1292,7 +1297,9 @@ func (a *App) loadTaskChanges() {
 		return
 	}
 	id := t.task
-	rev := t.detailRev
+	t.changesRev++
+	t.changesBusy = true
+	rev := t.changesRev
 	parent := a.ctx
 	if parent == nil {
 		parent = context.Background()
@@ -1304,7 +1311,11 @@ func (a *App) loadTaskChanges() {
 		changes, err := cl.TaskChanges(ctx, id)
 		a.updateQuiet(func() {
 			cur := a.tasks
-			if cur == nil || cur.detailRev != rev || !cur.open || cur.task != id {
+			if cur != t || cur.changesRev != rev || cur.task != id {
+				return
+			}
+			cur.changesBusy = false
+			if !cur.open {
 				return
 			}
 			if err != nil {
@@ -1313,6 +1324,14 @@ func (a *App) loadTaskChanges() {
 			} else {
 				cur.changesErr = ""
 				cur.changes = &changes
+				if cur.patchPath != "" {
+					found := slices.ContainsFunc(changes.Files, func(f tasks.ChangeFile) bool { return f.Path == cur.patchPath })
+					if !found {
+						cur.resetPatch()
+					} else if cur.detailTab == "changes" && !cur.patchBusy {
+						a.loadTaskPatch()
+					}
+				}
 			}
 			a.bump()
 		})
@@ -1336,31 +1355,38 @@ func (a *App) selectDetailTab(tab string) {
 	a.refresh()
 }
 
-// toggleTaskPatch expands a changed file's diff, or collapses it when the
-// same file is clicked again.
+func (t *tasksOverview) resetPatch() {
+	t.patchRev++
+	t.patchPath, t.patch, t.patchErr = "", "", ""
+	t.patchLoaded, t.patchBusy = false, false
+}
+
 func (a *App) toggleTaskPatch(path string) {
 	t := a.tasks
 	if t == nil || t.task == "" {
 		return
 	}
-	if t.patchPath == path {
-		t.patchPath = ""
-		t.patch = ""
-		t.patchErr = ""
-		a.refresh()
-		return
+	opening := t.patchPath != path
+	t.resetPatch()
+	if opening {
+		t.patchPath = path
+		a.loadTaskPatch()
 	}
+	a.refresh()
+}
+
+// Keep the last diff visible while refreshing an expanded file.
+func (a *App) loadTaskPatch() {
+	t := a.tasks
+	path := t.patchPath
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		return
 	}
 	id := t.task
-	t.patchPath = path
-	t.patchLoaded = false
-	t.patch = ""
-	t.patchErr = ""
-	a.refresh()
-	rev := t.detailRev
+	t.patchBusy = true
+	t.patchRev++
+	rev := t.patchRev
 	parent := a.ctx
 	if parent == nil {
 		parent = context.Background()
@@ -1372,7 +1398,11 @@ func (a *App) toggleTaskPatch(path string) {
 		patch, err := cl.TaskPatch(ctx, id, path)
 		a.updateQuiet(func() {
 			cur := a.tasks
-			if cur == nil || cur.detailRev != rev || !cur.open || cur.task != id || cur.patchPath != path {
+			if cur != t || cur.patchRev != rev || cur.task != id || cur.patchPath != path {
+				return
+			}
+			cur.patchBusy = false
+			if !cur.open {
 				return
 			}
 			if err != nil {
@@ -1381,6 +1411,9 @@ func (a *App) toggleTaskPatch(path string) {
 			} else {
 				cur.patchErr = ""
 				cur.patchLoaded = true
+				if cur.patch != patch {
+					cur.patchVersion++
+				}
 				cur.patch = patch
 			}
 			a.bump()
@@ -1437,7 +1470,10 @@ func (a *App) reloadTaskDetail(id string) {
 			a.bump()
 		})
 	}()
-	a.loadTaskChanges()
+	// A slow Git read can outlive the poll interval.
+	if !t.changesBusy {
+		a.loadTaskChanges()
+	}
 }
 
 // A detail opened from the board is not covered by the queue's bounded prefetch.
@@ -1649,9 +1685,8 @@ func (a *App) closeTaskDetail() {
 	t.detailTab = "activity"
 	t.changes = nil
 	t.changesErr = ""
-	t.patch = ""
-	t.patchErr = ""
-	t.patchPath = ""
+	t.changesRev++
+	t.resetPatch()
 	a.refresh()
 }
 
@@ -2315,7 +2350,7 @@ func (a *App) tasksSignature() string {
 			}
 		}
 	}
-	fmt.Fprintf(&b, "dt:%s:%s:%s:%d:%s|", t.detailTab, t.changesErr, t.patchPath, len(t.patch), t.patchErr)
+	fmt.Fprintf(&b, "dt:%s:%s:%s:%d:%s|", t.detailTab, t.changesErr, t.patchPath, t.patchVersion, t.patchErr)
 	fmt.Fprintf(&b, "history:%s:%d:%s:%d:%t|", t.eventFilter, t.earlierEvents, t.expandedRun, t.expandedEvent, t.patchLoaded)
 	if t.changes != nil {
 		c := t.changes

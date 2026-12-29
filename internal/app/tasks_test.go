@@ -3271,8 +3271,75 @@ func TestTasksViewSwitchVisibleOnPhone(t *testing.T) {
 	waitForApp(t, a, func() bool { return !a.tasks.loading })
 }
 
+func TestTaskChangesIgnoreLateResponses(t *testing.T) {
+	var lists, patches atomic.Int32
+	listGate, patchGate := make(chan struct{}), make(chan struct{})
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/tasks/t1/changes":
+			if lists.Add(1) == 1 {
+				select {
+				case <-listGate:
+				case <-r.Context().Done():
+					return
+				}
+				http.Error(w, "obsolete list", 500)
+				return
+			}
+			fmt.Fprint(w, `{"changes":{"git":true,"files":[{"path":"a.txt"}]}}`)
+		case "/v1/tasks/t1/patch":
+			if patches.Add(1) == 1 {
+				select {
+				case <-patchGate:
+				case <-r.Context().Done():
+					return
+				}
+				http.Error(w, "obsolete patch", 500)
+				return
+			}
+			fmt.Fprint(w, `{"patch":"+latest"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer svc.Close()
+	defer svc.CloseClientConnections()
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Remote: true, Transport: "relay-http", Addr: svc.URL}}
+	})
+	d := &tasksOverview{open: true, env: "relay", task: "t1"}
+	a.tasks = d
+	a.loadTaskChanges()
+	waitForApp(t, a, func() bool { return lists.Load() == 1 })
+	a.selectDetailTab("changes")
+	waitForApp(t, a, func() bool { return d.changes != nil })
+	// No other requests are outstanding: drain the stale callback explicitly.
+	finishOld := func(gate chan struct{}) {
+		close(gate)
+		waitForApp(t, nil, func() bool { return !a.drainQueueEmpty() })
+		a.drainPending()
+	}
+	finishOld(listGate)
+	if d.changes == nil || d.changesErr != "" {
+		t.Fatal("old list error replaced new files")
+	}
+	a.toggleTaskPatch("a.txt")
+	waitForApp(t, a, func() bool { return patches.Load() == 1 })
+	a.toggleTaskPatch("a.txt")
+	a.toggleTaskPatch("a.txt")
+	waitForApp(t, a, func() bool { return d.patchLoaded })
+	finishOld(patchGate)
+	if d.patch != "+latest" || d.patchErr != "" {
+		t.Fatal("old patch error replaced new diff")
+	}
+}
+
 func TestTaskDetailTabsSwitch(t *testing.T) {
 	var changesCalls int32
+	var patchCalls atomic.Int32
+	var removed atomic.Bool
 	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -3283,8 +3350,14 @@ func TestTaskDetailTabsSwitch(t *testing.T) {
 			})
 		case "/v1/task-events":
 			_, _ = w.Write([]byte(`{"events":[],"last":0}`))
+		case "/v1/tasks/t1/patch":
+			fmt.Fprintf(w, `{"patch":"+version %d"}`, patchCalls.Add(1))
 		case "/v1/tasks/t1/changes":
 			atomic.AddInt32(&changesCalls, 1)
+			if removed.Load() {
+				_, _ = w.Write([]byte(`{"changes":{"git":true,"files":[]}}`))
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"changes": map[string]any{
 				"git": true, "branch": "roost/task-tabs", "integration": "uncommitted",
 				"files": []map[string]any{
@@ -3324,11 +3397,35 @@ func TestTaskDetailTabsSwitch(t *testing.T) {
 	if err := tt.Click(S("tasks.tab.changes")); err != nil {
 		t.Fatalf("click changes tab: %v", err)
 	}
-	waitForApp(t, a, func() bool { return atomic.LoadInt32(&changesCalls) > before && a.tasks.detailTab == "changes" })
+	waitForApp(t, a, func() bool {
+		return atomic.LoadInt32(&changesCalls) > before && a.tasks.detailTab == "changes" && !a.tasks.changesBusy
+	})
 	tt.Frame()
 	if !tt.HasText("a.txt") || !tt.HasText("+12") {
 		t.Fatalf("changes tab missing file row; texts = %q", tt.Texts())
 	}
+	if err := tt.Click("a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	waitForApp(t, a, func() bool { return a.tasks.patch == "+version 1" })
+	tt.Frame()
+	if !tt.HasText("+version 1") {
+		t.Fatal("first patch missing")
+	}
+	previous := a.tasksSignature()
+	a.reloadTaskDetail("t1")
+	waitForApp(t, a, func() bool { return a.tasks.patch == "+version 2" })
+	tt.Frame()
+	if previous == a.tasksSignature() || !tt.HasText("+version 2") || tt.HasText("+version 1") {
+		t.Fatalf("stale equal-length patch: %q", tt.Texts())
+	}
+	removed.Store(true)
+	a.reloadTaskDetail("t1")
+	waitForApp(t, a, func() bool { return !a.tasks.changesBusy })
+	if a.tasks.patchPath != "" || a.tasks.patch != "" || patchCalls.Load() != 2 {
+		t.Fatal("removed file retained or reloaded patch")
+	}
+	tt.Frame()
 	if err := tt.Click(S("tasks.tab.runs")); err != nil {
 		t.Fatalf("click runs tab: %v", err)
 	}
