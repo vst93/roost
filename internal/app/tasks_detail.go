@@ -78,6 +78,30 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 	})
 }
 
+func (t *tasksOverview) queueExplanation() tasks.TaskExplain {
+	if t.detail == nil || t.detail.State != tasks.StateQueued {
+		return tasks.TaskExplain{}
+	}
+	if t.detailExplain.State == tasks.StateQueued || t.detailExplain.BlockedReason != "" {
+		return t.detailExplain
+	}
+	return t.explain[t.detail.ID]
+}
+
+func (a *App) taskBlockingDeps(t *tasksOverview) {
+	for _, id := range t.queueExplanation().DepsBlocking {
+		label := t.depLabel(id)
+		row := ui.ButtonBase().Label(label).Style(s.Width(s.Fill), s.Padding(Space8), s.Radius(RadiusControl), s.Hover(s.Background(a.pal.hoverWash())))
+		row.Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(Space8)).Children(func() {
+				ui.Text(label).Style(s.FontSize(12), s.TextColor(a.pal.AccentText), s.Grow(1), s.MinWidth(0), s.MaxLines(2), s.Ellipsis("…"))
+				ui.Icon(icon("chevron-right")).Style(s.Width(Space12), s.Height(Space12), s.TextColor(a.pal.Text2))
+			})
+		})
+		row.OnClick(func() { a.openTaskDetail(id) })
+	}
+}
+
 // taskNextCopy is the heading and the one-line explanation of a state.
 func (a *App) taskNextCopy(t *tasksOverview, d tasks.Task) (string, string) {
 	switch d.State {
@@ -85,8 +109,9 @@ func (a *App) taskNextCopy(t *tasksOverview, d tasks.Task) (string, string) {
 		return S("tasks.next.backlog"), S("tasks.next.backlogHint")
 	case tasks.StateQueued:
 		hint := S("tasks.next.queuedHint")
-		if ex, ok := t.explain[d.ID]; ok && ex.BlockedReason != "" {
-			if text := taskQueueReasonText(ex); text != "" {
+		if ex := t.queueExplanation(); ex.BlockedReason != "" {
+			ex.DepsBlocking = nil
+			if text := t.taskQueueReasonText(ex); text != "" {
 				hint = text
 			}
 		}
@@ -99,9 +124,11 @@ func (a *App) taskNextCopy(t *tasksOverview, d tasks.Task) (string, string) {
 		return S("tasks.next.review"), S("tasks.next.reviewHint")
 	case tasks.StateBlocked:
 		hint := S("tasks.next.blockedHint")
-		if len(t.runs) > 0 {
-			if e := strings.TrimSpace(t.runs[len(t.runs)-1].Error); e != "" {
+		if last, ok := latestTaskRun(t); ok {
+			if e := strings.TrimSpace(last.Error); e != "" {
 				hint = e
+			} else if note := strings.TrimSpace(last.Delivery.Note); note != "" && note != "not verified: no verify hook" {
+				hint = note
 			}
 		}
 		return S("tasks.next.blocked"), hint
@@ -214,6 +241,12 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 					return
 				}
 				a.taskAction(ex.action)
+			})
+		}
+		if d.State == tasks.StateBlocked && last != nil && last.ID != "" && t.detailTab != "runs" {
+			a.button(S("tasks.run.log")).OnClick(func() {
+				t.expandedRun = last.ID
+				a.selectDetailTab("runs")
 			})
 		}
 		if last != nil && last.Workspace.WorkspaceID != "" {

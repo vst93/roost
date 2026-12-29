@@ -119,6 +119,42 @@ func TestTaskEventPages(t *testing.T) {
 	}
 }
 
+func TestTaskDetailBlockers(t *testing.T) {
+	list := []tasks.Task{{ID: "q", SpaceID: "sp1", Number: 1, Title: "Ship", State: tasks.StateQueued}, {ID: "dep", SpaceID: "sp1", Number: 2, Title: "Verify worktree", State: tasks.StateBlocked}}
+	base, _ := queueMockServer(t, list, map[string]tasks.TaskExplain{"q": {State: tasks.StateQueued, BlockedReason: "deps", DepsBlocking: []string{"dep"}}}, map[string][]tasks.Run{"dep": {{ID: "run", Seq: 1, State: tasks.RunFailed, Delivery: tasks.Delivery{Note: "verify failed: missing file"}}}})
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/task-events" {
+			fmt.Fprint(w, `{"events":[]}`)
+			return
+		}
+		base.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer svc.Close()
+	a := newTasksMockApp(t, svc, "board")
+	a.tasks.list = list
+	a.openTaskDetail("q")
+	waitForApp(t, a, func() bool { return a.tasks.detail != nil })
+	tt := ui.NewTester(a.View, 1240, 900)
+	tt.Frame()
+	if !tt.HasText(S("tasks.queue.reason.deps")) {
+		t.Fatalf("missing reason: %q", tt.Texts())
+	}
+	if err := tt.Click("#2 Verify worktree"); err != nil {
+		t.Fatal(err)
+	}
+	waitForApp(t, a, func() bool { return a.tasks.detail != nil && a.tasks.detail.ID == "dep" })
+	tt.Frame()
+	if !tt.HasText("verify failed: missing file") {
+		t.Fatalf("missing note: %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.run.log")); err != nil {
+		t.Fatal(err)
+	}
+	if a.tasks.detailTab != "runs" || a.tasks.expandedRun != "run" {
+		t.Fatal("did not open failed run")
+	}
+}
+
 func TestTaskHistoryFiltersAndRunLog(t *testing.T) {
 	reply := strings.Repeat("长", 1300) + "end of reply"
 	events := []tasks.Event{

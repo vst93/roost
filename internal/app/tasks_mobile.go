@@ -449,6 +449,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 				})
 				a.tasksPhoneRunMeta(t)
 				a.taskDetailActions(t)
+				a.taskBlockingDeps(t)
 				a.taskDetailConflict(t)
 				a.taskDetailPhoneTabs(t)
 				switch t.detailTab {

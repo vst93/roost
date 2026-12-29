@@ -396,6 +396,7 @@ type tasksOverview struct {
 	// detailRev guards only detail reads, so a list refresh does not drop them.
 	detailRev     int
 	detail        *tasks.Task
+	detailExplain tasks.TaskExplain
 	runs          []tasks.Run
 	events        []tasks.Event
 	eventFilter   string
@@ -1200,6 +1201,7 @@ func (a *App) openTaskDetail(id string) {
 	t.moveState = ""
 	t.moveSig = nil
 	t.detailTab = "activity"
+	t.detailExplain = tasks.TaskExplain{}
 	t.eventFilter = ""
 	t.earlierEvents = 0
 	t.expandedRun = ""
@@ -1231,6 +1233,7 @@ func (a *App) openTaskDetail(id string) {
 		if err == nil {
 			events, err = taskEventsAfter(ctx, cl, id, 0)
 		}
+		ex := taskDetailExplain(ctx, cl, task)
 		a.updateQuiet(func() {
 			cur := a.tasks
 			if cur == nil || cur.detailRev != rev || !cur.open || cur.task != id {
@@ -1243,6 +1246,7 @@ func (a *App) openTaskDetail(id string) {
 				cur.events = nil
 			} else {
 				cur.detail = &task
+				cur.detailExplain = ex
 				cur.runs = runs
 				cur.events = events
 				cur.recordLastReply(id, events)
@@ -1391,6 +1395,7 @@ func (a *App) reloadTaskDetail(id string) {
 		if err == nil {
 			events, err = taskEventsAfter(ctx, cl, id, after)
 		}
+		ex := taskDetailExplain(ctx, cl, task)
 		a.updateQuiet(func() {
 			cur := a.tasks
 			if cur == nil || cur.detailRev != rev || !cur.open || cur.task != id {
@@ -1402,6 +1407,7 @@ func (a *App) reloadTaskDetail(id string) {
 			cur.detailErr = ""
 			cur.sessionHint = ""
 			cur.detail = &task
+			cur.detailExplain = ex
 			cur.runs = runs
 			cur.events = append(cur.events, events...)
 			cur.recordLastReply(id, events)
@@ -1409,6 +1415,20 @@ func (a *App) reloadTaskDetail(id string) {
 		})
 	}()
 	a.loadTaskChanges()
+}
+
+// A detail opened from the board is not covered by the queue's bounded prefetch.
+func taskDetailExplain(ctx context.Context, cl *tasks.Client, task tasks.Task) tasks.TaskExplain {
+	if task.State != tasks.StateQueued {
+		return tasks.TaskExplain{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	ex, err := cl.ExplainTask(ctx, task.ID)
+	if err != nil {
+		return tasks.TaskExplain{}
+	}
+	return ex
 }
 
 // Events are append-only, oldest first. Poll only beyond the last loaded page.
@@ -2299,6 +2319,7 @@ func (a *App) tasksSignature() string {
 		}
 	}
 	if t.detail != nil {
+		fmt.Fprintf(&b, "why:%s:%s|", t.detailExplain.BlockedReason, strings.Join(t.detailExplain.DepsBlocking, ","))
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
 	}
 	for _, r := range t.runs {
@@ -3163,7 +3184,16 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, idx, total int) {
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
 }
 
-func taskQueueReasonText(ex tasks.TaskExplain) string {
+func (t *tasksOverview) depLabel(id string) string {
+	for _, tk := range t.list {
+		if tk.ID == id {
+			return strings.TrimSpace(taskNumberLabel(tk) + " " + tk.Title)
+		}
+	}
+	return shortTaskID(id)
+}
+
+func (t *tasksOverview) taskQueueReasonText(ex tasks.TaskExplain) string {
 	reason := ex.BlockedReason
 	if reason == "" {
 		return ""
@@ -3176,7 +3206,7 @@ func taskQueueReasonText(ex tasks.TaskExplain) string {
 	if reason == "deps" && len(ex.DepsBlocking) > 0 {
 		ids := make([]string, len(ex.DepsBlocking))
 		for i, id := range ex.DepsBlocking {
-			ids[i] = shortTaskID(id)
+			ids[i] = t.depLabel(id)
 		}
 		text += " (" + strings.Join(ids, ", ") + ")"
 	}
@@ -3198,7 +3228,7 @@ func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task) {
 				}
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			})
-			if text := taskQueueReasonText(ex); text != "" {
+			if text := t.taskQueueReasonText(ex); text != "" {
 				ui.Text(text).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
 			}
 		})
@@ -4063,6 +4093,7 @@ func (a *App) tasksDetailPanel(t *tasksOverview) {
 	a.taskDetailActions(t)
 	ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
+			a.taskBlockingDeps(t)
 			a.taskDetailDelivery(t)
 			a.taskDetailTabs(t)
 			switch t.detailTab {
