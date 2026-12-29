@@ -440,6 +440,38 @@ func TestLegacyApproveBodyAcceptedWithoutMerge(t *testing.T) {
 	}
 }
 
+func TestAdvanceTargetPreservesIgnoredFiles(t *testing.T) {
+	ctx := t.Context()
+	repo, base := initRepoWithCommit(t)
+	wt := filepath.Join(t.TempDir(), "candidate")
+	if _, err := CreateWorktree(ctx, repo, wt, "roost/task-preserve", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "local.txt"), []byte("candidate"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	commit, _, err := CommitAll(ctx, wt, "add tracked file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".git", "info", "exclude"), []byte("local.txt\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(repo, "local.txt")
+	if err := os.WriteFile(file, []byte("local"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := advanceTaskTarget(ctx, repo, "main", base, commit); err == nil {
+		t.Fatal("replaced ignored file")
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "local" {
+		t.Fatalf("local file=%q err=%v", got, err)
+	}
+	if strings.TrimSpace(gitIn(t, repo, "rev-parse", "HEAD")) != base {
+		t.Fatal("branch advanced after refusal")
+	}
+}
+
 func TestDirtyTargetCheckoutBlocks(t *testing.T) {
 	ctx := context.Background()
 	repo, mainBefore := initRepoWithCommit(t)

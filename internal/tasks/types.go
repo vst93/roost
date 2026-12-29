@@ -171,6 +171,7 @@ type Workspace struct {
 
 // Delivery records what a run produced and whether it was integrated.
 type Delivery struct {
+	TargetBranch string `json:"target_branch,omitempty"`
 	TargetSHA    string `json:"target_sha"`
 	SourceSHA    string `json:"source_sha"`
 	CandidateSHA string `json:"candidate_sha"`

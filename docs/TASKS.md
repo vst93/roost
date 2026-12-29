@@ -150,8 +150,8 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `GET /v1/tasks?space_id=&state=&limit=&cursor=`（created_at 降序，`{"tasks":[…],"next":""}`）、
   `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、
   `POST /v1/tasks/{id}/{comment,start,cancel,retry,reopen,approve,steer}`（comment/steer 体 `{"text":…}`，
-  返回 `{"event":…}`；其余返回 `{"task":…}`；steer 无运行中 Run → 409；approve 体 `{"candidate_sha":…}` 必填，
-  必须等于最后一次 Run 的 `delivery.candidate_sha`，否则 409 `candidate changed`，成功走交付把目标分支快进到候选）。
+  返回 `{"event":…}`；其余返回 `{"task":…}`；steer 无运行中 Run → 409）。`approve`、`accept` 触发合并时及手动 `merge` 时，
+  请求体 `{"candidate_sha":…}` 必须匹配最后一次 Run 的 `delivery.candidate_sha`，否则 409。无候选或不合并的验收无需 SHA。
 - 校验：title 1..200 字符；deps 必须是同空间已存在的任务、不能含自己、不能成环；非法 → 400 invalid。
 - 执行只经 herdr TUI（`pane.list`/`workspace.create`/`agent.start`/`agent.prompt`/`workspace.close`）；
   socket 来自 roostd 的 `-herdr-tui`（或发现的默认路径），不可用时报明确错误，不换执行路径。
@@ -309,7 +309,9 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **模块开关与默认**：任务模块仍由「设置 → 通用 → 任务」开关控制；`settings.tasks_off` 现在会**真的停掉**内置本地服务与调度器（数据与 worktree 保留），重新打开即恢复。默认仍为开（沿用 ADR-9 用户决定）；没装 herdr 不影响其它功能。
 - **执行隔离**：默认 `direct`（同目录串行，不同空间共用目录也互斥）；`worktree` 可选（每任务独立 worktree，同任务多次 run 复用）。
 - **保守默认**：`auto_commit` 开、`auto_merge` 关、`auto_push` 关、`auto_retry` 关、`human_review` 开；主机并发默认 2。
-- **验收与集成分离**：`accept` 只验收（`review → done`）；合并（`merge`）/ 推送（`push`）是独立动作与策略；冲突进 `integration=conflict`，不自动做破坏性操作、不 force push。
+- **验收与集成分离**：`accept` 和 `approve` 按空间策略决定是否合并；关闭自动合并时可单独 `merge`。冲突进 `integration=conflict`。
+- 目标分支改名后拒绝合并；同一分支提交改变后，在独立工作区重新验证，缺少验证命令或验证失败均不更新目标。用户目录只做快进，不做硬重置。
+- `push` 仅推送最后一次已合并运行的 `final_sha` 到原目标分支，不包含之后的本地提交，不强推。重复推送成功返回但不重复记录事件。
 - **队列**：按 `position` 排序；`run_now` 插队但不绕过并发、依赖与暂停；`explain` 返回阻塞原因；`timeout_seconds` 超时结束运行。
 - **Inbox**：由任务状态与集成状态派生（`review` / `failed` / `conflict` / `done`），已读存在服务端 `inbox_read`；客户端有 Inbox 视图与未读计数，手机可切换 List/Queue/Inbox。
 - **重启恢复**：启动首次核对把不确定的 run 标 `interrupted` 并停止自动重试，等人工重试；`start` 幂等。

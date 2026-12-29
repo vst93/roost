@@ -32,6 +32,27 @@ func effectiveAutoMerge(sp Space) bool {
 
 func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Request, id, action string) {
 	ctx := r.Context()
+	var reqCandidate string
+	if action == "accept" || action == "approve" || action == "merge" {
+		var req struct {
+			CandidateSHA string `json:"candidate_sha"`
+		}
+		if err := decodeOptionalJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+			return
+		}
+		reqCandidate = req.CandidateSHA
+	}
+	// Serialize delivery decisions before loading the current run. A second
+	// request must see the first one's persisted merge or push result.
+	if mod != nil {
+		switch action {
+		case "accept", "approve", "merge", "push":
+			mu := mod.integLock("task:" + id)
+			mu.Lock()
+			defer mu.Unlock()
+		}
+	}
 	switch action {
 	case "comment", "steer":
 		if r.Method != http.MethodPost {
@@ -145,13 +166,6 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 			return
 		}
-		var req struct {
-			CandidateSHA string `json:"candidate_sha"`
-		}
-		if err := decodeOptionalJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
-			return
-		}
 		task, err := st.GetTask(ctx, id)
 		if err != nil {
 			writeStoreError(w, err)
@@ -181,7 +195,7 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			last.Delivery.Integration != "not_applicable" &&
 			(last.Delivery.SourceSHA != "" || last.Delivery.CandidateSHA != "")
 		if shouldMerge {
-			if req.CandidateSHA != "" && req.CandidateSHA != last.Delivery.CandidateSHA {
+			if reqCandidate == "" || reqCandidate != last.Delivery.CandidateSHA {
 				writeError(w, http.StatusConflict, "conflict", "candidate changed; refresh before approving")
 				return
 			}
@@ -273,6 +287,10 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeJSON(w, http.StatusOK, map[string]any{"task": task})
 			return
 		}
+		if reqCandidate == "" || reqCandidate != run.Delivery.CandidateSHA {
+			writeError(w, http.StatusConflict, "conflict", "candidate changed; refresh before merging")
+			return
+		}
 		if run.Workspace.Branch != "" && !HasBranch(ctx, sp.BaseDir, run.Workspace.Branch) {
 			writeError(w, http.StatusConflict, "conflict", "no task branch to merge")
 			return
@@ -310,36 +328,39 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeStoreError(w, err)
 			return
 		}
-		var last *Run
-		if len(runs) > 0 {
-			last = &runs[len(runs)-1]
+		if (task.State != StateDone && task.State != StateReview) || len(runs) == 0 {
+			writeError(w, http.StatusConflict, "conflict", "no merged run to push")
+			return
 		}
+		last := &runs[len(runs)-1]
 		target := spaceTarget(sp)
-		sha, err := runGit(ctx, sp.BaseDir, "rev-parse", "refs/heads/"+target)
-		if err != nil {
+		sha := last.Delivery.FinalSHA
+		if last.Delivery.Integration != "merged" || sha == "" || (last.Delivery.TargetBranch != "" && last.Delivery.TargetBranch != target) {
+			writeError(w, http.StatusConflict, "conflict", "no merged run for this target")
+			return
+		}
+		if last.Delivery.Pushed {
+			writeJSON(w, http.StatusOK, map[string]any{"task": task})
+			return
+		}
+		if !IsAncestor(ctx, sp.BaseDir, sha, "refs/heads/"+target) {
+			writeError(w, http.StatusConflict, "conflict", "target no longer contains the merged commit")
+			return
+		}
+		if _, err := pushTaskCommit(ctx, sp.BaseDir, sp.Remote, target, sha); err != nil {
 			writeError(w, http.StatusBadGateway, "push_failed", err.Error())
 			return
 		}
-		sha = strings.TrimSpace(sha)
-		if _, err := PushBranch(ctx, sp.BaseDir, sp.Remote, target); err != nil {
-			if last != nil {
-				last.Delivery.Pushed = false
-				_ = mod.saveRun(ctx, last)
-			}
-			writeError(w, http.StatusBadGateway, "push_failed", err.Error())
-			return
+		last.Delivery.Pushed = true
+		if strings.HasPrefix(last.Delivery.Note, "push failed:") {
+			last.Delivery.Note = ""
 		}
-		runID := ""
-		if last != nil {
-			runID = last.ID
-			last.Delivery.Pushed = true
-			if err := mod.saveRun(ctx, last); err != nil {
-				writeStoreError(w, err)
-				return
-			}
+		if err := mod.saveRun(ctx, last); err != nil {
+			writeStoreError(w, err)
+			return
 		}
 		ev, err := st.AddEvent(ctx, Event{
-			Kind: "task.pushed", SpaceID: task.SpaceID, TaskID: id, RunID: runID,
+			Kind: "task.pushed", SpaceID: task.SpaceID, TaskID: id, RunID: last.ID,
 			Payload: map[string]any{"remote": sp.Remote, "sha": sha},
 		})
 		if err != nil {

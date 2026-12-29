@@ -270,6 +270,7 @@ func (c *Client) UpdateTask(ctx context.Context, t Task) (Task, error) {
 
 // TaskAction posts an action to /v1/tasks/{id}/{action}. comment and steer
 // return the created event; the other actions return the updated task.
+// For approve, accept and merge, text is the reviewed candidate SHA.
 func (c *Client) TaskAction(ctx context.Context, id, action, text string) (Task, *Event, error) {
 	path := "/v1/tasks/" + url.PathEscape(id) + "/" + url.PathEscape(action)
 	var payload any
@@ -278,6 +279,8 @@ func (c *Client) TaskAction(ctx context.Context, id, action, text string) (Task,
 		payload = map[string]string{"text": text}
 	case "move":
 		payload = map[string]string{"state": text}
+	case "approve", "accept", "merge":
+		payload = map[string]string{"candidate_sha": text}
 	default:
 		payload = map[string]any{}
 	}
@@ -384,28 +387,35 @@ func (c *Client) ListEvents(ctx context.Context, f EventFilter) ([]Event, int64,
 // ApproveTask approves a task in review, binding the approval to the exact
 // candidate commit the user saw: POST /v1/tasks/{id}/approve.
 func (c *Client) ApproveTask(ctx context.Context, id, candidateSHA string) (Task, error) {
-	var body struct {
-		Task Task `json:"task"`
-	}
-	payload := map[string]string{"candidate_sha": candidateSHA}
-	if err := c.do(ctx, http.MethodPost, "/v1/tasks/"+url.PathEscape(id)+"/approve", payload, &body); err != nil {
+	t, _, err := c.TaskAction(ctx, id, "approve", candidateSHA)
+	return t, err
+}
+
+// Callers without a detail view bind the action to the latest run, even
+// when that run has no changes and an older one had a candidate.
+func (c *Client) latestCandidateAction(ctx context.Context, id, action string) (Task, error) {
+	_, runs, err := c.GetTask(ctx, id)
+	if err != nil {
 		return Task{}, err
 	}
-	return body.Task, nil
+	var candidate string
+	if len(runs) > 0 {
+		candidate = runs[len(runs)-1].Delivery.CandidateSHA
+	}
+	t, _, err := c.TaskAction(ctx, id, action, candidate)
+	return t, err
 }
 
 // AcceptTask accepts a task in review (HumanReview acceptance): POST
 // /v1/tasks/{id}/accept. It merges only when the space's auto-merge policy is on.
 func (c *Client) AcceptTask(ctx context.Context, id string) (Task, error) {
-	t, _, err := c.TaskAction(ctx, id, "accept", "")
-	return t, err
+	return c.latestCandidateAction(ctx, id, "accept")
 }
 
 // MergeTask merges a worktree task's branch into the space target branch:
 // POST /v1/tasks/{id}/merge.
 func (c *Client) MergeTask(ctx context.Context, id string) (Task, error) {
-	t, _, err := c.TaskAction(ctx, id, "merge", "")
-	return t, err
+	return c.latestCandidateAction(ctx, id, "merge")
 }
 
 // PushTask pushes the space target branch to its configured remote:

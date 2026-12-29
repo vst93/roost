@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -117,5 +118,45 @@ func TestClientSpaces(t *testing.T) {
 	unauth := NewClient(ts.URL, nil, "wrong")
 	if _, err := unauth.ListSpaces(ctx); !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnauthorized {
 		t.Fatalf("unauthorized err = %#v", err)
+	}
+}
+
+func TestClientLatestCandidateAction(t *testing.T) {
+	const runs = `{"runs":[{"delivery":{"candidate_sha":"old"}},{"delivery":{"candidate_sha":"latest"}}]}`
+	for _, tc := range []struct {
+		name, action, detail, want string
+		call                       func(*Client, context.Context, string) (Task, error)
+	}{
+		{"accept", "accept", runs, "latest", (*Client).AcceptTask},
+		{"merge", "merge", runs, "latest", (*Client).MergeTask},
+		{"no changes", "accept", `{"runs":[{"delivery":{"candidate_sha":"old"}},{}]}`, "", (*Client).AcceptTask},
+		{"no runs", "accept", `{"runs":[]}`, "", (*Client).AcceptTask},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /v1/tasks/t1":
+					io.WriteString(w, tc.detail)
+				case "GET /v1/tasks/missing":
+					http.NotFound(w, r)
+				case "POST /v1/tasks/t1/" + tc.action:
+					if b, _ := io.ReadAll(r.Body); string(b) != `{"candidate_sha":"`+tc.want+`"}` {
+						t.Errorf("%s body = %s, want candidate_sha %q", tc.action, b, tc.want)
+					}
+					io.WriteString(w, `{"task":{"id":"t1"}}`)
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			c := NewClient(srv.URL, nil, "")
+			if got, err := tc.call(c, t.Context(), "t1"); err != nil || got.ID != "t1" {
+				t.Fatalf("%s = %+v, err = %v", tc.action, got, err)
+			}
+			if _, err := tc.call(c, t.Context(), "missing"); err == nil {
+				t.Fatal("expected GetTask error")
+			}
+		})
 	}
 }

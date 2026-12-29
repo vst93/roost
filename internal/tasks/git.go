@@ -523,12 +523,17 @@ func FastForwardRef(ctx context.Context, repoDir, branch, sha string) error {
 // path, and whether that worktree has uncommitted or untracked changes. The
 // main worktree counts too.
 func BranchCheckout(ctx context.Context, repoDir, branch string) (string, bool, bool) {
+	path, dirty, err := branchCheckout(ctx, repoDir, branch)
+	return path, dirty, err == nil && path != ""
+}
+
+func branchCheckout(ctx context.Context, repoDir, branch string) (string, bool, error) {
 	if err := validateBranch(branch); err != nil {
-		return "", false, false
+		return "", false, err
 	}
 	out, err := runGit(ctx, repoDir, "worktree", "list", "--porcelain")
 	if err != nil {
-		return "", false, false
+		return "", false, err
 	}
 	want := "refs/heads/" + branch
 	var cur string
@@ -538,13 +543,13 @@ func BranchCheckout(ctx context.Context, repoDir, branch string) (string, bool, 
 			cur = strings.TrimSpace(strings.TrimPrefix(line, "worktree "))
 		case strings.TrimSpace(line) == "branch "+want:
 			if cur == "" {
-				return "", false, false
+				return "", false, fmt.Errorf("missing worktree path for %s", branch)
 			}
 			status, err := runGit(ctx, cur, "status", "--porcelain")
-			return cur, err == nil && strings.TrimSpace(status) != "", true
+			return cur, strings.TrimSpace(status) != "", err
 		}
 	}
-	return "", false, false
+	return "", false, nil
 }
 
 // ResetHard moves dir's HEAD, index and worktree to sha, discarding any
@@ -589,13 +594,22 @@ func EnsureDetachedWorktree(ctx context.Context, repoDir, path, sha string) erro
 // PushBranch pushes branch to remote without force and returns the trimmed
 // summary output. Failures come back as-is, truncated to 300 characters.
 func PushBranch(ctx context.Context, repoDir, remote, branch string) (string, error) {
+	return pushTaskCommit(ctx, repoDir, remote, branch, "")
+}
+
+func pushTaskCommit(ctx context.Context, repoDir, remote, branch, sha string) (string, error) {
 	if strings.TrimSpace(remote) == "" {
 		remote = "origin"
 	}
 	if err := validateBranch(branch); err != nil {
 		return "", err
 	}
-	out, err := runGit(ctx, repoDir, "push", remote, branch)
+	refspec := branch
+	if sha != "" {
+		// A concurrent local commit must not be included in this delivery.
+		refspec = sha + ":refs/heads/" + branch
+	}
+	out, err := runGit(ctx, repoDir, "push", "--", remote, refspec)
 	if err != nil {
 		msg := []rune(err.Error())
 		if len(msg) > 300 {

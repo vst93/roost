@@ -2736,7 +2736,7 @@ func queueMockServer(t *testing.T, list []tasks.Task, explain map[string]tasks.T
 }
 
 // cardMenuMockServer serves the task reads a board or list needs and records
-// each move/reorder POST as "METHOD path body". It also counts GET /v1/tasks
+// each move/reorder/accept POST as "METHOD path body". It also counts GET /v1/tasks
 // so a test can tell the list was refreshed after an action.
 func cardMenuMockServer(t *testing.T, list []tasks.Task) (*httptest.Server, func() []string, func() int) {
 	t.Helper()
@@ -2762,8 +2762,13 @@ func cardMenuMockServer(t *testing.T, list []tasks.Task) (*httptest.Server, func
 			gets++
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": list})
+		case path == "/v1/tasks/review" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"task":{"id":"review"},"runs":[{"delivery":{"candidate_sha":"old"}},{"delivery":{"candidate_sha":"latest"}}]}`))
 		case (strings.HasSuffix(path, "/move") || strings.HasSuffix(path, "/accept")) && r.Method == http.MethodPost:
 			b, _ := io.ReadAll(r.Body)
+			if strings.HasSuffix(path, "/accept") && string(b) != `{"candidate_sha":"latest"}` {
+				t.Errorf("accept body = %s, want the latest candidate", b)
+			}
 			mu.Lock()
 			calls = append(calls, r.Method+" "+path+" "+string(b))
 			mu.Unlock()
@@ -3359,19 +3364,26 @@ func TestTaskDetailStopAndOpenSession(t *testing.T) {
 
 // A conflict run shows the warning block with Retry merge, which posts merge.
 func TestTaskDetailConflictShowsRetry(t *testing.T) {
-	var mergeCalls int32
+	var reads, mergeCalls int32
 	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/v1/tasks/t1" && r.Method == http.MethodGet:
+			candidate := "reviewed1234567890"
+			if atomic.AddInt32(&reads, 1) > 1 {
+				candidate = "newer"
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"task": tasks.Task{ID: "t1", SpaceID: "s1", Title: "conflicted", State: tasks.StateReview, Revision: 1},
 				"runs": []tasks.Run{{
 					ID: "r1", TaskID: "t1", State: tasks.RunDone,
-					Delivery: tasks.Delivery{Integration: "conflict", Note: "merge conflict: CONFLICT (content)"},
+					Delivery: tasks.Delivery{CandidateSHA: candidate, Integration: "conflict", Note: "merge conflict: CONFLICT (content)"},
 				}},
 			})
 		case r.URL.Path == "/v1/tasks/t1/merge" && r.Method == http.MethodPost:
+			if b, _ := io.ReadAll(r.Body); string(b) != `{"candidate_sha":"reviewed1234567890"}` {
+				t.Errorf("merge body = %s, want the displayed candidate", b)
+			}
 			atomic.AddInt32(&mergeCalls, 1)
 			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: "t1", State: tasks.StateDone}})
 		case r.URL.Path == "/v1/task-events":

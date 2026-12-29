@@ -1639,29 +1639,14 @@ func (a *App) taskAction(action string) {
 		return
 	}
 	id := t.detail.ID
-	if action == "approve" {
-		// Nothing to merge is not a reason to refuse: a task whose bot
-		// answered without changing files is accepted the same way.
-		sha := ""
-		if len(t.runs) > 0 {
-			sha = t.runs[len(t.runs)-1].Delivery.CandidateSHA
-		}
-		a.runTaskAction(id, action, sha)
-		return
+	// Bind the action to the displayed run, not a newer one fetched on click.
+	var candidate string
+	if (action == "approve" || action == "merge") && len(t.runs) > 0 {
+		candidate = t.runs[len(t.runs)-1].Delivery.CandidateSHA
 	}
-	a.runTaskAction(id, action, "")
-}
-
-// runTaskAction posts the action in the background; approve carries candidate.
-func (a *App) runTaskAction(id, action, candidate string) {
-	t := a.tasks
 	t.detailRev++
 	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
-		if action == "approve" {
-			_, err := cl.ApproveTask(ctx, id, candidate)
-			return err
-		}
-		_, _, err := cl.TaskAction(ctx, id, action, "")
+		_, _, err := cl.TaskAction(ctx, id, action, candidate)
 		return err
 	}, func() {
 		if t.open && t.task == id {

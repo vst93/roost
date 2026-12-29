@@ -92,6 +92,7 @@ func (m *Module) deliverCandidate(ctx context.Context, run *Run, task Task, sp S
 	if err := EnsureDetachedWorktree(ctx, sp.BaseDir, integDir, targetSHA); err != nil {
 		return err
 	}
+	run.Delivery.TargetBranch = target
 	run.Delivery.TargetSHA = targetSHA
 	if run.Delivery.CandidateSHA == "" {
 		run.Delivery.CandidateSHA = run.Delivery.SourceSHA
@@ -148,9 +149,15 @@ func (m *Module) mergeWorktreeRun(ctx context.Context, run *Run, task Task, sp S
 	if err != nil {
 		return err
 	}
+	if run.Delivery.TargetBranch != "" && run.Delivery.TargetBranch != target {
+		return fmt.Errorf("target branch changed since verification")
+	}
 	source := run.Delivery.SourceSHA
 	if source == "" {
 		source = run.Delivery.CandidateSHA
+	}
+	if run.Delivery.CandidateSHA != "" && run.Delivery.CandidateSHA != source {
+		return fmt.Errorf("candidate does not match source commit")
 	}
 	if source == "" {
 		return fmt.Errorf("no source commit to merge")
@@ -158,7 +165,6 @@ func (m *Module) mergeWorktreeRun(ctx context.Context, run *Run, task Task, sp S
 	if err := EnsureDetachedWorktree(ctx, sp.BaseDir, integDir, targetSHA); err != nil {
 		return err
 	}
-	run.Delivery.TargetSHA = targetSHA
 
 	mergeSHA, err := MergeInto(ctx, integDir, source, "Merge "+task.ID+": "+task.Title)
 	if err != nil {
@@ -171,47 +177,35 @@ func (m *Module) mergeWorktreeRun(ctx context.Context, run *Run, task Task, sp S
 		return fmt.Errorf("merge conflict: %w", err)
 	}
 
-	path, dirty, found := BranchCheckout(ctx, sp.BaseDir, target)
-	if found && dirty {
-		_ = ResetHard(ctx, integDir, targetSHA)
-		err := fmt.Errorf("target checkout is dirty: %s", path)
-		run.Delivery.Note = err.Error()
-		_ = m.saveRun(ctx, run)
-		m.recordMergeEvent(ctx, run, task, sp, false, err.Error())
-		return err
-	}
-	if found && filepath.Clean(path) != filepath.Clean(sp.BaseDir) {
-		_ = ResetHard(ctx, integDir, targetSHA)
-		err := fmt.Errorf("target branch is checked out at %s", path)
-		run.Delivery.Note = err.Error()
-		_ = m.saveRun(ctx, run)
-		m.recordMergeEvent(ctx, run, task, sp, false, err.Error())
-		return err
-	}
-
-	if err := FastForwardRef(ctx, sp.BaseDir, target, mergeSHA); err != nil {
-		_ = ResetHard(ctx, integDir, targetSHA)
-		run.Delivery.Note = err.Error()
-		_ = m.saveRun(ctx, run)
-		m.recordMergeEvent(ctx, run, task, sp, false, err.Error())
-		return err
-	}
-	if found {
-		if _, err := runGit(ctx, sp.BaseDir, "merge", "--ff-only", mergeSHA); err != nil {
-			return err
+	// Verification applies to the combination of source and target, not
+	// the task commit alone. Never persist a new base on a failed check.
+	if run.Delivery.TargetSHA != targetSHA {
+		out, ran, err := runHook(ctx, integDir, sp.Hooks.Verify)
+		if !ran || err != nil {
+			msg := "target changed; verification required"
+			if err != nil {
+				msg = "target changed; verify failed: " + tail(out, 500)
+			}
+			m.recordMergeEvent(ctx, run, task, sp, false, msg)
+			return fmt.Errorf("%s", msg)
 		}
-		// update-ref moved the branch the checkout is on without touching the
-		// index or worktree; reset them to mergeSHA (checked clean above).
-		if err := ResetHard(ctx, sp.BaseDir, mergeSHA); err != nil {
-			return err
-		}
+		run.Delivery.Verified = true
+	}
+	run.Delivery.TargetBranch = target
+	run.Delivery.TargetSHA = targetSHA
+	if err := advanceTaskTarget(ctx, sp.BaseDir, target, targetSHA, mergeSHA); err != nil {
+		_ = ResetHard(ctx, integDir, targetSHA)
+		run.Delivery.Note = err.Error()
+		_ = m.saveRun(ctx, run)
+		m.recordMergeEvent(ctx, run, task, sp, false, err.Error())
+		return err
 	}
 
 	run.Delivery.FinalSHA = mergeSHA
 	run.Delivery.Integration = "merged"
 	run.Delivery.Note = ""
 	if sp.AutoPush && sp.Remote != "" {
-		if _, err := PushBranch(ctx, sp.BaseDir, sp.Remote, target); err != nil {
+		if _, err := pushTaskCommit(ctx, sp.BaseDir, sp.Remote, target, mergeSHA); err != nil {
 			run.Delivery.Pushed = false
 			run.Delivery.Note = "push failed: " + tail(err.Error(), 300)
 		} else {
@@ -223,6 +217,37 @@ func (m *Module) mergeWorktreeRun(ctx context.Context, run *Run, task Task, sp S
 	}
 	m.recordMergeEvent(ctx, run, task, sp, true, "")
 	return nil
+}
+
+// Never update a checked-out ref behind Git's back: a subsequent hard reset
+// could discard edits made between the status check and the fast-forward.
+func advanceTaskTarget(ctx context.Context, dir, target, base, commit string) error {
+	path, dirty, err := branchCheckout(ctx, dir, target)
+	if err != nil {
+		return err
+	}
+	if path == "" {
+		return FastForwardRef(ctx, dir, target, commit)
+	}
+	if dirty {
+		return fmt.Errorf("target checkout is dirty: %s", path)
+	}
+	if filepath.Clean(path) != filepath.Clean(dir) {
+		return fmt.Errorf("target branch is checked out at %s", path)
+	}
+	ref, err := runGit(ctx, dir, "symbolic-ref", "-q", "HEAD")
+	if err != nil {
+		return err
+	}
+	head, err := runGit(ctx, dir, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	if ref != "refs/heads/"+target || head != base {
+		return fmt.Errorf("target checkout changed during integration")
+	}
+	_, err = runGit(ctx, dir, "merge", "--ff-only", "--no-overwrite-ignore", commit)
+	return err
 }
 
 // completeDelivery merges the task commit into the target branch, marks the

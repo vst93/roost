@@ -105,7 +105,7 @@ func TestAcceptMergesWhenAutoMergeOn(t *testing.T) {
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "accept-merge", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
 		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoMerge: true,
-		Hooks: Hooks{Verify: "true"},
+		Hooks: Hooks{Verify: "test ! -e incompatible"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,33 @@ func TestAcceptMergesWhenAutoMergeOn(t *testing.T) {
 	if stale.Code != http.StatusConflict || strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")) != mainBefore {
 		t.Fatalf("stale candidate should not merge: %d %s", stale.Code, stale.Body.String())
 	}
-	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/accept", "", nil)
+	for _, action := range []string{"approve", "accept", "merge"} {
+		missing := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/"+action, "", nil)
+		if missing.Code != http.StatusConflict || strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")) != mainBefore {
+			t.Fatalf("%s without candidate: %d %s", action, missing.Code, missing.Body.String())
+		}
+	}
+	before, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(before) != 1 {
+		t.Fatalf("runs=%+v err=%v", before, err)
+	}
+	body := `{"candidate_sha":"` + before[0].Delivery.CandidateSHA + `"}`
+	// A verified candidate cannot carry its old verification to a new base.
+	if err := os.WriteFile(filepath.Join(repo, "incompatible"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "incompatible")
+	gitIn(t, repo, "commit", "-m", "incompatible target")
+	changed := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main"))
+	for range 2 {
+		refused := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/accept", body, nil)
+		if refused.Code != http.StatusConflict || !strings.Contains(refused.Body.String(), "verify failed") || strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")) != changed {
+			t.Fatalf("changed target: %d %s", refused.Code, refused.Body.String())
+		}
+	}
+	gitIn(t, repo, "rm", "incompatible")
+	gitIn(t, repo, "commit", "-m", "compatible target")
+	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/accept", body, nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"done"`) {
 		t.Fatalf("accept status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -188,7 +214,12 @@ func TestMergeActionConflictSetsConflict(t *testing.T) {
 	gitIn(t, repo, "commit", "-m", "target conflicting edit")
 	mainAfter := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main"))
 
-	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/merge", "", nil)
+	before, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(before) != 1 {
+		t.Fatalf("runs=%+v err=%v", before, err)
+	}
+	body := `{"candidate_sha":"` + before[0].Delivery.CandidateSHA + `"}`
+	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/merge", body, nil)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "merge conflict") {
 		t.Fatalf("merge status=%d body=%s, want 409 merge conflict", rec.Code, rec.Body.String())
 	}
@@ -266,6 +297,15 @@ func TestPushActionRequiresRemote(t *testing.T) {
 	if _, err := st.UpdateSpace(ctx, sp); err != nil {
 		t.Fatal(err)
 	}
+	other, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "No merge"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rejected := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+other.ID+"/push", "", nil); rejected.Code != http.StatusConflict {
+		t.Fatalf("push without delivery: %d", rejected.Code)
+	}
+	mainSHA := runs[0].Delivery.FinalSHA
+	gitIn(t, repo, "commit", "--allow-empty", "-m", "private local work")
 	rec = doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/push", "", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("push status=%d body=%s", rec.Code, rec.Body.String())
@@ -277,7 +317,23 @@ func TestPushActionRequiresRemote(t *testing.T) {
 	if !runs[0].Delivery.Pushed {
 		t.Fatal("delivery.pushed false after successful push")
 	}
-	mainSHA := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main"))
+	gitIn(t, repo, "remote", "remove", "origin")
+	if again := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/push", "", nil); again.Code != http.StatusOK {
+		t.Fatalf("duplicate push attempted network: %d", again.Code)
+	}
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, ev := range events {
+		if ev.Kind == "task.pushed" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("push events=%d", count)
+	}
 	if got := strings.TrimSpace(gitIn(t, bare, "rev-parse", "refs/heads/main")); got != mainSHA {
 		t.Fatalf("remote main = %s, want %s", got, mainSHA)
 	}
