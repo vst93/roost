@@ -1633,6 +1633,8 @@ func TestSpaceFormFillsPhoneScreen(t *testing.T) {
 		spaces: []tasks.Space{{ID: "s1", Name: "demo"}}}
 	a.screen.Set(ScreenTasks)
 	a.openSpaceForm("new")
+	longName := strings.Repeat("Integration ", 8) + "agent"
+	a.tasks.agents = []tasks.Agent{{ID: "ag_1", Name: longName, Kind: "pi"}}
 	const w, h = 390, 844
 	tt := ui.NewTester(a.View, w, h)
 	tt.Frame()
@@ -1642,6 +1644,21 @@ func TestSpaceFormFillsPhoneScreen(t *testing.T) {
 	}
 	if bottom := save.Y + save.H; bottom < h-36 || bottom > h-12 {
 		t.Fatalf("save row bottom = %.0f, want it at the foot of the %d-high screen (rect %+v)", bottom, h, save)
+	}
+	if err := tt.Click(S("tasks.agent.none")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	opt, ok := tt.AccessByRole(ui.RoleListItem, longName)
+	if !ok || opt.Bounds.X < 0 || opt.Bounds.X+opt.Bounds.W > w || opt.Bounds.H < TouchTarget {
+		t.Fatalf("phone option bounds: %+v", opt.Bounds)
+	}
+	if err := tt.Click(longName); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, open := tt.AccessByRole(ui.RoleListItem, longName); open || a.tasks.sf.AgentID != "ag_1" {
+		t.Fatalf("selected agent=%q open=%v", a.tasks.sf.AgentID, open)
 	}
 }
 
@@ -2093,7 +2110,9 @@ func TestSpaceFormModelCatalogAndSave(t *testing.T) {
 	if sf.modelSig == nil {
 		t.Fatal("model signal was not created")
 	}
-	sf.modelSig.Set("xy-codex/gpt-6-astra")
+	if err := tt.Click("xy-codex/gpt-6-astra"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	a.saveSpace()
 	waitForApp(t, a, func() bool {
@@ -2387,12 +2406,27 @@ func TestSpaceFormSendsAgentID(t *testing.T) {
 		return a.tasks.loaded && !a.tasks.loading && len(a.tasks.agents) == 1
 	})
 	a.openSpaceForm("new")
-	a.tasks.sf.Name = "demo"
-	a.tasks.sf.BaseDir = t.TempDir()
-	a.tasks.sf.Branch = "main"
-	a.tasks.sf.Agent = "pi"
-	a.tasks.sf.AgentID = "ag_1"
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	a.tasks.sf.dirSig.Set(t.TempDir())
+	a.tasks.sf.nameSig.Set("demo")
+	a.tasks.sf.branchSig.Set("main")
+	tt.Frame()
+	if err := tt.Click(S("tasks.agent.none")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Reviewer"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.tasks.sf.AgentID != "ag_1" {
+		t.Fatalf("selected agent=%s", a.tasks.sf.AgentID)
+	}
 	a.saveSpace()
+	if sf := a.tasks.sf; sf != nil && sf.err != "" {
+		t.Fatalf("save: %s", sf.err)
+	}
 	waitForApp(t, a, func() bool {
 		mu.Lock()
 		n := len(bodies)

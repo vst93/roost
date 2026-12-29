@@ -2108,10 +2108,10 @@ func (a *App) tasksFormDialog() {
 			back.Children(func() {
 				panel := ui.Column().Style(
 					s.Width(min(width, w-64)), s.Height(height),
-					s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
 					s.Radius(RadiusPanel), s.Padding(Space16), s.Gap(Space12),
-					s.Overflow(s.Clip), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, .22)}),
+					s.Overflow(s.Clip),
 				).Role(ui.RoleDialog).Label(title)
+				a.floatingSurface(panel, a.pal.glassSurface(.85, .82))
 				panel.Children(func() {
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 						ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
@@ -2396,9 +2396,7 @@ func (a *App) tasksHostBar(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		ui.Text(S("tasks.host.running")+" "+fmt.Sprintf("%d/%d", h.Active, h.MaxConcurrency)).Style(s.FontSize(12), s.TextColor(a.pal.Text))
 		ui.Text(status).Style(s.FontSize(12), s.TextColor(statusColor))
-		conc := ui.Combobox(concSig, func() []string { return taskHostConcurrencyChoices(h.MaxConcurrency) })
-		conc.Label(S("tasks.host.concurrency"))
-		conc.Element = conc.Element.Style(s.Width(90))
+		a.taskSelect("tasks.host.concurrency", concSig, func() []string { return taskHostConcurrencyChoices(h.MaxConcurrency) }).Style(s.Width(78))
 		label := S("tasks.host.pause")
 		if h.Paused {
 			label = S("tasks.host.resume")
@@ -2666,8 +2664,7 @@ func (a *App) tasksViewSwitch(t *tasksOverview) {
 	}
 	ui.Row().Style(
 		s.Gap(0), s.Padding(Space4), s.Radius(RadiusPill), s.Align(s.Center),
-		s.Background(a.pal.Bg), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
-	).Children(func() {
+	).Material(a.pal.segmentedTrack()).Children(func() {
 		seg(S("tasks.view.list"), t.view != "board" && t.view != "queue" && t.view != "inbox", func() {
 			t.view = "list"
 			a.refresh()
@@ -3593,10 +3590,9 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
 	selected := sp.ID == t.space
 	card := ui.Box().Key(sp.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard), s.Gap(Space4),
-		s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
 	)
 	if selected {
-		card = card.Style(s.Background(a.pal.Elevated), s.BorderColor(a.pal.Accent))
+		card = card.Style(s.Background(a.pal.Selected))
 	} else {
 		card = card.Style(s.Hover(s.Background(a.pal.hoverWash())))
 	}
@@ -3748,8 +3744,7 @@ func (a *App) tasksDesktop(t *tasksOverview) {
 func (a *App) tasksSidebar(t *tasksOverview) {
 	ui.Column().Style(
 		s.Width(220), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
-		s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
-		s.Radius(RadiusCard), s.MinHeight(0), s.Height(s.Fill),
+		s.Background(a.pal.Bg.Alpha(.35)), s.Radius(RadiusCard), s.MinHeight(0), s.Height(s.Fill),
 	).Children(func() {
 		ui.ScrollView().Key("tasks-side").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
@@ -4382,8 +4377,7 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 		body.Label(S("tasks.field.body"))
 		body.Lines(4, 10)
 		body.Element = body.Element.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
-		del := ui.Combobox(deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
-		delField := a.spaceField("tasks.field.delivery", del)
+		delField := a.taskSelectField("tasks.field.delivery", deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
 		delField.Children(func() {
 			a.spaceHint(S("tasks.field.deliveryHint"))
 		})
@@ -4397,10 +4391,7 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				t.newAgentID = id
 			}
 		})
-		agentPick := ui.Combobox(agentSig, func() []string { return a.agentOptionLabels(t) })
-		agentPick.Label(S("tasks.field.agent")).Placeholder(S("tasks.agent.none"))
-		agentPick.Element = agentPick.Element.Style(s.Width(s.Fill))
-		a.spaceField("tasks.field.agent", agentPick)
+		a.taskSelectField("tasks.field.agent", agentSig, func() []string { return a.agentOptionLabels(t) })
 		auto := ui.NewSignal(t.autoStart)
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Checkbox(auto, S("tasks.create.autoStart")).Style(s.FontSize(12))
@@ -4632,7 +4623,7 @@ func (a *App) taskEditForm(t *tasksOverview) {
 	})
 	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.ScrollView().Key("tasks-edit-form").TrackScroll(a.tasks.editScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(Space12), s.Padding(0, Space8, Space8, 0), s.Width(s.Fill)).Children(func() {
 				// Title and priority share one row on a wide desktop so the
 				// two short fields read as a header rather than a stack.
 				titleColumn := func() {
@@ -4672,8 +4663,7 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				accept.Label(S("tasks.field.acceptance"))
 				accept.Lines(2, 6)
 				accept.Element = accept.Element.Style(s.Width(s.Fill))
-				del := ui.Combobox(deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
-				delField := a.spaceField("tasks.field.delivery", del)
+				delField := a.taskSelectField("tasks.field.delivery", deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
 				delField.Children(func() {
 					a.spaceHint(S("tasks.field.deliveryHint"))
 				})
@@ -4686,10 +4676,7 @@ func (a *App) taskEditForm(t *tasksOverview) {
 						tf.AgentID = id
 					}
 				})
-				agentPick := ui.Combobox(agentSig, func() []string { return a.agentOptionLabels(t) })
-				agentPick.Label(S("tasks.field.agent")).Placeholder(S("tasks.agent.none"))
-				agentPick.Element = agentPick.Element.Style(s.Width(s.Fill))
-				a.spaceField("tasks.field.agent", agentPick)
+				a.taskSelectField("tasks.field.agent", agentSig, func() []string { return a.agentOptionLabels(t) })
 				a.taskDepsField(t.list, &tf.Deps, tf.ID)
 			})
 		})
@@ -6114,15 +6101,12 @@ func (a *App) tasksAgentForm(t *tasksOverview) {
 			})
 		}
 		ui.ScrollView().Key("tasks-agent-form").TrackScroll(a.tasks.formScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(Space12), s.Padding(0, Space8, Space8, 0), s.Width(s.Fill)).Children(func() {
 				name := a.formInput(nameSig)
 				name.Placeholder(S("tasks.agent.name"))
 				a.spaceField("tasks.agent.name", name)
-				kind := ui.Combobox(kindSig, func() []string { return agentKinds })
-				kind.Label(S("tasks.agent.kind")).Placeholder(S("tasks.agent.kind"))
-				kind.Element = kind.Element.Style(s.Width(s.Fill))
-				a.spaceField("tasks.agent.kind", kind)
-				model := ui.Combobox(modelSig, func() []string { return t.agentModels })
+				a.taskSelectField("tasks.agent.kind", kindSig, func() []string { return agentKinds })
+				model := a.taskSuggestions(modelSig, func() []string { return t.agentModels })
 				model.Label(S("tasks.agent.model")).Placeholder(S("tasks.space.modelDefault"))
 				model.Element = model.Element.Style(s.Width(s.Fill))
 				a.spaceField("tasks.agent.model", model)
@@ -6169,14 +6153,14 @@ func (a *App) tasksAgentForm(t *tasksOverview) {
 // caption above the fields that belong to it.
 func (a *App) spaceSection(titleKey string) ui.Element {
 	return ui.Text(S(titleKey)).Style(
-		s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text2),
-		s.Padding(Space8, 0, Space4, 0),
+		s.FontSize(FontBodySm), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+		s.Padding(Space12, 0, 0, 0),
 	)
 }
 
 // spaceHint is the muted one-line explanation under a field.
 func (a *App) spaceHint(text string) ui.Element {
-	return ui.Text(text).Style(s.FontSize(10), s.TextColor(a.pal.Text3))
+	return ui.Text(text).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxWidth(s.Fill))
 }
 
 // spaceField lays out one labelled space form field: a visible label above
@@ -6184,7 +6168,7 @@ func (a *App) spaceHint(text string) ui.Element {
 func (a *App) spaceField(labelKey string, in *ui.TextInputElement) ui.Element {
 	col := ui.Column().Style(s.Gap(Space4), s.Width(s.Fill))
 	col.Children(func() {
-		ui.Text(S(labelKey)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+		a.taskFieldLabel(labelKey)
 		in.Label(S(labelKey))
 		in.Element = in.Element.Style(s.Width(s.Fill))
 		in.Element.ReparentTo(col)
@@ -6196,7 +6180,7 @@ func (a *App) spaceField(labelKey string, in *ui.TextInputElement) ui.Element {
 func (a *App) spaceAreaField(labelKey string, area *ui.TextAreaElement) ui.Element {
 	col := ui.Column().Style(s.Gap(Space4), s.Width(s.Fill))
 	col.Children(func() {
-		ui.Text(S(labelKey)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+		a.taskFieldLabel(labelKey)
 		area.Label(S(labelKey))
 		area.Element = area.Element.Style(s.Width(s.Fill))
 		area.Element.ReparentTo(col)
@@ -6402,7 +6386,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 			})
 		}
 		ui.ScrollView().Key("tasks-space-form").TrackScroll(a.tasks.formScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(Space12), s.Padding(0, Space8, Space8, 0), s.Width(s.Fill)).Children(func() {
 				// Repository: directory first, then name, branch inspection.
 				a.spaceSection("tasks.section.repo")
 				dir := a.formInput(dirSig)
@@ -6484,10 +6468,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 					}
 				})
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					pick := ui.Combobox(agentPickSig, func() []string { return a.agentOptionLabels(t) })
-					pick.Label(S("tasks.space.agent")).Placeholder(S("tasks.agent.custom"))
-					pick.Element = pick.Element.Style(s.Width(s.Fill))
-					pickField := a.spaceField("tasks.space.agent", pick)
+					pickField := a.taskSelectField("tasks.space.agent", agentPickSig, func() []string { return a.agentOptionLabels(t) })
 					pickField.Children(func() {
 						a.spaceHint(S("tasks.space.agentCustomHint"))
 					})
@@ -6496,7 +6477,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				// columns, and stack on a narrow window or a phone.
 				branchColumn := func() {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-						branch := ui.Combobox(branchSig, func() []string { return sf.branches })
+						branch := a.taskSuggestions(branchSig, func() []string { return sf.branches })
 						branch.Label(S("tasks.space.branch")).Placeholder(S("tasks.space.branch"))
 						branch.Element = branch.Element.Style(s.Width(s.Fill))
 						branchField := a.spaceField("tasks.space.branch", branch)
@@ -6516,7 +6497,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 							ui.Text(assigned.Kind).Style(s.FontSize(13), s.TextColor(a.pal.Text3))
 							return
 						}
-						agent := ui.Combobox(agentSig, taskAgentChoices)
+						agent := a.taskSuggestions(agentSig, func() []string { return taskAgentChoices })
 						agent.Label(S("tasks.space.agentKind")).Placeholder(S("tasks.space.agentKind"))
 						agent.Element = agent.Element.Style(s.Width(s.Fill))
 						agentField := a.spaceField("tasks.space.agentKind", agent)
@@ -6543,7 +6524,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 							ui.Text(assigned.Model).Style(s.FontSize(13), s.TextColor(a.pal.Text3))
 							return
 						}
-						model := ui.Combobox(modelSig, func() []string { return sf.models })
+						model := a.taskSuggestions(modelSig, func() []string { return sf.models })
 						model.Label(S("tasks.space.model")).Placeholder(S("tasks.space.modelDefault"))
 						model.Element = model.Element.Style(s.Width(s.Fill))
 						modelField := a.spaceField("tasks.space.model", model)
@@ -6580,15 +6561,12 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				// Execution: isolation, concurrency, timeout and the run switches.
 				a.spaceSection("tasks.section.run")
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					iso := ui.Combobox(isoSig, func() []string {
+					isoField := a.taskSelectField("tasks.space.isolation", isoSig, func() []string {
 						if noGit() {
 							return []string{S("tasks.isolation.direct")}
 						}
 						return []string{S("tasks.isolation.direct"), S("tasks.isolation.worktree")}
 					})
-					iso.Label(S("tasks.space.isolation")).Placeholder(S("tasks.space.isolation"))
-					iso.Element = iso.Element.Style(s.Width(s.Fill))
-					isoField := a.spaceField("tasks.space.isolation", iso)
 					isoField.Children(func() {
 						a.spaceHint(S("tasks.space.isolationHint"))
 						if noGit() {
