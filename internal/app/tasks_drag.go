@@ -377,11 +377,31 @@ func (a *App) paintTaskDragGhost(p *ui.Painter) {
 	if w <= 0 {
 		w = 240
 	}
+	// A list card is as wide as the list; carried by the pointer it would
+	// read as a slab across the window, so the ghost keeps a card's width.
+	if w > 380 {
+		w = 380
+	}
 	if h <= 0 {
 		h = 56
 	}
 	x, y := a.taskDragX-a.taskDragGrabX, a.taskDragY-a.taskDragGrabY
-	// The ghost never leaves the window it belongs to.
+	// The ghost never leaves the window it belongs to: its edge stops at the
+	// window's, so a card dragged past the side stays whole and readable.
+	if ww, wh := windowSize(); ww > 0 && wh > 0 {
+		if x < Space8 {
+			x = Space8
+		}
+		if x+w > ww-Space8 {
+			x = ww - Space8 - w
+		}
+		if y < Space8 {
+			y = Space8
+		}
+		if y+h > wh-Space8 {
+			y = wh - Space8 - h
+		}
+	}
 	body := ui.Rect{X: x, Y: y, W: w, H: h}
 	ink := a.pal.AccentText
 	if a.taskDragTarget != "" && a.taskDragTarget != a.taskDragFrom {
