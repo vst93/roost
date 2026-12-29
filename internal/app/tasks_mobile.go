@@ -451,7 +451,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 				a.taskDetailActions(t)
 				a.taskBlockingDeps(t)
 				a.taskDetailConflict(t)
-				a.taskDetailPhoneTabs(t)
+				a.taskDetailTabs(t)
 				switch t.detailTab {
 				case "changes":
 					a.taskDetailChanges(t)
@@ -532,15 +532,4 @@ func (a *App) tasksPhoneRunMeta(t *tasksOverview) {
 		return
 	}
 	ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-}
-
-// taskDetailPhoneTabs is the three-cell tab switch for Activity, Changes and
-// Runs on the phone detail page.
-func (a *App) taskDetailPhoneTabs(t *tasksOverview) {
-	ui.Row().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-		for _, tab := range []string{"activity", "changes", "runs"} {
-			active := t.detailTab == tab || tab == "activity" && t.detailTab == ""
-			a.tasksPhoneSegment(S("tasks.tab."+tab), active, func() { a.selectDetailTab(tab) })
-		}
-	})
 }

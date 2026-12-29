@@ -2652,8 +2652,8 @@ func (a *App) tasksViewSwitch(t *tasksOverview) {
 			s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
 		}
 		if active {
-			ink = a.pal.OnAccent
-			attrs = append(attrs, s.Background(a.pal.AccentFill), s.Hover(s.Background(a.pal.AccentHover)))
+			ink = a.pal.AccentText
+			attrs = append(attrs, s.Background(a.pal.Selected))
 		}
 		b := ui.ButtonBase().Style(attrs...).Label(label)
 		b.FocusRing(true)
@@ -4709,7 +4709,9 @@ func (a *App) taskDetailDelivery(t *tasksOverview) {
 	if r.Phase != "" && r.State != tasks.RunDone {
 		stateText += " · " + r.Phase
 	}
-	chips = append(chips, chip{stateText, a.pal.Text2})
+	if stateText != "" {
+		chips = append(chips, chip{stateText, a.pal.Text2})
+	}
 	if sha := shortSHA(r.Delivery.CandidateSHA); sha != "" {
 		chips = append(chips, chip{sha, a.pal.Text2})
 	}
@@ -4725,15 +4727,17 @@ func (a *App) taskDetailDelivery(t *tasksOverview) {
 	case strings.Contains(r.Delivery.Note, "not verified"):
 		chips = append(chips, chip{S("tasks.delivery.unverified"), a.pal.Text3})
 	}
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-		ui.Text(S("tasks.delivery")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
-		for _, c := range chips {
-			ui.Text(c.text).Style(
-				s.FontSize(11), s.TextColor(c.ink), s.NoShrink(true),
-				s.Padding(0, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
-			)
-		}
-	})
+	if len(chips) > 0 {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+			ui.Text(S("tasks.delivery")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+			for _, c := range chips {
+				ui.Text(c.text).Style(
+					s.FontSize(11), s.TextColor(c.ink), s.NoShrink(true),
+					s.Padding(0, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
+				)
+			}
+		})
+	}
 	var meta []string
 	if ws := r.Workspace.Branch; ws != "" {
 		line := S("tasks.delivery.workspace") + ": " + ws
@@ -4783,15 +4787,15 @@ func dashSHA(sha string) string {
 
 // taskDetailTabs is the Activity / Changes / Runs choice above the detail body.
 func (a *App) taskDetailTabs(t *tasksOverview) {
-	tab := t.detailTab
-	if tab == "" {
-		tab = "activity"
+	tabs := []string{"activity", "changes", "runs"}
+	selected := 0
+	for i, tab := range tabs {
+		if tab == t.detailTab {
+			selected = i
+		}
 	}
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-		a.tasksChip(S("tasks.tab.activity"), tab == "activity", func() { a.selectDetailTab("activity") })
-		a.tasksChip(S("tasks.tab.changes"), tab == "changes", func() { a.selectDetailTab("changes") })
-		a.tasksChip(S("tasks.tab.runs"), tab == "runs", func() { a.selectDetailTab("runs") })
-	})
+	a.glassSegmented(ui.NewSignal(selected), func(i int) { a.selectDetailTab(tabs[i]) }, nil,
+		S("tasks.tab.activity"), S("tasks.tab.changes"), S("tasks.tab.runs")).Style(s.Width(s.Fill))
 }
 
 // taskDetailChanges shows the open task's branch, integration state, commits
@@ -5113,7 +5117,6 @@ func (a *App) taskDetailConflict(t *tasksOverview) {
 		ui.Column().Style(
 			s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8, Space12), s.Radius(RadiusCard),
 			s.Background(a.pal.Working.Alpha(.14)),
-			s.BorderWidth(1), s.BorderColor(a.pal.Working.Alpha(.30)),
 		).Children(func() {
 			ui.Text(S("tasks.conflict.title")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Working))
 			if note := strings.TrimSpace(clipRunes(last.Delivery.Note, 160)); note != "" {

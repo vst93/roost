@@ -50,11 +50,11 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 		return
 	}
 	title, hint := a.taskNextCopy(t, *d)
-	ink, bg, rim := a.taskNextTone(d.State)
+	ink, bg := a.taskNextTone(d.State)
 
 	card := ui.Column().Style(
 		s.Width(s.Fill), s.Gap(Space8), s.Padding(Space12), s.Radius(RadiusCard),
-		s.BorderWidth(1), s.BorderColor(rim), s.Background(bg),
+		s.Background(bg),
 	)
 	card.Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -153,20 +153,18 @@ func (a *App) taskNextCopy(t *tasksOverview, d tasks.Task) (string, string) {
 	return "", ""
 }
 
-func (a *App) taskNextTone(st tasks.State) (ink, bg, rim s.Color) {
+func (a *App) taskNextTone(st tasks.State) (ink, bg s.Color) {
 	switch st {
-	case tasks.StateReview:
-		return a.pal.AccentText, a.pal.AccentTint, a.pal.AccentText.Alpha(.28)
-	case tasks.StateRunning, tasks.StateIntegrating:
-		return a.pal.AccentText, a.pal.AccentTint.Alpha(.55), a.pal.AccentText.Alpha(.22)
+	case tasks.StateReview, tasks.StateRunning, tasks.StateIntegrating:
+		return a.pal.AccentText, a.pal.AccentText.Alpha(.09)
 	case tasks.StateBlocked:
-		return a.pal.Danger, a.pal.Danger.Alpha(.10), a.pal.Danger.Alpha(.26)
+		return a.pal.Danger, a.pal.Danger.Alpha(.09)
 	case tasks.StateDone:
-		return a.pal.Done, a.pal.Done.Alpha(.10), a.pal.Done.Alpha(.24)
+		return a.pal.Done, a.pal.Done.Alpha(.09)
 	case tasks.StateCanceled:
-		return a.pal.Text3, a.pal.Elevated, a.pal.Stroke
+		return a.pal.Text3, a.pal.Elevated
 	}
-	return a.pal.Text2, a.pal.Elevated, a.pal.Stroke
+	return a.pal.Text2, a.pal.Elevated
 }
 
 func (a *App) taskNextIcon(st tasks.State) string {
@@ -312,9 +310,8 @@ func (a *App) taskDetailFollowUp(t *tasksOverview) {
 		button = S("tasks.follow.sending")
 	}
 	box := ui.Column().Style(
-		s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8), s.Radius(RadiusCard),
-		s.BorderWidth(1), s.BorderColor(a.pal.Stroke), s.Background(a.pal.Elevated),
-	)
+		s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8), s.Radius(RadiusPanel),
+	).Material(a.pal.barSurface())
 	box.Children(func() {
 		input := func() {
 			in := a.textInput(sig)
@@ -341,21 +338,13 @@ func (a *App) taskDetailFollowUp(t *tasksOverview) {
 			})
 			return send
 		}
-		if a.phone() {
-			// On a phone the send label is the longer, more explicit one
-			// ("Request changes"); it gets its own line so the placeholder
-			// is not squeezed to a stub.
-			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(input)
-				ui.Row().Style(s.Justify(s.End), s.Width(s.Fill)).Children(func() {
-					sendBtn()
-				})
-			})
-			return
+		// Keep a single input mounted while the drawer is resized.
+		stacked := func() bool {
+			return a.phone() || (action == "request_changes" && a.tasksDrawerSig != nil && a.tasksDrawerWidthNow() < 440)
 		}
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			input()
-			sendBtn()
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Wrap(true), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Basis(0), s.When(stacked, s.Basis(s.Fill))).Children(input)
+			sendBtn().Style(s.NoShrink(true))
 		})
 		if t.followUpErr != "" {
 			ui.Text(t.followUpErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))

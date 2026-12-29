@@ -352,4 +352,19 @@ func TestComposerActionByState(t *testing.T) {
 			t.Fatalf("followActionFor(%s) = %q, want %q", st, got, want)
 		}
 	}
+	a := detailTestApp(t, tasks.StateReview, nil, nil)
+	a.platform = "android"
+	a.tasks.followUpErr = "Could not send this message"
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if !tt.HasText(a.tasks.followUpErr) {
+		t.Fatal("missing send error on phone")
+	}
+	if err := tt.Click(S("tasks.tab.runs")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.tasks.detailTab != "runs" {
+		t.Fatal("phone tab did not switch")
+	}
 }
