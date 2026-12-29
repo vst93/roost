@@ -232,7 +232,7 @@ func TestTaskDetailAddsCommentAndSteer(t *testing.T) {
 	})
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.composer.send")) || !tt.HasText(S("tasks.delivery")) {
+	if _, ok := tt.AccessNamed(S("tasks.composer.send")); !ok || !tt.HasText(S("tasks.delivery")) {
 		t.Fatalf("detail missing the composer send button or delivery block; texts = %q", tt.Texts())
 	}
 	all := strings.Join(tt.Texts(), " | ")
@@ -467,11 +467,14 @@ func TestFollowUpRunningOffersSteerAndComment(t *testing.T) {
 	if got := followActionFor(a.tasks.detail.State); got != "steer" {
 		t.Fatalf("running composer action = %q, want steer", got)
 	}
-	if !tt.HasText(S("tasks.composer.send")) {
+	if _, ok := tt.AccessNamed(S("tasks.composer.send")); !ok {
 		t.Fatalf("running detail missing the composer send button; texts = %q", tt.Texts())
 	}
-	a.tasks.followUp = "note while running"
-	a.sendTaskFollowUp()
+	a.tasks.followUpSig.Set("note while running")
+	tt.Frame()
+	if err := tt.Click(S("tasks.composer.send")); err != nil {
+		t.Fatal(err)
+	}
 	waitForApp(t, a, func() bool {
 		mu.Lock()
 		n := len(posts)
@@ -535,10 +538,12 @@ func TestTaskEditForm(t *testing.T) {
 	})
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.edit")) {
+	if _, ok := tt.AccessNamed(S("tasks.edit")); !ok {
 		t.Fatalf("detail missing its edit button; texts = %q", tt.Texts())
 	}
-	a.openTaskEdit()
+	if err := tt.Click(S("tasks.edit")); err != nil {
+		t.Fatal(err)
+	}
 	if !a.tasks.taskEdit || a.tasks.tf == nil {
 		t.Fatal("edit form did not open")
 	}
@@ -884,7 +889,7 @@ func TestTaskRefreshReProbesAndSelectsEnv(t *testing.T) {
 	})
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.refresh")) {
+	if _, ok := tt.AccessNamed(S("tasks.refresh")); !ok {
 		t.Fatalf("refresh button missing; texts = %q", tt.Texts())
 	}
 	a.closeTasks()
@@ -1196,7 +1201,7 @@ func TestSpaceFormDirPickerAndInspect(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	for _, key := range []string{"tasks.space.dir", "tasks.space.pick", "tasks.space.dirHint"} {
-		if !tt.HasText(S(key)) {
+		if _, ok := tt.AccessNamed(S(key)); !ok && !tt.HasText(S(key)) {
 			t.Fatalf("space form missing %s; texts = %q", key, tt.Texts())
 		}
 	}
@@ -1699,6 +1704,30 @@ func TestTasksIsACentredWindow(t *testing.T) {
 	if _, ok := tt.AccessNamed(S("tasks.back")); ok {
 		t.Fatal("back button still shown on the desktop window")
 	}
+	a.tasks.spaces[0].Name = strings.Repeat("Long space ", 10)
+	tt.Resize(680, h)
+	tt.Frame()
+	dialog, ok = tt.AccessByRole(ui.RoleDialog, S("tasks.title"))
+	if !ok {
+		t.Fatal("resized dialog missing")
+	}
+	for _, key := range []string{"tasks.view.board", "tasks.view.list", "tasks.view.queue", "tasks.view.inbox", "tasks.new"} {
+		r, ok := tt.Find(S(key))
+		if !ok || r.W <= 0 || r.X < dialog.Bounds.X || r.X+r.W > dialog.Bounds.X+dialog.Bounds.W {
+			t.Errorf("%s outside narrow dialog: %+v", key, r)
+		}
+	}
+	// Returning to the selected space must also leave an auxiliary view.
+	a.tasks.view = "inbox"
+	a.refresh()
+	tt.Frame()
+	if err := tt.Click(a.tasks.spaces[0].Name); err != nil {
+		t.Fatal(err)
+	}
+	if a.tasks.view != "board" || a.tasks.space != "s1" {
+		t.Fatalf("returned to %q / %q", a.tasks.space, a.tasks.view)
+	}
+	waitForApp(t, a, func() bool { return !a.tasks.loading })
 }
 
 // Closing the window keeps what was open: the environment, space, filters,
@@ -2331,7 +2360,7 @@ func TestAgentsListedAndCreatedFromTasksWindow(t *testing.T) {
 	if !tt.HasText("Reviewer") {
 		t.Fatalf("agent row missing; texts = %q", tt.Texts())
 	}
-	if !tt.HasText(S("tasks.agents.new")) || !tt.HasText(S("tasks.agents.title")+" · 1") {
+	if _, ok := tt.AccessNamed(S("tasks.agents.new")); !ok || !tt.HasText(S("tasks.agents.title")+" · 1") {
 		t.Fatalf("agents heading missing; texts = %q", tt.Texts())
 	}
 
@@ -2928,15 +2957,18 @@ func TestTasksQueueViewOrdersAndMoves(t *testing.T) {
 		}}
 	})
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
-	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true, view: "queue"}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true, view: "board"}
 	a.screen.Set(ScreenTasks)
 
-	a.refreshTasks()
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("tasks.view.queue")); err != nil {
+		t.Fatal(err)
+	}
 	waitForApp(t, a, func() bool {
 		return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 4 &&
 			len(a.tasks.explain) == 3 && len(a.tasks.queueRuns) == 1
 	})
-	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	for _, want := range []string{
 		S("tasks.view.queue"), S("tasks.queue.running"), S("tasks.queue.queued"),
@@ -3173,6 +3205,9 @@ func TestTasksViewSwitchVisibleOnPhone(t *testing.T) {
 
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
+	if a.tasks.loading || a.tasks.rev != 0 {
+		t.Fatal("mounting the view switch started a refresh")
+	}
 	if !tt.HasText(S("tasks.view.queue")) {
 		t.Fatalf("phone tasks page missing the Queue chip; texts = %q", tt.Texts())
 	}
@@ -3182,6 +3217,9 @@ func TestTasksViewSwitchVisibleOnPhone(t *testing.T) {
 	tt.Frame()
 	if a.tasks.view != "queue" {
 		t.Fatalf("view = %q, want queue after tapping the chip", a.tasks.view)
+	}
+	if a.tasks.rev != 1 {
+		t.Fatalf("refresh count after one switch = %d", a.tasks.rev)
 	}
 	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading })
 }

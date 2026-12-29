@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -71,8 +72,10 @@ func (a *App) tasksPhoneHome(t *tasksOverview) {
 		if t.actionErr != "" && t.view != "queue" {
 			ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
 		}
-		if t.space != "" {
-			a.tasksMobileStats(t)
+		if t.space != "" && (t.host != nil || t.hostErr == "") {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
+				a.tasksMobileStats(t)
+			})
 		}
 		if t.space != "" || t.view == "queue" || t.view == "inbox" {
 			a.tasksPhoneViewSwitch(t)
@@ -121,12 +124,13 @@ func (a *App) tasksPhoneSpaceButton(t *tasksOverview) {
 		name = S("tasks.spaces.title")
 	}
 	btn := ui.Row().Style(
+		s.MinHeight(a.actionSize()), s.MinWidth(a.actionSize()), s.MaxWidth(s.Percent(55)),
 		s.Gap(Space4), s.Align(s.Center), s.Padding(Space4, Space8),
 		s.Radius(RadiusPill), s.Background(a.pal.Elevated),
 	).Label(S("tasks.phone.spaceSwitch"))
 	btn.Children(func() {
-		ui.Text(name).Style(s.FontSize(13), s.TextColor(a.pal.AccentText), s.SingleLine(true), s.MaxLines(1))
-		ui.Icon(icon("chevron-down")).Style(s.Width(14), s.Height(14), s.TextColor(a.pal.AccentText))
+		ui.Text(name).Style(s.FontSize(13), s.TextColor(a.pal.AccentText), s.MinWidth(0), s.SingleLine(true), s.MaxLines(1), s.Ellipsis("…"))
+		ui.Icon(icon("chevron-down")).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(a.pal.AccentText))
 	})
 	a.menuButton(btn, func(m *appMenu) {
 		if envs := a.usableTaskEnvs(); len(envs) > 1 {
@@ -182,55 +186,24 @@ func (a *App) tasksPhoneSpaceButton(t *tasksOverview) {
 
 // tasksPhoneViewSwitch is the full-width four-cell view switch on the phone.
 func (a *App) tasksPhoneViewSwitch(t *tasksOverview) {
-	ui.Row().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-		a.tasksPhoneSegment(S("tasks.view.board"), t.view == "board", func() {
-			t.view = "board"
-			a.refresh()
-		})
-		a.tasksPhoneSegment(S("tasks.view.list"), t.view == "list", func() {
-			t.view = "list"
-			a.refresh()
-		})
-		a.tasksPhoneSegment(S("tasks.view.queue"), t.view == "queue", func() {
-			if t.view == "queue" {
-				return
-			}
-			t.view = "queue"
-			a.refreshTasks()
-		})
-		inbox := S("tasks.view.inbox")
-		if t.inboxCounts.Open > 0 {
-			inbox += " " + strconv.Itoa(t.inboxCounts.Open)
-		}
-		a.tasksPhoneSegment(inbox, t.view == "inbox", func() {
-			if t.view == "inbox" {
-				return
-			}
-			t.view = "inbox"
-			a.refreshTasks()
-		})
-	})
-}
-
-// tasksPhoneSegment is one cell of a full-width segmented control.
-func (a *App) tasksPhoneSegment(label string, active bool, onClick func()) {
-	ink := a.pal.Text3
-	box := ui.Box().Style(
-		s.Grow(1), s.MinWidth(0), s.Height(36), s.Padding(0, Space4),
-		s.Align(s.Center), s.Justify(s.Center), s.Radius(RadiusCard),
-	)
-	if active {
-		ink = a.pal.Text
-		box = box.Style(s.Background(a.pal.Elevated), s.BorderWidth(1), s.BorderColor(a.pal.Stroke))
+	views := []string{"board", "list", "queue", "inbox"}
+	selected := slices.Index(views, t.view)
+	if selected < 0 {
+		selected = 1 // An unset view loads the list.
 	}
-	box.Children(func() {
-		style := []s.Attr{s.FontSize(12), s.TextColor(ink), s.SingleLine(true), s.MaxLines(1)}
-		if active {
-			style = append(style, s.FontWeight(s.Bold))
+	a.glassSegmented(ui.NewSignal(selected), func(i int) {
+		t.view = views[i]
+		if t.view == "queue" || t.view == "inbox" {
+			a.refreshTasks()
+		} else {
+			a.refresh()
 		}
-		ui.Text(label).Style(style...)
-	})
-	box.OnClick(onClick)
+	}, func(i int) (int, bool) {
+		if views[i] == "inbox" {
+			return t.inboxCounts.Open, false
+		}
+		return 0, false
+	}, S("tasks.view.board"), S("tasks.view.list"), S("tasks.view.queue"), S("tasks.view.inbox")).Style(s.Width(s.Fill))
 }
 
 // tasksPhoneSpaceList draws the space list when none is chosen, or the ticket
@@ -344,7 +317,7 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 	}
 	card := ui.Box().Key(tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space12, Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.Elevated), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+		s.Background(a.pal.Elevated), s.Pressed(s.Background(a.pal.hoverWash())),
 	)
 	card.Children(func() {
 		ui.Row().Style(s.Gap(Space12), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -367,19 +340,16 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 	card.OnClick(func() { a.openTaskDetail(tk.ID) })
 }
 
-// tasksPhoneCardMeta is the muted line under a card's title: the agent when
-// one is known, then the state and how long it has been running.
+// Keep state and elapsed time visible even when a long agent name is clipped.
 func (a *App) tasksPhoneCardMeta(t *tasksOverview, tk tasks.Task) string {
-	var parts []string
-	if ag := a.queueAgentName(t, tk); ag != "" {
-		parts = append(parts, ag)
-	}
 	state := a.taskStateLabel(tk.State)
 	if el := a.taskListElapsed(t, tk); el != "" {
 		state += " " + el
 	}
-	parts = append(parts, state)
-	return strings.Join(parts, " · ")
+	if ag := a.queueAgentName(t, tk); ag != "" {
+		return state + " · " + ag
+	}
+	return state
 }
 
 // tasksPhoneDetail is the full-page ticket view: its own top bar with a menu,

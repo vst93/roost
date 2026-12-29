@@ -458,9 +458,16 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), badge
 	}
 	parts := ui.SegmentedBase(selected)
 	if onChange != nil {
+		// Watch also applies on mount. Rebuilding the control must not
+		// dispatch another navigation or network request.
+		last := selected.Peek()
 		ui.Watch(func() int {
 			return selected.Get()
 		}, func(v, _ int) {
+			if v == last {
+				return
+			}
+			last = v
 			onChange(v)
 		})
 	}

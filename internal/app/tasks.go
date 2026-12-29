@@ -920,12 +920,12 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 // selectTasksSpace picks a space and reads its tasks.
 func (a *App) selectTasksSpace(id string) {
 	t := a.tasks
-	if t == nil || t.space == id {
+	if t == nil || (t.space == id && t.view != "inbox" && t.view != "queue") {
 		return
 	}
 	t.space = id
 	t.list = nil
-	if t.view == "inbox" {
+	if t.view == "inbox" || t.view == "queue" {
 		t.view = "board"
 	}
 	t.explain = nil
@@ -2225,7 +2225,7 @@ func (a *App) tasksPageHeader() {
 				s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
 				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
 			)
-			a.button(S("tasks.refresh")).OnClick(func() {
+			a.glassIconSquare("refresh", S("tasks.refresh"), a.actionSize()).OnClick(func() {
 				a.refreshTasksNow()
 			})
 			if !a.phone() {
@@ -2233,9 +2233,6 @@ func (a *App) tasksPageHeader() {
 				closeBtn.OnClick(func() { a.closeTasks() })
 			}
 		})
-		if !a.phone() {
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.pal.Stroke))
-		}
 	})
 }
 
@@ -2617,8 +2614,9 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 		search := a.formInput(sig)
 		search.Placeholder(S("tasks.search"))
 		search.Label(S("tasks.search"))
-		if a.phone() {
-			search.Element = search.Element.Style(s.Width(s.Fill))
+		w, _ := windowSize()
+		if a.phone() || w < 640 {
+			search.Element = search.Element.Style(s.Width(s.Fill), s.MinWidth(0))
 		} else {
 			// It grows to fill whatever is left after the chips, so a narrow
 			// window wraps it onto its own line at full width instead of
@@ -2636,58 +2634,21 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 	})
 }
 
-// tasksViewSwitch is the List/Board/Queue/Inbox choice shown in the task views.
-// It is one segmented control rather than four loose chips: the filter chips
-// sit right below, and two rows of identical pills read as the same kind of
-// choice twice.
+// The space switch only changes presentation. The sidebar owns the inbox
+// and queue, which both need a fresh request when opened.
 func (a *App) tasksViewSwitch(t *tasksOverview) {
-	inboxLabel := S("tasks.view.inbox")
-	if t.inboxCounts.Open > 0 {
-		inboxLabel += " " + strconv.Itoa(t.inboxCounts.Open)
+	selected := 0
+	if t.view == "board" {
+		selected = 1
 	}
-	seg := func(label string, active bool, onClick func()) {
-		ink := a.pal.Text2
-		attrs := []s.Attr{
-			s.Padding(Space4, Space12), s.Height(26), s.Radius(RadiusPill),
-			s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
-		}
-		if active {
-			ink = a.pal.AccentText
-			attrs = append(attrs, s.Background(a.pal.Selected))
-		}
-		b := ui.ButtonBase().Style(attrs...).Label(label)
-		b.FocusRing(true)
-		b.Children(func() {
-			ui.Text(label).Style(s.FontSize(12), s.TextColor(ink), s.SingleLine(true))
-		})
-		b.OnClick(onClick)
-	}
-	ui.Row().Style(
-		s.Gap(0), s.Padding(Space4), s.Radius(RadiusPill), s.Align(s.Center),
-	).Material(a.pal.segmentedTrack()).Children(func() {
-		seg(S("tasks.view.list"), t.view != "board" && t.view != "queue" && t.view != "inbox", func() {
-			t.view = "list"
-			a.refresh()
-		})
-		seg(S("tasks.view.board"), t.view == "board", func() {
-			t.view = "board"
-			a.refresh()
-		})
-		seg(S("tasks.view.queue"), t.view == "queue", func() {
-			if t.view == "queue" {
-				return
-			}
-			t.view = "queue"
+	a.glassSegmented(ui.NewSignal(selected), func(i int) {
+		t.view = []string{"list", "board"}[i]
+		if t.view == "list" {
 			a.refreshTasks()
-		})
-		seg(inboxLabel, t.view == "inbox", func() {
-			if t.view == "inbox" {
-				return
-			}
-			t.view = "inbox"
-			a.refreshTasks()
-		})
-	})
+		} else {
+			a.refresh()
+		}
+	}, nil, S("tasks.view.list"), S("tasks.view.board")).Style(s.Width(154), s.NoShrink(true))
 }
 
 // inboxKindIcon is the drawing shown at the left of an inbox row.
@@ -2733,7 +2694,7 @@ func (a *App) tasksInbox(t *tasksOverview) {
 	if t.inboxErr != "" {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			ui.Text(t.inboxErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3), s.Grow(1), s.MinWidth(0))
-			retry := a.button(S("tasks.inbox.refresh"))
+			retry := a.glassIconSquare("refresh", S("tasks.inbox.refresh"), a.actionSize())
 			retry.OnClick(func() { a.refreshTasks() })
 		})
 		if len(t.inbox) == 0 {
@@ -3139,14 +3100,14 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, idx, total int) {
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			})
 			ui.Row().Style(s.Gap(Space4), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				up := a.button(S("tasks.queue.moveUp")).Disabled(t.busy || idx == 0).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				up := bareIconSquare("arrow-up", S("tasks.queue.moveUp"), a.actionSize()).Disabled(t.busy || idx == 0)
 				up.OnClick(func() {
 					if t.busy {
 						return
 					}
 					a.queueReorder(tk.ID, idx-1)
 				})
-				down := a.button(S("tasks.queue.moveDown")).Disabled(t.busy || idx == total-1).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				down := bareIconSquare("arrow-down", S("tasks.queue.moveDown"), a.actionSize()).Disabled(t.busy || idx == total-1)
 				down.OnClick(func() {
 					if t.busy {
 						return
@@ -3584,10 +3545,23 @@ func (a *App) tasksEmptyState(message, actionLabel string, action func()) {
 	})
 }
 
+func taskSpaceMeta(sp tasks.Space) string {
+	var parts []string
+	if sp.Archived {
+		parts = append(parts, S("tasks.spaces.archived"))
+	}
+	for _, v := range []string{sp.TargetBranch, sp.Agent, sp.Model} {
+		if v != "" {
+			parts = append(parts, v)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
 // tasksSpaceCard is one space in the desktop left column; while managing it
 // also offers edit and delete.
 func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
-	selected := sp.ID == t.space
+	selected := sp.ID == t.space && t.view != "inbox" && t.view != "queue"
 	card := ui.Box().Key(sp.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard), s.Gap(Space4),
 	)
@@ -3611,14 +3585,9 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
 				more := bareIconSquare("more", S("tasks.spaces.menu"), a.actionSize())
 				a.menuButton(more, a.spaceMenu(t, sp))
 			})
-			meta := sp.TargetBranch + " · " + sp.Agent
-			if sp.Model != "" {
-				meta += " · " + sp.Model
+			if meta := taskSpaceMeta(sp); meta != "" {
+				ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			}
-			if sp.Archived {
-				meta = S("tasks.spaces.archived") + " · " + meta
-			}
-			ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			if t.delID == sp.ID && !t.managing {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Padding(Space4, 0, 0, 0)).Children(func() {
 					ui.Text(S("tasks.spaces.confirmDelete")).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
@@ -3742,8 +3711,9 @@ func (a *App) tasksDesktop(t *tasksOverview) {
 // tasksSidebar is the desktop left column: the environment picker, the Inbox
 // and Queue views, the spaces list and the scheduler status pinned below.
 func (a *App) tasksSidebar(t *tasksOverview) {
+	w, _ := windowSize()
 	ui.Column().Style(
-		s.Width(220), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
+		s.Width(min(220, max(164, w*.235))), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
 		s.Background(a.pal.Bg.Alpha(.35)), s.Radius(RadiusCard), s.MinHeight(0), s.Height(s.Fill),
 	).Children(func() {
 		ui.ScrollView().Key("tasks-side").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
@@ -3768,36 +3738,18 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 					ui.Text(label).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				}
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-						name := S("tasks.view.inbox")
-						nameColor := a.pal.Text
-						if t.view == "inbox" {
-							nameColor = a.pal.AccentText
-						}
-						ui.Text(name).Style(s.FontSize(12), s.TextColor(nameColor), s.Grow(1))
-						if t.inboxCounts.Open > 0 {
-							ui.Text(strconv.Itoa(t.inboxCounts.Open)).Style(
-								s.FontSize(10), s.TextColor(a.pal.Text), s.Padding(0, Space4),
-								s.Radius(RadiusPill), s.Background(a.pal.Accent), s.NoShrink(true),
-							)
-						}
-					}).OnClick(func() {
-						t.view = "inbox"
-						a.refresh()
-					})
-					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-						nameColor := a.pal.Text
-						if t.view == "queue" {
-							nameColor = a.pal.AccentText
-						}
-						ui.Text(S("tasks.view.queue")).Style(s.FontSize(12), s.TextColor(nameColor), s.Grow(1))
-						if t.host != nil && t.host.Queued > 0 {
-							ui.Text(strconv.Itoa(t.host.Queued)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true))
-						}
-					}).OnClick(func() {
-						t.view = "queue"
-						a.refresh()
-					})
+					inbox := S("tasks.view.inbox")
+					if t.inboxCounts.Open > 0 {
+						inbox += " " + strconv.Itoa(t.inboxCounts.Open)
+					}
+					for _, entry := range []struct{ view, label string }{{"inbox", inbox}, {"queue", S("tasks.view.queue")}} {
+						a.tasksSideItem(entry.label, t.view == entry.view, func() {
+							if t.view != entry.view {
+								t.view = entry.view
+								a.refreshTasks()
+							}
+						})
+					}
 				})
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 					ui.Text(S("tasks.spaces.title")).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.Grow(1))
@@ -3827,16 +3779,16 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 	})
 }
 
-// tasksSideItem is a clickable sidebar line for choosing an environment.
+// tasksSideItem is a keyboard-accessible environment or view choice.
 func (a *App) tasksSideItem(label string, active bool, onClick func()) {
 	color := a.pal.Text
-	row := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Padding(Space4, Space8), s.Radius(RadiusCard))
+	row := ui.ButtonBase().Label(label).FocusRing(true).Style(s.MinHeight(a.actionSize()), s.Align(s.Center), s.Justify(s.Start), s.Width(s.Fill), s.Padding(Space4, Space8), s.Radius(RadiusControl), s.Hover(s.Background(a.pal.hoverWash())))
 	if active {
 		color = a.pal.AccentText
-		row = row.Style(s.Background(a.pal.Elevated))
+		row = row.Style(s.Background(a.pal.Selected))
 	}
 	row.Children(func() {
-		ui.Text(label).Style(s.FontSize(12), s.TextColor(color), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+		ui.Text(label).Style(s.FontSize(FontBodySm), s.MinWidth(0), s.TextColor(color), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 	})
 	row.OnClick(onClick)
 }
@@ -3905,14 +3857,11 @@ func (a *App) tasksMain(t *tasksOverview) {
 	})
 }
 
-// tasksMainHeader is the centre column's heading row: the space or view name,
-// the List/Board switch and the New task button.
+// tasksMainHeader names the current view and its space, when scoped.
 func (a *App) tasksMainHeader(t *tasksOverview) {
 	name := ""
 	if t.view == "inbox" {
 		name = S("tasks.view.inbox")
-	} else if t.view == "queue" {
-		name = S("tasks.view.queue")
 	} else {
 		for _, sp := range t.spaces {
 			if sp.ID == t.space {
@@ -3930,9 +3879,14 @@ func (a *App) tasksMainHeader(t *tasksOverview) {
 			name = S("tasks.spaces.title")
 		}
 	}
+	if t.view == "queue" {
+		name = S("tasks.view.queue") + " · " + name
+	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 		ui.Text(name).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-		a.tasksViewSwitch(t)
+		if t.view != "inbox" && t.view != "queue" {
+			a.tasksViewSwitch(t)
+		}
 	})
 }
 
@@ -4058,7 +4012,7 @@ func (a *App) tasksDetailPanel(t *tasksOverview) {
 			a.taskStatePillMenu(t, *d)
 			ui.Box().Style(s.Grow(1))
 			if (d.State == tasks.StateBacklog || d.State == tasks.StateBlocked) && !t.taskEdit {
-				a.button(S("tasks.edit")).OnClick(func() { a.openTaskEdit() })
+				bareIconSquare("pencil", S("tasks.edit"), a.actionSize()).OnClick(func() { a.openTaskEdit() })
 			}
 		}
 	})
@@ -4524,7 +4478,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 		back := a.button(S("tasks.back"))
 		back.OnClick(func() { a.closeTaskDetail() })
 		if d != nil && (d.State == tasks.StateBacklog || d.State == tasks.StateBlocked) && !t.taskEdit {
-			a.button(S("tasks.edit")).OnClick(func() { a.openTaskEdit() })
+			bareIconSquare("pencil", S("tasks.edit"), a.actionSize()).OnClick(func() { a.openTaskEdit() })
 		}
 	})
 	if d == nil {
@@ -5775,11 +5729,9 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 							}
 							ui.Text(name).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 							ui.Text(sp.BaseDir).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-							meta := sp.TargetBranch + " · " + sp.Agent
-							if sp.Model != "" {
-								meta += " · " + sp.Model
+							if meta := taskSpaceMeta(sp); meta != "" {
+								ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 							}
-							ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true))
 						})
 						a.button(S("tasks.spaces.edit")).OnClick(func() {
 							a.openSpaceForm(sp.ID)
@@ -5809,7 +5761,7 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 func (a *App) tasksAgentsSection(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		ui.Text(S("tasks.agents.title")+" · "+strconv.Itoa(len(t.agents))).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1))
-		a.button(S("tasks.agents.new")).OnClick(func() {
+		bareIconSquare("plus", S("tasks.agents.new"), a.actionSize()).OnClick(func() {
 			a.openAgentForm(nil)
 		})
 	})
@@ -6209,7 +6161,7 @@ func (a *App) tasksSpacePicker(sf *spaceForm) {
 					parent = sf.listing.Parent
 				}
 				if parent != "" {
-					a.button(S("tasks.space.pickUp")).OnClick(func() {
+					bareIconSquare("arrow-up", S("tasks.space.pickUp"), a.actionSize()).OnClick(func() {
 						a.loadSpaceDirs(parent)
 					})
 				}
@@ -6398,7 +6350,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				dir.Element = dir.Element.Style(s.Grow(1), s.MinWidth(0))
 				dir.Element.ReparentTo(dirRow)
 				dirRow.Children(func() {
-					a.button(S("tasks.space.pick")).OnClick(func() {
+					a.glassIconSquare("folder", S("tasks.space.pick"), TouchTarget).OnClick(func() {
 						a.openDirPicker()
 					})
 				})

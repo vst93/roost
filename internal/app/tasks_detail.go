@@ -243,13 +243,13 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 			})
 		}
 		if d.State == tasks.StateBlocked && last != nil && last.ID != "" && t.detailTab != "runs" {
-			a.button(S("tasks.run.log")).OnClick(func() {
+			wordedIconButton("terminal", S("tasks.run.log"), 12).Style(s.MinHeight(a.actionSize())).OnClick(func() {
 				t.expandedRun = last.ID
 				a.selectDetailTab("runs")
 			})
 		}
 		if last != nil && last.Workspace.WorkspaceID != "" {
-			ob := a.button(S("tasks.action.openSession")).Disabled(t.busy)
+			ob := wordedIconButton("chat", S("tasks.action.openSession"), 12).Style(s.MinHeight(a.actionSize())).Disabled(t.busy)
 			ob.OnClick(func() {
 				if t.busy {
 					return
@@ -329,7 +329,14 @@ func (a *App) taskDetailFollowUp(t *tasksOverview) {
 			)
 		}
 		sendBtn := func() ui.Element {
-			send := a.primaryButton(button).Disabled(t.followUpBusy)
+			var send ui.Element
+			if action == "steer" || action == "followup" {
+				send = bareIconSquare("send", button, a.actionSize()).Style(s.TextColor(a.pal.OnAccent))
+				withGlassMaterial(send, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
+			} else {
+				send = a.primaryButton(button)
+			}
+			send.Disabled(t.followUpBusy)
 			send.OnClick(func() {
 				if t.followUpBusy {
 					return
@@ -340,7 +347,7 @@ func (a *App) taskDetailFollowUp(t *tasksOverview) {
 		}
 		// Keep a single input mounted while the drawer is resized.
 		stacked := func() bool {
-			return a.phone() || (action == "request_changes" && a.tasksDrawerSig != nil && a.tasksDrawerWidthNow() < 440)
+			return action == "request_changes" && (a.phone() || (a.tasksDrawerSig != nil && a.tasksDrawerWidthNow() < 440))
 		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Wrap(true), s.Justify(s.End)).Children(func() {
 			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Basis(0), s.When(stacked, s.Basis(s.Fill))).Children(input)

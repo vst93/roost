@@ -104,6 +104,38 @@ func TestPhoneTasksHomeRedesign(t *testing.T) {
 	}
 }
 
+func TestPhoneTasksHomeViewSwitch(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "android"
+	a.tasks = &tasksOverview{open: true, space: "sp1"}
+	a.screen.Set(ScreenTasks)
+	a.tasks.spaces = []tasks.Space{{ID: "sp1", Name: "A very long space name that must leave room for the new task button"}}
+	a.tasks.inboxCounts.Open = 37
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	for _, label := range []string{S("tasks.phone.spaceSwitch"), S("tasks.new"), S("tasks.host.pause"),
+		S("tasks.view.board"), S("tasks.view.list"), S("tasks.view.queue"), S("tasks.view.inbox")} {
+		r, ok := tt.Find(label)
+		if !ok || r.X < 0 || r.X+r.W > 390 || r.W < TouchTarget || r.H < TouchTarget {
+			t.Fatalf("%q missing, off screen or too small: %+v, texts = %q", label, r, tt.Texts())
+		}
+	}
+	inbox, _ := tt.Find(S("tasks.view.inbox"))
+	if badge, ok := tt.Find("37"); !ok || badge.X < inbox.X || badge.X+badge.W > inbox.X+inbox.W {
+		t.Fatalf("open count %+v missing or outside inbox %+v", badge, inbox)
+	}
+	for _, view := range []string{"board", "queue", "inbox", "list"} {
+		if err := tt.Click(S("tasks.view." + view)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.tasks.view != view {
+			t.Fatalf("after clicking %s, view = %q", view, a.tasks.view)
+		}
+	}
+}
+
 func TestPhoneTaskDetailSwipe(t *testing.T) {
 	for _, state := range []tasks.State{tasks.StateBlocked, tasks.StateQueued, tasks.StateReview} {
 		t.Run(string(state), func(t *testing.T) {
