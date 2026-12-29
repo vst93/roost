@@ -397,6 +397,7 @@ type tasksOverview struct {
 	task string
 	// detailRev guards only detail reads, so a list refresh does not drop them.
 	detailRev     int
+	detailReading int // Revision in flight, or zero when idle.
 	detail        *tasks.Task
 	detailExplain tasks.TaskExplain
 	runs          []tasks.Run
@@ -672,7 +673,7 @@ func (a *App) openTasks() {
 	}
 	// The archived state stays; only the data is reread so a reopened window
 	// shows where it was with fresh numbers.
-	a.refreshTasks()
+	a.refreshTasksAndDetail()
 	a.refresh()
 	a.probeTasks()
 }
@@ -1191,18 +1192,29 @@ func (a *App) armTasksPoll() {
 				a.armTasksPoll()
 				return
 			}
-			a.refreshTasks()
-			if cur.task != "" && cur.detail != nil && !cur.taskEdit && !cur.creating && cur.sf == nil && cur.tf == nil {
-				a.reloadTaskDetail(cur.task)
+			// A slow detail read can outlive the poll interval.
+			if cur.detailReading != 0 && cur.detailReading == cur.detailRev {
+				a.refreshTasks()
+			} else {
+				a.refreshTasksAndDetail()
 			}
 		})
 	})
 }
 
+// A reopened panel may no longer have any active work to trigger another poll.
+func (a *App) refreshTasksAndDetail() {
+	a.refreshTasks()
+	t := a.tasks
+	if t != nil && t.open && t.task != "" && !t.busy && !t.taskEdit && !t.creating && t.sf == nil && t.tf == nil {
+		a.reloadTaskDetail(t.task)
+	}
+}
+
 // refreshTasksNow re-probes every connection and rereads the open panel.
 func (a *App) refreshTasksNow() {
 	a.probeTasks()
-	a.refreshTasks()
+	a.refreshTasksAndDetail()
 	a.refresh()
 }
 
@@ -1236,50 +1248,8 @@ func (a *App) openTaskDetail(id string) {
 	t.changesErr = ""
 	t.changesBusy = false
 	t.resetPatch()
-	env, ok := a.tasksEnvByID(t.env)
-	if !ok {
-		t.detailErr = S("tasks.noEnv")
-		a.refresh()
-		return
-	}
-	t.detailRev++
-	rev := t.detailRev
+	a.reloadTaskDetail(id)
 	a.refresh()
-	parent := a.ctx
-	if parent == nil {
-		parent = context.Background()
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
-		defer cancel()
-		cl := tasks.NewClient(env.Base, env.hc, env.Token)
-		task, runs, err := cl.GetTask(ctx, id)
-		var events []tasks.Event
-		if err == nil {
-			events, err = taskEventsAfter(ctx, cl, id, 0)
-		}
-		ex := taskDetailExplain(ctx, cl, task)
-		a.updateQuiet(func() {
-			cur := a.tasks
-			if cur == nil || cur.detailRev != rev || !cur.open || cur.task != id {
-				return
-			}
-			if err != nil {
-				cur.detailErr = err.Error()
-				cur.detail = nil
-				cur.runs = nil
-				cur.events = nil
-			} else {
-				cur.detail = &task
-				cur.detailExplain = ex
-				cur.runs = runs
-				cur.events = events
-				cur.recordLastReply(id, events)
-			}
-			a.bump()
-		})
-	}()
-	a.loadTaskChanges()
 }
 
 // loadTaskChanges reads the open task's changed files and commits into the
@@ -1427,10 +1397,14 @@ func (a *App) reloadTaskDetail(id string) {
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
+		if t.detail == nil {
+			t.detailErr = S("tasks.noEnv")
+		}
 		return
 	}
 	t.detailRev++
 	rev := t.detailRev
+	t.detailReading = rev
 	var after int64
 	if len(t.events) > 0 {
 		after = t.events[len(t.events)-1].Seq
@@ -1451,10 +1425,18 @@ func (a *App) reloadTaskDetail(id string) {
 		ex := taskDetailExplain(ctx, cl, task)
 		a.updateQuiet(func() {
 			cur := a.tasks
-			if cur == nil || cur.detailRev != rev || !cur.open || cur.task != id {
+			if cur != t || cur.detailRev != rev || cur.task != id {
+				return
+			}
+			cur.detailReading = 0
+			if !cur.open {
 				return
 			}
 			if err != nil {
+				if cur.detail == nil {
+					cur.detailErr = err.Error()
+					a.bump()
+				}
 				return
 			}
 			cur.detailErr = ""

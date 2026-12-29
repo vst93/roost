@@ -1555,6 +1555,8 @@ func TestTaskPageStartsAtTheTop(t *testing.T) {
 // While the list holds a task that is still moving the panel arms its own
 // silent reread; once everything is terminal it stops arming.
 func TestTasksAutoPollWhileActive(t *testing.T) {
+	var detailReads atomic.Int32
+	gate := make(chan struct{})
 	var active atomic.Bool
 	active.Store(true)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1564,6 +1566,15 @@ func TestTasksAutoPollWhileActive(t *testing.T) {
 			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
 		case r.URL.Path == "/v1/task-spaces":
 			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","revision":1}]}`))
+		case r.URL.Path == "/v1/tasks/t1":
+			detailReads.Add(1)
+			select {
+			case <-gate:
+				fmt.Fprint(w, `{"task":{"id":"t1","state":"running"}}`)
+			case <-r.Context().Done():
+			}
+		case r.URL.Path == "/v1/task-events":
+			fmt.Fprint(w, `{"events":[]}`)
 		case r.URL.Path == "/v1/tasks":
 			state := "done"
 			if active.Load() {
@@ -1575,6 +1586,7 @@ func TestTasksAutoPollWhileActive(t *testing.T) {
 		}
 	}))
 	defer ts.Close()
+	defer ts.CloseClientConnections()
 
 	a := newTestNoSource(t)
 	defer a.client.Close()
@@ -1585,7 +1597,8 @@ func TestTasksAutoPollWhileActive(t *testing.T) {
 		}}
 	})
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
-	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true}
+	// Board refreshes do not prefetch running task details for elapsed times.
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true, view: "board"}
 	a.screen.Set(ScreenTasks)
 
 	old := tasksPollInterval
@@ -1599,6 +1612,16 @@ func TestTasksAutoPollWhileActive(t *testing.T) {
 	if !a.tasks.pollArmed {
 		t.Fatal("active task did not arm the poll")
 	}
+
+	a.openTaskDetail("t1")
+	startRev := a.tasks.rev
+	waitForApp(t, a, func() bool { return detailReads.Load() > 0 && a.tasks.rev >= startRev+2 })
+	close(gate)
+	waitForApp(t, a, func() bool { return a.tasks.detail != nil })
+	if detailReads.Load() != 1 {
+		t.Fatalf("poll superseded slow detail request: %d reads", detailReads.Load())
+	}
+	a.closeTaskDetail()
 
 	active.Store(false)
 	a.refreshTasks()
@@ -1753,7 +1776,22 @@ func TestTasksIsACentredWindow(t *testing.T) {
 // Closing the window keeps what was open: the environment, space, filters,
 // open ticket and where every list was scrolled to.
 func TestTasksKeepsStateAcrossReopen(t *testing.T) {
-	svc := capabilitiesServer(t, true)
+	base := capabilitiesServer(t, true)
+	var revision atomic.Int32
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/tasks/t1":
+			fmt.Fprintf(w, `{"task":{"id":"t1","space_id":"s1","state":"done","revision":%d}}`, revision.Add(1))
+		case "/v1/task-events":
+			if r.URL.Query().Get("after") != "42" {
+				t.Errorf("lost timeline cursor: %s", r.URL)
+			}
+			fmt.Fprint(w, `{"events":[]}`)
+		default:
+			base.Config.Handler.ServeHTTP(w, r)
+		}
+	}))
+	defer svc.Close()
 	a := newTestNoSource(t)
 	defer a.client.Close()
 	a.setSettings(func(st *store.Settings) {
@@ -1769,6 +1807,10 @@ func TestTasksKeepsStateAcrossReopen(t *testing.T) {
 		a.tasks.querySig.Set("alp")
 	}
 	a.tasks.task = "t1"
+	a.tasks.detail = &tasks.Task{ID: "t1", State: tasks.StateRunning}
+	a.tasks.events = []tasks.Event{{Seq: 42}}
+	draft := ui.NewSignal("draft")
+	a.tasks.followUpSig = draft
 	a.closeTasks()
 	if a.tasks.open {
 		t.Fatal("closeTasks left the window open")
@@ -1782,6 +1824,12 @@ func TestTasksKeepsStateAcrossReopen(t *testing.T) {
 	}
 	if a.tasks.cardsScroll != cards || a.tasks.detailScroll != detail {
 		t.Fatal("reopen replaced the scroll state")
+	}
+	waitForApp(t, a, func() bool { return a.tasks.detail != nil && a.tasks.detail.State == tasks.StateDone })
+	a.refreshTasksNow()
+	waitForApp(t, a, func() bool { return a.tasks.detail.Revision == 2 })
+	if a.tasks.followUpSig != draft || draft.Peek() != "draft" || len(a.tasks.events) != 1 {
+		t.Fatal("refresh lost the draft or timeline")
 	}
 }
 
