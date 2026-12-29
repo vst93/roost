@@ -1,0 +1,124 @@
+package app
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
+	"github.com/vst93/roost/internal/tasks"
+)
+
+// The phone home shows the space name, the scheduler numbers and the
+// full-width view switch, and its space button switches spaces from a menu.
+func TestPhoneTasksHomeRedesign(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"alpha","revision":1},{"id":"sp2","name":"beta","revision":1}]}`))
+		case "/v1/task-agents":
+			_, _ = w.Write([]byte(`{"agents":[]}`))
+		case "/v1/tasks":
+			mu.Lock()
+			asked = append(asked, r.URL.Query().Get("space_id"))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"tasks":[{"id":"t1","space_id":"sp1","number":1,"position":0,"title":"Alpha work","state":"queued","revision":1}]}`))
+		case "/v1/task-host":
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":1,"queued":3}}`))
+		case "/v1/inbox":
+			_, _ = w.Write([]byte(`{"items":[],"counts":{"open":0,"by_kind":{}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(svc.Close)
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "ios"
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "sp1", loaded: true, view: "list",
+		spaces: []tasks.Space{{ID: "sp1", Name: "alpha"}, {ID: "sp2", Name: "beta"}},
+	}
+	a.screen.Set(ScreenTasks)
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.host != nil && !a.tasks.loading && len(a.tasks.list) == 1
+	})
+
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	for _, want := range []string{"alpha", S("tasks.stats.running"), S("tasks.stats.queued"), S("tasks.view.queue"), "Alpha work"} {
+		if !tt.HasText(want) {
+			t.Fatalf("phone home missing %q; texts = %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click(S("tasks.phone.spaceSwitch")); err != nil {
+		t.Fatalf("open space menu: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("beta") {
+		t.Fatalf("space menu missing the second space; texts = %q", tt.Texts())
+	}
+	if err := tt.Click("beta"); err != nil {
+		t.Fatalf("pick the second space: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, id := range asked {
+			if id == "sp2" {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// The phone detail page offers the state pill as a menu instead of a form.
+func TestPhoneTaskDetailStateMenu(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "t1", SpaceID: "sp1", Number: 2, Title: "Review me", State: tasks.StateReview, Revision: 1},
+	}
+	svc, calls, _ := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "list")
+	a.platform = "ios"
+	tk := list[0]
+	a.tasks.task = "t1"
+	a.tasks.detail = &tk
+
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if tt.HasText(S("tasks.move")) {
+		t.Fatalf("phone detail still shows the old move form; texts = %q", tt.Texts())
+	}
+	if !tt.HasText(S("tasks.tab.activity")) || !tt.HasText(S("tasks.tab.changes")) {
+		t.Fatalf("phone detail missing the tab switch; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.state.menu")); err != nil {
+		t.Fatalf("open the state menu: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(moveStateLabel("done")); err != nil {
+		t.Fatalf("pick the done state: %v", err)
+	}
+	waitForApp(t, a, func() bool { return len(calls()) > 0 })
+	if got := calls()[0]; got != `POST /v1/tasks/t1/move {"state":"done"}` {
+		t.Fatalf("move call = %s, want POST /v1/tasks/t1/move {\"state\":\"done\"}", got)
+	}
+}

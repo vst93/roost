@@ -1961,7 +1961,6 @@ func (a *App) tasksPageView() {
 	outer := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
 	outer.Style(s.Background(a.pal.conversationCanvas()))
 	outer.Children(func() {
-		a.tasksPageHeader()
 		a.tasksPageContent()
 	})
 }
@@ -2477,88 +2476,17 @@ func (a *App) tasksBody() {
 	if t == nil {
 		return
 	}
-	envs := a.usableTaskEnvs()
-	if !a.phone() {
-		if t.err != "" {
-			ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
-		if t.actionErr != "" && t.task == "" && t.view != "queue" {
-			ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
-		a.tasksDesktop(t)
+	if a.phone() {
+		a.tasksPhone(t)
 		return
-	}
-	// The environment chips read as the page's subtitle rather than a second
-	// toolbar.
-	if len(envs) > 0 {
-		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
-			for _, e := range envs {
-				e := e
-				a.tasksChip(e.Name, e.Source == t.env, func() {
-					a.selectTasksEnv(e.Source)
-				})
-			}
-		})
-	}
-	a.tasksHostBar(t)
-	if len(envs) > 0 && len(t.spaces) > 0 {
-		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
-			for _, sp := range t.spaces {
-				sp := sp
-				label := sp.Name
-				if label == "" {
-					label = sp.ID
-				}
-				a.tasksChip(label, sp.ID == t.space, func() {
-					a.selectTasksSpace(sp.ID)
-				})
-			}
-		})
 	}
 	if t.err != "" {
-		ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
 	}
 	if t.actionErr != "" && t.task == "" && t.view != "queue" {
-		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
 	}
-	if t.task != "" {
-		a.taskDetailBody(t)
-		ui.Text(S("tasks.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(0, Space4))
-		return
-	}
-	switch {
-	case len(a.taskEnvs()) == 0:
-		ui.Text(S("tasks.noEnv")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-	case len(envs) == 0:
-		checking := false
-		for _, e := range a.taskEnvs() {
-			if !a.taskCaps[e.Source].Checked {
-				checking = true
-				break
-			}
-		}
-		if checking {
-			ui.Text(S("tasks.checking")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-		} else {
-			ui.Text(S("tasks.noService")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-		}
-	case t.agentEdit != "" && a.phone():
-		a.tasksAgentForm(t)
-	case t.spaceEdit != "" && a.phone():
-		a.tasksSpacesBody(t)
-	case t.creating && a.phone():
-		a.taskCreateForm(t)
-	case t.view == "queue":
-		a.tasksQueue(t)
-	case t.view == "inbox":
-		a.tasksInbox(t)
-	case !a.phone() && a.wideLayout:
-		a.tasksWideColumns(t)
-	case t.managing:
-		a.tasksSpacesBody(t)
-	default:
-		a.tasksNarrowList(t)
-	}
+	a.tasksDesktop(t)
 }
 
 // tasksStatePill names a state in its colour, on a tint of it.
@@ -2718,7 +2646,9 @@ func inboxOpenCounts(items []tasks.InboxItem) tasks.InboxCounts {
 // need attention, then recent read or completed entries.
 func (a *App) tasksInbox(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-		a.tasksViewSwitch(t)
+		if !a.phone() {
+			a.tasksViewSwitch(t)
+		}
 		ui.Box().Style(s.Grow(1))
 		if t.inboxCounts.Open > 0 || len(t.inbox) > 0 {
 			ackAll := a.button(S("tasks.inbox.ackAll")).Disabled(t.inboxBusy)
@@ -2928,7 +2858,9 @@ func (a *App) ackAllInbox() {
 // back with a reason.
 func (a *App) tasksQueue(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-		a.tasksViewSwitch(t)
+		if !a.phone() {
+			a.tasksViewSwitch(t)
+		}
 	})
 	if !a.phone() && a.wideLayout && len(t.spaces) > 0 {
 		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
@@ -4905,12 +4837,16 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 	if label == "" || action == "" {
 		return
 	}
+	// Review's accept is the step that follows it; the row offers Accept
+	// rather than both Approve and Accept, which read as the same button.
+	if d.State == tasks.StateReview {
+		label, action = S("tasks.action.accept"), "accept"
+	}
 	type extraAction struct{ key, action string }
 	var extras []extraAction
 	switch d.State {
 	case tasks.StateReview:
 		extras = []extraAction{
-			{"tasks.action.accept", "accept"},
 			{"tasks.action.merge", "merge"},
 			{"tasks.action.push", "push"},
 		}
