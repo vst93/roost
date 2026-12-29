@@ -71,3 +71,21 @@ func TestTaskDrawerWidthPersists(t *testing.T) {
 		t.Fatalf("drawer width = %v, want clamp %v", got, tasksDrawerMax)
 	}
 }
+
+// Opening the conversation of a finished task whose session is gone lands in
+// the history inventory instead of leaving the person on a dead hint.
+func TestOpenClosedTaskSessionFallsBackToHistory(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	tk := tasks.Task{ID: "t1", SpaceID: "sp1", Title: "done work", State: tasks.StateDone}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "sp1", loaded: true, view: "board",
+		task: tk.ID, detail: &tk,
+		runs: []tasks.Run{{ID: "r1", TaskID: tk.ID, State: tasks.RunDone, Workspace: tasks.Workspace{WorkspaceID: "ws_gone"}}},
+	}
+	a.screen.Set(ScreenTasks)
+	a.openTaskSession(a.tasks)
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.open && a.screen.Peek() == ScreenChat
+	})
+}
