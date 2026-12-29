@@ -496,6 +496,7 @@ type App struct {
 	// task drawer resize: the width of the desktop task detail pane and the
 	// gesture that changes it.
 	tasksDrawerW        float32
+	tasksDrawerSig      *ui.Signal[float32]
 	tasksHeaderH        float32
 	tasksDrawerDragging bool
 	tasksDrawerStartX   float32

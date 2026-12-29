@@ -436,11 +436,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 					}
 				})
 				a.tasksPhoneRunMeta(t)
-				if d.State == tasks.StateReview {
-					a.tasksPhoneReviewActions(t)
-				} else if t.busy {
-					ui.Text(S("tasks.action.busy")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-				}
+				a.taskDetailActions(t)
 				a.taskDetailConflict(t)
 				a.taskDetailPhoneTabs(t)
 				switch t.detailTab {
@@ -522,40 +518,13 @@ func (a *App) tasksPhoneRunMeta(t *tasksOverview) {
 	if last, ok := latestTaskRun(t); ok {
 		parts = append(parts, fmt.Sprintf("Run #%d", len(t.runs)))
 		if last.State != "" {
-			parts = append(parts, string(last.State))
+			parts = append(parts, a.taskRunStateLabel(string(last.State)))
 		}
 	}
 	if len(parts) == 0 {
 		return
 	}
 	ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-}
-
-// tasksPhoneReviewActions is the inline Accept / Merge / Push row on a ticket
-// waiting for review.
-func (a *App) tasksPhoneReviewActions(t *tasksOverview) {
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-		accept := a.primaryButton(S("tasks.action.accept")).Disabled(t.busy)
-		accept.OnClick(func() {
-			if t.busy {
-				return
-			}
-			a.taskAction("accept")
-		})
-		for _, it := range []struct{ key, action string }{
-			{"tasks.action.merge", "merge"},
-			{"tasks.action.push", "push"},
-		} {
-			it := it
-			b := a.button(S(it.key)).Disabled(t.busy)
-			b.OnClick(func() {
-				if t.busy {
-					return
-				}
-				a.taskAction(it.action)
-			})
-		}
-	})
 }
 
 // taskDetailPhoneTabs is the three-cell tab switch for Activity, Changes and

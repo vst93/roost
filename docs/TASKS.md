@@ -360,3 +360,30 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   而是 run `done`、交付注记 `no file changes`；任务进 `review`（`human_review` 关闭时直接 `done`），
   回复照旧记在 `task.agent.reply`，由人决定下一步。「你是谁」这类问答、纯分析类任务因此不再被
   连续问三遍后 blocked。自动重试仍保留给 verify 失败与 herdr 基础设施错误。
+
+## ADR-14 详情抽屉、下一步卡片与时间线（tasks21）
+
+- **抽屉半宽与拖动**：桌面详情抽屉默认宽度是任务页的一半（`windowWidth*0.9/2`），最窄 320、最宽 760，
+  列表至少留 320；双击把手回到一半。拖动失效的根因是改宽度会让抽屉 DynamicOn 的 key 变化 → 整棵重建
+  → 指针捕获丢失；现在抽屉的 `Left`/`Width` 读 `ui.Signal[float32]`（`tasksDrawerWidthNow`），拖动只
+  更新布局不重建，指针能一直跟手。宽度照旧在松手时存进 settings 的 `tasks_drawer_width`。
+- **点击空白关闭**：任务窗口外有四条遮罩条（`tasksWindowDismissStrips`），点它关闭整个任务窗口；抽屉
+  打开时，窗口标题栏以下的页面被一层透明 scrim 盖住，点它只关闭详情抽屉（窗口保留）。不用 `back.OnClick`：
+  click 会冒泡到父节点，那样点面板内部也会关窗。
+- **下一步卡片**（`taskDetailActions`）：每个状态一张带色调的卡片，写着「在等什么」一句话 + 下一步按钮。
+  Review：「等你验收 / 没问题点通过，要改就在下面说」+ 通过、合并、推送（只有有候选提交时才有）、取消任务；
+  Blocked：显示上次失败原因 + 重试、取消任务；Running：停止、打开会话、关闭对话；Backlog/Queued/Done/Canceled
+  各有对应按钮。桌面与手机详情共用这张卡片（手机旧的 Accept/Merge/Push 行删除）。
+- **空改动也能通过**：客户端原来在 `CandidateSHA == ""` 时拒绝 approve（`noCandidate`），只回答不改文件的
+  任务因此卡在 Review 点不动；现在放行，由服务端决定要不要合并。
+- **消息框统一成对话框**：删除「让他改 / 只记一条」「引导 / 追加说明」模式 chips 与 `followMode` 字段；
+  底部是一个圆角输入框 + 发送按钮，回车发送，动作由状态决定（`followActionFor`）：running → steer、
+  review → request_changes、queued/integrating → comment、其余 → followup。占位文案与按钮标签跟着动作走
+  （review 的按钮就是「请求修改」）。手机端发送按钮独占一行，避免长标签挤扁输入框。
+- **动态时间线**：Activity 不再是 `#seq kind {json}`，而是圆点 + 轨道 + 「标签 · 时间 · 一句人话」；
+  `task.state`/`run.state` 显示 `A → B`，留言与 Bot 回复是气泡，重试/通过/合并/推送/超时/中断/清理各有标签
+  与颜色；未知事件把 JSON 拆成 `k: v` 一行而不是原文。Run 状态有 `tasks.runstate.*` 中英文案。
+- **Delivery 条**：从多行「Candidate: — / Verification failed / Push off」压缩成一行 chip（状态 · 候选 ·
+  合并状态 · 已验证/未验证）+ 有值的 workspace/session/note 行；失败早退的 run 不再显示空「—」。
+- **新建任务按钮**：从视图切换后面移到筛选行最右端（搜索框之后）；队列/收件箱没有筛选行，切换过去时
+  视图切换保持不动、按钮跟着筛选行出现/消失，不再让标题行抖动。

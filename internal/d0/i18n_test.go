@@ -61,7 +61,6 @@ var allowUnreferenced = map[string]string{
 	"terminal.keysShow":   "kept for the terminal keys toggle label; the dock toggles by glyph today",
 	// Added with the task-host/integration client slice; the UI that reads
 	// them lands in a follow-up.
-	"tasks.action.requestChanges": "task review action wired in the worktree integration UI follow-up",
 }
 
 // keyLiteral matches the key vocabulary: dotted, lowercase, no spaces.

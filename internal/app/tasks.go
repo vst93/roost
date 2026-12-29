@@ -415,14 +415,12 @@ type tasksOverview struct {
 	actionErr   string
 	sessionHint string
 
-	// Follow-up input in the detail view: a note, a steer while a run is
-	// active, or a rework that queues the agent again. followMode is the
-	// chosen action ("" means the state's default).
+	// Composer in the detail view: the message being typed. What sending it
+	// does comes from the task's state (see followActionFor).
 	followUp     string
 	followUpSig  *ui.Signal[string]
 	followUpErr  string
 	followUpBusy bool
-	followMode   string
 
 	// Manual move picker in the detail view.
 	moveState string
@@ -1584,14 +1582,11 @@ func (a *App) taskAction(action string) {
 	}
 	id := t.detail.ID
 	if action == "approve" {
+		// Nothing to merge is not a reason to refuse: a task whose bot
+		// answered without changing files is accepted the same way.
 		sha := ""
 		if len(t.runs) > 0 {
 			sha = t.runs[len(t.runs)-1].Delivery.CandidateSHA
-		}
-		if sha == "" {
-			t.actionErr = S("tasks.action.noCandidate")
-			a.refresh()
-			return
 		}
 		a.runTaskAction(id, action, sha)
 		return
@@ -1701,34 +1696,6 @@ func (a *App) runTaskMove(id, state string) {
 	}()
 }
 
-// followModes lists the follow-up actions a state's input offers, default
-// first: a running agent takes a steer or a plain note; review takes a send
-// back or a note; a queued or integrating task takes only a note; anything
-// settled takes a rework that re-queues it or a note.
-func followModes(st tasks.State) []string {
-	switch st {
-	case tasks.StateRunning:
-		return []string{"steer", "comment"}
-	case tasks.StateReview:
-		return []string{"rework", "comment"}
-	case tasks.StateQueued, tasks.StateIntegrating:
-		return []string{"comment"}
-	}
-	return []string{"rework", "comment"}
-}
-
-// followModeFor resolves a chosen mode against the state's choices, falling
-// back to the state's default when the choice is empty or not offered.
-func followModeFor(st tasks.State, want string) string {
-	modes := followModes(st)
-	for _, m := range modes {
-		if m == want {
-			return m
-		}
-	}
-	return modes[0]
-}
-
 // sendTaskFollowUp posts the detail view's bottom input with the chosen mode:
 // a plain comment, a steer while running, a request_changes on review, or a
 // followup that queues the agent again for a settled task.
@@ -1749,17 +1716,7 @@ func (a *App) sendTaskFollowUp() {
 	}
 	id := t.detail.ID
 	state := t.detail.State
-	action := "followup"
-	switch followModeFor(state, t.followMode) {
-	case "comment":
-		action = "comment"
-	case "steer":
-		action = "steer"
-	case "rework":
-		if state == tasks.StateReview {
-			action = "request_changes"
-		}
-	}
+	action := followActionFor(state)
 	t.followUpBusy = true
 	t.followUpErr = ""
 	a.refresh()
@@ -1784,7 +1741,6 @@ func (a *App) sendTaskFollowUp() {
 				return
 			}
 			cur.followUp = ""
-			cur.followMode = ""
 			cur.followUpErr = ""
 			if cur.followUpSig != nil {
 				cur.followUpSig.Set("")
@@ -1999,6 +1955,9 @@ func (a *App) tasksWindowView() {
 			// the same.
 			back := a.overlayBackBlur(true, false)
 			back.Children(func() {
+				// The scrim around the window closes it: a click that lands
+				// outside the panel is a click on the page behind it.
+				a.tasksWindowDismissStrips(w, h, pw, ph)
 				panel := ui.Column().Style(
 					s.Width(pw), s.Height(ph),
 					s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
@@ -2016,7 +1975,7 @@ func (a *App) tasksWindowView() {
 					if t == nil || t.task == "" {
 						return ""
 					}
-					return fmt.Sprintf("%.0f|%.0f|%.0f|%.0f|%.0f|%d|%s", w, h, pw, ph, a.tasksHeaderH, int(a.tasksDrawerWidth()), a.tasksSignature())
+					return a.tasksSignature()
 				}, func(key string) {
 					if key == "" {
 						return
@@ -2025,13 +1984,25 @@ func (a *App) tasksWindowView() {
 					if t == nil {
 						return
 					}
-					dw := a.tasksDrawerWidth()
-					left := (w-pw)/2 + pw - dw
-					top := (h-ph)/2 + a.tasksHeaderH
-					height := ph - a.tasksHeaderH
+					// The area behind the drawer closes it, the way a popover
+					// dismisses: everything below the window header is covered
+					// by a scrim, and the drawer floats over that.
+					ui.Box().Style(
+						s.Position(s.Absolute), s.Left((w-pw)/2), s.Width(pw),
+						s.Top(func() float32 { return (h-ph)/2 + a.tasksHeaderH }),
+						s.Height(func() float32 { return ph - a.tasksHeaderH }),
+						s.ZIndex(19),
+					).OnClick(func() { a.closeTaskDetail() })
+					leftFn := func() float32 { return (w-pw)/2 + pw - a.tasksDrawerWidthNow() }
+					widthFn := func() float32 { return a.tasksDrawerWidthNow() }
+					topFn := func() float32 { return (h-ph)/2 + a.tasksHeaderH }
+					heightFn := func() float32 { return ph - a.tasksHeaderH }
 					ui.Row().Style(
-						s.Position(s.Absolute), s.Left(left-6), s.Top(top), s.Height(height),
-						s.Width(dw+6), s.ZIndex(20), s.Align(s.Stretch),
+						s.Position(s.Absolute),
+						s.Left(func() float32 { return leftFn() - 6 }),
+						s.Top(topFn), s.Height(heightFn),
+						s.Width(func() float32 { return widthFn() + 6 }),
+						s.ZIndex(20), s.Align(s.Stretch),
 					).Children(func() {
 						a.tasksDrawerHandle()
 						ui.Column().Style(
@@ -2638,6 +2609,14 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 			// window wraps it onto its own line at full width instead of
 			// leaving a hole beside a 220-wide box.
 			search.Element = search.Element.Style(s.Grow(1), s.MinWidth(180), s.MaxWidth(220), s.Height(34))
+		}
+		// The create button sits at the end of the filter row: the filter row
+		// is there in every view of a space, so the button keeps its place
+		// while the view switch changes, and queue and inbox do not move the
+		// layout around a button they cannot use.
+		if !a.phone() && t.space != "" && t.view != "queue" && t.view != "inbox" {
+			newBtn := a.primaryButton(S("tasks.new"))
+			newBtn.OnClick(func() { a.openTaskCreate() })
 		}
 	})
 }
@@ -3953,10 +3932,6 @@ func (a *App) tasksMainHeader(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 		ui.Text(name).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 		a.tasksViewSwitch(t)
-		if t.view != "inbox" && t.view != "queue" && t.space != "" {
-			newBtn := a.primaryButton(S("tasks.new"))
-			newBtn.OnClick(func() { a.openTaskCreate() })
-		}
 	})
 }
 
@@ -4694,62 +4669,70 @@ func (a *App) taskEditForm(t *tasksOverview) {
 	})
 }
 
-// taskDetailDelivery shows the last run's delivery evidence: workspace,
-// candidate and final commits, verification, push and session.
+// taskDetailDelivery is the delivery strip under the next-step card: one row
+// of small chips for what the last run produced and where it went, then the
+// workspace / session / note lines that only appear when there is something
+// to say. A run that failed before producing anything shows no empty "—" rows.
 func (a *App) taskDetailDelivery(t *tasksOverview) {
 	if len(t.runs) == 0 {
 		return
 	}
 	r := t.runs[len(t.runs)-1]
-	ui.Text(S("tasks.delivery")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
-	stateLine := string(r.State)
-	if r.Phase != "" {
-		stateLine += " / " + r.Phase
+	type chip struct {
+		text string
+		ink  s.Color
 	}
-	ui.Text(stateLine).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
-	ws := r.Workspace.Branch
-	if sha := shortSHA(r.Workspace.BaseSHA); sha != "" {
-		if ws != "" {
-			ws += " · "
-		}
-		ws += sha
+	var chips []chip
+	stateText := string(r.State)
+	if r.Phase != "" && r.State != tasks.RunDone {
+		stateText += " · " + r.Phase
 	}
-	if ws != "" {
-		ui.Text(S("tasks.delivery.workspace")+": "+ws).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
+	chips = append(chips, chip{stateText, a.pal.Text2})
+	if sha := shortSHA(r.Delivery.CandidateSHA); sha != "" {
+		chips = append(chips, chip{sha, a.pal.Text2})
 	}
-	ui.Text(S("tasks.delivery.candidate")+": "+dashSHA(r.Delivery.CandidateSHA)).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-	ui.Text(S("tasks.delivery.final")+": "+dashSHA(r.Delivery.FinalSHA)).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-	verify := S("tasks.delivery.verifyFailed")
+	if r.Delivery.Integration != "" && r.Delivery.Integration != "not_applicable" {
+		chips = append(chips, chip{S("tasks.integration." + r.Delivery.Integration), a.pal.Text2})
+	}
+	if r.Delivery.Pushed {
+		chips = append(chips, chip{S("tasks.delivery.pushed"), a.pal.Done})
+	}
 	switch {
 	case r.Delivery.Verified:
-		verify = S("tasks.delivery.verified")
+		chips = append(chips, chip{S("tasks.delivery.verified"), a.pal.Done})
 	case strings.Contains(r.Delivery.Note, "not verified"):
-		verify = S("tasks.delivery.unverified")
+		chips = append(chips, chip{S("tasks.delivery.unverified"), a.pal.Text3})
 	}
-	ui.Text(verify).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-	if r.Delivery.Integration != "" {
-		line := S("tasks.integration." + r.Delivery.Integration)
-		if r.Delivery.Pushed {
-			line += " · " + S("tasks.delivery.pushed")
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+		ui.Text(S("tasks.delivery")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+		for _, c := range chips {
+			ui.Text(c.text).Style(
+				s.FontSize(11), s.TextColor(c.ink), s.NoShrink(true),
+				s.Padding(0, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
+			)
 		}
-		ui.Text(line).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-	} else if r.Delivery.Pushed {
-		ui.Text(S("tasks.delivery.pushed")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-	} else if sp, ok := a.taskSpaceByID(t, t.detail.SpaceID); ok && !sp.AutoPush {
-		ui.Text(S("tasks.delivery.notPushed")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+	})
+	var meta []string
+	if ws := r.Workspace.Branch; ws != "" {
+		line := S("tasks.delivery.workspace") + ": " + ws
+		if sha := shortSHA(r.Workspace.BaseSHA); sha != "" {
+			line += " · " + sha
+		}
+		meta = append(meta, line)
 	}
-	if note := strings.TrimSpace(r.Delivery.Note); note != "" && note != "not verified: no verify hook" {
-		ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(3))
-	}
-	sess := r.Session.Agent
 	if r.Session.PaneID != "" {
+		sess := r.Session.Agent
 		if sess != "" {
 			sess += " · "
 		}
 		sess += r.Session.PaneID
+		meta = append(meta, S("tasks.delivery.session")+": "+sess)
 	}
-	if sess != "" {
-		ui.Text(S("tasks.delivery.session")+": "+sess).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
+	if len(meta) > 0 {
+		ui.Text(strings.Join(meta, "  ·  ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
+	}
+	if note := strings.TrimSpace(r.Delivery.Note); note != "" && note != "not verified: no verify hook" {
+		ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(3))
 	}
 }
 
@@ -4774,65 +4757,6 @@ func dashSHA(sha string) string {
 		return sha
 	}
 	return "—"
-}
-
-// taskDetailFollowUp is the bottom input: chips pick only the actions the
-// task's state supports (note only, steer, or send back), and the input and
-// button label follow the chosen mode.
-func (a *App) taskDetailFollowUp(t *tasksOverview) {
-	if t.followUpSig == nil {
-		t.followUpSig = ui.NewSignal(t.followUp)
-	}
-	sig := t.followUpSig
-	ui.Watch(func() string { return sig.Get() }, func(v, _ string) { t.followUp = v })
-	state := tasks.State("")
-	if t.detail != nil {
-		state = t.detail.State
-	}
-	mode := followModeFor(state, t.followMode)
-	label := S("tasks.follow.comment")
-	placeholder := S("tasks.follow.commentPlaceholder")
-	switch mode {
-	case "steer":
-		label = S("tasks.follow.steer")
-		placeholder = S("tasks.follow.steerPlaceholder")
-	case "rework":
-		label = S("tasks.follow.rework")
-		placeholder = S("tasks.follow.placeholder")
-		if state == tasks.StateReview {
-			placeholder = S("tasks.follow.reviewPlaceholder")
-		}
-	}
-	if t.followUpBusy {
-		label = S("tasks.follow.sending")
-	}
-	ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-			for _, m := range followModes(state) {
-				m := m
-				a.tasksChip(S("tasks.follow.mode."+m), m == mode, func() {
-					t.followMode = m
-					a.refresh()
-				})
-			}
-		})
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			in := a.formInput(sig)
-			in.Placeholder(placeholder)
-			in.Label(label)
-			in.Element = in.Element.Style(s.Grow(1), s.MinWidth(0))
-			b := a.primaryButton(label).Disabled(t.followUpBusy)
-			b.OnClick(func() {
-				if t.followUpBusy {
-					return
-				}
-				a.sendTaskFollowUp()
-			})
-		})
-		if t.followUpErr != "" {
-			ui.Text(t.followUpErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
-	})
 }
 
 // taskDetailTabs is the Activity / Changes / Runs choice above the detail body.
@@ -4951,133 +4875,6 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 				ui.Text(r.Delivery.Note).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(2))
 			}
 		})
-	}
-}
-
-func (a *App) taskDetailEvents(t *tasksOverview) {
-	ui.Text(S("tasks.events")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
-	for _, ev := range t.events {
-		if ev.Kind == "task.agent.reply" {
-			text := taskEventReplyText(ev)
-			if text == "" {
-				continue
-			}
-			ui.Column().Style(s.Gap(Space4), s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard), s.Background(a.pal.Elevated)).Children(func() {
-				ui.Text(S("tasks.event.agentReply")).Style(s.FontSize(11), s.TextColor(a.pal.AccentText))
-				ui.Text(text).Style(s.FontSize(12), s.TextColor(a.pal.Text))
-			})
-			continue
-		}
-		line := fmt.Sprintf("#%d %s %s", ev.Seq, ev.Kind, taskEventsPayload(ev))
-		ui.Text(strings.TrimSpace(line)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(1), s.Ellipsis("…"))
-	}
-}
-
-func (a *App) taskDetailActions(t *tasksOverview) {
-	d := t.detail
-	if d == nil {
-		return
-	}
-	label := a.taskActionLabel(d.State)
-	action := taskActionName(d.State)
-	if label == "" || action == "" {
-		return
-	}
-	// Review's accept is the step that follows it; the row offers Accept
-	// rather than both Approve and Accept, which read as the same button.
-	if d.State == tasks.StateReview {
-		label, action = S("tasks.action.accept"), "accept"
-	}
-	type extraAction struct{ key, action string }
-	var extras []extraAction
-	switch d.State {
-	case tasks.StateReview:
-		// Merge and push only mean something when the last run left a
-		// candidate: a run that answered without touching files has nothing
-		// to merge, so Review offers Accept alone.
-		hasCandidate := len(t.runs) == 0
-		if len(t.runs) > 0 {
-			last := t.runs[len(t.runs)-1]
-			hasCandidate = last.Delivery.Integration == "unmerged" ||
-				last.Delivery.CandidateSHA != "" || last.Delivery.SourceSHA != ""
-		}
-		if hasCandidate {
-			extras = []extraAction{
-				{"tasks.action.merge", "merge"},
-				{"tasks.action.push", "push"},
-			}
-		}
-	case tasks.StateDone:
-		if len(t.runs) > 0 {
-			last := t.runs[len(t.runs)-1]
-			if last.Delivery.Integration == "unmerged" {
-				extras = append(extras, extraAction{"tasks.action.merge", "merge"})
-			}
-			if last.Delivery.Integration == "merged" && !last.Delivery.Pushed {
-				extras = append(extras, extraAction{"tasks.action.push", "push"})
-			}
-		}
-	}
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		if t.busy {
-			label = S("tasks.action.busy")
-		}
-		b := a.primaryButton(label).Disabled(t.busy)
-		b.OnClick(func() {
-			if t.busy {
-				return
-			}
-			a.taskAction(action)
-		})
-		for _, ex := range extras {
-			ex := ex
-			eb := a.button(S(ex.key)).Disabled(t.busy)
-			eb.OnClick(func() {
-				if t.busy {
-					return
-				}
-				a.taskAction(ex.action)
-			})
-		}
-		if len(t.runs) > 0 {
-			last := t.runs[len(t.runs)-1]
-			if last.Workspace.WorkspaceID != "" {
-				ob := a.button(S("tasks.action.openSession")).Disabled(t.busy)
-				ob.OnClick(func() {
-					if t.busy {
-						return
-					}
-					a.openTaskSession(t)
-				})
-			}
-			if last.State != tasks.RunRunning && last.State != tasks.RunStarting && last.State != tasks.RunQueued && last.Workspace.WorkspaceID != "" {
-				if _, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID); ok {
-					cb := a.button(S("tasks.action.closeSession")).Disabled(t.busy)
-					cb.OnClick(func() {
-						if t.busy {
-							return
-						}
-						a.taskCloseConversation(t)
-					})
-				}
-			}
-			if last.State == tasks.RunRunning || last.State == tasks.RunStarting || last.State == tasks.RunQueued {
-				sb := a.button(S("tasks.action.stop")).Disabled(t.busy)
-				sb = sb.Style(s.TextColor(a.pal.Danger), s.FontWeight(s.Bold))
-				sb.OnClick(func() {
-					if t.busy {
-						return
-					}
-					a.taskAction("cancel")
-				})
-			}
-		}
-	})
-	if t.actionErr != "" {
-		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-	}
-	if t.sessionHint != "" {
-		ui.Text(t.sessionHint).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(3))
 	}
 }
 

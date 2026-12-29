@@ -232,11 +232,12 @@ func TestTaskDetailAddsCommentAndSteer(t *testing.T) {
 	})
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.follow.steer")) || !tt.HasText(S("tasks.delivery")) {
-		t.Fatalf("detail missing steer input or delivery block; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.composer.send")) || !tt.HasText(S("tasks.delivery")) {
+		t.Fatalf("detail missing the composer send button or delivery block; texts = %q", tt.Texts())
 	}
-	if !tt.HasText("roost/task-follow") || !tt.HasText(S("tasks.delivery.unverified")) ||
-		!tt.HasText(S("tasks.delivery.notPushed")) || !tt.HasText(S("tasks.delivery.session")) {
+	all := strings.Join(tt.Texts(), " | ")
+	if !strings.Contains(all, "roost/task-follow") || !strings.Contains(all, S("tasks.delivery.unverified")) ||
+		!strings.Contains(all, S("tasks.delivery.session")) {
 		t.Fatalf("delivery block missing evidence; texts = %q", tt.Texts())
 	}
 
@@ -275,8 +276,8 @@ func TestTaskDetailAddsCommentAndSteer(t *testing.T) {
 	})
 	tt = ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.follow.mode.rework")) || !tt.HasText(S("tasks.follow.rework")) {
-		t.Fatalf("review detail missing rework input; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.action.requestChanges")) || !tt.HasText(S("tasks.action.accept")) {
+		t.Fatalf("review detail missing the accept and request-changes buttons; texts = %q", tt.Texts())
 	}
 	a.tasks.followUp = "a note"
 	a.sendTaskFollowUp()
@@ -302,8 +303,8 @@ func TestTaskDetailAddsCommentAndSteer(t *testing.T) {
 	mu.Unlock()
 }
 
-// A review task sends changes back by default, and a note left with the
-// comment chip is recorded without queueing the agent again.
+// A review task's message box asks for changes: the send button says so and
+// posts to request_changes.
 func TestFollowUpDefaultCommentOnReview(t *testing.T) {
 	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
 	if err != nil {
@@ -370,13 +371,13 @@ func TestFollowUpDefaultCommentOnReview(t *testing.T) {
 	waitForApp(t, a, func() bool {
 		return a.tasks != nil && a.tasks.detail != nil && a.tasks.detail.State == tasks.StateReview
 	})
-	if got := followModeFor(a.tasks.detail.State, a.tasks.followMode); got != "rework" {
-		t.Fatalf("review default mode = %q, want rework", got)
+	if got := followActionFor(a.tasks.detail.State); got != "request_changes" {
+		t.Fatalf("review composer action = %q, want request_changes", got)
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.follow.rework")) || !tt.HasText(S("tasks.follow.mode.comment")) {
-		t.Fatalf("review detail missing rework label or note chip; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.action.requestChanges")) || !tt.HasText(S("tasks.action.accept")) {
+		t.Fatalf("review detail missing the request-changes or accept button; texts = %q", tt.Texts())
 	}
 	a.tasks.followUp = "fix the tests"
 	a.sendTaskFollowUp()
@@ -384,40 +385,17 @@ func TestFollowUpDefaultCommentOnReview(t *testing.T) {
 		mu.Lock()
 		n := len(posts)
 		mu.Unlock()
-		return n == 1 && !a.tasks.followUpBusy && a.tasks.followMode == ""
+		return n == 1 && !a.tasks.followUpBusy
 	})
 	mu.Lock()
 	if !strings.HasSuffix(posts[0].path, "/request_changes") || posts[0].text != "fix the tests" {
 		mu.Unlock()
-		t.Fatalf("default review post = %+v", posts[0])
-	}
-	mu.Unlock()
-
-	a.tasks.followMode = "comment"
-	a.tasks.followUp = "just a note"
-	a.sendTaskFollowUp()
-	waitForApp(t, a, func() bool {
-		mu.Lock()
-		n := len(posts)
-		mu.Unlock()
-		return n == 2 && !a.tasks.followUpBusy
-	})
-	mu.Lock()
-	if !strings.HasSuffix(posts[1].path, "/comment") || posts[1].text != "just a note" {
-		mu.Unlock()
-		t.Fatalf("note post = %+v", posts[1])
-	}
-	for _, p := range posts {
-		if strings.HasSuffix(p.path, "/followup") {
-			mu.Unlock()
-			t.Fatalf("unexpected followup post: %+v", p)
-		}
+		t.Fatalf("review post = %+v", posts[0])
 	}
 	mu.Unlock()
 }
 
-// A running task offers both a steer and a plain note; picking the note posts
-// a comment.
+// A running task's message box guides the bot: sending posts a steer.
 func TestFollowUpRunningOffersSteerAndComment(t *testing.T) {
 	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
 	if err != nil {
@@ -486,22 +464,24 @@ func TestFollowUpRunningOffersSteerAndComment(t *testing.T) {
 	})
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.follow.mode.steer")) || !tt.HasText(S("tasks.follow.mode.comment")) {
-		t.Fatalf("running detail missing steer/note chips; texts = %q", tt.Texts())
+	if got := followActionFor(a.tasks.detail.State); got != "steer" {
+		t.Fatalf("running composer action = %q, want steer", got)
 	}
-	a.tasks.followMode = "comment"
+	if !tt.HasText(S("tasks.composer.send")) {
+		t.Fatalf("running detail missing the composer send button; texts = %q", tt.Texts())
+	}
 	a.tasks.followUp = "note while running"
 	a.sendTaskFollowUp()
 	waitForApp(t, a, func() bool {
 		mu.Lock()
 		n := len(posts)
 		mu.Unlock()
-		return n == 1 && !a.tasks.followUpBusy && a.tasks.followMode == ""
+		return n == 1 && !a.tasks.followUpBusy
 	})
 	mu.Lock()
-	if !strings.HasSuffix(posts[0].path, "/comment") || posts[0].text != "note while running" {
+	if !strings.HasSuffix(posts[0].path, "/steer") || posts[0].text != "note while running" {
 		mu.Unlock()
-		t.Fatalf("running note post = %+v", posts[0])
+		t.Fatalf("running steer post = %+v", posts[0])
 	}
 	mu.Unlock()
 }

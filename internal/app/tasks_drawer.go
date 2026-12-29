@@ -7,14 +7,23 @@ import (
 )
 
 const (
-	tasksDrawerDefault float32 = 380
-	tasksDrawerMin     float32 = 300
+	tasksDrawerMin     float32 = 320
 	tasksDrawerMax     float32 = 760
+	tasksDrawerListMin float32 = 320
 )
 
-// tasksDrawerWidth is the width of the desktop detail pane: the width being
-// dragged, else the saved one, else the default, clamped so the list keeps
-// room to breathe.
+// tasksDrawerDefaultWidth is half the tasks page: the detail is a peer of the
+// list, not a narrow sidebar beside it.
+func (a *App) tasksDrawerDefaultWidth() float32 {
+	if ww := a.windowWidth(); ww > 0 {
+		return ww * 0.9 * 0.5
+	}
+	return 520
+}
+
+// tasksDrawerWidth is the width of the desktop detail drawer: the width being
+// dragged, else the saved one, else half the tasks page, clamped so the list
+// keeps room to breathe.
 func (a *App) tasksDrawerWidth() float32 {
 	w := a.tasksDrawerW
 	if w <= 0 && a.settings != nil {
@@ -23,7 +32,7 @@ func (a *App) tasksDrawerWidth() float32 {
 		}
 	}
 	if w <= 0 {
-		w = tasksDrawerDefault
+		w = a.tasksDrawerDefaultWidth()
 	}
 	return a.clampTasksDrawerWidth(w)
 }
@@ -41,15 +50,21 @@ func (a *App) windowWidth() float32 {
 
 func (a *App) clampTasksDrawerWidth(w float32) float32 {
 	if ww := a.windowWidth(); ww > 0 {
-		if max := ww*0.9 - 560; max > tasksDrawerMin && w > max {
-			w = max
+		maxW := ww*0.9 - tasksDrawerListMin
+		if maxW > tasksDrawerMax {
+			maxW = tasksDrawerMax
 		}
+		if maxW < tasksDrawerMin {
+			maxW = tasksDrawerMin
+		}
+		if w > maxW {
+			w = maxW
+		}
+	} else if w > tasksDrawerMax {
+		w = tasksDrawerMax
 	}
 	if w < tasksDrawerMin {
 		w = tasksDrawerMin
-	}
-	if w > tasksDrawerMax {
-		w = tasksDrawerMax
 	}
 	return w
 }
@@ -66,9 +81,29 @@ func (a *App) saveTasksDrawerWidth() {
 	}
 }
 
-// tasksDrawerHandle is the seam on the left edge of the detail pane: drag it
-// to change the pane's width, double-click to return to the default. The
-// width is saved when the drag ends, so reopening keeps it.
+// tasksDrawerWidthNow is the width the drawer's style functions follow: it
+// reads the signal, so a drag moves the drawer without rebuilding the element
+// under the pointer (a rebuild would drop the pointer's capture).
+func (a *App) tasksDrawerWidthNow() float32 {
+	if a.tasksDrawerSig == nil {
+		a.tasksDrawerSig = ui.NewSignal(a.tasksDrawerWidth())
+	}
+	return a.tasksDrawerSig.Get()
+}
+
+// setTasksDrawerWidth records a new width during a drag and wakes the layout.
+func (a *App) setTasksDrawerWidth(w float32) {
+	a.tasksDrawerW = w
+	if a.tasksDrawerSig == nil {
+		a.tasksDrawerSig = ui.NewSignal(w)
+	} else if a.tasksDrawerSig.Peek() != w {
+		a.tasksDrawerSig.Set(w)
+	}
+}
+
+// tasksDrawerHandle is the seam on the left edge of the detail drawer: drag it
+// left to widen the drawer, right to narrow it, double-click to return to half
+// the page. The width is saved when the drag ends, so reopening keeps it.
 func (a *App) tasksDrawerHandle() {
 	handle := ui.Box().Style(
 		s.Width(6), s.NoShrink(true), s.Height(s.Fill),
@@ -78,7 +113,7 @@ func (a *App) tasksDrawerHandle() {
 	).Role(ui.RoleSeparator).Label(S("tasks.drawer.resizeHandle"))
 	handle.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if p.Hovered() || p.Pressed() || a.tasksDrawerDragging {
-			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, a.pal.Hairline, 0)
+			p.Fill(ui.Rect{X: r.X + 2, Y: r.Y + Space12, W: 1, H: r.H - 2*Space12}, a.pal.Hairline, 0)
 		}
 	})
 	handle.OnPointer(func(ev ui.PointerEvent) {
@@ -88,7 +123,7 @@ func (a *App) tasksDrawerHandle() {
 				return
 			}
 			if ev.Clicks >= 2 {
-				a.tasksDrawerW = tasksDrawerDefault
+				a.setTasksDrawerWidth(a.clampTasksDrawerWidth(a.tasksDrawerDefaultWidth()))
 				a.saveTasksDrawerWidth()
 				a.refresh()
 				return
@@ -100,10 +135,11 @@ func (a *App) tasksDrawerHandle() {
 			if !a.tasksDrawerDragging {
 				return
 			}
+			// Dragging left widens the drawer, dragging right narrows it.
 			next := a.tasksDrawerStartW - (ev.Window.X - a.tasksDrawerStartX)
 			w := a.clampTasksDrawerWidth(next)
 			if w != a.tasksDrawerW {
-				a.tasksDrawerW = w
+				a.setTasksDrawerWidth(w)
 				a.refresh()
 			}
 		case ui.PointerRelease, ui.PointerCancel:

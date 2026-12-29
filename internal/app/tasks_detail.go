@@ -1,0 +1,569 @@
+package app
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/tasks"
+)
+
+// followActionFor is the message action a task's state takes: a line to the
+// running bot guides it, a note on a queued task is recorded, a review message
+// asks for changes, and a message to a settled task starts it again.
+func followActionFor(st tasks.State) string {
+	switch st {
+	case tasks.StateRunning:
+		return "steer"
+	case tasks.StateQueued, tasks.StateIntegrating:
+		return "comment"
+	case tasks.StateReview:
+		return "request_changes"
+	}
+	return "followup"
+}
+
+// taskComposerCopy is the placeholder and send label for a state's composer.
+func (a *App) taskComposerCopy(action string) (placeholder, button string) {
+	switch action {
+	case "steer":
+		return S("tasks.follow.steerPlaceholder"), S("tasks.composer.send")
+	case "comment":
+		return S("tasks.follow.commentPlaceholder"), S("tasks.follow.comment")
+	case "request_changes":
+		return S("tasks.follow.reviewPlaceholder"), S("tasks.action.requestChanges")
+	}
+	return S("tasks.follow.placeholder"), S("tasks.composer.send")
+}
+
+// taskDetailActions is the detail's next-step card: what the task is waiting
+// on, in one sentence, with the buttons that answer it right there. A review
+// waits on a person, a blocked run on a retry; both say so instead of leaving
+// the state to be read off a pill.
+func (a *App) taskDetailActions(t *tasksOverview) {
+	d := t.detail
+	if d == nil {
+		return
+	}
+	title, hint := a.taskNextCopy(t, *d)
+	ink, bg, rim := a.taskNextTone(d.State)
+
+	card := ui.Column().Style(
+		s.Width(s.Fill), s.Gap(Space8), s.Padding(Space12), s.Radius(RadiusCard),
+		s.BorderWidth(1), s.BorderColor(rim), s.Background(bg),
+	)
+	card.Children(func() {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Icon(icon(a.taskNextIcon(d.State))).Style(s.Width(Space16), s.Height(Space16), s.TextColor(ink), s.NoShrink(true))
+			ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(ink), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			if d.State == tasks.StateQueued || d.State == tasks.StateRunning || d.State == tasks.StateIntegrating {
+				if n := a.taskRunningCount(t); n > 0 {
+					ui.Text(fmt.Sprintf(S("tasks.next.runNumber"), n)).Style(s.FontSize(11), s.TextColor(ink), s.NoShrink(true))
+				}
+			}
+		})
+		if hint != "" {
+			ui.Text(hint).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(3))
+		}
+		a.taskNextButtons(t, d)
+		if t.actionErr != "" {
+			ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		}
+		if t.sessionHint != "" {
+			ui.Text(t.sessionHint).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(3))
+		}
+	})
+}
+
+// taskNextCopy is the heading and the one-line explanation of a state.
+func (a *App) taskNextCopy(t *tasksOverview, d tasks.Task) (string, string) {
+	switch d.State {
+	case tasks.StateBacklog:
+		return S("tasks.next.backlog"), S("tasks.next.backlogHint")
+	case tasks.StateQueued:
+		hint := S("tasks.next.queuedHint")
+		if ex, ok := t.explain[d.ID]; ok && ex.BlockedReason != "" {
+			if text := taskQueueReasonText(ex); text != "" {
+				hint = text
+			}
+		}
+		return S("tasks.next.queued"), hint
+	case tasks.StateRunning:
+		return S("tasks.next.running"), S("tasks.next.runningHint")
+	case tasks.StateIntegrating:
+		return S("tasks.next.integrating"), S("tasks.next.integratingHint")
+	case tasks.StateReview:
+		return S("tasks.next.review"), S("tasks.next.reviewHint")
+	case tasks.StateBlocked:
+		hint := S("tasks.next.blockedHint")
+		if len(t.runs) > 0 {
+			if e := strings.TrimSpace(t.runs[len(t.runs)-1].Error); e != "" {
+				hint = e
+			}
+		}
+		return S("tasks.next.blocked"), hint
+	case tasks.StateDone:
+		hint := S("tasks.next.doneHint")
+		if len(t.runs) > 0 {
+			last := t.runs[len(t.runs)-1]
+			switch {
+			case last.Delivery.Integration == "unmerged":
+				hint = S("tasks.integration.unmerged")
+			case last.Delivery.Integration == "merged" && !last.Delivery.Pushed:
+				hint = S("tasks.delivery.notPushed")
+			case last.Delivery.Integration == "merged":
+				hint = S("tasks.integration.merged")
+			}
+		}
+		return S("tasks.next.done"), hint
+	case tasks.StateCanceled:
+		return S("tasks.next.canceled"), S("tasks.next.canceledHint")
+	}
+	return "", ""
+}
+
+func (a *App) taskNextTone(st tasks.State) (ink, bg, rim s.Color) {
+	switch st {
+	case tasks.StateReview:
+		return a.pal.AccentText, a.pal.AccentTint, a.pal.AccentText.Alpha(.28)
+	case tasks.StateRunning, tasks.StateIntegrating:
+		return a.pal.AccentText, a.pal.AccentTint.Alpha(.55), a.pal.AccentText.Alpha(.22)
+	case tasks.StateBlocked:
+		return a.pal.Danger, a.pal.Danger.Alpha(.10), a.pal.Danger.Alpha(.26)
+	case tasks.StateDone:
+		return a.pal.Done, a.pal.Done.Alpha(.10), a.pal.Done.Alpha(.24)
+	case tasks.StateCanceled:
+		return a.pal.Text3, a.pal.Elevated, a.pal.Stroke
+	}
+	return a.pal.Text2, a.pal.Elevated, a.pal.Stroke
+}
+
+func (a *App) taskNextIcon(st tasks.State) string {
+	switch st {
+	case tasks.StateBacklog:
+		return "tasks"
+	case tasks.StateQueued:
+		return "queue"
+	case tasks.StateRunning, tasks.StateIntegrating:
+		return "agent"
+	case tasks.StateReview:
+		return "check"
+	case tasks.StateBlocked:
+		return "alert"
+	case tasks.StateDone:
+		return "check"
+	}
+	return "tasks"
+}
+
+// taskRunningCount is how many runs the task has had; the next-step card shows
+// it while the task is in flight so the number on screen matches the Runs tab.
+func (a *App) taskRunningCount(t *tasksOverview) int { return len(t.runs) }
+
+// taskNextButtons lays out the buttons the state offers: the one that moves it
+// forward, any follow-on delivery step, and cancel for a task still in play.
+func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
+	label := a.taskActionLabel(d.State)
+	action := taskActionName(d.State)
+	switch d.State {
+	case tasks.StateReview:
+		label, action = S("tasks.action.accept"), "approve"
+	case tasks.StateRunning, tasks.StateIntegrating:
+		label = S("tasks.action.stop")
+	case tasks.StateQueued:
+		label = S("tasks.next.cancel")
+	}
+	type extra struct{ key, action string }
+	var extras []extra
+	if d.State == tasks.StateReview && a.taskHasCandidate(t) {
+		extras = []extra{{"tasks.action.merge", "merge"}, {"tasks.action.push", "push"}}
+	}
+	if d.State == tasks.StateDone && len(t.runs) > 0 {
+		last := t.runs[len(t.runs)-1]
+		if last.Delivery.Integration == "unmerged" {
+			extras = append(extras, extra{"tasks.action.merge", "merge"})
+		}
+		if last.Delivery.Integration == "merged" && !last.Delivery.Pushed {
+			extras = append(extras, extra{"tasks.action.push", "push"})
+		}
+	}
+	cancelable := d.State == tasks.StateReview || d.State == tasks.StateBlocked
+	var last *tasks.Run
+	if len(t.runs) > 0 {
+		last = &t.runs[len(t.runs)-1]
+	}
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+		if action != "" {
+			if t.busy {
+				label = S("tasks.action.busy")
+			}
+			b := a.primaryButton(label).Disabled(t.busy)
+			b.OnClick(func() {
+				if t.busy {
+					return
+				}
+				a.taskAction(action)
+			})
+		}
+		for _, ex := range extras {
+			ex := ex
+			eb := a.button(S(ex.key)).Disabled(t.busy)
+			eb.OnClick(func() {
+				if t.busy {
+					return
+				}
+				a.taskAction(ex.action)
+			})
+		}
+		if last != nil && last.Workspace.WorkspaceID != "" {
+			ob := a.button(S("tasks.action.openSession")).Disabled(t.busy)
+			ob.OnClick(func() {
+				if t.busy {
+					return
+				}
+				a.openTaskSession(t)
+			})
+		}
+		if last != nil && last.Workspace.WorkspaceID != "" &&
+			last.State != tasks.RunRunning && last.State != tasks.RunStarting && last.State != tasks.RunQueued {
+			if _, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID); ok {
+				cb := a.button(S("tasks.action.closeSession")).Disabled(t.busy)
+				cb.OnClick(func() {
+					if t.busy {
+						return
+					}
+					a.taskCloseConversation(t)
+				})
+			}
+		}
+		if cancelable {
+			cb := a.button(S("tasks.next.cancel")).Disabled(t.busy).Style(s.FontSize(12))
+			cb.OnClick(func() {
+				if t.busy {
+					return
+				}
+				a.taskAction("cancel")
+			})
+		}
+	})
+}
+
+// taskHasCandidate reports whether the last run left something to merge or
+// push: a run that answered without touching files has nothing to deliver.
+func (a *App) taskHasCandidate(t *tasksOverview) bool {
+	if len(t.runs) == 0 {
+		return true
+	}
+	last := t.runs[len(t.runs)-1]
+	return last.Delivery.Integration == "unmerged" ||
+		last.Delivery.CandidateSHA != "" || last.Delivery.SourceSHA != ""
+}
+
+// taskDetailFollowUp is the dialog at the bottom of the detail: a regular
+// message box whose placeholder and send label say what sending does in the
+// task's state (guide a running bot, ask for changes on review, start a settled
+// task again). Enter sends it.
+func (a *App) taskDetailFollowUp(t *tasksOverview) {
+	if t.detail == nil {
+		return
+	}
+	if t.followUpSig == nil {
+		t.followUpSig = ui.NewSignal(t.followUp)
+	}
+	sig := t.followUpSig
+	ui.Watch(func() string { return sig.Get() }, func(v, _ string) { t.followUp = v })
+	action := followActionFor(t.detail.State)
+	placeholder, button := a.taskComposerCopy(action)
+	if t.followUpBusy {
+		button = S("tasks.follow.sending")
+	}
+	box := ui.Column().Style(
+		s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8), s.Radius(RadiusCard),
+		s.BorderWidth(1), s.BorderColor(a.pal.Stroke), s.Background(a.pal.Elevated),
+	)
+	box.Children(func() {
+		input := func() {
+			in := a.textInput(sig)
+			in.Placeholder(placeholder)
+			in.Label(S("tasks.composer.label"))
+			in.OnSubmit(func() {
+				if t.followUpBusy {
+					return
+				}
+				a.sendTaskFollowUp()
+			})
+			in.Element = in.Element.Style(
+				s.Grow(1), s.MinWidth(0), s.Padding(0, Space4), s.Height(TouchTarget),
+				s.BorderWidth(0), s.Background(s.Transparent), s.FontSize(FontInput),
+			)
+		}
+		sendBtn := func() ui.Element {
+			send := a.primaryButton(button).Disabled(t.followUpBusy)
+			send.OnClick(func() {
+				if t.followUpBusy {
+					return
+				}
+				a.sendTaskFollowUp()
+			})
+			return send
+		}
+		if a.phone() {
+			// On a phone the send label is the longer, more explicit one
+			// ("Request changes"); it gets its own line so the placeholder
+			// is not squeezed to a stub.
+			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(input)
+				ui.Row().Style(s.Justify(s.End), s.Width(s.Fill)).Children(func() {
+					sendBtn()
+				})
+			})
+			return
+		}
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			input()
+			sendBtn()
+		})
+		if t.followUpErr != "" {
+			ui.Text(t.followUpErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		}
+	})
+}
+
+// taskDetailEvents is the Activity tab: the task's story as a timeline rather
+// than raw event payloads.
+func (a *App) taskDetailEvents(t *tasksOverview) {
+	if len(t.events) == 0 {
+		ui.Text(S("tasks.events.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		return
+	}
+	for _, ev := range t.events {
+		a.taskTimelineRow(ev)
+	}
+}
+
+// taskEventLook is the label and colour a timeline entry carries.
+func (a *App) taskEventLook(kind string) (string, s.Color) {
+	switch kind {
+	case "task.agent.reply":
+		return S("tasks.event.agentReply"), a.pal.AccentText
+	case "task.created":
+		return S("tasks.ev.created"), a.pal.Text3
+	case "task.state":
+		return S("tasks.ev.state"), a.pal.Text2
+	case "run.state":
+		return S("tasks.ev.run"), a.pal.Text2
+	case "task.comment":
+		return S("tasks.ev.comment"), a.pal.Text2
+	case "task.steer":
+		return S("tasks.ev.steer"), a.pal.Text2
+	case "task.steer.delivered":
+		return S("tasks.ev.delivered"), a.pal.Text3
+	case "task.retry":
+		return S("tasks.ev.retryLabel"), a.pal.Working
+	case "task.accepted":
+		return S("tasks.ev.accepted"), a.pal.Done
+	case "task.merge":
+		return S("tasks.ev.merge"), a.pal.Done
+	case "task.pushed":
+		return S("tasks.ev.push"), a.pal.Done
+	case "run.timeout":
+		return S("tasks.ev.timeout"), a.pal.Danger
+	case "run.interrupted":
+		return S("tasks.ev.interrupted"), a.pal.Danger
+	case "cleanup.done", "cleanup.skipped", "cleanup.failed":
+		return S("tasks.ev.cleanup"), a.pal.Text3
+	}
+	return kind, a.pal.Text3
+}
+
+// taskEventTime prints an event's time as the reader's clock reads it, with
+// the date when it is not today.
+func taskEventTime(when time.Time) string {
+	if when.IsZero() {
+		return ""
+	}
+	local := when.Local()
+	now := time.Now()
+	if local.Year() == now.Year() && local.YearDay() == now.YearDay() {
+		return local.Format("15:04")
+	}
+	return local.Format("01-02 15:04")
+}
+
+// payloadField reads a string/number field out of an event's payload.
+func payloadField(payload any, key string) string {
+	m, ok := payload.(map[string]any)
+	if !ok {
+		return ""
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return ""
+	}
+	switch t := v.(type) {
+	case string:
+		return t
+	case float64:
+		if t == float64(int64(t)) {
+			return fmt.Sprintf("%d", int64(t))
+		}
+		return fmt.Sprintf("%g", t)
+	case bool:
+		if t {
+			return "true"
+		}
+		return "false"
+	}
+	return ""
+}
+
+// taskEventBody is the readable sentence under a timeline entry's label.
+func (a *App) taskEventBody(ev tasks.Event) string {
+	switch ev.Kind {
+	case "task.agent.reply":
+		return taskEventReplyText(ev)
+	case "task.state":
+		from, to := payloadField(ev.Payload, "from"), payloadField(ev.Payload, "to")
+		if from != "" && to != "" {
+			return S("tasks.state."+from) + " → " + S("tasks.state."+to)
+		}
+	case "run.state":
+		from, to := payloadField(ev.Payload, "from"), payloadField(ev.Payload, "to")
+		line := ""
+		if from != "" && to != "" {
+			line = a.taskRunStateLabel(from) + " → " + a.taskRunStateLabel(to)
+		} else if to != "" {
+			line = a.taskRunStateLabel(to)
+		}
+		if phase := payloadField(ev.Payload, "phase"); phase != "" {
+			line += " (" + phase + ")"
+		}
+		return line
+	case "task.created":
+		if title := payloadField(ev.Payload, "title"); title != "" {
+			return title
+		}
+	case "task.comment":
+		return payloadField(ev.Payload, "text")
+	case "task.steer":
+		return payloadField(ev.Payload, "text")
+	case "task.retry":
+		reason := payloadField(ev.Payload, "reason")
+		attempt := payloadField(ev.Payload, "attempt")
+		if attempt != "" && attempt != "0" {
+			return fmt.Sprintf(S("tasks.ev.retry"), atoiSafe(attempt), reason)
+		}
+		return reason
+	case "run.timeout":
+		if sec := payloadField(ev.Payload, "seconds"); sec != "" {
+			return fmt.Sprintf(S("tasks.ev.timeout"), atoiSafe(sec))
+		}
+	case "task.merge", "task.pushed":
+		if sha := payloadField(ev.Payload, "sha"); sha != "" {
+			return shortSHA(sha)
+		}
+	case "cleanup.done", "cleanup.skipped", "cleanup.failed", "task.accepted":
+		if note := payloadField(ev.Payload, "note"); note != "" {
+			return note
+		}
+	}
+	// Unknown kinds keep their payload readable as key: value pairs rather
+	// than raw JSON.
+	if m, ok := ev.Payload.(map[string]any); ok && len(m) > 0 {
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			if v := payloadField(m, k); v != "" {
+				parts = append(parts, k+": "+v)
+			}
+		}
+		return clipRunes(strings.Join(parts, " · "), 160)
+	}
+	return ""
+}
+
+func atoiSafe(v string) int {
+	n := 0
+	for _, r := range v {
+		if r < '0' || r > '9' {
+			return n
+		}
+		n = n*10 + int(r-'0')
+	}
+	return n
+}
+
+// taskTimelineRow draws one entry: a dot on a rail, the event's name and time,
+// and its sentence. A bot reply or a person's note reads as a bubble, because
+// it is a message rather than a state change.
+func (a *App) taskTimelineRow(ev tasks.Event) {
+	label, ink := a.taskEventLook(ev.Kind)
+	body := strings.TrimSpace(a.taskEventBody(ev))
+	message := ev.Kind == "task.agent.reply" || ev.Kind == "task.comment" || ev.Kind == "task.steer"
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+		rail := ui.Box().Style(s.Width(14), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(20))
+		rail.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			if r.H <= 0 {
+				return
+			}
+			p.Fill(ui.Rect{X: r.X + 1, Y: r.Y + 5, W: 8, H: 8}, ink, 4)
+			if r.H > 18 {
+				p.Fill(ui.Rect{X: r.X + 4, Y: r.Y + 16, W: 1, H: r.H - 18}, a.pal.Hairline, 0)
+			}
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Text(label).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(ink), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(taskEventTime(ev.TS)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true))
+			})
+			if body == "" {
+				return
+			}
+			if message {
+				ui.Column().Style(
+					s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusControl), s.Background(a.pal.Elevated),
+				).Children(func() {
+					ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text))
+				})
+				return
+			}
+			ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+		})
+	})
+}
+
+// tasksWindowDismissStrips covers the page behind the floating tasks window
+// with four strips that take clicks; a click outside the panel closes the
+// window. The panel keeps its own clicks: only the strips are clickable.
+func (a *App) tasksWindowDismissStrips(w, h, pw, ph float32) {
+	x0, y0 := (w-pw)/2, (h-ph)/2
+	x1, y1 := x0+pw, y0+ph
+	add := func(rect ui.Rect) {
+		if rect.W <= 0 || rect.H <= 0 {
+			return
+		}
+		ui.Box().Style(
+			s.Position(s.Absolute), s.Left(rect.X), s.Top(rect.Y),
+			s.Width(rect.W), s.Height(rect.H), s.ZIndex(21),
+		).OnClick(func() { a.closeTasks() })
+	}
+	add(ui.Rect{X: 0, Y: 0, W: x0, H: h})
+	add(ui.Rect{X: x1, Y: 0, W: w - x1, H: h})
+	add(ui.Rect{X: x0, Y: 0, W: pw, H: y0})
+	add(ui.Rect{X: x0, Y: y1, W: pw, H: h - y1})
+}
+
+// taskRunStateLabel is a run state as the reader knows it.
+func (a *App) taskRunStateLabel(st string) string {
+	if st == "" {
+		return ""
+	}
+	return S("tasks.runstate." + st)
+}
