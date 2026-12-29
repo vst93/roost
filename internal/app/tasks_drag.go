@@ -53,6 +53,11 @@ func (a *App) taskDropTargetAt(x, y float32) tasks.State {
 // slop, then release over another stage to move the ticket there.
 func (a *App) taskDragPointer(t *tasksOverview, tk tasks.Task) func(ui.PointerEvent) {
 	return func(ev ui.PointerEvent) {
+		if a.phone() {
+			// A finger drag on a card fights the list's scroll; phones move
+			// tickets from the card menu instead.
+			return
+		}
 		switch ev.Kind {
 		case ui.PointerPress:
 			if ev.Button != 0 {

@@ -3454,12 +3454,6 @@ func (a *App) tasksGroupHeader(st tasks.State, count int) {
 		s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill),
 		s.Padding(Space4, Space4), s.Radius(RadiusCard),
 	)
-	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		a.noteTaskDropSlot(st, r)
-		if bg, ok := a.taskDropBackground(st); ok {
-			p.Fill(r, bg, RadiusCard)
-		}
-	})
 	row.Children(func() {
 		ui.Text(strings.ToUpper(a.taskStateLabel(st))+" · "+strconv.Itoa(count)).Style(
 			s.FontSize(11), s.TextColor(a.pal.Text3),
@@ -3918,10 +3912,19 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 							if len(group) == 0 {
 								continue
 							}
-							a.tasksGroupHeader(st, len(group))
-							for _, tk := range group {
-								a.taskListCard(t, tk)
-							}
+							grp := ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
+							grp.DrawOver(func(p *ui.Painter, r ui.Rect) {
+								a.noteTaskDropSlot(st, r)
+								if bg, ok := a.taskDropBackground(st); ok {
+									p.Fill(r, bg, RadiusCard)
+								}
+							})
+							grp.Children(func() {
+								a.tasksGroupHeader(st, len(group))
+								for _, tk := range group {
+									a.taskListCard(t, tk)
+								}
+							})
 						}
 					})
 				})
@@ -4249,10 +4252,19 @@ func (a *App) tasksNarrowList(t *tasksOverview) {
 						if len(group) == 0 {
 							continue
 						}
-						a.tasksGroupHeader(st, len(group))
-						for _, tk := range group {
-							a.taskListCard(t, tk)
-						}
+						grp := ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
+						grp.DrawOver(func(p *ui.Painter, r ui.Rect) {
+							a.noteTaskDropSlot(st, r)
+							if bg, ok := a.taskDropBackground(st); ok {
+								p.Fill(r, bg, RadiusCard)
+							}
+						})
+						grp.Children(func() {
+							a.tasksGroupHeader(st, len(group))
+							for _, tk := range group {
+								a.taskListCard(t, tk)
+							}
+						})
 					}
 				})
 			})

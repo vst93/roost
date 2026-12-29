@@ -89,3 +89,47 @@ func TestOpenClosedTaskSessionFallsBackToHistory(t *testing.T) {
 		return a.tasks != nil && !a.tasks.open && a.screen.Peek() == ScreenChat
 	})
 }
+
+// Dragging a list card onto another state's group moves it there.
+func TestListDragBetweenGroups(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "tq1", SpaceID: "sp1", Number: 1, Position: 1, Title: "Queued one", State: tasks.StateQueued},
+		{ID: "tb2", SpaceID: "sp1", Number: 2, Position: 2, Title: "Backlog one", State: tasks.StateBacklog},
+	}
+	svc, calls, _ := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "list")
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 2
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	from, ok := tt.Find("#2 Backlog one")
+	if !ok {
+		t.Fatalf("list missing the backlog card")
+	}
+	target, ok := a.taskDropRect[tasks.StateQueued]
+	if !ok {
+		t.Fatalf("no queued drop target recorded: %+v view=%q texts=%q", a.taskDropRect, a.tasks.view, tt.Texts())
+	}
+	p0 := ui.Point{X: from.X + from.W/2, Y: from.Y + from.H/2}
+	p1 := ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2}
+	tt.Press(p0, 0)
+	tt.Frame()
+	tt.MoveTo(ui.Point{X: p0.X + 12, Y: p0.Y + 12})
+	tt.Frame()
+	tt.MoveTo(p1)
+	tt.Frame()
+	tt.Release(p1)
+	tt.Frame()
+	for i := 0; i < 50 && len(calls()) == 0; i++ {
+		tt.Frame()
+	}
+	if len(calls()) == 0 {
+		t.Fatalf("list drag posted nothing; hint=%q", a.taskDragHint)
+	}
+	if got := calls()[0]; got != `POST /v1/tasks/tb2/move {"state":"queued"}` {
+		t.Fatalf("move call = %s", got)
+	}
+}
