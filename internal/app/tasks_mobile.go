@@ -451,6 +451,16 @@ func (a *App) tasksPhoneDetailMenu(t *tasksOverview) {
 				a.taskAction("cancel")
 			})
 		}
+		if hasRun && (last.State == tasks.RunDone || last.State == tasks.RunFailed || last.State == tasks.RunCanceled) && last.Workspace.WorkspaceID != "" {
+			if _, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID); ok {
+				m.Item(S("tasks.action.closeSession")).OnClick(func() {
+					if t.busy {
+						return
+					}
+					a.taskCloseConversation(t)
+				})
+			}
+		}
 		if d.State == tasks.StateBacklog || d.State == tasks.StateBlocked {
 			m.Item(S("tasks.edit")).OnClick(func() { a.openTaskEdit() })
 		}

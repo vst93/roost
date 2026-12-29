@@ -19,6 +19,7 @@ import (
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/relay"
 	"github.com/vst93/roost/internal/store"
+	"github.com/vst93/roost/internal/tasks"
 	"github.com/vst93/roost/internal/view"
 	"io"
 	"net"
@@ -423,75 +424,92 @@ type App struct {
 	// cache is the on-disk copy of the last session lists, transcripts and
 	// terminal screens. It is optional: before this run wrote anything, or in
 	// a window built by a test, a nil cache simply keeps everything in memory.
-	cache                      *store.Cache
-	cacheSaveMu                sync.Mutex
-	cacheSaveTimer             *time.Timer
-	localSaveMu                sync.Mutex
-	localSaveTimer             *time.Timer
-	transcriptMore             *ui.Signal[bool]
-	transcriptOlder            *ui.Signal[bool]
-	transcriptHistoryFull      *ui.Signal[bool]
-	historyCursor              *ui.Signal[string]
-	loading                    *ui.Signal[bool]
-	loadingQuiet               bool
-	loadErr                    *ui.Signal[error]
-	loadCancel                 context.CancelFunc
-	loadSeq                    uint64
-	preview                    *ui.Signal[*core.Event]
-	previewVersion             uint64
-	previewDone                *ui.Signal[bool]
-	sent                       map[core.SessionKey]*core.Event
-	sentMeta                   map[core.SessionKey]sentMeta
-	queued                     map[core.SessionKey][]queuedMessage
-	queueSeq                   uint64
-	queueGates                 map[core.SessionKey]queueTurnGate
-	queuePaused                map[core.SessionKey]bool
-	queuePumpScheduled         bool
-	queueBacklogExpanded       bool
-	holdTurn                   func() bool
-	restoreOnLoad              bool
-	autoSelect                 bool
-	composer                   *ui.Signal[string]
-	attachments                map[core.SessionKey][]core.Attachment
-	sentAttachments            map[core.SessionKey][]sentAttachmentRecord
-	attachmentPreview          *core.Attachment
-	attachmentPreviewSource    core.SourceID
-	attachmentImages           map[string]attachmentImageEntry
-	attachmentImageOrder       []string
-	attachmentRemote           map[string]*remoteAttachmentState
-	commandIndex               int
-	commandSuppressed          string
-	commandCache               map[core.SessionKey][]core.Command
-	commandFetch               map[core.SessionKey]bool
-	modelCache                 map[core.SessionKey]modelOptionCache
-	effortCache                map[core.SessionKey]effortOptionCache
-	routeOpen                  *ui.Signal[bool]
-	routeStage                 *ui.Signal[routePickerStage]
-	creatingTerminal           bool
-	creatingSession            bool
-	runningCommands            map[core.SessionKey]bool
-	composerFocus              *ui.Signal[bool]
-	composerOverlayHeight      *ui.Signal[float32]
-	platform                   string
-	swipe                      swipeState
-	mobileDrawer               *ui.Signal[bool]
-	mobileDeckStage            *ui.Signal[bool]
-	mobileDisplayOpen          *ui.Signal[bool]
-	stagePreviewCache          map[terminalIdentity]stagePreviewEntry
-	stageTickMu                sync.Mutex
-	stageTickArmed             bool
-	keepMobileDrawer           bool
-	terminalKeysCollapsed      *ui.Signal[bool]
-	drawerCloseSeq             uint64
-	draftSaveTimer             *time.Timer
-	narrowPageSet              bool
-	narrowPageConv             bool
-	sidebarWidth               float32
-	sidebarWidthSig            *ui.Signal[float32]
-	sidebarResizing            bool
-	sidebarResizeStartX        float32
-	sidebarResizeStartW        float32
-	sidebarResizeActive        *ui.Signal[bool]
+	cache                   *store.Cache
+	cacheSaveMu             sync.Mutex
+	cacheSaveTimer          *time.Timer
+	localSaveMu             sync.Mutex
+	localSaveTimer          *time.Timer
+	transcriptMore          *ui.Signal[bool]
+	transcriptOlder         *ui.Signal[bool]
+	transcriptHistoryFull   *ui.Signal[bool]
+	historyCursor           *ui.Signal[string]
+	loading                 *ui.Signal[bool]
+	loadingQuiet            bool
+	loadErr                 *ui.Signal[error]
+	loadCancel              context.CancelFunc
+	loadSeq                 uint64
+	preview                 *ui.Signal[*core.Event]
+	previewVersion          uint64
+	previewDone             *ui.Signal[bool]
+	sent                    map[core.SessionKey]*core.Event
+	sentMeta                map[core.SessionKey]sentMeta
+	queued                  map[core.SessionKey][]queuedMessage
+	queueSeq                uint64
+	queueGates              map[core.SessionKey]queueTurnGate
+	queuePaused             map[core.SessionKey]bool
+	queuePumpScheduled      bool
+	queueBacklogExpanded    bool
+	holdTurn                func() bool
+	restoreOnLoad           bool
+	autoSelect              bool
+	composer                *ui.Signal[string]
+	attachments             map[core.SessionKey][]core.Attachment
+	sentAttachments         map[core.SessionKey][]sentAttachmentRecord
+	attachmentPreview       *core.Attachment
+	attachmentPreviewSource core.SourceID
+	attachmentImages        map[string]attachmentImageEntry
+	attachmentImageOrder    []string
+	attachmentRemote        map[string]*remoteAttachmentState
+	commandIndex            int
+	commandSuppressed       string
+	commandCache            map[core.SessionKey][]core.Command
+	commandFetch            map[core.SessionKey]bool
+	modelCache              map[core.SessionKey]modelOptionCache
+	effortCache             map[core.SessionKey]effortOptionCache
+	routeOpen               *ui.Signal[bool]
+	routeStage              *ui.Signal[routePickerStage]
+	creatingTerminal        bool
+	creatingSession         bool
+	runningCommands         map[core.SessionKey]bool
+	composerFocus           *ui.Signal[bool]
+	composerOverlayHeight   *ui.Signal[float32]
+	platform                string
+	swipe                   swipeState
+	mobileDrawer            *ui.Signal[bool]
+	mobileDeckStage         *ui.Signal[bool]
+	mobileDisplayOpen       *ui.Signal[bool]
+	stagePreviewCache       map[terminalIdentity]stagePreviewEntry
+	stageTickMu             sync.Mutex
+	stageTickArmed          bool
+	keepMobileDrawer        bool
+	terminalKeysCollapsed   *ui.Signal[bool]
+	drawerCloseSeq          uint64
+	draftSaveTimer          *time.Timer
+	narrowPageSet           bool
+	narrowPageConv          bool
+	sidebarWidth            float32
+	sidebarWidthSig         *ui.Signal[float32]
+	sidebarResizing         bool
+	sidebarResizeStartX     float32
+	sidebarResizeStartW     float32
+	sidebarResizeActive     *ui.Signal[bool]
+	// task drawer resize: the width of the desktop task detail pane and the
+	// gesture that changes it.
+	tasksDrawerW        float32
+	tasksDrawerDragging bool
+	tasksDrawerStartX   float32
+	tasksDrawerStartW   float32
+	// task drag: which ticket is being dragged from which stage, the stage
+	// under the pointer and the drop targets seen in the last paint.
+	taskDragID                 string
+	taskDragFrom               tasks.State
+	taskDragStartX             float32
+	taskDragStartY             float32
+	taskDragActive             bool
+	taskDragTarget             tasks.State
+	taskDropRect               map[tasks.State]ui.Rect
+	taskDragHint               string
+	taskDragHintSeq            int
 	sidebarResizeSnap          bool
 	wideLayout                 bool
 	sidebarNav                 sidebarState

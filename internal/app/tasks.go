@@ -2215,6 +2215,7 @@ func (a *App) tasksSignature() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.sessionHint, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.view, t.query)
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
+	fmt.Fprintf(&b, "drag:%t:%s:%s:%s:%d|", a.taskDragActive, a.taskDragTarget, a.taskDragFrom, a.taskDragID, a.taskDragHintSeq)
 	if t.host != nil {
 		fmt.Fprintf(&b, "h:%t:%d:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued, t.host.MaxConcurrency)
 	}
@@ -3445,14 +3446,27 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task) {
 		})
 	})
 	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+	card.OnPointer(a.taskDragPointer(t, tk))
 }
 
 // tasksGroupHeader is one state heading in the grouped narrow list.
 func (a *App) tasksGroupHeader(st tasks.State, count int) {
-	ui.Text(strings.ToUpper(a.taskStateLabel(st))+" · "+strconv.Itoa(count)).Style(
-		s.FontSize(11), s.TextColor(a.pal.Text3), s.Padding(Space4, 0, 0, 0),
-		s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
+	row := ui.Row().Style(
+		s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill),
+		s.Padding(Space4, Space4), s.Radius(RadiusCard),
 	)
+	if bg, ok := a.taskDropBackground(st); ok {
+		row = row.Style(s.Background(bg))
+	}
+	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		a.noteTaskDropSlot(st, r)
+	})
+	row.Children(func() {
+		ui.Text(strings.ToUpper(a.taskStateLabel(st))+" · "+strconv.Itoa(count)).Style(
+			s.FontSize(11), s.TextColor(a.pal.Text3),
+			s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
+		)
+	})
 }
 
 // tasksEmptyState centers a message and optional action in the list's room.
@@ -3620,12 +3634,9 @@ func (a *App) tasksDesktop(t *tasksOverview) {
 		a.tasksSidebar(t)
 		a.tasksMain(t)
 		if t.task != "" {
-			w := float32(380)
-			if sw, _ := windowSize(); sw > 0 && sw < 1100 {
-				w = 320
-			}
+			a.tasksDrawerHandle()
 			ui.Column().Style(
-				s.Width(w), s.NoShrink(true), s.Padding(Space16), s.Gap(Space12),
+				s.Width(a.tasksDrawerWidth()), s.NoShrink(true), s.Padding(Space16), s.Gap(Space12),
 				s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
 				s.MinHeight(0), s.Height(s.Fill),
 			).Children(func() {
@@ -3780,7 +3791,11 @@ func (a *App) tasksMain(t *tasksOverview) {
 	ui.Column().Style(
 		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(Space16), s.Gap(Space12), s.Height(s.Fill),
 	).Children(func() {
+		a.taskDropRect = nil
 		a.tasksMainHeader(t)
+		if a.taskDragHint != "" {
+			ui.Text(a.taskDragHint).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(1))
+		}
 		switch t.view {
 		case "inbox":
 			a.tasksInbox(t)
@@ -4080,12 +4095,13 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 var taskBoardColumns = []struct {
 	label  string
 	states []tasks.State
+	target tasks.State
 }{
-	{"tasks.board.backlog", []tasks.State{tasks.StateBacklog}},
-	{"tasks.board.queued", []tasks.State{tasks.StateQueued}},
-	{"tasks.board.running", []tasks.State{tasks.StateRunning, tasks.StateIntegrating}},
-	{"tasks.board.review", []tasks.State{tasks.StateReview, tasks.StateBlocked}},
-	{"tasks.board.done", []tasks.State{tasks.StateDone}},
+	{"tasks.board.backlog", []tasks.State{tasks.StateBacklog}, tasks.StateBacklog},
+	{"tasks.board.queued", []tasks.State{tasks.StateQueued}, tasks.StateQueued},
+	{"tasks.board.running", []tasks.State{tasks.StateRunning, tasks.StateIntegrating}, tasks.StateRunning},
+	{"tasks.board.review", []tasks.State{tasks.StateReview, tasks.StateBlocked}, tasks.StateReview},
+	{"tasks.board.done", []tasks.State{tasks.StateDone}, tasks.StateDone},
 }
 
 // tasksBoard draws the desktop board: five fixed columns in a horizontal
@@ -4106,7 +4122,14 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 						}
 					}
 				}
-				ui.Column().Style(s.Width(220), s.NoShrink(true), s.Gap(Space8), s.Height(s.Fill)).Children(func() {
+				colEl := ui.Column().Style(s.Width(220), s.NoShrink(true), s.Gap(Space8), s.Height(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
+				if bg, ok := a.taskDropBackground(col.target); ok {
+					colEl = colEl.Style(s.Background(bg))
+				}
+				colEl.DrawOver(func(p *ui.Painter, r ui.Rect) {
+					a.noteTaskDropSlot(col.target, r)
+				})
+				colEl.Children(func() {
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 						ui.Text(S(col.label)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 						ui.Text(strconv.Itoa(len(items))).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
@@ -4151,6 +4174,7 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 		})
 	})
 	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+	card.OnPointer(a.taskDragPointer(t, tk))
 }
 
 // tasksNarrowList is the phone/narrow layout: the action row, then either the
@@ -4960,6 +4984,17 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 					a.openTaskSession(t)
 				})
 			}
+			if last.State != tasks.RunRunning && last.State != tasks.RunStarting && last.State != tasks.RunQueued && last.Workspace.WorkspaceID != "" {
+				if _, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID); ok {
+					cb := a.button(S("tasks.action.closeSession")).Disabled(t.busy)
+					cb.OnClick(func() {
+						if t.busy {
+							return
+						}
+						a.taskCloseConversation(t)
+					})
+				}
+			}
 			if last.State == tasks.RunRunning || last.State == tasks.RunStarting || last.State == tasks.RunQueued {
 				sb := a.button(S("tasks.action.stop")).Disabled(t.busy)
 				sb = sb.Style(s.TextColor(a.pal.Danger), s.FontWeight(s.Bold))
@@ -5042,8 +5077,33 @@ func (a *App) openTaskSession(t *tasksOverview) {
 			}
 			cur.sessionHint = S("tasks.openSession.missing")
 			a.bump()
+			// The conversation is gone from the live list. Take the person to
+			// the history inventory, where closed conversations stay readable.
+			a.update(func() {
+				a.setInventory(inventoryHistory)
+				a.closeTasks()
+			})
 		})
 	}()
+}
+
+// taskCloseConversation closes the live conversation bound to the latest run.
+// It then leaves the live list and stays reachable from the history view, so
+// Open session falls back there.
+func (a *App) taskCloseConversation(t *tasksOverview) {
+	last, ok := latestTaskRun(t)
+	if !ok || last.Workspace.WorkspaceID == "" {
+		return
+	}
+	sess, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID)
+	if !ok {
+		t.sessionHint = S("tasks.openSession.missing")
+		a.refresh()
+		return
+	}
+	t.sessionHint = S("tasks.session.closedHint")
+	a.requestCloseSession(sess)
+	a.refresh()
 }
 
 // openSessionFromTask leaves the tasks view and opens the session.

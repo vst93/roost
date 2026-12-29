@@ -120,6 +120,9 @@ type Settings struct {
 	HideLogo bool `json:"hide_logo,omitempty"`
 	// SidebarWidth is the desktop sidebar width in DIPs. Zero uses the default.
 	SidebarWidth float32 `json:"sidebar_width,omitempty"`
+	// TasksDrawerWidth is the desktop task detail drawer width in DIPs. Zero
+	// uses the default.
+	TasksDrawerWidth float32 `json:"tasks_drawer_width,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
 	// ThinkingDisplay is how an agent's thinking rows show: empty/"" is
