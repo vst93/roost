@@ -69,6 +69,12 @@ type herdrResponse struct {
 }
 
 func (c *herdrClient) call(ctx context.Context, method string, params any, out any) error {
+	return c.callWithin(ctx, method, params, out, herdrCallTimeout)
+}
+
+// callWithin is call with an explicit round-trip bound: a wait on the agent
+// legitimately holds the socket longer than an ordinary request.
+func (c *herdrClient) callWithin(ctx context.Context, method string, params any, out any, limit time.Duration) error {
 	if c == nil || c.socket == "" {
 		return errHerdrNoSocket
 	}
@@ -78,14 +84,14 @@ func (c *herdrClient) call(ctx context.Context, method string, params any, out a
 	}
 	req = append(req, '\n')
 
-	d := net.Dialer{Timeout: herdrCallTimeout}
+	d := net.Dialer{Timeout: limit}
 	conn, err := d.DialContext(ctx, "unix", c.socket)
 	if err != nil {
 		return fmt.Errorf("herdr %s: %w", method, err)
 	}
 	defer conn.Close()
 
-	deadline := time.Now().Add(herdrCallTimeout)
+	deadline := time.Now().Add(limit)
 	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
 		deadline = dl
 	}
@@ -195,6 +201,7 @@ func (c *herdrClient) startAgent(ctx context.Context, paneID, kind, name string,
 	}
 }
 
+// prompt submits text without waiting for the agent's next state.
 func (c *herdrClient) prompt(ctx context.Context, paneID, text string) error {
 	if c == nil || c.socket == "" {
 		return errHerdrNoSocket
@@ -202,6 +209,31 @@ func (c *herdrClient) prompt(ctx context.Context, paneID, text string) error {
 	return c.call(ctx, "agent.prompt", map[string]any{"target": paneID, "text": text}, nil)
 }
 
+// agentLaunching asks herdr whether it still considers the agent in the pane
+// to be launching. known is false when the runtime has no agent.get.
+func (c *herdrClient) agentLaunching(ctx context.Context, paneID string) (pending, known bool, err error) {
+	if c == nil || c.socket == "" {
+		return false, false, errHerdrNoSocket
+	}
+	var out struct {
+		Agent struct {
+			Pending *bool `json:"launch_pending"`
+		} `json:"agent"`
+	}
+	if err := c.call(ctx, "agent.get", map[string]any{"target": paneID}, &out); err != nil {
+		if herdrMethodNotFound(err) {
+			return false, false, nil
+		}
+		return false, false, err
+	}
+	if out.Agent.Pending == nil {
+		return false, true, nil
+	}
+	return *out.Agent.Pending, true, nil
+}
+
+// herdrPromptRetryable reports whether a refused prompt is only a startup
+// race worth asking about again.
 func herdrPromptRetryable(err error) bool {
 	var he *herdrError
 	if !errors.As(err, &he) {
@@ -214,10 +246,54 @@ func herdrPromptRetryable(err error) bool {
 	return false
 }
 
+// promptWait submits the prompt and lets herdr confirm that the agent picked
+// it up (working) or stopped to ask something (blocked): the runtime's own
+// state machine answers "did the prompt start a turn", so no caller-side
+// polling is needed.
+func (c *herdrClient) promptWait(ctx context.Context, paneID, text string, timeout time.Duration) error {
+	if c == nil || c.socket == "" {
+		return errHerdrNoSocket
+	}
+	wait := timeout
+	if wait <= 0 || wait > 30*time.Second {
+		wait = 30 * time.Second
+	}
+	params := map[string]any{
+		"target": paneID,
+		"text":   text,
+		"wait": map[string]any{
+			"until":      []string{"working", "blocked"},
+			"timeout_ms": wait.Milliseconds(),
+		},
+	}
+	return c.callWithin(ctx, "agent.prompt", params, nil, wait+2*time.Second)
+}
+
+// promptWhenReady waits for herdr to finish launching the agent, then submits
+// the prompt once and lets herdr's wait confirm it took. While the runtime
+// reports launch_pending the prompt is not attempted at all, so startup no
+// longer shows as a burst of refused prompts; a runtime without agent.get
+// falls back to retrying the prompt itself.
 func (c *herdrClient) promptWhenReady(ctx context.Context, paneID, text string, timeout time.Duration) error {
 	start := time.Now()
 	for {
-		err := c.prompt(ctx, paneID, text)
+		pending, known, err := c.agentLaunching(ctx, paneID)
+		if err != nil {
+			return err
+		}
+		if known && pending {
+			if time.Since(start) >= timeout {
+				return fmt.Errorf("herdr: agent in %s was still launching after %s", paneID, timeout)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(250 * time.Millisecond):
+			}
+			continue
+		}
+		remaining := timeout - time.Since(start)
+		err = c.promptWait(ctx, paneID, text, remaining)
 		if err == nil {
 			return nil
 		}
@@ -230,7 +306,7 @@ func (c *herdrClient) promptWhenReady(ctx context.Context, paneID, text string, 
 		select {
 		case <-ctx.Done():
 			return err
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(400 * time.Millisecond):
 		}
 	}
 }

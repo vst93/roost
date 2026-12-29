@@ -344,3 +344,18 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `--dry-run` 只报将要删除的条数；不自动定时清理，建议 cron 每周跑一次 `roostd tasks prune --days 30`。
   `prune` 只删事件，**task/run 记录永久保留**（历史、交付与审计不被清掉），也不动 `inbox_read`、不碰 worktree。
   worktree 与分支的磁盘回收沿用现有 cleanup（取消/完成时 `cleanupRun`、启动时 `reconcile`）；体积仍大时按「回滚」段停服务删 tasks 目录。
+
+## ADR-13 提问与收工：交给 herdr 的状态机，空改动算结果（tasks20）
+
+- **等 herdr 说就绪再发**：`agent.get` 返回的 `launch_pending` 是「pi 还在启动」的唯一可靠信号
+  （`pane.list` 的 `agent_status` 在启动中就会先变 `idle`）。`promptWhenReady` 先每 250ms 读一次
+  `agent.get` 直到 `launch_pending` 为假，期间不发 `agent.prompt`；`agent.get` 不可用时退回旧的
+  重试路径。以前每 300ms 撞一次 `agent_not_ready`，用户看到的 15 秒「运行中但会话里没有提问」
+  就是这个。
+- **投递确认用 herdr 的 wait**：`agent.prompt` 带 `wait: {until: [working, blocked]}`，由 herdr
+  自己回答「这轮开始了没有」。返回 `agent_blocked`（Agent 停在审批/提问框）按失败处理，交给
+  空间的自动重试开关，不再盲目重复投递。
+- **空改动不再算失败**：`CommitAll` 无提交且 HEAD == BaseSHA 时不再 `failRun` / 自动重试 / `blocked`，
+  而是 run `done`、交付注记 `no file changes`；任务进 `review`（`human_review` 关闭时直接 `done`），
+  回复照旧记在 `task.agent.reply`，由人决定下一步。「你是谁」这类问答、纯分析类任务因此不再被
+  连续问三遍后 blocked。自动重试仍保留给 verify 失败与 herdr 基础设施错误。

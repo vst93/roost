@@ -4992,9 +4992,20 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 	var extras []extraAction
 	switch d.State {
 	case tasks.StateReview:
-		extras = []extraAction{
-			{"tasks.action.merge", "merge"},
-			{"tasks.action.push", "push"},
+		// Merge and push only mean something when the last run left a
+		// candidate: a run that answered without touching files has nothing
+		// to merge, so Review offers Accept alone.
+		hasCandidate := len(t.runs) == 0
+		if len(t.runs) > 0 {
+			last := t.runs[len(t.runs)-1]
+			hasCandidate = last.Delivery.Integration == "unmerged" ||
+				last.Delivery.CandidateSHA != "" || last.Delivery.SourceSHA != ""
+		}
+		if hasCandidate {
+			extras = []extraAction{
+				{"tasks.action.merge", "merge"},
+				{"tasks.action.push", "push"},
+			}
 		}
 	case tasks.StateDone:
 		if len(t.runs) > 0 {

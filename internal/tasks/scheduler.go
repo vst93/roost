@@ -879,13 +879,26 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		return
 	}
 	if !committed && sha == run.Workspace.BaseSHA {
-		reason := "agent finished without making any changes"
-		note := "The previous attempt made no changes in the work directory. Do the work now: edit the files, commit or leave them modified, then stop."
-		if m.autoRetry(ctx, run, task, reason, note, true) {
+		// A run that answered without touching files is a result, not a
+		// failure: a question, an analysis, or a "nothing to change here".
+		// The reply is recorded above and the person decides in Review; it
+		// is never retried on its own, which used to ask the same question
+		// three times and block the task.
+		run.Delivery.Note = "no file changes"
+		run.Delivery.SourceSHA = sha
+		run.Delivery.FinalSHA = sha
+		run.Delivery.Integration = "not_applicable"
+		if err := m.saveRun(ctx, run); err != nil {
 			return
 		}
-		m.failRun(ctx, run, reason)
-		_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
+		if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, ""); err != nil {
+			return
+		}
+		next := StateDone
+		if sp.HumanReview {
+			next = StateReview
+		}
+		_, _ = m.st.TransitionTask(ctx, task.ID, next)
 		return
 	}
 	run.Delivery.SourceSHA = sha

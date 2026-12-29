@@ -23,6 +23,10 @@ type fakeHerdrState struct {
 	onPrompt      func(paneID string)
 	holdPrompts   bool
 	heldPromptIDs []string
+	// launchPending is how many agent.get calls still report the agent as
+	// launching; promptBlocked makes every prompt fail with agent_blocked.
+	launchPending int
+	promptBlocked bool
 }
 
 // writeOnPrompt makes the fake agent create a file in its worktree whenever a
@@ -59,7 +63,18 @@ func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
 				"workspace": map[string]any{"workspace_id": ws},
 				"root_pane": map[string]any{"pane_id": pn},
 			}, nil
+		case "agent.get":
+			pending := st.launchPending > 0
+			if pending {
+				st.launchPending--
+			}
+			return map[string]any{"agent": map[string]any{
+				"launch_pending": pending, "agent_status": "unknown", "agent": "codex",
+			}}, nil
 		case "agent.prompt":
+			if st.promptBlocked {
+				return nil, map[string]any{"code": "agent_blocked", "message": "agent asks for approval"}
+			}
 			if st.promptFails > 0 {
 				st.promptFails--
 				return nil, map[string]any{"code": "agent_not_ready", "message": "agent not ready"}
@@ -458,7 +473,10 @@ func TestSchedulerWaitsForAgentReadyBeforePrompt(t *testing.T) {
 	}
 }
 
-func TestSchedulerNoChangesBlocksTask(t *testing.T) {
+// A run whose agent answered without touching files is a result, not a
+// failure: it lands in Review with the reply recorded, is never retried on
+// its own, and its delivery note says no files changed.
+func TestSchedulerNoChangesLandsInReview(t *testing.T) {
 	ctx := context.Background()
 	herdr, sock := newFakeHerdrState(t)
 	st, mod, _ := startScheduler(t, sock)
@@ -480,45 +498,36 @@ func TestSchedulerNoChangesBlocksTask(t *testing.T) {
 
 	waitPrompted(t, herdr)
 	herdr.setStatus("idle")
-	waitTaskState(t, st, task.ID, StateBlocked)
+	waitTaskState(t, st, task.ID, StateReview)
 
 	runs, err := st.ListRuns(ctx, task.ID)
-	if err != nil || len(runs) != 3 {
+	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs = %+v err=%v", runs, err)
 	}
-	for _, run := range runs {
-		if run.State != RunFailed {
-			t.Fatalf("run state = %q, want failed", run.State)
-		}
-		if !strings.Contains(run.Error, "without making any changes") {
-			t.Fatalf("run error = %q, want without making any changes", run.Error)
-		}
+	run := runs[0]
+	if run.State != RunDone {
+		t.Fatalf("run state = %q, want done", run.State)
+	}
+	if run.Error != "" {
+		t.Fatalf("run error = %q, want empty", run.Error)
+	}
+	if run.Delivery.Note != "no file changes" {
+		t.Fatalf("delivery note = %q, want no file changes", run.Delivery.Note)
 	}
 	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var attempts []int
 	for _, ev := range events {
-		if ev.Kind != "task.retry" {
-			continue
+		if ev.Kind == "task.retry" {
+			t.Fatalf("no-change run was retried: %+v", ev)
 		}
-		var p struct {
-			Auto    bool `json:"auto"`
-			Attempt int  `json:"attempt"`
-		}
-		raw, _ := json.Marshal(ev.Payload)
-		_ = json.Unmarshal(raw, &p)
-		if p.Auto {
-			attempts = append(attempts, p.Attempt)
-		}
-	}
-	if len(attempts) != 2 || attempts[0] != 1 || attempts[1] != 2 {
-		t.Fatalf("auto retry attempts = %v, want [1 2]", attempts)
 	}
 }
 
-func TestSchedulerAutoRetryResetsOnManualRetry(t *testing.T) {
+// With a space that does not ask for a human review, a no-change run
+// finishes the task instead of parking it in Review.
+func TestSchedulerNoChangesDoneWithoutHumanReview(t *testing.T) {
 	ctx := context.Background()
 	herdr, sock := newFakeHerdrState(t)
 	st, mod, _ := startScheduler(t, sock)
@@ -526,12 +535,12 @@ func TestSchedulerAutoRetryResetsOnManualRetry(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoRetry: true,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: false, AutoRetry: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	task := createQueuedTask(t, st, sp.ID, "Idle again")
+	task := createQueuedTask(t, st, sp.ID, "A question")
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -540,69 +549,36 @@ func TestSchedulerAutoRetryResetsOnManualRetry(t *testing.T) {
 
 	waitPrompted(t, herdr)
 	herdr.setStatus("idle")
-	waitTaskState(t, st, task.ID, StateBlocked)
-	waitRuns(t, st, task.ID, 3)
+	waitTaskState(t, st, task.ID, StateDone)
 
-	// Simulate the API's manual retry: requeue plus an auto:false event.
-	if _, err := st.TransitionTask(ctx, task.ID, StateQueued); err != nil {
-		t.Fatal(err)
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
 	}
-	if _, err := st.AddEvent(ctx, Event{Kind: "task.retry", SpaceID: sp.ID, TaskID: task.ID,
-		Payload: map[string]any{"auto": false, "attempt": 0, "reason": "manual"}}); err != nil {
-		t.Fatal(err)
-	}
-	waitTaskState(t, st, task.ID, StateBlocked)
-	waitRuns(t, st, task.ID, 6)
-
-	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var autoAttempts []int
-	manualCount := 0
-	for _, ev := range events {
-		if ev.Kind != "task.retry" {
-			continue
-		}
-		var p struct {
-			Auto    bool `json:"auto"`
-			Attempt int  `json:"attempt"`
-		}
-		raw, _ := json.Marshal(ev.Payload)
-		_ = json.Unmarshal(raw, &p)
-		if p.Auto {
-			autoAttempts = append(autoAttempts, p.Attempt)
-		} else {
-			manualCount++
-		}
-	}
-	if manualCount != 1 {
-		t.Fatalf("manual retry events = %d, want 1", manualCount)
-	}
-	if len(autoAttempts) != 4 || autoAttempts[0] != 1 || autoAttempts[1] != 2 ||
-		autoAttempts[2] != 1 || autoAttempts[3] != 2 {
-		t.Fatalf("auto retry attempts = %v, want [1 2 1 2]", autoAttempts)
+	if runs[0].State != RunDone {
+		t.Fatalf("run state = %q, want done", runs[0].State)
 	}
 }
 
-func TestSchedulerPromptCarriesCommentsAndRetryNote(t *testing.T) {
+// While herdr reports the agent as launching no prompt is sent at all; once
+// launch_pending clears the prompt goes out once, carrying herdr's wait so
+// the runtime confirms the turn started.
+func TestSchedulerPromptWaitsForHerdrLaunchBeforeSending(t *testing.T) {
 	ctx := context.Background()
 	herdr, sock := newFakeHerdrState(t)
+	herdr.launchPending = 3
+	herdr.writeOnPrompt()
 	st, mod, _ := startScheduler(t, sock)
 	repo, _ := initRepoWithCommit(t)
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoRetry: true,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	task := createQueuedTask(t, st, sp.ID, "Read the comment")
-	if _, err := st.AddEvent(ctx, Event{Kind: "task.comment", SpaceID: sp.ID, TaskID: task.ID,
-		Payload: map[string]any{"text": "请把 README 也改了"}}); err != nil {
-		t.Fatal(err)
-	}
+	createQueuedTask(t, st, sp.ID, "Ready when you are")
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -610,17 +586,20 @@ func TestSchedulerPromptCarriesCommentsAndRetryNote(t *testing.T) {
 	defer mod.Close()
 
 	waitPrompted(t, herdr)
-	herdr.setStatus("idle")
-	waitCallCount(t, herdr, "agent.prompt", 2)
-	waitTaskState(t, st, task.ID, StateBlocked)
-
+	if got := len(herdr.callsOf("agent.get")); got < 4 {
+		t.Fatalf("agent.get calls = %d, want the launch state polled first", got)
+	}
 	prompts := herdr.callsOf("agent.prompt")
-	second, _ := prompts[1].Params["text"].(string)
-	if !strings.Contains(second, "请把 README 也改了") {
-		t.Fatalf("second prompt missing comment: %q", second)
+	if len(prompts) != 1 {
+		t.Fatalf("agent.prompt calls = %d, want exactly 1 after launch cleared", len(prompts))
 	}
-	if !strings.Contains(second, "made no changes") {
-		t.Fatalf("second prompt missing retry note: %q", second)
+	wait, ok := prompts[0].Params["wait"].(map[string]any)
+	if !ok {
+		t.Fatalf("prompt params = %+v, want a wait option", prompts[0].Params)
+	}
+	until, _ := json.Marshal(wait["until"])
+	if !strings.Contains(string(until), "working") || !strings.Contains(string(until), "blocked") {
+		t.Fatalf("prompt wait until = %s", until)
 	}
 }
 
@@ -1086,6 +1065,9 @@ func TestAgentSessionReplyPicksLastAssistantText(t *testing.T) {
 	}
 }
 
+// A prompt the agent refuses (it is stopped at an approval dialog) counts as
+// a failed run; the space's auto-retry switch decides whether it is tried
+// again, up to the retry cap, before the task blocks.
 func TestAutoRetryRespectsSpaceSwitch(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -1098,6 +1080,7 @@ func TestAutoRetryRespectsSpaceSwitch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			herdr, sock := newFakeHerdrState(t)
+			herdr.promptBlocked = true
 			st, mod, _ := startScheduler(t, sock)
 			repo, _ := initRepoWithCommit(t)
 			sp, err := st.CreateSpace(ctx, Space{
@@ -1107,15 +1090,13 @@ func TestAutoRetryRespectsSpaceSwitch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			task := createQueuedTask(t, st, sp.ID, "No changes")
+			task := createQueuedTask(t, st, sp.ID, "Blocked agent")
 
 			runCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			mod.Start(runCtx)
 			defer mod.Close()
 
-			waitPrompted(t, herdr)
-			herdr.setStatus("idle")
 			waitTaskState(t, st, task.ID, StateBlocked)
 			runs, err := st.ListRuns(ctx, task.ID)
 			if err != nil {

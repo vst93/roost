@@ -3685,3 +3685,32 @@ func TestTasksQueueWithOnlyBlockedTaskListsIt(t *testing.T) {
 		t.Fatalf("queue fell back to the empty state with a blocked task present")
 	}
 }
+
+// A review task whose last run changed no files has nothing to merge or push:
+// it offers Accept only, while a run with a candidate keeps both.
+func TestReviewWithoutChangesHidesMergeAndPush(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+
+	task := tasks.Task{ID: "t1", SpaceID: "s1", Title: "answer only", State: tasks.StateReview, Revision: 1}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", space: "s1", loaded: true,
+		task:   task.ID,
+		detail: &task,
+		runs: []tasks.Run{{
+			ID: "r1", TaskID: task.ID, State: tasks.RunDone,
+			Delivery: tasks.Delivery{Integration: "not_applicable", Note: "no file changes"},
+		}},
+	}
+	a.screen.Set(ScreenTasks)
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.action.accept")) {
+		t.Fatalf("review detail missing Accept; texts = %q", tt.Texts())
+	}
+	if tt.HasText(S("tasks.action.merge")) || tt.HasText(S("tasks.action.push")) {
+		t.Fatalf("review detail offered merge/push with no changes; texts = %q", tt.Texts())
+	}
+}
