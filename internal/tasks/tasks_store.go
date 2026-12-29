@@ -424,9 +424,20 @@ func (s *Store) transitionTask(ctx context.Context, id string, to State, reopen 
 		return Task{}, fmt.Errorf("tasks: begin transition: %w", err)
 	}
 	defer tx.Rollback()
+	task, err := transitionTaskTx(ctx, tx, existing, to, now)
+	if err != nil {
+		return Task{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Task{}, fmt.Errorf("tasks: commit transition: %w", err)
+	}
+	return task, nil
+}
+
+func transitionTaskTx(ctx context.Context, tx *sql.Tx, existing Task, to State, now time.Time) (Task, error) {
 	res, err := tx.ExecContext(ctx, `UPDATE tasks SET state=?, stage_rank=0, revision=revision+1, updated_at=?
 		WHERE id=? AND revision=?`,
-		string(to), formatTime(now), id, existing.Revision)
+		string(to), formatTime(now), existing.ID, existing.Revision)
 	if err != nil {
 		return Task{}, fmt.Errorf("tasks: transition task: %w", err)
 	}
@@ -442,14 +453,77 @@ func (s *Store) transitionTask(ctx context.Context, id string, to State, reopen 
 		return Task{}, fmt.Errorf("tasks: encode event: %w", err)
 	}
 	if _, err := insertEvent(ctx, tx, Event{
-		TS: now, Kind: "task.state", SpaceID: existing.SpaceID, TaskID: id, Payload: json.RawMessage(payload),
+		TS: now, Kind: "task.state", SpaceID: existing.SpaceID, TaskID: existing.ID, Payload: json.RawMessage(payload),
 	}); err != nil {
 		return Task{}, err
 	}
-	if err := tx.Commit(); err != nil {
-		return Task{}, fmt.Errorf("tasks: commit transition: %w", err)
+	existing.State = to
+	existing.StageRank = 0
+	existing.Revision++
+	existing.UpdatedAt = now
+	return existing, nil
+}
+
+// followUp queues a follow-up and records its comment atomically. A blocked
+// task also gets the manual retry event in the same transaction.
+func (s *Store) followUp(ctx context.Context, id, text string) (Task, Event, error) {
+	existing, err := s.GetTask(ctx, id)
+	if err != nil {
+		return Task{}, Event{}, err
 	}
-	return s.GetTask(ctx, id)
+
+	needsTransition := false
+	reopen := false
+	switch existing.State {
+	case StateBacklog, StateReview, StateBlocked:
+		needsTransition = true
+	case StateDone, StateCanceled:
+		needsTransition = true
+		reopen = true
+	case StateQueued, StateRunning, StateIntegrating:
+	default:
+		return Task{}, Event{}, fmt.Errorf("%w: %s: cannot follow up", ErrConflict, existing.State)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, Event{}, fmt.Errorf("tasks: begin followup: %w", err)
+	}
+	defer tx.Rollback()
+	now := nowUTC()
+	task := existing
+	if needsTransition {
+		allowed := canTransition(existing.State, StateQueued)
+		if reopen {
+			allowed = existing.State == StateReview || existing.State == StateDone || existing.State == StateCanceled
+		}
+		if !allowed {
+			return Task{}, Event{}, fmt.Errorf("%w: %s → %s", ErrConflict, existing.State, StateQueued)
+		}
+		task, err = transitionTaskTx(ctx, tx, existing, StateQueued, now)
+		if err != nil {
+			return Task{}, Event{}, err
+		}
+	}
+	if existing.State == StateBlocked {
+		if _, err := insertEvent(ctx, tx, Event{
+			TS: now, Kind: "task.retry", SpaceID: existing.SpaceID, TaskID: id,
+			Payload: map[string]any{"auto": false, "attempt": 0, "reason": "followup"},
+		}); err != nil {
+			return Task{}, Event{}, err
+		}
+	}
+	event, err := insertEvent(ctx, tx, Event{
+		TS: now, Kind: "task.comment", SpaceID: existing.SpaceID, TaskID: id,
+		Payload: map[string]any{"text": text, "followup": true},
+	})
+	if err != nil {
+		return Task{}, Event{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Task{}, Event{}, fmt.Errorf("tasks: commit followup: %w", err)
+	}
+	return task, event, nil
 }
 
 var movableStates = map[State]bool{

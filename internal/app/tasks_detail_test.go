@@ -261,6 +261,40 @@ func TestTaskTimelineReadsAsSentences(t *testing.T) {
 	}
 }
 
+func TestTaskSteerTimelineShowsDeliveryStatus(t *testing.T) {
+	events := []tasks.Event{
+		{Seq: 1, Kind: "task.steer", RunID: "done", Payload: map[string]any{"text": "already delivered"}},
+		{Seq: 2, Kind: "task.steer.delivered", RunID: "done", Payload: map[string]any{"steer_seq": float64(1)}},
+		{Seq: 3, Kind: "task.steer", RunID: "running", Payload: map[string]any{"text": "still waiting"}},
+		{Seq: 4, Kind: "task.steer", RunID: "ended", Payload: map[string]any{"text": "missed this round"}},
+		{Seq: 5, Kind: "task.steer.delivered", Payload: map[string]any{"steer_seq": float64(4)}},
+		{Seq: 6, Kind: "task.steer", Payload: map[string]any{"text": "legacy guidance", "delivered": true}},
+	}
+	runs := []tasks.Run{
+		{ID: "done", State: tasks.RunDone},
+		{ID: "running", State: tasks.RunRunning},
+		{ID: "ended", State: tasks.RunDone},
+	}
+	a := detailTestApp(t, tasks.StateRunning, runs, events)
+	tt := ui.NewTester(a.View, 1240, 900)
+	tt.Frame()
+	if !tt.HasText("already delivered · " + S("tasks.ev.steerDelivered")) {
+		t.Fatalf("missing delivered steer status: %q", tt.Texts())
+	}
+	if !tt.HasText("still waiting · " + S("tasks.ev.steerPending")) {
+		t.Fatalf("missing pending steer status: %q", tt.Texts())
+	}
+	if !tt.HasText("missed this round · " + S("tasks.ev.steerMissed")) {
+		t.Fatalf("missing missed steer status: %q", tt.Texts())
+	}
+	if !tt.HasText("legacy guidance · "+S("tasks.ev.steerPending")) || tt.HasText("legacy guidance · "+S("tasks.ev.steerDelivered")) {
+		t.Fatalf("legacy steer made an unsupported delivery claim: %q", tt.Texts())
+	}
+	if tt.HasText("steer_seq") || strings.Count(strings.Join(tt.Texts(), "\n"), S("tasks.ev.steerDelivered")) != 1 {
+		t.Fatalf("receipt leaked or was duplicated: %q", tt.Texts())
+	}
+}
+
 // The next-step card names what the task waits on, and a review without a
 // candidate offers Accept and Cancel task but no merge or push.
 func TestReviewNextStepCardAndButtons(t *testing.T) {

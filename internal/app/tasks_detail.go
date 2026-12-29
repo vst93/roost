@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -383,6 +384,9 @@ func (a *App) taskDetailEvents(t *tasksOverview) {
 	var visible []tasks.Event
 	for i := len(t.events) - 1; i >= 0; i-- {
 		ev := t.events[i]
+		if ev.Kind == "task.steer.delivered" {
+			continue
+		}
 		if t.eventFilter == "messages" && !taskMessage(ev.Kind) || t.eventFilter == "issues" && !taskIssue(ev) {
 			continue
 		}
@@ -487,6 +491,18 @@ func payloadField(payload any, key string) string {
 			return fmt.Sprintf("%d", int64(t))
 		}
 		return fmt.Sprintf("%g", t)
+	case int:
+		return strconv.Itoa(t)
+	case int32:
+		return strconv.FormatInt(int64(t), 10)
+	case int64:
+		return strconv.FormatInt(t, 10)
+	case uint:
+		return strconv.FormatUint(uint64(t), 10)
+	case uint32:
+		return strconv.FormatUint(uint64(t), 10)
+	case uint64:
+		return strconv.FormatUint(t, 10)
 	case bool:
 		if t {
 			return "true"
@@ -497,7 +513,7 @@ func payloadField(payload any, key string) string {
 }
 
 // taskEventBody is the readable sentence under a timeline entry's label.
-func (a *App) taskEventBody(ev tasks.Event) string {
+func (a *App) taskEventBody(t *tasksOverview, ev tasks.Event) string {
 	switch ev.Kind {
 	case "task.reordered":
 		return ""
@@ -527,7 +543,11 @@ func (a *App) taskEventBody(ev tasks.Event) string {
 	case "task.comment":
 		return payloadField(ev.Payload, "text")
 	case "task.steer":
-		return payloadField(ev.Payload, "text")
+		body := payloadField(ev.Payload, "text")
+		if status := a.taskSteerStatus(t, ev); status != "" {
+			body += " · " + status
+		}
+		return body
 	case "task.retry":
 		reason := payloadField(ev.Payload, "reason")
 		attempt := payloadField(ev.Payload, "attempt")
@@ -567,6 +587,32 @@ func (a *App) taskEventBody(ev tasks.Event) string {
 	return ""
 }
 
+func (a *App) taskSteerStatus(t *tasksOverview, ev tasks.Event) string {
+	if ev.RunID != "" {
+		wantSeq := strconv.FormatInt(ev.Seq, 10)
+		for _, receipt := range t.events {
+			if receipt.Kind == "task.steer.delivered" && receipt.RunID == ev.RunID &&
+				payloadField(receipt.Payload, "steer_seq") == wantSeq {
+				return S("tasks.ev.steerDelivered")
+			}
+		}
+	}
+
+	for _, run := range t.runs {
+		if run.ID != ev.RunID || ev.RunID == "" {
+			continue
+		}
+		if run.State == tasks.RunQueued || run.State == tasks.RunStarting || run.State == tasks.RunRunning {
+			return S("tasks.ev.steerPending")
+		}
+		return S("tasks.ev.steerMissed")
+	}
+	if t.detail != nil && (t.detail.State == tasks.StateQueued || t.detail.State == tasks.StateRunning || t.detail.State == tasks.StateIntegrating) {
+		return S("tasks.ev.steerPending")
+	}
+	return S("tasks.ev.steerMissed")
+}
+
 func atoiSafe(v string) int {
 	n := 0
 	for _, r := range v {
@@ -583,7 +629,7 @@ func atoiSafe(v string) int {
 // it is a message rather than a state change.
 func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 	label, ink := a.taskEventLook(ev.Kind)
-	body := strings.TrimSpace(a.taskEventBody(ev))
+	body := strings.TrimSpace(a.taskEventBody(t, ev))
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
 		rail := ui.Box().Style(s.Width(14), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(20))
 		rail.DrawOver(func(p *ui.Painter, r ui.Rect) {

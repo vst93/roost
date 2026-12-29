@@ -72,19 +72,17 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeStoreError(w, err)
 			return
 		}
-		active := false
-		for _, run := range runs {
-			if run.State == RunQueued || run.State == RunStarting || run.State == RunRunning {
-				active = true
-				break
-			}
+		if task.State != StateRunning || len(runs) == 0 {
+			writeError(w, http.StatusConflict, "conflict", "no active run")
+			return
 		}
-		if !active {
+		run := runs[len(runs)-1]
+		if (run.State != RunStarting && run.State != RunRunning) || run.Phase == "integrating" {
 			writeError(w, http.StatusConflict, "conflict", "no active run")
 			return
 		}
 		ev, err := st.AddEvent(ctx, Event{
-			Kind: "task.steer", SpaceID: task.SpaceID, TaskID: id,
+			Kind: "task.steer", SpaceID: task.SpaceID, TaskID: id, RunID: run.ID,
 			Payload: map[string]any{"text": text, "delivered": false},
 		})
 		if err != nil {
@@ -437,42 +435,7 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 		if action == "reject" || action == "request_changes" {
 			text = "changes requested: " + text
 		}
-		task, err := st.GetTask(ctx, id)
-		if err != nil {
-			writeStoreError(w, err)
-			return
-		}
-		from := task.State
-		switch from {
-		case StateBacklog, StateReview, StateBlocked:
-			task, err = st.TransitionTask(ctx, id, StateQueued)
-			if err != nil {
-				writeStoreError(w, err)
-				return
-			}
-		case StateDone, StateCanceled:
-			task, err = st.ReopenTask(ctx, id)
-			if err != nil {
-				writeStoreError(w, err)
-				return
-			}
-		case StateQueued, StateRunning, StateIntegrating:
-			// Already queued or in flight: the comment reaches the next run.
-		default:
-			writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: cannot follow up", from))
-			return
-		}
-		if from == StateBlocked {
-			if _, err := st.AddEvent(ctx, Event{Kind: "task.retry", SpaceID: task.SpaceID, TaskID: id,
-				Payload: map[string]any{"auto": false, "attempt": 0, "reason": "followup"}}); err != nil {
-				writeStoreError(w, err)
-				return
-			}
-		}
-		ev, err := st.AddEvent(ctx, Event{
-			Kind: "task.comment", SpaceID: task.SpaceID, TaskID: id,
-			Payload: map[string]any{"text": text, "followup": true},
-		})
+		task, ev, err := st.followUp(ctx, id, text)
 		if err != nil {
 			writeStoreError(w, err)
 			return

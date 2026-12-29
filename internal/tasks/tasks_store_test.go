@@ -323,6 +323,118 @@ func TestRunAndEvents(t *testing.T) {
 	}
 }
 
+func TestFollowUpBlockedIsAtomic(t *testing.T) {
+	ctx := context.Background()
+	st, sp := newTestStore(t)
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "blocked"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []State{StateQueued, StateRunning, StateBlocked} {
+		task, err = st.TransitionTask(ctx, task.ID, state)
+		if err != nil {
+			t.Fatalf("transition to %s: %v", state, err)
+		}
+	}
+
+	got, event, err := st.followUp(ctx, task.ID, "try again")
+	if err != nil {
+		t.Fatalf("followUp: %v", err)
+	}
+	if got.State != StateQueued || got.Revision != task.Revision+1 {
+		t.Fatalf("followup task = %+v, want queued revision %d", got, task.Revision+1)
+	}
+	if event.Kind != "task.comment" {
+		t.Fatalf("followup event = %+v, want task.comment", event)
+	}
+
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, event := range events {
+		if event.Kind == "task.state" || event.Kind == "task.retry" || event.Kind == "task.comment" {
+			kinds = append(kinds, event.Kind)
+		}
+	}
+	want := []string{"task.state", "task.state", "task.state", "task.state", "task.retry", "task.comment"}
+	if fmt.Sprint(kinds) != fmt.Sprint(want) {
+		t.Fatalf("followup event kinds = %v, want %v", kinds, want)
+	}
+}
+
+func TestFollowUpRollsBackStateAndRetryOnCommentFailure(t *testing.T) {
+	ctx := context.Background()
+	st, sp := newTestStore(t)
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "rollback"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []State{StateQueued, StateRunning, StateBlocked} {
+		task, err = st.TransitionTask(ctx, task.ID, state)
+		if err != nil {
+			t.Fatalf("transition to %s: %v", state, err)
+		}
+	}
+	if _, err := st.db.ExecContext(ctx, `CREATE TRIGGER fail_followup_comment
+		BEFORE INSERT ON events WHEN NEW.kind = 'task.comment'
+		BEGIN SELECT RAISE(ABORT, 'followup comment rejected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	defer st.db.ExecContext(context.Background(), `DROP TRIGGER fail_followup_comment`)
+
+	if _, _, err := st.followUp(ctx, task.ID, "must roll back"); err == nil {
+		t.Fatal("followUp succeeded despite comment insert failure")
+	}
+	got, err := st.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != StateBlocked || got.Revision != task.Revision {
+		t.Fatalf("task after rollback = %+v, want blocked revision %d", got, task.Revision)
+	}
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Kind == "task.retry" || event.Kind == "task.comment" {
+			t.Fatalf("event survived rollback: %+v", event)
+		}
+	}
+}
+
+func TestFollowUpHonorsCanceledContext(t *testing.T) {
+	ctx := context.Background()
+	st, sp := newTestStore(t)
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "context"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, _, err := st.followUp(canceled, task.ID, "ignored"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("followUp error = %v, want context.Canceled", err)
+	}
+	got, err := st.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != StateBacklog || got.Revision != task.Revision {
+		t.Fatalf("task after canceled followup = %+v, want unchanged", got)
+	}
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Kind == "task.state" || event.Kind == "task.retry" || event.Kind == "task.comment" {
+			t.Fatalf("event written with canceled context: %+v", event)
+		}
+	}
+}
+
 func TestTaskTitleFromBody(t *testing.T) {
 	ctx := context.Background()
 	st, sp := newTestStore(t)

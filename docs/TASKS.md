@@ -144,6 +144,8 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   顺序 priority 降序 → created_at 升序 → id。降低上限不杀运行中任务。
 - 事件：`task.created` `task.state` `run.state` `task.comment` `task.steer`（payload `{text,delivered}`）
   `task.steer.delivered` `delivery.*`。`GET /v1/task-events?after=<seq>&task_id=&space_id=&limit=` → `{"events":[…],"last":N}`。
+- `steer` 绑定当时的 `run_id`，仅在该轮首条提示发送完成后投递。HTTP 成功表示已记录；`task.steer.delivered` 的 `steer_seq` 匹配原事件才是送达回执。未投递的指导不会转给下一轮。
+- `followup`、`request_changes` 和 `reject` 将任务重新排队时，状态变化、手动重试（仅阻塞时）与补充说明在同一事务提交。
 - 追加 API：`POST /v1/tasks`（201 `{"task":…}`，体 `{space_id,title,body?,acceptance?,priority?,deps?}`）、
   `GET /v1/tasks?space_id=&state=&limit=&cursor=`（created_at 降序，`{"tasks":[…],"next":""}`）、
   `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、

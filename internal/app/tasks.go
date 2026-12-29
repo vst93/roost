@@ -4997,7 +4997,7 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 			if expanded {
 				found := false
 				for _, ev := range t.events {
-					if ev.RunID == run.ID {
+					if ev.RunID == run.ID && ev.Kind != "task.steer.delivered" {
 						found = true
 						a.taskTimelineRow(t, ev, true)
 					}

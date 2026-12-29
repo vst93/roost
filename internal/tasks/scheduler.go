@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1157,8 +1158,11 @@ func (m *Module) reconcileSteers(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	rows, err := m.st.db.QueryContext(ctx, `SELECT seq, kind, space_id, task_id, run_id, payload
-		FROM events WHERE kind IN ('task.steer', 'task.steer.delivered') ORDER BY seq`)
+	rows, err := m.st.db.QueryContext(ctx, `SELECT e.seq, e.kind, e.space_id, e.task_id, e.run_id, e.payload
+		FROM events e JOIN runs r ON e.run_id=r.id AND e.task_id=r.task_id
+		JOIN tasks t ON t.id=r.task_id
+		WHERE e.kind IN ('task.steer', 'task.steer.delivered')
+		AND t.state='running' AND r.state='running' AND r.phase='running' ORDER BY e.seq`)
 	if err != nil {
 		return
 	}
@@ -1178,18 +1182,19 @@ func (m *Module) reconcileSteers(ctx context.Context) {
 			return
 		}
 		var payload struct {
-			Text     string  `json:"text"`
-			SteerSeq float64 `json:"steer_seq"`
+			Text     string `json:"text"`
+			SteerSeq int64  `json:"steer_seq"`
 		}
 		_ = json.Unmarshal([]byte(pay), &payload)
 		if kind == "task.steer.delivered" {
-			delivered[int64(payload.SteerSeq)] = true
+			delivered[payload.SteerSeq] = true
 			continue
 		}
 		pending = append(pending, steerItem{seq: seq, spaceID: spaceID, taskID: taskID, runID: runID, text: payload.Text})
 	}
 	rows.Close()
-	if len(pending) == 0 {
+	pending = slices.DeleteFunc(pending, func(s steerItem) bool { return delivered[s.seq] || strings.TrimSpace(s.text) == "" })
+	if rows.Err() != nil || len(pending) == 0 {
 		return
 	}
 	panes, err := m.herdr.panes(ctx)
@@ -1201,11 +1206,8 @@ func (m *Module) reconcileSteers(ctx context.Context) {
 		byID[p.PaneID] = p
 	}
 	for _, s := range pending {
-		if delivered[s.seq] || s.runID == "" {
-			continue
-		}
 		run, err := m.getRun(ctx, s.runID)
-		if err != nil || run.State != RunRunning {
+		if err != nil || run.State != RunRunning || run.Phase != "running" {
 			continue
 		}
 		paneID := run.Session.PaneID

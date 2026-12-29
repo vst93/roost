@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -777,6 +778,68 @@ func TestSchedulerRetryRecreatesMissingPaneInSameWorktree(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(wt, "agent-change.txt")); err != nil {
 		t.Fatalf("agent file missing after retry: %v", err)
+	}
+}
+
+func TestSteerDeliveredToCurrentRun(t *testing.T) {
+	ctx := t.Context()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "Guide", State: StateRunning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := st.CreateRun(ctx, Run{TaskID: tk.ID, State: RunRunning, Phase: "prompting", Session: SessionRef{PaneID: "p1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	herdr.addPane("p1")
+	post := func() *httptest.ResponseRecorder {
+		return doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+tk.ID+"/steer", `{"text":"check the migration"}`, nil)
+	}
+	if rec := post(); rec.Code != http.StatusOK {
+		t.Fatalf("steer: %d %s", rec.Code, rec.Body.String())
+	}
+	mod.reconcileSteers(ctx)
+	if len(herdr.callsOf("agent.prompt")) != 0 {
+		t.Fatal("steer overtook initial prompt")
+	}
+	if _, err = st.TransitionRun(ctx, run.ID, RunRunning, "running"); err != nil {
+		t.Fatal(err)
+	}
+	// A receipt can outlive its steer after event pruning.
+	if _, err := st.AddEvent(ctx, Event{Kind: "task.steer.delivered", TaskID: tk.ID, SpaceID: sp.ID, RunID: run.ID, Payload: map[string]any{"steer_seq": -1}}); err != nil {
+		t.Fatal(err)
+	}
+	mod.reconcileSteers(ctx)
+	mod.reconcileSteers(ctx)
+	got := herdr.callsOf("agent.prompt")
+	if len(got) != 1 || got[0].Params["target"] != "p1" || got[0].Params["text"] != "check the migration" {
+		t.Fatalf("agent prompts: %+v", got)
+	}
+	if !taskHasEvent(t, st, tk.ID, "task.steer.delivered", func(p map[string]any) bool { seq, _ := p["steer_seq"].(float64); return seq > 0 }) {
+		t.Fatal("missing receipt")
+	}
+	if rec := post(); rec.Code != http.StatusOK {
+		t.Fatal(rec.Body.String())
+	}
+	if _, err = st.TransitionRun(ctx, run.ID, RunDone, ""); err != nil {
+		t.Fatal(err)
+	}
+	if rec := post(); rec.Code != http.StatusConflict {
+		t.Errorf("steer after completion = %d", rec.Code)
+	}
+	if _, err = st.CreateRun(ctx, Run{TaskID: tk.ID, State: RunRunning, Phase: "running", Session: SessionRef{PaneID: "p2"}}); err != nil {
+		t.Fatal(err)
+	}
+	herdr.addPane("p2")
+	mod.reconcileSteers(ctx)
+	if len(herdr.callsOf("agent.prompt")) != 1 {
+		t.Fatal("old guidance reached a new run")
 	}
 }
 
