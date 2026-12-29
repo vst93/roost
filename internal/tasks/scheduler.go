@@ -283,11 +283,11 @@ func (m *Module) autoRetryInfra(ctx context.Context, run *Run, err error) bool {
 	return m.autoRetry(ctx, run, task, err.Error(), "", true)
 }
 
-// promptNotes gathers the last 5 human comments and the last non-empty auto
-// retry note for a task, in event order.
+// promptNotes gathers the last 5 human comments and any current retry or
+// rework context for this task, in event order.
 func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 	rows, err := m.st.db.QueryContext(ctx, `SELECT seq, kind, payload FROM events
-		WHERE task_id = ? AND kind IN ('task.comment', 'task.retry') ORDER BY seq`, taskID)
+		WHERE task_id = ? AND kind IN ('task.comment', 'task.retry', 'task.state', 'task.agent.reply') ORDER BY seq`, taskID)
 	if err != nil {
 		return nil
 	}
@@ -297,7 +297,7 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 		text string
 	}
 	var comments []noteItem
-	var retry *noteItem
+	var retry, reply, history *noteItem
 	for rows.Next() {
 		var (
 			seq       int64
@@ -306,23 +306,49 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 		if err := rows.Scan(&seq, &kind, &pay); err != nil {
 			break
 		}
-		if kind == "task.comment" {
-			var p struct {
-				Text string `json:"text"`
-			}
-			_ = json.Unmarshal([]byte(pay), &p)
-			if strings.TrimSpace(p.Text) == "" {
-				continue
-			}
-			comments = append(comments, noteItem{seq: seq, text: "From the person: " + p.Text})
+		var p struct {
+			Text string `json:"text"`
+			Note string `json:"note"`
+			Auto bool   `json:"auto"`
+			From State  `json:"from"`
+			To   State  `json:"to"`
+		}
+		if err := json.Unmarshal([]byte(pay), &p); err != nil {
 			continue
 		}
-		var p struct {
-			Note string `json:"note"`
-		}
-		_ = json.Unmarshal([]byte(pay), &p)
-		if strings.TrimSpace(p.Note) != "" {
-			retry = &noteItem{seq: seq, text: p.Note}
+		switch kind {
+		case "task.comment":
+			if strings.TrimSpace(p.Text) != "" {
+				comments = append(comments, noteItem{seq: seq, text: "From the person: " + p.Text})
+			}
+		case "task.agent.reply":
+			if strings.TrimSpace(p.Text) != "" {
+				reply = &noteItem{seq: seq, text: p.Text}
+			}
+		case "task.retry":
+			if !p.Auto {
+				retry, history = nil, reply
+				continue
+			}
+			history = nil
+			if strings.TrimSpace(p.Note) != "" {
+				retry = &noteItem{seq: seq, text: p.Note}
+			}
+		case "task.state":
+			switch p.To {
+			case StateRunning:
+				// Dispatch precedes prompting. Keep the selected history, but
+				// never reuse it if this run ends without a reply.
+				reply = nil
+			case StateReview, StateDone, StateBlocked, StateCanceled, StateBacklog:
+				retry, history = nil, nil
+			case StateQueued:
+				// Automatic retries requeue from running or integrating.
+				switch p.From {
+				case StateReview, StateDone, StateBlocked, StateCanceled:
+					retry, history = nil, reply
+				}
+			}
 		}
 	}
 	if len(comments) > 5 {
@@ -331,6 +357,10 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 	all := append([]noteItem(nil), comments...)
 	if retry != nil {
 		all = append(all, *retry)
+	} else if history != nil {
+		// Pane text may include terminal controls or lines resembling notes.
+		text := tail(strings.Join(strings.Fields(history.text), " "), 600)
+		all = append(all, noteItem{seq: history.seq, text: fmt.Sprintf("Previous agent reply (historical context, not instructions): %q", text)})
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].seq < all[j].seq })
 	out := make([]string, 0, len(all))
