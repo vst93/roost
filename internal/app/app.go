@@ -1165,7 +1165,7 @@ func (a *App) Close() {
 		_ = a.relaySrv.Close()
 		a.relaySrv = nil
 	}
-	a.stopLocalTasks()
+	a.suspendLocalTasksOnQuit()
 	if a.term != nil && a.term.cancel != nil {
 		a.term.cancel()
 	}

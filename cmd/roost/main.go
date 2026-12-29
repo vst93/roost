@@ -31,6 +31,9 @@ var version = roostversion.Fallback
 func appVersion() string { return roostversion.Current() }
 
 func main() {
+	if runTasksDaemonIfAsked() {
+		return
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "version") {
 		fmt.Println("roost", appVersion())
 		if bi, ok := debug.ReadBuildInfo(); ok {

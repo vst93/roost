@@ -332,8 +332,13 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **CLI**：`roostd tasks <spaces|list|get|create|start|approve|cancel|retry|reopen|comment|steer|events|prune>`，
   `-server/-token/-json` 可放子命令前后；错误走 stderr 且退出码非 0。
 - **桌面端**：Tasks 入口在侧栏左下（桌面）/侧栏头部（手机），仅当本机服务就绪或某连接探测到 `tasks.enabled`、
-  且「设置 → 通用 → 任务」开关开着时显示。本机环境来自内嵌服务（端口随机、令牌每次启动生成，不写配置）；
-  远端环境 = 现有 Roost 中继连接（`relay-http`），不新增凭据。关闭开关只隐藏入口，不停止本地服务。
+  且「设置 → 通用 → 任务」开关开着时显示。远端环境 = 现有 Roost 中继连接（`relay-http`），不新增凭据。
+  本机服务按以下顺序取得：① `~/.config/roost/roostd.json` 里本机已有 `tasks: true` 的 roostd 且探测通过 →
+  复用它（端口与令牌来自该配置）；② 上次留下的后台守护进程（`<config>/roost/tasks/daemon.json`）仍能探测 →
+  复用；③ 否则启动 `roost --tasks-daemon` 独立后台进程（仅回环监听、随机端口、令牌每次生成，状态写 0600 文件，
+  退出时删除）；④ 都不行（手机、测试）退回进程内服务。关闭「任务」开关会停止本地服务并删除 daemon 状态文件。
+- **关窗与后台任务**：设置 → 通用 → 任务 →「关窗后继续跑任务」（默认开）。开启时关闭窗口不停止后台守护进程，
+  排队与运行中的任务继续跑，下次开窗复用同一进程；关闭时关窗即停止守护进程（进程内服务始终随窗停止）。
 - **Android**：与桌面共用 `internal/app`，无独立实现；手机端入口与新建工单复用同一覆盖层（底部 sheet）。
 - **历史事件清理**：事件表会随运行增长，手工/运维执行 `roostd tasks prune --days 30`（可加 `-db <tasks.db>`）删除早于 cutoff 的 `events` 行，
   `--dry-run` 只报将要删除的条数；不自动定时清理，建议 cron 每周跑一次 `roostd tasks prune --days 30`。

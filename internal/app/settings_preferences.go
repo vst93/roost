@@ -362,6 +362,11 @@ func (a *App) generalFields(s store.Settings) {
 			a.preferenceSwitchHint(S("settings.tasks"), S("settings.tasksHint"), !s.TasksOff, func(on bool) {
 				a.setTasksEnabled(on)
 			})
+			a.preferenceSwitchHint(S("settings.tasksBackground"), S("settings.tasksBackgroundHint"), s.TasksBackground, func(on bool) {
+				a.setSettings(func(st *store.Settings) {
+					st.TasksBackground = on
+				})
+			})
 		})
 	})
 	a.tasksRuntimeSection()

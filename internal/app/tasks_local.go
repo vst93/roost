@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/service"
 	"github.com/vst93/roost/internal/tasks"
 )
 
@@ -23,6 +25,9 @@ type localTasks struct {
 	srv   *http.Server
 	base  string
 	token string
+	// daemon is the background process serving this window, when the service
+	// runs as its own process rather than inside the window.
+	daemon int
 }
 
 // startLocalTasks brings up the embedded Tasks service on desktop builds. A
@@ -35,7 +40,14 @@ func (a *App) startLocalTasks() {
 		a.localTasks = &localTasks{base: base, token: token}
 		return
 	}
-	dir := filepath.Join(filepath.Dir(a.settings.Path()), "tasks")
+	cfgDir := filepath.Dir(a.settings.Path())
+	if a.reuseLocalDaemon(cfgDir) {
+		return
+	}
+	if a.spawnLocalDaemon(cfgDir) {
+		return
+	}
+	dir := filepath.Join(cfgDir, "tasks")
 	st, err := tasks.Open(filepath.Join(dir, "tasks.db"))
 	if err != nil {
 		a.tasksLocalErr = err.Error()
@@ -67,13 +79,94 @@ func (a *App) startLocalTasks() {
 	}
 }
 
-// stopLocalTasks shuts the embedded service down: listener, scheduler, store.
+// reuseLocalDaemon picks up a background daemon that is still running from an
+// earlier window, so no second store or scheduler is started.
+func (a *App) reuseLocalDaemon(cfgDir string) bool {
+	st, ok := tasks.ReadLocalDaemonState(cfgDir)
+	if !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(a.contextOrBackground(), 2*time.Second)
+	defer cancel()
+	if !tasks.ProbeLocalDaemon(ctx, st.Base, st.Token) {
+		return false
+	}
+	a.localTasks = &localTasks{base: st.Base, token: st.Token, daemon: st.PID}
+	return true
+}
+
+// spawnLocalDaemon starts the service as its own background process: the
+// window runs `roost --tasks-daemon` and waits for its state file and a
+// successful probe, so the scheduler keeps running if the window closes.
+func (a *App) spawnLocalDaemon(cfgDir string) bool {
+	if strings.HasSuffix(os.Args[0], ".test") {
+		// Tests run the in-process service: spawning the test binary with the
+		// daemon flag would run the suite again.
+		return false
+	}
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		return false
+	}
+	pid, err := service.SpawnDetached(exe, "--tasks-daemon")
+	if err != nil {
+		return false
+	}
+	deadline := time.Now().Add(6 * time.Second)
+	for time.Now().Before(deadline) {
+		time.Sleep(60 * time.Millisecond)
+		st, ok := tasks.ReadLocalDaemonState(cfgDir)
+		if !ok {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(a.contextOrBackground(), 2*time.Second)
+		ok = tasks.ProbeLocalDaemon(ctx, st.Base, st.Token)
+		cancel()
+		if ok {
+			a.localTasks = &localTasks{base: st.Base, token: st.Token, daemon: st.PID}
+			return true
+		}
+		if st.PID > 0 {
+			pid = st.PID
+		}
+	}
+	_ = service.StopDetached(pid)
+	return false
+}
+
+func (a *App) contextOrBackground() context.Context {
+	if a.ctx != nil {
+		return a.ctx
+	}
+	return context.Background()
+}
+
+// suspendLocalTasksOnQuit runs when the window closes: a background daemon is
+// left running when tasks are meant to keep going, and stopped otherwise. The
+// in-process service always stops with the window.
+func (a *App) suspendLocalTasksOnQuit() {
+	if lt := a.localTasks; lt != nil && lt.daemon > 0 && a.settings != nil && a.settings.Get().TasksBackground {
+		a.localTasks = nil
+		return
+	}
+	a.stopLocalTasks()
+}
+
+// stopLocalTasks shuts the local service down: listener, scheduler, store, or
+// the background daemon that serves them.
 func (a *App) stopLocalTasks() {
 	lt := a.localTasks
 	if lt == nil {
 		return
 	}
 	a.localTasks = nil
+	if lt.daemon > 0 {
+		_ = service.StopDetached(lt.daemon)
+		if a.settings != nil && a.settings.Path() != "" {
+			_ = os.Remove(tasks.LocalDaemonStatePath(filepath.Dir(a.settings.Path())))
+		}
+		return
+	}
 	if lt.srv != nil {
 		_ = lt.srv.Close()
 	}

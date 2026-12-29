@@ -115,6 +115,9 @@ type Settings struct {
 	// while the local or a remote service is running. Off by default, so Tasks
 	// is shown.
 	TasksOff bool `json:"tasks_off,omitempty"`
+	// TasksBackground keeps the local Tasks service running after the window
+	// closes, so queued and running tasks finish. It defaults on.
+	TasksBackground bool `json:"tasks_background"`
 	// HideLogo shows the roost wordmark in the sidebar header instead of the
 	// brand tile. Off by default, so the logo is shown.
 	HideLogo bool `json:"hide_logo,omitempty"`
@@ -238,6 +241,7 @@ func Defaults() Settings {
 		TerminalPaddingY:     12,
 		SplitPaneFocus:       SplitPaneFocusGlass,
 		UpdateAutoCheck:      true,
+		TasksBackground:      true,
 	}
 }
 
@@ -260,6 +264,9 @@ func unmarshalSettings(data []byte, s *Settings) error {
 	}
 	if _, ok := fields["confirm_close"]; !ok {
 		s.ConfirmClose = true
+	}
+	if _, ok := fields["tasks_background"]; !ok {
+		s.TasksBackground = true
 	}
 	if _, ok := fields["update_auto_check"]; !ok {
 		s.UpdateAutoCheck = true

@@ -79,7 +79,7 @@
 - 规则 2：不许 `os.Setenv`/`Unsetenv`，也不许出现任何 `*_proxy` 字样；
 - 规则 4：不许硬编码改变 agent 行为的旗标，Hermes 的 `yolo` 字段只允许在透传调用者选择的那个文件里出现；
 - 规则 5：不许导入 sqlite，也不许出现那个数据库文件名；唯一例外是 `internal/tasks/`——Tasks 模块把自己的队列存在自有目录下的 `tasks.db` 里（`docs/TASKS.md` ADR-4），不是任何 agent 的数据库；
-- 规则 10：除 `internal/service/`（systemctl / launchctl / schtasks / 自身重启）、`internal/app/update_assets.go`（打开已下载更新）与历史探测的 `exec.LookPath` 外，不许 `exec.Command`、`os.StartProcess` 或 `syscall.Exec` 等进程启动调用。`internal/tasks/git.go` 只允许启动 `git`（Tasks 模块显式启用时才运行，见 docs/TASKS.md ADR-4）；hooks 仅运行用户在任务空间里显式配置的 setup/verify/cleanup 命令（`internal/tasks/hooks.go`）。
+- 规则 10：除 `internal/service/`（systemctl / launchctl / schtasks / 自身重启）、`internal/app/update_assets.go`（打开已下载更新）与历史探测的 `exec.LookPath` 外，不许 `exec.Command`、`os.StartProcess` 或 `syscall.Exec` 等进程启动调用。`internal/tasks/git.go` 只允许启动 `git`（Tasks 模块显式启用时才运行，见 docs/TASKS.md ADR-4）；hooks 仅运行用户在任务空间里显式配置的 setup/verify/cleanup 命令（`internal/tasks/hooks.go`）。桌面端内置任务服务以 `roost --tasks-daemon` 重启自身后台进程（`internal/service/localdaemon_*.go`，仅本机回环端口，随「任务」开关/关窗策略启停）。
 
 每条规则都用故意违规的样例验过会红（见 `docs/evidence/R23-d0-selfcheck/`）。
 
