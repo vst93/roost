@@ -371,7 +371,23 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 			back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
 			back.OnClick(func() { a.closeTaskDetail() })
 			if d != nil {
-				ui.Text(shortTaskID(d.ID)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MaxLines(1))
+				// A task number and its space read as a place in the work;
+				// the raw tk_… id is an internal handle nobody recognises.
+				meta := ""
+				if d.Number > 0 {
+					meta = fmt.Sprintf("#%d", d.Number)
+				}
+				if sp, ok := a.taskSpaceByID(t, d.SpaceID); ok && sp.Name != "" {
+					if meta != "" {
+						meta += " · "
+					}
+					meta += sp.Name
+				}
+				if meta != "" {
+					ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				} else {
+					ui.Box().Style(s.Grow(1))
+				}
 			} else {
 				ui.Box().Style(s.Grow(1))
 			}

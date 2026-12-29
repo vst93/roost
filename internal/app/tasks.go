@@ -2608,14 +2608,16 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 				a.refresh()
 			})
 		}
-		ui.Box().Style(s.Grow(1))
 		search := a.formInput(sig)
 		search.Placeholder(S("tasks.search"))
 		search.Label(S("tasks.search"))
 		if a.phone() {
 			search.Element = search.Element.Style(s.Width(s.Fill))
 		} else {
-			search.Element = search.Element.Style(s.Width(220), s.Height(34))
+			// It grows to fill whatever is left after the chips, so a narrow
+			// window wraps it onto its own line at full width instead of
+			// leaving a hole beside a 220-wide box.
+			search.Element = search.Element.Style(s.Grow(1), s.MinWidth(180), s.MaxWidth(220), s.Height(34))
 		}
 	})
 }
@@ -2690,18 +2692,6 @@ func inboxOpenCounts(items []tasks.InboxItem) tasks.InboxCounts {
 // tasksInbox is the inbox view: unread review/failed/conflict entries that
 // need attention, then recent read or completed entries.
 func (a *App) tasksInbox(t *tasksOverview) {
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-		ui.Box().Style(s.Grow(1))
-		if t.inboxCounts.Open > 0 || len(t.inbox) > 0 {
-			ackAll := a.button(S("tasks.inbox.ackAll")).Disabled(t.inboxBusy)
-			ackAll.OnClick(func() {
-				if t.inboxBusy {
-					return
-				}
-				a.ackAllInbox()
-			})
-		}
-	})
 	if t.inboxErr != "" {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			ui.Text(t.inboxErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3), s.Grow(1), s.MinWidth(0))
@@ -2736,7 +2726,22 @@ func (a *App) tasksInbox(t *tasksOverview) {
 	}
 	ui.ScrollView().Key("tasks-inbox").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-			a.queueSectionHeader(S("tasks.inbox.attention"), strconv.Itoa(len(attention)))
+			// The ack-all button shares the heading line: on its own row it
+			// sat under the view switch and read as a floating stray button.
+			ackAll := func() {
+				ack := a.button(S("tasks.inbox.ackAll")).Disabled(t.inboxBusy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				ack.OnClick(func() {
+					if t.inboxBusy {
+						return
+					}
+					a.ackAllInbox()
+				})
+			}
+			if t.inboxCounts.Open > 0 || len(t.inbox) > 0 {
+				a.queueSectionHeaderWith(S("tasks.inbox.attention"), strconv.Itoa(len(attention)), ackAll)
+			} else {
+				a.queueSectionHeader(S("tasks.inbox.attention"), strconv.Itoa(len(attention)))
+			}
 			if len(attention) == 0 {
 				ui.Text(S("tasks.inbox.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 			} else {
@@ -2931,6 +2936,18 @@ func (a *App) tasksQueue(t *tasksOverview) {
 		}
 		return queued[i].ID < queued[j].ID
 	})
+	// A blocked task is listed once, under Blocked, with the reason that
+	// holds it back: showing it under Queued as well read as two copies.
+	var blocked []tasks.Task
+	ready := make([]tasks.Task, 0, len(queued))
+	for _, tk := range queued {
+		if ex, ok := t.explain[tk.ID]; ok && ex.BlockedReason != "" {
+			blocked = append(blocked, tk)
+			continue
+		}
+		ready = append(ready, tk)
+	}
+	queued = ready
 	if t.loading && !t.loaded && len(t.list) == 0 {
 		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		return
@@ -2970,12 +2987,6 @@ func (a *App) tasksQueue(t *tasksOverview) {
 					a.queueQueuedRow(t, tk, i, len(queued))
 				}
 			}
-			var blocked []tasks.Task
-			for _, tk := range queued {
-				if ex, ok := t.explain[tk.ID]; ok && ex.BlockedReason != "" {
-					blocked = append(blocked, tk)
-				}
-			}
 			a.queueSectionHeader(S("tasks.queue.blocked"), strconv.Itoa(len(blocked)))
 			if len(blocked) == 0 {
 				a.queueEmptyNote()
@@ -2989,9 +3000,23 @@ func (a *App) tasksQueue(t *tasksOverview) {
 }
 
 func (a *App) queueSectionHeader(title, count string) {
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-		ui.Text(title).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-		ui.Text(count).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+	a.queueSectionHeaderWith(title, count, nil)
+}
+
+// queueSectionHeaderWith is the section line with an optional trailing
+// control, used by the inbox for its mark-all-read button.
+func (a *App) queueSectionHeaderWith(title, count string, trailing func()) {
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Padding(Space8, 0, 0, 0)).Children(func() {
+		ui.Text(title).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+		if count != "" {
+			ui.Text(count).Style(
+				s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true),
+				s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
+			)
+		}
+		if trailing != nil {
+			trailing()
+		}
 	})
 }
 
@@ -3076,7 +3101,9 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, idx, total int) {
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Text(fmt.Sprintf("%02d", idx+1)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				if tk.Number > 0 {
+					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				}
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			})
 			ui.Row().Style(s.Gap(Space4), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -3144,7 +3171,12 @@ func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task) {
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-			ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				if tk.Number > 0 {
+					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				}
+				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			})
 			if text := taskQueueReasonText(ex); text != "" {
 				ui.Text(text).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
 			}
@@ -4402,7 +4434,7 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 			})
 		}
 		prioColumn := func() {
-			ui.Column().Style(s.Width(120), s.Gap(Space4)).Children(func() {
+			ui.Column().Style(s.Width(210), s.Gap(Space4)).Children(func() {
 				ui.Text(S("tasks.field.priority")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				prio := a.formInput(prioSig)
 				prio.Placeholder(S("tasks.field.priorityHint"))
@@ -6488,20 +6520,19 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 		titleKey = "tasks.space.new"
 	}
 	ui.Column().Style(s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			if a.phone() {
+		if a.phone() {
+			// The desktop card's own header names the form and carries the
+			// close button, so a second title row here would only repeat it.
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				ui.Text(S(titleKey)).Style(
 					s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
 					s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
 				)
-			} else {
-				// The floating card's header already names the form.
-				ui.Box().Style(s.Grow(1))
-			}
-			a.button(S("tasks.cancel")).OnClick(func() {
-				a.closeSpaceForm()
+				a.button(S("tasks.cancel")).OnClick(func() {
+					a.closeSpaceForm()
+				})
 			})
-		})
+		}
 		ui.ScrollView().Key("tasks-space-form").TrackScroll(a.tasks.formScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
 				// Repository: directory first, then name, branch inspection.
@@ -6618,9 +6649,9 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 							return
 						}
 						agent := ui.Combobox(agentSig, taskAgentChoices)
-						agent.Label(S("tasks.space.agent")).Placeholder(S("tasks.space.agent"))
+						agent.Label(S("tasks.space.agentKind")).Placeholder(S("tasks.space.agentKind"))
 						agent.Element = agent.Element.Style(s.Width(s.Fill))
-						agentField := a.spaceField("tasks.space.agent", agent)
+						agentField := a.spaceField("tasks.space.agentKind", agent)
 						agentField.Children(func() {
 							a.spaceHint(S("tasks.space.agentHint"))
 						})

@@ -2910,7 +2910,7 @@ func TestTasksQueueViewOrdersAndMoves(t *testing.T) {
 	tt.Frame()
 	for _, want := range []string{
 		S("tasks.view.queue"), S("tasks.queue.running"), S("tasks.queue.queued"),
-		S("tasks.queue.blocked"), "01", "02", "03", "Alpha", "Beta", "Gamma",
+		S("tasks.queue.blocked"), "#1", "#2", "#3", "Alpha", "Beta", "Gamma",
 		"Running one", "Run #7", S("tasks.queue.reason.deps"), "abcdef12",
 	} {
 		if !tt.HasText(want) {
@@ -2924,8 +2924,10 @@ func TestTasksQueueViewOrdersAndMoves(t *testing.T) {
 			pos[text] = i
 		}
 	}
-	if !(pos["01"] < pos["02"] && pos["02"] < pos["03"]) {
-		t.Fatalf("queue rows not ordered by position: 01=%d 02=%d 03=%d", pos["01"], pos["02"], pos["03"])
+	// Queued rows run in position order; the blocked one is listed once, in
+	// its own section below them.
+	if !(pos["#1"] < pos["#3"] && pos["#3"] < pos["#2"]) {
+		t.Fatalf("queue rows not ordered by position: #1=%d #3=%d #2=%d", pos["#1"], pos["#3"], pos["#2"])
 	}
 
 	if err := tt.Click(S("tasks.queue.moveUp")); err != nil {
