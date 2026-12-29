@@ -2005,7 +2005,7 @@ func (a *App) tasksWindowView() {
 					if t == nil || t.task == "" {
 						return ""
 					}
-					return fmt.Sprintf("%.0f|%.0f|%.0f|%.0f|%d|%s", w, h, pw, ph, int(a.tasksDrawerWidth()), a.tasksSignature())
+					return fmt.Sprintf("%.0f|%.0f|%.0f|%.0f|%.0f|%d|%s", w, h, pw, ph, a.tasksHeaderH, int(a.tasksDrawerWidth()), a.tasksSignature())
 				}, func(key string) {
 					if key == "" {
 						return
@@ -2026,6 +2026,7 @@ func (a *App) tasksWindowView() {
 						ui.Column().Style(
 							s.Grow(1), s.MinWidth(0), s.Padding(Space16), s.Gap(Space12),
 							s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+							s.Radius(RadiusPanel), s.Shadow(s.BoxShadow{}),
 							s.MinHeight(0), s.Height(s.Fill),
 						).Children(func() {
 							a.tasksDetailPanel(t)
@@ -2202,36 +2203,42 @@ func (a *App) tasksPageHeader() {
 	if a.phone() {
 		padX = Space16
 	}
-	row := ui.Row().Style(
-		s.Width(s.Fill), s.Padding(Space16, padX, Space8, padX), s.Gap(Space12), s.Align(s.Center),
-	)
-	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if r.H > 0 {
+	head := ui.Column().Style(s.Width(s.Fill), s.Gap(0))
+	head.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if r.H > 0 && r.H != a.tasksHeaderH {
 			a.tasksHeaderH = r.H
+			a.refresh()
 		}
 	})
-	row.Children(func() {
-		if a.phone() {
-			back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
-			back.OnClick(func() { a.backTasks() })
-		}
-		ui.Text(S("tasks.title")).Style(
-			s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
-			s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
-		)
-		a.button(S("tasks.refresh")).OnClick(func() {
-			a.refreshTasksNow()
+	head.Children(func() {
+		ui.Row().Style(
+			s.Width(s.Fill), s.Padding(Space16, padX, Space12, padX), s.Gap(Space12), s.Align(s.Center),
+		).Children(func() {
+			if a.phone() {
+				back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
+				back.OnClick(func() { a.backTasks() })
+			}
+			ui.Text(S("tasks.title")).Style(
+				s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
+			)
+			a.button(S("tasks.refresh")).OnClick(func() {
+				a.refreshTasksNow()
+			})
+			if !a.phone() {
+				closeBtn := bareIconSquare("close", S("tasks.close"), a.actionSize())
+				closeBtn.OnClick(func() { a.closeTasks() })
+			}
 		})
 		if !a.phone() {
-			closeBtn := bareIconSquare("close", S("tasks.close"), a.actionSize())
-			closeBtn.OnClick(func() { a.closeTasks() })
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.pal.Stroke))
 		}
 	})
 }
 
 // tasksPageBody pads the page content and leaves room for the phone dock.
 func (a *App) tasksPageBody() {
-	padX, top, bottom := float32(Space24), float32(Space24), float32(Space16)
+	padX, top, bottom := float32(Space24), float32(Space16), float32(Space16)
 	if a.phone() {
 		// The tasks page is its own screen: the phone list's bottom dock is not
 		// under it, so reserving the dock's room left a blank band below the
@@ -2608,7 +2615,7 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 		if a.phone() {
 			search.Element = search.Element.Style(s.Width(s.Fill))
 		} else {
-			search.Element = search.Element.Style(s.Width(220))
+			search.Element = search.Element.Style(s.Width(220), s.Height(34))
 		}
 	})
 }
@@ -3484,6 +3491,16 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task) {
 	})
 	card.OnClick(func() { a.openTaskDetail(tk.ID) })
 	card.OnPointer(a.taskDragPointer(t, tk))
+	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		a.noteTaskCardRect(tk.ID, r)
+		if a.taskDragID == tk.ID {
+			a.taskDragH = r.H
+			if a.taskDragActive {
+				p.Fill(r, a.pal.Panel.Alpha(.55), RadiusCard)
+				p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, a.pal.AccentText.Alpha(.55), RadiusCard, 1.5)
+			}
+		}
+	})
 }
 
 // tasksGroupHeader is one state heading in the grouped narrow list.
@@ -3673,7 +3690,7 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 	ui.Column().Style(
 		s.Width(220), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
 		s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
-		s.MinHeight(0), s.Height(s.Fill),
+		s.Radius(RadiusCard), s.MinHeight(0), s.Height(s.Fill),
 	).Children(func() {
 		ui.ScrollView().Key("tasks-side").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
@@ -3813,6 +3830,7 @@ func (a *App) tasksMain(t *tasksOverview) {
 		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(Space16), s.Gap(Space12), s.Height(s.Fill),
 	).Children(func() {
 		a.taskDropRect = nil
+		a.taskCardRect = nil
 		a.tasksMainHeader(t)
 		if a.taskDragHint != "" {
 			ui.Text(a.taskDragHint).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(1))
@@ -4152,17 +4170,36 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 						}
 					}
 				}
-				colEl := ui.Column().Style(s.Width(220), s.NoShrink(true), s.Gap(Space8), s.Height(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
+				colEl := ui.Column().Style(
+					s.Width(236), s.NoShrink(true), s.Gap(Space8), s.Height(s.Fill),
+					s.Padding(Space8), s.Radius(RadiusCard), s.Background(a.pal.Bg.Alpha(.35)),
+				)
 				colEl.DrawOver(func(p *ui.Painter, r ui.Rect) {
 					a.noteTaskDropSlot(col.target, r)
-					if bg, ok := a.taskDropBackground(col.target); ok {
-						p.Fill(r, bg, RadiusCard)
+					if _, ok := a.taskDropBackground(col.target); !ok {
+						return
 					}
+					ink := a.pal.AccentText
+					if !taskMoveAllowed(a.taskDragFrom, col.target) {
+						ink = a.pal.Danger
+						p.Fill(r, ink.Alpha(.05), RadiusCard)
+						p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ink.Alpha(.6), RadiusCard, 1.5)
+						return
+					}
+					p.Fill(r, ink.Alpha(.04), RadiusCard)
+					ids := make([]string, 0, len(items))
+					for _, it := range items {
+						ids = append(ids, it.ID)
+					}
+					a.taskDropPlaceholder(p, r, ids, 30, ink)
 				})
 				colEl.Children(func() {
-					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-						ui.Text(S(col.label)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-						ui.Text(strconv.Itoa(len(items))).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Padding(0, Space4)).Children(func() {
+						ui.Text(S(col.label)).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+						ui.Text(strconv.Itoa(len(items))).Style(
+							s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true),
+							s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
+						)
 					})
 					ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 						ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
@@ -4205,6 +4242,16 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 	})
 	card.OnClick(func() { a.openTaskDetail(tk.ID) })
 	card.OnPointer(a.taskDragPointer(t, tk))
+	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		a.noteTaskCardRect(tk.ID, r)
+		if a.taskDragID == tk.ID {
+			a.taskDragH = r.H
+			if a.taskDragActive {
+				p.Fill(r, a.pal.Panel.Alpha(.55), RadiusCard)
+				p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, a.pal.AccentText.Alpha(.55), RadiusCard, 1.5)
+			}
+		}
+	})
 }
 
 // tasksNarrowList is the phone/narrow layout: the action row, then either the
@@ -4281,11 +4328,24 @@ func (a *App) tasksNarrowList(t *tasksOverview) {
 							continue
 						}
 						grp := ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
+						ids := make([]string, 0, len(group))
+						for _, it := range group {
+							ids = append(ids, it.ID)
+						}
 						grp.DrawOver(func(p *ui.Painter, r ui.Rect) {
 							a.noteTaskDropSlot(st, r)
-							if bg, ok := a.taskDropBackground(st); ok {
-								p.Fill(r, bg, RadiusCard)
+							if _, ok := a.taskDropBackground(st); !ok {
+								return
 							}
+							ink := a.pal.AccentText
+							if !taskMoveAllowed(a.taskDragFrom, st) {
+								ink = a.pal.Danger
+								p.Fill(r, ink.Alpha(.05), RadiusCard)
+								p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ink.Alpha(.6), RadiusCard, 1.5)
+								return
+							}
+							p.Fill(r, ink.Alpha(.04), RadiusCard)
+							a.taskDropPlaceholder(p, r, ids, 28, ink)
 						})
 						grp.Children(func() {
 							a.tasksGroupHeader(st, len(group))

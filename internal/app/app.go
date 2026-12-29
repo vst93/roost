@@ -508,7 +508,9 @@ type App struct {
 	taskDragStartY             float32
 	taskDragActive             bool
 	taskDragTarget             tasks.State
+	taskDragH                  float32
 	taskDropRect               map[tasks.State]ui.Rect
+	taskCardRect               map[string]ui.Rect
 	taskDragHint               string
 	taskDragHintSeq            int
 	sidebarResizeSnap          bool

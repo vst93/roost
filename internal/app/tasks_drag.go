@@ -1,9 +1,10 @@
 package app
 
 import (
+	"math"
 	"time"
 
-	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/tasks"
 )
@@ -37,6 +38,15 @@ func (a *App) noteTaskDropSlot(st tasks.State, r ui.Rect) {
 		a.taskDropRect = map[tasks.State]ui.Rect{}
 	}
 	a.taskDropRect[st] = r
+}
+
+// noteTaskCardRect records where each card was painted, so the drop
+// placeholder can sit after the cards already in the target stage.
+func (a *App) noteTaskCardRect(id string, r ui.Rect) {
+	if a.taskCardRect == nil {
+		a.taskCardRect = map[string]ui.Rect{}
+	}
+	a.taskCardRect[id] = r
 }
 
 // taskDropTargetAt returns the stage whose drop rectangle holds the point.
@@ -127,12 +137,61 @@ func (a *App) showTaskDragHint(msg string) {
 
 // taskDropBackground is the wash a stage shows while a dragged card hangs over
 // it: the accent when the drop would be accepted, a soft danger when not.
-func (a *App) taskDropBackground(st tasks.State) (style.Color, bool) {
+func (a *App) taskDropBackground(st tasks.State) (s.Color, bool) {
 	if !a.taskDragActive || a.taskDragTarget != st {
-		return style.Color{}, false
+		return s.Color{}, false
 	}
 	if taskMoveAllowed(a.taskDragFrom, st) {
 		return a.pal.AccentTint, true
 	}
 	return a.pal.Danger.Alpha(.14), true
+}
+
+// taskDragPulse is the breathing value (0..1) a drop placeholder shows while
+// a card hangs over a stage, and it asks for the next frame so the pulse keeps
+// moving for as long as the drag lasts.
+func (a *App) taskDragPulse(p *ui.Painter) float32 {
+	if p.ReduceMotion() {
+		return 1
+	}
+	const period = 900 * time.Millisecond
+	u := float64(p.Now().UnixMilli()%period.Milliseconds()) / float64(period.Milliseconds())
+	p.RepaintAfter(time.Second / 30)
+	return float32(0.5 + 0.5*math.Sin(u*2*math.Pi))
+}
+
+// taskDropSlot is where the breathing placeholder sits inside a drop target:
+// after the cards already in that stage, or right under the heading when the
+// stage is empty, and never past the bottom of the stage.
+func taskDropSlot(r ui.Rect, ids []string, cards map[string]ui.Rect, header float32, dropH float32) ui.Rect {
+	if dropH <= 0 {
+		dropH = 56
+	}
+	bottom := r.Y + header
+	for _, id := range ids {
+		if cr, ok := cards[id]; ok && cr.Y+cr.H > bottom {
+			bottom = cr.Y + cr.H
+		}
+	}
+	maxY := r.Y + r.H - Space8 - dropH
+	if maxY < r.Y+header {
+		maxY = r.Y + header
+	}
+	y := bottom + Space8
+	if y > maxY {
+		y = maxY
+	}
+	if y+dropH > r.Y+r.H-Space8 {
+		dropH = r.Y + r.H - Space8 - y
+	}
+	return ui.Rect{X: r.X + Space8, Y: y, W: r.W - 2*Space8, H: dropH}
+}
+
+// taskDropPlaceholder paints the slot the dragged card would land in: a
+// card-sized dashed hole that breathes while the drag is over the stage.
+func (a *App) taskDropPlaceholder(p *ui.Painter, r ui.Rect, ids []string, header float32, ink s.Color) {
+	slot := taskDropSlot(r, ids, a.taskCardRect, header, a.taskDragH)
+	pulse := a.taskDragPulse(p)
+	p.Fill(slot, ink.Alpha(.08+.10*pulse), RadiusCard)
+	p.StrokeDashed(ui.Rect{X: slot.X + 1, Y: slot.Y + 1, W: slot.W - 2, H: slot.H - 2}, ink.Alpha(.45+.40*pulse), RadiusCard, 1.5)
 }

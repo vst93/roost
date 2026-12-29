@@ -133,3 +133,27 @@ func TestListDragBetweenGroups(t *testing.T) {
 		t.Fatalf("move call = %s", got)
 	}
 }
+
+// The drop placeholder sits after the cards already in the target stage, and
+// stays inside the stage when the stage is already full.
+func TestTaskDropSlotSitsAfterCards(t *testing.T) {
+	col := ui.Rect{X: 10, Y: 20, W: 220, H: 400}
+	cards := map[string]ui.Rect{"a": {X: 18, Y: 50, W: 204, H: 60}, "b": {X: 18, Y: 118, W: 204, H: 60}}
+	slot := taskDropSlot(col, []string{"a", "b"}, cards, 28, 60)
+	if slot.Y != 118+60+Space8 {
+		t.Fatalf("slot Y = %.0f, want after the last card", slot.Y)
+	}
+	if slot.W != col.W-2*Space8 || slot.H != 60 {
+		t.Fatalf("slot size = %.0fx%.0f", slot.W, slot.H)
+	}
+	// Empty stage: right under the heading.
+	empty := taskDropSlot(col, nil, nil, 28, 60)
+	if empty.Y != col.Y+28+Space8 {
+		t.Fatalf("empty slot Y = %.0f, want just under the heading", empty.Y)
+	}
+	// Short stage: the slot is squeezed to stay inside it.
+	short := taskDropSlot(ui.Rect{X: 0, Y: 0, W: 200, H: 40}, nil, nil, 28, 60)
+	if short.H <= 0 || short.Y+short.H > 40-Space8 {
+		t.Fatalf("short slot = %+v", short)
+	}
+}
