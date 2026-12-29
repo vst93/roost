@@ -1640,6 +1640,7 @@ func TestTasksAutoPollWhileActive(t *testing.T) {
 // One connection is one Tasks server, however many runtimes it serves, and a
 // disabled connection is not offered at all.
 func TestTaskEnvsOnePerConnection(t *testing.T) {
+	t.Setenv("HERDR_SOCKET_PATH", "/tmp/default.sock")
 	a := newTestNoSource(t)
 	defer a.client.Close()
 	a.setSettings(func(st *store.Settings) {
@@ -1647,16 +1648,43 @@ func TestTaskEnvsOnePerConnection(t *testing.T) {
 			{ID: "lap", Kind: core.KindHermes, ConnectionID: "lap", Name: "Laptop", Remote: true, Transport: "relay-http", Addr: "http://127.0.0.1:9443"},
 			{ID: "lap-herdr", Kind: core.KindHerdrTUI, ConnectionID: "lap", Name: "Laptop", Remote: true, Transport: "relay-http", Addr: "http://127.0.0.1:9443"},
 			{ID: "off", Kind: core.KindHerdrTUI, ConnectionID: "off", Name: "Old box", Remote: true, Transport: "relay-http", Addr: "http://127.0.0.1:9555"},
+			{ID: "other", Kind: core.KindHerdrTUI, Remote: true, Transport: "relay-http", Addr: "http://127.0.0.1:9666"},
+			{ID: "local-herdr", Kind: core.KindHerdrTUI, Addr: "/tmp/local.sock"},
+			{ID: "other-socket", Kind: core.KindHerdrTUI, Addr: "/tmp/other.sock"},
+			{ID: "default-socket", Kind: core.KindHerdrTUI},
 		}
 		st.Access = map[core.SourceID]store.SourceAccess{"off": {Disabled: true}}
 	})
 	a.rememberSecret("lap", "token", "s3cret")
 	envs := a.taskEnvs()
-	if len(envs) != 1 {
+	if len(envs) != 2 {
 		t.Fatalf("envs = %+v, want one per enabled connection", envs)
 	}
 	if envs[0].Name != "Laptop" || envs[0].Token != "s3cret" {
 		t.Fatalf("env = %+v, want the connection name and its shared token", envs[0])
+	}
+	a.tasks = &tasksOverview{env: envs[0].Source}
+	seed := func(id core.SourceID) {
+		a.client.SeedSessions(id, []core.Session{{ID: "session", Workspace: "same-ws"}})
+	}
+	seed("other")
+	seed("off")
+	seed("other-socket")
+	seed("default-socket")
+	if s, ok := a.taskWorkspaceSession("same-ws"); ok {
+		t.Fatalf("matched another connection: %s", s.Source)
+	}
+	seed("lap-herdr")
+	if s, ok := a.taskWorkspaceSession("same-ws"); !ok || s.Source != "lap-herdr" {
+		t.Fatalf("missing sibling source: %s", s.Source)
+	}
+	a.tasks.env = "local"
+	if s, ok := a.taskWorkspaceSession("same-ws"); ok {
+		t.Fatalf("matched wrong local socket: %s", s.Source)
+	}
+	seed("local-herdr")
+	if s, ok := a.taskWorkspaceSession("same-ws"); !ok || s.Source != "local-herdr" {
+		t.Fatalf("missing local source: %s", s.Source)
 	}
 }
 

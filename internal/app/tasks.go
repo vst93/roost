@@ -17,6 +17,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/relay"
@@ -5041,13 +5042,50 @@ func latestTaskRun(t *tasksOverview) (tasks.Run, bool) {
 	return t.runs[len(t.runs)-1], true
 }
 
+// Workspace IDs are scoped to a host. A remote task connection may expose
+// several runtime sources, only one of which supplied the Tasks endpoint.
+func (a *App) taskSessionSources() map[core.SourceID]bool {
+	if a.tasks == nil || a.settings == nil {
+		return nil
+	}
+	env := a.tasks.env
+	ids := make(map[core.SourceID]bool)
+	if env == "local" {
+		st := a.settings.Get()
+		socket := filepath.Clean(a.localHerdrSocket())
+		for _, src := range st.Sources {
+			if src.Kind != core.KindHerdrTUI || !isLocalSource(src) || !st.Enabled(src.ID) {
+				continue
+			}
+			addr := src.Addr
+			if addr == "" {
+				addr = herdrtui.Discover()
+			}
+			if filepath.Clean(addr) == socket {
+				ids[src.ID] = true
+			}
+		}
+		return ids
+	}
+	for _, members := range a.taskConnMembers() {
+		if slices.ContainsFunc(members, func(src core.Source) bool { return src.ID == env }) {
+			for _, src := range members {
+				ids[src.ID] = true
+			}
+			break
+		}
+	}
+	return ids
+}
+
 // taskWorkspaceSession finds the roost session bound to a herdr workspace.
 func (a *App) taskWorkspaceSession(ws string) (core.Session, bool) {
 	if ws == "" || a.client == nil {
 		return core.Session{}, false
 	}
+	sources := a.taskSessionSources()
 	for _, sess := range a.client.Sessions() {
-		if sess.Workspace == ws {
+		if sess.Workspace == ws && sources[sess.Source] {
 			return sess, true
 		}
 	}
@@ -5074,12 +5112,13 @@ func (a *App) openTaskSession(t *tasksOverview) {
 	if parent == nil {
 		parent = context.Background()
 	}
+	sources := a.taskSessionSources()
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
 		if a.client != nil {
 			for _, conn := range a.client.Conns() {
-				if conn.State == client.StateConnected {
+				if conn.State == client.StateConnected && sources[conn.Source.ID] {
 					_ = a.client.Refresh(ctx, conn.Source.ID)
 				}
 			}
