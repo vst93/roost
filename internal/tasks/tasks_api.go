@@ -525,7 +525,25 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 			if tasks == nil {
 				tasks = []Task{}
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks, "next": next})
+			page := TaskPage{Tasks: tasks, Next: next}
+			if q.Get("explain") == "1" {
+				var snap dispatchSnap
+				for _, task := range tasks {
+					if task.State != StateQueued {
+						continue
+					}
+					if page.Explain == nil {
+						snap, err = buildDispatchSnap(ctx, st)
+						if err != nil {
+							writeStoreError(w, err)
+							return
+						}
+						page.Explain = make(map[string]TaskExplain)
+					}
+					page.Explain[task.ID] = snap.explain(task)
+				}
+			}
+			writeJSON(w, http.StatusOK, page)
 		case http.MethodPost:
 			var req struct {
 				SpaceID    string   `json:"space_id"`

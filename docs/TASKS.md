@@ -324,6 +324,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - 看板和分组列表支持同栏排序和跨阶段移动。拖动到边缘会滚动，取消手势不会提交。手机保留滚动手势，通过菜单移动。
 - 排队栏按调度器的 `position`、优先级、创建时间和 ID 排序。其他栏独立使用 `stage_rank`，同栏拖动不改变状态和调度顺序。阻塞与待验收、执行与集成在看板中分别共用一栏。
 - `POST /v1/tasks/{id}/reorder` 支持 `state` 和 `before_id`，空字符串表示末尾。原有 `position` 参数仍用于队列。`POST /v1/tasks/{id}/move` 可携带 `from` 和 `before_id`，状态和落点在同一事务中更新。来源状态或目标卡片失效返回 409。待验收拖到完成走 `/accept`，遵循空间合并策略。
+- 队列页使用 `GET /v1/tasks?space_id=…&explain=1`，响应中的 `explain` 按任务 ID 返回当页排队任务的调度原因，每页共用一次调度快照。旧服务端缺少该字段时，客户端只补查前 20 条，其余显示调度状态未知。等待并发、目录或暂停解除时仍可排序；前置任务未完成的工单单列在阻塞区。
 - 需要升级远端 `roostd` 才能保存非队列栏顺序和跨栏落点。旧服务仍能处理原有队列排序和状态移动。
 
 ## 运维与回滚（P5）

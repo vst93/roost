@@ -147,12 +147,23 @@ func TestListDragBetweenGroups(t *testing.T) {
 func TestTaskListFetchesLaterPages(t *testing.T) {
 	base, _, _ := cardMenuMockServer(t, nil)
 	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/explain") {
+			t.Errorf("redundant explanation request: %s", r.URL.Path)
+		}
 		if r.URL.Path != "/v1/tasks" {
 			base.Config.Handler.ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Query().Get("space_id") != "sp1" {
 			t.Error("missing space filter")
+		}
+		if r.URL.Query().Get("explain") == "1" {
+			if r.URL.Query().Get("cursor") == "" {
+				fmt.Fprint(w, `{"tasks":[{"id":"a","state":"queued"}],"next":"a","explain":{"a":{"blocked_reason":"deps"}}}`)
+			} else {
+				fmt.Fprint(w, `{"tasks":[{"id":"b","state":"queued"}],"explain":{"b":{"blocked_reason":"dir_busy"}}}`)
+			}
+			return
 		}
 		switch r.URL.Query().Get("cursor") {
 		case "":
@@ -170,6 +181,11 @@ func TestTaskListFetchesLaterPages(t *testing.T) {
 	got := a.filteredTasks(a.tasks)
 	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "a" {
 		t.Fatalf("paged queue: %+v", got)
+	}
+	a.selectTasksView("queue")
+	waitForApp(t, a, func() bool { return !a.tasks.loading })
+	if ex := a.tasks.explain; ex["a"].BlockedReason != "deps" || ex["b"].BlockedReason != "dir_busy" {
+		t.Fatalf("missing paged explanations: %+v", ex)
 	}
 }
 

@@ -1084,37 +1084,34 @@ func (a *App) refreshTasks() {
 		}
 		inbox, inboxCounts, inboxErr := cl.ListInbox(ctx, false)
 		var list []tasks.Task
+		var explain map[string]tasks.TaskExplain
+		if queueView {
+			explain = make(map[string]tasks.TaskExplain)
+		}
 		if err == nil && space != "" {
 			filter := tasks.TaskFilter{SpaceID: space, Limit: 200}
 			for {
-				page, next, pageErr := cl.ListTasks(ctx, filter)
+				page, pageErr := cl.ListTaskPage(ctx, filter, queueView)
 				if pageErr != nil {
 					err = pageErr
 					break
 				}
-				list = append(list, page...)
-				if next == "" || next == filter.Cursor || len(page) == 0 {
-					break
-				}
-				filter.Cursor = next
-			}
-		}
-		var explain map[string]tasks.TaskExplain
-		var queueRuns map[string]tasks.Run
-		if err == nil && space != "" {
-			switch {
-			case queueView:
-				explain, queueRuns = fetchQueueDetails(ctx, cl, list)
-			case listView:
-				var running []tasks.Task
-				for _, tk := range list {
-					if tk.State == tasks.StateRunning {
-						running = append(running, tk)
+				list = append(list, page.Tasks...)
+				if queueView {
+					for id, ex := range page.Explain {
+						explain[id] = ex
 					}
 				}
-				if len(running) > 0 {
-					_, queueRuns = fetchQueueDetails(ctx, cl, running)
+				if page.Next == "" || page.Next == filter.Cursor || len(page.Tasks) == 0 {
+					break
 				}
+				filter.Cursor = page.Next
+			}
+		}
+		var queueRuns map[string]tasks.Run
+		if err == nil && space != "" {
+			if queueView || listView {
+				queueRuns = fetchQueueDetails(ctx, cl, list, explain)
 			}
 		}
 		hr := <-hostCh
@@ -2398,7 +2395,10 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "i:%s:%s:%t;", it.ID, it.Kind, it.Read)
 	}
 	for _, tk := range t.list {
-		ex := t.explain[tk.ID]
+		ex, known := t.explain[tk.ID]
+		if known {
+			b.WriteString("ex:")
+		}
 		fmt.Fprintf(&b, "t:%s:%s:%s:%d:%d:%d:%d:%s:%s;", tk.ID, tk.State, tk.Title, tk.Number, tk.Position, tk.StageRank, tk.Priority, t.lastReply[tk.ID], ex.BlockedReason)
 		if len(ex.DepsBlocking) > 0 {
 			fmt.Fprintf(&b, "dep:%s;", strings.Join(ex.DepsBlocking, ","))
@@ -3170,7 +3170,12 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, number int, up, do
 				}
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			})
-			if reason := t.taskQueueReasonText(t.explain[tk.ID]); reason != "" {
+			ex, known := t.explain[tk.ID]
+			reason := t.taskQueueReasonText(ex)
+			if !known {
+				reason = S("tasks.queue.reason.unknown")
+			}
+			if reason != "" {
 				ui.Text(reason).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
 			}
 			ui.Row().Style(s.Gap(Space4), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -3311,15 +3316,16 @@ func (a *App) queueRunNow(id string) {
 	}, nil)
 }
 
-// fetchQueueDetails reads explain for queued tasks (bounded to 20) and the
-// latest run for running tasks so the queue view can show why a task waits
-// and how long it has been running.
-func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task) (map[string]tasks.TaskExplain, map[string]tasks.Run) {
+// A nil explain map requests running details only. Bound per-task fallback
+// reads for older servers that omit explanations on the task page.
+func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task, explain map[string]tasks.TaskExplain) map[string]tasks.Run {
 	var queued, running []tasks.Task
 	for _, tk := range list {
 		switch tk.State {
 		case tasks.StateQueued:
-			queued = append(queued, tk)
+			if _, known := explain[tk.ID]; explain != nil && !known {
+				queued = append(queued, tk)
+			}
 		case tasks.StateRunning:
 			running = append(running, tk)
 		}
@@ -3331,7 +3337,6 @@ func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task)
 	if len(running) > 20 {
 		running = running[:20]
 	}
-	explain := make(map[string]tasks.TaskExplain, len(queued))
 	runs := make(map[string]tasks.Run, len(running))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -3370,7 +3375,7 @@ func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task)
 		}()
 	}
 	wg.Wait()
-	return explain, runs
+	return runs
 }
 
 // taskCardMore is the small "⋯" control on a board or list card: it opens the

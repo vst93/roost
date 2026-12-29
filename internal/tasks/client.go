@@ -212,7 +212,22 @@ func (c *Client) CreateTask(ctx context.Context, t Task) (Task, error) {
 
 // ListTasks reads GET /v1/tasks and returns the page plus the next cursor.
 func (c *Client) ListTasks(ctx context.Context, f TaskFilter) ([]Task, string, error) {
+	page, err := c.ListTaskPage(ctx, f, false)
+	return page.Tasks, page.Next, err
+}
+
+type TaskPage struct {
+	Tasks   []Task                 `json:"tasks"`
+	Next    string                 `json:"next"`
+	Explain map[string]TaskExplain `json:"explain,omitempty"`
+}
+
+// ListTaskPage optionally includes queue explanations. Older relays omit them.
+func (c *Client) ListTaskPage(ctx context.Context, f TaskFilter, explain bool) (TaskPage, error) {
 	q := url.Values{}
+	if explain {
+		q.Set("explain", "1")
+	}
 	if f.SpaceID != "" {
 		q.Set("space_id", f.SpaceID)
 	}
@@ -229,17 +244,14 @@ func (c *Client) ListTasks(ctx context.Context, f TaskFilter) ([]Task, string, e
 	if len(q) > 0 {
 		path += "?" + q.Encode()
 	}
-	var body struct {
-		Tasks []Task `json:"tasks"`
-		Next  string `json:"next"`
-	}
+	var body TaskPage
 	if err := c.do(ctx, http.MethodGet, path, nil, &body); err != nil {
-		return nil, "", err
+		return TaskPage{}, err
 	}
 	if body.Tasks == nil {
 		body.Tasks = []Task{}
 	}
-	return body.Tasks, body.Next, nil
+	return body, nil
 }
 
 // GetTask reads GET /v1/tasks/{id} together with its runs.

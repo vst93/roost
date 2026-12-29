@@ -825,6 +825,27 @@ func TestTaskReorderRunNowAndExplain(t *testing.T) {
 	if exp.Explain.BlockedReason != "paused:host" {
 		t.Fatalf("explain paused host = %q", exp.Explain.BlockedReason)
 	}
+	// The queue page shares one dispatch snapshot, including beyond the
+	// old 20-task prefetch limit. Ordinary lists do not request this work.
+	for range 16 {
+		task := mk("waiting")
+		if _, err := st.TransitionTask(ctx, task.ID, StateQueued); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := mk("not queued")
+	svc := httptest.NewServer(http.StripPrefix("/v1", h))
+	defer svc.Close()
+	cl := NewClient(svc.URL, svc.Client(), "")
+	f := TaskFilter{SpaceID: sp.ID, Limit: 100}
+	page, err := cl.ListTaskPage(ctx, f, true)
+	if err != nil || len(page.Explain) != 21 || page.Explain[dep.ID].BlockedReason != "paused:host" || len(page.Explain[dep.ID].DepsBlocking) != 1 || page.Explain[other.ID].State != "" {
+		t.Fatalf("queue explanations: %+v, %v", page.Explain, err)
+	}
+	plain, err := cl.ListTaskPage(ctx, f, false)
+	if err != nil || plain.Explain != nil || len(plain.Tasks) != 22 {
+		t.Fatalf("ordinary task list: %d tasks, %v", len(plain.Tasks), err)
+	}
 	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 2, Paused: false}); err != nil {
 		t.Fatal(err)
 	}

@@ -596,11 +596,12 @@ func explainTask(ctx context.Context, st *Store, t Task) (TaskExplain, error) {
 	if err != nil {
 		return TaskExplain{}, err
 	}
-	reason, deps := dispatchBlocker(t, &snap)
-	if deps == nil {
-		deps = []string{}
-	}
-	return TaskExplain{State: t.State, BlockedReason: reason, DepsBlocking: deps, Position: t.Position}, nil
+	return snap.explain(t), nil
+}
+
+func (snap *dispatchSnap) explain(t Task) TaskExplain {
+	reason, deps := dispatchBlocker(t, snap)
+	return TaskExplain{State: t.State, BlockedReason: reason, DepsBlocking: deps, Position: t.Position}
 }
 
 func (m *Module) executeRun(ctx context.Context, runID string) {
