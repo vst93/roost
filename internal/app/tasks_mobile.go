@@ -19,16 +19,41 @@ func (a *App) tasksPhone(t *tasksOverview) {
 	case t.spaceEdit != "":
 		a.tasksSpacesBody(t)
 	case t.agentEdit != "":
-		a.tasksAgentForm(t)
+		title := S("tasks.edit")
+		if t.agentEdit == "new" {
+			title = S("tasks.agents.new")
+		}
+		a.tasksPhoneFormShell(title, func() { a.closeAgentForm() }, func() { a.tasksAgentForm(t) })
 	case t.creating:
-		a.taskCreateForm(t)
+		a.tasksPhoneFormShell(S("tasks.new"), func() { a.closeTaskCreate() }, func() { a.taskCreateForm(t) })
 	case t.task != "" && t.taskEdit:
-		a.taskEditForm(t)
+		a.tasksPhoneFormShell(S("tasks.edit"), func() { a.closeTaskEdit() }, func() { a.taskEditForm(t) })
 	case t.task != "":
 		a.tasksPhoneDetail(t)
 	default:
 		a.tasksPhoneHome(t)
 	}
+}
+
+// tasksPhoneFormShell is the phone page around a create or edit form: a back
+// chevron and the form's name on top. The desktop card names the form in its
+// own header, so the forms themselves carry no title.
+func (a *App) tasksPhoneFormShell(title string, back func(), body func()) {
+	outer := ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space12),
+		s.Padding(Space12, Space16, Space24, Space16), s.Background(a.pal.conversationCanvas()),
+	)
+	outer.Children(func() {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			b := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
+			b.OnClick(back)
+			ui.Text(title).Style(
+				s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
+			)
+		})
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(body)
+	})
 }
 
 // tasksPhoneHome draws the task space home: title with a space switcher,

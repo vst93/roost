@@ -3638,3 +3638,39 @@ func TestTaskStatePillOpensMenu(t *testing.T) {
 		t.Fatalf("move call = %s, want POST /v1/tasks/tk1/move {\"state\":\"done\"}", got)
 	}
 }
+
+// A queue whose only task is blocked still lists that task under Blocked: it
+// used to fall through to the "no tasks yet" empty state because the ready
+// list had been emptied.
+func TestTasksQueueWithOnlyBlockedTaskListsIt(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "tq1", SpaceID: "sp1", Number: 1, Position: 0, Title: "Alpha", State: tasks.StateQueued},
+	}
+	explain := map[string]tasks.TaskExplain{
+		"tq1": {State: tasks.StateQueued, BlockedReason: "deps", DepsBlocking: []string{"dep-abcdef12"}},
+	}
+	svc, _ := queueMockServer(t, list, explain, nil)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true, view: "queue"}
+	a.screen.Set(ScreenTasks)
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 1 && len(a.tasks.explain) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText("Alpha") {
+		t.Fatalf("blocked task missing; texts = %q", tt.Texts())
+	}
+	if tt.HasText(S("tasks.empty")) {
+		t.Fatalf("queue fell back to the empty state with a blocked task present")
+	}
+}

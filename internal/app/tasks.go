@@ -2952,7 +2952,7 @@ func (a *App) tasksQueue(t *tasksOverview) {
 		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		return
 	}
-	if len(running) == 0 && len(queued) == 0 {
+	if len(running) == 0 && len(queued) == 0 && len(blocked) == 0 {
 		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
 		return
 	}
