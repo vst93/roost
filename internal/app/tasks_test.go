@@ -2960,9 +2960,9 @@ func TestTasksQueueViewOrdersAndMoves(t *testing.T) {
 		{ID: "tq2", SpaceID: "sp1", Number: 2, Position: 1, Title: "Beta", State: tasks.StateQueued},
 	}
 	explain := map[string]tasks.TaskExplain{
-		"tq1": {State: tasks.StateQueued, Position: 0},
-		"tq2": {State: tasks.StateQueued, BlockedReason: "deps", DepsBlocking: []string{"dep-abcdef12"}, Position: 1},
-		"tq3": {State: tasks.StateQueued, Position: 2},
+		"tq1": {State: tasks.StateQueued, BlockedReason: "concurrency:space", Position: 0},
+		"tq2": {State: tasks.StateQueued, BlockedReason: "concurrency:space", DepsBlocking: []string{"dep-abcdef12"}, Position: 1},
+		"tq3": {State: tasks.StateQueued, BlockedReason: "concurrency:space", Position: 2},
 	}
 	runs := map[string][]tasks.Run{
 		"tr1": {{ID: "rn1", TaskID: "tr1", Seq: 7, State: tasks.RunRunning, CreatedAt: now.Add(-5 * time.Minute)}},
@@ -2996,6 +2996,7 @@ func TestTasksQueueViewOrdersAndMoves(t *testing.T) {
 		S("tasks.queue.blocked"), "#1", "#2", "#3", "Alpha", "Beta", "Gamma",
 		fmt.Sprintf(S("tasks.queue.number"), 1), fmt.Sprintf(S("tasks.queue.number"), 2), fmt.Sprintf(S("tasks.queue.number"), 3),
 		"Running one", "Run #7", S("tasks.queue.reason.deps"), "abcdef12",
+		S("tasks.queue.reason.concurrency.space"),
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("queue view missing %q; texts = %q", want, tt.Texts())
@@ -3050,7 +3051,7 @@ func TestTasksQueueRunNow(t *testing.T) {
 		{ID: "tq1", SpaceID: "sp1", Number: 1, Position: 0, Title: "Alpha", State: tasks.StateQueued},
 	}
 	explain := map[string]tasks.TaskExplain{
-		"tq1": {State: tasks.StateQueued, Position: 0},
+		"tq1": {State: tasks.StateQueued, BlockedReason: "paused:host", Position: 0},
 	}
 	svc, calls := queueMockServer(t, list, explain, nil)
 
@@ -3072,6 +3073,9 @@ func TestTasksQueueRunNow(t *testing.T) {
 	})
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
+	if !tt.HasText(S("tasks.queue.reason.paused.host")) {
+		t.Fatal("paused host reason missing")
+	}
 	if err := tt.Click(S("tasks.queue.runNow")); err != nil {
 		t.Fatalf("click run now: %v", err)
 	}

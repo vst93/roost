@@ -2988,7 +2988,9 @@ func (a *App) tasksQueue(t *tasksOverview) {
 	positions := make(map[string]int, len(queued))
 	for i, tk := range queued {
 		positions[tk.ID] = i
-		if ex, ok := t.explain[tk.ID]; ok && ex.BlockedReason != "" {
+		// Host and capacity limits delay dispatch, not queue edits. The
+		// scheduler still reports dependencies while a host is paused.
+		if ex := t.explain[tk.ID]; len(ex.DepsBlocking) > 0 || ex.BlockedReason == "deps" || ex.BlockedReason == "not_queued" {
 			blocked = append(blocked, tk)
 			continue
 		}
@@ -3168,6 +3170,9 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, number int, up, do
 				}
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			})
+			if reason := t.taskQueueReasonText(t.explain[tk.ID]); reason != "" {
+				ui.Text(reason).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+			}
 			ui.Row().Style(s.Gap(Space4), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ui.Text(fmt.Sprintf(S("tasks.queue.number"), number)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				move := func(icon, label string, before *string) {
@@ -3223,6 +3228,9 @@ func (t *tasksOverview) taskQueueReasonText(ex tasks.TaskExplain) string {
 
 func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task, number int) {
 	ex := t.explain[tk.ID]
+	if len(ex.DepsBlocking) > 0 {
+		ex.BlockedReason = "deps"
+	}
 	card := ui.Box().Key("queue-blocked-"+tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
 		s.Background(a.pal.Elevated), s.Gap(Space4),
