@@ -75,6 +75,16 @@ func TestPhoneTasksHomeRedesign(t *testing.T) {
 	if !tt.HasText("beta") {
 		t.Fatalf("space menu missing the second space; texts = %q", tt.Texts())
 	}
+	// Tapping outside the dialog closes it again.
+	tt.ClickAt(ui.Point{X: 8, Y: 820})
+	tt.Frame()
+	if tt.HasText("beta") {
+		t.Fatalf("space menu stayed open after an outside tap")
+	}
+	if err := tt.Click(S("tasks.phone.spaceSwitch")); err != nil {
+		t.Fatalf("reopen space menu: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("beta"); err != nil {
 		t.Fatalf("pick the second space: %v", err)
 	}

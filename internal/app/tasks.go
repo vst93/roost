@@ -1999,6 +1999,39 @@ func (a *App) tasksWindowView() {
 					a.tasksPageHeader()
 					a.tasksPageContent()
 				})
+				ui.DynamicOn(func() string {
+					a.rev.Get()
+					t := a.tasks
+					if t == nil || t.task == "" {
+						return ""
+					}
+					return fmt.Sprintf("%.0f|%.0f|%.0f|%.0f|%d|%s", w, h, pw, ph, int(a.tasksDrawerWidth()), a.tasksSignature())
+				}, func(key string) {
+					if key == "" {
+						return
+					}
+					t := a.tasks
+					if t == nil {
+						return
+					}
+					dw := a.tasksDrawerWidth()
+					left := (w-pw)/2 + pw - dw
+					top := (h-ph)/2 + a.tasksHeaderH
+					height := ph - a.tasksHeaderH
+					ui.Row().Style(
+						s.Position(s.Absolute), s.Left(left-6), s.Top(top), s.Height(height),
+						s.Width(dw+6), s.ZIndex(20), s.Align(s.Stretch),
+					).Children(func() {
+						a.tasksDrawerHandle()
+						ui.Column().Style(
+							s.Grow(1), s.MinWidth(0), s.Padding(Space16), s.Gap(Space12),
+							s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+							s.MinHeight(0), s.Height(s.Fill),
+						).Children(func() {
+							a.tasksDetailPanel(t)
+						})
+					})
+				})
 			})
 		})
 	})
@@ -2172,6 +2205,11 @@ func (a *App) tasksPageHeader() {
 	row := ui.Row().Style(
 		s.Width(s.Fill), s.Padding(Space16, padX, Space8, padX), s.Gap(Space12), s.Align(s.Center),
 	)
+	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if r.H > 0 {
+			a.tasksHeaderH = r.H
+		}
+	})
 	row.Children(func() {
 		if a.phone() {
 			back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
@@ -3626,16 +3664,6 @@ func (a *App) tasksDesktop(t *tasksOverview) {
 	ui.Row().Style(s.Gap(0), s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 		a.tasksSidebar(t)
 		a.tasksMain(t)
-		if t.task != "" {
-			a.tasksDrawerHandle()
-			ui.Column().Style(
-				s.Width(a.tasksDrawerWidth()), s.NoShrink(true), s.Padding(Space16), s.Gap(Space12),
-				s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
-				s.MinHeight(0), s.Height(s.Fill),
-			).Children(func() {
-				a.tasksDetailPanel(t)
-			})
-		}
 	})
 }
 
