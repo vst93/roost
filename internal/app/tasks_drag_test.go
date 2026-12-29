@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/tasks"
@@ -155,5 +156,45 @@ func TestTaskDropSlotSitsAfterCards(t *testing.T) {
 	short := taskDropSlot(ui.Rect{X: 0, Y: 0, W: 200, H: 40}, nil, nil, 28, 60)
 	if short.H <= 0 || short.Y+short.H > 40-Space8 {
 		t.Fatalf("short slot = %+v", short)
+	}
+}
+
+// Hovering the stage a card came from is neutral: neither a target wash nor
+// the red of a refused drop.
+func TestTaskDropWashIgnoresTheSourceStage(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.taskDragActive = true
+	a.taskDragFrom = tasks.StateBacklog
+	a.taskDragTarget = tasks.StateBacklog
+	if _, ok := a.taskDropBackground(tasks.StateBacklog); ok {
+		t.Fatalf("source stage showed a drop wash")
+	}
+	a.taskDragTarget = tasks.StateDone
+	if _, ok := a.taskDropBackground(tasks.StateDone); !ok {
+		t.Fatalf("refused stage showed no wash")
+	}
+	a.taskDragTarget = tasks.StateQueued
+	col, ok := a.taskDropBackground(tasks.StateQueued)
+	if !ok || col != a.pal.AccentTint {
+		t.Fatalf("accepted stage wash = %v, %v", col, ok)
+	}
+}
+
+// The click a card receives when a drag ends on it must not open its detail:
+// only a click that is not the tail of a drag does.
+func TestTaskCardClickAfterDragIsIgnored(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.tasks = &tasksOverview{open: true}
+	a.taskDragEndAt = time.Now()
+	a.openTaskCard("t1")
+	if a.tasks.task != "" {
+		t.Fatalf("card opened right after a drag")
+	}
+	a.taskDragEndAt = time.Now().Add(-time.Second)
+	a.openTaskCard("t1")
+	if a.tasks.task != "t1" {
+		t.Fatalf("plain click did not open the card")
 	}
 }

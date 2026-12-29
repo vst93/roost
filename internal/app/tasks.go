@@ -3114,7 +3114,7 @@ func (a *App) queueRunningRow(t *tasksOverview, tk tasks.Task) {
 			}
 		})
 	})
-	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+	card.OnClick(func() { a.openTaskCard(tk.ID) })
 }
 
 func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, idx, total int) {
@@ -3164,7 +3164,7 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, idx, total int) {
 			})
 		})
 	})
-	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+	card.OnClick(func() { a.openTaskCard(tk.ID) })
 }
 
 func taskQueueReasonText(ex tasks.TaskExplain) string {
@@ -3207,7 +3207,7 @@ func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task) {
 			}
 		})
 	})
-	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+	card.OnClick(func() { a.openTaskCard(tk.ID) })
 }
 
 func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok func()) {
@@ -3479,7 +3479,7 @@ func (a *App) taskCard(tk tasks.Task) {
 			}
 		})
 	})
-	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+	card.OnClick(func() { a.openTaskCard(tk.ID) })
 }
 
 // taskListElapsed is how long a running task has been running, read from the
@@ -3546,7 +3546,7 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task) {
 			}
 		})
 	})
-	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+	card.OnClick(func() { a.openTaskCard(tk.ID) })
 	card.OnPointer(a.taskDragPointer(t, tk))
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		a.noteTaskCardRect(tk.ID, r)
@@ -4295,7 +4295,7 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 			}
 		})
 	})
-	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+	card.OnClick(func() { a.openTaskCard(tk.ID) })
 	card.OnPointer(a.taskDragPointer(t, tk))
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		a.noteTaskCardRect(tk.ID, r)

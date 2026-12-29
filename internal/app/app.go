@@ -509,6 +509,7 @@ type App struct {
 	taskDragActive             bool
 	taskDragTarget             tasks.State
 	taskDragH                  float32
+	taskDragEndAt              time.Time
 	taskDropRect               map[tasks.State]ui.Rect
 	taskCardRect               map[string]ui.Rect
 	taskDragHint               string

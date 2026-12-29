@@ -106,6 +106,9 @@ func (a *App) taskDragPointer(t *tasksOverview, tk tasks.Task) func(ui.PointerEv
 			if !active {
 				return
 			}
+			// A drag that ends on the same card still lands as a click, so
+			// remember when one finished and let the card ignore that click.
+			a.taskDragEndAt = time.Now()
 			a.refresh()
 			if target == "" || target == from {
 				return
@@ -139,6 +142,11 @@ func (a *App) showTaskDragHint(msg string) {
 // it: the accent when the drop would be accepted, a soft danger when not.
 func (a *App) taskDropBackground(st tasks.State) (s.Color, bool) {
 	if !a.taskDragActive || a.taskDragTarget != st {
+		return s.Color{}, false
+	}
+	if st == a.taskDragFrom {
+		// The stage the card came from is where it already is: hovering it
+		// is a no-op, not a refused drop, so it stays plain.
 		return s.Color{}, false
 	}
 	if taskMoveAllowed(a.taskDragFrom, st) {
@@ -249,4 +257,13 @@ func (a *App) taskDropPlaceholderEl() ui.Element {
 		p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ink.Alpha(.45+.40*pulse), RadiusCard, 1.5)
 	})
 	return el
+}
+
+// openTaskCard opens a card's detail unless the pointer was just dragging it:
+// the click a card gets on release is part of the drag, not a request to open.
+func (a *App) openTaskCard(id string) {
+	if time.Since(a.taskDragEndAt) < 300*time.Millisecond {
+		return
+	}
+	a.openTaskDetail(id)
 }
