@@ -395,27 +395,39 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
 			back.OnClick(func() { a.closeTaskDetail() })
-			if d != nil {
-				// A task number and its space read as a place in the work;
-				// the raw tk_… id is an internal handle nobody recognises.
-				meta := taskNumberLabel(*d)
-				if d.Number == 0 {
-					meta = ""
-				}
-				if sp, ok := a.taskSpaceByID(t, d.SpaceID); ok && sp.Name != "" {
-					if meta != "" {
-						meta += " · "
+			// Keep dismissal off the scroll view and away from the menu buttons.
+			header := ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(a.actionSize()), s.Justify(s.Center))
+			var start ui.Point
+			header.OnPointer(func(ev ui.PointerEvent) {
+				switch ev.Kind {
+				case ui.PointerPress:
+					start = ev.Window
+				case ui.PointerRelease:
+					dx, dy := ev.Window.X-start.X, ev.Window.Y-start.Y
+					if dy >= 64 && dy > 2*max(dx, -dx) {
+						a.closeTaskDetail()
 					}
-					meta += sp.Name
 				}
-				if meta != "" {
-					ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-				} else {
-					ui.Box().Style(s.Grow(1))
+			})
+			header.Children(func() {
+				if d != nil {
+					// A task number and its space read as a place in the work;
+					// the raw tk_… id is an internal handle nobody recognises.
+					meta := taskNumberLabel(*d)
+					if d.Number == 0 {
+						meta = ""
+					}
+					if sp, ok := a.taskSpaceByID(t, d.SpaceID); ok && sp.Name != "" {
+						if meta != "" {
+							meta += " · "
+						}
+						meta += sp.Name
+					}
+					if meta != "" {
+						ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+					}
 				}
-			} else {
-				ui.Box().Style(s.Grow(1))
-			}
+			})
 			a.tasksPhoneDetailMenu(t)
 		})
 		if t.detailErr != "" {
@@ -430,7 +442,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 				ui.Text(d.Title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0))
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 					a.taskStatePillMenu(t, *d)
-					if d.State == tasks.StateQueued || d.State == tasks.StateRunning {
+					if d.State == tasks.StateRunning {
 						ui.Box().Style(s.Grow(1))
 						ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(12), s.TextColor(a.pal.AccentText), s.MaxLines(1))
 					}
@@ -450,12 +462,6 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 				ui.Box().Style(s.Height(12))
 			})
 		})
-		if t.actionErr != "" {
-			ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
-		}
-		if t.sessionHint != "" {
-			ui.Text(t.sessionHint).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(2))
-		}
 		ui.Column().Style(s.Padding(0, 0, Space24, 0)).Children(func() {
 			a.taskDetailFollowUp(t)
 		})
@@ -531,17 +537,9 @@ func (a *App) tasksPhoneRunMeta(t *tasksOverview) {
 // Runs on the phone detail page.
 func (a *App) taskDetailPhoneTabs(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-		a.tasksPhoneSegment(S("tasks.tab.activity"), t.detailTab == "" || t.detailTab == "activity", func() {
-			t.detailTab = "activity"
-			a.refresh()
-		})
-		a.tasksPhoneSegment(S("tasks.tab.changes"), t.detailTab == "changes", func() {
-			t.detailTab = "changes"
-			a.refresh()
-		})
-		a.tasksPhoneSegment(S("tasks.tab.runs"), t.detailTab == "runs", func() {
-			t.detailTab = "runs"
-			a.refresh()
-		})
+		for _, tab := range []string{"activity", "changes", "runs"} {
+			active := t.detailTab == tab || tab == "activity" && t.detailTab == ""
+			a.tasksPhoneSegment(S("tasks.tab."+tab), active, func() { a.selectDetailTab(tab) })
+		}
 	})
 }

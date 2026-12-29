@@ -2624,7 +2624,7 @@ func TestHostBarShowsPauseAndToggles(t *testing.T) {
 	}
 }
 
-// Review offers Accept/Merge/Push; a done task offers Merge while unmerged and
+// Review offers Accept/Merge; a done task offers Merge while unmerged and
 // Push once merged but not pushed.
 func TestDetailShowsAcceptMergePush(t *testing.T) {
 	a := newTestNoSource(t)
@@ -2638,7 +2638,7 @@ func TestDetailShowsAcceptMergePush(t *testing.T) {
 		detail: &task,
 		runs: []tasks.Run{{
 			ID: "r1", TaskID: task.ID, State: tasks.RunDone,
-			Delivery: tasks.Delivery{Integration: "unmerged"},
+			Delivery: tasks.Delivery{Integration: "unmerged", CandidateSHA: "abc123"},
 		}},
 	}
 	a.screen.Set(ScreenTasks)
@@ -2762,7 +2762,7 @@ func cardMenuMockServer(t *testing.T, list []tasks.Task) (*httptest.Server, func
 			gets++
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": list})
-		case strings.HasSuffix(path, "/move") && r.Method == http.MethodPost:
+		case (strings.HasSuffix(path, "/move") || strings.HasSuffix(path, "/accept")) && r.Method == http.MethodPost:
 			b, _ := io.ReadAll(r.Body)
 			mu.Lock()
 			calls = append(calls, r.Method+" "+path+" "+string(b))
@@ -3621,12 +3621,12 @@ func TestTaskStatePillOpensMenu(t *testing.T) {
 		t.Fatalf("click state pill: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click(moveStateLabel("done")); err != nil {
-		t.Fatalf("menu has no done item: %v", err)
+	if err := tt.Click(moveStateLabel("queued")); err != nil {
+		t.Fatalf("menu has no queued item: %v", err)
 	}
 	waitForApp(t, a, func() bool { return len(calls()) > 0 })
-	if got := calls()[0]; got != `POST /v1/tasks/tk1/move {"state":"done"}` {
-		t.Fatalf("move call = %s, want POST /v1/tasks/tk1/move {\"state\":\"done\"}", got)
+	if got := calls()[0]; got != `POST /v1/tasks/tk1/move {"state":"queued"}` {
+		t.Fatalf("move call = %s, want POST /v1/tasks/tk1/move {\"state\":\"queued\"}", got)
 	}
 }
 

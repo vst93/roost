@@ -482,9 +482,13 @@ func (s *Store) MoveTask(ctx context.Context, id string, to State, note string) 
 		return Task{}, fmt.Errorf("tasks: begin move: %w", err)
 	}
 	defer tx.Rollback()
+	// A queued card may have been dispatched since the client saw it. Only
+	// cancellation can take an active run out of the scheduler's hands.
 	res, err := tx.ExecContext(ctx, `UPDATE tasks SET state=?, revision=revision+1, updated_at=?
-		WHERE id=? AND revision=?`,
-		string(to), formatTime(now), id, existing.Revision)
+		WHERE id=? AND revision=? AND (? OR NOT EXISTS (
+			SELECT 1 FROM runs WHERE task_id=? AND state IN ('starting','running')
+		))`,
+		string(to), formatTime(now), id, existing.Revision, to == StateCanceled, id)
 	if err != nil {
 		return Task{}, fmt.Errorf("tasks: move task: %w", err)
 	}

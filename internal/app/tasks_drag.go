@@ -25,36 +25,23 @@ func taskMoveAllowed(from, to tasks.State) bool {
 		return to == tasks.StateBacklog || to == tasks.StateCanceled
 	case tasks.StateRunning, tasks.StateIntegrating:
 		return to == tasks.StateCanceled
-	case tasks.StateReview, tasks.StateBlocked:
-		return to == tasks.StateDone || to == tasks.StateQueued || to == tasks.StateBacklog
+	case tasks.StateReview:
+		return to == tasks.StateDone || to == tasks.StateQueued || to == tasks.StateBacklog || to == tasks.StateCanceled
+	case tasks.StateBlocked:
+		return to == tasks.StateQueued || to == tasks.StateBacklog || to == tasks.StateCanceled
 	case tasks.StateDone:
 		return to == tasks.StateReview
+	case tasks.StateCanceled:
+		return to == tasks.StateBacklog
 	}
 	return false
 }
 
-// noteTaskDropSlot records the rectangle of one drop target as it is painted,
-// so a drag can ask which stage sits under the pointer.
-func (a *App) noteTaskDropSlot(st tasks.State, r ui.Rect) {
-	if a.taskDropRect == nil {
-		a.taskDropRect = map[tasks.State]ui.Rect{}
-	}
-	a.taskDropRect[st] = r
-}
-
-// noteTaskCardRect records where each card was painted, so the drop
-// placeholder can sit after the cards already in the target stage.
-func (a *App) noteTaskCardRect(id string, r ui.Rect) {
-	if a.taskCardRect == nil {
-		a.taskCardRect = map[string]ui.Rect{}
-	}
-	a.taskCardRect[id] = r
-}
-
 // taskDropTargetAt returns the stage whose drop rectangle holds the point.
 func (a *App) taskDropTargetAt(x, y float32) tasks.State {
-	for st, r := range a.taskDropRect {
-		if x >= r.X && x <= r.X+r.W && y >= r.Y && y <= r.Y+r.H {
+	for st, group := range a.taskDropGroups {
+		r := group.Bounds()
+		if r.W > 0 && x >= r.X && x <= r.X+r.W && y >= r.Y && y <= r.Y+r.H {
 			return st
 		}
 	}
@@ -72,7 +59,7 @@ func (a *App) taskDragPointer(t *tasksOverview, tk tasks.Task) func(ui.PointerEv
 		}
 		switch ev.Kind {
 		case ui.PointerPress:
-			if ev.Button != 0 {
+			if ev.Button != 0 || t.busy {
 				return
 			}
 			a.taskDragID = tk.ID
@@ -83,7 +70,7 @@ func (a *App) taskDragPointer(t *tasksOverview, tk tasks.Task) func(ui.PointerEv
 			a.taskDragY = ev.Window.Y
 			// Where inside the card the pointer took hold, so the ghost sits
 			// exactly over the card instead of jumping to the pointer.
-			if r, ok := a.taskCardRect[tk.ID]; ok && r.W > 0 {
+			if r := a.taskCards[tk.ID].Bounds(); r.W > 0 {
 				a.taskDragGrabX = ev.Window.X - r.X
 				a.taskDragGrabY = ev.Window.Y - r.Y
 				a.taskDragW = r.W
@@ -108,15 +95,24 @@ func (a *App) taskDragPointer(t *tasksOverview, tk tasks.Task) func(ui.PointerEv
 				a.taskDragHint = ""
 			}
 			target := a.taskDropTargetAt(ev.Window.X, ev.Window.Y)
-			if target != a.taskDragTarget {
-				a.taskDragTarget = target
-				a.refresh()
+			a.taskGhost.Repaint()
+			a.taskCards[tk.ID].Repaint()
+			a.taskDropGroups[a.taskDragTarget].Repaint()
+			a.taskDropGroups[target].Repaint()
+			a.taskDragTarget = target
+			if a.taskDropPreview != nil {
+				preview := taskDropPreview{from: tk.State, target: target}
+				if taskMoveAllowed(tk.State, target) {
+					preview.before = a.taskDropBefore(target, ev.Window.Y)
+				}
+				a.taskDropPreview.Set(preview)
 			}
 		case ui.PointerRelease, ui.PointerCancel:
 			if a.taskDragID != tk.ID {
 				return
 			}
-			id, from, active, target := a.taskDragID, a.taskDragFrom, a.taskDragActive, a.taskDragTarget
+			id, from, active := a.taskDragID, a.taskDragFrom, a.taskDragActive
+			target := a.taskDropTargetAt(ev.Window.X, ev.Window.Y)
 			a.taskDragID = ""
 			a.taskDragActive = false
 			a.taskDragTarget = ""
@@ -126,15 +122,27 @@ func (a *App) taskDragPointer(t *tasksOverview, tk tasks.Task) func(ui.PointerEv
 			// A drag that ends on the same card still lands as a click, so
 			// remember when one finished and let the card ignore that click.
 			a.taskDragEndAt = time.Now()
+			a.taskGhost.Repaint()
+			a.taskCards[tk.ID].Repaint()
+			for _, group := range a.taskDropGroups {
+				group.Repaint()
+			}
+			if a.taskDropPreview != nil {
+				a.taskDropPreview.Set(taskDropPreview{})
+			}
 			a.refresh()
-			if target == "" || target == from {
+			if ev.Kind == ui.PointerCancel || target == "" || target == from {
 				return
 			}
 			if !taskMoveAllowed(from, target) {
 				a.showTaskDragHint(S("tasks.drag.blocked"))
 				return
 			}
-			a.moveTaskState(id, target, from, true)
+			if target == tasks.StateDone {
+				a.acceptTaskAction(id)
+				return
+			}
+			a.moveTaskState(id, target, from, taskMoveAllowed(target, from) && from != tasks.StateDone)
 		}
 	}
 }
@@ -185,66 +193,38 @@ func (a *App) taskDragPulse(p *ui.Painter) float32 {
 	return float32(0.5 + 0.5*math.Sin(u*2*math.Pi))
 }
 
-// taskDropSlot is where the breathing placeholder sits inside a drop target:
-// after the cards already in that stage, or right under the heading when the
-// stage is empty, and never past the bottom of the stage.
-func taskDropSlot(r ui.Rect, ids []string, cards map[string]ui.Rect, header float32, dropH float32) ui.Rect {
-	if dropH <= 0 {
-		dropH = 56
-	}
-	bottom := r.Y + header
-	for _, id := range ids {
-		if cr, ok := cards[id]; ok && cr.Y+cr.H > bottom {
-			bottom = cr.Y + cr.H
+// Only the drop slots follow this signal: rebuilding the source card loses capture.
+type taskDropPreview struct {
+	from, target tasks.State
+	before       string
+}
+
+func (a *App) taskDropBefore(target tasks.State, y float32) string {
+	var before string
+	var closest float32
+	for _, tk := range a.tasks.list {
+		if tk.State != target && !(a.tasks.view == "board" && target == tasks.StateReview && tk.State == tasks.StateBlocked) {
+			continue
+		}
+		r := a.taskCards[tk.ID].Bounds()
+		if r.W > 0 && r.Center().Y > y && (before == "" || r.Y < closest) {
+			before, closest = tk.ID, r.Y
 		}
 	}
-	maxY := r.Y + r.H - Space8 - dropH
-	if maxY < r.Y+header {
-		maxY = r.Y + header
-	}
-	y := bottom + Space8
-	if y > maxY {
-		y = maxY
-	}
-	if y+dropH > r.Y+r.H-Space8 {
-		dropH = r.Y + r.H - Space8 - y
-	}
-	return ui.Rect{X: r.X + Space8, Y: y, W: r.W - 2*Space8, H: dropH}
+	return before
 }
 
-// taskDropPlaceholder paints the slot the dragged card would land in: a
-// card-sized dashed hole that breathes while the drag is over the stage.
-func (a *App) taskDropPlaceholder(p *ui.Painter, r ui.Rect, ids []string, header float32, ink s.Color) {
-	slot := taskDropSlot(r, ids, a.taskCardRect, header, a.taskDragH)
-	pulse := a.taskDragPulse(p)
-	p.Fill(slot, ink.Alpha(.08+.10*pulse), RadiusCard)
-	p.StrokeDashed(ui.Rect{X: slot.X + 1, Y: slot.Y + 1, W: slot.W - 2, H: slot.H - 2}, ink.Alpha(.45+.40*pulse), RadiusCard, 1.5)
-}
-
-// paintTaskDropTarget paints one stage while a card is dragged over it: the
-// wash, and the breathing card-sized slot. A stage the drag may not reach
-// turns red without a slot, so a refused drop is visible before the release.
-func (a *App) paintTaskDropTarget(p *ui.Painter, r ui.Rect, st tasks.State, ids []string, header float32) {
-	a.noteTaskDropSlot(st, r)
-	if _, ok := a.taskDropBackground(st); !ok {
-		return
-	}
-	ink := a.pal.AccentText
-	if !taskMoveAllowed(a.taskDragFrom, st) {
-		ink = a.pal.Danger
-		p.Fill(r, ink.Alpha(.05), RadiusCard)
-		p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ink.Alpha(.6), RadiusCard, 1.5)
-		return
-	}
-	p.Fill(r, ink.Alpha(.04), RadiusCard)
-	a.taskDropPlaceholder(p, r, ids, header, ink)
+func (a *App) taskDropSlot(st tasks.State, before string) {
+	ui.Show(func() bool {
+		d := a.taskDropPreview.Get()
+		return d.target == st && d.before == before && taskMoveAllowed(d.from, st)
+	}, a.taskDropPlaceholderEl)
 }
 
 // paintTaskDropWash is the same wash for a stage that makes room for the
 // dragged card itself: the list puts a placeholder element in its column, so
 // the painter only tints the group and marks a stage the drag cannot reach.
 func (a *App) paintTaskDropWash(p *ui.Painter, r ui.Rect, st tasks.State) {
-	a.noteTaskDropSlot(st, r)
 	if _, ok := a.taskDropBackground(st); !ok {
 		return
 	}
@@ -261,19 +241,18 @@ func (a *App) paintTaskDropWash(p *ui.Painter, r ui.Rect, st tasks.State) {
 // taskDropPlaceholderEl is the list's in-flow placeholder: a card-sized slot
 // that breathes. It is a real child of the group, so the group grows to make
 // room instead of the slot being painted across a card that is already there.
-func (a *App) taskDropPlaceholderEl() ui.Element {
+func (a *App) taskDropPlaceholderEl() {
 	h := a.taskDragH
 	if h <= 0 {
 		h = 44
 	}
-	el := ui.Box().Style(s.Width(s.Fill), s.Height(h), s.Radius(RadiusCard))
+	el := ui.Box().Key("task-drop-slot").Style(s.Width(s.Fill), s.Height(h), s.NoShrink(true), s.Radius(RadiusCard))
 	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		pulse := a.taskDragPulse(p)
 		ink := a.pal.AccentText
 		p.Fill(r, ink.Alpha(.08+.10*pulse), RadiusCard)
 		p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ink.Alpha(.45+.40*pulse), RadiusCard, 1.5)
 	})
-	return el
 }
 
 // openTaskCard opens a card's detail unless the pointer was just dragging it:
@@ -305,7 +284,6 @@ type taskUndoState struct {
 // the rect it was painted at (for the placeholder), the lifted look while it
 // is the one being dragged, and a short accent ring when it just landed.
 func (a *App) paintTaskCardOver(p *ui.Painter, r ui.Rect, tk tasks.Task) {
-	a.noteTaskCardRect(tk.ID, r)
 	if a.taskDragID == tk.ID {
 		a.taskDragH = r.H
 		a.taskDragW = r.W
@@ -386,6 +364,9 @@ func (a *App) paintTaskDragGhost(p *ui.Painter) {
 		h = 56
 	}
 	x, y := a.taskDragX-a.taskDragGrabX, a.taskDragY-a.taskDragGrabY
+	if a.taskDragW > w {
+		x = a.taskDragX - a.taskDragGrabX*w/a.taskDragW
+	}
 	// The ghost never leaves the window it belongs to: its edge stops at the
 	// window's, so a card dragged past the side stays whole and readable.
 	if ww, wh := windowSize(); ww > 0 && wh > 0 {

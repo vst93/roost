@@ -178,6 +178,10 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			last.Delivery.Integration != "not_applicable" &&
 			(last.Delivery.SourceSHA != "" || last.Delivery.CandidateSHA != "")
 		if shouldMerge {
+			if req.CandidateSHA != "" && req.CandidateSHA != last.Delivery.CandidateSHA {
+				writeError(w, http.StatusConflict, "conflict", "candidate changed; refresh before approving")
+				return
+			}
 			if mod == nil {
 				writeError(w, http.StatusNotImplemented, "unsupported", "delivery is not available")
 				return

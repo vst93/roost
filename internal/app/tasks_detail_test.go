@@ -1,6 +1,11 @@
 package app
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +27,7 @@ func detailTestApp(t *testing.T, state tasks.State, runs []tasks.Run, events []t
 		list:   []tasks.Task{tk},
 		host:   &tasks.Host{ID: "h1", MaxConcurrency: 2, Active: 0},
 		task:   tk.ID, detail: &tk,
-		runs:   runs, events: events,
+		runs: runs, events: events,
 	}
 	a.screen.Set(ScreenTasks)
 	return a
@@ -63,6 +68,109 @@ func TestTaskDrawerDragsWiderFromTheHandle(t *testing.T) {
 	tt.ReleaseButton(ui.Point{X: from.X + 100, Y: from.Y}, 0)
 	if got := a.tasksDrawerWidth(); got > wide-80 {
 		t.Fatalf("drawer width after dragging right = %.0f, want about %.0f", got, wide-100)
+	}
+	if got := a.settings.Get().TasksDrawerWidth; got != a.tasksDrawerWidth() {
+		t.Fatalf("saved width = %v, want %v", got, a.tasksDrawerWidth())
+	}
+	tt.Resize(720, 820)
+	tt.Frame()
+	r, ok = tt.Find(S("tasks.drawer.resizeHandle"))
+	if !ok || abs32(r.X+r.W-(36+320)) > 1 {
+		t.Fatalf("resized handle = %+v, want 320 left inside the panel", r)
+	}
+	tt.Resize(1240, 820)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	r, _ = tt.Find(S("tasks.drawer.resizeHandle"))
+	tt.ClickAt(r.Center())
+	tt.ClickCount(r.Center(), 2)
+	if got := a.settings.Get().TasksDrawerWidth; got != start {
+		t.Fatalf("double click saved %v, want %v", got, start)
+	}
+	tt.Resize(640, 820)
+	tt.Frame()
+	if _, ok := tt.Find(S("tasks.drawer.resizeHandle")); ok || !tt.HasText(S("tasks.detail.close")) {
+		t.Fatal("narrow window should show a dismissible full-panel detail")
+	}
+}
+
+func TestTaskEventPages(t *testing.T) {
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("task_id") != "t1" {
+			t.Error("missing task filter")
+		}
+		switch r.URL.Query().Get("after") {
+		case "":
+			events := make([]tasks.Event, 200)
+			for i := range events {
+				events[i].Seq = int64(i + 1)
+			}
+			json.NewEncoder(w).Encode(map[string]any{"events": events, "last": 200})
+		case "200":
+			fmt.Fprint(w, `{"events":[{"seq":210,"kind":"task.agent.reply"}],"last":210}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer svc.Close()
+	events, err := taskEventsAfter(t.Context(), tasks.NewClient(svc.URL, svc.Client(), ""), "t1", 0)
+	if err != nil || len(events) != 201 || events[200].Seq != 210 {
+		t.Fatalf("events=%d err=%v", len(events), err)
+	}
+}
+
+func TestTaskHistoryFiltersAndRunLog(t *testing.T) {
+	reply := strings.Repeat("长", 1300) + "end of reply"
+	events := []tasks.Event{
+		{Seq: 1, RunID: "old", Kind: "task.agent.reply", Payload: map[string]any{"text": reply}},
+		{Seq: 2, RunID: "new", Kind: "run.timeout", Payload: map[string]any{"seconds": float64(90)}},
+	}
+	runs := []tasks.Run{{ID: "old", Seq: 1}, {ID: "two", Seq: 2}, {ID: "three", Seq: 3}, {ID: "new", Seq: 4}}
+	a := detailTestApp(t, tasks.StateDone, runs, events)
+	tt := ui.NewTester(a.View, 1240, 1100)
+	tt.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if tt.HasText("end of reply") {
+		t.Fatal("long reply was not collapsed")
+	}
+	click(S("tasks.events.issues"))
+	if tt.HasExactText(S("tasks.event.agentReply")) || !tt.HasExactText(S("tasks.ev.timeoutLabel")) {
+		t.Fatalf("wrong issue filter: %s %q", a.tasks.eventFilter, tt.Texts())
+	}
+	click(S("tasks.events.messages"))
+	click(S("event.expand"))
+	if !tt.HasText("end of reply") || tt.HasText(S("tasks.ev.timeoutLabel")) {
+		t.Fatal("missing reply tail or wrong message filter")
+	}
+	click(fmt.Sprintf(S("tasks.runNumber"), 1))
+	if a.tasks.detailTab != "runs" || !tt.HasText("end of reply") || tt.HasText(S("tasks.ev.timeoutLabel")) || !tt.HasText(fmt.Sprintf(S("tasks.runNumber"), 4)) {
+		t.Fatal("wrong run log or missing history")
+	}
+}
+
+func TestTaskChangesCommitAndEmptyPatch(t *testing.T) {
+	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{Delivery: tasks.Delivery{CandidateSHA: "abc123"}}}, nil)
+	d := a.tasks
+	d.detailTab = "changes"
+	d.changes = &tasks.TaskChanges{Git: true}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.changes.noFiles")) || tt.HasText(S("tasks.changes.noChanges")) {
+		t.Fatal("missing candidate-only message")
+	}
+	d.changes.Files = []tasks.ChangeFile{{Path: "logo.png", Status: "A"}}
+	d.patchPath = "logo.png"
+	d.patchLoaded = true
+	a.refresh()
+	tt.Frame()
+	if !tt.HasText(S("tasks.changes.A")) || !tt.HasText(S("tasks.changes.noPatch")) {
+		t.Fatal("empty file patch appears to still be loading")
 	}
 }
 
@@ -135,14 +243,14 @@ func TestReviewNextStepCardAndButtons(t *testing.T) {
 	}
 }
 
-// A review task with a candidate offers accept, merge and push on the card.
+// An unmerged candidate cannot be pushed as the target branch yet.
 func TestReviewNextStepCardOffersDelivery(t *testing.T) {
 	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunDone,
 		Delivery: tasks.Delivery{Integration: "unmerged", CandidateSHA: "abc1234567890"}}}, nil)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.action.accept")) || !tt.HasText(S("tasks.action.merge")) || !tt.HasText(S("tasks.action.push")) {
-		t.Fatalf("review with candidate missing Accept/Merge/Push; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.action.accept")) || !tt.HasText(S("tasks.action.merge")) || tt.HasText(S("tasks.action.push")) {
+		t.Fatalf("unmerged review should offer Accept/Merge only; texts = %q", tt.Texts())
 	}
 }
 

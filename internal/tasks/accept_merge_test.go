@@ -121,6 +121,10 @@ func TestAcceptMergesWhenAutoMergeOn(t *testing.T) {
 	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
 		t.Fatalf("main moved to %s before accept (was %s)", got, mainBefore)
 	}
+	stale := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/approve", `{"candidate_sha":"deadbeef"}`, nil)
+	if stale.Code != http.StatusConflict || strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")) != mainBefore {
+		t.Fatalf("stale candidate should not merge: %d %s", stale.Code, stale.Body.String())
+	}
 	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/accept", "", nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"done"`) {
 		t.Fatalf("accept status=%d body=%s", rec.Code, rec.Body.String())

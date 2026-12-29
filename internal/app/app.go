@@ -503,27 +503,29 @@ type App struct {
 	tasksDrawerStartW   float32
 	// task drag: which ticket is being dragged from which stage, the stage
 	// under the pointer and the drop targets seen in the last paint.
-	taskDragID     string
-	taskDragFrom   tasks.State
-	taskDragStartX float32
-	taskDragStartY float32
-	taskDragActive bool
-	taskDragTarget tasks.State
-	taskDragH      float32
-	taskDragEndAt  time.Time
-	taskDragX      float32
-	taskDragY      float32
-	taskDragGrabX  float32
-	taskDragGrabY  float32
-	taskDragW      float32
+	taskDragID      string
+	taskDragFrom    tasks.State
+	taskDragStartX  float32
+	taskDragStartY  float32
+	taskDragActive  bool
+	taskDragTarget  tasks.State
+	taskDropPreview *ui.Signal[taskDropPreview]
+	taskDragH       float32
+	taskDragEndAt   time.Time
+	taskDragX       float32
+	taskDragY       float32
+	taskDragGrabX   float32
+	taskDragGrabY   float32
+	taskDragW       float32
 	// taskMovedFlash is the card that just landed, lit for a moment so the
 	// eye finds it in its new stage.
 	taskMovedFlash taskMovedFlash
 	// taskUndo is the move the toast offers to take back.
 	taskUndo                   *taskUndoState
 	taskUndoSeq                int
-	taskDropRect               map[tasks.State]ui.Rect
-	taskCardRect               map[string]ui.Rect
+	taskDropGroups             map[tasks.State]ui.Element
+	taskCards                  map[string]ui.Element
+	taskGhost                  ui.Element
 	taskDragHint               string
 	taskDragHintSeq            int
 	sidebarResizeSnap          bool

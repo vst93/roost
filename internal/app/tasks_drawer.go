@@ -50,12 +50,12 @@ func (a *App) windowWidth() float32 {
 
 func (a *App) clampTasksDrawerWidth(w float32) float32 {
 	if ww := a.windowWidth(); ww > 0 {
+		if ww*0.9 < tasksDrawerMin+tasksDrawerListMin {
+			return ww * 0.9
+		}
 		maxW := ww*0.9 - tasksDrawerListMin
 		if maxW > tasksDrawerMax {
 			maxW = tasksDrawerMax
-		}
-		if maxW < tasksDrawerMin {
-			maxW = tasksDrawerMin
 		}
 		if w > maxW {
 			w = maxW
@@ -85,9 +85,6 @@ func (a *App) saveTasksDrawerWidth() {
 // reads the signal, so a drag moves the drawer without rebuilding the element
 // under the pointer (a rebuild would drop the pointer's capture).
 func (a *App) tasksDrawerWidthNow() float32 {
-	if a.tasksDrawerSig == nil {
-		a.tasksDrawerSig = ui.NewSignal(a.tasksDrawerWidth())
-	}
 	return a.tasksDrawerSig.Get()
 }
 

@@ -98,6 +98,45 @@ func TestPhoneTasksHomeRedesign(t *testing.T) {
 		}
 		return false
 	})
+	tt.Frame()
+	if err := tt.Click(S("tasks.new")); err != nil || !a.tasks.creating {
+		t.Fatalf("phone new task button: %v", err)
+	}
+}
+
+func TestPhoneTaskDetailSwipe(t *testing.T) {
+	for _, state := range []tasks.State{tasks.StateBlocked, tasks.StateQueued, tasks.StateReview} {
+		t.Run(string(state), func(t *testing.T) {
+			a := detailTestApp(t, state, []tasks.Run{{ID: "r1", Seq: 1, Workspace: tasks.Workspace{WorkspaceID: "w1"}, Delivery: tasks.Delivery{CandidateSHA: "abc123"}}}, nil)
+			a.platform = "android"
+			tt := ui.NewTester(a.View, 390, 844)
+			tt.Frame()
+			for _, label := range []string{S("tasks.action.openSession"), S("tasks.next.cancel"), S("tasks.tab.changes")} {
+				r, ok := tt.Find(label)
+				if !ok || r.X < 0 || r.X+r.W > 390 || r.Y+r.H > 844 {
+					t.Fatalf("%s off screen: %+v, %q", label, r, tt.Texts())
+				}
+			}
+			back, ok := tt.Find(S("tasks.back"))
+			if !ok {
+				t.Fatal("no back button")
+			}
+			start := ui.Point{X: 195, Y: back.Center().Y}
+			for _, delta := range []ui.Point{{X: 80, Y: 10}, {Y: 90}} {
+				if a.tasks.task == "" {
+					t.Fatal("horizontal drag dismissed detail")
+				}
+				end := ui.Point{X: start.X + delta.X, Y: start.Y + delta.Y}
+				tt.FingerDown(start)
+				tt.FingerMove(end)
+				tt.FingerUp(end)
+				tt.Frame()
+			}
+			if a.tasks.task != "" || !a.tasks.open {
+				t.Fatal("swipe did not return to list")
+			}
+		})
+	}
 }
 
 // The phone detail page offers the state pill as a menu instead of a form.
@@ -124,11 +163,11 @@ func TestPhoneTaskDetailStateMenu(t *testing.T) {
 		t.Fatalf("open the state menu: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click(moveStateLabel("done")); err != nil {
-		t.Fatalf("pick the done state: %v", err)
+	if err := tt.Click(moveStateLabel("backlog")); err != nil {
+		t.Fatalf("pick the backlog state: %v", err)
 	}
 	waitForApp(t, a, func() bool { return len(calls()) > 0 })
-	if got := calls()[0]; got != `POST /v1/tasks/t1/move {"state":"done"}` {
-		t.Fatalf("move call = %s, want POST /v1/tasks/t1/move {\"state\":\"done\"}", got)
+	if got := calls()[0]; got != `POST /v1/tasks/t1/move {"state":"backlog"}` {
+		t.Fatalf("move call = %s, want POST /v1/tasks/t1/move {\"state\":\"backlog\"}", got)
 	}
 }

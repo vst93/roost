@@ -178,15 +178,13 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 	}
 	type extra struct{ key, action string }
 	var extras []extra
-	if d.State == tasks.StateReview && a.taskHasCandidate(t) {
-		extras = []extra{{"tasks.action.merge", "merge"}, {"tasks.action.push", "push"}}
-	}
-	if d.State == tasks.StateDone && len(t.runs) > 0 {
+	if (d.State == tasks.StateReview || d.State == tasks.StateDone) && len(t.runs) > 0 {
 		last := t.runs[len(t.runs)-1]
-		if last.Delivery.Integration == "unmerged" {
+		sp, known := a.taskSpaceByID(t, d.SpaceID)
+		if a.taskHasCandidate(t) && last.Workspace.Kind != "direct" && last.Delivery.Integration != "merged" && last.Delivery.Integration != "not_applicable" {
 			extras = append(extras, extra{"tasks.action.merge", "merge"})
 		}
-		if last.Delivery.Integration == "merged" && !last.Delivery.Pushed {
+		if last.Delivery.Integration == "merged" && !last.Delivery.Pushed && (!known || strings.TrimSpace(sp.Remote) != "") {
 			extras = append(extras, extra{"tasks.action.push", "push"})
 		}
 	}
@@ -255,11 +253,10 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 // push: a run that answered without touching files has nothing to deliver.
 func (a *App) taskHasCandidate(t *tasksOverview) bool {
 	if len(t.runs) == 0 {
-		return true
+		return false
 	}
 	last := t.runs[len(t.runs)-1]
-	return last.Delivery.Integration == "unmerged" ||
-		last.Delivery.CandidateSHA != "" || last.Delivery.SourceSHA != ""
+	return last.Delivery.CandidateSHA != "" || last.Delivery.SourceSHA != ""
 }
 
 // taskDetailFollowUp is the dialog at the bottom of the detail: a regular
@@ -339,9 +336,53 @@ func (a *App) taskDetailEvents(t *tasksOverview) {
 		ui.Text(S("tasks.events.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		return
 	}
-	for _, ev := range t.events {
-		a.taskTimelineRow(ev)
+	ui.Row().Style(s.Gap(Space4), s.Width(s.Fill), s.Wrap(true)).Children(func() {
+		for _, filter := range []string{"all", "messages", "issues"} {
+			active := t.eventFilter == filter || filter == "all" && t.eventFilter == ""
+			a.tasksChip(S("tasks.events."+filter), active, func() {
+				t.eventFilter = filter
+				t.earlierEvents = 0
+				a.refresh()
+			})
+		}
+	})
+	const batch = 20
+	var visible []tasks.Event
+	for i := len(t.events) - 1; i >= 0; i-- {
+		ev := t.events[i]
+		if t.eventFilter == "messages" && !taskMessage(ev.Kind) || t.eventFilter == "issues" && !taskIssue(ev) {
+			continue
+		}
+		if len(visible) == batch+t.earlierEvents {
+			a.button(S("tasks.events.earlier")).OnClick(func() {
+				t.earlierEvents += batch
+				a.refresh()
+			})
+			break
+		}
+		visible = append(visible, ev)
 	}
+	if len(visible) == 0 {
+		ui.Text(S("tasks.events.noMatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+	}
+	for i := len(visible) - 1; i >= 0; i-- {
+		a.taskTimelineRow(t, visible[i], false)
+	}
+}
+
+func taskMessage(kind string) bool {
+	return kind == "task.agent.reply" || kind == "task.comment" || kind == "task.steer"
+}
+
+func taskIssue(ev tasks.Event) bool {
+	switch ev.Kind {
+	case "run.timeout", "run.interrupted", "cleanup.failed", "task.retry":
+		return true
+	case "run.state", "task.state":
+		to := payloadField(ev.Payload, "to")
+		return to == "blocked" || to == "failed"
+	}
+	return false
 }
 
 // taskEventLook is the label and colour a timeline entry carries.
@@ -370,7 +411,7 @@ func (a *App) taskEventLook(kind string) (string, s.Color) {
 	case "task.pushed":
 		return S("tasks.ev.push"), a.pal.Done
 	case "run.timeout":
-		return S("tasks.ev.timeout"), a.pal.Danger
+		return S("tasks.ev.timeoutLabel"), a.pal.Danger
 	case "run.interrupted":
 		return S("tasks.ev.interrupted"), a.pal.Danger
 	case "cleanup.done", "cleanup.skipped", "cleanup.failed":
@@ -503,10 +544,9 @@ func atoiSafe(v string) int {
 // taskTimelineRow draws one entry: a dot on a rail, the event's name and time,
 // and its sentence. A bot reply or a person's note reads as a bubble, because
 // it is a message rather than a state change.
-func (a *App) taskTimelineRow(ev tasks.Event) {
+func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 	label, ink := a.taskEventLook(ev.Kind)
 	body := strings.TrimSpace(a.taskEventBody(ev))
-	message := ev.Kind == "task.agent.reply" || ev.Kind == "task.comment" || ev.Kind == "task.steer"
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
 		rail := ui.Box().Style(s.Width(14), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(20))
 		rail.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -521,20 +561,51 @@ func (a *App) taskTimelineRow(ev tasks.Event) {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				ui.Text(label).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(ink), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				if !inRun && ev.RunID != "" {
+					for _, run := range t.runs {
+						if run.ID == ev.RunID {
+							a.button(fmt.Sprintf(S("tasks.runNumber"), run.Seq)).OnClick(func() {
+								t.expandedRun = run.ID
+								a.selectDetailTab("runs")
+							})
+							break
+						}
+					}
+				}
 				ui.Text(taskEventTime(ev.TS)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true))
 			})
 			if body == "" {
 				return
 			}
-			if message {
+			if taskMessage(ev.Kind) && !inRun {
 				ui.Column().Style(
-					s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusControl), s.Background(a.pal.Elevated),
+					s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8, Space12), s.Radius(RadiusControl), s.Background(a.pal.Elevated),
 				).Children(func() {
-					ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text))
+					lines := strings.SplitN(clipRunes(body, 320), "\n", 7)
+					preview := strings.Join(lines[:min(6, len(lines))], "\n")
+					expanded := t.expandedEvent == ev.Seq
+					if preview == body || expanded {
+						ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text)).Selectable()
+					} else {
+						ui.Text(preview+"…").Style(s.FontSize(12), s.TextColor(a.pal.Text))
+					}
+					if preview != body {
+						key := "event.expand"
+						if expanded {
+							key = "queue.collapse"
+						}
+						a.button(S(key)).OnClick(func() {
+							t.expandedEvent = ev.Seq
+							if expanded {
+								t.expandedEvent = 0
+							}
+							a.refresh()
+						})
+					}
 				})
 				return
 			}
-			ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+			ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text2)).Selectable()
 		})
 	})
 }

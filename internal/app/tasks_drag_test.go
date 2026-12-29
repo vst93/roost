@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/tasks"
 )
@@ -22,13 +23,15 @@ func TestTaskDragMovesAndRefuses(t *testing.T) {
 	a := newTasksMockApp(t, svc, "board")
 	tk := list[0]
 
-	// Pretend the board painted its columns: the queued column sits right of
-	// the backlog one and the done column further right.
-	a.taskDropRect = map[tasks.State]ui.Rect{
-		tasks.StateBacklog: {X: 0, Y: 0, W: 200, H: 400},
-		tasks.StateQueued:  {X: 220, Y: 0, W: 200, H: 400},
-		tasks.StateDone:    {X: 440, Y: 0, W: 200, H: 400},
-	}
+	a.taskDropGroups = map[tasks.State]ui.Element{}
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Gap(20)).Children(func() {
+			for _, st := range []tasks.State{tasks.StateBacklog, tasks.StateQueued, tasks.StateDone} {
+				a.taskDropGroups[st] = ui.Box().Style(s.Width(200), s.Height(400))
+			}
+		})
+	}, 680, 400)
+	tt.Frame()
 	ev := func(kind ui.PointerEventKind, x, y float32) ui.PointerEvent {
 		return ui.PointerEvent{Kind: kind, Button: 0, Window: ui.Point{X: x, Y: y}}
 	}
@@ -114,9 +117,10 @@ func TestListDragBetweenGroups(t *testing.T) {
 	if !ok {
 		t.Fatalf("list missing the backlog card")
 	}
-	target, ok := a.taskDropRect[tasks.StateQueued]
+	group, ok := a.taskDropGroups[tasks.StateQueued]
+	target := group.Bounds()
 	if !ok {
-		t.Fatalf("no queued drop target recorded: %+v view=%q texts=%q", a.taskDropRect, a.tasks.view, tt.Texts())
+		t.Fatalf("no queued drop target recorded: view=%q texts=%q", a.tasks.view, tt.Texts())
 	}
 	p0 := ui.Point{X: from.X + from.W/2, Y: from.Y + from.H/2}
 	p1 := ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2}
@@ -139,27 +143,67 @@ func TestListDragBetweenGroups(t *testing.T) {
 	}
 }
 
-// The drop placeholder sits after the cards already in the target stage, and
-// stays inside the stage when the stage is already full.
-func TestTaskDropSlotSitsAfterCards(t *testing.T) {
-	col := ui.Rect{X: 10, Y: 20, W: 220, H: 400}
-	cards := map[string]ui.Rect{"a": {X: 18, Y: 50, W: 204, H: 60}, "b": {X: 18, Y: 118, W: 204, H: 60}}
-	slot := taskDropSlot(col, []string{"a", "b"}, cards, 28, 60)
-	if slot.Y != 118+60+Space8 {
-		t.Fatalf("slot Y = %.0f, want after the last card", slot.Y)
+func TestTaskDragPreviewMovesCards(t *testing.T) {
+	for _, view := range []string{"board", "list"} {
+		t.Run(view, func(t *testing.T) {
+			list := []tasks.Task{{ID: "b", SpaceID: "sp1", Title: "Source", State: tasks.StateBacklog}, {ID: "q", SpaceID: "sp1", Title: "Target", State: tasks.StateQueued}}
+			svc, calls, _ := cardMenuMockServer(t, list)
+			a := newTasksMockApp(t, svc, view)
+			a.refreshTasks()
+			waitForApp(t, a, func() bool { return len(a.tasks.list) == 2 && !a.tasks.loading })
+			tt := ui.NewTester(a.View, 1400, 920)
+			tt.Frame()
+			tt.Advance(time.Second)
+			from := a.taskCards["b"].Bounds().Center()
+			card := a.taskCards["q"].Bounds()
+			target := card.Center()
+			target.Y = card.Y + 2
+			tt.Press(from, 0)
+			tt.MoveTo(target)
+			tt.Frame()
+			tt.Advance(250 * time.Millisecond)
+			if a.taskCards["q"].Bounds().Y <= card.Y+10 {
+				t.Fatalf("no room made for placeholder: before=%+v now=%+v preview=%+v", card, a.taskCards["q"].Bounds(), a.taskDropPreview.Peek())
+			}
+			tt.CancelPress()
+			tt.Frame()
+			tt.Advance(250 * time.Millisecond)
+			if a.taskDragActive || len(calls()) != 0 || a.tasks.busy || abs32(a.taskCards["q"].Bounds().Y-card.Y) > 1 {
+				t.Fatal("cancel left a move or slot behind")
+			}
+		})
 	}
-	if slot.W != col.W-2*Space8 || slot.H != 60 {
-		t.Fatalf("slot size = %.0fx%.0f", slot.W, slot.H)
+}
+
+func TestTaskListDropOnEmptyDoneAcceptsReview(t *testing.T) {
+	list := []tasks.Task{{ID: "review", SpaceID: "sp1", Title: "Ready", State: tasks.StateReview}}
+	svc, calls, _ := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "list")
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return len(a.tasks.list) == 1 && !a.tasks.loading })
+	tt := ui.NewTester(a.View, 1240, 920)
+	tt.Frame()
+	tt.Advance(time.Second)
+	from := a.taskCards["review"].Bounds().Center()
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 20, Y: from.Y})
+	tt.Frame()
+	target := a.taskDropGroups[tasks.StateDone].Bounds()
+	if target.H <= 0 {
+		t.Fatal("empty Done not offered")
 	}
-	// Empty stage: right under the heading.
-	empty := taskDropSlot(col, nil, nil, 28, 60)
-	if empty.Y != col.Y+28+Space8 {
-		t.Fatalf("empty slot Y = %.0f, want just under the heading", empty.Y)
+	tt.MoveTo(target.Center())
+	tt.Frame()
+	if a.taskDropGroups[tasks.StateDone].Bounds().H <= target.H {
+		t.Fatal("empty Done missing placeholder")
 	}
-	// Short stage: the slot is squeezed to stay inside it.
-	short := taskDropSlot(ui.Rect{X: 0, Y: 0, W: 200, H: 40}, nil, nil, 28, 60)
-	if short.H <= 0 || short.Y+short.H > 40-Space8 {
-		t.Fatalf("short slot = %+v", short)
+	tt.Release(target.Center())
+	waitForApp(t, a, func() bool { return len(calls()) > 0 })
+	if !strings.HasPrefix(calls()[0], "POST /v1/tasks/review/accept ") {
+		t.Fatalf("review bypassed acceptance: %v", calls())
+	}
+	if taskMoveAllowed(tasks.StateBlocked, tasks.StateDone) || taskMoveAllowed(tasks.StateRunning, tasks.StateBacklog) {
+		t.Fatal("unsafe stage change allowed")
 	}
 }
 

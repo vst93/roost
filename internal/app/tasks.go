@@ -394,10 +394,14 @@ type tasksOverview struct {
 	// Detail view: task is the open task id, empty shows the list.
 	task string
 	// detailRev guards only detail reads, so a list refresh does not drop them.
-	detailRev int
-	detail    *tasks.Task
-	runs      []tasks.Run
-	events    []tasks.Event
+	detailRev     int
+	detail        *tasks.Task
+	runs          []tasks.Run
+	events        []tasks.Event
+	eventFilter   string
+	earlierEvents int
+	expandedRun   string
+	expandedEvent int64
 	// lastReply keeps the newest agent reply per task id, read from the events
 	// the detail view already loads; list and board cards show it.
 	lastReply map[string]string
@@ -410,6 +414,7 @@ type tasksOverview struct {
 	changesErr  string
 	patch       string
 	patchErr    string
+	patchLoaded bool
 	patchPath   string
 	busy        bool
 	actionErr   string
@@ -1163,6 +1168,11 @@ func (a *App) openTaskDetail(id string) {
 		return
 	}
 	t.task = id
+	t.followUp = ""
+	t.followUpSig = nil
+	t.followUpErr = ""
+	t.followUpBusy = false
+	t.detailScroll = ui.NewScrollState()
 	t.detail = nil
 	t.runs = nil
 	t.events = nil
@@ -1172,6 +1182,10 @@ func (a *App) openTaskDetail(id string) {
 	t.moveState = ""
 	t.moveSig = nil
 	t.detailTab = "activity"
+	t.eventFilter = ""
+	t.earlierEvents = 0
+	t.expandedRun = ""
+	t.expandedEvent = 0
 	t.changes = nil
 	t.changesErr = ""
 	t.patch = ""
@@ -1197,7 +1211,7 @@ func (a *App) openTaskDetail(id string) {
 		task, runs, err := cl.GetTask(ctx, id)
 		var events []tasks.Event
 		if err == nil {
-			events, _, err = cl.ListEvents(ctx, tasks.EventFilter{TaskID: id})
+			events, err = taskEventsAfter(ctx, cl, id, 0)
 		}
 		a.updateQuiet(func() {
 			cur := a.tasks
@@ -1212,7 +1226,7 @@ func (a *App) openTaskDetail(id string) {
 			} else {
 				cur.detail = &task
 				cur.runs = runs
-				cur.events = tailEvents(events, 20)
+				cur.events = events
 				cur.recordLastReply(id, events)
 			}
 			a.bump()
@@ -1297,6 +1311,7 @@ func (a *App) toggleTaskPatch(path string) {
 	}
 	id := t.task
 	t.patchPath = path
+	t.patchLoaded = false
 	t.patch = ""
 	t.patchErr = ""
 	a.refresh()
@@ -1320,6 +1335,7 @@ func (a *App) toggleTaskPatch(path string) {
 				cur.patch = ""
 			} else {
 				cur.patchErr = ""
+				cur.patchLoaded = true
 				cur.patch = patch
 			}
 			a.bump()
@@ -1340,6 +1356,10 @@ func (a *App) reloadTaskDetail(id string) {
 	}
 	t.detailRev++
 	rev := t.detailRev
+	var after int64
+	if len(t.events) > 0 {
+		after = t.events[len(t.events)-1].Seq
+	}
 	parent := a.ctx
 	if parent == nil {
 		parent = context.Background()
@@ -1351,7 +1371,7 @@ func (a *App) reloadTaskDetail(id string) {
 		task, runs, err := cl.GetTask(ctx, id)
 		var events []tasks.Event
 		if err == nil {
-			events, _, err = cl.ListEvents(ctx, tasks.EventFilter{TaskID: id})
+			events, err = taskEventsAfter(ctx, cl, id, after)
 		}
 		a.updateQuiet(func() {
 			cur := a.tasks
@@ -1365,7 +1385,7 @@ func (a *App) reloadTaskDetail(id string) {
 			cur.sessionHint = ""
 			cur.detail = &task
 			cur.runs = runs
-			cur.events = tailEvents(events, 20)
+			cur.events = append(cur.events, events...)
 			cur.recordLastReply(id, events)
 			a.bump()
 		})
@@ -1373,12 +1393,21 @@ func (a *App) reloadTaskDetail(id string) {
 	a.loadTaskChanges()
 }
 
-// tailEvents keeps the newest n events in seq order.
-func tailEvents(events []tasks.Event, n int) []tasks.Event {
-	if len(events) <= n {
-		return events
+// Events are append-only, oldest first. Poll only beyond the last loaded page.
+func taskEventsAfter(ctx context.Context, cl *tasks.Client, id string, after int64) ([]tasks.Event, error) {
+	const limit = 200
+	var events []tasks.Event
+	for {
+		page, last, err := cl.ListEvents(ctx, tasks.EventFilter{TaskID: id, After: after, Limit: limit})
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, page...)
+		if len(page) < limit || last <= after {
+			return events, nil
+		}
+		after = last
 	}
-	return events[len(events)-n:]
 }
 
 // recordLastReply keeps the newest agent reply of one task, taken from the
@@ -1395,13 +1424,12 @@ func (t *tasksOverview) recordLastReply(id string, events []tasks.Event) {
 		if t.lastReply == nil {
 			t.lastReply = map[string]string{}
 		}
-		t.lastReply[id] = text
+		t.lastReply[id] = clipRunes(text, 1200)
 		return
 	}
 }
 
-// taskEventReplyText is the agent's answer carried by a task.agent.reply
-// event, clipped to 1200 characters.
+// taskEventReplyText returns the entire reply retained by the server.
 func taskEventReplyText(ev tasks.Event) string {
 	text := ""
 	switch v := ev.Payload.(type) {
@@ -1423,15 +1451,7 @@ func taskEventReplyText(ev tasks.Event) string {
 			text = body.Text
 		}
 	}
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return ""
-	}
-	runes := []rune(text)
-	if len(runes) > 1200 {
-		return string(runes[:1200]) + "…"
-	}
-	return text
+	return strings.TrimSpace(text)
 }
 
 // taskReplySummary folds a reply onto one line, clipped to 80 characters for
@@ -1597,103 +1617,43 @@ func (a *App) taskAction(action string) {
 // runTaskAction posts the action in the background; approve carries candidate.
 func (a *App) runTaskAction(id, action, candidate string) {
 	t := a.tasks
-	env, ok := a.tasksEnvByID(t.env)
-	if !ok {
-		t.actionErr = S("tasks.noEnv")
-		a.refresh()
-		return
-	}
-	t.busy = true
-	t.actionErr = ""
-	t.sessionHint = ""
 	t.detailRev++
-	rev := t.detailRev
-	a.refresh()
-	parent := a.ctx
-	if parent == nil {
-		parent = context.Background()
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
-		defer cancel()
-		cl := tasks.NewClient(env.Base, env.hc, env.Token)
-		var err error
+	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
 		if action == "approve" {
-			_, err = cl.ApproveTask(ctx, id, candidate)
-		} else {
-			_, _, err = cl.TaskAction(ctx, id, action, "")
+			_, err := cl.ApproveTask(ctx, id, candidate)
+			return err
 		}
-		a.updateQuiet(func() {
-			cur := a.tasks
-			if cur == nil || cur.detailRev != rev || cur.task != id {
-				return
-			}
-			cur.busy = false
-			if err != nil {
-				cur.actionErr = err.Error()
-				a.bump()
-				return
-			}
-			a.refreshTasks()
+		_, _, err := cl.TaskAction(ctx, id, action, "")
+		return err
+	}, func() {
+		if t.open && t.task == id {
 			a.reloadTaskDetail(id)
-		})
-	}()
+		}
+	})
 }
 
-// runTaskMove moves the open task to state through the manual move action,
-// then reloads the list and the detail.
 func (a *App) runTaskMove(id, state string) {
 	t := a.tasks
-	if t == nil || t.busy || state == "" {
+	if t == nil || t.busy || t.detail == nil || t.detail.ID != id || !taskMoveAllowed(t.detail.State, tasks.State(state)) {
 		return
 	}
-	env, ok := a.tasksEnvByID(t.env)
-	if !ok {
-		t.actionErr = S("tasks.noEnv")
-		a.refresh()
+	if state == string(tasks.StateDone) {
+		a.taskAction("approve")
 		return
 	}
-	prev, hadDetail := tasks.State(""), false
-	if t.detail != nil && t.detail.ID == id {
-		prev, hadDetail = t.detail.State, true
-	}
-	title := shortTaskID(id)
-	if hadDetail {
-		title = taskNumberLabel(*t.detail)
-	}
-	t.busy = true
-	t.actionErr = ""
-	t.sessionHint = ""
+	prev, title := t.detail.State, taskNumberLabel(*t.detail)
 	t.detailRev++
-	rev := t.detailRev
-	a.refresh()
-	parent := a.ctx
-	if parent == nil {
-		parent = context.Background()
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
-		defer cancel()
-		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
 		_, _, err := cl.TaskAction(ctx, id, "move", state)
-		a.updateQuiet(func() {
-			cur := a.tasks
-			if cur == nil || cur.detailRev != rev || cur.task != id {
-				return
-			}
-			cur.busy = false
-			if err != nil {
-				cur.actionErr = err.Error()
-				a.bump()
-				return
-			}
-			if hadDetail && prev != tasks.State(state) {
-				a.armTaskUndo(id, title, prev, tasks.State(state))
-			}
-			a.refreshTasks()
-			a.openTaskDetail(id)
-		})
-	}()
+		return err
+	}, func() {
+		if taskMoveAllowed(tasks.State(state), prev) && prev != tasks.StateDone {
+			a.armTaskUndo(id, title, prev, tasks.State(state))
+		}
+		if t.open && t.task == id {
+			a.reloadTaskDetail(id)
+		}
+	})
 }
 
 // sendTaskFollowUp posts the detail view's bottom input with the chosen mode:
@@ -1716,6 +1676,7 @@ func (a *App) sendTaskFollowUp() {
 	}
 	id := t.detail.ID
 	state := t.detail.State
+	draft := t.followUpSig
 	action := followActionFor(state)
 	t.followUpBusy = true
 	t.followUpErr = ""
@@ -1731,7 +1692,15 @@ func (a *App) sendTaskFollowUp() {
 		_, _, err := cl.TaskAction(ctx, id, action, text)
 		a.updateQuiet(func() {
 			cur := a.tasks
-			if cur == nil {
+			if cur != t {
+				return
+			}
+			if cur.task != id || cur.followUpSig != draft {
+				if err == nil {
+					a.refreshTasks()
+				} else {
+					a.toastErr(err.Error())
+				}
 				return
 			}
 			cur.followUpBusy = false
@@ -1933,18 +1902,16 @@ func (a *App) tasksPageView() {
 }
 
 // tasksWindowView draws the desktop floating window: nine tenths of the
-// window in each direction, centred over the page behind it. It is keyed on
-// whether the panel is open so the layer and everything in it survive ordinary
-// frames; only the body below rebuilds, and only when its own state moves.
+// window in each direction. Recompute the panel and scrim together on resize.
 func (a *App) tasksWindowView() {
-	ui.DynamicOn(func() bool {
+	ui.DynamicOn(func() ui.Size {
 		a.rev.Get()
-		return a.tasks != nil && a.tasks.open && !a.phone()
-	}, func(open bool) {
-		if !open {
-			return
+		if a.tasks == nil || !a.tasks.open || a.phone() {
+			return ui.Size{}
 		}
-		w, h := windowSize()
+		return ui.Current().Size().Get()
+	}, func(size ui.Size) {
+		w, h := size.Width, size.Height
 		if w <= 0 || h <= 0 {
 			return
 		}
@@ -1993,18 +1960,25 @@ func (a *App) tasksWindowView() {
 						s.Height(func() float32 { return ph - a.tasksHeaderH }),
 						s.ZIndex(19),
 					).OnClick(func() { a.closeTaskDetail() })
+					a.tasksDrawerSig = ui.NewSignal(a.tasksDrawerWidth())
+					handleW := float32(6)
+					if pw < tasksDrawerMin+tasksDrawerListMin {
+						handleW = 0
+					}
 					leftFn := func() float32 { return (w-pw)/2 + pw - a.tasksDrawerWidthNow() }
 					widthFn := func() float32 { return a.tasksDrawerWidthNow() }
 					topFn := func() float32 { return (h-ph)/2 + a.tasksHeaderH }
 					heightFn := func() float32 { return ph - a.tasksHeaderH }
 					ui.Row().Style(
 						s.Position(s.Absolute),
-						s.Left(func() float32 { return leftFn() - 6 }),
+						s.Left(func() float32 { return leftFn() - handleW }),
 						s.Top(topFn), s.Height(heightFn),
-						s.Width(func() float32 { return widthFn() + 6 }),
+						s.Width(func() float32 { return widthFn() + handleW }),
 						s.ZIndex(20), s.Align(s.Stretch),
 					).Children(func() {
-						a.tasksDrawerHandle()
+						if handleW > 0 {
+							a.tasksDrawerHandle()
+						}
 						ui.Column().Style(
 							s.Grow(1), s.MinWidth(0), s.Padding(Space16), s.Gap(Space12),
 							s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
@@ -2019,7 +1993,7 @@ func (a *App) tasksWindowView() {
 				// drawer included: it is the thing the pointer is holding.
 				ui.Box().Style(
 					s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.ZIndex(25),
-				).IgnoreInput(true).DrawOver(func(p *ui.Painter, r ui.Rect) {
+				).Ref(&a.taskGhost).IgnoreInput(true).DrawOver(func(p *ui.Painter, r ui.Rect) {
 					a.paintTaskDragGhost(p)
 				})
 			})
@@ -2279,6 +2253,7 @@ func (a *App) tasksSignature() string {
 		}
 	}
 	fmt.Fprintf(&b, "dt:%s:%s:%s:%d:%s|", t.detailTab, t.changesErr, t.patchPath, len(t.patch), t.patchErr)
+	fmt.Fprintf(&b, "history:%s:%d:%s:%d:%t|", t.eventFilter, t.earlierEvents, t.expandedRun, t.expandedEvent, t.patchLoaded)
 	if t.changes != nil {
 		c := t.changes
 		fmt.Fprintf(&b, "ch:%t:%s:%s:%t:%s:%d:%d|", c.Git, c.Branch, c.Integration, c.Truncated, c.Note, len(c.Files), len(c.Commits))
@@ -2295,8 +2270,8 @@ func (a *App) tasksSignature() string {
 	for _, r := range t.runs {
 		fmt.Fprintf(&b, "r:%s:%s:%s:%s:%t:%s:%s;", r.ID, r.State, r.Delivery.CandidateSHA, r.Delivery.Integration, r.Delivery.Pushed, r.Workspace.WorkspaceID, r.Delivery.Note)
 	}
-	for _, ev := range t.events {
-		fmt.Fprintf(&b, "v:%d:%s;", ev.Seq, ev.Kind)
+	if n := len(t.events); n > 0 {
+		fmt.Fprintf(&b, "v:%d:%d;", n, t.events[n-1].Seq)
 	}
 	for _, e := range a.usableTaskEnvs() {
 		fmt.Fprintf(&b, "e:%s:%s;", e.Source, e.Name)
@@ -2535,16 +2510,18 @@ func (a *App) tasksStatePill(st tasks.State) ui.Element {
 	)
 }
 
-// taskStatePillMenu makes the state pill itself the move menu: every state but
-// the one the task is in, each calling the move endpoint.
+// The state menu follows the same moves as dropping a card.
 func (a *App) taskStatePillMenu(t *tasksOverview, d tasks.Task) ui.Element {
 	pill := a.tasksStatePill(d.State).Label(S("tasks.state.menu"))
 	return a.menuButton(pill, func(m *appMenu) {
 		for _, v := range moveStates {
-			if v == string(d.State) {
+			if !taskMoveAllowed(d.State, tasks.State(v)) {
 				continue
 			}
-			v := v
+			if v == string(tasks.StateDone) {
+				m.Item(S("tasks.action.accept")).OnClick(func() { a.taskAction("approve") })
+				continue
+			}
 			m.Item(moveStateLabel(v)).OnClick(func() {
 				a.runTaskMove(d.ID, v)
 			})
@@ -3238,7 +3215,7 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok 
 		err := call(ctx, cl)
 		a.updateQuiet(func() {
 			cur := a.tasks
-			if cur == nil {
+			if cur != t {
 				return
 			}
 			cur.busy = false
@@ -3377,13 +3354,18 @@ func (a *App) taskCardMenu(t *tasksOverview, tk tasks.Task) func(*appMenu) {
 			m.Item(S("tasks.card.move.todo")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
 			m.Item(S("tasks.action.accept")).OnClick(func() { a.acceptTaskAction(tk.ID) })
 			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
-		case tasks.StateRunning, tasks.StateBlocked, tasks.StateIntegrating:
+		case tasks.StateBlocked:
+			m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
+			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+		case tasks.StateRunning, tasks.StateIntegrating:
 			m.Separator()
 			m.Item(S("tasks.card.runningHint")).Disabled(true)
 		case tasks.StateCanceled:
+			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+		case tasks.StateDone:
 			m.Item(S("tasks.card.move.review")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateReview)) })
 		}
-		if tk.State != tasks.StateDone && tk.State != tasks.StateCanceled {
+		if taskMoveAllowed(tk.State, tasks.StateCanceled) {
 			m.Separator()
 			m.Item(S("tasks.card.cancel")).Danger().OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
 		}
@@ -3549,6 +3531,7 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task) {
 		})
 	})
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
+	a.taskCards[tk.ID] = card
 	card.OnPointer(a.taskDragPointer(t, tk))
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		a.paintTaskCardOver(p, r, tk)
@@ -3887,8 +3870,11 @@ func (a *App) tasksMain(t *tasksOverview) {
 	ui.Column().Style(
 		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(Space16), s.Gap(Space12), s.Height(s.Fill),
 	).Children(func() {
-		a.taskDropRect = nil
-		a.taskCardRect = nil
+		a.taskDropGroups = make(map[tasks.State]ui.Element)
+		a.taskCards = make(map[string]ui.Element)
+		a.taskDropPreview = ui.NewSignal(taskDropPreview{})
+		a.taskDragActive = false
+		a.taskDragID = ""
 		a.tasksMainHeader(t)
 		if a.taskDragHint != "" {
 			ui.Text(a.taskDragHint).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(1))
@@ -3993,15 +3979,8 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 			if t.view == "board" {
 				a.tasksBoard(t, visible)
 			} else {
-				grouped := t.filter == "" || t.filter == "needs"
 				ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 					ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-						if !grouped {
-							for _, tk := range visible {
-								a.taskListCard(t, tk)
-							}
-							return
-						}
 						for _, st := range taskStateOrder {
 							var group []tasks.Task
 							for _, tk := range visible {
@@ -4009,26 +3988,27 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 									group = append(group, tk)
 								}
 							}
-							// A group this drag could drop into is drawn even when it is empty, so a
-							// ticket can move to a stage that has no cards yet; it makes room with a
-							// real placeholder child instead of painting over a card already there.
-							droppable := a.taskDragActive && taskMoveAllowed(a.taskDragFrom, st)
-							if len(group) == 0 && !droppable {
-								continue
+							render := func() {
+								grp := ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
+								a.taskDropGroups[st] = grp
+								grp.DrawOver(func(p *ui.Painter, r ui.Rect) { a.paintTaskDropWash(p, r, st) })
+								grp.Children(func() {
+									a.tasksGroupHeader(st, len(group))
+									for _, tk := range group {
+										a.taskDropSlot(st, tk.ID)
+										a.taskListCard(t, tk)
+									}
+									a.taskDropSlot(st, "")
+								})
 							}
-							grp := ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
-							grp.DrawOver(func(p *ui.Painter, r ui.Rect) {
-								a.paintTaskDropWash(p, r, st)
-							})
-							grp.Children(func() {
-								a.tasksGroupHeader(st, len(group))
-								for _, tk := range group {
-									a.taskListCard(t, tk)
-								}
-								if droppable && a.taskDragTarget == st {
-									a.taskDropPlaceholderEl()
-								}
-							})
+							if len(group) > 0 {
+								render()
+							} else {
+								ui.Show(func() bool { return taskMoveAllowed(a.taskDropPreview.Get().from, st) }, func() {
+									ui.OnCleanup(func() { delete(a.taskDropGroups, st) })
+									render()
+								})
+							}
 						}
 					})
 				})
@@ -4232,12 +4212,9 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 					s.Width(236), s.NoShrink(true), s.Gap(Space8), s.Height(s.Fill),
 					s.Padding(Space8), s.Radius(RadiusCard), s.Background(a.pal.Bg.Alpha(.35)),
 				)
-				ids := make([]string, 0, len(items))
-				for _, it := range items {
-					ids = append(ids, it.ID)
-				}
+				a.taskDropGroups[col.target] = colEl
 				colEl.DrawOver(func(p *ui.Painter, r ui.Rect) {
-					a.paintTaskDropTarget(p, r, col.target, ids, 30)
+					a.paintTaskDropWash(p, r, col.target)
 				})
 				colEl.Children(func() {
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Padding(0, Space4)).Children(func() {
@@ -4250,12 +4227,16 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 					ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 						ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 							if len(items) == 0 {
-								ui.Text("—").Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-								return
+								ui.Show(func() bool {
+									d := a.taskDropPreview.Get()
+									return d.target != col.target || !taskMoveAllowed(d.from, col.target)
+								}, func() { ui.Text("—").Style(s.FontSize(12), s.TextColor(a.pal.Text3)) })
 							}
 							for _, tk := range items {
+								a.taskDropSlot(col.target, tk.ID)
 								a.taskBoardCard(t, tk)
 							}
+							a.taskDropSlot(col.target, "")
 						})
 					})
 				})
@@ -4287,6 +4268,7 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 		})
 	})
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
+	a.taskCards[tk.ID] = card
 	card.OnPointer(a.taskDragPointer(t, tk))
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		a.paintTaskCardOver(p, r, tk)
@@ -4824,19 +4806,39 @@ func (a *App) taskDetailChanges(t *tasksOverview) {
 		}
 	}
 	if len(c.Files) == 0 {
-		ui.Text(S("tasks.changes.noChanges")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		key := "tasks.changes.noChanges"
+		if len(c.Commits) != 0 || len(t.runs) != 0 && a.taskHasCandidate(t) {
+			key = "tasks.changes.noFiles"
+		}
+		ui.Text(S(key)).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		return
 	}
 	ui.Text(S("tasks.changes.files")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 	for _, f := range c.Files {
 		f := f
 		row := ui.Box().Key("task-change-"+f.Path).Style(
-			s.Width(s.Fill), s.Padding(Space4, Space8), s.Radius(RadiusCard),
+			s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusControl),
+			s.Background(a.pal.Elevated), s.MinHeight(a.actionSize()),
 			s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
 		)
 		row.Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Text(f.Status).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.AccentText), s.NoShrink(true))
+				status, ink := f.Status, a.pal.AccentText
+				switch status {
+				case "A":
+					ink = a.pal.Done
+				case "D":
+					ink = a.pal.Danger
+				case "R", "M":
+				default:
+					status = "other"
+				}
+				chevron := "chevron-right"
+				if t.patchPath == f.Path {
+					chevron = "chevron-down"
+				}
+				ui.Icon(icon(chevron)).Style(s.Width(Space12), s.Height(Space12), s.TextColor(a.pal.Text2), s.NoShrink(true))
+				ui.Text(S("tasks.changes."+status)).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(ink), s.NoShrink(true))
 				ui.Text(f.Path).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				ui.Text(fmt.Sprintf("+%d −%d", f.Additions, f.Deletions)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 			})
@@ -4845,10 +4847,12 @@ func (a *App) taskDetailChanges(t *tasksOverview) {
 		if t.patchPath == f.Path {
 			if t.patchErr != "" {
 				ui.Text(S("tasks.error")+": "+t.patchErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-			} else if t.patch == "" {
+			} else if !t.patchLoaded {
 				ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			} else if t.patch == "" {
+				ui.Text(S("tasks.changes.noPatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 			} else {
-				ui.ScrollView().Key("task-patch").Style(s.MaxHeight(400), s.Width(s.Fill)).Children(func() {
+				ui.Column().Key("task-patch").Style(s.Width(s.Fill), s.Padding(Space12), s.Radius(RadiusControl), s.Background(a.pal.Elevated)).Children(func() {
 					ui.Text(t.patch).Style(s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.Text)).Selectable()
 				})
 			}
@@ -4864,12 +4868,9 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 		ui.Text(S("tasks.events.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		return
 	}
-	runs := t.runs
-	if len(runs) > 3 {
-		runs = runs[len(runs)-3:]
-	}
-	for _, r := range runs {
-		run := r
+	for i := len(t.runs) - 1; i >= 0; i-- {
+		run := t.runs[i]
+		expanded := run.ID != "" && t.expandedRun == run.ID
 		ui.Column().Style(
 			s.Width(s.Fill), s.Gap(Space8), s.Padding(Space12), s.Radius(RadiusCard),
 			s.BorderWidth(1), s.BorderColor(a.pal.Stroke), s.Background(a.pal.Elevated),
@@ -4914,10 +4915,39 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 				ui.Text(strings.Join(meta, "  ·  ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 			}
 			if e := strings.TrimSpace(run.Error); e != "" {
-				ui.Text(e).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(4))
+				ui.Text(e).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.When(!expanded, s.MaxLines(4))).Selectable()
 			}
 			if note := strings.TrimSpace(run.Delivery.Note); note != "" && note != "not verified: no verify hook" {
-				ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(3))
+				ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.When(!expanded, s.MaxLines(3))).Selectable()
+			}
+			ui.Row().Style(s.Gap(Space8), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+				key := "tasks.run.log"
+				if expanded {
+					key = "queue.collapse"
+				}
+				a.button(S(key)).OnClick(func() {
+					t.expandedRun = run.ID
+					if expanded {
+						t.expandedRun = ""
+					}
+					a.refresh()
+				})
+				// The changes endpoint describes only the current workspace.
+				if i == len(t.runs)-1 {
+					a.button(S("tasks.run.files")).OnClick(func() { a.selectDetailTab("changes") })
+				}
+			})
+			if expanded {
+				found := false
+				for _, ev := range t.events {
+					if ev.RunID == run.ID {
+						found = true
+						a.taskTimelineRow(t, ev, true)
+					}
+				}
+				if !found {
+					ui.Text(S("tasks.events.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+				}
 			}
 		})
 	}

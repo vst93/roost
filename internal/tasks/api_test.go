@@ -397,6 +397,37 @@ func TestFollowupOnBlockedAndReview(t *testing.T) {
 	}
 }
 
+func TestMoveTaskCannotDisplaceActiveRun(t *testing.T) {
+	ctx := t.Context()
+	st, h := newTestAPI(t)
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "busy", State: StateRunning})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.CreateRun(ctx, Run{TaskID: tk.ID, State: RunRunning}); err != nil {
+		t.Fatal(err)
+	}
+	path := "/tasks/" + tk.ID + "/move"
+	for _, to := range []string{"backlog", "queued", "done", "review"} {
+		resp := doJSON(t, h, http.MethodPost, path, `{"state":"`+to+`"}`, nil)
+		if resp.Code != http.StatusConflict {
+			t.Fatalf("move to %s = %d: %s", to, resp.Code, resp.Body.String())
+		}
+	}
+	resp := doJSON(t, h, http.MethodPost, path, `{"state":"canceled"}`, nil)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("cancel = %d: %s", resp.Code, resp.Body.String())
+	}
+	runs, err := st.ListRuns(ctx, tk.ID)
+	if err != nil || len(runs) != 1 || runs[0].State != RunCanceled {
+		t.Fatalf("cancel runs=%+v err=%v", runs, err)
+	}
+}
+
 func TestMoveTaskManual(t *testing.T) {
 	ctx := context.Background()
 	st, h := newTestAPI(t)
