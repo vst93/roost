@@ -516,7 +516,7 @@ func (a *App) tasksPhoneRunMeta(t *tasksOverview) {
 		}
 	}
 	if last, ok := latestTaskRun(t); ok {
-		parts = append(parts, fmt.Sprintf("Run #%d", len(t.runs)))
+		parts = append(parts, fmt.Sprintf(S("tasks.runNumber"), len(t.runs)))
 		if last.State != "" {
 			parts = append(parts, a.taskRunStateLabel(string(last.State)))
 		}

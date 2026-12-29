@@ -3102,7 +3102,7 @@ func (a *App) queueRunningRow(t *tasksOverview, tk tasks.Task) {
 					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-				ui.Text(fmt.Sprintf("Run #%d", run.Seq)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				ui.Text(fmt.Sprintf(S("tasks.runNumber"), run.Seq)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 			})
 			var meta []string
 			if agent := a.queueAgentName(t, tk); agent != "" {
@@ -4533,7 +4533,18 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	}
 	ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 	if len(d.Deps) > 0 {
-		ui.Text("deps: "+strings.Join(d.Deps, ", ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
+		labels := make([]string, 0, len(d.Deps))
+		for _, id := range d.Deps {
+			label := shortTaskID(id)
+			for _, tk := range t.list {
+				if tk.ID == id {
+					label = taskNumberLabel(tk)
+					break
+				}
+			}
+			labels = append(labels, label)
+		}
+		ui.Text(S("tasks.detail.deps")+" "+strings.Join(labels, " · ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 	}
 	if d.Body != "" {
 		ui.Column().Style(s.Gap(Space4)).Children(func() {
@@ -4849,8 +4860,8 @@ func (a *App) taskDetailChanges(t *tasksOverview) {
 }
 
 func (a *App) taskDetailRuns(t *tasksOverview) {
-	ui.Text(S("tasks.runs")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 	if len(t.runs) == 0 {
+		ui.Text(S("tasks.events.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		return
 	}
 	runs := t.runs
@@ -4858,24 +4869,77 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 		runs = runs[len(runs)-3:]
 	}
 	for _, r := range runs {
-		line := fmt.Sprintf("%s / %s", r.State, r.Phase)
-		if r.Workspace.Branch != "" {
-			line += " · " + r.Workspace.Branch
-		}
-		sha := r.Delivery.CandidateSHA
-		if len(sha) > 8 {
-			sha = sha[:8]
-		}
-		if sha != "" || r.Delivery.Verified || r.Delivery.Pushed {
-			line += fmt.Sprintf(" · %s verified=%t pushed=%t", sha, r.Delivery.Verified, r.Delivery.Pushed)
-		}
-		ui.Column().Style(s.Gap(Space4)).Children(func() {
-			ui.Text(line).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
-			if r.Delivery.Note != "" {
-				ui.Text(r.Delivery.Note).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(2))
+		run := r
+		ui.Column().Style(
+			s.Width(s.Fill), s.Gap(Space8), s.Padding(Space12), s.Radius(RadiusCard),
+			s.BorderWidth(1), s.BorderColor(a.pal.Stroke), s.Background(a.pal.Elevated),
+		).Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Text(fmt.Sprintf(S("tasks.runNumber"), run.Seq)).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.NoShrink(true))
+				label := a.taskRunStateLabel(string(run.State))
+				if run.Phase != "" && run.State != tasks.RunDone {
+					label += " · " + a.taskRunPhaseLabel(run.Phase)
+				}
+				ink := a.pal.Text2
+				switch run.State {
+				case tasks.RunDone:
+					ink = a.pal.Done
+				case tasks.RunFailed:
+					ink = a.pal.Danger
+				case tasks.RunRunning, tasks.RunStarting:
+					ink = a.pal.AccentText
+				}
+				ui.Text(label).Style(s.FontSize(12), s.TextColor(ink), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				if ts := latestTime(run.CreatedAt, run.UpdatedAt); !ts.IsZero() {
+					ui.Text(taskEventTime(ts)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				}
+			})
+			var meta []string
+			if run.Workspace.Branch != "" {
+				meta = append(meta, run.Workspace.Branch)
+			}
+			if sha := shortSHA(run.Delivery.CandidateSHA); sha != "" {
+				meta = append(meta, sha)
+			}
+			if run.Session.Agent != "" {
+				meta = append(meta, run.Session.Agent)
+			}
+			if run.Delivery.Integration != "" && run.Delivery.Integration != "not_applicable" {
+				meta = append(meta, S("tasks.integration."+run.Delivery.Integration))
+			}
+			if run.Delivery.Pushed {
+				meta = append(meta, S("tasks.delivery.pushed"))
+			}
+			if len(meta) > 0 {
+				ui.Text(strings.Join(meta, "  ·  ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
+			}
+			if e := strings.TrimSpace(run.Error); e != "" {
+				ui.Text(e).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(4))
+			}
+			if note := strings.TrimSpace(run.Delivery.Note); note != "" && note != "not verified: no verify hook" {
+				ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(3))
 			}
 		})
 	}
+}
+
+// taskRunPhaseLabel names a run's phase as a step a person reads: the prompt
+// going out, the agent working, the result being brought in.
+func (a *App) taskRunPhaseLabel(phase string) string {
+	switch phase {
+	case "prompting":
+		return S("tasks.phase.prompting")
+	case "running":
+		return S("tasks.phase.running")
+	}
+	return phase
+}
+
+func latestTime(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // latestTaskRun returns the newest run of the open task, when there is one.

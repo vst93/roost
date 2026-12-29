@@ -147,8 +147,8 @@ func TestTaskDetailActions(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.detail.close")) || !tt.HasText(S("tasks.runs")) {
-		t.Fatalf("detail missing its close button or runs heading; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.detail.close")) || !tt.HasText(S("tasks.tab.runs")) {
+		t.Fatalf("detail missing its close button or runs tab; texts = %q", tt.Texts())
 	}
 }
 
