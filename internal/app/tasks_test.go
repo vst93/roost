@@ -1733,7 +1733,9 @@ func TestTasksIsACentredWindow(t *testing.T) {
 		}
 	}
 	// Returning to the selected space must also leave an auxiliary view.
-	a.tasks.view = "inbox"
+	a.tasks.view, a.tasks.spaceView = "inbox", "board"
+	a.tasks.query, a.tasks.filter = "Alpha", "needs"
+	a.tasks.querySig = ui.NewSignal("Alpha")
 	a.refresh()
 	tt.Frame()
 	if err := tt.Click(a.tasks.spaces[0].Name); err != nil {
@@ -1741,6 +1743,9 @@ func TestTasksIsACentredWindow(t *testing.T) {
 	}
 	if a.tasks.view != "board" || a.tasks.space != "s1" {
 		t.Fatalf("returned to %q / %q", a.tasks.space, a.tasks.view)
+	}
+	if a.tasks.query != "Alpha" || a.tasks.filter != "needs" {
+		t.Fatal("returning cleared filters")
 	}
 	waitForApp(t, a, func() bool { return !a.tasks.loading })
 }
@@ -3258,6 +3263,12 @@ func TestTasksViewSwitchVisibleOnPhone(t *testing.T) {
 		t.Fatalf("refresh count after one switch = %d", a.tasks.rev)
 	}
 	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading })
+	a.selectTasksView("inbox")
+	a.selectTasksSpace("sp1")
+	if a.tasks.view != "list" {
+		t.Fatalf("returned to %q, want list", a.tasks.view)
+	}
+	waitForApp(t, a, func() bool { return !a.tasks.loading })
 }
 
 func TestTaskDetailTabsSwitch(t *testing.T) {

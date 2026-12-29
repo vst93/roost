@@ -77,7 +77,7 @@ func (a *App) tasksPhoneHome(t *tasksOverview) {
 				a.tasksMobileStats(t)
 			})
 		}
-		if t.space != "" || t.view == "queue" || t.view == "inbox" {
+		if t.phoneHasViewSwitch() {
 			a.tasksPhoneViewSwitch(t)
 		}
 		switch {
@@ -89,6 +89,10 @@ func (a *App) tasksPhoneHome(t *tasksOverview) {
 			a.tasksPhoneSpaceList(t)
 		}
 	})
+}
+
+func (t *tasksOverview) phoneHasViewSwitch() bool {
+	return t.space != "" || t.view == "queue" || t.view == "inbox"
 }
 
 // tasksPhoneTopBar is the home title row: the page name, the space switcher
@@ -107,8 +111,6 @@ func (a *App) tasksPhoneTopBar(t *tasksOverview) {
 	})
 }
 
-// tasksPhoneSpaceButton is the space switcher: tapping the space name opens a
-// menu with the environments, the spaces, Inbox, Queue and the space manager.
 func (a *App) tasksPhoneSpaceButton(t *tasksOverview) {
 	name := ""
 	for _, sp := range t.spaces {
@@ -132,7 +134,11 @@ func (a *App) tasksPhoneSpaceButton(t *tasksOverview) {
 		ui.Text(name).Style(s.FontSize(13), s.TextColor(a.pal.AccentText), s.MinWidth(0), s.SingleLine(true), s.MaxLines(1), s.Ellipsis("…"))
 		ui.Icon(icon("chevron-down")).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(a.pal.AccentText))
 	})
-	a.menuButton(btn, func(m *appMenu) {
+	a.menuButton(btn, a.tasksPhoneSpaceMenu(t))
+}
+
+func (a *App) tasksPhoneSpaceMenu(t *tasksOverview) func(*appMenu) {
+	return func(m *appMenu) {
 		if envs := a.usableTaskEnvs(); len(envs) > 1 {
 			for _, e := range envs {
 				e := e
@@ -148,31 +154,26 @@ func (a *App) tasksPhoneSpaceButton(t *tasksOverview) {
 			if label == "" {
 				label = sp.ID
 			}
-			m.Item(label).Checked(sp.ID == t.space).OnClick(func() {
+			selected := sp.ID == t.space && t.view != "inbox" && t.view != "queue"
+			m.Item(label).Checked(selected).OnClick(func() {
 				a.selectTasksSpace(sp.ID)
 			})
 		}
 		if len(t.spaces) > 0 {
 			m.Separator()
 		}
-		inbox := S("tasks.view.inbox")
-		if t.inboxCounts.Open > 0 {
-			inbox += " " + strconv.Itoa(t.inboxCounts.Open)
+		if !t.phoneHasViewSwitch() {
+			inbox := S("tasks.view.inbox")
+			if t.inboxCounts.Open > 0 {
+				inbox += " " + strconv.Itoa(t.inboxCounts.Open)
+			}
+			m.Item(inbox).OnClick(func() {
+				a.selectTasksView("inbox")
+			})
+			m.Item(S("tasks.view.queue")).OnClick(func() {
+				a.selectTasksView("queue")
+			})
 		}
-		m.Item(inbox).Checked(t.view == "inbox").OnClick(func() {
-			if t.view == "inbox" {
-				return
-			}
-			t.view = "inbox"
-			a.refreshTasks()
-		})
-		m.Item(S("tasks.view.queue")).Checked(t.view == "queue").OnClick(func() {
-			if t.view == "queue" {
-				return
-			}
-			t.view = "queue"
-			a.refreshTasks()
-		})
 		m.Item(S("tasks.spaces.manage")).OnClick(func() {
 			t.managing = !t.managing
 			t.spaceEdit = ""
@@ -181,7 +182,7 @@ func (a *App) tasksPhoneSpaceButton(t *tasksOverview) {
 			t.sf = nil
 			a.refresh()
 		})
-	})
+	}
 }
 
 // tasksPhoneViewSwitch is the full-width four-cell view switch on the phone.
@@ -192,12 +193,7 @@ func (a *App) tasksPhoneViewSwitch(t *tasksOverview) {
 		selected = 1 // An unset view loads the list.
 	}
 	a.glassSegmented(ui.NewSignal(selected), func(i int) {
-		t.view = views[i]
-		if t.view == "queue" || t.view == "inbox" {
-			a.refreshTasks()
-		} else {
-			a.refresh()
-		}
+		a.selectTasksView(views[i])
 	}, func(i int) (int, bool) {
 		if views[i] == "inbox" {
 			return t.inboxCounts.Open, false

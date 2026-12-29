@@ -378,12 +378,13 @@ type tasksOverview struct {
 	filter string
 	// view is "" or "list" for the ticket list, "board" for the board,
 	// "queue" for the queue view, "inbox" for the inbox view.
-	view     string
-	query    string
-	querySig *ui.Signal[string]
-	loading  bool
-	err      string
-	loaded   bool
+	view      string
+	spaceView string // Last list or board view before opening queue/inbox.
+	query     string
+	querySig  *ui.Signal[string]
+	loading   bool
+	err       string
+	loaded    bool
 	// rev guards the write-back of a read in flight: a response for an older
 	// environment or space must not overwrite what the person chose since.
 	rev int
@@ -917,17 +918,39 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 	a.refreshTasks()
 }
 
+func (a *App) selectTasksView(view string) {
+	t := a.tasks
+	if t == nil || view == t.view {
+		return
+	}
+	if t.view != "queue" && t.view != "inbox" {
+		t.spaceView = t.view
+	}
+	t.view = view
+	if view == "board" {
+		a.refresh()
+	} else {
+		a.refreshTasks()
+	}
+}
+
 // selectTasksSpace picks a space and reads its tasks.
 func (a *App) selectTasksSpace(id string) {
 	t := a.tasks
-	if t == nil || (t.space == id && t.view != "inbox" && t.view != "queue") {
+	if t == nil {
+		return
+	}
+	if t.view == "inbox" || t.view == "queue" {
+		t.view = t.spaceView
+		if t.space == id {
+			a.refreshTasks()
+			return
+		}
+	} else if t.space == id {
 		return
 	}
 	t.space = id
 	t.list = nil
-	if t.view == "inbox" || t.view == "queue" {
-		t.view = "board"
-	}
 	t.explain = nil
 	t.queueRuns = nil
 	t.filter = ""
@@ -2646,12 +2669,7 @@ func (a *App) tasksViewSwitch(t *tasksOverview) {
 		selected = 1
 	}
 	a.glassSegmented(ui.NewSignal(selected), func(i int) {
-		t.view = []string{"list", "board"}[i]
-		if t.view == "list" {
-			a.refreshTasks()
-		} else {
-			a.refresh()
-		}
+		a.selectTasksView([]string{"list", "board"}[i])
 	}, nil, S("tasks.view.list"), S("tasks.view.board")).Style(s.Width(154), s.NoShrink(true))
 }
 
@@ -3757,10 +3775,7 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 					}
 					for _, entry := range []struct{ view, label string }{{"inbox", inbox}, {"queue", S("tasks.view.queue")}} {
 						a.tasksSideItem(entry.label, t.view == entry.view, func() {
-							if t.view != entry.view {
-								t.view = entry.view
-								a.refreshTasks()
-							}
+							a.selectTasksView(entry.view)
 						})
 					}
 				})

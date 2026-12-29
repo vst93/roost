@@ -104,6 +104,49 @@ func TestPhoneTasksHomeRedesign(t *testing.T) {
 	}
 }
 
+func TestPhoneTasksSpaceMenu(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "ios"
+	a.tasks = &tasksOverview{open: true, spaces: []tasks.Space{{ID: "sp1", Name: "alpha"}}}
+	a.tasks.inboxCounts.Open = 3
+	for _, tc := range []struct {
+		space, view       string
+		checked, fallback bool
+	}{
+		{"sp1", "list", true, false},
+		{"sp1", "queue", false, false},
+		{"sp1", "inbox", false, false},
+		{"", "queue", false, false},
+		{"", "inbox", false, false},
+		{"", "", false, true},
+	} {
+		a.tasks.space, a.tasks.view = tc.space, tc.view
+		m := &appMenu{}
+		a.tasksPhoneSpaceMenu(a.tasks)(m)
+		items := make(map[string]*appMenuItem)
+		for _, item := range m.items {
+			items[item.label] = item
+		}
+		if items["alpha"] == nil || items["alpha"].checked != tc.checked || items[S("tasks.spaces.manage")] == nil {
+			t.Errorf("wrong space selection or missing manager for %+v", tc)
+		}
+		for label, view := range map[string]string{S("tasks.view.inbox") + " 3": "inbox", S("tasks.view.queue"): "queue"} {
+			item := items[label]
+			if (item != nil) != tc.fallback {
+				t.Fatalf("unexpected visibility of %q for %+v", label, tc)
+			}
+			if tc.fallback {
+				a.tasks.view = tc.view
+				item.onClick()
+				if a.tasks.view != view {
+					t.Fatalf("after clicking %q, view = %q", label, a.tasks.view)
+				}
+			}
+		}
+	}
+}
+
 func TestPhoneTasksHomeViewSwitch(t *testing.T) {
 	a := newTestNoSource(t)
 	defer a.client.Close()
@@ -112,14 +155,19 @@ func TestPhoneTasksHomeViewSwitch(t *testing.T) {
 	a.screen.Set(ScreenTasks)
 	a.tasks.spaces = []tasks.Space{{ID: "sp1", Name: "A very long space name that must leave room for the new task button"}}
 	a.tasks.inboxCounts.Open = 37
-	tt := ui.NewTester(a.View, 390, 844)
+	tt := ui.NewTester(a.View, 320, 640)
 	tt.Frame()
 	for _, label := range []string{S("tasks.phone.spaceSwitch"), S("tasks.new"), S("tasks.host.pause"),
 		S("tasks.view.board"), S("tasks.view.list"), S("tasks.view.queue"), S("tasks.view.inbox")} {
 		r, ok := tt.Find(label)
-		if !ok || r.X < 0 || r.X+r.W > 390 || r.W < TouchTarget || r.H < TouchTarget {
+		if !ok || r.X < 0 || r.X+r.W > 320 || r.W < TouchTarget || r.H < TouchTarget {
 			t.Fatalf("%q missing, off screen or too small: %+v, texts = %q", label, r, tt.Texts())
 		}
+	}
+	button, _ := tt.Find(S("tasks.phone.spaceSwitch"))
+	name, ok := tt.Find(a.tasks.spaces[0].Name)
+	if !ok || name.W <= 0 || name.X+name.W+Space4+14 > button.X+button.W {
+		t.Fatalf("space name %+v leaves no room for the chevron in %+v", name, button)
 	}
 	inbox, _ := tt.Find(S("tasks.view.inbox"))
 	if badge, ok := tt.Find("37"); !ok || badge.X < inbox.X || badge.X+badge.W > inbox.X+inbox.W {
