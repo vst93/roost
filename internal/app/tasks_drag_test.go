@@ -94,6 +94,25 @@ func TestOpenClosedTaskSessionFallsBackToHistory(t *testing.T) {
 	}
 	a.screen.Set(ScreenTasks)
 	a.openTaskSession(a.tasks)
+	// Change runs before the lookup callback is delivered, even if a new
+	// run reuses the previous workspace.
+	a.tasks.runs[0].ID = "r2"
+	waitForApp(t, nil, func() bool { return !a.drainQueueEmpty() })
+	a.drainPending()
+	if !a.tasks.open {
+		t.Fatal("old lookup closed a newer run")
+	}
+	a.openTaskSession(a.tasks)
+	a.closeTasks()
+	a.tasks.open = true
+	a.screen.Set(ScreenTasks)
+	waitForApp(t, nil, func() bool { return !a.drainQueueEmpty() })
+	a.drainPending()
+	if !a.tasks.open {
+		t.Fatal("old lookup closed a reopened window")
+	}
+	a.openTaskSession(a.tasks)
+	a.tasks.detailRev++ // Ordinary polling must not swallow the click.
 	waitForApp(t, a, func() bool {
 		return a.tasks != nil && !a.tasks.open && a.screen.Peek() == ScreenChat
 	})

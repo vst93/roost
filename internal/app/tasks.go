@@ -428,6 +428,7 @@ type tasksOverview struct {
 	busy         bool
 	actionErr    string
 	sessionHint  string
+	sessionRev   uint64
 
 	// Composer in the detail view: the message being typed. What sending it
 	// does comes from the task's state (see followActionFor).
@@ -859,6 +860,7 @@ func (a *App) closeTasks() {
 		return
 	}
 	a.tasks.open = false
+	a.tasks.sessionRev++
 	a.tasks.rev++
 	if a.screen.Peek() == ScreenTasks {
 		a.screen.Set(ScreenChat)
@@ -1225,6 +1227,7 @@ func (a *App) openTaskDetail(id string) {
 		return
 	}
 	t.task = id
+	t.sessionRev++
 	t.followUp = ""
 	t.followUpSig = nil
 	t.followUpErr = ""
@@ -5061,7 +5064,8 @@ func (a *App) openTaskSession(t *tasksOverview) {
 	}
 	ws := last.Workspace.WorkspaceID
 	t.sessionHint = ""
-	id, rev := t.task, t.detailRev
+	t.sessionRev++
+	id, rev := t.task, t.sessionRev
 	if sess, ok := a.taskWorkspaceSession(ws); ok {
 		a.openSessionFromTask(sess.Key())
 		return
@@ -5082,7 +5086,9 @@ func (a *App) openTaskSession(t *tasksOverview) {
 		}
 		a.updateQuiet(func() {
 			cur := a.tasks
-			if cur == nil || !cur.open || cur.task != id || cur.detailRev != rev {
+			// A background detail refresh is not a new navigation request.
+			run, ok := latestTaskRun(cur)
+			if cur != t || !cur.open || cur.task != id || cur.sessionRev != rev || !ok || run.ID != last.ID || run.Workspace.WorkspaceID != ws {
 				return
 			}
 			if sess, ok := a.taskWorkspaceSession(ws); ok {
@@ -5091,13 +5097,10 @@ func (a *App) openTaskSession(t *tasksOverview) {
 				return
 			}
 			cur.sessionHint = S("tasks.openSession.missing")
-			a.bump()
 			// The conversation is gone from the live list. Take the person to
 			// the history inventory, where closed conversations stay readable.
-			a.update(func() {
-				a.setInventory(inventoryHistory)
-				a.closeTasks()
-			})
+			a.setInventory(inventoryHistory)
+			a.closeTasks()
 		})
 	}()
 }
