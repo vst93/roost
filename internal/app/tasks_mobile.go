@@ -269,6 +269,8 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 				a.refresh()
 			})
 		})
+	case t.view == "board" && slices.ContainsFunc(visible, func(tk tasks.Task) bool { return tk.State != tasks.StateCanceled }):
+		a.tasksBoard(t, visible)
 	default:
 		a.tasksPhoneCards(t, visible)
 	}
@@ -324,7 +326,7 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
 				ui.Text(title).Style(
 					s.FontSize(15), s.TextColor(a.pal.Text),
-					s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
+					s.MaxLines(2), s.Ellipsis("…"),
 				)
 				if meta := a.tasksPhoneCardMeta(t, tk); meta != "" {
 					ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -101,6 +102,63 @@ func TestPhoneTasksHomeRedesign(t *testing.T) {
 	tt.Frame()
 	if err := tt.Click(S("tasks.new")); err != nil || !a.tasks.creating {
 		t.Fatalf("phone new task button: %v", err)
+	}
+}
+
+func TestPhoneTasksBoardSwipe(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "waiting", Title: "First card", State: tasks.StateQueued, SpaceID: "sp1"},
+		{ID: "review", Title: "Second card", State: tasks.StateReview, SpaceID: "sp1"},
+		{ID: "blocked", Title: "Third card", State: tasks.StateBlocked, SpaceID: "sp1"},
+	}
+	for i := 1; i <= 12; i++ {
+		id := fmt.Sprintf("Waiting %d", i)
+		list = append(list, tasks.Task{ID: id, Title: id, State: tasks.StateQueued, Position: i, SpaceID: "sp1"})
+	}
+	svc, calls, _ := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "list")
+	a.platform = "android"
+	a.screen.Set(ScreenTasks)
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return !a.tasks.loading })
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if err := tt.Click(S("tasks.view.board")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	first, ok := tt.Find("First card")
+	second, _ := tt.Find("Second card")
+	third, _ := tt.Find("Third card")
+	if !ok || second.X <= first.X || second.X != third.X || second.Y >= third.Y || a.tasks.boardScroll == nil || a.tasks.boardScroll.MaxX() <= 0 {
+		t.Fatalf("wrong lanes: %+v %+v %+v %q", first, second, third, tt.Texts())
+	}
+	row, ok := tt.Find("Waiting 2")
+	if !ok {
+		t.Fatal("queue missing")
+	}
+	p := row.Center()
+	tt.FingerDown(p)
+	tt.FingerMove(ui.Point{X: p.X, Y: p.Y - 20})
+	p.Y -= 100
+	tt.FingerMove(p)
+	tt.FingerUp(p)
+	tt.Frame()
+	if a.tasks.columnScroll[tasks.StateQueued].Y() <= 0 || a.tasks.columnScroll[tasks.StateReview].Y() != 0 || a.tasks.boardScroll.X() != 0 {
+		t.Fatal("vertical swipe did not stay in the queue lane")
+	}
+	start := ui.Point{X: 210, Y: first.Center().Y}
+	tt.FingerDown(start)
+	tt.FingerMove(ui.Point{X: 180, Y: start.Y})
+	end := ui.Point{X: 35, Y: start.Y}
+	tt.FingerMove(end)
+	tt.FingerUp(end)
+	tt.Frame()
+	if a.tasks.boardScroll.X() <= 0 || a.tasks.task != "" || a.taskDragActive || len(calls()) != 0 {
+		t.Fatalf("swipe x=%v task=%q calls=%v", a.tasks.boardScroll.X(), a.tasks.task, calls())
+	}
+	if err := tt.Click("Second card"); err != nil || a.tasks.task != "review" {
+		t.Fatalf("tap after swipe: %v, task=%q", err, a.tasks.task)
 	}
 }
 

@@ -235,10 +235,10 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   各滚动区用 `ui.ScrollState` + `TrackScroll`（`cardsScroll`/`detailScroll`/`editScroll`/`formScroll`/`dirsScroll`）记住位置。
 - **工单详情**：新增「追加 / 引导」输入（`running` 发 `steer`，其余发 `comment`），发送后重读详情事件；
   新增交付证据块（工作区分支与 base、候选/最终 SHA、验证：已验证/未配置 verify/验证未通过、推送状态、备注、会话 agent 与 pane）。
-- **看板**：桌面宽屏可在「列表 / 看板」间切换；看板五列 Backlog / Queued / Running(含 integrating) / Review(含 blocked) / Done，
-  横向滚动、列内纵向滚动，卡片点击进详情（本轮不做拖拽）。`canceled` 只通过列表+过滤查看。
+- **看板**：桌面和手机都可在「列表 / 看板」间切换；看板五列 Backlog / Queued / Running(含 integrating) / Review(含 blocked) / Done，
+  横向滚动、列内纵向滚动，点击卡片进入详情。手机隐藏空栏，滑动不移动任务；仅匹配已取消任务时回退到列表。
 - **需要你**：过滤 chip `Needs you`（`blocked` + `review`），有计数。
-- **优先级与依赖**：新建/编辑工单表单都能填优先级（数字，大者先）并勾选依赖（同空间、排除自己/已完成/已取消）；
+- **优先级与依赖**：新建/编辑工单表单都能填优先级（排队位置相同时数值大者先）并勾选依赖（同空间、排除自己/已完成/已取消）；
   服务端原有校验（存在、无环）继续生效。
 
 ## FAQ / 卡顿与表单（tasks10）

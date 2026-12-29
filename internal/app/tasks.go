@@ -4250,9 +4250,10 @@ var taskBoardColumns = []struct {
 	{"tasks.board.done", []tasks.State{tasks.StateDone}, tasks.StateDone},
 }
 
-// tasksBoard draws the desktop board: five fixed columns in a horizontal
-// scroll, each with its own vertical scroll of compact cards.
+// Each lane scrolls vertically. On touch screens empty drop targets and
+// drag handlers give way to ordinary swipe navigation.
 func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
+	phone := a.phone()
 	if t.boardScroll == nil {
 		t.boardScroll = ui.NewScrollState()
 		t.columnScroll = make(map[tasks.State]*ui.ScrollState)
@@ -4272,14 +4273,19 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 						}
 					}
 				}
-				colEl := ui.Column().Style(
+				if phone && len(items) == 0 {
+					continue
+				}
+				colEl := ui.Column().Key(string(col.target)).Style(
 					s.Width(236), s.NoShrink(true), s.Gap(Space8), s.Height(s.Fill),
 					s.Padding(Space8), s.Radius(RadiusCard), s.Background(a.pal.Bg.Alpha(.35)),
 				)
-				a.taskDropGroups[col.target] = colEl
-				colEl.DrawOver(func(p *ui.Painter, r ui.Rect) {
-					a.paintTaskDropWash(p, r, col.target)
-				})
+				if !phone {
+					a.taskDropGroups[col.target] = colEl
+					colEl.DrawOver(func(p *ui.Painter, r ui.Rect) {
+						a.paintTaskDropWash(p, r, col.target)
+					})
+				}
 				colEl.Children(func() {
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Padding(0, Space4)).Children(func() {
 						ui.Text(S(col.label)).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
@@ -4293,6 +4299,13 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 					}
 					ui.ScrollView().TrackScroll(t.columnScroll[col.target]).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 						ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+							if phone {
+								for _, tk := range items {
+									a.tasksPhoneCard(t, tk)
+								}
+								ui.Box().Style(s.Height(PhoneDockRoom))
+								return
+							}
 							if len(items) == 0 {
 								ui.Show(func() bool {
 									d := a.taskDropPreview.Get()
