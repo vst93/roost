@@ -1687,7 +1687,8 @@ func (a *App) sendTaskFollowUp() {
 	if t == nil || t.followUpBusy || t.detail == nil {
 		return
 	}
-	text := strings.TrimSpace(t.followUp)
+	submitted := t.followUp
+	text := strings.TrimSpace(submitted)
 	if text == "" {
 		return
 	}
@@ -1732,10 +1733,13 @@ func (a *App) sendTaskFollowUp() {
 				a.bump()
 				return
 			}
-			cur.followUp = ""
 			cur.followUpErr = ""
-			if cur.followUpSig != nil {
-				cur.followUpSig.Set("")
+			// The composer remains editable while the request is in flight.
+			if cur.followUp == submitted {
+				cur.followUp = ""
+				if draft != nil {
+					draft.Set("")
+				}
 			}
 			a.bump()
 			a.refreshTasks()

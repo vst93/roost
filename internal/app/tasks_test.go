@@ -419,6 +419,11 @@ func TestFollowUpRunningOffersSteerAndComment(t *testing.T) {
 		}
 	}
 
+	if _, err := st.CreateRun(ctx, tasks.Run{TaskID: task.ID, State: tasks.RunRunning, Phase: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	reply := make(chan struct{})
+	releaseReply := sync.OnceFunc(func() { close(reply) })
 	type post struct{ path, text string }
 	var mu sync.Mutex
 	var posts []post
@@ -438,6 +443,7 @@ func TestFollowUpRunningOffersSteerAndComment(t *testing.T) {
 			mu.Lock()
 			posts = append(posts, post{path: r.URL.Path, text: payload.Text})
 			mu.Unlock()
+			<-reply
 		}
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = r.URL.Path[3:]
@@ -445,6 +451,7 @@ func TestFollowUpRunningOffersSteerAndComment(t *testing.T) {
 	})
 	ts := httptest.NewServer(api)
 	defer ts.Close()
+	defer releaseReply()
 
 	a := newTestNoSource(t)
 	defer a.client.Close()
@@ -475,12 +482,20 @@ func TestFollowUpRunningOffersSteerAndComment(t *testing.T) {
 	if err := tt.Click(S("tasks.composer.send")); err != nil {
 		t.Fatal(err)
 	}
+	const next = "second instruction still being drafted"
+	a.tasks.followUpSig.Set(next)
+	tt.Frame()
+	releaseReply()
 	waitForApp(t, a, func() bool {
 		mu.Lock()
 		n := len(posts)
 		mu.Unlock()
 		return n == 1 && !a.tasks.followUpBusy
 	})
+	tt.Frame()
+	if a.tasks.followUpErr != "" || a.tasks.followUp != next || a.tasks.followUpSig.Peek() != next {
+		t.Fatalf("draft after delivery = %q, error = %q", a.tasks.followUp, a.tasks.followUpErr)
+	}
 	mu.Lock()
 	if !strings.HasSuffix(posts[0].path, "/steer") || posts[0].text != "note while running" {
 		mu.Unlock()
