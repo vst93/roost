@@ -1452,9 +1452,9 @@ func TestTaskListFilters(t *testing.T) {
 	}
 }
 
-// The narrow list groups tickets by state in lifecycle order with a muted
-// uppercase heading and count, shows the ticket number ahead of the title,
-// queued position and running time, and goes flat when a state is pinned.
+// The list groups tickets by state in lifecycle order under a stage heading
+// with its count, shows the ticket number ahead of the title, queued position
+// and running time, and goes flat when a state is pinned.
 func TestTasksListGroupsByState(t *testing.T) {
 	svc := capabilitiesServer(t, true)
 	a := newTestNoSource(t)
@@ -1484,22 +1484,33 @@ func TestTasksListGroupsByState(t *testing.T) {
 
 	tt := ui.NewTester(a.View, 700, 820)
 	tt.Frame()
-	runningHead := strings.ToUpper(a.taskStateLabel(tasks.StateRunning)) + " · 2"
-	queuedHead := strings.ToUpper(a.taskStateLabel(tasks.StateQueued)) + " · 1"
-	doneHead := strings.ToUpper(a.taskStateLabel(tasks.StateDone)) + " · 1"
+	runningHead := a.taskStateLabel(tasks.StateRunning)
+	queuedHead := a.taskStateLabel(tasks.StateQueued)
+	doneHead := a.taskStateLabel(tasks.StateDone)
 	for _, want := range []string{runningHead, queuedHead, doneHead, "#1 Refactor connector", "#24 Fix SSH reconnect", "Queue #1", "12m"} {
 		if !tt.HasText(want) {
 			t.Fatalf("grouped list missing %q; texts = %q", want, tt.Texts())
 		}
 	}
-	if tt.HasText(strings.ToUpper(a.taskStateLabel(tasks.StateBlocked)) + " · ") {
+	if tt.HasText(a.taskStateLabel(tasks.StateBlocked)) {
 		t.Fatal("empty state group should not render a heading")
 	}
 
 	a.tasks.filter = string(tasks.StateRunning)
 	tt = ui.NewTester(a.View, 700, 820)
 	tt.Frame()
-	if tt.HasText(queuedHead) || tt.HasText(doneHead) || tt.HasText(runningHead) {
+	// The other stages' cards are filtered out, so a bare stage name for them
+	// can only be a group heading (chips and pills carry counts or sit on a
+	// running card).
+	hasBare := func(label string) bool {
+		for _, text := range tt.Texts() {
+			if text == label {
+				return true
+			}
+		}
+		return false
+	}
+	if hasBare(queuedHead) || hasBare(doneHead) {
 		t.Fatalf("state filter kept a group heading; texts = %q", tt.Texts())
 	}
 	if !tt.HasText("Refactor connector") || !tt.HasText("Second runner") {

@@ -3564,12 +3564,18 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task) {
 func (a *App) tasksGroupHeader(st tasks.State, count int) {
 	row := ui.Row().Style(
 		s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill),
-		s.Padding(Space4, Space4), s.Radius(RadiusCard),
+		s.Padding(Space8, Space4, 0, Space4),
 	)
 	row.Children(func() {
-		ui.Text(strings.ToUpper(a.taskStateLabel(st))+" · "+strconv.Itoa(count)).Style(
-			s.FontSize(11), s.TextColor(a.pal.Text3),
+		// The same line the board columns and the queue sections use: a bold
+		// stage name with its count in a pill.
+		ui.Text(a.taskStateLabel(st)).Style(
+			s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text2),
 			s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
+		)
+		ui.Text(strconv.Itoa(count)).Style(
+			s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true),
+			s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
 		)
 	})
 }
