@@ -246,7 +246,7 @@ func TestInboxMigrationFromV6(t *testing.T) {
 		t.Fatalf("inbox_read table missing after migration: %v", err)
 	}
 	var version int
-	if err := st.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version != 7 {
+	if err := st.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version != 8 {
 		t.Fatalf("user_version = %d, err=%v, want 7", version, err)
 	}
 	if _, err := st.db.ExecContext(ctx, `INSERT INTO inbox_read(id, read_at) VALUES('review:x', '2025-01-04T00:00:00Z')`); err != nil {

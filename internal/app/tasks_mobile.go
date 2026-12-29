@@ -48,6 +48,8 @@ func (a *App) tasksPhoneHome(t *tasksOverview) {
 		}
 		if t.space != "" {
 			a.tasksMobileStats(t)
+		}
+		if t.space != "" || t.view == "queue" || t.view == "inbox" {
 			a.tasksPhoneViewSwitch(t)
 		}
 		switch {
@@ -244,6 +246,9 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 				}
 				ui.Text(S("tasks.selectSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 				for _, sp := range t.spaces {
+					if sp.Archived && !t.managing {
+						continue
+					}
 					sp := sp
 					a.tasksSpaceCard(t, sp)
 				}

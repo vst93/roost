@@ -2646,9 +2646,6 @@ func inboxOpenCounts(items []tasks.InboxItem) tasks.InboxCounts {
 // need attention, then recent read or completed entries.
 func (a *App) tasksInbox(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-		if !a.phone() {
-			a.tasksViewSwitch(t)
-		}
 		ui.Box().Style(s.Grow(1))
 		if t.inboxCounts.Open > 0 || len(t.inbox) > 0 {
 			ackAll := a.button(S("tasks.inbox.ackAll")).Disabled(t.inboxBusy)
@@ -2857,25 +2854,6 @@ func (a *App) ackAllInbox() {
 // with reorder/run-now controls, and the queued tasks the scheduler is holding
 // back with a reason.
 func (a *App) tasksQueue(t *tasksOverview) {
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-		if !a.phone() {
-			a.tasksViewSwitch(t)
-		}
-	})
-	if !a.phone() && a.wideLayout && len(t.spaces) > 0 {
-		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
-			for _, sp := range t.spaces {
-				sp := sp
-				label := sp.Name
-				if label == "" {
-					label = sp.ID
-				}
-				a.tasksChip(label, sp.ID == t.space, func() {
-					a.selectTasksSpace(sp.ID)
-				})
-			}
-		})
-	}
 	if t.actionErr != "" {
 		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
 	}
@@ -3511,12 +3489,32 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
 			if selected {
 				nameStyle = append(nameStyle, s.FontWeight(s.Bold))
 			}
-			ui.Text(name).Style(nameStyle...)
+			ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Text(name).Style(append(nameStyle, s.Grow(1), s.MinWidth(0))...)
+				more := bareIconSquare("more", S("tasks.spaces.menu"), a.actionSize())
+				a.menuButton(more, a.spaceMenu(t, sp))
+			})
 			meta := sp.TargetBranch + " · " + sp.Agent
 			if sp.Model != "" {
 				meta += " · " + sp.Model
 			}
+			if sp.Archived {
+				meta = S("tasks.spaces.archived") + " · " + meta
+			}
 			ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+			if t.delID == sp.ID && !t.managing {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Padding(Space4, 0, 0, 0)).Children(func() {
+					ui.Text(S("tasks.spaces.confirmDelete")).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+					del := a.button(S("tasks.spaces.delete"))
+					del = del.Style(s.TextColor(a.pal.Danger), s.FontWeight(s.Bold))
+					del.OnClick(func() { a.deleteSpace(sp.ID) })
+					cancel := a.button(S("tasks.spaces.cancel"))
+					cancel.OnClick(func() {
+						t.delID = ""
+						a.refresh()
+					})
+				})
+			}
 			if t.managing {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Padding(Space4, 0, 0, 0)).Children(func() {
 					a.button(S("tasks.spaces.edit")).OnClick(func() {
@@ -3544,6 +3542,74 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
 		})
 	})
 	card.OnClick(func() { a.selectTasksSpace(sp.ID) })
+	card = card.ContextMenu(func(um *ui.Menu) {
+		m := &appMenu{}
+		a.spaceMenu(t, sp)(m)
+		m.addTo(um)
+	})
+}
+
+// spaceMenu is the actions offered for a space: edit, archive and delete.
+func (a *App) spaceMenu(t *tasksOverview, sp tasks.Space) func(*appMenu) {
+	return func(m *appMenu) {
+		m.Item(S("tasks.spaces.edit")).OnClick(func() { a.openSpaceForm(sp.ID) })
+		if sp.Archived {
+			m.Item(S("tasks.spaces.unarchive")).OnClick(func() { a.setSpaceArchived(sp, false) })
+		} else {
+			m.Item(S("tasks.spaces.archive")).OnClick(func() { a.setSpaceArchived(sp, true) })
+		}
+		sp := sp
+		m.Item(S("tasks.spaces.delete")).Danger().OnClick(func() {
+			t.delID = sp.ID
+			t.spaceErr = ""
+			a.refresh()
+		})
+	}
+}
+
+// setSpaceArchived hides or restores a space without touching its tasks.
+func (a *App) setSpaceArchived(sp tasks.Space, archived bool) {
+	t := a.tasks
+	if t == nil || sp.ID == "" {
+		return
+	}
+	env, ok := a.tasksEnvByID(t.env)
+	if !ok {
+		t.spaceErr = S("tasks.noEnv")
+		a.refresh()
+		return
+	}
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	sp.Archived = archived
+	go func() {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
+		cl := tasks.NewClient(env.Base, env.hc, env.Token)
+		_, err := cl.UpdateSpace(ctx, sp)
+		a.updateQuiet(func() {
+			cur := a.tasks
+			if cur == nil {
+				return
+			}
+			if err != nil {
+				cur.spaceErr = err.Error()
+				a.bump()
+				return
+			}
+			cur.spaceErr = ""
+			cur.delID = ""
+			if archived && cur.space == sp.ID {
+				cur.space = ""
+				cur.task = ""
+				cur.list = nil
+				cur.loaded = false
+			}
+			a.refreshTasks()
+		})
+	}()
 }
 
 // tasksDesktop is the desktop layout: a sidebar with environments, views and
@@ -3644,6 +3710,9 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 					}
 				} else {
 					for _, sp := range t.spaces {
+						if sp.Archived && !t.managing {
+							continue
+						}
 						sp := sp
 						a.tasksSpaceCard(t, sp)
 					}
@@ -3750,12 +3819,10 @@ func (a *App) tasksMainHeader(t *tasksOverview) {
 	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 		ui.Text(name).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-		if t.view != "inbox" && t.view != "queue" {
-			a.tasksViewSwitch(t)
-			if t.space != "" {
-				newBtn := a.primaryButton(S("tasks.new"))
-				newBtn.OnClick(func() { a.openTaskCreate() })
-			}
+		a.tasksViewSwitch(t)
+		if t.view != "inbox" && t.view != "queue" && t.space != "" {
+			newBtn := a.primaryButton(S("tasks.new"))
+			newBtn.OnClick(func() { a.openTaskCreate() })
 		}
 	})
 }
@@ -6360,11 +6427,11 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				})
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 					pick := ui.Combobox(agentPickSig, func() []string { return a.agentOptionLabels(t) })
-					pick.Label(S("tasks.space.agent")).Placeholder(S("tasks.agent.none"))
+					pick.Label(S("tasks.space.agent")).Placeholder(S("tasks.agent.custom"))
 					pick.Element = pick.Element.Style(s.Width(s.Fill))
 					pickField := a.spaceField("tasks.space.agent", pick)
 					pickField.Children(func() {
-						a.spaceHint(S("tasks.agent.none"))
+						a.spaceHint(S("tasks.space.agentCustomHint"))
 					})
 				})
 				// Branch and agent share one row when there is room for two

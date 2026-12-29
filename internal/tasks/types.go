@@ -46,32 +46,34 @@ type Agent struct {
 // Space is a configured place tasks run: a repository checkout and the agent
 // that works it.
 type Space struct {
-	ID             string    `json:"id"`
-	Name           string    `json:"name"`
-	Executor       string    `json:"executor"`
-	Target         string    `json:"target"`
-	BaseDir        string    `json:"base_dir"`
-	Agent          string    `json:"agent"`
-	AgentID        string    `json:"agent_id,omitempty"`
-	Model          string    `json:"model,omitempty"`
-	AgentArgs      string    `json:"agent_args,omitempty"`
-	TargetBranch   string    `json:"target_branch"`
-	Concurrency    int       `json:"concurrency"`
-	Remote         string    `json:"remote,omitempty"`
-	AutoPush       bool      `json:"auto_push"`
-	ManualAccept   bool      `json:"manual_accept"`
-	Delivery       string    `json:"delivery"`
-	Isolation      string    `json:"isolation"`
-	AutoSchedule   bool      `json:"auto_schedule"`
-	AutoCommit     bool      `json:"auto_commit"`
-	AutoMerge      bool      `json:"auto_merge"`
-	HumanReview    bool      `json:"human_review"`
-	AutoRetry      bool      `json:"auto_retry"`
-	TimeoutSeconds int       `json:"timeout_seconds"`
-	Hooks          Hooks     `json:"hooks"`
-	Revision       int64     `json:"revision"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Executor       string `json:"executor"`
+	Target         string `json:"target"`
+	BaseDir        string `json:"base_dir"`
+	Agent          string `json:"agent"`
+	AgentID        string `json:"agent_id,omitempty"`
+	Model          string `json:"model,omitempty"`
+	AgentArgs      string `json:"agent_args,omitempty"`
+	TargetBranch   string `json:"target_branch"`
+	Concurrency    int    `json:"concurrency"`
+	Remote         string `json:"remote,omitempty"`
+	AutoPush       bool   `json:"auto_push"`
+	ManualAccept   bool   `json:"manual_accept"`
+	Delivery       string `json:"delivery"`
+	Isolation      string `json:"isolation"`
+	AutoSchedule   bool   `json:"auto_schedule"`
+	AutoCommit     bool   `json:"auto_commit"`
+	AutoMerge      bool   `json:"auto_merge"`
+	HumanReview    bool   `json:"human_review"`
+	AutoRetry      bool   `json:"auto_retry"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+	// Archived hides the space from the pickers; its tasks and history stay.
+	Archived  bool      `json:"archived"`
+	Hooks     Hooks     `json:"hooks"`
+	Revision  int64     `json:"revision"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // DeliveryFor resolves the delivery mode of a task: the task's own delivery
