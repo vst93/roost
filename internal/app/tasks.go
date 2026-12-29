@@ -919,6 +919,9 @@ func (a *App) selectTasksSpace(id string) {
 	}
 	t.space = id
 	t.list = nil
+	if t.view == "inbox" {
+		t.view = "board"
+	}
 	t.explain = nil
 	t.queueRuns = nil
 	t.filter = ""
@@ -2475,6 +2478,16 @@ func (a *App) tasksBody() {
 		return
 	}
 	envs := a.usableTaskEnvs()
+	if !a.phone() {
+		if t.err != "" {
+			ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		}
+		if t.actionErr != "" && t.task == "" && t.view != "queue" {
+			ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		}
+		a.tasksDesktop(t)
+		return
+	}
 	// The environment chips read as the page's subtitle rather than a second
 	// toolbar.
 	if len(envs) > 0 {
@@ -2488,21 +2501,19 @@ func (a *App) tasksBody() {
 		})
 	}
 	a.tasksHostBar(t)
-	if a.phone() || !a.wideLayout {
-		if len(envs) > 0 && len(t.spaces) > 0 {
-			ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
-				for _, sp := range t.spaces {
-					sp := sp
-					label := sp.Name
-					if label == "" {
-						label = sp.ID
-					}
-					a.tasksChip(label, sp.ID == t.space, func() {
-						a.selectTasksSpace(sp.ID)
-					})
+	if len(envs) > 0 && len(t.spaces) > 0 {
+		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
+			for _, sp := range t.spaces {
+				sp := sp
+				label := sp.Name
+				if label == "" {
+					label = sp.ID
 				}
-			})
-		}
+				a.tasksChip(label, sp.ID == t.space, func() {
+					a.selectTasksSpace(sp.ID)
+				})
+			}
+		})
 	}
 	if t.err != "" {
 		ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
@@ -2557,6 +2568,23 @@ func (a *App) tasksStatePill(st tasks.State) ui.Element {
 		s.FontSize(10), s.TextColor(col), s.Padding(Space4, Space8),
 		s.Radius(RadiusPill), s.Background(col.Alpha(.14)), s.NoShrink(true),
 	)
+}
+
+// taskStatePillMenu makes the state pill itself the move menu: every state but
+// the one the task is in, each calling the move endpoint.
+func (a *App) taskStatePillMenu(t *tasksOverview, d tasks.Task) ui.Element {
+	pill := a.tasksStatePill(d.State).Label(S("tasks.state.menu"))
+	return a.menuButton(pill, func(m *appMenu) {
+		for _, v := range moveStates {
+			if v == string(d.State) {
+				continue
+			}
+			v := v
+			m.Item(moveStateLabel(v)).OnClick(func() {
+				a.runTaskMove(d.ID, v)
+			})
+		}
+	})
 }
 
 // tasksFilterRow is the state chips plus the title search field shared by the
@@ -3586,6 +3614,352 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
 	card.OnClick(func() { a.selectTasksSpace(sp.ID) })
 }
 
+// tasksDesktop is the desktop layout: a sidebar with environments, views and
+// spaces on the left, the chosen view in the middle, and the open ticket on
+// the right when there is one.
+func (a *App) tasksDesktop(t *tasksOverview) {
+	ui.Row().Style(s.Gap(0), s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+		a.tasksSidebar(t)
+		a.tasksMain(t)
+		if t.task != "" {
+			w := float32(380)
+			if sw, _ := windowSize(); sw > 0 && sw < 1100 {
+				w = 320
+			}
+			ui.Column().Style(
+				s.Width(w), s.NoShrink(true), s.Padding(Space16), s.Gap(Space12),
+				s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+				s.MinHeight(0), s.Height(s.Fill),
+			).Children(func() {
+				a.tasksDetailPanel(t)
+			})
+		}
+	})
+}
+
+// tasksSidebar is the desktop left column: the environment picker, the Inbox
+// and Queue views, the spaces list and the scheduler status pinned below.
+func (a *App) tasksSidebar(t *tasksOverview) {
+	ui.Column().Style(
+		s.Width(220), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
+		s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+		s.MinHeight(0), s.Height(s.Fill),
+	).Children(func() {
+		ui.ScrollView().Key("tasks-side").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+				envs := a.usableTaskEnvs()
+				switch {
+				case len(envs) > 1:
+					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+						for _, e := range envs {
+							e := e
+							a.tasksSideItem(e.Name, e.Source == t.env, func() {
+								a.selectTasksEnv(e.Source)
+							})
+						}
+					})
+				case len(envs) == 1:
+					e := envs[0]
+					label := e.Name
+					if host := a.taskCaps[e.Source].Hostname; host != "" {
+						label += " · " + host
+					}
+					ui.Text(label).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				}
+				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+						name := S("tasks.view.inbox")
+						nameColor := a.pal.Text
+						if t.view == "inbox" {
+							nameColor = a.pal.AccentText
+						}
+						ui.Text(name).Style(s.FontSize(12), s.TextColor(nameColor), s.Grow(1))
+						if t.inboxCounts.Open > 0 {
+							ui.Text(strconv.Itoa(t.inboxCounts.Open)).Style(
+								s.FontSize(10), s.TextColor(a.pal.Text), s.Padding(0, Space4),
+								s.Radius(RadiusPill), s.Background(a.pal.Accent), s.NoShrink(true),
+							)
+						}
+					}).OnClick(func() {
+						t.view = "inbox"
+						a.refresh()
+					})
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+						nameColor := a.pal.Text
+						if t.view == "queue" {
+							nameColor = a.pal.AccentText
+						}
+						ui.Text(S("tasks.view.queue")).Style(s.FontSize(12), s.TextColor(nameColor), s.Grow(1))
+						if t.host != nil && t.host.Queued > 0 {
+							ui.Text(strconv.Itoa(t.host.Queued)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true))
+						}
+					}).OnClick(func() {
+						t.view = "queue"
+						a.refresh()
+					})
+				})
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					ui.Text(S("tasks.spaces.title")).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.Grow(1))
+					add := bareIconSquare("plus", S("tasks.spaces.new"), a.actionSize())
+					add.OnClick(func() { a.openSpaceForm("new") })
+				})
+				if t.spaceErr != "" {
+					ui.Text(t.spaceErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
+				}
+				if len(t.spaces) == 0 {
+					if !t.loading {
+						ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+					}
+				} else {
+					for _, sp := range t.spaces {
+						sp := sp
+						a.tasksSpaceCard(t, sp)
+					}
+				}
+				a.tasksAgentsSection(t)
+			})
+		})
+		a.tasksHostBlock(t)
+	})
+}
+
+// tasksSideItem is a clickable sidebar line for choosing an environment.
+func (a *App) tasksSideItem(label string, active bool, onClick func()) {
+	color := a.pal.Text
+	row := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Padding(Space4, Space8), s.Radius(RadiusCard))
+	if active {
+		color = a.pal.AccentText
+		row = row.Style(s.Background(a.pal.Elevated))
+	}
+	row.Children(func() {
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(color), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+	})
+	row.OnClick(onClick)
+}
+
+// tasksHostBlock is the scheduler status pinned under the sidebar: how many
+// tasks are running, whether the scheduler is paused, and its pause switch.
+func (a *App) tasksHostBlock(t *tasksOverview) {
+	if t.host == nil {
+		if t.hostErr != "" {
+			ui.Text(t.hostErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		}
+		return
+	}
+	h := t.host
+	status := S("tasks.host.active")
+	statusColor := a.pal.Text2
+	if h.Paused {
+		status = S("tasks.host.paused")
+		statusColor = a.pal.Working
+	}
+	ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+		ui.Text(S("tasks.host.running")+" "+fmt.Sprintf("%d/%d", h.Active, h.MaxConcurrency)).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(1))
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(statusColor), s.NoShrink(true))
+			ui.Text(status).Style(s.FontSize(11), s.TextColor(statusColor), s.Grow(1), s.MaxLines(1))
+		})
+		label := S("tasks.host.pause")
+		if h.Paused {
+			label = S("tasks.host.resume")
+		}
+		btn := a.button(label).Disabled(t.hostBusy)
+		btn.OnClick(func() {
+			if t.hostBusy {
+				return
+			}
+			a.updateHost(map[string]any{"paused": !h.Paused})
+		})
+	})
+}
+
+// tasksMain is the desktop centre column: the space or view heading, the New
+// task button and the chosen view's content.
+func (a *App) tasksMain(t *tasksOverview) {
+	ui.Column().Style(
+		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(Space16), s.Gap(Space12), s.Height(s.Fill),
+	).Children(func() {
+		a.tasksMainHeader(t)
+		switch t.view {
+		case "inbox":
+			a.tasksInbox(t)
+		case "queue":
+			a.tasksQueue(t)
+		default:
+			a.tasksMainBody(t)
+		}
+	})
+}
+
+// tasksMainHeader is the centre column's heading row: the space or view name,
+// the List/Board switch and the New task button.
+func (a *App) tasksMainHeader(t *tasksOverview) {
+	name := ""
+	if t.view == "inbox" {
+		name = S("tasks.view.inbox")
+	} else if t.view == "queue" {
+		name = S("tasks.view.queue")
+	} else {
+		for _, sp := range t.spaces {
+			if sp.ID == t.space {
+				name = sp.Name
+				if name == "" {
+					name = sp.ID
+				}
+				break
+			}
+		}
+		if name == "" {
+			name = t.space
+		}
+		if name == "" {
+			name = S("tasks.spaces.title")
+		}
+	}
+	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+		ui.Text(name).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+		if t.view != "inbox" && t.view != "queue" {
+			a.tasksViewSwitch(t)
+			if t.space != "" {
+				newBtn := a.primaryButton(S("tasks.new"))
+				newBtn.OnClick(func() { a.openTaskCreate() })
+			}
+		}
+	})
+}
+
+// tasksMainBody is the centre column's ticket area for a space.
+func (a *App) tasksMainBody(t *tasksOverview) {
+	envs := a.usableTaskEnvs()
+	switch {
+	case len(a.taskEnvs()) == 0:
+		ui.Text(S("tasks.noEnv")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+		return
+	case len(envs) == 0:
+		checking := false
+		for _, e := range a.taskEnvs() {
+			if !a.taskCaps[e.Source].Checked {
+				checking = true
+				break
+			}
+		}
+		if checking {
+			ui.Text(S("tasks.checking")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		} else {
+			ui.Text(S("tasks.noService")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+		}
+		return
+	}
+	switch {
+	case t.space == "":
+		if t.loading && !t.loaded {
+			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		} else if len(t.spaces) == 0 {
+			a.tasksEmptyState(S("tasks.spaces.empty"), S("tasks.spaces.new"), func() {
+				t.managing = true
+				a.openSpaceForm("new")
+			})
+		} else {
+			ui.Text(S("tasks.selectSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		}
+	case len(t.list) == 0 && !t.loading:
+		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
+	default:
+		a.tasksFilterRow(t)
+		visible := a.filteredTasks(t)
+		switch {
+		case t.loading && !t.loaded:
+			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		case len(visible) == 0 && len(t.list) > 0:
+			ui.Column().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space24, 0)).Children(func() {
+				ui.Text(S("tasks.noMatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+				a.button(S("tasks.filter.clear")).OnClick(func() {
+					t.filter = ""
+					t.query = ""
+					if t.querySig != nil {
+						t.querySig.Set("")
+					}
+					a.refresh()
+				})
+			})
+		default:
+			if t.view == "board" {
+				a.tasksBoard(t, visible)
+			} else {
+				grouped := t.filter == "" || t.filter == "needs"
+				ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+						if !grouped {
+							for _, tk := range visible {
+								a.taskListCard(t, tk)
+							}
+							return
+						}
+						for _, st := range taskStateOrder {
+							var group []tasks.Task
+							for _, tk := range visible {
+								if tk.State == st {
+									group = append(group, tk)
+								}
+							}
+							if len(group) == 0 {
+								continue
+							}
+							a.tasksGroupHeader(st, len(group))
+							for _, tk := range group {
+								a.taskListCard(t, tk)
+							}
+						}
+					})
+				})
+			}
+		}
+	}
+}
+
+// tasksDetailPanel is the desktop right column: the open ticket with its state
+// menu, actions, tabs and follow-up box, scrolled independently of the list.
+func (a *App) tasksDetailPanel(t *tasksOverview) {
+	d := t.detail
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+		closeBtn := bareIconSquare("close", S("tasks.detail.close"), a.actionSize())
+		closeBtn.OnClick(func() { a.closeTaskDetail() })
+		if d != nil {
+			ui.Text(shortTaskID(d.ID)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+			a.taskStatePillMenu(t, *d)
+			ui.Box().Style(s.Grow(1))
+			if (d.State == tasks.StateBacklog || d.State == tasks.StateBlocked) && !t.taskEdit {
+				a.button(S("tasks.edit")).OnClick(func() { a.openTaskEdit() })
+			}
+		}
+	})
+	if t.detailErr != "" {
+		ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+	}
+	if d == nil {
+		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		return
+	}
+	ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0))
+	a.taskDetailActions(t)
+	ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
+			a.taskDetailDelivery(t)
+			a.taskDetailTabs(t)
+			switch t.detailTab {
+			case "changes":
+				a.taskDetailChanges(t)
+			case "runs":
+				a.taskDetailRuns(t)
+			default:
+				a.taskDetailEvents(t)
+			}
+			a.taskDetailConflict(t)
+		})
+	})
+	a.taskDetailFollowUp(t)
+}
+
 // tasksWideColumns is the desktop layout: spaces on the left, the chosen
 // space's tickets with their filters on the right.
 func (a *App) tasksWideColumns(t *tasksOverview) {
@@ -4531,29 +4905,6 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 	if label == "" || action == "" {
 		return
 	}
-	if t.moveSig == nil {
-		cur := t.moveState
-		if cur == "" {
-			cur = string(d.State)
-		}
-		valid := false
-		for _, v := range moveStates {
-			if v == cur {
-				valid = true
-				break
-			}
-		}
-		if !valid {
-			cur = moveStates[0]
-		}
-		t.moveSig = ui.NewSignal(moveStateLabel(cur))
-	}
-	moveSig := t.moveSig
-	ui.Watch(func() string { return moveSig.Get() }, func(v, _ string) {
-		if m, ok := chooseByLabel(moveStates, moveStateLabel, v); ok {
-			t.moveState = m
-		}
-	})
 	type extraAction struct{ key, action string }
 	var extras []extraAction
 	switch d.State {
@@ -4617,20 +4968,6 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 				})
 			}
 		}
-		move := ui.Combobox(moveSig, func() []string { return labelsOf(moveStates, moveStateLabel) })
-		move.Label(S("tasks.move"))
-		move.Element = move.Element.Style(s.Width(110))
-		moveBtn := a.button(S("tasks.move")).Disabled(t.busy)
-		moveBtn.OnClick(func() {
-			if t.busy {
-				return
-			}
-			state := t.moveState
-			if m, ok := chooseByLabel(moveStates, moveStateLabel, moveSig.Get()); ok {
-				state = m
-			}
-			a.runTaskMove(d.ID, state)
-		})
 	})
 	if t.actionErr != "" {
 		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))

@@ -343,6 +343,7 @@ var en = map[string]string{
 	"tasks.error":                          "Could not read tasks",
 	"tasks.hint":                           "Esc goes back.",
 	"tasks.close":                          "Close",
+	"tasks.detail.close":                   "Close",
 	"tasks.back":                           "Back",
 	"tasks.body":                           "Body",
 	"tasks.runs":                           "Runs",
@@ -473,6 +474,7 @@ var en = map[string]string{
 	"tasks.state.done":        "Done",
 	"tasks.state.blocked":     "Blocked",
 	"tasks.state.canceled":    "Canceled",
+	"tasks.state.menu":        "Change state",
 
 	"tasks.host.running":               "Running",
 	"tasks.host.paused":                "Scheduler paused",
@@ -506,7 +508,6 @@ var en = map[string]string{
 	"tasks.conflict.hint":            "The target branch was left untouched. Resolve the conflict in the session, then retry the merge.",
 	"tasks.conflict.retry":           "Retry merge",
 	"tasks.integrationHint.unmerged": "Not merged into the target branch yet.",
-	"tasks.move":                     "Move",
 
 	"tasks.card.open":         "Open details",
 	"tasks.card.more":         "More actions",
@@ -1779,6 +1780,7 @@ var zh = map[string]string{
 	"tasks.error":                          "无法读取任务",
 	"tasks.hint":                           "按 Esc 返回。",
 	"tasks.close":                          "关闭",
+	"tasks.detail.close":                   "关闭",
 	"tasks.back":                           "返回",
 	"tasks.body":                           "正文",
 	"tasks.runs":                           "运行",
@@ -1909,6 +1911,7 @@ var zh = map[string]string{
 	"tasks.state.done":        "完成",
 	"tasks.state.blocked":     "阻塞",
 	"tasks.state.canceled":    "已取消",
+	"tasks.state.menu":        "调整状态",
 
 	"tasks.host.running":               "运行中",
 	"tasks.host.paused":                "调度已暂停",
@@ -1942,7 +1945,6 @@ var zh = map[string]string{
 	"tasks.conflict.hint":            "目标分支未被改动。在会话里解决冲突后重试合并。",
 	"tasks.conflict.retry":           "重试合并",
 	"tasks.integrationHint.unmerged": "尚未合并到目标分支。",
-	"tasks.move":                     "挪到",
 
 	"tasks.card.open":         "打开详情",
 	"tasks.card.more":         "更多操作",

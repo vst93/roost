@@ -147,8 +147,8 @@ func TestTaskDetailActions(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.back")) || !tt.HasText(S("tasks.runs")) {
-		t.Fatalf("detail missing its back button or runs heading; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.detail.close")) || !tt.HasText(S("tasks.runs")) {
+		t.Fatalf("detail missing its close button or runs heading; texts = %q", tt.Texts())
 	}
 }
 
@@ -3503,5 +3503,136 @@ func TestTasksPhoneShowsStats(t *testing.T) {
 	mu.Unlock()
 	if v, ok := body["paused"].(bool); !ok || !v {
 		t.Fatalf("PATCH body = %+v, want paused:true", body)
+	}
+}
+
+// desktopTasksMockServer serves everything the desktop tasks window reads:
+// the environment, its space and host, the list, one task's detail with its
+// runs, events and changes, and records each move POST as "METHOD path body".
+func desktopTasksMockServer(t *testing.T, list []tasks.Task) (*httptest.Server, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		path := r.URL.Path
+		switch {
+		case path == "/v1/capabilities" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case path == "/v1/task-spaces" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","concurrency":2,"revision":1}]}`))
+		case path == "/v1/task-agents" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"agents":[]}`))
+		case path == "/v1/task-host" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":0,"queued":0}}`))
+		case path == "/v1/inbox" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"items":[],"counts":{}}`))
+		case path == "/v1/task-events" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"events":[],"last":0}`))
+		case path == "/v1/tasks" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": list})
+		case strings.HasSuffix(path, "/move") && r.Method == http.MethodPost:
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			calls = append(calls, r.Method+" "+path+" "+string(b))
+			mu.Unlock()
+			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tasks/"), "/move")
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: id, SpaceID: "sp1", State: tasks.StateDone}})
+		case strings.HasSuffix(path, "/changes") && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"changes":{"git":false,"files":[],"commits":[]}}`))
+		case strings.HasPrefix(path, "/v1/tasks/") && r.Method == http.MethodGet:
+			id := strings.TrimPrefix(path, "/v1/tasks/")
+			var task tasks.Task
+			for _, tk := range list {
+				if tk.ID == id {
+					task = tk
+					break
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": task, "runs": []tasks.Run{}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	read := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), calls...)
+	}
+	return srv, read
+}
+
+// On desktop the tasks window is three columns: views and spaces on the left,
+// the chosen space's tickets in the middle, and the open ticket on the right
+// without replacing the page or showing a Back button.
+func TestDesktopTasksThreeColumns(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "tk1", SpaceID: "sp1", Number: 1, Title: "Backlog one", State: tasks.StateBacklog},
+	}
+	svc, _ := desktopTasksMockServer(t, list)
+	a := newTasksMockApp(t, svc, "list")
+	a.tasks.spaces = []tasks.Space{{ID: "sp1", Name: "demo"}}
+
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText("demo") || !tt.HasText(S("tasks.new")) {
+		t.Fatalf("desktop layout missing the space name or New task button; texts = %q", tt.Texts())
+	}
+	if !tt.HasText("Backlog one") {
+		t.Fatalf("centre column missing the ticket; texts = %q", tt.Texts())
+	}
+
+	a.openTaskDetail("tk1")
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil
+	})
+	tt = ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText("Backlog one") {
+		t.Fatalf("detail side panel lost the ticket title; texts = %q", tt.Texts())
+	}
+	if _, ok := tt.Find(S("tasks.back")); ok {
+		t.Fatal("desktop detail still shows the phone Back button")
+	}
+	if _, ok := tt.Find(S("tasks.detail.close")); !ok {
+		t.Fatalf("detail side panel missing its close control; texts = %q", tt.Texts())
+	}
+}
+
+// The state pill on the detail panel is the move menu: choosing a state posts
+// the move for the open task.
+func TestTaskStatePillOpensMenu(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "tk1", SpaceID: "sp1", Number: 1, Title: "Pill me", State: tasks.StateBacklog},
+	}
+	svc, calls := desktopTasksMockServer(t, list)
+	a := newTasksMockApp(t, svc, "list")
+	a.tasks.spaces = []tasks.Space{{ID: "sp1", Name: "demo"}}
+
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 1
+	})
+	a.openTaskDetail("tk1")
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("tasks.state.menu")); err != nil {
+		t.Fatalf("click state pill: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(moveStateLabel("done")); err != nil {
+		t.Fatalf("menu has no done item: %v", err)
+	}
+	waitForApp(t, a, func() bool { return len(calls()) > 0 })
+	if got := calls()[0]; got != `POST /v1/tasks/tk1/move {"state":"done"}` {
+		t.Fatalf("move call = %s, want POST /v1/tasks/tk1/move {\"state\":\"done\"}", got)
 	}
 }
