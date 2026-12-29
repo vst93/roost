@@ -354,7 +354,8 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   就是这个。
 - **投递确认用 herdr 的 wait**：`agent.prompt` 带 `wait: {until: [working, blocked]}`，由 herdr
   自己回答「这轮开始了没有」。返回 `agent_blocked`（Agent 停在审批/提问框）按失败处理，交给
-  空间的自动重试开关，不再盲目重复投递。
+  空间的自动重试开关，不再盲目重复投递。wait 自身超时（code `timeout`）说明 prompt 已经写进
+  会话、只是还没等到 working，按已投递继续跑，由收工判定决定何时结束。
 - **空改动不再算失败**：`CommitAll` 无提交且 HEAD == BaseSHA 时不再 `failRun` / 自动重试 / `blocked`，
   而是 run `done`、交付注记 `no file changes`；任务进 `review`（`human_review` 关闭时直接 `done`），
   回复照旧记在 `task.agent.reply`，由人决定下一步。「你是谁」这类问答、纯分析类任务因此不再被

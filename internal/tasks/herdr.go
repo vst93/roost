@@ -266,7 +266,17 @@ func (c *herdrClient) promptWait(ctx context.Context, paneID, text string, timeo
 			"timeout_ms": wait.Milliseconds(),
 		},
 	}
-	return c.callWithin(ctx, "agent.prompt", params, nil, wait+2*time.Second)
+	if err := c.callWithin(ctx, "agent.prompt", params, nil, wait+2*time.Second); err != nil {
+		// herdr reports "timeout" when our wait window closed before the
+		// agent reported working; the submission itself went in, so the run
+		// goes on and its idle check decides when the turn is over.
+		var he *herdrError
+		if errors.As(err, &he) && strings.EqualFold(he.Code, "timeout") {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // promptWhenReady waits for herdr to finish launching the agent, then submits

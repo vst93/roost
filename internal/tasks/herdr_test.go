@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 type herdrSeen struct {
@@ -248,5 +249,33 @@ func TestStartAgentArgs(t *testing.T) {
 	}
 	if got := agentArgs("", ""); len(got) != 0 {
 		t.Fatalf("empty agentArgs = %v", got)
+	}
+}
+
+// A prompt whose herdr wait times out was still submitted: the run goes on
+// and herdr's idle state decides when the turn ends.
+func TestPromptWaitTimeoutCountsAsSubmitted(t *testing.T) {
+	ctx := context.Background()
+	sock, seen := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		switch method {
+		case "agent.get":
+			return map[string]any{"agent": map[string]any{"launch_pending": false}}, nil
+		case "agent.prompt":
+			return nil, map[string]any{"code": "timeout", "message": "wait timed out"}
+		}
+		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
+	})
+	c := newHerdrClient(sock)
+	if err := c.promptWhenReady(ctx, "pn1", "do it", 2*time.Second); err != nil {
+		t.Fatalf("promptWhenReady = %v, want nil on a wait timeout", err)
+	}
+	prompts := 0
+	for _, call := range seen() {
+		if call.Method == "agent.prompt" {
+			prompts++
+		}
+	}
+	if prompts != 1 {
+		t.Fatalf("agent.prompt calls = %d, want 1", prompts)
 	}
 }
