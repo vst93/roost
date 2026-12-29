@@ -3580,14 +3580,36 @@ func TestCreateTaskFromSessionPrefills(t *testing.T) {
 	if tk.titleSig == nil || tk.titleSig.Get() != tk.newTitle || tk.bodySig.Get() != tk.newBody {
 		t.Fatalf("signals not seeded: title %v body %v", tk.titleSig, tk.bodySig)
 	}
+	a.createTaskFromSession(core.Session{ID: "other", Source: "relay", Title: "overwrite", Cwd: "/tmp/proj"})
+	if tk.newTitle != "Fix the thing" {
+		t.Fatal("replaced an existing draft")
+	}
 	// No matching base: the create form stays closed rather than guessing a space.
 	a.closeTaskCreate()
-	a.tasks.space = ""
+	a.tasks.spaces = append(a.tasks.spaces, tasks.Space{ID: "archived", BaseDir: "/srv/other", Archived: true})
 	a.createTaskFromSession(core.Session{ID: "sess-2", Source: "relay", Title: "Elsewhere", Cwd: "/srv/other"})
-	if a.tasks.creating {
+	if a.tasks.creating || a.tasks.actionErr != S("tasks.session.noSpace") {
 		t.Fatal("create form opened without a matching space")
 	}
 	a.closeTasks()
+	base, _, _ := cardMenuMockServer(t, nil)
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/task-spaces" {
+			fmt.Fprint(w, `{"spaces":[{"id":"remote","base_dir":"/tmp/proj"}]}`)
+			return
+		}
+		base.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer svc.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = append(st.Sources, core.Source{ID: "other", ConnectionID: "other-conn", Remote: true, Transport: "relay-http", Addr: svc.URL}, core.Source{ID: "other-herdr", ConnectionID: "other-conn", Remote: true, Transport: "relay-http", Addr: svc.URL})
+	})
+	a.taskCaps["other"] = taskCap{Checked: true, OK: true}
+	a.createTaskFromSession(core.Session{ID: "sess-3", Source: "other-herdr", Title: "Remote", Cwd: "/tmp/proj/sub"})
+	waitForApp(t, a, func() bool { return a.tasks.creating })
+	if tk.env != "other" || tk.space != "remote" || tk.newTitle != "Remote" {
+		t.Fatalf("wrong prefill: %s %s %s", tk.env, tk.space, tk.newTitle)
+	}
 }
 
 // The phone home shows the scheduler's running and queued counts on two cards

@@ -444,6 +444,7 @@ type tasksOverview struct {
 
 	// Create form: shown in place of the list when creating is true.
 	creating       bool
+	pendingSession *taskSessionDraft
 	newTitle       string
 	newBody        string
 	newPriority    string
@@ -685,6 +686,7 @@ func (a *App) openTaskCreate() {
 	if t == nil || t.task != "" || t.space == "" {
 		return
 	}
+	t.pendingSession = nil
 	t.creating = true
 	t.newTitle = ""
 	t.newBody = ""
@@ -703,21 +705,89 @@ func (a *App) openTaskCreate() {
 	a.refresh()
 }
 
+type taskSessionDraft struct {
+	env            core.SourceID
+	title, id, cwd string
+}
+
+// A directory match is meaningful only on the host that owns the session.
+func (a *App) taskEnvForSession(source core.SourceID) core.SourceID {
+	if a.settings == nil {
+		return ""
+	}
+	st := a.settings.Get()
+	if st.TasksOff || !st.Enabled(source) {
+		return ""
+	}
+	var owner core.Source
+	for _, src := range st.Sources {
+		if src.ID == source {
+			owner = src
+			break
+		}
+	}
+	if owner.ID == "" {
+		return ""
+	}
+	for _, env := range a.usableTaskEnvs() {
+		if env.Source == "local" {
+			if isLocalSource(owner) {
+				return env.Source
+			}
+			continue
+		}
+		for _, src := range st.Sources {
+			if src.ID == env.Source && taskConnKey(src) == taskConnKey(owner) {
+				return env.Source
+			}
+		}
+	}
+	return ""
+}
+
 // createTaskFromSession opens the Tasks window with the create form filled in
 // from a conversation: its title and a body naming the session and its cwd,
 // never the transcript itself. Nothing is submitted; the person presses Create.
 func (a *App) createTaskFromSession(s core.Session) {
+	env := a.taskEnvForSession(s.Source)
+	if env == "" {
+		return
+	}
 	a.openTasks()
 	t := a.tasks
-	if t == nil || !t.open {
+	if t == nil || !t.open || t.creating || t.taskEdit || t.sf != nil || t.af != nil || t.busy {
+		return
+	}
+	if t.task != "" {
+		a.closeTaskDetail()
+	}
+	a.selectTasksEnv(env)
+	if t.env != env {
+		return
+	}
+	t.managing = false
+	t.pendingSession = &taskSessionDraft{env: env, title: a.sessionTitle(s), id: string(s.ID), cwd: s.Cwd}
+	if t.loaded || len(t.spaces) != 0 {
+		a.prefillTaskSession(t)
+	}
+}
+
+func (a *App) prefillTaskSession(t *tasksOverview) {
+	d := t.pendingSession
+	t.pendingSession = nil
+	if d == nil || d.env != t.env || t.creating || t.task != "" || t.managing || t.sf != nil || t.af != nil {
 		return
 	}
 	// Pick the space whose base directory holds the session's cwd, the longest
 	// base winning so a nested project lands in the inner space.
-	cwd := filepath.Clean(strings.TrimSpace(s.Cwd))
+	space := ""
+	cwd := filepath.Clean(strings.TrimSpace(d.cwd))
 	if cwd != "" && cwd != "." && cwd != "/" {
 		base := ""
 		for _, sp := range t.spaces {
+			if sp.Archived {
+				continue
+			}
 			b := filepath.Clean(sp.BaseDir)
 			if b == "" || b == "." {
 				continue
@@ -725,24 +795,28 @@ func (a *App) createTaskFromSession(s core.Session) {
 			if cwd == b || strings.HasPrefix(cwd, b+"/") {
 				if len(b) > len(base) {
 					base = b
-					t.space = sp.ID
+					space = sp.ID
 				}
 			}
 		}
 	}
-	if t.space == "" {
+	if space == "" {
+		t.actionErr = S("tasks.session.noSpace")
+		a.refresh()
 		return
 	}
+	t.actionErr = ""
+	a.selectTasksSpace(space)
 	a.openTaskCreate()
 	if !t.creating {
 		return
 	}
-	title := strings.TrimSpace(a.sessionTitle(s))
+	title := strings.TrimSpace(d.title)
 	if r := []rune(title); len(r) > 120 {
 		title = strings.TrimSpace(string(r[:120]))
 	}
-	body := fmt.Sprintf("From session %s\n", s.ID)
-	if c := strings.TrimSpace(s.Cwd); c != "" {
+	body := fmt.Sprintf("From session %s\n", d.id)
+	if c := strings.TrimSpace(d.cwd); c != "" {
 		body += fmt.Sprintf("cwd: %s\n", c)
 	}
 	t.newTitle = title
@@ -862,6 +936,7 @@ func (a *App) closeTasks() {
 	}
 	a.tasks.open = false
 	a.tasks.sessionRev++
+	a.tasks.pendingSession = nil
 	a.tasks.rev++
 	if a.screen.Peek() == ScreenTasks {
 		a.screen.Set(ScreenChat)
@@ -906,6 +981,7 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 	if t.env == id {
 		return
 	}
+	t.pendingSession = nil
 	t.env = id
 	t.space = ""
 	t.spaces = nil
@@ -936,6 +1012,7 @@ func (a *App) selectTasksView(view string) {
 	if t.view != "queue" && t.view != "inbox" {
 		t.spaceView = t.view
 	}
+	t.pendingSession = nil
 	t.view = view
 	if view == "board" {
 		a.refresh()
@@ -959,6 +1036,7 @@ func (a *App) selectTasksSpace(id string) {
 	} else if t.space == id {
 		return
 	}
+	t.pendingSession = nil
 	t.space = id
 	t.list = nil
 	t.explain = nil
@@ -1165,6 +1243,11 @@ func (a *App) refreshTasks() {
 					cur.queueRuns = nil
 				}
 			}
+			if err != nil {
+				cur.pendingSession = nil
+			} else if cur.pendingSession != nil {
+				a.prefillTaskSession(cur)
+			}
 			if cur.hasActiveWork() {
 				a.armTasksPoll()
 			}
@@ -1227,6 +1310,7 @@ func (a *App) openTaskDetail(id string) {
 	if t == nil {
 		return
 	}
+	t.pendingSession = nil
 	t.task = id
 	t.sessionRev++
 	t.followUp = ""

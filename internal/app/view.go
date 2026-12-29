@@ -2368,7 +2368,7 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 	m.Item(S("menu.open")).OnClick(func() {
 		a.open(s.Key())
 	})
-	if a.tasksAvailable() && len(a.taskEnvs()) > 0 {
+	if a.taskEnvForSession(s.Source) != "" {
 		m.Item(S("menu.createTask")).OnClick(func() {
 			a.createTaskFromSession(s)
 		})
