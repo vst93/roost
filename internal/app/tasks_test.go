@@ -2777,10 +2777,11 @@ func queueMockServer(t *testing.T, list []tasks.Task, explain map[string]tasks.T
 		case strings.HasSuffix(path, "/reorder") && r.Method == http.MethodPost:
 			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tasks/"), "/reorder")
 			var body struct {
-				Position int `json:"position"`
+				Position int     `json:"position"`
+				Before   *string `json:"before_id"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			record(map[string]any{"action": "reorder", "position": body.Position})
+			record(map[string]any{"action": "reorder", "id": id, "before": body.Before, "position": body.Position})
 			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: id, State: tasks.StateQueued, Position: body.Position}})
 		case strings.HasSuffix(path, "/run_now") && r.Method == http.MethodPost:
 			id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/tasks/"), "/run_now")
@@ -2988,6 +2989,7 @@ func TestTasksQueueViewOrdersAndMoves(t *testing.T) {
 	for _, want := range []string{
 		S("tasks.view.queue"), S("tasks.queue.running"), S("tasks.queue.queued"),
 		S("tasks.queue.blocked"), "#1", "#2", "#3", "Alpha", "Beta", "Gamma",
+		fmt.Sprintf(S("tasks.queue.number"), 1), fmt.Sprintf(S("tasks.queue.number"), 2), fmt.Sprintf(S("tasks.queue.number"), 3),
 		"Running one", "Run #7", S("tasks.queue.reason.deps"), "abcdef12",
 	} {
 		if !tt.HasText(want) {
@@ -3010,10 +3012,29 @@ func TestTasksQueueViewOrdersAndMoves(t *testing.T) {
 	if err := tt.Click(S("tasks.queue.moveDown")); err != nil {
 		t.Fatalf("click move down: %v", err)
 	}
+	if q := a.queuedSiblings(a.tasks, "sp1"); len(q) != 3 || q[1].ID != "tq3" || q[2].ID != "tq1" {
+		t.Fatalf("optimistic order: %+v", q)
+	}
 	waitForApp(t, a, func() bool { return len(calls()) > 0 })
 	got := calls()[0]
-	if got != `{"action":"reorder","position":1}` {
-		t.Fatalf("reorder call = %s, want {\"action\":\"reorder\",\"position\":1}", got)
+	if got != `{"action":"reorder","before":"","id":"tq1","position":2}` {
+		t.Fatalf("move Alpha below Gamma, across blocked Beta: %s", got)
+	}
+	waitForApp(t, a, func() bool { return !a.tasks.busy && !a.tasks.loading })
+	tt.Frame()
+	var arrows []ui.AccessInfo
+	for _, el := range tt.AccessAll() {
+		if el.Name == S("tasks.queue.moveUp") && el.Role == ui.RoleButton {
+			arrows = append(arrows, el)
+		}
+	}
+	if len(arrows) != 2 || !arrows[0].Disabled || arrows[1].Disabled {
+		t.Fatalf("expected only Gamma to move up: %+v", arrows)
+	}
+	tt.ClickAt(arrows[1].Bounds.Center())
+	waitForApp(t, a, func() bool { return len(calls()) == 2 })
+	if got := calls()[1]; got != `{"action":"reorder","before":"tq1","id":"tq3","position":0}` {
+		t.Fatalf("move Gamma above Alpha: %s", got)
 	}
 }
 

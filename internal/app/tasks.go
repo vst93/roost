@@ -2941,12 +2941,11 @@ func (a *App) tasksQueue(t *tasksOverview) {
 		}
 		ready = append(ready, tk)
 	}
-	queued = ready
 	if t.loading && !t.loaded && len(t.list) == 0 {
 		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		return
 	}
-	if len(running) == 0 && len(queued) == 0 && len(blocked) == 0 {
+	if len(running) == 0 && len(queued) == 0 {
 		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
 		return
 	}
@@ -2973,12 +2972,25 @@ func (a *App) tasksQueue(t *tasksOverview) {
 					a.queueRunningRow(t, tk)
 				}
 			}
-			a.queueSectionHeader(S("tasks.queue.queued"), strconv.Itoa(len(queued)))
-			if len(queued) == 0 {
+			a.queueSectionHeader(S("tasks.queue.queued"), strconv.Itoa(len(ready)))
+			if len(ready) == 0 {
 				a.queueEmptyNote()
 			} else {
-				for _, tk := range queued {
-					a.queueQueuedRow(t, tk, positions[tk.ID], len(positions))
+				// Move past a visible neighbour, even when hidden blocked rows
+				// occupy the slots in between. An empty anchor means the end.
+				for i, tk := range ready {
+					var up, down *string
+					if i > 0 {
+						up = &ready[i-1].ID
+					}
+					if i+1 < len(ready) {
+						before := ""
+						if next := positions[ready[i+1].ID] + 1; next < len(queued) {
+							before = queued[next].ID
+						}
+						down = &before
+					}
+					a.queueQueuedRow(t, tk, positions[tk.ID]+1, up, down)
 				}
 			}
 			a.queueSectionHeader(S("tasks.queue.blocked"), strconv.Itoa(len(blocked)))
@@ -2986,7 +2998,7 @@ func (a *App) tasksQueue(t *tasksOverview) {
 				a.queueEmptyNote()
 			} else {
 				for _, tk := range blocked {
-					a.queueBlockedRow(t, tk)
+					a.queueBlockedRow(t, tk, positions[tk.ID]+1)
 				}
 			}
 		})
@@ -3089,7 +3101,7 @@ func (a *App) queueRunningRow(t *tasksOverview, tk tasks.Task) {
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
 }
 
-func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, idx, total int) {
+func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, number int, up, down *string) {
 	card := ui.Box().Key("queue-"+tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
 		s.Background(a.pal.Elevated), s.Gap(Space4),
@@ -3104,20 +3116,16 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, idx, total int) {
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			})
 			ui.Row().Style(s.Gap(Space4), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				up := bareIconSquare("arrow-up", S("tasks.queue.moveUp"), a.actionSize()).Disabled(t.busy || idx == 0)
-				up.OnClick(func() {
-					if t.busy {
-						return
-					}
-					a.queueReorder(tk.ID, idx-1)
-				})
-				down := bareIconSquare("arrow-down", S("tasks.queue.moveDown"), a.actionSize()).Disabled(t.busy || idx == total-1)
-				down.OnClick(func() {
-					if t.busy {
-						return
-					}
-					a.queueReorder(tk.ID, idx+1)
-				})
+				ui.Text(fmt.Sprintf(S("tasks.queue.number"), number)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				move := func(icon, label string, before *string) {
+					bareIconSquare(icon, S(label), a.actionSize()).Disabled(t.busy || before == nil).OnClick(func() {
+						if before != nil {
+							a.moveTaskAt(tk.ID, tasks.StateQueued, tasks.StateQueued, false, before)
+						}
+					})
+				}
+				move("arrow-up", "tasks.queue.moveUp", up)
+				move("arrow-down", "tasks.queue.moveDown", down)
 				runNow := a.button(S("tasks.queue.runNow")).Disabled(t.busy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
 				runNow.OnClick(func() {
 					if t.busy {
@@ -3160,7 +3168,7 @@ func (t *tasksOverview) taskQueueReasonText(ex tasks.TaskExplain) string {
 	return text
 }
 
-func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task) {
+func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task, number int) {
 	ex := t.explain[tk.ID]
 	card := ui.Box().Key("queue-blocked-"+tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
@@ -3176,6 +3184,7 @@ func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task) {
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			})
 			if text := t.taskQueueReasonText(ex); text != "" {
+				text = fmt.Sprintf(S("tasks.queue.number"), number) + " · " + text
 				ui.Text(text).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
 			}
 		})
