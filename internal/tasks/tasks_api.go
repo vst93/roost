@@ -98,13 +98,18 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			return
 		}
 		var req struct {
-			Position int `json:"position"`
+			Position int     `json:"position"`
+			State    State   `json:"state"`
+			Before   *string `json:"before_id"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
 			return
 		}
-		task, err := st.ReorderTask(ctx, id, req.Position)
+		if req.Before == nil || req.State == "" {
+			req.State = StateQueued
+		}
+		task, err := st.reorderTask(ctx, id, req.State, req.Position, req.Before)
 		if err != nil {
 			writeStoreError(w, err)
 			return
@@ -479,8 +484,10 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			return
 		}
 		var req struct {
-			State string `json:"state"`
-			Note  string `json:"note"`
+			State  string  `json:"state"`
+			Note   string  `json:"note"`
+			From   State   `json:"from"`
+			Before *string `json:"before_id"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
@@ -495,17 +502,10 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusBadRequest, "invalid", "note: must be at most 500 characters")
 			return
 		}
-		task, err := st.MoveTask(ctx, id, to, req.Note)
+		task, err := st.moveTask(ctx, id, to, req.Note, req.From, req.Before)
 		if err != nil {
 			writeStoreError(w, err)
 			return
-		}
-		if to == StateQueued {
-			if _, err := st.AddEvent(ctx, Event{Kind: "task.retry", SpaceID: task.SpaceID, TaskID: id,
-				Payload: map[string]any{"auto": false, "attempt": 0, "reason": "manual move"}}); err != nil {
-				writeStoreError(w, err)
-				return
-			}
 		}
 		if to == StateCanceled {
 			cancelActiveRuns(ctx, st, id)

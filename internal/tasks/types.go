@@ -126,6 +126,7 @@ type Task struct {
 	Priority   int       `json:"priority"`
 	Number     int       `json:"number"`
 	Position   int       `json:"position"`
+	StageRank  int       `json:"stage_rank,omitempty"` // Visual order outside the execution queue.
 	Delivery   string    `json:"delivery,omitempty"`
 	State      State     `json:"state"`
 	Deps       []string  `json:"deps"`

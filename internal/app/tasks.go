@@ -473,6 +473,8 @@ type tasksOverview struct {
 	// Scroll positions kept across remakes and across closing the window, so
 	// reopening lands where the person left off.
 	cardsScroll  *ui.ScrollState
+	boardScroll  *ui.ScrollState
+	columnScroll map[tasks.State]*ui.ScrollState
 	detailScroll *ui.ScrollState
 	editScroll   *ui.ScrollState
 	formScroll   *ui.ScrollState
@@ -1053,7 +1055,19 @@ func (a *App) refreshTasks() {
 		inbox, inboxCounts, inboxErr := cl.ListInbox(ctx, false)
 		var list []tasks.Task
 		if err == nil && space != "" {
-			list, _, err = cl.ListTasks(ctx, tasks.TaskFilter{SpaceID: space})
+			filter := tasks.TaskFilter{SpaceID: space, Limit: 200}
+			for {
+				page, next, pageErr := cl.ListTasks(ctx, filter)
+				if pageErr != nil {
+					err = pageErr
+					break
+				}
+				list = append(list, page...)
+				if next == "" || next == filter.Cursor || len(page) == 0 {
+					break
+				}
+				filter.Cursor = next
+			}
 		}
 		var explain map[string]tasks.TaskExplain
 		var queueRuns map[string]tasks.Run
@@ -1144,6 +1158,10 @@ func (a *App) armTasksPoll() {
 			}
 			cur.pollArmed = false
 			if !cur.open || (a.phone() && a.screen.Peek() != ScreenTasks) {
+				return
+			}
+			if a.taskDragActive || cur.busy {
+				a.armTasksPoll()
 				return
 			}
 			a.refreshTasks()
@@ -1785,7 +1803,23 @@ func (a *App) filteredTasks(t *tasksOverview) []tasks.Task {
 		}
 		out = append(out, tk)
 	}
+	sortTaskCards(out)
 	return out
+}
+
+func sortTaskCards(out []tasks.Task) {
+	// Grouping happens in the view. Keep queue order identical to dispatch;
+	// a visual rank in any other stage never changes execution order.
+	sort.SliceStable(out, func(i, j int) bool {
+		x, y := out[i], out[j]
+		if (x.State == tasks.StateQueued) != (y.State == tasks.StateQueued) {
+			return x.State == tasks.StateQueued
+		}
+		if x.State == tasks.StateQueued {
+			return tasks.QueueLess(x, y)
+		}
+		return x.StageRank < y.StageRank
+	})
 }
 
 // needsYou reports whether a task is waiting on a person: blocked or in review.
@@ -2300,7 +2334,7 @@ func (a *App) tasksSignature() string {
 	}
 	for _, tk := range t.list {
 		ex := t.explain[tk.ID]
-		fmt.Fprintf(&b, "t:%s:%s:%s:%d:%d:%s:%s;", tk.ID, tk.State, tk.Title, tk.Number, tk.Position, t.lastReply[tk.ID], ex.BlockedReason)
+		fmt.Fprintf(&b, "t:%s:%s:%s:%d:%d:%d:%d:%s:%s;", tk.ID, tk.State, tk.Title, tk.Number, tk.Position, tk.StageRank, tk.Priority, t.lastReply[tk.ID], ex.BlockedReason)
 		if len(ex.DepsBlocking) > 0 {
 			fmt.Fprintf(&b, "dep:%s;", strings.Join(ex.DepsBlocking, ","))
 		}
@@ -2925,23 +2959,14 @@ func (a *App) tasksQueue(t *tasksOverview) {
 			queued = append(queued, tk)
 		}
 	}
-	sort.SliceStable(queued, func(i, j int) bool {
-		if queued[i].Position != queued[j].Position {
-			return queued[i].Position < queued[j].Position
-		}
-		if queued[i].Priority != queued[j].Priority {
-			return queued[i].Priority > queued[j].Priority
-		}
-		if !queued[i].CreatedAt.Equal(queued[j].CreatedAt) {
-			return queued[i].CreatedAt.Before(queued[j].CreatedAt)
-		}
-		return queued[i].ID < queued[j].ID
-	})
+	sort.SliceStable(queued, func(i, j int) bool { return tasks.QueueLess(queued[i], queued[j]) })
 	// A blocked task is listed once, under Blocked, with the reason that
 	// holds it back: showing it under Queued as well read as two copies.
 	var blocked []tasks.Task
 	ready := make([]tasks.Task, 0, len(queued))
-	for _, tk := range queued {
+	positions := make(map[string]int, len(queued))
+	for i, tk := range queued {
+		positions[tk.ID] = i
 		if ex, ok := t.explain[tk.ID]; ok && ex.BlockedReason != "" {
 			blocked = append(blocked, tk)
 			continue
@@ -2984,8 +3009,8 @@ func (a *App) tasksQueue(t *tasksOverview) {
 			if len(queued) == 0 {
 				a.queueEmptyNote()
 			} else {
-				for i, tk := range queued {
-					a.queueQueuedRow(t, tk, i, len(queued))
+				for _, tk := range queued {
+					a.queueQueuedRow(t, tk, positions[tk.ID], len(positions))
 				}
 			}
 			a.queueSectionHeader(S("tasks.queue.blocked"), strconv.Itoa(len(blocked)))
@@ -3111,27 +3136,19 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, idx, total int) {
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			})
 			ui.Row().Style(s.Gap(Space4), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				up := a.button(S("tasks.queue.moveUp")).Disabled(t.busy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				up := a.button(S("tasks.queue.moveUp")).Disabled(t.busy || idx == 0).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
 				up.OnClick(func() {
 					if t.busy {
 						return
 					}
-					pos := tk.Position - 1
-					if pos < 0 {
-						pos = 0
-					}
-					a.queueReorder(tk.ID, pos)
+					a.queueReorder(tk.ID, idx-1)
 				})
-				down := a.button(S("tasks.queue.moveDown")).Disabled(t.busy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				down := a.button(S("tasks.queue.moveDown")).Disabled(t.busy || idx == total-1).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
 				down.OnClick(func() {
 					if t.busy {
 						return
 					}
-					pos := tk.Position + 1
-					if pos >= total {
-						pos = total - 1
-					}
-					a.queueReorder(tk.ID, pos)
+					a.queueReorder(tk.ID, idx+1)
 				})
 				runNow := a.button(S("tasks.queue.runNow")).Disabled(t.busy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
 				runNow.OnClick(func() {
@@ -3260,7 +3277,7 @@ func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task)
 			running = append(running, tk)
 		}
 	}
-	sort.SliceStable(queued, func(i, j int) bool { return queued[i].Position < queued[j].Position })
+	sort.SliceStable(queued, func(i, j int) bool { return tasks.QueueLess(queued[i], queued[j]) })
 	if len(queued) > 20 {
 		queued = queued[:20]
 	}
@@ -3402,18 +3419,7 @@ func (a *App) queuedSiblings(t *tasksOverview, spaceID string) []tasks.Task {
 			queued = append(queued, q)
 		}
 	}
-	sort.SliceStable(queued, func(i, j int) bool {
-		if queued[i].Position != queued[j].Position {
-			return queued[i].Position < queued[j].Position
-		}
-		if queued[i].Priority != queued[j].Priority {
-			return queued[i].Priority > queued[j].Priority
-		}
-		if !queued[i].CreatedAt.Equal(queued[j].CreatedAt) {
-			return queued[i].CreatedAt.Before(queued[j].CreatedAt)
-		}
-		return queued[i].ID < queued[j].ID
-	})
+	sort.SliceStable(queued, func(i, j int) bool { return tasks.QueueLess(queued[i], queued[j]) })
 	return queued
 }
 
@@ -3435,10 +3441,7 @@ func (a *App) moveCardQueued(tk tasks.Task, delta int) {
 	if pos < 0 || pos >= len(queued) {
 		return
 	}
-	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
-		_, err := cl.ReorderTask(ctx, tk.ID, pos)
-		return err
-	}, nil)
+	a.queueReorder(tk.ID, pos)
 }
 
 // taskCard is one ticket row in the list: state pill, title, id and priority.
@@ -3487,14 +3490,14 @@ func (a *App) taskListElapsed(t *tasksOverview, tk tasks.Task) string {
 // taskListCard is the phone/narrow list row: the desktop card's shape plus the
 // ticket number ahead of the title, a queued task's position and a running
 // task's elapsed time. The metadata stays on one line at a fixed side.
-func (a *App) taskListCard(t *tasksOverview, tk tasks.Task) {
+func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 	title := tk.Title
 	if tk.Number > 0 {
 		title = fmt.Sprintf("#%d %s", tk.Number, tk.Title)
 	}
 	var meta []string
-	if tk.State == tasks.StateQueued && tk.Position > 0 {
-		meta = append(meta, fmt.Sprintf("Queue #%d", tk.Position))
+	if queueNumber > 0 {
+		meta = append(meta, fmt.Sprintf(S("tasks.queue.number"), queueNumber))
 	}
 	if tk.State == tasks.StateRunning {
 		if agent := a.queueAgentName(t, tk); agent != "" {
@@ -3873,6 +3876,8 @@ func (a *App) tasksMain(t *tasksOverview) {
 		a.taskDropGroups = make(map[tasks.State]ui.Element)
 		a.taskCards = make(map[string]ui.Element)
 		a.taskDropPreview = ui.NewSignal(taskDropPreview{})
+		ui.OnCleanup(a.stopTaskScroll)
+		a.taskViewport = ui.Element{}
 		a.taskDragActive = false
 		a.taskDragID = ""
 		a.tasksMainHeader(t)
@@ -3979,8 +3984,17 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 			if t.view == "board" {
 				a.tasksBoard(t, visible)
 			} else {
-				ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+				if t.cardsScroll == nil {
+					t.cardsScroll = ui.NewScrollState()
+				}
+				queueNumbers := map[string]int{}
+				for i, tk := range a.queuedSiblings(t, "") {
+					queueNumbers[tk.ID] = i + 1
+				}
+				ui.ScrollView().Ref(&a.taskViewport).Key("tasks-cards").TrackScroll(t.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 					ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+						// Empty targets must not push the source out from under the pointer.
+						var empty []func()
 						for _, st := range taskStateOrder {
 							var group []tasks.Task
 							for _, tk := range visible {
@@ -3996,7 +4010,7 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 									a.tasksGroupHeader(st, len(group))
 									for _, tk := range group {
 										a.taskDropSlot(st, tk.ID)
-										a.taskListCard(t, tk)
+										a.taskListCard(t, tk, queueNumbers[tk.ID])
 									}
 									a.taskDropSlot(st, "")
 								})
@@ -4004,11 +4018,16 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 							if len(group) > 0 {
 								render()
 							} else {
-								ui.Show(func() bool { return taskMoveAllowed(a.taskDropPreview.Get().from, st) }, func() {
-									ui.OnCleanup(func() { delete(a.taskDropGroups, st) })
-									render()
+								empty = append(empty, func() {
+									ui.Show(func() bool { return taskMoveAllowed(a.taskDropPreview.Get().from, st) }, func() {
+										ui.OnCleanup(func() { delete(a.taskDropGroups, st) })
+										render()
+									})
 								})
 							}
+						}
+						for _, show := range empty {
+							show()
 						}
 					})
 				})
@@ -4193,7 +4212,11 @@ var taskBoardColumns = []struct {
 // tasksBoard draws the desktop board: five fixed columns in a horizontal
 // scroll, each with its own vertical scroll of compact cards.
 func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
-	ui.ScrollView().Key("tasks-board").Style(
+	if t.boardScroll == nil {
+		t.boardScroll = ui.NewScrollState()
+		t.columnScroll = make(map[tasks.State]*ui.ScrollState)
+	}
+	ui.ScrollView().Ref(&a.taskViewport).TrackScroll(t.boardScroll).Key("tasks-board").Style(
 		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.ScrollX),
 	).Children(func() {
 		ui.Row().Style(s.Gap(Space12), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
@@ -4224,7 +4247,10 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 							s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
 						)
 					})
-					ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					if t.columnScroll[col.target] == nil {
+						t.columnScroll[col.target] = ui.NewScrollState()
+					}
+					ui.ScrollView().TrackScroll(t.columnScroll[col.target]).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 						ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 							if len(items) == 0 {
 								ui.Show(func() bool {

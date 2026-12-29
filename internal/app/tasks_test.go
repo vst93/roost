@@ -2921,13 +2921,13 @@ func TestTasksQueueViewOrdersAndMoves(t *testing.T) {
 		t.Fatalf("queue rows not ordered by position: #1=%d #3=%d #2=%d", pos["#1"], pos["#3"], pos["#2"])
 	}
 
-	if err := tt.Click(S("tasks.queue.moveUp")); err != nil {
-		t.Fatalf("click move up: %v", err)
+	if err := tt.Click(S("tasks.queue.moveDown")); err != nil {
+		t.Fatalf("click move down: %v", err)
 	}
 	waitForApp(t, a, func() bool { return len(calls()) > 0 })
 	got := calls()[0]
-	if got != `{"action":"reorder","position":0}` {
-		t.Fatalf("reorder call = %s, want {\"action\":\"reorder\",\"position\":0}", got)
+	if got != `{"action":"reorder","position":1}` {
+		t.Fatalf("reorder call = %s, want {\"action\":\"reorder\",\"position\":1}", got)
 	}
 }
 

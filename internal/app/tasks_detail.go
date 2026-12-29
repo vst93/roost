@@ -388,6 +388,8 @@ func taskIssue(ev tasks.Event) bool {
 // taskEventLook is the label and colour a timeline entry carries.
 func (a *App) taskEventLook(kind string) (string, s.Color) {
 	switch kind {
+	case "task.reordered":
+		return S("tasks.ev.reordered"), a.pal.Text2
 	case "task.agent.reply":
 		return S("tasks.event.agentReply"), a.pal.AccentText
 	case "task.created":
@@ -464,6 +466,8 @@ func payloadField(payload any, key string) string {
 // taskEventBody is the readable sentence under a timeline entry's label.
 func (a *App) taskEventBody(ev tasks.Event) string {
 	switch ev.Kind {
+	case "task.reordered":
+		return ""
 	case "task.agent.reply":
 		return taskEventReplyText(ev)
 	case "task.state":

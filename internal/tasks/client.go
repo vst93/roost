@@ -291,6 +291,25 @@ func (c *Client) TaskAction(ctx context.Context, id, action, text string) (Task,
 	return body.Task, body.Event, nil
 }
 
+// PlaceTask moves or reorders a task relative to a sibling. Empty before
+// means the end of the stage. Older servers only understand queue indices.
+func (c *Client) PlaceTask(ctx context.Context, id string, from, to State, before string, position int) (Task, error) {
+	action := "reorder"
+	payload := map[string]any{"state": to, "before_id": before}
+	if from == to && from == StateQueued {
+		payload["position"] = position
+	}
+	if from != to {
+		action = "move"
+		payload["from"] = from
+	}
+	var body struct {
+		Task Task `json:"task"`
+	}
+	err := c.do(ctx, http.MethodPost, "/v1/tasks/"+url.PathEscape(id)+"/"+action, payload, &body)
+	return body.Task, err
+}
+
 // ReorderTask posts POST /v1/tasks/{id}/reorder with the target 0-based queue
 // position.
 func (c *Client) ReorderTask(ctx context.Context, id string, position int) (Task, error) {

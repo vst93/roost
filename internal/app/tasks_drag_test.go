@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -53,7 +54,7 @@ func TestTaskDragMovesAndRefuses(t *testing.T) {
 	ptr(ev(ui.PointerMove, 300, 60))
 	ptr(ev(ui.PointerRelease, 300, 60))
 	waitForApp(t, a, func() bool { return len(calls()) > 0 })
-	if got := calls()[0]; got != `POST /v1/tasks/tb1/move {"state":"queued"}` {
+	if got := calls()[0]; got != `POST /v1/tasks/tb1/move {"before_id":"","from":"backlog","state":"queued"}` {
 		t.Fatalf("move call = %s", got)
 	}
 }
@@ -138,8 +139,113 @@ func TestListDragBetweenGroups(t *testing.T) {
 	if len(calls()) == 0 {
 		t.Fatalf("list drag posted nothing; hint=%q", a.taskDragHint)
 	}
-	if got := calls()[0]; got != `POST /v1/tasks/tb2/move {"state":"queued"}` {
+	if got := calls()[0]; got != `POST /v1/tasks/tb2/move {"before_id":"tq1","from":"backlog","state":"queued"}` {
 		t.Fatalf("move call = %s", got)
+	}
+}
+
+func TestTaskListFetchesLaterPages(t *testing.T) {
+	base, _, _ := cardMenuMockServer(t, nil)
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/tasks" {
+			base.Config.Handler.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Query().Get("space_id") != "sp1" {
+			t.Error("missing space filter")
+		}
+		switch r.URL.Query().Get("cursor") {
+		case "":
+			fmt.Fprint(w, `{"tasks":[{"id":"a","state":"queued","position":4}],"next":"a"}`)
+		case "a":
+			fmt.Fprint(w, `{"tasks":[{"id":"b","state":"queued","position":2}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer svc.Close()
+	a := newTasksMockApp(t, svc, "board")
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return !a.tasks.loading })
+	got := a.filteredTasks(a.tasks)
+	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "a" {
+		t.Fatalf("paged queue: %+v", got)
+	}
+}
+
+func TestTaskDragWithinStage(t *testing.T) {
+	for _, view := range []string{"board", "list"} {
+		t.Run(view, func(t *testing.T) {
+			list := []tasks.Task{{ID: "later", Title: "Later", SpaceID: "sp1", State: tasks.StateQueued, Position: 12}, {ID: "first", Title: "First", SpaceID: "sp1", State: tasks.StateQueued, Position: 4}}
+			svc, calls, _ := cardMenuMockServer(t, list)
+			a := newTasksMockApp(t, svc, view)
+			a.refreshTasks()
+			waitForApp(t, a, func() bool { return len(a.tasks.list) == 2 && !a.tasks.loading })
+			tt := ui.NewTester(a.View, 1400, 920)
+			tt.Frame()
+			tt.Advance(time.Second)
+			first, later := a.taskCards["first"].Bounds(), a.taskCards["later"].Bounds()
+			if first.Y >= later.Y {
+				t.Fatal("stage ignored dispatch order")
+			}
+			target := ui.Point{X: first.Center().X, Y: first.Y + 4}
+			tt.Press(later.Center(), 0)
+			tt.MoveTo(target)
+			tt.Frame()
+			if d := a.taskDropPreview.Peek(); !d.reorder || !d.slot || d.before != "first" {
+				t.Fatalf("wrong slot: %+v", d)
+			}
+			tt.Release(target)
+			waitForApp(t, a, func() bool { return len(calls()) != 0 })
+			if got := calls()[0]; got != `POST /v1/tasks/later/reorder {"before_id":"first","position":0,"state":"queued"}` {
+				t.Fatalf("reorder: %s", got)
+			}
+		})
+	}
+}
+
+func TestTaskDragEdgeScroll(t *testing.T) {
+	for _, view := range []string{"board", "list"} {
+		t.Run(view, func(t *testing.T) {
+			var list []tasks.Task
+			for i := 0; i < 24; i++ {
+				id := fmt.Sprintf("item-%d", i)
+				list = append(list, tasks.Task{ID: id, Title: id, SpaceID: "sp1", State: tasks.StateBacklog})
+			}
+			svc, calls, _ := cardMenuMockServer(t, list)
+			a := newTasksMockApp(t, svc, view)
+			a.refreshTasks()
+			waitForApp(t, a, func() bool { return len(a.tasks.list) == 24 && !a.tasks.loading })
+			tt := ui.NewTester(a.View, 1180, 820)
+			tt.Frame()
+			tt.Advance(time.Second)
+			start := a.taskCards["item-0"].Bounds().Center()
+			r := a.taskViewport.Bounds()
+			vertical := a.tasks.cardsScroll
+			if view == "board" {
+				vertical = a.tasks.columnScroll[tasks.StateBacklog]
+			}
+			tt.Press(start, 0)
+			tt.MoveTo(ui.Point{X: start.X, Y: r.Y + r.H - 4})
+			tt.Advance(300 * time.Millisecond)
+			if vertical.Y() < 30 {
+				t.Fatalf("vertical scroll=%v max=%v viewport=%+v", vertical.Y(), vertical.MaxY(), r)
+			}
+			if view == "board" {
+				tt.MoveTo(ui.Point{X: r.X + r.W - 4, Y: r.Center().Y})
+				tt.Advance(400 * time.Millisecond)
+				if a.tasks.boardScroll.X() < 30 {
+					t.Fatalf("board scroll=%v max=%v", a.tasks.boardScroll.X(), a.tasks.boardScroll.MaxX())
+				}
+			}
+			tt.CancelPress()
+			tt.Frame()
+			y := vertical.Y()
+			tt.Advance(200 * time.Millisecond)
+			if a.taskScrollCancel != nil || vertical.Y() != y || len(calls()) != 0 {
+				t.Fatal("drag kept scrolling or submitted after cancellation")
+			}
+		})
 	}
 }
 
@@ -188,6 +294,9 @@ func TestTaskListDropOnEmptyDoneAcceptsReview(t *testing.T) {
 	tt.Press(from, 0)
 	tt.MoveTo(ui.Point{X: from.X + 20, Y: from.Y})
 	tt.Frame()
+	if a.taskCards["review"].Bounds().Center() != from {
+		t.Fatal("showing empty targets shifted the source card")
+	}
 	target := a.taskDropGroups[tasks.StateDone].Bounds()
 	if target.H <= 0 {
 		t.Fatal("empty Done not offered")

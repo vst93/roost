@@ -315,6 +315,13 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **后台运行边界（plan §5）**：桌面内置服务随应用进程生命周期（关闭窗口/退出应用即停，系统休眠/关机同）；需要跨应用退出继续跑，请用独立 `roostd serve -tasks`（systemd 用户服务）。这是当前实现边界，不是「已支持后台常驻」。
 - **明确不做（plan §28）**：跨主机调度、中心协调 Agent、多角色编排、可视化工作流编辑器等。
 
+## 桌面拖放和队列顺序
+
+- 看板和分组列表支持同栏排序和跨阶段移动。拖动到边缘会滚动，取消手势不会提交。手机保留滚动手势，通过菜单移动。
+- 排队栏按调度器的 `position`、优先级、创建时间和 ID 排序。其他栏独立使用 `stage_rank`，同栏拖动不改变状态和调度顺序。阻塞与待验收、执行与集成在看板中分别共用一栏。
+- `POST /v1/tasks/{id}/reorder` 支持 `state` 和 `before_id`，空字符串表示末尾。原有 `position` 参数仍用于队列。`POST /v1/tasks/{id}/move` 可携带 `from` 和 `before_id`，状态和落点在同一事务中更新。来源状态或目标卡片失效返回 409。待验收拖到完成走 `/accept`，遵循空间合并策略。
+- 需要升级远端 `roostd` 才能保存非队列栏顺序和跨栏落点。旧服务仍能处理原有队列排序和状态移动。
+
 ## 运维与回滚（P5）
 
 - **开关不丢**：`roostd service install`（含 `-tasks`）把 `tasks`/`tasks_dir` 写进 `roostd.json`，`roostd status` 的 `Config` 段
@@ -328,7 +335,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `roost/task-<id>` 分支）。停掉 `-tasks` → 删除 tasks 目录即可；已交付的提交按普通 git 提交回退。
   运行中的 pane 与 worktree 不会被强杀：取消/阻塞的现场保留，需人工 `workspace.close` 与
   `git worktree remove`。
-- **迁移**：`PRAGMA user_version` 逐级迁移；当前只有 v1。降级到旧版本时服务不读新库（旧版本没有 tasks 代码）。
+- **迁移**：`PRAGMA user_version` 逐级迁移至 v9，新增 `tasks.stage_rank`，保留已有队列位置。升级前建议停服备份任务数据目录。
 - **CLI**：`roostd tasks <spaces|list|get|create|start|approve|cancel|retry|reopen|comment|steer|events|prune>`，
   `-server/-token/-json` 可放子命令前后；错误走 stderr 且退出码非 0。
 - **桌面端**：Tasks 入口在侧栏左下（桌面）/侧栏头部（手机），仅当本机服务就绪或某连接探测到 `tasks.enabled`、

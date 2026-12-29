@@ -671,6 +671,74 @@ func TestStartActionIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestTaskPlacementAcrossStages(t *testing.T) {
+	ctx := t.Context()
+	st, h := newTestAPI(t)
+	srv := httptest.NewServer(http.StripPrefix("/v1", h))
+	defer srv.Close()
+	cl := NewClient(srv.URL, srv.Client(), "")
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeTask := func(title string, state State) Task {
+		tk, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: title, State: state})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tk
+	}
+	get := func(tk Task) Task {
+		got, err := st.GetTask(ctx, tk.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	a, b := makeTask("a", StateBacklog), makeTask("b", StateBacklog)
+	x, y := makeTask("x", StateQueued), makeTask("y", StateQueued)
+	if _, err = cl.PlaceTask(ctx, a.ID, StateBacklog, StateBacklog, b.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if get(a).StageRank >= get(b).StageRank || get(a).Position != a.Position || get(b).Position != b.Position {
+		t.Fatal("display order changed queue positions")
+	}
+	if _, err = cl.PlaceTask(ctx, a.ID, StateBacklog, StateQueued, b.ID, 0); err == nil {
+		t.Fatal("accepted target outside queue")
+	}
+	if got := get(a); got.State != StateBacklog || got.StageRank != 1 {
+		t.Fatalf("failed move did not roll back: %+v", got)
+	}
+	if _, err = cl.PlaceTask(ctx, a.ID, StateBacklog, StateQueued, y.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if get(x).Position != 0 || get(a).Position != 1 || get(y).Position != 2 {
+		t.Fatal("incorrect cross-stage order")
+	}
+	if taskHasEvent(t, st, a.ID, "task.retry", nil) {
+		t.Fatal("first queue placement recorded as retry")
+	}
+	if _, err = cl.PlaceTask(ctx, a.ID, StateBacklog, StateCanceled, "", 0); err == nil {
+		t.Fatal("accepted stale source state")
+	}
+	if _, err = cl.PlaceTask(ctx, y.ID, StateQueued, StateQueued, x.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if get(y).Position != 0 || get(x).Position != 1 || get(a).Position != 2 {
+		t.Fatal("anchor should take precedence over legacy position")
+	}
+	blocked, review := makeTask("blocked", StateBlocked), makeTask("review", StateReview)
+	if _, err = cl.PlaceTask(ctx, blocked.ID, StateBlocked, StateBlocked, review.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if get(blocked).State != StateBlocked || get(review).StageRank <= get(blocked).StageRank {
+		t.Fatal("mixed column reordered by changing state")
+	}
+	if _, err = cl.PlaceTask(ctx, blocked.ID, StateBlocked, StateQueued, "", 0); err != nil || !taskHasEvent(t, st, blocked.ID, "task.retry", nil) {
+		t.Fatalf("missing retry after requeue: %v", err)
+	}
+}
+
 func TestTaskReorderRunNowAndExplain(t *testing.T) {
 	ctx := context.Background()
 	st, h := newTestAPI(t)

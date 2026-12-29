@@ -526,6 +526,8 @@ type App struct {
 	taskDropGroups             map[tasks.State]ui.Element
 	taskCards                  map[string]ui.Element
 	taskGhost                  ui.Element
+	taskViewport               ui.Element
+	taskScrollCancel           func()
 	taskDragHint               string
 	taskDragHintSeq            int
 	sidebarResizeSnap          bool

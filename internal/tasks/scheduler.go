@@ -493,6 +493,20 @@ func dispatchBlocker(t Task, snap *dispatchSnap) (string, []string) {
 	return "", depsBlocking
 }
 
+// QueueLess is the dispatch order, also used by the task board and list.
+func QueueLess(a, b Task) bool {
+	if a.Position != b.Position {
+		return a.Position < b.Position
+	}
+	if a.Priority != b.Priority {
+		return a.Priority > b.Priority
+	}
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.Before(b.CreatedAt)
+	}
+	return a.ID < b.ID
+}
+
 func (m *Module) dispatch(ctx context.Context) {
 	snap, err := buildDispatchSnap(ctx, m.st)
 	if err != nil || snap.host.Paused {
@@ -513,19 +527,7 @@ func (m *Module) dispatch(ctx context.Context) {
 	}
 	crows.Close()
 
-	sort.Slice(candidates, func(i, j int) bool {
-		a, b := candidates[i], candidates[j]
-		if a.Position != b.Position {
-			return a.Position < b.Position
-		}
-		if a.Priority != b.Priority {
-			return a.Priority > b.Priority
-		}
-		if !a.CreatedAt.Equal(b.CreatedAt) {
-			return a.CreatedAt.Before(b.CreatedAt)
-		}
-		return a.ID < b.ID
-	})
+	sort.Slice(candidates, func(i, j int) bool { return QueueLess(candidates[i], candidates[j]) })
 
 	for _, t := range candidates {
 		if reason, _ := dispatchBlocker(t, &snap); reason != "" {

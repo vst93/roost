@@ -113,7 +113,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 8 {
+	if version >= 9 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -249,6 +249,16 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("tasks: migrate v8 space archived: %w", err)
 		}
 		if _, err := tx.Exec(`PRAGMA user_version = 8`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
+	}
+	if version < 9 {
+		if _, err := tx.Exec(`ALTER TABLE tasks ADD COLUMN stage_rank INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v9 stage rank: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 9`); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("tasks: set user_version: %w", err)
 		}

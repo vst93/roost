@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -39,6 +40,9 @@ func taskMoveAllowed(from, to tasks.State) bool {
 
 // taskDropTargetAt returns the stage whose drop rectangle holds the point.
 func (a *App) taskDropTargetAt(x, y float32) tasks.State {
+	if a.taskViewport.Valid() && !a.taskViewport.Bounds().Contains(ui.Point{X: x, Y: y}) {
+		return ""
+	}
 	for st, group := range a.taskDropGroups {
 		r := group.Bounds()
 		if r.W > 0 && x >= r.X && x <= r.X+r.W && y >= r.Y && y <= r.Y+r.H {
@@ -94,25 +98,16 @@ func (a *App) taskDragPointer(t *tasksOverview, tk tasks.Task) func(ui.PointerEv
 				a.taskDragActive = true
 				a.taskDragHint = ""
 			}
-			target := a.taskDropTargetAt(ev.Window.X, ev.Window.Y)
-			a.taskGhost.Repaint()
-			a.taskCards[tk.ID].Repaint()
-			a.taskDropGroups[a.taskDragTarget].Repaint()
-			a.taskDropGroups[target].Repaint()
-			a.taskDragTarget = target
-			if a.taskDropPreview != nil {
-				preview := taskDropPreview{from: tk.State, target: target}
-				if taskMoveAllowed(tk.State, target) {
-					preview.before = a.taskDropBefore(target, ev.Window.Y)
-				}
-				a.taskDropPreview.Set(preview)
-			}
+			a.updateTaskDrop(t)
+			a.armTaskScroll(t)
 		case ui.PointerRelease, ui.PointerCancel:
 			if a.taskDragID != tk.ID {
 				return
 			}
 			id, from, active := a.taskDragID, a.taskDragFrom, a.taskDragActive
 			target := a.taskDropTargetAt(ev.Window.X, ev.Window.Y)
+			preview := a.taskPreviewAt(t, target, ev.Window.Y)
+			a.stopTaskScroll()
 			a.taskDragID = ""
 			a.taskDragActive = false
 			a.taskDragTarget = ""
@@ -131,7 +126,13 @@ func (a *App) taskDragPointer(t *tasksOverview, tk tasks.Task) func(ui.PointerEv
 				a.taskDropPreview.Set(taskDropPreview{})
 			}
 			a.refresh()
-			if ev.Kind == ui.PointerCancel || target == "" || target == from {
+			if ev.Kind == ui.PointerCancel || target == "" {
+				return
+			}
+			if preview.reorder {
+				if preview.slot {
+					a.moveTaskAt(id, from, from, false, &preview.before)
+				}
 				return
 			}
 			if !taskMoveAllowed(from, target) {
@@ -142,9 +143,86 @@ func (a *App) taskDragPointer(t *tasksOverview, tk tasks.Task) func(ui.PointerEv
 				a.acceptTaskAction(id)
 				return
 			}
-			a.moveTaskState(id, target, from, taskMoveAllowed(target, from) && from != tasks.StateDone)
+			a.moveTaskAt(id, target, from, taskMoveAllowed(target, from) && from != tasks.StateDone, &preview.before)
 		}
 	}
+}
+
+func (a *App) updateTaskDrop(t *tasksOverview) {
+	target := a.taskDropTargetAt(a.taskDragX, a.taskDragY)
+	a.taskGhost.Repaint()
+	a.taskCards[a.taskDragID].Repaint()
+	a.taskDropGroups[a.taskDragTarget].Repaint()
+	a.taskDropGroups[target].Repaint()
+	a.taskDragTarget = target
+	if a.taskDropPreview != nil {
+		a.taskDropPreview.Set(a.taskPreviewAt(t, target, a.taskDragY))
+	}
+}
+
+func (a *App) stopTaskScroll() {
+	if a.taskScrollCancel != nil {
+		a.taskScrollCancel()
+		a.taskScrollCancel = nil
+	}
+}
+
+// Speed increases towards the viewport edge. Re-hit-test after each layout,
+// even when the pointer is stationary and only the content moved.
+func taskEdgeStep(offset, size float32) float32 {
+	edge := min(float32(48), size/4)
+	if edge <= 0 || offset < 0 || offset > size {
+		return 0
+	}
+	if offset < edge {
+		return -14 * (1 - offset/edge)
+	}
+	if size-offset < edge {
+		return 14 * (1 - (size-offset)/edge)
+	}
+	return 0
+}
+
+func (a *App) armTaskScroll(t *tasksOverview) {
+	if a.taskScrollCancel != nil || !a.taskViewport.Valid() {
+		return
+	}
+	r := a.taskViewport.Bounds()
+	if !r.Contains(ui.Point{X: a.taskDragX, Y: a.taskDragY}) {
+		return
+	}
+	dx, dy := taskEdgeStep(a.taskDragX-r.X, r.W), taskEdgeStep(a.taskDragY-r.Y, r.H)
+	vertical := t.cardsScroll
+	if t.view == "board" {
+		vertical = t.columnScroll[a.taskDragTarget]
+		if dx != 0 && t.boardScroll != nil {
+			old := t.boardScroll.X()
+			next := max(0, min(old+dx, t.boardScroll.MaxX()))
+			t.boardScroll.ScrollTo(next, 0)
+			dx = next - old
+		}
+	} else {
+		dx = 0
+	}
+	if vertical != nil && dy != 0 {
+		old := vertical.Y()
+		next := max(0, min(old+dy, vertical.MaxY()))
+		vertical.ScrollTo(0, next)
+		dy = next - old
+	} else {
+		dy = 0
+	}
+	if dx == 0 && dy == 0 {
+		return
+	}
+	a.taskScrollCancel = ui.Current().After(time.Second/60, func() {
+		a.taskScrollCancel = nil
+		if !a.taskDragActive || a.tasks != t || !t.open {
+			return
+		}
+		a.updateTaskDrop(t)
+		a.armTaskScroll(t)
+	})
 }
 
 // showTaskDragHint flashes a one-line hint for a moment, then clears it.
@@ -169,7 +247,7 @@ func (a *App) taskDropBackground(st tasks.State) (s.Color, bool) {
 	if !a.taskDragActive || a.taskDragTarget != st {
 		return s.Color{}, false
 	}
-	if st == a.taskDragFrom {
+	if st == taskLane(a.tasks, a.taskDragFrom) {
 		// The stage the card came from is where it already is: hovering it
 		// is a no-op, not a refused drop, so it stays plain.
 		return s.Color{}, false
@@ -195,29 +273,54 @@ func (a *App) taskDragPulse(p *ui.Painter) float32 {
 
 // Only the drop slots follow this signal: rebuilding the source card loses capture.
 type taskDropPreview struct {
-	from, target tasks.State
-	before       string
+	from, target  tasks.State
+	before        string
+	reorder, slot bool
 }
 
-func (a *App) taskDropBefore(target tasks.State, y float32) string {
-	var before string
+func taskLane(t *tasksOverview, st tasks.State) tasks.State {
+	if t != nil && t.view == "board" {
+		switch st {
+		case tasks.StateBlocked:
+			return tasks.StateReview
+		case tasks.StateIntegrating:
+			return tasks.StateRunning
+		}
+	}
+	return st
+}
+
+func (a *App) taskPreviewAt(t *tasksOverview, target tasks.State, y float32) taskDropPreview {
+	d := taskDropPreview{from: a.taskDragFrom, target: target}
+	d.reorder = target != "" && taskLane(t, d.from) == target
+	if !d.reorder && !taskMoveAllowed(d.from, target) {
+		return d
+	}
+	source := a.taskCards[a.taskDragID].Bounds()
 	var closest float32
-	for _, tk := range a.tasks.list {
-		if tk.State != target && !(a.tasks.view == "board" && target == tasks.StateReview && tk.State == tasks.StateBlocked) {
+	for _, tk := range t.list {
+		if tk.ID == a.taskDragID || taskLane(t, tk.State) != target {
 			continue
 		}
 		r := a.taskCards[tk.ID].Bounds()
-		if r.W > 0 && r.Center().Y > y && (before == "" || r.Y < closest) {
-			before, closest = tk.ID, r.Y
+		if r.W <= 0 {
+			continue
+		}
+		if d.reorder && (r.Center().Y > source.Center().Y) != (r.Center().Y > y) {
+			d.slot = true
+		}
+		if r.Center().Y > y && (d.before == "" || r.Y < closest) {
+			d.before, closest = tk.ID, r.Y
 		}
 	}
-	return before
+	d.slot = d.slot || !d.reorder
+	return d
 }
 
 func (a *App) taskDropSlot(st tasks.State, before string) {
 	ui.Show(func() bool {
 		d := a.taskDropPreview.Get()
-		return d.target == st && d.before == before && taskMoveAllowed(d.from, st)
+		return d.slot && d.target == st && d.before == before
 	}, a.taskDropPlaceholderEl)
 }
 
@@ -385,7 +488,7 @@ func (a *App) paintTaskDragGhost(p *ui.Painter) {
 	}
 	body := ui.Rect{X: x, Y: y, W: w, H: h}
 	ink := a.pal.AccentText
-	if a.taskDragTarget != "" && a.taskDragTarget != a.taskDragFrom {
+	if a.taskDragTarget != "" && a.taskDragTarget != taskLane(a.tasks, a.taskDragFrom) {
 		if !taskMoveAllowed(a.taskDragFrom, a.taskDragTarget) {
 			ink = a.pal.Danger
 		}
@@ -406,7 +509,7 @@ func (a *App) paintTaskDragGhost(p *ui.Painter) {
 		meta += " · "
 	}
 	meta += a.taskStateLabel(tk.State)
-	if a.taskDragTarget != "" && a.taskDragTarget != a.taskDragFrom {
+	if a.taskDragTarget != "" && a.taskDragTarget != taskLane(a.tasks, a.taskDragFrom) {
 		meta += "  →  " + a.taskStateLabel(a.taskDragTarget)
 	}
 	metaInk := a.pal.Text3
@@ -422,6 +525,10 @@ func (a *App) paintTaskDragGhost(p *ui.Painter) {
 // of snapping back to its old stage until the next read comes in. A failure
 // puts it back and says why. With undoable, the toast offers to take it back.
 func (a *App) moveTaskState(id string, to, from tasks.State, undoable bool) {
+	a.moveTaskAt(id, to, from, undoable, nil)
+}
+
+func (a *App) moveTaskAt(id string, to, from tasks.State, undoable bool, before *string) {
 	t := a.tasks
 	if t == nil || t.busy || id == "" || to == "" {
 		return
@@ -446,10 +553,19 @@ func (a *App) moveTaskState(id string, to, from tasks.State, undoable bool) {
 		a.refresh()
 		return
 	}
+	space, envID := t.space, t.env
+	original := t.list
+	position := 0
+	if idx >= 0 {
+		t.list = slices.Clone(original)
+	}
 	t.busy = true
 	t.actionErr = ""
 	if idx >= 0 {
 		t.list[idx].State = to
+		if before != nil {
+			position = t.previewTaskOrder(idx, *before)
+		}
 	}
 	a.taskMovedFlash = taskMovedFlash{ID: id, At: time.Now()}
 	a.refresh()
@@ -461,20 +577,24 @@ func (a *App) moveTaskState(id string, to, from tasks.State, undoable bool) {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
-		_, _, err := cl.TaskAction(ctx, id, "move", string(to))
+		var err error
+		if before != nil {
+			_, err = cl.PlaceTask(ctx, id, from, to, *before, position)
+		} else {
+			_, _, err = cl.TaskAction(ctx, id, "move", string(to))
+		}
 		a.updateQuiet(func() {
 			cur := a.tasks
-			if cur == nil {
+			if cur != t {
 				return
 			}
 			cur.busy = false
+			if cur.env != envID || cur.space != space {
+				a.refresh()
+				return
+			}
 			if err != nil {
-				for i := range cur.list {
-					if cur.list[i].ID == id {
-						cur.list[i].State = from
-						break
-					}
-				}
+				cur.list = original
 				cur.actionErr = err.Error()
 				a.refresh()
 				return
@@ -486,6 +606,39 @@ func (a *App) moveTaskState(id string, to, from tasks.State, undoable bool) {
 			a.refreshTasks()
 		})
 	}()
+}
+
+// Mirror the drop locally while the request is in flight. Hidden siblings still
+// occupy their places, even when the list is filtered.
+func (t *tasksOverview) previewTaskOrder(index int, before string) int {
+	moved := t.list[index]
+	lane := taskLane(t, moved.State)
+	var siblings []tasks.Task
+	for i, tk := range t.list {
+		if i != index && taskLane(t, tk.State) == lane {
+			siblings = append(siblings, tk)
+		}
+	}
+	sortTaskCards(siblings)
+	pos := slices.IndexFunc(siblings, func(tk tasks.Task) bool { return tk.ID == before })
+	if pos < 0 {
+		pos = len(siblings)
+	}
+	siblings = slices.Insert(siblings, pos, moved)
+	ranks := make(map[string]int, len(siblings))
+	for i, tk := range siblings {
+		ranks[tk.ID] = i
+	}
+	for i, tk := range t.list {
+		if rank, ok := ranks[tk.ID]; ok {
+			if lane == tasks.StateQueued {
+				t.list[i].Position = rank
+			} else {
+				t.list[i].StageRank = rank + 1
+			}
+		}
+	}
+	return pos
 }
 
 // armTaskUndo shows the toast for a move that just went through and clears it
