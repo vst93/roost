@@ -195,3 +195,58 @@ func (a *App) taskDropPlaceholder(p *ui.Painter, r ui.Rect, ids []string, header
 	p.Fill(slot, ink.Alpha(.08+.10*pulse), RadiusCard)
 	p.StrokeDashed(ui.Rect{X: slot.X + 1, Y: slot.Y + 1, W: slot.W - 2, H: slot.H - 2}, ink.Alpha(.45+.40*pulse), RadiusCard, 1.5)
 }
+
+// paintTaskDropTarget paints one stage while a card is dragged over it: the
+// wash, and the breathing card-sized slot. A stage the drag may not reach
+// turns red without a slot, so a refused drop is visible before the release.
+func (a *App) paintTaskDropTarget(p *ui.Painter, r ui.Rect, st tasks.State, ids []string, header float32) {
+	a.noteTaskDropSlot(st, r)
+	if _, ok := a.taskDropBackground(st); !ok {
+		return
+	}
+	ink := a.pal.AccentText
+	if !taskMoveAllowed(a.taskDragFrom, st) {
+		ink = a.pal.Danger
+		p.Fill(r, ink.Alpha(.05), RadiusCard)
+		p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ink.Alpha(.6), RadiusCard, 1.5)
+		return
+	}
+	p.Fill(r, ink.Alpha(.04), RadiusCard)
+	a.taskDropPlaceholder(p, r, ids, header, ink)
+}
+
+// paintTaskDropWash is the same wash for a stage that makes room for the
+// dragged card itself: the list puts a placeholder element in its column, so
+// the painter only tints the group and marks a stage the drag cannot reach.
+func (a *App) paintTaskDropWash(p *ui.Painter, r ui.Rect, st tasks.State) {
+	a.noteTaskDropSlot(st, r)
+	if _, ok := a.taskDropBackground(st); !ok {
+		return
+	}
+	ink := a.pal.AccentText
+	if !taskMoveAllowed(a.taskDragFrom, st) {
+		ink = a.pal.Danger
+		p.Fill(r, ink.Alpha(.05), RadiusCard)
+		p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ink.Alpha(.6), RadiusCard, 1.5)
+		return
+	}
+	p.Fill(r, ink.Alpha(.04), RadiusCard)
+}
+
+// taskDropPlaceholderEl is the list's in-flow placeholder: a card-sized slot
+// that breathes. It is a real child of the group, so the group grows to make
+// room instead of the slot being painted across a card that is already there.
+func (a *App) taskDropPlaceholderEl() ui.Element {
+	h := a.taskDragH
+	if h <= 0 {
+		h = 44
+	}
+	el := ui.Box().Style(s.Width(s.Fill), s.Height(h), s.Radius(RadiusCard))
+	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		pulse := a.taskDragPulse(p)
+		ink := a.pal.AccentText
+		p.Fill(r, ink.Alpha(.08+.10*pulse), RadiusCard)
+		p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ink.Alpha(.45+.40*pulse), RadiusCard, 1.5)
+	})
+	return el
+}

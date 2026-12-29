@@ -4012,20 +4012,24 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 									group = append(group, tk)
 								}
 							}
-							if len(group) == 0 {
+							// A group this drag could drop into is drawn even when it is empty, so a
+							// ticket can move to a stage that has no cards yet; it makes room with a
+							// real placeholder child instead of painting over a card already there.
+							droppable := a.taskDragActive && taskMoveAllowed(a.taskDragFrom, st)
+							if len(group) == 0 && !droppable {
 								continue
 							}
 							grp := ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
 							grp.DrawOver(func(p *ui.Painter, r ui.Rect) {
-								a.noteTaskDropSlot(st, r)
-								if bg, ok := a.taskDropBackground(st); ok {
-									p.Fill(r, bg, RadiusCard)
-								}
+								a.paintTaskDropWash(p, r, st)
 							})
 							grp.Children(func() {
 								a.tasksGroupHeader(st, len(group))
 								for _, tk := range group {
 									a.taskListCard(t, tk)
+								}
+								if droppable && a.taskDragTarget == st {
+									a.taskDropPlaceholderEl()
 								}
 							})
 						}
@@ -4231,24 +4235,12 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 					s.Width(236), s.NoShrink(true), s.Gap(Space8), s.Height(s.Fill),
 					s.Padding(Space8), s.Radius(RadiusCard), s.Background(a.pal.Bg.Alpha(.35)),
 				)
+				ids := make([]string, 0, len(items))
+				for _, it := range items {
+					ids = append(ids, it.ID)
+				}
 				colEl.DrawOver(func(p *ui.Painter, r ui.Rect) {
-					a.noteTaskDropSlot(col.target, r)
-					if _, ok := a.taskDropBackground(col.target); !ok {
-						return
-					}
-					ink := a.pal.AccentText
-					if !taskMoveAllowed(a.taskDragFrom, col.target) {
-						ink = a.pal.Danger
-						p.Fill(r, ink.Alpha(.05), RadiusCard)
-						p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ink.Alpha(.6), RadiusCard, 1.5)
-						return
-					}
-					p.Fill(r, ink.Alpha(.04), RadiusCard)
-					ids := make([]string, 0, len(items))
-					for _, it := range items {
-						ids = append(ids, it.ID)
-					}
-					a.taskDropPlaceholder(p, r, ids, 30, ink)
+					a.paintTaskDropTarget(p, r, col.target, ids, 30)
 				})
 				colEl.Children(func() {
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Padding(0, Space4)).Children(func() {
@@ -4311,114 +4303,6 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 	})
 }
 
-// tasksNarrowList is the phone/narrow layout: the action row, then either the
-// spaces list, a space prompt, or the filtered ticket cards.
-func (a *App) tasksNarrowList(t *tasksOverview) {
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		ui.Box().Style(s.Grow(1))
-		if t.space != "" {
-			a.button(S("tasks.new")).OnClick(func() {
-				a.openTaskCreate()
-			})
-		}
-		a.button(S("tasks.spaces.manage")).OnClick(func() {
-			t.managing = !t.managing
-			t.spaceEdit = ""
-			t.spaceErr = ""
-			t.delID = ""
-			t.sf = nil
-			a.refresh()
-		})
-	})
-	switch {
-	case t.space == "":
-		if t.loaded && len(t.spaces) == 0 {
-			ui.Column().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space24, 0)).Children(func() {
-				ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-				a.button(S("tasks.spaces.new")).OnClick(func() {
-					t.managing = true
-					a.openSpaceForm("new")
-				})
-			})
-		} else if len(t.spaces) > 0 {
-			ui.Text(S("tasks.selectSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-		}
-	case len(t.list) == 0 && !t.loading:
-		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
-	default:
-		a.tasksMobileStats(t)
-		a.tasksFilterRow(t)
-		visible := a.filteredTasks(t)
-		switch {
-		case t.loading && !t.loaded:
-			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-		case len(visible) == 0 && len(t.list) > 0:
-			ui.Column().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space24, 0)).Children(func() {
-				ui.Text(S("tasks.noMatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-				a.button(S("tasks.filter.clear")).OnClick(func() {
-					t.filter = ""
-					t.query = ""
-					if t.querySig != nil {
-						t.querySig.Set("")
-					}
-					a.refresh()
-				})
-			})
-		default:
-			grouped := t.filter == "" || t.filter == "needs"
-			ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-					if !grouped {
-						for _, tk := range visible {
-							a.taskListCard(t, tk)
-						}
-						return
-					}
-					for _, st := range taskStateOrder {
-						var group []tasks.Task
-						for _, tk := range visible {
-							if tk.State == st {
-								group = append(group, tk)
-							}
-						}
-						if len(group) == 0 {
-							continue
-						}
-						grp := ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
-						ids := make([]string, 0, len(group))
-						for _, it := range group {
-							ids = append(ids, it.ID)
-						}
-						grp.DrawOver(func(p *ui.Painter, r ui.Rect) {
-							a.noteTaskDropSlot(st, r)
-							if _, ok := a.taskDropBackground(st); !ok {
-								return
-							}
-							ink := a.pal.AccentText
-							if !taskMoveAllowed(a.taskDragFrom, st) {
-								ink = a.pal.Danger
-								p.Fill(r, ink.Alpha(.05), RadiusCard)
-								p.StrokeDashed(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, ink.Alpha(.6), RadiusCard, 1.5)
-								return
-							}
-							p.Fill(r, ink.Alpha(.04), RadiusCard)
-							a.taskDropPlaceholder(p, r, ids, 28, ink)
-						})
-						grp.Children(func() {
-							a.tasksGroupHeader(st, len(group))
-							for _, tk := range group {
-								a.taskListCard(t, tk)
-							}
-						})
-					}
-				})
-			})
-		}
-	}
-}
-
-// taskCreateForm is the new-task form shown in place of the list: a title, an
-// optional body, and create/cancel.
 func (a *App) taskCreateForm(t *tasksOverview) {
 	if t.titleSig == nil {
 		t.titleSig = ui.NewSignal(t.newTitle)
