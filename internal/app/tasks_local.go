@@ -3,10 +3,13 @@ package app
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/tasks"
@@ -26,6 +29,10 @@ type localTasks struct {
 // phone has no local runtimes, so it does not start one.
 func (a *App) startLocalTasks() {
 	if a.phone() || a.localTasks != nil {
+		return
+	}
+	if base, token, ok := a.reuseLocalRoostd(); ok {
+		a.localTasks = &localTasks{base: base, token: token}
 		return
 	}
 	dir := filepath.Join(filepath.Dir(a.settings.Path()), "tasks")
@@ -111,4 +118,75 @@ func bearer(token string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// reuseLocalRoostd looks for a roostd already serving Tasks on this machine
+// (the service `roostd service install` writes to ~/.config/roost/roostd.json)
+// and hands back its address and token, so the desktop does not start a second
+// store and scheduler on the same data. Anything at all unexpected falls back
+// to the embedded service.
+func (a *App) reuseLocalRoostd() (base, token string, ok bool) {
+	if a.settings == nil || a.settings.Path() == "" {
+		return "", "", false
+	}
+	cfgDir, err := os.UserConfigDir()
+	if err != nil {
+		return "", "", false
+	}
+	root := filepath.Join(cfgDir, "roost")
+	// A settings store living elsewhere (tests, a portable run) never borrows
+	// the person's system service.
+	if filepath.Dir(a.settings.Path()) != root {
+		return "", "", false
+	}
+	data, err := os.ReadFile(filepath.Join(root, "roostd.json"))
+	if err != nil {
+		return "", "", false
+	}
+	var cfg struct {
+		Listen  *string `json:"listen,omitempty"`
+		Token   *string `json:"token,omitempty"`
+		Tasks   *bool   `json:"tasks,omitempty"`
+		TLSCert *string `json:"tls_cert,omitempty"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return "", "", false
+	}
+	if cfg.Tasks == nil || !*cfg.Tasks || cfg.Listen == nil || *cfg.Listen == "" || cfg.Token == nil || *cfg.Token == "" || cfg.TLSCert != nil {
+		return "", "", false
+	}
+	addr := strings.TrimSpace(*cfg.Listen)
+	if strings.HasPrefix(addr, ":") {
+		addr = "127.0.0.1" + addr
+	}
+	addr = strings.Replace(addr, "0.0.0.0", "127.0.0.1", 1)
+	addr = strings.Replace(addr, "[::]", "127.0.0.1", 1)
+	base = "http://" + addr
+	hc := &http.Client{Timeout: 2 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, base+"/v1/capabilities", nil)
+	if err != nil {
+		return "", "", false
+	}
+	req.Header.Set("Authorization", "Bearer "+*cfg.Token)
+	resp, err := hc.Do(req)
+	if err != nil {
+		return "", "", false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", "", false
+	}
+	var caps struct {
+		Tasks *struct {
+			Supported bool `json:"supported"`
+			Enabled   bool `json:"enabled"`
+		} `json:"tasks"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&caps); err != nil {
+		return "", "", false
+	}
+	if caps.Tasks == nil || !caps.Tasks.Supported || !caps.Tasks.Enabled {
+		return "", "", false
+	}
+	return base, *cfg.Token, true
 }
