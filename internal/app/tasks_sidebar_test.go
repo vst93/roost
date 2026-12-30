@@ -45,6 +45,44 @@ func TestTasksDefaultBoardAndSwitchOrder(t *testing.T) {
 	}
 }
 
+// The desktop window has no separate top bar: the Tasks breadcrumb shares the
+// main header row, with the view switch followed by refresh and close.
+func TestTasksHeaderActionsShareTheViewRow(t *testing.T) {
+	a, _ := sidebarTestApp(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	title, ok := tt.Find(S("tasks.title"))
+	if !ok || title.Y > 80 {
+		t.Fatalf("tasks title missing or pushed down: %+v ok=%v", title, ok)
+	}
+	board, ok := tt.Find(S("tasks.view.board"))
+	if !ok {
+		t.Fatal("board switch missing")
+	}
+	list, ok := tt.Find(S("tasks.view.list"))
+	if !ok {
+		t.Fatal("list switch missing")
+	}
+	refresh, ok := tt.AccessNamed(S("tasks.refresh"))
+	if !ok {
+		t.Fatal("refresh button missing")
+	}
+	closeInfo, ok := tt.AccessNamed(S("tasks.close"))
+	if !ok {
+		t.Fatal("close button missing")
+	}
+	if refresh.Bounds.X < list.X+list.W || closeInfo.Bounds.X < refresh.Bounds.X+refresh.Bounds.W {
+		t.Fatalf("actions not after the view switch: list=%+v refresh=%+v close=%+v", list, refresh.Bounds, closeInfo.Bounds)
+	}
+	centerY := func(r ui.Rect) float32 { return r.Y + r.H/2 }
+	if d := abs32(centerY(refresh.Bounds) - centerY(board)); d > 4 {
+		t.Fatalf("refresh is %.0f points off the view row", d)
+	}
+	if d := abs32(centerY(closeInfo.Bounds) - centerY(board)); d > 4 {
+		t.Fatalf("close is %.0f points off the view row", d)
+	}
+}
+
 // Cards show the task number and its short id, not the full branch or
 // worktree path.
 func TestTaskCardShowsTaskID(t *testing.T) {

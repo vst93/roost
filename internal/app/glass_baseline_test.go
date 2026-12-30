@@ -116,10 +116,18 @@ func TestTasksGlassMaterials(t *testing.T) {
 		if shell.tint.R != pal.Panel.R || shell.tint.G != pal.Panel.G || shell.tint.B != pal.Panel.B {
 			t.Errorf("%v: tasks window shell tint should be Panel", pal.isLight())
 		}
+		// The sidebar is inset into the shell rather than floating over it: a
+		// flat translucent well with inset edges, no refraction of its own.
+		well := pal.tasksSidebarWell()
+		if well.refract || well.tint.A == 0 || well.tint.A >= 255 {
+			t.Errorf("%v: tasks sidebar well should be a flat translucent inset: %+v", pal.isLight(), well)
+		}
+		if shadows := pal.tasksSidebarWellShadows(); len(shadows) < 2 || !shadows[0].Inset || !shadows[1].Inset {
+			t.Errorf("%v: tasks sidebar well needs inset shadows, got %+v", pal.isLight(), shadows)
+		}
 		for name, surface := range map[string]chromeGlass{
-			"sidebar": pal.tasksSidebarGlass(),
-			"drawer":  pal.tasksDrawerGlass(),
-			"dialog":  pal.tasksDialogGlass(),
+			"drawer": pal.tasksDrawerGlass(),
+			"dialog": pal.tasksDialogGlass(),
 		} {
 			if !surface.refract || surface.tint.A >= 255 || surface.rim.A == 0 {
 				t.Errorf("%v: tasks %s is not glass: %+v", pal.isLight(), name, surface)
