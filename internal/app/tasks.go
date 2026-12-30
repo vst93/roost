@@ -1448,6 +1448,7 @@ func (a *App) loadTaskChanges() {
 					}
 				}
 			}
+			cur.normalizeDetailTab()
 			a.bump()
 		})
 	}()
@@ -1460,6 +1461,9 @@ func (a *App) selectDetailTab(tab string) {
 	if t == nil {
 		return
 	}
+	if tab == "changes" && taskChangesTabDisabled(t) {
+		return
+	}
 	if t.detailTab == tab || (t.detailTab == "" && tab == "activity") {
 		return
 	}
@@ -1468,6 +1472,14 @@ func (a *App) selectDetailTab(tab string) {
 		a.loadTaskChanges()
 	}
 	a.refresh()
+}
+
+// normalizeDetailTab leaves the Changes tab when it has nothing to show.
+func (t *tasksOverview) normalizeDetailTab() {
+	if t.detailTab == "changes" && taskChangesTabDisabled(t) {
+		t.detailTab = "activity"
+		t.resetPatch()
+	}
 }
 
 func (t *tasksOverview) resetPatch() {
@@ -1594,6 +1606,7 @@ func (a *App) reloadTaskDetail(id string) {
 			cur.runs = runs
 			cur.events = append(cur.events, events...)
 			cur.recordLastReply(id, events)
+			cur.normalizeDetailTab()
 			a.bump()
 		})
 	}()
@@ -5318,7 +5331,10 @@ func (a *App) taskDetailTabs(t *tasksOverview) {
 			selected = i
 		}
 	}
-	a.glassSegmented(ui.NewSignal(selected), func(i int) { a.selectDetailTab(tabs[i]) }, nil,
+	disabled := func(i int) bool {
+		return tabs[i] == "changes" && taskChangesTabDisabled(t)
+	}
+	a.glassSegmentedDisabled(disabled, ui.NewSignal(selected), func(i int) { a.selectDetailTab(tabs[i]) }, nil,
 		S("tasks.tab.activity"), S("tasks.tab.changes"), S("tasks.tab.runs")).Style(s.Width(s.Fill))
 }
 
@@ -5488,7 +5504,10 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 				})
 				// The changes endpoint describes only the current workspace.
 				if i == len(t.runs)-1 {
-					wordedIconButton("file", S("tasks.run.files"), 12).Style(s.MinHeight(a.actionSize())).OnClick(func() { a.selectDetailTab("changes") })
+					fb := wordedIconButton("file", S("tasks.run.files"), 12).Style(s.MinHeight(a.actionSize())).OnClick(func() { a.selectDetailTab("changes") })
+					if taskChangesTabDisabled(t) {
+						fb = fb.Disabled(true)
+					}
 				}
 			})
 			if expanded {
