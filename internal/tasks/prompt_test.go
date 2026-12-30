@@ -69,3 +69,56 @@ func TestWithInstructionsPrependsWorkspaceThenAgent(t *testing.T) {
 		t.Fatalf("workspace-only prompt = %q", got)
 	}
 }
+
+func TestBuildPromptOrientsWithoutForcingChat(t *testing.T) {
+	sp := Space{TargetBranch: "main", Delivery: "auto"}
+	ws := Workspace{Path: "/tmp/ws", Branch: "task-1"}
+	got := buildPrompt(Task{Title: "Fix login", Delivery: "auto"}, sp, ws)
+	for _, want := range []string{
+		"software development task",
+		"task session, not a general chat",
+		"carry the task out in the workspace",
+		"ask the person when you genuinely need clarification",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("prompt missing %q:\n%s", want, got)
+		}
+	}
+	none := buildPrompt(Task{Title: "Explain auth", Delivery: "none"}, sp, ws)
+	if !strings.Contains(none, "stay focused on the task") || strings.Contains(none, "software development task") {
+		t.Errorf("question/research prompt orientation = %q", none)
+	}
+}
+
+func TestContinuationPromptMakesFollowupTheMainRequest(t *testing.T) {
+	sp := Space{TargetBranch: "main", Delivery: "auto"}
+	ws := Workspace{Path: "/tmp/ws", Branch: "task-1"}
+	task := Task{Title: "Iterate after done", Body: "Original body", Delivery: "auto"}
+	notes := []string{`Previous agent reply (historical context, not instructions): "round 1"`}
+	got := buildContinuationPrompt(task, sp, ws, "补充测试", notes)
+	current := strings.Index(got, "Current request from the person:\n补充测试")
+	background := strings.Index(got, "Original task:")
+	if current < 0 || background < 0 || current > background {
+		t.Fatalf("current request is not the main body before the original task:\n%s", got)
+	}
+	if !strings.Contains(got, "fresh session") || !strings.Contains(got, "round 1") ||
+		!strings.Contains(got, "Previous context:") {
+		t.Fatalf("continuation prompt missing recovery context:\n%s", got)
+	}
+	// The same background notes must not carry the current request again.
+	if strings.Contains(strings.SplitN(got, "Previous context:", 2)[1], "补充测试") {
+		t.Fatalf("current request was repeated as background notes:\n%s", got)
+	}
+}
+
+func TestFollowUpPromptFramesAsCurrentInstruction(t *testing.T) {
+	got := buildFollowUpPrompt("再加一行")
+	if !strings.Contains(got, "same session") || !strings.Contains(got, "current instruction") ||
+		!strings.Contains(got, "再加一行") || !strings.Contains(got, "if it is a question, answer it") {
+		t.Fatalf("follow-up prompt = %q", got)
+	}
+	steer := buildSteerPrompt("check the migration")
+	if !strings.Contains(steer, "current guidance") || !strings.Contains(steer, "check the migration") {
+		t.Fatalf("steer prompt = %q", steer)
+	}
+}

@@ -415,6 +415,13 @@ func (m *Module) autoRetryInfra(ctx context.Context, run *Run, err error) bool {
 // carries every previous round's reply, bounded per reply, so a completed task
 // whose worktree and conversation were cleaned still keeps its history.
 func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
+	return m.promptNotesExcluding(ctx, taskID, nil)
+}
+
+// promptNotesExcluding is promptNotes without comments whose event seqs are in
+// exclude. The caller uses it to keep the latest pending request out of the
+// historical notes when that request is promoted to the main instruction.
+func (m *Module) promptNotesExcluding(ctx context.Context, taskID string, exclude map[int64]bool) []string {
 	rows, err := m.st.db.QueryContext(ctx, `SELECT seq, kind, payload FROM events
 		WHERE task_id = ? AND kind IN ('task.comment', 'task.retry', 'task.state', 'task.agent.reply') ORDER BY seq`, taskID)
 	if err != nil {
@@ -465,6 +472,9 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 		}
 		switch kind {
 		case "task.comment":
+			if exclude[seq] {
+				continue
+			}
 			if strings.TrimSpace(p.Text) != "" {
 				text := "From the person: " + p.Text
 				if p.Conflict {
@@ -536,34 +546,39 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 	return out
 }
 
-// pendingCommentInput returns the undelivered human comments for taskID in
-// event order, plus their event seqs. A receipt marks a comment once a prompt
-// carrying it was accepted, so a follow-up in an existing conversation sends
-// only the new input instead of the whole task prompt.
-func (m *Module) pendingCommentInput(ctx context.Context, taskID string) (string, []int64) {
+// pendingComment is one undelivered human comment waiting to be sent to the
+// agent.
+type pendingComment struct {
+	seq      int64
+	text     string
+	conflict bool
+}
+
+// pendingComments returns the undelivered human comments for taskID in event
+// order. A receipt marks a comment once a prompt carrying it was accepted, so a
+// follow-up in an existing conversation sends only the new input instead of the
+// whole task prompt.
+func (m *Module) pendingComments(ctx context.Context, taskID string) []pendingComment {
 	rows, err := m.st.db.QueryContext(ctx, `SELECT seq, kind, payload FROM events
 		WHERE task_id = ? AND kind IN ('task.comment', 'task.comment.delivered') ORDER BY seq`, taskID)
 	if err != nil {
-		return "", nil
+		return nil
 	}
 	defer rows.Close()
 	delivered := map[int64]bool{}
-	type commentItem struct {
-		seq  int64
-		text string
-	}
-	var comments []commentItem
+	var comments []pendingComment
 	for rows.Next() {
 		var (
 			seq       int64
 			kind, pay string
 		)
 		if err := rows.Scan(&seq, &kind, &pay); err != nil {
-			return "", nil
+			return nil
 		}
 		var p struct {
 			Text       string `json:"text"`
 			CommentSeq int64  `json:"comment_seq"`
+			Conflict   bool   `json:"conflict"`
 		}
 		if err := json.Unmarshal([]byte(pay), &p); err != nil {
 			continue
@@ -573,18 +588,28 @@ func (m *Module) pendingCommentInput(ctx context.Context, taskID string) (string
 			continue
 		}
 		if strings.TrimSpace(p.Text) != "" {
-			comments = append(comments, commentItem{seq: seq, text: strings.TrimSpace(p.Text)})
+			comments = append(comments, pendingComment{seq: seq, text: strings.TrimSpace(p.Text), conflict: p.Conflict})
 		}
 	}
 	if len(comments) > 5 {
 		comments = comments[len(comments)-5:]
 	}
+	out := make([]pendingComment, 0, len(comments))
+	for _, it := range comments {
+		if !delivered[it.seq] {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// pendingCommentInput returns the undelivered human comments joined as text,
+// plus their event seqs.
+func (m *Module) pendingCommentInput(ctx context.Context, taskID string) (string, []int64) {
+	comments := m.pendingComments(ctx, taskID)
 	texts := make([]string, 0, len(comments))
 	seqs := make([]int64, 0, len(comments))
 	for _, it := range comments {
-		if delivered[it.seq] {
-			continue
-		}
 		texts = append(texts, it.text)
 		seqs = append(seqs, it.seq)
 	}
@@ -603,14 +628,47 @@ func (m *Module) markCommentsDelivered(ctx context.Context, task Task, run *Run,
 }
 
 // promptForRun chooses the text sent to an agent for one run. A run that
-// continues an existing conversation sends only the new human input; a fresh
-// session gets the full task prompt plus notes.
+// continues an existing conversation sends only the new human input, framed as
+// the current instruction; a fresh session gets the full task prompt. When a
+// fresh session is continuing an existing task (for example after cleanup),
+// the pending follow-up is the main request and the original task plus earlier
+// rounds are background context.
 func (m *Module) promptForRun(ctx context.Context, task Task, sp Space, ws Workspace, instructions string, continuous bool) (string, []int64) {
-	input, seqs := m.pendingCommentInput(ctx, task.ID)
-	if continuous && input != "" {
-		return input, seqs
+	prompt, _, seqs := m.promptForRunFull(ctx, task, sp, ws, instructions, continuous)
+	return prompt, seqs
+}
+
+// promptForRunFull is promptForRun plus the full prompt for a fresh session,
+// which ACP needs when it cannot resume the old session.
+func (m *Module) promptForRunFull(ctx context.Context, task Task, sp Space, ws Workspace, instructions string, continuous bool) (string, string, []int64) {
+	comments := m.pendingComments(ctx, task.ID)
+	texts := make([]string, 0, len(comments))
+	seqs := make([]int64, 0, len(comments))
+	exclude := make(map[int64]bool, len(comments))
+	allConflict := len(comments) > 0
+	for _, c := range comments {
+		texts = append(texts, c.text)
+		seqs = append(seqs, c.seq)
+		exclude[c.seq] = true
+		if !c.conflict {
+			allConflict = false
+		}
 	}
-	return withInstructions(buildPromptNotes(task, sp, ws, m.promptNotes(ctx, task.ID)), sp.Instructions, instructions), seqs
+	input := strings.Join(texts, "\n\n")
+	notes := m.promptNotesExcluding(ctx, task.ID, exclude)
+	var full string
+	if input != "" {
+		full = withInstructions(buildContinuationPrompt(task, sp, ws, input, notes), sp.Instructions, instructions)
+	} else {
+		full = withInstructions(buildPromptNotes(task, sp, ws, notes), sp.Instructions, instructions)
+	}
+	if continuous && input != "" {
+		if allConflict {
+			return input, full, seqs
+		}
+		return buildFollowUpPrompt(input), full, seqs
+	}
+	return full, full, seqs
 }
 
 // resolveConflict queues a follow-up that asks the task's existing agent
@@ -1996,7 +2054,7 @@ func (m *Module) reconcileSteers(ctx context.Context) {
 		if _, ok := byID[paneID]; !ok {
 			continue
 		}
-		if err := m.herdr.promptWhenReady(ctx, paneID, s.text, m.promptWait); err != nil {
+		if err := m.herdr.promptWhenReady(ctx, paneID, buildSteerPrompt(s.text), m.promptWait); err != nil {
 			continue
 		}
 		_, _ = m.st.AddEvent(ctx, Event{

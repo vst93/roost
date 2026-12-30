@@ -13,6 +13,56 @@ func buildPrompt(t Task, sp Space, ws Workspace) string {
 // context) inserted before the closing instruction.
 func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 	var b strings.Builder
+	b.WriteString(taskOrientation(t, sp))
+	writeTaskPromptContent(&b, t)
+	writeWorkspacePromptContent(&b, sp, ws)
+	writePromptNotes(&b, "Notes:", notes)
+	writeDeliveryGuidance(&b, t, sp)
+	return b.String()
+}
+
+// buildContinuationPrompt is the full prompt for a new session that continues
+// an existing task (for example a follow-up after the original worktree and
+// conversation were cleaned up). The latest message from the person is the
+// main instruction, not a note; the original task and earlier rounds are
+// background context.
+func buildContinuationPrompt(t Task, sp Space, ws Workspace, current string, notes []string) string {
+	var b strings.Builder
+	b.WriteString("You are continuing an existing task in a fresh session; the earlier conversation is no longer available, so the task background and earlier context are included below. Treat the person's latest message as the current instruction.\n\n")
+	b.WriteString("Current request from the person:\n")
+	b.WriteString(strings.TrimSpace(current))
+	b.WriteString("\n\n")
+	b.WriteString("Original task:\n")
+	writeTaskPromptContent(&b, t)
+	writeWorkspacePromptContent(&b, sp, ws)
+	writePromptNotes(&b, "Previous context:", notes)
+	b.WriteString(taskOrientation(t, sp))
+	writeDeliveryGuidance(&b, t, sp)
+	return b.String()
+}
+
+// taskOrientation gives the agent a short, non-coercive frame: this is task
+// execution in a workspace rather than an aimless chat, but asking the person
+// is still allowed when it is genuinely needed.
+func taskOrientation(t Task, sp Space) string {
+	if DeliveryFor(t, sp) == "none" {
+		return "You are handling a task for the person in this workspace. Treat this as a task session, not a general chat: stay focused on the task and answer it directly. Ask the person if you genuinely need clarification.\n\n"
+	}
+	return "You are working on a software development task for the person in this repository. Treat this as a task session, not a general chat: carry the task out in the workspace and make reasonable decisions on your own. You may still ask the person when you genuinely need clarification or a decision.\n\n"
+}
+
+// buildFollowUpPrompt frames new input in an existing conversation so it is
+// the current instruction instead of looking like a side note.
+func buildFollowUpPrompt(text string) string {
+	return "Follow-up from the person for the current task (same session; continue from the existing conversation context). Treat this message as the current instruction, not a side note; if it is a question, answer it directly.\n\n" + strings.TrimSpace(text) + "\n"
+}
+
+// buildSteerPrompt frames guidance delivered while the agent is working.
+func buildSteerPrompt(text string) string {
+	return "Follow-up from the person while you are working on the current task. Treat this as current guidance for the task, not a side note, and adjust your work in progress accordingly:\n\n" + strings.TrimSpace(text) + "\n"
+}
+
+func writeTaskPromptContent(b *strings.Builder, t Task) {
 	title := strings.TrimSpace(t.Title)
 	body := strings.TrimSpace(t.Body)
 	// A task with no title of its own gets its title cut from the first line
@@ -41,6 +91,9 @@ func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 		b.WriteString(strings.TrimSpace(t.Acceptance))
 		b.WriteString("\n\n")
 	}
+}
+
+func writeWorkspacePromptContent(b *strings.Builder, sp Space, ws Workspace) {
 	b.WriteString("Work directory: ")
 	b.WriteString(ws.Path)
 	b.WriteString("\n")
@@ -50,15 +103,23 @@ func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 	b.WriteString("Target branch: ")
 	b.WriteString(spaceTarget(sp))
 	b.WriteString("\n\n")
-	if len(notes) > 0 {
-		b.WriteString("Notes:\n")
-		for _, note := range notes {
-			b.WriteString("- ")
-			b.WriteString(note)
-			b.WriteString("\n")
-		}
+}
+
+func writePromptNotes(b *strings.Builder, label string, notes []string) {
+	if len(notes) == 0 {
+		return
+	}
+	b.WriteString(label)
+	b.WriteString("\n")
+	for _, note := range notes {
+		b.WriteString("- ")
+		b.WriteString(note)
 		b.WriteString("\n")
 	}
+	b.WriteString("\n")
+}
+
+func writeDeliveryGuidance(b *strings.Builder, t Task, sp Space) {
 	direct := sp.Isolation == "direct"
 	if direct {
 		b.WriteString("Work in the project directory directly on the current branch; do not create a worktree or a new branch.\n")
@@ -83,7 +144,6 @@ func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 		b.WriteString("When you are done, stop and give a short summary of what changed.")
 	}
 	b.WriteString("\n")
-	return b.String()
 }
 
 // buildConflictPrompt asks the task's existing agent session to resolve the
