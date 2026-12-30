@@ -359,7 +359,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 	outer := ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space8),
 		s.Padding(Space12, Space16, 0, Space16), s.Background(a.pal.conversationCanvas()),
-	)
+	).Selectable()
 	outer.Children(func() {
 		ui.DynamicOn(func() string {
 			a.rev.Get()

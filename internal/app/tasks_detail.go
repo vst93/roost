@@ -743,7 +743,7 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 					preview := strings.Join(lines[:min(6, len(lines))], "\n")
 					expanded := t.expandedEvent == ev.Seq
 					if preview == body || expanded {
-						ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text)).Selectable()
+						ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text))
 					} else {
 						ui.Text(preview+"…").Style(s.FontSize(12), s.TextColor(a.pal.Text))
 					}
@@ -763,7 +763,7 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 				})
 				return
 			}
-			ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text2)).Selectable()
+			ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		})
 	})
 }
