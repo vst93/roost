@@ -164,9 +164,9 @@ func progressCirclePath(cx, cy, radius float32) ui.Path {
 }
 
 // taskProgressRing is the circular progress indicator shown on every task
-// card and list row. One solid arc in a single stage colour fills the ring by
-// percentage over a muted track; hover and assistive technology get the exact
-// stage and count.
+// card, list row and detail page. One solid arc in a single stage colour fills
+// the ring by percentage over a muted track; hovering it opens a small list of
+// every stage and whether it has been reached.
 func (a *App) taskProgressRing(t *tasksOverview, tk tasks.Task, size float32) ui.Element {
 	if size <= 0 {
 		size = 18
@@ -176,7 +176,6 @@ func (a *App) taskProgressRing(t *tasksOverview, tk tasks.Task, size float32) ui
 	ring := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).
 		Role(ui.RoleProgress).
 		Label(label).
-		Tooltip(label).
 		Range(0, float64(progress.Total), float64(progress.Reached)).
 		Value(fmt.Sprintf("%d of %d", progress.Reached, progress.Total))
 	ring.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -206,5 +205,41 @@ func (a *App) taskProgressRing(t *tasksOverview, tk tasks.Task, size float32) ui
 		arc := circle.Trim(0, fraction)
 		p.StrokePath(arc, stroke, ink)
 	})
+	ui.TooltipBase(ring, label, func(tip ui.Element) {
+		a.taskProgressTooltip(tip, progress)
+	})
+	ring.TooltipPlacement(ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: Space8})
 	return ring
+}
+
+// taskProgressTooltip lists every pipeline stage, marking the reached ones so
+// a glance at the hover card explains what the ring's fraction measures.
+func (a *App) taskProgressTooltip(tip ui.Element, p taskProgress) {
+	tip.Style(s.Padding(Space8, Space12), s.MinWidth(144))
+	a.popoverSurface(tip)
+	ink := a.taskProgressColor(p.Stage)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
+		ui.Text(fmt.Sprintf(S("tasks.progress.label"), p.Reached, p.Total, S(taskProgressStageKeys[p.Stage]))).
+			Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MaxLines(2))
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.pal.Stroke.Alpha(.6)))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
+			for stage := taskProgressStage(0); stage < taskProgressStages; stage++ {
+				done := int(stage) < p.Reached
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					if done {
+						ui.Icon(icon("check")).Style(s.Width(12), s.Height(12), s.TextColor(ink), s.NoShrink(true))
+					} else {
+						ui.Box().Style(s.Width(12), s.Height(12), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+							ui.Box().Style(s.Width(4), s.Height(4), s.Radius(RadiusPill), s.Background(a.pal.Text3.Alpha(.5)))
+						})
+					}
+					color := a.pal.Text
+					if !done {
+						color = a.pal.Text3
+					}
+					ui.Text(S(taskProgressStageKeys[stage])).Style(s.FontSize(12), s.TextColor(color), s.Grow(1), s.MinWidth(0))
+				})
+			}
+		})
+	})
 }
