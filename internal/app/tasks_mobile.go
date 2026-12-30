@@ -358,7 +358,7 @@ func (a *App) tasksPhoneCardMeta(t *tasksOverview, tk tasks.Task) string {
 func (a *App) tasksPhoneDetail(t *tasksOverview) {
 	outer := ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space8),
-		s.Padding(Space12, Space16, 0, Space16), s.Background(a.pal.conversationCanvas()),
+		s.Padding(Space12, 0, 0, Space16), s.Background(a.pal.conversationCanvas()),
 	).Selectable()
 	outer.Children(func() {
 		ui.DynamicOn(func() string {
@@ -366,53 +366,57 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 			return a.tasksSignature()
 		}, func(string) {
 			d := t.detail
-			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
-				back.OnClick(func() { a.closeTaskDetail() })
-				// Keep dismissal off the scroll view and away from the menu buttons.
-				header := ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(a.actionSize()), s.Justify(s.Center))
-				var start ui.Point
-				header.OnPointer(func(ev ui.PointerEvent) {
-					switch ev.Kind {
-					case ui.PointerPress:
-						start = ev.Window
-					case ui.PointerRelease:
-						dx, dy := ev.Window.X-start.X, ev.Window.Y-start.Y
-						if dy >= 64 && dy > 2*max(dx, -dx) {
-							a.closeTaskDetail()
-						}
-					}
-				})
-				header.Children(func() {
-					if d != nil {
-						// A task number and its space read as a place in the work;
-						// the raw tk_… id is an internal handle nobody recognises.
-						meta := taskNumberLabel(*d)
-						if d.Number == 0 {
-							meta = ""
-						}
-						if sp, ok := a.taskSpaceByID(t, d.SpaceID); ok && sp.Name != "" {
-							if meta != "" {
-								meta += " · "
+			ui.Column().Style(s.Width(s.Fill), s.Gap(Space8), s.Padding(0, Space16, 0, 0)).Children(func() {
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
+					back.OnClick(func() { a.closeTaskDetail() })
+					// Keep dismissal off the scroll view and away from the menu buttons.
+					header := ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(a.actionSize()), s.Justify(s.Center))
+					var start ui.Point
+					header.OnPointer(func(ev ui.PointerEvent) {
+						switch ev.Kind {
+						case ui.PointerPress:
+							start = ev.Window
+						case ui.PointerRelease:
+							dx, dy := ev.Window.X-start.X, ev.Window.Y-start.Y
+							if dy >= 64 && dy > 2*max(dx, -dx) {
+								a.closeTaskDetail()
 							}
-							meta += sp.Name
 						}
-						if meta != "" {
-							ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+					})
+					header.Children(func() {
+						if d != nil {
+							// A task number and its space read as a place in the work;
+							// the raw tk_… id is an internal handle nobody recognises.
+							meta := taskNumberLabel(*d)
+							if d.Number == 0 {
+								meta = ""
+							}
+							if sp, ok := a.taskSpaceByID(t, d.SpaceID); ok && sp.Name != "" {
+								if meta != "" {
+									meta += " · "
+								}
+								meta += sp.Name
+							}
+							if meta != "" {
+								ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+							}
 						}
-					}
+					})
+					a.tasksPhoneDetailMenu(t)
 				})
-				a.tasksPhoneDetailMenu(t)
+				if t.detailErr != "" {
+					ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+				}
+				if d == nil {
+					ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+				}
 			})
-			if t.detailErr != "" {
-				ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-			}
 			if d == nil {
-				ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 				return
 			}
 			ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, Space16, 0, 0)).Children(func() {
 					ui.Text(d.Title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0))
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 						a.taskStatePillMenu(t, *d)
@@ -445,7 +449,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 			if key == "" {
 				return
 			}
-			ui.Column().Style(s.Padding(0, 0, Space24, 0)).Children(func() {
+			ui.Column().Style(s.Padding(0, Space16, Space24, 0)).Children(func() {
 				a.taskDetailFollowUp(t)
 			})
 		})
