@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/tasks"
 )
 
 // A message raised after the window was drawn has to appear: the toast layer
@@ -75,5 +76,65 @@ func TestExpiringOneToastKeepsTheNewerCopy(t *testing.T) {
 	live := a.liveToasts()
 	if len(live) != 1 {
 		t.Fatalf("live toasts = %+v, want the newer copy to stay", live)
+	}
+}
+
+// A message raised while the Tasks window is open belongs to the window's one
+// global toast layer: it used to be drawn once by the page behind the window
+// and again inside the window.
+func TestToastIsShownOnceOverTasksWindow(t *testing.T) {
+	svc, _, _ := cardMenuMockServer(t, []tasks.Task{{ID: "tb1", SpaceID: "sp1", Number: 1, Title: "One", State: tasks.StateBacklog}})
+	a := newTasksMockApp(t, svc, "board")
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 1 })
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	a.toast("once-only")
+	tt.Frame()
+	n := 0
+	for _, text := range tt.Texts() {
+		if text == "once-only" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the toast appeared %d times over the Tasks window, want once; texts = %q", n, tt.Texts())
+	}
+	if err := tt.Click(S("toast.dismiss")); err != nil {
+		t.Fatalf("click toast dismiss: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("once-only") {
+		t.Fatalf("the toast stayed after its close button; texts = %q", tt.Texts())
+	}
+	if len(a.toasts) != 0 {
+		t.Fatalf("toasts = %+v, want none after dismissing", a.toasts)
+	}
+}
+
+// The global layer sits above modal dialogs too, so a message raised from a
+// form over the Tasks window can still be closed.
+func TestToastIsAboveTheTasksFormDialog(t *testing.T) {
+	svc, _, _ := cardMenuMockServer(t, []tasks.Task{{ID: "tb1", SpaceID: "sp1", Number: 1, Title: "One", State: tasks.StateBacklog}})
+	a := newTasksMockApp(t, svc, "board")
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 1 })
+	a.openTaskCreate()
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.create")) {
+		t.Fatalf("create dialog missing; texts = %q", tt.Texts())
+	}
+	a.toastErr("topmost-message")
+	tt.Frame()
+	if !tt.HasText("topmost-message") {
+		t.Fatal("a toast over the form dialog was not drawn")
+	}
+	if err := tt.Click(S("toast.dismiss")); err != nil {
+		t.Fatalf("click toast dismiss over dialog: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("topmost-message") {
+		t.Fatalf("the toast over the dialog was not dismissed; texts = %q", tt.Texts())
 	}
 }

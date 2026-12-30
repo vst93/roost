@@ -2119,7 +2119,6 @@ func (a *App) tasksPageView() {
 	outer.Style(s.Background(a.pal.conversationCanvas()))
 	outer.Children(func() {
 		a.tasksPageContent()
-		a.toastLayer(func() float32 { return Space24 })
 	})
 }
 
@@ -2318,16 +2317,6 @@ func (a *App) tasksWindowView() {
 			).Ref(&a.taskGhost).IgnoreInput(true).DrawOver(func(p *ui.Painter, r ui.Rect) {
 				a.paintTaskDragGhost(p)
 			})
-			// Messages raised on the Tasks page belong over its window, not on
-			// the page behind the scrim. The bottom follows the window so a
-			// toast stays inside the panel instead of landing at the screen edge.
-			a.toastLayerAt(func() float32 {
-				bottom := h - (y0 + ph) + Space16
-				if a.taskUndo != nil {
-					bottom += 52
-				}
-				return bottom
-			}, 30)
 		})
 	})
 }
@@ -2423,7 +2412,6 @@ func (a *App) tasksFormDialog() {
 						}
 					})
 				})
-				a.toastLayerAt(func() float32 { return Space24 }, 30)
 			})
 		})
 	})
@@ -2497,14 +2485,6 @@ func (a *App) tasksPageContent() {
 		return a.tasksSignature()
 	}, func(string) {
 		a.tasksPageBody()
-		// The toast outlives the page body's key when a phone detail page is
-		// kept mounted across refreshes, so follow its own state here.
-		ui.DynamicOn(func() string {
-			a.rev.Get()
-			return fmt.Sprintf("%d|%t", a.taskUndoSeq, a.taskUndo != nil)
-		}, func(string) {
-			a.tasksUndoToast()
-		})
 	})
 }
 
