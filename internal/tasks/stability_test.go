@@ -328,7 +328,7 @@ func TestSchedulerSurvivesHerdrFlap(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "flap", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)

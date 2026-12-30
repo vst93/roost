@@ -282,15 +282,16 @@ func (c *tasksCLI) spaces(args []string) int {
 		branch := fs.String("branch", "", "target branch")
 		concurrency := fs.Int("concurrency", 2, "max concurrent tasks")
 		remote := fs.String("remote", "", "git remote for pushes")
-		autoPush := fs.Bool("auto-push", false, "push delivered commits")
+		autoPush := fs.Bool("auto-push", false, "push the task feature branch after commit")
+		autoPushTarget := fs.Bool("auto-push-target", false, "push the target branch after merge")
 		manualAccept := fs.Bool("manual-accept", false, "require approve before done")
 		delivery := fs.String("delivery", "", "delivery mode: auto, manual or none")
 		isolation := fs.String("isolation", "direct", "isolation mode: direct or worktree")
 		noHumanReview := fs.Bool("no-human-review", false, "skip human review before merging")
-		autoMerge := fs.Bool("auto-merge", false, "merge delivered changes into the target branch")
+		autoMerge := fs.Bool("auto-merge", false, "merge the task feature branch into the target branch")
 		autoRetry := fs.Bool("auto-retry", false, "retry failed runs automatically")
 		maxAutoRetries := fs.Int("max-auto-retries", 2, "max automatic retries per failure streak")
-		autoCommit := fs.Bool("auto-commit", true, "commit agent changes automatically")
+		autoCommit := fs.Bool("auto-commit", true, "commit agent changes on the task branch automatically")
 		model := fs.String("model", "", "model id passed to the agent as --model")
 		agentArgs := fs.String("agent-args", "", "extra agent CLI arguments")
 		instructions := fs.String("instructions", "", "workspace instructions prepended to every task prompt")
@@ -313,6 +314,7 @@ func (c *tasksCLI) spaces(args []string) int {
 			Concurrency:    *concurrency,
 			Remote:         *remote,
 			AutoPush:       *autoPush,
+			AutoPushTarget: *autoPushTarget,
 			ManualAccept:   *manualAccept,
 			Isolation:      *isolation,
 			AutoSchedule:   true,
@@ -370,7 +372,10 @@ func (c *tasksCLI) spaces(args []string) int {
 		if sp.Remote != "" {
 			fmt.Fprintf(tw, "Remote\t%s\n", sp.Remote)
 		}
+		fmt.Fprintf(tw, "AutoCommit\t%t\n", sp.AutoCommit)
 		fmt.Fprintf(tw, "AutoPush\t%t\n", sp.AutoPush)
+		fmt.Fprintf(tw, "AutoMerge\t%t\n", sp.AutoMerge)
+		fmt.Fprintf(tw, "AutoPushTarget\t%t\n", sp.AutoPushTarget)
 		fmt.Fprintf(tw, "ManualAccept\t%t\n", sp.ManualAccept)
 		if err := tw.Flush(); err != nil {
 			return c.fail(err)

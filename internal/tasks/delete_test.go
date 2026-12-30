@@ -76,7 +76,7 @@ func TestDeleteTaskCleansWorktreeAndBranch(t *testing.T) {
 	st, mod, dir := startScheduler(t, "")
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "wt", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree",
+		Isolation: "worktree", AutoCommit: true,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -44,7 +44,9 @@ type Agent struct {
 }
 
 // Space is a configured place tasks run: a repository checkout and the agent
-// that works it.
+// that works it. AutoCommit and AutoPush act on the task's feature branch,
+// AutoMerge merges that branch into the target branch, and AutoPushTarget
+// pushes the target branch after a merge has completed.
 type Space struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -62,6 +64,7 @@ type Space struct {
 	Concurrency    int    `json:"concurrency"`
 	Remote         string `json:"remote,omitempty"`
 	AutoPush       bool   `json:"auto_push"`
+	AutoPushTarget bool   `json:"auto_push_target"`
 	ManualAccept   bool   `json:"manual_accept"`
 	Delivery       string `json:"delivery"`
 	Isolation      string `json:"isolation"`
@@ -81,6 +84,17 @@ type Space struct {
 	Revision  int64     `json:"revision"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// jsonFields records which keys a decoded JSON body carried, so explicit
+	// false values are not mistaken for "unset" while applying defaults.
+	jsonFields map[string]bool
+}
+
+func (sp *Space) fieldSet(name string) bool {
+	if sp == nil || sp.jsonFields == nil {
+		return false
+	}
+	return sp.jsonFields[name]
 }
 
 // DeliveryFor resolves the delivery mode of a task: the task's own delivery
@@ -189,6 +203,7 @@ type Delivery struct {
 	FinalSHA     string `json:"final_sha"`
 	Integration  string `json:"integration,omitempty"`
 	Verified     bool   `json:"verified"`
+	BranchPushed bool   `json:"branch_pushed,omitempty"`
 	Pushed       bool   `json:"pushed"`
 	Note         string `json:"note"`
 }

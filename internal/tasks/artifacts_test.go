@@ -23,7 +23,7 @@ func setupArtifactTask(t *testing.T) (*Store, *Module, Task, string, string) {
 	t.Cleanup(func() { st.Close() })
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "artifacts", BaseDir: repo, Agent: "codex", TargetBranch: "main",
-		Concurrency: 1, Isolation: "worktree",
+		Concurrency: 1, Isolation: "worktree", AutoCommit: true,
 	})
 	if err != nil {
 		t.Fatal(err)

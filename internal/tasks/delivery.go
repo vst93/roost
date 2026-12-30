@@ -301,7 +301,7 @@ func (m *Module) mergeAttempt(ctx context.Context, run *Run, task Task, sp Space
 		return false, fmt.Errorf("merge conflict: %w", err)
 	}
 
-	if sp.AutoPush {
+	if sp.AutoPushTarget {
 		_, perr := pushTaskCommit(ctx, sp.BaseDir, remote, target, mergeSHA)
 		if perr != nil {
 			if canRetry && hasRemote {
@@ -359,6 +359,7 @@ func (m *Module) mergeAttempt(ctx context.Context, run *Run, task Task, sp Space
 	run.Delivery.TargetSHA = baseSHA
 	run.Delivery.FinalSHA = mergeSHA
 	run.Delivery.Integration = "merged"
+	run.Delivery.Pushed = false
 	run.Delivery.Note = ""
 	if err := m.saveRun(ctx, run); err != nil {
 		return false, err
@@ -374,6 +375,50 @@ func spaceRemote(sp Space) string {
 		return r
 	}
 	return "origin"
+}
+
+// pushTaskBranch pushes the run's feature branch to the remote without
+// touching the target branch. A failed push leaves the run result intact and
+// is noted on the delivery.
+func (m *Module) pushTaskBranch(ctx context.Context, run *Run, task Task, sp Space) {
+	branch := run.Workspace.Branch
+	if branch == "" {
+		branch = "roost/task-" + task.ID
+	}
+	sha := run.Delivery.SourceSHA
+	if strings.TrimSpace(branch) == "" || sha == "" {
+		return
+	}
+	remote := spaceRemote(sp)
+	if _, err := pushTaskCommit(ctx, sp.BaseDir, remote, branch, sha); err != nil {
+		note := "branch push failed: " + tail(err.Error(), 300)
+		if run.Delivery.Note == "" {
+			run.Delivery.Note = note
+		} else {
+			run.Delivery.Note += "; " + note
+		}
+		return
+	}
+	_ = SetRemoteTrackingRef(ctx, sp.BaseDir, remote, branch, sha)
+	run.Delivery.BranchPushed = true
+	m.recordBranchPushEvent(ctx, run, task, sp, remote, branch, sha)
+}
+
+// recordBranchPushEvent appends the task.branch_pushed event for one
+// successful feature-branch push.
+func (m *Module) recordBranchPushEvent(ctx context.Context, run *Run, task Task, sp Space, remote, branch, sha string) {
+	taskID := task.ID
+	if taskID == "" && run != nil {
+		taskID = run.TaskID
+	}
+	runID := ""
+	if run != nil {
+		runID = run.ID
+	}
+	_, _ = m.st.AddEvent(ctx, Event{
+		Kind: "task.branch_pushed", SpaceID: sp.ID, TaskID: taskID, RunID: runID,
+		Payload: map[string]any{"remote": remote, "branch": branch, "sha": sha},
+	})
 }
 
 // recordPushEvent appends the task.pushed event for one successful push.

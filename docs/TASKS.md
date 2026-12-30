@@ -539,8 +539,8 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 - **布局精简**：空间表单宽屏按两列网格排布（目录占整行，名称与目标分支并排；Bot 类型与模型并排；执行模式与并发并排；
   自动 Commit 与自动 Push 并排），窄屏/手机自动叠成单列。字段说明压缩成单行，参数占位符不再重复说明文字。
-- **自动 Commit / 自动 Push**：界面不再使用容易歧义的「自动提交」，中英文都写为 Commit/Push。`auto_commit` 与
-  `auto_push` 从高级区移到「执行与交付」区并排显示，默认仍分别为开/关。开启 `auto_push` 后：
+- **自动 Commit / 自动 Push**（后续由 ADR-22 拆分为四个独立开关）：界面不再使用容易歧义的「自动提交」，中英文都写为 Commit/Push。`auto_commit` 与
+  `auto_push` 从高级区移到「执行与交付」区并排显示，默认仍分别为开/关。开启旧的 `auto_push` 后：
   - worktree 模式在 merge 完成、目标分支快进成功后立即 push 同一个 `final_sha`；
   - direct 模式在自动 commit 且 verify 通过后 push 已提交的 `final_sha`；
   - 未配置 `remote` 时默认 `origin`；push 失败不改合并结果，只把原因写到 `delivery.note`，成功写一条
@@ -554,3 +554,18 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **左侧空间与 Bot 拖动继承共用拖动样式**：任务页侧栏的空间、Bot 行与主页侧栏共用 `styleDragRow`
   （抓取光标、抬起缩放 1.015、Elevated 底色、抬升阴影与 z-index），被拖行跟手移动，经过的行用同一弹簧
   滑开让出落点；松手后按目标槽位提交并写入 `tasks_space_order` / `tasks_agent_order`。
+
+
+## ADR-22 分支交付四开关（2026-12-30）
+
+- **配置拆分**：空间表单把原先容易混淆的自动 Commit / 自动 Push 拆成四个独立勾选，宽屏两列、窄屏单列排成两行：
+  1. `auto_commit`：运行结束后把改动提交到任务的功能分支（`roost/task-<id>`；direct 模式为当前分支）；
+  2. `auto_push`：功能分支提交并通过验证后推送到远端（未配置 `remote` 时用 `origin`），记录 `branch_pushed` 与
+     `task.branch_pushed` 事件；失败只写 `delivery.note`，不影响后续交付；
+  3. `auto_merge`：功能分支合并进目标分支；关闭时停在 `review` 等人工验收/合并；
+  4. `auto_push_target`（新列，schema v12）：目标分支合并完成后推送目标分支；手动合并同样遵守该开关。
+- **迁移**：v11 → v12 把旧的 `auto_push=1` 迁移为 `auto_push_target=1`、`auto_push=0`，保留旧的“合并后推送目标分支”行为；
+  `auto_merge` 在 API 明确提交时成为权威开关，并同步 `delivery` / `human_review` 兼容旧客户端。
+- **功能侧**：worktree 模式遵守 `auto_commit`（关闭时保留未提交改动并停在 `review`，不推送、不合并）；自动 push 只推功能分支，
+  目标分支只在合并完成后由 `auto_push_target` 推送；direct 模式无独立功能分支，`auto_push` 或 `auto_push_target` 在提交且验证通过后推送当前分支。
+  任务详情显示功能分支推送状态与 `task.branch_pushed` 时间线事件；CLI 增加 `-auto-push-target` 并输出四个开关。
