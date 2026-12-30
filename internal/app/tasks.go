@@ -4687,7 +4687,10 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 			return
 		}
-		ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0))
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			a.taskProgressRing(t, *d, 22)
+			ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
+		})
 		a.taskDetailActions(t)
 	})
 	if d == nil {

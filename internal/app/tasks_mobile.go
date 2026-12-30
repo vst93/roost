@@ -419,7 +419,10 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 			}
 			ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, Space16, 0, 0)).Children(func() {
-					ui.Text(d.Title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0))
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+						a.taskProgressRing(t, *d, 22)
+						ui.Text(d.Title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
+					})
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 						a.taskStatePillMenu(t, *d)
 						if d.State == tasks.StateRunning {
