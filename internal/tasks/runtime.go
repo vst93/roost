@@ -16,7 +16,6 @@ type RuntimeStatus struct {
 	HerdrErr  string `json:"herdr_error,omitempty"`
 	Enabled   bool   `json:"enabled"`
 	Paused    bool   `json:"paused"`
-	MaxConc   int    `json:"max_concurrency"`
 	Active    int    `json:"active"`
 	Queued    int    `json:"queued"`
 	AutoSched bool   `json:"auto_schedule"`
@@ -35,7 +34,6 @@ func (m *Module) runtimeStatus(ctx context.Context) RuntimeStatus {
 	if host, err := m.st.HostStatus(ctx); err == nil {
 		out.HostID = host.ID
 		out.Paused = host.Paused
-		out.MaxConc = host.MaxConcurrency
 		out.Active = host.Active
 		out.Queued = host.Queued
 		out.AutoSched = !host.Paused

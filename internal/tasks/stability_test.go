@@ -202,7 +202,7 @@ func TestClientReportsErrorThenRecovers(t *testing.T) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"host": HostStatus{
-			ID: "host-1", MaxConcurrency: 4, Paused: false, Active: 1, Queued: 2,
+			ID: "host-1", Paused: false, Active: 1, Queued: 2,
 		}})
 	}))
 	defer srv.Close()
@@ -224,7 +224,7 @@ func TestClientReportsErrorThenRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HostStatus after recovery: %v", err)
 	}
-	if host.ID != "host-1" || host.MaxConcurrency != 4 || host.Queued != 2 {
+	if host.ID != "host-1" || host.Queued != 2 {
 		t.Fatalf("host after recovery = %+v", host)
 	}
 

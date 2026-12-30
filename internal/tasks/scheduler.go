@@ -656,13 +656,12 @@ func cleanDir(path string) string {
 }
 
 type dispatchSnap struct {
-	host         HostSettings
-	spaces       map[string]Space
-	taskStates   map[string]State
-	globalActive int
-	spaceActive  map[string]int
-	busyTask     map[string]bool
-	busyDirs     map[string]bool
+	host        HostSettings
+	spaces      map[string]Space
+	taskStates  map[string]State
+	spaceActive map[string]int
+	busyTask    map[string]bool
+	busyDirs    map[string]bool
 }
 
 func buildDispatchSnap(ctx context.Context, st *Store) (dispatchSnap, error) {
@@ -715,7 +714,6 @@ func buildDispatchSnap(ctx context.Context, st *Store) (dispatchSnap, error) {
 		}
 		snap.busyTask[taskID] = true
 		if state == string(RunStarting) || state == string(RunRunning) {
-			snap.globalActive++
 			snap.spaceActive[spaceID]++
 			if sp, ok := snap.spaces[spaceID]; ok {
 				snap.busyDirs[cleanDir(sp.BaseDir)] = true
@@ -747,9 +745,6 @@ func dispatchBlocker(t Task, snap *dispatchSnap) (string, []string) {
 	}
 	if !sp.AutoSchedule {
 		return "auto_schedule_off", depsBlocking
-	}
-	if snap.globalActive >= snap.host.MaxConcurrency {
-		return "concurrency:host", depsBlocking
 	}
 	if snap.busyTask[t.ID] {
 		return "not_queued", depsBlocking
@@ -818,7 +813,6 @@ func (m *Module) dispatch(ctx context.Context) {
 			_, _ = m.st.TransitionRun(ctx, run.ID, RunCanceled, "")
 			continue
 		}
-		snap.globalActive++
 		snap.spaceActive[sp.ID]++
 		snap.busyTask[t.ID] = true
 		snap.busyDirs[cleanDir(sp.BaseDir)] = true

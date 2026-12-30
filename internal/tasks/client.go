@@ -451,8 +451,7 @@ func (c *Client) RequestChanges(ctx context.Context, id, text string) (Task, err
 
 // HostPatch is the PATCH /v1/task-host body; nil fields are left unchanged.
 type HostPatch struct {
-	MaxConcurrency *int  `json:"max_concurrency,omitempty"`
-	Paused         *bool `json:"paused,omitempty"`
+	Paused *bool `json:"paused,omitempty"`
 }
 
 // Host names the host status object returned by GET/PATCH /v1/task-host.
