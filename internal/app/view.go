@@ -2832,6 +2832,7 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 						ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
 					})
 				})
+				a.mobileDeckStageButton()
 				a.phoneWindowMore()
 				// The chat/terminal switch is the desktop one and sits last, at
 				// the right edge, so it stays in the same place in both modes.

@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -245,7 +246,7 @@ func TestWorktreeModeStillUsesWorktree(t *testing.T) {
 	}
 }
 
-func TestDirectModeAutoPushAfterCommit(t *testing.T) {
+func TestDirectModePushTargetAfterCommit(t *testing.T) {
 	ctx := context.Background()
 	herdr, sock := newFakeHerdrState(t)
 	herdr.writeOnPrompt()
@@ -257,7 +258,7 @@ func TestDirectModeAutoPushAfterCommit(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "direct-push", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		AutoPush: true, Isolation: "direct", AutoSchedule: true, AutoCommit: true, Delivery: "auto",
+		AutoPushTarget: true, Isolation: "direct", AutoSchedule: true, AutoCommit: true, Delivery: "auto",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -282,5 +283,62 @@ func TestDirectModeAutoPushAfterCommit(t *testing.T) {
 	}
 	if got := strings.TrimSpace(gitIn(t, bare, "rev-parse", "refs/heads/main")); got != run.Delivery.FinalSHA {
 		t.Fatalf("remote main = %s, want %s", got, run.Delivery.FinalSHA)
+	}
+}
+
+// In direct mode a review waits for acceptance before pushing the target
+// branch; accepting the reviewed commit pushes it then.
+func TestDirectModeDefersTargetPushUntilAccept(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+	bare := t.TempDir()
+	gitIn(t, bare, "init", "--bare")
+	gitIn(t, repo, "remote", "add", "origin", bare)
+	gitIn(t, bare, "symbolic-ref", "HEAD", "refs/heads/main")
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "direct-review-push", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Remote: "origin", Isolation: "direct", AutoSchedule: true, AutoCommit: true,
+		HumanReview: true, AutoPushTarget: true, Delivery: "manual", Hooks: Hooks{Verify: "true"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Push after acceptance")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateReview)
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if run.Delivery.Pushed || run.Delivery.FinalSHA == "" {
+		t.Fatalf("delivery = %+v, want committed but not pushed yet", run.Delivery)
+	}
+	if got := LocalRefSHA(ctx, bare, "main"); got != "" {
+		t.Fatalf("remote main = %q before acceptance, want absent", got)
+	}
+
+	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/accept", "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"done"`) {
+		t.Fatalf("accept status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := strings.TrimSpace(gitIn(t, bare, "rev-parse", "refs/heads/main")); got != run.Delivery.FinalSHA {
+		t.Fatalf("remote main = %s after accept, want %s", got, run.Delivery.FinalSHA)
+	}
+	if !taskHasEvent(t, st, task.ID, "task.pushed", func(p map[string]any) bool {
+		return p["remote"] == "origin" && p["sha"] == run.Delivery.FinalSHA
+	}) {
+		t.Fatal("accept wrote no task.pushed event for direct push")
 	}
 }

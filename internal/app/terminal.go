@@ -1052,11 +1052,6 @@ func (a *App) retryPaneGridFocusN(c *ui.Context, t *termPane, tries int) {
 // keeps its inline actions.
 func (a *App) terminalMoreMenu(m *appMenu, t *termPane, keyboard, ready, hasSnapshot bool) {
 	if a.phone() {
-		if a.terminalOnly() {
-			m.Item(S("terminal.panes")).OnClick(func() {
-				a.openMobileDeckStage()
-			})
-		}
 		m.Item(S("terminal.display")).OnClick(func() {
 			a.openMobileDisplay()
 		})

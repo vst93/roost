@@ -58,13 +58,13 @@ func TestSpaceCRUD(t *testing.T) {
 
 	upd := sp
 	upd.Name = "renamed"
-	upd.AutoPush = true
+	upd.AutoPushTarget = true
 	upd.Revision = 1
 	updated, err := store.UpdateSpace(ctx, upd)
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	if updated.Revision != 2 || updated.Name != "renamed" || !updated.AutoPush {
+	if updated.Revision != 2 || updated.Name != "renamed" || !updated.AutoPushTarget {
 		t.Fatalf("unexpected updated space: %+v", updated)
 	}
 
@@ -759,7 +759,7 @@ func TestSpaceSettingsMigrationFromDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	if auto.Isolation != "worktree" || !auto.AutoSchedule || !auto.AutoCommit || !auto.AutoRetry ||
-		auto.HumanReview || !auto.AutoMerge || auto.AutoPush || !auto.AutoPushTarget {
+		auto.HumanReview || !auto.AutoMerge || !auto.AutoPushTarget {
 		t.Fatalf("migrated auto = %+v", auto)
 	}
 	manual, err := st.GetSpace(ctx, "sp_manual")
@@ -773,7 +773,7 @@ func TestSpaceSettingsMigrationFromDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if none.HumanReview || none.AutoMerge || none.AutoPush || none.Isolation != "worktree" {
+	if none.HumanReview || none.AutoMerge || none.Isolation != "worktree" {
 		t.Fatalf("migrated none = %+v", none)
 	}
 	if got := DeliveryFor(Task{}, auto); got != "auto" {

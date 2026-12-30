@@ -461,12 +461,9 @@ func TestPhoneTerminalDeckEmphasizesActiveBoard(t *testing.T) {
 	if grid.Bounds.X > 0.5 || grid.Bounds.X+grid.Bounds.W < 389.5 {
 		t.Errorf("phone terminal grid %+v does not fill the width", grid.Bounds)
 	}
-	openPhoneTerminalMenu(t, tt)
 	if _, ok := tt.AccessByRole(ui.RoleButton, S("terminal.panes")); !ok {
-		t.Fatal("phone terminal overflow has no pane switcher")
+		t.Fatal("phone terminal header has no pane switcher")
 	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
 	s, _ := a.client.Session(k)
 	a.splitPane(s, adapter.SplitRight)
 	waitForApp(t, a, func() bool { return len(a.terms) == 2 && a.deckActive() })
