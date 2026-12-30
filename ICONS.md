@@ -48,6 +48,13 @@ The launcher icon preserves the colors and framing of the supplied Roost artwork
 decreasing length, the conventional shape for a queue, not an arrow: an arrow
 read as "send" next to the composer's arrow.
 
+Vendor marks are the exception to the 16-point rule, like the agent marks:
+`hermes-logo.svg` and `herdr-logo.svg` are the vendors' own silhouettes on
+their own canvases, painted in `currentColor` so they sit in the dock's ink
+and swap between the selected and unselected tone. The phone module dock uses
+them for the Hermes and Herdr segments; History has no vendor and keeps the
+`history` clock.
+
 ## Sizes
 
 Shown at:
