@@ -537,11 +537,9 @@ type App struct {
 	taskDragHint               string
 	taskDragHintSeq            int
 	taskSideRects              map[string]ui.Element
-	taskSideDragKind           string
-	taskSideDragID             string
-	taskSideDragStartX         float32
-	taskSideDragStartY         float32
-	taskSideDragActive         bool
+	taskSideDrag               taskSideDragState
+	taskSideDragSig            *ui.Signal[uint64]
+	taskSideDragY              *ui.Signal[float32]
 	taskSideDragEndAt          time.Time
 	sidebarResizeSnap          bool
 	wideLayout                 bool
@@ -596,7 +594,7 @@ type App struct {
 	resumeAt                   time.Time
 	resumeHealthy              map[core.SourceID]bool
 	toasts                     []toast
-	toastSig                   *ui.Signal[uint64]
+	toastSeq                   uint64
 	askDrafts                  map[string]string
 	askHolders                 map[string]*ui.Signal[string]
 	answerForms                map[core.AskKey]*answerForm
@@ -654,9 +652,14 @@ const (
 )
 
 type toast struct {
-	text string
-	at   time.Time
-	err  bool
+	text        string
+	at          time.Time
+	err         bool
+	id          uint64
+	uiID        string
+	actionLabel string
+	action      func()
+	onClose     func()
 }
 type confirmState struct {
 	action        string
@@ -2201,46 +2204,82 @@ func (a *App) toastErr(text string) {
 	a.pushToast(toast{text: text, at: time.Now(), err: true})
 }
 
-// pushToast adds one message and tells the toast layer about it. The layer
-// lives inside a ui.Dynamic, so the signal is what remakes it: without the
-// signal a message raised after the page was made never appeared, and one that
-// had shown its time stayed until something else happened to redraw the page.
+// pushToast adds one message and shows it in the window's topmost toast layer.
+// The message is also kept in a.toasts so callers and tests can read the
+// window's history without depending on a particular page being drawn.
 func (a *App) pushToast(t toast) {
+	a.toastSeq++
+	if t.id == 0 {
+		t.id = a.toastSeq
+	}
+	if t.uiID == "" {
+		t.uiID = fmt.Sprintf("toast-%d", t.id)
+	}
+	if t.at.IsZero() {
+		t.at = time.Now()
+	}
 	a.toasts = append(a.toasts, t)
-	a.noteToastChanged()
-	a.scheduleToastExpiry(t)
+	a.showToast(t)
 	a.refresh()
 }
 
-func (a *App) noteToastChanged() {
-	if a.toastSig != nil {
-		a.toastSig.Set(a.toastSig.Peek() + 1)
-	}
-}
-
-// toastLife is how long a message stays up: a notice for four seconds, a
-// failure longer, because it asks to be read.
-func toastLife(t toast) time.Duration {
-	if t.err {
-		return 9 * time.Second
-	}
-	return 4 * time.Second
-}
-
-// scheduleToastExpiry drops the message when its time is up and redraws the
-// layer, so a message that is over leaves on its own. Without a window (a
-// test drawing one frame) there is no clock to schedule on, and the layer
-// filters on the wall clock instead.
-func (a *App) scheduleToastExpiry(t toast) {
+// showToast hands one message to the window's global toast layer. The layer is
+// the toolkit's topmost layer, so a message raised from a page, a floating
+// window or a dialog all land in the same place and never draw twice.
+func (a *App) showToast(t toast) {
 	c := a.viewCtx.Load()
 	if c == nil {
 		return
 	}
-	c.After(toastLife(t), func() {
-		a.expireToast(t)
-		a.liveToasts()
-		a.noteToastChanged()
+	life := toastLife(t)
+	if age := time.Since(t.at); age > 0 {
+		life -= age
+	}
+	if life <= 0 {
+		life = time.Millisecond
+	}
+	typ := ""
+	if t.err {
+		typ = "error"
+	}
+	c.AddToast(ui.Toast{
+		ID:       t.uiID,
+		Title:    t.text,
+		Type:     typ,
+		Timeout:  life,
+		Action:   t.actionLabel,
+		OnAction: t.action,
+		OnClose: func() {
+			a.dropToast(t)
+			if t.onClose != nil {
+				t.onClose()
+			}
+		},
 	})
+}
+
+// dropToast removes the message the toast layer just closed from the window's
+// list, matching the unique id so two copies of the same words stay separate.
+func (a *App) dropToast(t toast) {
+	for i, live := range a.toasts {
+		if t.uiID != "" && live.uiID == t.uiID || t.id != 0 && live.id == t.id {
+			a.toasts = append(a.toasts[:i], a.toasts[i+1:]...)
+			return
+		}
+	}
+}
+
+// toastLife is how long a message stays up: a notice for four seconds, a
+// failure longer, because it asks to be read, and an undo offer long enough
+// to notice and take back.
+func toastLife(t toast) time.Duration {
+	if t.actionLabel != "" {
+		return 8 * time.Second
+	}
+	if t.err {
+		return 9 * time.Second
+	}
+	return 4 * time.Second
 }
 
 // expireToast drops one message. A message is matched by when it was raised,
@@ -2248,7 +2287,7 @@ func (a *App) scheduleToastExpiry(t toast) {
 // whose time ran out is the one that goes.
 func (a *App) expireToast(t toast) {
 	for i, live := range a.toasts {
-		if live.text == t.text && live.err == t.err && live.at.Equal(t.at) {
+		if t.id != 0 && live.id == t.id || live.text == t.text && live.err == t.err && live.at.Equal(t.at) {
 			a.toasts = append(a.toasts[:i], a.toasts[i+1:]...)
 			return
 		}
@@ -2258,11 +2297,7 @@ func (a *App) liveToasts() []toast {
 	now := time.Now()
 	kept := a.toasts[:0]
 	for _, t := range a.toasts {
-		life := 4 * time.Second
-		if t.err {
-			life = 9 * time.Second
-		}
-		if now.Sub(t.at) < life {
+		if now.Sub(t.at) < toastLife(t) {
 			kept = append(kept, t)
 		}
 	}
@@ -2900,6 +2935,12 @@ func (a *App) initSignals() {
 	if a.reorderDrag == nil {
 		a.reorderDrag = ui.NewSignal(float32(0))
 	}
+	if a.taskSideDragSig == nil {
+		a.taskSideDragSig = ui.NewSignal(uint64(0))
+	}
+	if a.taskSideDragY == nil {
+		a.taskSideDragY = ui.NewSignal(float32(0))
+	}
 	if a.groupReorderSig == nil {
 		a.groupReorderSig = ui.NewSignal(uint64(0))
 	}
@@ -2939,9 +2980,6 @@ func (a *App) initSignals() {
 	}
 	if a.composerOverlayHeight == nil {
 		a.composerOverlayHeight = ui.NewSignal(float32(0))
-	}
-	if a.toastSig == nil {
-		a.toastSig = ui.NewSignal(uint64(0))
 	}
 	if a.quickOpen == nil {
 		a.quickOpen = ui.NewSignal(false)

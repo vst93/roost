@@ -21,7 +21,7 @@ func sidebarTestApp(t *testing.T) (*App, *tasksOverview) {
 		open: true, env: "relay", space: "s1", loaded: true, view: "board",
 		spaces: []tasks.Space{{ID: "s1", Name: "alpha"}, {ID: "s2", Name: "beta"}, {ID: "s3", Name: "gamma"}},
 		agents: []tasks.Agent{{ID: "a1", Name: "one", Kind: "pi"}, {ID: "a2", Name: "two", Kind: "pi"}},
-		host:   &tasks.Host{ID: "h", MaxConcurrency: 2, Active: 3, Queued: 1},
+		host:   &tasks.Host{ID: "h", Active: 3, Queued: 1},
 	}
 	a.tasks = tk
 	a.screen.Set(ScreenTasks)
@@ -44,8 +44,9 @@ func TestTasksDefaultBoardAndSwitchOrder(t *testing.T) {
 	}
 }
 
-// Cards show the task number followed by the branch and herdr workspace id.
-func TestTaskCardShowsBranchAndWorkspaceID(t *testing.T) {
+// Cards show the task number and its short id, not the full branch or
+// worktree path.
+func TestTaskCardShowsTaskID(t *testing.T) {
 	a, tk := sidebarTestApp(t)
 	tk.list = []tasks.Task{{ID: "tk_abcdef123456", Number: 7, Title: "Alpha", State: tasks.StateRunning}}
 	tk.queueRuns = map[string]tasks.Run{
@@ -54,9 +55,14 @@ func TestTaskCardShowsBranchAndWorkspaceID(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	for _, want := range []string{"#7", "roost/task-tk_abcdef123456", "ws_9f8e7d6c"} {
+	for _, want := range []string{"#7", "tk_abcdef123456"} {
 		if !tt.HasText(want) {
 			t.Fatalf("card footer missing %q; texts = %q", want, tt.Texts())
+		}
+	}
+	for _, banned := range []string{"roost/task-tk_abcdef123456", "ws_9f8e7d6c"} {
+		if tt.HasText(banned) {
+			t.Fatalf("card footer still shows %q; texts = %q", banned, tt.Texts())
 		}
 	}
 }
@@ -118,6 +124,42 @@ func TestTasksSidebarDragReordersSpacesAndBots(t *testing.T) {
 	drag("two · pi", "one · pi")
 	if got := a.settings.Get().TasksAgentOrder; len(got) != 2 || got[0] != "a2" {
 		t.Fatalf("agent order = %v, want two first", got)
+	}
+}
+
+// Dragging a space row lifts it with the pointer and slides the rows it
+// crosses, the same treatment as the homepage sidebar.
+func TestTasksSidebarDragFollowsPointerAndOpensSlot(t *testing.T) {
+	a, _ := sidebarTestApp(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	startBounds, _ := tt.Find("gamma")
+	start := startBounds.Center()
+	tt.Press(start, 0)
+	tt.Frame()
+	tt.MoveTo(ui.Point{X: start.X, Y: start.Y - 12})
+	if !a.taskSideDrag.active {
+		t.Fatal("moving past the slop did not lift the row")
+	}
+	if abs32(a.taskSideDrag.dragY-(-12)) > 1 {
+		t.Fatalf("lifted row is at %g, want to follow the pointer to -12", a.taskSideDrag.dragY)
+	}
+	moved, _ := tt.Find("gamma")
+	if abs32((moved.Y-startBounds.Y)-(-12)) > 1.5 {
+		t.Fatalf("row moved %g on screen, want -12", moved.Y-startBounds.Y)
+	}
+	alpha, _ := tt.Find("alpha")
+	tt.MoveTo(ui.Point{X: start.X, Y: alpha.Y + alpha.H/4})
+	if a.taskSideDrag.to != 0 {
+		t.Fatalf("dragged row target = %d, want 0", a.taskSideDrag.to)
+	}
+	if a.taskSideDrag.rowShifts["s1"] <= 0 || a.taskSideDrag.rowShifts["s2"] <= 0 {
+		t.Fatalf("rows below the dragged row did not make room: %v", a.taskSideDrag.rowShifts)
+	}
+	tt.ReleaseButton(ui.Point{X: start.X, Y: alpha.Y + alpha.H/4}, 0)
+	tt.Frame()
+	if got := a.settings.Get().TasksSpaceOrder; len(got) != 3 || got[0] != "s3" {
+		t.Fatalf("space order = %v, want gamma first", got)
 	}
 }
 

@@ -33,7 +33,7 @@ func TestPhoneTasksHomeRedesign(t *testing.T) {
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{"tasks":[{"id":"t1","space_id":"sp1","number":1,"position":0,"title":"Alpha work","state":"queued","revision":1}]}`))
 		case "/v1/task-host":
-			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":1,"queued":3}}`))
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","paused":false,"active":1,"queued":3}}`))
 		case "/v1/inbox":
 			_, _ = w.Write([]byte(`{"items":[],"counts":{"open":0,"by_kind":{}}}`))
 		default:

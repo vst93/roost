@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +41,10 @@ func (s *Store) configChanged() {
 		fn()
 	}
 }
+
+// defaultMaxAutoRetries is the number of automatic retries a space gets when
+// max_auto_retries is not configured.
+const defaultMaxAutoRetries = 2
 
 const schema = `
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -134,7 +137,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 10 {
+	if version >= 11 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -294,6 +297,16 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("tasks: set user_version: %w", err)
 		}
 	}
+	if version < 11 {
+		if _, err := tx.Exec(`ALTER TABLE task_spaces ADD COLUMN max_auto_retries INTEGER NOT NULL DEFAULT 2`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v11 space max_auto_retries: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 11`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
+	}
 	return tx.Commit()
 }
 
@@ -323,36 +336,23 @@ func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 	return nil
 }
 
-// HostSettings are the roostd-wide scheduler limits kept in meta.
+// HostSettings are the roostd-wide scheduler settings kept in meta.
 type HostSettings struct {
-	MaxConcurrency int  `json:"max_concurrency"`
-	Paused         bool `json:"paused"`
+	Paused bool `json:"paused"`
 }
 
 // HostStatus is GET/PATCH /v1/task-host's host object.
 type HostStatus struct {
-	ID             string `json:"id"`
-	MaxConcurrency int    `json:"max_concurrency"`
-	Paused         bool   `json:"paused"`
-	Active         int    `json:"active"`
-	Queued         int    `json:"queued"`
+	ID     string `json:"id"`
+	Paused bool   `json:"paused"`
+	Active int    `json:"active"`
+	Queued int    `json:"queued"`
 }
 
-const defaultHostMaxConcurrency = 4
-
 // GetHostSettings reads the host settings from meta, returning the defaults
-// {MaxConcurrency: 4, Paused: false} when unset.
+// {Paused: false} when unset.
 func (s *Store) GetHostSettings(ctx context.Context) (HostSettings, error) {
-	hs := HostSettings{MaxConcurrency: defaultHostMaxConcurrency}
-	v, ok, err := s.GetMeta(ctx, "host.max_concurrency")
-	if err != nil {
-		return HostSettings{}, err
-	}
-	if ok {
-		if n, perr := strconv.Atoi(v); perr == nil && n >= 1 && n <= 16 {
-			hs.MaxConcurrency = n
-		}
-	}
+	var hs HostSettings
 	p, ok, err := s.GetMeta(ctx, "host.paused")
 	if err != nil {
 		return HostSettings{}, err
@@ -363,17 +363,11 @@ func (s *Store) GetHostSettings(ctx context.Context) (HostSettings, error) {
 	return hs, nil
 }
 
-// SetHostSettings validates and persists the host settings.
+// SetHostSettings persists the host settings.
 func (s *Store) SetHostSettings(ctx context.Context, hs HostSettings) error {
-	if hs.MaxConcurrency < 1 || hs.MaxConcurrency > 16 {
-		return ValidationError{Field: "max_concurrency", Problem: "must be 1..16"}
-	}
 	paused := "0"
 	if hs.Paused {
 		paused = "1"
-	}
-	if err := s.SetMeta(ctx, "host.max_concurrency", strconv.Itoa(hs.MaxConcurrency)); err != nil {
-		return err
 	}
 	if err := s.SetMeta(ctx, "host.paused", paused); err != nil {
 		return err
@@ -392,7 +386,7 @@ func (s *Store) HostStatus(ctx context.Context) (HostStatus, error) {
 	if err != nil {
 		return HostStatus{}, err
 	}
-	out := HostStatus{ID: id, MaxConcurrency: hs.MaxConcurrency, Paused: hs.Paused}
+	out := HostStatus{ID: id, Paused: hs.Paused}
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs WHERE state IN ('starting', 'running')`).Scan(&out.Active); err != nil {
 		return HostStatus{}, fmt.Errorf("tasks: count active runs: %w", err)
 	}
@@ -559,6 +553,12 @@ func normalizeSpace(sp *Space) error {
 	if sp.TimeoutSeconds < 0 || sp.TimeoutSeconds > 86400*7 {
 		return ValidationError{Field: "timeout_seconds", Problem: "must be 0..604800"}
 	}
+	if sp.MaxAutoRetries == 0 {
+		sp.MaxAutoRetries = defaultMaxAutoRetries
+	}
+	if sp.MaxAutoRetries < 1 || sp.MaxAutoRetries > 10 {
+		return ValidationError{Field: "max_auto_retries", Problem: "must be 1..10"}
+	}
 	return nil
 }
 
@@ -587,6 +587,7 @@ func applySpaceDefaults(sp *Space) {
 	sp.AutoMerge = false
 	sp.HumanReview = true
 	sp.AutoRetry = false
+	sp.MaxAutoRetries = defaultMaxAutoRetries
 }
 
 // CreateSpace normalizes, validates and inserts a task space.
@@ -615,11 +616,11 @@ func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
 	sp.UpdatedAt = now
 	_, err = s.db.ExecContext(ctx, `INSERT INTO task_spaces(
 		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
-		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, timeout_seconds, hooks, archived, revision, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.Instructions, sp.TargetBranch, sp.Concurrency,
 		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
-		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), sp.TimeoutSeconds, string(hooks), boolInt(sp.Archived), sp.Revision,
+		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), sp.MaxAutoRetries, sp.TimeoutSeconds, string(hooks), boolInt(sp.Archived), sp.Revision,
 		formatTime(sp.CreatedAt), formatTime(sp.UpdatedAt))
 	if err != nil {
 		return Space{}, fmt.Errorf("tasks: insert space: %w", err)
@@ -639,7 +640,7 @@ func boolInt(b bool) int {
 func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT
 		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
-		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, timeout_seconds, hooks, archived, revision, created_at, updated_at
+		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at
 		FROM task_spaces ORDER BY created_at, id`)
 	if err != nil {
 		return nil, fmt.Errorf("tasks: list spaces: %w", err)
@@ -663,7 +664,7 @@ func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 func (s *Store) GetSpace(ctx context.Context, id string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
 		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
-		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, timeout_seconds, hooks, archived, revision, created_at, updated_at
+		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at
 		FROM task_spaces WHERE id = ?`, id)
 	sp, err := scanSpace(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -688,7 +689,7 @@ func scanSpace(sc scanner) (Space, error) {
 	if err := sc.Scan(
 		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.AgentID, &sp.Model, &sp.AgentArgs, &sp.Instructions, &sp.TargetBranch,
 		&sp.Concurrency, &sp.Remote, &autoPush, &manualAccept, &sp.Delivery, &sp.Isolation,
-		&autoSchedule, &autoCommit, &autoMerge, &humanReview, &autoRetry, &sp.TimeoutSeconds, &hooks, &archived, &sp.Revision,
+		&autoSchedule, &autoCommit, &autoMerge, &humanReview, &autoRetry, &sp.MaxAutoRetries, &sp.TimeoutSeconds, &hooks, &archived, &sp.Revision,
 		&createdAt, &updatedAt,
 	); err != nil {
 		return Space{}, err
@@ -734,11 +735,11 @@ func (s *Store) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 	now := nowUTC()
 	res, err := s.db.ExecContext(ctx, `UPDATE task_spaces SET
 		name=?, executor=?, target=?, base_dir=?, agent=?, agent_id=?, model=?, agent_args=?, instructions=?, target_branch=?, concurrency=?,
-		remote=?, auto_push=?, manual_accept=?, delivery=?, isolation=?, auto_schedule=?, auto_commit=?, auto_merge=?, human_review=?, auto_retry=?, timeout_seconds=?, hooks=?, archived=?, revision=revision+1, updated_at=?
+		remote=?, auto_push=?, manual_accept=?, delivery=?, isolation=?, auto_schedule=?, auto_commit=?, auto_merge=?, human_review=?, auto_retry=?, max_auto_retries=?, timeout_seconds=?, hooks=?, archived=?, revision=revision+1, updated_at=?
 		WHERE id=? AND revision=?`,
 		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.Instructions, sp.TargetBranch, sp.Concurrency,
 		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
-		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), sp.TimeoutSeconds, string(hooks), boolInt(sp.Archived), formatTime(now),
+		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), sp.MaxAutoRetries, sp.TimeoutSeconds, string(hooks), boolInt(sp.Archived), formatTime(now),
 		sp.ID, sp.Revision)
 	if err != nil {
 		return Space{}, fmt.Errorf("tasks: update space: %w", err)

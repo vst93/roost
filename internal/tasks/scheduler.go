@@ -15,10 +15,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-)
 
-// maxAutoRetries bounds automatic retries between manual retries.
-const maxAutoRetries = 2
+	"github.com/vst93/roost/internal/core"
+)
 
 // Module is the Tasks scheduler: it reconciles persisted runs, polls active
 // agent panes and dispatches queued tasks. Only one tick runs at a time.
@@ -324,11 +323,16 @@ func (m *Module) autoRetry(ctx context.Context, run *Run, task Task, reason, not
 		strings.HasPrefix(reason, "interrupted:")) {
 		return false
 	}
-	if sp, err := m.st.GetSpace(ctx, task.SpaceID); err != nil || !sp.AutoRetry {
+	sp, err := m.st.GetSpace(ctx, task.SpaceID)
+	if err != nil || !sp.AutoRetry {
 		return false
 	}
+	limit := sp.MaxAutoRetries
+	if limit <= 0 {
+		limit = defaultMaxAutoRetries
+	}
 	attempt := m.autoAttempts(ctx, task.ID) + 1
-	if attempt > maxAutoRetries {
+	if attempt > limit {
 		return false
 	}
 	run.Error = reason
@@ -656,13 +660,12 @@ func cleanDir(path string) string {
 }
 
 type dispatchSnap struct {
-	host         HostSettings
-	spaces       map[string]Space
-	taskStates   map[string]State
-	globalActive int
-	spaceActive  map[string]int
-	busyTask     map[string]bool
-	busyDirs     map[string]bool
+	host        HostSettings
+	spaces      map[string]Space
+	taskStates  map[string]State
+	spaceActive map[string]int
+	busyTask    map[string]bool
+	busyDirs    map[string]bool
 }
 
 func buildDispatchSnap(ctx context.Context, st *Store) (dispatchSnap, error) {
@@ -715,7 +718,6 @@ func buildDispatchSnap(ctx context.Context, st *Store) (dispatchSnap, error) {
 		}
 		snap.busyTask[taskID] = true
 		if state == string(RunStarting) || state == string(RunRunning) {
-			snap.globalActive++
 			snap.spaceActive[spaceID]++
 			if sp, ok := snap.spaces[spaceID]; ok {
 				snap.busyDirs[cleanDir(sp.BaseDir)] = true
@@ -747,9 +749,6 @@ func dispatchBlocker(t Task, snap *dispatchSnap) (string, []string) {
 	}
 	if !sp.AutoSchedule {
 		return "auto_schedule_off", depsBlocking
-	}
-	if snap.globalActive >= snap.host.MaxConcurrency {
-		return "concurrency:host", depsBlocking
 	}
 	if snap.busyTask[t.ID] {
 		return "not_queued", depsBlocking
@@ -818,7 +817,6 @@ func (m *Module) dispatch(ctx context.Context) {
 			_, _ = m.st.TransitionRun(ctx, run.ID, RunCanceled, "")
 			continue
 		}
-		snap.globalActive++
 		snap.spaceActive[sp.ID]++
 		snap.busyTask[t.ID] = true
 		snap.busyDirs[cleanDir(sp.BaseDir)] = true
@@ -978,7 +976,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	}
 	if !paneReused {
 		launchEnv, _ := agentLaunchProfile(kind)
-		wsID, paneID, err := m.herdr.createWorkspace(ctx, wsPath, "roost task "+task.ID, launchEnv)
+		wsID, paneID, err := m.herdr.createWorkspace(ctx, wsPath, core.TaskWorkspaceLabelPrefix+task.ID, launchEnv)
 		if err != nil {
 			if m.autoRetryInfra(ctx, &run, err) {
 				return
@@ -993,6 +991,10 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 			return
 		}
 	}
+	// Mark the workspace in herdr itself (and backfill workspaces reused from
+	// older runs) so the herdr inventory can filter task sessions apart from a
+	// person's own workspaces. Reporting is best effort and never fails a run.
+	_ = m.herdr.reportTaskWorkspace(ctx, run.Workspace.WorkspaceID, task.ID)
 	if !paneHasAgent {
 		startName := herdrTaskAgentName(task.ID, agentName)
 		if err := m.herdr.startAgent(ctx, run.Session.PaneID, kind, startName, m.promptWait, agentArgs(kind, model, args)...); err != nil {

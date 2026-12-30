@@ -417,7 +417,13 @@ func (a *App) taskDetailFollowUp(t *tasksOverview) {
 			ui.Box().Style(
 				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(Space16), s.ZIndex(30), s.Align(s.Center),
 			).IgnoreInput(true).Children(func() {
-				a.toastPill(t.followUpErr, true)
+				a.toastPillWith(t.followUpErr, true, func(ink s.Color) {
+					a.toastDismissButton(func() {
+						t.followUpErr = ""
+						t.followUpErrToast = false
+						a.refresh()
+					}, ink)
+				})
 			})
 		}
 	})

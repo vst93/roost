@@ -407,7 +407,7 @@ func TestTaskMoveAppliesBeforeServerAnswers(t *testing.T) {
 		case r.URL.Path == "/v1/task-agents":
 			_, _ = w.Write([]byte(`{"agents":[]}`))
 		case r.URL.Path == "/v1/task-host":
-			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":0,"queued":0}}`))
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","paused":false,"active":0,"queued":0}}`))
 		case r.URL.Path == "/v1/tasks" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": list})
 		case strings.HasSuffix(r.URL.Path, "/move") && r.Method == http.MethodPost:

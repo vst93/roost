@@ -258,9 +258,14 @@ type Session struct {
 	// herdr exposes pane identity separately from workspace and tab labels.
 	Workspace      string `json:"workspace,omitempty"`
 	WorkspaceLabel string `json:"workspaceLabel,omitempty"`
-	WorkspaceOrder int    `json:"workspaceOrder,omitempty"`
-	Tab            string `json:"tab,omitempty"`
-	TabLabel       string `json:"tabLabel,omitempty"`
+	// WorkspaceTokens are the display-only metadata values the runtime reports
+	// for this session's workspace, keyed by name. roost's task scheduler marks
+	// task workspaces with WorkspaceTokenTask, so the herdr inventory can tell
+	// a task's agent apart from a person's own workspace.
+	WorkspaceTokens map[string]string `json:"workspaceTokens,omitempty"`
+	WorkspaceOrder  int               `json:"workspaceOrder,omitempty"`
+	Tab             string            `json:"tab,omitempty"`
+	TabLabel        string            `json:"tabLabel,omitempty"`
 	// PaneLabel is the pane's own label: the name a person gave this split, when
 	// they gave one. It is what herdr's `pane` sidebar token shows.
 	PaneLabel string `json:"paneLabel,omitempty"`
@@ -348,6 +353,28 @@ func (s Session) StartedByPerson() bool {
 		return false
 	}
 	return true
+}
+
+// Task workspace markers. roost's task scheduler labels the herdr workspace it
+// creates and reports WorkspaceTokenTask through herdr's own workspace metadata
+// API, so filtering task sessions is based on the runtime's metadata rather
+// than a local guess. The label prefix stays as the fallback for workspaces
+// created before the metadata report existed or whose report was lost.
+const (
+	// WorkspaceTokenTask marks a herdr workspace created for a roost task; its
+	// value is the task id.
+	WorkspaceTokenTask = "roost_task"
+	// TaskWorkspaceLabelPrefix is the prefix of a task workspace's label.
+	TaskWorkspaceLabelPrefix = "roost task "
+)
+
+// IsTaskWorkspace reports whether this session lives in a herdr workspace
+// created for a roost task rather than a workspace a person made.
+func (s Session) IsTaskWorkspace() bool {
+	if s.WorkspaceTokens[WorkspaceTokenTask] != "" {
+		return true
+	}
+	return strings.HasPrefix(s.WorkspaceLabel, TaskWorkspaceLabelPrefix)
 }
 
 // SessionRef is a runtime-owned session reference. The runtime decides which

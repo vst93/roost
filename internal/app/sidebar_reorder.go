@@ -1,9 +1,7 @@
 package app
 
 import (
-	"time"
-
-	"github.com/egoist/mygo/style"
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
@@ -375,7 +373,7 @@ func (a *App) groupReorderHeader(row ui.Element, key workspaceKey) {
 		return
 	}
 	a.trackGroupHeader(key, row)
-	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 180 * time.Millisecond, Bounce: 0.06}}
+	spring := dragSpring
 	shift := ui.NewAnimated(0, spring)
 	ui.Watch(func() float32 {
 		if a.groupReorderSig != nil {
@@ -385,55 +383,29 @@ func (a *App) groupReorderHeader(row ui.Element, key workspaceKey) {
 	}, func(v, _ float32) {
 		shift.Animate(v, spring)
 	})
-	row.Style(
-		style.Cursor(func() style.CursorShape {
-			if a.groupReorderLifted(key) {
-				return style.CursorGrabbing
+	lifted := func() bool {
+		if a.groupReorderSig != nil {
+			a.groupReorderSig.Get()
+		}
+		return a.groupReorderLifted(key)
+	}
+	a.styleDragRow(row, lifted, func() st.Transform {
+		if a.groupReorderSig != nil {
+			a.groupReorderSig.Get()
+		}
+		t := st.Transform{}
+		if a.groupReorder.active && a.groupReorder.key == key {
+			y := a.groupReorder.dragY
+			if a.groupReorderY != nil {
+				y = a.groupReorderY.Get()
 			}
-			return style.CursorGrab
-		}),
-		ui.LivePose(func() style.Transform {
-			if a.groupReorderSig != nil {
-				a.groupReorderSig.Get()
-			}
-			t := style.Transform{}
-			if a.groupReorder.active && a.groupReorder.key == key {
-				y := a.groupReorder.dragY
-				if a.groupReorderY != nil {
-					y = a.groupReorderY.Get()
-				}
-				t.Y = y
-				t.Scale = 1.015
-				return t
-			}
-			if _, ok := a.groupReorder.headerGroup[key]; ok {
-				t.Y = shift.Get()
-			}
-			return t
-		}),
-		style.Dynamic(func() style.Attr {
-			if a.groupReorderLifted(key) {
-				return style.Background(a.pal.Elevated)
-			}
-			return style.Of()
-		}),
-		style.ZIndex(func() int {
-			if a.groupReorderLifted(key) {
-				return 10
-			}
-			return 0
-		}),
-		style.Shadow(func() style.BoxShadow {
-			if a.groupReorderLifted(key) {
-				return style.BoxShadow{X: 0, Y: 6, Blur: Space16, Spread: 0, Color: a.pal.Shadow.Alpha(.24)}
-			}
-			return style.BoxShadow{}
-		}),
-		ui.Animate(&ui.Transition{
-			Animation: ui.Animation{Duration: motion(MotionQuick), Ease: ui.EaseOut},
-			Colors:    true, Shadow: true,
-		}),
-	)
+			return dragLiftedPose(y)
+		}
+		if _, ok := a.groupReorder.headerGroup[key]; ok {
+			t.Y = shift.Get()
+		}
+		return t
+	}, nil)
 	row.OnPointer(func(ev ui.PointerEvent) {
 		a.groupReorderPointer(key, ev)
 	})
@@ -867,7 +839,7 @@ func (a *App) reorderRow(row ui.Element, s core.Session) {
 		return
 	}
 	key := s.Key()
-	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 180 * time.Millisecond, Bounce: 0.06}}
+	spring := dragSpring
 	// Blocks the lifted block crosses slide to their new slots with a spring;
 	// a drop jumps them to their resting place so the reordered list does not
 	// double-count the movement.
@@ -905,71 +877,42 @@ func (a *App) reorderRow(row ui.Element, s core.Session) {
 	}, func(v, _ float32) {
 		collapse.Animate(v, spring)
 	})
-	row.Style(
-		style.Cursor(func() style.CursorShape {
-			if a.reorderSig != nil {
-				a.reorderSig.Get()
-			}
+	row.Style(ui.LiveOpacity(func() float32 {
+		if a.groupReorderSig != nil {
+			a.groupReorderSig.Get()
+		}
+		return 1 - collapse.Get()
+	}))
+	lifted := func() bool {
+		if a.reorderSig != nil {
+			a.reorderSig.Get()
+		}
+		return a.reorderLifted(key)
+	}
+	a.styleDragRow(row, lifted, func() st.Transform {
+		if a.reorderSig != nil {
+			a.reorderSig.Get()
+		}
+		if a.groupReorderSig != nil {
+			a.groupReorderSig.Get()
+		}
+		t := st.Transform{}
+		if a.reorder.active {
 			if a.reorderLifted(key) {
-				return style.CursorGrabbing
-			}
-			return style.CursorGrab
-		}),
-		ui.LiveOpacity(func() float32 {
-			if a.groupReorderSig != nil {
-				a.groupReorderSig.Get()
-			}
-			return 1 - collapse.Get()
-		}),
-		ui.LivePose(func() style.Transform {
-			if a.reorderSig != nil {
-				a.reorderSig.Get()
-			}
-			if a.groupReorderSig != nil {
-				a.groupReorderSig.Get()
-			}
-			t := style.Transform{}
-			if a.reorder.active {
-				if a.reorderLifted(key) {
-					y := a.reorder.dragY
-					if a.reorderDrag != nil {
-						y = a.reorderDrag.Get()
-					}
-					t.Y = y
-					t.Scale = 1.015
-				} else {
-					t.Y = shiftY.Get()
+				y := a.reorder.dragY
+				if a.reorderDrag != nil {
+					y = a.reorderDrag.Get()
 				}
+				return dragLiftedPose(y)
 			}
-			if _, ok := a.groupReorder.rowGroup[key]; ok {
-				offset := a.groupReorder.rowOffset[key]
-				t.Y += groupShift.Get() - collapse.Get()*offset
-			}
-			return t
-		}),
-		style.ZIndex(func() int {
-			if a.reorderLifted(key) {
-				return 10
-			}
-			return 0
-		}),
-		style.Background(func() style.Color {
-			if a.reorderLifted(key) {
-				return a.pal.Elevated
-			}
-			return style.Transparent
-		}),
-		style.Shadow(func() style.BoxShadow {
-			if a.reorderLifted(key) {
-				return style.BoxShadow{X: 0, Y: 6, Blur: Space16, Spread: 0, Color: a.pal.Shadow.Alpha(.24)}
-			}
-			return style.BoxShadow{}
-		}),
-		ui.Animate(&ui.Transition{
-			Animation: ui.Animation{Duration: motion(MotionQuick), Ease: ui.EaseOut},
-			Colors:    true, Shadow: true,
-		}),
-	)
+			t.Y = shiftY.Get()
+		}
+		if _, ok := a.groupReorder.rowGroup[key]; ok {
+			offset := a.groupReorder.rowOffset[key]
+			t.Y += groupShift.Get() - collapse.Get()*offset
+		}
+		return t
+	}, func() st.Color { return st.Transparent })
 	row.OnPointer(func(ev ui.PointerEvent) {
 		a.reorderPointer(s, ev)
 	})

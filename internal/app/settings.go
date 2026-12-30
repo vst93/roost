@@ -169,7 +169,6 @@ func (a *App) settingsView() {
 				})
 				pageSwitchFade(row)
 			})
-			a.toastLayer(func() float32 { return Space24 })
 			return
 		}
 		if compact {
@@ -184,7 +183,6 @@ func (a *App) settingsView() {
 			a.sourcesColumn()
 			a.settingsForm()
 		})
-		a.toastLayer(func() float32 { return Space24 })
 	})
 }
 

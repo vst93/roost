@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/vst93/roost/internal/core"
 )
 
 type herdrSeen struct {
@@ -92,6 +94,8 @@ func TestHerdrClient(t *testing.T) {
 			return map[string]any{"ok": true}, nil
 		case "workspace.close":
 			return map[string]any{"ok": true}, nil
+		case "workspace.report_metadata":
+			return map[string]any{"ok": true}, nil
 		case "pane.list":
 			return map[string]any{"panes": []any{map[string]any{
 				"pane_id":      "pn_1",
@@ -136,17 +140,22 @@ func TestHerdrClient(t *testing.T) {
 		panes[0].AgentSession.Source != "local" || panes[0].Cwd != "/tmp/x" {
 		t.Fatalf("panes = %+v", panes)
 	}
+	if err := c.reportTaskWorkspace(ctx, ws, "tk_1"); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.closeWorkspace(ctx, ws); err != nil {
 		t.Fatal(err)
 	}
 
-	var promptParams, closeParams map[string]any
+	var promptParams, closeParams, markParams map[string]any
 	for _, s := range seen() {
 		switch s.Method {
 		case "agent.prompt":
 			promptParams = s.Params
 		case "workspace.close":
 			closeParams = s.Params
+		case "workspace.report_metadata":
+			markParams = s.Params
 		}
 	}
 	if promptParams["target"] != pane || promptParams["text"] != "hello" {
@@ -154,6 +163,11 @@ func TestHerdrClient(t *testing.T) {
 	}
 	if closeParams["workspace_id"] != ws {
 		t.Fatalf("close params = %v", closeParams)
+	}
+	tokens, _ := markParams["tokens"].(map[string]any)
+	if markParams["workspace_id"] != ws || markParams["source"] != taskWorkspaceMetadataSource ||
+		tokens[core.WorkspaceTokenTask] != "tk_1" {
+		t.Fatalf("workspace metadata params = %v", markParams)
 	}
 
 	// RPC error becomes a plain error carrying code and message.
@@ -188,6 +202,9 @@ func TestHerdrClient(t *testing.T) {
 	}
 	if err := empty.prompt(ctx, "p", "hi"); err == nil {
 		t.Fatal("empty socket prompt = nil")
+	}
+	if err := empty.reportTaskWorkspace(ctx, "ws", "tk_1"); err == nil {
+		t.Fatal("empty socket reportTaskWorkspace = nil")
 	}
 	if err := empty.closeWorkspace(ctx, "ws"); err == nil {
 		t.Fatal("empty socket closeWorkspace = nil")

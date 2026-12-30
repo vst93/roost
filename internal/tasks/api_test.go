@@ -831,7 +831,7 @@ func TestTaskReorderRunNowAndExplain(t *testing.T) {
 		t.Fatalf("explain deps = %+v", exp.Explain)
 	}
 	// Explain: host paused.
-	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 2, Paused: true}); err != nil {
+	if err := st.SetHostSettings(ctx, HostSettings{Paused: true}); err != nil {
 		t.Fatal(err)
 	}
 	rec = doJSON(t, h, http.MethodGet, "/tasks/"+dep.ID+"/explain", "", nil)
@@ -862,7 +862,7 @@ func TestTaskReorderRunNowAndExplain(t *testing.T) {
 	if err != nil || plain.Explain != nil || len(plain.Tasks) != 22 {
 		t.Fatalf("ordinary task list: %d tasks, %v", len(plain.Tasks), err)
 	}
-	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 2, Paused: false}); err != nil {
+	if err := st.SetHostSettings(ctx, HostSettings{Paused: false}); err != nil {
 		t.Fatal(err)
 	}
 	// Explain: space auto_schedule off and non-queued.

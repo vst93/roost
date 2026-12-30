@@ -191,8 +191,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 10 {
-		t.Fatalf("user_version = %d, want 10", version)
+	if version != 11 {
+		t.Fatalf("user_version = %d, want 11", version)
 	}
 	for _, table := range []string{"meta", "task_spaces", "tasks", "runs", "events"} {
 		var name string
@@ -210,8 +210,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store2.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 10 {
-		t.Fatalf("user_version after reopen = %d, want 10", version)
+	if version != 11 {
+		t.Fatalf("user_version after reopen = %d, want 11", version)
 	}
 }
 
@@ -416,12 +416,12 @@ func TestSpaceInstructionsMigrationFromV9(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read migrated space: %v", err)
 	}
-	if sp.Instructions != "" || sp.Name != "old" {
+	if sp.Instructions != "" || sp.Name != "old" || sp.MaxAutoRetries != 2 {
 		t.Fatalf("migrated space = %+v", sp)
 	}
 	var version int
-	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 10 {
-		t.Fatalf("user_version = %d err=%v, want 10", version, err)
+	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 11 {
+		t.Fatalf("user_version = %d err=%v, want 11", version, err)
 	}
 }
 
@@ -613,7 +613,7 @@ func TestSpaceSettingsDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if created.Isolation != "direct" || !created.AutoSchedule || !created.AutoCommit ||
-		created.AutoMerge || !created.HumanReview || created.AutoRetry {
+		created.AutoMerge || !created.HumanReview || created.AutoRetry || created.MaxAutoRetries != 2 {
 		t.Fatalf("new space defaults = %+v", created)
 	}
 	got, err := store.GetSpace(ctx, created.ID)
@@ -621,7 +621,7 @@ func TestSpaceSettingsDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Isolation != "direct" || !got.AutoSchedule || !got.AutoCommit ||
-		got.AutoMerge || !got.HumanReview || got.AutoRetry {
+		got.AutoMerge || !got.HumanReview || got.AutoRetry || got.MaxAutoRetries != 2 {
 		t.Fatalf("stored space defaults = %+v", got)
 	}
 
@@ -638,7 +638,7 @@ func TestSpaceSettingsDefaults(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if resp.Space.Isolation != "direct" || resp.Space.AutoMerge || !resp.Space.HumanReview || resp.Space.AutoRetry || !resp.Space.AutoCommit {
+	if resp.Space.Isolation != "direct" || resp.Space.AutoMerge || !resp.Space.HumanReview || resp.Space.AutoRetry || !resp.Space.AutoCommit || resp.Space.MaxAutoRetries != 2 {
 		t.Fatalf("http space defaults = %+v", resp.Space)
 	}
 }
@@ -753,28 +753,18 @@ func TestHostSettingsDefaultsAndPatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hs.MaxConcurrency != 4 || hs.Paused {
-		t.Fatalf("default host settings = %+v, want {4 false}", hs)
+	if hs.Paused {
+		t.Fatalf("default host settings = %+v, want paused=false", hs)
 	}
-	for _, bad := range []int{0, 17, -1} {
-		if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: bad}); err == nil {
-			t.Fatalf("SetHostSettings(%d) accepted", bad)
-		} else {
-			var ve ValidationError
-			if !errors.As(err, &ve) || ve.Field != "max_concurrency" {
-				t.Fatalf("SetHostSettings(%d) err = %v", bad, err)
-			}
-		}
-	}
-	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 3, Paused: true}); err != nil {
+	if err := st.SetHostSettings(ctx, HostSettings{Paused: true}); err != nil {
 		t.Fatal(err)
 	}
 	hs, err = st.GetHostSettings(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hs.MaxConcurrency != 3 || !hs.Paused {
-		t.Fatalf("patched host settings = %+v, want {3 true}", hs)
+	if !hs.Paused {
+		t.Fatalf("patched host settings = %+v, want paused=true", hs)
 	}
 
 	rec := doJSON(t, h, http.MethodGet, "/task-host", "", nil)
@@ -787,24 +777,23 @@ func TestHostSettingsDefaultsAndPatch(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
 		t.Fatal(err)
 	}
-	if status.Host.ID == "" || status.Host.MaxConcurrency != 3 || !status.Host.Paused {
+	if status.Host.ID == "" || !status.Host.Paused {
 		t.Fatalf("host status = %+v", status.Host)
 	}
+	if strings.Contains(rec.Body.String(), "max_concurrency") {
+		t.Fatalf("host status still exposes max_concurrency: %s", rec.Body.String())
+	}
 
-	// PATCH with only paused leaves max_concurrency alone; invalid is rejected.
-	rec = doJSON(t, h, http.MethodPatch, "/task-host", `{"paused":false}`, nil)
+	// PATCH only toggles paused; a legacy max_concurrency field is ignored.
+	rec = doJSON(t, h, http.MethodPatch, "/task-host", `{"paused":false,"max_concurrency":1}`, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
 		t.Fatal(err)
 	}
-	if status.Host.MaxConcurrency != 3 || status.Host.Paused {
+	if status.Host.Paused {
 		t.Fatalf("host after partial patch = %+v", status.Host)
-	}
-	rec = doJSON(t, h, http.MethodPatch, "/task-host", `{"max_concurrency":17}`, nil)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("PATCH invalid status=%d body=%s, want 400", rec.Code, rec.Body.String())
 	}
 
 	// The client wrappers round-trip the same endpoint under /v1.
@@ -816,13 +805,12 @@ func TestHostSettingsDefaultsAndPatch(t *testing.T) {
 	defer ts.Close()
 	cl := NewClient(ts.URL, nil, "")
 	got, err := cl.HostStatus(ctx)
-	if err != nil || got.MaxConcurrency != 3 || got.Paused {
+	if err != nil || got.Paused {
 		t.Fatalf("client HostStatus = %+v err=%v", got, err)
 	}
-	maxC := 4
 	paused := true
-	got, err = cl.UpdateHost(ctx, HostPatch{MaxConcurrency: &maxC, Paused: &paused})
-	if err != nil || got.MaxConcurrency != 4 || !got.Paused {
+	got, err = cl.UpdateHost(ctx, HostPatch{Paused: &paused})
+	if err != nil || !got.Paused {
 		t.Fatalf("client UpdateHost = %+v err=%v", got, err)
 	}
 }

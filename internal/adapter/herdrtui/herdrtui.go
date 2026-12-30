@@ -759,7 +759,8 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			Status: statusOf(e.AgentStatus), Cwd: firstNonEmpty(e.Foreground, e.Cwd),
 			Agent: e.Agent, Runtime: "tui", Writable: e.Agent != "",
 			AgentSession: sessionReference(e.AgentSession),
-			Workspace:    e.WorkspaceID, WorkspaceLabel: workspaces[e.WorkspaceID].Label, WorkspaceOrder: workspaces[e.WorkspaceID].Order,
+			Workspace:    e.WorkspaceID, WorkspaceLabel: workspaces[e.WorkspaceID].Label,
+			WorkspaceTokens: workspaces[e.WorkspaceID].Tokens, WorkspaceOrder: workspaces[e.WorkspaceID].Order,
 			Tab: e.TabID, TabLabel: tabs[e.TabID].Label, TabOrder: tabs[e.TabID].Order, PaneOrder: i, TerminalID: e.TerminalID,
 			PaneLabel: e.Label, TerminalTitle: e.Title, TerminalTitleStripped: e.TitleStripped, Tokens: e.Tokens,
 			// Agent identity comes from herdr's Agent field. The session file is

@@ -18,8 +18,10 @@ import (
 //     that only it reports (blocked on an approval).
 //   - herdr is a live terminal workspace: panes ordered by workspace, tab and
 //     split, some of them agents and some of them shells. There are no drafts to
-//     filter on and no "started by", because a pane is not a stored session; the
-//     useful axes are pane kind, workspace grouping and the runtime's own order.
+//     filter on, but a task workspace is marked by herdr's own workspace
+//     metadata, so a person's own panes and a task's agent can be told apart;
+//     the useful axes are pane kind, workspace origin, grouping and the
+//     runtime's own order.
 //   - History is a read-only archive: saved files from pi, Codex and Claude
 //     Code, grouped by the tool that wrote them. Nothing is running, nothing can
 //     be answered, and the useful axes are tool, project and age.
@@ -141,6 +143,13 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 			sections: []sidebarSection{
 				facet(sidebarFacet{label: "sidebar.paneType", perRow: 3, options: []sidebarOption{
 					{"sidebar.all", paneAny}, {"sidebar.agents", paneChat}, {"sidebar.shells", paneShell},
+				}}),
+				// Task workspaces are filterable because the scheduler marks them
+				// in herdr itself (workspace metadata, with the label prefix as a
+				// fallback). People is the default, matching Hermes: a person's own
+				// panes are what the list is for, and tasks are one choice away.
+				facet(sidebarFacet{label: "sidebar.origin", perRow: 3, options: []sidebarOption{
+					{"sidebar.originPeople", originPeople}, {"sidebar.originTasks", originAutomated}, {"sidebar.all", originAll},
 				}}),
 				// There is no order facet here, and that is the point: a live list
 				// has nothing to sort by. A pane has no conversation timestamp, and
@@ -375,12 +384,20 @@ func (a *App) filterSidebarGroupsQuery(groups []view.Group, queryText string) []
 				if paneFacet == paneChat && s.TerminalOnly || paneFacet == paneShell && !s.TerminalOnly {
 					continue
 				}
+				switch originFacet {
+				case originPeople:
+					if s.IsTaskWorkspace() {
+						continue
+					}
+				case originAutomated:
+					if !s.IsTaskWorkspace() {
+						continue
+					}
+				}
 			} else {
 				if peekSignal(n.pinned) && !row.Pinned {
 					continue
 				}
-			}
-			if kind != inventoryHerdr {
 				switch originFacet {
 				case originPeople:
 					if !s.StartedByPerson() {

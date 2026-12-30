@@ -39,7 +39,7 @@ func TestTaskSelectKeyboard(t *testing.T) {
 	a := newTestNoSource(t)
 	defer a.client.Close()
 	value := ui.NewSignal("2")
-	const label = "tasks.host.concurrency"
+	const label = "tasks.space.concurrency"
 	tt := ui.NewTester(func() {
 		a.taskSelect(label, value, func() []string { return []string{"1", "2", "3"} })
 	}, 400, 320)

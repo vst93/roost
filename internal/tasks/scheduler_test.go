@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/vst93/roost/internal/core"
 )
 
 // fakeHerdrState is a mutable herdr TUI double for scheduler tests.
@@ -291,6 +293,15 @@ func TestSchedulerRunsTask(t *testing.T) {
 	if run.Workspace.Path != wt || run.Workspace.Branch != "roost/task-"+task.ID ||
 		run.Workspace.BaseSHA == "" || run.Delivery.SourceSHA == "" {
 		t.Fatalf("run = %+v", run)
+	}
+	marks := herdr.callsOf("workspace.report_metadata")
+	if len(marks) == 0 {
+		t.Fatal("task workspace was not marked in herdr metadata")
+	}
+	markTokens, _ := marks[0].Params["tokens"].(map[string]any)
+	if marks[0].Params["workspace_id"] != run.Workspace.WorkspaceID ||
+		markTokens[core.WorkspaceTokenTask] != task.ID {
+		t.Fatalf("workspace metadata = %v, want task %s", marks[0].Params, task.ID)
 	}
 	prompts := herdr.callsOf("agent.prompt")
 	if len(prompts) == 0 {
@@ -1566,12 +1577,14 @@ func TestAgentSessionReplyPicksLastAssistantText(t *testing.T) {
 func TestAutoRetryRespectsSpaceSwitch(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
-		name      string
-		autoRetry bool
-		wantRuns  int
+		name       string
+		autoRetry  bool
+		maxRetries int
+		wantRuns   int
 	}{
-		{"off", false, 1},
-		{"on", true, 3},
+		{"off", false, 0, 1},
+		{"on", true, 0, 3},
+		{"on custom cap", true, 4, 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			herdr, sock := newFakeHerdrState(t)
@@ -1581,6 +1594,7 @@ func TestAutoRetryRespectsSpaceSwitch(t *testing.T) {
 			sp, err := st.CreateSpace(ctx, Space{
 				Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
 				Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoRetry: tc.autoRetry,
+				MaxAutoRetries: tc.maxRetries,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -1626,6 +1640,9 @@ func TestAutoRetryRespectsSpaceSwitch(t *testing.T) {
 			wantAuto := 0
 			if tc.autoRetry {
 				wantAuto = 2
+				if tc.maxRetries > 0 {
+					wantAuto = tc.maxRetries
+				}
 			}
 			if autoAttempts != wantAuto {
 				t.Fatalf("auto retry events = %d, want %d", autoAttempts, wantAuto)

@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -42,85 +43,41 @@ func totalRuns(t *testing.T, st *Store, taskIDs ...string) int {
 	return n
 }
 
-// TestHostConcurrencyLimitHolds checks that two runnable tasks in different
-// spaces still respect MaxConcurrency=1: one runs, the other stays queued with
-// concurrency:host as its explain reason.
-func TestHostConcurrencyLimitHolds(t *testing.T) {
+// TestSpaceConcurrencyIsNotCappedByHost checks that a space's own concurrency
+// is the only cap: five runnable tasks in one space with Concurrency=5 all run
+// at once, with no server-wide limit holding the rest back.
+func TestSpaceConcurrencyIsNotCappedByHost(t *testing.T) {
 	ctx := context.Background()
 	herdr, sock := newFakeHerdrState(t)
 	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
 
-	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 1}); err != nil {
-		t.Fatal(err)
-	}
-	sp1, err := st.CreateSpace(ctx, Space{
-		Name: "one", BaseDir: t.TempDir(), Agent: "codex", TargetBranch: "main", Concurrency: 2,
-		Isolation: "direct", AutoSchedule: true, AutoCommit: true, HumanReview: true,
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "wide", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 5,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sp2, err := st.CreateSpace(ctx, Space{
-		Name: "two", BaseDir: t.TempDir(), Agent: "codex", TargetBranch: "main", Concurrency: 2,
-		Isolation: "direct", AutoSchedule: true, AutoCommit: true, HumanReview: true,
-	})
-	if err != nil {
-		t.Fatal(err)
+	tasks := make([]Task, 5)
+	for i := range tasks {
+		tasks[i] = createQueuedTask(t, st, sp.ID, fmt.Sprintf("task %d", i))
 	}
-	t1 := createQueuedTask(t, st, sp1.ID, "first space task")
-	t2 := createQueuedTask(t, st, sp2.ID, "second space task")
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	mod.Start(runCtx)
 	defer mod.Close()
 
-	waitPrompted(t, herdr)
-
-	var waiting Task
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		g1, err1 := st.GetTask(ctx, t1.ID)
-		g2, err2 := st.GetTask(ctx, t2.ID)
-		if err1 != nil || err2 != nil {
-			t.Fatalf("get tasks: %v / %v", err1, err2)
-		}
-		if g1.State == StateRunning && g2.State == StateQueued {
-			waiting = g2
-			break
-		}
-		if g2.State == StateRunning && g1.State == StateQueued {
-			waiting = g1
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("task states = %s / %s, want one running and one queued", g1.State, g2.State)
-		}
-		time.Sleep(10 * time.Millisecond)
+	waitCallCount(t, herdr, "workspace.create", 5)
+	for _, task := range tasks {
+		waitTaskState(t, st, task.ID, StateRunning)
 	}
-
-	if n := maxActiveDuring(t, mod, 250*time.Millisecond); n != 1 {
-		t.Fatalf("max active runs = %d, want 1", n)
+	if n := maxActiveDuring(t, mod, 250*time.Millisecond); n != 5 {
+		t.Fatalf("max active runs = %d, want 5", n)
 	}
-	if n := totalRuns(t, st, t1.ID, t2.ID); n != 1 {
-		t.Fatalf("runs created = %d, want 1", n)
-	}
-	got, err := st.GetTask(ctx, waiting.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.State != StateQueued {
-		t.Fatalf("waiting task state = %s, want queued", got.State)
-	}
-	exp, err := explainTask(ctx, st, got)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if exp.BlockedReason != "concurrency:host" {
-		t.Fatalf("explain blocked_reason = %q, want concurrency:host", exp.BlockedReason)
-	}
-	if creates := len(herdr.callsOf("workspace.create")); creates != 1 {
-		t.Fatalf("workspace.create calls = %d, want 1", creates)
+	if n := totalRuns(t, st, tasks[0].ID, tasks[1].ID, tasks[2].ID, tasks[3].ID, tasks[4].ID); n != 5 {
+		t.Fatalf("runs created = %d, want 5", n)
 	}
 }
 
@@ -132,9 +89,6 @@ func TestSpaceConcurrencyLimitHolds(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	repo, _ := initRepoWithCommit(t)
 
-	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 4}); err != nil {
-		t.Fatal(err)
-	}
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "serial", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
 		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
@@ -315,9 +269,6 @@ func TestSpaceConfigImmediate(t *testing.T) {
 	repo, _ := initRepoWithCommit(t)
 	mod.tick = time.Hour
 
-	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 4}); err != nil {
-		t.Fatal(err)
-	}
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "reload", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
 		Isolation: "worktree", AutoSchedule: true, HumanReview: true,

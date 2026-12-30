@@ -372,10 +372,9 @@ type tasksOverview struct {
 	inboxBusy   bool
 	// host is the scheduler status of the selected environment; nil when its
 	// read failed.
-	host        *tasks.Host
-	hostErr     string
-	hostBusy    bool
-	hostConcSig *ui.Signal[string]
+	host     *tasks.Host
+	hostErr  string
+	hostBusy bool
 	// filter is the chosen state ("", all), "needs" (review or blocked), or a
 	// state name; query is the title/id search.
 	filter string
@@ -539,6 +538,7 @@ type spaceForm struct {
 	AutoSchedule   bool
 	AutoCommit     bool
 	AutoRetry      bool
+	MaxAutoRetries string
 	Isolation      string
 	TimeoutSeconds string
 	Delivery       string
@@ -579,6 +579,7 @@ type spaceForm struct {
 	cleanupSig      *ui.Signal[string]
 	isoSig          *ui.Signal[string]
 	timeoutSig      *ui.Signal[string]
+	maxRetriesSig   *ui.Signal[string]
 	autoScheduleSig *ui.Signal[bool]
 	autoCommitSig   *ui.Signal[bool]
 	autoPushSig     *ui.Signal[bool]
@@ -1006,7 +1007,6 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 	t.loaded = false
 	t.host = nil
 	t.hostErr = ""
-	t.hostConcSig = nil
 	t.task = ""
 	t.detail = nil
 	t.runs = nil
@@ -1127,7 +1127,6 @@ func (a *App) refreshTasks() {
 		t.loaded = false
 		t.host = nil
 		t.hostErr = ""
-		t.hostConcSig = nil
 		t.task = ""
 		t.detail = nil
 		t.runs = nil
@@ -1245,9 +1244,6 @@ func (a *App) refreshTasks() {
 				cur.hostErr = hr.err.Error()
 			} else {
 				cur.hostErr = ""
-				if cur.hostConcSig != nil && hr.host != nil {
-					cur.hostConcSig.Set(strconv.Itoa(hr.host.MaxConcurrency))
-				}
 			}
 			if err != nil {
 				cur.err = err.Error()
@@ -2120,7 +2116,6 @@ func (a *App) tasksPageView() {
 	outer.Style(s.Background(a.pal.conversationCanvas()))
 	outer.Children(func() {
 		a.tasksPageContent()
-		a.toastLayer(func() float32 { return Space24 })
 	})
 }
 
@@ -2270,13 +2265,14 @@ func (a *App) tasksWindowView() {
 					if t == nil {
 						return
 					}
-					// The area behind the drawer closes it, the way a popover
-					// dismisses: everything below the window header is covered
-					// by a scrim, and the drawer floats over that.
+					// The drawer covers the whole floating window, header included,
+					// so no strip of the board stays visible above it. The area
+					// behind the drawer closes it, the way a popover dismisses:
+					// the rest of the window is covered by a scrim, and the drawer
+					// floats over that.
 					ui.Box().Style(
 						s.Position(s.Absolute), s.Left(0), s.Width(pw),
-						s.Top(func() float32 { return a.tasksHeaderH }),
-						s.Height(func() float32 { return ph - a.tasksHeaderH }),
+						s.Top(0), s.Height(ph),
 						s.ZIndex(19),
 					).OnClick(func() { a.closeTaskDetail() })
 					a.tasksDrawerSig = ui.NewSignal(a.tasksDrawerWidth())
@@ -2284,15 +2280,11 @@ func (a *App) tasksWindowView() {
 					if pw < tasksDrawerMin+tasksDrawerListMin {
 						handleW = 0
 					}
-					leftFn := func() float32 { return pw - a.tasksDrawerWidthNow() }
-					widthFn := func() float32 { return a.tasksDrawerWidthNow() }
-					topFn := func() float32 { return a.tasksHeaderH }
-					heightFn := func() float32 { return ph - a.tasksHeaderH }
 					ui.Row().Style(
 						s.Position(s.Absolute),
-						s.Left(func() float32 { return leftFn() - handleW }),
-						s.Top(topFn), s.Height(heightFn),
-						s.Width(func() float32 { return widthFn() + handleW }),
+						s.Left(func() float32 { return pw - a.tasksDrawerWidthNow() - handleW }),
+						s.Top(0), s.Height(ph),
+						s.Width(func() float32 { return a.tasksDrawerWidthNow() + handleW }),
 						s.ZIndex(20), s.Align(s.Stretch),
 					).Children(func() {
 						if handleW > 0 {
@@ -2322,16 +2314,6 @@ func (a *App) tasksWindowView() {
 			).Ref(&a.taskGhost).IgnoreInput(true).DrawOver(func(p *ui.Painter, r ui.Rect) {
 				a.paintTaskDragGhost(p)
 			})
-			// Messages raised on the Tasks page belong over its window, not on
-			// the page behind the scrim. The bottom follows the window so a
-			// toast stays inside the panel instead of landing at the screen edge.
-			a.toastLayerAt(func() float32 {
-				bottom := h - (y0 + ph) + Space16
-				if a.taskUndo != nil {
-					bottom += 52
-				}
-				return bottom
-			}, 30)
 		})
 	})
 }
@@ -2427,7 +2409,6 @@ func (a *App) tasksFormDialog() {
 						}
 					})
 				})
-				a.toastLayerAt(func() float32 { return Space24 }, 30)
 			})
 		})
 	})
@@ -2501,14 +2482,6 @@ func (a *App) tasksPageContent() {
 		return a.tasksSignature()
 	}, func(string) {
 		a.tasksPageBody()
-		// The toast outlives the page body's key when a phone detail page is
-		// kept mounted across refreshes, so follow its own state here.
-		ui.DynamicOn(func() string {
-			a.rev.Get()
-			return fmt.Sprintf("%d|%t", a.taskUndoSeq, a.taskUndo != nil)
-		}, func(string) {
-			a.tasksUndoToast()
-		})
 	})
 }
 
@@ -2586,7 +2559,7 @@ func (a *App) tasksSignature() string {
 			strings.Join(st.TasksSpaceOrder, ","), strings.Join(st.TasksAgentOrder, ","))
 	}
 	if t.host != nil {
-		fmt.Fprintf(&b, "h:%t:%d:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued, t.host.MaxConcurrency)
+		fmt.Fprintf(&b, "h:%t:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued)
 	}
 	fmt.Fprintf(&b, "hb:%t:%s|", t.hostBusy, t.hostErr)
 	if t.tf != nil {
@@ -2669,65 +2642,6 @@ func (a *App) tasksSignature() string {
 		}
 	}
 	return b.String()
-}
-
-// taskHostConcurrencyChoices are the max concurrency values the host bar offers,
-// with the current value included when it is outside the usual list.
-func taskHostConcurrencyChoices(cur int) []string {
-	out := []string{"2", "4", "8"}
-	s := strconv.Itoa(cur)
-	for _, v := range out {
-		if v == s {
-			return out
-		}
-	}
-	return append(out, s)
-}
-
-// tasksHostBar shows the scheduler status of the active environment: how many
-// runs are active against the limit, whether it is paused, the concurrency
-// picker and the pause/resume switch.
-func (a *App) tasksHostBar(t *tasksOverview) {
-	if t == nil {
-		return
-	}
-	if t.host == nil {
-		if t.hostErr != "" {
-			ui.Text(t.hostErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
-		}
-		return
-	}
-	h := t.host
-	cur := strconv.Itoa(h.MaxConcurrency)
-	if t.hostConcSig == nil {
-		t.hostConcSig = ui.NewSignal(cur)
-	}
-	concSig := t.hostConcSig
-	ui.Watch(func() string { return concSig.Get() }, func(v, _ string) {
-		n, err := strconv.Atoi(strings.TrimSpace(v))
-		if err != nil || n <= 0 || t.host == nil || n == t.host.MaxConcurrency {
-			return
-		}
-		a.updateHost(map[string]any{"max_concurrency": n})
-	})
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		ui.Text(S("tasks.host.running")+" "+strconv.Itoa(h.Active)).Style(s.FontSize(12), s.TextColor(a.pal.Text))
-		if h.Paused {
-			ui.Text(S("tasks.host.paused")).Style(s.FontSize(12), s.TextColor(a.pal.Working))
-		}
-		a.taskSelect("tasks.host.concurrency", concSig, func() []string { return taskHostConcurrencyChoices(h.MaxConcurrency) }).Style(s.Width(78))
-		label := S("tasks.host.pause")
-		if h.Paused {
-			label = S("tasks.host.resume")
-		}
-		btn := a.button(label).Disabled(t.hostBusy)
-		btn.OnClick(func() {
-			if t.hostBusy {
-				return
-			}
-			a.updateHost(map[string]any{"paused": !h.Paused})
-		})
-	})
 }
 
 // tasksMobileStats is the phone home's scheduler summary: the running and
@@ -2820,18 +2734,12 @@ func (a *App) updateHost(patch map[string]any) {
 			cur.hostBusy = false
 			if err != nil {
 				a.toastErr(err.Error())
-				if cur.host != nil && cur.hostConcSig != nil {
-					cur.hostConcSig.Set(strconv.Itoa(cur.host.MaxConcurrency))
-				}
 				a.bump()
 				return
 			}
 			h := host
 			cur.host = &h
 			cur.hostErr = ""
-			if cur.hostConcSig != nil {
-				cur.hostConcSig.Set(strconv.Itoa(h.MaxConcurrency))
-			}
 			a.refreshTasksNow()
 		})
 	}()
@@ -3270,19 +3178,10 @@ func (a *App) tasksQueue(t *tasksOverview) {
 		return
 	}
 	// The queue view is scoped to one space, so show how many of its tasks
-	// are running against the effective cap: the tighter of the host limit
-	// and the space's own concurrency.
-	active, limit := len(running), 0
-	if t.host != nil {
-		limit = t.host.MaxConcurrency
-	}
+	// are running against that space's concurrency limit.
+	active, limit := len(running), len(running)
 	if sp, ok := a.taskSpaceByID(t, t.space); ok && sp.Concurrency > 0 {
-		if limit == 0 || sp.Concurrency < limit {
-			limit = sp.Concurrency
-		}
-	}
-	if limit == 0 {
-		limit = len(running)
+		limit = sp.Concurrency
 	}
 	ui.ScrollView().Key("tasks-queue").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
@@ -3721,22 +3620,21 @@ func fetchCardRuns(ctx context.Context, cl *tasks.Client, list []tasks.Task, pre
 	return runs, seen
 }
 
-// taskCardRef is the card footer's identity line: the task's number, then the
-// branch and herdr workspace id from its latest run when there is one, so a
-// ticket can be matched against herdr and git at a glance.
-func (a *App) taskCardRef(t *tasksOverview, tk tasks.Task) string {
-	parts := []string{taskNumberLabel(tk)}
-	if t != nil {
-		if run, ok := t.queueRuns[tk.ID]; ok {
-			if branch := strings.TrimSpace(run.Workspace.Branch); branch != "" {
-				parts = append(parts, branch)
-			}
-			if ws := strings.TrimSpace(run.Workspace.WorkspaceID); ws != "" {
-				parts = append(parts, ws)
-			}
+// taskCardRef is the card footer's identity line: the task's number and its
+// own short id, whose random part is what a person can note down and match
+// against a branch or worktree, without printing either full path.
+func taskCardRef(tk tasks.Task) string {
+	id := strings.TrimSpace(tk.ID)
+	if tk.Number > 0 {
+		if id != "" {
+			return fmt.Sprintf("#%d · %s", tk.Number, id)
 		}
+		return fmt.Sprintf("#%d", tk.Number)
 	}
-	return strings.Join(parts, " · ")
+	if id != "" {
+		return id
+	}
+	return taskNumberLabel(tk)
 }
 
 // taskCardMore is the small "⋯" control on a board or list card: it opens the
@@ -3915,7 +3813,7 @@ func (a *App) taskCard(tk tasks.Task) {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				a.tasksStatePill(tk.State)
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-				ui.Text(a.taskCardRef(a.tasks, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 			})
 			if tk.Priority > 0 {
 				ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
@@ -3990,7 +3888,7 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 			if reply := a.tasks.lastReply[tk.ID]; reply != "" {
 				ui.Text("· "+taskReplySummary(reply)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			}
-			ui.Text(a.taskCardRef(t, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(2))
+			ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(2))
 		})
 	})
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
@@ -4753,7 +4651,7 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Text(a.taskCardRef(t, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 				if tk.Priority > 0 {
 					ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
@@ -5709,6 +5607,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.AutoCommit = true
 	sf.AutoPush = false
 	sf.AutoRetry = false
+	sf.MaxAutoRetries = "2"
 	sf.Delivery = "manual"
 	sf.TimeoutSeconds = "0"
 	sf.picking = false
@@ -5753,9 +5652,12 @@ func (a *App) openSpaceForm(id string) {
 			sf.AutoSchedule = sp.AutoSchedule
 			sf.AutoCommit = sp.AutoCommit
 			sf.AutoRetry = sp.AutoRetry
+			if sp.MaxAutoRetries > 0 {
+				sf.MaxAutoRetries = strconv.Itoa(sp.MaxAutoRetries)
+			}
 			sf.Isolation = sp.Isolation
 			sf.advancedOpen = sp.Hooks.Setup != "" || sp.Hooks.Verify != "" || sp.Hooks.Cleanup != "" ||
-				!sp.AutoSchedule || sp.AutoRetry || sp.TimeoutSeconds > 0
+				!sp.AutoSchedule || sp.AutoRetry || sp.TimeoutSeconds > 0 || sp.MaxAutoRetries != 2
 			if sf.Isolation == "" {
 				sf.Isolation = "direct"
 			}
@@ -5779,6 +5681,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.cleanupSig = ui.NewSignal(sf.Cleanup)
 	sf.isoSig = ui.NewSignal(isolationLabel(sf.Isolation))
 	sf.timeoutSig = ui.NewSignal(sf.TimeoutSeconds)
+	sf.maxRetriesSig = ui.NewSignal(sf.MaxAutoRetries)
 	sf.instrSig = ui.NewSignal(sf.Instructions)
 	sf.deliverySig = ui.NewSignal(deliveryChoiceLabel(sf.Delivery))
 	sf.advancedSig = ui.NewSignal(sf.advancedOpen)
@@ -6133,6 +6036,17 @@ func (a *App) saveSpace() {
 		}
 		timeout = n
 	}
+	maxRetries := 2
+	if v := strings.TrimSpace(sf.MaxAutoRetries); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 10 {
+			sf.err = S("tasks.space.retryCount") + ": " + "1..10"
+			a.toastErr(sf.err)
+			a.refresh()
+			return
+		}
+		maxRetries = n
+	}
 	isolation := strings.TrimSpace(sf.Isolation)
 	if isolation == "" || (isolation != "direct" && isolation != "worktree") {
 		isolation = "direct"
@@ -6174,24 +6088,25 @@ func (a *App) saveSpace() {
 	humanReview := delivery == "manual"
 	autoMerge := delivery == "auto"
 	fields := map[string]any{
-		"name":            name,
-		"base_dir":        dir,
-		"target_branch":   branch,
-		"agent":           agent,
-		"agent_id":        sf.AgentID,
-		"model":           sf.Model,
-		"agent_args":      sf.Args,
-		"instructions":    strings.TrimSpace(sf.Instructions),
-		"concurrency":     conc,
-		"isolation":       isolation,
-		"delivery":        delivery,
-		"auto_schedule":   sf.AutoSchedule,
-		"auto_commit":     sf.AutoCommit,
-		"auto_merge":      autoMerge,
-		"auto_push":       sf.AutoPush,
-		"auto_retry":      sf.AutoRetry,
-		"human_review":    humanReview,
-		"timeout_seconds": timeout,
+		"name":             name,
+		"base_dir":         dir,
+		"target_branch":    branch,
+		"agent":            agent,
+		"agent_id":         sf.AgentID,
+		"model":            sf.Model,
+		"agent_args":       sf.Args,
+		"instructions":     strings.TrimSpace(sf.Instructions),
+		"concurrency":      conc,
+		"isolation":        isolation,
+		"delivery":         delivery,
+		"auto_schedule":    sf.AutoSchedule,
+		"auto_commit":      sf.AutoCommit,
+		"auto_merge":       autoMerge,
+		"auto_push":        sf.AutoPush,
+		"auto_retry":       sf.AutoRetry,
+		"max_auto_retries": maxRetries,
+		"human_review":     humanReview,
+		"timeout_seconds":  timeout,
 		"hooks": tasks.Hooks{
 			Setup:   strings.TrimSpace(sf.Setup),
 			Verify:  strings.TrimSpace(sf.Verify),
@@ -6854,6 +6769,9 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	if sf.timeoutSig == nil {
 		sf.timeoutSig = ui.NewSignal(sf.TimeoutSeconds)
 	}
+	if sf.maxRetriesSig == nil {
+		sf.maxRetriesSig = ui.NewSignal(sf.MaxAutoRetries)
+	}
 	if sf.deliverySig == nil {
 		sf.deliverySig = ui.NewSignal(deliveryChoiceLabel(sf.Delivery))
 	}
@@ -6877,6 +6795,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	modelSig, argsSig, instrSig := sf.modelSig, sf.argsSig, sf.instrSig
 	setupSig, verifySig, cleanupSig := sf.setupSig, sf.verifySig, sf.cleanupSig
 	isoSig, timeoutSig := sf.isoSig, sf.timeoutSig
+	maxRetriesSig := sf.maxRetriesSig
 	deliverySig, advancedSig := sf.deliverySig, sf.advancedSig
 	autoScheduleSig, autoCommitSig, autoPushSig, autoRetrySig := sf.autoScheduleSig, sf.autoCommitSig, sf.autoPushSig, sf.autoRetrySig
 	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) {
@@ -6923,6 +6842,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 		sf.Isolation = "direct"
 	})
 	ui.Watch(func() string { return timeoutSig.Get() }, func(v, _ string) { sf.TimeoutSeconds = v })
+	ui.Watch(func() string { return maxRetriesSig.Get() }, func(v, _ string) { sf.MaxAutoRetries = v })
 	ui.Watch(func() string { return deliverySig.Get() }, func(v, _ string) {
 		if d, ok := chooseByLabel(spaceDeliveryChoices, deliveryChoiceLabel, v); ok {
 			sf.Delivery = d
@@ -7232,6 +7152,14 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 									ui.Checkbox(autoRetrySig, S("tasks.space.autoRetry")).Style(s.FontSize(12))
 									a.spaceHint(S("tasks.space.autoRetryHint"))
 								})
+								ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+									retries := a.formInput(maxRetriesSig)
+									retries.Placeholder("2")
+									retriesField := a.spaceField("tasks.space.retryCount", retries)
+									retriesField.Children(func() {
+										a.spaceHint(S("tasks.space.retryCountHint"))
+									})
+								})
 							})
 						}
 						twoCol(timeoutColumn, scheduleColumn)
@@ -7284,6 +7212,9 @@ func spaceAdvancedCount(sf *spaceForm) int {
 		n++
 	}
 	if sf.AutoRetry {
+		n++
+	}
+	if v := strings.TrimSpace(sf.MaxAutoRetries); v != "" && v != "2" {
 		n++
 	}
 	return n

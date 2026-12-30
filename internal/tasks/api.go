@@ -276,8 +276,7 @@ func newHandler(st *Store, mod *Module) http.Handler {
 			writeJSON(w, http.StatusOK, map[string]any{"host": status})
 		case http.MethodPatch:
 			var req struct {
-				MaxConcurrency *int  `json:"max_concurrency"`
-				Paused         *bool `json:"paused"`
+				Paused *bool `json:"paused"`
 			}
 			if err := decodeJSON(r, &req); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
@@ -287,9 +286,6 @@ func newHandler(st *Store, mod *Module) http.Handler {
 			if err != nil {
 				writeStoreError(w, err)
 				return
-			}
-			if req.MaxConcurrency != nil {
-				hs.MaxConcurrency = *req.MaxConcurrency
 			}
 			if req.Paused != nil {
 				hs.Paused = *req.Paused

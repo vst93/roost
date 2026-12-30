@@ -1051,7 +1051,7 @@ func TestTaskRuntimeStatusRendered(t *testing.T) {
 		case "/v1/capabilities":
 			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
 		case "/v1/task-runtime":
-			_, _ = w.Write([]byte(`{"runtime":{"version":"0.4.0","host_id":"h1","herdr_ok":true,"enabled":true,"paused":false,"max_concurrency":2,"active":1,"queued":0,"auto_schedule":true}}`))
+			_, _ = w.Write([]byte(`{"runtime":{"version":"0.4.0","host_id":"h1","herdr_ok":true,"enabled":true,"paused":false,"active":1,"queued":0,"auto_schedule":true}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -1068,7 +1068,7 @@ func TestTaskRuntimeStatusRendered(t *testing.T) {
 	waitForApp(t, a, func() bool { return a.taskRuntime != nil && a.taskRuntime.loaded })
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText("0.4.0") || !tt.HasText("1/2") {
+	if !tt.HasText("0.4.0") || !tt.HasText(S("tasks.runtime.running")+" 1") {
 		t.Fatalf("runtime status block missing; texts = %q", tt.Texts())
 	}
 }
@@ -2493,6 +2493,7 @@ func TestSpaceFormSavesExecutionSettings(t *testing.T) {
 	sf.Isolation = "worktree"
 	sf.Delivery = "auto"
 	sf.AutoRetry = true
+	sf.MaxAutoRetries = "3"
 	sf.TimeoutSeconds = "1800"
 	sf.Instructions = "Always run the tests before finishing."
 	a.saveSpace()
@@ -2506,7 +2507,7 @@ func TestSpaceFormSavesExecutionSettings(t *testing.T) {
 	mu.Unlock()
 	for _, want := range []string{
 		`"isolation":"worktree"`, `"delivery":"auto"`, `"auto_merge":true`, `"human_review":false`,
-		`"auto_retry":true`, `"timeout_seconds":1800`,
+		`"auto_retry":true`, `"max_auto_retries":3`, `"timeout_seconds":1800`,
 		`"instructions":"Always run the tests before finishing."`,
 	} {
 		if !strings.Contains(body, want) {
@@ -2896,8 +2897,8 @@ func TestTaskDetailShowsAgentReply(t *testing.T) {
 	a.closeTasks()
 }
 
-// The host bar shows the scheduler's active runs against max concurrency and
-// its pause button PATCHes the host settings.
+// The host bar shows the scheduler's active runs and its pause button
+// PATCHes the host settings.
 func TestHostBarShowsPauseAndToggles(t *testing.T) {
 	var mu sync.Mutex
 	var patches []map[string]any
@@ -2926,7 +2927,7 @@ func TestHostBarShowsPauseAndToggles(t *testing.T) {
 				}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"host": map[string]any{
-				"id": "h1", "max_concurrency": 2, "paused": paused, "active": 1, "queued": 0,
+				"id": "h1", "paused": paused, "active": 1, "queued": 0,
 			}})
 		default:
 			http.NotFound(w, r)
@@ -3037,7 +3038,7 @@ func queueMockServer(t *testing.T, list []tasks.Task, explain map[string]tasks.T
 		case path == "/v1/task-agents" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"agents":[]}`))
 		case path == "/v1/task-host" && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":4,"paused":false,"active":1,"queued":3}}`))
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","paused":false,"active":1,"queued":3}}`))
 		case path == "/v1/tasks" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": list})
 		case strings.HasSuffix(path, "/explain") && r.Method == http.MethodGet:
@@ -3106,7 +3107,7 @@ func cardMenuMockServer(t *testing.T, list []tasks.Task) (*httptest.Server, func
 		case path == "/v1/task-agents" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"agents":[]}`))
 		case path == "/v1/task-host" && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":0,"queued":0}}`))
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","paused":false,"active":0,"queued":0}}`))
 		case path == "/v1/inbox" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"items":[],"counts":{}}`))
 		case path == "/v1/tasks" && r.Method == http.MethodGet:
@@ -3391,7 +3392,7 @@ func inboxMockServer(t *testing.T, items []tasks.InboxItem, counts tasks.InboxCo
 		case path == "/v1/task-agents" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"agents":[]}`))
 		case path == "/v1/task-host" && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":0,"queued":0}}`))
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","paused":false,"active":0,"queued":0}}`))
 		case path == "/v1/tasks" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"tasks":[]}`))
 		case path == "/v1/inbox" && r.Method == http.MethodGet:
@@ -4039,7 +4040,7 @@ func TestTasksPhoneShowsStats(t *testing.T) {
 				}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"host": map[string]any{
-				"id": "h1", "max_concurrency": 2, "paused": paused, "active": 1, "queued": 3,
+				"id": "h1", "paused": paused, "active": 1, "queued": 3,
 			}})
 		default:
 			http.NotFound(w, r)
@@ -4115,7 +4116,7 @@ func desktopTasksMockServer(t *testing.T, list []tasks.Task) (*httptest.Server, 
 		case path == "/v1/task-agents" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"agents":[]}`))
 		case path == "/v1/task-host" && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":0,"queued":0}}`))
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","paused":false,"active":0,"queued":0}}`))
 		case path == "/v1/inbox" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"items":[],"counts":{}}`))
 		case path == "/v1/task-events" && r.Method == http.MethodGet:
