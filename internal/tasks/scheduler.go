@@ -17,9 +17,6 @@ import (
 	"time"
 )
 
-// maxAutoRetries bounds automatic retries between manual retries.
-const maxAutoRetries = 2
-
 // Module is the Tasks scheduler: it reconciles persisted runs, polls active
 // agent panes and dispatches queued tasks. Only one tick runs at a time.
 type Module struct {
@@ -324,11 +321,16 @@ func (m *Module) autoRetry(ctx context.Context, run *Run, task Task, reason, not
 		strings.HasPrefix(reason, "interrupted:")) {
 		return false
 	}
-	if sp, err := m.st.GetSpace(ctx, task.SpaceID); err != nil || !sp.AutoRetry {
+	sp, err := m.st.GetSpace(ctx, task.SpaceID)
+	if err != nil || !sp.AutoRetry {
 		return false
 	}
+	limit := sp.MaxAutoRetries
+	if limit <= 0 {
+		limit = defaultMaxAutoRetries
+	}
 	attempt := m.autoAttempts(ctx, task.ID) + 1
-	if attempt > maxAutoRetries {
+	if attempt > limit {
 		return false
 	}
 	run.Error = reason

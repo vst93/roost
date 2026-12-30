@@ -279,7 +279,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `model` + `magpie-models.json` 的 `slug`）、claude（`~/.claude/settings.json` + sonnet/opus/haiku）；
   其它工具返回空目录，客户端仍可手输。客户端空间表单的模型是可输入下拉，切换 Agent 时重新拉取。
 - **自动续跑**：新增事件 `task.retry`（`{auto, attempt, reason, note}`）。每个任务在「最后一次手动重试」之后
-  最多自动重试 2 次（`maxAutoRetries`），用尽后照旧 `blocked`。三种触发：
+  默认最多自动重试 2 次（空间配置 `max_auto_retries`，1..10 可调），用尽后照旧 `blocked`。三种触发：
   1. 运行结束但工作区毫无改动（`agent finished without making any changes`）；
   2. `verify` 钩子失败（把 `verify failed: …` 输出作为 note）；
   3. herdr/会话基础设施错误（建 workspace、启动 agent、投递 prompt 失败、pane 消失）。

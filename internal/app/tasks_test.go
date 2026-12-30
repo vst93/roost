@@ -2493,6 +2493,7 @@ func TestSpaceFormSavesExecutionSettings(t *testing.T) {
 	sf.Isolation = "worktree"
 	sf.Delivery = "auto"
 	sf.AutoRetry = true
+	sf.MaxAutoRetries = "3"
 	sf.TimeoutSeconds = "1800"
 	sf.Instructions = "Always run the tests before finishing."
 	a.saveSpace()
@@ -2506,7 +2507,7 @@ func TestSpaceFormSavesExecutionSettings(t *testing.T) {
 	mu.Unlock()
 	for _, want := range []string{
 		`"isolation":"worktree"`, `"delivery":"auto"`, `"auto_merge":true`, `"human_review":false`,
-		`"auto_retry":true`, `"timeout_seconds":1800`,
+		`"auto_retry":true`, `"max_auto_retries":3`, `"timeout_seconds":1800`,
 		`"instructions":"Always run the tests before finishing."`,
 	} {
 		if !strings.Contains(body, want) {

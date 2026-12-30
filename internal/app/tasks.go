@@ -537,6 +537,7 @@ type spaceForm struct {
 	AutoSchedule   bool
 	AutoCommit     bool
 	AutoRetry      bool
+	MaxAutoRetries string
 	Isolation      string
 	TimeoutSeconds string
 	Delivery       string
@@ -577,6 +578,7 @@ type spaceForm struct {
 	cleanupSig      *ui.Signal[string]
 	isoSig          *ui.Signal[string]
 	timeoutSig      *ui.Signal[string]
+	maxRetriesSig   *ui.Signal[string]
 	autoScheduleSig *ui.Signal[bool]
 	autoCommitSig   *ui.Signal[bool]
 	autoPushSig     *ui.Signal[bool]
@@ -5601,6 +5603,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.AutoCommit = true
 	sf.AutoPush = false
 	sf.AutoRetry = false
+	sf.MaxAutoRetries = "2"
 	sf.Delivery = "manual"
 	sf.TimeoutSeconds = "0"
 	sf.picking = false
@@ -5645,9 +5648,12 @@ func (a *App) openSpaceForm(id string) {
 			sf.AutoSchedule = sp.AutoSchedule
 			sf.AutoCommit = sp.AutoCommit
 			sf.AutoRetry = sp.AutoRetry
+			if sp.MaxAutoRetries > 0 {
+				sf.MaxAutoRetries = strconv.Itoa(sp.MaxAutoRetries)
+			}
 			sf.Isolation = sp.Isolation
 			sf.advancedOpen = sp.Hooks.Setup != "" || sp.Hooks.Verify != "" || sp.Hooks.Cleanup != "" ||
-				!sp.AutoSchedule || sp.AutoRetry || sp.TimeoutSeconds > 0
+				!sp.AutoSchedule || sp.AutoRetry || sp.TimeoutSeconds > 0 || sp.MaxAutoRetries != 2
 			if sf.Isolation == "" {
 				sf.Isolation = "direct"
 			}
@@ -5671,6 +5677,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.cleanupSig = ui.NewSignal(sf.Cleanup)
 	sf.isoSig = ui.NewSignal(isolationLabel(sf.Isolation))
 	sf.timeoutSig = ui.NewSignal(sf.TimeoutSeconds)
+	sf.maxRetriesSig = ui.NewSignal(sf.MaxAutoRetries)
 	sf.instrSig = ui.NewSignal(sf.Instructions)
 	sf.deliverySig = ui.NewSignal(deliveryChoiceLabel(sf.Delivery))
 	sf.advancedSig = ui.NewSignal(sf.advancedOpen)
@@ -6025,6 +6032,17 @@ func (a *App) saveSpace() {
 		}
 		timeout = n
 	}
+	maxRetries := 2
+	if v := strings.TrimSpace(sf.MaxAutoRetries); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 10 {
+			sf.err = S("tasks.space.retryCount") + ": " + "1..10"
+			a.toastErr(sf.err)
+			a.refresh()
+			return
+		}
+		maxRetries = n
+	}
 	isolation := strings.TrimSpace(sf.Isolation)
 	if isolation == "" || (isolation != "direct" && isolation != "worktree") {
 		isolation = "direct"
@@ -6066,24 +6084,25 @@ func (a *App) saveSpace() {
 	humanReview := delivery == "manual"
 	autoMerge := delivery == "auto"
 	fields := map[string]any{
-		"name":            name,
-		"base_dir":        dir,
-		"target_branch":   branch,
-		"agent":           agent,
-		"agent_id":        sf.AgentID,
-		"model":           sf.Model,
-		"agent_args":      sf.Args,
-		"instructions":    strings.TrimSpace(sf.Instructions),
-		"concurrency":     conc,
-		"isolation":       isolation,
-		"delivery":        delivery,
-		"auto_schedule":   sf.AutoSchedule,
-		"auto_commit":     sf.AutoCommit,
-		"auto_merge":      autoMerge,
-		"auto_push":       sf.AutoPush,
-		"auto_retry":      sf.AutoRetry,
-		"human_review":    humanReview,
-		"timeout_seconds": timeout,
+		"name":             name,
+		"base_dir":         dir,
+		"target_branch":    branch,
+		"agent":            agent,
+		"agent_id":         sf.AgentID,
+		"model":            sf.Model,
+		"agent_args":       sf.Args,
+		"instructions":     strings.TrimSpace(sf.Instructions),
+		"concurrency":      conc,
+		"isolation":        isolation,
+		"delivery":         delivery,
+		"auto_schedule":    sf.AutoSchedule,
+		"auto_commit":      sf.AutoCommit,
+		"auto_merge":       autoMerge,
+		"auto_push":        sf.AutoPush,
+		"auto_retry":       sf.AutoRetry,
+		"max_auto_retries": maxRetries,
+		"human_review":     humanReview,
+		"timeout_seconds":  timeout,
 		"hooks": tasks.Hooks{
 			Setup:   strings.TrimSpace(sf.Setup),
 			Verify:  strings.TrimSpace(sf.Verify),
@@ -6746,6 +6765,9 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	if sf.timeoutSig == nil {
 		sf.timeoutSig = ui.NewSignal(sf.TimeoutSeconds)
 	}
+	if sf.maxRetriesSig == nil {
+		sf.maxRetriesSig = ui.NewSignal(sf.MaxAutoRetries)
+	}
 	if sf.deliverySig == nil {
 		sf.deliverySig = ui.NewSignal(deliveryChoiceLabel(sf.Delivery))
 	}
@@ -6769,6 +6791,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	modelSig, argsSig, instrSig := sf.modelSig, sf.argsSig, sf.instrSig
 	setupSig, verifySig, cleanupSig := sf.setupSig, sf.verifySig, sf.cleanupSig
 	isoSig, timeoutSig := sf.isoSig, sf.timeoutSig
+	maxRetriesSig := sf.maxRetriesSig
 	deliverySig, advancedSig := sf.deliverySig, sf.advancedSig
 	autoScheduleSig, autoCommitSig, autoPushSig, autoRetrySig := sf.autoScheduleSig, sf.autoCommitSig, sf.autoPushSig, sf.autoRetrySig
 	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) {
@@ -6815,6 +6838,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 		sf.Isolation = "direct"
 	})
 	ui.Watch(func() string { return timeoutSig.Get() }, func(v, _ string) { sf.TimeoutSeconds = v })
+	ui.Watch(func() string { return maxRetriesSig.Get() }, func(v, _ string) { sf.MaxAutoRetries = v })
 	ui.Watch(func() string { return deliverySig.Get() }, func(v, _ string) {
 		if d, ok := chooseByLabel(spaceDeliveryChoices, deliveryChoiceLabel, v); ok {
 			sf.Delivery = d
@@ -7124,6 +7148,14 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 									ui.Checkbox(autoRetrySig, S("tasks.space.autoRetry")).Style(s.FontSize(12))
 									a.spaceHint(S("tasks.space.autoRetryHint"))
 								})
+								ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+									retries := a.formInput(maxRetriesSig)
+									retries.Placeholder("2")
+									retriesField := a.spaceField("tasks.space.retryCount", retries)
+									retriesField.Children(func() {
+										a.spaceHint(S("tasks.space.retryCountHint"))
+									})
+								})
 							})
 						}
 						twoCol(timeoutColumn, scheduleColumn)
@@ -7176,6 +7208,9 @@ func spaceAdvancedCount(sf *spaceForm) int {
 		n++
 	}
 	if sf.AutoRetry {
+		n++
+	}
+	if v := strings.TrimSpace(sf.MaxAutoRetries); v != "" && v != "2" {
 		n++
 	}
 	return n
