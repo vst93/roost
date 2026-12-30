@@ -2823,6 +2823,9 @@ func (a *App) tasksSignature() string {
 			b.WriteString("ex:")
 		}
 		fmt.Fprintf(&b, "t:%s:%s:%s:%d:%d:%d:%d:%t:%s:%s;", tk.ID, tk.State, tk.Title, tk.Number, tk.Position, tk.StageRank, tk.Priority, tk.HasChanges, t.lastReply[tk.ID], ex.BlockedReason)
+		if run, ok := t.queueRuns[tk.ID]; ok {
+			fmt.Fprintf(&b, "run:%s:%s:%s:%t:%s:%s;", run.State, run.Delivery.Integration, run.Delivery.CandidateSHA, run.Delivery.Pushed, run.Delivery.SourceSHA, run.Workspace.BaseSHA)
+		}
 		if len(ex.DepsBlocking) > 0 {
 			fmt.Fprintf(&b, "dep:%s;", strings.Join(ex.DepsBlocking, ","))
 		}
@@ -3495,6 +3498,7 @@ func (a *App) queueRunningRow(t *tasksOverview, tk tasks.Task) {
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 16)
 				if tk.Number > 0 {
 					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
@@ -3528,6 +3532,7 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, number int, up, do
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 16)
 				if tk.Number > 0 {
 					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
@@ -3610,6 +3615,7 @@ func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task, number int) {
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 16)
 				if tk.Number > 0 {
 					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
@@ -4015,8 +4021,9 @@ func (a *App) moveCardQueued(tk tasks.Task, delta int) {
 	a.queueReorder(tk.ID, pos)
 }
 
-// taskCard is one ticket row in the list: state pill, title, id and priority.
-func (a *App) taskCard(tk tasks.Task) {
+// taskCard is one ticket row in the list: progress ring, state pill, title,
+// id and priority.
+func (a *App) taskCard(t *tasksOverview, tk tasks.Task) {
 	card := ui.Box().Key(tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space12, Space12), s.Radius(RadiusCard),
 		s.Background(a.pal.Elevated), s.Gap(Space4),
@@ -4025,6 +4032,7 @@ func (a *App) taskCard(tk tasks.Task) {
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 18)
 				a.tasksStatePill(tk.State)
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				if tk.HasChanges {
@@ -4092,6 +4100,7 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 18)
 				a.tasksStatePill(tk.State)
 				ui.Text(title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				if tk.HasChanges {
@@ -4768,7 +4777,7 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 						ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 							ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 								for _, tk := range visible {
-									a.taskCard(tk)
+									a.taskCard(t, tk)
 								}
 							})
 						})
@@ -5078,7 +5087,10 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-			ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 18)
+				ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+			})
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 				if tk.HasChanges {
