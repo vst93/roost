@@ -26,7 +26,7 @@ func TestBuildPromptEndsPerDeliveryMode(t *testing.T) {
 		if !strings.Contains(got, "Target branch: main") {
 			t.Errorf("delivery=%s: prompt missing target branch:\n%s", tc.delivery, got)
 		}
-		if !strings.Contains(got, "Task: Do it") {
+		if !strings.Contains(got, "Task request: Do it") {
 			t.Errorf("delivery=%s: prompt missing title:\n%s", tc.delivery, got)
 		}
 	}
@@ -39,10 +39,10 @@ func TestBuildPromptOmitsAutoDerivedTitle(t *testing.T) {
 	ws := Workspace{Path: "/tmp/ws", Branch: "task-1"}
 	derived := Task{ID: "t1", Title: "Fix login", Body: "Fix login\n\nMore details", Delivery: "auto"}
 	got := buildPrompt(derived, sp, ws)
-	if strings.Contains(got, "Task: Fix login") {
+	if strings.Contains(got, "Task request: Fix login") {
 		t.Errorf("prompt repeated the derived title:\n%s", got)
 	}
-	if !strings.Contains(got, "Task:\nFix login\n\nMore details\n\n") {
+	if !strings.Contains(got, "Task request:\nFix login\n\nMore details\n\n") {
 		t.Errorf("prompt body is not labeled as the task:\n%s", got)
 	}
 	if strings.Contains(got, "Description:") {
@@ -51,7 +51,7 @@ func TestBuildPromptOmitsAutoDerivedTitle(t *testing.T) {
 
 	explicit := Task{ID: "t2", Title: "Login", Body: "details", Delivery: "auto"}
 	got = buildPrompt(explicit, sp, ws)
-	if !strings.Contains(got, "Task: Login\n\nDescription:\ndetails\n\n") {
+	if !strings.Contains(got, "Task request: Login\n\nDescription:\ndetails\n\n") {
 		t.Errorf("prompt missing title or description for an explicit title:\n%s", got)
 	}
 }
@@ -77,16 +77,47 @@ func TestBuildPromptOrientsWithoutForcingChat(t *testing.T) {
 	for _, want := range []string{
 		"software development task",
 		"task session, not a general chat",
-		"carry the task out in the workspace",
-		"ask the person when you genuinely need clarification",
+		"the request is the complete instruction",
+		"carry it out in the workspace now",
+		"Do not stop to ask for confirmation or wait for further instructions",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("prompt missing %q:\n%s", want, got)
 		}
 	}
+	if strings.Contains(got, "You may still ask the person") {
+		t.Errorf("prompt invites waiting for the person instead of doing the task:\n%s", got)
+	}
 	none := buildPrompt(Task{Title: "Explain auth", Delivery: "none"}, sp, ws)
-	if !strings.Contains(none, "stay focused on the task") || strings.Contains(none, "software development task") {
+	if !strings.Contains(none, "answer it directly") || strings.Contains(none, "software development task") {
 		t.Errorf("question/research prompt orientation = %q", none)
+	}
+	if strings.Contains(none, "Ask the person if you genuinely need clarification") {
+		t.Errorf("question prompt invites stopping for clarification:\n%s", none)
+	}
+}
+
+// A task description that reads like a pasted request or transcript must still
+// arrive as the single, complete instruction to carry out, not as background
+// that leaves the agent waiting for more requirements.
+func TestBuildPromptFramesBodyAsTheCompleteTaskRequest(t *testing.T) {
+	sp := Space{TargetBranch: "main", Delivery: "manual"}
+	ws := Workspace{Path: "/tmp/ws", Branch: "roost/task-tk_45935192982a"}
+	body := "需要优化现在任务详情当中信息展开和收起的 icon。\n现在两个图标的样式和颜色都没有办法对应上，感觉关联性不强，需要增强一体性"
+	task := Task{
+		Title:    "需要优化现在任务详情当中信息展开和收起的 icon。",
+		Body:     body,
+		Delivery: "manual",
+	}
+	got := buildPrompt(task, sp, ws)
+	if !strings.Contains(got, "Task request:\n"+body+"\n\n") {
+		t.Fatalf("task body was not framed as the request:\n%s", got)
+	}
+	if strings.Contains(got, "You may still ask the person") {
+		t.Fatalf("prompt invites asking instead of acting:\n%s", got)
+	}
+	if !strings.Contains(got, "Once the task is complete, stop and give a short summary of what changed.") {
+		t.Fatalf("closing summary instruction missing:\n%s", got)
 	}
 }
 
