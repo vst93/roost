@@ -660,7 +660,10 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 			}
 			ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, Space12, 0)).Children(func() {
-					ui.Text(d.Title).Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0))
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+						a.taskProgressRing(t, *d, 22)
+						ui.Text(d.Title).Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
+					})
 					if d.State == tasks.StateRunning {
 						ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(11), s.TextColor(a.pal.AccentText), s.MaxLines(1))
 					}

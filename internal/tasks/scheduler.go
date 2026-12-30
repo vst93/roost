@@ -676,9 +676,9 @@ func (m *Module) promptForRunFull(ctx context.Context, task Task, sp Space, ws W
 	}
 	if continuous && input != "" {
 		if allConflict {
-			return input, full, seqs
+			return withReplyLanguage(input, sp.ReplyLanguage), full, seqs
 		}
-		return buildFollowUpPrompt(input), full, seqs
+		return withReplyLanguage(buildFollowUpPrompt(input), sp.ReplyLanguage), full, seqs
 	}
 	return full, full, seqs
 }

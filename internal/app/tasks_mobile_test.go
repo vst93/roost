@@ -245,8 +245,8 @@ func TestPhoneTaskDetailUsesFullWidthAndDenseHeader(t *testing.T) {
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
 	title, ok := tt.Find("Fix the space switcher")
-	if !ok || title.X > 14 || title.X+title.W < 376 {
-		t.Fatalf("detail title = %+v (%v), want the full content width", title, ok)
+	if !ok || title.X > 44 || title.X+title.W < 376 {
+		t.Fatalf("detail title = %+v (%v), want the full content width beside the progress ring", title, ok)
 	}
 	state, ok := tt.Find(S("tasks.state.menu"))
 	if !ok || state.Y > 60 {

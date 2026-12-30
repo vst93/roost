@@ -249,8 +249,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 12 {
-		t.Fatalf("user_version = %d, want 12", version)
+	if version != 13 {
+		t.Fatalf("user_version = %d, want 13", version)
 	}
 	for _, table := range []string{"meta", "task_spaces", "tasks", "runs", "events"} {
 		var name string
@@ -268,8 +268,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store2.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 12 {
-		t.Fatalf("user_version after reopen = %d, want 12", version)
+	if version != 13 {
+		t.Fatalf("user_version after reopen = %d, want 13", version)
 	}
 }
 
@@ -478,8 +478,8 @@ func TestSpaceInstructionsMigrationFromV9(t *testing.T) {
 		t.Fatalf("migrated space = %+v", sp)
 	}
 	var version int
-	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 12 {
-		t.Fatalf("user_version = %d err=%v, want 12", version, err)
+	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 13 {
+		t.Fatalf("user_version = %d err=%v, want 13", version, err)
 	}
 }
 
