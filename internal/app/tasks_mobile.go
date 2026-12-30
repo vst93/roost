@@ -331,7 +331,7 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 				if meta := a.tasksPhoneCardMeta(t, tk); meta != "" {
 					ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				}
-				ui.Text(a.taskCardRef(t, tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
+				ui.Text(taskCardRef(tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 			})
 			a.taskCardMore(t, tk)
 			ui.Icon(icon("chevron-right")).Style(s.Width(16), s.Height(16), s.TextColor(a.pal.Text3), s.NoShrink(true))

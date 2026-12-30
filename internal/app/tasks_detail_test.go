@@ -50,6 +50,12 @@ func TestTaskDrawerDragsWiderFromTheHandle(t *testing.T) {
 	if !ok {
 		t.Fatal("no drawer handle to grab")
 	}
+	// The drawer covers the whole floating window, header included.
+	ph := float32(820) * 0.9
+	y0 := (float32(820) - ph) / 2
+	if abs32(r.Y-y0) > 1 || abs32(r.H-ph) > 1 {
+		t.Fatalf("drawer handle = %+v, want full height %.0f from y=%.0f", r, ph, y0)
+	}
 	start := a.tasksDrawerWidth()
 	from := r.Center()
 	tt.PressButton(from, 0, 1)
@@ -72,11 +78,25 @@ func TestTaskDrawerDragsWiderFromTheHandle(t *testing.T) {
 	if got := a.settings.Get().TasksDrawerWidth; got != a.tasksDrawerWidth() {
 		t.Fatalf("saved width = %v, want %v", got, a.tasksDrawerWidth())
 	}
+	// The drawer stops at 80% of the tasks page, and that dragged width is
+	// saved for the next launch.
+	pageW := float32(1240) * 0.9
+	r, _ = tt.Find(S("tasks.drawer.resizeHandle"))
+	from = r.Center()
+	tt.PressButton(from, 0, 1)
+	tt.MoveTo(ui.Point{X: 0, Y: from.Y})
+	tt.ReleaseButton(ui.Point{X: 0, Y: from.Y}, 0)
+	if got, want := a.tasksDrawerWidth(), pageW*tasksDrawerMaxRatio; abs32(got-want) > 0.5 {
+		t.Fatalf("drawer width at max = %.1f, want 80%% of the page %.1f", got, want)
+	}
+	if got := a.settings.Get().TasksDrawerWidth; abs32(got-pageW*tasksDrawerMaxRatio) > 0.5 {
+		t.Fatalf("saved max width = %.1f, want %.1f", got, pageW*tasksDrawerMaxRatio)
+	}
 	tt.Resize(720, 820)
 	tt.Frame()
 	r, ok = tt.Find(S("tasks.drawer.resizeHandle"))
-	if !ok || abs32(r.X+r.W-(36+320)) > 1 {
-		t.Fatalf("resized handle = %+v, want 320 left inside the panel", r)
+	if !ok || abs32(r.X+r.W-(36+(float32(720)*0.9)*(1-tasksDrawerMaxRatio))) > 1 {
+		t.Fatalf("resized handle = %+v, want the 80%% max left inside the panel", r)
 	}
 	tt.Resize(1240, 820)
 	tt.Frame()
@@ -224,13 +244,15 @@ func TestTasksWindowBackdropClickCloses(t *testing.T) {
 	}
 }
 
-// Clicking the list behind the detail drawer closes the drawer.
+// Clicking the area behind the detail drawer closes the drawer, even where
+// the window header used to show above it.
 func TestTaskDetailBackdropClickCloses(t *testing.T) {
 	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunDone}}, nil)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	// Left of the drawer inside the panel: the list behind it.
-	tt.ClickAt(ui.Point{X: 300, Y: 400})
+	// Left of the drawer inside the panel, in the band the header used to
+	// occupy: the scrim covers the whole window behind the drawer.
+	tt.ClickAt(ui.Point{X: 300, Y: 55})
 	if a.tasks.task != "" {
 		t.Fatalf("clicking behind the drawer left task %q open", a.tasks.task)
 	}
