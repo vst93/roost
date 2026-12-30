@@ -28,6 +28,8 @@ type fakeHerdrState struct {
 	// launchPending is how many agent.get calls still report the agent as
 	// launching; promptBlocked makes every prompt fail with agent_blocked.
 	launchPending int
+	startNotReady int
+	startBlocked  bool
 	promptBlocked bool
 }
 
@@ -66,6 +68,11 @@ func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
 				"root_pane": map[string]any{"pane_id": pn},
 			}, nil
 		case "agent.get":
+			if st.startBlocked {
+				return map[string]any{"agent": map[string]any{
+					"agent_status": "blocked", "agent": "codex",
+				}}, nil
+			}
 			pending := st.launchPending > 0
 			if pending {
 				st.launchPending--
@@ -90,7 +97,16 @@ func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
 				st.onPrompt(paneID)
 			}
 			return map[string]any{"ok": true}, nil
-		case "agent.start", "workspace.close":
+		case "agent.start":
+			if st.startBlocked {
+				return nil, map[string]any{"code": "agent_not_ready", "message": "agent is waiting for input"}
+			}
+			if st.startNotReady > 0 {
+				st.startNotReady--
+				return nil, map[string]any{"code": "agent_not_ready", "message": "agent is starting"}
+			}
+			return map[string]any{"ok": true}, nil
+		case "workspace.close":
 			return map[string]any{"ok": true}, nil
 		case "agent.read":
 			return map[string]any{"text": "  我是 pi，已完成。\n"}, nil
@@ -1344,5 +1360,80 @@ func TestRunTimeoutFailsRun(t *testing.T) {
 	}
 	if !sawTimeout {
 		t.Fatal("missing run.timeout event")
+	}
+}
+
+// A slow agent start (herdr 0.9 waits for readiness inside agent.start) must
+// keep the one agent and then deliver the prompt once it is interactive.
+func TestSchedulerSlowAgentStartStillPrompts(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	herdr.startNotReady = 1
+	herdr.launchPending = 2
+	herdr.writeOnPrompt()
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Slow starter")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	if got := len(herdr.callsOf("agent.start")); got != 1 {
+		t.Fatalf("agent.start calls = %d, want 1", got)
+	}
+	if got := len(herdr.callsOf("agent.get")); got < 3 {
+		t.Fatalf("agent.get calls = %d, want readiness polling", got)
+	}
+	if got := len(herdr.callsOf("agent.prompt")); got != 1 {
+		t.Fatalf("agent.prompt calls = %d, want 1", got)
+	}
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateReview)
+}
+
+// An agent blocked on a startup dialog is reported clearly instead of waiting
+// out the prompt timeout with a session that never receives the prompt.
+func TestSchedulerBlockedAgentStartFailsClearly(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	herdr.startBlocked = true
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Blocked starter")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateBlocked)
+	if got := len(herdr.callsOf("agent.prompt")); got != 0 {
+		t.Fatalf("agent.prompt calls = %d, want none for a blocked agent", got)
+	}
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	if !strings.Contains(runs[0].Error, "blocked") {
+		t.Fatalf("run error = %q, want a clear blocked startup message", runs[0].Error)
 	}
 }

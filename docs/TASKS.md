@@ -363,7 +363,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   （`pane.list` 的 `agent_status` 在启动中就会先变 `idle`）。`promptWhenReady` 先每 250ms 读一次
   `agent.get` 直到 `launch_pending` 为假，期间不发 `agent.prompt`；`agent.get` 不可用时退回旧的
   重试路径。以前每 300ms 撞一次 `agent_not_ready`，用户看到的 15 秒「运行中但会话里没有提问」
-  就是这个。
+  就是这个。（herdr 0.9 起由 ADR-15 的通用就绪字段接管。）
 - **投递确认用 herdr 的 wait**：`agent.prompt` 带 `wait: {until: [working, blocked]}`，由 herdr
   自己回答「这轮开始了没有」。返回 `agent_blocked`（Agent 停在审批/提问框）按失败处理，交给
   空间的自动重试开关，不再盲目重复投递。wait 自身超时（code `timeout`）说明 prompt 已经写进
@@ -399,3 +399,17 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   合并状态 · 已验证/未验证）+ 有值的 workspace/session/note 行；失败早退的 run 不再显示空「—」。
 - **新建任务按钮**：从视图切换后面移到筛选行最右端（搜索框之后）；队列/收件箱没有筛选行，切换过去时
   视图切换保持不动、按钮跟着筛选行出现/消失，不再让标题行抖动。
+
+## ADR-15 不同 coding agent 的启动与投递（herdr 0.9）
+
+- **启动以 herdr 的就绪为准**：`agent.start` 带 `timeout_ms` 并使用超过该等待的 socket 超时。
+  herdr 0.9 会在 `agent.start` 内等待交互就绪；慢启动的 coding agent 超过旧的 10 秒 RPC 上限时，
+  roost 不会再提前断开并把会话留在没有 prompt 的状态。`agent_not_ready` / 启动超时不再直接失败或
+  重开第二个会话，而是通过 `agent.get` 的通用字段 `launch_pending`、`interactive_ready`、`agent_status`
+  轮询到就绪；Agent 停在审批/提问框（`blocked`）立即返回明确原因。
+- **投递按 herdr 的观察窗口处理**：`agent.prompt` 带 `wait: {until: [working, blocked]}`。
+  herdr 0.9 在 5 秒内没观察到 working/blocked 会返回 `agent_prompt_stalled`，与 `timeout` 一样
+  表示输入已经写入、不再重复投递，交给收工判定。`agent_not_ready` / `agent_launch_pending` /
+  `agent_pane_busy` 仍按启动竞态重试。
+- **复用同一 pane**：返工复用上一次的 worktree 与 pane；同 kind 或已退回 shell 的 pane 继续启动同一
+  Agent，kind 改变时只新建 pane，不再留下没有 prompt 的孤儿会话。

@@ -704,22 +704,28 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 
 	agentName, kind, model, args, instructions := resolveAgent(task, sp, m.st)
 
-	paneReused := false
+	paneReused, paneHasAgent := false, false
 	if reused && prev != nil && prev.Workspace.WorkspaceID != "" && prev.Session.PaneID != "" {
 		if panes, err := m.herdr.panes(ctx); err == nil {
 			for _, p := range panes {
-				if p.PaneID == prev.Session.PaneID && p.WorkspaceID == prev.Workspace.WorkspaceID &&
-					p.Agent != "" && p.AgentStatus != "working" {
-					run.Workspace.WorkspaceID = prev.Workspace.WorkspaceID
-					run.Session.PaneID = prev.Session.PaneID
-					run.Session.Agent = kind
-					run.Session.Session = p.AgentSession.Value
-					if err := m.saveRun(ctx, &run); err != nil {
-						return
-					}
-					paneReused = true
-					break
+				if p.PaneID != prev.Session.PaneID || p.WorkspaceID != prev.Workspace.WorkspaceID || p.AgentStatus == "working" {
+					continue
 				}
+				// Reuse the pane for the same agent kind, or as an empty shell
+				// when the previous agent exited; another kind gets a new pane.
+				if p.Agent != "" && p.Agent != kind {
+					continue
+				}
+				run.Workspace.WorkspaceID = prev.Workspace.WorkspaceID
+				run.Session.PaneID = prev.Session.PaneID
+				run.Session.Agent = kind
+				run.Session.Session = p.AgentSession.Value
+				if err := m.saveRun(ctx, &run); err != nil {
+					return
+				}
+				paneReused = true
+				paneHasAgent = p.Agent != ""
+				break
 			}
 		}
 	}
@@ -734,16 +740,14 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		}
 		run.Workspace.WorkspaceID = wsID
 		run.Session.PaneID = paneID
-		if err := m.saveRun(ctx, &run); err != nil {
-			return
-		}
-
 		run.Session.Agent = kind
 		if err := m.saveRun(ctx, &run); err != nil {
 			return
 		}
+	}
+	if !paneHasAgent {
 		startName := herdrTaskAgentName(task.ID, agentName)
-		if err := m.herdr.startAgent(ctx, paneID, kind, startName, agentArgs(model, args)...); err != nil {
+		if err := m.herdr.startAgent(ctx, run.Session.PaneID, kind, startName, m.promptWait, agentArgs(model, args)...); err != nil {
 			if m.autoRetryInfra(ctx, &run, err) {
 				return
 			}

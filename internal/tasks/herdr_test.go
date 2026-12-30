@@ -118,7 +118,7 @@ func TestHerdrClient(t *testing.T) {
 	if ws != "ws_1" || pane != "pn_1" {
 		t.Fatalf("workspace=%q pane=%q", ws, pane)
 	}
-	if err := c.startAgent(ctx, pane, "claude", "worker"); err != nil {
+	if err := c.startAgent(ctx, pane, "claude", "worker", 2*time.Second); err != nil {
 		t.Fatalf("startAgent after busy retry: %v", err)
 	}
 	if startAttempts != 2 {
@@ -182,7 +182,7 @@ func TestHerdrClient(t *testing.T) {
 	if _, _, err := empty.createWorkspace(ctx, "/tmp", "x"); err == nil || err.Error() != "herdr: no socket configured" {
 		t.Fatalf("empty socket createWorkspace = %v", err)
 	}
-	if err := empty.startAgent(ctx, "p", "claude", "n"); err == nil {
+	if err := empty.startAgent(ctx, "p", "claude", "n", time.Second); err == nil {
 		t.Fatal("empty socket startAgent = nil")
 	}
 	if err := empty.prompt(ctx, "p", "hi"); err == nil {
@@ -224,7 +224,7 @@ func TestStartAgentArgs(t *testing.T) {
 		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
 	})
 	c := newHerdrClient(sock)
-	if err := c.startAgent(ctx, "pn_1", "pi", "n", "--model", "group/dsv41"); err != nil {
+	if err := c.startAgent(ctx, "pn_1", "pi", "n", 2*time.Second, "--model", "group/dsv41"); err != nil {
 		t.Fatal(err)
 	}
 	var params map[string]any
@@ -277,5 +277,149 @@ func TestPromptWaitTimeoutCountsAsSubmitted(t *testing.T) {
 	}
 	if prompts != 1 {
 		t.Fatalf("agent.prompt calls = %d, want 1", prompts)
+	}
+}
+
+// herdr 0.9 can return agent_not_ready immediately when an agent pauses on a
+// startup dialog, then become interactive later. One agent must be kept and
+// polled to readiness instead of starting another one.
+func TestStartAgentWaitsForInteractiveReady(t *testing.T) {
+	ctx := context.Background()
+	startCalls := 0
+	gets := 0
+	sock, seen := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		switch method {
+		case "agent.start":
+			startCalls++
+			if startCalls == 1 {
+				return nil, map[string]any{"code": "agent_not_ready", "message": "agent is starting"}
+			}
+			return map[string]any{"ok": true}, nil
+		case "agent.get":
+			gets++
+			if gets <= 2 {
+				return map[string]any{"agent": map[string]any{
+					"agent": "claude", "agent_status": "unknown", "launch_pending": true,
+				}}, nil
+			}
+			return map[string]any{"agent": map[string]any{
+				"agent": "claude", "agent_status": "idle", "launch_pending": false, "interactive_ready": true,
+			}}, nil
+		}
+		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
+	})
+	c := newHerdrClient(sock)
+	if err := c.startAgent(ctx, "pn_1", "claude", "worker", 3*time.Second); err != nil {
+		t.Fatalf("startAgent = %v", err)
+	}
+	if startCalls != 1 || gets < 3 {
+		t.Fatalf("start calls = %d, agent.get calls = %d; want one start and readiness polling", startCalls, gets)
+	}
+	for _, call := range seen() {
+		if call.Method == "agent.start" {
+			if ms, ok := call.Params["timeout_ms"].(float64); !ok || ms <= 0 {
+				t.Fatalf("agent.start timeout_ms = %v", call.Params["timeout_ms"])
+			}
+		}
+	}
+}
+
+// herdr 0.9 returns agent_prompt_stalled when the input was written but no
+// working/blocked state was observed in its window. It must not be retried.
+func TestPromptStalledCountsAsSubmitted(t *testing.T) {
+	ctx := context.Background()
+	sock, seen := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		switch method {
+		case "agent.get":
+			return map[string]any{"agent": map[string]any{"interactive_ready": true, "agent_status": "idle"}}, nil
+		case "agent.prompt":
+			return nil, map[string]any{"code": "agent_prompt_stalled", "message": "no activity observed"}
+		}
+		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
+	})
+	c := newHerdrClient(sock)
+	if err := c.promptWhenReady(ctx, "pn1", "do it", 2*time.Second); err != nil {
+		t.Fatalf("promptWhenReady = %v, want nil on a stalled observation", err)
+	}
+	prompts := 0
+	for _, call := range seen() {
+		if call.Method == "agent.prompt" {
+			prompts++
+		}
+	}
+	if prompts != 1 {
+		t.Fatalf("agent.prompt calls = %d, want 1", prompts)
+	}
+}
+
+func TestPromptWhenReadyWaitsForInteractiveReady(t *testing.T) {
+	ctx := context.Background()
+	gets := 0
+	sock, seen := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		switch method {
+		case "agent.get":
+			gets++
+			if gets <= 2 {
+				return map[string]any{"agent": map[string]any{
+					"agent_status": "unknown", "launch_pending": false, "interactive_ready": false,
+				}}, nil
+			}
+			return map[string]any{"agent": map[string]any{"agent_status": "idle", "interactive_ready": true}}, nil
+		case "agent.prompt":
+			return map[string]any{"ok": true}, nil
+		}
+		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
+	})
+	c := newHerdrClient(sock)
+	if err := c.promptWhenReady(ctx, "pn1", "go", 3*time.Second); err != nil {
+		t.Fatalf("promptWhenReady = %v", err)
+	}
+	prompts := 0
+	for _, call := range seen() {
+		if call.Method == "agent.prompt" {
+			prompts++
+		}
+	}
+	if gets < 3 || prompts != 1 {
+		t.Fatalf("agent.get calls = %d, prompts = %d; want readiness first and one prompt", gets, prompts)
+	}
+}
+
+func TestPromptWhenReadyStopsOnBlockedStartup(t *testing.T) {
+	ctx := context.Background()
+	sock, seen := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		if method == "agent.get" {
+			return map[string]any{"agent": map[string]any{"agent_status": "blocked", "agent": "claude"}}, nil
+		}
+		return map[string]any{"ok": true}, nil
+	})
+	c := newHerdrClient(sock)
+	err := c.promptWhenReady(ctx, "pn1", "go", 3*time.Second)
+	if err == nil || !containsAll(err.Error(), "blocked", "pn1") {
+		t.Fatalf("promptWhenReady = %v, want a blocked startup error", err)
+	}
+	for _, call := range seen() {
+		if call.Method == "agent.prompt" {
+			t.Fatalf("prompt sent to blocked agent: %+v", call)
+		}
+	}
+}
+
+// agent.start waits inside herdr for the agent to become interactive, so its
+// socket call must outlive the ordinary short RPC timeout.
+func TestStartAgentOutlivesDefaultRPCTimeout(t *testing.T) {
+	old := herdrCallTimeout
+	herdrCallTimeout = 30 * time.Millisecond
+	defer func() { herdrCallTimeout = old }()
+	sock, _ := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		if method == "agent.start" {
+			time.Sleep(150 * time.Millisecond)
+			return map[string]any{"ok": true}, nil
+		}
+		return map[string]any{"ok": true}, nil
+	})
+	c := newHerdrClient(sock)
+	if err := c.startAgent(context.Background(), "pn1", "claude", "worker", 5*time.Second); err != nil {
+		t.Fatalf("startAgent = %v, want the start wait to outlive the default RPC timeout", err)
 	}
 }
