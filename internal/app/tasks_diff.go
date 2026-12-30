@@ -281,7 +281,7 @@ func (a *App) taskDiffHeader(t *tasksOverview, path string) {
 	).Children(func() {
 		ui.Icon(icon("file")).Style(s.Width(12), s.Height(12), s.TextColor(a.pal.Text3), s.NoShrink(true))
 		ui.Text(label).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-		ui.Row().Style(s.Gap(Space4), s.Padding(0), s.Radius(RadiusPill), s.Background(a.pal.Elevated), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Gap(Space4), s.Padding(0), s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()), s.NoShrink(true)).Children(func() {
 			a.diffModeButton("unified", S("tasks.diff.unified"), t.diffMode != "split", func() {
 				t.diffMode = "unified"
 				a.refresh()
@@ -461,7 +461,7 @@ func (a *App) taskSectionLabel(iconName, label string, count int) {
 		if count > 0 {
 			ui.Text(strconv.Itoa(count)).Style(
 				s.FontSize(10), s.TextColor(a.pal.Text3), s.Padding(0, Space4),
-				s.Radius(RadiusPill), s.Background(a.pal.Elevated), s.NoShrink(true),
+				s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()), s.NoShrink(true),
 			)
 		}
 	})

@@ -792,9 +792,9 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 			// render as Markdown; a person's own messages take the accent-tinted
 			// bubble so they stand apart from the bot's replies at a glance.
 			if taskMessage(ev.Kind) || ev.Kind == "task.created" {
-				bg := a.pal.Elevated
+				bg := a.pal.tasksCardFill()
 				if ev.Kind == "task.comment" || ev.Kind == "task.steer" {
-					bg = a.pal.Bubble
+					bg = a.pal.Bubble.Alpha(.88)
 				}
 				ui.Column().Style(
 					s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8, Space12), s.Radius(RadiusControl), s.Background(bg),

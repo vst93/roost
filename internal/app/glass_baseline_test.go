@@ -102,3 +102,38 @@ func TestGlassBaselineRadii(t *testing.T) {
 		t.Fatalf("radii = %g/%g/%g/%g, want 20/14/10/999", RadiusPanel, RadiusCard, RadiusControl, RadiusPill)
 	}
 }
+
+// The Tasks window is a real glass shell with its nested surfaces kept
+// translucent but cheap: the shell, sidebar, drawer and form carry refraction,
+// while lanes and cards are semi-transparent fills so the board does not blur
+// dozens of cards per frame.
+func TestTasksGlassMaterials(t *testing.T) {
+	for _, pal := range []Palette{Dark(), Light()} {
+		shell := pal.tasksWindowGlass()
+		if !shell.refract || shell.tint.A >= 255 || shell.clarity <= 0 {
+			t.Errorf("%v: tasks window shell is not lightly translucent glass: %+v", pal.isLight(), shell)
+		}
+		if shell.tint.R != pal.Panel.R || shell.tint.G != pal.Panel.G || shell.tint.B != pal.Panel.B {
+			t.Errorf("%v: tasks window shell tint should be Panel", pal.isLight())
+		}
+		for name, surface := range map[string]chromeGlass{
+			"sidebar": pal.tasksSidebarGlass(),
+			"drawer":  pal.tasksDrawerGlass(),
+			"dialog":  pal.tasksDialogGlass(),
+		} {
+			if !surface.refract || surface.tint.A >= 255 || surface.rim.A == 0 {
+				t.Errorf("%v: tasks %s is not glass: %+v", pal.isLight(), name, surface)
+			}
+		}
+		if lane := pal.tasksLaneFill(); lane.A == 0 || lane.A == 255 {
+			t.Errorf("%v: tasks lane fill should be translucent, got %v", pal.isLight(), lane)
+		}
+		card := pal.tasksCardFill()
+		if card.A == 0 || card.A == 255 {
+			t.Errorf("%v: tasks card fill should be translucent, got %v", pal.isLight(), card)
+		}
+		if hover := pal.tasksCardHoverFill(); hover == card {
+			t.Errorf("%v: tasks card hover does not move its face", pal.isLight())
+		}
+	}
+}

@@ -157,7 +157,7 @@ func (a *App) tasksSideHeader(label string, collapsed bool, count int, onToggle 
 		})
 		head.OnClick(onToggle)
 		if onAdd != nil {
-			add := bareIconSquare("plus", addLabel, a.actionSize())
+			add := a.glassIconSquare("plus", addLabel, a.actionSize())
 			add.OnClick(onAdd)
 		}
 	})

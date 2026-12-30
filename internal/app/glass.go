@@ -344,6 +344,81 @@ func (p Palette) historyGlassHover() chromeGlass {
 	return surface
 }
 
+// tasksWindowGlass is the desktop Tasks window's own pane. The page behind it
+// shows through faintly instead of being replaced by an opaque sheet: the
+// material mists and bends the backdrop, and Clarity keeps a pane this large
+// readable without turning it into a solid slab of frost. The tint is Panel
+// rather than Elevated so the window stays the board's base tone.
+func (p Palette) tasksWindowGlass() chromeGlass {
+	opacity := float32(.78)
+	if p.isLight() {
+		opacity = .82
+	}
+	return chromeGlass{
+		tint: p.Panel.Alpha(opacity), rim: p.glassRim(),
+		refract: true, clarity: .35,
+	}
+}
+
+// tasksSidebarGlass is the Tasks sidebar lens: a clearer pane raised a step
+// above the window, so the spaces and views read as their own floating sheet
+// rather than a flat band painted on the window.
+func (p Palette) tasksSidebarGlass() chromeGlass {
+	if p.isLight() {
+		// The light glass tone lifts a pale backdrop almost to white before
+		// the tint lands, so an Elevated tint has no step left to show. A low
+		// black tint puts the light sidebar a visible step below the window,
+		// as the main sidebar lens does over its canvas.
+		return chromeGlass{tint: s.RGBA(0, 0, 0, .07), rim: p.glassRim(), refract: true, clarity: .25}
+	}
+	surface := p.glassSurface(.46, .42)
+	surface.clarity = .25
+	return surface
+}
+
+// tasksDrawerGlass is the detail drawer floating over the board. It is closer
+// to a dialog than to the sidebar lens because it covers the board while a
+// ticket is read, so a little more frost keeps its text clear.
+func (p Palette) tasksDrawerGlass() chromeGlass {
+	surface := p.glassSurface(.82, .78)
+	surface.clarity = .15
+	return surface
+}
+
+// tasksDialogGlass is the form card floating over the Tasks window.
+func (p Palette) tasksDialogGlass() chromeGlass {
+	return p.glassSurface(.80, .76)
+}
+
+// tasksLaneFill is a board column's recessed trough: lighter over the window in
+// the light theme, darker in the dark, so the columns read as channels cut into
+// the glass sheet.
+func (p Palette) tasksLaneFill() s.Color {
+	return p.Bg.Alpha(.42)
+}
+
+// tasksCardFill is a ticket card nested in a lane or list. It is a translucent
+// raised face rather than a second sheet of refracted glass: the cards are
+// dense and sit on the material, and keeping them flat fills lets the board
+// scroll smoothly while the window, sidebar and drawer carry the refraction.
+func (p Palette) tasksCardFill() s.Color {
+	if p.isLight() {
+		return p.Elevated.Alpha(.78)
+	}
+	return p.Elevated.Alpha(.72)
+}
+
+// tasksCardHoverFill is the card fill with the same hover wash as every other
+// control, composited so the card stays a raised face instead of dropping to a
+// bare wash.
+func (p Palette) tasksCardHoverFill() s.Color {
+	return p.hoverWash().Over(p.tasksCardFill())
+}
+
+func (p Palette) tasksCardPressFill() s.Color {
+	return p.pressWash().Over(p.tasksCardFill())
+}
+
 // switchTrack is the trough a switch's knob slides in.
 //
 // A switch is a small piece of the same glass: the track is a pane with the material's

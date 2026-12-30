@@ -49,7 +49,7 @@ func (a *App) tasksPhoneFormShell(title string, back func(), body func()) {
 	)
 	outer.Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			b := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
+			b := a.glassIconSquare("chevron-left", S("tasks.back"), a.actionSize())
 			b.OnClick(back)
 			ui.Text(title).Style(
 				s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
@@ -105,7 +105,7 @@ func (a *App) tasksPhoneTopBar(t *tasksOverview) {
 		)
 		a.tasksPhoneSpaceButton(t)
 		if t.space != "" {
-			add := bareIconSquare("plus", S("tasks.new"), a.actionSize())
+			add := a.glassIconSquare("plus", S("tasks.new"), a.actionSize())
 			add.OnClick(func() { a.openTaskCreate() })
 		}
 	})
@@ -128,8 +128,8 @@ func (a *App) tasksPhoneSpaceButton(t *tasksOverview) {
 	btn := ui.Row().Style(
 		s.MinHeight(a.actionSize()), s.MinWidth(a.actionSize()), s.MaxWidth(s.Percent(55)),
 		s.Gap(Space4), s.Align(s.Center), s.Padding(Space4, Space8),
-		s.Radius(RadiusPill), s.Background(a.pal.Elevated),
-	).Label(S("tasks.phone.spaceSwitch"))
+		s.Radius(RadiusPill),
+	).Material(a.pal.glassSurface(.52, .48)).Label(S("tasks.phone.spaceSwitch"))
 	btn.Children(func() {
 		ui.Text(name).Style(s.FontSize(13), s.TextColor(a.pal.AccentText), s.MinWidth(0), s.SingleLine(true), s.MaxLines(1), s.Ellipsis("…"))
 		ui.Icon(icon("chevron-down")).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(a.pal.AccentText))
@@ -315,7 +315,7 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 	}
 	card := ui.Box().Key(tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space12, Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.Elevated), s.Pressed(s.Background(a.pal.hoverWash())),
+		s.Background(a.pal.tasksCardFill()), s.Pressed(s.Background(a.pal.tasksCardPressFill())),
 	)
 	card.Children(func() {
 		ui.Row().Style(s.Gap(Space12), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -373,7 +373,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 			d := t.detail
 			ui.Column().Style(s.Width(s.Fill), s.Gap(Space8), s.Padding(0, Space16, 0, 0)).Children(func() {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
+					back := a.glassIconSquare("chevron-left", S("tasks.back"), a.actionSize())
 					back.OnClick(func() { a.closeTaskDetail() })
 					// Keep dismissal off the scroll view and away from the menu buttons.
 					header := ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(a.actionSize()), s.Justify(s.Center))
@@ -464,7 +464,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 // tasksPhoneDetailMenu is the detail page's overflow menu: open the run's
 // session, stop a running task, or edit a backlog one.
 func (a *App) tasksPhoneDetailMenu(t *tasksOverview) {
-	btn := bareIconSquare("more", S("tasks.phone.actions"), a.actionSize())
+	btn := a.glassIconSquare("more", S("tasks.phone.actions"), a.actionSize())
 	last, hasRun := latestTaskRun(t)
 	a.menuButton(btn, func(m *appMenu) {
 		d := t.detail
