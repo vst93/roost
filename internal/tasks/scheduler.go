@@ -725,7 +725,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 					reused = true
 				} else {
 					_ = ForceRemoveWorktree(ctx, sp.BaseDir, wtPath)
-					_ = DeleteBranch(ctx, sp.BaseDir, branch)
+					_ = DeleteBranch(ctx, sp.BaseDir, branch, target)
 				}
 			}
 		}
