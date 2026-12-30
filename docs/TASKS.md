@@ -252,6 +252,11 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   「整页替换」改成浮在窗口上的卡片（桌面 560–620 宽，滚动组件独立），背后的列表/详情不动。
 - **为什么输入框以前会跳**：表单签名里带进了标题/名字等文本框的值，每打一个字整页重建；
   表单卡片只按「哪张卡 + 忙碌/报错」定 key，输入内容不进 key。
+- **任务详情底部输入框为什么不用单行 `TextInput`**：它是给 Bot 的消息编辑器，和对话 composer 同一套交互：
+  有界原生 `TextArea`（1–8 行，随文本增长并在内部滚动），默认 Enter 换行、Ctrl/⌘+Enter 发送，并遵循
+  「回车发送消息」偏好；提交取原生编辑器当前文本（`key.Text()`），不等下一次绑定。单行 `TextInput` 的
+  `OnSubmit` 把普通 Enter 当发送，macOS 微信语音输入在组合/提交时会带 Return 或换行，容易提前发送、
+  丢掉换行或提交上一版草稿。门禁 `TestTaskDetailComposerMatchesChatComposer`。
 - 手机端表单仍是整页（移动端惯例），桌面端为对话框；两边共用表单构建函数。
 
 ## ADR-14 自动续跑、会话/工作区复用与 Agent 模型配置（tasks12）
@@ -391,9 +396,10 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **空改动也能通过**：客户端原来在 `CandidateSHA == ""` 时拒绝 approve（`noCandidate`），只回答不改文件的
   任务因此卡在 Review 点不动；现在放行，由服务端决定要不要合并。
 - **消息框统一成对话框**：删除「让他改 / 只记一条」「引导 / 追加说明」模式 chips 与 `followMode` 字段；
-  底部是一个圆角输入框 + 发送按钮，回车发送，动作由状态决定（`followActionFor`）：running → steer、
-  review → request_changes、queued/integrating → comment、其余 → followup。占位文案与按钮标签跟着动作走
-  （review 的按钮就是「请求修改」）。手机端发送按钮独占一行，避免长标签挤扁输入框。
+  底部是一个圆角消息编辑器 + 发送按钮，多行有界 `TextArea` 与对话 composer 一致（默认 Enter 换行、
+  Ctrl/⌘+Enter 发送并遵循偏好；不再用单行输入框的普通 Enter 提交），动作由状态决定（`followActionFor`）：
+  running → steer、review → request_changes、queued/integrating → comment、其余 → followup。占位文案与
+  按钮标签跟着动作走（review 的按钮就是「请求修改」）。手机端发送按钮独占一行，避免长标签挤扁输入框。
 - **动态时间线**：Activity 不再是 `#seq kind {json}`，而是圆点 + 轨道 + 「标签 · 时间 · 一句人话」；
   `task.state`/`run.state` 显示 `A → B`，留言与 Bot 回复是气泡，重试/通过/合并/推送/超时/中断/清理各有标签
   与颜色；未知事件把 JSON 拆成 `k: v` 一行而不是原文。Run 状态有 `tasks.runstate.*` 中英文案。

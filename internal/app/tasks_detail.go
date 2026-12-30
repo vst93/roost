@@ -291,10 +291,14 @@ func (a *App) taskHasCandidate(t *tasksOverview) bool {
 	return last.Delivery.CandidateSHA != "" || last.Delivery.SourceSHA != ""
 }
 
-// taskDetailFollowUp is the dialog at the bottom of the detail: a regular
-// message box whose placeholder and send label say what sending does in the
-// task's state (guide a running bot, ask for changes on review, start a settled
-// task again). Enter sends it.
+// taskDetailFollowUp is the dialog at the bottom of the detail: the same kind
+// of message editor as the conversation composer, with a placeholder and send
+// label that say what sending does in the task's state (guide a running bot,
+// ask for changes on review, start a settled task again). It is a bounded
+// multiline TextArea: plain Enter adds a line and the composer's submit chord
+// sends, as it does in the conversation. A single-line TextInput here breaks
+// composition and voice input on macOS (WeChat's voice input commits with
+// Return/newlines, and its plain Enter submitted early or read a stale draft).
 func (a *App) taskDetailFollowUp(t *tasksOverview) {
 	if t.detail == nil {
 		return
@@ -309,24 +313,54 @@ func (a *App) taskDetailFollowUp(t *tasksOverview) {
 	if t.followUpBusy {
 		button = S("tasks.follow.sending")
 	}
+	enterSends := a.composerEnterSends()
+	returnKey := ui.ReturnDefault
+	if enterSends {
+		returnKey = ui.ReturnSend
+	}
+	keys := fmt.Sprintf(S("composer.newlineKey"), composerModifierLabel())
+	if enterSends {
+		keys = fmt.Sprintf(S("composer.sendKey"), composerModifierLabel())
+	}
+	_, winH := windowSize()
 	box := ui.Column().Style(
 		s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8), s.Radius(RadiusPanel),
 	).Material(a.pal.barSurface())
 	box.Children(func() {
 		input := func() {
-			in := a.textInput(sig)
+			in := a.textArea(sig)
 			in.Placeholder(placeholder)
-			in.Label(S("tasks.composer.label"))
-			in.OnSubmit(func() {
-				if t.followUpBusy {
-					return
-				}
-				a.sendTaskFollowUp()
-			})
+			in.Label(S("tasks.composer.label")).Description(keys)
+			in.Lines(1, 8).ReturnKey(returnKey)
 			in.Element = in.Element.Style(
-				s.Grow(1), s.MinWidth(0), s.Padding(0, Space4), s.Height(TouchTarget),
-				s.BorderWidth(0), s.Background(s.Transparent), s.FontSize(FontInput),
+				s.Grow(1), s.MinWidth(0), s.MinHeight(TouchTarget),
+				s.MaxHeight(composerEditorMaxHeight(winH)), s.Padding(Space8, Space4),
+				s.FixedLineHeight(21), s.FontSize(FontInput), s.Radius(RadiusControl),
+				s.BorderWidth(0), s.BorderColor(s.Transparent), s.Background(s.Transparent),
 			)
+			in.OnTextKey(func(key ui.TextKey) bool {
+				if a.composerSubmitChord(key.Key, key.Mods) {
+					if t.followUpBusy {
+						return true
+					}
+					// Take the native editor's text before the next binding
+					// pass: voice input commits and presses Return in one go,
+					// so the watched field can still hold the previous draft.
+					text := key.Text()
+					if text != sig.Peek() {
+						sig.Set(text)
+					}
+					t.followUp = text
+					a.sendTaskFollowUp()
+					return true
+				}
+				if enterSends && key.Key == ui.KeyEnter && (key.Mods == ui.Ctrl || key.Mods == ui.Cmd) {
+					start, end := in.TextSelection()
+					in.ReplaceText(start, end, "\n")
+					return true
+				}
+				return a.handleShortcutKey(key.Mods, key.Key)
+			})
 		}
 		sendBtn := func() ui.Element {
 			var send ui.Element
