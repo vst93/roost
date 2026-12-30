@@ -536,6 +536,13 @@ type App struct {
 	taskScrollCancel           func()
 	taskDragHint               string
 	taskDragHintSeq            int
+	taskSideRects              map[string]ui.Element
+	taskSideDragKind           string
+	taskSideDragID             string
+	taskSideDragStartX         float32
+	taskSideDragStartY         float32
+	taskSideDragActive         bool
+	taskSideDragEndAt          time.Time
 	sidebarResizeSnap          bool
 	wideLayout                 bool
 	sidebarNav                 sidebarState

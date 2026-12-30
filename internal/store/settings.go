@@ -126,6 +126,14 @@ type Settings struct {
 	// TasksDrawerWidth is the desktop task detail drawer width in DIPs. Zero
 	// uses the default.
 	TasksDrawerWidth float32 `json:"tasks_drawer_width,omitempty"`
+	// TasksSpaceOrder and TasksAgentOrder keep the sidebar's dragged order of
+	// task spaces and bots. Missing ids fall back to the server's order.
+	TasksSpaceOrder []string `json:"tasks_space_order,omitempty"`
+	TasksAgentOrder []string `json:"tasks_agent_order,omitempty"`
+	// TasksSpacesCollapsed and TasksAgentsCollapsed remember whether the
+	// sidebar's space and bot sections are folded away.
+	TasksSpacesCollapsed bool `json:"tasks_spaces_collapsed,omitempty"`
+	TasksAgentsCollapsed bool `json:"tasks_agents_collapsed,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
 	// ThinkingDisplay is how an agent's thinking rows show: empty/"" is
@@ -203,6 +211,8 @@ func cloneSettings(s Settings) Settings {
 	}
 	s.InventoryOrder = append([]string(nil), s.InventoryOrder...)
 	s.InventoryHidden = append([]string(nil), s.InventoryHidden...)
+	s.TasksSpaceOrder = append([]string(nil), s.TasksSpaceOrder...)
+	s.TasksAgentOrder = append([]string(nil), s.TasksAgentOrder...)
 	if s.Shortcuts != nil {
 		m := make(map[string]string, len(s.Shortcuts))
 		for k, v := range s.Shortcuts {

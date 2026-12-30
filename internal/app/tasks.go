@@ -360,9 +360,10 @@ type tasksOverview struct {
 	spaces []tasks.Space
 	list   []tasks.Task
 	// explain holds the dispatch explanation for queued tasks in the queue
-	// view; queueRuns holds the latest run of each running task.
-	explain   map[string]tasks.TaskExplain
-	queueRuns map[string]tasks.Run
+	// view; queueRuns holds the latest run of each listed task for cards.
+	explain      map[string]tasks.TaskExplain
+	queueRuns    map[string]tasks.Run
+	cardRunsSeen map[string]string
 	// Inbox is read with every refresh so the view switch can show its open
 	// count even while another view is open.
 	inbox       []tasks.InboxItem
@@ -628,6 +629,9 @@ func (a *App) openTasks() {
 	if t.querySig == nil {
 		t.querySig = ui.NewSignal(t.query)
 	}
+	if t.view == "" {
+		t.view = "board"
+	}
 	if t.cardsScroll == nil {
 		t.cardsScroll = ui.NewScrollState()
 	}
@@ -662,6 +666,7 @@ func (a *App) openTasks() {
 			t.list = nil
 			t.explain = nil
 			t.queueRuns = nil
+			t.cardRunsSeen = nil
 			t.loaded = false
 			t.task = ""
 			t.detail = nil
@@ -990,6 +995,7 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 	t.list = nil
 	t.explain = nil
 	t.queueRuns = nil
+	t.cardRunsSeen = nil
 	t.loaded = false
 	t.host = nil
 	t.hostErr = ""
@@ -1031,6 +1037,9 @@ func (a *App) selectTasksSpace(id string) {
 	}
 	if t.view == "inbox" || t.view == "queue" {
 		t.view = t.spaceView
+		if t.view == "" {
+			t.view = "board"
+		}
 		if t.space == id {
 			a.refreshTasks()
 			return
@@ -1043,6 +1052,7 @@ func (a *App) selectTasksSpace(id string) {
 	t.list = nil
 	t.explain = nil
 	t.queueRuns = nil
+	t.cardRunsSeen = nil
 	t.filter = ""
 	t.query = ""
 	t.querySig = nil
@@ -1102,6 +1112,7 @@ func (a *App) refreshTasks() {
 		t.list = nil
 		t.explain = nil
 		t.queueRuns = nil
+		t.cardRunsSeen = nil
 		t.inbox = nil
 		t.inboxCounts = tasks.InboxCounts{}
 		t.inboxErr = ""
@@ -1137,8 +1148,13 @@ func (a *App) refreshTasks() {
 		return
 	}
 	space := t.space
-	queueView := t.view == "queue"
-	listView := t.view == "" || t.view == "list"
+	view := effectiveTasksView(t.view)
+	queueView := view == "queue"
+	listView := view == "list"
+	boardView := view == "board"
+	prevRuns := t.queueRuns
+	prevSeen := t.cardRunsSeen
+	skipCardRefresh := t.task != ""
 	parent := a.ctx
 	if parent == nil {
 		parent = context.Background()
@@ -1193,9 +1209,13 @@ func (a *App) refreshTasks() {
 			}
 		}
 		var queueRuns map[string]tasks.Run
+		var cardRunsSeen map[string]string
 		if err == nil && space != "" {
-			if queueView || listView {
+			switch {
+			case queueView:
 				queueRuns = fetchQueueDetails(ctx, cl, list, explain)
+			case listView || boardView:
+				queueRuns, cardRunsSeen = fetchCardRuns(ctx, cl, list, prevRuns, prevSeen, skipCardRefresh)
 			}
 		}
 		hr := <-hostCh
@@ -1231,18 +1251,32 @@ func (a *App) refreshTasks() {
 				cur.queueRuns = nil
 			} else {
 				cur.loaded = true
-				cur.spaces = spaces
+				var spaceOrder, agentOrder []string
+				if a.settings != nil {
+					st := a.settings.Get()
+					spaceOrder, agentOrder = st.TasksSpaceOrder, st.TasksAgentOrder
+				}
+				cur.spaces = orderSpaces(spaces, spaceOrder)
+				if len(agentOrder) > 0 && len(agents) > 0 {
+					rank := make(map[string]int, len(agentOrder))
+					for i, id := range agentOrder {
+						rank[id] = i
+					}
+					sortByRank(agents, func(ag tasks.Agent) string { return ag.ID }, rank)
+				}
 				cur.agents = agents
 				cur.list = list
 				if queueView {
 					cur.explain = explain
 					cur.queueRuns = queueRuns
-				} else if listView {
+				} else if listView || boardView {
 					cur.explain = nil
 					cur.queueRuns = queueRuns
+					cur.cardRunsSeen = cardRunsSeen
 				} else {
 					cur.explain = nil
 					cur.queueRuns = nil
+					cur.cardRunsSeen = nil
 				}
 			}
 			if err != nil {
@@ -2428,11 +2462,17 @@ func (a *App) tasksPageContent() {
 	})
 }
 
-// tasksPageHeader is the page's top bar: back arrow, title and refresh.
+// tasksPageHeader is the window's slim top bar: back arrow on phones, the
+// title and the compact refresh/close actions. Keeping it one short row leaves
+// the vertical room for the spaces sidebar and the ticket cards.
 func (a *App) tasksPageHeader() {
-	padX := float32(Space24)
+	padX := float32(Space16)
 	if a.phone() {
 		padX = Space16
+	}
+	btnSize := a.actionSize()
+	if !a.phone() && btnSize > 28 {
+		btnSize = 28
 	}
 	head := ui.Column().Style(s.Width(s.Fill), s.Gap(0))
 	head.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -2443,21 +2483,21 @@ func (a *App) tasksPageHeader() {
 	})
 	head.Children(func() {
 		ui.Row().Style(
-			s.Width(s.Fill), s.Padding(Space16, padX, Space12, padX), s.Gap(Space12), s.Align(s.Center),
+			s.Width(s.Fill), s.Padding(Space4, padX, Space4, padX), s.Gap(Space8), s.Align(s.Center),
 		).Children(func() {
 			if a.phone() {
 				back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
 				back.OnClick(func() { a.backTasks() })
 			}
 			ui.Text(S("tasks.title")).Style(
-				s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+				s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
 				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
 			)
-			a.glassIconSquare("refresh", S("tasks.refresh"), a.actionSize()).OnClick(func() {
+			a.glassIconSquare("refresh", S("tasks.refresh"), btnSize).OnClick(func() {
 				a.refreshTasksNow()
 			})
 			if !a.phone() {
-				closeBtn := bareIconSquare("close", S("tasks.close"), a.actionSize())
+				closeBtn := bareIconSquare("close", S("tasks.close"), btnSize)
 				closeBtn.OnClick(func() { a.closeTasks() })
 			}
 		})
@@ -2466,7 +2506,7 @@ func (a *App) tasksPageHeader() {
 
 // tasksPageBody pads the page content and leaves room for the phone dock.
 func (a *App) tasksPageBody() {
-	padX, top, bottom := float32(Space24), float32(Space16), float32(Space16)
+	padX, top, bottom := float32(Space16), float32(Space8), float32(Space12)
 	if a.phone() {
 		// The tasks page is its own screen: the phone list's bottom dock is not
 		// under it, so reserving the dock's room left a blank band below the
@@ -2490,6 +2530,11 @@ func (a *App) tasksSignature() string {
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
 	fmt.Fprintf(&b, "dh:%d|", a.taskDragHintSeq)
 	fmt.Fprintf(&b, "u:%d|", a.taskUndoSeq)
+	if a.settings != nil {
+		st := a.settings.Get()
+		fmt.Fprintf(&b, "side:%t:%t:%s:%s|", st.TasksSpacesCollapsed, st.TasksAgentsCollapsed,
+			strings.Join(st.TasksSpaceOrder, ","), strings.Join(st.TasksAgentOrder, ","))
+	}
 	if t.host != nil {
 		fmt.Fprintf(&b, "h:%t:%d:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued, t.host.MaxConcurrency)
 	}
@@ -2615,15 +2660,11 @@ func (a *App) tasksHostBar(t *tasksOverview) {
 		}
 		a.updateHost(map[string]any{"max_concurrency": n})
 	})
-	status := S("tasks.host.active")
-	statusColor := a.pal.Text2
-	if h.Paused {
-		status = S("tasks.host.paused")
-		statusColor = a.pal.Working
-	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		ui.Text(S("tasks.host.running")+" "+fmt.Sprintf("%d/%d", h.Active, h.MaxConcurrency)).Style(s.FontSize(12), s.TextColor(a.pal.Text))
-		ui.Text(status).Style(s.FontSize(12), s.TextColor(statusColor))
+		ui.Text(S("tasks.host.running")+" "+strconv.Itoa(h.Active)).Style(s.FontSize(12), s.TextColor(a.pal.Text))
+		if h.Paused {
+			ui.Text(S("tasks.host.paused")).Style(s.FontSize(12), s.TextColor(a.pal.Working))
+		}
 		a.taskSelect("tasks.host.concurrency", concSig, func() []string { return taskHostConcurrencyChoices(h.MaxConcurrency) }).Style(s.Width(78))
 		label := S("tasks.host.pause")
 		if h.Paused {
@@ -2676,19 +2717,16 @@ func (a *App) tasksMobileStats(t *tasksOverview) {
 		statCell(active, S("tasks.stats.running"))
 		statCell(queued, S("tasks.stats.queued"))
 	})
-	status := S("tasks.host.active")
-	statusColor := a.pal.Text2
-	if paused {
-		status = S("tasks.host.paused")
-		statusColor = a.pal.Working
-	}
 	label := S("tasks.host.pause")
 	if paused {
 		label = S("tasks.host.resume")
 	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(statusColor), s.NoShrink(true))
-		ui.Text(status).Style(s.FontSize(12), s.TextColor(statusColor), s.Grow(1), s.MinWidth(0))
+		if paused {
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.pal.Working), s.NoShrink(true))
+			ui.Text(S("tasks.host.paused")).Style(s.FontSize(12), s.TextColor(a.pal.Working), s.MaxLines(1))
+		}
+		ui.Box().Style(s.Grow(1))
 		btn := a.button(label).Disabled(t.hostBusy)
 		btn.OnClick(func() {
 			if t.hostBusy {
@@ -2757,6 +2795,9 @@ func (a *App) tasksBody() {
 	if a.phone() {
 		a.tasksPhone(t)
 		return
+	}
+	if t.view == "" {
+		t.view = "board"
 	}
 	if t.err != "" {
 		ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
@@ -2865,16 +2906,25 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 	})
 }
 
+// effectiveTasksView resolves the unset view: the board is the default for a
+// space, while an explicit list/board/queue/inbox keeps its own choice.
+func effectiveTasksView(view string) string {
+	if view == "" {
+		return "board"
+	}
+	return view
+}
+
 // The space switch only changes presentation. The sidebar owns the inbox
 // and queue, which both need a fresh request when opened.
 func (a *App) tasksViewSwitch(t *tasksOverview) {
 	selected := 0
-	if t.view == "board" {
+	if t.view == "list" {
 		selected = 1
 	}
 	a.glassSegmented(ui.NewSignal(selected), func(i int) {
-		a.selectTasksView([]string{"list", "board"}[i])
-	}, nil, S("tasks.view.list"), S("tasks.view.board")).Style(s.Width(154), s.NoShrink(true))
+		a.selectTasksView([]string{"board", "list"}[i])
+	}, nil, S("tasks.view.board"), S("tasks.view.list")).Style(s.Width(154), s.NoShrink(true))
 }
 
 // inboxKindIcon is the drawing shown at the left of an inbox row.
@@ -3547,6 +3597,98 @@ func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task,
 	return runs
 }
 
+// fetchCardRuns reads the newest run of each listed task so cards can show
+// the branch and workspace id the task is working in. A task whose revision
+// and state did not change since the last read reuses its cached run, so
+// polling does not fan out detail reads every tick.
+func fetchCardRuns(ctx context.Context, cl *tasks.Client, list []tasks.Task, prev map[string]tasks.Run, prevSeen map[string]string, skipActive bool) (map[string]tasks.Run, map[string]string) {
+	seen := make(map[string]string, len(prevSeen)+len(list))
+	for id, key := range prevSeen {
+		seen[id] = key
+	}
+	runs := make(map[string]tasks.Run, len(list))
+	targets := make([]tasks.Task, 0, len(list))
+	for _, tk := range list {
+		if tk.ID == "" {
+			continue
+		}
+		key := strconv.FormatInt(tk.Revision, 10) + "|" + string(tk.State)
+		if prevSeen != nil && prevSeen[tk.ID] == key {
+			run, hasRun := prev[tk.ID]
+			active := tk.State == tasks.StateQueued || tk.State == tasks.StateRunning || tk.State == tasks.StateIntegrating
+			located := hasRun && (run.Workspace.Branch != "" || run.Workspace.WorkspaceID != "")
+			if skipActive || !active || located {
+				if hasRun {
+					runs[tk.ID] = run
+				}
+				continue
+			}
+		}
+		if run, ok := prev[tk.ID]; ok {
+			runs[tk.ID] = run
+		}
+		targets = append(targets, tk)
+	}
+	keys := make(map[string]string, len(targets))
+	for _, tk := range targets {
+		keys[tk.ID] = strconv.FormatInt(tk.Revision, 10) + "|" + string(tk.State)
+	}
+	if len(targets) > 80 {
+		targets = targets[:80]
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 8)
+	for _, tk := range targets {
+		tk := tk
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			_, rs, err := cl.GetTask(ctx, tk.ID)
+			if err != nil {
+				return
+			}
+			latest, has := tasks.Run{}, false
+			if len(rs) > 0 {
+				latest, has = rs[len(rs)-1], true
+				for _, r := range rs {
+					if r.State == tasks.RunRunning || r.State == tasks.RunStarting {
+						latest = r
+					}
+				}
+			}
+			mu.Lock()
+			seen[tk.ID] = keys[tk.ID]
+			if has {
+				runs[tk.ID] = latest
+			}
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return runs, seen
+}
+
+// taskCardRef is the card footer's identity line: the task's number, then the
+// branch and herdr workspace id from its latest run when there is one, so a
+// ticket can be matched against herdr and git at a glance.
+func (a *App) taskCardRef(t *tasksOverview, tk tasks.Task) string {
+	parts := []string{taskNumberLabel(tk)}
+	if t != nil {
+		if run, ok := t.queueRuns[tk.ID]; ok {
+			if branch := strings.TrimSpace(run.Workspace.Branch); branch != "" {
+				parts = append(parts, branch)
+			}
+			if ws := strings.TrimSpace(run.Workspace.WorkspaceID); ws != "" {
+				parts = append(parts, ws)
+			}
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
 // taskCardMore is the small "⋯" control on a board or list card: it opens the
 // card's move menu without taking width from the title.
 func (a *App) taskCardMore(t *tasksOverview, tk tasks.Task) ui.Element {
@@ -3677,7 +3819,7 @@ func (a *App) taskCard(tk tasks.Task) {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				a.tasksStatePill(tk.State)
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-				ui.Text(taskNumberLabel(tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				ui.Text(a.taskCardRef(a.tasks, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 			})
 			if tk.Priority > 0 {
 				ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
@@ -3752,6 +3894,7 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 			if reply := a.tasks.lastReply[tk.ID]; reply != "" {
 				ui.Text("· "+taskReplySummary(reply)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			}
+			ui.Text(a.taskCardRef(t, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(2))
 		})
 	})
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
@@ -3808,7 +3951,7 @@ func taskSpaceMeta(sp tasks.Space) string {
 
 // tasksSpaceCard is one space in the desktop left column; while managing it
 // also offers edit and delete.
-func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
+func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) ui.Element {
 	selected := sp.ID == t.space && t.view != "inbox" && t.view != "queue"
 	card := ui.Box().Key(sp.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard), s.Gap(Space4),
@@ -3875,12 +4018,18 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
 			}
 		})
 	})
-	card.OnClick(func() { a.selectTasksSpace(sp.ID) })
+	card.OnClick(func() {
+		if time.Since(a.taskSideDragEndAt) < 300*time.Millisecond {
+			return
+		}
+		a.selectTasksSpace(sp.ID)
+	})
 	card = card.ContextMenu(func(um *ui.Menu) {
 		m := &appMenu{}
 		a.spaceMenu(t, sp)(m)
 		m.addTo(um)
 	})
+	return card
 }
 
 // spaceMenu is the actions offered for a space: edit, archive and delete.
@@ -3964,6 +4113,7 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 		s.Width(min(220, max(164, w*.235))), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
 		s.Background(a.pal.Bg.Alpha(.35)), s.Radius(RadiusCard), s.MinHeight(0), s.Height(s.Fill),
 	).Children(func() {
+		a.taskSideRects = map[string]ui.Element{}
 		ui.ScrollView().Key("tasks-side").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 				envs := a.usableTaskEnvs()
@@ -3996,28 +4146,8 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 						})
 					}
 				})
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					ui.Text(S("tasks.spaces.title")).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.Grow(1))
-					add := bareIconSquare("plus", S("tasks.spaces.new"), a.actionSize())
-					add.OnClick(func() { a.openSpaceForm("new") })
-				})
-				if t.spaceErr != "" {
-					ui.Text(t.spaceErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
-				}
-				if len(t.spaces) == 0 {
-					if !t.loading {
-						ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-					}
-				} else {
-					for _, sp := range t.spaces {
-						if sp.Archived && !t.managing {
-							continue
-						}
-						sp := sp
-						a.tasksSpaceCard(t, sp)
-					}
-				}
-				a.tasksAgentsSection(t)
+				a.tasksSidebarSpaces(t)
+				a.tasksSidebarAgents(t)
 			})
 		})
 		a.tasksHostBlock(t)
@@ -4048,18 +4178,18 @@ func (a *App) tasksHostBlock(t *tasksOverview) {
 		return
 	}
 	h := t.host
-	status := S("tasks.host.active")
-	statusColor := a.pal.Text2
-	if h.Paused {
-		status = S("tasks.host.paused")
-		statusColor = a.pal.Working
-	}
 	ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-		ui.Text(S("tasks.host.running")+" "+fmt.Sprintf("%d/%d", h.Active, h.MaxConcurrency)).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(1))
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(statusColor), s.NoShrink(true))
-			ui.Text(status).Style(s.FontSize(11), s.TextColor(statusColor), s.Grow(1), s.MaxLines(1))
-		})
+		running := S("tasks.host.running") + " " + strconv.Itoa(h.Active)
+		if h.Queued > 0 {
+			running += " · " + S("tasks.stats.queued") + " " + strconv.Itoa(h.Queued)
+		}
+		ui.Text(running).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(1))
+		if h.Paused {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.pal.Working), s.NoShrink(true))
+				ui.Text(S("tasks.host.paused")).Style(s.FontSize(11), s.TextColor(a.pal.Working), s.Grow(1), s.MaxLines(1))
+			})
+		}
 		label := S("tasks.host.pause")
 		if h.Paused {
 			label = S("tasks.host.resume")
@@ -4078,7 +4208,7 @@ func (a *App) tasksHostBlock(t *tasksOverview) {
 // task button and the chosen view's content.
 func (a *App) tasksMain(t *tasksOverview) {
 	ui.Column().Style(
-		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(Space16), s.Gap(Space12), s.Height(s.Fill),
+		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(Space12), s.Gap(Space8), s.Height(s.Fill),
 	).Children(func() {
 		a.taskDropGroups = make(map[tasks.State]ui.Element)
 		a.taskCards = make(map[string]ui.Element)
@@ -4091,7 +4221,7 @@ func (a *App) tasksMain(t *tasksOverview) {
 		if a.taskDragHint != "" {
 			ui.Text(a.taskDragHint).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(1))
 		}
-		switch t.view {
+		switch effectiveTasksView(t.view) {
 		case "inbox":
 			a.tasksInbox(t)
 		case "queue":
@@ -4190,7 +4320,7 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 				})
 			})
 		default:
-			if t.view == "board" {
+			if effectiveTasksView(t.view) == "board" {
 				a.tasksBoard(t, visible)
 			} else {
 				if t.cardsScroll == nil {
@@ -4388,7 +4518,7 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 						})
 					})
 				default:
-					if t.view == "board" {
+					if effectiveTasksView(t.view) == "board" {
 						a.tasksBoard(t, visible)
 					} else {
 						ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
@@ -4505,7 +4635,7 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Text(taskNumberLabel(tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0))
+				ui.Text(a.taskCardRef(t, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 				if tk.Priority > 0 {
 					ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
