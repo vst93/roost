@@ -85,10 +85,11 @@ type Settings struct {
 	// platform's modifier+Enter inserts a new line. It is off by default, so
 	// Enter makes a new line and Ctrl/Cmd+Enter sends.
 	EnterSends bool `json:"enter_sends,omitempty"`
-	// TerminalPadding is the native terminal's inner room around its cell grid.
-	// Zero values use the defaults of 16 DIPs horizontally and 12 vertically.
-	TerminalPaddingX float32 `json:"terminal_padding_x,omitempty"`
-	TerminalPaddingY float32 `json:"terminal_padding_y,omitempty"`
+	// TerminalPadding is the terminal's inner room around its cell grid. A
+	// missing field in an older settings file defaults to 16 DIPs horizontally
+	// and 12 vertically; an explicit zero is allowed and means no padding.
+	TerminalPaddingX float32 `json:"terminal_padding_x"`
+	TerminalPaddingY float32 `json:"terminal_padding_y"`
 	// TerminalKeysCollapsed remembers whether the phone terminal's floating
 	// key toolbar was left collapsed, so reopening the terminal keeps it out
 	// of the way.
@@ -293,10 +294,10 @@ func unmarshalSettings(data []byte, s *Settings) error {
 	if _, ok := fields["split_pane_focus"]; !ok || s.SplitPaneFocus == "" {
 		s.SplitPaneFocus = SplitPaneFocusGlass
 	}
-	if s.TerminalPaddingX == 0 {
+	if _, ok := fields["terminal_padding_x"]; !ok {
 		s.TerminalPaddingX = 16
 	}
-	if s.TerminalPaddingY == 0 {
+	if _, ok := fields["terminal_padding_y"]; !ok {
 		s.TerminalPaddingY = 12
 	}
 	return nil
