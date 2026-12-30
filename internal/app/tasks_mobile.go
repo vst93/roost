@@ -340,7 +340,7 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 	case len(a.taskEnvs()) == 0:
 		ui.Text(S("tasks.noEnv")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		return
-	case len(a.usableTaskEnvs()) == 0:
+	case len(a.usableTaskEnvs()) == 0 && !a.tasksHasSnapshot(t):
 		checking := false
 		for _, e := range a.taskEnvs() {
 			if !a.taskCaps[e.Source].Checked {
@@ -360,6 +360,10 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, Space12, 0)).Children(func() {
 				if t.loading && !t.loaded {
 					ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+					return
+				}
+				if len(t.spaces) == 0 && t.err != "" && !t.loaded {
+					a.tasksLoadRetry()
 					return
 				}
 				if len(t.spaces) == 0 {
@@ -386,6 +390,8 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 	switch {
 	case t.loading && !t.loaded:
 		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+	case len(t.list) == 0 && t.err != "" && !t.loaded:
+		a.tasksLoadRetry()
 	case len(t.list) == 0:
 		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
 	case len(visible) == 0:
@@ -682,7 +688,11 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 					ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
 				}
 				if d == nil {
-					ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+					if t.detailErr != "" {
+						a.button(S("tasks.refresh")).OnClick(func() { a.reloadTaskDetail(t.task) })
+					} else {
+						ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+					}
 				}
 			})
 			if d == nil {

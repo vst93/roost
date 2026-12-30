@@ -368,7 +368,7 @@ func taskChangesTabDisabled(t *tasksOverview) bool {
 	if t == nil {
 		return false
 	}
-	if t.changes != nil && t.changesErr == "" {
+	if t.changes != nil {
 		return len(t.changes.Files) == 0
 	}
 	d := t.detail
