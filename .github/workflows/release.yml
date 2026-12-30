@@ -176,6 +176,8 @@ jobs:
 
   build-macos:
     needs: prepare
+    # 预览版跳过 macOS：GitHub 托管 macOS runner 容量紧张，排队超时被取消会拖住整次发版。
+    if: needs.prepare.outputs.prerelease != 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -493,6 +495,9 @@ jobs:
       - build-linux
       - build-android
       - build-server
+    # 预览版跳过 build-macos（skipped），needs 里有 skipped job 时默认连 publish 一起跳过；
+    # 这里只排除失败/取消，让「只有 skip、没有失败」的情况照常发布。
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -507,6 +512,7 @@ jobs:
       - name: Assemble release assets
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
           set -euo pipefail
           mkdir -p assets
@@ -528,12 +534,14 @@ jobs:
               exit 1
             fi
           }
-          for a in amd64 arm64; do
-            require "roost-${VERSION}-${a}.dmg"
-            require "roost-${VERSION}-macos-${a}.zip"
-            require "roost-${VERSION}-darwin-${a}.tar.gz"
-            require "update-darwin-${a}.json"
-          done
+          if [ "$PRERELEASE" != "true" ]; then
+            for a in amd64 arm64; do
+              require "roost-${VERSION}-${a}.dmg"
+              require "roost-${VERSION}-macos-${a}.zip"
+              require "roost-${VERSION}-darwin-${a}.tar.gz"
+              require "update-darwin-${a}.json"
+            done
+          fi
           require "roost-setup-${VERSION}-amd64.exe"
           require "roost-setup-${VERSION}-arm64.exe"
           require "roost-${VERSION}-windows-amd64.tar.gz"
@@ -575,6 +583,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
           RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RELEASE_NOTES: ${{ needs.prepare.outputs.notes }}
         run: |
@@ -594,6 +603,22 @@ jobs:
           marker = "## 一、主应用 roost"
           if notes and marker in text:
               p.write_text(text.replace(marker, "## 更新内容\n\n" + notes + "\n\n" + marker, 1))
+          PY
+          # 预览版跳过 macOS 构建：去掉主应用表里的 macOS 行并加说明，避免指向不存在的资产。
+          python3 - <<'PY'
+          import os, pathlib
+          if os.environ.get("RELEASE_PRERELEASE") == "true":
+              p = pathlib.Path("release-notes.md")
+              lines = [l for l in p.read_text().splitlines() if not l.startswith("| **macOS（")]
+              text = "\n".join(lines) + "\n"
+              text = text.replace(
+                  "| 你的系统 / 设备 | 推荐下载 | 其他文件与说明 |\n|---|---|---|\n",
+                  "| 你的系统 / 设备 | 推荐下载 | 其他文件与说明 |\n|---|---|---|\n"
+                  "| **macOS** | 预览版暂不提供 | 预览版跳过 macOS 应用构建，macOS 桌面端请等正式版；`roostd` 的 macOS 服务端包仍照常提供。 |\n",
+                  1,
+              )
+              text = text.replace("`update-darwin-arm64.json`、`update-darwin-amd64.json`、", "")
+              p.write_text(text)
           PY
           head -40 release-notes.md
       - name: Publish GitHub release
