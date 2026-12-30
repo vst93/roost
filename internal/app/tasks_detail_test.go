@@ -408,3 +408,80 @@ func TestComposerActionByState(t *testing.T) {
 		t.Fatal("phone tab did not switch")
 	}
 }
+
+// The detail's follow-up composer behaves like the conversation composer:
+// a bounded multiline editor where plain Enter adds a line and Ctrl/Cmd+Enter
+// submits the text in the native editor. It used to be a single-line TextInput
+// whose OnSubmit ran on plain Enter and read the watched draft before the next
+// binding pass; macOS WeChat voice input composes/commits with Return and
+// newlines, so it submitted early, lost line breaks or sent a stale draft.
+func TestTaskDetailComposerMatchesChatComposer(t *testing.T) {
+	type post struct{ path, text string }
+	posts := make(chan post, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/tasks/") {
+			var payload struct {
+				Text string `json:"text"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			posts <- post{r.URL.Path, payload.Text}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	a := detailTestApp(t, tasks.StateRunning, []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunRunning}}, nil)
+	a.localTasks = &localTasks{base: srv.URL, token: "t"}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	field, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.composer.label"))
+	if !ok || !strings.Contains(field.Description, "Enter") {
+		t.Fatalf("task composer field = %+v, want a multiline editor with key guidance", field)
+	}
+	if err := tt.Click(S("tasks.composer.label")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	// Default: Enter adds a line instead of sending, and the text keeps it.
+	tt.Type("first line")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := a.tasks.followUpSig.Peek(); got != "first line\n" {
+		t.Fatalf("plain Enter left %q, want a newline", got)
+	}
+	select {
+	case p := <-posts:
+		t.Fatalf("plain Enter submitted the follow-up: %+v", p)
+	default:
+	}
+	// WeChat voice input sends partial marked text and rewrites it as the
+	// selection stays put, then commits in one go and presses the send chord
+	// before the watched field has seen a binding pass.
+	client := tt.TextInputState().Client
+	if client == nil {
+		t.Fatal("task composer has no text input client")
+	}
+	setter, ok := client.(interface{ SetTextSelection(ui.TextInputRange) })
+	if !ok {
+		t.Fatal("task composer client cannot set the selection")
+	}
+	for _, partial := range []string{"语", "语音", "语音输", "语音输入", "语音输入。"} {
+		n := ui.UTF16Len(partial)
+		client.SetMarkedText(nil, partial, ui.TextInputRange{Start: n, End: n})
+		setter.SetTextSelection(client.Selection().Range)
+		tt.Frame()
+	}
+	client.ReplaceText(nil, "语音输入。")
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	select {
+	case p := <-posts:
+		if !strings.HasSuffix(p.path, "/steer") || p.text != "first line\n语音输入。" {
+			t.Fatalf("voice-input follow-up posted %+v", p)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Ctrl+Enter did not submit the voice-input draft")
+	}
+}
