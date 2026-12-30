@@ -2135,13 +2135,13 @@ func (a *App) agentIDByLabel(t *tasksOverview, shown string) (string, bool) {
 
 // tasksChip is a pill that reads as one choice among a row of them.
 func (a *App) tasksChip(label string, active bool, onClick func()) {
-	ink, bg := a.pal.Text2, a.pal.Elevated
+	ink, bg, hover, press := a.pal.Text2, a.pal.tasksCardFill(), a.pal.tasksCardHoverFill(), a.pal.tasksCardPressFill()
 	if active {
-		ink, bg = a.pal.AccentText, a.pal.AccentTint
+		ink, bg, hover, press = a.pal.AccentText, a.pal.AccentTint, a.pal.AccentTint, a.pal.AccentTint
 	}
 	b := ui.ButtonBase().Style(
 		s.Padding(Space4, Space12), s.Radius(RadiusPill), s.Background(bg),
-		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+		s.Hover(s.Background(hover)), s.Pressed(s.Background(press)), ui.Animate(colourTransition()),
 	).Label(label)
 	b.FocusRing(true)
 	b.Children(func() {
@@ -2299,8 +2299,9 @@ func (a *App) tasksWindowView() {
 			win.Children(children)
 			return win
 		}
-		// The window covers almost the whole app, so the backdrop has no room
-		// to show a blur through: a plain scrim is cheaper and looks the same.
+		// The window shell is the glass; behind it a plain scrim only dims the
+		// page so the board keeps its contrast. Skipping a second full-window
+		// blur here keeps the backdrop cheap: the glass material does the frost.
 		scrim := func() ui.Element {
 			box := ui.Box().Style(
 				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
@@ -2310,7 +2311,6 @@ func (a *App) tasksWindowView() {
 		}
 		panelStyle := []s.Attr{
 			s.Width(s.Fill), s.Height(s.Fill),
-			s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
 			s.Radius(RadiusPanel), s.Gap(0),
 			s.Overflow(s.Clip),
 		}
@@ -2318,7 +2318,7 @@ func (a *App) tasksWindowView() {
 			ui.Overlay(func() {
 				scrim()
 				win := zoomWin(func() {
-					panel := ui.Column().Style(panelStyle...).Role(ui.RoleDialog).Label(S("tasks.title"))
+					panel := ui.Column().Style(panelStyle...).Material(a.pal.tasksWindowGlass()).Role(ui.RoleDialog).Label(S("tasks.title"))
 					panel.Style(s.Shadow(s.BoxShadow{}))
 					panel.Children(func() {
 						a.tasksZoomSkeleton()
@@ -2336,7 +2336,7 @@ func (a *App) tasksWindowView() {
 				ui.DynamicOn(func() bool {
 					return progress.Settled()
 				}, func(settled bool) {
-					panel := ui.Column().Style(panelStyle...).Role(ui.RoleDialog).Label(S("tasks.title"))
+					panel := ui.Column().Style(panelStyle...).Material(a.pal.tasksWindowGlass()).Role(ui.RoleDialog).Label(S("tasks.title"))
 					panel.Style(s.Shadow(s.BoxShadow{}))
 					panel.Children(func() {
 						if !settled {
@@ -2394,10 +2394,9 @@ func (a *App) tasksWindowView() {
 							}
 							ui.Column().Style(
 								s.Grow(1), s.MinWidth(0), s.Padding(Space16, 0, Space16, Space16), s.Gap(Space12),
-								s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
 								s.Radius(RadiusPanel), s.Shadow(s.BoxShadow{}),
 								s.MinHeight(0), s.Height(s.Fill),
-							).Selectable().Children(func() {
+							).Material(a.pal.tasksDrawerGlass()).Selectable().Children(func() {
 								// Selectable makes the panel take its own blank
 								// clicks and share one text selection, so only a
 								// click outside it reaches the dismiss layer below.
@@ -2459,7 +2458,7 @@ func (a *App) tasksZoomSkeleton() {
 		).Children(func() {
 			ui.Column().Style(
 				s.Width(190), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
-				s.Radius(RadiusCard), s.Background(a.pal.Bg.Alpha(.35)),
+				s.Radius(RadiusCard), s.Background(a.pal.tasksLaneFill()),
 			).Children(func() {
 				for _, pct := range []float32{72, 48, 58, 44, 66, 50} {
 					ui.Box().Style(s.Width(s.Percent(pct)), s.Height(12), s.Radius(6), s.Background(soft))
@@ -2480,7 +2479,7 @@ func (a *App) tasksZoomSkeleton() {
 					for col := range 3 {
 						ui.Column().Style(
 							s.Grow(1), s.MinWidth(0), s.Gap(Space8), s.Padding(Space8),
-							s.Radius(RadiusCard), s.Background(a.pal.Bg.Alpha(.22)),
+							s.Radius(RadiusCard), s.Background(a.pal.tasksLaneFill()),
 						).Children(func() {
 							ui.Box().Style(s.Width(s.Percent(46)), s.Height(12), s.Radius(6), s.Background(fill))
 							cards := 2
@@ -2567,7 +2566,8 @@ func (a *App) tasksFormDialog() {
 			}
 		}
 		ui.Overlay(func() {
-			// Same opaque window under it, so no blur to pay for.
+			// The board behind is already glass: a plain scrim keeps the form
+			// readable without a second full-window blur.
 			back := a.overlayBackBlur(true, false)
 			back.Children(func() {
 				panel := ui.Column().Style(
@@ -2575,7 +2575,7 @@ func (a *App) tasksFormDialog() {
 					s.Radius(RadiusPanel), s.Padding(Space16), s.Gap(Space12),
 					s.Overflow(s.Clip),
 				).Role(ui.RoleDialog).Label(title)
-				a.floatingSurface(panel, a.pal.glassSurface(.85, .82))
+				a.floatingSurface(panel, a.pal.tasksDialogGlass())
 				panel.Children(func() {
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 						ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
@@ -2692,10 +2692,10 @@ func (a *App) tasksPageHeader() {
 	})
 	head.Children(func() {
 		ui.Row().Style(
-			s.Width(s.Fill), s.Padding(Space4, padX, Space4, padX), s.Gap(Space8), s.Align(s.Center),
+			s.Width(s.Fill), s.Padding(Space8, padX, Space4, padX), s.Gap(Space8), s.Align(s.Center),
 		).Children(func() {
 			if a.phone() {
-				back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
+				back := a.glassIconSquare("chevron-left", S("tasks.back"), a.actionSize())
 				back.OnClick(func() { a.backTasks() })
 			}
 			ui.Text(S("tasks.title")).Style(
@@ -2706,7 +2706,7 @@ func (a *App) tasksPageHeader() {
 				a.refreshTasksNow()
 			})
 			if !a.phone() {
-				closeBtn := bareIconSquare("close", S("tasks.close"), btnSize)
+				closeBtn := a.glassIconSquare("close", S("tasks.close"), btnSize)
 				closeBtn.OnClick(func() { a.closeTasks() })
 			}
 		})
@@ -2715,7 +2715,7 @@ func (a *App) tasksPageHeader() {
 
 // tasksPageBody pads the page content and leaves room for the phone dock.
 func (a *App) tasksPageBody() {
-	padX, top, bottom := float32(Space16), float32(Space8), float32(Space12)
+	padX, top, bottom := float32(Space16), float32(Space4), float32(Space16)
 	if a.phone() {
 		// The tasks page is its own screen: the phone list's bottom dock is not
 		// under it, so reserving the dock's room left a blank band below the
@@ -2860,9 +2860,8 @@ func (a *App) tasksMobileStats(t *tasksOverview) {
 	}
 	statCell := func(n int, label string) {
 		ui.Column().Style(
-			s.Grow(1), s.MinWidth(0), s.Padding(Space8, Space12),
-			s.Radius(RadiusCard), s.Background(a.pal.Elevated), s.Gap(Space4),
-		).Children(func() {
+			s.Grow(1), s.MinWidth(0), s.Padding(Space12), s.Radius(RadiusCard), s.Gap(Space4),
+		).Material(a.pal.glassSurface(.58, .52)).Children(func() {
 			ui.Text(strconv.Itoa(n)).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text))
 			ui.Text(label).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 		})
@@ -3044,8 +3043,8 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 		} else {
 			// It grows to fill whatever is left after the chips, so a narrow
 			// window wraps it onto its own line at full width instead of
-			// leaving a hole beside a 220-wide box.
-			search.Element = search.Element.Style(s.Grow(1), s.MinWidth(180), s.MaxWidth(220), s.Height(34))
+			// leaving a hole beside a fixed-width box.
+			search.Element = search.Element.Style(s.Grow(1), s.MinWidth(200), s.MaxWidth(280), s.Height(36))
 		}
 		if boardColumns {
 			a.tasksBoardColumnsButton(t)
@@ -3209,8 +3208,9 @@ func (a *App) inboxRow(t *tasksOverview, item tasks.InboxItem, muted bool) {
 	}
 	card := ui.Box().Key("inbox-"+item.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.Elevated), s.Gap(Space4),
-		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+		s.Background(a.pal.tasksCardFill()), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.tasksCardHoverFill())),
+		s.Pressed(s.Background(a.pal.tasksCardPressFill())), ui.Animate(colourTransition()),
 	)
 	card.Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -3436,7 +3436,7 @@ func (a *App) queueSectionHeaderWith(title, count string, trailing func()) {
 		if count != "" {
 			ui.Text(count).Style(
 				s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true),
-				s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
+				s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()),
 			)
 		}
 		if trailing != nil {
@@ -3493,8 +3493,9 @@ func (a *App) queueRunningRow(t *tasksOverview, tk tasks.Task) {
 	}
 	card := ui.Box().Key("queue-run-"+tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.Elevated), s.Gap(Space4),
-		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+		s.Background(a.pal.tasksCardFill()), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.tasksCardHoverFill())),
+		s.Pressed(s.Background(a.pal.tasksCardPressFill())), ui.Animate(colourTransition()),
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
@@ -3527,8 +3528,9 @@ func (a *App) queueRunningRow(t *tasksOverview, tk tasks.Task) {
 func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, number int, up, down *string) {
 	card := ui.Box().Key("queue-"+tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.Elevated), s.Gap(Space4),
-		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+		s.Background(a.pal.tasksCardFill()), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.tasksCardHoverFill())),
+		s.Pressed(s.Background(a.pal.tasksCardPressFill())), ui.Animate(colourTransition()),
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
@@ -3610,8 +3612,9 @@ func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task, number int) {
 	}
 	card := ui.Box().Key("queue-blocked-"+tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.Elevated), s.Gap(Space4),
-		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+		s.Background(a.pal.tasksCardFill()), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.tasksCardHoverFill())),
+		s.Pressed(s.Background(a.pal.tasksCardPressFill())), ui.Animate(colourTransition()),
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
@@ -4050,8 +4053,9 @@ func (a *App) moveCardQueued(tk tasks.Task, delta int) {
 func (a *App) taskCard(t *tasksOverview, tk tasks.Task) {
 	card := ui.Box().Key(tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space12, Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.Elevated), s.Gap(Space4),
-		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+		s.Background(a.pal.tasksCardFill()), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.tasksCardHoverFill())),
+		s.Pressed(s.Background(a.pal.tasksCardPressFill())), ui.Animate(colourTransition()),
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
@@ -4118,8 +4122,9 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 	}
 	card := ui.Box().Key(tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space12, Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.Elevated), s.Gap(Space4),
-		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+		s.Background(a.pal.tasksCardFill()), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.tasksCardHoverFill())),
+		s.Pressed(s.Background(a.pal.tasksCardPressFill())), ui.Animate(colourTransition()),
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
@@ -4167,7 +4172,7 @@ func (a *App) tasksGroupHeader(st tasks.State, count int) {
 		)
 		ui.Text(strconv.Itoa(count)).Style(
 			s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true),
-			s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
+			s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()),
 		)
 	})
 }
@@ -4235,7 +4240,7 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) ui.Element {
 				if sp.Running > 0 {
 					a.tasksSpaceRunningBadge(sp.Running)
 				}
-				more := bareIconSquare("more", S("tasks.spaces.menu"), a.actionSize())
+				more := a.glassIconSquare("more", S("tasks.spaces.menu"), a.actionSize())
 				a.menuButton(more, a.spaceMenu(t, sp))
 			})
 			if meta := taskSpaceMeta(sp); meta != "" {
@@ -4363,7 +4368,7 @@ func (a *App) setSpaceArchived(sp tasks.Space, archived bool) {
 // spaces on the left, the chosen view in the middle, and the open ticket on
 // the right when there is one.
 func (a *App) tasksDesktop(t *tasksOverview) {
-	ui.Row().Style(s.Gap(0), s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+	ui.Row().Style(s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 		a.tasksSidebar(t)
 		a.tasksMain(t)
 	})
@@ -4374,9 +4379,9 @@ func (a *App) tasksDesktop(t *tasksOverview) {
 func (a *App) tasksSidebar(t *tasksOverview) {
 	w, _ := windowSize()
 	ui.Column().Style(
-		s.Width(min(220, max(164, w*.235))), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
-		s.Background(a.pal.Bg.Alpha(.35)), s.Radius(RadiusCard), s.MinHeight(0), s.Height(s.Fill),
-	).Children(func() {
+		s.Width(min(224, max(168, w*.235))), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
+		s.Radius(RadiusPanel), s.MinHeight(0), s.Height(s.Fill),
+	).Material(a.pal.tasksSidebarGlass()).Children(func() {
 		a.taskSideRects = map[string]ui.Element{}
 		ui.ScrollView().Key("tasks-side").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
@@ -4442,7 +4447,10 @@ func (a *App) tasksHostBlock(t *tasksOverview) {
 		return
 	}
 	h := t.host
-	ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+	ui.Column().Style(
+		s.Gap(Space4), s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
+		s.Background(a.pal.tasksCardFill()),
+	).Children(func() {
 		running := S("tasks.host.running") + " " + strconv.Itoa(h.Active)
 		if h.Queued > 0 {
 			running += " · " + S("tasks.stats.queued") + " " + strconv.Itoa(h.Queued)
@@ -4472,7 +4480,7 @@ func (a *App) tasksHostBlock(t *tasksOverview) {
 // task button and the chosen view's content.
 func (a *App) tasksMain(t *tasksOverview) {
 	ui.Column().Style(
-		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(Space12), s.Gap(Space8), s.Height(s.Fill),
+		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(Space4), s.Gap(Space8), s.Height(s.Fill),
 	).Children(func() {
 		a.taskDropGroups = make(map[tasks.State]ui.Element)
 		a.taskCards = make(map[string]ui.Element)
@@ -4657,14 +4665,14 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 	d := t.detail
 	ui.Column().Style(s.Width(s.Fill), s.Gap(Space12), s.Padding(0, Space16, 0, 0)).Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			closeBtn := bareIconSquare("close", S("tasks.detail.close"), a.actionSize())
+			closeBtn := a.glassIconSquare("close", S("tasks.detail.close"), a.actionSize())
 			closeBtn.OnClick(func() { a.closeTaskDetail() })
 			if d != nil {
 				ui.Text(taskNumberLabel(*d)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				a.taskStatePillMenu(t, *d)
 				ui.Box().Style(s.Grow(1))
 				if (d.State == tasks.StateBacklog || d.State == tasks.StateBlocked) && !t.taskEdit {
-					bareIconSquare("pencil", S("tasks.edit"), a.actionSize()).OnClick(func() { a.openTaskEdit() })
+					a.glassIconSquare("pencil", S("tasks.edit"), a.actionSize()).OnClick(func() { a.openTaskEdit() })
 				}
 			}
 		})
@@ -4995,8 +5003,10 @@ func taskBoardColumnBounds(winW float32, phone bool, count int) (minW, maxW floa
 	if phone {
 		boardW = max(winW-4*Space16, 0)
 	} else {
-		sidebarW := min(float32(220), max(float32(164), winW*.235))
-		boardW = max(winW*.9-2*Space16-sidebarW-2*Space12, 0)
+		sidebarW := min(float32(224), max(float32(168), winW*.235))
+		// The window's body padding, the sidebar, the gap between the columns
+		// and the main column's own padding leave the room the lanes share.
+		boardW = max(winW*.9-2*Space16-sidebarW-Space12-2*Space4, 0)
 	}
 	gap := float32(Space12)
 	share := (boardW - gap*float32(count-1)) / float32(count)
@@ -5055,7 +5065,7 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 				}
 				colEl := ui.Column().Key(col.id).Style(
 					s.Grow(1), s.MinWidth(minW), s.MaxWidth(maxW), s.Gap(Space8), s.Height(s.Fill),
-					s.Padding(Space8), s.Radius(RadiusCard), s.Background(a.pal.Bg.Alpha(.35)),
+					s.Padding(Space12), s.Radius(RadiusCard), s.Background(a.pal.tasksLaneFill()),
 				)
 				if !phone {
 					a.taskDropGroups[col.target] = colEl
@@ -5064,11 +5074,11 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 					})
 				}
 				colEl.Children(func() {
-					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Padding(0, Space4)).Children(func() {
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 						ui.Text(S(col.label)).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 						ui.Text(strconv.Itoa(len(items))).Style(
 							s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true),
-							s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
+							s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()),
 						)
 					})
 					if t.columnScroll[col.target] == nil {
@@ -5105,9 +5115,10 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 // taskBoardCard is one compact ticket card on the board.
 func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 	card := ui.Box().Key(tk.ID).Style(
-		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.Elevated), s.Gap(Space4),
-		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+		s.Width(s.Fill), s.Padding(Space12), s.Radius(RadiusCard),
+		s.Background(a.pal.tasksCardFill()), s.Gap(Space4),
+		s.Hover(s.Background(a.pal.tasksCardHoverFill())),
+		s.Pressed(s.Background(a.pal.tasksCardPressFill())), ui.Animate(colourTransition()),
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
@@ -5733,7 +5744,7 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 		iconName, ink := a.taskRunTone(run.State)
 		ui.Column().Style(
 			s.Width(s.Fill), s.Gap(Space8), s.Padding(Space12), s.Radius(RadiusCard),
-			s.BorderWidth(1), s.BorderColor(ink.Alpha(.26)), s.Background(a.pal.Elevated),
+			s.BorderWidth(1), s.BorderColor(ink.Alpha(.20)), s.Background(a.pal.tasksCardFill()),
 		).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				a.taskIconBadge(iconName, ink, 22, "")
@@ -7140,7 +7151,7 @@ func (a *App) spaceAreaField(labelKey string, area *ui.TextAreaElement) ui.Eleme
 func (a *App) tasksSpacePicker(sf *spaceForm) {
 	box := ui.Box().Style(
 		s.Width(s.Fill), s.Padding(Space8), s.Radius(RadiusCard),
-		s.BorderWidth(1), s.BorderColor(a.pal.Stroke), s.Background(a.pal.Elevated),
+		s.BorderWidth(1), s.BorderColor(a.pal.Stroke), s.Background(a.pal.tasksCardFill()),
 	)
 	box.Children(func() {
 		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
@@ -7182,7 +7193,7 @@ func (a *App) tasksSpacePicker(sf *spaceForm) {
 								if e.IsRepo {
 									ui.Text("git").Style(
 										s.FontSize(10), s.TextColor(a.pal.Text3),
-										s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
+										s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()),
 									)
 								}
 							})

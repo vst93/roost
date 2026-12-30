@@ -339,11 +339,18 @@ func TestTaskDetailTextIsSelectableAndCopyable(t *testing.T) {
 	a := detailTestApp(t, tasks.StateBlocked, runs, nil)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	r, ok := tt.Find("Fix the space switcher")
-	if !ok {
+	// The board behind the drawer also shows the same title as a truncated
+	// card line; pick the drawer's wide title, not that covered card.
+	var title ui.Rect
+	for _, n := range tt.AccessAll() {
+		if n.Name == "Fix the space switcher" && n.Bounds.W > title.W {
+			title = n.Bounds
+		}
+	}
+	if title.W <= 0 {
 		t.Fatal("no detail title to select")
 	}
-	tt.ClickAt(r.Center())
+	tt.ClickAt(title.Center())
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.SetClipboard("")
 	tt.Key(ui.Cmd, ui.KeyC)
