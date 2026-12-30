@@ -21,6 +21,7 @@ import (
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/relay"
+	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/tasks"
 )
 
@@ -217,8 +218,9 @@ func (a *App) discoverSSHTasks(src core.Source) (tasksEnv, error) {
 		}
 	}
 	dialCfg := a.sshConfig(src, addr, "")
+	// Do not set http.Client.Timeout: each call supplies its own context
+	// deadline, and a merge may legitimately outlive the short probe timeout.
 	hc := &http.Client{
-		Timeout: 8 * time.Second,
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, dialCfg)
@@ -482,6 +484,9 @@ type tasksOverview struct {
 	// Edit form: taskEdit swaps the detail body for tf's fields.
 	taskEdit bool
 	tf       *taskForm
+
+	// boardColsPanel is the open state of the board display popover.
+	boardColsPanel *ui.Signal[bool]
 
 	// Scroll positions kept across remakes and across closing the window, so
 	// reopening lands where the person left off.
@@ -1857,7 +1862,7 @@ func (a *App) taskAction(action string) {
 		candidate = t.runs[len(t.runs)-1].Delivery.CandidateSHA
 	}
 	t.detailRev++
-	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+	a.queueTaskCallWithTimeout(taskActionCallTimeout(action), func(ctx context.Context, cl *tasks.Client) error {
 		_, _, err := cl.TaskAction(ctx, id, action, candidate)
 		return err
 	}, func() {
@@ -2738,6 +2743,7 @@ func (a *App) tasksSignature() string {
 		st := a.settings.Get()
 		fmt.Fprintf(&b, "side:%t:%t:%s:%s|", st.TasksSpacesCollapsed, st.TasksAgentsCollapsed,
 			strings.Join(st.TasksSpaceOrder, ","), strings.Join(st.TasksAgentOrder, ","))
+		fmt.Fprintf(&b, "bcols:%s|", strings.Join(st.TasksBoardColumns, ","))
 	}
 	if t.host != nil {
 		fmt.Fprintf(&b, "h:%t:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued)
@@ -2818,6 +2824,9 @@ func (a *App) tasksSignature() string {
 			b.WriteString("ex:")
 		}
 		fmt.Fprintf(&b, "t:%s:%s:%s:%d:%d:%d:%d:%t:%s:%s;", tk.ID, tk.State, tk.Title, tk.Number, tk.Position, tk.StageRank, tk.Priority, tk.HasChanges, t.lastReply[tk.ID], ex.BlockedReason)
+		if run, ok := t.queueRuns[tk.ID]; ok {
+			fmt.Fprintf(&b, "run:%s:%s:%s:%t:%s:%s;", run.State, run.Delivery.Integration, run.Delivery.CandidateSHA, run.Delivery.Pushed, run.Delivery.SourceSHA, run.Workspace.BaseSHA)
+		}
 		if len(ex.DepsBlocking) > 0 {
 			fmt.Fprintf(&b, "dep:%s;", strings.Join(ex.DepsBlocking, ","))
 		}
@@ -2992,6 +3001,7 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 		t.query = v
 		a.refresh()
 	})
+	boardColumns := effectiveTasksView(t.view) == "board"
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 		a.tasksChip(S("tasks.all")+" "+strconv.Itoa(len(t.list)), t.filter == "", func() {
 			t.filter = ""
@@ -3026,12 +3036,19 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 		search.Label(S("tasks.search"))
 		w, _ := windowSize()
 		if a.phone() || w < 640 {
-			search.Element = search.Element.Style(s.Width(s.Fill), s.MinWidth(0))
+			if a.phone() && boardColumns {
+				search.Element = search.Element.Style(s.Grow(1), s.MinWidth(120))
+			} else {
+				search.Element = search.Element.Style(s.Width(s.Fill), s.MinWidth(0))
+			}
 		} else {
 			// It grows to fill whatever is left after the chips, so a narrow
 			// window wraps it onto its own line at full width instead of
 			// leaving a hole beside a 220-wide box.
 			search.Element = search.Element.Style(s.Grow(1), s.MinWidth(180), s.MaxWidth(220), s.Height(34))
+		}
+		if boardColumns {
+			a.tasksBoardColumnsButton(t)
 		}
 		// The create button sits at the end of the filter row: the filter row
 		// is there in every view of a space, so the button keeps its place
@@ -3482,6 +3499,7 @@ func (a *App) queueRunningRow(t *tasksOverview, tk tasks.Task) {
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 16)
 				if tk.Number > 0 {
 					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
@@ -3515,6 +3533,7 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, number int, up, do
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 16)
 				if tk.Number > 0 {
 					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
@@ -3597,6 +3616,7 @@ func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task, number int) {
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 16)
 				if tk.Number > 0 {
 					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
@@ -3614,7 +3634,30 @@ func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task, number int) {
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
 }
 
+var (
+	taskCallTimeout = 10 * time.Second
+	// One minute beyond the server-side delivery operation timeout so a
+	// client deadline never wins the race against a completing merge.
+	taskDeliveryCallTimeout = 21 * time.Minute
+)
+
+// taskActionCallTimeout gives delivery actions (merge, accept/approve with
+// auto-merge, push, conflict follow-up) time for git fetch/push and a verify
+// hook instead of the short timeout used by ordinary state actions.
+func taskActionCallTimeout(action string) time.Duration {
+	switch action {
+	case "approve", "accept", "merge", "push", "resolve_conflict":
+		return taskDeliveryCallTimeout
+	default:
+		return taskCallTimeout
+	}
+}
+
 func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok func()) {
+	a.queueTaskCallWithTimeout(taskCallTimeout, call, ok)
+}
+
+func (a *App) queueTaskCallWithTimeout(timeout time.Duration, call func(context.Context, *tasks.Client) error, ok func()) {
 	t := a.tasks
 	if t == nil || t.busy {
 		return
@@ -3635,7 +3678,7 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok 
 		parent = context.Background()
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		err := call(ctx, cl)
@@ -3960,7 +4003,7 @@ func (a *App) moveTaskAction(id, state string) {
 
 // acceptTaskAction accepts a review task from a card menu and reloads the list.
 func (a *App) acceptTaskAction(id string) {
-	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+	a.queueTaskCallWithTimeout(taskDeliveryCallTimeout, func(ctx context.Context, cl *tasks.Client) error {
 		_, err := cl.AcceptTask(ctx, id)
 		return err
 	}, func() { a.toast(S("tasks.action.accept")) })
@@ -4002,8 +4045,9 @@ func (a *App) moveCardQueued(tk tasks.Task, delta int) {
 	a.queueReorder(tk.ID, pos)
 }
 
-// taskCard is one ticket row in the list: state pill, title, id and priority.
-func (a *App) taskCard(tk tasks.Task) {
+// taskCard is one ticket row in the list: progress ring, state pill, title,
+// id and priority.
+func (a *App) taskCard(t *tasksOverview, tk tasks.Task) {
 	card := ui.Box().Key(tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space12, Space12), s.Radius(RadiusCard),
 		s.Background(a.pal.Elevated), s.Gap(Space4),
@@ -4012,6 +4056,7 @@ func (a *App) taskCard(tk tasks.Task) {
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 18)
 				a.tasksStatePill(tk.State)
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				if tk.HasChanges {
@@ -4079,6 +4124,7 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 18)
 				a.tasksStatePill(tk.State)
 				ui.Text(title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				if tk.HasChanges {
@@ -4755,7 +4801,7 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 						ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 							ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 								for _, tk := range visible {
-									a.taskCard(tk)
+									a.taskCard(t, tk)
 								}
 							})
 						})
@@ -4766,19 +4812,210 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 	})
 }
 
-// taskBoardColumns are the six board columns in order, each with the states
-// that land in it.
-var taskBoardColumns = []struct {
+// taskBoardColumn is one board lane. Its id is the stage it targets, which is
+// also what the saved display selection stores.
+type taskBoardColumn struct {
+	id     string
 	label  string
 	states []tasks.State
 	target tasks.State
-}{
-	{"tasks.board.backlog", []tasks.State{tasks.StateBacklog}, tasks.StateBacklog},
-	{"tasks.board.queued", []tasks.State{tasks.StateQueued}, tasks.StateQueued},
-	{"tasks.board.running", []tasks.State{tasks.StateRunning, tasks.StateIntegrating}, tasks.StateRunning},
-	{"tasks.board.review", []tasks.State{tasks.StateReview, tasks.StateBlocked}, tasks.StateReview},
-	{"tasks.board.done", []tasks.State{tasks.StateDone}, tasks.StateDone},
-	{"tasks.board.canceled", []tasks.State{tasks.StateCanceled}, tasks.StateCanceled},
+}
+
+// taskBoardColumns are the six board columns in order, each with the states
+// that land in it.
+var taskBoardColumns = []taskBoardColumn{
+	{id: "backlog", label: "tasks.board.backlog", states: []tasks.State{tasks.StateBacklog}, target: tasks.StateBacklog},
+	{id: "queued", label: "tasks.board.queued", states: []tasks.State{tasks.StateQueued}, target: tasks.StateQueued},
+	{id: "running", label: "tasks.board.running", states: []tasks.State{tasks.StateRunning, tasks.StateIntegrating}, target: tasks.StateRunning},
+	{id: "review", label: "tasks.board.review", states: []tasks.State{tasks.StateReview, tasks.StateBlocked}, target: tasks.StateReview},
+	{id: "done", label: "tasks.board.done", states: []tasks.State{tasks.StateDone}, target: tasks.StateDone},
+	{id: "canceled", label: "tasks.board.canceled", states: []tasks.State{tasks.StateCanceled}, target: tasks.StateCanceled},
+}
+
+// taskBoardSelection resolves the saved display choice: an empty list is the
+// default of showing every column, and unknown ids are ignored. If nothing
+// valid remains, every column is shown again so the board is never empty.
+func taskBoardSelection(st store.Settings) map[string]bool {
+	selected := make(map[string]bool, len(taskBoardColumns))
+	known := make(map[string]bool, len(taskBoardColumns))
+	for _, col := range taskBoardColumns {
+		known[col.id] = true
+	}
+	if len(st.TasksBoardColumns) == 0 {
+		for _, col := range taskBoardColumns {
+			selected[col.id] = true
+		}
+		return selected
+	}
+	for _, id := range st.TasksBoardColumns {
+		if known[id] {
+			selected[id] = true
+		}
+	}
+	if len(selected) == 0 {
+		for _, col := range taskBoardColumns {
+			selected[col.id] = true
+		}
+	}
+	return selected
+}
+
+// taskBoardSelectedIDs turns a selection into the canonical stored order.
+func taskBoardSelectedIDs(selected map[string]bool) []string {
+	if len(selected) >= len(taskBoardColumns) {
+		return nil // every column: the default, stored without a list.
+	}
+	var ids []string
+	for _, col := range taskBoardColumns {
+		if selected[col.id] {
+			ids = append(ids, col.id)
+		}
+	}
+	return ids
+}
+
+func (a *App) taskBoardVisibleColumns() []taskBoardColumn {
+	if a.settings == nil {
+		return taskBoardColumns
+	}
+	selected := taskBoardSelection(a.settings.Get())
+	cols := make([]taskBoardColumn, 0, len(selected))
+	for _, col := range taskBoardColumns {
+		if selected[col.id] {
+			cols = append(cols, col)
+		}
+	}
+	if len(cols) == 0 {
+		return taskBoardColumns
+	}
+	return cols
+}
+
+func (a *App) setTaskBoardColumnVisible(id string, visible bool) {
+	if a.settings == nil {
+		return
+	}
+	selected := taskBoardSelection(a.settings.Get())
+	if visible {
+		selected[id] = true
+	} else {
+		if !selected[id] || len(selected) <= 1 {
+			a.refresh()
+			return
+		}
+		delete(selected, id)
+	}
+	if err := a.settings.Update(func(st *store.Settings) {
+		st.TasksBoardColumns = taskBoardSelectedIDs(selected)
+	}); err != nil {
+		a.toastErr(err.Error())
+		return
+	}
+	a.refresh()
+}
+
+func (a *App) resetTaskBoardColumns() {
+	if a.settings == nil {
+		return
+	}
+	if err := a.settings.Update(func(st *store.Settings) {
+		st.TasksBoardColumns = nil
+	}); err != nil {
+		a.toastErr(err.Error())
+		return
+	}
+	a.refresh()
+}
+
+// tasksBoardColumnsButton is the board display popover trigger and panel: one
+// check box per column, and a reset to show them all again.
+func (a *App) tasksBoardColumnsButton(t *tasksOverview) {
+	if t.boardColsPanel == nil {
+		t.boardColsPanel = ui.NewSignal(false)
+	}
+	open := t.boardColsPanel
+	trigger := a.glassIconSquare("sliders", S("tasks.board.columns"), max(a.actionSize(), 34)).HasPopup(ui.PopupDialog).Expanded(open)
+	trigger.OnClick(func() { open.Set(!open.Peek()) })
+	a.popover(trigger, open, func(panel ui.Element) {
+		w, _ := windowSize()
+		width := min(float32(280), max(w-2*Space16, 220))
+		a.popoverSurface(panel.Style(s.Width(width), s.Padding(Space12), s.Gap(Space8)))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Text(S("tasks.board.columns")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+				bareIconSquare("close", S("action.dismiss"), a.actionSize()).OnClick(func() { open.Set(false) })
+			})
+			ui.Text(S("tasks.board.columnsHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.LineHeight(1.4))
+			selected := map[string]bool{}
+			if a.settings != nil {
+				selected = taskBoardSelection(a.settings.Get())
+			} else {
+				for _, col := range taskBoardColumns {
+					selected[col.id] = true
+				}
+			}
+			ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+				for _, col := range taskBoardColumns {
+					col := col
+					sig := ui.NewSignal(selected[col.id])
+					cb := ui.Checkbox(sig, S(col.label)).Key("board-col-"+col.id).Style(s.FontSize(12), s.MinHeight(a.actionSize()))
+					if len(selected) <= 1 && selected[col.id] {
+						cb = cb.Disabled(true)
+					}
+					ui.Watch(func() bool { return sig.Get() }, func(v, prev bool) {
+						if v == prev {
+							return
+						}
+						a.setTaskBoardColumnVisible(col.id, v)
+					})
+				}
+			})
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Spacer()
+				a.button(S("tasks.board.columnsAll")).Style(s.FontSize(12), s.MinHeight(a.actionSize())).Disabled(len(selected) == len(taskBoardColumns)).OnClick(func() {
+					a.resetTaskBoardColumns()
+				})
+			})
+		})
+	})
+}
+
+// taskBoardColumnBounds sizes a column from the configured column count and
+// the window's width ratio, then keeps it in a readable range. Fewer columns
+// may grow wider; more columns shrink to the minimum, after which the board
+// scrolls sideways.
+func taskBoardColumnBounds(winW float32, phone bool, count int) (minW, maxW float32) {
+	if count < 1 {
+		count = 1
+	}
+	if winW <= 0 {
+		winW = 1240
+	}
+	var boardW float32
+	if phone {
+		boardW = max(winW-4*Space16, 0)
+	} else {
+		sidebarW := min(float32(220), max(float32(164), winW*.235))
+		boardW = max(winW*.9-2*Space16-sidebarW-2*Space12, 0)
+	}
+	gap := float32(Space12)
+	share := (boardW - gap*float32(count-1)) / float32(count)
+	minW = clampF32(share*0.85, 150, 220)
+	maxW = clampF32(share*1.25, 260, 420)
+	if maxW < minW {
+		maxW = minW
+	}
+	return minW, maxW
+}
+
+func clampF32(v, lo, hi float32) float32 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
 // Each lane scrolls vertically. On touch screens empty drop targets and
@@ -4797,9 +5034,12 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 		// window shows there is more board to the side.
 		board = board.ScrollbarAxes(true, false).KeepScrollbars(true)
 	}
+	columns := a.taskBoardVisibleColumns()
+	winW, _ := windowSize()
+	minW, maxW := taskBoardColumnBounds(winW, phone, len(columns))
 	board.Children(func() {
-		ui.Row().Style(s.Gap(Space12), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-			for _, col := range taskBoardColumns {
+		ui.Row().Style(s.Gap(Space12), s.Height(s.Fill), s.Align(s.Stretch), s.Width(s.Fill), s.MinWidth(s.Fill)).Children(func() {
+			for _, col := range columns {
 				col := col
 				var items []tasks.Task
 				for _, tk := range visible {
@@ -4813,8 +5053,8 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 				if phone && len(items) == 0 {
 					continue
 				}
-				colEl := ui.Column().Key(string(col.target)).Style(
-					s.Width(236), s.NoShrink(true), s.Gap(Space8), s.Height(s.Fill),
+				colEl := ui.Column().Key(col.id).Style(
+					s.Grow(1), s.MinWidth(minW), s.MaxWidth(maxW), s.Gap(Space8), s.Height(s.Fill),
 					s.Padding(Space8), s.Radius(RadiusCard), s.Background(a.pal.Bg.Alpha(.35)),
 				)
 				if !phone {
@@ -4871,7 +5111,10 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-			ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+				a.taskProgressRing(t, tk, 18)
+				ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+			})
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 				if tk.HasChanges {
