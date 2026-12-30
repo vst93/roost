@@ -117,7 +117,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - `GET /v1/task-spaces` → `{"spaces":[…]}`；`POST /v1/task-spaces`（`Idempotency-Key` 头可选）→ 201 `{"space":{…}}`
 - `GET|PATCH|DELETE /v1/task-spaces/{id}`；PATCH 体带 `revision`，过期 → 409；删除时有未完成任务 → 409
 - `GET /v1/tasks?space_id=&state=&limit=&cursor=` → `{"tasks":[…],"next":""}`；`POST /v1/tasks` → 201
-- `GET|PATCH /v1/tasks/{id}` → `{"task":{…},"runs":[…]}`
+- `GET|PATCH|DELETE /v1/tasks/{id}` → `{"task":{…},"runs":[…]}`；DELETE 先停止活跃运行并清理对应 worktree/分支（direct 空间不碰项目目录），再删除任务、运行、事件与 inbox 已读项，并把任务 id 从其它任务的 deps 中移除
 - `POST /v1/tasks/{id}/{comment,steer,start,cancel,retry,approve,reopen,followup,resolve_conflict}`
 - `GET /v1/task-events?after=<seq>&task_id=` → `{"events":[…],"last":<seq>}`
 - 错误统一 `{"error":{"code":"invalid|not_found|conflict|unsupported|internal","message":"…"}}`，状态码 400/404/409/501/500。
@@ -140,7 +140,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `cancel`: 任何非终态→canceled。每次迁移在同一事务里写一条 `task.state` 事件（payload 含 from/to）。
 - Run 状态：`queued → starting → running → review → done|failed`，另有 `canceled`。每次迁移写 `run.state` 事件。
   一次派发一条 Run，`seq` 递增；返工优先复用上一次 Run 的 `session`/`workspace`（仍有效时）。
-- 队列：可调度 = `state=queued`、所有 deps 都是 `done`、无未结束 Run、空间与全局并发未满（全局默认 4，空间取 `concurrency`）；
+- 队列：可调度 = `state=queued`、所有 deps 都是 `done`、无未结束 Run、空间并发未满（空间取 `concurrency`，不设全局上限）；
   顺序 priority 降序 → created_at 升序 → id。降低上限不杀运行中任务。
 - 事件：`task.created` `task.state` `run.state` `task.comment` `task.steer`（payload `{text,delivered}`）
   `task.steer.delivered` `task.comment.delivered` `delivery.*`。`GET /v1/task-events?after=<seq>&task_id=&space_id=&limit=` → `{"events":[…],"last":N}`。
@@ -150,7 +150,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   新会话才带完整任务 prompt。
 - 追加 API：`POST /v1/tasks`（201 `{"task":…}`，体 `{space_id,title,body?,acceptance?,priority?,deps?}`）、
   `GET /v1/tasks?space_id=&state=&limit=&cursor=`（created_at 降序，`{"tasks":[…],"next":""}`）、
-  `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、
+  `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、`DELETE /v1/tasks/{id}`（清理关联 worktree、分支与记录）、
   `POST /v1/tasks/{id}/{comment,start,cancel,retry,reopen,approve,steer,followup,resolve_conflict}`（comment/steer/followup 体 `{"text":…}`，
   返回 `{"event":…}`；其余返回 `{"task":…}`；steer 无运行中 Run → 409）。`approve`、`accept` 触发合并时及手动 `merge` 时，
   请求体 `{"candidate_sha":…}` 必须匹配最后一次 Run 的 `delivery.candidate_sha`，否则 409。无候选或不合并的验收无需 SHA。
@@ -237,8 +237,8 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   各滚动区用 `ui.ScrollState` + `TrackScroll`（`cardsScroll`/`detailScroll`/`editScroll`/`formScroll`/`dirsScroll`）记住位置。
 - **工单详情**：新增「追加 / 引导」输入（`running` 发 `steer`，其余发 `comment`），发送后重读详情事件；
   新增交付证据块（工作区分支与 base、候选/最终 SHA、验证：已验证/未配置 verify/验证未通过、推送状态、备注、会话 agent 与 pane）。
-- **看板**：桌面和手机都可在「列表 / 看板」间切换；看板五列 Backlog / Queued / Running(含 integrating) / Review(含 blocked) / Done，
-  横向滚动、列内纵向滚动，点击卡片进入详情。手机隐藏空栏，滑动不移动任务；仅匹配已取消任务时回退到列表。
+- **看板**：桌面和手机都可在「列表 / 看板」间切换；看板六列 Backlog / Queued / Running(含 integrating) / Review(含 blocked) / Done / Canceled，
+  横向滚动（窄窗口也保留横向滚动条）、列内纵向滚动，点击卡片进入详情。手机隐藏空栏，滑动不移动任务；仅匹配已取消任务时直接显示已取消栏。
 - **需要你**：过滤 chip `Needs you`（`blocked` + `review`），有计数。
 - **优先级与依赖**：新建/编辑工单表单都能填优先级（排队位置相同时数值大者先）并勾选依赖（同空间、排除自己/已完成/已取消）；
   服务端原有校验（存在、无环）继续生效。
@@ -321,7 +321,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   - HTTP 值沿用旧名（`queued` = Todo、`running` = In Progress），界面按 plan 的叫法显示。
 - **模块开关与默认**：任务模块仍由「设置 → 通用 → 任务」开关控制；`settings.tasks_off` 现在会**真的停掉**内置本地服务与调度器（数据与 worktree 保留），重新打开即恢复。默认仍为开（沿用 ADR-9 用户决定）；没装 herdr 不影响其它功能。
 - **执行隔离**：默认 `direct`（同目录串行，不同空间共用目录也互斥）；`worktree` 可选（每任务独立 worktree，同任务多次 run 复用）。
-- **保守默认**：`auto_commit` 开、`auto_merge` 关、`auto_push` 关、`auto_retry` 关、`human_review` 开；主机并发默认 2。
+- **保守默认**：`auto_commit` 开、`auto_merge` 关、`auto_push` 关、`auto_retry` 关、`human_review` 开。
 - **验收与集成分离**：`accept` 和 `approve` 按空间策略决定是否合并；关闭自动合并时可单独 `merge`。冲突进 `integration=conflict`。
   - 关闭自动合并的验收只把任务标为 `done`，不删除未合并的 worktree/分支，也不写 `cleanup.done`；启动 reconcile 同样保留现场，等待手动 `merge`。
   - 手动 `merge` 成功（无论任务在 `review` 还是已 `done`）会补做 run/task 的完成状态与清理；重复 `merge` 会重试上次失败的清理，不会重复合并。
@@ -335,6 +335,11 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **成果查看**：`GET /v1/tasks/{id}/changes`、`/patch` 给出文件、增删行、提交、分支与集成状态；详情分 Activity / Changes / Runs。
 - **后台运行边界（plan §5）**：桌面内置服务随应用进程生命周期（关闭窗口/退出应用即停，系统休眠/关机同）；需要跨应用退出继续跑，请用独立 `roostd serve -tasks`（systemd 用户服务）。这是当前实现边界，不是「已支持后台常驻」。
 - **明确不做（plan §28）**：跨主机调度、中心协调 Agent、多角色编排、可视化工作流编辑器等。
+
+## 任务删除
+
+- 任务卡片菜单（看板、列表，手机详情菜单同样提供）支持删除任意状态的任务，包括已完成；删除前二次确认，并提示会清理 worktree、分支和记录。
+- `DELETE /v1/tasks/{id}`（`POST /v1/tasks/{id}/delete` 等价）：有活跃运行先取消并关闭 herdr workspace；worktree 空间删除记录中的 worktree（包括脏工作树）与 `roost/task-<id>` 分支（包括未合并分支）；direct 空间只关闭 session，不删除项目目录或当前项目分支。随后在事务中删除任务、runs、events、inbox 已读项，并从其它任务的 deps 中移除该 id。清理失败则任务保留，便于重试。
 
 ## 桌面拖放和队列顺序
 
@@ -501,6 +506,12 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **连续对话只发新输入**：复用同一会话（herdr pane 仍承载同一 Agent，或 ACP 成功 resume）时，`promptForRun`
   只发送尚未送达的 `task.comment` 文本（冲突解决 prompt 也走这条路径），送达后写入 `task.comment.delivered` 回执；
   不再把任务标题、描述、验收标准、工作空间/Agent 指令和历史 notes 重发一遍。新建会话或 ACP 无法恢复时仍发送完整 prompt。
+- **已完成任务续聊的现场恢复**：已完成任务的 worktree/分支/pane 可能已被 cleanup 删除。跟进时优先恢复已有 worktree/分支和 pane；
+  必须新建 worktree 时从本地目标分支起步（本地已合并的结果不会因 `origin/<target>` 过期而丢失），并新开 Agent 会话。
+  新会话的完整 prompt 会按轮次带入此前每一轮的 `task.agent.reply`（每条截断 600 字、按原顺序与最近 5 条评论一起排序）；
+  自动重试仍清空旧轮历史，沿用原来「重试不重复历史」的规则。完成且无改动的 run 也会立即 cleanup。
+- **重启恢复不打断已送达的跟进**：启动核对发现 run 处于 `prompting` 且 pane 已在 `working` 时，说明 prompt 已被接受，
+  直接把 phase 恢复为 `running` 继续观察，而不是标记 interrupted / `delivery uncertain` 把任务卡到 blocked。
 - **测试**：`TestFollowupSendsOnlyNewInputInSameSession`、`TestResolveConflictPromptsExistingSessionAndMerges`
   覆盖只发新输入、同会话冲突解决后自动合并以及无冲突时 409；客户端 `TestTaskDetailConflictResolvesWithAI` 覆盖按钮点击。
 

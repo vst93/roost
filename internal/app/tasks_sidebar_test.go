@@ -21,7 +21,7 @@ func sidebarTestApp(t *testing.T) (*App, *tasksOverview) {
 		open: true, env: "relay", space: "s1", loaded: true, view: "board",
 		spaces: []tasks.Space{{ID: "s1", Name: "alpha"}, {ID: "s2", Name: "beta"}, {ID: "s3", Name: "gamma"}},
 		agents: []tasks.Agent{{ID: "a1", Name: "one", Kind: "pi"}, {ID: "a2", Name: "two", Kind: "pi"}},
-		host:   &tasks.Host{ID: "h", MaxConcurrency: 2, Active: 3, Queued: 1},
+		host:   &tasks.Host{ID: "h", Active: 3, Queued: 1},
 	}
 	a.tasks = tk
 	a.screen.Set(ScreenTasks)

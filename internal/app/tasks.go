@@ -372,10 +372,9 @@ type tasksOverview struct {
 	inboxBusy   bool
 	// host is the scheduler status of the selected environment; nil when its
 	// read failed.
-	host        *tasks.Host
-	hostErr     string
-	hostBusy    bool
-	hostConcSig *ui.Signal[string]
+	host     *tasks.Host
+	hostErr  string
+	hostBusy bool
 	// filter is the chosen state ("", all), "needs" (review or blocked), or a
 	// state name; query is the title/id search.
 	filter string
@@ -434,10 +433,11 @@ type tasksOverview struct {
 
 	// Composer in the detail view: the message being typed. What sending it
 	// does comes from the task's state (see followActionFor).
-	followUp     string
-	followUpSig  *ui.Signal[string]
-	followUpErr  string
-	followUpBusy bool
+	followUp         string
+	followUpSig      *ui.Signal[string]
+	followUpErr      string
+	followUpErrToast bool
+	followUpBusy     bool
 
 	// Manual move picker in the detail view.
 	moveState string
@@ -811,6 +811,7 @@ func (a *App) prefillTaskSession(t *tasksOverview) {
 	}
 	if space == "" {
 		t.actionErr = S("tasks.session.noSpace")
+		a.toastErr(t.actionErr)
 		a.refresh()
 		return
 	}
@@ -870,6 +871,7 @@ func (a *App) createTask() {
 	body := strings.TrimSpace(t.newBody)
 	if title == "" && body == "" {
 		t.createErr = S("tasks.create.need")
+		a.toastErr(t.createErr)
 		a.refresh()
 		return
 	}
@@ -878,6 +880,7 @@ func (a *App) createTask() {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			t.createErr = S("tasks.field.priorityBad")
+			a.toastErr(t.createErr)
 			a.refresh()
 			return
 		}
@@ -886,6 +889,7 @@ func (a *App) createTask() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.createErr = S("tasks.noEnv")
+		a.toastErr(t.createErr)
 		a.refresh()
 		return
 	}
@@ -916,6 +920,7 @@ func (a *App) createTask() {
 			cur.createBusy = false
 			if err != nil {
 				cur.createErr = err.Error()
+				a.toastErr(cur.createErr)
 				a.bump()
 				return
 			}
@@ -999,7 +1004,6 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 	t.loaded = false
 	t.host = nil
 	t.hostErr = ""
-	t.hostConcSig = nil
 	t.task = ""
 	t.detail = nil
 	t.runs = nil
@@ -1120,7 +1124,6 @@ func (a *App) refreshTasks() {
 		t.loaded = false
 		t.host = nil
 		t.hostErr = ""
-		t.hostConcSig = nil
 		t.task = ""
 		t.detail = nil
 		t.runs = nil
@@ -1238,9 +1241,6 @@ func (a *App) refreshTasks() {
 				cur.hostErr = hr.err.Error()
 			} else {
 				cur.hostErr = ""
-				if cur.hostConcSig != nil && hr.host != nil {
-					cur.hostConcSig.Set(strconv.Itoa(hr.host.MaxConcurrency))
-				}
 			}
 			if err != nil {
 				cur.err = err.Error()
@@ -1352,6 +1352,7 @@ func (a *App) openTaskDetail(id string) {
 	t.followUp = ""
 	t.followUpSig = nil
 	t.followUpErr = ""
+	t.followUpErrToast = false
 	t.followUpBusy = false
 	t.detailScroll = ui.NewScrollState()
 	t.detail = nil
@@ -1714,6 +1715,7 @@ func (a *App) saveTaskEdit() {
 	title := strings.TrimSpace(tf.Title)
 	if title == "" {
 		tf.err = S("tasks.edit.needTitle")
+		a.toastErr(tf.err)
 		a.refresh()
 		return
 	}
@@ -1722,6 +1724,7 @@ func (a *App) saveTaskEdit() {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			tf.err = S("tasks.edit.badPriority")
+			a.toastErr(tf.err)
 			a.refresh()
 			return
 		}
@@ -1730,6 +1733,7 @@ func (a *App) saveTaskEdit() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		tf.err = S("tasks.noEnv")
+		a.toastErr(tf.err)
 		a.refresh()
 		return
 	}
@@ -1757,6 +1761,7 @@ func (a *App) saveTaskEdit() {
 			}
 			if err != nil {
 				tf.err = err.Error()
+				a.toastErr(tf.err)
 				tf.busy = false
 				a.bump()
 				return
@@ -1856,6 +1861,8 @@ func (a *App) sendTaskFollowUp() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.followUpErr = S("tasks.noEnv")
+		t.followUpErrToast = true
+		a.toastErr(t.followUpErr)
 		a.refresh()
 		return
 	}
@@ -1865,6 +1872,7 @@ func (a *App) sendTaskFollowUp() {
 	action := followActionFor(state)
 	t.followUpBusy = true
 	t.followUpErr = ""
+	t.followUpErrToast = false
 	a.refresh()
 	parent := a.ctx
 	if parent == nil {
@@ -1891,10 +1899,13 @@ func (a *App) sendTaskFollowUp() {
 			cur.followUpBusy = false
 			if err != nil {
 				cur.followUpErr = err.Error()
+				cur.followUpErrToast = true
+				a.toastErr(cur.followUpErr)
 				a.bump()
 				return
 			}
 			cur.followUpErr = ""
+			cur.followUpErrToast = false
 			// The composer remains editable while the request is in flight.
 			if cur.followUp == submitted {
 				cur.followUp = ""
@@ -2281,7 +2292,10 @@ func (a *App) tasksWindowView() {
 							s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
 							s.Radius(RadiusPanel), s.Shadow(s.BoxShadow{}),
 							s.MinHeight(0), s.Height(s.Fill),
-						).Children(func() {
+						).Selectable().Children(func() {
+							// Selectable makes the panel take its own blank
+							// clicks and share one text selection, so only a
+							// click outside it reaches the dismiss layer below.
 							a.tasksDetailPanel(t)
 						})
 					})
@@ -2465,14 +2479,6 @@ func (a *App) tasksPageContent() {
 		return a.tasksSignature()
 	}, func(string) {
 		a.tasksPageBody()
-		// The toast outlives the page body's key when a phone detail page is
-		// kept mounted across refreshes, so follow its own state here.
-		ui.DynamicOn(func() string {
-			a.rev.Get()
-			return fmt.Sprintf("%d|%t", a.taskUndoSeq, a.taskUndo != nil)
-		}, func(string) {
-			a.tasksUndoToast()
-		})
 	})
 }
 
@@ -2550,7 +2556,7 @@ func (a *App) tasksSignature() string {
 			strings.Join(st.TasksSpaceOrder, ","), strings.Join(st.TasksAgentOrder, ","))
 	}
 	if t.host != nil {
-		fmt.Fprintf(&b, "h:%t:%d:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued, t.host.MaxConcurrency)
+		fmt.Fprintf(&b, "h:%t:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued)
 	}
 	fmt.Fprintf(&b, "hb:%t:%s|", t.hostBusy, t.hostErr)
 	if t.tf != nil {
@@ -2635,65 +2641,6 @@ func (a *App) tasksSignature() string {
 	return b.String()
 }
 
-// taskHostConcurrencyChoices are the max concurrency values the host bar offers,
-// with the current value included when it is outside the usual list.
-func taskHostConcurrencyChoices(cur int) []string {
-	out := []string{"2", "4", "8"}
-	s := strconv.Itoa(cur)
-	for _, v := range out {
-		if v == s {
-			return out
-		}
-	}
-	return append(out, s)
-}
-
-// tasksHostBar shows the scheduler status of the active environment: how many
-// runs are active against the limit, whether it is paused, the concurrency
-// picker and the pause/resume switch.
-func (a *App) tasksHostBar(t *tasksOverview) {
-	if t == nil {
-		return
-	}
-	if t.host == nil {
-		if t.hostErr != "" {
-			ui.Text(t.hostErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
-		}
-		return
-	}
-	h := t.host
-	cur := strconv.Itoa(h.MaxConcurrency)
-	if t.hostConcSig == nil {
-		t.hostConcSig = ui.NewSignal(cur)
-	}
-	concSig := t.hostConcSig
-	ui.Watch(func() string { return concSig.Get() }, func(v, _ string) {
-		n, err := strconv.Atoi(strings.TrimSpace(v))
-		if err != nil || n <= 0 || t.host == nil || n == t.host.MaxConcurrency {
-			return
-		}
-		a.updateHost(map[string]any{"max_concurrency": n})
-	})
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		ui.Text(S("tasks.host.running")+" "+strconv.Itoa(h.Active)).Style(s.FontSize(12), s.TextColor(a.pal.Text))
-		if h.Paused {
-			ui.Text(S("tasks.host.paused")).Style(s.FontSize(12), s.TextColor(a.pal.Working))
-		}
-		a.taskSelect("tasks.host.concurrency", concSig, func() []string { return taskHostConcurrencyChoices(h.MaxConcurrency) }).Style(s.Width(78))
-		label := S("tasks.host.pause")
-		if h.Paused {
-			label = S("tasks.host.resume")
-		}
-		btn := a.button(label).Disabled(t.hostBusy)
-		btn.OnClick(func() {
-			if t.hostBusy {
-				return
-			}
-			a.updateHost(map[string]any{"paused": !h.Paused})
-		})
-	})
-}
-
 // tasksMobileStats is the phone home's scheduler summary: the running and
 // queued counts on two cards, then the scheduler state and its pause switch.
 func (a *App) tasksMobileStats(t *tasksOverview) {
@@ -2760,7 +2707,7 @@ func (a *App) updateHost(patch map[string]any) {
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
-		t.hostErr = S("tasks.noEnv")
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -2783,19 +2730,13 @@ func (a *App) updateHost(patch map[string]any) {
 			}
 			cur.hostBusy = false
 			if err != nil {
-				cur.hostErr = err.Error()
-				if cur.host != nil && cur.hostConcSig != nil {
-					cur.hostConcSig.Set(strconv.Itoa(cur.host.MaxConcurrency))
-				}
+				a.toastErr(err.Error())
 				a.bump()
 				return
 			}
 			h := host
 			cur.host = &h
 			cur.hostErr = ""
-			if cur.hostConcSig != nil {
-				cur.hostConcSig.Set(strconv.Itoa(h.MaxConcurrency))
-			}
 			a.refreshTasksNow()
 		})
 	}()
@@ -2815,9 +2756,6 @@ func (a *App) tasksBody() {
 	}
 	if t.err != "" {
 		ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
-	}
-	if t.actionErr != "" && t.task == "" && t.view != "queue" {
-		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
 	}
 	a.tasksDesktop(t)
 }
@@ -2847,6 +2785,8 @@ func (a *App) taskStatePillMenu(t *tasksOverview, d tasks.Task) ui.Element {
 				a.runTaskMove(d.ID, v)
 			})
 		}
+		m.Separator()
+		m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(d) })
 	})
 }
 
@@ -3107,7 +3047,7 @@ func (a *App) ackInbox(id string) {
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
-		t.inboxErr = S("tasks.noEnv")
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -3129,7 +3069,7 @@ func (a *App) ackInbox(id string) {
 			}
 			cur.inboxBusy = false
 			if err != nil {
-				cur.inboxErr = err.Error()
+				a.toastErr(err.Error())
 				a.bump()
 				return
 			}
@@ -3153,7 +3093,7 @@ func (a *App) ackAllInbox() {
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
-		t.inboxErr = S("tasks.noEnv")
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -3175,7 +3115,7 @@ func (a *App) ackAllInbox() {
 			}
 			cur.inboxBusy = false
 			if err != nil {
-				cur.inboxErr = err.Error()
+				a.toastErr(err.Error())
 				a.bump()
 				return
 			}
@@ -3193,9 +3133,6 @@ func (a *App) ackAllInbox() {
 // with reorder/run-now controls, and the queued tasks the scheduler is holding
 // back with a reason.
 func (a *App) tasksQueue(t *tasksOverview) {
-	if t.actionErr != "" {
-		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-	}
 	if t.space == "" {
 		if t.loading && !t.loaded {
 			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
@@ -3238,19 +3175,10 @@ func (a *App) tasksQueue(t *tasksOverview) {
 		return
 	}
 	// The queue view is scoped to one space, so show how many of its tasks
-	// are running against the effective cap: the tighter of the host limit
-	// and the space's own concurrency.
-	active, limit := len(running), 0
-	if t.host != nil {
-		limit = t.host.MaxConcurrency
-	}
+	// are running against that space's concurrency limit.
+	active, limit := len(running), len(running)
 	if sp, ok := a.taskSpaceByID(t, t.space); ok && sp.Concurrency > 0 {
-		if limit == 0 || sp.Concurrency < limit {
-			limit = sp.Concurrency
-		}
-	}
-	if limit == 0 {
-		limit = len(running)
+		limit = sp.Concurrency
 	}
 	ui.ScrollView().Key("tasks-queue").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
@@ -3501,6 +3429,7 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok 
 	env, okEnv := a.tasksEnvByID(t.env)
 	if !okEnv {
 		t.actionErr = S("tasks.noEnv")
+		a.toastErr(t.actionErr)
 		a.refresh()
 		return
 	}
@@ -3525,6 +3454,7 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok 
 			cur.busy = false
 			if err != nil {
 				cur.actionErr = err.Error()
+				a.toastErr(cur.actionErr)
 				a.bump()
 				return
 			}
@@ -3764,7 +3694,53 @@ func (a *App) taskCardMenu(t *tasksOverview, tk tasks.Task) func(*appMenu) {
 			m.Separator()
 			m.Item(S("tasks.card.cancel")).Danger().OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
 		}
+		m.Separator()
+		m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(tk) })
 	}
+}
+
+// confirmDeleteTask asks once before deleting a task, since the task's active
+// runs, worktree, branch and history go with it.
+func (a *App) confirmDeleteTask(tk tasks.Task) {
+	a.confirm = confirmState{
+		open:   true,
+		title:  S("tasks.card.delete"),
+		body:   taskNumberLabel(tk) + " · " + tk.Title + "\n" + S("tasks.card.deleteConfirm"),
+		action: S("tasks.card.delete"),
+		onYes:  func() { a.deleteTaskAction(tk.ID) },
+	}
+	a.refresh()
+}
+
+// deleteTaskAction deletes a task in the background and rereads the list. The
+// open detail closes when it showed the deleted task.
+func (a *App) deleteTaskAction(id string) {
+	t := a.tasks
+	if t == nil || id == "" {
+		return
+	}
+	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+		return cl.DeleteTask(ctx, id)
+	}, func() {
+		cur := a.tasks
+		if cur != nil && cur.task == id {
+			a.closeTaskDetail()
+		}
+		if cur != nil && cur.list != nil {
+			kept := make([]tasks.Task, 0, len(cur.list))
+			for _, tk := range cur.list {
+				if tk.ID != id {
+					kept = append(kept, tk)
+				}
+			}
+			cur.list = kept
+		}
+		if a.taskUndo != nil && a.taskUndo.ID == id {
+			a.taskUndo = nil
+			a.taskUndoSeq++
+		}
+		a.toast(S("tasks.card.deleted"))
+	})
 }
 
 // moveTaskAction posts a manual state move for a card and reloads the list; a
@@ -4074,6 +4050,7 @@ func (a *App) setSpaceArchived(sp tasks.Space, archived bool) {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.spaceErr = S("tasks.noEnv")
+		a.toastErr(t.spaceErr)
 		a.refresh()
 		return
 	}
@@ -4094,6 +4071,7 @@ func (a *App) setSpaceArchived(sp tasks.Space, archived bool) {
 			}
 			if err != nil {
 				cur.spaceErr = err.Error()
+				a.toastErr(cur.spaceErr)
 				a.bump()
 				return
 			}
@@ -4233,9 +4211,6 @@ func (a *App) tasksMain(t *tasksOverview) {
 		a.taskDragActive = false
 		a.taskDragID = ""
 		a.tasksMainHeader(t)
-		if a.taskDragHint != "" {
-			ui.Text(a.taskDragHint).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(1))
-		}
 		switch effectiveTasksView(t.view) {
 		case "inbox":
 			a.tasksInbox(t)
@@ -4469,9 +4444,6 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 					a.refresh()
 				})
 			})
-			if t.spaceErr != "" {
-				ui.Text(t.spaceErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
-			}
 			ui.ScrollView().Key("tasks-spaces").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 					if len(t.spaces) == 0 {
@@ -4562,8 +4534,8 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 	})
 }
 
-// taskBoardColumns are the five board columns in order, each with the states
-// that land in it. Canceled tasks are left out of the board.
+// taskBoardColumns are the six board columns in order, each with the states
+// that land in it.
 var taskBoardColumns = []struct {
 	label  string
 	states []tasks.State
@@ -4574,6 +4546,7 @@ var taskBoardColumns = []struct {
 	{"tasks.board.running", []tasks.State{tasks.StateRunning, tasks.StateIntegrating}, tasks.StateRunning},
 	{"tasks.board.review", []tasks.State{tasks.StateReview, tasks.StateBlocked}, tasks.StateReview},
 	{"tasks.board.done", []tasks.State{tasks.StateDone}, tasks.StateDone},
+	{"tasks.board.canceled", []tasks.State{tasks.StateCanceled}, tasks.StateCanceled},
 }
 
 // Each lane scrolls vertically. On touch screens empty drop targets and
@@ -4584,9 +4557,15 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 		t.boardScroll = ui.NewScrollState()
 		t.columnScroll = make(map[tasks.State]*ui.ScrollState)
 	}
-	ui.ScrollView().Ref(&a.taskViewport).TrackScroll(t.boardScroll).Key("tasks-board").Style(
+	board := ui.ScrollView().Ref(&a.taskViewport).TrackScroll(t.boardScroll).Key("tasks-board").Style(
 		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.ScrollX),
-	).Children(func() {
+	)
+	if !phone {
+		// Keep the horizontal bar visible while the lanes overflow so a small
+		// window shows there is more board to the side.
+		board = board.ScrollbarAxes(true, false).KeepScrollbars(true)
+	}
+	board.Children(func() {
 		ui.Row().Style(s.Gap(Space12), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 			for _, col := range taskBoardColumns {
 				col := col
@@ -4766,9 +4745,6 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 			a.spaceHint(S("tasks.create.autoStartHint"))
 		})
 		ui.Watch(func() bool { return auto.Get() }, func(v, _ bool) { t.autoStart = v })
-		if t.createErr != "" {
-			ui.Text(t.createErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			create := a.primaryButton(S("tasks.create")).Disabled(func() bool {
 				if t.createBusy {
@@ -5049,9 +5025,6 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				a.taskDepsField(t.list, &tf.Deps, tf.ID)
 			})
 		})
-		if tf.err != "" {
-			ui.Text(tf.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			save := a.primaryButton(S("tasks.save")).Disabled(tf.busy)
 			save.OnClick(func() { a.saveTaskEdit() })
@@ -5255,7 +5228,7 @@ func (a *App) taskDetailChanges(t *tasksOverview) {
 				ui.Text(S("tasks.changes.noPatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 			} else {
 				ui.Column().Key("task-patch").Style(s.Width(s.Fill), s.Padding(Space12), s.Radius(RadiusControl), s.Background(a.pal.Elevated)).Children(func() {
-					ui.Text(t.patch).Style(s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.Text)).Selectable()
+					ui.Text(t.patch).Style(s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.Text))
 				})
 			}
 		}
@@ -5317,10 +5290,10 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 				ui.Text(strings.Join(meta, "  ·  ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 			}
 			if e := strings.TrimSpace(run.Error); e != "" {
-				ui.Text(e).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.When(!expanded, s.MaxLines(4))).Selectable()
+				ui.Text(e).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.When(!expanded, s.MaxLines(4)))
 			}
 			if note := strings.TrimSpace(run.Delivery.Note); note != "" && note != "not verified: no verify hook" {
-				ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.When(!expanded, s.MaxLines(3))).Selectable()
+				ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.When(!expanded, s.MaxLines(3)))
 			}
 			ui.Row().Style(s.Gap(Space8), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 				key := "tasks.run.log"
@@ -5476,6 +5449,7 @@ func (a *App) openTaskSession(t *tasksOverview) {
 				return
 			}
 			cur.sessionHint = S("tasks.openSession.missing")
+			a.toast(cur.sessionHint)
 			// The conversation is gone from the live list. Take the person to
 			// the history inventory, where closed conversations stay readable.
 			a.setInventory(inventoryHistory)
@@ -5495,10 +5469,12 @@ func (a *App) taskCloseConversation(t *tasksOverview) {
 	sess, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID)
 	if !ok {
 		t.sessionHint = S("tasks.openSession.missing")
+		a.toast(t.sessionHint)
 		a.refresh()
 		return
 	}
 	t.sessionHint = S("tasks.session.closedHint")
+	a.toast(t.sessionHint)
 	a.requestCloseSession(sess)
 	a.refresh()
 }
@@ -5779,6 +5755,7 @@ func (a *App) loadSpaceDirs(dir string) {
 	if !ok {
 		sf.listBusy = false
 		sf.listErr = S("tasks.noEnv")
+		a.toastErr(sf.listErr)
 		a.refresh()
 		return
 	}
@@ -5802,6 +5779,7 @@ func (a *App) loadSpaceDirs(dir string) {
 			sf.listBusy = false
 			if err != nil {
 				sf.listErr = err.Error()
+				a.toastErr(sf.listErr)
 				a.bump()
 				return
 			}
@@ -5865,6 +5843,7 @@ func (a *App) inspectSpaceDir() {
 	if !ok {
 		sf.inspectBusy = false
 		sf.inspectErr = S("tasks.noEnv")
+		a.toastErr(sf.inspectErr)
 		a.refresh()
 		return
 	}
@@ -5888,6 +5867,7 @@ func (a *App) inspectSpaceDir() {
 			sf.inspectBusy = false
 			if err != nil {
 				sf.inspectErr = err.Error()
+				a.toastErr(sf.inspectErr)
 				sf.repo = nil
 				a.bump()
 				return
@@ -5937,6 +5917,7 @@ func (a *App) initSpaceDir() {
 	if !ok {
 		sf.inspectBusy = false
 		sf.inspectErr = S("tasks.noEnv")
+		a.toastErr(sf.inspectErr)
 		a.refresh()
 		return
 	}
@@ -6018,6 +5999,7 @@ func (a *App) saveSpace() {
 	agent := strings.TrimSpace(sf.Agent)
 	if name == "" || dir == "" || branch == "" || agent == "" {
 		sf.err = S("tasks.spaces.need")
+		a.toastErr(sf.err)
 		a.refresh()
 		return
 	}
@@ -6026,6 +6008,7 @@ func (a *App) saveSpace() {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			sf.err = err.Error()
+			a.toastErr(sf.err)
 			a.refresh()
 			return
 		}
@@ -6036,6 +6019,7 @@ func (a *App) saveSpace() {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > 604800 {
 			sf.err = S("tasks.space.timeout") + ": " + "0..604800"
+			a.toastErr(sf.err)
 			a.refresh()
 			return
 		}
@@ -6051,6 +6035,7 @@ func (a *App) saveSpace() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		sf.err = S("tasks.noEnv")
+		a.toastErr(sf.err)
 		a.refresh()
 		return
 	}
@@ -6067,6 +6052,7 @@ func (a *App) saveSpace() {
 		}
 		if !found {
 			sf.err = S("tasks.noEnv")
+			a.toastErr(sf.err)
 			a.refresh()
 			return
 		}
@@ -6146,6 +6132,7 @@ func (a *App) saveSpace() {
 			sf.busy = false
 			if err != nil {
 				sf.err = err.Error()
+				a.toastErr(sf.err)
 				a.bump()
 				return
 			}
@@ -6170,6 +6157,7 @@ func (a *App) deleteSpace(id string) {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.spaceErr = S("tasks.noEnv")
+		a.toastErr(t.spaceErr)
 		a.refresh()
 		return
 	}
@@ -6189,6 +6177,7 @@ func (a *App) deleteSpace(id string) {
 			}
 			if err != nil {
 				cur.spaceErr = err.Error()
+				a.toastErr(cur.spaceErr)
 				a.bump()
 				return
 			}
@@ -6216,9 +6205,6 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 			a.openSpaceForm("new")
 		})
 	})
-	if t.spaceErr != "" {
-		ui.Text(t.spaceErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-	}
 	if len(t.spaces) == 0 && !t.loading {
 		ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 	} else {
@@ -6379,12 +6365,14 @@ func (a *App) saveAgentForm() {
 	name := strings.TrimSpace(af.Name)
 	if name == "" {
 		af.err = S("tasks.agent.name") + " *"
+		a.toastErr(af.err)
 		a.refresh()
 		return
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		af.err = S("tasks.noEnv")
+		a.toastErr(af.err)
 		a.refresh()
 		return
 	}
@@ -6422,6 +6410,7 @@ func (a *App) saveAgentForm() {
 			af.busy = false
 			if err != nil {
 				af.err = err.Error()
+				a.toastErr(af.err)
 				a.bump()
 				return
 			}
@@ -6463,6 +6452,7 @@ func (a *App) deleteAgent(id string) {
 		if t.af != nil {
 			t.af.err = S("tasks.noEnv")
 		}
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -6487,6 +6477,7 @@ func (a *App) deleteAgent(id string) {
 				if cur.af != nil {
 					cur.af.err = err.Error()
 				}
+				a.toastErr(err.Error())
 				a.bump()
 				return
 			}
@@ -6583,9 +6574,6 @@ func (a *App) tasksAgentForm(t *tasksOverview) {
 				})
 			})
 		})
-		if af.err != "" {
-			ui.Text(af.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			save := a.primaryButton(S("tasks.agent.save")).Disabled(af.busy)
 			save.OnClick(func() { a.saveAgentForm() })
@@ -6680,9 +6668,6 @@ func (a *App) tasksSpacePicker(sf *spaceForm) {
 			})
 			if sf.listBusy {
 				ui.Text(S("tasks.loading")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-			}
-			if sf.listErr != "" {
-				ui.Text(S("tasks.space.pickFail")+": "+sf.listErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
 			}
 			if sf.listing != nil && !sf.listBusy {
 				if len(sf.listing.Entries) == 0 {
@@ -6907,9 +6892,6 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 							initBtn.OnClick(func() {
 								a.initSpaceDir()
 							})
-						}
-						if sf.inspectErr != "" {
-							ui.Text(sf.inspectErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
 						}
 					})
 				})
@@ -7162,9 +7144,6 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				})
 			})
 		})
-		if sf.err != "" {
-			ui.Text(sf.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			save := a.primaryButton(S("tasks.spaces.save")).Disabled(sf.busy)
 			save.OnClick(func() {

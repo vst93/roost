@@ -225,7 +225,9 @@ func (a *App) armTaskScroll(t *tasksOverview) {
 	})
 }
 
-// showTaskDragHint flashes a one-line hint for a moment, then clears it.
+// showTaskDragHint raises the refused-drop message as a toast. taskDragHint
+// stays as the last message for callers and tests to read, but it is not a row
+// in the board's layout: a hint must never push the board down for a moment.
 func (a *App) showTaskDragHint(msg string) {
 	a.taskDragHint = msg
 	a.taskDragHintSeq++
@@ -234,11 +236,10 @@ func (a *App) showTaskDragHint(msg string) {
 		a.updateQuiet(func() {
 			if a.taskDragHintSeq == seq {
 				a.taskDragHint = ""
-				a.refresh()
 			}
 		})
 	})
-	a.refresh()
+	a.toastErr(msg)
 }
 
 // taskDropBackground is the wash a stage shows while a dragged card hangs over
@@ -550,6 +551,7 @@ func (a *App) moveTaskAt(id string, to, from tasks.State, undoable bool, before 
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.actionErr = S("tasks.noEnv")
+		a.toastErr(t.actionErr)
 		a.refresh()
 		return
 	}
@@ -596,6 +598,7 @@ func (a *App) moveTaskAt(id string, to, from tasks.State, undoable bool, before 
 			if err != nil {
 				cur.list = original
 				cur.actionErr = err.Error()
+				a.toastErr(cur.actionErr)
 				a.refresh()
 				return
 			}
@@ -641,65 +644,43 @@ func (t *tasksOverview) previewTaskOrder(index int, before string) int {
 	return pos
 }
 
-// armTaskUndo shows the toast for a move that just went through and clears it
-// after a few seconds unless it has been replaced by a newer move.
+// armTaskUndo shows the global toast for a move that just went through and
+// clears it after a few seconds unless it has been replaced by a newer move.
 func (a *App) armTaskUndo(id, title string, from, to tasks.State) {
 	a.taskUndoSeq++
 	seq := a.taskUndoSeq
 	a.taskUndo = &taskUndoState{ID: id, Title: title, From: from, To: to, Seq: seq}
-	time.AfterFunc(8*time.Second, func() {
-		a.updateQuiet(func() {
+	u := *a.taskUndo
+	// One undo offer at a time: a newer move replaces the previous one in
+	// both the window's toast list and the topmost toast layer.
+	kept := a.toasts[:0]
+	for _, t := range a.toasts {
+		if t.uiID != taskUndoToastID {
+			kept = append(kept, t)
+		}
+	}
+	a.toasts = kept
+	msg := fmt.Sprintf(S("tasks.undo.moved"), u.Title, a.taskStateLabel(u.To))
+	a.pushToast(toast{
+		text:        msg,
+		at:          time.Now(),
+		uiID:        taskUndoToastID,
+		actionLabel: S("tasks.undo"),
+		action: func() {
+			if a.taskUndo != nil && a.taskUndo.Seq == seq {
+				a.taskUndo = nil
+				a.taskUndoSeq++
+			}
+			a.moveTaskState(u.ID, u.From, u.To, false)
+		},
+		onClose: func() {
 			if a.taskUndo != nil && a.taskUndo.Seq == seq {
 				a.taskUndo = nil
 				a.taskUndoSeq++
 				a.refresh()
 			}
-		})
+		},
 	})
 }
 
-// undoTaskMove takes back the move the toast is showing.
-func (a *App) undoTaskMove() {
-	u := a.taskUndo
-	if u == nil {
-		return
-	}
-	a.taskUndo = nil
-	a.taskUndoSeq++
-	a.moveTaskState(u.ID, u.From, u.To, false)
-}
-
-// tasksUndoToast floats the last move and its Undo button over the bottom of
-// the window for a few seconds. It is placed by measurement rather than
-// stretched across the window, so the empty space beside it stays clickable.
-func (a *App) tasksUndoToast() {
-	u := a.taskUndo
-	if u == nil {
-		return
-	}
-	msg := fmt.Sprintf(S("tasks.undo.moved"), u.Title, a.taskStateLabel(u.To))
-	undoLabel := S("tasks.undo")
-	textW := ui.ShapeText(msg, s.FontSize(12), 0).Width
-	undoW := ui.ShapeText(undoLabel, s.FontSize(12), 0).Width + Space12 + Space16
-	toastW := Space16 + textW + Space12 + undoW + Space8
-	w, _ := windowSize()
-	pw := w * 0.9
-	left := (pw - toastW) / 2
-	if left < Space16 {
-		left = Space16
-	}
-	ui.Box().Style(
-		s.Position(s.Absolute), s.Left(left), s.Bottom(Space16), s.ZIndex(30),
-	).Children(func() {
-		bar := ui.Row().Style(
-			s.Gap(Space12), s.Align(s.Center), s.Padding(Space8, Space12, Space8, Space16),
-			s.Radius(RadiusPill), s.Background(a.pal.Elevated), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
-			s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Color: s.RGBA(0, 0, 0, .28)}),
-		)
-		bar.Children(func() {
-			ui.Text(msg).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.SingleLine(true), s.MaxLines(1))
-			undo := a.button(undoLabel).Style(s.FontSize(12), s.MinHeight(0), s.Padding(Space4, Space12))
-			undo.OnClick(func() { a.undoTaskMove() })
-		})
-	})
-}
+const taskUndoToastID = "task-undo"

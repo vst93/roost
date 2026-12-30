@@ -72,9 +72,6 @@ func (a *App) tasksPhoneHome(t *tasksOverview) {
 		if t.err != "" {
 			ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
 		}
-		if t.actionErr != "" && t.view != "queue" {
-			ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
-		}
 		if t.space != "" && (t.host != nil || t.hostErr == "") {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
 				a.tasksMobileStats(t)
@@ -272,7 +269,7 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 				a.refresh()
 			})
 		})
-	case effectiveTasksView(t.view) == "board" && slices.ContainsFunc(visible, func(tk tasks.Task) bool { return tk.State != tasks.StateCanceled }):
+	case effectiveTasksView(t.view) == "board":
 		a.tasksBoard(t, visible)
 	default:
 		a.tasksPhoneCards(t, visible)
@@ -336,6 +333,7 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 				}
 				ui.Text(taskCardRef(tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 			})
+			a.taskCardMore(t, tk)
 			ui.Icon(icon("chevron-right")).Style(s.Width(16), s.Height(16), s.TextColor(a.pal.Text3), s.NoShrink(true))
 		})
 	})
@@ -361,7 +359,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 	outer := ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space8),
 		s.Padding(Space12, Space16, 0, Space16), s.Background(a.pal.conversationCanvas()),
-	)
+	).Selectable()
 	outer.Children(func() {
 		ui.DynamicOn(func() string {
 			a.rev.Get()
@@ -493,6 +491,8 @@ func (a *App) tasksPhoneDetailMenu(t *tasksOverview) {
 		if d.State == tasks.StateBacklog || d.State == tasks.StateBlocked {
 			m.Item(S("tasks.edit")).OnClick(func() { a.openTaskEdit() })
 		}
+		m.Separator()
+		m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(*d) })
 	})
 }
 

@@ -120,6 +120,7 @@ func (a *App) View() {
 	c.SetTheme(a.theme)
 	a.shortcuts()
 	c.Root().Style(style.Background(a.pal.conversationCanvas()))
+	a.toastViewport()
 	// The view builds once. The screen switch decides once which page is built;
 	// each page's chrome follows rev, and the transcript and sidebar lists
 	// follow their item signals without being remade.
@@ -210,17 +211,18 @@ func (a *App) overlays() {
 	a.queuesView()
 	a.shortcutHelpView()
 	a.herdrGuideView()
-	// The close confirmation is keyed by what it asks rather than remade
-	// with every revision: polling and streaming underneath keep moving the
-	// revision, and a layer remade under them replays its arrival pose each
-	// time, which reads as the dialog shaking in place.
-	a.confirmOverlay()
 	a.mobileDrawerOverlay()
 	a.mobileDeckStageOverlay()
 	if !a.phone() {
 		a.tasksWindowView()
 		a.tasksFormDialog()
 	}
+	// The close confirmation is keyed by what it asks rather than remade
+	// with every revision: polling and streaming underneath keep moving the
+	// revision, and a layer remade under them replays its arrival pose each
+	// time, which reads as the dialog shaking in place. It draws last so a
+	// confirmation opened from the floating Tasks window is above it.
+	a.confirmOverlay()
 }
 
 func (a *App) overlaySurface(panel ui.Element) ui.Element {
@@ -1039,7 +1041,7 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), badge
 		// the DIPs from the point size.
 		// errorPane uses structured, credential-safe diagnostics and a read-only retry.
 		// turnRunning reports whether the open session is working.
-		// toastLayer draws the transient messages.
+		// toastViewport draws the transient messages in the window's topmost layer.
 		// Absolutely positioned, not a row in the flow. As a Fill() column it took
 		// part in the layout, so while a toast was on screen the whole window was
 		// laid out shorter than its own height and the rest stayed black: the
@@ -1170,14 +1172,6 @@ func (a *App) conversationPane(bar ui.TitleBar) {
 		}).Children(func() {
 			a.terminalView()
 		})
-	})
-	// Toasts sit above the composer when it is showing, and clear of the
-	// bottom edge when it is not: near the bottom, not on it.
-	a.toastLayer(func() float32 {
-		if !a.hasSel.Get() || terminalNow() || a.terminalOnly() {
-			return Space24
-		}
-		return Space16 + a.composerOverlayHeight.Get()
 	})
 }
 func (a *App) conversationBody(bar ui.TitleBar) {
@@ -4256,42 +4250,140 @@ func (a *App) backgroundWorking() core.BackgroundWork {
 	return core.BackgroundWork{}
 }
 
-// toastLayer draws the transient messages. The layer is remade whenever the
-// set of messages changes (toastSig), not once with the page: a message raised
-// after the page was made has to appear, and one whose time ran out has to go.
-func (a *App) toastLayer(bottom func() float32) {
-	ui.Dynamic(func() {
-		if a.toastSig != nil {
-			a.toastSig.Get()
+// toastViewport installs the window's single toast layer. The toolkit's toast
+// layer is topmost, above pages, the floating Tasks window and dialogs alike,
+// and lives once per window: pages never draw their own copy. Messages raised
+// before the view existed are replayed here so they still appear on the first
+// frame.
+func (a *App) toastViewport() {
+	ui.ToastViewportBase(func(v ui.Element) {
+		v.Style(
+			style.Position(style.Absolute), style.Left(0), style.Right(0),
+			style.Bottom(func() float32 { return a.toastBottom() }),
+			style.Align(style.Center), style.Gap(Space8),
+		)
+		// The column spans the window to centre its messages, but only the
+		// pills themselves take input: the empty band beside them must leave
+		// the controls behind it clickable.
+		v.HitTest(func(x, y float32, r ui.Rect) bool { return false })
+	}, func(t ui.ToastParts) {
+		a.toastElement(t)
+	})
+	a.liveToasts()
+	for i := range a.toasts {
+		t := a.toasts[i]
+		if t.id == 0 {
+			a.toastSeq++
+			t.id = a.toastSeq
 		}
-		c := ui.Current()
-		ts := a.liveToasts()
-		if len(ts) == 0 {
-			return
+		if t.uiID == "" {
+			t.uiID = fmt.Sprintf("toast-%d", t.id)
 		}
-		col := ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(bottom), style.ZIndex(3), style.Align(style.Center), style.Gap(Space8)).IgnoreInput(true)
-		if !ui.Untrack(c.Preferences).ReduceMotion {
-			anim := ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut}
-			col = col.Style(
-				ui.Animate(&ui.Transition{Animation: anim, Pose: true, Opacity: true}),
-				style.Enter(style.Opacity(0), style.Y(12)),
-			)
-		}
-		col.Children(func() {
-			for _, t := range ts {
-				ink := a.pal.Text2
-				if t.err {
-					ink = a.pal.Blocked
-				}
-				w, _ := windowSize()
-				a.floatingSurface(ui.Row().Style(style.MaxWidth(min(520, w-2*Space16)), style.Padding(Space8, Space16), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill)), a.pal.glassSurface(.78, .74)).Children(func() {
-					if t.err {
-						ui.Icon(icon("alert")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), style.NoShrink(true))
-					}
-					ui.Text(t.text).Style(style.FontSize(12), style.TextColor(ink), style.MinWidth(0), style.Shrink(1))
-				})
+		a.toasts[i] = t
+		a.showToast(t)
+	}
+}
+
+// toastBottom keeps the global messages clear of the composer on the chat
+// page and inside the floating Tasks window when it is open.
+func (a *App) toastBottom() float32 {
+	if !a.phone() && a.tasks != nil && a.tasks.open {
+		_, h := windowSize()
+		ph := h * 0.9
+		y0 := (h - ph) / 2
+		return h - (y0 + ph) + Space16
+	}
+	if a.screen.Peek() == ScreenChat && a.hasSel.Peek() && !a.terminalOnly() && !(a.termOpen.Peek() && a.term != nil) {
+		return Space16 + a.composerOverlayHeight.Get()
+	}
+	return Space24
+}
+
+// toastElement draws one message of the global layer: a glass pill with an
+// optional action and a compact close button, animated in unless Reduce Motion
+// is on.
+func (a *App) toastElement(t ui.ToastParts) {
+	c := ui.Current()
+	reduce := c != nil && ui.Untrack(c.Preferences).ReduceMotion
+	t.Root.Style(style.Align(style.Center))
+	if !reduce {
+		anim := ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut}
+		t.Root.Style(
+			ui.Animate(&ui.Transition{Animation: anim, Pose: true, Opacity: true}),
+			style.Enter(style.Opacity(0), style.Y(12)),
+		)
+	}
+	isErr := t.Type == "error"
+	t.Root.Children(func() {
+		a.toastPillWith(t.Title, isErr, func(ink style.Color) {
+			if t.Action != "" {
+				a.toastActionButton(t, ink)
 			}
+			a.toastCloseButton(t, ink)
 		})
+	})
+}
+
+// toastPill is one message bubble: a glass pill with the same red alert mark
+// a failure uses in the toast layer. It is also used by views that have a
+// state-backed message to show without inserting a row into their layout.
+func (a *App) toastPill(text string, isErr bool) ui.Element {
+	return a.toastPillWith(text, isErr, nil)
+}
+
+func (a *App) toastPillWith(text string, isErr bool, extra func(ink style.Color)) ui.Element {
+	ink := a.pal.Text2
+	if isErr {
+		ink = a.pal.Blocked
+	}
+	w, _ := windowSize()
+	row := ui.Row().Style(style.MaxWidth(min(560, w-2*Space16)), style.Padding(Space8, Space8, Space8, Space16), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill)).OnClick(func() {})
+	out := a.floatingSurface(row, a.pal.glassSurface(.78, .74))
+	row.Children(func() {
+		if isErr {
+			ui.Icon(icon("alert")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), style.NoShrink(true))
+		}
+		ui.Text(text).Style(style.FontSize(12), style.TextColor(ink), style.MinWidth(0), style.Shrink(1))
+		if extra != nil {
+			extra(ink)
+		}
+	})
+	return out
+}
+
+func (a *App) toastActionButton(t ui.ToastParts, ink style.Color) {
+	b := t.ActionButton().Label(t.Action)
+	b.Style(
+		style.MinHeight(0), style.Padding(Space4, Space12), style.Radius(RadiusPill),
+		style.Background(a.pal.hoverWash()), style.Hover(style.Background(a.pal.hoverWash())),
+		style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.97)), ui.Animate(colourTransition()),
+	)
+	b.FocusRing(true)
+	b.Children(func() {
+		ui.Text(t.Action).Style(style.FontSize(12), style.TextColor(ink), style.SingleLine(true))
+	})
+}
+
+func (a *App) toastCloseButton(t ui.ToastParts, ink style.Color) {
+	b := t.CloseButton().Label(S("toast.dismiss")).Tooltip(S("toast.dismiss"))
+	a.styleToastCloseButton(b, ink)
+}
+
+func (a *App) toastDismissButton(onClick func(), ink style.Color) {
+	b := ui.ButtonBase().Label(S("toast.dismiss")).Tooltip(S("toast.dismiss")).OnClick(onClick)
+	a.styleToastCloseButton(b, ink)
+}
+
+func (a *App) styleToastCloseButton(b ui.Element, ink style.Color) {
+	b.Style(
+		style.Width(20), style.Height(20), style.MinHeight(0), style.Padding(0), style.Radius(RadiusPill),
+		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
+		style.Hover(style.Background(a.pal.hoverWash())),
+		style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.94)), ui.Animate(colourTransition()),
+	)
+	b.FocusRing(true)
+	b.Children(func() {
+		ui.Icon(icon("close")).Style(style.Width(12), style.Height(12), style.TextColor(ink))
 	})
 }
 func (a *App) screenView(e core.Event) {

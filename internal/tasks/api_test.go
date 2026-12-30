@@ -303,8 +303,12 @@ func TestHandlerTasks(t *testing.T) {
 		t.Fatalf("events status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	rec = doJSON(t, h, http.MethodDelete, "/tasks/"+taskID, "", nil)
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("method not allowed status=%d", rec.Code)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete task status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodGet, "/tasks/"+taskID, "", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("get deleted task status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -827,7 +831,7 @@ func TestTaskReorderRunNowAndExplain(t *testing.T) {
 		t.Fatalf("explain deps = %+v", exp.Explain)
 	}
 	// Explain: host paused.
-	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 2, Paused: true}); err != nil {
+	if err := st.SetHostSettings(ctx, HostSettings{Paused: true}); err != nil {
 		t.Fatal(err)
 	}
 	rec = doJSON(t, h, http.MethodGet, "/tasks/"+dep.ID+"/explain", "", nil)
@@ -858,7 +862,7 @@ func TestTaskReorderRunNowAndExplain(t *testing.T) {
 	if err != nil || plain.Explain != nil || len(plain.Tasks) != 22 {
 		t.Fatalf("ordinary task list: %d tasks, %v", len(plain.Tasks), err)
 	}
-	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 2, Paused: false}); err != nil {
+	if err := st.SetHostSettings(ctx, HostSettings{Paused: false}); err != nil {
 		t.Fatal(err)
 	}
 	// Explain: space auto_schedule off and non-queued.

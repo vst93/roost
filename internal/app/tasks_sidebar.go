@@ -173,9 +173,6 @@ func (a *App) tasksSidebarSpaces(t *tasksOverview) {
 	a.tasksSideHeader(S("tasks.spaces.title"), collapsed, -1, func() {
 		a.setTasksSpacesCollapsed(!collapsed)
 	}, S("tasks.spaces.new"), func() { a.openSpaceForm("new") })
-	if t.spaceErr != "" {
-		ui.Text(t.spaceErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
-	}
 	if collapsed {
 		return
 	}
