@@ -206,7 +206,9 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 	).Scan(&t.Number, &t.Position); err != nil {
 		return Task{}, fmt.Errorf("tasks: insert task: %w", err)
 	}
-	payload, err := json.Marshal(map[string]any{"title": t.Title, "state": string(t.State)})
+	// The timeline's "Created" entry reads this payload back, so it keeps
+	// the description itself: the task's body is shown nowhere else.
+	payload, err := json.Marshal(map[string]any{"title": t.Title, "body": t.Body, "state": string(t.State)})
 	if err != nil {
 		return Task{}, fmt.Errorf("tasks: encode event: %w", err)
 	}

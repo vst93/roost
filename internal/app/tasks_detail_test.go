@@ -261,6 +261,46 @@ func TestTaskTimelineReadsAsSentences(t *testing.T) {
 	}
 }
 
+// The timeline's first entry is the task as it was filed: the whole
+// description, since nowhere else in the UI reads it back. Long text starts
+// collapsed and the expand button opens the rest.
+func TestTaskCreatedTimelineKeepsWholeDescription(t *testing.T) {
+	body := "任务详情的时间线中，排在第一个的“创建”这一步的具体内容现在会被截断。" + strings.Repeat("最好能全部展示出来。", 60) + "end of description"
+	events := []tasks.Event{{
+		Seq: 1, TS: time.Now(), TaskID: "t1", Kind: "task.created",
+		Payload: map[string]any{"title": "时间线", "body": body, "state": "backlog"},
+	}}
+	a := detailTestApp(t, tasks.StateBacklog, nil, events)
+	tt := ui.NewTester(a.View, 1240, 1100)
+	tt.Frame()
+	if !tt.HasText("排在第一个的“创建”这一步") {
+		t.Fatalf("created entry lost the description; texts = %q", tt.Texts())
+	}
+	if tt.HasText("end of description") {
+		t.Fatal("long created description was not collapsed")
+	}
+	if err := tt.Click(S("event.expand")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("end of description") {
+		t.Fatalf("expanded created description lost its tail; texts = %q", tt.Texts())
+	}
+}
+
+// A created event recorded before the payload kept a body still reads the open
+// task's description.
+func TestTaskCreatedTimelineFallsBackToTheTask(t *testing.T) {
+	events := []tasks.Event{{Seq: 1, TS: time.Now(), TaskID: "t1", Kind: "task.created", Payload: map[string]any{"title": "时间线", "state": "backlog"}}}
+	a := detailTestApp(t, tasks.StateBacklog, nil, events)
+	a.tasks.detail.Body = "old task description"
+	tt := ui.NewTester(a.View, 1240, 1100)
+	tt.Frame()
+	if !tt.HasText("old task description") {
+		t.Fatalf("created entry missing the task's body; texts = %q", tt.Texts())
+	}
+}
+
 func TestTaskSteerTimelineShowsDeliveryStatus(t *testing.T) {
 	events := []tasks.Event{
 		{Seq: 1, Kind: "task.steer", RunID: "done", Payload: map[string]any{"text": "already delivered"}},
