@@ -162,6 +162,39 @@ func TestUpdateCommandCheckUsesMirror(t *testing.T) {
 	}
 }
 
+// `roostd update` defaults to the stable channel; -pre-release opts into
+// GitHub's preview releases while pinned versions still work for previews.
+func TestUpdateCommandDefaultsStableAndAcceptsPreRelease(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "releases.atom") {
+			_, _ = w.Write([]byte(`<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">` +
+				`<entry><link href="https://github.com/vst93/roost/releases/tag/v9.9.9"/></entry>` +
+				`<entry><link href="https://github.com/vst93/roost/releases/tag/v9.9.10-preview.1"/></entry>` +
+				`</feed>`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	var out, errOut bytes.Buffer
+	if code := run([]string{"update", "-check", "-mirror", srv.URL, "-skip-github"}, &out, &errOut); code != 0 {
+		t.Fatalf("default update -check exit=%d out=%q err=%q", code, out.String(), errOut.String())
+	}
+	if !strings.Contains(out.String(), "9.9.9 available") || strings.Contains(out.String(), "preview") {
+		t.Fatalf("default update -check output = %q, want stable 9.9.9", out.String())
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"update", "-check", "-pre-release", "-mirror", srv.URL, "-skip-github"}, &out, &errOut); code != 0 {
+		t.Fatalf("preview update -check exit=%d out=%q err=%q", code, out.String(), errOut.String())
+	}
+	if !strings.Contains(out.String(), "9.9.10-preview.1 available") {
+		t.Fatalf("preview update -check output = %q, want 9.9.10-preview.1", out.String())
+	}
+}
+
 func TestServerStatusPayloadIncludesVersionAndService(t *testing.T) {
 	payload, ok := serverStatusPayload().(map[string]any)
 	if !ok {

@@ -263,11 +263,13 @@ func (a *App) formInput(value *ui.Signal[string]) *ui.TextInputElement {
 	return in
 }
 
-// formTextArea is a multi-line field with the shared form surface; a caller's
-// own Lines, Growth and MaxHeight still decide its shape.
+// formTextArea is a multi-line field with the shared form surface. It starts
+// with a fixed default height so a short viewport never squeezes it; a
+// caller's own Lines still chooses how many lines it shows and grows through.
 func (a *App) formTextArea(in *ui.TextAreaElement) *ui.TextAreaElement {
-	attrs := append(a.fieldLook(), style.Padding(Space8, Space12), style.FontSize(FontInput), style.FixedLineHeight(21))
+	attrs := append(a.fieldLook(), style.Padding(Space8, Space12), style.FontSize(FontInput), style.FixedLineHeight(21), style.NoShrink(true))
 	in.Element = in.Element.Style(attrs...)
+	in.Lines(3, 3)
 	return in
 }
 

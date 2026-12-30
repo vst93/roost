@@ -123,7 +123,8 @@ Register it as a background service and print a connection token:
 ```sh
 roostd service install -gen-token   # save config, start at boot, start now
 roostd service status               # manager, installed, autostart, running
-roostd update                       # download, verify, replace and restart
+roostd update                       # download, verify, replace and restart (stable)
+roostd update -pre-release          # update to the newest preview release
 ```
 
 Add the address and token under **Settings → Sources → Remote** in the client.
@@ -218,7 +219,7 @@ agent-facing skill is [skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md)
 - Desktop checks for updates daily and installs them from **Settings → About**; Android downloads the APK in-app and opens the installer.
 - For previews, pick **Include previews** under **Settings → General → Update channel**.
 - On a slow GitHub connection, turn on **Use China mirror acceleration** in **Settings → General**.
-- `roostd` shares the app's version; update it with `roostd update` or from a connected client.
+- `roostd` shares the app's version; update it with `roostd update` (stable by default, `-pre-release` for previews or `-version <ver>` to pin) or from a connected client.
 
 ## Stepping out of the way
 

@@ -77,6 +77,36 @@ func TestParseFeedPicksHighestVersion(t *testing.T) {
 	}
 }
 
+func TestLatestDefaultsToStableEvenOnPrereleaseBuild(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "releases.atom") {
+			_, _ = w.Write([]byte(feedXML))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	stable, err := Latest(context.Background(), Options{
+		Current: "0.3.16-preview.1", Mirror: srv.URL, SkipGitHub: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stable != "0.3.15" {
+		t.Fatalf("default Latest = %q, want stable 0.3.15", stable)
+	}
+	preview, err := Latest(context.Background(), Options{
+		Current: "0.3.16-preview.1", Prereleases: true, Mirror: srv.URL, SkipGitHub: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview != "0.3.16-preview.1" {
+		t.Fatalf("preview Latest = %q, want 0.3.16-preview.1", preview)
+	}
+}
+
 func tarGzWithBinary(t *testing.T, name string, data []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -235,6 +265,32 @@ func TestUpdatePinnedVersionInstallsThatRelease(t *testing.T) {
 	got, _ := os.ReadFile(exe)
 	if string(got) != "PINNED" {
 		t.Fatalf("binary = %q, want PINNED", got)
+	}
+}
+
+func TestUpdatePinnedPrereleaseWorksWithoutPreviewFlag(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "roostd")
+	if err := os.WriteFile(exe, []byte("OLD"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const archiveName = "roostd-0.3.15-preview.1-linux-amd64.tar.gz"
+	archive := tarGzWithBinary(t, "roostd", []byte("PREVIEW"))
+	srv := mirrorServer(t, archive, archiveName)
+	defer srv.Close()
+	res, err := Update(context.Background(), Options{
+		Current: "0.3.14", Version: "v0.3.15-preview.1", Mirror: srv.URL, SkipGitHub: true,
+		OS: "linux", Arch: "amd64", ExePath: exe,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Changed || res.To != "0.3.15-preview.1" {
+		t.Fatalf("result = %+v", res)
+	}
+	got, _ := os.ReadFile(exe)
+	if string(got) != "PREVIEW" {
+		t.Fatalf("binary = %q, want PREVIEW", got)
 	}
 }
 
