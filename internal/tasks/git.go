@@ -279,42 +279,95 @@ func InitRepo(ctx context.Context, dir, branch, name, email string, commit bool)
 	return res, nil
 }
 
-// CreateWorktree adds a new branch checked out at path from baseRef and returns
-// the branch's starting commit. An existing branch is never reused, and path
-// must be absent or an empty directory.
+// CreateWorktree ensures branch is checked out at path and returns its HEAD
+// commit. An existing worktree on that branch or an existing branch is reused
+// so retries after partial setup continue instead of failing; only a missing
+// branch is created from baseRef. path must be absent, an empty directory, or
+// already a worktree on branch.
 func CreateWorktree(ctx context.Context, repoDir, path, branch, baseRef string) (string, error) {
+	sha, _, err := EnsureWorktree(ctx, repoDir, path, branch, baseRef)
+	return sha, err
+}
+
+// EnsureWorktree makes path a worktree checked out on branch and reports
+// whether existing worktree/branch state was reused. A path already checked
+// out on branch is left untouched, including any uncommitted work; a missing
+// worktree for an existing branch is added from that branch; otherwise a new
+// branch is created from baseRef.
+func EnsureWorktree(ctx context.Context, repoDir, path, branch, baseRef string) (string, bool, error) {
 	if err := validateBranch(branch); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if path == "" {
-		return "", ValidationError{Field: "path", Problem: "must not be empty"}
+		return "", false, ValidationError{Field: "path", Problem: "must not be empty"}
+	}
+	if WorktreeValid(ctx, path) {
+		cur, err := worktreeBranch(ctx, path)
+		if err == nil && cur == branch {
+			sha, err := HeadSHA(ctx, path)
+			return sha, true, err
+		}
+		problem := "worktree is detached"
+		if err == nil && cur != "" {
+			problem = "worktree is on " + cur
+		}
+		return "", false, ValidationError{Field: "path", Problem: problem + ", want " + branch}
 	}
 	info, err := os.Stat(path)
 	switch {
 	case err == nil:
 		if !info.IsDir() {
-			return "", ValidationError{Field: "path", Problem: "already exists and is not a directory"}
+			return "", false, ValidationError{Field: "path", Problem: "already exists and is not a directory"}
 		}
 		entries, err := os.ReadDir(path)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		if len(entries) > 0 {
-			return "", ValidationError{Field: "path", Problem: "directory is not empty"}
+			return "", false, ValidationError{Field: "path", Problem: "directory is not empty"}
 		}
 	case !os.IsNotExist(err):
-		return "", err
+		return "", false, err
 	}
 	if HasBranch(ctx, repoDir, branch) {
-		return "", ValidationError{Field: "branch", Problem: "branch already exists"}
+		if _, err := runGit(ctx, repoDir, "worktree", "add", path, branch); err != nil {
+			// A vanished worktree can leave a stale registration that blocks
+			// checking out the branch at path; prune once and retry.
+			if _, perr := runGit(ctx, repoDir, "worktree", "prune"); perr == nil {
+				if _, err = runGit(ctx, repoDir, "worktree", "add", path, branch); err != nil {
+					return "", false, err
+				}
+			} else {
+				return "", false, err
+			}
+		}
+		sha, err := HeadSHA(ctx, path)
+		return sha, true, err
 	}
 	if baseRef == "" {
 		baseRef = "HEAD"
 	}
 	if _, err := runGit(ctx, repoDir, "worktree", "add", "-b", branch, path, baseRef); err != nil {
-		return "", err
+		return "", false, err
 	}
-	return HeadSHA(ctx, path)
+	sha, err := HeadSHA(ctx, path)
+	return sha, false, err
+}
+
+// worktreeBranch reports the branch checked out at path, empty when detached.
+func worktreeBranch(ctx context.Context, path string) (string, error) {
+	out, err := runGit(ctx, path, "symbolic-ref", "--short", "-q", "HEAD")
+	return strings.TrimSpace(out), err
+}
+
+// worktreeOnBranch reports whether path is a valid worktree checked out on
+// branch.
+func worktreeOnBranch(ctx context.Context, path, branch string) bool {
+	if !WorktreeValid(ctx, path) {
+		return false
+	}
+	cur, err := worktreeBranch(ctx, path)
+	return err == nil && cur == branch
 }
 
 // WorktreeValid reports whether path exists and is inside a git worktree.
@@ -327,26 +380,6 @@ func WorktreeValid(ctx context.Context, path string) bool {
 	}
 	out, err := runGit(ctx, path, "rev-parse", "--is-inside-work-tree")
 	return err == nil && strings.TrimSpace(out) == "true"
-}
-
-// AddWorktreeForBranch checks out an existing branch at path and returns its
-// HEAD commit. path must be absent; an existing path is force-removed first.
-func AddWorktreeForBranch(ctx context.Context, repoDir, path, branch string) (string, error) {
-	if err := validateBranch(branch); err != nil {
-		return "", err
-	}
-	if path == "" {
-		return "", ValidationError{Field: "path", Problem: "must not be empty"}
-	}
-	if _, err := os.Stat(path); err == nil {
-		if err := ForceRemoveWorktree(ctx, repoDir, path); err != nil {
-			return "", err
-		}
-	}
-	if _, err := runGit(ctx, repoDir, "worktree", "add", path, branch); err != nil {
-		return "", err
-	}
-	return HeadSHA(ctx, path)
 }
 
 // ForceRemoveWorktree removes a worktree even with uncommitted or untracked

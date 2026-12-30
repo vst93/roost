@@ -39,9 +39,19 @@ func TestWorktreeAndCommit(t *testing.T) {
 	if !HasBranch(ctx, repo, "roost/task-1") {
 		t.Fatal("branch roost/task-1 missing")
 	}
-	// An existing branch is never reused.
-	if _, err := CreateWorktree(ctx, repo, filepath.Join(t.TempDir(), "wt2"), "roost/task-1", ""); err == nil {
-		t.Fatal("CreateWorktree reused existing branch")
+	// An existing worktree on the branch is reused without touching it.
+	if err := os.WriteFile(filepath.Join(wt, "keep.txt"), []byte("keep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again, err := CreateWorktree(ctx, repo, wt, "roost/task-1", "")
+	if err != nil {
+		t.Fatalf("CreateWorktree reuse same path: %v", err)
+	}
+	if again != base {
+		t.Fatalf("reused worktree head = %q, want %q", again, base)
+	}
+	if _, err := os.Stat(filepath.Join(wt, "keep.txt")); err != nil {
+		t.Fatalf("existing worktree contents lost on reuse: %v", err)
 	}
 
 	if err := os.WriteFile(filepath.Join(wt, "b.txt"), []byte("b\n"), 0o600); err != nil {
@@ -67,6 +77,42 @@ func TestWorktreeAndCommit(t *testing.T) {
 	}
 	if list := gitIn(t, repo, "worktree", "list"); strings.Contains(list, wt) {
 		t.Fatalf("worktree still listed:\n%s", list)
+	}
+}
+
+func TestCreateWorktreeReusesExistingBranch(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	wt := filepath.Join(t.TempDir(), "wt")
+	if _, err := CreateWorktree(ctx, repo, wt, "roost/task-reuse", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "b.txt"), []byte("b\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sha, committed, err := CommitAll(ctx, wt, "work")
+	if err != nil || !committed {
+		t.Fatalf("CommitAll = (%q, %v, %v)", sha, committed, err)
+	}
+	if err := RemoveWorktree(ctx, repo, wt); err != nil {
+		t.Fatal(err)
+	}
+	if !HasBranch(ctx, repo, "roost/task-reuse") {
+		t.Fatal("branch removed unexpectedly")
+	}
+
+	// Recreating the worktree for the existing branch keeps its commits
+	// instead of failing with "branch already exists".
+	wt2 := filepath.Join(t.TempDir(), "wt2")
+	got, err := CreateWorktree(ctx, repo, wt2, "roost/task-reuse", "HEAD")
+	if err != nil {
+		t.Fatalf("CreateWorktree existing branch: %v", err)
+	}
+	if got != sha {
+		t.Fatalf("reused branch head = %q, want %q", got, sha)
+	}
+	if _, err := os.Stat(filepath.Join(wt2, "b.txt")); err != nil {
+		t.Fatalf("reused branch content missing: %v", err)
 	}
 }
 
