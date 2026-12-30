@@ -4101,20 +4101,16 @@ func taskSpaceMeta(sp tasks.Space) string {
 	return strings.Join(parts, " · ")
 }
 
-// tasksSpaceRunningBadge marks a space with live work: a compact accent pill
-// with a dot and the count of tasks running in it. Spaces without running
+// tasksSpaceRunningBadge marks a space with live work as plain accent text:
+// "%d running". No pill, dot or wash — the accent colour alone carries the
+// live state, and the words say what the number means. Spaces without running
 // tasks show nothing, keeping the list quiet when idle.
 func (a *App) tasksSpaceRunningBadge(running int) ui.Element {
 	label := fmt.Sprintf(S("tasks.spaces.running"), running)
-	return ui.Row().Style(
-		s.Gap(Space4), s.Align(s.Center), s.Padding(Space4, Space8),
-		s.Radius(RadiusPill), s.Background(a.pal.Accent.Alpha(.14)), s.NoShrink(true),
-	).Label(label).Tooltip(label).Children(func() {
-		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.pal.Accent), s.NoShrink(true))
-		ui.Text(strconv.Itoa(running)).Style(
-			s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(a.pal.Accent), s.NoShrink(true),
-		)
-	})
+	return ui.Text(label).Style(
+		s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(a.pal.Accent),
+		s.MaxLines(1), s.SingleLine(true), s.NoShrink(true),
+	).Label(label).Tooltip(label)
 }
 
 // tasksSpaceCard is one space in the desktop left column; while managing it
