@@ -5466,63 +5466,72 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 			t.newDelivery = d
 		}
 	})
-	ui.Column().Style(s.Gap(Space8), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		titleColumn := func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-				ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-				in := a.formInput(titleSig)
-				in.Placeholder(S("tasks.field.titleOptional"))
-				in.Label(S("tasks.field.titleOptional"))
-				in.Element = in.Element.Style(s.Width(s.Fill))
-				in.AutoFocus()
+	if t.formScroll == nil {
+		t.formScroll = ui.NewScrollState()
+	}
+	ui.Column().Style(s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().Key("tasks-create-form").TrackScroll(t.formScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(Space8), s.Padding(0, Space8, Space8, 0), s.Width(s.Fill)).Children(func() {
+				titleColumn := func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+						ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						in := a.formInput(titleSig)
+						in.Placeholder(S("tasks.field.titleOptional"))
+						in.Label(S("tasks.field.titleOptional"))
+						in.Element = in.Element.Style(s.Width(s.Fill))
+						in.AutoFocus()
+					})
+				}
+				prioColumn := func() {
+					ui.Column().Style(s.Width(210), s.Gap(Space4)).Children(func() {
+						ui.Text(S("tasks.field.priority")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						prio := a.formInput(prioSig)
+						prio.Placeholder(S("tasks.field.priorityHint"))
+						prio.Label(S("tasks.field.priority"))
+						prio.Element = prio.Element.Style(s.Width(s.Fill))
+					})
+				}
+				if a.wideLayout && !a.phone() {
+					ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+						titleColumn()
+						prioColumn()
+					})
+				} else {
+					ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+						titleColumn()
+						prioColumn()
+					})
+				}
+				ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				body := a.formTextArea(a.textArea(bodySig))
+				body.Placeholder(S("tasks.field.bodyPlaceholder"))
+				body.Label(S("tasks.field.body"))
+				// A normal form field keeps its own height: it grows with its
+				// text up to the limit, never with the page or keyboard.
+				body.Lines(4, 8)
+				body.Element = body.Element.Style(s.Width(s.Fill))
+				delField := a.taskSelectField("tasks.field.delivery", deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
+				delField.Children(func() {
+					a.spaceHint(S("tasks.field.deliveryHint"))
+				})
+				if t.newAgentSig == nil {
+					t.newAgentSig = ui.NewSignal(a.agentLabel(t, t.newAgentID))
+				}
+				agentSig := t.newAgentSig
+				ui.Watch(func() string { return agentSig.Get() }, func(v, _ string) {
+					if id, ok := a.agentIDByLabel(t, v); ok {
+						t.newAgentID = id
+					}
+				})
+				a.taskSelectField("tasks.field.agent", agentSig, func() []string { return a.agentOptionLabels(t) })
+				auto := ui.NewSignal(t.autoStart)
+				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+					ui.Checkbox(auto, S("tasks.create.autoStart")).Style(s.FontSize(12))
+					a.spaceHint(S("tasks.create.autoStartHint"))
+				})
+				ui.Watch(func() bool { return auto.Get() }, func(v, _ bool) { t.autoStart = v })
 			})
-		}
-		prioColumn := func() {
-			ui.Column().Style(s.Width(210), s.Gap(Space4)).Children(func() {
-				ui.Text(S("tasks.field.priority")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-				prio := a.formInput(prioSig)
-				prio.Placeholder(S("tasks.field.priorityHint"))
-				prio.Label(S("tasks.field.priority"))
-				prio.Element = prio.Element.Style(s.Width(s.Fill))
-			})
-		}
-		if a.wideLayout && !a.phone() {
-			ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
-				titleColumn()
-				prioColumn()
-			})
-		} else {
-			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-				titleColumn()
-				prioColumn()
-			})
-		}
-		ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-		body := a.formTextArea(a.textArea(bodySig))
-		body.Placeholder(S("tasks.field.bodyPlaceholder"))
-		body.Label(S("tasks.field.body"))
-		body.Lines(4, 10)
-		body.Element = body.Element.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
-		delField := a.taskSelectField("tasks.field.delivery", deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
-		delField.Children(func() {
-			a.spaceHint(S("tasks.field.deliveryHint"))
 		})
-		if t.newAgentSig == nil {
-			t.newAgentSig = ui.NewSignal(a.agentLabel(t, t.newAgentID))
-		}
-		agentSig := t.newAgentSig
-		ui.Watch(func() string { return agentSig.Get() }, func(v, _ string) {
-			if id, ok := a.agentIDByLabel(t, v); ok {
-				t.newAgentID = id
-			}
-		})
-		a.taskSelectField("tasks.field.agent", agentSig, func() []string { return a.agentOptionLabels(t) })
-		auto := ui.NewSignal(t.autoStart)
-		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-			ui.Checkbox(auto, S("tasks.create.autoStart")).Style(s.FontSize(12))
-			a.spaceHint(S("tasks.create.autoStartHint"))
-		})
-		ui.Watch(func() bool { return auto.Get() }, func(v, _ bool) { t.autoStart = v })
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			create := a.primaryButton(S("tasks.create")).Disabled(func() bool {
 				if t.createBusy {
