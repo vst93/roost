@@ -4261,6 +4261,18 @@ func (a *App) backgroundWorking() core.BackgroundWork {
 // set of messages changes (toastSig), not once with the page: a message raised
 // after the page was made has to appear, and one whose time ran out has to go.
 func (a *App) toastLayer(bottom func() float32) {
+	// The floating Tasks window covers the page behind it and draws its own
+	// copy of the layer; leaving the page's copy under the window would put
+	// every message on screen twice.
+	if !a.phone() && a.tasks != nil && a.tasks.open {
+		return
+	}
+	a.toastLayerAt(bottom, 3)
+}
+
+// toastLayerAt is toastLayer with an explicit stacking order, for layers that
+// live inside a floating window or a dialog over it.
+func (a *App) toastLayerAt(bottom func() float32, z int) {
 	ui.Dynamic(func() {
 		if a.toastSig != nil {
 			a.toastSig.Get()
@@ -4270,7 +4282,7 @@ func (a *App) toastLayer(bottom func() float32) {
 		if len(ts) == 0 {
 			return
 		}
-		col := ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(bottom), style.ZIndex(3), style.Align(style.Center), style.Gap(Space8)).IgnoreInput(true)
+		col := ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(bottom), style.ZIndex(z), style.Align(style.Center), style.Gap(Space8)).IgnoreInput(true)
 		if !ui.Untrack(c.Preferences).ReduceMotion {
 			anim := ui.Animation{Duration: MotionOverlay, Ease: ui.EaseOut}
 			col = col.Style(
@@ -4280,19 +4292,26 @@ func (a *App) toastLayer(bottom func() float32) {
 		}
 		col.Children(func() {
 			for _, t := range ts {
-				ink := a.pal.Text2
-				if t.err {
-					ink = a.pal.Blocked
-				}
-				w, _ := windowSize()
-				a.floatingSurface(ui.Row().Style(style.MaxWidth(min(520, w-2*Space16)), style.Padding(Space8, Space16), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill)), a.pal.glassSurface(.78, .74)).Children(func() {
-					if t.err {
-						ui.Icon(icon("alert")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), style.NoShrink(true))
-					}
-					ui.Text(t.text).Style(style.FontSize(12), style.TextColor(ink), style.MinWidth(0), style.Shrink(1))
-				})
+				a.toastPill(t.text, t.err)
 			}
 		})
+	})
+}
+
+// toastPill is one message bubble: a glass pill with the same red alert mark
+// a failure uses in the toast layer. It is also used by views that have a
+// state-backed message to show without inserting a row into their layout.
+func (a *App) toastPill(text string, isErr bool) ui.Element {
+	ink := a.pal.Text2
+	if isErr {
+		ink = a.pal.Blocked
+	}
+	w, _ := windowSize()
+	return a.floatingSurface(ui.Row().Style(style.MaxWidth(min(520, w-2*Space16)), style.Padding(Space8, Space16), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill)), a.pal.glassSurface(.78, .74)).Children(func() {
+		if isErr {
+			ui.Icon(icon("alert")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(ink), style.NoShrink(true))
+		}
+		ui.Text(text).Style(style.FontSize(12), style.TextColor(ink), style.MinWidth(0), style.Shrink(1))
 	})
 }
 func (a *App) screenView(e core.Event) {

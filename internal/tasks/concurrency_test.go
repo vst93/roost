@@ -304,3 +304,56 @@ func TestFinishedTaskIsNotRedispatched(t *testing.T) {
 		t.Fatalf("task state = %s, want done", got.State)
 	}
 }
+
+// TestSpaceConfigImmediate updates a space's concurrency
+// while the scheduler tick is effectively disabled and checks that queued
+// tasks start right away instead of waiting for the next tick.
+func TestSpaceConfigImmediate(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+	mod.tick = time.Hour
+
+	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 4}); err != nil {
+		t.Fatal(err)
+	}
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "reload", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := createQueuedTask(t, st, sp.ID, "A")
+	b := createQueuedTask(t, st, sp.ID, "B")
+	c := createQueuedTask(t, st, sp.ID, "C")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, a.ID, StateRunning)
+	if n := totalRuns(t, st, a.ID, b.ID, c.ID); n != 1 {
+		t.Fatalf("runs before config change = %d, want 1", n)
+	}
+	got, err := st.GetSpace(ctx, sp.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.Concurrency = 3
+	if _, err := st.UpdateSpace(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+
+	waitTaskState(t, st, b.ID, StateRunning)
+	waitTaskState(t, st, c.ID, StateRunning)
+	if n := totalRuns(t, st, a.ID, b.ID, c.ID); n != 3 {
+		t.Fatalf("runs after config change = %d, want 3", n)
+	}
+	if n := maxActiveDuring(t, mod, 50*time.Millisecond); n != 3 {
+		t.Fatalf("max active runs = %d, want 3", n)
+	}
+	waitCallCount(t, herdr, "workspace.create", 3)
+}

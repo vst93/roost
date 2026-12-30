@@ -582,9 +582,9 @@ func DeleteBranch(ctx context.Context, repoDir, branch, target string) error {
 	return err
 }
 
-// ForceDeleteBranch deletes a local branch whether or not it is merged. A
-// missing branch is already deleted.
-func ForceDeleteBranch(ctx context.Context, repoDir, branch string) error {
+// DeleteBranchForce deletes a roost-owned task branch whose work is being
+// discarded (delivery none, canceled runs, no-change runs).
+func DeleteBranchForce(ctx context.Context, repoDir, branch string) error {
 	if err := validateBranch(branch); err != nil {
 		return err
 	}

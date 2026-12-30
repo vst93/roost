@@ -456,5 +456,21 @@ func newHandler(st *Store, mod *Module) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "unknown path")
 	})
-	return mux
+	return notifyWrites(mux, mod)
+}
+
+// notifyWrites wakes the scheduler after a mutating API call so task actions
+// and configuration edits take effect without waiting for the poll tick.
+func notifyWrites(next http.Handler, mod *Module) http.Handler {
+	if mod == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			mod.notify()
+		}
+	})
 }

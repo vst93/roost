@@ -16,6 +16,9 @@ import (
 // and a detail page that keeps its actions in reach. It is drawn instead of
 // the desktop columns whenever a.phone() is true.
 func (a *App) tasksPhone(t *tasksOverview) {
+	if t.view == "" {
+		t.view = "board"
+	}
 	switch {
 	case t.spaceEdit != "":
 		a.tasksSpacesBody(t)
@@ -68,9 +71,6 @@ func (a *App) tasksPhoneHome(t *tasksOverview) {
 		a.tasksPhoneTopBar(t)
 		if t.err != "" {
 			ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
-		}
-		if t.actionErr != "" && t.view != "queue" {
-			ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
 		}
 		if t.space != "" && (t.host != nil || t.hostErr == "") {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
@@ -190,7 +190,7 @@ func (a *App) tasksPhoneViewSwitch(t *tasksOverview) {
 	views := []string{"board", "list", "queue", "inbox"}
 	selected := slices.Index(views, t.view)
 	if selected < 0 {
-		selected = 1 // An unset view loads the list.
+		selected = 0 // An unset view opens the board.
 	}
 	a.glassSegmented(ui.NewSignal(selected), func(i int) {
 		a.selectTasksView(views[i])
@@ -269,7 +269,7 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 				a.refresh()
 			})
 		})
-	case t.view == "board":
+	case effectiveTasksView(t.view) == "board":
 		a.tasksBoard(t, visible)
 	default:
 		a.tasksPhoneCards(t, visible)
@@ -331,6 +331,7 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 				if meta := a.tasksPhoneCardMeta(t, tk); meta != "" {
 					ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				}
+				ui.Text(a.taskCardRef(t, tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 			})
 			a.taskCardMore(t, tk)
 			ui.Icon(icon("chevron-right")).Style(s.Width(16), s.Height(16), s.TextColor(a.pal.Text3), s.NoShrink(true))
@@ -355,85 +356,98 @@ func (a *App) tasksPhoneCardMeta(t *tasksOverview, tk tasks.Task) string {
 // the title with a tappable state pill, inline review actions, tabs and the
 // follow-up composer pinned at the bottom.
 func (a *App) tasksPhoneDetail(t *tasksOverview) {
-	d := t.detail
 	outer := ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space8),
 		s.Padding(Space12, Space16, 0, Space16), s.Background(a.pal.conversationCanvas()),
 	)
 	outer.Children(func() {
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
-			back.OnClick(func() { a.closeTaskDetail() })
-			// Keep dismissal off the scroll view and away from the menu buttons.
-			header := ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(a.actionSize()), s.Justify(s.Center))
-			var start ui.Point
-			header.OnPointer(func(ev ui.PointerEvent) {
-				switch ev.Kind {
-				case ui.PointerPress:
-					start = ev.Window
-				case ui.PointerRelease:
-					dx, dy := ev.Window.X-start.X, ev.Window.Y-start.Y
-					if dy >= 64 && dy > 2*max(dx, -dx) {
-						a.closeTaskDetail()
-					}
-				}
-			})
-			header.Children(func() {
-				if d != nil {
-					// A task number and its space read as a place in the work;
-					// the raw tk_… id is an internal handle nobody recognises.
-					meta := taskNumberLabel(*d)
-					if d.Number == 0 {
-						meta = ""
-					}
-					if sp, ok := a.taskSpaceByID(t, d.SpaceID); ok && sp.Name != "" {
-						if meta != "" {
-							meta += " · "
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			return a.tasksSignature()
+		}, func(string) {
+			d := t.detail
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
+				back.OnClick(func() { a.closeTaskDetail() })
+				// Keep dismissal off the scroll view and away from the menu buttons.
+				header := ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(a.actionSize()), s.Justify(s.Center))
+				var start ui.Point
+				header.OnPointer(func(ev ui.PointerEvent) {
+					switch ev.Kind {
+					case ui.PointerPress:
+						start = ev.Window
+					case ui.PointerRelease:
+						dx, dy := ev.Window.X-start.X, ev.Window.Y-start.Y
+						if dy >= 64 && dy > 2*max(dx, -dx) {
+							a.closeTaskDetail()
 						}
-						meta += sp.Name
-					}
-					if meta != "" {
-						ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-					}
-				}
-			})
-			a.tasksPhoneDetailMenu(t)
-		})
-		if t.detailErr != "" {
-			ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
-		if d == nil {
-			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-			return
-		}
-		ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-				ui.Text(d.Title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0))
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					a.taskStatePillMenu(t, *d)
-					if d.State == tasks.StateRunning {
-						ui.Box().Style(s.Grow(1))
-						ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(12), s.TextColor(a.pal.AccentText), s.MaxLines(1))
 					}
 				})
-				a.tasksPhoneRunMeta(t)
-				a.taskDetailActions(t)
-				a.taskBlockingDeps(t)
-				a.taskDetailConflict(t)
-				a.taskDetailTabs(t)
-				switch t.detailTab {
-				case "changes":
-					a.taskDetailChanges(t)
-				case "runs":
-					a.taskDetailRuns(t)
-				default:
-					a.taskDetailEvents(t)
-				}
-				ui.Box().Style(s.Height(12))
+				header.Children(func() {
+					if d != nil {
+						// A task number and its space read as a place in the work;
+						// the raw tk_… id is an internal handle nobody recognises.
+						meta := taskNumberLabel(*d)
+						if d.Number == 0 {
+							meta = ""
+						}
+						if sp, ok := a.taskSpaceByID(t, d.SpaceID); ok && sp.Name != "" {
+							if meta != "" {
+								meta += " · "
+							}
+							meta += sp.Name
+						}
+						if meta != "" {
+							ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+						}
+					}
+				})
+				a.tasksPhoneDetailMenu(t)
+			})
+			if t.detailErr != "" {
+				ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+			}
+			if d == nil {
+				ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+				return
+			}
+			ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+					ui.Text(d.Title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0))
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+						a.taskStatePillMenu(t, *d)
+						if d.State == tasks.StateRunning {
+							ui.Box().Style(s.Grow(1))
+							ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(12), s.TextColor(a.pal.AccentText), s.MaxLines(1))
+						}
+					})
+					a.tasksPhoneRunMeta(t)
+					a.taskDetailActions(t)
+					a.taskBlockingDeps(t)
+					a.taskDetailConflict(t)
+					a.taskDetailTabs(t)
+					switch t.detailTab {
+					case "changes":
+						a.taskDetailChanges(t)
+					case "runs":
+						a.taskDetailRuns(t)
+					default:
+						a.taskDetailEvents(t)
+					}
+					ui.Box().Style(s.Height(12))
+				})
 			})
 		})
-		ui.Column().Style(s.Padding(0, 0, Space24, 0)).Children(func() {
-			a.taskDetailFollowUp(t)
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			return a.taskFollowUpKey(t)
+		}, func(key string) {
+			if key == "" {
+				return
+			}
+			ui.Column().Style(s.Padding(0, 0, Space24, 0)).Children(func() {
+				a.taskDetailFollowUp(t)
+			})
 		})
 	})
 }

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -20,6 +21,26 @@ import (
 // Store is the SQLite-backed tasks database.
 type Store struct {
 	db *sql.DB
+
+	configMu       sync.RWMutex
+	onConfigChange func()
+}
+
+// setConfigChange registers a callback invoked after scheduler-relevant
+// configuration changes (spaces, agents, host settings).
+func (s *Store) setConfigChange(fn func()) {
+	s.configMu.Lock()
+	s.onConfigChange = fn
+	s.configMu.Unlock()
+}
+
+func (s *Store) configChanged() {
+	s.configMu.RLock()
+	fn := s.onConfigChange
+	s.configMu.RUnlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 const schema = `
@@ -317,10 +338,10 @@ type HostStatus struct {
 	Queued         int    `json:"queued"`
 }
 
-const defaultHostMaxConcurrency = 2
+const defaultHostMaxConcurrency = 4
 
 // GetHostSettings reads the host settings from meta, returning the defaults
-// {MaxConcurrency: 2, Paused: false} when unset.
+// {MaxConcurrency: 4, Paused: false} when unset.
 func (s *Store) GetHostSettings(ctx context.Context) (HostSettings, error) {
 	hs := HostSettings{MaxConcurrency: defaultHostMaxConcurrency}
 	v, ok, err := s.GetMeta(ctx, "host.max_concurrency")
@@ -354,7 +375,11 @@ func (s *Store) SetHostSettings(ctx context.Context, hs HostSettings) error {
 	if err := s.SetMeta(ctx, "host.max_concurrency", strconv.Itoa(hs.MaxConcurrency)); err != nil {
 		return err
 	}
-	return s.SetMeta(ctx, "host.paused", paused)
+	if err := s.SetMeta(ctx, "host.paused", paused); err != nil {
+		return err
+	}
+	s.configChanged()
+	return nil
 }
 
 // HostStatus returns the host id, settings and current run/task counts.
@@ -599,6 +624,7 @@ func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
 	if err != nil {
 		return Space{}, fmt.Errorf("tasks: insert space: %w", err)
 	}
+	s.configChanged()
 	return sp, nil
 }
 
@@ -727,7 +753,12 @@ func (s *Store) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 		}
 		return Space{}, ErrConflict
 	}
-	return s.GetSpace(ctx, sp.ID)
+	updated, err := s.GetSpace(ctx, sp.ID)
+	if err != nil {
+		return Space{}, err
+	}
+	s.configChanged()
+	return updated, nil
 }
 
 // DeleteSpace removes a space unless it still has unfinished tasks.
@@ -764,6 +795,7 @@ func (s *Store) DeleteSpace(ctx context.Context, id string) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("tasks: delete space: %w", err)
 	}
+	s.configChanged()
 	return nil
 }
 
@@ -827,6 +859,7 @@ func (s *Store) CreateAgent(ctx context.Context, a Agent) (Agent, error) {
 		formatTime(a.CreatedAt), formatTime(a.UpdatedAt)); err != nil {
 		return Agent{}, fmt.Errorf("tasks: insert agent: %w", err)
 	}
+	s.configChanged()
 	return a, nil
 }
 
@@ -887,7 +920,12 @@ func (s *Store) UpdateAgent(ctx context.Context, a Agent) (Agent, error) {
 		}
 		return Agent{}, ErrConflict
 	}
-	return s.GetAgent(ctx, a.ID)
+	updated, err := s.GetAgent(ctx, a.ID)
+	if err != nil {
+		return Agent{}, err
+	}
+	s.configChanged()
+	return updated, nil
 }
 
 // DeleteAgent removes an agent and clears space and task references to it.
@@ -912,5 +950,6 @@ func (s *Store) DeleteAgent(ctx context.Context, id string) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("tasks: commit delete agent: %w", err)
 	}
+	s.configChanged()
 	return nil
 }

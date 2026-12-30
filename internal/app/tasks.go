@@ -360,9 +360,10 @@ type tasksOverview struct {
 	spaces []tasks.Space
 	list   []tasks.Task
 	// explain holds the dispatch explanation for queued tasks in the queue
-	// view; queueRuns holds the latest run of each running task.
-	explain   map[string]tasks.TaskExplain
-	queueRuns map[string]tasks.Run
+	// view; queueRuns holds the latest run of each listed task for cards.
+	explain      map[string]tasks.TaskExplain
+	queueRuns    map[string]tasks.Run
+	cardRunsSeen map[string]string
 	// Inbox is read with every refresh so the view switch can show its open
 	// count even while another view is open.
 	inbox       []tasks.InboxItem
@@ -433,10 +434,11 @@ type tasksOverview struct {
 
 	// Composer in the detail view: the message being typed. What sending it
 	// does comes from the task's state (see followActionFor).
-	followUp     string
-	followUpSig  *ui.Signal[string]
-	followUpErr  string
-	followUpBusy bool
+	followUp         string
+	followUpSig      *ui.Signal[string]
+	followUpErr      string
+	followUpErrToast bool
+	followUpBusy     bool
 
 	// Manual move picker in the detail view.
 	moveState string
@@ -448,7 +450,6 @@ type tasksOverview struct {
 	newTitle       string
 	newBody        string
 	newPriority    string
-	newDeps        []string
 	autoStart      bool
 	createErr      string
 	createBusy     bool
@@ -579,6 +580,7 @@ type spaceForm struct {
 	timeoutSig      *ui.Signal[string]
 	autoScheduleSig *ui.Signal[bool]
 	autoCommitSig   *ui.Signal[bool]
+	autoPushSig     *ui.Signal[bool]
 	autoRetrySig    *ui.Signal[bool]
 }
 
@@ -628,6 +630,9 @@ func (a *App) openTasks() {
 	if t.querySig == nil {
 		t.querySig = ui.NewSignal(t.query)
 	}
+	if t.view == "" {
+		t.view = "board"
+	}
 	if t.cardsScroll == nil {
 		t.cardsScroll = ui.NewScrollState()
 	}
@@ -662,6 +667,7 @@ func (a *App) openTasks() {
 			t.list = nil
 			t.explain = nil
 			t.queueRuns = nil
+			t.cardRunsSeen = nil
 			t.loaded = false
 			t.task = ""
 			t.detail = nil
@@ -696,7 +702,6 @@ func (a *App) openTaskCreate() {
 	t.newTitle = ""
 	t.newBody = ""
 	t.newPriority = ""
-	t.newDeps = nil
 	t.newDelivery = ""
 	t.newAgentID = ""
 	t.autoStart = true
@@ -807,6 +812,7 @@ func (a *App) prefillTaskSession(t *tasksOverview) {
 	}
 	if space == "" {
 		t.actionErr = S("tasks.session.noSpace")
+		a.toastErr(t.actionErr)
 		a.refresh()
 		return
 	}
@@ -844,7 +850,6 @@ func (a *App) closeTaskCreate() {
 	t.newTitle = ""
 	t.newBody = ""
 	t.newPriority = ""
-	t.newDeps = nil
 	t.newDelivery = ""
 	t.newAgentID = ""
 	t.createErr = ""
@@ -867,6 +872,7 @@ func (a *App) createTask() {
 	body := strings.TrimSpace(t.newBody)
 	if title == "" && body == "" {
 		t.createErr = S("tasks.create.need")
+		a.toastErr(t.createErr)
 		a.refresh()
 		return
 	}
@@ -875,6 +881,7 @@ func (a *App) createTask() {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			t.createErr = S("tasks.field.priorityBad")
+			a.toastErr(t.createErr)
 			a.refresh()
 			return
 		}
@@ -883,12 +890,12 @@ func (a *App) createTask() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.createErr = S("tasks.noEnv")
+		a.toastErr(t.createErr)
 		a.refresh()
 		return
 	}
 	space := t.space
 	autoStart := t.autoStart
-	deps := append([]string(nil), t.newDeps...)
 	delivery := t.newDelivery
 	agentID := t.newAgentID
 	t.createBusy = true
@@ -903,7 +910,7 @@ func (a *App) createTask() {
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		_, err := cl.CreateTask(ctx, tasks.Task{
-			SpaceID: space, AgentID: agentID, Title: title, Body: body, Priority: prio, Delivery: delivery, Deps: deps,
+			SpaceID: space, AgentID: agentID, Title: title, Body: body, Priority: prio, Delivery: delivery,
 			Start: autoStart,
 		})
 		a.updateQuiet(func() {
@@ -914,6 +921,7 @@ func (a *App) createTask() {
 			cur.createBusy = false
 			if err != nil {
 				cur.createErr = err.Error()
+				a.toastErr(cur.createErr)
 				a.bump()
 				return
 			}
@@ -921,7 +929,6 @@ func (a *App) createTask() {
 			cur.newTitle = ""
 			cur.newBody = ""
 			cur.newPriority = ""
-			cur.newDeps = nil
 			cur.newDelivery = ""
 			cur.newAgentID = ""
 			cur.createErr = ""
@@ -994,6 +1001,7 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 	t.list = nil
 	t.explain = nil
 	t.queueRuns = nil
+	t.cardRunsSeen = nil
 	t.loaded = false
 	t.host = nil
 	t.hostErr = ""
@@ -1035,6 +1043,9 @@ func (a *App) selectTasksSpace(id string) {
 	}
 	if t.view == "inbox" || t.view == "queue" {
 		t.view = t.spaceView
+		if t.view == "" {
+			t.view = "board"
+		}
 		if t.space == id {
 			a.refreshTasks()
 			return
@@ -1047,6 +1058,7 @@ func (a *App) selectTasksSpace(id string) {
 	t.list = nil
 	t.explain = nil
 	t.queueRuns = nil
+	t.cardRunsSeen = nil
 	t.filter = ""
 	t.query = ""
 	t.querySig = nil
@@ -1106,6 +1118,7 @@ func (a *App) refreshTasks() {
 		t.list = nil
 		t.explain = nil
 		t.queueRuns = nil
+		t.cardRunsSeen = nil
 		t.inbox = nil
 		t.inboxCounts = tasks.InboxCounts{}
 		t.inboxErr = ""
@@ -1141,8 +1154,13 @@ func (a *App) refreshTasks() {
 		return
 	}
 	space := t.space
-	queueView := t.view == "queue"
-	listView := t.view == "" || t.view == "list"
+	view := effectiveTasksView(t.view)
+	queueView := view == "queue"
+	listView := view == "list"
+	boardView := view == "board"
+	prevRuns := t.queueRuns
+	prevSeen := t.cardRunsSeen
+	skipCardRefresh := t.task != ""
 	parent := a.ctx
 	if parent == nil {
 		parent = context.Background()
@@ -1197,9 +1215,13 @@ func (a *App) refreshTasks() {
 			}
 		}
 		var queueRuns map[string]tasks.Run
+		var cardRunsSeen map[string]string
 		if err == nil && space != "" {
-			if queueView || listView {
+			switch {
+			case queueView:
 				queueRuns = fetchQueueDetails(ctx, cl, list, explain)
+			case listView || boardView:
+				queueRuns, cardRunsSeen = fetchCardRuns(ctx, cl, list, prevRuns, prevSeen, skipCardRefresh)
 			}
 		}
 		hr := <-hostCh
@@ -1235,18 +1257,32 @@ func (a *App) refreshTasks() {
 				cur.queueRuns = nil
 			} else {
 				cur.loaded = true
-				cur.spaces = spaces
+				var spaceOrder, agentOrder []string
+				if a.settings != nil {
+					st := a.settings.Get()
+					spaceOrder, agentOrder = st.TasksSpaceOrder, st.TasksAgentOrder
+				}
+				cur.spaces = orderSpaces(spaces, spaceOrder)
+				if len(agentOrder) > 0 && len(agents) > 0 {
+					rank := make(map[string]int, len(agentOrder))
+					for i, id := range agentOrder {
+						rank[id] = i
+					}
+					sortByRank(agents, func(ag tasks.Agent) string { return ag.ID }, rank)
+				}
 				cur.agents = agents
 				cur.list = list
 				if queueView {
 					cur.explain = explain
 					cur.queueRuns = queueRuns
-				} else if listView {
+				} else if listView || boardView {
 					cur.explain = nil
 					cur.queueRuns = queueRuns
+					cur.cardRunsSeen = cardRunsSeen
 				} else {
 					cur.explain = nil
 					cur.queueRuns = nil
+					cur.cardRunsSeen = nil
 				}
 			}
 			if err != nil {
@@ -1322,6 +1358,7 @@ func (a *App) openTaskDetail(id string) {
 	t.followUp = ""
 	t.followUpSig = nil
 	t.followUpErr = ""
+	t.followUpErrToast = false
 	t.followUpBusy = false
 	t.detailScroll = ui.NewScrollState()
 	t.detail = nil
@@ -1684,6 +1721,7 @@ func (a *App) saveTaskEdit() {
 	title := strings.TrimSpace(tf.Title)
 	if title == "" {
 		tf.err = S("tasks.edit.needTitle")
+		a.toastErr(tf.err)
 		a.refresh()
 		return
 	}
@@ -1692,6 +1730,7 @@ func (a *App) saveTaskEdit() {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			tf.err = S("tasks.edit.badPriority")
+			a.toastErr(tf.err)
 			a.refresh()
 			return
 		}
@@ -1700,6 +1739,7 @@ func (a *App) saveTaskEdit() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		tf.err = S("tasks.noEnv")
+		a.toastErr(tf.err)
 		a.refresh()
 		return
 	}
@@ -1727,6 +1767,7 @@ func (a *App) saveTaskEdit() {
 			}
 			if err != nil {
 				tf.err = err.Error()
+				a.toastErr(tf.err)
 				tf.busy = false
 				a.bump()
 				return
@@ -1826,6 +1867,8 @@ func (a *App) sendTaskFollowUp() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.followUpErr = S("tasks.noEnv")
+		t.followUpErrToast = true
+		a.toastErr(t.followUpErr)
 		a.refresh()
 		return
 	}
@@ -1835,6 +1878,7 @@ func (a *App) sendTaskFollowUp() {
 	action := followActionFor(state)
 	t.followUpBusy = true
 	t.followUpErr = ""
+	t.followUpErrToast = false
 	a.refresh()
 	parent := a.ctx
 	if parent == nil {
@@ -1861,10 +1905,13 @@ func (a *App) sendTaskFollowUp() {
 			cur.followUpBusy = false
 			if err != nil {
 				cur.followUpErr = err.Error()
+				cur.followUpErrToast = true
+				a.toastErr(cur.followUpErr)
 				a.bump()
 				return
 			}
 			cur.followUpErr = ""
+			cur.followUpErrToast = false
 			// The composer remains editable while the request is in flight.
 			if cur.followUp == submitted {
 				cur.followUp = ""
@@ -2072,6 +2119,7 @@ func (a *App) tasksPageView() {
 	outer.Style(s.Background(a.pal.conversationCanvas()))
 	outer.Children(func() {
 		a.tasksPageContent()
+		a.toastLayer(func() float32 { return Space24 })
 	})
 }
 
@@ -2209,7 +2257,10 @@ func (a *App) tasksWindowView() {
 					if t == nil || t.task == "" {
 						return ""
 					}
-					return a.tasksSignature()
+					// Key the drawer shell by the open task, not the whole
+					// tasks signature: a poll must not remake the detail and
+					// drop the follow-up composer's text client mid-composition.
+					return t.task
 				}, func(key string) {
 					if key == "" {
 						return
@@ -2267,6 +2318,16 @@ func (a *App) tasksWindowView() {
 			).Ref(&a.taskGhost).IgnoreInput(true).DrawOver(func(p *ui.Painter, r ui.Rect) {
 				a.paintTaskDragGhost(p)
 			})
+			// Messages raised on the Tasks page belong over its window, not on
+			// the page behind the scrim. The bottom follows the window so a
+			// toast stays inside the panel instead of landing at the screen edge.
+			a.toastLayerAt(func() float32 {
+				bottom := h - (y0 + ph) + Space16
+				if a.taskUndo != nil {
+					bottom += 52
+				}
+				return bottom
+			}, 30)
 		})
 	})
 }
@@ -2362,6 +2423,7 @@ func (a *App) tasksFormDialog() {
 						}
 					})
 				})
+				a.toastLayerAt(func() float32 { return Space24 }, 30)
 			})
 		})
 	})
@@ -2425,18 +2487,38 @@ func (a *App) closeTasksForm() {
 func (a *App) tasksPageContent() {
 	ui.DynamicOn(func() string {
 		a.rev.Get()
+		t := a.tasks
+		// A phone detail page owns its own dynamic sections, so keep the page
+		// shell mounted while task data refreshes; remaking it would drop the
+		// follow-up composer's text client and composition.
+		if a.phone() && t != nil && t.task != "" && !t.taskEdit && !t.creating && t.spaceEdit == "" && t.agentEdit == "" {
+			return "phone-detail|" + t.task
+		}
 		return a.tasksSignature()
 	}, func(string) {
 		a.tasksPageBody()
-		a.tasksUndoToast()
+		// The toast outlives the page body's key when a phone detail page is
+		// kept mounted across refreshes, so follow its own state here.
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			return fmt.Sprintf("%d|%t", a.taskUndoSeq, a.taskUndo != nil)
+		}, func(string) {
+			a.tasksUndoToast()
+		})
 	})
 }
 
-// tasksPageHeader is the page's top bar: back arrow, title and refresh.
+// tasksPageHeader is the window's slim top bar: back arrow on phones, the
+// title and the compact refresh/close actions. Keeping it one short row leaves
+// the vertical room for the spaces sidebar and the ticket cards.
 func (a *App) tasksPageHeader() {
-	padX := float32(Space24)
+	padX := float32(Space16)
 	if a.phone() {
 		padX = Space16
+	}
+	btnSize := a.actionSize()
+	if !a.phone() && btnSize > 28 {
+		btnSize = 28
 	}
 	head := ui.Column().Style(s.Width(s.Fill), s.Gap(0))
 	head.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -2447,21 +2529,21 @@ func (a *App) tasksPageHeader() {
 	})
 	head.Children(func() {
 		ui.Row().Style(
-			s.Width(s.Fill), s.Padding(Space16, padX, Space12, padX), s.Gap(Space12), s.Align(s.Center),
+			s.Width(s.Fill), s.Padding(Space4, padX, Space4, padX), s.Gap(Space8), s.Align(s.Center),
 		).Children(func() {
 			if a.phone() {
 				back := bareIconSquare("chevron-left", S("tasks.back"), a.actionSize())
 				back.OnClick(func() { a.backTasks() })
 			}
 			ui.Text(S("tasks.title")).Style(
-				s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+				s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
 				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
 			)
-			a.glassIconSquare("refresh", S("tasks.refresh"), a.actionSize()).OnClick(func() {
+			a.glassIconSquare("refresh", S("tasks.refresh"), btnSize).OnClick(func() {
 				a.refreshTasksNow()
 			})
 			if !a.phone() {
-				closeBtn := bareIconSquare("close", S("tasks.close"), a.actionSize())
+				closeBtn := bareIconSquare("close", S("tasks.close"), btnSize)
 				closeBtn.OnClick(func() { a.closeTasks() })
 			}
 		})
@@ -2470,7 +2552,7 @@ func (a *App) tasksPageHeader() {
 
 // tasksPageBody pads the page content and leaves room for the phone dock.
 func (a *App) tasksPageBody() {
-	padX, top, bottom := float32(Space24), float32(Space16), float32(Space16)
+	padX, top, bottom := float32(Space16), float32(Space8), float32(Space12)
 	if a.phone() {
 		// The tasks page is its own screen: the phone list's bottom dock is not
 		// under it, so reserving the dock's room left a blank band below the
@@ -2494,6 +2576,11 @@ func (a *App) tasksSignature() string {
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
 	fmt.Fprintf(&b, "dh:%d|", a.taskDragHintSeq)
 	fmt.Fprintf(&b, "u:%d|", a.taskUndoSeq)
+	if a.settings != nil {
+		st := a.settings.Get()
+		fmt.Fprintf(&b, "side:%t:%t:%s:%s|", st.TasksSpacesCollapsed, st.TasksAgentsCollapsed,
+			strings.Join(st.TasksSpaceOrder, ","), strings.Join(st.TasksAgentOrder, ","))
+	}
 	if t.host != nil {
 		fmt.Fprintf(&b, "h:%t:%d:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued, t.host.MaxConcurrency)
 	}
@@ -2619,15 +2706,11 @@ func (a *App) tasksHostBar(t *tasksOverview) {
 		}
 		a.updateHost(map[string]any{"max_concurrency": n})
 	})
-	status := S("tasks.host.active")
-	statusColor := a.pal.Text2
-	if h.Paused {
-		status = S("tasks.host.paused")
-		statusColor = a.pal.Working
-	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		ui.Text(S("tasks.host.running")+" "+fmt.Sprintf("%d/%d", h.Active, h.MaxConcurrency)).Style(s.FontSize(12), s.TextColor(a.pal.Text))
-		ui.Text(status).Style(s.FontSize(12), s.TextColor(statusColor))
+		ui.Text(S("tasks.host.running")+" "+strconv.Itoa(h.Active)).Style(s.FontSize(12), s.TextColor(a.pal.Text))
+		if h.Paused {
+			ui.Text(S("tasks.host.paused")).Style(s.FontSize(12), s.TextColor(a.pal.Working))
+		}
 		a.taskSelect("tasks.host.concurrency", concSig, func() []string { return taskHostConcurrencyChoices(h.MaxConcurrency) }).Style(s.Width(78))
 		label := S("tasks.host.pause")
 		if h.Paused {
@@ -2680,19 +2763,16 @@ func (a *App) tasksMobileStats(t *tasksOverview) {
 		statCell(active, S("tasks.stats.running"))
 		statCell(queued, S("tasks.stats.queued"))
 	})
-	status := S("tasks.host.active")
-	statusColor := a.pal.Text2
-	if paused {
-		status = S("tasks.host.paused")
-		statusColor = a.pal.Working
-	}
 	label := S("tasks.host.pause")
 	if paused {
 		label = S("tasks.host.resume")
 	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(statusColor), s.NoShrink(true))
-		ui.Text(status).Style(s.FontSize(12), s.TextColor(statusColor), s.Grow(1), s.MinWidth(0))
+		if paused {
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.pal.Working), s.NoShrink(true))
+			ui.Text(S("tasks.host.paused")).Style(s.FontSize(12), s.TextColor(a.pal.Working), s.MaxLines(1))
+		}
+		ui.Box().Style(s.Grow(1))
 		btn := a.button(label).Disabled(t.hostBusy)
 		btn.OnClick(func() {
 			if t.hostBusy {
@@ -2712,7 +2792,7 @@ func (a *App) updateHost(patch map[string]any) {
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
-		t.hostErr = S("tasks.noEnv")
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -2735,7 +2815,7 @@ func (a *App) updateHost(patch map[string]any) {
 			}
 			cur.hostBusy = false
 			if err != nil {
-				cur.hostErr = err.Error()
+				a.toastErr(err.Error())
 				if cur.host != nil && cur.hostConcSig != nil {
 					cur.hostConcSig.Set(strconv.Itoa(cur.host.MaxConcurrency))
 				}
@@ -2762,11 +2842,11 @@ func (a *App) tasksBody() {
 		a.tasksPhone(t)
 		return
 	}
+	if t.view == "" {
+		t.view = "board"
+	}
 	if t.err != "" {
 		ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
-	}
-	if t.actionErr != "" && t.task == "" && t.view != "queue" {
-		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
 	}
 	a.tasksDesktop(t)
 }
@@ -2871,16 +2951,25 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 	})
 }
 
+// effectiveTasksView resolves the unset view: the board is the default for a
+// space, while an explicit list/board/queue/inbox keeps its own choice.
+func effectiveTasksView(view string) string {
+	if view == "" {
+		return "board"
+	}
+	return view
+}
+
 // The space switch only changes presentation. The sidebar owns the inbox
 // and queue, which both need a fresh request when opened.
 func (a *App) tasksViewSwitch(t *tasksOverview) {
 	selected := 0
-	if t.view == "board" {
+	if t.view == "list" {
 		selected = 1
 	}
 	a.glassSegmented(ui.NewSignal(selected), func(i int) {
-		a.selectTasksView([]string{"list", "board"}[i])
-	}, nil, S("tasks.view.list"), S("tasks.view.board")).Style(s.Width(154), s.NoShrink(true))
+		a.selectTasksView([]string{"board", "list"}[i])
+	}, nil, S("tasks.view.board"), S("tasks.view.list")).Style(s.Width(154), s.NoShrink(true))
 }
 
 // inboxKindIcon is the drawing shown at the left of an inbox row.
@@ -3049,7 +3138,7 @@ func (a *App) ackInbox(id string) {
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
-		t.inboxErr = S("tasks.noEnv")
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -3071,7 +3160,7 @@ func (a *App) ackInbox(id string) {
 			}
 			cur.inboxBusy = false
 			if err != nil {
-				cur.inboxErr = err.Error()
+				a.toastErr(err.Error())
 				a.bump()
 				return
 			}
@@ -3095,7 +3184,7 @@ func (a *App) ackAllInbox() {
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
-		t.inboxErr = S("tasks.noEnv")
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -3117,7 +3206,7 @@ func (a *App) ackAllInbox() {
 			}
 			cur.inboxBusy = false
 			if err != nil {
-				cur.inboxErr = err.Error()
+				a.toastErr(err.Error())
 				a.bump()
 				return
 			}
@@ -3135,9 +3224,6 @@ func (a *App) ackAllInbox() {
 // with reorder/run-now controls, and the queued tasks the scheduler is holding
 // back with a reason.
 func (a *App) tasksQueue(t *tasksOverview) {
-	if t.actionErr != "" {
-		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-	}
 	if t.space == "" {
 		if t.loading && !t.loaded {
 			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
@@ -3179,13 +3265,15 @@ func (a *App) tasksQueue(t *tasksOverview) {
 		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
 		return
 	}
+	// The queue view is scoped to one space, so show how many of its tasks
+	// are running against the effective cap: the tighter of the host limit
+	// and the space's own concurrency.
 	active, limit := len(running), 0
 	if t.host != nil {
-		active = t.host.Active
 		limit = t.host.MaxConcurrency
 	}
-	if limit == 0 {
-		if sp, ok := a.taskSpaceByID(t, t.space); ok {
+	if sp, ok := a.taskSpaceByID(t, t.space); ok && sp.Concurrency > 0 {
+		if limit == 0 || sp.Concurrency < limit {
 			limit = sp.Concurrency
 		}
 	}
@@ -3441,6 +3529,7 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok 
 	env, okEnv := a.tasksEnvByID(t.env)
 	if !okEnv {
 		t.actionErr = S("tasks.noEnv")
+		a.toastErr(t.actionErr)
 		a.refresh()
 		return
 	}
@@ -3465,6 +3554,7 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok 
 			cur.busy = false
 			if err != nil {
 				cur.actionErr = err.Error()
+				a.toastErr(cur.actionErr)
 				a.bump()
 				return
 			}
@@ -3551,6 +3641,98 @@ func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task,
 	}
 	wg.Wait()
 	return runs
+}
+
+// fetchCardRuns reads the newest run of each listed task so cards can show
+// the branch and workspace id the task is working in. A task whose revision
+// and state did not change since the last read reuses its cached run, so
+// polling does not fan out detail reads every tick.
+func fetchCardRuns(ctx context.Context, cl *tasks.Client, list []tasks.Task, prev map[string]tasks.Run, prevSeen map[string]string, skipActive bool) (map[string]tasks.Run, map[string]string) {
+	seen := make(map[string]string, len(prevSeen)+len(list))
+	for id, key := range prevSeen {
+		seen[id] = key
+	}
+	runs := make(map[string]tasks.Run, len(list))
+	targets := make([]tasks.Task, 0, len(list))
+	for _, tk := range list {
+		if tk.ID == "" {
+			continue
+		}
+		key := strconv.FormatInt(tk.Revision, 10) + "|" + string(tk.State)
+		if prevSeen != nil && prevSeen[tk.ID] == key {
+			run, hasRun := prev[tk.ID]
+			active := tk.State == tasks.StateQueued || tk.State == tasks.StateRunning || tk.State == tasks.StateIntegrating
+			located := hasRun && (run.Workspace.Branch != "" || run.Workspace.WorkspaceID != "")
+			if skipActive || !active || located {
+				if hasRun {
+					runs[tk.ID] = run
+				}
+				continue
+			}
+		}
+		if run, ok := prev[tk.ID]; ok {
+			runs[tk.ID] = run
+		}
+		targets = append(targets, tk)
+	}
+	keys := make(map[string]string, len(targets))
+	for _, tk := range targets {
+		keys[tk.ID] = strconv.FormatInt(tk.Revision, 10) + "|" + string(tk.State)
+	}
+	if len(targets) > 80 {
+		targets = targets[:80]
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 8)
+	for _, tk := range targets {
+		tk := tk
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			_, rs, err := cl.GetTask(ctx, tk.ID)
+			if err != nil {
+				return
+			}
+			latest, has := tasks.Run{}, false
+			if len(rs) > 0 {
+				latest, has = rs[len(rs)-1], true
+				for _, r := range rs {
+					if r.State == tasks.RunRunning || r.State == tasks.RunStarting {
+						latest = r
+					}
+				}
+			}
+			mu.Lock()
+			seen[tk.ID] = keys[tk.ID]
+			if has {
+				runs[tk.ID] = latest
+			}
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return runs, seen
+}
+
+// taskCardRef is the card footer's identity line: the task's number, then the
+// branch and herdr workspace id from its latest run when there is one, so a
+// ticket can be matched against herdr and git at a glance.
+func (a *App) taskCardRef(t *tasksOverview, tk tasks.Task) string {
+	parts := []string{taskNumberLabel(tk)}
+	if t != nil {
+		if run, ok := t.queueRuns[tk.ID]; ok {
+			if branch := strings.TrimSpace(run.Workspace.Branch); branch != "" {
+				parts = append(parts, branch)
+			}
+			if ws := strings.TrimSpace(run.Workspace.WorkspaceID); ws != "" {
+				parts = append(parts, ws)
+			}
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 // taskCardMore is the small "⋯" control on a board or list card: it opens the
@@ -3729,7 +3911,7 @@ func (a *App) taskCard(tk tasks.Task) {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				a.tasksStatePill(tk.State)
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-				ui.Text(taskNumberLabel(tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				ui.Text(a.taskCardRef(a.tasks, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 			})
 			if tk.Priority > 0 {
 				ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
@@ -3804,6 +3986,7 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 			if reply := a.tasks.lastReply[tk.ID]; reply != "" {
 				ui.Text("· "+taskReplySummary(reply)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			}
+			ui.Text(a.taskCardRef(t, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(2))
 		})
 	})
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
@@ -3860,7 +4043,7 @@ func taskSpaceMeta(sp tasks.Space) string {
 
 // tasksSpaceCard is one space in the desktop left column; while managing it
 // also offers edit and delete.
-func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
+func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) ui.Element {
 	selected := sp.ID == t.space && t.view != "inbox" && t.view != "queue"
 	card := ui.Box().Key(sp.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard), s.Gap(Space4),
@@ -3927,12 +4110,18 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) {
 			}
 		})
 	})
-	card.OnClick(func() { a.selectTasksSpace(sp.ID) })
+	card.OnClick(func() {
+		if time.Since(a.taskSideDragEndAt) < 300*time.Millisecond {
+			return
+		}
+		a.selectTasksSpace(sp.ID)
+	})
 	card = card.ContextMenu(func(um *ui.Menu) {
 		m := &appMenu{}
 		a.spaceMenu(t, sp)(m)
 		m.addTo(um)
 	})
+	return card
 }
 
 // spaceMenu is the actions offered for a space: edit, archive and delete.
@@ -3962,6 +4151,7 @@ func (a *App) setSpaceArchived(sp tasks.Space, archived bool) {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.spaceErr = S("tasks.noEnv")
+		a.toastErr(t.spaceErr)
 		a.refresh()
 		return
 	}
@@ -3982,6 +4172,7 @@ func (a *App) setSpaceArchived(sp tasks.Space, archived bool) {
 			}
 			if err != nil {
 				cur.spaceErr = err.Error()
+				a.toastErr(cur.spaceErr)
 				a.bump()
 				return
 			}
@@ -4016,6 +4207,7 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 		s.Width(min(220, max(164, w*.235))), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
 		s.Background(a.pal.Bg.Alpha(.35)), s.Radius(RadiusCard), s.MinHeight(0), s.Height(s.Fill),
 	).Children(func() {
+		a.taskSideRects = map[string]ui.Element{}
 		ui.ScrollView().Key("tasks-side").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 				envs := a.usableTaskEnvs()
@@ -4048,28 +4240,8 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 						})
 					}
 				})
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					ui.Text(S("tasks.spaces.title")).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.Grow(1))
-					add := bareIconSquare("plus", S("tasks.spaces.new"), a.actionSize())
-					add.OnClick(func() { a.openSpaceForm("new") })
-				})
-				if t.spaceErr != "" {
-					ui.Text(t.spaceErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
-				}
-				if len(t.spaces) == 0 {
-					if !t.loading {
-						ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-					}
-				} else {
-					for _, sp := range t.spaces {
-						if sp.Archived && !t.managing {
-							continue
-						}
-						sp := sp
-						a.tasksSpaceCard(t, sp)
-					}
-				}
-				a.tasksAgentsSection(t)
+				a.tasksSidebarSpaces(t)
+				a.tasksSidebarAgents(t)
 			})
 		})
 		a.tasksHostBlock(t)
@@ -4100,18 +4272,18 @@ func (a *App) tasksHostBlock(t *tasksOverview) {
 		return
 	}
 	h := t.host
-	status := S("tasks.host.active")
-	statusColor := a.pal.Text2
-	if h.Paused {
-		status = S("tasks.host.paused")
-		statusColor = a.pal.Working
-	}
 	ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-		ui.Text(S("tasks.host.running")+" "+fmt.Sprintf("%d/%d", h.Active, h.MaxConcurrency)).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(1))
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(statusColor), s.NoShrink(true))
-			ui.Text(status).Style(s.FontSize(11), s.TextColor(statusColor), s.Grow(1), s.MaxLines(1))
-		})
+		running := S("tasks.host.running") + " " + strconv.Itoa(h.Active)
+		if h.Queued > 0 {
+			running += " · " + S("tasks.stats.queued") + " " + strconv.Itoa(h.Queued)
+		}
+		ui.Text(running).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(1))
+		if h.Paused {
+			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.pal.Working), s.NoShrink(true))
+				ui.Text(S("tasks.host.paused")).Style(s.FontSize(11), s.TextColor(a.pal.Working), s.Grow(1), s.MaxLines(1))
+			})
+		}
 		label := S("tasks.host.pause")
 		if h.Paused {
 			label = S("tasks.host.resume")
@@ -4130,7 +4302,7 @@ func (a *App) tasksHostBlock(t *tasksOverview) {
 // task button and the chosen view's content.
 func (a *App) tasksMain(t *tasksOverview) {
 	ui.Column().Style(
-		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(Space16), s.Gap(Space12), s.Height(s.Fill),
+		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(Space12), s.Gap(Space8), s.Height(s.Fill),
 	).Children(func() {
 		a.taskDropGroups = make(map[tasks.State]ui.Element)
 		a.taskCards = make(map[string]ui.Element)
@@ -4140,10 +4312,7 @@ func (a *App) tasksMain(t *tasksOverview) {
 		a.taskDragActive = false
 		a.taskDragID = ""
 		a.tasksMainHeader(t)
-		if a.taskDragHint != "" {
-			ui.Text(a.taskDragHint).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(1))
-		}
-		switch t.view {
+		switch effectiveTasksView(t.view) {
 		case "inbox":
 			a.tasksInbox(t)
 		case "queue":
@@ -4242,7 +4411,7 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 				})
 			})
 		default:
-			if t.view == "board" {
+			if effectiveTasksView(t.view) == "board" {
 				a.tasksBoard(t, visible)
 			} else {
 				if t.cardsScroll == nil {
@@ -4300,6 +4469,19 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 // tasksDetailPanel is the desktop right column: the open ticket with its state
 // menu, actions, tabs and follow-up box, scrolled independently of the list.
 func (a *App) tasksDetailPanel(t *tasksOverview) {
+	// The panel stays mounted across task data refreshes; its content and the
+	// follow-up composer are separate dynamic regions so a poll updates the
+	// detail without remaking the editor under a voice-input composition.
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		return a.tasksSignature()
+	}, func(string) {
+		a.tasksDetailPanelContent(t)
+	})
+	a.taskDetailFollowUpView(t)
+}
+
+func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 	d := t.detail
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 		closeBtn := bareIconSquare("close", S("tasks.detail.close"), a.actionSize())
@@ -4338,7 +4520,6 @@ func (a *App) tasksDetailPanel(t *tasksOverview) {
 			a.taskDetailConflict(t)
 		})
 	})
-	a.taskDetailFollowUp(t)
 }
 
 // tasksWideColumns is the desktop layout: spaces on the left, the chosen
@@ -4364,9 +4545,6 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 					a.refresh()
 				})
 			})
-			if t.spaceErr != "" {
-				ui.Text(t.spaceErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
-			}
 			ui.ScrollView().Key("tasks-spaces").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 					if len(t.spaces) == 0 {
@@ -4440,7 +4618,7 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 						})
 					})
 				default:
-					if t.view == "board" {
+					if effectiveTasksView(t.view) == "board" {
 						a.tasksBoard(t, visible)
 					} else {
 						ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
@@ -4564,7 +4742,7 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Text(taskNumberLabel(tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0))
+				ui.Text(a.taskCardRef(t, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 				if tk.Priority > 0 {
 					ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
@@ -4652,7 +4830,6 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 		delField.Children(func() {
 			a.spaceHint(S("tasks.field.deliveryHint"))
 		})
-		a.taskDepsField(t.list, &t.newDeps, "")
 		if t.newAgentSig == nil {
 			t.newAgentSig = ui.NewSignal(a.agentLabel(t, t.newAgentID))
 		}
@@ -4669,9 +4846,6 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 			a.spaceHint(S("tasks.create.autoStartHint"))
 		})
 		ui.Watch(func() bool { return auto.Get() }, func(v, _ bool) { t.autoStart = v })
-		if t.createErr != "" {
-			ui.Text(t.createErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			create := a.primaryButton(S("tasks.create")).Disabled(func() bool {
 				if t.createBusy {
@@ -4697,8 +4871,9 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 	})
 }
 
-// taskDepsField renders the dependency picker shared by the create and edit
-// forms: one check box per open task, with sel updated as they are toggled.
+// taskDepsField renders the dependency picker for the edit form: one check box
+// per open task, with sel updated as they are toggled. New tasks don't offer
+// dependencies; follow-ups belong under the existing task instead.
 func (a *App) taskDepsField(list []tasks.Task, sel *[]string, selfID string) {
 	ui.Text(S("tasks.field.deps")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 	ui.Text(S("tasks.field.depsHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
@@ -4951,9 +5126,6 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				a.taskDepsField(t.list, &tf.Deps, tf.ID)
 			})
 		})
-		if tf.err != "" {
-			ui.Text(tf.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			save := a.primaryButton(S("tasks.save")).Disabled(tf.busy)
 			save.OnClick(func() { a.saveTaskEdit() })
@@ -5244,7 +5416,7 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 			if expanded {
 				found := false
 				for _, ev := range t.events {
-					if ev.RunID == run.ID && ev.Kind != "task.steer.delivered" {
+					if ev.RunID == run.ID && ev.Kind != "task.steer.delivered" && ev.Kind != "task.comment.delivered" {
 						found = true
 						a.taskTimelineRow(t, ev, true)
 					}
@@ -5378,6 +5550,7 @@ func (a *App) openTaskSession(t *tasksOverview) {
 				return
 			}
 			cur.sessionHint = S("tasks.openSession.missing")
+			a.toast(cur.sessionHint)
 			// The conversation is gone from the live list. Take the person to
 			// the history inventory, where closed conversations stay readable.
 			a.setInventory(inventoryHistory)
@@ -5397,10 +5570,12 @@ func (a *App) taskCloseConversation(t *tasksOverview) {
 	sess, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID)
 	if !ok {
 		t.sessionHint = S("tasks.openSession.missing")
+		a.toast(t.sessionHint)
 		a.refresh()
 		return
 	}
 	t.sessionHint = S("tasks.session.closedHint")
+	a.toast(t.sessionHint)
 	a.requestCloseSession(sess)
 	a.refresh()
 }
@@ -5432,6 +5607,9 @@ func (a *App) taskDetailConflict(t *tasksOverview) {
 				ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 			}
 			ui.Text(S("tasks.conflict.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(3))
+			inFlight := t.detail != nil && (t.detail.State == tasks.StateQueued ||
+				t.detail.State == tasks.StateRunning || t.detail.State == tasks.StateIntegrating)
+			hasSession := last.Workspace.WorkspaceID != "" || last.Session.Session != ""
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				if last.Workspace.WorkspaceID != "" {
 					ob := a.button(S("tasks.action.openSession")).Disabled(t.busy)
@@ -5442,7 +5620,16 @@ func (a *App) taskDetailConflict(t *tasksOverview) {
 						a.openTaskSession(t)
 					})
 				}
-				rb := a.button(S("tasks.conflict.retry")).Disabled(t.busy)
+				if hasSession {
+					resolve := a.button(S("tasks.conflict.resolve")).Disabled(t.busy || inFlight)
+					resolve.OnClick(func() {
+						if t.busy || inFlight {
+							return
+						}
+						a.taskAction("resolve_conflict")
+					})
+				}
+				rb := a.button(S("tasks.conflict.retry")).Disabled(t.busy || inFlight)
 				rb.OnClick(func() {
 					if t.busy {
 						return
@@ -5561,7 +5748,7 @@ func (a *App) openSpaceForm(id string) {
 			sf.AutoRetry = sp.AutoRetry
 			sf.Isolation = sp.Isolation
 			sf.advancedOpen = sp.Hooks.Setup != "" || sp.Hooks.Verify != "" || sp.Hooks.Cleanup != "" ||
-				!sp.AutoSchedule || !sp.AutoCommit || sp.AutoRetry || sp.TimeoutSeconds > 0
+				!sp.AutoSchedule || sp.AutoRetry || sp.TimeoutSeconds > 0
 			if sf.Isolation == "" {
 				sf.Isolation = "direct"
 			}
@@ -5590,6 +5777,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.advancedSig = ui.NewSignal(sf.advancedOpen)
 	sf.autoScheduleSig = ui.NewSignal(sf.AutoSchedule)
 	sf.autoCommitSig = ui.NewSignal(sf.AutoCommit)
+	sf.autoPushSig = ui.NewSignal(sf.AutoPush)
 	sf.autoRetrySig = ui.NewSignal(sf.AutoRetry)
 	t.sf = sf
 	t.spaceEdit = id
@@ -5668,6 +5856,7 @@ func (a *App) loadSpaceDirs(dir string) {
 	if !ok {
 		sf.listBusy = false
 		sf.listErr = S("tasks.noEnv")
+		a.toastErr(sf.listErr)
 		a.refresh()
 		return
 	}
@@ -5691,6 +5880,7 @@ func (a *App) loadSpaceDirs(dir string) {
 			sf.listBusy = false
 			if err != nil {
 				sf.listErr = err.Error()
+				a.toastErr(sf.listErr)
 				a.bump()
 				return
 			}
@@ -5754,6 +5944,7 @@ func (a *App) inspectSpaceDir() {
 	if !ok {
 		sf.inspectBusy = false
 		sf.inspectErr = S("tasks.noEnv")
+		a.toastErr(sf.inspectErr)
 		a.refresh()
 		return
 	}
@@ -5777,6 +5968,7 @@ func (a *App) inspectSpaceDir() {
 			sf.inspectBusy = false
 			if err != nil {
 				sf.inspectErr = err.Error()
+				a.toastErr(sf.inspectErr)
 				sf.repo = nil
 				a.bump()
 				return
@@ -5826,6 +6018,7 @@ func (a *App) initSpaceDir() {
 	if !ok {
 		sf.inspectBusy = false
 		sf.inspectErr = S("tasks.noEnv")
+		a.toastErr(sf.inspectErr)
 		a.refresh()
 		return
 	}
@@ -5873,6 +6066,26 @@ func (a *App) closeSpaceForm() {
 	a.refresh()
 }
 
+// spaceRemoteFor keeps a configured remote, or picks origin (then the first
+// remote) from the inspected repository so auto push has a target.
+func spaceRemoteFor(repo *tasks.RepoInfo, current string) string {
+	if r := strings.TrimSpace(current); r != "" {
+		return r
+	}
+	if repo == nil {
+		return ""
+	}
+	for _, r := range repo.Remotes {
+		if r == "origin" {
+			return r
+		}
+	}
+	if len(repo.Remotes) > 0 {
+		return repo.Remotes[0]
+	}
+	return ""
+}
+
 // saveSpace creates or updates the space in the open form and reloads the
 // list on success, keeping the form with the server's message on failure.
 func (a *App) saveSpace() {
@@ -5887,6 +6100,7 @@ func (a *App) saveSpace() {
 	agent := strings.TrimSpace(sf.Agent)
 	if name == "" || dir == "" || branch == "" || agent == "" {
 		sf.err = S("tasks.spaces.need")
+		a.toastErr(sf.err)
 		a.refresh()
 		return
 	}
@@ -5895,6 +6109,7 @@ func (a *App) saveSpace() {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			sf.err = err.Error()
+			a.toastErr(sf.err)
 			a.refresh()
 			return
 		}
@@ -5905,6 +6120,7 @@ func (a *App) saveSpace() {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > 604800 {
 			sf.err = S("tasks.space.timeout") + ": " + "0..604800"
+			a.toastErr(sf.err)
 			a.refresh()
 			return
 		}
@@ -5920,6 +6136,7 @@ func (a *App) saveSpace() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		sf.err = S("tasks.noEnv")
+		a.toastErr(sf.err)
 		a.refresh()
 		return
 	}
@@ -5936,6 +6153,7 @@ func (a *App) saveSpace() {
 		}
 		if !found {
 			sf.err = S("tasks.noEnv")
+			a.toastErr(sf.err)
 			a.refresh()
 			return
 		}
@@ -5973,11 +6191,15 @@ func (a *App) saveSpace() {
 			Cleanup: strings.TrimSpace(sf.Cleanup),
 		},
 	}
+	remote := ""
+	if edit != "new" {
+		remote = sp.Remote
+	}
+	if remote = spaceRemoteFor(sf.repo, remote); remote != "" {
+		fields["remote"] = remote
+	}
 	if edit != "new" {
 		fields["revision"] = sp.Revision
-		if sp.Remote != "" {
-			fields["remote"] = sp.Remote
-		}
 		if sp.Executor != "" {
 			fields["executor"] = sp.Executor
 		}
@@ -6011,6 +6233,7 @@ func (a *App) saveSpace() {
 			sf.busy = false
 			if err != nil {
 				sf.err = err.Error()
+				a.toastErr(sf.err)
 				a.bump()
 				return
 			}
@@ -6035,6 +6258,7 @@ func (a *App) deleteSpace(id string) {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.spaceErr = S("tasks.noEnv")
+		a.toastErr(t.spaceErr)
 		a.refresh()
 		return
 	}
@@ -6054,6 +6278,7 @@ func (a *App) deleteSpace(id string) {
 			}
 			if err != nil {
 				cur.spaceErr = err.Error()
+				a.toastErr(cur.spaceErr)
 				a.bump()
 				return
 			}
@@ -6081,9 +6306,6 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 			a.openSpaceForm("new")
 		})
 	})
-	if t.spaceErr != "" {
-		ui.Text(t.spaceErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-	}
 	if len(t.spaces) == 0 && !t.loading {
 		ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 	} else {
@@ -6244,12 +6466,14 @@ func (a *App) saveAgentForm() {
 	name := strings.TrimSpace(af.Name)
 	if name == "" {
 		af.err = S("tasks.agent.name") + " *"
+		a.toastErr(af.err)
 		a.refresh()
 		return
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		af.err = S("tasks.noEnv")
+		a.toastErr(af.err)
 		a.refresh()
 		return
 	}
@@ -6287,6 +6511,7 @@ func (a *App) saveAgentForm() {
 			af.busy = false
 			if err != nil {
 				af.err = err.Error()
+				a.toastErr(af.err)
 				a.bump()
 				return
 			}
@@ -6328,6 +6553,7 @@ func (a *App) deleteAgent(id string) {
 		if t.af != nil {
 			t.af.err = S("tasks.noEnv")
 		}
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -6352,6 +6578,7 @@ func (a *App) deleteAgent(id string) {
 				if cur.af != nil {
 					cur.af.err = err.Error()
 				}
+				a.toastErr(err.Error())
 				a.bump()
 				return
 			}
@@ -6448,9 +6675,6 @@ func (a *App) tasksAgentForm(t *tasksOverview) {
 				})
 			})
 		})
-		if af.err != "" {
-			ui.Text(af.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			save := a.primaryButton(S("tasks.agent.save")).Disabled(af.busy)
 			save.OnClick(func() { a.saveAgentForm() })
@@ -6546,9 +6770,6 @@ func (a *App) tasksSpacePicker(sf *spaceForm) {
 			if sf.listBusy {
 				ui.Text(S("tasks.loading")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 			}
-			if sf.listErr != "" {
-				ui.Text(S("tasks.space.pickFail")+": "+sf.listErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
-			}
 			if sf.listing != nil && !sf.listBusy {
 				if len(sf.listing.Entries) == 0 {
 					ui.Text(S("tasks.space.pickEmpty")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
@@ -6638,6 +6859,9 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	if sf.autoCommitSig == nil {
 		sf.autoCommitSig = ui.NewSignal(sf.AutoCommit)
 	}
+	if sf.autoPushSig == nil {
+		sf.autoPushSig = ui.NewSignal(sf.AutoPush)
+	}
 	if sf.autoRetrySig == nil {
 		sf.autoRetrySig = ui.NewSignal(sf.AutoRetry)
 	}
@@ -6647,7 +6871,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	setupSig, verifySig, cleanupSig := sf.setupSig, sf.verifySig, sf.cleanupSig
 	isoSig, timeoutSig := sf.isoSig, sf.timeoutSig
 	deliverySig, advancedSig := sf.deliverySig, sf.advancedSig
-	autoScheduleSig, autoCommitSig, autoRetrySig := sf.autoScheduleSig, sf.autoCommitSig, sf.autoRetrySig
+	autoScheduleSig, autoCommitSig, autoPushSig, autoRetrySig := sf.autoScheduleSig, sf.autoCommitSig, sf.autoPushSig, sf.autoRetrySig
 	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) {
 		if v != sf.Name {
 			sf.Name = v
@@ -6699,6 +6923,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	})
 	ui.Watch(func() bool { return autoScheduleSig.Get() }, func(v, _ bool) { sf.AutoSchedule = v })
 	ui.Watch(func() bool { return autoCommitSig.Get() }, func(v, _ bool) { sf.AutoCommit = v })
+	ui.Watch(func() bool { return autoPushSig.Get() }, func(v, _ bool) { sf.AutoPush = v })
 	ui.Watch(func() bool { return autoRetrySig.Get() }, func(v, _ bool) { sf.AutoRetry = v })
 	ui.Watch(func() bool { return advancedSig.Get() }, func(v, _ bool) { sf.advancedOpen = v })
 	titleKey := "tasks.space.edit"
@@ -6721,7 +6946,21 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 		}
 		ui.ScrollView().Key("tasks-space-form").TrackScroll(a.tasks.formScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(Space12), s.Padding(0, Space8, Space8, 0), s.Width(s.Fill)).Children(func() {
-				// Repository: directory first, then name, branch inspection.
+				twoCol := func(left, right func()) {
+					if a.wideLayout && !a.phone() {
+						ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+							left()
+							right()
+						})
+						return
+					}
+					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+						left()
+						right()
+					})
+				}
+
+				// Repository: directory, then name and target branch side by side.
 				a.spaceSection("tasks.section.repo")
 				dir := a.formInput(dirSig)
 				dirField := a.spaceField("tasks.space.dir", dir)
@@ -6736,51 +6975,51 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				dirRow.ReparentTo(dirField)
 				dirField.Children(func() {
 					a.spaceHint(S("tasks.space.dirHint"))
-				})
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-					inspectLabel := S("tasks.space.inspect")
-					if sf.inspectBusy {
-						inspectLabel = S("tasks.loading")
-					}
-					inspect := a.button(inspectLabel).Disabled(sf.inspectBusy)
-					inspect.OnClick(func() {
-						a.inspectSpaceDir()
-					})
-					if sf.repo != nil && sf.repo.IsRepo {
-						a.spaceHint(S("tasks.space.repoOk") + " · " + sf.repo.Branch)
-					}
-					if sf.repo != nil && !sf.repo.IsRepo {
-						a.spaceHint(S("tasks.space.notRepo"))
-						initBtn := a.button(S("tasks.space.init")).Disabled(sf.inspectBusy)
-						initBtn.OnClick(func() {
-							a.initSpaceDir()
+					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+						inspectLabel := S("tasks.space.inspect")
+						if sf.inspectBusy {
+							inspectLabel = S("tasks.loading")
+						}
+						inspect := a.button(inspectLabel).Disabled(sf.inspectBusy)
+						inspect.OnClick(func() {
+							a.inspectSpaceDir()
 						})
-					}
-					if sf.inspectErr != "" {
-						ui.Text(sf.inspectErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
-					}
+						if sf.repo != nil && sf.repo.IsRepo {
+							a.spaceHint(S("tasks.space.repoOk") + " · " + sf.repo.Branch)
+						}
+						if sf.repo != nil && !sf.repo.IsRepo {
+							a.spaceHint(S("tasks.space.notRepo"))
+							initBtn := a.button(S("tasks.space.init")).Disabled(sf.inspectBusy)
+							initBtn.OnClick(func() {
+								a.initSpaceDir()
+							})
+						}
+					})
 				})
 				if sf.picking {
 					a.tasksSpacePicker(sf)
 				}
-				name := a.formInput(nameSig)
-				name.Placeholder(S("tasks.space.name"))
-				nameField := a.spaceField("tasks.space.name", name)
-				nameField.Children(func() {
-					a.spaceHint(S("tasks.space.nameHint"))
-				})
-				// Branch and bot share one row when there is room for two
-				// columns, and stack on a narrow window or a phone.
-				branch := a.taskSuggestions(branchSig, func() []string { return sf.branches })
-				branch.Label(S("tasks.space.branch")).Placeholder(S("tasks.space.branch"))
-				branch.Element = branch.Element.Style(s.Width(s.Fill))
-				branchField := a.spaceField("tasks.space.branch", branch)
-				branchField.Children(func() {
-					a.spaceHint(S("tasks.space.branchHint"))
-					if len(sf.branches) > 0 {
-						a.spaceHint(fmt.Sprintf(S("tasks.space.branchCount"), len(sf.branches)))
-					}
-				})
+				nameColumn := func() {
+					name := a.formInput(nameSig)
+					name.Placeholder(S("tasks.space.name"))
+					nameField := a.spaceField("tasks.space.name", name)
+					nameField.Children(func() {
+						a.spaceHint(S("tasks.space.nameHint"))
+					})
+				}
+				branchColumn := func() {
+					branch := a.taskSuggestions(branchSig, func() []string { return sf.branches })
+					branch.Label(S("tasks.space.branch")).Placeholder(S("tasks.space.branch"))
+					branch.Element = branch.Element.Style(s.Width(s.Fill))
+					branchField := a.spaceField("tasks.space.branch", branch)
+					branchField.Children(func() {
+						a.spaceHint(S("tasks.space.branchHint"))
+						if len(sf.branches) > 0 {
+							a.spaceHint(fmt.Sprintf(S("tasks.space.branchCount"), len(sf.branches)))
+						}
+					})
+				}
+				twoCol(nameColumn, branchColumn)
 
 				// Bot: pick a saved configuration or tune one for this space.
 				a.spaceSection("tasks.section.bot")
@@ -6859,29 +7098,13 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 							})
 						})
 					}
-					argsColumn := func() {
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-							args := a.formInput(argsSig)
-							args.Placeholder(S("tasks.space.argsHint"))
-							argsField := a.spaceField("tasks.space.args", args)
-							argsField.Children(func() {
-								a.spaceHint(S("tasks.space.argsHint"))
-							})
-						})
-					}
-					if a.wideLayout && !a.phone() {
-						ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
-							agentColumn()
-							modelColumn()
-						})
-						ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(argsColumn)
-					} else {
-						ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
-							agentColumn()
-							modelColumn()
-							argsColumn()
-						})
-					}
+					twoCol(agentColumn, modelColumn)
+					args := a.formInput(argsSig)
+					args.Placeholder(S("tasks.space.argsPlaceholder"))
+					argsField := a.spaceField("tasks.space.args", args)
+					argsField.Children(func() {
+						a.spaceHint(S("tasks.space.argsHint"))
+					})
 				}
 
 				// Workspace instructions: shared context for every task here,
@@ -6891,7 +7114,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 					instr := a.formTextArea(a.textArea(instrSig))
 					instr.Placeholder(S("tasks.space.instructionsHint"))
 					instr.Label(S("tasks.space.instructions"))
-					instr.Lines(3, 8)
+					instr.Lines(2, 6)
 					instr.Element = instr.Element.Style(s.Width(s.Fill))
 					a.spaceHint(S("tasks.space.instructionsHint"))
 				})
@@ -6899,26 +7122,24 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				// Execution & delivery: where a task runs, how many at once,
 				// and what happens to the result when the bot finishes.
 				a.spaceSection("tasks.section.run")
-				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					isoField := a.taskSelectField("tasks.space.isolation", isoSig, func() []string {
-						if noGit() {
-							return []string{S("tasks.isolation.direct")}
-						}
-						return []string{S("tasks.isolation.direct"), S("tasks.isolation.worktree")}
+				isolationColumn := func() {
+					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+						isoField := a.taskSelectField("tasks.space.isolation", isoSig, func() []string {
+							if noGit() {
+								return []string{S("tasks.isolation.direct")}
+							}
+							return []string{S("tasks.isolation.direct"), S("tasks.isolation.worktree")}
+						})
+						isoField.Children(func() {
+							a.spaceHint(S("tasks.space.isolationHint"))
+							if noGit() {
+								a.spaceHint(S("tasks.space.isolationNeedsGit"))
+							}
+						})
 					})
-					isoField.Children(func() {
-						a.spaceHint(S("tasks.space.isolationHint"))
-						if noGit() {
-							a.spaceHint(S("tasks.space.isolationNeedsGit"))
-						}
-					})
-				})
-				concColumn := func() {
-					col := ui.Column().Style(s.Width(140))
-					if a.phone() {
-						col = col.Style(s.Width(s.Fill))
-					}
-					col.Children(func() {
+				}
+				concurrencyColumn := func() {
+					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 						conc := a.formInput(concSig)
 						concField := a.spaceField("tasks.space.concurrency", conc)
 						concField.Children(func() {
@@ -6926,28 +7147,31 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 						})
 					})
 				}
-				deliveryColumn := func() {
-					col := ui.Column().Style(s.Grow(1), s.MinWidth(0))
-					col.Children(func() {
-						delField := a.taskSelectField("tasks.space.delivery", deliverySig, func() []string {
-							return labelsOf(spaceDeliveryChoices, deliveryChoiceLabel)
-						})
-						delField.Children(func() {
-							a.spaceHint(S("tasks.space.deliveryHint"))
-						})
+				twoCol(isolationColumn, concurrencyColumn)
+				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+					delField := a.taskSelectField("tasks.space.delivery", deliverySig, func() []string {
+						return labelsOf(spaceDeliveryChoices, deliveryChoiceLabel)
+					})
+					delField.Children(func() {
+						a.spaceHint(S("tasks.space.deliveryHint"))
+					})
+				})
+				autoCommitColumn := func() {
+					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+						ui.Checkbox(autoCommitSig, S("tasks.space.autoCommit")).Style(s.FontSize(12))
+						a.spaceHint(S("tasks.space.autoCommitHint"))
 					})
 				}
-				if a.wideLayout && !a.phone() {
-					ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
-						concColumn()
-						deliveryColumn()
-					})
-				} else {
-					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
-						concColumn()
-						deliveryColumn()
+				autoPushColumn := func() {
+					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+						ui.Checkbox(autoPushSig, S("tasks.space.autoPush")).Style(s.FontSize(12))
+						a.spaceHint(S("tasks.space.autoPushHint"))
+						if sf.repo != nil && sf.repo.IsRepo && len(sf.repo.Remotes) == 0 {
+							a.spaceHint(S("tasks.space.autoPushNoRemote"))
+						}
 					})
 				}
+				twoCol(autoCommitColumn, autoPushColumn)
 
 				// Advanced: operator settings, folded away by default so the
 				// ordinary flow only shows the settings that matter.
@@ -6982,11 +7206,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 					}
 					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
 						timeoutColumn := func() {
-							col := ui.Column().Style(s.Width(180))
-							if a.phone() {
-								col = col.Style(s.Width(s.Fill))
-							}
-							col.Children(func() {
+							ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 								timeout := a.formInput(timeoutSig)
 								timeout.Placeholder(S("tasks.space.timeoutOff"))
 								timeoutField := a.spaceField("tasks.space.timeout", timeout)
@@ -6995,21 +7215,19 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 								})
 							})
 						}
-						timeoutColumn()
-						ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-							ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-								ui.Checkbox(autoScheduleSig, S("tasks.space.autoSchedule")).Style(s.FontSize(12))
-								a.spaceHint(S("tasks.space.autoScheduleHint"))
+						scheduleColumn := func() {
+							ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+								ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+									ui.Checkbox(autoScheduleSig, S("tasks.space.autoSchedule")).Style(s.FontSize(12))
+									a.spaceHint(S("tasks.space.autoScheduleHint"))
+								})
+								ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+									ui.Checkbox(autoRetrySig, S("tasks.space.autoRetry")).Style(s.FontSize(12))
+									a.spaceHint(S("tasks.space.autoRetryHint"))
+								})
 							})
-							ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-								ui.Checkbox(autoCommitSig, S("tasks.space.autoCommit")).Style(s.FontSize(12))
-								a.spaceHint(S("tasks.space.autoCommitHint"))
-							})
-							ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-								ui.Checkbox(autoRetrySig, S("tasks.space.autoRetry")).Style(s.FontSize(12))
-								a.spaceHint(S("tasks.space.autoRetryHint"))
-							})
-						})
+						}
+						twoCol(timeoutColumn, scheduleColumn)
 						// Hooks: the shell commands around a run. Kept in the
 						// advanced section; most spaces never need them.
 						a.spaceSection("tasks.section.hooks")
@@ -7027,9 +7245,6 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				})
 			})
 		})
-		if sf.err != "" {
-			ui.Text(sf.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			save := a.primaryButton(S("tasks.spaces.save")).Disabled(sf.busy)
 			save.OnClick(func() {
@@ -7059,9 +7274,6 @@ func spaceAdvancedCount(sf *spaceForm) int {
 		n++
 	}
 	if !sf.AutoSchedule {
-		n++
-	}
-	if !sf.AutoCommit {
 		n++
 	}
 	if sf.AutoRetry {

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -204,19 +205,47 @@ func (m *Module) mergeWorktreeRun(ctx context.Context, run *Run, task Task, sp S
 	run.Delivery.FinalSHA = mergeSHA
 	run.Delivery.Integration = "merged"
 	run.Delivery.Note = ""
-	if sp.AutoPush && sp.Remote != "" {
-		if _, err := pushTaskCommit(ctx, sp.BaseDir, sp.Remote, target, mergeSHA); err != nil {
-			run.Delivery.Pushed = false
-			run.Delivery.Note = "push failed: " + tail(err.Error(), 300)
-		} else {
-			run.Delivery.Pushed = true
-		}
+	if sp.AutoPush {
+		m.pushMerged(ctx, run, task, sp, mergeSHA)
 	}
 	if err := m.saveRun(ctx, run); err != nil {
 		return err
 	}
 	m.recordMergeEvent(ctx, run, task, sp, true, "")
 	return nil
+}
+
+// spaceRemote names the remote a push goes to: the configured remote, or
+// origin when the space leaves it empty.
+func spaceRemote(sp Space) string {
+	if r := strings.TrimSpace(sp.Remote); r != "" {
+		return r
+	}
+	return "origin"
+}
+
+// pushMerged pushes one merged target commit and records the push event. A
+// failed push leaves the merge in place and is noted on the delivery.
+func (m *Module) pushMerged(ctx context.Context, run *Run, task Task, sp Space, sha string) {
+	remote := spaceRemote(sp)
+	if _, err := pushTaskCommit(ctx, sp.BaseDir, remote, spaceTarget(sp), sha); err != nil {
+		run.Delivery.Pushed = false
+		run.Delivery.Note = "push failed: " + tail(err.Error(), 300)
+		return
+	}
+	run.Delivery.Pushed = true
+	taskID := task.ID
+	if taskID == "" && run != nil {
+		taskID = run.TaskID
+	}
+	runID := ""
+	if run != nil {
+		runID = run.ID
+	}
+	_, _ = m.st.AddEvent(ctx, Event{
+		Kind: "task.pushed", SpaceID: sp.ID, TaskID: taskID, RunID: runID,
+		Payload: map[string]any{"remote": remote, "sha": sha},
+	})
 }
 
 // Never update a checked-out ref behind Git's back: a subsequent hard reset
@@ -251,17 +280,28 @@ func advanceTaskTarget(ctx context.Context, dir, target, base, commit string) er
 }
 
 // completeDelivery merges the task commit into the target branch, marks the
-// run and task done, and cleans the run site up.
+// run and task done (when they are not already) and cleans the run site up.
+// It is shared by automatic delivery, accept with auto-merge and manual merge.
 func (m *Module) completeDelivery(ctx context.Context, run *Run, task Task, sp Space) error {
 	if err := m.mergeWorktreeRun(ctx, run, task, sp); err != nil {
 		return err
 	}
-	if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, ""); err != nil {
+	if run.State != RunDone {
+		updated, err := m.st.TransitionRun(ctx, run.ID, RunDone, "")
+		if err != nil {
+			return err
+		}
+		run.State = updated.State
+	}
+	current, err := m.st.GetTask(ctx, task.ID)
+	if err != nil {
 		return err
 	}
-	if _, err := m.st.TransitionTask(ctx, task.ID, StateDone); err != nil {
-		return err
+	if current.State != StateDone {
+		if _, err := m.st.TransitionTask(ctx, task.ID, StateDone); err != nil {
+			return err
+		}
 	}
-	m.cleanupRun(ctx, run, sp)
+	m.cleanupRunRetry(ctx, run, sp, true)
 	return nil
 }

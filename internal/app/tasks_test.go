@@ -1343,7 +1343,8 @@ func TestTaskSpaceFormSections(t *testing.T) {
 		"tasks.section.repo", "tasks.section.bot", "tasks.section.instructions", "tasks.section.run",
 		"tasks.space.instructionsHint", "tasks.space.deliveryHint",
 		"tasks.space.advanced", "tasks.space.advancedHint",
-		"tasks.space.isolationHint", "tasks.spaces.save",
+		"tasks.space.isolationHint", "tasks.space.autoCommitHint", "tasks.space.autoPushHint",
+		"tasks.spaces.save",
 	} {
 		if !tt.HasText(S(key)) {
 			t.Fatalf("space form missing %s; texts = %q", key, tt.Texts())
@@ -1362,12 +1363,17 @@ func TestTaskSpaceFormSections(t *testing.T) {
 	tt.Frame()
 	for _, key := range []string{
 		"tasks.section.hooks", "tasks.space.setup", "tasks.space.verify", "tasks.space.cleanup",
-		"tasks.space.autoScheduleHint", "tasks.space.autoCommitHint", "tasks.space.autoRetryHint",
+		"tasks.space.autoScheduleHint", "tasks.space.autoRetryHint",
 		"tasks.space.timeoutHint",
 	} {
 		if !tt.HasText(S(key)) {
 			t.Fatalf("advanced section missing %s; texts = %q", key, tt.Texts())
 		}
+	}
+	// Commit and push live in the execution section, not under Advanced, so
+	// they stay visible without opening the fold.
+	if !tt.HasText(S("tasks.space.autoCommit")) || !tt.HasText(S("tasks.space.autoPush")) {
+		t.Fatalf("auto commit/push should not be hidden under Advanced; texts = %q", tt.Texts())
 	}
 }
 
@@ -1395,6 +1401,131 @@ func TestSpaceFormOpensAdvancedWhenConfigured(t *testing.T) {
 	tt.Frame()
 	if !a.tasks.sf.advancedOpen || !tt.HasText(S("tasks.space.setup")) || !tt.HasText(S("tasks.space.verify")) {
 		t.Fatalf("configured space did not open Advanced; texts = %q", tt.Texts())
+	}
+}
+
+// On a wide desktop window the space form uses two columns, so the repository
+// fields and the auto commit/push switches sit side by side instead of
+// stacking into one long column.
+func TestSpaceFormWideLayoutUsesTwoColumns(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", managing: true}
+	a.screen.Set(ScreenTasks)
+	a.openSpaceForm("new")
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	name, ok := tt.AccessNamed(S("tasks.space.name"))
+	if !ok {
+		t.Fatalf("name field missing; texts = %q", tt.Texts())
+	}
+	branch, ok := tt.AccessNamed(S("tasks.space.branch"))
+	if !ok {
+		t.Fatalf("branch field missing; texts = %q", tt.Texts())
+	}
+	if branch.Bounds.X <= name.Bounds.X+name.Bounds.W-1 {
+		t.Fatalf("name and branch are not side by side: name=%+v branch=%+v", name.Bounds, branch.Bounds)
+	}
+	tt.Scroll(ui.Point{X: 620, Y: 500}, 0, 2000)
+	tt.Frame()
+	commit, ok := tt.Find(S("tasks.space.autoCommit"))
+	if !ok {
+		t.Fatalf("auto commit missing; texts = %q", tt.Texts())
+	}
+	push, ok := tt.Find(S("tasks.space.autoPush"))
+	if !ok {
+		t.Fatalf("auto push missing; texts = %q", tt.Texts())
+	}
+	if push.X <= commit.X+commit.W-1 {
+		t.Fatalf("auto commit and auto push are not side by side: commit=%+v push=%+v", commit, push)
+	}
+}
+
+// Auto push is a space setting: the form loads and saves it independently of
+// auto commit, and saving a repository with a remote records origin so the
+// server has a push target.
+func TestSpaceFormSavesAutoPush(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []string
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost || r.Method == http.MethodPatch {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			bodies = append(bodies, string(b))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"space":{"id":"sp1","name":"demo","revision":2}}`))
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/task-spaces", "/v1/task-spaces/sp1":
+			_, _ = w.Write([]byte(`{"spaces":[]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[],"next":""}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", loaded: true, managing: true,
+		spaces: []tasks.Space{{
+			ID: "sp1", Name: "demo", BaseDir: t.TempDir(), TargetBranch: "main", Agent: "claude",
+			Isolation: "direct", Delivery: "auto", AutoCommit: true, AutoPush: true,
+		}}}
+	a.screen.Set(ScreenTasks)
+	a.openSpaceForm("sp1")
+	sf := a.tasks.sf
+	if !sf.AutoPush || !sf.AutoCommit {
+		t.Fatalf("loaded space auto push=%v commit=%v, want both true", sf.AutoPush, sf.AutoCommit)
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.space.autoPush")) {
+		t.Fatalf("auto push field missing from the form; texts = %q", tt.Texts())
+	}
+	sf.autoPushSig.Set(false)
+	tt.Frame()
+	if sf.AutoPush {
+		t.Fatal("auto push checkbox did not update the form state")
+	}
+	sf.autoPushSig.Set(true)
+	tt.Frame()
+	if !sf.AutoPush {
+		t.Fatal("auto push checkbox did not turn back on")
+	}
+	sf.repo = &tasks.RepoInfo{IsRepo: true, Branch: "main", Remotes: []string{"upstream", "origin"}}
+	a.saveSpace()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(bodies) > 0
+	})
+	mu.Lock()
+	body := bodies[len(bodies)-1]
+	mu.Unlock()
+	for _, want := range []string{`"auto_push":true`, `"auto_commit":true`, `"remote":"origin"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("saved space = %s, want %s", body, want)
+		}
 	}
 }
 
@@ -1518,7 +1649,7 @@ func TestTasksListGroupsByState(t *testing.T) {
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	now := time.Now()
 	a.tasks = &tasksOverview{
-		open: true, env: "relay", space: "s1", loaded: true,
+		open: true, env: "relay", space: "s1", loaded: true, view: "list",
 		spaces: []tasks.Space{{ID: "s1", Name: "demo"}},
 		list: []tasks.Task{
 			{ID: "r1", Number: 1, Title: "Refactor connector", State: tasks.StateRunning, UpdatedAt: now.Add(-12 * time.Minute)},
@@ -1607,6 +1738,7 @@ func TestTaskPageStartsAtTheTop(t *testing.T) {
 func TestTasksAutoPollWhileActive(t *testing.T) {
 	var detailReads atomic.Int32
 	gate := make(chan struct{})
+	var gateDetail atomic.Bool
 	var active atomic.Bool
 	active.Store(true)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1618,11 +1750,15 @@ func TestTasksAutoPollWhileActive(t *testing.T) {
 			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","revision":1}]}`))
 		case r.URL.Path == "/v1/tasks/t1":
 			detailReads.Add(1)
-			select {
-			case <-gate:
-				fmt.Fprint(w, `{"task":{"id":"t1","state":"running"}}`)
-			case <-r.Context().Done():
+			if gateDetail.Load() {
+				select {
+				case <-gate:
+					fmt.Fprint(w, `{"task":{"id":"t1","state":"running"}}`)
+				case <-r.Context().Done():
+				}
+				return
 			}
+			fmt.Fprint(w, `{"task":{"id":"t1","state":"running"},"runs":[]}`)
 		case r.URL.Path == "/v1/task-events":
 			fmt.Fprint(w, `{"events":[]}`)
 		case r.URL.Path == "/v1/tasks":
@@ -1663,6 +1799,8 @@ func TestTasksAutoPollWhileActive(t *testing.T) {
 		t.Fatal("active task did not arm the poll")
 	}
 
+	detailReads.Store(0)
+	gateDetail.Store(true)
 	a.openTaskDetail("t1")
 	startRev := a.tasks.rev
 	waitForApp(t, a, func() bool { return detailReads.Load() > 0 && a.tasks.rev >= startRev+2 })
@@ -1981,9 +2119,10 @@ func TestTaskBoardGroupsAndNeedsYou(t *testing.T) {
 	}
 }
 
-// The create form sends priority and dependency picks, rejects a non-numeric
-// priority without a request, and shows the dependency field in the UI.
-func TestTaskFormCarriesPriorityAndDeps(t *testing.T) {
+// The create form sends priority, rejects a non-numeric priority without a
+// request, and does not offer a dependency picker (follow-ups belong under the
+// existing task instead). The edit form keeps it.
+func TestTaskFormCarriesPriorityAndNoDeps(t *testing.T) {
 	type created struct {
 		Priority int      `json:"priority"`
 		Deps     []string `json:"deps"`
@@ -2032,20 +2171,15 @@ func TestTaskFormCarriesPriorityAndDeps(t *testing.T) {
 	a.tasks.autoStart = false
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.field.deps")) || !tt.HasText(S("tasks.field.depsHint")) ||
-		!tt.HasText(S("tasks.field.priority")) {
-		t.Fatalf("create form missing priority/deps fields; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.field.priority")) {
+		t.Fatalf("create form missing priority field; texts = %q", tt.Texts())
 	}
-	if !tt.HasText("backlog task") {
-		t.Fatalf("create form missing the open-task dep candidate; texts = %q", tt.Texts())
-	}
-	if tt.HasText("done task ·") {
-		t.Fatalf("create form offered a done task as a dep; texts = %q", tt.Texts())
+	if tt.HasText(S("tasks.field.deps")) || tt.HasText(S("tasks.field.depsHint")) {
+		t.Fatalf("create form should not offer dependencies; texts = %q", tt.Texts())
 	}
 	a.tasks.titleSig.Set("X")
 	a.tasks.newPrioSig.Set("5")
 	tt.Frame()
-	a.tasks.newDeps = []string{"t1"}
 	a.createTask()
 	waitForApp(t, a, func() bool {
 		mu.Lock()
@@ -2056,8 +2190,8 @@ func TestTaskFormCarriesPriorityAndDeps(t *testing.T) {
 	mu.Lock()
 	got := posts[0]
 	mu.Unlock()
-	if got.Priority != 5 || len(got.Deps) != 1 || got.Deps[0] != "t1" {
-		t.Fatalf("create body = %+v, want priority 5 deps [t1]", got)
+	if got.Priority != 5 || len(got.Deps) != 0 {
+		t.Fatalf("create body = %+v, want priority 5 with no deps", got)
 	}
 
 	a.openTaskCreate()
@@ -2818,8 +2952,11 @@ func TestHostBarShowsPauseAndToggles(t *testing.T) {
 	})
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText("1/2") {
-		t.Fatalf("host bar missing active/limit text; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.host.running") + " 1") {
+		t.Fatalf("host bar missing running count; texts = %q", tt.Texts())
+	}
+	if tt.HasText(S("tasks.host.active")) {
+		t.Fatalf("host bar still shows the meaningless scheduler active line; texts = %q", tt.Texts())
 	}
 	if err := tt.Click(S("tasks.host.pause")); err != nil {
 		t.Fatalf("click pause: %v", err)
@@ -2896,11 +3033,11 @@ func queueMockServer(t *testing.T, list []tasks.Task, explain map[string]tasks.T
 		case path == "/v1/capabilities" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
 		case path == "/v1/task-spaces" && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","concurrency":2,"revision":1}]}`))
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","concurrency":3,"revision":1}]}`))
 		case path == "/v1/task-agents" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"agents":[]}`))
 		case path == "/v1/task-host" && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":1,"queued":3}}`))
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":4,"paused":false,"active":1,"queued":3}}`))
 		case path == "/v1/tasks" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": list})
 		case strings.HasSuffix(path, "/explain") && r.Method == http.MethodGet:
@@ -3141,7 +3278,7 @@ func TestTasksQueueViewOrdersAndMoves(t *testing.T) {
 		S("tasks.view.queue"), S("tasks.queue.running"), S("tasks.queue.queued"),
 		S("tasks.queue.blocked"), "#1", "#2", "#3", "Alpha", "Beta", "Gamma",
 		fmt.Sprintf(S("tasks.queue.number"), 1), fmt.Sprintf(S("tasks.queue.number"), 2), fmt.Sprintf(S("tasks.queue.number"), 3),
-		"Running one", "Run #7", S("tasks.queue.reason.deps"), "abcdef12",
+		"Running one", "Run #7", "1/3", S("tasks.queue.reason.deps"), "abcdef12",
 		S("tasks.queue.reason.concurrency.space"),
 	} {
 		if !tt.HasText(want) {
@@ -3810,6 +3947,67 @@ func TestTaskDetailConflictShowsRetry(t *testing.T) {
 	}
 	waitForApp(t, a, func() bool {
 		return atomic.LoadInt32(&mergeCalls) > 0
+	})
+}
+
+func TestTaskDetailConflictResolvesWithAI(t *testing.T) {
+	var resolveCalls int32
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/v1/tasks/t1" && r.Method == http.MethodGet:
+			state := tasks.StateReview
+			if atomic.LoadInt32(&resolveCalls) > 0 {
+				state = tasks.StateQueued
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"task": tasks.Task{ID: "t1", SpaceID: "s1", Title: "conflicted", State: state, Revision: 1},
+				"runs": []tasks.Run{{
+					ID: "r1", TaskID: "t1", State: tasks.RunDone,
+					Session:   tasks.SessionRef{PaneID: "pn_1"},
+					Workspace: tasks.Workspace{WorkspaceID: "ws_1"},
+					Delivery:  tasks.Delivery{CandidateSHA: "cand", Integration: "conflict", Note: "merge conflict: CONFLICT (content)"},
+				}},
+			})
+		case r.URL.Path == "/v1/tasks/t1/resolve_conflict" && r.Method == http.MethodPost:
+			atomic.AddInt32(&resolveCalls, 1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: "t1", State: tasks.StateQueued}})
+		case r.URL.Path == "/v1/task-events":
+			_, _ = w.Write([]byte(`{"events":[],"last":0}`))
+		case r.URL.Path == "/v1/tasks/t1/changes":
+			_, _ = w.Write([]byte(`{"changes":{"git":false}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer svc.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "s1", loaded: true}
+	a.screen.Set(ScreenTasks)
+
+	a.openTaskDetail("t1")
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil && len(a.tasks.runs) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.conflict.resolve")) {
+		t.Fatalf("detail missing AI conflict action; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.conflict.resolve")); err != nil {
+		t.Fatalf("click resolve conflict: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return atomic.LoadInt32(&resolveCalls) > 0
 	})
 }
 

@@ -247,3 +247,43 @@ func TestWorktreeModeStillUsesWorktree(t *testing.T) {
 		t.Fatalf("workspace = %+v, want worktree at %q", runs[0].Workspace, wt)
 	}
 }
+
+func TestDirectModeAutoPushAfterCommit(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+	bare := t.TempDir()
+	gitIn(t, bare, "init", "--bare")
+	gitIn(t, repo, "remote", "add", "origin", bare)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "direct-push", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		AutoPush: true, Isolation: "direct", AutoSchedule: true, AutoCommit: true, Delivery: "auto",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Push in direct mode")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateDone)
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if run.Delivery.Integration != "merged" || !run.Delivery.Pushed || run.Delivery.FinalSHA == "" {
+		t.Fatalf("delivery = %+v, want merged and pushed", run.Delivery)
+	}
+	if got := strings.TrimSpace(gitIn(t, bare, "rev-parse", "refs/heads/main")); got != run.Delivery.FinalSHA {
+		t.Fatalf("remote main = %s, want %s", got, run.Delivery.FinalSHA)
+	}
+}

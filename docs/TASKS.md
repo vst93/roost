@@ -118,7 +118,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - `GET|PATCH|DELETE /v1/task-spaces/{id}`；PATCH 体带 `revision`，过期 → 409；删除时有未完成任务 → 409
 - `GET /v1/tasks?space_id=&state=&limit=&cursor=` → `{"tasks":[…],"next":""}`；`POST /v1/tasks` → 201
 - `GET|PATCH|DELETE /v1/tasks/{id}` → `{"task":{…},"runs":[…]}`；DELETE 先停止活跃运行并清理对应 worktree/分支（direct 空间不碰项目目录），再删除任务、运行、事件与 inbox 已读项，并把任务 id 从其它任务的 deps 中移除
-- `POST /v1/tasks/{id}/{comment,steer,start,cancel,retry,approve,reopen}`
+- `POST /v1/tasks/{id}/{comment,steer,start,cancel,retry,approve,reopen,followup,resolve_conflict}`
 - `GET /v1/task-events?after=<seq>&task_id=` → `{"events":[…],"last":<seq>}`
 - 错误统一 `{"error":{"code":"invalid|not_found|conflict|unsupported|internal","message":"…"}}`，状态码 400/404/409/501/500。
 
@@ -143,13 +143,15 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - 队列：可调度 = `state=queued`、所有 deps 都是 `done`、无未结束 Run、空间与全局并发未满（全局默认 4，空间取 `concurrency`）；
   顺序 priority 降序 → created_at 升序 → id。降低上限不杀运行中任务。
 - 事件：`task.created` `task.state` `run.state` `task.comment` `task.steer`（payload `{text,delivered}`）
-  `task.steer.delivered` `delivery.*`。`GET /v1/task-events?after=<seq>&task_id=&space_id=&limit=` → `{"events":[…],"last":N}`。
+  `task.steer.delivered` `task.comment.delivered` `delivery.*`。`GET /v1/task-events?after=<seq>&task_id=&space_id=&limit=` → `{"events":[…],"last":N}`。
 - `steer` 绑定当时的 `run_id`，仅在该轮首条提示发送完成后投递。HTTP 成功表示已记录；`task.steer.delivered` 的 `steer_seq` 匹配原事件才是送达回执。未投递的指导不会转给下一轮。
 - `followup`、`request_changes` 和 `reject` 将任务重新排队时，状态变化、手动重试（仅阻塞时）与补充说明在同一事务提交。
+  复用同一 Agent 会话的下一轮只发送尚未送达的新留言（`task.comment.delivered` 记录回执），不再重发任务描述与旧指令；
+  新会话才带完整任务 prompt。
 - 追加 API：`POST /v1/tasks`（201 `{"task":…}`，体 `{space_id,title,body?,acceptance?,priority?,deps?}`）、
   `GET /v1/tasks?space_id=&state=&limit=&cursor=`（created_at 降序，`{"tasks":[…],"next":""}`）、
   `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、`DELETE /v1/tasks/{id}`（清理关联 worktree、分支与记录）、
-  `POST /v1/tasks/{id}/{comment,start,cancel,retry,reopen,approve,steer}`（comment/steer 体 `{"text":…}`，
+  `POST /v1/tasks/{id}/{comment,start,cancel,retry,reopen,approve,steer,followup,resolve_conflict}`（comment/steer/followup 体 `{"text":…}`，
   返回 `{"event":…}`；其余返回 `{"task":…}`；steer 无运行中 Run → 409）。`approve`、`accept` 触发合并时及手动 `merge` 时，
   请求体 `{"candidate_sha":…}` 必须匹配最后一次 Run 的 `delivery.candidate_sha`，否则 409。无候选或不合并的验收无需 SHA。
 - 校验：title 1..200 字符；deps 必须是同空间已存在的任务、不能含自己、不能成环；非法 → 400 invalid。
@@ -250,6 +252,17 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   「整页替换」改成浮在窗口上的卡片（桌面 560–620 宽，滚动组件独立），背后的列表/详情不动。
 - **为什么输入框以前会跳**：表单签名里带进了标题/名字等文本框的值，每打一个字整页重建；
   表单卡片只按「哪张卡 + 忙碌/报错」定 key，输入内容不进 key。
+- **任务详情底部输入框为什么不用单行 `TextInput`**：它是给 Bot 的消息编辑器，和对话 composer 同一套交互：
+  有界原生 `TextArea`（1–8 行，随文本增长并在内部滚动），默认 Enter 换行、Ctrl/⌘+Enter 发送，并遵循
+  「回车发送消息」偏好；提交取原生编辑器当前文本（`key.Text()`），不等下一次绑定。单行 `TextInput` 的
+  `OnSubmit` 把普通 Enter 当发送，macOS 微信语音输入在组合/提交时会带 Return 或换行，容易提前发送、
+  丢掉换行或提交上一版草稿。门禁 `TestTaskDetailComposerMatchesChatComposer`。
+- **任务详情追问为什么不能被轮询重建**：桌面抽屉和手机详情页之前整块按 `tasksSignature` 定 key，
+  任务运行中 runs/events/revision 一变就重造整页，追问的 `TextArea` 连同平台 text client 一起换掉，
+  输入法的 marked text / 语音组合态当场丢失，所以即使换成多行输入框在微信语音输入下仍会异常。
+  现在抽屉外壳只按打开的 task id 定 key、手机详情页在该分支用稳定的 `phone-detail|<id>` key，
+  正文与追问各自用 `DynamicOn`（追问 key 只看 task、动作、忙碌、报错、Enter 偏好，不看轮询数据），
+  像对话 composer 一样保活。门禁 `TestTaskDetailComposerSurvivesTaskRefresh`（桌面 + 手机）。
 - 手机端表单仍是整页（移动端惯例），桌面端为对话框；两边共用表单构建函数。
 
 ## ADR-14 自动续跑、会话/工作区复用与 Agent 模型配置（tasks12）
@@ -310,6 +323,10 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **执行隔离**：默认 `direct`（同目录串行，不同空间共用目录也互斥）；`worktree` 可选（每任务独立 worktree，同任务多次 run 复用）。
 - **保守默认**：`auto_commit` 开、`auto_merge` 关、`auto_push` 关、`auto_retry` 关、`human_review` 开；主机并发默认 2。
 - **验收与集成分离**：`accept` 和 `approve` 按空间策略决定是否合并；关闭自动合并时可单独 `merge`。冲突进 `integration=conflict`。
+  - 关闭自动合并的验收只把任务标为 `done`，不删除未合并的 worktree/分支，也不写 `cleanup.done`；启动 reconcile 同样保留现场，等待手动 `merge`。
+  - 手动 `merge` 成功（无论任务在 `review` 还是已 `done`）会补做 run/task 的完成状态与清理；重复 `merge` 会重试上次失败的清理，不会重复合并。
+  - 清理按集成状态处理：`merged` 删除指向目标分支已合并提交的分支（显式校验目标分支，不依赖当前 `HEAD`）；`delivery none`/取消的归属分支强制删除；未合并的 review 现场保留。
+  - 历史遗留的 `cleanup.failed`（`step=delete_branch`）会在启动 reconcile 或再次 `merge` 时重试；完成的清理记最新状态。
 - 目标分支改名后拒绝合并；同一分支提交改变后，在独立工作区重新验证，缺少验证命令或验证失败均不更新目标。用户目录只做快进，不做硬重置。
 - `push` 仅推送最后一次已合并运行的 `final_sha` 到原目标分支，不包含之后的本地提交，不强推。重复推送成功返回但不重复记录事件。
 - **队列**：按 `position` 排序；`run_now` 插队但不绕过并发、依赖与暂停；`explain` 返回阻塞原因；`timeout_seconds` 超时结束运行。
@@ -394,9 +411,10 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **空改动也能通过**：客户端原来在 `CandidateSHA == ""` 时拒绝 approve（`noCandidate`），只回答不改文件的
   任务因此卡在 Review 点不动；现在放行，由服务端决定要不要合并。
 - **消息框统一成对话框**：删除「让他改 / 只记一条」「引导 / 追加说明」模式 chips 与 `followMode` 字段；
-  底部是一个圆角输入框 + 发送按钮，回车发送，动作由状态决定（`followActionFor`）：running → steer、
-  review → request_changes、queued/integrating → comment、其余 → followup。占位文案与按钮标签跟着动作走
-  （review 的按钮就是「请求修改」）。手机端发送按钮独占一行，避免长标签挤扁输入框。
+  底部是一个圆角消息编辑器 + 发送按钮，多行有界 `TextArea` 与对话 composer 一致（默认 Enter 换行、
+  Ctrl/⌘+Enter 发送并遵循偏好；不再用单行输入框的普通 Enter 提交），动作由状态决定（`followActionFor`）：
+  running → steer、review → request_changes、queued/integrating → comment、其余 → followup。占位文案与
+  按钮标签跟着动作走（review 的按钮就是「请求修改」）。手机端发送按钮独占一行，避免长标签挤扁输入框。
 - **动态时间线**：Activity 不再是 `#seq kind {json}`，而是圆点 + 轨道 + 「标签 · 时间 · 一句人话」；
   `task.state`/`run.state` 显示 `A → B`，留言与 Bot 回复是气泡，重试/通过/合并/推送/超时/中断/清理各有标签
   与颜色；未知事件把 JSON 拆成 `k: v` 一行而不是原文。Run 状态有 `tasks.runstate.*` 中英文案。
@@ -450,11 +468,12 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **交付方式统一**：空间表单重新暴露 `delivery` 下拉（`auto` / `manual` / `none`），取代并移除界面上的
   「人工验收」「自动合并」两个含义重叠的勾选。保存时同时写入 `human_review` / `auto_merge` 以兼容旧服务端；
   服务端 `normalizeSpace` 在 `delivery` 非空时反向同步这两个旧开关，使新旧客户端语义一致。
-- **默认界面只留常用项**：表单按「仓库 / Bot / 工作空间指令 / 执行与交付」分区。Bot 选中已保存的 Bot 时只显示
-  其工具、模型与参数摘要（不再重复可编辑字段）；工作空间指令为多行文本。执行区保留执行模式、并发数与交付方式。
-- **高级设置默认折叠**：`setup` / `verify` / `cleanup` 钩子、自动调度、自动提交、自动重试与超时收进
+- **默认界面只留常用项**：表单按「仓库 / Bot / 工作空间指令 / 执行与交付」分区，宽屏两列排布、窄屏单列。
+  Bot 选中已保存的 Bot 时只显示其工具、模型与参数摘要（不再重复可编辑字段）；工作空间指令为多行文本。
+  执行区保留执行模式、并发数、交付方式，以及并排的 **自动 Commit / 自动 Push**（后续调整见 ADR-20）。
+- **高级设置默认折叠**：`setup` / `verify` / `cleanup` 钩子、自动调度、自动重试与超时收进
   「高级设置」折叠区，每项补一句说明；折叠时显示已改动项数。编辑已有空间时若这些设置非默认（配置了钩子、
-  关闭了自动调度/自动提交、开启自动重试或设置了超时），进入表单即自动展开，避免隐藏已生效的命令。
+  关闭了自动调度、开启自动重试或设置了超时），进入表单即自动展开，避免隐藏已生效的命令。
 - **测试**：prompt 指令顺序与空值、store 指令往返/校验、v9→v10 迁移、空间表单保存 `instructions` + `delivery` + 高级开关、
   高级区默认折叠与已配置自动展开；`docs/TECHNICAL.md` 计数同步。
 
@@ -475,3 +494,28 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `CLAUDE_CODE_SANDBOXED=1` 跳过首次文件夹信任；hermes/gemini 使用 `--yolo`。
 - **取消与超时**：ACP 运行注册到 Tasks 取消表，用户取消会发送 `session/cancel` 并结束子进程；空间超时同样
   记录 `run.timeout` 并按 auto-retry 规则处理。轮询与启动恢复不会把 ACP 运行误判为丢失的 herdr pane。
+
+## ADR-19 冲突交给当前会话解决、续聊只发新内容
+
+- **冲突提示新增「让 AI 解决」**：详情页合并冲突块在「打开会话 / 重试合并」旁增加 `resolve_conflict` 动作
+  （`POST /v1/tasks/{id}/resolve_conflict`）。服务端确认最后一次 Run 的 `delivery.integration=conflict` 且原会话仍可用
+  （herdr pane 仍在且不处于 working/blocked，或 ACP 会话可恢复），把一条要求合并目标分支并解决冲突的 prompt
+  作为 follow-up 排入队列；不新建会话，调度器复用同一 pane/worktree 发送该 prompt，Agent 完成后照常提交、
+  验证并重新合并。任务正在排队或执行时拒绝重复触发。
+- **连续对话只发新输入**：复用同一会话（herdr pane 仍承载同一 Agent，或 ACP 成功 resume）时，`promptForRun`
+  只发送尚未送达的 `task.comment` 文本（冲突解决 prompt 也走这条路径），送达后写入 `task.comment.delivered` 回执；
+  不再把任务标题、描述、验收标准、工作空间/Agent 指令和历史 notes 重发一遍。新建会话或 ACP 无法恢复时仍发送完整 prompt。
+- **测试**：`TestFollowupSendsOnlyNewInputInSameSession`、`TestResolveConflictPromptsExistingSessionAndMerges`
+  覆盖只发新输入、同会话冲突解决后自动合并以及无冲突时 409；客户端 `TestTaskDetailConflictResolvesWithAI` 覆盖按钮点击。
+
+## ADR-20 空间表单精简与自动 Push（2026-12-30）
+
+- **布局精简**：空间表单宽屏按两列网格排布（目录占整行，名称与目标分支并排；Bot 类型与模型并排；执行模式与并发并排；
+  自动 Commit 与自动 Push 并排），窄屏/手机自动叠成单列。字段说明压缩成单行，参数占位符不再重复说明文字。
+- **自动 Commit / 自动 Push**：界面不再使用容易歧义的「自动提交」，中英文都写为 Commit/Push。`auto_commit` 与
+  `auto_push` 从高级区移到「执行与交付」区并排显示，默认仍分别为开/关。开启 `auto_push` 后：
+  - worktree 模式在 merge 完成、目标分支快进成功后立即 push 同一个 `final_sha`；
+  - direct 模式在自动 commit 且 verify 通过后 push 已提交的 `final_sha`；
+  - 未配置 `remote` 时默认 `origin`；push 失败不改合并结果，只把原因写到 `delivery.note`，成功写一条
+    `task.pushed` 事件（含 `remote` 与 `sha`）。
+- **远端自动识别**：空间表单保存时保留已有 `remote`；为空且目录已检测到远端时优先记 `origin`，否则取第一个远端。

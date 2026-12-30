@@ -172,9 +172,11 @@ delivers the exact candidate commit you reviewed.
   window. Pick the folder first (browse the server's directories or paste a path); the
   space is named after the folder until you rename it, and branches, bots and models are
   editable drop-downs. The form groups repository, bot, workspace instructions and
-  execution & delivery; hooks, auto-schedule, auto-commit, auto-retry and timeout live under
-  a folded **Advanced settings** section that opens by itself when an existing space already
-  uses them. The CLI does the same over the API.
+  execution & delivery in a two-column layout on wide windows; execution & delivery pairs
+  **Auto commit** with **Auto push** (push the merged or directly committed result to the
+  remote right away, defaulting to origin). Hooks, auto-schedule, auto-retry and timeout live
+  under a folded **Advanced settings** section that opens by itself when an existing space
+  already uses them. The CLI does the same over the API.
 - A ticket can be created, edited (the title is optional — the first line of the body is used
   when it is empty — plus body, acceptance, priority) and driven through its states from the
   Tasks page, alongside the state actions. A new ticket is queued right away unless you untick

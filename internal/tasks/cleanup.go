@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// cleanupStatus reports the recorded cleanup outcome for runID: "done",
+// cleanupStatus reports the latest recorded cleanup outcome for runID: "done",
 // "failed" or "" when none was recorded.
 func (m *Module) cleanupStatus(ctx context.Context, runID string) string {
 	if runID == "" {
@@ -16,7 +16,7 @@ func (m *Module) cleanupStatus(ctx context.Context, runID string) string {
 	}
 	var kind string
 	err := m.st.db.QueryRowContext(ctx, `SELECT kind FROM events
-		WHERE run_id = ? AND kind IN ('cleanup.done', 'cleanup.failed') ORDER BY seq LIMIT 1`, runID).Scan(&kind)
+		WHERE run_id = ? AND kind IN ('cleanup.done', 'cleanup.failed') ORDER BY seq DESC LIMIT 1`, runID).Scan(&kind)
 	if err != nil {
 		return ""
 	}
@@ -28,10 +28,43 @@ func (m *Module) cleanupStatus(ctx context.Context, runID string) string {
 // step failing writes one cleanup.failed event and keeps the site as it is
 // (and is not retried); a fully successful cleanup writes cleanup.done.
 func (m *Module) cleanupRun(ctx context.Context, run *Run, sp Space) {
+	m.cleanupRunRetry(ctx, run, sp, false)
+}
+
+// cleanupRunRetry is cleanupRun with an explicit retry. A run waiting for a
+// manual merge keeps its worktree and branch and records no outcome, so a
+// later merge can clean it up. A previously recorded cleanup.done whose site
+// is still on disk (written before unmerged runs were left alone) is repaired.
+func (m *Module) cleanupRunRetry(ctx context.Context, run *Run, sp Space, retry bool) {
+	m.cleanupRunWith(ctx, run, sp, retry, false)
+}
+
+// cleanupRunWith is cleanupRunRetry with discard set for canceled tasks, whose
+// site is abandoned even when the run never merged its branch.
+func (m *Module) cleanupRunWith(ctx context.Context, run *Run, sp Space, retry, discard bool) {
 	if run == nil || ctx.Err() != nil {
 		return
 	}
-	if m.cleanupStatus(ctx, run.ID) != "" {
+	if run.Delivery.Integration == "unmerged" && !discard {
+		// Accepted for review but not merged yet: keep the site for the
+		// person to merge later and do not record cleanup.done.
+		return
+	}
+	direct := run.Workspace.Kind == "direct" ||
+		(run.Workspace.Kind == "" && cleanDir(run.Workspace.Path) == cleanDir(sp.BaseDir))
+	branch := "roost/task-" + run.TaskID
+	worktreeLeft := false
+	if !direct && run.Workspace.Path != "" {
+		if _, err := os.Stat(run.Workspace.Path); err == nil {
+			worktreeLeft = true
+		}
+	}
+	branchLeft := !direct && HasBranch(ctx, sp.BaseDir, branch)
+	status := m.cleanupStatus(ctx, run.ID)
+	if status == "cleanup.done" && !worktreeLeft && !branchLeft {
+		return
+	}
+	if status == "cleanup.failed" && !retry {
 		return
 	}
 	fail := func(step string, err error) {
@@ -46,8 +79,6 @@ func (m *Module) cleanupRun(ctx context.Context, run *Run, sp Space) {
 			return
 		}
 	}
-	direct := run.Workspace.Kind == "direct" ||
-		(run.Workspace.Kind == "" && cleanDir(run.Workspace.Path) == cleanDir(sp.BaseDir))
 	if direct {
 		// Direct runs share the project directory: never delete or reset it.
 		_, _ = m.st.AddEvent(ctx, Event{
@@ -56,17 +87,25 @@ func (m *Module) cleanupRun(ctx context.Context, run *Run, sp Space) {
 		})
 		return
 	}
-	if run.Workspace.Path != "" && run.Delivery.Integration != "unmerged" {
-		if _, err := os.Stat(run.Workspace.Path); err == nil {
-			if err := RemoveWorktree(ctx, sp.BaseDir, run.Workspace.Path); err != nil {
-				fail("remove_worktree", err)
-				return
-			}
+	if worktreeLeft {
+		if err := RemoveWorktree(ctx, sp.BaseDir, run.Workspace.Path); err != nil {
+			fail("remove_worktree", err)
+			return
 		}
 	}
-	branch := "roost/task-" + run.TaskID
-	if run.Delivery.Integration != "unmerged" && HasBranch(ctx, sp.BaseDir, branch) {
-		if err := DeleteBranch(ctx, sp.BaseDir, branch, spaceTarget(sp)); err != nil {
+	if branchLeft {
+		var err error
+		switch {
+		case discard || run.Delivery.Integration == "not_applicable":
+			// Canceled tasks and delivery-none/no-change runs discard the
+			// roost-owned branch; there is no merged commit to point at.
+			err = DeleteBranchForce(ctx, sp.BaseDir, branch)
+		default:
+			// Judge merged status against the local target branch, not
+			// HEAD or remote-tracking refs.
+			err = DeleteBranch(ctx, sp.BaseDir, branch, spaceTarget(sp))
+		}
+		if err != nil {
 			fail("delete_branch", err)
 			return
 		}
@@ -96,7 +135,7 @@ func (m *Module) cleanupCanceledTask(ctx context.Context, task Task) {
 	for i := len(runs) - 1; i >= 0; i-- {
 		r := &runs[i]
 		if r.Workspace.Path != "" || r.Workspace.WorkspaceID != "" {
-			m.cleanupRun(ctx, r, sp)
+			m.cleanupRunWith(ctx, r, sp, true, true)
 			return
 		}
 	}
@@ -155,7 +194,7 @@ func cleanupDeletedTaskFiles(ctx context.Context, st *Store, mod *Module, task T
 			return
 		}
 		seenBranches[branch] = true
-		record(ForceDeleteBranch(ctx, sp.BaseDir, branch))
+		record(DeleteBranchForce(ctx, sp.BaseDir, branch))
 	}
 	for i := range runs {
 		r := &runs[i]
@@ -204,8 +243,15 @@ func cancelActiveRuns(ctx context.Context, st *Store, taskID string) {
 // recognize get one cleanup.skipped event and are never deleted.
 func (m *Module) reconcileCleanup(ctx context.Context) {
 	rows, err := m.st.db.QueryContext(ctx, `SELECT `+runColumns()+` FROM runs r
-		WHERE r.state = 'done' AND NOT EXISTS (
-			SELECT 1 FROM events e WHERE e.run_id = r.id AND e.kind IN ('cleanup.done', 'cleanup.failed'))
+		WHERE r.state IN ('done', 'canceled') AND (
+			NOT EXISTS (
+				SELECT 1 FROM events e WHERE e.run_id = r.id AND e.kind IN ('cleanup.done', 'cleanup.failed'))
+			OR (
+				EXISTS (
+					SELECT 1 FROM events e WHERE e.run_id = r.id AND e.kind = 'cleanup.failed'
+					AND e.payload LIKE '%"step":"delete_branch"%')
+				AND NOT EXISTS (
+					SELECT 1 FROM events e WHERE e.run_id = r.id AND e.kind = 'cleanup.done')))
 		ORDER BY created_at, id`)
 	if err == nil {
 		var pending []Run
@@ -229,7 +275,9 @@ func (m *Module) reconcileCleanup(ctx context.Context) {
 			if err != nil {
 				continue
 			}
-			m.cleanupRun(ctx, &run, sp)
+			discard := task.State == StateCanceled
+			retry := discard || m.cleanupStatus(ctx, run.ID) == "cleanup.failed"
+			m.cleanupRunWith(ctx, &run, sp, retry, discard)
 		}
 	}
 
@@ -294,5 +342,6 @@ func (m *Module) reconcileWorktreeDir(ctx context.Context, spaceID, path, taskID
 	if run.Workspace.Path == "" {
 		run.Workspace.Path = path
 	}
-	m.cleanupRun(ctx, &run, sp)
+	discard := task.State == StateCanceled
+	m.cleanupRunWith(ctx, &run, sp, discard, discard)
 }

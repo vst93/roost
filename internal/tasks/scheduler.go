@@ -46,6 +46,10 @@ type Module struct {
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 
+	// wake asks the loop to reconcile and dispatch now instead of waiting for
+	// the next tick, so configuration and queue changes apply immediately.
+	wake chan struct{}
+
 	// runCancels lets a cancel action stop a synchronous ACP run; herdr runs
 	// are stopped through their pane/workspace instead.
 	cancelMu   sync.Mutex
@@ -63,7 +67,7 @@ type Module struct {
 // NewModule builds a scheduler over st whose worktrees live under dir and
 // whose executor is the herdr TUI listening on herdrSocket.
 func NewModule(st *Store, dir, herdrSocket string) *Module {
-	return &Module{
+	m := &Module{
 		st:         st,
 		dir:        dir,
 		herdr:      newHerdrClient(herdrSocket),
@@ -71,6 +75,23 @@ func NewModule(st *Store, dir, herdrSocket string) *Module {
 		idleDelay:  10 * time.Second,
 		promptWait: 120 * time.Second,
 		busyGrace:  45 * time.Second,
+		wake:       make(chan struct{}, 1),
+	}
+	if st != nil {
+		st.setConfigChange(m.notify)
+	}
+	return m
+}
+
+// notify wakes the scheduler loop without blocking; repeated notifications
+// while one is already pending collapse into a single loop pass.
+func (m *Module) notify() {
+	if m == nil || m.wake == nil {
+		return
+	}
+	select {
+	case m.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -120,10 +141,14 @@ func (m *Module) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			m.reconcileSteers(ctx)
-			m.pollActive(ctx)
-			m.dispatch(ctx)
+		case <-m.wake:
 		}
+		if ctx.Err() != nil {
+			return
+		}
+		m.reconcileSteers(ctx)
+		m.pollActive(ctx)
+		m.dispatch(ctx)
 	}
 }
 
@@ -224,6 +249,7 @@ func (m *Module) failRun(ctx context.Context, run *Run, msg string) {
 	if run == nil || ctx.Err() != nil {
 		return
 	}
+	defer m.notify()
 	run.Error = msg
 	if err := m.saveRun(ctx, run); err != nil {
 		return
@@ -240,6 +266,7 @@ func (m *Module) interruptRun(ctx context.Context, run *Run, reason string) {
 	if run == nil || ctx.Err() != nil {
 		return
 	}
+	defer m.notify()
 	prev := run.State
 	run.Error = "interrupted: roostd restarted while the run was active"
 	if err := m.saveRun(ctx, run); err != nil {
@@ -357,11 +384,12 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 			break
 		}
 		var p struct {
-			Text string `json:"text"`
-			Note string `json:"note"`
-			Auto bool   `json:"auto"`
-			From State  `json:"from"`
-			To   State  `json:"to"`
+			Text     string `json:"text"`
+			Note     string `json:"note"`
+			Auto     bool   `json:"auto"`
+			Conflict bool   `json:"conflict"`
+			From     State  `json:"from"`
+			To       State  `json:"to"`
 		}
 		if err := json.Unmarshal([]byte(pay), &p); err != nil {
 			continue
@@ -369,7 +397,11 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 		switch kind {
 		case "task.comment":
 			if strings.TrimSpace(p.Text) != "" {
-				comments = append(comments, noteItem{seq: seq, text: "From the person: " + p.Text})
+				text := "From the person: " + p.Text
+				if p.Conflict {
+					text = p.Text
+				}
+				comments = append(comments, noteItem{seq: seq, text: text})
 			}
 		case "task.agent.reply":
 			if strings.TrimSpace(p.Text) != "" {
@@ -418,6 +450,119 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 		out = append(out, it.text)
 	}
 	return out
+}
+
+// pendingCommentInput returns the undelivered human comments for taskID in
+// event order, plus their event seqs. A receipt marks a comment once a prompt
+// carrying it was accepted, so a follow-up in an existing conversation sends
+// only the new input instead of the whole task prompt.
+func (m *Module) pendingCommentInput(ctx context.Context, taskID string) (string, []int64) {
+	rows, err := m.st.db.QueryContext(ctx, `SELECT seq, kind, payload FROM events
+		WHERE task_id = ? AND kind IN ('task.comment', 'task.comment.delivered') ORDER BY seq`, taskID)
+	if err != nil {
+		return "", nil
+	}
+	defer rows.Close()
+	delivered := map[int64]bool{}
+	type commentItem struct {
+		seq  int64
+		text string
+	}
+	var comments []commentItem
+	for rows.Next() {
+		var (
+			seq       int64
+			kind, pay string
+		)
+		if err := rows.Scan(&seq, &kind, &pay); err != nil {
+			return "", nil
+		}
+		var p struct {
+			Text       string `json:"text"`
+			CommentSeq int64  `json:"comment_seq"`
+		}
+		if err := json.Unmarshal([]byte(pay), &p); err != nil {
+			continue
+		}
+		if kind == "task.comment.delivered" {
+			delivered[p.CommentSeq] = true
+			continue
+		}
+		if strings.TrimSpace(p.Text) != "" {
+			comments = append(comments, commentItem{seq: seq, text: strings.TrimSpace(p.Text)})
+		}
+	}
+	if len(comments) > 5 {
+		comments = comments[len(comments)-5:]
+	}
+	texts := make([]string, 0, len(comments))
+	seqs := make([]int64, 0, len(comments))
+	for _, it := range comments {
+		if delivered[it.seq] {
+			continue
+		}
+		texts = append(texts, it.text)
+		seqs = append(seqs, it.seq)
+	}
+	return strings.Join(texts, "\n\n"), seqs
+}
+
+// markCommentsDelivered records that the comments were carried by the prompt
+// of run, so they are not repeated as new input on a later turn.
+func (m *Module) markCommentsDelivered(ctx context.Context, task Task, run *Run, seqs []int64) {
+	for _, seq := range seqs {
+		_, _ = m.st.AddEvent(ctx, Event{
+			Kind: "task.comment.delivered", SpaceID: task.SpaceID, TaskID: task.ID, RunID: run.ID,
+			Payload: map[string]any{"comment_seq": seq},
+		})
+	}
+}
+
+// promptForRun chooses the text sent to an agent for one run. A run that
+// continues an existing conversation sends only the new human input; a fresh
+// session gets the full task prompt plus notes.
+func (m *Module) promptForRun(ctx context.Context, task Task, sp Space, ws Workspace, instructions string, continuous bool) (string, []int64) {
+	input, seqs := m.pendingCommentInput(ctx, task.ID)
+	if continuous && input != "" {
+		return input, seqs
+	}
+	return withInstructions(buildPromptNotes(task, sp, ws, m.promptNotes(ctx, task.ID)), sp.Instructions, instructions), seqs
+}
+
+// resolveConflict queues a follow-up that asks the task's existing agent
+// session to resolve its merge conflict, without creating a new session.
+func (m *Module) resolveConflict(ctx context.Context, task Task, sp Space, run Run) (Task, Event, error) {
+	if isACPRun(&run) {
+		if run.Session.Session == "" {
+			return Task{}, Event{}, fmt.Errorf("%w: no task session to resolve in", ErrConflict)
+		}
+	} else {
+		if run.Session.PaneID == "" {
+			return Task{}, Event{}, fmt.Errorf("%w: no task session to resolve in", ErrConflict)
+		}
+		panes, err := m.herdr.panes(ctx)
+		if err != nil {
+			return Task{}, Event{}, err
+		}
+		ready := false
+		for _, p := range panes {
+			if p.PaneID != run.Session.PaneID {
+				continue
+			}
+			if run.Workspace.WorkspaceID != "" && p.WorkspaceID != run.Workspace.WorkspaceID {
+				continue
+			}
+			if p.AgentStatus == "working" || p.AgentStatus == "blocked" {
+				return Task{}, Event{}, fmt.Errorf("%w: task session is busy", ErrConflict)
+			}
+			ready = true
+			break
+		}
+		if !ready {
+			return Task{}, Event{}, fmt.Errorf("%w: task session is no longer available", ErrConflict)
+		}
+	}
+	return m.st.followUpWith(ctx, task.ID, buildConflictPrompt(sp, run), map[string]any{"conflict": true})
 }
 
 // resolveAgent picks the agent settings for a task: the task's own agent id
@@ -818,7 +963,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	run.State = RunRunning
 	run.Phase = "prompting"
 	paneID := run.Session.PaneID
-	prompt := withInstructions(buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), sp.Instructions, instructions)
+	prompt, deliveredComments := m.promptForRun(ctx, task, sp, run.Workspace, instructions, paneReused && paneHasAgent)
 	if err := m.herdr.promptWhenReady(ctx, paneID, prompt, m.promptWait); err != nil {
 		if m.autoRetryInfra(ctx, &run, err) {
 			return
@@ -826,6 +971,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		m.failRun(ctx, &run, err.Error())
 		return
 	}
+	m.markCommentsDelivered(ctx, task, &run, deliveredComments)
 	run.Phase = "running"
 	// UpdatedAt records when the prompt was delivered; the idle wait counts
 	// from here.
@@ -835,9 +981,9 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 }
 
 // finishRunDirect ends a run that worked directly in the project directory:
-// no worktree, no merge, no push. The work sits on the current branch (or
-// stays uncommitted when auto_commit is off); verify still runs when a hook
-// is configured.
+// no worktree and no merge. The work sits on the current branch (or stays
+// uncommitted when auto_commit is off); verify still runs when a hook is
+// configured, and auto_push pushes the committed result.
 func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Space) {
 	dir := run.Workspace.Path
 	if dir == "" {
@@ -906,6 +1052,9 @@ func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Sp
 			return
 		}
 	}
+	if sp.AutoPush && run.Delivery.Integration == "merged" && run.Delivery.FinalSHA != "" {
+		m.pushMerged(ctx, run, task, sp, run.Delivery.FinalSHA)
+	}
 	if err := m.saveRun(ctx, run); err != nil {
 		return
 	}
@@ -935,6 +1084,7 @@ func (m *Module) finishDirectState(ctx context.Context, run *Run, task Task, sp 
 }
 
 func (m *Module) finishRun(ctx context.Context, run *Run) {
+	defer m.notify()
 	task, err := m.st.GetTask(ctx, run.TaskID)
 	if err != nil {
 		return

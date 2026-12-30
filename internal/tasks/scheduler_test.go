@@ -951,7 +951,7 @@ func TestPromptNotesReworkHistory(t *testing.T) {
 	}
 }
 
-func TestFollowupOnDoneTaskRequeuesAndPromptCarriesText(t *testing.T) {
+func TestFollowupSendsOnlyNewInputInSameSession(t *testing.T) {
 	ctx := context.Background()
 	herdr, sock := newFakeHerdrState(t)
 	herdr.writeOnPrompt()
@@ -960,7 +960,7 @@ func TestFollowupOnDoneTaskRequeuesAndPromptCarriesText(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Delivery: "none",
+		Isolation: "worktree", AutoSchedule: true, Delivery: "manual",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -975,7 +975,7 @@ func TestFollowupOnDoneTaskRequeuesAndPromptCarriesText(t *testing.T) {
 
 	waitPrompted(t, herdr)
 	herdr.setStatus("idle")
-	waitTaskState(t, st, task.ID, StateDone)
+	waitTaskState(t, st, task.ID, StateReview)
 
 	rec := doJSON(t, h, http.MethodPost, "/tasks/"+task.ID+"/followup", `{"text":"再加一行"}`, nil)
 	if rec.Code != http.StatusOK {
@@ -998,19 +998,24 @@ func TestFollowupOnDoneTaskRequeuesAndPromptCarriesText(t *testing.T) {
 	waitCallCount(t, herdr, "agent.prompt", 2)
 	prompts := herdr.callsOf("agent.prompt")
 	second, _ := prompts[1].Params["text"].(string)
-	if !strings.Contains(second, "再加一行") {
-		t.Fatalf("second prompt missing followup text: %q", second)
+	if second != "再加一行" {
+		t.Fatalf("second prompt = %q, want only the new follow-up input", second)
 	}
-	if strings.Count(second, "我是 pi，已完成。") != 1 {
-		t.Fatalf("second prompt should include the last reply once: %q", second)
+	if strings.Contains(second, "Task:") || strings.Contains(second, "Write a line") || strings.Contains(second, "我是 pi，已完成。") {
+		t.Fatalf("second prompt repeated earlier context: %q", second)
 	}
+	waitTaskState(t, st, task.ID, StateReview)
 
 	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
+	foundFollowup, foundReceipt := false, false
 	for _, ev := range events {
+		if ev.Kind == "task.comment.delivered" {
+			foundReceipt = true
+			continue
+		}
 		if ev.Kind != "task.comment" {
 			continue
 		}
@@ -1021,11 +1026,136 @@ func TestFollowupOnDoneTaskRequeuesAndPromptCarriesText(t *testing.T) {
 		}
 		_ = json.Unmarshal(raw, &p)
 		if p.Text == "再加一行" && p.Followup {
-			found = true
+			foundFollowup = true
 		}
 	}
-	if !found {
+	if !foundFollowup {
 		t.Fatalf("missing followup task.comment event: %+v", events)
+	}
+	if !foundReceipt {
+		t.Fatal("missing task.comment.delivered receipt")
+	}
+}
+
+func TestResolveConflictPromptsExistingSessionAndMerges(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, dir := startScheduler(t, sock)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, Delivery: "auto", AutoCommit: true, HumanReview: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Change the shared file")
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+
+	herdr.onPrompt = func(string) {
+		if err := os.WriteFile(filepath.Join(wt, "a.txt"), []byte("task\n"), 0o600); err != nil {
+			panic(err)
+		}
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "a.txt")
+	gitIn(t, repo, "commit", "-m", "advance target")
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateBlocked)
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) == 0 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	conflictRun := runs[len(runs)-1]
+	if conflictRun.Delivery.Integration != "conflict" || !strings.Contains(conflictRun.Delivery.Note, "merge conflict") {
+		t.Fatalf("conflict run delivery = %+v", conflictRun.Delivery)
+	}
+
+	herdr.mu.Lock()
+	herdr.onPrompt = func(string) {
+		_, _ = runGit(ctx, wt, "merge", "--no-edit", "main")
+		if err := os.WriteFile(filepath.Join(wt, "a.txt"), []byte("task\nmain\n"), 0o600); err != nil {
+			panic(err)
+		}
+		if _, err := runGit(ctx, wt, "add", "a.txt"); err != nil {
+			panic(err)
+		}
+		if _, err := runGit(ctx, wt, "commit", "-m", "resolve conflict"); err != nil {
+			panic(err)
+		}
+	}
+	herdr.mu.Unlock()
+
+	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/resolve_conflict", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("resolve_conflict status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Task  Task  `json:"task"`
+		Event Event `json:"event"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Task.State != StateQueued {
+		t.Fatalf("task state after resolve = %s, want queued", resp.Task.State)
+	}
+	if resp.Event.Kind != "task.comment" {
+		t.Fatalf("resolve event kind = %q, want task.comment", resp.Event.Kind)
+	}
+	raw, _ := json.Marshal(resp.Event.Payload)
+	var payload struct {
+		Text     string `json:"text"`
+		Followup bool   `json:"followup"`
+		Conflict bool   `json:"conflict"`
+	}
+	_ = json.Unmarshal(raw, &payload)
+	if !payload.Followup || !payload.Conflict || !strings.Contains(payload.Text, "merge") {
+		t.Fatalf("resolve event payload = %+v", payload)
+	}
+
+	waitCallCount(t, herdr, "agent.prompt", 2)
+	prompts := herdr.callsOf("agent.prompt")
+	second, _ := prompts[1].Params["text"].(string)
+	if second != payload.Text {
+		t.Fatalf("second prompt = %q, want the conflict prompt alone", second)
+	}
+	if strings.Contains(second, "Task: ") {
+		t.Fatalf("second prompt repeated the task description: %q", second)
+	}
+	if n := len(herdr.callsOf("workspace.create")); n != 1 {
+		t.Fatalf("workspace.create calls = %d, want 1 (same session)", n)
+	}
+	if n := len(herdr.callsOf("agent.start")); n != 1 {
+		t.Fatalf("agent.start calls = %d, want 1 (same session)", n)
+	}
+
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateDone)
+	if got := gitIn(t, repo, "show", "main:a.txt"); !strings.Contains(got, "task") || !strings.Contains(got, "main") {
+		t.Fatalf("main:a.txt = %q, want the resolved content", got)
+	}
+	runs, err = st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) < 2 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	if last := runs[len(runs)-1]; last.Delivery.Integration != "merged" {
+		t.Fatalf("last run integration = %q, want merged", last.Delivery.Integration)
+	}
+	again := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/resolve_conflict", "", nil)
+	if again.Code != http.StatusConflict {
+		t.Fatalf("resolve without conflict status = %d, want 409", again.Code)
 	}
 }
 
