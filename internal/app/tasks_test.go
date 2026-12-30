@@ -1978,9 +1978,10 @@ func TestTaskBoardGroupsAndNeedsYou(t *testing.T) {
 	}
 }
 
-// The create form sends priority and dependency picks, rejects a non-numeric
-// priority without a request, and shows the dependency field in the UI.
-func TestTaskFormCarriesPriorityAndDeps(t *testing.T) {
+// The create form sends priority, rejects a non-numeric priority without a
+// request, and does not offer a dependency picker (follow-ups belong under the
+// existing task instead). The edit form keeps it.
+func TestTaskFormCarriesPriorityAndNoDeps(t *testing.T) {
 	type created struct {
 		Priority int      `json:"priority"`
 		Deps     []string `json:"deps"`
@@ -2029,20 +2030,15 @@ func TestTaskFormCarriesPriorityAndDeps(t *testing.T) {
 	a.tasks.autoStart = false
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.field.deps")) || !tt.HasText(S("tasks.field.depsHint")) ||
-		!tt.HasText(S("tasks.field.priority")) {
-		t.Fatalf("create form missing priority/deps fields; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.field.priority")) {
+		t.Fatalf("create form missing priority field; texts = %q", tt.Texts())
 	}
-	if !tt.HasText("backlog task") {
-		t.Fatalf("create form missing the open-task dep candidate; texts = %q", tt.Texts())
-	}
-	if tt.HasText("done task ·") {
-		t.Fatalf("create form offered a done task as a dep; texts = %q", tt.Texts())
+	if tt.HasText(S("tasks.field.deps")) || tt.HasText(S("tasks.field.depsHint")) {
+		t.Fatalf("create form should not offer dependencies; texts = %q", tt.Texts())
 	}
 	a.tasks.titleSig.Set("X")
 	a.tasks.newPrioSig.Set("5")
 	tt.Frame()
-	a.tasks.newDeps = []string{"t1"}
 	a.createTask()
 	waitForApp(t, a, func() bool {
 		mu.Lock()
@@ -2053,8 +2049,8 @@ func TestTaskFormCarriesPriorityAndDeps(t *testing.T) {
 	mu.Lock()
 	got := posts[0]
 	mu.Unlock()
-	if got.Priority != 5 || len(got.Deps) != 1 || got.Deps[0] != "t1" {
-		t.Fatalf("create body = %+v, want priority 5 deps [t1]", got)
+	if got.Priority != 5 || len(got.Deps) != 0 {
+		t.Fatalf("create body = %+v, want priority 5 with no deps", got)
 	}
 
 	a.openTaskCreate()
