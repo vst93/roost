@@ -119,6 +119,45 @@ func TestPhoneListModuleDockHiddenWithOneModule(t *testing.T) {
 	}
 }
 
+// The dock's selection is a travelling glass lens, not a static fill, and the
+// source modules wear their vendors' own marks. The lens must animate between
+// segments and settle without leaving a signal read outside a binding.
+func TestPhoneModuleDockUsesVendorMarksAndTravellingLens(t *testing.T) {
+	if got := phoneModuleGlyph(inventoryHermes); got != "hermes-logo" {
+		t.Errorf("Hermes dock glyph = %q, want the vendor mark", got)
+	}
+	if got := phoneModuleGlyph(inventoryHerdr); got != "herdr-logo" {
+		t.Errorf("Herdr dock glyph = %q, want the vendor mark", got)
+	}
+	if got := phoneModuleGlyph(inventoryHistory); got != "history" {
+		t.Errorf("History dock glyph = %q, want the history clock", got)
+	}
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	waitSessions(t, a)
+	a.hasSel.Set(false)
+	a.setInventory(inventoryHermes)
+	a.refresh()
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if err := tt.Click(inventoryLabel(inventoryHerdr)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("switching module dock segments did not start the glass lens")
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if tt.Animating() {
+		t.Fatal("the dock's glass lens never settled")
+	}
+	if a.inventory.Peek() != inventoryHerdr {
+		t.Fatalf("module dock did not switch inventory: %v", a.inventory.Peek())
+	}
+}
+
 // Opening a phone conversation starts a short page fade instead of swapping
 // the whole screen in one frame.
 func TestPhonePageNavigationFadesIn(t *testing.T) {
