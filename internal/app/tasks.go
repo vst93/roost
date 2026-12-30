@@ -406,6 +406,11 @@ type tasksOverview struct {
 	// render, so card helpers do not reread settings for every row.
 	sortKey string
 	sortDir string
+	// Bulk selection: bulkGroup is the state group ("state:<name>" or
+	// "col:<id>") whose cards are being selected, and bulkSel holds the checked
+	// task ids. Only one group is in selection mode at a time.
+	bulkGroup string
+	bulkSel   map[string]bool
 	// view is "" or "list" for the ticket list, "board" for the board,
 	// "queue" for the queue view, "inbox" for the inbox view.
 	view      string
@@ -1003,6 +1008,7 @@ func (a *App) closeTasks() {
 	}
 	a.tasks.sessionRev++
 	a.tasks.pendingSession = nil
+	a.taskBulkReset(a.tasks)
 	a.tasks.rev++
 	if a.screen.Peek() == ScreenTasks {
 		a.screen.Set(ScreenChat)
@@ -1049,6 +1055,7 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 		return
 	}
 	t.pendingSession = nil
+	a.taskBulkReset(t)
 	t.env = id
 	t.space = ""
 	t.spaces = nil
@@ -1081,6 +1088,7 @@ func (a *App) selectTasksView(view string) {
 		t.spaceView = t.view
 	}
 	t.pendingSession = nil
+	a.taskBulkReset(t)
 	t.view = view
 	if view == "board" {
 		a.refresh()
@@ -1108,6 +1116,7 @@ func (a *App) selectTasksSpace(id string) {
 		return
 	}
 	t.pendingSession = nil
+	a.taskBulkReset(t)
 	t.space = id
 	t.list = nil
 	t.explain = nil
@@ -1176,6 +1185,7 @@ func (a *App) refreshTasks() {
 		_, currentExists = a.tasksEnvByID(t.env)
 	}
 	if len(usable) > 0 && (t.env == "" || (!currentUsable && (!currentExists || !a.tasksHasSnapshot(t)))) {
+		a.taskBulkReset(t)
 		t.env = usable[0].Source
 		t.space = ""
 		t.spaces = nil
@@ -1364,6 +1374,7 @@ func (a *App) refreshTasks() {
 				cur.err = ""
 				cur.loaded = true
 				cur.list = list
+				cur.taskBulkPrune()
 				if queueView {
 					cur.explain = explain
 					cur.queueRuns = queueRuns
@@ -1443,6 +1454,7 @@ func (a *App) openTaskDetail(id string) {
 		return
 	}
 	t.pendingSession = nil
+	a.taskBulkReset(t)
 	t.task = id
 	t.sessionRev++
 	t.followUp = ""
@@ -2167,6 +2179,7 @@ func (a *App) setTaskSort(key, dir string) {
 	}
 	if a.tasks != nil {
 		a.tasks.sortKey, a.tasks.sortDir = key, dir
+		a.taskBulkReset(a.tasks)
 	}
 	a.refresh()
 }
@@ -2919,6 +2932,14 @@ func (a *App) tasksSignature() string {
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
 	fmt.Fprintf(&b, "dh:%d|", a.taskDragHintSeq)
 	fmt.Fprintf(&b, "u:%d|", a.taskUndoSeq)
+	bulkIDs := make([]string, 0, len(t.bulkSel))
+	for id, on := range t.bulkSel {
+		if on {
+			bulkIDs = append(bulkIDs, id)
+		}
+	}
+	sort.Strings(bulkIDs)
+	fmt.Fprintf(&b, "bulk:%s:%s|", t.bulkGroup, strings.Join(bulkIDs, ","))
 	if a.settings != nil {
 		st := a.settings.Get()
 		fmt.Fprintf(&b, "side:%t:%t:%s:%s|", st.TasksSpacesCollapsed, st.TasksAgentsCollapsed,
@@ -3145,12 +3166,14 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 			return
 		}
 		t.query = v
+		a.taskBulkReset(t)
 		a.refresh()
 	})
 	boardColumns := effectiveTasksView(t.view) == "board"
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 		a.tasksChip(S("tasks.all")+" "+strconv.Itoa(len(t.list)), t.filter == "", func() {
 			t.filter = ""
+			a.taskBulkReset(t)
 			a.refresh()
 		})
 		if n := counts[tasks.StateBlocked] + counts[tasks.StateReview]; n > 0 {
@@ -3160,6 +3183,7 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 				} else {
 					t.filter = "needs"
 				}
+				a.taskBulkReset(t)
 				a.refresh()
 			})
 		}
@@ -3174,6 +3198,7 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 				} else {
 					t.filter = string(st)
 				}
+				a.taskBulkReset(t)
 				a.refresh()
 			})
 		}
@@ -4350,16 +4375,27 @@ func (a *App) moveCardQueued(tk tasks.Task, delta int) {
 // taskCard is one ticket row in the list: progress ring, state pill, title,
 // id and priority.
 func (a *App) taskCard(t *tasksOverview, tk tasks.Task) {
+	bulkKey := taskBulkStateKey(tk.State)
+	selecting := a.taskBulkActive(t, bulkKey)
+	checked := selecting && t.bulkSel != nil && t.bulkSel[tk.ID]
+	fill := a.pal.tasksCardFill()
+	if checked {
+		fill = a.pal.Selected
+	}
 	card := ui.Box().Key(tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space12, Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.tasksCardFill()), s.Gap(Space4),
+		s.Background(fill), s.Gap(Space4),
 		s.Hover(s.Background(a.pal.tasksCardHoverFill())),
 		s.Pressed(s.Background(a.pal.tasksCardPressFill())), ui.Animate(colourTransition()),
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				a.taskProgressRing(t, tk, 18)
+				if selecting {
+					a.taskBulkCardCheck(t, tk, bulkKey)
+				} else {
+					a.taskProgressRing(t, tk, 18)
+				}
 				a.tasksStatePill(tk.State)
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				if tk.HasChanges {
@@ -4379,7 +4415,13 @@ func (a *App) taskCard(t *tasksOverview, tk tasks.Task) {
 			}
 		})
 	})
-	card.OnClick(func() { a.openTaskCard(tk.ID) })
+	card.OnClick(func() {
+		if selecting {
+			a.taskBulkToggle(t, tk.ID)
+			return
+		}
+		a.openTaskCard(tk.ID)
+	})
 }
 
 // taskListElapsed is how long a running task has been running, read from the
@@ -4408,6 +4450,13 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 	if tk.Number > 0 {
 		title = fmt.Sprintf("#%d %s", tk.Number, tk.Title)
 	}
+	bulkKey := taskBulkStateKey(tk.State)
+	selecting := a.taskBulkActive(t, bulkKey)
+	checked := selecting && t.bulkSel != nil && t.bulkSel[tk.ID]
+	fill := a.pal.tasksCardFill()
+	if checked {
+		fill = a.pal.Selected
+	}
 	var meta []string
 	if queueNumber > 0 {
 		meta = append(meta, fmt.Sprintf(S("tasks.queue.number"), queueNumber))
@@ -4425,14 +4474,18 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 	}
 	card := ui.Box().Key(tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space12, Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.tasksCardFill()), s.Gap(Space4),
+		s.Background(fill), s.Gap(Space4),
 		s.Hover(s.Background(a.pal.tasksCardHoverFill())),
 		s.Pressed(s.Background(a.pal.tasksCardPressFill())), ui.Animate(colourTransition()),
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				a.taskProgressRing(t, tk, 18)
+				if selecting {
+					a.taskBulkCardCheck(t, tk, bulkKey)
+				} else {
+					a.taskProgressRing(t, tk, 18)
+				}
 				a.tasksStatePill(tk.State)
 				ui.Text(title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				if tk.HasChanges {
@@ -4441,7 +4494,9 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 				if len(meta) > 0 {
 					ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				}
-				a.taskCardMore(t, tk)
+				if !selecting {
+					a.taskCardMore(t, tk)
+				}
 			})
 			if tk.Priority > 0 {
 				ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
@@ -4456,35 +4511,30 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 			}
 		})
 	})
-	card.OnClick(func() { a.openTaskCard(tk.ID) })
+	card.OnClick(func() {
+		if selecting {
+			a.taskBulkToggle(t, tk.ID)
+			return
+		}
+		a.openTaskCard(tk.ID)
+	})
 	a.taskCards[tk.ID] = card
-	card.OnPointer(a.taskDragPointer(t, tk))
+	if !selecting {
+		card.OnPointer(a.taskDragPointer(t, tk))
+	}
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		a.paintTaskCardOver(p, r, tk)
 	})
 }
 
-// tasksGroupHeader is one state heading in the grouped narrow list.
-func (a *App) tasksGroupHeader(st tasks.State, count int) {
+// tasksGroupHeader is one state heading in the grouped narrow list: a bold
+// stage name with its count pill and the group's batch-selection controls.
+func (a *App) tasksGroupHeader(t *tasksOverview, st tasks.State, items []tasks.Task) {
 	pad := []s.Attr{s.Padding(Space8, Space4, 0, Space4)}
 	if a.phone() {
 		pad = []s.Attr{s.Padding(Space4, Space4, 0, Space4)}
 	}
-	row := ui.Row().Style(append([]s.Attr{
-		s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill),
-	}, pad...)...)
-	row.Children(func() {
-		// The same line the board columns and the queue sections use: a bold
-		// stage name with its count in a pill.
-		ui.Text(a.taskStateLabel(st)).Style(
-			s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text2),
-			s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
-		)
-		ui.Text(strconv.Itoa(count)).Style(
-			s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true),
-			s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()),
-		)
-	})
+	a.tasksBulkGroup(t, taskBulkStateKey(st), a.taskStateLabel(st), items, false, pad)
 }
 
 // tasksEmptyState centers a message and optional action in the list's room.
@@ -4912,6 +4962,7 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 					if t.querySig != nil {
 						t.querySig.Set("")
 					}
+					a.taskBulkReset(t)
 					a.refresh()
 				})
 			})
@@ -4950,7 +5001,7 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 								a.taskDropGroups[st] = grp
 								grp.DrawOver(func(p *ui.Painter, r ui.Rect) { a.paintTaskDropWash(p, r, st) })
 								grp.Children(func() {
-									a.tasksGroupHeader(st, len(group))
+									a.tasksGroupHeader(t, st, group)
 									for _, tk := range group {
 										a.taskDropSlot(st, tk.ID)
 										a.taskListCard(t, tk, queueNumbers[tk.ID])
@@ -5144,6 +5195,7 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 							if t.querySig != nil {
 								t.querySig.Set("")
 							}
+							a.taskBulkReset(t)
 							a.refresh()
 						})
 					})
@@ -5264,6 +5316,7 @@ func (a *App) setTaskBoardColumnVisible(id string, visible bool) {
 		a.toastErr(err.Error())
 		return
 	}
+	a.taskBulkReset(a.tasks)
 	a.refresh()
 }
 
@@ -5277,6 +5330,7 @@ func (a *App) resetTaskBoardColumns() {
 		a.toastErr(err.Error())
 		return
 	}
+	a.taskBulkReset(a.tasks)
 	a.refresh()
 }
 
@@ -5427,13 +5481,7 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 					})
 				}
 				colEl.Children(func() {
-					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-						ui.Text(S(col.label)).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-						ui.Text(strconv.Itoa(len(items))).Style(
-							s.FontSize(10), s.TextColor(a.pal.Text3), s.NoShrink(true),
-							s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()),
-						)
-					})
+					a.tasksBulkGroup(t, taskBulkColumnKey(col.id), S(col.label), items, true, nil)
 					if t.columnScroll[col.target] == nil {
 						t.columnScroll[col.target] = ui.NewScrollState()
 					}
@@ -5467,16 +5515,27 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 
 // taskBoardCard is one compact ticket card on the board.
 func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
+	bulkKey := taskBulkColumnKey(taskBoardColumnIDForState(tk.State))
+	selecting := a.taskBulkActive(t, bulkKey)
+	checked := selecting && t.bulkSel != nil && t.bulkSel[tk.ID]
+	fill := a.pal.tasksCardFill()
+	if checked {
+		fill = a.pal.Selected
+	}
 	card := ui.Box().Key(tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space12), s.Radius(RadiusCard),
-		s.Background(a.pal.tasksCardFill()), s.Gap(Space4),
+		s.Background(fill), s.Gap(Space4),
 		s.Hover(s.Background(a.pal.tasksCardHoverFill())),
 		s.Pressed(s.Background(a.pal.tasksCardPressFill())), ui.Animate(colourTransition()),
 	)
 	card.Children(func() {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
-				a.taskProgressRing(t, tk, 18)
+				if selecting {
+					a.taskBulkCardCheck(t, tk, bulkKey)
+				} else {
+					a.taskProgressRing(t, tk, 18)
+				}
 				ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 			})
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -5491,16 +5550,26 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 				if tk.Priority > 0 {
 					ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
-				a.taskCardMore(t, tk)
+				if !selecting {
+					a.taskCardMore(t, tk)
+				}
 			})
 			if reply := a.tasks.lastReply[tk.ID]; reply != "" {
 				ui.Text("· "+taskReplySummary(reply)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			}
 		})
 	})
-	card.OnClick(func() { a.openTaskCard(tk.ID) })
+	card.OnClick(func() {
+		if selecting {
+			a.taskBulkToggle(t, tk.ID)
+			return
+		}
+		a.openTaskCard(tk.ID)
+	})
 	a.taskCards[tk.ID] = card
-	card.OnPointer(a.taskDragPointer(t, tk))
+	if !selecting {
+		card.OnPointer(a.taskDragPointer(t, tk))
+	}
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		a.paintTaskCardOver(p, r, tk)
 	})
