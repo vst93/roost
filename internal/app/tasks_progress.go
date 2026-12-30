@@ -1,0 +1,207 @@
+package app
+
+import (
+	"fmt"
+	"math"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/tasks"
+)
+
+// taskProgressStage is one step of a task's delivery pipeline. The order is
+// the order work actually moves: the task exists, its work is finished, the
+// work is committed, the commit is merged into the target branch, and finally
+// the target commit is pushed to the remote.
+type taskProgressStage int
+
+const (
+	taskProgressCreated taskProgressStage = iota
+	taskProgressExecuted
+	taskProgressCommitted
+	taskProgressMerged
+	taskProgressPushed
+	taskProgressStages
+)
+
+var taskProgressStageKeys = [taskProgressStages]string{
+	"tasks.progress.created",
+	"tasks.progress.executed",
+	"tasks.progress.committed",
+	"tasks.progress.merged",
+	"tasks.progress.pushed",
+}
+
+// taskProgress is how far one task has got through the pipeline. Reached is
+// the number of completed stages (1..Total) and Stage is the last one reached.
+type taskProgress struct {
+	Reached int
+	Total   int
+	Stage   taskProgressStage
+}
+
+// taskProgressFor reads a task's pipeline progress from its state and its
+// latest run's delivery record. Without run details (older servers or a list
+// that has not loaded runs yet) it falls back to the task's own state and file
+// changes so the ring still moves instead of vanishing.
+func taskProgressFor(t *tasksOverview, tk tasks.Task) taskProgress {
+	created := tk.ID != "" || tk.Title != ""
+	executed := tk.State == tasks.StateReview || tk.State == tasks.StateIntegrating || tk.State == tasks.StateDone
+	committed := false
+	merged := false
+	pushed := false
+
+	run, runKnown := taskLatestRunFor(t, tk)
+	if runKnown {
+		d := run.Delivery
+		if run.State == tasks.RunDone || run.State == tasks.RunReview {
+			executed = true
+		}
+		switch d.Integration {
+		case "unmerged", "merged", "conflict":
+			committed = true
+		}
+		if d.CandidateSHA != "" {
+			committed = true
+		}
+		if d.Integration == "" && d.SourceSHA != "" && run.Workspace.BaseSHA != "" && d.SourceSHA != run.Workspace.BaseSHA {
+			committed = true
+		}
+		merged = d.Integration == "merged"
+		pushed = d.Pushed
+	} else if tk.HasChanges && executed {
+		// No run details to tell an uncommitted direct checkout from a real
+		// commit, so use the best signal the list carries.
+		committed = true
+	}
+
+	// A push implies a merge, a merge implies a commit, and a commit implies
+	// finished work. Keeping the pipeline monotonic protects cards from
+	// partial or older delivery payloads.
+	if pushed {
+		merged = true
+	}
+	if merged {
+		committed = true
+	}
+	if committed {
+		executed = true
+	}
+
+	reached := 0
+	for i, done := range [taskProgressStages]bool{
+		created, executed, committed, merged, pushed,
+	} {
+		if done {
+			reached = i + 1
+		}
+	}
+	if reached == 0 {
+		reached = 1 // Every listed task exists.
+	}
+	return taskProgress{Reached: reached, Total: int(taskProgressStages), Stage: taskProgressStage(reached - 1)}
+}
+
+// taskLatestRunFor returns the run whose delivery describes a card's progress:
+// the newest active/latest run already cached for list and board cards, or
+// the open detail's newest run when the card is that task.
+func taskLatestRunFor(t *tasksOverview, tk tasks.Task) (tasks.Run, bool) {
+	if t == nil {
+		return tasks.Run{}, false
+	}
+	if run, ok := t.queueRuns[tk.ID]; ok {
+		return run, true
+	}
+	if t.task == tk.ID && len(t.runs) > 0 {
+		return t.runs[len(t.runs)-1], true
+	}
+	return tasks.Run{}, false
+}
+
+// taskProgressLabel is the accessible/tooltip description of a card's ring.
+func (a *App) taskProgressLabel(p taskProgress, tk tasks.Task) string {
+	label := fmt.Sprintf(S("tasks.progress.label"), p.Reached, p.Total, S(taskProgressStageKeys[p.Stage]))
+	if tk.State == tasks.StateBlocked || tk.State == tasks.StateCanceled {
+		label += " · " + a.taskStateLabel(tk.State)
+	}
+	return label
+}
+
+// Each stage owns a colour so the ring's filled arcs read as distinct steps:
+// neutral for created, blue for finished work, amber for the commit, violet
+// for the merge and green for the push.
+func (a *App) taskProgressColor(stage taskProgressStage) s.Color {
+	switch stage {
+	case taskProgressCreated:
+		return a.pal.Text3
+	case taskProgressExecuted:
+		return a.pal.Accent
+	case taskProgressCommitted:
+		return a.pal.Working
+	case taskProgressMerged:
+		return a.pal.ScreenTones[1]
+	case taskProgressPushed:
+		return a.pal.Done
+	}
+	return a.pal.Text3
+}
+
+// progressCirclePath builds a circle starting at twelve o'clock and going
+// clockwise, so a trim from zero fills the ring the way a progress arc should.
+func progressCirclePath(cx, cy, radius float32) ui.Path {
+	const k = 0.5522847498
+	c := radius * k
+	var p ui.Path
+	p.MoveTo(cx, cy-radius).
+		CubeTo(cx+c, cy-radius, cx+radius, cy-c, cx+radius, cy).
+		CubeTo(cx+radius, cy+c, cx+c, cy+radius, cx, cy+radius).
+		CubeTo(cx-c, cy+radius, cx-radius, cy+c, cx-radius, cy).
+		CubeTo(cx-radius, cy-c, cx-c, cy-radius, cx, cy-radius).
+		Close()
+	return p
+}
+
+// taskProgressRing is the circular progress indicator shown on every task
+// card and list row. Completed stages are separate coloured arcs, with the
+// remaining track muted behind them; hover and assistive technology get the
+// exact stage and count.
+func (a *App) taskProgressRing(t *tasksOverview, tk tasks.Task, size float32) ui.Element {
+	if size <= 0 {
+		size = 18
+	}
+	progress := taskProgressFor(t, tk)
+	label := a.taskProgressLabel(progress, tk)
+	ring := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).
+		Role(ui.RoleProgress).
+		Label(label).
+		Tooltip(label).
+		Range(0, float64(progress.Total), float64(progress.Reached)).
+		Value(fmt.Sprintf("%d of %d", progress.Reached, progress.Total))
+	ring.Draw(func(p *ui.Painter, r ui.Rect) {
+		cx, cy := r.X+r.W/2, r.Y+r.H/2
+		stroke := max(float32(1.8), size/9)
+		radius := float32(math.Min(float64(r.W), float64(r.H)))/2 - stroke/2 - 0.5
+		if radius < 1 {
+			return
+		}
+		circle := progressCirclePath(cx, cy, radius)
+		track := a.pal.Text3.Alpha(.22)
+		if tk.State == tasks.StateBlocked {
+			track = a.pal.Danger.Alpha(.38)
+		}
+		p.StrokePath(&circle, stroke, track)
+		// A small gap between stage arcs makes the individual steps visible.
+		const gap = float32(0.018)
+		for i := 0; i < progress.Reached && i < int(taskProgressStages); i++ {
+			from := float32(i)/float32(taskProgressStages) + gap
+			to := float32(i+1)/float32(taskProgressStages) - gap
+			ink := a.taskProgressColor(taskProgressStage(i))
+			if tk.State == tasks.StateCanceled {
+				ink = ink.Alpha(.55)
+			}
+			arc := circle.Trim(from, to)
+			p.StrokePath(arc, stroke, ink)
+		}
+	})
+	return ring
+}
