@@ -289,6 +289,7 @@ func (c *tasksCLI) spaces(args []string) int {
 		noHumanReview := fs.Bool("no-human-review", false, "skip human review before merging")
 		autoMerge := fs.Bool("auto-merge", false, "merge delivered changes into the target branch")
 		autoRetry := fs.Bool("auto-retry", false, "retry failed runs automatically")
+		maxAutoRetries := fs.Int("max-auto-retries", 2, "max automatic retries per failure streak")
 		autoCommit := fs.Bool("auto-commit", true, "commit agent changes automatically")
 		model := fs.String("model", "", "model id passed to the agent as --model")
 		agentArgs := fs.String("agent-args", "", "extra agent CLI arguments")
@@ -304,25 +305,26 @@ func (c *tasksCLI) spaces(args []string) int {
 			return c.usageErr("spaces create needs -name, -base-dir, -agent and -branch")
 		}
 		sp := tasks.Space{
-			Name:         *name,
-			BaseDir:      *baseDir,
-			Agent:        *agent,
-			AgentID:      *agentID,
-			TargetBranch: *branch,
-			Concurrency:  *concurrency,
-			Remote:       *remote,
-			AutoPush:     *autoPush,
-			ManualAccept: *manualAccept,
-			Isolation:    *isolation,
-			AutoSchedule: true,
-			AutoCommit:   *autoCommit,
-			AutoMerge:    *autoMerge,
-			HumanReview:  !*noHumanReview,
-			AutoRetry:    *autoRetry,
-			Model:        *model,
-			AgentArgs:    *agentArgs,
-			Instructions: *instructions,
-			Target:       *target,
+			Name:           *name,
+			BaseDir:        *baseDir,
+			Agent:          *agent,
+			AgentID:        *agentID,
+			TargetBranch:   *branch,
+			Concurrency:    *concurrency,
+			Remote:         *remote,
+			AutoPush:       *autoPush,
+			ManualAccept:   *manualAccept,
+			Isolation:      *isolation,
+			AutoSchedule:   true,
+			AutoCommit:     *autoCommit,
+			AutoMerge:      *autoMerge,
+			HumanReview:    !*noHumanReview,
+			AutoRetry:      *autoRetry,
+			MaxAutoRetries: *maxAutoRetries,
+			Model:          *model,
+			AgentArgs:      *agentArgs,
+			Instructions:   *instructions,
+			Target:         *target,
 		}
 		if *delivery != "" {
 			sp.Delivery = *delivery

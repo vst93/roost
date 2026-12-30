@@ -66,6 +66,17 @@ func TestDesktopTasksWindowZoomsFromEntryAndBack(t *testing.T) {
 	if start.Bounds.Y < float32(h)*0.3 {
 		t.Fatalf("window started at y=%.1f, already near its resting top", start.Bounds.Y)
 	}
+	// The zoom scales a light schematic, not the real page: the board's cards
+	// and controls are built only once the motion settles.
+	if tt.HasText("Alpha") {
+		t.Fatal("the real Tasks page was built while the window was still zooming")
+	}
+	if _, ok := tt.AccessNamed(S("tasks.close")); ok {
+		t.Fatal("the real Tasks controls were built while the window was still zooming")
+	}
+	if !tt.HasText(S("tasks.title")) {
+		t.Fatal("the zoom schematic lost the Tasks title")
+	}
 	tt.Advance(tasksZoomDuration / 3)
 	mid, ok := tt.AccessByRole(ui.RoleDialog, S("tasks.title"))
 	if !ok {
@@ -85,6 +96,9 @@ func TestDesktopTasksWindowZoomsFromEntryAndBack(t *testing.T) {
 	}
 	if want := float32(w) * 0.9; absF32(final.Bounds.W-want) > 4 {
 		t.Fatalf("window width = %.1f, want %.1f", final.Bounds.W, want)
+	}
+	if !tt.HasText("Alpha") {
+		t.Fatal("the real Tasks page did not arrive once the zoom settled")
 	}
 
 	openImg := cloneImage(tt.Image())

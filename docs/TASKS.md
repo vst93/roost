@@ -281,7 +281,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `model` + `magpie-models.json` 的 `slug`）、claude（`~/.claude/settings.json` + sonnet/opus/haiku）；
   其它工具返回空目录，客户端仍可手输。客户端空间表单的模型是可输入下拉，切换 Agent 时重新拉取。
 - **自动续跑**：新增事件 `task.retry`（`{auto, attempt, reason, note}`）。每个任务在「最后一次手动重试」之后
-  最多自动重试 2 次（`maxAutoRetries`），用尽后照旧 `blocked`。三种触发：
+  默认最多自动重试 2 次（空间配置 `max_auto_retries`，1..10 可调），用尽后照旧 `blocked`。三种触发：
   1. 运行结束但工作区毫无改动（`agent finished without making any changes`）；
   2. `verify` 钩子失败（把 `verify failed: …` 输出作为 note）；
   3. herdr/会话基础设施错误（建 workspace、启动 agent、投递 prompt 失败、pane 消失）。
@@ -500,7 +500,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 ## ADR-19 冲突交给当前会话解决、续聊只发新内容
 
-- **冲突提示新增「让 AI 解决」**：详情页合并冲突块在「打开会话 / 重试合并」旁增加 `resolve_conflict` 动作
+- **冲突提示新增「让 Bot 解决」**：详情页合并冲突块在「打开会话 / 重试合并」旁增加 `resolve_conflict` 动作
   （`POST /v1/tasks/{id}/resolve_conflict`）。服务端确认最后一次 Run 的 `delivery.integration=conflict` 且原会话仍可用
   （herdr pane 仍在且不处于 working/blocked，或 ACP 会话可恢复），把一条要求合并目标分支并解决冲突的 prompt
   作为 follow-up 排入队列；不新建会话，调度器复用同一 pane/worktree 发送该 prompt，Agent 完成后照常提交、
