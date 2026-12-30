@@ -340,7 +340,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `roost/task-<id>` 分支）。停掉 `-tasks` → 删除 tasks 目录即可；已交付的提交按普通 git 提交回退。
   运行中的 pane 与 worktree 不会被强杀：取消/阻塞的现场保留，需人工 `workspace.close` 与
   `git worktree remove`。
-- **迁移**：`PRAGMA user_version` 逐级迁移至 v9，新增 `tasks.stage_rank`，保留已有队列位置。升级前建议停服备份任务数据目录。
+- **迁移**：`PRAGMA user_version` 逐级迁移至 v10，新增 `tasks.stage_rank` 与 `task_spaces.instructions`，保留已有队列位置。升级前建议停服备份任务数据目录。
 - **CLI**：`roostd tasks <spaces|list|get|create|start|approve|cancel|retry|reopen|comment|steer|events|prune>`，
   `-server/-token/-json` 可放子命令前后；错误走 stderr 且退出码非 0。
 - **桌面端**：Tasks 入口在侧栏左下（桌面）/侧栏头部（手机），仅当本机服务就绪或某连接探测到 `tasks.enabled`、
@@ -433,3 +433,40 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `HERDR_SESSION`、平台配置目录、`~/.config`），不再写死 `~/.config/herdr/herdr.sock`。
 - **守护进程随更新重启**：`daemon.json` 记录二进制指纹（路径、大小、mtime），窗口发现守护进程来自旧二进制时
   先停止并等待状态清理再启动新的，避免更新 App 后仍由旧调度器执行任务；旧进程退出只删除属于自己的状态。
+
+
+## ADR-17 空间表单重做：工作空间指令、统一交付与折叠高级设置
+
+- **工作空间指令**：`task_spaces.instructions`（schema v10，≤4000 字符，自动 trim）是空间级 prompt，
+  派发时由 `withInstructions` 按「Workspace instructions → Agent instructions → 任务 prompt」的顺序以纯文本
+  拼在 prompt 最前面。不依赖各工具的专属配置文件（AGENTS.md / CLAUDE.md / skills 等），所以 pi、codex、
+  claude 以及后续接入的工具行为一致；Bot 级指令仍可叠加，两者互不覆盖。API `POST/PATCH /v1/task-spaces`、
+  `roostd tasks spaces create -instructions` 与桌面/手机空间表单都能设置。
+- **交付方式统一**：空间表单重新暴露 `delivery` 下拉（`auto` / `manual` / `none`），取代并移除界面上的
+  「人工验收」「自动合并」两个含义重叠的勾选。保存时同时写入 `human_review` / `auto_merge` 以兼容旧服务端；
+  服务端 `normalizeSpace` 在 `delivery` 非空时反向同步这两个旧开关，使新旧客户端语义一致。
+- **默认界面只留常用项**：表单按「仓库 / Bot / 工作空间指令 / 执行与交付」分区。Bot 选中已保存的 Bot 时只显示
+  其工具、模型与参数摘要（不再重复可编辑字段）；工作空间指令为多行文本。执行区保留执行模式、并发数与交付方式。
+- **高级设置默认折叠**：`setup` / `verify` / `cleanup` 钩子、自动调度、自动提交、自动重试与超时收进
+  「高级设置」折叠区，每项补一句说明；折叠时显示已改动项数。编辑已有空间时若这些设置非默认（配置了钩子、
+  关闭了自动调度/自动提交、开启自动重试或设置了超时），进入表单即自动展开，避免隐藏已生效的命令。
+- **测试**：prompt 指令顺序与空值、store 指令往返/校验、v9→v10 迁移、空间表单保存 `instructions` + `delivery` + 高级开关、
+  高级区默认折叠与已配置自动展开；`docs/TECHNICAL.md` 计数同步。
+
+## ADR-18 多 Agent 执行：ACP 与 DSH 通用入口（2026-12-30）
+
+- **执行分工**：Tasks 通过 herdr TUI 启动 pi、codex、claude code、hermes、gemini 等 herdr 支持的终端 Agent；
+  dsh 和通用 ACP 协议 Agent 通过 ACP 执行器运行。所有 Agent 结果仍走同一套 worktree、git 交付、验收和清理流程。
+- **DSH**：`Agent` / 空间的 `agent` 填 `dsh`。执行器启动 `dsh --profile acp`（DSH 自带的 ACP stdio 服务），
+  通过 ACP `session/new`、`session/prompt`、`session/update` 交互；返工若上一轮是 ACP 会话且声明了
+  `session/resume` 支持则恢复，否则新会话并在 prompt notes 中带入上一轮回复。`model` 匹配会话
+  `configOptions` 的模型项后通过 `session/set_config_option` 切换。
+- **通用 ACP Agent**：`Agent` / 空间的 `agent` 填 `acp`，`agent_args` 填启动命令（如 `dsh --profile acp`、
+  `claude-code-acp`）或 `unix:/absolute/socket`（连接已运行的 ACP peer）。ACP 会话的 `session/request_permission`
+  在任务场景中自动选择 allow 选项，避免无人值守时卡住；`elicitation/create` 无法人工回答时返回明确失败。
+  收工回复取最后一条 `agent_message_chunk` 提交文本；成功后记录 `task.agent.reply` 并走正常交付。
+- **兼容的终端 Agent**：pi 使用 `--approve` 跳过项目资源信任对话框；codex 使用
+  `--dangerously-bypass-approvals-and-sandbox`；claude code 使用 `--dangerously-skip-permissions` 并注入
+  `CLAUDE_CODE_SANDBOXED=1` 跳过首次文件夹信任；hermes/gemini 使用 `--yolo`。
+- **取消与超时**：ACP 运行注册到 Tasks 取消表，用户取消会发送 `session/cancel` 并结束子进程；空间超时同样
+  记录 `run.timeout` 并按 auto-retry 规则处理。轮询与启动恢复不会把 ACP 运行误判为丢失的 herdr pane。

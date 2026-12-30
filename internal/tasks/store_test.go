@@ -191,8 +191,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 9 {
-		t.Fatalf("user_version = %d, want 9", version)
+	if version != 10 {
+		t.Fatalf("user_version = %d, want 10", version)
 	}
 	for _, table := range []string{"meta", "task_spaces", "tasks", "runs", "events"} {
 		var name string
@@ -210,8 +210,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store2.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 9 {
-		t.Fatalf("user_version after reopen = %d, want 9", version)
+	if version != 10 {
+		t.Fatalf("user_version after reopen = %d, want 10", version)
 	}
 }
 
@@ -364,6 +364,103 @@ func TestSpaceAndTaskDeliveryRoundTrip(t *testing.T) {
 	}
 	if oldSpace.Delivery != "manual" {
 		t.Fatalf("migrated delivery = %q, want manual", oldSpace.Delivery)
+	}
+}
+
+func TestSpaceInstructionsMigrationFromV9(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v9.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		schema,
+		`ALTER TABLE task_spaces ADD COLUMN model TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE task_spaces ADD COLUMN agent_args TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE task_spaces ADD COLUMN delivery TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE tasks ADD COLUMN delivery TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE task_spaces ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE tasks ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE task_spaces ADD COLUMN isolation TEXT NOT NULL DEFAULT 'direct'`,
+		`ALTER TABLE task_spaces ADD COLUMN auto_schedule INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE task_spaces ADD COLUMN auto_commit INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE task_spaces ADD COLUMN auto_merge INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE task_spaces ADD COLUMN human_review INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE task_spaces ADD COLUMN auto_retry INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE tasks ADD COLUMN number INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE tasks ADD COLUMN position INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE task_spaces ADD COLUMN timeout_seconds INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE task_spaces ADD COLUMN archived INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE tasks ADD COLUMN stage_rank INTEGER NOT NULL DEFAULT 0`,
+		`PRAGMA user_version = 9`,
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			raw.Close()
+			t.Fatalf("seed v9: %v", err)
+		}
+	}
+	if _, err := raw.Exec(`INSERT INTO task_spaces(id, name, base_dir, agent, target_branch, created_at, updated_at)
+		VALUES('sp_v9', 'old', ?, 'codex', 'main', '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z')`, t.TempDir()); err != nil {
+		raw.Close()
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("open v9 store: %v", err)
+	}
+	defer st.Close()
+	sp, err := st.GetSpace(ctx, "sp_v9")
+	if err != nil {
+		t.Fatalf("read migrated space: %v", err)
+	}
+	if sp.Instructions != "" || sp.Name != "old" {
+		t.Fatalf("migrated space = %+v", sp)
+	}
+	var version int
+	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 10 {
+		t.Fatalf("user_version = %d err=%v, want 10", version, err)
+	}
+}
+
+func TestSpaceInstructionsRoundTripAndValidation(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	sp := validSpace(t)
+	sp.Instructions = "  Follow AGENTS.md.  "
+	created, err := store.CreateSpace(ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Instructions != "Follow AGENTS.md." {
+		t.Fatalf("created instructions = %q", created.Instructions)
+	}
+	got, err := store.GetSpace(ctx, created.ID)
+	if err != nil || got.Instructions != "Follow AGENTS.md." {
+		t.Fatalf("got instructions = %q err=%v", got.Instructions, err)
+	}
+	got.Instructions = "Updated workspace rules."
+	updated, err := store.UpdateSpace(ctx, got)
+	if err != nil || updated.Instructions != "Updated workspace rules." {
+		t.Fatalf("updated instructions = %q err=%v", updated.Instructions, err)
+	}
+
+	long := validSpace(t)
+	long.Instructions = strings.Repeat("a", 4001)
+	if _, err := store.CreateSpace(ctx, long); err == nil {
+		t.Fatal("long instructions accepted")
+	} else {
+		var ve ValidationError
+		if !errors.As(err, &ve) || ve.Field != "instructions" {
+			t.Fatalf("long instructions err = %v", err)
+		}
 	}
 }
 

@@ -516,6 +516,12 @@ func TestHandlerAgents(t *testing.T) {
 		t.Fatalf("created agent = %+v", created.Agent)
 	}
 
+	for _, kind := range []string{"dsh", "acp"} {
+		rec = doJSON(t, h, http.MethodPost, "/task-agents", `{"name":"`+kind+`","kind":"`+kind+`"}`, nil)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create %s agent status=%d body=%s", kind, rec.Code, rec.Body.String())
+		}
+	}
 	rec = doJSON(t, h, http.MethodPost, "/task-agents", `{"name":"bad","kind":"gpt"}`, nil)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"invalid"`) {
 		t.Fatalf("invalid agent status=%d body=%s", rec.Code, rec.Body.String())
@@ -529,7 +535,13 @@ func TestHandlerAgents(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Agents) != 1 || list.Agents[0].ID != created.Agent.ID {
+	foundCreated := false
+	for _, ag := range list.Agents {
+		if ag.ID == created.Agent.ID {
+			foundCreated = true
+		}
+	}
+	if len(list.Agents) != 3 || !foundCreated {
 		t.Fatalf("agents = %+v", list.Agents)
 	}
 

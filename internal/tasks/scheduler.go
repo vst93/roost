@@ -46,6 +46,11 @@ type Module struct {
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 
+	// runCancels lets a cancel action stop a synchronous ACP run; herdr runs
+	// are stopped through their pane/workspace instead.
+	cancelMu   sync.Mutex
+	runCancels map[string]map[string]context.CancelFunc
+
 	// bootReconciled is set by the first reconcile call, which runs at Start
 	// and handles runs persisted by a previous process as interrupted.
 	bootReconciled bool
@@ -119,6 +124,46 @@ func (m *Module) loop(ctx context.Context) {
 			m.pollActive(ctx)
 			m.dispatch(ctx)
 		}
+	}
+}
+
+type runCancelEntry struct {
+	taskID string
+	cancel context.CancelFunc
+}
+
+func (m *Module) registerRunCancel(taskID, runID string, cancel context.CancelFunc) {
+	m.cancelMu.Lock()
+	if m.runCancels == nil {
+		m.runCancels = make(map[string]map[string]context.CancelFunc)
+	}
+	if m.runCancels[taskID] == nil {
+		m.runCancels[taskID] = make(map[string]context.CancelFunc)
+	}
+	m.runCancels[taskID][runID] = cancel
+	m.cancelMu.Unlock()
+}
+
+func (m *Module) unregisterRunCancel(taskID, runID string) {
+	m.cancelMu.Lock()
+	if runs := m.runCancels[taskID]; runs != nil {
+		delete(runs, runID)
+		if len(runs) == 0 {
+			delete(m.runCancels, taskID)
+		}
+	}
+	m.cancelMu.Unlock()
+}
+
+func (m *Module) cancelTaskRuns(taskID string) {
+	m.cancelMu.Lock()
+	runs := m.runCancels[taskID]
+	if m.runCancels != nil {
+		delete(m.runCancels, taskID)
+	}
+	m.cancelMu.Unlock()
+	for _, cancel := range runs {
+		cancel()
 	}
 }
 
@@ -708,6 +753,10 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	}
 
 	agentName, kind, model, args, instructions := resolveAgent(task, sp, m.st)
+	if isACPAgentKind(kind) {
+		m.executeACPRun(ctx, &run, task, sp, kind, model, args, instructions, prev)
+		return
+	}
 
 	paneReused, paneHasAgent := false, false
 	if reused && prev != nil && prev.Workspace.WorkspaceID != "" && prev.Session.PaneID != "" {
@@ -769,7 +818,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	run.State = RunRunning
 	run.Phase = "prompting"
 	paneID := run.Session.PaneID
-	prompt := withInstructions(buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), instructions)
+	prompt := withInstructions(buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), sp.Instructions, instructions)
 	if err := m.herdr.promptWhenReady(ctx, paneID, prompt, m.promptWait); err != nil {
 		if m.autoRetryInfra(ctx, &run, err) {
 			return
@@ -1008,7 +1057,16 @@ func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) {
 			return
 		}
 	}
+	m.recordReplyText(ctx, run, task, txt)
+}
+
+func (m *Module) recordReplyText(ctx context.Context, run *Run, task Task, txt string) {
 	if strings.TrimSpace(txt) == "" {
+		return
+	}
+	var n int
+	if err := m.st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM events
+		WHERE kind = 'task.agent.reply' AND run_id = ?`, run.ID).Scan(&n); err != nil || n > 0 {
 		return
 	}
 	txt = tail(txt, 4000)
@@ -1033,6 +1091,9 @@ func (m *Module) pollActive(ctx context.Context) {
 	remaining := make([]Run, 0, len(runs))
 	for i := range runs {
 		run := runs[i]
+		if isACPRun(&run) {
+			continue
+		}
 		if m.checkRunTimeout(ctx, &run) {
 			continue
 		}
@@ -1143,6 +1204,10 @@ func (m *Module) reconcile(ctx context.Context) {
 	}
 	for i := range runs {
 		run := runs[i]
+		if isACPRun(&run) && recovering {
+			m.reconcileRecovering(ctx, &run, herdrPane{}, false)
+			continue
+		}
 		paneID := run.Session.PaneID
 		pane, ok := byID[paneID]
 		if recovering {
@@ -1169,6 +1234,10 @@ func (m *Module) reconcile(ctx context.Context) {
 // A run persisted by an earlier process is never resumed or auto-retried: it
 // is marked interrupted unless its pane shows the agent still working.
 func (m *Module) reconcileRecovering(ctx context.Context, run *Run, pane herdrPane, paneExists bool) {
+	if isACPRun(run) {
+		m.interruptRun(ctx, run, "ACP session interrupted")
+		return
+	}
 	paneID := run.Session.PaneID
 	if paneID == "" || !paneExists {
 		m.interruptRun(ctx, run, "pane no longer exists")

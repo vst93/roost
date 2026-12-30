@@ -1045,6 +1045,7 @@ func TestRunUsesAgentInstructionsAndModel(t *testing.T) {
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", AgentID: ag.ID,
 		TargetBranch: "main", Concurrency: 1, Delivery: "none",
+		Instructions: "Project uses tabs.",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1079,8 +1080,8 @@ func TestRunUsesAgentInstructionsAndModel(t *testing.T) {
 	}
 	prompts := herdr.callsOf("agent.prompt")
 	text, _ := prompts[0].Params["text"].(string)
-	if !strings.HasPrefix(text, "Agent instructions:\nBe terse.") {
-		t.Fatalf("prompt = %q, want Agent instructions prefix", text)
+	if !strings.HasPrefix(text, "Workspace instructions:\nProject uses tabs.\n\nAgent instructions:\nBe terse.") {
+		t.Fatalf("prompt = %q, want workspace then agent instructions prefix", text)
 	}
 	// A task-level agent overrides the space's agent.
 	ag2, err := st.CreateAgent(ctx, Agent{Name: "task-agent", Kind: "claude", Instructions: "Be thorough."})
@@ -1110,8 +1111,8 @@ func TestRunUsesAgentInstructionsAndModel(t *testing.T) {
 	}
 	prompts = herdr.callsOf("agent.prompt")
 	text, _ = prompts[1].Params["text"].(string)
-	if !strings.HasPrefix(text, "Agent instructions:\nBe thorough.") {
-		t.Fatalf("second prompt = %q, want task agent instructions", text)
+	if !strings.HasPrefix(text, "Workspace instructions:\nProject uses tabs.\n\nAgent instructions:\nBe thorough.") {
+		t.Fatalf("second prompt = %q, want workspace then task agent instructions", text)
 	}
 }
 

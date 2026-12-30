@@ -1320,8 +1320,9 @@ func TestTaskSpaceFormDefaultsAndChips(t *testing.T) {
 	}
 }
 
-// The space form is laid out in sections: repository, execution, hooks and
-// git/review, with hints under the execution switches and save pinned below.
+// The space form is laid out in sections: repository, bot, workspace
+// instructions and execution/delivery, with the operator settings folded
+// under Advanced until someone opens them.
 func TestTaskSpaceFormSections(t *testing.T) {
 	svc := capabilitiesServer(t, true)
 	a := newTestNoSource(t)
@@ -1339,12 +1340,61 @@ func TestTaskSpaceFormSections(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	for _, key := range []string{
-		"tasks.section.repo", "tasks.section.run", "tasks.section.hooks", "tasks.section.git",
+		"tasks.section.repo", "tasks.section.bot", "tasks.section.instructions", "tasks.section.run",
+		"tasks.space.instructionsHint", "tasks.space.deliveryHint",
+		"tasks.space.advanced", "tasks.space.advancedHint",
 		"tasks.space.isolationHint", "tasks.spaces.save",
 	} {
 		if !tt.HasText(S(key)) {
 			t.Fatalf("space form missing %s; texts = %q", key, tt.Texts())
 		}
+	}
+	if _, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.space.instructions")); !ok {
+		t.Fatalf("workspace instructions field missing; texts = %q", tt.Texts())
+	}
+	if tt.HasText(S("tasks.space.setup")) || tt.HasText(S("tasks.space.verify")) {
+		t.Fatalf("hooks should start folded under Advanced; texts = %q", tt.Texts())
+	}
+	tt.Scroll(ui.Point{X: 620, Y: 500}, 0, 2000)
+	if err := tt.Click(S("tasks.space.advanced")); err != nil {
+		t.Fatalf("advanced toggle: %v", err)
+	}
+	tt.Frame()
+	for _, key := range []string{
+		"tasks.section.hooks", "tasks.space.setup", "tasks.space.verify", "tasks.space.cleanup",
+		"tasks.space.autoScheduleHint", "tasks.space.autoCommitHint", "tasks.space.autoRetryHint",
+		"tasks.space.timeoutHint",
+	} {
+		if !tt.HasText(S(key)) {
+			t.Fatalf("advanced section missing %s; texts = %q", key, tt.Texts())
+		}
+	}
+}
+
+// A space that already uses hooks or other advanced settings opens the
+// Advanced section when edited, so a saved verify command is visible.
+func TestSpaceFormOpensAdvancedWhenConfigured(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", loaded: true, managing: true,
+		spaces: []tasks.Space{{
+			ID: "sp1", Name: "demo", BaseDir: t.TempDir(), TargetBranch: "main", Agent: "pi",
+			Isolation: "direct", Delivery: "manual", Hooks: tasks.Hooks{Verify: "go test ./..."},
+		}}}
+	a.screen.Set(ScreenTasks)
+	a.openSpaceForm("sp1")
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !a.tasks.sf.advancedOpen || !tt.HasText(S("tasks.space.setup")) || !tt.HasText(S("tasks.space.verify")) {
+		t.Fatalf("configured space did not open Advanced; texts = %q", tt.Texts())
 	}
 }
 
@@ -2256,8 +2306,8 @@ func TestSpaceFormModelCatalogAndSave(t *testing.T) {
 	}
 }
 
-// The space form saves the execution settings: isolation, the run switches
-// and the timeout, and no longer sends a delivery field.
+// The space form saves the execution settings: isolation, delivery, the
+// advanced switches, timeout and workspace instructions.
 func TestSpaceFormSavesExecutionSettings(t *testing.T) {
 	var mu sync.Mutex
 	var saved []byte
@@ -2304,9 +2354,10 @@ func TestSpaceFormSavesExecutionSettings(t *testing.T) {
 	sf.Agent = "claude"
 	sf.Concurrency = "2"
 	sf.Isolation = "worktree"
-	sf.AutoMerge = true
+	sf.Delivery = "auto"
 	sf.AutoRetry = true
 	sf.TimeoutSeconds = "1800"
+	sf.Instructions = "Always run the tests before finishing."
 	a.saveSpace()
 	waitForApp(t, a, func() bool {
 		mu.Lock()
@@ -2316,13 +2367,14 @@ func TestSpaceFormSavesExecutionSettings(t *testing.T) {
 	mu.Lock()
 	body := string(saved)
 	mu.Unlock()
-	for _, want := range []string{`"isolation":"worktree"`, `"auto_merge":true`, `"auto_retry":true`, `"timeout_seconds":1800`} {
+	for _, want := range []string{
+		`"isolation":"worktree"`, `"delivery":"auto"`, `"auto_merge":true`, `"human_review":false`,
+		`"auto_retry":true`, `"timeout_seconds":1800`,
+		`"instructions":"Always run the tests before finishing."`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("saved space body = %s, want %s", body, want)
 		}
-	}
-	if strings.Contains(body, `"delivery"`) {
-		t.Fatalf("saved space body = %s, want no delivery field", body)
 	}
 }
 

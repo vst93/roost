@@ -292,6 +292,7 @@ func (c *tasksCLI) spaces(args []string) int {
 		autoCommit := fs.Bool("auto-commit", true, "commit agent changes automatically")
 		model := fs.String("model", "", "model id passed to the agent as --model")
 		agentArgs := fs.String("agent-args", "", "extra agent CLI arguments")
+		instructions := fs.String("instructions", "", "workspace instructions prepended to every task prompt")
 		target := fs.String("target", "", "target checkout directory")
 		if code, ok := c.parse(fs, rest); !ok {
 			return code
@@ -320,6 +321,7 @@ func (c *tasksCLI) spaces(args []string) int {
 			AutoRetry:    *autoRetry,
 			Model:        *model,
 			AgentArgs:    *agentArgs,
+			Instructions: *instructions,
 			Target:       *target,
 		}
 		if *delivery != "" {

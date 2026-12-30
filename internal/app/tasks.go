@@ -528,6 +528,7 @@ type spaceForm struct {
 	AgentID        string
 	Model          string
 	Args           string
+	Instructions   string
 	Concurrency    string
 	Setup          string
 	Verify         string
@@ -535,12 +536,11 @@ type spaceForm struct {
 	AutoPush       bool
 	AutoSchedule   bool
 	AutoCommit     bool
-	AutoMerge      bool
 	AutoRetry      bool
-	HumanReview    bool
 	Isolation      string
 	TimeoutSeconds string
 	Delivery       string
+	advancedOpen   bool
 	picking        bool
 	listDir        string
 	listing        *tasks.DirListing
@@ -552,6 +552,9 @@ type spaceForm struct {
 	branches       []string
 	modelSig       *ui.Signal[string]
 	argsSig        *ui.Signal[string]
+	instrSig       *ui.Signal[string]
+	deliverySig    *ui.Signal[string]
+	advancedSig    *ui.Signal[bool]
 	models         []string
 	modelsFor      string
 	modelsBusy     bool
@@ -576,9 +579,7 @@ type spaceForm struct {
 	timeoutSig      *ui.Signal[string]
 	autoScheduleSig *ui.Signal[bool]
 	autoCommitSig   *ui.Signal[bool]
-	autoMergeSig    *ui.Signal[bool]
 	autoRetrySig    *ui.Signal[bool]
-	humanReviewSig  *ui.Signal[bool]
 }
 
 // agentForm is the agent create/edit form's state, mirroring spaceForm.
@@ -1967,10 +1968,10 @@ func needsYou(tk tasks.Task) bool {
 }
 
 // taskAgentChoices are the agent kinds offered as suggestions in the space form.
-var taskAgentChoices = []string{"claude", "codex", "pi", "dsh", "hermes"}
+var taskAgentChoices = []string{"claude", "codex", "pi", "dsh", "acp", "hermes"}
 
 // agentKinds are the kinds a configured agent may run.
-var agentKinds = []string{"pi", "codex", "claude"}
+var agentKinds = []string{"pi", "codex", "claude", "dsh", "acp", "hermes"}
 
 // tfAgentID is the agent assigned in the open task edit form.
 func (t *tasksOverview) tfAgentID() string {
@@ -2386,8 +2387,9 @@ func spaceFormDialogKey(sf *spaceForm) string {
 	fmt.Fprintf(&b, "|br:%s", strings.Join(sf.branches, ","))
 	fmt.Fprintf(&b, "|m:%s:%d:%t", sf.modelsFor, len(sf.models), sf.modelsBusy)
 	fmt.Fprintf(&b, "|iso:%s", sf.Isolation)
-	fmt.Fprintf(&b, "|flags:%t%t%t%t%t%t",
-		sf.AutoSchedule, sf.AutoCommit, sf.AutoMerge, sf.AutoPush, sf.AutoRetry, sf.HumanReview)
+	fmt.Fprintf(&b, "|dl:%s", sf.Delivery)
+	fmt.Fprintf(&b, "|flags:%t%t%t%t",
+		sf.AutoSchedule, sf.AutoCommit, sf.AutoPush, sf.AutoRetry)
 	fmt.Fprintf(&b, "|ag:%s", sf.AgentID)
 	return b.String()
 }
@@ -5403,6 +5405,9 @@ func (a *App) taskDetailConflict(t *tasksOverview) {
 // space default.
 var taskDeliveryChoices = []string{"", "auto", "manual", "none"}
 
+// spaceDeliveryChoices are the space-level delivery modes.
+var spaceDeliveryChoices = []string{"auto", "manual", "none"}
+
 // isolationLabel maps one isolation value to its localized label.
 func isolationLabel(v string) string {
 	if v == "worktree" {
@@ -5453,10 +5458,9 @@ func (a *App) openSpaceForm(id string) {
 	sf.Isolation = "direct"
 	sf.AutoSchedule = true
 	sf.AutoCommit = true
-	sf.AutoMerge = false
 	sf.AutoPush = false
 	sf.AutoRetry = false
-	sf.HumanReview = true
+	sf.Delivery = "manual"
 	sf.TimeoutSeconds = "0"
 	sf.picking = false
 	sf.listDir = ""
@@ -5494,13 +5498,15 @@ func (a *App) openSpaceForm(id string) {
 			sf.Setup = sp.Hooks.Setup
 			sf.Verify = sp.Hooks.Verify
 			sf.Cleanup = sp.Hooks.Cleanup
+			sf.Instructions = sp.Instructions
+			sf.Delivery = tasks.DeliveryFor(tasks.Task{}, sp)
 			sf.AutoPush = sp.AutoPush
 			sf.AutoSchedule = sp.AutoSchedule
 			sf.AutoCommit = sp.AutoCommit
-			sf.AutoMerge = sp.AutoMerge
 			sf.AutoRetry = sp.AutoRetry
-			sf.HumanReview = sp.HumanReview
 			sf.Isolation = sp.Isolation
+			sf.advancedOpen = sp.Hooks.Setup != "" || sp.Hooks.Verify != "" || sp.Hooks.Cleanup != "" ||
+				!sp.AutoSchedule || !sp.AutoCommit || sp.AutoRetry || sp.TimeoutSeconds > 0
 			if sf.Isolation == "" {
 				sf.Isolation = "direct"
 			}
@@ -5524,11 +5530,12 @@ func (a *App) openSpaceForm(id string) {
 	sf.cleanupSig = ui.NewSignal(sf.Cleanup)
 	sf.isoSig = ui.NewSignal(isolationLabel(sf.Isolation))
 	sf.timeoutSig = ui.NewSignal(sf.TimeoutSeconds)
+	sf.instrSig = ui.NewSignal(sf.Instructions)
+	sf.deliverySig = ui.NewSignal(deliveryChoiceLabel(sf.Delivery))
+	sf.advancedSig = ui.NewSignal(sf.advancedOpen)
 	sf.autoScheduleSig = ui.NewSignal(sf.AutoSchedule)
 	sf.autoCommitSig = ui.NewSignal(sf.AutoCommit)
-	sf.autoMergeSig = ui.NewSignal(sf.AutoMerge)
 	sf.autoRetrySig = ui.NewSignal(sf.AutoRetry)
-	sf.humanReviewSig = ui.NewSignal(sf.HumanReview)
 	t.sf = sf
 	t.spaceEdit = id
 	t.delID = ""
@@ -5878,6 +5885,14 @@ func (a *App) saveSpace() {
 			return
 		}
 	}
+	delivery := strings.TrimSpace(sf.Delivery)
+	if delivery != "auto" && delivery != "manual" && delivery != "none" {
+		delivery = "manual"
+	}
+	// The unified delivery mode is the source of truth; the legacy switches
+	// travel along so an older server agrees with the same choice.
+	humanReview := delivery == "manual"
+	autoMerge := delivery == "auto"
 	fields := map[string]any{
 		"name":            name,
 		"base_dir":        dir,
@@ -5886,14 +5901,16 @@ func (a *App) saveSpace() {
 		"agent_id":        sf.AgentID,
 		"model":           sf.Model,
 		"agent_args":      sf.Args,
+		"instructions":    strings.TrimSpace(sf.Instructions),
 		"concurrency":     conc,
 		"isolation":       isolation,
+		"delivery":        delivery,
 		"auto_schedule":   sf.AutoSchedule,
 		"auto_commit":     sf.AutoCommit,
-		"auto_merge":      sf.AutoMerge,
+		"auto_merge":      autoMerge,
 		"auto_push":       sf.AutoPush,
 		"auto_retry":      sf.AutoRetry,
-		"human_review":    sf.HumanReview,
+		"human_review":    humanReview,
 		"timeout_seconds": timeout,
 		"hooks": tasks.Hooks{
 			Setup:   strings.TrimSpace(sf.Setup),
@@ -6506,8 +6523,9 @@ func (a *App) tasksSpacePicker(sf *spaceForm) {
 	})
 }
 
-// tasksSpaceForm renders the create/edit form: sections for repository,
-// execution, hooks and git/review, with save and cancel pinned below.
+// tasksSpaceForm renders the create/edit form: repository, bot, workspace
+// instructions, execution/delivery, and a collapsed advanced section for the
+// operator settings (hooks, retries, scheduling and timeout).
 func (a *App) tasksSpaceForm(t *tasksOverview) {
 	sf := t.sf
 	if sf == nil {
@@ -6532,6 +6550,9 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	if sf.argsSig == nil {
 		sf.argsSig = ui.NewSignal(sf.Args)
 	}
+	if sf.instrSig == nil {
+		sf.instrSig = ui.NewSignal(sf.Instructions)
+	}
 	if sf.concSig == nil {
 		sf.concSig = ui.NewSignal(sf.Concurrency)
 	}
@@ -6550,28 +6571,28 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	if sf.timeoutSig == nil {
 		sf.timeoutSig = ui.NewSignal(sf.TimeoutSeconds)
 	}
+	if sf.deliverySig == nil {
+		sf.deliverySig = ui.NewSignal(deliveryChoiceLabel(sf.Delivery))
+	}
+	if sf.advancedSig == nil {
+		sf.advancedSig = ui.NewSignal(sf.advancedOpen)
+	}
 	if sf.autoScheduleSig == nil {
 		sf.autoScheduleSig = ui.NewSignal(sf.AutoSchedule)
 	}
 	if sf.autoCommitSig == nil {
 		sf.autoCommitSig = ui.NewSignal(sf.AutoCommit)
 	}
-	if sf.autoMergeSig == nil {
-		sf.autoMergeSig = ui.NewSignal(sf.AutoMerge)
-	}
 	if sf.autoRetrySig == nil {
 		sf.autoRetrySig = ui.NewSignal(sf.AutoRetry)
 	}
-	if sf.humanReviewSig == nil {
-		sf.humanReviewSig = ui.NewSignal(sf.HumanReview)
-	}
 	nameSig, dirSig, branchSig := sf.nameSig, sf.dirSig, sf.branchSig
 	agentSig, concSig := sf.agentSig, sf.concSig
-	modelSig, argsSig := sf.modelSig, sf.argsSig
+	modelSig, argsSig, instrSig := sf.modelSig, sf.argsSig, sf.instrSig
 	setupSig, verifySig, cleanupSig := sf.setupSig, sf.verifySig, sf.cleanupSig
 	isoSig, timeoutSig := sf.isoSig, sf.timeoutSig
-	autoScheduleSig, autoCommitSig := sf.autoScheduleSig, sf.autoCommitSig
-	autoMergeSig, autoRetrySig, humanReviewSig := sf.autoMergeSig, sf.autoRetrySig, sf.humanReviewSig
+	deliverySig, advancedSig := sf.deliverySig, sf.advancedSig
+	autoScheduleSig, autoCommitSig, autoRetrySig := sf.autoScheduleSig, sf.autoCommitSig, sf.autoRetrySig
 	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) {
 		if v != sf.Name {
 			sf.Name = v
@@ -6598,6 +6619,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	})
 	ui.Watch(func() string { return modelSig.Get() }, func(v, _ string) { sf.Model = v })
 	ui.Watch(func() string { return argsSig.Get() }, func(v, _ string) { sf.Args = v })
+	ui.Watch(func() string { return instrSig.Get() }, func(v, _ string) { sf.Instructions = v })
 	ui.Watch(func() string { return concSig.Get() }, func(v, _ string) { sf.Concurrency = v })
 	ui.Watch(func() string { return setupSig.Get() }, func(v, _ string) { sf.Setup = v })
 	ui.Watch(func() string { return verifySig.Get() }, func(v, _ string) { sf.Verify = v })
@@ -6615,11 +6637,15 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 		sf.Isolation = "direct"
 	})
 	ui.Watch(func() string { return timeoutSig.Get() }, func(v, _ string) { sf.TimeoutSeconds = v })
+	ui.Watch(func() string { return deliverySig.Get() }, func(v, _ string) {
+		if d, ok := chooseByLabel(spaceDeliveryChoices, deliveryChoiceLabel, v); ok {
+			sf.Delivery = d
+		}
+	})
 	ui.Watch(func() bool { return autoScheduleSig.Get() }, func(v, _ bool) { sf.AutoSchedule = v })
 	ui.Watch(func() bool { return autoCommitSig.Get() }, func(v, _ bool) { sf.AutoCommit = v })
-	ui.Watch(func() bool { return autoMergeSig.Get() }, func(v, _ bool) { sf.AutoMerge = v })
 	ui.Watch(func() bool { return autoRetrySig.Get() }, func(v, _ bool) { sf.AutoRetry = v })
-	ui.Watch(func() bool { return humanReviewSig.Get() }, func(v, _ bool) { sf.HumanReview = v })
+	ui.Watch(func() bool { return advancedSig.Get() }, func(v, _ bool) { sf.advancedOpen = v })
 	titleKey := "tasks.space.edit"
 	if t.spaceEdit == "new" {
 		titleKey = "tasks.space.new"
@@ -6688,8 +6714,21 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				nameField.Children(func() {
 					a.spaceHint(S("tasks.space.nameHint"))
 				})
-				// Agent assignment: "" keeps the space's own kind/model below;
-				// picking a configured agent fills and locks the kind/model.
+				// Branch and bot share one row when there is room for two
+				// columns, and stack on a narrow window or a phone.
+				branch := a.taskSuggestions(branchSig, func() []string { return sf.branches })
+				branch.Label(S("tasks.space.branch")).Placeholder(S("tasks.space.branch"))
+				branch.Element = branch.Element.Style(s.Width(s.Fill))
+				branchField := a.spaceField("tasks.space.branch", branch)
+				branchField.Children(func() {
+					a.spaceHint(S("tasks.space.branchHint"))
+					if len(sf.branches) > 0 {
+						a.spaceHint(fmt.Sprintf(S("tasks.space.branchCount"), len(sf.branches)))
+					}
+				})
+
+				// Bot: pick a saved configuration or tune one for this space.
+				a.spaceSection("tasks.section.bot")
 				agentPickSig := sf.agentIDName
 				if agentPickSig == nil {
 					agentPickSig = ui.NewSignal(a.agentLabel(t, sf.AgentID))
@@ -6721,97 +6760,89 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 					}
 				})
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					pickField := a.taskSelectField("tasks.space.agent", agentPickSig, func() []string { return a.agentOptionLabels(t) })
+					pickField := a.taskSelectField("tasks.space.botPicker", agentPickSig, func() []string { return a.agentOptionLabels(t) })
 					pickField.Children(func() {
 						a.spaceHint(S("tasks.space.agentCustomHint"))
 					})
 				})
-				// Branch and agent share one row when there is room for two
-				// columns, and stack on a narrow window or a phone.
-				branchColumn := func() {
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-						branch := a.taskSuggestions(branchSig, func() []string { return sf.branches })
-						branch.Label(S("tasks.space.branch")).Placeholder(S("tasks.space.branch"))
-						branch.Element = branch.Element.Style(s.Width(s.Fill))
-						branchField := a.spaceField("tasks.space.branch", branch)
-						branchField.Children(func() {
-							a.spaceHint(S("tasks.space.branchHint"))
-							if len(sf.branches) > 0 {
-								a.spaceHint(fmt.Sprintf(S("tasks.space.branchCount"), len(sf.branches)))
-							}
-						})
-					})
-				}
 				assigned, hasAssigned := a.taskAgentByID(t, sf.AgentID)
-				agentColumn := func() {
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-						if hasAssigned && assigned.Kind != "" {
-							ui.Text(S("tasks.space.agent")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-							ui.Text(assigned.Kind).Style(s.FontSize(13), s.TextColor(a.pal.Text3))
-							return
-						}
-						agent := a.taskSuggestions(agentSig, func() []string { return taskAgentChoices })
-						agent.Label(S("tasks.space.agentKind")).Placeholder(S("tasks.space.agentKind"))
-						agent.Element = agent.Element.Style(s.Width(s.Fill))
-						agentField := a.spaceField("tasks.space.agentKind", agent)
-						agentField.Children(func() {
-							a.spaceHint(S("tasks.space.agentHint"))
-						})
-					})
-				}
-				if a.wideLayout && !a.phone() {
-					ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
-						branchColumn()
-						agentColumn()
-					})
+				if hasAssigned {
+					summary := assigned.Kind
+					if assigned.Model != "" {
+						summary += " · " + assigned.Model
+					}
+					if assigned.Args != "" {
+						summary += " · " + assigned.Args
+					}
+					if summary != "" {
+						a.spaceHint(summary)
+					}
 				} else {
-					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
-						branchColumn()
-						agentColumn()
-					})
-				}
-				modelColumn := func() {
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-						if hasAssigned && assigned.Model != "" {
-							ui.Text(S("tasks.space.model")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-							ui.Text(assigned.Model).Style(s.FontSize(13), s.TextColor(a.pal.Text3))
-							return
-						}
-						model := a.taskSuggestions(modelSig, func() []string { return sf.models })
-						model.Label(S("tasks.space.model")).Placeholder(S("tasks.space.modelDefault"))
-						model.Element = model.Element.Style(s.Width(s.Fill))
-						modelField := a.spaceField("tasks.space.model", model)
-						modelField.Children(func() {
-							hint := S("tasks.space.modelHint")
-							if sf.modelsBusy {
-								hint += " " + S("tasks.loading")
-							}
-							a.spaceHint(hint)
+					agentColumn := func() {
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+							agent := a.taskSuggestions(agentSig, func() []string { return taskAgentChoices })
+							agent.Label(S("tasks.space.agentKind")).Placeholder(S("tasks.space.agentKind"))
+							agent.Element = agent.Element.Style(s.Width(s.Fill))
+							agentField := a.spaceField("tasks.space.agentKind", agent)
+							agentField.Children(func() {
+								a.spaceHint(S("tasks.space.agentHint"))
+							})
 						})
-					})
-				}
-				argsColumn := func() {
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-						args := a.formInput(argsSig)
-						args.Placeholder(S("tasks.space.argsHint"))
-						argsField := a.spaceField("tasks.space.args", args)
-						argsField.Children(func() {
-							a.spaceHint(S("tasks.space.argsHint"))
+					}
+					modelColumn := func() {
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+							model := a.taskSuggestions(modelSig, func() []string { return sf.models })
+							model.Label(S("tasks.space.model")).Placeholder(S("tasks.space.modelDefault"))
+							model.Element = model.Element.Style(s.Width(s.Fill))
+							modelField := a.spaceField("tasks.space.model", model)
+							modelField.Children(func() {
+								hint := S("tasks.space.modelHint")
+								if sf.modelsBusy {
+									hint += " " + S("tasks.loading")
+								}
+								a.spaceHint(hint)
+							})
 						})
-					})
+					}
+					argsColumn := func() {
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+							args := a.formInput(argsSig)
+							args.Placeholder(S("tasks.space.argsHint"))
+							argsField := a.spaceField("tasks.space.args", args)
+							argsField.Children(func() {
+								a.spaceHint(S("tasks.space.argsHint"))
+							})
+						})
+					}
+					if a.wideLayout && !a.phone() {
+						ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+							agentColumn()
+							modelColumn()
+						})
+						ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(argsColumn)
+					} else {
+						ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+							agentColumn()
+							modelColumn()
+							argsColumn()
+						})
+					}
 				}
-				if a.wideLayout && !a.phone() {
-					ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
-						modelColumn()
-						argsColumn()
-					})
-				} else {
-					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
-						modelColumn()
-						argsColumn()
-					})
-				}
-				// Execution: isolation, concurrency, timeout and the run switches.
+
+				// Workspace instructions: shared context for every task here,
+				// sent as plain prompt text so it works with every bot tool.
+				a.spaceSection("tasks.section.instructions")
+				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+					instr := a.formTextArea(a.textArea(instrSig))
+					instr.Placeholder(S("tasks.space.instructionsHint"))
+					instr.Label(S("tasks.space.instructions"))
+					instr.Lines(3, 8)
+					instr.Element = instr.Element.Style(s.Width(s.Fill))
+					a.spaceHint(S("tasks.space.instructionsHint"))
+				})
+
+				// Execution & delivery: where a task runs, how many at once,
+				// and what happens to the result when the bot finishes.
 				a.spaceSection("tasks.section.run")
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 					isoField := a.taskSelectField("tasks.space.isolation", isoSig, func() []string {
@@ -6827,50 +6858,117 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 						}
 					})
 				})
-				concWrap := ui.Column().Style(s.Width(160))
-				if a.phone() {
-					concWrap = concWrap.Style(s.Width(s.Fill))
-				}
-				concWrap.Children(func() {
-					conc := a.formInput(concSig)
-					concField := a.spaceField("tasks.space.concurrency", conc)
-					concField.Children(func() {
-						a.spaceHint(S("tasks.space.concHint"))
+				concColumn := func() {
+					col := ui.Column().Style(s.Width(140))
+					if a.phone() {
+						col = col.Style(s.Width(s.Fill))
+					}
+					col.Children(func() {
+						conc := a.formInput(concSig)
+						concField := a.spaceField("tasks.space.concurrency", conc)
+						concField.Children(func() {
+							a.spaceHint(S("tasks.space.concHint"))
+						})
 					})
-				})
-				timeoutWrap := ui.Column().Style(s.Width(160))
-				if a.phone() {
-					timeoutWrap = timeoutWrap.Style(s.Width(s.Fill))
 				}
-				timeoutWrap.Children(func() {
-					timeout := a.formInput(timeoutSig)
-					timeout.Placeholder(S("tasks.space.timeoutOff"))
-					a.spaceField("tasks.space.timeout", timeout)
-				})
-				ui.Row().Style(s.Gap(Space16), s.Wrap(true), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					ui.Checkbox(autoScheduleSig, S("tasks.space.autoSchedule")).Style(s.FontSize(12))
-					ui.Checkbox(autoCommitSig, S("tasks.space.autoCommit")).Style(s.FontSize(12))
-					ui.Checkbox(autoRetrySig, S("tasks.space.autoRetry")).Style(s.FontSize(12))
-				})
-				// Hooks: the shell commands around a run, as multi-line
-				// editors so a longer command line is readable.
-				a.spaceSection("tasks.section.hooks")
-				a.spaceHint(S("tasks.space.hooksHint"))
-				setup := a.formTextArea(a.textArea(setupSig))
-				setup.Lines(2, 4)
-				a.spaceAreaField("tasks.space.setup", setup)
-				verify := a.formTextArea(a.textArea(verifySig))
-				verify.Lines(2, 4)
-				a.spaceAreaField("tasks.space.verify", verify)
-				cleanup := a.formTextArea(a.textArea(cleanupSig))
-				cleanup.Lines(2, 4)
-				a.spaceAreaField("tasks.space.cleanup", cleanup)
-				// Git / Review: what happens to a finished run's branch and
-				// whether a person accepts the result.
-				a.spaceSection("tasks.section.git")
-				ui.Row().Style(s.Gap(Space16), s.Wrap(true), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					ui.Checkbox(humanReviewSig, S("tasks.space.humanReview")).Style(s.FontSize(12))
-					ui.Checkbox(autoMergeSig, S("tasks.space.autoMerge")).Style(s.FontSize(12))
+				deliveryColumn := func() {
+					col := ui.Column().Style(s.Grow(1), s.MinWidth(0))
+					col.Children(func() {
+						delField := a.taskSelectField("tasks.space.delivery", deliverySig, func() []string {
+							return labelsOf(spaceDeliveryChoices, deliveryChoiceLabel)
+						})
+						delField.Children(func() {
+							a.spaceHint(S("tasks.space.deliveryHint"))
+						})
+					})
+				}
+				if a.wideLayout && !a.phone() {
+					ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+						concColumn()
+						deliveryColumn()
+					})
+				} else {
+					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+						concColumn()
+						deliveryColumn()
+					})
+				}
+
+				// Advanced: operator settings, folded away by default so the
+				// ordinary flow only shows the settings that matter.
+				ui.DynamicOn(func() bool { return advancedSig.Get() }, func(open bool) {
+					row := ui.ButtonBase().Style(
+						s.Width(s.Fill), s.Padding(Space8, Space8), s.Gap(Space8), s.Align(s.Center),
+						s.Radius(RadiusControl), s.Hover(s.Background(a.pal.hoverWash())),
+						ui.Animate(colourTransition()),
+					).Label(S("tasks.space.advanced"))
+					row.FocusRing(true)
+					row.OnClick(func() {
+						sf.advancedOpen = !open
+						advancedSig.Set(!open)
+					})
+					row.Children(func() {
+						a.disclosureChevron(open, 10)
+						ui.Text(S("tasks.space.advanced")).Style(
+							s.FontSize(FontBodySm), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+							s.Grow(1), s.MinWidth(0),
+						)
+						if !open {
+							if n := spaceAdvancedCount(sf); n > 0 {
+								ui.Text(fmt.Sprintf(S("tasks.space.advancedCount"), n)).Style(
+									s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true),
+								)
+							}
+						}
+					})
+					if !open {
+						a.spaceHint(S("tasks.space.advancedHint"))
+						return
+					}
+					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+						timeoutColumn := func() {
+							col := ui.Column().Style(s.Width(180))
+							if a.phone() {
+								col = col.Style(s.Width(s.Fill))
+							}
+							col.Children(func() {
+								timeout := a.formInput(timeoutSig)
+								timeout.Placeholder(S("tasks.space.timeoutOff"))
+								timeoutField := a.spaceField("tasks.space.timeout", timeout)
+								timeoutField.Children(func() {
+									a.spaceHint(S("tasks.space.timeoutHint"))
+								})
+							})
+						}
+						timeoutColumn()
+						ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+							ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+								ui.Checkbox(autoScheduleSig, S("tasks.space.autoSchedule")).Style(s.FontSize(12))
+								a.spaceHint(S("tasks.space.autoScheduleHint"))
+							})
+							ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+								ui.Checkbox(autoCommitSig, S("tasks.space.autoCommit")).Style(s.FontSize(12))
+								a.spaceHint(S("tasks.space.autoCommitHint"))
+							})
+							ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+								ui.Checkbox(autoRetrySig, S("tasks.space.autoRetry")).Style(s.FontSize(12))
+								a.spaceHint(S("tasks.space.autoRetryHint"))
+							})
+						})
+						// Hooks: the shell commands around a run. Kept in the
+						// advanced section; most spaces never need them.
+						a.spaceSection("tasks.section.hooks")
+						a.spaceHint(S("tasks.space.hooksHint"))
+						setup := a.formTextArea(a.textArea(setupSig))
+						setup.Lines(2, 4)
+						a.spaceAreaField("tasks.space.setup", setup)
+						verify := a.formTextArea(a.textArea(verifySig))
+						verify.Lines(2, 4)
+						a.spaceAreaField("tasks.space.verify", verify)
+						cleanup := a.formTextArea(a.textArea(cleanupSig))
+						cleanup.Lines(2, 4)
+						a.spaceAreaField("tasks.space.cleanup", cleanup)
+					})
 				})
 			})
 		})
@@ -6887,6 +6985,34 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 			})
 		})
 	})
+}
+
+// spaceAdvancedCount reports how many advanced settings differ from the
+// defaults, for the collapsed section's summary.
+func spaceAdvancedCount(sf *spaceForm) int {
+	n := 0
+	if strings.TrimSpace(sf.Setup) != "" {
+		n++
+	}
+	if strings.TrimSpace(sf.Verify) != "" {
+		n++
+	}
+	if strings.TrimSpace(sf.Cleanup) != "" {
+		n++
+	}
+	if v := strings.TrimSpace(sf.TimeoutSeconds); v != "" && v != "0" {
+		n++
+	}
+	if !sf.AutoSchedule {
+		n++
+	}
+	if !sf.AutoCommit {
+		n++
+	}
+	if sf.AutoRetry {
+		n++
+	}
+	return n
 }
 
 // taskNumberLabel is the short label on list and board cards: the task's
