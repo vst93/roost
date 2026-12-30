@@ -70,6 +70,7 @@ type Space struct {
 	AutoMerge      bool   `json:"auto_merge"`
 	HumanReview    bool   `json:"human_review"`
 	AutoRetry      bool   `json:"auto_retry"`
+	MaxAutoRetries int    `json:"max_auto_retries"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
 	// Archived hides the space from the pickers; its tasks and history stay.
 	Archived  bool      `json:"archived"`

@@ -1577,12 +1577,14 @@ func TestAgentSessionReplyPicksLastAssistantText(t *testing.T) {
 func TestAutoRetryRespectsSpaceSwitch(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
-		name      string
-		autoRetry bool
-		wantRuns  int
+		name       string
+		autoRetry  bool
+		maxRetries int
+		wantRuns   int
 	}{
-		{"off", false, 1},
-		{"on", true, 3},
+		{"off", false, 0, 1},
+		{"on", true, 0, 3},
+		{"on custom cap", true, 4, 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			herdr, sock := newFakeHerdrState(t)
@@ -1592,6 +1594,7 @@ func TestAutoRetryRespectsSpaceSwitch(t *testing.T) {
 			sp, err := st.CreateSpace(ctx, Space{
 				Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
 				Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoRetry: tc.autoRetry,
+				MaxAutoRetries: tc.maxRetries,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -1637,6 +1640,9 @@ func TestAutoRetryRespectsSpaceSwitch(t *testing.T) {
 			wantAuto := 0
 			if tc.autoRetry {
 				wantAuto = 2
+				if tc.maxRetries > 0 {
+					wantAuto = tc.maxRetries
+				}
 			}
 			if autoAttempts != wantAuto {
 				t.Fatalf("auto retry events = %d, want %d", autoAttempts, wantAuto)

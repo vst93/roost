@@ -191,8 +191,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 10 {
-		t.Fatalf("user_version = %d, want 10", version)
+	if version != 11 {
+		t.Fatalf("user_version = %d, want 11", version)
 	}
 	for _, table := range []string{"meta", "task_spaces", "tasks", "runs", "events"} {
 		var name string
@@ -210,8 +210,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store2.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 10 {
-		t.Fatalf("user_version after reopen = %d, want 10", version)
+	if version != 11 {
+		t.Fatalf("user_version after reopen = %d, want 11", version)
 	}
 }
 
@@ -416,12 +416,12 @@ func TestSpaceInstructionsMigrationFromV9(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read migrated space: %v", err)
 	}
-	if sp.Instructions != "" || sp.Name != "old" {
+	if sp.Instructions != "" || sp.Name != "old" || sp.MaxAutoRetries != 2 {
 		t.Fatalf("migrated space = %+v", sp)
 	}
 	var version int
-	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 10 {
-		t.Fatalf("user_version = %d err=%v, want 10", version, err)
+	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 11 {
+		t.Fatalf("user_version = %d err=%v, want 11", version, err)
 	}
 }
 
@@ -613,7 +613,7 @@ func TestSpaceSettingsDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if created.Isolation != "direct" || !created.AutoSchedule || !created.AutoCommit ||
-		created.AutoMerge || !created.HumanReview || created.AutoRetry {
+		created.AutoMerge || !created.HumanReview || created.AutoRetry || created.MaxAutoRetries != 2 {
 		t.Fatalf("new space defaults = %+v", created)
 	}
 	got, err := store.GetSpace(ctx, created.ID)
@@ -621,7 +621,7 @@ func TestSpaceSettingsDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Isolation != "direct" || !got.AutoSchedule || !got.AutoCommit ||
-		got.AutoMerge || !got.HumanReview || got.AutoRetry {
+		got.AutoMerge || !got.HumanReview || got.AutoRetry || got.MaxAutoRetries != 2 {
 		t.Fatalf("stored space defaults = %+v", got)
 	}
 
@@ -638,7 +638,7 @@ func TestSpaceSettingsDefaults(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if resp.Space.Isolation != "direct" || resp.Space.AutoMerge || !resp.Space.HumanReview || resp.Space.AutoRetry || !resp.Space.AutoCommit {
+	if resp.Space.Isolation != "direct" || resp.Space.AutoMerge || !resp.Space.HumanReview || resp.Space.AutoRetry || !resp.Space.AutoCommit || resp.Space.MaxAutoRetries != 2 {
 		t.Fatalf("http space defaults = %+v", resp.Space)
 	}
 }
