@@ -924,13 +924,14 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	target := spaceTarget(sp)
 
 	// Find the most recent earlier run of this task that had a workspace, so a
-	// retry can reuse its worktree and pane.
+	// retry can reuse its worktree and pane. Runs are ordered oldest first.
 	var prev *Run
 	if runs, err := m.st.ListRuns(ctx, task.ID); err == nil {
-		for i := range runs {
+		for i := len(runs) - 1; i >= 0; i-- {
 			r := runs[i]
 			if r.ID != run.ID && r.Workspace.Path != "" {
 				prev = &r
+				break
 			}
 		}
 	}
@@ -949,39 +950,23 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		}
 	} else {
 		wtPath := wsPath
-		if prev != nil && prev.Workspace.Path == wtPath && WorktreeValid(ctx, wtPath) {
-			baseSHA = prev.Workspace.BaseSHA
-			if baseSHA == "" {
-				baseSHA, _ = HeadSHA(ctx, wtPath)
-			}
-			reused = true
-		} else {
-			if _, err := os.Stat(wtPath); err == nil {
+		// Keep an existing worktree already on the task branch, including
+		// uncommitted work. Any other leftover at the task path is removed so
+		// git can recreate it from the existing branch or base ref.
+		if !worktreeOnBranch(ctx, wtPath, branch) {
+			if _, statErr := os.Stat(wtPath); statErr == nil {
 				_ = ForceRemoveWorktree(ctx, sp.BaseDir, wtPath)
 			}
-			if HasBranch(ctx, sp.BaseDir, branch) {
-				if sha, err := AddWorktreeForBranch(ctx, sp.BaseDir, wtPath, branch); err == nil {
-					baseSHA = sha
-					if prev != nil && prev.Workspace.BaseSHA != "" {
-						baseSHA = prev.Workspace.BaseSHA
-					}
-					reused = true
-				} else {
-					_ = ForceRemoveWorktree(ctx, sp.BaseDir, wtPath)
-					_ = DeleteBranch(ctx, sp.BaseDir, branch, target)
-				}
-			}
 		}
-		if !reused {
-			baseRef := reworkBaseRef(ctx, sp.BaseDir, target, prev)
-			baseSHA, err = CreateWorktree(ctx, sp.BaseDir, wtPath, branch, baseRef)
-			if err != nil {
-				// Worktree creation failures are not retried automatically.
-				m.failRun(ctx, &run, err.Error())
-				return
-			}
-		} else if baseSHA == "" {
-			baseSHA, _ = HeadSHA(ctx, wtPath)
+		baseRef := reworkBaseRef(ctx, sp.BaseDir, target, prev)
+		baseSHA, reused, err = EnsureWorktree(ctx, sp.BaseDir, wtPath, branch, baseRef)
+		if err != nil {
+			// Worktree creation failures are not retried automatically.
+			m.failRun(ctx, &run, err.Error())
+			return
+		}
+		if reused && prev != nil && prev.Workspace.BaseSHA != "" {
+			baseSHA = prev.Workspace.BaseSHA
 		}
 	}
 	run.Workspace.Path = wsPath

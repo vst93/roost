@@ -831,6 +831,66 @@ func TestSchedulerRetryRecreatesMissingPaneInSameWorktree(t *testing.T) {
 	}
 }
 
+func TestSchedulerReusesPrecreatedWorktreeOrBranch(t *testing.T) {
+	for _, mode := range []string{"worktree", "branch"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			repo, _ := initRepoWithCommit(t)
+			herdr, sock := newFakeHerdrState(t)
+			herdr.writeOnPrompt()
+			st, mod, dir := startScheduler(t, sock)
+
+			sp, err := st.CreateSpace(ctx, Space{
+				Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+				Isolation: "worktree", AutoSchedule: true, Delivery: "manual",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := createQueuedTask(t, st, sp.ID, "Retry with leftovers")
+			wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+			branch := "roost/task-" + task.ID
+			if mode == "worktree" {
+				gitIn(t, repo, "worktree", "add", "-b", branch, wt, "main")
+				if err := os.WriteFile(filepath.Join(wt, "preexisting.txt"), []byte("keep\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := runGit(ctx, repo, "branch", branch, "main"); err != nil {
+				t.Fatal(err)
+			}
+
+			runCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			mod.Start(runCtx)
+			defer mod.Close()
+
+			waitPrompted(t, herdr)
+			herdr.setStatus("idle")
+			waitTaskState(t, st, task.ID, StateReview)
+
+			runs, err := st.ListRuns(ctx, task.ID)
+			if err != nil || len(runs) == 0 {
+				t.Fatalf("runs = %+v err=%v", runs, err)
+			}
+			last := runs[len(runs)-1]
+			if strings.Contains(last.Error, "already exists") {
+				t.Fatalf("retry run error = %q", last.Error)
+			}
+			if last.Workspace.Path != wt || last.Workspace.Branch != branch {
+				t.Fatalf("workspace = %+v, want path %q branch %q", last.Workspace, wt, branch)
+			}
+			if !WorktreeValid(ctx, wt) || !HasBranch(ctx, repo, branch) {
+				t.Fatal("worktree or branch missing after reuse")
+			}
+			if mode == "worktree" {
+				if _, err := os.Stat(filepath.Join(wt, "preexisting.txt")); err != nil {
+					t.Fatalf("precreated worktree contents lost: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestSteerDeliveredToCurrentRun(t *testing.T) {
 	ctx := t.Context()
 	herdr, sock := newFakeHerdrState(t)
