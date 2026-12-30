@@ -609,6 +609,10 @@ func (a *App) openTasks() {
 		t = &tasksOverview{}
 		a.tasks = t
 	}
+	if !t.open && !a.phone() {
+		a.captureTasksTrigger()
+		a.tasksOpenAnim = true
+	}
 	t.open = true
 	a.confirm = confirmState{}
 	a.requestPanel = nil
@@ -936,6 +940,7 @@ func (a *App) closeTasks() {
 		return
 	}
 	a.tasks.open = false
+	a.tasksOpenAnim = false
 	a.tasks.sessionRev++
 	a.tasks.pendingSession = nil
 	a.tasks.rev++
@@ -2070,6 +2075,62 @@ func (a *App) tasksPageView() {
 	})
 }
 
+// tasksZoomDuration and tasksZoomEase time the desktop window's zoom from
+// the sidebar entry into its floating frame and back. The curve starts fast
+// and settles slowly, as a phone's app-open transition does, and opening and
+// closing share it so both directions feel like one motion.
+const tasksZoomDuration = 300 * time.Millisecond
+
+var tasksZoomEase = ui.CubicBezier(.2, .8, .3, 1)
+
+// captureTasksTrigger records where the sidebar Tasks entry last showed, so
+// the window can grow out of that box and, when closed, shrink back into it.
+func (a *App) captureTasksTrigger() {
+	if a.tasksTrigger.Valid() {
+		if r := a.tasksTrigger.Bounds(); r.W > 0 && r.H > 0 {
+			a.tasksTriggerRect = r
+			return
+		}
+	}
+	if a.tasksTriggerRect.W <= 0 || a.tasksTriggerRect.H <= 0 {
+		a.tasksTriggerRect = ui.Rect{W: 96, H: a.actionSize()}
+	}
+}
+
+// tasksTriggerBounds is the entry's box in a window h DIPs tall. The entry is
+// pinned to the bottom-left corner, so a resize while the window is open
+// still lands the zoom on the right spot.
+func (a *App) tasksTriggerBounds(h float32) ui.Rect {
+	r := a.tasksTriggerRect
+	if r.W <= 0 {
+		r.W = 96
+	}
+	if r.H <= 0 {
+		r.H = a.actionSize()
+	}
+	r.X = Space12
+	r.Y = h - (paneInset + Space4 + a.actionSize() + Space8) - r.H
+	return r
+}
+
+// tasksZoomPose is the pose that puts a window at its resting box (x0, y0,
+// pw, ph) into the entry's box, scaled from the top-left corner so it grows
+// to the right and up out of the sidebar.
+func tasksZoomPose(from ui.Rect, x0, y0, pw, ph float32) s.Transform {
+	sx, sy := float32(1), float32(1)
+	if pw > 0 {
+		sx = max(from.W/pw, 0.001)
+	}
+	if ph > 0 {
+		sy = max(from.H/ph, 0.001)
+	}
+	return s.Transform{
+		X: from.X - x0, Y: from.Y - y0,
+		ScaleX: sx, ScaleY: sy,
+		OriginX: s.Frac(0), OriginY: s.Frac(0),
+	}
+}
+
 // tasksWindowView draws the desktop floating window: nine tenths of the
 // window in each direction. Recompute the panel and scrim together on resize.
 func (a *App) tasksWindowView() {
@@ -2085,17 +2146,54 @@ func (a *App) tasksWindowView() {
 			return
 		}
 		pw, ph := w*0.9, h*0.9
+		x0, y0 := (w-pw)/2, (h-ph)/2
+		from := a.tasksTriggerBounds(h)
+		animateOpen := a.tasksOpenAnim
+		a.tasksOpenAnim = false
 		ui.Overlay(func() {
+			c := ui.Current()
+			reduce := ui.Untrack(c.Preferences).ReduceMotion
+			zoom := ui.Animation{Duration: tasksZoomDuration, Ease: tasksZoomEase}
 			// The window covers almost the whole app, so the backdrop has no
 			// room to show a blur through: a plain scrim is cheaper and looks
-			// the same.
-			back := a.overlayBackBlur(true, false)
-			back.Children(func() {
-				// The scrim around the window closes it: a click that lands
-				// outside the panel is a click on the page behind it.
-				a.tasksWindowDismissStrips(w, h, pw, ph)
+			// the same. Scrim and window are siblings directly under the
+			// overlay layer so the window can zoom while the scrim fades in
+			// place.
+			scrimColor := s.RGBA(0, 0, 0, .32)
+			if a.pal.isLight() {
+				scrimColor = s.RGBA(255, 255, 255, .22)
+			}
+			scrim := ui.Box().Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				s.Background(scrimColor),
+			).IgnoreInput(true)
+			if !reduce {
+				attrs := []s.Attr{ui.Animate(&ui.Transition{Animation: zoom, Opacity: true}), s.Exit(s.Opacity(0))}
+				if animateOpen {
+					attrs = append(attrs, s.Enter(s.Opacity(0)))
+				}
+				scrim = scrim.Style(attrs...)
+			}
+			// The window's frame holds the panel and the detail drawer, so the
+			// whole floating window zooms out of the sidebar entry and back.
+			win := ui.Column().Style(
+				s.Position(s.Absolute), s.Left(x0), s.Top(y0), s.Width(pw), s.Height(ph),
+				// The pose transition animates around the window's own top-left
+				// corner, so it grows rightward and upward out of the entry.
+				s.Origin(0, 0),
+			)
+			if !reduce {
+				pose := s.Pose(tasksZoomPose(from, x0, y0, pw, ph))
+				attrs := []s.Attr{ui.Animate(&ui.Transition{Animation: zoom, Pose: true}), s.Exit(pose)}
+				if animateOpen {
+					attrs = append(attrs, s.Enter(pose))
+				}
+				win = win.Style(attrs...)
+			}
+			win.Modal()
+			win.Children(func() {
 				panel := ui.Column().Style(
-					s.Width(pw), s.Height(ph),
+					s.Width(s.Fill), s.Height(s.Fill),
 					s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
 					s.Radius(RadiusPanel), s.Gap(0),
 					s.Overflow(s.Clip),
@@ -2124,8 +2222,8 @@ func (a *App) tasksWindowView() {
 					// dismisses: everything below the window header is covered
 					// by a scrim, and the drawer floats over that.
 					ui.Box().Style(
-						s.Position(s.Absolute), s.Left((w-pw)/2), s.Width(pw),
-						s.Top(func() float32 { return (h-ph)/2 + a.tasksHeaderH }),
+						s.Position(s.Absolute), s.Left(0), s.Width(pw),
+						s.Top(func() float32 { return a.tasksHeaderH }),
 						s.Height(func() float32 { return ph - a.tasksHeaderH }),
 						s.ZIndex(19),
 					).OnClick(func() { a.closeTaskDetail() })
@@ -2134,9 +2232,9 @@ func (a *App) tasksWindowView() {
 					if pw < tasksDrawerMin+tasksDrawerListMin {
 						handleW = 0
 					}
-					leftFn := func() float32 { return (w-pw)/2 + pw - a.tasksDrawerWidthNow() }
+					leftFn := func() float32 { return pw - a.tasksDrawerWidthNow() }
 					widthFn := func() float32 { return a.tasksDrawerWidthNow() }
-					topFn := func() float32 { return (h-ph)/2 + a.tasksHeaderH }
+					topFn := func() float32 { return a.tasksHeaderH }
 					heightFn := func() float32 { return ph - a.tasksHeaderH }
 					ui.Row().Style(
 						s.Position(s.Absolute),
@@ -2158,13 +2256,16 @@ func (a *App) tasksWindowView() {
 						})
 					})
 				})
-				// The drag ghost floats over everything in the window, the detail
-				// drawer included: it is the thing the pointer is holding.
-				ui.Box().Style(
-					s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.ZIndex(25),
-				).Ref(&a.taskGhost).IgnoreInput(true).DrawOver(func(p *ui.Painter, r ui.Rect) {
-					a.paintTaskDragGhost(p)
-				})
+			})
+			// The scrim around the window closes it: a click that lands
+			// outside the panel is a click on the page behind it.
+			a.tasksWindowDismissStrips(w, h, pw, ph)
+			// The drag ghost floats over everything in the window, the detail
+			// drawer included: it is the thing the pointer is holding.
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.ZIndex(25),
+			).Ref(&a.taskGhost).IgnoreInput(true).DrawOver(func(p *ui.Painter, r ui.Rect) {
+				a.paintTaskDragGhost(p)
 			})
 		})
 	})
@@ -6933,12 +7034,20 @@ func shortTaskID(id string) string {
 }
 
 // sidebarTasks floats the Tasks entry above the settings gear in the same
-// liquid glass, for the same reason: the sidebar list runs under it.
+// liquid glass, for the same reason: the sidebar list runs under it. The entry
+// is hidden while the desktop window is open, so the window appears to grow
+// out of it and shrink back into it as it closes.
 func (a *App) sidebarTasks() {
-	ui.DynamicOn(func() bool {
+	type key struct{ active, hidden bool }
+	ui.DynamicOn(func() key {
 		a.rev.Get()
-		return a.screen.Peek() == ScreenTasks
-	}, func(active bool) {
+		hidden := a.tasks != nil && a.tasks.open && !a.phone()
+		return key{active: a.screen.Peek() == ScreenTasks, hidden: hidden}
+	}, func(k key) {
+		if k.hidden {
+			a.tasksTrigger = ui.Element{}
+			return
+		}
 		surface := ui.Box().Style(s.Height(a.actionSize()), s.Radius(RadiusPill)).Material(a.pal.glassSurface(.62, .58))
 		surface = a.pal.Elevation(surface)
 		var trigger ui.Element
@@ -6951,7 +7060,7 @@ func (a *App) sidebarTasks() {
 				s.Pressed(s.Background(a.pal.pressWash())),
 				ui.Animate(colourTransition()),
 			}
-			if active {
+			if k.active {
 				attrs = append(attrs, s.Background(a.pal.Elevated))
 			}
 			trigger = ui.ButtonBase().Style(attrs...).Label(S("tasks.title")).Tooltip(S("tasks.title"))
@@ -6966,5 +7075,6 @@ func (a *App) sidebarTasks() {
 				a.openTasks()
 			})
 		})
+		a.tasksTrigger = trigger
 	})
 }

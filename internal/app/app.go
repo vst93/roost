@@ -501,6 +501,12 @@ type App struct {
 	tasksDrawerDragging bool
 	tasksDrawerStartX   float32
 	tasksDrawerStartW   float32
+	// tasksTrigger is the sidebar entry the desktop window zooms out of, and
+	// tasksTriggerRect the box it last showed in, so the window can shrink
+	// back to it even after the entry itself is hidden.
+	tasksTrigger     ui.Element
+	tasksTriggerRect ui.Rect
+	tasksOpenAnim    bool
 	// task drag: which ticket is being dragged from which stage, the stage
 	// under the pointer and the drop targets seen in the last paint.
 	taskDragID      string
