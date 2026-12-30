@@ -192,7 +192,6 @@ func TestPhoneStageDoesNotRaiseKeyboardOnOpenOrSplit(t *testing.T) {
 	if !tt.TextInputState().Active {
 		t.Fatal("double tap did not focus the terminal")
 	}
-	openPhoneTerminalMenu(t, tt)
 	if err := tt.Click(S("terminal.panes")); err != nil {
 		t.Fatal(err)
 	}
