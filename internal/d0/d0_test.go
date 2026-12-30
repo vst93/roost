@@ -95,6 +95,7 @@ var wantWriters = []string{
 	"internal/service/localdaemon_unix.go",
 	"internal/service/systemd.go",
 	"internal/store/platform_native.go",
+	"internal/tasks/delivery.go",
 	"internal/tasks/git.go",
 	"internal/tasks/localdaemon.go",
 	"internal/tasks/store.go",
