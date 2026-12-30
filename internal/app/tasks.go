@@ -611,9 +611,15 @@ func (a *App) openTasks() {
 		t = &tasksOverview{}
 		a.tasks = t
 	}
-	if !t.open && !a.phone() {
-		a.captureTasksTrigger()
-		a.tasksOpenAnim = true
+	if !t.open && !a.phone() && a.viewCtx.Load() != nil {
+		if a.tasksClosing {
+			// Reopened while shrinking: the window comes straight back rather
+			// than bouncing off the entry.
+			a.tasksClosing = false
+		} else {
+			a.captureTasksTrigger()
+			a.tasksOpenAnim = true
+		}
 	}
 	t.open = true
 	a.confirm = confirmState{}
@@ -946,14 +952,23 @@ func (a *App) closeTasks() {
 	if a.tasks == nil {
 		return
 	}
+	wasOpen := a.tasks.open
 	a.tasks.open = false
 	a.tasksOpenAnim = false
+	// The desktop window shrinks back into the sidebar entry before it is
+	// removed. Reduce Motion removes it at once instead.
+	if wasOpen && !a.phone() && !a.tasksClosing {
+		if c := a.viewCtx.Load(); c != nil && !ui.Untrack(c.Preferences).ReduceMotion {
+			a.tasksClosing = true
+		}
+	}
 	a.tasks.sessionRev++
 	a.tasks.pendingSession = nil
 	a.tasks.rev++
 	if a.screen.Peek() == ScreenTasks {
 		a.screen.Set(ScreenChat)
 	}
+	a.refreshTasksRunning()
 	a.refresh()
 }
 
@@ -2181,16 +2196,33 @@ func tasksZoomPose(from ui.Rect, x0, y0, pw, ph float32) s.Transform {
 
 // tasksWindowView draws the desktop floating window: nine tenths of the
 // window in each direction. Recompute the panel and scrim together on resize.
+//
+// The zoom between the sidebar entry and the resting window scales a light
+// schematic of the Tasks page rather than the page itself: the real content is
+// built only once the zoom settles, so no frame lays out or scales the whole
+// board, list and drawer. Closing mounts the same schematic on its own
+// non-modal layer so the sidebar entry is already back and clickable while the
+// window shrinks away.
 func (a *App) tasksWindowView() {
-	ui.DynamicOn(func() ui.Size {
+	type windowKey struct {
+		mode string
+		size ui.Size
+	}
+	ui.DynamicOn(func() windowKey {
 		a.rev.Get()
-		if a.tasks == nil || !a.tasks.open || a.phone() {
-			return ui.Size{}
+		if a.tasks == nil || a.phone() {
+			return windowKey{}
 		}
-		return ui.Current().Size().Get()
-	}, func(size ui.Size) {
-		w, h := size.Width, size.Height
-		if w <= 0 || h <= 0 {
+		switch {
+		case a.tasks.open:
+			return windowKey{mode: "open", size: ui.Current().Size().Get()}
+		case a.tasksClosing:
+			return windowKey{mode: "closing", size: ui.Current().Size().Get()}
+		}
+		return windowKey{}
+	}, func(key windowKey) {
+		w, h := key.size.Width, key.size.Height
+		if key.mode == "" || w <= 0 || h <= 0 {
 			return
 		}
 		pw, ph := w*0.9, h*0.9
@@ -2198,116 +2230,155 @@ func (a *App) tasksWindowView() {
 		from := a.tasksTriggerBounds(h)
 		animateOpen := a.tasksOpenAnim
 		a.tasksOpenAnim = false
-		ui.Overlay(func() {
-			c := ui.Current()
-			reduce := ui.Untrack(c.Preferences).ReduceMotion
-			zoom := ui.Animation{Duration: tasksZoomDuration, Ease: tasksZoomEase}
-			// The window covers almost the whole app, so the backdrop has no
-			// room to show a blur through: a plain scrim is cheaper and looks
-			// the same. Scrim and window are siblings directly under the
-			// overlay layer so the window can zoom while the scrim fades in
-			// place.
-			scrimColor := s.RGBA(0, 0, 0, .32)
-			if a.pal.isLight() {
-				scrimColor = s.RGBA(255, 255, 255, .22)
-			}
-			scrim := ui.Box().Style(
-				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
-				s.Background(scrimColor),
-			).IgnoreInput(true)
-			if !reduce {
-				attrs := []s.Attr{ui.Animate(&ui.Transition{Animation: zoom, Opacity: true}), s.Exit(s.Opacity(0))}
-				if animateOpen {
-					attrs = append(attrs, s.Enter(s.Opacity(0)))
+		reduce := ui.Untrack(ui.Current().Preferences).ReduceMotion
+		zoom := ui.Animation{Duration: tasksZoomDuration, Ease: tasksZoomEase}
+		closing := key.mode == "closing"
+		start := float32(1)
+		if animateOpen && !closing {
+			start = 0
+		}
+		progress := ui.NewAnimated(start, zoom)
+		if animateOpen && !closing {
+			progress.Set(1)
+		} else if closing {
+			progress.Set(0)
+		}
+		if closing {
+			ui.Watch(func() bool { return progress.Settled() }, func(settled, _ bool) {
+				if settled && progress.Target() == 0 {
+					a.tasksClosing = false
+					a.bump()
 				}
-				scrim = scrim.Style(attrs...)
-			}
-			// The window's frame holds the panel and the detail drawer, so the
-			// whole floating window zooms out of the sidebar entry and back.
+			})
+		}
+		scrimColor := s.RGBA(0, 0, 0, .32)
+		if a.pal.isLight() {
+			scrimColor = s.RGBA(255, 255, 255, .22)
+		}
+		zoomWin := func(children func()) ui.Element {
 			win := ui.Column().Style(
 				s.Position(s.Absolute), s.Left(x0), s.Top(y0), s.Width(pw), s.Height(ph),
-				// The pose transition animates around the window's own top-left
-				// corner, so it grows rightward and upward out of the entry.
+				// The pose is around the window's own top-left corner, so it
+				// grows rightward and upward out of the entry.
 				s.Origin(0, 0),
 			)
 			if !reduce {
-				pose := s.Pose(tasksZoomPose(from, x0, y0, pw, ph))
-				attrs := []s.Attr{ui.Animate(&ui.Transition{Animation: zoom, Pose: true}), s.Exit(pose)}
-				if animateOpen {
-					attrs = append(attrs, s.Enter(pose))
-				}
-				win = win.Style(attrs...)
+				win = win.Style(ui.LivePose(func() s.Transform {
+					return tasksZoomTransform(progress.Get(), from, x0, y0, pw, ph)
+				}))
 			}
-			win.Modal()
-			win.Children(func() {
-				panel := ui.Column().Style(
-					s.Width(s.Fill), s.Height(s.Fill),
-					s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
-					s.Radius(RadiusPanel), s.Gap(0),
-					s.Overflow(s.Clip),
-				).Role(ui.RoleDialog).Label(S("tasks.title"))
-				panel.Style(s.Shadow(s.BoxShadow{}))
-				panel.Children(func() {
-					a.tasksPageHeader()
-					a.tasksPageContent()
+			win.Children(children)
+			return win
+		}
+		// The window covers almost the whole app, so the backdrop has no room
+		// to show a blur through: a plain scrim is cheaper and looks the same.
+		scrim := func() ui.Element {
+			box := ui.Box().Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				s.Background(scrimColor),
+			).IgnoreInput(true)
+			return box.Style(ui.LiveOpacity(func() float32 { return progress.Get() }))
+		}
+		panelStyle := []s.Attr{
+			s.Width(s.Fill), s.Height(s.Fill),
+			s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+			s.Radius(RadiusPanel), s.Gap(0),
+			s.Overflow(s.Clip),
+		}
+		if closing {
+			ui.Overlay(func() {
+				scrim()
+				win := zoomWin(func() {
+					panel := ui.Column().Style(panelStyle...).Role(ui.RoleDialog).Label(S("tasks.title"))
+					panel.Style(s.Shadow(s.BoxShadow{}))
+					panel.Children(func() {
+						a.tasksZoomSkeleton()
+					})
 				})
-				ui.DynamicOn(func() string {
-					a.rev.Get()
-					t := a.tasks
-					if t == nil || t.task == "" {
-						return ""
-					}
-					// Key the drawer shell by the open task, not the whole
-					// tasks signature: a poll must not remake the detail and
-					// drop the follow-up composer's text client mid-composition.
-					return t.task
-				}, func(key string) {
-					if key == "" {
-						return
-					}
-					t := a.tasks
-					if t == nil {
-						return
-					}
-					// The area behind the drawer closes it, the way a popover
-					// dismisses: everything below the window header is covered
-					// by a scrim, and the drawer floats over that.
-					ui.Box().Style(
-						s.Position(s.Absolute), s.Left(0), s.Width(pw),
-						s.Top(func() float32 { return a.tasksHeaderH }),
-						s.Height(func() float32 { return ph - a.tasksHeaderH }),
-						s.ZIndex(19),
-					).OnClick(func() { a.closeTaskDetail() })
-					a.tasksDrawerSig = ui.NewSignal(a.tasksDrawerWidth())
-					handleW := float32(6)
-					if pw < tasksDrawerMin+tasksDrawerListMin {
-						handleW = 0
-					}
-					leftFn := func() float32 { return pw - a.tasksDrawerWidthNow() }
-					widthFn := func() float32 { return a.tasksDrawerWidthNow() }
-					topFn := func() float32 { return a.tasksHeaderH }
-					heightFn := func() float32 { return ph - a.tasksHeaderH }
-					ui.Row().Style(
-						s.Position(s.Absolute),
-						s.Left(func() float32 { return leftFn() - handleW }),
-						s.Top(topFn), s.Height(heightFn),
-						s.Width(func() float32 { return widthFn() + handleW }),
-						s.ZIndex(20), s.Align(s.Stretch),
-					).Children(func() {
-						if handleW > 0 {
-							a.tasksDrawerHandle()
+				win.IgnoreInput(true)
+			})
+			return
+		}
+		ui.Overlay(func() {
+			scrim()
+			// The window's frame holds the panel and the detail drawer, so the
+			// whole floating window zooms out of the sidebar entry and back.
+			win := zoomWin(func() {
+				ui.DynamicOn(func() bool {
+					return progress.Settled()
+				}, func(settled bool) {
+					panel := ui.Column().Style(panelStyle...).Role(ui.RoleDialog).Label(S("tasks.title"))
+					panel.Style(s.Shadow(s.BoxShadow{}))
+					panel.Children(func() {
+						if !settled {
+							a.tasksZoomSkeleton()
+							return
 						}
-						ui.Column().Style(
-							s.Grow(1), s.MinWidth(0), s.Padding(Space16), s.Gap(Space12),
-							s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
-							s.Radius(RadiusPanel), s.Shadow(s.BoxShadow{}),
-							s.MinHeight(0), s.Height(s.Fill),
+						a.tasksPageHeader()
+						a.tasksPageContent()
+					})
+					if !settled {
+						return
+					}
+					ui.DynamicOn(func() string {
+						a.rev.Get()
+						t := a.tasks
+						if t == nil || t.task == "" {
+							return ""
+						}
+						// Key the drawer shell by the open task, not the whole
+						// tasks signature: a poll must not remake the detail and
+						// drop the follow-up composer's text client mid-composition.
+						return t.task
+					}, func(key string) {
+						if key == "" {
+							return
+						}
+						t := a.tasks
+						if t == nil {
+							return
+						}
+						// The area behind the drawer closes it, the way a popover
+						// dismisses: everything below the window header is covered
+						// by a scrim, and the drawer floats over that.
+						ui.Box().Style(
+							s.Position(s.Absolute), s.Left(0), s.Width(pw),
+							s.Top(func() float32 { return a.tasksHeaderH }),
+							s.Height(func() float32 { return ph - a.tasksHeaderH }),
+							s.ZIndex(19),
+						).OnClick(func() { a.closeTaskDetail() })
+						a.tasksDrawerSig = ui.NewSignal(a.tasksDrawerWidth())
+						handleW := float32(6)
+						if pw < tasksDrawerMin+tasksDrawerListMin {
+							handleW = 0
+						}
+						leftFn := func() float32 { return pw - a.tasksDrawerWidthNow() }
+						widthFn := func() float32 { return a.tasksDrawerWidthNow() }
+						topFn := func() float32 { return a.tasksHeaderH }
+						heightFn := func() float32 { return ph - a.tasksHeaderH }
+						ui.Row().Style(
+							s.Position(s.Absolute),
+							s.Left(func() float32 { return leftFn() - handleW }),
+							s.Top(topFn), s.Height(heightFn),
+							s.Width(func() float32 { return widthFn() + handleW }),
+							s.ZIndex(20), s.Align(s.Stretch),
 						).Children(func() {
-							a.tasksDetailPanel(t)
+							if handleW > 0 {
+								a.tasksDrawerHandle()
+							}
+							ui.Column().Style(
+								s.Grow(1), s.MinWidth(0), s.Padding(Space16), s.Gap(Space12),
+								s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+								s.Radius(RadiusPanel), s.Shadow(s.BoxShadow{}),
+								s.MinHeight(0), s.Height(s.Fill),
+							).Children(func() {
+								a.tasksDetailPanel(t)
+							})
 						})
 					})
 				})
 			})
+			win.Modal()
 			// The scrim around the window closes it: a click that lands
 			// outside the panel is a click on the page behind it.
 			a.tasksWindowDismissStrips(w, h, pw, ph)
@@ -2328,6 +2399,88 @@ func (a *App) tasksWindowView() {
 				}
 				return bottom
 			}, 30)
+		})
+	})
+}
+
+// tasksZoomTransform places the window partway between the sidebar entry and
+// its resting box: progress 0 puts it in the entry, 1 leaves it untouched.
+func tasksZoomTransform(progress float32, from ui.Rect, x0, y0, pw, ph float32) s.Transform {
+	progress = min(max(progress, 0), 1)
+	start := tasksZoomPose(from, x0, y0, pw, ph)
+	return s.Transform{
+		X:       start.X * (1 - progress),
+		Y:       start.Y * (1 - progress),
+		ScaleX:  start.ScaleX + (1-start.ScaleX)*progress,
+		ScaleY:  start.ScaleY + (1-start.ScaleY)*progress,
+		OriginX: s.Frac(0), OriginY: s.Frac(0),
+	}
+}
+
+// tasksZoomSkeleton is the light stand-in shown while the window zooms: the
+// header, the sidebar and a board of blocks, cheap enough to scale every frame
+// where the real page would stutter.
+func (a *App) tasksZoomSkeleton() {
+	fill := a.pal.Elevated
+	soft := a.pal.Elevated.Alpha(.62)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(0)).Children(func() {
+		ui.Row().Style(
+			s.Width(s.Fill), s.Padding(Space4, Space16, Space4, Space16), s.Gap(Space8), s.Align(s.Center),
+		).Children(func() {
+			ui.Text(S("tasks.title")).Style(
+				s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
+			)
+			ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(soft))
+			ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(soft))
+		})
+		ui.Row().Style(
+			s.Padding(Space8, Space16, Space12, Space16), s.Gap(Space12),
+			s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch),
+		).Children(func() {
+			ui.Column().Style(
+				s.Width(190), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
+				s.Radius(RadiusCard), s.Background(a.pal.Bg.Alpha(.35)),
+			).Children(func() {
+				for _, pct := range []float32{72, 48, 58, 44, 66, 50} {
+					ui.Box().Style(s.Width(s.Percent(pct)), s.Height(12), s.Radius(6), s.Background(soft))
+				}
+			})
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(Space12), s.Gap(Space12)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					ui.Box().Style(s.Width(140), s.Height(16), s.Radius(8), s.Background(fill))
+					ui.Box().Style(s.Grow(1))
+					ui.Box().Style(s.Width(76), s.Height(26), s.Radius(RadiusPill), s.Background(fill))
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					for _, w := range []float32{56, 66, 52, 60} {
+						ui.Box().Style(s.Width(w), s.Height(20), s.Radius(RadiusPill), s.Background(soft))
+					}
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(Space12), s.Align(s.Stretch)).Children(func() {
+					for col := range 3 {
+						ui.Column().Style(
+							s.Grow(1), s.MinWidth(0), s.Gap(Space8), s.Padding(Space8),
+							s.Radius(RadiusCard), s.Background(a.pal.Bg.Alpha(.22)),
+						).Children(func() {
+							ui.Box().Style(s.Width(s.Percent(46)), s.Height(12), s.Radius(6), s.Background(fill))
+							cards := 2
+							if col == 1 {
+								cards = 3
+							}
+							for range cards {
+								ui.Column().Style(
+									s.Width(s.Fill), s.Padding(Space8), s.Gap(Space4),
+									s.Radius(RadiusControl), s.Background(fill),
+								).Children(func() {
+									ui.Box().Style(s.Width(s.Percent(74)), s.Height(9), s.Radius(4), s.Background(soft))
+									ui.Box().Style(s.Width(s.Percent(52)), s.Height(9), s.Radius(4), s.Background(soft))
+								})
+							}
+						})
+					}
+				})
+			})
 		})
 	})
 }
@@ -7305,6 +7458,7 @@ func shortTaskID(id string) string {
 // is hidden while the desktop window is open, so the window appears to grow
 // out of it and shrink back into it as it closes.
 func (a *App) sidebarTasks() {
+	a.watchTasksRunning()
 	type key struct{ active, hidden bool }
 	ui.DynamicOn(func() key {
 		a.rev.Get()
@@ -7317,6 +7471,16 @@ func (a *App) sidebarTasks() {
 		}
 		surface := ui.Box().Style(s.Height(a.actionSize()), s.Radius(RadiusPill)).Material(a.pal.glassSurface(.62, .58))
 		surface = a.pal.Elevation(surface)
+		surface.Draw(func(p *ui.Painter, r ui.Rect) { a.paintTasksEntryGlow(p, r) })
+		ui.Effect(func() {
+			if a.tasksRunning != nil {
+				a.tasksRunning.Get()
+			}
+			a.rev.Get()
+			if surface.Valid() {
+				surface.Repaint()
+			}
+		})
 		var trigger ui.Element
 		surface.Children(func() {
 			attrs := []s.Attr{
