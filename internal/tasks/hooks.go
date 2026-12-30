@@ -59,6 +59,7 @@ func runHook(ctx context.Context, dir, command string) (output string, ran bool,
 	cmd := exec.CommandContext(c, shell, args...)
 	cmd.Dir = dir
 	cmd.Env = os.Environ()
+	cmd.WaitDelay = 3 * time.Second
 	out := &cappedBuffer{limit: hookMaxOutput}
 	cmd.Stdout = out
 	cmd.Stderr = out
