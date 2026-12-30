@@ -2037,7 +2037,7 @@ var zh = map[string]string{
 	"tasks.spaces.confirm":          "确认删除",
 	"tasks.spaces.save":             "保存",
 	"tasks.spaces.empty":            "还没有任务空间。",
-	"tasks.spaces.running":          "%d 个任务运行中",
+	"tasks.spaces.running":          "%d 运行中",
 	"tasks.spaces.need":             "名称、目录、分支、Bot 必填。",
 	"tasks.space.name":              "名称",
 	"tasks.space.nameHint":          "默认取文件夹名。",

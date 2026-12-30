@@ -68,8 +68,8 @@ func TestTaskCardShowsTaskID(t *testing.T) {
 	}
 }
 
-// A space with running tasks carries an accent count badge; idle spaces show
-// none, and the badge clears when its last task stops.
+// A space with running tasks carries a quiet accent text count; idle spaces
+// show none, and the count clears when its last task stops.
 func TestTasksSidebarShowsRunningSpaceBadge(t *testing.T) {
 	a, tk := sidebarTestApp(t)
 	tk.spaces[0].Running = 41
@@ -81,8 +81,8 @@ func TestTasksSidebarShowsRunningSpaceBadge(t *testing.T) {
 		if _, ok := tt.AccessNamed(label); !ok {
 			t.Fatalf("missing running badge %q; texts = %q", label, tt.Texts())
 		}
-		if r, ok := tt.Find(fmt.Sprintf("%d", n)); !ok || r.W < 1 {
-			t.Fatalf("running count %d not visible", n)
+		if r, ok := tt.Find(label); !ok || r.W < 1 {
+			t.Fatalf("running count %q not visible", label)
 		}
 	}
 	if _, ok := tt.AccessNamed(fmt.Sprintf(S("tasks.spaces.running"), 0)); ok {
