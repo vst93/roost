@@ -53,8 +53,9 @@ type Options struct {
 	Current string
 	// Version pins the target version; empty means the newest release.
 	Version string
-	// Prereleases allows preview releases when Version is empty. Defaults to
-	// true when Current is itself a pre-release.
+	// Prereleases allows preview releases when Version is empty. Zero value
+	// (false) updates to stable releases only, even when Current is itself a
+	// pre-release; callers that want the preview channel set it explicitly.
 	Prereleases bool
 	// Mirror replaces the mirror list; SkipGitHub drops the direct GitHub try.
 	Mirror     string
@@ -270,7 +271,7 @@ func Latest(ctx context.Context, opts Options) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("release feed: %w", err)
 	}
-	rel, err := parseFeed(feed, opts.Prereleases || IsPrerelease(opts.Current))
+	rel, err := parseFeed(feed, opts.Prereleases)
 	if err != nil {
 		return "", err
 	}
