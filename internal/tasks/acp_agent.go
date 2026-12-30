@@ -713,7 +713,7 @@ func (m *Module) executeACPRun(ctx context.Context, run *Run, task Task, sp Spac
 	if prev != nil && prev.Session.Source == "acp" && prev.Session.Agent == kind && prev.Workspace.Path == run.Workspace.Path {
 		resumeID = prev.Session.Session
 	}
-	prompt, deliveredComments := m.promptForRun(ctx, task, sp, run.Workspace, instructions, resumeID != "")
+	prompt, fullPrompt, deliveredComments := m.promptForRunFull(ctx, task, sp, run.Workspace, instructions, resumeID != "")
 	if _, err := m.st.TransitionRun(ctx, run.ID, RunRunning, "prompting"); err != nil {
 		return
 	}
@@ -733,7 +733,6 @@ func (m *Module) executeACPRun(ctx context.Context, run *Run, task Task, sp Spac
 	entry := m.registerRunCancel(task.ID, run.ID, stop)
 	defer m.unregisterRunCancel(entry)
 
-	fullPrompt := withInstructions(buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), sp.Instructions, instructions)
 	delta := ""
 	if resumeID != "" && prompt != fullPrompt {
 		delta = prompt

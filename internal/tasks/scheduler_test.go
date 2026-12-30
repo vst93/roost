@@ -928,7 +928,10 @@ func TestSteerDeliveredToCurrentRun(t *testing.T) {
 	mod.reconcileSteers(ctx)
 	mod.reconcileSteers(ctx)
 	got := herdr.callsOf("agent.prompt")
-	if len(got) != 1 || got[0].Params["target"] != "p1" || got[0].Params["text"] != "check the migration" {
+	steerText, _ := got[0].Params["text"].(string)
+	if len(got) != 1 || got[0].Params["target"] != "p1" ||
+		!strings.Contains(steerText, "check the migration") ||
+		!strings.Contains(steerText, "current guidance") {
 		t.Fatalf("agent prompts: %+v", got)
 	}
 	if !taskHasEvent(t, st, tk.ID, "task.steer.delivered", func(p map[string]any) bool { seq, _ := p["steer_seq"].(float64); return seq > 0 }) {
@@ -1091,8 +1094,8 @@ func TestFollowupSendsOnlyNewInputInSameSession(t *testing.T) {
 	waitCallCount(t, herdr, "agent.prompt", 2)
 	prompts := herdr.callsOf("agent.prompt")
 	second, _ := prompts[1].Params["text"].(string)
-	if second != "再加一行" {
-		t.Fatalf("second prompt = %q, want only the new follow-up input", second)
+	if !strings.Contains(second, "再加一行") || !strings.Contains(second, "current instruction") {
+		t.Fatalf("second prompt = %q, want a framed follow-up instruction", second)
 	}
 	if strings.Contains(second, "Task:") || strings.Contains(second, "Write a line") || strings.Contains(second, "我是 pi，已完成。") {
 		t.Fatalf("second prompt repeated earlier context: %q", second)
