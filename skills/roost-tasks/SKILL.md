@@ -43,7 +43,8 @@ CLI — `-server`, `-token` and `-json` work before or after the subcommand:
 
 ```sh
 roostd tasks spaces create -name <name> -base-dir <repo> -agent <kind> -branch <target> \
-        [-concurrency 2] [-remote origin] [-auto-push] [-manual-accept]
+        [-concurrency 2] [-remote origin] [-auto-push] [-manual-accept] \
+        [-instructions "workspace prompt"] [-delivery auto|manual|none]
 roostd tasks spaces list | get <id> | delete <id>
 roostd tasks create -space <space> -title <title> [-body …] [-acceptance …] [-priority N] [-deps id,id]
 roostd tasks list [-space <id>] [-state <state>] [-limit N]
@@ -69,6 +70,8 @@ An agent going idle only triggers verification — it is not proof the ticket is
 
 - Runs each ticket in a fresh worktree on branch `roost/task-<id>`, created by roost under its own
   tasks directory, and records the base commit.
+- Prepends the space's workspace instructions (plain text, before the bot's own instructions) to every
+  task prompt, so project-wide conventions work with every bot tool.
 - Merges into the target branch in a roost-managed integration worktree, runs the space's `verify` hook
   there, and only then fast-forwards the target. No verify hook means "not verified", never "passed".
 - Never force-pushes and never rewrites a ref that the user's checkout has checked out and dirty; it

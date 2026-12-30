@@ -769,7 +769,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	run.State = RunRunning
 	run.Phase = "prompting"
 	paneID := run.Session.PaneID
-	prompt := withInstructions(buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), instructions)
+	prompt := withInstructions(buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), sp.Instructions, instructions)
 	if err := m.herdr.promptWhenReady(ctx, paneID, prompt, m.promptWait); err != nil {
 		if m.autoRetryInfra(ctx, &run, err) {
 			return

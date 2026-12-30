@@ -80,10 +80,24 @@ func truncateRunes(s string, n int) string {
 	return string(r[:n])
 }
 
-// withInstructions prepends an agent's fixed instructions to the prompt.
-func withInstructions(prompt, instructions string) string {
-	if strings.TrimSpace(instructions) == "" {
+// withInstructions prepends the workspace's shared instructions and the bot's
+// own instructions to the prompt. Both sections are plain text, so every bot
+// kind (pi, codex, claude) understands them without tool-specific files.
+func withInstructions(prompt, spaceInstructions, agentInstructions string) string {
+	var b strings.Builder
+	if s := strings.TrimSpace(spaceInstructions); s != "" {
+		b.WriteString("Workspace instructions:\n")
+		b.WriteString(s)
+		b.WriteString("\n\n")
+	}
+	if a := strings.TrimSpace(agentInstructions); a != "" {
+		b.WriteString("Agent instructions:\n")
+		b.WriteString(a)
+		b.WriteString("\n\n")
+	}
+	if b.Len() == 0 {
 		return prompt
 	}
-	return "Agent instructions:\n" + instructions + "\n\n" + prompt
+	b.WriteString(prompt)
+	return b.String()
 }

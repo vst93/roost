@@ -191,8 +191,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 9 {
-		t.Fatalf("user_version = %d, want 9", version)
+	if version != 10 {
+		t.Fatalf("user_version = %d, want 10", version)
 	}
 	for _, table := range []string{"meta", "task_spaces", "tasks", "runs", "events"} {
 		var name string
@@ -210,8 +210,8 @@ func TestOpenMigrates(t *testing.T) {
 	if err := store2.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 9 {
-		t.Fatalf("user_version after reopen = %d, want 9", version)
+	if version != 10 {
+		t.Fatalf("user_version after reopen = %d, want 10", version)
 	}
 }
 
@@ -364,6 +364,45 @@ func TestSpaceAndTaskDeliveryRoundTrip(t *testing.T) {
 	}
 	if oldSpace.Delivery != "manual" {
 		t.Fatalf("migrated delivery = %q, want manual", oldSpace.Delivery)
+	}
+}
+
+func TestSpaceInstructionsRoundTripAndValidation(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	sp := validSpace(t)
+	sp.Instructions = "  Follow AGENTS.md.  "
+	created, err := store.CreateSpace(ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Instructions != "Follow AGENTS.md." {
+		t.Fatalf("created instructions = %q", created.Instructions)
+	}
+	got, err := store.GetSpace(ctx, created.ID)
+	if err != nil || got.Instructions != "Follow AGENTS.md." {
+		t.Fatalf("got instructions = %q err=%v", got.Instructions, err)
+	}
+	got.Instructions = "Updated workspace rules."
+	updated, err := store.UpdateSpace(ctx, got)
+	if err != nil || updated.Instructions != "Updated workspace rules." {
+		t.Fatalf("updated instructions = %q err=%v", updated.Instructions, err)
+	}
+
+	long := validSpace(t)
+	long.Instructions = strings.Repeat("a", 4001)
+	if _, err := store.CreateSpace(ctx, long); err == nil {
+		t.Fatal("long instructions accepted")
+	} else {
+		var ve ValidationError
+		if !errors.As(err, &ve) || ve.Field != "instructions" {
+			t.Fatalf("long instructions err = %v", err)
+		}
 	}
 }
 
