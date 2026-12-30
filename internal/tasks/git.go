@@ -7,10 +7,19 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // gitBin is the only binary the tasks module may ever start (ADR-4).
 const gitBin = "git"
+
+// Git calls must never hang the integration lock forever. Local operations
+// get a generous ceiling and network operations a shorter one; tests may
+// shorten these to exercise cancellation.
+var (
+	gitCommandTimeout = 5 * time.Minute
+	gitNetworkTimeout = 2 * time.Minute
+)
 
 // RepoInfo is a read-only snapshot of a directory's git state.
 type RepoInfo struct {
@@ -38,12 +47,21 @@ type InitResult struct {
 // runGit runs the fixed git binary in dir and returns trimmed stdout. Failures
 // carry git's stderr, truncated so no long credential-bearing URL leaks.
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, gitBin, args...)
+	cctx, cancel := context.WithTimeout(ctx, gitCommandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, gitBin, args...)
 	cmd.Dir = dir
+	// Never let git wait on a credential prompt in the daemon, and do not let
+	// a surviving grandchild keep Wait blocked after cancellation.
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.WaitDelay = 3 * time.Second
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if cctx.Err() != nil {
+			return "", fmt.Errorf("git %s: %w", args[0], cctx.Err())
+		}
 		msg := strings.TrimSpace(stderr.String())
 		if r := []rune(msg); len(r) > 300 {
 			msg = string(r[:300])
@@ -504,7 +522,9 @@ func FetchBranch(ctx context.Context, repoDir, remote, branch string) (string, e
 		return "", fmt.Errorf("remote: must not be empty")
 	}
 	refspec := "+refs/heads/" + branch + ":refs/remotes/" + remote + "/" + branch
-	if _, err := runGit(ctx, repoDir, "fetch", "--no-tags", "--quiet", remote, refspec); err != nil {
+	nctx, cancel := context.WithTimeout(ctx, gitNetworkTimeout)
+	defer cancel()
+	if _, err := runGit(nctx, repoDir, "fetch", "--no-tags", "--quiet", remote, refspec); err != nil {
 		return "", err
 	}
 	sha, err := runGit(ctx, repoDir, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote+"/"+branch)
@@ -735,7 +755,9 @@ func pushTaskCommit(ctx context.Context, repoDir, remote, branch, sha string) (s
 		// A concurrent local commit must not be included in this delivery.
 		refspec = sha + ":refs/heads/" + branch
 	}
-	out, err := runGit(ctx, repoDir, "push", "--", remote, refspec)
+	nctx, cancel := context.WithTimeout(ctx, gitNetworkTimeout)
+	defer cancel()
+	out, err := runGit(nctx, repoDir, "push", "--", remote, refspec)
 	if err != nil {
 		msg := []rune(err.Error())
 		if len(msg) > 300 {

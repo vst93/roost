@@ -9,7 +9,21 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
+
+// deliveryOperationTimeout bounds one HTTP-triggered delivery after it is
+// detached from the request context. It covers a worst-case verify hook plus
+// git fetch/push and finalization.
+var deliveryOperationTimeout = 20 * time.Minute
+
+// detachedDeliveryContext keeps an HTTP-triggered merge/push running to
+// completion even when the client disconnects or its request deadline fires.
+// The work updates the repository and persists its result, so abandoning it
+// halfway would leave a partially applied merge for the next request.
+func detachedDeliveryContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), deliveryOperationTimeout)
+}
 
 // integLock returns the mutex serializing integration work in dir.
 func (m *Module) integLock(path string) *sync.Mutex {
@@ -424,7 +438,14 @@ func advanceTaskTarget(ctx context.Context, dir, target, base, commit string) er
 // run and task done (when they are not already) and cleans the run site up.
 // It is shared by automatic delivery, accept with auto-merge and manual merge.
 func (m *Module) completeDelivery(ctx context.Context, run *Run, task Task, sp Space) error {
-	if err := m.mergeWorktreeRun(ctx, run, task, sp); err != nil {
+	if run.Delivery.Integration == "merged" {
+		// A previous request may have merged and then timed out before
+		// finalizing the run/task or cleanup. Finish that work idempotently.
+		target := spaceTarget(sp)
+		if run.Delivery.TargetBranch != "" && run.Delivery.TargetBranch != target {
+			return fmt.Errorf("target branch changed since verification")
+		}
+	} else if err := m.mergeWorktreeRun(ctx, run, task, sp); err != nil {
 		return err
 	}
 	if run.State != RunDone {

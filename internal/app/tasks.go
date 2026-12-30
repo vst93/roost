@@ -218,8 +218,9 @@ func (a *App) discoverSSHTasks(src core.Source) (tasksEnv, error) {
 		}
 	}
 	dialCfg := a.sshConfig(src, addr, "")
+	// Do not set http.Client.Timeout: each call supplies its own context
+	// deadline, and a merge may legitimately outlive the short probe timeout.
 	hc := &http.Client{
-		Timeout: 8 * time.Second,
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, dialCfg)
@@ -1861,7 +1862,7 @@ func (a *App) taskAction(action string) {
 		candidate = t.runs[len(t.runs)-1].Delivery.CandidateSHA
 	}
 	t.detailRev++
-	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+	a.queueTaskCallWithTimeout(taskActionCallTimeout(action), func(ctx context.Context, cl *tasks.Client) error {
 		_, _, err := cl.TaskAction(ctx, id, action, candidate)
 		return err
 	}, func() {
@@ -3627,7 +3628,30 @@ func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task, number int) {
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
 }
 
+var (
+	taskCallTimeout = 10 * time.Second
+	// One minute beyond the server-side delivery operation timeout so a
+	// client deadline never wins the race against a completing merge.
+	taskDeliveryCallTimeout = 21 * time.Minute
+)
+
+// taskActionCallTimeout gives delivery actions (merge, accept/approve with
+// auto-merge, push, conflict follow-up) time for git fetch/push and a verify
+// hook instead of the short timeout used by ordinary state actions.
+func taskActionCallTimeout(action string) time.Duration {
+	switch action {
+	case "approve", "accept", "merge", "push", "resolve_conflict":
+		return taskDeliveryCallTimeout
+	default:
+		return taskCallTimeout
+	}
+}
+
 func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok func()) {
+	a.queueTaskCallWithTimeout(taskCallTimeout, call, ok)
+}
+
+func (a *App) queueTaskCallWithTimeout(timeout time.Duration, call func(context.Context, *tasks.Client) error, ok func()) {
 	t := a.tasks
 	if t == nil || t.busy {
 		return
@@ -3648,7 +3672,7 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok 
 		parent = context.Background()
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		err := call(ctx, cl)
@@ -3973,7 +3997,7 @@ func (a *App) moveTaskAction(id, state string) {
 
 // acceptTaskAction accepts a review task from a card menu and reloads the list.
 func (a *App) acceptTaskAction(id string) {
-	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+	a.queueTaskCallWithTimeout(taskDeliveryCallTimeout, func(ctx context.Context, cl *tasks.Client) error {
 		_, err := cl.AcceptTask(ctx, id)
 		return err
 	}, func() { a.toast(S("tasks.action.accept")) })
