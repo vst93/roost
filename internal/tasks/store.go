@@ -113,7 +113,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 9 {
+	if version >= 10 {
 		return nil
 	}
 	tx, err := s.db.Begin()
