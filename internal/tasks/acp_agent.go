@@ -582,7 +582,7 @@ func (s *acpRunState) request(w *acpWire, id json.RawMessage, method string, par
 	}
 }
 
-func (m *Module) runACPAgent(ctx context.Context, run *Run, task Task, sp Space, kind, model, args, prompt, resumeID string) (string, string, error) {
+func (m *Module) runACPAgent(ctx context.Context, run *Run, task Task, sp Space, kind, model, args, prompt, delta, resumeID string) (string, string, error) {
 	tr, err := openACPTransport(ctx, kind, args, run.Workspace.Path)
 	if err != nil {
 		return "", "", err
@@ -657,6 +657,9 @@ func (m *Module) runACPAgent(ctx context.Context, run *Run, task Task, sp Space,
 		return sessionID, "", err
 	}
 
+	if resumeID != "" && sessionID == resumeID && strings.TrimSpace(delta) != "" {
+		prompt = delta
+	}
 	state.begin(sessionID)
 	params := map[string]any{
 		"sessionId": sessionID,
@@ -704,13 +707,13 @@ func (m *Module) runACPAgent(ctx context.Context, run *Run, task Task, sp Space,
 // executeACPRun runs one DSH or generic ACP task run to completion and feeds
 // the result through the same delivery pipeline as herdr runs.
 func (m *Module) executeACPRun(ctx context.Context, run *Run, task Task, sp Space, kind, model, args, instructions string, prev *Run) {
-	prompt := withInstructions(buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), sp.Instructions, instructions)
 	run.Session.Source = "acp"
 	run.Session.Agent = kind
 	resumeID := ""
 	if prev != nil && prev.Session.Source == "acp" && prev.Session.Agent == kind && prev.Workspace.Path == run.Workspace.Path {
 		resumeID = prev.Session.Session
 	}
+	prompt, deliveredComments := m.promptForRun(ctx, task, sp, run.Workspace, instructions, resumeID != "")
 	if _, err := m.st.TransitionRun(ctx, run.ID, RunRunning, "prompting"); err != nil {
 		return
 	}
@@ -730,7 +733,12 @@ func (m *Module) executeACPRun(ctx context.Context, run *Run, task Task, sp Spac
 	m.registerRunCancel(task.ID, run.ID, stop)
 	defer m.unregisterRunCancel(task.ID, run.ID)
 
-	sessionID, reply, err := m.runACPAgent(runCtx, run, task, sp, kind, model, args, prompt, resumeID)
+	fullPrompt := withInstructions(buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), sp.Instructions, instructions)
+	delta := ""
+	if resumeID != "" && prompt != fullPrompt {
+		delta = prompt
+	}
+	sessionID, reply, err := m.runACPAgent(runCtx, run, task, sp, kind, model, args, fullPrompt, delta, resumeID)
 	if err != nil {
 		if ctx.Err() != nil {
 			return
@@ -756,6 +764,7 @@ func (m *Module) executeACPRun(ctx context.Context, run *Run, task Task, sp Spac
 		m.failRun(ctx, run, err.Error())
 		return
 	}
+	m.markCommentsDelivered(ctx, task, run, deliveredComments)
 	if sessionID != "" {
 		run.Session.Session = sessionID
 	}

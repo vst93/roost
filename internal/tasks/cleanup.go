@@ -64,7 +64,7 @@ func (m *Module) cleanupRun(ctx context.Context, run *Run, sp Space) {
 	}
 	branch := "roost/task-" + run.TaskID
 	if run.Delivery.Integration != "unmerged" && HasBranch(ctx, sp.BaseDir, branch) {
-		if err := DeleteBranch(ctx, sp.BaseDir, branch); err != nil {
+		if err := DeleteBranch(ctx, sp.BaseDir, branch, spaceTarget(sp)); err != nil {
 			fail("delete_branch", err)
 			return
 		}

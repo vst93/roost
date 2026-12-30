@@ -380,7 +380,7 @@ func (a *App) taskDetailEvents(t *tasksOverview) {
 	var visible []tasks.Event
 	for i := len(t.events) - 1; i >= 0; i-- {
 		ev := t.events[i]
-		if ev.Kind == "task.steer.delivered" {
+		if ev.Kind == "task.steer.delivered" || ev.Kind == "task.comment.delivered" {
 			continue
 		}
 		if t.eventFilter == "messages" && !taskMessage(ev.Kind) || t.eventFilter == "issues" && !taskIssue(ev) {
@@ -435,7 +435,7 @@ func (a *App) taskEventLook(kind string) (string, s.Color) {
 		return S("tasks.ev.comment"), a.pal.Text2
 	case "task.steer":
 		return S("tasks.ev.steer"), a.pal.Text2
-	case "task.steer.delivered":
+	case "task.steer.delivered", "task.comment.delivered":
 		return S("tasks.ev.delivered"), a.pal.Text3
 	case "task.retry":
 		return S("tasks.ev.retryLabel"), a.pal.Working
@@ -533,9 +533,7 @@ func (a *App) taskEventBody(t *tasksOverview, ev tasks.Event) string {
 		}
 		return line
 	case "task.created":
-		if title := payloadField(ev.Payload, "title"); title != "" {
-			return title
-		}
+		return a.taskCreatedText(t, ev)
 	case "task.comment":
 		return payloadField(ev.Payload, "text")
 	case "task.steer":
@@ -581,6 +579,22 @@ func (a *App) taskEventBody(t *tasksOverview, ev tasks.Event) string {
 		return clipRunes(strings.Join(parts, " · "), 160)
 	}
 	return ""
+}
+
+// taskCreatedText is what the task said when it was filed: the whole
+// description, which the timeline is the only place to read back. Events
+// recorded before the payload carried a body fall back to the open task's own
+// text, and a task filed without one keeps the title it was given.
+func (a *App) taskCreatedText(t *tasksOverview, ev tasks.Event) string {
+	if body := strings.TrimSpace(payloadField(ev.Payload, "body")); body != "" {
+		return body
+	}
+	if t.detail != nil && t.detail.ID == ev.TaskID {
+		if body := strings.TrimSpace(t.detail.Body); body != "" {
+			return body
+		}
+	}
+	return payloadField(ev.Payload, "title")
 }
 
 func (a *App) taskSteerStatus(t *tasksOverview, ev tasks.Event) string {
@@ -656,7 +670,9 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 			if body == "" {
 				return
 			}
-			if taskMessage(ev.Kind) && !inRun {
+			// The created entry carries the task's description, and a long message
+			// reads the same way: a bubble that collapses to a preview.
+			if (taskMessage(ev.Kind) || ev.Kind == "task.created") && !inRun {
 				ui.Column().Style(
 					s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8, Space12), s.Radius(RadiusControl), s.Background(a.pal.Elevated),
 				).Children(func() {

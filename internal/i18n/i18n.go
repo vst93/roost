@@ -595,8 +595,9 @@ var en = map[string]string{
 	"tasks.session.closedHint":       "Conversation closed. It stays in the history list.",
 	"tasks.openSession.missing":      "Session not found — it may have been closed.",
 	"tasks.conflict.title":           "Merge conflict",
-	"tasks.conflict.hint":            "The target branch was left untouched. Resolve the conflict in the session, then retry the merge.",
+	"tasks.conflict.hint":            "The target branch was left untouched. Let the AI resolve it in the session, or resolve it yourself and retry the merge.",
 	"tasks.conflict.retry":           "Retry merge",
+	"tasks.conflict.resolve":         "Resolve with AI",
 	"tasks.integrationHint.unmerged": "Not merged into the target branch yet.",
 
 	"tasks.card.open":         "Open details",
@@ -2124,8 +2125,9 @@ var zh = map[string]string{
 	"tasks.session.closedHint":       "对话已关闭，可在历史列表中查看。",
 	"tasks.openSession.missing":      "找不到会话，可能已关闭。",
 	"tasks.conflict.title":           "合并冲突",
-	"tasks.conflict.hint":            "目标分支未被改动。在会话里解决冲突后重试合并。",
+	"tasks.conflict.hint":            "目标分支未被改动。可以让 AI 在当前会话里解决冲突，或手动解决后重试合并。",
 	"tasks.conflict.retry":           "重试合并",
+	"tasks.conflict.resolve":         "让 AI 解决",
 	"tasks.integrationHint.unmerged": "尚未合并到目标分支。",
 
 	"tasks.card.open":         "打开详情",

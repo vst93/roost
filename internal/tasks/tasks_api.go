@@ -47,7 +47,7 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 	// request must see the first one's persisted merge or push result.
 	if mod != nil {
 		switch action {
-		case "accept", "approve", "merge", "push":
+		case "accept", "approve", "merge", "push", "resolve_conflict":
 			mu := mod.integLock("task:" + id)
 			mu.Lock()
 			defer mu.Unlock()
@@ -300,6 +300,50 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"task": task})
+	case "resolve_conflict":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		task, err := st.GetTask(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		switch task.State {
+		case StateQueued, StateRunning, StateIntegrating:
+			writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: task is already running", task.State))
+			return
+		}
+		if mod == nil {
+			writeError(w, http.StatusNotImplemented, "unsupported", "delivery is not available")
+			return
+		}
+		sp, err := st.GetSpace(ctx, task.SpaceID)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		runs, err := st.ListRuns(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		if len(runs) == 0 {
+			writeError(w, http.StatusConflict, "conflict", "no merge conflict to resolve")
+			return
+		}
+		run := runs[len(runs)-1]
+		if run.Delivery.Integration != "conflict" {
+			writeError(w, http.StatusConflict, "conflict", "no merge conflict to resolve")
+			return
+		}
+		updated, ev, err := mod.resolveConflict(ctx, task, sp, run)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": updated, "event": ev})
 	case "push":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
