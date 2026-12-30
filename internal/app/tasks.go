@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -380,6 +381,10 @@ type tasksOverview struct {
 	// filter is the chosen state ("", all), "needs" (review or blocked), or a
 	// state name; query is the title/id search.
 	filter string
+	// sortKey and sortDir mirror the saved card ordering for the current
+	// render, so card helpers do not reread settings for every row.
+	sortKey string
+	sortDir string
 	// view is "" or "list" for the ticket list, "board" for the board,
 	// "queue" for the queue view, "inbox" for the inbox view.
 	view      string
@@ -2041,8 +2046,73 @@ func (a *App) filteredTasks(t *tasksOverview) []tasks.Task {
 		}
 		out = append(out, tk)
 	}
-	sortTaskCards(out)
+	t.sortKey, t.sortDir = a.taskSort()
+	sortTaskCardsBy(out, t.sortKey, t.sortDir)
 	return out
+}
+
+// Task card ordering choices. The empty key keeps the existing stage/queue
+// order; the others sort by one explicit dimension and a direction.
+const (
+	taskSortDefault  = ""
+	taskSortID       = "id"
+	taskSortCreated  = "created"
+	taskSortUpdated  = "updated"
+	taskSortPriority = "priority"
+)
+
+var taskSortOptions = []string{taskSortDefault, taskSortID, taskSortCreated, taskSortUpdated, taskSortPriority}
+
+func validTaskSortKey(key string) bool {
+	for _, opt := range taskSortOptions {
+		if key == opt {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeTaskSortDir(dir string) string {
+	if dir == "asc" {
+		return "asc"
+	}
+	return "desc"
+}
+
+// taskSort reads the saved ordering from settings. An empty key is the default
+// stage/queue order; an invalid saved key falls back to it.
+func (a *App) taskSort() (key, dir string) {
+	dir = "desc"
+	if a.settings == nil {
+		return "", dir
+	}
+	st := a.settings.Get()
+	if validTaskSortKey(st.TasksSort) {
+		key = st.TasksSort
+	}
+	return key, normalizeTaskSortDir(st.TasksSortDir)
+}
+
+// setTaskSort saves the chosen ordering and repaints the task view.
+func (a *App) setTaskSort(key, dir string) {
+	if a.settings == nil {
+		return
+	}
+	if !validTaskSortKey(key) {
+		key = taskSortDefault
+	}
+	dir = normalizeTaskSortDir(dir)
+	if err := a.settings.Update(func(st *store.Settings) {
+		st.TasksSort = key
+		st.TasksSortDir = dir
+	}); err != nil {
+		a.toastErr(err.Error())
+		return
+	}
+	if a.tasks != nil {
+		a.tasks.sortKey, a.tasks.sortDir = key, dir
+	}
+	a.refresh()
 }
 
 func sortTaskCards(out []tasks.Task) {
@@ -2058,6 +2128,68 @@ func sortTaskCards(out []tasks.Task) {
 		}
 		return x.StageRank < y.StageRank
 	})
+}
+
+// sortTaskCardsBy orders cards by an explicit dimension. The sort is stable,
+// so equal values keep the server's order; unknown timestamps always sit last
+// whichever direction is chosen.
+func sortTaskCardsBy(out []tasks.Task, key, dir string) {
+	if key == "" || !validTaskSortKey(key) {
+		sortTaskCards(out)
+		return
+	}
+	desc := normalizeTaskSortDir(dir) == "desc"
+	sort.SliceStable(out, func(i, j int) bool {
+		x, y := out[i], out[j]
+		if key == taskSortCreated || key == taskSortUpdated {
+			tx, ty := x.CreatedAt, y.CreatedAt
+			if key == taskSortUpdated {
+				tx, ty = x.UpdatedAt, y.UpdatedAt
+			}
+			if tx.IsZero() != ty.IsZero() {
+				return !tx.IsZero()
+			}
+		}
+		c := compareTaskCards(x, y, key)
+		if c == 0 {
+			return false
+		}
+		if desc {
+			return c > 0
+		}
+		return c < 0
+	})
+}
+
+func compareTaskCards(x, y tasks.Task, key string) int {
+	switch key {
+	case taskSortID:
+		if c := cmp.Compare(x.Number, y.Number); c != 0 {
+			return c
+		}
+		return strings.Compare(x.ID, y.ID)
+	case taskSortCreated:
+		return compareTaskTime(x.CreatedAt, y.CreatedAt)
+	case taskSortUpdated:
+		return compareTaskTime(x.UpdatedAt, y.UpdatedAt)
+	case taskSortPriority:
+		if c := cmp.Compare(x.Priority, y.Priority); c != 0 {
+			return c
+		}
+		return strings.Compare(x.ID, y.ID)
+	}
+	return 0
+}
+
+func compareTaskTime(x, y time.Time) int {
+	switch {
+	case x.Before(y):
+		return -1
+	case x.After(y):
+		return 1
+	default:
+		return 0
+	}
 }
 
 // needsYou reports whether a task is waiting on a person: blocked or in review.
@@ -2708,6 +2840,7 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "side:%t:%t:%s:%s|", st.TasksSpacesCollapsed, st.TasksAgentsCollapsed,
 			strings.Join(st.TasksSpaceOrder, ","), strings.Join(st.TasksAgentOrder, ","))
 		fmt.Fprintf(&b, "bcols:%s|", strings.Join(st.TasksBoardColumns, ","))
+		fmt.Fprintf(&b, "tsort:%s:%s|", st.TasksSort, st.TasksSortDir)
 	}
 	if t.host != nil {
 		fmt.Fprintf(&b, "h:%t:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued)
@@ -2976,6 +3109,7 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 			// leaving a hole beside a fixed-width box.
 			search.Element = search.Element.Style(s.Grow(1), s.MinWidth(200), s.MaxWidth(280), s.Height(36))
 		}
+		a.tasksSortButton(t)
 		if boardColumns {
 			a.tasksBoardColumnsButton(t)
 		}
@@ -2988,6 +3122,95 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 			newBtn.OnClick(func() { a.openTaskCreate() })
 		}
 	})
+}
+
+// taskSortLabel names one ordering choice for the sort menu and button.
+func taskSortLabel(key string) string {
+	if key == "" {
+		return S("tasks.sort.default")
+	}
+	return S("tasks.sort." + key)
+}
+
+func taskSortDisplay(key string) string {
+	if key == "" {
+		return S("tasks.sort")
+	}
+	return taskSortLabel(key)
+}
+
+func taskSortDirectionLabel(dir string) string {
+	if normalizeTaskSortDir(dir) == "asc" {
+		return S("tasks.sort.asc")
+	}
+	return S("tasks.sort.desc")
+}
+
+// taskSortMenu lists the ordering dimensions and direction, with a check on
+// the current choice. Ties keep the server order and timestamps are shown on
+// cards while a time ordering is active.
+func (a *App) taskSortMenu(t *tasksOverview) func(*appMenu) {
+	return func(m *appMenu) {
+		key, dir := a.taskSort()
+		for _, opt := range taskSortOptions {
+			opt := opt
+			m.Item(taskSortLabel(opt)).Checked(key == opt).OnClick(func() {
+				a.setTaskSort(opt, dir)
+			})
+		}
+		m.Separator()
+		m.Item(S("tasks.sort.asc")).Checked(dir == "asc").OnClick(func() { a.setTaskSort(key, "asc") })
+		m.Item(S("tasks.sort.desc")).Checked(dir == "desc").OnClick(func() { a.setTaskSort(key, "desc") })
+	}
+}
+
+// tasksSortButton is the desktop filter row's sort menu trigger. It shows the
+// active dimension and direction without taking the search field's room.
+func (a *App) tasksSortButton(t *tasksOverview) {
+	key, dir := a.taskSort()
+	display := taskSortDisplay(key)
+	label := S("tasks.sort.menu")
+	tip := label + " · " + display + " · " + taskSortDirectionLabel(dir)
+	btn := a.button("").Label(label).Tooltip(tip).Style(
+		s.MinHeight(0), s.Height(36), s.Padding(Space4, Space8), s.NoShrink(true),
+	)
+	btn = btn.Children(func() {
+		ink := a.pal.Text2
+		if key != "" {
+			ink = a.pal.AccentText
+		}
+		ui.Row().Style(s.Gap(Space4), s.Align(s.Center)).Children(func() {
+			ui.Text(display).Style(
+				s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(ink),
+				s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
+			)
+			if key != "" {
+				glyph := "arrow-down"
+				if normalizeTaskSortDir(dir) == "asc" {
+					glyph = "arrow-up"
+				}
+				ui.Icon(icon(glyph)).Style(s.Width(10), s.Height(10), s.TextColor(ink), s.NoShrink(true))
+			}
+		})
+	})
+	a.menuButton(btn, a.taskSortMenu(t))
+}
+
+// tasksPhoneSortButton is the compact sort key beside the phone search field;
+// the current direction also tints the arrow so the active ordering is visible
+// without opening the menu.
+func (a *App) tasksPhoneSortButton(t *tasksOverview) {
+	key, dir := a.taskSort()
+	glyph := "arrow-down"
+	if key != "" && normalizeTaskSortDir(dir) == "asc" {
+		glyph = "arrow-up"
+	}
+	label := S("tasks.sort.menu")
+	btn := a.glassIconSquare(glyph, label, phoneTasksControlH)
+	if key != "" {
+		btn = btn.Style(s.TextColor(a.pal.AccentText))
+	}
+	a.menuButton(btn, a.taskSortMenu(t))
 }
 
 // effectiveTasksView resolves the unset view: the board is the default for a
@@ -3826,6 +4049,52 @@ func taskCardRef(tk tasks.Task) string {
 	return taskNumberLabel(tk)
 }
 
+// taskCardTimeMark is the compact timestamp shown on cards when the list is
+// sorted by created or updated time: the matching time only, with the full
+// timestamp kept in the tooltip so cards do not grow another line.
+func taskCardTimeMark(tk tasks.Task, sortKey string) (short, tooltip string) {
+	var when time.Time
+	var label string
+	switch sortKey {
+	case taskSortCreated:
+		when, label = tk.CreatedAt, S("tasks.card.created")
+	case taskSortUpdated:
+		when, label = tk.UpdatedAt, S("tasks.card.updated")
+	default:
+		return "", ""
+	}
+	if when.IsZero() {
+		return "", ""
+	}
+	local := when.Local()
+	shortDate := local.Format("01-02 15:04")
+	if local.Year() != time.Now().Year() {
+		shortDate = local.Format("2006-01-02 15:04")
+	}
+	return label + " " + shortDate, label + " " + local.Format("2006-01-02 15:04:05")
+}
+
+func taskCardRefForSort(tk tasks.Task, sortKey string) (ref, tooltip string) {
+	ref = taskCardRef(tk)
+	short, tip := taskCardTimeMark(tk, sortKey)
+	if short == "" {
+		return ref, ""
+	}
+	return ref + " · " + short, tip
+}
+
+// taskDetailTimes formats both recorded stamps for the detail view.
+func taskDetailTimes(tk tasks.Task) string {
+	var parts []string
+	if !tk.CreatedAt.IsZero() {
+		parts = append(parts, S("tasks.card.created")+" "+tk.CreatedAt.Local().Format("2006-01-02 15:04"))
+	}
+	if !tk.UpdatedAt.IsZero() {
+		parts = append(parts, S("tasks.card.updated")+" "+tk.UpdatedAt.Local().Format("2006-01-02 15:04"))
+	}
+	return strings.Join(parts, " · ")
+}
+
 // taskCardMore is the small "⋯" control on a board or list card: it opens the
 // card's move menu without taking width from the title.
 func (a *App) taskCardMore(t *tasksOverview, tk tasks.Task) ui.Element {
@@ -4008,7 +4277,11 @@ func (a *App) taskCard(t *tasksOverview, tk tasks.Task) {
 				if tk.HasChanges {
 					a.taskFilesMark()
 				}
-				ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				ref, refTip := taskCardRefForSort(tk, t.sortKey)
+				refEl := ui.Text(ref).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				if refTip != "" {
+					refEl = refEl.Tooltip(refTip)
+				}
 			})
 			if tk.Priority > 0 {
 				ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
@@ -4088,7 +4361,11 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 			if reply := a.tasks.lastReply[tk.ID]; reply != "" {
 				ui.Text("· "+taskReplySummary(reply)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			}
-			ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(2))
+			ref, refTip := taskCardRefForSort(tk, t.sortKey)
+			refEl := ui.Text(ref).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(2))
+			if refTip != "" {
+				refEl = refEl.Tooltip(refTip)
+			}
 		})
 	})
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
@@ -4559,6 +4836,14 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 				}
 				ui.ScrollView().Ref(&a.taskViewport).Key("tasks-cards").TrackScroll(t.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 					ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+						if t.sortKey != "" {
+							// An explicit ordering is global, so a flat list keeps it
+							// instead of hiding it behind lifecycle group headings.
+							for _, tk := range visible {
+								a.taskListCard(t, tk, queueNumbers[tk.ID])
+							}
+							return
+						}
 						// Empty targets must not push the source out from under the pointer.
 						var empty []func()
 						for _, st := range taskStateOrder {
@@ -4645,6 +4930,9 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 			a.taskProgressRing(t, *d, 22)
 			ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
 		})
+		if times := taskDetailTimes(*d); times != "" {
+			ui.Text(times).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
+		}
 		a.taskDetailActions(t)
 	})
 	if d == nil {
@@ -5096,7 +5384,11 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 				ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 			})
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				ref, refTip := taskCardRefForSort(tk, t.sortKey)
+				refEl := ui.Text(ref).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				if refTip != "" {
+					refEl = refEl.Tooltip(refTip)
+				}
 				if tk.HasChanges {
 					a.taskFilesMark()
 				}
@@ -5349,7 +5641,10 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	if d.Priority != 0 {
 		meta += fmt.Sprintf(" · p%d", d.Priority)
 	}
-	ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+	if times := taskDetailTimes(*d); times != "" {
+		meta += " · " + times
+	}
+	ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 	if len(d.Deps) > 0 {
 		labels := make([]string, 0, len(d.Deps))
 		for _, id := range d.Deps {

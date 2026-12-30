@@ -293,6 +293,7 @@ func (a *App) tasksPhoneFilterRow(t *tasksOverview) {
 			filterBtn = filterBtn.Style(s.TextColor(a.pal.AccentText))
 		}
 		a.menuButton(filterBtn, a.tasksPhoneFilterMenu(t, counts))
+		a.tasksPhoneSortButton(t)
 		if effectiveTasksView(t.view) == "board" {
 			a.tasksBoardColumnsButton(t)
 		}
@@ -410,7 +411,7 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 func (a *App) tasksPhoneCards(t *tasksOverview, visible []tasks.Task) {
 	ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, Space12, 0)).Children(func() {
-			grouped := t.filter == "" || t.filter == "needs"
+			grouped := (t.filter == "" || t.filter == "needs") && t.sortKey == ""
 			if !grouped {
 				for _, tk := range visible {
 					a.tasksPhoneCard(t, tk)
@@ -489,6 +490,9 @@ func (a *App) tasksPhoneCardMeta(t *tasksOverview, tk tasks.Task) string {
 	state := a.taskStateLabel(tk.State)
 	if el := a.taskListElapsed(t, tk); el != "" {
 		state += " " + el
+	}
+	if short, _ := taskCardTimeMark(tk, t.sortKey); short != "" {
+		state += " · " + short
 	}
 	if tk.Priority > 0 {
 		state += fmt.Sprintf(" · P%d", tk.Priority)
@@ -690,6 +694,9 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 						a.taskProgressRing(t, *d, 22)
 						ui.Text(d.Title).Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
 					})
+					if times := taskDetailTimes(*d); times != "" {
+						ui.Text(times).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
+					}
 					if d.State == tasks.StateRunning {
 						ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(11), s.TextColor(a.pal.AccentText), s.MaxLines(1))
 					}
