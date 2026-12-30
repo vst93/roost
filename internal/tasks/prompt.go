@@ -30,6 +30,7 @@ func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 func buildContinuationPrompt(t Task, sp Space, ws Workspace, current string, notes []string) string {
 	var b strings.Builder
 	b.WriteString("You are continuing an existing task in a fresh session; the earlier conversation is no longer available, so the task background and earlier context are included below. Treat the person's latest message as the current instruction.\n\n")
+	b.WriteString(taskOrientation(t, sp))
 	writeReplyLanguage(&b, sp.ReplyLanguage)
 	b.WriteString("Current request from the person:\n")
 	b.WriteString(strings.TrimSpace(current))
@@ -38,19 +39,19 @@ func buildContinuationPrompt(t Task, sp Space, ws Workspace, current string, not
 	writeTaskPromptContent(&b, t)
 	writeWorkspacePromptContent(&b, sp, ws)
 	writePromptNotes(&b, "Previous context:", notes)
-	b.WriteString(taskOrientation(t, sp))
 	writeDeliveryGuidance(&b, t, sp)
 	return b.String()
 }
 
-// taskOrientation gives the agent a short, non-coercive frame: this is task
-// execution in a workspace rather than an aimless chat, but asking the person
-// is still allowed when it is genuinely needed.
+// taskOrientation gives the agent a short, direct frame: this is task
+// execution in a workspace rather than an aimless chat. The request block is
+// the whole instruction, so the agent should carry it out rather than stop to
+// ask for next steps; being blocked is reported in the final message.
 func taskOrientation(t Task, sp Space) string {
 	if DeliveryFor(t, sp) == "none" {
-		return "You are handling a task for the person in this workspace. Treat this as a task session, not a general chat: stay focused on the task and answer it directly. Ask the person if you genuinely need clarification.\n\n"
+		return "You are handling a task for the person in this workspace. Treat this as a task session, not a general chat: the request is the complete instruction, so answer it directly. Do not wait for confirmation or further instructions; if something is unclear, inspect the workspace and proceed with the most reasonable interpretation.\n\n"
 	}
-	return "You are working on a software development task for the person in this repository. Treat this as a task session, not a general chat: carry the task out in the workspace and make reasonable decisions on your own. You may still ask the person when you genuinely need clarification or a decision.\n\n"
+	return "You are working on a software development task for the person in this repository. Treat this as a task session, not a general chat: the request is the complete instruction, so carry it out in the workspace now and make reasonable decisions on your own. Do not stop to ask for confirmation or wait for further instructions; if something is unclear, inspect the repository and proceed with the most reasonable interpretation.\n\n"
 }
 
 // buildFollowUpPrompt frames new input in an existing conversation so it is
@@ -68,20 +69,21 @@ func writeTaskPromptContent(b *strings.Builder, t Task) {
 	title := strings.TrimSpace(t.Title)
 	body := strings.TrimSpace(t.Body)
 	// A task with no title of its own gets its title cut from the first line
-	// of its body. Sending that snippet back as "Task:" and then repeating the
-	// body under "Description:" wastes tokens and makes the agent treat the
-	// first line as a separate instruction, so the body itself is the task.
+	// of its body. Sending that snippet back as "Task request:" and then
+	// repeating the body under "Description:" wastes tokens and makes the
+	// agent treat the first line as a separate instruction, so the body itself
+	// is the task.
 	if title != "" && title == titleFromBody(t.Body) {
 		title = ""
 	}
 	if title != "" {
-		b.WriteString("Task: ")
+		b.WriteString("Task request: ")
 		b.WriteString(title)
 		b.WriteString("\n\n")
 	}
 	if body != "" {
 		if title == "" {
-			b.WriteString("Task:\n")
+			b.WriteString("Task request:\n")
 		} else {
 			b.WriteString("Description:\n")
 		}
@@ -136,14 +138,14 @@ func writeDeliveryGuidance(b *strings.Builder, t Task, sp Space) {
 		} else {
 			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will open it for review before merging. Do not push.\n")
 		}
-		b.WriteString("When you are done, stop and give a short summary of what changed.")
+		b.WriteString("Once the task is complete, stop and give a short summary of what changed.")
 	default:
 		if direct {
 			b.WriteString("Leave the result as a commit on this branch (or as uncommitted changes in the working tree). Do not push.\n")
 		} else {
 			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will merge it into the target branch for you. Do not push.\n")
 		}
-		b.WriteString("When you are done, stop and give a short summary of what changed.")
+		b.WriteString("Once the task is complete, stop and give a short summary of what changed.")
 	}
 	b.WriteString("\n")
 }
@@ -174,7 +176,7 @@ func buildConflictPrompt(sp Space, run Run) string {
 	}
 	b.WriteString(", merge ")
 	b.WriteString(target)
-	b.WriteString(" into the task branch, resolve all conflicts while keeping both sides' intended changes, and commit the result. Do not push. When you are done, stop and give a short summary of what changed.")
+	b.WriteString(" into the task branch, resolve all conflicts while keeping both sides' intended changes, and commit the result. Do not push. Once the merge is complete, stop and give a short summary of what changed.")
 	return b.String()
 }
 
