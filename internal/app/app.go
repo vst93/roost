@@ -575,6 +575,9 @@ type App struct {
 	md                         markdown.Options
 	replyMarkdown              markdown.Options
 	userMarkdown               markdown.Options
+	timelineTheme              *markdown.Theme
+	timelineReplyMarkdown      markdown.Options
+	timelineUserMarkdown       markdown.Options
 	folded                     map[string]bool
 	quickOpen                  *ui.Signal[bool]
 	quickHoverSuppressed       bool
@@ -2181,6 +2184,16 @@ func (a *App) applyMarkdown() {
 		}
 		a.codeBlock(b)
 	}
+	// Timeline messages are a preview of the conversation, so they use a
+	// smaller reading scale than the transcript while keeping its colors and
+	// Markdown behaviour.
+	a.timelineTheme = timelineMarkdownTheme(a.md.Theme)
+	a.timelineReplyMarkdown.Theme = a.timelineTheme
+	a.timelineReplyMarkdown.Block = a.markdownDiagnostic
+	a.timelineReplyMarkdown.CodeBlock = a.replyMarkdown.CodeBlock
+	a.timelineUserMarkdown.Theme = a.timelineTheme
+	a.timelineUserMarkdown.CodeBlock = a.codeBlock
+	a.timelineUserMarkdown.PreserveLineBreaks = true
 }
 func S(key string) string {
 	return i18n.S(key)
