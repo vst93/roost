@@ -101,9 +101,17 @@ func (m *Module) cleanupRunWith(ctx context.Context, run *Run, sp Space, retry, 
 			// roost-owned branch; there is no merged commit to point at.
 			err = DeleteBranchForce(ctx, sp.BaseDir, branch)
 		default:
-			// Judge merged status against the local target branch, not
-			// HEAD or remote-tracking refs.
-			err = DeleteBranch(ctx, sp.BaseDir, branch, spaceTarget(sp))
+			// A merged run records the exact commit that contains the task
+			// branch. Local target may lag behind when its checkout had
+			// conflicting uncommitted files, but the branch is still merged.
+			if run.Delivery.Integration == "merged" && run.Delivery.FinalSHA != "" &&
+				IsAncestor(ctx, sp.BaseDir, "refs/heads/"+branch, run.Delivery.FinalSHA) {
+				err = DeleteBranchForce(ctx, sp.BaseDir, branch)
+			} else {
+				// Judge merged status against the local target branch, not
+				// HEAD or remote-tracking refs.
+				err = DeleteBranch(ctx, sp.BaseDir, branch, spaceTarget(sp))
+			}
 		}
 		if err != nil {
 			fail("delete_branch", err)

@@ -472,7 +472,7 @@ func TestAdvanceTargetPreservesIgnoredFiles(t *testing.T) {
 	}
 }
 
-func TestDirtyTargetCheckoutBlocks(t *testing.T) {
+func TestDirtyTargetCheckoutDoesNotBlock(t *testing.T) {
 	ctx := context.Background()
 	repo, mainBefore := initRepoWithCommit(t)
 	sock := agentHerdr(t, func(workDir string) {
@@ -483,7 +483,7 @@ func TestDirtyTargetCheckoutBlocks(t *testing.T) {
 			t.Errorf("dirty write: %v", err)
 		}
 	})
-	st, mod, _ := startScheduler(t, sock)
+	st, mod, dir := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "dirty", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
 		ManualAccept: false, Isolation: "worktree", AutoSchedule: true, AutoMerge: true, HumanReview: false,
@@ -499,20 +499,33 @@ func TestDirtyTargetCheckoutBlocks(t *testing.T) {
 	mod.Start(runCtx)
 	defer mod.Close()
 
-	waitTaskState(t, st, task.ID, StateBlocked)
+	waitTaskState(t, st, task.ID, StateDone)
 	runs, err := st.ListRuns(ctx, task.ID)
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs = %+v err=%v", runs, err)
 	}
 	run := runs[0]
-	if !strings.Contains(run.Delivery.Note, "dirty") {
-		t.Fatalf("delivery note = %q, want dirty", run.Delivery.Note)
+	if run.Delivery.Integration != "merged" {
+		t.Fatalf("delivery = %+v, want merged", run.Delivery)
 	}
-	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
-		t.Fatalf("main moved to %s while target was dirty (was %s)", got, mainBefore)
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got == mainBefore {
+		t.Fatal("main did not advance when only unrelated untracked files were present")
 	}
-	if _, err := os.Stat(filepath.Join(repo, "untracked.txt")); err != nil {
-		t.Fatalf("untracked file was removed: %v", err)
+	if got, err := os.ReadFile(filepath.Join(repo, "untracked.txt")); err != nil || string(got) != "x\n" {
+		t.Fatalf("untracked file = %q (%v), want preserved", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "auto.txt")); err != nil {
+		t.Fatalf("merged file missing from target checkout: %v", err)
+	}
+	// The throwaway merge worktree is gone.
+	entries, err := os.ReadDir(filepath.Join(dir, "integration"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.Contains(e.Name(), "-merge-") {
+			t.Fatalf("temporary merge worktree left behind: %s", e.Name())
+		}
 	}
 }
 
@@ -676,5 +689,243 @@ func TestAutoPushDefaultsToOriginWhenRemoteEmpty(t *testing.T) {
 		return p["remote"] == "origin" && p["sha"] == run.Delivery.FinalSHA
 	}) {
 		t.Fatal("auto push wrote no task.pushed event with remote and sha")
+	}
+}
+
+func TestMergeFetchesLatestRemoteAndPreservesLocalEdits(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	bare := t.TempDir()
+	gitIn(t, bare, "init", "--bare")
+	gitIn(t, repo, "remote", "add", "origin", bare)
+	if _, err := PushBranch(ctx, repo, "origin", "main"); err != nil {
+		t.Fatalf("PushBranch: %v", err)
+	}
+	gitIn(t, bare, "symbolic-ref", "HEAD", "refs/heads/main")
+
+	// Another clone advances the remote target behind this checkout's back.
+	otherParent := t.TempDir()
+	other := filepath.Join(otherParent, "other")
+	gitIn(t, otherParent, "clone", bare, other)
+	gitIn(t, other, "config", "--local", "user.name", "Other")
+	gitIn(t, other, "config", "--local", "user.email", "other@example.com")
+	if err := os.WriteFile(filepath.Join(other, "remote.txt"), []byte("from remote\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, other, "add", "-A")
+	gitIn(t, other, "commit", "-m", "remote advance")
+	gitIn(t, other, "push", "origin", "main")
+
+	// Local checkout is dirty with an unrelated tracked edit and an untracked file.
+	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("local edit\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "untracked.txt"), []byte("keep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "task.txt"), []byte("task\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, dir := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "remote-latest", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Remote: "origin", AutoPush: true, Isolation: "worktree", AutoSchedule: true,
+		AutoMerge: true, HumanReview: false, Hooks: Hooks{Verify: "true"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Merge on latest remote")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+	waitTaskState(t, st, task.ID, StateDone)
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if run.Delivery.Integration != "merged" || !run.Delivery.Pushed {
+		t.Fatalf("delivery = %+v, want merged and pushed", run.Delivery)
+	}
+	if got := strings.TrimSpace(gitIn(t, bare, "rev-parse", "refs/heads/main")); got != run.Delivery.FinalSHA {
+		t.Fatalf("remote main = %s, want %s", got, run.Delivery.FinalSHA)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "show", "main:remote.txt")); got != "from remote" {
+		t.Fatalf("merge did not include latest remote commit: %q", got)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "show", "main:task.txt")); got != "task" {
+		t.Fatalf("merged task file = %q", got)
+	}
+	if got, err := os.ReadFile(filepath.Join(repo, "a.txt")); err != nil || string(got) != "local edit\n" {
+		t.Fatalf("local edit = %q (%v), want preserved", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "untracked.txt")); err != nil {
+		t.Fatalf("untracked file removed: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "integration"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.Contains(e.Name(), "-merge-") {
+			t.Fatalf("temporary merge worktree left behind: %s", e.Name())
+		}
+	}
+}
+
+func TestMergeSucceedsWhenLocalCheckoutConflictsWithRemote(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	bare := t.TempDir()
+	gitIn(t, bare, "init", "--bare")
+	gitIn(t, repo, "remote", "add", "origin", bare)
+	if _, err := PushBranch(ctx, repo, "origin", "main"); err != nil {
+		t.Fatalf("PushBranch: %v", err)
+	}
+	gitIn(t, bare, "symbolic-ref", "HEAD", "refs/heads/main")
+
+	otherParent := t.TempDir()
+	other := filepath.Join(otherParent, "other")
+	gitIn(t, otherParent, "clone", bare, other)
+	gitIn(t, other, "config", "--local", "user.name", "Other")
+	gitIn(t, other, "config", "--local", "user.email", "other@example.com")
+	if err := os.WriteFile(filepath.Join(other, "a.txt"), []byte("remote\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, other, "add", "-A")
+	gitIn(t, other, "commit", "-m", "remote changes a.txt")
+	gitIn(t, other, "push", "origin", "main")
+	remoteSHA := strings.TrimSpace(gitIn(t, bare, "rev-parse", "refs/heads/main"))
+	localBefore := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main"))
+
+	// Uncommitted local edit conflicts with the incoming remote change.
+	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("local dirty\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "task.txt"), []byte("task\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, dir := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "conflict-dirty", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Remote: "origin", AutoPush: true, Isolation: "worktree", AutoSchedule: true,
+		AutoMerge: true, HumanReview: false, Hooks: Hooks{Verify: "true"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Merge despite dirty conflict")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+	waitTaskState(t, st, task.ID, StateDone)
+	waitEventKind(t, st, task.ID, "cleanup.done")
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if run.Delivery.Integration != "merged" || !run.Delivery.Pushed {
+		t.Fatalf("delivery = %+v, want merged and pushed", run.Delivery)
+	}
+	if run.Delivery.FinalSHA == "" || run.Delivery.FinalSHA == remoteSHA {
+		t.Fatalf("final sha = %q, remote was %q", run.Delivery.FinalSHA, remoteSHA)
+	}
+	if !strings.Contains(run.Delivery.Note, "local checkout not updated") {
+		t.Fatalf("delivery note = %q, want local checkout note", run.Delivery.Note)
+	}
+	// Remote got the merge; local checkout and its dirty edit were untouched.
+	if got := strings.TrimSpace(gitIn(t, bare, "rev-parse", "refs/heads/main")); got != run.Delivery.FinalSHA {
+		t.Fatalf("remote main = %s, want %s", got, run.Delivery.FinalSHA)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != localBefore {
+		t.Fatalf("local main = %s, want untouched %s", got, localBefore)
+	}
+	if got, err := os.ReadFile(filepath.Join(repo, "a.txt")); err != nil || string(got) != "local dirty\n" {
+		t.Fatalf("local dirty file = %q (%v), want preserved", got, err)
+	}
+	// Cleanup still removes the task branch even though local main is behind.
+	if HasBranch(ctx, repo, "roost/task-"+task.ID) {
+		t.Fatal("task branch left behind after remote merge")
+	}
+	if hasEventKind(t, st, task.ID, "cleanup.failed") {
+		t.Fatal("cleanup failed when local target checkout was not updated")
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "integration"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.Contains(e.Name(), "_merge-") || strings.Contains(e.Name(), "-merge-") {
+			t.Fatalf("temporary merge worktree left behind: %s", e.Name())
+		}
+	}
+}
+
+func TestTargetChangedWithoutVerifyHookStillMerges(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "feature.txt"), []byte("ok\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "no-hook", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoMerge: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Move target without verify hook")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+	waitTaskState(t, st, task.ID, StateReview)
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	candidate := runs[0].Delivery.CandidateSHA
+	// Advance the target after the candidate was verified.
+	if err := os.WriteFile(filepath.Join(repo, "other.txt"), []byte("target moved\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-m", "target moved")
+
+	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/merge", `{"candidate_sha":"`+candidate+`"}`, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"done"`) {
+		t.Fatalf("merge status=%d body=%s, want 200 done", rec.Code, rec.Body.String())
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "show", "main:feature.txt")); got != "ok" {
+		t.Fatalf("main:feature.txt = %q", got)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "show", "main:other.txt")); got != "target moved" {
+		t.Fatalf("main:other.txt = %q", got)
+	}
+	runs, err = st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) == 0 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	if runs[0].Delivery.Integration != "merged" {
+		t.Fatalf("integration = %q, want merged", runs[0].Delivery.Integration)
 	}
 }

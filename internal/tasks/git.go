@@ -483,6 +483,56 @@ func TargetRef(ctx context.Context, repoDir, target string) string {
 	return target
 }
 
+// RemoteExists reports whether repoDir has a remote named remote.
+func RemoteExists(ctx context.Context, repoDir, remote string) bool {
+	remote = strings.TrimSpace(remote)
+	if remote == "" {
+		return false
+	}
+	_, err := runGit(ctx, repoDir, "remote", "get-url", remote)
+	return err == nil
+}
+
+// FetchBranch fetches remote's branch into the matching remote-tracking ref
+// and returns the fetched commit. It never touches a working tree.
+func FetchBranch(ctx context.Context, repoDir, remote, branch string) (string, error) {
+	if err := validateBranch(branch); err != nil {
+		return "", err
+	}
+	remote = strings.TrimSpace(remote)
+	if remote == "" {
+		return "", fmt.Errorf("remote: must not be empty")
+	}
+	refspec := "+refs/heads/" + branch + ":refs/remotes/" + remote + "/" + branch
+	if _, err := runGit(ctx, repoDir, "fetch", "--no-tags", "--quiet", remote, refspec); err != nil {
+		return "", err
+	}
+	sha, err := runGit(ctx, repoDir, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote+"/"+branch)
+	return strings.TrimSpace(sha), err
+}
+
+// LocalRefSHA returns refs/heads/<branch>, or "" when the branch is absent.
+func LocalRefSHA(ctx context.Context, repoDir, branch string) string {
+	if validateBranch(branch) != nil {
+		return ""
+	}
+	sha, err := runGit(ctx, repoDir, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(sha)
+}
+
+// SetRemoteTrackingRef updates refs/remotes/<remote>/<branch> locally after a
+// successful push so later integrations start from the pushed commit.
+func SetRemoteTrackingRef(ctx context.Context, repoDir, remote, branch, sha string) error {
+	if err := validateBranch(branch); err != nil {
+		return err
+	}
+	_, err := runGit(ctx, repoDir, "update-ref", "refs/remotes/"+remote+"/"+branch, sha)
+	return err
+}
+
 // EnsureIntegrationWorktree makes path a worktree of repoDir checked out on an
 // existing branch. A path that already is that worktree on that branch is fine;
 // a path that exists for any other reason is an error and is never removed.
