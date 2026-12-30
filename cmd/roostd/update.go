@@ -23,7 +23,8 @@ func runUpdateCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "Usage: roostd update [flags]\n\nDownload, verify and install a roostd release over this binary.\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
-	pinned := fs.String("version", "", "Install this version (default: newest release)")
+	pinned := fs.String("version", "", "Install this version (default: newest stable release)")
+	preRelease := fs.Bool("pre-release", false, "Update to preview releases instead of stable releases")
 	checkOnly := fs.Bool("check", false, "Only report whether a newer release exists")
 	mirror := fs.String("mirror", "", "Use this GitHub mirror prefix (e.g. https://ghfast.top)")
 	skipGithub := fs.Bool("skip-github", false, "Download through mirrors only")
@@ -43,7 +44,7 @@ func runUpdateCommand(args []string, stdout, stderr io.Writer) int {
 		Version:     *pinned,
 		Mirror:      *mirror,
 		SkipGitHub:  *skipGithub,
-		Prereleases: serverupdate.IsPrerelease(version),
+		Prereleases: *preRelease,
 		Log:         func(s string) { fmt.Fprintf(stderr, "  ▸ %s\n", s) },
 	}
 	if *checkOnly {
@@ -85,9 +86,11 @@ func runUpdateCommand(args []string, stdout, stderr io.Writer) int {
 var updateGate sync.Mutex
 
 // remoteServerUpdate is the POST /v1/server/update hook: a remote client asks
-// the running server to upgrade itself to target (empty = newest release) and
-// restart. roostd runs no periodic check; this is the trigger. The restart is
-// scheduled just far enough out that the relay answers the request first.
+// the running server to upgrade itself to target (empty = newest release on
+// the running build's channel: preview builds keep receiving previews, stable
+// builds get stable releases) and restart. roostd runs no periodic check; this
+// is the trigger. The restart is scheduled just far enough out that the relay
+// answers the request first.
 func remoteServerUpdate(ctx context.Context, target string) (string, bool, error) {
 	if !updateGate.TryLock() {
 		return "", false, errors.New("an update is already in progress")

@@ -152,11 +152,12 @@ Termux 会自动选 `android-arm64` 归档。
 
 `roostd` 不做定时检查、不做静默自动更新；升级只有显式触发：
 
-- 手动：`roostd update [-version <v>] [-check] [-mirror <url>] [-skip-github]`。从 releases.atom 取最新版（当前是预发布版时才收预发布），
+- 手动：`roostd update [-version <v>] [-pre-release] [-check] [-mirror <url>] [-skip-github]`。默认从 releases.atom 取最新正式版；
+  加 `-pre-release` 才收 GitHub 上标记为预发布的预览版；`-version <v>` 直接指定版本（预览版也可以，如 `0.4.0-preview.1`）。
   下载 `roostd-<ver>-<os>-<arch>.tar.gz`（Windows `.zip`，Termux 自动用 android 归档），按同一份 `SHA256SUMS` 校验 SHA-256，
   解出 `roostd` 写到同目录临时文件再 rename 覆盖自身（Windows 先把运行中的旧文件改名）。已注册服务时随即重启服务，否则提示手动重启。
 - 远端：`GET /v1/server/status` 返回 `{version, os, arch, service:{manager,installed,autostart,running}}`；
-  `POST /v1/server/update`（可选 body `{"version":"0.3.15"}`，空为最新）同步完成下载/校验/替换后返回 `{ok:true,version,restarting:true}`，
+  `POST /v1/server/update`（可选 body `{"version":"0.3.15"}`，空为最新；当前是预览版时跟随预览通道）同步完成下载/校验/替换后返回 `{ok:true,version,restarting:true}`，
   约 0.8 秒后重启（已注册服务走服务管理器 restart，前台运行则 re-exec 自身）。两者都要求中继 Bearer Token；
   桌面端内置 relay 不提供这两个端点（返回 501）。
 
