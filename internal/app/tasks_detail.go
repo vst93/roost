@@ -70,12 +70,6 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 			ui.Text(hint).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(3))
 		}
 		a.taskNextButtons(t, d)
-		if t.actionErr != "" {
-			ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
-		if t.sessionHint != "" {
-			ui.Text(t.sessionHint).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(3))
-		}
 	})
 }
 
@@ -415,8 +409,15 @@ func (a *App) taskDetailFollowUp(t *tasksOverview) {
 			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Basis(0), s.When(stacked, s.Basis(s.Fill))).Children(input)
 			sendBtn().Style(s.NoShrink(true))
 		})
-		if t.followUpErr != "" {
-			ui.Text(t.followUpErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		if t.followUpErr != "" && !t.followUpErrToast {
+			// A state-backed message that was not raised through the toast
+			// path (tests or a restored error) still floats as a bubble
+			// instead of becoming a row that moves the composer.
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(Space16), s.ZIndex(30), s.Align(s.Center),
+			).IgnoreInput(true).Children(func() {
+				a.toastPill(t.followUpErr, true)
+			})
 		}
 	})
 }

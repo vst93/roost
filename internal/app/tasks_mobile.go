@@ -72,9 +72,6 @@ func (a *App) tasksPhoneHome(t *tasksOverview) {
 		if t.err != "" {
 			ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
 		}
-		if t.actionErr != "" && t.view != "queue" {
-			ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
-		}
 		if t.space != "" && (t.host != nil || t.hostErr == "") {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
 				a.tasksMobileStats(t)

@@ -434,10 +434,11 @@ type tasksOverview struct {
 
 	// Composer in the detail view: the message being typed. What sending it
 	// does comes from the task's state (see followActionFor).
-	followUp     string
-	followUpSig  *ui.Signal[string]
-	followUpErr  string
-	followUpBusy bool
+	followUp         string
+	followUpSig      *ui.Signal[string]
+	followUpErr      string
+	followUpErrToast bool
+	followUpBusy     bool
 
 	// Manual move picker in the detail view.
 	moveState string
@@ -811,6 +812,7 @@ func (a *App) prefillTaskSession(t *tasksOverview) {
 	}
 	if space == "" {
 		t.actionErr = S("tasks.session.noSpace")
+		a.toastErr(t.actionErr)
 		a.refresh()
 		return
 	}
@@ -870,6 +872,7 @@ func (a *App) createTask() {
 	body := strings.TrimSpace(t.newBody)
 	if title == "" && body == "" {
 		t.createErr = S("tasks.create.need")
+		a.toastErr(t.createErr)
 		a.refresh()
 		return
 	}
@@ -878,6 +881,7 @@ func (a *App) createTask() {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			t.createErr = S("tasks.field.priorityBad")
+			a.toastErr(t.createErr)
 			a.refresh()
 			return
 		}
@@ -886,6 +890,7 @@ func (a *App) createTask() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.createErr = S("tasks.noEnv")
+		a.toastErr(t.createErr)
 		a.refresh()
 		return
 	}
@@ -916,6 +921,7 @@ func (a *App) createTask() {
 			cur.createBusy = false
 			if err != nil {
 				cur.createErr = err.Error()
+				a.toastErr(cur.createErr)
 				a.bump()
 				return
 			}
@@ -1352,6 +1358,7 @@ func (a *App) openTaskDetail(id string) {
 	t.followUp = ""
 	t.followUpSig = nil
 	t.followUpErr = ""
+	t.followUpErrToast = false
 	t.followUpBusy = false
 	t.detailScroll = ui.NewScrollState()
 	t.detail = nil
@@ -1714,6 +1721,7 @@ func (a *App) saveTaskEdit() {
 	title := strings.TrimSpace(tf.Title)
 	if title == "" {
 		tf.err = S("tasks.edit.needTitle")
+		a.toastErr(tf.err)
 		a.refresh()
 		return
 	}
@@ -1722,6 +1730,7 @@ func (a *App) saveTaskEdit() {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			tf.err = S("tasks.edit.badPriority")
+			a.toastErr(tf.err)
 			a.refresh()
 			return
 		}
@@ -1730,6 +1739,7 @@ func (a *App) saveTaskEdit() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		tf.err = S("tasks.noEnv")
+		a.toastErr(tf.err)
 		a.refresh()
 		return
 	}
@@ -1757,6 +1767,7 @@ func (a *App) saveTaskEdit() {
 			}
 			if err != nil {
 				tf.err = err.Error()
+				a.toastErr(tf.err)
 				tf.busy = false
 				a.bump()
 				return
@@ -1856,6 +1867,8 @@ func (a *App) sendTaskFollowUp() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.followUpErr = S("tasks.noEnv")
+		t.followUpErrToast = true
+		a.toastErr(t.followUpErr)
 		a.refresh()
 		return
 	}
@@ -1865,6 +1878,7 @@ func (a *App) sendTaskFollowUp() {
 	action := followActionFor(state)
 	t.followUpBusy = true
 	t.followUpErr = ""
+	t.followUpErrToast = false
 	a.refresh()
 	parent := a.ctx
 	if parent == nil {
@@ -1891,10 +1905,13 @@ func (a *App) sendTaskFollowUp() {
 			cur.followUpBusy = false
 			if err != nil {
 				cur.followUpErr = err.Error()
+				cur.followUpErrToast = true
+				a.toastErr(cur.followUpErr)
 				a.bump()
 				return
 			}
 			cur.followUpErr = ""
+			cur.followUpErrToast = false
 			// The composer remains editable while the request is in flight.
 			if cur.followUp == submitted {
 				cur.followUp = ""
@@ -2102,6 +2119,7 @@ func (a *App) tasksPageView() {
 	outer.Style(s.Background(a.pal.conversationCanvas()))
 	outer.Children(func() {
 		a.tasksPageContent()
+		a.toastLayer(func() float32 { return Space24 })
 	})
 }
 
@@ -2300,6 +2318,16 @@ func (a *App) tasksWindowView() {
 			).Ref(&a.taskGhost).IgnoreInput(true).DrawOver(func(p *ui.Painter, r ui.Rect) {
 				a.paintTaskDragGhost(p)
 			})
+			// Messages raised on the Tasks page belong over its window, not on
+			// the page behind the scrim. The bottom follows the window so a
+			// toast stays inside the panel instead of landing at the screen edge.
+			a.toastLayerAt(func() float32 {
+				bottom := h - (y0 + ph) + Space16
+				if a.taskUndo != nil {
+					bottom += 52
+				}
+				return bottom
+			}, 30)
 		})
 	})
 }
@@ -2395,6 +2423,7 @@ func (a *App) tasksFormDialog() {
 						}
 					})
 				})
+				a.toastLayerAt(func() float32 { return Space24 }, 30)
 			})
 		})
 	})
@@ -2763,7 +2792,7 @@ func (a *App) updateHost(patch map[string]any) {
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
-		t.hostErr = S("tasks.noEnv")
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -2786,7 +2815,7 @@ func (a *App) updateHost(patch map[string]any) {
 			}
 			cur.hostBusy = false
 			if err != nil {
-				cur.hostErr = err.Error()
+				a.toastErr(err.Error())
 				if cur.host != nil && cur.hostConcSig != nil {
 					cur.hostConcSig.Set(strconv.Itoa(cur.host.MaxConcurrency))
 				}
@@ -2818,9 +2847,6 @@ func (a *App) tasksBody() {
 	}
 	if t.err != "" {
 		ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
-	}
-	if t.actionErr != "" && t.task == "" && t.view != "queue" {
-		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
 	}
 	a.tasksDesktop(t)
 }
@@ -3110,7 +3136,7 @@ func (a *App) ackInbox(id string) {
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
-		t.inboxErr = S("tasks.noEnv")
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -3132,7 +3158,7 @@ func (a *App) ackInbox(id string) {
 			}
 			cur.inboxBusy = false
 			if err != nil {
-				cur.inboxErr = err.Error()
+				a.toastErr(err.Error())
 				a.bump()
 				return
 			}
@@ -3156,7 +3182,7 @@ func (a *App) ackAllInbox() {
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
-		t.inboxErr = S("tasks.noEnv")
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -3178,7 +3204,7 @@ func (a *App) ackAllInbox() {
 			}
 			cur.inboxBusy = false
 			if err != nil {
-				cur.inboxErr = err.Error()
+				a.toastErr(err.Error())
 				a.bump()
 				return
 			}
@@ -3196,9 +3222,6 @@ func (a *App) ackAllInbox() {
 // with reorder/run-now controls, and the queued tasks the scheduler is holding
 // back with a reason.
 func (a *App) tasksQueue(t *tasksOverview) {
-	if t.actionErr != "" {
-		ui.Text(t.actionErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-	}
 	if t.space == "" {
 		if t.loading && !t.loaded {
 			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
@@ -3502,6 +3525,7 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok 
 	env, okEnv := a.tasksEnvByID(t.env)
 	if !okEnv {
 		t.actionErr = S("tasks.noEnv")
+		a.toastErr(t.actionErr)
 		a.refresh()
 		return
 	}
@@ -3526,6 +3550,7 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok 
 			cur.busy = false
 			if err != nil {
 				cur.actionErr = err.Error()
+				a.toastErr(cur.actionErr)
 				a.bump()
 				return
 			}
@@ -4076,6 +4101,7 @@ func (a *App) setSpaceArchived(sp tasks.Space, archived bool) {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.spaceErr = S("tasks.noEnv")
+		a.toastErr(t.spaceErr)
 		a.refresh()
 		return
 	}
@@ -4096,6 +4122,7 @@ func (a *App) setSpaceArchived(sp tasks.Space, archived bool) {
 			}
 			if err != nil {
 				cur.spaceErr = err.Error()
+				a.toastErr(cur.spaceErr)
 				a.bump()
 				return
 			}
@@ -4235,9 +4262,6 @@ func (a *App) tasksMain(t *tasksOverview) {
 		a.taskDragActive = false
 		a.taskDragID = ""
 		a.tasksMainHeader(t)
-		if a.taskDragHint != "" {
-			ui.Text(a.taskDragHint).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(1))
-		}
 		switch effectiveTasksView(t.view) {
 		case "inbox":
 			a.tasksInbox(t)
@@ -4471,9 +4495,6 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 					a.refresh()
 				})
 			})
-			if t.spaceErr != "" {
-				ui.Text(t.spaceErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
-			}
 			ui.ScrollView().Key("tasks-spaces").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
 					if len(t.spaces) == 0 {
@@ -4768,9 +4789,6 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 			a.spaceHint(S("tasks.create.autoStartHint"))
 		})
 		ui.Watch(func() bool { return auto.Get() }, func(v, _ bool) { t.autoStart = v })
-		if t.createErr != "" {
-			ui.Text(t.createErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			create := a.primaryButton(S("tasks.create")).Disabled(func() bool {
 				if t.createBusy {
@@ -5051,9 +5069,6 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				a.taskDepsField(t.list, &tf.Deps, tf.ID)
 			})
 		})
-		if tf.err != "" {
-			ui.Text(tf.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			save := a.primaryButton(S("tasks.save")).Disabled(tf.busy)
 			save.OnClick(func() { a.saveTaskEdit() })
@@ -5478,6 +5493,7 @@ func (a *App) openTaskSession(t *tasksOverview) {
 				return
 			}
 			cur.sessionHint = S("tasks.openSession.missing")
+			a.toast(cur.sessionHint)
 			// The conversation is gone from the live list. Take the person to
 			// the history inventory, where closed conversations stay readable.
 			a.setInventory(inventoryHistory)
@@ -5497,10 +5513,12 @@ func (a *App) taskCloseConversation(t *tasksOverview) {
 	sess, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID)
 	if !ok {
 		t.sessionHint = S("tasks.openSession.missing")
+		a.toast(t.sessionHint)
 		a.refresh()
 		return
 	}
 	t.sessionHint = S("tasks.session.closedHint")
+	a.toast(t.sessionHint)
 	a.requestCloseSession(sess)
 	a.refresh()
 }
@@ -5781,6 +5799,7 @@ func (a *App) loadSpaceDirs(dir string) {
 	if !ok {
 		sf.listBusy = false
 		sf.listErr = S("tasks.noEnv")
+		a.toastErr(sf.listErr)
 		a.refresh()
 		return
 	}
@@ -5804,6 +5823,7 @@ func (a *App) loadSpaceDirs(dir string) {
 			sf.listBusy = false
 			if err != nil {
 				sf.listErr = err.Error()
+				a.toastErr(sf.listErr)
 				a.bump()
 				return
 			}
@@ -5867,6 +5887,7 @@ func (a *App) inspectSpaceDir() {
 	if !ok {
 		sf.inspectBusy = false
 		sf.inspectErr = S("tasks.noEnv")
+		a.toastErr(sf.inspectErr)
 		a.refresh()
 		return
 	}
@@ -5890,6 +5911,7 @@ func (a *App) inspectSpaceDir() {
 			sf.inspectBusy = false
 			if err != nil {
 				sf.inspectErr = err.Error()
+				a.toastErr(sf.inspectErr)
 				sf.repo = nil
 				a.bump()
 				return
@@ -5939,6 +5961,7 @@ func (a *App) initSpaceDir() {
 	if !ok {
 		sf.inspectBusy = false
 		sf.inspectErr = S("tasks.noEnv")
+		a.toastErr(sf.inspectErr)
 		a.refresh()
 		return
 	}
@@ -6020,6 +6043,7 @@ func (a *App) saveSpace() {
 	agent := strings.TrimSpace(sf.Agent)
 	if name == "" || dir == "" || branch == "" || agent == "" {
 		sf.err = S("tasks.spaces.need")
+		a.toastErr(sf.err)
 		a.refresh()
 		return
 	}
@@ -6028,6 +6052,7 @@ func (a *App) saveSpace() {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			sf.err = err.Error()
+			a.toastErr(sf.err)
 			a.refresh()
 			return
 		}
@@ -6038,6 +6063,7 @@ func (a *App) saveSpace() {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > 604800 {
 			sf.err = S("tasks.space.timeout") + ": " + "0..604800"
+			a.toastErr(sf.err)
 			a.refresh()
 			return
 		}
@@ -6053,6 +6079,7 @@ func (a *App) saveSpace() {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		sf.err = S("tasks.noEnv")
+		a.toastErr(sf.err)
 		a.refresh()
 		return
 	}
@@ -6069,6 +6096,7 @@ func (a *App) saveSpace() {
 		}
 		if !found {
 			sf.err = S("tasks.noEnv")
+			a.toastErr(sf.err)
 			a.refresh()
 			return
 		}
@@ -6148,6 +6176,7 @@ func (a *App) saveSpace() {
 			sf.busy = false
 			if err != nil {
 				sf.err = err.Error()
+				a.toastErr(sf.err)
 				a.bump()
 				return
 			}
@@ -6172,6 +6201,7 @@ func (a *App) deleteSpace(id string) {
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.spaceErr = S("tasks.noEnv")
+		a.toastErr(t.spaceErr)
 		a.refresh()
 		return
 	}
@@ -6191,6 +6221,7 @@ func (a *App) deleteSpace(id string) {
 			}
 			if err != nil {
 				cur.spaceErr = err.Error()
+				a.toastErr(cur.spaceErr)
 				a.bump()
 				return
 			}
@@ -6218,9 +6249,6 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 			a.openSpaceForm("new")
 		})
 	})
-	if t.spaceErr != "" {
-		ui.Text(t.spaceErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-	}
 	if len(t.spaces) == 0 && !t.loading {
 		ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 	} else {
@@ -6381,12 +6409,14 @@ func (a *App) saveAgentForm() {
 	name := strings.TrimSpace(af.Name)
 	if name == "" {
 		af.err = S("tasks.agent.name") + " *"
+		a.toastErr(af.err)
 		a.refresh()
 		return
 	}
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		af.err = S("tasks.noEnv")
+		a.toastErr(af.err)
 		a.refresh()
 		return
 	}
@@ -6424,6 +6454,7 @@ func (a *App) saveAgentForm() {
 			af.busy = false
 			if err != nil {
 				af.err = err.Error()
+				a.toastErr(af.err)
 				a.bump()
 				return
 			}
@@ -6465,6 +6496,7 @@ func (a *App) deleteAgent(id string) {
 		if t.af != nil {
 			t.af.err = S("tasks.noEnv")
 		}
+		a.toastErr(S("tasks.noEnv"))
 		a.refresh()
 		return
 	}
@@ -6489,6 +6521,7 @@ func (a *App) deleteAgent(id string) {
 				if cur.af != nil {
 					cur.af.err = err.Error()
 				}
+				a.toastErr(err.Error())
 				a.bump()
 				return
 			}
@@ -6585,9 +6618,6 @@ func (a *App) tasksAgentForm(t *tasksOverview) {
 				})
 			})
 		})
-		if af.err != "" {
-			ui.Text(af.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			save := a.primaryButton(S("tasks.agent.save")).Disabled(af.busy)
 			save.OnClick(func() { a.saveAgentForm() })
@@ -6682,9 +6712,6 @@ func (a *App) tasksSpacePicker(sf *spaceForm) {
 			})
 			if sf.listBusy {
 				ui.Text(S("tasks.loading")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-			}
-			if sf.listErr != "" {
-				ui.Text(S("tasks.space.pickFail")+": "+sf.listErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
 			}
 			if sf.listing != nil && !sf.listBusy {
 				if len(sf.listing.Entries) == 0 {
@@ -6909,9 +6936,6 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 							initBtn.OnClick(func() {
 								a.initSpaceDir()
 							})
-						}
-						if sf.inspectErr != "" {
-							ui.Text(sf.inspectErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
 						}
 					})
 				})
@@ -7164,9 +7188,6 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				})
 			})
 		})
-		if sf.err != "" {
-			ui.Text(sf.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			save := a.primaryButton(S("tasks.spaces.save")).Disabled(sf.busy)
 			save.OnClick(func() {
