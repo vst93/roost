@@ -666,6 +666,7 @@ func (a *App) openTasks() {
 	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.queueDetail = nil
+	a.closeChatChangesPanel()
 	if a.quickOpen != nil {
 		a.quickOpen.Set(false)
 	}
