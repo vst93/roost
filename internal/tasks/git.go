@@ -582,6 +582,19 @@ func DeleteBranch(ctx context.Context, repoDir, branch, target string) error {
 	return err
 }
 
+// DeleteBranchForce deletes a roost-owned task branch whose work is being
+// discarded (delivery none, canceled runs, no-change runs).
+func DeleteBranchForce(ctx context.Context, repoDir, branch string) error {
+	if err := validateBranch(branch); err != nil {
+		return err
+	}
+	if !HasBranch(ctx, repoDir, branch) {
+		return nil
+	}
+	_, err := runGit(ctx, repoDir, "branch", "-D", branch)
+	return err
+}
+
 // EnsureDetachedWorktree makes path a detached worktree of repoDir at sha.
 // A missing path is added; an existing path is checked out detached at sha and
 // failures are returned as-is (an unrelated directory is never removed).

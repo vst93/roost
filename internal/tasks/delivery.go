@@ -280,17 +280,28 @@ func advanceTaskTarget(ctx context.Context, dir, target, base, commit string) er
 }
 
 // completeDelivery merges the task commit into the target branch, marks the
-// run and task done, and cleans the run site up.
+// run and task done (when they are not already) and cleans the run site up.
+// It is shared by automatic delivery, accept with auto-merge and manual merge.
 func (m *Module) completeDelivery(ctx context.Context, run *Run, task Task, sp Space) error {
 	if err := m.mergeWorktreeRun(ctx, run, task, sp); err != nil {
 		return err
 	}
-	if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, ""); err != nil {
+	if run.State != RunDone {
+		updated, err := m.st.TransitionRun(ctx, run.ID, RunDone, "")
+		if err != nil {
+			return err
+		}
+		run.State = updated.State
+	}
+	current, err := m.st.GetTask(ctx, task.ID)
+	if err != nil {
 		return err
 	}
-	if _, err := m.st.TransitionTask(ctx, task.ID, StateDone); err != nil {
-		return err
+	if current.State != StateDone {
+		if _, err := m.st.TransitionTask(ctx, task.ID, StateDone); err != nil {
+			return err
+		}
 	}
-	m.cleanupRun(ctx, run, sp)
+	m.cleanupRunRetry(ctx, run, sp, true)
 	return nil
 }

@@ -237,6 +237,16 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeStoreError(w, err)
 			return
 		}
+		// Non-merge acceptance cleans only a run that has nothing left to
+		// merge (no changes, already merged, or delivery none); an unmerged
+		// candidate keeps its worktree and branch for the manual merge.
+		if mod != nil && last != nil &&
+			(last.Delivery.Integration == "merged" || last.Delivery.Integration == "not_applicable") {
+			mod.cleanupRunRetry(ctx, last, sp, true)
+			if fresh, err := st.GetTask(ctx, id); err == nil {
+				done = fresh
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"task": done})
 	case "merge":
 		if r.Method != http.MethodPost {
@@ -284,7 +294,15 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			return
 		}
 		if run.Delivery.Integration == "merged" {
-			writeJSON(w, http.StatusOK, map[string]any{"task": task})
+			// A previous cleanup may have failed after the merge; retry it
+			// instead of pretending the site is gone.
+			mod.cleanupRunRetry(ctx, &run, sp, true)
+			fresh, err := st.GetTask(ctx, id)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"task": fresh})
 			return
 		}
 		if reqCandidate == "" || reqCandidate != run.Delivery.CandidateSHA {
@@ -295,11 +313,16 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusConflict, "conflict", "no task branch to merge")
 			return
 		}
-		if err := mod.mergeWorktreeRun(ctx, &run, task, sp); err != nil {
+		if err := mod.completeDelivery(ctx, &run, task, sp); err != nil {
 			writeError(w, http.StatusConflict, "conflict", err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"task": task})
+		fresh, err := st.GetTask(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": fresh})
 	case "resolve_conflict":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")

@@ -374,3 +374,91 @@ func TestCleanupKeepsUnmergedBranch(t *testing.T) {
 		t.Fatal("unmerged branch was deleted")
 	}
 }
+
+func TestCleanupNoneDeliveryDeletesUnmergedBranch(t *testing.T) {
+	ctx := context.Background()
+	repo, mainBefore := initRepoWithCommit(t)
+	_, sock := recordingHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "answer.txt"), []byte("42\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, dir := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "none", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, Delivery: "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "No delivery")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateDone)
+	waitEventKind(t, st, task.ID, "cleanup.done")
+	if hasEventKind(t, st, task.ID, "cleanup.failed") {
+		t.Fatal("delivery none cleanup wrote cleanup.failed")
+	}
+	if HasBranch(ctx, repo, "roost/task-"+task.ID) {
+		t.Fatal("delivery none left its unmerged task branch behind")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "worktrees", sp.ID, task.ID)); !os.IsNotExist(err) {
+		t.Fatalf("delivery none left its worktree behind (err=%v)", err)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main moved to %s, want %s", got, mainBefore)
+	}
+}
+
+func TestReconcileRetriesFailedBranchDelete(t *testing.T) {
+	ctx := context.Background()
+	repo, mainBefore := initRepoWithCommit(t)
+	// HEAD on another branch makes the old git branch -d check fail.
+	gitIn(t, repo, "checkout", "-b", "work")
+	_, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "retry", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "Already merged"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []State{StateQueued, StateRunning, StateDone} {
+		task, err = st.TransitionTask(ctx, task.ID, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	branch := "roost/task-" + task.ID
+	gitIn(t, repo, "branch", branch, "main")
+	run, err := st.CreateRun(ctx, Run{TaskID: task.ID, State: RunDone, Delivery: Delivery{
+		Integration: "merged", TargetBranch: "main", FinalSHA: mainBefore,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddEvent(ctx, Event{
+		Kind: "cleanup.failed", SpaceID: sp.ID, TaskID: task.ID, RunID: run.ID,
+		Payload: map[string]any{"step": "delete_branch", "error": "branch is not fully merged"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mod.reconcileCleanup(ctx)
+
+	if HasBranch(ctx, repo, branch) {
+		t.Fatal("reconcile did not retry cleanup of a merged branch")
+	}
+	if got := mod.cleanupStatus(ctx, run.ID); got != "cleanup.done" {
+		t.Fatalf("cleanup status = %q, want cleanup.done after retry", got)
+	}
+}

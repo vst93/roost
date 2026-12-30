@@ -317,6 +317,10 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **执行隔离**：默认 `direct`（同目录串行，不同空间共用目录也互斥）；`worktree` 可选（每任务独立 worktree，同任务多次 run 复用）。
 - **保守默认**：`auto_commit` 开、`auto_merge` 关、`auto_push` 关、`auto_retry` 关、`human_review` 开；主机并发默认 2。
 - **验收与集成分离**：`accept` 和 `approve` 按空间策略决定是否合并；关闭自动合并时可单独 `merge`。冲突进 `integration=conflict`。
+  - 关闭自动合并的验收只把任务标为 `done`，不删除未合并的 worktree/分支，也不写 `cleanup.done`；启动 reconcile 同样保留现场，等待手动 `merge`。
+  - 手动 `merge` 成功（无论任务在 `review` 还是已 `done`）会补做 run/task 的完成状态与清理；重复 `merge` 会重试上次失败的清理，不会重复合并。
+  - 清理按集成状态处理：`merged` 删除指向目标分支已合并提交的分支（显式校验目标分支，不依赖当前 `HEAD`）；`delivery none`/取消的归属分支强制删除；未合并的 review 现场保留。
+  - 历史遗留的 `cleanup.failed`（`step=delete_branch`）会在启动 reconcile 或再次 `merge` 时重试；完成的清理记最新状态。
 - 目标分支改名后拒绝合并；同一分支提交改变后，在独立工作区重新验证，缺少验证命令或验证失败均不更新目标。用户目录只做快进，不做硬重置。
 - `push` 仅推送最后一次已合并运行的 `final_sha` 到原目标分支，不包含之后的本地提交，不强推。重复推送成功返回但不重复记录事件。
 - **队列**：按 `position` 排序；`run_now` 插队但不绕过并发、依赖与暂停；`explain` 返回阻塞原因；`timeout_seconds` 超时结束运行。

@@ -343,3 +343,162 @@ func TestPushActionRequiresRemote(t *testing.T) {
 		t.Fatal("push wrote no task.pushed event with remote and sha")
 	}
 }
+
+func TestManualMergeAfterAcceptCleansUp(t *testing.T) {
+	ctx := context.Background()
+	repo, mainBefore := initRepoWithCommit(t)
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "manual-merge.txt"), []byte("ok\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, dir := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "manual-merge", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoMerge: false,
+		Hooks: Hooks{Verify: "true"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Accept then merge")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateReview)
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	candidate := runs[0].Delivery.CandidateSHA
+	body := `{"candidate_sha":"` + candidate + `"}`
+
+	// Accept without auto-merge marks done but keeps the unmerged site.
+	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/accept", body, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"done"`) {
+		t.Fatalf("accept status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+	branch := "roost/task-" + task.ID
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main moved to %s after accept without merge (was %s)", got, mainBefore)
+	}
+	if _, err := os.Stat(wt); err != nil {
+		t.Fatalf("worktree removed before merge: %v", err)
+	}
+	if !HasBranch(ctx, repo, branch) {
+		t.Fatal("branch removed before merge")
+	}
+	if taskHasEvent(t, st, task.ID, "cleanup.done", nil) {
+		t.Fatal("cleanup.done recorded before merge")
+	}
+
+	// A startup reconcile while still unmerged must not discard the site or
+	// mark cleanup done, otherwise the later manual merge leaks it forever.
+	mod.reconcileCleanup(ctx)
+	if _, err := os.Stat(wt); err != nil {
+		t.Fatalf("reconcile removed unmerged worktree: %v", err)
+	}
+	if !HasBranch(ctx, repo, branch) {
+		t.Fatal("reconcile removed unmerged branch")
+	}
+	if taskHasEvent(t, st, task.ID, "cleanup.done", nil) {
+		t.Fatal("reconcile recorded cleanup.done for unmerged run")
+	}
+
+	rec = doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/merge", body, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"done"`) {
+		t.Fatalf("merge status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	runs, err = st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	if runs[0].Delivery.Integration != "merged" || runs[0].Delivery.FinalSHA == "" {
+		t.Fatalf("delivery = %+v, want merged final sha", runs[0].Delivery)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "manual-merge.txt")); err != nil {
+		t.Fatalf("merged file missing from target checkout: %v", err)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got == mainBefore {
+		t.Fatal("main did not move after manual merge")
+	}
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Fatalf("worktree still present after manual merge (err=%v)", err)
+	}
+	if HasBranch(ctx, repo, branch) {
+		t.Fatal("branch still present after manual merge")
+	}
+	if taskHasEvent(t, st, task.ID, "cleanup.failed", nil) {
+		t.Fatal("manual merge produced a cleanup.failed event")
+	}
+	if !taskHasEvent(t, st, task.ID, "cleanup.done", nil) {
+		t.Fatal("manual merge wrote no cleanup.done event")
+	}
+}
+
+func TestManualMergeDeletesBranchWhenTargetNotCheckedOut(t *testing.T) {
+	ctx := context.Background()
+	repo, mainBefore := initRepoWithCommit(t)
+	// Make the base checkout hold another branch while the target is main.
+	gitIn(t, repo, "checkout", "-b", "work")
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "other-head.txt"), []byte("ok\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, dir := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "other-head", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoMerge: false,
+		Hooks: Hooks{Verify: "true"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Merge into unchecked target")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitTaskState(t, st, task.ID, StateReview)
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	body := `{"candidate_sha":"` + runs[0].Delivery.CandidateSHA + `"}`
+
+	// Merging directly from review completes the task and cleans the site even
+	// though HEAD in the base checkout is not the target branch: git branch -d
+	// would otherwise compare against HEAD and report "not fully merged".
+	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/merge", body, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"done"`) {
+		t.Fatalf("merge status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got == mainBefore {
+		t.Fatal("main did not move after manual merge")
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "show", "main:other-head.txt")); got != "ok" {
+		t.Fatalf("main does not contain merged file: %q", got)
+	}
+	if head := strings.TrimSpace(gitIn(t, repo, "rev-parse", "--abbrev-ref", "HEAD")); head != "work" {
+		t.Fatalf("HEAD = %q, want work", head)
+	}
+	if HasBranch(ctx, repo, "roost/task-"+task.ID) {
+		t.Fatal("task branch left behind after merge into unchecked target")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "worktrees", sp.ID, task.ID)); !os.IsNotExist(err) {
+		t.Fatalf("worktree left behind after merge into unchecked target (err=%v)", err)
+	}
+	if taskHasEvent(t, st, task.ID, "cleanup.failed", nil) {
+		t.Fatal("cleanup failed deleting a branch merged into the target")
+	}
+	if !taskHasEvent(t, st, task.ID, "cleanup.done", nil) {
+		t.Fatal("manual merge wrote no cleanup.done event")
+	}
+}
