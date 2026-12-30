@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vst93/roost/internal/core"
 )
 
 // maxAutoRetries bounds automatic retries between manual retries.
@@ -972,7 +974,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	}
 	if !paneReused {
 		launchEnv, _ := agentLaunchProfile(kind)
-		wsID, paneID, err := m.herdr.createWorkspace(ctx, wsPath, "roost task "+task.ID, launchEnv)
+		wsID, paneID, err := m.herdr.createWorkspace(ctx, wsPath, core.TaskWorkspaceLabelPrefix+task.ID, launchEnv)
 		if err != nil {
 			if m.autoRetryInfra(ctx, &run, err) {
 				return
@@ -987,6 +989,10 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 			return
 		}
 	}
+	// Mark the workspace in herdr itself (and backfill workspaces reused from
+	// older runs) so the herdr inventory can filter task sessions apart from a
+	// person's own workspaces. Reporting is best effort and never fails a run.
+	_ = m.herdr.reportTaskWorkspace(ctx, run.Workspace.WorkspaceID, task.ID)
 	if !paneHasAgent {
 		startName := herdrTaskAgentName(task.ID, agentName)
 		if err := m.herdr.startAgent(ctx, run.Session.PaneID, kind, startName, m.promptWait, agentArgs(kind, model, args)...); err != nil {

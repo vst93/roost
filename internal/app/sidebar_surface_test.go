@@ -62,16 +62,17 @@ func TestEachInventoryOffersItsOwnFilterSurface(t *testing.T) {
 
 	herdr := sidebarSurfaceFor(inventoryHerdr, &n)
 	herdrKeys := facetKeys(herdr)
-	for _, want := range []string{"sidebar.paneType", "sidebar.groupBy"} {
+	for _, want := range []string{"sidebar.paneType", "sidebar.origin", "sidebar.groupBy"} {
 		if !containsKey(herdrKeys, want) {
 			t.Errorf("herdr is missing %q: %v", want, herdrKeys)
 		}
 	}
-	// A pane is not a stored session: there are no drafts, no pins and no
-	// "started by", no status filter, and no order to choose — a live list has
-	// nothing to sort by, and what a person changes is the arrangement itself, by
-	// dragging a row.
-	for _, unwanted := range []string{"toggles", "sidebar.origin", "sidebar.filterStatus", "sidebar.sort"} {
+	// A pane is not a stored session: there are no drafts, no pins, no status
+	// filter, and no order to choose — a live list has nothing to sort by, and
+	// what a person changes is the arrangement itself, by dragging a row. It does
+	// have an origin now: a task workspace is marked in herdr itself, so its
+	// sessions can be filtered apart from a person's own panes.
+	for _, unwanted := range []string{"toggles", "sidebar.filterStatus", "sidebar.sort"} {
 		if containsKey(herdrKeys, unwanted) {
 			t.Errorf("herdr offers %q, which a live pane cannot answer: %v", unwanted, herdrKeys)
 		}

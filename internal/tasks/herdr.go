@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/vst93/roost/internal/core"
 )
 
 // herdrCallTimeout bounds one JSON-RPC round trip to the herdr TUI socket.
@@ -179,6 +181,31 @@ func (c *herdrClient) createWorkspace(ctx context.Context, cwd, label string, en
 		return "", "", err
 	}
 	return res.Workspace.WorkspaceID, res.RootPane.PaneID, nil
+}
+
+// taskWorkspaceMetadataSource is the herdr metadata source under which the
+// task scheduler reports task workspace markers. It follows the same
+// custom:<tool> convention as roost's Pi integration.
+const taskWorkspaceMetadataSource = "custom:roost-tasks"
+
+// reportTaskWorkspace marks a herdr workspace as belonging to a roost task
+// through herdr's own workspace metadata API. Other clients of the same herdr
+// runtime can then tell a task's agent from a person's own workspace without
+// roost keeping a local list. Best effort: an older herdr without the method
+// leaves the label prefix as the fallback.
+func (c *herdrClient) reportTaskWorkspace(ctx context.Context, workspaceID, taskID string) error {
+	if c == nil || c.socket == "" {
+		return errHerdrNoSocket
+	}
+	if strings.TrimSpace(workspaceID) == "" {
+		return nil
+	}
+	params := map[string]any{
+		"workspace_id": workspaceID,
+		"source":       taskWorkspaceMetadataSource,
+		"tokens":       map[string]string{core.WorkspaceTokenTask: taskID},
+	}
+	return c.call(ctx, "workspace.report_metadata", params, nil)
 }
 
 // herdrAgentState is the subset of agent.get/agent.start used to decide when
