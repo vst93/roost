@@ -2719,13 +2719,18 @@ func (a *App) tasksPageHeader() {
 
 // tasksPageBody pads the page content and leaves room for the phone dock.
 func (a *App) tasksPageBody() {
-	padX, top, bottom := float32(Space16), float32(Space4), float32(Space16)
 	if a.phone() {
-		// The tasks page is its own screen: the phone list's bottom dock is not
-		// under it, so reserving the dock's room left a blank band below the
-		// save row and squeezed the form's scroll into the middle.
-		padX, top, bottom = Space16, Space16, Space24
+		// Phone task pages own their insets: the section frames below are the
+		// only gutters, so the list, board and detail get the full width and
+		// height instead of paying the desktop page padding twice.
+		ui.Column().Style(
+			s.Gap(0), s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
+		).Children(func() {
+			a.tasksBody()
+		})
+		return
 	}
+	padX, top, bottom := float32(Space16), float32(Space4), float32(Space16)
 	ui.Column().Style(
 		s.Padding(top, padX, bottom, padX), s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
 	).Children(func() {
@@ -2838,8 +2843,9 @@ func (a *App) tasksSignature() string {
 	return b.String()
 }
 
-// tasksMobileStats is the phone home's scheduler summary: the running and
-// queued counts on two cards, then the scheduler state and its pause switch.
+// tasksMobileStats is the phone home's scheduler summary: one quiet line of
+// counts and the paused state, leaving the rest of the page to the tickets.
+// The pause/resume key itself lives in the top bar.
 func (a *App) tasksMobileStats(t *tasksOverview) {
 	if t == nil || !a.phone() || t.space == "" {
 		return
@@ -2862,35 +2868,21 @@ func (a *App) tasksMobileStats(t *tasksOverview) {
 			}
 		}
 	}
-	statCell := func(n int, label string) {
-		ui.Column().Style(
-			s.Grow(1), s.MinWidth(0), s.Padding(Space12), s.Radius(RadiusCard), s.Gap(Space4),
-		).Material(a.pal.glassSurface(.58, .52)).Children(func() {
-			ui.Text(strconv.Itoa(n)).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text))
+	stat := func(n int, label string) {
+		ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Text(strconv.Itoa(n)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text))
 			ui.Text(label).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 		})
 	}
-	ui.Row().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-		statCell(active, S("tasks.stats.running"))
-		statCell(queued, S("tasks.stats.queued"))
-	})
-	label := S("tasks.host.pause")
-	if paused {
-		label = S("tasks.host.resume")
-	}
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+	ui.Row().Style(s.Gap(Space12), s.Align(s.Center), s.Width(s.Fill), s.MinHeight(Space24)).Children(func() {
+		stat(active, S("tasks.stats.running"))
+		stat(queued, S("tasks.stats.queued"))
 		if paused {
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.pal.Working), s.NoShrink(true))
-			ui.Text(S("tasks.host.paused")).Style(s.FontSize(12), s.TextColor(a.pal.Working), s.MaxLines(1))
+			ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.pal.Working), s.NoShrink(true))
+				ui.Text(S("tasks.host.paused")).Style(s.FontSize(11), s.TextColor(a.pal.Working), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+			})
 		}
-		ui.Box().Style(s.Grow(1))
-		btn := a.button(label).Disabled(t.hostBusy)
-		btn.OnClick(func() {
-			if t.hostBusy {
-				return
-			}
-			a.updateHost(map[string]any{"paused": !paused})
-		})
 	})
 }
 
@@ -3158,7 +3150,11 @@ func (a *App) tasksInbox(t *tasksOverview) {
 		return
 	}
 	ui.ScrollView().Key("tasks-inbox").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+		listStyle := []s.Attr{s.Gap(Space8), s.Width(s.Fill)}
+		if a.phone() {
+			listStyle = append(listStyle, s.Padding(0, 0, Space12, 0))
+		}
+		ui.Column().Style(listStyle...).Children(func() {
 			// The ack-all button shares the heading line: on its own row it
 			// sat under the view switch and read as a floating stray button.
 			ackAll := func() {
@@ -3386,7 +3382,11 @@ func (a *App) tasksQueue(t *tasksOverview) {
 		limit = sp.Concurrency
 	}
 	ui.ScrollView().Key("tasks-queue").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+		listStyle := []s.Attr{s.Gap(Space8), s.Width(s.Fill)}
+		if a.phone() {
+			listStyle = append(listStyle, s.Padding(0, 0, Space12, 0))
+		}
+		ui.Column().Style(listStyle...).Children(func() {
 			a.queueSectionHeader(S("tasks.queue.running"), fmt.Sprintf("%d/%d", active, limit))
 			if len(running) == 0 {
 				a.queueEmptyNote()
@@ -3435,7 +3435,11 @@ func (a *App) queueSectionHeader(title, count string) {
 // queueSectionHeaderWith is the section line with an optional trailing
 // control, used by the inbox for its mark-all-read button.
 func (a *App) queueSectionHeaderWith(title, count string, trailing func()) {
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Padding(Space8, 0, 0, 0)).Children(func() {
+	padTop := float32(Space8)
+	if a.phone() {
+		padTop = Space4
+	}
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Padding(padTop, 0, 0, 0)).Children(func() {
 		ui.Text(title).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		if count != "" {
 			ui.Text(count).Style(
@@ -4163,10 +4167,13 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 
 // tasksGroupHeader is one state heading in the grouped narrow list.
 func (a *App) tasksGroupHeader(st tasks.State, count int) {
-	row := ui.Row().Style(
+	pad := []s.Attr{s.Padding(Space8, Space4, 0, Space4)}
+	if a.phone() {
+		pad = []s.Attr{s.Padding(Space4, Space4, 0, Space4)}
+	}
+	row := ui.Row().Style(append([]s.Attr{
 		s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill),
-		s.Padding(Space8, Space4, 0, Space4),
-	)
+	}, pad...)...)
 	row.Children(func() {
 		// The same line the board columns and the queue sections use: a bold
 		// stage name with its count in a pill.
@@ -5035,6 +5042,10 @@ func clampF32(v, lo, hi float32) float32 {
 // Each lane scrolls vertically. On touch screens empty drop targets and
 // drag handlers give way to ordinary swipe navigation.
 func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
+	if a.phone() {
+		a.tasksPhoneBoard(t, visible)
+		return
+	}
 	phone := a.phone()
 	if t.boardScroll == nil {
 		t.boardScroll = ui.NewScrollState()
@@ -6760,13 +6771,27 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 						if sp.Running > 0 {
 							a.tasksSpaceRunningBadge(sp.Running)
 						}
-						a.button(S("tasks.spaces.edit")).OnClick(func() {
-							a.openSpaceForm(sp.ID)
-						})
 						label := S("tasks.spaces.delete")
 						if t.delID == sp.ID {
 							label = S("tasks.spaces.confirm")
 						}
+						if a.phone() {
+							edit := a.glassIconSquare("pencil", S("tasks.spaces.edit"), a.actionSize())
+							edit.OnClick(func() { a.openSpaceForm(sp.ID) })
+							del := a.glassIconSquare("close", label, a.actionSize())
+							del.OnClick(func() {
+								if t.delID != sp.ID {
+									t.delID = sp.ID
+									a.refresh()
+									return
+								}
+								a.deleteSpace(sp.ID)
+							})
+							return
+						}
+						a.button(S("tasks.spaces.edit")).OnClick(func() {
+							a.openSpaceForm(sp.ID)
+						})
 						a.button(label).OnClick(func() {
 							if t.delID != sp.ID {
 								t.delID = sp.ID
