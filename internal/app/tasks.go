@@ -1102,6 +1102,11 @@ func (a *App) tasksEnvByID(id core.SourceID) (tasksEnv, bool) {
 // hasActiveWork reports whether any listed task is still queued or in flight,
 // which is when the panel keeps rereading itself.
 func (t *tasksOverview) hasActiveWork() bool {
+	for _, sp := range t.spaces {
+		if sp.Running > 0 {
+			return true
+		}
+	}
 	for _, tk := range t.list {
 		switch tk.State {
 		case tasks.StateQueued, tasks.StateRunning, tasks.StateIntegrating, tasks.StateReview:
@@ -2766,7 +2771,7 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "c:%s:%t:%t:%s;", e.Source, c.Checked, c.OK, c.Hostname)
 	}
 	for _, sp := range t.spaces {
-		fmt.Fprintf(&b, "s:%s:%s;", sp.ID, sp.Name)
+		fmt.Fprintf(&b, "s:%s:%s:%d;", sp.ID, sp.Name, sp.Running)
 	}
 	for _, ag := range t.agents {
 		fmt.Fprintf(&b, "ag:%s:%s:%s;", ag.ID, ag.Name, ag.Kind)
@@ -4095,6 +4100,22 @@ func taskSpaceMeta(sp tasks.Space) string {
 	return strings.Join(parts, " · ")
 }
 
+// tasksSpaceRunningBadge marks a space with live work: a compact accent pill
+// with a dot and the count of tasks running in it. Spaces without running
+// tasks show nothing, keeping the list quiet when idle.
+func (a *App) tasksSpaceRunningBadge(running int) ui.Element {
+	label := fmt.Sprintf(S("tasks.spaces.running"), running)
+	return ui.Row().Style(
+		s.Gap(Space4), s.Align(s.Center), s.Padding(Space4, Space8),
+		s.Radius(RadiusPill), s.Background(a.pal.Accent.Alpha(.14)), s.NoShrink(true),
+	).Label(label).Tooltip(label).Children(func() {
+		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.pal.Accent), s.NoShrink(true))
+		ui.Text(strconv.Itoa(running)).Style(
+			s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(a.pal.Accent), s.NoShrink(true),
+		)
+	})
+}
+
 // tasksSpaceCard is one space in the desktop left column; while managing it
 // also offers edit and delete.
 func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) ui.Element {
@@ -4119,6 +4140,9 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) ui.Element {
 			}
 			ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				ui.Text(name).Style(append(nameStyle, s.Grow(1), s.MinWidth(0))...)
+				if sp.Running > 0 {
+					a.tasksSpaceRunningBadge(sp.Running)
+				}
 				more := bareIconSquare("more", S("tasks.spaces.menu"), a.actionSize())
 				a.menuButton(more, a.spaceMenu(t, sp))
 			})
@@ -6396,6 +6420,9 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 								ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 							}
 						})
+						if sp.Running > 0 {
+							a.tasksSpaceRunningBadge(sp.Running)
+						}
 						a.button(S("tasks.spaces.edit")).OnClick(func() {
 							a.openSpaceForm(sp.ID)
 						})
