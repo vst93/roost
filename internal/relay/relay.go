@@ -1184,10 +1184,36 @@ func (s *Server) handleBinaryStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func herdrClientSocketPath(apiSocket string) string {
-	if !filepath.IsAbs(apiSocket) {
+	if apiSocket == "" || strings.Contains(apiSocket, "://") || !absoluteSocketPath(apiSocket) {
 		return ""
 	}
-	return strings.TrimSuffix(apiSocket, filepath.Ext(apiSocket)) + "-client.sock"
+	return strings.TrimSuffix(apiSocket, socketPathExt(apiSocket)) + "-client.sock"
+}
+
+// absoluteSocketPath recognizes both POSIX paths and Windows drive/UNC paths
+// on every host. The remote herdr runs on Linux, so its socket path starts
+// with a slash even when the client runs on Windows, where filepath.IsAbs
+// would reject it.
+func absoluteSocketPath(p string) bool {
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) {
+		return true
+	}
+	if len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') {
+		c := p[0]
+		return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+	}
+	return false
+}
+
+// socketPathExt returns the extension of the final path component, whichever
+// separator style the path uses.
+func socketPathExt(p string) string {
+	sep := strings.LastIndexAny(p, `\/`)
+	dot := strings.LastIndexByte(p, '.')
+	if dot <= sep {
+		return ""
+	}
+	return p[dot:]
 }
 
 func (s *Server) handleHermesProxy(w http.ResponseWriter, r *http.Request) {

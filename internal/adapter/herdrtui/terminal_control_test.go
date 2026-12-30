@@ -344,14 +344,21 @@ func TestClientSocketPathMatchesHerdrConvention(t *testing.T) {
 	}{
 		{"/run/herdr.sock", "/run/herdr-client.sock"},
 		{"/tmp/custom-api", "/tmp/custom-api-client.sock"},
+		// A remote Linux socket keeps POSIX syntax when the client runs on
+		// Windows; deriving it must not depend on Windows' filepath rules.
+		{`\\server\share\herdr.sock`, `\\server\share\herdr-client.sock`},
+		{`C:\Users\u\AppData\Roaming\herdr\herdr.sock`, `C:\Users\u\AppData\Roaming\herdr\herdr-client.sock`},
+		{`C:\dir.with.dot\herdr`, `C:\dir.with.dot\herdr-client.sock`},
 	} {
 		got, ok := ClientSocketPath(tc.api)
 		if !ok || got != tc.want {
 			t.Fatalf("ClientSocketPath(%q) = %q, %t; want %q", tc.api, got, ok, tc.want)
 		}
 	}
-	if _, ok := ClientSocketPath("http://relay"); ok {
-		t.Fatal("treated a relay URL as a local client socket")
+	for _, bad := range []string{"http://relay", "", "relative/herdr.sock", "C:relative.sock"} {
+		if got, ok := ClientSocketPath(bad); ok {
+			t.Fatalf("ClientSocketPath(%q) = %q, true; want rejected", bad, got)
+		}
 	}
 }
 
