@@ -377,6 +377,17 @@ func (p Palette) tasksSidebarWell() chromeGlass {
 	return chromeGlass{tint: p.Bg.Alpha(.42), rim: s.RGBA(255, 255, 255, .05)}
 }
 
+// tasksSideGroupFill is the raised face a grouped section sits on inside the
+// Tasks sidebar well. The well is recessed; the server list and the Inbox and
+// Queue views sit a step above it so they read as their own blocks rather than
+// more rows of one flat list, in both themes.
+func (p Palette) tasksSideGroupFill() s.Color {
+	if p.isLight() {
+		return p.Bg.Alpha(.70)
+	}
+	return p.Elevated.Alpha(.48)
+}
+
 // tasksSidebarWellShadows are the two inset edges that make the sidebar read
 // as recessed glass: a dark top lip inside the rim and a light bottom lip
 // catching the window's edge light.

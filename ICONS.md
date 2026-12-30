@@ -48,6 +48,10 @@ The launcher icon preserves the colors and framing of the supplied Roost artwork
 decreasing length, the conventional shape for a queue, not an arrow: an arrow
 read as "send" next to the composer's arrow.
 
+`inbox` is the tray a message waits in, with its flap open: the sidebar's
+Inbox entry is a single mark and the name beside it, so the drawing is only the
+half of the pair the type does not already say.
+
 Vendor marks are the exception to the 16-point rule, like the agent marks:
 `hermes-logo.svg` and `herdr-logo.svg` are the vendors' own silhouettes on
 their own canvases, painted in `currentColor` so they sit in the dock's ink

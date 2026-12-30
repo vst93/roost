@@ -509,6 +509,7 @@ var en = map[string]string{
 	"tasks.edit.needTitle":                 "Title is required.",
 	"tasks.edit.badPriority":               "Priority must be a number.",
 
+	"tasks.servers.title":                  "Servers",
 	"tasks.spaces.title":                   "Spaces",
 	"tasks.spaces.manage":                  "Spaces",
 	"tasks.spaces.new":                     "New space",
@@ -2081,6 +2082,7 @@ var zh = map[string]string{
 	"tasks.edit.needTitle":                 "标题必填。",
 	"tasks.edit.badPriority":               "优先级必须是数字。",
 
+	"tasks.servers.title":                  "服务器",
 	"tasks.spaces.title":                   "空间",
 	"tasks.spaces.manage":                  "空间管理",
 	"tasks.spaces.new":                     "新建空间",
