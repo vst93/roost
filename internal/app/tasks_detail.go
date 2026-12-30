@@ -743,14 +743,58 @@ func atoiSafe(v string) int {
 	return n
 }
 
-// taskTimelineMarkdown renders a timeline message as Markdown: bot replies
-// use the reply theme, while anything a person wrote keeps their line breaks.
+// taskTimelineMarkdown renders a timeline message as Markdown at the preview
+// scale: bot replies use the reply behavior, while anything a person wrote
+// keeps their line breaks.
 func (a *App) taskTimelineMarkdown(kind, body string) {
-	opts := &a.userMarkdown
+	opts := &a.timelineUserMarkdown
 	if kind == "task.agent.reply" {
-		opts = &a.replyMarkdown
+		opts = &a.timelineReplyMarkdown
 	}
 	markdown.View(body, opts)
+}
+
+// taskTimelineRunChip is the run an event belongs to, as a quiet pill in the
+// entry's header.
+func (a *App) taskTimelineRunChip(seq int, onClick func()) {
+	label := fmt.Sprintf(S("tasks.runNumber"), seq)
+	b := ui.ButtonBase().Label(label).Style(
+		s.Padding(0, Space8), s.Height(18), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
+		s.Hover(s.Background(a.pal.hoverWash())), s.Pressed(s.Background(a.pal.pressWash())),
+		ui.Animate(colourTransition()),
+	).FocusRing(true)
+	b.Children(func() {
+		ui.Text(label).Style(s.FontSize(10), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.SingleLine(true))
+	})
+	b.OnClick(onClick)
+}
+
+// taskTimelineToggle is the compact Show more / Collapse control under a
+// folded entry.
+func (a *App) taskTimelineToggle(t *tasksOverview, ev tasks.Event, expanded bool) {
+	key, glyph, ink := "event.expand", "expand", a.pal.AccentText
+	if expanded {
+		key, glyph, ink = "queue.collapse", "fold", a.pal.Text2
+	}
+	label := S(key)
+	b := ui.ButtonBase().Label(label).Style(
+		s.Padding(Space4, Space8), s.Radius(RadiusPill), s.AlignSelf(s.Start),
+		s.Hover(s.Background(a.pal.hoverWash())), s.Pressed(s.Background(a.pal.pressWash())),
+		ui.Animate(colourTransition()),
+	).FocusRing(true)
+	b.Children(func() {
+		ui.Row().Style(s.Gap(Space4), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon(glyph)).Style(s.Width(Space12), s.Height(Space12), s.TextColor(ink))
+			ui.Text(label).Style(s.FontSize(FontLabel), s.FontWeight(s.Medium), s.TextColor(ink), s.SingleLine(true))
+		})
+	})
+	b.OnClick(func() {
+		t.expandedEvent = ev.Seq
+		if expanded {
+			t.expandedEvent = 0
+		}
+		a.refresh()
+	})
 }
 
 // taskTimelineRow draws one entry: a dot on a rail, the event's name and time,
@@ -759,24 +803,45 @@ func (a *App) taskTimelineMarkdown(kind, body string) {
 func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 	label, ink := a.taskEventLook(ev)
 	body := strings.TrimSpace(a.taskEventBody(t, ev))
+	isMessage := taskMessage(ev.Kind) || ev.Kind == "task.created"
+	isIssue := taskIssue(ev)
+	labelWeight := s.Medium
+	if isMessage || isIssue {
+		labelWeight = s.Semibold
+	}
+	var textWidth float32
+	if body != "" {
+		textWidth = a.taskTimelineTextWidth(inRun)
+	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
-		rail := ui.Box().Style(s.Width(14), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(20))
+		rail := ui.Box().Style(s.Width(14), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(22))
 		rail.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			if r.H <= 0 {
 				return
 			}
-			p.Fill(ui.Rect{X: r.X + 1, Y: r.Y + 5, W: 8, H: 8}, ink, 4)
-			if r.H > 18 {
-				p.Fill(ui.Rect{X: r.X + 4, Y: r.Y + 16, W: 1, H: r.H - 18}, a.pal.Hairline, 0)
+			cy := r.Y + 8
+			switch {
+			case isMessage:
+				// Messages get a soft halo: they are the entries worth finding
+				// while scanning the rail.
+				p.Fill(ui.Rect{X: r.X + 1, Y: cy - 5, W: 10, H: 10}, ink.Alpha(.18), 5)
+				p.Fill(ui.Rect{X: r.X + 3, Y: cy - 3, W: 6, H: 6}, ink, 3)
+			case isIssue:
+				p.Fill(ui.Rect{X: r.X + 2, Y: cy - 4, W: 8, H: 8}, ink, 4)
+			default:
+				p.Fill(ui.Rect{X: r.X + 4, Y: cy - 2, W: 4, H: 4}, ink.Alpha(.9), 2)
+			}
+			if r.H > 20 {
+				p.Fill(ui.Rect{X: r.X + 6, Y: cy + 8, W: 1, H: r.H - 18}, a.pal.Hairline.Alpha(.72), 0)
 			}
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Text(label).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(ink), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Text(label).Style(s.FontSize(FontLabel), s.FontWeight(labelWeight), s.TextColor(ink), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				if !inRun && ev.RunID != "" {
 					for _, run := range t.runs {
 						if run.ID == ev.RunID {
-							a.button(fmt.Sprintf(S("tasks.runNumber"), run.Seq)).OnClick(func() {
+							a.taskTimelineRunChip(run.Seq, func() {
 								t.expandedRun = run.ID
 								a.selectDetailTab("runs")
 							})
@@ -789,43 +854,44 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 			if body == "" {
 				return
 			}
+			expanded := t.expandedEvent == ev.Seq
 			// The created entry carries the task's description, and a long message
-			// reads the same way: a bubble that collapses to a preview. Messages
-			// render as Markdown; a person's own messages take the accent-tinted
-			// bubble so they stand apart from the bot's replies at a glance.
-			if taskMessage(ev.Kind) || ev.Kind == "task.created" {
-				bg := a.pal.Elevated
+			// reads the same way: a bubble that folds by height into a preview.
+			// Messages render as Markdown; a person's own messages take the
+			// accent-tinted bubble so they stand apart from the bot's replies.
+			if isMessage {
+				bg := a.pal.tasksCardFill()
 				if ev.Kind == "task.comment" || ev.Kind == "task.steer" {
-					bg = a.pal.Bubble
+					bg = a.pal.Bubble.Alpha(.88)
+				}
+				preview, folded := a.taskTimelinePreview(ev.Kind, body, textWidth, true)
+				shown := body
+				if folded && !expanded {
+					shown = preview
 				}
 				ui.Column().Style(
 					s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8, Space12), s.Radius(RadiusControl), s.Background(bg),
 				).Children(func() {
-					lines := strings.SplitN(clipRunes(body, 320), "\n", 7)
-					preview := strings.Join(lines[:min(6, len(lines))], "\n")
-					expanded := t.expandedEvent == ev.Seq
-					if preview == body || expanded {
-						a.taskTimelineMarkdown(ev.Kind, body)
-					} else {
-						a.taskTimelineMarkdown(ev.Kind, preview+"…")
-					}
-					if preview != body {
-						key := "event.expand"
-						if expanded {
-							key = "queue.collapse"
-						}
-						a.button(S(key)).Style(s.AlignSelf(s.Start)).OnClick(func() {
-							t.expandedEvent = ev.Seq
-							if expanded {
-								t.expandedEvent = 0
-							}
-							a.refresh()
-						})
+					a.taskTimelineMarkdown(ev.Kind, shown)
+					if folded {
+						a.taskTimelineToggle(t, ev, expanded)
 					}
 				})
 				return
 			}
-			ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+			preview, folded := a.taskTimelinePreview(ev.Kind, body, textWidth, false)
+			shown := body
+			if folded && !expanded {
+				shown = preview
+			}
+			bodyInk, bodyWeight := a.pal.Text2, s.Regular
+			if isIssue {
+				bodyInk, bodyWeight = ink, s.Medium
+			}
+			ui.Text(shown).Style(s.FontSize(12), s.FontWeight(bodyWeight), s.TextColor(bodyInk), s.LineHeight(1.45))
+			if folded {
+				a.taskTimelineToggle(t, ev, expanded)
+			}
 		})
 	})
 }

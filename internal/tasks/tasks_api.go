@@ -224,11 +224,15 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 				writeError(w, http.StatusNotImplemented, "unsupported", "delivery is not available")
 				return
 			}
-			if err := mod.completeDelivery(ctx, last, task, sp); err != nil {
+			opCtx, cancel := detachedDeliveryContext(ctx)
+			err := mod.completeDelivery(opCtx, last, task, sp)
+			if err != nil {
+				cancel()
 				writeError(w, http.StatusConflict, "conflict", err.Error())
 				return
 			}
-			done, err := st.GetTask(ctx, id)
+			done, err := st.GetTask(opCtx, id)
+			cancel()
 			if err != nil {
 				writeStoreError(w, err)
 				return
@@ -263,10 +267,12 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 		// candidate keeps its worktree and branch for the manual merge.
 		if mod != nil && last != nil &&
 			(last.Delivery.Integration == "merged" || last.Delivery.Integration == "not_applicable") {
-			mod.cleanupRunRetry(ctx, last, sp, true)
-			if fresh, err := st.GetTask(ctx, id); err == nil {
+			opCtx, cancel := detachedDeliveryContext(ctx)
+			mod.cleanupRunRetry(opCtx, last, sp, true)
+			if fresh, err := st.GetTask(opCtx, id); err == nil {
 				done = fresh
 			}
+			cancel()
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"task": done})
 	case "merge":
@@ -315,10 +321,17 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			return
 		}
 		if run.Delivery.Integration == "merged" {
-			// A previous cleanup may have failed after the merge; retry it
-			// instead of pretending the site is gone.
-			mod.cleanupRunRetry(ctx, &run, sp, true)
-			fresh, err := st.GetTask(ctx, id)
+			// A previous attempt may have merged and timed out before marking
+			// the run/task done or finishing cleanup. Complete it idempotently.
+			opCtx, cancel := detachedDeliveryContext(ctx)
+			err := mod.completeDelivery(opCtx, &run, task, sp)
+			if err != nil {
+				cancel()
+				writeError(w, http.StatusConflict, "conflict", err.Error())
+				return
+			}
+			fresh, err := st.GetTask(opCtx, id)
+			cancel()
 			if err != nil {
 				writeStoreError(w, err)
 				return
@@ -334,11 +347,15 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusConflict, "conflict", "no task branch to merge")
 			return
 		}
-		if err := mod.completeDelivery(ctx, &run, task, sp); err != nil {
+		opCtx, cancel := detachedDeliveryContext(ctx)
+		err = mod.completeDelivery(opCtx, &run, task, sp)
+		if err != nil {
+			cancel()
 			writeError(w, http.StatusConflict, "conflict", err.Error())
 			return
 		}
-		fresh, err := st.GetTask(ctx, id)
+		fresh, err := st.GetTask(opCtx, id)
+		cancel()
 		if err != nil {
 			writeStoreError(w, err)
 			return
@@ -435,7 +452,9 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusConflict, "conflict", "target no longer contains the merged commit")
 			return
 		}
-		if _, err := pushTaskCommit(ctx, sp.BaseDir, sp.Remote, target, sha); err != nil {
+		opCtx, cancel := detachedDeliveryContext(ctx)
+		if _, err := pushTaskCommit(opCtx, sp.BaseDir, sp.Remote, target, sha); err != nil {
+			cancel()
 			writeError(w, http.StatusBadGateway, "push_failed", err.Error())
 			return
 		}
@@ -443,14 +462,16 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 		if strings.HasPrefix(last.Delivery.Note, "push failed:") {
 			last.Delivery.Note = ""
 		}
-		if err := mod.saveRun(ctx, last); err != nil {
+		if err := mod.saveRun(opCtx, last); err != nil {
+			cancel()
 			writeStoreError(w, err)
 			return
 		}
-		ev, err := st.AddEvent(ctx, Event{
+		ev, err := st.AddEvent(opCtx, Event{
 			Kind: "task.pushed", SpaceID: task.SpaceID, TaskID: id, RunID: last.ID,
 			Payload: map[string]any{"remote": sp.Remote, "sha": sha},
 		})
+		cancel()
 		if err != nil {
 			writeStoreError(w, err)
 			return

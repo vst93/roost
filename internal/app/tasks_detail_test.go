@@ -339,11 +339,18 @@ func TestTaskDetailTextIsSelectableAndCopyable(t *testing.T) {
 	a := detailTestApp(t, tasks.StateBlocked, runs, nil)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	r, ok := tt.Find("Fix the space switcher")
-	if !ok {
+	// The board behind the drawer also shows the same title as a truncated
+	// card line; pick the drawer's wide title, not that covered card.
+	var title ui.Rect
+	for _, n := range tt.AccessAll() {
+		if n.Name == "Fix the space switcher" && n.Bounds.W > title.W {
+			title = n.Bounds
+		}
+	}
+	if title.W <= 0 {
 		t.Fatal("no detail title to select")
 	}
-	tt.ClickAt(r.Center())
+	tt.ClickAt(title.Center())
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.SetClipboard("")
 	tt.Key(ui.Cmd, ui.KeyC)
@@ -414,6 +421,42 @@ func TestTaskCreatedTimelineFallsBackToTheTask(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("old task description") {
 		t.Fatalf("created entry missing the task's body; texts = %q", tt.Texts())
+	}
+}
+
+// A message is folded by how tall it renders, not by a fixed character
+// count: 300 wrapped characters are a preview, while a short note stays whole,
+// and the control opens and closes the rest.
+func TestTaskTimelineFoldsByHeightAndExpands(t *testing.T) {
+	body := strings.Repeat("长", 300) + "tail-marker"
+	events := []tasks.Event{{Seq: 1, TS: time.Now(), Kind: "task.agent.reply", Payload: map[string]any{"text": body}}}
+	a := detailTestApp(t, tasks.StateReview, nil, events)
+	tt := ui.NewTester(a.View, 1240, 1000)
+	tt.Frame()
+	if tt.HasText("tail-marker") || !tt.HasText(S("event.expand")) {
+		t.Fatalf("tall message was not folded; expand=%v texts=%d", tt.HasText(S("event.expand")), len(tt.Texts()))
+	}
+	if err := tt.Click(S("event.expand")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("tail-marker") || !tt.HasText(S("queue.collapse")) {
+		t.Fatalf("expanded message lost its tail or its collapse control; texts=%d", len(tt.Texts()))
+	}
+	if err := tt.Click(S("queue.collapse")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("tail-marker") {
+		t.Fatal("collapsed message kept its tail visible")
+	}
+
+	short := []tasks.Event{{Seq: 1, TS: time.Now(), Kind: "task.agent.reply", Payload: map[string]any{"text": strings.Repeat("短", 60)}}}
+	a2 := detailTestApp(t, tasks.StateReview, nil, short)
+	tt2 := ui.NewTester(a2.View, 1240, 1000)
+	tt2.Frame()
+	if tt2.HasText(S("event.expand")) {
+		t.Fatal("short message was folded")
 	}
 }
 

@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func taskHasEvent(t *testing.T, st *Store, taskID, kind string, match func(map[string]any) bool) bool {
@@ -500,5 +502,86 @@ func TestManualMergeDeletesBranchWhenTargetNotCheckedOut(t *testing.T) {
 	}
 	if !taskHasEvent(t, st, task.ID, "cleanup.done", nil) {
 		t.Fatal("manual merge wrote no cleanup.done event")
+	}
+}
+
+// A client timeout or disconnect must not abort a merge after the server has
+// started touching git: the merge keeps running and a repeated request later
+// finishes idempotently instead of leaving the task half-delivered.
+func TestMergeCompletesAfterClientTimeout(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "slow.txt"), []byte("ok\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "slow-merge", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, AutoCommit: true, HumanReview: true, AutoMerge: false,
+		Hooks: Hooks{Verify: "sleep 0.3; test ! -e broken"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Merge survives client timeout")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+	waitTaskState(t, st, task.ID, StateReview)
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) == 0 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	candidate := runs[0].Delivery.CandidateSHA
+	// Move the target so the merge re-runs the slow verify hook.
+	if err := os.WriteFile(filepath.Join(repo, "target.txt"), []byte("moved\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-m", "move target")
+
+	srv := httptest.NewServer(mod.Handler())
+	body := `{"candidate_sha":"` + candidate + `"}`
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/tasks/"+task.ID+"/merge", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: 100 * time.Millisecond}
+	if resp, err := client.Do(req); err == nil {
+		resp.Body.Close()
+		t.Fatalf("merge request unexpectedly finished before its verify hook: status %d", resp.StatusCode)
+	}
+	// The server keeps going after the client dropped the connection.
+	waitTaskState(t, st, task.ID, StateDone)
+	srv.Close()
+
+	runs, err = st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) == 0 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	if runs[0].Delivery.Integration != "merged" {
+		t.Fatalf("integration = %q, want merged", runs[0].Delivery.Integration)
+	}
+	finalSHA := runs[0].Delivery.FinalSHA
+	if got := strings.TrimSpace(gitIn(t, repo, "show", "main:slow.txt")); got != "ok" {
+		t.Fatalf("main:slow.txt = %q, want ok", got)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "show", "main:target.txt")); got != "moved" {
+		t.Fatalf("main:target.txt = %q, want moved", got)
+	}
+
+	// Retrying after the merge is already recorded reports success without
+	// creating another merge commit.
+	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/merge", body, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"done"`) {
+		t.Fatalf("repeated merge status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != finalSHA {
+		t.Fatalf("main moved on repeated merge: %s != %s", got, finalSHA)
 	}
 }
