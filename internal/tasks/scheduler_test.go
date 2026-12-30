@@ -28,6 +28,7 @@ type fakeHerdrState struct {
 	// launchPending is how many agent.get calls still report the agent as
 	// launching; promptBlocked makes every prompt fail with agent_blocked.
 	launchPending int
+	replyText     string
 	startNotReady int
 	startBlocked  bool
 	promptBlocked bool
@@ -109,7 +110,11 @@ func newFakeHerdrState(t *testing.T) (*fakeHerdrState, string) {
 		case "workspace.close":
 			return map[string]any{"ok": true}, nil
 		case "agent.read":
-			return map[string]any{"text": "  我是 pi，已完成。\n"}, nil
+			text := st.replyText
+			if text == "" {
+				text = "  我是 pi，已完成。\n"
+			}
+			return map[string]any{"text": text}, nil
 		}
 		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
 	})
@@ -127,6 +132,12 @@ func (s *fakeHerdrState) setStatus(status string) {
 	for i := range s.panes {
 		s.panes[i].AgentStatus = status
 	}
+}
+
+func (s *fakeHerdrState) setReply(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.replyText = text
 }
 
 func (s *fakeHerdrState) hold() {
@@ -213,6 +224,17 @@ func waitTaskState(t *testing.T, st *Store, id string, want State) Task {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("task %s state = %q (%v), want %s", id, task.State, err, want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -1311,6 +1333,174 @@ func TestFinishRunRecordsAgentReply(t *testing.T) {
 	}
 	if again != 1 {
 		t.Fatalf("task.agent.reply events after duplicate call = %d, want 1", again)
+	}
+}
+
+func TestPromptNotesCarriesAllReworkRounds(t *testing.T) {
+	ctx := t.Context()
+	st, mod, _ := startScheduler(t, "")
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Rework rounds")
+	add := func(kind string, payload map[string]any) {
+		t.Helper()
+		if _, err := st.AddEvent(ctx, Event{TaskID: task.ID, SpaceID: sp.ID, Kind: kind, Payload: payload}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for round, reply := range []string{"第一轮结果", "第二轮结果"} {
+		if _, err := st.TransitionTask(ctx, task.ID, StateRunning); err != nil {
+			t.Fatal(err)
+		}
+		add("task.agent.reply", map[string]any{"text": reply})
+		if _, err := st.TransitionTask(ctx, task.ID, StateDone); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := st.followUp(ctx, task.ID, "继续第"+itoa(round+1)+"轮"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.TransitionTask(ctx, task.ID, StateRunning); err != nil {
+		t.Fatal(err)
+	}
+	notes := mod.promptNotes(ctx, task.ID)
+	joined := strings.Join(notes, "\n")
+	for _, want := range []string{"第一轮结果", "第二轮结果", "继续第1轮", "继续第2轮"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("notes missing %q: %q", want, notes)
+		}
+	}
+	if strings.Count(joined, "Previous agent reply") != 2 {
+		t.Fatalf("notes = %q, want one historical note per round", notes)
+	}
+	// An automatic retry resets that history.
+	add("task.retry", map[string]any{"auto": true, "note": ""})
+	if got := mod.promptNotes(ctx, task.ID); strings.Contains(strings.Join(got, "\n"), "Previous agent reply") {
+		t.Fatalf("history repeated on automatic retry: %q", got)
+	}
+}
+
+func TestFollowupDoneTaskRecreatesSiteAndCarriesAllRounds(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	rounds := 0
+	herdr.onPrompt = func(string) {
+		rounds++
+		if err := os.WriteFile(filepath.Join(herdr.lastCwd, "round-"+itoa(rounds)+".txt"), []byte("x"), 0o644); err != nil {
+			panic(err)
+		}
+	}
+	st, mod, dir := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, Delivery: "auto", AutoCommit: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Iterate after done")
+	h := mod.Handler()
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	// Round 1 completes and cleans up its worktree, branch and pane.
+	herdr.setReply("第一轮：创建了功能")
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateDone)
+	waitFor(t, func() bool { return !WorktreeValid(ctx, wt) && !HasBranch(ctx, repo, "roost/task-"+task.ID) })
+
+	// Round 2 must rebuild the site and open a fresh agent session with round 1.
+	herdr.setReply("第二轮：补充了测试")
+	rec := doJSON(t, h, http.MethodPost, "/tasks/"+task.ID+"/followup", `{"text":"补充测试"}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("followup 1 status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	waitCallCount(t, herdr, "agent.prompt", 2)
+	second, _ := herdr.callsOf("agent.prompt")[1].Params["text"].(string)
+	if !strings.Contains(second, "第一轮：创建了功能") || !strings.Contains(second, "补充测试") {
+		t.Fatalf("second prompt missing round context: %q", second)
+	}
+	if !WorktreeValid(ctx, wt) {
+		t.Fatal("followup did not restore the worktree")
+	}
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateDone)
+	waitFor(t, func() bool { return !WorktreeValid(ctx, wt) && !HasBranch(ctx, repo, "roost/task-"+task.ID) })
+
+	// Round 3 carries both earlier rounds into another fresh session.
+	rec = doJSON(t, h, http.MethodPost, "/tasks/"+task.ID+"/followup", `{"text":"更新文档"}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("followup 2 status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	waitCallCount(t, herdr, "agent.prompt", 3)
+	third, _ := herdr.callsOf("agent.prompt")[2].Params["text"].(string)
+	for _, want := range []string{"第一轮：创建了功能", "第二轮：补充了测试", "更新文档"} {
+		if !strings.Contains(third, want) {
+			t.Fatalf("third prompt missing %q: %q", want, third)
+		}
+	}
+	if n := len(herdr.callsOf("workspace.create")); n != 3 {
+		t.Fatalf("workspace.create calls = %d, want 3 fresh sessions", n)
+	}
+}
+
+func TestFollowupDoneTaskKeepsMergedResultWhenOriginIsStale(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	bare := t.TempDir()
+	gitIn(t, bare, "init", "--bare")
+	gitIn(t, repo, "remote", "add", "origin", bare)
+	if _, err := PushBranch(ctx, repo, "origin", "main"); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "fetch", "origin")
+
+	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, Delivery: "auto", AutoCommit: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Merged locally only")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateDone)
+
+	// origin/main is still at the initial commit; local main has the merge.
+	sawPrior := false
+	herdr.mu.Lock()
+	herdr.onPrompt = func(string) {
+		if _, err := os.Stat(filepath.Join(herdr.lastCwd, "agent-change.txt")); err == nil {
+			sawPrior = true
+		}
+	}
+	herdr.mu.Unlock()
+	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/followup", `{"text":"继续"}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("followup status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	waitCallCount(t, herdr, "agent.prompt", 2)
+	if !sawPrior {
+		t.Fatal("recreated worktree lost the previous round's merged result")
 	}
 }
 

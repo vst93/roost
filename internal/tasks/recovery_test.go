@@ -246,3 +246,70 @@ func TestModuleStartTwiceIsNoop(t *testing.T) {
 		t.Fatalf("runs = %+v err=%v, want 1", runs, err)
 	}
 }
+
+func TestBootKeepsPromptingRunWhenPaneIsAlreadyWorking(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "direct", AutoSchedule: true, Delivery: "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Follow-up already accepted")
+	if _, err := st.TransitionTask(ctx, task.ID, StateRunning); err != nil {
+		t.Fatal(err)
+	}
+	run, err := st.CreateRun(ctx, Run{
+		TaskID:  task.ID,
+		State:   RunRunning,
+		Phase:   "prompting",
+		Session: SessionRef{PaneID: "pn_manual", Agent: "codex"},
+		Workspace: Workspace{
+			Path: repo, Branch: "main", Kind: "direct",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	herdr.addPane("pn_manual")
+	herdr.setStatus("working")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	// Working pane proves the prompt was accepted: keep observing instead of
+	// interrupting the run as delivery uncertain.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		got, err := st.GetTask(ctx, task.ID)
+		if err == nil && got.State == StateBlocked {
+			t.Fatal("working follow-up run was interrupted and blocked")
+		}
+		r, rerr := mod.getRun(ctx, run.ID)
+		if rerr == nil && r.Phase == "running" && r.State == RunRunning {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("run phase = %q state = %q, want running/observing", r.Phase, r.State)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateDone)
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: task.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if ev.Kind == "run.interrupted" {
+			t.Fatalf("working follow-up was interrupted: %+v", ev)
+		}
+	}
+}
