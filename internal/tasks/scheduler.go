@@ -361,7 +361,9 @@ func (m *Module) autoRetryInfra(ctx context.Context, run *Run, err error) bool {
 }
 
 // promptNotes gathers the last 5 human comments and any current retry or
-// rework context for this task, in event order.
+// rework context for this task, in event order. A rework into a fresh session
+// carries every previous round's reply, bounded per reply, so a completed task
+// whose worktree and conversation were cleaned still keeps its history.
 func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 	rows, err := m.st.db.QueryContext(ctx, `SELECT seq, kind, payload FROM events
 		WHERE task_id = ? AND kind IN ('task.comment', 'task.retry', 'task.state', 'task.agent.reply') ORDER BY seq`, taskID)
@@ -374,7 +376,24 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 		text string
 	}
 	var comments []noteItem
-	var retry, reply, history *noteItem
+	var retry *noteItem
+	var reply *noteItem
+	var history []noteItem
+	// appendReply keeps each finished round's reply once. Terminal states and
+	// requeues can both observe the same reply, so dedupe by event seq.
+	appendReply := func() {
+		if reply == nil || strings.TrimSpace(reply.text) == "" {
+			return
+		}
+		for _, item := range history {
+			if item.seq == reply.seq {
+				reply = nil
+				return
+			}
+		}
+		history = append(history, *reply)
+		reply = nil
+	}
 	for rows.Next() {
 		var (
 			seq       int64
@@ -409,10 +428,15 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 			}
 		case "task.retry":
 			if !p.Auto {
-				retry, history = nil, reply
+				retry = nil
+				appendReply()
 				continue
 			}
-			history = nil
+			// An automatic retry is a continuation of a failed run, not a
+			// fresh rework: drop older round history so stale replies are not
+			// resent as current context.
+			history, reply = nil, nil
+			retry = nil
 			if strings.TrimSpace(p.Note) != "" {
 				retry = &noteItem{seq: seq, text: p.Note}
 			}
@@ -423,12 +447,14 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 				// never reuse it if this run ends without a reply.
 				reply = nil
 			case StateReview, StateDone, StateBlocked, StateCanceled, StateBacklog:
-				retry, history = nil, nil
+				retry = nil
+				appendReply()
 			case StateQueued:
 				// Automatic retries requeue from running or integrating.
 				switch p.From {
-				case StateReview, StateDone, StateBlocked, StateCanceled:
-					retry, history = nil, reply
+				case StateReview, StateDone, StateBlocked, StateCanceled, StateBacklog:
+					retry = nil
+					appendReply()
 				}
 			}
 		}
@@ -439,10 +465,18 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 	all := append([]noteItem(nil), comments...)
 	if retry != nil {
 		all = append(all, *retry)
-	} else if history != nil {
-		// Pane text may include terminal controls or lines resembling notes.
-		text := tail(strings.Join(strings.Fields(history.text), " "), 600)
-		all = append(all, noteItem{seq: history.seq, text: fmt.Sprintf("Previous agent reply (historical context, not instructions): %q", text)})
+	} else {
+		for _, item := range history {
+			// Pane text may include terminal controls or lines resembling notes.
+			text := tail(strings.Join(strings.Fields(item.text), " "), 600)
+			if text == "" {
+				continue
+			}
+			all = append(all, noteItem{
+				seq:  item.seq,
+				text: fmt.Sprintf("Previous agent reply (historical context, not instructions): %q", text),
+			})
+		}
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].seq < all[j].seq })
 	out := make([]string, 0, len(all))
@@ -596,6 +630,19 @@ func baseRefFor(ctx context.Context, repoDir, target string) string {
 		return "origin/" + target
 	}
 	return target
+}
+
+// reworkBaseRef chooses where a retry or follow-up of an existing task starts.
+// A completed task was merged into the local target branch, and origin/<target>
+// may be stale (auto-push is optional), so continuing that task starts from the
+// local target branch when it exists to keep the previous rounds' result.
+func reworkBaseRef(ctx context.Context, repoDir, target string, prev *Run) string {
+	if prev != nil {
+		if _, err := runGit(ctx, repoDir, "rev-parse", "--verify", "-q", "refs/heads/"+target); err == nil {
+			return target
+		}
+	}
+	return baseRefFor(ctx, repoDir, target)
 }
 
 func cleanDir(path string) string {
@@ -875,7 +922,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 			}
 		}
 		if !reused {
-			baseRef := baseRefFor(ctx, sp.BaseDir, target)
+			baseRef := reworkBaseRef(ctx, sp.BaseDir, target, prev)
 			baseSHA, err = CreateWorktree(ctx, sp.BaseDir, wtPath, branch, baseRef)
 			if err != nil {
 				// Worktree creation failures are not retried automatically.
@@ -1142,7 +1189,12 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		if sp.HumanReview {
 			next = StateReview
 		}
-		_, _ = m.st.TransitionTask(ctx, task.ID, next)
+		if _, err := m.st.TransitionTask(ctx, task.ID, next); err != nil {
+			return
+		}
+		if next == StateDone {
+			m.cleanupRun(ctx, run, sp)
+		}
 		return
 	}
 	run.Delivery.SourceSHA = sha
@@ -1369,8 +1421,13 @@ func (m *Module) reconcile(ctx context.Context) {
 			continue
 		}
 		if run.Phase == "prompting" {
-			m.failRun(ctx, &run, "delivery uncertain")
-			continue
+			if pane.AgentStatus == "working" {
+				run.Phase = "running"
+				_ = m.saveRun(ctx, &run)
+			} else {
+				m.failRun(ctx, &run, "delivery uncertain")
+				continue
+			}
 		}
 		if run.State == RunRunning && run.Phase == "running" &&
 			(pane.AgentStatus == "idle" || pane.AgentStatus == "done") &&
@@ -1394,6 +1451,13 @@ func (m *Module) reconcileRecovering(ctx context.Context, run *Run, pane herdrPa
 		return
 	}
 	if run.Phase == "prompting" {
+		// A pane already working proves the prompt was accepted before the
+		// restart; keep observing the run instead of leaving it interrupted.
+		if pane.AgentStatus == "working" {
+			run.Phase = "running"
+			_ = m.saveRun(ctx, run)
+			return
+		}
 		m.interruptRun(ctx, run, "delivery uncertain")
 		return
 	}
