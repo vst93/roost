@@ -124,20 +124,24 @@ func (e ValidationError) Error() string {
 
 // Task is one unit of work inside a space.
 type Task struct {
-	ID         string    `json:"id"`
-	SpaceID    string    `json:"space_id"`
-	AgentID    string    `json:"agent_id,omitempty"`
-	Title      string    `json:"title"`
-	Body       string    `json:"body"`
-	Acceptance string    `json:"acceptance"`
-	Priority   int       `json:"priority"`
-	Number     int       `json:"number"`
-	Position   int       `json:"position"`
-	StageRank  int       `json:"stage_rank,omitempty"` // Visual order outside the execution queue.
-	Delivery   string    `json:"delivery,omitempty"`
-	State      State     `json:"state"`
-	Deps       []string  `json:"deps"`
-	Start      bool      `json:"start,omitempty"`
+	ID         string   `json:"id"`
+	SpaceID    string   `json:"space_id"`
+	AgentID    string   `json:"agent_id,omitempty"`
+	Title      string   `json:"title"`
+	Body       string   `json:"body"`
+	Acceptance string   `json:"acceptance"`
+	Priority   int      `json:"priority"`
+	Number     int      `json:"number"`
+	Position   int      `json:"position"`
+	StageRank  int      `json:"stage_rank,omitempty"` // Visual order outside the execution queue.
+	Delivery   string   `json:"delivery,omitempty"`
+	State      State    `json:"state"`
+	Deps       []string `json:"deps"`
+	Start      bool     `json:"start,omitempty"`
+	// HasChanges reports whether the latest run changed files relative to its
+	// base. It is read-only: task reads fill it when git artifacts are
+	// available, writes ignore it, and zero is omitted.
+	HasChanges bool      `json:"has_changes,omitempty"`
 	Revision   int64     `json:"revision"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
