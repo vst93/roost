@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -64,6 +65,44 @@ func TestTaskCardShowsTaskID(t *testing.T) {
 		if tt.HasText(banned) {
 			t.Fatalf("card footer still shows %q; texts = %q", banned, tt.Texts())
 		}
+	}
+}
+
+// A space with running tasks carries an accent count badge; idle spaces show
+// none, and the badge clears when its last task stops.
+func TestTasksSidebarShowsRunningSpaceBadge(t *testing.T) {
+	a, tk := sidebarTestApp(t)
+	tk.spaces[0].Running = 41
+	tk.spaces[2].Running = 42
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for _, n := range []int{41, 42} {
+		label := fmt.Sprintf(S("tasks.spaces.running"), n)
+		if _, ok := tt.AccessNamed(label); !ok {
+			t.Fatalf("missing running badge %q; texts = %q", label, tt.Texts())
+		}
+		if r, ok := tt.Find(fmt.Sprintf("%d", n)); !ok || r.W < 1 {
+			t.Fatalf("running count %d not visible", n)
+		}
+	}
+	if _, ok := tt.AccessNamed(fmt.Sprintf(S("tasks.spaces.running"), 0)); ok {
+		t.Fatal("idle space showed a running badge")
+	}
+	if !tk.hasActiveWork() {
+		t.Fatal("running space should keep the panel polling")
+	}
+	tk.spaces[0].Running = 0
+	tk.spaces[2].Running = 0
+	a.refresh()
+	tt.Frame()
+	for _, n := range []int{41, 42} {
+		label := fmt.Sprintf(S("tasks.spaces.running"), n)
+		if _, ok := tt.AccessNamed(label); ok {
+			t.Fatalf("stale running badge %q remained", label)
+		}
+	}
+	if tk.hasActiveWork() {
+		t.Fatal("idle spaces should stop polling")
 	}
 }
 

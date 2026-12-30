@@ -2169,6 +2169,7 @@ func (a *App) applyMarkdown() {
 	// A person's own message keeps the lines they typed: Markdown reads a
 	// single newline as a space, which ran a multi-line prompt together.
 	a.userMarkdown.Theme = a.md.Theme
+	a.userMarkdown.CodeBlock = a.md.CodeBlock
 	a.userMarkdown.PreserveLineBreaks = true
 	a.replyMarkdown.Block = a.markdownDiagnostic
 	a.replyMarkdown.CodeBlock = func(b *markdown.CodeBlockView) {

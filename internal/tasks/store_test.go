@@ -98,6 +98,64 @@ func TestSpaceCRUD(t *testing.T) {
 	}
 }
 
+// Space reads carry the count of tasks currently running in each space.
+func TestSpaceRunningCounts(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(filepath.Join(t.TempDir(), "tasks.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	sp1, err := store.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatalf("create first space: %v", err)
+	}
+	valid := validSpace(t)
+	valid.Name = "second"
+	sp2, err := store.CreateSpace(ctx, valid)
+	if err != nil {
+		t.Fatalf("create second space: %v", err)
+	}
+	for _, tk := range []Task{
+		{SpaceID: sp1.ID, Title: "running one", State: StateRunning},
+		{SpaceID: sp1.ID, Title: "running two", State: StateRunning},
+		{SpaceID: sp1.ID, Title: "done", State: StateDone},
+		{SpaceID: sp2.ID, Title: "queued", State: StateQueued},
+	} {
+		if _, err := store.CreateTask(ctx, tk); err != nil {
+			t.Fatalf("create task %q: %v", tk.Title, err)
+		}
+	}
+
+	list, err := store.ListSpaces(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, sp := range list {
+		got[sp.ID] = sp.Running
+	}
+	if got[sp1.ID] != 2 || got[sp2.ID] != 0 {
+		t.Fatalf("running counts = %v, want %s:2 %s:0", got, sp1.ID, sp2.ID)
+	}
+	once, err := store.GetSpace(ctx, sp1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if once.Running != 2 {
+		t.Fatalf("GetSpace running = %d, want 2", once.Running)
+	}
+	sp1.Running = 9
+	updated, err := store.UpdateSpace(ctx, sp1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Running != 2 {
+		t.Fatalf("UpdateSpace running = %d, want live count 2", updated.Running)
+	}
+}
+
 func TestSpaceValidation(t *testing.T) {
 	ctx := context.Background()
 	store, err := Open(filepath.Join(t.TempDir(), "tasks.db"))

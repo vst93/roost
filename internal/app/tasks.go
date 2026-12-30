@@ -415,6 +415,7 @@ type tasksOverview struct {
 	// "runs". changes holds the latest TaskChanges read for the open task,
 	// and patch is the expanded file's diff named by patchPath.
 	detailTab    string
+	diffMode     string
 	changes      *tasks.TaskChanges
 	changesErr   string
 	changesRev   uint64
@@ -1102,6 +1103,11 @@ func (a *App) tasksEnvByID(id core.SourceID) (tasksEnv, bool) {
 // hasActiveWork reports whether any listed task is still queued or in flight,
 // which is when the panel keeps rereading itself.
 func (t *tasksOverview) hasActiveWork() bool {
+	for _, sp := range t.spaces {
+		if sp.Running > 0 {
+			return true
+		}
+	}
 	for _, tk := range t.list {
 		switch tk.State {
 		case tasks.StateQueued, tasks.StateRunning, tasks.StateIntegrating, tasks.StateReview:
@@ -2359,7 +2365,7 @@ func (a *App) tasksWindowView() {
 								a.tasksDrawerHandle()
 							}
 							ui.Column().Style(
-								s.Grow(1), s.MinWidth(0), s.Padding(Space16), s.Gap(Space12),
+								s.Grow(1), s.MinWidth(0), s.Padding(Space16, 0, Space16, Space16), s.Gap(Space12),
 								s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
 								s.Radius(RadiusPanel), s.Shadow(s.BoxShadow{}),
 								s.MinHeight(0), s.Height(s.Fill),
@@ -2736,7 +2742,7 @@ func (a *App) tasksSignature() string {
 			}
 		}
 	}
-	fmt.Fprintf(&b, "dt:%s:%s:%s:%d:%s|", t.detailTab, t.changesErr, t.patchPath, t.patchVersion, t.patchErr)
+	fmt.Fprintf(&b, "dt:%s:%s:%s:%s:%d:%s|", t.detailTab, t.diffMode, t.changesErr, t.patchPath, t.patchVersion, t.patchErr)
 	fmt.Fprintf(&b, "history:%s:%d:%s:%d:%t|", t.eventFilter, t.earlierEvents, t.expandedRun, t.expandedEvent, t.patchLoaded)
 	if t.changes != nil {
 		c := t.changes
@@ -2766,7 +2772,7 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "c:%s:%t:%t:%s;", e.Source, c.Checked, c.OK, c.Hostname)
 	}
 	for _, sp := range t.spaces {
-		fmt.Fprintf(&b, "s:%s:%s;", sp.ID, sp.Name)
+		fmt.Fprintf(&b, "s:%s:%s:%d;", sp.ID, sp.Name, sp.Running)
 	}
 	for _, ag := range t.agents {
 		fmt.Fprintf(&b, "ag:%s:%s:%s;", ag.ID, ag.Name, ag.Kind)
@@ -4095,6 +4101,22 @@ func taskSpaceMeta(sp tasks.Space) string {
 	return strings.Join(parts, " · ")
 }
 
+// tasksSpaceRunningBadge marks a space with live work: a compact accent pill
+// with a dot and the count of tasks running in it. Spaces without running
+// tasks show nothing, keeping the list quiet when idle.
+func (a *App) tasksSpaceRunningBadge(running int) ui.Element {
+	label := fmt.Sprintf(S("tasks.spaces.running"), running)
+	return ui.Row().Style(
+		s.Gap(Space4), s.Align(s.Center), s.Padding(Space4, Space8),
+		s.Radius(RadiusPill), s.Background(a.pal.Accent.Alpha(.14)), s.NoShrink(true),
+	).Label(label).Tooltip(label).Children(func() {
+		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.pal.Accent), s.NoShrink(true))
+		ui.Text(strconv.Itoa(running)).Style(
+			s.FontSize(10), s.FontWeight(s.Bold), s.TextColor(a.pal.Accent), s.NoShrink(true),
+		)
+	})
+}
+
 // tasksSpaceCard is one space in the desktop left column; while managing it
 // also offers edit and delete.
 func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) ui.Element {
@@ -4119,6 +4141,9 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) ui.Element {
 			}
 			ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				ui.Text(name).Style(append(nameStyle, s.Grow(1), s.MinWidth(0))...)
+				if sp.Running > 0 {
+					a.tasksSpaceRunningBadge(sp.Running)
+				}
 				more := bareIconSquare("more", S("tasks.spaces.menu"), a.actionSize())
 				a.menuButton(more, a.spaceMenu(t, sp))
 			})
@@ -4532,34 +4557,41 @@ func (a *App) tasksDetailPanel(t *tasksOverview) {
 	}, func(string) {
 		a.tasksDetailPanelContent(t)
 	})
-	a.taskDetailFollowUpView(t)
+	ui.Column().Style(s.Padding(0, Space16, 0, 0)).Children(func() {
+		a.taskDetailFollowUpView(t)
+	})
 }
 
 func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 	d := t.detail
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-		closeBtn := bareIconSquare("close", S("tasks.detail.close"), a.actionSize())
-		closeBtn.OnClick(func() { a.closeTaskDetail() })
-		if d != nil {
-			ui.Text(taskNumberLabel(*d)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
-			a.taskStatePillMenu(t, *d)
-			ui.Box().Style(s.Grow(1))
-			if (d.State == tasks.StateBacklog || d.State == tasks.StateBlocked) && !t.taskEdit {
-				bareIconSquare("pencil", S("tasks.edit"), a.actionSize()).OnClick(func() { a.openTaskEdit() })
+	ui.Column().Style(s.Width(s.Fill), s.Gap(Space12), s.Padding(0, Space16, 0, 0)).Children(func() {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			closeBtn := bareIconSquare("close", S("tasks.detail.close"), a.actionSize())
+			closeBtn.OnClick(func() { a.closeTaskDetail() })
+			if d != nil {
+				ui.Text(taskNumberLabel(*d)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				a.taskStatePillMenu(t, *d)
+				ui.Box().Style(s.Grow(1))
+				if (d.State == tasks.StateBacklog || d.State == tasks.StateBlocked) && !t.taskEdit {
+					bareIconSquare("pencil", S("tasks.edit"), a.actionSize()).OnClick(func() { a.openTaskEdit() })
+				}
 			}
+		})
+		if t.detailErr != "" {
+			ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
 		}
+		if d == nil {
+			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			return
+		}
+		ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0))
+		a.taskDetailActions(t)
 	})
-	if t.detailErr != "" {
-		ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-	}
 	if d == nil {
-		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		return
 	}
-	ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0))
-	a.taskDetailActions(t)
-	ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
+	ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8), s.Padding(0, Space16, 0, 0)).Children(func() {
 			a.taskBlockingDeps(t)
 			a.taskDetailDelivery(t)
 			a.taskDetailTabs(t)
@@ -5198,8 +5230,8 @@ func (a *App) taskDetailDelivery(t *tasksOverview) {
 	}
 	r := t.runs[len(t.runs)-1]
 	type chip struct {
-		text string
-		ink  s.Color
+		icon, text string
+		ink        s.Color
 	}
 	var chips []chip
 	stateText := string(r.State)
@@ -5207,31 +5239,30 @@ func (a *App) taskDetailDelivery(t *tasksOverview) {
 		stateText += " · " + r.Phase
 	}
 	if stateText != "" {
-		chips = append(chips, chip{stateText, a.pal.Text2})
+		iconName, ink := a.taskRunTone(r.State)
+		chips = append(chips, chip{iconName, stateText, ink})
 	}
 	if sha := shortSHA(r.Delivery.CandidateSHA); sha != "" {
-		chips = append(chips, chip{sha, a.pal.Text2})
+		chips = append(chips, chip{"branch", sha, a.pal.Text2})
 	}
 	if r.Delivery.Integration != "" && r.Delivery.Integration != "not_applicable" {
-		chips = append(chips, chip{S("tasks.integration." + r.Delivery.Integration), a.pal.Text2})
+		iconName, ink := a.taskIntegrationTone(r.Delivery.Integration)
+		chips = append(chips, chip{iconName, S("tasks.integration." + r.Delivery.Integration), ink})
 	}
 	if r.Delivery.Pushed {
-		chips = append(chips, chip{S("tasks.delivery.pushed"), a.pal.Done})
+		chips = append(chips, chip{"arrow-up", S("tasks.delivery.pushed"), a.pal.Done})
 	}
 	switch {
 	case r.Delivery.Verified:
-		chips = append(chips, chip{S("tasks.delivery.verified"), a.pal.Done})
+		chips = append(chips, chip{"check", S("tasks.delivery.verified"), a.pal.Done})
 	case strings.Contains(r.Delivery.Note, "not verified"):
-		chips = append(chips, chip{S("tasks.delivery.unverified"), a.pal.Text3})
+		chips = append(chips, chip{"alert", S("tasks.delivery.unverified"), a.pal.Text3})
 	}
 	if len(chips) > 0 {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 			ui.Text(S("tasks.delivery")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 			for _, c := range chips {
-				ui.Text(c.text).Style(
-					s.FontSize(11), s.TextColor(c.ink), s.NoShrink(true),
-					s.Padding(0, Space8), s.Radius(RadiusPill), s.Background(a.pal.Elevated),
-				)
+				a.taskDeliveryChip(c.icon, c.text, c.ink)
 			}
 		})
 	}
@@ -5296,7 +5327,7 @@ func (a *App) taskDetailTabs(t *tasksOverview) {
 }
 
 // taskDetailChanges shows the open task's branch, integration state, commits
-// and changed files, with an expanded file's patch under the list.
+// and changed files, with an expanded file's diff under the list.
 func (a *App) taskDetailChanges(t *tasksOverview) {
 	if t.changesErr != "" {
 		ui.Text(S("tasks.error")+": "+t.changesErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
@@ -5315,25 +5346,34 @@ func (a *App) taskDetailChanges(t *tasksOverview) {
 		ui.Text(note).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(3))
 		return
 	}
-	var status []string
-	if c.Branch != "" {
-		status = append(status, c.Branch)
-	}
-	if c.Integration != "" {
-		status = append(status, S("tasks.integration."+c.Integration))
-	}
-	if len(status) > 0 {
-		ui.Text(strings.Join(status, " · ")).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(2))
+	if c.Branch != "" || (c.Integration != "" && c.Integration != "not_applicable") {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+			if c.Branch != "" {
+				a.taskInfoChip("branch", c.Branch, a.pal.AccentText)
+			}
+			if c.Integration != "" && c.Integration != "not_applicable" {
+				iconName, ink := a.taskIntegrationTone(c.Integration)
+				a.taskInfoChip(iconName, S("tasks.integration."+c.Integration), ink)
+			}
+		})
 	}
 	if len(c.Commits) > 0 {
-		ui.Text(S("tasks.changes.commits")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 		commits := c.Commits
 		if len(commits) > 20 {
 			commits = commits[:20]
 		}
-		for _, cm := range commits {
-			ui.Text(shortSHA(cm.SHA)+" "+cm.Subject).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-		}
+		a.taskSectionLabel("history", S("tasks.changes.commits"), len(c.Commits))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
+			for _, cm := range commits {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(Space8), s.Align(s.Center)).Children(func() {
+					ui.Text(shortSHA(cm.SHA)).Style(
+						s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.AccentText),
+						s.Padding(0, Space4), s.Radius(4), s.Background(a.pal.AccentText.Alpha(.10)), s.NoShrink(true),
+					)
+					ui.Text(cm.Subject).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				})
+			}
+		})
 	}
 	if len(c.Files) == 0 {
 		key := "tasks.changes.noChanges"
@@ -5343,49 +5383,44 @@ func (a *App) taskDetailChanges(t *tasksOverview) {
 		ui.Text(S(key)).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		return
 	}
-	ui.Text(S("tasks.changes.files")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+	a.taskSectionLabel("file", S("tasks.changes.files"), len(c.Files))
 	for _, f := range c.Files {
 		f := f
+		expanded := t.patchPath == f.Path
+		bg := a.pal.Elevated
+		if expanded {
+			bg = a.pal.Selected
+		}
 		row := ui.Box().Key("task-change-"+f.Path).Style(
 			s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusControl),
-			s.Background(a.pal.Elevated), s.MinHeight(a.actionSize()),
+			s.Background(bg), s.MinHeight(a.actionSize()),
 			s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
 		)
 		row.Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				status, ink := f.Status, a.pal.AccentText
-				switch status {
-				case "A":
-					ink = a.pal.Done
-				case "D":
-					ink = a.pal.Danger
-				case "R", "M":
-				default:
-					status = "other"
-				}
 				chevron := "chevron-right"
-				if t.patchPath == f.Path {
+				if expanded {
 					chevron = "chevron-down"
 				}
 				ui.Icon(icon(chevron)).Style(s.Width(Space12), s.Height(Space12), s.TextColor(a.pal.Text2), s.NoShrink(true))
-				ui.Text(S("tasks.changes."+status)).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(ink), s.NoShrink(true))
+				a.taskFileBadge(f.Status)
 				ui.Text(f.Path).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-				ui.Text(fmt.Sprintf("+%d −%d", f.Additions, f.Deletions)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
+				ui.Text(fmt.Sprintf("+%d", f.Additions)).Style(s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.Done), s.NoShrink(true))
+				ui.Text(fmt.Sprintf("−%d", f.Deletions)).Style(s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.Danger), s.NoShrink(true))
 			})
 		})
 		row.OnClick(func() { a.toggleTaskPatch(f.Path) })
-		if t.patchPath == f.Path {
-			if t.patchErr != "" {
-				ui.Text(S("tasks.error")+": "+t.patchErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-			} else if !t.patchLoaded {
-				ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-			} else if t.patch == "" {
-				ui.Text(S("tasks.changes.noPatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-			} else {
-				ui.Column().Key("task-patch").Style(s.Width(s.Fill), s.Padding(Space12), s.Radius(RadiusControl), s.Background(a.pal.Elevated)).Children(func() {
-					ui.Text(t.patch).Style(s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.Text))
-				})
-			}
+		if !expanded {
+			continue
+		}
+		if t.patchErr != "" {
+			ui.Text(S("tasks.error")+": "+t.patchErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		} else if !t.patchLoaded {
+			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		} else if t.patch == "" {
+			ui.Text(S("tasks.changes.noPatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+		} else {
+			a.taskDiffView(t, f.Path, t.patch)
 		}
 	}
 	if c.Truncated {
@@ -5401,24 +5436,17 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 	for i := len(t.runs) - 1; i >= 0; i-- {
 		run := t.runs[i]
 		expanded := run.ID != "" && t.expandedRun == run.ID
+		iconName, ink := a.taskRunTone(run.State)
 		ui.Column().Style(
 			s.Width(s.Fill), s.Gap(Space8), s.Padding(Space12), s.Radius(RadiusCard),
-			s.BorderWidth(1), s.BorderColor(a.pal.Stroke), s.Background(a.pal.Elevated),
+			s.BorderWidth(1), s.BorderColor(ink.Alpha(.26)), s.Background(a.pal.Elevated),
 		).Children(func() {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				a.taskIconBadge(iconName, ink, 22, "")
 				ui.Text(fmt.Sprintf(S("tasks.runNumber"), run.Seq)).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.NoShrink(true))
 				label := a.taskRunStateLabel(string(run.State))
 				if run.Phase != "" && run.State != tasks.RunDone {
 					label += " · " + a.taskRunPhaseLabel(run.Phase)
-				}
-				ink := a.pal.Text2
-				switch run.State {
-				case tasks.RunDone:
-					ink = a.pal.Done
-				case tasks.RunFailed:
-					ink = a.pal.Danger
-				case tasks.RunRunning, tasks.RunStarting:
-					ink = a.pal.AccentText
 				}
 				ui.Text(label).Style(s.FontSize(12), s.TextColor(ink), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				if ts := latestTime(run.CreatedAt, run.UpdatedAt); !ts.IsZero() {
@@ -5455,7 +5483,7 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 				if expanded {
 					key = "queue.collapse"
 				}
-				a.button(S(key)).OnClick(func() {
+				wordedIconButton("terminal", S(key), 12).Style(s.MinHeight(a.actionSize())).OnClick(func() {
 					t.expandedRun = run.ID
 					if expanded {
 						t.expandedRun = ""
@@ -5464,7 +5492,7 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 				})
 				// The changes endpoint describes only the current workspace.
 				if i == len(t.runs)-1 {
-					a.button(S("tasks.run.files")).OnClick(func() { a.selectDetailTab("changes") })
+					wordedIconButton("file", S("tasks.run.files"), 12).Style(s.MinHeight(a.actionSize())).OnClick(func() { a.selectDetailTab("changes") })
 				}
 			})
 			if expanded {
@@ -6396,6 +6424,9 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 								ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 							}
 						})
+						if sp.Running > 0 {
+							a.tasksSpaceRunningBadge(sp.Running)
+						}
 						a.button(S("tasks.spaces.edit")).OnClick(func() {
 							a.openSpaceForm(sp.ID)
 						})

@@ -116,7 +116,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 ### HTTP（relay bearer 认证）
 
 - `GET /v1/capabilities` → `{"server_id","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`
-- `GET /v1/task-spaces` → `{"spaces":[…]}`；`POST /v1/task-spaces`（`Idempotency-Key` 头可选）→ 201 `{"space":{…}}`
+- `GET /v1/task-spaces` → `{"spaces":[…]}`（每个空间带只读 `running`：该空间正在执行的任务数，无运行任务时省略）；`POST /v1/task-spaces`（`Idempotency-Key` 头可选）→ 201 `{"space":{…}}`
 - `GET|PATCH|DELETE /v1/task-spaces/{id}`；PATCH 体带 `revision`，过期 → 409；删除时有未完成任务 → 409
 - `GET /v1/tasks?space_id=&state=&limit=&cursor=` → `{"tasks":[…],"next":""}`；`POST /v1/tasks` → 201
 - `GET|PATCH|DELETE /v1/tasks/{id}` → `{"task":{…},"runs":[…]}`；DELETE 先停止活跃运行并清理对应 worktree/分支（direct 空间不碰项目目录），再删除任务、运行、事件与 inbox 已读项，并把任务 id 从其它任务的 deps 中移除
@@ -337,6 +337,23 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **成果查看**：`GET /v1/tasks/{id}/changes`、`/patch` 给出文件、增删行、提交、分支与集成状态；详情分 Activity / Changes / Runs。
 - **后台运行边界（plan §5）**：桌面内置服务随应用进程生命周期（关闭窗口/退出应用即停，系统休眠/关机同）；需要跨应用退出继续跑，请用独立 `roostd serve -tasks`（systemd 用户服务）。这是当前实现边界，不是「已支持后台常驻」。
 - **明确不做（plan §28）**：跨主机调度、中心协调 Agent、多角色编排、可视化工作流编辑器等。
+
+## ADR-17 任务状态稳定性与安全暂停（tasks17）
+
+- **安全暂停不丢现场**：新增 `stop`（`pause` 同义）动作。对 `running`/`integrating` 任务先中断在途的
+  prompt/finish 工作，把工作区未提交改动快照提交到任务分支（direct 空间在 `auto_commit` 开启时同样快照），
+  保留 worktree、分支和 herdr 会话，然后任务进入 `review` 而不是 `canceled`；不再触发取消清理。
+- **收尾中取消的保护**：`cancel` 命中 `integrating` 任务，或最新活跃 run 处于 `integrating`/`finishing` 阶段时，
+  同样转为安全暂停到 `review`；只有显式取消仍有活动执行的任务才走原取消清理流程。
+- **收尾异步化与可中断**：`finishRun` 从调度循环移到独立 goroutine，每个 run 只允许一个 finish 任务，
+  慢 verify/merge 不再阻塞状态轮询、引导与派发；stop/cancel 可取消其上下文。任务状态与 run 阶段迁移
+  幂等，finish 重跑不会因 `integrating → integrating` 冲突停在收尾中。
+- **更完整的完成检测**：herdr 的 `idle`/`done`/`clear`/`exited` 以及 Agent 退出后的空 shell pane 都视为
+  执行结束；运行中 `blocked` 进入 `blocked` 并保留现场，而不是永远显示运行中。
+- **周期性兜底**：调度循环默认每 30s 执行一次安全巡检：没有 finish worker 的 `integrating` 任务按
+  `stale_grace` 交回 `review`；finish worker 超过 `integration_grace` 仍卡住则取消并交回 `review`；
+  无活跃 run 的 `running`/`integrating` 任务按最新 run 结果恢复为 `review` 或 `blocked`；游离的活跃 run
+  标记 `interrupted`；并重试中断的清理、避免重复记录同一个 `cleanup.skipped`。
 
 ## 任务删除
 

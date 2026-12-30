@@ -9,6 +9,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 	"github.com/vst93/roost/internal/tasks"
 )
 
@@ -192,7 +193,7 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 	case tasks.StateReview:
 		label, action = S("tasks.action.accept"), "approve"
 	case tasks.StateRunning, tasks.StateIntegrating:
-		label = S("tasks.action.stop")
+		label, action = S("tasks.action.stop"), "stop"
 	case tasks.StateQueued:
 		label = S("tasks.next.cancel")
 	}
@@ -495,15 +496,15 @@ func (a *App) taskEventLook(kind string) (string, s.Color) {
 	case "task.agent.reply":
 		return S("tasks.event.agentReply"), a.pal.AccentText
 	case "task.created":
-		return S("tasks.ev.created"), a.pal.Text3
+		return S("tasks.ev.created"), a.pal.Text2
 	case "task.state":
 		return S("tasks.ev.state"), a.pal.Text2
 	case "run.state":
 		return S("tasks.ev.run"), a.pal.Text2
 	case "task.comment":
-		return S("tasks.ev.comment"), a.pal.Text2
+		return S("tasks.ev.comment"), a.pal.Working
 	case "task.steer":
-		return S("tasks.ev.steer"), a.pal.Text2
+		return S("tasks.ev.steer"), a.pal.Working
 	case "task.steer.delivered", "task.comment.delivered":
 		return S("tasks.ev.delivered"), a.pal.Text3
 	case "task.retry":
@@ -518,6 +519,10 @@ func (a *App) taskEventLook(kind string) (string, s.Color) {
 		return S("tasks.ev.timeoutLabel"), a.pal.Danger
 	case "run.interrupted":
 		return S("tasks.ev.interrupted"), a.pal.Danger
+	case "task.stopped", "run.stopped":
+		return S("tasks.ev.stopped"), a.pal.Working
+	case "task.recovered", "run.recovered":
+		return S("tasks.ev.recovered"), a.pal.Working
 	case "cleanup.done", "cleanup.skipped", "cleanup.failed":
 		return S("tasks.ev.cleanup"), a.pal.Text3
 	}
@@ -622,6 +627,10 @@ func (a *App) taskEventBody(t *tasksOverview, ev tasks.Event) string {
 		if sec := payloadField(ev.Payload, "seconds"); sec != "" {
 			return fmt.Sprintf(S("tasks.ev.timeout"), atoiSafe(sec))
 		}
+	case "task.stopped", "run.stopped", "task.recovered", "run.recovered":
+		if reason := payloadField(ev.Payload, "reason"); reason != "" {
+			return reason
+		}
 	case "task.merge", "task.pushed":
 		if sha := payloadField(ev.Payload, "sha"); sha != "" {
 			return shortSHA(sha)
@@ -703,6 +712,16 @@ func atoiSafe(v string) int {
 	return n
 }
 
+// taskTimelineMarkdown renders a timeline message as Markdown: bot replies
+// use the reply theme, while anything a person wrote keeps their line breaks.
+func (a *App) taskTimelineMarkdown(kind, body string) {
+	opts := &a.userMarkdown
+	if kind == "task.agent.reply" {
+		opts = &a.replyMarkdown
+	}
+	markdown.View(body, opts)
+}
+
 // taskTimelineRow draws one entry: a dot on a rail, the event's name and time,
 // and its sentence. A bot reply or a person's note reads as a bubble, because
 // it is a message rather than a state change.
@@ -740,25 +759,31 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 				return
 			}
 			// The created entry carries the task's description, and a long message
-			// reads the same way: a bubble that collapses to a preview.
-			if (taskMessage(ev.Kind) || ev.Kind == "task.created") && !inRun {
+			// reads the same way: a bubble that collapses to a preview. Messages
+			// render as Markdown; a person's own messages take the accent-tinted
+			// bubble so they stand apart from the bot's replies at a glance.
+			if taskMessage(ev.Kind) || ev.Kind == "task.created" {
+				bg := a.pal.Elevated
+				if ev.Kind == "task.comment" || ev.Kind == "task.steer" {
+					bg = a.pal.Bubble
+				}
 				ui.Column().Style(
-					s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8, Space12), s.Radius(RadiusControl), s.Background(a.pal.Elevated),
+					s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8, Space12), s.Radius(RadiusControl), s.Background(bg),
 				).Children(func() {
 					lines := strings.SplitN(clipRunes(body, 320), "\n", 7)
 					preview := strings.Join(lines[:min(6, len(lines))], "\n")
 					expanded := t.expandedEvent == ev.Seq
 					if preview == body || expanded {
-						ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text))
+						a.taskTimelineMarkdown(ev.Kind, body)
 					} else {
-						ui.Text(preview+"…").Style(s.FontSize(12), s.TextColor(a.pal.Text))
+						a.taskTimelineMarkdown(ev.Kind, preview+"…")
 					}
 					if preview != body {
 						key := "event.expand"
 						if expanded {
 							key = "queue.collapse"
 						}
-						a.button(S(key)).OnClick(func() {
+						a.button(S(key)).Style(s.AlignSelf(s.Start)).OnClick(func() {
 							t.expandedEvent = ev.Seq
 							if expanded {
 								t.expandedEvent = 0
