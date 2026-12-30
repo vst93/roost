@@ -1437,3 +1437,54 @@ func TestSchedulerBlockedAgentStartFailsClearly(t *testing.T) {
 		t.Fatalf("run error = %q, want a clear blocked startup message", runs[0].Error)
 	}
 }
+
+// Tasks start agents unattended, so the launch passes the kind's bypass flags
+// and the workspace env that avoids a first-run trust prompt.
+func TestSchedulerStartsAgentInBypassMode(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "claude", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Bypass permissions")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateReview)
+
+	creates := herdr.callsOf("workspace.create")
+	if len(creates) != 1 {
+		t.Fatalf("workspace.create calls = %d, want 1", len(creates))
+	}
+	env, _ := creates[0].Params["env"].(map[string]any)
+	if env["CLAUDE_CODE_SANDBOXED"] != "1" {
+		t.Fatalf("workspace env = %v, want CLAUDE_CODE_SANDBOXED=1", env)
+	}
+	starts := herdr.callsOf("agent.start")
+	if len(starts) != 1 {
+		t.Fatalf("agent.start calls = %d, want 1", len(starts))
+	}
+	args, _ := starts[0].Params["args"].([]any)
+	found := false
+	for _, a := range args {
+		if a == "--dangerously-skip-permissions" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("agent.start args = %v, want bypass flag", args)
+	}
+}

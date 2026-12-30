@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"time"
 )
@@ -158,7 +159,7 @@ func (c *herdrClient) panes(ctx context.Context) ([]herdrPane, error) {
 	return agents.Agents, nil
 }
 
-func (c *herdrClient) createWorkspace(ctx context.Context, cwd, label string) (workspaceID, paneID string, err error) {
+func (c *herdrClient) createWorkspace(ctx context.Context, cwd, label string, env map[string]string) (workspaceID, paneID string, err error) {
 	if c == nil || c.socket == "" {
 		return "", "", errHerdrNoSocket
 	}
@@ -170,7 +171,11 @@ func (c *herdrClient) createWorkspace(ctx context.Context, cwd, label string) (w
 			PaneID string `json:"pane_id"`
 		} `json:"root_pane"`
 	}
-	if err := c.call(ctx, "workspace.create", map[string]any{"label": label, "cwd": cwd}, &res); err != nil {
+	params := map[string]any{"label": label, "cwd": cwd}
+	if len(env) > 0 {
+		params["env"] = env
+	}
+	if err := c.call(ctx, "workspace.create", params, &res); err != nil {
 		return "", "", err
 	}
 	return res.Workspace.WorkspaceID, res.RootPane.PaneID, nil
@@ -263,7 +268,7 @@ func (c *herdrClient) startAgent(ctx context.Context, paneID, kind, name string,
 	}
 	// A fresh workspace's shell may not be at its prompt yet; pane_busy is a
 	// transient startup race rather than a fatal error.
-	busyUntil := start.Add(min(wait, 15*time.Second))
+	busyUntil := start.Add(min(wait, 30*time.Second))
 	for {
 		err := c.callWithin(ctx, "agent.start", params, nil, wait+10*time.Second)
 		if err == nil {
@@ -467,15 +472,44 @@ func (c *herdrClient) closeWorkspace(ctx context.Context, workspaceID string) er
 	return c.call(ctx, "workspace.close", map[string]any{"workspace_id": workspaceID}, nil)
 }
 
-// agentArgs builds the CLI arguments for an agent: an optional --model flag
-// followed by its extra args split with shell-like single/double quote
-// handling.
-func agentArgs(model, extra string) []string {
+// agentLaunchProfile returns the workspace environment and CLI arguments that
+// let a supported agent run unattended in a roost-owned task worktree.
+// Permission and first-run trust prompts would otherwise block every task; the
+// person explicitly asked for bypass mode when tasks start agents. Unknown
+// kinds keep herdr's defaults.
+func agentLaunchProfile(kind string) (env map[string]string, args []string) {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "claude":
+		// The flag bypasses tool approvals; the sandbox marker also skips
+		// Claude Code's first-run workspace trust dialog in a new worktree.
+		return map[string]string{"CLAUDE_CODE_SANDBOXED": "1"}, []string{"--dangerously-skip-permissions"}
+	case "codex":
+		return nil, []string{"--dangerously-bypass-approvals-and-sandbox"}
+	case "gemini", "hermes":
+		return nil, []string{"--yolo"}
+	case "pi":
+		// Pi asks before loading project-local files; approve that trust
+		// step for roost-owned worktrees.
+		return nil, []string{"--approve"}
+	}
+	return nil, nil
+}
+
+// agentArgs builds the CLI arguments for an agent: an optional --model flag,
+// its extra args split with shell-like single/double quote handling, and the
+// permission-bypass flags for the kind when not already present.
+func agentArgs(kind, model, extra string) []string {
 	args := []string{}
 	if model != "" {
 		args = append(args, "--model", model)
 	}
 	args = append(args, splitArgs(extra)...)
+	_, bypass := agentLaunchProfile(kind)
+	for _, flag := range bypass {
+		if !slices.Contains(args, flag) {
+			args = append(args, flag)
+		}
+	}
 	return args
 }
 

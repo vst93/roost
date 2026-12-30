@@ -33,6 +33,11 @@
    不改变已有运行时的安全边界或模型选择，不代加 `--skip-git-repo-check`、`--dangerously-*`、`--yolo`、`-c model=…`、`-c model_provider=…`、`--full-auto` 等参数。
    agent 由用户按自己的配置运行；服务若因自身规则拒绝，就把原文错误呈现给用户，由用户决定。
    herdr CLI 回退可以使用 `--json` 这类纯输出格式参数，但这不授权启动 agent。
+   **例外（2026-12-30 用户明确要求）**：Tasks 在 roost 自建的任务 worktree 中无人值守地启动 Agent，必须在启动时为
+   对应 Agent 加免授权参数（如 Claude Code 的 `--dangerously-skip-permissions` 与跳过首次工作区信任对话框所需的
+   `CLAUDE_CODE_SANDBOXED=1`、Codex 的 `--dangerously-bypass-approvals-and-sandbox`、Hermes/Gemini 的 `--yolo`、
+   Pi 的 `--approve`），避免被权限对话框卡住。该例外只作用于 `internal/tasks/herdr.go` 的 Tasks 启动路径，
+   不改变其他页面的遥控/只读边界。
 
 5. **不读数据库，只读历史**
    不读任何 agent 的私有数据库或内部表，包括 `~/.hermes/state.db`；没有只读数据库回退。

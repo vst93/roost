@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -28,8 +29,8 @@ func TestServeLocalDaemonServesAndCleansUp(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if st.PID == 0 || st.Base == "" || st.Token == "" {
-		t.Fatalf("incomplete daemon state: %+v", st)
+	if st.PID == 0 || st.Base == "" || st.Token == "" || st.Build == "" || st.Build != LocalDaemonBuild() {
+		t.Fatalf("incomplete daemon state: %+v, want build %q", st, LocalDaemonBuild())
 	}
 	cancel()
 	select {
@@ -42,5 +43,26 @@ func TestServeLocalDaemonServesAndCleansUp(t *testing.T) {
 	}
 	if _, ok := ReadLocalDaemonState(dir); ok {
 		t.Fatalf("daemon state left behind after shutdown")
+	}
+}
+
+// A daemon that is shutting down after an update must not delete the state a
+// newer daemon has already written.
+func TestRemoveLocalDaemonStateOnlyRemovesOwnState(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "tasks"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	own := LocalDaemonState{PID: 11, Base: "http://127.0.0.1:1", Token: "old", Build: "a"}
+	if err := writeLocalDaemonState(dir, own); err != nil {
+		t.Fatal(err)
+	}
+	removeLocalDaemonStateIfOwned(dir, LocalDaemonState{PID: 22, Token: "new"})
+	if _, ok := ReadLocalDaemonState(dir); !ok {
+		t.Fatal("removed another daemon's state")
+	}
+	removeLocalDaemonStateIfOwned(dir, own)
+	if _, ok := ReadLocalDaemonState(dir); ok {
+		t.Fatal("own state left behind")
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/service"
 	"github.com/vst93/roost/internal/tasks"
@@ -87,8 +88,26 @@ func (a *App) reuseLocalDaemon(cfgDir string) bool {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(a.contextOrBackground(), 2*time.Second)
-	defer cancel()
-	if !tasks.ProbeLocalDaemon(ctx, st.Base, st.Token) {
+	alive := tasks.ProbeLocalDaemon(ctx, st.Base, st.Token)
+	cancel()
+	if !alive {
+		_ = os.Remove(tasks.LocalDaemonStatePath(cfgDir))
+		return false
+	}
+	// A daemon left by an older binary must not keep driving tasks after an
+	// update: stop it, wait for its state to clear, and let a fresh one start.
+	if st.Build == "" || st.Build != tasks.LocalDaemonBuild() {
+		if st.PID > 0 {
+			_ = service.StopDetached(st.PID)
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				if _, ok := tasks.ReadLocalDaemonState(cfgDir); !ok {
+					return false
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		_ = os.Remove(tasks.LocalDaemonStatePath(cfgDir))
 		return false
 	}
 	a.localTasks = &localTasks{base: st.Base, token: st.Token, daemon: st.PID}
@@ -189,8 +208,7 @@ func (a *App) localHerdrSocket() string {
 			return src.Addr
 		}
 	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "herdr", "herdr.sock")
+	return herdrtui.Discover()
 }
 
 // tasksRelayHandler is what the built-in relay mounts for remote clients.

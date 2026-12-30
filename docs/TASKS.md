@@ -413,3 +413,17 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `agent_pane_busy` 仍按启动竞态重试。
 - **复用同一 pane**：返工复用上一次的 worktree 与 pane；同 kind 或已退回 shell 的 pane 继续启动同一
   Agent，kind 改变时只新建 pane，不再留下没有 prompt 的孤儿会话。
+
+## ADR-16 免授权启动与 macOS 守护进程（herdr 0.9 / macOS）
+
+- **免授权启动**：Tasks 在自建 worktree 中无人值守启动 Agent，`agentLaunchProfile` 按 kind 追加免授权参数：
+  Claude Code 使用 `--dangerously-skip-permissions`，并给 workspace 注入 `CLAUDE_CODE_SANDBOXED=1` 跳过新目录的
+  「是否信任此文件夹」对话框（Claude Code 2.1 即使加了免授权参数仍会弹出该对话框并卡在 blocked）；
+  Codex 使用 `--dangerously-bypass-approvals-and-sandbox`；Hermes/Gemini 使用 `--yolo`；Pi 使用 `--approve`。
+  用户配置里已有的同参数不会重复追加；未知 kind 保持 herdr 默认。
+- **阻塞不进自动重试**：Agent 停在审批/信任对话框时返回 `herdrBlockedError`，直接失败并给出可读原因，
+  不再由 `autoRetryInfra` 反复重开 workspace；人工在会话里处理后重试。
+- **macOS socket 发现**：本机任务服务与后台守护进程统一使用 `herdrtui.Discover()`（`HERDR_SOCKET_PATH`/`HERDR_SOCKET`、
+  `HERDR_SESSION`、平台配置目录、`~/.config`），不再写死 `~/.config/herdr/herdr.sock`。
+- **守护进程随更新重启**：`daemon.json` 记录二进制指纹（路径、大小、mtime），窗口发现守护进程来自旧二进制时
+  先停止并等待状态清理再启动新的，避免更新 App 后仍由旧调度器执行任务；旧进程退出只删除属于自己的状态。

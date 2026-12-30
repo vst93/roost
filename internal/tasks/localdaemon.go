@@ -15,11 +15,29 @@ import (
 
 // LocalDaemonState is what the desktop's background Tasks daemon leaves in the
 // config directory so a later window can find it again: the child's pid, the
-// loopback address it listens on and the bearer token that guards it.
+// loopback address it listens on, the bearer token that guards it and the
+// build fingerprint of the binary that wrote it.
 type LocalDaemonState struct {
 	PID   int    `json:"pid"`
 	Base  string `json:"base"`
 	Token string `json:"token"`
+	Build string `json:"build,omitempty"`
+}
+
+// LocalDaemonBuild fingerprints this executable. A window built after an app
+// update compares it with the daemon's build before reusing the daemon, so an
+// old process is restarted instead of keeping the old scheduler and herdr
+// integration.
+func LocalDaemonBuild() string {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		return ""
+	}
+	info, err := os.Stat(exe)
+	if err != nil {
+		return exe
+	}
+	return fmt.Sprintf("%s:%d:%d", exe, info.Size(), info.ModTime().UnixNano())
 }
 
 // LocalDaemonStatePath is where the daemon's state lives for a config dir.
@@ -96,17 +114,31 @@ func ServeLocalDaemon(ctx context.Context, configDir, herdrSocket string) error 
 	srv := &http.Server{Handler: daemonBearer(token, http.StripPrefix("/v1", mod.Handler()))}
 	go func() { _ = srv.Serve(ln) }()
 	mod.Start(ctx)
-	state := LocalDaemonState{PID: os.Getpid(), Base: "http://" + ln.Addr().String(), Token: token}
+	state := LocalDaemonState{PID: os.Getpid(), Base: "http://" + ln.Addr().String(), Token: token, Build: LocalDaemonBuild()}
 	if err := writeLocalDaemonState(configDir, state); err != nil {
 		_ = srv.Close()
 		_ = mod.Close()
 		return err
 	}
 	<-ctx.Done()
-	_ = os.Remove(LocalDaemonStatePath(configDir))
+	// Only remove this daemon's own state: a faster app may already have
+	// replaced it, and the old process must not delete the new one's.
+	removeLocalDaemonStateIfOwned(configDir, state)
 	_ = srv.Close()
 	_ = mod.Close()
 	return nil
+}
+
+func removeLocalDaemonStateIfOwned(configDir string, want LocalDaemonState) {
+	if want.PID <= 0 {
+		_ = os.Remove(LocalDaemonStatePath(configDir))
+		return
+	}
+	cur, ok := ReadLocalDaemonState(configDir)
+	if !ok || cur.PID != want.PID || cur.Token != want.Token {
+		return
+	}
+	_ = os.Remove(LocalDaemonStatePath(configDir))
 }
 
 func writeLocalDaemonState(configDir string, st LocalDaemonState) error {

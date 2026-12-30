@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 
+	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/tasks"
@@ -46,6 +46,5 @@ func daemonHerdrSocket(dir string) string {
 			return src.Addr
 		}
 	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "herdr", "herdr.sock")
+	return herdrtui.Discover()
 }

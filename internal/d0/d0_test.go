@@ -331,11 +331,19 @@ func TestD0Rule2NoEnvironmentOrProxyInjection(t *testing.T) {
 // flags below are permissions.
 func TestD0Rule4NoBehaviourChangingFlags(t *testing.T) {
 	tr := analyse(t)
+	// Tasks launches agents unattended in roost-owned worktrees; the person
+	// explicitly asked for permission-bypass flags there (docs/PRINCIPLES.md
+	// rule 4). Only the Tasks herdr launcher may name them.
+	const tasksLauncher = "internal/tasks/herdr.go"
 	for _, lit := range tr.literals {
 		for _, bad := range []string{"--yolo", "--dangerously", "--full-auto", "-c model=", "--model="} {
-			if strings.Contains(lit.what, bad) {
-				t.Errorf("D0 rule 4: %s hardcodes %q — an agent's permissions and model are the user's to set (docs/PRINCIPLES.md rule 4)", lit, bad)
+			if !strings.Contains(lit.what, bad) {
+				continue
 			}
+			if lit.file == tasksLauncher && (bad == "--yolo" || bad == "--dangerously") {
+				continue
+			}
+			t.Errorf("D0 rule 4: %s hardcodes %q — an agent's permissions and model are the user's to set (docs/PRINCIPLES.md rule 4)", lit, bad)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -274,6 +275,10 @@ func (m *Module) autoRetry(ctx context.Context, run *Run, task Task, reason, not
 // autoRetryInfra handles an infrastructure failure that is safe to retry.
 func (m *Module) autoRetryInfra(ctx context.Context, run *Run, err error) bool {
 	if err != nil && strings.HasPrefix(err.Error(), "interrupted:") {
+		return false
+	}
+	var blocked *herdrBlockedError
+	if errors.As(err, &blocked) {
 		return false
 	}
 	task, terr := m.st.GetTask(ctx, run.TaskID)
@@ -708,7 +713,8 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	if reused && prev != nil && prev.Workspace.WorkspaceID != "" && prev.Session.PaneID != "" {
 		if panes, err := m.herdr.panes(ctx); err == nil {
 			for _, p := range panes {
-				if p.PaneID != prev.Session.PaneID || p.WorkspaceID != prev.Workspace.WorkspaceID || p.AgentStatus == "working" {
+				if p.PaneID != prev.Session.PaneID || p.WorkspaceID != prev.Workspace.WorkspaceID ||
+					p.AgentStatus == "working" || p.AgentStatus == "blocked" {
 					continue
 				}
 				// Reuse the pane for the same agent kind, or as an empty shell
@@ -730,7 +736,8 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		}
 	}
 	if !paneReused {
-		wsID, paneID, err := m.herdr.createWorkspace(ctx, wsPath, "roost task "+task.ID)
+		launchEnv, _ := agentLaunchProfile(kind)
+		wsID, paneID, err := m.herdr.createWorkspace(ctx, wsPath, "roost task "+task.ID, launchEnv)
 		if err != nil {
 			if m.autoRetryInfra(ctx, &run, err) {
 				return
@@ -747,7 +754,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	}
 	if !paneHasAgent {
 		startName := herdrTaskAgentName(task.ID, agentName)
-		if err := m.herdr.startAgent(ctx, run.Session.PaneID, kind, startName, m.promptWait, agentArgs(model, args)...); err != nil {
+		if err := m.herdr.startAgent(ctx, run.Session.PaneID, kind, startName, m.promptWait, agentArgs(kind, model, args)...); err != nil {
 			if m.autoRetryInfra(ctx, &run, err) {
 				return
 			}

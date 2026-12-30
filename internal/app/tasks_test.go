@@ -4024,3 +4024,12 @@ func TestReviewWithoutChangesHidesMergeAndPush(t *testing.T) {
 		t.Fatalf("review detail offered merge/push with no changes; texts = %q", tt.Texts())
 	}
 }
+
+func TestLocalHerdrSocketUsesDiscovery(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	t.Setenv("HERDR_SOCKET_PATH", "/tmp/roost-herdr-discovery.sock")
+	if got := a.localHerdrSocket(); got != "/tmp/roost-herdr-discovery.sock" {
+		t.Fatalf("localHerdrSocket = %q, want HERDR_SOCKET_PATH", got)
+	}
+}

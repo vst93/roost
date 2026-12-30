@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -111,7 +112,7 @@ func TestHerdrClient(t *testing.T) {
 	})
 
 	c := newHerdrClient(sock)
-	ws, pane, err := c.createWorkspace(ctx, "/tmp/x", "task-1")
+	ws, pane, err := c.createWorkspace(ctx, "/tmp/x", "task-1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +180,7 @@ func TestHerdrClient(t *testing.T) {
 
 	// Empty socket: every method reports the same clear error.
 	empty := newHerdrClient("")
-	if _, _, err := empty.createWorkspace(ctx, "/tmp", "x"); err == nil || err.Error() != "herdr: no socket configured" {
+	if _, _, err := empty.createWorkspace(ctx, "/tmp", "x", nil); err == nil || err.Error() != "herdr: no socket configured" {
 		t.Fatalf("empty socket createWorkspace = %v", err)
 	}
 	if err := empty.startAgent(ctx, "p", "claude", "n", time.Second); err == nil {
@@ -237,8 +238,8 @@ func TestStartAgentArgs(t *testing.T) {
 	if !ok || len(args) != 2 || args[0] != "--model" || args[1] != "group/dsv41" {
 		t.Fatalf("agent.start params = %v", params)
 	}
-	got := agentArgs("group/dsv41", `--foo "bar baz" 'q x' --last "unclosed`)
-	want := []string{"--model", "group/dsv41", "--foo", "bar baz", "q x", "--last", "unclosed"}
+	got := agentArgs("codex", "group/dsv41", `--foo "bar baz" 'q x' --last "unclosed`)
+	want := []string{"--model", "group/dsv41", "--foo", "bar baz", "q x", "--last", "unclosed", "--dangerously-bypass-approvals-and-sandbox"}
 	if len(got) != len(want) {
 		t.Fatalf("agentArgs = %v, want %v", got, want)
 	}
@@ -247,8 +248,18 @@ func TestStartAgentArgs(t *testing.T) {
 			t.Fatalf("agentArgs = %v, want %v", got, want)
 		}
 	}
-	if got := agentArgs("", ""); len(got) != 0 {
-		t.Fatalf("empty agentArgs = %v", got)
+	if got := agentArgs("pi", "", ""); len(got) != 1 || got[0] != "--approve" {
+		t.Fatalf("pi args = %v", got)
+	}
+	claudeEnv, claudeArgs := agentLaunchProfile("claude")
+	if claudeEnv["CLAUDE_CODE_SANDBOXED"] != "1" || !containsAll(strings.Join(claudeArgs, " "), "--dangerously-skip-permissions") {
+		t.Fatalf("claude launch profile = %v %v", claudeEnv, claudeArgs)
+	}
+	if got := agentArgs("claude", "", "--dangerously-skip-permissions"); len(got) != 1 {
+		t.Fatalf("claude args duplicated bypass flag: %v", got)
+	}
+	if got := agentArgs("hermes", "", ""); len(got) != 1 || got[0] != "--yolo" {
+		t.Fatalf("hermes args = %v", got)
 	}
 }
 
