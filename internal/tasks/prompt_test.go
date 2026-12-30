@@ -31,3 +31,17 @@ func TestBuildPromptEndsPerDeliveryMode(t *testing.T) {
 		}
 	}
 }
+
+func TestWithInstructionsPrependsWorkspaceThenAgent(t *testing.T) {
+	got := withInstructions("Task: do it", "Workspace rules.", "Agent rules.")
+	want := "Workspace instructions:\nWorkspace rules.\n\nAgent instructions:\nAgent rules.\n\nTask: do it"
+	if got != want {
+		t.Fatalf("withInstructions = %q, want %q", got, want)
+	}
+	if got := withInstructions("Task: do it", "", "  "); got != "Task: do it" {
+		t.Fatalf("empty instructions changed prompt: %q", got)
+	}
+	if got := withInstructions("Task: do it", "Only workspace.", ""); got != "Workspace instructions:\nOnly workspace.\n\nTask: do it" {
+		t.Fatalf("workspace-only prompt = %q", got)
+	}
+}

@@ -263,6 +263,16 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("tasks: set user_version: %w", err)
 		}
 	}
+	if version < 10 {
+		if _, err := tx.Exec(`ALTER TABLE task_spaces ADD COLUMN instructions TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v10 space instructions: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 10`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
+	}
 	return tx.Commit()
 }
 
@@ -488,6 +498,10 @@ func normalizeSpace(sp *Space) error {
 		return verr
 	}
 	sp.AgentArgs = args
+	sp.Instructions = strings.TrimSpace(sp.Instructions)
+	if len([]rune(sp.Instructions)) > 4000 {
+		return ValidationError{Field: "instructions", Problem: "must be at most 4000 characters"}
+	}
 	if sp.Concurrency == 0 {
 		sp.Concurrency = 2
 	}
@@ -498,7 +512,11 @@ func normalizeSpace(sp *Space) error {
 		return ValidationError{Field: "delivery", Problem: "must be auto, manual or none"}
 	}
 	if sp.Delivery != "" {
+		// The explicit delivery mode is authoritative; keep the older
+		// switches in step so a client on either vocabulary agrees.
 		sp.ManualAccept = sp.Delivery == "manual"
+		sp.HumanReview = sp.Delivery == "manual"
+		sp.AutoMerge = sp.Delivery == "auto"
 	}
 	if sp.Isolation == "" {
 		sp.Isolation = "direct"
@@ -564,10 +582,10 @@ func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
 	sp.CreatedAt = now
 	sp.UpdatedAt = now
 	_, err = s.db.ExecContext(ctx, `INSERT INTO task_spaces(
-		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
 		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, timeout_seconds, hooks, archived, revision, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.Instructions, sp.TargetBranch, sp.Concurrency,
 		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
 		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), sp.TimeoutSeconds, string(hooks), boolInt(sp.Archived), sp.Revision,
 		formatTime(sp.CreatedAt), formatTime(sp.UpdatedAt))
@@ -587,7 +605,7 @@ func boolInt(b bool) int {
 // ListSpaces returns all task spaces in creation order.
 func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT
-		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
 		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, timeout_seconds, hooks, archived, revision, created_at, updated_at
 		FROM task_spaces ORDER BY created_at, id`)
 	if err != nil {
@@ -611,7 +629,7 @@ func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 // GetSpace returns one task space by id.
 func (s *Store) GetSpace(ctx context.Context, id string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
-		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
 		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, timeout_seconds, hooks, archived, revision, created_at, updated_at
 		FROM task_spaces WHERE id = ?`, id)
 	sp, err := scanSpace(row)
@@ -635,7 +653,7 @@ func scanSpace(sc scanner) (Space, error) {
 		createdAt, updatedAt                                        string
 	)
 	if err := sc.Scan(
-		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.AgentID, &sp.Model, &sp.AgentArgs, &sp.TargetBranch,
+		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.AgentID, &sp.Model, &sp.AgentArgs, &sp.Instructions, &sp.TargetBranch,
 		&sp.Concurrency, &sp.Remote, &autoPush, &manualAccept, &sp.Delivery, &sp.Isolation,
 		&autoSchedule, &autoCommit, &autoMerge, &humanReview, &autoRetry, &sp.TimeoutSeconds, &hooks, &archived, &sp.Revision,
 		&createdAt, &updatedAt,
@@ -682,10 +700,10 @@ func (s *Store) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 	}
 	now := nowUTC()
 	res, err := s.db.ExecContext(ctx, `UPDATE task_spaces SET
-		name=?, executor=?, target=?, base_dir=?, agent=?, agent_id=?, model=?, agent_args=?, target_branch=?, concurrency=?,
+		name=?, executor=?, target=?, base_dir=?, agent=?, agent_id=?, model=?, agent_args=?, instructions=?, target_branch=?, concurrency=?,
 		remote=?, auto_push=?, manual_accept=?, delivery=?, isolation=?, auto_schedule=?, auto_commit=?, auto_merge=?, human_review=?, auto_retry=?, timeout_seconds=?, hooks=?, archived=?, revision=revision+1, updated_at=?
 		WHERE id=? AND revision=?`,
-		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.TargetBranch, sp.Concurrency,
+		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.Instructions, sp.TargetBranch, sp.Concurrency,
 		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
 		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), sp.TimeoutSeconds, string(hooks), boolInt(sp.Archived), formatTime(now),
 		sp.ID, sp.Revision)

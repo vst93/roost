@@ -46,15 +46,18 @@ type Agent struct {
 // Space is a configured place tasks run: a repository checkout and the agent
 // that works it.
 type Space struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Executor       string `json:"executor"`
-	Target         string `json:"target"`
-	BaseDir        string `json:"base_dir"`
-	Agent          string `json:"agent"`
-	AgentID        string `json:"agent_id,omitempty"`
-	Model          string `json:"model,omitempty"`
-	AgentArgs      string `json:"agent_args,omitempty"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Executor  string `json:"executor"`
+	Target    string `json:"target"`
+	BaseDir   string `json:"base_dir"`
+	Agent     string `json:"agent"`
+	AgentID   string `json:"agent_id,omitempty"`
+	Model     string `json:"model,omitempty"`
+	AgentArgs string `json:"agent_args,omitempty"`
+	// Instructions is the workspace-level prompt prepended to every task
+	// prompt in this space, ahead of the bot's own instructions.
+	Instructions   string `json:"instructions,omitempty"`
 	TargetBranch   string `json:"target_branch"`
 	Concurrency    int    `json:"concurrency"`
 	Remote         string `json:"remote,omitempty"`

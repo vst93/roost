@@ -162,14 +162,19 @@ delivers the exact candidate commit you reviewed.
   connection serves Tasks, unless you switch **Settings → General → Tasks** off. Tasks opens
   as its own page: spaces on the left, tickets on the right with state chips and a search box;
   while work is in flight the page refreshes itself every few seconds.
-- A space names the repo, the target branch, the agent kind, the concurrency limit, the model
-  that agent runs with (picked from the models that machine's CLI knows, passed as
-  `--model`), optional extra CLI arguments, and optional `setup` / `verify` / `cleanup`
-  hooks. Spaces are created, edited and deleted in the Tasks page itself (Spaces → New /
-  Edit / Delete); on desktop the form is a card over the Tasks window. Pick the folder first
-  (browse the server's directories or paste a path); the space is named after the folder
-  until you rename it, and branches, agents and models are editable drop-downs. The form is
-  split into sections. The CLI does the same over the API.
+- A space names the repo, the target branch, the bot (a saved bot or a kind/model/extra
+  arguments configured for this space), a workspace-level prompt prepended to every task
+  in plain text (so it works with pi, codex, claude and other bot tools alike), the
+  concurrency limit, the **delivery** mode (`auto` merges into the target branch, `manual`
+  waits for your approval, `none` keeps the result as an answer), and optional
+  `setup` / `verify` / `cleanup` hooks. Spaces are created, edited and deleted in the Tasks
+  page itself (Spaces → New / Edit / Delete); on desktop the form is a card over the Tasks
+  window. Pick the folder first (browse the server's directories or paste a path); the
+  space is named after the folder until you rename it, and branches, bots and models are
+  editable drop-downs. The form groups repository, bot, workspace instructions and
+  execution & delivery; hooks, auto-schedule, auto-commit, auto-retry and timeout live under
+  a folded **Advanced settings** section that opens by itself when an existing space already
+  uses them. The CLI does the same over the API.
 - A ticket can be created, edited (the title is optional — the first line of the body is used
   when it is empty — plus body, acceptance, priority) and driven through its states from the
   Tasks page, alongside the state actions. A new ticket is queued right away unless you untick
