@@ -137,6 +137,11 @@ type Settings struct {
 	// TasksBoardColumns lists the board columns to show, by stage id. Empty
 	// means every column, which is the default.
 	TasksBoardColumns []string `json:"tasks_board_columns,omitempty"`
+	// TasksSort is how task cards are ordered in the board and list: empty is
+	// the default stage/queue order, otherwise "id", "created", "updated" or
+	// "priority". TasksSortDir is "asc" or "desc" (empty means descending).
+	TasksSort    string `json:"tasks_sort,omitempty"`
+	TasksSortDir string `json:"tasks_sort_dir,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
 	// ThinkingDisplay is how an agent's thinking rows show: empty/"" is
