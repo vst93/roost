@@ -44,6 +44,8 @@ roostd 进程是唯一写者；状态迁移与事件追加在同一事务。工�
 `agent.prompt` → 订阅 `pane.agent_status_changed`）。roost 不 `exec` 任何 agent 二进制；
 herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 + 状态」后再开。
 `Agent idle/done` 只作验证触发信号，完成以 verify/交付为准。
+任务工作区以 `roost task <id>` 命名，并通过 herdr 自带的 `workspace.report_metadata`
+报告 `roost_task=<id>` 标记，供 herdr 模块过滤掉任务会话（旧工作区保留名称前缀兜底）。
 
 **ADR-4 D0 修订（有意为之，仅限 `internal/tasks`）**：
 - `internal/tasks` 的 git 层可以 `exec.Command("git", …)`（worktree/merge/rev-parse/push 等），

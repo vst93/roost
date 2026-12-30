@@ -27,8 +27,9 @@ func listPanes(ctx context.Context, p *pool) ([]agentEntry, error) {
 }
 
 type inventoryLabel struct {
-	Label string `json:"label"`
-	Order int    `json:"number"`
+	Label  string            `json:"label"`
+	Order  int               `json:"number"`
+	Tokens map[string]string `json:"tokens"`
 }
 
 func paneLabels(ctx context.Context, p *pool) (map[string]inventoryLabel, map[string]inventoryLabel, error) {
