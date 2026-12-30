@@ -708,3 +708,49 @@ func TestTaskDetailComposerSurvivesTaskRefresh(t *testing.T) {
 		})
 	}
 }
+
+// A failed detail or changes read keeps the last task, file list and diff on
+// screen and reports the failure instead of clearing them.
+func TestTaskDetailRefreshFailureKeepsRenderedData(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "relay unreachable", http.StatusBadGateway)
+	}))
+	defer srv.Close()
+
+	runs := []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunDone, Delivery: tasks.Delivery{CandidateSHA: "abc123"}}}
+	events := []tasks.Event{{Seq: 1, Kind: "task.agent.reply", Payload: map[string]any{"text": "keep me"}}}
+	a := detailTestApp(t, tasks.StateReview, runs, events)
+	a.localTasks = &localTasks{base: srv.URL, token: "t"}
+	a.tasks.detailTab = "changes"
+	a.tasks.changes = &tasks.TaskChanges{Git: true, Files: []tasks.ChangeFile{{Path: "a.txt", Status: "M"}}}
+	a.tasks.patchPath = "a.txt"
+	a.tasks.patchLoaded = true
+	a.tasks.patch = "+old"
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+
+	a.reloadTaskDetail("t1")
+	waitForApp(t, a, func() bool {
+		return !a.tasks.changesBusy && a.tasks.detailErr != "" && a.tasks.changesErr != ""
+	})
+	if a.tasks.detail == nil || a.tasks.detail.Title != "Fix the space switcher" ||
+		len(a.tasks.runs) != 1 || len(a.tasks.events) != 1 {
+		t.Fatalf("failed detail refresh cleared data: detail=%+v runs=%d events=%d",
+			a.tasks.detail, len(a.tasks.runs), len(a.tasks.events))
+	}
+	if a.tasks.changes == nil || len(a.tasks.changes.Files) != 1 {
+		t.Fatalf("failed changes refresh cleared files: %+v", a.tasks.changes)
+	}
+
+	a.loadTaskPatch()
+	waitForApp(t, a, func() bool { return !a.tasks.patchBusy && a.tasks.patchErr != "" })
+	if !a.tasks.patchLoaded || a.tasks.patch != "+old" {
+		t.Fatalf("failed patch refresh cleared the diff: loaded=%t patch=%q", a.tasks.patchLoaded, a.tasks.patch)
+	}
+	tt.Frame()
+	if !tt.HasText(S("tasks.error")) || !tt.HasText("Fix the space switcher") || !tt.HasText("a.txt") || !tt.HasText("+old") {
+		t.Fatalf("failed detail refresh blanked the view; texts = %q", tt.Texts())
+	}
+}
