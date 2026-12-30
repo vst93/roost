@@ -698,6 +698,9 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 			if tasks == nil {
 				tasks = []Task{}
 			}
+			if mod != nil {
+				mod.annotateTaskChanges(ctx, st, tasks)
+			}
 			page := TaskPage{Tasks: tasks, Next: next}
 			if q.Get("explain") == "1" {
 				var snap dispatchSnap
@@ -774,6 +777,11 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 			if err != nil {
 				writeStoreError(w, err)
 				return
+			}
+			if mod != nil {
+				if sp, serr := st.GetSpace(ctx, task.SpaceID); serr == nil {
+					task.HasChanges = mod.taskHasFileChanges(ctx, task, sp)
+				}
 			}
 			runs, err := st.ListRuns(ctx, id)
 			if err != nil {

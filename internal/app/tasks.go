@@ -1439,6 +1439,16 @@ func (a *App) loadTaskChanges() {
 			} else {
 				cur.changesErr = ""
 				cur.changes = &changes
+				hasChanges := changes.Git && len(changes.Files) > 0
+				if cur.detail != nil && cur.detail.ID == id {
+					cur.detail.HasChanges = hasChanges
+				}
+				for i := range cur.list {
+					if cur.list[i].ID == id {
+						cur.list[i].HasChanges = hasChanges
+						break
+					}
+				}
 				if cur.patchPath != "" {
 					found := slices.ContainsFunc(changes.Files, func(f tasks.ChangeFile) bool { return f.Path == cur.patchPath })
 					if !found {
@@ -2794,7 +2804,7 @@ func (a *App) tasksSignature() string {
 		if known {
 			b.WriteString("ex:")
 		}
-		fmt.Fprintf(&b, "t:%s:%s:%s:%d:%d:%d:%d:%s:%s;", tk.ID, tk.State, tk.Title, tk.Number, tk.Position, tk.StageRank, tk.Priority, t.lastReply[tk.ID], ex.BlockedReason)
+		fmt.Fprintf(&b, "t:%s:%s:%s:%d:%d:%d:%d:%t:%s:%s;", tk.ID, tk.State, tk.Title, tk.Number, tk.Position, tk.StageRank, tk.Priority, tk.HasChanges, t.lastReply[tk.ID], ex.BlockedReason)
 		if len(ex.DepsBlocking) > 0 {
 			fmt.Fprintf(&b, "dep:%s;", strings.Join(ex.DepsBlocking, ","))
 		}
@@ -3463,6 +3473,9 @@ func (a *App) queueRunningRow(t *tasksOverview, tk tasks.Task) {
 					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				if tk.HasChanges {
+					a.taskFilesMark()
+				}
 				ui.Text(fmt.Sprintf(S("tasks.runNumber"), run.Seq)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 			})
 			var meta []string
@@ -3493,6 +3506,9 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, number int, up, do
 					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				if tk.HasChanges {
+					a.taskFilesMark()
+				}
 			})
 			ex, known := t.explain[tk.ID]
 			reason := t.taskQueueReasonText(ex)
@@ -3572,6 +3588,9 @@ func (a *App) queueBlockedRow(t *tasksOverview, tk tasks.Task, number int) {
 					ui.Text(fmt.Sprintf("#%d", tk.Number)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				if tk.HasChanges {
+					a.taskFilesMark()
+				}
 			})
 			if text := t.taskQueueReasonText(ex); text != "" {
 				text = fmt.Sprintf(S("tasks.queue.number"), number) + " · " + text
@@ -3778,6 +3797,17 @@ func fetchCardRuns(ctx context.Context, cl *tasks.Client, list []tasks.Task, pre
 	return runs, seen
 }
 
+// taskFilesMark is the compact file-output mark on task rows and cards: a
+// small file icon with an accessible name and tooltip. The cards are already
+// dense, so the mark adds one glyph beside the metadata instead of another
+// word or pill.
+func (a *App) taskFilesMark() ui.Element {
+	label := S("tasks.card.files")
+	return ui.Icon(icon("file")).Style(
+		s.Width(11), s.Height(11), s.TextColor(a.pal.AccentText), s.NoShrink(true),
+	).Label(label).Tooltip(label)
+}
+
 // taskCardRef is the card footer's identity line: the task's number and its
 // own short id, whose random part is what a person can note down and match
 // against a branch or worktree, without printing either full path.
@@ -3971,6 +4001,9 @@ func (a *App) taskCard(tk tasks.Task) {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				a.tasksStatePill(tk.State)
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				if tk.HasChanges {
+					a.taskFilesMark()
+				}
 				ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 			})
 			if tk.Priority > 0 {
@@ -4035,6 +4068,9 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				a.tasksStatePill(tk.State)
 				ui.Text(title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				if tk.HasChanges {
+					a.taskFilesMark()
+				}
 				if len(meta) > 0 {
 					ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				}
@@ -4825,6 +4861,9 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 			ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				if tk.HasChanges {
+					a.taskFilesMark()
+				}
 				if tk.Priority > 0 {
 					ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}

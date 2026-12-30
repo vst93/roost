@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -71,6 +72,15 @@ func (m *Module) changesContext(ctx context.Context, t Task, sp Space) (dir, bas
 	if err != nil {
 		return "", "", nil, err
 	}
+	dir, base, err = m.changesDirBase(ctx, t, sp, run)
+	if err != nil {
+		return "", "", run, err
+	}
+	return dir, base, run, nil
+}
+
+// changesDirBase resolves the directory and base SHA for an already-loaded run.
+func (m *Module) changesDirBase(ctx context.Context, t Task, sp Space, run *Run) (dir, base string, err error) {
 	dir = sp.BaseDir
 	if run != nil {
 		if run.Workspace.Path != "" {
@@ -91,7 +101,7 @@ func (m *Module) changesContext(ctx context.Context, t Task, sp Space) (dir, bas
 			base = strings.TrimSpace(out)
 		}
 	}
-	return dir, base, run, nil
+	return dir, base, nil
 }
 
 // parseNumstat parses `git diff --numstat -z` output into files. Rename
@@ -239,6 +249,87 @@ func (m *Module) taskChanges(ctx context.Context, t Task, sp Space) (TaskChanges
 	}
 	changes.Commits = parseCommits(logOut)
 	return changes, nil
+}
+
+// annotateTaskChanges fills Task.HasChanges for a listed page of tasks when
+// artifacts are available. Spaces are read once and tasks are checked with a
+// small worker pool so one large list does not run its git checks serially.
+func (m *Module) annotateTaskChanges(ctx context.Context, st *Store, list []Task) {
+	if m == nil || len(list) == 0 {
+		return
+	}
+	spaces := make(map[string]Space)
+	for _, t := range list {
+		if _, ok := spaces[t.SpaceID]; ok {
+			continue
+		}
+		sp, err := st.GetSpace(ctx, t.SpaceID)
+		if err == nil {
+			spaces[t.SpaceID] = sp
+		}
+	}
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i := range list {
+		sp, ok := spaces[list[i].SpaceID]
+		if !ok {
+			continue
+		}
+		i, t := i, list[i]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			list[i].HasChanges = m.taskHasFileChanges(ctx, t, sp)
+		}()
+	}
+	wg.Wait()
+}
+
+// taskHasFileChanges reports whether the latest run of t changed any files
+// relative to its base. Runs without a workspace or a git repository report
+// false. Idle tasks reuse a cached answer until their revision or run changes;
+// active tasks are checked live so edits appear as the agent works.
+func (m *Module) taskHasFileChanges(ctx context.Context, t Task, sp Space) bool {
+	run, err := m.latestRun(ctx, t.ID)
+	if err != nil || run == nil {
+		return false
+	}
+	key := strconv.FormatInt(t.Revision, 10) + "|" + string(t.State) + "|" +
+		run.ID + "|" + string(run.State) + "|" + run.Phase + "|" +
+		strconv.FormatInt(run.UpdatedAt.UnixNano(), 10)
+	active := t.State == StateRunning || t.State == StateIntegrating ||
+		run.State == RunStarting || run.State == RunRunning
+	if !active {
+		m.changesMu.Lock()
+		cached, ok := m.changeChecks[t.ID]
+		m.changesMu.Unlock()
+		if ok && cached.key == key {
+			return cached.has
+		}
+	}
+	has := false
+	if dir, base, err := m.changesDirBase(ctx, t, sp, run); err == nil {
+		if out, gerr := artifactGit(ctx, dir, "rev-parse", "--is-inside-work-tree"); gerr == nil && strings.TrimSpace(out) == "true" {
+			if base != "" {
+				if out, _ := artifactGit(ctx, dir, "diff", "--name-only", "-z", base); out != "" {
+					has = true
+				} else if out, _ := artifactGit(ctx, dir, "diff", "--name-only", "-z", base+"..HEAD"); out != "" {
+					has = true
+				}
+			} else if out, _ := artifactGit(ctx, dir, "diff", "--name-only", "-z", "HEAD"); out != "" {
+				has = true
+			}
+		}
+	}
+	m.changesMu.Lock()
+	if m.changeChecks == nil {
+		m.changeChecks = map[string]changeCheck{}
+	}
+	m.changeChecks[t.ID] = changeCheck{key: key, has: has}
+	m.changesMu.Unlock()
+	return has
 }
 
 // safeRelativePath reports whether p is a relative path with no parent

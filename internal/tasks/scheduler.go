@@ -82,6 +82,18 @@ type Module struct {
 	// integMu guards integLocks, which serializes integration work per repo.
 	integMu    sync.Mutex
 	integLocks map[string]*sync.Mutex
+
+	// changesMu guards changeChecks, a small cache of the per-task
+	// has-file-changes answer for idle tasks so list refreshes do not run a
+	// git diff for every card.
+	changesMu    sync.Mutex
+	changeChecks map[string]changeCheck
+}
+
+// changeCheck caches one task's HasChanges answer for a task/run version.
+type changeCheck struct {
+	key string
+	has bool
 }
 
 // NewModule builds a scheduler over st whose worktrees live under dir and

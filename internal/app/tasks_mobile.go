@@ -324,10 +324,15 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 				s.Background(a.taskStateColor(tk.State)), s.NoShrink(true),
 			)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-				ui.Text(title).Style(
-					s.FontSize(15), s.TextColor(a.pal.Text),
-					s.MaxLines(2), s.Ellipsis("…"),
-				)
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					ui.Text(title).Style(
+						s.FontSize(15), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0),
+						s.MaxLines(2), s.Ellipsis("…"),
+					)
+					if tk.HasChanges {
+						a.taskFilesMark()
+					}
+				})
 				if meta := a.tasksPhoneCardMeta(t, tk); meta != "" {
 					ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				}
