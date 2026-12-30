@@ -16,6 +16,9 @@ import (
 // and a detail page that keeps its actions in reach. It is drawn instead of
 // the desktop columns whenever a.phone() is true.
 func (a *App) tasksPhone(t *tasksOverview) {
+	if t.view == "" {
+		t.view = "board"
+	}
 	switch {
 	case t.spaceEdit != "":
 		a.tasksSpacesBody(t)
@@ -190,7 +193,7 @@ func (a *App) tasksPhoneViewSwitch(t *tasksOverview) {
 	views := []string{"board", "list", "queue", "inbox"}
 	selected := slices.Index(views, t.view)
 	if selected < 0 {
-		selected = 1 // An unset view loads the list.
+		selected = 0 // An unset view opens the board.
 	}
 	a.glassSegmented(ui.NewSignal(selected), func(i int) {
 		a.selectTasksView(views[i])
@@ -269,7 +272,7 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 				a.refresh()
 			})
 		})
-	case t.view == "board" && slices.ContainsFunc(visible, func(tk tasks.Task) bool { return tk.State != tasks.StateCanceled }):
+	case effectiveTasksView(t.view) == "board" && slices.ContainsFunc(visible, func(tk tasks.Task) bool { return tk.State != tasks.StateCanceled }):
 		a.tasksBoard(t, visible)
 	default:
 		a.tasksPhoneCards(t, visible)
@@ -331,6 +334,7 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 				if meta := a.tasksPhoneCardMeta(t, tk); meta != "" {
 					ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				}
+				ui.Text(a.taskCardRef(t, tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 			})
 			ui.Icon(icon("chevron-right")).Style(s.Width(16), s.Height(16), s.TextColor(a.pal.Text3), s.NoShrink(true))
 		})

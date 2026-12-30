@@ -1649,7 +1649,7 @@ func TestTasksListGroupsByState(t *testing.T) {
 	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
 	now := time.Now()
 	a.tasks = &tasksOverview{
-		open: true, env: "relay", space: "s1", loaded: true,
+		open: true, env: "relay", space: "s1", loaded: true, view: "list",
 		spaces: []tasks.Space{{ID: "s1", Name: "demo"}},
 		list: []tasks.Task{
 			{ID: "r1", Number: 1, Title: "Refactor connector", State: tasks.StateRunning, UpdatedAt: now.Add(-12 * time.Minute)},
@@ -1738,6 +1738,7 @@ func TestTaskPageStartsAtTheTop(t *testing.T) {
 func TestTasksAutoPollWhileActive(t *testing.T) {
 	var detailReads atomic.Int32
 	gate := make(chan struct{})
+	var gateDetail atomic.Bool
 	var active atomic.Bool
 	active.Store(true)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1749,11 +1750,15 @@ func TestTasksAutoPollWhileActive(t *testing.T) {
 			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","revision":1}]}`))
 		case r.URL.Path == "/v1/tasks/t1":
 			detailReads.Add(1)
-			select {
-			case <-gate:
-				fmt.Fprint(w, `{"task":{"id":"t1","state":"running"}}`)
-			case <-r.Context().Done():
+			if gateDetail.Load() {
+				select {
+				case <-gate:
+					fmt.Fprint(w, `{"task":{"id":"t1","state":"running"}}`)
+				case <-r.Context().Done():
+				}
+				return
 			}
+			fmt.Fprint(w, `{"task":{"id":"t1","state":"running"},"runs":[]}`)
 		case r.URL.Path == "/v1/task-events":
 			fmt.Fprint(w, `{"events":[]}`)
 		case r.URL.Path == "/v1/tasks":
@@ -1794,6 +1799,8 @@ func TestTasksAutoPollWhileActive(t *testing.T) {
 		t.Fatal("active task did not arm the poll")
 	}
 
+	detailReads.Store(0)
+	gateDetail.Store(true)
 	a.openTaskDetail("t1")
 	startRev := a.tasks.rev
 	waitForApp(t, a, func() bool { return detailReads.Load() > 0 && a.tasks.rev >= startRev+2 })
@@ -2942,8 +2949,11 @@ func TestHostBarShowsPauseAndToggles(t *testing.T) {
 	})
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText("1/2") {
-		t.Fatalf("host bar missing active/limit text; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.host.running") + " 1") {
+		t.Fatalf("host bar missing running count; texts = %q", tt.Texts())
+	}
+	if tt.HasText(S("tasks.host.active")) {
+		t.Fatalf("host bar still shows the meaningless scheduler active line; texts = %q", tt.Texts())
 	}
 	if err := tt.Click(S("tasks.host.pause")); err != nil {
 		t.Fatalf("click pause: %v", err)
