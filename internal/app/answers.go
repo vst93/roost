@@ -314,11 +314,10 @@ func (a *App) clarifyFields(ask core.Ask, disabled, stale bool) {
 				}
 			})
 		} else {
-			_, h := windowSize()
 			form := a.answerForms[ask.Key()]
 			in := a.formTextArea(a.textArea(value))
-			in.Lines(1, 6).Placeholder(q.Question).ReadOnly(stale)
-			in.Element = in.Element.Style(s.MinHeight(0), s.MaxHeight(min(float32(120), h*.16)), s.Padding(Space8, Space12), s.FixedLineHeight(20), s.FontSize(13), s.Width(s.Fill))
+			in.Lines(3, 6).Placeholder(q.Question).ReadOnly(stale)
+			in.Element = in.Element.Style(s.Padding(Space8, Space12), s.FixedLineHeight(20), s.FontSize(13), s.Width(s.Fill))
 			in.Label(q.Question).Disabled(disabled && !stale)
 			in.OnTextKey(func(key ui.TextKey) bool {
 				if clarifySubmit(key.Key, key.Mods) {
