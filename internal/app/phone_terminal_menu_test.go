@@ -19,12 +19,12 @@ func openPhoneTerminalMenu(t *testing.T, tt *ui.Tester) {
 	tt.Frame()
 }
 
-// openPhoneTerminalStage opens the pane switcher from the overflow menu.
+// openPhoneTerminalStage opens the pane switcher from the header key beside
+// the overflow button.
 func openPhoneTerminalStage(t *testing.T, tt *ui.Tester) {
 	t.Helper()
-	openPhoneTerminalMenu(t, tt)
 	if err := tt.Click(S("terminal.panes")); err != nil {
-		t.Fatalf("overflow menu has no pane switcher: %v", err)
+		t.Fatalf("header has no pane switcher: %v", err)
 	}
 	tt.Frame()
 	tt.Advance(MotionOverlay * 2)
@@ -84,5 +84,32 @@ func TestPhoneHeaderRightClusterIsStableAcrossChatAndTerminal(t *testing.T) {
 	moreT, chatT, termT, _ := measure()
 	if moreT != more || chatT != chat || termT != term {
 		t.Fatalf("right cluster moved between chat and terminal: chat=%v/%v/%v terminal=%v/%v/%v", more, chat, term, moreT, chatT, termT)
+	}
+}
+
+// On a standalone phone terminal page the pane switcher sits in the header
+// beside the overflow button rather than under the overflow menu.
+func TestPhoneTerminalPaneSwitcherSitsBesideOverflow(t *testing.T) {
+	a, tt, _ := openPhoneTerminalApp(t)
+	panes, ok := tt.AccessByRole(ui.RoleButton, S("terminal.panes"))
+	if !ok {
+		t.Fatalf("standalone terminal header has no pane switcher: %v", tt.Texts())
+	}
+	more, ok := tt.AccessByRole(ui.RoleButton, S("header.more"))
+	if !ok {
+		t.Fatalf("standalone terminal header has no overflow button: %v", tt.Texts())
+	}
+	if panes.Bounds.Y >= more.Bounds.Y+more.Bounds.H || panes.Bounds.Y+panes.Bounds.H <= more.Bounds.Y {
+		t.Errorf("pane switcher %+v is not on the overflow button's row %+v", panes.Bounds, more.Bounds)
+	}
+	if panes.Bounds.X+panes.Bounds.W > more.Bounds.X+1 {
+		t.Errorf("pane switcher %+v is not beside the overflow button %+v", panes.Bounds, more.Bounds)
+	}
+	openPhoneTerminalMenu(t, tt)
+	if tt.HasText(S("terminal.panes")) {
+		t.Errorf("overflow menu still lists the pane switcher: %v", tt.Texts())
+	}
+	if a.mobileDeckStageOpen() {
+		t.Fatal("opening the overflow menu also opened the pane switcher")
 	}
 }
