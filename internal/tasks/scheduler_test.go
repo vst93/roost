@@ -1527,6 +1527,148 @@ func TestFollowupDoneTaskRecreatesSiteAndCarriesAllRounds(t *testing.T) {
 	}
 }
 
+func TestFollowupLostConversationInReusedPaneRestoresContext(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	herdr.writeOnPrompt()
+	st, mod, _ := startScheduler(t, sock)
+	repo, _ := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, Delivery: "manual",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Iterate after conversation loss")
+	h := mod.Handler()
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	herdr.setReply("第一轮：完成改动")
+	waitPrompted(t, herdr)
+	herdr.mu.Lock()
+	herdr.panes[0].AgentSession.Value = "sess-old"
+	herdr.mu.Unlock()
+	waitRuns(t, st, task.ID, 1)
+	waitFor(t, func() bool {
+		runs, err := st.ListRuns(ctx, task.ID)
+		return err == nil && len(runs) == 1 && runs[0].Session.Session == "sess-old"
+	})
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateReview)
+
+	// Same worktree and pane stay alive, but the agent started a fresh
+	// conversation, so the previous history is no longer in the session.
+	herdr.mu.Lock()
+	herdr.panes[0].AgentSession.Value = "sess-new"
+	herdr.mu.Unlock()
+
+	herdr.setReply("第二轮：补充测试")
+	rec := doJSON(t, h, http.MethodPost, "/tasks/"+task.ID+"/followup", `{"text":"补充测试"}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("followup status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	waitCallCount(t, herdr, "agent.prompt", 2)
+	second, _ := herdr.callsOf("agent.prompt")[1].Params["text"].(string)
+	for _, want := range []string{
+		"fresh session", "Current request from the person:", "补充测试",
+		"Iterate after conversation loss", "第一轮：完成改动",
+	} {
+		if !strings.Contains(second, want) {
+			t.Fatalf("followup after lost conversation missing %q: %q", want, second)
+		}
+	}
+	if n := len(herdr.callsOf("workspace.create")); n != 1 {
+		t.Fatalf("workspace.create calls = %d, want 1 (reused pane)", n)
+	}
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateReview)
+}
+
+func TestPaneConversationIntactDetectsLostSession(t *testing.T) {
+	pane := herdrPane{Agent: "codex"}
+	pane.AgentSession.Value = "sess-new"
+	prev := &Run{Session: SessionRef{Session: "sess-old"}}
+	if paneConversationIntact(prev, pane) {
+		t.Fatal("changed session id treated as intact conversation")
+	}
+	pane.AgentSession.Value = "sess-old"
+	if !paneConversationIntact(prev, pane) {
+		t.Fatal("same session id treated as lost conversation")
+	}
+	pane.Agent = ""
+	if paneConversationIntact(prev, pane) {
+		t.Fatal("empty shell pane treated as intact conversation")
+	}
+
+	dir := t.TempDir()
+	session := filepath.Join(dir, "session.jsonl")
+	if err := os.WriteFile(session, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pane = herdrPane{Agent: "codex"}
+	pane.AgentSession.Value = session
+	prev = &Run{Session: SessionRef{Session: session}}
+	if !paneConversationIntact(prev, pane) {
+		t.Fatal("existing session file treated as lost conversation")
+	}
+	if err := os.Remove(session); err != nil {
+		t.Fatal(err)
+	}
+	if paneConversationIntact(prev, pane) {
+		t.Fatal("missing session file treated as intact conversation")
+	}
+}
+
+func TestPromptNotesCarriesDeliveredSteeringHistory(t *testing.T) {
+	ctx := t.Context()
+	st, mod, _ := startScheduler(t, "")
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Steering history")
+	steer, err := st.AddEvent(ctx, Event{TaskID: task.ID, SpaceID: sp.ID, Kind: "task.steer",
+		Payload: map[string]any{"text": "先补测试", "delivered": false}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddEvent(ctx, Event{TaskID: task.ID, SpaceID: sp.ID, Kind: "task.steer.delivered",
+		Payload: map[string]any{"steer_seq": steer.Seq}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddEvent(ctx, Event{TaskID: task.ID, SpaceID: sp.ID, Kind: "task.steer",
+		Payload: map[string]any{"text": "未送达的指导", "delivered": false}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.TransitionTask(ctx, task.ID, StateRunning); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddEvent(ctx, Event{TaskID: task.ID, SpaceID: sp.ID, Kind: "task.agent.reply",
+		Payload: map[string]any{"text": "第一轮完成"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.TransitionTask(ctx, task.ID, StateDone); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.followUp(ctx, task.ID, "继续优化"); err != nil {
+		t.Fatal(err)
+	}
+	notes := mod.promptNotes(ctx, task.ID)
+	joined := strings.Join(notes, "\n")
+	if !strings.Contains(joined, "先补测试") || !strings.Contains(joined, "第一轮完成") {
+		t.Fatalf("notes missing delivered guidance or reply: %q", notes)
+	}
+	if strings.Contains(joined, "未送达的指导") {
+		t.Fatalf("undelivered steering leaked into history: %q", notes)
+	}
+}
+
 func TestFollowupDoneTaskKeepsMergedResultWhenOriginIsStale(t *testing.T) {
 	ctx := context.Background()
 	repo, _ := initRepoWithCommit(t)
