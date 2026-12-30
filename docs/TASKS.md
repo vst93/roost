@@ -500,7 +500,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 ## ADR-19 冲突交给当前会话解决、续聊只发新内容
 
-- **冲突提示新增「让 AI 解决」**：详情页合并冲突块在「打开会话 / 重试合并」旁增加 `resolve_conflict` 动作
+- **冲突提示新增「让 Bot 解决」**：详情页合并冲突块在「打开会话 / 重试合并」旁增加 `resolve_conflict` 动作
   （`POST /v1/tasks/{id}/resolve_conflict`）。服务端确认最后一次 Run 的 `delivery.integration=conflict` 且原会话仍可用
   （herdr pane 仍在且不处于 working/blocked，或 ACP 会话可恢复），把一条要求合并目标分支并解决冲突的 prompt
   作为 follow-up 排入队列；不新建会话，调度器复用同一 pane/worktree 发送该 prompt，Agent 完成后照常提交、
