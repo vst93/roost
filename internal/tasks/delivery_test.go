@@ -631,3 +631,50 @@ func TestSchedulerManualDeliveryStopsInReview(t *testing.T) {
 		t.Fatalf("main moved to %s (was %s)", got, mainBefore)
 	}
 }
+
+func TestAutoPushDefaultsToOriginWhenRemoteEmpty(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	bare := t.TempDir()
+	gitIn(t, bare, "init", "--bare")
+	gitIn(t, repo, "remote", "add", "origin", bare)
+
+	sock := agentHerdr(t, func(workDir string) {
+		if err := os.WriteFile(filepath.Join(workDir, "done.txt"), []byte("done\n"), 0o600); err != nil {
+			t.Errorf("agent write: %v", err)
+		}
+	})
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "auto-push", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		AutoPush: true, Isolation: "worktree", AutoSchedule: true, Delivery: "auto",
+		Hooks: Hooks{Verify: "test -f done.txt"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Write done.txt")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+	waitTaskState(t, st, task.ID, StateDone)
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	run := runs[0]
+	if !run.Delivery.Pushed || run.Delivery.Integration != "merged" {
+		t.Fatalf("delivery = %+v, want merged and pushed", run.Delivery)
+	}
+	if got := strings.TrimSpace(gitIn(t, bare, "rev-parse", "refs/heads/main")); got != run.Delivery.FinalSHA {
+		t.Fatalf("remote main = %s, want %s", got, run.Delivery.FinalSHA)
+	}
+	if !taskHasEvent(t, st, task.ID, "task.pushed", func(p map[string]any) bool {
+		return p["remote"] == "origin" && p["sha"] == run.Delivery.FinalSHA
+	}) {
+		t.Fatal("auto push wrote no task.pushed event with remote and sha")
+	}
+}

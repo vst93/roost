@@ -835,9 +835,9 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 }
 
 // finishRunDirect ends a run that worked directly in the project directory:
-// no worktree, no merge, no push. The work sits on the current branch (or
-// stays uncommitted when auto_commit is off); verify still runs when a hook
-// is configured.
+// no worktree and no merge. The work sits on the current branch (or stays
+// uncommitted when auto_commit is off); verify still runs when a hook is
+// configured, and auto_push pushes the committed result.
 func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Space) {
 	dir := run.Workspace.Path
 	if dir == "" {
@@ -905,6 +905,9 @@ func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Sp
 			_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
 			return
 		}
+	}
+	if sp.AutoPush && run.Delivery.Integration == "merged" && run.Delivery.FinalSHA != "" {
+		m.pushMerged(ctx, run, task, sp, run.Delivery.FinalSHA)
 	}
 	if err := m.saveRun(ctx, run); err != nil {
 		return

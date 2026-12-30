@@ -1343,7 +1343,8 @@ func TestTaskSpaceFormSections(t *testing.T) {
 		"tasks.section.repo", "tasks.section.bot", "tasks.section.instructions", "tasks.section.run",
 		"tasks.space.instructionsHint", "tasks.space.deliveryHint",
 		"tasks.space.advanced", "tasks.space.advancedHint",
-		"tasks.space.isolationHint", "tasks.spaces.save",
+		"tasks.space.isolationHint", "tasks.space.autoCommitHint", "tasks.space.autoPushHint",
+		"tasks.spaces.save",
 	} {
 		if !tt.HasText(S(key)) {
 			t.Fatalf("space form missing %s; texts = %q", key, tt.Texts())
@@ -1362,12 +1363,17 @@ func TestTaskSpaceFormSections(t *testing.T) {
 	tt.Frame()
 	for _, key := range []string{
 		"tasks.section.hooks", "tasks.space.setup", "tasks.space.verify", "tasks.space.cleanup",
-		"tasks.space.autoScheduleHint", "tasks.space.autoCommitHint", "tasks.space.autoRetryHint",
+		"tasks.space.autoScheduleHint", "tasks.space.autoRetryHint",
 		"tasks.space.timeoutHint",
 	} {
 		if !tt.HasText(S(key)) {
 			t.Fatalf("advanced section missing %s; texts = %q", key, tt.Texts())
 		}
+	}
+	// Commit and push live in the execution section, not under Advanced, so
+	// they stay visible without opening the fold.
+	if !tt.HasText(S("tasks.space.autoCommit")) || !tt.HasText(S("tasks.space.autoPush")) {
+		t.Fatalf("auto commit/push should not be hidden under Advanced; texts = %q", tt.Texts())
 	}
 }
 
@@ -1395,6 +1401,131 @@ func TestSpaceFormOpensAdvancedWhenConfigured(t *testing.T) {
 	tt.Frame()
 	if !a.tasks.sf.advancedOpen || !tt.HasText(S("tasks.space.setup")) || !tt.HasText(S("tasks.space.verify")) {
 		t.Fatalf("configured space did not open Advanced; texts = %q", tt.Texts())
+	}
+}
+
+// On a wide desktop window the space form uses two columns, so the repository
+// fields and the auto commit/push switches sit side by side instead of
+// stacking into one long column.
+func TestSpaceFormWideLayoutUsesTwoColumns(t *testing.T) {
+	svc := capabilitiesServer(t, true)
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", managing: true}
+	a.screen.Set(ScreenTasks)
+	a.openSpaceForm("new")
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	name, ok := tt.AccessNamed(S("tasks.space.name"))
+	if !ok {
+		t.Fatalf("name field missing; texts = %q", tt.Texts())
+	}
+	branch, ok := tt.AccessNamed(S("tasks.space.branch"))
+	if !ok {
+		t.Fatalf("branch field missing; texts = %q", tt.Texts())
+	}
+	if branch.Bounds.X <= name.Bounds.X+name.Bounds.W-1 {
+		t.Fatalf("name and branch are not side by side: name=%+v branch=%+v", name.Bounds, branch.Bounds)
+	}
+	tt.Scroll(ui.Point{X: 620, Y: 500}, 0, 2000)
+	tt.Frame()
+	commit, ok := tt.Find(S("tasks.space.autoCommit"))
+	if !ok {
+		t.Fatalf("auto commit missing; texts = %q", tt.Texts())
+	}
+	push, ok := tt.Find(S("tasks.space.autoPush"))
+	if !ok {
+		t.Fatalf("auto push missing; texts = %q", tt.Texts())
+	}
+	if push.X <= commit.X+commit.W-1 {
+		t.Fatalf("auto commit and auto push are not side by side: commit=%+v push=%+v", commit, push)
+	}
+}
+
+// Auto push is a space setting: the form loads and saves it independently of
+// auto commit, and saving a repository with a remote records origin so the
+// server has a push target.
+func TestSpaceFormSavesAutoPush(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []string
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost || r.Method == http.MethodPatch {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			bodies = append(bodies, string(b))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"space":{"id":"sp1","name":"demo","revision":2}}`))
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/task-spaces", "/v1/task-spaces/sp1":
+			_, _ = w.Write([]byte(`{"spaces":[]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[],"next":""}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", loaded: true, managing: true,
+		spaces: []tasks.Space{{
+			ID: "sp1", Name: "demo", BaseDir: t.TempDir(), TargetBranch: "main", Agent: "claude",
+			Isolation: "direct", Delivery: "auto", AutoCommit: true, AutoPush: true,
+		}}}
+	a.screen.Set(ScreenTasks)
+	a.openSpaceForm("sp1")
+	sf := a.tasks.sf
+	if !sf.AutoPush || !sf.AutoCommit {
+		t.Fatalf("loaded space auto push=%v commit=%v, want both true", sf.AutoPush, sf.AutoCommit)
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.space.autoPush")) {
+		t.Fatalf("auto push field missing from the form; texts = %q", tt.Texts())
+	}
+	sf.autoPushSig.Set(false)
+	tt.Frame()
+	if sf.AutoPush {
+		t.Fatal("auto push checkbox did not update the form state")
+	}
+	sf.autoPushSig.Set(true)
+	tt.Frame()
+	if !sf.AutoPush {
+		t.Fatal("auto push checkbox did not turn back on")
+	}
+	sf.repo = &tasks.RepoInfo{IsRepo: true, Branch: "main", Remotes: []string{"upstream", "origin"}}
+	a.saveSpace()
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(bodies) > 0
+	})
+	mu.Lock()
+	body := bodies[len(bodies)-1]
+	mu.Unlock()
+	for _, want := range []string{`"auto_push":true`, `"auto_commit":true`, `"remote":"origin"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("saved space = %s, want %s", body, want)
+		}
 	}
 }
 

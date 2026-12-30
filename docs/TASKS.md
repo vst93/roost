@@ -445,11 +445,12 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **交付方式统一**：空间表单重新暴露 `delivery` 下拉（`auto` / `manual` / `none`），取代并移除界面上的
   「人工验收」「自动合并」两个含义重叠的勾选。保存时同时写入 `human_review` / `auto_merge` 以兼容旧服务端；
   服务端 `normalizeSpace` 在 `delivery` 非空时反向同步这两个旧开关，使新旧客户端语义一致。
-- **默认界面只留常用项**：表单按「仓库 / Bot / 工作空间指令 / 执行与交付」分区。Bot 选中已保存的 Bot 时只显示
-  其工具、模型与参数摘要（不再重复可编辑字段）；工作空间指令为多行文本。执行区保留执行模式、并发数与交付方式。
-- **高级设置默认折叠**：`setup` / `verify` / `cleanup` 钩子、自动调度、自动提交、自动重试与超时收进
+- **默认界面只留常用项**：表单按「仓库 / Bot / 工作空间指令 / 执行与交付」分区，宽屏两列排布、窄屏单列。
+  Bot 选中已保存的 Bot 时只显示其工具、模型与参数摘要（不再重复可编辑字段）；工作空间指令为多行文本。
+  执行区保留执行模式、并发数、交付方式，以及并排的 **自动 Commit / 自动 Push**（后续调整见 ADR-19）。
+- **高级设置默认折叠**：`setup` / `verify` / `cleanup` 钩子、自动调度、自动重试与超时收进
   「高级设置」折叠区，每项补一句说明；折叠时显示已改动项数。编辑已有空间时若这些设置非默认（配置了钩子、
-  关闭了自动调度/自动提交、开启自动重试或设置了超时），进入表单即自动展开，避免隐藏已生效的命令。
+  关闭了自动调度、开启自动重试或设置了超时），进入表单即自动展开，避免隐藏已生效的命令。
 - **测试**：prompt 指令顺序与空值、store 指令往返/校验、v9→v10 迁移、空间表单保存 `instructions` + `delivery` + 高级开关、
   高级区默认折叠与已配置自动展开；`docs/TECHNICAL.md` 计数同步。
 
@@ -470,3 +471,15 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `CLAUDE_CODE_SANDBOXED=1` 跳过首次文件夹信任；hermes/gemini 使用 `--yolo`。
 - **取消与超时**：ACP 运行注册到 Tasks 取消表，用户取消会发送 `session/cancel` 并结束子进程；空间超时同样
   记录 `run.timeout` 并按 auto-retry 规则处理。轮询与启动恢复不会把 ACP 运行误判为丢失的 herdr pane。
+
+## ADR-19 空间表单精简与自动 Push（2026-12-30）
+
+- **布局精简**：空间表单宽屏按两列网格排布（目录占整行，名称与目标分支并排；Bot 类型与模型并排；执行模式与并发并排；
+  自动 Commit 与自动 Push 并排），窄屏/手机自动叠成单列。字段说明压缩成单行，参数占位符不再重复说明文字。
+- **自动 Commit / 自动 Push**：界面不再使用容易歧义的「自动提交」，中英文都写为 Commit/Push。`auto_commit` 与
+  `auto_push` 从高级区移到「执行与交付」区并排显示，默认仍分别为开/关。开启 `auto_push` 后：
+  - worktree 模式在 merge 完成、目标分支快进成功后立即 push 同一个 `final_sha`；
+  - direct 模式在自动 commit 且 verify 通过后 push 已提交的 `final_sha`；
+  - 未配置 `remote` 时默认 `origin`；push 失败不改合并结果，只把原因写到 `delivery.note`，成功写一条
+    `task.pushed` 事件（含 `remote` 与 `sha`）。
+- **远端自动识别**：空间表单保存时保留已有 `remote`；为空且目录已检测到远端时优先记 `origin`，否则取第一个远端。
