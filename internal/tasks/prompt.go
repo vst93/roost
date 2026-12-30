@@ -14,6 +14,7 @@ func buildPrompt(t Task, sp Space, ws Workspace) string {
 func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 	var b strings.Builder
 	b.WriteString(taskOrientation(t, sp))
+	writeReplyLanguage(&b, sp.ReplyLanguage)
 	writeTaskPromptContent(&b, t)
 	writeWorkspacePromptContent(&b, sp, ws)
 	writePromptNotes(&b, "Notes:", notes)
@@ -29,6 +30,7 @@ func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 func buildContinuationPrompt(t Task, sp Space, ws Workspace, current string, notes []string) string {
 	var b strings.Builder
 	b.WriteString("You are continuing an existing task in a fresh session; the earlier conversation is no longer available, so the task background and earlier context are included below. Treat the person's latest message as the current instruction.\n\n")
+	writeReplyLanguage(&b, sp.ReplyLanguage)
 	b.WriteString("Current request from the person:\n")
 	b.WriteString(strings.TrimSpace(current))
 	b.WriteString("\n\n")
@@ -154,6 +156,7 @@ func buildConflictPrompt(sp Space, run Run) string {
 	b.WriteString("The task branch could not be merged into ")
 	b.WriteString(target)
 	b.WriteString(" because of a merge conflict.\n\n")
+	writeReplyLanguage(&b, sp.ReplyLanguage)
 	if note := strings.TrimSpace(truncateRunes(run.Delivery.Note, 600)); note != "" {
 		b.WriteString("Merge result:\n")
 		b.WriteString(note)
@@ -182,6 +185,28 @@ func truncateRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
+}
+
+// replyLanguageInstruction is the English rule that pins the bot's answer
+// language to the configured value. The surrounding system prompts stay in
+// English; only the configured language name is inserted.
+func replyLanguageInstruction(language string) string {
+	lang := strings.TrimSpace(language)
+	if lang == "" {
+		return ""
+	}
+	return "Reply language: " + lang + "\nReply in " + lang + ". Always answer the person in that language, regardless of the language of the task or these instructions.\n\n"
+}
+
+func writeReplyLanguage(b *strings.Builder, language string) {
+	b.WriteString(replyLanguageInstruction(language))
+}
+
+func withReplyLanguage(prompt, language string) string {
+	if rule := replyLanguageInstruction(language); rule != "" {
+		return rule + prompt
+	}
+	return prompt
 }
 
 // withInstructions prepends the workspace's shared instructions and the bot's

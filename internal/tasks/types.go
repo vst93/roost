@@ -59,7 +59,10 @@ type Space struct {
 	AgentArgs string `json:"agent_args,omitempty"`
 	// Instructions is the workspace-level prompt prepended to every task
 	// prompt in this space, ahead of the bot's own instructions.
-	Instructions   string `json:"instructions,omitempty"`
+	Instructions string `json:"instructions,omitempty"`
+	// ReplyLanguage is the optional language the bot should answer in, e.g.
+	// "中文" or "English". Empty leaves the bot's own default.
+	ReplyLanguage  string `json:"reply_language,omitempty"`
 	TargetBranch   string `json:"target_branch"`
 	Concurrency    int    `json:"concurrency"`
 	Remote         string `json:"remote,omitempty"`

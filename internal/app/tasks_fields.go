@@ -49,7 +49,7 @@ func (a *App) taskSelectField(label string, value *ui.Signal[string], options fu
 }
 
 func (a *App) taskFieldLabel(key string) {
-	ui.Text(S(key)).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+	ui.Text(S(key)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 }
 
 // Branches and models can also be entered when discovery is unavailable.
