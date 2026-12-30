@@ -357,6 +357,14 @@ func EnsureWorktree(ctx context.Context, repoDir, path, branch, baseRef string) 
 		baseRef = "HEAD"
 	}
 	if err := addWorktree("-b", branch, path, baseRef); err != nil {
+		// A failed add can still leave the new branch behind; reuse it on
+		// retry instead of asking git to create it a second time.
+		if HasBranch(ctx, repoDir, branch) {
+			if retryErr := addWorktree(path, branch); retryErr == nil {
+				sha, herr := HeadSHA(ctx, path)
+				return sha, false, herr
+			}
+		}
 		return "", false, err
 	}
 	sha, err := HeadSHA(ctx, path)

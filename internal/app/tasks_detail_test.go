@@ -230,6 +230,61 @@ func TestTaskChangesCommitAndEmptyPatch(t *testing.T) {
 	}
 }
 
+// The Changes tab is unavailable once a task has no file changes to show:
+// done and canceled tasks have already pushed, merged or discarded their git
+// records, and an empty loaded file list has nothing to browse.
+func TestTaskDetailChangesTabDisabledWithoutFiles(t *testing.T) {
+	cases := []struct {
+		name         string
+		state        tasks.State
+		changes      *tasks.TaskChanges
+		wantDisabled bool
+	}{
+		{"done", tasks.StateDone, nil, true},
+		{"canceled", tasks.StateCanceled, nil, true},
+		{"empty files", tasks.StateReview, &tasks.TaskChanges{Git: true, Files: []tasks.ChangeFile{}, Commits: []tasks.ChangeCommit{}}, true},
+		{"files", tasks.StateReview, &tasks.TaskChanges{Git: true, Files: []tasks.ChangeFile{{Path: "a.txt", Status: "M"}}}, false},
+		{"done with unmerged files", tasks.StateDone, &tasks.TaskChanges{Git: true, Integration: "unmerged", Files: []tasks.ChangeFile{{Path: "a.txt", Status: "M"}}}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := detailTestApp(t, tc.state, nil, nil)
+			a.tasks.changes = tc.changes
+			tt := ui.NewTester(a.View, 1240, 820)
+			tt.Frame()
+			radio, ok := tt.AccessByRole(ui.RoleRadio, S("tasks.tab.changes"))
+			if !ok {
+				t.Fatalf("missing changes segment; texts = %q", tt.Texts())
+			}
+			if radio.Disabled != tc.wantDisabled {
+				t.Fatalf("changes disabled = %v, want %v", radio.Disabled, tc.wantDisabled)
+			}
+			if tc.wantDisabled {
+				a.selectDetailTab("changes")
+				if a.tasks.detailTab == "changes" {
+					t.Fatal("selectDetailTab entered Changes with no files")
+				}
+				_ = tt.Click(S("tasks.tab.changes"))
+				tt.Frame()
+				if a.tasks.detailTab == "changes" {
+					t.Fatal("clicking disabled Changes switched tab")
+				}
+				a.tasks.detailTab = "changes"
+				a.tasks.normalizeDetailTab()
+				if a.tasks.detailTab != "activity" {
+					t.Fatalf("empty changes kept tab %q, want activity", a.tasks.detailTab)
+				}
+				return
+			}
+			a.tasks.task = ""
+			a.selectDetailTab("changes")
+			if a.tasks.detailTab != "changes" {
+				t.Fatal("selectDetailTab refused Changes with files")
+			}
+		})
+	}
+}
+
 // Clicking the page behind the floating tasks window closes it.
 func TestTasksWindowBackdropClickCloses(t *testing.T) {
 	a := detailTestApp(t, tasks.StateReview, nil, nil)

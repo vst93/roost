@@ -286,6 +286,22 @@ func (a *App) taskHasCandidate(t *tasksOverview) bool {
 	return last.Delivery.CandidateSHA != "" || last.Delivery.SourceSHA != ""
 }
 
+// taskChangesTabDisabled reports whether the Changes tab has nothing to show:
+// its file list is loaded and empty, or the task is done/canceled and the list
+// has not arrived yet. Done and canceled tasks have already pushed, merged or
+// discarded their git records, so switching to Changes would only show an
+// empty pane.
+func taskChangesTabDisabled(t *tasksOverview) bool {
+	if t == nil {
+		return false
+	}
+	if t.changes != nil && t.changesErr == "" {
+		return len(t.changes.Files) == 0
+	}
+	d := t.detail
+	return d != nil && (d.State == tasks.StateDone || d.State == tasks.StateCanceled)
+}
+
 // taskFollowUpKey names the states that change the follow-up composer's own
 // controls or shape. Task data refreshes (runs, events, revisions) stay out of
 // it: remaking the editor under a poll drops the platform's text client and

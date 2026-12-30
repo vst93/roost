@@ -455,6 +455,12 @@ func (a *App) button(label string) ui.Element {
 	return b.FocusRing(true)
 }
 func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), badge func(int) (int, bool), labels ...string) ui.Element {
+	return a.glassSegmentedDisabled(nil, selected, onChange, badge, labels...)
+}
+
+// glassSegmentedDisabled is glassSegmented with a per-segment disabled check:
+// a disabled segment stays visible but takes no click or focus.
+func (a *App) glassSegmentedDisabled(disabled func(int) bool, selected *ui.Signal[int], onChange func(int), badge func(int) (int, bool), labels ...string) ui.Element {
 	if len(labels) == 0 {
 		return ui.Element{}
 	}
@@ -1057,6 +1063,9 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), badge
 		labels {
 			segment := parts.Segment().Label(label).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(a.actionSize()), style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill), style.Background(style.Transparent), style.Hover(style.Background(a.pal.Hover.Alpha(.58))))
 			segment.FocusRing(true)
+			if disabled != nil && disabled(i) {
+				segment = segment.Disabled(true)
+			}
 			segment.Children(func() {
 				ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
 					ui.Text(label).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.MaxLines(1), style.Shrink(1), style.MinWidth(0), style.When(func() bool { return selected.Get() == i }, style.TextColor(a.pal.AccentText)))
