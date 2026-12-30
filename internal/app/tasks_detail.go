@@ -845,10 +845,11 @@ func (a *App) taskTimelineRunChip(seq int, onClick func()) {
 // taskTimelineToggle is the compact Show more / Collapse control under a
 // folded entry.
 func (a *App) taskTimelineToggle(t *tasksOverview, ev tasks.Event, expanded bool) {
-	key, glyph, ink := "event.expand", "expand", a.pal.AccentText
+	key, glyph := "event.expand", "expand"
 	if expanded {
-		key, glyph, ink = "queue.collapse", "fold", a.pal.Text2
+		key, glyph = "queue.collapse", "fold"
 	}
+	ink := a.pal.AccentText
 	label := S(key)
 	b := ui.ButtonBase().Label(label).Style(
 		s.Padding(Space4, Space8), s.Radius(RadiusPill), s.AlignSelf(s.Start),
