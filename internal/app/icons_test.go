@@ -70,7 +70,7 @@ func TestIconSetIsComplete(t *testing.T) {
 			t.Errorf("icon %q parsed to nil", name)
 		}
 	}
-	for _, name := range []string{"gear", "help", "plus", "close", "chevron-left", "chevron-right", "chevron-down", "arrow-left", "arrow-right", "arrow-up", "arrow-down", "search", "refresh", "more", "filter", "send", "stop", "copy", "queue", "tasks", "sessions", "chat", "terminal", "alert", "check", "expand", "fold", "lock", "context", "monitor", "sun", "moon", "width-narrow", "width-wide", "fold-all", "unfold-all", "agent", "tool", "remote", "agent-claude", "agent-codex", "agent-copilot", "agent-openai", "agent-pi", "folder", "branch", "history", "unified", "split-right", "split-down"} {
+	for _, name := range []string{"gear", "help", "plus", "close", "chevron-left", "chevron-right", "chevron-down", "arrow-left", "arrow-right", "arrow-up", "arrow-down", "search", "refresh", "more", "filter", "send", "stop", "copy", "queue", "tasks", "sessions", "chat", "terminal", "alert", "check", "expand", "fold", "lock", "context", "monitor", "sun", "moon", "width-narrow", "width-wide", "fold-all", "unfold-all", "agent", "tool", "remote", "agent-claude", "agent-codex", "agent-copilot", "agent-openai", "agent-pi", "hermes-logo", "herdr-logo", "folder", "branch", "history", "unified", "split-right", "split-down"} {
 		if _, ok := set[name]; !ok {
 			t.Errorf("icon %q is named by the interface but not embedded", name)
 		}
@@ -91,15 +91,18 @@ func TestIconsAreSixteenPointGrid(t *testing.T) {
 			t.Fatalf("%s: %v", e.Name(), err)
 		}
 		body := string(data)
-		if strings.HasPrefix(e.Name(), "agent-") && e.Name() != "agent.svg" {
+		if (strings.HasPrefix(e.Name(), "agent-") && e.Name() != "agent.svg") || strings.HasSuffix(e.Name(), "-logo.svg") {
 			if strings.Contains(body, "<filter") {
-				t.Errorf("%s: an agent's mark uses a filter", e.Name())
+				t.Errorf("%s: a vendor mark uses a filter", e.Name())
 			}
 			if !strings.Contains(body, "viewBox=") {
-				t.Errorf("%s: an agent's mark has no viewBox", e.Name())
+				t.Errorf("%s: a vendor mark has no viewBox", e.Name())
 			}
 			if strings.Contains(body, "width=\"1em\"") || strings.Contains(body, "height=\"1em\"") {
-				t.Errorf("%s: an agent's mark carries its own size instead of taking the box", e.Name())
+				t.Errorf("%s: a vendor mark carries its own size instead of taking the box", e.Name())
+			}
+			if strings.HasSuffix(e.Name(), "-logo.svg") && !strings.Contains(body, "currentColor") {
+				t.Errorf("%s: a vendor mark does not take its colour from the text", e.Name())
 			}
 			continue
 		}

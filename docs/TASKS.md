@@ -150,7 +150,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - `steer` 绑定当时的 `run_id`，仅在该轮首条提示发送完成后投递。HTTP 成功表示已记录；`task.steer.delivered` 的 `steer_seq` 匹配原事件才是送达回执。未投递的指导不会转给下一轮。
 - `followup`、`request_changes` 和 `reject` 将任务重新排队时，状态变化、手动重试（仅阻塞时）与补充说明在同一事务提交。
   复用同一 Agent 会话的下一轮只发送尚未送达的新留言（`task.comment.delivered` 记录回执），不再重发任务描述与旧指令；
-  新会话才带完整任务 prompt。
+  新会话、或复用 pane 时检测到旧会话已丢失（session 变化或 session 文件不存在），才带完整任务 prompt，并附上原始任务、之前每轮留言/已送达指导与回复作为上下文。
 - 追加 API：`POST /v1/tasks`（201 `{"task":…}`，体 `{space_id,title,body?,acceptance?,priority?,deps?}`）、
   `GET /v1/tasks?space_id=&state=&limit=&cursor=`（created_at 降序，`{"tasks":[…],"next":""}`）、
   `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、`DELETE /v1/tasks/{id}`（清理关联 worktree、分支与记录）、
@@ -234,7 +234,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 ## ADR-13 悬浮窗口 + 详情/看板/依赖（tasks9）
 
 - **桌面悬浮窗口**：Tasks 不再切换整屏，而是画在当前页面之上的悬浮窗（`ui.Overlay` + `overlayBack`），
-  宽高各占应用窗口的 90%、居中，带描边与面板底色；右上角是关闭按钮（`tasks.close`），不再有返回箭头
+  宽高各占应用窗口的 90%、居中（常规桌面尺寸；大屏封顶 1760×1100，避免 4K 下整窗拉伸），带描边与面板底色；右上角是关闭按钮（`tasks.close`），不再有返回箭头
   （手机仍是整屏 + 返回）。`ScreenTasks` 仅手机使用；桌面 `openTasks` 不换屏，Esc 走 `backTasks()`。
 - **状态保留**：关闭只置 `open=false`，不重置环境/空间/过滤/搜索/详情/表单/看板视图；重开时只重读数据。
   各滚动区用 `ui.ScrollState` + `TrackScroll`（`cardsScroll`/`detailScroll`/`editScroll`/`formScroll`/`dirsScroll`）记住位置。

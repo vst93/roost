@@ -14,6 +14,10 @@ import (
 const (
 	phoneTasksPadX   float32 = Space12
 	phoneTasksPadTop float32 = Space8
+	// phoneTasksControlH is the compact height of the phone filter row. The
+	// view switch keeps its 44-point segments, but its track carries no outer
+	// padding so it takes a single thumb-high row.
+	phoneTasksControlH float32 = 38
 )
 
 // tasksPhone is the phone layout for the tasks module: its own top bar, a
@@ -77,21 +81,19 @@ func (a *App) tasksPhoneFormShell(title string, back func(), body func()) {
 	})
 }
 
-// tasksPhoneHome draws the task space home: a compact top bar, one line of
-// scheduler counts, the view switch, filters and the tickets. The tickets own
-// the rest of the screen.
+// tasksPhoneHome draws the task space home: a bottom-heavy page with a
+// single thumb-high top bar (space, scheduler counts and keys), the view
+// switch, a compact search/filter row and the tickets. The tickets own the
+// rest of the screen.
 func (a *App) tasksPhoneHome(t *tasksOverview) {
 	outer := ui.Column().Style(
-		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space8),
+		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space4),
 		s.Padding(phoneTasksPadTop, phoneTasksPadX, 0, phoneTasksPadX), s.Background(a.pal.conversationCanvas()),
 	)
 	outer.Children(func() {
 		a.tasksPhoneTopBar(t)
 		if t.err != "" {
 			ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
-		}
-		if t.space != "" && (t.host != nil || t.hostErr == "") {
-			a.tasksMobileStats(t)
 		}
 		if t.phoneHasViewSwitch() {
 			a.tasksPhoneViewSwitch(t)
@@ -144,14 +146,35 @@ func (a *App) tasksPhoneSpaceButton(t *tasksOverview) {
 	if name == "" {
 		name = S("tasks.spaces.title")
 	}
+	active, queued, paused, hasStats := tasksPhoneStats(t)
 	btn := ui.Row().Style(
 		s.Grow(1), s.MinWidth(0), s.MinHeight(a.actionSize()), s.Height(a.actionSize()),
-		s.Gap(Space4), s.Align(s.Center), s.Padding(Space4, Space12),
+		s.Gap(Space4), s.Align(s.Center), s.Padding(Space4, Space8),
 		s.Radius(RadiusPill),
 	).Material(a.pal.glassSurface(.52, .48)).Label(S("tasks.phone.spaceSwitch"))
 	btn.Children(func() {
 		ui.Icon(icon("tasks")).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(a.pal.AccentText))
-		ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(a.pal.AccentText), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.MaxLines(1), s.Ellipsis("…"))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(a.pal.AccentText), s.MinWidth(0), s.SingleLine(true), s.MaxLines(1), s.Ellipsis("…"))
+			if hasStats {
+				stat := func(n int, label string) {
+					ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+						ui.Text(strconv.Itoa(n)).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text))
+						ui.Text(label).Style(s.FontSize(10), s.TextColor(a.pal.Text2))
+					})
+				}
+				ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+					stat(active, S("tasks.stats.running"))
+					stat(queued, S("tasks.stats.queued"))
+					if paused {
+						ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+							ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3), s.Background(a.pal.Working), s.NoShrink(true))
+							ui.Text(S("tasks.host.paused")).Style(s.FontSize(9), s.TextColor(a.pal.Working), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+						})
+					}
+				})
+			}
+		})
 		ui.Icon(icon("chevron-down")).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(a.pal.AccentText))
 	})
 	a.menuButton(btn, a.tasksPhoneSpaceMenu(t))
@@ -237,7 +260,7 @@ func (a *App) tasksPhoneViewSwitch(t *tasksOverview) {
 			return t.inboxCounts.Open, false
 		}
 		return 0, false
-	}, S("tasks.view.board"), S("tasks.view.list"), S("tasks.view.queue"), S("tasks.view.inbox")).Style(s.Width(s.Fill))
+	}, S("tasks.view.board"), S("tasks.view.list"), S("tasks.view.queue"), S("tasks.view.inbox")).Style(s.Width(s.Fill), s.Padding(0))
 }
 
 // tasksPhoneFilterRow collapses the desktop filter chips into a search
@@ -261,8 +284,11 @@ func (a *App) tasksPhoneFilterRow(t *tasksOverview) {
 	})
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 		searchRow := ui.Row().Style(s.Grow(1), s.MinWidth(0))
-		a.panelSearch(searchRow, sig, S("tasks.search"), S("tasks.search"))
-		filterBtn := a.glassIconSquare("filter", S("tasks.filter"), a.actionSize())
+		search := a.panelSearch(searchRow, sig, S("tasks.search"), S("tasks.search"))
+		if search != nil {
+			search.Element = search.Element.Style(s.Height(phoneTasksControlH), s.MinHeight(phoneTasksControlH))
+		}
+		filterBtn := a.glassIconSquare("filter", S("tasks.filter"), phoneTasksControlH)
 		if t.filter != "" {
 			filterBtn = filterBtn.Style(s.TextColor(a.pal.AccentText))
 		}

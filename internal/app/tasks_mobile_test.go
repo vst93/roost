@@ -209,8 +209,9 @@ func TestPhoneTasksBoardSwipe(t *testing.T) {
 	}
 }
 
-// The phone home gives most of its height to tickets: the header, counts,
-// view switch and one-line filters stay compact, and the cards start high.
+// The phone home gives most of its height to tickets: the top bar carries the
+// scheduler counts, the view switch and search/filter rows stay compact, and
+// the cards start high.
 func TestPhoneTasksHomeUsesFullWidthAndMostOfScreen(t *testing.T) {
 	list := []tasks.Task{
 		{ID: "t1", SpaceID: "sp1", Number: 1, Title: "Alpha work", State: tasks.StateQueued, Revision: 1},
@@ -227,11 +228,11 @@ func TestPhoneTasksHomeUsesFullWidthAndMostOfScreen(t *testing.T) {
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
 	search, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.search"))
-	if !ok || search.Bounds.Y > 190 || search.Bounds.X < 8 || search.Bounds.X+search.Bounds.W > 382 {
+	if !ok || search.Bounds.Y > 140 || search.Bounds.X < 8 || search.Bounds.X+search.Bounds.W > 382 {
 		t.Fatalf("phone search row = %+v (%v), want a full-width row high on the page", search.Bounds, ok)
 	}
 	more, ok := tt.AccessByRole(ui.RoleButton, S("tasks.card.more"))
-	if !ok || more.Bounds.Y > 280 {
+	if !ok || more.Bounds.Y > 210 {
 		t.Fatalf("first phone card menu = %+v (%v), want the ticket list to start in the upper third", more.Bounds, ok)
 	}
 }
