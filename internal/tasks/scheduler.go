@@ -422,10 +422,11 @@ func (m *Module) autoRetryInfra(ctx context.Context, run *Run, err error) bool {
 	return m.autoRetry(ctx, run, task, err.Error(), "", true)
 }
 
-// promptNotes gathers the last 5 human comments and any current retry or
-// rework context for this task, in event order. A rework into a fresh session
-// carries every previous round's reply, bounded per reply, so a completed task
-// whose worktree and conversation were cleaned still keeps its history.
+// promptNotes gathers the last 5 human comments, delivered guidance and any
+// current retry or rework context for this task, in event order. A rework into
+// a fresh session carries every previous round's reply, bounded per reply, so a
+// completed task whose worktree and conversation were cleaned still keeps its
+// history.
 func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 	return m.promptNotesExcluding(ctx, taskID, nil)
 }
@@ -435,7 +436,7 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 // historical notes when that request is promoted to the main instruction.
 func (m *Module) promptNotesExcluding(ctx context.Context, taskID string, exclude map[int64]bool) []string {
 	rows, err := m.st.db.QueryContext(ctx, `SELECT seq, kind, payload FROM events
-		WHERE task_id = ? AND kind IN ('task.comment', 'task.retry', 'task.state', 'task.agent.reply') ORDER BY seq`, taskID)
+		WHERE task_id = ? AND kind IN ('task.comment', 'task.retry', 'task.state', 'task.agent.reply', 'task.steer', 'task.steer.delivered') ORDER BY seq`, taskID)
 	if err != nil {
 		return nil
 	}
@@ -445,6 +446,8 @@ func (m *Module) promptNotesExcluding(ctx context.Context, taskID string, exclud
 		text string
 	}
 	var comments []noteItem
+	var steers []noteItem
+	steerDelivered := map[int64]bool{}
 	var retry *noteItem
 	var reply *noteItem
 	var history []noteItem
@@ -476,6 +479,7 @@ func (m *Module) promptNotesExcluding(ctx context.Context, taskID string, exclud
 			Note     string `json:"note"`
 			Auto     bool   `json:"auto"`
 			Conflict bool   `json:"conflict"`
+			SteerSeq int64  `json:"steer_seq"`
 			From     State  `json:"from"`
 			To       State  `json:"to"`
 		}
@@ -494,6 +498,14 @@ func (m *Module) promptNotesExcluding(ctx context.Context, taskID string, exclud
 				}
 				comments = append(comments, noteItem{seq: seq, text: text})
 			}
+		case "task.steer":
+			// Guidance only counts once it reached the agent; an undelivered
+			// steer was never part of the conversation.
+			if strings.TrimSpace(p.Text) != "" {
+				steers = append(steers, noteItem{seq: seq, text: strings.TrimSpace(p.Text)})
+			}
+		case "task.steer.delivered":
+			steerDelivered[p.SteerSeq] = true
 		case "task.agent.reply":
 			if strings.TrimSpace(p.Text) != "" {
 				reply = &noteItem{seq: seq, text: p.Text}
@@ -534,7 +546,20 @@ func (m *Module) promptNotesExcluding(ctx context.Context, taskID string, exclud
 	if len(comments) > 5 {
 		comments = comments[len(comments)-5:]
 	}
+	var deliveredSteers []noteItem
+	for _, item := range steers {
+		if steerDelivered[item.seq] {
+			deliveredSteers = append(deliveredSteers, noteItem{
+				seq:  item.seq,
+				text: "From the person (guidance during earlier work): " + item.text,
+			})
+		}
+	}
+	if len(deliveredSteers) > 5 {
+		deliveredSteers = deliveredSteers[len(deliveredSteers)-5:]
+	}
 	all := append([]noteItem(nil), comments...)
+	all = append(all, deliveredSteers...)
 	if retry != nil {
 		all = append(all, *retry)
 	} else {
@@ -1056,7 +1081,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		return
 	}
 
-	paneReused, paneHasAgent := false, false
+	paneReused, paneHasAgent, conversationIntact := false, false, false
 	if reused && prev != nil && prev.Workspace.WorkspaceID != "" && prev.Session.PaneID != "" {
 		if panes, err := m.herdr.panes(ctx); err == nil {
 			for _, p := range panes {
@@ -1078,6 +1103,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 				}
 				paneReused = true
 				paneHasAgent = p.Agent != ""
+				conversationIntact = paneConversationIntact(prev, p)
 				break
 			}
 		}
@@ -1120,7 +1146,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	run.State = RunRunning
 	run.Phase = "prompting"
 	paneID := run.Session.PaneID
-	prompt, deliveredComments := m.promptForRun(ctx, task, sp, run.Workspace, instructions, paneReused && paneHasAgent)
+	prompt, deliveredComments := m.promptForRun(ctx, task, sp, run.Workspace, instructions, paneReused && paneHasAgent && conversationIntact)
 	if err := m.herdr.promptWhenReady(ctx, paneID, prompt, m.promptWait); err != nil {
 		if m.autoRetryInfra(ctx, &run, err) {
 			return
@@ -1471,6 +1497,30 @@ func herdrPaneBlocked(status string) bool {
 		return true
 	}
 	return false
+}
+
+// paneConversationIntact reports whether reusing pane still has the previous
+// agent conversation. A changed session id or a session file that is gone
+// means the earlier conversation was lost, so the next prompt must carry the
+// full task context instead of sending only a follow-up.
+func paneConversationIntact(prev *Run, pane herdrPane) bool {
+	if pane.Agent == "" {
+		return false
+	}
+	if prev == nil {
+		return true
+	}
+	prevSession := strings.TrimSpace(prev.Session.Session)
+	current := strings.TrimSpace(pane.AgentSession.Value)
+	if prevSession != "" && current != prevSession {
+		return false
+	}
+	if prevSession != "" && strings.HasSuffix(prevSession, ".jsonl") {
+		if _, err := os.Stat(prevSession); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // herdrPaneFinished reports whether the agent is quiet or already exited. A
