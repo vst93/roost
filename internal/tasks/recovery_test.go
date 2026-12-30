@@ -101,7 +101,7 @@ func TestBootKeepsRunningRunObserved(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestInterruptedRunNotAutoRetried(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, AutoRetry: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, AutoRetry: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +203,7 @@ func TestModuleStartTwiceIsNoop(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +255,7 @@ func TestBootKeepsPromptingRunWhenPaneIsAlreadyWorking(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "direct", AutoSchedule: true, Delivery: "none",
+		Isolation: "direct", AutoCommit: true, AutoSchedule: true, Delivery: "none",
 	})
 	if err != nil {
 		t.Fatal(err)

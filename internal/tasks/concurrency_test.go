@@ -54,7 +54,7 @@ func TestSpaceConcurrencyIsNotCappedByHost(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "wide", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 5,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestSpaceConcurrencyLimitHolds(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "serial", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -271,7 +271,7 @@ func TestSpaceConfigImmediate(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "reload", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)

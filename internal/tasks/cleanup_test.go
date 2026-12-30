@@ -102,7 +102,7 @@ func TestCleanupAfterDone(t *testing.T) {
 	st, mod, dir := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "auto", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, AutoMerge: true, HumanReview: false,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, AutoMerge: true, HumanReview: false,
 		Hooks: Hooks{Verify: "test -f done.txt"},
 	})
 	if err != nil {
@@ -386,7 +386,7 @@ func TestCleanupNoneDeliveryDeletesUnmergedBranch(t *testing.T) {
 	st, mod, dir := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "none", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, Delivery: "none",
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, Delivery: "none",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -423,7 +423,7 @@ func TestReconcileRetriesFailedBranchDelete(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "retry", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true,
 	})
 	if err != nil {
 		t.Fatal(err)

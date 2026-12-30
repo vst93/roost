@@ -265,7 +265,7 @@ func TestSchedulerRunsTask(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 2,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, ManualAccept: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true, ManualAccept: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -489,7 +489,7 @@ func TestSchedulerWaitsForAgentReadyBeforePrompt(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, AutoMerge: true, HumanReview: false,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, AutoMerge: true, HumanReview: false,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -535,7 +535,7 @@ func TestSchedulerNoChangesLandsInReview(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoRetry: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true, AutoRetry: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -586,7 +586,7 @@ func TestSchedulerNoChangesDoneWithoutHumanReview(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: false, AutoRetry: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: false, AutoRetry: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -624,7 +624,7 @@ func TestSchedulerPromptWaitsForHerdrLaunchBeforeSending(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -693,7 +693,7 @@ func TestSchedulerRetryReusesWorkspaceAndPane(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoRetry: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true, AutoRetry: true,
 		Hooks: Hooks{Verify: "exit 1"},
 	})
 	if err != nil {
@@ -773,7 +773,7 @@ func TestSchedulerRetryRecreatesMissingPaneInSameWorktree(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoRetry: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true, AutoRetry: true,
 		Hooks: Hooks{Verify: "exit 1"},
 	})
 	if err != nil {
@@ -842,7 +842,7 @@ func TestSchedulerReusesPrecreatedWorktreeOrBranch(t *testing.T) {
 
 			sp, err := st.CreateSpace(ctx, Space{
 				Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-				Isolation: "worktree", AutoSchedule: true, Delivery: "manual",
+				Isolation: "worktree", AutoCommit: true, AutoSchedule: true, Delivery: "manual",
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -1056,7 +1056,7 @@ func TestFollowupSendsOnlyNewInputInSameSession(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, Delivery: "manual",
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, Delivery: "manual",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1656,7 +1656,7 @@ func TestAutoRetryRespectsSpaceSwitch(t *testing.T) {
 			repo, _ := initRepoWithCommit(t)
 			sp, err := st.CreateSpace(ctx, Space{
 				Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-				Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoRetry: tc.autoRetry,
+				Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true, AutoRetry: tc.autoRetry,
 				MaxAutoRetries: tc.maxRetries,
 			})
 			if err != nil {
@@ -1722,7 +1722,7 @@ func TestRunTimeoutFailsRun(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "timeout", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, TimeoutSeconds: 1,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true, TimeoutSeconds: 1,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1777,7 +1777,7 @@ func TestSchedulerSlowAgentStartStillPrompts(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1814,7 +1814,7 @@ func TestSchedulerBlockedAgentStartFailsClearly(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1850,7 +1850,7 @@ func TestSchedulerStartsAgentInBypassMode(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "claude", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)

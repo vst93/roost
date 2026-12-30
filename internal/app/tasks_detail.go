@@ -537,6 +537,8 @@ func (a *App) taskEventLook(ev tasks.Event) (string, s.Color) {
 		return S("tasks.ev.merge"), a.pal.Done
 	case "task.pushed":
 		return S("tasks.ev.push"), a.pal.Done
+	case "task.branch_pushed":
+		return S("tasks.ev.branchPush"), a.pal.Done
 	case "run.timeout":
 		return S("tasks.ev.timeoutLabel"), a.pal.Danger
 	case "run.interrupted":
@@ -660,7 +662,7 @@ func (a *App) taskEventBody(t *tasksOverview, ev tasks.Event) string {
 		if sha := payloadField(ev.Payload, "sha"); sha != "" {
 			return shortSHA(sha)
 		}
-	case "task.pushed":
+	case "task.pushed", "task.branch_pushed":
 		if sha := payloadField(ev.Payload, "sha"); sha != "" {
 			return shortSHA(sha)
 		}

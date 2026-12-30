@@ -21,7 +21,7 @@ func TestStopRunningTaskPreservesWorkInReview(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "stop", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestCancelIntegratingParksReviewAndPreservesSite(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "integrating", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: false,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: false,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestMaintainRecoversStaleIntegratingToReview(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "sweep", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: false,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: false,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +230,7 @@ func TestMaintainStopsHungIntegration(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "hung", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 		Hooks: Hooks{Verify: "exec sleep 5"},
 	})
 	if err != nil {
@@ -289,7 +289,7 @@ func TestPollDetectsFinishedAgentVariants(t *testing.T) {
 
 			sp, err := st.CreateSpace(ctx, Space{
 				Name: "detect", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-				Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+				Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -320,7 +320,7 @@ func TestPollBlocksAgentWaitingForInput(t *testing.T) {
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "blocked", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)

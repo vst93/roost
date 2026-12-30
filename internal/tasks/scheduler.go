@@ -1140,7 +1140,8 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 // finishRunDirect ends a run that worked directly in the project directory:
 // no worktree and no merge. The work sits on the current branch (or stays
 // uncommitted when auto_commit is off); verify still runs when a hook is
-// configured, and auto_push pushes the committed result.
+// configured, and auto_push (or the post-merge target push) pushes the
+// committed result.
 func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Space) {
 	if ctx.Err() != nil {
 		return
@@ -1221,7 +1222,7 @@ func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Sp
 			return
 		}
 	}
-	if sp.AutoPush && run.Delivery.Integration == "merged" && run.Delivery.FinalSHA != "" {
+	if (sp.AutoPush || sp.AutoPushTarget) && run.Delivery.Integration == "merged" && run.Delivery.FinalSHA != "" {
 		m.pushMerged(ctx, run, task, sp, run.Delivery.FinalSHA)
 	}
 	if err := m.saveRun(ctx, run); err != nil {
@@ -1292,10 +1293,13 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	}
 	delivery := DeliveryFor(task, sp)
 	msg := "Task " + task.ID + ": " + task.Title
-	sha, committed, err := CommitAll(ctx, run.Workspace.Path, msg)
-	if err != nil {
-		m.failRun(ctx, run, err.Error())
-		return
+	sha, committed := "", false
+	if sp.AutoCommit || delivery == "none" {
+		sha, committed, err = CommitAll(ctx, run.Workspace.Path, msg)
+		if err != nil {
+			m.failRun(ctx, run, err.Error())
+			return
+		}
 	}
 	if !committed {
 		sha, err = HeadSHA(ctx, run.Workspace.Path)
@@ -1318,6 +1322,38 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		_, _ = m.st.TransitionRun(ctx, run.ID, RunDone, "")
 		_, _ = m.st.TransitionTask(ctx, task.ID, StateDone)
 		m.cleanupRun(ctx, run, sp)
+		return
+	}
+	if !sp.AutoCommit {
+		// Auto commit is off: keep the work uncommitted on the task branch
+		// and hand it to review so the worktree and branch stay intact.
+		status, _ := runGit(ctx, run.Workspace.Path, "status", "--porcelain")
+		dirty := strings.TrimSpace(status) != ""
+		if sha == run.Workspace.BaseSHA && !dirty {
+			run.Delivery.Note = "no file changes"
+			run.Delivery.SourceSHA = sha
+			run.Delivery.FinalSHA = sha
+			run.Delivery.Integration = "not_applicable"
+			if err := m.saveRun(ctx, run); err != nil {
+				return
+			}
+			if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, ""); err != nil {
+				return
+			}
+			if _, err := m.st.TransitionTask(ctx, task.ID, StateReview); err != nil {
+				return
+			}
+			return
+		}
+		run.Delivery.SourceSHA = sha
+		run.Delivery.FinalSHA = sha
+		run.Delivery.Integration = "uncommitted"
+		run.Delivery.Note = "auto commit off; changes left uncommitted"
+		_ = m.saveRun(ctx, run)
+		if _, err := m.st.TransitionRun(ctx, run.ID, RunReview, ""); err != nil {
+			return
+		}
+		_, _ = m.st.TransitionTask(ctx, task.ID, StateReview)
 		return
 	}
 	if !committed && sha == run.Workspace.BaseSHA {
@@ -1392,6 +1428,15 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	}
 	if _, ok := m.taskStillActive(ctx, task.ID); !ok {
 		return
+	}
+	if sp.AutoPush {
+		// The feature branch push is independent from the target merge: it
+		// happens right after the candidate passed verification and before
+		// review or merge, so the branch exists on the remote either way.
+		m.pushTaskBranch(ctx, run, task, sp)
+		if err := m.saveRun(ctx, run); err != nil {
+			return
+		}
 	}
 	if delivery == "manual" {
 		if _, err := m.st.TransitionRun(ctx, run.ID, RunReview, ""); err != nil {

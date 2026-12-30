@@ -1341,7 +1341,7 @@ func TestTaskSpaceFormSections(t *testing.T) {
 	tt.Frame()
 	for _, key := range []string{
 		"tasks.section.repo", "tasks.section.bot", "tasks.section.instructions", "tasks.section.run",
-		"tasks.space.instructionsHint", "tasks.space.deliveryHint",
+		"tasks.space.instructionsHint", "tasks.space.autoMergeHint", "tasks.space.autoPushTargetHint",
 		"tasks.space.advanced", "tasks.space.advancedHint",
 		"tasks.space.isolationHint", "tasks.space.autoCommitHint", "tasks.space.autoPushHint",
 		"tasks.spaces.save",
@@ -1372,8 +1372,13 @@ func TestTaskSpaceFormSections(t *testing.T) {
 	}
 	// Commit and push live in the execution section, not under Advanced, so
 	// they stay visible without opening the fold.
-	if !tt.HasText(S("tasks.space.autoCommit")) || !tt.HasText(S("tasks.space.autoPush")) {
-		t.Fatalf("auto commit/push should not be hidden under Advanced; texts = %q", tt.Texts())
+	for _, key := range []string{
+		"tasks.space.autoCommit", "tasks.space.autoPush",
+		"tasks.space.autoMerge", "tasks.space.autoPushTarget",
+	} {
+		if !tt.HasText(S(key)) {
+			t.Fatalf("%s should not be hidden under Advanced; texts = %q", key, tt.Texts())
+		}
 	}
 }
 
@@ -1447,6 +1452,20 @@ func TestSpaceFormWideLayoutUsesTwoColumns(t *testing.T) {
 	if push.X <= commit.X+commit.W-1 {
 		t.Fatalf("auto commit and auto push are not side by side: commit=%+v push=%+v", commit, push)
 	}
+	merge, ok := tt.Find(S("tasks.space.autoMerge"))
+	if !ok {
+		t.Fatalf("auto merge missing; texts = %q", tt.Texts())
+	}
+	pushTarget, ok := tt.Find(S("tasks.space.autoPushTarget"))
+	if !ok {
+		t.Fatalf("auto push target missing; texts = %q", tt.Texts())
+	}
+	if pushTarget.X <= merge.X+merge.W-1 {
+		t.Fatalf("auto merge and auto push target are not side by side: merge=%+v push=%+v", merge, pushTarget)
+	}
+	if merge.Y <= commit.Y+commit.H-1 {
+		t.Fatalf("auto merge should sit below auto commit: commit=%+v merge=%+v", commit, merge)
+	}
 }
 
 // Auto push is a space setting: the form loads and saves it independently of
@@ -1490,12 +1509,14 @@ func TestSpaceFormSavesAutoPush(t *testing.T) {
 		spaces: []tasks.Space{{
 			ID: "sp1", Name: "demo", BaseDir: t.TempDir(), TargetBranch: "main", Agent: "claude",
 			Isolation: "direct", Delivery: "auto", AutoCommit: true, AutoPush: true,
+			AutoMerge: true, AutoPushTarget: true,
 		}}}
 	a.screen.Set(ScreenTasks)
 	a.openSpaceForm("sp1")
 	sf := a.tasks.sf
-	if !sf.AutoPush || !sf.AutoCommit {
-		t.Fatalf("loaded space auto push=%v commit=%v, want both true", sf.AutoPush, sf.AutoCommit)
+	if !sf.AutoPush || !sf.AutoCommit || !sf.AutoMerge || !sf.AutoPushTarget {
+		t.Fatalf("loaded space auto commit=%v push=%v merge=%v pushTarget=%v, want all true",
+			sf.AutoCommit, sf.AutoPush, sf.AutoMerge, sf.AutoPushTarget)
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
@@ -1512,6 +1533,22 @@ func TestSpaceFormSavesAutoPush(t *testing.T) {
 	if !sf.AutoPush {
 		t.Fatal("auto push checkbox did not turn back on")
 	}
+	sf.autoPushTargetSig.Set(false)
+	tt.Frame()
+	if sf.AutoPushTarget {
+		t.Fatal("auto push target checkbox did not update the form state")
+	}
+	sf.autoPushTargetSig.Set(true)
+	sf.autoMergeSig.Set(false)
+	tt.Frame()
+	if !sf.AutoPushTarget || sf.AutoMerge {
+		t.Fatalf("auto merge/target push signals did not update the form: merge=%v pushTarget=%v", sf.AutoMerge, sf.AutoPushTarget)
+	}
+	sf.autoMergeSig.Set(true)
+	tt.Frame()
+	if !sf.AutoMerge {
+		t.Fatal("auto merge checkbox did not turn back on")
+	}
 	sf.repo = &tasks.RepoInfo{IsRepo: true, Branch: "main", Remotes: []string{"upstream", "origin"}}
 	a.saveSpace()
 	waitForApp(t, a, func() bool {
@@ -1522,7 +1559,7 @@ func TestSpaceFormSavesAutoPush(t *testing.T) {
 	mu.Lock()
 	body := bodies[len(bodies)-1]
 	mu.Unlock()
-	for _, want := range []string{`"auto_push":true`, `"auto_commit":true`, `"remote":"origin"`} {
+	for _, want := range []string{`"auto_push":true`, `"auto_commit":true`, `"auto_merge":true`, `"auto_push_target":true`, `"remote":"origin"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("saved space = %s, want %s", body, want)
 		}
