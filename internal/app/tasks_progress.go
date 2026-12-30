@@ -127,9 +127,11 @@ func (a *App) taskProgressLabel(p taskProgress, tk tasks.Task) string {
 	return label
 }
 
-// Each stage owns a colour so the ring's filled arcs read as distinct steps:
-// neutral for created, blue for finished work, amber for the commit, violet
-// for the merge and green for the push.
+// The whole filled arc takes one colour that moves along a regular ramp as
+// the task advances: neutral grey while it only exists, blue once the work is
+// done, teal once it is committed, amber once it is merged and waiting on the
+// push, and green when everything is delivered. Cold to warm to success makes
+// the stage readable at a glance without splitting the ring into segments.
 func (a *App) taskProgressColor(stage taskProgressStage) s.Color {
 	switch stage {
 	case taskProgressCreated:
@@ -137,9 +139,9 @@ func (a *App) taskProgressColor(stage taskProgressStage) s.Color {
 	case taskProgressExecuted:
 		return a.pal.Accent
 	case taskProgressCommitted:
-		return a.pal.Working
+		return a.pal.ScreenTones[2]
 	case taskProgressMerged:
-		return a.pal.ScreenTones[1]
+		return a.pal.Working
 	case taskProgressPushed:
 		return a.pal.Done
 	}
@@ -162,9 +164,9 @@ func progressCirclePath(cx, cy, radius float32) ui.Path {
 }
 
 // taskProgressRing is the circular progress indicator shown on every task
-// card and list row. Completed stages are separate coloured arcs, with the
-// remaining track muted behind them; hover and assistive technology get the
-// exact stage and count.
+// card and list row. One solid arc in a single stage colour fills the ring by
+// percentage over a muted track; hover and assistive technology get the exact
+// stage and count.
 func (a *App) taskProgressRing(t *tasksOverview, tk tasks.Task, size float32) ui.Element {
 	if size <= 0 {
 		size = 18
@@ -190,18 +192,19 @@ func (a *App) taskProgressRing(t *tasksOverview, tk tasks.Task, size float32) ui
 			track = a.pal.Danger.Alpha(.38)
 		}
 		p.StrokePath(&circle, stroke, track)
-		// A small gap between stage arcs makes the individual steps visible.
-		const gap = float32(0.018)
-		for i := 0; i < progress.Reached && i < int(taskProgressStages); i++ {
-			from := float32(i)/float32(taskProgressStages) + gap
-			to := float32(i+1)/float32(taskProgressStages) - gap
-			ink := a.taskProgressColor(taskProgressStage(i))
-			if tk.State == tasks.StateCanceled {
-				ink = ink.Alpha(.55)
-			}
-			arc := circle.Trim(from, to)
-			p.StrokePath(arc, stroke, ink)
+		fraction := float32(progress.Reached) / float32(progress.Total)
+		if fraction > 1 {
+			fraction = 1
 		}
+		if fraction <= 0 {
+			return
+		}
+		ink := a.taskProgressColor(progress.Stage)
+		if tk.State == tasks.StateCanceled {
+			ink = ink.Alpha(.55)
+		}
+		arc := circle.Trim(0, fraction)
+		p.StrokePath(arc, stroke, ink)
 	})
 	return ring
 }
