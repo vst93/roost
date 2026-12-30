@@ -3223,13 +3223,15 @@ func (a *App) tasksQueue(t *tasksOverview) {
 		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
 		return
 	}
+	// The queue view is scoped to one space, so show how many of its tasks
+	// are running against the effective cap: the tighter of the host limit
+	// and the space's own concurrency.
 	active, limit := len(running), 0
 	if t.host != nil {
-		active = t.host.Active
 		limit = t.host.MaxConcurrency
 	}
-	if limit == 0 {
-		if sp, ok := a.taskSpaceByID(t, t.space); ok {
+	if sp, ok := a.taskSpaceByID(t, t.space); ok && sp.Concurrency > 0 {
+		if limit == 0 || sp.Concurrency < limit {
 			limit = sp.Concurrency
 		}
 	}

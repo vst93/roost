@@ -753,8 +753,8 @@ func TestHostSettingsDefaultsAndPatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hs.MaxConcurrency != 2 || hs.Paused {
-		t.Fatalf("default host settings = %+v, want {2 false}", hs)
+	if hs.MaxConcurrency != 4 || hs.Paused {
+		t.Fatalf("default host settings = %+v, want {4 false}", hs)
 	}
 	for _, bad := range []int{0, 17, -1} {
 		if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: bad}); err == nil {

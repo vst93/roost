@@ -32,8 +32,8 @@ func TestTaskRuntimeReportsRuntime(t *testing.T) {
 	if !rt.HerdrOK || rt.HerdrErr != "" {
 		t.Fatalf("herdr = ok:%v err:%q, want ok with no error", rt.HerdrOK, rt.HerdrErr)
 	}
-	if rt.MaxConc != 2 || !rt.Enabled || rt.HostID == "" {
-		t.Fatalf("runtime = %+v, want max_concurrency=2 enabled host_id set", rt)
+	if rt.MaxConc != 4 || !rt.Enabled || rt.HostID == "" {
+		t.Fatalf("runtime = %+v, want max_concurrency=4 enabled host_id set", rt)
 	}
 	if rt.Version == "" {
 		t.Fatalf("runtime version is empty")
