@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -323,36 +322,23 @@ func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 	return nil
 }
 
-// HostSettings are the roostd-wide scheduler limits kept in meta.
+// HostSettings are the roostd-wide scheduler settings kept in meta.
 type HostSettings struct {
-	MaxConcurrency int  `json:"max_concurrency"`
-	Paused         bool `json:"paused"`
+	Paused bool `json:"paused"`
 }
 
 // HostStatus is GET/PATCH /v1/task-host's host object.
 type HostStatus struct {
-	ID             string `json:"id"`
-	MaxConcurrency int    `json:"max_concurrency"`
-	Paused         bool   `json:"paused"`
-	Active         int    `json:"active"`
-	Queued         int    `json:"queued"`
+	ID     string `json:"id"`
+	Paused bool   `json:"paused"`
+	Active int    `json:"active"`
+	Queued int    `json:"queued"`
 }
 
-const defaultHostMaxConcurrency = 4
-
 // GetHostSettings reads the host settings from meta, returning the defaults
-// {MaxConcurrency: 4, Paused: false} when unset.
+// {Paused: false} when unset.
 func (s *Store) GetHostSettings(ctx context.Context) (HostSettings, error) {
-	hs := HostSettings{MaxConcurrency: defaultHostMaxConcurrency}
-	v, ok, err := s.GetMeta(ctx, "host.max_concurrency")
-	if err != nil {
-		return HostSettings{}, err
-	}
-	if ok {
-		if n, perr := strconv.Atoi(v); perr == nil && n >= 1 && n <= 16 {
-			hs.MaxConcurrency = n
-		}
-	}
+	var hs HostSettings
 	p, ok, err := s.GetMeta(ctx, "host.paused")
 	if err != nil {
 		return HostSettings{}, err
@@ -363,17 +349,11 @@ func (s *Store) GetHostSettings(ctx context.Context) (HostSettings, error) {
 	return hs, nil
 }
 
-// SetHostSettings validates and persists the host settings.
+// SetHostSettings persists the host settings.
 func (s *Store) SetHostSettings(ctx context.Context, hs HostSettings) error {
-	if hs.MaxConcurrency < 1 || hs.MaxConcurrency > 16 {
-		return ValidationError{Field: "max_concurrency", Problem: "must be 1..16"}
-	}
 	paused := "0"
 	if hs.Paused {
 		paused = "1"
-	}
-	if err := s.SetMeta(ctx, "host.max_concurrency", strconv.Itoa(hs.MaxConcurrency)); err != nil {
-		return err
 	}
 	if err := s.SetMeta(ctx, "host.paused", paused); err != nil {
 		return err
@@ -392,7 +372,7 @@ func (s *Store) HostStatus(ctx context.Context) (HostStatus, error) {
 	if err != nil {
 		return HostStatus{}, err
 	}
-	out := HostStatus{ID: id, MaxConcurrency: hs.MaxConcurrency, Paused: hs.Paused}
+	out := HostStatus{ID: id, Paused: hs.Paused}
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs WHERE state IN ('starting', 'running')`).Scan(&out.Active); err != nil {
 		return HostStatus{}, fmt.Errorf("tasks: count active runs: %w", err)
 	}

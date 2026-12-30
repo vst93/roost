@@ -77,9 +77,6 @@ func TestDirectModeSerializesSharedBaseDir(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	repo, _ := initRepoWithCommit(t)
 
-	if err := st.SetHostSettings(ctx, HostSettings{MaxConcurrency: 2}); err != nil {
-		t.Fatal(err)
-	}
 	sp1, err := st.CreateSpace(ctx, Space{
 		Name: "one", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 2,
 		Isolation: "direct", AutoSchedule: true, AutoCommit: true, HumanReview: true,

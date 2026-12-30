@@ -140,7 +140,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `cancel`: 任何非终态→canceled。每次迁移在同一事务里写一条 `task.state` 事件（payload 含 from/to）。
 - Run 状态：`queued → starting → running → review → done|failed`，另有 `canceled`。每次迁移写 `run.state` 事件。
   一次派发一条 Run，`seq` 递增；返工优先复用上一次 Run 的 `session`/`workspace`（仍有效时）。
-- 队列：可调度 = `state=queued`、所有 deps 都是 `done`、无未结束 Run、空间与全局并发未满（全局默认 4，空间取 `concurrency`）；
+- 队列：可调度 = `state=queued`、所有 deps 都是 `done`、无未结束 Run、空间并发未满（空间取 `concurrency`，不设全局上限）；
   顺序 priority 降序 → created_at 升序 → id。降低上限不杀运行中任务。
 - 事件：`task.created` `task.state` `run.state` `task.comment` `task.steer`（payload `{text,delivered}`）
   `task.steer.delivered` `task.comment.delivered` `delivery.*`。`GET /v1/task-events?after=<seq>&task_id=&space_id=&limit=` → `{"events":[…],"last":N}`。
@@ -321,7 +321,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   - HTTP 值沿用旧名（`queued` = Todo、`running` = In Progress），界面按 plan 的叫法显示。
 - **模块开关与默认**：任务模块仍由「设置 → 通用 → 任务」开关控制；`settings.tasks_off` 现在会**真的停掉**内置本地服务与调度器（数据与 worktree 保留），重新打开即恢复。默认仍为开（沿用 ADR-9 用户决定）；没装 herdr 不影响其它功能。
 - **执行隔离**：默认 `direct`（同目录串行，不同空间共用目录也互斥）；`worktree` 可选（每任务独立 worktree，同任务多次 run 复用）。
-- **保守默认**：`auto_commit` 开、`auto_merge` 关、`auto_push` 关、`auto_retry` 关、`human_review` 开；主机并发默认 2。
+- **保守默认**：`auto_commit` 开、`auto_merge` 关、`auto_push` 关、`auto_retry` 关、`human_review` 开。
 - **验收与集成分离**：`accept` 和 `approve` 按空间策略决定是否合并；关闭自动合并时可单独 `merge`。冲突进 `integration=conflict`。
   - 关闭自动合并的验收只把任务标为 `done`，不删除未合并的 worktree/分支，也不写 `cleanup.done`；启动 reconcile 同样保留现场，等待手动 `merge`。
   - 手动 `merge` 成功（无论任务在 `review` 还是已 `done`）会补做 run/task 的完成状态与清理；重复 `merge` 会重试上次失败的清理，不会重复合并。

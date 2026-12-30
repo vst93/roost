@@ -25,7 +25,7 @@ func detailTestApp(t *testing.T, state tasks.State, runs []tasks.Run, events []t
 		open: true, env: "local", space: "sp1", loaded: true, view: "board",
 		spaces: []tasks.Space{{ID: "sp1", Name: "Roost", TargetBranch: "main", Agent: "pi"}},
 		list:   []tasks.Task{tk},
-		host:   &tasks.Host{ID: "h1", MaxConcurrency: 2, Active: 0},
+		host:   &tasks.Host{ID: "h1", Active: 0},
 		task:   tk.ID, detail: &tk,
 		runs: runs, events: events,
 	}
