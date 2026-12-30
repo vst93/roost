@@ -559,10 +559,23 @@ func ResetHard(ctx context.Context, dir, sha string) error {
 	return err
 }
 
-// DeleteBranch deletes a local branch with a safe (non-force) delete; git
-// refuses if the branch is not merged.
-func DeleteBranch(ctx context.Context, repoDir, branch string) error {
+// DeleteBranch deletes a local branch once it is merged into the local target
+// branch, regardless of remote-tracking refs. Merged status is judged against
+// the local target only; when the target branch is absent, git's safe delete
+// decides. An unmerged branch is left alone as an error; a missing branch is
+// already deleted.
+func DeleteBranch(ctx context.Context, repoDir, branch, target string) error {
 	if err := validateBranch(branch); err != nil {
+		return err
+	}
+	if !HasBranch(ctx, repoDir, branch) {
+		return nil
+	}
+	if validateBranch(target) == nil && HasBranch(ctx, repoDir, target) {
+		if !IsAncestor(ctx, repoDir, "refs/heads/"+branch, "refs/heads/"+target) {
+			return fmt.Errorf("branch %s is not merged into local %s", branch, target)
+		}
+		_, err := runGit(ctx, repoDir, "branch", "-D", branch)
 		return err
 	}
 	_, err := runGit(ctx, repoDir, "branch", "-d", branch)

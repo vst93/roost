@@ -251,3 +251,126 @@ func TestCancelStopsRunning(t *testing.T) {
 		t.Fatal("no run.state canceled event")
 	}
 }
+
+func TestCleanupDeletesBranchMergedIntoLocalTarget(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+
+	// A remote whose origin/main is behind the local target branch.
+	bare := t.TempDir()
+	gitIn(t, bare, "init", "--bare")
+	gitIn(t, repo, "remote", "add", "origin", bare)
+	if _, err := PushBranch(ctx, repo, "origin", "main"); err != nil {
+		t.Fatalf("PushBranch: %v", err)
+	}
+	gitIn(t, repo, "fetch", "origin")
+	if err := os.WriteFile(filepath.Join(repo, "local.txt"), []byte("local\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, committed, err := CommitAll(ctx, repo, "local only"); err != nil || !committed {
+		t.Fatalf("CommitAll = (%v, %v)", committed, err)
+	}
+
+	st, mod, dir := startScheduler(t, "")
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "remote", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "Merged locally"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+	branch := "roost/task-" + task.ID
+	if _, err := CreateWorktree(ctx, repo, wt, branch, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "task.txt"), []byte("task\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, committed, err := CommitAll(ctx, wt, "task work"); err != nil || !committed {
+		t.Fatalf("CommitAll = (%v, %v)", committed, err)
+	}
+	integ := filepath.Join(dir, "integ")
+	if err := EnsureDetachedWorktree(ctx, repo, integ, "main"); err != nil {
+		t.Fatal(err)
+	}
+	mergeSHA, err := MergeInto(ctx, integ, branch, "merge task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := FastForwardRef(ctx, repo, "main", mergeSHA); err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []State{StateQueued, StateRunning, StateReview, StateDone} {
+		if _, err := st.TransitionTask(ctx, task.ID, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.CreateRun(ctx, Run{TaskID: task.ID, State: RunDone, Workspace: Workspace{Path: wt, Branch: branch}}); err != nil {
+		t.Fatal(err)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitEventKind(t, st, task.ID, "cleanup.done")
+	if hasEventKind(t, st, task.ID, "cleanup.failed") {
+		t.Fatal("cleanup.failed written although the branch is merged into the local target")
+	}
+	if HasBranch(ctx, repo, branch) {
+		t.Fatal("branch merged into local target was not deleted")
+	}
+}
+
+func TestCleanupKeepsUnmergedBranch(t *testing.T) {
+	ctx := context.Background()
+	repo, _ := initRepoWithCommit(t)
+	st, mod, dir := startScheduler(t, "")
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "unmerged", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "Unmerged"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+	branch := "roost/task-" + task.ID
+	if _, err := CreateWorktree(ctx, repo, wt, branch, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "task.txt"), []byte("task\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, committed, err := CommitAll(ctx, wt, "unmerged work"); err != nil || !committed {
+		t.Fatalf("CommitAll = (%v, %v)", committed, err)
+	}
+	for _, to := range []State{StateQueued, StateRunning, StateReview, StateDone} {
+		if _, err := st.TransitionTask(ctx, task.ID, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.CreateRun(ctx, Run{TaskID: task.ID, State: RunDone, Workspace: Workspace{Path: wt, Branch: branch}}); err != nil {
+		t.Fatal(err)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitEventKind(t, st, task.ID, "cleanup.failed")
+	if hasEventKind(t, st, task.ID, "cleanup.done") {
+		t.Fatal("cleanup.done written for an unmerged branch")
+	}
+	if !HasBranch(ctx, repo, branch) {
+		t.Fatal("unmerged branch was deleted")
+	}
+}
