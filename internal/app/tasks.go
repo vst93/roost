@@ -2229,8 +2229,36 @@ func tasksZoomPose(from ui.Rect, x0, y0, pw, ph float32) s.Transform {
 	}
 }
 
-// tasksWindowView draws the desktop floating window: nine tenths of the
-// window in each direction. Recompute the panel and scrim together on resize.
+// tasksWindowProportions is the desktop Tasks floating window's resting size:
+// nine tenths of the app window in each direction, capped on very large
+// displays so the board and its glass shell stay a readable pane instead of
+// stretching across a 4K monitor.
+const (
+	tasksWindowWidthRatio  float32 = 0.9
+	tasksWindowHeightRatio float32 = 0.9
+	tasksWindowMaxWidth    float32 = 1760
+	tasksWindowMaxHeight   float32 = 1100
+)
+
+// tasksWindowWidth is the floating Tasks window width for an app window w.
+func tasksWindowWidth(w float32) float32 {
+	if w <= 0 {
+		return 0
+	}
+	return min(w*tasksWindowWidthRatio, tasksWindowMaxWidth)
+}
+
+// tasksWindowSize is the floating Tasks window's width and height for an app
+// window w by h, centred by the caller.
+func tasksWindowSize(w, h float32) (pw, ph float32) {
+	if w <= 0 || h <= 0 {
+		return 0, 0
+	}
+	return tasksWindowWidth(w), min(h*tasksWindowHeightRatio, tasksWindowMaxHeight)
+}
+
+// tasksWindowView draws the desktop floating window at tasksWindowSize.
+// Recompute the panel and scrim together on resize.
 //
 // The zoom between the sidebar entry and the resting window scales a light
 // schematic of the Tasks page rather than the page itself: the real content is
@@ -2260,7 +2288,7 @@ func (a *App) tasksWindowView() {
 		if key.mode == "" || w <= 0 || h <= 0 {
 			return
 		}
-		pw, ph := w*0.9, h*0.9
+		pw, ph := tasksWindowSize(w, h)
 		x0, y0 := (w-pw)/2, (h-ph)/2
 		from := a.tasksTriggerBounds(h)
 		animateOpen := a.tasksOpenAnim
@@ -4971,7 +4999,7 @@ func taskBoardColumnBounds(winW float32, phone bool, count int) (minW, maxW floa
 		sidebarW := min(float32(224), max(float32(168), winW*.235))
 		// The window's body padding, the sidebar, the gap between the columns
 		// and the main column's own padding leave the room the lanes share.
-		boardW = max(winW*.9-2*Space16-sidebarW-Space12-2*Space4, 0)
+		boardW = max(tasksWindowWidth(winW)-2*Space16-sidebarW-Space12-2*Space4, 0)
 	}
 	gap := float32(Space12)
 	share := (boardW - gap*float32(count-1)) / float32(count)
