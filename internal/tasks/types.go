@@ -72,8 +72,11 @@ type Space struct {
 	AutoRetry      bool   `json:"auto_retry"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
 	// Archived hides the space from the pickers; its tasks and history stay.
-	Archived  bool      `json:"archived"`
-	Hooks     Hooks     `json:"hooks"`
+	Archived bool  `json:"archived"`
+	Hooks    Hooks `json:"hooks"`
+	// Running is the number of tasks in this space currently executing. It is
+	// read-only: space reads fill it, writes ignore it, and zero is omitted.
+	Running   int       `json:"running,omitempty"`
 	Revision  int64     `json:"revision"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

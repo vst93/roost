@@ -116,7 +116,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 ### HTTP（relay bearer 认证）
 
 - `GET /v1/capabilities` → `{"server_id","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`
-- `GET /v1/task-spaces` → `{"spaces":[…]}`；`POST /v1/task-spaces`（`Idempotency-Key` 头可选）→ 201 `{"space":{…}}`
+- `GET /v1/task-spaces` → `{"spaces":[…]}`（每个空间带只读 `running`：该空间正在执行的任务数，无运行任务时省略）；`POST /v1/task-spaces`（`Idempotency-Key` 头可选）→ 201 `{"space":{…}}`
 - `GET|PATCH|DELETE /v1/task-spaces/{id}`；PATCH 体带 `revision`，过期 → 409；删除时有未完成任务 → 409
 - `GET /v1/tasks?space_id=&state=&limit=&cursor=` → `{"tasks":[…],"next":""}`；`POST /v1/tasks` → 201
 - `GET|PATCH|DELETE /v1/tasks/{id}` → `{"task":{…},"runs":[…]}`；DELETE 先停止活跃运行并清理对应 worktree/分支（direct 空间不碰项目目录），再删除任务、运行、事件与 inbox 已读项，并把任务 id 从其它任务的 deps 中移除

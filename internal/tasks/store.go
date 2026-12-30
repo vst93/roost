@@ -571,6 +571,7 @@ func applySpaceDefaults(sp *Space) {
 
 // CreateSpace normalizes, validates and inserts a task space.
 func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
+	sp.Running = 0
 	applySpaceDefaults(&sp)
 	if err := normalizeSpace(&sp); err != nil {
 		return Space{}, err
@@ -619,7 +620,8 @@ func boolInt(b bool) int {
 func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT
 		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
-		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, timeout_seconds, hooks, archived, revision, created_at, updated_at
+		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, timeout_seconds, hooks, archived, revision, created_at, updated_at,
+		(SELECT COUNT(*) FROM tasks tk WHERE tk.space_id = task_spaces.id AND tk.state = 'running') AS running
 		FROM task_spaces ORDER BY created_at, id`)
 	if err != nil {
 		return nil, fmt.Errorf("tasks: list spaces: %w", err)
@@ -643,7 +645,8 @@ func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 func (s *Store) GetSpace(ctx context.Context, id string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
 		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
-		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, timeout_seconds, hooks, archived, revision, created_at, updated_at
+		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, timeout_seconds, hooks, archived, revision, created_at, updated_at,
+		(SELECT COUNT(*) FROM tasks tk WHERE tk.space_id = task_spaces.id AND tk.state = 'running') AS running
 		FROM task_spaces WHERE id = ?`, id)
 	sp, err := scanSpace(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -669,7 +672,7 @@ func scanSpace(sc scanner) (Space, error) {
 		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.AgentID, &sp.Model, &sp.AgentArgs, &sp.Instructions, &sp.TargetBranch,
 		&sp.Concurrency, &sp.Remote, &autoPush, &manualAccept, &sp.Delivery, &sp.Isolation,
 		&autoSchedule, &autoCommit, &autoMerge, &humanReview, &autoRetry, &sp.TimeoutSeconds, &hooks, &archived, &sp.Revision,
-		&createdAt, &updatedAt,
+		&createdAt, &updatedAt, &sp.Running,
 	); err != nil {
 		return Space{}, err
 	}
