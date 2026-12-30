@@ -210,17 +210,18 @@ func (a *App) overlays() {
 	a.queuesView()
 	a.shortcutHelpView()
 	a.herdrGuideView()
-	// The close confirmation is keyed by what it asks rather than remade
-	// with every revision: polling and streaming underneath keep moving the
-	// revision, and a layer remade under them replays its arrival pose each
-	// time, which reads as the dialog shaking in place.
-	a.confirmOverlay()
 	a.mobileDrawerOverlay()
 	a.mobileDeckStageOverlay()
 	if !a.phone() {
 		a.tasksWindowView()
 		a.tasksFormDialog()
 	}
+	// The close confirmation is keyed by what it asks rather than remade
+	// with every revision: polling and streaming underneath keep moving the
+	// revision, and a layer remade under them replays its arrival pose each
+	// time, which reads as the dialog shaking in place. It draws last so a
+	// confirmation opened from the floating Tasks window is above it.
+	a.confirmOverlay()
 }
 
 func (a *App) overlaySurface(panel ui.Element) ui.Element {

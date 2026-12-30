@@ -303,8 +303,12 @@ func TestHandlerTasks(t *testing.T) {
 		t.Fatalf("events status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	rec = doJSON(t, h, http.MethodDelete, "/tasks/"+taskID, "", nil)
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("method not allowed status=%d", rec.Code)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete task status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, http.MethodGet, "/tasks/"+taskID, "", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("get deleted task status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
