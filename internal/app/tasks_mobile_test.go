@@ -411,6 +411,107 @@ func TestPhoneTaskDetailStateMenu(t *testing.T) {
 	}
 }
 
+// A failing remote read keeps the last rendered answer on the phone instead
+// of blanking the page on every poll, and recovers when the service returns.
+func TestPhoneTasksRefreshFailureKeepsRenderedData(t *testing.T) {
+	var mu sync.Mutex
+	failing := false
+	title := "Alpha work"
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		fail, current := failing, title
+		mu.Unlock()
+		if fail {
+			http.Error(w, "relay unreachable", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"alpha","revision":1}]}`))
+		case "/v1/task-agents":
+			_, _ = w.Write([]byte(`{"agents":[{"id":"ag1","name":"Reviewer","kind":"pi","revision":1}]}`))
+		case "/v1/tasks":
+			_, _ = fmt.Fprintf(w, `{"tasks":[{"id":"t1","space_id":"sp1","number":1,"title":%q,"state":"done","revision":1}]}`, current)
+		case "/v1/tasks/t1":
+			_, _ = fmt.Fprintf(w, `{"task":{"id":"t1","space_id":"sp1","number":1,"title":%q,"state":"done","revision":1},"runs":[]}`, current)
+		case "/v1/task-host":
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","paused":false,"active":1,"queued":2}}`))
+		case "/v1/inbox":
+			_, _ = w.Write([]byte(`{"items":[],"counts":{"open":0,"by_kind":{}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(svc.Close)
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "ios"
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "sp1", loaded: true, view: "list"}
+	a.screen.Set(ScreenTasks)
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 1 &&
+			len(a.tasks.spaces) == 1 && len(a.tasks.agents) == 1 && a.tasks.host != nil
+	})
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if !tt.HasText("Alpha work") || !tt.HasText("alpha") {
+		t.Fatalf("phone home missing the first answer; texts = %q", tt.Texts())
+	}
+
+	mu.Lock()
+	failing = true
+	mu.Unlock()
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return !a.tasks.loading && a.tasks.err != "" })
+	if !a.tasks.loaded || len(a.tasks.list) != 1 || a.tasks.list[0].Title != "Alpha work" ||
+		len(a.tasks.spaces) != 1 || len(a.tasks.agents) != 1 || a.tasks.host == nil {
+		t.Fatalf("failed refresh cleared data: loaded=%t list=%+v spaces=%d agents=%d host=%v",
+			a.tasks.loaded, a.tasks.list, len(a.tasks.spaces), len(a.tasks.agents), a.tasks.host)
+	}
+	tt.Frame()
+	if !tt.HasText("Alpha work") || !tt.HasText(S("tasks.error")) || tt.HasText(S("tasks.empty")) {
+		t.Fatalf("failed refresh blanked the phone page; texts = %q", tt.Texts())
+	}
+
+	// A transient probe failure must keep the same local snapshot on screen.
+	a.taskCaps["relay"] = taskCap{Checked: true, OK: false, Err: "relay unreachable"}
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return !a.tasks.loading && a.tasks.err == "relay unreachable" })
+	if !a.tasks.loaded || len(a.tasks.list) != 1 || len(a.tasks.spaces) != 1 {
+		t.Fatalf("probe failure cleared data: %+v", a.tasks)
+	}
+	tt.Frame()
+	if !tt.HasText("Alpha work") || !tt.HasText("alpha") {
+		t.Fatalf("phone home blanked after probe failure; texts = %q", tt.Texts())
+	}
+
+	a.taskCaps["relay"] = taskCap{Checked: true, OK: true}
+	mu.Lock()
+	failing = false
+	title = "Alpha updated"
+	mu.Unlock()
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return !a.tasks.loading && a.tasks.err == "" && len(a.tasks.list) == 1 && a.tasks.list[0].Title == "Alpha updated"
+	})
+	tt.Frame()
+	if !tt.HasText("Alpha updated") || tt.HasText("Alpha work") || tt.HasText(S("tasks.error")) {
+		t.Fatalf("phone home did not recover; texts = %q", tt.Texts())
+	}
+}
+
 // A phone's keyboard shrinks the viewport while a form is open. The task
 // create form keeps its body field at a fixed, usable height and scrolls the
 // rest of the form instead of squeezing the field down to a slit.

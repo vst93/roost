@@ -342,6 +342,27 @@ func (a *App) usableTaskEnvs() []tasksEnv {
 	return out
 }
 
+// tasksHasSnapshot reports whether the panel still holds an earlier good
+// read for a configured environment. A temporary probe failure keeps that
+// snapshot on screen instead of falling back to the service-missing state.
+func (a *App) tasksHasSnapshot(t *tasksOverview) bool {
+	if t == nil || t.env == "" {
+		return false
+	}
+	if !t.loaded && len(t.spaces) == 0 && len(t.list) == 0 && len(t.inbox) == 0 && t.host == nil {
+		return false
+	}
+	_, ok := a.tasksEnvByID(t.env)
+	return ok
+}
+
+// tasksLoadRetry is the empty state after a failed first read: the error
+// banner above names the failure and this offers a retry instead of a blank
+// or misleading empty list.
+func (a *App) tasksLoadRetry() {
+	a.tasksEmptyState(S("tasks.error"), S("tasks.refresh"), func() { a.refreshTasksNow() })
+}
+
 // tasksAvailable says whether any connection can serve the Tasks panel.
 func (a *App) tasksAvailable() bool {
 	if a.settings != nil && a.settings.Get().TasksOff {
@@ -683,31 +704,31 @@ func (a *App) openTasks() {
 			break
 		}
 	}
-	if t.env == "" || (!stillThere && len(usable) > 0) {
-		if len(usable) > 0 {
-			t.env = usable[0].Source
-			t.space = ""
-			t.spaces = nil
-			t.list = nil
-			t.explain = nil
-			t.queueRuns = nil
-			t.cardRunsSeen = nil
-			t.loaded = false
-			t.task = ""
-			t.detail = nil
-			t.runs = nil
-			t.events = nil
-			t.detailErr = ""
-			t.actionErr = ""
-			t.sessionHint = ""
-			t.managing = false
-			t.spaceEdit = ""
-			t.sf = nil
-			t.spaceErr = ""
-			t.delID = ""
-			t.agentEdit = ""
-			t.af = nil
-		}
+	// Keep a working snapshot on its own environment during a transient
+	// probe failure instead of jumping to another connection and clearing it.
+	if len(usable) > 0 && (t.env == "" || (!stillThere && !a.tasksHasSnapshot(t))) {
+		t.env = usable[0].Source
+		t.space = ""
+		t.spaces = nil
+		t.list = nil
+		t.explain = nil
+		t.queueRuns = nil
+		t.cardRunsSeen = nil
+		t.loaded = false
+		t.task = ""
+		t.detail = nil
+		t.runs = nil
+		t.events = nil
+		t.detailErr = ""
+		t.actionErr = ""
+		t.sessionHint = ""
+		t.managing = false
+		t.spaceEdit = ""
+		t.sf = nil
+		t.spaceErr = ""
+		t.delID = ""
+		t.agentEdit = ""
+		t.af = nil
 	}
 	// The archived state stays; only the data is reread so a reopened window
 	// shows where it was with fresh numbers.
@@ -1047,6 +1068,7 @@ func (a *App) selectTasksEnv(id core.SourceID) {
 	t.spaceEdit = ""
 	t.sf = nil
 	t.spaceErr = ""
+	t.err = ""
 	a.refreshTasks()
 }
 
@@ -1104,6 +1126,7 @@ func (a *App) selectTasksSpace(id string) {
 	t.sf = nil
 	t.spaceErr = ""
 	t.managing = false
+	t.err = ""
 	a.refreshTasks()
 }
 
@@ -1148,7 +1171,11 @@ func (a *App) refreshTasks() {
 			break
 		}
 	}
-	if (t.env == "" || !currentUsable) && len(usable) > 0 {
+	currentExists := false
+	if t.env != "" {
+		_, currentExists = a.tasksEnvByID(t.env)
+	}
+	if len(usable) > 0 && (t.env == "" || (!currentUsable && (!currentExists || !a.tasksHasSnapshot(t)))) {
 		t.env = usable[0].Source
 		t.space = ""
 		t.spaces = nil
@@ -1175,17 +1202,45 @@ func (a *App) refreshTasks() {
 		t.sf = nil
 		t.spaceErr = ""
 		t.delID = ""
+		t.err = ""
 	}
 	t.rev++
 	rev := t.rev
 	t.loading = true
-	t.err = ""
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok || !a.taskCaps[t.env].OK {
 		t.loading = false
+		if !ok {
+			t.loaded = false
+			t.spaces = nil
+			t.list = nil
+			t.explain = nil
+			t.queueRuns = nil
+			t.cardRunsSeen = nil
+			t.err = ""
+			a.refresh()
+			return
+		}
+		// The service was reachable earlier. Keep its last answer on screen
+		// while the connection is down instead of blanking the page.
+		if t.loaded || len(t.spaces) > 0 || len(t.list) > 0 || len(t.inbox) > 0 || t.host != nil {
+			if cp := a.taskCaps[t.env]; cp.Err != "" {
+				t.err = cp.Err
+			} else if t.err == "" {
+				t.err = S("tasks.noService")
+			}
+			a.refresh()
+			return
+		}
 		t.loaded = false
 		t.spaces = nil
 		t.list = nil
+		t.explain = nil
+		t.queueRuns = nil
+		t.cardRunsSeen = nil
+		if cp := a.taskCaps[t.env]; cp.Err != "" {
+			t.err = cp.Err
+		}
 		a.refresh()
 		return
 	}
@@ -1219,23 +1274,21 @@ func (a *App) refreshTasks() {
 			}
 			hostCh <- hostResult{host: &h}
 		}()
-		spaces, err := cl.ListSpaces(ctx)
+		spaces, spacesErr := cl.ListSpaces(ctx)
 		agents, agentErr := cl.ListAgents(ctx)
-		if agentErr != nil {
-			agents = nil
-		}
 		inbox, inboxCounts, inboxErr := cl.ListInbox(ctx, false)
 		var list []tasks.Task
 		var explain map[string]tasks.TaskExplain
+		var listErr error
 		if queueView {
 			explain = make(map[string]tasks.TaskExplain)
 		}
-		if err == nil && space != "" {
+		if spacesErr == nil && space != "" {
 			filter := tasks.TaskFilter{SpaceID: space, Limit: 200}
 			for {
 				page, pageErr := cl.ListTaskPage(ctx, filter, queueView)
 				if pageErr != nil {
-					err = pageErr
+					listErr = pageErr
 					break
 				}
 				list = append(list, page.Tasks...)
@@ -1252,7 +1305,7 @@ func (a *App) refreshTasks() {
 		}
 		var queueRuns map[string]tasks.Run
 		var cardRunsSeen map[string]string
-		if err == nil && space != "" {
+		if spacesErr == nil && listErr == nil && space != "" {
 			switch {
 			case queueView:
 				queueRuns = fetchQueueDetails(ctx, cl, list, explain)
@@ -1275,27 +1328,21 @@ func (a *App) refreshTasks() {
 				cur.inboxCounts = inboxCounts
 				cur.inboxErr = ""
 			}
-			cur.host = hr.host
 			if hr.err != nil {
 				cur.hostErr = hr.err.Error()
 			} else {
+				cur.host = hr.host
 				cur.hostErr = ""
 			}
-			if err != nil {
-				cur.err = err.Error()
-				cur.spaces = nil
-				cur.agents = nil
-				cur.list = nil
-				cur.explain = nil
-				cur.queueRuns = nil
-			} else {
-				cur.loaded = true
-				var spaceOrder, agentOrder []string
-				if a.settings != nil {
-					st := a.settings.Get()
-					spaceOrder, agentOrder = st.TasksSpaceOrder, st.TasksAgentOrder
-				}
+			var spaceOrder, agentOrder []string
+			if a.settings != nil {
+				st := a.settings.Get()
+				spaceOrder, agentOrder = st.TasksSpaceOrder, st.TasksAgentOrder
+			}
+			if spacesErr == nil {
 				cur.spaces = orderSpaces(spaces, spaceOrder)
+			}
+			if agentErr == nil {
 				if len(agentOrder) > 0 && len(agents) > 0 {
 					rank := make(map[string]int, len(agentOrder))
 					for i, id := range agentOrder {
@@ -1304,6 +1351,18 @@ func (a *App) refreshTasks() {
 					sortByRank(agents, func(ag tasks.Agent) string { return ag.ID }, rank)
 				}
 				cur.agents = agents
+			}
+			if spacesErr != nil || listErr != nil {
+				// Keep the last good answer on screen while a read is
+				// failing: a bad connection must not flicker the list empty.
+				if spacesErr != nil {
+					cur.err = spacesErr.Error()
+				} else {
+					cur.err = listErr.Error()
+				}
+			} else {
+				cur.err = ""
+				cur.loaded = true
 				cur.list = list
 				if queueView {
 					cur.explain = explain
@@ -1317,11 +1376,9 @@ func (a *App) refreshTasks() {
 					cur.queueRuns = nil
 					cur.cardRunsSeen = nil
 				}
-			}
-			if err != nil {
-				cur.pendingSession = nil
-			} else if cur.pendingSession != nil {
-				a.prefillTaskSession(cur)
+				if cur.pendingSession != nil {
+					a.prefillTaskSession(cur)
+				}
 			}
 			if cur.hasActiveWork() {
 				a.armTasksPoll()
@@ -1450,8 +1507,8 @@ func (a *App) loadTaskChanges() {
 				return
 			}
 			if err != nil {
+				// Keep the last file list on screen; the error shows above it.
 				cur.changesErr = err.Error()
-				cur.changes = nil
 			} else {
 				cur.changesErr = ""
 				cur.changes = &changes
@@ -1559,8 +1616,8 @@ func (a *App) loadTaskPatch() {
 				return
 			}
 			if err != nil {
+				// Keep the last diff visible while the refresh is failing.
 				cur.patchErr = err.Error()
-				cur.patch = ""
 			} else {
 				cur.patchErr = ""
 				cur.patchLoaded = true
@@ -1619,10 +1676,9 @@ func (a *App) reloadTaskDetail(id string) {
 				return
 			}
 			if err != nil {
-				if cur.detail == nil {
-					cur.detailErr = err.Error()
-					a.bump()
-				}
+				// Keep the last detail on screen; only report the failure.
+				cur.detailErr = err.Error()
+				a.bump()
 				return
 			}
 			cur.detailErr = ""
@@ -2859,7 +2915,7 @@ func (a *App) tasksSignature() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.sessionHint, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, effectiveTasksView(t.view), t.query)
+	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading && !t.loaded, t.loaded, t.err, t.task, t.busy, t.actionErr, t.sessionHint, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, effectiveTasksView(t.view), t.query)
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
 	fmt.Fprintf(&b, "dh:%d|", a.taskDragHintSeq)
 	fmt.Fprintf(&b, "u:%d|", a.taskUndoSeq)
@@ -3554,6 +3610,10 @@ func (a *App) tasksQueue(t *tasksOverview) {
 	}
 	if t.loading && !t.loaded && len(t.list) == 0 {
 		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		return
+	}
+	if len(running) == 0 && len(queued) == 0 && t.err != "" && !t.loaded {
+		a.tasksLoadRetry()
 		return
 	}
 	if len(running) == 0 && len(queued) == 0 {
@@ -4804,7 +4864,7 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 	case len(a.taskEnvs()) == 0:
 		ui.Text(S("tasks.noEnv")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		return
-	case len(envs) == 0:
+	case len(envs) == 0 && !a.tasksHasSnapshot(t):
 		checking := false
 		for _, e := range a.taskEnvs() {
 			if !a.taskCaps[e.Source].Checked {
@@ -4823,6 +4883,8 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 	case t.space == "":
 		if t.loading && !t.loaded {
 			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		} else if len(t.spaces) == 0 && t.err != "" && !t.loaded {
+			a.tasksLoadRetry()
 		} else if len(t.spaces) == 0 {
 			a.tasksEmptyState(S("tasks.spaces.empty"), S("tasks.spaces.new"), func() {
 				t.managing = true
@@ -4831,6 +4893,8 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 		} else {
 			ui.Text(S("tasks.selectSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		}
+	case len(t.list) == 0 && t.err != "" && !t.loaded && !t.loading:
+		a.tasksLoadRetry()
 	case len(t.list) == 0 && !t.loading:
 		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
 	default:
@@ -4951,7 +5015,11 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 			ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
 		}
 		if d == nil {
-			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			if t.detailErr != "" {
+				a.button(S("tasks.refresh")).OnClick(func() { a.reloadTaskDetail(t.task) })
+			} else {
+				ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			}
 			return
 		}
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -5660,7 +5728,11 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 		}
 	})
 	if d == nil {
-		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		if t.detailErr != "" {
+			a.button(S("tasks.refresh")).OnClick(func() { a.reloadTaskDetail(t.task) })
+		} else {
+			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		}
 		return
 	}
 	if t.taskEdit && a.phone() {
@@ -5938,11 +6010,13 @@ func (a *App) taskDetailTabs(t *tasksOverview) {
 // taskDetailChanges shows the open task's branch, integration state, commits
 // and changed files, with an expanded file's diff under the list.
 func (a *App) taskDetailChanges(t *tasksOverview) {
+	c := t.changes
 	if t.changesErr != "" {
 		ui.Text(S("tasks.error")+": "+t.changesErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-		return
+		if c == nil {
+			return
+		}
 	}
-	c := t.changes
 	if c == nil {
 		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		return
@@ -6024,6 +6098,9 @@ func (a *App) taskDetailChanges(t *tasksOverview) {
 		}
 		if t.patchErr != "" {
 			ui.Text(S("tasks.error")+": "+t.patchErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		}
+		if t.patchErr != "" && !t.patchLoaded {
+			continue
 		} else if !t.patchLoaded {
 			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 		} else if t.patch == "" {
