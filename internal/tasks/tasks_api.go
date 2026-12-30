@@ -426,6 +426,7 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 		if action == "cancel" {
 			cancelActiveRuns(ctx, st, id)
 			if mod != nil {
+				mod.cancelTaskRuns(id)
 				if done, err := st.GetTask(ctx, id); err == nil {
 					mod.cleanupCanceledTask(ctx, done)
 				}
@@ -494,6 +495,7 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 		if to == StateCanceled {
 			cancelActiveRuns(ctx, st, id)
 			if mod != nil {
+				mod.cancelTaskRuns(id)
 				if done, err := st.GetTask(ctx, id); err == nil {
 					mod.cleanupCanceledTask(ctx, done)
 				}

@@ -1962,10 +1962,10 @@ func needsYou(tk tasks.Task) bool {
 }
 
 // taskAgentChoices are the agent kinds offered as suggestions in the space form.
-var taskAgentChoices = []string{"claude", "codex", "pi", "dsh", "hermes"}
+var taskAgentChoices = []string{"claude", "codex", "pi", "dsh", "acp", "hermes"}
 
 // agentKinds are the kinds a configured agent may run.
-var agentKinds = []string{"pi", "codex", "claude"}
+var agentKinds = []string{"pi", "codex", "claude", "dsh", "acp", "hermes"}
 
 // tfAgentID is the agent assigned in the open task edit form.
 func (t *tasksOverview) tfAgentID() string {
