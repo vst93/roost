@@ -543,6 +543,19 @@ func LocalRefSHA(ctx context.Context, repoDir, branch string) string {
 	return strings.TrimSpace(sha)
 }
 
+// RemoteRefSHA returns refs/remotes/<remote>/<branch>, or "" when it is absent.
+func RemoteRefSHA(ctx context.Context, repoDir, remote, branch string) string {
+	remote = strings.TrimSpace(remote)
+	if validateBranch(branch) != nil || remote == "" {
+		return ""
+	}
+	sha, err := runGit(ctx, repoDir, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote+"/"+branch)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(sha)
+}
+
 // SetRemoteTrackingRef updates refs/remotes/<remote>/<branch> locally after a
 // successful push so later integrations start from the pushed commit.
 func SetRemoteTrackingRef(ctx context.Context, repoDir, remote, branch, sha string) error {

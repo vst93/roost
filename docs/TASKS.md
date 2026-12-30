@@ -587,3 +587,11 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   为权威开关；v11 → v12 迁移已把旧 `auto_push` 转为 `auto_push_target`。
 - **测试**：覆盖自动验收不自动合并时将未合并分支留给手动 `merge`、自动验收 + 自动合并后只推目标分支、direct 模式待验收后才推送，
   以及空间开关往返与表单保存。
+
+## ADR-24 任务分支基线取最新目标分支（2026-12-31）
+
+- **新建 worktree 先抓取远端目标分支**：空间配置了 remote（默认 `origin`）时，派发新任务的 worktree 分支前
+  先 `git fetch <remote> <target>`（尽力而为，网络失败或超时沿用现有本地引用），再比较本地目标分支与拉取后的
+  `remote/<target>`：远端更新则从 `remote/<target>` 建任务分支；本地目标分支已包含远端（例如目标分支未推送的
+  本地合并）时保留本地目标分支，避免丢失之前轮次的结果；两边分叉时新任务取远端最新，已有任务续聊/重试保留本地。
+- **不重复抓取**：复用已有 worktree 或已存在的任务分支时不拉取网络，直接复用现场并保留其上改动。
