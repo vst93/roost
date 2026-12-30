@@ -257,6 +257,12 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   「回车发送消息」偏好；提交取原生编辑器当前文本（`key.Text()`），不等下一次绑定。单行 `TextInput` 的
   `OnSubmit` 把普通 Enter 当发送，macOS 微信语音输入在组合/提交时会带 Return 或换行，容易提前发送、
   丢掉换行或提交上一版草稿。门禁 `TestTaskDetailComposerMatchesChatComposer`。
+- **任务详情追问为什么不能被轮询重建**：桌面抽屉和手机详情页之前整块按 `tasksSignature` 定 key，
+  任务运行中 runs/events/revision 一变就重造整页，追问的 `TextArea` 连同平台 text client 一起换掉，
+  输入法的 marked text / 语音组合态当场丢失，所以即使换成多行输入框在微信语音输入下仍会异常。
+  现在抽屉外壳只按打开的 task id 定 key、手机详情页在该分支用稳定的 `phone-detail|<id>` key，
+  正文与追问各自用 `DynamicOn`（追问 key 只看 task、动作、忙碌、报错、Enter 偏好，不看轮询数据），
+  像对话 composer 一样保活。门禁 `TestTaskDetailComposerSurvivesTaskRefresh`（桌面 + 手机）。
 - 手机端表单仍是整页（移动端惯例），桌面端为对话框；两边共用表单构建函数。
 
 ## ADR-14 自动续跑、会话/工作区复用与 Agent 模型配置（tasks12）

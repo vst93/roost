@@ -485,3 +485,67 @@ func TestTaskDetailComposerMatchesChatComposer(t *testing.T) {
 		t.Fatal("Ctrl+Enter did not submit the voice-input draft")
 	}
 }
+
+// A task poll refreshes the detail's runs, events and revision. The follow-up
+// composer must stay mounted through that, as the conversation composer does:
+// remaking its TextArea drops the platform text client and the input method's
+// composition, which breaks macOS WeChat voice input mid-dictation.
+func TestTaskDetailComposerSurvivesTaskRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		phone  bool
+		width  float32
+		height float32
+	}{
+		{name: "desktop", width: 1240, height: 820},
+		{name: "phone", phone: true, width: 390, height: 844},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := detailTestApp(t, tasks.StateRunning, []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunRunning}}, nil)
+			if tc.phone {
+				a.platform = "ios"
+			}
+			tt := ui.NewTester(a.View, tc.width, tc.height)
+			tt.Frame()
+			if err := tt.Click(S("tasks.composer.label")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tt.Type("draft ")
+			st := tt.TextInputState()
+			if !st.Active || st.Client == nil {
+				t.Fatalf("composer not focused: %+v", st)
+			}
+			client := st.Client
+			client.SetMarkedText(nil, "语音", ui.TextInputRange{Start: 2, End: 2})
+			tt.Frame()
+			if _, marked := client.MarkedRange(); !marked {
+				t.Fatal("test client did not keep the composition")
+			}
+			sigBefore := a.tasksSignature()
+			a.tasks.events = append(a.tasks.events, tasks.Event{Seq: 99, Kind: "task.agent.reply"})
+			a.tasks.detail.Revision++
+			a.tasks.detail.Title = "Updated while dictating"
+			a.bump()
+			tt.Frame()
+			if a.tasksSignature() == sigBefore {
+				t.Fatal("refresh did not change the task signature")
+			}
+			after := tt.TextInputState()
+			if !after.Active || after.Client != client {
+				t.Fatalf("refresh remade or unfocused the composer: active=%v sameClient=%v", after.Active, after.Client == client)
+			}
+			if _, marked := client.MarkedRange(); !marked {
+				t.Fatal("refresh dropped the input method's composition")
+			}
+			if !tt.HasText("Updated while dictating") {
+				t.Fatal("detail content did not update after the refresh")
+			}
+			client.ReplaceText(nil, "语音输入。")
+			tt.Frame()
+			if got := a.tasks.followUpSig.Peek(); got != "draft 语音输入。" {
+				t.Fatalf("committed voice input = %q", got)
+			}
+		})
+	}
+}

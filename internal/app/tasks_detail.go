@@ -291,6 +291,32 @@ func (a *App) taskHasCandidate(t *tasksOverview) bool {
 	return last.Delivery.CandidateSHA != "" || last.Delivery.SourceSHA != ""
 }
 
+// taskFollowUpKey names the states that change the follow-up composer's own
+// controls or shape. Task data refreshes (runs, events, revisions) stay out of
+// it: remaking the editor under a poll drops the platform's text client and
+// the input method's composition, which is what broke voice input on macOS.
+func (a *App) taskFollowUpKey(t *tasksOverview) string {
+	if t == nil || t.detail == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s|%s|%t|%s|%t", t.detail.ID, followActionFor(t.detail.State), t.followUpBusy, t.followUpErr, a.composerEnterSends())
+}
+
+// taskDetailFollowUpView keeps the composer mounted while only the task's
+// data changes, and remakes it when its own state (action, busy, error, key
+// preference) or task changes.
+func (a *App) taskDetailFollowUpView(t *tasksOverview) {
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		return a.taskFollowUpKey(t)
+	}, func(key string) {
+		if key == "" {
+			return
+		}
+		a.taskDetailFollowUp(t)
+	})
+}
+
 // taskDetailFollowUp is the dialog at the bottom of the detail: the same kind
 // of message editor as the conversation composer, with a placeholder and send
 // label that say what sending does in the task's state (guide a running bot,
@@ -299,6 +325,8 @@ func (a *App) taskHasCandidate(t *tasksOverview) bool {
 // sends, as it does in the conversation. A single-line TextInput here breaks
 // composition and voice input on macOS (WeChat's voice input commits with
 // Return/newlines, and its plain Enter submitted early or read a stale draft).
+// It must stay mounted across background task refreshes like the conversation
+// composer; see taskFollowUpKey.
 func (a *App) taskDetailFollowUp(t *tasksOverview) {
 	if t.detail == nil {
 		return

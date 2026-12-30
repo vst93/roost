@@ -2239,7 +2239,10 @@ func (a *App) tasksWindowView() {
 					if t == nil || t.task == "" {
 						return ""
 					}
-					return a.tasksSignature()
+					// Key the drawer shell by the open task, not the whole
+					// tasks signature: a poll must not remake the detail and
+					// drop the follow-up composer's text client mid-composition.
+					return t.task
 				}, func(key string) {
 					if key == "" {
 						return
@@ -2455,10 +2458,24 @@ func (a *App) closeTasksForm() {
 func (a *App) tasksPageContent() {
 	ui.DynamicOn(func() string {
 		a.rev.Get()
+		t := a.tasks
+		// A phone detail page owns its own dynamic sections, so keep the page
+		// shell mounted while task data refreshes; remaking it would drop the
+		// follow-up composer's text client and composition.
+		if a.phone() && t != nil && t.task != "" && !t.taskEdit && !t.creating && t.spaceEdit == "" && t.agentEdit == "" {
+			return "phone-detail|" + t.task
+		}
 		return a.tasksSignature()
 	}, func(string) {
 		a.tasksPageBody()
-		a.tasksUndoToast()
+		// The toast outlives the page body's key when a phone detail page is
+		// kept mounted across refreshes, so follow its own state here.
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			return fmt.Sprintf("%d|%t", a.taskUndoSeq, a.taskUndo != nil)
+		}, func(string) {
+			a.tasksUndoToast()
+		})
 	})
 }
 
@@ -4378,6 +4395,19 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 // tasksDetailPanel is the desktop right column: the open ticket with its state
 // menu, actions, tabs and follow-up box, scrolled independently of the list.
 func (a *App) tasksDetailPanel(t *tasksOverview) {
+	// The panel stays mounted across task data refreshes; its content and the
+	// follow-up composer are separate dynamic regions so a poll updates the
+	// detail without remaking the editor under a voice-input composition.
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		return a.tasksSignature()
+	}, func(string) {
+		a.tasksDetailPanelContent(t)
+	})
+	a.taskDetailFollowUpView(t)
+}
+
+func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 	d := t.detail
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 		closeBtn := bareIconSquare("close", S("tasks.detail.close"), a.actionSize())
@@ -4416,7 +4446,6 @@ func (a *App) tasksDetailPanel(t *tasksOverview) {
 			a.taskDetailConflict(t)
 		})
 	})
-	a.taskDetailFollowUp(t)
 }
 
 // tasksWideColumns is the desktop layout: spaces on the left, the chosen
