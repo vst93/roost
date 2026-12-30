@@ -505,6 +505,12 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **连续对话只发新输入**：复用同一会话（herdr pane 仍承载同一 Agent，或 ACP 成功 resume）时，`promptForRun`
   只发送尚未送达的 `task.comment` 文本（冲突解决 prompt 也走这条路径），送达后写入 `task.comment.delivered` 回执；
   不再把任务标题、描述、验收标准、工作空间/Agent 指令和历史 notes 重发一遍。新建会话或 ACP 无法恢复时仍发送完整 prompt。
+- **已完成任务续聊的现场恢复**：已完成任务的 worktree/分支/pane 可能已被 cleanup 删除。跟进时优先恢复已有 worktree/分支和 pane；
+  必须新建 worktree 时从本地目标分支起步（本地已合并的结果不会因 `origin/<target>` 过期而丢失），并新开 Agent 会话。
+  新会话的完整 prompt 会按轮次带入此前每一轮的 `task.agent.reply`（每条截断 600 字、按原顺序与最近 5 条评论一起排序）；
+  自动重试仍清空旧轮历史，沿用原来「重试不重复历史」的规则。完成且无改动的 run 也会立即 cleanup。
+- **重启恢复不打断已送达的跟进**：启动核对发现 run 处于 `prompting` 且 pane 已在 `working` 时，说明 prompt 已被接受，
+  直接把 phase 恢复为 `running` 继续观察，而不是标记 interrupted / `delivery uncertain` 把任务卡到 blocked。
 - **测试**：`TestFollowupSendsOnlyNewInputInSameSession`、`TestResolveConflictPromptsExistingSessionAndMerges`
   覆盖只发新输入、同会话冲突解决后自动合并以及无冲突时 409；客户端 `TestTaskDetailConflictResolvesWithAI` 覆盖按钮点击。
 
