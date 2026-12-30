@@ -537,11 +537,9 @@ type App struct {
 	taskDragHint               string
 	taskDragHintSeq            int
 	taskSideRects              map[string]ui.Element
-	taskSideDragKind           string
-	taskSideDragID             string
-	taskSideDragStartX         float32
-	taskSideDragStartY         float32
-	taskSideDragActive         bool
+	taskSideDrag               taskSideDragState
+	taskSideDragSig            *ui.Signal[uint64]
+	taskSideDragY              *ui.Signal[float32]
 	taskSideDragEndAt          time.Time
 	sidebarResizeSnap          bool
 	wideLayout                 bool
@@ -2898,6 +2896,12 @@ func (a *App) initSignals() {
 	}
 	if a.reorderDrag == nil {
 		a.reorderDrag = ui.NewSignal(float32(0))
+	}
+	if a.taskSideDragSig == nil {
+		a.taskSideDragSig = ui.NewSignal(uint64(0))
+	}
+	if a.taskSideDragY == nil {
+		a.taskSideDragY = ui.NewSignal(float32(0))
 	}
 	if a.groupReorderSig == nil {
 		a.groupReorderSig = ui.NewSignal(uint64(0))

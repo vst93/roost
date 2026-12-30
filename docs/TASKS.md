@@ -392,12 +392,13 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 ## ADR-14 详情抽屉、下一步卡片与时间线（tasks21）
 
-- **抽屉半宽与拖动**：桌面详情抽屉默认宽度是任务页的一半（`windowWidth*0.9/2`），最窄 320、最宽 760，
-  列表至少留 320；双击把手回到一半。拖动失效的根因是改宽度会让抽屉 DynamicOn 的 key 变化 → 整棵重建
+- **抽屉半宽与拖动**：桌面详情抽屉默认宽度是任务页的一半（`windowWidth*0.9/2`），最窄 320、最宽任务页的
+  80%（`windowWidth*0.9*0.8`，窗口窄到放不下 320 宽列表时铺满）；抽屉从任务窗口顶部盖到底部（含标题栏），
+  不再露出看板顶栏；双击把手回到一半。拖动失效的根因是改宽度会让抽屉 DynamicOn 的 key 变化 → 整棵重建
   → 指针捕获丢失；现在抽屉的 `Left`/`Width` 读 `ui.Signal[float32]`（`tasksDrawerWidthNow`），拖动只
-  更新布局不重建，指针能一直跟手。宽度照旧在松手时存进 settings 的 `tasks_drawer_width`。
+  更新布局不重建，指针能一直跟手。宽度照旧在松手时存进 settings 的 `tasks_drawer_width`，下次打开继续沿用。
 - **点击空白关闭**：任务窗口外有四条遮罩条（`tasksWindowDismissStrips`），点它关闭整个任务窗口；抽屉
-  打开时，窗口标题栏以下的页面被一层透明 scrim 盖住，点它只关闭详情抽屉（窗口保留）。不用 `back.OnClick`：
+  打开时，抽屉之外的整个窗口（含标题栏区域）被一层透明 scrim 盖住，点它只关闭详情抽屉（窗口保留）。不用 `back.OnClick`：
   click 会冒泡到父节点，那样点面板内部也会关窗。
 - **下一步卡片**（`taskDetailActions`）：每个状态一张带色调的卡片，写着「在等什么」一句话 + 下一步按钮。
   Review：「等你验收 / 没问题点通过，要改就在下面说」+ 通过、合并、推送（只有有候选提交时才有）、取消任务；
@@ -514,3 +515,11 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   - 未配置 `remote` 时默认 `origin`；push 失败不改合并结果，只把原因写到 `delivery.note`，成功写一条
     `task.pushed` 事件（含 `remote` 与 `sha`）。
 - **远端自动识别**：空间表单保存时保留已有 `remote`；为空且目录已检测到远端时优先记 `origin`，否则取第一个远端。
+
+## ADR-21 任务卡片标识与侧栏拖动（2026-12-30）
+
+- **卡片底部只显示任务号与短 ID**：`#7 · tk_abcdef123456`，不再拼接完整分支 `roost/task-…` 或 herdr
+  workspace id；`tk_` 后的随机码可以直接记下来，与分支/worktree 对照。
+- **左侧空间与 Bot 拖动继承共用拖动样式**：任务页侧栏的空间、Bot 行与主页侧栏共用 `styleDragRow`
+  （抓取光标、抬起缩放 1.015、Elevated 底色、抬升阴影与 z-index），被拖行跟手移动，经过的行用同一弹簧
+  滑开让出落点；松手后按目标槽位提交并写入 `tasks_space_order` / `tasks_agent_order`。

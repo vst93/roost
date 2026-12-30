@@ -2251,13 +2251,14 @@ func (a *App) tasksWindowView() {
 					if t == nil {
 						return
 					}
-					// The area behind the drawer closes it, the way a popover
-					// dismisses: everything below the window header is covered
-					// by a scrim, and the drawer floats over that.
+					// The drawer covers the whole floating window, header included,
+					// so no strip of the board stays visible above it. The area
+					// behind the drawer closes it, the way a popover dismisses:
+					// the rest of the window is covered by a scrim, and the drawer
+					// floats over that.
 					ui.Box().Style(
 						s.Position(s.Absolute), s.Left(0), s.Width(pw),
-						s.Top(func() float32 { return a.tasksHeaderH }),
-						s.Height(func() float32 { return ph - a.tasksHeaderH }),
+						s.Top(0), s.Height(ph),
 						s.ZIndex(19),
 					).OnClick(func() { a.closeTaskDetail() })
 					a.tasksDrawerSig = ui.NewSignal(a.tasksDrawerWidth())
@@ -2265,15 +2266,11 @@ func (a *App) tasksWindowView() {
 					if pw < tasksDrawerMin+tasksDrawerListMin {
 						handleW = 0
 					}
-					leftFn := func() float32 { return pw - a.tasksDrawerWidthNow() }
-					widthFn := func() float32 { return a.tasksDrawerWidthNow() }
-					topFn := func() float32 { return a.tasksHeaderH }
-					heightFn := func() float32 { return ph - a.tasksHeaderH }
 					ui.Row().Style(
 						s.Position(s.Absolute),
-						s.Left(func() float32 { return leftFn() - handleW }),
-						s.Top(topFn), s.Height(heightFn),
-						s.Width(func() float32 { return widthFn() + handleW }),
+						s.Left(func() float32 { return pw - a.tasksDrawerWidthNow() - handleW }),
+						s.Top(0), s.Height(ph),
+						s.Width(func() float32 { return a.tasksDrawerWidthNow() + handleW }),
 						s.ZIndex(20), s.Align(s.Stretch),
 					).Children(func() {
 						if handleW > 0 {
@@ -3690,22 +3687,21 @@ func fetchCardRuns(ctx context.Context, cl *tasks.Client, list []tasks.Task, pre
 	return runs, seen
 }
 
-// taskCardRef is the card footer's identity line: the task's number, then the
-// branch and herdr workspace id from its latest run when there is one, so a
-// ticket can be matched against herdr and git at a glance.
-func (a *App) taskCardRef(t *tasksOverview, tk tasks.Task) string {
-	parts := []string{taskNumberLabel(tk)}
-	if t != nil {
-		if run, ok := t.queueRuns[tk.ID]; ok {
-			if branch := strings.TrimSpace(run.Workspace.Branch); branch != "" {
-				parts = append(parts, branch)
-			}
-			if ws := strings.TrimSpace(run.Workspace.WorkspaceID); ws != "" {
-				parts = append(parts, ws)
-			}
+// taskCardRef is the card footer's identity line: the task's number and its
+// own short id, whose random part is what a person can note down and match
+// against a branch or worktree, without printing either full path.
+func taskCardRef(tk tasks.Task) string {
+	id := strings.TrimSpace(tk.ID)
+	if tk.Number > 0 {
+		if id != "" {
+			return fmt.Sprintf("#%d · %s", tk.Number, id)
 		}
+		return fmt.Sprintf("#%d", tk.Number)
 	}
-	return strings.Join(parts, " · ")
+	if id != "" {
+		return id
+	}
+	return taskNumberLabel(tk)
 }
 
 // taskCardMore is the small "⋯" control on a board or list card: it opens the
@@ -3838,7 +3834,7 @@ func (a *App) taskCard(tk tasks.Task) {
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				a.tasksStatePill(tk.State)
 				ui.Text(tk.Title).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-				ui.Text(a.taskCardRef(a.tasks, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 			})
 			if tk.Priority > 0 {
 				ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
@@ -3913,7 +3909,7 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 			if reply := a.tasks.lastReply[tk.ID]; reply != "" {
 				ui.Text("· "+taskReplySummary(reply)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			}
-			ui.Text(a.taskCardRef(t, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(2))
+			ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(2))
 		})
 	})
 	card.OnClick(func() { a.openTaskCard(tk.ID) })
@@ -4666,7 +4662,7 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 		ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 			ui.Text(tk.Title).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.MaxLines(2))
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Text(a.taskCardRef(t, tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
+				ui.Text(taskCardRef(tk)).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 				if tk.Priority > 0 {
 					ui.Text(fmt.Sprintf("P%d", tk.Priority)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 				}

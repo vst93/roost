@@ -10,6 +10,26 @@ import (
 	"github.com/vst93/roost/internal/tasks"
 )
 
+// taskSideDragState is the space or bot row being dragged in the tasks
+// sidebar: which row, where the press started, the measured sibling slots and
+// the slot the lifted row would land in.
+type taskSideDragState struct {
+	kind      string
+	id        string
+	pressed   bool
+	active    bool
+	startX    float32
+	startY    float32
+	from      int
+	to        int
+	ids       []string
+	slots     []float32
+	heights   []float32
+	shifts    []float32
+	rowShifts map[string]float32
+	dragY     float32
+}
+
 // taskSidebarSpaces returns the spaces in the order the sidebar shows them:
 // the saved drag order first, with any spaces it does not name after them in
 // server order. Archived spaces stay in the slice so selecting and editing
@@ -173,6 +193,7 @@ func (a *App) tasksSidebarSpaces(t *tasksOverview) {
 		sp := sp
 		card := a.tasksSpaceCard(t, sp)
 		a.taskSideRects["space:"+sp.ID] = card
+		a.taskSideRowDrag(card, "space", sp.ID)
 		card.OnPointer(a.taskSideDragPointer("space", sp.ID))
 	}
 }
@@ -210,114 +231,273 @@ func (a *App) tasksSidebarAgents(t *tasksOverview) {
 			a.openAgentForm(&ag)
 		})
 		a.taskSideRects["agent:"+ag.ID] = row
+		a.taskSideRowDrag(row, "agent", ag.ID)
 		row.OnPointer(a.taskSideDragPointer("agent", ag.ID))
 	}
 }
 
-// taskSideDragPointer reorders a sidebar space or bot row. A press and release
-// without movement stays a normal click; once the pointer moves, the drop
-// position comes from the row boxes seen in the last frame.
-func (a *App) taskSideDragPointer(kind, id string) func(ui.PointerEvent) {
-	return func(ev ui.PointerEvent) {
-		if a.phone() || a.tasks == nil {
-			return
+// taskSideRowDrag gives a sidebar space or bot row the same drag treatment
+// as the homepage sidebar and task cards: the lifted row follows the pointer
+// with a slight scale and raised shadow while the rows it crosses slide with a
+// spring to open its slot.
+func (a *App) taskSideRowDrag(row ui.Element, kind, id string) {
+	spring := dragSpring
+	shiftY := ui.NewAnimated(0, spring)
+	ui.Watch(func() float32 {
+		if a.taskSideDragSig != nil {
+			a.taskSideDragSig.Get()
 		}
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button != 0 {
-				return
-			}
-			a.taskSideDragKind = kind
-			a.taskSideDragID = id
-			a.taskSideDragStartX = ev.Window.X
-			a.taskSideDragStartY = ev.Window.Y
-			a.taskSideDragActive = false
-		case ui.PointerMove:
-			if a.taskSideDragKind != kind || a.taskSideDragID != id {
-				return
-			}
-			if !a.taskSideDragActive {
-				if abs32(ev.Window.X-a.taskSideDragStartX) < 8 && abs32(ev.Window.Y-a.taskSideDragStartY) < 8 {
-					return
-				}
-				a.taskSideDragActive = true
-			}
-		case ui.PointerRelease, ui.PointerCancel:
-			if a.taskSideDragKind != kind || a.taskSideDragID != id {
-				return
-			}
-			active := a.taskSideDragActive
-			a.taskSideDragKind = ""
-			a.taskSideDragID = ""
-			a.taskSideDragActive = false
-			if !active || ev.Kind == ui.PointerCancel {
-				return
-			}
-			a.taskSideDragEndAt = time.Now()
-			a.dropTaskSideRow(kind, id, ev.Window.Y)
+		st := &a.taskSideDrag
+		if !st.active || st.kind != kind || st.id == id {
+			return 0
 		}
+		return st.rowShifts[id]
+	}, func(v, _ float32) {
+		st := &a.taskSideDrag
+		if st.active && st.kind == kind && st.id != id {
+			shiftY.Animate(v, spring)
+		} else {
+			shiftY.Jump(0)
+		}
+	})
+	lifted := func() bool {
+		if a.taskSideDragSig != nil {
+			a.taskSideDragSig.Get()
+		}
+		st := &a.taskSideDrag
+		return st.active && st.kind == kind && st.id == id
 	}
+	a.styleDragRow(row, lifted, func() s.Transform {
+		if a.taskSideDragSig != nil {
+			a.taskSideDragSig.Get()
+		}
+		st := &a.taskSideDrag
+		t := s.Transform{}
+		if st.active && st.kind == kind {
+			if st.id == id {
+				y := st.dragY
+				if a.taskSideDragY != nil {
+					y = a.taskSideDragY.Get()
+				}
+				return dragLiftedPose(y)
+			}
+			t.Y = shiftY.Get()
+		}
+		return t
+	}, nil)
 }
 
-// dropTaskSideRow moves the dragged row to the pointer's place and saves the
-// new order for the next launch.
-func (a *App) dropTaskSideRow(kind, id string, y float32) {
-	t := a.tasks
-	if t == nil {
+// taskSideDragBump wakes the sidebar rows' drag styling without rebuilding
+// them, so the row under the pointer keeps its capture.
+func (a *App) taskSideDragBump() {
+	if a.taskSideDragSig == nil {
+		a.taskSideDragSig = ui.NewSignal(uint64(0))
 		return
 	}
-	var ids []string
+	a.taskSideDragSig.Set(a.taskSideDragSig.Peek() + 1)
+}
+
+func (a *App) taskSideDragYBump() {
+	if a.taskSideDragY == nil {
+		a.taskSideDragY = ui.NewSignal(float32(0))
+		return
+	}
+	a.taskSideDragY.Set(a.taskSideDrag.dragY)
+}
+
+// taskSideOrder returns the visible ids of one sidebar section in display
+// order, the same order the drag measures and the drop rewrites.
+func (a *App) taskSideOrder(kind string) []string {
+	t := a.tasks
+	if t == nil {
+		return nil
+	}
 	switch kind {
 	case "space":
-		ids = make([]string, 0, len(t.spaces))
+		ids := make([]string, 0, len(t.spaces))
 		for _, sp := range a.taskSidebarSpaces(t) {
 			if sp.Archived && !t.managing {
 				continue
 			}
 			ids = append(ids, sp.ID)
 		}
+		return ids
 	case "agent":
-		ids = make([]string, 0, len(t.agents))
+		ids := make([]string, 0, len(t.agents))
 		for _, ag := range a.taskSidebarAgents(t) {
 			ids = append(ids, ag.ID)
 		}
-	default:
+		return ids
+	}
+	return nil
+}
+
+// taskSideDragPointer reorders a sidebar space or bot row. A press and release
+// without movement stays a normal click; once the pointer moves, the lifted
+// row follows it and the rows it crosses make room until the drop saves the
+// new order for the next launch.
+func (a *App) taskSideDragPointer(kind, id string) func(ui.PointerEvent) {
+	return func(ev ui.PointerEvent) {
+		if a.phone() || a.tasks == nil {
+			return
+		}
+		st := &a.taskSideDrag
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			ids := a.taskSideOrder(kind)
+			from := -1
+			for i, oid := range ids {
+				if oid == id {
+					from = i
+					break
+				}
+			}
+			if from < 0 || len(ids) < 2 {
+				return
+			}
+			slots := make([]float32, len(ids))
+			heights := make([]float32, len(ids))
+			for i, oid := range ids {
+				el, ok := a.taskSideRects[kind+":"+oid]
+				if !ok {
+					return
+				}
+				r := el.Bounds()
+				if r.W <= 0 || r.H <= 0 {
+					return
+				}
+				slots[i], heights[i] = r.Y, r.H
+			}
+			*st = taskSideDragState{
+				kind: kind, id: id, pressed: true,
+				startX: ev.Window.X, startY: ev.Window.Y,
+				from: from, to: from, ids: ids, slots: slots, heights: heights,
+			}
+		case ui.PointerMove:
+			if !st.pressed || st.kind != kind || st.id != id {
+				return
+			}
+			dy := ev.Window.Y - st.startY
+			if !st.active {
+				if abs32(ev.Window.X-st.startX) < 4 && abs32(dy) < 4 {
+					return
+				}
+				st.active = true
+				st.to = st.from
+				st.shifts = make([]float32, len(st.ids))
+				st.rowShifts = map[string]float32{}
+				st.dragY = 0
+				a.taskSideDragBump()
+				a.taskSideDragYBump()
+			}
+			// The lifted row stays inside the run of sibling rows.
+			if n := len(st.slots); n > 0 && st.from >= 0 && st.from < n {
+				lo := st.slots[0] - st.slots[st.from]
+				hi := st.slots[n-1] + st.heights[n-1] - (st.slots[st.from] + st.heights[st.from])
+				if lo > hi {
+					lo, hi = hi, lo
+				}
+				dy = max(lo, min(dy, hi))
+			}
+			st.dragY = dy
+			a.taskSideDragYBump()
+			draggedTop := st.slots[st.from] + dy
+			to := st.from
+			if dy > 0 {
+				travel := float32(0)
+				for i := st.from + 1; i < len(st.heights); i++ {
+					travel += st.heights[i]
+					if draggedTop >= st.slots[st.from]+travel {
+						to = i
+					} else {
+						break
+					}
+				}
+			} else if dy < 0 {
+				travel := float32(0)
+				for i := st.from - 1; i >= 0; i-- {
+					travel += st.heights[i]
+					if draggedTop <= st.slots[st.from]-travel {
+						to = i
+					} else {
+						break
+					}
+				}
+			}
+			if to < 0 {
+				to = 0
+			}
+			if to >= len(st.ids) {
+				to = len(st.ids) - 1
+			}
+			if to == st.to {
+				return
+			}
+			st.to = to
+			for i := range st.shifts {
+				st.shifts[i] = 0
+			}
+			fromH := st.heights[st.from]
+			if to < st.from {
+				for i := to; i < st.from; i++ {
+					if i < len(st.shifts) {
+						st.shifts[i] = fromH
+					}
+				}
+			} else if to > st.from {
+				for i := st.from + 1; i <= to && i < len(st.shifts); i++ {
+					st.shifts[i] = -fromH
+				}
+			}
+			rowShifts := map[string]float32{}
+			for i, oid := range st.ids {
+				if i == st.from || i >= len(st.shifts) {
+					continue
+				}
+				if shift := st.shifts[i]; shift != 0 {
+					rowShifts[oid] = shift
+				}
+			}
+			st.rowShifts = rowShifts
+			a.taskSideDragBump()
+		case ui.PointerRelease, ui.PointerCancel:
+			if !st.pressed || st.kind != kind || st.id != id {
+				return
+			}
+			active, from, to, ids := st.active, st.from, st.to, st.ids
+			*st = taskSideDragState{}
+			a.taskSideDragBump()
+			a.taskSideDragYBump()
+			if !active {
+				return
+			}
+			a.taskSideDragEndAt = time.Now()
+			if ev.Kind == ui.PointerCancel || to == from {
+				return
+			}
+			a.commitTaskSideMove(kind, id, from, to, ids)
+		}
+	}
+}
+
+// commitTaskSideMove moves the dragged row to its dropped index, reorders the
+// live slice so the change is visible before the next server read lands, and
+// saves the order for the next launch.
+func (a *App) commitTaskSideMove(kind, id string, from, to int, ids []string) {
+	t := a.tasks
+	if t == nil || len(ids) < 2 || from < 0 || from >= len(ids) || to < 0 || to >= len(ids) {
 		return
-	}
-	if len(ids) < 2 {
-		return
-	}
-	var others []string
-	for _, oid := range ids {
-		if oid != id {
-			others = append(others, oid)
-		}
-	}
-	insert := len(others)
-	for i, oid := range others {
-		el, ok := a.taskSideRects[kind+":"+oid]
-		if !ok {
-			continue
-		}
-		r := el.Bounds()
-		if r.W <= 0 || r.H <= 0 {
-			continue
-		}
-		if y < r.Y+r.H/2 {
-			insert = i
-			break
-		}
 	}
 	newOrder := make([]string, 0, len(ids))
-	for i, oid := range others {
-		if i == insert {
-			newOrder = append(newOrder, id)
+	for i, oid := range ids {
+		if i != from {
+			newOrder = append(newOrder, oid)
 		}
-		newOrder = append(newOrder, oid)
 	}
-	if insert == len(others) {
-		newOrder = append(newOrder, id)
-	}
+	newOrder = append(newOrder[:to], append([]string{id}, newOrder[to:]...)...)
 	// Reorder the live slice too, so the drag is visible before the next
 	// server read lands, and keep visible rows in their dropped positions
 	// among hidden archived spaces.
@@ -334,6 +514,8 @@ func (a *App) dropTaskSideRow(kind, id string, y float32) {
 			pos[aid] = i
 		}
 		sortByRank(t.agents, func(ag tasks.Agent) string { return ag.ID }, pos)
+	default:
+		return
 	}
 	if a.settings == nil {
 		a.refresh()
