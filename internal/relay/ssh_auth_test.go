@@ -654,6 +654,22 @@ func TestParseSSHRemoteCandidates(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("herdr-client candidates = %v, want %v", got, want)
 	}
+	// Remote Linux paths must derive the same way on every client OS, including
+	// Windows where filepath.IsAbs would reject the leading slash.
+	for _, tc := range []struct{ api, want string }{
+		{"/run/herdr.sock", "/run/herdr-client.sock"},
+		{`C:\Users\u\AppData\Roaming\herdr\herdr.sock`, `C:\Users\u\AppData\Roaming\herdr\herdr-client.sock`},
+		{`\\server\share\herdr.sock`, `\\server\share\herdr-client.sock`},
+	} {
+		if got := herdrClientSocketPath(tc.api); got != tc.want {
+			t.Fatalf("herdrClientSocketPath(%q) = %q, want %q", tc.api, got, tc.want)
+		}
+	}
+	for _, bad := range []string{"", "http://relay", "relative.sock", "C:relative.sock"} {
+		if got := herdrClientSocketPath(bad); got != "" {
+			t.Fatalf("herdrClientSocketPath(%q) = %q, want empty", bad, got)
+		}
+	}
 	got = parseSSHRemoteCandidates("hermes", "banner\n127.0.0.1:9119\n[::1]:9119\n127.0.0.1:9119\nbad\n")
 	want = []string{"127.0.0.1:9119", "[::1]:9119"}
 	if !reflect.DeepEqual(got, want) {

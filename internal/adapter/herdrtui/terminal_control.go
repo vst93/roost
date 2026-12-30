@@ -9,7 +9,6 @@ import (
 	"io"
 	"math"
 	"net"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -35,13 +34,42 @@ const (
 var terminalIdleTimeout = 30 * time.Second
 
 // ClientSocketPath follows Herdr's derive_client_socket_from_api_socket rule.
+//
+// Remote herdr runs on Linux, so its socket is a POSIX path even when this
+// client runs on Windows. Windows' filepath.IsAbs rejects a leading slash, so
+// derive the path lexically: otherwise a Windows client finds the API socket
+// but never the terminal control socket, leaving the remote terminal unable
+// to take input or pointer events.
 func ClientSocketPath(apiSocket string) (string, bool) {
-	if apiSocket == "" || strings.Contains(apiSocket, "://") || !filepath.IsAbs(apiSocket) {
+	if apiSocket == "" || strings.Contains(apiSocket, "://") || !absoluteSocketPath(apiSocket) {
 		return "", false
 	}
-	ext := filepath.Ext(apiSocket)
-	stem := strings.TrimSuffix(apiSocket, ext)
+	stem := strings.TrimSuffix(apiSocket, socketPathExt(apiSocket))
 	return stem + "-client.sock", true
+}
+
+// absoluteSocketPath recognizes both POSIX paths and Windows drive/UNC paths
+// on every host, because a remote target keeps its own path syntax.
+func absoluteSocketPath(p string) bool {
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) {
+		return true
+	}
+	if len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') {
+		c := p[0]
+		return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+	}
+	return false
+}
+
+// socketPathExt returns the extension of the final path component, whichever
+// separator style the path uses.
+func socketPathExt(p string) string {
+	sep := strings.LastIndexAny(p, `\/`)
+	dot := strings.LastIndexByte(p, '.')
+	if dot <= sep {
+		return ""
+	}
+	return p[dot:]
 }
 
 type terminalControl struct {
