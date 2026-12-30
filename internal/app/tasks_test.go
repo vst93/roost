@@ -3835,7 +3835,7 @@ func TestTaskDetailStopAndOpenSession(t *testing.T) {
 					Workspace: tasks.Workspace{WorkspaceID: "ws_1"},
 				}},
 			})
-		case r.URL.Path == "/v1/tasks/t1/cancel" && r.Method == http.MethodPost:
+		case r.URL.Path == "/v1/tasks/t1/stop" && r.Method == http.MethodPost:
 			atomic.AddInt32(&cancelCalls, 1)
 			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: "t1", State: tasks.StateRunning}})
 		case r.URL.Path == "/v1/task-events":

@@ -85,7 +85,7 @@ func runTasksCommand(args []string, stdout, stderr io.Writer) int {
 		return cli.create(sub)
 	case "get":
 		return cli.get(sub)
-	case "start", "retry", "reopen", "cancel", "accept", "merge", "push":
+	case "start", "retry", "reopen", "cancel", "stop", "pause", "accept", "merge", "push":
 		return cli.action(cmd, sub)
 	case "request-changes":
 		return cli.requestChanges(sub)
@@ -123,7 +123,7 @@ type tasksCLI struct {
 }
 
 func (c *tasksCLI) usage() {
-	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|agents|list|get|create|start|run-now|reorder|explain|approve|accept|merge|push|request-changes|cancel|retry|reopen|comment|steer|events|inbox|prune> [flags]\n\n"+
+	fmt.Fprint(c.stderr, "Usage: roostd tasks <spaces|agents|list|get|create|start|run-now|reorder|explain|approve|accept|merge|push|request-changes|cancel|stop|retry|reopen|comment|steer|events|inbox|prune> [flags]\n\n"+
 		"Global flags (before or after the subcommand):\n"+
 		"  -server URL   relay server (default ROOST_RELAY_SERVER or http://127.0.0.1:9443)\n"+
 		"  -token TOKEN  bearer token (default ROOST_RELAY_TOKEN)\n"+

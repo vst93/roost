@@ -192,7 +192,7 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 	case tasks.StateReview:
 		label, action = S("tasks.action.accept"), "approve"
 	case tasks.StateRunning, tasks.StateIntegrating:
-		label = S("tasks.action.stop")
+		label, action = S("tasks.action.stop"), "stop"
 	case tasks.StateQueued:
 		label = S("tasks.next.cancel")
 	}
@@ -518,6 +518,10 @@ func (a *App) taskEventLook(kind string) (string, s.Color) {
 		return S("tasks.ev.timeoutLabel"), a.pal.Danger
 	case "run.interrupted":
 		return S("tasks.ev.interrupted"), a.pal.Danger
+	case "task.stopped", "run.stopped":
+		return S("tasks.ev.stopped"), a.pal.Working
+	case "task.recovered", "run.recovered":
+		return S("tasks.ev.recovered"), a.pal.Working
 	case "cleanup.done", "cleanup.skipped", "cleanup.failed":
 		return S("tasks.ev.cleanup"), a.pal.Text3
 	}
@@ -621,6 +625,10 @@ func (a *App) taskEventBody(t *tasksOverview, ev tasks.Event) string {
 	case "run.timeout":
 		if sec := payloadField(ev.Payload, "seconds"); sec != "" {
 			return fmt.Sprintf(S("tasks.ev.timeout"), atoiSafe(sec))
+		}
+	case "task.stopped", "run.stopped", "task.recovered", "run.recovered":
+		if reason := payloadField(ev.Payload, "reason"); reason != "" {
+			return reason
 		}
 	case "task.merge", "task.pushed":
 		if sha := payloadField(ev.Payload, "sha"); sha != "" {

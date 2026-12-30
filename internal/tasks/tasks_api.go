@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,6 +31,20 @@ func effectiveAutoMerge(sp Space) bool {
 	return sp.AutoMerge || sp.Delivery == "auto"
 }
 
+// taskRunIntegrating reports whether the task's latest active run is already in
+// the finishing/integration stage.
+func taskRunIntegrating(ctx context.Context, st *Store, id string) bool {
+	runs, err := st.ListRuns(ctx, id)
+	if err != nil || len(runs) == 0 {
+		return false
+	}
+	r := runs[len(runs)-1]
+	if r.State != RunRunning && r.State != RunStarting {
+		return false
+	}
+	return r.Phase == "integrating" || r.Phase == "finishing"
+}
+
 func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Request, id, action string) {
 	ctx := r.Context()
 	var reqCandidate string
@@ -47,7 +62,7 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 	// request must see the first one's persisted merge or push result.
 	if mod != nil {
 		switch action {
-		case "accept", "approve", "merge", "push", "resolve_conflict":
+		case "accept", "approve", "merge", "push", "resolve_conflict", "stop", "pause":
 			mu := mod.integLock("task:" + id)
 			mu.Lock()
 			defer mu.Unlock()
@@ -441,6 +456,43 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"task": task, "event": ev})
+	case "stop", "pause":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		cur, err := st.GetTask(ctx, id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		if cur.State == StateReview {
+			writeJSON(w, http.StatusOK, map[string]any{"task": cur})
+			return
+		}
+		if cur.State != StateRunning && cur.State != StateIntegrating {
+			writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: cannot stop", cur.State))
+			return
+		}
+		var task Task
+		if mod != nil {
+			task, err = mod.stopTask(ctx, id, "stopped by user", false)
+		} else {
+			if runs, lerr := st.ListRuns(ctx, id); lerr == nil {
+				for _, run := range runs {
+					switch run.State {
+					case RunQueued, RunStarting, RunRunning:
+						_, _ = st.TransitionRun(ctx, run.ID, RunReview, "stopped")
+					}
+				}
+			}
+			task, err = st.TransitionTask(ctx, id, StateReview)
+		}
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": task})
 	case "start", "cancel", "retry", "reopen":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
@@ -467,6 +519,22 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 		case "cancel":
 			if isTerminal(cur.State) {
 				writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("%s: cannot cancel", cur.State))
+				return
+			}
+			// An integrating task already has the agent's work in hand. Cancel
+			// must not discard its branch/worktree; park it in review instead.
+			if cur.State == StateIntegrating || taskRunIntegrating(ctx, st, id) {
+				var task Task
+				if mod != nil {
+					task, err = mod.stopTask(ctx, id, "integration interrupted", false)
+				} else {
+					task, err = st.TransitionTask(ctx, id, StateReview)
+				}
+				if err != nil {
+					writeStoreError(w, err)
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"task": task})
 				return
 			}
 			to = StateCanceled

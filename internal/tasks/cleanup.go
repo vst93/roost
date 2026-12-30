@@ -307,6 +307,14 @@ func (m *Module) reconcileCleanup(ctx context.Context) {
 
 func (m *Module) reconcileWorktreeDir(ctx context.Context, spaceID, path, taskID string) {
 	skip := func(reason string) {
+		// Periodic sweeps revisit the same foreign directory; record the
+		// skip once instead of appending an identical event every time.
+		var existing int
+		like := "%\"path\":\"" + path + "\"%"
+		if err := m.st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM events
+			WHERE kind = 'cleanup.skipped' AND space_id = ? AND payload LIKE ?`, spaceID, like).Scan(&existing); err == nil && existing > 0 {
+			return
+		}
 		_, _ = m.st.AddEvent(ctx, Event{
 			Kind: "cleanup.skipped", SpaceID: spaceID,
 			Payload: map[string]any{"path": path, "reason": reason},

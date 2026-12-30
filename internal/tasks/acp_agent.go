@@ -730,8 +730,8 @@ func (m *Module) executeACPRun(ctx context.Context, run *Run, task Task, sp Spac
 	}
 	runCtx, stop := context.WithCancel(runCtx)
 	defer stop()
-	m.registerRunCancel(task.ID, run.ID, stop)
-	defer m.unregisterRunCancel(task.ID, run.ID)
+	entry := m.registerRunCancel(task.ID, run.ID, stop)
+	defer m.unregisterRunCancel(entry)
 
 	fullPrompt := withInstructions(buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), sp.Instructions, instructions)
 	delta := ""

@@ -40,6 +40,21 @@ type Module struct {
 	// disable it.
 	busyGrace time.Duration
 
+	// integrationGrace bounds how long a run may sit in the integrating
+	// phase before the periodic sweep hands the task back to review with its
+	// work preserved. Defaults to 5m; tests may shorten it.
+	integrationGrace time.Duration
+
+	// maintainEvery is how often the periodic safety sweep repairs stale
+	// task/run states and retries interrupted cleanup. Defaults to 30s; tests
+	// may shorten it.
+	maintainEvery time.Duration
+
+	// staleGrace keeps the periodic sweep from racing a normal transition
+	// between a run ending and its task state being written. Defaults to 5s;
+	// tests may zero it.
+	staleGrace time.Duration
+
 	mu      sync.Mutex
 	started bool
 	cancel  context.CancelFunc
@@ -49,10 +64,16 @@ type Module struct {
 	// the next tick, so configuration and queue changes apply immediately.
 	wake chan struct{}
 
-	// runCancels lets a cancel action stop a synchronous ACP run; herdr runs
-	// are stopped through their pane/workspace instead.
+	// runCancels lets a stop/cancel action interrupt in-flight prompt and
+	// finish work (ACP or herdr). Entries are slices so a run that moved from
+	// prompting to finishing keeps both cancels active.
 	cancelMu   sync.Mutex
-	runCancels map[string]map[string]context.CancelFunc
+	runCancels map[string][]*runCancelEntry
+
+	// finishMu guards finishing, which claims one asynchronous finish pass per
+	// run so two ticks or a recovery sweep cannot integrate the same run twice.
+	finishMu  sync.Mutex
+	finishing map[string]bool
 
 	// bootReconciled is set by the first reconcile call, which runs at Start
 	// and handles runs persisted by a previous process as interrupted.
@@ -67,14 +88,17 @@ type Module struct {
 // whose executor is the herdr TUI listening on herdrSocket.
 func NewModule(st *Store, dir, herdrSocket string) *Module {
 	m := &Module{
-		st:         st,
-		dir:        dir,
-		herdr:      newHerdrClient(herdrSocket),
-		tick:       2 * time.Second,
-		idleDelay:  10 * time.Second,
-		promptWait: 120 * time.Second,
-		busyGrace:  45 * time.Second,
-		wake:       make(chan struct{}, 1),
+		st:               st,
+		dir:              dir,
+		herdr:            newHerdrClient(herdrSocket),
+		tick:             2 * time.Second,
+		idleDelay:        10 * time.Second,
+		promptWait:       120 * time.Second,
+		busyGrace:        45 * time.Second,
+		integrationGrace: 5 * time.Minute,
+		maintainEvery:    30 * time.Second,
+		staleGrace:       5 * time.Second,
+		wake:             make(chan struct{}, 1),
 	}
 	if st != nil {
 		st.setConfigChange(m.notify)
@@ -135,6 +159,7 @@ func (m *Module) loop(ctx context.Context) {
 	defer m.wg.Done()
 	ticker := time.NewTicker(m.tick)
 	defer ticker.Stop()
+	lastMaintain := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -147,34 +172,50 @@ func (m *Module) loop(ctx context.Context) {
 		}
 		m.reconcileSteers(ctx)
 		m.pollActive(ctx)
+		if m.maintainEvery > 0 && time.Since(lastMaintain) >= m.maintainEvery {
+			m.maintain(ctx)
+			lastMaintain = time.Now()
+		}
 		m.dispatch(ctx)
 	}
 }
 
 type runCancelEntry struct {
 	taskID string
+	runID  string
 	cancel context.CancelFunc
 }
 
-func (m *Module) registerRunCancel(taskID, runID string, cancel context.CancelFunc) {
+func (m *Module) registerRunCancel(taskID, runID string, cancel context.CancelFunc) *runCancelEntry {
+	if cancel == nil {
+		return nil
+	}
+	entry := &runCancelEntry{taskID: taskID, runID: runID, cancel: cancel}
 	m.cancelMu.Lock()
 	if m.runCancels == nil {
-		m.runCancels = make(map[string]map[string]context.CancelFunc)
+		m.runCancels = make(map[string][]*runCancelEntry)
 	}
-	if m.runCancels[taskID] == nil {
-		m.runCancels[taskID] = make(map[string]context.CancelFunc)
-	}
-	m.runCancels[taskID][runID] = cancel
+	m.runCancels[taskID] = append(m.runCancels[taskID], entry)
 	m.cancelMu.Unlock()
+	return entry
 }
 
-func (m *Module) unregisterRunCancel(taskID, runID string) {
+func (m *Module) unregisterRunCancel(entry *runCancelEntry) {
+	if entry == nil {
+		return
+	}
 	m.cancelMu.Lock()
-	if runs := m.runCancels[taskID]; runs != nil {
-		delete(runs, runID)
-		if len(runs) == 0 {
-			delete(m.runCancels, taskID)
+	runs := m.runCancels[entry.taskID]
+	for i, e := range runs {
+		if e == entry {
+			runs = append(runs[:i], runs[i+1:]...)
+			break
 		}
+	}
+	if len(runs) == 0 {
+		delete(m.runCancels, entry.taskID)
+	} else {
+		m.runCancels[entry.taskID] = runs
 	}
 	m.cancelMu.Unlock()
 }
@@ -182,13 +223,18 @@ func (m *Module) unregisterRunCancel(taskID, runID string) {
 func (m *Module) cancelTaskRuns(taskID string) {
 	m.cancelMu.Lock()
 	runs := m.runCancels[taskID]
-	if m.runCancels != nil {
-		delete(m.runCancels, taskID)
-	}
+	delete(m.runCancels, taskID)
 	m.cancelMu.Unlock()
-	for _, cancel := range runs {
-		cancel()
+	for _, entry := range runs {
+		entry.cancel()
 	}
+}
+
+// hasFinishClaim reports whether a finish pass is currently running for runID.
+func (m *Module) hasFinishClaim(runID string) bool {
+	m.finishMu.Lock()
+	defer m.finishMu.Unlock()
+	return m.finishing[runID]
 }
 
 func (m *Module) activeRuns(ctx context.Context) ([]Run, error) {
@@ -822,10 +868,17 @@ func (m *Module) dispatch(ctx context.Context) {
 		snap.busyDirs[cleanDir(sp.BaseDir)] = true
 
 		runID := run.ID
+		taskID := t.ID
 		m.wg.Add(1)
 		go func() {
 			defer m.wg.Done()
-			m.executeRun(ctx, runID)
+			runCtx, cancel := context.WithCancel(ctx)
+			entry := m.registerRunCancel(taskID, runID, cancel)
+			defer func() {
+				m.unregisterRunCancel(entry)
+				cancel()
+			}()
+			m.executeRun(runCtx, runID)
 		}()
 	}
 }
@@ -1034,6 +1087,9 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 // uncommitted when auto_commit is off); verify still runs when a hook is
 // configured, and auto_push pushes the committed result.
 func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Space) {
+	if ctx.Err() != nil {
+		return
+	}
 	dir := run.Workspace.Path
 	if dir == "" {
 		dir = sp.BaseDir
@@ -1050,6 +1106,9 @@ func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Sp
 			run.Delivery.Integration = "not_applicable"
 		}
 		_ = m.saveRun(ctx, run)
+		if _, ok := m.taskStillActive(ctx, task.ID); !ok {
+			return
+		}
 		_, _ = m.st.TransitionRun(ctx, run.ID, RunDone, "")
 		_, _ = m.st.TransitionTask(ctx, task.ID, StateDone)
 		m.cleanupRun(ctx, run, sp)
@@ -1085,9 +1144,15 @@ func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Sp
 		run.Delivery.Integration = "uncommitted"
 		run.Delivery.Pushed = false
 	}
+	if ctx.Err() != nil {
+		return
+	}
 	if strings.TrimSpace(sp.Hooks.Verify) != "" {
 		out, ran, herr := runHook(ctx, dir, sp.Hooks.Verify)
 		run.Delivery.Verified = ran && herr == nil
+		if ctx.Err() != nil {
+			return
+		}
 		if herr != nil {
 			run.Delivery.Note = "verify failed: " + tail(out, 500)
 			_ = m.saveRun(ctx, run)
@@ -1113,6 +1178,12 @@ func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Sp
 // finishDirectState moves a completed direct run to review or done and cleans
 // up its herdr pane.
 func (m *Module) finishDirectState(ctx context.Context, run *Run, task Task, sp Space) {
+	if ctx.Err() != nil {
+		return
+	}
+	if _, ok := m.taskStillActive(ctx, task.ID); !ok {
+		return
+	}
 	if sp.HumanReview {
 		if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, "review"); err != nil {
 			return
@@ -1132,10 +1203,27 @@ func (m *Module) finishDirectState(ctx context.Context, run *Run, task Task, sp 
 	m.cleanupRun(ctx, run, sp)
 }
 
+// taskStillActive reports the fresh task row when it is still in an active
+// execution state. A stop or manual move changes the state first, so the
+// finishing pass must not overwrite it with done or cleanup its site.
+func (m *Module) taskStillActive(ctx context.Context, taskID string) (Task, bool) {
+	task, err := m.st.GetTask(ctx, taskID)
+	if err != nil {
+		return Task{}, false
+	}
+	if task.State != StateRunning && task.State != StateIntegrating {
+		return task, false
+	}
+	return task, true
+}
+
 func (m *Module) finishRun(ctx context.Context, run *Run) {
 	defer m.notify()
-	task, err := m.st.GetTask(ctx, run.TaskID)
-	if err != nil {
+	if ctx.Err() != nil {
+		return
+	}
+	task, ok := m.taskStillActive(ctx, run.TaskID)
+	if !ok {
 		return
 	}
 	m.recordAgentReply(ctx, run, task)
@@ -1160,6 +1248,12 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 			m.failRun(ctx, run, err.Error())
 			return
 		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if _, ok := m.taskStillActive(ctx, task.ID); !ok {
+		return
 	}
 	if delivery == "none" {
 		run.Delivery.Note = "not delivered (delivery: none)"
@@ -1205,13 +1299,25 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	if err := m.saveRun(ctx, run); err != nil {
 		return
 	}
-	if _, err := m.st.TransitionTask(ctx, task.ID, StateIntegrating); err != nil {
+	cur, ok := m.taskStillActive(ctx, task.ID)
+	if !ok {
 		return
 	}
-	if _, err := m.st.TransitionRun(ctx, run.ID, RunRunning, "integrating"); err != nil {
+	if cur.State == StateRunning {
+		if _, err := m.st.TransitionTask(ctx, task.ID, StateIntegrating); err != nil {
+			return
+		}
+	} else if cur.State != StateIntegrating {
 		return
 	}
+	if _, err := m.st.TransitionRun(ctx, run.ID, RunRunning, "integrating"); err != nil && ctx.Err() != nil {
+		return
+	}
+	run.Phase = "integrating"
 	if err := m.deliverCandidate(ctx, run, task, sp); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		if strings.HasPrefix(run.Delivery.Note, "verify failed") {
 			note := truncateRunes(run.Delivery.Note, 600)
 			full := "The verify hook failed after your change:\n" + note + "\nFix the code so the verify command passes, then stop."
@@ -1224,6 +1330,12 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		}
 		m.failRun(ctx, run, err.Error())
 		_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if _, ok := m.taskStillActive(ctx, task.ID); !ok {
 		return
 	}
 	if delivery == "manual" {
@@ -1241,6 +1353,342 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		_, _ = m.st.TransitionTask(ctx, task.ID, StateBlocked)
 		return
 	}
+}
+
+// herdrPaneWorking reports whether herdr says the pane's agent is in a turn.
+func herdrPaneWorking(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "working", "busy":
+		return true
+	}
+	return false
+}
+
+// herdrPaneBlocked reports whether the agent stopped on a question or approval.
+func herdrPaneBlocked(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "blocked", "waiting", "needs_input":
+		return true
+	}
+	return false
+}
+
+// herdrPaneFinished reports whether the agent is quiet or already exited. A
+// pane that fell back to an empty shell after the agent process exited also
+// counts as finished, which covers runtimes that clear agent_status late.
+func herdrPaneFinished(pane herdrPane, _ string) bool {
+	status := strings.ToLower(strings.TrimSpace(pane.AgentStatus))
+	switch status {
+	case "idle", "done", "clear", "exited":
+		return true
+	case "", "unknown":
+		return strings.TrimSpace(pane.Agent) == ""
+	}
+	return false
+}
+
+// scheduleFinish claims one asynchronous finishing pass for run. Running it
+// off the scheduler loop keeps pane polling, steering and dispatch alive while
+// a verify hook or merge is slow, and the claim prevents duplicate integration.
+func (m *Module) scheduleFinish(ctx context.Context, run Run) bool {
+	if m == nil || run.ID == "" {
+		return false
+	}
+	m.finishMu.Lock()
+	if m.finishing == nil {
+		m.finishing = map[string]bool{}
+	}
+	if m.finishing[run.ID] {
+		m.finishMu.Unlock()
+		return false
+	}
+	m.finishing[run.ID] = true
+	m.finishMu.Unlock()
+
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		fctx, cancel := context.WithCancel(ctx)
+		entry := m.registerRunCancel(run.TaskID, run.ID, cancel)
+		defer func() {
+			m.unregisterRunCancel(entry)
+			cancel()
+			m.finishMu.Lock()
+			delete(m.finishing, run.ID)
+			m.finishMu.Unlock()
+		}()
+		m.finishRun(fctx, &run)
+	}()
+	return true
+}
+
+// preserveRunWork snapshots any uncommitted work into the task branch (or the
+// direct checkout when auto_commit is on) before a task is handed to review.
+// It never removes a worktree or branch.
+func (m *Module) preserveRunWork(ctx context.Context, run *Run, task Task, sp Space) {
+	if m == nil || run == nil {
+		return
+	}
+	direct := run.Workspace.Kind == "direct" ||
+		(run.Workspace.Kind == "" && cleanDir(run.Workspace.Path) == cleanDir(sp.BaseDir)) ||
+		(run.Workspace.Kind == "" && sp.Isolation != "worktree")
+	if direct {
+		dir := run.Workspace.Path
+		if dir == "" {
+			dir = sp.BaseDir
+		}
+		if WorktreeValid(ctx, dir) {
+			sha := ""
+			if sp.AutoCommit {
+				if committedSHA, committed, err := CommitAll(ctx, dir, "Task "+task.ID+": "+task.Title+" (stopped)"); err == nil && committed {
+					sha = committedSHA
+				}
+			}
+			if sha == "" {
+				sha, _ = HeadSHA(ctx, dir)
+			}
+			if sha != "" {
+				run.Delivery.SourceSHA = sha
+				run.Delivery.FinalSHA = sha
+				if run.Delivery.Integration == "" {
+					run.Delivery.Integration = "uncommitted"
+				}
+			}
+		}
+		if run.Delivery.Integration == "" {
+			run.Delivery.Integration = "uncommitted"
+		}
+		if run.Delivery.Note == "" {
+			run.Delivery.Note = "stopped: work preserved"
+		}
+		_ = m.saveRun(ctx, run)
+		return
+	}
+	if run.Workspace.Path != "" && WorktreeValid(ctx, run.Workspace.Path) {
+		sha, committed, err := CommitAll(ctx, run.Workspace.Path, "Task "+task.ID+": "+task.Title+" (stopped)")
+		if err != nil {
+			if run.Delivery.Integration == "" {
+				run.Delivery.Integration = "unmerged"
+			}
+			run.Delivery.Note = "stop snapshot failed: " + tail(err.Error(), 300)
+		} else {
+			if !committed {
+				sha, _ = HeadSHA(ctx, run.Workspace.Path)
+			}
+			if sha != "" {
+				run.Delivery.SourceSHA = sha
+				if run.Delivery.Integration != "merged" && run.Delivery.Integration != "conflict" {
+					if sha != run.Workspace.BaseSHA {
+						run.Delivery.CandidateSHA = sha
+						run.Delivery.Integration = "unmerged"
+					} else if run.Delivery.Integration == "" {
+						run.Delivery.Integration = "not_applicable"
+						if run.Delivery.Note == "" {
+							run.Delivery.Note = "stopped before changes"
+						}
+					}
+				}
+			}
+		}
+	}
+	if run.Delivery.Integration == "" {
+		run.Delivery.Integration = "unmerged"
+		if run.Delivery.Note == "" {
+			run.Delivery.Note = "stopped: worktree preserved"
+		}
+	}
+	_ = m.saveRun(ctx, run)
+}
+
+// stopTask safely pauses an active task: it interrupts in-flight work, keeps
+// the worktree/branch and committed changes, and hands the task to review.
+// Nothing is deleted, so an abnormal "finishing" freeze cannot lose work.
+func (m *Module) stopTask(ctx context.Context, taskID, reason string, auto bool) (Task, error) {
+	cur, err := m.st.GetTask(ctx, taskID)
+	if err != nil {
+		return Task{}, err
+	}
+	if cur.State == StateReview {
+		return cur, nil
+	}
+	if cur.State != StateRunning && cur.State != StateIntegrating {
+		return Task{}, fmt.Errorf("%w: %s: cannot stop", ErrConflict, cur.State)
+	}
+	if m != nil {
+		m.cancelTaskRuns(taskID)
+	}
+	runs, err := m.st.ListRuns(ctx, taskID)
+	if err != nil {
+		return Task{}, err
+	}
+	sp, spErr := m.st.GetSpace(ctx, cur.SpaceID)
+	stoppedRuns := []string{}
+	for i := range runs {
+		r := &runs[i]
+		switch r.State {
+		case RunQueued, RunStarting, RunRunning:
+		default:
+			continue
+		}
+		if m != nil {
+			m.recordAgentReply(ctx, r, cur)
+			if spErr == nil {
+				m.preserveRunWork(ctx, r, cur, sp)
+			}
+		}
+		r.Phase = "stopped"
+		_ = m.saveRun(ctx, r)
+		_, _ = m.st.TransitionRun(ctx, r.ID, RunReview, "stopped")
+		_, _ = m.st.AddEvent(ctx, Event{
+			Kind: "run.stopped", SpaceID: cur.SpaceID, TaskID: taskID, RunID: r.ID,
+			Payload: map[string]any{"reason": reason, "auto": auto},
+		})
+		stoppedRuns = append(stoppedRuns, r.ID)
+	}
+	updated, err := m.st.TransitionTask(ctx, taskID, StateReview)
+	if err != nil {
+		return Task{}, err
+	}
+	_, _ = m.st.AddEvent(ctx, Event{
+		Kind: "task.stopped", SpaceID: cur.SpaceID, TaskID: taskID,
+		Payload: map[string]any{
+			"reason": reason, "auto": auto, "from": string(cur.State),
+			"to": string(updated.State), "runs": stoppedRuns,
+		},
+	})
+	return updated, nil
+}
+
+// maintain is the periodic fallback: it repairs stale task/run state pairs and
+// retries cleanup work that was interrupted earlier.
+func (m *Module) maintain(ctx context.Context) {
+	if m == nil || ctx.Err() != nil {
+		return
+	}
+	m.recoverStaleTasks(ctx)
+	m.recoverStrayRuns(ctx)
+	m.reconcileCleanup(ctx)
+}
+
+func (m *Module) recoverStaleTasks(ctx context.Context) {
+	rows, err := m.st.db.QueryContext(ctx, `SELECT `+taskColumns()+` FROM tasks WHERE state IN ('running', 'integrating')`)
+	if err != nil {
+		return
+	}
+	tasks := []Task{}
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			rows.Close()
+			return
+		}
+		tasks = append(tasks, t)
+	}
+	rows.Close()
+	for _, task := range tasks {
+		if ctx.Err() != nil {
+			return
+		}
+		runs, err := m.st.ListRuns(ctx, task.ID)
+		if err != nil {
+			continue
+		}
+		var active, latest *Run
+		for i := range runs {
+			r := &runs[i]
+			latest = r
+			switch r.State {
+			case RunQueued, RunStarting, RunRunning:
+				active = r
+			}
+		}
+		if active != nil {
+			isIntegrating := active.Phase == "integrating" || active.Phase == "finishing"
+			if !isIntegrating && task.State == StateIntegrating && active.State == RunRunning {
+				// The finish pass recorded the task state but not the run phase.
+				// Resume it when no worker owns the run, otherwise let it run.
+				if !m.hasFinishClaim(active.ID) && time.Since(active.UpdatedAt) >= m.staleGrace {
+					m.scheduleFinish(ctx, *active)
+				}
+				continue
+			}
+			if isIntegrating {
+				owned := m.hasFinishClaim(active.ID)
+				if !owned && time.Since(active.UpdatedAt) >= m.staleGrace {
+					// No worker owns this integration (for example a legacy crash
+					// left the labels behind): hand it to review, never discard.
+					m.stopTask(ctx, task.ID, "integration has no active worker; work preserved for review", true)
+				} else if owned && time.Since(active.UpdatedAt) >= m.integrationGrace {
+					m.stopTask(ctx, task.ID, "integration timed out; work preserved for review", true)
+				}
+			}
+			continue
+		}
+		if time.Since(task.UpdatedAt) < m.staleGrace {
+			continue
+		}
+		if latest == nil {
+			m.stopTask(ctx, task.ID, "task has no active run", true)
+			continue
+		}
+		if time.Since(latest.UpdatedAt) < m.staleGrace {
+			continue
+		}
+		switch latest.State {
+		case RunFailed, RunInterrupted:
+			m.recoverTaskBlocked(ctx, task, "run already failed")
+		default:
+			m.stopTask(ctx, task.ID, "run already ended; work preserved for review", true)
+		}
+	}
+}
+
+// recoverStrayRuns ends active runs whose task already left running/integrating,
+// such as a completed or manually moved task that was never cleaned up.
+func (m *Module) recoverStrayRuns(ctx context.Context) {
+	runs, err := m.activeRuns(ctx)
+	if err != nil {
+		return
+	}
+	for i := range runs {
+		run := runs[i]
+		task, err := m.st.GetTask(ctx, run.TaskID)
+		if err != nil {
+			continue
+		}
+		if task.State == StateRunning || task.State == StateIntegrating || task.State == StateCanceled {
+			continue
+		}
+		m.cancelTaskRuns(task.ID)
+		if sp, err := m.st.GetSpace(ctx, task.SpaceID); err == nil {
+			m.preserveRunWork(ctx, &run, task, sp)
+		}
+		if _, err := m.st.TransitionRun(ctx, run.ID, RunInterrupted, "stale"); err != nil {
+			continue
+		}
+		_, _ = m.st.AddEvent(ctx, Event{
+			Kind: "run.recovered", SpaceID: task.SpaceID, TaskID: task.ID, RunID: run.ID,
+			Payload: map[string]any{"reason": "task is " + string(task.State), "auto": true},
+		})
+	}
+}
+
+func (m *Module) recoverTaskBlocked(ctx context.Context, task Task, reason string) {
+	if task.State != StateRunning && task.State != StateIntegrating {
+		return
+	}
+	m.cancelTaskRuns(task.ID)
+	updated, err := m.st.TransitionTask(ctx, task.ID, StateBlocked)
+	if err != nil {
+		return
+	}
+	_, _ = m.st.AddEvent(ctx, Event{
+		Kind: "task.recovered", SpaceID: task.SpaceID, TaskID: task.ID,
+		Payload: map[string]any{
+			"reason": reason, "auto": true,
+			"from": string(task.State), "to": string(updated.State),
+		},
+	})
 }
 
 func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) {
@@ -1322,6 +1770,10 @@ func (m *Module) pollActive(ctx context.Context) {
 		}
 		pane, ok := byID[paneID]
 		if !ok {
+			if run.Phase == "integrating" || run.Phase == "finishing" {
+				m.stopTask(ctx, run.TaskID, "agent pane disappeared during finishing", true)
+				continue
+			}
 			err := fmt.Errorf("pane no longer exists")
 			if m.autoRetryInfra(ctx, &run, err) {
 				continue
@@ -1341,17 +1793,21 @@ func (m *Module) pollActive(ctx context.Context) {
 				continue
 			}
 		}
-		if pane.AgentStatus == "working" && !run.Session.Busy {
+		if herdrPaneWorking(pane.AgentStatus) && !run.Session.Busy {
 			run.Session.Busy = true
 			if err := m.saveRun(ctx, &run); err != nil {
 				continue
 			}
 		}
+		if herdrPaneBlocked(pane.AgentStatus) && run.State == RunRunning && run.Phase == "running" {
+			m.failRun(ctx, &run, "agent is waiting for input; answer it in the session and retry")
+			continue
+		}
 		if run.State == RunRunning && run.Phase == "running" &&
-			(pane.AgentStatus == "idle" || pane.AgentStatus == "done") &&
+			herdrPaneFinished(pane, run.Session.Agent) &&
 			time.Since(run.UpdatedAt) >= m.idleDelay &&
 			(run.Session.Busy || m.busyGrace == 0 || time.Since(run.UpdatedAt) >= m.busyGrace) {
-			m.finishRun(ctx, &run)
+			m.scheduleFinish(ctx, run)
 		}
 	}
 }
@@ -1419,11 +1875,15 @@ func (m *Module) reconcile(ctx context.Context) {
 			continue
 		}
 		if paneID == "" || !ok {
+			if run.Phase == "integrating" || run.Phase == "finishing" {
+				m.stopTask(ctx, run.TaskID, "agent pane disappeared during finishing", true)
+				continue
+			}
 			m.failRun(ctx, &run, "interrupted: pane no longer exists")
 			continue
 		}
 		if run.Phase == "prompting" {
-			if pane.AgentStatus == "working" {
+			if herdrPaneWorking(pane.AgentStatus) {
 				run.Phase = "running"
 				_ = m.saveRun(ctx, &run)
 			} else {
@@ -1432,9 +1892,9 @@ func (m *Module) reconcile(ctx context.Context) {
 			}
 		}
 		if run.State == RunRunning && run.Phase == "running" &&
-			(pane.AgentStatus == "idle" || pane.AgentStatus == "done") &&
+			herdrPaneFinished(pane, run.Session.Agent) &&
 			time.Since(run.UpdatedAt) >= m.idleDelay {
-			m.finishRun(ctx, &run)
+			m.scheduleFinish(ctx, run)
 		}
 	}
 }
@@ -1447,6 +1907,13 @@ func (m *Module) reconcileRecovering(ctx context.Context, run *Run, pane herdrPa
 		m.interruptRun(ctx, run, "ACP session interrupted")
 		return
 	}
+	if run.Phase == "integrating" || run.Phase == "finishing" {
+		// The agent already finished and integration was interrupted by a
+		// restart. Keep the worktree/branch and hand the task to review so
+		// the person can inspect it instead of discarding or blocking it.
+		m.stopTask(ctx, run.TaskID, "integration interrupted by restart", true)
+		return
+	}
 	paneID := run.Session.PaneID
 	if paneID == "" || !paneExists {
 		m.interruptRun(ctx, run, "pane no longer exists")
@@ -1455,7 +1922,7 @@ func (m *Module) reconcileRecovering(ctx context.Context, run *Run, pane herdrPa
 	if run.Phase == "prompting" {
 		// A pane already working proves the prompt was accepted before the
 		// restart; keep observing the run instead of leaving it interrupted.
-		if pane.AgentStatus == "working" {
+		if herdrPaneWorking(pane.AgentStatus) {
 			run.Phase = "running"
 			_ = m.saveRun(ctx, run)
 			return
@@ -1467,7 +1934,7 @@ func (m *Module) reconcileRecovering(ctx context.Context, run *Run, pane herdrPa
 		m.interruptRun(ctx, run, "starting")
 		return
 	}
-	if pane.AgentStatus == "working" || pane.AgentStatus == "running" {
+	if herdrPaneWorking(pane.AgentStatus) || strings.EqualFold(pane.AgentStatus, "running") {
 		return
 	}
 	if run.Phase != "running" {
@@ -1475,9 +1942,9 @@ func (m *Module) reconcileRecovering(ctx context.Context, run *Run, pane herdrPa
 		return
 	}
 	if run.State == RunRunning && run.Phase == "running" &&
-		(pane.AgentStatus == "idle" || pane.AgentStatus == "done") &&
+		herdrPaneFinished(pane, run.Session.Agent) &&
 		time.Since(run.UpdatedAt) >= m.idleDelay {
-		m.finishRun(ctx, run)
+		m.scheduleFinish(ctx, *run)
 	}
 }
 
