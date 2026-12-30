@@ -540,8 +540,10 @@ type spaceForm struct {
 	Verify         string
 	Cleanup        string
 	AutoPush       bool
+	AutoPushTarget bool
 	AutoSchedule   bool
 	AutoCommit     bool
+	AutoMerge      bool
 	AutoRetry      bool
 	MaxAutoRetries string
 	Isolation      string
@@ -570,25 +572,27 @@ type spaceForm struct {
 	branchTouched bool
 	// nameTouched is true once the name was typed by the user (or when
 	// editing an existing space), so picking a folder stops auto-filling it.
-	nameTouched     bool
-	err             string
-	busy            bool
-	nameSig         *ui.Signal[string]
-	dirSig          *ui.Signal[string]
-	branchSig       *ui.Signal[string]
-	agentSig        *ui.Signal[string]
-	agentIDName     *ui.Signal[string]
-	concSig         *ui.Signal[string]
-	setupSig        *ui.Signal[string]
-	verifySig       *ui.Signal[string]
-	cleanupSig      *ui.Signal[string]
-	isoSig          *ui.Signal[string]
-	timeoutSig      *ui.Signal[string]
-	maxRetriesSig   *ui.Signal[string]
-	autoScheduleSig *ui.Signal[bool]
-	autoCommitSig   *ui.Signal[bool]
-	autoPushSig     *ui.Signal[bool]
-	autoRetrySig    *ui.Signal[bool]
+	nameTouched       bool
+	err               string
+	busy              bool
+	nameSig           *ui.Signal[string]
+	dirSig            *ui.Signal[string]
+	branchSig         *ui.Signal[string]
+	agentSig          *ui.Signal[string]
+	agentIDName       *ui.Signal[string]
+	concSig           *ui.Signal[string]
+	setupSig          *ui.Signal[string]
+	verifySig         *ui.Signal[string]
+	cleanupSig        *ui.Signal[string]
+	isoSig            *ui.Signal[string]
+	timeoutSig        *ui.Signal[string]
+	maxRetriesSig     *ui.Signal[string]
+	autoScheduleSig   *ui.Signal[bool]
+	autoCommitSig     *ui.Signal[bool]
+	autoPushSig       *ui.Signal[bool]
+	autoMergeSig      *ui.Signal[bool]
+	autoPushTargetSig *ui.Signal[bool]
+	autoRetrySig      *ui.Signal[bool]
 }
 
 // agentForm is the agent create/edit form's state, mirroring spaceForm.
@@ -2616,8 +2620,8 @@ func spaceFormDialogKey(sf *spaceForm) string {
 	fmt.Fprintf(&b, "|m:%s:%d:%t", sf.modelsFor, len(sf.models), sf.modelsBusy)
 	fmt.Fprintf(&b, "|iso:%s", sf.Isolation)
 	fmt.Fprintf(&b, "|dl:%s", sf.Delivery)
-	fmt.Fprintf(&b, "|flags:%t%t%t%t",
-		sf.AutoSchedule, sf.AutoCommit, sf.AutoPush, sf.AutoRetry)
+	fmt.Fprintf(&b, "|flags:%t%t%t%t%t%t",
+		sf.AutoSchedule, sf.AutoCommit, sf.AutoPush, sf.AutoMerge, sf.AutoPushTarget, sf.AutoRetry)
 	fmt.Fprintf(&b, "|ag:%s", sf.AgentID)
 	return b.String()
 }
@@ -2741,7 +2745,7 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
 	}
 	for _, r := range t.runs {
-		fmt.Fprintf(&b, "r:%s:%s:%s:%s:%t:%s:%s;", r.ID, r.State, r.Delivery.CandidateSHA, r.Delivery.Integration, r.Delivery.Pushed, r.Workspace.WorkspaceID, r.Delivery.Note)
+		fmt.Fprintf(&b, "r:%s:%s:%s:%s:%t:%t:%s:%s;", r.ID, r.State, r.Delivery.CandidateSHA, r.Delivery.Integration, r.Delivery.BranchPushed, r.Delivery.Pushed, r.Workspace.WorkspaceID, r.Delivery.Note)
 	}
 	if n := len(t.events); n > 0 {
 		fmt.Fprintf(&b, "v:%d:%d;", n, t.events[n-1].Seq)
@@ -4649,7 +4653,10 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 			return
 		}
-		ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0))
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			a.taskProgressRing(t, *d, 22)
+			ui.Text(d.Title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
+		})
 		a.taskDetailActions(t)
 	})
 	if d == nil {
@@ -5517,6 +5524,9 @@ func (a *App) taskDetailDelivery(t *tasksOverview) {
 		iconName, ink := a.taskIntegrationTone(r.Delivery.Integration)
 		chips = append(chips, chip{iconName, S("tasks.integration." + r.Delivery.Integration), ink})
 	}
+	if r.Delivery.BranchPushed {
+		chips = append(chips, chip{"arrow-up", S("tasks.delivery.branchPushed"), a.pal.Done})
+	}
 	if r.Delivery.Pushed {
 		chips = append(chips, chip{"arrow-up", S("tasks.delivery.pushed"), a.pal.Done})
 	}
@@ -5736,6 +5746,9 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 			}
 			if run.Delivery.Integration != "" && run.Delivery.Integration != "not_applicable" {
 				meta = append(meta, S("tasks.integration."+run.Delivery.Integration))
+			}
+			if run.Delivery.BranchPushed {
+				meta = append(meta, S("tasks.delivery.branchPushed"))
 			}
 			if run.Delivery.Pushed {
 				meta = append(meta, S("tasks.delivery.pushed"))
@@ -6057,6 +6070,8 @@ func (a *App) openSpaceForm(id string) {
 	sf.AutoSchedule = true
 	sf.AutoCommit = true
 	sf.AutoPush = false
+	sf.AutoMerge = false
+	sf.AutoPushTarget = false
 	sf.AutoRetry = false
 	sf.MaxAutoRetries = "2"
 	sf.Delivery = "manual"
@@ -6100,8 +6115,10 @@ func (a *App) openSpaceForm(id string) {
 			sf.Instructions = sp.Instructions
 			sf.Delivery = tasks.DeliveryFor(tasks.Task{}, sp)
 			sf.AutoPush = sp.AutoPush
+			sf.AutoPushTarget = sp.AutoPushTarget
 			sf.AutoSchedule = sp.AutoSchedule
 			sf.AutoCommit = sp.AutoCommit
+			sf.AutoMerge = sp.AutoMerge || sp.Delivery == "auto"
 			sf.AutoRetry = sp.AutoRetry
 			if sp.MaxAutoRetries > 0 {
 				sf.MaxAutoRetries = strconv.Itoa(sp.MaxAutoRetries)
@@ -6139,6 +6156,8 @@ func (a *App) openSpaceForm(id string) {
 	sf.autoScheduleSig = ui.NewSignal(sf.AutoSchedule)
 	sf.autoCommitSig = ui.NewSignal(sf.AutoCommit)
 	sf.autoPushSig = ui.NewSignal(sf.AutoPush)
+	sf.autoMergeSig = ui.NewSignal(sf.AutoMerge)
+	sf.autoPushTargetSig = ui.NewSignal(sf.AutoPushTarget)
 	sf.autoRetrySig = ui.NewSignal(sf.AutoRetry)
 	t.sf = sf
 	t.spaceEdit = id
@@ -6534,10 +6553,18 @@ func (a *App) saveSpace() {
 	if delivery != "auto" && delivery != "manual" && delivery != "none" {
 		delivery = "manual"
 	}
-	// The unified delivery mode is the source of truth; the legacy switches
-	// travel along so an older server agrees with the same choice.
+	autoMerge := sf.AutoMerge || delivery == "auto"
+	switch {
+	case delivery == "none" && !autoMerge:
+		// Keep research/question spaces as no-delivery.
+	case autoMerge:
+		delivery = "auto"
+	default:
+		delivery = "manual"
+	}
+	// The unified delivery mode travels along so an older server agrees with
+	// the same choice.
 	humanReview := delivery == "manual"
-	autoMerge := delivery == "auto"
 	fields := map[string]any{
 		"name":             name,
 		"base_dir":         dir,
@@ -6554,6 +6581,7 @@ func (a *App) saveSpace() {
 		"auto_commit":      sf.AutoCommit,
 		"auto_merge":       autoMerge,
 		"auto_push":        sf.AutoPush,
+		"auto_push_target": sf.AutoPushTarget,
 		"auto_retry":       sf.AutoRetry,
 		"max_auto_retries": maxRetries,
 		"human_review":     humanReview,
@@ -7241,6 +7269,12 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	if sf.autoPushSig == nil {
 		sf.autoPushSig = ui.NewSignal(sf.AutoPush)
 	}
+	if sf.autoMergeSig == nil {
+		sf.autoMergeSig = ui.NewSignal(sf.AutoMerge)
+	}
+	if sf.autoPushTargetSig == nil {
+		sf.autoPushTargetSig = ui.NewSignal(sf.AutoPushTarget)
+	}
 	if sf.autoRetrySig == nil {
 		sf.autoRetrySig = ui.NewSignal(sf.AutoRetry)
 	}
@@ -7251,7 +7285,8 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	isoSig, timeoutSig := sf.isoSig, sf.timeoutSig
 	maxRetriesSig := sf.maxRetriesSig
 	deliverySig, advancedSig := sf.deliverySig, sf.advancedSig
-	autoScheduleSig, autoCommitSig, autoPushSig, autoRetrySig := sf.autoScheduleSig, sf.autoCommitSig, sf.autoPushSig, sf.autoRetrySig
+	autoScheduleSig, autoCommitSig, autoPushSig := sf.autoScheduleSig, sf.autoCommitSig, sf.autoPushSig
+	autoMergeSig, autoPushTargetSig, autoRetrySig := sf.autoMergeSig, sf.autoPushTargetSig, sf.autoRetrySig
 	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) {
 		if v != sf.Name {
 			sf.Name = v
@@ -7305,6 +7340,15 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	ui.Watch(func() bool { return autoScheduleSig.Get() }, func(v, _ bool) { sf.AutoSchedule = v })
 	ui.Watch(func() bool { return autoCommitSig.Get() }, func(v, _ bool) { sf.AutoCommit = v })
 	ui.Watch(func() bool { return autoPushSig.Get() }, func(v, _ bool) { sf.AutoPush = v })
+	ui.Watch(func() bool { return autoMergeSig.Get() }, func(v, _ bool) {
+		sf.AutoMerge = v
+		if v {
+			sf.Delivery = "auto"
+		} else if sf.Delivery != "none" {
+			sf.Delivery = "manual"
+		}
+	})
+	ui.Watch(func() bool { return autoPushTargetSig.Get() }, func(v, _ bool) { sf.AutoPushTarget = v })
 	ui.Watch(func() bool { return autoRetrySig.Get() }, func(v, _ bool) { sf.AutoRetry = v })
 	ui.Watch(func() bool { return advancedSig.Get() }, func(v, _ bool) { sf.advancedOpen = v })
 	titleKey := "tasks.space.edit"
@@ -7529,14 +7573,9 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 					})
 				}
 				twoCol(isolationColumn, concurrencyColumn)
-				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					delField := a.taskSelectField("tasks.space.delivery", deliverySig, func() []string {
-						return labelsOf(spaceDeliveryChoices, deliveryChoiceLabel)
-					})
-					delField.Children(func() {
-						a.spaceHint(S("tasks.space.deliveryHint"))
-					})
-				})
+				// Branch flow, split into four independent switches: commit and
+				// push the task's feature branch, merge it into the target branch,
+				// then push the target branch after the merge completes.
 				autoCommitColumn := func() {
 					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 						ui.Checkbox(autoCommitSig, S("tasks.space.autoCommit")).Style(s.FontSize(12))
@@ -7547,12 +7586,25 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 						ui.Checkbox(autoPushSig, S("tasks.space.autoPush")).Style(s.FontSize(12))
 						a.spaceHint(S("tasks.space.autoPushHint"))
-						if sf.repo != nil && sf.repo.IsRepo && len(sf.repo.Remotes) == 0 {
-							a.spaceHint(S("tasks.space.autoPushNoRemote"))
-						}
 					})
 				}
 				twoCol(autoCommitColumn, autoPushColumn)
+				autoMergeColumn := func() {
+					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+						ui.Checkbox(autoMergeSig, S("tasks.space.autoMerge")).Style(s.FontSize(12))
+						a.spaceHint(S("tasks.space.autoMergeHint"))
+					})
+				}
+				autoPushTargetColumn := func() {
+					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+						ui.Checkbox(autoPushTargetSig, S("tasks.space.autoPushTarget")).Style(s.FontSize(12))
+						a.spaceHint(S("tasks.space.autoPushTargetHint"))
+					})
+				}
+				twoCol(autoMergeColumn, autoPushTargetColumn)
+				if sf.repo != nil && sf.repo.IsRepo && len(sf.repo.Remotes) == 0 {
+					a.spaceHint(S("tasks.space.autoPushNoRemote"))
+				}
 
 				// Advanced: operator settings, folded away by default so the
 				// ordinary flow only shows the settings that matter.

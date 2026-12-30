@@ -183,7 +183,7 @@ func TestACPAgentRunPermissionsModelAndReply(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(context.Background(), Space{
 		Name: "demo", BaseDir: repo, Agent: "acp", AgentArgs: "unix:" + sock, Model: "model-a",
-		TargetBranch: "main", Concurrency: 1, Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		TargetBranch: "main", Concurrency: 1, Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestACPDshProfileUsesStdioACP(t *testing.T) {
 	st, mod, _ := startScheduler(t, "")
 	sp, err := st.CreateSpace(context.Background(), Space{
 		Name: "demo", BaseDir: repo, Agent: "dsh", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -43,7 +43,7 @@ CLI — `-server`, `-token` and `-json` work before or after the subcommand:
 
 ```sh
 roostd tasks spaces create -name <name> -base-dir <repo> -agent <kind> -branch <target> \
-        [-concurrency 2] [-remote origin] [-auto-push] [-manual-accept] \
+        [-concurrency 2] [-remote origin] [-auto-push] [-auto-push-target] [-auto-merge] [-manual-accept] \
         [-instructions "workspace prompt"] [-delivery auto|manual|none]
 roostd tasks spaces list | get <id> | delete <id>
 roostd tasks create -space <space> -title <title> [-body …] [-acceptance …] [-priority N] [-deps id,id]

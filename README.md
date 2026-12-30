@@ -165,18 +165,20 @@ delivers the exact candidate commit you reviewed.
 - A space names the repo, the target branch, the bot (a saved bot or a kind/model/extra
   arguments configured for this space), a workspace-level prompt prepended to every task
   in plain text (so it works with pi, codex, claude and other bot tools alike), the
-  concurrency limit, the **delivery** mode (`auto` merges into the target branch, `manual`
-  waits for your approval, `none` keeps the result as an answer), and optional
-  `setup` / `verify` / `cleanup` hooks. Spaces are created, edited and deleted in the Tasks
-  page itself (Spaces → New / Edit / Delete); on desktop the form is a card over the Tasks
-  window. Pick the folder first (browse the server's directories or paste a path); the
-  space is named after the folder until you rename it, and branches, bots and models are
-  editable drop-downs. The form groups repository, bot, workspace instructions and
-  execution & delivery in a two-column layout on wide windows; execution & delivery pairs
-  **Auto commit** with **Auto push** (push the merged or directly committed result to the
-  remote right away, defaulting to origin). Hooks, auto-schedule, auto-retry and timeout live
-  under a folded **Advanced settings** section that opens by itself when an existing space
-  already uses them. The CLI does the same over the API.
+  concurrency limit, branch delivery switches, and optional `setup` / `verify` / `cleanup`
+  hooks. Branch delivery is split into four independent switches: **Auto commit** and
+  **Auto push** act on the task's feature branch, **Auto merge** merges that branch into
+  the target branch, and **Push after merge** pushes the target branch once the merge
+  completes. Spaces are created, edited and deleted in the Tasks page itself
+  (Spaces → New / Edit / Delete); on desktop the form is a card over the Tasks window.
+  Pick the folder first (browse the server's directories or paste a path); the space is
+  named after the folder until you rename it, and branches, bots and models are editable
+  drop-downs. The form groups repository, bot, workspace instructions and execution &
+  delivery in a two-column layout on wide windows; the four branch switches sit in a
+  compact two-by-two grid. Hooks, auto-schedule, auto-retry and timeout live under a folded
+  **Advanced settings** section that opens by itself when an existing space already uses
+  them. The `delivery` field (`auto` / `manual` / `none`) remains available through the API
+  and CLI and can still be overridden per ticket. The CLI does the same over the API.
 - A ticket can be created, edited (the title is optional — the first line of the body is used
   when it is empty — plus body, acceptance, priority) and driven through its states from the
   Tasks page, alongside the state actions. A new ticket is queued right away unless you untick

@@ -3,6 +3,7 @@ package tasks
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"time"
@@ -52,6 +53,32 @@ func writeStoreError(w http.ResponseWriter, err error) {
 	default:
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 	}
+}
+
+// decodeSpaceJSON decodes a Space body and remembers which keys it named,
+// so explicit false values survive defaulting during normalization.
+func decodeSpaceJSON(r *http.Request, sp *Space) error {
+	if r.Body == nil {
+		return errors.New("empty body")
+	}
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	type alias Space
+	var a alias
+	if err := json.Unmarshal(data, &a); err != nil {
+		return err
+	}
+	*sp = Space(a)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err == nil {
+		sp.jsonFields = make(map[string]bool, len(fields))
+		for k := range fields {
+			sp.jsonFields[k] = true
+		}
+	}
+	return nil
 }
 
 func decodeJSON(r *http.Request, v any) error {
@@ -108,7 +135,7 @@ func newHandler(st *Store, mod *Module) http.Handler {
 			writeJSON(w, http.StatusOK, map[string]any{"spaces": spaces})
 		case http.MethodPost:
 			var sp Space
-			if err := decodeJSON(r, &sp); err != nil {
+			if err := decodeSpaceJSON(r, &sp); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
 				return
 			}
@@ -163,7 +190,7 @@ func newHandler(st *Store, mod *Module) http.Handler {
 			writeJSON(w, http.StatusOK, map[string]any{"space": sp})
 		case http.MethodPatch:
 			var sp Space
-			if err := decodeJSON(r, &sp); err != nil {
+			if err := decodeSpaceJSON(r, &sp); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
 				return
 			}

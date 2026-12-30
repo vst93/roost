@@ -137,7 +137,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 11 {
+	if version >= 12 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -303,6 +303,23 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("tasks: migrate v11 space max_auto_retries: %w", err)
 		}
 		if _, err := tx.Exec(`PRAGMA user_version = 11`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
+	}
+	if version < 12 {
+		if _, err := tx.Exec(`ALTER TABLE task_spaces ADD COLUMN auto_push_target INTEGER NOT NULL DEFAULT 0`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v12 space auto_push_target: %w", err)
+		}
+		// Older rows used auto_push for the target-branch push after merge.
+		// Preserve that behavior as the explicit target switch and start the
+		// new feature-branch switch off.
+		if _, err := tx.Exec(`UPDATE task_spaces SET auto_push_target = auto_push, auto_push = 0 WHERE auto_push = 1`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v12 auto push split: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 12`); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("tasks: set user_version: %w", err)
 		}
@@ -537,9 +554,34 @@ func normalizeSpace(sp *Space) error {
 	if sp.Delivery != "" && !validDelivery(sp.Delivery) {
 		return ValidationError{Field: "delivery", Problem: "must be auto, manual or none"}
 	}
-	if sp.Delivery != "" {
-		// The explicit delivery mode is authoritative; keep the older
-		// switches in step so a client on either vocabulary agrees.
+	autoMergeExplicit := sp.fieldSet("auto_merge")
+	humanExplicit := sp.fieldSet("human_review")
+	switch {
+	case autoMergeExplicit:
+		// The explicit auto-merge switch is authoritative for new clients;
+		// keep delivery/human_review in step for legacy readers.
+		switch {
+		case sp.Delivery == "none":
+			sp.AutoMerge = false
+			sp.HumanReview = false
+			sp.ManualAccept = false
+		case sp.AutoMerge && sp.HumanReview && humanExplicit:
+			// Wait for approval, then merge on accept.
+			sp.Delivery = "manual"
+			sp.ManualAccept = true
+		case sp.AutoMerge:
+			sp.Delivery = "auto"
+			sp.ManualAccept = false
+			if !humanExplicit {
+				sp.HumanReview = false
+			}
+		default:
+			sp.Delivery = "manual"
+			sp.ManualAccept = true
+			sp.HumanReview = true
+		}
+	case sp.Delivery != "":
+		// Legacy delivery-only clients: keep the older switches in step.
 		sp.ManualAccept = sp.Delivery == "manual"
 		sp.HumanReview = sp.Delivery == "manual"
 		sp.AutoMerge = sp.Delivery == "auto"
@@ -582,12 +624,24 @@ func applySpaceDefaults(sp *Space) {
 		return
 	}
 	sp.Isolation = "direct"
-	sp.AutoSchedule = true
-	sp.AutoCommit = true
-	sp.AutoMerge = false
-	sp.HumanReview = true
-	sp.AutoRetry = false
-	sp.MaxAutoRetries = defaultMaxAutoRetries
+	if !sp.fieldSet("auto_schedule") {
+		sp.AutoSchedule = true
+	}
+	if !sp.fieldSet("auto_commit") {
+		sp.AutoCommit = true
+	}
+	if !sp.fieldSet("auto_merge") {
+		sp.AutoMerge = false
+	}
+	if !sp.fieldSet("human_review") && !sp.fieldSet("auto_merge") {
+		sp.HumanReview = true
+	}
+	if !sp.fieldSet("auto_retry") {
+		sp.AutoRetry = false
+	}
+	if sp.MaxAutoRetries == 0 {
+		sp.MaxAutoRetries = defaultMaxAutoRetries
+	}
 }
 
 // CreateSpace normalizes, validates and inserts a task space.
@@ -617,10 +671,10 @@ func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
 	sp.UpdatedAt = now
 	_, err = s.db.ExecContext(ctx, `INSERT INTO task_spaces(
 		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
-		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		remote, auto_push, auto_push_target, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.Instructions, sp.TargetBranch, sp.Concurrency,
-		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
+		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.AutoPushTarget), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
 		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), sp.MaxAutoRetries, sp.TimeoutSeconds, string(hooks), boolInt(sp.Archived), sp.Revision,
 		formatTime(sp.CreatedAt), formatTime(sp.UpdatedAt))
 	if err != nil {
@@ -641,7 +695,7 @@ func boolInt(b bool) int {
 func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT
 		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
-		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at,
+		remote, auto_push, auto_push_target, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at,
 		(SELECT COUNT(*) FROM tasks tk WHERE tk.space_id = task_spaces.id AND tk.state = 'running') AS running
 		FROM task_spaces ORDER BY created_at, id`)
 	if err != nil {
@@ -666,7 +720,7 @@ func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 func (s *Store) GetSpace(ctx context.Context, id string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
 		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
-		remote, auto_push, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at,
+		remote, auto_push, auto_push_target, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at,
 		(SELECT COUNT(*) FROM tasks tk WHERE tk.space_id = task_spaces.id AND tk.state = 'running') AS running
 		FROM task_spaces WHERE id = ?`, id)
 	sp, err := scanSpace(row)
@@ -683,7 +737,7 @@ type scanner interface {
 func scanSpace(sc scanner) (Space, error) {
 	var (
 		sp                                                          Space
-		autoPush, manualAccept                                      int
+		autoPush, autoPushTarget, manualAccept                      int
 		autoSchedule, autoCommit, autoMerge, humanReview, autoRetry int
 		archived                                                    int
 		hooks                                                       string
@@ -691,13 +745,14 @@ func scanSpace(sc scanner) (Space, error) {
 	)
 	if err := sc.Scan(
 		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.AgentID, &sp.Model, &sp.AgentArgs, &sp.Instructions, &sp.TargetBranch,
-		&sp.Concurrency, &sp.Remote, &autoPush, &manualAccept, &sp.Delivery, &sp.Isolation,
+		&sp.Concurrency, &sp.Remote, &autoPush, &autoPushTarget, &manualAccept, &sp.Delivery, &sp.Isolation,
 		&autoSchedule, &autoCommit, &autoMerge, &humanReview, &autoRetry, &sp.MaxAutoRetries, &sp.TimeoutSeconds, &hooks, &archived, &sp.Revision,
 		&createdAt, &updatedAt, &sp.Running,
 	); err != nil {
 		return Space{}, err
 	}
 	sp.AutoPush = autoPush != 0
+	sp.AutoPushTarget = autoPushTarget != 0
 	sp.ManualAccept = manualAccept != 0
 	sp.AutoSchedule = autoSchedule != 0
 	sp.AutoCommit = autoCommit != 0
@@ -738,10 +793,10 @@ func (s *Store) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 	now := nowUTC()
 	res, err := s.db.ExecContext(ctx, `UPDATE task_spaces SET
 		name=?, executor=?, target=?, base_dir=?, agent=?, agent_id=?, model=?, agent_args=?, instructions=?, target_branch=?, concurrency=?,
-		remote=?, auto_push=?, manual_accept=?, delivery=?, isolation=?, auto_schedule=?, auto_commit=?, auto_merge=?, human_review=?, auto_retry=?, max_auto_retries=?, timeout_seconds=?, hooks=?, archived=?, revision=revision+1, updated_at=?
+		remote=?, auto_push=?, auto_push_target=?, manual_accept=?, delivery=?, isolation=?, auto_schedule=?, auto_commit=?, auto_merge=?, human_review=?, auto_retry=?, max_auto_retries=?, timeout_seconds=?, hooks=?, archived=?, revision=revision+1, updated_at=?
 		WHERE id=? AND revision=?`,
 		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.Instructions, sp.TargetBranch, sp.Concurrency,
-		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
+		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.AutoPushTarget), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
 		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), sp.MaxAutoRetries, sp.TimeoutSeconds, string(hooks), boolInt(sp.Archived), formatTime(now),
 		sp.ID, sp.Revision)
 	if err != nil {

@@ -101,3 +101,15 @@ func TestTaskProgressLabelMarksBlocked(t *testing.T) {
 		t.Fatalf("blocked label = %q, want %q", got, want)
 	}
 }
+
+func TestTaskProgressColorFollowsWholeRingStage(t *testing.T) {
+	a, _ := sidebarTestApp(t)
+	seen := map[any]taskProgressStage{}
+	for stage := taskProgressCreated; stage < taskProgressStages; stage++ {
+		c := a.taskProgressColor(stage)
+		if prev, dup := seen[c]; dup {
+			t.Fatalf("stage %d reuses colour of stage %d; each stage should shift the whole ring's colour", stage, prev)
+		}
+		seen[c] = stage
+	}
+}

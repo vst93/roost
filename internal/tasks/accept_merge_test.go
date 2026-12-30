@@ -43,7 +43,7 @@ func TestAcceptMovesTaskToDoneWithoutMerging(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "accept", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoMerge: false,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true, AutoMerge: false,
 		Hooks: Hooks{Verify: "true"},
 	})
 	if err != nil {
@@ -106,7 +106,7 @@ func TestAcceptMergesWhenAutoMergeOn(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "accept-merge", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoMerge: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true, AutoMerge: true,
 		Hooks: Hooks{Verify: "test ! -e incompatible"},
 	})
 	if err != nil {
@@ -193,7 +193,7 @@ func TestMergeActionConflictSetsConflict(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "conflict", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoMerge: false,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true, AutoMerge: false,
 		Hooks: Hooks{Verify: "true"},
 	})
 	if err != nil {
@@ -265,7 +265,7 @@ func TestPushActionRequiresRemote(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "push", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: false, AutoMerge: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: false, AutoMerge: true,
 		Hooks: Hooks{Verify: "true"},
 	})
 	if err != nil {
@@ -357,7 +357,7 @@ func TestManualMergeAfterAcceptCleansUp(t *testing.T) {
 	st, mod, dir := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "manual-merge", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoMerge: false,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true, AutoMerge: false,
 		Hooks: Hooks{Verify: "true"},
 	})
 	if err != nil {
@@ -455,7 +455,7 @@ func TestManualMergeDeletesBranchWhenTargetNotCheckedOut(t *testing.T) {
 	st, mod, dir := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "other-head", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoMerge: false,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true, AutoMerge: false,
 		Hooks: Hooks{Verify: "true"},
 	})
 	if err != nil {
@@ -519,7 +519,7 @@ func TestMergeCompletesAfterClientTimeout(t *testing.T) {
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "slow-merge", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoSchedule: true, HumanReview: true, AutoMerge: false,
+		Isolation: "worktree", AutoSchedule: true, AutoCommit: true, HumanReview: true, AutoMerge: false,
 		Hooks: Hooks{Verify: "sleep 0.3; test ! -e broken"},
 	})
 	if err != nil {
