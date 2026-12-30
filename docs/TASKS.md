@@ -118,7 +118,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - `GET|PATCH|DELETE /v1/task-spaces/{id}`；PATCH 体带 `revision`，过期 → 409；删除时有未完成任务 → 409
 - `GET /v1/tasks?space_id=&state=&limit=&cursor=` → `{"tasks":[…],"next":""}`；`POST /v1/tasks` → 201
 - `GET|PATCH /v1/tasks/{id}` → `{"task":{…},"runs":[…]}`
-- `POST /v1/tasks/{id}/{comment,steer,start,cancel,retry,approve,reopen}`
+- `POST /v1/tasks/{id}/{comment,steer,start,cancel,retry,approve,reopen,followup,resolve_conflict}`
 - `GET /v1/task-events?after=<seq>&task_id=` → `{"events":[…],"last":<seq>}`
 - 错误统一 `{"error":{"code":"invalid|not_found|conflict|unsupported|internal","message":"…"}}`，状态码 400/404/409/501/500。
 
@@ -143,13 +143,15 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - 队列：可调度 = `state=queued`、所有 deps 都是 `done`、无未结束 Run、空间与全局并发未满（全局默认 4，空间取 `concurrency`）；
   顺序 priority 降序 → created_at 升序 → id。降低上限不杀运行中任务。
 - 事件：`task.created` `task.state` `run.state` `task.comment` `task.steer`（payload `{text,delivered}`）
-  `task.steer.delivered` `delivery.*`。`GET /v1/task-events?after=<seq>&task_id=&space_id=&limit=` → `{"events":[…],"last":N}`。
+  `task.steer.delivered` `task.comment.delivered` `delivery.*`。`GET /v1/task-events?after=<seq>&task_id=&space_id=&limit=` → `{"events":[…],"last":N}`。
 - `steer` 绑定当时的 `run_id`，仅在该轮首条提示发送完成后投递。HTTP 成功表示已记录；`task.steer.delivered` 的 `steer_seq` 匹配原事件才是送达回执。未投递的指导不会转给下一轮。
 - `followup`、`request_changes` 和 `reject` 将任务重新排队时，状态变化、手动重试（仅阻塞时）与补充说明在同一事务提交。
+  复用同一 Agent 会话的下一轮只发送尚未送达的新留言（`task.comment.delivered` 记录回执），不再重发任务描述与旧指令；
+  新会话才带完整任务 prompt。
 - 追加 API：`POST /v1/tasks`（201 `{"task":…}`，体 `{space_id,title,body?,acceptance?,priority?,deps?}`）、
   `GET /v1/tasks?space_id=&state=&limit=&cursor=`（created_at 降序，`{"tasks":[…],"next":""}`）、
   `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、
-  `POST /v1/tasks/{id}/{comment,start,cancel,retry,reopen,approve,steer}`（comment/steer 体 `{"text":…}`，
+  `POST /v1/tasks/{id}/{comment,start,cancel,retry,reopen,approve,steer,followup,resolve_conflict}`（comment/steer/followup 体 `{"text":…}`，
   返回 `{"event":…}`；其余返回 `{"task":…}`；steer 无运行中 Run → 409）。`approve`、`accept` 触发合并时及手动 `merge` 时，
   请求体 `{"candidate_sha":…}` 必须匹配最后一次 Run 的 `delivery.candidate_sha`，否则 409。无候选或不合并的验收无需 SHA。
 - 校验：title 1..200 字符；deps 必须是同空间已存在的任务、不能含自己、不能成环；非法 → 400 invalid。
@@ -470,3 +472,16 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `CLAUDE_CODE_SANDBOXED=1` 跳过首次文件夹信任；hermes/gemini 使用 `--yolo`。
 - **取消与超时**：ACP 运行注册到 Tasks 取消表，用户取消会发送 `session/cancel` 并结束子进程；空间超时同样
   记录 `run.timeout` 并按 auto-retry 规则处理。轮询与启动恢复不会把 ACP 运行误判为丢失的 herdr pane。
+
+## ADR-19 冲突交给当前会话解决、续聊只发新内容
+
+- **冲突提示新增「让 AI 解决」**：详情页合并冲突块在「打开会话 / 重试合并」旁增加 `resolve_conflict` 动作
+  （`POST /v1/tasks/{id}/resolve_conflict`）。服务端确认最后一次 Run 的 `delivery.integration=conflict` 且原会话仍可用
+  （herdr pane 仍在且不处于 working/blocked，或 ACP 会话可恢复），把一条要求合并目标分支并解决冲突的 prompt
+  作为 follow-up 排入队列；不新建会话，调度器复用同一 pane/worktree 发送该 prompt，Agent 完成后照常提交、
+  验证并重新合并。任务正在排队或执行时拒绝重复触发。
+- **连续对话只发新输入**：复用同一会话（herdr pane 仍承载同一 Agent，或 ACP 成功 resume）时，`promptForRun`
+  只发送尚未送达的 `task.comment` 文本（冲突解决 prompt 也走这条路径），送达后写入 `task.comment.delivered` 回执；
+  不再把任务标题、描述、验收标准、工作空间/Agent 指令和历史 notes 重发一遍。新建会话或 ACP 无法恢复时仍发送完整 prompt。
+- **测试**：`TestFollowupSendsOnlyNewInputInSameSession`、`TestResolveConflictPromptsExistingSessionAndMerges`
+  覆盖只发新输入、同会话冲突解决后自动合并以及无冲突时 409；客户端 `TestTaskDetailConflictResolvesWithAI` 覆盖按钮点击。

@@ -3795,6 +3795,67 @@ func TestTaskDetailConflictShowsRetry(t *testing.T) {
 	})
 }
 
+func TestTaskDetailConflictResolvesWithAI(t *testing.T) {
+	var resolveCalls int32
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/v1/tasks/t1" && r.Method == http.MethodGet:
+			state := tasks.StateReview
+			if atomic.LoadInt32(&resolveCalls) > 0 {
+				state = tasks.StateQueued
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"task": tasks.Task{ID: "t1", SpaceID: "s1", Title: "conflicted", State: state, Revision: 1},
+				"runs": []tasks.Run{{
+					ID: "r1", TaskID: "t1", State: tasks.RunDone,
+					Session:   tasks.SessionRef{PaneID: "pn_1"},
+					Workspace: tasks.Workspace{WorkspaceID: "ws_1"},
+					Delivery:  tasks.Delivery{CandidateSHA: "cand", Integration: "conflict", Note: "merge conflict: CONFLICT (content)"},
+				}},
+			})
+		case r.URL.Path == "/v1/tasks/t1/resolve_conflict" && r.Method == http.MethodPost:
+			atomic.AddInt32(&resolveCalls, 1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: "t1", State: tasks.StateQueued}})
+		case r.URL.Path == "/v1/task-events":
+			_, _ = w.Write([]byte(`{"events":[],"last":0}`))
+		case r.URL.Path == "/v1/tasks/t1/changes":
+			_, _ = w.Write([]byte(`{"changes":{"git":false}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer svc.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "s1", loaded: true}
+	a.screen.Set(ScreenTasks)
+
+	a.openTaskDetail("t1")
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil && len(a.tasks.runs) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.conflict.resolve")) {
+		t.Fatalf("detail missing AI conflict action; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.conflict.resolve")); err != nil {
+		t.Fatalf("click resolve conflict: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return atomic.LoadInt32(&resolveCalls) > 0
+	})
+}
+
 func TestTasksPhoneShowsStats(t *testing.T) {
 	var mu sync.Mutex
 	var patches []map[string]any

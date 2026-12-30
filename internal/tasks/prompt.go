@@ -71,6 +71,35 @@ func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 	return b.String()
 }
 
+// buildConflictPrompt asks the task's existing agent session to resolve the
+// merge conflict between the task branch and the target branch.
+func buildConflictPrompt(sp Space, run Run) string {
+	var b strings.Builder
+	target := spaceTarget(sp)
+	b.WriteString("The task branch could not be merged into ")
+	b.WriteString(target)
+	b.WriteString(" because of a merge conflict.\n\n")
+	if note := strings.TrimSpace(truncateRunes(run.Delivery.Note, 600)); note != "" {
+		b.WriteString("Merge result:\n")
+		b.WriteString(note)
+		b.WriteString("\n\n")
+	}
+	b.WriteString("In the current worktree")
+	if run.Workspace.Path != "" {
+		b.WriteString(" (")
+		b.WriteString(run.Workspace.Path)
+		if run.Workspace.Branch != "" {
+			b.WriteString(" on ")
+			b.WriteString(run.Workspace.Branch)
+		}
+		b.WriteString(")")
+	}
+	b.WriteString(", merge ")
+	b.WriteString(target)
+	b.WriteString(" into the task branch, resolve all conflicts while keeping both sides' intended changes, and commit the result. Do not push. When you are done, stop and give a short summary of what changed.")
+	return b.String()
+}
+
 // truncateRunes keeps at most n runes of s.
 func truncateRunes(s string, n int) string {
 	r := []rune(s)

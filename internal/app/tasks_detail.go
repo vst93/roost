@@ -380,7 +380,7 @@ func (a *App) taskDetailEvents(t *tasksOverview) {
 	var visible []tasks.Event
 	for i := len(t.events) - 1; i >= 0; i-- {
 		ev := t.events[i]
-		if ev.Kind == "task.steer.delivered" {
+		if ev.Kind == "task.steer.delivered" || ev.Kind == "task.comment.delivered" {
 			continue
 		}
 		if t.eventFilter == "messages" && !taskMessage(ev.Kind) || t.eventFilter == "issues" && !taskIssue(ev) {
@@ -435,7 +435,7 @@ func (a *App) taskEventLook(kind string) (string, s.Color) {
 		return S("tasks.ev.comment"), a.pal.Text2
 	case "task.steer":
 		return S("tasks.ev.steer"), a.pal.Text2
-	case "task.steer.delivered":
+	case "task.steer.delivered", "task.comment.delivered":
 		return S("tasks.ev.delivered"), a.pal.Text3
 	case "task.retry":
 		return S("tasks.ev.retryLabel"), a.pal.Working

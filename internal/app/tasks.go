@@ -5189,7 +5189,7 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 			if expanded {
 				found := false
 				for _, ev := range t.events {
-					if ev.RunID == run.ID && ev.Kind != "task.steer.delivered" {
+					if ev.RunID == run.ID && ev.Kind != "task.steer.delivered" && ev.Kind != "task.comment.delivered" {
 						found = true
 						a.taskTimelineRow(t, ev, true)
 					}
@@ -5377,6 +5377,9 @@ func (a *App) taskDetailConflict(t *tasksOverview) {
 				ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 			}
 			ui.Text(S("tasks.conflict.hint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(3))
+			inFlight := t.detail != nil && (t.detail.State == tasks.StateQueued ||
+				t.detail.State == tasks.StateRunning || t.detail.State == tasks.StateIntegrating)
+			hasSession := last.Workspace.WorkspaceID != "" || last.Session.Session != ""
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				if last.Workspace.WorkspaceID != "" {
 					ob := a.button(S("tasks.action.openSession")).Disabled(t.busy)
@@ -5387,7 +5390,16 @@ func (a *App) taskDetailConflict(t *tasksOverview) {
 						a.openTaskSession(t)
 					})
 				}
-				rb := a.button(S("tasks.conflict.retry")).Disabled(t.busy)
+				if hasSession {
+					resolve := a.button(S("tasks.conflict.resolve")).Disabled(t.busy || inFlight)
+					resolve.OnClick(func() {
+						if t.busy || inFlight {
+							return
+						}
+						a.taskAction("resolve_conflict")
+					})
+				}
+				rb := a.button(S("tasks.conflict.retry")).Disabled(t.busy || inFlight)
 				rb.OnClick(func() {
 					if t.busy {
 						return

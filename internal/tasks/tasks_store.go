@@ -467,6 +467,12 @@ func transitionTaskTx(ctx context.Context, tx *sql.Tx, existing Task, to State, 
 // followUp queues a follow-up and records its comment atomically. A blocked
 // task also gets the manual retry event in the same transaction.
 func (s *Store) followUp(ctx context.Context, id, text string) (Task, Event, error) {
+	return s.followUpWith(ctx, id, text, nil)
+}
+
+// followUpWith is followUp with extra payload fields on the comment event,
+// such as the flag marking a system-generated conflict resolution prompt.
+func (s *Store) followUpWith(ctx context.Context, id, text string, extra map[string]any) (Task, Event, error) {
 	existing, err := s.GetTask(ctx, id)
 	if err != nil {
 		return Task{}, Event{}, err
@@ -513,9 +519,13 @@ func (s *Store) followUp(ctx context.Context, id, text string) (Task, Event, err
 			return Task{}, Event{}, err
 		}
 	}
+	payload := map[string]any{"text": text, "followup": true}
+	for k, v := range extra {
+		payload[k] = v
+	}
 	event, err := insertEvent(ctx, tx, Event{
 		TS: now, Kind: "task.comment", SpaceID: existing.SpaceID, TaskID: id,
-		Payload: map[string]any{"text": text, "followup": true},
+		Payload: payload,
 	})
 	if err != nil {
 		return Task{}, Event{}, err

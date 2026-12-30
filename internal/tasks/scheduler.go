@@ -357,11 +357,12 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 			break
 		}
 		var p struct {
-			Text string `json:"text"`
-			Note string `json:"note"`
-			Auto bool   `json:"auto"`
-			From State  `json:"from"`
-			To   State  `json:"to"`
+			Text     string `json:"text"`
+			Note     string `json:"note"`
+			Auto     bool   `json:"auto"`
+			Conflict bool   `json:"conflict"`
+			From     State  `json:"from"`
+			To       State  `json:"to"`
 		}
 		if err := json.Unmarshal([]byte(pay), &p); err != nil {
 			continue
@@ -369,7 +370,11 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 		switch kind {
 		case "task.comment":
 			if strings.TrimSpace(p.Text) != "" {
-				comments = append(comments, noteItem{seq: seq, text: "From the person: " + p.Text})
+				text := "From the person: " + p.Text
+				if p.Conflict {
+					text = p.Text
+				}
+				comments = append(comments, noteItem{seq: seq, text: text})
 			}
 		case "task.agent.reply":
 			if strings.TrimSpace(p.Text) != "" {
@@ -418,6 +423,119 @@ func (m *Module) promptNotes(ctx context.Context, taskID string) []string {
 		out = append(out, it.text)
 	}
 	return out
+}
+
+// pendingCommentInput returns the undelivered human comments for taskID in
+// event order, plus their event seqs. A receipt marks a comment once a prompt
+// carrying it was accepted, so a follow-up in an existing conversation sends
+// only the new input instead of the whole task prompt.
+func (m *Module) pendingCommentInput(ctx context.Context, taskID string) (string, []int64) {
+	rows, err := m.st.db.QueryContext(ctx, `SELECT seq, kind, payload FROM events
+		WHERE task_id = ? AND kind IN ('task.comment', 'task.comment.delivered') ORDER BY seq`, taskID)
+	if err != nil {
+		return "", nil
+	}
+	defer rows.Close()
+	delivered := map[int64]bool{}
+	type commentItem struct {
+		seq  int64
+		text string
+	}
+	var comments []commentItem
+	for rows.Next() {
+		var (
+			seq       int64
+			kind, pay string
+		)
+		if err := rows.Scan(&seq, &kind, &pay); err != nil {
+			return "", nil
+		}
+		var p struct {
+			Text       string `json:"text"`
+			CommentSeq int64  `json:"comment_seq"`
+		}
+		if err := json.Unmarshal([]byte(pay), &p); err != nil {
+			continue
+		}
+		if kind == "task.comment.delivered" {
+			delivered[p.CommentSeq] = true
+			continue
+		}
+		if strings.TrimSpace(p.Text) != "" {
+			comments = append(comments, commentItem{seq: seq, text: strings.TrimSpace(p.Text)})
+		}
+	}
+	if len(comments) > 5 {
+		comments = comments[len(comments)-5:]
+	}
+	texts := make([]string, 0, len(comments))
+	seqs := make([]int64, 0, len(comments))
+	for _, it := range comments {
+		if delivered[it.seq] {
+			continue
+		}
+		texts = append(texts, it.text)
+		seqs = append(seqs, it.seq)
+	}
+	return strings.Join(texts, "\n\n"), seqs
+}
+
+// markCommentsDelivered records that the comments were carried by the prompt
+// of run, so they are not repeated as new input on a later turn.
+func (m *Module) markCommentsDelivered(ctx context.Context, task Task, run *Run, seqs []int64) {
+	for _, seq := range seqs {
+		_, _ = m.st.AddEvent(ctx, Event{
+			Kind: "task.comment.delivered", SpaceID: task.SpaceID, TaskID: task.ID, RunID: run.ID,
+			Payload: map[string]any{"comment_seq": seq},
+		})
+	}
+}
+
+// promptForRun chooses the text sent to an agent for one run. A run that
+// continues an existing conversation sends only the new human input; a fresh
+// session gets the full task prompt plus notes.
+func (m *Module) promptForRun(ctx context.Context, task Task, sp Space, ws Workspace, instructions string, continuous bool) (string, []int64) {
+	input, seqs := m.pendingCommentInput(ctx, task.ID)
+	if continuous && input != "" {
+		return input, seqs
+	}
+	return withInstructions(buildPromptNotes(task, sp, ws, m.promptNotes(ctx, task.ID)), sp.Instructions, instructions), seqs
+}
+
+// resolveConflict queues a follow-up that asks the task's existing agent
+// session to resolve its merge conflict, without creating a new session.
+func (m *Module) resolveConflict(ctx context.Context, task Task, sp Space, run Run) (Task, Event, error) {
+	if isACPRun(&run) {
+		if run.Session.Session == "" {
+			return Task{}, Event{}, fmt.Errorf("%w: no task session to resolve in", ErrConflict)
+		}
+	} else {
+		if run.Session.PaneID == "" {
+			return Task{}, Event{}, fmt.Errorf("%w: no task session to resolve in", ErrConflict)
+		}
+		panes, err := m.herdr.panes(ctx)
+		if err != nil {
+			return Task{}, Event{}, err
+		}
+		ready := false
+		for _, p := range panes {
+			if p.PaneID != run.Session.PaneID {
+				continue
+			}
+			if run.Workspace.WorkspaceID != "" && p.WorkspaceID != run.Workspace.WorkspaceID {
+				continue
+			}
+			if p.AgentStatus == "working" || p.AgentStatus == "blocked" {
+				return Task{}, Event{}, fmt.Errorf("%w: task session is busy", ErrConflict)
+			}
+			ready = true
+			break
+		}
+		if !ready {
+			return Task{}, Event{}, fmt.Errorf("%w: task session is no longer available", ErrConflict)
+		}
+	}
+	return m.st.followUpWith(ctx, task.ID, buildConflictPrompt(sp, run), map[string]any{"conflict": true})
 }
 
 // resolveAgent picks the agent settings for a task: the task's own agent id
@@ -818,7 +936,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 	run.State = RunRunning
 	run.Phase = "prompting"
 	paneID := run.Session.PaneID
-	prompt := withInstructions(buildPromptNotes(task, sp, run.Workspace, m.promptNotes(ctx, task.ID)), sp.Instructions, instructions)
+	prompt, deliveredComments := m.promptForRun(ctx, task, sp, run.Workspace, instructions, paneReused && paneHasAgent)
 	if err := m.herdr.promptWhenReady(ctx, paneID, prompt, m.promptWait); err != nil {
 		if m.autoRetryInfra(ctx, &run, err) {
 			return
@@ -826,6 +944,7 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 		m.failRun(ctx, &run, err.Error())
 		return
 	}
+	m.markCommentsDelivered(ctx, task, &run, deliveredComments)
 	run.Phase = "running"
 	// UpdatedAt records when the prompt was delivered; the idle wait counts
 	// from here.
