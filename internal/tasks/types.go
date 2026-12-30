@@ -44,9 +44,10 @@ type Agent struct {
 }
 
 // Space is a configured place tasks run: a repository checkout and the agent
-// that works it. AutoCommit and AutoPush act on the task's feature branch,
-// AutoMerge merges that branch into the target branch, and AutoPushTarget
-// pushes the target branch after a merge has completed.
+// that works it. AutoCommit commits the task's changes, HumanReview waits in
+// review for manual acceptance (off = auto accept), AutoMerge merges the
+// accepted feature branch into the target branch, and AutoPushTarget pushes
+// the target branch after a merge has completed.
 type Space struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -66,7 +67,6 @@ type Space struct {
 	TargetBranch   string `json:"target_branch"`
 	Concurrency    int    `json:"concurrency"`
 	Remote         string `json:"remote,omitempty"`
-	AutoPush       bool   `json:"auto_push"`
 	AutoPushTarget bool   `json:"auto_push_target"`
 	ManualAccept   bool   `json:"manual_accept"`
 	Delivery       string `json:"delivery"`
@@ -101,8 +101,8 @@ func (sp *Space) fieldSet(name string) bool {
 }
 
 // DeliveryFor resolves the delivery mode of a task: the task's own delivery
-// when set, otherwise the space default (legacy rows), otherwise the new
-// space settings: human_review → manual, auto_merge → auto, else none.
+// when set, otherwise the legacy space delivery, otherwise the space flags:
+// human_review → manual, anything else → auto. "none" is only explicit.
 func DeliveryFor(t Task, sp Space) string {
 	if t.Delivery != "" {
 		return t.Delivery
@@ -113,10 +113,25 @@ func DeliveryFor(t Task, sp Space) string {
 	if sp.HumanReview {
 		return "manual"
 	}
-	if sp.AutoMerge {
-		return "auto"
+	return "auto"
+}
+
+// requiresReview reports whether a finished run must stop in review for a
+// person to accept it. A task-level delivery override wins over the space.
+func requiresReview(t Task, sp Space) bool {
+	if t.Delivery != "" {
+		return t.Delivery == "manual"
 	}
-	return "none"
+	return sp.HumanReview
+}
+
+// autoMergesFeature reports whether an accepted worktree run is merged into
+// the target branch without a manual merge step.
+func autoMergesFeature(t Task, sp Space) bool {
+	if t.Delivery != "" {
+		return t.Delivery == "auto"
+	}
+	return sp.AutoMerge
 }
 
 func validDelivery(v string) bool {

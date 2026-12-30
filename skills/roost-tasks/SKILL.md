@@ -43,7 +43,7 @@ CLI — `-server`, `-token` and `-json` work before or after the subcommand:
 
 ```sh
 roostd tasks spaces create -name <name> -base-dir <repo> -agent <kind> -branch <target> \
-        [-concurrency 2] [-remote origin] [-auto-push] [-auto-push-target] [-auto-merge] [-manual-accept] \
+        [-concurrency 2] [-remote origin] [-auto-push-target] [-auto-accept] [-auto-merge] [-manual-accept] \
         [-instructions "workspace prompt"] [-delivery auto|manual|none]
 roostd tasks spaces list | get <id> | delete <id>
 roostd tasks create -space <space> -title <title> [-body …] [-acceptance …] [-priority N] [-deps id,id]
@@ -76,8 +76,9 @@ An agent going idle only triggers verification — it is not proof the ticket is
   there, and only then fast-forwards the target. No verify hook means "not verified", never "passed".
 - Never force-pushes and never rewrites a ref that the user's checkout has checked out and dirty; it
   blocks instead and keeps the work for inspection.
-- With `manual_accept` a ticket stops in `review`; `approve` must name the `candidate_sha` of the latest
-  run, so the delivered commit is the one that was reviewed.
+- Without auto accept (`human_review`) a ticket stops in `review`; `approve` must name the `candidate_sha` of the
+  latest run, so the delivered commit is the one that was reviewed. With `-auto-merge`, acceptance merges the
+  feature branch into the target branch; `-auto-push-target` pushes the target branch after the merge.
 - Runs `setup` / `verify` / `cleanup` hooks as the server user, in the ticket's worktree — treat a
   space's hooks as code you trust.
 - Keeps the pane and worktree of blocked or canceled runs. Only finished runs are cleaned up, and only

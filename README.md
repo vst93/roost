@@ -175,18 +175,22 @@ delivers the exact candidate commit you reviewed.
   Pick the folder first (browse the server's directories or paste a path); the space is
   named after the folder until you rename it, and branches, bots and models are editable
   drop-downs. The form groups repository, bot, workspace instructions and execution &
-  delivery in a two-column layout on wide windows; the four branch switches sit in a
-  compact two-by-two grid. Hooks, auto-schedule, auto-retry and timeout live under a folded
-  **Advanced settings** section that opens by itself when an existing space already uses
-  them. The `delivery` field (`auto` / `manual` / `none`) remains available through the API
-  and CLI and can still be overridden per ticket. The CLI does the same over the API.
+  delivery in a two-column layout on wide windows; the four branch switches — auto commit,
+  auto accept, auto merge and push after merge — sit in a compact two-by-two grid.
+  Acceptance comes before merging and pushing: auto accept skips review, auto merge merges
+  the accepted feature branch into the target branch, and push after merge pushes the target
+  branch only; feature branches are never pushed automatically. Hooks, auto-schedule,
+  auto-retry and timeout live under a folded **Advanced settings** section that opens by
+  itself when an existing space already uses them. The `delivery` field (`auto` / `manual` /
+  `none`) remains available through the API and CLI and can still be overridden per ticket.
+  The CLI does the same over the API.
 - A ticket can be created, edited (the title is optional — the first line of the body is used
   when it is empty — plus body, acceptance, priority) and driven through its states from the
   Tasks page, alongside the state actions. A new ticket is queued right away unless you untick
-  **Start right away**. Each space (and each ticket) picks a **delivery**: `auto` merges the
-  agent's branch into the target branch, `manual` stops in **review** for your approval, and
-  `none` leaves git alone — the ticket just finishes with the agent's reply (for research or
-  question-style tickets). Commenting on a finished, blocked or in-review ticket continues the
+  **Start right away**. A ticket's **delivery** override can still be `auto` (merge into the
+  target branch), `manual` (stop in **review** for approval) or `none` (leave git alone — the
+  ticket just finishes with the agent's reply, for research or question-style tickets).
+  Commenting on a finished, blocked or in-review ticket continues the
   conversation: it queues a follow-up run in the same agent session and worktree with your note
   in the prompt. You can also move a ticket to any state by hand. A run that makes no changes,
   fails its verify hook, or hits an
