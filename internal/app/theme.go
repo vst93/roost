@@ -525,6 +525,32 @@ func (a *App) markdownTheme() *markdown.Theme {
 	}
 }
 
+// timelineMarkdownTheme scales the transcript's Markdown theme down for the
+// timeline's message previews: one body step smaller, tighter leading and
+// compact headings, so an entry reads as a glance rather than a chapter.
+func timelineMarkdownTheme(base *markdown.Theme) *markdown.Theme {
+	if base == nil {
+		return nil
+	}
+	th := *base
+	th.FontSize = FontBodySm
+	th.LineHeight = 1.55
+	th.CodeLineHeight = 1.45
+	th.CodeSize = 0.88
+	th.CodeBlockPadding = 0.72
+	th.BlockSpacing = 0.72
+	th.ItemSpacing = 0.24
+	th.Headings = [6]markdown.HeadingStyle{
+		{Size: 1.32, Weight: 650, Top: 1.05, Bottom: .45, Rule: true},
+		{Size: 1.22, Weight: 650, Top: 1.0, Bottom: .42, Rule: true},
+		{Size: 1.12, Weight: 650, Top: .9, Bottom: .38, Color: base.Headings[2].Color},
+		{Size: 1.05, Weight: 650, Top: .8, Bottom: .32},
+		{Size: 1, Weight: 650, Top: .72, Bottom: .3},
+		{Size: 1, Weight: 650, Top: .72, Bottom: .3, Color: base.Headings[5].Color},
+	}
+	return &th
+}
+
 // findHighlight and findInk are the find bar's literal-match mark. It stays
 // the same bright yellow with dark ink in both themes: the mark sits inside
 // running text, where the surrounding prose can already be either light or
