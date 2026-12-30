@@ -44,6 +44,8 @@ roostd 进程是唯一写者；状态迁移与事件追加在同一事务。工�
 `agent.prompt` → 订阅 `pane.agent_status_changed`）。roost 不 `exec` 任何 agent 二进制；
 herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 + 状态」后再开。
 `Agent idle/done` 只作验证触发信号，完成以 verify/交付为准。
+任务工作区以 `roost task <id>` 命名，并通过 herdr 自带的 `workspace.report_metadata`
+报告 `roost_task=<id>` 标记，供 herdr 模块过滤掉任务会话（旧工作区保留名称前缀兜底）。
 
 **ADR-4 D0 修订（有意为之，仅限 `internal/tasks`）**：
 - `internal/tasks` 的 git 层可以 `exec.Command("git", …)`（worktree/merge/rev-parse/push 等），
@@ -140,7 +142,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `cancel`: 任何非终态→canceled。每次迁移在同一事务里写一条 `task.state` 事件（payload 含 from/to）。
 - Run 状态：`queued → starting → running → review → done|failed`，另有 `canceled`。每次迁移写 `run.state` 事件。
   一次派发一条 Run，`seq` 递增；返工优先复用上一次 Run 的 `session`/`workspace`（仍有效时）。
-- 队列：可调度 = `state=queued`、所有 deps 都是 `done`、无未结束 Run、空间与全局并发未满（全局默认 4，空间取 `concurrency`）；
+- 队列：可调度 = `state=queued`、所有 deps 都是 `done`、无未结束 Run、空间并发未满（空间取 `concurrency`，不设全局上限）；
   顺序 priority 降序 → created_at 升序 → id。降低上限不杀运行中任务。
 - 事件：`task.created` `task.state` `run.state` `task.comment` `task.steer`（payload `{text,delivered}`）
   `task.steer.delivered` `task.comment.delivered` `delivery.*`。`GET /v1/task-events?after=<seq>&task_id=&space_id=&limit=` → `{"events":[…],"last":N}`。
@@ -321,7 +323,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   - HTTP 值沿用旧名（`queued` = Todo、`running` = In Progress），界面按 plan 的叫法显示。
 - **模块开关与默认**：任务模块仍由「设置 → 通用 → 任务」开关控制；`settings.tasks_off` 现在会**真的停掉**内置本地服务与调度器（数据与 worktree 保留），重新打开即恢复。默认仍为开（沿用 ADR-9 用户决定）；没装 herdr 不影响其它功能。
 - **执行隔离**：默认 `direct`（同目录串行，不同空间共用目录也互斥）；`worktree` 可选（每任务独立 worktree，同任务多次 run 复用）。
-- **保守默认**：`auto_commit` 开、`auto_merge` 关、`auto_push` 关、`auto_retry` 关、`human_review` 开；主机并发默认 2。
+- **保守默认**：`auto_commit` 开、`auto_merge` 关、`auto_push` 关、`auto_retry` 关、`human_review` 开。
 - **验收与集成分离**：`accept` 和 `approve` 按空间策略决定是否合并；关闭自动合并时可单独 `merge`。冲突进 `integration=conflict`。
   - 关闭自动合并的验收只把任务标为 `done`，不删除未合并的 worktree/分支，也不写 `cleanup.done`；启动 reconcile 同样保留现场，等待手动 `merge`。
   - 手动 `merge` 成功（无论任务在 `review` 还是已 `done`）会补做 run/task 的完成状态与清理；重复 `merge` 会重试上次失败的清理，不会重复合并。
@@ -397,12 +399,13 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 ## ADR-14 详情抽屉、下一步卡片与时间线（tasks21）
 
-- **抽屉半宽与拖动**：桌面详情抽屉默认宽度是任务页的一半（`windowWidth*0.9/2`），最窄 320、最宽 760，
-  列表至少留 320；双击把手回到一半。拖动失效的根因是改宽度会让抽屉 DynamicOn 的 key 变化 → 整棵重建
+- **抽屉半宽与拖动**：桌面详情抽屉默认宽度是任务页的一半（`windowWidth*0.9/2`），最窄 320、最宽任务页的
+  80%（`windowWidth*0.9*0.8`，窗口窄到放不下 320 宽列表时铺满）；抽屉从任务窗口顶部盖到底部（含标题栏），
+  不再露出看板顶栏；双击把手回到一半。拖动失效的根因是改宽度会让抽屉 DynamicOn 的 key 变化 → 整棵重建
   → 指针捕获丢失；现在抽屉的 `Left`/`Width` 读 `ui.Signal[float32]`（`tasksDrawerWidthNow`），拖动只
-  更新布局不重建，指针能一直跟手。宽度照旧在松手时存进 settings 的 `tasks_drawer_width`。
+  更新布局不重建，指针能一直跟手。宽度照旧在松手时存进 settings 的 `tasks_drawer_width`，下次打开继续沿用。
 - **点击空白关闭**：任务窗口外有四条遮罩条（`tasksWindowDismissStrips`），点它关闭整个任务窗口；抽屉
-  打开时，窗口标题栏以下的页面被一层透明 scrim 盖住，点它只关闭详情抽屉（窗口保留）。不用 `back.OnClick`：
+  打开时，抽屉之外的整个窗口（含标题栏区域）被一层透明 scrim 盖住，点它只关闭详情抽屉（窗口保留）。不用 `back.OnClick`：
   click 会冒泡到父节点，那样点面板内部也会关窗。
 - **下一步卡片**（`taskDetailActions`）：每个状态一张带色调的卡片，写着「在等什么」一句话 + 下一步按钮。
   Review：「等你验收 / 没问题点通过，要改就在下面说」+ 通过、合并、推送（只有有候选提交时才有）、取消任务；
@@ -505,6 +508,12 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **连续对话只发新输入**：复用同一会话（herdr pane 仍承载同一 Agent，或 ACP 成功 resume）时，`promptForRun`
   只发送尚未送达的 `task.comment` 文本（冲突解决 prompt 也走这条路径），送达后写入 `task.comment.delivered` 回执；
   不再把任务标题、描述、验收标准、工作空间/Agent 指令和历史 notes 重发一遍。新建会话或 ACP 无法恢复时仍发送完整 prompt。
+- **已完成任务续聊的现场恢复**：已完成任务的 worktree/分支/pane 可能已被 cleanup 删除。跟进时优先恢复已有 worktree/分支和 pane；
+  必须新建 worktree 时从本地目标分支起步（本地已合并的结果不会因 `origin/<target>` 过期而丢失），并新开 Agent 会话。
+  新会话的完整 prompt 会按轮次带入此前每一轮的 `task.agent.reply`（每条截断 600 字、按原顺序与最近 5 条评论一起排序）；
+  自动重试仍清空旧轮历史，沿用原来「重试不重复历史」的规则。完成且无改动的 run 也会立即 cleanup。
+- **重启恢复不打断已送达的跟进**：启动核对发现 run 处于 `prompting` 且 pane 已在 `working` 时，说明 prompt 已被接受，
+  直接把 phase 恢复为 `running` 继续观察，而不是标记 interrupted / `delivery uncertain` 把任务卡到 blocked。
 - **测试**：`TestFollowupSendsOnlyNewInputInSameSession`、`TestResolveConflictPromptsExistingSessionAndMerges`
   覆盖只发新输入、同会话冲突解决后自动合并以及无冲突时 409；客户端 `TestTaskDetailConflictResolvesWithAI` 覆盖按钮点击。
 
@@ -519,3 +528,11 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   - 未配置 `remote` 时默认 `origin`；push 失败不改合并结果，只把原因写到 `delivery.note`，成功写一条
     `task.pushed` 事件（含 `remote` 与 `sha`）。
 - **远端自动识别**：空间表单保存时保留已有 `remote`；为空且目录已检测到远端时优先记 `origin`，否则取第一个远端。
+
+## ADR-21 任务卡片标识与侧栏拖动（2026-12-30）
+
+- **卡片底部只显示任务号与短 ID**：`#7 · tk_abcdef123456`，不再拼接完整分支 `roost/task-…` 或 herdr
+  workspace id；`tk_` 后的随机码可以直接记下来，与分支/worktree 对照。
+- **左侧空间与 Bot 拖动继承共用拖动样式**：任务页侧栏的空间、Bot 行与主页侧栏共用 `styleDragRow`
+  （抓取光标、抬起缩放 1.015、Elevated 底色、抬升阴影与 z-index），被拖行跟手移动，经过的行用同一弹簧
+  滑开让出落点；松手后按目标槽位提交并写入 `tasks_space_order` / `tasks_agent_order`。

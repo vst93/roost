@@ -416,7 +416,13 @@ func (a *App) taskDetailFollowUp(t *tasksOverview) {
 			ui.Box().Style(
 				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(Space16), s.ZIndex(30), s.Align(s.Center),
 			).IgnoreInput(true).Children(func() {
-				a.toastPill(t.followUpErr, true)
+				a.toastPillWith(t.followUpErr, true, func(ink s.Color) {
+					a.toastDismissButton(func() {
+						t.followUpErr = ""
+						t.followUpErrToast = false
+						a.refresh()
+					}, ink)
+				})
 			})
 		}
 	})
@@ -743,7 +749,7 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 					preview := strings.Join(lines[:min(6, len(lines))], "\n")
 					expanded := t.expandedEvent == ev.Seq
 					if preview == body || expanded {
-						ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text)).Selectable()
+						ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text))
 					} else {
 						ui.Text(preview+"…").Style(s.FontSize(12), s.TextColor(a.pal.Text))
 					}
@@ -763,7 +769,7 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 				})
 				return
 			}
-			ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text2)).Selectable()
+			ui.Text(body).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 		})
 	})
 }

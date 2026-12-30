@@ -25,7 +25,7 @@ func detailTestApp(t *testing.T, state tasks.State, runs []tasks.Run, events []t
 		open: true, env: "local", space: "sp1", loaded: true, view: "board",
 		spaces: []tasks.Space{{ID: "sp1", Name: "Roost", TargetBranch: "main", Agent: "pi"}},
 		list:   []tasks.Task{tk},
-		host:   &tasks.Host{ID: "h1", MaxConcurrency: 2, Active: 0},
+		host:   &tasks.Host{ID: "h1", Active: 0},
 		task:   tk.ID, detail: &tk,
 		runs: runs, events: events,
 	}
@@ -50,6 +50,12 @@ func TestTaskDrawerDragsWiderFromTheHandle(t *testing.T) {
 	if !ok {
 		t.Fatal("no drawer handle to grab")
 	}
+	// The drawer covers the whole floating window, header included.
+	ph := float32(820) * 0.9
+	y0 := (float32(820) - ph) / 2
+	if abs32(r.Y-y0) > 1 || abs32(r.H-ph) > 1 {
+		t.Fatalf("drawer handle = %+v, want full height %.0f from y=%.0f", r, ph, y0)
+	}
 	start := a.tasksDrawerWidth()
 	from := r.Center()
 	tt.PressButton(from, 0, 1)
@@ -72,11 +78,25 @@ func TestTaskDrawerDragsWiderFromTheHandle(t *testing.T) {
 	if got := a.settings.Get().TasksDrawerWidth; got != a.tasksDrawerWidth() {
 		t.Fatalf("saved width = %v, want %v", got, a.tasksDrawerWidth())
 	}
+	// The drawer stops at 80% of the tasks page, and that dragged width is
+	// saved for the next launch.
+	pageW := float32(1240) * 0.9
+	r, _ = tt.Find(S("tasks.drawer.resizeHandle"))
+	from = r.Center()
+	tt.PressButton(from, 0, 1)
+	tt.MoveTo(ui.Point{X: 0, Y: from.Y})
+	tt.ReleaseButton(ui.Point{X: 0, Y: from.Y}, 0)
+	if got, want := a.tasksDrawerWidth(), pageW*tasksDrawerMaxRatio; abs32(got-want) > 0.5 {
+		t.Fatalf("drawer width at max = %.1f, want 80%% of the page %.1f", got, want)
+	}
+	if got := a.settings.Get().TasksDrawerWidth; abs32(got-pageW*tasksDrawerMaxRatio) > 0.5 {
+		t.Fatalf("saved max width = %.1f, want %.1f", got, pageW*tasksDrawerMaxRatio)
+	}
 	tt.Resize(720, 820)
 	tt.Frame()
 	r, ok = tt.Find(S("tasks.drawer.resizeHandle"))
-	if !ok || abs32(r.X+r.W-(36+320)) > 1 {
-		t.Fatalf("resized handle = %+v, want 320 left inside the panel", r)
+	if !ok || abs32(r.X+r.W-(36+(float32(720)*0.9)*(1-tasksDrawerMaxRatio))) > 1 {
+		t.Fatalf("resized handle = %+v, want the 80%% max left inside the panel", r)
 	}
 	tt.Resize(1240, 820)
 	tt.Frame()
@@ -224,18 +244,59 @@ func TestTasksWindowBackdropClickCloses(t *testing.T) {
 	}
 }
 
-// Clicking the list behind the detail drawer closes the drawer.
+// Clicking the area behind the detail drawer closes the drawer, even where
+// the window header used to show above it.
 func TestTaskDetailBackdropClickCloses(t *testing.T) {
 	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunDone}}, nil)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	// Left of the drawer inside the panel: the list behind it.
-	tt.ClickAt(ui.Point{X: 300, Y: 400})
+	// Left of the drawer inside the panel, in the band the header used to
+	// occupy: the scrim covers the whole window behind the drawer.
+	tt.ClickAt(ui.Point{X: 300, Y: 55})
 	if a.tasks.task != "" {
 		t.Fatalf("clicking behind the drawer left task %q open", a.tasks.task)
 	}
 	if !a.tasks.open {
 		t.Fatal("clicking behind the drawer closed the whole tasks window")
+	}
+}
+
+// Clicking a blank part of the detail drawer itself keeps it open; only the
+// page outside it dismisses.
+func TestTaskDetailPanelClickInsideKeepsOpen(t *testing.T) {
+	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunDone}}, nil)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	// The drawer's right padding strip, inside the panel and clear of children.
+	tt.ClickAt(ui.Point{X: 1174, Y: 450})
+	if a.tasks.task != "t1" {
+		t.Fatalf("clicking inside the detail panel closed task %q", a.tasks.task)
+	}
+	if !a.tasks.open {
+		t.Fatal("clicking inside the detail panel closed the whole tasks window")
+	}
+}
+
+// The detail's text shares one selection, so the title, run details and notes
+// can be selected and copied with the mouse and Cmd+C.
+func TestTaskDetailTextIsSelectableAndCopyable(t *testing.T) {
+	runs := []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunFailed, Delivery: tasks.Delivery{Note: "verify failed: missing file"}}}
+	a := detailTestApp(t, tasks.StateBlocked, runs, nil)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	r, ok := tt.Find("Fix the space switcher")
+	if !ok {
+		t.Fatal("no detail title to select")
+	}
+	tt.ClickAt(r.Center())
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.SetClipboard("")
+	tt.Key(ui.Cmd, ui.KeyC)
+	got := tt.Clipboard()
+	for _, want := range []string{"Fix the space switcher", "verify failed: missing file"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("copied selection %q, missing %q", got, want)
+		}
 	}
 }
 

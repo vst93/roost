@@ -23,7 +23,7 @@ func entryBox(r ui.Rect) image.Rectangle {
 func TestTasksEntryGlowWhileBackgroundWorkRuns(t *testing.T) {
 	a := desktopTasksZoomApp(t)
 	a.tasks.open = false
-	a.tasks.host = &tasks.Host{ID: "h", MaxConcurrency: 2, Active: 0}
+	a.tasks.host = &tasks.Host{ID: "h", Active: 0}
 	a.screen.Set(ScreenChat)
 	const w, h = 1240, 820
 	tt := ui.NewTester(a.View, w, h)

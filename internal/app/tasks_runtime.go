@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -115,7 +116,7 @@ func (a *App) tasksRuntimeKey() string {
 		return "err:" + st.err
 	}
 	rt := st.status
-	return fmt.Sprintf("%s|%t|%s|%t|%d|%d|%s", rt.Version, rt.HerdrOK, rt.HerdrErr, rt.Paused, rt.Active, rt.MaxConc, rt.HostID)
+	return fmt.Sprintf("%s|%t|%s|%t|%d|%s", rt.Version, rt.HerdrOK, rt.HerdrErr, rt.Paused, rt.Active, rt.HostID)
 }
 
 func (a *App) tasksRuntimeLines() {
@@ -151,7 +152,7 @@ func (a *App) tasksRuntimeLines() {
 		if rt.Paused {
 			sched = S("tasks.runtime.scheduler") + " " + S("tasks.runtime.paused")
 		}
-		sched += " " + fmt.Sprintf("%d/%d", rt.Active, rt.MaxConc)
+		sched += " " + strconv.Itoa(rt.Active)
 		ui.Text(sched).Style(lineStyle...)
 	})
 }

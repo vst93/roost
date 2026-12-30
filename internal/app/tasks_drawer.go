@@ -7,9 +7,10 @@ import (
 )
 
 const (
-	tasksDrawerMin     float32 = 320
-	tasksDrawerMax     float32 = 760
-	tasksDrawerListMin float32 = 320
+	tasksDrawerMin      float32 = 320
+	tasksDrawerMax      float32 = 760 // fallback when the window size is unknown
+	tasksDrawerListMin  float32 = 320
+	tasksDrawerMaxRatio float32 = 0.8
 )
 
 // tasksDrawerDefaultWidth is half the tasks page: the detail is a peer of the
@@ -23,7 +24,7 @@ func (a *App) tasksDrawerDefaultWidth() float32 {
 
 // tasksDrawerWidth is the width of the desktop detail drawer: the width being
 // dragged, else the saved one, else half the tasks page, clamped so the list
-// keeps room to breathe.
+// keeps room to breathe and the drawer stops at 80% of the tasks page.
 func (a *App) tasksDrawerWidth() float32 {
 	w := a.tasksDrawerW
 	if w <= 0 && a.settings != nil {
@@ -50,14 +51,11 @@ func (a *App) windowWidth() float32 {
 
 func (a *App) clampTasksDrawerWidth(w float32) float32 {
 	if ww := a.windowWidth(); ww > 0 {
-		if ww*0.9 < tasksDrawerMin+tasksDrawerListMin {
-			return ww * 0.9
+		pw := ww * 0.9
+		if pw < tasksDrawerMin+tasksDrawerListMin {
+			return pw
 		}
-		maxW := ww*0.9 - tasksDrawerListMin
-		if maxW > tasksDrawerMax {
-			maxW = tasksDrawerMax
-		}
-		if w > maxW {
+		if maxW := pw * tasksDrawerMaxRatio; w > maxW {
 			w = maxW
 		}
 	} else if w > tasksDrawerMax {
