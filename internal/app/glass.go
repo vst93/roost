@@ -360,20 +360,34 @@ func (p Palette) tasksWindowGlass() chromeGlass {
 	}
 }
 
-// tasksSidebarGlass is the Tasks sidebar lens: a clearer pane raised a step
-// above the window, so the spaces and views read as their own floating sheet
-// rather than a flat band painted on the window.
-func (p Palette) tasksSidebarGlass() chromeGlass {
+// tasksSidebarWell is the recessed trough the Tasks sidebar sits in. The tasks
+// window is already a floating glass pane, so raising the sidebar as a second
+// pane made it float twice. This one is cut into the window instead: a flat,
+// slightly darker fill with no refraction and no outer shadow, so it reads on
+// the window's own layer and the inset shadows do the sinking.
+func (p Palette) tasksSidebarWell() chromeGlass {
 	if p.isLight() {
-		// The light glass tone lifts a pale backdrop almost to white before
-		// the tint lands, so an Elevated tint has no step left to show. A low
-		// black tint puts the light sidebar a visible step below the window,
-		// as the main sidebar lens does over its canvas.
-		return chromeGlass{tint: s.RGBA(0, 0, 0, .07), rim: p.glassRim(), refract: true, clarity: .25}
+		// The window is pale in the light theme, so a low black tint carves a
+		// visible step down without turning the sidebar into a grey slab.
+		return chromeGlass{tint: s.RGBA(0, 0, 0, .05), rim: s.RGBA(0, 0, 0, .06)}
 	}
-	surface := p.glassSurface(.46, .42)
-	surface.clarity = .25
-	return surface
+	return chromeGlass{tint: p.Bg.Alpha(.42), rim: s.RGBA(255, 255, 255, .05)}
+}
+
+// tasksSidebarWellShadows are the two inset edges that make the sidebar read
+// as recessed glass: a dark top lip inside the rim and a light bottom lip
+// catching the window's edge light.
+func (p Palette) tasksSidebarWellShadows() []s.BoxShadow {
+	if p.isLight() {
+		return []s.BoxShadow{
+			{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, .08), Inset: true},
+			{Y: -1, Blur: 0, Color: s.RGBA(255, 255, 255, .72), Inset: true},
+		}
+	}
+	return []s.BoxShadow{
+		{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, .34), Inset: true},
+		{Y: -1, Blur: 0, Color: s.RGBA(255, 255, 255, .06), Inset: true},
+	}
 }
 
 // tasksDrawerGlass is the detail drawer floating over the board. It is closer

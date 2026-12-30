@@ -2347,7 +2347,6 @@ func (a *App) tasksWindowView() {
 							a.tasksZoomSkeleton()
 							return
 						}
-						a.tasksPageHeader()
 						a.tasksPageContent()
 					})
 					if !settled {
@@ -2447,22 +2446,13 @@ func (a *App) tasksZoomSkeleton() {
 	soft := a.pal.Elevated.Alpha(.62)
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(0)).Children(func() {
 		ui.Row().Style(
-			s.Width(s.Fill), s.Padding(Space4, Space16, Space4, Space16), s.Gap(Space8), s.Align(s.Center),
-		).Children(func() {
-			ui.Text(S("tasks.title")).Style(
-				s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
-				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
-			)
-			ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(soft))
-			ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(soft))
-		})
-		ui.Row().Style(
-			s.Padding(Space8, Space16, Space12, Space16), s.Gap(Space12),
+			s.Padding(Space12, Space16, Space16, Space16), s.Gap(Space12),
 			s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch),
 		).Children(func() {
 			ui.Column().Style(
 				s.Width(190), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
-				s.Radius(RadiusCard), s.Background(a.pal.tasksLaneFill()),
+				s.Radius(RadiusCard), s.Background(a.pal.tasksSidebarWell().tint),
+				s.Shadow(a.pal.tasksSidebarWellShadows()),
 			).Children(func() {
 				for _, pct := range []float32{72, 48, 58, 44, 66, 50} {
 					ui.Box().Style(s.Width(s.Percent(pct)), s.Height(12), s.Radius(6), s.Background(soft))
@@ -2470,9 +2460,14 @@ func (a *App) tasksZoomSkeleton() {
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(Space12), s.Gap(Space12)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(Space8), s.Align(s.Center)).Children(func() {
-					ui.Box().Style(s.Width(140), s.Height(16), s.Radius(8), s.Background(fill))
+					ui.Text(S("tasks.title")).Style(
+						s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+						s.NoShrink(true), s.SingleLine(true),
+					)
 					ui.Box().Style(s.Grow(1))
 					ui.Box().Style(s.Width(76), s.Height(26), s.Radius(RadiusPill), s.Background(fill))
+					ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(soft))
+					ui.Box().Style(s.Width(24), s.Height(24), s.Radius(12), s.Background(soft))
 				})
 				ui.Row().Style(s.Width(s.Fill), s.Gap(Space8), s.Align(s.Center)).Children(func() {
 					for _, w := range []float32{56, 66, 52, 60} {
@@ -2675,51 +2670,9 @@ func (a *App) tasksPageContent() {
 	})
 }
 
-// tasksPageHeader is the window's slim top bar: back arrow on phones, the
-// title and the compact refresh/close actions. Keeping it one short row leaves
-// the vertical room for the spaces sidebar and the ticket cards.
-func (a *App) tasksPageHeader() {
-	padX := float32(Space16)
-	if a.phone() {
-		padX = Space16
-	}
-	btnSize := a.actionSize()
-	if !a.phone() && btnSize > 28 {
-		btnSize = 28
-	}
-	head := ui.Column().Style(s.Width(s.Fill), s.Gap(0))
-	head.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if r.H > 0 && r.H != a.tasksHeaderH {
-			a.tasksHeaderH = r.H
-			a.refresh()
-		}
-	})
-	head.Children(func() {
-		ui.Row().Style(
-			s.Width(s.Fill), s.Padding(Space8, padX, Space4, padX), s.Gap(Space8), s.Align(s.Center),
-		).Children(func() {
-			if a.phone() {
-				back := a.glassIconSquare("chevron-left", S("tasks.back"), a.actionSize())
-				back.OnClick(func() { a.backTasks() })
-			}
-			ui.Text(S("tasks.title")).Style(
-				s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
-				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
-			)
-			a.glassIconSquare("refresh", S("tasks.refresh"), btnSize).OnClick(func() {
-				a.refreshTasksNow()
-			})
-			if !a.phone() {
-				closeBtn := a.glassIconSquare("close", S("tasks.close"), btnSize)
-				closeBtn.OnClick(func() { a.closeTasks() })
-			}
-		})
-	})
-}
-
 // tasksPageBody pads the page content and leaves room for the phone dock.
 func (a *App) tasksPageBody() {
-	padX, top, bottom := float32(Space16), float32(Space4), float32(Space16)
+	padX, top, bottom := float32(Space16), float32(Space12), float32(Space16)
 	if a.phone() {
 		// The tasks page is its own screen: the phone list's bottom dock is not
 		// under it, so reserving the dock's room left a blank band below the
@@ -2739,7 +2692,7 @@ func (a *App) tasksSignature() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.sessionHint, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, t.view, t.query)
+	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading, t.loaded, t.err, t.task, t.busy, t.actionErr, t.sessionHint, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, effectiveTasksView(t.view), t.query)
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
 	fmt.Fprintf(&b, "dh:%d|", a.taskDragHintSeq)
 	fmt.Fprintf(&b, "u:%d|", a.taskUndoSeq)
@@ -4384,8 +4337,9 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 	w, _ := windowSize()
 	ui.Column().Style(
 		s.Width(min(224, max(168, w*.235))), s.NoShrink(true), s.Padding(Space12), s.Gap(Space8),
-		s.Radius(RadiusPanel), s.MinHeight(0), s.Height(s.Fill),
-	).Material(a.pal.tasksSidebarGlass()).Children(func() {
+		s.Radius(RadiusCard), s.MinHeight(0), s.Height(s.Fill),
+		s.Shadow(a.pal.tasksSidebarWellShadows()),
+	).Material(a.pal.tasksSidebarWell()).Children(func() {
 		a.taskSideRects = map[string]ui.Element{}
 		ui.ScrollView().Key("tasks-side").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
@@ -4531,10 +4485,22 @@ func (a *App) tasksMainHeader(t *tasksOverview) {
 		name = S("tasks.view.queue") + " · " + name
 	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-		ui.Text(name).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+		ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Text(S("tasks.title")).Style(
+				s.FontSize(12), s.TextColor(a.pal.Text3), s.NoShrink(true),
+			)
+			ui.Text("·").Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.NoShrink(true))
+			ui.Text(name).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+		})
 		if t.view != "inbox" && t.view != "queue" {
 			a.tasksViewSwitch(t)
 		}
+		btnSize := a.actionSize()
+		a.glassIconSquare("refresh", S("tasks.refresh"), btnSize).OnClick(func() {
+			a.refreshTasksNow()
+		})
+		closeBtn := a.glassIconSquare("close", S("tasks.close"), btnSize)
+		closeBtn.OnClick(func() { a.closeTasks() })
 	})
 }
 

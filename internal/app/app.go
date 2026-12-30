@@ -497,7 +497,6 @@ type App struct {
 	// gesture that changes it.
 	tasksDrawerW        float32
 	tasksDrawerSig      *ui.Signal[float32]
-	tasksHeaderH        float32
 	tasksDrawerDragging bool
 	tasksDrawerStartX   float32
 	tasksDrawerStartW   float32
