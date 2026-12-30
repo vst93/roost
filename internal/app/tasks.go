@@ -448,7 +448,6 @@ type tasksOverview struct {
 	newTitle       string
 	newBody        string
 	newPriority    string
-	newDeps        []string
 	autoStart      bool
 	createErr      string
 	createBusy     bool
@@ -697,7 +696,6 @@ func (a *App) openTaskCreate() {
 	t.newTitle = ""
 	t.newBody = ""
 	t.newPriority = ""
-	t.newDeps = nil
 	t.newDelivery = ""
 	t.newAgentID = ""
 	t.autoStart = true
@@ -845,7 +843,6 @@ func (a *App) closeTaskCreate() {
 	t.newTitle = ""
 	t.newBody = ""
 	t.newPriority = ""
-	t.newDeps = nil
 	t.newDelivery = ""
 	t.newAgentID = ""
 	t.createErr = ""
@@ -889,7 +886,6 @@ func (a *App) createTask() {
 	}
 	space := t.space
 	autoStart := t.autoStart
-	deps := append([]string(nil), t.newDeps...)
 	delivery := t.newDelivery
 	agentID := t.newAgentID
 	t.createBusy = true
@@ -904,7 +900,7 @@ func (a *App) createTask() {
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
 		_, err := cl.CreateTask(ctx, tasks.Task{
-			SpaceID: space, AgentID: agentID, Title: title, Body: body, Priority: prio, Delivery: delivery, Deps: deps,
+			SpaceID: space, AgentID: agentID, Title: title, Body: body, Priority: prio, Delivery: delivery,
 			Start: autoStart,
 		})
 		a.updateQuiet(func() {
@@ -922,7 +918,6 @@ func (a *App) createTask() {
 			cur.newTitle = ""
 			cur.newBody = ""
 			cur.newPriority = ""
-			cur.newDeps = nil
 			cur.newDelivery = ""
 			cur.newAgentID = ""
 			cur.createErr = ""
@@ -4598,7 +4593,6 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 		delField.Children(func() {
 			a.spaceHint(S("tasks.field.deliveryHint"))
 		})
-		a.taskDepsField(t.list, &t.newDeps, "")
 		if t.newAgentSig == nil {
 			t.newAgentSig = ui.NewSignal(a.agentLabel(t, t.newAgentID))
 		}
@@ -4643,8 +4637,9 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 	})
 }
 
-// taskDepsField renders the dependency picker shared by the create and edit
-// forms: one check box per open task, with sel updated as they are toggled.
+// taskDepsField renders the dependency picker for the edit form: one check box
+// per open task, with sel updated as they are toggled. New tasks don't offer
+// dependencies; follow-ups belong under the existing task instead.
 func (a *App) taskDepsField(list []tasks.Task, sel *[]string, selfID string) {
 	ui.Text(S("tasks.field.deps")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 	ui.Text(S("tasks.field.depsHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
