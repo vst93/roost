@@ -779,7 +779,7 @@ func baseRefFor(ctx context.Context, repoDir, target string) string {
 
 // reworkBaseRef chooses where a retry or follow-up of an existing task starts.
 // A completed task was merged into the local target branch, and origin/<target>
-// may be stale (auto-push is optional), so continuing that task starts from the
+// may be stale (target push is optional), so continuing that task starts from the
 // local target branch when it exists to keep the previous rounds' result.
 func reworkBaseRef(ctx context.Context, repoDir, target string, prev *Run) string {
 	if prev != nil {
@@ -1166,8 +1166,8 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 // finishRunDirect ends a run that worked directly in the project directory:
 // no worktree and no merge. The work sits on the current branch (or stays
 // uncommitted when auto_commit is off); verify still runs when a hook is
-// configured, and auto_push (or the post-merge target push) pushes the
-// committed result.
+// configured, and the target branch is pushed after acceptance when
+// auto_push_target is on.
 func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Space) {
 	if ctx.Err() != nil {
 		return
@@ -1248,7 +1248,7 @@ func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Sp
 			return
 		}
 	}
-	if (sp.AutoPush || sp.AutoPushTarget) && run.Delivery.Integration == "merged" && run.Delivery.FinalSHA != "" {
+	if !requiresReview(task, sp) && sp.AutoPushTarget && run.Delivery.Integration == "merged" && run.Delivery.FinalSHA != "" {
 		m.pushMerged(ctx, run, task, sp, run.Delivery.FinalSHA)
 	}
 	if err := m.saveRun(ctx, run); err != nil {
@@ -1266,7 +1266,7 @@ func (m *Module) finishDirectState(ctx context.Context, run *Run, task Task, sp 
 	if _, ok := m.taskStillActive(ctx, task.ID); !ok {
 		return
 	}
-	if sp.HumanReview {
+	if requiresReview(task, sp) {
 		if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, "review"); err != nil {
 			return
 		}
@@ -1399,7 +1399,7 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 			return
 		}
 		next := StateDone
-		if sp.HumanReview {
+		if requiresReview(task, sp) {
 			next = StateReview
 		}
 		if _, err := m.st.TransitionTask(ctx, task.ID, next); err != nil {
@@ -1455,20 +1455,28 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	if _, ok := m.taskStillActive(ctx, task.ID); !ok {
 		return
 	}
-	if sp.AutoPush {
-		// The feature branch push is independent from the target merge: it
-		// happens right after the candidate passed verification and before
-		// review or merge, so the branch exists on the remote either way.
-		m.pushTaskBranch(ctx, run, task, sp)
-		if err := m.saveRun(ctx, run); err != nil {
-			return
-		}
-	}
-	if delivery == "manual" {
+	if requiresReview(task, sp) {
 		if _, err := m.st.TransitionRun(ctx, run.ID, RunReview, ""); err != nil {
 			return
 		}
 		if _, err := m.st.TransitionTask(ctx, task.ID, StateReview); err != nil {
+			return
+		}
+		_ = m.saveRun(ctx, run)
+		return
+	}
+	if !autoMergesFeature(task, sp) {
+		// Auto-accepted without auto merge: finish the task and keep the
+		// branch/worktree for a later manual merge.
+		if _, ok := m.taskStillActive(ctx, task.ID); !ok {
+			return
+		}
+		if run.State != RunDone {
+			if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, ""); err != nil {
+				return
+			}
+		}
+		if _, err := m.st.TransitionTask(ctx, task.ID, StateDone); err != nil {
 			return
 		}
 		_ = m.saveRun(ctx, run)

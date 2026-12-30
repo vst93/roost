@@ -25,10 +25,10 @@ func decodeOptionalJSON(r *http.Request, v any) error {
 	return json.Unmarshal(data, v)
 }
 
-// effectiveAutoMerge reports whether a worktree task should merge on accept:
-// the explicit auto_merge switch or the legacy delivery="auto" setting.
+// effectiveAutoMerge reports whether a worktree task should merge on accept.
+// Normalization keeps legacy delivery="auto" rows in step with auto_merge.
 func effectiveAutoMerge(sp Space) bool {
-	return sp.AutoMerge || sp.Delivery == "auto"
+	return sp.AutoMerge
 }
 
 // taskRunIntegrating reports whether the task's latest active run is already in
@@ -261,6 +261,19 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 		}); err != nil {
 			writeStoreError(w, err)
 			return
+		}
+		// Direct runs commit on the current branch instead of merging a
+		// worktree branch, so push the target only after this acceptance.
+		if mod != nil && last != nil && sp.Isolation != "worktree" && last.Workspace.Kind != "worktree" &&
+			sp.AutoPushTarget && last.Delivery.Integration == "merged" && !last.Delivery.Pushed && last.Delivery.FinalSHA != "" {
+			opCtx, cancel := detachedDeliveryContext(ctx)
+			mod.pushMerged(opCtx, last, task, sp, last.Delivery.FinalSHA)
+			err := mod.saveRun(opCtx, last)
+			cancel()
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
 		}
 		// Non-merge acceptance cleans only a run that has nothing left to
 		// merge (no changes, already merged, or delivery none); an unmerged

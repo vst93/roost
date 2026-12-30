@@ -1343,7 +1343,7 @@ func TestTaskSpaceFormSections(t *testing.T) {
 		"tasks.section.repo", "tasks.section.bot", "tasks.section.instructions", "tasks.section.run",
 		"tasks.space.instructionsHint", "tasks.space.autoMergeHint", "tasks.space.autoPushTargetHint",
 		"tasks.space.advanced", "tasks.space.advancedHint",
-		"tasks.space.isolationHint", "tasks.space.autoCommitHint", "tasks.space.autoPushHint",
+		"tasks.space.isolationHint", "tasks.space.autoCommitHint", "tasks.space.autoAcceptHint",
 		"tasks.spaces.save",
 	} {
 		if !tt.HasText(S(key)) {
@@ -1370,10 +1370,10 @@ func TestTaskSpaceFormSections(t *testing.T) {
 			t.Fatalf("advanced section missing %s; texts = %q", key, tt.Texts())
 		}
 	}
-	// Commit and push live in the execution section, not under Advanced, so
-	// they stay visible without opening the fold.
+	// Commit, acceptance, merge and target push live in the execution
+	// section, not under Advanced, so they stay visible without opening the fold.
 	for _, key := range []string{
-		"tasks.space.autoCommit", "tasks.space.autoPush",
+		"tasks.space.autoCommit", "tasks.space.autoAccept",
 		"tasks.space.autoMerge", "tasks.space.autoPushTarget",
 	} {
 		if !tt.HasText(S(key)) {
@@ -1445,12 +1445,12 @@ func TestSpaceFormWideLayoutUsesTwoColumns(t *testing.T) {
 	if !ok {
 		t.Fatalf("auto commit missing; texts = %q", tt.Texts())
 	}
-	push, ok := tt.Find(S("tasks.space.autoPush"))
+	accept, ok := tt.Find(S("tasks.space.autoAccept"))
 	if !ok {
-		t.Fatalf("auto push missing; texts = %q", tt.Texts())
+		t.Fatalf("auto accept missing; texts = %q", tt.Texts())
 	}
-	if push.X <= commit.X+commit.W-1 {
-		t.Fatalf("auto commit and auto push are not side by side: commit=%+v push=%+v", commit, push)
+	if accept.X <= commit.X+commit.W-1 {
+		t.Fatalf("auto commit and auto accept are not side by side: commit=%+v accept=%+v", commit, accept)
 	}
 	merge, ok := tt.Find(S("tasks.space.autoMerge"))
 	if !ok {
@@ -1468,10 +1468,11 @@ func TestSpaceFormWideLayoutUsesTwoColumns(t *testing.T) {
 	}
 }
 
-// Auto push is a space setting: the form loads and saves it independently of
-// auto commit, and saving a repository with a remote records origin so the
-// server has a push target.
-func TestSpaceFormSavesAutoPush(t *testing.T) {
+// Auto accept, auto merge and target push are independent space settings; the
+// form does not expose or send the deprecated feature-branch auto_push switch,
+// and saving a repository with a remote records origin so the server has a
+// push target.
+func TestSpaceFormSavesDeliverySwitches(t *testing.T) {
 	var mu sync.Mutex
 	var bodies []string
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1508,30 +1509,33 @@ func TestSpaceFormSavesAutoPush(t *testing.T) {
 	a.tasks = &tasksOverview{open: true, env: "relay", loaded: true, managing: true,
 		spaces: []tasks.Space{{
 			ID: "sp1", Name: "demo", BaseDir: t.TempDir(), TargetBranch: "main", Agent: "claude",
-			Isolation: "direct", Delivery: "auto", AutoCommit: true, AutoPush: true,
+			Isolation: "direct", Delivery: "auto", AutoCommit: true, HumanReview: false,
 			AutoMerge: true, AutoPushTarget: true,
 		}}}
 	a.screen.Set(ScreenTasks)
 	a.openSpaceForm("sp1")
 	sf := a.tasks.sf
-	if !sf.AutoPush || !sf.AutoCommit || !sf.AutoMerge || !sf.AutoPushTarget {
-		t.Fatalf("loaded space auto commit=%v push=%v merge=%v pushTarget=%v, want all true",
-			sf.AutoCommit, sf.AutoPush, sf.AutoMerge, sf.AutoPushTarget)
+	if !sf.AutoAccept || !sf.AutoCommit || !sf.AutoMerge || !sf.AutoPushTarget {
+		t.Fatalf("loaded space auto commit=%v accept=%v merge=%v pushTarget=%v, want all true",
+			sf.AutoCommit, sf.AutoAccept, sf.AutoMerge, sf.AutoPushTarget)
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(S("tasks.space.autoPush")) {
-		t.Fatalf("auto push field missing from the form; texts = %q", tt.Texts())
+	if !tt.HasText(S("tasks.space.autoAccept")) {
+		t.Fatalf("auto accept field missing from the form; texts = %q", tt.Texts())
 	}
-	sf.autoPushSig.Set(false)
-	tt.Frame()
-	if sf.AutoPush {
-		t.Fatal("auto push checkbox did not update the form state")
+	if tt.HasText("自动 Push（功能分支）") || tt.HasText("Auto push (feature branch)") {
+		t.Fatalf("deprecated feature branch auto push field is still shown; texts = %q", tt.Texts())
 	}
-	sf.autoPushSig.Set(true)
+	sf.autoAcceptSig.Set(false)
 	tt.Frame()
-	if !sf.AutoPush {
-		t.Fatal("auto push checkbox did not turn back on")
+	if sf.AutoAccept {
+		t.Fatal("auto accept checkbox did not update the form state")
+	}
+	sf.autoAcceptSig.Set(true)
+	tt.Frame()
+	if !sf.AutoAccept {
+		t.Fatal("auto accept checkbox did not turn back on")
 	}
 	sf.autoPushTargetSig.Set(false)
 	tt.Frame()
@@ -1559,9 +1563,19 @@ func TestSpaceFormSavesAutoPush(t *testing.T) {
 	mu.Lock()
 	body := bodies[len(bodies)-1]
 	mu.Unlock()
-	for _, want := range []string{`"auto_push":true`, `"auto_commit":true`, `"auto_merge":true`, `"auto_push_target":true`, `"remote":"origin"`} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("saved space = %s, want %s", body, want)
+	var saved map[string]any
+	if err := json.Unmarshal([]byte(body), &saved); err != nil {
+		t.Fatalf("saved space is not JSON: %v (%s)", err, body)
+	}
+	if _, ok := saved["auto_push"]; ok {
+		t.Fatalf("saved space still sends deprecated auto_push: %s", body)
+	}
+	for key, want := range map[string]any{
+		"auto_commit": true, "auto_merge": true, "auto_push_target": true,
+		"human_review": false, "remote": "origin",
+	} {
+		if saved[key] != want {
+			t.Fatalf("saved space[%s] = %v, want %v (body %s)", key, saved[key], want, body)
 		}
 	}
 }
@@ -2529,6 +2543,8 @@ func TestSpaceFormSavesExecutionSettings(t *testing.T) {
 	sf.Concurrency = "2"
 	sf.Isolation = "worktree"
 	sf.Delivery = "auto"
+	sf.AutoAccept = true
+	sf.AutoMerge = true
 	sf.AutoRetry = true
 	sf.MaxAutoRetries = "3"
 	sf.TimeoutSeconds = "1800"

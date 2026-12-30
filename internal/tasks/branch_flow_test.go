@@ -3,15 +3,17 @@ package tasks
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// Auto push moves only the run's feature branch; the target branch is pushed
-// later, and only when AutoPushTarget is enabled.
-func TestAutoPushPushesFeatureBranchWithoutTarget(t *testing.T) {
+// Auto-accept without auto-merge finishes the task without touching the target
+// branch; the verified task branch and worktree stay for a manual merge, and
+// no feature branch is pushed to the remote.
+func TestAutoAcceptWithoutAutoMergeKeepsBranchForManualMerge(t *testing.T) {
 	ctx := context.Background()
 	repo, mainBefore := initRepoWithCommit(t)
 	bare := t.TempDir()
@@ -23,21 +25,20 @@ func TestAutoPushPushesFeatureBranchWithoutTarget(t *testing.T) {
 	gitIn(t, bare, "symbolic-ref", "HEAD", "refs/heads/main")
 
 	sock := agentHerdr(t, func(workDir string) {
-		if err := os.WriteFile(filepath.Join(workDir, "feature.txt"), []byte("feature\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(workDir, "accepted.txt"), []byte("accepted\n"), 0o600); err != nil {
 			t.Errorf("agent write: %v", err)
 		}
 	})
 	st, mod, _ := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
-		Name: "feature-push", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Name: "auto-accept", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
 		Remote: "origin", Isolation: "worktree", AutoSchedule: true, AutoCommit: true,
-		AutoPush: true, AutoMerge: true, AutoPushTarget: false, HumanReview: false,
-		Hooks: Hooks{Verify: "true"},
+		AutoPushTarget: true, AutoMerge: false, HumanReview: false, Hooks: Hooks{Verify: "true"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	task := createQueuedTask(t, st, sp.ID, "Push the feature branch")
+	task := createQueuedTask(t, st, sp.ID, "Accept without merging")
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -50,29 +51,35 @@ func TestAutoPushPushesFeatureBranchWithoutTarget(t *testing.T) {
 		t.Fatalf("runs = %+v err=%v", runs, err)
 	}
 	run := runs[0]
+	if run.Delivery.Integration != "unmerged" || run.Delivery.BranchPushed || run.Delivery.Pushed {
+		t.Fatalf("delivery = %+v, want unmerged and not pushed", run.Delivery)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main = %s, want untouched %s", got, mainBefore)
+	}
 	branch := "roost/task-" + task.ID
-	if !run.Delivery.BranchPushed || run.Delivery.Pushed || run.Delivery.Integration != "merged" {
-		t.Fatalf("delivery = %+v, want branch pushed, target not pushed, merged", run.Delivery)
+	if !HasBranch(ctx, repo, branch) {
+		t.Fatal("task branch missing after auto accept without merge")
 	}
-	if got := strings.TrimSpace(gitIn(t, bare, "rev-parse", "refs/heads/"+branch)); got != run.Delivery.SourceSHA {
-		t.Fatalf("remote feature branch = %s, want %s", got, run.Delivery.SourceSHA)
+	if got := LocalRefSHA(ctx, bare, branch); got != "" {
+		t.Fatalf("remote feature branch = %q, want absent", got)
 	}
-	// The merge is local because AutoPushTarget is off.
-	if got := strings.TrimSpace(gitIn(t, bare, "rev-parse", "refs/heads/main")); got != mainBefore {
-		t.Fatalf("remote main = %s, want unchanged %s", got, mainBefore)
+
+	body := `{"candidate_sha":"` + run.Delivery.CandidateSHA + `"}`
+	rec := doJSON(t, mod.Handler(), http.MethodPost, "/tasks/"+task.ID+"/merge", body, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("manual merge status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != run.Delivery.FinalSHA {
-		t.Fatalf("local main = %s, want merged %s", got, run.Delivery.FinalSHA)
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got == mainBefore {
+		t.Fatal("main did not move after manual merge")
 	}
-	if !taskHasEvent(t, st, task.ID, "task.branch_pushed", func(p map[string]any) bool {
-		return p["remote"] == "origin" && p["branch"] == branch && p["sha"] == run.Delivery.SourceSHA
-	}) {
-		t.Fatal("auto push wrote no task.branch_pushed event")
+	if _, err := os.Stat(filepath.Join(repo, "accepted.txt")); err != nil {
+		t.Fatalf("merged file missing from target checkout: %v", err)
 	}
 }
 
-// AutoPushTarget pushes the target branch after the merge, independently from
-// the feature-branch push.
+// AutoPushTarget pushes the target branch after the merge, not the feature
+// branch.
 func TestAutoPushTargetPushesMergedBranch(t *testing.T) {
 	ctx := context.Background()
 	repo, _ := initRepoWithCommit(t)
@@ -90,7 +97,7 @@ func TestAutoPushTargetPushesMergedBranch(t *testing.T) {
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "target-push", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
 		Remote: "origin", Isolation: "worktree", AutoSchedule: true, AutoCommit: true,
-		AutoPush: false, AutoMerge: true, AutoPushTarget: true, HumanReview: false,
+		AutoMerge: true, AutoPushTarget: true, HumanReview: false,
 		Hooks: Hooks{Verify: "true"},
 	})
 	if err != nil {
@@ -116,7 +123,7 @@ func TestAutoPushTargetPushesMergedBranch(t *testing.T) {
 		t.Fatalf("remote main = %s, want %s", got, run.Delivery.FinalSHA)
 	}
 	if got := LocalRefSHA(ctx, bare, "roost/task-"+task.ID); got != "" {
-		t.Fatalf("remote feature branch = %q, want absent when AutoPush is off", got)
+		t.Fatalf("remote feature branch = %q, want absent", got)
 	}
 	if !taskHasEvent(t, st, task.ID, "task.pushed", func(p map[string]any) bool {
 		return p["remote"] == "origin" && p["sha"] == run.Delivery.FinalSHA
@@ -126,7 +133,7 @@ func TestAutoPushTargetPushesMergedBranch(t *testing.T) {
 }
 
 // Turning auto commit off keeps the worktree changes uncommitted and blocks
-// auto push and auto merge instead of silently committing them.
+// auto merge instead of silently committing them.
 func TestWorktreeAutoCommitOffLeavesChangesUncommitted(t *testing.T) {
 	ctx := context.Background()
 	repo, mainBefore := initRepoWithCommit(t)
@@ -143,7 +150,7 @@ func TestWorktreeAutoCommitOffLeavesChangesUncommitted(t *testing.T) {
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "no-commit", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
 		Remote: "origin", Isolation: "worktree", AutoSchedule: true, AutoCommit: false,
-		AutoPush: true, AutoMerge: true, AutoPushTarget: true, HumanReview: false,
+		AutoMerge: true, AutoPushTarget: true, HumanReview: false,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +191,8 @@ func TestSpaceBranchFlowSettingsRoundTrip(t *testing.T) {
 	}
 	defer store.Close()
 
-	body := `{"name":"flow","base_dir":` + javason(t.TempDir()) + `,"agent":"codex","target_branch":"main","isolation":"worktree","auto_commit":true,"auto_push":true,"auto_merge":false,"auto_push_target":true}`
+	// Auto accept without auto merge is an independent combination.
+	body := `{"name":"flow","base_dir":` + javason(t.TempDir()) + `,"agent":"codex","target_branch":"main","isolation":"worktree","auto_commit":true,"auto_merge":false,"auto_push_target":true,"human_review":false}`
 	rec := doJSON(t, NewHandler(store), "POST", "/task-spaces", body, nil)
 	if rec.Code != 201 {
 		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
@@ -194,15 +202,16 @@ func TestSpaceBranchFlowSettingsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := created.Space
-	if !got.AutoCommit || !got.AutoPush || got.AutoMerge || !got.AutoPushTarget {
-		t.Fatalf("created flags = %+v, want commit+feature push+target push on and merge off", got)
+	if !got.AutoCommit || got.AutoMerge || !got.AutoPushTarget || got.HumanReview {
+		t.Fatalf("created flags = %+v, want commit+target push on, merge off and auto accept", got)
 	}
-	if got.Delivery != "manual" || !got.HumanReview {
-		t.Fatalf("created delivery = %q human_review=%v, want manual review", got.Delivery, got.HumanReview)
+	if got.Delivery != "auto" {
+		t.Fatalf("created delivery = %q, want auto (no review)", got.Delivery)
 	}
 
-	// Updating with explicit false/true values must stay independent.
-	patch := `{"revision":1,"name":"flow","base_dir":` + javason(got.BaseDir) + `,"agent":"codex","target_branch":"main","isolation":"worktree","auto_commit":false,"auto_push":false,"auto_merge":true,"auto_push_target":false}`
+	// Review, then merge on acceptance: the independent auto_merge switch can
+	// wait for review without losing the automatic merge.
+	patch := `{"revision":1,"name":"flow","base_dir":` + javason(got.BaseDir) + `,"agent":"codex","target_branch":"main","isolation":"worktree","auto_commit":false,"auto_merge":true,"auto_push_target":false,"human_review":true}`
 	rec = doJSON(t, NewHandler(store), "PATCH", "/task-spaces/"+got.ID, patch, nil)
 	if rec.Code != 200 {
 		t.Fatalf("patch status=%d body=%s", rec.Code, rec.Body.String())
@@ -211,11 +220,28 @@ func TestSpaceBranchFlowSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.AutoCommit || updated.AutoPush || !updated.AutoMerge || updated.AutoPushTarget {
-		t.Fatalf("updated flags = %+v, want only auto merge on", updated)
+	if updated.AutoCommit || !updated.AutoMerge || updated.AutoPushTarget || !updated.HumanReview || !updated.ManualAccept {
+		t.Fatalf("updated flags = %+v, want manual accept then auto merge", updated)
 	}
-	if updated.Delivery != "auto" || updated.HumanReview {
-		t.Fatalf("updated delivery = %q human_review=%v, want auto merge", updated.Delivery, updated.HumanReview)
+	if updated.Delivery != "manual" {
+		t.Fatalf("updated delivery = %q, want manual", updated.Delivery)
+	}
+
+	// Turning review off keeps auto merge on and drops manual acceptance.
+	patch = `{"revision":2,"name":"flow","base_dir":` + javason(got.BaseDir) + `,"agent":"codex","target_branch":"main","isolation":"worktree","auto_commit":true,"auto_merge":true,"auto_push_target":true,"human_review":false}`
+	rec = doJSON(t, NewHandler(store), "PATCH", "/task-spaces/"+got.ID, patch, nil)
+	if rec.Code != 200 {
+		t.Fatalf("patch status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	updated, err = store.GetSpace(ctx, got.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.AutoCommit || !updated.AutoMerge || !updated.AutoPushTarget || updated.HumanReview || updated.ManualAccept {
+		t.Fatalf("updated flags = %+v, want auto accept and merge", updated)
+	}
+	if updated.Delivery != "auto" {
+		t.Fatalf("updated delivery = %q, want auto", updated.Delivery)
 	}
 }
 

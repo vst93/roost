@@ -556,7 +556,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   滑开让出落点；松手后按目标槽位提交并写入 `tasks_space_order` / `tasks_agent_order`。
 
 
-## ADR-22 分支交付四开关（2026-12-30）
+## ADR-22 分支交付四开关（2026-12-30，后续由 ADR-23 调整）
 
 - **配置拆分**：空间表单把原先容易混淆的自动 Commit / 自动 Push 拆成四个独立勾选，宽屏两列、窄屏单列排成两行：
   1. `auto_commit`：运行结束后把改动提交到任务的功能分支（`roost/task-<id>`；direct 模式为当前分支）；
@@ -569,3 +569,21 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **功能侧**：worktree 模式遵守 `auto_commit`（关闭时保留未提交改动并停在 `review`，不推送、不合并）；自动 push 只推功能分支，
   目标分支只在合并完成后由 `auto_push_target` 推送；direct 模式无独立功能分支，`auto_push` 或 `auto_push_target` 在提交且验证通过后推送当前分支。
   任务详情显示功能分支推送状态与 `task.branch_pushed` 时间线事件；CLI 增加 `-auto-push-target` 并输出四个开关。
+
+## ADR-23 自动验收取代功能分支自动 Push（2026-12-31）
+
+- **移除功能分支自动 Push**：本地合并只需要任务分支存在，真正需要推到远端的是合并后的目标分支。界面与 CLI 去掉
+  `auto_push`（功能分支推送）选项与自动推送逻辑，旧 `auto_push` 数据库列保留用于迁移兼容，不再读写；`auto_push_target`
+  只负责合并完成后推送目标分支。
+- **自动验收（`auto_accept`，以 `human_review` 反向落库）**：空间表单四个开关改为：
+  1. `auto_commit`：运行结束后把改动提交到任务分支（direct 模式为当前分支）；
+  2. 自动验收：验证通过后直接通过验收，不再停在 `review`；关闭时停在待验收等人工确认（`human_review=true`）；
+  3. 自动合并（`auto_merge`）：验收通过后把功能分支合并进目标分支；关闭时保留分支/worktree 等待手动合并；
+  4. 合并后 Push（`auto_push_target`）：目标分支合并完成后推送到远端。
+- **组合语义与顺序**：验收先于合并与推送。自动验收 + 自动合并 = 验证后直接合并完成；自动合并开而自动验收关 = 停在
+  `review`，人工 `accept` 时自动合并；自动验收开而自动合并关 = 直接标完成并保留未合并分支；两者都关 = 原默认流程。
+  direct 模式没有独立功能分支，`auto_push_target` 在提交且验收通过后才推送当前分支（停在 `review` 时推迟到 `accept`）。
+- **兼容**：仍接受并回填旧 `delivery`（`auto` / `manual` / `none`）与 `manual_accept`，显式 `auto_merge` / `human_review`
+  为权威开关；v11 → v12 迁移已把旧 `auto_push` 转为 `auto_push_target`。
+- **测试**：覆盖自动验收不自动合并时将未合并分支留给手动 `merge`、自动验收 + 自动合并后只推目标分支、direct 模式待验收后才推送，
+  以及空间开关往返与表单保存。

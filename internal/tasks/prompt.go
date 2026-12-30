@@ -140,10 +140,13 @@ func writeDeliveryGuidance(b *strings.Builder, t Task, sp Space) {
 		}
 		b.WriteString("Once the task is complete, stop and give a short summary of what changed.")
 	default:
+		merge := t.Delivery == "auto" || (t.Delivery == "" && sp.AutoMerge)
 		if direct {
 			b.WriteString("Leave the result as a commit on this branch (or as uncommitted changes in the working tree). Do not push.\n")
-		} else {
+		} else if merge {
 			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will merge it into the target branch for you. Do not push.\n")
+		} else {
+			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will accept the run and keep the branch for a later merge. Do not push.\n")
 		}
 		b.WriteString("Once the task is complete, stop and give a short summary of what changed.")
 	}

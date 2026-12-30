@@ -545,7 +545,7 @@ type spaceForm struct {
 	Setup          string
 	Verify         string
 	Cleanup        string
-	AutoPush       bool
+	AutoAccept     bool
 	AutoPushTarget bool
 	AutoSchedule   bool
 	AutoCommit     bool
@@ -596,7 +596,7 @@ type spaceForm struct {
 	maxRetriesSig     *ui.Signal[string]
 	autoScheduleSig   *ui.Signal[bool]
 	autoCommitSig     *ui.Signal[bool]
-	autoPushSig       *ui.Signal[bool]
+	autoAcceptSig     *ui.Signal[bool]
 	autoMergeSig      *ui.Signal[bool]
 	autoPushTargetSig *ui.Signal[bool]
 	autoRetrySig      *ui.Signal[bool]
@@ -2783,7 +2783,7 @@ func spaceFormDialogKey(sf *spaceForm) string {
 	fmt.Fprintf(&b, "|iso:%s", sf.Isolation)
 	fmt.Fprintf(&b, "|dl:%s", sf.Delivery)
 	fmt.Fprintf(&b, "|flags:%t%t%t%t%t%t",
-		sf.AutoSchedule, sf.AutoCommit, sf.AutoPush, sf.AutoMerge, sf.AutoPushTarget, sf.AutoRetry)
+		sf.AutoSchedule, sf.AutoCommit, sf.AutoAccept, sf.AutoMerge, sf.AutoPushTarget, sf.AutoRetry)
 	fmt.Fprintf(&b, "|ag:%s", sf.AgentID)
 	return b.String()
 }
@@ -6397,7 +6397,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.Isolation = "direct"
 	sf.AutoSchedule = true
 	sf.AutoCommit = true
-	sf.AutoPush = false
+	sf.AutoAccept = false
 	sf.AutoMerge = false
 	sf.AutoPushTarget = false
 	sf.AutoRetry = false
@@ -6442,12 +6442,12 @@ func (a *App) openSpaceForm(id string) {
 			sf.Cleanup = sp.Hooks.Cleanup
 			sf.Instructions = sp.Instructions
 			sf.ReplyLanguage = sp.ReplyLanguage
-			sf.Delivery = tasks.DeliveryFor(tasks.Task{}, sp)
-			sf.AutoPush = sp.AutoPush
+			sf.Delivery = sp.Delivery
+			sf.AutoAccept = !sp.HumanReview
 			sf.AutoPushTarget = sp.AutoPushTarget
 			sf.AutoSchedule = sp.AutoSchedule
 			sf.AutoCommit = sp.AutoCommit
-			sf.AutoMerge = sp.AutoMerge || sp.Delivery == "auto"
+			sf.AutoMerge = sp.AutoMerge
 			sf.AutoRetry = sp.AutoRetry
 			if sp.MaxAutoRetries > 0 {
 				sf.MaxAutoRetries = strconv.Itoa(sp.MaxAutoRetries)
@@ -6485,7 +6485,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.advancedSig = ui.NewSignal(sf.advancedOpen)
 	sf.autoScheduleSig = ui.NewSignal(sf.AutoSchedule)
 	sf.autoCommitSig = ui.NewSignal(sf.AutoCommit)
-	sf.autoPushSig = ui.NewSignal(sf.AutoPush)
+	sf.autoAcceptSig = ui.NewSignal(sf.AutoAccept)
 	sf.autoMergeSig = ui.NewSignal(sf.AutoMerge)
 	sf.autoPushTargetSig = ui.NewSignal(sf.AutoPushTarget)
 	sf.autoRetrySig = ui.NewSignal(sf.AutoRetry)
@@ -6880,21 +6880,19 @@ func (a *App) saveSpace() {
 		}
 	}
 	delivery := strings.TrimSpace(sf.Delivery)
-	if delivery != "auto" && delivery != "manual" && delivery != "none" {
-		delivery = "manual"
-	}
-	autoMerge := sf.AutoMerge || delivery == "auto"
+	autoMerge := sf.AutoMerge
+	humanReview := !sf.AutoAccept
 	switch {
 	case delivery == "none" && !autoMerge:
 		// Keep research/question spaces as no-delivery.
-	case autoMerge:
-		delivery = "auto"
-	default:
+		humanReview = false
+	case humanReview:
 		delivery = "manual"
+	default:
+		// Legacy readers understand auto as "no review"; the explicit
+		// auto_merge and human_review switches remain authoritative.
+		delivery = "auto"
 	}
-	// The unified delivery mode travels along so an older server agrees with
-	// the same choice.
-	humanReview := delivery == "manual"
 	fields := map[string]any{
 		"name":             name,
 		"base_dir":         dir,
@@ -6911,7 +6909,6 @@ func (a *App) saveSpace() {
 		"auto_schedule":    sf.AutoSchedule,
 		"auto_commit":      sf.AutoCommit,
 		"auto_merge":       autoMerge,
-		"auto_push":        sf.AutoPush,
 		"auto_push_target": sf.AutoPushTarget,
 		"auto_retry":       sf.AutoRetry,
 		"max_auto_retries": maxRetries,
@@ -7635,8 +7632,8 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	if sf.autoCommitSig == nil {
 		sf.autoCommitSig = ui.NewSignal(sf.AutoCommit)
 	}
-	if sf.autoPushSig == nil {
-		sf.autoPushSig = ui.NewSignal(sf.AutoPush)
+	if sf.autoAcceptSig == nil {
+		sf.autoAcceptSig = ui.NewSignal(sf.AutoAccept)
 	}
 	if sf.autoMergeSig == nil {
 		sf.autoMergeSig = ui.NewSignal(sf.AutoMerge)
@@ -7654,7 +7651,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	isoSig, timeoutSig := sf.isoSig, sf.timeoutSig
 	maxRetriesSig := sf.maxRetriesSig
 	deliverySig, advancedSig := sf.deliverySig, sf.advancedSig
-	autoScheduleSig, autoCommitSig, autoPushSig := sf.autoScheduleSig, sf.autoCommitSig, sf.autoPushSig
+	autoScheduleSig, autoCommitSig, autoAcceptSig := sf.autoScheduleSig, sf.autoCommitSig, sf.autoAcceptSig
 	autoMergeSig, autoPushTargetSig, autoRetrySig := sf.autoMergeSig, sf.autoPushTargetSig, sf.autoRetrySig
 	ui.Watch(func() string { return nameSig.Get() }, func(v, _ string) {
 		if v != sf.Name {
@@ -7709,15 +7706,8 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	})
 	ui.Watch(func() bool { return autoScheduleSig.Get() }, func(v, _ bool) { sf.AutoSchedule = v })
 	ui.Watch(func() bool { return autoCommitSig.Get() }, func(v, _ bool) { sf.AutoCommit = v })
-	ui.Watch(func() bool { return autoPushSig.Get() }, func(v, _ bool) { sf.AutoPush = v })
-	ui.Watch(func() bool { return autoMergeSig.Get() }, func(v, _ bool) {
-		sf.AutoMerge = v
-		if v {
-			sf.Delivery = "auto"
-		} else if sf.Delivery != "none" {
-			sf.Delivery = "manual"
-		}
-	})
+	ui.Watch(func() bool { return autoAcceptSig.Get() }, func(v, _ bool) { sf.AutoAccept = v })
+	ui.Watch(func() bool { return autoMergeSig.Get() }, func(v, _ bool) { sf.AutoMerge = v })
 	ui.Watch(func() bool { return autoPushTargetSig.Get() }, func(v, _ bool) { sf.AutoPushTarget = v })
 	ui.Watch(func() bool { return autoRetrySig.Get() }, func(v, _ bool) { sf.AutoRetry = v })
 	ui.Watch(func() bool { return advancedSig.Get() }, func(v, _ bool) { sf.advancedOpen = v })
@@ -7954,22 +7944,23 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 						})
 					}
 					twoCol(isolationColumn, concurrencyColumn)
-					// Branch flow, split into four independent switches: commit and
-					// push the task's feature branch, merge it into the target branch,
-					// then push the target branch after the merge completes.
+					// Branch flow, split into four independent switches: commit the
+					// task branch, accept verified runs automatically, merge the
+					// accepted branch into the target branch, then push the target
+					// branch after the merge completes.
 					autoCommitColumn := func() {
 						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 							ui.Checkbox(autoCommitSig, S("tasks.space.autoCommit")).Style(s.FontSize(12))
 							a.spaceHint(S("tasks.space.autoCommitHint"))
 						})
 					}
-					autoPushColumn := func() {
+					autoAcceptColumn := func() {
 						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-							ui.Checkbox(autoPushSig, S("tasks.space.autoPush")).Style(s.FontSize(12))
-							a.spaceHint(S("tasks.space.autoPushHint"))
+							ui.Checkbox(autoAcceptSig, S("tasks.space.autoAccept")).Style(s.FontSize(12))
+							a.spaceHint(S("tasks.space.autoAcceptHint"))
 						})
 					}
-					twoCol(autoCommitColumn, autoPushColumn)
+					twoCol(autoCommitColumn, autoAcceptColumn)
 					autoMergeColumn := func() {
 						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 							ui.Checkbox(autoMergeSig, S("tasks.space.autoMerge")).Style(s.FontSize(12))
