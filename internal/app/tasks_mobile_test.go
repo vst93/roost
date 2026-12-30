@@ -409,3 +409,75 @@ func TestPhoneTaskDetailStateMenu(t *testing.T) {
 		t.Fatalf("move call = %s, want POST /v1/tasks/t1/move {\"state\":\"backlog\"}", got)
 	}
 }
+
+// A phone's keyboard shrinks the viewport while a form is open. The task
+// create form keeps its body field at a fixed, usable height and scrolls the
+// rest of the form instead of squeezing the field down to a slit.
+func TestPhoneTaskCreateBodyKeepsFixedHeightInShortViewport(t *testing.T) {
+	svc, _, _ := cardMenuMockServer(t, []tasks.Task{{ID: "t1", SpaceID: "sp1", Title: "One", State: tasks.StateQueued}})
+	a := newTasksMockApp(t, svc, "list")
+	a.platform = "ios"
+	a.tasks.spaces = []tasks.Space{{ID: "sp1", Name: "demo"}}
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading })
+	a.openTaskCreate()
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	body, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.field.body"))
+	if !ok {
+		t.Fatal("task body field missing")
+	}
+	wantH := body.UnclippedBounds.H
+	if wantH < 80 {
+		t.Fatalf("task body field is %g high, want its default multi-line height", wantH)
+	}
+	// Shorter than a phone with its keyboard up: the field keeps its height
+	// and the form around it becomes scrollable while Create stays in reach.
+	tt.Resize(390, 380)
+	tt.Frame()
+	body, ok = tt.AccessByRole(ui.RoleTextField, S("tasks.field.body"))
+	if !ok {
+		t.Fatal("task body field missing after resize")
+	}
+	if abs32(body.UnclippedBounds.H-wantH) > 0.5 {
+		t.Fatalf("task body field height changed with the viewport: %g -> %g", wantH, body.UnclippedBounds.H)
+	}
+	create, ok := tt.AccessByRole(ui.RoleButton, S("tasks.create"))
+	if !ok || create.Bounds.Y+create.Bounds.H > 380.5 || create.Bounds.H < TouchTarget {
+		t.Fatalf("Create action fell out of the short phone form: %+v (%v)", create.Bounds, ok)
+	}
+	tt.Scroll(ui.Point{X: 195, Y: 180}, 0, 120)
+	tt.Frame()
+	body, ok = tt.AccessByRole(ui.RoleTextField, S("tasks.field.body"))
+	if !ok || body.Bounds.H < 80 || body.Bounds.Y < 60 || body.Bounds.Y+body.Bounds.H > 312.5 {
+		t.Fatalf("scrolling the shortened form did not reveal the whole body field: %+v (%v)", body.Bounds, ok)
+	}
+}
+
+// The edit form's multi-line fields keep their own fixed heights too when
+// the phone viewport shrinks for the keyboard.
+func TestPhoneTaskEditTextAreasKeepFixedHeight(t *testing.T) {
+	a := detailTestApp(t, tasks.StateBacklog, nil, nil)
+	a.platform = "ios"
+	a.tasks.editScroll = ui.NewScrollState()
+	a.tasks.formScroll = ui.NewScrollState()
+	a.openTaskEdit()
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	heights := map[string]float32{}
+	for _, label := range []string{S("tasks.field.body"), S("tasks.field.acceptance")} {
+		n, ok := tt.AccessByRole(ui.RoleTextField, label)
+		if !ok || n.UnclippedBounds.H < 50 {
+			t.Fatalf("%q missing or too short: %+v (%v)", label, n.UnclippedBounds, ok)
+		}
+		heights[label] = n.UnclippedBounds.H
+	}
+	tt.Resize(390, 340)
+	tt.Frame()
+	for _, label := range []string{S("tasks.field.body"), S("tasks.field.acceptance")} {
+		n, ok := tt.AccessByRole(ui.RoleTextField, label)
+		if !ok || abs32(n.UnclippedBounds.H-heights[label]) > 0.5 {
+			t.Fatalf("%q height followed the shrunk viewport: %+v, want %g", label, n.UnclippedBounds, heights[label])
+		}
+	}
+}

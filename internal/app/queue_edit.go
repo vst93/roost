@@ -99,28 +99,38 @@ func (a *App) queueEditView(d *queueDetailState) {
 						a.cancelQueueEdit(d)
 					})
 				})
-				ui.Text(localSessionLabel(d.key)+" · "+a.sourceName(d.key.Source)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
-				ui.Text(S("queue.editHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-				in := a.formTextArea(a.textArea(edit.text))
-				in.Element = in.Element.Style(s.MinHeight(0), s.Grow(1), s.Width(s.Fill), s.Padding(Space8, Space12), s.FixedLineHeight(21), s.FontSize(13))
-				in.Label(S("queue.editText")).AutoFocus()
-				if edit.navigationBlocked {
-					ui.Text(S("queue.editNavigation")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-				}
-				if !current {
-					ui.Text(S("queue.editChanged")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
-				} else if d.err != nil || a.local.Err() != nil {
-					ui.Text(S("queue.saveFailed")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
-				}
-				// What is under the editor is a question the form asks of
-				// the edit, not a property of the editor: each branch is
-				// shown by its own condition, so a revision changes the
-				// answer without remaking what the pointer is on.
+				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+						ui.Text(localSessionLabel(d.key)+" · "+a.sourceName(d.key.Source)).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(2))
+						ui.Text(S("queue.editHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						in := a.formTextArea(a.textArea(edit.text))
+						in.Lines(5, 10)
+						in.Element = in.Element.Style(s.Width(s.Fill), s.Padding(Space8, Space12), s.FixedLineHeight(21), s.FontSize(13))
+						in.Label(S("queue.editText")).AutoFocus()
+						if edit.navigationBlocked {
+							ui.Text(S("queue.editNavigation")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						}
+						if !current {
+							ui.Text(S("queue.editChanged")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
+						} else if d.err != nil || a.local.Err() != nil {
+							ui.Text(S("queue.saveFailed")).Style(s.FontSize(11), s.TextColor(a.pal.Blocked))
+						}
+						// What is under the editor is a question the form asks of
+						// the edit, not a property of the editor: each branch is
+						// shown by its own condition, so a revision changes the
+						// answer without remaking what the pointer is on.
+						ui.Show(func() bool {
+							a.rev.Get()
+							return edit.discard
+						}, func() {
+							ui.Text(S("queue.editDiscardHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						})
+					})
+				})
 				ui.Show(func() bool {
 					a.rev.Get()
 					return edit.discard
 				}, func() {
-					ui.Text(S("queue.editDiscardHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 					ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
 						a.button(S("queue.keepEditing")).OnClick(func() {
 							edit.discard = false
