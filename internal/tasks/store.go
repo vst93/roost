@@ -137,7 +137,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 12 {
+	if version >= 13 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -320,6 +320,16 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("tasks: migrate v12 auto push split: %w", err)
 		}
 		if _, err := tx.Exec(`PRAGMA user_version = 12`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
+	}
+	if version < 13 {
+		if _, err := tx.Exec(`ALTER TABLE task_spaces ADD COLUMN reply_language TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v13 space reply_language: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 13`); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("tasks: set user_version: %w", err)
 		}
@@ -545,6 +555,10 @@ func normalizeSpace(sp *Space) error {
 	if len([]rune(sp.Instructions)) > 4000 {
 		return ValidationError{Field: "instructions", Problem: "must be at most 4000 characters"}
 	}
+	sp.ReplyLanguage = strings.TrimSpace(sp.ReplyLanguage)
+	if len([]rune(sp.ReplyLanguage)) > 100 {
+		return ValidationError{Field: "reply_language", Problem: "must be at most 100 characters"}
+	}
 	if sp.Concurrency == 0 {
 		sp.Concurrency = 2
 	}
@@ -670,10 +684,10 @@ func (s *Store) CreateSpace(ctx context.Context, sp Space) (Space, error) {
 	sp.CreatedAt = now
 	sp.UpdatedAt = now
 	_, err = s.db.ExecContext(ctx, `INSERT INTO task_spaces(
-		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, reply_language, target_branch, concurrency,
 		remote, auto_push, auto_push_target, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.Instructions, sp.TargetBranch, sp.Concurrency,
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		sp.ID, sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.Instructions, sp.ReplyLanguage, sp.TargetBranch, sp.Concurrency,
 		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.AutoPushTarget), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
 		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), sp.MaxAutoRetries, sp.TimeoutSeconds, string(hooks), boolInt(sp.Archived), sp.Revision,
 		formatTime(sp.CreatedAt), formatTime(sp.UpdatedAt))
@@ -694,7 +708,7 @@ func boolInt(b bool) int {
 // ListSpaces returns all task spaces in creation order.
 func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT
-		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, reply_language, target_branch, concurrency,
 		remote, auto_push, auto_push_target, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at,
 		(SELECT COUNT(*) FROM tasks tk WHERE tk.space_id = task_spaces.id AND tk.state = 'running') AS running
 		FROM task_spaces ORDER BY created_at, id`)
@@ -719,7 +733,7 @@ func (s *Store) ListSpaces(ctx context.Context) ([]Space, error) {
 // GetSpace returns one task space by id.
 func (s *Store) GetSpace(ctx context.Context, id string) (Space, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT
-		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, target_branch, concurrency,
+		id, name, executor, target, base_dir, agent, agent_id, model, agent_args, instructions, reply_language, target_branch, concurrency,
 		remote, auto_push, auto_push_target, manual_accept, delivery, isolation, auto_schedule, auto_commit, auto_merge, human_review, auto_retry, max_auto_retries, timeout_seconds, hooks, archived, revision, created_at, updated_at,
 		(SELECT COUNT(*) FROM tasks tk WHERE tk.space_id = task_spaces.id AND tk.state = 'running') AS running
 		FROM task_spaces WHERE id = ?`, id)
@@ -744,7 +758,7 @@ func scanSpace(sc scanner) (Space, error) {
 		createdAt, updatedAt                                        string
 	)
 	if err := sc.Scan(
-		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.AgentID, &sp.Model, &sp.AgentArgs, &sp.Instructions, &sp.TargetBranch,
+		&sp.ID, &sp.Name, &sp.Executor, &sp.Target, &sp.BaseDir, &sp.Agent, &sp.AgentID, &sp.Model, &sp.AgentArgs, &sp.Instructions, &sp.ReplyLanguage, &sp.TargetBranch,
 		&sp.Concurrency, &sp.Remote, &autoPush, &autoPushTarget, &manualAccept, &sp.Delivery, &sp.Isolation,
 		&autoSchedule, &autoCommit, &autoMerge, &humanReview, &autoRetry, &sp.MaxAutoRetries, &sp.TimeoutSeconds, &hooks, &archived, &sp.Revision,
 		&createdAt, &updatedAt, &sp.Running,
@@ -792,10 +806,10 @@ func (s *Store) UpdateSpace(ctx context.Context, sp Space) (Space, error) {
 	}
 	now := nowUTC()
 	res, err := s.db.ExecContext(ctx, `UPDATE task_spaces SET
-		name=?, executor=?, target=?, base_dir=?, agent=?, agent_id=?, model=?, agent_args=?, instructions=?, target_branch=?, concurrency=?,
+		name=?, executor=?, target=?, base_dir=?, agent=?, agent_id=?, model=?, agent_args=?, instructions=?, reply_language=?, target_branch=?, concurrency=?,
 		remote=?, auto_push=?, auto_push_target=?, manual_accept=?, delivery=?, isolation=?, auto_schedule=?, auto_commit=?, auto_merge=?, human_review=?, auto_retry=?, max_auto_retries=?, timeout_seconds=?, hooks=?, archived=?, revision=revision+1, updated_at=?
 		WHERE id=? AND revision=?`,
-		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.Instructions, sp.TargetBranch, sp.Concurrency,
+		sp.Name, sp.Executor, sp.Target, sp.BaseDir, sp.Agent, sp.AgentID, sp.Model, sp.AgentArgs, sp.Instructions, sp.ReplyLanguage, sp.TargetBranch, sp.Concurrency,
 		sp.Remote, boolInt(sp.AutoPush), boolInt(sp.AutoPushTarget), boolInt(sp.ManualAccept), sp.Delivery, sp.Isolation,
 		boolInt(sp.AutoSchedule), boolInt(sp.AutoCommit), boolInt(sp.AutoMerge), boolInt(sp.HumanReview), boolInt(sp.AutoRetry), sp.MaxAutoRetries, sp.TimeoutSeconds, string(hooks), boolInt(sp.Archived), formatTime(now),
 		sp.ID, sp.Revision)

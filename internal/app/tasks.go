@@ -535,6 +535,7 @@ type spaceForm struct {
 	Model          string
 	Args           string
 	Instructions   string
+	ReplyLanguage  string
 	Concurrency    string
 	Setup          string
 	Verify         string
@@ -562,6 +563,7 @@ type spaceForm struct {
 	modelSig       *ui.Signal[string]
 	argsSig        *ui.Signal[string]
 	instrSig       *ui.Signal[string]
+	replyLangSig   *ui.Signal[string]
 	deliverySig    *ui.Signal[string]
 	advancedSig    *ui.Signal[bool]
 	models         []string
@@ -6144,6 +6146,7 @@ func (a *App) openSpaceForm(id string) {
 			sf.Verify = sp.Hooks.Verify
 			sf.Cleanup = sp.Hooks.Cleanup
 			sf.Instructions = sp.Instructions
+			sf.ReplyLanguage = sp.ReplyLanguage
 			sf.Delivery = tasks.DeliveryFor(tasks.Task{}, sp)
 			sf.AutoPush = sp.AutoPush
 			sf.AutoPushTarget = sp.AutoPushTarget
@@ -6182,6 +6185,7 @@ func (a *App) openSpaceForm(id string) {
 	sf.timeoutSig = ui.NewSignal(sf.TimeoutSeconds)
 	sf.maxRetriesSig = ui.NewSignal(sf.MaxAutoRetries)
 	sf.instrSig = ui.NewSignal(sf.Instructions)
+	sf.replyLangSig = ui.NewSignal(sf.ReplyLanguage)
 	sf.deliverySig = ui.NewSignal(deliveryChoiceLabel(sf.Delivery))
 	sf.advancedSig = ui.NewSignal(sf.advancedOpen)
 	sf.autoScheduleSig = ui.NewSignal(sf.AutoSchedule)
@@ -6605,6 +6609,7 @@ func (a *App) saveSpace() {
 		"model":            sf.Model,
 		"agent_args":       sf.Args,
 		"instructions":     strings.TrimSpace(sf.Instructions),
+		"reply_language":   strings.TrimSpace(sf.ReplyLanguage),
 		"concurrency":      conc,
 		"isolation":        isolation,
 		"delivery":         delivery,
@@ -7133,13 +7138,34 @@ func (a *App) tasksAgentForm(t *tasksOverview) {
 	})
 }
 
-// spaceSection names one block of the space form: the settings section
-// caption above the fields that belong to it.
+// spaceSection names one block of the space form: a bold heading with a rule
+// that visually separates it from the block above.
 func (a *App) spaceSection(titleKey string) ui.Element {
-	return ui.Text(S(titleKey)).Style(
-		s.FontSize(FontBodySm), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
-		s.Padding(Space12, 0, 0, 0),
+	row := ui.Row().Style(
+		s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill), s.Padding(Space4, 0, 0, 0),
 	)
+	row.Children(func() {
+		ui.Text(S(titleKey)).Style(
+			s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.NoShrink(true),
+		)
+		ui.Box().Style(s.Height(1), s.Grow(1), s.MinWidth(0), s.Background(a.pal.Stroke))
+	})
+	return row
+}
+
+// spaceCard groups one settings section in a quiet panel so a long form
+// reads as a few clear blocks rather than one continuous column.
+func (a *App) spaceCard(titleKey string, body func()) ui.Element {
+	card := ui.Column().Style(
+		s.Width(s.Fill), s.Gap(Space12), s.Padding(Space12),
+		s.Radius(RadiusCard), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+		s.Background(a.pal.tasksCardFill()),
+	)
+	card.Children(func() {
+		a.spaceSection(titleKey)
+		body()
+	})
+	return card
 }
 
 // spaceHint is the muted one-line explanation under a field.
@@ -7264,6 +7290,9 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	if sf.instrSig == nil {
 		sf.instrSig = ui.NewSignal(sf.Instructions)
 	}
+	if sf.replyLangSig == nil {
+		sf.replyLangSig = ui.NewSignal(sf.ReplyLanguage)
+	}
 	if sf.concSig == nil {
 		sf.concSig = ui.NewSignal(sf.Concurrency)
 	}
@@ -7311,7 +7340,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	}
 	nameSig, dirSig, branchSig := sf.nameSig, sf.dirSig, sf.branchSig
 	agentSig, concSig := sf.agentSig, sf.concSig
-	modelSig, argsSig, instrSig := sf.modelSig, sf.argsSig, sf.instrSig
+	modelSig, argsSig, instrSig, replyLangSig := sf.modelSig, sf.argsSig, sf.instrSig, sf.replyLangSig
 	setupSig, verifySig, cleanupSig := sf.setupSig, sf.verifySig, sf.cleanupSig
 	isoSig, timeoutSig := sf.isoSig, sf.timeoutSig
 	maxRetriesSig := sf.maxRetriesSig
@@ -7345,6 +7374,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	ui.Watch(func() string { return modelSig.Get() }, func(v, _ string) { sf.Model = v })
 	ui.Watch(func() string { return argsSig.Get() }, func(v, _ string) { sf.Args = v })
 	ui.Watch(func() string { return instrSig.Get() }, func(v, _ string) { sf.Instructions = v })
+	ui.Watch(func() string { return replyLangSig.Get() }, func(v, _ string) { sf.ReplyLanguage = v })
 	ui.Watch(func() string { return concSig.Get() }, func(v, _ string) { sf.Concurrency = v })
 	ui.Watch(func() string { return setupSig.Get() }, func(v, _ string) { sf.Setup = v })
 	ui.Watch(func() string { return verifySig.Get() }, func(v, _ string) { sf.Verify = v })
@@ -7417,225 +7447,237 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				}
 
 				// Repository: directory, then name and target branch side by side.
-				a.spaceSection("tasks.section.repo")
-				dir := a.formInput(dirSig)
-				dirField := a.spaceField("tasks.space.dir", dir)
-				dirRow := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill))
-				dir.Element = dir.Element.Style(s.Grow(1), s.MinWidth(0))
-				dir.Element.ReparentTo(dirRow)
-				dirRow.Children(func() {
-					a.glassIconSquare("folder", S("tasks.space.pick"), TouchTarget).OnClick(func() {
-						a.openDirPicker()
-					})
-				})
-				dirRow.ReparentTo(dirField)
-				dirField.Children(func() {
-					a.spaceHint(S("tasks.space.dirHint"))
-					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-						inspectLabel := S("tasks.space.inspect")
-						if sf.inspectBusy {
-							inspectLabel = S("tasks.loading")
-						}
-						inspect := a.button(inspectLabel).Disabled(sf.inspectBusy)
-						inspect.OnClick(func() {
-							a.inspectSpaceDir()
+				a.spaceCard("tasks.section.repo", func() {
+					dir := a.formInput(dirSig)
+					dirField := a.spaceField("tasks.space.dir", dir)
+					dirRow := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill))
+					dir.Element = dir.Element.Style(s.Grow(1), s.MinWidth(0))
+					dir.Element.ReparentTo(dirRow)
+					dirRow.Children(func() {
+						a.glassIconSquare("folder", S("tasks.space.pick"), TouchTarget).OnClick(func() {
+							a.openDirPicker()
 						})
-						if sf.repo != nil && sf.repo.IsRepo {
-							a.spaceHint(S("tasks.space.repoOk") + " · " + sf.repo.Branch)
-						}
-						if sf.repo != nil && !sf.repo.IsRepo {
-							a.spaceHint(S("tasks.space.notRepo"))
-							initBtn := a.button(S("tasks.space.init")).Disabled(sf.inspectBusy)
-							initBtn.OnClick(func() {
-								a.initSpaceDir()
+					})
+					dirRow.ReparentTo(dirField)
+					dirField.Children(func() {
+						a.spaceHint(S("tasks.space.dirHint"))
+						ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+							inspectLabel := S("tasks.space.inspect")
+							if sf.inspectBusy {
+								inspectLabel = S("tasks.loading")
+							}
+							inspect := a.button(inspectLabel).Disabled(sf.inspectBusy)
+							inspect.OnClick(func() {
+								a.inspectSpaceDir()
 							})
-						}
+							if sf.repo != nil && sf.repo.IsRepo {
+								a.spaceHint(S("tasks.space.repoOk") + " · " + sf.repo.Branch)
+							}
+							if sf.repo != nil && !sf.repo.IsRepo {
+								a.spaceHint(S("tasks.space.notRepo"))
+								initBtn := a.button(S("tasks.space.init")).Disabled(sf.inspectBusy)
+								initBtn.OnClick(func() {
+									a.initSpaceDir()
+								})
+							}
+						})
 					})
+					if sf.picking {
+						a.tasksSpacePicker(sf)
+					}
+					nameColumn := func() {
+						name := a.formInput(nameSig)
+						name.Placeholder(S("tasks.space.name"))
+						nameField := a.spaceField("tasks.space.name", name)
+						nameField.Children(func() {
+							a.spaceHint(S("tasks.space.nameHint"))
+						})
+					}
+					branchColumn := func() {
+						branch := a.taskSuggestions(branchSig, func() []string { return sf.branches })
+						branch.Label(S("tasks.space.branch")).Placeholder(S("tasks.space.branch"))
+						branch.Element = branch.Element.Style(s.Width(s.Fill))
+						branchField := a.spaceField("tasks.space.branch", branch)
+						branchField.Children(func() {
+							a.spaceHint(S("tasks.space.branchHint"))
+							if len(sf.branches) > 0 {
+								a.spaceHint(fmt.Sprintf(S("tasks.space.branchCount"), len(sf.branches)))
+							}
+						})
+					}
+					twoCol(nameColumn, branchColumn)
 				})
-				if sf.picking {
-					a.tasksSpacePicker(sf)
-				}
-				nameColumn := func() {
-					name := a.formInput(nameSig)
-					name.Placeholder(S("tasks.space.name"))
-					nameField := a.spaceField("tasks.space.name", name)
-					nameField.Children(func() {
-						a.spaceHint(S("tasks.space.nameHint"))
-					})
-				}
-				branchColumn := func() {
-					branch := a.taskSuggestions(branchSig, func() []string { return sf.branches })
-					branch.Label(S("tasks.space.branch")).Placeholder(S("tasks.space.branch"))
-					branch.Element = branch.Element.Style(s.Width(s.Fill))
-					branchField := a.spaceField("tasks.space.branch", branch)
-					branchField.Children(func() {
-						a.spaceHint(S("tasks.space.branchHint"))
-						if len(sf.branches) > 0 {
-							a.spaceHint(fmt.Sprintf(S("tasks.space.branchCount"), len(sf.branches)))
-						}
-					})
-				}
-				twoCol(nameColumn, branchColumn)
 
 				// Bot: pick a saved configuration or tune one for this space.
-				a.spaceSection("tasks.section.bot")
-				agentPickSig := sf.agentIDName
-				if agentPickSig == nil {
-					agentPickSig = ui.NewSignal(a.agentLabel(t, sf.AgentID))
-					sf.agentIDName = agentPickSig
-				}
-				ui.Watch(func() string { return agentPickSig.Get() }, func(v, _ string) {
-					if id, ok := a.agentIDByLabel(t, v); ok {
-						if id != sf.AgentID {
-							sf.AgentID = id
-							if ag, ok := a.taskAgentByID(t, id); ok {
-								if ag.Kind != "" {
-									sf.Agent = ag.Kind
-									if sf.agentSig != nil {
-										sf.agentSig.Set(ag.Kind)
+				a.spaceCard("tasks.section.bot", func() {
+					agentPickSig := sf.agentIDName
+					if agentPickSig == nil {
+						agentPickSig = ui.NewSignal(a.agentLabel(t, sf.AgentID))
+						sf.agentIDName = agentPickSig
+					}
+					ui.Watch(func() string { return agentPickSig.Get() }, func(v, _ string) {
+						if id, ok := a.agentIDByLabel(t, v); ok {
+							if id != sf.AgentID {
+								sf.AgentID = id
+								if ag, ok := a.taskAgentByID(t, id); ok {
+									if ag.Kind != "" {
+										sf.Agent = ag.Kind
+										if sf.agentSig != nil {
+											sf.agentSig.Set(ag.Kind)
+										}
+										sf.modelsFor = ""
+										sf.models = nil
+										a.loadTaskModels(sf)
 									}
-									sf.modelsFor = ""
-									sf.models = nil
-									a.loadTaskModels(sf)
-								}
-								if ag.Model != "" {
-									sf.Model = ag.Model
-									if sf.modelSig != nil {
-										sf.modelSig.Set(ag.Model)
+									if ag.Model != "" {
+										sf.Model = ag.Model
+										if sf.modelSig != nil {
+											sf.modelSig.Set(ag.Model)
+										}
 									}
 								}
+								a.refresh()
 							}
-							a.refresh()
 						}
-					}
-				})
-				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					pickField := a.taskSelectField("tasks.space.botPicker", agentPickSig, func() []string { return a.agentOptionLabels(t) })
-					pickField.Children(func() {
-						a.spaceHint(S("tasks.space.agentCustomHint"))
 					})
-				})
-				assigned, hasAssigned := a.taskAgentByID(t, sf.AgentID)
-				if hasAssigned {
-					summary := assigned.Kind
-					if assigned.Model != "" {
-						summary += " · " + assigned.Model
-					}
-					if assigned.Args != "" {
-						summary += " · " + assigned.Args
-					}
-					if summary != "" {
-						a.spaceHint(summary)
-					}
-				} else {
-					agentColumn := func() {
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-							agent := a.taskSuggestions(agentSig, func() []string { return taskAgentChoices })
-							agent.Label(S("tasks.space.agentKind")).Placeholder(S("tasks.space.agentKind"))
-							agent.Element = agent.Element.Style(s.Width(s.Fill))
-							agentField := a.spaceField("tasks.space.agentKind", agent)
-							agentField.Children(func() {
-								a.spaceHint(S("tasks.space.agentHint"))
+					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+						pickField := a.taskSelectField("tasks.space.botPicker", agentPickSig, func() []string { return a.agentOptionLabels(t) })
+						pickField.Children(func() {
+							a.spaceHint(S("tasks.space.agentCustomHint"))
+						})
+					})
+					assigned, hasAssigned := a.taskAgentByID(t, sf.AgentID)
+					if hasAssigned {
+						summary := assigned.Kind
+						if assigned.Model != "" {
+							summary += " · " + assigned.Model
+						}
+						if assigned.Args != "" {
+							summary += " · " + assigned.Args
+						}
+						if summary != "" {
+							a.spaceHint(summary)
+						}
+					} else {
+						agentColumn := func() {
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+								agent := a.taskSuggestions(agentSig, func() []string { return taskAgentChoices })
+								agent.Label(S("tasks.space.agentKind")).Placeholder(S("tasks.space.agentKind"))
+								agent.Element = agent.Element.Style(s.Width(s.Fill))
+								agentField := a.spaceField("tasks.space.agentKind", agent)
+								agentField.Children(func() {
+									a.spaceHint(S("tasks.space.agentHint"))
+								})
 							})
+						}
+						modelColumn := func() {
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+								model := a.taskSuggestions(modelSig, func() []string { return sf.models })
+								model.Label(S("tasks.space.model")).Placeholder(S("tasks.space.modelDefault"))
+								model.Element = model.Element.Style(s.Width(s.Fill))
+								modelField := a.spaceField("tasks.space.model", model)
+								modelField.Children(func() {
+									hint := S("tasks.space.modelHint")
+									if sf.modelsBusy {
+										hint += " " + S("tasks.loading")
+									}
+									a.spaceHint(hint)
+								})
+							})
+						}
+						twoCol(agentColumn, modelColumn)
+						args := a.formInput(argsSig)
+						args.Placeholder(S("tasks.space.argsPlaceholder"))
+						argsField := a.spaceField("tasks.space.args", args)
+						argsField.Children(func() {
+							a.spaceHint(S("tasks.space.argsHint"))
 						})
 					}
-					modelColumn := func() {
-						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-							model := a.taskSuggestions(modelSig, func() []string { return sf.models })
-							model.Label(S("tasks.space.model")).Placeholder(S("tasks.space.modelDefault"))
-							model.Element = model.Element.Style(s.Width(s.Fill))
-							modelField := a.spaceField("tasks.space.model", model)
-							modelField.Children(func() {
-								hint := S("tasks.space.modelHint")
-								if sf.modelsBusy {
-									hint += " " + S("tasks.loading")
-								}
-								a.spaceHint(hint)
-							})
+					// Reply language: optional; when set the task prompt pins the
+					// bot's answers to that language.
+					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(360)).Children(func() {
+						lang := a.formInput(replyLangSig)
+						lang.Placeholder(S("tasks.space.replyLanguagePlaceholder"))
+						langField := a.spaceField("tasks.space.replyLanguage", lang)
+						langField.Children(func() {
+							a.spaceHint(S("tasks.space.replyLanguageHint"))
 						})
-					}
-					twoCol(agentColumn, modelColumn)
-					args := a.formInput(argsSig)
-					args.Placeholder(S("tasks.space.argsPlaceholder"))
-					argsField := a.spaceField("tasks.space.args", args)
-					argsField.Children(func() {
-						a.spaceHint(S("tasks.space.argsHint"))
 					})
-				}
+				})
 
 				// Workspace instructions: shared context for every task here,
 				// sent as plain prompt text so it works with every bot tool.
-				a.spaceSection("tasks.section.instructions")
-				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+				a.spaceCard("tasks.section.instructions", func() {
 					instr := a.formTextArea(a.textArea(instrSig))
 					instr.Placeholder(S("tasks.space.instructionsHint"))
 					instr.Label(S("tasks.space.instructions"))
-					instr.Lines(2, 6)
+					instr.Lines(3, 8)
 					instr.Element = instr.Element.Style(s.Width(s.Fill))
 					a.spaceHint(S("tasks.space.instructionsHint"))
 				})
 
 				// Execution & delivery: where a task runs, how many at once,
 				// and what happens to the result when the bot finishes.
-				a.spaceSection("tasks.section.run")
-				isolationColumn := func() {
-					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-						isoField := a.taskSelectField("tasks.space.isolation", isoSig, func() []string {
-							if noGit() {
-								return []string{S("tasks.isolation.direct")}
-							}
-							return []string{S("tasks.isolation.direct"), S("tasks.isolation.worktree")}
+				a.spaceCard("tasks.section.run", func() {
+					isolationColumn := func() {
+						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+							isoField := a.taskSelectField("tasks.space.isolation", isoSig, func() []string {
+								if noGit() {
+									return []string{S("tasks.isolation.direct")}
+								}
+								return []string{S("tasks.isolation.direct"), S("tasks.isolation.worktree")}
+							})
+							isoField.Children(func() {
+								a.spaceHint(S("tasks.space.isolationHint"))
+								if noGit() {
+									a.spaceHint(S("tasks.space.isolationNeedsGit"))
+								}
+							})
 						})
-						isoField.Children(func() {
-							a.spaceHint(S("tasks.space.isolationHint"))
-							if noGit() {
-								a.spaceHint(S("tasks.space.isolationNeedsGit"))
-							}
+					}
+					concurrencyColumn := func() {
+						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+							conc := a.formInput(concSig)
+							concField := a.spaceField("tasks.space.concurrency", conc)
+							concField.Children(func() {
+								a.spaceHint(S("tasks.space.concHint"))
+							})
 						})
-					})
-				}
-				concurrencyColumn := func() {
-					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-						conc := a.formInput(concSig)
-						concField := a.spaceField("tasks.space.concurrency", conc)
-						concField.Children(func() {
-							a.spaceHint(S("tasks.space.concHint"))
+					}
+					twoCol(isolationColumn, concurrencyColumn)
+					// Branch flow, split into four independent switches: commit and
+					// push the task's feature branch, merge it into the target branch,
+					// then push the target branch after the merge completes.
+					autoCommitColumn := func() {
+						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+							ui.Checkbox(autoCommitSig, S("tasks.space.autoCommit")).Style(s.FontSize(12))
+							a.spaceHint(S("tasks.space.autoCommitHint"))
 						})
-					})
-				}
-				twoCol(isolationColumn, concurrencyColumn)
-				// Branch flow, split into four independent switches: commit and
-				// push the task's feature branch, merge it into the target branch,
-				// then push the target branch after the merge completes.
-				autoCommitColumn := func() {
-					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-						ui.Checkbox(autoCommitSig, S("tasks.space.autoCommit")).Style(s.FontSize(12))
-						a.spaceHint(S("tasks.space.autoCommitHint"))
-					})
-				}
-				autoPushColumn := func() {
-					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-						ui.Checkbox(autoPushSig, S("tasks.space.autoPush")).Style(s.FontSize(12))
-						a.spaceHint(S("tasks.space.autoPushHint"))
-					})
-				}
-				twoCol(autoCommitColumn, autoPushColumn)
-				autoMergeColumn := func() {
-					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-						ui.Checkbox(autoMergeSig, S("tasks.space.autoMerge")).Style(s.FontSize(12))
-						a.spaceHint(S("tasks.space.autoMergeHint"))
-					})
-				}
-				autoPushTargetColumn := func() {
-					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-						ui.Checkbox(autoPushTargetSig, S("tasks.space.autoPushTarget")).Style(s.FontSize(12))
-						a.spaceHint(S("tasks.space.autoPushTargetHint"))
-					})
-				}
-				twoCol(autoMergeColumn, autoPushTargetColumn)
-				if sf.repo != nil && sf.repo.IsRepo && len(sf.repo.Remotes) == 0 {
-					a.spaceHint(S("tasks.space.autoPushNoRemote"))
-				}
+					}
+					autoPushColumn := func() {
+						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+							ui.Checkbox(autoPushSig, S("tasks.space.autoPush")).Style(s.FontSize(12))
+							a.spaceHint(S("tasks.space.autoPushHint"))
+						})
+					}
+					twoCol(autoCommitColumn, autoPushColumn)
+					autoMergeColumn := func() {
+						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+							ui.Checkbox(autoMergeSig, S("tasks.space.autoMerge")).Style(s.FontSize(12))
+							a.spaceHint(S("tasks.space.autoMergeHint"))
+						})
+					}
+					autoPushTargetColumn := func() {
+						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+							ui.Checkbox(autoPushTargetSig, S("tasks.space.autoPushTarget")).Style(s.FontSize(12))
+							a.spaceHint(S("tasks.space.autoPushTargetHint"))
+						})
+					}
+					twoCol(autoMergeColumn, autoPushTargetColumn)
+					if sf.repo != nil && sf.repo.IsRepo && len(sf.repo.Remotes) == 0 {
+						a.spaceHint(S("tasks.space.autoPushNoRemote"))
+					}
+				})
 
 				// Advanced: operator settings, folded away by default so the
 				// ordinary flow only shows the settings that matter.
