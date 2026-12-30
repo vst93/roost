@@ -239,6 +239,45 @@ func TestTaskDetailBackdropClickCloses(t *testing.T) {
 	}
 }
 
+// Clicking a blank part of the detail drawer itself keeps it open; only the
+// page outside it dismisses.
+func TestTaskDetailPanelClickInsideKeepsOpen(t *testing.T) {
+	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunDone}}, nil)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	// The drawer's right padding strip, inside the panel and clear of children.
+	tt.ClickAt(ui.Point{X: 1174, Y: 450})
+	if a.tasks.task != "t1" {
+		t.Fatalf("clicking inside the detail panel closed task %q", a.tasks.task)
+	}
+	if !a.tasks.open {
+		t.Fatal("clicking inside the detail panel closed the whole tasks window")
+	}
+}
+
+// The detail's text shares one selection, so the title, run details and notes
+// can be selected and copied with the mouse and Cmd+C.
+func TestTaskDetailTextIsSelectableAndCopyable(t *testing.T) {
+	runs := []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunFailed, Delivery: tasks.Delivery{Note: "verify failed: missing file"}}}
+	a := detailTestApp(t, tasks.StateBlocked, runs, nil)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	r, ok := tt.Find("Fix the space switcher")
+	if !ok {
+		t.Fatal("no detail title to select")
+	}
+	tt.ClickAt(r.Center())
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.SetClipboard("")
+	tt.Key(ui.Cmd, ui.KeyC)
+	got := tt.Clipboard()
+	for _, want := range []string{"Fix the space switcher", "verify failed: missing file"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("copied selection %q, missing %q", got, want)
+		}
+	}
+}
+
 // The activity tab reads as a timeline: human labels and sentences, not raw
 // event kinds and JSON payloads.
 func TestTaskTimelineReadsAsSentences(t *testing.T) {

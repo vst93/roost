@@ -2302,7 +2302,10 @@ func (a *App) tasksWindowView() {
 							s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
 							s.Radius(RadiusPanel), s.Shadow(s.BoxShadow{}),
 							s.MinHeight(0), s.Height(s.Fill),
-						).Children(func() {
+						).Selectable().Children(func() {
+							// Selectable makes the panel take its own blank
+							// clicks and share one text selection, so only a
+							// click outside it reaches the dismiss layer below.
 							a.tasksDetailPanel(t)
 						})
 					})
@@ -5329,7 +5332,7 @@ func (a *App) taskDetailChanges(t *tasksOverview) {
 				ui.Text(S("tasks.changes.noPatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 			} else {
 				ui.Column().Key("task-patch").Style(s.Width(s.Fill), s.Padding(Space12), s.Radius(RadiusControl), s.Background(a.pal.Elevated)).Children(func() {
-					ui.Text(t.patch).Style(s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.Text)).Selectable()
+					ui.Text(t.patch).Style(s.Font(MonoCode), s.FontSize(11), s.TextColor(a.pal.Text))
 				})
 			}
 		}
@@ -5391,10 +5394,10 @@ func (a *App) taskDetailRuns(t *tasksOverview) {
 				ui.Text(strings.Join(meta, "  ·  ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 			}
 			if e := strings.TrimSpace(run.Error); e != "" {
-				ui.Text(e).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.When(!expanded, s.MaxLines(4))).Selectable()
+				ui.Text(e).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.When(!expanded, s.MaxLines(4)))
 			}
 			if note := strings.TrimSpace(run.Delivery.Note); note != "" && note != "not verified: no verify hook" {
-				ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.When(!expanded, s.MaxLines(3))).Selectable()
+				ui.Text(note).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.When(!expanded, s.MaxLines(3)))
 			}
 			ui.Row().Style(s.Gap(Space8), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 				key := "tasks.run.log"
