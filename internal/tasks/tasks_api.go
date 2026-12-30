@@ -54,6 +54,12 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 		}
 	}
 	switch action {
+	case "delete":
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		deleteTaskHandler(st, mod, w, r, id)
 	case "comment", "steer":
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
@@ -507,6 +513,36 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 	}
 }
 
+// deleteTaskHandler removes a task and its related information. Active runs
+// are cancelled first; the module then tears down worktrees, branches and
+// herdr workspaces according to the recorded runs before the rows go away.
+func deleteTaskHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Request, id string) {
+	ctx := r.Context()
+	if mod != nil {
+		mu := mod.integLock("task:" + id)
+		mu.Lock()
+		defer mu.Unlock()
+	}
+	task, err := st.GetTask(ctx, id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	if mod != nil {
+		mod.cancelTaskRuns(id)
+	}
+	cancelActiveRuns(ctx, st, id)
+	if err := cleanupDeletedTaskFiles(ctx, st, mod, task); err != nil {
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+		return
+	}
+	if err := st.DeleteTask(ctx, id); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 	mux.HandleFunc("/tasks", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -630,6 +666,8 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"task": updated})
+		case http.MethodDelete:
+			deleteTaskHandler(st, mod, w, r, id)
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 		}

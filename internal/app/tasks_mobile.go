@@ -269,7 +269,7 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 				a.refresh()
 			})
 		})
-	case t.view == "board" && slices.ContainsFunc(visible, func(tk tasks.Task) bool { return tk.State != tasks.StateCanceled }):
+	case t.view == "board":
 		a.tasksBoard(t, visible)
 	default:
 		a.tasksPhoneCards(t, visible)
@@ -332,6 +332,7 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 					ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				}
 			})
+			a.taskCardMore(t, tk)
 			ui.Icon(icon("chevron-right")).Style(s.Width(16), s.Height(16), s.TextColor(a.pal.Text3), s.NoShrink(true))
 		})
 	})
@@ -476,6 +477,8 @@ func (a *App) tasksPhoneDetailMenu(t *tasksOverview) {
 		if d.State == tasks.StateBacklog || d.State == tasks.StateBlocked {
 			m.Item(S("tasks.edit")).OnClick(func() { a.openTaskEdit() })
 		}
+		m.Separator()
+		m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(*d) })
 	})
 }
 

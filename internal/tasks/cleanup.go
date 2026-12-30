@@ -2,8 +2,10 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // cleanupStatus reports the recorded cleanup outcome for runID: "done",
@@ -98,6 +100,87 @@ func (m *Module) cleanupCanceledTask(ctx context.Context, task Task) {
 			return
 		}
 	}
+}
+
+// cleanupDeletedTask tears down everything a task owns on disk before its
+// rows are deleted: live runs are stopped, herdr workspaces closed, recorded
+// worktrees force-removed even when dirty and the task branch force-deleted
+// even when unmerged. Direct runs share the project directory, so it and its
+// checked-out branch are never touched. It attempts every resource and returns
+// the first error, so a failed site keeps the task so deletion can be retried.
+func (m *Module) cleanupDeletedTask(ctx context.Context, task Task) error {
+	return cleanupDeletedTaskFiles(ctx, m.st, m, task)
+}
+
+func cleanupDeletedTaskFiles(ctx context.Context, st *Store, mod *Module, task Task) error {
+	if mod != nil {
+		mod.cancelTaskRuns(task.ID)
+	}
+	sp, err := st.GetSpace(ctx, task.SpaceID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	record := func(err error) {
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	seenWS := map[string]bool{}
+	seenPaths := map[string]bool{}
+	seenBranches := map[string]bool{}
+	removeWorktree := func(path string) {
+		if path == "" || cleanDir(path) == cleanDir(sp.BaseDir) || seenPaths[path] {
+			return
+		}
+		seenPaths[path] = true
+		if _, err := os.Stat(path); err != nil {
+			return
+		}
+		if err := ForceRemoveWorktree(ctx, sp.BaseDir, path); err != nil {
+			if _, serr := os.Stat(path); serr == nil {
+				record(err)
+			}
+		}
+	}
+	removeBranch := func(branch string) {
+		if branch == "" || branch == spaceTarget(sp) || !strings.HasPrefix(branch, "roost/task-") || seenBranches[branch] {
+			return
+		}
+		seenBranches[branch] = true
+		record(ForceDeleteBranch(ctx, sp.BaseDir, branch))
+	}
+	for i := range runs {
+		r := &runs[i]
+		if mod != nil && r.Workspace.WorkspaceID != "" && !seenWS[r.Workspace.WorkspaceID] {
+			seenWS[r.Workspace.WorkspaceID] = true
+			_ = mod.herdr.closeWorkspace(ctx, r.Workspace.WorkspaceID)
+		}
+		direct := r.Workspace.Kind == "direct" ||
+			(r.Workspace.Kind == "" && cleanDir(r.Workspace.Path) == cleanDir(sp.BaseDir))
+		if direct {
+			continue
+		}
+		removeWorktree(r.Workspace.Path)
+		branch := r.Workspace.Branch
+		if branch == "" {
+			branch = "roost/task-" + task.ID
+		}
+		removeBranch(branch)
+	}
+	// Catch sites left behind when a run failed before recording its workspace.
+	if mod != nil && mod.dir != "" {
+		removeWorktree(filepath.Join(mod.dir, "worktrees", sp.ID, task.ID))
+	}
+	removeBranch("roost/task-" + task.ID)
+	return firstErr
 }
 
 // cancelActiveRuns transitions every unfinished run of taskID to canceled so

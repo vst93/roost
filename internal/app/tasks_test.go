@@ -1911,7 +1911,7 @@ func TestTasksKeepsStateAcrossReopen(t *testing.T) {
 	}
 }
 
-// The board groups tasks into five fixed columns, skips canceled ones, and
+// The board groups tasks into six fixed columns, including canceled ones, and
 // the "Needs you" filter keeps only review and blocked tasks.
 func TestTaskBoardGroupsAndNeedsYou(t *testing.T) {
 	svc := capabilitiesServer(t, true)
@@ -1944,11 +1944,14 @@ func TestTaskBoardGroupsAndNeedsYou(t *testing.T) {
 	tt.Frame()
 	for _, key := range []string{
 		"tasks.board.backlog", "tasks.board.queued", "tasks.board.running",
-		"tasks.board.review", "tasks.board.done",
+		"tasks.board.review", "tasks.board.done", "tasks.board.canceled",
 	} {
 		if !tt.HasText(S(key)) {
 			t.Fatalf("board missing column %q; texts = %q", S(key), tt.Texts())
 		}
+	}
+	if !tt.HasText("Canceled task") {
+		t.Fatalf("board missing the canceled card; texts = %q", tt.Texts())
 	}
 
 	sigBefore := a.tasksSignature()
@@ -2972,8 +2975,23 @@ func cardMenuMockServer(t *testing.T, list []tasks.Task) (*httptest.Server, func
 		case path == "/v1/tasks" && r.Method == http.MethodGet:
 			mu.Lock()
 			gets++
+			current := append([]tasks.Task(nil), list...)
 			mu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": list})
+			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": current})
+		case strings.HasPrefix(path, "/v1/tasks/") && r.Method == http.MethodDelete:
+			b, _ := io.ReadAll(r.Body)
+			id := strings.TrimPrefix(path, "/v1/tasks/")
+			mu.Lock()
+			calls = append(calls, r.Method+" "+path+" "+string(b))
+			kept := list[:0]
+			for _, tk := range list {
+				if tk.ID != id {
+					kept = append(kept, tk)
+				}
+			}
+			list = kept
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
 		case path == "/v1/tasks/review" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"task":{"id":"review"},"runs":[{"delivery":{"candidate_sha":"old"}},{"delivery":{"candidate_sha":"latest"}}]}`))
 		case (strings.HasSuffix(path, "/move") || strings.HasSuffix(path, "/accept")) && r.Method == http.MethodPost:
@@ -4084,4 +4102,83 @@ func TestLocalHerdrSocketUsesDiscovery(t *testing.T) {
 	if got := a.localHerdrSocket(); got != "/tmp/roost-herdr-discovery.sock" {
 		t.Fatalf("localHerdrSocket = %q, want HERDR_SOCKET_PATH", got)
 	}
+}
+
+// The board lays out all six lanes on narrow windows and scrolls sideways so
+// the last lane (Canceled) stays reachable without squeezing cards.
+func TestBoardCanceledColumnHorizontalScroll(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "tb1", SpaceID: "sp1", Number: 1, Title: "Backlog one", State: tasks.StateBacklog},
+		{ID: "tc1", SpaceID: "sp1", Number: 2, Title: "Canceled one", State: tasks.StateCanceled},
+	}
+	svc, _, _ := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "board")
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 2 })
+	tt := ui.NewTester(a.View, 640, 760)
+	tt.Frame()
+	if !tt.HasText(S("tasks.board.canceled")) || !tt.HasText("Canceled one") {
+		t.Fatalf("canceled lane missing; texts = %q", tt.Texts())
+	}
+	if a.tasks.boardScroll == nil || a.tasks.boardScroll.MaxX() <= 0 {
+		t.Fatalf("board does not overflow horizontally at a narrow width: maxX=%v", a.tasks.boardScroll.MaxX())
+	}
+	r := a.taskViewport.Bounds()
+	tt.Wheel(ui.Point{X: r.Center().X, Y: r.Center().Y}, 300, 0, false, 0)
+	tt.Frame()
+	if a.tasks.boardScroll.X() <= 0 {
+		t.Fatalf("horizontal wheel did not scroll board: x=%v", a.tasks.boardScroll.X())
+	}
+}
+
+// A phone board with only canceled matches shows its canceled lane instead of
+// falling back to the list.
+func TestPhoneBoardShowsCanceledOnly(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "tc1", SpaceID: "sp1", Number: 1, Title: "Canceled one", State: tasks.StateCanceled},
+	}
+	svc, _, _ := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "board")
+	a.platform = "android"
+	a.screen.Set(ScreenTasks)
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 1 })
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if a.tasks.boardScroll == nil || !tt.HasText(S("tasks.board.canceled")) || !tt.HasText("Canceled one") {
+		t.Fatalf("phone board hid the canceled lane; texts = %q", tt.Texts())
+	}
+}
+
+// Deleting a card works for a finished task too: the menu asks once, sends
+// DELETE and closes the confirm dialog.
+func TestTaskCardDeleteConfirm(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "td1", SpaceID: "sp1", Number: 1, Title: "Done one", State: tasks.StateDone},
+	}
+	svc, calls, _ := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "list")
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 1 })
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("tasks.card.more")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(S("tasks.card.delete")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.confirm.open {
+		t.Fatal("delete did not ask for confirmation")
+	}
+	if err := tt.Click(S("tasks.card.delete")); err != nil {
+		t.Fatal(err)
+	}
+	waitForApp(t, a, func() bool {
+		got := calls()
+		return len(got) > 0 && strings.HasPrefix(got[0], "DELETE /v1/tasks/td1")
+	})
+	waitForApp(t, a, func() bool { return len(a.tasks.list) == 0 && !a.tasks.busy })
 }

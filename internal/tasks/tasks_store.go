@@ -376,6 +376,100 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) (Task, error) {
 	return s.GetTask(ctx, t.ID)
 }
 
+// DeleteTask removes a task together with its runs, its events and inbox read
+// marks, and drops the id from every other task's dependency list.
+func (s *Store) DeleteTask(ctx context.Context, id string) error {
+	if _, err := s.GetTask(ctx, id); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("tasks: begin delete task: %w", err)
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT id, deps FROM tasks WHERE id <> ? AND deps LIKE ?`, id, "%"+id+"%")
+	if err != nil {
+		return fmt.Errorf("tasks: read dependent tasks: %w", err)
+	}
+	type depRow struct {
+		id   string
+		deps []string
+	}
+	var updates []depRow
+	for rows.Next() {
+		var tid, raw string
+		if err := rows.Scan(&tid, &raw); err != nil {
+			rows.Close()
+			return fmt.Errorf("tasks: read dependent task: %w", err)
+		}
+		var deps []string
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &deps); err != nil {
+				rows.Close()
+				return fmt.Errorf("tasks: decode deps of %q: %w", tid, err)
+			}
+		}
+		kept := make([]string, 0, len(deps))
+		changed := false
+		for _, dep := range deps {
+			if dep == id {
+				changed = true
+				continue
+			}
+			kept = append(kept, dep)
+		}
+		if changed {
+			updates = append(updates, depRow{tid, kept})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("tasks: read dependent tasks: %w", err)
+	}
+	rows.Close()
+	now := formatTime(nowUTC())
+	for _, u := range updates {
+		raw, err := json.Marshal(u.deps)
+		if err != nil {
+			return fmt.Errorf("tasks: encode deps: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET deps=?, revision=revision+1, updated_at=? WHERE id=?`,
+			string(raw), now, u.id); err != nil {
+			return fmt.Errorf("tasks: clear dependency: %w", err)
+		}
+	}
+	inboxIDs := []any{"review:" + id, "failed:" + id, "conflict:" + id, "done:" + id}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM inbox_read WHERE id IN (?,?,?,?)`, inboxIDs...); err != nil {
+		return fmt.Errorf("tasks: delete task inbox marks: %w", err)
+	}
+	for _, stmt := range []struct {
+		q    string
+		args []any
+	}{
+		{`DELETE FROM runs WHERE task_id = ?`, []any{id}},
+		{`DELETE FROM events WHERE task_id = ?`, []any{id}},
+	} {
+		if _, err := tx.ExecContext(ctx, stmt.q, stmt.args...); err != nil {
+			return fmt.Errorf("tasks: delete task: %w", err)
+		}
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("tasks: delete task: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("tasks: delete task: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("tasks: commit delete task: %w", err)
+	}
+	return nil
+}
+
 var taskTransitions = map[State]map[State]bool{
 	StateBacklog:     {StateQueued: true},
 	StateQueued:      {StateRunning: true},

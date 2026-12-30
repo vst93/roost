@@ -2796,6 +2796,8 @@ func (a *App) taskStatePillMenu(t *tasksOverview, d tasks.Task) ui.Element {
 				a.runTaskMove(d.ID, v)
 			})
 		}
+		m.Separator()
+		m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(d) })
 	})
 }
 
@@ -3611,7 +3613,53 @@ func (a *App) taskCardMenu(t *tasksOverview, tk tasks.Task) func(*appMenu) {
 			m.Separator()
 			m.Item(S("tasks.card.cancel")).Danger().OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
 		}
+		m.Separator()
+		m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(tk) })
 	}
+}
+
+// confirmDeleteTask asks once before deleting a task, since the task's active
+// runs, worktree, branch and history go with it.
+func (a *App) confirmDeleteTask(tk tasks.Task) {
+	a.confirm = confirmState{
+		open:   true,
+		title:  S("tasks.card.delete"),
+		body:   taskNumberLabel(tk) + " · " + tk.Title + "\n" + S("tasks.card.deleteConfirm"),
+		action: S("tasks.card.delete"),
+		onYes:  func() { a.deleteTaskAction(tk.ID) },
+	}
+	a.refresh()
+}
+
+// deleteTaskAction deletes a task in the background and rereads the list. The
+// open detail closes when it showed the deleted task.
+func (a *App) deleteTaskAction(id string) {
+	t := a.tasks
+	if t == nil || id == "" {
+		return
+	}
+	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+		return cl.DeleteTask(ctx, id)
+	}, func() {
+		cur := a.tasks
+		if cur != nil && cur.task == id {
+			a.closeTaskDetail()
+		}
+		if cur != nil && cur.list != nil {
+			kept := make([]tasks.Task, 0, len(cur.list))
+			for _, tk := range cur.list {
+				if tk.ID != id {
+					kept = append(kept, tk)
+				}
+			}
+			cur.list = kept
+		}
+		if a.taskUndo != nil && a.taskUndo.ID == id {
+			a.taskUndo = nil
+			a.taskUndoSeq++
+		}
+		a.toast(S("tasks.card.deleted"))
+	})
 }
 
 // moveTaskAction posts a manual state move for a card and reloads the list; a
@@ -4409,8 +4457,8 @@ func (a *App) tasksWideColumns(t *tasksOverview) {
 	})
 }
 
-// taskBoardColumns are the five board columns in order, each with the states
-// that land in it. Canceled tasks are left out of the board.
+// taskBoardColumns are the six board columns in order, each with the states
+// that land in it.
 var taskBoardColumns = []struct {
 	label  string
 	states []tasks.State
@@ -4421,6 +4469,7 @@ var taskBoardColumns = []struct {
 	{"tasks.board.running", []tasks.State{tasks.StateRunning, tasks.StateIntegrating}, tasks.StateRunning},
 	{"tasks.board.review", []tasks.State{tasks.StateReview, tasks.StateBlocked}, tasks.StateReview},
 	{"tasks.board.done", []tasks.State{tasks.StateDone}, tasks.StateDone},
+	{"tasks.board.canceled", []tasks.State{tasks.StateCanceled}, tasks.StateCanceled},
 }
 
 // Each lane scrolls vertically. On touch screens empty drop targets and
@@ -4431,9 +4480,15 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 		t.boardScroll = ui.NewScrollState()
 		t.columnScroll = make(map[tasks.State]*ui.ScrollState)
 	}
-	ui.ScrollView().Ref(&a.taskViewport).TrackScroll(t.boardScroll).Key("tasks-board").Style(
+	board := ui.ScrollView().Ref(&a.taskViewport).TrackScroll(t.boardScroll).Key("tasks-board").Style(
 		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.ScrollX),
-	).Children(func() {
+	)
+	if !phone {
+		// Keep the horizontal bar visible while the lanes overflow so a small
+		// window shows there is more board to the side.
+		board = board.ScrollbarAxes(true, false).KeepScrollbars(true)
+	}
+	board.Children(func() {
 		ui.Row().Style(s.Gap(Space12), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 			for _, col := range taskBoardColumns {
 				col := col
