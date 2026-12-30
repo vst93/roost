@@ -425,7 +425,14 @@ func validateArgsField(args string) (string, error) {
 }
 
 func validAgentKind(kind string) bool {
-	return kind == "pi" || kind == "codex" || kind == "claude"
+	switch kind {
+	case "pi", "codex", "claude", "dsh", "acp", "hermes", "gemini", "cursor",
+		"opencode", "copilot", "omp", "mastracode", "droid", "amp", "grok",
+		"qwen", "kimi", "cline", "devin", "agy", "kiro", "kilo", "letta",
+		"qodercli", "maki", "muse", "antigravity-cli":
+		return true
+	}
+	return false
 }
 
 func normalizeAgent(a *Agent) error {
@@ -433,9 +440,9 @@ func normalizeAgent(a *Agent) error {
 	if n := len([]rune(a.Name)); n < 1 || n > 80 {
 		return ValidationError{Field: "name", Problem: "must be 1..80 characters"}
 	}
-	a.Kind = strings.TrimSpace(a.Kind)
+	a.Kind = strings.ToLower(strings.TrimSpace(a.Kind))
 	if !validAgentKind(a.Kind) {
-		return ValidationError{Field: "kind", Problem: "must be pi, codex or claude"}
+		return ValidationError{Field: "kind", Problem: "must be a supported bot kind (pi, codex, claude, dsh, acp, hermes, ...)"}
 	}
 	model, err := validateModelField(a.Model)
 	if err != nil {

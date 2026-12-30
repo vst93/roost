@@ -60,6 +60,11 @@
    UI 标清**通道、是否可写、是否离线**；通道可以是 Hermes 官方接口、herdr pane、只读历史或 hub，不再展示数据库 / agent exec 为可用路径。
    composer 与 New session 等入口由能力位决定。历史记录的「继续对话」明确交给本地 herdr。
 
+**Tasks 执行器的显式例外（2026-12-30 用户要求）**：Tasks 至少支持 pi、codex、claude、dsh 和通用 ACP 协议 Agent。
+pi/codex/claude 仍经 herdr 启动；dsh 与通用 ACP Agent 由 `internal/tasks/acp_agent.go` 通过 ACP 协议运行
+（dsh 启动 `dsh --profile acp`，`acp` 用 `agent_args` 指定命令或 `unix:<socket>`）。这是 Tasks 模块对 rule 10
+的显式例外，只作用于用户为任务显式配置的 Agent，不用于观察或聊天页面。
+
 ## 落地检查（每个 adapter / 每轮 spec 必带）
 
 | # | 检查 | 反例（不许出现） |

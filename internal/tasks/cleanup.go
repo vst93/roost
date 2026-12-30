@@ -82,6 +82,7 @@ func (m *Module) cleanupCanceledTask(ctx context.Context, task Task) {
 	if m == nil || task.State != StateCanceled {
 		return
 	}
+	m.cancelTaskRuns(task.ID)
 	sp, err := m.st.GetSpace(ctx, task.SpaceID)
 	if err != nil {
 		return

@@ -452,3 +452,21 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   关闭了自动调度/自动提交、开启自动重试或设置了超时），进入表单即自动展开，避免隐藏已生效的命令。
 - **测试**：prompt 指令顺序与空值、store 指令往返/校验、v9→v10 迁移、空间表单保存 `instructions` + `delivery` + 高级开关、
   高级区默认折叠与已配置自动展开；`docs/TECHNICAL.md` 计数同步。
+
+## ADR-18 多 Agent 执行：ACP 与 DSH 通用入口（2026-12-30）
+
+- **执行分工**：Tasks 通过 herdr TUI 启动 pi、codex、claude code、hermes、gemini 等 herdr 支持的终端 Agent；
+  dsh 和通用 ACP 协议 Agent 通过 ACP 执行器运行。所有 Agent 结果仍走同一套 worktree、git 交付、验收和清理流程。
+- **DSH**：`Agent` / 空间的 `agent` 填 `dsh`。执行器启动 `dsh --profile acp`（DSH 自带的 ACP stdio 服务），
+  通过 ACP `session/new`、`session/prompt`、`session/update` 交互；返工若上一轮是 ACP 会话且声明了
+  `session/resume` 支持则恢复，否则新会话并在 prompt notes 中带入上一轮回复。`model` 匹配会话
+  `configOptions` 的模型项后通过 `session/set_config_option` 切换。
+- **通用 ACP Agent**：`Agent` / 空间的 `agent` 填 `acp`，`agent_args` 填启动命令（如 `dsh --profile acp`、
+  `claude-code-acp`）或 `unix:/absolute/socket`（连接已运行的 ACP peer）。ACP 会话的 `session/request_permission`
+  在任务场景中自动选择 allow 选项，避免无人值守时卡住；`elicitation/create` 无法人工回答时返回明确失败。
+  收工回复取最后一条 `agent_message_chunk` 提交文本；成功后记录 `task.agent.reply` 并走正常交付。
+- **兼容的终端 Agent**：pi 使用 `--approve` 跳过项目资源信任对话框；codex 使用
+  `--dangerously-bypass-approvals-and-sandbox`；claude code 使用 `--dangerously-skip-permissions` 并注入
+  `CLAUDE_CODE_SANDBOXED=1` 跳过首次文件夹信任；hermes/gemini 使用 `--yolo`。
+- **取消与超时**：ACP 运行注册到 Tasks 取消表，用户取消会发送 `session/cancel` 并结束子进程；空间超时同样
+  记录 `run.timeout` 并按 auto-retry 规则处理。轮询与启动恢复不会把 ACP 运行误判为丢失的 herdr pane。
