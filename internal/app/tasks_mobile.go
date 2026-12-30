@@ -479,7 +479,7 @@ func (a *App) tasksPhoneDetailMenu(t *tasksOverview) {
 				if t.busy {
 					return
 				}
-				a.taskAction("cancel")
+				a.taskAction("stop")
 			})
 		}
 		if hasRun && (last.State == tasks.RunDone || last.State == tasks.RunFailed || last.State == tasks.RunCanceled) && last.Workspace.WorkspaceID != "" {
