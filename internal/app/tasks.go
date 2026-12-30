@@ -2798,21 +2798,15 @@ func (a *App) tasksSignature() string {
 	return b.String()
 }
 
-// tasksMobileStats is the phone home's scheduler summary: one quiet line of
-// counts and the paused state, leaving the rest of the page to the tickets.
-// The pause/resume key itself lives in the top bar.
-func (a *App) tasksMobileStats(t *tasksOverview) {
-	if t == nil || !a.phone() || t.space == "" {
-		return
+// tasksPhoneStats returns the compact scheduler summary shown in the phone
+// space switcher: running and queued counts plus the paused state. It falls
+// back to the task list when the host panel has not answered yet.
+func tasksPhoneStats(t *tasksOverview) (active, queued int, paused, ok bool) {
+	if t == nil || t.space == "" || (t.host == nil && t.hostErr != "") {
+		return 0, 0, false, false
 	}
-	if t.host == nil && t.hostErr != "" {
-		return
-	}
-	h := t.host
-	paused := h != nil && h.Paused
-	active, queued := 0, 0
-	if h != nil {
-		active, queued = h.Active, h.Queued
+	if h := t.host; h != nil {
+		active, queued, paused = h.Active, h.Queued, h.Paused
 	} else {
 		for _, tk := range t.list {
 			switch tk.State {
@@ -2823,22 +2817,7 @@ func (a *App) tasksMobileStats(t *tasksOverview) {
 			}
 		}
 	}
-	stat := func(n int, label string) {
-		ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			ui.Text(strconv.Itoa(n)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(a.pal.Text))
-			ui.Text(label).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-		})
-	}
-	ui.Row().Style(s.Gap(Space12), s.Align(s.Center), s.Width(s.Fill), s.MinHeight(Space24)).Children(func() {
-		stat(active, S("tasks.stats.running"))
-		stat(queued, S("tasks.stats.queued"))
-		if paused {
-			ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(a.pal.Working), s.NoShrink(true))
-				ui.Text(S("tasks.host.paused")).Style(s.FontSize(11), s.TextColor(a.pal.Working), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
-			})
-		}
-	})
+	return active, queued, paused, true
 }
 
 // updateHost patches the host scheduler settings and rereads the panel on
@@ -4924,7 +4903,11 @@ func (a *App) tasksBoardColumnsButton(t *tasksOverview) {
 		t.boardColsPanel = ui.NewSignal(false)
 	}
 	open := t.boardColsPanel
-	trigger := a.glassIconSquare("sliders", S("tasks.board.columns"), max(a.actionSize(), 34)).HasPopup(ui.PopupDialog).Expanded(open)
+	size := max(a.actionSize(), 34)
+	if a.phone() {
+		size = phoneTasksControlH
+	}
+	trigger := a.glassIconSquare("sliders", S("tasks.board.columns"), size).HasPopup(ui.PopupDialog).Expanded(open)
 	trigger.OnClick(func() { open.Set(!open.Peek()) })
 	a.popover(trigger, open, func(panel ui.Element) {
 		w, _ := windowSize()
