@@ -508,3 +508,25 @@ func TestTaskNumberAndPosition(t *testing.T) {
 		t.Fatalf("next task number=%d position=%d, want 4/2", next.Number, next.Position)
 	}
 }
+
+// The created event carries the description: the timeline's "Created" entry
+// reads it back, and the task's body is shown nowhere else.
+func TestCreatedEventKeepsTheBody(t *testing.T) {
+	ctx := context.Background()
+	st, sp := newTestStore(t)
+	tk, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "filed", Body: "只写在描述里的内容"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, _, err := st.ListEvents(ctx, EventFilter{TaskID: tk.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) == 0 || events[0].Kind != "task.created" {
+		t.Fatalf("events = %+v, want a task.created first", events)
+	}
+	raw, _ := json.Marshal(events[0].Payload)
+	if !strings.Contains(string(raw), "只写在描述里的内容") {
+		t.Fatalf("task.created payload = %s, want the body", raw)
+	}
+}
