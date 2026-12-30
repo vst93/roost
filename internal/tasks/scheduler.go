@@ -46,6 +46,10 @@ type Module struct {
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 
+	// wake asks the loop to reconcile and dispatch now instead of waiting for
+	// the next tick, so configuration and queue changes apply immediately.
+	wake chan struct{}
+
 	// runCancels lets a cancel action stop a synchronous ACP run; herdr runs
 	// are stopped through their pane/workspace instead.
 	cancelMu   sync.Mutex
@@ -63,7 +67,7 @@ type Module struct {
 // NewModule builds a scheduler over st whose worktrees live under dir and
 // whose executor is the herdr TUI listening on herdrSocket.
 func NewModule(st *Store, dir, herdrSocket string) *Module {
-	return &Module{
+	m := &Module{
 		st:         st,
 		dir:        dir,
 		herdr:      newHerdrClient(herdrSocket),
@@ -71,6 +75,23 @@ func NewModule(st *Store, dir, herdrSocket string) *Module {
 		idleDelay:  10 * time.Second,
 		promptWait: 120 * time.Second,
 		busyGrace:  45 * time.Second,
+		wake:       make(chan struct{}, 1),
+	}
+	if st != nil {
+		st.setConfigChange(m.notify)
+	}
+	return m
+}
+
+// notify wakes the scheduler loop without blocking; repeated notifications
+// while one is already pending collapse into a single loop pass.
+func (m *Module) notify() {
+	if m == nil || m.wake == nil {
+		return
+	}
+	select {
+	case m.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -120,10 +141,14 @@ func (m *Module) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			m.reconcileSteers(ctx)
-			m.pollActive(ctx)
-			m.dispatch(ctx)
+		case <-m.wake:
 		}
+		if ctx.Err() != nil {
+			return
+		}
+		m.reconcileSteers(ctx)
+		m.pollActive(ctx)
+		m.dispatch(ctx)
 	}
 }
 
@@ -224,6 +249,7 @@ func (m *Module) failRun(ctx context.Context, run *Run, msg string) {
 	if run == nil || ctx.Err() != nil {
 		return
 	}
+	defer m.notify()
 	run.Error = msg
 	if err := m.saveRun(ctx, run); err != nil {
 		return
@@ -240,6 +266,7 @@ func (m *Module) interruptRun(ctx context.Context, run *Run, reason string) {
 	if run == nil || ctx.Err() != nil {
 		return
 	}
+	defer m.notify()
 	prev := run.State
 	run.Error = "interrupted: roostd restarted while the run was active"
 	if err := m.saveRun(ctx, run); err != nil {
@@ -1057,6 +1084,7 @@ func (m *Module) finishDirectState(ctx context.Context, run *Run, task Task, sp 
 }
 
 func (m *Module) finishRun(ctx context.Context, run *Run) {
+	defer m.notify()
 	task, err := m.st.GetTask(ctx, run.TaskID)
 	if err != nil {
 		return

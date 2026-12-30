@@ -3030,11 +3030,11 @@ func queueMockServer(t *testing.T, list []tasks.Task, explain map[string]tasks.T
 		case path == "/v1/capabilities" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
 		case path == "/v1/task-spaces" && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","concurrency":2,"revision":1}]}`))
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","concurrency":3,"revision":1}]}`))
 		case path == "/v1/task-agents" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"agents":[]}`))
 		case path == "/v1/task-host" && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":2,"paused":false,"active":1,"queued":3}}`))
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","max_concurrency":4,"paused":false,"active":1,"queued":3}}`))
 		case path == "/v1/tasks" && r.Method == http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": list})
 		case strings.HasSuffix(path, "/explain") && r.Method == http.MethodGet:
@@ -3260,7 +3260,7 @@ func TestTasksQueueViewOrdersAndMoves(t *testing.T) {
 		S("tasks.view.queue"), S("tasks.queue.running"), S("tasks.queue.queued"),
 		S("tasks.queue.blocked"), "#1", "#2", "#3", "Alpha", "Beta", "Gamma",
 		fmt.Sprintf(S("tasks.queue.number"), 1), fmt.Sprintf(S("tasks.queue.number"), 2), fmt.Sprintf(S("tasks.queue.number"), 3),
-		"Running one", "Run #7", S("tasks.queue.reason.deps"), "abcdef12",
+		"Running one", "Run #7", "1/3", S("tasks.queue.reason.deps"), "abcdef12",
 		S("tasks.queue.reason.concurrency.space"),
 	} {
 		if !tt.HasText(want) {
