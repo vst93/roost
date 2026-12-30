@@ -225,7 +225,9 @@ func (a *App) armTaskScroll(t *tasksOverview) {
 	})
 }
 
-// showTaskDragHint flashes a one-line hint for a moment, then clears it.
+// showTaskDragHint raises the refused-drop message as a toast. taskDragHint
+// stays as the last message for callers and tests to read, but it is not a row
+// in the board's layout: a hint must never push the board down for a moment.
 func (a *App) showTaskDragHint(msg string) {
 	a.taskDragHint = msg
 	a.taskDragHintSeq++
@@ -234,11 +236,10 @@ func (a *App) showTaskDragHint(msg string) {
 		a.updateQuiet(func() {
 			if a.taskDragHintSeq == seq {
 				a.taskDragHint = ""
-				a.refresh()
 			}
 		})
 	})
-	a.refresh()
+	a.toastErr(msg)
 }
 
 // taskDropBackground is the wash a stage shows while a dragged card hangs over
@@ -550,6 +551,7 @@ func (a *App) moveTaskAt(id string, to, from tasks.State, undoable bool, before 
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		t.actionErr = S("tasks.noEnv")
+		a.toastErr(t.actionErr)
 		a.refresh()
 		return
 	}
@@ -596,6 +598,7 @@ func (a *App) moveTaskAt(id string, to, from tasks.State, undoable bool, before 
 			if err != nil {
 				cur.list = original
 				cur.actionErr = err.Error()
+				a.toastErr(cur.actionErr)
 				a.refresh()
 				return
 			}

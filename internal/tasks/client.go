@@ -280,6 +280,11 @@ func (c *Client) UpdateTask(ctx context.Context, t Task) (Task, error) {
 	return body.Task, nil
 }
 
+// DeleteTask deletes DELETE /v1/tasks/{id}.
+func (c *Client) DeleteTask(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/v1/tasks/"+url.PathEscape(id), nil, nil)
+}
+
 // TaskAction posts an action to /v1/tasks/{id}/{action}. comment and steer
 // return the created event; the other actions return the updated task.
 // For approve, accept and merge, text is the reviewed candidate SHA.

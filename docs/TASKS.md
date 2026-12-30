@@ -117,7 +117,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - `GET /v1/task-spaces` → `{"spaces":[…]}`；`POST /v1/task-spaces`（`Idempotency-Key` 头可选）→ 201 `{"space":{…}}`
 - `GET|PATCH|DELETE /v1/task-spaces/{id}`；PATCH 体带 `revision`，过期 → 409；删除时有未完成任务 → 409
 - `GET /v1/tasks?space_id=&state=&limit=&cursor=` → `{"tasks":[…],"next":""}`；`POST /v1/tasks` → 201
-- `GET|PATCH /v1/tasks/{id}` → `{"task":{…},"runs":[…]}`
+- `GET|PATCH|DELETE /v1/tasks/{id}` → `{"task":{…},"runs":[…]}`；DELETE 先停止活跃运行并清理对应 worktree/分支（direct 空间不碰项目目录），再删除任务、运行、事件与 inbox 已读项，并把任务 id 从其它任务的 deps 中移除
 - `POST /v1/tasks/{id}/{comment,steer,start,cancel,retry,approve,reopen,followup,resolve_conflict}`
 - `GET /v1/task-events?after=<seq>&task_id=` → `{"events":[…],"last":<seq>}`
 - 错误统一 `{"error":{"code":"invalid|not_found|conflict|unsupported|internal","message":"…"}}`，状态码 400/404/409/501/500。
@@ -150,7 +150,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   新会话才带完整任务 prompt。
 - 追加 API：`POST /v1/tasks`（201 `{"task":…}`，体 `{space_id,title,body?,acceptance?,priority?,deps?}`）、
   `GET /v1/tasks?space_id=&state=&limit=&cursor=`（created_at 降序，`{"tasks":[…],"next":""}`）、
-  `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、
+  `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、`DELETE /v1/tasks/{id}`（清理关联 worktree、分支与记录）、
   `POST /v1/tasks/{id}/{comment,start,cancel,retry,reopen,approve,steer,followup,resolve_conflict}`（comment/steer/followup 体 `{"text":…}`，
   返回 `{"event":…}`；其余返回 `{"task":…}`；steer 无运行中 Run → 409）。`approve`、`accept` 触发合并时及手动 `merge` 时，
   请求体 `{"candidate_sha":…}` 必须匹配最后一次 Run 的 `delivery.candidate_sha`，否则 409。无候选或不合并的验收无需 SHA。
@@ -237,8 +237,8 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   各滚动区用 `ui.ScrollState` + `TrackScroll`（`cardsScroll`/`detailScroll`/`editScroll`/`formScroll`/`dirsScroll`）记住位置。
 - **工单详情**：新增「追加 / 引导」输入（`running` 发 `steer`，其余发 `comment`），发送后重读详情事件；
   新增交付证据块（工作区分支与 base、候选/最终 SHA、验证：已验证/未配置 verify/验证未通过、推送状态、备注、会话 agent 与 pane）。
-- **看板**：桌面和手机都可在「列表 / 看板」间切换；看板五列 Backlog / Queued / Running(含 integrating) / Review(含 blocked) / Done，
-  横向滚动、列内纵向滚动，点击卡片进入详情。手机隐藏空栏，滑动不移动任务；仅匹配已取消任务时回退到列表。
+- **看板**：桌面和手机都可在「列表 / 看板」间切换；看板六列 Backlog / Queued / Running(含 integrating) / Review(含 blocked) / Done / Canceled，
+  横向滚动（窄窗口也保留横向滚动条）、列内纵向滚动，点击卡片进入详情。手机隐藏空栏，滑动不移动任务；仅匹配已取消任务时直接显示已取消栏。
 - **需要你**：过滤 chip `Needs you`（`blocked` + `review`），有计数。
 - **优先级与依赖**：新建/编辑工单表单都能填优先级（排队位置相同时数值大者先）并勾选依赖（同空间、排除自己/已完成/已取消）；
   服务端原有校验（存在、无环）继续生效。
@@ -335,6 +335,11 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **成果查看**：`GET /v1/tasks/{id}/changes`、`/patch` 给出文件、增删行、提交、分支与集成状态；详情分 Activity / Changes / Runs。
 - **后台运行边界（plan §5）**：桌面内置服务随应用进程生命周期（关闭窗口/退出应用即停，系统休眠/关机同）；需要跨应用退出继续跑，请用独立 `roostd serve -tasks`（systemd 用户服务）。这是当前实现边界，不是「已支持后台常驻」。
 - **明确不做（plan §28）**：跨主机调度、中心协调 Agent、多角色编排、可视化工作流编辑器等。
+
+## 任务删除
+
+- 任务卡片菜单（看板、列表，手机详情菜单同样提供）支持删除任意状态的任务，包括已完成；删除前二次确认，并提示会清理 worktree、分支和记录。
+- `DELETE /v1/tasks/{id}`（`POST /v1/tasks/{id}/delete` 等价）：有活跃运行先取消并关闭 herdr workspace；worktree 空间删除记录中的 worktree（包括脏工作树）与 `roost/task-<id>` 分支（包括未合并分支）；direct 空间只关闭 session，不删除项目目录或当前项目分支。随后在事务中删除任务、runs、events、inbox 已读项，并从其它任务的 deps 中移除该 id。清理失败则任务保留，便于重试。
 
 ## 桌面拖放和队列顺序
 
