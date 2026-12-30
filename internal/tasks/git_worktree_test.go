@@ -133,3 +133,55 @@ func TestRemoveWorktreeRefusesDirty(t *testing.T) {
 		t.Fatalf("dirty worktree vanished:\n%s", list)
 	}
 }
+
+func TestEnsureWorktreeClearsLockedMissingWorktree(t *testing.T) {
+	ctx := context.Background()
+	repo, repoHead := initRepoWithCommit(t)
+
+	// Existing branch whose worktree directory vanished while locked.
+	branch := "roost/task-locked"
+	wt := filepath.Join(t.TempDir(), "wt")
+	if _, err := CreateWorktree(ctx, repo, wt, branch, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "keep.txt"), []byte("keep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sha, committed, err := CommitAll(ctx, wt, "work")
+	if err != nil || !committed {
+		t.Fatalf("CommitAll = (%q, %v, %v)", sha, committed, err)
+	}
+	gitIn(t, repo, "worktree", "lock", wt)
+	if err := os.RemoveAll(wt); err != nil {
+		t.Fatal(err)
+	}
+	got, reused, err := EnsureWorktree(ctx, repo, wt, branch, "")
+	if err != nil {
+		t.Fatalf("EnsureWorktree locked missing worktree: %v", err)
+	}
+	if !reused || got != sha {
+		t.Fatalf("EnsureWorktree = (%q, %v), want (%q, true)", got, reused, sha)
+	}
+	if _, err := os.Stat(filepath.Join(wt, "keep.txt")); err != nil {
+		t.Fatalf("reused branch content missing: %v", err)
+	}
+
+	// New branch with a stale locked registration at the same path.
+	branch2 := "roost/task-locked-new"
+	wt2 := filepath.Join(t.TempDir(), "wt2")
+	if _, err := CreateWorktree(ctx, repo, wt2, branch2, ""); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "worktree", "lock", wt2)
+	if err := os.RemoveAll(wt2); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "update-ref", "-d", "refs/heads/"+branch2)
+	got, reused, err = EnsureWorktree(ctx, repo, wt2, branch2, "")
+	if err != nil {
+		t.Fatalf("EnsureWorktree new branch with locked registration: %v", err)
+	}
+	if reused || got != repoHead {
+		t.Fatalf("EnsureWorktree = (%q, %v), want (%q, false)", got, reused, repoHead)
+	}
+}

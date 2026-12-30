@@ -329,17 +329,26 @@ func EnsureWorktree(ctx context.Context, repoDir, path, branch, baseRef string) 
 	case !os.IsNotExist(err):
 		return "", false, err
 	}
+	addWorktree := func(args ...string) error {
+		full := append([]string{"worktree", "add"}, args...)
+		if _, err := runGit(ctx, repoDir, full...); err == nil {
+			return nil
+		}
+		// A vanished worktree can leave a stale, locked registration that
+		// blocks checking out the branch at path. unlock+prune may not be
+		// enough for this state, so retry with double -f to overwrite the
+		// stale registration as the git error message suggests.
+		_, _ = runGit(ctx, repoDir, "worktree", "unlock", path)
+		_, _ = runGit(ctx, repoDir, "worktree", "prune")
+		fullForce := append([]string{"worktree", "add", "-f", "-f"}, args...)
+		if _, retryErr := runGit(ctx, repoDir, fullForce); retryErr != nil {
+			return retryErr
+		}
+		return nil
+	}
 	if HasBranch(ctx, repoDir, branch) {
-		if _, err := runGit(ctx, repoDir, "worktree", "add", path, branch); err != nil {
-			// A vanished worktree can leave a stale registration that blocks
-			// checking out the branch at path; prune once and retry.
-			if _, perr := runGit(ctx, repoDir, "worktree", "prune"); perr == nil {
-				if _, err = runGit(ctx, repoDir, "worktree", "add", path, branch); err != nil {
-					return "", false, err
-				}
-			} else {
-				return "", false, err
-			}
+		if err := addWorktree(path, branch); err != nil {
+			return "", false, err
 		}
 		sha, err := HeadSHA(ctx, path)
 		return sha, true, err
@@ -347,7 +356,7 @@ func EnsureWorktree(ctx context.Context, repoDir, path, branch, baseRef string) 
 	if baseRef == "" {
 		baseRef = "HEAD"
 	}
-	if _, err := runGit(ctx, repoDir, "worktree", "add", "-b", branch, path, baseRef); err != nil {
+	if err := addWorktree("-b", branch, path, baseRef); err != nil {
 		return "", false, err
 	}
 	sha, err := HeadSHA(ctx, path)
