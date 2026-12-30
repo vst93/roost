@@ -13,12 +13,27 @@ func buildPrompt(t Task, sp Space, ws Workspace) string {
 // context) inserted before the closing instruction.
 func buildPromptNotes(t Task, sp Space, ws Workspace, notes []string) string {
 	var b strings.Builder
-	b.WriteString("Task: ")
-	b.WriteString(t.Title)
-	b.WriteString("\n\n")
-	if strings.TrimSpace(t.Body) != "" {
-		b.WriteString("Description:\n")
-		b.WriteString(strings.TrimSpace(t.Body))
+	title := strings.TrimSpace(t.Title)
+	body := strings.TrimSpace(t.Body)
+	// A task with no title of its own gets its title cut from the first line
+	// of its body. Sending that snippet back as "Task:" and then repeating the
+	// body under "Description:" wastes tokens and makes the agent treat the
+	// first line as a separate instruction, so the body itself is the task.
+	if title != "" && title == titleFromBody(t.Body) {
+		title = ""
+	}
+	if title != "" {
+		b.WriteString("Task: ")
+		b.WriteString(title)
+		b.WriteString("\n\n")
+	}
+	if body != "" {
+		if title == "" {
+			b.WriteString("Task:\n")
+		} else {
+			b.WriteString("Description:\n")
+		}
+		b.WriteString(body)
 		b.WriteString("\n\n")
 	}
 	if strings.TrimSpace(t.Acceptance) != "" {

@@ -507,6 +507,12 @@ type App struct {
 	tasksTrigger     ui.Element
 	tasksTriggerRect ui.Rect
 	tasksOpenAnim    bool
+	// tasksClosing keeps the desktop window's shrink back into the entry on
+	// screen until the animation settles.
+	tasksClosing bool
+	// tasksRunning is how many task runs the usable hosts report active,
+	// polled while the entry sits closed so its glass can breathe.
+	tasksRunning *ui.Signal[int]
 	// task drag: which ticket is being dragged from which stage, the stage
 	// under the pointer and the drop targets seen in the last paint.
 	taskDragID      string
@@ -2959,6 +2965,9 @@ func (a *App) initSignals() {
 	}
 	if a.inventory == nil {
 		a.inventory = ui.NewSignal(inventoryHerdr)
+	}
+	if a.tasksRunning == nil {
+		a.tasksRunning = ui.NewSignal(0)
 	}
 	if a.termOpen == nil {
 		a.termOpen = ui.NewSignal(false)

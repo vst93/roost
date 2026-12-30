@@ -29,20 +29,26 @@ func normalizeTitle(title string) (string, error) {
 	return title, nil
 }
 
+// titleFromBody is the title a task without one of its own gets: the first
+// non-empty line of its body, capped so a paragraph does not become a title.
+func titleFromBody(body string) string {
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			runes := []rune(line)
+			if len(runes) > 80 {
+				runes = runes[:80]
+			}
+			return string(runes)
+		}
+	}
+	return ""
+}
+
 func taskTitleFrom(title, body string) (string, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		for _, line := range strings.Split(body, "\n") {
-			line = strings.TrimSpace(line)
-			if line != "" {
-				runes := []rune(line)
-				if len(runes) > 80 {
-					runes = runes[:80]
-				}
-				title = string(runes)
-				break
-			}
-		}
+		title = titleFromBody(body)
 	}
 	if title == "" {
 		return "", ValidationError{Field: "title", Problem: "title or body must not be empty"}
