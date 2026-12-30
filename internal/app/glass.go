@@ -243,8 +243,11 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 			style = glass.Clear
 		}
 		glass.Glass{Style: style, Tint: tint, Clarity: g.clarity}.PaintMaterial(p, bounds, radii)
-		// Define the edge of light glass against an already bright backdrop.
-		if p.Theme().Dark || radii[0] != radii[1] || radii[0] != radii[2] || radii[0] != radii[3] {
+		// The shader lights the rim along the direction of its light source, so
+		// the ends perpendicular to it can fall dark. Draw the material's own
+		// rim around the whole edge, in both themes: in dark mode it is the
+		// only light on those ends, and without it the pane looks cut off.
+		if radii[0] != radii[1] || radii[0] != radii[2] || radii[0] != radii[3] {
 			return
 		}
 	} else {

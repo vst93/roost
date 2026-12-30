@@ -1,6 +1,7 @@
 package app
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image"
 	"testing"
@@ -264,6 +265,44 @@ func TestHeaderSurfacesStayGlassWithoutASecondRim(t *testing.T) {
 		}
 	}
 }
+
+// The shader lights the rim along its light direction, so in dark mode a
+// glass pane whose own rim was skipped had dark, almost black ends on the
+// sides: the pane looked cut off there. The material's own rim now draws on
+// both ends in dark mode too, so the edge stays a light line all the way round.
+func TestDarkGlassRimLightsBothEnds(t *testing.T) {
+	for name, surface := range map[string]chromeGlass{
+		"tasks window": Dark().tasksWindowGlass(),
+		"composer":     Dark().composerGlass(),
+		"dialog":       Dark().glassSurface(.78, .74),
+	} {
+		t.Run(name, func(t *testing.T) {
+			pal := Dark()
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				c.SetTheme(pal.Theme(true))
+				c.Root().Style(s.Background(pal.conversationCanvas()))
+				ui.Box().Style(
+					s.Position(s.Absolute), s.Left(40), s.Top(30),
+					s.Width(240), s.Height(120), s.Radius(RadiusPanel),
+				).Material(surface)
+			}, 320, 200)
+			tt.Frame()
+			img := tt.Image()
+			midY := 90
+			outside := luma(img.RGBAAt(20, midY))
+			inside := luma(img.RGBAAt(80, midY))
+			left, right := luma(img.RGBAAt(40, midY)), luma(img.RGBAAt(279, midY))
+			if left < inside+8 || left < outside+8 {
+				t.Errorf("dark %s left end is not lit: edge=%d inside=%d outside=%d", name, left, inside, outside)
+			}
+			if right < inside+8 || right < outside+8 {
+				t.Errorf("dark %s right end is not lit: edge=%d inside=%d outside=%d", name, right, inside, outside)
+			}
+		})
+	}
+}
+
 func luma(c interface {
 	RGBA() (uint32, uint32, uint32, uint32)
 }) int {
