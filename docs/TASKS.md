@@ -450,5 +450,5 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **高级设置默认折叠**：`setup` / `verify` / `cleanup` 钩子、自动调度、自动提交、自动重试与超时收进
   「高级设置」折叠区，每项补一句说明；折叠时显示已改动项数。编辑已有空间时若这些设置非默认（配置了钩子、
   关闭了自动调度/自动提交、开启自动重试或设置了超时），进入表单即自动展开，避免隐藏已生效的命令。
-- **测试**：prompt 指令顺序与空值、store 指令往返/校验、空间表单保存 `instructions` + `delivery` + 高级开关、
+- **测试**：prompt 指令顺序与空值、store 指令往返/校验、v9→v10 迁移、空间表单保存 `instructions` + `delivery` + 高级开关、
   高级区默认折叠与已配置自动展开；`docs/TECHNICAL.md` 计数同步。
