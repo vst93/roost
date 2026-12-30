@@ -17,7 +17,7 @@ const (
 // list, not a narrow sidebar beside it.
 func (a *App) tasksDrawerDefaultWidth() float32 {
 	if ww := a.windowWidth(); ww > 0 {
-		return ww * 0.9 * 0.5
+		return tasksWindowWidth(ww) * 0.5
 	}
 	return 520
 }
@@ -51,7 +51,7 @@ func (a *App) windowWidth() float32 {
 
 func (a *App) clampTasksDrawerWidth(w float32) float32 {
 	if ww := a.windowWidth(); ww > 0 {
-		pw := ww * 0.9
+		pw := tasksWindowWidth(ww)
 		if pw < tasksDrawerMin+tasksDrawerListMin {
 			return pw
 		}

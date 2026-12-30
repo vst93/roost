@@ -234,7 +234,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 ## ADR-13 悬浮窗口 + 详情/看板/依赖（tasks9）
 
 - **桌面悬浮窗口**：Tasks 不再切换整屏，而是画在当前页面之上的悬浮窗（`ui.Overlay` + `overlayBack`），
-  宽高各占应用窗口的 90%、居中，带描边与面板底色；右上角是关闭按钮（`tasks.close`），不再有返回箭头
+  宽高各占应用窗口的 90%、居中（常规桌面尺寸；大屏封顶 1760×1100，避免 4K 下整窗拉伸），带描边与面板底色；右上角是关闭按钮（`tasks.close`），不再有返回箭头
   （手机仍是整屏 + 返回）。`ScreenTasks` 仅手机使用；桌面 `openTasks` 不换屏，Esc 走 `backTasks()`。
 - **状态保留**：关闭只置 `open=false`，不重置环境/空间/过滤/搜索/详情/表单/看板视图；重开时只重读数据。
   各滚动区用 `ui.ScrollState` + `TrackScroll`（`cardsScroll`/`detailScroll`/`editScroll`/`formScroll`/`dirsScroll`）记住位置。
