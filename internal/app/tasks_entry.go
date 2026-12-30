@@ -125,57 +125,175 @@ func (a *App) watchTasksRunning() {
 	})
 }
 
-// paintTasksEntryGlow paints the liquid-glass breathing light behind the
-// sidebar Tasks entry while a task runs in the background: a soft halo around
-// the pill, two drifting blooms of light inside the glass, and a lit rim, all
-// breathing together. Reduce Motion rests at a steady glow.
+// paintTasksEntryGlow paints the liquid-glass light behind the sidebar Tasks
+// entry while a task runs in the background. Instead of one bloom sliding back
+// and forth, the pill holds a slow swirl of tinted liquid: a turning wash of
+// the accent and its cooler edge, drifting blooms at their own tempos, a soft
+// sheen crossing the glass, and a lit arc travelling the rim. The halo and the
+// liquid swell with an irregular breath so the motion never falls into an even
+// mechanical pulse. Reduce Motion rests at a steady glow.
 func (a *App) paintTasksEntryGlow(p *ui.Painter, r ui.Rect) {
 	if r.W <= 2 || r.H <= 2 || !a.tasksEntryRunning() {
 		return
 	}
 	still := p.ReduceMotion()
-	level := float32(.58)
-	phase := float64(0)
+	energy, flow, spin, rimDeg, sheen, sheenEnv := .66, .9, .65, 210.0, .45, .55
 	if !still {
-		const period = 2400 * time.Millisecond
-		phase = float64(p.Now().UnixMilli()%period.Milliseconds()) / float64(period.Milliseconds())
-		breath := .5 + .5*math.Cos(2*math.Pi*phase)
-		level = .30 + .70*float32(math.Pow(breath, 1.4))
+		t := float64(p.Now().UnixNano()) / 1e9
+		// Two incommensurate swells make an irregular breath rather than an
+		// even heartbeat.
+		swell := .5 + .5*(.62*math.Sin(t*2*math.Pi/5.9+.4)+.38*math.Sin(t*2*math.Pi/3.7+2.1))
+		energy = .38 + .62*swell
+		flow = t * 2 * math.Pi / 6.4
+		spin = t * 2 * math.Pi / 12.5
+		rimDeg = math.Mod(t*360/10.5+16*math.Sin(t*2*math.Pi/6.9), 360)
+		raw := math.Mod(t/4.3+.18, 1)
+		sheen = -.32 + 1.64*(raw*raw*(3-2*raw))
+		sheenEnv = math.Pow(math.Sin(math.Pi*raw), 1.2)
 		p.AnimationFrameRate(30)
 	}
-	col := a.pal.Accent
-	hot := col.Mix(s.RGBA(255, 255, 255, 1), .72)
+	e := float32(energy)
 	rad := r.H / 2
-	// Outer halo: the breathing light spills past the glass edge.
-	p.Shadow(r, rad, 0, 0, 10+8*level, 1.5*level, col.Alpha(.34*level))
-	drift := float32(math.Sin(2 * math.Pi * phase))
+	cx := r.X + r.W/2
+	white := s.RGBA(255, 255, 255, 1)
+	col := a.pal.Accent
+	hot := col.Mix(white, .82)
+	aqua := col.Mix(a.pal.ScreenTones[2], .42)
+	deep := col.Mix(a.pal.AccentFill, .55)
+	weight := float32(.86)
+	if a.pal.isLight() {
+		hot = col.Mix(white, .55)
+		deep = col
+		weight = .74
+	}
+	// Outer halo: a close coloured breath and a wider, softer spill.
+	p.Shadow(r, rad, 0, 1, 6+4*e, .3+.4*e, col.Alpha(.18*e))
+	p.Shadow(r, rad, 0, 0, 16+7*e, 0, col.Alpha(.11*e))
 	p.Clip(r, rad, func() {
-		cy := r.Y + r.H*.5
-		// A broad bloom drifting one way across the pill.
-		cx := r.X + r.W*(.5+.28*drift)
-		bw, bh := r.W*.62, r.H*1.5
-		p.FillRadialGradient(ui.Rect{X: cx - bw/2, Y: cy - bh/2, W: bw, H: bh}, ui.RadialGradient{
-			Center: ui.Point{X: .5, Y: .5},
-			Radius: max(bw, bh) / 2,
+		// The liquid body: a conic turn of accent, its cooler edge and a
+		// deeper blue, so the glass reads as tinted liquid even where no
+		// bloom sits.
+		ang := float32(math.Mod(spin*180/math.Pi, 360))
+		p.FillConicGradient(r, ui.ConicGradient{
+			Angle: ang,
 			Stops: []ui.GradientStop{
-				{Color: hot.Alpha(.22 * level), At: 0},
-				{Color: col.Alpha(.16 * level), At: .45},
-				{Color: col.Alpha(0), At: 1},
+				{Color: hot.Alpha(.10 * e * weight), At: 0},
+				{Color: col.Alpha(.16 * e * weight), At: .17},
+				{Color: aqua.Alpha(.12 * e * weight), At: .35},
+				{Color: deep.Alpha(.17 * e * weight), At: .54},
+				{Color: col.Alpha(.11 * e * weight), At: .72},
+				{Color: hot.Alpha(.15 * e * weight), At: .88},
+				{Color: hot.Alpha(.10 * e * weight), At: 1},
 			},
 		}, rad)
-		// A narrower counter-drifting bloom keeps the light liquid rather than
-		// a single dot sliding from side to side.
-		cx2 := r.X + r.W*(.5-.32*drift)
-		bw2 := r.W * .42
-		p.FillRadialGradient(ui.Rect{X: cx2 - bw2/2, Y: cy - r.H*.9, W: bw2, H: r.H * 1.8}, ui.RadialGradient{
-			Center: ui.Point{X: .5, Y: .5},
-			Radius: max(bw2, r.H*1.8) / 2,
+		// Drifting blooms: each wanders the pill on its own slow orbit, so
+		// the light folds into itself instead of sweeping side to side.
+		for i := 0; i < 4; i++ {
+			fi := float64(i)
+			th := flow*(.86+.13*fi) + fi*2.17
+			ph := flow*(.58+.07*fi) + fi*1.39
+			lx := cx + r.W*.33*float32(math.Sin(th))
+			ly := r.Y + r.H*.5 + r.H*.27*float32(math.Sin(ph+th*.35))
+			br := r.H * float32(.66+.20*math.Sin(th*.83+fi*1.9))
+			c := col
+			boost := float32(1)
+			switch i {
+			case 0:
+				c, boost = hot, 1.15
+			case 1:
+				c = aqua
+			case 2:
+				c = deep
+			case 3:
+				c, boost = hot, 1.05
+			}
+			alpha := float32((.26+.05*math.Sin(ph*1.4))*energy*float64(weight)) * boost
+			p.FillRadialGradient(ui.Rect{X: lx - br, Y: ly - br, W: 2 * br, H: 2 * br}, ui.RadialGradient{
+				Center: ui.Point{X: .5, Y: .5},
+				Radius: br,
+				Stops: []ui.GradientStop{
+					{Color: c.Alpha(alpha), At: 0},
+					{Color: c.Alpha(alpha * .42), At: .48},
+					{Color: c.Alpha(0), At: 1},
+				},
+			}, 0)
+		}
+		// Lit from above and tinted from below, the way the liquid sits in
+		// the glass rather than floating flat in it.
+		p.FillGradient(r, ui.LinearGradient{
+			Angle: 180,
 			Stops: []ui.GradientStop{
-				{Color: col.Alpha(.20 * level), At: 0},
-				{Color: col.Alpha(0), At: 1},
+				{Color: white.Alpha(.13 * e), At: 0},
+				{Color: white.Alpha(.03 * e), At: .34},
+				{Color: col.Alpha(0), At: .58},
+				{Color: col.Alpha(.12 * e), At: 1},
 			},
 		}, rad)
-		// The rim catches the light as it breathes.
-		p.Border(r, hot.Alpha(.36*level), 1.1, rad)
+		// A narrow sheen slides across the glass, fading in and out at the
+		// ends so it reads as light moving, not a white bar looping.
+		if sheenEnv > .002 {
+			clamp := func(v float64) float32 {
+				return float32(math.Max(0, math.Min(1, v)))
+			}
+			band := .15
+			env := float32(sheenEnv) * e * weight
+			p.FillGradient(r, ui.LinearGradient{
+				Angle: 24,
+				Stops: []ui.GradientStop{
+					{Color: white.Alpha(0), At: 0},
+					{Color: hot.Alpha(.08 * env), At: clamp(sheen - band)},
+					{Color: white.Alpha(.24 * env), At: clamp(sheen)},
+					{Color: hot.Alpha(.08 * env), At: clamp(sheen + band)},
+					{Color: white.Alpha(0), At: 1},
+				},
+			}, rad)
+		}
+		// A soft specular bead wanders along the upper edge.
+		hx := cx + r.W*.30*float32(math.Sin(flow*.9+1.1))
+		hy := r.Y + r.H*.28 + r.H*.08*float32(math.Sin(flow*1.3+.6))
+		gr := r.H * .42
+		p.FillRadialGradient(ui.Rect{X: hx - gr*1.4, Y: hy - gr*.55, W: gr * 2.8, H: gr * 1.1}, ui.RadialGradient{
+			Center: ui.Point{X: .5, Y: .5},
+			Radius: gr * .55,
+			Stops: []ui.GradientStop{
+				{Color: white.Alpha(.32 * e * weight), At: 0},
+				{Color: hot.Alpha(.12 * e * weight), At: .5},
+				{Color: hot.Alpha(0), At: 1},
+			},
+		}, gr*.4)
 	})
+	// The rim catches a travelling arc of light, with the rest of the edge
+	// staying softly tinted.
+	var outline ui.Path
+	pillOutline(&outline, r)
+	p.StrokePathConicGradient(&outline, 1.2, ui.ConicGradient{
+		Angle: float32(rimDeg),
+		Stops: []ui.GradientStop{
+			{Color: hot.Alpha(.58 * e * weight), At: 0},
+			{Color: hot.Alpha(.18 * e * weight), At: .10},
+			{Color: col.Alpha(.10 * e * weight), At: .32},
+			{Color: col.Alpha(.04 * e * weight), At: .58},
+			{Color: col.Alpha(.14 * e * weight), At: .80},
+			{Color: hot.Alpha(.24 * e * weight), At: .92},
+			{Color: hot.Alpha(.58 * e * weight), At: 1},
+		},
+	})
+}
+
+// pillOutline traces the rounded ends of a pill into path, in the pill's own
+// coordinates, for a gradient stroke around its rim.
+func pillOutline(path *ui.Path, r ui.Rect) {
+	rad := r.H / 2
+	k := rad * .5522848
+	x0, y0, x1, y1 := r.X, r.Y, r.X+r.W, r.Y+r.H
+	cy := y0 + rad
+	path.Reset()
+	path.MoveTo(x0+rad, y0)
+	path.LineTo(x1-rad, y0)
+	path.CubeTo(x1-rad+k, y0, x1, cy-k, x1, cy)
+	path.CubeTo(x1, cy+k, x1-rad+k, y1, x1-rad, y1)
+	path.LineTo(x0+rad, y1)
+	path.CubeTo(x0+rad-k, y1, x0, cy+k, x0, cy)
+	path.CubeTo(x0, cy-k, x0+rad-k, y0, x0+rad, y0)
+	path.Close()
 }
