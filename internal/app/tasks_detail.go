@@ -497,6 +497,8 @@ func taskIssue(ev tasks.Event) bool {
 	switch ev.Kind {
 	case "run.timeout", "run.interrupted", "cleanup.failed", "task.retry":
 		return true
+	case "task.merge":
+		return payloadField(ev.Payload, "ok") == "false"
 	case "run.state", "task.state":
 		to := payloadField(ev.Payload, "to")
 		return to == "blocked" || to == "failed"
@@ -505,7 +507,8 @@ func taskIssue(ev tasks.Event) bool {
 }
 
 // taskEventLook is the label and colour a timeline entry carries.
-func (a *App) taskEventLook(kind string) (string, s.Color) {
+func (a *App) taskEventLook(ev tasks.Event) (string, s.Color) {
+	kind := ev.Kind
 	switch kind {
 	case "task.reordered":
 		return S("tasks.ev.reordered"), a.pal.Text2
@@ -528,6 +531,9 @@ func (a *App) taskEventLook(kind string) (string, s.Color) {
 	case "task.accepted":
 		return S("tasks.ev.accepted"), a.pal.Done
 	case "task.merge":
+		if payloadField(ev.Payload, "ok") == "false" {
+			return S("tasks.ev.mergeFailed"), a.pal.Danger
+		}
 		return S("tasks.ev.merge"), a.pal.Done
 	case "task.pushed":
 		return S("tasks.ev.push"), a.pal.Done
@@ -647,7 +653,14 @@ func (a *App) taskEventBody(t *tasksOverview, ev tasks.Event) string {
 		if reason := payloadField(ev.Payload, "reason"); reason != "" {
 			return reason
 		}
-	case "task.merge", "task.pushed":
+	case "task.merge":
+		if payloadField(ev.Payload, "ok") == "false" {
+			return payloadField(ev.Payload, "error")
+		}
+		if sha := payloadField(ev.Payload, "sha"); sha != "" {
+			return shortSHA(sha)
+		}
+	case "task.pushed":
 		if sha := payloadField(ev.Payload, "sha"); sha != "" {
 			return shortSHA(sha)
 		}
@@ -742,7 +755,7 @@ func (a *App) taskTimelineMarkdown(kind, body string) {
 // and its sentence. A bot reply or a person's note reads as a bubble, because
 // it is a message rather than a state change.
 func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
-	label, ink := a.taskEventLook(ev.Kind)
+	label, ink := a.taskEventLook(ev)
 	body := strings.TrimSpace(a.taskEventBody(t, ev))
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
 		rail := ui.Box().Style(s.Width(14), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(20))

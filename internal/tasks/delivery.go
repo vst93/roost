@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -132,10 +133,35 @@ func (m *Module) deliverCandidate(ctx context.Context, run *Run, task Task, sp S
 	return nil
 }
 
-// mergeWorktreeRun merges the run's task commit into the target branch,
-// updates the user's checkout when it holds that branch, optionally pushes,
-// and records the final integration state and task.merge event. On conflict
-// the target branch is left untouched and Integration becomes "conflict".
+// addMergeWorktree creates a throwaway detached worktree under parentDir at
+// sha. The returned cleanup removes both the worktree and its temporary folder.
+func addMergeWorktree(ctx context.Context, repoDir, parentDir, prefix, sha string) (string, func(), error) {
+	if err := os.MkdirAll(parentDir, 0o700); err != nil {
+		return "", nil, err
+	}
+	tmp, err := os.MkdirTemp(parentDir, prefix)
+	if err != nil {
+		return "", nil, err
+	}
+	wt := filepath.Join(tmp, "wt")
+	cleanup := func() {
+		// Cleanup must run even when the merge context was canceled.
+		done := context.WithoutCancel(ctx)
+		_ = ForceRemoveWorktree(done, repoDir, wt)
+		_ = os.RemoveAll(tmp)
+	}
+	if _, err := runGit(ctx, repoDir, "worktree", "add", "--detach", wt, sha); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return wt, cleanup, nil
+}
+
+// mergeWorktreeRun merges the run's task commit into the target branch. It
+// always builds the merge in a temporary worktree based on the newest target
+// available (fetched from the remote when possible), pushes or advances the
+// target, then removes the temporary worktree. Dirty files or another checkout
+// of the target branch no longer block the merge itself.
 func (m *Module) mergeWorktreeRun(ctx context.Context, run *Run, task Task, sp Space) error {
 	integDir, err := m.integDirFor(ctx, sp)
 	if err != nil {
@@ -146,10 +172,6 @@ func (m *Module) mergeWorktreeRun(ctx context.Context, run *Run, task Task, sp S
 	defer mu.Unlock()
 
 	target := spaceTarget(sp)
-	targetSHA, err := runGit(ctx, sp.BaseDir, "rev-parse", "refs/heads/"+target)
-	if err != nil {
-		return err
-	}
 	if run.Delivery.TargetBranch != "" && run.Delivery.TargetBranch != target {
 		return fmt.Errorf("target branch changed since verification")
 	}
@@ -163,56 +185,172 @@ func (m *Module) mergeWorktreeRun(ctx context.Context, run *Run, task Task, sp S
 	if source == "" {
 		return fmt.Errorf("no source commit to merge")
 	}
-	if err := EnsureDetachedWorktree(ctx, sp.BaseDir, integDir, targetSHA); err != nil {
-		return err
+
+	remote := spaceRemote(sp)
+	hasRemote := RemoteExists(ctx, sp.BaseDir, remote)
+	parentDir := filepath.Dir(integDir)
+	prefix := filepath.Base(integDir) + "-merge-"
+	const maxAttempts = 3
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		remoteSHA := ""
+		if hasRemote {
+			if sha, ferr := FetchBranch(ctx, sp.BaseDir, remote, target); ferr == nil {
+				remoteSHA = sha
+			}
+		}
+		localSHA := LocalRefSHA(ctx, sp.BaseDir, target)
+
+		var baseSHA string
+		mergeLocal := false
+		switch {
+		case localSHA == "" && remoteSHA == "":
+			if hasRemote {
+				if _, ferr := FetchBranch(ctx, sp.BaseDir, remote, target); ferr != nil {
+					return fmt.Errorf("target branch %s not found: %w", target, ferr)
+				}
+			}
+			return fmt.Errorf("target branch %s not found", target)
+		case localSHA == "":
+			baseSHA = remoteSHA
+		case remoteSHA == "":
+			baseSHA = localSHA
+		case localSHA == remoteSHA:
+			baseSHA = localSHA
+		case IsAncestor(ctx, sp.BaseDir, localSHA, remoteSHA):
+			baseSHA = remoteSHA
+		case IsAncestor(ctx, sp.BaseDir, remoteSHA, localSHA):
+			baseSHA = localSHA
+		default:
+			// Local and remote both moved: combine them in the temp worktree
+			// so neither side is dropped.
+			baseSHA = remoteSHA
+			mergeLocal = true
+		}
+
+		wt, cleanup, err := addMergeWorktree(ctx, sp.BaseDir, parentDir, prefix, baseSHA)
+		if err != nil {
+			return err
+		}
+		retry, err := m.mergeAttempt(ctx, run, task, sp, wt, target, source, remote, hasRemote, remoteSHA, baseSHA, mergeLocal, attempt+1 < maxAttempts)
+		cleanup()
+		if err != nil {
+			return err
+		}
+		if retry {
+			continue
+		}
+		return nil
+	}
+	return fmt.Errorf("merge did not converge after %d attempts", maxAttempts)
+}
+
+// mergeAttempt runs one merge inside wt. It returns retry=true when a push was
+// rejected because the remote target moved, so the caller fetches and retries
+// on the newer base.
+func (m *Module) mergeAttempt(ctx context.Context, run *Run, task Task, sp Space, wt, target, source, remote string, hasRemote bool, remoteSHA, baseSHA string, mergeLocal, canRetry bool) (bool, error) {
+	if mergeLocal {
+		mergedBase, err := MergeInto(ctx, wt, "refs/heads/"+target, "Merge local "+target+" into "+target)
+		if err != nil {
+			msg := "merge conflict: " + err.Error()
+			run.Delivery.Integration = "conflict"
+			run.Delivery.Note = msg
+			_ = m.saveRun(ctx, run)
+			m.recordMergeEvent(ctx, run, task, sp, false, msg)
+			return false, fmt.Errorf("merge conflict: %w", err)
+		}
+		baseSHA = mergedBase
 	}
 
-	mergeSHA, err := MergeInto(ctx, integDir, source, "Merge "+task.ID+": "+task.Title)
+	// Verification applies to the combination of source and target, not the
+	// task commit alone. Without a verify hook there is nothing to re-run, so
+	// a moved target must not block the merge.
+	if run.Delivery.TargetSHA != baseSHA && strings.TrimSpace(sp.Hooks.Verify) != "" {
+		out, ran, herr := runHook(ctx, wt, sp.Hooks.Verify)
+		if !ran || herr != nil {
+			msg := "target changed; verification required"
+			if herr != nil {
+				msg = "target changed; verify failed: " + tail(out, 500)
+			}
+			m.recordMergeEvent(ctx, run, task, sp, false, msg)
+			return false, fmt.Errorf("%s", msg)
+		}
+		run.Delivery.Verified = true
+	}
+
+	mergeSHA, err := MergeInto(ctx, wt, source, "Merge "+task.ID+": "+task.Title)
 	if err != nil {
-		_ = ResetHard(ctx, integDir, targetSHA)
 		msg := "merge conflict: " + err.Error()
 		run.Delivery.Integration = "conflict"
 		run.Delivery.Note = msg
 		_ = m.saveRun(ctx, run)
 		m.recordMergeEvent(ctx, run, task, sp, false, msg)
-		return fmt.Errorf("merge conflict: %w", err)
+		return false, fmt.Errorf("merge conflict: %w", err)
 	}
 
-	// Verification applies to the combination of source and target, not
-	// the task commit alone. Never persist a new base on a failed check.
-	if run.Delivery.TargetSHA != targetSHA {
-		out, ran, err := runHook(ctx, integDir, sp.Hooks.Verify)
-		if !ran || err != nil {
-			msg := "target changed; verification required"
-			if err != nil {
-				msg = "target changed; verify failed: " + tail(out, 500)
+	if sp.AutoPush {
+		_, perr := pushTaskCommit(ctx, sp.BaseDir, remote, target, mergeSHA)
+		if perr != nil {
+			if canRetry && hasRemote {
+				if newRemote, ferr := FetchBranch(ctx, sp.BaseDir, remote, target); ferr == nil && newRemote != remoteSHA {
+					return true, nil
+				}
 			}
-			m.recordMergeEvent(ctx, run, task, sp, false, msg)
-			return fmt.Errorf("%s", msg)
+			// Preserve the old contract: a failed push leaves the merge in
+			// place locally and is noted on the delivery.
+			if lerr := advanceTaskTarget(ctx, sp.BaseDir, target, baseSHA, mergeSHA); lerr != nil {
+				msg := "push failed: " + tail(perr.Error(), 300) + "; local update failed: " + lerr.Error()
+				run.Delivery.Note = msg
+				_ = m.saveRun(ctx, run)
+				m.recordMergeEvent(ctx, run, task, sp, false, msg)
+				return false, fmt.Errorf("%s", msg)
+			}
+			run.Delivery.TargetBranch = target
+			run.Delivery.TargetSHA = baseSHA
+			run.Delivery.FinalSHA = mergeSHA
+			run.Delivery.Integration = "merged"
+			run.Delivery.Pushed = false
+			run.Delivery.Note = "push failed: " + tail(perr.Error(), 300)
+			if err := m.saveRun(ctx, run); err != nil {
+				return false, err
+			}
+			m.recordMergeEvent(ctx, run, task, sp, true, "")
+			return false, nil
 		}
-		run.Delivery.Verified = true
+		_ = SetRemoteTrackingRef(ctx, sp.BaseDir, remote, target, mergeSHA)
+		localNote := ""
+		if lerr := advanceTaskTarget(ctx, sp.BaseDir, target, baseSHA, mergeSHA); lerr != nil {
+			localNote = "local checkout not updated: " + lerr.Error()
+		}
+		run.Delivery.TargetBranch = target
+		run.Delivery.TargetSHA = baseSHA
+		run.Delivery.FinalSHA = mergeSHA
+		run.Delivery.Integration = "merged"
+		run.Delivery.Pushed = true
+		run.Delivery.Note = localNote
+		m.recordPushEvent(ctx, run, task, sp, remote, mergeSHA)
+		if err := m.saveRun(ctx, run); err != nil {
+			return false, err
+		}
+		m.recordMergeEvent(ctx, run, task, sp, true, "")
+		return false, nil
 	}
-	run.Delivery.TargetBranch = target
-	run.Delivery.TargetSHA = targetSHA
-	if err := advanceTaskTarget(ctx, sp.BaseDir, target, targetSHA, mergeSHA); err != nil {
-		_ = ResetHard(ctx, integDir, targetSHA)
+
+	if err := advanceTaskTarget(ctx, sp.BaseDir, target, baseSHA, mergeSHA); err != nil {
 		run.Delivery.Note = err.Error()
 		_ = m.saveRun(ctx, run)
 		m.recordMergeEvent(ctx, run, task, sp, false, err.Error())
-		return err
+		return false, err
 	}
-
+	run.Delivery.TargetBranch = target
+	run.Delivery.TargetSHA = baseSHA
 	run.Delivery.FinalSHA = mergeSHA
 	run.Delivery.Integration = "merged"
 	run.Delivery.Note = ""
-	if sp.AutoPush {
-		m.pushMerged(ctx, run, task, sp, mergeSHA)
-	}
 	if err := m.saveRun(ctx, run); err != nil {
-		return err
+		return false, err
 	}
 	m.recordMergeEvent(ctx, run, task, sp, true, "")
-	return nil
+	return false, nil
 }
 
 // spaceRemote names the remote a push goes to: the configured remote, or
@@ -224,16 +362,8 @@ func spaceRemote(sp Space) string {
 	return "origin"
 }
 
-// pushMerged pushes one merged target commit and records the push event. A
-// failed push leaves the merge in place and is noted on the delivery.
-func (m *Module) pushMerged(ctx context.Context, run *Run, task Task, sp Space, sha string) {
-	remote := spaceRemote(sp)
-	if _, err := pushTaskCommit(ctx, sp.BaseDir, remote, spaceTarget(sp), sha); err != nil {
-		run.Delivery.Pushed = false
-		run.Delivery.Note = "push failed: " + tail(err.Error(), 300)
-		return
-	}
-	run.Delivery.Pushed = true
+// recordPushEvent appends the task.pushed event for one successful push.
+func (m *Module) recordPushEvent(ctx context.Context, run *Run, task Task, sp Space, remote, sha string) {
 	taskID := task.ID
 	if taskID == "" && run != nil {
 		taskID = run.TaskID
@@ -248,34 +378,45 @@ func (m *Module) pushMerged(ctx context.Context, run *Run, task Task, sp Space, 
 	})
 }
 
+// pushMerged pushes one merged target commit and records the push event. A
+// failed push leaves the merge in place and is noted on the delivery.
+func (m *Module) pushMerged(ctx context.Context, run *Run, task Task, sp Space, sha string) {
+	remote := spaceRemote(sp)
+	if _, err := pushTaskCommit(ctx, sp.BaseDir, remote, spaceTarget(sp), sha); err != nil {
+		run.Delivery.Pushed = false
+		run.Delivery.Note = "push failed: " + tail(err.Error(), 300)
+		return
+	}
+	run.Delivery.Pushed = true
+	m.recordPushEvent(ctx, run, task, sp, remote, sha)
+}
+
 // Never update a checked-out ref behind Git's back: a subsequent hard reset
 // could discard edits made between the status check and the fast-forward.
+// A dirty checkout is allowed when the fast-forward preserves those edits;
+// git itself refuses only when incoming changes would overwrite them. When
+// the target branch is checked out in another worktree, that worktree is
+// updated the same safe way.
 func advanceTaskTarget(ctx context.Context, dir, target, base, commit string) error {
-	path, dirty, err := branchCheckout(ctx, dir, target)
+	path, _, err := branchCheckout(ctx, dir, target)
 	if err != nil {
 		return err
 	}
 	if path == "" {
+		if !HasBranch(ctx, dir, target) {
+			_, err := runGit(ctx, dir, "update-ref", "refs/heads/"+target, commit)
+			return err
+		}
 		return FastForwardRef(ctx, dir, target, commit)
 	}
-	if dirty {
-		return fmt.Errorf("target checkout is dirty: %s", path)
-	}
-	if filepath.Clean(path) != filepath.Clean(dir) {
-		return fmt.Errorf("target branch is checked out at %s", path)
-	}
-	ref, err := runGit(ctx, dir, "symbolic-ref", "-q", "HEAD")
+	ref, err := runGit(ctx, path, "symbolic-ref", "-q", "HEAD")
 	if err != nil {
 		return err
 	}
-	head, err := runGit(ctx, dir, "rev-parse", "HEAD")
-	if err != nil {
-		return err
-	}
-	if ref != "refs/heads/"+target || head != base {
+	if ref != "refs/heads/"+target {
 		return fmt.Errorf("target checkout changed during integration")
 	}
-	_, err = runGit(ctx, dir, "merge", "--ff-only", "--no-overwrite-ignore", commit)
+	_, err = runGit(ctx, path, "merge", "--ff-only", "--no-overwrite-ignore", commit)
 	return err
 }
 

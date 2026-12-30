@@ -57,8 +57,9 @@ herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 
 - 任务模块产生的写入都落在 `~/.config/roost/tasks/` 与空间仓库内，`wantWriters` 按文件登记。
 
 **ADR-5 Git 交付**：每任务一个 worktree + 分支 `roost/task-<id>`，启动时记录 base SHA；
-集成按 git common dir 串行（锁），在 roost 的集成 worktree 里合并候选并跑 verify；目标分支只有在
-用户检出目录干净且就在该分支时才 `merge --ff-only` 更新，否则阻塞并保留成果；永不 force push。
+集成按 git common dir 串行（锁），在 roost 的集成 worktree 里合并候选并跑 verify；最终合并使用
+一次性临时 worktree，基于远端最新目标分支（无远端时用本地目标分支）合并，推送或快进目标分支后立即清理
+临时 worktree；本地用户目录只在安全时 `merge --ff-only` 同步，脏文件/其他检出不再阻塞合并；永不 force push。
 
 **ADR-6 API**：`/v1/capabilities`、`/v1/task-spaces`、`/v1/tasks`、`/v1/task-events`，全部走 relay bearer；
 `TaskClient`（`internal/tasks/client.go`）同时服务 CLI 与后续 UI。创建带幂等键，更新带 revision 乐观并发，
@@ -329,7 +330,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   - 手动 `merge` 成功（无论任务在 `review` 还是已 `done`）会补做 run/task 的完成状态与清理；重复 `merge` 会重试上次失败的清理，不会重复合并。
   - 清理按集成状态处理：`merged` 删除指向目标分支已合并提交的分支（显式校验目标分支，不依赖当前 `HEAD`）；`delivery none`/取消的归属分支强制删除；未合并的 review 现场保留。
   - 历史遗留的 `cleanup.failed`（`step=delete_branch`）会在启动 reconcile 或再次 `merge` 时重试；完成的清理记最新状态。
-- 目标分支改名后拒绝合并；同一分支提交改变后，在独立工作区重新验证，缺少验证命令或验证失败均不更新目标。用户目录只做快进，不做硬重置。
+- 目标分支改名后拒绝合并；同一分支提交改变后，配置了验证命令时在独立工作区重新验证，验证失败不更新目标；未配置验证命令时不再因目标前进而阻塞。用户目录只做快进，不做硬重置，未提交文件和其他 worktree 检出不再阻塞合并；推送失败时本地仍尽力快进并记录失败，临时 worktree 无论成败都会清理。
 - `push` 仅推送最后一次已合并运行的 `final_sha` 到原目标分支，不包含之后的本地提交，不强推。重复推送成功返回但不重复记录事件。
 - **队列**：按 `position` 排序；`run_now` 插队但不绕过并发、依赖与暂停；`explain` 返回阻塞原因；`timeout_seconds` 超时结束运行。
 - **Inbox**：由任务状态与集成状态派生（`review` / `failed` / `conflict` / `done`），已读存在服务端 `inbox_read`；客户端有 Inbox 视图与未读计数，手机可切换 List/Queue/Inbox。
