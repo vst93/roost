@@ -55,6 +55,37 @@ func TestTasksEntryGlowWhileBackgroundWorkRuns(t *testing.T) {
 	if changedRatio(quiet.SubImage(box).(*image.RGBA), rested.SubImage(box).(*image.RGBA), 1) != 0 {
 		t.Fatal("the tasks entry kept glowing after the task stopped")
 	}
+
+	// Under Reduce Motion the entry holds a steady glow instead of breathing
+	// or drifting.
+	t.Run("reduce motion rests", func(t *testing.T) {
+		a := desktopTasksZoomApp(t)
+		a.tasks.open = false
+		a.tasks.host = &tasks.Host{ID: "h", Active: 0}
+		a.screen.Set(ScreenChat)
+		tt := ui.NewTester(a.View, 1240, 820)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		tt.Frame()
+		entry, ok := tt.AccessByRole(ui.RoleButton, S("tasks.title"))
+		if !ok {
+			t.Fatal("desktop tasks entry missing")
+		}
+		box := entryBox(entry.Bounds)
+		quiet := cloneImage(tt.Image())
+
+		a.tasks.host.Active = 1
+		a.refresh()
+		tt.Frame()
+		glow := cloneImage(tt.Image())
+		if changedRatio(quiet.SubImage(box).(*image.RGBA), glow.SubImage(box).(*image.RGBA), 1) == 0 {
+			t.Fatal("the running glow painted no light under Reduce Motion")
+		}
+		tt.Advance(900 * time.Millisecond)
+		later := cloneImage(tt.Image())
+		if changedRatio(glow.SubImage(box).(*image.RGBA), later.SubImage(box).(*image.RGBA), 1) != 0 {
+			t.Fatal("the running glow moved under Reduce Motion")
+		}
+	})
 }
 
 // The entry learns about background runs even while the Tasks window is shut:

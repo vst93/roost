@@ -341,7 +341,7 @@ func EnsureWorktree(ctx context.Context, repoDir, path, branch, baseRef string) 
 		_, _ = runGit(ctx, repoDir, "worktree", "unlock", path)
 		_, _ = runGit(ctx, repoDir, "worktree", "prune")
 		fullForce := append([]string{"worktree", "add", "-f", "-f"}, args...)
-		if _, retryErr := runGit(ctx, repoDir, fullForce); retryErr != nil {
+		if _, retryErr := runGit(ctx, repoDir, fullForce...); retryErr != nil {
 			return retryErr
 		}
 		return nil
