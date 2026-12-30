@@ -416,11 +416,17 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 ## ADR-16 免授权启动与 macOS 守护进程（herdr 0.9 / macOS）
 
-- **免授权启动**：Tasks 在自建 worktree 中无人值守启动 Agent，`agentLaunchProfile` 按 kind 追加免授权参数：
+- **免授权启动**：Tasks 在自建 worktree 中无人值守启动 Agent，`agentLaunchProfile` 按 kind 追加参数：
   Claude Code 使用 `--dangerously-skip-permissions`，并给 workspace 注入 `CLAUDE_CODE_SANDBOXED=1` 跳过新目录的
   「是否信任此文件夹」对话框（Claude Code 2.1 即使加了免授权参数仍会弹出该对话框并卡在 blocked）；
-  Codex 使用 `--dangerously-bypass-approvals-and-sandbox`；Hermes/Gemini 使用 `--yolo`；Pi 使用 `--approve`。
-  用户配置里已有的同参数不会重复追加；未知 kind 保持 herdr 默认。
+  Codex 使用 `--dangerously-bypass-approvals-and-sandbox`；Hermes/Gemini 使用 `--yolo`；
+  Pi 本身没有工具权限限制，但仓库含 `.agents/skills` 或项目 `.pi` 资源时会在新 worktree 弹出「Trust project
+  folder?」，且 herdr 会把这个对话框误报为 `idle` + `interactive_ready`，所以 Pi 使用 `--approve` 跳过项目信任
+  对话框。用户配置里已有的同参数不会重复追加；未知 kind 保持 herdr 默认。
+- **投递后确认**：`agent.prompt` 返回 `agent_prompt_stalled` 时不再直接当作已投递：读取 `agent.get` 与
+  `agent.read` 屏幕；若 agent 已在 `working` 或屏幕出现 prompt 首行则确认送达；若仍为 `idle` 且屏幕上没有
+  prompt（典型是第一发被启动对话框吞掉），等就绪后重试一次；第二次仍未送达则返回明确错误，不会让任务静默
+  卡在 running。`agent.prompt` 成功返回 `blocked` 时直接报 `herdrBlockedError`。
 - **阻塞不进自动重试**：Agent 停在审批/信任对话框时返回 `herdrBlockedError`，直接失败并给出可读原因，
   不再由 `autoRetryInfra` 反复重开 workspace；人工在会话里处理后重试。
 - **macOS socket 发现**：本机任务服务与后台守护进程统一使用 `herdrtui.Discover()`（`HERDR_SOCKET_PATH`/`HERDR_SOCKET`、

@@ -369,6 +369,21 @@ func herdrPromptRetryable(err error) bool {
 	return false
 }
 
+// herdrPromptStalledError means herdr wrote the prompt but observed no
+// working/blocked state within its five-second window. The caller reads the
+// agent before deciding whether a retry is safe.
+type herdrPromptStalledError struct {
+	paneID  string
+	message string
+}
+
+func (e *herdrPromptStalledError) Error() string {
+	if e.message == "" {
+		e.message = "no working or blocked state observed"
+	}
+	return fmt.Sprintf("herdr: prompt to %s stalled: %s", e.paneID, e.message)
+}
+
 // promptWait submits the prompt and lets herdr confirm that the agent picked
 // it up (working) or stopped to ask something (blocked): the runtime's own
 // state machine answers "did the prompt start a turn", so no caller-side
@@ -389,27 +404,81 @@ func (c *herdrClient) promptWait(ctx context.Context, paneID, text string, timeo
 			"timeout_ms": wait.Milliseconds(),
 		},
 	}
-	if err := c.callWithin(ctx, "agent.prompt", params, nil, wait+5*time.Second); err != nil {
+	var out struct {
+		Agent herdrAgentState `json:"agent"`
+	}
+	if err := c.callWithin(ctx, "agent.prompt", params, &out, wait+5*time.Second); err != nil {
 		var he *herdrError
 		if errors.As(err, &he) {
 			switch strings.ToLower(he.Code) {
-			case "timeout", "agent_prompt_stalled":
-				// herdr confirmed the input was written; it only did not see
-				// working/blocked within its observation window. Retrying
-				// could submit the same prompt twice.
+			case "timeout":
+				// The caller's wait window closed after the input was written;
+				// the run goes on and its idle check decides when it ends.
 				return nil
+			case "agent_prompt_stalled":
+				return &herdrPromptStalledError{paneID: paneID, message: he.Message}
 			}
 		}
 		return err
 	}
+	if out.Agent.blocked() {
+		return &herdrBlockedError{paneID: paneID, message: "prompt stopped at an approval or question dialog"}
+	}
 	return nil
 }
 
+// promptObserved reports whether a stalled prompt is actually present in the
+// agent. herdr's docs warn that some startup dialogs look idle; reading the
+// screen before retrying avoids sending the prompt twice blindly.
+func (c *herdrClient) promptObserved(ctx context.Context, paneID, text string) (bool, error) {
+	info, known, err := c.agentInfo(ctx, paneID)
+	if err != nil {
+		return false, err
+	}
+	if known {
+		if info.blocked() {
+			return false, &herdrBlockedError{paneID: paneID, message: "prompt stopped at an approval or question dialog"}
+		}
+		if strings.EqualFold(info.AgentStatus, "working") {
+			return true, nil
+		}
+	}
+	screen, err := c.readAgent(ctx, paneID, 80)
+	if err != nil {
+		// Without a readable screen, do not risk a duplicate prompt.
+		return true, nil
+	}
+	return screenHasPrompt(screen, text), nil
+}
+
+// screenHasPrompt looks for the first non-empty prompt line in a terminal
+// snapshot, collapsing whitespace so soft wraps do not hide it.
+func screenHasPrompt(screen, prompt string) bool {
+	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	want := ""
+	for _, line := range strings.Split(prompt, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			want = line
+			break
+		}
+	}
+	if want == "" {
+		return true
+	}
+	if r := []rune(want); len(r) > 32 {
+		want = string(r[:32])
+	}
+	return strings.Contains(norm(screen), norm(want))
+}
+
 // promptWhenReady waits for herdr's generic readiness state, then submits the
-// prompt once and lets herdr's wait confirm it took. A runtime without
-// agent.get falls back to retrying the prompt itself.
+// prompt once and lets herdr's wait confirm it took. When herdr reports a
+// stalled prompt (for example a startup dialog swallowed the input), it reads
+// the agent and retries once only if the prompt is not present. A runtime
+// without agent.get falls back to retrying the prompt itself.
 func (c *herdrClient) promptWhenReady(ctx context.Context, paneID, text string, timeout time.Duration) error {
 	start := time.Now()
+	stalled := false
 	for {
 		if err := c.waitAgentReady(ctx, paneID, timeout-time.Since(start)); err != nil {
 			return err
@@ -421,6 +490,24 @@ func (c *herdrClient) promptWhenReady(ctx context.Context, paneID, text string, 
 		err := c.promptWait(ctx, paneID, text, remaining)
 		if err == nil {
 			return nil
+		}
+		var stalledErr *herdrPromptStalledError
+		if errors.As(err, &stalledErr) {
+			accepted, checkErr := c.promptObserved(ctx, paneID, text)
+			if checkErr != nil {
+				return checkErr
+			}
+			if accepted {
+				return nil
+			}
+			if stalled || time.Since(start) >= timeout {
+				return fmt.Errorf("herdr: agent in %s did not accept the prompt (still idle); check the session and retry", paneID)
+			}
+			stalled = true
+			if !sleepCtx(ctx, 300*time.Millisecond) {
+				return ctx.Err()
+			}
+			continue
 		}
 		if !herdrPromptRetryable(err) {
 			return err

@@ -345,6 +345,8 @@ func TestPromptStalledCountsAsSubmitted(t *testing.T) {
 			return map[string]any{"agent": map[string]any{"interactive_ready": true, "agent_status": "idle"}}, nil
 		case "agent.prompt":
 			return nil, map[string]any{"code": "agent_prompt_stalled", "message": "no activity observed"}
+		case "agent.read":
+			return map[string]any{"text": "Task: do it\n"}, nil
 		}
 		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
 	})
@@ -432,5 +434,63 @@ func TestStartAgentOutlivesDefaultRPCTimeout(t *testing.T) {
 	c := newHerdrClient(sock)
 	if err := c.startAgent(context.Background(), "pn1", "claude", "worker", 5*time.Second); err != nil {
 		t.Fatalf("startAgent = %v, want the start wait to outlive the default RPC timeout", err)
+	}
+}
+
+// A startup dialog can make herdr report the agent as idle and swallow the
+// first prompt (agent_prompt_stalled). Reading the screen shows the prompt is
+// not there, so one retry is safe and delivers it.
+func TestPromptStalledAtDialogRetriesOnce(t *testing.T) {
+	ctx := context.Background()
+	prompts, reads := 0, 0
+	sock, seen := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		switch method {
+		case "agent.get":
+			return map[string]any{"agent": map[string]any{"interactive_ready": true, "agent_status": "idle"}}, nil
+		case "agent.prompt":
+			prompts++
+			if prompts == 1 {
+				return nil, map[string]any{"code": "agent_prompt_stalled", "message": "no activity observed"}
+			}
+			return map[string]any{"agent": map[string]any{"agent_status": "working"}}, nil
+		case "agent.read":
+			reads++
+			if reads == 1 {
+				return map[string]any{"text": "Trust project folder?\nTrust\nDo not trust"}, nil
+			}
+			return map[string]any{"text": "Task: do it\n"}, nil
+		}
+		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
+	})
+	c := newHerdrClient(sock)
+	if err := c.promptWhenReady(ctx, "pn1", "Task: do it\n\nFinish.", 3*time.Second); err != nil {
+		t.Fatalf("promptWhenReady = %v, want retry after missing prompt", err)
+	}
+	if prompts != 2 {
+		t.Fatalf("agent.prompt calls = %d, want 2 (one swallowed, one delivered)", prompts)
+	}
+	if reads < 1 {
+		t.Fatal("stalled prompt was not checked against the screen before retrying")
+	}
+	_ = seen
+}
+
+// If herdr says the prompt stopped at an approval or question dialog, the run
+// must surface that instead of treating the prompt as accepted.
+func TestPromptBlockedResultFails(t *testing.T) {
+	ctx := context.Background()
+	sock, _ := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		switch method {
+		case "agent.get":
+			return map[string]any{"agent": map[string]any{"interactive_ready": true, "agent_status": "idle"}}, nil
+		case "agent.prompt":
+			return map[string]any{"agent": map[string]any{"agent_status": "blocked"}}, nil
+		}
+		return nil, map[string]any{"code": "method_not_found", "message": "method not found"}
+	})
+	c := newHerdrClient(sock)
+	err := c.promptWhenReady(ctx, "pn1", "do it", 2*time.Second)
+	if err == nil || !containsAll(err.Error(), "blocked", "pn1") {
+		t.Fatalf("promptWhenReady = %v, want blocked error", err)
 	}
 }
