@@ -11,6 +11,11 @@ import (
 	"github.com/vst93/roost/internal/tasks"
 )
 
+const (
+	phoneTasksPadX   float32 = Space12
+	phoneTasksPadTop float32 = Space8
+)
+
 // tasksPhone is the phone layout for the tasks module: its own top bar, a
 // compact picture of the scheduler, a full-width view switch, grouped cards,
 // and a detail page that keeps its actions in reach. It is drawn instead of
@@ -21,7 +26,7 @@ func (a *App) tasksPhone(t *tasksOverview) {
 	}
 	switch {
 	case t.spaceEdit != "":
-		a.tasksSpacesBody(t)
+		a.tasksPhoneSpacePage(t)
 	case t.agentEdit != "":
 		title := S("tasks.edit")
 		if t.agentEdit == "new" {
@@ -39,13 +44,25 @@ func (a *App) tasksPhone(t *tasksOverview) {
 	}
 }
 
+// tasksPhoneSpacePage is the phone shell around the space manager/form. Its
+// own bottom inset keeps the save row at the foot of the screen.
+func (a *App) tasksPhoneSpacePage(t *tasksOverview) {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill),
+		s.Padding(phoneTasksPadTop, phoneTasksPadX, Space16, phoneTasksPadX),
+		s.Background(a.pal.conversationCanvas()),
+	).Children(func() {
+		a.tasksSpacesBody(t)
+	})
+}
+
 // tasksPhoneFormShell is the phone page around a create or edit form: a back
 // chevron and the form's name on top. The desktop card names the form in its
 // own header, so the forms themselves carry no title.
 func (a *App) tasksPhoneFormShell(title string, back func(), body func()) {
 	outer := ui.Column().Style(
-		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space12),
-		s.Padding(Space12, Space16, Space24, Space16), s.Background(a.pal.conversationCanvas()),
+		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space8),
+		s.Padding(phoneTasksPadTop, phoneTasksPadX, Space12, phoneTasksPadX), s.Background(a.pal.conversationCanvas()),
 	)
 	outer.Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -60,12 +77,13 @@ func (a *App) tasksPhoneFormShell(title string, back func(), body func()) {
 	})
 }
 
-// tasksPhoneHome draws the task space home: title with a space switcher,
-// scheduler numbers and pause switch, the view switch and the cards.
+// tasksPhoneHome draws the task space home: a compact top bar, one line of
+// scheduler counts, the view switch, filters and the tickets. The tickets own
+// the rest of the screen.
 func (a *App) tasksPhoneHome(t *tasksOverview) {
 	outer := ui.Column().Style(
-		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space12),
-		s.Padding(Space12, Space16, 0, Space16), s.Background(a.pal.conversationCanvas()),
+		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space8),
+		s.Padding(phoneTasksPadTop, phoneTasksPadX, 0, phoneTasksPadX), s.Background(a.pal.conversationCanvas()),
 	)
 	outer.Children(func() {
 		a.tasksPhoneTopBar(t)
@@ -73,9 +91,7 @@ func (a *App) tasksPhoneHome(t *tasksOverview) {
 			ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
 		}
 		if t.space != "" && (t.host != nil || t.hostErr == "") {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
-				a.tasksMobileStats(t)
-			})
+			a.tasksMobileStats(t)
 		}
 		if t.phoneHasViewSwitch() {
 			a.tasksPhoneViewSwitch(t)
@@ -95,19 +111,22 @@ func (t *tasksOverview) phoneHasViewSwitch() bool {
 	return t.space != "" || t.view == "queue" || t.view == "inbox"
 }
 
-// tasksPhoneTopBar is the home title row: the page name, the space switcher
-// and the New task button.
+// tasksPhoneTopBar is the home title row: the space switcher, the scheduler
+// pause key and the new task key. The middle and right controls stay icon
+// sized so the bar is one thumb-high line.
 func (a *App) tasksPhoneTopBar(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-		ui.Text(S("tasks.title")).Style(
-			s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
-			s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
-		)
-		a.tasksPhoneSpaceButton(t)
-		if t.space != "" {
-			add := a.glassIconSquare("plus", S("tasks.new"), a.actionSize())
-			add.OnClick(func() { a.openTaskCreate() })
+		if t.space == "" {
+			ui.Text(S("tasks.title")).Style(
+				s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
+			)
+			return
 		}
+		a.tasksPhoneSpaceButton(t)
+		a.tasksPhonePauseButton(t)
+		add := a.glassIconSquare("plus", S("tasks.new"), a.actionSize())
+		add.OnClick(func() { a.openTaskCreate() })
 	})
 }
 
@@ -126,15 +145,31 @@ func (a *App) tasksPhoneSpaceButton(t *tasksOverview) {
 		name = S("tasks.spaces.title")
 	}
 	btn := ui.Row().Style(
-		s.MinHeight(a.actionSize()), s.MinWidth(a.actionSize()), s.MaxWidth(s.Percent(55)),
-		s.Gap(Space4), s.Align(s.Center), s.Padding(Space4, Space8),
+		s.Grow(1), s.MinWidth(0), s.MinHeight(a.actionSize()), s.Height(a.actionSize()),
+		s.Gap(Space4), s.Align(s.Center), s.Padding(Space4, Space12),
 		s.Radius(RadiusPill),
 	).Material(a.pal.glassSurface(.52, .48)).Label(S("tasks.phone.spaceSwitch"))
 	btn.Children(func() {
-		ui.Text(name).Style(s.FontSize(13), s.TextColor(a.pal.AccentText), s.MinWidth(0), s.SingleLine(true), s.MaxLines(1), s.Ellipsis("…"))
+		ui.Icon(icon("tasks")).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(a.pal.AccentText))
+		ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(a.pal.AccentText), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.MaxLines(1), s.Ellipsis("…"))
 		ui.Icon(icon("chevron-down")).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(a.pal.AccentText))
 	})
 	a.menuButton(btn, a.tasksPhoneSpaceMenu(t))
+}
+
+func (a *App) tasksPhonePauseButton(t *tasksOverview) {
+	paused := t.host != nil && t.host.Paused
+	glyph, label := "pause", S("tasks.host.pause")
+	if paused {
+		glyph, label = "play", S("tasks.host.resume")
+	}
+	btn := a.glassIconSquare(glyph, label, a.actionSize()).Disabled(t.hostBusy)
+	btn.OnClick(func() {
+		if t.hostBusy {
+			return
+		}
+		a.updateHost(map[string]any{"paused": !paused})
+	})
 }
 
 func (a *App) tasksPhoneSpaceMenu(t *tasksOverview) func(*appMenu) {
@@ -174,6 +209,9 @@ func (a *App) tasksPhoneSpaceMenu(t *tasksOverview) func(*appMenu) {
 				a.selectTasksView("queue")
 			})
 		}
+		m.Item(S("tasks.refresh")).OnClick(func() {
+			a.refreshTasksNow()
+		})
 		m.Item(S("tasks.spaces.manage")).OnClick(func() {
 			t.managing = !t.managing
 			t.spaceEdit = ""
@@ -202,6 +240,72 @@ func (a *App) tasksPhoneViewSwitch(t *tasksOverview) {
 	}, S("tasks.view.board"), S("tasks.view.list"), S("tasks.view.queue"), S("tasks.view.inbox")).Style(s.Width(s.Fill))
 }
 
+// tasksPhoneFilterRow collapses the desktop filter chips into a search
+// capsule and one filter menu key, with the board display key when the board
+// is showing. Everything stays on one row.
+func (a *App) tasksPhoneFilterRow(t *tasksOverview) {
+	counts := map[tasks.State]int{}
+	for _, tk := range t.list {
+		counts[tk.State]++
+	}
+	if t.querySig == nil {
+		t.querySig = ui.NewSignal(t.query)
+	}
+	sig := t.querySig
+	ui.Watch(func() string { return sig.Get() }, func(v, prev string) {
+		if v == prev || t.query == v {
+			return
+		}
+		t.query = v
+		a.refresh()
+	})
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+		searchRow := ui.Row().Style(s.Grow(1), s.MinWidth(0))
+		a.panelSearch(searchRow, sig, S("tasks.search"), S("tasks.search"))
+		filterBtn := a.glassIconSquare("filter", S("tasks.filter"), a.actionSize())
+		if t.filter != "" {
+			filterBtn = filterBtn.Style(s.TextColor(a.pal.AccentText))
+		}
+		a.menuButton(filterBtn, a.tasksPhoneFilterMenu(t, counts))
+		if effectiveTasksView(t.view) == "board" {
+			a.tasksBoardColumnsButton(t)
+		}
+	})
+}
+
+func (a *App) tasksPhoneFilterMenu(t *tasksOverview, counts map[tasks.State]int) func(*appMenu) {
+	return func(m *appMenu) {
+		m.Item(S("tasks.all") + " " + strconv.Itoa(len(t.list))).Checked(t.filter == "").OnClick(func() {
+			t.filter = ""
+			a.refresh()
+		})
+		if n := counts[tasks.StateBlocked] + counts[tasks.StateReview]; n > 0 {
+			m.Item(S("tasks.filter.needs") + " " + strconv.Itoa(n)).Checked(t.filter == "needs").OnClick(func() {
+				if t.filter == "needs" {
+					t.filter = ""
+				} else {
+					t.filter = "needs"
+				}
+				a.refresh()
+			})
+		}
+		for _, st := range taskStateOrder {
+			if counts[st] == 0 {
+				continue
+			}
+			st := st
+			m.Item(a.taskStateLabel(st) + " " + strconv.Itoa(counts[st])).Checked(t.filter == string(st)).OnClick(func() {
+				if t.filter == string(st) {
+					t.filter = ""
+				} else {
+					t.filter = string(st)
+				}
+				a.refresh()
+			})
+		}
+	}
+}
+
 // tasksPhoneSpaceList draws the space list when none is chosen, or the ticket
 // cards for the chosen space.
 func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
@@ -226,7 +330,7 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 	}
 	if t.space == "" {
 		ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, PhoneDockRoom, 0)).Children(func() {
+			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, Space12, 0)).Children(func() {
 				if t.loading && !t.loaded {
 					ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 					return
@@ -250,7 +354,7 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 		})
 		return
 	}
-	a.tasksFilterRow(t)
+	a.tasksPhoneFilterRow(t)
 	visible := a.filteredTasks(t)
 	switch {
 	case t.loading && !t.loaded:
@@ -279,7 +383,7 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 // tasksPhoneCards draws the grouped card list.
 func (a *App) tasksPhoneCards(t *tasksOverview, visible []tasks.Task) {
 	ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, PhoneDockRoom, 0)).Children(func() {
+		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, Space12, 0)).Children(func() {
 			grouped := t.filter == "" || t.filter == "needs"
 			if !grouped {
 				for _, tk := range visible {
@@ -306,24 +410,24 @@ func (a *App) tasksPhoneCards(t *tasksOverview, visible []tasks.Task) {
 	})
 }
 
-// tasksPhoneCard is one ticket card on the phone: state dot, title, a muted
-// agent/elapsed line and a chevron.
+// tasksPhoneCard is one ticket card on the phone: a compact two-line row with
+// the progress ring, title, one metadata line and the menu key.
 func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 	title := tk.Title
 	if tk.Number > 0 {
 		title = fmt.Sprintf("#%d %s", tk.Number, tk.Title)
 	}
 	card := ui.Box().Key(tk.ID).Style(
-		s.Width(s.Fill), s.Padding(Space12, Space12), s.Radius(RadiusCard),
+		s.Width(s.Fill), s.Padding(Space8, Space12), s.MinHeight(60), s.Radius(RadiusCard),
 		s.Background(a.pal.tasksCardFill()), s.Pressed(s.Background(a.pal.tasksCardPressFill())),
 	)
 	card.Children(func() {
-		ui.Row().Style(s.Gap(Space12), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			a.taskProgressRing(t, tk, 20)
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			a.taskProgressRing(t, tk, 18)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 					ui.Text(title).Style(
-						s.FontSize(15), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0),
+						s.FontSize(14), s.FontWeight(s.Medium), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0),
 						s.MaxLines(2), s.Ellipsis("…"),
 					)
 					if tk.HasChanges {
@@ -331,22 +435,37 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 					}
 				})
 				if meta := a.tasksPhoneCardMeta(t, tk); meta != "" {
-					ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+					ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				}
-				ui.Text(taskCardRef(tk)).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(2))
 			})
-			a.taskCardMore(t, tk)
-			ui.Icon(icon("chevron-right")).Style(s.Width(16), s.Height(16), s.TextColor(a.pal.Text3), s.NoShrink(true))
+			a.tasksPhoneCardMore(t, tk)
 		})
 	})
 	card.OnClick(func() { a.openTaskDetail(tk.ID) })
 }
 
-// Keep state and elapsed time visible even when a long agent name is clipped.
+func (a *App) tasksPhoneCardMore(t *tasksOverview, tk tasks.Task) ui.Element {
+	label := S("tasks.card.more")
+	more := ui.ButtonBase().Style(
+		s.Width(a.actionSize()), s.Height(a.actionSize()), s.Radius(RadiusPill), s.NoShrink(true),
+		s.Hover(s.Background(a.pal.hoverWash())), s.Pressed(s.Background(a.pal.pressWash())),
+		ui.Animate(colourTransition()),
+	).Label(label).Tooltip(label)
+	more = more.Children(func() {
+		ui.Icon(icon("more")).Style(s.Width(16), s.Height(16), s.TextColor(a.pal.Text2))
+	})
+	return a.menuButton(more, a.taskCardMenu(t, tk))
+}
+
+// Keep state, elapsed time, agent and priority visible even when a long agent
+// name is clipped.
 func (a *App) tasksPhoneCardMeta(t *tasksOverview, tk tasks.Task) string {
 	state := a.taskStateLabel(tk.State)
 	if el := a.taskListElapsed(t, tk); el != "" {
 		state += " " + el
+	}
+	if tk.Priority > 0 {
+		state += fmt.Sprintf(" · P%d", tk.Priority)
 	}
 	if ag := a.queueAgentName(t, tk); ag != "" {
 		return state + " · " + ag
@@ -354,13 +473,146 @@ func (a *App) tasksPhoneCardMeta(t *tasksOverview, tk tasks.Task) string {
 	return state
 }
 
-// tasksPhoneDetail is the full-page ticket view: its own top bar with a menu,
-// the title with a tappable state pill, inline review actions, tabs and the
-// follow-up composer pinned at the bottom.
+// tasksPhoneBoard is the phone board: one full-width stage page at a time,
+// chosen by a horizontal stage strip and swipeable like a pager. This keeps
+// the cards full width and readable instead of shrinking desktop lanes.
+func (a *App) tasksPhoneBoard(t *tasksOverview, visible []tasks.Task) {
+	if t.boardScroll == nil {
+		t.boardScroll = ui.NewScrollState()
+	}
+	if t.columnScroll == nil {
+		t.columnScroll = make(map[tasks.State]*ui.ScrollState)
+	}
+	columns := a.taskBoardVisibleColumns()
+	type lane struct {
+		col   taskBoardColumn
+		items []tasks.Task
+	}
+	var lanes []lane
+	for _, col := range columns {
+		var items []tasks.Task
+		for _, tk := range visible {
+			for _, st := range col.states {
+				if tk.State == st {
+					items = append(items, tk)
+					break
+				}
+			}
+		}
+		if len(items) > 0 {
+			lanes = append(lanes, lane{col: col, items: items})
+		}
+	}
+	if len(lanes) == 0 {
+		ui.Text(S("tasks.noMatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+		return
+	}
+	winW, _ := windowSize()
+	pageW := max(winW-2*phoneTasksPadX, 0)
+	if pageW <= 0 {
+		pageW = winW
+	}
+	pageIndex := func() int {
+		if pageW <= 0 {
+			return 0
+		}
+		i := int((t.boardScroll.X() / pageW) + .5)
+		if i < 0 {
+			i = 0
+		}
+		if i >= len(lanes) {
+			i = len(lanes) - 1
+		}
+		return i
+	}
+	tabs := ui.Row().Key("tasks-phone-board-tabs").Style(
+		s.Width(s.Fill), s.Overflow(s.ScrollX), s.Gap(Space4), s.Align(s.Center), s.NoShrink(true),
+	)
+	tabs.Children(func() {
+		for i, ln := range lanes {
+			i, ln := i, ln
+			ui.DynamicOn(func() bool { return pageIndex() == i }, func(active bool) {
+				attrs := []s.Attr{
+					s.MinHeight(a.actionSize()), s.Padding(0, Space12), s.Radius(RadiusPill),
+					s.Gap(Space4), s.Align(s.Center), s.NoShrink(true),
+				}
+				labelInk := a.pal.Text2
+				if active {
+					attrs = append(attrs, s.Background(a.pal.AccentText.Alpha(.12)))
+					labelInk = a.pal.AccentText
+				} else {
+					attrs = append(attrs, s.Hover(s.Background(a.pal.hoverWash())))
+				}
+				tab := ui.ButtonBase().Style(attrs...).Label(S(ln.col.label)).FocusRing(true)
+				tab.Children(func() {
+					ui.Text(S(ln.col.label)).Style(
+						s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(labelInk),
+						s.SingleLine(true), s.MaxLines(1),
+					)
+					ui.Text(strconv.Itoa(len(ln.items))).Style(
+						s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true),
+					)
+				})
+				tab.OnClick(func() {
+					if pageW > 0 {
+						t.boardScroll.ScrollTo(float32(i)*pageW, 0)
+					}
+				})
+			})
+		}
+	})
+	pages := ui.Row().Ref(&a.taskViewport).TrackScroll(t.boardScroll).Key("tasks-board").
+		ScrollSnap(s.SnapPaged).Scrollbars(false).Style(
+		s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Overflow(s.ScrollX),
+		s.Gap(0), s.Align(s.Stretch),
+	)
+	pages.Children(func() {
+		for _, ln := range lanes {
+			ln := ln
+			colEl := ui.Column().Key(ln.col.id).Style(
+				s.Width(pageW), s.MinWidth(pageW), s.MaxWidth(pageW), s.NoShrink(true), s.SnapAlign(s.Start),
+				s.Height(s.Fill), s.Gap(Space8),
+			)
+			colEl.Children(func() {
+				if t.columnScroll[ln.col.target] == nil {
+					t.columnScroll[ln.col.target] = ui.NewScrollState()
+				}
+				ui.ScrollView().TrackScroll(t.columnScroll[ln.col.target]).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, Space12, 0)).Children(func() {
+						for _, tk := range ln.items {
+							a.tasksPhoneCard(t, tk)
+						}
+					})
+				})
+			})
+		}
+	})
+}
+
+// tasksPhoneDetailMeta is the quiet identity line beside the state pill.
+func (a *App) tasksPhoneDetailMeta(t *tasksOverview) string {
+	if t == nil || t.detail == nil {
+		return ""
+	}
+	d := t.detail
+	var parts []string
+	if d.Number > 0 {
+		parts = append(parts, taskNumberLabel(*d))
+	}
+	if sp, ok := a.taskSpaceByID(t, d.SpaceID); ok && sp.Name != "" {
+		parts = append(parts, sp.Name)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// tasksPhoneDetail is the full-page ticket view: its own top bar with the
+// state pill and menu, the title, inline review actions, tabs and the
+// follow-up composer pinned at the bottom. It runs edge to edge inside the
+// phone's small gutter so the timeline gets the room.
 func (a *App) tasksPhoneDetail(t *tasksOverview) {
 	outer := ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space8),
-		s.Padding(Space12, 0, 0, Space16), s.Background(a.pal.conversationCanvas()),
+		s.Padding(phoneTasksPadTop, phoneTasksPadX, 0, phoneTasksPadX), s.Background(a.pal.conversationCanvas()),
 	).Selectable()
 	outer.Children(func() {
 		ui.DynamicOn(func() string {
@@ -368,10 +620,13 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 			return a.tasksSignature()
 		}, func(string) {
 			d := t.detail
-			ui.Column().Style(s.Width(s.Fill), s.Gap(Space8), s.Padding(0, Space16, 0, 0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 					back := a.glassIconSquare("chevron-left", S("tasks.back"), a.actionSize())
 					back.OnClick(func() { a.closeTaskDetail() })
+					if d != nil {
+						a.taskStatePillMenu(t, *d)
+					}
 					// Keep dismissal off the scroll view and away from the menu buttons.
 					header := ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(a.actionSize()), s.Justify(s.Center))
 					var start ui.Point
@@ -387,22 +642,8 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 						}
 					})
 					header.Children(func() {
-						if d != nil {
-							// A task number and its space read as a place in the work;
-							// the raw tk_… id is an internal handle nobody recognises.
-							meta := taskNumberLabel(*d)
-							if d.Number == 0 {
-								meta = ""
-							}
-							if sp, ok := a.taskSpaceByID(t, d.SpaceID); ok && sp.Name != "" {
-								if meta != "" {
-									meta += " · "
-								}
-								meta += sp.Name
-							}
-							if meta != "" {
-								ui.Text(meta).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-							}
+						if meta := a.tasksPhoneDetailMeta(t); meta != "" {
+							ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 						}
 					})
 					a.tasksPhoneDetailMenu(t)
@@ -418,18 +659,14 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 				return
 			}
 			ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, Space16, 0, 0)).Children(func() {
+				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, Space12, 0)).Children(func() {
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 						a.taskProgressRing(t, *d, 22)
-						ui.Text(d.Title).Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
+						ui.Text(d.Title).Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0))
 					})
-					ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-						a.taskStatePillMenu(t, *d)
-						if d.State == tasks.StateRunning {
-							ui.Box().Style(s.Grow(1))
-							ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(12), s.TextColor(a.pal.AccentText), s.MaxLines(1))
-						}
-					})
+					if d.State == tasks.StateRunning {
+						ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(11), s.TextColor(a.pal.AccentText), s.MaxLines(1))
+					}
 					a.tasksPhoneRunMeta(t)
 					a.taskDetailActions(t)
 					a.taskBlockingDeps(t)
@@ -443,7 +680,6 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 					default:
 						a.taskDetailEvents(t)
 					}
-					ui.Box().Style(s.Height(12))
 				})
 			})
 		})
@@ -454,7 +690,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 			if key == "" {
 				return
 			}
-			ui.Column().Style(s.Padding(0, Space16, Space24, 0)).Children(func() {
+			ui.Column().Style(s.Padding(0, 0, Space12, 0)).Children(func() {
 				a.taskDetailFollowUp(t)
 			})
 		})
@@ -522,8 +758,11 @@ func (a *App) tasksPhoneRunMeta(t *tasksOverview) {
 			parts = append(parts, a.taskRunStateLabel(string(last.State)))
 		}
 	}
+	if el := a.taskListElapsed(t, *t.detail); el != "" {
+		parts = append(parts, el)
+	}
 	if len(parts) == 0 {
 		return
 	}
-	ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+	ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 }

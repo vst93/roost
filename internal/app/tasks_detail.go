@@ -53,13 +53,23 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 	title, hint := a.taskNextCopy(t, *d)
 	ink, bg := a.taskNextTone(d.State)
 
+	pad, gap, hintSize, hintLines := float32(Space12), float32(Space8), float32(12), 3
+	if a.phone() {
+		// Phone detail is dense: the next step stays a compact card pinned to
+		// the content edges instead of a roomy desktop banner.
+		pad, gap, hintSize, hintLines = Space8, Space4, 11, 2
+	}
 	card := ui.Column().Style(
-		s.Width(s.Fill), s.Gap(Space8), s.Padding(Space12), s.Radius(RadiusCard),
+		s.Width(s.Fill), s.Gap(gap), s.Padding(pad), s.Radius(RadiusCard),
 		s.Background(bg),
 	)
 	card.Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			ui.Icon(icon(a.taskNextIcon(d.State))).Style(s.Width(Space16), s.Height(Space16), s.TextColor(ink), s.NoShrink(true))
+			iconSize := float32(Space16)
+			if a.phone() {
+				iconSize = 14
+			}
+			ui.Icon(icon(a.taskNextIcon(d.State))).Style(s.Width(iconSize), s.Height(iconSize), s.TextColor(ink), s.NoShrink(true))
 			ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(ink), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			if d.State == tasks.StateQueued || d.State == tasks.StateRunning || d.State == tasks.StateIntegrating {
 				if n := a.taskRunningCount(t); n > 0 {
@@ -68,7 +78,7 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 			}
 		})
 		if hint != "" {
-			ui.Text(hint).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(3))
+			ui.Text(hint).Style(s.FontSize(hintSize), s.TextColor(a.pal.Text2), s.MaxLines(hintLines))
 		}
 		a.taskNextButtons(t, d)
 	})
@@ -215,6 +225,69 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 		last = &t.runs[len(t.runs)-1]
 	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+		if a.phone() {
+			// Phone actions stay in one tight line: the forward action is
+			// worded, while session/log shortcuts shrink to icon keys.
+			if action != "" {
+				if t.busy {
+					label = S("tasks.action.busy")
+				}
+				b := a.primaryButton(label).Disabled(t.busy).Style(s.FontSize(12))
+				b.OnClick(func() {
+					if t.busy {
+						return
+					}
+					a.taskAction(action)
+				})
+			}
+			for _, ex := range extras {
+				ex := ex
+				eb := a.button(S(ex.key)).Disabled(t.busy).Style(s.FontSize(12))
+				eb.OnClick(func() {
+					if t.busy {
+						return
+					}
+					a.taskAction(ex.action)
+				})
+			}
+			if d.State == tasks.StateBlocked && last != nil && last.ID != "" && t.detailTab != "runs" {
+				a.glassIconSquare("terminal", S("tasks.run.log"), a.actionSize()).OnClick(func() {
+					t.expandedRun = last.ID
+					a.selectDetailTab("runs")
+				})
+			}
+			if last != nil && last.Workspace.WorkspaceID != "" {
+				ob := a.glassIconSquare("chat", S("tasks.action.openSession"), a.actionSize()).Disabled(t.busy)
+				ob.OnClick(func() {
+					if t.busy {
+						return
+					}
+					a.openTaskSession(t)
+				})
+			}
+			if last != nil && last.Workspace.WorkspaceID != "" &&
+				last.State != tasks.RunRunning && last.State != tasks.RunStarting && last.State != tasks.RunQueued {
+				if _, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID); ok {
+					cb := a.glassIconSquare("close", S("tasks.action.closeSession"), a.actionSize()).Disabled(t.busy)
+					cb.OnClick(func() {
+						if t.busy {
+							return
+						}
+						a.taskCloseConversation(t)
+					})
+				}
+			}
+			if cancelable {
+				cb := a.button(S("tasks.next.cancel")).Disabled(t.busy).Style(s.FontSize(12))
+				cb.OnClick(func() {
+					if t.busy {
+						return
+					}
+					a.taskAction("cancel")
+				})
+			}
+			return
+		}
 		if action != "" {
 			if t.busy {
 				label = S("tasks.action.busy")

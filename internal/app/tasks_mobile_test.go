@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
@@ -127,12 +128,39 @@ func TestPhoneTasksBoardSwipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	// The phone board shows one full-width stage page at a time, with a
+	// horizontal strip of non-empty stage tabs above it.
 	first, ok := tt.Find("First card")
+	if !ok || first.X < 0 || first.X+first.W > 390 || first.Y > 300 {
+		t.Fatalf("queued page card is missing, off screen or too low: %+v", first)
+	}
+	reviewTab, ok := tt.AccessByRole(ui.RoleButton, S("tasks.board.review"))
+	if !ok || reviewTab.Bounds.H < TouchTarget || reviewTab.Bounds.Y > 260 {
+		t.Fatalf("review stage tab = %+v (%v)", reviewTab.Bounds, ok)
+	}
+	// Tapping a stage tab brings that stage's full-width page into view.
+	tt.ClickAt(reviewTab.Bounds.Center())
+	tt.Frame()
+	tt.Frame()
+	if a.tasks.boardScroll.X() <= 0 {
+		t.Fatalf("stage tab did not scroll the board: x=%v", a.tasks.boardScroll.X())
+	}
 	second, _ := tt.Find("Second card")
 	third, _ := tt.Find("Third card")
-	if !ok || second.X <= first.X || second.X != third.X || second.Y >= third.Y || a.tasks.boardScroll == nil || a.tasks.boardScroll.MaxX() <= 0 {
-		t.Fatalf("wrong lanes: %+v %+v %+v %q", first, second, third, tt.Texts())
+	if second.X < 0 || second.X+second.W > 390 || second.X != third.X || second.Y >= third.Y {
+		t.Fatalf("review page did not fill the viewport: %+v %+v", second, third)
 	}
+	queuedTab, ok := tt.AccessByRole(ui.RoleButton, S("tasks.board.queued"))
+	if !ok {
+		t.Fatal("queued stage tab missing")
+	}
+	tt.ClickAt(queuedTab.Bounds.Center())
+	tt.Frame()
+	tt.Frame()
+	if a.tasks.boardScroll.X() != 0 {
+		t.Fatalf("queued tab did not return to the first page: x=%v", a.tasks.boardScroll.X())
+	}
+	// Vertical swipes stay inside the active lane instead of moving pages.
 	row, ok := tt.Find("Waiting 2")
 	if !ok {
 		t.Fatal("queue missing")
@@ -144,20 +172,30 @@ func TestPhoneTasksBoardSwipe(t *testing.T) {
 	tt.FingerMove(p)
 	tt.FingerUp(p)
 	tt.Frame()
-	if a.tasks.columnScroll[tasks.StateQueued].Y() <= 0 || a.tasks.columnScroll[tasks.StateReview].Y() != 0 || a.tasks.boardScroll.X() != 0 {
-		t.Fatal("vertical swipe did not stay in the queue lane")
+	queueY := a.tasks.columnScroll[tasks.StateQueued].Y()
+	if queueY <= 0 || a.tasks.columnScroll[tasks.StateReview].Y() != 0 || a.tasks.boardScroll.X() != 0 {
+		t.Fatal("vertical swipe did not stay in the queued lane")
 	}
-	start := ui.Point{X: 210, Y: first.Center().Y}
+	// A horizontal swipe across the page snaps to the next stage.
+	start := ui.Point{X: 250, Y: first.Center().Y}
 	tt.FingerDown(start)
 	tt.FingerMove(ui.Point{X: 180, Y: start.Y})
-	end := ui.Point{X: 35, Y: start.Y}
-	tt.FingerMove(end)
-	tt.FingerUp(end)
+	tt.Frame()
+	tt.FingerMove(ui.Point{X: 60, Y: start.Y})
+	tt.Frame()
+	tt.FingerUp(ui.Point{X: 60, Y: start.Y})
+	for i := 0; i < 20 && tt.Animating(); i++ {
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+	}
 	tt.Frame()
 	if a.tasks.boardScroll.X() <= 0 || a.tasks.task != "" || a.taskDragActive || len(calls()) != 0 {
 		t.Fatalf("swipe x=%v task=%q calls=%v", a.tasks.boardScroll.X(), a.tasks.task, calls())
 	}
-	x, y := a.tasks.boardScroll.X(), a.tasks.columnScroll[tasks.StateQueued].Y()
+	x := a.tasks.boardScroll.X()
+	if second, ok := tt.Find("Second card"); !ok || second.X < 0 || second.X+second.W > 390 {
+		t.Fatalf("swipe did not reveal the review page: %+v (%v)", second, ok)
+	}
 	if err := tt.Click("Second card"); err != nil || a.tasks.task != "review" {
 		t.Fatalf("tap after swipe: %v, task=%q", err, a.tasks.task)
 	}
@@ -166,8 +204,61 @@ func TestPhoneTasksBoardSwipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if gotX, gotY := a.tasks.boardScroll.X(), a.tasks.columnScroll[tasks.StateQueued].Y(); gotX != x || gotY != y || a.tasks.task != "" || !tt.HasText("Second card") {
-		t.Fatalf("returned to board at (%v,%v), want (%v,%v)", gotX, gotY, x, y)
+	if gotX, gotY := a.tasks.boardScroll.X(), a.tasks.columnScroll[tasks.StateQueued].Y(); gotX != x || gotY != queueY || a.tasks.task != "" || !tt.HasText("Second card") {
+		t.Fatalf("returned to board at (%v,%v), want (%v,%v)", gotX, gotY, x, queueY)
+	}
+}
+
+// The phone home gives most of its height to tickets: the header, counts,
+// view switch and one-line filters stay compact, and the cards start high.
+func TestPhoneTasksHomeUsesFullWidthAndMostOfScreen(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "t1", SpaceID: "sp1", Number: 1, Title: "Alpha work", State: tasks.StateQueued, Revision: 1},
+		{ID: "t2", SpaceID: "sp1", Number: 2, Title: "Beta work", State: tasks.StateReview, Revision: 1},
+		{ID: "t3", SpaceID: "sp1", Number: 3, Title: "Gamma work", State: tasks.StateRunning, Revision: 1},
+		{ID: "t4", SpaceID: "sp1", Number: 4, Title: "Delta work", State: tasks.StateDone, Revision: 1},
+	}
+	svc, _, _ := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "list")
+	a.platform = "ios"
+	a.tasks.spaces = []tasks.Space{{ID: "sp1", Name: "demo"}}
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading })
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	search, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.search"))
+	if !ok || search.Bounds.Y > 190 || search.Bounds.X < 8 || search.Bounds.X+search.Bounds.W > 382 {
+		t.Fatalf("phone search row = %+v (%v), want a full-width row high on the page", search.Bounds, ok)
+	}
+	more, ok := tt.AccessByRole(ui.RoleButton, S("tasks.card.more"))
+	if !ok || more.Bounds.Y > 280 {
+		t.Fatalf("first phone card menu = %+v (%v), want the ticket list to start in the upper third", more.Bounds, ok)
+	}
+}
+
+// Phone detail drops the desktop double gutter and pulls its action card and
+// tabs up so the timeline gets the room; the composer stays pinned at the foot.
+func TestPhoneTaskDetailUsesFullWidthAndDenseHeader(t *testing.T) {
+	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunDone}},
+		[]tasks.Event{{Seq: 1, Kind: "task.created", Payload: map[string]any{"title": "Fix the space switcher", "body": "Some details"}}})
+	a.platform = "ios"
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	title, ok := tt.Find("Fix the space switcher")
+	if !ok || title.X > 44 || title.X+title.W < 376 {
+		t.Fatalf("detail title = %+v (%v), want the full content width beside the progress ring", title, ok)
+	}
+	state, ok := tt.Find(S("tasks.state.menu"))
+	if !ok || state.Y > 60 {
+		t.Fatalf("state pill = %+v (%v), want it in the compact header row", state, ok)
+	}
+	tabs, ok := tt.Find(S("tasks.tab.activity"))
+	if !ok || tabs.Y > 280 {
+		t.Fatalf("detail tabs = %+v (%v), want them high above a full-height timeline", tabs, ok)
+	}
+	composer, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.composer.label"))
+	if !ok || composer.Bounds.Y < 720 {
+		t.Fatalf("follow-up composer = %+v (%v), want it pinned at the bottom", composer.Bounds, ok)
 	}
 }
 
