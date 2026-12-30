@@ -134,6 +134,9 @@ type Settings struct {
 	// sidebar's space and bot sections are folded away.
 	TasksSpacesCollapsed bool `json:"tasks_spaces_collapsed,omitempty"`
 	TasksAgentsCollapsed bool `json:"tasks_agents_collapsed,omitempty"`
+	// TasksBoardColumns lists the board columns to show, by stage id. Empty
+	// means every column, which is the default.
+	TasksBoardColumns []string `json:"tasks_board_columns,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
 	// ThinkingDisplay is how an agent's thinking rows show: empty/"" is
@@ -213,6 +216,7 @@ func cloneSettings(s Settings) Settings {
 	s.InventoryHidden = append([]string(nil), s.InventoryHidden...)
 	s.TasksSpaceOrder = append([]string(nil), s.TasksSpaceOrder...)
 	s.TasksAgentOrder = append([]string(nil), s.TasksAgentOrder...)
+	s.TasksBoardColumns = append([]string(nil), s.TasksBoardColumns...)
 	if s.Shortcuts != nil {
 		m := make(map[string]string, len(s.Shortcuts))
 		for k, v := range s.Shortcuts {

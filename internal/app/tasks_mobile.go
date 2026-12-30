@@ -319,10 +319,7 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 	)
 	card.Children(func() {
 		ui.Row().Style(s.Gap(Space12), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			ui.Box().Style(
-				s.Width(8), s.Height(8), s.Radius(4),
-				s.Background(a.taskStateColor(tk.State)), s.NoShrink(true),
-			)
+			a.taskProgressRing(t, tk, 20)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 					ui.Text(title).Style(
