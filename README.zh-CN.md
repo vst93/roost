@@ -112,7 +112,8 @@ curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh
 ```sh
 roostd service install -gen-token   # 写入配置、开机自启并立即启动
 roostd service status               # 管理器、是否安装、自启、运行中
-roostd update                       # 升级服务端并重启
+roostd update                       # 升级服务端并重启（默认正式版）
+roostd update -pre-release          # 升级到最新预览版
 ```
 
 客户端在「设置 → 来源 → 远端来源」里填地址和 token 就能连。完整参数、TLS 和配置说明见 [构建与打包](docs/BUILD.md)。
@@ -168,7 +169,7 @@ roostd tasks events -task <task>     # 每一次状态变化，按顺序
 - 桌面端每天自动检查更新，在 **设置 → 关于** 里一键安装；Android 在应用内下载并拉起安装器。
 - 想尝鲜可以在 **设置 → 通用 → 更新通道** 选「包含预览版」。
 - GitHub 访问慢时，打开 **设置 → 通用 → 使用国内镜像加速**。
-- `roostd` 与应用同版本号，用 `roostd update` 或客户端触发升级。
+- `roostd` 与应用同版本号，用 `roostd update` 或客户端触发升级；默认更新正式版，加 `-pre-release` 更新预览版，也可以用 `-version <版本号>` 指定具体版本（含预览版）。
 
 ## 不打扰你的环境
 

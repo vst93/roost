@@ -240,63 +240,67 @@ func (a *App) phoneModuleDock(choices []inventoryKind) {
 	if len(choices) <= 1 {
 		return
 	}
+	selectedIndex := 0
+	for i, kind := range choices {
+		if kind == a.inventory.Peek() {
+			selectedIndex = i
+			break
+		}
+	}
+	selected := ui.NewSignal(selectedIndex)
+	ui.Watch(func() inventoryKind { return a.inventory.Get() }, func(kind, _ inventoryKind) {
+		for i, choice := range choices {
+			if choice == kind {
+				if selected.Peek() != i {
+					selected.Set(i)
+				}
+				return
+			}
+		}
+	})
+
 	cap := ui.Row().Key("phone-module-dock").Style(
-		style.Height(60), style.Padding(Space4), style.Gap(Space4),
+		style.Height(52), style.Padding(Space4), style.Gap(Space4),
 		style.Grow(1), style.MinWidth(0),
 		style.Align(style.Center), style.Radius(RadiusPill),
-	).Material(glass.Glass{
-		Style: glass.Regular, Tint: a.pal.Elevated.Alpha(.34), Clarity: .32,
-	})
-	cap = a.pal.Elevation(cap)
+		style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: Space8, Spread: 0, Color: a.pal.Shadow.Alpha(.16)}),
+	).Material(a.pal.segmentedTrack())
+	cap = glassSheen(cap, a.pal, nil)
 	cap.Role(ui.RoleTabList).Label(S("sidebar.moduleMenu"))
+	position := ui.AnimateTo(func() float32 {
+		return float32(selected.Get())
+	}, lensSlideSpring)
+	ui.Effect(func() {
+		position.Get()
+		if cap.Valid() {
+			cap.Repaint()
+		}
+	})
+	cap.Draw(func(p *ui.Painter, r ui.Rect) {
+		pos := position.Peek()
+		travel := clamp(abs32(pos-float32(selected.Peek()))*1.35, 0, 1)
+		a.paintPhoneDockLens(p, r, pos, len(choices), travel)
+	})
 	cap.Children(func() {
-		for _, kind := range choices {
-			kind := kind
-			selected := func() bool {
-				a.rev.Get()
-				return a.inventory.Peek() == kind
-			}
+		for i, kind := range choices {
+			i, kind := i, kind
+			isSelected := func() bool { return selected.Get() == i }
 			label := inventoryLabel(kind)
 			seg := ui.ButtonBase().Style(
-				style.Height(50), style.Padding(0, Space4),
+				style.Height(TouchTarget), style.Padding(0, Space4),
 				style.Grow(1), style.Basis(0), style.MinWidth(0),
 				style.Align(style.Center), style.Justify(style.Center),
 				style.Radius(RadiusPill),
 				style.Pressed(style.Scale(.94)),
 				ui.Animate(colourTransition()),
-			).Label(label).Tooltip(label).Role(ui.RoleTab).AccessSelected(selected).FocusRing(true)
-			seg.MaterialFunc(func() ui.Material {
-				if selected() {
-					return glass.Glass{
-						Style: glass.Regular, Tint: a.pal.AccentFill.Alpha(.26), Clarity: .58,
-					}
-				}
-				return glass.Glass{Style: glass.Clear, Tint: style.Transparent}
-			})
-			seg.Style(style.Dynamic(func() style.Attr {
-				if selected() {
-					return style.Of(style.BorderWidth(1), style.BorderColor(a.pal.Accent.Alpha(.35)))
-				}
-				return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent))
-			}))
+			).Label(label).Tooltip(label).Role(ui.RoleTab).AccessSelected(isSelected).FocusRing(true)
 			seg.Children(func() {
 				ui.Column().Style(style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
-					ui.Box().Style(style.Width(20), style.Height(18), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Box().Style(style.Width(24), style.Height(20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Icon(icon(phoneModuleGlyph(kind))).Style(
-							style.Width(Space16), style.Height(Space16), style.NoShrink(true),
+							style.Width(18), style.Height(18), style.NoShrink(true),
 							style.Dynamic(func() style.Attr {
-								if selected() {
-									return style.TextColor(a.pal.AccentText)
-								}
-								return style.TextColor(a.pal.Text2)
-							}),
-						)
-					})
-					ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
-						ui.Text(label).Style(
-							style.FontSize(10), style.FontWeight(style.Semibold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0),
-							style.Dynamic(func() style.Attr {
-								if selected() {
+								if isSelected() {
 									return style.TextColor(a.pal.AccentText)
 								}
 								return style.TextColor(a.pal.Text2)
@@ -313,12 +317,22 @@ func (a *App) phoneModuleDock(choices []inventoryKind) {
 								bg, ink = a.pal.Blocked, a.pal.Bg
 							}
 							ui.Text(attentionBadgeText(count)).Style(
+								style.Position(style.Absolute), style.Top(-2), style.Right(-4),
 								style.FontSize(9), style.FontWeight(style.Bold), style.FixedLineHeight(12),
 								style.TextColor(ink), style.Background(bg), style.Padding(0, Space4),
 								style.Radius(RadiusPill), style.NoShrink(true),
 							)
 						})
 					})
+					ui.Text(label).Style(
+						style.FontSize(10), style.FontWeight(style.Semibold), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0),
+						style.Dynamic(func() style.Attr {
+							if isSelected() {
+								return style.TextColor(a.pal.AccentText)
+							}
+							return style.TextColor(a.pal.Text2)
+						}),
+					)
 				})
 			})
 			seg.OnClick(func() {
@@ -331,16 +345,63 @@ func (a *App) phoneModuleDock(choices []inventoryKind) {
 	})
 }
 
-// phoneModuleGlyph is the mark a module wears in the phone dock: the same
-// drawing the sidebar and the module menu use elsewhere.
+// paintPhoneDockLens draws the dock's travelling selection: a clear pane of
+// liquid glass that swells slightly as it moves between modules and settles
+// into a faintly accent-tinted lens. Keeping one lens behind the segments,
+// instead of framing each selected segment with its own fill and border, is
+// what makes the three-up switch read as one light surface.
+func (a *App) paintPhoneDockLens(p *ui.Painter, r ui.Rect, position float32, count int, travel float32) {
+	box, radius := phoneDockLensBox(r, position, count, travel)
+	radii := [4]float32{radius, radius, radius, radius}
+	if p.Preferences().ReduceTransparency {
+		p.FillRadii(box, radii, a.pal.Selected)
+		return
+	}
+	g := a.pal.lensGlass()
+	g.tint = a.pal.AccentFill.Alpha(.10 + .07*travel)
+	g.clarity = .64 + .28*travel
+	g.PaintMaterial(p, box, radii)
+	alpha := float32(.05 + .08*travel)
+	if p.Theme().Dark {
+		alpha *= .78
+	}
+	p.FillGradient(box, ui.LinearGradient{
+		Angle: 180,
+		Stops: []ui.GradientStop{
+			{Color: style.RGBA(255, 255, 255, alpha), At: 0},
+			{Color: style.Transparent, At: .24},
+			{Color: style.Transparent, At: 1},
+		},
+	}, radius)
+}
+
+// phoneDockLensBox uses the segment's centre and size. The resting lens fills
+// the segment's 44-point face; while moving it swells around its centre so it
+// clears the neighbouring segments without changing the dock's height.
+func phoneDockLensBox(r ui.Rect, position float32, count int, travel float32) (ui.Rect, float32) {
+	inset, gap := float32(Space4), float32(Space4)
+	width := max(0, (r.W-2*inset-gap*float32(count-1))/float32(count))
+	height := max(0, r.H-2*inset)
+	left := r.X + inset + position*(width+gap)
+	centerX := left + width/2
+	centerY := r.Y + r.H/2
+	w := width * (1 + .09*travel)
+	h := height * (1 + .16*travel)
+	box := ui.Rect{X: centerX - w/2, Y: centerY - h/2, W: w, H: h}
+	return box, h / 2
+}
+
+// phoneModuleGlyph is the mark a module wears in the phone dock. The two
+// source modules use their vendors' own marks; History is roost's own
+// gathering of saved agents, so it keeps the set's history clock.
 func phoneModuleGlyph(kind inventoryKind) string {
 	switch kind {
 	case inventoryHerdr:
-		return "terminal"
+		return "herdr-logo"
 	case inventoryHistory:
 		return "history"
 	default:
-		return "chat"
+		return "hermes-logo"
 	}
 }
 
