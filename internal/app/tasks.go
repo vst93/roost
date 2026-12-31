@@ -3107,7 +3107,7 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "tsort:%s:%s|", st.TasksSort, st.TasksSortDir)
 	}
 	if t.host != nil {
-		fmt.Fprintf(&b, "h:%t:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued)
+		fmt.Fprintf(&b, "h:%t:%d:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued, t.host.Review)
 	}
 	fmt.Fprintf(&b, "hb:%t:%s|", t.hostBusy, t.hostErr)
 	if t.tf != nil {
@@ -8997,6 +8997,9 @@ func (a *App) sidebarTasks() {
 			if a.tasksRunning != nil {
 				a.tasksRunning.Get()
 			}
+			if a.tasksReview != nil {
+				a.tasksReview.Get()
+			}
 			a.rev.Get()
 			if surface.Valid() {
 				surface.Repaint()
@@ -9021,6 +9024,13 @@ func (a *App) sidebarTasks() {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 					ui.Icon(icon("tasks")).Style(s.Width(Space16), s.Height(Space16))
 					ui.Text(S("tasks.title")).Style(s.FontSize(FontLabel), s.SingleLine(true))
+				})
+				ui.Dynamic(func() {
+					a.rev.Get()
+					if a.tasksReview != nil {
+						a.tasksReview.Get()
+					}
+					a.tasksEntryReviewBadge(s.Position(s.Absolute), s.Top(0), s.Right(0))
 				})
 			})
 			trigger.OnClick(func() {

@@ -462,7 +462,7 @@ type HostPatch struct {
 type Host = HostStatus
 
 // SpaceHost is the host status shape: identity, scheduler settings and the
-// current running/queued counts. It is the same shape as HostStatus.
+// current running/queued/review counts. It is the same shape as HostStatus.
 type SpaceHost = HostStatus
 
 // HostStatus reads GET /v1/task-host.

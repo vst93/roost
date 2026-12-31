@@ -418,6 +418,7 @@ type HostStatus struct {
 	Paused bool   `json:"paused"`
 	Active int    `json:"active"`
 	Queued int    `json:"queued"`
+	Review int    `json:"review"`
 }
 
 // GetHostSettings reads the host settings from meta, returning the defaults
@@ -463,6 +464,9 @@ func (s *Store) HostStatus(ctx context.Context) (HostStatus, error) {
 	}
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE state = 'queued'`).Scan(&out.Queued); err != nil {
 		return HostStatus{}, fmt.Errorf("tasks: count queued tasks: %w", err)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE state = 'review'`).Scan(&out.Review); err != nil {
+		return HostStatus{}, fmt.Errorf("tasks: count review tasks: %w", err)
 	}
 	return out, nil
 }

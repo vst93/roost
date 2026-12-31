@@ -512,6 +512,9 @@ type App struct {
 	// tasksRunning is how many task runs the usable hosts report active,
 	// polled while the entry sits closed so its glass can breathe.
 	tasksRunning *ui.Signal[int]
+	// tasksReview is how many tasks the usable hosts report waiting for
+	// acceptance, polled with tasksRunning for the entry's red count badge.
+	tasksReview *ui.Signal[int]
 	// task drag: which ticket is being dragged from which stage, the stage
 	// under the pointer and the drop targets seen in the last paint.
 	taskDragID      string
@@ -3007,6 +3010,9 @@ func (a *App) initSignals() {
 	}
 	if a.tasksRunning == nil {
 		a.tasksRunning = ui.NewSignal(0)
+	}
+	if a.tasksReview == nil {
+		a.tasksReview = ui.NewSignal(0)
 	}
 	if a.termOpen == nil {
 		a.termOpen = ui.NewSignal(false)

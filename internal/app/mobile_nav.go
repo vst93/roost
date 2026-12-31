@@ -219,7 +219,18 @@ func (a *App) phoneSidebarHeader(top float32) {
 			a.rev.Get()
 			return a.tasksAvailable()
 		}, func() {
-			a.mobileLiquidGlassIcon("tasks", S("tasks.title"), a.actionSize()).OnClick(func() {
+			a.watchTasksRunning()
+			btn := a.mobileLiquidGlassIcon("tasks", S("tasks.title"), a.actionSize())
+			btn.Children(func() {
+				ui.Dynamic(func() {
+					a.rev.Get()
+					if a.tasksReview != nil {
+						a.tasksReview.Get()
+					}
+					a.tasksEntryReviewBadge(style.Position(style.Absolute), style.Top(2), style.Right(2))
+				})
+			})
+			btn.OnClick(func() {
 				a.openTasks()
 			})
 		})

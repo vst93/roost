@@ -16,24 +16,29 @@ import (
 // work even while the Tasks window is shut.
 var tasksRunningPollInterval = 3 * time.Second
 
-// refreshTasksRunning reads the active run count from every usable host and
-// publishes the total for the sidebar entry. A failed read leaves the last
-// known count alone rather than making the glow flicker off.
+// refreshTasksRunning reads the active run count and the review count from
+// every usable host and publishes the totals for the Tasks entry. A failed
+// read leaves the last known counts alone rather than making the glow or the
+// badge flicker off.
 func (a *App) refreshTasksRunning() {
-	if a.tasksRunning == nil {
+	if a.tasksRunning == nil && a.tasksReview == nil {
 		return
 	}
-	if a.settings != nil && a.settings.Get().TasksOff {
-		if a.tasksRunning.Peek() != 0 {
+	clear := func() {
+		if a.tasksRunning != nil && a.tasksRunning.Peek() != 0 {
 			a.tasksRunning.Set(0)
 		}
+		if a.tasksReview != nil && a.tasksReview.Peek() != 0 {
+			a.tasksReview.Set(0)
+		}
+	}
+	if a.settings != nil && a.settings.Get().TasksOff {
+		clear()
 		return
 	}
 	envs := a.usableTaskEnvs()
 	if len(envs) == 0 {
-		if a.tasksRunning.Peek() != 0 {
-			a.tasksRunning.Set(0)
-		}
+		clear()
 		return
 	}
 	parent := a.ctx
@@ -45,7 +50,7 @@ func (a *App) refreshTasksRunning() {
 		defer cancel()
 		var wg sync.WaitGroup
 		var mu sync.Mutex
-		total, read := 0, false
+		active, review, read := 0, 0, false
 		for _, env := range envs {
 			env := env
 			wg.Add(1)
@@ -56,7 +61,8 @@ func (a *App) refreshTasksRunning() {
 					return
 				}
 				mu.Lock()
-				total += host.Active
+				active += host.Active
+				review += host.Review
 				read = true
 				mu.Unlock()
 			}()
@@ -66,11 +72,11 @@ func (a *App) refreshTasksRunning() {
 			return
 		}
 		a.updateQuiet(func() {
-			if a.tasksRunning == nil {
-				return
+			if a.tasksRunning != nil && a.tasksRunning.Peek() != active {
+				a.tasksRunning.Set(active)
 			}
-			if a.tasksRunning.Peek() != total {
-				a.tasksRunning.Set(total)
+			if a.tasksReview != nil && a.tasksReview.Peek() != review {
+				a.tasksReview.Set(review)
 			}
 		})
 	}()
@@ -123,6 +129,37 @@ func (a *App) watchTasksRunning() {
 			cancel()
 		}
 	})
+}
+
+// tasksEntryReview returns how many tasks wait for acceptance, for the Tasks
+// entry's red count badge: the polled host total, or the open overview's host
+// status when that knows of more.
+func (a *App) tasksEntryReview() int {
+	n := 0
+	if a.tasksReview != nil {
+		n = a.tasksReview.Peek()
+	}
+	if t := a.tasks; t != nil && t.host != nil && t.host.Review > n {
+		n = t.host.Review
+	}
+	return n
+}
+
+// tasksEntryReviewBadge renders the red pending-acceptance count on the Tasks
+// entry when one or more tasks are waiting in review. The caller anchors it over
+// the entry with placement attributes.
+func (a *App) tasksEntryReviewBadge(placement ...s.Attr) {
+	n := a.tasksEntryReview()
+	if n <= 0 {
+		return
+	}
+	attrs := []s.Attr{
+		s.FontSize(10), s.FontWeight(s.Bold), s.FixedLineHeight(14),
+		s.TextColor(a.pal.Bg), s.Background(a.pal.Blocked),
+		s.Padding(0, Space4), s.Radius(RadiusPill), s.NoShrink(true),
+	}
+	attrs = append(attrs, placement...)
+	ui.Text(attentionBadgeText(n)).Style(attrs...)
 }
 
 // paintTasksEntryGlow paints the liquid-glass light behind the sidebar Tasks
