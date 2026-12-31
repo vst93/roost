@@ -984,6 +984,8 @@ func (a *App) tasksPhoneDetailMenu(t *tasksOverview) {
 			m.Item(S("tasks.edit")).OnClick(func() { a.openTaskEdit() })
 		}
 		m.Separator()
+		a.taskDuplicateMenuItems(m, t, *d)
+		m.Separator()
 		m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(*d) })
 	})
 }
