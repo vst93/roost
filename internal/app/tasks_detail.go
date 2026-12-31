@@ -541,6 +541,8 @@ func (a *App) taskDetailEvents(t *tasksOverview) {
 			a.tasksChip(S("tasks.events."+filter), active, func() {
 				t.eventFilter = filter
 				t.earlierEvents = 0
+				t.copyEvent = 0
+				t.copyText = ""
 				a.refresh()
 			})
 		}
@@ -838,7 +840,47 @@ func (a *App) taskTimelineMarkdown(kind, body string) {
 	if kind == "task.agent.reply" {
 		opts = &a.timelineReplyMarkdown
 	}
+	if a.phone() {
+		opts = &a.timelinePhoneUserMarkdown
+		if kind == "task.agent.reply" {
+			opts = &a.timelinePhoneReplyMarkdown
+		}
+	}
 	markdown.View(body, opts)
+}
+
+// taskTimelineLongPress shows the copy button for a timeline text block on a
+// phone, where selecting a whole block with a finger is awkward.
+func (a *App) taskTimelineLongPress(t *tasksOverview, seq int64, text string) {
+	if !a.phone() || t.copyEvent == seq && t.copyText == text {
+		return
+	}
+	t.copyEvent, t.copyText = seq, text
+	a.impactHaptic()
+	a.refresh()
+}
+
+// taskTimelineCopyButton copies the whole text of the long-pressed timeline
+// block, including any part folded away in the preview.
+func (a *App) taskTimelineCopyButton(t *tasksOverview) {
+	b := ui.ButtonBase().Style(
+		s.Height(Space32), s.Padding(0, Space12), s.Radius(RadiusPill),
+		s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+		s.Pressed(s.Scale(.95)), ui.Animate(colourTransition()),
+	).Label(S("action.copyText")).Tooltip(S("action.copyText")).KeepFocus()
+	b.Children(func() {
+		ui.Row().Style(s.Gap(Space4), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon("copy")).Style(s.Width(Space12), s.Height(Space12), s.TextColor(a.pal.Text2))
+			ui.Text(S("action.copyText")).Style(s.FontSize(FontLabel), s.FontWeight(s.Medium), s.TextColor(a.pal.Text))
+		})
+	})
+	b.OnClick(func() {
+		a.tapHaptic()
+		text := t.copyText
+		t.copyEvent, t.copyText = 0, ""
+		a.copyText(text)
+		a.refresh()
+	})
 }
 
 // taskTimelineRunChip is the run an event belongs to, as a quiet pill in the
@@ -878,6 +920,8 @@ func (a *App) taskTimelineToggle(t *tasksOverview, ev tasks.Event, expanded bool
 	})
 	b.OnClick(func() {
 		t.expandedEvent = ev.Seq
+		t.copyEvent = 0
+		t.copyText = ""
 		if expanded {
 			t.expandedEvent = 0
 		}
@@ -957,7 +1001,7 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 				if folded && !expanded {
 					shown = preview
 				}
-				ui.Column().Style(
+				block := ui.Column().Style(
 					s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8, Space12), s.Radius(RadiusControl), s.Background(bg),
 				).Children(func() {
 					a.taskTimelineMarkdown(ev.Kind, shown)
@@ -965,6 +1009,9 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 						a.taskTimelineToggle(t, ev, expanded)
 					}
 				})
+				if a.phone() {
+					block = block.Unselectable().OnLongPress(func() { a.taskTimelineLongPress(t, ev.Seq, body) })
+				}
 				return
 			}
 			preview, folded := a.taskTimelinePreview(ev.Kind, body, textWidth, false)
@@ -976,9 +1023,14 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 			if isIssue {
 				bodyInk, bodyWeight = ink, s.Medium
 			}
-			ui.Text(shown).Style(s.FontSize(12), s.FontWeight(bodyWeight), s.TextColor(bodyInk), s.LineHeight(1.45))
-			if folded {
-				a.taskTimelineToggle(t, ev, expanded)
+			block := ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
+				ui.Text(shown).Style(s.FontSize(12), s.FontWeight(bodyWeight), s.TextColor(bodyInk), s.LineHeight(1.45))
+				if folded {
+					a.taskTimelineToggle(t, ev, expanded)
+				}
+			})
+			if a.phone() {
+				block = block.Unselectable().OnLongPress(func() { a.taskTimelineLongPress(t, ev.Seq, body) })
 			}
 		})
 	})

@@ -577,6 +577,8 @@ type App struct {
 	timelineTheme              *markdown.Theme
 	timelineReplyMarkdown      markdown.Options
 	timelineUserMarkdown       markdown.Options
+	timelinePhoneReplyMarkdown markdown.Options
+	timelinePhoneUserMarkdown  markdown.Options
 	folded                     map[string]bool
 	quickOpen                  *ui.Signal[bool]
 	quickHoverSuppressed       bool
@@ -2202,6 +2204,16 @@ func (a *App) applyMarkdown() {
 	a.timelineUserMarkdown.Theme = a.timelineTheme
 	a.timelineUserMarkdown.CodeBlock = a.codeBlock
 	a.timelineUserMarkdown.PreserveLineBreaks = true
+	// Phone timeline blocks offer a long-press copy of the whole entry, so
+	// their Markdown leaves selection to the block's own long-press handler.
+	a.timelinePhoneReplyMarkdown = markdown.Options{
+		Theme: a.timelineTheme, Block: a.markdownDiagnostic,
+		CodeBlock: a.replyMarkdown.CodeBlock, ShareSelection: true,
+	}
+	a.timelinePhoneUserMarkdown = markdown.Options{
+		Theme: a.timelineTheme, CodeBlock: a.codeBlock,
+		PreserveLineBreaks: true, ShareSelection: true,
+	}
 }
 func S(key string) string {
 	return i18n.S(key)
