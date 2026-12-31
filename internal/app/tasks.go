@@ -4961,11 +4961,7 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) ui.Element {
 		}
 		a.selectTasksSpace(sp.ID)
 	})
-	card = card.ContextMenu(func(um *ui.Menu) {
-		m := &appMenu{}
-		a.spaceMenu(t, sp)(m)
-		m.addTo(um)
-	})
+	card = a.contextMenu(card, a.spaceMenu(t, sp))
 	return card
 }
 

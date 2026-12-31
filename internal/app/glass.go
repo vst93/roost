@@ -295,13 +295,20 @@ func (a *App) popoverSurface(panel ui.Element) ui.Element {
 	return out
 }
 
-func (a *App) glassMenu() ui.PopoverMenuButtonOptions {
+func (a *App) glassMenuPanel() []s.Attr {
 	panel := []s.Attr{s.Padding(Space4), s.Radius(RadiusCard)}
-	panel = append(panel, popoverEnter()...)
+	return append(panel, popoverEnter()...)
+}
+
+func (a *App) glassMenuItem() []s.Attr {
+	return []s.Attr{s.MinHeight(a.actionSize()), s.Radius(RadiusControl)}
+}
+
+func (a *App) glassMenu() ui.PopoverMenuButtonOptions {
 	return ui.PopoverMenuButtonOptions{
 		Placement: ui.Placement{Side: ui.SideBottom, Align: s.End},
-		Panel:     s.Of(panel...),
-		Item:      s.Of(s.MinHeight(a.actionSize()), s.Radius(RadiusControl)),
+		Panel:     s.Of(a.glassMenuPanel()...),
+		Item:      s.Of(a.glassMenuItem()...),
 	}
 }
 

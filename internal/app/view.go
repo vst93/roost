@@ -2393,12 +2393,13 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 			if a.hasSel.Peek() && a.selected.Peek() == s.Key() && !a.blockQueueEditNavigation() {
 				a.focusActiveInput()
 			}
-		}).ContextMenu(func(m *ui.Menu) {
+		})
+		e = a.contextMenu(e, func(m *appMenu) {
 			a.sessionMenu(m, s)
 		})
 	})
 }
-func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
+func (a *App) sessionMenu(m *appMenu, s core.Session) {
 	if a.sessionRenamer(s.Source) != nil {
 		label := S("menu.renamePaneLabel")
 		if a.renameTitled(s.Source) {

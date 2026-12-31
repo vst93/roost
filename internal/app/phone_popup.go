@@ -90,6 +90,26 @@ func (m *appMenu) addTo(um *ui.Menu) {
 	}
 }
 
+// contextMenu attaches a row's context menu using the same presentation as
+// the app's menu buttons: drawn in the window on a desktop, and a centered
+// modal card on a phone. A phone opens it from a long press; a desktop from
+// the secondary button or the menu key.
+func (a *App) contextMenu(el ui.Element, build func(*appMenu)) ui.Element {
+	if a.phone() {
+		open := ui.NewSignal(false)
+		ui.ContextMenuBase(el, open)
+		a.phoneMenuDialog(open, ui.PopoverMenuButtonOptions{}, build)
+		return el
+	}
+	return el.PopoverMenu(func(um *ui.Menu) {
+		m := &appMenu{}
+		build(m)
+		m.addTo(um)
+		um.Style(a.glassMenuPanel()...)
+		um.ItemStyle(a.glassMenuItem()...)
+	})
+}
+
 // menuButton keeps the desktop's anchored popover menu and gives a phone a
 // centered dialog built from the same items.
 func (a *App) menuButton(el ui.Element, build func(*appMenu), opts ...ui.PopoverMenuButtonOptions) ui.Element {
