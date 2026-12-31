@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
+	"math"
 	"time"
 )
 
@@ -289,9 +290,49 @@ func (a *App) phoneModuleDock(choices []inventoryKind) {
 	})
 	cap.Draw(func(p *ui.Painter, r ui.Rect) {
 		pos := position.Peek()
-		travel := clamp(abs32(pos-float32(selected.Peek()))*1.35, 0, 1)
+		travel := clamp(abs32(pos-float32(selected.Peek()))*lensTravelSwell, 0, 1)
 		a.paintPhoneDockLens(p, r, pos, len(choices), travel)
 	})
+	st := newLocal(func() lensPointerState { return lensPointerState{} })
+	ctx := ui.Current()
+	reduceMotion := func() bool { return ctx.Preferences().ReduceMotion }
+	pick := func(picked int, dragged bool) {
+		if picked < 0 || picked >= len(choices) {
+			return
+		}
+		if picked != selected.Peek() {
+			kind := choices[picked]
+			if a.inventory.Peek() != kind {
+				a.setInventory(kind)
+				a.tapHaptic()
+			} else {
+				selected.Set(picked)
+			}
+		} else if dragged {
+			position.Animate(float32(selected.Peek()), lensSlideSpring)
+			if cap.Valid() {
+				cap.Repaint()
+			}
+		}
+	}
+	drag := func(pos float32) {
+		position.Animate(pos, lensDragSpring)
+		if cap.Valid() {
+			cap.Repaint()
+		}
+	}
+	pickAt := func(x float32, dragged bool) {
+		b := cap.Bounds()
+		picked := int(math.Round(float64(clamp(lensPointerPosition(x, b.W, len(choices)), 0, float32(len(choices)-1)))))
+		pick(picked, dragged)
+	}
+	cancel := func() {
+		position.Animate(float32(selected.Peek()), lensSlideSpring)
+		if cap.Valid() {
+			cap.Repaint()
+		}
+	}
+	bindLensPointer(cap, cap, len(choices), st, reduceMotion, drag, pickAt, cancel)
 	cap.Children(func() {
 		for i, kind := range choices {
 			i, kind := i, kind
@@ -346,6 +387,7 @@ func (a *App) phoneModuleDock(choices []inventoryKind) {
 					)
 				})
 			})
+			bindLensPointer(seg, cap, len(choices), st, reduceMotion, drag, pickAt, cancel)
 			seg.OnClick(func() {
 				if a.inventory.Peek() != kind {
 					a.setInventory(kind)
@@ -362,28 +404,7 @@ func (a *App) phoneModuleDock(choices []inventoryKind) {
 // instead of framing each selected segment with its own fill and border, is
 // what makes the three-up switch read as one light surface.
 func (a *App) paintPhoneDockLens(p *ui.Painter, r ui.Rect, position float32, count int, travel float32) {
-	box, radius := phoneDockLensBox(r, position, count, travel)
-	radii := [4]float32{radius, radius, radius, radius}
-	if p.Preferences().ReduceTransparency {
-		p.FillRadii(box, radii, a.pal.Selected)
-		return
-	}
-	g := a.pal.lensGlass()
-	g.tint = a.pal.AccentFill.Alpha(.10 + .07*travel)
-	g.clarity = .64 + .28*travel
-	g.PaintMaterial(p, box, radii)
-	alpha := float32(.05 + .08*travel)
-	if p.Theme().Dark {
-		alpha *= .78
-	}
-	p.FillGradient(box, ui.LinearGradient{
-		Angle: 180,
-		Stops: []ui.GradientStop{
-			{Color: style.RGBA(255, 255, 255, alpha), At: 0},
-			{Color: style.Transparent, At: .24},
-			{Color: style.Transparent, At: 1},
-		},
-	}, radius)
+	a.paintGlassSelectorLens(p, r, position, count, travel, 1)
 }
 
 // phoneDockLensBox uses the segment's centre and size. The resting lens fills
