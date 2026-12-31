@@ -440,6 +440,10 @@ type tasksOverview struct {
 	earlierEvents int
 	expandedRun   string
 	expandedEvent int64
+	// copyEvent is the timeline entry whose phone copy button is showing after
+	// a long press, and copyText is its whole text; zero and empty for none.
+	copyEvent int64
+	copyText  string
 	// lastReply keeps the newest agent reply per task id, read from the events
 	// the detail view already loads; list and board cards show it.
 	lastReply map[string]string
@@ -1474,6 +1478,8 @@ func (a *App) openTaskDetail(id string) {
 	t.earlierEvents = 0
 	t.expandedRun = ""
 	t.expandedEvent = 0
+	t.copyEvent = 0
+	t.copyText = ""
 	t.changes = nil
 	t.changesErr = ""
 	t.changesBusy = false
@@ -1560,6 +1566,8 @@ func (a *App) selectDetailTab(tab string) {
 		return
 	}
 	t.detailTab = tab
+	t.copyEvent = 0
+	t.copyText = ""
 	if tab == "changes" {
 		a.loadTaskChanges()
 	}
@@ -1934,6 +1942,8 @@ func (a *App) closeTaskDetail() {
 	t.moveState = ""
 	t.moveSig = nil
 	t.detailTab = "activity"
+	t.copyEvent = 0
+	t.copyText = ""
 	t.changes = nil
 	t.changesErr = ""
 	t.changesRev++
@@ -2990,7 +3000,7 @@ func (a *App) tasksSignature() string {
 		}
 	}
 	fmt.Fprintf(&b, "dt:%s:%s:%s:%s:%d:%s|", t.detailTab, t.diffMode, t.changesErr, t.patchPath, t.patchVersion, t.patchErr)
-	fmt.Fprintf(&b, "history:%s:%d:%s:%d:%t|", t.eventFilter, t.earlierEvents, t.expandedRun, t.expandedEvent, t.patchLoaded)
+	fmt.Fprintf(&b, "history:%s:%d:%s:%d:%d:%t:%t|", t.eventFilter, t.earlierEvents, t.expandedRun, t.expandedEvent, t.copyEvent, t.copyText != "", t.patchLoaded)
 	if t.changes != nil {
 		c := t.changes
 		fmt.Fprintf(&b, "ch:%t:%s:%s:%t:%s:%d:%d|", c.Git, c.Branch, c.Integration, c.Truncated, c.Note, len(c.Files), len(c.Commits))
