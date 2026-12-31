@@ -80,8 +80,12 @@ func TestChatChangesHeaderButtonAndPanel(t *testing.T) {
 	a := attachChatChangesFixture(t, dir)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleButton, S("header.changes")); !ok {
+	btn, ok := tt.AccessByRole(ui.RoleButton, S("header.changes"))
+	if !ok {
 		t.Fatalf("conversation header has no changes button: %v", tt.Texts())
+	}
+	if btn.Bounds.W > headerActionSize || btn.Bounds.H > headerActionSize {
+		t.Errorf("desktop changes button %+v is wider than one header action", btn.Bounds)
 	}
 	if err := tt.Click(S("header.changes")); err != nil {
 		t.Fatal(err)
@@ -187,7 +191,7 @@ func TestChatChangesPhoneUsesFloatingPillAndSheet(t *testing.T) {
 	if !ok {
 		t.Fatalf("phone conversation has no changes pill: %v", tt.Texts())
 	}
-	if pill.Bounds.W < TouchTarget || pill.Bounds.X < 200 || pill.Bounds.Y > 140 {
+	if pill.Bounds.W < TouchTarget || pill.Bounds.W > TouchTarget || pill.Bounds.X < 200 || pill.Bounds.Y > 140 {
 		t.Errorf("phone changes pill %+v is not a thumb-sized control on the right under the header", pill.Bounds)
 	}
 	if err := tt.Click(S("header.changes")); err != nil {
