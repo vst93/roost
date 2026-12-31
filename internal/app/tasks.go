@@ -3477,17 +3477,18 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 			})
 		})
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-			search := a.formInput(sig)
-			search.Placeholder(S("tasks.search"))
-			search.Label(S("tasks.search"))
+			searchRow := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(0, Space12))
+			search := a.panelSearch(searchRow, sig, S("tasks.search"), S("tasks.search"))
 			w, _ := windowSize()
 			if a.phone() || w < 640 {
+				searchRow.Style(s.Width(s.Fill), s.MinWidth(0))
 				search.Element = search.Element.Style(s.Width(s.Fill), s.MinWidth(0))
 			} else {
 				// It grows to fill whatever is left after the buttons, so a
 				// narrow window wraps it onto its own line at full width
 				// instead of leaving a hole beside a fixed-width box.
-				search.Element = search.Element.Style(s.Grow(1), s.MinWidth(160), s.MaxWidth(340), s.Height(tasksToolbarHeight), s.MinHeight(tasksToolbarHeight))
+				searchRow.Style(s.Grow(1), s.MinWidth(160), s.MaxWidth(340))
+				search.Element = search.Element.Style(s.Grow(1), s.MinWidth(0), s.Height(tasksToolbarHeight), s.MinHeight(tasksToolbarHeight), s.FontSize(FontBodySm))
 			}
 			if boardColumns {
 				a.tasksBoardColumnsButton(t)
