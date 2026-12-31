@@ -688,13 +688,18 @@ func (m *Module) runACPAgent(ctx context.Context, run *Run, task Task, sp Space,
 	if text := state.error(); text != "" {
 		return sessionID, "", errors.New(text)
 	}
-	switch strings.ToLower(result.StopReason) {
+	switch strings.ToLower(strings.TrimSpace(result.StopReason)) {
 	case "refusal":
 		if state.reply() == "" {
 			return sessionID, "", errors.New("ACP agent refused the task")
 		}
 	case "cancelled":
 		return sessionID, "", errors.New("ACP agent cancelled the task")
+	case "error", "failed":
+		if text := strings.TrimSpace(state.error()); text != "" {
+			return sessionID, "", errors.New(text)
+		}
+		return sessionID, "", errors.New("ACP agent reported an error and stopped")
 	}
 	// Best-effort close so persisted sessions flush; peers without the method
 	// simply ignore it.
