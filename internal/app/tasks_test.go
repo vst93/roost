@@ -3567,7 +3567,10 @@ func TestTasksInboxShowsAttentionAndAcks(t *testing.T) {
 			t.Fatalf("inbox view missing %q; texts = %q", want, tt.Texts())
 		}
 	}
-	if !tt.HasText(S("tasks.view.inbox") + " 1") {
+	if !tt.HasText(S("tasks.view.inbox")) {
+		t.Fatalf("inbox chip missing its label; texts = %q", tt.Texts())
+	}
+	if _, ok := tt.AccessNamed(S("tasks.view.inbox") + " 1"); !ok {
 		t.Fatalf("inbox chip missing its open count; texts = %q", tt.Texts())
 	}
 	if err := tt.Click(S("tasks.inbox.ack")); err != nil {

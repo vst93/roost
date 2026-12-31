@@ -4772,35 +4772,11 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 		a.taskSideRects = map[string]ui.Element{}
 		ui.ScrollView().Key("tasks-side").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-				envs := a.usableTaskEnvs()
-				switch {
-				case len(envs) > 1:
-					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-						for _, e := range envs {
-							e := e
-							a.tasksSideItem(e.Name, e.Source == t.env, func() {
-								a.selectTasksEnv(e.Source)
-							})
-						}
-					})
-				case len(envs) == 1:
-					e := envs[0]
-					label := e.Name
-					if host := a.taskCaps[e.Source].Hostname; host != "" {
-						label += " · " + host
+				ui.Column().Style(s.Gap(Space12), s.Width(s.Fill)).Children(func() {
+					if envs := a.usableTaskEnvs(); len(envs) > 0 {
+						a.tasksSideServers(t, envs)
 					}
-					ui.Text(label).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-				}
-				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					inbox := S("tasks.view.inbox")
-					if t.inboxCounts.Open > 0 {
-						inbox += " " + strconv.Itoa(t.inboxCounts.Open)
-					}
-					for _, entry := range []struct{ view, label string }{{"inbox", inbox}, {"queue", S("tasks.view.queue")}} {
-						a.tasksSideItem(entry.label, t.view == entry.view, func() {
-							a.selectTasksView(entry.view)
-						})
-					}
+					a.tasksSideViews(t)
 				})
 				a.tasksSidebarSpaces(t)
 				a.tasksSidebarAgents(t)
@@ -4810,16 +4786,104 @@ func (a *App) tasksSidebar(t *tasksOverview) {
 	})
 }
 
-// tasksSideItem is a keyboard-accessible environment or view choice.
+// tasksSideGroup is a raised block inside the recessed sidebar well. It sets
+// grouped rows apart from the flat spaces and bots lists below.
+func (a *App) tasksSideGroup(children func()) {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Gap(Space4), s.Padding(Space4),
+		s.Radius(RadiusCard), s.Background(a.pal.tasksSideGroupFill()),
+		s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+	).Children(children)
+}
+
+// tasksSideServers draws the server list under its own caption, grouped apart
+// from the task views.
+func (a *App) tasksSideServers(t *tasksOverview, envs []tasksEnv) {
+	ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
+		a.label(S("tasks.servers.title"), a.pal.Text3).Style(s.Padding(0, Space4))
+		a.tasksSideGroup(func() {
+			if len(envs) == 1 {
+				e := envs[0]
+				label := e.Name
+				if host := a.taskCaps[e.Source].Hostname; host != "" {
+					label += " · " + host
+				}
+				ui.Row().Style(
+					s.MinHeight(a.actionSize()), s.Align(s.Center), s.Justify(s.Start),
+					s.Width(s.Fill), s.Padding(Space4, Space8), s.Radius(RadiusControl),
+				).Children(func() {
+					ui.Text(label).Style(s.FontSize(FontBodySm), s.TextColor(a.pal.Text2), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				})
+				return
+			}
+			for _, e := range envs {
+				e := e
+				a.tasksSideItem(e.Name, e.Source == t.env, func() {
+					a.selectTasksEnv(e.Source)
+				})
+			}
+		})
+	})
+}
+
+// tasksSideViews puts Inbox and Queue together as their own block with icons,
+// so they are not mistaken for more server rows.
+func (a *App) tasksSideViews(t *tasksOverview) {
+	a.tasksSideGroup(func() {
+		a.tasksSideViewItem("inbox", S("tasks.view.inbox"), t.inboxCounts.Open, t.view == "inbox", func() {
+			a.selectTasksView("inbox")
+		})
+		a.tasksSideViewItem("queue", S("tasks.view.queue"), 0, t.view == "queue", func() {
+			a.selectTasksView("queue")
+		})
+	})
+}
+
+// tasksSideItem is a keyboard-accessible environment choice.
 func (a *App) tasksSideItem(label string, active bool, onClick func()) {
+	a.tasksSideRow("", label, "", active, onClick)
+}
+
+// tasksSideViewItem is an Inbox or Queue choice with its icon and count badge.
+func (a *App) tasksSideViewItem(iconName, label string, count int, active bool, onClick func()) {
+	badge := ""
+	if count > 0 {
+		badge = attentionBadgeText(count)
+	}
+	a.tasksSideRow(iconName, label, badge, active, onClick)
+}
+
+// tasksSideRow is a keyboard-accessible sidebar choice, optionally with a
+// leading icon and a trailing count badge.
+func (a *App) tasksSideRow(iconName, label, badge string, active bool, onClick func()) {
+	fullLabel := label
+	if badge != "" {
+		fullLabel += " " + badge
+	}
 	color := a.pal.Text
-	row := ui.ButtonBase().Label(label).FocusRing(true).Style(s.MinHeight(a.actionSize()), s.Align(s.Center), s.Justify(s.Start), s.Width(s.Fill), s.Padding(Space4, Space8), s.Radius(RadiusControl), s.Hover(s.Background(a.pal.hoverWash())))
+	iconColor := a.pal.Text3
+	row := ui.ButtonBase().Label(fullLabel).FocusRing(true).Style(
+		s.MinHeight(a.actionSize()), s.Gap(Space8), s.Align(s.Center), s.Justify(s.Start),
+		s.Width(s.Fill), s.Padding(Space4, Space8), s.Radius(RadiusControl),
+		s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+	)
 	if active {
 		color = a.pal.AccentText
+		iconColor = a.pal.AccentText
 		row = row.Style(s.Background(a.pal.Selected))
 	}
 	row.Children(func() {
-		ui.Text(label).Style(s.FontSize(FontBodySm), s.MinWidth(0), s.TextColor(color), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+		if iconName != "" {
+			ui.Icon(icon(iconName)).Style(s.Width(14), s.Height(14), s.TextColor(iconColor), s.NoShrink(true))
+		}
+		ui.Text(label).Style(s.FontSize(FontBodySm), s.Grow(1), s.MinWidth(0), s.TextColor(color), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+		if badge != "" {
+			ui.Text(badge).Style(
+				s.FontSize(10), s.FontWeight(s.Bold), s.FixedLineHeight(14),
+				s.TextColor(a.pal.OnAccent), s.Background(a.pal.AccentFill),
+				s.Padding(0, Space4), s.Radius(RadiusPill), s.NoShrink(true),
+			)
+		}
 	})
 	row.OnClick(onClick)
 }
