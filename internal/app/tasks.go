@@ -2723,8 +2723,10 @@ func (a *App) tasksZoomSkeleton() {
 // tasksFormDialog floats a form over the Tasks window on desktop instead of
 // swapping the page for it: the list and the matched ticket stay in sight,
 // and the form is a card of a comfortable size rather than a full page.
-// Its key carries the kind and the notice state only, so typing in a field
-// never rebuilds the card around the cursor.
+// Its key carries only which form is open (and which task, for an edit):
+// field values, selections and busy/error notices are bound or dynamic inside
+// the card, so typing or choosing an option never rebuilds it around the
+// cursor and drops the platform text client / input method composition.
 func (a *App) tasksFormDialog() {
 	ui.DynamicOn(func() string {
 		a.rev.Get()
@@ -2734,19 +2736,13 @@ func (a *App) tasksFormDialog() {
 		}
 		switch {
 		case t.creating:
-			return "c|" + strconv.FormatBool(t.createBusy) + "|" + t.createErr + "|dl:" + t.newDelivery
+			return "c"
 		case t.taskEdit && t.detail != nil:
-			busy, err, delivery := "", "", ""
-			if t.tf != nil {
-				busy = strconv.FormatBool(t.tf.busy)
-				err = t.tf.err
-				delivery = t.tf.Delivery
-			}
-			return "t|" + busy + "|" + err + "|" + t.detail.ID + "|dl:" + delivery + "|ag:" + t.tfAgentID()
+			return "t|" + t.detail.ID
 		case t.agentEdit != "" && t.af != nil:
 			return agentFormDialogKey(t.af, t.agentModelsFor, len(t.agentModels))
 		case t.spaceEdit != "" && t.sf != nil:
-			return spaceFormDialogKey(t.sf) + t.spaceEdit
+			return spaceFormDialogKey(t.sf)
 		}
 		return ""
 	}, func(key string) {
@@ -2817,40 +2813,25 @@ func (a *App) tasksFormDialog() {
 	})
 }
 
-// spaceFormDialogKey covers everything in the space form that changes
-// without typing: the folder browser, the repository inspection and the
-// branch list. Text fields are left out on purpose, so the card stays put
-// while someone fills it in.
+// spaceFormDialogKey names the open space form. Non-typing parts that change
+// asynchronously (folder browser, repository inspection, branches, model
+// catalog, assigned agent) live in small DynamicOn regions inside the form, so
+// they update without remaking the whole card and dropping focused inputs /
+// the input method's composition.
 func spaceFormDialogKey(sf *spaceForm) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "s|%t|%s|%t|%s|%t|%s|%t|%s|%t",
-		sf.busy, sf.err, sf.picking, sf.listDir, sf.listBusy, sf.listErr, sf.inspectBusy, sf.inspectErr, sf.branchTouched)
-	if sf.repo != nil {
-		fmt.Fprintf(&b, "|repo:%t:%s", sf.repo.IsRepo, sf.repo.Branch)
+	if sf == nil {
+		return ""
 	}
-	if sf.listing != nil {
-		fmt.Fprintf(&b, "|ls:%s:%s", sf.listing.Dir, sf.listing.Parent)
-		for _, e := range sf.listing.Entries {
-			fmt.Fprintf(&b, ";%s:%t", e.Name, e.IsRepo)
-		}
-	}
-	fmt.Fprintf(&b, "|br:%s", strings.Join(sf.branches, ","))
-	fmt.Fprintf(&b, "|m:%s:%d:%t", sf.modelsFor, len(sf.models), sf.modelsBusy)
-	fmt.Fprintf(&b, "|iso:%s", sf.Isolation)
-	fmt.Fprintf(&b, "|dl:%s", sf.Delivery)
-	fmt.Fprintf(&b, "|flags:%t%t%t%t%t%t",
-		sf.AutoSchedule, sf.AutoCommit, sf.AutoAccept, sf.AutoMerge, sf.AutoPushTarget, sf.AutoRetry)
-	fmt.Fprintf(&b, "|ag:%s", sf.AgentID)
-	return b.String()
+	return "s|" + sf.ID
 }
 
-// agentFormDialogKey covers the agent form's non-typing state so typing keeps
-// the card stable. Text fields are left out on purpose.
+// agentFormDialogKey names the open agent form. Its fields and selections are
+// signals, so the card stays mounted while values and catalogs change.
 func agentFormDialogKey(af *agentForm, modelsFor string, models int) string {
 	if af == nil {
 		return ""
 	}
-	return fmt.Sprintf("a|%s|%t|%s|%s|%s|%d", af.ID, af.busy, af.err, af.Kind, modelsFor, models)
+	return "a|" + af.ID
 }
 
 // closeTasksForm dismisses whichever form is floating over the window.
@@ -2871,19 +2852,38 @@ func (a *App) closeTasksForm() {
 	}
 }
 
-// tasksPageContent is the page body, keyed so a state change remakes it.
+// tasksPageContent is the page body. Its shell is keyed by the screen or form
+// it shows, not by polling data or typed field values: each screen updates its
+// own dynamic regions, so a refresh (or a keyboard resize) never remakes the
+// page under a focused input or drops its text client / IME composition.
 func (a *App) tasksPageContent() {
 	ui.DynamicOn(func() string {
 		a.rev.Get()
 		t := a.tasks
-		// A phone detail page owns its own dynamic sections, so keep the page
-		// shell mounted while task data refreshes; remaking it would drop the
-		// follow-up composer's text client and composition.
-		if a.phone() && t != nil && t.task != "" && !t.taskEdit && !t.creating && t.spaceEdit == "" && t.agentEdit == "" {
-			return "phone-detail|" + t.task
+		if t == nil {
+			return ""
 		}
-		return a.tasksSignature()
-	}, func(string) {
+		if a.phone() {
+			switch {
+			case t.spaceEdit != "":
+				return "phone-space|" + t.spaceEdit
+			case t.agentEdit != "":
+				return "phone-agent|" + t.agentEdit
+			case t.creating:
+				return "phone-create|" + string(t.env) + "|" + t.space
+			case t.task != "" && t.taskEdit:
+				return "phone-edit|" + t.task
+			case t.task != "":
+				return "phone-detail|" + t.task
+			default:
+				return "phone-home|" + string(t.env) + "|" + t.space
+			}
+		}
+		return "desktop"
+	}, func(key string) {
+		if key == "" {
+			return
+		}
 		a.tasksPageBody()
 	})
 }
@@ -2915,7 +2915,7 @@ func (a *App) tasksSignature() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%s|%t/%t/%s|%t|%s|%s|%s|", t.env, t.space, t.loading && !t.loaded, t.loaded, t.err, t.task, t.busy, t.actionErr, t.sessionHint, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, effectiveTasksView(t.view), t.query)
+	fmt.Fprintf(&b, "%s|%s|%t/%t|%s|%s|%t|%s|%s|%s|%t/%t/%s|%t|%s|%s|", t.env, t.space, t.loading && !t.loaded, t.loaded, t.err, t.task, t.busy, t.actionErr, t.sessionHint, t.detailErr, t.creating, t.createBusy, t.createErr, t.taskEdit, t.filter, effectiveTasksView(t.view))
 	fmt.Fprintf(&b, "fu:%t:%s|", t.followUpBusy, t.followUpErr)
 	fmt.Fprintf(&b, "dh:%d|", a.taskDragHintSeq)
 	fmt.Fprintf(&b, "u:%d|", a.taskUndoSeq)
@@ -2931,17 +2931,16 @@ func (a *App) tasksSignature() string {
 	}
 	fmt.Fprintf(&b, "hb:%t:%s|", t.hostBusy, t.hostErr)
 	if t.tf != nil {
-		fmt.Fprintf(&b, "tf:%t:%s:%s|", t.tf.busy, t.tf.err, t.tf.AgentID)
+		fmt.Fprintf(&b, "tf:%t:%s|", t.tf.busy, t.tf.err)
 	}
 	fmt.Fprintf(&b, "ag:%t:%s|", t.agentsBusy, t.agentEdit)
 	if t.af != nil {
-		fmt.Fprintf(&b, "af:%s:%s:%s:%t:%s|", t.af.ID, t.af.Name, t.af.Kind, t.af.busy, t.af.err)
+		fmt.Fprintf(&b, "af:%s:%t:%s|", t.af.ID, t.af.busy, t.af.err)
 	}
 	fmt.Fprintf(&b, "m:%t:%s:%s:%s|", t.managing, t.spaceEdit, t.delID, t.spaceErr)
 	if t.sf != nil {
-		fmt.Fprintf(&b, "f:%t:%s:%s:%s:%s:%s:%t:%s:%t:%s:%t:%s:%d|",
-			t.sf.busy, t.sf.err, t.sf.BaseDir, t.sf.Branch, t.sf.Agent, t.sf.AgentID,
-			t.sf.picking, t.sf.listDir, t.sf.listBusy, t.sf.listErr,
+		fmt.Fprintf(&b, "f:%t:%s:%t:%s:%t:%s:%t:%s:%d|",
+			t.sf.busy, t.sf.err, t.sf.picking, t.sf.listDir, t.sf.listBusy, t.sf.listErr,
 			t.sf.inspectBusy, t.sf.inspectErr, len(t.sf.branches))
 		if t.sf.repo != nil {
 			fmt.Fprintf(&b, "repo:%t:%s;", t.sf.repo.IsRepo, t.sf.repo.Branch)
@@ -3013,6 +3012,67 @@ func (a *App) tasksSignature() string {
 		}
 	}
 	return b.String()
+}
+
+// tasksListKey is the key for a region that renders the task list/cards: it
+// includes the filter query on top of tasksSignature. The search input itself
+// is mounted outside that region, so typing updates the list without remaking
+// the field or losing its input method state.
+func (a *App) tasksListKey(t *tasksOverview) string {
+	if t == nil {
+		return ""
+	}
+	return a.tasksSignature() + "|q:" + t.query
+}
+
+// tasksFilterChipsKey covers the state chips in the desktop filter row.
+func (a *App) tasksFilterChipsKey(t *tasksOverview) string {
+	counts := map[tasks.State]int{}
+	for _, tk := range t.list {
+		counts[tk.State]++
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d|%s", len(t.list), t.filter)
+	for _, st := range taskStateOrder {
+		fmt.Fprintf(&b, "|%s:%d", st, counts[st])
+	}
+	return b.String()
+}
+
+// tasksFilterChips renders the state chips of the desktop filter row.
+func (a *App) tasksFilterChips(t *tasksOverview) {
+	counts := map[tasks.State]int{}
+	for _, tk := range t.list {
+		counts[tk.State]++
+	}
+	a.tasksChip(S("tasks.all")+" "+strconv.Itoa(len(t.list)), t.filter == "", func() {
+		t.filter = ""
+		a.refresh()
+	})
+	if n := counts[tasks.StateBlocked] + counts[tasks.StateReview]; n > 0 {
+		a.tasksChip(S("tasks.filter.needs")+" "+strconv.Itoa(n), t.filter == "needs", func() {
+			if t.filter == "needs" {
+				t.filter = ""
+			} else {
+				t.filter = "needs"
+			}
+			a.refresh()
+		})
+	}
+	for _, st := range taskStateOrder {
+		if counts[st] == 0 {
+			continue
+		}
+		st := st
+		a.tasksChip(a.taskStateLabel(st)+" "+strconv.Itoa(counts[st]), t.filter == string(st), func() {
+			if t.filter == string(st) {
+				t.filter = ""
+			} else {
+				t.filter = string(st)
+			}
+			a.refresh()
+		})
+	}
 }
 
 // tasksPhoneStats returns the compact scheduler summary shown in the phone
@@ -3130,12 +3190,10 @@ func (a *App) taskStatePillMenu(t *tasksOverview, d tasks.Task) ui.Element {
 }
 
 // tasksFilterRow is the state chips plus the title search field shared by the
-// desktop right column and the narrow list.
+// desktop right column and the narrow list. The chips update in their own
+// dynamic region (counts/filter change), while the search field stays mounted
+// across polling and query typing so it keeps its text client and composition.
 func (a *App) tasksFilterRow(t *tasksOverview) {
-	counts := map[tasks.State]int{}
-	for _, tk := range t.list {
-		counts[tk.State]++
-	}
 	if t.querySig == nil {
 		t.querySig = ui.NewSignal(t.query)
 	}
@@ -3149,34 +3207,20 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 	})
 	boardColumns := effectiveTasksView(t.view) == "board"
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-		a.tasksChip(S("tasks.all")+" "+strconv.Itoa(len(t.list)), t.filter == "", func() {
-			t.filter = ""
-			a.refresh()
-		})
-		if n := counts[tasks.StateBlocked] + counts[tasks.StateReview]; n > 0 {
-			a.tasksChip(S("tasks.filter.needs")+" "+strconv.Itoa(n), t.filter == "needs", func() {
-				if t.filter == "needs" {
-					t.filter = ""
-				} else {
-					t.filter = "needs"
-				}
-				a.refresh()
-			})
-		}
-		for _, st := range taskStateOrder {
-			if counts[st] == 0 {
-				continue
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			tt := a.tasks
+			if tt == nil {
+				return ""
 			}
-			st := st
-			a.tasksChip(a.taskStateLabel(st)+" "+strconv.Itoa(counts[st]), t.filter == string(st), func() {
-				if t.filter == string(st) {
-					t.filter = ""
-				} else {
-					t.filter = string(st)
-				}
-				a.refresh()
-			})
-		}
+			return a.tasksFilterChipsKey(tt)
+		}, func(string) {
+			tt := a.tasks
+			if tt == nil {
+				return
+			}
+			a.tasksFilterChips(tt)
+		})
 		search := a.formInput(sig)
 		search.Placeholder(S("tasks.search"))
 		search.Label(S("tasks.search"))
@@ -3193,7 +3237,17 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 			// leaving a hole beside a fixed-width box.
 			search.Element = search.Element.Style(s.Grow(1), s.MinWidth(200), s.MaxWidth(280), s.Height(36))
 		}
-		a.tasksSortButton(t)
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			k, d := a.taskSort()
+			return k + "|" + d
+		}, func(string) {
+			tt := a.tasks
+			if tt == nil {
+				return
+			}
+			a.tasksSortButton(tt)
+		})
 		if boardColumns {
 			a.tasksBoardColumnsButton(t)
 		}
@@ -4676,10 +4730,21 @@ func (a *App) setSpaceArchived(sp tasks.Space, archived bool) {
 
 // tasksDesktop is the desktop layout: a sidebar with environments, views and
 // spaces on the left, the chosen view in the middle, and the open ticket on
-// the right when there is one.
+// the right when there is one. The sidebar follows data refreshes in its own
+// region; the main column keeps its filter/search row mounted while the
+// results below update dynamically.
 func (a *App) tasksDesktop(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
-		a.tasksSidebar(t)
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			return a.tasksSignature()
+		}, func(string) {
+			tt := a.tasks
+			if tt == nil {
+				return
+			}
+			a.tasksSidebar(tt)
+		})
 		a.tasksMain(t)
 	})
 }
@@ -4777,7 +4842,7 @@ func (a *App) tasksHostBlock(t *tasksOverview) {
 		if h.Paused {
 			label = S("tasks.host.resume")
 		}
-		btn := a.button(label).Disabled(t.hostBusy)
+		btn := a.button(label).Disabled(func() bool { a.rev.Get(); return t.hostBusy })
 		btn.OnClick(func() {
 			if t.hostBusy {
 				return
@@ -4787,8 +4852,9 @@ func (a *App) tasksHostBlock(t *tasksOverview) {
 	})
 }
 
-// tasksMain is the desktop centre column: the space or view heading, the New
-// task button and the chosen view's content.
+// tasksMain is the desktop centre column: the space or view heading, the view
+// switch and the chosen view's content. Header and body are dynamic regions so
+// polling updates them without remounting the search field inside the body.
 func (a *App) tasksMain(t *tasksOverview) {
 	ui.Column().Style(
 		s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(Space4), s.Gap(Space8), s.Height(s.Fill),
@@ -4800,20 +4866,51 @@ func (a *App) tasksMain(t *tasksOverview) {
 		a.taskViewport = ui.Element{}
 		a.taskDragActive = false
 		a.taskDragID = ""
-		a.tasksMainHeader(t)
-		switch effectiveTasksView(t.view) {
-		case "inbox":
-			a.tasksInbox(t)
-		case "queue":
-			a.tasksQueue(t)
-		default:
-			a.tasksMainBody(t)
-		}
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			tt := a.tasks
+			if tt == nil {
+				return ""
+			}
+			return a.tasksMainHeaderKey(tt)
+		}, func(string) {
+			tt := a.tasks
+			if tt == nil {
+				return
+			}
+			a.tasksMainHeader(tt)
+		})
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			tt := a.tasks
+			if tt == nil {
+				return ""
+			}
+			return effectiveTasksView(tt.view)
+		}, func(view string) {
+			tt := a.tasks
+			if tt == nil {
+				return
+			}
+			switch view {
+			case "inbox":
+				ui.DynamicOn(func() string { a.rev.Get(); return a.tasksListKey(tt) }, func(string) {
+					a.tasksInbox(tt)
+				})
+			case "queue":
+				ui.DynamicOn(func() string { a.rev.Get(); return a.tasksListKey(tt) }, func(string) {
+					a.tasksQueue(tt)
+				})
+			default:
+				a.tasksMainBody(tt)
+			}
+		})
 	})
 }
 
-// tasksMainHeader names the current view and its space, when scoped.
-func (a *App) tasksMainHeader(t *tasksOverview) {
+// tasksMainSpaceName names the current main heading (view/space), used both
+// for drawing it and for keying the header region.
+func (a *App) tasksMainSpaceName(t *tasksOverview) string {
 	name := ""
 	if t.view == "inbox" {
 		name = S("tasks.view.inbox")
@@ -4837,6 +4934,16 @@ func (a *App) tasksMainHeader(t *tasksOverview) {
 	if t.view == "queue" {
 		name = S("tasks.view.queue") + " · " + name
 	}
+	return name
+}
+
+func (a *App) tasksMainHeaderKey(t *tasksOverview) string {
+	return t.view + "|" + t.space + "|" + a.tasksMainSpaceName(t)
+}
+
+// tasksMainHeader names the current view and its space, when scoped.
+func (a *App) tasksMainHeader(t *tasksOverview) {
+	name := a.tasksMainSpaceName(t)
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
 			ui.Text(S("tasks.title")).Style(
@@ -4857,14 +4964,15 @@ func (a *App) tasksMainHeader(t *tasksOverview) {
 	})
 }
 
-// tasksMainBody is the centre column's ticket area for a space.
-func (a *App) tasksMainBody(t *tasksOverview) {
+// tasksMainBranch tells which structural branch the desktop main body shows.
+// Only its branch changes remake the branch shell; list contents flow through
+// the nested results region.
+func (a *App) tasksMainBranch(t *tasksOverview) string {
+	if len(a.taskEnvs()) == 0 {
+		return "noenv"
+	}
 	envs := a.usableTaskEnvs()
-	switch {
-	case len(a.taskEnvs()) == 0:
-		ui.Text(S("tasks.noEnv")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-		return
-	case len(envs) == 0 && !a.tasksHasSnapshot(t):
+	if len(envs) == 0 && !a.tasksHasSnapshot(t) {
 		checking := false
 		for _, e := range a.taskEnvs() {
 			if !a.taskCaps[e.Source].Checked {
@@ -4873,108 +4981,176 @@ func (a *App) tasksMainBody(t *tasksOverview) {
 			}
 		}
 		if checking {
-			ui.Text(S("tasks.checking")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-		} else {
-			ui.Text(S("tasks.noService")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+			return "checking"
 		}
-		return
+		return "noservice"
 	}
-	switch {
-	case t.space == "":
-		if t.loading && !t.loaded {
-			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-		} else if len(t.spaces) == 0 && t.err != "" && !t.loaded {
-			a.tasksLoadRetry()
-		} else if len(t.spaces) == 0 {
-			a.tasksEmptyState(S("tasks.spaces.empty"), S("tasks.spaces.new"), func() {
-				t.managing = true
-				a.openSpaceForm("new")
-			})
-		} else {
-			ui.Text(S("tasks.selectSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-		}
-	case len(t.list) == 0 && t.err != "" && !t.loaded && !t.loading:
-		a.tasksLoadRetry()
-	case len(t.list) == 0 && !t.loading:
-		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
-	default:
-		a.tasksFilterRow(t)
-		visible := a.filteredTasks(t)
+	if t.space == "" {
 		switch {
 		case t.loading && !t.loaded:
+			return "spaceloading"
+		case len(t.spaces) == 0 && t.err != "" && !t.loaded:
+			return "spaceerror"
+		case len(t.spaces) == 0:
+			return "spaceempty"
+		default:
+			return "spaceselect"
+		}
+	}
+	if len(t.list) == 0 && t.err != "" && !t.loaded && !t.loading {
+		return "listerror"
+	}
+	if len(t.list) == 0 && !t.loading {
+		return "listempty"
+	}
+	return "content|" + string(t.env) + "|" + t.space + "|" + effectiveTasksView(t.view)
+}
+
+// tasksMainBody is the centre column's ticket area for a space.
+func (a *App) tasksMainBody(t *tasksOverview) {
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		tt := a.tasks
+		if tt == nil {
+			return ""
+		}
+		return a.tasksMainBranch(tt)
+	}, func(branch string) {
+		tt := a.tasks
+		if tt == nil {
+			return
+		}
+		switch branch {
+		case "noenv":
+			ui.Text(S("tasks.noEnv")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+			return
+		case "checking":
+			ui.Text(S("tasks.checking")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			return
+		case "noservice":
+			ui.Text(S("tasks.noService")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+			return
+		case "spaceloading":
 			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-		case len(visible) == 0 && len(t.list) > 0:
-			ui.Column().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space24, 0)).Children(func() {
-				ui.Text(S("tasks.noMatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-				a.button(S("tasks.filter.clear")).OnClick(func() {
-					t.filter = ""
-					t.query = ""
-					if t.querySig != nil {
-						t.querySig.Set("")
+			return
+		case "spaceerror":
+			a.tasksLoadRetry()
+			return
+		case "spaceempty":
+			a.tasksEmptyState(S("tasks.spaces.empty"), S("tasks.spaces.new"), func() {
+				tt.managing = true
+				a.openSpaceForm("new")
+			})
+			return
+		case "spaceselect":
+			ui.Text(S("tasks.selectSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			return
+		case "listerror":
+			a.tasksLoadRetry()
+			return
+		case "listempty":
+			a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
+			return
+		}
+		a.tasksFilterRow(tt)
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			t := a.tasks
+			if t == nil {
+				return ""
+			}
+			return a.tasksListKey(t)
+		}, func(string) {
+			t := a.tasks
+			if t == nil {
+				return
+			}
+			a.tasksMainListResults(t)
+		})
+	})
+}
+
+// tasksMainListResults draws the filtered list or board for the main body.
+func (a *App) tasksMainListResults(t *tasksOverview) {
+	groups := make(map[tasks.State]ui.Element)
+	a.taskDropGroups = groups
+	a.taskCards = make(map[string]ui.Element)
+	a.taskViewport = ui.Element{}
+	visible := a.filteredTasks(t)
+	switch {
+	case t.loading && !t.loaded:
+		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+	case len(visible) == 0 && len(t.list) > 0:
+		ui.Column().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space24, 0)).Children(func() {
+			ui.Text(S("tasks.noMatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			a.button(S("tasks.filter.clear")).OnClick(func() {
+				t.filter = ""
+				t.query = ""
+				if t.querySig != nil {
+					t.querySig.Set("")
+				}
+				a.refresh()
+			})
+		})
+	default:
+		if effectiveTasksView(t.view) == "board" {
+			a.tasksBoard(t, visible)
+		} else {
+			if t.cardsScroll == nil {
+				t.cardsScroll = ui.NewScrollState()
+			}
+			queueNumbers := map[string]int{}
+			for i, tk := range a.queuedSiblings(t, "") {
+				queueNumbers[tk.ID] = i + 1
+			}
+			ui.ScrollView().Ref(&a.taskViewport).Key("tasks-cards").TrackScroll(t.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+					if t.sortKey != "" {
+						// An explicit ordering is global, so a flat list keeps it
+						// instead of hiding it behind lifecycle group headings.
+						for _, tk := range visible {
+							a.taskListCard(t, tk, queueNumbers[tk.ID])
+						}
+						return
 					}
-					a.refresh()
+					// Empty targets must not push the source out from under the pointer.
+					var empty []func()
+					for _, st := range taskStateOrder {
+						var group []tasks.Task
+						for _, tk := range visible {
+							if tk.State == st {
+								group = append(group, tk)
+							}
+						}
+						render := func() {
+							grp := ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
+							groups[st] = grp
+							grp.DrawOver(func(p *ui.Painter, r ui.Rect) { a.paintTaskDropWash(p, r, st) })
+							grp.Children(func() {
+								a.tasksGroupHeader(st, len(group))
+								for _, tk := range group {
+									a.taskDropSlot(st, tk.ID)
+									a.taskListCard(t, tk, queueNumbers[tk.ID])
+								}
+								a.taskDropSlot(st, "")
+							})
+						}
+						if len(group) > 0 {
+							render()
+						} else {
+							empty = append(empty, func() {
+								ui.Show(func() bool { return taskMoveAllowed(a.taskDropPreview.Get().from, st) }, func() {
+									ui.OnCleanup(func() { delete(groups, st) })
+									render()
+								})
+							})
+						}
+					}
+					for _, show := range empty {
+						show()
+					}
 				})
 			})
-		default:
-			if effectiveTasksView(t.view) == "board" {
-				a.tasksBoard(t, visible)
-			} else {
-				if t.cardsScroll == nil {
-					t.cardsScroll = ui.NewScrollState()
-				}
-				queueNumbers := map[string]int{}
-				for i, tk := range a.queuedSiblings(t, "") {
-					queueNumbers[tk.ID] = i + 1
-				}
-				ui.ScrollView().Ref(&a.taskViewport).Key("tasks-cards").TrackScroll(t.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-					ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-						if t.sortKey != "" {
-							// An explicit ordering is global, so a flat list keeps it
-							// instead of hiding it behind lifecycle group headings.
-							for _, tk := range visible {
-								a.taskListCard(t, tk, queueNumbers[tk.ID])
-							}
-							return
-						}
-						// Empty targets must not push the source out from under the pointer.
-						var empty []func()
-						for _, st := range taskStateOrder {
-							var group []tasks.Task
-							for _, tk := range visible {
-								if tk.State == st {
-									group = append(group, tk)
-								}
-							}
-							render := func() {
-								grp := ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(Space4), s.Radius(RadiusCard))
-								a.taskDropGroups[st] = grp
-								grp.DrawOver(func(p *ui.Painter, r ui.Rect) { a.paintTaskDropWash(p, r, st) })
-								grp.Children(func() {
-									a.tasksGroupHeader(st, len(group))
-									for _, tk := range group {
-										a.taskDropSlot(st, tk.ID)
-										a.taskListCard(t, tk, queueNumbers[tk.ID])
-									}
-									a.taskDropSlot(st, "")
-								})
-							}
-							if len(group) > 0 {
-								render()
-							} else {
-								empty = append(empty, func() {
-									ui.Show(func() bool { return taskMoveAllowed(a.taskDropPreview.Get().from, st) }, func() {
-										ui.OnCleanup(func() { delete(a.taskDropGroups, st) })
-										render()
-									})
-								})
-							}
-						}
-						for _, show := range empty {
-							show()
-						}
-					})
-				})
-			}
 		}
 	}
 }
@@ -5547,7 +5723,11 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 						in.Placeholder(S("tasks.field.titleOptional"))
 						in.Label(S("tasks.field.titleOptional"))
 						in.Element = in.Element.Style(s.Width(s.Fill))
-						in.AutoFocus()
+						if !a.phone() {
+							// On phones the keyboard opens from a tap only; an
+							// autofocus would pop it before the person picks a field.
+							in.AutoFocus()
+						}
 					})
 				}
 				prioColumn := func() {
@@ -5591,7 +5771,7 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 						t.newAgentID = id
 					}
 				})
-				a.taskSelectField("tasks.field.agent", agentSig, func() []string { return a.agentOptionLabels(t) })
+				a.taskSelectField("tasks.field.agent", agentSig, func() []string { a.rev.Get(); return a.agentOptionLabels(t) })
 				auto := ui.NewSignal(t.autoStart)
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
 					ui.Checkbox(auto, S("tasks.create.autoStart")).Style(s.FontSize(12))
@@ -5602,6 +5782,7 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 		})
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			create := a.primaryButton(S("tasks.create")).Disabled(func() bool {
+				a.rev.Get()
 				if t.createBusy {
 					return true
 				}
@@ -5618,7 +5799,7 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 			create.OnClick(func() {
 				a.createTask()
 			})
-			a.button(S("tasks.cancel")).Disabled(t.createBusy).OnClick(func() {
+			a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return t.createBusy }).OnClick(func() {
 				a.closeTaskCreate()
 			})
 		})
@@ -5883,14 +6064,25 @@ func (a *App) taskEditForm(t *tasksOverview) {
 						tf.AgentID = id
 					}
 				})
-				a.taskSelectField("tasks.field.agent", agentSig, func() []string { return a.agentOptionLabels(t) })
-				a.taskDepsField(t.list, &tf.Deps, tf.ID)
+				a.taskSelectField("tasks.field.agent", agentSig, func() []string { a.rev.Get(); return a.agentOptionLabels(t) })
+				ui.DynamicOn(func() string {
+					a.rev.Get()
+					var kb strings.Builder
+					for _, tk := range t.list {
+						if tk.ID != tf.ID && tk.State != tasks.StateCanceled && tk.State != tasks.StateDone {
+							fmt.Fprintf(&kb, "%s:%s:%s;", tk.ID, tk.State, tk.Title)
+						}
+					}
+					return kb.String()
+				}, func(string) {
+					a.taskDepsField(t.list, &tf.Deps, tf.ID)
+				})
 			})
 		})
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			save := a.primaryButton(S("tasks.save")).Disabled(tf.busy)
+			save := a.primaryButton(S("tasks.save")).Disabled(func() bool { a.rev.Get(); return tf.busy })
 			save.OnClick(func() { a.saveTaskEdit() })
-			a.button(S("tasks.cancel")).Disabled(tf.busy).OnClick(func() { a.closeTaskEdit() })
+			a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return tf.busy }).OnClick(func() { a.closeTaskEdit() })
 		})
 	})
 }
@@ -7481,7 +7673,7 @@ func (a *App) tasksAgentForm(t *tasksOverview) {
 				name.Placeholder(S("tasks.agent.name"))
 				a.spaceField("tasks.agent.name", name)
 				a.taskSelectField("tasks.agent.kind", kindSig, func() []string { return agentKinds })
-				model := a.taskSuggestions(modelSig, func() []string { return t.agentModels })
+				model := a.taskSuggestions(modelSig, func() []string { a.rev.Get(); return t.agentModels })
 				model.Label(S("tasks.agent.model")).Placeholder(S("tasks.space.modelDefault"))
 				model.Element = model.Element.Style(s.Width(s.Fill))
 				a.spaceField("tasks.agent.model", model)
@@ -7499,10 +7691,10 @@ func (a *App) tasksAgentForm(t *tasksOverview) {
 			})
 		})
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			save := a.primaryButton(S("tasks.agent.save")).Disabled(af.busy)
+			save := a.primaryButton(S("tasks.agent.save")).Disabled(func() bool { a.rev.Get(); return af.busy })
 			save.OnClick(func() { a.saveAgentForm() })
 			if t.agentEdit != "new" && af.ID != "" {
-				del := a.button(S("tasks.agent.delete")).Disabled(af.busy)
+				del := a.button(S("tasks.agent.delete")).Disabled(func() bool { a.rev.Get(); return af.busy })
 				del.OnClick(func() {
 					a.confirm = confirmState{
 						open:   true,
@@ -7514,7 +7706,7 @@ func (a *App) tasksAgentForm(t *tasksOverview) {
 					a.refresh()
 				})
 			}
-			a.button(S("tasks.cancel")).Disabled(af.busy).OnClick(func() {
+			a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return af.busy }).OnClick(func() {
 				a.closeAgentForm()
 			})
 		})
@@ -7643,9 +7835,64 @@ func (a *App) tasksSpacePicker(sf *spaceForm) {
 	})
 }
 
+// spacePickerKey covers the folder browser state shown under the directory
+// field, so opening/navigating it updates without remounting the whole form.
+func spacePickerKey(sf *spaceForm) string {
+	if sf == nil || !sf.picking {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%t|%s|%t|%s", sf.picking, sf.listDir, sf.listBusy, sf.listErr)
+	if sf.listing != nil {
+		fmt.Fprintf(&b, "|%s|%s", sf.listing.Dir, sf.listing.Parent)
+		for _, e := range sf.listing.Entries {
+			fmt.Fprintf(&b, ";%s:%t", e.Name, e.IsRepo)
+		}
+	}
+	return b.String()
+}
+
+// spaceRepoExtraKey covers the asynchronous repository inspection results and
+// branch list shown beside the directory field.
+func spaceRepoExtraKey(sf *spaceForm) string {
+	if sf == nil {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%t|%s|%t|%t", sf.inspectBusy, sf.inspectErr, sf.branchTouched, sf.Isolation != "direct")
+	if sf.repo != nil {
+		fmt.Fprintf(&b, "|repo:%t:%s:%d", sf.repo.IsRepo, sf.repo.Branch, len(sf.repo.Remotes))
+	}
+	fmt.Fprintf(&b, "|br:%s", strings.Join(sf.branches, ","))
+	fmt.Fprintf(&b, "|mdl:%s:%d:%t", sf.modelsFor, len(sf.models), sf.modelsBusy)
+	fmt.Fprintf(&b, "|ag:%s", sf.AgentID)
+	return b.String()
+}
+
+// spaceBotExtrasKey covers the assigned-agent summary and custom kind/model
+// fields visibility in the Bot card.
+func (a *App) spaceBotExtrasKey(t *tasksOverview, sf *spaceForm) string {
+	if sf == nil {
+		return ""
+	}
+	assigned, ok := a.taskAgentByID(t, sf.AgentID)
+	return fmt.Sprintf("%t|%s|%s|%s|%s", ok, assigned.Kind, assigned.Model, assigned.Args, sf.AgentID)
+}
+
+// spaceExtraCountKey covers the collapsed advanced-section summary count.
+func spaceExtraCountKey(sf *spaceForm) string {
+	if sf == nil {
+		return ""
+	}
+	return fmt.Sprintf("%d|%t|%t|%s|%s|%s", spaceAdvancedCount(sf), sf.AutoSchedule, sf.AutoRetry, sf.TimeoutSeconds, sf.Setup, sf.Verify+sf.Cleanup)
+}
+
 // tasksSpaceForm renders the create/edit form: repository, bot, workspace
 // instructions, execution/delivery, and a collapsed advanced section for the
-// operator settings (hooks, retries, scheduling and timeout).
+// operator settings (hooks, retries, scheduling and timeout). Every field is a
+// signal and asynchronous parts (folder browser, repository inspection,
+// branches, model catalog, assigned agent) update through small DynamicOn
+// regions, so the form stays mounted while typing, polling and resizing.
 func (a *App) tasksSpaceForm(t *tasksOverview) {
 	sf := t.sf
 	if sf == nil {
@@ -7837,30 +8084,41 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 					dirRow.ReparentTo(dirField)
 					dirField.Children(func() {
 						a.spaceHint(S("tasks.space.dirHint"))
-						ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-							inspectLabel := S("tasks.space.inspect")
-							if sf.inspectBusy {
-								inspectLabel = S("tasks.loading")
-							}
-							inspect := a.button(inspectLabel).Disabled(sf.inspectBusy)
-							inspect.OnClick(func() {
-								a.inspectSpaceDir()
-							})
-							if sf.repo != nil && sf.repo.IsRepo {
-								a.spaceHint(S("tasks.space.repoOk") + " · " + sf.repo.Branch)
-							}
-							if sf.repo != nil && !sf.repo.IsRepo {
-								a.spaceHint(S("tasks.space.notRepo"))
-								initBtn := a.button(S("tasks.space.init")).Disabled(sf.inspectBusy)
-								initBtn.OnClick(func() {
-									a.initSpaceDir()
+						ui.DynamicOn(func() string {
+							a.rev.Get()
+							return spaceRepoExtraKey(sf)
+						}, func(string) {
+							ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+								inspectLabel := S("tasks.space.inspect")
+								if sf.inspectBusy {
+									inspectLabel = S("tasks.loading")
+								}
+								inspect := a.button(inspectLabel).Disabled(func() bool { a.rev.Get(); return sf.inspectBusy })
+								inspect.OnClick(func() {
+									a.inspectSpaceDir()
 								})
-							}
+								if sf.repo != nil && sf.repo.IsRepo {
+									a.spaceHint(S("tasks.space.repoOk") + " · " + sf.repo.Branch)
+								}
+								if sf.repo != nil && !sf.repo.IsRepo {
+									a.spaceHint(S("tasks.space.notRepo"))
+									initBtn := a.button(S("tasks.space.init")).Disabled(func() bool { a.rev.Get(); return sf.inspectBusy })
+									initBtn.OnClick(func() {
+										a.initSpaceDir()
+									})
+								}
+							})
 						})
 					})
-					if sf.picking {
+					ui.DynamicOn(func() string {
+						a.rev.Get()
+						return spacePickerKey(sf)
+					}, func(key string) {
+						if key == "" {
+							return
+						}
 						a.tasksSpacePicker(sf)
-					}
+					})
 					nameColumn := func() {
 						name := a.formInput(nameSig)
 						name.Placeholder(S("tasks.space.name"))
@@ -7870,7 +8128,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 						})
 					}
 					branchColumn := func() {
-						branch := a.taskSuggestions(branchSig, func() []string { return sf.branches })
+						branch := a.taskSuggestions(branchSig, func() []string { a.rev.Get(); return sf.branches })
 						branch.Label(S("tasks.space.branch")).Placeholder(S("tasks.space.branch"))
 						branch.Element = branch.Element.Style(s.Width(s.Fill))
 						branchField := a.spaceField("tasks.space.branch", branch)
@@ -7917,58 +8175,81 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 						}
 					})
 					ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-						pickField := a.taskSelectField("tasks.space.botPicker", agentPickSig, func() []string { return a.agentOptionLabels(t) })
+						pickField := a.taskSelectField("tasks.space.botPicker", agentPickSig, func() []string { a.rev.Get(); return a.agentOptionLabels(t) })
 						pickField.Children(func() {
 							a.spaceHint(S("tasks.space.agentCustomHint"))
 						})
 					})
-					assigned, hasAssigned := a.taskAgentByID(t, sf.AgentID)
-					if hasAssigned {
-						summary := assigned.Kind
-						if assigned.Model != "" {
-							summary += " · " + assigned.Model
-						}
-						if assigned.Args != "" {
-							summary += " · " + assigned.Args
-						}
-						if summary != "" {
-							a.spaceHint(summary)
-						}
-					} else {
-						agentColumn := func() {
-							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-								agent := a.taskSuggestions(agentSig, func() []string { return taskAgentChoices })
-								agent.Label(S("tasks.space.agentKind")).Placeholder(S("tasks.space.agentKind"))
-								agent.Element = agent.Element.Style(s.Width(s.Fill))
-								agentField := a.spaceField("tasks.space.agentKind", agent)
-								agentField.Children(func() {
-									a.spaceHint(S("tasks.space.agentHint"))
+					ui.DynamicOn(func() string {
+						a.rev.Get()
+						return a.spaceBotExtrasKey(t, sf)
+					}, func(string) {
+						assigned, hasAssigned := a.taskAgentByID(t, sf.AgentID)
+						if hasAssigned {
+							summary := assigned.Kind
+							if assigned.Model != "" {
+								summary += " · " + assigned.Model
+							}
+							if assigned.Args != "" {
+								summary += " · " + assigned.Args
+							}
+							if summary != "" {
+								a.spaceHint(summary)
+							}
+						} else {
+							agentColumn := func() {
+								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+									agent := a.taskSuggestions(agentSig, func() []string { return taskAgentChoices })
+									agent.Label(S("tasks.space.agentKind")).Placeholder(S("tasks.space.agentKind"))
+									agent.Element = agent.Element.Style(s.Width(s.Fill))
+									agentField := a.spaceField("tasks.space.agentKind", agent)
+									agentField.Children(func() {
+										a.spaceHint(S("tasks.space.agentHint"))
+									})
 								})
-							})
-						}
-						modelColumn := func() {
-							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-								model := a.taskSuggestions(modelSig, func() []string { return sf.models })
-								model.Label(S("tasks.space.model")).Placeholder(S("tasks.space.modelDefault"))
-								model.Element = model.Element.Style(s.Width(s.Fill))
-								modelField := a.spaceField("tasks.space.model", model)
-								modelField.Children(func() {
-									hint := S("tasks.space.modelHint")
-									if sf.modelsBusy {
-										hint += " " + S("tasks.loading")
-									}
-									a.spaceHint(hint)
+							}
+							modelColumn := func() {
+								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+									model := a.taskSuggestions(modelSig, func() []string { a.rev.Get(); return sf.models })
+									model.Label(S("tasks.space.model")).Placeholder(S("tasks.space.modelDefault"))
+									model.Element = model.Element.Style(s.Width(s.Fill))
+									modelField := a.spaceField("tasks.space.model", model)
+									modelField.Children(func() {
+										ui.DynamicOn(func() string {
+											a.rev.Get()
+											return fmt.Sprintf("%t|%s|%d", sf.modelsBusy, sf.modelsFor, len(sf.models))
+										}, func(string) {
+											hint := S("tasks.space.modelHint")
+											if sf.modelsBusy {
+												hint += " " + S("tasks.loading")
+											}
+											a.spaceHint(hint)
+										})
+									})
 								})
-							})
+							}
+							twoCol(agentColumn, modelColumn)
 						}
-						twoCol(agentColumn, modelColumn)
+					})
+					ui.DynamicOn(func() string {
+						a.rev.Get()
+						_, hasAssigned := a.taskAgentByID(t, sf.AgentID)
+						if hasAssigned {
+							return ""
+						}
+						return sf.AgentID
+					}, func(string) {
+						_, hasAssigned := a.taskAgentByID(t, sf.AgentID)
+						if hasAssigned {
+							return
+						}
 						args := a.formInput(argsSig)
 						args.Placeholder(S("tasks.space.argsPlaceholder"))
 						argsField := a.spaceField("tasks.space.args", args)
 						argsField.Children(func() {
 							a.spaceHint(S("tasks.space.argsHint"))
 						})
-					}
+					})
 					// Reply language: optional; when set the task prompt pins the
 					// bot's answers to that language.
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(360)).Children(func() {
@@ -7997,17 +8278,17 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				a.spaceCard("tasks.section.run", func() {
 					isolationColumn := func() {
 						ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-							isoField := a.taskSelectField("tasks.space.isolation", isoSig, func() []string {
-								if noGit() {
-									return []string{S("tasks.isolation.direct")}
-								}
-								return []string{S("tasks.isolation.direct"), S("tasks.isolation.worktree")}
-							})
+							isoField := a.taskSelectField("tasks.space.isolation", isoSig, func() []string { a.rev.Get(); return a.spaceIsolationOptions() })
 							isoField.Children(func() {
 								a.spaceHint(S("tasks.space.isolationHint"))
-								if noGit() {
-									a.spaceHint(S("tasks.space.isolationNeedsGit"))
-								}
+								ui.DynamicOn(func() string {
+									a.rev.Get()
+									return fmt.Sprintf("%t|%t", sf.repo != nil, sf.repo != nil && !sf.repo.IsRepo)
+								}, func(string) {
+									if noGit() {
+										a.spaceHint(S("tasks.space.isolationNeedsGit"))
+									}
+								})
 							})
 						})
 					}
@@ -8051,9 +8332,15 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 						})
 					}
 					twoCol(autoMergeColumn, autoPushTargetColumn)
-					if sf.repo != nil && sf.repo.IsRepo && len(sf.repo.Remotes) == 0 {
-						a.spaceHint(S("tasks.space.autoPushNoRemote"))
-					}
+					ui.DynamicOn(func() string {
+						a.rev.Get()
+						noRemote := sf.repo != nil && sf.repo.IsRepo && len(sf.repo.Remotes) == 0
+						return fmt.Sprintf("%t", noRemote)
+					}, func(string) {
+						if sf.repo != nil && sf.repo.IsRepo && len(sf.repo.Remotes) == 0 {
+							a.spaceHint(S("tasks.space.autoPushNoRemote"))
+						}
+					})
 				})
 
 				// Advanced: operator settings, folded away by default so the
@@ -8076,11 +8363,16 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 							s.Grow(1), s.MinWidth(0),
 						)
 						if !open {
-							if n := spaceAdvancedCount(sf); n > 0 {
-								ui.Text(fmt.Sprintf(S("tasks.space.advancedCount"), n)).Style(
-									s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true),
-								)
-							}
+							ui.DynamicOn(func() string {
+								a.rev.Get()
+								return spaceExtraCountKey(sf)
+							}, func(string) {
+								if n := spaceAdvancedCount(sf); n > 0 {
+									ui.Text(fmt.Sprintf(S("tasks.space.advancedCount"), n)).Style(
+										s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true),
+									)
+								}
+							})
 						}
 					})
 					if !open {
@@ -8137,15 +8429,25 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 			})
 		})
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			save := a.primaryButton(S("tasks.spaces.save")).Disabled(sf.busy)
+			save := a.primaryButton(S("tasks.spaces.save")).Disabled(func() bool { a.rev.Get(); return sf.busy })
 			save.OnClick(func() {
 				a.saveSpace()
 			})
-			a.button(S("tasks.cancel")).Disabled(sf.busy).OnClick(func() {
+			a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return sf.busy }).OnClick(func() {
 				a.closeSpaceForm()
 			})
 		})
 	})
+}
+
+// spaceIsolationOptions lists the isolation choices; the folder browser and
+// repository inspection may turn the worktree option off.
+func (a *App) spaceIsolationOptions() []string {
+	sf := a.tasks.sf
+	if sf != nil && sf.repo != nil && !sf.repo.IsRepo {
+		return []string{S("tasks.isolation.direct")}
+	}
+	return []string{S("tasks.isolation.direct"), S("tasks.isolation.worktree")}
 }
 
 // spaceAdvancedCount reports how many advanced settings differ from the

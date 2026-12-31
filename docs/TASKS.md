@@ -254,7 +254,17 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   背板不做模糊（`overlayBackBlur(modal, false)`），只用 scrim；桌面的新建/编辑/空间表单从
   「整页替换」改成浮在窗口上的卡片（桌面 560–620 宽，滚动组件独立），背后的列表/详情不动。
 - **为什么输入框以前会跳**：表单签名里带进了标题/名字等文本框的值，每打一个字整页重建；
-  表单卡片只按「哪张卡 + 忙碌/报错」定 key，输入内容不进 key。
+  表单卡片只按「哪张卡 + 忙碌/报错」定 key，输入内容不进 key。手机端还有两个额外根因：整页
+  `tasksPageContent` 仍按 `tasksSignature()` 重建（3 秒轮询刷新 host 计数、选择交付方式/Agent、
+  仓库检查、模型目录变化都会换掉 TextArea 的平台 text client），重建后标题输入框的 `AutoFocus`
+  又把焦点抢回标题；窗口 `navKey` 带了 `Height`，键盘弹出/Android surface 缩放同样重建整页。
+  现在手机创建/编辑/空间/Agent 表单的页面壳只按「表单种类 + 任务/空间/Agent id」定 key，
+  轮询数据、选择器和键盘高度变化只在各自的 `DynamicOn` 小区域里更新；桌面表单卡片同理只按
+  卡片种类/任务 id 定 key；标题 `AutoFocus` 在手机端关闭（键盘只由点按弹出）。任务搜索框也从
+  `tasksSignature` 中移出，列表结果单独按「签名 + query」更新，输入/组合态不再被重建打断。
+  门禁 `TestPhoneTaskCreateFormKeepsBodyInputAcrossRefreshAndKeyboard`、
+  `TestTasksSearchKeepsInputAcrossTypingAndRefresh`、
+  `TestTaskFormsKeepFocusedInputsAcrossSelectionsAndRefresh`。
 - **任务详情底部输入框为什么不用单行 `TextInput`**：它是给 Bot 的消息编辑器，和对话 composer 同一套交互：
   有界原生 `TextArea`（1–8 行，随文本增长并在内部滚动），默认 Enter 换行、Ctrl/⌘+Enter 发送，并遵循
   「回车发送消息」偏好；提交取原生编辑器当前文本（`key.Text()`），不等下一次绑定。单行 `TextInput` 的
@@ -266,7 +276,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   现在抽屉外壳只按打开的 task id 定 key、手机详情页在该分支用稳定的 `phone-detail|<id>` key，
   正文与追问各自用 `DynamicOn`（追问 key 只看 task、动作、忙碌、报错、Enter 偏好，不看轮询数据），
   像对话 composer 一样保活。门禁 `TestTaskDetailComposerSurvivesTaskRefresh`（桌面 + 手机）。
-- 手机端表单仍是整页（移动端惯例），桌面端为对话框；两边共用表单构建函数。
+- 手机端表单仍是整页（移动端惯例），桌面端为对话框；两边共用表单构建函数，输入框在轮询、选择器变化和键盘缩放期间保持挂载。
 
 ## ADR-14 自动续跑、会话/工作区复用与 Agent 模型配置（tasks12）
 

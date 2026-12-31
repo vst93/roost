@@ -84,29 +84,112 @@ func (a *App) tasksPhoneFormShell(title string, back func(), body func()) {
 // tasksPhoneHome draws the task space home: a bottom-heavy page with a
 // single thumb-high top bar (space, scheduler counts and keys), the view
 // switch, a compact search/filter row and the tickets. The tickets own the
-// rest of the screen.
+// rest of the screen. The top bar, view switch and body update in their own
+// dynamic regions so polling never remounts the search field.
 func (a *App) tasksPhoneHome(t *tasksOverview) {
 	outer := ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space4),
 		s.Padding(phoneTasksPadTop, phoneTasksPadX, 0, phoneTasksPadX), s.Background(a.pal.conversationCanvas()),
 	)
 	outer.Children(func() {
-		a.tasksPhoneTopBar(t)
-		if t.err != "" {
-			ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
-		}
-		if t.phoneHasViewSwitch() {
-			a.tasksPhoneViewSwitch(t)
-		}
-		switch {
-		case t.view == "queue":
-			a.tasksQueue(t)
-		case t.view == "inbox":
-			a.tasksInbox(t)
-		default:
-			a.tasksPhoneSpaceList(t)
-		}
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			tt := a.tasks
+			if tt == nil {
+				return ""
+			}
+			active, queued, paused, hasStats := tasksPhoneStats(tt)
+			return fmt.Sprintf("%s|%s|%t|%d|%d|%t|%t|%t|%s|%s|%d",
+				tt.space, tt.spacesName(tt.space), tt.err != "", active, queued, paused, hasStats,
+				tt.host != nil && tt.host.Paused, tt.hostErr, tt.view, tt.inboxCounts.Open)
+		}, func(string) {
+			tt := a.tasks
+			if tt == nil {
+				return
+			}
+			a.tasksPhoneTopBar(tt)
+			if tt.err != "" {
+				ui.Text(S("tasks.error")+": "+tt.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
+			}
+			if tt.phoneHasViewSwitch() {
+				a.tasksPhoneViewSwitch(tt)
+			}
+		})
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			tt := a.tasks
+			if tt == nil {
+				return ""
+			}
+			switch tt.view {
+			case "queue", "inbox":
+				return a.tasksListKey(tt)
+			}
+			return a.tasksPhoneSpaceListKey(tt)
+		}, func(string) {
+			tt := a.tasks
+			if tt == nil {
+				return
+			}
+			switch tt.view {
+			case "queue":
+				a.tasksQueue(tt)
+			case "inbox":
+				a.tasksInbox(tt)
+			default:
+				a.tasksPhoneSpaceList(tt)
+			}
+		})
 	})
+}
+
+func (t *tasksOverview) spacesName(id string) string {
+	if t == nil {
+		return ""
+	}
+	for _, sp := range t.spaces {
+		if sp.ID == id {
+			if sp.Name != "" {
+				return sp.Name
+			}
+			return sp.ID
+		}
+	}
+	return ""
+}
+
+// tasksPhoneSpaceListKey tells which static branch the phone space area shows;
+// list contents flow through the nested results region.
+func (a *App) tasksPhoneSpaceListKey(t *tasksOverview) string {
+	if len(a.taskEnvs()) == 0 {
+		return "noenv"
+	}
+	if len(a.usableTaskEnvs()) == 0 && !a.tasksHasSnapshot(t) {
+		checking := false
+		for _, e := range a.taskEnvs() {
+			if !a.taskCaps[e.Source].Checked {
+				checking = true
+				break
+			}
+		}
+		if checking {
+			return "checking"
+		}
+		return "noservice"
+	}
+	if t.space == "" {
+		return "spaces|" + string(t.env)
+	}
+	if t.loading && !t.loaded {
+		return "loading|" + string(t.env) + "|" + t.space
+	}
+	if len(t.list) == 0 && t.err != "" && !t.loaded {
+		return "listerror|" + string(t.env) + "|" + t.space
+	}
+	if len(t.list) == 0 {
+		return "listempty|" + string(t.env) + "|" + t.space
+	}
+	return "content|" + string(t.env) + "|" + t.space + "|" + effectiveTasksView(t.view)
 }
 
 func (t *tasksOverview) phoneHasViewSwitch() bool {
@@ -186,7 +269,7 @@ func (a *App) tasksPhonePauseButton(t *tasksOverview) {
 	if paused {
 		glyph, label = "play", S("tasks.host.resume")
 	}
-	btn := a.glassIconSquare(glyph, label, a.actionSize()).Disabled(t.hostBusy)
+	btn := a.glassIconSquare(glyph, label, a.actionSize()).Disabled(func() bool { a.rev.Get(); return t.hostBusy })
 	btn.OnClick(func() {
 		if t.hostBusy {
 			return
@@ -265,12 +348,9 @@ func (a *App) tasksPhoneViewSwitch(t *tasksOverview) {
 
 // tasksPhoneFilterRow collapses the desktop filter chips into a search
 // capsule and one filter menu key, with the board display key when the board
-// is showing. Everything stays on one row.
+// is showing. The search field stays mounted across polling/typing; the
+// controls around it follow data refreshes in their own dynamic region.
 func (a *App) tasksPhoneFilterRow(t *tasksOverview) {
-	counts := map[tasks.State]int{}
-	for _, tk := range t.list {
-		counts[tk.State]++
-	}
 	if t.querySig == nil {
 		t.querySig = ui.NewSignal(t.query)
 	}
@@ -288,15 +368,33 @@ func (a *App) tasksPhoneFilterRow(t *tasksOverview) {
 		if search != nil {
 			search.Element = search.Element.Style(s.Height(phoneTasksControlH), s.MinHeight(phoneTasksControlH))
 		}
-		filterBtn := a.glassIconSquare("filter", S("tasks.filter"), phoneTasksControlH)
-		if t.filter != "" {
-			filterBtn = filterBtn.Style(s.TextColor(a.pal.AccentText))
-		}
-		a.menuButton(filterBtn, a.tasksPhoneFilterMenu(t, counts))
-		a.tasksPhoneSortButton(t)
-		if effectiveTasksView(t.view) == "board" {
-			a.tasksBoardColumnsButton(t)
-		}
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			tt := a.tasks
+			if tt == nil {
+				return ""
+			}
+			sortKey, sortDir := a.taskSort()
+			return a.tasksFilterChipsKey(tt) + "|v:" + effectiveTasksView(tt.view) + "|s:" + sortKey + ":" + sortDir
+		}, func(string) {
+			tt := a.tasks
+			if tt == nil {
+				return
+			}
+			counts := map[tasks.State]int{}
+			for _, tk := range tt.list {
+				counts[tk.State]++
+			}
+			filterBtn := a.glassIconSquare("filter", S("tasks.filter"), phoneTasksControlH)
+			if tt.filter != "" {
+				filterBtn = filterBtn.Style(s.TextColor(a.pal.AccentText))
+			}
+			a.menuButton(filterBtn, a.tasksPhoneFilterMenu(tt, counts))
+			a.tasksPhoneSortButton(tt)
+			if effectiveTasksView(tt.view) == "board" {
+				a.tasksBoardColumnsButton(tt)
+			}
+		})
 	})
 }
 
@@ -334,66 +432,117 @@ func (a *App) tasksPhoneFilterMenu(t *tasksOverview, counts map[tasks.State]int)
 }
 
 // tasksPhoneSpaceList draws the space list when none is chosen, or the ticket
-// cards for the chosen space.
+// cards for the chosen space. The search/filter row stays mounted while the
+// list and board results update dynamically below it.
 func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
-	switch {
-	case len(a.taskEnvs()) == 0:
-		ui.Text(S("tasks.noEnv")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-		return
-	case len(a.usableTaskEnvs()) == 0 && !a.tasksHasSnapshot(t):
-		checking := false
-		for _, e := range a.taskEnvs() {
-			if !a.taskCaps[e.Source].Checked {
-				checking = true
-				break
-			}
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		tt := a.tasks
+		if tt == nil {
+			return ""
 		}
-		if checking {
+		return a.tasksPhoneSpaceListKey(tt)
+	}, func(branch string) {
+		tt := a.tasks
+		if tt == nil {
+			return
+		}
+		switch branch {
+		case "noenv":
+			ui.Text(S("tasks.noEnv")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
+			return
+		case "checking":
 			ui.Text(S("tasks.checking")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-		} else {
+			return
+		case "noservice":
 			ui.Text(S("tasks.noService")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-		}
-		return
-	}
-	if t.space == "" {
-		ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, Space12, 0)).Children(func() {
-				if t.loading && !t.loaded {
-					ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			return
+		case "", "spaces":
+			ui.DynamicOn(func() string {
+				a.rev.Get()
+				t := a.tasks
+				if t == nil {
+					return ""
+				}
+				return a.tasksSignature()
+			}, func(string) {
+				t := a.tasks
+				if t == nil {
 					return
 				}
-				if len(t.spaces) == 0 && t.err != "" && !t.loaded {
-					a.tasksLoadRetry()
-					return
-				}
-				if len(t.spaces) == 0 {
-					a.tasksEmptyState(S("tasks.spaces.empty"), S("tasks.spaces.new"), func() {
-						t.managing = true
-						a.openSpaceForm("new")
-					})
-					return
-				}
-				ui.Text(S("tasks.selectSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-				for _, sp := range t.spaces {
-					if sp.Archived && !t.managing {
-						continue
-					}
-					sp := sp
-					a.tasksSpaceCard(t, sp)
-				}
+				a.tasksPhoneSpaceListSpaces(t)
 			})
+			return
+		case "loading":
+			ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			return
+		case "listerror":
+			a.tasksLoadRetry()
+			return
+		case "listempty":
+			a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
+			return
+		}
+		a.tasksPhoneFilterRow(tt)
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			t := a.tasks
+			if t == nil {
+				return ""
+			}
+			return a.tasksListKey(t) + "|v:" + effectiveTasksView(t.view)
+		}, func(string) {
+			t := a.tasks
+			if t == nil {
+				return
+			}
+			a.tasksPhoneResults(t)
 		})
-		return
+	})
+}
+
+// tasksPhoneSpaceListSpaces draws the space cards (or the empty/error note).
+func (a *App) tasksPhoneSpaceListSpaces(t *tasksOverview) {
+	ui.ScrollView().Key("tasks-cards").TrackScroll(a.tasks.cardsScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, Space12, 0)).Children(func() {
+			if t.loading && !t.loaded {
+				ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+				return
+			}
+			if len(t.spaces) == 0 && t.err != "" && !t.loaded {
+				a.tasksLoadRetry()
+				return
+			}
+			if len(t.spaces) == 0 {
+				a.tasksEmptyState(S("tasks.spaces.empty"), S("tasks.spaces.new"), func() {
+					t.managing = true
+					a.openSpaceForm("new")
+				})
+				return
+			}
+			ui.Text(S("tasks.selectSpace")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+			for _, sp := range t.spaces {
+				if sp.Archived && !t.managing {
+					continue
+				}
+				sp := sp
+				a.tasksSpaceCard(t, sp)
+			}
+		})
+	})
+}
+
+// tasksPhoneResults draws the filtered card list or board for the chosen
+// phone space.
+func (a *App) tasksPhoneResults(t *tasksOverview) {
+	if t.boardScroll == nil {
+		t.boardScroll = ui.NewScrollState()
 	}
-	a.tasksPhoneFilterRow(t)
+	if t.columnScroll == nil {
+		t.columnScroll = make(map[tasks.State]*ui.ScrollState)
+	}
 	visible := a.filteredTasks(t)
 	switch {
-	case t.loading && !t.loaded:
-		ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
-	case len(t.list) == 0 && t.err != "" && !t.loaded:
-		a.tasksLoadRetry()
-	case len(t.list) == 0:
-		a.tasksEmptyState(S("tasks.empty"), S("tasks.new"), func() { a.openTaskCreate() })
 	case len(visible) == 0:
 		ui.Column().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space24, 0)).Children(func() {
 			ui.Text(S("tasks.noMatch")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
