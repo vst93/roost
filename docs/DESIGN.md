@@ -426,6 +426,12 @@ unlisted或回列表不套用此解释；结果为空时不出现，因为空状
 Clear只重置filters/侧栏offset，不切target、写local、展开bucket或滚动正文。
 摘要用固定key单一Column，inactive Hidden；不能通过条件插入兄弟节点破坏后续query/checkbox原生身份、焦点和Undo。
 
+### Desktop settings layout
+
+The desktop settings page fills the window as two panes: a 240-point navigation rail on the left edge below the full-width title bar, and the content pane taking the rest of the width. The rail sits one step below the canvas and is separated by a hairline; the content pane scrolls on the window's own right edge, so its scrollbar is never trapped inside a width-capped middle column. Each page's column is capped at 720 points and centred inside the content pane, with 32-point padding, so a wide window reads as a settings window rather than a narrow strip.
+
+Inside a page, settings are grouped by job under a section heading and one shared card per group (a folded surface on the desktop, liquid glass on a phone): General owns Language & behavior, Tasks (with its runtime status inside the same group) and Updates; Appearance owns Display and Sidebar modules; Chat owns Replies and Prompt history; Terminal owns its single group; the source editor groups Connection and Authentication. Navigation groups stay Preferences, Sources, Sharing, then About.
+
 ### Compact settings
 
 Below 720 available DIPs, show either source navigation or settings content, not a fixed sidebar squeezing a form. Sources is explicit; Back/Escape first returns from navigation to the current form. Preserve the editor ancestry with stable keys and Hidden: layout changes and selecting the current source/category must not clear unsaved fields or trigger discovery/reconnection. Wider settings retain two independent panes. Compact source controls/actions are at least 44 DIPs, source rows 56; kind selection is a native dropdown. Keep the existing grayscale/native look; no animation or decorative redesign. Android rotation rendering remains a separate known limitation, not a passed responsive-layout claim.
