@@ -304,3 +304,113 @@ func TestSourceFilterPanelSelectsSeveral(t *testing.T) {
 		t.Fatalf("source filter chose %v, want both A and B", got)
 	}
 }
+
+// The desktop settings page fills the window: the navigation rail hugs the
+// window's left edge, the content column is capped and centred in the rest of
+// the window, and the page scrollbar rides the window's right edge instead of a
+// width-capped box in the middle.
+func TestDesktopSettingsFillTheWindowWithTheScrollbarAtTheEdge(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.Close)
+	a.openSettings()
+	for _, tc := range []struct {
+		w, h float32
+	}{
+		{1240, 820},
+		{1680, 1050},
+	} {
+		tt := ui.NewTester(a.View, tc.w, tc.h)
+		tt.Frame()
+		nav, ok := tt.AccessByRole(ui.RoleButton, S("settings.general"))
+		if !ok {
+			t.Fatalf("%g: navigation entry missing", tc.w)
+		}
+		if nav.Bounds.X >= Space24 {
+			t.Fatalf("%g: navigation rail is not flush to the left edge: %+v", tc.w, nav.Bounds)
+		}
+		group, ok := tt.Find(S("settings.groupPreferences"))
+		if !ok || group.X >= Space24 {
+			t.Fatalf("%g: navigation group heading is not on the left rail: %+v", tc.w, group)
+		}
+		heading, ok := tt.AccessByRole(ui.RoleHeading, S("settings.general"))
+		if !ok {
+			t.Fatalf("%g: page heading missing", tc.w)
+		}
+		wantX := settingsSidebarWidth + (tc.w-settingsSidebarWidth-settingsContentWidth)/2 + Space32
+		if abs32(heading.Bounds.X-wantX) > 2 {
+			t.Fatalf("%g: page heading starts at %.1f, want %.1f", tc.w, heading.Bounds.X, wantX)
+		}
+		tt.Close()
+	}
+
+	// The scrollbar of a long page sits at the window's right edge, not at the
+	// edge of a narrower column inside the window.
+	a.showPreferences(settingsShortcutsPage)
+	tt := ui.NewTester(a.View, 1240, 500)
+	tt.SetPreferences(ui.Preferences{AlwaysShowScrollbars: true})
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	img := tt.Image()
+	canvas := a.pal.conversationCanvas()
+	nearEdge := 0
+	for x := 1230; x < 1240; x++ {
+		for y := 80; y < 480; y++ {
+			p := img.RGBAAt(x, y)
+			if absInt(int(p.R)-int(canvas.R))+absInt(int(p.G)-int(canvas.G))+absInt(int(p.B)-int(canvas.B)) > 6 {
+				nearEdge++
+			}
+		}
+	}
+	if nearEdge < 20 {
+		t.Fatalf("no scrollbar found at the window's right edge (%d differing pixels)", nearEdge)
+	}
+	tt.Close()
+}
+
+// The General page keeps task settings together under their own section: the
+// Tasks switch, its background toggle and the runtime status live in one card,
+// away from language and notification behavior.
+func TestGeneralSettingsGroupTasksTogether(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.Close)
+	a.openSettings()
+	tt := ui.NewTester(a.View, 1240, 1000)
+	tt.Frame()
+	taskHeading, ok := tt.AccessByRole(ui.RoleHeading, S("settings.tasks"))
+	if !ok {
+		t.Fatalf("Tasks section heading missing: %v", tt.Texts())
+	}
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, S("settings.tasks"))
+	if !ok {
+		t.Fatalf("Tasks switch missing: %v", tt.Texts())
+	}
+	bg, ok := tt.AccessByRole(ui.RoleSwitch, S("settings.tasksBackground"))
+	if !ok {
+		t.Fatalf("background Tasks switch missing: %v", tt.Texts())
+	}
+	runtime, ok := tt.Find(S("tasks.runtime.title"))
+	if !ok {
+		t.Fatalf("runtime status label missing: %v", tt.Texts())
+	}
+	if sw.Bounds.Y <= taskHeading.Bounds.Y || bg.Bounds.Y <= taskHeading.Bounds.Y || runtime.Y <= taskHeading.Bounds.Y {
+		t.Fatalf("Tasks rows sit above their section heading: heading=%+v switch=%+v bg=%+v runtime=%+v", taskHeading, sw.Bounds, bg.Bounds, runtime)
+	}
+	notify, ok := tt.AccessByRole(ui.RoleSwitch, S("settings.notifications"))
+	if !ok {
+		t.Fatalf("notifications switch missing: %v", tt.Texts())
+	}
+	if notify.Bounds.Y >= taskHeading.Bounds.Y {
+		t.Fatalf("notifications sit with the Tasks group: %+v", notify.Bounds)
+	}
+	// The runtime lines stay inside the Tasks card: the section heading is
+	// above the whole card, and the next section starts below the runtime row.
+	guide, ok := tt.AccessByRole(ui.RoleHeading, S("herdr.guideSettingsTitle"))
+	if !ok {
+		t.Fatal("herdr section heading missing")
+	}
+	if runtime.Y+runtime.H > guide.Bounds.Y {
+		t.Fatalf("runtime block leaked into the next section: runtime=%+v herdr=%+v", runtime, guide.Bounds)
+	}
+	tt.Close()
+}

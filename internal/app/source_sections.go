@@ -95,11 +95,17 @@ func (a *App) sourcesColumn() {
 	if compact {
 		pane.Style(style.Grow(1))
 	} else {
-		pane.Style(style.Width(settingsSidebarWidth), style.NoShrink(true), style.BorderWidth(0, 1, 0, 0), style.BorderColor(a.pal.Stroke))
+		// The navigation rail is a full-height pane against the window's left
+		// edge, one step below the content canvas and separated by a hairline.
+		pane.Style(
+			style.Width(settingsSidebarWidth), style.NoShrink(true),
+			style.Background(a.pal.Bg),
+			style.BorderWidth(0, 1, 0, 0), style.BorderColor(a.pal.Stroke),
+		)
 	}
 	pane.Children(func() {
 		ui.ScrollView().Key("settings-sidebar-scroll").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(Space16, Space12, Space24, Space12), style.Gap(Space8)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(Space16, Space16, Space24, Space16), style.Gap(Space8)).Children(func() {
 				ui.DynamicOn(func() string {
 					a.rev.Get()
 					// The selected destination is bound inside each button: the

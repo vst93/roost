@@ -180,7 +180,13 @@ func (a *App) settingsView() {
 				a.compactSettingsNavigation()
 			})
 		}
-		ui.Row().Key("settings-panes").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Align(style.Stretch)).Children(func() {
+		// The desktop page is a full-window two-pane layout: the navigation
+		// rail hugs the left edge of the window and the content pane fills the
+		// rest, its scrollbar riding the window's right edge instead of a
+		// centred, width-capped workspace. Each page keeps its own column
+		// centred inside the pane so wide screens read as a settings window
+		// rather than a narrow strip in the middle.
+		ui.Row().Key("settings-panes").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
 			a.sourcesColumn()
 			a.settingsForm()
 		})
@@ -366,7 +372,10 @@ func (a *App) settingsPaneHeader() {
 	ui.Column().Style(style.Width(style.Fill)).DragWindow().Children(func() {
 		side := max(bar.Right, Space16)
 		left := max(bar.Left, Space16)
-		ui.Row().Style(style.Width(style.Fill), style.MaxWidth(settingsWorkspaceWidth), style.AlignSelf(style.Center), style.Padding(max(bar.Bottom, Space8), side, Space8, left), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		// The title bar spans the window like every other settings window:
+		// back on the left edge, version on the right, the rule running the
+		// full width under it.
+		ui.Row().Style(style.Width(style.Fill), style.Background(a.pal.Bg), style.Padding(max(bar.Bottom, Space8), side, Space8, left), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			size := max(a.actionSize(), settingsControlHeight())
 			back := bareIconSquare("chevron-left", S("settings.backToChat"), size)
 			back.Label(backLabel).Tooltip(backLabel).OnClick(func() {
@@ -753,10 +762,12 @@ func kindOf(i int) core.SourceKind {
 }
 
 const (
-	fieldWidth             = 480
-	settingsContentWidth   = 644
-	settingsWorkspaceWidth = 976
-	settingsSidebarWidth   = 216
+	fieldWidth           = 560
+	settingsContentWidth = 720
+	settingsSidebarWidth = 240
+	// settingsSavedListWidth is the saved-source column in the wide remote
+	// workspace, beside the editor.
+	settingsSavedListWidth = 232
 )
 
 // remoteSourcesWide reports whether the source page has room for the saved
@@ -768,7 +779,9 @@ func remoteSourcesWide() bool {
 	}
 
 	w, _ := windowSize()
-	return w >= 880
+	// Leave the editor column room for a full-width field beside the saved
+	// list; below that the saved list stays in the navigation rail.
+	return w >= settingsSidebarWidth+settingsSavedListWidth+640
 }
 func compactSettings() bool {
 	c := ui.Current()
@@ -855,7 +868,7 @@ func (a *App) phoneFieldInput(in *ui.TextInputElement) *ui.TextInputElement {
 
 func (a *App) settingsForm() {
 	compact := compactSettings()
-	padding, top := Space24, Space24
+	padding, top := Space32, Space32
 	if compact {
 		padding, top = Space16, Space12
 	}
@@ -959,7 +972,7 @@ func (a *App) settingsForm() {
 // disappears just because a source is open.
 func (a *App) remoteSourceWorkspace(top, padding float32) {
 	ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
-		ui.Column().Style(style.Width(224), style.NoShrink(true), style.BorderWidth(0, 1, 0, 0), style.BorderColor(a.pal.Stroke)).Children(func() {
+		ui.Column().Style(style.Width(settingsSavedListWidth), style.NoShrink(true), style.BorderWidth(0, 1, 0, 0), style.BorderColor(a.pal.Stroke)).Children(func() {
 			ui.DynamicOn(func() string {
 				a.rev.Get()
 				return a.sourcesPanelKey(a.settings.Get(), false)
@@ -997,7 +1010,7 @@ func (a *App) remoteSourceWorkspace(top, padding float32) {
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
 			ui.ScrollView().Key("settings-content").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.Padding(top, Space16, Space24, Space16), style.Gap(Space16)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, Space32, Space24, Space32), style.Gap(Space16)).Children(func() {
 					ui.DynamicOn(func() string {
 						a.rev.Get()
 						return a.sourceContentKey()
@@ -1020,7 +1033,7 @@ func (a *App) remoteSourceWorkspace(top, padding float32) {
 				if key == "" || a.form.editing == nil {
 					return
 				}
-				ui.Column().Style(style.Width(style.Fill), style.Padding(0, Space16, Space12, Space16)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(0, Space32, Space12, Space32)).Children(func() {
 					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(a.pal.Stroke), style.Margin(0, 0, Space8, 0))
 					a.sourceActions(a.form.editing)
 				})

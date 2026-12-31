@@ -20,14 +20,31 @@ func (a *App) phoneSettingsCard(padY, padX float32, children func()) ui.Element 
 }
 
 // preferenceGroup wraps a group of preference rows in its own card on a
-// phone. Desktops already lay settings on a panel, so they keep the rows in
-// place without another box around them.
+// phone. On a desktop the same card groups the rows under their section
+// heading: the heading names the group, the card holds it, and the gap between
+// two cards is the panel itself. The title bar, navigation rail and grouped
+// cards give the desktop page the structure of a settings window.
 func (a *App) preferenceGroup(children func()) {
 	if a.phone() {
 		a.phoneSettingsCard(Space4, Space12, children)
 		return
 	}
-	ui.Column().Style(style.Width(style.Fill)).Children(children)
+	a.desktopSettingsCard(Space4, Space12, children)
+}
+
+// desktopSettingsCard is the desktop counterpart of phoneSettingsCard: one
+// surface per group of settings, a single step off the page, with its heading
+// above it.
+func (a *App) desktopSettingsCard(padY, padX float32, children func()) ui.Element {
+	return ui.Column().Style(
+		style.Width(style.Fill),
+		style.Padding(padY, padX),
+		style.Radius(RadiusCard),
+		style.BorderWidth(1),
+		style.BorderColor(a.pal.Stroke),
+		style.Background(a.pal.foldedSurface()),
+		style.Overflow(style.Clip),
+	).Children(children)
 }
 
 // phoneSettingsPageBody is the padded column under a phone settings header.
