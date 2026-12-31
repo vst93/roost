@@ -1890,10 +1890,14 @@ type sidebarItem struct {
 	// comes and goes with it, and the key carries it so the row is remade.
 	roomsFailed bool
 	next        bool
-	group       view.Group
-	row         view.Row
-	workspace   workspaceKey
-	fold        *workspaceKey
+	// closed is a section heading's fold state as it was built. The list keeps
+	// a row whose item did not change, so the state has to be part of the item
+	// or the heading's chevron would stay on the old glyph after a click.
+	closed    bool
+	group     view.Group
+	row       view.Row
+	workspace workspaceKey
+	fold      *workspaceKey
 	// showRemote marks a remote herdr row when the list draws several hosts,
 	// so the row can carry the system's small remote mark. Local rows carry
 	// none: local is the ordinary case. remoteName is set only when more than
@@ -1951,8 +1955,9 @@ func (a *App) bucketItems(groups []view.Group) []sidebarItem {
 		if len(g.Rows) == 0 {
 			continue
 		}
-		out = append(out, sidebarItem{header: true, group: g})
-		if a.sidebarNav.collapsed[g.Bucket] {
+		closed := a.sidebarNav.collapsed[g.Bucket]
+		out = append(out, sidebarItem{header: true, group: g, closed: closed})
+		if closed {
 			continue
 		}
 		for _, r := range g.Rows {
@@ -2004,8 +2009,9 @@ func (a *App) historyItems(rows []view.Row) []sidebarItem {
 	var out []sidebarItem
 	for _, k := range order {
 		key := workspaceKey{source: "", id: "history:" + k.key, mode: mode}
-		out = append(out, sidebarItem{header: true, workspace: key, fold: &key, group: view.Group{Title: k.label, Rows: groups[k.key]}})
-		if a.collapsedWorkspaces[key] {
+		closed := a.collapsedWorkspaces[key]
+		out = append(out, sidebarItem{header: true, workspace: key, fold: &key, closed: closed, group: view.Group{Title: k.label, Rows: groups[k.key]}})
+		if closed {
 			continue
 		}
 		out = append(out, inventoryRows(groups[k.key])...)
@@ -2099,7 +2105,7 @@ func (a *App) sidebarRow(it sidebarItem, index int) {
 			wrap.Style(style.Margin(Space12, 0, 0, 0))
 		}
 		wrap.Children(func() {
-			a.sidebarSectionHeader(it, func() bool { return a.sectionClosed(it) })
+			a.sidebarSectionHeader(it)
 		})
 		return
 	}
@@ -2143,8 +2149,8 @@ func (a *App) toggleSection(it sidebarItem) {
 	a.sidebarNav.collapsed[it.group.Bucket] = !closed
 	a.refresh()
 }
-func (a *App) sidebarSectionHeader(it sidebarItem, closed func() bool) {
-	row := a.sectionHeading(it.group.Title, fmt.Sprint(len(it.group.Rows)), closed)
+func (a *App) sidebarSectionHeader(it sidebarItem) {
+	row := a.sectionHeading(it.group.Title, fmt.Sprint(len(it.group.Rows)), it.closed)
 	row.OnClick(func() {
 		a.toggleSection(it)
 	})
@@ -2187,18 +2193,17 @@ func (a *App) disclosureFooter(fn func()) ui.Element {
 	})
 }
 
-func (a *App) sectionHeading(title, count string, closed func() bool) ui.Element {
-	isClosed := closed()
+func (a *App) sectionHeading(title, count string, closed bool) ui.Element {
 	row := ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space16, 0, Space8), style.Gap(Space8), style.Align(style.Center), style.MinHeight(max(SectionHeaderHeight, a.tapMin())), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(title)
 	var chevronAttrs []style.Attr
 	// Desktop hides the chevron until the row is hovered or focused; a phone
 	// has no hover, so the disclosure arrow is always shown there.
-	if !isClosed && !a.phone() {
+	if !closed && !a.phone() {
 		chevronAttrs = append(chevronAttrs, style.Opacity(0), style.Hover(style.Opacity(1)), style.FocusVisible(style.Opacity(1)))
 	}
 	row.Children(func() {
 		ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.LetterSpacing(TrackingLabel(12)), style.FixedLineHeight(16), style.TextColor(a.pal.Text2), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-		a.disclosureChevron(!closed(), 10, chevronAttrs...)
+		a.disclosureChevron(!closed, 10, chevronAttrs...)
 		ui.Text(count).Style(style.FontSize(12), style.FixedLineHeight(16), style.TextColor(a.pal.Text3), style.NoShrink(true))
 	})
 	return row

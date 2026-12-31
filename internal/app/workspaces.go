@@ -180,11 +180,12 @@ func (a *App) herdrWorkspaceItems(rows []view.Row) []sidebarItem {
 	var out []sidebarItem
 	for _, key := range keys {
 		groupRows := a.orderHerdrGroupRows(groupWorkspace, key, groups[key])
+		closed := a.collapsedWorkspaces[key]
 		out = append(out, sidebarItem{
-			header: true, workspace: key, fold: &key,
+			header: true, workspace: key, fold: &key, closed: closed,
 			group: view.Group{Title: labels[key], Rows: groupRows},
 		})
-		if !a.collapsedWorkspaces[key] {
+		if !closed {
 			out = append(out, groupedRows(key, groupRows)...)
 		}
 	}
@@ -227,11 +228,12 @@ func (a *App) herdrKindItems(rows []view.Row) []sidebarItem {
 	var out []sidebarItem
 	for _, key := range keys {
 		groupRows := a.orderHerdrGroupRows(groupPaneType, key, groups[key])
+		closed := a.collapsedWorkspaces[key]
 		out = append(out, sidebarItem{
-			header: true, workspace: key, fold: &key,
+			header: true, workspace: key, fold: &key, closed: closed,
 			group: view.Group{Title: S(key.id), Rows: groupRows},
 		})
-		if !a.collapsedWorkspaces[key] {
+		if !closed {
 			out = append(out, groupedRows(key, groupRows)...)
 		}
 	}
@@ -259,11 +261,12 @@ func (a *App) herdrSourceItems(rows []view.Row) []sidebarItem {
 	var out []sidebarItem
 	for _, key := range keys {
 		groupRows := a.orderHerdrGroupRows(groupSource, key, groups[key])
+		closed := a.collapsedWorkspaces[key]
 		out = append(out, sidebarItem{
-			header: true, workspace: key, fold: &key,
+			header: true, workspace: key, fold: &key, closed: closed,
 			group: view.Group{Title: labels[key], Rows: groupRows},
 		})
-		if !a.collapsedWorkspaces[key] {
+		if !closed {
 			out = append(out, groupedRows(key, groupRows)...)
 		}
 	}
