@@ -105,7 +105,11 @@ func (a *App) sourcesColumn() {
 	}
 	pane.Children(func() {
 		ui.ScrollView().Key("settings-sidebar-scroll").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Padding(Space16, Space16, Space24, Space16), style.Gap(Space8)).Children(func() {
+			listTop := float32(Space16)
+			if a.phone() {
+				listTop = a.phoneSettingsScrollTop()
+			}
+			ui.Column().Style(style.Width(style.Fill), style.Padding(listTop, Space16, Space24, Space16), style.Gap(Space8)).Children(func() {
 				ui.DynamicOn(func() string {
 					a.rev.Get()
 					// The selected destination is bound inside each button: the

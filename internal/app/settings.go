@@ -144,6 +144,16 @@ func (a *App) settingsView() {
 		outer.Style(style.Background(a.pal.conversationCanvas()))
 	}
 	outer.Children(func() {
+		if a.phone() {
+			// A phone's settings stack scrolls under one blended top: the
+			// backdrop covers the status bar and title row, the stack starts at
+			// the window's top edge so content passes under it, and the title
+			// row floats over it as liquid glass rather than a framed strip.
+			a.phoneSettingsBackdrop()
+			a.phoneSettingsContent()
+			a.phoneSettingsPaneHeader()
+			return
+		}
 		a.settingsPaneHeader()
 		ui.Show(func() bool {
 			a.rev.Get()
@@ -155,24 +165,6 @@ func (a *App) settingsView() {
 		// five tabs on a 390-point screen were 70 points each and clipped their
 		// own names. The root list replaces the tab row, and each page is a
 		// full screen with a back arrow.
-		if a.phone() {
-			ui.DynamicOn(func() bool {
-				a.rev.Get()
-				return a.settingsRoot
-			}, func(root bool) {
-				if root {
-					pageSwitchFade(a.phoneSettingsRoot())
-					return
-				}
-				row := ui.Row().Key("settings-panes").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Align(style.Stretch))
-				row.Children(func() {
-					a.sourcesColumn()
-					a.settingsForm()
-				})
-				pageSwitchFade(row)
-			})
-			return
-		}
 		if compact {
 			ui.Show(func() bool {
 				a.rev.Get()
@@ -200,7 +192,7 @@ func (a *App) settingsView() {
 func (a *App) phoneSettingsRoot() ui.Element {
 	scroll := ui.ScrollView().Key("phone-settings-root").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
 	scroll.Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(Space16, Space16, PhoneDockRoom, Space16), style.Gap(Space16)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(a.phoneSettingsScrollTop(), Space16, PhoneDockRoom, Space16), style.Gap(Space16)).Children(func() {
 			card := func(children func()) {
 				a.phoneSettingsCard(0, 0, children)
 			}
@@ -319,57 +311,17 @@ func (a *App) settingsPaneHeader() {
 	// control under the pointer.
 	backLabel := func() string {
 		a.rev.Get()
-		if compact && (a.settingsPage != settingsSourcePage || a.settingsSources || a.phone() && !a.settingsRoot) {
+		if compact && (a.settingsPage != settingsSourcePage || a.settingsSources) {
 			return S("settings.returnContent")
 		}
 		return S("settings.backToChat")
 	}
 	title := func() string {
 		a.rev.Get()
-		if a.phone() {
-			if a.settingsRoot {
-				return S("settings.title")
-			}
-			if a.form.editing != nil && a.settingsPage == settingsSourcePage {
-				if name := view.SourceLabel(*a.form.editing); name != "" {
-					return name
-				}
-			}
-			if a.settingsSources || a.settingsPage == settingsSourcePage {
-				return S("settings.sources")
-			}
-			return a.settingsPage.title()
-		}
 		return S("settings.title")
 	}
 	version := "v" + roostversion.Current()
 	versionTip := fmt.Sprintf(S("about.version"), roostversion.Current())
-	if a.phone() {
-		// A phone's settings header is one floating capsule of liquid glass over
-		// the canvas: the title and version stay in it, and the back arrow is a
-		// plain control inside the glass instead of a second pane of it.
-		ui.Column().Style(style.Width(style.Fill)).DragWindow().Children(func() {
-			ui.Column().Style(
-				style.Width(style.Fill),
-				style.Padding(max(bar.Bottom, Space12), max(bar.Right, Space12), Space8, max(bar.Left, Space12)),
-			).Children(func() {
-				ui.Row().Style(
-					style.Width(style.Fill),
-					style.Height(a.actionSize()), style.Padding(0, Space12, 0, Space4), style.Gap(Space4), style.Align(style.Center),
-					style.Radius(RadiusCard),
-					style.BorderWidth(1), style.BorderColor(a.pal.glassRim()),
-				).Material(a.pal.glassSurface(.62, .58)).Children(func() {
-					back := bareIconSquare("chevron-left", S("settings.backToChat"), a.actionSize())
-					back.Label(backLabel).Tooltip(backLabel).OnClick(func() {
-						a.backSettings(compact)
-					})
-					ui.Text(title).Style(style.FontSize(18), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-					ui.Text(version).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true)).Tooltip(versionTip)
-				})
-			})
-		})
-		return
-	}
 	ui.Column().Style(style.Width(style.Fill)).DragWindow().Children(func() {
 		side := max(bar.Right, Space16)
 		left := max(bar.Left, Space16)
@@ -905,7 +857,7 @@ func (a *App) settingsForm() {
 					// white sheet around the whole page. Each field already sits on
 					// its own surface; the floating glass action bar below is the
 					// only thing lifted off the page.
-					ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, Space12, Space24, Space12)).Children(content)
+					ui.Column().Style(style.Width(style.Fill), style.Padding(a.phoneSettingsScrollTop(), Space12, Space24, Space12)).Children(content)
 					return
 				}
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(settingsContentWidth), style.AlignSelf(style.Center), style.Padding(top, padding, Space24, padding), style.Gap(Space16)).Children(content)
