@@ -568,7 +568,7 @@ func taskMessage(kind string) bool {
 
 func taskIssue(ev tasks.Event) bool {
 	switch ev.Kind {
-	case "run.timeout", "run.interrupted", "cleanup.failed", "task.retry":
+	case "run.timeout", "run.interrupted", "run.agent_error", "cleanup.failed", "task.retry":
 		return true
 	case "task.merge":
 		return payloadField(ev.Payload, "ok") == "false"
@@ -616,6 +616,8 @@ func (a *App) taskEventLook(ev tasks.Event) (string, s.Color) {
 		return S("tasks.ev.timeoutLabel"), a.pal.Danger
 	case "run.interrupted":
 		return S("tasks.ev.interrupted"), a.pal.Danger
+	case "run.agent_error":
+		return S("tasks.ev.agentError"), a.pal.Danger
 	case "task.stopped", "run.stopped":
 		return S("tasks.ev.stopped"), a.pal.Working
 	case "task.recovered", "run.recovered":
@@ -724,6 +726,8 @@ func (a *App) taskEventBody(t *tasksOverview, ev tasks.Event) string {
 		if sec := payloadField(ev.Payload, "seconds"); sec != "" {
 			return fmt.Sprintf(S("tasks.ev.timeout"), atoiSafe(sec))
 		}
+	case "run.agent_error":
+		return payloadField(ev.Payload, "error")
 	case "task.stopped", "run.stopped", "task.recovered", "run.recovered":
 		if reason := payloadField(ev.Payload, "reason"); reason != "" {
 			return reason

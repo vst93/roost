@@ -1308,9 +1308,13 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	if !ok {
 		return
 	}
-	m.recordAgentReply(ctx, run, task)
+	outcome, parsed := m.recordAgentReply(ctx, run, task)
 	sp, err := m.st.GetSpace(ctx, task.SpaceID)
 	if err != nil {
+		return
+	}
+	if parsed && outcome.Failed {
+		m.failAgentRun(ctx, run, task, outcome)
 		return
 	}
 	if sp.Isolation != "worktree" {
@@ -1849,25 +1853,56 @@ func (m *Module) recoverTaskBlocked(ctx context.Context, task Task, reason strin
 	})
 }
 
-func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) {
+// recordAgentReply records the run's assistant reply and returns the parsed
+// turn outcome. A session transcript that ended in an error has no pane-text
+// fallback recorded as a reply; the error itself is reported by failAgentRun.
+func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) (agentOutcome, bool) {
+	outcome, parsed := agentSessionOutcome(ctx, run.Session.Session, run.Session.Agent)
 	paneID := run.Session.PaneID
 	if paneID == "" {
-		return
+		return outcome, parsed
 	}
 	var n int
 	if err := m.st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM events
 		WHERE kind = 'task.agent.reply' AND run_id = ?`, run.ID).Scan(&n); err != nil || n > 0 {
-		return
+		return outcome, parsed
 	}
-	txt := agentSessionReply(run.Session.Session)
-	if strings.TrimSpace(txt) == "" {
+	txt := outcome.Reply
+	if !parsed {
+		txt = agentSessionReply(run.Session.Session)
+	}
+	if strings.TrimSpace(txt) == "" && !(parsed && outcome.Failed) {
 		var err error
 		txt, err = m.herdr.readAgent(ctx, paneID, 80)
 		if err != nil {
-			return
+			return outcome, parsed
 		}
 	}
 	m.recordReplyText(ctx, run, task, txt)
+	return outcome, parsed
+}
+
+// failAgentRun handles a run whose agent transcript ended in an error. It
+// records the error visibly, lets the space's auto-retry policy try again,
+// and otherwise blocks the task with its worktree and pane preserved.
+func (m *Module) failAgentRun(ctx context.Context, run *Run, task Task, outcome agentOutcome) {
+	if ctx.Err() != nil {
+		return
+	}
+	msg := strings.TrimSpace(outcome.Error)
+	if msg == "" {
+		msg = "the agent reported an error and stopped"
+	}
+	msg = truncateRunes(msg, 800)
+	_, _ = m.st.AddEvent(ctx, Event{
+		Kind: "run.agent_error", SpaceID: task.SpaceID, TaskID: task.ID, RunID: run.ID,
+		Payload: map[string]any{"error": msg},
+	})
+	reason := "agent reported an error: " + msg
+	if m.autoRetry(ctx, run, task, reason, "", true) {
+		return
+	}
+	m.failRun(ctx, run, reason)
 }
 
 func (m *Module) recordReplyText(ctx context.Context, run *Run, task Task, txt string) {
