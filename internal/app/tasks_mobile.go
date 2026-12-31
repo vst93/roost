@@ -134,7 +134,9 @@ func (a *App) tasksPhoneHome(t *tasksOverview) {
 			}
 			a.tasksPhoneTopBar(tt)
 			if tt.err != "" {
-				ui.Text(S("tasks.error")+": "+tt.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
+				a.noticeBar(S("tasks.error")+": "+tt.err, a.pal.Danger, func() {
+					a.noticeAction(S("tasks.refresh"), func() { a.refreshTasksNow() })
+				})
 			}
 			if tt.phoneHasViewSwitch() {
 				a.tasksPhoneViewSwitch(tt)
@@ -902,14 +904,16 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 					a.tasksPhoneDetailMenu(t)
 				})
 				if t.detailErr != "" {
-					ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
-				}
-				if d == nil {
-					if t.detailErr != "" {
-						a.button(S("tasks.refresh")).OnClick(func() { a.reloadTaskDetail(t.task) })
+					if d == nil {
+						a.noticeBar(t.detailErr, a.pal.Danger, func() {
+							a.noticeAction(S("tasks.refresh"), func() { a.reloadTaskDetail(t.task) })
+						})
 					} else {
-						ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+						a.noticeBar(t.detailErr, a.pal.Danger, nil)
 					}
+				}
+				if d == nil && t.detailErr == "" {
+					ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 				}
 			})
 			if d == nil {
