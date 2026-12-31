@@ -78,6 +78,7 @@ var wantWriters = []string{
 	"cmd/roostd/config.go",
 	"internal/adapter/herdrtui/herdrtui.go",
 	"internal/adapter/herdrtui/remote_file.go",
+	"internal/adapter/historyremote/ssh.go",
 	"internal/app/attachment_actions.go",
 	"internal/app/attachments.go",
 	"internal/app/remote_attachments.go",

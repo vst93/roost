@@ -104,14 +104,18 @@ const (
 	KindPi     SourceKind = "pi"
 	// KindDSH is a read-only view of DeepSeek Harness (dsh) session logs.
 	KindDSH SourceKind = "dsh"
-	KindACP SourceKind = "acp"
+	// KindHistory is a host's saved conversations gathered across the agent
+	// tools it has used. Remote hosts expose it as one read-only source per
+	// connection so the History module can read one host at a time.
+	KindHistory SourceKind = "history"
+	KindACP     SourceKind = "acp"
 )
 
 // ReadOnly reports whether a kind can only be read. A read-only source never
 // shows a composer, a Stop button or a New session entry: the UI is shaped by
 // what the connection can actually do, not by what roost wishes it could.
 func (k SourceKind) ReadOnly() bool {
-	return k == KindCodex || k == KindClaude || k == KindPi || k == KindDSH
+	return k == KindCodex || k == KindClaude || k == KindPi || k == KindDSH || k == KindHistory
 }
 
 // Cap is a set of things a connection can do. The zero value can do nothing.

@@ -708,7 +708,10 @@ func (c *Client) fail(conn *Conn, err error, reconnecting bool) {
 		}
 	}
 	for i := range c.sessions {
-		if c.sessions[i].Source == id {
+		// A read-only history row keeps its cached route and usage through a
+		// network blip: the archive is not producing live readings, and those
+		// cached values are still the last accurate description of the file.
+		if c.sessions[i].Source == id && !c.sessions[i].ReadOnly {
 			c.sessions[i].ContextUsage = nil
 			c.sessions[i].TokenUsage = nil
 		}

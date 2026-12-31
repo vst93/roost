@@ -1112,6 +1112,10 @@ var en = map[string]string{
 	// Empty, loading and failed states
 	"state.loadingTitle":       "Reading the transcript…",
 	"state.loadingBody":        "A long conversation can take a moment.",
+	"history.host":             "Host",
+	"history.hostLocal":        "This device",
+	"history.hostRemote":       "Remote host",
+	"history.emptyRemote":      "No saved history from this host yet. Check the connection and the agent tools on that host.",
 	"history.localTitle":       "Agent history",
 	"history.localHint":        "Read saved conversations from the default folders of installed tools.",
 	"history.notInstalled":     "Install the tool and choose Discover again to enable its history.",
@@ -2750,6 +2754,10 @@ var zh = map[string]string{
 
 	"state.loadingTitle":       "正在读取对话…",
 	"state.loadingBody":        "很长的对话需要一点时间。",
+	"history.host":             "主机",
+	"history.hostLocal":        "本机",
+	"history.hostRemote":       "远端主机",
+	"history.emptyRemote":      "这个主机上还没有历史记录。请检查连接，以及该主机上的 agent 工具是否保存了历史。",
 	"history.localTitle":       "Agent 历史记录",
 	"history.localHint":        "从已安装工具的默认目录读取已保存的对话。",
 	"history.notInstalled":     "尚未检测到工具。安装后点击「重新探索」即可开启历史记录。",

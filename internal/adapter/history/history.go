@@ -243,12 +243,19 @@ func (a *Adapter) openingQuestion(ctx context.Context, path string) string {
 		return ""
 	}
 	defer f.Close()
+	return a.openingQuestionFrom(ctx, f)
+}
+
+// openingQuestionFrom reads a conversation's first question from an io.Reader,
+// bounded the same way as a local file read. Remote listings have only the
+// head of a transcript and use this directly instead of copying the whole file.
+func (a *Adapter) openingQuestionFrom(ctx context.Context, r io.Reader) string {
 	// Codex writes a session header with the full base instructions before the
 	// first turn, which is tens of kilobytes on its own; a limit that cut inside
 	// it would leave every Codex row titled after its file. This is a ceiling on
 	// a pathological file, not a budget for the ordinary one.
 	const questionLimit = 512 << 10
-	sc := bufio.NewScanner(io.LimitReader(f, questionLimit))
+	sc := bufio.NewScanner(io.LimitReader(r, questionLimit))
 	sc.Buffer(make([]byte, 0, 16<<10), 1<<20)
 	n := 0
 	for sc.Scan() {

@@ -19,6 +19,7 @@ type sidebarState struct {
 	sources        *ui.Signal[[]core.SourceID]
 	query          string
 	querySig       *ui.Signal[string]
+	host           string // History module: chosen host id, empty follows default.
 	filter         int
 	pinned         *ui.Signal[bool]
 	panel          *ui.Signal[bool]
@@ -174,7 +175,7 @@ func sidebarPreferenceKey(kind inventoryKind) string {
 	}
 }
 func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
-	return store.SidebarPreferences{Sources: slices.Clone(peekSignal(n.sources)), Query: n.query, Filter: n.filter, Pinned: peekSignal(n.pinned), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
+	return store.SidebarPreferences{Sources: slices.Clone(peekSignal(n.sources)), Host: n.host, Query: n.query, Filter: n.filter, Pinned: peekSignal(n.pinned), Sort: n.sort, Location: n.location, PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin}
 }
 func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
 	// Older files stored one source in Source; read it as a one-source choice.
@@ -182,12 +183,12 @@ func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
 	if len(sources) == 0 && p.Source != "" {
 		sources = []core.SourceID{p.Source}
 	}
-	return sidebarState{sources: newSourcesSignal(sources), query: p.Query, querySig: ui.NewSignal(p.Query), filter: p.Filter, pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location, paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin}
+	return sidebarState{sources: newSourcesSignal(sources), host: p.Host, query: p.Query, querySig: ui.NewSignal(p.Query), filter: p.Filter, pinned: ui.NewSignal(p.Pinned), panel: ui.NewSignal(false), sort: p.Sort, location: p.Location, paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin}
 }
 
 func sidebarPreferencesEqual(x, y store.SidebarPreferences) bool {
 	x.Source, y.Source = "", ""
-	return x.Query == y.Query && x.Filter == y.Filter && x.Pinned == y.Pinned &&
+	return x.Host == y.Host && x.Query == y.Query && x.Filter == y.Filter && x.Pinned == y.Pinned &&
 		x.Sort == y.Sort && x.Location == y.Location && x.PaneType == y.PaneType &&
 		x.Grouping == y.Grouping && x.Origin == y.Origin && slices.Equal(x.Sources, y.Sources)
 }

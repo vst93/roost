@@ -19,6 +19,7 @@ import (
 
 	"github.com/vst93/roost/internal/adapter/herdrcore"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
+	"github.com/vst93/roost/internal/adapter/history"
 	"github.com/vst93/roost/internal/relay"
 	"github.com/vst93/roost/internal/tasks"
 	"github.com/vst93/roost/internal/version/fallback"
@@ -183,6 +184,7 @@ func parseFlags(args []string, output io.Writer, getenv func(string) string) (op
 		TLSKeyFile:     *flTLSKey,
 		AllowedOrigins: origins,
 		Version:        version,
+		History:        history.NewHostHandler(history.HostHandlerConfig{}),
 	}
 	if fileCfg != nil && len(fileCfg.Targets) > 0 {
 		fileTargets := make([]relay.Target, 0, len(fileCfg.Targets))

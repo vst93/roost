@@ -139,6 +139,14 @@ func AgentBySourceKind(kind core.SourceKind) (AgentInfo, bool) {
 	return AgentInfo{}, false
 }
 
+// AgentBySourceKindForKind maps a history format back to its source kind.
+func AgentBySourceKindForKind(kind Kind) (core.SourceKind, bool) {
+	if d := driverFor(kind); d != nil {
+		return d.SourceKind, true
+	}
+	return "", false
+}
+
 // KindForSourceKind maps a core read-only kind to a history format.
 func KindForSourceKind(kind core.SourceKind) (Kind, bool) {
 	if info, ok := AgentBySourceKind(kind); ok {

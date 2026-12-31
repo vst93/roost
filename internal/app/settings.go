@@ -12,6 +12,7 @@ import (
 	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/adapter/hermes"
 	"github.com/vst93/roost/internal/adapter/history"
+	"github.com/vst93/roost/internal/adapter/historyremote"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/relay"
@@ -2131,6 +2132,14 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 		return herdrcore.New(cfg), nil
 	case core.KindACP:
 		return acp.New(acp.Config{Socket: src.Addr, SourceID: src.ID}), nil
+	case core.KindHistory:
+		if src.Transport == "relay-http" {
+			return historyremote.NewRelay(historyremote.RelayConfig{Endpoint: src.Addr, Token: token, SourceID: src.ID}), nil
+		}
+		if src.Transport == "ssh" {
+			return historyremote.NewSSH(historyremote.SSHConfig{SSH: sshConfigWith(src, "", "", sshSecrets), SourceID: src.ID}), nil
+		}
+		return nil, fmt.Errorf("roost: history is not available for %s", sourceTransportLabel(src))
 	case core.KindPi:
 		return history.New(history.Config{Kind: history.Pi, Root: src.Addr, SourceID: src.ID}), nil
 	case core.KindCodex:
@@ -2610,6 +2619,7 @@ func (a *App) replaceConnections() {
 			}
 		}
 	}()
+	a.syncHistoryHosts()
 	a.updateRelayTargets()
 	a.refresh()
 }

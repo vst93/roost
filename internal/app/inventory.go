@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter/history"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
@@ -25,7 +26,7 @@ func inventoryOf(kind core.SourceKind) inventoryKind {
 	switch kind {
 	case core.KindHerdrTUI, core.KindHerdrCore:
 		return inventoryHerdr
-	case core.KindCodex, core.KindClaude, core.KindPi, core.KindDSH:
+	case core.KindCodex, core.KindClaude, core.KindPi, core.KindDSH, core.KindHistory:
 		return inventoryHistory
 	default:
 		return inventoryHermes
@@ -37,6 +38,11 @@ func (a *App) sessionInventoryKind(s core.Session) inventoryKind {
 	}
 	if s.Runtime == "tui" || s.Runtime == "core" {
 		return inventoryHerdr
+	}
+	if s.ReadOnly {
+		if _, ok := history.AgentKind(s.Agent); ok {
+			return inventoryHistory
+		}
 	}
 	return inventoryOf(a.sourceOf(s.Source).Kind)
 }
@@ -85,12 +91,13 @@ func (a *App) setInventory(kind inventoryKind) {
 	if a.sidebarNav.querySig.Peek() != a.sidebarNav.query {
 		a.sidebarNav.querySig.Set(a.sidebarNav.query)
 	}
-	a.resolveWorkspaceSource()
 	a.sidebarScrollAnchor = ""
 	if a.sidebarList != nil {
 		a.sidebarList.ScrollTo(0, style.Start)
 	}
 	a.autoSelect = false
+	a.syncHistoryHosts()
+	a.resolveWorkspaceSource()
 	if strings.TrimSpace(a.sidebarNav.query) != "" {
 		a.runSidebarSearch(a.sidebarNav.query)
 	} else {
@@ -244,9 +251,16 @@ func inventoryLabel(kind inventoryKind) string {
 	}
 }
 func (a *App) inventoryConnections() []*client.Conn {
-	return slices.DeleteFunc(a.client.Conns(), func(c *client.Conn) bool {
+	conns := slices.DeleteFunc(a.client.Conns(), func(c *client.Conn) bool {
 		return inventoryOf(c.Source.Kind) != a.inventory.Peek()
 	})
+	if a.inventory.Peek() == inventoryHistory {
+		host := a.activeHistoryHostID()
+		conns = slices.DeleteFunc(conns, func(c *client.Conn) bool {
+			return a.historyHostOfSource(c.Source) != host
+		})
+	}
+	return conns
 }
 func (a *App) inventoryGroups(groups []view.Group) []view.Group {
 	for i := range groups {

@@ -371,12 +371,19 @@ func (a *App) filterSidebarGroupsQuery(groups []view.Group, queryText string) []
 	originFacet := a.facetCurrent(kind, sidebarFacet{label: "sidebar.origin"})
 	paneFacet := a.facetCurrent(kind, sidebarFacet{label: "sidebar.paneType"})
 	selectedSources := peekSignal(n.sources)
+	activeHistoryHost := ""
+	if kind == inventoryHistory {
+		activeHistoryHost = a.activeHistoryHostID()
+	}
 	_ = defaults
 	_ = surface
 	for i := range groups {
 		kept := groups[i].Rows[:0]
 		for _, row := range groups[i].Rows {
 			s := row.Session
+			if kind == inventoryHistory && activeHistoryHost != "" && a.historyHostOfSession(s) != activeHistoryHost {
+				continue
+			}
 			if !sourceInScope(selectedSources, s.Source) {
 				continue
 			}
