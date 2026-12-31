@@ -5802,8 +5802,10 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 		t.boardScroll = ui.NewScrollState()
 		t.columnScroll = make(map[tasks.State]*ui.ScrollState)
 	}
+	// Leave a strip under the lanes for the horizontal bar, so it rides below
+	// their bottom edge instead of over it.
 	board := ui.ScrollView().Ref(&a.taskViewport).TrackScroll(t.boardScroll).Key("tasks-board").Style(
-		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.ScrollX),
+		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.ScrollX), s.Padding(0, 0, Space8, 0),
 	)
 	if !phone {
 		// Keep the horizontal bar visible while the lanes overflow so a small
