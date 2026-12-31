@@ -59,6 +59,14 @@ func (a *App) composerKeys() string { return composerKeysFor(a.composerEnterSend
 func composerEditorMaxHeight(height float32) float32 {
 	return min(280, max(TouchTarget, height*.45))
 }
+
+// The footer is reference, not prose: its metadata sits one step below the
+// label size so the line under the editor stays quiet and short.
+const composerFooterFont float32 = 10
+
+// composerFooterControl is the footer's control height on desktop. A phone
+// keeps its TouchTarget through tapMin.
+const composerFooterControl float32 = 28
 func (a *App) composerRingShown(editor *ui.TextAreaElement) bool {
 	return editor.FocusVisible()
 }
@@ -164,7 +172,7 @@ func (a *App) composerView() {
 		return
 	}
 	_, h := windowSize()
-	ui.Column().Key("composer-area").Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space12, 0), style.Gap(Space8)).Children(func() {
+	ui.Column().Key("composer-area").Style(style.Width(a.proseWidth()), style.AlignSelf(style.Center), style.Padding(Space8, 0), style.Gap(Space4)).Children(func() {
 		a.requestJumpView(a.asksOf(k))
 		ui.DynamicOn(func() composerPendingKey {
 			a.rev.Get()
@@ -394,7 +402,7 @@ func (a *App) composerView() {
 			on, cp := a.reachable(k), a.capsOf(k)
 			return !(on && !cp.Has(core.CapSend) && a.composer.Get() == "")
 		}, func() {
-			ui.Column().Key("composer-glass").Style(style.Padding(Space4, Space8, Space8, Space8), style.Gap(Space4), style.Radius(RadiusPanel), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: Space16, Spread: 0, Color: a.pal.Shadow.Alpha(.18)})).Material(a.pal.composerGlass()).OnFileDrop(func(files []string) {
+			ui.Column().Key("composer-glass").Style(style.Padding(Space4, Space8, Space4, Space8), style.Gap(Space4), style.Radius(RadiusPanel), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: Space16, Spread: 0, Color: a.pal.Shadow.Alpha(.18)})).Material(a.pal.composerGlass()).OnFileDrop(func(files []string) {
 				a.addAttachmentPaths(k, files)
 			}).Children(func() {
 				ui.DynamicOn(func() string {
@@ -407,8 +415,12 @@ func (a *App) composerView() {
 					a.composerAttachmentStrip(k)
 				})
 				a.composerEditor(k, composerEditorMaxHeight(h))
-				size := max(Space32, a.tapMin())
-				ui.Row().Key("composer-footer").Style(style.Padding(0, 0, 0, Space8), style.Gap(Space8), style.MinHeight(size), style.Align(style.Center)).Children(func() {
+				size := max(composerFooterControl, a.tapMin())
+				footerGap := Space8
+				if a.phone() {
+					footerGap = Space4
+				}
+				ui.Row().Key("composer-footer").Style(style.Gap(footerGap), style.MinHeight(size), style.Align(style.Center)).Children(func() {
 					if a.capsOf(k).Has(core.CapSend) {
 						a.composerAttachButton(k, size)
 					}
@@ -454,7 +466,11 @@ func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 		a.rev.Get()
 		return a.composerPlaceholder(k)
 	}).ReturnKey(returnKey)
-	in.Element = in.Element.Style(style.Width(style.Fill), style.MinHeight(TouchTarget), style.MaxHeight(maxHeight), style.Padding(Space8), style.FixedLineHeight(21), style.FontSize(FontInput), style.Radius(RadiusControl), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
+	minHeight, padV := float32(36), Space4
+	if a.phone() {
+		minHeight, padV = 40, Space8
+	}
+	in.Element = in.Element.Style(style.Width(style.Fill), style.MinHeight(minHeight), style.MaxHeight(maxHeight), style.Padding(padV, Space8), style.FixedLineHeight(21), style.FontSize(FontInput), style.Radius(RadiusControl), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
 	in.Label(S("composer.label")).Description(a.composerKeys())
 	in.OnChange(func() {
 		a.commandIndex = 0
@@ -712,11 +728,11 @@ func (a *App) composerContext(size float32) {
 		}
 		return key
 	}, func(k composerContextKey) {
-		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space8), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4), style.Align(style.Center)).Children(func() {
 			if k.hasSession && k.agent != "" {
 				if _, known := agentIcon(k.agent); known {
 					ui.Row().Style(style.NoShrink(true)).Label(k.agent).Tooltip(k.agent).Children(func() {
-						agentMark(k.agent, 13)
+						agentMark(k.agent, 12)
 					})
 				}
 			}
@@ -745,13 +761,13 @@ func (a *App) composerPlace(k composerContextKey) {
 		return
 	}
 	ui.Row().Style(style.Shrink(1), style.MinWidth(0), style.Gap(Space4), style.Align(style.Center)).Children(func() {
-		ui.Icon(icon("folder")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3.Alpha(.8)), style.NoShrink(true))
-		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)).Tooltip(dir).Selectable()
+		ui.Icon(icon("folder")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3.Alpha(.8)), style.NoShrink(true))
+		ui.Text(label).Style(style.FontSize(composerFooterFont), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)).Tooltip(dir).Selectable()
 	})
 	if k.branch != "" {
 		ui.Row().Style(style.Shrink(1), style.MinWidth(0), style.Gap(Space4), style.Align(style.Center)).Children(func() {
-			ui.Icon(icon("branch")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3.Alpha(.8)), style.NoShrink(true))
-			ui.Text(k.branch).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)).Tooltip(S("composer.branch") + ": " + k.branch)
+			ui.Icon(icon("branch")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3.Alpha(.8)), style.NoShrink(true))
+			ui.Text(k.branch).Style(style.FontSize(composerFooterFont), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)).Tooltip(S("composer.branch") + ": " + k.branch)
 		})
 	}
 }
@@ -1011,7 +1027,7 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 		// to the details card, not the line under the editor.
 		a.contextRing(fraction, known)
 		if summary != "" {
-			ui.Text(summary).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.Shrink(1), style.MinWidth(0))
+			ui.Text(summary).Style(style.FontSize(composerFooterFont), style.TextColor(a.pal.Text2), style.MaxLines(1), style.Shrink(1), style.MinWidth(0))
 		}
 	})
 	a.popover(trigger, open, func(panel ui.Element) {

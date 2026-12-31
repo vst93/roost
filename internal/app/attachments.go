@@ -538,7 +538,7 @@ func (a *App) composerAttachButton(k core.SessionKey, size float32) {
 	button.OnClick(func() { a.pickAttachments(k) })
 	button = withGlassMaterial(button, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
 	button.Children(func() {
-		ui.Icon(icon("paperclip")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.Text2))
+		ui.Icon(icon("paperclip")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2))
 	})
 }
 

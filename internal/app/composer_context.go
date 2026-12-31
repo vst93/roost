@@ -69,16 +69,16 @@ func (p Palette) contextInk(fraction float64) style.Color {
 
 func (a *App) contextRing(fraction float64, known bool) {
 	if !known {
-		ui.Icon(icon("context")).Style(style.Width(18), style.Height(18), style.TextColor(a.pal.Text3), style.NoShrink(true))
+		ui.Icon(icon("context")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.Text3), style.NoShrink(true))
 		return
 	}
 	ink := a.pal.contextInk(fraction)
-	ui.Box().Style(style.Width(18), style.Height(18), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box().Style(style.Width(16), style.Height(16), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		x, y := r.X+r.W/2, r.Y+r.H/2
-		p.Fill(ui.Rect{X: x - 5, Y: y - 5, W: 10, H: 10}, ink.Alpha(.14), 5)
+		p.Fill(ui.Rect{X: x - 4.5, Y: y - 4.5, W: 9, H: 9}, ink.Alpha(.14), 4.5)
 		var ring ui.Path
 		// Start at twelve o'clock and fill clockwise.
-		const radius, corner = 7, 7 * .55228475
+		const radius, corner = 6, 6 * .55228475
 		ring.MoveTo(x, y-radius).
 			CubeTo(x+corner, y-radius, x+radius, y-corner, x+radius, y).
 			CubeTo(x+radius, y+corner, x+corner, y+radius, x, y+radius).

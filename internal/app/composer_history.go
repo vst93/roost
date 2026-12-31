@@ -270,7 +270,7 @@ func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
 	})
 	button.Expanded(open).HasPopup(ui.PopupListBox)
 	button.Children(func() {
-		ui.Icon(icon("history")).Style(s.Width(15), s.Height(15), s.TextColor(a.pal.Text2))
+		ui.Icon(icon("history")).Style(s.Width(14), s.Height(14), s.TextColor(a.pal.Text2))
 	})
 	a.popover(button, open, func(panel ui.Element) {
 		w, _ := windowSize()
