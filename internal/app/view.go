@@ -1251,7 +1251,7 @@ func (a *App) chatArea(listInset float32) {
 		if !a.hasSel.Peek() {
 			return
 		}
-		ui.Column().Key("composer-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Padding(0, 0, Space12, 0), style.ZIndex(1)).PassThrough(true).Children(func() {
+		ui.Column().Key("composer-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Padding(0, 0, Space8, 0), style.ZIndex(1)).PassThrough(true).Children(func() {
 			// The composer is built once per session: what it shows follows
 			// signals of its own, so a keystroke runs the editor's binding and
 			// nothing else. The chip is the column's first row: the layout
