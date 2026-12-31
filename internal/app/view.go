@@ -1530,6 +1530,14 @@ type transcriptItem struct {
 	// reply is the answer-level copy state of an assistant message row, nil
 	// when the row is drawn on its own.
 	reply *replyCopy
+	// prev is the event the row above ended with as drawn. In merged
+	// thinking mode the collected thinking block moves above the answer, so
+	// spacing follows the visible neighbour rather than the raw event order.
+	prev core.Event
+	// afterThinking marks the row right below a collapsed merged thinking
+	// block, so the answer sits close under its header instead of leaving a
+	// blank line.
+	afterThinking bool
 }
 
 // replyCopy is what an assistant message row knows of its whole answer for the
@@ -1691,7 +1699,7 @@ func transcriptLayout(evs []core.Event, mode thinkingMode) []transcriptItem {
 	for i := 0; i < len(units); {
 		u := units[i]
 		if u.thinking != nil {
-			last := u.index
+			last := u.thinkingIdx[0]
 			for _, k := range u.thinkingIdx {
 				if k > last {
 					last = k
@@ -3174,14 +3182,13 @@ func (a *App) transcriptItems() []transcriptItem {
 	preview := a.preview.Peek()
 	liveReply := hasPreview && preview != nil &&
 		preview.Kind == core.EventMessage && preview.Role == core.RoleAssistant
-	replies := replySpans(evs, live)
-	for _, it := range transcriptLayout(evs, a.thinkingMode()) {
+	mode := a.thinkingMode()
+	var prev core.Event
+	prevThinking := false
+	for _, it := range transcriptLayout(evs, mode) {
 		if liveReply && it.group == nil && it.thinking == nil && it.index == live {
 			it.preview = true
 			it.ev = core.Event{ID: livePreviewID, Kind: preview.Kind, Role: preview.Role, Streaming: preview.Streaming}
-		}
-		if rc, ok := replies[it.last]; ok {
-			it.reply = rc
 		}
 		switch {
 		case it.thinking != nil:
@@ -3195,7 +3202,52 @@ func (a *App) transcriptItems() []transcriptItem {
 		default:
 			it.open = a.contentDisclosureOpen(it.ev.ID)
 		}
+		if mode == thinkingUnified {
+			it.prev = prev
+			it.afterThinking = prevThinking
+		} else {
+			it.prev = prevEvent(evs, it.index)
+		}
 		items = append(items, it)
+		if mode == thinkingUnified {
+			prevThinking = false
+			switch {
+			case it.thinking != nil:
+				prev = it.ev
+				prevThinking = !it.open
+			case it.group != nil:
+				prev = it.group[len(it.group)-1]
+			default:
+				prev = it.ev
+			}
+		}
+	}
+	// The copy actions belong to the last row of each answer as drawn. In
+	// merged thinking mode the collected thinking block sits above the answer,
+	// so following the raw event order would move the actions up to the
+	// thinking header (or hide them when thinking is hidden).
+	spans := make([]core.Event, 0, len(items))
+	spanItems := make([]int, 0, len(items))
+	liveSpan := -1
+	for i := range items {
+		it := &items[i]
+		if it.loadEarlier || it.working {
+			continue
+		}
+		e := it.ev
+		if it.preview {
+			if it.index >= 0 && it.index < len(evs) {
+				e = evs[it.index]
+			}
+			liveSpan = len(spans)
+		}
+		spans = append(spans, e)
+		spanItems = append(spanItems, i)
+	}
+	for k, rc := range replySpans(spans, liveSpan) {
+		if rc != nil {
+			items[spanItems[k]].reply = rc
+		}
 	}
 	if hasWorkingTail {
 		it := transcriptItem{index: len(evs), last: len(evs), working: true}
@@ -3286,11 +3338,11 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 						evs, _ := a.transcriptRows()
 						switch {
 						case it.thinking != nil:
-							a.thinkingGroupRow(it, prevEvent(evs, it.index), prose)
+							a.thinkingGroupRow(it, it.prev, prose)
 						case it.group != nil:
-							a.toolGroupRow(it, prevEvent(evs, it.index), prose)
+							a.toolGroupRow(it, it.prev, prose)
 						default:
-							a.eventRowReply(it.ev, prevEvent(evs, it.index), prose, it.reply)
+							a.eventRowReplyAfter(it.ev, it.prev, prose, it.reply, it.afterThinking)
 						}
 						if it.reply != nil && !(it.ev.Kind == core.EventMessage && it.ev.Role == core.RoleAssistant) {
 							a.assistantReplyFooter(core.Event{}, it.reply)
@@ -3665,11 +3717,16 @@ func (a *App) eventRow(e core.Event, prev core.Event, w float32) {
 	a.eventRowReply(e, prev, w, nil)
 }
 func (a *App) eventRowReply(e core.Event, prev core.Event, w float32, reply *replyCopy) {
+	a.eventRowReplyAfter(e, prev, w, reply, false)
+}
+func (a *App) eventRowReplyAfter(e core.Event, prev core.Event, w float32, reply *replyCopy, afterThinking bool) {
 	c := ui.Current()
-	grouped := sameRun(prev, e)
+	grouped := sameRun(prev, e) || afterThinking
 	gap := Space24
 	if prev.ID == "" {
 		gap = 0
+	} else if afterThinking {
+		gap = Space4
 	} else if grouped {
 		gap = Space12
 		if detailRow(prev) && detailRow(e) {
