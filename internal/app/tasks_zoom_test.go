@@ -126,6 +126,33 @@ func TestDesktopTasksWindowZoomsFromEntryAndBack(t *testing.T) {
 	}
 }
 
+// The zoom pose scales the window down to the entry's box, so a fixed
+// RadiusPanel would shrink to a hairline and leave the first and last frames
+// looking square. The radius is divided by the pose's scale to keep a visible
+// rounded corner on screen throughout, easing from the entry's pill radius to
+// RadiusPanel, and never exceeding the window's own half short side.
+func TestTasksZoomRadiusCompensatesForPoseScale(t *testing.T) {
+	from := ui.Rect{X: Space12, Y: 744, W: 110, H: 32}
+	x0, y0, pw, ph := float32(60), float32(40), float32(1116), float32(738)
+	for _, progress := range []float32{0, .05, .25, .5, .75, .95, 1} {
+		pose := tasksZoomTransform(progress, from, x0, y0, pw, ph)
+		r := tasksZoomRadius(progress, from, x0, y0, pw, ph)
+		onScreen := r * min(pose.ScaleX, pose.ScaleY)
+		if onScreen < from.H/2-.01 {
+			t.Errorf("progress %.2f: on-screen corner radius %.2f, want at least the entry pill %.2f", progress, onScreen, from.H/2)
+		}
+		if half := min(pw, ph) / 2; r > half+.01 {
+			t.Errorf("progress %.2f: local radius %.2f exceeds half the short side %.2f", progress, r, half)
+		}
+	}
+	if r := tasksZoomRadius(1, from, x0, y0, pw, ph); abs32(r-RadiusPanel) > .01 {
+		t.Fatalf("resting radius = %.2f, want RadiusPanel %.2f", r, RadiusPanel)
+	}
+	if r := tasksZoomRadius(0, from, x0, y0, pw, ph); r < min(pw, ph)/2-.01 {
+		t.Fatalf("entry radius = %.2f, want the window's pill radius %.2f", r, min(pw, ph)/2)
+	}
+}
+
 // With Reduce Motion the window is present at once instead of zooming.
 func TestDesktopTasksWindowSkipsZoomUnderReduceMotion(t *testing.T) {
 	a := desktopTasksZoomApp(t)

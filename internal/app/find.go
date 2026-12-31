@@ -31,6 +31,8 @@ func (a *App) closeFind() {
 // person had made.
 func (a *App) closeFindQuiet() {
 	a.findTarget = nil
+	a.locateID = ""
+	a.locateEl = ui.Element{}
 	a.findNotice = ""
 	a.searching.Set(false)
 	a.query.Set("")
@@ -115,6 +117,8 @@ func (a *App) locateHistoryRow(i int) {
 	e := a.transcript.Get()[i]
 	a.findID = e.ID
 	a.findPulseUntil = time.Now().Add(900 * time.Millisecond)
+	a.locateID = ""
+	a.locateEl = ui.Element{}
 	if detailRow(e) {
 		if a.folded == nil {
 			a.folded = map[string]bool{}
@@ -128,6 +132,7 @@ func (a *App) locateHistoryRow(i int) {
 			a.folded = map[string]bool{}
 		}
 		a.folded["group:"+groupID] = true
+		a.locateID = e.ID
 	}
 	if a.thinkingMode() == thinkingUnified {
 		if groupID, ok := a.thinkingGroupAt(i); ok {
@@ -135,6 +140,7 @@ func (a *App) locateHistoryRow(i int) {
 				a.folded = map[string]bool{}
 			}
 			a.folded["think:"+groupID] = true
+			a.locateID = e.ID
 		}
 	}
 	a.following.Set(false)

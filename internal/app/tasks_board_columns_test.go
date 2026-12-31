@@ -66,6 +66,11 @@ func TestTaskBoardColumnsConfigAndWidths(t *testing.T) {
 	if used := last.X + last.W - first.X; abs32(used-board.W) > 2 {
 		t.Fatalf("six lanes use %g of board width %g, want full width", used, board.W)
 	}
+	// The horizontal scrollbar rides in the strip under the lanes, clear of
+	// their bottom edge.
+	if bottom := first.Y + first.H; abs32(bottom-(board.Y+board.H-Space8)) > 1 {
+		t.Fatalf("lane bottom = %g, want %g above board bottom for the scrollbar", bottom, board.Y+board.H-Space8)
+	}
 
 	a.setSettings(func(st *store.Settings) {
 		st.TasksBoardColumns = []string{"backlog", "done"}

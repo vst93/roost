@@ -841,3 +841,91 @@ func TestPhoneTasksSpaceListStillShowsSpacesWithEnvKey(t *testing.T) {
 		t.Fatalf("space list fell through to the empty ticker list; texts = %q", tt.Texts())
 	}
 }
+
+// The phone create page gives its fields and actions the full width: the
+// priority box is no longer a narrow desktop column, Create/Cancel share the
+// row, and the auto-start checkbox has a thumb-high hit target.
+func TestPhoneTaskCreateUsesFullWidth(t *testing.T) {
+	svc, _, _ := cardMenuMockServer(t, []tasks.Task{{ID: "t1", SpaceID: "sp1", Title: "One", State: tasks.StateQueued}})
+	a := newTasksMockApp(t, svc, "list")
+	a.platform = "ios"
+	a.tasks.spaces = []tasks.Space{{ID: "sp1", Name: "demo"}}
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading })
+	a.openTaskCreate()
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	title, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.field.titleOptional"))
+	if !ok {
+		t.Fatal("title field missing")
+	}
+	prio, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.field.priority"))
+	if !ok {
+		t.Fatal("priority field missing")
+	}
+	if prio.Bounds.W < title.Bounds.W-0.5 {
+		t.Fatalf("priority field is %g wide, want the full field width %g", prio.Bounds.W, title.Bounds.W)
+	}
+	create, ok := tt.AccessByRole(ui.RoleButton, S("tasks.create"))
+	if !ok {
+		t.Fatal("create button missing")
+	}
+	cancel, ok := tt.AccessByRole(ui.RoleButton, S("tasks.cancel"))
+	if !ok {
+		t.Fatal("cancel button missing")
+	}
+	if create.Bounds.W < 150 || cancel.Bounds.W < 150 || abs32(create.Bounds.Y-cancel.Bounds.Y) > 0.5 {
+		t.Fatalf("phone actions are not full-width: create %+v, cancel %+v", create.Bounds, cancel.Bounds)
+	}
+	if cancel.Bounds.X+cancel.Bounds.W < 377.5 {
+		t.Fatalf("action row leaves wasted space: create %+v, cancel %+v", create.Bounds, cancel.Bounds)
+	}
+	auto, ok := tt.AccessByRole(ui.RoleCheckBox, S("tasks.create.autoStart"))
+	if !ok || auto.Bounds.H < TouchTarget {
+		t.Fatalf("auto-start checkbox hit target = %+v (%v), want thumb high", auto.Bounds, ok)
+	}
+}
+
+// The edit form gets the same phone widths as the create form.
+func TestPhoneTaskEditUsesFullWidth(t *testing.T) {
+	a := detailTestApp(t, tasks.StateBacklog, nil, nil)
+	a.platform = "ios"
+	a.tasks.editScroll = ui.NewScrollState()
+	a.tasks.formScroll = ui.NewScrollState()
+	a.openTaskEdit()
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	title, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.field.title"))
+	if !ok {
+		t.Fatal("title field missing")
+	}
+	prio, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.field.priority"))
+	if !ok || prio.Bounds.W < title.Bounds.W-0.5 {
+		t.Fatalf("edit priority field = %+v (%v), want full width %g", prio.Bounds, ok, title.Bounds.W)
+	}
+	save, ok := tt.AccessByRole(ui.RoleButton, S("tasks.save"))
+	if !ok || save.Bounds.W < 150 {
+		t.Fatalf("edit save button = %+v (%v), want a full-width phone action", save.Bounds, ok)
+	}
+}
+
+// The phone detail page shows the branch integration and push state just like
+// the desktop delivery strip.
+func TestPhoneTaskDetailShowsDeliveryIntegrationAndPush(t *testing.T) {
+	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{
+		ID: "r1", TaskID: "t1", State: tasks.RunDone,
+		Delivery:  tasks.Delivery{CandidateSHA: "abc12345", Integration: "merged", BranchPushed: true, Pushed: true, Verified: true},
+		Workspace: tasks.Workspace{Branch: "roost/task-t1", BaseSHA: "12345678"},
+	}}, nil)
+	a.platform = "ios"
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	for _, want := range []string{
+		S("tasks.delivery"), S("tasks.integration.merged"), S("tasks.delivery.branchPushed"),
+		S("tasks.delivery.pushed"), "roost/task-t1",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("phone detail missing %q; texts = %q", want, tt.Texts())
+		}
+	}
+}

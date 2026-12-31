@@ -929,6 +929,8 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 							ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(11), s.TextColor(a.pal.AccentText), s.MaxLines(1))
 						}
 						a.tasksPhoneRunMeta(t)
+						a.taskDetailDelivery(t)
+						a.taskDetailUsage(t)
 						a.taskDetailActions(t)
 						a.taskBlockingDeps(t)
 						a.taskDetailConflict(t)
@@ -1004,6 +1006,8 @@ func (a *App) tasksPhoneDetailMenu(t *tasksOverview) {
 		if d.State == tasks.StateBacklog || d.State == tasks.StateBlocked {
 			m.Item(S("tasks.edit")).OnClick(func() { a.openTaskEdit() })
 		}
+		m.Separator()
+		a.taskDuplicateMenuItems(m, t, *d)
 		m.Separator()
 		m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(*d) })
 	})

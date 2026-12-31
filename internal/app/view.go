@@ -216,6 +216,7 @@ func (a *App) overlays() {
 		a.tasksWindowView()
 		a.tasksFormDialog()
 	}
+	a.taskDuplicateOverlay()
 	// The close confirmation is keyed by what it asks rather than remade
 	// with every revision: polling and streaming underneath keep moving the
 	// revision, and a layer remade under them replays its arrival pose each
@@ -2150,6 +2151,27 @@ func (a *App) disclosureChevron(open bool, size float32, attrs ...style.Attr) ui
 	return ui.Icon(icon(name)).Style(base...)
 }
 
+// collapseContentKey folds one disclosure from its footer, returning it to the
+// same per-row state a click on its header uses.
+func (a *App) collapseContentKey(key string) {
+	a.contentMode = 0
+	if a.folded == nil {
+		a.folded = map[string]bool{}
+	}
+	a.folded[key] = false
+	a.holdPlace()
+	a.refresh()
+}
+
+// disclosureFooter is the small fold control at the bottom of an expanded
+// detail, so a long body can be closed without scrolling back to its header.
+func (a *App) disclosureFooter(fn func()) ui.Element {
+	return ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Justify(style.End)).PassThrough(true).Children(func() {
+		b := a.messageActionButton("fold", S("event.collapse"), fn)
+		b.Tooltip(S("event.collapse"))
+	})
+}
+
 func (a *App) sectionHeading(title, count string, closed func() bool) ui.Element {
 	isClosed := closed()
 	row := ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space16, 0, Space8), style.Gap(Space8), style.Align(style.Center), style.MinHeight(max(SectionHeaderHeight, a.tapMin())), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(title)
@@ -3406,6 +3428,16 @@ func (a *App) transcriptView(listInset float32, opaque bool) {
 			if a.turnGlide.active && targetRow >= 0 {
 				a.advanceTurnGlide(a.transcriptItemIndex(targetRow), viewport, targetY, targetFound, Space16)
 			}
+			if a.locateEl.Valid() {
+				if r := a.locateEl.Bounds(); r.H > 0 {
+					// A target inside an opened group is offset inside the
+					// list row; keep it clear of the floating header.
+					if dy := r.Y - (listInset + Space16); abs32(dy) > 1 {
+						a.list.ScrollBy(dy)
+					}
+					a.locateEl = ui.Element{}
+				}
+			}
 			if rowAtTop != a.turnAtTop {
 				a.turnAtTop = rowAtTop
 				if a.turnTop != nil {
@@ -3996,8 +4028,22 @@ func (a *App) thinkingGroupRow(it transcriptItem, prev core.Event, w float32) {
 							if i > 0 {
 								ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke))
 							}
-							ui.Text(e.Text).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.5)).Selectable()
+							block := ui.Column().Style(style.Width(style.Fill))
+							block.Children(func() {
+								ui.Text(e.Text).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.5)).Selectable()
+							})
+							if a.locateID == e.ID {
+								a.locateEl, a.locateID = block, ""
+							}
 						}
+						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke))
+						a.disclosureFooter(func() {
+							row := a.transcriptItemIndex(it.thinkingIdx[0])
+							a.collapseContentKey("think:" + it.ev.ID)
+							if a.list != nil {
+								a.list.ScrollTo(row, style.Start)
+							}
+						})
 					})
 				})
 			})
@@ -4062,15 +4108,26 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 				ui.Box().Style(style.Width(1), style.Background(a.pal.Hairline), style.Margin(0, Space4, 0, Space12), style.NoShrink(true))
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
 					for _, e := range it.group {
-						a.foldedRow(e, maxf(0, w-Space24))
+						r := a.foldedRow(e, maxf(0, w-Space24))
+						if a.locateID == e.ID && r.Valid() {
+							a.locateEl, a.locateID = r, ""
+						}
 					}
+					ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Hairline))
+					a.disclosureFooter(func() {
+						row := a.transcriptItemIndex(it.index)
+						a.collapseContentKey("group:" + it.ev.ID)
+						if a.list != nil {
+							a.list.ScrollTo(row, style.Start)
+						}
+					})
 				})
 			})
 		}
 	})
 }
 
-func (a *App) foldedRow(e core.Event, w float32) {
+func (a *App) foldedRow(e core.Event, w float32) ui.Element {
 	open := a.contentDisclosureOpen(e.ID)
 	label, text := view.EventHeading(e), e.Text
 	if e.ChildID != "" && e.Tool == "" {
@@ -4080,10 +4137,9 @@ func (a *App) foldedRow(e core.Event, w float32) {
 		}
 		child := core.SessionKey{Source: a.selected.Peek().Source, ID: e.ChildID}
 		if session, ok := a.client.Session(child); ok && session.ParentID == a.selected.Peek().ID {
-			a.button(label).Label(S("event.subagent") + " · " + label).OnClick(func() {
+			return a.button(label).Label(S("event.subagent") + " · " + label).OnClick(func() {
 				a.open(child)
 			})
-			return
 		}
 	}
 	if e.Output != "" {
@@ -4112,7 +4168,8 @@ func (a *App) foldedRow(e core.Event, w float32) {
 	if failed {
 		labelInk, iconName = a.pal.Blocked.Alpha(.75), "alert"
 	}
-	ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
+	header := ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true)
+	header.Children(func() {
 		row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label)
 		row.Group()
 		row.Children(func() {
@@ -4177,9 +4234,30 @@ func (a *App) foldedRow(e core.Event, w float32) {
 						a.eventAttachments(e.Attachments, maxf(0, w-Space24))
 					})
 				}
+				ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke))
+				a.disclosureFooter(func() {
+					eventIndex := -1
+					for i, ev := range a.transcript.Peek() {
+						if ev.ID == e.ID {
+							eventIndex = i
+							break
+						}
+					}
+					nested := false
+					if eventIndex >= 0 {
+						_, nested = a.toolGroupAt(eventIndex)
+					}
+					a.collapseContentKey(e.ID)
+					if nested {
+						a.locateEl, a.locateID = ui.Element{}, e.ID
+					} else if eventIndex >= 0 && a.list != nil {
+						a.list.ScrollTo(a.transcriptItemIndex(eventIndex), style.Start)
+					}
+				})
 			})
 		})
 	}
+	return header
 }
 func (a *App) expand(e core.Event) {
 	k, cl := a.selected.Get(), a.client

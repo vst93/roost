@@ -706,6 +706,10 @@ func mapClaude(row map[string]any, n int) []core.Event {
 			)
 		}
 	}
+	// A response's usage belongs to the whole assistant row, even when its
+	// content splits into several blocks. Attaching it to every block would
+	// count the same request once per block when a transcript is summed.
+	tokensAssigned := false
 	withMeta := func(e core.Event) core.Event {
 		if e.Model == "" {
 			e.Model = model
@@ -713,8 +717,9 @@ func mapClaude(row map[string]any, n int) []core.Event {
 		if e.Reasoning.Raw == "" {
 			e.Reasoning = reasoning
 		}
-		if e.Tokens == nil {
+		if e.Tokens == nil && tokens != nil && !tokensAssigned {
 			e.Tokens = tokens
+			tokensAssigned = true
 		}
 		return e
 	}
