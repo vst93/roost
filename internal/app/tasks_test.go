@@ -2955,6 +2955,7 @@ func TestTaskDetailShowsAgentReply(t *testing.T) {
 func TestHostBarShowsPauseAndToggles(t *testing.T) {
 	var mu sync.Mutex
 	var patches []map[string]any
+	paused := false
 	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -2967,20 +2968,20 @@ func TestHostBarShowsPauseAndToggles(t *testing.T) {
 		case "/v1/tasks":
 			_, _ = w.Write([]byte(`{"tasks":[]}`))
 		case "/v1/task-host":
-			paused := false
+			mu.Lock()
 			if r.Method == http.MethodPatch {
 				b, _ := io.ReadAll(r.Body)
 				var body map[string]any
 				_ = json.Unmarshal(b, &body)
-				mu.Lock()
 				patches = append(patches, body)
-				mu.Unlock()
 				if v, ok := body["paused"].(bool); ok {
 					paused = v
 				}
 			}
+			p := paused
+			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"host": map[string]any{
-				"id": "h1", "paused": paused, "active": 1, "queued": 0,
+				"id": "h1", "paused": p, "active": 1, "queued": 0,
 			}})
 		default:
 			http.NotFound(w, r)
@@ -3015,6 +3016,27 @@ func TestHostBarShowsPauseAndToggles(t *testing.T) {
 	if err := tt.Click(S("tasks.host.pause")); err != nil {
 		t.Fatalf("click pause: %v", err)
 	}
+	tt.Frame()
+	if !a.confirm.open || !tt.HasText(S("tasks.host.pauseConfirmTitle")) {
+		t.Fatal("pausing did not ask for confirmation")
+	}
+	if err := tt.Click(S("settings.cancel")); err != nil {
+		t.Fatalf("cancel pause: %v", err)
+	}
+	tt.Frame()
+	mu.Lock()
+	got := len(patches)
+	mu.Unlock()
+	if got != 0 {
+		t.Fatalf("cancelling still patched the host: %+v", patches)
+	}
+	if err := tt.Click(S("tasks.host.pause")); err != nil {
+		t.Fatalf("click pause again: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(S("tasks.host.pauseConfirmAction")); err != nil {
+		t.Fatalf("confirm pause: %v", err)
+	}
 	waitForApp(t, a, func() bool {
 		mu.Lock()
 		n := len(patches)
@@ -3026,6 +3048,28 @@ func TestHostBarShowsPauseAndToggles(t *testing.T) {
 	mu.Unlock()
 	if v, ok := body["paused"].(bool); !ok || !v {
 		t.Fatalf("PATCH body = %+v, want paused:true", body)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.host != nil && a.tasks.host.Paused && !a.tasks.hostBusy && !a.tasks.loading
+	})
+	tt.Frame()
+	if err := tt.Click(S("tasks.host.resume")); err != nil {
+		t.Fatalf("click resume: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		n := len(patches)
+		mu.Unlock()
+		return n > 1
+	})
+	if a.confirm.open {
+		t.Fatal("resuming asked for confirmation")
+	}
+	mu.Lock()
+	body = patches[1]
+	mu.Unlock()
+	if v, ok := body["paused"].(bool); !ok || v {
+		t.Fatalf("resume PATCH body = %+v, want paused:false", body)
 	}
 }
 
@@ -4139,6 +4183,19 @@ func TestTasksPhoneShowsStats(t *testing.T) {
 	}
 	if err := tt.Click(S("tasks.host.pause")); err != nil {
 		t.Fatalf("click pause: %v", err)
+	}
+	tt.Frame()
+	if !a.confirm.open || !tt.HasText(S("tasks.host.pauseConfirmTitle")) {
+		t.Fatal("phone pause did not ask for confirmation")
+	}
+	mu.Lock()
+	got := len(patches)
+	mu.Unlock()
+	if got != 0 {
+		t.Fatalf("phone pause patched before confirmation: %+v", patches)
+	}
+	if err := tt.Click(S("tasks.host.pauseConfirmAction")); err != nil {
+		t.Fatalf("confirm pause: %v", err)
 	}
 	waitForApp(t, a, func() bool {
 		mu.Lock()

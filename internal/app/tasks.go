@@ -3037,6 +3037,27 @@ func tasksPhoneStats(t *tasksOverview) (active, queued int, paused, ok bool) {
 	return active, queued, paused, true
 }
 
+// toggleHostPause resumes the scheduler at once, but asks once before pausing
+// it: queued tasks stop dispatching until someone resumes them.
+func (a *App) toggleHostPause() {
+	t := a.tasks
+	if t == nil || t.hostBusy {
+		return
+	}
+	if t.host != nil && t.host.Paused {
+		a.updateHost(map[string]any{"paused": false})
+		return
+	}
+	a.confirm = confirmState{
+		open:   true,
+		title:  S("tasks.host.pauseConfirmTitle"),
+		body:   S("tasks.host.pauseConfirmBody"),
+		action: S("tasks.host.pauseConfirmAction"),
+		onYes:  func() { a.updateHost(map[string]any{"paused": true}) },
+	}
+	a.refresh()
+}
+
 // updateHost patches the host scheduler settings and rereads the panel on
 // success.
 func (a *App) updateHost(patch map[string]any) {
@@ -4846,7 +4867,7 @@ func (a *App) tasksHostBlock(t *tasksOverview) {
 			if t.hostBusy {
 				return
 			}
-			a.updateHost(map[string]any{"paused": !h.Paused})
+			a.toggleHostPause()
 		})
 	})
 }
