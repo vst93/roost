@@ -3579,7 +3579,7 @@ func (a *App) transcriptBanners() {
 		return
 	}
 	if err := a.visibleLoadErr(); err != nil {
-		a.centredNotice(a.historyErrorText(err), a.pal.Blocked, "alert")
+		a.centredNotice(a.historyErrorText(err), a.pal.Blocked)
 	}
 	if a.loading.Peek() && !a.loadingQuiet {
 		ui.Text(S("state.loadingTitle")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.Padding(Space8, Space24), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))

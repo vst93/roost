@@ -529,7 +529,7 @@ func (a *App) chatChangesPanelBody() {
 	st := &a.chatChanges
 	a.chatChangesPanelHeader()
 	if st.err != "" {
-		ui.Text(S("tasks.error")+": "+st.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		a.noticeBar(S("tasks.error")+": "+st.err, a.pal.Danger, nil)
 		if len(st.files) == 0 {
 			return
 		}
@@ -634,7 +634,7 @@ func (a *App) chatChangeRow(f tasks.ChangeFile) {
 	}
 	st := &a.chatChanges
 	if st.patchErr != "" {
-		ui.Text(S("tasks.error")+": "+st.patchErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		a.noticeBar(S("tasks.error")+": "+st.patchErr, a.pal.Danger, nil)
 	}
 	switch {
 	case st.patchBusy && !st.patchLoaded:

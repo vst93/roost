@@ -3366,7 +3366,9 @@ func (a *App) tasksBody() {
 		t.view = "board"
 	}
 	if t.err != "" {
-		ui.Text(S("tasks.error")+": "+t.err).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(2))
+		a.noticeBar(S("tasks.error")+": "+t.err, a.pal.Danger, func() {
+			a.noticeAction(S("tasks.refresh"), func() { a.refreshTasksNow() })
+		})
 	}
 	a.tasksDesktop(t)
 }
@@ -3633,15 +3635,8 @@ func inboxOpenCounts(items []tasks.InboxItem) tasks.InboxCounts {
 // need attention, then recent read or completed entries.
 func (a *App) tasksInbox(t *tasksOverview) {
 	if t.inboxErr != "" {
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			ui.Text(t.inboxErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3), s.Grow(1), s.MinWidth(0))
-			var retry ui.Element
-			if a.phone() {
-				retry = a.button(S("tasks.inbox.refresh")).Style(s.FontSize(12))
-			} else {
-				retry = a.glassIconSquare("refresh", S("tasks.inbox.refresh"), a.actionSize())
-			}
-			retry.OnClick(func() { a.refreshTasks() })
+		a.noticeBar(t.inboxErr, a.pal.Danger, func() {
+			a.noticeAction(S("tasks.inbox.refresh"), func() { a.refreshTasks() })
 		})
 		if len(t.inbox) == 0 {
 			return
@@ -5193,7 +5188,7 @@ func (a *App) tasksSideRow(iconName, label, badge string, active bool, onClick f
 func (a *App) tasksHostBlock(t *tasksOverview) {
 	if t.host == nil {
 		if t.hostErr != "" {
-			ui.Text(t.hostErr).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.MaxLines(3))
+			a.noticeBar(t.hostErr, a.pal.Danger, nil)
 		}
 		return
 	}
@@ -5566,12 +5561,16 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 			}
 		})
 		if t.detailErr != "" {
-			ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+			if d == nil {
+				a.noticeBar(t.detailErr, a.pal.Danger, func() {
+					a.noticeAction(S("tasks.refresh"), func() { a.reloadTaskDetail(t.task) })
+				})
+			} else {
+				a.noticeBar(t.detailErr, a.pal.Danger, nil)
+			}
 		}
 		if d == nil {
-			if t.detailErr != "" {
-				a.button(S("tasks.refresh")).OnClick(func() { a.reloadTaskDetail(t.task) })
-			} else {
+			if t.detailErr == "" {
 				ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
 			}
 			return
@@ -6334,7 +6333,7 @@ func taskEventsPayload(ev tasks.Event) string {
 // taskDetailBody renders one task: header, fields, runs, events and actions.
 func (a *App) taskDetailBody(t *tasksOverview) {
 	if t.detailErr != "" {
-		ui.Text(t.detailErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		a.noticeBar(t.detailErr, a.pal.Danger, nil)
 	}
 	d := t.detail
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
@@ -6666,7 +6665,7 @@ func (a *App) taskDetailTabs(t *tasksOverview) {
 func (a *App) taskDetailChanges(t *tasksOverview) {
 	c := t.changes
 	if t.changesErr != "" {
-		ui.Text(S("tasks.error")+": "+t.changesErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+		a.noticeBar(S("tasks.error")+": "+t.changesErr, a.pal.Danger, nil)
 		if c == nil {
 			return
 		}
@@ -6751,7 +6750,7 @@ func (a *App) taskDetailChanges(t *tasksOverview) {
 			continue
 		}
 		if t.patchErr != "" {
-			ui.Text(S("tasks.error")+": "+t.patchErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3))
+			a.noticeBar(S("tasks.error")+": "+t.patchErr, a.pal.Danger, nil)
 		}
 		if t.patchErr != "" && !t.patchLoaded {
 			continue
