@@ -149,8 +149,9 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `task.steer.delivered` `task.comment.delivered` `delivery.*`。`GET /v1/task-events?after=<seq>&task_id=&space_id=&limit=` → `{"events":[…],"last":N}`。
 - `steer` 绑定当时的 `run_id`，仅在该轮首条提示发送完成后投递。HTTP 成功表示已记录；`task.steer.delivered` 的 `steer_seq` 匹配原事件才是送达回执。未投递的指导不会转给下一轮。
 - `followup`、`request_changes` 和 `reject` 将任务重新排队时，状态变化、手动重试（仅阻塞时）与补充说明在同一事务提交。
-  复用同一 Agent 会话的下一轮只发送尚未送达的新留言（`task.comment.delivered` 记录回执），不再重发任务描述与旧指令；
+  复用同一 Agent 会话的下一轮只发送尚未送达的新留言（`task.comment.delivered` 记录回执），不再重发任务描述、旧指令与固定的回复语言/工作区/交付说明；
   新会话、或复用 pane 时检测到旧会话已丢失（session 变化或 session 文件不存在），才带完整任务 prompt，并附上原始任务、之前每轮留言/已送达指导与回复作为上下文。
+  prompt 组装会按固定模板匹配去重（已粘贴的旧 prompt、冲突追问与历史备注里的重复固定信息只保留一份），注释重复与当前请求重复的备注也会被过滤。
 - 追加 API：`POST /v1/tasks`（201 `{"task":…}`，体 `{space_id,title,body?,acceptance?,priority?,deps?}`）、
   `GET /v1/tasks?space_id=&state=&limit=&cursor=`（created_at 降序，`{"tasks":[…],"next":""}`）、
   `GET /v1/tasks/{id}`（`{"task":…,"runs":[…]}`）、`PATCH /v1/tasks/{id}`（带 revision）、`DELETE /v1/tasks/{id}`（清理关联 worktree、分支与记录）、
@@ -300,6 +301,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   手动 `retry` 动作会写一条 `auto:false` 的 `task.retry` 事件，重置预算。
 - **带上下文的下一次 prompt**：`buildPromptNotes`在 prompt 末尾附加 `Notes:`，来源是任务最近 5 条
   `task.comment`（`From the person: …`）和最近一条 `task.retry` 的 `note`（无改动提示 / verify 输出）。
+  同一会话里的重试/返工只发补充上下文（`buildResumePrompt`），不重发任务说明与固定模板；备注会先去重并跳过已出现在任务正文或当前请求里的内容。
 - **工作区与面板复用**：重跑时若上一 run 的 worktree 仍有效，直接复用（保留 agent 未提交/已提交的改动）；
   目录残留但分支还在则 `git worktree add <path> <branch>` 接着用；目录损坏先 `worktree remove --force`
   再重建。面板仍存活（`pane_id` 与 `workspace_id` 匹配且不在 working）时直接向同一 pane 发 prompt，

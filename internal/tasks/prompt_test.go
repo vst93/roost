@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -172,5 +173,118 @@ func TestFollowUpPromptFramesAsCurrentInstruction(t *testing.T) {
 	steer := buildSteerPrompt("check the migration")
 	if !strings.Contains(steer, "current guidance") || !strings.Contains(steer, "check the migration") {
 		t.Fatalf("steer prompt = %q", steer)
+	}
+}
+
+// A task whose description or recovered context pastes an earlier prompt must
+// not get a second copy of the fixed blocks roost adds itself.
+func TestPromptCollapsesDuplicateFixedBlocks(t *testing.T) {
+	sp := Space{TargetBranch: "main", Delivery: "auto", ReplyLanguage: "中文"}
+	ws := Workspace{Path: "/tmp/ws", Branch: "task-1"}
+	rule := strings.TrimSpace(replyLanguageInstruction("中文"))
+	task := Task{
+		Title:    "Optimize prompt",
+		Body:     "Optimize the prompt.\n\n" + rule + "\n\nThe task branch could not be merged into main because of a merge conflict.\n\n" + rule + "\n\n" + strings.TrimSpace(workspacePromptContent(sp, ws)) + "\n\n" + strings.TrimSpace(deliveryGuidance(Task{Title: "Optimize prompt"}, sp)),
+		Delivery: "auto",
+	}
+	got := buildPrompt(task, sp, ws)
+	for name, block := range map[string]string{
+		"reply language": rule,
+		"orientation":    strings.TrimSpace(orientationFrame(task, sp)),
+		"optional aids":  strings.TrimSpace(optionalAidsGuidance),
+		"workspace":      strings.TrimSpace(workspacePromptContent(sp, ws)),
+		"delivery":       strings.TrimSpace(deliveryGuidance(task, sp)),
+	} {
+		if n := strings.Count(got, block); n != 1 {
+			t.Errorf("%s fixed block appears %d times, want 1:\n%s", name, n, got)
+		}
+	}
+}
+
+func TestPromptNotesDeduplicateAndSkipCurrentRequest(t *testing.T) {
+	sp := Space{TargetBranch: "main", Delivery: "auto"}
+	ws := Workspace{Path: "/tmp/ws", Branch: "task-1"}
+	task := Task{Title: "Iterate", Body: "Original body", Delivery: "auto"}
+	notes := []string{
+		"From the person: 补充测试",
+		"From the person: 补充测试",
+		"From the person: 另一条补充",
+	}
+	got := buildContinuationPrompt(task, sp, ws, "补充测试", notes)
+	if n := strings.Count(got, "补充测试"); n != 1 {
+		t.Fatalf("current request appeared %d times:\n%s", n, got)
+	}
+	if n := strings.Count(got, "From the person: 另一条补充"); n != 1 {
+		t.Fatalf("previous note appeared %d times:\n%s", n, got)
+	}
+}
+
+func TestReplyLanguageAddAndConflictBodyAreIdempotent(t *testing.T) {
+	sp := Space{TargetBranch: "main", Delivery: "auto", ReplyLanguage: "中文"}
+	ws := Workspace{Path: "/tmp/ws", Branch: "task-1", Kind: "worktree"}
+	body := buildConflictBody(sp, Run{Workspace: ws, Delivery: Delivery{Note: "merge conflict: a.txt"}})
+	if strings.Contains(body, "Reply language") || strings.Contains(body, "Reply in") {
+		t.Fatalf("stored conflict body carries the fixed language rule:\n%s", body)
+	}
+	conflict := buildConflictPrompt(sp, Run{Workspace: ws})
+	if n := strings.Count(conflict, "Reply language: 中文"); n != 1 {
+		t.Fatalf("reply language appears %d times in conflict prompt:\n%s", n, conflict)
+	}
+	if got := withReplyLanguage(conflict, "中文"); got != conflict {
+		t.Fatalf("withReplyLanguage duplicated an existing rule:\n%s", got)
+	}
+}
+
+func TestResumePromptOmitsFixedTaskScaffolding(t *testing.T) {
+	got := buildResumePrompt([]string{"verify failed: test"})
+	for _, want := range []string{"same session", "Context:", "verify failed: test"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("resume prompt missing %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"Task request", "Work directory:", "Reply language", "orientation"} {
+		if strings.Contains(got, unwanted) {
+			t.Fatalf("resume prompt repeated %q:\n%s", unwanted, got)
+		}
+	}
+	empty := buildResumePrompt(nil)
+	if strings.Contains(empty, "Task request") || !strings.Contains(empty, "same session") {
+		t.Fatalf("empty resume prompt = %q", empty)
+	}
+}
+
+func TestContinuousFollowUpDeltaOmitsFixedPromptBlocks(t *testing.T) {
+	ctx := context.Background()
+	st, mod, _ := startScheduler(t, "")
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp.ReplyLanguage = "中文"
+	updated, err := st.UpdateSpace(ctx, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp = updated
+	task := createQueuedTask(t, st, sp.ID, "Iterate")
+	if _, err := st.AddEvent(ctx, Event{
+		Kind: "task.comment", SpaceID: sp.ID, TaskID: task.ID,
+		Payload: map[string]any{"text": "补充测试"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ws := Workspace{Path: "/tmp/ws", Branch: "roost/task-" + task.ID, Kind: "worktree"}
+	delta, full, seqs := mod.promptForRunFull(ctx, task, sp, ws, "", true)
+	if len(seqs) != 1 || !strings.Contains(delta, "补充测试") ||
+		!strings.Contains(delta, "current instruction") {
+		t.Fatalf("follow-up delta = %q seqs=%v", delta, seqs)
+	}
+	for _, fixed := range []string{"Reply language", "Work directory:", "Task request", "Once the task is complete"} {
+		if strings.Contains(delta, fixed) {
+			t.Fatalf("follow-up delta repeated fixed block %q:\n%s", fixed, delta)
+		}
+	}
+	if n := strings.Count(full, "Reply language: 中文"); n != 1 {
+		t.Fatalf("full prompt reply language count = %d:\n%s", n, full)
 	}
 }
