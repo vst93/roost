@@ -153,3 +153,53 @@ func TestPhoneDrawerOpensSmoothlyWithoutFullScreenMaterial(t *testing.T) {
 		t.Fatal("drawer close never settled")
 	}
 }
+
+// List rows open the same menu on both platforms: a drawn glass menu on a
+// desktop, matching the header's overflow, and the centered modal card on a
+// phone, matching its menu buttons. Neither falls back to a native menu.
+func TestListRowMenusShareOneStylePerPlatform(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	waitSessions(t, a)
+	a.hasSel.Set(false)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	rows := sidebarSessionRows(a.sidebarFeed.Peek())
+	if len(rows) == 0 {
+		t.Fatal("phone list has no rows")
+	}
+	b := a.sidebarRows[rows[0].Session.Key()].Bounds()
+	p := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	tt.FingerDown(p)
+	tt.Advance(600 * time.Millisecond)
+	tt.FingerUp(p)
+	tt.Frame()
+	if phoneDialogCount(tt) != 1 {
+		t.Fatalf("phone row menu is not the centered modal card: %v", tt.Texts())
+	}
+	if !tt.HasText(S("menu.open")) || len(tt.Menu()) != 0 {
+		t.Fatalf("phone row menu missed its items or used the system menu: %v / %v", tt.Texts(), tt.Menu())
+	}
+
+	d := newTest(t)
+	t.Cleanup(d.client.Close)
+	waitSessions(t, d)
+	d.hasSel.Set(false)
+	dtt := ui.NewTester(d.View, 1240, 820)
+	dtt.SetSystemMenus(true)
+	dtt.Frame()
+	drows := sidebarSessionRows(d.sidebarFeed.Get())
+	if len(drows) == 0 {
+		t.Fatal("desktop list has no rows")
+	}
+	db := d.sidebarRows[drows[0].Session.Key()].Bounds()
+	dtt.RightClickAt(ui.Point{X: db.X + db.W/2, Y: db.Y + db.H/2})
+	dtt.Frame()
+	if len(dtt.Menu()) != 0 {
+		t.Fatalf("desktop row menu is still the system menu: %v", dtt.Menu())
+	}
+	if _, ok := dtt.AccessByRole(ui.RoleMenuItem, S("menu.open")); !ok {
+		t.Fatalf("desktop row menu is not drawn in the window: %v", dtt.Texts())
+	}
+}
