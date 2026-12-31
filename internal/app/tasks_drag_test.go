@@ -251,7 +251,7 @@ func TestTaskDragEdgeScroll(t *testing.T) {
 			a := newTasksMockApp(t, svc, view)
 			a.refreshTasks()
 			waitForApp(t, a, func() bool { return len(a.tasks.list) == 24 && !a.tasks.loading })
-			tt := ui.NewTester(a.View, 1180, 820)
+			tt := ui.NewTester(a.View, 1000, 820)
 			tt.Frame()
 			tt.Advance(time.Second)
 			start := a.taskCards["item-0"].Bounds().Center()
