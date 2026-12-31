@@ -288,3 +288,32 @@ func TestContinuousFollowUpDeltaOmitsFixedPromptBlocks(t *testing.T) {
 		t.Fatalf("full prompt reply language count = %d:\n%s", n, full)
 	}
 }
+
+// Editing a backlog task's body updates the stored request that the next run
+// sends to the agent, replacing the original text instead of appending to it.
+func TestUpdatedTaskBodyDrivesPrompt(t *testing.T) {
+	ctx := context.Background()
+	st, sp := newTestStore(t)
+	tk, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "Fix login", Body: "old request"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk.Body = "new request"
+	if _, err := st.UpdateTask(ctx, tk); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	fresh, err := st.GetTask(ctx, tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Body != "new request" {
+		t.Fatalf("stored body = %q, want new request", fresh.Body)
+	}
+	prompt := buildPrompt(fresh, sp, Workspace{Path: "/tmp/ws", Branch: "task-1"})
+	if !strings.Contains(prompt, "new request") {
+		t.Fatalf("prompt missing the edited body:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "old request") {
+		t.Fatalf("prompt kept the pre-edit body:\n%s", prompt)
+	}
+}
