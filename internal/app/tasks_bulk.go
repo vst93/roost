@@ -260,11 +260,12 @@ func (a *App) taskBulkBar(t *tasksOverview, key string, items []tasks.Task, comp
 			count = fmt.Sprintf("%d/%d", n, len(items))
 		}
 		ui.Text(count).Style(s.FontSize(10), s.TextColor(a.pal.Text2), s.NoShrink(true))
-		size := float32(24)
+		var actions ui.Element
 		if a.phone() {
-			size = a.actionSize()
+			actions = a.button(S("tasks.bulk.actions")).Disabled(t.busy || n == 0).Style(s.FontSize(12))
+		} else {
+			actions = a.glassIconSquare("more", S("tasks.bulk.actions"), 24).Disabled(t.busy || n == 0)
 		}
-		actions := a.glassIconSquare("more", S("tasks.bulk.actions"), size).Disabled(t.busy || n == 0)
 		a.menuButton(actions, a.taskBulkMenu(t, items))
 	})
 }
@@ -283,12 +284,13 @@ func (a *App) tasksBulkGroup(t *tasksOverview, key, label string, items []tasks.
 				s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()),
 			)
 			if a.taskBulkActive(t, key) {
-				size := float32(22)
 				if a.phone() {
-					size = a.actionSize()
+					closeBtn := a.button(S("tasks.bulk.exit")).Style(s.FontSize(12))
+					closeBtn.OnClick(func() { a.taskBulkClose(t) })
+				} else {
+					closeBtn := a.glassIconSquare("close", S("tasks.bulk.exit"), 22)
+					closeBtn.OnClick(func() { a.taskBulkClose(t) })
 				}
-				closeBtn := a.glassIconSquare("close", S("tasks.bulk.exit"), size)
-				closeBtn.OnClick(func() { a.taskBulkClose(t) })
 			} else if len(items) > 0 {
 				a.taskBulkButton(t, key, items, compact)
 			}
