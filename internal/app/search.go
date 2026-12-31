@@ -339,9 +339,9 @@ func (a *App) sidebarSearchField(kind inventoryKind) {
 			// On a phone the field shares its row with the other top controls, so
 			// it cannot give a permanent 44-point slot to a clear button that is
 			// invisible while the field is empty: the clear control comes and goes
-			// with the text. Recent searches moved to the list's overflow menu for
-			// the same reason: a second 44-point control inside the field left the
-			// text being typed about 66 points wide.
+			// with the text. Recent searches stay desktop-only for the same reason:
+			// a second 44-point control inside the field left the text being typed
+			// about 66 points wide.
 			ui.Show(func() bool { return getSignal(q) != "" }, func() {
 				clear := bareIconSquare("close", S("sidebar.clearSearch"), a.tapSize(22))
 				clear.OnClick(func() {

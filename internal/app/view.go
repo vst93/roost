@@ -2834,7 +2834,7 @@ func (a *App) headerTurnPicker() {
 // opener and title on the left and, on sources with a terminal, the
 // chat/terminal switch on the right. It sits on the blended title-bar backdrop
 // rather than in glass pills of its own, so the top of the page reads as one
-// continuous bar. Secondary actions live in the drawer overflow and the
+// continuous bar. Secondary actions live in the window overflow and the
 // right-edge turn rail.
 // phoneHeaderTitle is the phone header's title: the focused pane's name while a
 // split terminal deck is active, otherwise the session title.
