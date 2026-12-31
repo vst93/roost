@@ -1089,6 +1089,7 @@ var en = map[string]string{
 	"event.error":               "Error",
 	"event.notice":              "Notice",
 	"event.expand":              "Show more",
+	"event.collapse":            "Collapse",
 
 	// Empty, loading and failed states
 	"state.loadingTitle":       "Reading the transcript…",
@@ -2701,6 +2702,7 @@ var zh = map[string]string{
 	"event.error":               "错误",
 	"event.notice":              "提示",
 	"event.expand":              "展开",
+	"event.collapse":            "收起",
 
 	"state.loadingTitle":       "正在读取对话…",
 	"state.loadingBody":        "很长的对话需要一点时间。",

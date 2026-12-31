@@ -588,6 +588,8 @@ type App struct {
 	findMatches                []int
 	findIndex                  int
 	findID                     string
+	locateID                   string
+	locateEl                   ui.Element
 	findTarget                 *resultFind
 	findNotice                 string
 	findOptions                findOptions
@@ -615,7 +617,7 @@ type App struct {
 	tasks                      *tasksOverview
 	// chatChanges is the conversation page's Git changed-files button and
 	// right-side panel. It is bound to the open session and its working tree.
-	chatChanges chatChangesState
+	chatChanges                chatChangesState
 	taskCaps                   map[core.SourceID]taskCap
 	taskCapSeq                 int
 	sshTaskEnvs                map[core.SourceID]tasksEnv
@@ -1292,6 +1294,8 @@ func (a *App) open(k core.SessionKey) {
 	a.requestPanel = nil
 	a.renamePanel = nil
 	a.shortcutPanel = nil
+	a.locateID = ""
+	a.locateEl = ui.Element{}
 	a.closeQueues()
 	if a.hasSel.Get() && a.selected.Get() == k {
 		if a.unreadOf(k) > 0 {
@@ -1458,6 +1462,8 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.requestPanel = nil
 	a.renamePanel = nil
 	a.shortcutPanel = nil
+	a.locateID = ""
+	a.locateEl = ui.Element{}
 	a.closeQueues()
 	if a.term != nil {
 		if a.term.original {
