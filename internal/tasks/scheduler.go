@@ -1907,10 +1907,47 @@ func (m *Module) recoverTaskBlocked(ctx context.Context, task Task, reason strin
 	})
 }
 
+// refreshRunSession updates a run's stored agent session from its pane.
+// A reused pane can open a fresh conversation, or a new agent writes its
+// session file only after startup; reading the pane first keeps finish from
+// reading the previous session file and recording an older turn's reply.
+func (m *Module) refreshRunSession(ctx context.Context, run *Run) {
+	if run == nil || m.herdr == nil || run.Session.PaneID == "" {
+		return
+	}
+	panes, err := m.herdr.panes(ctx)
+	if err != nil {
+		return
+	}
+	for _, p := range panes {
+		if p.PaneID != run.Session.PaneID {
+			continue
+		}
+		if run.Workspace.WorkspaceID != "" && p.WorkspaceID != "" && p.WorkspaceID != run.Workspace.WorkspaceID {
+			continue
+		}
+		agent := p.Agent
+		if agent == "" {
+			agent = run.Session.Agent
+		}
+		sess := strings.TrimSpace(p.AgentSession.Value)
+		if sess != "" && (sess != run.Session.Session || agent != run.Session.Agent) {
+			run.Session.Agent = agent
+			run.Session.Session = sess
+			_ = m.saveRun(ctx, run)
+		}
+		return
+	}
+}
+
 // recordAgentReply records the run's assistant reply and returns the parsed
 // turn outcome. A session transcript that ended in an error has no pane-text
 // fallback recorded as a reply; the error itself is reported by failAgentRun.
+// When the session file is readable it is the only source of the reply: the
+// pane screen is a last resort for runtimes that report no session file at
+// all, never a stand-in when the transcript has no new assistant text.
 func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) (agentOutcome, bool) {
+	m.refreshRunSession(ctx, run)
 	outcome, parsed := agentSessionOutcome(ctx, run.Session.Session, run.Session.Agent)
 	paneID := run.Session.PaneID
 	if paneID == "" {
@@ -1926,10 +1963,31 @@ func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) (age
 		txt = agentSessionReply(run.Session.Session)
 	}
 	if strings.TrimSpace(txt) == "" && !(parsed && outcome.Failed) {
-		var err error
-		txt, err = m.herdr.readAgent(ctx, paneID, 80)
-		if err != nil {
-			return outcome, parsed
+		if parsed || agentSessionFile(run.Session.Session) {
+			// The transcript is readable and the current turn has no reply
+			// yet; give the agent's write a brief moment instead of reading
+			// the terminal, which still shows the prompt and older output.
+			for i := 0; i < 3 && strings.TrimSpace(txt) == ""; i++ {
+				if !sleepCtx(ctx, 120*time.Millisecond) {
+					break
+				}
+				outcome, parsed = agentSessionOutcome(ctx, run.Session.Session, run.Session.Agent)
+				if parsed && outcome.Failed {
+					break
+				}
+				if !parsed {
+					txt = agentSessionReply(run.Session.Session)
+				} else {
+					txt = outcome.Reply
+				}
+			}
+		} else {
+			var err error
+			txt, err = m.herdr.readAgent(ctx, paneID, 80)
+			if err != nil {
+				return outcome, parsed
+			}
+			txt = paneReplyText(txt)
 		}
 	}
 	m.recordReplyText(ctx, run, task, txt)
@@ -2312,9 +2370,38 @@ func herdrAgentSlug(name string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+// paneReplyText trims a terminal snapshot down to the agent's last output
+// block: the pane still holds the prompt, chrome and earlier turns, none of
+// which is a reply.
+func paneReplyText(screen string) string {
+	screen = strings.ReplaceAll(screen, "\r\n", "\n")
+	screen = strings.ReplaceAll(screen, "\r", "\n")
+	lines := strings.Split(screen, "\n")
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " \t")
+	}
+	// Drop trailing blank lines, then take the last block separated by a
+	// blank line (the agent's final message on most TUI layouts).
+	end := len(lines)
+	for end > 0 && strings.TrimSpace(lines[end-1]) == "" {
+		end--
+	}
+	start := end
+	for start > 0 && strings.TrimSpace(lines[start-1]) != "" {
+		start--
+	}
+	if start == end {
+		return ""
+	}
+	block := strings.Join(lines[start:end], "\n")
+	return strings.TrimSpace(tail(block, 1500))
+}
+
 // agentSessionReply returns the last assistant text of a JSONL agent session
 // file (pi, codex and claude all record {message:{role,content}} rows). It
-// returns "" when the path is missing or holds no assistant text.
+// returns "" when the path is missing or holds no assistant text after the
+// latest user message, so an earlier turn is never reported as this turn's
+// reply.
 func agentSessionReply(path string) string {
 	if path == "" || !strings.HasSuffix(path, ".jsonl") {
 		return ""
@@ -2333,8 +2420,10 @@ func agentSessionReply(path string) string {
 			continue
 		}
 		var row struct {
-			Type    string `json:"type"`
-			Message struct {
+			Type        string `json:"type"`
+			IsSidechain bool   `json:"isSidechain"`
+			IsMeta      bool   `json:"isMeta"`
+			Message     struct {
 				Role    string          `json:"role"`
 				Content json.RawMessage `json:"content"`
 			} `json:"message"`
@@ -2344,17 +2433,25 @@ func agentSessionReply(path string) string {
 		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
+		if row.IsSidechain || row.IsMeta {
+			continue
+		}
 		role := row.Message.Role
 		content := row.Message.Content
 		if role == "" {
 			role = row.Role
 			content = row.Content
 		}
-		if role != "assistant" || len(content) == 0 {
-			continue
-		}
-		if s := contentText(content); strings.TrimSpace(s) != "" {
-			last = s
+		switch role {
+		case "user":
+			last = ""
+		case "assistant":
+			if len(content) == 0 {
+				continue
+			}
+			if s := contentText(content); strings.TrimSpace(s) != "" {
+				last = s
+			}
 		}
 	}
 	return last

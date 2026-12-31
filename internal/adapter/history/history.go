@@ -652,6 +652,16 @@ func mapClaude(row map[string]any, n int) []core.Event {
 	if typ != "user" && typ != "assistant" && typ != "error" {
 		return nil
 	}
+	// Claude Code writes subagent conversations into the same file marked
+	// isSidechain, and injects local-command / caveat rows marked isMeta.
+	// Neither is part of the person's main conversation; keeping them made a
+	// task's "last turn" land on a subagent exchange or a synthetic note.
+	if sidechain, _ := row["isSidechain"].(bool); sidechain {
+		return nil
+	}
+	if meta, _ := row["isMeta"].(bool); meta {
+		return nil
+	}
 	id := fmt.Sprintf("l%d", n)
 	at := timestamp(row)
 	msg, _ := row["message"].(map[string]any)
