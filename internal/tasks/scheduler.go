@@ -777,14 +777,37 @@ func baseRefFor(ctx context.Context, repoDir, target string) string {
 	return target
 }
 
-// reworkBaseRef chooses where a retry or follow-up of an existing task starts.
-// A completed task was merged into the local target branch, and origin/<target>
-// may be stale (target push is optional), so continuing that task starts from the
-// local target branch when it exists to keep the previous rounds' result.
-func reworkBaseRef(ctx context.Context, repoDir, target string, prev *Run) string {
-	if prev != nil {
-		if _, err := runGit(ctx, repoDir, "rev-parse", "--verify", "-q", "refs/heads/"+target); err == nil {
-			return target
+// taskBaseRef chooses where a task's worktree branch starts. It fetches the
+// target branch from the space's remote first (best effort) so a new task is
+// based on the newest code, and then picks the newer of the local and fetched
+// remote target. A local target that already contains the remote one (for
+// example, merged locally while target push is off) is kept so earlier results
+// are not lost; a remote target that moved ahead is preferred.
+func taskBaseRef(ctx context.Context, sp Space, target string, prev *Run) string {
+	repoDir := sp.BaseDir
+	remote := spaceRemote(sp)
+	if RemoteExists(ctx, repoDir, remote) {
+		_, _ = FetchBranch(ctx, repoDir, remote, target)
+		remoteName := remote + "/" + target
+		if _, err := runGit(ctx, repoDir, "rev-parse", "--verify", "-q", "refs/remotes/"+remoteName); err == nil {
+			localSHA := LocalRefSHA(ctx, repoDir, target)
+			remoteSHA := RemoteRefSHA(ctx, repoDir, remote, target)
+			switch {
+			case localSHA == "":
+				return remoteName
+			case localSHA == remoteSHA:
+				return target
+			case IsAncestor(ctx, repoDir, localSHA, remoteSHA):
+				return remoteName
+			case IsAncestor(ctx, repoDir, remoteSHA, localSHA):
+				return target
+			case prev != nil:
+				// Continuing an existing task: keep the local target so the
+				// previous rounds' merged result is preserved.
+				return target
+			default:
+				return remoteName
+			}
 		}
 	}
 	return baseRefFor(ctx, repoDir, target)
@@ -1053,7 +1076,12 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 				_ = ForceRemoveWorktree(ctx, sp.BaseDir, wtPath)
 			}
 		}
-		baseRef := reworkBaseRef(ctx, sp.BaseDir, target, prev)
+		baseRef := target
+		if !worktreeOnBranch(ctx, wtPath, branch) && !HasBranch(ctx, sp.BaseDir, branch) {
+			// Only a brand new task branch needs a base ref; reusing an existing
+			// worktree or branch must not wait on the network.
+			baseRef = taskBaseRef(ctx, sp, target, prev)
+		}
 		baseSHA, reused, err = EnsureWorktree(ctx, sp.BaseDir, wtPath, branch, baseRef)
 		if err != nil {
 			// Worktree creation failures are not retried automatically.
