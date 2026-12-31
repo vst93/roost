@@ -821,6 +821,7 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 			if runs == nil {
 				runs = []Run{}
 			}
+			task.Usage = taskTokenUsage(ctx, runs)
 			writeJSON(w, http.StatusOK, map[string]any{"task": task, "runs": runs})
 		case http.MethodPatch:
 			var t Task

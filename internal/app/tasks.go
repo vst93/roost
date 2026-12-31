@@ -451,23 +451,24 @@ type tasksOverview struct {
 	// detailTab is the open detail's tab: "" or "activity", "changes", or
 	// "runs". changes holds the latest TaskChanges read for the open task,
 	// and patch is the expanded file's diff named by patchPath.
-	detailTab    string
-	diffMode     string
-	changes      *tasks.TaskChanges
-	changesErr   string
-	changesRev   uint64
-	changesBusy  bool
-	patchRev     uint64
-	patchBusy    bool
-	patchVersion uint64
-	patch        string
-	patchErr     string
-	patchLoaded  bool
-	patchPath    string
-	busy         bool
-	actionErr    string
-	sessionHint  string
-	sessionRev   uint64
+	detailTab      string
+	usageCollapsed bool
+	diffMode       string
+	changes        *tasks.TaskChanges
+	changesErr     string
+	changesRev     uint64
+	changesBusy    bool
+	patchRev       uint64
+	patchBusy      bool
+	patchVersion   uint64
+	patch          string
+	patchErr       string
+	patchLoaded    bool
+	patchPath      string
+	busy           bool
+	actionErr      string
+	sessionHint    string
+	sessionRev     uint64
 
 	// Composer in the detail view: the message being typed. What sending it
 	// does comes from the task's state (see followActionFor).
@@ -1516,6 +1517,7 @@ func (a *App) openTaskDetail(id string) {
 	t.moveState = ""
 	t.moveSig = nil
 	t.detailTab = "activity"
+	t.usageCollapsed = false
 	t.detailExplain = tasks.TaskExplain{}
 	t.eventFilter = ""
 	t.earlierEvents = 0
@@ -3073,6 +3075,11 @@ func (a *App) tasksSignature() string {
 	if t.detail != nil {
 		fmt.Fprintf(&b, "why:%s:%s|", t.detailExplain.BlockedReason, strings.Join(t.detailExplain.DepsBlocking, ","))
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
+		fmt.Fprintf(&b, "tu:%t:", t.usageCollapsed)
+		if u := t.detail.Usage; u != nil {
+			fmt.Fprintf(&b, "%d/%d/%d/%d/%d", u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning)
+		}
+		b.WriteByte('|')
 	}
 	for _, r := range t.runs {
 		fmt.Fprintf(&b, "r:%s:%s:%s:%s:%t:%t:%s:%s;", r.ID, r.State, r.Delivery.CandidateSHA, r.Delivery.Integration, r.Delivery.BranchPushed, r.Delivery.Pushed, r.Workspace.WorkspaceID, r.Delivery.Note)
@@ -5442,6 +5449,7 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8), s.Padding(0, Space16, 0, 0)).Children(func() {
 			a.taskBlockingDeps(t)
 			a.taskDetailDelivery(t)
+			a.taskDetailUsage(t)
 			a.taskDetailTabs(t)
 			switch t.detailTab {
 			case "changes":
@@ -6243,6 +6251,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
 			a.taskDetailDelivery(t)
+			a.taskDetailUsage(t)
 			a.taskDetailTabs(t)
 			switch t.detailTab {
 			case "changes":

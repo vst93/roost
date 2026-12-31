@@ -908,6 +908,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 						}
 						a.tasksPhoneRunMeta(t)
 						a.taskDetailDelivery(t)
+						a.taskDetailUsage(t)
 						a.taskDetailActions(t)
 						a.taskBlockingDeps(t)
 						a.taskDetailConflict(t)

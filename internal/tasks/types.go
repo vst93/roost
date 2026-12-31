@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/vst93/roost/internal/core"
 )
 
 // State is where a task sits in its lifecycle.
@@ -194,10 +196,13 @@ type Task struct {
 	// HasChanges reports whether the latest run changed files relative to its
 	// base. It is read-only: task reads fill it when git artifacts are
 	// available, writes ignore it, and zero is omitted.
-	HasChanges bool      `json:"has_changes,omitempty"`
-	Revision   int64     `json:"revision"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	HasChanges bool `json:"has_changes,omitempty"`
+	// Usage is the task's cumulative token accounting across its distinct
+	// agent sessions, filled by task detail reads. Writes ignore it.
+	Usage     *core.TokenUsage `json:"usage,omitempty"`
+	Revision  int64            `json:"revision"`
+	CreatedAt time.Time        `json:"created_at"`
+	UpdatedAt time.Time        `json:"updated_at"`
 }
 
 // RunState is where a dispatched run sits in its lifecycle.
