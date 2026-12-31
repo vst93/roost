@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -582,4 +583,94 @@ func TestPhoneTaskEditTextAreasKeepFixedHeight(t *testing.T) {
 			t.Fatalf("%q height followed the shrunk viewport: %+v, want %g", label, n.UnclippedBounds, heights[label])
 		}
 	}
+}
+
+// Switching the phone view from Queue back to Board must reread the list's
+// runs; otherwise cards fall back to state-only progress while the detail
+// ring shows the real delivery stage.
+func TestPhoneBoardRingsMatchDetailAfterQueueView(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "t1", SpaceID: "sp1", Number: 1, Title: "Delivered work", State: tasks.StateDone, Revision: 3},
+		{ID: "t2", SpaceID: "sp1", Number: 2, Title: "Running work", State: tasks.StateRunning, Revision: 2},
+	}
+	runs := map[string][]tasks.Run{
+		"t1": {{ID: "r1", TaskID: "t1", Seq: 1, State: tasks.RunDone, Delivery: tasks.Delivery{Integration: "merged", FinalSHA: "def", Pushed: true}}},
+		"t2": {{ID: "r2", TaskID: "t2", Seq: 1, State: tasks.RunRunning}},
+	}
+	var mu sync.Mutex
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		path := r.URL.Path
+		switch {
+		case path == "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case path == "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","name":"demo","revision":1}]}`))
+		case path == "/v1/task-agents":
+			_, _ = w.Write([]byte(`{"agents":[]}`))
+		case path == "/v1/task-host":
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","paused":false,"active":1,"queued":0}}`))
+		case path == "/v1/inbox":
+			_, _ = w.Write([]byte(`{"items":[],"counts":{}}`))
+		case path == "/v1/task-events":
+			_, _ = w.Write([]byte(`{"events":[],"last":0}`))
+		case path == "/v1/tasks":
+			mu.Lock()
+			cur := append([]tasks.Task(nil), list...)
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"tasks": cur})
+		case len(path) > len("/v1/tasks/") && r.Method == http.MethodGet:
+			id := path[len("/v1/tasks/"):]
+			mu.Lock()
+			defer mu.Unlock()
+			for _, tk := range list {
+				if tk.ID == id {
+					_ = json.NewEncoder(w).Encode(map[string]any{"task": tk, "runs": runs[id]})
+					return
+				}
+			}
+			http.NotFound(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(svc.Close)
+
+	a := newTasksMockApp(t, svc, "queue")
+	a.platform = "ios"
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 2 &&
+			a.tasks.queueRuns != nil && len(a.tasks.queueRuns) == 1
+	})
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if err := tt.Click(S("tasks.view.board")); err != nil {
+		t.Fatal(err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && len(a.tasks.queueRuns) == 2
+	})
+	pushedLabel := fmt.Sprintf(S("tasks.progress.label"), 5, 5, S("tasks.progress.pushed"))
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleProgress, pushedLabel); !ok {
+		t.Fatalf("board missing the delivered ring %q; progress labels = %q", pushedLabel, progressLabelsOf(tt))
+	}
+
+	a.openTaskDetail("t1")
+	waitForApp(t, a, func() bool { return a.tasks.detail != nil && len(a.tasks.runs) == 1 })
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleProgress, pushedLabel); !ok {
+		t.Fatalf("detail missing the delivered ring %q; progress labels = %q", pushedLabel, progressLabelsOf(tt))
+	}
+}
+
+func progressLabelsOf(tt *ui.Tester) []string {
+	var out []string
+	for _, el := range tt.AccessAll() {
+		if el.Role == ui.RoleProgress {
+			out = append(out, el.Name)
+		}
+	}
+	return out
 }

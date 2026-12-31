@@ -102,20 +102,38 @@ func taskProgressFor(t *tasksOverview, tk tasks.Task) taskProgress {
 	return taskProgress{Reached: reached, Total: int(taskProgressStages), Stage: taskProgressStage(reached - 1)}
 }
 
-// taskLatestRunFor returns the run whose delivery describes a card's progress:
-// the newest active/latest run already cached for list and board cards, or
-// the open detail's newest run when the card is that task.
+// taskLatestRunFor returns the run whose delivery describes a task's progress.
+// The open detail's freshly read runs win for that task, so its ring and the
+// card it was opened from always agree; every other card uses the run cached
+// for the list or board.
 func taskLatestRunFor(t *tasksOverview, tk tasks.Task) (tasks.Run, bool) {
 	if t == nil {
 		return tasks.Run{}, false
 	}
+	if t.task == tk.ID {
+		if run, ok := latestTaskRunOf(t.runs); ok {
+			return run, true
+		}
+	}
 	if run, ok := t.queueRuns[tk.ID]; ok {
 		return run, true
 	}
-	if t.task == tk.ID && len(t.runs) > 0 {
-		return t.runs[len(t.runs)-1], true
-	}
 	return tasks.Run{}, false
+}
+
+// latestTaskRunOf picks the run that describes a task's latest attempt: the
+// newest run, or the one still running/starting when a newer one is waiting.
+func latestTaskRunOf(runs []tasks.Run) (tasks.Run, bool) {
+	if len(runs) == 0 {
+		return tasks.Run{}, false
+	}
+	latest := runs[len(runs)-1]
+	for _, r := range runs {
+		if r.State == tasks.RunRunning || r.State == tasks.RunStarting {
+			latest = r
+		}
+	}
+	return latest, true
 }
 
 // taskProgressLabel is the accessible/tooltip description of a card's ring.

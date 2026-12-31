@@ -1091,11 +1091,7 @@ func (a *App) selectTasksView(view string) {
 	t.pendingSession = nil
 	a.taskBulkReset(t)
 	t.view = view
-	if view == "board" {
-		a.refresh()
-	} else {
-		a.refreshTasks()
-	}
+	a.refreshTasks()
 }
 
 // selectTasksSpace picks a space and reads its tasks.
@@ -1699,6 +1695,22 @@ func (a *App) reloadTaskDetail(id string) {
 			cur.detail = &task
 			cur.detailExplain = ex
 			cur.runs = runs
+			if cur.queueRuns != nil {
+				if latest, ok := latestTaskRunOf(runs); ok {
+					cur.queueRuns[id] = latest
+				} else {
+					delete(cur.queueRuns, id)
+				}
+			}
+			for i := range cur.list {
+				if cur.list[i].ID == id {
+					cur.list[i].State = task.State
+					cur.list[i].Title = task.Title
+					cur.list[i].HasChanges = task.HasChanges
+					cur.list[i].Revision = task.Revision
+					break
+				}
+			}
 			cur.events = append(cur.events, events...)
 			cur.recordLastReply(id, events)
 			cur.normalizeDetailTab()
@@ -4081,10 +4093,11 @@ func (a *App) queueRunNow(id string) {
 // A nil explain map requests running details only. Bound per-task fallback
 // reads for older servers that omit explanations on the task page.
 func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task, explain map[string]tasks.TaskExplain) map[string]tasks.Run {
-	var queued, running []tasks.Task
+	var queuedAll, queued, running []tasks.Task
 	for _, tk := range list {
 		switch tk.State {
 		case tasks.StateQueued:
+			queuedAll = append(queuedAll, tk)
 			if _, known := explain[tk.ID]; explain != nil && !known {
 				queued = append(queued, tk)
 			}
@@ -4092,14 +4105,17 @@ func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task,
 			running = append(running, tk)
 		}
 	}
-	sort.SliceStable(queued, func(i, j int) bool { return tasks.QueueLess(queued[i], queued[j]) })
+	sort.SliceStable(queuedAll, func(i, j int) bool { return tasks.QueueLess(queuedAll[i], queuedAll[j]) })
+	if len(queuedAll) > 20 {
+		queuedAll = queuedAll[:20]
+	}
 	if len(queued) > 20 {
 		queued = queued[:20]
 	}
 	if len(running) > 20 {
 		running = running[:20]
 	}
-	runs := make(map[string]tasks.Run, len(running))
+	runs := make(map[string]tasks.Run, len(running)+len(queuedAll))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, tk := range queued {
@@ -4116,20 +4132,18 @@ func fetchQueueDetails(ctx context.Context, cl *tasks.Client, list []tasks.Task,
 			mu.Unlock()
 		}()
 	}
-	for _, tk := range running {
+	for _, tk := range append(append([]tasks.Task(nil), running...), queuedAll...) {
 		tk := tk
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			_, rs, err := cl.GetTask(ctx, tk.ID)
-			if err != nil || len(rs) == 0 {
+			if err != nil {
 				return
 			}
-			latest := rs[len(rs)-1]
-			for _, r := range rs {
-				if r.State == tasks.RunRunning || r.State == tasks.RunStarting {
-					latest = r
-				}
+			latest, has := latestTaskRunOf(rs)
+			if !has {
+				return
 			}
 			mu.Lock()
 			runs[tk.ID] = latest
@@ -4160,7 +4174,11 @@ func fetchCardRuns(ctx context.Context, cl *tasks.Client, list []tasks.Task, pre
 			run, hasRun := prev[tk.ID]
 			active := tk.State == tasks.StateQueued || tk.State == tasks.StateRunning || tk.State == tasks.StateIntegrating
 			located := hasRun && (run.Workspace.Branch != "" || run.Workspace.WorkspaceID != "")
-			if skipActive || !active || located {
+			// A push flips the delivery without bumping the task revision, so
+			// keep rereading a recently merged run until its push settles.
+			pendingPush := hasRun && run.Delivery.Integration == "merged" && !run.Delivery.Pushed &&
+				!run.UpdatedAt.IsZero() && time.Since(run.UpdatedAt) < 2*time.Minute
+			if skipActive || (!pendingPush && (!active || located)) {
 				if hasRun {
 					runs[tk.ID] = run
 				}
@@ -4193,15 +4211,7 @@ func fetchCardRuns(ctx context.Context, cl *tasks.Client, list []tasks.Task, pre
 			if err != nil {
 				return
 			}
-			latest, has := tasks.Run{}, false
-			if len(rs) > 0 {
-				latest, has = rs[len(rs)-1], true
-				for _, r := range rs {
-					if r.State == tasks.RunRunning || r.State == tasks.RunStarting {
-						latest = r
-					}
-				}
-			}
+			latest, has := latestTaskRunOf(rs)
 			mu.Lock()
 			seen[tk.ID] = keys[tk.ID]
 			if has {
