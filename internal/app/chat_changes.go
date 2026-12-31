@@ -293,29 +293,59 @@ func (a *App) chatChangesHeaderAction() {
 		if key == "" {
 			return
 		}
-		st := &a.chatChanges
 		adds, dels := a.chatChangesTotals()
 		btn := ui.ButtonBase().Style(
-			s.Height(a.actionSize()), s.Padding(0, Space8), s.Gap(Space4), s.Align(s.Center),
+			s.Width(a.actionSize()), s.Height(a.actionSize()), s.Padding(0), s.Align(s.Center), s.Justify(s.Center),
 			s.Radius(RadiusPill), s.Hover(s.Background(hoverWashOf())),
 			s.Pressed(s.Background(pressWashOf()), s.Scale(.96)), ui.Animate(colourTransition()),
 		).Label(S("header.changes")).Tooltip(a.chatChangesSummary())
 		btn.FocusRing(true)
 		btn.Children(func() {
-			ui.Icon(icon("file")).Style(s.Width(14), s.Height(14), s.TextColor(a.pal.Text2), s.NoShrink(true))
-			ui.Text(strconv.Itoa(len(st.files))).Style(s.Font(MonoCode), s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(a.pal.Text), s.NoShrink(true))
-			if adds > 0 || dels > 0 {
-				ui.Text("+"+strconv.Itoa(adds)).Style(s.Font(MonoCode), s.FontSize(10), s.TextColor(a.pal.Done), s.NoShrink(true))
-				ui.Text("−"+strconv.Itoa(dels)).Style(s.Font(MonoCode), s.FontSize(10), s.TextColor(a.pal.Danger), s.NoShrink(true))
-			}
+			a.chatChangesRing(a.actionSize()-Space4, len(a.chatChanges.files), adds, dels)
 		})
 		btn.OnClick(func() { a.openChatChangesPanel() })
 	})
 }
 
-// chatChangesPhoneAction is the phone's compact floating pill under the
+// chatChangesRing is the header's compact changes control: a ring split
+// between additions and deletions by line ratio, with the changed-file count
+// inside. The full count and line totals stay in the tooltip and panel.
+func (a *App) chatChangesRing(size float32, files, adds, dels int) ui.Element {
+	box := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		cx, cy := r.X+r.W/2, r.Y+r.H/2
+		stroke := max(float32(2), size/12)
+		radius := min(r.W, r.H)/2 - stroke/2 - .5
+		if radius < 1 {
+			return
+		}
+		ring := progressCirclePath(cx, cy, radius)
+		p.StrokePath(&ring, stroke, a.pal.Text2.Alpha(.20))
+		total := adds + dels
+		if total <= 0 {
+			return
+		}
+		split := float32(adds) / float32(total)
+		if split > 0 {
+			p.StrokePath(ring.Trim(0, split), stroke, a.pal.Done)
+		}
+		if split < 1 {
+			p.StrokePath(ring.Trim(split, 1), stroke, a.pal.Danger)
+		}
+	})
+	fontSize := float32(10)
+	if size >= 34 {
+		fontSize = 11
+	}
+	box.Children(func() {
+		ui.Text(strconv.Itoa(files)).Style(s.Font(MonoCode), s.FontSize(fontSize), s.FontWeight(s.Semibold), s.TextColor(a.pal.Text), s.MaxLines(1), s.NoShrink(true))
+	})
+	return box
+}
+
+// chatChangesPhoneAction is the phone's compact floating control under the
 // header: the right band of a phone header has no room for another button, so
-// the count lives over the conversation instead.
+// the ring lives over the conversation instead.
 func (a *App) chatChangesPhoneAction(top float32) {
 	ui.DynamicOn(func() string {
 		a.rev.Get()
@@ -327,23 +357,17 @@ func (a *App) chatChangesPhoneAction(top float32) {
 		if key == "" {
 			return
 		}
-		st := &a.chatChanges
 		adds, dels := a.chatChangesTotals()
 		btn := ui.ButtonBase().Style(
 			s.Position(s.Absolute), s.Top(top), s.Right(Space12), s.ZIndex(3),
-			s.MinHeight(TouchTarget), s.Padding(0, Space12), s.Gap(Space4), s.Align(s.Center),
+			s.Width(TouchTarget), s.Height(TouchTarget), s.Padding(0), s.Align(s.Center), s.Justify(s.Center),
 			s.Radius(RadiusPill), s.Pressed(s.Scale(.96)), ui.Animate(colourTransition()),
 		).Label(S("header.changes")).Tooltip(a.chatChangesSummary())
 		btn.Material(a.pal.glassSurface(.72, .66))
 		btn = a.pal.Elevation(btn)
 		btn.FocusRing(true)
 		btn.Children(func() {
-			ui.Icon(icon("file")).Style(s.Width(14), s.Height(14), s.TextColor(a.pal.Text2), s.NoShrink(true))
-			ui.Text(strconv.Itoa(len(st.files))).Style(s.Font(MonoCode), s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(a.pal.Text), s.NoShrink(true))
-			if adds > 0 || dels > 0 {
-				ui.Text("+"+strconv.Itoa(adds)).Style(s.Font(MonoCode), s.FontSize(10), s.TextColor(a.pal.Done), s.NoShrink(true))
-				ui.Text("−"+strconv.Itoa(dels)).Style(s.Font(MonoCode), s.FontSize(10), s.TextColor(a.pal.Danger), s.NoShrink(true))
-			}
+			a.chatChangesRing(TouchTarget-Space12, len(a.chatChanges.files), adds, dels)
 		})
 		btn.OnClick(func() { a.openChatChangesPanel() })
 	})
