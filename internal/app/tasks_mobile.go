@@ -228,6 +228,10 @@ func (t *tasksOverview) phoneHasViewSwitch() bool {
 // sized so the bar is one thumb-high line.
 func (a *App) tasksPhoneTopBar(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+		// The task home is a full page pushed over the chat list; the leading
+		// chevron gives the same way back as the system back gesture.
+		back := a.glassIconSquare("chevron-left", S("tasks.back"), a.actionSize())
+		back.OnClick(func() { a.backTasks() })
 		if t.space == "" && t.env == "" && len(a.usableTaskEnvs()) == 0 {
 			ui.Text(S("tasks.title")).Style(
 				s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),

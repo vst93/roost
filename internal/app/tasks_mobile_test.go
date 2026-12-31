@@ -929,3 +929,28 @@ func TestPhoneTaskDetailShowsDeliveryIntegrationAndPush(t *testing.T) {
 		}
 	}
 }
+
+// The phone task home is a full page over the session list, so it carries a
+// visible back key that closes the tasks page like the system back gesture.
+func TestPhoneTasksHomeHasBackButton(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "t1", SpaceID: "sp1", Number: 1, Title: "Alpha work", State: tasks.StateQueued, Revision: 1},
+	}
+	svc, _, _ := cardMenuMockServer(t, list)
+	a := newTasksMockApp(t, svc, "list")
+	a.platform = "ios"
+	a.tasks.spaces = []tasks.Space{{ID: "sp1", Name: "demo"}}
+	a.refreshTasks()
+	waitForApp(t, a, func() bool { return a.tasks != nil && !a.tasks.loading && len(a.tasks.list) == 1 })
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	back, ok := tt.AccessByRole(ui.RoleButton, S("tasks.back"))
+	if !ok || back.Bounds.W < TouchTarget || back.Bounds.H < TouchTarget || back.Bounds.X > 24 || back.Bounds.Y > 80 {
+		t.Fatalf("phone tasks home back key = %+v (%v), want a thumb-high key at the leading edge of the top bar", back.Bounds, ok)
+	}
+	tt.ClickAt(back.Bounds.Center())
+	tt.Frame()
+	if a.screen.Peek() != ScreenChat || a.tasks.open {
+		t.Fatalf("back key did not close the tasks page: screen=%v open=%t", a.screen.Peek(), a.tasks.open)
+	}
+}
