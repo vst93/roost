@@ -3680,12 +3680,11 @@ func (a *App) tasksInbox(t *tasksOverview) {
 			// The ack-all button shares the heading line: on its own row it
 			// sat under the view switch and read as a floating stray button.
 			ackAll := func() {
-				ack := a.button(S("tasks.inbox.ackAll")).Disabled(t.inboxBusy)
+				size := float32(22)
 				if a.phone() {
-					ack = ack.Style(s.FontSize(12))
-				} else {
-					ack = ack.Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+					size = a.actionSize()
 				}
+				ack := a.glassIconSquare("check", S("tasks.inbox.ackAll"), size).Disabled(t.inboxBusy)
 				ack.OnClick(func() {
 					if t.inboxBusy {
 						return
@@ -3759,12 +3758,11 @@ func (a *App) inboxRow(t *tasksOverview, item tasks.InboxItem, muted bool) {
 				)
 			})
 			if !muted && !item.Read {
-				ack := a.button(S("tasks.inbox.ack")).Disabled(t.inboxBusy)
+				size := float32(22)
 				if a.phone() {
-					ack = ack.Style(s.FontSize(12))
-				} else {
-					ack = ack.Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+					size = a.actionSize()
 				}
+				ack := a.glassIconSquare("check", S("tasks.inbox.ack"), size).Disabled(t.inboxBusy)
 				ack.OnClick(func() { a.ackInbox(item.ID) })
 			}
 		})
@@ -4098,31 +4096,28 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, number int, up, do
 			}
 			ui.Row().Style(s.Gap(Space4), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ui.Text(fmt.Sprintf(S("tasks.queue.number"), number)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-				// All three queue actions share one button form and height:
-				// on a phone an icon key beside a shorter text button read as
-				// two different rows.
-				action := func(label string, disabled bool) ui.Element {
-					b := a.button(S(label)).Disabled(disabled)
+				// Queue actions are reorder and run controls: icons on desktop,
+				// and the same icon with its word on a phone where a bare glyph
+				// between row metadata would be a guess.
+				action := func(iconName, label string, disabled bool) ui.Element {
 					if a.phone() {
-						b = b.Style(s.FontSize(12))
-					} else {
-						b = b.Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+						return a.glassWordedButton(iconName, S(label), 12).Disabled(disabled)
 					}
-					return b
+					return a.glassIconSquare(iconName, S(label), 22).Disabled(disabled)
 				}
-				moveUp := action(S("tasks.queue.moveUp"), t.busy || up == nil)
+				moveUp := action("arrow-up", "tasks.queue.moveUp", t.busy || up == nil)
 				moveUp.OnClick(func() {
 					if up != nil && !t.busy {
 						a.moveTaskAt(tk.ID, tasks.StateQueued, tasks.StateQueued, false, up)
 					}
 				})
-				moveDown := action(S("tasks.queue.moveDown"), t.busy || down == nil)
+				moveDown := action("arrow-down", "tasks.queue.moveDown", t.busy || down == nil)
 				moveDown.OnClick(func() {
 					if down != nil && !t.busy {
 						a.moveTaskAt(tk.ID, tasks.StateQueued, tasks.StateQueued, false, down)
 					}
 				})
-				runNow := action(S("tasks.queue.runNow"), t.busy)
+				runNow := action("play", "tasks.queue.runNow", t.busy)
 				runNow.OnClick(func() {
 					if t.busy {
 						return
@@ -4924,12 +4919,11 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) ui.Element {
 				ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 			}
 			if t.delID == sp.ID && !t.managing {
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Padding(Space4, 0, 0, 0)).Children(func() {
+				ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.Wrap(true), s.Padding(Space4, 0, 0, 0)).Children(func() {
 					ui.Text(S("tasks.spaces.confirmDelete")).Style(s.FontSize(11), s.TextColor(a.pal.Danger), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
-					del := a.button(S("tasks.spaces.delete"))
-					del = del.Style(s.TextColor(a.pal.Danger), s.FontWeight(s.Bold))
+					del := a.glassIconSquare("check", S("tasks.spaces.delete"), a.tapSize(24)).Style(s.TextColor(a.pal.Danger))
 					del.OnClick(func() { a.deleteSpace(sp.ID) })
-					cancel := a.button(S("tasks.spaces.cancel"))
+					cancel := a.glassIconSquare("close", S("tasks.spaces.cancel"), a.tapSize(24))
 					cancel.OnClick(func() {
 						t.delID = ""
 						a.refresh()
@@ -4937,18 +4931,21 @@ func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) ui.Element {
 				})
 			}
 			if t.managing {
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Padding(Space4, 0, 0, 0)).Children(func() {
-					a.button(S("tasks.spaces.edit")).OnClick(func() {
+				ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.Wrap(true), s.Padding(Space4, 0, 0, 0)).Children(func() {
+					edit := a.glassIconSquare("pencil", S("tasks.spaces.edit"), a.tapSize(24))
+					edit.OnClick(func() {
 						a.openSpaceForm(sp.ID)
 					})
+					glyph := "trash"
 					label := S("tasks.spaces.delete")
 					confirm := t.delID == sp.ID
 					if confirm {
+						glyph = "check"
 						label = S("tasks.spaces.confirm")
 					}
-					del := a.button(label)
+					del := a.glassIconSquare(glyph, label, a.tapSize(24))
 					if confirm {
-						del = del.Style(s.TextColor(a.pal.Danger), s.FontWeight(s.Bold))
+						del = del.Style(s.TextColor(a.pal.Danger))
 					}
 					del.OnClick(func() {
 						if t.delID != sp.ID {
@@ -5211,11 +5208,13 @@ func (a *App) tasksHostBlock(t *tasksOverview) {
 				ui.Text(S("tasks.host.paused")).Style(s.FontSize(11), s.TextColor(a.pal.Working), s.Grow(1), s.MaxLines(1))
 			})
 		}
+		glyph := "pause"
 		label := S("tasks.host.pause")
 		if h.Paused {
+			glyph = "play"
 			label = S("tasks.host.resume")
 		}
-		btn := a.button(label).Disabled(func() bool { a.rev.Get(); return t.hostBusy })
+		btn := a.glassWordedButton(glyph, label, 12).Disabled(func() bool { a.rev.Get(); return t.hostBusy })
 		btn.OnClick(func() {
 			if t.hostBusy {
 				return
@@ -7067,7 +7066,7 @@ func (a *App) taskDetailConflict(t *tasksOverview) {
 			hasSession := last.Workspace.WorkspaceID != "" || last.Session.Session != ""
 			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				if last.Workspace.WorkspaceID != "" {
-					ob := a.button(S("tasks.action.openSession")).Disabled(t.busy)
+					ob := a.glassWordedButton("chat", S("tasks.action.openSession"), 12).Disabled(t.busy)
 					ob.OnClick(func() {
 						if t.busy {
 							return
@@ -7076,7 +7075,7 @@ func (a *App) taskDetailConflict(t *tasksOverview) {
 					})
 				}
 				if hasSession {
-					resolve := a.button(S("tasks.conflict.resolve")).Disabled(t.busy || inFlight)
+					resolve := a.glassWordedButton("check", S("tasks.conflict.resolve"), 12).Disabled(t.busy || inFlight)
 					resolve.OnClick(func() {
 						if t.busy || inFlight {
 							return
@@ -7084,7 +7083,7 @@ func (a *App) taskDetailConflict(t *tasksOverview) {
 						a.taskAction("resolve_conflict")
 					})
 				}
-				rb := a.button(S("tasks.conflict.retry")).Disabled(t.busy || inFlight)
+				rb := a.glassWordedButton("refresh", S("tasks.conflict.retry"), 12).Disabled(t.busy || inFlight)
 				rb.OnClick(func() {
 					if t.busy {
 						return

@@ -763,7 +763,7 @@ func (a *App) attachmentPreviewBody() {
 					if size := formatAttachmentSize(att.Size); size != "" {
 						ui.Text(size).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.NoShrink(true))
 					}
-					a.button(S("settings.done")).OnClick(func() { a.closeAttachmentPreview() })
+					a.glassIconSquare("close", S("action.dismiss"), a.actionSize()).OnClick(func() { a.closeAttachmentPreview() })
 				})
 				ui.Box().Style(style.Grow(1), style.Width(style.Fill), style.Radius(RadiusCard), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					if att.IsImage() {

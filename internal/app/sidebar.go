@@ -796,7 +796,7 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 			ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Padding(0, Space12, Space8, Space12)).Children(func() {
 				ui.Spacer()
 				active := a.sidebarFiltersActive()
-				a.button(S("sidebar.filterReset")).Style(style.FontSize(12), style.MinHeight(a.actionSize())).Disabled(!active).OnClick(func() {
+				a.glassWordedButton("refresh", S("sidebar.filterReset"), 12).Style(style.MinHeight(a.actionSize())).Disabled(!active).OnClick(func() {
 					a.resetSidebarFilters()
 				})
 			})

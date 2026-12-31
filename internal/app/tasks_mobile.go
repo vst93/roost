@@ -191,14 +191,16 @@ func (a *App) tasksPhoneSpaceManageCard(t *tasksOverview, sp tasks.Space) {
 			}
 		})
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			edit := a.button(S("tasks.spaces.edit")).Style(s.Grow(1), s.MinWidth(0))
+			edit := a.glassWordedButton("pencil", S("tasks.spaces.edit"), 12).Style(s.Grow(1), s.MinWidth(0))
 			edit.OnClick(func() { a.openSpaceForm(sp.ID) })
+			glyph := "trash"
 			label := S("tasks.spaces.delete")
 			confirm := t.delID == sp.ID
 			if confirm {
+				glyph = "check"
 				label = S("tasks.spaces.confirm")
 			}
-			del := a.button(label).Style(s.Grow(1), s.MinWidth(0))
+			del := a.glassWordedButton(glyph, label, 12).Style(s.Grow(1), s.MinWidth(0))
 			if confirm {
 				del = del.Style(s.TextColor(a.pal.Danger), s.FontWeight(s.Bold))
 			}

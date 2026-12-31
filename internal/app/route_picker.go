@@ -403,7 +403,7 @@ func (a *App) routePickerPageHead(title string, back func()) {
 		btn.OnClick(back)
 		ui.Text(title).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
 		ui.Spacer()
-		a.button(S("settings.done")).Style(style.FontSize(FontLabel), style.MinHeight(btnSize)).OnClick(back)
+		a.glassIconSquare("close", S("settings.done"), btnSize).OnClick(back)
 	})
 }
 
