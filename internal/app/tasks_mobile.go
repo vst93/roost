@@ -201,30 +201,41 @@ func (t *tasksOverview) phoneHasViewSwitch() bool {
 // sized so the bar is one thumb-high line.
 func (a *App) tasksPhoneTopBar(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-		if t.space == "" {
+		if t.space == "" && t.env == "" && len(a.usableTaskEnvs()) == 0 {
 			ui.Text(S("tasks.title")).Style(
 				s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
 				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
 			)
 			return
 		}
+		// The selector stays in the top bar even before a space is chosen:
+		// it is also the only way to reach another server from the phone.
 		a.tasksPhoneSpaceButton(t)
-		a.tasksPhonePauseButton(t)
-		add := a.glassIconSquare("plus", S("tasks.new"), a.actionSize())
-		add.OnClick(func() { a.openTaskCreate() })
+		if t.space != "" {
+			a.tasksPhonePauseButton(t)
+			add := a.glassIconSquare("plus", S("tasks.new"), a.actionSize())
+			add.OnClick(func() { a.openTaskCreate() })
+		}
 	})
 }
 
-func (a *App) tasksPhoneSpaceButton(t *tasksOverview) {
-	name := ""
-	for _, sp := range t.spaces {
-		if sp.ID == t.space {
-			name = sp.Name
-			if name == "" {
-				name = sp.ID
-			}
-			break
+// tasksPhoneEnvName is the configured name of the selected task server.
+func (a *App) tasksPhoneEnvName(t *tasksOverview) string {
+	if t == nil || t.env == "" {
+		return ""
+	}
+	for _, e := range a.taskEnvs() {
+		if e.Source == t.env {
+			return e.Name
 		}
+	}
+	return ""
+}
+
+func (a *App) tasksPhoneSpaceButton(t *tasksOverview) {
+	name := t.spacesName(t.space)
+	if name == "" {
+		name = a.tasksPhoneEnvName(t)
 	}
 	if name == "" {
 		name = S("tasks.spaces.title")
@@ -280,7 +291,7 @@ func (a *App) tasksPhonePauseButton(t *tasksOverview) {
 
 func (a *App) tasksPhoneSpaceMenu(t *tasksOverview) func(*appMenu) {
 	return func(m *appMenu) {
-		if envs := a.usableTaskEnvs(); len(envs) > 1 {
+		if envs := a.usableTaskEnvs(); len(envs) > 0 {
 			for _, e := range envs {
 				e := e
 				m.Item(e.Name).Checked(e.Source == t.env).OnClick(func() {
@@ -451,7 +462,11 @@ func (a *App) tasksPhoneSpaceList(t *tasksOverview) {
 		if tt == nil {
 			return
 		}
-		switch branch {
+		// Branches carry their env/space after a "|" for keying; match the tag
+		// so spaces, loading, errors and empty states are not mistaken for
+		// list content.
+		tag, _, _ := strings.Cut(branch, "|")
+		switch tag {
 		case "noenv":
 			ui.Text(S("tasks.noEnv")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 			return

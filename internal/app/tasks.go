@@ -1346,8 +1346,22 @@ func (a *App) refreshTasks() {
 				st := a.settings.Get()
 				spaceOrder, agentOrder = st.TasksSpaceOrder, st.TasksAgentOrder
 			}
+			autoSpace := ""
 			if spacesErr == nil {
 				cur.spaces = orderSpaces(spaces, spaceOrder)
+				// Opening Tasks with no space chosen lands on the first
+				// available space, so the list shows tickets instead of an
+				// empty page and the selector never starts unset.
+				if cur.space == "" && !cur.managing && cur.task == "" && cur.spaceEdit == "" && cur.pendingSession == nil {
+					for _, sp := range cur.spaces {
+						if sp.Archived {
+							continue
+						}
+						cur.space = sp.ID
+						autoSpace = sp.ID
+						break
+					}
+				}
 			}
 			if agentErr == nil {
 				if len(agentOrder) > 0 && len(agents) > 0 {
@@ -1358,6 +1372,19 @@ func (a *App) refreshTasks() {
 					sortByRank(agents, func(ag tasks.Agent) string { return ag.ID }, rank)
 				}
 				cur.agents = agents
+			}
+			if autoSpace != "" {
+				// This read only answered the space list; fetch the chosen
+				// space's tasks next instead of painting an empty list.
+				cur.err = ""
+				cur.loaded = false
+				cur.list = nil
+				cur.explain = nil
+				cur.queueRuns = nil
+				cur.cardRunsSeen = nil
+				a.refreshTasks()
+				a.bump()
+				return
 			}
 			if spacesErr != nil || listErr != nil {
 				// Keep the last good answer on screen while a read is
