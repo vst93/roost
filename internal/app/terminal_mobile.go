@@ -774,19 +774,6 @@ type mobileSemanticEvent struct {
 	keys []string
 }
 
-var mobileByteKeys = map[string]string{
-	"\r": "Enter", "\n": "Enter", "\x7f": "backspace", "\x08": "backspace",
-	"\t": "tab", "\x1b": "esc", "\x1b[Z": "shift+tab",
-	"\x1b[A": "up", "\x1b[B": "down", "\x1b[C": "right", "\x1b[D": "left",
-	"\x1bOA": "up", "\x1bOB": "down", "\x1bOC": "right", "\x1bOD": "left",
-	"\x1b[H": "home", "\x1b[F": "end", "\x1bOH": "home", "\x1bOF": "end",
-	"\x1b[2~": "insert", "\x1b[3~": "delete",
-	"\x1b[5~": "pageup", "\x1b[6~": "pagedown",
-	"\x1bOP": "f1", "\x1bOQ": "f2", "\x1bOR": "f3", "\x1bOS": "f4",
-	"\x1b[15~": "f5", "\x1b[17~": "f6", "\x1b[18~": "f7", "\x1b[19~": "f8",
-	"\x1b[20~": "f9", "\x1b[21~": "f10", "\x1b[23~": "f11", "\x1b[24~": "f12",
-}
-
 // mobileSemanticEvents converts raw terminal input into the semantic key calls
 // of a runtime that has no raw byte transport.
 func mobileSemanticEvents(data []byte) []mobileSemanticEvent {
@@ -802,7 +789,7 @@ func mobileSemanticEvents(data []byte) []mobileSemanticEvent {
 		rest := string(data[i:])
 		matched := ""
 		key := ""
-		for seq, name := range mobileByteKeys {
+		for seq, name := range terminalKeyNames {
 			if strings.HasPrefix(rest, seq) && len(seq) > len(matched) {
 				matched, key = seq, name
 			}
