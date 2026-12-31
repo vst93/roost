@@ -2630,16 +2630,30 @@ func (a *App) tasksWindowView() {
 			).IgnoreInput(true)
 			return box.Style(ui.LiveOpacity(func() float32 { return progress.Get() }))
 		}
-		panelStyle := []s.Attr{
-			s.Width(s.Fill), s.Height(s.Fill),
-			s.Radius(RadiusPanel), s.Gap(0),
-			s.Overflow(s.Clip),
+		// While the window zooms, its corner radius is divided by the pose's
+		// scale so the rounded corner keeps its on-screen size instead of
+		// shrinking with the window, which left the first and last frames
+		// looking square. The zooming skeleton is inset from the edges and
+		// the glass material already rounds its own shell, so the moving panel
+		// skips Overflow(Clip): a rounded clip under a scale pose makes the GPU
+		// renderer rasterize a full-window mask every frame.
+		panelBase := []s.Attr{
+			s.Width(s.Fill), s.Height(s.Fill), s.Gap(0),
+		}
+		zoomRadius := func() float32 {
+			return tasksZoomRadius(progress.Get(), from, x0, y0, pw, ph)
+		}
+		zoomPanelStyle := func() []s.Attr {
+			return append(append([]s.Attr{}, panelBase...), s.Radius(zoomRadius))
+		}
+		settledPanelStyle := func() []s.Attr {
+			return append(append([]s.Attr{}, panelBase...), s.Radius(RadiusPanel), s.Overflow(s.Clip))
 		}
 		if closing {
 			ui.Overlay(func() {
 				scrim()
 				win := zoomWin(func() {
-					panel := ui.Column().Style(panelStyle...).Material(a.pal.tasksWindowGlass()).Role(ui.RoleDialog).Label(S("tasks.title"))
+					panel := ui.Column().Style(zoomPanelStyle()...).Material(a.pal.tasksWindowGlass()).Role(ui.RoleDialog).Label(S("tasks.title"))
 					panel.Style(s.Shadow(s.BoxShadow{}))
 					panel.Children(func() {
 						a.tasksZoomSkeleton()
@@ -2657,7 +2671,11 @@ func (a *App) tasksWindowView() {
 				ui.DynamicOn(func() bool {
 					return progress.Settled()
 				}, func(settled bool) {
-					panel := ui.Column().Style(panelStyle...).Material(a.pal.tasksWindowGlass()).Role(ui.RoleDialog).Label(S("tasks.title"))
+					style := zoomPanelStyle()
+					if settled {
+						style = settledPanelStyle()
+					}
+					panel := ui.Column().Style(style...).Material(a.pal.tasksWindowGlass()).Role(ui.RoleDialog).Label(S("tasks.title"))
 					panel.Style(s.Shadow(s.BoxShadow{}))
 					panel.Children(func() {
 						if !settled {
@@ -2753,6 +2771,32 @@ func tasksZoomTransform(progress float32, from ui.Rect, x0, y0, pw, ph float32) 
 		ScaleY:  start.ScaleY + (1-start.ScaleY)*progress,
 		OriginX: s.Frac(0), OriginY: s.Frac(0),
 	}
+}
+
+// tasksZoomRadius is the window panel's corner radius during the zoom, in the
+// window's unscaled DIPs. The pose scales the panel, so a fixed RadiusPanel
+// would scale down with it: at the entry end of the motion (ScaleX/ScaleY
+// around 0.05) the corner drew under a pixel tall and the window read as a
+// sharp rectangle. This divides a target on-screen radius, easing from the
+// entry's pill radius to RadiusPanel, by the pose's smaller scale, and keeps
+// it within half the window's short side.
+func tasksZoomRadius(progress float32, from ui.Rect, x0, y0, pw, ph float32) float32 {
+	progress = min(max(progress, 0), 1)
+	entry := from.H / 2
+	if entry <= 0 {
+		entry = RadiusPanel
+	}
+	want := entry + (RadiusPanel-entry)*progress
+	pose := tasksZoomTransform(progress, from, x0, y0, pw, ph)
+	scale := min(pose.ScaleX, pose.ScaleY)
+	if scale <= 0 {
+		return RadiusPanel
+	}
+	r := want / scale
+	if half := min(pw, ph) / 2; half > 0 {
+		r = min(r, half)
+	}
+	return max(r, 0)
 }
 
 // tasksZoomSkeleton is the light stand-in shown while the window zooms: the
