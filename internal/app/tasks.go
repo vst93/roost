@@ -482,6 +482,7 @@ type tasksOverview struct {
 	pendingSession *taskSessionDraft
 	newTitle       string
 	newBody        string
+	newAttachments []core.Attachment
 	newPriority    string
 	autoStart      bool
 	createErr      string
@@ -543,6 +544,7 @@ type taskForm struct {
 	Priority    string
 	Delivery    string
 	AgentID     string
+	Attachments []core.Attachment
 	AgentSig    *ui.Signal[string]
 	err         string
 	busy        bool
@@ -752,6 +754,7 @@ func (a *App) openTaskCreate() {
 	t.creating = true
 	t.newTitle = ""
 	t.newBody = ""
+	t.newAttachments = nil
 	t.newPriority = ""
 	t.newDelivery = ""
 	t.newAgentID = ""
@@ -900,6 +903,7 @@ func (a *App) closeTaskCreate() {
 	t.creating = false
 	t.newTitle = ""
 	t.newBody = ""
+	t.newAttachments = nil
 	t.newPriority = ""
 	t.newDelivery = ""
 	t.newAgentID = ""
@@ -921,11 +925,15 @@ func (a *App) createTask() {
 	}
 	title := strings.TrimSpace(t.newTitle)
 	body := strings.TrimSpace(t.newBody)
-	if title == "" && body == "" {
+	atts := copyAttachments(t.newAttachments)
+	if title == "" && body == "" && len(atts) == 0 {
 		t.createErr = S("tasks.create.need")
 		a.toastErr(t.createErr)
 		a.refresh()
 		return
+	}
+	if title == "" && body == "" && len(atts) > 0 {
+		title = attachmentDisplayName(atts[0])
 	}
 	prio := 0
 	if v := strings.TrimSpace(t.newPriority); v != "" {
@@ -956,14 +964,21 @@ func (a *App) createTask() {
 	if parent == nil {
 		parent = context.Background()
 	}
+	timeout := 15 * time.Second
+	if len(atts) > 0 {
+		timeout = 2 * time.Minute
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
-		_, err := cl.CreateTask(ctx, tasks.Task{
-			SpaceID: space, AgentID: agentID, Title: title, Body: body, Priority: prio, Delivery: delivery,
-			Start: autoStart,
-		})
+		refs, err := uploadTaskAttachments(ctx, cl, atts)
+		if err == nil {
+			_, err = cl.CreateTask(ctx, tasks.Task{
+				SpaceID: space, AgentID: agentID, Title: title, Body: body, Priority: prio, Delivery: delivery,
+				Attachments: refs, Start: autoStart,
+			})
+		}
 		a.updateQuiet(func() {
 			cur := a.tasks
 			if cur == nil {
@@ -979,6 +994,7 @@ func (a *App) createTask() {
 			cur.creating = false
 			cur.newTitle = ""
 			cur.newBody = ""
+			cur.newAttachments = nil
 			cur.newPriority = ""
 			cur.newDelivery = ""
 			cur.newAgentID = ""
@@ -1823,7 +1839,7 @@ func (a *App) openTaskEdit() {
 	tf := &taskForm{
 		ID: d.ID, Revision: d.Revision, SpaceID: d.SpaceID, Deps: d.Deps,
 		Title: d.Title, Body: d.Body, Acceptance: d.Acceptance, Priority: prio, Delivery: d.Delivery,
-		AgentID: d.AgentID,
+		AgentID: d.AgentID, Attachments: taskFormAttachmentsFrom(d.Attachments),
 	}
 	tf.titleSig = ui.NewSignal(tf.Title)
 	tf.bodySig = ui.NewSignal(tf.Body)
@@ -1881,9 +1897,11 @@ func (a *App) saveTaskEdit() {
 		return
 	}
 	id := tf.ID
+	atts := copyAttachments(tf.Attachments)
 	patch := tasks.Task{
 		ID: id, Revision: tf.Revision, SpaceID: tf.SpaceID, AgentID: tf.AgentID, Deps: tf.Deps,
 		Title: title, Body: tf.Body, Acceptance: tf.Acceptance, Priority: prio, Delivery: tf.Delivery,
+		Attachments: []tasks.TaskAttachment{},
 	}
 	tf.busy = true
 	tf.err = ""
@@ -1892,11 +1910,25 @@ func (a *App) saveTaskEdit() {
 	if parent == nil {
 		parent = context.Background()
 	}
+	timeout := 10 * time.Second
+	for _, att := range atts {
+		if att.ID == "" {
+			timeout = 2 * time.Minute
+			break
+		}
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
-		_, err := cl.UpdateTask(ctx, patch)
+		refs, uerr := uploadTaskAttachments(ctx, cl, atts)
+		var err error
+		if uerr != nil {
+			err = uerr
+		} else {
+			patch.Attachments = refs
+			_, err = cl.UpdateTask(ctx, patch)
+		}
 		a.updateQuiet(func() {
 			cur := a.tasks
 			if cur == nil || cur.tf != tf {
@@ -5919,7 +5951,10 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 						prioColumn()
 					})
 				}
-				ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
+					a.taskAttachButton(&t.newAttachments, a.actionSize())
+				})
 				body := a.formTextArea(a.textArea(bodySig))
 				body.Placeholder(S("tasks.field.bodyPlaceholder"))
 				body.Label(S("tasks.field.body"))
@@ -5927,6 +5962,10 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				// text up to the limit, never with the page or keyboard.
 				body.Lines(4, 8)
 				body.Element = body.Element.Style(s.Width(s.Fill))
+				body.OnPaste(func(text string) bool {
+					return a.pasteTaskAttachments(&t.newAttachments, text)
+				})
+				a.taskAttachmentStrip(&t.newAttachments)
 				delField := a.taskSelectField("tasks.field.delivery", deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
 				delField.Children(func() {
 					a.spaceHint(S("tasks.field.deliveryHint"))
@@ -5963,7 +6002,7 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				if t.bodySig != nil {
 					bodyText = t.bodySig.Get()
 				}
-				return strings.TrimSpace(title) == "" && strings.TrimSpace(bodyText) == ""
+				return strings.TrimSpace(title) == "" && strings.TrimSpace(bodyText) == "" && len(t.newAttachments) == 0
 			})
 			create.OnClick(func() {
 				a.createTask()
@@ -6127,6 +6166,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	if d.Acceptance != "" {
 		ui.Text(d.Acceptance).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(3))
 	}
+	a.taskDetailAttachments(d.Attachments)
 	ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
 			a.taskDetailDelivery(t)
@@ -6210,11 +6250,18 @@ func (a *App) taskEditForm(t *tasksOverview) {
 						prioColumn()
 					})
 				}
-				ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
+					a.taskAttachButton(&tf.Attachments, a.actionSize())
+				})
 				body := a.formTextArea(a.textArea(bodySig))
 				body.Label(S("tasks.field.body"))
 				body.Lines(3, 8)
 				body.Element = body.Element.Style(s.Width(s.Fill))
+				body.OnPaste(func(text string) bool {
+					return a.pasteTaskAttachments(&tf.Attachments, text)
+				})
+				a.taskAttachmentStrip(&tf.Attachments)
 				ui.Text(S("tasks.field.acceptance")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				accept := a.formTextArea(a.textArea(acceptSig))
 				accept.Label(S("tasks.field.acceptance"))

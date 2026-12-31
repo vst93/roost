@@ -99,6 +99,7 @@ var wantWriters = []string{
 	"internal/tasks/git.go",
 	"internal/tasks/localdaemon.go",
 	"internal/tasks/store.go",
+	"internal/tasks/uploads.go",
 	"scripts/local-observe/main.go",
 	"scripts/local-observe/search-fixture/main.go",
 	"scripts/sshverify.go",

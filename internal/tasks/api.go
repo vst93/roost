@@ -3,9 +3,11 @@ package tasks
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -327,6 +329,62 @@ func newHandler(st *Store, mod *Module) http.Handler {
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"host": status})
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+		}
+	})
+	mux.HandleFunc("/task-uploads", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
+			return
+		}
+		q := r.URL.Query()
+		body := http.MaxBytesReader(w, r.Body, TaskUploadMaxBytes+1)
+		data, err := io.ReadAll(body)
+		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) || len(data) > TaskUploadMaxBytes {
+				writeError(w, http.StatusRequestEntityTooLarge, "invalid", fmt.Sprintf("file must be at most %d MB", TaskUploadMaxBytes>>20))
+				return
+			}
+			writeError(w, http.StatusBadRequest, "invalid", "cannot read upload: "+err.Error())
+			return
+		}
+		if len(data) > TaskUploadMaxBytes {
+			writeError(w, http.StatusRequestEntityTooLarge, "invalid", fmt.Sprintf("file must be at most %d MB", TaskUploadMaxBytes>>20))
+			return
+		}
+		upload, err := st.CreateTaskUpload(r.Context(), q.Get("name"), data, q.Get("task_id"))
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"upload": upload})
+	})
+	mux.HandleFunc("/task-uploads/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		switch r.Method {
+		case http.MethodGet:
+			att, data, err := st.GetTaskUpload(r.Context(), id)
+			if err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			if att.MIME != "" {
+				w.Header().Set("Content-Type", att.MIME)
+			} else {
+				w.Header().Set("Content-Type", "application/octet-stream")
+			}
+			w.Header().Set("Content-Disposition", "attachment; filename="+strconv.Quote(att.Name))
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(data)
+		case http.MethodDelete:
+			if err := st.DeleteTaskUpload(r.Context(), id); err != nil {
+				writeStoreError(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "invalid", "method not allowed")
 		}

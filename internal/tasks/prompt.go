@@ -1,6 +1,9 @@
 package tasks
 
-import "strings"
+import (
+	"path/filepath"
+	"strings"
+)
 
 // buildPrompt renders the plain-text instruction sent to the agent pane for
 // one task. It carries no CLI flags or model options; the space's agent kind
@@ -102,6 +105,57 @@ func writeTaskPromptContent(b *strings.Builder, t Task) {
 		b.WriteString(strings.TrimSpace(t.Acceptance))
 		b.WriteString("\n\n")
 	}
+	writeTaskAttachments(b, t.Attachments)
+}
+
+func writeTaskAttachments(b *strings.Builder, atts []TaskAttachment) {
+	if len(atts) == 0 {
+		return
+	}
+	lines := make([]string, 0, len(atts))
+	for _, att := range atts {
+		path := strings.TrimSpace(att.Path)
+		if path == "" {
+			continue
+		}
+		name := strings.TrimSpace(att.Name)
+		if name == "" {
+			name = filepath.Base(path)
+		}
+		lines = append(lines, "- "+name+": "+taskAttachmentRef(att.Kind, path))
+	}
+	if len(lines) == 0 {
+		return
+	}
+	b.WriteString("Attached files (already available on this machine):\n")
+	for _, line := range lines {
+		b.WriteString(line)
+		b.WriteString("\n")
+	}
+	b.WriteString("\n")
+}
+
+func taskAttachmentRef(kind, path string) string {
+	safe := true
+	for _, r := range path {
+		if r <= ' ' || strings.ContainsRune("`'\"$;&|<>(){}[]*?!#", r) {
+			safe = false
+			break
+		}
+	}
+	if kind == "image" && safe {
+		return path
+	}
+	if !strings.ContainsAny(path, " \t@") {
+		return "@" + path
+	}
+	if !strings.Contains(path, "\"") {
+		return "@\"" + path + "\""
+	}
+	if !strings.Contains(path, "'") {
+		return "@'" + path + "'"
+	}
+	return "@\"" + strings.ReplaceAll(path, "\"", "\\\"") + "\""
 }
 
 func writeWorkspacePromptContent(b *strings.Builder, sp Space, ws Workspace) {
