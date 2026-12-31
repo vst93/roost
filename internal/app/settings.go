@@ -57,6 +57,7 @@ func (a *App) openSettings() {
 	a.closeQueues()
 	a.cancelFormTest()
 	a.queueDetail = nil
+	a.closeChatChangesPanel()
 	a.screen.Set(ScreenSettings)
 	a.settingsSources = false
 	a.settingsPage = settingsPreferenceGroups[0].pages[0]

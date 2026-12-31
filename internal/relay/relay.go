@@ -278,6 +278,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/stream", s.withStreamAuth(s.handleBinaryStream))
 	mux.HandleFunc("/v1/file", s.withAuth(s.handleFile))
 	mux.HandleFunc("/v1/file-tail", s.withAuth(s.handleFileTail))
+	mux.HandleFunc("/v1/worktree/changes", s.withAuth(s.handleWorktreeChanges))
+	mux.HandleFunc("/v1/worktree/patch", s.withAuth(s.handleWorktreePatch))
 	mux.HandleFunc("/v1/uploads", s.withAuth(s.handleUpload))
 	mux.HandleFunc("/v1/uploads/init", s.withAuth(s.handleUploadInit))
 	mux.HandleFunc("/v1/uploads/", s.withAuth(s.handleUploadSession))

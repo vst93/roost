@@ -439,7 +439,7 @@ func terminalCursorOption(style string) (terminal.CursorStyle, string) {
 }
 
 func terminalFontSize(size float32) float32 {
-	if size >= 11 && size <= 20 {
+	if size >= mobileTermMinFont && size <= mobileTermMaxFont {
 		return size
 	}
 	return FontCode
@@ -450,12 +450,6 @@ func terminalPadding(x, y float32) terminal.Padding {
 		x = 16
 	}
 	if y < 0 || y > 40 {
-		y = 12
-	}
-	if x == 0 {
-		x = 16
-	}
-	if y == 0 {
 		y = 12
 	}
 	return terminal.Padding{X: x, Y: y}
