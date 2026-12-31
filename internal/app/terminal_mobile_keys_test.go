@@ -9,19 +9,17 @@ import (
 )
 
 // The dock's keys are grouped by what they do and each group is a board of its
-// own: the arrows share one page with the Ctrl arrows, Home and End, never
-// split across pages by an unrelated flat list.
+// own: the arrows share one page with the Ctrl arrows, Home/End and PgUp/PgDn,
+// with Up above Down and Left/Right beside Down rather than a flat list.
 func TestPhoneTerminalKeyGroupsKeepRelatedKeysTogether(t *testing.T) {
-	_, cols, pages := mobileTerminalKeyLayout(390, 0, 0)
-	boards := mobileTerminalKeyBoards(cols)
-	if pages != len(boards) {
-		t.Fatalf("pages = %d, want one per board %d", pages, len(boards))
-	}
+	boards := mobileTerminalKeyBoards()
 	pageOf := func(label string) int {
 		for i, b := range boards {
-			for _, k := range b.keys {
-				if k.label == label {
-					return i
+			for _, row := range b.rows {
+				for _, k := range row {
+					if k.label == label {
+						return i
+					}
 				}
 			}
 		}
@@ -31,18 +29,41 @@ func TestPhoneTerminalKeyGroupsKeepRelatedKeysTogether(t *testing.T) {
 	if left < 0 || left != up || left != down || left != right {
 		t.Fatalf("arrows are split across pages %d/%d/%d/%d", left, up, down, right)
 	}
-	home, end := pageOf("Home"), pageOf("End")
-	if home != left || end != left {
-		t.Errorf("Home/End (pages %d/%d) are on a different page from the arrows (%d)", home, end, left)
+	for _, label := range []string{"Home", "End", "PgUp", "PgDn"} {
+		if p := pageOf(label); p != left {
+			t.Errorf("%s (page %d) is on a different page from the arrows (%d)", label, p, left)
+		}
 	}
-	// Every key of every table is on exactly one board.
+	nav := boards[left]
+	col := func(row int, label string) int {
+		for i, k := range nav.rows[row] {
+			if k.label == label {
+				return i
+			}
+		}
+		return -1
+	}
+	upCol, downCol := col(0, S("terminal.keyUp")), col(1, S("terminal.keyDown"))
+	if upCol < 0 || downCol < 0 || upCol != downCol {
+		t.Errorf("Up at row 0 col %d is not above Down at row 1 col %d", upCol, downCol)
+	}
+	if l, r := col(1, S("terminal.keyLeft")), col(1, S("terminal.keyRight")); !(l >= 0 && l < downCol && downCol < r) {
+		t.Errorf("Left/Right at %d/%d do not straddle Down at %d", l, r, downCol)
+	}
+	// Every key of every table is on exactly one board, and each row stays
+	// within the six slots a phone row lays out as flat bars.
 	seen := map[string]bool{}
 	for _, b := range boards {
-		for _, k := range b.keys {
-			if seen[k.label] {
-				t.Errorf("key %q appears on two boards", k.label)
+		for _, row := range b.rows {
+			if len(row) > 6 {
+				t.Errorf("board row holds %d keys, want at most 6 flat bars", len(row))
 			}
-			seen[k.label] = true
+			for _, k := range row {
+				if seen[k.label] {
+					t.Errorf("key %q appears on two boards", k.label)
+				}
+				seen[k.label] = true
+			}
 		}
 	}
 	for _, k := range mobileTerminalKeysAll() {
@@ -52,21 +73,25 @@ func TestPhoneTerminalKeyGroupsKeepRelatedKeysTogether(t *testing.T) {
 	}
 }
 
-// At 390 wide the key dock's rows stretch edge to edge: the outer column
-// keeps its 8pt padding and the panel 4pt, and the keys divide the rest. The
-// hide key rides in the header row, so it is reachable from every board.
-func TestPhoneTerminalKeyDockFillsRowsAndPagesByWidth(t *testing.T) {
+// At 390 wide the dock's rows are flat bars stretched edge to edge: six equal
+// keys per row, each shorter than the 44-point square it replaced so the three
+// expanded rows no longer eat the terminal's height. The hide key rides in the
+// header row, so it is reachable from every board.
+func TestPhoneTerminalKeyDockFlatRowsFillTheWidth(t *testing.T) {
 	_, tt, _ := openPhoneTerminalApp(t)
-	pageW, cols, pages := mobileTerminalKeyLayout(390, 0, 0)
-	if cols < 7 {
-		t.Fatalf("390 wide dock fits %d keys per row, want at least 7 (pageW %g)", cols, pageW)
-	}
-	if want := len(mobileTerminalKeyBoards(cols)); pages != want {
+	pageW, pages := mobileTerminalKeyLayout(390, 0, 0)
+	if want := len(mobileTerminalKeyBoards()); pages != want {
 		t.Fatalf("pages = %d, want %d", pages, want)
+	}
+	if pageW <= 0 || pageW > 390 {
+		t.Fatalf("pageW = %g, want it to fit a 390 wide phone", pageW)
 	}
 	first, ok := tt.AccessNamed("Esc")
 	if !ok {
 		t.Fatal("first key page has no Esc key")
+	}
+	if first.Bounds.H <= 0 || first.Bounds.H >= TouchTarget {
+		t.Errorf("key height = %g, want a shorter flat bar than %g", first.Bounds.H, TouchTarget)
 	}
 	var row []ui.AccessInfo
 	for _, n := range tt.AccessAll() {
@@ -74,8 +99,8 @@ func TestPhoneTerminalKeyDockFillsRowsAndPagesByWidth(t *testing.T) {
 			row = append(row, n)
 		}
 	}
-	if len(row) != cols {
-		t.Fatalf("first row has %d buttons, want %d", len(row), cols)
+	if len(row) != 6 {
+		t.Fatalf("first row has %d buttons, want 6 flat bars", len(row))
 	}
 	left, right := row[0].Bounds, row[len(row)-1].Bounds
 	if left.X < 8+4-2 {
@@ -91,11 +116,7 @@ func TestPhoneTerminalKeyDockFillsRowsAndPagesByWidth(t *testing.T) {
 		}
 	}
 
-	// A narrow phone fits fewer keys and still stays inside the panel.
-	_, narrowCols, _ := mobileTerminalKeyLayout(320, 0, 0)
-	if narrowCols >= cols {
-		t.Fatalf("320 wide dock still fits %d keys per row", narrowCols)
-	}
+	// A narrow phone still lays out the same flat bars inside the panel.
 	tt.Resize(320, 844)
 	tt.Frame()
 	for _, name := range []string{"Esc", "Ctrl+C", S("terminal.keys")} {
@@ -113,7 +134,7 @@ func TestPhoneTerminalKeyDockFillsRowsAndPagesByWidth(t *testing.T) {
 // header, not on the first page only.
 func TestPhoneTerminalKeyDockHideKeyOnEveryBoard(t *testing.T) {
 	_, tt, _ := openPhoneTerminalApp(t)
-	pageW, _, pages := mobileTerminalKeyLayout(390, 0, 0)
+	pageW, pages := mobileTerminalKeyLayout(390, 0, 0)
 	if pages < 2 {
 		t.Fatalf("fixture needs at least two boards, got %d", pages)
 	}
@@ -153,18 +174,20 @@ func TestPhoneTerminalKeyDockHideKeyOnEveryBoard(t *testing.T) {
 	}
 }
 
-// The dock's keys reach the emulator: the extra Tab/Alt/Ctrl chords and the
-// function keys all send their sequences.
+// The dock's keys reach the emulator: the extra Tab/Alt/Ctrl chords, the
+// navigation keys and the punctuation symbols a phone's input method hides all
+// send their sequences.
 func TestPhoneTerminalKeyDockSendsNewKeys(t *testing.T) {
 	a, tt, f := openPhoneTerminalApp(t)
-	_, cols, _ := mobileTerminalKeyLayout(390, 0, 0)
-	boards := mobileTerminalKeyBoards(cols)
+	boards := mobileTerminalKeyBoards()
 
 	slot := func(label string) (page int, ok bool) {
 		for p, b := range boards {
-			for _, k := range b.keys {
-				if k.label == label {
-					return p, true
+			for _, row := range b.rows {
+				for _, k := range row {
+					if k.label == label {
+						return p, true
+					}
 				}
 			}
 		}
@@ -211,7 +234,9 @@ func TestPhoneTerminalKeyDockSendsNewKeys(t *testing.T) {
 	}
 
 	press("S-Tab", "\x1b[Z")
+	press("Ctrl+L", "\x0c")
 	press("C-←", "\x1b[1;5D")
+	press("|", "|")
 	// The dock no longer carries every Ctrl/F-key chord: a modifier key armed
 	// in the header pairs with the soft keyboard's own letter, and a long press
 	// locks it for a run of keys.
