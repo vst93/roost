@@ -564,31 +564,14 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 					})
 				})
 			}
-			sizes := [...]float32{12, 13, 14, 15, 16}
-			size := 1
-			for i, px := range sizes {
-				if s.TerminalFontSize == px {
-					size = i
-					break
-				}
-			}
-			a.preferenceChoice("terminal-font-size", S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
+			a.preferenceChoice("terminal-font-size", S("settings.terminalFontSize"), terminalFontSizePresetIndex(s.TerminalFontSize), terminalFontSizeLabels(), func(i int) {
 				a.setSettings(func(s *store.Settings) {
-					s.TerminalFontSize = sizes[i]
+					s.TerminalFontSize = terminalFontSizePresets[i]
 				})
 			})
-			presets := [...]struct{ x, y float32 }{{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20}}
-			labels := []string{"8 × 6", "12 × 8", "16 × 12", "20 × 16", "24 × 20"}
-			padding := 2
-			for i, preset := range presets {
-				if s.TerminalPaddingX == preset.x && s.TerminalPaddingY == preset.y {
-					padding = i
-					break
-				}
-			}
-			a.preferenceChoice("terminal-padding", S("settings.terminalPadding"), padding, labels, func(i int) {
+			a.preferenceChoice("terminal-padding", S("settings.terminalPadding"), terminalPaddingPresetIndex(s.TerminalPaddingX, s.TerminalPaddingY), terminalPaddingLabels(), func(i int) {
 				a.setSettings(func(s *store.Settings) {
-					s.TerminalPaddingX, s.TerminalPaddingY = presets[i].x, presets[i].y
+					s.TerminalPaddingX, s.TerminalPaddingY = terminalPaddingPresets[i].x, terminalPaddingPresets[i].y
 				})
 			})
 			a.preferenceSwitchHint(S("settings.terminalCopyOnSelect"), S("settings.terminalCopyOnSelectHint"), s.TerminalCopyOnSelect, func(on bool) {
