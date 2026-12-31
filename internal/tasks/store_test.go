@@ -872,3 +872,28 @@ func TestHostSettingsDefaultsAndPatch(t *testing.T) {
 		t.Fatalf("client UpdateHost = %+v err=%v", got, err)
 	}
 }
+
+// HostStatus reports how many tasks wait in review for acceptance, next to the
+// active and queued counts the entry polls.
+func TestHostStatusCountsReviewTasks(t *testing.T) {
+	ctx := context.Background()
+	st, _ := newTestAPI(t)
+	sp, err := st.CreateSpace(ctx, validSpace(t))
+	if err != nil {
+		t.Fatalf("CreateSpace: %v", err)
+	}
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "Review me"})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if _, err := st.db.ExecContext(ctx, `UPDATE tasks SET state = 'review' WHERE id = ?`, task.ID); err != nil {
+		t.Fatalf("mark task review: %v", err)
+	}
+	host, err := st.HostStatus(ctx)
+	if err != nil {
+		t.Fatalf("HostStatus: %v", err)
+	}
+	if host.Review != 1 || host.Queued != 0 || host.Active != 0 {
+		t.Fatalf("host status = %+v, want review=1 active=0 queued=0", host)
+	}
+}

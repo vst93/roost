@@ -4,6 +4,7 @@ import (
 	"image"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -139,5 +140,107 @@ func TestTasksEntryGlowFollowsBackgroundPoll(t *testing.T) {
 	rested := cloneImage(tt.Image())
 	if changedRatio(quiet.SubImage(box).(*image.RGBA), rested.SubImage(box).(*image.RGBA), 1) != 0 {
 		t.Fatal("the entry kept glowing after the host reported no active runs")
+	}
+}
+
+// The Tasks entry carries a red count badge while tasks wait for acceptance,
+// fed by the same background host poll that lights the running glow.
+func TestTasksEntryShowsReviewCountBadge(t *testing.T) {
+	var review atomic.Int32
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case "/v1/task-host":
+			_, _ = w.Write([]byte(`{"host":{"id":"h","paused":false,"active":0,"queued":0,"review":` + strconv.Itoa(int(review.Load())) + `}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(svc.Close)
+	a := newTestNoSource(t)
+	t.Cleanup(func() { a.client.Close() })
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true, Transport: "relay-http", Addr: svc.URL}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.screen.Set(ScreenChat)
+	review.Store(2)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Advance(tasksRunningPollInterval)
+	waitForApp(t, a, func() bool { return a.tasksReview.Peek() == 2 })
+	tt.Frame()
+	entry, ok := tt.AccessByRole(ui.RoleButton, S("tasks.title"))
+	if !ok {
+		t.Fatal("desktop tasks entry missing")
+	}
+	badge, ok := tt.Find("2")
+	if !ok {
+		t.Fatalf("review count badge missing; texts = %q", tt.Texts())
+	}
+	if badge.X < entry.Bounds.X || badge.X+badge.W > entry.Bounds.X+entry.Bounds.W ||
+		badge.Y < entry.Bounds.Y || badge.Y+badge.H > entry.Bounds.Y+entry.Bounds.H {
+		t.Fatalf("review badge %+v is outside the entry %+v", badge, entry.Bounds)
+	}
+
+	review.Store(0)
+	tt.Advance(tasksRunningPollInterval)
+	waitForApp(t, a, func() bool { return a.tasksReview.Peek() == 0 })
+	tt.Frame()
+	if tt.HasText("2") {
+		t.Fatalf("review badge stayed after all tasks were accepted; texts = %q", tt.Texts())
+	}
+}
+
+// The phone list's Tasks key carries the same red pending-acceptance badge.
+func TestPhoneTasksEntryShowsReviewCountBadge(t *testing.T) {
+	var review atomic.Int32
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case "/v1/task-host":
+			_, _ = w.Write([]byte(`{"host":{"id":"h","paused":false,"active":0,"queued":0,"review":` + strconv.Itoa(int(review.Load())) + `}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(svc.Close)
+	a := newTestNoSource(t)
+	t.Cleanup(func() { a.client.Close() })
+	a.platform = "android"
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true, Transport: "relay-http", Addr: svc.URL}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	review.Store(3)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	tt.Advance(tasksRunningPollInterval)
+	waitForApp(t, a, func() bool { return a.tasksReview.Peek() == 3 })
+	tt.Frame()
+	btn, ok := tt.AccessByRole(ui.RoleButton, S("tasks.title"))
+	if !ok {
+		t.Fatalf("phone tasks key missing; texts = %q", tt.Texts())
+	}
+	badge, ok := tt.Find("3")
+	if !ok {
+		t.Fatalf("phone review count badge missing; texts = %q", tt.Texts())
+	}
+	if badge.X < btn.Bounds.X || badge.X+badge.W > btn.Bounds.X+btn.Bounds.W ||
+		badge.Y < btn.Bounds.Y || badge.Y+badge.H > btn.Bounds.Y+btn.Bounds.H {
+		t.Fatalf("phone review badge %+v is outside the key %+v", badge, btn.Bounds)
+	}
+
+	// Leaving the list stops the poll; the badge's count goes with the entry.
+	review.Store(0)
+	tt.Advance(tasksRunningPollInterval)
+	waitForApp(t, a, func() bool { return a.tasksReview.Peek() == 0 })
+	tt.Frame()
+	if tt.HasText("3") {
+		t.Fatalf("phone review badge stayed after all tasks were accepted; texts = %q", tt.Texts())
 	}
 }
