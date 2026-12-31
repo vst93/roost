@@ -144,6 +144,10 @@ type Settings struct {
 	TasksSortDir string `json:"tasks_sort_dir,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
+	// ChatChanges shows the Git changed-files button and panel on the
+	// conversation page. It defaults on for existing settings files as well as
+	// new installs.
+	ChatChanges bool `json:"chat_changes"`
 	// ThinkingDisplay is how an agent's thinking rows show: empty/"" is
 	// inline (each where it happened), "hidden" omits them, and "unified"
 	// collects a turn's thinking into one collapsed block at the top of its
@@ -261,6 +265,7 @@ func Defaults() Settings {
 		SplitPaneFocus:       SplitPaneFocusGlass,
 		UpdateAutoCheck:      true,
 		TasksBackground:      true,
+		ChatChanges:          true,
 	}
 }
 
@@ -289,6 +294,9 @@ func unmarshalSettings(data []byte, s *Settings) error {
 	}
 	if _, ok := fields["update_auto_check"]; !ok {
 		s.UpdateAutoCheck = true
+	}
+	if _, ok := fields["chat_changes"]; !ok {
+		s.ChatChanges = true
 	}
 	if _, ok := fields["split_pane_focus"]; !ok || s.SplitPaneFocus == "" {
 		s.SplitPaneFocus = SplitPaneFocusGlass
