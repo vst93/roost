@@ -6127,44 +6127,6 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 	ui.Column().Style(s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.ScrollView().Key("tasks-create-form").TrackScroll(t.formScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(Space8), s.Padding(0, Space8, Space8, 0), s.Width(s.Fill)).Children(func() {
-				titleColumn := func() {
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-						ui.Text(S("tasks.field.title")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
-						in := a.formInput(titleSig)
-						in.Placeholder(S("tasks.field.titleOptional"))
-						in.Label(S("tasks.field.titleOptional"))
-						in.Element = in.Element.Style(s.Width(s.Fill))
-						if !a.phone() {
-							// On phones the keyboard opens from a tap only; an
-							// autofocus would pop it before the person picks a field.
-							in.AutoFocus()
-						}
-					})
-				}
-				prioColumn := func() {
-					width := s.Width(s.Fill)
-					if a.wideLayout && !a.phone() {
-						width = s.Width(210)
-					}
-					ui.Column().Style(width, s.Gap(Space4)).Children(func() {
-						ui.Text(S("tasks.field.priority")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
-						prio := a.formInput(prioSig)
-						prio.Placeholder(S("tasks.field.priorityHint"))
-						prio.Label(S("tasks.field.priority"))
-						prio.Element = prio.Element.Style(s.Width(s.Fill))
-					})
-				}
-				if a.wideLayout && !a.phone() {
-					ui.Row().Style(s.Gap(Space12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
-						titleColumn()
-						prioColumn()
-					})
-				} else {
-					ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-						titleColumn()
-						prioColumn()
-					})
-				}
 				ui.Row().Style(s.Gap(Space8), s.Align(s.End), s.Width(s.Fill)).Children(func() {
 					ui.Text(S("tasks.field.body")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
 					a.taskAttachButton(&t.newAttachments, a.actionSize())
@@ -6179,7 +6141,29 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				body.OnPaste(func(text string) bool {
 					return a.pasteTaskAttachments(&t.newAttachments, text)
 				})
+				if !a.phone() {
+					// On phones the keyboard opens from a tap only; an autofocus
+					// would pop it before the person picks a field.
+					body.AutoFocus()
+				}
 				a.taskAttachmentStrip(&t.newAttachments)
+				// Title and priority are optional and rarely set: one quiet row
+				// of placeholder fields under the description keeps them one tap
+				// away without two labelled rows of their own.
+				prioW := float32(96)
+				if !a.phone() {
+					prioW = 120
+				}
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					title := a.taskQuietInput(titleSig)
+					title.Placeholder(S("tasks.field.titleOptional"))
+					title.Label(S("tasks.field.titleOptional"))
+					title.Element = title.Element.Style(s.Grow(1), s.MinWidth(0))
+					prio := a.taskQuietInput(prioSig)
+					prio.Placeholder(S("tasks.field.priority"))
+					prio.Label(S("tasks.field.priority"))
+					prio.Element = prio.Element.Style(s.Width(prioW), s.NoShrink(true)).Tooltip(S("tasks.field.priorityHint"))
+				})
 				delField := a.taskSelectField("tasks.field.delivery", deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
 				delField.Children(func() {
 					a.spaceHint(S("tasks.field.deliveryHint"))

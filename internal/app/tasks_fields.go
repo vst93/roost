@@ -52,6 +52,26 @@ func (a *App) taskFieldLabel(key string) {
 	ui.Text(S(key)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 }
 
+// taskQuietInput is a compact field for optional task settings such as the
+// title and priority: no label above it, the placeholder names the field, and
+// it stays borderless until hovered or focused so it barely takes space.
+func (a *App) taskQuietInput(value *ui.Signal[string]) *ui.TextInputElement {
+	h := float32(36)
+	if a.phone() {
+		h = TouchTarget
+	}
+	in := a.textInput(value)
+	in.Element = in.Element.Style(
+		s.Height(h), s.Padding(0, Space8), s.FontSize(FontBodySm),
+		s.BorderWidth(1), s.BorderColor(s.Transparent), s.Background(s.Transparent),
+		s.Radius(RadiusControl), s.PlaceholderColor(a.pal.Text3),
+		s.Hover(s.Background(a.pal.hoverWash())),
+		s.Focused(s.BorderColor(a.pal.fieldRim()), s.Background(a.pal.fieldFill())),
+		ui.Animate(colourTransition()),
+	)
+	return in
+}
+
 // Branches and models can also be entered when discovery is unavailable.
 func (a *App) taskSuggestions(value *ui.Signal[string], options func() []string) *ui.TextInputElement {
 	cb := ui.ComboboxBase(value)
