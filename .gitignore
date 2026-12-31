@@ -39,5 +39,9 @@ Thumbs.db
 .pi/
 .pi-lock
 
+# Locally installed mygo agent skills (`mygo install-skills .`); dev aids only.
+/.agents/skills/mygo-skills/
+/.claude/skills/mygo-skills/
+
 # Screenshot runs write wherever ROOST_SHOTS points; a bare name makes this.
 /internal/app/1/
