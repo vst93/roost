@@ -142,6 +142,27 @@ func TestContinuationPromptMakesFollowupTheMainRequest(t *testing.T) {
 	}
 }
 
+// A missing optional helper skill must not become the agent's final answer:
+// the task request still stands and the agent continues with the repository.
+func TestBuildPromptContinuesWhenOptionalSkillIsUnavailable(t *testing.T) {
+	sp := Space{TargetBranch: "main", Delivery: "manual"}
+	ws := Workspace{Path: "/tmp/ws", Branch: "task-1"}
+	task := Task{Title: "Adjust the sidebar", Body: "Do the work", Delivery: "manual"}
+	for _, delivery := range []string{"manual", "none"} {
+		task.Delivery = delivery
+		got := buildPrompt(task, sp, ws)
+		if !strings.Contains(got, "Optional helper skills or CLI tools") ||
+			!strings.Contains(got, "continue the task with the repository's own files and tools") ||
+			!strings.Contains(got, "never stop just to report that a skill could not be found") {
+			t.Errorf("delivery=%s: prompt lacks the optional-skill guidance:\n%s", delivery, got)
+		}
+	}
+	continuation := buildContinuationPrompt(task, sp, ws, "继续", nil)
+	if !strings.Contains(continuation, "never stop just to report that a skill could not be found") {
+		t.Errorf("continuation prompt lacks the optional-skill guidance:\n%s", continuation)
+	}
+}
+
 func TestFollowUpPromptFramesAsCurrentInstruction(t *testing.T) {
 	got := buildFollowUpPrompt("再加一行")
 	if !strings.Contains(got, "same session") || !strings.Contains(got, "current instruction") ||
