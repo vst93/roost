@@ -1,7 +1,11 @@
 package app
 
 import (
+	"image"
+	"reflect"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // A section heading folds the section it labels. Every heading in the sidebar
@@ -94,5 +98,84 @@ func TestBucketSectionHeadingStillFolds(t *testing.T) {
 	a.toggleSection(a.sidebarItems()[heading])
 	if a.sidebarNav.collapsed[bucket] {
 		t.Fatal("clicking a bucket heading again did not unfold it")
+	}
+}
+
+// A heading's item carries its fold state. The list keeps a row whose item did
+// not change, so a heading without it kept the old chevron after a click until
+// the list was rebuilt by another page; every grouped inventory shares this.
+func TestSectionHeadingItemCarriesItsFoldState(t *testing.T) {
+	a := searchScopeTestApp(t)
+	a.setInventory(inventoryHermes)
+	a.sidebarNav.grouping = groupStatus
+	before := a.sidebarItems()
+	heading := -1
+	for i, item := range before {
+		if item.header {
+			heading = i
+			break
+		}
+	}
+	if heading < 0 {
+		t.Fatalf("no bucket heading: %+v", before)
+	}
+	a.toggleSection(before[heading])
+	after := a.sidebarItems()
+	if len(after) == 0 || !after[0].header {
+		t.Fatalf("the folded list lost its heading: %+v", after)
+	}
+	if reflect.DeepEqual(before[heading], after[0]) {
+		t.Fatal("the heading item did not change when it folded; the list would keep the old chevron")
+	}
+	if !after[0].closed {
+		t.Fatal("the folded heading item does not carry its closed state")
+	}
+}
+
+// On a phone the heading's chevron is always drawn, so a fold has to redraw it
+// at once: the rows below disappear and the arrow turns without leaving the
+// list. Only the trailing strip of the heading is sampled, relative to the
+// heading itself, so a row that merely shifted does not pass for one whose
+// arrow turned.
+func TestPhoneSectionHeadingChevronTurnsOnClick(t *testing.T) {
+	a := sectionHeadingApp(t)
+	a.sidebarNav.grouping = groupStatus
+	a.platform = "ios"
+	a.showSessionList()
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	tt.Frame()
+	title := S("bucket.needsYou")
+	sample := func() (*image.RGBA, image.Rectangle) {
+		// Park the pointer away and let the hover wash settle, so the only
+		// thing that can change the strip is the chevron.
+		tt.MoveTo(ui.Point{X: 4, Y: 4})
+		tt.Advance(MotionDuration * 3)
+		tt.Frame()
+		r, ok := tt.Find(title)
+		if !ok {
+			t.Fatalf("no heading on the phone list: %v", tt.Texts())
+		}
+		box := image.Rect(int(r.X+r.W-60), int(r.Y), int(r.X+r.W), int(r.Y+r.H))
+		return cloneImage(tt.Image()), box
+	}
+	before, box := sample()
+	if err := tt.Click(title); err != nil {
+		t.Fatal(err)
+	}
+	after, afterBox := sample()
+	if box.Dx() != afterBox.Dx() || box.Dy() != afterBox.Dy() {
+		t.Fatalf("the heading's size changed: %v -> %v", box, afterBox)
+	}
+	changed := 0
+	for dy := 0; dy < box.Dy(); dy++ {
+		for dx := 0; dx < box.Dx(); dx++ {
+			if before.RGBAAt(box.Min.X+dx, box.Min.Y+dy) != after.RGBAAt(afterBox.Min.X+dx, afterBox.Min.Y+dy) {
+				changed++
+			}
+		}
+	}
+	if changed == 0 {
+		t.Fatal("the heading's chevron did not change after folding the section")
 	}
 }
