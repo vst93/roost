@@ -549,11 +549,18 @@ func TestPhoneTaskCreateBodyKeepsFixedHeightInShortViewport(t *testing.T) {
 	if !ok || create.Bounds.Y+create.Bounds.H > 380.5 || create.Bounds.H < TouchTarget {
 		t.Fatalf("Create action fell out of the short phone form: %+v (%v)", create.Bounds, ok)
 	}
+	// With the optional title and priority below the description, the body
+	// field is already in view when the short form opens.
+	if body.Bounds.H < 80 || body.Bounds.Y < 60 || body.Bounds.Y+body.Bounds.H > 312.5 {
+		t.Fatalf("short phone form clipped the body field: %+v", body.Bounds)
+	}
+	// The rest of the form still scrolls, so the optional row below stays
+	// reachable.
 	tt.Scroll(ui.Point{X: 195, Y: 180}, 0, 120)
 	tt.Frame()
-	body, ok = tt.AccessByRole(ui.RoleTextField, S("tasks.field.body"))
-	if !ok || body.Bounds.H < 80 || body.Bounds.Y < 60 || body.Bounds.Y+body.Bounds.H > 312.5 {
-		t.Fatalf("scrolling the shortened form did not reveal the whole body field: %+v (%v)", body.Bounds, ok)
+	title, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.field.titleOptional"))
+	if !ok || title.Bounds.H <= 0 || title.Bounds.Y+title.Bounds.H > 312.5 {
+		t.Fatalf("scrolling the shortened form did not reach the optional fields: %+v (%v)", title.Bounds, ok)
 	}
 }
 
@@ -842,9 +849,10 @@ func TestPhoneTasksSpaceListStillShowsSpacesWithEnvKey(t *testing.T) {
 	}
 }
 
-// The phone create page gives its fields and actions the full width: the
-// priority box is no longer a narrow desktop column, Create/Cancel share the
-// row, and the auto-start checkbox has a thumb-high hit target.
+// The phone create page leads with the description, keeps the optional title
+// and priority in one compact row below it instead of two labelled rows,
+// shares the full-width action row between Create and Cancel, and gives the
+// auto-start checkbox a thumb-high hit target.
 func TestPhoneTaskCreateUsesFullWidth(t *testing.T) {
 	svc, _, _ := cardMenuMockServer(t, []tasks.Task{{ID: "t1", SpaceID: "sp1", Title: "One", State: tasks.StateQueued}})
 	a := newTasksMockApp(t, svc, "list")
@@ -863,8 +871,18 @@ func TestPhoneTaskCreateUsesFullWidth(t *testing.T) {
 	if !ok {
 		t.Fatal("priority field missing")
 	}
-	if prio.Bounds.W < title.Bounds.W-0.5 {
-		t.Fatalf("priority field is %g wide, want the full field width %g", prio.Bounds.W, title.Bounds.W)
+	if abs32(title.Bounds.Y-prio.Bounds.Y) > 0.5 {
+		t.Fatalf("title %+v and priority %+v are not on one compact row", title.Bounds, prio.Bounds)
+	}
+	if prio.Bounds.W >= title.Bounds.W {
+		t.Fatalf("priority field is %g wide, want it narrower than the title's %g", prio.Bounds.W, title.Bounds.W)
+	}
+	if title.Bounds.H < TouchTarget || prio.Bounds.H < TouchTarget {
+		t.Fatalf("optional fields are not thumb high: title %+v, priority %+v", title.Bounds, prio.Bounds)
+	}
+	body, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.field.body"))
+	if !ok || body.Bounds.Y > title.Bounds.Y {
+		t.Fatalf("body field should lead the form above the optional row: body %+v, title %+v", body.Bounds, title.Bounds)
 	}
 	create, ok := tt.AccessByRole(ui.RoleButton, S("tasks.create"))
 	if !ok {
