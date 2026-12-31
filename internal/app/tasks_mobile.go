@@ -907,6 +907,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 							ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(11), s.TextColor(a.pal.AccentText), s.MaxLines(1))
 						}
 						a.tasksPhoneRunMeta(t)
+						a.taskDetailDelivery(t)
 						a.taskDetailActions(t)
 						a.taskBlockingDeps(t)
 						a.taskDetailConflict(t)
