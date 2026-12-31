@@ -794,7 +794,7 @@ func (a *App) terminalView() {
 			})
 		})
 		if a.termLive(t) {
-			auxiliaryTerminalView(t.term)
+			a.auxiliaryTerminalView(t.term)
 		}
 	})
 }
@@ -1343,7 +1343,7 @@ func (a *App) openTerminalIn(dir string) {
 		a.refresh()
 		return
 	}
-	t, err := newAuxiliaryTerminal(dir)
+	t, err := a.newAuxiliaryTerminal(dir)
 	if err != nil {
 		a.term = &termPane{err: err, scroll: ui.NewScrollState()}
 		a.termOpen.Set(true)

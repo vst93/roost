@@ -12,8 +12,8 @@ type auxiliaryTerminal struct{}
 
 func (*auxiliaryTerminal) Close() error { return nil }
 
-func newAuxiliaryTerminal(string) (*auxiliaryTerminal, error) {
+func (*App) newAuxiliaryTerminal(string) (*auxiliaryTerminal, error) {
 	return nil, errors.New("local auxiliary shell is unavailable on this platform")
 }
 
-func auxiliaryTerminalView(*auxiliaryTerminal) {}
+func (*App) auxiliaryTerminalView(*auxiliaryTerminal) {}

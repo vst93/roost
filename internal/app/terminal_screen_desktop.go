@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,6 +36,9 @@ type terminalScreen struct {
 	fontSize            float32
 	padding             terminal.Padding
 	copyOnSelect        bool
+	// scrollHistory scrolls the history the runtime owns, by whole rows,
+	// negative up; the wheel and the scroll keys both call it.
+	scrollHistory func(rows int) bool
 	// mouseTracking is whether the local emulator has been told to encode
 	// pointer input as reports (see setMouseTracking).
 	mouseTracking bool
@@ -182,16 +186,6 @@ func (p *paneKeyboard) resizeLatest() error {
 	return err
 }
 
-var paneKeyName = map[string]string{
-	"\r": "Enter", "\t": "Tab", "\x1b[Z": "shift+tab", "\x1b": "esc", "\x7f": "backspace",
-	"\x1b[A": "up", "\x1b[B": "down", "\x1b[C": "right", "\x1b[D": "left",
-	"\x1b[H": "home", "\x1b[F": "end", "\x1b[2~": "insert", "\x1b[3~": "delete",
-	"\x1b[5~": "pageup", "\x1b[6~": "pagedown",
-	"\x1bOP": "f1", "\x1bOQ": "f2", "\x1bOR": "f3", "\x1bOS": "f4",
-	"\x1b[15~": "f5", "\x1b[17~": "f6", "\x1b[18~": "f7", "\x1b[19~": "f8",
-	"\x1b[20~": "f9", "\x1b[21~": "f10", "\x1b[23~": "f11", "\x1b[24~": "f12",
-}
-
 func (p *paneKeyboard) Write(data []byte) (int, error) {
 	if p.paused.Load() || p.ctx.Err() != nil {
 		return len(data), nil
@@ -211,7 +205,7 @@ func (p *paneKeyboard) Write(data []byte) (int, error) {
 	var text string
 	var keys []string
 	text = string(data)
-	key := paneKeyName[text]
+	key := terminalKeyNames[text]
 	if key == "" && len(data) == 1 && data[0] >= 1 && data[0] <= 26 {
 		key = "ctrl+" + string(rune('a'+data[0]-1))
 	}
@@ -524,6 +518,43 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	if st.TerminalCopyOnSelect {
 		copyOnSelect = terminal.CopyOnSelectClipboard
 	}
+	// scrollHistory forwards rows of scrolling to the runtime that owns the
+	// pane's history: the wheel and the scroll keys both end here, so the
+	// keyboard scrolls the same history the wheel does.
+	scrollHistory := func(rows int) bool {
+		if !pointerInput || rows == 0 || conn.paused.Load() || ctx.Err() != nil || !a.termLive(t) || a.navigationBlocked() {
+			return false
+		}
+		kind := adapter.PointerScrollDown
+		if rows < 0 {
+			kind, rows = adapter.PointerScrollUp, -rows
+		}
+		conn.enqueuePointer(adapter.PointerEvent{Kind: kind, Lines: rows})
+		return true
+	}
+	// copied is the one copy path for the pane: a selection, the Copy keys,
+	// the context menu and a program's write all land on the same clipboard
+	// and say so once, as every other terminal page does.
+	copied := func(text string, by terminal.CopySource) {
+		copyNow := func() {
+			if ctx.Err() != nil || !a.termLive(t) || a.client != cl || t.native != screen {
+				return
+			}
+			if err := a.copyTerminalText(text); err != nil {
+				t.copyErr = err
+				return
+			}
+			t.copyErr = nil
+		}
+		// A program's write arrives while a frame is drawn, or from the
+		// stream's goroutine; a selection and the Copy keys arrive from a
+		// pointer or key handler, where the clipboard and toast belong now.
+		if by == terminal.CopyProgram {
+			a.update(copyNow)
+			return
+		}
+		copyNow()
+	}
 	vt, err := terminal.New(terminal.Options{
 		Conn: conn, Theme: terminalPalette(a.pal), MinimumContrast: 4.5,
 		Font: terminal.Font{Size: fontSize}, Cursor: cursorKind,
@@ -546,26 +577,16 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		Scrollback: -1,
 		// MyGo calls this only for scrollback. Programs taking the mouse
 		// already receive wheel reports through the raw input path.
-		OnScroll: func(rows int) bool {
-			if !pointerInput || conn.paused.Load() || ctx.Err() != nil || !a.termLive(t) || a.navigationBlocked() {
-				return false
-			}
-			kind := adapter.PointerScrollDown
-			if rows < 0 {
-				kind, rows = adapter.PointerScrollUp, -rows
-			}
-			conn.enqueuePointer(adapter.PointerEvent{Kind: kind, Lines: rows})
-			return true
-		},
-		OnDrop: func([]string) bool { return true },
+		OnScroll: scrollHistory,
+		OnDrop:   func([]string) bool { return true },
 		// A copy that says nothing leaves a person unsure it happened, and in
 		// the terminal the clipboard is written by a drag that looks like a
 		// selection and nothing else. Every copy says so, the selection one
 		// included: that is the one with no other feedback at all.
-		// A copy the emulator made itself (the user's selection, the Copy
-		// keys, the context menu) is already on the clipboard through the
-		// window's clipboard; only the toast is left here.
-		OnCopy: func(text string, _ terminal.CopySource) { a.noteTerminalCopy(text) },
+		// The emulator has already put the text on its own clipboard; the
+		// pane writes it again through roost's clipboard path so every
+		// terminal page shares one clipboard and one toast.
+		OnCopy: func(text string, by terminal.CopySource) { copied(text, by) },
 		OnPaste: func(d transfer.Data) bool {
 			text, err := d.Read(transfer.Text)
 			if err != nil {
@@ -616,7 +637,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			}
 		}
 	}
-	screen = &terminalScreen{app: a, view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect, toggleTerminal: a.toggleTerminalShortcut, toggleChord: func() ui.KeyShortcut { return a.shortcutChord("terminal") }}
+	screen = &terminalScreen{app: a, view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect, scrollHistory: scrollHistory, toggleTerminal: a.toggleTerminalShortcut, toggleChord: func() ui.KeyShortcut { return a.shortcutChord("terminal") }}
 	screen.onFocus = func() {
 		a.update(func() {
 			if a.termLive(t) {
@@ -632,18 +653,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			a.mirrorNestedSelection(t, cl, anchor, cursor)
 		}
 	}
-	screen.onCopy = func(text string) {
-		a.update(func() {
-			if ctx.Err() != nil || !a.termLive(t) || a.client != cl || t.native != screen {
-				return
-			}
-			if err := a.copyTerminalText(text); err != nil {
-				t.copyErr = err
-				return
-			}
-			t.copyErr = nil
-		})
-	}
+	screen.onCopy = func(text string) { copied(text, terminal.CopyProgram) }
 	conn.resizeResult = func(err error) {
 		a.update(func() {
 			if ctx.Err() != nil || !a.termLive(t) || a.client != cl || t.native != screen {
@@ -913,6 +923,12 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true)
 	if s.app != nil {
 		grid = grid.OnKey(func(k ui.KeyEvent) bool {
+			if rows := s.scrollKeyRows(k.Mods, k.Key); rows != 0 && s.scrollHistory != nil && s.scrollHistory(rows) {
+				return true
+			}
+			if terminalOwnsKey(k.Mods, k.Key) || k.Mods&ui.Super != 0 {
+				return false
+			}
 			return s.app.handleShortcutKey(k.Mods, k.Key)
 		})
 	}
@@ -985,6 +1001,68 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 	}
 	s.conn.ready.Store(ready && focused)
 	return focused
+}
+
+// terminalOwnsKey reports whether a chord belongs to the terminal program
+// rather than to a roost shortcut. Terminals send Ctrl and Alt chords to the
+// program (Ctrl+W, Ctrl+R, Alt+Left, Ctrl+Backspace...), and roost's own
+// commands keep chords with Shift, session switching and settings. A Command
+// chord on macOS is left to the terminal's own keybinds, and the window's
+// shortcut runs the ones the terminal leaves.
+func terminalOwnsKey(mods ui.Modifiers, key ui.Key) bool {
+	if mods&(ui.Super|ui.Shift) != 0 || mods&(ui.Ctrl|ui.Alt) == 0 {
+		return false
+	}
+	switch key {
+	case ui.KeyLeft, ui.KeyRight, ui.KeyUp, ui.KeyDown,
+		ui.KeyBackspace, ui.KeyDelete, ui.KeyInsert,
+		ui.KeyHome, ui.KeyEnd, ui.KeyTab, ui.KeyEnter, ui.KeyEscape, ui.KeySpace:
+		return true
+	case ui.KeyPageUp, ui.KeyPageDown:
+		// Ctrl+PageUp/Down switch sessions; Alt+PageUp/Down are page keys.
+		return mods&ui.Alt != 0
+	}
+	if key >= ui.KeyA && key <= ui.KeyZ {
+		return true
+	}
+	return mods&ui.Alt != 0 && key >= ui.Key0 && key <= ui.Key9
+}
+
+// scrollKeyRows maps the keyboard scroll chords Ghostty binds to a number of
+// rows, negative up. This pane keeps no local scrollback, so the key scrolls
+// the runtime's history as the wheel does instead of being swallowed by an
+// action over an empty scrollback.
+func (s *terminalScreen) scrollKeyRows(mods ui.Modifiers, key ui.Key) int {
+	if s == nil || s.rows <= 0 {
+		return 0
+	}
+	page := max(s.rows-1, 1)
+	top := page * 1000
+	scroll := false
+	switch runtime.GOOS {
+	case "darwin":
+		scroll = mods == ui.Shift && (key == ui.KeyPageUp || key == ui.KeyPageDown) ||
+			mods == ui.Super && (key == ui.KeyPageUp || key == ui.KeyPageDown || key == ui.KeyHome || key == ui.KeyEnd)
+	case "windows":
+		scroll = mods == ui.Shift && (key == ui.KeyPageUp || key == ui.KeyPageDown) ||
+			mods == ui.Ctrl|ui.Shift && (key == ui.KeyPageUp || key == ui.KeyPageDown || key == ui.KeyHome || key == ui.KeyEnd)
+	default:
+		scroll = mods == ui.Shift && (key == ui.KeyPageUp || key == ui.KeyPageDown || key == ui.KeyHome || key == ui.KeyEnd)
+	}
+	if !scroll {
+		return 0
+	}
+	switch key {
+	case ui.KeyPageUp:
+		return -page
+	case ui.KeyPageDown:
+		return page
+	case ui.KeyHome:
+		return -top
+	case ui.KeyEnd:
+		return top
+	}
+	return 0
 }
 
 // setReady follows whether the pane can take keys without remaking the grid:
