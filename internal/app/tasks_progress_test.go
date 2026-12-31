@@ -113,3 +113,41 @@ func TestTaskProgressColorFollowsWholeRingStage(t *testing.T) {
 		seen[c] = stage
 	}
 }
+
+// The open detail reads its runs fresh, so its ring must use those instead of
+// the cached card run that may still describe an earlier delivery step.
+func TestTaskProgressPrefersFreshDetailRun(t *testing.T) {
+	tk := tasks.Task{ID: "t1", Number: 1, Title: "Delivered", State: tasks.StateDone}
+	overview := &tasksOverview{
+		task:   tk.ID,
+		detail: &tk,
+		list:   []tasks.Task{tk},
+		queueRuns: map[string]tasks.Run{
+			"t1": {ID: "r1", TaskID: "t1", State: tasks.RunDone, Delivery: tasks.Delivery{Integration: "merged", FinalSHA: "def"}},
+		},
+		runs: []tasks.Run{
+			{ID: "r1", TaskID: "t1", State: tasks.RunDone, Delivery: tasks.Delivery{Integration: "merged", FinalSHA: "def", Pushed: true}},
+		},
+	}
+	for _, target := range []tasks.Task{*overview.detail, overview.list[0]} {
+		got := taskProgressFor(overview, target)
+		if got.Reached != 5 || got.Stage != taskProgressPushed {
+			t.Fatalf("progress = %+v, want 5/5 pushed from the fresh detail run", got)
+		}
+	}
+}
+
+func TestLatestTaskRunOfPrefersRunningRun(t *testing.T) {
+	runs := []tasks.Run{
+		{ID: "r1", State: tasks.RunDone},
+		{ID: "r2", State: tasks.RunRunning},
+		{ID: "r3", State: tasks.RunQueued},
+	}
+	got, ok := latestTaskRunOf(runs)
+	if !ok || got.ID != "r2" {
+		t.Fatalf("latest run = %+v (%v), want the running run", got, ok)
+	}
+	if _, ok := latestTaskRunOf(nil); ok {
+		t.Fatal("empty runs should not report a run")
+	}
+}
