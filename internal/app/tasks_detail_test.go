@@ -853,3 +853,39 @@ func TestTaskDetailRefreshFailureKeepsRenderedData(t *testing.T) {
 		t.Fatalf("failed detail refresh blanked the view; texts = %q", tt.Texts())
 	}
 }
+
+// The desktop detail header carries the same card actions as a card's "⋯"
+// menu, so deleting or moving the open task stays one click away.
+func TestTaskDetailHeaderMoreMenuOffersCardActions(t *testing.T) {
+	a := detailTestApp(t, tasks.StateDone, nil, nil)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	var more ui.AccessInfo
+	found := false
+	for _, info := range tt.AccessAll() {
+		if info.Name == S("tasks.card.more") {
+			if !found || info.Bounds.X > more.Bounds.X {
+				more, found = info, true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("detail header has no more button; texts = %q", tt.Texts())
+	}
+	c := more.Bounds.Center()
+	tt.ClickAt(c)
+	tt.Frame()
+	if tt.HasText(S("tasks.card.open")) {
+		t.Fatalf("detail header menu offered opening the already open task; texts = %q", tt.Texts())
+	}
+	if !tt.HasText(S("tasks.card.move.review")) || !tt.HasText(S("tasks.card.delete")) {
+		t.Fatalf("detail header menu missing card actions; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.card.delete")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.confirm.open {
+		t.Fatal("deleting from the detail header did not ask for confirmation")
+	}
+}
