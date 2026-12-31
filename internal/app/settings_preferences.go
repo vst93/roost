@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 )
 
@@ -188,18 +189,24 @@ func (a *App) preferenceFields(page settingsPage) {
 }
 
 func (a *App) preferenceSectionHeading(title string) {
-	padX := float32(0)
-	if a.phone() {
-		// Align the heading with the text inside the grouped card below it.
-		padX = Space12
-	}
-	ui.Text(title).Role(ui.RoleHeading).Level(2).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text2), style.Padding(Space4, padX))
+	// Align the heading with the text inside the grouped card below it.
+	ui.Text(title).Role(ui.RoleHeading).Level(2).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text2), style.Padding(Space4, Space12))
+}
+
+// preferenceSection is one labelled group of settings: a section heading above
+// its own card. Every group on every page wears the same shape, so a page reads
+// as a list of named groups instead of rows floating on the canvas.
+func (a *App) preferenceSection(title string, body func()) {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+		a.preferenceSectionHeading(title)
+		a.preferenceGroup(body)
+	})
 }
 
 func (a *App) preferenceChoice(key, label string, index int, options []string, change func(int)) {
 	w, _ := windowSize()
 	if !compactSettings() {
-		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
+		w = min(w-settingsSidebarWidth, settingsContentWidth)
 	}
 	// The row is made once, in the direction it lays out: a Row made and
 	// then replaced by a Column stayed in the parent as an empty child, and
@@ -241,7 +248,7 @@ func (a *App) preferenceChoice(key, label string, index int, options []string, c
 func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)) {
 	w, _ := windowSize()
 	if !compactSettings() {
-		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
+		w = min(w-settingsSidebarWidth, settingsContentWidth)
 	}
 	body := func() {
 		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1))
@@ -342,7 +349,7 @@ func (a *App) generalFields(s store.Settings) {
 	if s.Lang == "zh-Hans" {
 		lang = 1
 	}
-	a.preferenceGroup(func() {
+	a.preferenceSection(S("settings.sectionBasics"), func() {
 		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 			a.preferenceChoice("language", S("settings.language"), lang, []string{"English", "中文"}, func(i int) {
 				a.setSettings(func(s *store.Settings) {
@@ -359,6 +366,10 @@ func (a *App) generalFields(s store.Settings) {
 					s.ConfirmClose = on
 				})
 			})
+		})
+	})
+	a.preferenceSection(S("settings.tasks"), func() {
+		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 			a.preferenceSwitchHint(S("settings.tasks"), S("settings.tasksHint"), !s.TasksOff, func(on bool) {
 				a.setTasksEnabled(on)
 			})
@@ -367,60 +378,54 @@ func (a *App) generalFields(s store.Settings) {
 					st.TasksBackground = on
 				})
 			})
+			a.tasksRuntimeRows()
 		})
 	})
-	a.tasksRuntimeSection()
-	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
-		a.preferenceSectionHeading(S("herdr.guideSettingsTitle"))
-		a.preferenceGroup(func() {
-			ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space16), style.Align(style.Center)).Children(func() {
-				ui.Text(S("herdr.guideSettingsHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4), style.Grow(1), style.MinWidth(0))
-				a.settingsButton(S("herdr.guideOpen")).Style(style.NoShrink(true)).OnClick(func() {
-					a.openHerdrGuide()
-				})
+	a.preferenceSection(S("herdr.guideSettingsTitle"), func() {
+		ui.Row().Style(style.MinHeight(52), style.Padding(Space8, 0), style.Gap(Space16), style.Align(style.Center)).Children(func() {
+			ui.Text(S("herdr.guideSettingsHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4), style.Grow(1), style.MinWidth(0))
+			a.settingsButton(S("herdr.guideOpen")).Style(style.NoShrink(true)).OnClick(func() {
+				a.openHerdrGuide()
 			})
 		})
 	})
-	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
-		a.preferenceSectionHeading(S("about.updates"))
-		a.preferenceGroup(func() {
-			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-				a.preferenceSwitchHint(S("update.autoCheck"), S("update.autoCheckHint"), s.UpdateAutoCheck, func(on bool) {
-					a.setSettings(func(st *store.Settings) {
-						st.UpdateAutoCheck = on
-					})
-					if on {
-						a.StartUpdateCheck(false)
-					}
+	a.preferenceSection(S("about.updates"), func() {
+		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+			a.preferenceSwitchHint(S("update.autoCheck"), S("update.autoCheckHint"), s.UpdateAutoCheck, func(on bool) {
+				a.setSettings(func(st *store.Settings) {
+					st.UpdateAutoCheck = on
 				})
-				a.preferenceSwitchHint(S("update.mirror"), S("update.mirrorHint"), s.UpdateMirror, func(on bool) {
-					a.setSettings(func(st *store.Settings) {
-						st.UpdateMirror = on
-					})
-					a.configureUpdates()
-				})
-				channel := 0
-				switch s.UpdateChannel {
-				case "stable":
-					channel = 1
-				case "preview":
-					channel = 2
+				if on {
+					a.StartUpdateCheck(false)
 				}
-				a.preferenceChoice("update-channel", S("update.channel"), channel, []string{S("update.channelAuto"), S("update.channelStable"), S("update.channelPreview")}, func(i int) {
-					a.setSettings(func(st *store.Settings) {
-						st.UpdateChannel = []string{"", "stable", "preview"}[i]
-					})
-					a.configureUpdates()
-				})
-				ui.Text(S("update.channelHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4), style.Padding(0, 0, Space8, 0))
 			})
+			a.preferenceSwitchHint(S("update.mirror"), S("update.mirrorHint"), s.UpdateMirror, func(on bool) {
+				a.setSettings(func(st *store.Settings) {
+					st.UpdateMirror = on
+				})
+				a.configureUpdates()
+			})
+			channel := 0
+			switch s.UpdateChannel {
+			case "stable":
+				channel = 1
+			case "preview":
+				channel = 2
+			}
+			a.preferenceChoice("update-channel", S("update.channel"), channel, []string{S("update.channelAuto"), S("update.channelStable"), S("update.channelPreview")}, func(i int) {
+				a.setSettings(func(st *store.Settings) {
+					st.UpdateChannel = []string{"", "stable", "preview"}[i]
+				})
+				a.configureUpdates()
+			})
+			ui.Text(S("update.channelHint")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.4), style.Padding(0, 0, Space8, 0))
 		})
 	})
 }
 
 func (a *App) appearanceFields(s store.Settings) {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(Space24)).Children(func() {
-		a.preferenceGroup(func() {
+		a.preferenceSection(S("settings.sectionDisplay"), func() {
 			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 				theme := 0
 				switch s.Theme {
@@ -511,6 +516,27 @@ func (a *App) chatFields(s store.Settings) {
 				})
 			})
 		})
+		ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+			a.preferenceSectionHeading(S("settings.sectionChanges"))
+			a.preferenceGroup(func() {
+				ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+					a.preferenceSwitchHint(S("settings.chatChanges"), S("settings.chatChangesHint"), s.ChatChanges, func(on bool) {
+						a.setSettings(func(st *store.Settings) {
+							st.ChatChanges = on
+						})
+						if !on {
+							a.resetChatChanges()
+							a.bump()
+						} else {
+							a.syncChatChangesSession(core.Session{}, false)
+							if session, ok := a.session(); ok {
+								a.syncChatChangesSession(session, true)
+							}
+						}
+					})
+				})
+			})
+		})
 	})
 }
 
@@ -542,31 +568,14 @@ func (a *App) terminalPreferenceFields(s store.Settings) {
 					})
 				})
 			}
-			sizes := [...]float32{12, 13, 14, 15, 16}
-			size := 1
-			for i, px := range sizes {
-				if s.TerminalFontSize == px {
-					size = i
-					break
-				}
-			}
-			a.preferenceChoice("terminal-font-size", S("settings.terminalFontSize"), size, []string{"12", "13", "14", "15", "16"}, func(i int) {
+			a.preferenceChoice("terminal-font-size", S("settings.terminalFontSize"), terminalFontSizePresetIndex(s.TerminalFontSize), terminalFontSizeLabels(), func(i int) {
 				a.setSettings(func(s *store.Settings) {
-					s.TerminalFontSize = sizes[i]
+					s.TerminalFontSize = terminalFontSizePresets[i]
 				})
 			})
-			presets := [...]struct{ x, y float32 }{{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20}}
-			labels := []string{"8 × 6", "12 × 8", "16 × 12", "20 × 16", "24 × 20"}
-			padding := 2
-			for i, preset := range presets {
-				if s.TerminalPaddingX == preset.x && s.TerminalPaddingY == preset.y {
-					padding = i
-					break
-				}
-			}
-			a.preferenceChoice("terminal-padding", S("settings.terminalPadding"), padding, labels, func(i int) {
+			a.preferenceChoice("terminal-padding", S("settings.terminalPadding"), terminalPaddingPresetIndex(s.TerminalPaddingX, s.TerminalPaddingY), terminalPaddingLabels(), func(i int) {
 				a.setSettings(func(s *store.Settings) {
-					s.TerminalPaddingX, s.TerminalPaddingY = presets[i].x, presets[i].y
+					s.TerminalPaddingX, s.TerminalPaddingY = terminalPaddingPresets[i].x, terminalPaddingPresets[i].y
 				})
 			})
 			a.preferenceSwitchHint(S("settings.terminalCopyOnSelect"), S("settings.terminalCopyOnSelectHint"), s.TerminalCopyOnSelect, func(on bool) {

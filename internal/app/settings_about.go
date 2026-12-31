@@ -24,7 +24,7 @@ var aboutLogo = sync.OnceValue(func() *ui.Bitmap {
 // settings and local state.
 func (a *App) aboutFields() {
 	v := roostversion.Current()
-	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(fieldWidth), style.Gap(Space24)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space24)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(Space12)).Children(func() {
 			a.aboutHero(v)
 			ui.Text(S("about.description")).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.LineHeight(1.5))
@@ -109,20 +109,9 @@ func (a *App) aboutSection(title string, body func()) {
 		if title != "" {
 			a.preferenceSectionHeading(title)
 		}
-		// The phone reuses the same grouped glass card as every other settings
-		// page: a flat tint here read as a different kind of surface, with a
-		// boundary that matched neither the canvas nor the cards around it.
-		if a.phone() {
-			a.phoneSettingsCard(Space4, Space12, func() {
-				ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(body)
-			})
-			return
-		}
-		card := ui.Column().Style(
-			style.Width(style.Fill), style.Padding(Space4, Space12), style.Radius(RadiusCard),
-			style.BorderWidth(1), style.BorderColor(a.pal.Stroke),
-		)
-		card.Children(func() {
+		// Every settings layout shares one grouped card: glass on a phone, a
+		// folded surface on the desktop, with the heading above it.
+		a.preferenceGroup(func() {
 			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(body)
 		})
 	})

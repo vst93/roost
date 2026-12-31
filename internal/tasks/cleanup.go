@@ -45,11 +45,6 @@ func (m *Module) cleanupRunWith(ctx context.Context, run *Run, sp Space, retry, 
 	if run == nil || ctx.Err() != nil {
 		return
 	}
-	if run.Delivery.Integration == "unmerged" && !discard {
-		// Accepted for review but not merged yet: keep the site for the
-		// person to merge later and do not record cleanup.done.
-		return
-	}
 	direct := run.Workspace.Kind == "direct" ||
 		(run.Workspace.Kind == "" && cleanDir(run.Workspace.Path) == cleanDir(sp.BaseDir))
 	branch := "roost/task-" + run.TaskID
@@ -67,6 +62,12 @@ func (m *Module) cleanupRunWith(ctx context.Context, run *Run, sp Space, retry, 
 	if status == "cleanup.failed" && !retry {
 		return
 	}
+	if !direct && !discard && !m.siteIntegrated(ctx, run, sp, branch, branchLeft) {
+		// The task branch has not been merged into the target yet: keep the
+		// worktree and branch so the person can still inspect, compare and
+		// merge it later. No cleanup outcome is recorded.
+		return
+	}
 	fail := func(step string, err error) {
 		_, _ = m.st.AddEvent(ctx, Event{
 			Kind: "cleanup.failed", SpaceID: sp.ID, TaskID: run.TaskID, RunID: run.ID,
@@ -74,7 +75,7 @@ func (m *Module) cleanupRunWith(ctx context.Context, run *Run, sp Space, retry, 
 		})
 	}
 	if run.Workspace.WorkspaceID != "" {
-		if err := m.herdr.closeWorkspace(ctx, run.Workspace.WorkspaceID); err != nil {
+		if err := m.herdr.closeWorkspace(ctx, run.Workspace.WorkspaceID); err != nil && !herdrWorkspaceGone(err) {
 			fail("close_workspace", err)
 			return
 		}
@@ -122,6 +123,34 @@ func (m *Module) cleanupRunWith(ctx context.Context, run *Run, sp Space, retry, 
 		Kind: "cleanup.done", SpaceID: sp.ID, TaskID: run.TaskID, RunID: run.ID,
 		Payload: map[string]any{"worktree": run.Workspace.Path},
 	})
+}
+
+// siteIntegrated reports whether a worktree run's branch is safely merged into
+// the target (or deliberately discarded) so its worktree and branch can be
+// removed. An unmerged branch keeps its whole site, including conflict and
+// other failed-merge states.
+func (m *Module) siteIntegrated(ctx context.Context, run *Run, sp Space, branch string, branchLeft bool) bool {
+	if run.Delivery.Integration == "not_applicable" {
+		return true
+	}
+	if branchLeft {
+		if run.Delivery.Integration == "merged" && run.Delivery.FinalSHA != "" &&
+			IsAncestor(ctx, sp.BaseDir, "refs/heads/"+branch, run.Delivery.FinalSHA) {
+			return true
+		}
+		target := spaceTarget(sp)
+		if validateBranch(target) == nil && HasBranch(ctx, sp.BaseDir, target) {
+			return IsAncestor(ctx, sp.BaseDir, "refs/heads/"+branch, "refs/heads/"+target)
+		}
+		return run.Delivery.Integration == "merged"
+	}
+	// No branch remains: only clean a worktree when the run has nothing left
+	// to merge, not when a conflict/unmerged run lost its branch unexpectedly.
+	switch run.Delivery.Integration {
+	case "merged", "not_applicable", "":
+		return true
+	}
+	return false
 }
 
 // cleanupCanceledTask closes the workspace and removes the worktree of a task

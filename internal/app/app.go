@@ -611,6 +611,9 @@ type App struct {
 	queueDetail                *queueDetailState
 	queues                     *queueOverview
 	tasks                      *tasksOverview
+	// chatChanges is the conversation page's Git changed-files button and
+	// right-side panel. It is bound to the open session and its working tree.
+	chatChanges chatChangesState
 	taskCaps                   map[core.SourceID]taskCap
 	taskCapSeq                 int
 	sshTaskEnvs                map[core.SourceID]tasksEnv
@@ -1270,6 +1273,7 @@ func (a *App) showSessionList() {
 	}
 	a.saveReading()
 	a.hasSel.Set(false)
+	a.resetChatChanges()
 	a.refresh()
 }
 func (a *App) open(k core.SessionKey) {
@@ -1340,6 +1344,9 @@ func (a *App) open(k core.SessionKey) {
 	a.hasSel.Set(true)
 	if session, ok := a.session(); ok {
 		a.selectSessionInventory(session)
+		a.syncChatChangesSession(session, true)
+	} else {
+		a.syncChatChangesSession(core.Session{}, false)
 	}
 	a.autoSelect = false
 	a.clearUnread(k)
@@ -1467,6 +1474,7 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.following.Set(a.local.Get(k).Follow || a.local.Get(k).ScrollID == "")
 	a.selected.Set(k)
 	a.hasSel.Set(true)
+	a.syncChatChangesSession(core.Session{}, false)
 	a.autoSelect = false
 	if conn, ok := a.client.Conn(room.Source); ok {
 		a.inventory.Set(inventoryOf(conn.Source.Kind))
@@ -1651,6 +1659,7 @@ func (a *App) refreshTranscript() {
 		return
 	}
 	a.loadingQuiet = false
+	a.requestChatChangesRefresh()
 	a.load(a.selected.Get())
 }
 func mergeTranscriptSnapshot(existing, latest []core.Event) []core.Event {

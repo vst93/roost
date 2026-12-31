@@ -247,12 +247,22 @@ func (h *diffHighlighter) contextSpans(text string) []ui.Span {
 }
 
 func (a *App) taskDiffView(t *tasksOverview, path, patch string) ui.Element {
-	box := ui.Column().Key("task-patch").Style(
+	return a.diffViewBox("task-patch", path, patch, t.diffMode, func(mode string) {
+		t.diffMode = mode
+		a.refresh()
+	}, true)
+}
+
+// diffViewBox renders a file's unified patch. showToggle places the
+// unified/split switch in its header; the conversation changes panel keeps the
+// switch in the panel header so it stays reachable before a file is expanded.
+func (a *App) diffViewBox(key, path, patch, mode string, onMode func(string), showToggle bool) ui.Element {
+	box := ui.Column().Key(key).Style(
 		s.Width(s.Fill), s.Background(a.pal.Code), s.Radius(RadiusCard),
 		s.BorderWidth(1), s.BorderColor(a.pal.Stroke), s.Overflow(s.Clip),
 	)
 	box.Children(func() {
-		a.taskDiffHeader(t, path)
+		a.diffHeaderRow(path, mode, onMode, showToggle)
 		hunks := parseUnifiedDiff(patch)
 		if len(hunks) == 0 {
 			ui.Column().Style(s.Padding(Space12)).Children(func() {
@@ -261,7 +271,7 @@ func (a *App) taskDiffView(t *tasksOverview, path, patch string) ui.Element {
 			return
 		}
 		hl := newDiffHighlighter(path, a.pal.Text)
-		if t.diffMode == "split" {
+		if mode == "split" {
 			a.taskDiffSplit(hunks, hl)
 		} else {
 			a.taskDiffUnified(hunks, hl)
@@ -270,26 +280,23 @@ func (a *App) taskDiffView(t *tasksOverview, path, patch string) ui.Element {
 	return box
 }
 
-func (a *App) taskDiffHeader(t *tasksOverview, path string) {
+func (a *App) diffHeaderRow(path, mode string, onMode func(string), showToggle bool) {
 	label := S("tasks.diff.title")
 	if lang := syntax.LanguageFor(path); lang != nil && lang.Name != "" {
 		label += " · " + lang.Name
 	}
 	ui.Row().Style(
 		s.Width(s.Fill), s.Padding(Space4, Space8, Space4, Space12), s.Gap(Space8),
-		s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(a.pal.Hairline),
+		s.Align(s.Center), s.BorderWidth(0, 0, 0, 1), s.BorderColor(a.pal.Hairline),
 	).Children(func() {
 		ui.Icon(icon("file")).Style(s.Width(12), s.Height(12), s.TextColor(a.pal.Text3), s.NoShrink(true))
 		ui.Text(label).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+		if !showToggle {
+			return
+		}
 		ui.Row().Style(s.Gap(Space4), s.Padding(0), s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()), s.NoShrink(true)).Children(func() {
-			a.diffModeButton("unified", S("tasks.diff.unified"), t.diffMode != "split", func() {
-				t.diffMode = "unified"
-				a.refresh()
-			})
-			a.diffModeButton("split-right", S("tasks.diff.split"), t.diffMode == "split", func() {
-				t.diffMode = "split"
-				a.refresh()
-			})
+			a.diffModeButton("unified", S("tasks.diff.unified"), mode != "split", func() { onMode("unified") })
+			a.diffModeButton("split-right", S("tasks.diff.split"), mode == "split", func() { onMode("split") })
 		})
 	})
 }
@@ -368,16 +375,32 @@ func (a *App) taskDiffUnified(hunks []diffHunk, hl *diffHighlighter) {
 	}
 }
 
+// splitDiffMinWidth is the narrowest a side-by-side row is allowed to get on a
+// phone: each half keeps enough room for a line number, a sign and a few code
+// characters, and the diff scrolls sideways instead of squeezing both halves.
+const splitDiffMinWidth float32 = 560
+
 func (a *App) taskDiffSplit(hunks []diffHunk, hl *diffHighlighter) {
 	for _, h := range hunks {
 		hl.resetHunk()
 		a.taskDiffHunkHeader(h.header)
-		for _, row := range splitDiffRows(h) {
-			row := row
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
-				a.taskDiffSplitCell(row.left, true, hl)
-				a.taskDiffSplitCell(row.right, false, hl)
-			})
+		rows := func() {
+			for _, row := range splitDiffRows(h) {
+				row := row
+				style := []s.Attr{s.Width(s.Fill), s.Align(s.Stretch)}
+				if a.phone() {
+					style = []s.Attr{s.Width(splitDiffMinWidth), s.Align(s.Stretch)}
+				}
+				ui.Row().Style(style...).Children(func() {
+					a.taskDiffSplitCell(row.left, true, hl)
+					a.taskDiffSplitCell(row.right, false, hl)
+				})
+			}
+		}
+		if a.phone() {
+			ui.Box().Style(s.Width(s.Fill), s.Overflow(s.ScrollX)).Children(rows)
+		} else {
+			rows()
 		}
 	}
 }

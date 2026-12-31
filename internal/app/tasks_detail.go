@@ -209,13 +209,17 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 	}
 	type extra struct{ key, action string }
 	var extras []extra
-	if (d.State == tasks.StateReview || d.State == tasks.StateDone) && len(t.runs) > 0 {
+	if len(t.runs) > 0 {
 		last := t.runs[len(t.runs)-1]
 		sp, known := a.taskSpaceByID(t, d.SpaceID)
-		if a.taskHasCandidate(t) && last.Workspace.Kind != "direct" && last.Delivery.Integration != "merged" && last.Delivery.Integration != "not_applicable" {
+		canMergeState := d.State == tasks.StateReview || d.State == tasks.StateDone ||
+			(d.State == tasks.StateBlocked && last.Delivery.Integration == "conflict")
+		if canMergeState && a.taskHasCandidate(t) && last.Workspace.Kind != "direct" &&
+			last.Delivery.Integration != "merged" && last.Delivery.Integration != "not_applicable" {
 			extras = append(extras, extra{"tasks.action.merge", "merge"})
 		}
-		if last.Delivery.Integration == "merged" && !last.Delivery.Pushed && (!known || strings.TrimSpace(sp.Remote) != "") {
+		if (d.State == tasks.StateReview || d.State == tasks.StateDone) &&
+			last.Delivery.Integration == "merged" && !last.Delivery.Pushed && (!known || strings.TrimSpace(sp.Remote) != "") {
 			extras = append(extras, extra{"tasks.action.push", "push"})
 		}
 	}
@@ -350,13 +354,15 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 }
 
 // taskHasCandidate reports whether the last run left something to merge or
-// push: a run that answered without touching files has nothing to deliver.
+// push: a recorded task commit or a saved task branch. A cleaned worktree does
+// not erase the candidate, because the branch commit is still mergeable.
 func (a *App) taskHasCandidate(t *tasksOverview) bool {
 	if len(t.runs) == 0 {
 		return false
 	}
 	last := t.runs[len(t.runs)-1]
-	return last.Delivery.CandidateSHA != "" || last.Delivery.SourceSHA != ""
+	return last.Delivery.CandidateSHA != "" || last.Delivery.SourceSHA != "" ||
+		(last.Workspace.Branch != "" && last.Workspace.Kind != "direct")
 }
 
 // taskChangesTabDisabled reports whether the Changes tab has nothing to show:

@@ -666,6 +666,7 @@ func (a *App) openTasks() {
 	a.renamePanel = nil
 	a.shortcutPanel = nil
 	a.queueDetail = nil
+	a.closeChatChangesPanel()
 	if a.quickOpen != nil {
 		a.quickOpen.Set(false)
 	}
@@ -1926,7 +1927,11 @@ func (a *App) taskAction(action string) {
 	// Bind the action to the displayed run, not a newer one fetched on click.
 	var candidate string
 	if (action == "approve" || action == "merge") && len(t.runs) > 0 {
-		candidate = t.runs[len(t.runs)-1].Delivery.CandidateSHA
+		d := t.runs[len(t.runs)-1].Delivery
+		candidate = d.CandidateSHA
+		if candidate == "" {
+			candidate = d.SourceSHA
+		}
 	}
 	t.detailRev++
 	a.queueTaskCallWithTimeout(taskActionCallTimeout(action), func(ctx context.Context, cl *tasks.Client) error {
@@ -3035,6 +3040,27 @@ func tasksPhoneStats(t *tasksOverview) (active, queued int, paused, ok bool) {
 		}
 	}
 	return active, queued, paused, true
+}
+
+// toggleHostPause resumes the scheduler at once, but asks once before pausing
+// it: queued tasks stop dispatching until someone resumes them.
+func (a *App) toggleHostPause() {
+	t := a.tasks
+	if t == nil || t.hostBusy {
+		return
+	}
+	if t.host != nil && t.host.Paused {
+		a.updateHost(map[string]any{"paused": false})
+		return
+	}
+	a.confirm = confirmState{
+		open:   true,
+		title:  S("tasks.host.pauseConfirmTitle"),
+		body:   S("tasks.host.pauseConfirmBody"),
+		action: S("tasks.host.pauseConfirmAction"),
+		onYes:  func() { a.updateHost(map[string]any{"paused": true}) },
+	}
+	a.refresh()
 }
 
 // updateHost patches the host scheduler settings and rereads the panel on
@@ -4782,7 +4808,7 @@ func (a *App) tasksHostBlock(t *tasksOverview) {
 			if t.hostBusy {
 				return
 			}
-			a.updateHost(map[string]any{"paused": !h.Paused})
+			a.toggleHostPause()
 		})
 	})
 }

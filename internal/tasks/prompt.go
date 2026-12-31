@@ -43,15 +43,22 @@ func buildContinuationPrompt(t Task, sp Space, ws Workspace, current string, not
 	return b.String()
 }
 
+// optionalAidsGuidance keeps a failed or missing helper skill or tool from
+// ending the run. Harnesses advertise project and user skills in the system
+// prompt; an agent that cannot load one (or misreads how to load it) must
+// carry on with the repository itself instead of answering with the missing
+// skill name.
+const optionalAidsGuidance = "Optional helper skills or CLI tools the harness advertises are conveniences, not prerequisites. If one is missing, fails to load, or does not fit the request, continue the task with the repository's own files and tools; never stop just to report that a skill could not be found.\n\n"
+
 // taskOrientation gives the agent a short, direct frame: this is task
 // execution in a workspace rather than an aimless chat. The request block is
 // the whole instruction, so the agent should carry it out rather than stop to
 // ask for next steps; being blocked is reported in the final message.
 func taskOrientation(t Task, sp Space) string {
 	if DeliveryFor(t, sp) == "none" {
-		return "You are handling a task for the person in this workspace. Treat this as a task session, not a general chat: the request is the complete instruction, so answer it directly. Do not wait for confirmation or further instructions; if something is unclear, inspect the workspace and proceed with the most reasonable interpretation.\n\n"
+		return "You are handling a task for the person in this workspace. Treat this as a task session, not a general chat: the request is the complete instruction, so answer it directly. Do not wait for confirmation or further instructions; if something is unclear, inspect the workspace and proceed with the most reasonable interpretation.\n\n" + optionalAidsGuidance
 	}
-	return "You are working on a software development task for the person in this repository. Treat this as a task session, not a general chat: the request is the complete instruction, so carry it out in the workspace now and make reasonable decisions on your own. Do not stop to ask for confirmation or wait for further instructions; if something is unclear, inspect the repository and proceed with the most reasonable interpretation.\n\n"
+	return "You are working on a software development task for the person in this repository. Treat this as a task session, not a general chat: the request is the complete instruction, so carry it out in the workspace now and make reasonable decisions on your own. Do not stop to ask for confirmation or wait for further instructions; if something is unclear, inspect the repository and proceed with the most reasonable interpretation.\n\n" + optionalAidsGuidance
 }
 
 // buildFollowUpPrompt frames new input in an existing conversation so it is
