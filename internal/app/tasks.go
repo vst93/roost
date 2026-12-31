@@ -5975,7 +5975,7 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 			ui.Column().Style(s.Gap(Space8), s.Padding(0, Space8, Space8, 0), s.Width(s.Fill)).Children(func() {
 				titleColumn := func() {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-						ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						ui.Text(S("tasks.field.title")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 						in := a.formInput(titleSig)
 						in.Placeholder(S("tasks.field.titleOptional"))
 						in.Label(S("tasks.field.titleOptional"))
@@ -5988,8 +5988,12 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 					})
 				}
 				prioColumn := func() {
-					ui.Column().Style(s.Width(210), s.Gap(Space4)).Children(func() {
-						ui.Text(S("tasks.field.priority")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+					width := s.Width(s.Fill)
+					if a.wideLayout && !a.phone() {
+						width = s.Width(210)
+					}
+					ui.Column().Style(width, s.Gap(Space4)).Children(func() {
+						ui.Text(S("tasks.field.priority")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 						prio := a.formInput(prioSig)
 						prio.Placeholder(S("tasks.field.priorityHint"))
 						prio.Label(S("tasks.field.priority"))
@@ -6007,8 +6011,8 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 						prioColumn()
 					})
 				}
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
+				ui.Row().Style(s.Gap(Space8), s.Align(s.End), s.Width(s.Fill)).Children(func() {
+					ui.Text(S("tasks.field.body")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
 					a.taskAttachButton(&t.newAttachments, a.actionSize())
 				})
 				body := a.formTextArea(a.textArea(bodySig))
@@ -6038,13 +6042,19 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				a.taskSelectField("tasks.field.agent", agentSig, func() []string { a.rev.Get(); return a.agentOptionLabels(t) })
 				auto := ui.NewSignal(t.autoStart)
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					ui.Checkbox(auto, S("tasks.create.autoStart")).Style(s.FontSize(12))
+					ui.Checkbox(auto, S("tasks.create.autoStart")).Style(s.FontSize(12), s.MinHeight(a.actionSize()))
 					a.spaceHint(S("tasks.create.autoStartHint"))
 				})
 				ui.Watch(func() bool { return auto.Get() }, func(v, _ bool) { t.autoStart = v })
 			})
 		})
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		actions := []s.Attr{s.Gap(Space8), s.Align(s.Center)}
+		if a.phone() {
+			actions = append(actions, s.Width(s.Fill))
+		} else {
+			actions = append(actions, s.Wrap(true))
+		}
+		ui.Row().Style(actions...).Children(func() {
 			create := a.primaryButton(S("tasks.create")).Disabled(func() bool {
 				a.rev.Get()
 				if t.createBusy {
@@ -6060,10 +6070,17 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				}
 				return strings.TrimSpace(title) == "" && strings.TrimSpace(bodyText) == "" && len(t.newAttachments) == 0
 			})
+			if a.phone() {
+				create = create.Style(s.Grow(1), s.MinWidth(0))
+			}
 			create.OnClick(func() {
 				a.createTask()
 			})
-			a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return t.createBusy }).OnClick(func() {
+			cancel := a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return t.createBusy })
+			if a.phone() {
+				cancel = cancel.Style(s.Grow(1), s.MinWidth(0))
+			}
+			cancel.OnClick(func() {
 				a.closeTaskCreate()
 			})
 		})
@@ -6281,15 +6298,19 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				// two short fields read as a header rather than a stack.
 				titleColumn := func() {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-						ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						ui.Text(S("tasks.field.title")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 						title := a.formInput(titleSig)
 						title.Label(S("tasks.field.title"))
 						title.Element = title.Element.Style(s.Width(s.Fill))
 					})
 				}
 				prioColumn := func() {
-					ui.Column().Style(s.Width(120), s.Gap(Space4)).Children(func() {
-						ui.Text(S("tasks.field.priority")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+					width := s.Width(s.Fill)
+					if a.wideLayout && !a.phone() {
+						width = s.Width(120)
+					}
+					ui.Column().Style(width, s.Gap(Space4)).Children(func() {
+						ui.Text(S("tasks.field.priority")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 						prio := a.formInput(prioSig)
 						prio.Label(S("tasks.field.priority"))
 						prio.Element = prio.Element.Style(s.Width(s.Fill))
@@ -6306,8 +6327,8 @@ func (a *App) taskEditForm(t *tasksOverview) {
 						prioColumn()
 					})
 				}
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
+				ui.Row().Style(s.Gap(Space8), s.Align(s.End), s.Width(s.Fill)).Children(func() {
+					ui.Text(S("tasks.field.body")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
 					a.taskAttachButton(&tf.Attachments, a.actionSize())
 				})
 				body := a.formTextArea(a.textArea(bodySig))
@@ -6318,7 +6339,7 @@ func (a *App) taskEditForm(t *tasksOverview) {
 					return a.pasteTaskAttachments(&tf.Attachments, text)
 				})
 				a.taskAttachmentStrip(&tf.Attachments)
-				ui.Text(S("tasks.field.acceptance")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				ui.Text(S("tasks.field.acceptance")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 				accept := a.formTextArea(a.textArea(acceptSig))
 				accept.Label(S("tasks.field.acceptance"))
 				accept.Lines(2, 6)
@@ -6351,10 +6372,23 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				})
 			})
 		})
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		actions := []s.Attr{s.Gap(Space8), s.Align(s.Center)}
+		if a.phone() {
+			actions = append(actions, s.Width(s.Fill))
+		} else {
+			actions = append(actions, s.Wrap(true))
+		}
+		ui.Row().Style(actions...).Children(func() {
 			save := a.primaryButton(S("tasks.save")).Disabled(func() bool { a.rev.Get(); return tf.busy })
+			if a.phone() {
+				save = save.Style(s.Grow(1), s.MinWidth(0))
+			}
 			save.OnClick(func() { a.saveTaskEdit() })
-			a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return tf.busy }).OnClick(func() { a.closeTaskEdit() })
+			cancel := a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return tf.busy })
+			if a.phone() {
+				cancel = cancel.Style(s.Grow(1), s.MinWidth(0))
+			}
+			cancel.OnClick(func() { a.closeTaskEdit() })
 		})
 	})
 }
