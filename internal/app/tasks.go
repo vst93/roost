@@ -522,6 +522,10 @@ type tasksOverview struct {
 	taskEdit bool
 	tf       *taskForm
 
+	// Duplicate action: duplicate holds the copy dialog or an in-flight
+	// copy; nil when idle.
+	duplicate *taskDuplicateState
+
 	// boardColsPanel is the open state of the board display popover.
 	boardColsPanel *ui.Signal[bool]
 
@@ -1030,6 +1034,7 @@ func (a *App) closeTasks() {
 	}
 	a.tasks.sessionRev++
 	a.tasks.pendingSession = nil
+	a.tasks.duplicate = nil
 	a.taskBulkReset(a.tasks)
 	a.tasks.rev++
 	if a.screen.Peek() == ScreenTasks {
@@ -1047,6 +1052,8 @@ func (a *App) backTasks() {
 		return
 	}
 	switch {
+	case t.duplicate != nil && t.duplicate.open && !t.duplicate.busy:
+		a.closeTaskDuplicate()
 	case t.af != nil && !t.af.busy:
 		a.closeAgentForm()
 	case t.sf != nil && !t.sf.busy:
@@ -1500,6 +1507,7 @@ func (a *App) openTaskDetail(id string) {
 	}
 	t.pendingSession = nil
 	a.taskBulkReset(t)
+	t.duplicate = nil
 	t.task = id
 	t.sessionRev++
 	t.followUp = ""
@@ -1993,6 +2001,7 @@ func (a *App) closeTaskDetail() {
 		return
 	}
 	t.detailRev++
+	t.duplicate = nil
 	t.task = ""
 	t.detail = nil
 	t.runs = nil
@@ -4397,6 +4406,16 @@ func (a *App) taskCardMenu(t *tasksOverview, tk tasks.Task) func(*appMenu) {
 // taskMoveMenu adds the state moves, queue ordering, cancel and delete that a
 // card's "⋯" menu and the detail header share.
 func (a *App) taskMoveMenu(m *appMenu, t *tasksOverview, tk tasks.Task) {
+	a.taskMoveMenuWithCopy(m, t, tk, false)
+}
+
+// taskDetailMoreMenu is the detail header's "⋯" menu: the shared state moves
+// plus copying the task with its original description or selected user input.
+func (a *App) taskDetailMoreMenu(m *appMenu, t *tasksOverview, tk tasks.Task) {
+	a.taskMoveMenuWithCopy(m, t, tk, true)
+}
+
+func (a *App) taskMoveMenuWithCopy(m *appMenu, t *tasksOverview, tk tasks.Task, withCopy bool) {
 	switch tk.State {
 	case tasks.StateBacklog:
 		m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
@@ -4441,8 +4460,30 @@ func (a *App) taskMoveMenu(m *appMenu, t *tasksOverview, tk tasks.Task) {
 		m.Separator()
 		m.Item(S("tasks.card.cancel")).Danger().OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
 	}
+	if withCopy {
+		m.Separator()
+		a.taskDuplicateMenuItems(m, t, tk)
+	}
 	m.Separator()
 	m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(tk) })
+}
+
+// taskDuplicateMenuItems adds the two copy actions to a task menu: one keeps
+// the original description, the other merges the chosen user inputs.
+func (a *App) taskDuplicateMenuItems(m *appMenu, t *tasksOverview, tk tasks.Task) {
+	busy := t.busy || t.taskDuplicateBusy()
+	m.Item(S("tasks.duplicate.original")).Disabled(busy).OnClick(func() {
+		if t.busy || t.taskDuplicateBusy() {
+			return
+		}
+		a.duplicateTaskOriginal(tk)
+	})
+	m.Item(S("tasks.duplicate.merged")).Disabled(busy).OnClick(func() {
+		if t.busy || t.taskDuplicateBusy() {
+			return
+		}
+		a.openTaskDuplicateMerge(tk)
+	})
 }
 
 // confirmDeleteTask asks once before deleting a task, since the task's active
@@ -5419,7 +5460,7 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 					a.glassIconSquare("pencil", S("tasks.edit"), a.actionSize()).OnClick(func() { a.openTaskEdit() })
 				}
 				more := a.glassIconSquare("more", S("tasks.card.more"), a.actionSize())
-				a.menuButton(more, func(m *appMenu) { a.taskMoveMenu(m, t, *d) })
+				a.menuButton(more, func(m *appMenu) { a.taskDetailMoreMenu(m, t, *d) })
 			}
 		})
 		if t.detailErr != "" {
