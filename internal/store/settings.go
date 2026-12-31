@@ -143,6 +143,9 @@ type Settings struct {
 	// "priority". TasksSortDir is "asc" or "desc" (empty means descending).
 	TasksSort    string `json:"tasks_sort,omitempty"`
 	TasksSortDir string `json:"tasks_sort_dir,omitempty"`
+	// TokenPricing is the optional per-million-token price table used to show
+	// estimated task costs. All zero hides cost everywhere.
+	TokenPricing TokenPricing `json:"token_pricing,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
 	// ChatChanges shows the Git changed-files button and panel on the
@@ -198,6 +201,31 @@ const (
 	SplitPaneFocusGlass  = "glass"
 	SplitPaneFocusBorder = "border"
 )
+
+// TokenPricing holds prices in USD per million tokens for each billed bucket.
+// Input excludes cache tokens; Output includes reasoning, matching TokenUsage.
+type TokenPricing struct {
+	Input      float64 `json:"input,omitempty"`
+	Output     float64 `json:"output,omitempty"`
+	CacheRead  float64 `json:"cache_read,omitempty"`
+	CacheWrite float64 `json:"cache_write,omitempty"`
+}
+
+// Configured reports whether any price is set.
+func (p TokenPricing) Configured() bool {
+	return p.Input > 0 || p.Output > 0 || p.CacheRead > 0 || p.CacheWrite > 0
+}
+
+// Cost estimates the price of a token total from the configured prices, and
+// reports false when no price is configured.
+func (p TokenPricing) Cost(u core.TokenUsage) (float64, bool) {
+	if !p.Configured() {
+		return 0, false
+	}
+	cost := (float64(u.Input)*p.Input + float64(u.Output)*p.Output +
+		float64(u.CacheRead)*p.CacheRead + float64(u.CacheWrite)*p.CacheWrite) / 1e6
+	return cost, true
+}
 
 type SourceAccess struct {
 	Local    bool `json:"local,omitempty"`
