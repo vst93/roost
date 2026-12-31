@@ -422,7 +422,8 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   空间的自动重试开关，不再盲目重复投递。wait 自身超时（code `timeout`）说明 prompt 已经写进
   会话、只是还没等到 working，按已投递继续跑，由收工判定决定何时结束。
 - **空改动不再算失败**：`CommitAll` 无提交且 HEAD == BaseSHA 时不再 `failRun` / 自动重试 / `blocked`，
-  而是 run `done`、交付注记 `no file changes`；任务进 `review`（`human_review` 关闭时直接 `done`），
+  而是 run `done`、交付注记 `no file changes`；任务进 `review`（`human_review` 关闭时直接 `done`，
+  后续见 ADR-26：自动验收因没有文件变更失败并退回 `review`），
   回复照旧记在 `task.agent.reply`，由人决定下一步。「你是谁」这类问答、纯分析类任务因此不再被
   连续问三遍后 blocked。自动重试仍保留给 verify 失败与 herdr 基础设施错误。
 
@@ -621,3 +622,14 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   helper skill/CLI 只是便利项，缺失或加载失败时继续用仓库自身文件和工具做事，绝不停下来只报告找不到 skill。
 - **不改的**：Pi 启动仍保留 `--approve`（本地装了项目资源时跳过信任对话框）；正常可用的 `mygo-skills` 仍可被
   需要的人本地安装。测试：`TestBuildPromptContinuesWhenOptionalSkillIsUnavailable`。
+
+## ADR-26 自动验收要求存在文件变更（2026-12-31）
+
+- **前提**：开启自动验收（`human_review` 关闭）时，只有本次运行相对基线确实产生文件变更（自动提交产生提交、
+  或未提交模式下工作区有改动）才自动通过验收。direct 与 worktree 模式一致。
+- **无变更时的处理**：没有文件变更时不自动验收、不合并、不推送，交付注记写
+  `auto accept failed: no file changes`，任务退回 `review` 等人工验收；详情页「等你验收」卡片
+  的说明同步改为该失败注记；不会触发自动重试或 blocked。
+- **测试**：`TestSchedulerNoChangesAutoAcceptFallsBackToReview`、`TestDirectModeNoChangesAutoAcceptFallsBackToReview`
+  覆盖自动验收开启但无文件变更时退回待验收并记录失败注记，`TestReviewNextStepCardShowsAutoAcceptFailure`
+  覆盖详情提示。

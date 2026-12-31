@@ -77,8 +77,10 @@ An agent going idle only triggers verification — it is not proof the ticket is
 - Never force-pushes and never rewrites a ref that the user's checkout has checked out and dirty; it
   blocks instead and keeps the work for inspection.
 - Without auto accept (`human_review`) a ticket stops in `review`; `approve` must name the `candidate_sha` of the
-  latest run, so the delivered commit is the one that was reviewed. With `-auto-merge`, acceptance merges the
-  feature branch into the target branch; `-auto-push-target` pushes the target branch after the merge.
+  latest run, so the delivered commit is the one that was reviewed. Auto accept also requires file changes: a run
+  that changed no files records `auto accept failed: no file changes` and falls back to `review`. With
+  `-auto-merge`, acceptance merges the feature branch into the target branch; `-auto-push-target` pushes the
+  target branch after the merge.
 - Runs `setup` / `verify` / `cleanup` hooks as the server user, in the ticket's worktree — treat a
   space's hooks as code you trust.
 - Keeps the pane and worktree of blocked or canceled runs. Only finished runs are cleaned up, and only

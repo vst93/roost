@@ -1227,6 +1227,7 @@ func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Sp
 		m.cleanupRun(ctx, run, sp)
 		return
 	}
+	hasChanges := false
 	if !isRepo {
 		run.Delivery.Integration = "not_applicable"
 		run.Delivery.Pushed = false
@@ -1248,14 +1249,33 @@ func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Sp
 		}
 		run.Delivery.SourceSHA = sha
 		run.Delivery.FinalSHA = sha
-		run.Delivery.Integration = "merged"
 		run.Delivery.Pushed = false
+		hasChanges = committed || (run.Workspace.BaseSHA != "" && sha != run.Workspace.BaseSHA)
+		if hasChanges {
+			run.Delivery.Integration = "merged"
+		} else {
+			run.Delivery.Integration = "not_applicable"
+		}
 	} else {
 		sha, _ := HeadSHA(ctx, dir)
+		status, _ := runGit(ctx, dir, "status", "--porcelain")
 		run.Delivery.SourceSHA = sha
 		run.Delivery.FinalSHA = sha
-		run.Delivery.Integration = "uncommitted"
 		run.Delivery.Pushed = false
+		hasChanges = strings.TrimSpace(status) != "" || (run.Workspace.BaseSHA != "" && sha != run.Workspace.BaseSHA)
+		if hasChanges {
+			run.Delivery.Integration = "uncommitted"
+		} else {
+			run.Delivery.Integration = "not_applicable"
+		}
+	}
+	autoAcceptFailed := !requiresReview(task, sp) && !hasChanges
+	if !hasChanges {
+		if autoAcceptFailed {
+			run.Delivery.Note = AutoAcceptFailedNoChangesNote
+		} else {
+			run.Delivery.Note = noFileChangesNote
+		}
 	}
 	if ctx.Err() != nil {
 		return
@@ -1279,25 +1299,26 @@ func (m *Module) finishRunDirect(ctx context.Context, run *Run, task Task, sp Sp
 			return
 		}
 	}
-	if !requiresReview(task, sp) && sp.AutoPushTarget && run.Delivery.Integration == "merged" && run.Delivery.FinalSHA != "" {
+	if !requiresReview(task, sp) && !autoAcceptFailed && sp.AutoPushTarget && run.Delivery.Integration == "merged" && run.Delivery.FinalSHA != "" {
 		m.pushMerged(ctx, run, task, sp, run.Delivery.FinalSHA)
 	}
 	if err := m.saveRun(ctx, run); err != nil {
 		return
 	}
-	m.finishDirectState(ctx, run, task, sp)
+	m.finishDirectState(ctx, run, task, sp, autoAcceptFailed)
 }
 
 // finishDirectState moves a completed direct run to review or done and cleans
-// up its herdr pane.
-func (m *Module) finishDirectState(ctx context.Context, run *Run, task Task, sp Space) {
+// up its herdr pane. autoAcceptFailed forces a review when auto accept could
+// not run because the task changed no files.
+func (m *Module) finishDirectState(ctx context.Context, run *Run, task Task, sp Space, autoAcceptFailed bool) {
 	if ctx.Err() != nil {
 		return
 	}
 	if _, ok := m.taskStillActive(ctx, task.ID); !ok {
 		return
 	}
-	if requiresReview(task, sp) {
+	if requiresReview(task, sp) || autoAcceptFailed {
 		if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, "review"); err != nil {
 			return
 		}
@@ -1391,7 +1412,11 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		status, _ := runGit(ctx, run.Workspace.Path, "status", "--porcelain")
 		dirty := strings.TrimSpace(status) != ""
 		if sha == run.Workspace.BaseSHA && !dirty {
-			run.Delivery.Note = "no file changes"
+			if requiresReview(task, sp) {
+				run.Delivery.Note = noFileChangesNote
+			} else {
+				run.Delivery.Note = AutoAcceptFailedNoChangesNote
+			}
 			run.Delivery.SourceSHA = sha
 			run.Delivery.FinalSHA = sha
 			run.Delivery.Integration = "not_applicable"
@@ -1422,26 +1447,24 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 		// failure: a question, an analysis, or a "nothing to change here".
 		// The reply is recorded above and the person decides in Review; it
 		// is never retried on its own, which used to ask the same question
-		// three times and block the task.
-		run.Delivery.Note = "no file changes"
+		// three times and block the task. Auto accept requires file changes,
+		// so without them it fails and falls back to manual review.
 		run.Delivery.SourceSHA = sha
 		run.Delivery.FinalSHA = sha
 		run.Delivery.Integration = "not_applicable"
+		if requiresReview(task, sp) {
+			run.Delivery.Note = noFileChangesNote
+		} else {
+			run.Delivery.Note = AutoAcceptFailedNoChangesNote
+		}
 		if err := m.saveRun(ctx, run); err != nil {
 			return
 		}
 		if _, err := m.st.TransitionRun(ctx, run.ID, RunDone, ""); err != nil {
 			return
 		}
-		next := StateDone
-		if requiresReview(task, sp) {
-			next = StateReview
-		}
-		if _, err := m.st.TransitionTask(ctx, task.ID, next); err != nil {
+		if _, err := m.st.TransitionTask(ctx, task.ID, StateReview); err != nil {
 			return
-		}
-		if next == StateDone {
-			m.cleanupRun(ctx, run, sp)
 		}
 		return
 	}
