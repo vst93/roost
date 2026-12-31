@@ -51,7 +51,6 @@ type navKey struct {
 	Theme    string
 	Lang     string
 	Width    int
-	Height   int
 	SafeTop  float32
 	TitleBar ui.TitleBar
 }
@@ -144,7 +143,6 @@ func (a *App) View() {
 			Theme:    a.settings.Get().Theme,
 			Lang:     a.settings.Get().Lang,
 			Width:    int(sz.Width),
-			Height:   int(sz.Height),
 			SafeTop:  safeArea.Get().Top,
 			TitleBar: titleBar.Get(),
 		}
