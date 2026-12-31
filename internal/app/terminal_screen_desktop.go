@@ -438,13 +438,6 @@ func terminalCursorOption(style string) (terminal.CursorStyle, string) {
 	}
 }
 
-func terminalFontSize(size float32) float32 {
-	if size >= mobileTermMinFont && size <= mobileTermMaxFont {
-		return size
-	}
-	return FontCode
-}
-
 func terminalPadding(x, y float32) terminal.Padding {
 	if x < 0 || x > 40 {
 		x = 16

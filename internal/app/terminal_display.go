@@ -17,6 +17,15 @@ var terminalPaddingPresets = [...]terminalPaddingPreset{
 	{0, 0}, {2, 2}, {4, 4}, {8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20},
 }
 
+// terminalFontSize clamps a configured size into the range the terminal can
+// render, falling back to FontCode when the value is out of range.
+func terminalFontSize(size float32) float32 {
+	if size >= mobileTermMinFont && size <= mobileTermMaxFont {
+		return size
+	}
+	return FontCode
+}
+
 func terminalFontSizeLabels() []string {
 	labels := make([]string, len(terminalFontSizePresets))
 	for i, size := range terminalFontSizePresets {
