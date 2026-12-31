@@ -417,7 +417,11 @@ func (c *Client) latestCandidateAction(ctx context.Context, id, action string) (
 	}
 	var candidate string
 	if len(runs) > 0 {
-		candidate = runs[len(runs)-1].Delivery.CandidateSHA
+		d := runs[len(runs)-1].Delivery
+		candidate = d.CandidateSHA
+		if candidate == "" {
+			candidate = d.SourceSHA
+		}
 	}
 	t, _, err := c.TaskAction(ctx, id, action, candidate)
 	return t, err

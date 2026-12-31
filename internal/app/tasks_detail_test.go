@@ -3,14 +3,17 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/tasks"
 )
 
@@ -520,6 +523,102 @@ func TestReviewNextStepCardOffersDelivery(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText(S("tasks.action.accept")) || !tt.HasText(S("tasks.action.merge")) || tt.HasText(S("tasks.action.push")) {
 		t.Fatalf("unmerged review should offer Accept/Merge only; texts = %q", tt.Texts())
+	}
+}
+
+// A done or blocked task whose merge failed or whose worktree was cleaned still
+// offers Merge: the saved branch commit remains mergeable even without a live
+// worktree or a file list.
+func TestDetailOffersMergeWhenWorktreeCleaned(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state tasks.State
+		integ string
+	}{
+		{"done conflict", tasks.StateDone, "conflict"},
+		{"done unmerged", tasks.StateDone, "unmerged"},
+		{"blocked conflict", tasks.StateBlocked, "conflict"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := detailTestApp(t, tc.state, []tasks.Run{{
+				ID: "r1", TaskID: "t1", State: tasks.RunDone,
+				Workspace: tasks.Workspace{Kind: "worktree", Branch: "roost/task-t1"},
+				Delivery:  tasks.Delivery{Integration: tc.integ, CandidateSHA: "abc1234567890"},
+			}}, nil)
+			a.tasks.changes = &tasks.TaskChanges{Git: false}
+			tt := ui.NewTester(a.View, 1240, 820)
+			tt.Frame()
+			if !tt.HasText(S("tasks.action.merge")) {
+				t.Fatalf("%s task missing Merge; texts = %q", tc.name, tt.Texts())
+			}
+		})
+	}
+}
+
+// A legacy run with only a source commit (no candidate) still binds Merge to
+// that commit instead of sending an empty candidate.
+func TestMergeActionFallsBackToSourceSHA(t *testing.T) {
+	var mu sync.Mutex
+	var mergeBody string
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/v1/tasks/t1" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"task": tasks.Task{ID: "t1", SpaceID: "s1", Title: "legacy", State: tasks.StateDone, Revision: 1},
+				"runs": []tasks.Run{{
+					ID: "r1", TaskID: "t1", State: tasks.RunDone,
+					Workspace: tasks.Workspace{Kind: "worktree", Branch: "roost/task-t1"},
+					Delivery:  tasks.Delivery{Integration: "unmerged", SourceSHA: "src1234567890"},
+				}},
+			})
+		case r.URL.Path == "/v1/tasks/t1/merge" && r.Method == http.MethodPost:
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			mergeBody = string(b)
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": tasks.Task{ID: "t1", State: tasks.StateDone}})
+		case r.URL.Path == "/v1/task-events":
+			_, _ = w.Write([]byte(`{"events":[],"last":0}`))
+		case r.URL.Path == "/v1/tasks/t1/changes":
+			_, _ = w.Write([]byte(`{"changes":{"git":false}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer svc.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: svc.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "s1", loaded: true}
+	a.screen.Set(ScreenTasks)
+
+	a.openTaskDetail("t1")
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && a.tasks.detail != nil && len(a.tasks.runs) == 1
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("tasks.action.merge")); err != nil {
+		t.Fatalf("click merge: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return mergeBody != ""
+	})
+	mu.Lock()
+	got := mergeBody
+	mu.Unlock()
+	if got != `{"candidate_sha":"src1234567890"}` {
+		t.Fatalf("merge body = %s, want source fallback candidate", got)
 	}
 }
 

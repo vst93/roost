@@ -1927,7 +1927,11 @@ func (a *App) taskAction(action string) {
 	// Bind the action to the displayed run, not a newer one fetched on click.
 	var candidate string
 	if (action == "approve" || action == "merge") && len(t.runs) > 0 {
-		candidate = t.runs[len(t.runs)-1].Delivery.CandidateSHA
+		d := t.runs[len(t.runs)-1].Delivery
+		candidate = d.CandidateSHA
+		if candidate == "" {
+			candidate = d.SourceSHA
+		}
 	}
 	t.detailRev++
 	a.queueTaskCallWithTimeout(taskActionCallTimeout(action), func(ctx context.Context, cl *tasks.Client) error {
