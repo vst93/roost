@@ -4373,53 +4373,59 @@ func (a *App) taskCardMore(t *tasksOverview, tk tasks.Task) ui.Element {
 func (a *App) taskCardMenu(t *tasksOverview, tk tasks.Task) func(*appMenu) {
 	return func(m *appMenu) {
 		m.Item(S("tasks.card.open")).OnClick(func() { a.openTaskDetail(tk.ID) })
-		switch tk.State {
-		case tasks.StateBacklog:
-			m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
-		case tasks.StateQueued:
-			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
-			if queued := a.queuedSiblings(t, tk.SpaceID); len(queued) > 1 {
-				idx := -1
-				for i, q := range queued {
-					if q.ID == tk.ID {
-						idx = i
-						break
-					}
-				}
-				if idx >= 0 {
-					m.Separator()
-					up := m.Item(S("tasks.card.move.up")).OnClick(func() { a.moveCardQueued(tk, -1) })
-					if idx == 0 {
-						up.Disabled(true)
-					}
-					down := m.Item(S("tasks.card.move.down")).OnClick(func() { a.moveCardQueued(tk, 1) })
-					if idx == len(queued)-1 {
-						down.Disabled(true)
-					}
+		a.taskMoveMenu(m, t, tk)
+	}
+}
+
+// taskMoveMenu adds the state moves, queue ordering, cancel and delete that a
+// card's "⋯" menu and the detail header share.
+func (a *App) taskMoveMenu(m *appMenu, t *tasksOverview, tk tasks.Task) {
+	switch tk.State {
+	case tasks.StateBacklog:
+		m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
+	case tasks.StateQueued:
+		m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+		if queued := a.queuedSiblings(t, tk.SpaceID); len(queued) > 1 {
+			idx := -1
+			for i, q := range queued {
+				if q.ID == tk.ID {
+					idx = i
+					break
 				}
 			}
-		case tasks.StateReview:
-			m.Item(S("tasks.card.move.todo")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
-			m.Item(S("tasks.action.accept")).OnClick(func() { a.acceptTaskAction(tk.ID) })
-			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
-		case tasks.StateBlocked:
-			m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
-			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
-		case tasks.StateRunning, tasks.StateIntegrating:
-			m.Separator()
-			m.Item(S("tasks.card.runningHint")).Disabled(true)
-		case tasks.StateCanceled:
-			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
-		case tasks.StateDone:
-			m.Item(S("tasks.card.move.review")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateReview)) })
+			if idx >= 0 {
+				m.Separator()
+				up := m.Item(S("tasks.card.move.up")).OnClick(func() { a.moveCardQueued(tk, -1) })
+				if idx == 0 {
+					up.Disabled(true)
+				}
+				down := m.Item(S("tasks.card.move.down")).OnClick(func() { a.moveCardQueued(tk, 1) })
+				if idx == len(queued)-1 {
+					down.Disabled(true)
+				}
+			}
 		}
-		if taskMoveAllowed(tk.State, tasks.StateCanceled) {
-			m.Separator()
-			m.Item(S("tasks.card.cancel")).Danger().OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
-		}
+	case tasks.StateReview:
+		m.Item(S("tasks.card.move.todo")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
+		m.Item(S("tasks.action.accept")).OnClick(func() { a.acceptTaskAction(tk.ID) })
+		m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+	case tasks.StateBlocked:
+		m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
+		m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+	case tasks.StateRunning, tasks.StateIntegrating:
 		m.Separator()
-		m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(tk) })
+		m.Item(S("tasks.card.runningHint")).Disabled(true)
+	case tasks.StateCanceled:
+		m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+	case tasks.StateDone:
+		m.Item(S("tasks.card.move.review")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateReview)) })
 	}
+	if taskMoveAllowed(tk.State, tasks.StateCanceled) {
+		m.Separator()
+		m.Item(S("tasks.card.cancel")).Danger().OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
+	}
+	m.Separator()
+	m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(tk) })
 }
 
 // confirmDeleteTask asks once before deleting a task, since the task's active
@@ -5395,6 +5401,8 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 				if (d.State == tasks.StateBacklog || d.State == tasks.StateBlocked) && !t.taskEdit {
 					a.glassIconSquare("pencil", S("tasks.edit"), a.actionSize()).OnClick(func() { a.openTaskEdit() })
 				}
+				more := a.glassIconSquare("more", S("tasks.card.more"), a.actionSize())
+				a.menuButton(more, func(m *appMenu) { a.taskMoveMenu(m, t, *d) })
 			}
 		})
 		if t.detailErr != "" {
