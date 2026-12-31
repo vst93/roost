@@ -768,27 +768,34 @@ func (a *App) mobileTerminalDisplayPopover(anchor ui.Element) {
 				style.Enter(style.Opacity(0), style.Scale(.96), style.Y(-4)),
 			)
 		}
-		ui.Text(S("terminal.display")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(Space8)).Children(func() {
+			ui.Text(S("terminal.display")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text), style.Grow(1))
+			ui.Text(func() string {
+				a.rev.Get()
+				if a.term == nil || a.term.mobile == nil || a.term.mobile.sizeSig == nil {
+					return ""
+				}
+				a.term.mobile.sizeSig.Get()
+				cols, rows := a.term.mobile.gridSize()
+				if cols <= 0 || rows <= 0 {
+					return ""
+				}
+				return fmt.Sprintf("%d × %d", cols, rows)
+			}).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)).Tooltip(S("terminal.resolution")).AccessHidden(true)
+		})
 		a.phoneTerminalChoice(S("terminal.fontSize"), func(st store.Settings) string {
 			return itoa(int(mobileTermFontSize(st.TerminalFontSize)))
-		}, []string{"12", "13", "14", "15", "16"}, func(i int) {
-			sizes := [...]float32{12, 13, 14, 15, 16}
-			a.setSettings(func(st *store.Settings) { st.TerminalFontSize = sizes[i] })
+		}, terminalFontSizeLabels(), func(i int) {
+			size := terminalFontSizePresets[i]
+			a.setSettings(func(st *store.Settings) { st.TerminalFontSize = size })
 		})
-		presets := [...]struct {
-			x, y  float32
-			label string
-		}{{8, 6, "8 × 6"}, {12, 8, "12 × 8"}, {16, 12, "16 × 12"}, {20, 16, "20 × 16"}, {24, 20, "24 × 20"}}
-		labels := make([]string, len(presets))
-		for i, p := range presets {
-			labels[i] = p.label
-		}
 		a.phoneTerminalChoice(S("terminal.padding"), func(st store.Settings) string {
 			x, y := mobilePaddingClamp(st.TerminalPaddingX, 16), mobilePaddingClamp(st.TerminalPaddingY, 12)
-			return fmt.Sprintf("%g × %g", x, y)
-		}, labels, func(i int) {
+			return terminalPaddingLabel(x, y)
+		}, terminalPaddingLabels(), func(i int) {
+			preset := terminalPaddingPresets[i]
 			a.setSettings(func(st *store.Settings) {
-				st.TerminalPaddingX, st.TerminalPaddingY = presets[i].x, presets[i].y
+				st.TerminalPaddingX, st.TerminalPaddingY = preset.x, preset.y
 			})
 		})
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space8})

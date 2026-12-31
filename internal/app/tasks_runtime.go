@@ -88,19 +88,14 @@ func (a *App) loadTaskRuntime() {
 	}()
 }
 
-// tasksRuntimeSection is the runtime status block under the Tasks switch in
-// general settings.
-func (a *App) tasksRuntimeSection() {
-	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
-		a.preferenceSectionHeading(S("tasks.runtime.title"))
-		a.preferenceGroup(func() {
-			ui.DynamicOn(func() string {
-				a.rev.Get()
-				return a.tasksRuntimeKey()
-			}, func(_ string) {
-				a.tasksRuntimeLines()
-			})
-		})
+// tasksRuntimeRows is the runtime status block inside the Tasks group, right
+// under the switches that control the service it reports on.
+func (a *App) tasksRuntimeRows() {
+	ui.DynamicOn(func() string {
+		a.rev.Get()
+		return a.tasksRuntimeKey()
+	}, func(_ string) {
+		a.tasksRuntimeLines()
 	})
 }
 
@@ -122,6 +117,7 @@ func (a *App) tasksRuntimeKey() string {
 func (a *App) tasksRuntimeLines() {
 	lineStyle := []style.Attr{style.FontSize(12), style.TextColor(a.pal.Text3)}
 	ui.Column().Style(style.Padding(Space8, 0), style.Gap(Space4)).Children(func() {
+		ui.Text(S("tasks.runtime.title")).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(a.pal.Text2))
 		if a.settings != nil && a.settings.Get().TasksOff {
 			ui.Text(S("tasks.runtime.off")).Style(lineStyle...)
 			return

@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
@@ -113,5 +114,61 @@ func TestUserMessageKeepsItsLineBreaks(t *testing.T) {
 	many := height("alpha\nbeta\ngamma\ndelta")
 	if many <= one {
 		t.Errorf("a four-line prompt is %g tall, one line is %g: the newlines were lost", many, one)
+	}
+}
+
+// A collapsed merged thinking header sits directly above its answer rather
+// than leaving a blank line between them, including when the turn's thinking
+// came after its first message.
+func TestUnifiedThinkingHeaderSitsTightAboveAnswer(t *testing.T) {
+	base := time.Date(2026, 1, 2, 12, 0, 0, 0, time.Local)
+	events := []core.Event{
+		{ID: "u1", Kind: core.EventMessage, Role: core.RoleUser, Text: "first question", At: base},
+		{ID: "t1", Kind: core.EventThinking, Role: core.RoleAssistant, Text: "first thought", At: base.Add(time.Second)},
+		{ID: "a1", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "first answer", At: base.Add(2 * time.Second)},
+		{ID: "u2", Kind: core.EventMessage, Role: core.RoleUser, Text: "second question", At: base.Add(10 * time.Second)},
+		{ID: "a2", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "second answer", At: base.Add(11 * time.Second)},
+		{ID: "t2", Kind: core.EventThinking, Role: core.RoleAssistant, Text: "second thought", At: base.Add(12 * time.Second)},
+		{ID: "a3", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "third answer", At: base.Add(13 * time.Second)},
+	}
+	for _, tc := range []struct {
+		name  string
+		phone bool
+		width float32
+	}{
+		{"desktop", false, 1240},
+		{"phone", true, 390},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := r11App(t, 3, events...)
+			if tc.phone {
+				a.platform = "ios"
+			}
+			a.setSettings(func(st *store.Settings) { st.ThinkingDisplay = "unified" })
+			a.refreshTranscript()
+			waitLoad(t, a)
+			tt := ui.NewTester(a.View, tc.width, 820)
+			tt.Frame()
+			var headers []ui.AccessInfo
+			for _, info := range tt.AccessAll() {
+				if info.Role == ui.RoleButton && info.Name == S("event.thinking") {
+					headers = append(headers, info)
+				}
+			}
+			if len(headers) != 2 {
+				t.Fatalf("merged thinking headers = %d, want 2: %v", len(headers), tt.Texts())
+			}
+			for i, answer := range []string{"first answer", "second answer"} {
+				info, ok := tt.AccessNamed(answer)
+				if !ok {
+					t.Fatalf("%s missing: %v", answer, tt.Texts())
+				}
+				headerBottom := headers[i].Bounds.Y + headers[i].Bounds.H
+				gap := info.Bounds.Y - headerBottom
+				if gap < 0 || gap > Space8 {
+					t.Errorf("%s starts %g below its thinking header, want 0..%g", answer, gap, Space8)
+				}
+			}
+		})
 	}
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image/color"
 	"math"
 	"strings"
@@ -27,8 +28,13 @@ import (
 // remote pane so programs re-render for the phone instead of being squeezed.
 
 const (
-	mobileTermMinFont = 10
-	mobileTermMaxFont = 20
+	// The phone terminal has to stay usable on a narrow screen, so its font can
+	// go smaller than the desktop's and its cells pack tighter. Six DIPs is
+	// about the smallest monospace glyph that still reads on a phone; the
+	// tighter line box turns the saved height into more terminal rows.
+	mobileTermMinFont    = 6
+	mobileTermMaxFont    = 24
+	mobileTermLineHeight = 1.2
 )
 
 type mobileMetrics struct {
@@ -93,15 +99,20 @@ func mobileMetricsFor(size float32) mobileMetrics {
 	font := ui.Font{Family: mobileMonoFamily(), Size: size}
 	m := font.Metrics()
 	h := m.Ascent + m.Descent + m.LineGap
-	if minH := size * 1.35; h < minH {
+	if minH := size * mobileTermLineHeight; h < minH {
 		h = minH
 	}
-	cellH := float32(math.Ceil(float64(h)))
+	// A cell is exactly one glyph advance wide and one line high. Rounding the
+	// cell up to an integer DIP threw away most of a narrow column (at 10 DIP
+	// a 6-DIP advance became 7), which is what kept the phone grid around 40
+	// columns. Fractional grid geometry is fine here: the painter already works
+	// in floats and only the resize report rounds the cell size to whole DIPs.
+	cellH := roundMobileMetric(h)
 	adv := size * .6
 	if g := ui.Shape("M", font); len(g) > 0 && g[0].Advance > 0 {
 		adv = g[0].Advance
 	}
-	cellW := float32(math.Ceil(float64(adv)))
+	cellW := roundMobileMetric(adv)
 	ascent := m.Ascent
 	if descent := cellH - ascent; descent < m.Descent {
 		ascent = cellH - m.Descent
@@ -109,12 +120,18 @@ func mobileMetricsFor(size float32) mobileMetrics {
 	return mobileMetrics{font: font, cellW: cellW, cellH: cellH, ascent: ascent, descent: m.Descent}
 }
 
+// roundMobileMetric keeps a fractional cell metric stable without letting
+// float noise accumulate in the painted grid.
+func roundMobileMetric(v float32) float32 {
+	return float32(math.Round(float64(v)*100)) / 100
+}
+
 func mobilePaddingClamp(v, def float32) float32 {
-	if v <= 0 {
+	if v < 0 {
 		return def
 	}
-	if v > 32 {
-		return 32
+	if v > 40 {
+		return 40
 	}
 	return v
 }
@@ -200,6 +217,10 @@ type mobileTerminal struct {
 	pressFromHidden   bool
 	tapArm            *ui.Signal[bool]
 	tapSeq            uint64
+	// sizeSig carries the rendered cols×rows as a string for the phone's
+	// display sheet, so the resolution readout follows a font or padding
+	// change without waiting for an unrelated revision.
+	sizeSig *ui.Signal[string]
 
 	// Long-press text selection on the phone grid. A hold arms selection;
 	// dragging then extends the range cell by cell, and lifting copies it when
@@ -248,6 +269,7 @@ func (a *App) newMobileTerminal(t *termPane) *mobileTerminal {
 		padX:         mobilePaddingClamp(st.TerminalPaddingX, 16), padY: mobilePaddingClamp(st.TerminalPaddingY, 12),
 		glyphCache: map[mobileGlyphKey][]ui.Glyph{},
 		tapArm:     ui.NewSignal(false),
+		sizeSig:    ui.NewSignal(""),
 		selSig:     ui.NewSignal(false),
 		modSig:     ui.NewSignal(uint64(0)),
 		done:       make(chan struct{}),
@@ -1223,6 +1245,35 @@ func (s *mobileTerminal) screenText() string {
 	return s.plainTextLocked()
 }
 
+// notifyGridSizeLocked publishes the rendered cols×rows to the phone display
+// sheet: the resolution readout follows a font or padding change immediately.
+func (s *mobileTerminal) notifyGridSizeLocked() {
+	if s.app == nil || s.sizeSig == nil {
+		return
+	}
+	label := fmt.Sprintf("%d × %d", s.cols, s.rows)
+	sig := s.sizeSig
+	s.app.update(func() {
+		if s.closed.Load() {
+			return
+		}
+		if sig.Peek() != label {
+			sig.Set(label)
+		}
+	})
+}
+
+// gridSize is the terminal's current columns and rows, as reported to the
+// runtime: the rendered resolution the phone's display settings control.
+func (s *mobileTerminal) gridSize() (cols, rows int) {
+	if s == nil || s.closed.Load() {
+		return 0, 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cols, s.rows
+}
+
 func (s *mobileTerminal) applyLook(pal Palette, cursorStyle string, fontSize float32, copyOnSelect bool) {
 	s.mu.Lock()
 	fontSize = mobileTermFontSize(fontSize)
@@ -1339,6 +1390,7 @@ func (s *mobileTerminal) layoutLocked(width, height float32, t *termPane) bool {
 	}
 	s.emuMu.Unlock()
 	s.queueResizeLocked(cols, rows)
+	s.notifyGridSizeLocked()
 	return true
 }
 
