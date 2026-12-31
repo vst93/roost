@@ -486,6 +486,7 @@ type tasksOverview struct {
 	pendingSession *taskSessionDraft
 	newTitle       string
 	newBody        string
+	newAttachments []core.Attachment
 	newPriority    string
 	autoStart      bool
 	createErr      string
@@ -547,6 +548,7 @@ type taskForm struct {
 	Priority    string
 	Delivery    string
 	AgentID     string
+	Attachments []core.Attachment
 	AgentSig    *ui.Signal[string]
 	err         string
 	busy        bool
@@ -756,6 +758,7 @@ func (a *App) openTaskCreate() {
 	t.creating = true
 	t.newTitle = ""
 	t.newBody = ""
+	t.newAttachments = nil
 	t.newPriority = ""
 	t.newDelivery = ""
 	t.newAgentID = ""
@@ -904,6 +907,7 @@ func (a *App) closeTaskCreate() {
 	t.creating = false
 	t.newTitle = ""
 	t.newBody = ""
+	t.newAttachments = nil
 	t.newPriority = ""
 	t.newDelivery = ""
 	t.newAgentID = ""
@@ -925,11 +929,15 @@ func (a *App) createTask() {
 	}
 	title := strings.TrimSpace(t.newTitle)
 	body := strings.TrimSpace(t.newBody)
-	if title == "" && body == "" {
+	atts := copyAttachments(t.newAttachments)
+	if title == "" && body == "" && len(atts) == 0 {
 		t.createErr = S("tasks.create.need")
 		a.toastErr(t.createErr)
 		a.refresh()
 		return
+	}
+	if title == "" && body == "" && len(atts) > 0 {
+		title = attachmentDisplayName(atts[0])
 	}
 	prio := 0
 	if v := strings.TrimSpace(t.newPriority); v != "" {
@@ -960,14 +968,21 @@ func (a *App) createTask() {
 	if parent == nil {
 		parent = context.Background()
 	}
+	timeout := 15 * time.Second
+	if len(atts) > 0 {
+		timeout = 2 * time.Minute
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
-		_, err := cl.CreateTask(ctx, tasks.Task{
-			SpaceID: space, AgentID: agentID, Title: title, Body: body, Priority: prio, Delivery: delivery,
-			Start: autoStart,
-		})
+		refs, err := uploadTaskAttachments(ctx, cl, atts)
+		if err == nil {
+			_, err = cl.CreateTask(ctx, tasks.Task{
+				SpaceID: space, AgentID: agentID, Title: title, Body: body, Priority: prio, Delivery: delivery,
+				Attachments: refs, Start: autoStart,
+			})
+		}
 		a.updateQuiet(func() {
 			cur := a.tasks
 			if cur == nil {
@@ -983,6 +998,7 @@ func (a *App) createTask() {
 			cur.creating = false
 			cur.newTitle = ""
 			cur.newBody = ""
+			cur.newAttachments = nil
 			cur.newPriority = ""
 			cur.newDelivery = ""
 			cur.newAgentID = ""
@@ -1350,8 +1366,22 @@ func (a *App) refreshTasks() {
 				st := a.settings.Get()
 				spaceOrder, agentOrder = st.TasksSpaceOrder, st.TasksAgentOrder
 			}
+			autoSpace := ""
 			if spacesErr == nil {
 				cur.spaces = orderSpaces(spaces, spaceOrder)
+				// Opening Tasks with no space chosen lands on the first
+				// available space, so the list shows tickets instead of an
+				// empty page and the selector never starts unset.
+				if cur.space == "" && !cur.managing && cur.task == "" && cur.spaceEdit == "" && cur.pendingSession == nil {
+					for _, sp := range cur.spaces {
+						if sp.Archived {
+							continue
+						}
+						cur.space = sp.ID
+						autoSpace = sp.ID
+						break
+					}
+				}
 			}
 			if agentErr == nil {
 				if len(agentOrder) > 0 && len(agents) > 0 {
@@ -1362,6 +1392,19 @@ func (a *App) refreshTasks() {
 					sortByRank(agents, func(ag tasks.Agent) string { return ag.ID }, rank)
 				}
 				cur.agents = agents
+			}
+			if autoSpace != "" {
+				// This read only answered the space list; fetch the chosen
+				// space's tasks next instead of painting an empty list.
+				cur.err = ""
+				cur.loaded = false
+				cur.list = nil
+				cur.explain = nil
+				cur.queueRuns = nil
+				cur.cardRunsSeen = nil
+				a.refreshTasks()
+				a.bump()
+				return
 			}
 			if spacesErr != nil || listErr != nil {
 				// Keep the last good answer on screen while a read is
@@ -1831,7 +1874,7 @@ func (a *App) openTaskEdit() {
 	tf := &taskForm{
 		ID: d.ID, Revision: d.Revision, SpaceID: d.SpaceID, Deps: d.Deps,
 		Title: d.Title, Body: d.Body, Acceptance: d.Acceptance, Priority: prio, Delivery: d.Delivery,
-		AgentID: d.AgentID,
+		AgentID: d.AgentID, Attachments: taskFormAttachmentsFrom(d.Attachments),
 	}
 	tf.titleSig = ui.NewSignal(tf.Title)
 	tf.bodySig = ui.NewSignal(tf.Body)
@@ -1889,9 +1932,11 @@ func (a *App) saveTaskEdit() {
 		return
 	}
 	id := tf.ID
+	atts := copyAttachments(tf.Attachments)
 	patch := tasks.Task{
 		ID: id, Revision: tf.Revision, SpaceID: tf.SpaceID, AgentID: tf.AgentID, Deps: tf.Deps,
 		Title: title, Body: tf.Body, Acceptance: tf.Acceptance, Priority: prio, Delivery: tf.Delivery,
+		Attachments: []tasks.TaskAttachment{},
 	}
 	tf.busy = true
 	tf.err = ""
@@ -1900,11 +1945,25 @@ func (a *App) saveTaskEdit() {
 	if parent == nil {
 		parent = context.Background()
 	}
+	timeout := 10 * time.Second
+	for _, att := range atts {
+		if att.ID == "" {
+			timeout = 2 * time.Minute
+			break
+		}
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		cl := tasks.NewClient(env.Base, env.hc, env.Token)
-		_, err := cl.UpdateTask(ctx, patch)
+		refs, uerr := uploadTaskAttachments(ctx, cl, atts)
+		var err error
+		if uerr != nil {
+			err = uerr
+		} else {
+			patch.Attachments = refs
+			_, err = cl.UpdateTask(ctx, patch)
+		}
 		a.updateQuiet(func() {
 			cur := a.tasks
 			if cur == nil || cur.tf != tf {
@@ -4324,53 +4383,59 @@ func (a *App) taskCardMore(t *tasksOverview, tk tasks.Task) ui.Element {
 func (a *App) taskCardMenu(t *tasksOverview, tk tasks.Task) func(*appMenu) {
 	return func(m *appMenu) {
 		m.Item(S("tasks.card.open")).OnClick(func() { a.openTaskDetail(tk.ID) })
-		switch tk.State {
-		case tasks.StateBacklog:
-			m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
-		case tasks.StateQueued:
-			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
-			if queued := a.queuedSiblings(t, tk.SpaceID); len(queued) > 1 {
-				idx := -1
-				for i, q := range queued {
-					if q.ID == tk.ID {
-						idx = i
-						break
-					}
-				}
-				if idx >= 0 {
-					m.Separator()
-					up := m.Item(S("tasks.card.move.up")).OnClick(func() { a.moveCardQueued(tk, -1) })
-					if idx == 0 {
-						up.Disabled(true)
-					}
-					down := m.Item(S("tasks.card.move.down")).OnClick(func() { a.moveCardQueued(tk, 1) })
-					if idx == len(queued)-1 {
-						down.Disabled(true)
-					}
+		a.taskMoveMenu(m, t, tk)
+	}
+}
+
+// taskMoveMenu adds the state moves, queue ordering, cancel and delete that a
+// card's "⋯" menu and the detail header share.
+func (a *App) taskMoveMenu(m *appMenu, t *tasksOverview, tk tasks.Task) {
+	switch tk.State {
+	case tasks.StateBacklog:
+		m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
+	case tasks.StateQueued:
+		m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+		if queued := a.queuedSiblings(t, tk.SpaceID); len(queued) > 1 {
+			idx := -1
+			for i, q := range queued {
+				if q.ID == tk.ID {
+					idx = i
+					break
 				}
 			}
-		case tasks.StateReview:
-			m.Item(S("tasks.card.move.todo")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
-			m.Item(S("tasks.action.accept")).OnClick(func() { a.acceptTaskAction(tk.ID) })
-			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
-		case tasks.StateBlocked:
-			m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
-			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
-		case tasks.StateRunning, tasks.StateIntegrating:
-			m.Separator()
-			m.Item(S("tasks.card.runningHint")).Disabled(true)
-		case tasks.StateCanceled:
-			m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
-		case tasks.StateDone:
-			m.Item(S("tasks.card.move.review")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateReview)) })
+			if idx >= 0 {
+				m.Separator()
+				up := m.Item(S("tasks.card.move.up")).OnClick(func() { a.moveCardQueued(tk, -1) })
+				if idx == 0 {
+					up.Disabled(true)
+				}
+				down := m.Item(S("tasks.card.move.down")).OnClick(func() { a.moveCardQueued(tk, 1) })
+				if idx == len(queued)-1 {
+					down.Disabled(true)
+				}
+			}
 		}
-		if taskMoveAllowed(tk.State, tasks.StateCanceled) {
-			m.Separator()
-			m.Item(S("tasks.card.cancel")).Danger().OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
-		}
+	case tasks.StateReview:
+		m.Item(S("tasks.card.move.todo")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
+		m.Item(S("tasks.action.accept")).OnClick(func() { a.acceptTaskAction(tk.ID) })
+		m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+	case tasks.StateBlocked:
+		m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
+		m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+	case tasks.StateRunning, tasks.StateIntegrating:
 		m.Separator()
-		m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(tk) })
+		m.Item(S("tasks.card.runningHint")).Disabled(true)
+	case tasks.StateCanceled:
+		m.Item(S("tasks.card.move.backlog")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateBacklog)) })
+	case tasks.StateDone:
+		m.Item(S("tasks.card.move.review")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateReview)) })
 	}
+	if taskMoveAllowed(tk.State, tasks.StateCanceled) {
+		m.Separator()
+		m.Item(S("tasks.card.cancel")).Danger().OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
+	}
+	m.Separator()
+	m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(tk) })
 }
 
 // confirmDeleteTask asks once before deleting a task, since the task's active
@@ -5346,6 +5411,8 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 				if (d.State == tasks.StateBacklog || d.State == tasks.StateBlocked) && !t.taskEdit {
 					a.glassIconSquare("pencil", S("tasks.edit"), a.actionSize()).OnClick(func() { a.openTaskEdit() })
 				}
+				more := a.glassIconSquare("more", S("tasks.card.more"), a.actionSize())
+				a.menuButton(more, func(m *appMenu) { a.taskMoveMenu(m, t, *d) })
 			}
 		})
 		if t.detailErr != "" {
@@ -5677,30 +5744,36 @@ func (a *App) tasksBoardColumnsButton(t *tasksOverview) {
 	})
 }
 
+// taskBoardGap is the space between adjacent board lanes. It stays a touch
+// tighter than the page gutters so more of the window goes to the cards.
+const taskBoardGap = Space8
+
+// taskBoardWidth is the room the lanes share inside the board viewport.
+func taskBoardWidth(winW float32, phone bool) float32 {
+	if winW <= 0 {
+		winW = 1240
+	}
+	if phone {
+		return max(winW-4*Space16, 0)
+	}
+	sidebarW := min(float32(224), max(float32(168), winW*.235))
+	// The window's body padding, the sidebar, the gap between the columns
+	// and the main column's own padding leave the room the lanes share.
+	return max(tasksWindowWidth(winW)-2*Space16-sidebarW-Space12-2*Space4, 0)
+}
+
 // taskBoardColumnBounds sizes a column from the configured column count and
 // the window's width ratio, then keeps it in a readable range. Fewer columns
-// may grow wider; more columns shrink to the minimum, after which the board
-// scrolls sideways.
+// may grow wider and fill the board; more columns shrink toward the minimum,
+// after which the board scrolls sideways.
 func taskBoardColumnBounds(winW float32, phone bool, count int) (minW, maxW float32) {
 	if count < 1 {
 		count = 1
 	}
-	if winW <= 0 {
-		winW = 1240
-	}
-	var boardW float32
-	if phone {
-		boardW = max(winW-4*Space16, 0)
-	} else {
-		sidebarW := min(float32(224), max(float32(168), winW*.235))
-		// The window's body padding, the sidebar, the gap between the columns
-		// and the main column's own padding leave the room the lanes share.
-		boardW = max(tasksWindowWidth(winW)-2*Space16-sidebarW-Space12-2*Space4, 0)
-	}
-	gap := float32(Space12)
-	share := (boardW - gap*float32(count-1)) / float32(count)
-	minW = clampF32(share*0.85, 150, 220)
-	maxW = clampF32(share*1.25, 260, 420)
+	boardW := taskBoardWidth(winW, phone)
+	share := (boardW - taskBoardGap*float32(count-1)) / float32(count)
+	minW = clampF32(share*0.85, 112, 220)
+	maxW = clampF32(share*1.25, 260, 720)
 	if maxW < minW {
 		maxW = minW
 	}
@@ -5739,9 +5812,14 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 	}
 	columns := a.taskBoardVisibleColumns()
 	winW, _ := windowSize()
+	boardW := taskBoardWidth(winW, phone)
 	minW, maxW := taskBoardColumnBounds(winW, phone, len(columns))
+	// A horizontal scroll row measures its children unconstrained, so give
+	// the row its width outright: the viewport when the lanes fit, or the
+	// sum of their minimums when they must scroll.
+	rowW := max(boardW, minW*float32(len(columns))+taskBoardGap*float32(len(columns)-1))
 	board.Children(func() {
-		ui.Row().Style(s.Gap(Space12), s.Height(s.Fill), s.Align(s.Stretch), s.Width(s.Fill), s.MinWidth(s.Fill)).Children(func() {
+		ui.Row().Style(s.Gap(taskBoardGap), s.Height(s.Fill), s.Align(s.Stretch), s.Width(rowW)).Children(func() {
 			for _, col := range columns {
 				col := col
 				var items []tasks.Task
@@ -5758,7 +5836,7 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 				}
 				colEl := ui.Column().Key(col.id).Style(
 					s.Grow(1), s.MinWidth(minW), s.MaxWidth(maxW), s.Gap(Space8), s.Height(s.Fill),
-					s.Padding(Space12), s.Radius(RadiusCard), s.Background(a.pal.tasksLaneFill()),
+					s.Padding(Space8), s.Radius(RadiusCard), s.Background(a.pal.tasksLaneFill()),
 				)
 				if !phone {
 					a.taskDropGroups[col.target] = colEl
@@ -5929,7 +6007,10 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 						prioColumn()
 					})
 				}
-				ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
+					a.taskAttachButton(&t.newAttachments, a.actionSize())
+				})
 				body := a.formTextArea(a.textArea(bodySig))
 				body.Placeholder(S("tasks.field.bodyPlaceholder"))
 				body.Label(S("tasks.field.body"))
@@ -5937,6 +6018,10 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				// text up to the limit, never with the page or keyboard.
 				body.Lines(4, 8)
 				body.Element = body.Element.Style(s.Width(s.Fill))
+				body.OnPaste(func(text string) bool {
+					return a.pasteTaskAttachments(&t.newAttachments, text)
+				})
+				a.taskAttachmentStrip(&t.newAttachments)
 				delField := a.taskSelectField("tasks.field.delivery", deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
 				delField.Children(func() {
 					a.spaceHint(S("tasks.field.deliveryHint"))
@@ -5973,7 +6058,7 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				if t.bodySig != nil {
 					bodyText = t.bodySig.Get()
 				}
-				return strings.TrimSpace(title) == "" && strings.TrimSpace(bodyText) == ""
+				return strings.TrimSpace(title) == "" && strings.TrimSpace(bodyText) == "" && len(t.newAttachments) == 0
 			})
 			create.OnClick(func() {
 				a.createTask()
@@ -6137,6 +6222,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	if d.Acceptance != "" {
 		ui.Text(d.Acceptance).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(3))
 	}
+	a.taskDetailAttachments(d.Attachments)
 	ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
 			a.taskDetailDelivery(t)
@@ -6220,11 +6306,18 @@ func (a *App) taskEditForm(t *tasksOverview) {
 						prioColumn()
 					})
 				}
-				ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+					ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
+					a.taskAttachButton(&tf.Attachments, a.actionSize())
+				})
 				body := a.formTextArea(a.textArea(bodySig))
 				body.Label(S("tasks.field.body"))
 				body.Lines(3, 8)
 				body.Element = body.Element.Style(s.Width(s.Fill))
+				body.OnPaste(func(text string) bool {
+					return a.pasteTaskAttachments(&tf.Attachments, text)
+				})
+				a.taskAttachmentStrip(&tf.Attachments)
 				ui.Text(S("tasks.field.acceptance")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
 				accept := a.formTextArea(a.textArea(acceptSig))
 				accept.Label(S("tasks.field.acceptance"))

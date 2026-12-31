@@ -49,9 +49,22 @@ func TestTaskBoardColumnsConfigAndWidths(t *testing.T) {
 			t.Fatalf("default board missing column %q", col.id)
 		}
 	}
-	sixW := a.taskDropGroups[tasks.StateBacklog].Bounds().W
-	if sixW < 150 || sixW > 420 {
-		t.Fatalf("six-column width = %g, want within [150,420]", sixW)
+	first := a.taskDropGroups[tasks.StateBacklog].Bounds()
+	second := a.taskDropGroups[tasks.StateQueued].Bounds()
+	last := a.taskDropGroups[tasks.StateCanceled].Bounds()
+	board := a.taskViewport.Bounds()
+	sixW := first.W
+	if sixW < 112 || sixW > 420 {
+		t.Fatalf("six-column width = %g, want within [112,420]", sixW)
+	}
+	if gap := second.X - (first.X + first.W); abs32(gap-taskBoardGap) > 1 {
+		t.Fatalf("lane gap = %g, want %g", gap, taskBoardGap)
+	}
+	if first.X < board.X-1 || last.X+last.W > board.X+board.W+1 {
+		t.Fatalf("six lanes span [%g,%g], want inside board [%g,%g]", first.X, last.X+last.W, board.X, board.X+board.W)
+	}
+	if used := last.X + last.W - first.X; abs32(used-board.W) > 2 {
+		t.Fatalf("six lanes use %g of board width %g, want full width", used, board.W)
 	}
 
 	a.setSettings(func(st *store.Settings) {
@@ -69,12 +82,17 @@ func TestTaskBoardColumnsConfigAndWidths(t *testing.T) {
 			t.Fatalf("hidden lane %q is still on the board", hidden)
 		}
 	}
-	twoW := a.taskDropGroups[tasks.StateBacklog].Bounds().W
+	twoFirst := a.taskDropGroups[tasks.StateBacklog].Bounds()
+	twoLast := a.taskDropGroups[tasks.StateDone].Bounds()
+	twoW := twoFirst.W
 	if twoW <= sixW {
 		t.Fatalf("two-column lane width = %g, want wider than six-column %g", twoW, sixW)
 	}
-	if twoW > 420 {
-		t.Fatalf("two-column lane width = %g, past max 420", twoW)
+	if twoW > 720 {
+		t.Fatalf("two-column lane width = %g, past max 720", twoW)
+	}
+	if used := twoLast.X + twoLast.W - twoFirst.X; abs32(used-board.W) > 2 {
+		t.Fatalf("two lanes use %g of board width %g, want full width", used, board.W)
 	}
 
 	// At a wider window all six lanes grow past their narrow-window width.
@@ -85,8 +103,8 @@ func TestTaskBoardColumnsConfigAndWidths(t *testing.T) {
 	if wideW <= sixW {
 		t.Fatalf("wide six-column lane = %g, want wider than at 1240 (%g)", wideW, sixW)
 	}
-	if wideW > 420 {
-		t.Fatalf("wide lane width = %g, past max 420", wideW)
+	if wideW > 720 {
+		t.Fatalf("wide lane width = %g, past max 720", wideW)
 	}
 }
 

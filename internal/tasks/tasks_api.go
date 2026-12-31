@@ -750,15 +750,16 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 			writeJSON(w, http.StatusOK, page)
 		case http.MethodPost:
 			var req struct {
-				SpaceID    string   `json:"space_id"`
-				AgentID    string   `json:"agent_id"`
-				Title      string   `json:"title"`
-				Body       string   `json:"body"`
-				Acceptance string   `json:"acceptance"`
-				Priority   int      `json:"priority"`
-				Delivery   string   `json:"delivery"`
-				Deps       []string `json:"deps"`
-				Start      bool     `json:"start"`
+				SpaceID     string           `json:"space_id"`
+				AgentID     string           `json:"agent_id"`
+				Title       string           `json:"title"`
+				Body        string           `json:"body"`
+				Acceptance  string           `json:"acceptance"`
+				Priority    int              `json:"priority"`
+				Delivery    string           `json:"delivery"`
+				Deps        []string         `json:"deps"`
+				Attachments []TaskAttachment `json:"attachments"`
+				Start       bool             `json:"start"`
 			}
 			if err := decodeJSON(r, &req); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
@@ -767,6 +768,7 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 			created, err := st.CreateTask(ctx, Task{
 				SpaceID: req.SpaceID, AgentID: req.AgentID, Title: req.Title, Body: req.Body,
 				Acceptance: req.Acceptance, Priority: req.Priority, Delivery: req.Delivery, Deps: req.Deps,
+				Attachments: req.Attachments,
 			})
 			if err != nil {
 				writeStoreError(w, err)

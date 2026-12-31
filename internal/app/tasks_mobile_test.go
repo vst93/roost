@@ -674,3 +674,170 @@ func progressLabelsOf(tt *ui.Tester) []string {
 	}
 	return out
 }
+
+// Opening Tasks on a phone with no space chosen lands on the first space and
+// shows its tickets instead of a blank page.
+func TestPhoneTasksDefaultsToFirstSpace(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_, _ = w.Write([]byte(`{"server_id":"srv","hostname":"box","protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`))
+		case "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[{"id":"sp1","archived":false,"name":"alpha","revision":1},{"id":"sp2","name":"beta","revision":1}]}`))
+		case "/v1/task-agents":
+			_, _ = w.Write([]byte(`{"agents":[]}`))
+		case "/v1/tasks":
+			space := r.URL.Query().Get("space_id")
+			mu.Lock()
+			asked = append(asked, space)
+			mu.Unlock()
+			if space != "sp1" {
+				_, _ = w.Write([]byte(`{"tasks":[]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"tasks":[{"id":"t1","space_id":"sp1","number":1,"title":"Alpha work","state":"queued","revision":1}]}`))
+		case "/v1/task-host":
+			_, _ = w.Write([]byte(`{"host":{"id":"h1","paused":false,"active":0,"queued":1}}`))
+		case "/v1/inbox":
+			_, _ = w.Write([]byte(`{"items":[],"counts":{"open":0,"by_kind":{}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(svc.Close)
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "ios"
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true, Transport: "relay-http", Addr: svc.URL}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", view: "list"}
+	a.screen.Set(ScreenTasks)
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && a.tasks.space == "sp1" && len(a.tasks.list) == 1
+	})
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	for _, want := range []string{"alpha", "Alpha work"} {
+		if !tt.HasText(want) {
+			t.Fatalf("phone home missing %q after defaulting to the first space; texts = %q", want, tt.Texts())
+		}
+	}
+	if _, ok := tt.Find(S("tasks.phone.spaceSwitch")); !ok {
+		t.Fatalf("space selector missing on the phone home; texts = %q", tt.Texts())
+	}
+}
+
+// A phone with several servers can switch between them, and each switch lands
+// on that server's first space instead of an empty list.
+func TestPhoneTasksSwitchesServers(t *testing.T) {
+	mk := func(hostname, space, title string) *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/v1/capabilities":
+				_, _ = fmt.Fprintf(w, `{"server_id":%q,"hostname":%q,"protocol":1,"tasks":{"supported":true,"enabled":true,"executors":["herdr-tui"]}}`, hostname, hostname)
+			case "/v1/task-spaces":
+				_, _ = fmt.Fprintf(w, `{"spaces":[{"id":%q,"name":%q,"revision":1}]}`, space, space)
+			case "/v1/task-agents":
+				_, _ = w.Write([]byte(`{"agents":[]}`))
+			case "/v1/tasks":
+				if r.URL.Query().Get("space_id") != space {
+					_, _ = w.Write([]byte(`{"tasks":[]}`))
+					return
+				}
+				_, _ = fmt.Fprintf(w, `{"tasks":[{"id":"t-%s","space_id":%q,"number":1,"title":%q,"state":"queued","revision":1}]}`, space, space, title)
+			case "/v1/task-host":
+				_, _ = w.Write([]byte(`{"host":{"id":"h1","paused":false,"active":0,"queued":0}}`))
+			case "/v1/inbox":
+				_, _ = w.Write([]byte(`{"items":[],"counts":{"open":0,"by_kind":{}}}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	first := mk("one", "sp-a", "First server work")
+	second := mk("two", "sp-b", "Second server work")
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "android"
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{
+			{ID: "relay-a", Kind: core.KindHermes, Name: "Alpha", Remote: true, Transport: "relay-http", Addr: first.URL},
+			{ID: "relay-b", Kind: core.KindHermes, Name: "Beta", Remote: true, Transport: "relay-http", Addr: second.URL},
+		}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{
+		"relay-a": {Checked: true, OK: true},
+		"relay-b": {Checked: true, OK: true},
+	}
+	a.tasks = &tasksOverview{open: true, env: "relay-a", view: "list"}
+	a.screen.Set(ScreenTasks)
+	a.refreshTasks()
+	waitForApp(t, a, func() bool {
+		return a.tasks != nil && !a.tasks.loading && a.tasks.space == "sp-a" && len(a.tasks.list) == 1
+	})
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	if !tt.HasText("sp-a") || !tt.HasText("First server work") {
+		t.Fatalf("phone home missing the first server's selection; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.phone.spaceSwitch")); err != nil {
+		t.Fatalf("open server menu: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Beta") {
+		t.Fatalf("server menu missing the second server; texts = %q", tt.Texts())
+	}
+	if err := tt.Click("Beta"); err != nil {
+		t.Fatalf("pick the second server: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks.env == "relay-b" && a.tasks.space == "sp-b" && len(a.tasks.list) == 1 &&
+			a.tasks.list[0].Title == "Second server work"
+	})
+	tt.Frame()
+	if !tt.HasText("sp-b") || !tt.HasText("Second server work") {
+		t.Fatalf("phone home did not switch servers; texts = %q", tt.Texts())
+	}
+}
+
+// The phone space-list branch key carries the environment after a "|"; the
+// renderer must match the branch tag so the space cards still show instead of
+// falling through to an empty ticket list.
+func TestPhoneTasksSpaceListStillShowsSpacesWithEnvKey(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "ios"
+	a.setSettings(func(st *store.Settings) {
+		st.Sources = []core.Source{{ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true, Transport: "relay-http", Addr: "http://127.0.0.1:1"}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{
+		open: true, env: "relay", loaded: true,
+		spaces: []tasks.Space{{ID: "sp1", Name: "alpha"}, {ID: "sp2", Name: "beta"}},
+	}
+	a.screen.Set(ScreenTasks)
+	if key := a.tasksPhoneSpaceListKey(a.tasks); key != "spaces|relay" {
+		t.Fatalf("branch key = %q, want spaces|relay", key)
+	}
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Frame()
+	for _, want := range []string{"alpha", "beta"} {
+		if !tt.HasText(want) {
+			t.Fatalf("space list missing %q; texts = %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText(S("tasks.noMatch")) {
+		t.Fatalf("space list fell through to the empty ticker list; texts = %q", tt.Texts())
+	}
+}

@@ -19,7 +19,8 @@ import (
 
 // Store is the SQLite-backed tasks database.
 type Store struct {
-	db *sql.DB
+	db  *sql.DB
+	dir string
 
 	configMu       sync.RWMutex
 	onConfigChange func()
@@ -78,6 +79,16 @@ CREATE TABLE IF NOT EXISTS tasks(
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS task_uploads(
+	id TEXT PRIMARY KEY,
+	task_id TEXT NOT NULL DEFAULT '',
+	name TEXT NOT NULL,
+	mime TEXT NOT NULL DEFAULT '',
+	kind TEXT NOT NULL DEFAULT 'file',
+	size INTEGER NOT NULL DEFAULT 0,
+	path TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS runs(
 	id TEXT PRIMARY KEY,
 	task_id TEXT NOT NULL,
@@ -124,7 +135,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasks: open db: %w", err)
 	}
-	s := &Store{db: db}
+	s := &Store{db: db, dir: filepath.Dir(path)}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -137,7 +148,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 13 {
+	if version >= 14 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -330,6 +341,29 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("tasks: migrate v13 space reply_language: %w", err)
 		}
 		if _, err := tx.Exec(`PRAGMA user_version = 13`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
+	}
+	if version < 14 {
+		if _, err := tx.Exec(`ALTER TABLE tasks ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v14 task attachments: %w", err)
+		}
+		if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS task_uploads(
+	id TEXT PRIMARY KEY,
+	task_id TEXT NOT NULL DEFAULT '',
+	name TEXT NOT NULL,
+	mime TEXT NOT NULL DEFAULT '',
+	kind TEXT NOT NULL DEFAULT 'file',
+	size INTEGER NOT NULL DEFAULT 0,
+	path TEXT NOT NULL,
+	created_at TEXT NOT NULL
+)`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v14 task_uploads: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 14`); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("tasks: set user_version: %w", err)
 		}

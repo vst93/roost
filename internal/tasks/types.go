@@ -154,22 +154,35 @@ func (e ValidationError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Field, e.Problem)
 }
 
+// TaskAttachment is a file uploaded for a task. ID is the upload id the
+// client received from POST /v1/task-uploads; Path is where the task service
+// stored the bytes for the agent to read.
+type TaskAttachment struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	MIME string `json:"mime,omitempty"`
+	Size int64  `json:"size,omitempty"`
+	Path string `json:"path,omitempty"`
+}
+
 // Task is one unit of work inside a space.
 type Task struct {
-	ID         string   `json:"id"`
-	SpaceID    string   `json:"space_id"`
-	AgentID    string   `json:"agent_id,omitempty"`
-	Title      string   `json:"title"`
-	Body       string   `json:"body"`
-	Acceptance string   `json:"acceptance"`
-	Priority   int      `json:"priority"`
-	Number     int      `json:"number"`
-	Position   int      `json:"position"`
-	StageRank  int      `json:"stage_rank,omitempty"` // Visual order outside the execution queue.
-	Delivery   string   `json:"delivery,omitempty"`
-	State      State    `json:"state"`
-	Deps       []string `json:"deps"`
-	Start      bool     `json:"start,omitempty"`
+	ID          string           `json:"id"`
+	SpaceID     string           `json:"space_id"`
+	AgentID     string           `json:"agent_id,omitempty"`
+	Title       string           `json:"title"`
+	Body        string           `json:"body"`
+	Acceptance  string           `json:"acceptance"`
+	Priority    int              `json:"priority"`
+	Number      int              `json:"number"`
+	Position    int              `json:"position"`
+	StageRank   int              `json:"stage_rank,omitempty"` // Visual order outside the execution queue.
+	Delivery    string           `json:"delivery,omitempty"`
+	State       State            `json:"state"`
+	Deps        []string         `json:"deps"`
+	Attachments []TaskAttachment `json:"attachments"`
+	Start       bool             `json:"start,omitempty"`
 	// HasChanges reports whether the latest run changed files relative to its
 	// base. It is read-only: task reads fill it when git artifacts are
 	// available, writes ignore it, and zero is omitted.

@@ -209,6 +209,7 @@ func cleanupDeletedTaskFiles(ctx context.Context, st *Store, mod *Module, task T
 			firstErr = err
 		}
 	}
+	record(st.cleanupTaskUploads(ctx, task.ID))
 	seenWS := map[string]bool{}
 	seenPaths := map[string]bool{}
 	seenBranches := map[string]bool{}
@@ -279,6 +280,9 @@ func cancelActiveRuns(ctx context.Context, st *Store, taskID string) {
 // done or canceled tasks are cleaned the same way. Directories it does not
 // recognize get one cleanup.skipped event and are never deleted.
 func (m *Module) reconcileCleanup(ctx context.Context) {
+	if m.st != nil {
+		m.st.ReconcileTaskUploads(ctx)
+	}
 	rows, err := m.st.db.QueryContext(ctx, `SELECT `+runColumns()+` FROM runs r
 		WHERE r.state IN ('done', 'canceled') AND (
 			NOT EXISTS (

@@ -183,6 +183,25 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 	if err != nil {
 		return Task{}, fmt.Errorf("tasks: encode deps: %w", err)
 	}
+	attachments, moves, err := s.prepareTaskAttachments(ctx, t.ID, t.Attachments)
+	if err != nil {
+		return Task{}, err
+	}
+	t.Attachments = attachments
+	attsJSON, err := json.Marshal(t.Attachments)
+	if err != nil {
+		return Task{}, fmt.Errorf("tasks: encode attachments: %w", err)
+	}
+	cleanupStaging, rollbackMoves, err := moveTaskUploads(moves)
+	if err != nil {
+		return Task{}, err
+	}
+	moved := true
+	defer func() {
+		if moved {
+			rollbackMoves()
+		}
+	}()
 	now := nowUTC()
 	t.Revision = 1
 	t.CreatedAt = now
@@ -197,20 +216,23 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 	// Number and position are allocated in the same statement so the write lock
 	// is taken once: number is per-space, position queues behind any queued task.
 	if err := tx.QueryRowContext(ctx, `INSERT INTO tasks(
-		id, space_id, agent_id, title, body, acceptance, priority, number, position, delivery, state, deps, revision, created_at, updated_at
+		id, space_id, agent_id, title, body, acceptance, priority, number, position, delivery, state, deps, attachments, revision, created_at, updated_at
 	) SELECT ?, ?, ?, ?, ?, ?, ?,
 		(SELECT COALESCE(MAX(number), 0) + 1 FROM tasks WHERE space_id = ?),
 		(SELECT CASE
 			WHEN COALESCE(MAX(position), 0) > 0 THEN MAX(position) + 1
 			ELSE (SELECT COALESCE(MAX(number), 0) + 1 FROM tasks WHERE space_id = ?)
 		END FROM tasks WHERE space_id = ? AND state = 'queued'),
-		?, ?, ?, ?, ?, ?
+		?, ?, ?, ?, ?, ?, ?
 	RETURNING number, position`,
 		t.ID, t.SpaceID, t.AgentID, t.Title, t.Body, t.Acceptance, t.Priority,
 		t.SpaceID, t.SpaceID, t.SpaceID,
-		t.Delivery, string(t.State), string(depsJSON), t.Revision, formatTime(t.CreatedAt), formatTime(t.UpdatedAt),
+		t.Delivery, string(t.State), string(depsJSON), string(attsJSON), t.Revision, formatTime(t.CreatedAt), formatTime(t.UpdatedAt),
 	).Scan(&t.Number, &t.Position); err != nil {
 		return Task{}, fmt.Errorf("tasks: insert task: %w", err)
+	}
+	if err := updateTaskUploadRowsTx(ctx, tx, t.ID, moves); err != nil {
+		return Task{}, err
 	}
 	// The timeline's "Created" entry reads this payload back, so it keeps
 	// the description itself: the task's body is shown nowhere else.
@@ -226,21 +248,23 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 	if err := tx.Commit(); err != nil {
 		return Task{}, fmt.Errorf("tasks: commit task: %w", err)
 	}
+	moved = false
+	cleanupStaging()
 	return t, nil
 }
 
 func taskColumns() string {
-	return `id, space_id, agent_id, title, body, acceptance, priority, number, position, stage_rank, delivery, state, deps, revision, created_at, updated_at`
+	return `id, space_id, agent_id, title, body, acceptance, priority, number, position, stage_rank, delivery, state, deps, attachments, revision, created_at, updated_at`
 }
 
 func scanTask(sc scanner) (Task, error) {
 	var (
-		t              Task
-		state, deps    string
-		created, updat string
+		t                    Task
+		state, deps, attsRaw string
+		created, updat       string
 	)
 	if err := sc.Scan(&t.ID, &t.SpaceID, &t.AgentID, &t.Title, &t.Body, &t.Acceptance, &t.Priority, &t.Number, &t.Position, &t.StageRank, &t.Delivery,
-		&state, &deps, &t.Revision, &created, &updat); err != nil {
+		&state, &deps, &attsRaw, &t.Revision, &created, &updat); err != nil {
 		return Task{}, err
 	}
 	t.State = State(state)
@@ -252,6 +276,15 @@ func scanTask(sc scanner) (Task, error) {
 	}
 	if t.Deps == nil {
 		t.Deps = []string{}
+	}
+	t.Attachments = []TaskAttachment{}
+	if strings.TrimSpace(attsRaw) != "" && attsRaw != "null" {
+		if err := json.Unmarshal([]byte(attsRaw), &t.Attachments); err != nil {
+			return Task{}, fmt.Errorf("tasks: decode attachments: %w", err)
+		}
+	}
+	if t.Attachments == nil {
+		t.Attachments = []TaskAttachment{}
 	}
 	var err error
 	if t.CreatedAt, err = parseTime(created); err != nil {
@@ -365,11 +398,54 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) (Task, error) {
 	if err != nil {
 		return Task{}, fmt.Errorf("tasks: encode deps: %w", err)
 	}
+	// A PATCH from an older client omits attachments entirely: keep the
+	// stored list. An explicit [] removes them.
+	requestedAtts := t.Attachments
+	if requestedAtts == nil {
+		requestedAtts = existing.Attachments
+	}
+	attachments, moves, err := s.prepareTaskAttachments(ctx, t.ID, requestedAtts)
+	if err != nil {
+		return Task{}, err
+	}
+	t.Attachments = attachments
+	attsJSON, err := json.Marshal(t.Attachments)
+	if err != nil {
+		return Task{}, fmt.Errorf("tasks: encode attachments: %w", err)
+	}
+	keep := map[string]bool{}
+	for _, att := range t.Attachments {
+		keep[att.ID] = true
+	}
+	var removed []taskUploadRow
+	for _, old := range existing.Attachments {
+		if keep[old.ID] {
+			continue
+		}
+		if row, rerr := s.taskUploadRowByID(ctx, old.ID); rerr == nil && row.TaskID == t.ID {
+			removed = append(removed, row)
+		}
+	}
+	cleanupStaging, rollbackMoves, err := moveTaskUploads(moves)
+	if err != nil {
+		return Task{}, err
+	}
+	moved := true
+	defer func() {
+		if moved {
+			rollbackMoves()
+		}
+	}()
 	now := nowUTC()
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET
-		agent_id=?, title=?, body=?, acceptance=?, priority=?, delivery=?, deps=?, revision=revision+1, updated_at=?
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, fmt.Errorf("tasks: begin update task: %w", err)
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE tasks SET
+		agent_id=?, title=?, body=?, acceptance=?, priority=?, delivery=?, deps=?, attachments=?, revision=revision+1, updated_at=?
 		WHERE id=? AND revision=?`,
-		t.AgentID, t.Title, t.Body, t.Acceptance, t.Priority, t.Delivery, string(depsJSON), formatTime(now),
+		t.AgentID, t.Title, t.Body, t.Acceptance, t.Priority, t.Delivery, string(depsJSON), string(attsJSON), formatTime(now),
 		t.ID, t.Revision)
 	if err != nil {
 		return Task{}, fmt.Errorf("tasks: update task: %w", err)
@@ -381,6 +457,18 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) (Task, error) {
 	if n == 0 {
 		return Task{}, ErrConflict
 	}
+	if err := updateTaskUploadRowsTx(ctx, tx, t.ID, moves); err != nil {
+		return Task{}, err
+	}
+	if err := deleteRemovedUploadsTx(ctx, tx, t.ID, removed); err != nil {
+		return Task{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Task{}, fmt.Errorf("tasks: commit update task: %w", err)
+	}
+	moved = false
+	cleanupStaging()
+	_ = removeUploadFiles(removed)
 	return s.GetTask(ctx, t.ID)
 }
 
@@ -456,6 +544,7 @@ func (s *Store) DeleteTask(ctx context.Context, id string) error {
 	}{
 		{`DELETE FROM runs WHERE task_id = ?`, []any{id}},
 		{`DELETE FROM events WHERE task_id = ?`, []any{id}},
+		{`DELETE FROM task_uploads WHERE task_id = ?`, []any{id}},
 	} {
 		if _, err := tx.ExecContext(ctx, stmt.q, stmt.args...); err != nil {
 			return fmt.Errorf("tasks: delete task: %w", err)
@@ -532,6 +621,9 @@ func (s *Store) transitionTask(ctx context.Context, id string, to State, reopen 
 	}
 	if err := tx.Commit(); err != nil {
 		return Task{}, fmt.Errorf("tasks: commit transition: %w", err)
+	}
+	if to == StateDone || to == StateCanceled {
+		_ = s.cleanupTaskUploads(ctx, id)
 	}
 	return task, nil
 }
@@ -719,6 +811,9 @@ func (s *Store) moveTask(ctx context.Context, id string, to State, note string, 
 	}
 	if err := tx.Commit(); err != nil {
 		return Task{}, fmt.Errorf("tasks: commit move: %w", err)
+	}
+	if to == StateDone || to == StateCanceled {
+		_ = s.cleanupTaskUploads(ctx, id)
 	}
 	return s.GetTask(ctx, id)
 }

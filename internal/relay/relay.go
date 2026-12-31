@@ -295,6 +295,7 @@ func (s *Server) Handler() http.Handler {
 			"/v1/capabilities", "/v1/task-spaces", "/v1/task-spaces/",
 			"/v1/task-agents", "/v1/task-agents/",
 			"/v1/task-host", "/v1/task-runtime", "/v1/tasks", "/v1/tasks/", "/v1/task-events", "/v1/git/",
+			"/v1/task-uploads", "/v1/task-uploads/",
 			"/v1/inbox", "/v1/inbox/ack", "/v1/inbox/ack-all",
 		} {
 			mux.HandleFunc(path, s.withAuth(tasks.ServeHTTP))
