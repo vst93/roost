@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/vst93/roost/internal/mirror"
 )
 
 // fakeTransport answers requests from a URL->response table and records the
@@ -49,12 +51,12 @@ func (f *fakeTransport) requests() []string {
 	return append([]string(nil), f.seen...)
 }
 
-func testSource(rt http.RoundTripper, mirrors []string, mirrorFirst bool) Source {
+func testSource(rt http.RoundTripper, mirrors []string, mirrorEnabled bool) Source {
 	return Source{
-		Mirrors:     mirrors,
-		MirrorFirst: func() bool { return mirrorFirst },
-		Client:      &http.Client{Transport: rt},
-		Target:      "linux-amd64",
+		Mirrors:       mirrors,
+		MirrorEnabled: func() bool { return mirrorEnabled },
+		Client:        &http.Client{Transport: rt},
+		Target:        "linux-amd64",
 	}
 }
 
@@ -71,7 +73,7 @@ func TestSourceFallsBackToMirrorForStableManifest(t *testing.T) {
 	rt.status[mirrorURL] = http.StatusOK
 	rt.body[mirrorURL] = manifest
 
-	src := testSource(rt, []string{"https://mirror.test"}, false)
+	src := testSource(rt, []string{"https://mirror.test"}, true)
 	body, err := src.Manifest(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
@@ -87,20 +89,92 @@ func TestSourceFallsBackToMirrorForStableManifest(t *testing.T) {
 	}
 }
 
-func TestSourceMirrorFirstPrefersMirror(t *testing.T) {
+// With mirror acceleration on, the direct GitHub URL is probed first and a
+// mirror is only tried when direct fails.
+func TestSourceMirrorEnabledTriesDirectFirst(t *testing.T) {
 	rt := newFakeTransport()
-	mirrorURL := "https://mirror.test/" + gh + "/releases/latest/download/update-linux-amd64.json"
+	direct := gh + "/releases/latest/download/update-linux-amd64.json"
+	rt.status[direct] = http.StatusOK
+	rt.body[direct] = `{"version":"0.4.0"}`
+	mirrorURL := "https://mirror.test/" + direct
 	rt.status[mirrorURL] = http.StatusOK
-	rt.body[mirrorURL] = `{"version":"0.4.0"}`
+	rt.body[mirrorURL] = `{"version":"0.9.9"}`
+
 	src := testSource(rt, []string{"https://mirror.test"}, true)
 	body, err := src.Manifest(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	got, _ := io.ReadAll(body)
 	body.Close()
+	if string(got) != `{"version":"0.4.0"}` {
+		t.Fatalf("manifest = %q, want the direct answer", got)
+	}
 	reqs := rt.requests()
-	if len(reqs) != 1 || reqs[0] != mirrorURL {
-		t.Fatalf("requests = %v, want only the mirror", reqs)
+	if len(reqs) != 1 || reqs[0] != direct {
+		t.Fatalf("requests = %v, want only the direct URL", reqs)
+	}
+}
+
+// With mirror acceleration off, only the direct GitHub URL is tried; mirrors
+// are never contacted even when direct fails.
+func TestSourceMirrorDisabledUsesDirectOnly(t *testing.T) {
+	rt := newFakeTransport()
+	direct := gh + "/releases/latest/download/update-linux-amd64.json"
+	rt.status[direct] = http.StatusServiceUnavailable
+	mirrorURL := "https://mirror.test/" + direct
+	rt.status[mirrorURL] = http.StatusOK
+	rt.body[mirrorURL] = `{"version":"0.4.0"}`
+
+	src := testSource(rt, []string{"https://mirror.test"}, false)
+	if _, err := src.Manifest(context.Background(), false); err == nil {
+		t.Fatal("mirror-disabled Manifest succeeded through a mirror")
+	}
+	reqs := rt.requests()
+	if len(reqs) == 0 {
+		t.Fatal("no request was made")
+	}
+	for _, req := range reqs {
+		if strings.Contains(req, "mirror.test") {
+			t.Fatalf("requests = %v, mirror contacted while disabled", reqs)
+		}
+	}
+}
+
+// A Route remembers the mirror that answered so the next request (manifest
+// after feed, or archive after manifest) skips the dead direct attempt.
+func TestSourceRouteRemembersWinner(t *testing.T) {
+	rt := newFakeTransport()
+	direct := gh + "/releases/latest/download/update-linux-amd64.json"
+	rt.status[direct] = http.StatusServiceUnavailable
+	mirrorURL := "https://mirror.test/" + direct
+	rt.status[mirrorURL] = http.StatusOK
+	rt.body[mirrorURL] = `{"version":"0.4.0"}`
+
+	route := &mirror.Route{}
+	src := testSource(rt, []string{"https://mirror.test"}, true)
+	src.Route = route
+	for i := 0; i < 2; i++ {
+		body, err := src.Manifest(context.Background(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body.Close()
+	}
+	reqs := rt.requests()
+	if len(reqs) != 3 || reqs[0] != direct || reqs[1] != mirrorURL || reqs[2] != mirrorURL {
+		t.Fatalf("requests = %v, want direct once then the remembered mirror", reqs)
+	}
+	// Resetting forgets the winner and probes direct again.
+	route.Reset()
+	body, err := src.Manifest(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.Close()
+	reqs = rt.requests()
+	if len(reqs) != 5 || reqs[3] != direct || reqs[4] != mirrorURL {
+		t.Fatalf("requests after reset = %v, want direct then mirror", reqs)
 	}
 }
 
@@ -152,13 +226,13 @@ func TestParseFeedSelectsStableByDefault(t *testing.T) {
 	}
 }
 
-func TestSourceOpenPrefersMirrorAndFallsBack(t *testing.T) {
+func TestSourceOpenFallsBackFromDirectToMirror(t *testing.T) {
 	rt := newFakeTransport()
 	archive := gh + "/releases/download/v0.4.0/roost-0.4.0-linux-amd64.tar.gz"
 	mirrorURL := "https://mirror.test/" + archive
-	rt.status[mirrorURL] = http.StatusBadGateway
-	rt.status[archive] = http.StatusOK
-	rt.body[archive] = "archive-bytes"
+	rt.status[archive] = http.StatusBadGateway
+	rt.status[mirrorURL] = http.StatusOK
+	rt.body[mirrorURL] = "mirror-bytes"
 
 	src := testSource(rt, []string{"https://mirror.test"}, true)
 	body, err := src.Open(context.Background(), archive)
@@ -167,12 +241,12 @@ func TestSourceOpenPrefersMirrorAndFallsBack(t *testing.T) {
 	}
 	got, _ := io.ReadAll(body)
 	body.Close()
-	if string(got) != "archive-bytes" {
+	if string(got) != "mirror-bytes" {
 		t.Fatalf("archive = %q", got)
 	}
 	reqs := rt.requests()
-	if len(reqs) != 2 || reqs[0] != mirrorURL || reqs[1] != archive {
-		t.Fatalf("requests = %v, want mirror then GitHub", reqs)
+	if len(reqs) != 2 || reqs[0] != archive || reqs[1] != mirrorURL {
+		t.Fatalf("requests = %v, want GitHub first then mirror", reqs)
 	}
 }
 

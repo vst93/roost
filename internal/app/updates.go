@@ -115,15 +115,22 @@ func (a *App) updateNow() time.Time {
 	return time.Now()
 }
 
-// updateSource is the mirror-aware source for this process. MirrorFirst
+// updateSource is the mirror-aware source for this process. MirrorEnabled
 // reads the setting on every request, so flipping the switch applies at once.
+// Off means direct GitHub only; on probes GitHub first and falls back to the
+// mirrors when it fails or is too slow.
 func (a *App) updateSource() updater.Source {
 	return updater.Source{
-		MirrorFirst: func() bool {
+		MirrorEnabled: func() bool {
 			return a.settings != nil && a.settings.Get().UpdateMirror
 		},
+		Route: &a.updateRoute,
 	}
 }
+
+// resetUpdateRoute forgets the source that last answered, so toggling mirror
+// acceleration probes from the start of the new order.
+func (a *App) resetUpdateRoute() { a.updateRoute.Reset() }
 
 // effectivePrerelease decides whether checks may offer pre-releases: the
 // setting when set, else follow the running build (a preview build keeps

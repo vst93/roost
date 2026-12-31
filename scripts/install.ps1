@@ -38,10 +38,9 @@ if ($Mirror) {
     $Mirrors = @($Mirror)
 } else {
     $Mirrors = @(
-        'https://ghfast.top',
-        'https://mirror.ghproxy.com',
         'https://gh-proxy.com',
-        'https://gh-proxy.net'
+        'https://gh-proxy.org',
+        'https://ghproxy.net'
     )
 }
 

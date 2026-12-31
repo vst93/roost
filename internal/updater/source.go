@@ -19,9 +19,11 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/netproxy"
+	"github.com/vst93/roost/internal/mirror"
 	"github.com/vst93/roost/internal/version"
 )
 
@@ -29,10 +31,9 @@ import (
 // scripts already use. A mirror receives the original URL appended to its
 // prefix, for example https://gh-proxy.com/https://github.com/vst93/roost/...
 var DefaultMirrors = []string{
-	"https://ghfast.top",
-	"https://mirror.ghproxy.com",
 	"https://gh-proxy.com",
-	"https://gh-proxy.net",
+	"https://gh-proxy.org",
+	"https://ghproxy.net",
 }
 
 const (
@@ -53,16 +54,21 @@ type Release struct {
 // release-feed queries other install kinds need.
 //
 // Zero options use the defaults: the public repository, DefaultMirrors,
-// GitHub first with mirror fallback, and a netproxy-aware HTTP client.
+// mirror acceleration off (direct only), and a netproxy-aware HTTP client.
 type Source struct {
 	// Repo is owner/name on GitHub. Empty uses the roost repository.
 	Repo string
 	// Mirrors are URL prefixes tried for GitHub URLs. Nil uses
 	// DefaultMirrors; an empty non-nil slice disables mirrors.
 	Mirrors []string
-	// MirrorFirst reports whether mirrors are tried before GitHub. Nil, or a
-	// function returning false, tries GitHub first and mirrors on failure.
-	MirrorFirst func() bool
+	// MirrorEnabled reports whether China mirror acceleration is on. On probes
+	// the direct GitHub URL first and falls back to each mirror when it fails;
+	// off uses the direct URL only. Nil means off.
+	MirrorEnabled func() bool
+	// Route remembers which source last answered so the feed, manifest and
+	// archive of one update do not probe dead candidates again. Nil probes
+	// fresh on every request.
+	Route *mirror.Route
 	// Client makes the requests. Nil uses a client that follows the system
 	// proxy settings through mygo's netproxy.
 	Client *http.Client
@@ -94,67 +100,30 @@ func (s Source) mirrors() []string {
 	return DefaultMirrors
 }
 
-func (s Source) mirrorFirst() bool {
-	return s.MirrorFirst != nil && s.MirrorFirst()
+func (s Source) mode() mirror.Mode {
+	if s.MirrorEnabled != nil && s.MirrorEnabled() {
+		return mirror.Auto
+	}
+	return mirror.DirectOnly
 }
+
+// defaultTransport clones mygo's shared netproxy transport once so a request
+// timeout set here never mutates the transport other packages share.
+var defaultTransport = sync.OnceValue(func() *http.Transport {
+	return netproxy.Transport().Clone()
+})
 
 func (s Source) client() *http.Client {
 	if s.Client != nil {
 		return s.Client
 	}
-	tr := netproxy.Transport()
-	if tr.ResponseHeaderTimeout == 0 {
-		tr.ResponseHeaderTimeout = probeTimeout
-	}
-	return &http.Client{Transport: tr}
+	return &http.Client{Transport: defaultTransport()}
 }
 
-// bases returns the URL prefixes in the order a request should try them:
-// mirrors first when the user prefers them, then GitHub, and the other way
-// around by default. The empty prefix is GitHub itself.
-func (s Source) bases() []string {
-	ms := s.mirrors()
-	out := make([]string, 0, len(ms)+1)
-	addMirrors := func() {
-		for _, m := range ms {
-			m = strings.TrimRight(strings.TrimSpace(m), "/")
-			if m != "" {
-				out = append(out, m)
-			}
-		}
-	}
-	if s.mirrorFirst() {
-		addMirrors()
-		out = append(out, "")
-	} else {
-		out = append(out, "")
-		addMirrors()
-	}
-	return out
-}
-
-// withMirror prefixes a GitHub URL with a mirror base.
-func withMirror(base, raw string) string {
-	if base == "" {
-		return raw
-	}
-	return base + "/" + raw
-}
-
-type cancelBody struct {
-	io.ReadCloser
-	cancel context.CancelFunc
-}
-
-func (b cancelBody) Close() error {
-	err := b.ReadCloser.Close()
-	b.cancel()
-	return err
-}
-
-// get fetches rawURL through the bases in order and returns the first 200
-// response. probe bounds each attempt when positive; the body stays readable
-// until it is closed, even though the attempt's context is canceled on Close.
+// get fetches rawURL through the configured source order and returns the
+// first 200 response. probe bounds each attempt when positive; the body stays
+// readable until it is closed, even though the attempt's context is canceled
+// on Close.
 func (s Source) get(ctx context.Context, rawURL string, probe time.Duration) (io.ReadCloser, error) {
 	body, _, err := s.open(ctx, rawURL, probe)
 	return body, err
@@ -163,41 +132,26 @@ func (s Source) get(ctx context.Context, rawURL string, probe time.Duration) (io
 // open is get with the response's Content-Length, -1 when the server does
 // not send one.
 func (s Source) open(ctx context.Context, rawURL string, probe time.Duration) (io.ReadCloser, int64, error) {
-	client := s.client()
-	var last error
-	for _, base := range s.bases() {
-		u := withMirror(base, rawURL)
-		attemptCtx := ctx
-		cancel := context.CancelFunc(func() {})
-		if probe > 0 {
-			attemptCtx, cancel = context.WithTimeout(ctx, probe)
-		}
-		req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, u, nil)
-		if err != nil {
-			cancel()
-			last = err
-			continue
-		}
-		req.Header.Set("User-Agent", userAgent)
-		resp, err := client.Do(req)
-		if err != nil {
-			cancel()
-			last = fmt.Errorf("%s: %w", u, err)
-			continue
-		}
-		if resp.StatusCode != http.StatusOK {
-			io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-			resp.Body.Close()
-			cancel()
-			last = fmt.Errorf("%s: %s", u, resp.Status)
-			continue
-		}
-		return cancelBody{ReadCloser: resp.Body, cancel: cancel}, resp.ContentLength, nil
+	mode := s.mode()
+	headerTimeout := mirror.DefaultTimeout
+	if mode == mirror.DirectOnly {
+		// Acceleration is off: use the direct URL alone and give it the
+		// patience it had before mirrors existed.
+		headerTimeout = probeTimeout
 	}
-	if last == nil {
-		last = errors.New("no update source configured")
+	resp, err := mirror.Open(ctx, mirror.Options{
+		Client:         s.client(),
+		Timeout:        headerTimeout,
+		AttemptTimeout: probe,
+		UserAgent:      userAgent,
+		Mode:           mode,
+		Mirrors:        s.mirrors(),
+		Route:          s.Route,
+	}, rawURL)
+	if err != nil {
+		return nil, 0, err
 	}
-	return nil, 0, last
+	return resp.Body, resp.ContentLength, nil
 }
 
 // Manifest returns the signed update manifest of the running target: the
@@ -258,17 +212,18 @@ func (s Source) assetURL(tag, name string) string {
 	return s.githubBase() + "/releases/download/" + url.PathEscape(tag) + "/" + url.PathEscape(name)
 }
 
-// ExternalURL rewrites a GitHub URL for opening in a browser: when the user
-// prefers mirrors it uses the first mirror, otherwise GitHub itself. Browsers
-// cannot fall back between sources, so this is the single URL a person opens.
+// ExternalURL rewrites a GitHub URL for opening in a browser: when mirror
+// acceleration is on it uses the first mirror, otherwise GitHub itself.
+// Browsers cannot fall back between sources, so this is the single URL a
+// person opens.
 func (s Source) ExternalURL(rawURL string) string {
-	if !s.mirrorFirst() || !strings.HasPrefix(rawURL, "https://github.com/") {
+	if s.MirrorEnabled == nil || !s.MirrorEnabled() || !strings.HasPrefix(rawURL, "https://github.com/") {
 		return rawURL
 	}
 	for _, m := range s.mirrors() {
 		m = strings.TrimRight(strings.TrimSpace(m), "/")
 		if m != "" {
-			return withMirror(m, rawURL)
+			return m + "/" + rawURL
 		}
 	}
 	return rawURL
