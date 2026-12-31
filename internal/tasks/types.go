@@ -194,10 +194,44 @@ type Task struct {
 	// HasChanges reports whether the latest run changed files relative to its
 	// base. It is read-only: task reads fill it when git artifacts are
 	// available, writes ignore it, and zero is omitted.
-	HasChanges bool      `json:"has_changes,omitempty"`
-	Revision   int64     `json:"revision"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	HasChanges bool `json:"has_changes,omitempty"`
+	// Usage is the task's cumulative token accounting, summed from its runs
+	// and their agent sessions. It is read-only: task reads fill it on the
+	// detail endpoint, writes ignore it, and zero is omitted.
+	Usage     *TokenUsage `json:"usage,omitempty"`
+	Revision  int64       `json:"revision"`
+	CreatedAt time.Time   `json:"created_at"`
+	UpdatedAt time.Time   `json:"updated_at"`
+}
+
+// TokenUsage is a task run's or task's cumulative token accounting, split
+// into the buckets providers bill. Input excludes cache reads and writes;
+// Output includes Reasoning, so Total counts every token once. CostUSD is the
+// estimated spend when model prices were available.
+type TokenUsage struct {
+	Input      int64   `json:"input,omitempty"`
+	Output     int64   `json:"output,omitempty"`
+	CacheRead  int64   `json:"cache_read,omitempty"`
+	CacheWrite int64   `json:"cache_write,omitempty"`
+	Reasoning  int64   `json:"reasoning,omitempty"`
+	CostUSD    float64 `json:"cost_usd,omitempty"`
+}
+
+func (u TokenUsage) total() int64 {
+	return u.Input + u.Output + u.CacheRead + u.CacheWrite
+}
+
+func (u TokenUsage) empty() bool {
+	return u.total() <= 0 && u.Reasoning <= 0 && u.CostUSD <= 0
+}
+
+func (u *TokenUsage) add(v TokenUsage) {
+	u.Input += v.Input
+	u.Output += v.Output
+	u.CacheRead += v.CacheRead
+	u.CacheWrite += v.CacheWrite
+	u.Reasoning += v.Reasoning
+	u.CostUSD += v.CostUSD
 }
 
 // RunState is where a dispatched run sits in its lifecycle.
@@ -257,9 +291,13 @@ type Run struct {
 	Session   SessionRef `json:"session"`
 	Workspace Workspace  `json:"workspace"`
 	Delivery  Delivery   `json:"delivery"`
-	Error     string     `json:"error"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	// Usage is the cumulative token accounting of the agent session this run
+	// used at its last observation; TaskUsage combines runs so a reused
+	// session is counted once.
+	Usage     *TokenUsage `json:"usage,omitempty"`
+	Error     string      `json:"error"`
+	CreatedAt time.Time   `json:"created_at"`
+	UpdatedAt time.Time   `json:"updated_at"`
 }
 
 // Event is one entry of the append-only task event log.

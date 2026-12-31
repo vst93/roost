@@ -292,8 +292,12 @@ func (m *Module) saveRun(ctx context.Context, r *Run) error {
 	if err != nil {
 		return fmt.Errorf("tasks: encode delivery: %w", err)
 	}
-	if _, err := m.st.db.ExecContext(ctx, `UPDATE runs SET phase=?, session=?, workspace=?, delivery=?, error=?, updated_at=?
-		WHERE id=?`, r.Phase, string(session), string(ws), string(delivery), r.Error,
+	usage, err := runUsageJSON(r.Usage)
+	if err != nil {
+		return err
+	}
+	if _, err := m.st.db.ExecContext(ctx, `UPDATE runs SET phase=?, session=?, workspace=?, delivery=?, usage=?, error=?, updated_at=?
+		WHERE id=?`, r.Phase, string(session), string(ws), string(delivery), usage, r.Error,
 		formatTime(r.UpdatedAt), r.ID); err != nil {
 		return fmt.Errorf("tasks: update run: %w", err)
 	}
@@ -307,6 +311,7 @@ func (m *Module) failRun(ctx context.Context, run *Run, msg string) {
 		return
 	}
 	defer m.notify()
+	m.captureRunUsage(ctx, run)
 	run.Error = msg
 	if err := m.saveRun(ctx, run); err != nil {
 		return
@@ -324,6 +329,7 @@ func (m *Module) interruptRun(ctx context.Context, run *Run, reason string) {
 		return
 	}
 	defer m.notify()
+	m.captureRunUsage(ctx, run)
 	prev := run.State
 	run.Error = "interrupted: roostd restarted while the run was active"
 	if err := m.saveRun(ctx, run); err != nil {
@@ -393,6 +399,7 @@ func (m *Module) autoRetry(ctx context.Context, run *Run, task Task, reason, not
 	if attempt > limit {
 		return false
 	}
+	m.captureRunUsage(ctx, run)
 	run.Error = reason
 	_ = m.saveRun(ctx, run)
 	if _, err := m.st.TransitionRun(ctx, run.ID, RunFailed, run.Phase); err != nil {
@@ -1949,6 +1956,9 @@ func (m *Module) refreshRunSession(ctx context.Context, run *Run) {
 func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) (agentOutcome, bool) {
 	m.refreshRunSession(ctx, run)
 	outcome, parsed := agentSessionOutcome(ctx, run.Session.Session, run.Session.Agent)
+	if outcome.Usage != nil {
+		run.Usage = outcome.Usage
+	}
 	paneID := run.Session.PaneID
 	if paneID == "" {
 		return outcome, parsed
@@ -1972,6 +1982,9 @@ func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) (age
 					break
 				}
 				outcome, parsed = agentSessionOutcome(ctx, run.Session.Session, run.Session.Agent)
+				if outcome.Usage != nil {
+					run.Usage = outcome.Usage
+				}
 				if parsed && outcome.Failed {
 					break
 				}

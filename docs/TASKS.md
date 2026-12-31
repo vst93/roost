@@ -633,3 +633,14 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **测试**：`TestSchedulerNoChangesAutoAcceptFallsBackToReview`、`TestDirectModeNoChangesAutoAcceptFallsBackToReview`
   覆盖自动验收开启但无文件变更时退回待验收并记录失败注记，`TestReviewNextStepCardShowsAutoAcceptFailure`
   覆盖详情提示。
+
+## ADR-27 任务 Token 统计与花费估算（2026-12-31）
+
+- **按任务统计**：每次 run 收尾（正常结束、失败、暂停、超时与自动重试前）从该 run 的 Agent 会话文件读取累计 token
+  快照（Pi / Claude / DSH 汇总逐条回复用量，Codex 读取 token_count 累计值），写入 `runs.usage`（schema v15）。
+  任务详情接口把同一会话复用后的最新快照计一次、不同会话相加，作为只读的 `task.usage` 返回。
+- **分类展开**：详情页交付条下方新增可折叠的「Token 消耗」卡片，折叠时只显示总量（与有配置价格时的预计花费），
+  展开后按输入、输出、思考、缓存读取、缓存写入分桶展示 token 数与占比（思考从输出中拆出，避免重复计数）。
+- **价格与花费**：读取本机 Pi 模型目录 `models.json` / `models-store.json` 中模型 `cost` 配置（美元/百万 token，
+  支持 `tiers` 阶梯价），按每次回复所用模型与 prompt token 估算花费并汇总；未配置价格的模型只显示 token 不显示花费。
+- **存储兼容**：`runs.usage` 通过 `ALTER TABLE` 增加，旧 run 无 usage 时按空对象读取，重复会话不会被重复计费。

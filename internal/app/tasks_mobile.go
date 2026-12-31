@@ -911,6 +911,7 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 						a.taskBlockingDeps(t)
 						a.taskDetailConflict(t)
 						a.taskDetailAttachments(d.Attachments)
+						a.taskDetailUsage(t)
 						a.taskDetailTabs(t)
 						switch t.detailTab {
 						case "changes":

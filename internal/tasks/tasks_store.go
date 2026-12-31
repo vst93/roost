@@ -1164,31 +1164,48 @@ func (s *Store) CreateRun(ctx context.Context, r Run) (Run, error) {
 	if err != nil {
 		return Run{}, fmt.Errorf("tasks: encode delivery: %w", err)
 	}
+	usage, err := runUsageJSON(r.Usage)
+	if err != nil {
+		return Run{}, err
+	}
 	now := nowUTC()
 	r.CreatedAt = now
 	r.UpdatedAt = now
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO runs(
-		id, task_id, seq, state, phase, session, workspace, delivery, error, created_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		id, task_id, seq, state, phase, session, workspace, delivery, usage, error, created_at, updated_at
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.TaskID, r.Seq, string(r.State), r.Phase, string(session), string(workspace),
-		string(delivery), r.Error, formatTime(r.CreatedAt), formatTime(r.UpdatedAt)); err != nil {
+		string(delivery), usage, r.Error, formatTime(r.CreatedAt), formatTime(r.UpdatedAt)); err != nil {
 		return Run{}, fmt.Errorf("tasks: insert run: %w", err)
 	}
 	return r, nil
 }
 
 func runColumns() string {
-	return `id, task_id, seq, state, phase, session, workspace, delivery, error, created_at, updated_at`
+	return `id, task_id, seq, state, phase, session, workspace, delivery, usage, error, created_at, updated_at`
+}
+
+// runUsageJSON encodes a run's usage snapshot for its JSON column. Missing
+// usage is stored as an empty object so scans stay simple.
+func runUsageJSON(u *TokenUsage) (string, error) {
+	if u == nil || u.empty() {
+		return "{}", nil
+	}
+	b, err := json.Marshal(u)
+	if err != nil {
+		return "", fmt.Errorf("tasks: encode usage: %w", err)
+	}
+	return string(b), nil
 }
 
 func scanRun(sc scanner) (Run, error) {
 	var (
-		r                     Run
-		state                 string
-		session, ws, delivery string
-		created, updated      string
+		r                            Run
+		state                        string
+		session, ws, delivery, usage string
+		created, updated             string
 	)
-	if err := sc.Scan(&r.ID, &r.TaskID, &r.Seq, &state, &r.Phase, &session, &ws, &delivery,
+	if err := sc.Scan(&r.ID, &r.TaskID, &r.Seq, &state, &r.Phase, &session, &ws, &delivery, &usage,
 		&r.Error, &created, &updated); err != nil {
 		return Run{}, err
 	}
@@ -1201,6 +1218,15 @@ func scanRun(sc scanner) (Run, error) {
 			if err := json.Unmarshal([]byte(item.raw), item.dst); err != nil {
 				return Run{}, fmt.Errorf("tasks: decode run field: %w", err)
 			}
+		}
+	}
+	if strings.TrimSpace(usage) != "" && usage != "{}" && usage != "null" {
+		var u TokenUsage
+		if err := json.Unmarshal([]byte(usage), &u); err != nil {
+			return Run{}, fmt.Errorf("tasks: decode run usage: %w", err)
+		}
+		if !u.empty() {
+			r.Usage = &u
 		}
 	}
 	var err error

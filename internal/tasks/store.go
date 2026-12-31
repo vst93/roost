@@ -148,7 +148,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("tasks: read user_version: %w", err)
 	}
-	if version >= 14 {
+	if version >= 15 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -364,6 +364,16 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("tasks: migrate v14 task_uploads: %w", err)
 		}
 		if _, err := tx.Exec(`PRAGMA user_version = 14`); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("tasks: set user_version: %w", err)
+		}
+	}
+	if version < 15 {
+		if _, err := tx.Exec(`ALTER TABLE runs ADD COLUMN usage TEXT NOT NULL DEFAULT '{}'`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			tx.Rollback()
+			return fmt.Errorf("tasks: migrate v15 run usage: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 15`); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("tasks: set user_version: %w", err)
 		}

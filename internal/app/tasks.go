@@ -440,6 +440,9 @@ type tasksOverview struct {
 	earlierEvents int
 	expandedRun   string
 	expandedEvent int64
+	// usageOpen is whether the detail's token usage card shows its bucket
+	// breakdown. The card stays folded to a single summary line by default.
+	usageOpen bool
 	// copyEvent is the timeline entry whose phone copy button is showing after
 	// a long press, and copyText is its whole text; zero and empty for none.
 	copyEvent int64
@@ -1521,6 +1524,7 @@ func (a *App) openTaskDetail(id string) {
 	t.earlierEvents = 0
 	t.expandedRun = ""
 	t.expandedEvent = 0
+	t.usageOpen = false
 	t.copyEvent = 0
 	t.copyText = ""
 	t.changes = nil
@@ -3059,7 +3063,7 @@ func (a *App) tasksSignature() string {
 		}
 	}
 	fmt.Fprintf(&b, "dt:%s:%s:%s:%s:%d:%s|", t.detailTab, t.diffMode, t.changesErr, t.patchPath, t.patchVersion, t.patchErr)
-	fmt.Fprintf(&b, "history:%s:%d:%s:%d:%d:%t:%t|", t.eventFilter, t.earlierEvents, t.expandedRun, t.expandedEvent, t.copyEvent, t.copyText != "", t.patchLoaded)
+	fmt.Fprintf(&b, "history:%s:%d:%s:%d:%d:%t:%t:%t|", t.eventFilter, t.earlierEvents, t.expandedRun, t.expandedEvent, t.copyEvent, t.copyText != "", t.patchLoaded, t.usageOpen)
 	if t.changes != nil {
 		c := t.changes
 		fmt.Fprintf(&b, "ch:%t:%s:%s:%t:%s:%d:%d|", c.Git, c.Branch, c.Integration, c.Truncated, c.Note, len(c.Files), len(c.Commits))
@@ -3073,6 +3077,9 @@ func (a *App) tasksSignature() string {
 	if t.detail != nil {
 		fmt.Fprintf(&b, "why:%s:%s|", t.detailExplain.BlockedReason, strings.Join(t.detailExplain.DepsBlocking, ","))
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
+		if u := t.detail.Usage; u != nil {
+			fmt.Fprintf(&b, "tu:%d:%d:%d:%d:%d:%.6f;", u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning, u.CostUSD)
+		}
 	}
 	for _, r := range t.runs {
 		fmt.Fprintf(&b, "r:%s:%s:%s:%s:%t:%t:%s:%s;", r.ID, r.State, r.Delivery.CandidateSHA, r.Delivery.Integration, r.Delivery.BranchPushed, r.Delivery.Pushed, r.Workspace.WorkspaceID, r.Delivery.Note)
@@ -5442,6 +5449,7 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8), s.Padding(0, Space16, 0, 0)).Children(func() {
 			a.taskBlockingDeps(t)
 			a.taskDetailDelivery(t)
+			a.taskDetailUsage(t)
 			a.taskDetailTabs(t)
 			switch t.detailTab {
 			case "changes":
@@ -6226,6 +6234,7 @@ func (a *App) taskDetailBody(t *tasksOverview) {
 	ui.ScrollView().Key("tasks-detail").TrackScroll(a.tasks.detailScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8)).Children(func() {
 			a.taskDetailDelivery(t)
+			a.taskDetailUsage(t)
 			a.taskDetailTabs(t)
 			switch t.detailTab {
 			case "changes":
