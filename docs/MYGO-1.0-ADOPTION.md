@@ -57,3 +57,5 @@ left alone, so the decisions do not have to be re-made.
 
 `mygo install-skills .` was run during the migration and the project keeps
 the installed skills in the working tree; they are not committed as source.
+`.agents/skills/mygo-skills/` and `.claude/skills/mygo-skills/` are gitignored so
+fresh task worktrees do not advertise a dev-only skill to task agents.

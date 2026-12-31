@@ -595,3 +595,18 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `remote/<target>`：远端更新则从 `remote/<target>` 建任务分支；本地目标分支已包含远端（例如目标分支未推送的
   本地合并）时保留本地目标分支，避免丢失之前轮次的结果；两边分叉时新任务取远端最新，已有任务续聊/重试保留本地。
 - **不重复抓取**：复用已有 worktree 或已存在的任务分支时不拉取网络，直接复用现场并保留其上改动。
+
+## ADR-25 任务 Agent 不再被缺失的可选 Skill 带偏（2026-12-31）
+
+- **现象与原因**：多个任务（如 #47/#49/#52 的失败轮次）里，Agent 在读取仓库的 `.agents/skills/mygo-skills/SKILL.md`
+  后，把“加载可选技能”误当成任务前提，最终只回复“找不到 `mygo-skills` 技能/无法读取它”就结束，实际代码没改。
+  直接诱因是仓库曾把 `mygo install-skills .` 生成的 `.agents/skills/mygo-skills/` 提交进了 Git：每个任务 worktree
+  都自带该 skill，Pi 会把它写进系统提示的 `<available_skills>`，而它描述里写的是“任何 MyGo 应用开发”，与 roost
+  任务无关，还要求再执行 `go tool mygo skills get …`；部分轮次在下一次上下文里又丢了这条 skill（或把 `read` 调用成
+  `{"name":"mygo-skills"}` 被参数校验拒绝），于是误以为 skill 缺失并停下。
+- **改动**：从版本库移除 `.agents/skills/mygo-skills/`（`mygo install-skills .` 只是本地开发辅助，按
+  `docs/MYGO-1.0-ADOPTION.md` 的约定不提交），并在 `.gitignore` 忽略 `.agents/skills/mygo-skills/` 与
+  `.claude/skills/mygo-skills/`；`taskOrientation`（新建会话与续聊的完整 prompt）补充一句：harness 宣传的可选
+  helper skill/CLI 只是便利项，缺失或加载失败时继续用仓库自身文件和工具做事，绝不停下来只报告找不到 skill。
+- **不改的**：Pi 启动仍保留 `--approve`（本地装了项目资源时跳过信任对话框）；正常可用的 `mygo-skills` 仍可被
+  需要的人本地安装。测试：`TestBuildPromptContinuesWhenOptionalSkillIsUnavailable`。
