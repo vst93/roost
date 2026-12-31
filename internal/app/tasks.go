@@ -3150,6 +3150,9 @@ func (a *App) tasksSignature() string {
 		if u := t.detail.Usage; u != nil {
 			fmt.Fprintf(&b, "%d/%d/%d/%d/%d", u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning)
 		}
+		if c := t.detail.UsageCostUSD; c != nil {
+			fmt.Fprintf(&b, ":%.6f", *c)
+		}
 		b.WriteByte('|')
 	}
 	for _, r := range t.runs {

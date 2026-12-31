@@ -63,6 +63,11 @@ func (a *App) taskDetailUsage(t *tasksOverview) {
 	u := *d.Usage
 	total := u.Total()
 	cost, priced := a.settings.Get().TokenPricing.Cost(u)
+	costHint := S("tasks.usage.cost")
+	if !priced && d.UsageCostUSD != nil && *d.UsageCostUSD > 0 {
+		cost, priced = *d.UsageCostUSD, true
+		costHint = S("tasks.usage.costHint")
+	}
 
 	card := ui.Column().Style(
 		s.Width(s.Fill), s.Radius(RadiusCard), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
@@ -87,7 +92,7 @@ func (a *App) taskDetailUsage(t *tasksOverview) {
 			ui.Text(view.Tokens(int(total))).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text)).Tooltip(fmt.Sprintf(S("composer.usageExact"), view.TokensExact(int(total))))
 			ui.Text(S("composer.usageTokens")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0))
 			if priced {
-				ui.Text(formatTokenCost(cost)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.NoShrink(true)).Tooltip(S("tasks.usage.cost"))
+				ui.Text(formatTokenCost(cost)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.NoShrink(true)).Tooltip(costHint)
 			}
 		})
 		if t.usageCollapsed {

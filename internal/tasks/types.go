@@ -199,10 +199,52 @@ type Task struct {
 	HasChanges bool `json:"has_changes,omitempty"`
 	// Usage is the task's cumulative token accounting across its distinct
 	// agent sessions, filled by task detail reads. Writes ignore it.
-	Usage     *core.TokenUsage `json:"usage,omitempty"`
-	Revision  int64            `json:"revision"`
-	CreatedAt time.Time        `json:"created_at"`
-	UpdatedAt time.Time        `json:"updated_at"`
+	Usage *core.TokenUsage `json:"usage,omitempty"`
+	// UsageCostUSD is the estimated task cost from the server's locally
+	// configured model prices, when known. Read-only; clients with their own
+	// token price settings prefer those.
+	UsageCostUSD *float64  `json:"usage_cost_usd,omitempty"`
+	Revision     int64     `json:"revision"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// TokenUsage is a run's cumulative token accounting snapshot, split into the
+// buckets providers bill. Input excludes cache reads and writes; Output
+// includes Reasoning, so total() counts every token once. CostUSD is the
+// estimated spend when the server's model catalog had prices configured.
+type TokenUsage struct {
+	Input      int64   `json:"input,omitempty"`
+	Output     int64   `json:"output,omitempty"`
+	CacheRead  int64   `json:"cache_read,omitempty"`
+	CacheWrite int64   `json:"cache_write,omitempty"`
+	Reasoning  int64   `json:"reasoning,omitempty"`
+	CostUSD    float64 `json:"cost_usd,omitempty"`
+}
+
+func (u TokenUsage) total() int64 {
+	return u.Input + u.Output + u.CacheRead + u.CacheWrite
+}
+
+func (u TokenUsage) empty() bool {
+	return u.total() <= 0 && u.Reasoning <= 0 && u.CostUSD <= 0
+}
+
+func (u TokenUsage) coreUsage() core.TokenUsage {
+	return core.TokenUsage{
+		Input: u.Input, Output: u.Output,
+		CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
+		Reasoning: u.Reasoning,
+	}
+}
+
+func (u *TokenUsage) add(v TokenUsage) {
+	u.Input += v.Input
+	u.Output += v.Output
+	u.CacheRead += v.CacheRead
+	u.CacheWrite += v.CacheWrite
+	u.Reasoning += v.Reasoning
+	u.CostUSD += v.CostUSD
 }
 
 // RunState is where a dispatched run sits in its lifecycle.
@@ -262,9 +304,13 @@ type Run struct {
 	Session   SessionRef `json:"session"`
 	Workspace Workspace  `json:"workspace"`
 	Delivery  Delivery   `json:"delivery"`
-	Error     string     `json:"error"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	// Usage is the cumulative token accounting of the agent session this run
+	// used at its last observation; storedTaskTokenUsage combines runs so a
+	// reused session is counted once.
+	Usage     *TokenUsage `json:"usage,omitempty"`
+	Error     string      `json:"error"`
+	CreatedAt time.Time   `json:"created_at"`
+	UpdatedAt time.Time   `json:"updated_at"`
 }
 
 // Event is one entry of the append-only task event log.

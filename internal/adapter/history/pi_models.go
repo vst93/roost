@@ -40,6 +40,54 @@ type piCatalog struct {
 	// models maps provider id → model id → the model's catalog identity and
 	// thinking depth capability, read from models.json.
 	models map[string]map[string]PiModel
+	// price maps provider id → model id → the model's configured token
+	// prices, when the catalog states them.
+	price map[string]map[string]ModelPrice
+}
+
+// ModelPrice is a model's configured price in USD per million tokens, the
+// shape Pi's models.json (and its cached models store) uses. Tiers apply once
+// a request's prompt tokens pass InputTokensAbove.
+type ModelPrice struct {
+	Input      float64          `json:"input"`
+	Output     float64          `json:"output"`
+	CacheRead  float64          `json:"cacheRead"`
+	CacheWrite float64          `json:"cacheWrite"`
+	Tiers      []ModelPriceTier `json:"tiers,omitempty"`
+}
+
+// ModelPriceTier is a price tier for requests whose prompt exceeds a token
+// threshold.
+type ModelPriceTier struct {
+	InputTokensAbove int64   `json:"inputTokensAbove"`
+	Input            float64 `json:"input"`
+	Output           float64 `json:"output"`
+	CacheRead        float64 `json:"cacheRead"`
+	CacheWrite       float64 `json:"cacheWrite"`
+}
+
+func (p ModelPrice) empty() bool {
+	return p.Input == 0 && p.Output == 0 && p.CacheRead == 0 && p.CacheWrite == 0 && len(p.Tiers) == 0
+}
+
+func (p ModelPrice) rates(promptTokens int64) (input, output, cacheRead, cacheWrite float64) {
+	input, output, cacheRead, cacheWrite = p.Input, p.Output, p.CacheRead, p.CacheWrite
+	best := int64(-1)
+	for _, tier := range p.Tiers {
+		if promptTokens >= tier.InputTokensAbove && tier.InputTokensAbove >= best {
+			best = tier.InputTokensAbove
+			input, output, cacheRead, cacheWrite = tier.Input, tier.Output, tier.CacheRead, tier.CacheWrite
+		}
+	}
+	return
+}
+
+// Cost is the estimated USD cost of usage at this model's configured rates.
+// promptTokens picks a price tier when the catalog defines one.
+func (p ModelPrice) Cost(u core.TokenUsage, promptTokens int64) float64 {
+	input, output, cacheRead, cacheWrite := p.rates(promptTokens)
+	return (float64(u.Input)*input + float64(u.Output)*output +
+		float64(u.CacheRead)*cacheRead + float64(u.CacheWrite)*cacheWrite) / 1e6
 }
 
 // PiModel is one model a Pi installation defines in its models.json catalog:
@@ -234,6 +282,53 @@ func PiContextWindowFor(model, provider string) int64 {
 	return 0
 }
 
+// PiModelPrice returns the price configured for a model in the local Pi
+// catalogs, when one exists. The provider is matched when given, then any
+// catalog listing the model id is consulted so a transcript that only knows
+// the model still gets its configured price.
+func PiModelPrice(model, provider string) (ModelPrice, bool) {
+	model = strings.TrimSpace(model)
+	provider = strings.TrimSpace(provider)
+	if model == "" {
+		return ModelPrice{}, false
+	}
+	dir := piAgentDir()
+	if dir == "" {
+		return ModelPrice{}, false
+	}
+	files := []struct {
+		name  string
+		parse func([]byte) *piCatalog
+	}{
+		{"models.json", parsePiModelsJSON},
+		{"commandcode-models.json", parsePiFlatModels},
+		{"models-store.json", parsePiModelsStore},
+	}
+	if provider != "" {
+		for _, f := range files {
+			cat := readPiCatalog(filepath.Join(dir, f.name), f.parse)
+			if cat == nil {
+				continue
+			}
+			if p, ok := cat.price[provider][model]; ok {
+				return p, true
+			}
+		}
+	}
+	for _, f := range files {
+		cat := readPiCatalog(filepath.Join(dir, f.name), f.parse)
+		if cat == nil {
+			continue
+		}
+		for _, prices := range cat.price {
+			if p, ok := prices[model]; ok {
+				return p, true
+			}
+		}
+	}
+	return ModelPrice{}, false
+}
+
 func readPiCatalog(path string, parse func([]byte) *piCatalog) *piCatalog {
 	st, err := os.Stat(path)
 	if err != nil || !st.Mode().IsRegular() {
@@ -269,12 +364,14 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 		ContextWindow    int64                      `json:"contextWindow"`
 		Reasoning        bool                       `json:"reasoning"`
 		ThinkingLevelMap map[string]json.RawMessage `json:"thinkingLevelMap"`
+		Cost             *ModelPrice                `json:"cost"`
 	}
 	type piOverrideFile struct {
 		Name             string                     `json:"name"`
 		ContextWindow    int64                      `json:"contextWindow"`
 		Reasoning        *bool                      `json:"reasoning"`
 		ThinkingLevelMap map[string]json.RawMessage `json:"thinkingLevelMap"`
+		Cost             *ModelPrice                `json:"cost"`
 	}
 	var file struct {
 		Providers map[string]struct {
@@ -286,10 +383,11 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 	if json.Unmarshal(data, &file) != nil {
 		return nil
 	}
-	cat := &piCatalog{byProvider: map[string]map[string]int64{}, models: map[string]map[string]PiModel{}}
+	cat := &piCatalog{byProvider: map[string]map[string]int64{}, models: map[string]map[string]PiModel{}, price: map[string]map[string]ModelPrice{}}
 	for id, provider := range file.Providers {
 		models := map[string]int64{}
 		catalog := map[string]PiModel{}
+		prices := map[string]ModelPrice{}
 		display := strings.TrimSpace(provider.Name)
 		if display == "" {
 			display = id
@@ -297,6 +395,7 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 		for _, m := range provider.Models {
 			window := m.ContextWindow
 			name, reasoning, levels := m.Name, m.Reasoning, m.ThinkingLevelMap
+			price := m.Cost
 			override, hasOverride := provider.ModelOverrides[m.ID]
 			if hasOverride {
 				if override.ContextWindow > 0 {
@@ -311,10 +410,16 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 				if override.ThinkingLevelMap != nil {
 					levels = override.ThinkingLevelMap
 				}
+				if override.Cost != nil {
+					price = override.Cost
+				}
 			}
 			if m.ID != "" {
 				if window > 0 {
 					models[m.ID] = window
+				}
+				if price != nil && !price.empty() {
+					prices[m.ID] = *price
 				}
 				catalog[m.ID] = PiModel{
 					Provider: id, ProviderName: display, ID: m.ID,
@@ -328,11 +433,17 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 				}
 			}
 		}
-		// An override's window stands for a model the file does not list too.
+		// An override's window or price stands for a model the file does not
+		// list too.
 		for modelID, override := range provider.ModelOverrides {
 			if override.ContextWindow > 0 {
 				if _, exists := models[modelID]; !exists {
 					models[modelID] = override.ContextWindow
+				}
+			}
+			if override.Cost != nil && !override.Cost.empty() {
+				if _, exists := prices[modelID]; !exists {
+					prices[modelID] = *override.Cost
 				}
 			}
 		}
@@ -342,6 +453,9 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 		if len(catalog) > 0 {
 			cat.models[id] = catalog
 		}
+		if len(prices) > 0 {
+			cat.price[id] = prices
+		}
 	}
 	return cat
 }
@@ -350,49 +464,72 @@ func parsePiFlatModels(data []byte) *piCatalog {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	var file struct {
 		Models []struct {
-			ID            string `json:"id"`
-			ContextWindow int64  `json:"contextWindow"`
+			ID            string      `json:"id"`
+			ContextWindow int64       `json:"contextWindow"`
+			Cost          *ModelPrice `json:"cost"`
 		} `json:"models"`
 	}
 	if json.Unmarshal(data, &file) != nil {
 		return nil
 	}
 	models := map[string]int64{}
+	prices := map[string]ModelPrice{}
 	for _, m := range file.Models {
-		if m.ID != "" && m.ContextWindow > 0 {
+		if m.ID == "" {
+			continue
+		}
+		if m.ContextWindow > 0 {
 			models[m.ID] = m.ContextWindow
 		}
+		if m.Cost != nil && !m.Cost.empty() {
+			prices[m.ID] = *m.Cost
+		}
 	}
-	if len(models) == 0 {
+	if len(models) == 0 && len(prices) == 0 {
 		return nil
 	}
-	return &piCatalog{byProvider: map[string]map[string]int64{"commandcode": models}}
+	cat := &piCatalog{byProvider: map[string]map[string]int64{"commandcode": models}}
+	if len(prices) > 0 {
+		cat.price = map[string]map[string]ModelPrice{"commandcode": prices}
+	}
+	return cat
 }
 
 func parsePiModelsStore(data []byte) *piCatalog {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	var file map[string]struct {
 		Models []struct {
-			ID            string `json:"id"`
-			ContextWindow int64  `json:"contextWindow"`
+			ID            string      `json:"id"`
+			ContextWindow int64       `json:"contextWindow"`
+			Cost          *ModelPrice `json:"cost"`
 		} `json:"models"`
 	}
 	if json.Unmarshal(data, &file) != nil {
 		return nil
 	}
-	cat := &piCatalog{byProvider: map[string]map[string]int64{}}
+	cat := &piCatalog{byProvider: map[string]map[string]int64{}, price: map[string]map[string]ModelPrice{}}
 	for id, provider := range file {
 		models := map[string]int64{}
+		prices := map[string]ModelPrice{}
 		for _, m := range provider.Models {
-			if m.ID != "" && m.ContextWindow > 0 {
+			if m.ID == "" {
+				continue
+			}
+			if m.ContextWindow > 0 {
 				models[m.ID] = m.ContextWindow
+			}
+			if m.Cost != nil && !m.Cost.empty() {
+				prices[m.ID] = *m.Cost
 			}
 		}
 		if len(models) > 0 {
 			cat.byProvider[id] = models
 		}
+		if len(prices) > 0 {
+			cat.price[id] = prices
+		}
 	}
-	if len(cat.byProvider) == 0 {
+	if len(cat.byProvider) == 0 && len(cat.price) == 0 {
 		return nil
 	}
 	return cat

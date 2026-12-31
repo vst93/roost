@@ -115,3 +115,18 @@ func TestSettingsShowsTokenPricingFields(t *testing.T) {
 		}
 	}
 }
+
+// When no manual token prices are configured, a server that derived a cost
+// from the local Pi model catalog still shows that estimate.
+func TestTaskDetailShowsServerModelPriceFallback(t *testing.T) {
+	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", State: tasks.RunDone}}, nil)
+	usage := core.TokenUsage{Input: 1000, Output: 400, CacheRead: 5000, CacheWrite: 200, Reasoning: 100}
+	cost := 0.0042
+	a.tasks.detail.Usage = &usage
+	a.tasks.detail.UsageCostUSD = &cost
+	tt := ui.NewTester(a.View, 1240, 900)
+	tt.Frame()
+	if !tt.HasText("$0.0042") {
+		t.Fatalf("task usage lacks the server cost estimate $0.0042: %v", tt.Texts())
+	}
+}

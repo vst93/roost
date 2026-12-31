@@ -15,6 +15,9 @@ type agentOutcome struct {
 	Reply  string
 	Error  string
 	Failed bool
+	// Usage is the session's cumulative token accounting when the transcript
+	// could be read.
+	Usage *TokenUsage
 }
 
 // agentSessionOutcome reads an agent's session file through the same
@@ -35,7 +38,9 @@ func agentSessionOutcome(ctx context.Context, path, agent string) (agentOutcome,
 	if err != nil {
 		return agentOutcome{}, false
 	}
-	return outcomeFromEvents(events), true
+	out := outcomeFromEvents(events)
+	out.Usage = sessionUsageFromEvents(kind, events, history.ReadMetadata(kind, path))
+	return out, true
 }
 
 // agentSessionFile reports whether path looks like an agent JSONL transcript.
