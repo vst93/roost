@@ -5694,30 +5694,36 @@ func (a *App) tasksBoardColumnsButton(t *tasksOverview) {
 	})
 }
 
+// taskBoardGap is the space between adjacent board lanes. It stays a touch
+// tighter than the page gutters so more of the window goes to the cards.
+const taskBoardGap = Space8
+
+// taskBoardWidth is the room the lanes share inside the board viewport.
+func taskBoardWidth(winW float32, phone bool) float32 {
+	if winW <= 0 {
+		winW = 1240
+	}
+	if phone {
+		return max(winW-4*Space16, 0)
+	}
+	sidebarW := min(float32(224), max(float32(168), winW*.235))
+	// The window's body padding, the sidebar, the gap between the columns
+	// and the main column's own padding leave the room the lanes share.
+	return max(tasksWindowWidth(winW)-2*Space16-sidebarW-Space12-2*Space4, 0)
+}
+
 // taskBoardColumnBounds sizes a column from the configured column count and
 // the window's width ratio, then keeps it in a readable range. Fewer columns
-// may grow wider; more columns shrink to the minimum, after which the board
-// scrolls sideways.
+// may grow wider and fill the board; more columns shrink toward the minimum,
+// after which the board scrolls sideways.
 func taskBoardColumnBounds(winW float32, phone bool, count int) (minW, maxW float32) {
 	if count < 1 {
 		count = 1
 	}
-	if winW <= 0 {
-		winW = 1240
-	}
-	var boardW float32
-	if phone {
-		boardW = max(winW-4*Space16, 0)
-	} else {
-		sidebarW := min(float32(224), max(float32(168), winW*.235))
-		// The window's body padding, the sidebar, the gap between the columns
-		// and the main column's own padding leave the room the lanes share.
-		boardW = max(tasksWindowWidth(winW)-2*Space16-sidebarW-Space12-2*Space4, 0)
-	}
-	gap := float32(Space12)
-	share := (boardW - gap*float32(count-1)) / float32(count)
-	minW = clampF32(share*0.85, 150, 220)
-	maxW = clampF32(share*1.25, 260, 420)
+	boardW := taskBoardWidth(winW, phone)
+	share := (boardW - taskBoardGap*float32(count-1)) / float32(count)
+	minW = clampF32(share*0.85, 112, 220)
+	maxW = clampF32(share*1.25, 260, 720)
 	if maxW < minW {
 		maxW = minW
 	}
@@ -5756,9 +5762,14 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 	}
 	columns := a.taskBoardVisibleColumns()
 	winW, _ := windowSize()
+	boardW := taskBoardWidth(winW, phone)
 	minW, maxW := taskBoardColumnBounds(winW, phone, len(columns))
+	// A horizontal scroll row measures its children unconstrained, so give
+	// the row its width outright: the viewport when the lanes fit, or the
+	// sum of their minimums when they must scroll.
+	rowW := max(boardW, minW*float32(len(columns))+taskBoardGap*float32(len(columns)-1))
 	board.Children(func() {
-		ui.Row().Style(s.Gap(Space12), s.Height(s.Fill), s.Align(s.Stretch), s.Width(s.Fill), s.MinWidth(s.Fill)).Children(func() {
+		ui.Row().Style(s.Gap(taskBoardGap), s.Height(s.Fill), s.Align(s.Stretch), s.Width(rowW)).Children(func() {
 			for _, col := range columns {
 				col := col
 				var items []tasks.Task
@@ -5775,7 +5786,7 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 				}
 				colEl := ui.Column().Key(col.id).Style(
 					s.Grow(1), s.MinWidth(minW), s.MaxWidth(maxW), s.Gap(Space8), s.Height(s.Fill),
-					s.Padding(Space12), s.Radius(RadiusCard), s.Background(a.pal.tasksLaneFill()),
+					s.Padding(Space8), s.Radius(RadiusCard), s.Background(a.pal.tasksLaneFill()),
 				)
 				if !phone {
 					a.taskDropGroups[col.target] = colEl
