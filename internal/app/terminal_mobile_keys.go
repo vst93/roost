@@ -10,83 +10,126 @@ import (
 )
 
 // mobileTerminalKeyGroup is one set of extra keys the phone terminal dock
-// offers: a named board of keys that belong together. A soft keyboard has no
-// Esc, Tab, arrows, function keys or Ctrl/Alt chords, so the dock sends them
-// into the same VT emulator as typed text. Grouping by what a key does rather
-// than by a flat list keeps the arrows on one board: an arrow-key phone that
-// puts Up on one page and Left on another is not a usable arrow key.
+// offers, split into one or more swipe pages of two rows each. A soft keyboard
+// has no Esc, Tab, arrows, paging keys or many punctuation symbols, so the dock
+// sends them into the same VT emulator as typed text. Grouping by what a key
+// does keeps arrows together on one page, with Up above Down and Left/Right
+// beside them, instead of a flat list.
 type mobileTerminalKeyGroup struct {
 	nameKey string
-	keys    []mobileTerminalKey
+	boards  [][2][]mobileTerminalKey
+}
+
+// mobileTerminalKeyHeight keeps the dock's three rows compact while leaving
+// each key a wide, flat bar rather than a square tile.
+const (
+	mobileTerminalKeyHeight float32 = 36
+	mobileTerminalKeyGap    float32 = Space4
+)
+
+func mobileNamedKey(label, tooltip string, key uv.Key) mobileTerminalKey {
+	return mobileTerminalKey{label: label, tooltip: tooltip, key: key}
+}
+
+func mobileArrowKey(labelKey, glyph string, code rune) mobileTerminalKey {
+	label := S(labelKey)
+	return mobileTerminalKey{label: label, tooltip: label, glyph: glyph, key: uv.Key{Code: code}}
+}
+
+func mobileSymbolKey(symbol string) mobileTerminalKey {
+	code := []rune(symbol)[0]
+	return mobileTerminalKey{label: symbol, tooltip: symbol, key: uv.Key{Code: code, Text: symbol}}
 }
 
 var mobileTerminalKeyGroups = []mobileTerminalKeyGroup{
-	{nameKey: "terminal.keyGroupKeys", keys: []mobileTerminalKey{
-		{label: "Esc", tooltip: "Esc", key: uv.Key{Code: uv.KeyEscape}},
-		{label: "Tab", tooltip: "Tab", key: uv.Key{Code: uv.KeyTab}},
-		{label: "S-Tab", tooltip: "Shift+Tab", key: uv.Key{Code: uv.KeyTab, Mod: uv.ModShift}},
-		{label: "Ctrl+C", tooltip: "Ctrl+C", key: uv.Key{Code: 'c', Mod: uv.ModCtrl}},
-		{label: "Ctrl+D", tooltip: "Ctrl+D", key: uv.Key{Code: 'd', Mod: uv.ModCtrl}},
-		{label: "Ctrl+Z", tooltip: "Ctrl+Z", key: uv.Key{Code: 'z', Mod: uv.ModCtrl}},
-		{label: "Bksp", tooltip: "Backspace", key: uv.Key{Code: uv.KeyBackspace}},
-		{label: "Enter", tooltip: "Enter", key: uv.Key{Code: uv.KeyEnter}},
-		{label: "Del", tooltip: "Delete", key: uv.Key{Code: uv.KeyDelete}},
-		{label: "Ins", tooltip: "Insert", key: uv.Key{Code: uv.KeyInsert}},
+	{nameKey: "terminal.keyGroupKeys", boards: [][2][]mobileTerminalKey{
+		{
+			{
+				mobileNamedKey("Esc", "Esc", uv.Key{Code: uv.KeyEscape}),
+				mobileNamedKey("Tab", "Tab", uv.Key{Code: uv.KeyTab}),
+				mobileNamedKey("S-Tab", "Shift+Tab", uv.Key{Code: uv.KeyTab, Mod: uv.ModShift}),
+				mobileNamedKey("Bksp", "Backspace", uv.Key{Code: uv.KeyBackspace}),
+				mobileNamedKey("Del", "Delete", uv.Key{Code: uv.KeyDelete}),
+				mobileNamedKey("Enter", "Enter", uv.Key{Code: uv.KeyEnter}),
+			},
+			{
+				mobileNamedKey("Ins", "Insert", uv.Key{Code: uv.KeyInsert}),
+				mobileNamedKey("Ctrl+C", "Ctrl+C", uv.Key{Code: 'c', Mod: uv.ModCtrl}),
+				mobileNamedKey("Ctrl+D", "Ctrl+D", uv.Key{Code: 'd', Mod: uv.ModCtrl}),
+				mobileNamedKey("Ctrl+Z", "Ctrl+Z", uv.Key{Code: 'z', Mod: uv.ModCtrl}),
+				mobileNamedKey("Ctrl+L", "Ctrl+L", uv.Key{Code: 'l', Mod: uv.ModCtrl}),
+				mobileNamedKey("Ctrl+R", "Ctrl+R", uv.Key{Code: 'r', Mod: uv.ModCtrl}),
+			},
+		},
 	}},
-	{nameKey: "terminal.keyGroupNav", keys: []mobileTerminalKey{
-		{label: S("terminal.keyLeft"), tooltip: S("terminal.keyLeft"), glyph: "arrow-left", key: uv.Key{Code: uv.KeyLeft}},
-		{label: S("terminal.keyUp"), tooltip: S("terminal.keyUp"), glyph: "arrow-up", key: uv.Key{Code: uv.KeyUp}},
-		{label: S("terminal.keyDown"), tooltip: S("terminal.keyDown"), glyph: "arrow-down", key: uv.Key{Code: uv.KeyDown}},
-		{label: S("terminal.keyRight"), tooltip: S("terminal.keyRight"), glyph: "arrow-right", key: uv.Key{Code: uv.KeyRight}},
-		{label: "C-←", tooltip: "Ctrl+Left", key: uv.Key{Code: uv.KeyLeft, Mod: uv.ModCtrl}},
-		{label: "C-↑", tooltip: "Ctrl+Up", key: uv.Key{Code: uv.KeyUp, Mod: uv.ModCtrl}},
-		{label: "C-↓", tooltip: "Ctrl+Down", key: uv.Key{Code: uv.KeyDown, Mod: uv.ModCtrl}},
-		{label: "C-→", tooltip: "Ctrl+Right", key: uv.Key{Code: uv.KeyRight, Mod: uv.ModCtrl}},
-		{label: "PgUp", tooltip: "Page Up", key: uv.Key{Code: uv.KeyPgUp}},
-		{label: "PgDn", tooltip: "Page Down", key: uv.Key{Code: uv.KeyPgDown}},
-		{label: "Home", tooltip: "Home", key: uv.Key{Code: uv.KeyHome}},
-		{label: "End", tooltip: "End", key: uv.Key{Code: uv.KeyEnd}},
+	{nameKey: "terminal.keyGroupNav", boards: [][2][]mobileTerminalKey{
+		{
+			{
+				mobileNamedKey("Home", "Home", uv.Key{Code: uv.KeyHome}),
+				mobileNamedKey("PgUp", "Page Up", uv.Key{Code: uv.KeyPgUp}),
+				mobileNamedKey("C-↑", "Ctrl+Up", uv.Key{Code: uv.KeyUp, Mod: uv.ModCtrl}),
+				mobileArrowKey("terminal.keyUp", "arrow-up", uv.KeyUp),
+				mobileNamedKey("PgDn", "Page Down", uv.Key{Code: uv.KeyPgDown}),
+				mobileNamedKey("End", "End", uv.Key{Code: uv.KeyEnd}),
+			},
+			{
+				mobileNamedKey("C-←", "Ctrl+Left", uv.Key{Code: uv.KeyLeft, Mod: uv.ModCtrl}),
+				mobileArrowKey("terminal.keyLeft", "arrow-left", uv.KeyLeft),
+				mobileNamedKey("C-↓", "Ctrl+Down", uv.Key{Code: uv.KeyDown, Mod: uv.ModCtrl}),
+				mobileArrowKey("terminal.keyDown", "arrow-down", uv.KeyDown),
+				mobileArrowKey("terminal.keyRight", "arrow-right", uv.KeyRight),
+				mobileNamedKey("C-→", "Ctrl+Right", uv.Key{Code: uv.KeyRight, Mod: uv.ModCtrl}),
+			},
+		},
+	}},
+	{nameKey: "terminal.keyGroupSymbols", boards: [][2][]mobileTerminalKey{
+		{
+			{
+				mobileSymbolKey("/"), mobileSymbolKey("-"), mobileSymbolKey("_"),
+				mobileSymbolKey("|"), mobileSymbolKey("~"), mobileSymbolKey("\\"),
+			},
+			{
+				mobileSymbolKey("$"), mobileSymbolKey("#"), mobileSymbolKey("&"),
+				mobileSymbolKey(";"), mobileSymbolKey(":"), mobileSymbolKey("*"),
+			},
+		},
+		{
+			{
+				mobileSymbolKey("\""), mobileSymbolKey("'"), mobileSymbolKey("("),
+				mobileSymbolKey(")"), mobileSymbolKey("["), mobileSymbolKey("]"),
+			},
+			{
+				mobileSymbolKey("{"), mobileSymbolKey("}"), mobileSymbolKey("<"),
+				mobileSymbolKey(">"), mobileSymbolKey("="), mobileSymbolKey("+"),
+			},
+		},
 	}},
 }
 
-// mobileTerminalKeysAll is every key of every group, in dock order. The dock
-// keeps only the common editing and navigation keys; combinations like Ctrl+C
-// come from the modifier keys (Ctrl, Alt, Shift) armed and paired with the
-// soft keyboard's own letters, so the dock does not fill pages of chords.
+// mobileTerminalKeysAll is every key of every board, in dock order.
 func mobileTerminalKeysAll() []mobileTerminalKey {
 	var out []mobileTerminalKey
-	for _, g := range mobileTerminalKeyGroups {
-		out = append(out, g.keys...)
+	for _, b := range mobileTerminalKeyBoards() {
+		for _, row := range b.rows {
+			out = append(out, row...)
+		}
 	}
 	return out
 }
 
-// mobileTerminalKeyBoard is one page of the dock's swipe: keys of one group,
-// split across pages only when that group is longer than a phone's two rows.
+// mobileTerminalKeyBoard is one page of the dock's swipe: two rows of keys
+// belonging to one group.
 type mobileTerminalKeyBoard struct {
 	group int
 	id    int
-	keys  []mobileTerminalKey
+	rows  [2][]mobileTerminalKey
 }
 
-// mobileTerminalKeyBoards splits every group into boards holding the keys two
-// rows of cols hold. Each board is one page of the swipe, so a group longer
-// than a phone's width continues on the next page instead of pushing the next
-// group's keys around.
-func mobileTerminalKeyBoards(cols int) []mobileTerminalKeyBoard {
-	if cols < 1 {
-		cols = 1
-	}
-	per := 2 * cols
+func mobileTerminalKeyBoards() []mobileTerminalKeyBoard {
 	var out []mobileTerminalKeyBoard
 	for gi, g := range mobileTerminalKeyGroups {
-		keys := g.keys
-		id := 0
-		for len(keys) > 0 {
-			n := min(per, len(keys))
-			out = append(out, mobileTerminalKeyBoard{group: gi, id: id, keys: keys[:n]})
-			keys = keys[n:]
-			id++
+		for id, rows := range g.boards {
+			out = append(out, mobileTerminalKeyBoard{group: gi, id: id, rows: rows})
 		}
 	}
 	if len(out) == 0 {
@@ -95,14 +138,12 @@ func mobileTerminalKeyBoards(cols int) []mobileTerminalKeyBoard {
 	return out
 }
 
-// mobileTerminalKeyLayout works out the dock's geometry for a phone width:
-// the page width the swipe snaps to, how many thumb-sized keys fit in a row,
-// and how many boards the swipe holds.
-func mobileTerminalKeyLayout(winW, safeLeft, safeRight float32) (pageW float32, cols, pages int) {
+// mobileTerminalKeyLayout works out the dock's page width for a phone width
+// and how many swipe pages it holds.
+func mobileTerminalKeyLayout(winW, safeLeft, safeRight float32) (pageW float32, pages int) {
 	pageW = max(float32(220), winW-safeLeft-safeRight-2*Space8-2*Space4)
-	cols = max(4, int((pageW+Space4)/(TouchTarget+Space4)))
-	pages = len(mobileTerminalKeyBoards(cols))
-	return pageW, cols, pages
+	pages = len(mobileTerminalKeyBoards())
+	return pageW, pages
 }
 
 // mobileTerminalKeys docks the phone terminal's extra-key toolbar at the
@@ -127,16 +168,9 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 	scroll := ui.NewScrollState()
 	winW, _ := windowSize()
 	safe := ui.Current().SafeArea().Peek()
-	pageW, cols, pages := mobileTerminalKeyLayout(winW, safe.Left, safe.Right)
-	boards := mobileTerminalKeyBoards(cols)
-	// A board's keys show in two rows of at most cols, in the group's order.
-	boardRow := func(b mobileTerminalKeyBoard, row int) []mobileTerminalKey {
-		lo := row * cols
-		if lo >= len(b.keys) {
-			return nil
-		}
-		return b.keys[lo:min(lo+cols, len(b.keys))]
-	}
+	pageW, pages := mobileTerminalKeyLayout(winW, safe.Left, safe.Right)
+	boards := mobileTerminalKeyBoards()
+	keyH := mobileTerminalKeyHeight
 	pageIndex := func() int {
 		if pageW <= 0 {
 			return 0
@@ -151,12 +185,12 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 		return i
 	}
 	ui.Column().Key("phone-terminal-keys").Style(
-		style.Width(style.Fill), style.NoShrink(true), style.Padding(Space4, Space8, Space8, Space8),
+		style.Width(style.Fill), style.NoShrink(true), style.Padding(Space4, Space8),
 		style.Gap(Space4), style.Background(a.pal.conversationCanvas()), style.ZIndex(3),
 	).Children(func() {
 		ui.Show(func() bool { return !collapsed() }, func() {
 			panel := ui.Column().Style(
-				style.Width(style.Fill), style.Padding(Space8, Space4), style.Gap(Space4),
+				style.Width(style.Fill), style.Padding(Space4), style.Gap(Space4),
 				style.Background(a.pal.Panel), style.Radius(RadiusCard),
 			)
 			panel.Children(func() {
@@ -164,7 +198,7 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 				// next key, long press to lock), the current group's name and
 				// dots, and the hide key at the trailing edge.
 				ui.Row().Key("phone-terminal-key-header").Style(
-					style.Width(style.Fill), style.Height(TouchTarget), style.Padding(0, Space4, 0, Space8),
+					style.Width(style.Fill), style.Height(keyH), style.Padding(0, Space4, 0, Space8),
 					style.Gap(Space4), style.Align(style.Center),
 				).Children(func() {
 					for _, m := range []struct {
@@ -185,19 +219,19 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 					a.mobileTerminalKeysHide(collapsed)
 				})
 				boardsRow := ui.Row().Key("phone-terminal-key-pages").ScrollSnap(style.SnapPaged).TrackScroll(scroll).Scrollbars(false).Style(
-					style.Width(style.Fill), style.Height(2*TouchTarget+Space4), style.Overflow(style.ScrollX), style.Gap(0),
+					style.Width(style.Fill), style.Height(2*keyH+mobileTerminalKeyGap), style.Overflow(style.ScrollX), style.Gap(0),
 				)
 				boardsRow.Children(func() {
 					for i, b := range boards {
 						i, b := i, b
 						page := ui.Column().Key("phone-terminal-key-page-"+itoa(i)).Style(
-							style.Width(pageW), style.Height(2*TouchTarget+Space4), style.NoShrink(true),
-							style.Gap(Space4), style.SnapAlign(style.Start),
+							style.Width(pageW), style.Height(2*keyH+mobileTerminalKeyGap), style.NoShrink(true),
+							style.Gap(mobileTerminalKeyGap), style.SnapAlign(style.Start),
 						)
 						page.Children(func() {
 							for row := 0; row < 2; row++ {
-								rowKeys := boardRow(b, row)
-								ui.Row().Style(style.Width(style.Fill), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Start)).Children(func() {
+								rowKeys := b.rows[row]
+								ui.Row().Style(style.Width(style.Fill), style.Gap(mobileTerminalKeyGap), style.Align(style.Center), style.Justify(style.Start)).Children(func() {
 									for _, k := range rowKeys {
 										a.mobileTerminalKeyButton(t, k)
 									}
@@ -229,7 +263,7 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 // it is tapped off again.
 func (a *App) mobileTerminalModKey(t *termPane, label string, mod ui.Modifiers) {
 	b := ui.ButtonBase().Style(
-		style.Height(TouchTarget), style.MinWidth(TouchTarget), style.NoShrink(true),
+		style.Height(mobileTerminalKeyHeight), style.MinWidth(TouchTarget), style.NoShrink(true),
 		style.Padding(0, Space8), style.Radius(RadiusControl),
 		style.Align(style.Center), style.Justify(style.Center),
 		style.Pressed(style.Scale(.94)), ui.Animate(colourTransition()),
@@ -276,7 +310,7 @@ func (a *App) mobileTerminalModKey(t *termPane, label string, mod ui.Modifiers) 
 
 func (a *App) mobileTerminalKeysHide(collapsed func() bool) {
 	b := ui.ButtonBase().Style(
-		style.Width(TouchTarget), style.Height(TouchTarget), style.NoShrink(true),
+		style.Width(TouchTarget), style.Height(mobileTerminalKeyHeight), style.NoShrink(true),
 		style.Radius(RadiusPill), style.Align(style.Center), style.Justify(style.Center),
 		style.Pressed(style.Scale(.94)), ui.Animate(colourTransition()),
 	).Label(S("terminal.keys")).Tooltip(S("terminal.keysHide")).KeepFocus()
@@ -361,8 +395,8 @@ type mobileTerminalKey struct {
 
 func (a *App) mobileTerminalKeyButton(t *termPane, k mobileTerminalKey) {
 	b := ui.ButtonBase().Style(
-		style.Grow(1), style.MinWidth(TouchTarget), style.MaxWidth(TouchTarget+Space16),
-		style.Height(TouchTarget), style.NoShrink(true),
+		style.Grow(1), style.Basis(0), style.MinWidth(0),
+		style.Height(mobileTerminalKeyHeight), style.NoShrink(true),
 		style.Padding(0), style.Radius(RadiusControl),
 		style.Align(style.Center), style.Justify(style.Center),
 		style.Background(a.pal.Elevated.Alpha(.55)),
