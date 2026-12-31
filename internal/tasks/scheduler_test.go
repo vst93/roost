@@ -576,17 +576,18 @@ func TestSchedulerNoChangesLandsInReview(t *testing.T) {
 	}
 }
 
-// With a space that does not ask for a human review, a no-change run
-// finishes the task instead of parking it in Review.
-func TestSchedulerNoChangesDoneWithoutHumanReview(t *testing.T) {
+// Auto accept requires file changes: a no-change run cannot be auto accepted,
+// records the failure and falls back to Review for manual acceptance.
+func TestSchedulerNoChangesAutoAcceptFallsBackToReview(t *testing.T) {
 	ctx := context.Background()
 	herdr, sock := newFakeHerdrState(t)
 	st, mod, _ := startScheduler(t, sock)
-	repo, _ := initRepoWithCommit(t)
+	repo, mainBefore := initRepoWithCommit(t)
 
 	sp, err := st.CreateSpace(ctx, Space{
 		Name: "demo", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
-		Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: false, AutoRetry: true,
+		Isolation: "worktree", AutoCommit: true, AutoSchedule: true,
+		HumanReview: false, AutoMerge: true, AutoRetry: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -600,14 +601,65 @@ func TestSchedulerNoChangesDoneWithoutHumanReview(t *testing.T) {
 
 	waitPrompted(t, herdr)
 	herdr.setStatus("idle")
-	waitTaskState(t, st, task.ID, StateDone)
+	waitTaskState(t, st, task.ID, StateReview)
 
 	runs, err := st.ListRuns(ctx, task.ID)
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs = %+v err=%v", runs, err)
 	}
-	if runs[0].State != RunDone {
-		t.Fatalf("run state = %q, want done", runs[0].State)
+	run := runs[0]
+	if run.State != RunDone {
+		t.Fatalf("run state = %q, want done", run.State)
+	}
+	if run.Delivery.Note != AutoAcceptFailedNoChangesNote {
+		t.Fatalf("delivery note = %q, want %q", run.Delivery.Note, AutoAcceptFailedNoChangesNote)
+	}
+	if run.Delivery.Integration != "not_applicable" {
+		t.Fatalf("delivery integration = %q, want not_applicable", run.Delivery.Integration)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main")); got != mainBefore {
+		t.Fatalf("main = %s, want untouched %s", got, mainBefore)
+	}
+}
+
+// Direct mode auto accept also requires file changes and falls back to Review.
+func TestDirectModeNoChangesAutoAcceptFallsBackToReview(t *testing.T) {
+	ctx := context.Background()
+	herdr, sock := newFakeHerdrState(t)
+	st, mod, _ := startScheduler(t, sock)
+	repo, mainBefore := initRepoWithCommit(t)
+
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "direct-empty", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "direct", AutoSchedule: true, AutoCommit: true,
+		HumanReview: false, AutoMerge: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "Direct question")
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+
+	waitPrompted(t, herdr)
+	herdr.setStatus("idle")
+	waitTaskState(t, st, task.ID, StateReview)
+
+	runs, err := st.ListRuns(ctx, task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	if runs[0].Delivery.Note != AutoAcceptFailedNoChangesNote {
+		t.Fatalf("delivery note = %q, want %q", runs[0].Delivery.Note, AutoAcceptFailedNoChangesNote)
+	}
+	if runs[0].Delivery.Integration != "not_applicable" {
+		t.Fatalf("delivery integration = %q, want not_applicable", runs[0].Delivery.Integration)
+	}
+	if got := strings.TrimSpace(gitIn(t, repo, "rev-parse", "HEAD")); got != mainBefore {
+		t.Fatalf("HEAD = %s, want untouched %s", got, mainBefore)
 	}
 }
 

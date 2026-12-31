@@ -127,7 +127,11 @@ func (a *App) taskNextCopy(t *tasksOverview, d tasks.Task) (string, string) {
 	case tasks.StateIntegrating:
 		return S("tasks.next.integrating"), S("tasks.next.integratingHint")
 	case tasks.StateReview:
-		return S("tasks.next.review"), S("tasks.next.reviewHint")
+		hint := S("tasks.next.reviewHint")
+		if last, ok := latestTaskRun(t); ok && strings.TrimSpace(last.Delivery.Note) == tasks.AutoAcceptFailedNoChangesNote {
+			hint = last.Delivery.Note
+		}
+		return S("tasks.next.review"), hint
 	case tasks.StateBlocked:
 		hint := S("tasks.next.blockedHint")
 		if last, ok := latestTaskRun(t); ok {

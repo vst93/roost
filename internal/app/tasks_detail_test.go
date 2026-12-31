@@ -515,6 +515,18 @@ func TestReviewNextStepCardAndButtons(t *testing.T) {
 	}
 }
 
+// A review task whose auto accept failed because nothing changed says so in
+// the next-step card, so the person knows why it is waiting on them.
+func TestReviewNextStepCardShowsAutoAcceptFailure(t *testing.T) {
+	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunDone,
+		Delivery: tasks.Delivery{Integration: "not_applicable", Note: tasks.AutoAcceptFailedNoChangesNote}}}, nil)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(tasks.AutoAcceptFailedNoChangesNote) {
+		t.Fatalf("review card missing auto accept failure hint; texts = %q", tt.Texts())
+	}
+}
+
 // An unmerged candidate cannot be pushed as the target branch yet.
 func TestReviewNextStepCardOffersDelivery(t *testing.T) {
 	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunDone,

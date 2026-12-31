@@ -134,6 +134,14 @@ func autoMergesFeature(t Task, sp Space) bool {
 	return sp.AutoMerge
 }
 
+// noFileChangesNote and AutoAcceptFailedNoChangesNote are delivery notes for
+// runs that changed no files. AutoAcceptFailedNoChangesNote marks a failed
+// auto accept that fell back to waiting for manual review.
+const (
+	noFileChangesNote             = "no file changes"
+	AutoAcceptFailedNoChangesNote = "auto accept failed: no file changes"
+)
+
 func validDelivery(v string) bool {
 	return v == "auto" || v == "manual" || v == "none"
 }

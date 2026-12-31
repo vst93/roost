@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -94,7 +95,14 @@ func TestManyTasksCompleteWithoutLeak(t *testing.T) {
 	ctx := context.Background()
 	repo, _ := initRepoWithCommit(t)
 	herdr, sock := newFakeHerdrState(t)
-	herdr.writeOnPrompt()
+	var prompts int64
+	herdr.onPrompt = func(string) {
+		n := atomic.AddInt64(&prompts, 1)
+		name := fmt.Sprintf("agent-change-%d.txt", n)
+		if err := os.WriteFile(filepath.Join(herdr.lastCwd, name), []byte("x"), 0o644); err != nil {
+			panic(err)
+		}
+	}
 	st, mod, _ := startScheduler(t, sock)
 
 	sp, err := st.CreateSpace(ctx, Space{
