@@ -165,6 +165,12 @@ func taskAttachmentDraftSignature(list []core.Attachment) string {
 
 func (a *App) taskAttachButton(dst *[]core.Attachment, size float32) {
 	label := S("tasks.attach")
+	if a.phone() {
+		button := a.tasksPhonePillButton("paperclip", label, label, size, 12, false)
+		button = button.Tooltip(S("tasks.attachHint"))
+		button.OnClick(func() { a.pickTaskAttachments(dst) })
+		return
+	}
 	button := ui.ButtonBase().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label).Tooltip(S("tasks.attachHint")).FocusRing(true)
 	button.OnClick(func() { a.pickTaskAttachments(dst) })
 	button = withGlassMaterial(button, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())

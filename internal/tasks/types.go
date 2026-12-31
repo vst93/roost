@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/vst93/roost/internal/core"
 )
 
 // State is where a task sits in its lifecycle.
@@ -195,19 +197,22 @@ type Task struct {
 	// base. It is read-only: task reads fill it when git artifacts are
 	// available, writes ignore it, and zero is omitted.
 	HasChanges bool `json:"has_changes,omitempty"`
-	// Usage is the task's cumulative token accounting, summed from its runs
-	// and their agent sessions. It is read-only: task reads fill it on the
-	// detail endpoint, writes ignore it, and zero is omitted.
-	Usage     *TokenUsage `json:"usage,omitempty"`
-	Revision  int64       `json:"revision"`
-	CreatedAt time.Time   `json:"created_at"`
-	UpdatedAt time.Time   `json:"updated_at"`
+	// Usage is the task's cumulative token accounting across its distinct
+	// agent sessions, filled by task detail reads. Writes ignore it.
+	Usage *core.TokenUsage `json:"usage,omitempty"`
+	// UsageCostUSD is the estimated task cost from the server's locally
+	// configured model prices, when known. Read-only; clients with their own
+	// token price settings prefer those.
+	UsageCostUSD *float64  `json:"usage_cost_usd,omitempty"`
+	Revision     int64     `json:"revision"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
-// TokenUsage is a task run's or task's cumulative token accounting, split
-// into the buckets providers bill. Input excludes cache reads and writes;
-// Output includes Reasoning, so Total counts every token once. CostUSD is the
-// estimated spend when model prices were available.
+// TokenUsage is a run's cumulative token accounting snapshot, split into the
+// buckets providers bill. Input excludes cache reads and writes; Output
+// includes Reasoning, so total() counts every token once. CostUSD is the
+// estimated spend when the server's model catalog had prices configured.
 type TokenUsage struct {
 	Input      int64   `json:"input,omitempty"`
 	Output     int64   `json:"output,omitempty"`
@@ -223,6 +228,14 @@ func (u TokenUsage) total() int64 {
 
 func (u TokenUsage) empty() bool {
 	return u.total() <= 0 && u.Reasoning <= 0 && u.CostUSD <= 0
+}
+
+func (u TokenUsage) coreUsage() core.TokenUsage {
+	return core.TokenUsage{
+		Input: u.Input, Output: u.Output,
+		CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
+		Reasoning: u.Reasoning,
+	}
 }
 
 func (u *TokenUsage) add(v TokenUsage) {
@@ -292,8 +305,8 @@ type Run struct {
 	Workspace Workspace  `json:"workspace"`
 	Delivery  Delivery   `json:"delivery"`
 	// Usage is the cumulative token accounting of the agent session this run
-	// used at its last observation; TaskUsage combines runs so a reused
-	// session is counted once.
+	// used at its last observation; storedTaskTokenUsage combines runs so a
+	// reused session is counted once.
 	Usage     *TokenUsage `json:"usage,omitempty"`
 	Error     string      `json:"error"`
 	CreatedAt time.Time   `json:"created_at"`

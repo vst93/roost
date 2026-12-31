@@ -70,14 +70,14 @@ func TestTaskTokenUsageCountsReusedSessionOnce(t *testing.T) {
 		{ID: "r3", Session: SessionRef{Agent: "pi", Session: "/tmp/s2.jsonl"}, Usage: &TokenUsage{Input: 70, Output: 10, CostUSD: 0.5}},
 		{ID: "r4", Session: SessionRef{Agent: "acp"}, Usage: &TokenUsage{Input: 5, Output: 5}},
 	}
-	got := taskTokenUsage(runs)
+	got := storedTaskTokenUsage(runs)
 	if got == nil {
 		t.Fatal("no total usage")
 	}
 	if got.Input != 375 || got.Output != 65 || math.Abs(got.CostUSD-0.5) > 1e-9 {
 		t.Fatalf("task usage = %+v", got)
 	}
-	if nilTotal := taskTokenUsage([]Run{{ID: "r5"}}); nilTotal != nil {
+	if nilTotal := storedTaskTokenUsage([]Run{{ID: "r5"}}); nilTotal != nil {
 		t.Fatalf("empty runs usage = %+v", nilTotal)
 	}
 }
@@ -130,8 +130,8 @@ func TestRunUsagePersistsAndDetailAggregatesIt(t *testing.T) {
 	if resp.Task.Usage == nil || resp.Task.Usage.Input != 250 || resp.Task.Usage.Output != 40 || resp.Task.Usage.CacheRead != 30 || resp.Task.Usage.CacheWrite != 5 {
 		t.Fatalf("detail usage = %+v", resp.Task.Usage)
 	}
-	if math.Abs(resp.Task.Usage.CostUSD-0.03) > 1e-9 {
-		t.Fatalf("detail cost = %v, want 0.03", resp.Task.Usage.CostUSD)
+	if resp.Task.UsageCostUSD == nil || math.Abs(*resp.Task.UsageCostUSD-0.03) > 1e-9 {
+		t.Fatalf("detail cost = %v, want 0.03", resp.Task.UsageCostUSD)
 	}
 	_ = r2
 }

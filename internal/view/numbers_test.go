@@ -33,21 +33,3 @@ func TestTokensExactKeepsEveryDigit(t *testing.T) {
 		t.Errorf("TokensExact(12431) = %q", got)
 	}
 }
-
-func TestCostUSDKeepsTinySpendReadable(t *testing.T) {
-	for _, c := range []struct {
-		v    float64
-		want string
-	}{
-		{0, "$0.00"},
-		{-1, "$0.00"},
-		{0.0000002, "<$0.000001"},
-		{0.000012, "$0.000012"},
-		{0.0123, "$0.0123"},
-		{1.234, "$1.23"},
-	} {
-		if got := CostUSD(c.v); got != c.want {
-			t.Errorf("CostUSD(%v) = %q, want %q", c.v, got, c.want)
-		}
-	}
-}

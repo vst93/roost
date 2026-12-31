@@ -504,8 +504,8 @@ func TestFollowUpRunningOffersSteerAndComment(t *testing.T) {
 	mu.Unlock()
 }
 
-// Editing a backlog task from the detail form patches title and priority,
-// closes the form and reloads the detail with the new values.
+// Editing a backlog task from the detail form patches title, body and
+// priority, closes the form and reloads the detail with the new values.
 func TestTaskEditForm(t *testing.T) {
 	st, err := tasks.Open(filepath.Join(t.TempDir(), "tasks.db"))
 	if err != nil {
@@ -519,7 +519,7 @@ func TestTaskEditForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := st.CreateTask(ctx, tasks.Task{SpaceID: space.ID, Title: "before"})
+	task, err := st.CreateTask(ctx, tasks.Task{SpaceID: space.ID, Title: "before", Body: "before body"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -568,16 +568,32 @@ func TestTaskEditForm(t *testing.T) {
 		t.Fatalf("edit form missing its fields; texts = %q", tt.Texts())
 	}
 	a.tasks.tf.Title = "after"
+	a.tasks.tf.Body = "after body"
 	a.tasks.tf.Priority = "3"
 	a.saveTaskEdit()
 	waitForApp(t, a, func() bool {
-		return !a.tasks.taskEdit && a.tasks.detail != nil && a.tasks.detail.Title == "after"
+		return !a.tasks.taskEdit && a.tasks.detail != nil && a.tasks.detail.Title == "after" && a.tasks.detail.Body == "after body"
 	})
 	if a.tasks.tf != nil {
 		t.Fatal("edit form state not cleared")
 	}
-	if a.tasks.detail.Title != "after" || a.tasks.detail.Priority != 3 {
-		t.Fatalf("detail = %+v, want title after and priority 3", a.tasks.detail)
+	if a.tasks.detail.Title != "after" || a.tasks.detail.Body != "after body" || a.tasks.detail.Priority != 3 {
+		t.Fatalf("detail = %+v, want title after, body after body and priority 3", a.tasks.detail)
+	}
+	tt = ui.NewTester(a.View, 1240, 1100)
+	tt.Frame()
+	if !tt.HasText("after body") {
+		t.Fatalf("detail timeline still shows the old body; texts = %q", tt.Texts())
+	}
+	if tt.HasText("before body") {
+		t.Fatalf("detail timeline kept the pre-edit body; texts = %q", tt.Texts())
+	}
+	stored, err := st.GetTask(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Body != "after body" || stored.Title != "after" || stored.Priority != 3 {
+		t.Fatalf("stored task = %+v, want edited values", stored)
 	}
 	a.closeTasks()
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -389,6 +390,11 @@ func (a *App) generalFields(s store.Settings) {
 			})
 		})
 	})
+	a.preferenceSection(S("settings.tokenPricing"), func() {
+		a.preferenceGroup(func() {
+			a.tokenPricingFields(s.TokenPricing)
+		})
+	})
 	a.preferenceSection(S("about.updates"), func() {
 		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
 			a.preferenceSwitchHint(S("update.autoCheck"), S("update.autoCheckHint"), s.UpdateAutoCheck, func(on bool) {
@@ -721,4 +727,67 @@ func maskRelayToken(tok string) string {
 		return "••••••••" + tok[len(tok)-4:]
 	}
 	return "••••••••"
+}
+
+func priceFieldValue(v float64) string {
+	if v <= 0 {
+		return ""
+	}
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+func parsePriceField(raw string) (float64, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, true
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	return v, true
+}
+
+// tokenPricingFields edits the optional per-million-token prices used to
+// estimate task costs. Prices stay local to the window; task services only
+// report token counts.
+func (a *App) tokenPricingFields(p store.TokenPricing) {
+	fields := []struct {
+		labelKey string
+		sig      *ui.Signal[string]
+	}{
+		{"settings.tokenPricingInput", ui.NewSignal(priceFieldValue(p.Input))},
+		{"settings.tokenPricingOutput", ui.NewSignal(priceFieldValue(p.Output))},
+		{"settings.tokenPricingCacheRead", ui.NewSignal(priceFieldValue(p.CacheRead))},
+		{"settings.tokenPricingCacheWrite", ui.NewSignal(priceFieldValue(p.CacheWrite))},
+	}
+	ui.Column().Style(style.Width(style.Fill), style.Padding(Space8, 0), style.Gap(Space8)).Children(func() {
+		for _, f := range fields {
+			label := S(f.labelKey)
+			ui.Row().Style(style.MinHeight(44), style.Align(style.Center), style.Gap(Space12)).Children(func() {
+				ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0))
+				in := a.phoneFieldInput(a.textInput(f.sig))
+				in.Placeholder("0")
+				in.Element = in.Element.Style(style.Width(120), style.NoShrink(true), style.Height(TouchTarget), style.Padding(0, Space12), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()), style.Radius(RadiusCard))
+				in.Label(label)
+			})
+		}
+		ui.Text(S("settings.tokenPricingHint")).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.LineHeight(1.4))
+		a.settingsButton(S("settings.tokenPricingSave")).OnClick(func() {
+			var prices [4]float64
+			for i, f := range fields {
+				v, ok := parsePriceField(f.sig.Get())
+				if !ok {
+					a.toastErr(S("settings.tokenPricingInvalid"))
+					return
+				}
+				prices[i] = v
+			}
+			a.setSettings(func(st *store.Settings) {
+				st.TokenPricing = store.TokenPricing{
+					Input: prices[0], Output: prices[1], CacheRead: prices[2], CacheWrite: prices[3],
+				}
+			})
+		})
+	})
 }

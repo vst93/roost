@@ -57,21 +57,3 @@ func Bytes(n int64) string {
 		return trimZero(float64(n)/(1000*1000*1000)) + " GB"
 	}
 }
-
-// CostUSD formats an estimated spend in US dollars: cents for ordinary
-// amounts, more decimals when the amount is tiny so a cheap run does not read
-// as free.
-func CostUSD(v float64) string {
-	switch {
-	case v <= 0:
-		return "$0.00"
-	case v < 0.000001:
-		return "<$0.000001"
-	case v < 0.01:
-		return fmt.Sprintf("$%.6f", v)
-	case v < 1:
-		return fmt.Sprintf("$%.4f", v)
-	default:
-		return fmt.Sprintf("$%.2f", v)
-	}
-}

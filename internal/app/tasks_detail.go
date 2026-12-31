@@ -234,8 +234,10 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 		if a.phone() {
-			// Phone actions stay in one tight line: the forward action is
-			// worded, while session/log shortcuts shrink to icon keys.
+			// Phone actions all share the worded button form: session and log
+			// shortcuts are complex enough that a bare chat/terminal glyph on
+			// a phone left people guessing, and icon keys looked out of place
+			// beside the worded primary and cancel actions.
 			if action != "" {
 				if t.busy {
 					label = S("tasks.action.busy")
@@ -259,13 +261,14 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 				})
 			}
 			if d.State == tasks.StateBlocked && last != nil && last.ID != "" && t.detailTab != "runs" {
-				a.glassIconSquare("terminal", S("tasks.run.log"), a.actionSize()).OnClick(func() {
+				lb := a.button(S("tasks.run.log")).Disabled(t.busy).Style(s.FontSize(12))
+				lb.OnClick(func() {
 					t.expandedRun = last.ID
 					a.selectDetailTab("runs")
 				})
 			}
 			if last != nil && last.Workspace.WorkspaceID != "" {
-				ob := a.glassIconSquare("chat", S("tasks.action.openSession"), a.actionSize()).Disabled(t.busy)
+				ob := a.button(S("tasks.action.openSession")).Disabled(t.busy).Style(s.FontSize(12))
 				ob.OnClick(func() {
 					if t.busy {
 						return
@@ -276,7 +279,7 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 			if last != nil && last.Workspace.WorkspaceID != "" &&
 				last.State != tasks.RunRunning && last.State != tasks.RunStarting && last.State != tasks.RunQueued {
 				if _, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID); ok {
-					cb := a.glassIconSquare("close", S("tasks.action.closeSession"), a.actionSize()).Disabled(t.busy)
+					cb := a.button(S("tasks.action.closeSession")).Disabled(t.busy).Style(s.FontSize(12))
 					cb.OnClick(func() {
 						if t.busy {
 							return
@@ -779,18 +782,24 @@ func (a *App) taskEventBody(t *tasksOverview, ev tasks.Event) string {
 	return ""
 }
 
-// taskCreatedText is what the task said when it was filed: the whole
-// description, which the timeline is the only place to read back. Events
-// recorded before the payload carried a body fall back to the open task's own
-// text, and a task filed without one keeps the title it was given.
+// taskCreatedText is the task's description in the timeline: the whole body,
+// which is the only place the detail view reads it back. An edited task's body
+// changes after the created event was recorded, so the open task's current
+// body wins over the original payload; a cleared body on a revised task drops
+// the old description instead of showing stale text. Events recorded before
+// the payload carried a body keep using the open task too, and a task filed
+// without one keeps the title it was given.
 func (a *App) taskCreatedText(t *tasksOverview, ev tasks.Event) string {
-	if body := strings.TrimSpace(payloadField(ev.Payload, "body")); body != "" {
-		return body
-	}
 	if t.detail != nil && t.detail.ID == ev.TaskID {
 		if body := strings.TrimSpace(t.detail.Body); body != "" {
 			return body
 		}
+		if t.detail.Revision > 1 {
+			return payloadField(ev.Payload, "title")
+		}
+	}
+	if body := strings.TrimSpace(payloadField(ev.Payload, "body")); body != "" {
+		return body
 	}
 	return payloadField(ev.Payload, "title")
 }

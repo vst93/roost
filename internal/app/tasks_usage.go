@@ -6,98 +6,110 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/tasks"
 	"github.com/vst93/roost/internal/view"
 )
 
-// taskUsageCore converts a task's API usage into the shared token accounting
-// the usage bar and legend already understand.
-func taskUsageCore(u tasks.TokenUsage) core.TokenUsage {
-	return core.TokenUsage{
-		Input: u.Input, Output: u.Output,
-		CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
-		Reasoning: u.Reasoning,
+// taskUsageBucket is one row of the task usage breakdown with the colour its
+// bar segment and legend dot share.
+type taskUsageBucket struct {
+	label  string
+	tokens int64
+	color  s.Color
+}
+
+// taskUsageBuckets splits a task's cumulative counters into the buckets a
+// provider bills, keeping zero buckets visible so the breakdown always names
+// input, output and both cache directions.
+func (a *App) taskUsageBuckets(u core.TokenUsage) []taskUsageBucket {
+	reasoning := min(u.Reasoning, u.Output)
+	if reasoning < 0 {
+		reasoning = 0
+	}
+	buckets := []taskUsageBucket{
+		{S("composer.usageInput"), u.Input, a.pal.ScreenTones[0]},
+		{S("composer.usageOutput"), u.Output - reasoning, a.pal.ScreenTones[1]},
+		{S("composer.usageCacheRead"), u.CacheRead, a.pal.ScreenTones[2]},
+		{S("composer.usageCacheWrite"), u.CacheWrite, a.pal.ScreenTones[3]},
+	}
+	if reasoning > 0 {
+		buckets = append(buckets, taskUsageBucket{S("composer.usageReasoning"), reasoning, a.pal.ScreenTones[5]})
+	}
+	return buckets
+}
+
+// formatTokenCost writes an estimated cost in USD: four decimals under a cent
+// so a small task does not read as free, then two decimals once it matters.
+func formatTokenCost(v float64) string {
+	switch {
+	case v <= 0:
+		return "$0"
+	case v < 0.01:
+		return fmt.Sprintf("$%.4f", v)
+	case v < 1:
+		return fmt.Sprintf("$%.3f", v)
+	default:
+		return fmt.Sprintf("$%.2f", v)
 	}
 }
 
-// taskDetailUsage is the task detail's token usage card: one summary line
-// with the total (and estimated cost when model prices are configured), and
-// a folded breakdown by bucket that expands on a click.
+// taskDetailUsage is the collapsible token-usage card on the task detail page:
+// the task's total and optional estimated cost stay on the header when folded,
+// and the expanded body shows the proportional bar and each token bucket.
 func (a *App) taskDetailUsage(t *tasksOverview) {
-	if t == nil || t.detail == nil || t.detail.Usage == nil {
+	d := t.detail
+	if d == nil || d.Usage == nil || d.Usage.Empty() {
 		return
 	}
-	u := *t.detail.Usage
-	total := u.Input + u.Output + u.CacheRead + u.CacheWrite
-	if total <= 0 && u.Reasoning <= 0 && u.CostUSD <= 0 {
-		return
+	u := *d.Usage
+	total := u.Total()
+	cost, priced := a.settings.Get().TokenPricing.Cost(u)
+	costHint := S("tasks.usage.cost")
+	if !priced && d.UsageCostUSD != nil && *d.UsageCostUSD > 0 {
+		cost, priced = *d.UsageCostUSD, true
+		costHint = S("tasks.usage.costHint")
 	}
-	slices := a.usageSlices(taskUsageCore(u))
-	header := func() {
-		b := ui.ButtonBase().Label(S("tasks.usage.title")).FocusRing(true).Style(
-			s.Width(s.Fill), s.Padding(Space8, Space12), s.Gap(Space8), s.Align(s.Center),
-			s.Radius(RadiusControl),
-			s.Hover(s.Background(a.pal.hoverWash())), s.Pressed(s.Background(a.pal.pressWash())),
-			ui.Animate(colourTransition()),
-		)
-		b.Children(func() {
-			chevron := "chevron-right"
-			if t.usageOpen {
-				chevron = "chevron-down"
-			}
-			ui.Icon(icon(chevron)).Style(s.Width(Space12), s.Height(Space12), s.TextColor(a.pal.Text2), s.NoShrink(true))
-			ui.Icon(icon("context")).Style(s.Width(Space12), s.Height(Space12), s.TextColor(a.pal.Text3), s.NoShrink(true))
-			ui.Text(S("tasks.usage.title")).Style(s.FontSize(FontLabel), s.FontWeight(s.Bold), s.TextColor(a.pal.Text3))
-			ui.Box().Style(s.Grow(1))
-			if total > 0 {
-				ui.Text(fmt.Sprintf("%s %s", view.Tokens(int(total)), S("composer.usageTokens"))).Style(
-					s.FontSize(FontBodySm), s.FontWeight(s.Medium), s.TextColor(a.pal.Text),
-				).Tooltip(fmt.Sprintf(S("composer.usageExact"), view.TokensExact(int(total))))
-			}
-			if u.CostUSD > 0 {
-				ui.Text(view.CostUSD(u.CostUSD)).Style(
-					s.FontSize(FontLabel), s.FontWeight(s.Medium), s.TextColor(a.pal.Text),
-				).Tooltip(S("tasks.usage.costHint"))
-			}
-		})
-		b.OnClick(func() {
-			t.usageOpen = !t.usageOpen
-			a.refresh()
-		})
-	}
+
 	card := ui.Column().Style(
-		s.Width(s.Fill), s.Radius(RadiusCard), s.Overflow(s.Clip),
-		s.Background(a.pal.tasksCardFill()),
-		s.BorderWidth(1), s.BorderColor(a.pal.Hairline.Alpha(.55)),
+		s.Width(s.Fill), s.Radius(RadiusCard), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
+		s.Background(a.pal.tasksCardFill()), s.Overflow(s.Clip),
 	)
 	card.Children(func() {
-		header()
-		if !t.usageOpen {
+		toggle := ui.ButtonBase().Key("task-usage-toggle").Label(S("tasks.usage")).Style(
+			s.Width(s.Fill), s.Padding(Space8, Space12), s.Gap(Space8), s.Align(s.Center),
+			s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
+		)
+		toggle.OnClick(func() {
+			t.usageCollapsed = !t.usageCollapsed
+			a.refresh()
+		})
+		toggle.Children(func() {
+			chevron := "chevron-down"
+			if t.usageCollapsed {
+				chevron = "chevron-right"
+			}
+			ui.Icon(icon(chevron)).Style(s.Width(Space12), s.Height(Space12), s.TextColor(a.pal.Text2), s.NoShrink(true))
+			ui.Text(S("tasks.usage")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.NoShrink(true))
+			ui.Text(view.Tokens(int(total))).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text)).Tooltip(fmt.Sprintf(S("composer.usageExact"), view.TokensExact(int(total))))
+			ui.Text(S("composer.usageTokens")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0))
+			if priced {
+				ui.Text(formatTokenCost(cost)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.NoShrink(true)).Tooltip(costHint)
+			}
+		})
+		if t.usageCollapsed {
 			return
 		}
-		ui.Column().Style(s.Width(s.Fill), s.Padding(0, Space12, Space12, Space12), s.Gap(Space8)).Children(func() {
-			if total > 0 {
-				a.usageBar(slices, total)
-			}
-			if len(slices) > 0 && total > 0 {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(Space8), s.Wrap(true), s.Align(s.Center)).Children(func() {
-					for _, sl := range slices {
-						pct := contextPercentText(float64(sl.tokens) / float64(total))
-						ui.Row().Style(s.Gap(Space4), s.Align(s.Center)).Children(func() {
-							ui.Box().Style(s.Width(8), s.Height(8), s.Radius(RadiusPill), s.Background(sl.color), s.NoShrink(true))
-							ui.Text(fmt.Sprintf("%s %s · %s", sl.label, view.Tokens(int(sl.tokens)), pct)).Style(
-								s.FontSize(FontLabel), s.TextColor(a.pal.Text2),
-							)
-						})
-					}
-				})
-			}
-			if u.CostUSD > 0 {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-					ui.Text(S("tasks.usage.cost")).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text3))
-					ui.Text(view.CostUSD(u.CostUSD)).Style(s.FontSize(FontBodySm), s.FontWeight(s.Medium), s.TextColor(a.pal.Text))
-					ui.Text(S("tasks.usage.costHint")).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text3), s.MaxLines(2))
-				})
+		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8), s.Padding(0, Space12, Space12, Space12)).Children(func() {
+			a.usageBar(a.usageSlices(u), total)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(Space12), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				for _, b := range a.taskUsageBuckets(u) {
+					ui.Row().Style(s.Gap(Space4), s.Align(s.Center)).Children(func() {
+						ui.Box().Style(s.Width(8), s.Height(8), s.Radius(RadiusPill), s.Background(b.color), s.NoShrink(true))
+						ui.Text(fmt.Sprintf("%s %s", b.label, view.Tokens(int(b.tokens)))).Style(s.FontSize(11), s.TextColor(a.pal.Text2)).Tooltip(view.TokensExact(int(b.tokens)))
+					})
+				}
+			})
+			if priced {
+				ui.Text(S("tasks.usage.cost")+": "+formatTokenCost(cost)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 			}
 		})
 	})

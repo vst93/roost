@@ -440,9 +440,6 @@ type tasksOverview struct {
 	earlierEvents int
 	expandedRun   string
 	expandedEvent int64
-	// usageOpen is whether the detail's token usage card shows its bucket
-	// breakdown. The card stays folded to a single summary line by default.
-	usageOpen bool
 	// copyEvent is the timeline entry whose phone copy button is showing after
 	// a long press, and copyText is its whole text; zero and empty for none.
 	copyEvent int64
@@ -454,23 +451,24 @@ type tasksOverview struct {
 	// detailTab is the open detail's tab: "" or "activity", "changes", or
 	// "runs". changes holds the latest TaskChanges read for the open task,
 	// and patch is the expanded file's diff named by patchPath.
-	detailTab    string
-	diffMode     string
-	changes      *tasks.TaskChanges
-	changesErr   string
-	changesRev   uint64
-	changesBusy  bool
-	patchRev     uint64
-	patchBusy    bool
-	patchVersion uint64
-	patch        string
-	patchErr     string
-	patchLoaded  bool
-	patchPath    string
-	busy         bool
-	actionErr    string
-	sessionHint  string
-	sessionRev   uint64
+	detailTab      string
+	usageCollapsed bool
+	diffMode       string
+	changes        *tasks.TaskChanges
+	changesErr     string
+	changesRev     uint64
+	changesBusy    bool
+	patchRev       uint64
+	patchBusy      bool
+	patchVersion   uint64
+	patch          string
+	patchErr       string
+	patchLoaded    bool
+	patchPath      string
+	busy           bool
+	actionErr      string
+	sessionHint    string
+	sessionRev     uint64
 
 	// Composer in the detail view: the message being typed. What sending it
 	// does comes from the task's state (see followActionFor).
@@ -523,6 +521,10 @@ type tasksOverview struct {
 	// Edit form: taskEdit swaps the detail body for tf's fields.
 	taskEdit bool
 	tf       *taskForm
+
+	// Duplicate action: duplicate holds the copy dialog or an in-flight
+	// copy; nil when idle.
+	duplicate *taskDuplicateState
 
 	// boardColsPanel is the open state of the board display popover.
 	boardColsPanel *ui.Signal[bool]
@@ -1032,6 +1034,7 @@ func (a *App) closeTasks() {
 	}
 	a.tasks.sessionRev++
 	a.tasks.pendingSession = nil
+	a.tasks.duplicate = nil
 	a.taskBulkReset(a.tasks)
 	a.tasks.rev++
 	if a.screen.Peek() == ScreenTasks {
@@ -1049,6 +1052,8 @@ func (a *App) backTasks() {
 		return
 	}
 	switch {
+	case t.duplicate != nil && t.duplicate.open && !t.duplicate.busy:
+		a.closeTaskDuplicate()
 	case t.af != nil && !t.af.busy:
 		a.closeAgentForm()
 	case t.sf != nil && !t.sf.busy:
@@ -1502,6 +1507,7 @@ func (a *App) openTaskDetail(id string) {
 	}
 	t.pendingSession = nil
 	a.taskBulkReset(t)
+	t.duplicate = nil
 	t.task = id
 	t.sessionRev++
 	t.followUp = ""
@@ -1519,12 +1525,12 @@ func (a *App) openTaskDetail(id string) {
 	t.moveState = ""
 	t.moveSig = nil
 	t.detailTab = "activity"
+	t.usageCollapsed = false
 	t.detailExplain = tasks.TaskExplain{}
 	t.eventFilter = ""
 	t.earlierEvents = 0
 	t.expandedRun = ""
 	t.expandedEvent = 0
-	t.usageOpen = false
 	t.copyEvent = 0
 	t.copyText = ""
 	t.changes = nil
@@ -1995,6 +2001,7 @@ func (a *App) closeTaskDetail() {
 		return
 	}
 	t.detailRev++
+	t.duplicate = nil
 	t.task = ""
 	t.detail = nil
 	t.runs = nil
@@ -2430,20 +2437,38 @@ func (a *App) agentIDByLabel(t *tasksOverview, shown string) (string, bool) {
 	return "", false
 }
 
-// tasksChip is a pill that reads as one choice among a row of them.
-func (a *App) tasksChip(label string, active bool, onClick func()) {
+// tasksToolbarHeight is the shared height of the desktop task toolbar's pill
+// controls: filter chips, the sort trigger and the board-display trigger.
+const tasksToolbarHeight float32 = 32
+
+// tasksToolbarPill is one pill-shaped control of the desktop task toolbar.
+// Filter chips and the sort/display triggers share one shape, fill and type so
+// the row reads as a set of peer buttons instead of a chip row beside a text
+// field.
+func (a *App) tasksToolbarPill(accessible, text, iconName string, active bool) ui.Element {
 	ink, bg, hover, press := a.pal.Text2, a.pal.tasksCardFill(), a.pal.tasksCardHoverFill(), a.pal.tasksCardPressFill()
 	if active {
 		ink, bg, hover, press = a.pal.AccentText, a.pal.AccentTint, a.pal.AccentTint, a.pal.AccentTint
 	}
 	b := ui.ButtonBase().Style(
-		s.Padding(Space4, Space12), s.Radius(RadiusPill), s.Background(bg),
-		s.Hover(s.Background(hover)), s.Pressed(s.Background(press)), ui.Animate(colourTransition()),
-	).Label(label)
+		s.Height(tasksToolbarHeight), s.MinHeight(tasksToolbarHeight),
+		s.Padding(0, Space12), s.Gap(Space4), s.Radius(RadiusPill),
+		s.Background(bg), s.Hover(s.Background(hover)), s.Pressed(s.Background(press)),
+		ui.Animate(colourTransition()),
+	).Label(accessible)
 	b.FocusRing(true)
 	b.Children(func() {
-		ui.Text(label).Style(s.FontSize(FontLabel), s.TextColor(ink), s.SingleLine(true))
+		if iconName != "" {
+			ui.Icon(icon(iconName)).Style(s.Width(12), s.Height(12), s.TextColor(ink), s.NoShrink(true))
+		}
+		ui.Text(text).Style(s.FontSize(FontLabel), s.FontWeight(s.Medium), s.TextColor(ink), s.SingleLine(true), s.NoShrink(true))
 	})
+	return b
+}
+
+// tasksChip is a pill that reads as one choice among a row of them.
+func (a *App) tasksChip(label string, active bool, onClick func()) {
+	b := a.tasksToolbarPill(label, label, "", active)
 	b.OnClick(onClick)
 }
 
@@ -2634,16 +2659,30 @@ func (a *App) tasksWindowView() {
 			).IgnoreInput(true)
 			return box.Style(ui.LiveOpacity(func() float32 { return progress.Get() }))
 		}
-		panelStyle := []s.Attr{
-			s.Width(s.Fill), s.Height(s.Fill),
-			s.Radius(RadiusPanel), s.Gap(0),
-			s.Overflow(s.Clip),
+		// While the window zooms, its corner radius is divided by the pose's
+		// scale so the rounded corner keeps its on-screen size instead of
+		// shrinking with the window, which left the first and last frames
+		// looking square. The zooming skeleton is inset from the edges and
+		// the glass material already rounds its own shell, so the moving panel
+		// skips Overflow(Clip): a rounded clip under a scale pose makes the GPU
+		// renderer rasterize a full-window mask every frame.
+		panelBase := []s.Attr{
+			s.Width(s.Fill), s.Height(s.Fill), s.Gap(0),
+		}
+		zoomRadius := func() float32 {
+			return tasksZoomRadius(progress.Get(), from, x0, y0, pw, ph)
+		}
+		zoomPanelStyle := func() []s.Attr {
+			return append(append([]s.Attr{}, panelBase...), s.Radius(zoomRadius))
+		}
+		settledPanelStyle := func() []s.Attr {
+			return append(append([]s.Attr{}, panelBase...), s.Radius(RadiusPanel), s.Overflow(s.Clip))
 		}
 		if closing {
 			ui.Overlay(func() {
 				scrim()
 				win := zoomWin(func() {
-					panel := ui.Column().Style(panelStyle...).Material(a.pal.tasksWindowGlass()).Role(ui.RoleDialog).Label(S("tasks.title"))
+					panel := ui.Column().Style(zoomPanelStyle()...).Material(a.pal.tasksWindowGlass()).Role(ui.RoleDialog).Label(S("tasks.title"))
 					panel.Style(s.Shadow(s.BoxShadow{}))
 					panel.Children(func() {
 						a.tasksZoomSkeleton()
@@ -2661,7 +2700,11 @@ func (a *App) tasksWindowView() {
 				ui.DynamicOn(func() bool {
 					return progress.Settled()
 				}, func(settled bool) {
-					panel := ui.Column().Style(panelStyle...).Material(a.pal.tasksWindowGlass()).Role(ui.RoleDialog).Label(S("tasks.title"))
+					style := zoomPanelStyle()
+					if settled {
+						style = settledPanelStyle()
+					}
+					panel := ui.Column().Style(style...).Material(a.pal.tasksWindowGlass()).Role(ui.RoleDialog).Label(S("tasks.title"))
 					panel.Style(s.Shadow(s.BoxShadow{}))
 					panel.Children(func() {
 						if !settled {
@@ -2757,6 +2800,32 @@ func tasksZoomTransform(progress float32, from ui.Rect, x0, y0, pw, ph float32) 
 		ScaleY:  start.ScaleY + (1-start.ScaleY)*progress,
 		OriginX: s.Frac(0), OriginY: s.Frac(0),
 	}
+}
+
+// tasksZoomRadius is the window panel's corner radius during the zoom, in the
+// window's unscaled DIPs. The pose scales the panel, so a fixed RadiusPanel
+// would scale down with it: at the entry end of the motion (ScaleX/ScaleY
+// around 0.05) the corner drew under a pixel tall and the window read as a
+// sharp rectangle. This divides a target on-screen radius, easing from the
+// entry's pill radius to RadiusPanel, by the pose's smaller scale, and keeps
+// it within half the window's short side.
+func tasksZoomRadius(progress float32, from ui.Rect, x0, y0, pw, ph float32) float32 {
+	progress = min(max(progress, 0), 1)
+	entry := from.H / 2
+	if entry <= 0 {
+		entry = RadiusPanel
+	}
+	want := entry + (RadiusPanel-entry)*progress
+	pose := tasksZoomTransform(progress, from, x0, y0, pw, ph)
+	scale := min(pose.ScaleX, pose.ScaleY)
+	if scale <= 0 {
+		return RadiusPanel
+	}
+	r := want / scale
+	if half := min(pw, ph) / 2; half > 0 {
+		r = min(r, half)
+	}
+	return max(r, 0)
 }
 
 // tasksZoomSkeleton is the light stand-in shown while the window zooms: the
@@ -3063,7 +3132,7 @@ func (a *App) tasksSignature() string {
 		}
 	}
 	fmt.Fprintf(&b, "dt:%s:%s:%s:%s:%d:%s|", t.detailTab, t.diffMode, t.changesErr, t.patchPath, t.patchVersion, t.patchErr)
-	fmt.Fprintf(&b, "history:%s:%d:%s:%d:%d:%t:%t:%t|", t.eventFilter, t.earlierEvents, t.expandedRun, t.expandedEvent, t.copyEvent, t.copyText != "", t.patchLoaded, t.usageOpen)
+	fmt.Fprintf(&b, "history:%s:%d:%s:%d:%d:%t:%t|", t.eventFilter, t.earlierEvents, t.expandedRun, t.expandedEvent, t.copyEvent, t.copyText != "", t.patchLoaded)
 	if t.changes != nil {
 		c := t.changes
 		fmt.Fprintf(&b, "ch:%t:%s:%s:%t:%s:%d:%d|", c.Git, c.Branch, c.Integration, c.Truncated, c.Note, len(c.Files), len(c.Commits))
@@ -3077,9 +3146,14 @@ func (a *App) tasksSignature() string {
 	if t.detail != nil {
 		fmt.Fprintf(&b, "why:%s:%s|", t.detailExplain.BlockedReason, strings.Join(t.detailExplain.DepsBlocking, ","))
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
+		fmt.Fprintf(&b, "tu:%t:", t.usageCollapsed)
 		if u := t.detail.Usage; u != nil {
-			fmt.Fprintf(&b, "tu:%d:%d:%d:%d:%d:%.6f;", u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning, u.CostUSD)
+			fmt.Fprintf(&b, "%d/%d/%d/%d/%d", u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning)
 		}
+		if c := t.detail.UsageCostUSD; c != nil {
+			fmt.Fprintf(&b, ":%.6f", *c)
+		}
+		b.WriteByte('|')
 	}
 	for _, r := range t.runs {
 		fmt.Fprintf(&b, "r:%s:%s:%s:%s:%t:%t:%s:%s;", r.ID, r.State, r.Delivery.CandidateSHA, r.Delivery.Integration, r.Delivery.BranchPushed, r.Delivery.Pushed, r.Workspace.WorkspaceID, r.Delivery.Note)
@@ -3308,7 +3382,20 @@ func (a *App) tasksStatePill(st tasks.State) ui.Element {
 
 // The state menu follows the same moves as dropping a card.
 func (a *App) taskStatePillMenu(t *tasksOverview, d tasks.Task) ui.Element {
-	pill := a.tasksStatePill(d.State).Label(S("tasks.state.menu"))
+	label := S("tasks.state.menu")
+	var pill ui.Element
+	if a.phone() {
+		// Keep the pill's compact look but give it the same thumb-high hit
+		// area as the Back and Actions keys beside it in the detail header.
+		pill = ui.ButtonBase().Style(
+			s.MinHeight(a.actionSize()), s.Padding(0), s.Radius(RadiusPill),
+			s.Align(s.Center), s.Justify(s.Center),
+		).Label(label).Children(func() {
+			a.tasksStatePill(d.State)
+		})
+	} else {
+		pill = a.tasksStatePill(d.State).Label(label)
+	}
 	return a.menuButton(pill, func(m *appMenu) {
 		for _, v := range moveStates {
 			if !taskMoveAllowed(d.State, tasks.State(v)) {
@@ -3345,59 +3432,68 @@ func (a *App) tasksFilterRow(t *tasksOverview) {
 		a.refresh()
 	})
 	boardColumns := effectiveTasksView(t.view) == "board"
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-		ui.DynamicOn(func() string {
-			a.rev.Get()
-			tt := a.tasks
-			if tt == nil {
-				return ""
-			}
-			return a.tasksFilterChipsKey(tt)
-		}, func(string) {
-			tt := a.tasks
-			if tt == nil {
-				return
-			}
-			a.tasksFilterChips(tt)
+	// Filters live on their own line, with search/ordering/display/create on
+	// the next: at the desktop window width the whole toolbar did not fit in
+	// one line, and letting it wrap left New task stranded alone below the
+	// chips. Two deliberate rows keep every control's place stable across
+	// views and window sizes.
+	ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+			ui.DynamicOn(func() string {
+				a.rev.Get()
+				tt := a.tasks
+				if tt == nil {
+					return ""
+				}
+				return a.tasksFilterChipsKey(tt)
+			}, func(string) {
+				tt := a.tasks
+				if tt == nil {
+					return
+				}
+				a.tasksFilterChips(tt)
+			})
+			// The sort trigger sits with the filter chips as a peer pill
+			// button, not as a separate text-shaped control beside search.
+			ui.DynamicOn(func() string {
+				a.rev.Get()
+				k, d := a.taskSort()
+				return k + "|" + d
+			}, func(string) {
+				tt := a.tasks
+				if tt == nil {
+					return
+				}
+				a.tasksSortButton(tt)
+			})
 		})
-		search := a.formInput(sig)
-		search.Placeholder(S("tasks.search"))
-		search.Label(S("tasks.search"))
-		w, _ := windowSize()
-		if a.phone() || w < 640 {
-			if a.phone() && boardColumns {
-				search.Element = search.Element.Style(s.Grow(1), s.MinWidth(120))
-			} else {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+			search := a.formInput(sig)
+			search.Placeholder(S("tasks.search"))
+			search.Label(S("tasks.search"))
+			w, _ := windowSize()
+			if a.phone() || w < 640 {
 				search.Element = search.Element.Style(s.Width(s.Fill), s.MinWidth(0))
+			} else {
+				// It grows to fill whatever is left after the buttons, so a
+				// narrow window wraps it onto its own line at full width
+				// instead of leaving a hole beside a fixed-width box.
+				search.Element = search.Element.Style(s.Grow(1), s.MinWidth(160), s.MaxWidth(340), s.Height(tasksToolbarHeight), s.MinHeight(tasksToolbarHeight))
 			}
-		} else {
-			// It grows to fill whatever is left after the chips, so a narrow
-			// window wraps it onto its own line at full width instead of
-			// leaving a hole beside a fixed-width box.
-			search.Element = search.Element.Style(s.Grow(1), s.MinWidth(200), s.MaxWidth(280), s.Height(36))
-		}
-		ui.DynamicOn(func() string {
-			a.rev.Get()
-			k, d := a.taskSort()
-			return k + "|" + d
-		}, func(string) {
-			tt := a.tasks
-			if tt == nil {
-				return
+			if boardColumns {
+				a.tasksBoardColumnsButton(t)
 			}
-			a.tasksSortButton(tt)
+			// The create button sits at the end of the toolbar: the toolbar is
+			// there in every view of a space, so the button keeps its place
+			// while the view switch changes, and queue and inbox do not move
+			// the layout around a button they cannot use.
+			if !a.phone() && t.space != "" && t.view != "queue" && t.view != "inbox" {
+				newBtn := a.primaryButton(S("tasks.new")).Style(
+					s.Height(tasksToolbarHeight), s.MinHeight(tasksToolbarHeight), s.FontSize(12), s.Padding(0, Space12),
+				)
+				newBtn.OnClick(func() { a.openTaskCreate() })
+			}
 		})
-		if boardColumns {
-			a.tasksBoardColumnsButton(t)
-		}
-		// The create button sits at the end of the filter row: the filter row
-		// is there in every view of a space, so the button keeps its place
-		// while the view switch changes, and queue and inbox do not move the
-		// layout around a button they cannot use.
-		if !a.phone() && t.space != "" && t.view != "queue" && t.view != "inbox" {
-			newBtn := a.primaryButton(S("tasks.new"))
-			newBtn.OnClick(func() { a.openTaskCreate() })
-		}
 	})
 }
 
@@ -3441,41 +3537,28 @@ func (a *App) taskSortMenu(t *tasksOverview) func(*appMenu) {
 	}
 }
 
-// tasksSortButton is the desktop filter row's sort menu trigger. It shows the
-// active dimension and direction without taking the search field's room.
+// tasksSortButton is the desktop toolbar's sort menu trigger. It uses the same
+// pill button as the filter chips beside it, showing the active dimension and
+// direction instead of looking like a separate text field.
 func (a *App) tasksSortButton(t *tasksOverview) {
 	key, dir := a.taskSort()
 	display := taskSortDisplay(key)
 	label := S("tasks.sort.menu")
 	tip := label + " · " + display + " · " + taskSortDirectionLabel(dir)
-	btn := a.button("").Label(label).Tooltip(tip).Style(
-		s.MinHeight(0), s.Height(36), s.Padding(Space4, Space8), s.NoShrink(true),
-	)
-	btn = btn.Children(func() {
-		ink := a.pal.Text2
-		if key != "" {
-			ink = a.pal.AccentText
+	glyph := ""
+	if key != "" {
+		glyph = "arrow-down"
+		if normalizeTaskSortDir(dir) == "asc" {
+			glyph = "arrow-up"
 		}
-		ui.Row().Style(s.Gap(Space4), s.Align(s.Center)).Children(func() {
-			ui.Text(display).Style(
-				s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(ink),
-				s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
-			)
-			if key != "" {
-				glyph := "arrow-down"
-				if normalizeTaskSortDir(dir) == "asc" {
-					glyph = "arrow-up"
-				}
-				ui.Icon(icon(glyph)).Style(s.Width(10), s.Height(10), s.TextColor(ink), s.NoShrink(true))
-			}
-		})
-	})
+	}
+	btn := a.tasksToolbarPill(label, display, glyph, key != "").Tooltip(tip)
 	a.menuButton(btn, a.taskSortMenu(t))
 }
 
-// tasksPhoneSortButton is the compact sort key beside the phone search field;
-// the current direction also tints the arrow so the active ordering is visible
-// without opening the menu.
+// tasksPhoneSortButton is the worded sort key beside the phone search field:
+// it matches the filter button's pill form, shows a direction arrow and tints
+// both when an ordering is active.
 func (a *App) tasksPhoneSortButton(t *tasksOverview) {
 	key, dir := a.taskSort()
 	glyph := "arrow-down"
@@ -3483,10 +3566,8 @@ func (a *App) tasksPhoneSortButton(t *tasksOverview) {
 		glyph = "arrow-up"
 	}
 	label := S("tasks.sort.menu")
-	btn := a.glassIconSquare(glyph, label, phoneTasksControlH)
-	if key != "" {
-		btn = btn.Style(s.TextColor(a.pal.AccentText))
-	}
+	tip := label + " · " + taskSortDisplay(key) + " · " + taskSortDirectionLabel(dir)
+	btn := a.tasksPhonePillButton(glyph, label, S("tasks.sort"), phoneTasksControlH, 11, key != "").Tooltip(tip)
 	a.menuButton(btn, a.taskSortMenu(t))
 }
 
@@ -3554,7 +3635,12 @@ func (a *App) tasksInbox(t *tasksOverview) {
 	if t.inboxErr != "" {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			ui.Text(t.inboxErr).Style(s.FontSize(12), s.TextColor(a.pal.Danger), s.MaxLines(3), s.Grow(1), s.MinWidth(0))
-			retry := a.glassIconSquare("refresh", S("tasks.inbox.refresh"), a.actionSize())
+			var retry ui.Element
+			if a.phone() {
+				retry = a.button(S("tasks.inbox.refresh")).Style(s.FontSize(12))
+			} else {
+				retry = a.glassIconSquare("refresh", S("tasks.inbox.refresh"), a.actionSize())
+			}
 			retry.OnClick(func() { a.refreshTasks() })
 		})
 		if len(t.inbox) == 0 {
@@ -3592,7 +3678,12 @@ func (a *App) tasksInbox(t *tasksOverview) {
 			// The ack-all button shares the heading line: on its own row it
 			// sat under the view switch and read as a floating stray button.
 			ackAll := func() {
-				ack := a.button(S("tasks.inbox.ackAll")).Disabled(t.inboxBusy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				ack := a.button(S("tasks.inbox.ackAll")).Disabled(t.inboxBusy)
+				if a.phone() {
+					ack = ack.Style(s.FontSize(12))
+				} else {
+					ack = ack.Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				}
 				ack.OnClick(func() {
 					if t.inboxBusy {
 						return
@@ -3666,7 +3757,12 @@ func (a *App) inboxRow(t *tasksOverview, item tasks.InboxItem, muted bool) {
 				)
 			})
 			if !muted && !item.Read {
-				ack := a.button(S("tasks.inbox.ack")).Disabled(t.inboxBusy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				ack := a.button(S("tasks.inbox.ack")).Disabled(t.inboxBusy)
+				if a.phone() {
+					ack = ack.Style(s.FontSize(12))
+				} else {
+					ack = ack.Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				}
 				ack.OnClick(func() { a.ackInbox(item.ID) })
 			}
 		})
@@ -4000,16 +4096,31 @@ func (a *App) queueQueuedRow(t *tasksOverview, tk tasks.Task, number int, up, do
 			}
 			ui.Row().Style(s.Gap(Space4), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				ui.Text(fmt.Sprintf(S("tasks.queue.number"), number)).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-				move := func(icon, label string, before *string) {
-					bareIconSquare(icon, S(label), a.actionSize()).Disabled(t.busy || before == nil).OnClick(func() {
-						if before != nil {
-							a.moveTaskAt(tk.ID, tasks.StateQueued, tasks.StateQueued, false, before)
-						}
-					})
+				// All three queue actions share one button form and height:
+				// on a phone an icon key beside a shorter text button read as
+				// two different rows.
+				action := func(label string, disabled bool) ui.Element {
+					b := a.button(S(label)).Disabled(disabled)
+					if a.phone() {
+						b = b.Style(s.FontSize(12))
+					} else {
+						b = b.Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+					}
+					return b
 				}
-				move("arrow-up", "tasks.queue.moveUp", up)
-				move("arrow-down", "tasks.queue.moveDown", down)
-				runNow := a.button(S("tasks.queue.runNow")).Disabled(t.busy).Style(s.FontSize(11), s.MinHeight(0), s.Padding(Space4, Space8))
+				moveUp := action(S("tasks.queue.moveUp"), t.busy || up == nil)
+				moveUp.OnClick(func() {
+					if up != nil && !t.busy {
+						a.moveTaskAt(tk.ID, tasks.StateQueued, tasks.StateQueued, false, up)
+					}
+				})
+				moveDown := action(S("tasks.queue.moveDown"), t.busy || down == nil)
+				moveDown.OnClick(func() {
+					if down != nil && !t.busy {
+						a.moveTaskAt(tk.ID, tasks.StateQueued, tasks.StateQueued, false, down)
+					}
+				})
+				runNow := action(S("tasks.queue.runNow"), t.busy)
 				runNow.OnClick(func() {
 					if t.busy {
 						return
@@ -4397,6 +4508,16 @@ func (a *App) taskCardMenu(t *tasksOverview, tk tasks.Task) func(*appMenu) {
 // taskMoveMenu adds the state moves, queue ordering, cancel and delete that a
 // card's "⋯" menu and the detail header share.
 func (a *App) taskMoveMenu(m *appMenu, t *tasksOverview, tk tasks.Task) {
+	a.taskMoveMenuWithCopy(m, t, tk, false)
+}
+
+// taskDetailMoreMenu is the detail header's "⋯" menu: the shared state moves
+// plus copying the task with its original description or selected user input.
+func (a *App) taskDetailMoreMenu(m *appMenu, t *tasksOverview, tk tasks.Task) {
+	a.taskMoveMenuWithCopy(m, t, tk, true)
+}
+
+func (a *App) taskMoveMenuWithCopy(m *appMenu, t *tasksOverview, tk tasks.Task, withCopy bool) {
 	switch tk.State {
 	case tasks.StateBacklog:
 		m.Item(S("tasks.card.move.queued")).OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateQueued)) })
@@ -4441,8 +4562,30 @@ func (a *App) taskMoveMenu(m *appMenu, t *tasksOverview, tk tasks.Task) {
 		m.Separator()
 		m.Item(S("tasks.card.cancel")).Danger().OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
 	}
+	if withCopy {
+		m.Separator()
+		a.taskDuplicateMenuItems(m, t, tk)
+	}
 	m.Separator()
 	m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(tk) })
+}
+
+// taskDuplicateMenuItems adds the two copy actions to a task menu: one keeps
+// the original description, the other merges the chosen user inputs.
+func (a *App) taskDuplicateMenuItems(m *appMenu, t *tasksOverview, tk tasks.Task) {
+	busy := t.busy || t.taskDuplicateBusy()
+	m.Item(S("tasks.duplicate.original")).Disabled(busy).OnClick(func() {
+		if t.busy || t.taskDuplicateBusy() {
+			return
+		}
+		a.duplicateTaskOriginal(tk)
+	})
+	m.Item(S("tasks.duplicate.merged")).Disabled(busy).OnClick(func() {
+		if t.busy || t.taskDuplicateBusy() {
+			return
+		}
+		a.openTaskDuplicateMerge(tk)
+	})
 }
 
 // confirmDeleteTask asks once before deleting a task, since the task's active
@@ -5419,7 +5562,7 @@ func (a *App) tasksDetailPanelContent(t *tasksOverview) {
 					a.glassIconSquare("pencil", S("tasks.edit"), a.actionSize()).OnClick(func() { a.openTaskEdit() })
 				}
 				more := a.glassIconSquare("more", S("tasks.card.more"), a.actionSize())
-				a.menuButton(more, func(m *appMenu) { a.taskMoveMenu(m, t, *d) })
+				a.menuButton(more, func(m *appMenu) { a.taskDetailMoreMenu(m, t, *d) })
 			}
 		})
 		if t.detailErr != "" {
@@ -5702,11 +5845,13 @@ func (a *App) tasksBoardColumnsButton(t *tasksOverview) {
 		t.boardColsPanel = ui.NewSignal(false)
 	}
 	open := t.boardColsPanel
-	size := max(a.actionSize(), 34)
+	var trigger ui.Element
 	if a.phone() {
-		size = phoneTasksControlH
+		trigger = a.tasksPhonePillButton("sliders", S("tasks.board.columns"), S("tasks.board.columnsShort"), phoneTasksControlH, 11, false)
+	} else {
+		trigger = a.tasksToolbarPill(S("tasks.board.columns"), S("tasks.board.columns"), "sliders", false)
 	}
-	trigger := a.glassIconSquare("sliders", S("tasks.board.columns"), size).HasPopup(ui.PopupDialog).Expanded(open)
+	trigger = trigger.HasPopup(ui.PopupDialog).Expanded(open)
 	trigger.OnClick(func() { open.Set(!open.Peek()) })
 	a.popover(trigger, open, func(panel ui.Element) {
 		w, _ := windowSize()
@@ -5810,8 +5955,10 @@ func (a *App) tasksBoard(t *tasksOverview, visible []tasks.Task) {
 		t.boardScroll = ui.NewScrollState()
 		t.columnScroll = make(map[tasks.State]*ui.ScrollState)
 	}
+	// Leave a strip under the lanes for the horizontal bar, so it rides below
+	// their bottom edge instead of over it.
 	board := ui.ScrollView().Ref(&a.taskViewport).TrackScroll(t.boardScroll).Key("tasks-board").Style(
-		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.ScrollX),
+		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.ScrollX), s.Padding(0, 0, Space8, 0),
 	)
 	if !phone {
 		// Keep the horizontal bar visible while the lanes overflow so a small
@@ -5983,7 +6130,7 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 			ui.Column().Style(s.Gap(Space8), s.Padding(0, Space8, Space8, 0), s.Width(s.Fill)).Children(func() {
 				titleColumn := func() {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-						ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						ui.Text(S("tasks.field.title")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 						in := a.formInput(titleSig)
 						in.Placeholder(S("tasks.field.titleOptional"))
 						in.Label(S("tasks.field.titleOptional"))
@@ -5996,8 +6143,12 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 					})
 				}
 				prioColumn := func() {
-					ui.Column().Style(s.Width(210), s.Gap(Space4)).Children(func() {
-						ui.Text(S("tasks.field.priority")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+					width := s.Width(s.Fill)
+					if a.wideLayout && !a.phone() {
+						width = s.Width(210)
+					}
+					ui.Column().Style(width, s.Gap(Space4)).Children(func() {
+						ui.Text(S("tasks.field.priority")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 						prio := a.formInput(prioSig)
 						prio.Placeholder(S("tasks.field.priorityHint"))
 						prio.Label(S("tasks.field.priority"))
@@ -6015,8 +6166,8 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 						prioColumn()
 					})
 				}
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
+				ui.Row().Style(s.Gap(Space8), s.Align(s.End), s.Width(s.Fill)).Children(func() {
+					ui.Text(S("tasks.field.body")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
 					a.taskAttachButton(&t.newAttachments, a.actionSize())
 				})
 				body := a.formTextArea(a.textArea(bodySig))
@@ -6046,13 +6197,19 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				a.taskSelectField("tasks.field.agent", agentSig, func() []string { a.rev.Get(); return a.agentOptionLabels(t) })
 				auto := ui.NewSignal(t.autoStart)
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(func() {
-					ui.Checkbox(auto, S("tasks.create.autoStart")).Style(s.FontSize(12))
+					ui.Checkbox(auto, S("tasks.create.autoStart")).Style(s.FontSize(12), s.MinHeight(a.actionSize()))
 					a.spaceHint(S("tasks.create.autoStartHint"))
 				})
 				ui.Watch(func() bool { return auto.Get() }, func(v, _ bool) { t.autoStart = v })
 			})
 		})
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		actions := []s.Attr{s.Gap(Space8), s.Align(s.Center)}
+		if a.phone() {
+			actions = append(actions, s.Width(s.Fill))
+		} else {
+			actions = append(actions, s.Wrap(true))
+		}
+		ui.Row().Style(actions...).Children(func() {
 			create := a.primaryButton(S("tasks.create")).Disabled(func() bool {
 				a.rev.Get()
 				if t.createBusy {
@@ -6068,10 +6225,17 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 				}
 				return strings.TrimSpace(title) == "" && strings.TrimSpace(bodyText) == "" && len(t.newAttachments) == 0
 			})
+			if a.phone() {
+				create = create.Style(s.Grow(1), s.MinWidth(0))
+			}
 			create.OnClick(func() {
 				a.createTask()
 			})
-			a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return t.createBusy }).OnClick(func() {
+			cancel := a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return t.createBusy })
+			if a.phone() {
+				cancel = cancel.Style(s.Grow(1), s.MinWidth(0))
+			}
+			cancel.OnClick(func() {
 				a.closeTaskCreate()
 			})
 		})
@@ -6290,15 +6454,19 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				// two short fields read as a header rather than a stack.
 				titleColumn := func() {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
-						ui.Text(S("tasks.field.title")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+						ui.Text(S("tasks.field.title")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 						title := a.formInput(titleSig)
 						title.Label(S("tasks.field.title"))
 						title.Element = title.Element.Style(s.Width(s.Fill))
 					})
 				}
 				prioColumn := func() {
-					ui.Column().Style(s.Width(120), s.Gap(Space4)).Children(func() {
-						ui.Text(S("tasks.field.priority")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+					width := s.Width(s.Fill)
+					if a.wideLayout && !a.phone() {
+						width = s.Width(120)
+					}
+					ui.Column().Style(width, s.Gap(Space4)).Children(func() {
+						ui.Text(S("tasks.field.priority")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 						prio := a.formInput(prioSig)
 						prio.Label(S("tasks.field.priority"))
 						prio.Element = prio.Element.Style(s.Width(s.Fill))
@@ -6315,8 +6483,8 @@ func (a *App) taskEditForm(t *tasksOverview) {
 						prioColumn()
 					})
 				}
-				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					ui.Text(S("tasks.field.body")).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
+				ui.Row().Style(s.Gap(Space8), s.Align(s.End), s.Width(s.Fill)).Children(func() {
+					ui.Text(S("tasks.field.body")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0))
 					a.taskAttachButton(&tf.Attachments, a.actionSize())
 				})
 				body := a.formTextArea(a.textArea(bodySig))
@@ -6327,7 +6495,7 @@ func (a *App) taskEditForm(t *tasksOverview) {
 					return a.pasteTaskAttachments(&tf.Attachments, text)
 				})
 				a.taskAttachmentStrip(&tf.Attachments)
-				ui.Text(S("tasks.field.acceptance")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
+				ui.Text(S("tasks.field.acceptance")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2))
 				accept := a.formTextArea(a.textArea(acceptSig))
 				accept.Label(S("tasks.field.acceptance"))
 				accept.Lines(2, 6)
@@ -6360,10 +6528,23 @@ func (a *App) taskEditForm(t *tasksOverview) {
 				})
 			})
 		})
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		actions := []s.Attr{s.Gap(Space8), s.Align(s.Center)}
+		if a.phone() {
+			actions = append(actions, s.Width(s.Fill))
+		} else {
+			actions = append(actions, s.Wrap(true))
+		}
+		ui.Row().Style(actions...).Children(func() {
 			save := a.primaryButton(S("tasks.save")).Disabled(func() bool { a.rev.Get(); return tf.busy })
+			if a.phone() {
+				save = save.Style(s.Grow(1), s.MinWidth(0))
+			}
 			save.OnClick(func() { a.saveTaskEdit() })
-			a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return tf.busy }).OnClick(func() { a.closeTaskEdit() })
+			cancel := a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return tf.busy })
+			if a.phone() {
+				cancel = cancel.Style(s.Grow(1), s.MinWidth(0))
+			}
+			cancel.OnClick(func() { a.closeTaskEdit() })
 		})
 	})
 }
@@ -7612,9 +7793,9 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 							label = S("tasks.spaces.confirm")
 						}
 						if a.phone() {
-							edit := a.glassIconSquare("pencil", S("tasks.spaces.edit"), a.actionSize())
+							edit := a.button(S("tasks.spaces.edit")).Style(s.FontSize(12))
 							edit.OnClick(func() { a.openSpaceForm(sp.ID) })
-							del := a.glassIconSquare("close", label, a.actionSize())
+							del := a.button(label).Style(s.FontSize(12))
 							del.OnClick(func() {
 								if t.delID != sp.ID {
 									t.delID = sp.ID
@@ -7649,6 +7830,11 @@ func (a *App) tasksSpacesBody(t *tasksOverview) {
 func (a *App) tasksAgentsSection(t *tasksOverview) {
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		ui.Text(S("tasks.agents.title")+" · "+strconv.Itoa(len(t.agents))).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1))
+		if a.phone() {
+			add := a.tasksPhonePillButton("plus", S("tasks.agents.new"), S("tasks.agents.new"), a.actionSize(), 12, false)
+			add.OnClick(func() { a.openAgentForm(nil) })
+			return
+		}
 		bareIconSquare("plus", S("tasks.agents.new"), a.actionSize()).OnClick(func() {
 			a.openAgentForm(nil)
 		})
@@ -8072,9 +8258,15 @@ func (a *App) tasksSpacePicker(sf *spaceForm) {
 					parent = sf.listing.Parent
 				}
 				if parent != "" {
-					bareIconSquare("arrow-up", S("tasks.space.pickUp"), a.actionSize()).OnClick(func() {
-						a.loadSpaceDirs(parent)
-					})
+					upLabel := S("tasks.space.pickUp")
+					if a.phone() {
+						up := a.tasksPhonePillButton("arrow-up", upLabel, upLabel, a.actionSize(), 12, false)
+						up.OnClick(func() { a.loadSpaceDirs(parent) })
+					} else {
+						bareIconSquare("arrow-up", upLabel, a.actionSize()).OnClick(func() {
+							a.loadSpaceDirs(parent)
+						})
+					}
 				}
 				a.button(S("tasks.space.pickHere")).OnClick(func() {
 					a.pickSpaceDir(sf.listDir)
@@ -8358,6 +8550,11 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 					dir.Element = dir.Element.Style(s.Grow(1), s.MinWidth(0))
 					dir.Element.ReparentTo(dirRow)
 					dirRow.Children(func() {
+						if a.phone() {
+							pick := a.tasksPhonePillButton("folder", S("tasks.space.pick"), S("tasks.space.pick"), TouchTarget, 12, false)
+							pick.OnClick(func() { a.openDirPicker() })
+							return
+						}
 						a.glassIconSquare("folder", S("tasks.space.pick"), TouchTarget).OnClick(func() {
 							a.openDirPicker()
 						})

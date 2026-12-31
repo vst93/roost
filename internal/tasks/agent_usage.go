@@ -138,10 +138,11 @@ func (m *Module) captureRunUsage(ctx context.Context, run *Run) {
 	}
 }
 
-// taskTokenUsage combines a task's runs into one total. A run stores the
-// cumulative counters of its session, so runs sharing a session contribute
-// only the newest snapshot; runs in different sessions add up.
-func taskTokenUsage(runs []Run) *TokenUsage {
+// storedTaskTokenUsage combines the stored snapshots of a task's runs into
+// one total. A run stores the cumulative counters of its session, so runs
+// sharing a session contribute only the newest snapshot; runs in different
+// sessions add up.
+func storedTaskTokenUsage(runs []Run) *TokenUsage {
 	latest := map[string]TokenUsage{}
 	order := []string{}
 	for _, r := range runs {

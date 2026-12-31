@@ -20,6 +20,31 @@ const (
 	phoneTasksControlH float32 = 38
 )
 
+// tasksPhonePillButton is a compact worded button for the phone task pages:
+// the same quiet glass pill as the old icon keys, with a short word beside the
+// drawing so a filter, sort or display action reads as a button instead of a
+// guess-the-icon puzzle.
+func (a *App) tasksPhonePillButton(iconName, label, text string, height, fontSize float32, active bool) ui.Element {
+	ink := a.pal.Text2
+	if active {
+		ink = a.pal.AccentText
+	}
+	b := ui.ButtonBase().Style(
+		s.Height(height), s.MinHeight(height), s.Padding(0, Space8), s.Gap(Space4),
+		s.Radius(RadiusPill), s.NoShrink(true),
+	).Label(label).Tooltip(label)
+	b.Material(iconGlassMaterial{a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed()})
+	b.Style(s.Pressed(s.Scale(.94)), ui.Animate(colourTransition()))
+	b.FocusRing(true)
+	b.Children(func() {
+		if iconName != "" {
+			ui.Icon(icon(iconName)).Style(s.Width(14), s.Height(14), s.TextColor(ink), s.NoShrink(true))
+		}
+		ui.Text(text).Style(s.FontSize(fontSize), s.FontWeight(s.Medium), s.TextColor(ink), s.SingleLine(true), s.NoShrink(true))
+	})
+	return b
+}
+
 // tasksPhone is the phone layout for the tasks module: its own top bar, a
 // compact picture of the scheduler, a full-width view switch, grouped cards,
 // and a detail page that keeps its actions in reach. It is drawn instead of
@@ -200,7 +225,7 @@ func (t *tasksOverview) phoneHasViewSwitch() bool {
 // pause key and the new task key. The middle and right controls stay icon
 // sized so the bar is one thumb-high line.
 func (a *App) tasksPhoneTopBar(t *tasksOverview) {
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+	ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 		if t.space == "" && t.env == "" && len(a.usableTaskEnvs()) == 0 {
 			ui.Text(S("tasks.title")).Style(
 				s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
@@ -213,7 +238,7 @@ func (a *App) tasksPhoneTopBar(t *tasksOverview) {
 		a.tasksPhoneSpaceButton(t)
 		if t.space != "" {
 			a.tasksPhonePauseButton(t)
-			add := a.glassIconSquare("plus", S("tasks.new"), a.actionSize())
+			add := a.tasksPhonePillButton("plus", S("tasks.new"), S("tasks.newShort"), a.actionSize(), 12, false)
 			add.OnClick(func() { a.openTaskCreate() })
 		}
 	})
@@ -280,7 +305,7 @@ func (a *App) tasksPhonePauseButton(t *tasksOverview) {
 	if paused {
 		glyph, label = "play", S("tasks.host.resume")
 	}
-	btn := a.glassIconSquare(glyph, label, a.actionSize()).Disabled(func() bool { a.rev.Get(); return t.hostBusy })
+	btn := a.tasksPhonePillButton(glyph, label, label, a.actionSize(), 12, paused).Disabled(func() bool { a.rev.Get(); return t.hostBusy })
 	btn.OnClick(func() {
 		if t.hostBusy {
 			return
@@ -374,8 +399,8 @@ func (a *App) tasksPhoneFilterRow(t *tasksOverview) {
 		a.taskBulkReset(t)
 		a.refresh()
 	})
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-		searchRow := ui.Row().Style(s.Grow(1), s.MinWidth(0))
+	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+		searchRow := ui.Row().Style(s.Grow(1), s.MinWidth(120))
 		search := a.panelSearch(searchRow, sig, S("tasks.search"), S("tasks.search"))
 		if search != nil {
 			search.Element = search.Element.Style(s.Height(phoneTasksControlH), s.MinHeight(phoneTasksControlH))
@@ -397,10 +422,7 @@ func (a *App) tasksPhoneFilterRow(t *tasksOverview) {
 			for _, tk := range tt.list {
 				counts[tk.State]++
 			}
-			filterBtn := a.glassIconSquare("filter", S("tasks.filter"), phoneTasksControlH)
-			if tt.filter != "" {
-				filterBtn = filterBtn.Style(s.TextColor(a.pal.AccentText))
-			}
+			filterBtn := a.tasksPhonePillButton("filter", S("tasks.filter"), S("tasks.filter"), phoneTasksControlH, 11, tt.filter != "")
 			a.menuButton(filterBtn, a.tasksPhoneFilterMenu(tt, counts))
 			a.tasksPhoneSortButton(tt)
 			if effectiveTasksView(tt.view) == "board" {
@@ -907,11 +929,12 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 							ui.Text(S("tasks.detail.agentWorking")).Style(s.FontSize(11), s.TextColor(a.pal.AccentText), s.MaxLines(1))
 						}
 						a.tasksPhoneRunMeta(t)
+						a.taskDetailDelivery(t)
+						a.taskDetailUsage(t)
 						a.taskDetailActions(t)
 						a.taskBlockingDeps(t)
 						a.taskDetailConflict(t)
 						a.taskDetailAttachments(d.Attachments)
-						a.taskDetailUsage(t)
 						a.taskDetailTabs(t)
 						switch t.detailTab {
 						case "changes":
@@ -983,6 +1006,8 @@ func (a *App) tasksPhoneDetailMenu(t *tasksOverview) {
 		if d.State == tasks.StateBacklog || d.State == tasks.StateBlocked {
 			m.Item(S("tasks.edit")).OnClick(func() { a.openTaskEdit() })
 		}
+		m.Separator()
+		a.taskDuplicateMenuItems(m, t, *d)
 		m.Separator()
 		m.Item(S("tasks.card.delete")).Danger().OnClick(func() { a.confirmDeleteTask(*d) })
 	})

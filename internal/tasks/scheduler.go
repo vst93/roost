@@ -706,11 +706,20 @@ func (m *Module) promptForRunFull(ctx context.Context, task Task, sp Space, ws W
 	} else {
 		full = withInstructions(buildPromptNotes(task, sp, ws, notes), sp.Instructions, instructions)
 	}
-	if continuous && input != "" {
-		if allConflict {
-			return withReplyLanguage(input, sp.ReplyLanguage), full, seqs
+	if continuous {
+		// The intact conversation already carries the fixed prompt blocks
+		// (orientation, reply language, workspace, delivery guidance). A
+		// supplement only sends the new instruction, so consecutive follow-ups
+		// do not stuff those fixed blocks in again.
+		if input != "" {
+			if allConflict {
+				return input, full, seqs
+			}
+			return buildFollowUpPrompt(input), full, seqs
 		}
-		return withReplyLanguage(buildFollowUpPrompt(input), sp.ReplyLanguage), full, seqs
+		// The conversation is still intact and carries the full task prompt;
+		// send only the retry/rework context instead of the fixed prompt again.
+		return buildResumePrompt(notes), full, seqs
 	}
 	return full, full, seqs
 }
@@ -751,7 +760,7 @@ func (m *Module) resolveConflict(ctx context.Context, task Task, sp Space, run R
 			return Task{}, Event{}, fmt.Errorf("%w: task session is no longer available", ErrConflict)
 		}
 	}
-	return m.st.followUpWith(ctx, task.ID, buildConflictPrompt(sp, run), map[string]any{"conflict": true})
+	return m.st.followUpWith(ctx, task.ID, buildConflictBody(sp, run), map[string]any{"conflict": true})
 }
 
 // resolveAgent picks the agent settings for a task: the task's own agent id
