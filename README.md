@@ -6,12 +6,11 @@
 
 <div align="center">
 
-**Coding agents as tasks: hand over a ticket, review the result.**
+**Your coding agents, in one calm window.**
 
-roost is a desktop and mobile client for the coding agents you already run.
-Write a request as a ticket and let an agent do it on your machine, with the
-result delivered through Git — or open a conversation and follow along when you
-want to.
+roost brings Hermes, herdr, and your saved Codex / Claude Code / Pi conversations
+into one readable workspace. See which session needs you, read it like a chat,
+approve or reply in a tap, and jump back to the real terminal when you want to.
 
 [English](README.md) · [中文](README.zh-CN.md) · [Build & packaging](docs/BUILD.md) · [Technical notes](docs/TECHNICAL.md)
 
@@ -21,20 +20,54 @@ want to.
   <img src="docs/screenshots/desktop-chat.png" alt="roost desktop: read agent conversations like chat and approve in place" width="860">
 </p>
 
-## What roost is
+## What you get
 
-roost connects to agents that are already running on your computer or server.
-It does not install them, start them or change their configuration, and it never
-runs an agent process of its own. Close roost and everything is where you left it.
+roost is a desktop and mobile client for the coding agents and terminals you
+already run. It connects to them where they are — it does not install them,
+start them or change their configuration, and it never runs an agent process of
+its own. Close roost and everything is where you left it.
 
-It gives you two ways to work:
+- **What needs you comes first.** Sessions are sorted into *Needs you*,
+  *Working*, and *Recent*, with an unread badge on each row. `Cmd/Ctrl+Shift+J`
+  jumps straight to the next session waiting on you.
+- **Conversations that read like chat.** Messages, thinking, tool calls, and
+  streamed replies are laid out in order — not as a wall of terminal output.
+- **Reply and approve without leaving the window.** Approvals and clarification
+  requests become buttons in the conversation. Type a reply or stop the work
+  from the same composer.
+- **Back to the real terminal in one click.** Any herdr pane switches between
+  its conversation and the actual terminal, with keyboard, mouse, scrollback,
+  and full-screen programs working as usual.
+- **All your local history in one place.** The *History* tab gathers saved Pi,
+  Codex, and Claude Code sessions, read-only, and hands any of them to a running
+  herdr to continue.
+- **Local, remote, or on your phone.** Connect to a service on this machine, one
+  on another computer, or check in from your phone to approve and reply.
 
-- **Tasks** — hand over a request and let an agent finish it. This is the part
-  that does the work for you.
-- **Conversations** — watch a running session as a readable chat and answer it
-  when it needs a decision.
+<p align="center">
+  <img src="docs/screenshots/desktop-terminal.png" alt="roost desktop: switch back to the real terminal" width="860">
+</p>
 
-## Tasks: requests as tickets
+## Non-invasive by design
+
+roost is an observer and remote control, not a runtime. That is a design rule,
+not a promise:
+
+- It never starts, stops, installs or configures agent services, and no agent
+  process runs inside it — it connects to what you already run (Hermes, herdr).
+- It does not read agent databases; local history files stay read-only, and even
+  their modification time is untouched.
+- Credentials live in the operating system keychain.
+- Drafts, pins and filters belong to roost and live apart from runtime data.
+- `roostd` runs only when you start it; the desktop app starts no background
+  service behind your back.
+
+## Tasks: handing the work over
+
+Everything above is about following agents you already run. Tasks are an
+extension on the same connections: instead of a conversation you have to stay
+in, a request becomes a ticket that an agent finishes on its own and delivers
+through Git. It is optional — switch it off under **Settings → General → Tasks**.
 
 Chat is a good way to explore a problem and a poor way to get work done. A
 conversation depends on you staying in it: the agent runs in a terminal you are
@@ -109,45 +142,12 @@ matters. Design notes and the data contract are in
 [docs/TASKS.md](docs/TASKS.md); the agent-facing skill is
 [skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md).
 
-## Conversations
-
-When you do want to watch, a session reads like a chat instead of terminal output:
-
-- **What needs you comes first.** Sessions are sorted into *Needs you*,
-  *Working*, and *Recent*, with an unread badge on each row. `Cmd/Ctrl+Shift+J`
-  jumps to the next session waiting on you.
-- **Read it like a conversation.** Messages, thinking, tool calls and streamed
-  replies are laid out in order.
-- **Reply and approve in place.** Approvals and clarification requests become
-  buttons in the conversation; type a reply or stop the work from the same box.
-- **Back to the real terminal in one click.** Any herdr pane switches between
-  its conversation and the actual terminal — keyboard, mouse, scrollback and
-  full-screen programs work as usual.
-- **History in one place.** The *History* tab gathers saved Pi, Codex and Claude
-  Code sessions read-only, and hands one to a running herdr to continue.
-
-<p align="center">
-  <img src="docs/screenshots/desktop-terminal.png" alt="roost desktop: switch back to the real terminal" width="860">
-</p>
-
-## It leaves your setup alone
-
-roost is a client, not a runtime. That is a design rule, not a promise:
-
-- It never starts, stops, installs or configures agent services, and no agent
-  process runs inside it — it connects to what you already run (Hermes, herdr).
-- It does not read agent databases; local history files stay read-only, and even
-  their modification time is untouched.
-- Credentials live in the operating system keychain.
-- Drafts, pins and filters belong to roost and live apart from runtime data.
-- `roostd` runs only when you start it; the desktop app starts no background
-  service behind your back.
-
 ## On your phone
 
-The Android app is a remote client: it runs no agents, it connects back to your
-computer or server. Look at what is waiting, approve with a tap, reply in a line,
-follow Tasks, then pick it up at the desk.
+The Android app is a remote client: it runs no agents, it just connects back to
+the Hermes service or `roostd` relay on your computer or server. Glance at what
+is waiting, approve with a tap, reply in a line, follow Tasks, then pick it up at
+the desk.
 
 <p align="center">
   <img src="docs/screenshots/mobile-sessions.png" alt="roost phone: session list" width="240">
@@ -189,15 +189,15 @@ Chinese prompts. **Android:** download the APK from
    service, or enable a discovered herdr connection (use **Test connection**
    before saving). Nothing configured yet? roost opens with sample data so you
    can look around.
-2. **Open Tasks, or pick a session.** Create a space for a repository and file a
-   ticket; or choose a conversation in the sidebar and read where it is.
-3. **Approve, reply, or switch to the terminal.** Tap a button when a decision is
-   needed; switch to **Terminal** to work in the real pane, then switch back.
+2. **Pick a session.** Choose a conversation in the sidebar and read where it
+   is. With Tasks enabled, you can also open Tasks and hand a ticket over.
+3. **Reply, approve, or switch to the terminal.** Tap a button when a decision
+   is needed; switch to **Terminal** to work in the real pane, then switch back.
 
 ### Herdr setup
 
-Conversations and Tasks are built around **herdr**: herdr owns the terminal
-panes and the coding agents running inside them, while roost reads their
+roost's main workflow is built around **herdr**: herdr owns the terminal panes
+and the coding agents running inside them, while roost reads their
 conversations, sends your replies, and switches back to the real terminal. roost
 never installs, starts, or changes herdr — it connects to the one you run.
 
@@ -256,7 +256,7 @@ All flags, TLS options, and the config file are in
 ## Platforms & license
 
 macOS (Apple Silicon and Intel, 13+), Windows (x86_64 / ARM64), Linux (x86_64 / ARM64; deb/rpm or the portable archive),
-and Android (remote client). Desktop builds have signed auto-updates. To build from source:
+and Android (remote client). Desktop builds have signed auto-updates. From source:
 `go build -tags mygo_nowebview -o roost ./cmd/roost`. Packaging and cross-compilation are in
 [docs/BUILD.md](docs/BUILD.md); implementation notes and acknowledgements are in
 [docs/TECHNICAL.md](docs/TECHNICAL.md).
