@@ -144,6 +144,34 @@ func TestTasksSidebarShowsRunningSpaceBadge(t *testing.T) {
 	}
 }
 
+// The server list is separated from the Inbox and Queue views: the servers
+// section carries its own caption, and the view block starts clearly below it.
+func TestTasksSidebarSeparatesServersAndViews(t *testing.T) {
+	a, _ := sidebarTestApp(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+
+	servers, ok := tt.Find(S("tasks.servers.title"))
+	if !ok || servers.W <= 0 {
+		t.Fatalf("server caption missing: %+v, texts = %q", servers, tt.Texts())
+	}
+	box, ok := tt.Find("Box")
+	if !ok || servers.Y > box.Y {
+		t.Fatalf("server caption is not above its rows: caption=%+v row=%+v", servers, box)
+	}
+	inbox, ok := tt.Find(S("tasks.view.inbox"))
+	if !ok {
+		t.Fatalf("inbox row missing; texts = %q", tt.Texts())
+	}
+	if got := inbox.Y - (box.Y + box.H); got < Space12+Space4 {
+		t.Fatalf("view block is %.0f points below the server row, want a full section gap", got)
+	}
+	queue, ok := tt.Find(S("tasks.view.queue"))
+	if !ok || queue.Y < inbox.Y+inbox.H {
+		t.Fatalf("queue row is not below inbox: inbox=%+v queue=%+v", inbox, queue)
+	}
+}
+
 // Spaces and bots fold away and remember it.
 func TestTasksSidebarSectionsCollapse(t *testing.T) {
 	a, _ := sidebarTestApp(t)

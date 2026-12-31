@@ -711,6 +711,9 @@ func (m *Module) promptForRunFull(ctx context.Context, task Task, sp Space, ws W
 // resolveConflict queues a follow-up that asks the task's existing agent
 // session to resolve its merge conflict, without creating a new session.
 func (m *Module) resolveConflict(ctx context.Context, task Task, sp Space, run Run) (Task, Event, error) {
+	if err := m.prepareTaskSite(ctx, &run, task, sp); err != nil {
+		return Task{}, Event{}, fmt.Errorf("%w: %v", ErrConflict, err)
+	}
 	if isACPRun(&run) {
 		if run.Session.Session == "" {
 			return Task{}, Event{}, fmt.Errorf("%w: no task session to resolve in", ErrConflict)
@@ -777,14 +780,37 @@ func baseRefFor(ctx context.Context, repoDir, target string) string {
 	return target
 }
 
-// reworkBaseRef chooses where a retry or follow-up of an existing task starts.
-// A completed task was merged into the local target branch, and origin/<target>
-// may be stale (target push is optional), so continuing that task starts from the
-// local target branch when it exists to keep the previous rounds' result.
-func reworkBaseRef(ctx context.Context, repoDir, target string, prev *Run) string {
-	if prev != nil {
-		if _, err := runGit(ctx, repoDir, "rev-parse", "--verify", "-q", "refs/heads/"+target); err == nil {
-			return target
+// taskBaseRef chooses where a task's worktree branch starts. It fetches the
+// target branch from the space's remote first (best effort) so a new task is
+// based on the newest code, and then picks the newer of the local and fetched
+// remote target. A local target that already contains the remote one (for
+// example, merged locally while target push is off) is kept so earlier results
+// are not lost; a remote target that moved ahead is preferred.
+func taskBaseRef(ctx context.Context, sp Space, target string, prev *Run) string {
+	repoDir := sp.BaseDir
+	remote := spaceRemote(sp)
+	if RemoteExists(ctx, repoDir, remote) {
+		_, _ = FetchBranch(ctx, repoDir, remote, target)
+		remoteName := remote + "/" + target
+		if _, err := runGit(ctx, repoDir, "rev-parse", "--verify", "-q", "refs/remotes/"+remoteName); err == nil {
+			localSHA := LocalRefSHA(ctx, repoDir, target)
+			remoteSHA := RemoteRefSHA(ctx, repoDir, remote, target)
+			switch {
+			case localSHA == "":
+				return remoteName
+			case localSHA == remoteSHA:
+				return target
+			case IsAncestor(ctx, repoDir, localSHA, remoteSHA):
+				return remoteName
+			case IsAncestor(ctx, repoDir, remoteSHA, localSHA):
+				return target
+			case prev != nil:
+				// Continuing an existing task: keep the local target so the
+				// previous rounds' merged result is preserved.
+				return target
+			default:
+				return remoteName
+			}
 		}
 	}
 	return baseRefFor(ctx, repoDir, target)
@@ -1053,7 +1079,12 @@ func (m *Module) executeRun(ctx context.Context, runID string) {
 				_ = ForceRemoveWorktree(ctx, sp.BaseDir, wtPath)
 			}
 		}
-		baseRef := reworkBaseRef(ctx, sp.BaseDir, target, prev)
+		baseRef := target
+		if !worktreeOnBranch(ctx, wtPath, branch) && !HasBranch(ctx, sp.BaseDir, branch) {
+			// Only a brand new task branch needs a base ref; reusing an existing
+			// worktree or branch must not wait on the network.
+			baseRef = taskBaseRef(ctx, sp, target, prev)
+		}
 		baseSHA, reused, err = EnsureWorktree(ctx, sp.BaseDir, wtPath, branch, baseRef)
 		if err != nil {
 			// Worktree creation failures are not retried automatically.
@@ -1308,9 +1339,13 @@ func (m *Module) finishRun(ctx context.Context, run *Run) {
 	if !ok {
 		return
 	}
-	m.recordAgentReply(ctx, run, task)
+	outcome, parsed := m.recordAgentReply(ctx, run, task)
 	sp, err := m.st.GetSpace(ctx, task.SpaceID)
 	if err != nil {
+		return
+	}
+	if parsed && outcome.Failed {
+		m.failAgentRun(ctx, run, task, outcome)
 		return
 	}
 	if sp.Isolation != "worktree" {
@@ -1849,25 +1884,56 @@ func (m *Module) recoverTaskBlocked(ctx context.Context, task Task, reason strin
 	})
 }
 
-func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) {
+// recordAgentReply records the run's assistant reply and returns the parsed
+// turn outcome. A session transcript that ended in an error has no pane-text
+// fallback recorded as a reply; the error itself is reported by failAgentRun.
+func (m *Module) recordAgentReply(ctx context.Context, run *Run, task Task) (agentOutcome, bool) {
+	outcome, parsed := agentSessionOutcome(ctx, run.Session.Session, run.Session.Agent)
 	paneID := run.Session.PaneID
 	if paneID == "" {
-		return
+		return outcome, parsed
 	}
 	var n int
 	if err := m.st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM events
 		WHERE kind = 'task.agent.reply' AND run_id = ?`, run.ID).Scan(&n); err != nil || n > 0 {
-		return
+		return outcome, parsed
 	}
-	txt := agentSessionReply(run.Session.Session)
-	if strings.TrimSpace(txt) == "" {
+	txt := outcome.Reply
+	if !parsed {
+		txt = agentSessionReply(run.Session.Session)
+	}
+	if strings.TrimSpace(txt) == "" && !(parsed && outcome.Failed) {
 		var err error
 		txt, err = m.herdr.readAgent(ctx, paneID, 80)
 		if err != nil {
-			return
+			return outcome, parsed
 		}
 	}
 	m.recordReplyText(ctx, run, task, txt)
+	return outcome, parsed
+}
+
+// failAgentRun handles a run whose agent transcript ended in an error. It
+// records the error visibly, lets the space's auto-retry policy try again,
+// and otherwise blocks the task with its worktree and pane preserved.
+func (m *Module) failAgentRun(ctx context.Context, run *Run, task Task, outcome agentOutcome) {
+	if ctx.Err() != nil {
+		return
+	}
+	msg := strings.TrimSpace(outcome.Error)
+	if msg == "" {
+		msg = "the agent reported an error and stopped"
+	}
+	msg = truncateRunes(msg, 800)
+	_, _ = m.st.AddEvent(ctx, Event{
+		Kind: "run.agent_error", SpaceID: task.SpaceID, TaskID: task.ID, RunID: run.ID,
+		Payload: map[string]any{"error": msg},
+	})
+	reason := "agent reported an error: " + msg
+	if m.autoRetry(ctx, run, task, reason, "", true) {
+		return
+	}
+	m.failRun(ctx, run, reason)
 }
 
 func (m *Module) recordReplyText(ctx context.Context, run *Run, task Task, txt string) {

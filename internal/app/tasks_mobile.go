@@ -274,7 +274,7 @@ func (a *App) tasksPhonePauseButton(t *tasksOverview) {
 		if t.hostBusy {
 			return
 		}
-		a.updateHost(map[string]any{"paused": !paused})
+		a.toggleHostPause()
 	})
 }
 
@@ -360,6 +360,7 @@ func (a *App) tasksPhoneFilterRow(t *tasksOverview) {
 			return
 		}
 		t.query = v
+		a.taskBulkReset(t)
 		a.refresh()
 	})
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -402,6 +403,7 @@ func (a *App) tasksPhoneFilterMenu(t *tasksOverview, counts map[tasks.State]int)
 	return func(m *appMenu) {
 		m.Item(S("tasks.all") + " " + strconv.Itoa(len(t.list))).Checked(t.filter == "").OnClick(func() {
 			t.filter = ""
+			a.taskBulkReset(t)
 			a.refresh()
 		})
 		if n := counts[tasks.StateBlocked] + counts[tasks.StateReview]; n > 0 {
@@ -411,6 +413,7 @@ func (a *App) tasksPhoneFilterMenu(t *tasksOverview, counts map[tasks.State]int)
 				} else {
 					t.filter = "needs"
 				}
+				a.taskBulkReset(t)
 				a.refresh()
 			})
 		}
@@ -425,6 +428,7 @@ func (a *App) tasksPhoneFilterMenu(t *tasksOverview, counts map[tasks.State]int)
 				} else {
 					t.filter = string(st)
 				}
+				a.taskBulkReset(t)
 				a.refresh()
 			})
 		}
@@ -552,6 +556,7 @@ func (a *App) tasksPhoneResults(t *tasksOverview) {
 				if t.querySig != nil {
 					t.querySig.Set("")
 				}
+				a.taskBulkReset(t)
 				a.refresh()
 			})
 		})
@@ -583,7 +588,7 @@ func (a *App) tasksPhoneCards(t *tasksOverview, visible []tasks.Task) {
 				if len(group) == 0 {
 					continue
 				}
-				a.tasksGroupHeader(st, len(group))
+				a.tasksGroupHeader(t, st, group)
 				for _, tk := range group {
 					a.tasksPhoneCard(t, tk)
 				}
@@ -599,13 +604,30 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 	if tk.Number > 0 {
 		title = fmt.Sprintf("#%d %s", tk.Number, tk.Title)
 	}
+	key := ""
+	selecting := false
+	for _, k := range []string{taskBulkStateKey(tk.State), taskBulkColumnKey(taskBoardColumnIDForState(tk.State))} {
+		if a.taskBulkActive(t, k) {
+			key, selecting = k, true
+			break
+		}
+	}
+	checked := selecting && t.bulkSel != nil && t.bulkSel[tk.ID]
+	fill := a.pal.tasksCardFill()
+	if checked {
+		fill = a.pal.Selected
+	}
 	card := ui.Box().Key(tk.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.MinHeight(60), s.Radius(RadiusCard),
-		s.Background(a.pal.tasksCardFill()), s.Pressed(s.Background(a.pal.tasksCardPressFill())),
+		s.Background(fill), s.Pressed(s.Background(a.pal.tasksCardPressFill())),
 	)
 	card.Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			a.taskProgressRing(t, tk, 18)
+			if selecting {
+				a.taskBulkCardCheck(t, tk, key)
+			} else {
+				a.taskProgressRing(t, tk, 18)
+			}
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
 				ui.Row().Style(s.Gap(Space4), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 					ui.Text(title).Style(
@@ -620,10 +642,18 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 					ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 				}
 			})
-			a.tasksPhoneCardMore(t, tk)
+			if !selecting {
+				a.tasksPhoneCardMore(t, tk)
+			}
 		})
 	})
-	card.OnClick(func() { a.openTaskDetail(tk.ID) })
+	card.OnClick(func() {
+		if selecting {
+			a.taskBulkToggle(t, tk.ID)
+			return
+		}
+		a.openTaskDetail(tk.ID)
+	})
 }
 
 func (a *App) tasksPhoneCardMore(t *tasksOverview, tk tasks.Task) ui.Element {
@@ -759,6 +789,7 @@ func (a *App) tasksPhoneBoard(t *tasksOverview, visible []tasks.Task) {
 				s.Height(s.Fill), s.Gap(Space8),
 			)
 			colEl.Children(func() {
+				a.tasksBulkGroup(t, taskBulkColumnKey(ln.col.id), S(ln.col.label), ln.items, false, nil)
 				if t.columnScroll[ln.col.target] == nil {
 					t.columnScroll[ln.col.target] = ui.NewScrollState()
 				}

@@ -195,3 +195,23 @@ func TestUpdateSettingsDefaultOnAndRoundTrip(t *testing.T) {
 		t.Fatalf("update settings after reopen = %+v", got)
 	}
 }
+
+func TestTerminalZeroPaddingRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	f, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := f.Get()
+	settings.TerminalPaddingX, settings.TerminalPaddingY = 0, 0
+	if err := f.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Get(); got.TerminalPaddingX != 0 || got.TerminalPaddingY != 0 {
+		t.Fatalf("saved zero padding reloaded as %g×%g", got.TerminalPaddingX, got.TerminalPaddingY)
+	}
+}

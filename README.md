@@ -22,22 +22,132 @@ approve or reply in a tap, and jump back to the real terminal when you want to.
 
 ## What you get
 
-- **What needs you comes first.** Sessions are sorted into *Needs you*, *Working*, and *Recent*, with an unread badge on each row. `Cmd/Ctrl+Shift+J` jumps straight to the next session waiting on you.
-- **Conversations that read like chat.** Messages, thinking, tool calls, and streamed replies are laid out in order — not as a wall of terminal output.
-- **Reply and approve without leaving the window.** Approvals and clarification requests become buttons in the conversation. Type a reply or stop the work from the same composer.
-- **Back to the real terminal in one click.** Any herdr pane switches between its conversation and the actual terminal, with keyboard, mouse, scrollback, and full-screen programs working as usual.
-- **All your local history in one place.** The *History* tab gathers saved Pi, Codex, and Claude Code sessions, read-only, and hands any of them to a running herdr to continue.
-- **Local, remote, or on your phone.** Connect to a service on this machine, one on another computer, or check in from your phone to approve and reply.
+roost is a desktop and mobile client for the coding agents and terminals you
+already run. It connects to them where they are — it does not install them,
+start them or change their configuration, and it never runs an agent process of
+its own. Close roost and everything is where you left it.
+
+- **What needs you comes first.** Sessions are sorted into *Needs you*,
+  *Working*, and *Recent*, with an unread badge on each row. `Cmd/Ctrl+Shift+J`
+  jumps straight to the next session waiting on you.
+- **Conversations that read like chat.** Messages, thinking, tool calls, and
+  streamed replies are laid out in order — not as a wall of terminal output.
+- **Reply and approve without leaving the window.** Approvals and clarification
+  requests become buttons in the conversation. Type a reply or stop the work
+  from the same composer.
+- **Back to the real terminal in one click.** Any herdr pane switches between
+  its conversation and the actual terminal, with keyboard, mouse, scrollback,
+  and full-screen programs working as usual.
+- **All your local history in one place.** The *History* tab gathers saved Pi,
+  Codex, and Claude Code sessions, read-only, and hands any of them to a running
+  herdr to continue.
+- **Local, remote, or on your phone.** Connect to a service on this machine, one
+  on another computer, or check in from your phone to approve and reply.
 
 <p align="center">
   <img src="docs/screenshots/desktop-terminal.png" alt="roost desktop: switch back to the real terminal" width="860">
 </p>
 
+## Non-invasive by design
+
+roost is an observer and remote control, not a runtime. That is a design rule,
+not a promise:
+
+- It never starts, stops, installs or configures agent services, and no agent
+  process runs inside it — it connects to what you already run (Hermes, herdr).
+- It does not read agent databases; local history files stay read-only, and even
+  their modification time is untouched.
+- Credentials live in the operating system keychain.
+- Drafts, pins and filters belong to roost and live apart from runtime data.
+- `roostd` runs only when you start it; the desktop app starts no background
+  service behind your back.
+
+## Tasks: handing the work over
+
+Everything above is about following agents you already run. Tasks are an
+extension on the same connections: instead of a conversation you have to stay
+in, a request becomes a ticket that an agent finishes on its own and delivers
+through Git. It is optional — switch it off under **Settings → General → Tasks**.
+
+Chat is a good way to explore a problem and a poor way to get work done. A
+conversation depends on you staying in it: the agent runs in a terminal you are
+watching, the result lives in a scrolling screen, and nothing checks whether the
+change is any good. It demos well; it is hard to rely on.
+
+Tasks turn the same agent into a queue of tickets:
+
+1. You describe what you want in a **ticket**. The agent works on it on its own.
+2. It runs in its own **git worktree** on a branch `roost/task-<id>`, so your
+   working copy and the target branch are untouched while it works.
+3. When the agent stops, roost **commits** the result, merges it into the target
+   branch in a separate worktree and runs the space's **verify** command there.
+   Only if that passes is the target branch updated.
+4. If anything fails — the agent stopped early, verify failed, the merge
+   conflicts — the ticket stops in **Blocked** or **Conflict** with the work
+   kept, waiting for you. Nothing is discarded and nothing is force-pushed.
+5. Review can sit in the middle: unless the space accepts verified runs on its
+   own, a ticket stops in **Review**, and accepting delivers exactly the commit
+   you looked at.
+
+<p align="center">
+  <img src="docs/screenshots/desktop-tasks.png" alt="roost Tasks: a ticket board with spaces, states and an inbox" width="860">
+</p>
+
+**A space** is where tickets run: a repository folder, the target branch, the
+agent (tool, model, extra arguments) and the rules every ticket in it follows —
+a workspace note put at the top of each prompt, the concurrency limit and the
+optional `setup` / `verify` / `cleanup` commands. Pick the folder, and the
+defaults are filled in for you.
+
+**What the queue guarantees:**
+
+- **A restart never runs work twice.** Tickets that were in flight come back as
+  `Interrupted` and wait for you to retry.
+- **Retries keep their place.** A run that made no changes, failed verify or hit
+  an infrastructure error is retried with the reason in the prompt, up to two
+  times, in the same worktree and the same agent session — a manual retry
+  continues where the last one stopped instead of starting over.
+- **A finished ticket is still a conversation.** Comment on a blocked, failed or
+  reviewed ticket and it is queued again with your note, in the same session and
+  worktree. You can also move a ticket to any state by hand.
+- **Git is never taken by force.** Commit, accept, merge and push are separate
+  switches on the space, and a ticket can override the delivery mode: `auto`
+  merges into the target branch, `manual` stops in Review for you, `none` leaves
+  Git alone and keeps only the agent's answer (for research or questions).
+- **You see the diff before you accept it.** Every ticket has Activity, Changes
+  and Runs views with files, line counts, commits and integration state.
+
+Tasks run where the code is. A desktop install serves them for this computer
+with no extra setup (the app embeds the service, and its relay serves paired
+phones too). For an always-on machine, run `roostd` there with `-tasks`, or
+connect to it over SSH. Each machine is its own environment, and environments are
+never mixed.
+
+### Running Tasks from the CLI
+
+Everything in the app is also available on the command line:
+
+```sh
+roostd -tasks                       # opt in; state lives in roost/tasks under the config dir
+roostd tasks spaces create -name my-repo -base-dir /srv/my-repo -agent codex -branch main
+roostd tasks create -space <space> -title "Fix the flaky upload test"
+roostd tasks start <task>
+roostd tasks events -task <task>     # every state change, in order
+```
+
+Execution isolation can be switched to **Direct**, which runs tickets one at a
+time in the space's own folder. The page also has **Queue**, **List** and
+**Inbox** views, and tickets can carry dependencies and a priority so the order
+matters. Design notes and the data contract are in
+[docs/TASKS.md](docs/TASKS.md); the agent-facing skill is
+[skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md).
+
 ## On your phone
 
 The Android app is a remote client: it runs no agents, it just connects back to
 the Hermes service or `roostd` relay on your computer or server. Glance at what
-is waiting, approve with a tap, reply in a line, then pick it up at the desk.
+is waiting, approve with a tap, reply in a line, follow Tasks, then pick it up at
+the desk.
 
 <p align="center">
   <img src="docs/screenshots/mobile-sessions.png" alt="roost phone: session list" width="240">
@@ -75,9 +185,14 @@ Chinese prompts. **Android:** download the APK from
 
 ## Get started
 
-1. **Connect a source.** Open **Settings → Sources** and add your running Hermes service, or enable a discovered herdr connection (use **Test connection** before saving). Nothing configured yet? roost opens with sample data so you can look around.
-2. **Pick a session.** Choose a conversation in the sidebar and read where it is.
-3. **Reply, approve, or switch to the terminal.** Tap a button when a decision is needed; switch to **Terminal** to work in the real pane, then switch back.
+1. **Connect a source.** Open **Settings → Sources** and add your running Hermes
+   service, or enable a discovered herdr connection (use **Test connection**
+   before saving). Nothing configured yet? roost opens with sample data so you
+   can look around.
+2. **Pick a session.** Choose a conversation in the sidebar and read where it
+   is. With Tasks enabled, you can also open Tasks and hand a ticket over.
+3. **Reply, approve, or switch to the terminal.** Tap a button when a decision
+   is needed; switch to **Terminal** to work in the real pane, then switch back.
 
 ### Herdr setup
 
@@ -131,93 +246,6 @@ Add the address and token under **Settings → Sources → Remote** in the clien
 All flags, TLS options, and the config file are in
 [Build & packaging](docs/BUILD.md).
 
-## Tasks
-
-Turn a request into a ticket that an agent works on by itself. Tasks is a small queue
-that runs on `roostd` machines, and the desktop app embeds the same service locally so you
-can use it without installing anything (its built-in relay serves Tasks to paired phones
-too). Nothing is scheduled on a phone.
-
-```sh
-roostd -tasks                       # opt in; state lives in roost/tasks under the config dir
-roostd tasks spaces create -name my-repo -base-dir /srv/my-repo -agent codex -branch main
-roostd tasks create -space <space> -title "Fix the flaky upload test"
-roostd tasks start <task>
-roostd tasks events -task <task>     # every state change, in order
-```
-
-Each ticket runs in its own git worktree on `roost/task-<id>`, created by roost under
-its own tasks directory. When the agent goes idle roost commits the worktree, merges it
-into the target branch in an integration worktree, runs the space's `verify` hook there
-and only then fast-forwards the target — or stops in **blocked** with the work kept for
-you to look at. `manual_accept` puts a ticket in **review** instead, and `approve`
-delivers the exact candidate commit you reviewed.
-
-- One environment = one machine serving Tasks. On desktop this computer is an environment
-  automatically (the app embeds the service; data lives in `tasks/` beside its settings).
-  Other machines are `roostd -tasks` instances added as Relay connections, or reached over
-  an SSH connection (the app reads `~/.config/roost/roostd.json` on that host and tunnels to
-  its roostd). The client probes `GET /v1/capabilities` and only `tasks.enabled` answers
-  count. Environments are not merged or scheduled across each other.
-- The Tasks entry (sidebar on desktop, header on the phone) shows when this computer or a
-  connection serves Tasks, unless you switch **Settings → General → Tasks** off. Tasks opens
-  as its own page: spaces on the left, tickets on the right with state chips and a search box;
-  while work is in flight the page refreshes itself every few seconds.
-- A space names the repo, the target branch, the bot (a saved bot or a kind/model/extra
-  arguments configured for this space), a workspace-level prompt prepended to every task
-  in plain text (so it works with pi, codex, claude and other bot tools alike), the
-  concurrency limit, branch delivery switches, and optional `setup` / `verify` / `cleanup`
-  hooks. Branch delivery is split into four independent switches: **Auto commit** and
-  **Auto push** act on the task's feature branch, **Auto merge** merges that branch into
-  the target branch, and **Push after merge** pushes the target branch once the merge
-  completes. Spaces are created, edited and deleted in the Tasks page itself
-  (Spaces → New / Edit / Delete); on desktop the form is a card over the Tasks window.
-  Pick the folder first (browse the server's directories or paste a path); the space is
-  named after the folder until you rename it, and branches, bots and models are editable
-  drop-downs. The form groups repository, bot, workspace instructions and execution &
-  delivery in a two-column layout on wide windows; the four branch switches — auto commit,
-  auto accept, auto merge and push after merge — sit in a compact two-by-two grid.
-  Acceptance comes before merging and pushing: auto accept skips review, auto merge merges
-  the accepted feature branch into the target branch, and push after merge pushes the target
-  branch only; feature branches are never pushed automatically. Hooks, auto-schedule,
-  auto-retry and timeout live under a folded **Advanced settings** section that opens by
-  itself when an existing space already uses them. The `delivery` field (`auto` / `manual` /
-  `none`) remains available through the API and CLI and can still be overridden per ticket.
-  The CLI does the same over the API.
-- A ticket can be created, edited (the title is optional — the first line of the body is used
-  when it is empty — plus body, acceptance, priority) and driven through its states from the
-  Tasks page, alongside the state actions. A new ticket is queued right away unless you untick
-  **Start right away**. A ticket's **delivery** override can still be `auto` (merge into the
-  target branch), `manual` (stop in **review** for approval) or `none` (leave git alone — the
-  ticket just finishes with the agent's reply, for research or question-style tickets).
-  Commenting on a finished, blocked or in-review ticket continues the
-  conversation: it queues a follow-up run in the same agent session and worktree with your note
-  in the prompt. You can also move a ticket to any state by hand. A run that makes no changes,
-  fails its verify hook, or hits an
-  infrastructure error is retried automatically with the reason (and the ticket's comments)
-  passed into the next prompt — up to two times before the ticket stops in **blocked** —
-  reusing its worktree and agent session, so a manual retry continues where the last one
-  stopped instead of starting over. Canceling cleans up the worktree and pane. Settings → Sources shows each Relay
-  connection's task service state (ready / module off / no service), and the Tasks page's
-  Refresh re-probes connections after you enable the module on a server. `roostd tasks` is a
-  thin CLI over the same API.
-
-- Execution isolation: **Direct** (default) runs one ticket at a time in the space's own folder,
-  even when spaces share a folder; **Worktree** gives each ticket its own git worktree, reused
-  across runs.
-- List, Queue and Board views plus an **Inbox** of things that need you (review, failed, conflict,
-  done) with an unread count; the phone switches between List / Queue / Inbox.
-- Acceptance is separate from integration: `accept` only moves a reviewed ticket to done, merge and
-  push are explicit actions, and a conflict lands in `integration=conflict` without destructive
-  resets or force pushes.
-- A restart never reruns work: runs that were in flight when the app or roostd stopped are marked
-  **interrupted** and wait for a manual retry; `start` is idempotent.
-- Changes view: `GET /v1/tasks/{id}/changes` and `/patch` show files, line counts, commits and
-  integration state; ticket details split into Activity / Changes / Runs.
-
-Design notes, the data contract and the ADRs are in [docs/TASKS.md](docs/TASKS.md); the
-agent-facing skill is [skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md).
-
 ## Updates
 
 - Desktop checks for updates daily and installs them from **Settings → About**; Android downloads the APK in-app and opens the installer.
@@ -225,18 +253,10 @@ agent-facing skill is [skills/roost-tasks/SKILL.md](skills/roost-tasks/SKILL.md)
 - On a slow GitHub connection, turn on **Use China mirror acceleration** in **Settings → General**.
 - `roostd` shares the app's version; update it with `roostd update` (stable by default, `-pre-release` for previews or `-version <ver>` to pin) or from a connected client.
 
-## Stepping out of the way
-
-- roost never starts, stops, installs, or configures agent services; closing it leaves everything as it was.
-- It does not read agent databases, and local history files stay read-only — their modification time is untouched too.
-- Credentials live in the operating system keychain.
-- Drafts, pins, and filters belong to roost and live apart from runtime data.
-- `roostd` runs only when you start it; the desktop app starts no background service behind your back.
-
 ## Platforms & license
 
 macOS (Apple Silicon and Intel, 13+), Windows (x86_64 / ARM64), Linux (x86_64 / ARM64; deb/rpm or the portable archive),
-and Android (remote client). Desktop builds have signed auto-updates. To build from source:
+and Android (remote client). Desktop builds have signed auto-updates. From source:
 `go build -tags mygo_nowebview -o roost ./cmd/roost`. Packaging and cross-compilation are in
 [docs/BUILD.md](docs/BUILD.md); implementation notes and acknowledgements are in
 [docs/TECHNICAL.md](docs/TECHNICAL.md).

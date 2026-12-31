@@ -338,7 +338,8 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **验收与集成分离**：`accept` 和 `approve` 按空间策略决定是否合并；关闭自动合并时可单独 `merge`。冲突进 `integration=conflict`。
   - 关闭自动合并的验收只把任务标为 `done`，不删除未合并的 worktree/分支，也不写 `cleanup.done`；启动 reconcile 同样保留现场，等待手动 `merge`。
   - 手动 `merge` 成功（无论任务在 `review` 还是已 `done`）会补做 run/task 的完成状态与清理；重复 `merge` 会重试上次失败的清理，不会重复合并。
-  - 清理按集成状态处理：`merged` 删除指向目标分支已合并提交的分支（显式校验目标分支，不依赖当前 `HEAD`）；`delivery none`/取消的归属分支强制删除；未合并的 review 现场保留。
+  - 清理按集成状态处理：`merged` 删除指向目标分支已合并提交的分支（显式校验目标分支，不依赖当前 `HEAD`）；`delivery none`/取消的归属分支强制删除；未合并的 review 现场保留。只有分支已合并回目标分支（或 `not_applicable`/取消丢弃）才清理 worktree 与分支；`unmerged`、`conflict`、`uncommitted` 及分支尚未进入目标分支的运行都保留现场且不记录 cleanup 结果。
+  - worktree 已被清理时，Changes/Patch/`has_changes` 回退到已保存的任务分支提交；`merge` 前会从候选/源提交自动重建缺失的分支与 worktree，再合并回目标分支。herdr workspace 已不存在不再阻塞清理。
   - 历史遗留的 `cleanup.failed`（`step=delete_branch`）会在启动 reconcile 或再次 `merge` 时重试；完成的清理记最新状态。
 - 目标分支改名后拒绝合并；同一分支提交改变后，配置了验证命令时在独立工作区重新验证，验证失败不更新目标；未配置验证命令时不再因目标前进而阻塞。用户目录只做快进，不做硬重置，未提交文件和其他 worktree 检出不再阻塞合并；推送失败时本地仍尽力快进并记录失败，临时 worktree 无论成败都会清理。
 - `push` 仅推送最后一次已合并运行的 `final_sha` 到原目标分支，不包含之后的本地提交，不强推。重复推送成功返回但不重复记录事件。
@@ -597,3 +598,26 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   为权威开关；v11 → v12 迁移已把旧 `auto_push` 转为 `auto_push_target`。
 - **测试**：覆盖自动验收不自动合并时将未合并分支留给手动 `merge`、自动验收 + 自动合并后只推目标分支、direct 模式待验收后才推送，
   以及空间开关往返与表单保存。
+
+## ADR-24 任务分支基线取最新目标分支（2026-12-31）
+
+- **新建 worktree 先抓取远端目标分支**：空间配置了 remote（默认 `origin`）时，派发新任务的 worktree 分支前
+  先 `git fetch <remote> <target>`（尽力而为，网络失败或超时沿用现有本地引用），再比较本地目标分支与拉取后的
+  `remote/<target>`：远端更新则从 `remote/<target>` 建任务分支；本地目标分支已包含远端（例如目标分支未推送的
+  本地合并）时保留本地目标分支，避免丢失之前轮次的结果；两边分叉时新任务取远端最新，已有任务续聊/重试保留本地。
+- **不重复抓取**：复用已有 worktree 或已存在的任务分支时不拉取网络，直接复用现场并保留其上改动。
+
+## ADR-25 任务 Agent 不再被缺失的可选 Skill 带偏（2026-12-31）
+
+- **现象与原因**：多个任务（如 #47/#49/#52 的失败轮次）里，Agent 在读取仓库的 `.agents/skills/mygo-skills/SKILL.md`
+  后，把“加载可选技能”误当成任务前提，最终只回复“找不到 `mygo-skills` 技能/无法读取它”就结束，实际代码没改。
+  直接诱因是仓库曾把 `mygo install-skills .` 生成的 `.agents/skills/mygo-skills/` 提交进了 Git：每个任务 worktree
+  都自带该 skill，Pi 会把它写进系统提示的 `<available_skills>`，而它描述里写的是“任何 MyGo 应用开发”，与 roost
+  任务无关，还要求再执行 `go tool mygo skills get …`；部分轮次在下一次上下文里又丢了这条 skill（或把 `read` 调用成
+  `{"name":"mygo-skills"}` 被参数校验拒绝），于是误以为 skill 缺失并停下。
+- **改动**：从版本库移除 `.agents/skills/mygo-skills/`（`mygo install-skills .` 只是本地开发辅助，按
+  `docs/MYGO-1.0-ADOPTION.md` 的约定不提交），并在 `.gitignore` 忽略 `.agents/skills/mygo-skills/` 与
+  `.claude/skills/mygo-skills/`；`taskOrientation`（新建会话与续聊的完整 prompt）补充一句：harness 宣传的可选
+  helper skill/CLI 只是便利项，缺失或加载失败时继续用仓库自身文件和工具做事，绝不停下来只报告找不到 skill。
+- **不改的**：Pi 启动仍保留 `--approve`（本地装了项目资源时跳过信任对话框）；正常可用的 `mygo-skills` 仍可被
+  需要的人本地安装。测试：`TestBuildPromptContinuesWhenOptionalSkillIsUnavailable`。

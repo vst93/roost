@@ -1054,6 +1054,9 @@ func piErrorEvents(msg map[string]any, id string, at time.Time, out []core.Event
 	if text == "" && strings.EqualFold(stopReason, "error") {
 		text = "The model request failed."
 	}
+	if text == "" && strings.EqualFold(stopReason, "aborted") {
+		text = "The request was aborted."
+	}
 	if text == "" {
 		return out
 	}

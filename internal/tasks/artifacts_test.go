@@ -112,6 +112,89 @@ func TestTaskChangesReportsFilesAndCommits(t *testing.T) {
 	}
 }
 
+// A worktree cleaned before the branch merged must not erase the task's file
+// list or diff: the committed task branch remains readable from the base repo.
+func TestTaskChangesFallBackToCommittedBranchWhenWorktreeGone(t *testing.T) {
+	ctx := context.Background()
+	repo, base := initRepoWithCommit(t)
+	st, mod, dir := startScheduler(t, "")
+	sp, err := st.CreateSpace(ctx, Space{
+		Name: "cleaned", BaseDir: repo, Agent: "codex", TargetBranch: "main",
+		Concurrency: 1, Isolation: "worktree", AutoCommit: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "Cleaned worktree"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+	branch := "roost/task-" + task.ID
+	if _, err := CreateWorktree(ctx, repo, wt, branch, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "task.txt"), []byte("new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sha, committed, err := CommitAll(ctx, wt, "task work")
+	if err != nil || !committed {
+		t.Fatalf("CommitAll = (%q, %v, %v)", sha, committed, err)
+	}
+	if _, err := st.CreateRun(ctx, Run{
+		TaskID: task.ID, State: RunDone,
+		Workspace: Workspace{Path: wt, Branch: branch, BaseSHA: base, Kind: "worktree"},
+		Delivery:  Delivery{TargetBranch: "main", SourceSHA: sha, CandidateSHA: sha, Integration: "conflict"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ForceRemoveWorktree(ctx, repo, wt); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := doJSON(t, mod.Handler(), http.MethodGet, "/tasks/"+task.ID+"/changes", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("changes status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Changes TaskChanges `json:"changes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	c := body.Changes
+	if !c.Git || c.Integration != "conflict" || c.Branch != branch || c.HeadSHA != sha || c.BaseSHA != base {
+		t.Fatalf("changes = %+v", c)
+	}
+	files := map[string]ChangeFile{}
+	for _, f := range c.Files {
+		files[f.Path] = f
+	}
+	if f, ok := files["task.txt"]; !ok || f.Status != "A" || f.Additions != 1 {
+		t.Fatalf("files = %+v", c.Files)
+	}
+	if len(c.Commits) != 1 || c.Commits[0].SHA != sha {
+		t.Fatalf("commits = %+v", c.Commits)
+	}
+	patchRec := doJSON(t, mod.Handler(), http.MethodGet, "/tasks/"+task.ID+"/patch?path=task.txt", "", nil)
+	if patchRec.Code != http.StatusOK || !strings.Contains(patchRec.Body.String(), "+new") {
+		t.Fatalf("patch status=%d body=%s", patchRec.Code, patchRec.Body.String())
+	}
+	detailRec := doJSON(t, mod.Handler(), http.MethodGet, "/tasks/"+task.ID, "", nil)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("detail status=%d body=%s", detailRec.Code, detailRec.Body.String())
+	}
+	var detail struct {
+		Task Task `json:"task"`
+	}
+	if err := json.Unmarshal(detailRec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if !detail.Task.HasChanges {
+		t.Fatal("has_changes false after the worktree was cleaned")
+	}
+}
+
 func TestTaskChangesNonGitIsNotAnError(t *testing.T) {
 	ctx := context.Background()
 	st, err := Open(filepath.Join(t.TempDir(), "tasks.db"))

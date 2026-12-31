@@ -167,7 +167,8 @@
   实时帧和快照直接写入模拟器，按实际可用宽高与字号实测行列并向运行时 `ResizeTerminal`，网格用等宽字体逐格绘制，
   支持颜色、样式、宽字符、光标形状和输入法组合文本。双击终端网格才让整个终端取得焦点并请求系统输入法（再次双击收起），
   输入的文本、回车、退格、方向键、Ctrl 组合等经模拟器编码后直接送入远端窗格，页面不再提供额外输入框或发送按钮。
-  终端字号设置恢复为 12–16 五档选择。
+  手机终端支持 6–16 号字与 0 × 0 起的内边距预设；单元格按真实字形前进宽度和 1.2 倍行高的小数尺寸排布，不再向上取整，
+  同样的屏幕能容纳更多行列（显示面板同步显示当前列 × 行分辨率），窄屏下也能得到接近桌面终端的横向列数。
   对话/终端切换开关会跟随终端状态更新（从菜单、Escape 或终端页返回对话时不会停在旧位置）。桌面端保持原样。
   门禁见 `mobile_chrome_test.go`、`mobile_layout_test.go`、`mobile_polish_test.go`、`mobile_input_test.go` 与 `terminal_mobile_test.go`。
 - 门禁：`internal/app/desktop_layout_test.go`（1240×820 与 640×820 无横向溢出、
@@ -424,6 +425,12 @@ MenuBase item构造后不要改Key：内部点击/关闭已使用构造身份。
 unlisted或回列表不套用此解释；结果为空时不出现，因为空状态自带解释和出口，再叠一句就是同一件事说两遍。门禁 `TestExcludedSelectionIsExplainedOnce`、`TestEmptyResultIsExplainedOnce`。
 Clear只重置filters/侧栏offset，不切target、写local、展开bucket或滚动正文。
 摘要用固定key单一Column，inactive Hidden；不能通过条件插入兄弟节点破坏后续query/checkbox原生身份、焦点和Undo。
+
+### Desktop settings layout
+
+The desktop settings page fills the window as two panes: a 240-point navigation rail on the left edge below the full-width title bar, and the content pane taking the rest of the width. The rail sits one step below the canvas and is separated by a hairline; the content pane scrolls on the window's own right edge, so its scrollbar is never trapped inside a width-capped middle column. Each page's column is capped at 720 points and centred inside the content pane, with 32-point padding, so a wide window reads as a settings window rather than a narrow strip.
+
+Inside a page, settings are grouped by job under a section heading and one shared card per group (a folded surface on the desktop, liquid glass on a phone): General owns Language & behavior, Tasks (with its runtime status inside the same group) and Updates; Appearance owns Display and Sidebar modules; Chat owns Replies and Prompt history; Terminal owns its single group; the source editor groups Connection and Authentication. Navigation groups stay Preferences, Sources, Sharing, then About.
 
 ### Compact settings
 

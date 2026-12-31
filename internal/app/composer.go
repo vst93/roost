@@ -628,6 +628,7 @@ func (a *App) composerContext(size float32) {
 				}
 				if a.hasSel.Peek() && !a.terminalOnly() {
 					refreshRemoteBranch()
+					a.requestChatChangesRefresh()
 					if key := placeKey(); key != lastPlace {
 						lastPlace = key
 						place.Set(place.Peek() + 1)
