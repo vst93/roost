@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 )
 
@@ -507,6 +508,27 @@ func (a *App) chatFields(s store.Settings) {
 						a.setSettings(func(s *store.Settings) {
 							s.HistoryNewestFirst = i == 1
 						})
+					})
+				})
+			})
+		})
+		ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+			a.preferenceSectionHeading(S("settings.sectionChanges"))
+			a.preferenceGroup(func() {
+				ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+					a.preferenceSwitchHint(S("settings.chatChanges"), S("settings.chatChangesHint"), s.ChatChanges, func(on bool) {
+						a.setSettings(func(st *store.Settings) {
+							st.ChatChanges = on
+						})
+						if !on {
+							a.resetChatChanges()
+							a.bump()
+						} else {
+							a.syncChatChangesSession(core.Session{}, false)
+							if session, ok := a.session(); ok {
+								a.syncChatChangesSession(session, true)
+							}
+						}
 					})
 				})
 			})

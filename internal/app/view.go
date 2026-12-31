@@ -204,6 +204,7 @@ func (a *App) View() {
 // state and content key, so a dialog that opens late appears without polling
 // or streaming remaking the controls of the dialog that is already open.
 func (a *App) overlays() {
+	a.chatChangesView()
 	a.queueDetailView()
 	a.renameView()
 	a.requestsView()
@@ -1208,6 +1209,13 @@ func (a *App) conversationBody(bar ui.TitleBar) {
 		// nothing: this is the pane's own fade at the window's top, not a
 		// bar across the pane.
 		ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(listInset), style.ZIndex(1), ui.GradientFill(ui.LinearGradient{From: a.pal.conversationCanvas().Alpha(.32), To: a.pal.conversationCanvas().Alpha(0), Angle: 180})).IgnoreInput(true)
+	}
+	if a.phone() && a.hasSel.Peek() {
+		top := float32(Space4)
+		if listInset > 0 {
+			top += listInset
+		}
+		a.chatChangesPhoneAction(top)
 	}
 	ui.Show(func() bool { return a.searching.Get() }, func() {
 		a.searchOverlay(bar)
@@ -2729,6 +2737,7 @@ func (a *App) chatHeaderActions() {
 					})
 				}
 			}
+			a.chatChangesHeaderAction()
 			if !a.sideTurnRail() {
 				// The count is a binding, not a remake: the trigger is
 				// pressed and focused like any button, and remaking it
