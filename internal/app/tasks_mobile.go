@@ -55,7 +55,7 @@ func (a *App) tasksPhone(t *tasksOverview) {
 	}
 	switch {
 	case t.spaceEdit != "":
-		a.tasksPhoneSpacePage(t)
+		a.tasksPhoneSpaceFormPage(t)
 	case t.agentEdit != "":
 		title := S("tasks.edit")
 		if t.agentEdit == "new" {
@@ -68,20 +68,150 @@ func (a *App) tasksPhone(t *tasksOverview) {
 		a.tasksPhoneFormShell(S("tasks.edit"), func() { a.closeTaskEdit() }, func() { a.taskEditForm(t) })
 	case t.task != "":
 		a.tasksPhoneDetail(t)
+	case t.managing:
+		a.tasksPhoneSpaceManager(t)
 	default:
 		a.tasksPhoneHome(t)
 	}
 }
 
-// tasksPhoneSpacePage is the phone shell around the space manager/form. Its
-// own bottom inset keeps the save row at the foot of the screen.
-func (a *App) tasksPhoneSpacePage(t *tasksOverview) {
+// tasksPhoneSpaceFormPage is the phone shell around the space form: a back
+// chevron and the form's name on top, with the form filling the rest.
+func (a *App) tasksPhoneSpaceFormPage(t *tasksOverview) {
+	title := S("tasks.space.edit")
+	if t.spaceEdit == "new" {
+		title = S("tasks.space.new")
+	}
+	a.tasksPhoneFormShell(title, func() { a.closeSpaceForm() }, func() { a.tasksSpaceForm(t) })
+}
+
+// tasksPhoneSpaceManager is the phone space manager: a back key, the page
+// title, a new-space pill and the space cards with edit/delete actions, plus
+// the saved bots below.
+func (a *App) tasksPhoneSpaceManager(t *tasksOverview) {
 	ui.Column().Style(
-		s.Width(s.Fill), s.Height(s.Fill),
-		s.Padding(phoneTasksPadTop, phoneTasksPadX, Space16, phoneTasksPadX),
+		s.Width(s.Fill), s.Height(s.Fill), s.Gap(Space8),
+		s.Padding(phoneTasksPadTop, phoneTasksPadX, 0, phoneTasksPadX),
 		s.Background(a.pal.conversationCanvas()),
 	).Children(func() {
-		a.tasksSpacesBody(t)
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			back := a.glassIconSquare("chevron-left", S("tasks.back"), a.actionSize())
+			back.OnClick(func() { a.backTasks() })
+			ui.Text(S("tasks.spaces.manage")).Style(
+				s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
+				s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
+			)
+			add := a.tasksPhonePillButton("plus", S("tasks.spaces.new"), S("tasks.spaces.new"), a.actionSize(), 12, false)
+			add.OnClick(func() { a.openSpaceForm("new") })
+		})
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			tt := a.tasks
+			if tt == nil {
+				return ""
+			}
+			return a.tasksPhoneManageKey(tt)
+		}, func(string) {
+			tt := a.tasks
+			if tt == nil {
+				return
+			}
+			if tt.spaceErr != "" {
+				a.noticeBar(tt.spaceErr, a.pal.Danger, nil)
+			}
+			ui.ScrollView().Key("tasks-spaces").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Gap(Space8), s.Width(s.Fill), s.Padding(0, 0, Space16, 0)).Children(func() {
+					if len(tt.spaces) == 0 {
+						if tt.loading && !tt.loaded {
+							ui.Text(S("tasks.loading")).Style(s.FontSize(12), s.TextColor(a.pal.Text3))
+						} else {
+							ui.Column().Style(s.Width(s.Fill), s.Padding(Space24, 0), s.Gap(Space12), s.Align(s.Center)).Children(func() {
+								ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.MaxLines(3))
+								newBtn := a.primaryButton(S("tasks.spaces.new"))
+								newBtn.OnClick(func() { a.openSpaceForm("new") })
+							})
+						}
+						a.tasksAgentsSection(tt)
+						return
+					}
+					for _, sp := range tt.spaces {
+						sp := sp
+						a.tasksPhoneSpaceManageCard(tt, sp)
+					}
+					a.tasksAgentsSection(tt)
+				})
+			})
+		})
+	})
+}
+
+// tasksPhoneManageKey covers the manager list: the spaces with their summary
+// fields, the pending delete and any server error, and the bots below.
+func (a *App) tasksPhoneManageKey(t *tasksOverview) string {
+	if t == nil {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%t/%t|%s|%s|%s|", t.env, t.loading && !t.loaded, t.loaded, t.err, t.delID, t.spaceErr)
+	for _, sp := range t.spaces {
+		fmt.Fprintf(&b, "s:%s:%s:%s:%s:%s:%s:%t:%d;", sp.ID, sp.Name, sp.BaseDir, sp.TargetBranch, sp.Agent, sp.Model, sp.Archived, sp.Running)
+	}
+	for _, ag := range t.agents {
+		fmt.Fprintf(&b, "a:%s:%s:%s;", ag.ID, ag.Name, ag.Kind)
+	}
+	return b.String()
+}
+
+// tasksPhoneSpaceManageCard is one space in the phone manager: its name and
+// summary with thumb-high edit and delete actions.
+func (a *App) tasksPhoneSpaceManageCard(t *tasksOverview, sp tasks.Space) {
+	name := sp.Name
+	if name == "" {
+		name = sp.ID
+	}
+	ui.Column().Style(
+		s.Width(s.Fill), s.Padding(Space8, Space12), s.Gap(Space8),
+		s.Radius(RadiusCard), s.Background(a.pal.tasksCardFill()),
+	).Children(func() {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(Space4)).Children(func() {
+				ui.Text(name).Style(
+					s.FontSize(14), s.FontWeight(s.Medium), s.TextColor(a.pal.Text),
+					s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
+				)
+				if dir := strings.TrimSpace(sp.BaseDir); dir != "" {
+					ui.Text(dir).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				}
+				if meta := taskSpaceMeta(sp); meta != "" {
+					ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
+				}
+			})
+			if sp.Running > 0 {
+				a.tasksSpaceRunningBadge(sp.Running)
+			}
+		})
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			edit := a.button(S("tasks.spaces.edit")).Style(s.Grow(1), s.MinWidth(0))
+			edit.OnClick(func() { a.openSpaceForm(sp.ID) })
+			label := S("tasks.spaces.delete")
+			confirm := t.delID == sp.ID
+			if confirm {
+				label = S("tasks.spaces.confirm")
+			}
+			del := a.button(label).Style(s.Grow(1), s.MinWidth(0))
+			if confirm {
+				del = del.Style(s.TextColor(a.pal.Danger), s.FontWeight(s.Bold))
+			}
+			del.OnClick(func() {
+				if t.delID != sp.ID {
+					t.delID = sp.ID
+					t.spaceErr = ""
+					a.refresh()
+					return
+				}
+				a.deleteSpace(sp.ID)
+			})
+		})
 	})
 }
 

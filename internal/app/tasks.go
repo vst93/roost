@@ -1064,7 +1064,12 @@ func (a *App) backTasks() {
 		a.closeTaskDetail()
 	case t.creating:
 		a.closeTaskCreate()
-	case t.managing && t.sf == nil && t.delID == "":
+	case t.managing && t.sf == nil:
+		if t.delID != "" {
+			t.delID = ""
+			a.refresh()
+			return
+		}
 		t.managing = false
 		t.spaceErr = ""
 		a.refresh()
@@ -3047,6 +3052,8 @@ func (a *App) tasksPageContent() {
 				return "phone-edit|" + t.task
 			case t.task != "":
 				return "phone-detail|" + t.task
+			case t.managing:
+				return "phone-manage|" + string(t.env)
 			default:
 				return "phone-home|" + string(t.env) + "|" + t.space
 			}
@@ -7774,77 +7781,6 @@ func (a *App) deleteSpace(id string) {
 	}()
 }
 
-// tasksSpacesBody shows the space manager: the space list with edit and
-// delete, or the open form.
-func (a *App) tasksSpacesBody(t *tasksOverview) {
-	if t.spaceEdit != "" {
-		a.tasksSpaceForm(t)
-		return
-	}
-	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		a.button(S("tasks.spaces.new")).OnClick(func() {
-			a.openSpaceForm("new")
-		})
-	})
-	if len(t.spaces) == 0 && !t.loading {
-		ui.Text(S("tasks.spaces.empty")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
-	} else {
-		ui.ScrollView().Key("tasks-spaces").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill)).Dividers(s.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-				for _, sp := range t.spaces {
-					sp := sp
-					ui.Row().Key(sp.ID).Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space8, Space8)).Children(func() {
-						ui.Column().Style(s.Gap(Space4), s.Grow(1), s.MinWidth(0)).Children(func() {
-							name := sp.Name
-							if name == "" {
-								name = sp.ID
-							}
-							ui.Text(name).Style(s.FontSize(13), s.TextColor(a.pal.Text), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-							ui.Text(sp.BaseDir).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-							if meta := taskSpaceMeta(sp); meta != "" {
-								ui.Text(meta).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-							}
-						})
-						if sp.Running > 0 {
-							a.tasksSpaceRunningBadge(sp.Running)
-						}
-						label := S("tasks.spaces.delete")
-						if t.delID == sp.ID {
-							label = S("tasks.spaces.confirm")
-						}
-						if a.phone() {
-							edit := a.button(S("tasks.spaces.edit")).Style(s.FontSize(12))
-							edit.OnClick(func() { a.openSpaceForm(sp.ID) })
-							del := a.button(label).Style(s.FontSize(12))
-							del.OnClick(func() {
-								if t.delID != sp.ID {
-									t.delID = sp.ID
-									a.refresh()
-									return
-								}
-								a.deleteSpace(sp.ID)
-							})
-							return
-						}
-						a.button(S("tasks.spaces.edit")).OnClick(func() {
-							a.openSpaceForm(sp.ID)
-						})
-						a.button(label).OnClick(func() {
-							if t.delID != sp.ID {
-								t.delID = sp.ID
-								a.refresh()
-								return
-							}
-							a.deleteSpace(sp.ID)
-						})
-					})
-				}
-			})
-		})
-	}
-	a.tasksAgentsSection(t)
-}
-
 // tasksAgentsSection is the Agents block at the bottom of the space manager:
 // a heading with the count, the new-agent action, and the agent rows.
 func (a *App) tasksAgentsSection(t *tasksOverview) {
@@ -8528,24 +8464,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 	ui.Watch(func() bool { return autoPushTargetSig.Get() }, func(v, _ bool) { sf.AutoPushTarget = v })
 	ui.Watch(func() bool { return autoRetrySig.Get() }, func(v, _ bool) { sf.AutoRetry = v })
 	ui.Watch(func() bool { return advancedSig.Get() }, func(v, _ bool) { sf.advancedOpen = v })
-	titleKey := "tasks.space.edit"
-	if t.spaceEdit == "new" {
-		titleKey = "tasks.space.new"
-	}
 	ui.Column().Style(s.Gap(Space12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		if a.phone() {
-			// The desktop card's own header names the form and carries the
-			// close button, so a second title row here would only repeat it.
-			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Text(S(titleKey)).Style(
-					s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text),
-					s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"),
-				)
-				a.button(S("tasks.cancel")).OnClick(func() {
-					a.closeSpaceForm()
-				})
-			})
-		}
 		ui.ScrollView().Key("tasks-space-form").TrackScroll(a.tasks.formScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(Space12), s.Padding(0, Space8, Space8, 0), s.Width(s.Fill)).Children(func() {
 				twoCol := func(left, right func()) {
@@ -8926,12 +8845,25 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				})
 			})
 		})
-		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		actions := []s.Attr{s.Gap(Space8), s.Align(s.Center)}
+		if a.phone() {
+			actions = append(actions, s.Width(s.Fill))
+		} else {
+			actions = append(actions, s.Wrap(true))
+		}
+		ui.Row().Style(actions...).Children(func() {
 			save := a.primaryButton(S("tasks.spaces.save")).Disabled(func() bool { a.rev.Get(); return sf.busy })
+			if a.phone() {
+				save = save.Style(s.Grow(1), s.MinWidth(0))
+			}
 			save.OnClick(func() {
 				a.saveSpace()
 			})
-			a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return sf.busy }).OnClick(func() {
+			cancel := a.button(S("tasks.cancel")).Disabled(func() bool { a.rev.Get(); return sf.busy })
+			if a.phone() {
+				cancel = cancel.Style(s.Grow(1), s.MinWidth(0))
+			}
+			cancel.OnClick(func() {
 				a.closeSpaceForm()
 			})
 		})
