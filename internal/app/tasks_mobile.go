@@ -191,7 +191,7 @@ func (a *App) tasksPhonePauseButton(t *tasksOverview) {
 		if t.hostBusy {
 			return
 		}
-		a.updateHost(map[string]any{"paused": !paused})
+		a.toggleHostPause()
 	})
 }
 
