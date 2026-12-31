@@ -82,6 +82,10 @@ type Config struct {
 	// same bearer auth. Nil means the Tasks module is absent (the built-in
 	// relay never sets it).
 	Tasks http.Handler
+	// History is the optional read-only host-history handler mounted at
+	// /v1/history/ behind the same bearer auth. Nil means the relay host does
+	// not expose its local agent history.
+	History http.Handler
 }
 
 // Server exposes authenticated HTTP/HTTPS and Unix-socket endpoints that proxy
@@ -287,6 +291,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/hermes-target/", s.withProxyAuth(s.handleHermesTargetProxy))
 	mux.HandleFunc("/v1/server/status", s.withAuth(s.handleServerStatus))
 	mux.HandleFunc("/v1/server/update", s.withAuth(s.handleServerUpdate))
+	if s.cfg.History != nil {
+		mux.HandleFunc("/v1/history/", s.withAuth(s.cfg.History.ServeHTTP))
+	}
 	if s.cfg.Tasks != nil {
 		// The Tasks handler owns paths below /v1 (see internal/tasks/api.go);
 		// strip the prefix so it sees the same routes the client library calls.

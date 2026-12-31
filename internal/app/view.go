@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/vst93/roost/internal/adapter/history"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
@@ -1417,6 +1418,15 @@ func (a *App) sidebar(bar ui.TitleBar) {
 			a.sidebarToolbar(kind)
 			a.sidebarControls()
 		})
+		ui.DynamicOn(func() string {
+			a.rev.Get()
+			return a.historyHostsKey()
+		}, func(key string) {
+			if key == "" {
+				return
+			}
+			a.historyHostBar()
+		})
 		a.sessionInventory()
 		if a.phone() {
 			a.phoneSidebarFooter()
@@ -1967,6 +1977,11 @@ func (a *App) historyItems(rows []view.Row) []sidebarItem {
 		var k groupKey
 		if mode == groupTool {
 			kind := a.sourceOf(row.Session.Source).Kind
+			if hk, ok := history.AgentKind(row.Session.Agent); ok {
+				if sk, ok := history.AgentBySourceKindForKind(hk); ok {
+					kind = sk
+				}
+			}
 			k = groupKey{key: string(kind), label: historyToolName(kind), order: historyToolOrder(kind)}
 		} else {
 			project := view.ToolTarget(row.Session.Cwd)

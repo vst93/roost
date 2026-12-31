@@ -319,6 +319,8 @@ func KindLabel(k core.SourceKind) string {
 		return "Claude Code (read-only)"
 	case core.KindDSH:
 		return "DSH (read-only)"
+	case core.KindHistory:
+		return "History"
 	}
 	return string(k)
 }

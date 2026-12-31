@@ -6934,6 +6934,47 @@ func (a *App) taskWorkspaceSession(ws string) (core.Session, bool) {
 	return core.Session{}, false
 }
 
+// taskHistoryHostID is the History host a task's connection belongs to: the
+// local device for a local task, otherwise the connection that hosts its
+// environment.
+func (a *App) taskHistoryHostID(t *tasksOverview) string {
+	if t == nil || t.env == "local" || t.env == "" {
+		return historyHostLocal
+	}
+	for _, members := range a.taskConnMembers() {
+		for _, src := range members {
+			if src.ID == t.env {
+				return remoteHistoryHostID(taskConnKey(members[0]))
+			}
+		}
+	}
+	return historyHostLocal
+}
+
+// openHistoryForTask lands the person on the History host their task ran on,
+// and opens the run's saved conversation when it is already in the list.
+func (a *App) openHistoryForTask(t *tasksOverview, sessionID string) {
+	host := a.taskHistoryHostID(t)
+	a.setInventory(inventoryHistory)
+	if host != "" && host != a.activeHistoryHostID() {
+		a.selectHistoryHost(host)
+	}
+	if sessionID != "" {
+		for _, item := range a.sidebarItems() {
+			if item.header || item.row.Session.ID == "" {
+				continue
+			}
+			id := item.row.Session.ID
+			if id == sessionID || strings.HasSuffix(id, "/"+sessionID) || strings.HasSuffix(id, ":"+sessionID) || strings.Contains(id, sessionID) {
+				a.closeTasks()
+				a.open(item.row.Session.Key())
+				return
+			}
+		}
+	}
+	a.closeTasks()
+}
+
 // openTaskSession opens the roost session of the latest run's herdr
 // workspace. When the local snapshot does not have it, the connected sources
 // are refreshed once and the lookup is tried again.
@@ -6980,9 +7021,9 @@ func (a *App) openTaskSession(t *tasksOverview) {
 			cur.sessionHint = S("tasks.openSession.missing")
 			a.toast(cur.sessionHint)
 			// The conversation is gone from the live list. Take the person to
-			// the history inventory, where closed conversations stay readable.
-			a.setInventory(inventoryHistory)
-			a.closeTasks()
+			// the history host it ran on, where closed conversations stay
+			// readable.
+			a.openHistoryForTask(cur, last.Session.Session)
 		})
 	}()
 }

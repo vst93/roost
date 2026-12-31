@@ -787,6 +787,7 @@ func (a *App) Start() {
 	for _, src := range sources {
 		a.addSource(a.client, src)
 	}
+	a.syncHistoryHosts()
 	if seeded && a.autoSelect && !a.hasSel.Get() && len(a.client.Sessions()) > 0 {
 		// The cached list is already on screen: open the same first row a
 		// fresh list would have picked, showing its cached conversation while
@@ -833,7 +834,7 @@ func (a *App) syncRelay() {
 		_ = a.secretStore().Set("roost-relay/token", []byte(tok))
 		a.rememberSecret("roost-relay", "token", tok)
 	}
-	srv := relay.NewServer(relay.Config{ListenAddr: listen, Token: tok, Targets: a.relayTargets(s), Tasks: a.tasksRelayHandler()})
+	srv := relay.NewServer(relay.Config{ListenAddr: listen, Token: tok, Targets: a.relayTargets(s), Tasks: a.tasksRelayHandler(), History: history.NewHostHandler(history.HostHandlerConfig{Kinds: a.relayHistoryKinds, RootFor: a.relayHistoryRoot})})
 	if err := srv.Start(a.ctx); err != nil {
 		a.relayErr = fmt.Errorf(S("settings.relayError"), err.Error())
 		return
@@ -1031,6 +1032,8 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 		return herdrcore.New(cfg), nil
 	case core.KindACP:
 		return acp.New(acp.Config{Socket: src.Addr, SourceID: src.ID}), nil
+	case core.KindHistory:
+		return a.buildRemoteHistory(src)
 	case core.KindPi:
 		return history.New(history.Config{Kind: history.Pi, Root: src.Addr, SourceID: src.ID}), nil
 	case core.KindCodex:
@@ -1281,6 +1284,7 @@ func (a *App) showSessionList() {
 	a.saveReading()
 	a.hasSel.Set(false)
 	a.resetChatChanges()
+	a.syncHistoryHosts()
 	a.refresh()
 }
 func (a *App) open(k core.SessionKey) {
@@ -1427,6 +1431,7 @@ func (a *App) open(k core.SessionKey) {
 		}
 	}
 	a.fetchCommands(k)
+	a.syncHistoryHosts()
 	a.refresh()
 }
 
@@ -1881,7 +1886,12 @@ func (a *App) applyNotice(n core.Notice) {
 		a.forgetCachedSession(k)
 		a.clearUnread(k)
 	} else if n.Source != "" && n.Err == "" && (n.Session == "" || n.SessionInfo != nil) {
-		a.rememberSourceSessions(n.Source)
+		// A detached source's empty notice must not wipe the cache that lets
+		// it paint instantly when it is selected again. A still-connected
+		// source with an empty list really did lose its sessions.
+		if _, live := a.client.Conn(n.Source); live || len(a.client.SessionsOf(n.Source)) > 0 {
+			a.rememberSourceSessions(n.Source)
+		}
 	}
 	if a.autoSelect && !a.hasSel.Get() {
 		if !a.selectFirst() {

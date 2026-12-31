@@ -526,8 +526,14 @@ func openingDSHTitle(ctx context.Context, path string) string {
 		return ""
 	}
 	defer f.Close()
+	return openingDSHTitleFrom(ctx, f)
+}
+
+// openingDSHTitleFrom is openingDSHTitle over an already-read prefix, so a
+// remote listing can title a session without mirroring the whole file.
+func openingDSHTitleFrom(ctx context.Context, r io.Reader) string {
 	const limit = 512 << 10
-	sc := bufio.NewScanner(io.LimitReader(f, limit))
+	sc := bufio.NewScanner(io.LimitReader(r, limit))
 	sc.Buffer(make([]byte, 0, 16<<10), 1<<20)
 	var title, fallback string
 	for sc.Scan() {

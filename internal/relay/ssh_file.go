@@ -640,3 +640,202 @@ func fetchSSHResolveOnce(ctx context.Context, client *ssh.Client, script, agent,
 	}
 	return path, true, nil
 }
+
+// RunSSHCommand runs one POSIX shell command over the shared SSH connection
+// and returns its stdout. It is used by the remote history lister, whose
+// script only reads file metadata and prints paths.
+func RunSSHCommand(ctx context.Context, cfg SSHConfig, command string) ([]byte, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		lease, reused, err := sshPool.acquire(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		out, err := runSSHCommandOnce(ctx, lease.client, command)
+		if err == nil {
+			lease.release()
+			return out, nil
+		}
+		var exit *ssh.ExitError
+		if !errors.As(err, &exit) && reused && ctx.Err() == nil {
+			lease.evict()
+			continue
+		}
+		lease.release()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("%w: remote command: %v", ErrSSHRemote, err)
+	}
+	return nil, fmt.Errorf("%w: remote command", ErrSSHRemote)
+}
+
+func runSSHCommandOnce(ctx context.Context, client *ssh.Client, command string) ([]byte, error) {
+	sess, err := client.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	defer sess.Close()
+	stop := context.AfterFunc(ctx, func() { _ = sess.Close() })
+	defer stop()
+	stdout, err := sess.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := sess.Start(command); err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(stdout, 4<<20))
+	if err != nil {
+		_ = sess.Wait()
+		return nil, err
+	}
+	if len(data) >= 4<<20 {
+		_ = sess.Wait()
+		return nil, errors.New("command output exceeds 4 MiB")
+	}
+	if err := sess.Wait(); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// FetchSSHFileHead reads at most maxBytes from the beginning of a remote
+// file, together with the file's full size and mtime. A remote history row
+// only needs the head for its title and working directory; the whole
+// transcript is mirrored lazily when the conversation is opened.
+func FetchSSHFileHead(ctx context.Context, cfg SSHConfig, path string, maxBytes int64, dst io.Writer) (size, mod int64, err error) {
+	if maxBytes <= 0 {
+		maxBytes = 512 << 10
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		lease, reused, err := sshPool.acquire(ctx, cfg)
+		if err != nil {
+			return 0, 0, err
+		}
+		size, mod, written, err := fetchSSHFileHeadOnce(ctx, lease.client, path, maxBytes, dst)
+		if err == nil {
+			lease.release()
+			return size, mod, nil
+		}
+		var exit *ssh.ExitError
+		if !written && !errors.As(err, &exit) && reused && ctx.Err() == nil {
+			lease.evict()
+			continue
+		}
+		lease.release()
+		if errors.As(err, &exit) {
+			switch exit.ExitStatus() {
+			case 2:
+				return 0, 0, fmt.Errorf("%w: %s", fs.ErrNotExist, path)
+			case 3:
+				return 0, 0, fmt.Errorf("%w: %s", fs.ErrPermission, path)
+			}
+		}
+		if ctx.Err() != nil {
+			return 0, 0, ctx.Err()
+		}
+		return 0, 0, fmt.Errorf("%w: reading %s: %v", ErrSSHRemote, path, err)
+	}
+	return 0, 0, fmt.Errorf("%w: reading %s", ErrSSHRemote, path)
+}
+
+const sshFileHeadScript = `p="$1"; n="$2"
+[ -f "$p" ] || exit 2
+[ -r "$p" ] || exit 3
+s=$(wc -c < "$p") || exit 4
+m=$(stat -c %Y "$p" 2>/dev/null || stat -f %m "$p" 2>/dev/null || echo 0)
+gz="-"
+if command -v gzip >/dev/null 2>&1; then gz="gz"; fi
+printf '%s %s %s\n' "$s" "$m" "$gz" || exit 5
+if [ "$s" -gt 0 ]; then
+  if [ "$s" -gt "$n" ]; then
+    if [ "$gz" = "gz" ]; then
+      head -c "$n" "$p" | gzip -c || exit 6
+    else
+      head -c "$n" "$p" || exit 6
+    fi
+  else
+    if [ "$gz" = "gz" ]; then
+      cat "$p" | gzip -c || exit 6
+    else
+      cat "$p" || exit 6
+    fi
+  fi
+fi
+exit 0`
+
+func sshFileHeadCommand(path string, maxBytes int64) string {
+	return "sh -c " + shellQuote(sshFileHeadScript) + " sh " + shellQuote(path) + " " + strconv.FormatInt(maxBytes, 10)
+}
+
+func fetchSSHFileHeadOnce(ctx context.Context, client *ssh.Client, path string, maxBytes int64, dst io.Writer) (size, mod int64, written bool, err error) {
+	sess, err := client.NewSession()
+	if err != nil {
+		return 0, 0, false, err
+	}
+	defer sess.Close()
+	stop := context.AfterFunc(ctx, func() { _ = sess.Close() })
+	defer stop()
+
+	stdout, err := sess.StdoutPipe()
+	if err != nil {
+		return 0, 0, false, err
+	}
+	if err := sess.Start(sshFileHeadCommand(path, maxBytes)); err != nil {
+		return 0, 0, false, err
+	}
+	rd := bufio.NewReaderSize(stdout, 32<<10)
+	line, err := rd.ReadString('\n')
+	if err != nil {
+		if waitErr := sess.Wait(); waitErr != nil {
+			return 0, 0, false, waitErr
+		}
+		return 0, 0, false, err
+	}
+	fields := strings.Fields(line)
+	if len(fields) < 2 || len(fields) > 3 {
+		if waitErr := sess.Wait(); waitErr != nil {
+			return 0, 0, false, waitErr
+		}
+		return 0, 0, false, fmt.Errorf("unexpected header %q", line)
+	}
+	size, err = strconv.ParseInt(fields[0], 10, 64)
+	if err != nil {
+		_ = sess.Wait()
+		return 0, 0, false, fmt.Errorf("unexpected size %q", fields[0])
+	}
+	mod, err = strconv.ParseInt(fields[1], 10, 64)
+	if err != nil {
+		_ = sess.Wait()
+		return 0, 0, false, fmt.Errorf("unexpected mtime %q", fields[1])
+	}
+	compressed := false
+	if len(fields) == 3 {
+		switch fields[2] {
+		case "gz":
+			compressed = true
+		case "-":
+		default:
+			_ = sess.Wait()
+			return 0, 0, false, fmt.Errorf("unexpected header %q", line)
+		}
+	}
+	body := io.Reader(rd)
+	if compressed && size > 0 {
+		zr, err := gzip.NewReader(rd)
+		if err != nil {
+			_ = sess.Wait()
+			return 0, 0, false, err
+		}
+		defer zr.Close()
+		body = zr
+	}
+	if _, err := io.Copy(dst, body); err != nil {
+		_ = sess.Wait()
+		return 0, 0, true, err
+	}
+	if err := sess.Wait(); err != nil {
+		return 0, 0, true, err
+	}
+	return size, mod, true, nil
+}

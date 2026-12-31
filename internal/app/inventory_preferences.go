@@ -189,6 +189,7 @@ func (a *App) applyInventoryVisibility() {
 	a.syncVisibleConnections()
 	a.ensureVisibleInventory()
 	a.discoverLocal()
+	a.syncHistoryHosts()
 }
 
 func (a *App) syncVisibleConnections() {

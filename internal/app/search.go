@@ -187,6 +187,9 @@ func (a *App) mergeSidebarSearchHits(cl *client.Client, found []core.SearchHit) 
 		if !ok || a.sessionInventoryKind(s) != a.inventory.Peek() {
 			continue
 		}
+		if a.inventory.Peek() == inventoryHistory && a.historyHostOfSession(s) != a.activeHistoryHostID() {
+			continue
+		}
 		h := searchHit{session: k, title: a.sessionTitle(s), snippet: f.Snippet, source: a.sourceName(src), event: f.Event}
 		if seen[h.key()] {
 			continue

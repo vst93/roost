@@ -180,7 +180,12 @@ func (a *App) sessionInventory() {
 			a.workspaceEmpty()
 		} else if a.inventory.Peek() == inventoryHistory {
 			ui.Column().Style(s.Padding(Space16), s.Gap(Space8)).Children(func() {
-				ui.Text(S("history.empty")).Style(s.FontSize(FontBodySm), s.TextColor(a.pal.Text2))
+				host := a.selectedHistoryHostOption(a.historyHosts())
+				msg := S("history.empty")
+				if !host.Local {
+					msg = S("history.emptyRemote")
+				}
+				ui.Text(msg).Style(s.FontSize(FontBodySm), s.TextColor(a.pal.Text2))
 				a.button(S("state.openSettings")).OnClick(func() {
 					a.openSettings()
 				})
