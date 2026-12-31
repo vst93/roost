@@ -711,6 +711,9 @@ func (m *Module) promptForRunFull(ctx context.Context, task Task, sp Space, ws W
 // resolveConflict queues a follow-up that asks the task's existing agent
 // session to resolve its merge conflict, without creating a new session.
 func (m *Module) resolveConflict(ctx context.Context, task Task, sp Space, run Run) (Task, Event, error) {
+	if err := m.prepareTaskSite(ctx, &run, task, sp); err != nil {
+		return Task{}, Event{}, fmt.Errorf("%w: %v", ErrConflict, err)
+	}
 	if isACPRun(&run) {
 		if run.Session.Session == "" {
 			return Task{}, Event{}, fmt.Errorf("%w: no task session to resolve in", ErrConflict)

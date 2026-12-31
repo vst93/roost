@@ -66,42 +66,109 @@ func (m *Module) latestRun(ctx context.Context, taskID string) (*Run, error) {
 	return &run, nil
 }
 
-// changesContext resolves the directory and base SHA to diff for a task.
-func (m *Module) changesContext(ctx context.Context, t Task, sp Space) (dir, base string, run *Run, err error) {
-	run, err = m.latestRun(ctx, t.ID)
-	if err != nil {
-		return "", "", nil, err
-	}
-	dir, base, err = m.changesDirBase(ctx, t, sp, run)
-	if err != nil {
-		return "", "", run, err
-	}
-	return dir, base, run, nil
+// changesSource describes where a task's changes can be read: its live
+// worktree, or the committed task branch when the worktree was already cleaned.
+type changesSource struct {
+	dir      string
+	base     string
+	head     string
+	worktree bool
 }
 
-// changesDirBase resolves the directory and base SHA for an already-loaded run.
-func (m *Module) changesDirBase(ctx context.Context, t Task, sp Space, run *Run) (dir, base string, err error) {
-	dir = sp.BaseDir
-	if run != nil {
-		if run.Workspace.Path != "" {
-			dir = run.Workspace.Path
-		}
-		base = run.Workspace.BaseSHA
+// taskRunHead resolves the commit a task run produced when its worktree is
+// gone: the recorded candidate/source commit, or the task branch head.
+func (m *Module) taskRunHead(ctx context.Context, t Task, sp Space, run *Run) string {
+	if run == nil {
+		return ""
 	}
-	if base == "" {
+	for _, sha := range []string{run.Delivery.CandidateSHA, run.Delivery.SourceSHA} {
+		if sha != "" && CommitExists(ctx, sp.BaseDir, sha) {
+			return sha
+		}
+	}
+	branch := run.Workspace.Branch
+	if branch == "" && t.ID != "" {
+		branch = "roost/task-" + t.ID
+	}
+	return LocalRefSHA(ctx, sp.BaseDir, branch)
+}
+
+// changesSourceFor resolves the directory, base and optional committed head
+// for an already-loaded run. A missing worktree falls back to the repository's
+// committed task branch so file changes stay readable after cleanup.
+func (m *Module) changesSourceFor(ctx context.Context, t Task, sp Space, run *Run) changesSource {
+	src := changesSource{dir: sp.BaseDir, worktree: true}
+	if run == nil {
+		return src
+	}
+	src.base = run.Workspace.BaseSHA
+	path := run.Workspace.Path
+	switch {
+	case path != "" && WorktreeValid(ctx, path):
+		src.dir = path
+	case path == "" && run.Workspace.Kind != "worktree" && sp.Isolation != "worktree":
+		src.dir = sp.BaseDir
+	default:
+		src.worktree = false
+		src.dir = sp.BaseDir
+		src.head = m.taskRunHead(ctx, t, sp, run)
+	}
+	ref := "HEAD"
+	if !src.worktree && src.head != "" {
+		ref = src.head
+	}
+	if src.base == "" {
 		target := spaceTarget(sp)
 		if target != "" {
-			if out, merr := artifactGit(ctx, dir, "merge-base", "HEAD", target); merr == nil {
-				base = strings.TrimSpace(out)
+			if out, merr := artifactGit(ctx, src.dir, "merge-base", ref, target); merr == nil {
+				src.base = strings.TrimSpace(out)
 			}
 		}
 	}
-	if base == "" {
-		if out, herr := artifactGit(ctx, dir, "rev-parse", "HEAD"); herr == nil {
-			base = strings.TrimSpace(out)
+	if src.base == "" {
+		if out, herr := artifactGit(ctx, src.dir, "rev-parse", ref); herr == nil {
+			src.base = strings.TrimSpace(out)
 		}
 	}
-	return dir, base, nil
+	return src
+}
+
+// taskChangesSource resolves the changes source for a task's latest run.
+func (m *Module) taskChangesSource(ctx context.Context, t Task, sp Space) (changesSource, *Run, error) {
+	run, err := m.latestRun(ctx, t.ID)
+	if err != nil {
+		return changesSource{}, nil, err
+	}
+	return m.changesSourceFor(ctx, t, sp, run), run, nil
+}
+
+// diffRange returns the diff argument selecting the committed task range.
+func diffRange(src changesSource) string {
+	return src.base + ".." + src.head
+}
+
+// sourceHasFileChanges reports whether src has any changed files.
+func sourceHasFileChanges(ctx context.Context, src changesSource) bool {
+	if src.worktree {
+		if src.base != "" {
+			if out, _ := artifactGit(ctx, src.dir, "diff", "--name-only", "-z", src.base); out != "" {
+				return true
+			}
+			out, _ := artifactGit(ctx, src.dir, "diff", "--name-only", "-z", src.base+"..HEAD")
+			return out != ""
+		}
+		out, _ := artifactGit(ctx, src.dir, "diff", "--name-only", "-z", "HEAD")
+		return out != ""
+	}
+	if src.head == "" {
+		return false
+	}
+	if src.base != "" {
+		out, _ := artifactGit(ctx, src.dir, "diff", "--name-only", "-z", diffRange(src))
+		return out != ""
+	}
+	out, _ := artifactGit(ctx, src.dir, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", src.head)
+	return out != ""
 }
 
 // parseNumstat parses `git diff --numstat -z` output into files. Rename
@@ -195,11 +262,11 @@ func parseCommits(out string) []ChangeCommit {
 // task relative to its base commit. A non-git workdir is not an error.
 func (m *Module) taskChanges(ctx context.Context, t Task, sp Space) (TaskChanges, error) {
 	changes := TaskChanges{Files: []ChangeFile{}, Commits: []ChangeCommit{}}
-	dir, base, run, err := m.changesContext(ctx, t, sp)
+	src, run, err := m.taskChangesSource(ctx, t, sp)
 	if err != nil {
 		return changes, err
 	}
-	if out, gerr := artifactGit(ctx, dir, "rev-parse", "--is-inside-work-tree"); gerr != nil || strings.TrimSpace(out) != "true" {
+	if out, gerr := artifactGit(ctx, src.dir, "rev-parse", "--is-inside-work-tree"); gerr != nil || strings.TrimSpace(out) != "true" {
 		changes.Git = false
 		changes.Integration = "not_applicable"
 		changes.Note = "not a git repository"
@@ -211,22 +278,35 @@ func (m *Module) taskChanges(ctx context.Context, t Task, sp Space) (TaskChanges
 		changes.Integration = run.Delivery.Integration
 		changes.Worktree = run.Workspace.Path
 	}
-	changes.BaseSHA = base
-	if head, herr := artifactGit(ctx, dir, "rev-parse", "HEAD"); herr == nil {
+	changes.BaseSHA = src.base
+	if !src.worktree {
+		changes.HeadSHA = src.head
+		if src.head == "" {
+			changes.Note = "task branch is no longer available"
+			return changes, nil
+		}
+	} else if head, herr := artifactGit(ctx, src.dir, "rev-parse", "HEAD"); herr == nil {
 		changes.HeadSHA = strings.TrimSpace(head)
 	}
 
 	var numstat, nameStatus string
-	if base != "" {
-		numstat, _ = artifactGit(ctx, dir, "diff", "--numstat", "-z", base)
-		nameStatus, _ = artifactGit(ctx, dir, "diff", "--name-status", "-z", base)
+	switch {
+	case src.worktree && src.base != "":
+		numstat, _ = artifactGit(ctx, src.dir, "diff", "--numstat", "-z", src.base)
+		nameStatus, _ = artifactGit(ctx, src.dir, "diff", "--name-status", "-z", src.base)
 		if numstat == "" {
-			numstat, _ = artifactGit(ctx, dir, "diff", "--numstat", "-z", base+"..HEAD")
-			nameStatus, _ = artifactGit(ctx, dir, "diff", "--name-status", "-z", base+"..HEAD")
+			numstat, _ = artifactGit(ctx, src.dir, "diff", "--numstat", "-z", src.base+"..HEAD")
+			nameStatus, _ = artifactGit(ctx, src.dir, "diff", "--name-status", "-z", src.base+"..HEAD")
 		}
-	} else {
-		numstat, _ = artifactGit(ctx, dir, "diff", "--numstat", "-z", "HEAD")
-		nameStatus, _ = artifactGit(ctx, dir, "diff", "--name-status", "-z", "HEAD")
+	case src.worktree:
+		numstat, _ = artifactGit(ctx, src.dir, "diff", "--numstat", "-z", "HEAD")
+		nameStatus, _ = artifactGit(ctx, src.dir, "diff", "--name-status", "-z", "HEAD")
+	case src.base != "":
+		numstat, _ = artifactGit(ctx, src.dir, "diff", "--numstat", "-z", diffRange(src))
+		nameStatus, _ = artifactGit(ctx, src.dir, "diff", "--name-status", "-z", diffRange(src))
+	default:
+		numstat, _ = artifactGit(ctx, src.dir, "diff-tree", "--root", "--no-commit-id", "--numstat", "-r", "-z", src.head)
+		nameStatus, _ = artifactGit(ctx, src.dir, "diff-tree", "--root", "--no-commit-id", "--name-status", "-r", "-z", src.head)
 	}
 
 	statuses := parseNameStatus(nameStatus)
@@ -242,10 +322,14 @@ func (m *Module) taskChanges(ctx context.Context, t Task, sp Space) (TaskChanges
 	}
 
 	var logOut string
-	if base != "" {
-		logOut, _ = artifactGit(ctx, dir, "log", "--format=%H%x1f%s%x1f%an%x1f%aI", "-n", strconv.Itoa(maxChangeCommits), base+"..HEAD")
+	logRef := "HEAD"
+	if !src.worktree {
+		logRef = src.head
+	}
+	if src.base != "" {
+		logOut, _ = artifactGit(ctx, src.dir, "log", "--format=%H%x1f%s%x1f%an%x1f%aI", "-n", strconv.Itoa(maxChangeCommits), src.base+".."+logRef)
 	} else {
-		logOut, _ = artifactGit(ctx, dir, "log", "--format=%H%x1f%s%x1f%an%x1f%aI", "-n", strconv.Itoa(maxChangeCommits), "HEAD")
+		logOut, _ = artifactGit(ctx, src.dir, "log", "--format=%H%x1f%s%x1f%an%x1f%aI", "-n", strconv.Itoa(maxChangeCommits), logRef)
 	}
 	changes.Commits = parseCommits(logOut)
 	return changes, nil
@@ -310,18 +394,9 @@ func (m *Module) taskHasFileChanges(ctx context.Context, t Task, sp Space) bool 
 		}
 	}
 	has := false
-	if dir, base, err := m.changesDirBase(ctx, t, sp, run); err == nil {
-		if out, gerr := artifactGit(ctx, dir, "rev-parse", "--is-inside-work-tree"); gerr == nil && strings.TrimSpace(out) == "true" {
-			if base != "" {
-				if out, _ := artifactGit(ctx, dir, "diff", "--name-only", "-z", base); out != "" {
-					has = true
-				} else if out, _ := artifactGit(ctx, dir, "diff", "--name-only", "-z", base+"..HEAD"); out != "" {
-					has = true
-				}
-			} else if out, _ := artifactGit(ctx, dir, "diff", "--name-only", "-z", "HEAD"); out != "" {
-				has = true
-			}
-		}
+	src := m.changesSourceFor(ctx, t, sp, run)
+	if out, gerr := artifactGit(ctx, src.dir, "rev-parse", "--is-inside-work-tree"); gerr == nil && strings.TrimSpace(out) == "true" {
+		has = sourceHasFileChanges(ctx, src)
 	}
 	m.changesMu.Lock()
 	if m.changeChecks == nil {
@@ -377,18 +452,23 @@ func (m *Module) taskPatch(ctx context.Context, id, path string) (string, error)
 	if !found {
 		return "", ValidationError{Field: "path", Problem: "not in the task's changed files"}
 	}
-	dir, base, _, err := m.changesContext(ctx, t, sp)
+	src, _, err := m.taskChangesSource(ctx, t, sp)
 	if err != nil {
 		return "", err
 	}
 	var out string
-	if base != "" {
-		out, _ = artifactGit(ctx, dir, "diff", base, "--", path)
+	switch {
+	case src.worktree && src.base != "":
+		out, _ = artifactGit(ctx, src.dir, "diff", src.base, "--", path)
 		if strings.TrimSpace(out) == "" {
-			out, _ = artifactGit(ctx, dir, "diff", base+"..HEAD", "--", path)
+			out, _ = artifactGit(ctx, src.dir, "diff", src.base+"..HEAD", "--", path)
 		}
-	} else {
-		out, _ = artifactGit(ctx, dir, "diff", "HEAD", "--", path)
+	case src.worktree:
+		out, _ = artifactGit(ctx, src.dir, "diff", "HEAD", "--", path)
+	case src.head != "" && src.base != "":
+		out, _ = artifactGit(ctx, src.dir, "diff", diffRange(src), "--", path)
+	case src.head != "":
+		out, _ = artifactGit(ctx, src.dir, "diff-tree", "--root", "--no-commit-id", "-r", "-p", src.head, "--", path)
 	}
 	if strings.TrimSpace(out) == "" {
 		return "", nil

@@ -328,7 +328,8 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **验收与集成分离**：`accept` 和 `approve` 按空间策略决定是否合并；关闭自动合并时可单独 `merge`。冲突进 `integration=conflict`。
   - 关闭自动合并的验收只把任务标为 `done`，不删除未合并的 worktree/分支，也不写 `cleanup.done`；启动 reconcile 同样保留现场，等待手动 `merge`。
   - 手动 `merge` 成功（无论任务在 `review` 还是已 `done`）会补做 run/task 的完成状态与清理；重复 `merge` 会重试上次失败的清理，不会重复合并。
-  - 清理按集成状态处理：`merged` 删除指向目标分支已合并提交的分支（显式校验目标分支，不依赖当前 `HEAD`）；`delivery none`/取消的归属分支强制删除；未合并的 review 现场保留。
+  - 清理按集成状态处理：`merged` 删除指向目标分支已合并提交的分支（显式校验目标分支，不依赖当前 `HEAD`）；`delivery none`/取消的归属分支强制删除；未合并的 review 现场保留。只有分支已合并回目标分支（或 `not_applicable`/取消丢弃）才清理 worktree 与分支；`unmerged`、`conflict`、`uncommitted` 及分支尚未进入目标分支的运行都保留现场且不记录 cleanup 结果。
+  - worktree 已被清理时，Changes/Patch/`has_changes` 回退到已保存的任务分支提交；`merge` 前会从候选/源提交自动重建缺失的分支与 worktree，再合并回目标分支。herdr workspace 已不存在不再阻塞清理。
   - 历史遗留的 `cleanup.failed`（`step=delete_branch`）会在启动 reconcile 或再次 `merge` 时重试；完成的清理记最新状态。
 - 目标分支改名后拒绝合并；同一分支提交改变后，配置了验证命令时在独立工作区重新验证，验证失败不更新目标；未配置验证命令时不再因目标前进而阻塞。用户目录只做快进，不做硬重置，未提交文件和其他 worktree 检出不再阻塞合并；推送失败时本地仍尽力快进并记录失败，临时 worktree 无论成败都会清理。
 - `push` 仅推送最后一次已合并运行的 `final_sha` 到原目标分支，不包含之后的本地提交，不强推。重复推送成功返回但不重复记录事件。

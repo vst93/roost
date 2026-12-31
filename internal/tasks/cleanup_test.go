@@ -328,16 +328,85 @@ func TestCleanupDeletesBranchMergedIntoLocalTarget(t *testing.T) {
 }
 
 func TestCleanupKeepsUnmergedBranch(t *testing.T) {
+	for _, integration := range []string{"", "unmerged", "conflict"} {
+		t.Run("integration="+integration, func(t *testing.T) {
+			ctx := context.Background()
+			repo, _ := initRepoWithCommit(t)
+			st, mod, dir := startScheduler(t, "")
+			sp, err := st.CreateSpace(ctx, Space{
+				Name: "unmerged", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "Unmerged"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wt := filepath.Join(dir, "worktrees", sp.ID, task.ID)
+			branch := "roost/task-" + task.ID
+			if _, err := CreateWorktree(ctx, repo, wt, branch, "main"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(wt, "task.txt"), []byte("task\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, committed, err := CommitAll(ctx, wt, "unmerged work"); err != nil || !committed {
+				t.Fatalf("CommitAll = (%v, %v)", committed, err)
+			}
+			for _, to := range []State{StateQueued, StateRunning, StateReview, StateDone} {
+				if _, err := st.TransitionTask(ctx, task.ID, to); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := st.CreateRun(ctx, Run{TaskID: task.ID, State: RunDone,
+				Workspace: Workspace{Path: wt, Branch: branch},
+				Delivery:  Delivery{Integration: integration}}); err != nil {
+				t.Fatal(err)
+			}
+
+			runCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			mod.Start(runCtx)
+			defer mod.Close()
+			mod.reconcileCleanup(ctx)
+
+			if hasEventKind(t, st, task.ID, "cleanup.failed") {
+				t.Fatal("cleanup.failed written for an unmerged branch")
+			}
+			if hasEventKind(t, st, task.ID, "cleanup.done") {
+				t.Fatal("cleanup.done written for an unmerged branch")
+			}
+			if _, err := os.Stat(wt); err != nil {
+				t.Fatalf("unmerged worktree was removed: %v", err)
+			}
+			if !HasBranch(ctx, repo, branch) {
+				t.Fatal("unmerged branch was deleted")
+			}
+		})
+	}
+}
+
+// A vanished herdr workspace must not keep a merged run's worktree and branch
+// from being cleaned up or spam cleanup.failed on every sweep.
+func TestCleanupIgnoresMissingHerdrWorkspace(t *testing.T) {
 	ctx := context.Background()
-	repo, _ := initRepoWithCommit(t)
-	st, mod, dir := startScheduler(t, "")
+	repo, mainBefore := initRepoWithCommit(t)
+	sock, _ := fakeHerdr(t, func(method string, params map[string]any) (any, map[string]any) {
+		if method == "workspace.close" {
+			return nil, map[string]any{"code": "workspace_not_found", "message": "workspace wX not found"}
+		}
+		return map[string]any{"ok": true}, nil
+	})
+	st, mod, dir := startScheduler(t, sock)
 	sp, err := st.CreateSpace(ctx, Space{
-		Name: "unmerged", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Name: "gone-ws", BaseDir: repo, Agent: "codex", TargetBranch: "main", Concurrency: 1,
+		Isolation: "worktree",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "Unmerged"})
+	task, err := st.CreateTask(ctx, Task{SpaceID: sp.ID, Title: "Gone workspace"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,18 +415,25 @@ func TestCleanupKeepsUnmergedBranch(t *testing.T) {
 	if _, err := CreateWorktree(ctx, repo, wt, branch, "main"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(wt, "task.txt"), []byte("task\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(wt, "merged.txt"), []byte("ok\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, committed, err := CommitAll(ctx, wt, "unmerged work"); err != nil || !committed {
+	if _, committed, err := CommitAll(ctx, wt, "merged work"); err != nil || !committed {
 		t.Fatalf("CommitAll = (%v, %v)", committed, err)
 	}
-	for _, to := range []State{StateQueued, StateRunning, StateReview, StateDone} {
+	gitIn(t, repo, "merge", "--no-ff", branch, "-m", "merge task")
+	mergeSHA := strings.TrimSpace(gitIn(t, repo, "rev-parse", "main"))
+	if mergeSHA == mainBefore {
+		t.Fatal("merge did not move main")
+	}
+	for _, to := range []State{StateQueued, StateRunning, StateDone} {
 		if _, err := st.TransitionTask(ctx, task.ID, to); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.CreateRun(ctx, Run{TaskID: task.ID, State: RunDone, Workspace: Workspace{Path: wt, Branch: branch}}); err != nil {
+	if _, err := st.CreateRun(ctx, Run{TaskID: task.ID, State: RunDone,
+		Workspace: Workspace{Path: wt, Branch: branch, WorkspaceID: "wX"},
+		Delivery:  Delivery{Integration: "merged", TargetBranch: "main", FinalSHA: mergeSHA}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -366,12 +442,15 @@ func TestCleanupKeepsUnmergedBranch(t *testing.T) {
 	mod.Start(runCtx)
 	defer mod.Close()
 
-	waitEventKind(t, st, task.ID, "cleanup.failed")
-	if hasEventKind(t, st, task.ID, "cleanup.done") {
-		t.Fatal("cleanup.done written for an unmerged branch")
+	waitEventKind(t, st, task.ID, "cleanup.done")
+	if hasEventKind(t, st, task.ID, "cleanup.failed") {
+		t.Fatal("missing herdr workspace failed cleanup")
 	}
-	if !HasBranch(ctx, repo, branch) {
-		t.Fatal("unmerged branch was deleted")
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Fatalf("merged worktree still present (err=%v)", err)
+	}
+	if HasBranch(ctx, repo, branch) {
+		t.Fatal("merged branch still present")
 	}
 }
 

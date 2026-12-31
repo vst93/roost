@@ -479,6 +479,30 @@ func CommitAll(ctx context.Context, dir, message string) (string, bool, error) {
 	return sha, true, nil
 }
 
+// CommitExists reports whether repoDir has the commit named by ref.
+func CommitExists(ctx context.Context, repoDir, ref string) bool {
+	if strings.TrimSpace(ref) == "" {
+		return false
+	}
+	_, err := runGit(ctx, repoDir, "cat-file", "-e", ref+"^{commit}")
+	return err == nil
+}
+
+// CreateBranchAt creates branch at commit when it does not exist yet.
+func CreateBranchAt(ctx context.Context, repoDir, branch, commit string) error {
+	if err := validateBranch(branch); err != nil {
+		return err
+	}
+	if HasBranch(ctx, repoDir, branch) {
+		return nil
+	}
+	if !CommitExists(ctx, repoDir, commit) {
+		return fmt.Errorf("commit %s does not exist", commit)
+	}
+	_, err := runGit(ctx, repoDir, "branch", branch, commit)
+	return err
+}
+
 // HasBranch reports whether repoDir has a local branch of that name.
 func HasBranch(ctx context.Context, repoDir, branch string) bool {
 	if err := validateBranch(branch); err != nil {

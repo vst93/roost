@@ -171,6 +171,86 @@ func addMergeWorktree(ctx context.Context, repoDir, parentDir, prefix, sha strin
 	return wt, cleanup, nil
 }
 
+// deliveryCandidateSHA returns the commit a merge/accept binds to: the
+// reviewed candidate when recorded, otherwise the run's source commit.
+func deliveryCandidateSHA(d Delivery) string {
+	if d.CandidateSHA != "" {
+		return d.CandidateSHA
+	}
+	return d.SourceSHA
+}
+
+// taskBranchName returns the run's task branch, defaulting to the roost-owned
+// branch name for the task.
+func taskBranchName(run *Run, task Task) string {
+	if run != nil && run.Workspace.Branch != "" {
+		return run.Workspace.Branch
+	}
+	if task.ID != "" {
+		return "roost/task-" + task.ID
+	}
+	if run != nil && run.TaskID != "" {
+		return "roost/task-" + run.TaskID
+	}
+	return ""
+}
+
+// prepareTaskSite makes sure an unmerged run still has its commit, branch and
+// worktree before a merge or conflict resolution. A cleaned worktree is
+// recreated from the saved task branch; a missing branch is recreated from the
+// recorded task commit. A foreign directory at the worktree path is left alone.
+func (m *Module) prepareTaskSite(ctx context.Context, run *Run, task Task, sp Space) error {
+	if run == nil {
+		return fmt.Errorf("no task branch to merge")
+	}
+	if sp.Isolation != "worktree" || run.Workspace.Kind == "direct" {
+		return nil
+	}
+	branch := taskBranchName(run, task)
+	source := ""
+	for _, sha := range []string{run.Delivery.SourceSHA, run.Delivery.CandidateSHA} {
+		if sha != "" && CommitExists(ctx, sp.BaseDir, sha) {
+			source = sha
+			break
+		}
+	}
+	if source == "" && branch != "" {
+		if sha := LocalRefSHA(ctx, sp.BaseDir, branch); sha != "" && CommitExists(ctx, sp.BaseDir, sha) {
+			source = sha
+		}
+	}
+	if source == "" {
+		return fmt.Errorf("no task branch to merge")
+	}
+	if branch != "" && !HasBranch(ctx, sp.BaseDir, branch) {
+		if err := CreateBranchAt(ctx, sp.BaseDir, branch, source); err != nil {
+			return err
+		}
+	}
+	changed := false
+	if run.Workspace.Branch == "" && branch != "" {
+		run.Workspace.Branch = branch
+		changed = true
+	}
+	if run.Delivery.SourceSHA == "" || !CommitExists(ctx, sp.BaseDir, run.Delivery.SourceSHA) {
+		run.Delivery.SourceSHA = source
+		changed = true
+	}
+	if run.Delivery.CandidateSHA == "" || !CommitExists(ctx, sp.BaseDir, run.Delivery.CandidateSHA) {
+		run.Delivery.CandidateSHA = source
+		changed = true
+	}
+	if run.Workspace.Path != "" && branch != "" && !worktreeOnBranch(ctx, run.Workspace.Path, branch) && !WorktreeValid(ctx, run.Workspace.Path) {
+		if _, _, err := EnsureWorktree(ctx, sp.BaseDir, run.Workspace.Path, branch, source); err == nil {
+			changed = true
+		}
+	}
+	if changed {
+		return m.saveRun(ctx, run)
+	}
+	return nil
+}
+
 // mergeWorktreeRun merges the run's task commit into the target branch. It
 // always builds the merge in a temporary worktree based on the newest target
 // available (fetched from the remote when possible), pushes or advances the
@@ -198,6 +278,9 @@ func (m *Module) mergeWorktreeRun(ctx context.Context, run *Run, task Task, sp S
 	}
 	if source == "" {
 		return fmt.Errorf("no source commit to merge")
+	}
+	if !CommitExists(ctx, sp.BaseDir, source) {
+		return fmt.Errorf("task commit %s no longer exists", tail(source, 12))
 	}
 
 	remote := spaceRemote(sp)
@@ -446,8 +529,13 @@ func (m *Module) completeDelivery(ctx context.Context, run *Run, task Task, sp S
 		if run.Delivery.TargetBranch != "" && run.Delivery.TargetBranch != target {
 			return fmt.Errorf("target branch changed since verification")
 		}
-	} else if err := m.mergeWorktreeRun(ctx, run, task, sp); err != nil {
-		return err
+	} else {
+		if err := m.prepareTaskSite(ctx, run, task, sp); err != nil {
+			return err
+		}
+		if err := m.mergeWorktreeRun(ctx, run, task, sp); err != nil {
+			return err
+		}
 	}
 	if run.State != RunDone {
 		updated, err := m.st.TransitionRun(ctx, run.ID, RunDone, "")

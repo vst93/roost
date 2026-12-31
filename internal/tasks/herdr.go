@@ -138,6 +138,27 @@ func herdrMethodNotFound(err error) bool {
 		strings.Contains(msg, "no such method")
 }
 
+// herdrWorkspaceGone reports whether a close error only means the herdr
+// workspace is already gone, so cleanup can still remove its git site.
+func herdrWorkspaceGone(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, errHerdrNoSocket) {
+		return true
+	}
+	var he *herdrError
+	if !errors.As(err, &he) {
+		return false
+	}
+	code := strings.ToLower(he.Code)
+	msg := strings.ToLower(he.Message)
+	if strings.Contains(code, "workspace_not_found") || strings.Contains(msg, "workspace_not_found") {
+		return true
+	}
+	return strings.Contains(msg, "workspace") && strings.Contains(msg, "not found")
+}
+
 func (c *herdrClient) panes(ctx context.Context) ([]herdrPane, error) {
 	if c == nil || c.socket == "" {
 		return nil, errHerdrNoSocket

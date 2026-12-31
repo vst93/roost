@@ -214,9 +214,9 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			last != nil && last.Workspace.Kind != "direct" &&
 			last.Delivery.Integration != "merged" &&
 			last.Delivery.Integration != "not_applicable" &&
-			(last.Delivery.SourceSHA != "" || last.Delivery.CandidateSHA != "")
+			(last.Delivery.SourceSHA != "" || last.Delivery.CandidateSHA != "" || last.Workspace.Branch != "")
 		if shouldMerge {
-			if reqCandidate == "" || reqCandidate != last.Delivery.CandidateSHA {
+			if recorded := deliveryCandidateSHA(last.Delivery); recorded != "" && reqCandidate != recorded {
 				writeError(w, http.StatusConflict, "conflict", "candidate changed; refresh before approving")
 				return
 			}
@@ -329,10 +329,6 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusConflict, "conflict", "direct: nothing to merge")
 			return
 		}
-		if run.Delivery.SourceSHA == "" && run.Delivery.CandidateSHA == "" {
-			writeError(w, http.StatusConflict, "conflict", "no task branch to merge")
-			return
-		}
 		if run.Delivery.Integration == "merged" {
 			// A previous attempt may have merged and timed out before marking
 			// the run/task done or finishing cleanup. Complete it idempotently.
@@ -352,14 +348,12 @@ func taskActionHandler(st *Store, mod *Module, w http.ResponseWriter, r *http.Re
 			writeJSON(w, http.StatusOK, map[string]any{"task": fresh})
 			return
 		}
-		if reqCandidate == "" || reqCandidate != run.Delivery.CandidateSHA {
+		if recorded := deliveryCandidateSHA(run.Delivery); recorded != "" && reqCandidate != recorded {
 			writeError(w, http.StatusConflict, "conflict", "candidate changed; refresh before merging")
 			return
 		}
-		if run.Workspace.Branch != "" && !HasBranch(ctx, sp.BaseDir, run.Workspace.Branch) {
-			writeError(w, http.StatusConflict, "conflict", "no task branch to merge")
-			return
-		}
+		// completeDelivery prepares the saved branch/commit/worktree when the
+		// worktree was cleaned earlier, then merges into the target.
 		opCtx, cancel := detachedDeliveryContext(ctx)
 		err = mod.completeDelivery(opCtx, &run, task, sp)
 		if err != nil {
