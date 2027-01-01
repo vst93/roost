@@ -79,12 +79,12 @@ func (a *App) taskDetailUsage(t *tasksOverview) {
 			s.Hover(s.Background(a.pal.hoverWash())), ui.Animate(colourTransition()),
 		)
 		toggle.OnClick(func() {
-			t.usageCollapsed = !t.usageCollapsed
+			t.usageExpanded = !t.usageExpanded
 			a.refresh()
 		})
 		toggle.Children(func() {
 			chevron := "chevron-down"
-			if t.usageCollapsed {
+			if !t.usageExpanded {
 				chevron = "chevron-right"
 			}
 			ui.Icon(icon(chevron)).Style(s.Width(Space12), s.Height(Space12), s.TextColor(a.pal.Text2), s.NoShrink(true))
@@ -95,7 +95,7 @@ func (a *App) taskDetailUsage(t *tasksOverview) {
 				ui.Text(formatTokenCost(cost)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.NoShrink(true)).Tooltip(costHint)
 			}
 		})
-		if t.usageCollapsed {
+		if !t.usageExpanded {
 			return
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(Space8), s.Padding(0, Space12, Space12, Space12)).Children(func() {

@@ -448,7 +448,7 @@ type tasksOverview struct {
 	// "runs". changes holds the latest TaskChanges read for the open task,
 	// and patch is the expanded file's diff named by patchPath.
 	detailTab      string
-	usageCollapsed bool
+	usageExpanded  bool
 	diffMode       string
 	changes        *tasks.TaskChanges
 	changesErr     string
@@ -1526,7 +1526,7 @@ func (a *App) openTaskDetail(id string) {
 	t.moveState = ""
 	t.moveSig = nil
 	t.detailTab = "activity"
-	t.usageCollapsed = false
+	t.usageExpanded = false
 	t.detailExplain = tasks.TaskExplain{}
 	t.eventFilter = ""
 	t.earlierEvents = 0
@@ -3143,7 +3143,7 @@ func (a *App) tasksSignature() string {
 	if t.detail != nil {
 		fmt.Fprintf(&b, "why:%s:%s|", t.detailExplain.BlockedReason, strings.Join(t.detailExplain.DepsBlocking, ","))
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
-		fmt.Fprintf(&b, "tu:%t:", t.usageCollapsed)
+		fmt.Fprintf(&b, "tu:%t:", !t.usageExpanded)
 		if u := t.detail.Usage; u != nil {
 			fmt.Fprintf(&b, "%d/%d/%d/%d/%d", u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning)
 		}

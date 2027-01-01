@@ -24,6 +24,20 @@ func TestTaskDetailShowsAndCollapsesTokenUsage(t *testing.T) {
 	if !tt.HasText(total) {
 		t.Fatalf("task usage header lacks total %q: %v", total, tt.Texts())
 	}
+	if a.tasks.usageExpanded {
+		t.Fatal("task usage card should be collapsed by default")
+	}
+	if tt.HasText(S("composer.usageCacheRead")) {
+		t.Fatalf("collapsed usage card still shows the breakdown: %v", tt.Texts())
+	}
+
+	if err := tt.Click(S("tasks.usage")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.tasks.usageExpanded {
+		t.Fatal("clicking the collapsed usage card did not expand it")
+	}
 	for _, want := range []string{
 		fmt.Sprintf("%s %s", S("composer.usageInput"), view.Tokens(1000)),
 		fmt.Sprintf("%s %s", S("composer.usageOutput"), view.Tokens(300)),
@@ -43,22 +57,11 @@ func TestTaskDetailShowsAndCollapsesTokenUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.tasks.usageCollapsed {
-		t.Fatal("clicking the usage card did not collapse it")
+	if a.tasks.usageExpanded || tt.HasText(S("composer.usageCacheRead")) {
+		t.Fatalf("clicking the expanded usage card did not collapse it: %v", tt.Texts())
 	}
 	if !tt.HasText(total) {
 		t.Fatalf("collapsed usage card lost its total %q: %v", total, tt.Texts())
-	}
-	if tt.HasText(S("composer.usageCacheRead")) {
-		t.Fatalf("collapsed usage card still shows the breakdown: %v", tt.Texts())
-	}
-
-	if err := tt.Click(S("tasks.usage")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.tasks.usageCollapsed || !tt.HasText(S("composer.usageCacheRead")) {
-		t.Fatalf("clicking the collapsed usage card did not expand it: %v", tt.Texts())
 	}
 }
 
