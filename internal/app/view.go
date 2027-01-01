@@ -1116,6 +1116,13 @@ func (a *App) primaryButton(label string) ui.Element {
 	b = b.Style(style.Pressed(style.Scale(.97)), ui.Animate(colourTransition()))
 	return b.FocusRing(true)
 }
+
+// dangerButton is a non-primary control that interrupts or discards work: it
+// keeps the normal button's weight and glass, with the danger ink so it never
+// reads as the recommended next step.
+func (a *App) dangerButton(label string) ui.Element {
+	return a.button(label).Style(style.TextColor(a.pal.Danger))
+}
 func (a *App) textInput(value *ui.Signal[string]) *ui.TextInputElement {
 	e := ui.TextInput(value)
 	if h := a.tapMin(); h > 0 {
@@ -2834,7 +2841,7 @@ func (a *App) headerTurnPicker() {
 // opener and title on the left and, on sources with a terminal, the
 // chat/terminal switch on the right. It sits on the blended title-bar backdrop
 // rather than in glass pills of its own, so the top of the page reads as one
-// continuous bar. Secondary actions live in the drawer overflow and the
+// continuous bar. Secondary actions live in the window overflow and the
 // right-edge turn rail.
 // phoneHeaderTitle is the phone header's title: the focused pane's name while a
 // split terminal deck is active, otherwise the session title.

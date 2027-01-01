@@ -397,60 +397,6 @@ func (a *App) sidebarFilterButton() {
 	a.sidebarFilterPanel(trigger)
 }
 
-// sidebarPhoneOverflow holds the list's own actions that a phone's top row
-// does not show inline: creating a session (or a workspace), recent searches,
-// queues, a refresh and the shortcut reference. Actions of the open window
-// (search, disclosure, close, terminal actions) live on the window's own
-// header overflow instead, so this menu only holds what the list does.
-func (a *App) sidebarPhoneOverflow(kind inventoryKind) {
-	more := a.mobileLiquidGlassIcon("more", S("header.more"), a.actionSize())
-	a.menuButton(more, func(m *appMenu) {
-		added := false
-		if label, run, ok := a.phoneNewActionFor(kind); ok {
-			m.Item(label).Disabled(a.creatingTerminal).OnClick(run)
-			added = true
-		}
-		if history := a.sidebarSearch.history; len(history) > 0 {
-			if added {
-				m.Separator()
-			}
-			added = true
-			for i, entry := range history {
-				if i >= 5 {
-					break
-				}
-				entry := entry
-				m.Item(entry).OnClick(func() {
-					a.setSidebarQuery(entry)
-					if a.sidebarSearchFieldEl != nil {
-						a.sidebarSearchFieldEl.Focus()
-					}
-					a.refresh()
-				})
-			}
-			m.Item(S("sidebar.clearSearchHistory")).OnClick(func() {
-				a.clearSidebarSearchHistory()
-				a.refresh()
-			})
-		}
-		// The desktop reaches these from the keyboard and the hover menus; a
-		// phone has neither, so the list's overflow menu carries them.
-		if added {
-			m.Separator()
-		}
-		m.Item(S("queues.title")).OnClick(func() {
-			a.openQueues()
-		})
-		m.Item(S("menu.refreshAll")).OnClick(func() {
-			a.refreshing.Set(true)
-			a.refreshAllSources()
-		})
-		m.Item(S("help.title")).OnClick(func() {
-			a.openShortcutHelp()
-		})
-	}, a.glassMenu())
-}
-
 // sidebarCountInline is the filtered-list count in the toolbar row, beside the
 // search field and its actions. It shares their line instead of taking a strip
 // of its own, and draws nothing while the list is unfiltered.
@@ -796,7 +742,7 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 			ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Padding(0, Space12, Space8, Space12)).Children(func() {
 				ui.Spacer()
 				active := a.sidebarFiltersActive()
-				a.button(S("sidebar.filterReset")).Style(style.FontSize(12), style.MinHeight(a.actionSize())).Disabled(!active).OnClick(func() {
+				a.glassWordedButton("refresh", S("sidebar.filterReset"), 12).Style(style.MinHeight(a.actionSize())).Disabled(!active).OnClick(func() {
 					a.resetSidebarFilters()
 				})
 			})

@@ -42,8 +42,8 @@ func waitUpdatePhase(t *testing.T, a *App, tt *ui.Tester, want updatePhase) {
 	t.Fatalf("update phase = %d, want %d", a.updates.phase, want)
 }
 
-// A build that can update itself shows its version channel, checks through
-// mygo's signed updater, installs with progress, and offers a restart.
+// A build that can update itself shows its version, checks through mygo's
+// signed updater, installs with progress, and offers a restart.
 func TestAboutDrivesSignedSelfUpdate(t *testing.T) {
 	setTestVersion(t, "9.8.7")
 	a := newTestNoSource(t)
@@ -67,8 +67,8 @@ func TestAboutDrivesSignedSelfUpdate(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1240, 1000)
 	tt.Frame()
-	if !tt.HasText(S("about.channelStable")) {
-		t.Fatalf("About has no stable channel badge: %v", tt.Texts())
+	if !tt.HasText("Version 9.8.7") {
+		t.Fatalf("About has no version: %v", tt.Texts())
 	}
 
 	a.StartUpdateCheck(true)
@@ -520,8 +520,8 @@ func TestUpdateChannelFollowsBuildOrSetting(t *testing.T) {
 	if len(seen) != 2 || seen[1] {
 		t.Fatalf("stable channel asked prereleases=%v, want false", seen)
 	}
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), S("about.channelPreview")) {
-		t.Fatal("the About hero lost the preview badge of a preview build")
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "Version 0.4.0-preview.1") {
+		t.Fatal("the About hero lost the preview build's version")
 	}
 }
 

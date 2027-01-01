@@ -232,7 +232,7 @@ func (a *App) shortcutHelpBodyFor(p *shortcutHelp) {
 			panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(640), w-32)), s.Height(min(float32(660), h-32)), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("help.title")).Children(func() {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 					ui.Text(S("help.title")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
-					a.button(S("settings.done")).OnClick(func() {
+					a.glassIconSquare("close", S("settings.done"), a.actionSize()).OnClick(func() {
 						a.closeShortcutHelp()
 					})
 				})
