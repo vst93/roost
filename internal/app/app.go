@@ -2223,8 +2223,9 @@ func (a *App) applyMarkdown() {
 	a.timelineUserMarkdown.Theme = a.timelineTheme
 	a.timelineUserMarkdown.CodeBlock = a.codeBlock
 	a.timelineUserMarkdown.PreserveLineBreaks = true
-	// Phone timeline blocks offer a long-press copy of the whole entry, so
-	// their Markdown leaves selection to the block's own long-press handler.
+	// On a phone the detail page is one Selectable container, so its
+	// timeline Markdown shares that selection rather than owning one per
+	// message.
 	a.timelinePhoneReplyMarkdown = markdown.Options{
 		Theme: a.timelineTheme, Block: a.markdownDiagnostic,
 		CodeBlock: a.replyMarkdown.CodeBlock, ShareSelection: true,
