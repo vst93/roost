@@ -697,6 +697,13 @@ func TestMergeActionFallsBackToSourceSHA(t *testing.T) {
 	if err := tt.Click(S("tasks.action.merge")); err != nil {
 		t.Fatalf("click merge: %v", err)
 	}
+	tt.Frame()
+	if !a.confirm.open || !tt.HasText(S("tasks.confirm.mergeTitle")) {
+		t.Fatal("merging did not ask for confirmation")
+	}
+	if err := tt.Click(S("tasks.confirm.mergeAction")); err != nil {
+		t.Fatalf("confirm merge: %v", err)
+	}
 	waitForApp(t, a, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -975,5 +982,35 @@ func TestTaskDetailHeaderMoreMenuOffersCardActions(t *testing.T) {
 	tt.Frame()
 	if !a.confirm.open {
 		t.Fatal("deleting from the detail header did not ask for confirmation")
+	}
+}
+
+// Stopping, cancelling, merging and pushing from the detail page all ask
+// before they touch the task, branch or remote.
+func TestTaskDetailDangerousActionsAskForConfirmation(t *testing.T) {
+	for _, action := range []string{"stop", "cancel", "merge", "push"} {
+		a := detailTestApp(t, tasks.StateRunning, nil, nil)
+		a.taskAction(action)
+		if !a.confirm.open {
+			t.Fatalf("%s did not ask for confirmation", action)
+		}
+		if a.tasks.busy {
+			t.Fatalf("%s ran before confirmation", action)
+		}
+		if a.confirm.title == "" || a.confirm.body == "" || a.confirm.action == "" || a.confirm.onYes == nil {
+			t.Fatalf("%s confirmation is incomplete: %+v", action, a.confirm)
+		}
+	}
+	if _, _, _, ok := taskActionConfirmation("start"); ok {
+		t.Fatal("starting a task asked for confirmation")
+	}
+}
+
+// Moving a task to canceled from the detail header asks first too.
+func TestTaskDetailCancelMoveAsksForConfirmation(t *testing.T) {
+	a := detailTestApp(t, tasks.StateReview, nil, nil)
+	a.confirmTaskCancel(*a.tasks.detail, func() {})
+	if !a.confirm.open || a.confirm.title != S("tasks.confirm.cancelTitle") {
+		t.Fatalf("cancel move confirmation = %+v", a.confirm)
 	}
 }

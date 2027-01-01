@@ -2070,8 +2070,31 @@ func (a *App) closeTaskDetail() {
 	a.refresh()
 }
 
-// taskAction runs one state action on the open task and reloads it on success.
+// taskAction asks once before running an action that stops work or changes a
+// branch/remote in a way that is hard to undo.
 func (a *App) taskAction(action string) {
+	t := a.tasks
+	if t == nil || t.busy || t.detail == nil {
+		return
+	}
+	title, body, confirm, ok := taskActionConfirmation(action)
+	if !ok {
+		a.runTaskAction(action)
+		return
+	}
+	tk := *t.detail
+	a.confirm = confirmState{
+		open:   true,
+		title:  title,
+		body:   taskNumberLabel(tk) + " · " + tk.Title + "\n" + body,
+		action: confirm,
+		onYes:  func() { a.runTaskAction(action) },
+	}
+	a.refresh()
+}
+
+// runTaskAction runs one state action on the open task and reloads it on success.
+func (a *App) runTaskAction(action string) {
 	t := a.tasks
 	if t == nil || t.busy || t.detail == nil {
 		return
@@ -2114,6 +2137,36 @@ func (a *App) taskAction(action string) {
 			a.reloadTaskDetail(id)
 		}
 	}, rollback)
+}
+
+// taskActionConfirmation names the dialog copy for an action that stops work
+// or changes a branch/remote in a way that is hard to undo. Plain state moves
+// do not need one.
+func taskActionConfirmation(action string) (title, body, confirm string, ok bool) {
+	switch action {
+	case "stop":
+		return S("tasks.confirm.stopTitle"), S("tasks.confirm.stopBody"), S("tasks.confirm.stopAction"), true
+	case "cancel":
+		return S("tasks.confirm.cancelTitle"), S("tasks.confirm.cancelBody"), S("tasks.confirm.cancelAction"), true
+	case "merge":
+		return S("tasks.confirm.mergeTitle"), S("tasks.confirm.mergeBody"), S("tasks.confirm.mergeAction"), true
+	case "push":
+		return S("tasks.confirm.pushTitle"), S("tasks.confirm.pushBody"), S("tasks.confirm.pushAction"), true
+	}
+	return "", "", "", false
+}
+
+// confirmTaskCancel asks once before moving a task to canceled, since its
+// queued or running work will be stopped.
+func (a *App) confirmTaskCancel(tk tasks.Task, onYes func()) {
+	a.confirm = confirmState{
+		open:   true,
+		title:  S("tasks.confirm.cancelTitle"),
+		body:   taskNumberLabel(tk) + " · " + tk.Title + "\n" + S("tasks.confirm.cancelBody"),
+		action: S("tasks.confirm.cancelAction"),
+		onYes:  onYes,
+	}
+	a.refresh()
 }
 
 func (a *App) runTaskMove(id, state string) {
@@ -3496,6 +3549,10 @@ func (a *App) taskStatePillMenu(t *tasksOverview, d tasks.Task) ui.Element {
 				continue
 			}
 			m.Item(moveStateLabel(v)).OnClick(func() {
+				if tasks.State(v) == tasks.StateCanceled {
+					a.confirmTaskCancel(d, func() { a.runTaskMove(d.ID, v) })
+					return
+				}
 				a.runTaskMove(d.ID, v)
 			})
 		}
@@ -4649,7 +4706,9 @@ func (a *App) taskMoveMenuWithCopy(m *appMenu, t *tasksOverview, tk tasks.Task, 
 	}
 	if taskMoveAllowed(tk.State, tasks.StateCanceled) {
 		m.Separator()
-		m.Item(S("tasks.card.cancel")).Danger().OnClick(func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
+		m.Item(S("tasks.card.cancel")).Danger().OnClick(func() {
+			a.confirmTaskCancel(tk, func() { a.moveTaskAction(tk.ID, string(tasks.StateCanceled)) })
+		})
 	}
 	if withCopy {
 		m.Separator()

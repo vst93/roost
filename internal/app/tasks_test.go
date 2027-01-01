@@ -3991,6 +3991,16 @@ func TestTaskDetailStopAndOpenSession(t *testing.T) {
 	if err := tt.Click(S("tasks.action.stop")); err != nil {
 		t.Fatalf("click stop: %v", err)
 	}
+	tt.Frame()
+	if !a.confirm.open || !tt.HasText(S("tasks.confirm.stopTitle")) {
+		t.Fatal("stopping did not ask for confirmation")
+	}
+	if atomic.LoadInt32(&cancelCalls) > 0 {
+		t.Fatal("stopping ran before confirmation")
+	}
+	if err := tt.Click(S("tasks.confirm.stopAction")); err != nil {
+		t.Fatalf("confirm stop: %v", err)
+	}
 	waitForApp(t, a, func() bool {
 		return atomic.LoadInt32(&cancelCalls) > 0 && !a.tasks.busy
 	})
@@ -4061,6 +4071,13 @@ func TestTaskDetailConflictShowsRetry(t *testing.T) {
 	}
 	if err := tt.Click(S("tasks.conflict.retry")); err != nil {
 		t.Fatalf("click retry merge: %v", err)
+	}
+	tt.Frame()
+	if !a.confirm.open {
+		t.Fatal("retrying a merge did not ask for confirmation")
+	}
+	if err := tt.Click(S("tasks.confirm.mergeAction")); err != nil {
+		t.Fatalf("confirm merge: %v", err)
 	}
 	waitForApp(t, a, func() bool {
 		return atomic.LoadInt32(&mergeCalls) > 0
