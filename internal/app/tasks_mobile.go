@@ -1084,11 +1084,6 @@ func (a *App) tasksPhoneDetail(t *tasksOverview) {
 						}
 					})
 				})
-				if t.copyText != "" {
-					ui.Box().Style(s.Position(s.Absolute), s.Top(Space8), s.Right(Space8), s.ZIndex(2)).Children(func() {
-						a.taskTimelineCopyButton(t)
-					})
-				}
 			})
 		})
 		ui.DynamicOn(func() string {
