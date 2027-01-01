@@ -1121,12 +1121,6 @@ func (a *App) primaryButton(label string) ui.Element {
 	return b.FocusRing(true)
 }
 
-// dangerButton is a non-primary control that interrupts or discards work: it
-// keeps the normal button's weight and glass, with the danger ink so it never
-// reads as the recommended next step.
-func (a *App) dangerButton(label string) ui.Element {
-	return a.button(label).Style(style.TextColor(a.pal.Danger))
-}
 func (a *App) textInput(value *ui.Signal[string]) *ui.TextInputElement {
 	e := ui.TextInput(value)
 	if h := a.tapMin(); h > 0 {
