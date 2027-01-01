@@ -317,7 +317,10 @@ func (a *App) confirmOverlay() {
 	ui.DynamicOn(func() confirmOverlayKey {
 		a.rev.Get()
 		return confirmOverlayKey{
-			open:  a.confirm.open && a.screen.Peek() != ScreenSettings,
+			// A phone's settings confirmations (discard, delete) use the same
+			// sheet as the rest of the phone, so they land in view instead of
+			// at the foot of a scrolling form.
+			open:  a.confirm.open && (a.screen.Peek() != ScreenSettings || a.phone()),
 			title: a.confirm.title,
 			body:  a.confirm.body,
 			act:   a.confirm.action,
