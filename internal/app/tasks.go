@@ -458,24 +458,24 @@ type tasksOverview struct {
 	// detailTab is the open detail's tab: "" or "activity", "changes", or
 	// "runs". changes holds the latest TaskChanges read for the open task,
 	// and patch is the expanded file's diff named by patchPath.
-	detailTab      string
-	usageExpanded  bool
-	diffMode       string
-	changes        *tasks.TaskChanges
-	changesErr     string
-	changesRev     uint64
-	changesBusy    bool
-	patchRev       uint64
-	patchBusy      bool
-	patchVersion   uint64
-	patch          string
-	patchErr       string
-	patchLoaded    bool
-	patchPath      string
-	busy           bool
-	actionErr      string
-	sessionHint    string
-	sessionRev     uint64
+	detailTab     string
+	usageExpanded bool
+	diffMode      string
+	changes       *tasks.TaskChanges
+	changesErr    string
+	changesRev    uint64
+	changesBusy   bool
+	patchRev      uint64
+	patchBusy     bool
+	patchVersion  uint64
+	patch         string
+	patchErr      string
+	patchLoaded   bool
+	patchPath     string
+	busy          bool
+	actionErr     string
+	sessionHint   string
+	sessionRev    uint64
 
 	// Composer in the detail view: the message being typed. What sending it
 	// does comes from the task's state (see followActionFor).
@@ -1824,6 +1824,7 @@ func (a *App) reloadTaskDetail(id string) {
 			}
 			cur.events = append(cur.events, events...)
 			cur.recordLastReply(id, events)
+			a.syncTaskDuplicateInputs(cur)
 			cur.normalizeDetailTab()
 			a.bump()
 		})
