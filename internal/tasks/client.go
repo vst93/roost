@@ -553,3 +553,50 @@ func (c *Client) InitRepo(ctx context.Context, dir, branch, name, email string, 
 	}
 	return res, nil
 }
+
+// HygieneReport reads GET /v1/task-hygiene: unmerged branches and worktrees
+// for every task space of this environment.
+func (c *Client) HygieneReport(ctx context.Context) (HygieneReport, error) {
+	var report HygieneReport
+	if err := c.do(ctx, http.MethodGet, "/v1/task-hygiene", nil, &report); err != nil {
+		return HygieneReport{}, err
+	}
+	if report.Spaces == nil {
+		report.Spaces = []HygieneSpace{}
+	}
+	for i := range report.Spaces {
+		if report.Spaces[i].Branches == nil {
+			report.Spaces[i].Branches = []HygieneBranch{}
+		}
+		if report.Spaces[i].Worktrees == nil {
+			report.Spaces[i].Worktrees = []HygieneWorktree{}
+		}
+	}
+	return report, nil
+}
+
+// MergeHygieneBranch posts POST /v1/task-hygiene/merge for one branch.
+func (c *Client) MergeHygieneBranch(ctx context.Context, spaceID, branch string) (HygieneMergeResult, error) {
+	var body struct {
+		Result HygieneMergeResult `json:"result"`
+	}
+	payload := map[string]string{"space_id": spaceID, "branch": branch}
+	if err := c.do(ctx, http.MethodPost, "/v1/task-hygiene/merge", payload, &body); err != nil {
+		return HygieneMergeResult{}, err
+	}
+	return body.Result, nil
+}
+
+// ResolveHygieneConflict posts POST /v1/task-hygiene/resolve_conflict: asks
+// the linked task's bot (or a new task preserving the branch in the same
+// space) to resolve the conflict.
+func (c *Client) ResolveHygieneConflict(ctx context.Context, spaceID, branch, taskID, note string) (Task, error) {
+	var body struct {
+		Task Task `json:"task"`
+	}
+	payload := map[string]string{"space_id": spaceID, "branch": branch, "task_id": taskID, "note": note}
+	if err := c.do(ctx, http.MethodPost, "/v1/task-hygiene/resolve_conflict", payload, &body); err != nil {
+		return Task{}, err
+	}
+	return body.Task, nil
+}

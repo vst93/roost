@@ -54,6 +54,8 @@ func (a *App) tasksPhone(t *tasksOverview) {
 		t.view = "board"
 	}
 	switch {
+	case t.view == "hygiene":
+		a.tasksPhoneHygiene(t)
 	case t.spaceEdit != "":
 		a.tasksPhoneSpaceFormPage(t)
 	case t.agentEdit != "":
@@ -283,6 +285,8 @@ func (a *App) tasksPhoneHome(t *tasksOverview) {
 			switch tt.view {
 			case "queue", "inbox":
 				return a.tasksListKey(tt)
+			case "hygiene":
+				return a.tasksHygieneKey(tt)
 			}
 			return a.tasksPhoneSpaceListKey(tt)
 		}, func(string) {
@@ -352,7 +356,7 @@ func (a *App) tasksPhoneSpaceListKey(t *tasksOverview) string {
 }
 
 func (t *tasksOverview) phoneHasViewSwitch() bool {
-	return t.space != "" || t.view == "queue" || t.view == "inbox"
+	return t.space != "" || t.view == "queue" || t.view == "inbox" || t.view == "hygiene"
 }
 
 // tasksPhoneTopBar is the home title row: the space switcher, the scheduler
@@ -489,6 +493,13 @@ func (a *App) tasksPhoneSpaceMenu(t *tasksOverview) func(*appMenu) {
 				a.selectTasksView("queue")
 			})
 		}
+		hygiene := S("tasks.view.hygiene")
+		if n := hygieneBranchCount(t); n > 0 {
+			hygiene += " " + strconv.Itoa(n)
+		}
+		m.Item(hygiene).OnClick(func() {
+			a.selectTasksView("hygiene")
+		})
 		m.Item(S("tasks.refresh")).OnClick(func() {
 			a.refreshTasksNow()
 		})
