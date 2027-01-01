@@ -61,8 +61,9 @@ var allowUnreferenced = map[string]string{
 	"terminal.keysShow":   "kept for the terminal keys toggle label; the dock toggles by glyph today",
 	// Added with the task-host/integration client slice; the UI that reads
 	// them lands in a follow-up.
-	"tasks.host.active":   "task host scheduler status label; only test assertions reference the key today, runtime UI lands in follow-up",
-	"tasks.space.pickFail": "space folder listing failure message; no runtime caller yet, UI wiring lands in follow-up",
+	"tasks.host.active": "task host scheduler status label; only test assertions reference the key today, runtime UI lands in follow-up",
+	"queue.view":        "kept for the queued-message detail action name; the detail view uses its own labels today",
+	"menu.refreshAll":   "kept for a source-wide refresh menu item; per-source refresh is the only action wired today",
 }
 
 // keyLiteral matches the key vocabulary: dotted, lowercase, no spaces.

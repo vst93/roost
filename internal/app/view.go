@@ -219,6 +219,7 @@ func (a *App) overlays() {
 		a.tasksFormDialog()
 	}
 	a.taskDuplicateOverlay()
+	a.spaceDirPickerOverlay()
 	// The close confirmation is keyed by what it asks rather than remade
 	// with every revision: polling and streaming underneath keep moving the
 	// revision, and a layer remade under them replays its arrival pose each

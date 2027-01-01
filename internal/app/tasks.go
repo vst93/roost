@@ -602,9 +602,12 @@ type spaceForm struct {
 	advancedOpen   bool
 	picking        bool
 	listDir        string
+	listTarget     string
+	listSeq        int
 	listing        *tasks.DirListing
 	listBusy       bool
 	listErr        string
+	pickFilterSig  *ui.Signal[string]
 	repo           *tasks.RepoInfo
 	inspectBusy    bool
 	inspectErr     string
@@ -1069,6 +1072,8 @@ func (a *App) backTasks() {
 		a.closeTaskDuplicate()
 	case t.af != nil && !t.af.busy:
 		a.closeAgentForm()
+	case t.sf != nil && t.sf.picking:
+		a.closeDirPicker()
 	case t.sf != nil && !t.sf.busy:
 		a.closeSpaceForm()
 	case t.spaceEdit != "":
@@ -7386,9 +7391,12 @@ func (a *App) openSpaceForm(id string) {
 	sf.TimeoutSeconds = "0"
 	sf.picking = false
 	sf.listDir = ""
+	sf.listTarget = ""
+	sf.listSeq = 0
 	sf.listing = nil
 	sf.listBusy = false
 	sf.listErr = ""
+	sf.pickFilterSig = ui.NewSignal("")
 	sf.repo = nil
 	sf.inspectBusy = false
 	sf.inspectErr = ""
@@ -7519,34 +7527,67 @@ func (a *App) loadTaskModels(sf *spaceForm) {
 	}()
 }
 
-// openDirPicker opens the folder browser under the directory field, starting
-// from the form's current path.
+// openDirPicker opens the folder picker, starting from the directory in the
+// field (or the last browsed folder when the field is empty).
 func (a *App) openDirPicker() {
 	t := a.tasks
 	if t == nil || t.sf == nil {
 		return
 	}
 	sf := t.sf
-	sf.picking = true
-	if sf.listDir == "" {
-		sf.listDir = strings.TrimSpace(sf.BaseDir)
+	start := strings.TrimSpace(sf.BaseDir)
+	if start == "" {
+		start = sf.listDir
 	}
-	a.loadSpaceDirs(sf.listDir)
+	sf.picking = true
+	sf.listDir = start
+	sf.listTarget = start
+	sf.listing = nil
+	sf.listErr = ""
+	if sf.pickFilterSig == nil {
+		sf.pickFilterSig = ui.NewSignal("")
+	} else {
+		sf.pickFilterSig.Set("")
+	}
+	a.loadSpaceDirs(start)
 	a.refresh()
 }
 
-// loadSpaceDirs lists the subdirectories of dir for the folder browser.
+// closeDirPicker dismisses the folder picker without changing the field. Any
+// listing still in flight is ignored once it lands.
+func (a *App) closeDirPicker() {
+	t := a.tasks
+	if t == nil || t.sf == nil {
+		return
+	}
+	sf := t.sf
+	sf.listSeq++
+	sf.picking = false
+	sf.listBusy = false
+	sf.listErr = ""
+	a.refresh()
+}
+
+// loadSpaceDirs lists the subdirectories of dir for the folder picker. Only
+// the newest request may update the picker, so clicking quickly through
+// folders never shows an older response over a newer one.
 func (a *App) loadSpaceDirs(dir string) {
 	t := a.tasks
 	if t == nil || t.sf == nil {
 		return
 	}
 	sf := t.sf
+	dir = strings.TrimSpace(dir)
+	sf.listTarget = dir
+	if dir != "" {
+		sf.listDir = dir
+	}
+	sf.listSeq++
+	seq := sf.listSeq
 	env, ok := a.tasksEnvByID(t.env)
 	if !ok {
 		sf.listBusy = false
 		sf.listErr = S("tasks.noEnv")
-		a.toastErr(sf.listErr)
 		a.refresh()
 		return
 	}
@@ -7564,31 +7605,42 @@ func (a *App) loadSpaceDirs(dir string) {
 		ls, err := cl.BrowseDirs(ctx, dir)
 		a.updateQuiet(func() {
 			cur := a.tasks
-			if cur == nil || cur.sf != sf {
+			if cur == nil || cur.sf != sf || sf.listSeq != seq {
 				return
 			}
 			sf.listBusy = false
 			if err != nil {
 				sf.listErr = err.Error()
-				a.toastErr(sf.listErr)
 				a.bump()
 				return
 			}
+			changed := sf.listing == nil || sf.listing.Dir != ls.Dir
 			sf.listDir = ls.Dir
 			sf.listing = &ls
+			sf.listErr = ""
+			if changed && sf.pickFilterSig != nil && sf.pickFilterSig.Peek() != "" {
+				sf.pickFilterSig.Set("")
+			}
+			if changed && cur.dirsScroll != nil {
+				cur.dirsScroll.ScrollTo(0, 0)
+			}
 			a.bump()
 		})
 	}()
 }
 
 // autoSpaceName fills the space name from the folder name while the user has
-// not typed a name of their own.
+// not typed a name of their own. The path may belong to a server with another
+// separator than this client's.
 func (a *App) autoSpaceName(sf *spaceForm, dir string) {
 	if sf.nameTouched {
 		return
 	}
-	b := filepath.Base(filepath.Clean(strings.TrimSpace(dir)))
-	if b == "." || b == "/" || b == "" {
+	b := serverDirBase(dir)
+	if b == "." || b == ".." || b == "/" || b == "\\" || b == "" {
+		return
+	}
+	if len(b) == 2 && b[1] == ':' {
 		return
 	}
 	sf.Name = b
@@ -7610,8 +7662,14 @@ func (a *App) pickSpaceDir(path string) {
 	if sf.dirSig != nil {
 		sf.dirSig.Set(path)
 	}
+	sf.listSeq++
+	sf.listDir = path
+	sf.listBusy = false
 	sf.picking = false
 	sf.listErr = ""
+	if sf.pickFilterSig != nil {
+		sf.pickFilterSig.Set("")
+	}
 	sf.repo = nil
 	sf.branches = nil
 	sf.branchTouched = false
@@ -8418,91 +8476,6 @@ func (a *App) spaceAreaField(labelKey string, area *ui.TextAreaElement) ui.Eleme
 	return col
 }
 
-// tasksSpacePicker renders the folder browser under the directory field.
-func (a *App) tasksSpacePicker(sf *spaceForm) {
-	box := ui.Box().Style(
-		s.Width(s.Fill), s.Padding(Space8), s.Radius(RadiusCard),
-		s.BorderWidth(1), s.BorderColor(a.pal.Stroke), s.Background(a.pal.tasksCardFill()),
-	)
-	box.Children(func() {
-		ui.Column().Style(s.Gap(Space8), s.Width(s.Fill)).Children(func() {
-			ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
-				ui.Text(S("tasks.space.pickTitle")).Style(s.FontSize(12), s.TextColor(a.pal.Text))
-				ui.Text(sf.listDir).Style(s.FontSize(11), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-			})
-			ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				parent := ""
-				if sf.listing != nil {
-					parent = sf.listing.Parent
-				}
-				if parent != "" {
-					upLabel := S("tasks.space.pickUp")
-					if a.phone() {
-						up := a.tasksPhonePillButton("arrow-up", upLabel, upLabel, a.actionSize(), 12, false)
-						up.OnClick(func() { a.loadSpaceDirs(parent) })
-					} else {
-						bareIconSquare("arrow-up", upLabel, a.actionSize()).OnClick(func() {
-							a.loadSpaceDirs(parent)
-						})
-					}
-				}
-				a.button(S("tasks.space.pickHere")).OnClick(func() {
-					a.pickSpaceDir(sf.listDir)
-				})
-				a.button(S("tasks.cancel")).OnClick(func() {
-					sf.picking = false
-					a.refresh()
-				})
-			})
-			if sf.listBusy {
-				ui.Text(S("tasks.loading")).Style(s.FontSize(11), s.TextColor(a.pal.Text2))
-			}
-			if sf.listing != nil && !sf.listBusy {
-				if len(sf.listing.Entries) == 0 {
-					ui.Text(S("tasks.space.pickEmpty")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
-				}
-				ui.ScrollView().Key("tasks-dir-list").TrackScroll(a.tasks.dirsScroll).Style(s.MaxHeight(240), s.Width(s.Fill)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill)).Children(func() {
-						for _, e := range sf.listing.Entries {
-							e := e
-							row := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Padding(Space4, Space8), s.Radius(RadiusCard), s.Hover(s.Background(a.pal.hoverWash()))).Children(func() {
-								ui.Text(e.Name).Style(s.FontSize(12), s.TextColor(a.pal.Text), s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
-								if e.IsRepo {
-									ui.Text("git").Style(
-										s.FontSize(10), s.TextColor(a.pal.Text3),
-										s.Padding(Space4, Space8), s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()),
-									)
-								}
-							})
-							path := filepath.Join(sf.listDir, e.Name)
-							row.OnClick(func() {
-								a.loadSpaceDirs(path)
-							})
-						}
-					})
-				})
-			}
-		})
-	})
-}
-
-// spacePickerKey covers the folder browser state shown under the directory
-// field, so opening/navigating it updates without remounting the whole form.
-func spacePickerKey(sf *spaceForm) string {
-	if sf == nil || !sf.picking {
-		return ""
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "%t|%s|%t|%s", sf.picking, sf.listDir, sf.listBusy, sf.listErr)
-	if sf.listing != nil {
-		fmt.Fprintf(&b, "|%s|%s", sf.listing.Dir, sf.listing.Parent)
-		for _, e := range sf.listing.Entries {
-			fmt.Fprintf(&b, ";%s:%t", e.Name, e.IsRepo)
-		}
-	}
-	return b.String()
-}
-
 // spaceRepoExtraKey covers the asynchronous repository inspection results and
 // branch list shown beside the directory field.
 func spaceRepoExtraKey(sf *spaceForm) string {
@@ -8706,6 +8679,7 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 				// Repository: directory, then name and target branch side by side.
 				a.spaceCard("tasks.section.repo", func() {
 					dir := a.formInput(dirSig)
+					dir.Placeholder(S("tasks.space.dirPlaceholder"))
 					dirField := a.spaceField("tasks.space.dir", dir)
 					dirRow := ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill))
 					dir.Element = dir.Element.Style(s.Grow(1), s.MinWidth(0))
@@ -8716,9 +8690,9 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 							pick.OnClick(func() { a.openDirPicker() })
 							return
 						}
-						a.glassIconSquare("folder", S("tasks.space.pick"), TouchTarget).OnClick(func() {
-							a.openDirPicker()
-						})
+						pick := a.glassWordedButton("folder", S("tasks.space.pick"), 12)
+						pick = pick.Style(s.Height(TouchTarget), s.MinHeight(TouchTarget), s.Padding(0, Space12))
+						pick.OnClick(func() { a.openDirPicker() })
 					})
 					dirRow.ReparentTo(dirField)
 					dirField.Children(func() {
@@ -8728,35 +8702,37 @@ func (a *App) tasksSpaceForm(t *tasksOverview) {
 							return spaceRepoExtraKey(sf)
 						}, func(string) {
 							ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
+								if sf.repo != nil && sf.repo.IsRepo {
+									ui.Row().Style(
+										s.Gap(Space4), s.Align(s.Center), s.Padding(Space4, Space8),
+										s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()),
+									).Children(func() {
+										ui.Icon(icon("branch")).Style(s.Width(12), s.Height(12), s.TextColor(a.pal.Text2), s.NoShrink(true))
+										ui.Text(S("tasks.space.repoOk")+" · "+sf.repo.Branch).Style(s.FontSize(11), s.TextColor(a.pal.Text))
+									})
+								}
+								if sf.repo != nil && !sf.repo.IsRepo {
+									a.spaceHint(S("tasks.space.notRepo"))
+								}
 								inspectLabel := S("tasks.space.inspect")
 								if sf.inspectBusy {
-									inspectLabel = S("tasks.loading")
+									inspectLabel = S("tasks.space.inspecting")
 								}
 								inspect := a.button(inspectLabel).Disabled(func() bool { a.rev.Get(); return sf.inspectBusy })
 								inspect.OnClick(func() {
 									a.inspectSpaceDir()
 								})
-								if sf.repo != nil && sf.repo.IsRepo {
-									a.spaceHint(S("tasks.space.repoOk") + " · " + sf.repo.Branch)
-								}
 								if sf.repo != nil && !sf.repo.IsRepo {
-									a.spaceHint(S("tasks.space.notRepo"))
 									initBtn := a.button(S("tasks.space.init")).Disabled(func() bool { a.rev.Get(); return sf.inspectBusy })
 									initBtn.OnClick(func() {
 										a.initSpaceDir()
 									})
 								}
+								if sf.inspectErr != "" {
+									ui.Text(sf.inspectErr).Style(s.FontSize(11), s.TextColor(a.pal.Blocked), s.MaxLines(2))
+								}
 							})
 						})
-					})
-					ui.DynamicOn(func() string {
-						a.rev.Get()
-						return spacePickerKey(sf)
-					}, func(key string) {
-						if key == "" {
-							return
-						}
-						a.tasksSpacePicker(sf)
 					})
 					nameColumn := func() {
 						name := a.formInput(nameSig)
