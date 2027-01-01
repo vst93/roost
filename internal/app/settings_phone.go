@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -149,12 +150,23 @@ func (a *App) phoneSettingsPaneHeader() {
 		if a.settingsRoot {
 			return S("settings.title")
 		}
-		if a.form.editing != nil && a.settingsPage == settingsSourcePage {
-			if name := view.SourceLabel(*a.form.editing); name != "" {
-				return name
+		if a.settingsPage == settingsSourcePage {
+			if a.settingsSources {
+				return S("settings.sources")
 			}
-		}
-		if a.settingsSources || a.settingsPage == settingsSourcePage {
+			if a.form.editing != nil {
+				// Follow what is typed, so the header names the source being
+				// created instead of showing the generic form title.
+				if name := strings.TrimSpace(a.form.name.Get()); name != "" {
+					return name
+				}
+				if a.form.editing.ID != "" {
+					if name := view.SourceLabel(*a.form.editing); name != "" {
+						return name
+					}
+				}
+				return S("remote.add")
+			}
 			return S("settings.sources")
 		}
 		return a.settingsPage.title()

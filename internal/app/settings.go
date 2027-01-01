@@ -244,6 +244,11 @@ func (a *App) phoneSettingsRoot() ui.Element {
 						remoteSources = append(remoteSources, src)
 					}
 				}
+				if a.phone() {
+					// A phone only has remote sources; the local count would
+					// always read zero there and just adds noise.
+					return fmt.Sprintf("%s %d", S("remote.title"), len(groupSources(remoteSources)))
+				}
 				return fmt.Sprintf("%s %d · %s %d", S("local.title"), len(groupSources(localSources)), S("remote.title"), len(groupSources(remoteSources)))
 			}
 			pageCard := func(group settingsPageGroup) {
@@ -1298,7 +1303,10 @@ func (a *App) sourceFields() {
 		}
 		ui.Show(func() bool {
 			a.rev.Get()
-			return a.confirm.open
+			// A phone shows its confirmation as a sheet over the page (see
+			// confirmOverlay); the inline card lives at the form's foot,
+			// which can be scrolled out of view there.
+			return a.confirm.open && !a.phone()
 		}, func() {
 			a.confirmDialog()
 		})
@@ -1424,7 +1432,7 @@ func (a *App) sourceFields() {
 	}
 	ui.Show(func() bool {
 		a.rev.Get()
-		return a.confirm.open
+		return a.confirm.open && !a.phone()
 	}, func() {
 		a.confirmDialog()
 	})
@@ -2230,6 +2238,11 @@ func (a *App) saveSource() {
 	a.rememberSecret(owner, "sshkeypass", a.form.sshKeyPass.Get())
 	a.settingsSection = sourceSection(s, src)
 	a.resetSettingsForm()
+	if a.phone() {
+		// A phone has no side-by-side editor: saving closes the form and
+		// lands back on the saved list so the new source is visible at once.
+		a.settingsSources = true
+	}
 	a.replaceConnections()
 	a.refresh()
 }
@@ -2419,6 +2432,9 @@ func (a *App) saveRemoteConnection() {
 	}
 	a.settingsSection = sourceSection(s, sources[0])
 	a.resetSettingsForm()
+	if a.phone() {
+		a.settingsSources = true
+	}
 	a.replaceConnections()
 	a.refresh()
 }
@@ -2487,6 +2503,9 @@ func (a *App) removeSource(id core.SourceID) {
 	}
 	a.forgetSecrets(owner)
 	a.resetSettingsForm()
+	if a.phone() {
+		a.settingsSources = true
+	}
 	a.replaceConnections()
 	a.refresh()
 }

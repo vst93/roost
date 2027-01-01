@@ -110,65 +110,70 @@ func (a *App) sourcesColumn() {
 				listTop = a.phoneSettingsScrollTop()
 			}
 			ui.Column().Style(style.Width(style.Fill), style.Padding(listTop, Space16, Space24, Space16), style.Gap(Space8)).Children(func() {
-				ui.DynamicOn(func() string {
-					a.rev.Get()
-					// The selected destination is bound inside each button: the
-					// nav stays mounted while the page changes so its highlight
-					// cross-fades instead of rebuilding under the pointer. Motion
-					// preference is part of the key because a button built with a
-					// transition keeps animating colours under Reduce Motion until
-					// it is made without one.
-					return fmt.Sprintf("%v/%v/%v", compact, a.phone(), ui.Current().Preferences().ReduceMotion)
-				}, func(_ string) {
-					pageGroup := func(group settingsPageGroup) {
-						if group.titleKey != "" {
-							a.settingsNavGroup(S(group.titleKey))
-						} else {
-							ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke), style.Margin(Space8, 0, Space8, 0))
+				// A phone reaches the sources list from the settings index and
+				// walks back with the header key: the desktop navigation rail above
+				// the list only repeated the one destination a phone can reach.
+				if !a.phone() {
+					ui.DynamicOn(func() string {
+						a.rev.Get()
+						// The selected destination is bound inside each button: the
+						// nav stays mounted while the page changes so its highlight
+						// cross-fades instead of rebuilding under the pointer. Motion
+						// preference is part of the key because a button built with a
+						// transition keeps animating colours under Reduce Motion until
+						// it is made without one.
+						return fmt.Sprintf("%v/%v/%v", compact, a.phone(), ui.Current().Preferences().ReduceMotion)
+					}, func(_ string) {
+						pageGroup := func(group settingsPageGroup) {
+							if group.titleKey != "" {
+								a.settingsNavGroup(S(group.titleKey))
+							} else {
+								ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke), style.Margin(Space8, 0, Space8, 0))
+							}
+							for _, page := range group.pages {
+								page := page
+								a.settingsNavButton(page.title(), page.icon(), func() bool { return a.settingsPage == page }).Style(style.Width(style.Fill)).OnClick(func() {
+									a.showPreferences(page)
+								})
+							}
 						}
-						for _, page := range group.pages {
-							page := page
-							a.settingsNavButton(page.title(), page.icon(), func() bool { return a.settingsPage == page }).Style(style.Width(style.Fill)).OnClick(func() {
-								a.showPreferences(page)
+						if !compact {
+							pageGroup(settingsPreferenceGroups[0])
+						}
+						sections := []settingsSection{settingsLocal, settingsRemote}
+						if a.phone() {
+							sections = []settingsSection{settingsRemote}
+						}
+						if !compact {
+							a.settingsNavGroup(S("settings.sources"))
+						}
+						for _, section := range sections {
+							selected := func() bool { return a.settingsPage == settingsSourcePage && a.settingsSection == section }
+							a.settingsNavButton(section.title(), "sessions", selected).Style(style.Width(style.Fill)).OnClick(func() {
+								if a.settingsSection == section {
+									a.settingsSources = false
+									a.settingsPage = settingsSourcePage
+									a.refresh()
+								} else {
+									a.chooseSettingsSection(section)
+									if compact {
+										cur := a.settings.Get()
+										a.settingsSources = false
+										for _, src := range cur.Sources {
+											a.settingsSources = a.settingsSources || sourceSection(cur, src) == section
+										}
+										a.refresh()
+									}
+								}
 							})
 						}
-					}
-					if !compact {
-						pageGroup(settingsPreferenceGroups[0])
-					}
-					sections := []settingsSection{settingsLocal, settingsRemote}
-					if a.phone() {
-						sections = []settingsSection{settingsRemote}
-					}
-					if !compact {
-						a.settingsNavGroup(S("settings.sources"))
-					}
-					for _, section := range sections {
-						selected := func() bool { return a.settingsPage == settingsSourcePage && a.settingsSection == section }
-						a.settingsNavButton(section.title(), "sessions", selected).Style(style.Width(style.Fill)).OnClick(func() {
-							if a.settingsSection == section {
-								a.settingsSources = false
-								a.settingsPage = settingsSourcePage
-								a.refresh()
-							} else {
-								a.chooseSettingsSection(section)
-								if compact {
-									cur := a.settings.Get()
-									a.settingsSources = false
-									for _, src := range cur.Sources {
-										a.settingsSources = a.settingsSources || sourceSection(cur, src) == section
-									}
-									a.refresh()
-								}
+						if !compact {
+							for _, group := range settingsPreferenceGroups[1:] {
+								pageGroup(group)
 							}
-						})
-					}
-					if !compact {
-						for _, group := range settingsPreferenceGroups[1:] {
-							pageGroup(group)
 						}
-					}
-				})
+					})
+				}
 				ui.DynamicOn(func() string {
 					a.rev.Get()
 					return a.sourcesPanelKey(a.settings.Get(), compact)
@@ -188,7 +193,16 @@ func (a *App) sourcesColumn() {
 						}
 					}
 					groups := groupSources(sources)
-					a.label(S("settings.savedSources"), a.pal.Text2).Style(style.Padding(Space16, Space12, Space4, Space12))
+					if a.phone() {
+						// The count tells a phone how many connections the list holds
+						// without making them count the rows.
+						ui.Row().Style(style.Padding(Space16, Space12, Space4, Space12), style.Align(style.Center), style.Gap(Space8)).Children(func() {
+							a.label(S("settings.savedSources"), a.pal.Text2).Style(style.Grow(1))
+							ui.Text(fmt.Sprint(len(groups))).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
+						})
+					} else {
+						a.label(S("settings.savedSources"), a.pal.Text2).Style(style.Padding(Space16, Space12, Space4, Space12))
+					}
 					if len(groups) == 0 {
 						ui.Text(S("remote.noSaved")).Style(style.FontSize(12), style.TextColor(a.pal.Text3), style.Padding(0, Space12, 0, Space12))
 					}
@@ -220,7 +234,10 @@ func (a *App) sourcesColumn() {
 // changes, so the list rebuilds without remaking the whole settings view.
 func (a *App) sourcesPanelKey(s store.Settings, compact bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d/%d/%v", a.settingsPage, a.settingsSection, compact)
+	// settingsSources decides whether the list is on screen at all on a
+	// phone: without it the key stayed equal across "editor -> list" and the
+	// list's DynamicOn never ran again, leaving the page empty.
+	fmt.Fprintf(&b, "%d/%d/%v/%v", a.settingsPage, a.settingsSection, compact, a.settingsSources)
 	if a.form.editing != nil {
 		fmt.Fprintf(&b, "|e=%s:%s", a.form.editing.ID, secretOwner(*a.form.editing))
 	} else {
@@ -408,6 +425,9 @@ func (a *App) configuredSourceRow(group sourceGroup, enabled bool) {
 
 func (a *App) manualSourcesIntro() {
 	hint, add := S("remote.intro"), S("remote.add")
+	if a.phone() {
+		hint = S("remote.introPhone")
+	}
 	if a.settingsSection == settingsAdvanced {
 		hint, add = S("remote.advancedHint"), S("remote.addAdvanced")
 	}
