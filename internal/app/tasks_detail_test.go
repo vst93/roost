@@ -527,6 +527,82 @@ func TestReviewNextStepCardShowsAutoAcceptFailure(t *testing.T) {
 	}
 }
 
+// The recommended action follows the workflow, not a fixed state: once a task
+// is done with delivery left, Merge or Push takes the leading primary slot and
+// Reopen becomes a neutral follow-up; cancellation always sits last and is
+// styled as danger rather than the recommendation.
+func TestNextStepActionsFollowDeliveryFlow(t *testing.T) {
+	doneUnmerged := detailTestApp(t, tasks.StateDone, []tasks.Run{{
+		ID: "r1", TaskID: "t1", State: tasks.RunDone,
+		Workspace: tasks.Workspace{Kind: "worktree", WorkspaceID: "w1", Branch: "roost/task-t1"},
+		Delivery:  tasks.Delivery{Integration: "unmerged", CandidateSHA: "abc1234567890"},
+	}}, nil)
+	actions, cancel := doneUnmerged.taskNextActionPlan(doneUnmerged.tasks, doneUnmerged.tasks.detail)
+	if len(actions) != 2 || actions[0].action != "merge" || actions[0].kind != taskActionPrimary ||
+		actions[1].action != "reopen" || actions[1].kind != taskActionNeutral || cancel != nil {
+		t.Fatalf("done/unmerged plan = %+v cancel=%+v", actions, cancel)
+	}
+	tt := ui.NewTester(doneUnmerged.View, 1240, 820)
+	tt.Frame()
+	mergeBtn, ok := tt.AccessByRole(ui.RoleButton, S("tasks.action.merge"))
+	if !ok {
+		t.Fatalf("done/unmerged missing Merge; texts = %q", tt.Texts())
+	}
+	reopenBtn, ok := tt.AccessByRole(ui.RoleButton, S("tasks.action.reopen"))
+	if !ok {
+		t.Fatalf("done/unmerged missing Reopen; texts = %q", tt.Texts())
+	}
+	if mergeBtn.Bounds.X >= reopenBtn.Bounds.X || abs32(mergeBtn.Bounds.Center().Y-reopenBtn.Bounds.Center().Y) > 0.5 {
+		t.Fatalf("Merge %+v should be first, before Reopen %+v", mergeBtn.Bounds, reopenBtn.Bounds)
+	}
+	img := tt.Image()
+	bio := func(r ui.Rect) (uint32, uint32) {
+		rr, _, bb, _ := img.At(int(r.X+6), int(r.Y+r.H/2)).RGBA()
+		return rr, bb
+	}
+	if mr, mb := bio(mergeBtn.Bounds); mb < mr+0x3000 {
+		t.Fatalf("Merge button is not blue: red=%d blue=%d", mr, mb)
+	}
+	if rr, rb := bio(reopenBtn.Bounds); rb > rr+0x3000 {
+		t.Fatalf("Reopen button borrowed the primary blue: red=%d blue=%d", rr, rb)
+	}
+
+	doneMerged := detailTestApp(t, tasks.StateDone, []tasks.Run{{
+		ID: "r1", TaskID: "t1", State: tasks.RunDone,
+		Workspace: tasks.Workspace{Kind: "worktree", WorkspaceID: "w1", Branch: "roost/task-t1"},
+		Delivery:  tasks.Delivery{Integration: "merged", Pushed: false},
+	}}, nil)
+	doneMerged.tasks.spaces[0].Remote = "origin"
+	actions, cancel = doneMerged.taskNextActionPlan(doneMerged.tasks, doneMerged.tasks.detail)
+	if len(actions) != 2 || actions[0].action != "push" || actions[0].kind != taskActionPrimary ||
+		actions[1].action != "reopen" || actions[1].kind != taskActionNeutral || cancel != nil {
+		t.Fatalf("done/merged plan = %+v cancel=%+v", actions, cancel)
+	}
+
+	review := detailTestApp(t, tasks.StateReview, []tasks.Run{{
+		ID: "r1", TaskID: "t1", State: tasks.RunDone,
+		Delivery: tasks.Delivery{Integration: "unmerged", CandidateSHA: "abc1234567890"},
+	}}, nil)
+	actions, cancel = review.taskNextActionPlan(review.tasks, review.tasks.detail)
+	if len(actions) != 2 || actions[0].action != "approve" || actions[0].kind != taskActionPrimary ||
+		actions[1].action != "merge" || actions[1].kind != taskActionNeutral ||
+		cancel == nil || cancel.action != "cancel" || cancel.kind != taskActionDanger {
+		t.Fatalf("review plan = %+v cancel=%+v", actions, cancel)
+	}
+
+	queued := detailTestApp(t, tasks.StateQueued, nil, nil)
+	actions, cancel = queued.taskNextActionPlan(queued.tasks, queued.tasks.detail)
+	if len(actions) != 0 || cancel == nil || cancel.action != "cancel" || cancel.kind != taskActionDanger {
+		t.Fatalf("queued plan = %+v cancel=%+v", actions, cancel)
+	}
+
+	running := detailTestApp(t, tasks.StateRunning, nil, nil)
+	actions, cancel = running.taskNextActionPlan(running.tasks, running.tasks.detail)
+	if len(actions) != 1 || actions[0].action != "stop" || actions[0].kind != taskActionDanger || cancel != nil {
+		t.Fatalf("running plan = %+v cancel=%+v", actions, cancel)
+	}
+}
+
 // An unmerged candidate cannot be pushed as the target branch yet.
 func TestReviewNextStepCardOffersDelivery(t *testing.T) {
 	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", TaskID: "t1", State: tasks.RunDone,
