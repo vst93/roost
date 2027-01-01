@@ -148,22 +148,49 @@ func (a *App) mobileLiquidGlassButton(name, label string, size, glyph float32) u
 	b := ui.ButtonBase().Style(
 		style.Width(size), style.Height(size), style.Radius(RadiusPill),
 		style.Align(style.Center), style.Justify(style.Center),
-		style.Pressed(style.Scale(.94)), ui.Animate(colourTransition()),
+		style.Pressed(style.Scale(.94)), ui.Animate(phoneHeaderMotion()),
 	).Label(label).Tooltip(label).FocusRing(true)
 	b.Material(iconGlassMaterial{
-		a.pal.glassSurface(.58, .51),
-		a.pal.glassSurface(.73, .66),
-		a.pal.glassSurface(.44, .38),
+		a.pal.phoneHeaderGlass(),
+		a.pal.phoneHeaderGlassHover(),
+		a.pal.phoneHeaderGlassPressed(),
 	})
-	b = a.pal.Elevation(b)
+	b = a.pal.phoneChromeLift(b)
+	b = glassSheen(b, a.pal, nil)
 	b.Children(func() {
 		ui.Icon(icon(name)).Style(style.Width(glyph), style.Height(glyph), style.TextColor(a.pal.Text))
 	})
 	return b
 }
 
+// phoneHeaderIconSize is the glyph size shared by the phone header's controls:
+// the sidebar key, the pane switch and the overflow. One drawing size keeps
+// them reading as one row instead of three different scales.
+const phoneHeaderIconSize float32 = 18
+
+// phoneHeaderBareIcon is an icon button living inside a shared glass container
+// (the right-hand header capsule): no glass of its own, just a quiet hover and
+// pressed wash so it reads as part of the capsule rather than a nested pill.
+func (a *App) phoneHeaderBareIcon(name, label string) ui.Element {
+	size := a.actionSize()
+	b := ui.ButtonBase().Style(
+		style.Width(size), style.Height(size), style.Radius(RadiusPill),
+		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
+		style.Hover(style.Background(a.pal.hoverWash())),
+		style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.94)),
+		ui.Animate(phoneHeaderMotion()),
+	).Label(label).Tooltip(label).FocusRing(true)
+	b.Children(func() {
+		ui.Icon(icon(name)).Style(
+			style.Width(phoneHeaderIconSize), style.Height(phoneHeaderIconSize),
+			style.TextColor(a.pal.Text),
+		)
+	})
+	return b
+}
+
 func (a *App) mobileLiquidGlassIcon(name, label string, size float32) ui.Element {
-	return a.mobileLiquidGlassButton(name, label, size, 18)
+	return a.mobileLiquidGlassButton(name, label, size, phoneHeaderIconSize)
 }
 
 // mobileDeckStageButton is the liquid-glass key in the phone header that opens
@@ -175,7 +202,7 @@ func (a *App) mobileDeckStageButton() {
 		a.rev.Get()
 		return a.phone() && a.originalTerminalVisible() && a.terminalOnly()
 	}, func() {
-		b := a.mobileLiquidGlassIcon("panes", S("terminal.panes"), a.actionSize())
+		b := a.phoneHeaderBareIcon("panes", S("terminal.panes"))
 		b.OnClick(func() {
 			a.openMobileDeckStage()
 		})
@@ -757,15 +784,19 @@ func (a *App) mobileTerminalDisplayPopover(anchor ui.Element) {
 		w, _ := windowSize()
 		panel.Style(
 			style.Width(min(300, max(w-2*Space16, 200))), style.Padding(Space12), style.Gap(Space8),
-			style.Radius(RadiusCard), style.Overflow(style.Clip),
+			style.Radius(RadiusCard), style.Overflow(style.Clip), style.Origin(.94, 0),
 		)
-		panel.Material(glass.Glass{
-			Style: glass.Regular, Tint: a.pal.Elevated.Alpha(.42), Clarity: .34,
-		})
+		g := a.pal.phoneHeaderGlass()
+		g.clarity = .2
+		panel.Material(g)
 		if !reduceMotionNow() {
 			panel.Style(
-				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
-				style.Enter(style.Opacity(0), style.Scale(.96), style.Y(-4)),
+				ui.Animate(&ui.Transition{
+					Animation: ui.Animation{Spring: ui.SpringOptions{Mass: 1, Stiffness: 420, Damping: 34}},
+					Pose:      true, Opacity: true,
+				}),
+				style.Enter(style.Opacity(0), style.Scale(.94), style.Y(-6)),
+				style.Exit(style.Opacity(0), style.Scale(.97), style.Y(-4)),
 			)
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(Space8)).Children(func() {

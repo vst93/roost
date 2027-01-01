@@ -349,6 +349,37 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 // just made.
 func (a *App) paintGlassSelectorLens(p *ui.Painter, r ui.Rect, position float32, count int, travel, scale float32) {
 	box, radius := phoneDockLensBox(r, position, count, travel)
+	a.paintGlassLensAt(p, box, radius, travel, scale)
+}
+
+// paintPhoneSwitchLens draws the phone header switch's travelling lens inside
+// the header capsule. It reuses the same clear glass lens as the module dock,
+// sized to the capsule's 44-point segments without the dock's own padding.
+func (a *App) paintPhoneSwitchLens(p *ui.Painter, r ui.Rect, position float32, count int, travel float32) {
+	box, radius := phoneSwitchLensBox(r, position, count, travel)
+	a.paintGlassLensAt(p, box, radius, travel, 1)
+}
+
+// phoneSwitchLensBox fills the selected segment inside the capsule: the track
+// is already inset by the capsule's padding, so the lens needs no inset of its
+// own and rests at the same 44-point face as the button it marks.
+func phoneSwitchLensBox(r ui.Rect, position float32, count int, travel float32) (ui.Rect, float32) {
+	if count <= 0 {
+		return ui.Rect{}, 0
+	}
+	inset := float32(2)
+	slot := r.W / float32(count)
+	width := max(0, slot-2*inset)
+	height := max(0, r.H-2*inset)
+	centerX := r.X + (position+.5)*slot
+	centerY := r.Y + r.H/2
+	w := width * (1 + .09*travel)
+	h := height * (1 + .16*travel)
+	box := ui.Rect{X: centerX - w/2, Y: centerY - h/2, W: w, H: h}
+	return box, h / 2
+}
+
+func (a *App) paintGlassLensAt(p *ui.Painter, box ui.Rect, radius, travel, scale float32) {
 	if scale != 1 {
 		cx, cy := box.X+box.W/2, box.Y+box.H/2
 		box.W *= scale

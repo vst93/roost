@@ -136,6 +136,99 @@ func (a *App) menuButton(el ui.Element, build func(*appMenu), opts ...ui.Popover
 	return el
 }
 
+// phoneHeaderMenu anchors the phone header's overflow menu to its button so
+// it unfolds from that corner of the glass capsule instead of interrupting the
+// page with a centered card. It keeps the same rows and choices as the shared
+// phone menu while the list's own overflow stays centered.
+func (a *App) phoneHeaderMenu(el ui.Element, build func(*appMenu)) ui.Element {
+	open := ui.NewSignal(false)
+	el = el.HasPopup(ui.PopupDialog).Expanded(open)
+	el.OnClick(func() {
+		open.Set(!open.Peek())
+	})
+	ui.PopoverBase(el, open, func(panel ui.Element) {
+		w, h := windowSize()
+		maxW := min(float32(260), max(w-2*Space16, 200))
+		maxH := max(h-2*Space32, TouchTarget*2)
+		panel.Style(
+			style.Width(maxW), style.MaxWidth(maxW), style.MaxHeight(maxH),
+			style.Padding(Space4), style.Gap(Space4), style.Radius(RadiusCard),
+			style.Overflow(style.Clip), style.Margin(0), style.Origin(.94, 0),
+			style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: a.pal.Shadow.Alpha(.22)}),
+		).Material(a.pal.phoneHeaderGlass())
+		if !reduceMotionNow() {
+			panel.Style(
+				ui.Animate(&ui.Transition{
+					Animation: ui.Animation{Spring: ui.SpringOptions{Mass: 1, Stiffness: 420, Damping: 34}},
+					Pose:      true, Opacity: true,
+				}),
+				style.Enter(style.Opacity(0), style.Scale(.94), style.Y(-6)),
+				style.Exit(style.Opacity(0), style.Scale(.97), style.Y(-4)),
+			)
+		}
+		m := &appMenu{}
+		build(m)
+		panel.Children(func() {
+			a.appMenuList(m, func() { open.Set(false) }, max(maxH-2*Space4, TouchTarget))
+		})
+	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space8})
+	return el
+}
+
+// appMenuList draws the rows of an app menu inside an already styled panel,
+// shared by the centered phone card and the anchored header menu.
+func (a *App) appMenuList(m *appMenu, close func(), maxHeight float32) {
+	ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(maxHeight)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(Space4)).Children(func() {
+			for _, it := range m.items {
+				if it.separator {
+					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Margin(Space4, Space8), style.Background(a.pal.Stroke))
+					continue
+				}
+				row := ui.ButtonBase().Style(
+					style.Width(style.Fill), style.MinHeight(TouchTarget), style.Padding(Space4, Space12),
+					style.Gap(Space8), style.Align(style.Center), style.Justify(style.Start),
+					style.Radius(RadiusControl), style.Background(style.Transparent),
+					style.Hover(style.Background(a.pal.hoverWash())),
+					style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.99)),
+					ui.Animate(colourTransition()),
+				).Label(it.label).Disabled(it.disabled)
+				if it.checked {
+					row.Children(func() {
+						ui.Icon(icon("check")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.AccentText), style.NoShrink(true))
+					})
+				}
+				row.Children(func() {
+					ink := a.pal.Text
+					if it.danger {
+						ink = a.pal.Danger
+					}
+					col := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0))
+					col.Children(func() {
+						ui.Text(it.label).Style(style.FontSize(FontBodySm), style.TextColor(ink), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+						if it.subtitle != "" {
+							ui.Text(it.subtitle).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
+						}
+					})
+					if it.trailing != "" {
+						ui.Text(it.trailing).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true))
+					}
+				})
+				item := it
+				row.OnClick(func() {
+					if item.disabled {
+						return
+					}
+					close()
+					if item.onClick != nil {
+						item.onClick()
+					}
+				})
+			}
+		})
+	})
+}
+
 func (a *App) phoneMenuDialog(open *ui.Signal[bool], opt ui.PopoverMenuButtonOptions, build func(*appMenu)) {
 	a.phoneDialogWith(open, func(panel ui.Element) {
 		w, h := windowSize()
@@ -149,55 +242,7 @@ func (a *App) phoneMenuDialog(open *ui.Signal[bool], opt ui.PopoverMenuButtonOpt
 		)
 		m := &appMenu{}
 		build(m)
-		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(max(maxH-2*Space8, TouchTarget))).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(Space4)).Children(func() {
-				for _, it := range m.items {
-					if it.separator {
-						ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Margin(Space4, Space8), style.Background(a.pal.Stroke))
-						continue
-					}
-					row := ui.ButtonBase().Style(
-						style.Width(style.Fill), style.MinHeight(TouchTarget), style.Padding(Space4, Space12),
-						style.Gap(Space8), style.Align(style.Center), style.Justify(style.Start),
-						style.Radius(RadiusControl), style.Background(style.Transparent),
-						style.Hover(style.Background(a.pal.hoverWash())),
-						style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.99)),
-						ui.Animate(colourTransition()),
-					).Label(it.label).Disabled(it.disabled)
-					if it.checked {
-						row.Children(func() {
-							ui.Icon(icon("check")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.AccentText), style.NoShrink(true))
-						})
-					}
-					row.Children(func() {
-						ink := a.pal.Text
-						if it.danger {
-							ink = a.pal.Danger
-						}
-						col := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0))
-						col.Children(func() {
-							ui.Text(it.label).Style(style.FontSize(FontBodySm), style.TextColor(ink), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-							if it.subtitle != "" {
-								ui.Text(it.subtitle).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-							}
-						})
-						if it.trailing != "" {
-							ui.Text(it.trailing).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true))
-						}
-					})
-					item := it
-					row.OnClick(func() {
-						if item.disabled {
-							return
-						}
-						open.Set(false)
-						if item.onClick != nil {
-							item.onClick()
-						}
-					})
-				}
-			})
-		})
+		a.appMenuList(m, func() { open.Set(false) }, max(maxH-2*Space8, TouchTarget))
 	})
 }
 

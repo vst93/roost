@@ -277,3 +277,100 @@ func TestDesktopHeaderKeepsInlineActions(t *testing.T) {
 		}
 	}
 }
+
+// The phone header keeps the sidebar key as its own round glass control, and
+// groups the pane switch and the overflow into one capsule with the same glass
+// material. The switch's selection is a sliding glass lens inside the capsule,
+// separated from the overflow key by a very faint divider, not a solid fill.
+func TestPhoneHeaderGroupsSwitchAndOverflowIntoOneGlassCapsule(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	attachPhoneHeaderFixture(t, a)
+	k := core.SessionKey{Source: "herdr", ID: "w1:p2"}
+	a.open(k)
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 390, 844)
+	tt.Advance(MotionDuration * 4)
+	tt.Frame()
+
+	sidebar, ok := tt.AccessNamed(S("header.sidebar"))
+	if !ok {
+		t.Fatal("sidebar key missing")
+	}
+	more, ok := tt.AccessByRole(ui.RoleButton, S("header.more"))
+	if !ok {
+		t.Fatal("overflow key missing")
+	}
+	chat, ok := tt.AccessByRole(ui.RoleRadio, S("tab.chat"))
+	if !ok {
+		t.Fatal("chat segment missing")
+	}
+	term, ok := tt.AccessByRole(ui.RoleRadio, S("tab.terminal"))
+	if !ok {
+		t.Fatal("terminal segment missing")
+	}
+	// The switch and overflow share one capsule: the overflow sits directly
+	// left of the switch with one small gap, not as a separate floating key.
+	if gap := chat.Bounds.X - (more.Bounds.X + more.Bounds.W); gap < 0 || gap > Space12 {
+		t.Errorf("overflow %+v and switch %+v are not in one capsule (gap %g)", more.Bounds, chat.Bounds, gap)
+	}
+	// The sidebar key stays separate from the capsule.
+	if sidebar.Bounds.X+sidebar.Bounds.W >= more.Bounds.X {
+		t.Errorf("sidebar key %+v ran into the right capsule %+v", sidebar.Bounds, more.Bounds)
+	}
+	// The selected chat segment is not a solid accent block: its middle is
+	// glass and its edges are lit, and the lens geometry stays inside the
+	// capsule instead of covering both segments.
+	box, radius := phoneSwitchLensBox(ui.Rect{X: 0, Y: 0, W: 88, H: 44}, 0, 2, 0)
+	if box.X < 0 || box.Y < 0 || box.X+box.W > 88 || box.Y+box.H > 44 {
+		t.Errorf("switch lens %+v escapes its track", box)
+	}
+	if radius <= 0 || box.W >= 44 {
+		t.Errorf("switch lens %+v radius %g is not inset inside one segment", box, radius)
+	}
+	// The lens is the shared Clear-glass material with the header's glass tint.
+	lens := a.pal.lensGlass()
+	if !lens.refract || !lens.clear || !lens.transparent {
+		t.Errorf("switch selection is not a transparent clear-glass lens: %+v", lens)
+	}
+	if got, want := a.pal.phoneHeaderGlass().tint, a.pal.glassSurface(.58, .51).tint; got != want {
+		t.Errorf("phone header glass tint = %v, want %v", got, want)
+	}
+	// The lens travels with the shared dock spring when the switch changes.
+	termCenter := ui.Point{X: term.Bounds.X + term.Bounds.W/2, Y: term.Bounds.Y + term.Bounds.H/2}
+	tt.ClickAt(termCenter)
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("switching the phone header pane selector did not animate its lens")
+	}
+	tt.Advance(MotionOverlay * 4)
+	tt.Frame()
+	if tt.Animating() {
+		t.Fatal("the header switch lens never settled")
+	}
+	// The more menu unfolds from the button's corner as an anchored panel,
+	// not as a centered modal card.
+	tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
+	tt.Frame()
+	if !tt.Animating() {
+		t.Logf("texts after more click: %v", tt.Texts())
+		t.Fatal("opening the header menu skipped its arrival transition")
+	}
+	tt.Advance(MotionOverlay * 4)
+	tt.Frame()
+	menu, ok := tt.AccessByRole(ui.RolePopup, "")
+	if !ok {
+		// The popup is named by its anchor ("More").
+		menu, ok = tt.AccessByRole(ui.RolePopup, S("header.more"))
+	}
+	if !ok {
+		t.Fatalf("header menu did not open as a popup anchored to the more button: %v", tt.Texts())
+	}
+	if menu.Bounds.Y < more.Bounds.Y+more.Bounds.H-1 {
+		t.Errorf("anchored menu %+v did not unfold below the more button %+v", menu.Bounds, more.Bounds)
+	}
+	if menu.Bounds.Y > 200 {
+		t.Errorf("anchored menu %+v fell far below the more button %+v", menu.Bounds, more.Bounds)
+	}
+}

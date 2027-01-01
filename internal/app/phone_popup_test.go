@@ -77,7 +77,8 @@ func TestPhonePopoversAreCenteredAndAnimated(t *testing.T) {
 	}
 }
 
-// Phone menus share the centered card presentation and close before acting.
+// The phone window overflow menu unfolds from its button as an anchored
+// panel and closes before acting.
 func TestPhoneMenusOpenCenteredAndAct(t *testing.T) {
 	a := newTest(t)
 	a.platform = "ios"
@@ -92,13 +93,20 @@ func TestPhoneMenusOpenCenteredAndAct(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 	tt.Frame()
-	if phoneDialogCount(tt) != 1 {
-		t.Fatalf("overflow menu is not a centered dialog: %v", tt.Texts())
+	if phoneDialogCount(tt) != 0 {
+		t.Fatalf("header overflow menu opened as a centered dialog: %v", tt.Texts())
 	}
 	tt.Advance(MotionOverlay * 2)
 	tt.Frame()
-	if b := phoneDialogBounds(tt); b.X+b.W/2 < 194 || b.X+b.W/2 > 196 {
-		t.Errorf("phone menu center x = %g, want 195", b.X+b.W/2)
+	menu, ok := tt.AccessByRole(ui.RolePopup, "")
+	if !ok {
+		menu, ok = tt.AccessByRole(ui.RolePopup, S("header.more"))
+	}
+	if !ok {
+		t.Fatalf("overflow menu is not an anchored popup: %v", tt.Texts())
+	}
+	if menu.Bounds.Y < more.Bounds.Y+more.Bounds.H-1 {
+		t.Errorf("overflow menu %+v did not unfold below its button %+v", menu.Bounds, more.Bounds)
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, S("header.settings")); !ok {
 		t.Fatalf("menu item missing: %v", tt.Texts())
@@ -107,7 +115,7 @@ func TestPhoneMenusOpenCenteredAndAct(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if phoneDialogCount(tt) != 0 {
+	if _, ok := tt.AccessByRole(ui.RolePopup, ""); ok {
 		t.Fatalf("the menu stayed open after choosing an item: %v", tt.Texts())
 	}
 	if a.screen.Peek() != ScreenSettings {
