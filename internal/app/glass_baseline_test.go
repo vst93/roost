@@ -32,7 +32,7 @@ func TestGlassBaselineMaterials(t *testing.T) {
 		{material{"barSurface", .34, .30, false, true}, func(p Palette) chromeGlass { return p.barSurface() }},
 		{material{"segmentedTrack", .30, .26, false, true}, func(p Palette) chromeGlass { return p.segmentedTrack() }},
 		{material{"controlGlass", .25, .21, false, false}, func(p Palette) chromeGlass { return p.controlGlass() }},
-		{material{"searchGlass", .40, .35, true, true}, func(p Palette) chromeGlass { return p.searchGlass() }},
+		{material{"searchGlass", .055, .42, true, false}, func(p Palette) chromeGlass { return p.searchGlass() }},
 		{material{"popover", .68, .64, true, true}, func(p Palette) chromeGlass { return p.glassSurface(.68, .64) }},
 		{material{"dialog", .78, .74, true, true}, func(p Palette) chromeGlass { return p.glassSurface(.78, .74) }},
 	} {
