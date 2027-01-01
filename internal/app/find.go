@@ -171,18 +171,21 @@ func (a *App) searchBar() ui.Element {
 	}
 	panel := ui.Column().Style(s.Width(width), s.Height(height), s.AlignSelf(s.End), s.Padding(Space12), s.Gap(Space8), s.Radius(RadiusPanel)).Material(a.pal.chrome())
 	panel.Children(func() {
-		rowAttrs := []s.Attr{s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusCard), s.Padding(Space4, Space8)}
+		rowAttrs := []s.Attr{s.Gap(Space8), s.Align(s.Center), s.Padding(Space4, Space8)}
 		if a.phone() {
 			rowAttrs = append(rowAttrs, s.Wrap(true))
 		}
-		ui.Row().Style(rowAttrs...).Material(a.pal.controlGlass()).Children(func() {
+		findRow := ui.Row().Style(rowAttrs...)
+		focused := a.glassSearchRow(findRow, RadiusCard)
+		findRow.Children(func() {
 			in := a.textInput(a.query)
 			in.Placeholder(S("search.placeholder"))
-			in.Element = in.Element.Style(s.Grow(1), s.MinWidth(0))
+			in.Element = in.Element.Style(s.Height(a.tapSize(28)), s.FontSize(FontBodySm), s.Padding(0), s.Grow(1), s.MinWidth(0), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Background(s.Transparent))
 			if a.phone() {
 				in.Element = in.Element.Style(s.Basis(float32(200)), s.MinWidth(160))
 			}
 			in.Label(S("search.label")).AutoFocus()
+			in.OnFocus(focused.Set)
 			// The watch runs once as it is made, with the text the bar
 			// shows: that run must not forget the match the bar arrived on,
 			// which is what a query typed into it does. Only a value that

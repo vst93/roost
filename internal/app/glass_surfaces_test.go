@@ -29,6 +29,9 @@ func TestEveryControlIsTheWindowsMaterial(t *testing.T) {
 		{"the same, under the pointer", p.queueGlassHover()},
 		{"a popover", p.glassSurface(.68, .64)},
 		{"a dialog", p.glassSurface(.78, .74)},
+		{"a search field", p.searchGlass()},
+		{"a search field under the pointer", p.searchGlassHover()},
+		{"a search field with the caret", p.searchGlassFocus()},
 	} {
 		if tc.surface.tint.A == 0 {
 			t.Errorf("%s has no tint", tc.name)
