@@ -36,6 +36,39 @@ func (p Palette) glassSurface(light, dark float32) chromeGlass {
 	return chromeGlass{tint: p.Elevated.Alpha(opacity), rim: p.glassRim(), refract: true}
 }
 
+// phoneHeaderGlass is the liquid glass shared by the phone header's controls:
+// the circular sidebar key and the grouped capsule holding the pane switch and
+// overflow. Keeping one material here makes the two floating pieces read as
+// the same glass lit from the same direction.
+func (p Palette) phoneHeaderGlass() chromeGlass {
+	return p.glassSurface(.58, .51)
+}
+
+func (p Palette) phoneHeaderGlassHover() chromeGlass {
+	return p.glassSurface(.73, .66)
+}
+
+func (p Palette) phoneHeaderGlassPressed() chromeGlass {
+	return p.glassSurface(.44, .38)
+}
+
+// phoneHeaderDivider is the hairline between the overflow key and the pane
+// switch inside the shared header capsule: present enough to separate the two
+// touch regions, faint enough to stay part of the glass rather than a rule.
+func (p Palette) phoneHeaderDivider() s.Color {
+	if p.isLight() {
+		return s.RGBA(0, 0, 0, .10)
+	}
+	return s.RGBA(255, 255, 255, .12)
+}
+
+// phoneChromeLift is the soft, low shadow under the phone's floating glass
+// keys and header capsule. It separates them from the blurred top without the
+// heavier desktop elevation, which read as a slab on a small control.
+func (p Palette) phoneChromeLift(e ui.Element) ui.Element {
+	return e.Style(s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: Space8, Spread: 0, Color: p.Shadow.Alpha(.16)}))
+}
+
 func (p Palette) chrome() chromeGlass {
 	return p.glassSurface(.28, .24)
 }

@@ -2840,12 +2840,12 @@ func (a *App) headerTurnPicker() {
 	})
 }
 
-// phoneHeader is the phone's conversation/terminal title row: the sidebar
-// opener and title on the left and, on sources with a terminal, the
-// chat/terminal switch on the right. It sits on the blended title-bar backdrop
-// rather than in glass pills of its own, so the top of the page reads as one
-// continuous bar. Secondary actions live in the window overflow and the
-// right-edge turn rail.
+// phoneHeader is the phone's conversation/terminal title row: the round
+// liquid-glass sidebar key and a bare title on the left, and one liquid-glass
+// capsule on the right holding the read-only mark, pane overview key, faint
+// divider, selected chat/terminal glass lens and the overflow key. It sits on
+// the blended title-bar backdrop so the top of the page reads as one
+// continuous surface while the controls float above it.
 // phoneHeaderTitle is the phone header's title: the focused pane's name while a
 // split terminal deck is active, otherwise the session title.
 func (a *App) phoneHeaderTitle() string {
@@ -2887,31 +2887,120 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 				_, ok := a.session()
 				return ok
 			}, func() {
-				ui.Show(func() bool {
-					a.rev.Get()
-					_, ok := a.session()
-					return ok && !a.capsOf(a.selected.Peek()).Has(core.CapSend)
-				}, func() {
-					label := S("settings.readonly")
-					ui.Box().Key("readonly-status").Style(
-						style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center),
-						style.NoShrink(true),
-					).Label(label).Tooltip(S("composer.readonly")).Children(func() {
-						ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
-					})
-				})
-				a.mobileDeckStageButton()
-				a.phoneWindowMore()
-				// The chat/terminal switch is the desktop one and sits last, at
-				// the right edge, so it stays in the same place in both modes.
-				ui.Show(func() bool {
-					a.rev.Get()
-					return a.hasOriginalTerminal() && !a.terminalOnly()
-				}, func() {
-					a.headerPaneSelector()
-				})
+				a.phoneHeaderCapsule()
 			})
 		})
+	})
+}
+
+// phoneHeaderHasPaneSwitch reports whether the right-hand header capsule
+// carries the chat/terminal switch after the overflow key. The faint divider
+// only shows between that switch area and the more button.
+func (a *App) phoneHeaderHasPaneSwitch() bool {
+	a.rev.Get()
+	if _, ok := a.session(); !ok {
+		return false
+	}
+	return a.hasOriginalTerminal() && !a.terminalOnly()
+}
+
+// phoneHeaderCapsule is the phone header's right-hand glass group: the pane
+// switch, the read-only mark, the pane overview key and the overflow button
+// share one liquid-glass capsule instead of floating as separate circular
+// keys. Its material matches the sidebar key on the left, and its 44-point
+// buttons sit in a 52-point capsule like the module dock.
+func (a *App) phoneHeaderCapsule() {
+	cap := ui.Row().Key("phone-header-capsule").Style(
+		style.Height(TouchTarget+2*Space4), style.Padding(Space4), style.Gap(Space4),
+		style.Align(style.Center), style.Radius(RadiusPill), style.NoShrink(true),
+	).Material(a.pal.phoneHeaderGlass())
+	cap = a.pal.phoneChromeLift(cap)
+	cap = glassSheen(cap, a.pal, nil)
+	cap.Children(func() {
+		ui.Show(func() bool {
+			a.rev.Get()
+			_, ok := a.session()
+			return ok && !a.capsOf(a.selected.Peek()).Has(core.CapSend)
+		}, func() {
+			label := S("settings.readonly")
+			ui.Box().Key("readonly-status").Style(
+				style.Width(TouchTarget), style.Height(TouchTarget), style.Align(style.Center), style.Justify(style.Center),
+				style.NoShrink(true),
+			).Label(label).Tooltip(S("composer.readonly")).Children(func() {
+				ui.Icon(icon("lock")).Style(style.Width(phoneHeaderIconSize), style.Height(phoneHeaderIconSize), style.TextColor(a.pal.Text2))
+			})
+		})
+		a.mobileDeckStageButton()
+		a.phoneWindowMore()
+		ui.Show(a.phoneHeaderHasPaneSwitch, func() {
+			ui.Box().Key("phone-header-divider").Style(
+				style.Width(1), style.Height(18), style.NoShrink(true),
+				style.Background(a.pal.phoneHeaderDivider()),
+			).IgnoreInput(true)
+			a.phonePaneSwitch()
+		})
+	})
+}
+
+// phonePaneSwitch is the phone header's chat/terminal two-segment switch. Its
+// selected state is one clear liquid-glass lens inside the capsule: it slides
+// between segments with the shared dock spring and swells a little on the way,
+// instead of filling the segment with a solid accent block.
+func (a *App) phonePaneSwitch() {
+	showing := a.termOpen.Peek() && a.term != nil && a.term.original
+	initial := 0
+	if showing {
+		initial = 1
+	}
+	selected := a.paneSelectorSignal(initial)
+	parts := ui.SegmentedBase(selected)
+	group := parts.Group.Key("phone-pane-switch").Style(
+		style.Width(TouchTarget*2), style.Height(TouchTarget), style.NoShrink(true),
+	).Label(S("tab.chat") + " / " + S("tab.terminal"))
+	position := ui.AnimateTo(func() float32 {
+		return float32(selected.Get())
+	}, lensSlideSpring)
+	ui.Effect(func() {
+		position.Get()
+		if group.Valid() {
+			group.Repaint()
+		}
+	})
+	group.Draw(func(p *ui.Painter, r ui.Rect) {
+		pos := position.Peek()
+		travel := clamp(abs32(pos-float32(selected.Peek()))*lensTravelSwell, 0, 1)
+		a.paintPhoneSwitchLens(p, r, pos, 2, travel)
+	})
+	group.Children(func() {
+		for i, glyph := range []string{"chat", "terminal"} {
+			i := i
+			label := S("tab.chat")
+			if i == 1 {
+				label = S("tab.terminal")
+			}
+			isSelected := func() bool { return selected.Get() == i }
+			seg := parts.Segment().Label(label).Tooltip(label).Group()
+			seg.Style(
+				style.Height(TouchTarget), style.Grow(1), style.Basis(0), style.MinWidth(0), style.NoShrink(true),
+				style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill),
+				style.Background(style.Transparent),
+				style.Pressed(style.Scale(.94)),
+				style.When(func() bool { return selected.Get() != i }, style.Hover(style.Background(a.pal.hoverWash()))),
+				ui.Animate(phoneHeaderMotion()),
+			)
+			seg.FocusRing(true)
+			seg.Children(func() {
+				ui.Icon(icon(glyph)).Style(
+					style.Width(phoneHeaderIconSize), style.Height(phoneHeaderIconSize),
+					style.Dynamic(func() style.Attr {
+						if isSelected() {
+							return style.TextColor(a.pal.AccentText)
+						}
+						return style.TextColor(a.pal.Text2)
+					}),
+				)
+			})
+		}
 	})
 }
 
@@ -2921,11 +3010,11 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 // actions, where a person looking for a window action met list commands that
 // were not about the page in front of them. Keeping them here means every
 // action of the window is on the window, beside its title.
-func (a *App) phoneWindowMore() {
-	more := a.mobileLiquidGlassIcon("more", S("header.more"), a.actionSize())
+func (a *App) phoneWindowMore() ui.Element {
+	more := a.phoneHeaderBareIcon("more", S("header.more"))
 	var anchor ui.Element
 	more.Ref(&anchor)
-	a.menuButton(more, func(m *appMenu) {
+	more = a.phoneHeaderMenu(more, func(m *appMenu) {
 		if t := a.term; a.originalTerminalVisible() && t != nil {
 			hasSnapshot, ready, keyboard := a.terminalActionState(t)
 			a.terminalMoreMenu(m, t, keyboard, ready, hasSnapshot)
@@ -2934,8 +3023,9 @@ func (a *App) phoneWindowMore() {
 		if s, ok := a.session(); ok {
 			a.chatPhoneMenu(m, s, a.capsOf(a.selected.Peek()))
 		}
-	}, a.glassMenu())
+	})
 	a.mobileTerminalDisplayPopover(anchor)
+	return more
 }
 
 // chatPhoneMenu is the conversation's window menu on a phone: search,
@@ -4358,6 +4448,17 @@ func colourTransition() *ui.Transition {
 	// its wash changes; hover and selection still move nothing because they carry
 	// no pose of their own.
 	return &ui.Transition{Animation: ui.Animation{Duration: motion(MotionDuration), Ease: ui.EaseOut}, Colors: true, Pose: true}
+}
+
+// phoneHeaderMotion is the soft spring the phone header's controls settle
+// with: a pressed key sinks a hair and comes back with a little life instead
+// of snapping, while the colour wash still eases over the same beat.
+func phoneHeaderMotion() *ui.Transition {
+	return &ui.Transition{
+		Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.12}},
+		Colors:    true,
+		Pose:      true,
+	}
 }
 
 type stateSpec struct {
