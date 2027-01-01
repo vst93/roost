@@ -149,8 +149,13 @@ func (h *hostHandler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Updated.After(all[j].Updated) })
+	total := len(all)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit > 0 && len(all) > limit {
+		all = all[:limit]
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"sessions": all})
+	_ = json.NewEncoder(w).Encode(map[string]any{"sessions": all, "total": total})
 }
 
 func (h *hostHandler) transcript(w http.ResponseWriter, r *http.Request) {

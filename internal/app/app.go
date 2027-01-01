@@ -433,6 +433,7 @@ type App struct {
 	transcriptMore          *ui.Signal[bool]
 	transcriptOlder         *ui.Signal[bool]
 	transcriptHistoryFull   *ui.Signal[bool]
+	historyMoreBusy         bool
 	historyCursor           *ui.Signal[string]
 	loading                 *ui.Signal[bool]
 	loadingQuiet            bool

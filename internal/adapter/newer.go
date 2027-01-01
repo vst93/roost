@@ -193,6 +193,19 @@ type ListReporter interface {
 	ListTotal() int
 }
 
+// ListPager is a listing source that reads its archive in pages. List returns
+// the newest rows up to the adapter's page limit; ListMore widens that page by
+// one step and returns every row read so far, so older rows are fetched only
+// when someone asks for them and a periodic refresh keeps the widened window
+// instead of shrinking it back to the first page.
+type ListPager interface {
+	// ListHasMore reports whether rows exist beyond the page last listed.
+	ListHasMore() bool
+	// ListMore widens the page by one step and returns the full listing read
+	// so far, newest first.
+	ListMore(ctx context.Context) ([]core.Session, error)
+}
+
 // RoomReader is a connection whose runtime hosts group chats: several agent
 // profiles taking turns in one shared conversation.
 //

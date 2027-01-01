@@ -220,14 +220,20 @@ func (b *sshBackend) probe(ctx context.Context, c sshCandidate) (core.Session, b
 	return s, ok, nil
 }
 
-func (b *sshBackend) List(ctx context.Context) ([]core.Session, error) {
+func (b *sshBackend) List(ctx context.Context, limit int) ([]core.Session, int, bool, error) {
 	raw, err := relay.RunSSHCommand(ctx, b.cfg.SSH, "sh -c "+shellQuote(sshHistoryListScript))
 	if err != nil {
-		return nil, err
+		return nil, 0, false, err
 	}
 	cands := parseSSHHistoryList(raw)
-	if len(cands) == 0 {
-		return nil, nil
+	total := len(cands)
+	if total == 0 {
+		return nil, 0, false, nil
+	}
+	hasMore := false
+	if limit > 0 && len(cands) > limit {
+		cands = cands[:limit]
+		hasMore = true
 	}
 	sessions := make([]core.Session, 0, len(cands))
 	var mu sync.Mutex
@@ -266,14 +272,15 @@ func (b *sshBackend) List(ctx context.Context) ([]core.Session, error) {
 		// Keep whatever was probed before the deadline: the cache holds those
 		// rows, and the next refresh only pays for the remaining files.
 		if len(sessions) == 0 {
-			return nil, err
+			return nil, total, hasMore, err
 		}
+		hasMore = true
 	}
 	if len(sessions) == 0 && firstErr != nil {
-		return nil, firstErr
+		return nil, total, hasMore, firstErr
 	}
 	sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].Updated.After(sessions[j].Updated) })
-	return sessions, nil
+	return sessions, total, hasMore, nil
 }
 
 func (b *sshBackend) localAdapter(kind history.Kind) *history.Adapter {

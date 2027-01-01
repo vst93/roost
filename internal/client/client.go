@@ -1487,6 +1487,54 @@ func (c *Client) Reconcile(ctx context.Context, id core.SourceID) error {
 	return err
 }
 
+// ListHasMore reports whether a paged source has older rows left to load.
+func (c *Client) ListHasMore(id core.SourceID) bool {
+	conn, ok := c.Conn(id)
+	if !ok {
+		return false
+	}
+	pager, ok := conn.Adapter.(adapter.ListPager)
+	return ok && pager.ListHasMore()
+}
+
+// LoadMore widens a paged source's listing by one step and merges the rows
+// into the client, the way a refresh does, so the sidebar extends in place.
+func (c *Client) LoadMore(ctx context.Context, id core.SourceID) (bool, error) {
+	c.mu.Lock()
+	conn := c.conns[id]
+	ok := !c.closed && conn != nil && conn.Adapter != nil
+	c.mu.Unlock()
+	if !ok {
+		return false, errors.New("no connection")
+	}
+	pager, ok := conn.Adapter.(adapter.ListPager)
+	if !ok || !pager.ListHasMore() {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, listTimeout(conn.Source))
+	defer cancel()
+	stop := context.AfterFunc(conn.ctx, cancel)
+	defer stop()
+	sessions, err := pager.ListMore(ctx)
+	if err != nil {
+		return false, err
+	}
+	c.mu.Lock()
+	if c.closed || c.conns[id] != conn {
+		c.mu.Unlock()
+		return false, context.Canceled
+	}
+	for i := range sessions {
+		sessions[i].Source = id
+		sessions[i].Writable = false
+	}
+	c.recordTotalLocked(conn, len(sessions))
+	c.mergeLocked(id, sessions)
+	c.mu.Unlock()
+	c.notify(core.Notice{Source: id})
+	return true, nil
+}
+
 // ForgetSessionFile asks a runtime-backed source to re-resolve a pane's
 // session file on the next transcript read (for /new or /clear typed in a
 // terminal).

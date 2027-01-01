@@ -1897,6 +1897,10 @@ type sidebarItem struct {
 	room          core.Room
 	noMatches     bool
 	notice        bool
+	// historyMore is the trailing "load more" row under a remote host's
+	// history page; historyMoreBusy disables it while the next page is read.
+	historyMore     bool
+	historyMoreBusy bool
 	// roomsFailed says the last rooms read failed: the section's line
 	// comes and goes with it, and the key carries it so the row is remade.
 	roomsFailed bool
@@ -1951,7 +1955,11 @@ func (a *App) inventoryItems(groups []view.Group) []sidebarItem {
 	case inventoryHerdr:
 		return a.herdrItems(a.orderedRows(groups))
 	case inventoryHistory:
-		return a.historyItems(a.orderedRows(groups))
+		items := a.historyItems(a.orderedRows(groups))
+		if a.historyMoreSource() != "" {
+			items = append(items, sidebarItem{historyMore: true, historyMoreBusy: a.historyMoreBusy})
+		}
+		return items
 	case inventoryHermes:
 		if a.sidebarNav.grouping == groupStatus {
 			return a.bucketItems(groups)
@@ -2054,6 +2062,8 @@ func sidebarItemKey(it sidebarItem) string {
 		return key
 	case it.notice:
 		return "filter-notice"
+	case it.historyMore:
+		return "history-more"
 	case it.roomHeader:
 		return fmt.Sprintf("rooms-section:%v", it.roomsFailed)
 	case it.noMatches:
@@ -2088,6 +2098,14 @@ func (a *App) sidebarRow(it sidebarItem, index int) {
 	if it.notice {
 		ui.Row().Style(style.Padding(0, Space16, Space4, Space16)).Children(func() {
 			ui.Text(S("sidebar.currentFiltered")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
+		})
+		return
+	}
+	if it.historyMore {
+		ui.Row().Style(style.Padding(Space8, Space16, Space16, Space16), style.Justify(style.Center)).Children(func() {
+			a.button(S("history.loadMore")).Style(style.FontSize(FontLabel)).Disabled(it.historyMoreBusy).OnClick(func() {
+				a.loadMoreHistory()
+			})
 		})
 		return
 	}

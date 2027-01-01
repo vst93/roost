@@ -6,6 +6,7 @@ package historyremote
 import (
 	"context"
 	"strings"
+	"sync"
 
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
@@ -30,8 +31,13 @@ func DecodeID(id string) (agent, path string) {
 	return "", id
 }
 
+// remoteHistoryPage is how many rows a remote host's archive lists by default.
+// Each row costs a head and tail probe over the network, so a phone loads the
+// newest page first and asks for the rest when it reaches the end of the list.
+const remoteHistoryPage = 30
+
 type backend interface {
-	List(context.Context) ([]core.Session, error)
+	List(ctx context.Context, limit int) (sessions []core.Session, total int, hasMore bool, err error)
 	TranscriptPage(ctx context.Context, agent, path, before string, limit int) (adapter.TranscriptPage, error)
 	Transcript(ctx context.Context, agent, path string, limit int) ([]core.Event, error)
 	SavedSession(ctx context.Context, agent, path string) (adapter.SavedSession, error)
@@ -42,15 +48,36 @@ type backend interface {
 type Adapter struct {
 	sourceID core.SourceID
 	backend  backend
+
+	mu      sync.Mutex
+	limit   int
+	total   int
+	hasMore bool
 }
 
 func (a *Adapter) Caps() core.Cap { return core.CapList | core.CapRead }
 
-func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
-	sessions, err := a.backend.List(ctx)
-	if err != nil {
-		return nil, err
+func (a *Adapter) pageLimit() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.limit <= 0 {
+		return remoteHistoryPage
 	}
+	return a.limit
+}
+
+func (a *Adapter) notePage(limit, listed, total int, hasMore bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if limit <= 0 {
+		limit = remoteHistoryPage
+	}
+	a.limit = max(a.limit, limit)
+	a.total = max(total, listed)
+	a.hasMore = hasMore
+}
+
+func (a *Adapter) wrap(sessions []core.Session) []core.Session {
 	out := make([]core.Session, 0, len(sessions))
 	for _, s := range sessions {
 		agent := s.Agent
@@ -63,7 +90,49 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		s.ID = EncodeID(agent, s.ID)
 		out = append(out, s)
 	}
-	return out, nil
+	return out
+}
+
+func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
+	limit := a.pageLimit()
+	sessions, total, hasMore, err := a.backend.List(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	a.notePage(limit, len(sessions), total, hasMore)
+	return a.wrap(sessions), nil
+}
+
+// ListHasMore reports whether older rows exist beyond the loaded page.
+func (a *Adapter) ListHasMore() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.hasMore
+}
+
+// ListTotal reports how many rows the remote host has, so the sidebar's count
+// can say "there are this many" while only the first page is loaded.
+func (a *Adapter) ListTotal() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.total
+}
+
+// ListMore widens the page by one step and returns every row read so far.
+func (a *Adapter) ListMore(ctx context.Context) ([]core.Session, error) {
+	a.mu.Lock()
+	limit := a.limit
+	if limit <= 0 {
+		limit = remoteHistoryPage
+	}
+	next := limit + remoteHistoryPage
+	a.mu.Unlock()
+	sessions, total, hasMore, err := a.backend.List(ctx, next)
+	if err != nil {
+		return nil, err
+	}
+	a.notePage(next, len(sessions), total, hasMore)
+	return a.wrap(sessions), nil
 }
 
 func (a *Adapter) Transcript(ctx context.Context, id string, limit int) ([]core.Event, error) {

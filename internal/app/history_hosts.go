@@ -1,8 +1,10 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -325,6 +327,52 @@ func (a *App) selectHistoryHost(id string) {
 	} else {
 		a.refresh()
 	}
+}
+
+// historyMoreSource is the selected remote host's history source when it has
+// older rows left beyond the page it loaded.
+func (a *App) historyMoreSource() core.SourceID {
+	if a.client == nil || a.inventory == nil || a.inventory.Peek() != inventoryHistory {
+		return ""
+	}
+	host := a.selectedHistoryHostOption(a.historyHosts())
+	if host.Local || host.Source.ID == "" {
+		return ""
+	}
+	id := remoteHistorySourceID(host.Owner)
+	if !a.client.ListHasMore(id) {
+		return ""
+	}
+	return id
+}
+
+// loadMoreHistory fetches the next page of the selected remote host's archive.
+func (a *App) loadMoreHistory() {
+	if a.historyMoreBusy || a.client == nil {
+		return
+	}
+	id := a.historyMoreSource()
+	if id == "" {
+		return
+	}
+	cl := a.client
+	a.historyMoreBusy = true
+	a.refresh()
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 90*time.Second)
+		defer cancel()
+		_, err := cl.LoadMore(ctx, id)
+		a.update(func() {
+			a.historyMoreBusy = false
+			if a.client == cl {
+				if err != nil {
+					a.toastErr(S("history.loadMoreFailed"))
+				}
+				a.rememberSourceSessions(id)
+			}
+			a.refresh()
+		})
+	}()
 }
 
 func (a *App) historyHostsKey() string {
