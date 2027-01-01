@@ -482,6 +482,16 @@ func nextBackoffTo(d, ceiling time.Duration) time.Duration {
 // share its answer. The in-flight call is owned by the connection, so one
 // caller timing out or reconnecting does not cancel another caller's shared
 // read; the connection's own context still cancels it on close.
+// listTimeout is how long a source may take to answer its first list.
+// Remote history reads aggregate another host's stores (or probe files over
+// SSH), so phone links need a much longer budget than a regular handshake.
+func listTimeout(src core.Source) time.Duration {
+	if src.Kind == core.KindHistory || (src.Remote && src.Kind.ReadOnly()) {
+		return 90 * time.Second
+	}
+	return 20 * time.Second
+}
+
 func (c *Client) listSessions(ctx context.Context, conn *Conn) ([]core.Session, error) {
 	state := conn.list
 	if state == nil {
@@ -506,7 +516,7 @@ func (c *Client) listSessions(ctx context.Context, conn *Conn) ([]core.Session, 
 	if base == nil {
 		base = context.Background()
 	}
-	listCtx, cancel := context.WithTimeout(base, 20*time.Second)
+	listCtx, cancel := context.WithTimeout(base, listTimeout(conn.Source))
 	sessions, err := conn.Adapter.List(listCtx)
 	cancel()
 
@@ -1495,7 +1505,7 @@ func (c *Client) ForgetSessionFile(k core.SessionKey) {
 // even when the list is identical) and rooms forces the slower room read.
 func (c *Client) refresh(ctx context.Context, conn *Conn, force, rooms bool) (bool, error) {
 	id := conn.Source.ID
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, listTimeout(conn.Source))
 	defer cancel()
 	stop := context.AfterFunc(conn.ctx, cancel)
 	defer stop()
