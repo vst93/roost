@@ -25,15 +25,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vst93/roost/internal/mirror"
 )
 
 // Mirrors are the GitHub download accelerators the install scripts use. A
 // mirror receives the original URL appended to its prefix.
 var Mirrors = []string{
-	"https://ghfast.top",
-	"https://mirror.ghproxy.com",
 	"https://gh-proxy.com",
-	"https://gh-proxy.net",
+	"https://gh-proxy.org",
+	"https://ghproxy.net",
 }
 
 const (
@@ -67,6 +68,10 @@ type Options struct {
 	ExePath string
 	// Client performs the HTTP requests; nil uses a proxy-aware default.
 	Client *http.Client
+	// Route remembers which source last answered so the release feed, the
+	// checksum table and the archive do not probe dead candidates again.
+	// Nil creates a fresh route for the call.
+	Route *mirror.Route
 	// Log receives progress lines when set.
 	Log func(string)
 }
@@ -135,45 +140,27 @@ func AssetName(ver, osName, arch string) string {
 	return "roostd-" + normalize(ver) + "-" + osName + "-" + arch + ext
 }
 
-func bases(opts Options) []string {
-	var out []string
-	if !opts.SkipGitHub {
-		out = append(out, "")
+// mirrorOptions builds the source order for a request. By default it probes
+// GitHub directly first and falls back to each mirror when the direct attempt
+// fails or takes too long; SkipGitHub uses the mirrors only.
+func mirrorOptions(opts Options, attempt time.Duration) mirror.Options {
+	mode := mirror.Auto
+	if opts.SkipGitHub {
+		mode = mirror.MirrorsOnly
 	}
 	mirrors := Mirrors
 	if opts.Mirror != "" {
 		mirrors = []string{opts.Mirror}
 	}
-	for _, m := range mirrors {
-		m = strings.TrimRight(strings.TrimSpace(m), "/")
-		if m != "" {
-			out = append(out, m)
-		}
+	return mirror.Options{
+		Client:         opts.Client,
+		Timeout:        mirror.DefaultTimeout,
+		AttemptTimeout: attempt,
+		UserAgent:      userAgent,
+		Mode:           mode,
+		Mirrors:        mirrors,
+		Route:          opts.Route,
 	}
-	return out
-}
-
-func client(opts Options) *http.Client {
-	if opts.Client != nil {
-		return opts.Client
-	}
-	return &http.Client{Timeout: probeTimeout}
-}
-
-// downloadClient has no total timeout: an 8 MB archive over a slow link must
-// not be aborted mid-stream. It only bounds waiting for response headers and
-// follows the system proxy like the probe client.
-func downloadClient(opts Options) *http.Client {
-	if opts.Client != nil {
-		return opts.Client
-	}
-	tr, ok := http.DefaultTransport.(*http.Transport)
-	if !ok {
-		return &http.Client{}
-	}
-	clone := tr.Clone()
-	clone.ResponseHeaderTimeout = probeTimeout
-	return &http.Client{Transport: clone}
 }
 
 func (o Options) logf(format string, args ...any) {
@@ -184,39 +171,7 @@ func (o Options) logf(format string, args ...any) {
 
 // get fetches rawURL from GitHub or a mirror, whichever answers first.
 func get(ctx context.Context, opts Options, rawURL string, limit int64) ([]byte, error) {
-	var lastErr error
-	for _, base := range bases(opts) {
-		u := rawURL
-		if base != "" {
-			u = base + "/" + rawURL
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("User-Agent", userAgent)
-		resp, err := client(opts).Do(req)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			lastErr = fmt.Errorf("%s: HTTP %d", u, resp.StatusCode)
-			continue
-		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, limit))
-		resp.Body.Close()
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		return data, nil
-	}
-	if lastErr == nil {
-		lastErr = errors.New("no source available")
-	}
-	return nil, lastErr
+	return mirror.Get(ctx, mirrorOptions(opts, probeTimeout), rawURL, limit)
 }
 
 var releaseTagPattern = regexp.MustCompile(`^v?\d+(\.\d+)+([-+].+)?$`)
@@ -267,6 +222,9 @@ func parseFeed(data []byte, prereleases bool) (release, error) {
 
 // Latest returns the newest release version (without a leading "v").
 func Latest(ctx context.Context, opts Options) (string, error) {
+	if opts.Route == nil {
+		opts.Route = &mirror.Route{}
+	}
 	feed, err := get(ctx, opts, "https://github.com/"+repo+"/releases.atom", feedLimit)
 	if err != nil {
 		return "", fmt.Errorf("release feed: %w", err)
@@ -301,33 +259,16 @@ func expectedSum(ctx context.Context, opts Options, ver, name string) (string, e
 }
 
 // downloadTo streams the asset into a temp file while hashing it, and checks
-// the digest before returning the path.
+// the digest before returning the path. A checksum mismatch stops the walk at
+// once: another source cannot make the bytes match.
 func downloadTo(ctx context.Context, opts Options, ver, name, want string) (string, error) {
-	var lastErr error
-	for _, base := range bases(opts) {
-		u := releaseAssetURL(ver, name)
-		if base != "" {
-			u = base + "/" + u
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			return "", err
-		}
-		req.Header.Set("User-Agent", userAgent)
-		resp, err := downloadClient(opts).Do(req)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			lastErr = fmt.Errorf("%s: HTTP %d", u, resp.StatusCode)
-			continue
-		}
+	rawURL := releaseAssetURL(ver, name)
+	var path string
+	var mismatch error
+	err := mirror.Do(ctx, mirrorOptions(opts, 0), rawURL, func(resp *http.Response) error {
 		tmp, err := os.CreateTemp("", "roostd-download-*")
 		if err != nil {
-			resp.Body.Close()
-			return "", err
+			return fmt.Errorf("%w: %v", mirror.Abort, err)
 		}
 		hash := sha256.New()
 		_, copyErr := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(resp.Body, maxBinarySize))
@@ -336,23 +277,26 @@ func downloadTo(ctx context.Context, opts Options, ver, name, want string) (stri
 		if copyErr != nil || closeErr != nil {
 			_ = os.Remove(tmp.Name())
 			if copyErr != nil {
-				lastErr = copyErr
-			} else {
-				lastErr = closeErr
+				return copyErr
 			}
-			continue
+			return closeErr
 		}
 		got := hex.EncodeToString(hash.Sum(nil))
 		if got != want {
 			_ = os.Remove(tmp.Name())
-			return "", fmt.Errorf("%s checksum mismatch: got %s, want %s", name, got, want)
+			mismatch = fmt.Errorf("%s checksum mismatch: got %s, want %s", name, got, want)
+			return mirror.Abort
 		}
-		return tmp.Name(), nil
+		path = tmp.Name()
+		return nil
+	})
+	if mismatch != nil {
+		return "", mismatch
 	}
-	if lastErr == nil {
-		lastErr = errors.New("no source available")
+	if err != nil {
+		return "", err
 	}
-	return "", lastErr
+	return path, nil
 }
 
 // extractBinary pulls the roostd executable out of the release archive.
@@ -491,6 +435,9 @@ func executablePath(opts Options) (string, error) {
 // binary. When the target is already current it reports Changed=false without
 // touching the disk.
 func Update(ctx context.Context, opts Options) (Result, error) {
+	if opts.Route == nil {
+		opts.Route = &mirror.Route{}
+	}
 	from := current(opts)
 	target := normalize(opts.Version)
 	pinned := target != ""

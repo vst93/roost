@@ -26,7 +26,7 @@ func runUpdateCommand(args []string, stdout, stderr io.Writer) int {
 	pinned := fs.String("version", "", "Install this version (default: newest stable release)")
 	preRelease := fs.Bool("pre-release", false, "Update to preview releases instead of stable releases")
 	checkOnly := fs.Bool("check", false, "Only report whether a newer release exists")
-	mirror := fs.String("mirror", "", "Use this GitHub mirror prefix (e.g. https://ghfast.top)")
+	mirror := fs.String("mirror", "", "Use this GitHub mirror prefix (e.g. https://gh-proxy.com)")
 	skipGithub := fs.Bool("skip-github", false, "Download through mirrors only")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {

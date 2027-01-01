@@ -416,6 +416,7 @@ func (a *App) generalFields(s store.Settings) {
 				a.setSettings(func(st *store.Settings) {
 					st.UpdateMirror = on
 				})
+				a.resetUpdateRoute()
 				a.configureUpdates()
 			})
 			channel := 0

@@ -22,10 +22,9 @@ REPO="vst93/roost"
 GITHUB="https://github.com/${REPO}"
 API="https://api.github.com/repos/${REPO}"
 GITHUB_MIRRORS=(
-  "https://ghfast.top"
-  "https://mirror.ghproxy.com"
   "https://gh-proxy.com"
-  "https://gh-proxy.net"
+  "https://gh-proxy.org"
+  "https://ghproxy.net"
 )
 OPT_VERSION="${ROOST_VERSION:-}"
 OPT_PRE_RELEASE=false
@@ -70,7 +69,7 @@ t() {
       --server              只安装无界面服务端 roostd
   -y, --yes                 不询问确认，适用于自动化环境
       --skip-github         只使用 GitHub 镜像下载
-      --mirror <url>        指定镜像前缀，如 https://ghfast.top
+      --mirror <url>        指定镜像前缀，如 https://gh-proxy.com
       --lang <en|zh>        输出语言（默认英文）
   -h, --help                显示帮助' ;;
       need) fmt="需要 '%s'，请先安装后重试。" ;;
@@ -129,7 +128,7 @@ t() {
       --server              Install only the headless roostd server
   -y, --yes                 Skip confirmation prompts (unattended)
       --skip-github         Download through GitHub mirrors only
-      --mirror <url>        Use a custom mirror prefix, e.g. https://ghfast.top
+      --mirror <url>        Use a custom mirror prefix, e.g. https://gh-proxy.com
       --lang <en|zh>        Message language (default: en)
   -h, --help                Show this help' ;;
       need) fmt="'%s' is required; install it and retry." ;;

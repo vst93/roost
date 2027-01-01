@@ -17,6 +17,7 @@ import (
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
+	"github.com/vst93/roost/internal/mirror"
 	"github.com/vst93/roost/internal/relay"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/tasks"
@@ -627,6 +628,7 @@ type App struct {
 	confirm                    confirmState
 	updates                    updateState
 	updateHooks                updateHooks
+	updateRoute                mirror.Route
 	following                  *ui.Signal[bool]
 	notified                   map[core.AskKey]bool
 	noticeMu                   sync.Mutex
