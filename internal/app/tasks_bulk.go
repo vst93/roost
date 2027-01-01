@@ -232,18 +232,16 @@ func (a *App) taskBulkSelectAllControl(t *tasksOverview, items []tasks.Task, com
 	return btn
 }
 
-// taskBulkButton is the batch-entry button each task group's heading carries.
+// taskBulkButton is the batch-entry button each task group's heading carries:
+// a checkbox glyph instead of a word, since every group heading has one and
+// the words crowded the lane title out on narrow columns.
 func (a *App) taskBulkButton(t *tasksOverview, key string, items []tasks.Task, compact bool) ui.Element {
 	label := S("tasks.bulk.button")
-	btn := a.button("").Label(label).Tooltip(label).Disabled(t.busy)
+	size := float32(22)
 	if a.phone() {
-		btn = btn.Style(s.MinHeight(phoneTasksControlH), s.Padding(0, Space8), s.NoShrink(true))
-	} else {
-		btn = btn.Style(s.MinHeight(0), s.Padding(Space4, Space8), s.NoShrink(true))
+		size = phoneTasksControlH
 	}
-	btn.Children(func() {
-		ui.Text(label).Style(s.FontSize(10), s.TextColor(a.pal.Text2), s.SingleLine(true))
-	})
+	btn := a.glassIconSquare("checkbox", label, size).Disabled(t.busy)
 	btn.OnClick(func() { a.taskBulkStart(t, key) })
 	return btn
 }
@@ -260,12 +258,11 @@ func (a *App) taskBulkBar(t *tasksOverview, key string, items []tasks.Task, comp
 			count = fmt.Sprintf("%d/%d", n, len(items))
 		}
 		ui.Text(count).Style(s.FontSize(10), s.TextColor(a.pal.Text2), s.NoShrink(true))
-		var actions ui.Element
+		size := float32(24)
 		if a.phone() {
-			actions = a.button(S("tasks.bulk.actions")).Disabled(t.busy || n == 0).Style(s.FontSize(12))
-		} else {
-			actions = a.glassIconSquare("more", S("tasks.bulk.actions"), 24).Disabled(t.busy || n == 0)
+			size = a.actionSize()
 		}
+		actions := a.glassIconSquare("more", S("tasks.bulk.actions"), size).Disabled(t.busy || n == 0)
 		a.menuButton(actions, a.taskBulkMenu(t, items))
 	})
 }
@@ -284,13 +281,12 @@ func (a *App) tasksBulkGroup(t *tasksOverview, key, label string, items []tasks.
 				s.Padding(0, Space4), s.Radius(RadiusPill), s.Background(a.pal.tasksCardFill()),
 			)
 			if a.taskBulkActive(t, key) {
+				size := float32(22)
 				if a.phone() {
-					closeBtn := a.button(S("tasks.bulk.exit")).Style(s.FontSize(12))
-					closeBtn.OnClick(func() { a.taskBulkClose(t) })
-				} else {
-					closeBtn := a.glassIconSquare("close", S("tasks.bulk.exit"), 22)
-					closeBtn.OnClick(func() { a.taskBulkClose(t) })
+					size = a.actionSize()
 				}
+				closeBtn := a.glassIconSquare("close", S("tasks.bulk.exit"), size)
+				closeBtn.OnClick(func() { a.taskBulkClose(t) })
 			} else if len(items) > 0 {
 				a.taskBulkButton(t, key, items, compact)
 			}

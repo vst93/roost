@@ -311,9 +311,9 @@ func (a *App) copyAttachmentImage(att core.Attachment, source core.SourceID) {
 
 func (a *App) attachmentActions(att core.Attachment, source core.SourceID) {
 	ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Wrap(true), style.Justify(style.End), style.Align(style.Center)).Children(func() {
-		a.button(S("attachment.save")).OnClick(func() { a.saveAttachment(att, source) })
+		a.glassWordedButton("download", S("attachment.save"), 12).OnClick(func() { a.saveAttachment(att, source) })
 		if att.IsImage() {
-			a.button(S("attachment.copyImage")).OnClick(func() { a.copyAttachmentImage(att, source) })
+			a.glassWordedButton("copy", S("attachment.copyImage"), 12).OnClick(func() { a.copyAttachmentImage(att, source) })
 		}
 	})
 }
