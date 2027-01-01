@@ -198,21 +198,47 @@ func (a *App) taskNextIcon(st tasks.State) string {
 // it while the task is in flight so the number on screen matches the Runs tab.
 func (a *App) taskRunningCount(t *tasksOverview) int { return len(t.runs) }
 
-// taskNextButtons lays out the buttons the state offers: the one that moves it
-// forward, any follow-on delivery step, and cancel for a task still in play.
-func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
-	label := a.taskActionLabel(d.State)
-	action := taskActionName(d.State)
+// taskNextAction is one button in the next-step card. Its kind carries the
+// flow guidance: primary is the recommended next step, danger stops or discards
+// work instead of moving it forward, and neutral is available without being
+// pushed. The order and colour follow what the task needs next, not a fixed
+// state-to-button table.
+type taskNextAction struct {
+	key    string
+	action string
+	kind   taskActionKind
+}
+
+type taskActionKind int
+
+const (
+	taskActionNeutral taskActionKind = iota
+	taskActionPrimary
+	taskActionDanger
+)
+
+// taskNextActionPlan orders a task's actions by the workflow's next step. A
+// finished or conflict-blocked task with delivery left recommends Merge/Push
+// first, with Reopen/Retry after it; Review recommends accepting first; claims
+// that stop or discard work (Stop, Cancel task) never take the primary style
+// and sit at the end.
+func (a *App) taskNextActionPlan(t *tasksOverview, d *tasks.Task) ([]taskNextAction, *taskNextAction) {
+	state := taskNextAction{}
 	switch d.State {
-	case tasks.StateReview:
-		label, action = S("tasks.action.accept"), "approve"
-	case tasks.StateRunning, tasks.StateIntegrating:
-		label, action = S("tasks.action.stop"), "stop"
+	case tasks.StateBacklog:
+		state = taskNextAction{key: "tasks.action.start", action: "start", kind: taskActionPrimary}
 	case tasks.StateQueued:
-		label = S("tasks.next.cancel")
+		state = taskNextAction{key: "tasks.next.cancel", action: "cancel", kind: taskActionDanger}
+	case tasks.StateRunning, tasks.StateIntegrating:
+		state = taskNextAction{key: "tasks.action.stop", action: "stop", kind: taskActionDanger}
+	case tasks.StateReview:
+		state = taskNextAction{key: "tasks.action.accept", action: "approve", kind: taskActionPrimary}
+	case tasks.StateBlocked:
+		state = taskNextAction{key: "tasks.action.retry", action: "retry", kind: taskActionPrimary}
+	case tasks.StateDone, tasks.StateCanceled:
+		state = taskNextAction{key: "tasks.action.reopen", action: "reopen", kind: taskActionPrimary}
 	}
-	type extra struct{ key, action string }
-	var extras []extra
+	var delivery []taskNextAction
 	if len(t.runs) > 0 {
 		last := t.runs[len(t.runs)-1]
 		sp, known := a.taskSpaceByID(t, d.SpaceID)
@@ -220,54 +246,108 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 			(d.State == tasks.StateBlocked && last.Delivery.Integration == "conflict")
 		if canMergeState && a.taskHasCandidate(t) && last.Workspace.Kind != "direct" &&
 			last.Delivery.Integration != "merged" && last.Delivery.Integration != "not_applicable" {
-			extras = append(extras, extra{"tasks.action.merge", "merge"})
+			delivery = append(delivery, taskNextAction{key: "tasks.action.merge", action: "merge"})
 		}
 		if (d.State == tasks.StateReview || d.State == tasks.StateDone) &&
 			last.Delivery.Integration == "merged" && !last.Delivery.Pushed && (!known || strings.TrimSpace(sp.Remote) != "") {
-			extras = append(extras, extra{"tasks.action.push", "push"})
+			delivery = append(delivery, taskNextAction{key: "tasks.action.push", action: "push"})
 		}
 	}
-	cancelable := d.State == tasks.StateReview || d.State == tasks.StateBlocked
+	if (d.State == tasks.StateDone || d.State == tasks.StateBlocked) && len(delivery) > 0 {
+		delivery[0].kind = taskActionPrimary
+		state.kind = taskActionNeutral
+	}
+
+	var ordered []taskNextAction
+	for _, act := range delivery {
+		if act.kind == taskActionPrimary {
+			ordered = append(ordered, act)
+		}
+	}
+	if state.action != "" && state.kind == taskActionPrimary {
+		ordered = append(ordered, state)
+	}
+	var cancel *taskNextAction
+	if state.action != "" && state.kind != taskActionPrimary {
+		if state.action == "cancel" {
+			cp := state
+			cancel = &cp
+		} else {
+			ordered = append(ordered, state)
+		}
+	}
+	for _, act := range delivery {
+		if act.kind != taskActionPrimary {
+			ordered = append(ordered, act)
+		}
+	}
+	if (d.State == tasks.StateReview || d.State == tasks.StateBlocked) && cancel == nil {
+		cancel = &taskNextAction{key: "tasks.next.cancel", action: "cancel", kind: taskActionDanger}
+	}
+	return ordered, cancel
+}
+
+// taskNextButtons lays out the buttons the state offers in workflow order: the
+// recommended next step first and blue, the remaining follow-up and delivery
+// actions after it, quiet session/log shortcuts, and destructive cancellation
+// last in the danger ink.
+func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
+	actions, cancel := a.taskNextActionPlan(t, d)
 	var last *tasks.Run
 	if len(t.runs) > 0 {
 		last = &t.runs[len(t.runs)-1]
 	}
+	phone := a.phone()
+	makeButton := func(spec taskNextAction) {
+		label := S(spec.key)
+		if spec.kind == taskActionPrimary && t.busy {
+			label = S("tasks.action.busy")
+		}
+		var b ui.Element
+		switch spec.kind {
+		case taskActionPrimary:
+			b = a.primaryButton(label)
+		case taskActionDanger:
+			b = a.dangerButton(label)
+		default:
+			b = a.button(label)
+		}
+		if phone {
+			b = b.Style(s.FontSize(12))
+		}
+		b = b.Disabled(t.busy)
+		action := spec.action
+		b.OnClick(func() {
+			if t.busy {
+				return
+			}
+			a.taskAction(action)
+		})
+	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-		if a.phone() {
-			// Phone actions all share the worded button form: session and log
-			// shortcuts are complex enough that a bare chat/terminal glyph on
-			// a phone left people guessing, and icon keys looked out of place
-			// beside the worded primary and cancel actions.
-			if action != "" {
-				if t.busy {
-					label = S("tasks.action.busy")
-				}
-				b := a.primaryButton(label).Disabled(t.busy).Style(s.FontSize(12))
-				b.OnClick(func() {
-					if t.busy {
-						return
-					}
-					a.taskAction(action)
-				})
-			}
-			for _, ex := range extras {
-				ex := ex
-				eb := a.button(S(ex.key)).Disabled(t.busy).Style(s.FontSize(12))
-				eb.OnClick(func() {
-					if t.busy {
-						return
-					}
-					a.taskAction(ex.action)
-				})
-			}
-			if d.State == tasks.StateBlocked && last != nil && last.ID != "" && t.detailTab != "runs" {
+		for _, spec := range actions {
+			makeButton(spec)
+		}
+		if d.State == tasks.StateBlocked && last != nil && last.ID != "" && t.detailTab != "runs" {
+			if phone {
 				lb := a.button(S("tasks.run.log")).Disabled(t.busy).Style(s.FontSize(12))
 				lb.OnClick(func() {
 					t.expandedRun = last.ID
 					a.selectDetailTab("runs")
 				})
+			} else {
+				wordedIconButton("terminal", S("tasks.run.log"), 12).Style(s.MinHeight(a.actionSize())).OnClick(func() {
+					t.expandedRun = last.ID
+					a.selectDetailTab("runs")
+				})
 			}
-			if last != nil && last.Workspace.WorkspaceID != "" {
+		}
+		if last != nil && last.Workspace.WorkspaceID != "" {
+			if phone {
+				// Phone actions all share the worded button form: session and log
+				// shortcuts are complex enough that a bare chat/terminal glyph on
+				// a phone left people guessing, and icon keys looked out of place
+				// beside the worded primary and cancel actions.
 				ob := a.button(S("tasks.action.openSession")).Disabled(t.busy).Style(s.FontSize(12))
 				ob.OnClick(func() {
 					if t.busy {
@@ -275,11 +355,29 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 					}
 					a.openTaskSession(t)
 				})
+			} else {
+				ob := wordedIconButton("chat", S("tasks.action.openSession"), 12).Style(s.MinHeight(a.actionSize())).Disabled(t.busy)
+				ob.OnClick(func() {
+					if t.busy {
+						return
+					}
+					a.openTaskSession(t)
+				})
 			}
-			if last != nil && last.Workspace.WorkspaceID != "" &&
-				last.State != tasks.RunRunning && last.State != tasks.RunStarting && last.State != tasks.RunQueued {
-				if _, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID); ok {
+		}
+		if last != nil && last.Workspace.WorkspaceID != "" &&
+			last.State != tasks.RunRunning && last.State != tasks.RunStarting && last.State != tasks.RunQueued {
+			if _, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID); ok {
+				if phone {
 					cb := a.button(S("tasks.action.closeSession")).Disabled(t.busy).Style(s.FontSize(12))
+					cb.OnClick(func() {
+						if t.busy {
+							return
+						}
+						a.taskCloseConversation(t)
+					})
+				} else {
+					cb := a.button(S("tasks.action.closeSession")).Disabled(t.busy)
 					cb.OnClick(func() {
 						if t.busy {
 							return
@@ -288,74 +386,9 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 					})
 				}
 			}
-			if cancelable {
-				cb := a.button(S("tasks.next.cancel")).Disabled(t.busy).Style(s.FontSize(12))
-				cb.OnClick(func() {
-					if t.busy {
-						return
-					}
-					a.taskAction("cancel")
-				})
-			}
-			return
 		}
-		if action != "" {
-			if t.busy {
-				label = S("tasks.action.busy")
-			}
-			b := a.primaryButton(label).Disabled(t.busy)
-			b.OnClick(func() {
-				if t.busy {
-					return
-				}
-				a.taskAction(action)
-			})
-		}
-		for _, ex := range extras {
-			ex := ex
-			eb := a.button(S(ex.key)).Disabled(t.busy)
-			eb.OnClick(func() {
-				if t.busy {
-					return
-				}
-				a.taskAction(ex.action)
-			})
-		}
-		if d.State == tasks.StateBlocked && last != nil && last.ID != "" && t.detailTab != "runs" {
-			wordedIconButton("terminal", S("tasks.run.log"), 12).Style(s.MinHeight(a.actionSize())).OnClick(func() {
-				t.expandedRun = last.ID
-				a.selectDetailTab("runs")
-			})
-		}
-		if last != nil && last.Workspace.WorkspaceID != "" {
-			ob := wordedIconButton("chat", S("tasks.action.openSession"), 12).Style(s.MinHeight(a.actionSize())).Disabled(t.busy)
-			ob.OnClick(func() {
-				if t.busy {
-					return
-				}
-				a.openTaskSession(t)
-			})
-		}
-		if last != nil && last.Workspace.WorkspaceID != "" &&
-			last.State != tasks.RunRunning && last.State != tasks.RunStarting && last.State != tasks.RunQueued {
-			if _, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID); ok {
-				cb := a.button(S("tasks.action.closeSession")).Disabled(t.busy)
-				cb.OnClick(func() {
-					if t.busy {
-						return
-					}
-					a.taskCloseConversation(t)
-				})
-			}
-		}
-		if cancelable {
-			cb := a.button(S("tasks.next.cancel")).Disabled(t.busy).Style(s.FontSize(12))
-			cb.OnClick(func() {
-				if t.busy {
-					return
-				}
-				a.taskAction("cancel")
-			})
+		if cancel != nil {
+			makeButton(*cancel)
 		}
 	})
 }
@@ -544,8 +577,6 @@ func (a *App) taskDetailEvents(t *tasksOverview) {
 			a.tasksChip(S("tasks.events."+filter), active, func() {
 				t.eventFilter = filter
 				t.earlierEvents = 0
-				t.copyEvent = 0
-				t.copyText = ""
 				a.refresh()
 			})
 		}
@@ -858,40 +889,6 @@ func (a *App) taskTimelineMarkdown(kind, body string) {
 	markdown.View(body, opts)
 }
 
-// taskTimelineLongPress shows the copy button for a timeline text block on a
-// phone, where selecting a whole block with a finger is awkward.
-func (a *App) taskTimelineLongPress(t *tasksOverview, seq int64, text string) {
-	if !a.phone() || t.copyEvent == seq && t.copyText == text {
-		return
-	}
-	t.copyEvent, t.copyText = seq, text
-	a.impactHaptic()
-	a.refresh()
-}
-
-// taskTimelineCopyButton copies the whole text of the long-pressed timeline
-// block, including any part folded away in the preview.
-func (a *App) taskTimelineCopyButton(t *tasksOverview) {
-	b := ui.ButtonBase().Style(
-		s.Height(Space32), s.Padding(0, Space12), s.Radius(RadiusPill),
-		s.Background(a.pal.Panel), s.BorderWidth(1), s.BorderColor(a.pal.Stroke),
-		s.Pressed(s.Scale(.95)), ui.Animate(colourTransition()),
-	).Label(S("action.copyText")).Tooltip(S("action.copyText")).KeepFocus()
-	b.Children(func() {
-		ui.Row().Style(s.Gap(Space4), s.Align(s.Center)).Children(func() {
-			ui.Icon(icon("copy")).Style(s.Width(Space12), s.Height(Space12), s.TextColor(a.pal.Text2))
-			ui.Text(S("action.copyText")).Style(s.FontSize(FontLabel), s.FontWeight(s.Medium), s.TextColor(a.pal.Text))
-		})
-	})
-	b.OnClick(func() {
-		a.tapHaptic()
-		text := t.copyText
-		t.copyEvent, t.copyText = 0, ""
-		a.copyText(text)
-		a.refresh()
-	})
-}
-
 // taskTimelineRunChip is the run an event belongs to, as a quiet pill in the
 // entry's header.
 func (a *App) taskTimelineRunChip(seq int, onClick func()) {
@@ -929,8 +926,6 @@ func (a *App) taskTimelineToggle(t *tasksOverview, ev tasks.Event, expanded bool
 	})
 	b.OnClick(func() {
 		t.expandedEvent = ev.Seq
-		t.copyEvent = 0
-		t.copyText = ""
 		if expanded {
 			t.expandedEvent = 0
 		}
@@ -1010,7 +1005,7 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 				if folded && !expanded {
 					shown = preview
 				}
-				block := ui.Column().Style(
+				ui.Column().Style(
 					s.Width(s.Fill), s.Gap(Space4), s.Padding(Space8, Space12), s.Radius(RadiusControl), s.Background(bg),
 				).Children(func() {
 					a.taskTimelineMarkdown(ev.Kind, shown)
@@ -1018,9 +1013,6 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 						a.taskTimelineToggle(t, ev, expanded)
 					}
 				})
-				if a.phone() {
-					block = block.Unselectable().OnLongPress(func() { a.taskTimelineLongPress(t, ev.Seq, body) })
-				}
 				return
 			}
 			preview, folded := a.taskTimelinePreview(ev.Kind, body, textWidth, false)
@@ -1032,15 +1024,12 @@ func (a *App) taskTimelineRow(t *tasksOverview, ev tasks.Event, inRun bool) {
 			if isIssue {
 				bodyInk, bodyWeight = ink, s.Medium
 			}
-			block := ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
 				ui.Text(shown).Style(s.FontSize(12), s.FontWeight(bodyWeight), s.TextColor(bodyInk), s.LineHeight(1.45))
 				if folded {
 					a.taskTimelineToggle(t, ev, expanded)
 				}
 			})
-			if a.phone() {
-				block = block.Unselectable().OnLongPress(func() { a.taskTimelineLongPress(t, ev.Seq, body) })
-			}
 		})
 	})
 }

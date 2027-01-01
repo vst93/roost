@@ -283,16 +283,19 @@ func (a *App) dialogInput(value *ui.Signal[string]) *ui.TextInputElement {
 }
 func (a *App) panelSearch(row ui.Element, value *ui.Signal[string], label, placeholder string) *ui.TextInputElement {
 	var field *ui.TextInputElement
-	radius := RadiusCard
-	if a.phone() {
-		radius = RadiusPill
-	}
-	row.Style(style.MinWidth(0), style.Gap(Space8), style.Padding(0, Space12), style.Align(style.Center), style.Radius(radius), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.FocusVisible(style.BorderColor(a.pal.AccentText))).Material(a.pal.controlGlass())
+	row.Style(style.MinWidth(0), style.Gap(Space8), style.Padding(0, Space12), style.Align(style.Center))
+	focused := a.glassSearchRow(row, RadiusPill)
 	row.Children(func() {
-		ui.Icon(icon("search")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.Text2), style.NoShrink(true))
+		ui.Icon(icon("search")).Style(style.Width(15), style.Height(15), style.NoShrink(true), style.TextColor(func() style.Color {
+			if focused.Get() {
+				return a.pal.AccentText
+			}
+			return a.pal.Text2
+		}))
 		field = a.textInput(value)
 		field.Placeholder(placeholder).Label(label)
 		field.Element = field.Element.Style(style.Height(TouchTarget), style.FontSize(FontInput), style.Padding(0), style.Grow(1), style.MinWidth(0), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
+		field.OnFocus(focused.Set)
 	})
 	return field
 }
@@ -1115,6 +1118,13 @@ func (a *App) primaryButton(label string) ui.Element {
 	b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
 	b = b.Style(style.Pressed(style.Scale(.97)), ui.Animate(colourTransition()))
 	return b.FocusRing(true)
+}
+
+// dangerButton is a non-primary control that interrupts or discards work: it
+// keeps the normal button's weight and glass, with the danger ink so it never
+// reads as the recommended next step.
+func (a *App) dangerButton(label string) ui.Element {
+	return a.button(label).Style(style.TextColor(a.pal.Danger))
 }
 func (a *App) textInput(value *ui.Signal[string]) *ui.TextInputElement {
 	e := ui.TextInput(value)

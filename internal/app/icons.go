@@ -43,6 +43,7 @@ var iconSet = sync.OnceValue(func() map[string]*ui.SVG {
 		"hermes-logo", "herdr-logo",
 		"folder", "branch", "history", "unified", "split-right", "split-down",
 		"paperclip", "file", "image", "download", "sliders",
+		"checkbox", "eye", "trash", "undo",
 	}
 	set := make(map[string]*ui.SVG, len(names))
 	for _, name := range names {
@@ -146,6 +147,21 @@ func (a *App) glassIconSquare(name, label string, size float32) ui.Element {
 	b.Style(s.Pressed(s.Scale(.94)), ui.Animate(colourTransition()))
 	b.FocusRing(true)
 	return b.Children(func() { ui.Icon(icon(name)).Style(s.Width(16), s.Height(16)) })
+}
+
+// glassWordedButton is the glass button with its drawing beside the word, for
+// controls that keep the word while still gaining an icon. It takes the same
+// material as a.button so a row of controls stays one surface.
+func (a *App) glassWordedButton(iconName, label string, fontSize float32) ui.Element {
+	b := a.button("")
+	b = b.Label(label).Tooltip(label)
+	b.Children(func() {
+		if iconName != "" {
+			ui.Icon(icon(iconName)).Style(s.Width(fontSize+1), s.Height(fontSize+1), s.NoShrink(true))
+		}
+		ui.Text(label).Style(s.FontSize(fontSize), s.SingleLine(true))
+	})
+	return b
 }
 
 func wordedIconButton(name, label string, size float32) ui.Element {

@@ -814,61 +814,45 @@ func (a *App) mobileTerminalDisplayPopover(anchor ui.Element) {
 				return fmt.Sprintf("%d × %d", cols, rows)
 			}).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)).Tooltip(S("terminal.resolution")).AccessHidden(true)
 		})
-		a.phoneTerminalChoice(S("terminal.fontSize"), func(st store.Settings) string {
-			return itoa(int(mobileTermFontSize(st.TerminalFontSize)))
-		}, terminalFontSizeLabels(), func(i int) {
-			size := terminalFontSizePresets[i]
-			a.setSettings(func(st *store.Settings) { st.TerminalFontSize = size })
-		})
-		a.phoneTerminalChoice(S("terminal.padding"), func(st store.Settings) string {
-			x, y := mobilePaddingClamp(st.TerminalPaddingX, 16), mobilePaddingClamp(st.TerminalPaddingY, 12)
-			return terminalPaddingLabel(x, y)
-		}, terminalPaddingLabels(), func(i int) {
-			preset := terminalPaddingPresets[i]
-			a.setSettings(func(st *store.Settings) {
-				st.TerminalPaddingX, st.TerminalPaddingY = preset.x, preset.y
+		st := a.settings.Get()
+		a.terminalDisplayPreview()
+		a.phoneTerminalSlider(S("terminal.fontSize"),
+			int(mobileTermFontSize(st.TerminalFontSize)), mobileTermMinFont, mobileTermMaxFont,
+			terminalFontSizeValue, func(v int) {
+				a.setSettings(func(st *store.Settings) { st.TerminalFontSize = float32(v) })
 			})
-		})
+		a.phoneTerminalSlider(S("terminal.padding"),
+			terminalPaddingPresetIndex(st.TerminalPaddingX, st.TerminalPaddingY),
+			0, len(terminalPaddingPresets)-1,
+			terminalPaddingPresetValue, func(i int) {
+				preset := terminalPaddingPresets[i]
+				a.setSettings(func(st *store.Settings) {
+					st.TerminalPaddingX, st.TerminalPaddingY = preset.x, preset.y
+				})
+			})
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: Space8})
 }
 
-// phoneTerminalChoice draws one labelled preset row in the display sheet: the
-// current value and one tappable chip per option, updating live as chosen.
-func (a *App) phoneTerminalChoice(title string, current func(store.Settings) string, options []string, onPick func(int)) {
-	ui.Column().Style(style.Width(style.Fill), style.Gap(Space8)).Children(func() {
+// phoneTerminalSlider is one labelled slider row in the display sheet: the
+// current value beside its name, a touch-width track under both, and a live
+// change as the track moves.
+func (a *App) phoneTerminalSlider(title string, value, lo, hi int, show func(int) string, change func(int)) {
+	v := ui.NewSignal(float64(value))
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space4)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(Space8)).Children(func() {
 			ui.Text(title).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.Grow(1))
-			ui.Text(func() string {
-				a.rev.Get()
-				if a.settings == nil {
-					return ""
-				}
-				return current(a.settings.Get())
-			}).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)).AccessHidden(true)
+			ui.Text(func() string { return show(int(v.Get())) }).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
 		})
-		ui.Row().Style(style.Width(style.Fill), style.Gap(Space4), style.Wrap(true)).Children(func() {
-			for i, label := range options {
-				i := i
-				chip := ui.ButtonBase().Style(
-					style.Height(TouchTarget), style.MinWidth(TouchTarget), style.Padding(0, Space8),
-					style.Radius(RadiusPill), style.Align(style.Center), style.Justify(style.Center),
-					style.Pressed(style.Scale(.95)), ui.Animate(colourTransition()),
-				).Label(label).KeepFocus()
-				chip.Style(style.Dynamic(func() style.Attr {
-					a.rev.Get()
-					if a.settings != nil && current(a.settings.Get()) == label {
-						return style.Of(style.Background(a.pal.AccentTint), style.TextColor(a.pal.AccentText), style.BorderWidth(1), style.BorderColor(a.pal.Accent.Alpha(.5)))
-					}
-					return style.Of(style.Background(a.pal.Elevated.Alpha(.38)), style.TextColor(a.pal.Text2))
-				}))
-				chip.Children(func() {
-					ui.Text(label).Style(style.FontSize(FontLabel))
-				})
-				chip.OnClick(func() {
-					a.tapHaptic()
-					onPick(i)
-				})
+		ui.StepSlider(v, float64(lo), float64(hi), 1).Style(style.Width(style.Fill), style.MinHeight(TouchTarget)).Label(title)
+		primed := newLocal(func() bool { return false })
+		ui.Watch(func() float64 {
+			return v.Get()
+		}, func(nv, _ float64) {
+			if !*primed {
+				*primed = true
+				return
 			}
+			change(int(nv))
 		})
 	})
 }

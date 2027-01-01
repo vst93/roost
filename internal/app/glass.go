@@ -100,6 +100,32 @@ func (p Palette) segmentedTrack() chromeGlass {
 	return surface
 }
 
+// searchGlass is the liquid-glass surface every search field wears. It is the
+// segmented track's material one step stronger: real refraction with the
+// shader's own rim light, a lit top edge and a tinted face, so a search box
+// reads as a pane of glass on the canvas without outshouting the page.
+func (p Palette) searchGlass() chromeGlass {
+	surface := p.glassSurface(.40, .35)
+	surface.rim = p.glassRim().Alpha(.22)
+	return surface
+}
+
+// searchGlassHover is the same pane under the pointer, one step brighter.
+func (p Palette) searchGlassHover() chromeGlass {
+	surface := p.glassSurface(.48, .43)
+	surface.rim = p.glassRim().Alpha(.30)
+	return surface
+}
+
+// searchGlassFocus is the pane while its caret is inside it: brighter still,
+// with the accent on the rim so the field being typed in is unmistakable
+// without drawing a second outline around the glass.
+func (p Palette) searchGlassFocus() chromeGlass {
+	surface := p.glassSurface(.54, .48)
+	surface.rim = p.AccentText.Alpha(.55)
+	return surface
+}
+
 func (p Palette) controlGlassHover() chromeGlass {
 	return chromeGlass{tint: p.hoverWash()}
 }
@@ -251,6 +277,28 @@ func glassSheen(el ui.Element, p Palette, radius func(ui.Rect) float32) ui.Eleme
 	})
 }
 
+// glassSearchRow dresses a search row as liquid glass and returns the focus
+// signal to wire to its text input. The row keeps its own layout, loses any
+// flat border and background, and gains the material, a lit top edge, and an
+// accent rim while the caret is inside it.
+func (a *App) glassSearchRow(row ui.Element, radius float32) *ui.Signal[bool] {
+	focused := ui.NewSignal(false)
+	row.Style(s.Radius(radius), s.BorderWidth(0), s.BorderColor(s.Transparent))
+	row.MaterialFunc(func() ui.Material {
+		if focused.Get() {
+			return a.pal.searchGlassFocus()
+		}
+		return searchGlassMaterial{normal: a.pal.searchGlass(), hover: a.pal.searchGlassHover()}
+	})
+	glassSheen(row, a.pal, func(r ui.Rect) float32 {
+		if radius >= RadiusPill {
+			return min(r.W, r.H) / 2
+		}
+		return radius
+	})
+	return focused
+}
+
 func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
 	tint := g.tint
 	if p.Preferences().ReduceTransparency {
@@ -289,6 +337,21 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 	if g.rim.A > 0 {
 		p.Border(bounds, g.rim, 1, max(radii[0], max(radii[1], max(radii[2], radii[3]))))
 	}
+}
+
+// searchGlassMaterial paints a search field's glass by whether the pointer is
+// over it, read at paint time, so the row installs no hover handlers of its
+// own.
+type searchGlassMaterial struct {
+	normal, hover chromeGlass
+}
+
+func (m searchGlassMaterial) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
+	g := m.normal
+	if p.Hovered() {
+		g = m.hover
+	}
+	g.PaintMaterial(p, bounds, radii)
 }
 
 // iconGlassMaterial paints a toolbar icon's glass by its hovered and pressed

@@ -247,6 +247,13 @@ func (a *App) preferenceChoice(key, label string, index int, options []string, c
 }
 
 func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)) {
+	a.preferenceSliderValue(label, value, lo, hi, func(v int) string { return fmt.Sprint(v) }, change)
+}
+
+// preferenceSliderValue is preferenceSlider with the current value written by
+// show: a number of rows is just its number, while a terminal text size or
+// padding pair reads as the size it sets.
+func (a *App) preferenceSliderValue(label string, value, lo, hi int, show func(int) string, change func(int)) {
 	w, _ := windowSize()
 	if !compactSettings() {
 		w = min(w-settingsSidebarWidth, settingsContentWidth)
@@ -266,7 +273,7 @@ func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)
 		}
 		ui.Row().Style(attrs...).Children(func() {
 			v := ui.NewSignal(float64(value))
-			ui.Text(func() string { return fmt.Sprint(int(v.Get())) }).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MinWidth(Space16), style.TextAlign(style.End))
+			ui.Text(func() string { return show(int(v.Get())) }).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MinWidth(Space16), style.TextAlign(style.End))
 			ui.StepSlider(v, float64(lo), float64(hi), 1).Style(style.Grow(1), style.MinHeight(max(a.tapMin(), settingsControlHeight()))).Label(label)
 			primed := newLocal(func() bool { return false })
 			ui.Watch(func() float64 {
@@ -547,46 +554,49 @@ func (a *App) chatFields(s store.Settings) {
 }
 
 func (a *App) terminalPreferenceFields(s store.Settings) {
-	a.preferenceGroup(func() {
-		ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
-			cursor := 0
-			switch s.TerminalCursor {
-			case "underline":
-				cursor = 1
-			case "block":
-				cursor = 2
-			}
-			a.preferenceChoice("terminal-cursor", S("settings.terminalCursor"), cursor, []string{S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")}, func(i int) {
-				a.setSettings(func(s *store.Settings) {
-					s.TerminalCursor = []string{"bar", "underline", "block"}[i]
-				})
-			})
-			// A phone's split screen is a card deck with its own focus look,
-			// so the desktop split focus style choice is not shown there.
-			if !a.phone() {
-				splitFocus := 0
-				if s.SplitPaneFocus == store.SplitPaneFocusBorder {
-					splitFocus = 1
+	ui.Column().Style(style.Width(style.Fill), style.Gap(Space16)).Children(func() {
+		a.terminalDisplayPreview()
+		a.preferenceGroup(func() {
+			ui.Column().Dividers(style.Rule{Width: 1, Color: a.pal.Stroke}).Children(func() {
+				cursor := 0
+				switch s.TerminalCursor {
+				case "underline":
+					cursor = 1
+				case "block":
+					cursor = 2
 				}
-				a.preferenceChoice("split-pane-focus", S("settings.splitPaneFocus"), splitFocus, []string{S("settings.splitPaneGlass"), S("settings.splitPaneBorder")}, func(i int) {
+				a.preferenceChoice("terminal-cursor", S("settings.terminalCursor"), cursor, []string{S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")}, func(i int) {
 					a.setSettings(func(s *store.Settings) {
-						s.SplitPaneFocus = []string{store.SplitPaneFocusGlass, store.SplitPaneFocusBorder}[i]
+						s.TerminalCursor = []string{"bar", "underline", "block"}[i]
 					})
 				})
-			}
-			a.preferenceChoice("terminal-font-size", S("settings.terminalFontSize"), terminalFontSizePresetIndex(s.TerminalFontSize), terminalFontSizeLabels(), func(i int) {
-				a.setSettings(func(s *store.Settings) {
-					s.TerminalFontSize = terminalFontSizePresets[i]
+				// A phone's split screen is a card deck with its own focus look,
+				// so the desktop split focus style choice is not shown there.
+				if !a.phone() {
+					splitFocus := 0
+					if s.SplitPaneFocus == store.SplitPaneFocusBorder {
+						splitFocus = 1
+					}
+					a.preferenceChoice("split-pane-focus", S("settings.splitPaneFocus"), splitFocus, []string{S("settings.splitPaneGlass"), S("settings.splitPaneBorder")}, func(i int) {
+						a.setSettings(func(s *store.Settings) {
+							s.SplitPaneFocus = []string{store.SplitPaneFocusGlass, store.SplitPaneFocusBorder}[i]
+						})
+					})
+				}
+				a.preferenceSliderValue(S("settings.terminalFontSize"), int(mobileTermFontSize(s.TerminalFontSize)), mobileTermMinFont, mobileTermMaxFont, terminalFontSizeValue, func(v int) {
+					a.setSettings(func(s *store.Settings) {
+						s.TerminalFontSize = float32(v)
+					})
 				})
-			})
-			a.preferenceChoice("terminal-padding", S("settings.terminalPadding"), terminalPaddingPresetIndex(s.TerminalPaddingX, s.TerminalPaddingY), terminalPaddingLabels(), func(i int) {
-				a.setSettings(func(s *store.Settings) {
-					s.TerminalPaddingX, s.TerminalPaddingY = terminalPaddingPresets[i].x, terminalPaddingPresets[i].y
+				a.preferenceSliderValue(S("settings.terminalPadding"), terminalPaddingPresetIndex(s.TerminalPaddingX, s.TerminalPaddingY), 0, len(terminalPaddingPresets)-1, terminalPaddingPresetValue, func(i int) {
+					a.setSettings(func(s *store.Settings) {
+						s.TerminalPaddingX, s.TerminalPaddingY = terminalPaddingPresets[i].x, terminalPaddingPresets[i].y
+					})
 				})
-			})
-			a.preferenceSwitchHint(S("settings.terminalCopyOnSelect"), S("settings.terminalCopyOnSelectHint"), s.TerminalCopyOnSelect, func(on bool) {
-				a.setSettings(func(s *store.Settings) {
-					s.TerminalCopyOnSelect = on
+				a.preferenceSwitchHint(S("settings.terminalCopyOnSelect"), S("settings.terminalCopyOnSelectHint"), s.TerminalCopyOnSelect, func(on bool) {
+					a.setSettings(func(s *store.Settings) {
+						s.TerminalCopyOnSelect = on
+					})
 				})
 			})
 		})

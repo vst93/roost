@@ -28,6 +28,14 @@ func TestAboutShowsVersionLinksAndLocalPaths(t *testing.T) {
 	if _, ok := tt.Find("Version 9.8.7"); !ok {
 		t.Fatalf("About has no version line: %v", tt.Texts())
 	}
+	// A version number alone cannot prove a build came from the stable
+	// channel (local and development builds share the stable fallback
+	// version), so About does not print a channel badge at all.
+	for _, label := range []string{"Stable", "Preview", "稳定版", "预览版"} {
+		if tt.HasExactText(label) {
+			t.Errorf("About shows a channel badge %q: %v", label, tt.Texts())
+		}
+	}
 	for _, key := range []string{"about.tagline", "about.description", "about.runtime", "about.license", "about.updates", "about.links", "about.repository", "about.data", "about.settingsFile"} {
 		if !tt.HasText(S(key)) {
 			t.Errorf("About is missing %q: %v", key, tt.Texts())

@@ -13,8 +13,8 @@ import (
 
 // The phone list's module switch is a bottom dock of liquid-glass segments,
 // left of the create key, instead of a menu on the top bar: the top bar keeps
-// only the page title, Settings and the list overflow, and the search row is a
-// wide glass capsule with only the filter/alert actions beside it.
+// only the page title and Settings, and the search row is a wide glass capsule
+// with only the filter/alert actions beside it.
 func TestPhoneListHasModuleDockAndSearchPill(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
@@ -75,12 +75,8 @@ func TestPhoneListHasModuleDockAndSearchPill(t *testing.T) {
 	if field.Bounds.W < 170 {
 		t.Errorf("phone search field is %g wide, want the row's width beside the filter", field.Bounds.W)
 	}
-	more, ok := tt.AccessNamed(S("header.more"))
-	if !ok {
-		t.Fatal("list header overflow missing")
-	}
-	if more.Bounds.Y > field.Bounds.Y+field.Bounds.H {
-		t.Errorf("overflow %+v is below the search row %+v, want it in the header above", more.Bounds, field.Bounds)
+	if _, ok := tt.AccessNamed(S("header.more")); ok {
+		t.Error("the list header still draws an overflow button")
 	}
 }
 

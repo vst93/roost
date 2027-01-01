@@ -90,14 +90,8 @@ func TestPhoneListToolbarKeepsRoomForSearch(t *testing.T) {
 	if field.Bounds.W < 150 {
 		t.Errorf("phone search field is %g wide, want at least 150", field.Bounds.W)
 	}
-	more, ok := tt.AccessNamed(S("header.more"))
-	if !ok {
-		t.Fatal("no overflow button in the phone list toolbar")
-	}
-	tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
-	tt.Frame()
-	if !tt.HasText(S("header.new")) {
-		t.Errorf("the phone list overflow menu does not offer a new session: %v", tt.Texts())
+	if _, ok := tt.AccessNamed(S("header.more")); ok {
+		t.Error("the phone list still draws an overflow button: the create key and the list itself cover its actions")
 	}
 	// A narrow desktop window keeps the desktop toolbar: recent searches stays
 	// inside the search field instead of moving to an overflow menu.
@@ -192,21 +186,18 @@ func TestPhoneHeaderFoldsActionsAndFits(t *testing.T) {
 		// Escape closes the window menu before the drawer opens.
 		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
-		// The drawer's own overflow holds list actions only, never the
-		// window's actions.
+		// The drawer's list carries no overflow: its actions are visible in the
+		// list header and bottom bar, so there is nothing to fold.
 		if err := tt.Click(S("header.sidebar")); err != nil {
 			t.Fatal(err)
 		}
 		tt.Advance(MotionOverlay * 2)
 		tt.Frame()
-		drawerMore, ok := tt.AccessNamed(S("header.more"))
-		if !ok || drawerMore.Bounds.W < TouchTarget || drawerMore.Bounds.H < TouchTarget {
-			t.Fatalf("width %g: drawer has no overflow control: %+v (%v)", width, drawerMore.Bounds, ok)
+		if _, ok := tt.AccessNamed(S("header.more")); ok {
+			t.Errorf("width %g: the drawer still draws a list overflow button", width)
 		}
-		tt.ClickAt(ui.Point{X: drawerMore.Bounds.X + drawerMore.Bounds.W/2, Y: drawerMore.Bounds.Y + drawerMore.Bounds.H/2})
-		tt.Frame()
 		if tt.HasText(S("pane.close")) {
-			t.Errorf("width %g: the drawer overflow still offers the window action close: %v", width, tt.Texts())
+			t.Errorf("width %g: the drawer still offers the window action close: %v", width, tt.Texts())
 		}
 		a.closeMobileDrawer()
 		tt.Advance(MotionOverlay * 2)

@@ -2,6 +2,8 @@ package app
 
 import (
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // The phone terminal accepts text smaller than the desktop used to allow, and
@@ -16,13 +18,17 @@ func TestPhoneTerminalSmallFontAndCompactPaddingRaiseResolution(t *testing.T) {
 	}
 
 	openPhoneTerminalDisplay(t, tt)
-	if err := tt.Click("6"); err != nil {
-		t.Fatalf("small font chip missing: %v", err)
+	fontSlider, ok := tt.AccessByRole(ui.RoleSlider, S("terminal.fontSize"))
+	if !ok {
+		t.Fatalf("font size slider missing: %v", tt.Texts())
 	}
+	tt.ClickAt(ui.Point{X: fontSlider.Bounds.X + 3, Y: fontSlider.Bounds.Y + fontSlider.Bounds.H/2})
 	tt.Frame()
-	if err := tt.Click("0 × 0"); err != nil {
-		t.Fatalf("compact padding chip missing: %v", err)
+	padSlider, ok := tt.AccessByRole(ui.RoleSlider, S("terminal.padding"))
+	if !ok {
+		t.Fatalf("padding slider missing: %v", tt.Texts())
 	}
+	tt.ClickAt(ui.Point{X: padSlider.Bounds.X + 3, Y: padSlider.Bounds.Y + padSlider.Bounds.H/2})
 	tt.Frame()
 	tt.Frame()
 	waitMobileCondition(t, a, "compact grid resize", func() bool {

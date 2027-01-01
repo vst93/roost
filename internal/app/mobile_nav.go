@@ -167,8 +167,8 @@ func (a *App) mobileDrawerView() {
 }
 
 // phoneNewActionFor is the current inventory's create action: a new
-// conversation for Hermes, or a new workspace for herdr. It backs both the
-// visible floating action button on the phone list and the list overflow menu.
+// conversation for Hermes, or a new workspace for herdr. It backs the visible
+// create key in the phone list's bottom bar.
 func (a *App) phoneNewActionFor(kind inventoryKind) (label string, run func(), ok bool) {
 	switch kind {
 	case inventoryHermes:
@@ -208,8 +208,8 @@ func (a *App) phoneNewButton(label string, run func()) {
 }
 
 // phoneSidebarHeader is the phone list's top bar: a large page title, then
-// Settings and the list overflow. The module switch lives in the bottom dock
-// beside the create action, where a thumb reaches it without leaving the list.
+// Settings. The module switch and create action live in the bottom bar, where
+// a thumb reaches them without leaving the list; the list carries no overflow.
 func (a *App) phoneSidebarHeader(top float32) {
 	ui.Row().Style(style.Height(top+ToolbarHeight), style.Padding(top, Space12, 0, Space12), style.Gap(Space4), style.Align(style.Center)).DragWindow().Children(func() {
 		ui.Text(S("tab.sessions")).Style(
@@ -238,7 +238,6 @@ func (a *App) phoneSidebarHeader(top float32) {
 		a.mobileLiquidGlassIcon("gear", S("header.settings"), a.actionSize()).OnClick(func() {
 			a.openSettings()
 		})
-		a.sidebarPhoneOverflow(a.inventory.Peek())
 	})
 }
 

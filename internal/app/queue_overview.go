@@ -182,13 +182,13 @@ func (a *App) queuesView() {
 								title = S("queues.title")
 							}
 							ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
-							a.button(S("settings.done")).OnClick(func() {
+							a.glassIconSquare("close", S("settings.done"), a.actionSize()).OnClick(func() {
 								a.closeQueues()
 							})
 						})
 						if k.localErr {
 							ui.Text(S("queues.unreadable")).Style(s.FontSize(12), s.TextColor(a.pal.Blocked))
-							a.button(S("local.review")).OnClick(func() {
+							a.glassWordedButton("alert", S("local.review"), 12).OnClick(func() {
 								a.openLocalRecovery()
 							})
 						}
@@ -243,7 +243,7 @@ func (a *App) queuesView() {
 												ui.Text(S("queues.unlisted")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 											}
 											ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
-												a.button(S("drafts.open")).Label(fmt.Sprintf(S("queues.openLabel"), localSessionLabel(q.key))).Disabled(!q.listed).OnClick(func() {
+												a.glassWordedButton("chat", S("drafts.open"), 12).Label(fmt.Sprintf(S("queues.openLabel"), localSessionLabel(q.key))).Disabled(!q.listed).OnClick(func() {
 													a.openQueueConversation(p, q.key)
 												})
 											})
@@ -251,7 +251,7 @@ func (a *App) queuesView() {
 												ui.Row().Style(s.Gap(Space8), s.Align(s.Start)).Children(func() {
 													ui.Text(fmt.Sprint(i+1)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 													ui.Text(oneLine(text, 180)).Style(s.FontSize(12), s.TextColor(a.pal.Text2), s.Grow(1), s.MaxLines(2))
-													a.button(S("queue.view")).Label(fmt.Sprintf(S("queues.viewLabel"), localSessionLabel(q.key), i+1)).OnClick(func() {
+													a.glassIconSquare("eye", fmt.Sprintf(S("queues.viewLabel"), localSessionLabel(q.key), i+1), a.tapSize(24)).OnClick(func() {
 														a.inspectOverviewQueue(p, q.key, i, q.state.Queue)
 													})
 												})

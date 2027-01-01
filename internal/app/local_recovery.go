@@ -83,7 +83,7 @@ func (a *App) localRecoveryView() {
 				panel = a.overlaySurface(ui.Column().Style(s.Width(min(float32(560), w-32)), s.MaxHeight(h-32), s.Padding(Space16), s.Gap(Space12), s.Radius(RadiusPanel))).Role(ui.RoleDialog).Label(S("local.recoveryTitle")).Children(func() {
 					ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 						ui.Text(S("local.recoveryTitle")).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.Grow(1))
-						a.button(S("settings.done")).AutoFocus().OnClick(func() {
+						a.glassIconSquare("close", S("settings.done"), a.actionSize()).AutoFocus().OnClick(func() {
 							a.localRecovery = false
 							a.refresh()
 						})
@@ -100,7 +100,7 @@ func (a *App) localRecoveryView() {
 						})
 					})
 					ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
-						a.button(S("local.copyPath")).OnClick(func() {
+						a.glassWordedButton("copy", S("local.copyPath"), 12).OnClick(func() {
 							if err := a.writeClipboard(a.local.Path()); err != nil {
 								a.localRecoveryNotice = "local.copyFailed"
 							} else {

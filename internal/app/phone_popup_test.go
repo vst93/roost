@@ -77,46 +77,49 @@ func TestPhonePopoversAreCenteredAndAnimated(t *testing.T) {
 	}
 }
 
-// Phone menus share the centered card presentation and close before acting.
+// The phone window overflow menu unfolds from its button as an anchored
+// panel and closes before acting.
 func TestPhoneMenusOpenCenteredAndAct(t *testing.T) {
 	a := newTest(t)
 	a.platform = "ios"
 	waitSessions(t, a)
-	a.hasSel.Set(false)
-	a.setInventory(inventoryHermes)
+	a.open(a.groups()[0].Rows[0].Session.Key())
+	waitLoad(t, a)
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
 	more, ok := tt.AccessNamed(S("header.more"))
 	if !ok {
-		t.Fatal("phone overflow menu missing")
+		t.Fatal("phone window overflow menu missing")
 	}
 	tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 	tt.Frame()
-	if phoneDialogCount(tt) != 1 {
-		t.Fatalf("overflow menu is not a centered dialog: %v", tt.Texts())
+	if phoneDialogCount(tt) != 0 {
+		t.Fatalf("header overflow menu opened as a centered dialog: %v", tt.Texts())
 	}
 	tt.Advance(MotionOverlay * 2)
 	tt.Frame()
-	if b := phoneDialogBounds(tt); b.X+b.W/2 < 194 || b.X+b.W/2 > 196 {
-		t.Errorf("phone menu center x = %g, want 195", b.X+b.W/2)
+	menu, ok := tt.AccessByRole(ui.RolePopup, "")
+	if !ok {
+		menu, ok = tt.AccessByRole(ui.RolePopup, S("header.more"))
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, S("header.new")); !ok {
+	if !ok {
+		t.Fatalf("overflow menu is not an anchored popup: %v", tt.Texts())
+	}
+	if menu.Bounds.Y < more.Bounds.Y+more.Bounds.H-1 {
+		t.Errorf("overflow menu %+v did not unfold below its button %+v", menu.Bounds, more.Bounds)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("header.settings")); !ok {
 		t.Fatalf("menu item missing: %v", tt.Texts())
 	}
-	before := len(a.client.Sessions())
-	if err := tt.Click(S("header.new")); err != nil {
+	if err := tt.Click(S("header.settings")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if phoneDialogCount(tt) != 0 {
+	if _, ok := tt.AccessByRole(ui.RolePopup, ""); ok {
 		t.Fatalf("the menu stayed open after choosing an item: %v", tt.Texts())
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && len(a.client.Sessions()) <= before {
-		waitTickOf(a)
-	}
-	if got := len(a.client.Sessions()); got <= before {
-		t.Fatalf("choosing New did not create a session: %d -> %d", before, got)
+	if a.screen.Peek() != ScreenSettings {
+		t.Fatal("choosing Settings did not open settings")
 	}
 }
 

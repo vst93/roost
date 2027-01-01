@@ -246,7 +246,8 @@ workflow 会用 `go tool mygo build -version "$VERSION"` 覆盖它，发版不�
 
 版本号的单一来源：源码兜底版本在 `internal/version/fallback/fallback.go`（`roostd` 也读它），
 `mygo.json` 的 `version` 必须与它一致（`internal/version` 的测试会检查）；发版时 workflow
-用 `-version` 覆盖构建版本。设置页与关于页通过 `internal/version` 读取并区分稳定版/预览版。
+用 `-version` 覆盖构建版本。设置页与关于页通过 `internal/version` 读取版本号；更新通道按版本号
+是否有预发布后缀判断，界面不显示「稳定版/预览版」标记（本地/开发构建与正式版共用兜底版本号，无法据此区分）。
 桌面端自更新用 `internal/updater.Source`（实现 mygo `UpdateSource`）走可镜像回落的更新源；
 Android 等不能自更新的安装通过同一发布 feed（releases Atom）查询版本，在应用内用同一更新源
 下载对应资产（Android 是对应 ABI 的 APK，下完经 FileProvider 拉起系统安装器；桌面手动/包管理器

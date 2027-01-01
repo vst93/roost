@@ -90,14 +90,6 @@ func (a *App) aboutHero(v string) {
 				badge.Children(func() {
 					ui.Textf(S("about.version"), v).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText))
 				})
-				channel := S("about.channelStable")
-				if roostversion.IsPrerelease(v) {
-					channel = S("about.channelPreview")
-				}
-				chBadge := ui.Row().Style(style.Padding(Space4, Space8), style.Radius(RadiusPill), style.BorderWidth(1), style.BorderColor(a.pal.Stroke))
-				chBadge.Children(func() {
-					ui.Text(channel).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.Text2))
-				})
 			})
 			ui.Text(S("about.tagline")).Style(style.FontSize(13), style.TextColor(a.pal.Text2))
 		})
