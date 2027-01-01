@@ -98,10 +98,12 @@ func (a *App) queueStrip() {
 			ui.Spacer()
 			if len(q) > 1 {
 				label := S("queue.showAll")
+				glyph := "expand"
 				if a.queueExpanded {
 					label = S("queue.collapse")
+					glyph = "fold"
 				}
-				a.button(label).Style(style.FontSize(11)).OnClick(func() {
+				a.glassWordedButton(glyph, label, 11).OnClick(func() {
 					a.queueExpanded = !a.queueExpanded
 				})
 			}
@@ -127,10 +129,13 @@ func (a *App) queueStrip() {
 				ui.Row().Style(style.Gap(Space8), style.Align(style.Start)).Children(func() {
 					ui.Text(fmt.Sprint(i+1)).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 					ui.Text(text).Style(style.FontSize(12), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(3)).Selectable()
-					a.button(S("queue.view")).Style(style.FontSize(11)).Label(fmt.Sprintf(S("queue.viewItem"), i+1)).OnClick(func() {
+					view := bareIconSquare("eye", fmt.Sprintf(S("queue.viewItem"), i+1), a.tapSize(22))
+					view.OnClick(func() {
 						a.queueDetail = &queueDetailState{key: k, index: i, text: text, queue: q, stale: a.draining[k]}
 					})
-					a.button(S("queue.take")).Label(fmt.Sprintf(S("queue.takeItem"), i+1)).Style(style.FontSize(11)).Disabled(draftBusy || a.draining[k] || (st.QueueSending && i == 0)).OnClick(func() {
+					take := bareIconSquare("undo", fmt.Sprintf(S("queue.takeItem"), i+1), a.tapSize(22))
+					take.Disabled(draftBusy || a.draining[k] || (st.QueueSending && i == 0))
+					take.OnClick(func() {
 						a.takeQueued(k, i, text)
 					})
 				})

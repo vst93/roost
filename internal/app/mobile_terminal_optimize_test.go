@@ -16,16 +16,20 @@ import (
 func TestPhoneTerminalDisplaySheetTweaksFontAndPadding(t *testing.T) {
 	a, tt, _ := openPhoneTerminalApp(t)
 	openPhoneTerminalDisplay(t, tt)
-	if err := tt.Click("16"); err != nil {
-		t.Fatalf("font size 16 chip missing: %v", err)
+	fontSlider, ok := tt.AccessByRole(ui.RoleSlider, S("terminal.fontSize"))
+	if !ok {
+		t.Fatalf("font size slider missing: %v", tt.Texts())
 	}
+	tt.ClickAt(ui.Point{X: fontSlider.Bounds.X + fontSlider.Bounds.W - 3, Y: fontSlider.Bounds.Y + fontSlider.Bounds.H/2})
 	tt.Frame()
-	if got := a.settings.Get().TerminalFontSize; got != 16 {
-		t.Fatalf("font size setting = %g, want 16", got)
+	if got := a.settings.Get().TerminalFontSize; got != mobileTermMaxFont {
+		t.Fatalf("font size setting = %g, want %d", got, mobileTermMaxFont)
 	}
-	if err := tt.Click("24 × 20"); err != nil {
-		t.Fatalf("padding 24 × 20 chip missing: %v", err)
+	padSlider, ok := tt.AccessByRole(ui.RoleSlider, S("terminal.padding"))
+	if !ok {
+		t.Fatalf("padding slider missing: %v", tt.Texts())
 	}
+	tt.ClickAt(ui.Point{X: padSlider.Bounds.X + padSlider.Bounds.W - 3, Y: padSlider.Bounds.Y + padSlider.Bounds.H/2})
 	tt.Frame()
 	if st := a.settings.Get(); st.TerminalPaddingX != 24 || st.TerminalPaddingY != 20 {
 		t.Fatalf("padding setting = %g×%g, want 24×20", st.TerminalPaddingX, st.TerminalPaddingY)

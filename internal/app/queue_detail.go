@@ -149,16 +149,16 @@ func (a *App) queueDetailView() {
 					if d.confirm {
 						ui.Text(S("queue.removeWarning")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 						ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
-							a.button(S("settings.cancel")).OnClick(func() {
+							a.glassWordedButton("close", S("settings.cancel"), 12).OnClick(func() {
 								d.confirm = false
 							})
-							a.button(S("queue.confirmRemove")).Style(style.TextColor(a.pal.Blocked)).Disabled(!current || busy).OnClick(func() {
+							a.glassWordedButton("trash", S("queue.confirmRemove"), 12).Style(style.TextColor(a.pal.Blocked)).Disabled(!current || busy).OnClick(func() {
 								a.removeQueued(d)
 							})
 						})
 					} else {
 						ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
-							a.button(S("action.copyText")).OnClick(func() {
+							a.glassWordedButton("copy", S("action.copyText"), 12).OnClick(func() {
 								if err := a.writeClipboard(d.text); err != nil {
 									d.notice = "queues.copyFailed"
 								} else {
@@ -166,15 +166,15 @@ func (a *App) queueDetailView() {
 								}
 								a.refresh()
 							})
-							a.button(S("queue.edit")).Disabled(!k.editable).OnClick(func() {
+							a.glassWordedButton("pencil", S("queue.edit"), 12).Disabled(!k.editable).OnClick(func() {
 								a.beginQueueEdit(d)
 							})
 							if d.overview == nil {
-								a.button(S("queue.take")).Disabled(!current || busy || k.composerEmpty).OnClick(func() {
+								a.glassWordedButton("undo", S("queue.take"), 12).Disabled(!current || busy || k.composerEmpty).OnClick(func() {
 									a.takeQueued(d.key, d.index, d.text)
 								})
 							}
-							a.button(S("queue.remove")).Disabled(!current || busy).OnClick(func() {
+							a.glassWordedButton("trash", S("queue.remove"), 12).Disabled(!current || busy).OnClick(func() {
 								d.confirm = true
 								a.refresh()
 							})

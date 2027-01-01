@@ -32,7 +32,8 @@ func (a *App) composerQueue(k core.SessionKey) {
 			ui.Row().Key("composer-queue-paused").Style(s.Width(s.Fill), s.Height(a.tapSize(26)), s.Padding(0, Space8), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl)).Material(a.pal.queueGlass()).Children(func() {
 				ui.Icon(icon("alert")).Style(s.Width(12), s.Height(12), s.TextColor(a.pal.Working), s.NoShrink(true))
 				ui.Text(S("queue.pausedAfterStop")).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.MaxLines(1)).Tooltip(S("queue.pauseHint"))
-				a.button(S("queue.resume")).Style(s.FontSize(11), s.Height(smallH), s.MinHeight(smallH)).OnClick(func() {
+				resume := bareIconSquare("play", S("queue.resume"), smallH)
+				resume.OnClick(func() {
 					a.resumeQueue(k)
 				})
 			})
@@ -50,7 +51,7 @@ func (a *App) composerQueue(k core.SessionKey) {
 		}
 		if !expanded && start > 0 {
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
-				a.button(fmt.Sprintf(S("queue.more"), start)).Style(s.FontSize(11), s.Height(moreH), s.MinHeight(moreH)).OnClick(func() {
+				a.glassWordedButton("chevron-down", fmt.Sprintf(S("queue.more"), start), 11).Style(s.Height(moreH), s.MinHeight(moreH)).OnClick(func() {
 					a.queueBacklogExpanded = true
 					a.refresh()
 				})
@@ -61,7 +62,7 @@ func (a *App) composerQueue(k core.SessionKey) {
 				ui.Column().Style(s.Gap(Space4), s.Width(s.Fill)).Children(row)
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
-				a.button(S("queue.collapse")).Style(s.FontSize(11), s.Height(moreH), s.MinHeight(moreH)).OnClick(func() {
+				a.glassWordedButton("fold", S("queue.collapse"), 11).Style(s.Height(moreH), s.MinHeight(moreH)).OnClick(func() {
 					a.queueBacklogExpanded = false
 					a.refresh()
 				})

@@ -264,9 +264,9 @@ func (a *App) sidebarSearchField(kind inventoryKind) {
 		q = ui.NewSignal(a.sidebarNav.query)
 		a.sidebarNav.querySig = q
 	}
-	radius, padSide := RadiusControl, Space8
+	padSide := Space8
 	if a.phone() {
-		radius, padSide = RadiusPill, Space12
+		padSide = Space12
 	}
 	field := ui.Row().Key("sidebar-search-field").Style(
 		style.Grow(1),
@@ -276,16 +276,19 @@ func (a *App) sidebarSearchField(kind inventoryKind) {
 		style.Gap(Space8),
 		style.Padding(0, padSide),
 		style.Align(style.Center),
-		style.Radius(radius),
-		style.BorderWidth(1),
-		style.BorderColor(a.pal.fieldRim()),
-		style.FocusVisible(style.BorderColor(a.pal.AccentText)),
-	).Material(a.pal.controlGlass())
+	)
+	focused := a.glassSearchRow(field, RadiusPill)
 	field.Children(func() {
-		ui.Icon(icon("search")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
+		ui.Icon(icon("search")).Style(style.Width(15), style.Height(15), style.NoShrink(true), style.TextColor(func() style.Color {
+			if focused.Get() {
+				return a.pal.AccentText
+			}
+			return a.pal.Text2
+		}))
 		in := a.textInput(q)
 		in.Placeholder(a.sidebarSearchPlaceholder(kind)).Label(S("header.search"))
 		in.Element = in.Element.Style(style.Height(a.actionSize()), style.FontSize(FontBodySm), style.Padding(0), style.Grow(1), style.MinWidth(0), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
+		in.OnFocus(focused.Set)
 		a.sidebarSearchFieldEl = in
 		ui.OnCleanup(func() {
 			if a.sidebarSearchFieldEl == in {
@@ -339,9 +342,9 @@ func (a *App) sidebarSearchField(kind inventoryKind) {
 			// On a phone the field shares its row with the other top controls, so
 			// it cannot give a permanent 44-point slot to a clear button that is
 			// invisible while the field is empty: the clear control comes and goes
-			// with the text. Recent searches moved to the list's overflow menu for
-			// the same reason: a second 44-point control inside the field left the
-			// text being typed about 66 points wide.
+			// with the text. Recent searches stay desktop-only for the same reason:
+			// a second 44-point control inside the field left the text being typed
+			// about 66 points wide.
 			ui.Show(func() bool { return getSignal(q) != "" }, func() {
 				clear := bareIconSquare("close", S("sidebar.clearSearch"), a.tapSize(22))
 				clear.OnClick(func() {

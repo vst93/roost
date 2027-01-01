@@ -386,7 +386,7 @@ func (a *App) taskDuplicateOverlay() {
 						ui.Text(S("tasks.duplicate.hint")).Style(s.FontSize(12), s.TextColor(a.pal.Text2))
 						ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 							ui.Text(fmt.Sprintf(S("tasks.duplicate.selectedCount"), selectedCount, len(d.inputs))).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0))
-							allBtn := a.button(S("tasks.duplicate.selectAll")).Style(s.FontSize(11), s.MinHeight(a.actionSize())).Disabled(d.busy || len(d.inputs) == 0 || selectedCount == len(d.inputs))
+							allBtn := a.glassWordedButton("checkbox", S("tasks.duplicate.selectAll"), 11).Style(s.FontSize(11), s.MinHeight(a.actionSize())).Disabled(d.busy || len(d.inputs) == 0 || selectedCount == len(d.inputs))
 							allBtn.OnClick(func() {
 								if d.busy {
 									return
@@ -396,7 +396,7 @@ func (a *App) taskDuplicateOverlay() {
 								}
 								a.refresh()
 							})
-							noneBtn := a.button(S("tasks.duplicate.selectNone")).Style(s.FontSize(11), s.MinHeight(a.actionSize())).Disabled(d.busy || selectedCount == 0)
+							noneBtn := a.glassWordedButton("close", S("tasks.duplicate.selectNone"), 11).Style(s.FontSize(11), s.MinHeight(a.actionSize())).Disabled(d.busy || selectedCount == 0)
 							noneBtn.OnClick(func() {
 								if d.busy {
 									return

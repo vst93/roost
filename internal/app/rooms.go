@@ -63,7 +63,7 @@ func (a *App) roomItems() []sidebarItem { // Group chats in the sidebar.
 	if len(rooms) == 0 {
 		return nil
 	}
-	out := []sidebarItem{{roomHeader: true, roomCount: len(rooms), roomsFailed: a.roomsUnavailable()}}
+	out := []sidebarItem{{roomHeader: true, roomCount: len(rooms), roomsFailed: a.roomsUnavailable(), closed: a.collapsedRooms}}
 	if a.collapsedRooms {
 		return out
 	}
@@ -84,7 +84,7 @@ func (a *App) inventoryRooms() []core.Room {
 }
 func (a *App) roomSectionHeader(it sidebarItem) {
 	ui.Column().Children(func() {
-		row := a.sectionHeading(S("rooms.section"), fmt.Sprint(it.roomCount), func() bool { return a.collapsedRooms })
+		row := a.sectionHeading(S("rooms.section"), fmt.Sprint(it.roomCount), it.closed)
 		row.OnClick(func() {
 			a.collapsedRooms = !a.collapsedRooms
 			a.refresh()

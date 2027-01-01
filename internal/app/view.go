@@ -283,16 +283,19 @@ func (a *App) dialogInput(value *ui.Signal[string]) *ui.TextInputElement {
 }
 func (a *App) panelSearch(row ui.Element, value *ui.Signal[string], label, placeholder string) *ui.TextInputElement {
 	var field *ui.TextInputElement
-	radius := RadiusCard
-	if a.phone() {
-		radius = RadiusPill
-	}
-	row.Style(style.MinWidth(0), style.Gap(Space8), style.Padding(0, Space12), style.Align(style.Center), style.Radius(radius), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.FocusVisible(style.BorderColor(a.pal.AccentText))).Material(a.pal.controlGlass())
+	row.Style(style.MinWidth(0), style.Gap(Space8), style.Padding(0, Space12), style.Align(style.Center))
+	focused := a.glassSearchRow(row, RadiusPill)
 	row.Children(func() {
-		ui.Icon(icon("search")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.Text2), style.NoShrink(true))
+		ui.Icon(icon("search")).Style(style.Width(15), style.Height(15), style.NoShrink(true), style.TextColor(func() style.Color {
+			if focused.Get() {
+				return a.pal.AccentText
+			}
+			return a.pal.Text2
+		}))
 		field = a.textInput(value)
 		field.Placeholder(placeholder).Label(label)
 		field.Element = field.Element.Style(style.Height(TouchTarget), style.FontSize(FontInput), style.Padding(0), style.Grow(1), style.MinWidth(0), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
+		field.OnFocus(focused.Set)
 	})
 	return field
 }
@@ -1116,6 +1119,13 @@ func (a *App) primaryButton(label string) ui.Element {
 	b = b.Style(style.Pressed(style.Scale(.97)), ui.Animate(colourTransition()))
 	return b.FocusRing(true)
 }
+
+// dangerButton is a non-primary control that interrupts or discards work: it
+// keeps the normal button's weight and glass, with the danger ink so it never
+// reads as the recommended next step.
+func (a *App) dangerButton(label string) ui.Element {
+	return a.button(label).Style(style.TextColor(a.pal.Danger))
+}
 func (a *App) textInput(value *ui.Signal[string]) *ui.TextInputElement {
 	e := ui.TextInput(value)
 	if h := a.tapMin(); h > 0 {
@@ -1890,10 +1900,14 @@ type sidebarItem struct {
 	// comes and goes with it, and the key carries it so the row is remade.
 	roomsFailed bool
 	next        bool
-	group       view.Group
-	row         view.Row
-	workspace   workspaceKey
-	fold        *workspaceKey
+	// closed is a section heading's fold state as it was built. The list keeps
+	// a row whose item did not change, so the state has to be part of the item
+	// or the heading's chevron would stay on the old glyph after a click.
+	closed    bool
+	group     view.Group
+	row       view.Row
+	workspace workspaceKey
+	fold      *workspaceKey
 	// showRemote marks a remote herdr row when the list draws several hosts,
 	// so the row can carry the system's small remote mark. Local rows carry
 	// none: local is the ordinary case. remoteName is set only when more than
@@ -1951,8 +1965,9 @@ func (a *App) bucketItems(groups []view.Group) []sidebarItem {
 		if len(g.Rows) == 0 {
 			continue
 		}
-		out = append(out, sidebarItem{header: true, group: g})
-		if a.sidebarNav.collapsed[g.Bucket] {
+		closed := a.sidebarNav.collapsed[g.Bucket]
+		out = append(out, sidebarItem{header: true, group: g, closed: closed})
+		if closed {
 			continue
 		}
 		for _, r := range g.Rows {
@@ -2004,8 +2019,9 @@ func (a *App) historyItems(rows []view.Row) []sidebarItem {
 	var out []sidebarItem
 	for _, k := range order {
 		key := workspaceKey{source: "", id: "history:" + k.key, mode: mode}
-		out = append(out, sidebarItem{header: true, workspace: key, fold: &key, group: view.Group{Title: k.label, Rows: groups[k.key]}})
-		if a.collapsedWorkspaces[key] {
+		closed := a.collapsedWorkspaces[key]
+		out = append(out, sidebarItem{header: true, workspace: key, fold: &key, closed: closed, group: view.Group{Title: k.label, Rows: groups[k.key]}})
+		if closed {
 			continue
 		}
 		out = append(out, inventoryRows(groups[k.key])...)
@@ -2099,7 +2115,7 @@ func (a *App) sidebarRow(it sidebarItem, index int) {
 			wrap.Style(style.Margin(Space12, 0, 0, 0))
 		}
 		wrap.Children(func() {
-			a.sidebarSectionHeader(it, func() bool { return a.sectionClosed(it) })
+			a.sidebarSectionHeader(it)
 		})
 		return
 	}
@@ -2143,8 +2159,8 @@ func (a *App) toggleSection(it sidebarItem) {
 	a.sidebarNav.collapsed[it.group.Bucket] = !closed
 	a.refresh()
 }
-func (a *App) sidebarSectionHeader(it sidebarItem, closed func() bool) {
-	row := a.sectionHeading(it.group.Title, fmt.Sprint(len(it.group.Rows)), closed)
+func (a *App) sidebarSectionHeader(it sidebarItem) {
+	row := a.sectionHeading(it.group.Title, fmt.Sprint(len(it.group.Rows)), it.closed)
 	row.OnClick(func() {
 		a.toggleSection(it)
 	})
@@ -2187,18 +2203,17 @@ func (a *App) disclosureFooter(fn func()) ui.Element {
 	})
 }
 
-func (a *App) sectionHeading(title, count string, closed func() bool) ui.Element {
-	isClosed := closed()
+func (a *App) sectionHeading(title, count string, closed bool) ui.Element {
 	row := ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space16, 0, Space8), style.Gap(Space8), style.Align(style.Center), style.MinHeight(max(SectionHeaderHeight, a.tapMin())), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(title)
 	var chevronAttrs []style.Attr
 	// Desktop hides the chevron until the row is hovered or focused; a phone
 	// has no hover, so the disclosure arrow is always shown there.
-	if !isClosed && !a.phone() {
+	if !closed && !a.phone() {
 		chevronAttrs = append(chevronAttrs, style.Opacity(0), style.Hover(style.Opacity(1)), style.FocusVisible(style.Opacity(1)))
 	}
 	row.Children(func() {
 		ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.LetterSpacing(TrackingLabel(12)), style.FixedLineHeight(16), style.TextColor(a.pal.Text2), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
-		a.disclosureChevron(!closed(), 10, chevronAttrs...)
+		a.disclosureChevron(!closed, 10, chevronAttrs...)
 		ui.Text(count).Style(style.FontSize(12), style.FixedLineHeight(16), style.TextColor(a.pal.Text3), style.NoShrink(true))
 	})
 	return row
@@ -2829,7 +2844,7 @@ func (a *App) headerTurnPicker() {
 // opener and title on the left and, on sources with a terminal, the
 // chat/terminal switch on the right. It sits on the blended title-bar backdrop
 // rather than in glass pills of its own, so the top of the page reads as one
-// continuous bar. Secondary actions live in the drawer overflow and the
+// continuous bar. Secondary actions live in the window overflow and the
 // right-edge turn rail.
 // phoneHeaderTitle is the phone header's title: the focused pane's name while a
 // split terminal deck is active, otherwise the session title.

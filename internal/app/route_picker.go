@@ -403,7 +403,7 @@ func (a *App) routePickerPageHead(title string, back func()) {
 		btn.OnClick(back)
 		ui.Text(title).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text))
 		ui.Spacer()
-		a.button(S("settings.done")).Style(style.FontSize(FontLabel), style.MinHeight(btnSize)).OnClick(back)
+		a.glassIconSquare("close", S("settings.done"), btnSize).OnClick(back)
 	})
 }
 
@@ -430,17 +430,24 @@ func (a *App) filterSearchField(query *ui.Signal[string], label, hint, clearLabe
 	if a.phone() {
 		fieldH, clearSize = TouchTarget, TouchTarget
 	}
-	row := ui.Row().Style(style.Width(style.Fill), style.Height(fieldH), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.BorderWidth(1), style.BorderColor(a.pal.fieldRim()), style.Background(a.pal.fieldFill()))
+	row := ui.Row().Style(style.Width(style.Fill), style.Height(fieldH), style.Padding(0, Space8), style.Gap(Space8), style.Align(style.Center))
+	focused := a.glassSearchRow(row, RadiusPill)
 	row.Children(func() {
-		ui.Icon(icon("search")).Style(style.Width(13), style.Height(13), style.TextColor(a.pal.Text3), style.NoShrink(true))
+		ui.Icon(icon("search")).Style(style.Width(13), style.Height(13), style.NoShrink(true), style.TextColor(func() style.Color {
+			if focused.Get() {
+				return a.pal.AccentText
+			}
+			return a.pal.Text2
+		}))
 		in := a.textInput(query)
 		in.Placeholder(hint).Label(label)
 		in.Element = in.Element.Style(style.Height(fieldH-Space8), style.FontSize(FontBodySm), style.Padding(0), style.Grow(1), style.MinWidth(0), style.BorderWidth(0), style.BorderColor(style.Transparent), style.Background(style.Transparent))
+		in.OnFocus(focused.Set)
 		if autoFocus {
 			in.AutoFocus()
 		}
 		ui.Show(func() bool { return query.Get() != "" }, func() {
-			clear := ui.ButtonBase().Style(style.Width(clearSize), style.Height(clearSize), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(clearLabel).Tooltip(clearLabel)
+			clear := ui.ButtonBase().Style(style.Width(clearSize), style.Height(clearSize), style.Radius(RadiusPill), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(clearLabel).Tooltip(clearLabel)
 			clear.Children(func() {
 				ui.Icon(icon("close")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3))
 			})
