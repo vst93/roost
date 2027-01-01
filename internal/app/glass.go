@@ -100,30 +100,51 @@ func (p Palette) segmentedTrack() chromeGlass {
 	return surface
 }
 
-// searchGlass is the liquid-glass surface every search field wears. It is the
-// segmented track's material one step stronger: real refraction with the
-// shader's own rim light, a lit top edge and a tinted face, so a search box
-// reads as a pane of glass on the canvas without outshouting the page.
+// searchGlass is the recessed glass trough every search field wears. Search is
+// a filter, not an action: a floating pane reads as a button hovering over the
+// page, so the field is cut into the surface instead. A low dark fill with a
+// faint rim, no refraction, and inset shadows (searchWellShadows) doing the
+// sinking — the same language as the Tasks sidebar well.
 func (p Palette) searchGlass() chromeGlass {
-	surface := p.glassSurface(.40, .35)
-	surface.rim = p.glassRim().Alpha(.22)
-	return surface
+	if p.isLight() {
+		return chromeGlass{tint: s.RGBA(0, 0, 0, .055), rim: p.glassRim().Alpha(.16)}
+	}
+	return chromeGlass{tint: p.Bg.Alpha(.42), rim: s.RGBA(255, 255, 255, .07)}
 }
 
-// searchGlassHover is the same pane under the pointer, one step brighter.
+// searchGlassHover is the same trough under the pointer, one wash deeper so
+// the field answers the pointer without lifting off the page.
 func (p Palette) searchGlassHover() chromeGlass {
-	surface := p.glassSurface(.48, .43)
-	surface.rim = p.glassRim().Alpha(.30)
+	surface := p.searchGlass()
+	surface.tint = p.hoverWash().Over(surface.tint)
+	surface.rim = p.glassRim().Alpha(.24)
 	return surface
 }
 
-// searchGlassFocus is the pane while its caret is inside it: brighter still,
-// with the accent on the rim so the field being typed in is unmistakable
-// without drawing a second outline around the glass.
+// searchGlassFocus is the trough while its caret is inside it: a step deeper
+// still, with the accent on the rim so the field being typed in is unmistakable
+// without turning the well back into a floating pane.
 func (p Palette) searchGlassFocus() chromeGlass {
-	surface := p.glassSurface(.54, .48)
+	surface := p.searchGlass()
+	surface.tint = p.pressWash().Over(surface.tint)
 	surface.rim = p.AccentText.Alpha(.55)
 	return surface
+}
+
+// searchWellShadows are the two inset edges that make a search field read as
+// recessed glass: a dark top lip inside the rim and a light bottom lip
+// catching the surface's edge light.
+func (p Palette) searchWellShadows() []s.BoxShadow {
+	if p.isLight() {
+		return []s.BoxShadow{
+			{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, .10), Inset: true},
+			{Y: -1, Blur: 0, Color: s.RGBA(255, 255, 255, .72), Inset: true},
+		}
+	}
+	return []s.BoxShadow{
+		{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, .36), Inset: true},
+		{Y: -1, Blur: 0, Color: s.RGBA(255, 255, 255, .06), Inset: true},
+	}
 }
 
 func (p Palette) controlGlassHover() chromeGlass {
@@ -277,24 +298,18 @@ func glassSheen(el ui.Element, p Palette, radius func(ui.Rect) float32) ui.Eleme
 	})
 }
 
-// glassSearchRow dresses a search row as liquid glass and returns the focus
-// signal to wire to its text input. The row keeps its own layout, loses any
-// flat border and background, and gains the material, a lit top edge, and an
-// accent rim while the caret is inside it.
+// glassSearchRow dresses a search row as a recessed glass trough and returns
+// the focus signal to wire to its text input. The row keeps its own layout,
+// loses any flat border and background, and gains the material, inset edges
+// that sink it into the page, and an accent rim while the caret is inside it.
 func (a *App) glassSearchRow(row ui.Element, radius float32) *ui.Signal[bool] {
 	focused := ui.NewSignal(false)
-	row.Style(s.Radius(radius), s.BorderWidth(0), s.BorderColor(s.Transparent))
+	row.Style(s.Radius(radius), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Shadow(a.pal.searchWellShadows()))
 	row.MaterialFunc(func() ui.Material {
 		if focused.Get() {
 			return a.pal.searchGlassFocus()
 		}
 		return searchGlassMaterial{normal: a.pal.searchGlass(), hover: a.pal.searchGlassHover()}
-	})
-	glassSheen(row, a.pal, func(r ui.Rect) float32 {
-		if radius >= RadiusPill {
-			return min(r.W, r.H) / 2
-		}
-		return radius
 	})
 	return focused
 }

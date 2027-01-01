@@ -29,9 +29,6 @@ func TestEveryControlIsTheWindowsMaterial(t *testing.T) {
 		{"the same, under the pointer", p.queueGlassHover()},
 		{"a popover", p.glassSurface(.68, .64)},
 		{"a dialog", p.glassSurface(.78, .74)},
-		{"a search field", p.searchGlass()},
-		{"a search field under the pointer", p.searchGlassHover()},
-		{"a search field with the caret", p.searchGlassFocus()},
 	} {
 		if tc.surface.tint.A == 0 {
 			t.Errorf("%s has no tint", tc.name)
@@ -40,6 +37,32 @@ func TestEveryControlIsTheWindowsMaterial(t *testing.T) {
 		// only happens when it is drawn through the glass shader rather than filled.
 		if !tc.surface.refract {
 			t.Errorf("%s is a flat fill, not glass", tc.name)
+		}
+	}
+}
+
+// A search field is a recessed trough rather than a floating pane: search
+// filters the page instead of acting on it, so the glass is cut into the
+// surface with a darker fill, no refraction, and inset edges that sink it.
+func TestSearchFieldIsARecessedTrough(t *testing.T) {
+	for _, p := range []Palette{Dark(), Light()} {
+		for _, tc := range []struct {
+			name    string
+			surface chromeGlass
+		}{
+			{"at rest", p.searchGlass()},
+			{"under the pointer", p.searchGlassHover()},
+			{"with the caret", p.searchGlassFocus()},
+		} {
+			if tc.surface.tint.A == 0 {
+				t.Errorf("%v: search field %s has no tint", p.isLight(), tc.name)
+			}
+			if tc.surface.refract {
+				t.Errorf("%v: search field %s refracts like a floating pane", p.isLight(), tc.name)
+			}
+		}
+		if shadows := p.searchWellShadows(); len(shadows) < 2 || !shadows[0].Inset || !shadows[1].Inset {
+			t.Errorf("%v: search well needs inset shadows, got %+v", p.isLight(), shadows)
 		}
 	}
 }
