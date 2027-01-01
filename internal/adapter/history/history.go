@@ -201,7 +201,10 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		meta := ReadMetadata(a.cfg.Kind, f.path)
 		s.Model, s.Provider = meta.Model, meta.Provider
 		s.ContextUsage = meta.Context
-		s.TokenUsage = meta.TokenUsage
+		if meta.TokenUsage != nil {
+			u := UsageFromMetadata(a.cfg.Kind, meta)
+			s.TokenUsage = &u
+		}
 		if meta.Reasoning.Raw != "" || meta.Reasoning.Level != "" {
 			s.ThinkingEffort, s.ThinkingRaw = meta.Reasoning.Level, meta.Reasoning.Raw
 		}
@@ -709,8 +712,10 @@ func mapClaude(row map[string]any, n int) []core.Event {
 			tokens = usageTokens(
 				jsonCount(usage["input_tokens"]), jsonCount(usage["cache_read_input_tokens"]),
 				jsonCount(usage["cache_creation_input_tokens"]), jsonCount(usage["output_tokens"]),
-				usageReasoning(usage),
+				usageReasoning(usage), usageReportedCost(row, msg, usage),
 			)
+			provider, _ := msg["provider"].(string)
+			priceTokens(Claude, model, provider, tokens)
 		}
 	}
 	// A response's usage belongs to the whole assistant row, even when its
@@ -1106,8 +1111,9 @@ func piResponseMetadata(msg map[string]any, events []core.Event) []core.Event {
 	usage, _ := msg["usage"].(map[string]any)
 	last.Tokens = usageTokens(
 		jsonCount(usage["input"]), jsonCount(usage["cacheRead"]), jsonCount(usage["cacheWrite"]),
-		jsonCount(usage["output"]), usageReasoning(usage),
+		jsonCount(usage["output"]), usageReasoning(usage), usageReportedCost(msg, usage),
 	)
+	priceTokens(Pi, last.Model, last.Provider, last.Tokens)
 	return events
 }
 

@@ -641,22 +641,26 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 			ContextTokens *int64  `json:"context_tokens"`
 			ContextLength int64   `json:"context_length"`
 			Usage         *struct {
-				InputTokens      int    `json:"input_tokens"`
-				OutputTokens     int    `json:"output_tokens"`
-				CacheReadTokens  int    `json:"cache_read_tokens"`
-				CacheWriteTokens int    `json:"cache_write_tokens"`
-				ReasoningTokens  int    `json:"reasoning_tokens"`
-				Input            int    `json:"input"`
-				Output           int    `json:"output"`
-				Reasoning        int    `json:"reasoning"`
-				Prompt           int    `json:"prompt"`
-				Completion       int    `json:"completion"`
-				ContextUsed      *int64 `json:"context_used"`
-				ContextMax       int64  `json:"context_max"`
+				InputTokens      int      `json:"input_tokens"`
+				OutputTokens     int      `json:"output_tokens"`
+				CacheReadTokens  int      `json:"cache_read_tokens"`
+				CacheWriteTokens int      `json:"cache_write_tokens"`
+				ReasoningTokens  int      `json:"reasoning_tokens"`
+				Input            int      `json:"input"`
+				Output           int      `json:"output"`
+				Reasoning        int      `json:"reasoning"`
+				Prompt           int      `json:"prompt"`
+				Completion       int      `json:"completion"`
+				ContextUsed      *int64   `json:"context_used"`
+				ContextMax       int64    `json:"context_max"`
+				EstimatedCostUSD float64  `json:"estimated_cost_usd"`
+				ActualCostUSD    *float64 `json:"actual_cost_usd"`
 			} `json:"usage"`
-			Status        string `json:"status"`
-			Error         string `json:"error"`
-			FailureReason string `json:"failure_reason"`
+			EstimatedCostUSD float64  `json:"estimated_cost_usd"`
+			ActualCostUSD    *float64 `json:"actual_cost_usd"`
+			Status           string   `json:"status"`
+			Error            string   `json:"error"`
+			FailureReason    string   `json:"failure_reason"`
 		}
 		_ = json.Unmarshal(p.Payload, &d)
 		text := ""
@@ -707,6 +711,9 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 					In: in + d.Usage.CacheReadTokens + d.Usage.CacheWriteTokens, Out: out,
 					CacheRead: d.Usage.CacheReadTokens, CacheWrite: d.Usage.CacheWriteTokens, Reasoning: reasoning,
 				}
+			}
+			if cost, estimated, ok := hermesCost(d.Usage.ActualCostUSD, d.Usage.EstimatedCostUSD, d.ActualCostUSD, d.EstimatedCostUSD); ok && tokens != nil {
+				tokens.CostUSD, tokens.CostEstimated = cost, estimated
 			}
 		}
 		if context != nil {
@@ -870,6 +877,24 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 			w.emit(core.Notice{Session: stored, AskDone: id})
 		}
 	}
+}
+
+// hermesCost picks the spend a message.complete frame reported: actual billed
+// cost first, then estimated cost. Zero stays unknown.
+func hermesCost(actual *float64, estimated float64, outerActual *float64, outerEstimated float64) (float64, bool, bool) {
+	if actual != nil && *actual > 0 {
+		return *actual, false, true
+	}
+	if outerActual != nil && *outerActual > 0 {
+		return *outerActual, false, true
+	}
+	if estimated > 0 {
+		return estimated, true, true
+	}
+	if outerEstimated > 0 {
+		return outerEstimated, true, true
+	}
+	return 0, false, false
 }
 
 func runtimeEventID(session string, seq int64) string {

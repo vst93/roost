@@ -428,6 +428,13 @@ type sessionRow struct {
 	CacheReadTokens  int64 `json:"cache_read_tokens"`
 	CacheWriteTokens int64 `json:"cache_write_tokens"`
 	ReasoningTokens  int64 `json:"reasoning_tokens"`
+	// Cumulative spend the service's own accounting recorded. Actual cost is
+	// a billed amount; estimated cost came from its own model price table.
+	// Zero means the service had no price for the conversation's models.
+	EstimatedCostUSD float64  `json:"estimated_cost_usd"`
+	ActualCostUSD    *float64 `json:"actual_cost_usd"`
+	CostSource       string   `json:"cost_source"`
+	CostStatus       string   `json:"cost_status"`
 	// Context window readings, when the listing carries them: some gateways
 	// include the last known occupancy and window on the row itself, so a remote
 	// conversation shows its context before any websocket stats call lands.
@@ -435,6 +442,18 @@ type sessionRow struct {
 	ContextLength int64  `json:"context_length"`
 	ContextUsed   *int64 `json:"context_used"`
 	ContextMax    int64  `json:"context_max"`
+}
+
+// reportedCost is the session's spend as the service itself recorded it: an
+// actual billed amount wins over an estimate, and a zero estimate is unknown.
+func (r sessionRow) reportedCost() (usd float64, estimated, ok bool) {
+	if r.ActualCostUSD != nil && *r.ActualCostUSD > 0 {
+		return *r.ActualCostUSD, false, true
+	}
+	if r.EstimatedCostUSD > 0 {
+		return r.EstimatedCostUSD, true, true
+	}
+	return 0, false, false
 }
 
 // listPageSize is how many rows one `/api/sessions` request asks for. The
@@ -545,10 +564,14 @@ func (a *Adapter) listOnce(ctx context.Context) ([]core.Session, error) {
 			// to keep scheduled jobs out of the list a person browses.
 			Origin: r.Source,
 		}
-		if usage := (core.TokenUsage{
+		usage := core.TokenUsage{
 			Input: r.InputTokens, Output: r.OutputTokens, CacheRead: r.CacheReadTokens,
 			CacheWrite: r.CacheWriteTokens, Reasoning: r.ReasoningTokens,
-		}); !usage.Empty() {
+		}
+		if cost, estimated, ok := r.reportedCost(); ok {
+			usage.CostUSD, usage.CostEstimated, usage.CostKnown, usage.CostComplete = cost, estimated, true, true
+		}
+		if usage.HasUsage() {
 			s.TokenUsage = &usage
 		}
 		if ctx := (usageFrame{

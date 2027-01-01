@@ -405,6 +405,11 @@ func mapDSH(row map[string]any, n int) []core.Event {
 			}
 			if usage, _ := data["usage"].(map[string]any); usage != nil {
 				event.Tokens = dshUsageTokens(usage)
+				if event.Tokens != nil {
+					cost := usageReportedCost(data, msg, usage)
+					event.Tokens.CostUSD, event.Tokens.CostEstimated = cost.USD, cost.Estimated
+					priceTokens(DSH, event.Model, event.Provider, event.Tokens)
+				}
 			}
 			out = append(out, event)
 		}
@@ -507,6 +512,10 @@ func scanDSHMetadata(sc *bufio.Scanner) Metadata {
 			used := firstPositiveCount(usage["totalTokens"], usage["total_tokens"])
 			if used == 0 && tokens != nil {
 				used = int64(tokens.In + tokens.Out)
+			}
+			if tokens != nil {
+				cost := usageReportedCost(row.Data, msg, usage)
+				tokens.CostUSD, tokens.CostEstimated = cost.USD, cost.Estimated
 			}
 			meta.Tokens = tokens
 			window := firstPositiveCount(usage["modelContextWindow"], usage["model_context_window"], usage["contextWindow"], usage["context_window"])

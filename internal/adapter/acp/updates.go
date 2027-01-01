@@ -146,12 +146,16 @@ type update struct {
 	State  struct {
 		State string `json:"state"`
 	} `json:"state"`
-	Body     json.RawMessage `json:"content"`
-	Input    json.RawMessage `json:"rawInput"`
-	Output   json.RawMessage `json:"rawOutput"`
-	Used     *int64          `json:"used"`
-	Size     int64           `json:"size"`
-	Config   []configOption  `json:"configOptions"`
+	Body   json.RawMessage `json:"content"`
+	Input  json.RawMessage `json:"rawInput"`
+	Output json.RawMessage `json:"rawOutput"`
+	Used   *int64          `json:"used"`
+	Size   int64           `json:"size"`
+	Cost   *struct {
+		Amount   float64 `json:"amount"`
+		Currency string  `json:"currency"`
+	} `json:"cost"`
+	Config   []configOption `json:"configOptions"`
 	Commands []struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
@@ -301,12 +305,28 @@ func (c *connection) update(id string, u update) {
 			c.changed(s)
 		}
 	case "usage_update":
-		if u.Used == nil || *u.Used < 0 || u.Size <= 0 {
-			return
+		changed := false
+		if u.Cost != nil {
+			if usd := acpCostUSD(u.Cost.Amount, u.Cost.Currency); usd > 0 {
+				uTotal := core.TokenUsage{}
+				if s.info.TokenUsage != nil {
+					uTotal = *s.info.TokenUsage
+				}
+				if uTotal.CostUSD != usd || !uTotal.CostKnown {
+					uTotal.CostUSD, uTotal.CostKnown, uTotal.CostComplete = usd, true, true
+					s.info.TokenUsage = &uTotal
+					changed = true
+				}
+			}
 		}
-		usage := core.ContextUsage{Used: *u.Used, Size: u.Size}
-		if s.info.ContextUsage == nil || *s.info.ContextUsage != usage {
-			s.info.ContextUsage = &usage
+		if u.Used != nil && *u.Used >= 0 && u.Size > 0 {
+			usage := core.ContextUsage{Used: *u.Used, Size: u.Size}
+			if s.info.ContextUsage == nil || *s.info.ContextUsage != usage {
+				s.info.ContextUsage = &usage
+				changed = true
+			}
+		}
+		if changed {
 			c.publishSessionInfo(s)
 		}
 	case "available_commands_update":
@@ -412,4 +432,19 @@ func displayJSON(raw json.RawMessage) string {
 		return text
 	}
 	return string(raw)
+}
+
+// acpCostUSD reads the ACP Cost object ({amount, currency}). A cost in another
+// currency is not converted: roost has no exchange rate and showing a wrong
+// dollar figure would be worse than showing unavailable.
+func acpCostUSD(amount float64, currency string) float64 {
+	if amount <= 0 {
+		return 0
+	}
+	switch strings.ToUpper(strings.TrimSpace(currency)) {
+	case "", "USD":
+		return amount
+	default:
+		return 0
+	}
 }

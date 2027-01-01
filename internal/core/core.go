@@ -614,13 +614,23 @@ type ContextUsage struct {
 // TokenUsage is a session's cumulative token accounting, split into the buckets
 // providers bill. Input excludes cache reads and writes; Output includes
 // Reasoning (the thinking portion of the output), so Total counts every token
-// once: Input + Output + CacheRead + CacheWrite.
+// once: Input + Output + CacheRead + CacheWrite. CostUSD carries the amount an
+// agent or provider reported; CostEstimated marks amounts derived from the
+// agent's configured model price rather than reported directly.
 type TokenUsage struct {
-	Input      int64 `json:"input,omitempty"`
-	Output     int64 `json:"output,omitempty"`
-	CacheRead  int64 `json:"cacheRead,omitempty"`
-	CacheWrite int64 `json:"cacheWrite,omitempty"`
-	Reasoning  int64 `json:"reasoning,omitempty"`
+	Input         int64   `json:"input,omitempty"`
+	Output        int64   `json:"output,omitempty"`
+	CacheRead     int64   `json:"cacheRead,omitempty"`
+	CacheWrite    int64   `json:"cacheWrite,omitempty"`
+	Reasoning     int64   `json:"reasoning,omitempty"`
+	CostUSD       float64 `json:"costUsd,omitempty"`
+	CostEstimated bool    `json:"costEstimated,omitempty"`
+	// CostKnown reports that at least one response or agent run reported a
+	// price (or a price was configured by the agent tool for its model).
+	// CostComplete reports that every counted response had a price; false
+	// beside CostKnown means the total is partial.
+	CostKnown    bool `json:"costKnown,omitempty"`
+	CostComplete bool `json:"costComplete,omitempty"`
 }
 
 // Total is every token moved through the model, each counted once.
@@ -630,6 +640,9 @@ func (u TokenUsage) Total() int64 {
 
 // Empty reports whether the runtime reported no token movement at all.
 func (u TokenUsage) Empty() bool { return u.Total() <= 0 }
+
+// HasUsage reports whether any usage fact, tokens or cost, is present.
+func (u TokenUsage) HasUsage() bool { return !u.Empty() || u.CostKnown || u.CostUSD > 0 }
 
 // SessionUsage is optional live model, reasoning depth and context information
 // from the runtime. Every field is "what the runtime last said", so a reader
@@ -651,13 +664,16 @@ type SessionUsage struct {
 // Tokens is a turn's token accounting, shown as small metadata. In and Out are
 // the totals the turn row shows; the bucket fields preserve the provider's
 // breakdown for summing a session's consumption (In includes cache reads and
-// writes when known, Out includes reasoning).
+// writes when known, Out includes reasoning). CostUSD is the amount the agent
+// or provider reported for this turn, when it did.
 type Tokens struct {
-	In         int `json:"in,omitempty"`
-	Out        int `json:"out,omitempty"`
-	CacheRead  int `json:"cacheRead,omitempty"`
-	CacheWrite int `json:"cacheWrite,omitempty"`
-	Reasoning  int `json:"reasoning,omitempty"`
+	In            int     `json:"in,omitempty"`
+	Out           int     `json:"out,omitempty"`
+	CacheRead     int     `json:"cacheRead,omitempty"`
+	CacheWrite    int     `json:"cacheWrite,omitempty"`
+	Reasoning     int     `json:"reasoning,omitempty"`
+	CostUSD       float64 `json:"costUsd,omitempty"`
+	CostEstimated bool    `json:"costEstimated,omitempty"`
 }
 
 // Usage converts a turn's accounting into cumulative buckets without counting
@@ -673,9 +689,14 @@ func (t Tokens) Usage() TokenUsage {
 	if reasoning > output {
 		reasoning = output
 	}
-	return TokenUsage{
+	u := TokenUsage{
 		Input: input, Output: output, CacheRead: cacheRead, CacheWrite: cacheWrite, Reasoning: reasoning,
+		CostUSD: t.CostUSD, CostEstimated: t.CostEstimated,
 	}
+	if t.CostUSD > 0 {
+		u.CostKnown, u.CostComplete = true, true
+	}
+	return u
 }
 
 // AggregateTokenUsage sums the turn accounting carried by a transcript. Events
@@ -683,8 +704,10 @@ func (t Tokens) Usage() TokenUsage {
 func AggregateTokenUsage(events []Event, preview *Event) (TokenUsage, bool) {
 	var total TokenUsage
 	seen := map[string]bool{}
+	counted, priced := 0, 0
+	estimated := false
 	add := func(e Event) {
-		if e.Streaming || e.Tokens == nil || (e.Tokens.In == 0 && e.Tokens.Out == 0) {
+		if e.Streaming || e.Tokens == nil || (e.Tokens.In == 0 && e.Tokens.Out == 0 && e.Tokens.CostUSD <= 0) {
 			return
 		}
 		if e.ID != "" {
@@ -699,6 +722,14 @@ func AggregateTokenUsage(events []Event, preview *Event) (TokenUsage, bool) {
 		total.CacheRead += u.CacheRead
 		total.CacheWrite += u.CacheWrite
 		total.Reasoning += u.Reasoning
+		total.CostUSD += u.CostUSD
+		counted++
+		if u.CostKnown {
+			priced++
+			if u.CostEstimated {
+				estimated = true
+			}
+		}
 	}
 	for _, e := range events {
 		add(e)
@@ -706,7 +737,12 @@ func AggregateTokenUsage(events []Event, preview *Event) (TokenUsage, bool) {
 	if preview != nil {
 		add(*preview)
 	}
-	return total, !total.Empty()
+	if counted > 0 && priced > 0 {
+		total.CostKnown = true
+		total.CostEstimated = estimated
+		total.CostComplete = priced == counted
+	}
+	return total, total.HasUsage()
 }
 
 // AskKind is what a pending request wants from the person.

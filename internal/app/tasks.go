@@ -3294,7 +3294,8 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "d:%s:%s:%d;", t.detail.ID, t.detail.State, t.detail.Revision)
 		fmt.Fprintf(&b, "tu:%t:", !t.usageExpanded)
 		if u := t.detail.Usage; u != nil {
-			fmt.Fprintf(&b, "%d/%d/%d/%d/%d", u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning)
+			fmt.Fprintf(&b, "%d/%d/%d/%d/%d:%.6f:%t:%t:%t", u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Reasoning,
+				u.CostUSD, u.CostKnown, u.CostComplete, u.CostEstimated)
 		}
 		if c := t.detail.UsageCostUSD; c != nil {
 			fmt.Fprintf(&b, ":%.6f", *c)

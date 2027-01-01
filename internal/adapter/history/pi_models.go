@@ -66,6 +66,60 @@ type ModelPriceTier struct {
 	CacheWrite       float64 `json:"cacheWrite"`
 }
 
+// modelPriceJSON is the wire shape agent catalogs use. Covers both spellings
+// agents write: Pi/magpie's cacheRead/cacheWrite and Codex/other catalogs'
+// cache_read/cache_write; tiers likewise use inputTokensAbove or above.
+type modelPriceJSON struct {
+	Input           float64 `json:"input"`
+	Output          float64 `json:"output"`
+	CacheRead       float64 `json:"cacheRead"`
+	CacheWrite      float64 `json:"cacheWrite"`
+	CacheReadSnake  float64 `json:"cache_read"`
+	CacheWriteSnake float64 `json:"cache_write"`
+	Tiers           []struct {
+		InputTokensAbove int64   `json:"inputTokensAbove"`
+		Above            int64   `json:"above"`
+		Input            float64 `json:"input"`
+		Output           float64 `json:"output"`
+		CacheRead        float64 `json:"cacheRead"`
+		CacheWrite       float64 `json:"cacheWrite"`
+		CacheReadSnake   float64 `json:"cache_read"`
+		CacheWriteSnake  float64 `json:"cache_write"`
+	} `json:"tiers"`
+}
+
+func (raw *modelPriceJSON) price() *ModelPrice {
+	if raw == nil {
+		return nil
+	}
+	cacheRead, cacheWrite := raw.CacheRead, raw.CacheWrite
+	if cacheRead == 0 {
+		cacheRead = raw.CacheReadSnake
+	}
+	if cacheWrite == 0 {
+		cacheWrite = raw.CacheWriteSnake
+	}
+	p := &ModelPrice{Input: raw.Input, Output: raw.Output, CacheRead: cacheRead, CacheWrite: cacheWrite}
+	for _, tier := range raw.Tiers {
+		above := tier.InputTokensAbove
+		if above == 0 {
+			above = tier.Above
+		}
+		tCacheRead, tCacheWrite := tier.CacheRead, tier.CacheWrite
+		if tCacheRead == 0 {
+			tCacheRead = tier.CacheReadSnake
+		}
+		if tCacheWrite == 0 {
+			tCacheWrite = tier.CacheWriteSnake
+		}
+		p.Tiers = append(p.Tiers, ModelPriceTier{
+			InputTokensAbove: above, Input: tier.Input, Output: tier.Output,
+			CacheRead: tCacheRead, CacheWrite: tCacheWrite,
+		})
+	}
+	return p
+}
+
 func (p ModelPrice) empty() bool {
 	return p.Input == 0 && p.Output == 0 && p.CacheRead == 0 && p.CacheWrite == 0 && len(p.Tiers) == 0
 }
@@ -364,14 +418,14 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 		ContextWindow    int64                      `json:"contextWindow"`
 		Reasoning        bool                       `json:"reasoning"`
 		ThinkingLevelMap map[string]json.RawMessage `json:"thinkingLevelMap"`
-		Cost             *ModelPrice                `json:"cost"`
+		Cost             *modelPriceJSON            `json:"cost"`
 	}
 	type piOverrideFile struct {
 		Name             string                     `json:"name"`
 		ContextWindow    int64                      `json:"contextWindow"`
 		Reasoning        *bool                      `json:"reasoning"`
 		ThinkingLevelMap map[string]json.RawMessage `json:"thinkingLevelMap"`
-		Cost             *ModelPrice                `json:"cost"`
+		Cost             *modelPriceJSON            `json:"cost"`
 	}
 	var file struct {
 		Providers map[string]struct {
@@ -395,7 +449,7 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 		for _, m := range provider.Models {
 			window := m.ContextWindow
 			name, reasoning, levels := m.Name, m.Reasoning, m.ThinkingLevelMap
-			price := m.Cost
+			price := m.Cost.price()
 			override, hasOverride := provider.ModelOverrides[m.ID]
 			if hasOverride {
 				if override.ContextWindow > 0 {
@@ -411,7 +465,7 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 					levels = override.ThinkingLevelMap
 				}
 				if override.Cost != nil {
-					price = override.Cost
+					price = override.Cost.price()
 				}
 			}
 			if m.ID != "" {
@@ -441,9 +495,9 @@ func parsePiModelsJSON(data []byte) *piCatalog {
 					models[modelID] = override.ContextWindow
 				}
 			}
-			if override.Cost != nil && !override.Cost.empty() {
+			if p := override.Cost.price(); p != nil && !p.empty() {
 				if _, exists := prices[modelID]; !exists {
-					prices[modelID] = *override.Cost
+					prices[modelID] = *p
 				}
 			}
 		}
@@ -464,9 +518,10 @@ func parsePiFlatModels(data []byte) *piCatalog {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	var file struct {
 		Models []struct {
-			ID            string      `json:"id"`
-			ContextWindow int64       `json:"contextWindow"`
-			Cost          *ModelPrice `json:"cost"`
+			ID            string          `json:"id"`
+			Slug          string          `json:"slug"`
+			ContextWindow int64           `json:"contextWindow"`
+			Cost          *modelPriceJSON `json:"cost"`
 		} `json:"models"`
 	}
 	if json.Unmarshal(data, &file) != nil {
@@ -475,14 +530,18 @@ func parsePiFlatModels(data []byte) *piCatalog {
 	models := map[string]int64{}
 	prices := map[string]ModelPrice{}
 	for _, m := range file.Models {
-		if m.ID == "" {
+		id := m.ID
+		if id == "" {
+			id = m.Slug
+		}
+		if id == "" {
 			continue
 		}
 		if m.ContextWindow > 0 {
-			models[m.ID] = m.ContextWindow
+			models[id] = m.ContextWindow
 		}
-		if m.Cost != nil && !m.Cost.empty() {
-			prices[m.ID] = *m.Cost
+		if p := m.Cost.price(); p != nil && !p.empty() {
+			prices[id] = *p
 		}
 	}
 	if len(models) == 0 && len(prices) == 0 {
@@ -499,9 +558,9 @@ func parsePiModelsStore(data []byte) *piCatalog {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	var file map[string]struct {
 		Models []struct {
-			ID            string      `json:"id"`
-			ContextWindow int64       `json:"contextWindow"`
-			Cost          *ModelPrice `json:"cost"`
+			ID            string          `json:"id"`
+			ContextWindow int64           `json:"contextWindow"`
+			Cost          *modelPriceJSON `json:"cost"`
 		} `json:"models"`
 	}
 	if json.Unmarshal(data, &file) != nil {
@@ -518,8 +577,8 @@ func parsePiModelsStore(data []byte) *piCatalog {
 			if m.ContextWindow > 0 {
 				models[m.ID] = m.ContextWindow
 			}
-			if m.Cost != nil && !m.Cost.empty() {
-				prices[m.ID] = *m.Cost
+			if p := m.Cost.price(); p != nil && !p.empty() {
+				prices[m.ID] = *p
 			}
 		}
 		if len(models) > 0 {

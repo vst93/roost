@@ -365,6 +365,50 @@ func (c *connection) removeChildren(parent string) {
 	}
 }
 
+// applyPromptUsage folds a session/prompt response's cumulative token usage
+// (and an optional cost extension some peers attach) into the session.
+func (c *connection) applyPromptUsage(s *session, usage *struct {
+	InputTokens       int64 `json:"inputTokens"`
+	OutputTokens      int64 `json:"outputTokens"`
+	ThoughtTokens     int64 `json:"thoughtTokens"`
+	CachedReadTokens  int64 `json:"cachedReadTokens"`
+	CachedWriteTokens int64 `json:"cachedWriteTokens"`
+}, cost *struct {
+	Amount   float64 `json:"amount"`
+	Currency string  `json:"currency"`
+}) {
+	if s == nil || (usage == nil && cost == nil) {
+		return
+	}
+	current := core.TokenUsage{}
+	if s.info.TokenUsage != nil {
+		current = *s.info.TokenUsage
+	}
+	if usage != nil {
+		cachedRead, cachedWrite := usage.CachedReadTokens, usage.CachedWriteTokens
+		input := usage.InputTokens - cachedRead - cachedWrite
+		if input < 0 {
+			input = 0
+		}
+		reasoning := usage.ThoughtTokens
+		if reasoning > usage.OutputTokens {
+			reasoning = usage.OutputTokens
+		}
+		current.Input, current.Output = input, usage.OutputTokens
+		current.CacheRead, current.CacheWrite, current.Reasoning = cachedRead, cachedWrite, reasoning
+	}
+	if cost != nil {
+		if usd := acpCostUSD(cost.Amount, cost.Currency); usd > 0 {
+			current.CostUSD, current.CostKnown, current.CostComplete = usd, true, true
+		}
+	}
+	if !current.HasUsage() {
+		return
+	}
+	s.info.TokenUsage = &current
+	c.publishSessionInfo(s)
+}
+
 func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	c, err := a.current()
 	if err != nil {
@@ -404,11 +448,27 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	// A prompt response ends the turn and can wait for the user to answer.
 	// Keep its lifetime on the connection rather than the composer timeout.
 	go func() {
-		err := wait(context.Background(), nil)
+		var result struct {
+			Usage *struct {
+				InputTokens       int64 `json:"inputTokens"`
+				OutputTokens      int64 `json:"outputTokens"`
+				ThoughtTokens     int64 `json:"thoughtTokens"`
+				CachedReadTokens  int64 `json:"cachedReadTokens"`
+				CachedWriteTokens int64 `json:"cachedWriteTokens"`
+			} `json:"usage"`
+			Cost *struct {
+				Amount   float64 `json:"amount"`
+				Currency string  `json:"currency"`
+			} `json:"cost"`
+		}
+		err := wait(context.Background(), &result)
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		s.running = false
 		s.finishChunk()
+		if err == nil {
+			c.applyPromptUsage(s, result.Usage, result.Cost)
+		}
 		if err != nil {
 			s.append(core.Event{Kind: core.EventError, Role: core.RoleSystem, Text: err.Error()})
 		}

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vst93/roost/internal/core"
 )
 
 // ACP (Agent Client Protocol) is the generic transport for coding agents that
@@ -450,6 +452,25 @@ func applyACPModel(ctx context.Context, w *acpWire, sessionID, model string, opt
 	return nil
 }
 
+type acpPromptUsage struct {
+	InputTokens       int64 `json:"inputTokens"`
+	OutputTokens      int64 `json:"outputTokens"`
+	ThoughtTokens     int64 `json:"thoughtTokens"`
+	CachedReadTokens  int64 `json:"cachedReadTokens"`
+	CachedWriteTokens int64 `json:"cachedWriteTokens"`
+}
+
+type acpPromptCost struct {
+	Amount   float64 `json:"amount"`
+	Currency string  `json:"currency"`
+}
+
+type acpPromptResult struct {
+	StopReason string          `json:"stopReason"`
+	Usage      *acpPromptUsage `json:"usage"`
+	Cost       *acpPromptCost  `json:"cost"`
+}
+
 type acpRunState struct {
 	mu        sync.Mutex
 	sessionID string
@@ -458,6 +479,7 @@ type acpRunState struct {
 	current   strings.Builder
 	last      string
 	errText   string
+	usage     core.TokenUsage
 }
 
 func (s *acpRunState) begin(sessionID string) {
@@ -467,6 +489,7 @@ func (s *acpRunState) begin(sessionID string) {
 	s.lastMsgID, s.last = "", ""
 	s.current.Reset()
 	s.errText = ""
+	s.usage = core.TokenUsage{}
 }
 
 func (s *acpRunState) setErr(text string) {
@@ -492,6 +515,53 @@ func (s *acpRunState) reply() string {
 	return s.last
 }
 
+func (s *acpRunState) recordPromptResult(result *acpPromptResult) {
+	if result == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if result.Usage != nil {
+		cachedRead, cachedWrite := result.Usage.CachedReadTokens, result.Usage.CachedWriteTokens
+		input := result.Usage.InputTokens - cachedRead - cachedWrite
+		if input < 0 {
+			input = 0
+		}
+		reasoning := result.Usage.ThoughtTokens
+		if reasoning > result.Usage.OutputTokens {
+			reasoning = result.Usage.OutputTokens
+		}
+		s.usage.Input, s.usage.Output = input, result.Usage.OutputTokens
+		s.usage.CacheRead, s.usage.CacheWrite, s.usage.Reasoning = cachedRead, cachedWrite, reasoning
+	}
+	if result.Cost != nil {
+		if usd := acpCostUSD(result.Cost.Amount, result.Cost.Currency); usd > 0 {
+			s.usage.CostUSD, s.usage.CostKnown, s.usage.CostComplete = usd, true, true
+		}
+	}
+}
+
+func (s *acpRunState) tokenUsage() *TokenUsage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.usage.HasUsage() {
+		return nil
+	}
+	u := TokenUsage{}.fromCore(s.usage)
+	return &u
+}
+
+func (s *acpRunState) recordPromptUsage(u *TokenUsage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u == nil {
+		return
+	}
+	s.usage = u.coreUsage()
+	s.usage.CostKnown = u.CostKnown
+	s.usage.CostComplete = u.CostComplete
+}
+
 func (s *acpRunState) notification(method string, params json.RawMessage) {
 	if method != "session/update" {
 		return
@@ -502,6 +572,10 @@ func (s *acpRunState) notification(method string, params json.RawMessage) {
 			Type      string          `json:"sessionUpdate"`
 			MessageID string          `json:"messageId"`
 			Content   json.RawMessage `json:"content"`
+			Cost      *struct {
+				Amount   float64 `json:"amount"`
+				Currency string  `json:"currency"`
+			} `json:"cost"`
 		} `json:"update"`
 	}
 	if json.Unmarshal(params, &body) != nil {
@@ -510,6 +584,14 @@ func (s *acpRunState) notification(method string, params json.RawMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.active || (s.sessionID != "" && body.SessionID != s.sessionID) {
+		return
+	}
+	if body.Update.Type == "usage_update" {
+		if body.Update.Cost != nil {
+			if usd := acpCostUSD(body.Update.Cost.Amount, body.Update.Cost.Currency); usd > 0 {
+				s.usage.CostUSD, s.usage.CostKnown, s.usage.CostComplete = usd, true, true
+			}
+		}
 		return
 	}
 	if body.Update.Type != "agent_message_chunk" {
@@ -582,10 +664,10 @@ func (s *acpRunState) request(w *acpWire, id json.RawMessage, method string, par
 	}
 }
 
-func (m *Module) runACPAgent(ctx context.Context, run *Run, task Task, sp Space, kind, model, args, prompt, delta, resumeID string) (string, string, error) {
+func (m *Module) runACPAgent(ctx context.Context, run *Run, task Task, sp Space, kind, model, args, prompt, delta, resumeID string) (string, string, *TokenUsage, error) {
 	tr, err := openACPTransport(ctx, kind, args, run.Workspace.Path)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	defer tr.Close()
 	w := newACPWire(tr)
@@ -614,10 +696,10 @@ func (m *Module) runACPAgent(ctx context.Context, run *Run, task Task, sp Space,
 		"clientInfo":         map[string]string{"name": "roost", "version": "0.3.0"},
 		"clientCapabilities": map[string]any{},
 	}, &init); err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	if init.ProtocolVersion != 1 {
-		return "", "", fmt.Errorf("ACP protocol version %d is incompatible with version 1", init.ProtocolVersion)
+		return "", "", nil, fmt.Errorf("ACP protocol version %d is incompatible with version 1", init.ProtocolVersion)
 	}
 
 	sessionID := ""
@@ -646,15 +728,15 @@ func (m *Module) runACPAgent(ctx context.Context, run *Run, task Task, sp Space,
 		if err := w.call(ctx, "session/new", map[string]any{
 			"cwd": run.Workspace.Path, "mcpServers": []any{},
 		}, &reply); err != nil {
-			return "", "", err
+			return "", "", nil, err
 		}
 		if reply.SessionID == "" {
-			return "", "", errors.New("ACP returned no session ID")
+			return "", "", nil, errors.New("ACP returned no session ID")
 		}
 		sessionID, configOptions = reply.SessionID, reply.Config
 	}
 	if err := applyACPModel(ctx, w, sessionID, model, configOptions); err != nil {
-		return sessionID, "", err
+		return sessionID, "", state.tokenUsage(), err
 	}
 
 	if resumeID != "" && sessionID == resumeID && strings.TrimSpace(delta) != "" {
@@ -665,10 +747,7 @@ func (m *Module) runACPAgent(ctx context.Context, run *Run, task Task, sp Space,
 		"sessionId": sessionID,
 		"prompt":    []map[string]any{{"type": "text", "text": prompt}},
 	}
-	type promptResult struct {
-		StopReason string `json:"stopReason"`
-	}
-	var result promptResult
+	var result acpPromptResult
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- w.call(ctx, "session/prompt", params, &result)
@@ -677,36 +756,37 @@ func (m *Module) runACPAgent(ctx context.Context, run *Run, task Task, sp Space,
 	case err = <-errCh:
 	case <-ctx.Done():
 		_ = w.notify("session/cancel", map[string]any{"sessionId": sessionID})
-		return sessionID, "", ctx.Err()
+		return sessionID, "", state.tokenUsage(), ctx.Err()
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			return sessionID, "", ctx.Err()
+			return sessionID, "", state.tokenUsage(), ctx.Err()
 		}
-		return sessionID, "", err
+		return sessionID, "", state.tokenUsage(), err
 	}
+	state.recordPromptResult(&result)
 	if text := state.error(); text != "" {
-		return sessionID, "", errors.New(text)
+		return sessionID, "", state.tokenUsage(), errors.New(text)
 	}
 	switch strings.ToLower(strings.TrimSpace(result.StopReason)) {
 	case "refusal":
 		if state.reply() == "" {
-			return sessionID, "", errors.New("ACP agent refused the task")
+			return sessionID, "", state.tokenUsage(), errors.New("ACP agent refused the task")
 		}
 	case "cancelled":
-		return sessionID, "", errors.New("ACP agent cancelled the task")
+		return sessionID, "", state.tokenUsage(), errors.New("ACP agent cancelled the task")
 	case "error", "failed":
 		if text := strings.TrimSpace(state.error()); text != "" {
-			return sessionID, "", errors.New(text)
+			return sessionID, "", state.tokenUsage(), errors.New(text)
 		}
-		return sessionID, "", errors.New("ACP agent reported an error and stopped")
+		return sessionID, "", state.tokenUsage(), errors.New("ACP agent reported an error and stopped")
 	}
 	// Best-effort close so persisted sessions flush; peers without the method
 	// simply ignore it.
 	closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	_ = w.call(closeCtx, "session/close", map[string]any{"sessionId": sessionID}, nil)
 	cancel()
-	return sessionID, state.reply(), nil
+	return sessionID, state.reply(), state.tokenUsage(), nil
 }
 
 // executeACPRun runs one DSH or generic ACP task run to completion and feeds
@@ -742,7 +822,10 @@ func (m *Module) executeACPRun(ctx context.Context, run *Run, task Task, sp Spac
 	if resumeID != "" && prompt != fullPrompt {
 		delta = prompt
 	}
-	sessionID, reply, err := m.runACPAgent(runCtx, run, task, sp, kind, model, args, fullPrompt, delta, resumeID)
+	sessionID, reply, usage, err := m.runACPAgent(runCtx, run, task, sp, kind, model, args, fullPrompt, delta, resumeID)
+	if usage != nil {
+		run.Usage = usage
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return
@@ -778,4 +861,18 @@ func (m *Module) executeACPRun(ctx context.Context, run *Run, task Task, sp Spac
 	}
 	m.recordReplyText(ctx, run, task, reply)
 	m.finishRun(ctx, run)
+}
+
+// acpCostUSD reads an ACP Cost object ({amount, currency}). A cost in another
+// currency is not converted: roost has no exchange rate.
+func acpCostUSD(amount float64, currency string) float64 {
+	if amount <= 0 {
+		return 0
+	}
+	switch strings.ToUpper(strings.TrimSpace(currency)) {
+	case "", "USD":
+		return amount
+	default:
+		return 0
+	}
 }

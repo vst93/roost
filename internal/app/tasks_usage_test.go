@@ -2,13 +2,11 @@ package app
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/tasks"
 	"github.com/vst93/roost/internal/view"
 )
@@ -65,44 +63,42 @@ func TestTaskDetailShowsAndCollapsesTokenUsage(t *testing.T) {
 	}
 }
 
-func TestTaskDetailShowsEstimatedCostWhenPricesConfigured(t *testing.T) {
+func TestTaskDetailShowsAgentReportedCost(t *testing.T) {
 	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", State: tasks.RunDone}}, nil)
-	usage := core.TokenUsage{Input: 1000, Output: 400, CacheRead: 5000, CacheWrite: 200, Reasoning: 100}
+	usage := core.TokenUsage{
+		Input: 1000, Output: 400, CacheRead: 5000, CacheWrite: 200, Reasoning: 100,
+		CostUSD: 0.0024, CostKnown: true, CostComplete: true,
+	}
 	a.tasks.detail.Usage = &usage
-	a.setSettings(func(st *store.Settings) {
-		st.TokenPricing = store.TokenPricing{Input: 1, Output: 2, CacheRead: 0.1, CacheWrite: 0.5}
-	})
 	tt := ui.NewTester(a.View, 1240, 900)
 	tt.Frame()
-	// (1000*1 + 400*2 + 5000*0.1 + 200*0.5) / 1e6 = 0.0024
 	if !tt.HasText("$0.0024") {
-		t.Fatalf("task usage lacks estimated cost $0.0024: %v", tt.Texts())
+		t.Fatalf("task usage lacks reported cost $0.0024: %v", tt.Texts())
+	}
+	if err := tt.Click(S("tasks.usage")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(S("tasks.usage.cost") + ": $0.0024") {
+		t.Fatalf("task usage lacks the cost label: %v", tt.Texts())
 	}
 }
 
-func TestTokenPricingCostAndParsing(t *testing.T) {
-	p := store.TokenPricing{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75}
-	cost, ok := p.Cost(core.TokenUsage{Input: 1_000_000, Output: 1_000_000, CacheRead: 1_000_000, CacheWrite: 1_000_000})
-	if !ok || math.Abs(cost-22.05) > 1e-9 {
-		t.Fatalf("cost = %v ok=%v, want 22.05", cost, ok)
+func TestTaskDetailMarksCostUnavailableWithoutPrice(t *testing.T) {
+	a := detailTestApp(t, tasks.StateReview, []tasks.Run{{ID: "r1", State: tasks.RunDone}}, nil)
+	usage := core.TokenUsage{Input: 1000, Output: 400}
+	a.tasks.detail.Usage = &usage
+	tt := ui.NewTester(a.View, 1240, 900)
+	tt.Frame()
+	if !tt.HasText(S("tasks.usage.costUnavailable")) {
+		t.Fatalf("unpriced task usage lacks unavailable mark: %v", tt.Texts())
 	}
-	if _, ok := (store.TokenPricing{}).Cost(core.TokenUsage{Input: 1}); ok {
-		t.Fatal("zero pricing should report no cost")
-	}
-	for raw, want := range map[string]float64{"": 0, " 1.25 ": 1.25, "0": 0} {
-		got, valid := parsePriceField(raw)
-		if !valid || got != want {
-			t.Fatalf("parsePriceField(%q) = %v, %v; want %v", raw, got, valid, want)
-		}
-	}
-	for _, raw := range []string{"-1", "abc", "NaN", "Inf"} {
-		if _, valid := parsePriceField(raw); valid {
-			t.Fatalf("parsePriceField(%q) should be invalid", raw)
-		}
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), "$") {
+		t.Fatalf("unpriced task showed a dollar amount: %v", tt.Texts())
 	}
 }
 
-func TestSettingsShowsTokenPricingFields(t *testing.T) {
+func TestSettingsNoLongerShowsTokenPricingFields(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
 	a.platform = "linux"
@@ -111,10 +107,9 @@ func TestSettingsShowsTokenPricingFields(t *testing.T) {
 	tt.Frame()
 	for _, key := range []string{
 		"settings.tokenPricing", "settings.tokenPricingInput", "settings.tokenPricingOutput",
-		"settings.tokenPricingCacheRead", "settings.tokenPricingCacheWrite",
 	} {
-		if !tt.HasText(S(key)) {
-			t.Fatalf("general settings lacks %q: %v", S(key), tt.Texts())
+		if tt.HasText(key) {
+			t.Fatalf("general settings still shows %q: %v", key, tt.Texts())
 		}
 	}
 }

@@ -66,7 +66,10 @@ func ProbeFile(ctx context.Context, kind Kind, path string, mod time.Time, head,
 	meta := ReadMetadataTail(kind, tail)
 	s.Model, s.Provider = meta.Model, meta.Provider
 	s.ContextUsage = meta.Context
-	s.TokenUsage = meta.TokenUsage
+	if meta.TokenUsage != nil {
+		u := UsageFromMetadata(kind, meta)
+		s.TokenUsage = &u
+	}
 	if meta.Reasoning.Raw != "" || meta.Reasoning.Level != "" {
 		s.ThinkingEffort, s.ThinkingRaw = meta.Reasoning.Level, meta.Reasoning.Raw
 	}

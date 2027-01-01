@@ -138,7 +138,7 @@ func TestRunUsagePersistsAndDetailAggregatesIt(t *testing.T) {
 
 func TestCodexSessionUsageUsesCumulativeMetadataAndPrice(t *testing.T) {
 	catalogDir := t.TempDir()
-	t.Setenv("PI_CODING_AGENT_DIR", catalogDir)
+	t.Setenv("CODEX_HOME", catalogDir)
 	if err := os.WriteFile(filepath.Join(catalogDir, "models.json"), []byte(`{
   "providers": {"openai": {"models": [
     {"id": "gpt-5-codex", "contextWindow": 200000, "cost": {"input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5}}
@@ -164,5 +164,16 @@ func TestCodexSessionUsageUsesCumulativeMetadataAndPrice(t *testing.T) {
 	wantCost := (750*2.0 + 300*10.0 + 200*0.1 + 50*2.5) / 1e6
 	if math.Abs(got.CostUSD-wantCost) > 1e-9 {
 		t.Fatalf("cost = %v, want %v", got.CostUSD, wantCost)
+	}
+}
+
+func TestTaskTokenUsageUsesStoredSnapshotForACPRunCost(t *testing.T) {
+	runs := []Run{{
+		ID: "r1", Session: SessionRef{Source: "acp", Agent: "acp", Session: "sess-1"},
+		Usage: &TokenUsage{Input: 100, Output: 20, CostUSD: 0.12, CostKnown: true, CostComplete: true},
+	}}
+	got := taskTokenUsage(context.Background(), runs)
+	if got == nil || got.CostUSD != 0.12 || !got.CostKnown || !got.CostComplete {
+		t.Fatalf("task usage = %+v, want stored ACP cost 0.12", got)
 	}
 }

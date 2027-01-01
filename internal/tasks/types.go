@@ -198,11 +198,11 @@ type Task struct {
 	// available, writes ignore it, and zero is omitted.
 	HasChanges bool `json:"has_changes,omitempty"`
 	// Usage is the task's cumulative token accounting across its distinct
-	// agent sessions, filled by task detail reads. Writes ignore it.
+	// agent sessions, filled by task detail reads. Its cost fields carry the
+	// amount the agents reported or their own model catalogs configured.
 	Usage *core.TokenUsage `json:"usage,omitempty"`
-	// UsageCostUSD is the estimated task cost from the server's locally
-	// configured model prices, when known. Read-only; clients with their own
-	// token price settings prefer those.
+	// UsageCostUSD is kept for older clients: the same reported or estimated
+	// cost Usage.CostUSD carries, when known. Read-only.
 	UsageCostUSD *float64  `json:"usage_cost_usd,omitempty"`
 	Revision     int64     `json:"revision"`
 	CreatedAt    time.Time `json:"created_at"`
@@ -212,14 +212,18 @@ type Task struct {
 // TokenUsage is a run's cumulative token accounting snapshot, split into the
 // buckets providers bill. Input excludes cache reads and writes; Output
 // includes Reasoning, so total() counts every token once. CostUSD is the
-// estimated spend when the server's model catalog had prices configured.
+// amount the agent reported or its own model catalog configured, with
+// CostKnown/CostComplete saying whether that figure covers the whole snapshot.
 type TokenUsage struct {
-	Input      int64   `json:"input,omitempty"`
-	Output     int64   `json:"output,omitempty"`
-	CacheRead  int64   `json:"cache_read,omitempty"`
-	CacheWrite int64   `json:"cache_write,omitempty"`
-	Reasoning  int64   `json:"reasoning,omitempty"`
-	CostUSD    float64 `json:"cost_usd,omitempty"`
+	Input         int64   `json:"input,omitempty"`
+	Output        int64   `json:"output,omitempty"`
+	CacheRead     int64   `json:"cache_read,omitempty"`
+	CacheWrite    int64   `json:"cache_write,omitempty"`
+	Reasoning     int64   `json:"reasoning,omitempty"`
+	CostUSD       float64 `json:"cost_usd,omitempty"`
+	CostEstimated bool    `json:"cost_estimated,omitempty"`
+	CostKnown     bool    `json:"cost_known,omitempty"`
+	CostComplete  bool    `json:"cost_complete,omitempty"`
 }
 
 func (u TokenUsage) total() int64 {
@@ -227,24 +231,68 @@ func (u TokenUsage) total() int64 {
 }
 
 func (u TokenUsage) empty() bool {
-	return u.total() <= 0 && u.Reasoning <= 0 && u.CostUSD <= 0
+	return u.total() <= 0 && u.Reasoning <= 0 && u.CostUSD <= 0 && !u.CostKnown
 }
 
 func (u TokenUsage) coreUsage() core.TokenUsage {
+	known := u.CostKnown || u.CostUSD > 0
+	complete := u.CostComplete
+	if !u.CostKnown && u.CostUSD > 0 {
+		complete = true
+	}
 	return core.TokenUsage{
 		Input: u.Input, Output: u.Output,
 		CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
 		Reasoning: u.Reasoning,
+		CostUSD:   u.CostUSD, CostEstimated: u.CostEstimated,
+		CostKnown: known, CostComplete: known && complete,
 	}
 }
 
 func (u *TokenUsage) add(v TokenUsage) {
+	hadTokens := u.total() > 0 || u.Reasoning > 0
+	hadKnown := u.CostKnown
+	hadComplete := u.CostComplete
+	vKnown := v.CostKnown || v.CostUSD > 0
+	vComplete := v.CostComplete
+	if !v.CostKnown && v.CostUSD > 0 {
+		vComplete = true
+	}
+	hasTokens := v.total() > 0 || v.Reasoning > 0
 	u.Input += v.Input
 	u.Output += v.Output
 	u.CacheRead += v.CacheRead
 	u.CacheWrite += v.CacheWrite
 	u.Reasoning += v.Reasoning
 	u.CostUSD += v.CostUSD
+	switch {
+	case vKnown && !hadKnown:
+		u.CostComplete = vComplete && !hadTokens
+	case vKnown && hadKnown:
+		u.CostComplete = hadComplete && vComplete
+	case !vKnown && hadTokens && hasTokens:
+		u.CostComplete = false
+	}
+	if vKnown {
+		u.CostKnown = true
+	}
+	if v.CostEstimated {
+		u.CostEstimated = true
+	}
+}
+
+// fromCore converts a core usage reading into the persisted snapshot.
+func (u TokenUsage) fromCore(c core.TokenUsage) TokenUsage {
+	known := c.CostKnown || c.CostUSD > 0
+	complete := c.CostComplete
+	if !c.CostKnown && c.CostUSD > 0 {
+		complete = true
+	}
+	return TokenUsage{
+		Input: c.Input, Output: c.Output, CacheRead: c.CacheRead, CacheWrite: c.CacheWrite,
+		Reasoning: c.Reasoning, CostUSD: c.CostUSD, CostEstimated: c.CostEstimated,
+		CostKnown: known, CostComplete: known && complete,
+	}
 }
 
 // RunState is where a dispatched run sits in its lifecycle.
