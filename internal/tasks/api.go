@@ -437,6 +437,12 @@ func newHandler(st *Store, mod *Module) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"acked": acked})
 	})
+	mux.HandleFunc("/task-hygiene", func(w http.ResponseWriter, r *http.Request) {
+		hygieneHandler(st, mod, w, r)
+	})
+	mux.HandleFunc("/task-hygiene/", func(w http.ResponseWriter, r *http.Request) {
+		hygieneHandler(st, mod, w, r)
+	})
 	registerTaskRoutes(mux, st, mod)
 	mux.HandleFunc("/tasks/{id}/changes", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

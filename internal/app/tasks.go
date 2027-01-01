@@ -394,6 +394,13 @@ type tasksOverview struct {
 	inboxCounts tasks.InboxCounts
 	inboxErr    string
 	inboxBusy   bool
+	// Git hygiene view: unmerged branches and worktrees read from every task
+	// space repository, plus per-branch merge outcomes for this visit.
+	hygiene        *tasks.HygieneReport
+	hygieneErr     string
+	hygieneLoading bool
+	hygieneResults map[string]tasks.HygieneMergeResult
+	hygieneScroll  *ui.ScrollState
 	// host is the scheduler status of the selected environment; nil when its
 	// read failed.
 	host     *tasks.Host
@@ -1048,6 +1055,12 @@ func (a *App) backTasks() {
 		return
 	}
 	switch {
+	case t.view == "hygiene" && t.task == "" && !t.creating:
+		t.view = t.spaceView
+		if t.view == "" || t.view == "hygiene" {
+			t.view = "board"
+		}
+		a.refresh()
 	case t.duplicate != nil && t.duplicate.open && !t.duplicate.busy:
 		a.closeTaskDuplicate()
 	case t.af != nil && !t.af.busy:
@@ -1114,7 +1127,7 @@ func (a *App) selectTasksView(view string) {
 	if t == nil || view == t.view {
 		return
 	}
-	if t.view != "queue" && t.view != "inbox" {
+	if t.view != "queue" && t.view != "inbox" && t.view != "hygiene" {
 		t.spaceView = t.view
 	}
 	t.pendingSession = nil
@@ -1129,7 +1142,7 @@ func (a *App) selectTasksSpace(id string) {
 	if t == nil {
 		return
 	}
-	if t.view == "inbox" || t.view == "queue" {
+	if t.view == "inbox" || t.view == "queue" || t.view == "hygiene" {
 		t.view = t.spaceView
 		if t.view == "" {
 			t.view = "board"
@@ -1285,6 +1298,8 @@ func (a *App) refreshTasks() {
 	queueView := view == "queue"
 	listView := view == "list"
 	boardView := view == "board"
+	hygieneView := view == "hygiene"
+	t.hygieneLoading = hygieneView
 	prevRuns := t.queueRuns
 	prevSeen := t.cardRunsSeen
 	skipCardRefresh := t.task != ""
@@ -1319,7 +1334,17 @@ func (a *App) refreshTasks() {
 		if queueView {
 			explain = make(map[string]tasks.TaskExplain)
 		}
-		if spacesErr == nil && space != "" {
+		var hygiene *tasks.HygieneReport
+		var hygieneErr error
+		if hygieneView {
+			report, herr := cl.HygieneReport(ctx)
+			if herr != nil {
+				hygieneErr = herr
+			} else {
+				hygiene = &report
+			}
+		}
+		if spacesErr == nil && space != "" && !hygieneView {
 			filter := tasks.TaskFilter{SpaceID: space, Limit: 200}
 			for {
 				page, pageErr := cl.ListTaskPage(ctx, filter, queueView)
@@ -1341,7 +1366,7 @@ func (a *App) refreshTasks() {
 		}
 		var queueRuns map[string]tasks.Run
 		var cardRunsSeen map[string]string
-		if spacesErr == nil && listErr == nil && space != "" {
+		if spacesErr == nil && listErr == nil && space != "" && !hygieneView {
 			switch {
 			case queueView:
 				queueRuns = fetchQueueDetails(ctx, cl, list, explain)
@@ -1357,6 +1382,15 @@ func (a *App) refreshTasks() {
 			}
 			cur.loading = false
 			cur.agentsBusy = false
+			cur.hygieneLoading = false
+			if hygieneView {
+				if hygieneErr != nil {
+					cur.hygieneErr = hygieneErr.Error()
+				} else {
+					cur.hygiene = hygiene
+					cur.hygieneErr = ""
+				}
+			}
 			if inboxErr != nil {
 				cur.inboxErr = inboxErr.Error()
 			} else {
@@ -3107,6 +3141,7 @@ func (a *App) tasksSignature() string {
 		fmt.Fprintf(&b, "h:%t:%d:%d:%d|", t.host.Paused, t.host.Active, t.host.Queued, t.host.Review)
 	}
 	fmt.Fprintf(&b, "hb:%t:%s|", t.hostBusy, t.hostErr)
+	fmt.Fprintf(&b, "hy:%t:%s:%d|", t.hygieneLoading, t.hygieneErr, len(t.hygieneResults))
 	if t.tf != nil {
 		fmt.Fprintf(&b, "tf:%t:%s|", t.tf.busy, t.tf.err)
 	}
@@ -4879,7 +4914,7 @@ func (a *App) tasksSpaceRunningBadge(running int) ui.Element {
 // tasksSpaceCard is one space in the desktop left column; while managing it
 // also offers edit and delete.
 func (a *App) tasksSpaceCard(t *tasksOverview, sp tasks.Space) ui.Element {
-	selected := sp.ID == t.space && t.view != "inbox" && t.view != "queue"
+	selected := sp.ID == t.space && t.view != "inbox" && t.view != "queue" && t.view != "hygiene"
 	card := ui.Box().Key(sp.ID).Style(
 		s.Width(s.Fill), s.Padding(Space8, Space12), s.Radius(RadiusCard), s.Gap(Space4),
 	)
@@ -5122,6 +5157,9 @@ func (a *App) tasksSideViews(t *tasksOverview) {
 		a.tasksSideViewItem("queue", S("tasks.view.queue"), 0, t.view == "queue", func() {
 			a.selectTasksView("queue")
 		})
+		a.tasksSideViewItem("branch", S("tasks.view.hygiene"), hygieneBranchCount(t), t.view == "hygiene", func() {
+			a.selectTasksView("hygiene")
+		})
 	})
 }
 
@@ -5264,6 +5302,17 @@ func (a *App) tasksMain(t *tasksOverview) {
 				ui.DynamicOn(func() string { a.rev.Get(); return a.tasksListKey(tt) }, func(string) {
 					a.tasksQueue(tt)
 				})
+			case "hygiene":
+				ui.DynamicOn(func() string {
+					a.rev.Get()
+					return a.tasksHygieneKey(a.tasks)
+				}, func(string) {
+					t := a.tasks
+					if t == nil {
+						return
+					}
+					a.tasksHygiene(t)
+				})
 			default:
 				a.tasksMainBody(tt)
 			}
@@ -5277,6 +5326,8 @@ func (a *App) tasksMainSpaceName(t *tasksOverview) string {
 	name := ""
 	if t.view == "inbox" {
 		name = S("tasks.view.inbox")
+	} else if t.view == "hygiene" {
+		name = S("tasks.view.hygiene")
 	} else {
 		for _, sp := range t.spaces {
 			if sp.ID == t.space {
@@ -5315,7 +5366,7 @@ func (a *App) tasksMainHeader(t *tasksOverview) {
 			ui.Text("·").Style(s.FontSize(12), s.TextColor(a.pal.Text3), s.NoShrink(true))
 			ui.Text(name).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"))
 		})
-		if t.view != "inbox" && t.view != "queue" {
+		if t.view != "inbox" && t.view != "queue" && t.view != "hygiene" {
 			a.tasksViewSwitch(t)
 		}
 		btnSize := a.actionSize()
