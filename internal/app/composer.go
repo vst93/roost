@@ -67,6 +67,7 @@ const composerFooterFont float32 = 10
 // composerFooterControl is the footer's control height on desktop. A phone
 // keeps its TouchTarget through tapMin.
 const composerFooterControl float32 = 28
+
 func (a *App) composerRingShown(editor *ui.TextAreaElement) bool {
 	return editor.FocusVisible()
 }
@@ -731,7 +732,7 @@ func (a *App) composerContext(size float32) {
 		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4), style.Align(style.Center)).Children(func() {
 			if k.hasSession && k.agent != "" {
 				if _, known := agentIcon(k.agent); known {
-					ui.Row().Style(style.NoShrink(true)).Label(k.agent).Tooltip(k.agent).Children(func() {
+					withTip(ui.Row().Style(style.NoShrink(true)).Label(k.agent), k.agent).Children(func() {
 						agentMark(k.agent, 12)
 					})
 				}
@@ -762,12 +763,12 @@ func (a *App) composerPlace(k composerContextKey) {
 	}
 	ui.Row().Style(style.Shrink(1), style.MinWidth(0), style.Gap(Space4), style.Align(style.Center)).Children(func() {
 		ui.Icon(icon("folder")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3.Alpha(.8)), style.NoShrink(true))
-		ui.Text(label).Style(style.FontSize(composerFooterFont), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)).Tooltip(dir).Selectable()
+		withTip(ui.Text(label).Style(style.FontSize(composerFooterFont), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)), dir).Selectable()
 	})
 	if k.branch != "" {
 		ui.Row().Style(style.Shrink(1), style.MinWidth(0), style.Gap(Space4), style.Align(style.Center)).Children(func() {
 			ui.Icon(icon("branch")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3.Alpha(.8)), style.NoShrink(true))
-			ui.Text(k.branch).Style(style.FontSize(composerFooterFont), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)).Tooltip(S("composer.branch") + ": " + k.branch)
+			withTip(ui.Text(k.branch).Style(style.FontSize(composerFooterFont), style.TextColor(a.pal.Text3), style.MaxLines(1), style.Shrink(1), style.MinWidth(0)), S("composer.branch")+": "+k.branch)
 		})
 	}
 }
@@ -904,7 +905,7 @@ func (a *App) composerActionButton(k core.SessionKey, size float32) {
 		}
 		return label
 	}
-	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Width(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Hover(style.Scale(1.035)), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label).Description(hint).Tooltip(tooltip).Disabled(func() bool { return !enabled() }).DimDisabled(false).FocusRing(true)
+	button := withTip(ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Width(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Hover(style.Scale(1.035)), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label).Description(hint), tooltip).Disabled(func() bool { return !enabled() }).DimDisabled(false).FocusRing(true)
 	button.MaterialFunc(func() ui.Material {
 		// Reading the tone tracks the session, preview and composer, so a state
 		// change repaints the orb even when Reduce Motion holds it still. The
@@ -1010,7 +1011,7 @@ func (a *App) composerRoute(size float32, k composerContextKey, open *ui.Signal[
 	} else {
 		detail += "\n" + S("composer.contextUnavailable")
 	}
-	trigger := ui.ButtonBase().Style(style.Height(size), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(S("composer.route") + ": " + summary).Tooltip(detail)
+	trigger := withTip(ui.ButtonBase().Style(style.Height(size), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(S("composer.route")+": "+summary), detail)
 	trigger.OnClick(func() {
 		if open.Peek() {
 			open.Set(false)

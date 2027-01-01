@@ -107,7 +107,7 @@ func (a *App) contextDetails(size float32, s core.Session, model, provider strin
 	} else if known {
 		window = fmt.Sprintf(S("composer.contextWindowTokens"), view.Tokens(int(u.Size)))
 	}
-	trigger := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.95)), ui.Animate(colourTransition())).Label(label).Description(window).Tooltip(label + "\n" + window)
+	trigger := withTip(ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.95)), ui.Animate(colourTransition())).Label(label).Description(window), label+"\n"+window)
 	open := ui.NewSignal(false)
 	trigger.OnClick(func() {
 		open.Set(!open.Peek())

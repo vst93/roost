@@ -23,14 +23,14 @@ func (a *App) sidebarSettings() {
 	surface = a.pal.Elevation(surface)
 	var trigger ui.Element
 	surface.Children(func() {
-		trigger = ui.ButtonBase().Style(
+		trigger = withTip(ui.ButtonBase().Style(
 			style.Width(a.actionSize()),
 			style.Height(a.actionSize()),
 			style.Radius(RadiusPill),
 			style.Hover(style.Background(a.pal.hoverWash())),
 			style.Pressed(style.Background(a.pal.pressWash())),
 			ui.Animate(colourTransition()),
-		).Label(S("header.settings")).Tooltip(S("header.settings"))
+		).Label(S("header.settings")), S("header.settings"))
 		trigger.FocusRing(true)
 		trigger.Children(func() {
 			ui.Icon(icon("gear")).Style(style.Width(Space16), style.Height(Space16))
@@ -163,7 +163,7 @@ func (a *App) openQuickSettingsPage() {
 // to the full settings page, for everything the panel does not carry.
 func (a *App) quickSettingsFooter() {
 	ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(a.pal.Stroke), style.Margin(Space4, 0, Space4, 0))
-	b := ui.ButtonBase().Style(
+	b := withTip(ui.ButtonBase().Style(
 		style.Width(style.Fill),
 		style.MinHeight(a.actionSize()),
 		style.Padding(0, Space8),
@@ -174,7 +174,7 @@ func (a *App) quickSettingsFooter() {
 		style.Hover(style.Background(a.pal.hoverWash())),
 		style.Pressed(style.Background(a.pal.pressWash())),
 		ui.Animate(colourTransition()),
-	).Label(S("quick.allSettings")).Tooltip(S("quick.allSettingsHint"))
+	).Label(S("quick.allSettings")), S("quick.allSettingsHint"))
 	b.FocusRing(true)
 	b.Children(func() {
 		ui.Icon(icon("gear")).Style(style.Width(15), style.Height(15), style.TextColor(a.pal.Text2))

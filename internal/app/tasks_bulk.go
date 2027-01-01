@@ -201,7 +201,7 @@ func (a *App) taskBulkCheckVisual(checked, partial bool) ui.Element {
 func (a *App) taskBulkCardCheck(t *tasksOverview, tk tasks.Task, key string) ui.Element {
 	label := fmt.Sprintf(S("tasks.bulk.selectTask"), tk.Title)
 	checked := t.bulkSel != nil && t.bulkSel[tk.ID]
-	el := ui.Box().Role(ui.RoleCheckBox).Label(label).Tooltip(label).Checked(checked)
+	el := withTip(ui.Box().Role(ui.RoleCheckBox).Label(label), label).Checked(checked)
 	el = el.Style(s.Width(18), s.Height(18), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(5), s.Hover(s.Background(a.pal.hoverWash())))
 	el = el.Focusable().FocusRing(true)
 	el.OnClick(func() { a.taskBulkToggle(t, tk.ID) })
@@ -222,7 +222,7 @@ func (a *App) taskBulkSelectAllControl(t *tasksOverview, items []tasks.Task, com
 	if a.phone() {
 		size = a.actionSize()
 	}
-	btn := ui.ButtonBase().Role(ui.RoleCheckBox).Label(label).Tooltip(label).Checked(all)
+	btn := withTip(ui.ButtonBase().Role(ui.RoleCheckBox).Label(label), label).Checked(all)
 	btn = btn.Style(s.MinHeight(size), s.Padding(0, Space4), s.Gap(Space4), s.Align(s.Center), s.Radius(RadiusPill), s.Hover(s.Background(a.pal.hoverWash())), s.Pressed(s.Background(a.pal.pressWash()))).FocusRing(true)
 	btn.OnClick(func() { a.taskBulkSelectAll(t, items) })
 	btn.Children(func() {

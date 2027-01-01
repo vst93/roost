@@ -285,7 +285,7 @@ func (a *App) usageBar(slices []usageSlice, total int64) ui.Element {
 		}
 		summary = strings.Join(lines, "\n")
 	}
-	box := ui.Box().Style(style.Width(style.Fill), style.Height(8), style.Radius(RadiusPill), style.NoShrink(true)).Tooltip(summary)
+	box := withTip(ui.Box().Style(style.Width(style.Fill), style.Height(8), style.Radius(RadiusPill), style.NoShrink(true)), summary)
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, a.pal.fieldFill(), r.H/2)
 		if total <= 0 || len(slices) == 0 {
@@ -328,7 +328,7 @@ func (a *App) usageInfoRow(u core.TokenUsage) {
 		ui.Text(S("composer.usageTotal")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Width(92), style.NoShrink(true))
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space8)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(Space4), style.Align(style.Center)).Children(func() {
-				ui.Text(view.Tokens(int(total))).Style(style.FontSize(FontBodySm), style.FontWeight(style.Medium), style.TextColor(a.pal.Text)).Tooltip(fmt.Sprintf(S("composer.usageExact"), view.TokensExact(int(total))))
+				withTip(ui.Text(view.Tokens(int(total))).Style(style.FontSize(FontBodySm), style.FontWeight(style.Medium), style.TextColor(a.pal.Text)), fmt.Sprintf(S("composer.usageExact"), view.TokensExact(int(total))))
 				ui.Text(S("composer.usageTokens")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3))
 			})
 			a.usageBar(slices, total)
@@ -378,7 +378,7 @@ func (a *App) infoRow(label, value, sub string, onClick func()) {
 	row.Children(func() {
 		ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Width(92), style.NoShrink(true))
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
-			ui.Text(value).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")).Tooltip(value)
+			withTip(ui.Text(value).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")), value)
 			if sub != "" {
 				ui.Text(sub).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 			}
@@ -395,7 +395,7 @@ func (a *App) routePickerPageHead(title string, back func()) {
 		btnSize = TouchTarget
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Gap(Space8), style.Align(style.Center)).Children(func() {
-		btn := ui.ButtonBase().Style(style.Width(btnSize), style.Height(btnSize), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(S("composer.routeBack")).Tooltip(S("composer.routeBack"))
+		btn := withTip(ui.ButtonBase().Style(style.Width(btnSize), style.Height(btnSize), style.Radius(RadiusControl), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(S("composer.routeBack")), S("composer.routeBack"))
 		btn.FocusRing(true)
 		btn.Children(func() {
 			ui.Icon(icon("chevron-left")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
@@ -447,7 +447,7 @@ func (a *App) filterSearchField(query *ui.Signal[string], label, hint, clearLabe
 			in.AutoFocus()
 		}
 		ui.Show(func() bool { return query.Get() != "" }, func() {
-			clear := ui.ButtonBase().Style(style.Width(clearSize), style.Height(clearSize), style.Radius(RadiusPill), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(clearLabel).Tooltip(clearLabel)
+			clear := withTip(ui.ButtonBase().Style(style.Width(clearSize), style.Height(clearSize), style.Radius(RadiusPill), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(a.pal.hoverWash()))).Focusable().Role(ui.RoleButton).Label(clearLabel), clearLabel)
 			clear.Children(func() {
 				ui.Icon(icon("close")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3))
 			})
@@ -872,7 +872,7 @@ func (a *App) providerSelect(providerFilter *ui.Signal[string], providers []stri
 
 func (a *App) modelPickerRow(k core.SessionKey, entry modelPickerEntry, open *ui.Signal[bool]) {
 	opt := entry.Option
-	row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(max(40, a.tapMin())), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(entry.Label).Tooltip(opt.Description)
+	row := withTip(ui.Row().Style(style.Width(style.Fill), style.MinHeight(max(40, a.tapMin())), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(entry.Label), opt.Description)
 	if opt.Current {
 		row.Style(style.Background(a.pal.Selected))
 	}

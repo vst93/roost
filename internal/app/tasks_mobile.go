@@ -29,10 +29,10 @@ func (a *App) tasksPhonePillButton(iconName, label, text string, height, fontSiz
 	if active {
 		ink = a.pal.AccentText
 	}
-	b := ui.ButtonBase().Style(
+	b := withTip(ui.ButtonBase().Style(
 		s.Height(height), s.MinHeight(height), s.Padding(0, Space8), s.Gap(Space4),
 		s.Radius(RadiusPill), s.NoShrink(true),
-	).Label(label).Tooltip(label)
+	).Label(label), label)
 	b.Material(iconGlassMaterial{a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed()})
 	b.Style(s.Pressed(s.Scale(.94)), ui.Animate(colourTransition()))
 	b.FocusRing(true)
@@ -833,11 +833,11 @@ func (a *App) tasksPhoneCard(t *tasksOverview, tk tasks.Task) {
 
 func (a *App) tasksPhoneCardMore(t *tasksOverview, tk tasks.Task) ui.Element {
 	label := S("tasks.card.more")
-	more := ui.ButtonBase().Style(
+	more := withTip(ui.ButtonBase().Style(
 		s.Width(a.actionSize()), s.Height(a.actionSize()), s.Radius(RadiusPill), s.NoShrink(true),
 		s.Hover(s.Background(a.pal.hoverWash())), s.Pressed(s.Background(a.pal.pressWash())),
 		ui.Animate(colourTransition()),
-	).Label(label).Tooltip(label)
+	).Label(label), label)
 	more = more.Children(func() {
 		ui.Icon(icon("more")).Style(s.Width(16), s.Height(16), s.TextColor(a.pal.Text2))
 	})

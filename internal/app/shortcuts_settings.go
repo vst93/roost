@@ -77,7 +77,7 @@ func (a *App) shortcutPreferenceRow(def shortcutActionDef) {
 			style.Ellipsis("…"),
 		)
 		if hint != "" {
-			title.Tooltip(hint).Description(hint)
+			withTip(title, hint).Description(hint)
 		}
 		ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			rec := ui.ShortcutRecorder(sig).Label(label).Placeholder(S("shortcuts.record"))

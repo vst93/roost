@@ -294,11 +294,11 @@ func (a *App) chatChangesHeaderAction() {
 			return
 		}
 		adds, dels := a.chatChangesTotals()
-		btn := ui.ButtonBase().Style(
+		btn := withTip(ui.ButtonBase().Style(
 			s.Width(a.actionSize()), s.Height(a.actionSize()), s.Padding(0), s.Align(s.Center), s.Justify(s.Center),
 			s.Radius(RadiusPill), s.Hover(s.Background(hoverWashOf())),
 			s.Pressed(s.Background(pressWashOf()), s.Scale(.96)), ui.Animate(colourTransition()),
-		).Label(S("header.changes")).Tooltip(a.chatChangesSummary())
+		).Label(S("header.changes")), a.chatChangesSummary())
 		btn.FocusRing(true)
 		btn.Children(func() {
 			a.chatChangesRing(a.actionSize()-Space4, len(a.chatChanges.files), adds, dels)
@@ -358,11 +358,11 @@ func (a *App) chatChangesPhoneAction(top float32) {
 			return
 		}
 		adds, dels := a.chatChangesTotals()
-		btn := ui.ButtonBase().Style(
+		btn := withTip(ui.ButtonBase().Style(
 			s.Position(s.Absolute), s.Top(top), s.Right(Space12), s.ZIndex(3),
 			s.Width(TouchTarget), s.Height(TouchTarget), s.Padding(0), s.Align(s.Center), s.Justify(s.Center),
 			s.Radius(RadiusPill), s.Pressed(s.Scale(.96)), ui.Animate(colourTransition()),
-		).Label(S("header.changes")).Tooltip(a.chatChangesSummary())
+		).Label(S("header.changes")), a.chatChangesSummary())
 		btn.Material(a.pal.glassSurface(.72, .66))
 		btn = a.pal.Elevation(btn)
 		btn.FocusRing(true)

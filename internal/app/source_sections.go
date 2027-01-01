@@ -416,10 +416,10 @@ func (a *App) configuredSourceRow(group sourceGroup, enabled bool) {
 			a.editSource(src)
 		})
 		toggleLabel := fmt.Sprintf(S("source.accessLabel"), view.SourceLabel(src))
-		a.settingsSwitchControl(toggleLabel, enabled, false, func(on bool) {
+		withTip(a.settingsSwitchControl(toggleLabel, enabled, false, func(on bool) {
 			a.tapHaptic()
 			a.setSourceEnabled(src, on)
-		}).Style(style.Width(TouchTarget), style.Height(TouchTarget)).Tooltip(toggleLabel)
+		}).Style(style.Width(TouchTarget), style.Height(TouchTarget)), toggleLabel)
 	})
 }
 

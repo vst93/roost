@@ -534,7 +534,7 @@ func formatAttachmentSize(n int64) string {
 
 func (a *App) composerAttachButton(k core.SessionKey, size float32) {
 	label := S("composer.attach")
-	button := ui.ButtonBase().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label).Tooltip(S("composer.attachHint")).FocusRing(true)
+	button := withTip(ui.ButtonBase().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label), S("composer.attachHint")).FocusRing(true)
 	button.OnClick(func() { a.pickAttachments(k) })
 	button = withGlassMaterial(button, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
 	button.Children(func() {
@@ -585,7 +585,7 @@ func (a *App) attachmentChip(k core.SessionKey, att core.Attachment, index int) 
 	}
 	chip = chip.Material(a.pal.controlGlass()).Role(ui.RoleGroup).Label(label)
 	chip.Children(func() {
-		thumb := ui.Box().Style(style.Width(thumbSize), style.Height(thumbSize), style.NoShrink(true), style.Radius(RadiusControl), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(attachmentTooltip(att))
+		thumb := withTip(ui.Box().Style(style.Width(thumbSize), style.Height(thumbSize), style.NoShrink(true), style.Radius(RadiusControl), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Focusable().Role(ui.RoleButton).Label(S("attachment.preview")+": "+name), attachmentTooltip(att))
 		if entry, ok := a.attachmentImageFor(k.Source, att, 256); ok {
 			thumb.Children(func() {
 				attachmentImageElement(entry).Fit(ui.Cover).Style(style.Width(thumbSize), style.Height(thumbSize))
@@ -649,7 +649,7 @@ func (a *App) transcriptImage(att core.Attachment) {
 	}
 	const tileW, tileH float32 = 132, 96
 	card := ui.Column().Style(style.Width(tileW), style.Gap(Space4)).Children(func() {
-		box := ui.Box().Style(style.Width(tileW), style.Height(tileH), style.Radius(RadiusCard), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Pressed(style.Scale(.985)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(attachmentTooltip(att))
+		box := withTip(ui.Box().Style(style.Width(tileW), style.Height(tileH), style.Radius(RadiusCard), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Pressed(style.Scale(.985)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(S("attachment.preview")+": "+name), attachmentTooltip(att))
 		if entry, ok := a.attachmentImageFor(a.currentAttachmentSource(), att, 512); ok {
 			box.Children(func() {
 				attachmentImageElement(entry).Fit(ui.Cover).Style(style.Width(tileW), style.Height(tileH))
@@ -686,7 +686,7 @@ func (a *App) transcriptFile(att core.Attachment, maxW float32) {
 	}
 	outer := ui.Row().Style(style.Width(style.Fill), style.MaxWidth(min(maxW, 320)), style.Gap(Space4), style.Align(style.Center))
 	outer.Children(func() {
-		row := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Padding(Space8, Space12), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Material(a.pal.controlGlass()).Focusable().Role(ui.RoleButton).Label(label).Tooltip(attachmentTooltip(att))
+		row := withTip(ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Padding(Space8, Space12), style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusControl), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Material(a.pal.controlGlass()).Focusable().Role(ui.RoleButton).Label(label), attachmentTooltip(att))
 		row.Children(func() {
 			ui.Icon(icon("file")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.Text2), style.NoShrink(true))
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {

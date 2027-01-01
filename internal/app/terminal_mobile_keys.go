@@ -262,12 +262,12 @@ func (a *App) mobileTerminalKeys(t *termPane) {
 // arms it for the next key or typed character; a long press locks it on until
 // it is tapped off again.
 func (a *App) mobileTerminalModKey(t *termPane, label string, mod ui.Modifiers) {
-	b := ui.ButtonBase().Style(
+	b := withTip(ui.ButtonBase().Style(
 		style.Height(mobileTerminalKeyHeight), style.MinWidth(TouchTarget), style.NoShrink(true),
 		style.Padding(0, Space8), style.Radius(RadiusControl),
 		style.Align(style.Center), style.Justify(style.Center),
 		style.Pressed(style.Scale(.94)), ui.Animate(colourTransition()),
-	).Label(label).Tooltip(label).KeepFocus()
+	).Label(label), label).KeepFocus()
 	b.Style(style.Dynamic(func() style.Attr {
 		a.rev.Get()
 		active, locked := false, false
@@ -309,11 +309,11 @@ func (a *App) mobileTerminalModKey(t *termPane, label string, mod ui.Modifiers) 
 }
 
 func (a *App) mobileTerminalKeysHide(collapsed func() bool) {
-	b := ui.ButtonBase().Style(
+	b := withTip(ui.ButtonBase().Style(
 		style.Width(TouchTarget), style.Height(mobileTerminalKeyHeight), style.NoShrink(true),
 		style.Radius(RadiusPill), style.Align(style.Center), style.Justify(style.Center),
 		style.Pressed(style.Scale(.94)), ui.Animate(colourTransition()),
-	).Label(S("terminal.keys")).Tooltip(S("terminal.keysHide")).KeepFocus()
+	).Label(S("terminal.keys")), S("terminal.keysHide")).KeepFocus()
 	b.Material(a.pal.controlGlass())
 	b.FocusRing(true)
 	b.Children(func() {
@@ -344,12 +344,12 @@ func (a *App) mobileDeckPositionIndicator() {
 		return fmt.Sprintf("%d / %d", idx+1, n)
 	}
 	_, n := deck()
-	cap := ui.Row().Key("phone-terminal-deck-indicator").Style(
+	cap := withTip(ui.Row().Key("phone-terminal-deck-indicator").Style(
 		style.Position(style.Absolute), style.Left(0), style.Top((TouchTarget-28)/2),
 		style.Height(28), style.Padding(0, Space8), style.Gap(Space4),
 		style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(.55)),
 		style.Align(style.Center),
-	).IgnoreInput(true).Role(ui.RoleStatus).Label(pos).Tooltip(pos)
+	).IgnoreInput(true).Role(ui.RoleStatus).Label(pos), pos)
 	cap.Children(func() {
 		for i := 0; i < n; i++ {
 			i := i
@@ -369,14 +369,14 @@ func (a *App) mobileDeckPositionIndicator() {
 }
 
 func (a *App) mobileTerminalKeysToggle(collapsed func() bool) {
-	toggle := ui.ButtonBase().Style(
+	toggle := withTip(ui.ButtonBase().Style(
 		style.Grow(1), style.MinWidth(TouchTarget), style.MaxWidth(TouchTarget+Space16),
 		style.Height(TouchTarget), style.NoShrink(true), style.Radius(RadiusControl),
 		style.Align(style.Center), style.Justify(style.Center),
 		style.Background(a.pal.Elevated.Alpha(.55)),
 		style.Hover(style.Background(a.pal.Hover)), style.Pressed(style.Background(a.pal.Selected), style.Scale(.94)),
 		ui.Animate(colourTransition()),
-	).Label(S("terminal.keys")).Tooltip(S("terminal.keys")).KeepFocus()
+	).Label(S("terminal.keys")), S("terminal.keys")).KeepFocus()
 	toggle.Children(func() {
 		ui.Icon(icon("keyboard")).Style(style.Width(18), style.Height(18), style.TextColor(a.pal.Text))
 	})
@@ -394,7 +394,7 @@ type mobileTerminalKey struct {
 }
 
 func (a *App) mobileTerminalKeyButton(t *termPane, k mobileTerminalKey) {
-	b := ui.ButtonBase().Style(
+	b := withTip(ui.ButtonBase().Style(
 		style.Grow(1), style.Basis(0), style.MinWidth(0),
 		style.Height(mobileTerminalKeyHeight), style.NoShrink(true),
 		style.Padding(0), style.Radius(RadiusControl),
@@ -403,7 +403,7 @@ func (a *App) mobileTerminalKeyButton(t *termPane, k mobileTerminalKey) {
 		style.Hover(style.Background(a.pal.Hover)),
 		style.Pressed(style.Background(a.pal.Selected), style.Scale(.94)),
 		ui.Animate(colourTransition()),
-	).Label(k.label).Tooltip(k.tooltip).KeepFocus()
+	).Label(k.label), k.tooltip).KeepFocus()
 	b.Children(func() {
 		if k.glyph != "" {
 			ui.Icon(icon(k.glyph)).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.Text))

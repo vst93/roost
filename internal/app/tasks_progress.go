@@ -46,6 +46,13 @@ type taskProgress struct {
 // changes so the ring still moves instead of vanishing.
 func taskProgressFor(t *tasksOverview, tk tasks.Task) taskProgress {
 	created := tk.ID != "" || tk.Title != ""
+	// A task back in the backlog, queue or a running attempt is on a fresh
+	// iteration: an earlier run's commit, merge or push describes work that
+	// no longer belongs to what the task is doing now, so the ring starts over
+	// instead of staying full while it waits or runs again.
+	if tk.State == tasks.StateBacklog || tk.State == tasks.StateQueued || tk.State == tasks.StateRunning {
+		return taskProgress{Reached: 1, Total: int(taskProgressStages), Stage: taskProgressCreated}
+	}
 	executed := tk.State == tasks.StateReview || tk.State == tasks.StateIntegrating || tk.State == tasks.StateDone
 	committed := false
 	merged := false
@@ -86,6 +93,13 @@ func taskProgressFor(t *tasksOverview, tk tasks.Task) taskProgress {
 	}
 	if committed {
 		executed = true
+	}
+	// Work that has been sent back to review is not delivered yet: an old
+	// attempt's merge or push must not leave the ring full while the person
+	// decides what happens to the new review.
+	if tk.State == tasks.StateReview {
+		merged = false
+		pushed = false
 	}
 
 	reached := 0
@@ -223,39 +237,52 @@ func (a *App) taskProgressRing(t *tasksOverview, tk tasks.Task, size float32) ui
 		arc := circle.Trim(0, fraction)
 		p.StrokePath(arc, stroke, ink)
 	})
-	ui.TooltipBase(ring, label, func(tip ui.Element) {
-		a.taskProgressTooltip(tip, progress)
-	})
-	ring.TooltipPlacement(ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: Space8})
-	return ring
+	return withProgressTip(ring, label, progress, tk.State)
 }
 
-// taskProgressTooltip lists every pipeline stage, marking the reached ones so
-// a glance at the hover card explains what the ring's fraction measures.
-func (a *App) taskProgressTooltip(tip ui.Element, p taskProgress) {
-	tip.Style(s.Padding(Space8, Space12), s.MinWidth(144))
-	a.popoverSurface(tip)
+// taskProgressTipContent fills the ring's hover card: the stage the arc is on
+// and the five pipeline steps, with reached steps marked quietly so the card
+// stays light instead of turning into a bordered list.
+func (a *App) taskProgressTipContent(p taskProgress, st tasks.State) {
 	ink := a.taskProgressColor(p.Stage)
-	ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
-		ui.Text(fmt.Sprintf(S("tasks.progress.label"), p.Reached, p.Total, S(taskProgressStageKeys[p.Stage]))).
-			Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.MaxLines(2))
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.pal.Stroke.Alpha(.6)))
-		ui.Column().Style(s.Width(s.Fill), s.Gap(Space4)).Children(func() {
+	if st == tasks.StateCanceled {
+		ink = ink.Alpha(.6)
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(Space4), s.MinWidth(150)).Children(func() {
+		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(RadiusPill), s.Background(ink), s.NoShrink(true))
+			ui.Text(S(taskProgressStageKeys[p.Stage])).Style(
+				s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text),
+				s.Grow(1), s.MinWidth(0), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…"),
+			)
+			ui.Text(fmt.Sprintf("%d/%d", p.Reached, p.Total)).Style(
+				s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true),
+			)
+		})
+		ui.Column().Style(s.Width(s.Fill), s.Gap(Space4), s.Padding(Space4, 0, 0, 0)).Children(func() {
 			for stage := taskProgressStage(0); stage < taskProgressStages; stage++ {
 				done := int(stage) < p.Reached
+				current := int(stage) == p.Reached-1
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-					if done {
-						ui.Icon(icon("check")).Style(s.Width(12), s.Height(12), s.TextColor(ink), s.NoShrink(true))
-					} else {
-						ui.Box().Style(s.Width(12), s.Height(12), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-							ui.Box().Style(s.Width(4), s.Height(4), s.Radius(RadiusPill), s.Background(a.pal.Text3.Alpha(.5)))
+					switch {
+					case current:
+						ui.Icon(icon("check")).Style(s.Width(10), s.Height(10), s.TextColor(ink), s.NoShrink(true))
+					case done:
+						ui.Icon(icon("check")).Style(s.Width(10), s.Height(10), s.TextColor(a.pal.Text2), s.NoShrink(true))
+					default:
+						ui.Box().Style(s.Width(10), s.Height(10), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+							ui.Box().Style(s.Width(4), s.Height(4), s.Radius(RadiusPill), s.Background(a.pal.Text3.Alpha(.45)))
 						})
 					}
-					color := a.pal.Text
-					if !done {
-						color = a.pal.Text3
+					textInk := a.pal.Text3
+					attrs := []s.Attr{s.FontSize(12), s.TextColor(textInk), s.Grow(1), s.MinWidth(0), s.MaxLines(1)}
+					if current {
+						attrs[1] = s.TextColor(a.pal.Text)
+						attrs = append(attrs, s.FontWeight(s.Medium))
+					} else if done {
+						attrs[1] = s.TextColor(a.pal.Text2)
 					}
-					ui.Text(S(taskProgressStageKeys[stage])).Style(s.FontSize(12), s.TextColor(color), s.Grow(1), s.MinWidth(0))
+					ui.Text(S(taskProgressStageKeys[stage])).Style(attrs...)
 				})
 			}
 		})

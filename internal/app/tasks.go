@@ -388,6 +388,10 @@ type tasksOverview struct {
 	explain      map[string]tasks.TaskExplain
 	queueRuns    map[string]tasks.Run
 	cardRunsSeen map[string]string
+	// forceRuns rereads every listed task's latest run on the next refresh,
+	// for an explicit refresh or an action whose delivery change does not bump
+	// the task's revision (push, merge, reopen).
+	forceRuns bool
 	// Inbox is read with every refresh so the view switch can show its open
 	// count even while another view is open.
 	inbox       []tasks.InboxItem
@@ -1187,6 +1191,14 @@ func (t *tasksOverview) hasActiveWork() bool {
 		case tasks.StateQueued, tasks.StateRunning, tasks.StateIntegrating, tasks.StateReview:
 			return true
 		}
+		// A merge whose push has not settled yet can change delivery without
+		// bumping the task revision, so keep polling for a short while after it.
+		if tk.State == tasks.StateDone {
+			if run, ok := t.queueRuns[tk.ID]; ok && run.Delivery.Integration == "merged" && !run.Delivery.Pushed &&
+				!run.UpdatedAt.IsZero() && time.Since(run.UpdatedAt) < 2*time.Minute {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -1287,6 +1299,10 @@ func (a *App) refreshTasks() {
 	boardView := view == "board"
 	prevRuns := t.queueRuns
 	prevSeen := t.cardRunsSeen
+	if t.forceRuns {
+		t.forceRuns = false
+		prevSeen = nil
+	}
 	skipCardRefresh := t.task != ""
 	parent := a.ctx
 	if parent == nil {
@@ -1496,6 +1512,9 @@ func (a *App) refreshTasksAndDetail() {
 // refreshTasksNow re-probes every connection and rereads the open panel.
 func (a *App) refreshTasksNow() {
 	a.probeTasks()
+	if t := a.tasks; t != nil {
+		t.forceRuns = true
+	}
 	a.refreshTasksAndDetail()
 	a.refresh()
 }
@@ -2032,15 +2051,34 @@ func (a *App) taskAction(action string) {
 			candidate = d.SourceSHA
 		}
 	}
+	var to tasks.State
+	switch action {
+	case "start", "retry", "reopen":
+		to = tasks.StateQueued
+	case "approve", "merge":
+		to = tasks.StateDone
+	case "stop":
+		to = tasks.StateReview
+	case "cancel":
+		if t.detail.State == tasks.StateIntegrating {
+			to = tasks.StateReview
+		} else {
+			to = tasks.StateCanceled
+		}
+	}
+	var rollback func()
+	if to != "" {
+		rollback = a.optimisticTaskState(t, id, to)
+	}
 	t.detailRev++
-	a.queueTaskCallWithTimeout(taskActionCallTimeout(action), func(ctx context.Context, cl *tasks.Client) error {
+	a.queueTaskCallWithRollback(taskActionCallTimeout(action), func(ctx context.Context, cl *tasks.Client) error {
 		_, _, err := cl.TaskAction(ctx, id, action, candidate)
 		return err
 	}, func() {
 		if t.open && t.task == id {
 			a.reloadTaskDetail(id)
 		}
-	})
+	}, rollback)
 }
 
 func (a *App) runTaskMove(id, state string) {
@@ -2053,8 +2091,9 @@ func (a *App) runTaskMove(id, state string) {
 		return
 	}
 	prev, title := t.detail.State, taskNumberLabel(*t.detail)
+	rollback := a.optimisticTaskState(t, id, tasks.State(state))
 	t.detailRev++
-	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+	a.queueTaskCallWithRollback(taskCallTimeout, func(ctx context.Context, cl *tasks.Client) error {
 		_, _, err := cl.TaskAction(ctx, id, "move", state)
 		return err
 	}, func() {
@@ -2064,7 +2103,7 @@ func (a *App) runTaskMove(id, state string) {
 		if t.open && t.task == id {
 			a.reloadTaskDetail(id)
 		}
-	})
+	}, rollback)
 }
 
 // sendTaskFollowUp posts the detail view's bottom input with the chosen mode:
@@ -2092,6 +2131,15 @@ func (a *App) sendTaskFollowUp() {
 	state := t.detail.State
 	draft := t.followUpSig
 	action := followActionFor(state)
+	var rollback func()
+	// A comment that starts another attempt moves the task back to the queue;
+	// let the ring and state pill follow at once instead of waiting for the
+	// server and a reread to land.
+	switch state {
+	case tasks.StateQueued, tasks.StateRunning, tasks.StateIntegrating:
+	default:
+		rollback = a.optimisticTaskState(t, id, tasks.StateQueued)
+	}
 	t.followUpBusy = true
 	t.followUpErr = ""
 	t.followUpErrToast = false
@@ -2114,12 +2162,18 @@ func (a *App) sendTaskFollowUp() {
 				if err == nil {
 					a.refreshTasks()
 				} else {
+					if rollback != nil {
+						rollback()
+					}
 					a.toastErr(err.Error())
 				}
 				return
 			}
 			cur.followUpBusy = false
 			if err != nil {
+				if rollback != nil {
+					rollback()
+				}
 				cur.followUpErr = err.Error()
 				cur.followUpErrToast = true
 				a.toastErr(cur.followUpErr)
@@ -2136,6 +2190,7 @@ func (a *App) sendTaskFollowUp() {
 				}
 			}
 			a.bump()
+			cur.forceRuns = true
 			a.refreshTasks()
 			if cur.open && cur.task == id {
 				a.reloadTaskDetail(id)
@@ -3552,7 +3607,7 @@ func (a *App) tasksSortButton(t *tasksOverview) {
 			glyph = "arrow-up"
 		}
 	}
-	btn := a.tasksToolbarPill(label, display, glyph, key != "").Tooltip(tip)
+	btn := withTip(a.tasksToolbarPill(label, display, glyph, key != ""), tip)
 	a.menuButton(btn, a.taskSortMenu(t))
 }
 
@@ -3567,7 +3622,7 @@ func (a *App) tasksPhoneSortButton(t *tasksOverview) {
 	}
 	label := S("tasks.sort.menu")
 	tip := label + " · " + taskSortDisplay(key) + " · " + taskSortDirectionLabel(dir)
-	btn := a.tasksPhonePillButton(glyph, label, S("tasks.sort"), phoneTasksControlH, 11, key != "").Tooltip(tip)
+	btn := withTip(a.tasksPhonePillButton(glyph, label, S("tasks.sort"), phoneTasksControlH, 11, key != ""), tip)
 	a.menuButton(btn, a.taskSortMenu(t))
 }
 
@@ -4206,6 +4261,12 @@ func (a *App) queueTaskCall(call func(context.Context, *tasks.Client) error, ok 
 }
 
 func (a *App) queueTaskCallWithTimeout(timeout time.Duration, call func(context.Context, *tasks.Client) error, ok func()) {
+	a.queueTaskCallWithRollback(timeout, call, ok, nil)
+}
+
+// queueTaskCallWithRollback is queueTaskCallWithTimeout with an undo for a
+// local optimistic change when the server rejects the action.
+func (a *App) queueTaskCallWithRollback(timeout time.Duration, call func(context.Context, *tasks.Client) error, ok func(), rollback func()) {
 	t := a.tasks
 	if t == nil || t.busy {
 		return
@@ -4237,6 +4298,9 @@ func (a *App) queueTaskCallWithTimeout(timeout time.Duration, call func(context.
 			}
 			cur.busy = false
 			if err != nil {
+				if rollback != nil {
+					rollback()
+				}
 				cur.actionErr = err.Error()
 				a.toastErr(cur.actionErr)
 				a.bump()
@@ -4246,6 +4310,7 @@ func (a *App) queueTaskCallWithTimeout(timeout time.Duration, call func(context.
 			if ok != nil {
 				ok()
 			}
+			cur.forceRuns = true
 			a.refreshTasks()
 		})
 	}()
@@ -4405,9 +4470,9 @@ func fetchCardRuns(ctx context.Context, cl *tasks.Client, list []tasks.Task, pre
 // word or pill.
 func (a *App) taskFilesMark() ui.Element {
 	label := S("tasks.card.files")
-	return ui.Icon(icon("file")).Style(
+	return withTip(ui.Icon(icon("file")).Style(
 		s.Width(11), s.Height(11), s.TextColor(a.pal.AccentText), s.NoShrink(true),
-	).Label(label).Tooltip(label)
+	).Label(label), label)
 }
 
 // taskCardRef is the card footer's identity line: the task's number and its
@@ -4477,7 +4542,7 @@ func taskDetailTimes(tk tasks.Task) string {
 // card's move menu without taking width from the title.
 func (a *App) taskCardMore(t *tasksOverview, tk tasks.Task) ui.Element {
 	label := S("tasks.card.more")
-	more := a.button("").Style(s.MinHeight(0), s.Padding(Space4, Space8), s.NoShrink(true)).Label(label).Tooltip(label)
+	more := withTip(a.button("").Style(s.MinHeight(0), s.Padding(Space4, Space8), s.NoShrink(true)).Label(label), label)
 	more = more.Children(func() {
 		ui.Icon(icon("more")).Style(s.Width(14), s.Height(14), s.TextColor(a.pal.Text2))
 	})
@@ -4623,12 +4688,68 @@ func (a *App) deleteTaskAction(id string) {
 // moveTaskAction posts a manual state move for a card and reloads the list; a
 // failure lands in the tasks page's error bar.
 func (a *App) moveTaskAction(id, state string) {
-	a.queueTaskCall(func(ctx context.Context, cl *tasks.Client) error {
+	t := a.tasks
+	if t == nil || t.busy {
+		return
+	}
+	if _, ok := a.tasksEnvByID(t.env); !ok {
+		t.actionErr = S("tasks.noEnv")
+		a.toastErr(t.actionErr)
+		a.refresh()
+		return
+	}
+	rollback := a.optimisticTaskState(t, id, tasks.State(state))
+	a.queueTaskCallWithRollback(taskCallTimeout, func(ctx context.Context, cl *tasks.Client) error {
 		_, _, err := cl.TaskAction(ctx, id, "move", state)
 		return err
 	}, func() {
 		a.toast(a.taskStateLabel(tasks.State(state)))
-	})
+		if t.open && t.task == id {
+			a.reloadTaskDetail(id)
+		}
+	}, rollback)
+}
+
+// optimisticTaskState moves a listed and/or open task to state at once so its
+// ring and pill follow a drag or menu choice before the server answers. The
+// returned function restores both if the request fails.
+func (a *App) optimisticTaskState(t *tasksOverview, id string, to tasks.State) func() {
+	if t == nil || id == "" {
+		return func() {}
+	}
+	idx := -1
+	var prev tasks.Task
+	for i := range t.list {
+		if t.list[i].ID == id {
+			idx = i
+			prev = t.list[i]
+			break
+		}
+	}
+	var prevDetail tasks.Task
+	hadDetail := t.detail != nil && t.detail.ID == id
+	if hadDetail {
+		prevDetail = *t.detail
+	}
+	if idx >= 0 && t.list[idx].State != to {
+		t.list[idx].State = to
+	}
+	if hadDetail && t.detail.State != to {
+		d := *t.detail
+		d.State = to
+		t.detail = &d
+	}
+	a.refresh()
+	return func() {
+		if idx >= 0 && idx < len(t.list) && t.list[idx].ID == id {
+			t.list[idx] = prev
+		}
+		if hadDetail && t.detail != nil && t.detail.ID == id && t.detail.State == to {
+			d := prevDetail
+			t.detail = &d
+		}
+		a.refresh()
+	}
 }
 
 // acceptTaskAction accepts a review task from a card menu and reloads the list.
@@ -4707,7 +4828,7 @@ func (a *App) taskCard(t *tasksOverview, tk tasks.Task) {
 				ref, refTip := taskCardRefForSort(tk, t.sortKey)
 				refEl := ui.Text(ref).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 				if refTip != "" {
-					refEl = refEl.Tooltip(refTip)
+					refEl = withTip(refEl, refTip)
 				}
 			})
 			if tk.Priority > 0 {
@@ -4810,7 +4931,7 @@ func (a *App) taskListCard(t *tasksOverview, tk tasks.Task, queueNumber int) {
 			ref, refTip := taskCardRefForSort(tk, t.sortKey)
 			refEl := ui.Text(ref).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.MaxLines(2))
 			if refTip != "" {
-				refEl = refEl.Tooltip(refTip)
+				refEl = withTip(refEl, refTip)
 			}
 		})
 	})
@@ -4870,10 +4991,10 @@ func taskSpaceMeta(sp tasks.Space) string {
 // tasks show nothing, keeping the list quiet when idle.
 func (a *App) tasksSpaceRunningBadge(running int) ui.Element {
 	label := fmt.Sprintf(S("tasks.spaces.running"), running)
-	return ui.Text(label).Style(
+	return withTip(ui.Text(label).Style(
 		s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(a.pal.Accent),
 		s.MaxLines(1), s.SingleLine(true), s.NoShrink(true),
-	).Label(label).Tooltip(label)
+	).Label(label), label)
 }
 
 // tasksSpaceCard is one space in the desktop left column; while managing it
@@ -6053,7 +6174,7 @@ func (a *App) taskBoardCard(t *tasksOverview, tk tasks.Task) {
 				ref, refTip := taskCardRefForSort(tk, t.sortKey)
 				refEl := ui.Text(ref).Style(s.FontSize(10), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0), s.MaxLines(2))
 				if refTip != "" {
-					refEl = refEl.Tooltip(refTip)
+					refEl = withTip(refEl, refTip)
 				}
 				if tk.HasChanges {
 					a.taskFilesMark()
@@ -6155,7 +6276,7 @@ func (a *App) taskCreateForm(t *tasksOverview) {
 					prio := a.taskQuietInput(prioSig)
 					prio.Placeholder(S("tasks.field.priority"))
 					prio.Label(S("tasks.field.priority"))
-					prio.Element = prio.Element.Style(s.Width(prioW), s.NoShrink(true)).Tooltip(S("tasks.field.priorityHint"))
+					prio.Element = withTip(prio.Element.Style(s.Width(prioW), s.NoShrink(true)), S("tasks.field.priorityHint"))
 				})
 				delField := a.taskSelectField("tasks.field.delivery", deliverySig, func() []string { return labelsOf(taskDeliveryChoices, deliveryChoiceLabel) })
 				delField.Children(func() {
@@ -8960,7 +9081,7 @@ func (a *App) sidebarTasks() {
 			if k.active {
 				attrs = append(attrs, s.Background(a.pal.Elevated))
 			}
-			trigger = ui.ButtonBase().Style(attrs...).Label(S("tasks.title")).Tooltip(S("tasks.title"))
+			trigger = withTip(ui.ButtonBase().Style(attrs...).Label(S("tasks.title")), S("tasks.title"))
 			trigger.FocusRing(true)
 			trigger.Children(func() {
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {

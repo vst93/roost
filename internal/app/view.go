@@ -120,6 +120,7 @@ func (a *App) View() {
 	c.SetTheme(a.theme)
 	a.shortcuts()
 	c.Root().Style(style.Background(a.pal.conversationCanvas()))
+	a.mountTooltipHost()
 	a.toastViewport()
 	// The view builds once. The screen switch decides once which page is built;
 	// each page's chrome follows rev, and the transcript and sidebar lists
@@ -2199,7 +2200,7 @@ func (a *App) collapseContentKey(key string) {
 func (a *App) disclosureFooter(fn func()) ui.Element {
 	return ui.Row().Style(style.Width(style.Fill), style.Padding(Space4, Space8), style.Gap(Space8), style.Align(style.Center), style.Justify(style.End)).PassThrough(true).Children(func() {
 		b := a.messageActionButton("fold", S("event.collapse"), fn)
-		b.Tooltip(S("event.collapse"))
+		withTip(b, S("event.collapse"))
 	})
 }
 
@@ -2229,7 +2230,7 @@ func (a *App) sessionSourceTag(id core.SourceID) {
 		return
 	}
 	label := S("sidebar.remote")
-	ui.Row().Style(style.Width(Space16), style.Height(Space16), style.Align(style.Center), style.Justify(style.Center), style.Radius(RadiusPill), style.NoShrink(true), style.Background(a.pal.Accent.Alpha(.10))).Label(label).Tooltip(label).Children(func() {
+	withTip(ui.Row().Style(style.Width(Space16), style.Height(Space16), style.Align(style.Center), style.Justify(style.Center), style.Radius(RadiusPill), style.NoShrink(true), style.Background(a.pal.Accent.Alpha(.10))).Label(label), label).Children(func() {
 		ui.Icon(icon("remote")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.AccentText))
 	})
 }
@@ -2318,7 +2319,7 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 						}
 						if name != "" {
 							if _, known := agentIcon(name); known {
-								ui.Row().Style(style.NoShrink(true)).Label(name).Tooltip(name).Children(func() {
+								withTip(ui.Row().Style(style.NoShrink(true)).Label(name), name).Children(func() {
 									agentMark(name, 12)
 								})
 							} else if a.inventory.Peek() == inventoryHistory {
@@ -2338,10 +2339,10 @@ func (a *App) sessionRow(row view.Row, meta sidebarItem) {
 						}
 						age := ui.Text(meta).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Grow(1), style.MinWidth(0), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 						if !s.Updated.IsZero() {
-							age.Tooltip(s.Updated.Local().Format(time.DateTime))
+							withTip(age, s.Updated.Local().Format(time.DateTime))
 						}
 						mark := func(name, label string) {
-							ui.Icon(icon(name)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(label).Tooltip(label)
+							withTip(ui.Icon(icon(name)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true)).Label(label), label)
 						}
 						if row.Draft {
 							mark("chat", S("sidebar.draft"))
@@ -2595,17 +2596,17 @@ func (a *App) phoneSidebarFooter() {
 		return
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Padding(0, Space16, Space8, Space16), style.Align(style.Center)).Children(func() {
-		pill := ui.Row().Style(
+		pill := withTip(ui.Row().Style(
 			style.MinHeight(a.tapMin()), style.Gap(Space8), style.Align(style.Center),
 			style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(0.34)),
 			style.Padding(Space4, Space12), style.Pressed(style.Scale(.97)), ui.Animate(colourTransition()),
-		).Focusable().Role(ui.RoleButton).Label(S("conn.demo")).Tooltip(S("conn.demoHint"))
+		).Focusable().Role(ui.RoleButton).Label(S("conn.demo")), S("conn.demoHint"))
 		pill.OnClick(func() {
 			a.openSettings()
 		})
 		pill.Children(func() {
 			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(a.pal.Working))
-			ui.Text(S("conn.demo")).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(a.pal.Working), style.MaxLines(1)).Tooltip(S("conn.demoHint"))
+			withTip(ui.Text(S("conn.demo")).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(a.pal.Working), style.MaxLines(1)), S("conn.demoHint"))
 		})
 	})
 }
@@ -2615,7 +2616,7 @@ func (a *App) demoNotice() {
 	}
 	ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Radius(RadiusPill), style.Background(a.pal.Elevated.Alpha(0.34)), style.Padding(Space4, Space8)).Children(func() {
 		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(a.pal.Working))
-		ui.Text(S("conn.demo")).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(a.pal.Working), style.Grow(1), style.MaxLines(1)).Tooltip(S("conn.demoHint"))
+		withTip(ui.Text(S("conn.demo")).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(a.pal.Working), style.Grow(1), style.MaxLines(1)), S("conn.demoHint"))
 		bareIconSquare("plus", S("state.addSource"), a.tapSize(24)).OnClick(func() {
 			a.openSettings()
 		})
@@ -2715,12 +2716,12 @@ func (a *App) chatHeaderActions() {
 		ui.Row().Style(style.Height(surfaceHeight), style.NoShrink(true), style.Gap(headerActionGap), style.Align(style.Center), style.Padding(Space4), style.Radius(RadiusPill)).Material(a.pal.barSurface()).Children(func() {
 			if !k.caps.Has(core.CapSend) {
 				label := S("settings.readonly")
-				ui.Box().Key("readonly-status").Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Label(label).Tooltip(S("composer.readonly")).Children(func() {
+				withTip(ui.Box().Key("readonly-status").Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Label(label), S("composer.readonly")).Children(func() {
 					ui.Icon(icon("lock")).Style(style.Width(Space16), style.Height(Space16), style.TextColor(a.pal.Text2))
 				})
 			}
 			if !k.compact {
-				searchBtn := bareIconSquare("search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
+				searchBtn := withTip(bareIconSquare("search", S("header.search"), a.actionSize()), S("search.label"))
 				searchBtn.OnClick(func() {
 					if a.searching.Get() {
 						a.closeFind()
@@ -2737,13 +2738,13 @@ func (a *App) chatHeaderActions() {
 					}
 					return "unfold-all"
 				}, S("header.unfoldAll"), a.actionSize())
-				contentBtn.Label(func() string {
+				withTip(contentBtn.Label(func() string {
 					a.rev.Get()
 					if a.contentMode > 0 {
 						return S("header.foldAll")
 					}
 					return S("header.unfoldAll")
-				}).Tooltip(func() string {
+				}), func() string {
 					a.rev.Get()
 					if a.contentMode > 0 {
 						return S("header.foldAll")
@@ -2765,9 +2766,9 @@ func (a *App) chatHeaderActions() {
 					}
 					return "width-narrow"
 				}, S("header.readingStandard"), a.actionSize())
-				widthBtn.Label(widthLabel).Description(func() string {
+				withTip(widthBtn.Label(widthLabel).Description(func() string {
 					return readingWidthAction(a.settings.Get().WideChat)
-				}).Tooltip(func() string {
+				}), func() string {
 					return widthLabel() + "\n" + readingWidthAction(a.settings.Get().WideChat)
 				})
 				widthBtn.OnClick(func() {
@@ -2869,14 +2870,14 @@ func (a *App) phoneHeader(bar ui.TitleBar) {
 			// title bar read as a missing button rather than a control.
 			sidebar := a.mobileLiquidGlassIcon("sidebar", S("header.sidebar"), a.actionSize())
 			sidebar.OnClick(func() { a.openMobileDrawer() })
-			ui.Text(func() string {
+			withTip(ui.Text(func() string {
 				a.rev.Get()
 				return view.HeaderTitle(a.phoneHeaderTitle(), phoneHeaderTitleMax)
 			}).Style(
 				style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.Text),
 				style.Shrink(1), style.MinWidth(0), style.MaxWidth(phoneHeaderTitleWidth()),
 				style.SingleLine(true), style.Ellipsis("…"),
-			).Tooltip(func() string {
+			), func() string {
 				a.rev.Get()
 				return a.phoneHeaderTitle()
 			})
@@ -2923,10 +2924,10 @@ func (a *App) phoneHeaderCapsule() {
 			return ok && !a.capsOf(a.selected.Peek()).Has(core.CapSend)
 		}, func() {
 			label := S("settings.readonly")
-			ui.Box().Key("readonly-status").Style(
+			withTip(ui.Box().Key("readonly-status").Style(
 				style.Width(TouchTarget), style.Height(TouchTarget), style.Align(style.Center), style.Justify(style.Center),
 				style.NoShrink(true),
-			).Label(label).Tooltip(S("composer.readonly")).Children(func() {
+			).Label(label), S("composer.readonly")).Children(func() {
 				ui.Icon(icon("lock")).Style(style.Width(phoneHeaderIconSize), style.Height(phoneHeaderIconSize), style.TextColor(a.pal.Text2))
 			})
 		})
@@ -2979,7 +2980,7 @@ func (a *App) phonePaneSwitch() {
 				label = S("tab.terminal")
 			}
 			isSelected := func() bool { return selected.Get() == i }
-			seg := parts.Segment().Label(label).Tooltip(label).Group()
+			seg := withTip(parts.Segment().Label(label), label).Group()
 			seg.Style(
 				style.Height(TouchTarget), style.Grow(1), style.Basis(0), style.MinWidth(0), style.NoShrink(true),
 				style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill),
@@ -3103,7 +3104,7 @@ func (a *App) headerPaneSelector() {
 				// The one-choice state is the same height as the action cluster beside
 				// it, and square: a status mark, not a smaller button.
 				size := a.headerSurfaceHeight()
-				box := ui.Box().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Tooltip(label)
+				box := withTip(ui.Box().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label), label)
 				if !a.phone() {
 					box.Material(a.pal.barSurface())
 				} else {
@@ -4001,7 +4002,7 @@ func (a *App) transcriptMarkdown(e core.Event) {
 }
 func (a *App) eventTime(e core.Event) {
 	if t := view.Clock(e.At); t != "" {
-		ui.Text(t).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)).Tooltip(e.At.Local().Format(time.DateTime))
+		withTip(ui.Text(t).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)), e.At.Local().Format(time.DateTime))
 	}
 }
 func (a *App) eventMessageText(e core.Event) string {
@@ -4025,7 +4026,7 @@ func (a *App) eventTokens(e core.Event) {
 func (a *App) eventTokensOf(tokens *core.Tokens) {
 	in, out := tokens.In, tokens.Out
 	exact := fmt.Sprintf(S("event.tokensExact"), view.TokensExact(in), view.TokensExact(out))
-	ui.Textf("%s ↑ %s ↓", view.Tokens(in), view.Tokens(out)).Style(style.FontSize(10), style.TextColor(a.pal.Text3.Alpha(.75))).Tooltip(exact).Unselectable()
+	withTip(ui.Textf("%s ↑ %s ↓", view.Tokens(in), view.Tokens(out)).Style(style.FontSize(10), style.TextColor(a.pal.Text3.Alpha(.75))), exact).Unselectable()
 }
 func (a *App) assistantReplyFooter(e core.Event, reply *replyCopy) {
 	text, live, tokens := a.eventMessageText(e), false, e.Tokens
@@ -4124,7 +4125,7 @@ func (a *App) thinkingGroupRow(it transcriptItem, prev core.Event, w float32) {
 	}
 	ui.Column().Style(style.Width(w), style.Padding(gap, 0, 0, 0), style.Gap(Space4)).Children(func() {
 		ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
-			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(summary).Tooltip(summary)
+			row := withTip(ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(summary), summary)
 			row.Group()
 			row.Children(func() {
 				a.disclosureChevron(a.thinkingGroupOpen(it.ev.ID), 9, style.GroupHover(style.TextColor(a.pal.Text2)))
@@ -4202,7 +4203,7 @@ func (a *App) toolGroupRow(it transcriptItem, prev core.Event, w float32) {
 	}
 	ui.Column().Style(style.Width(w), style.Padding(gap, 0, 0, 0), style.Gap(Space4)).Children(func() {
 		ui.Row().Style(style.Width(w), style.Gap(Space4), style.Align(style.Center)).PassThrough(true).Children(func() {
-			row := ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
+			row := withTip(ui.Row().Style(style.Width(maxf(0, w-30)), style.Padding(Space8, Space12), style.Radius(RadiusControl), style.Gap(Space8), style.Align(style.Center), style.MinHeight(a.tapMin()), style.Hover(style.Background(a.pal.hoverWash())), style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.992)), ui.Animate(colourTransition())).Focusable().Role(ui.RoleButton).Label(label), label)
 			row.Group()
 			row.Children(func() {
 				a.disclosureChevron(a.toolGroupOpen(it.ev.ID), 9, style.GroupHover(style.TextColor(a.pal.Text2)))
@@ -4296,7 +4297,7 @@ func (a *App) foldedRow(e core.Event, w float32) ui.Element {
 		row.Children(func() {
 			a.disclosureChevron(a.contentDisclosureOpen(e.ID), 9, style.GroupHover(style.TextColor(a.pal.Text2)))
 			if toolName != "" || e.Kind == core.EventError {
-				ui.Icon(icon(iconName)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))).Tooltip(iconLabel).Label(iconLabel)
+				withTip(ui.Icon(icon(iconName)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.GroupHover(style.TextColor(a.pal.Text2))), iconLabel).Label(iconLabel)
 			}
 			if !a.searchRichText(label, 12, labelInk) {
 				ui.Text(label).Style(style.Font("monospace"), style.FontSize(12), style.FixedLineHeight(16), style.TextColor(labelInk), style.Grow(1), style.MaxLines(1))
@@ -4651,12 +4652,12 @@ func (a *App) toastActionButton(t ui.ToastParts, ink style.Color) {
 }
 
 func (a *App) toastCloseButton(t ui.ToastParts, ink style.Color) {
-	b := t.CloseButton().Label(S("toast.dismiss")).Tooltip(S("toast.dismiss"))
+	b := withTip(t.CloseButton().Label(S("toast.dismiss")), S("toast.dismiss"))
 	a.styleToastCloseButton(b, ink)
 }
 
 func (a *App) toastDismissButton(onClick func(), ink style.Color) {
-	b := ui.ButtonBase().Label(S("toast.dismiss")).Tooltip(S("toast.dismiss")).OnClick(onClick)
+	b := withTip(ui.ButtonBase().Label(S("toast.dismiss")), S("toast.dismiss")).OnClick(onClick)
 	a.styleToastCloseButton(b, ink)
 }
 

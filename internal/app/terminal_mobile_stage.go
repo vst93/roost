@@ -145,11 +145,11 @@ func (a *App) switchMobileTerminalPane(step int) {
 // mobileLiquidGlassButton is a true liquid-glass round key: refraction, tint
 // and the material's rim over the painted backdrop, not a flat tinted tile.
 func (a *App) mobileLiquidGlassButton(name, label string, size, glyph float32) ui.Element {
-	b := ui.ButtonBase().Style(
+	b := withTip(ui.ButtonBase().Style(
 		style.Width(size), style.Height(size), style.Radius(RadiusPill),
 		style.Align(style.Center), style.Justify(style.Center),
 		style.Pressed(style.Scale(.94)), ui.Animate(phoneHeaderMotion()),
-	).Label(label).Tooltip(label).FocusRing(true)
+	).Label(label), label).FocusRing(true)
 	b.Material(iconGlassMaterial{
 		a.pal.phoneHeaderGlass(),
 		a.pal.phoneHeaderGlassHover(),
@@ -173,13 +173,13 @@ const phoneHeaderIconSize float32 = 18
 // pressed wash so it reads as part of the capsule rather than a nested pill.
 func (a *App) phoneHeaderBareIcon(name, label string) ui.Element {
 	size := a.actionSize()
-	b := ui.ButtonBase().Style(
+	b := withTip(ui.ButtonBase().Style(
 		style.Width(size), style.Height(size), style.Radius(RadiusPill),
 		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
 		style.Hover(style.Background(a.pal.hoverWash())),
 		style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.94)),
 		ui.Animate(phoneHeaderMotion()),
-	).Label(label).Tooltip(label).FocusRing(true)
+	).Label(label), label).FocusRing(true)
 	b.Children(func() {
 		ui.Icon(icon(name)).Style(
 			style.Width(phoneHeaderIconSize), style.Height(phoneHeaderIconSize),
@@ -582,10 +582,10 @@ func (a *App) mobileDeckStageCard(t *termPane) {
 				style.Padding(0, headerPad), style.Gap(Space8), style.Align(style.Center),
 			).Children(func() {
 				ui.Icon(icon("terminal")).Style(style.Width(14), style.Height(14), style.TextColor(a.pal.Text2), style.NoShrink(true))
-				ui.Text(label).Style(
+				withTip(ui.Text(label).Style(
 					style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text),
 					style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
-				).Tooltip(label)
+				), label)
 				if selected {
 					ui.Text(S("terminal.panesCurrent")).Style(
 						style.FontSize(FontLabel), style.FontWeight(style.Semibold), style.TextColor(a.pal.AccentText),
@@ -801,7 +801,7 @@ func (a *App) mobileTerminalDisplayPopover(anchor ui.Element) {
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(Space8)).Children(func() {
 			ui.Text(S("terminal.display")).Style(style.FontSize(FontBodySm), style.FontWeight(style.Semibold), style.TextColor(a.pal.Text), style.Grow(1))
-			ui.Text(func() string {
+			withTip(ui.Text(func() string {
 				a.rev.Get()
 				if a.term == nil || a.term.mobile == nil || a.term.mobile.sizeSig == nil {
 					return ""
@@ -812,7 +812,7 @@ func (a *App) mobileTerminalDisplayPopover(anchor ui.Element) {
 					return ""
 				}
 				return fmt.Sprintf("%d × %d", cols, rows)
-			}).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)).Tooltip(S("terminal.resolution")).AccessHidden(true)
+			}).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3)), S("terminal.resolution")).AccessHidden(true)
 		})
 		st := a.settings.Get()
 		a.terminalDisplayPreview()

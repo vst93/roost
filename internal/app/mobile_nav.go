@@ -192,11 +192,11 @@ func (a *App) phoneNewButton(label string, run func()) {
 	).Material(a.pal.glassSurface(.62, .58))
 	surface = a.pal.Elevation(surface)
 	surface.Children(func() {
-		b := ui.ButtonBase().Style(
+		b := withTip(ui.ButtonBase().Style(
 			style.Width(52), style.Height(52), style.Align(style.Center), style.Justify(style.Center),
 			style.Radius(RadiusPill), style.Hover(style.Background(a.pal.hoverWash())),
 			style.Pressed(style.Background(a.pal.pressWash()), style.Scale(.94)), ui.Animate(colourTransition()),
-		).Label(label).Tooltip(label).Disabled(func() bool { return a.creatingTerminal }).FocusRing(true)
+		).Label(label), label).Disabled(func() bool { return a.creatingTerminal }).FocusRing(true)
 		b.Children(func() {
 			ui.Icon(icon("plus")).Style(style.Width(22), style.Height(22), style.TextColor(a.pal.Text))
 		})
@@ -337,14 +337,14 @@ func (a *App) phoneModuleDock(choices []inventoryKind) {
 			i, kind := i, kind
 			isSelected := func() bool { return selected.Get() == i }
 			label := inventoryLabel(kind)
-			seg := ui.ButtonBase().Style(
+			seg := withTip(ui.ButtonBase().Style(
 				style.Height(TouchTarget), style.Padding(0, Space4),
 				style.Grow(1), style.Basis(0), style.MinWidth(0),
 				style.Align(style.Center), style.Justify(style.Center),
 				style.Radius(RadiusPill),
 				style.Pressed(style.Scale(.94)),
 				ui.Animate(colourTransition()),
-			).Label(label).Tooltip(label).Role(ui.RoleTab).AccessSelected(isSelected).FocusRing(true)
+			).Label(label), label).Role(ui.RoleTab).AccessSelected(isSelected).FocusRing(true)
 			seg.Children(func() {
 				ui.Column().Style(style.Gap(Space4), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0)).Children(func() {
 					ui.Box().Style(style.Width(24), style.Height(20), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
@@ -475,11 +475,11 @@ func (a *App) phoneSidebarToolbar(kind inventoryKind) {
 		a.sidebarSearchField(kind)
 		a.sidebarCountInline()
 		if n := len(a.client.Asks()); n > 0 {
-			a.glassIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
+			withTip(a.glassIconSquare("alert", S("requests.title"), a.actionSize()), fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
 				a.openRequests()
 			})
 		} else if n := len(a.needsSessions()); n > 0 {
-			a.glassIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()).Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
+			withTip(a.glassIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()), fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
 				a.nextNeeds()
 			})
 		}

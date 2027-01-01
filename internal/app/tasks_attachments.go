@@ -167,11 +167,11 @@ func (a *App) taskAttachButton(dst *[]core.Attachment, size float32) {
 	label := S("tasks.attach")
 	if a.phone() {
 		button := a.tasksPhonePillButton("paperclip", label, label, size, 12, false)
-		button = button.Tooltip(S("tasks.attachHint"))
+		button = withTip(button, S("tasks.attachHint"))
 		button.OnClick(func() { a.pickTaskAttachments(dst) })
 		return
 	}
-	button := ui.ButtonBase().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label).Tooltip(S("tasks.attachHint")).FocusRing(true)
+	button := withTip(ui.ButtonBase().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(label), S("tasks.attachHint")).FocusRing(true)
 	button.OnClick(func() { a.pickTaskAttachments(dst) })
 	button = withGlassMaterial(button, a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed())
 	button.Children(func() {
@@ -227,7 +227,7 @@ func (a *App) taskAttachmentDraftChip(dst *[]core.Attachment, att core.Attachmen
 	}
 	chip = chip.Material(a.pal.controlGlass()).Role(ui.RoleGroup).Label(label)
 	chip.Children(func() {
-		thumb := ui.Box().Style(style.Width(thumbSize), style.Height(thumbSize), style.NoShrink(true), style.Radius(RadiusControl), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Focusable().Role(ui.RoleButton).Label(S("attachment.preview") + ": " + name).Tooltip(attachmentTooltip(att))
+		thumb := withTip(ui.Box().Style(style.Width(thumbSize), style.Height(thumbSize), style.NoShrink(true), style.Radius(RadiusControl), style.Overflow(style.Clip), style.Background(a.pal.foldedSurface()), style.Align(style.Center), style.Justify(style.Center)).Focusable().Role(ui.RoleButton).Label(S("attachment.preview")+": "+name), attachmentTooltip(att))
 		if entry, ok := a.attachmentImageFor("", att, 256); ok {
 			thumb.Children(func() {
 				attachmentImageElement(entry).Fit(ui.Cover).Style(style.Width(thumbSize), style.Height(thumbSize))

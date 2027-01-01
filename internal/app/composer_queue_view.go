@@ -31,7 +31,7 @@ func (a *App) composerQueue(k core.SessionKey) {
 		if a.queuePausedAt(k) {
 			ui.Row().Key("composer-queue-paused").Style(s.Width(s.Fill), s.Height(a.tapSize(26)), s.Padding(0, Space8), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusControl)).Material(a.pal.queueGlass()).Children(func() {
 				ui.Icon(icon("alert")).Style(s.Width(12), s.Height(12), s.TextColor(a.pal.Working), s.NoShrink(true))
-				ui.Text(S("queue.pausedAfterStop")).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.MaxLines(1)).Tooltip(S("queue.pauseHint"))
+				withTip(ui.Text(S("queue.pausedAfterStop")).Style(s.FontSize(FontLabel), s.TextColor(a.pal.Text2), s.Grow(1), s.MinWidth(0), s.MaxLines(1)), S("queue.pauseHint"))
 				resume := bareIconSquare("play", S("queue.resume"), smallH)
 				resume.OnClick(func() {
 					a.resumeQueue(k)
@@ -113,7 +113,7 @@ func (a *App) composerQueueBar(k core.SessionKey, msg queuedMessage, index, tota
 			s.Enter(s.Opacity(0), s.Y(4)),
 		)
 	}
-	bar = bar.Material(a.pal.queueGlass()).Role(ui.RoleGroup).Label(label).Tooltip(tip)
+	bar = withTip(bar.Material(a.pal.queueGlass()).Role(ui.RoleGroup).Label(label), tip)
 	hovered := ui.NewSignal(false)
 	bar.OnHover(hovered.Set)
 	bar.MaterialFunc(func() ui.Material {
@@ -135,13 +135,13 @@ func (a *App) composerQueueBar(k core.SessionKey, msg queuedMessage, index, tota
 			labelNow, tipNow = S("queue.retry"), S("queue.retryHint")
 		}
 		now := bareIconSquare("send", labelNow, a.tapSize(20))
-		now.Tooltip(tipNow)
+		withTip(now, tipNow)
 		now.Disabled(a.draining[k] || msg.state == queueSending)
 		now.OnClick(func() {
 			a.sendQueuedNow(k, index)
 		})
 		take := bareIconSquare("close", S("queue.take"), a.tapSize(20))
-		take.Tooltip(S("queue.take"))
+		withTip(take, S("queue.take"))
 		take.Disabled(msg.state == queueSending)
 		take.OnClick(func() {
 			a.takeQueuedMessage(k, index)

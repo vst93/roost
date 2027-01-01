@@ -309,10 +309,10 @@ func (a *App) diffModeButton(iconName, label string, active bool, on func()) ui.
 		bg = a.pal.Selected
 	}
 	size := a.tapSize(24)
-	b := ui.ButtonBase().Style(
+	b := withTip(ui.ButtonBase().Style(
 		s.Width(size), s.Height(size), s.Radius(RadiusPill), s.Align(s.Center), s.Justify(s.Center),
 		s.Background(bg), s.Hover(s.Background(a.pal.Hover.Alpha(.6))), ui.Animate(colourTransition()),
-	).Label(label).Tooltip(label)
+	).Label(label), label)
 	b.FocusRing(true)
 	b.Children(func() {
 		ui.Icon(icon(iconName)).Style(s.Width(14), s.Height(14), s.TextColor(ink))
@@ -454,7 +454,7 @@ func (a *App) taskIconBadge(iconName string, ink s.Color, size float32, label st
 		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 	)
 	if label != "" {
-		badge = badge.Label(label).Tooltip(label)
+		badge = withTip(badge.Label(label), label)
 	}
 	badge.Children(func() {
 		ui.Icon(icon(iconName)).Style(s.Width(size*0.6), s.Height(size*0.6), s.TextColor(ink))

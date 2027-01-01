@@ -11,12 +11,12 @@ import (
 // leading glyph name, empty for a quiet notice.
 func (a *App) noticeChip(text string, tone style.Color, mark string) ui.Element {
 	label := oneLine(text, 240)
-	pill := ui.Row().Style(
+	pill := withTip(ui.Row().Style(
 		style.Height(20), style.Padding(0, Space8), style.Gap(Space4), style.Align(style.Center),
 		style.Radius(RadiusPill), style.Background(tone.Alpha(.14)),
 		style.BorderWidth(1), style.BorderColor(tone.Alpha(.32)),
 		style.Shrink(1), style.MinWidth(0),
-	).Label(label).Tooltip(text)
+	).Label(label), text)
 	pill.Children(func() {
 		if mark != "" {
 			ui.Icon(icon(mark)).Style(style.Width(11), style.Height(11), style.TextColor(tone), style.NoShrink(true))
@@ -43,13 +43,13 @@ func (a *App) noticeBar(text string, tone style.Color, action func()) ui.Element
 	if a.phone() {
 		h = noticeBarHeightPhone
 	}
-	bar := ui.Row().Style(
+	bar := withTip(ui.Row().Style(
 		style.Width(style.Fill), style.Height(h), style.MinHeight(h),
 		style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center),
 		style.Radius(RadiusControl), style.Background(tone.Alpha(.10)),
 		style.BorderWidth(1), style.BorderColor(tone.Alpha(.30)),
 		style.Shrink(1), style.MinWidth(0),
-	).Label(label).Tooltip(text)
+	).Label(label), text)
 	bar.Children(func() {
 		ui.Icon(icon("alert")).Style(style.Width(13), style.Height(13), style.TextColor(tone), style.NoShrink(true))
 		ui.Text(label).Style(style.FontSize(FontLabel), style.FontWeight(style.Medium), style.FixedLineHeight(14), style.TextColor(tone), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))

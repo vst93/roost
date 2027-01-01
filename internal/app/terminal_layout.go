@@ -783,7 +783,7 @@ func (a *App) screenPaneTile(t *termPane) ui.Element {
 					style.Align(style.Start), style.Radius(RadiusPill), style.Padding(0, Space8),
 				).Material(a.pal.controlGlass()).Role(ui.RoleGroup).Label(label).PassThrough(true)
 				chip.Children(func() {
-					ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(ink), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")).Tooltip(label)
+					withTip(ui.Text(label).Style(style.FontSize(FontLabel), style.TextColor(ink), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")), label)
 				})
 			})
 		}

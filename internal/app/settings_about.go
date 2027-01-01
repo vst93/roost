@@ -117,7 +117,7 @@ func (a *App) aboutInfoRow(label, value string) {
 }
 
 func (a *App) aboutLink(label, target string) {
-	b := ui.ButtonBase().Label(label).Tooltip(target).Style(
+	b := withTip(ui.ButtonBase().Label(label), target).Style(
 		style.Width(style.Fill),
 		style.MinHeight(max(a.actionSize(), settingsControlHeight())),
 		style.Padding(Space8, 0),
@@ -154,10 +154,10 @@ func (a *App) aboutPathRow(label, path string) {
 				a.toast(S("about.pathCopied"))
 			})
 		})
-		ui.Text(path).Style(
+		withTip(ui.Text(path).Style(
 			style.FontSize(11), style.TextColor(a.pal.Text3),
 			style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"),
-		).Tooltip(path).Selectable()
+		), path).Selectable()
 	})
 }
 

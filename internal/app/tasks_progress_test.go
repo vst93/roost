@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/tasks"
@@ -47,6 +48,18 @@ func TestTaskProgressStages(t *testing.T) {
 		{name: "pushed implies merged", tk: tasks.Task{ID: "m", State: tasks.StateDone}, run: &tasks.Run{
 			State: tasks.RunDone, Delivery: tasks.Delivery{Pushed: true},
 		}, want: 5, stage: taskProgressPushed},
+		{name: "reopened task starts over", tk: tasks.Task{ID: "n", State: tasks.StateQueued}, run: &tasks.Run{
+			State: tasks.RunDone, Delivery: tasks.Delivery{Integration: "merged", FinalSHA: "def", Pushed: true},
+		}, want: 1, stage: taskProgressCreated},
+		{name: "backlog after delivery starts over", tk: tasks.Task{ID: "o", State: tasks.StateBacklog}, run: &tasks.Run{
+			State: tasks.RunDone, Delivery: tasks.Delivery{Integration: "merged", FinalSHA: "def", Pushed: true},
+		}, want: 1, stage: taskProgressCreated},
+		{name: "next iteration running starts over", tk: tasks.Task{ID: "p", State: tasks.StateRunning}, run: &tasks.Run{
+			State: tasks.RunRunning, Delivery: tasks.Delivery{Integration: "merged", FinalSHA: "def", Pushed: true},
+		}, want: 1, stage: taskProgressCreated},
+		{name: "moved back to review drops delivery", tk: tasks.Task{ID: "q", State: tasks.StateReview}, run: &tasks.Run{
+			State: tasks.RunDone, Delivery: tasks.Delivery{Integration: "merged", FinalSHA: "def", Pushed: true},
+		}, want: 3, stage: taskProgressCommitted},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -149,5 +162,52 @@ func TestLatestTaskRunOfPrefersRunningRun(t *testing.T) {
 	}
 	if _, ok := latestTaskRunOf(nil); ok {
 		t.Fatal("empty runs should not report a run")
+	}
+}
+
+// A follow-up iteration reads its own run's delivery, not the earlier one,
+// and a task moved back by a drag or menu resets in place before the server
+// answers.
+func TestTaskProgressFollowsIterationAndMoves(t *testing.T) {
+	tk := tasks.Task{ID: "t1", Number: 1, Title: "Iterated", State: tasks.StateReview}
+	overview := &tasksOverview{
+		task:   tk.ID,
+		detail: &tk,
+		list:   []tasks.Task{tk},
+		runs: []tasks.Run{
+			{ID: "r1", Seq: 1, TaskID: "t1", State: tasks.RunDone, Delivery: tasks.Delivery{Integration: "merged", FinalSHA: "old", Pushed: true}},
+			{ID: "r2", Seq: 2, TaskID: "t1", State: tasks.RunDone, Delivery: tasks.Delivery{Integration: "unmerged", CandidateSHA: "new"}},
+		},
+	}
+	if got := taskProgressFor(overview, tk); got.Reached != 3 || got.Stage != taskProgressCommitted {
+		t.Fatalf("second iteration progress = %+v, want 3/5 committed", got)
+	}
+	a, _ := sidebarTestApp(t)
+	a.tasks = overview
+	rollback := a.optimisticTaskState(overview, "t1", tasks.StateQueued)
+	if got := taskProgressFor(overview, *overview.detail); got.Reached != 1 || got.Stage != taskProgressCreated {
+		t.Fatalf("queued move progress = %+v, want 1/5 created", got)
+	}
+	rollback()
+	if overview.detail.State != tasks.StateReview {
+		t.Fatalf("rollback left state = %q, want review", overview.detail.State)
+	}
+}
+
+func TestHasActiveWorkPollsPendingPush(t *testing.T) {
+	tk := &tasksOverview{
+		list: []tasks.Task{{ID: "t1", State: tasks.StateDone}},
+		queueRuns: map[string]tasks.Run{
+			"t1": {ID: "r1", State: tasks.RunDone, UpdatedAt: time.Now(), Delivery: tasks.Delivery{Integration: "merged"}},
+		},
+	}
+	if !tk.hasActiveWork() {
+		t.Fatal("a merged run still waiting for its push should keep polling")
+	}
+	run := tk.queueRuns["t1"]
+	run.Delivery.Pushed = true
+	tk.queueRuns["t1"] = run
+	if tk.hasActiveWork() {
+		t.Fatal("a fully delivered task should stop polling")
 	}
 }

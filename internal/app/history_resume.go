@@ -44,7 +44,7 @@ func (a *App) historyResumeRow(reader adapter.SavedSessionReader, k core.Session
 		label = S("history.opening")
 	}
 	ui.Column().Style(style.Gap(Space4), style.Width(style.Fill), style.Align(style.End)).Children(func() {
-		button := ui.ButtonBase().Key("continue-saved-chat").Label(label).Tooltip(S("history.continueHint")).Style(style.Height(a.actionSize()), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.Justify(style.Center), style.Radius(RadiusPill)).Disabled(state.pending).FocusRing(true)
+		button := withTip(ui.ButtonBase().Key("continue-saved-chat").Label(label), S("history.continueHint")).Style(style.Height(a.actionSize()), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.Justify(style.Center), style.Radius(RadiusPill)).Disabled(state.pending).FocusRing(true)
 		surface := a.pal.chrome()
 		hovered, pressed := surface, surface
 		hovered.tint = a.pal.Selected.Alpha(.55)

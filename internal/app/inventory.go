@@ -200,7 +200,7 @@ func (a *App) paneSelector() {
 			if i == 1 {
 				label = S("tab.terminal")
 			}
-			seg := parts.Segment().Label(label).Tooltip(label).Group()
+			seg := withTip(parts.Segment().Label(label), label).Group()
 			seg.Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.NoShrink(true), style.MinHeight(a.actionSize()), style.Justify(style.Center), style.Align(style.Center), style.Radius(RadiusPill), style.Background(style.Transparent), style.When(func() bool { return selected.Get() != i }, style.Hover(style.Background(a.pal.Hover.Alpha(.58)))))
 			seg.FocusRing(true)
 			seg.Children(func() {

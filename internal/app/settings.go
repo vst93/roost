@@ -336,11 +336,11 @@ func (a *App) settingsPaneHeader() {
 		ui.Row().Style(style.Width(style.Fill), style.Background(a.pal.Bg), style.Padding(max(bar.Bottom, Space8), side, Space8, left), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			size := max(a.actionSize(), settingsControlHeight())
 			back := bareIconSquare("chevron-left", S("settings.backToChat"), size)
-			back.Label(backLabel).Tooltip(backLabel).OnClick(func() {
+			withTip(back.Label(backLabel), backLabel).OnClick(func() {
 				a.backSettings(compact)
 			})
 			ui.Text(title).Style(style.FontSize(16), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-			ui.Text(version).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true)).Tooltip(versionTip)
+			withTip(ui.Text(version).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true)), versionTip)
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.pal.Stroke))
 	})
@@ -1114,7 +1114,7 @@ func (a *App) sshSocketFields(field func(label string, v *ui.Signal[string], pla
 			socketLabel := S("remote.sshSocket") + suffix
 			open := ui.NewSignal(strings.TrimSpace(draft.sshRemoteAddr.Peek()) != "")
 			ui.Column().Style(style.Gap(Space8), style.Width(style.Fill), style.MaxWidth(fieldWidth)).Children(func() {
-				b := ui.ButtonBase().Style(
+				b := withTip(ui.ButtonBase().Style(
 					style.Width(style.Fill),
 					style.MinHeight(a.actionSize()),
 					style.Padding(0, 0),
@@ -1125,7 +1125,7 @@ func (a *App) sshSocketFields(field func(label string, v *ui.Signal[string], pla
 					style.Hover(style.Background(a.pal.hoverWash())),
 					style.Pressed(style.Background(a.pal.pressWash())),
 					ui.Animate(colourTransition()),
-				).Label(customLabel).Tooltip(S("remote.sshSocketCustomHint"))
+				).Label(customLabel), S("remote.sshSocketCustomHint"))
 				b.FocusRing(true)
 				b.Expanded(open)
 				b.OnClick(func() {

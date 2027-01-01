@@ -65,7 +65,7 @@ func (a *App) brandTile() ui.Element {
 			s.Width(s.Fill), s.Height(s.Fill),
 		).Label("roost")
 	})
-	tile.Tooltip("roost")
+	withTip(tile, "roost")
 	return tile
 }
 

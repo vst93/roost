@@ -945,7 +945,7 @@ func (a *App) terminalStatus(t *termPane, current bool) {
 			a.noticeChip(message, ink, mark)
 			return
 		}
-		ui.Text(oneLine(message, 240)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.TextColor(ink), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(message).Selectable()
+		withTip(ui.Text(oneLine(message, 240)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.TextColor(ink), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)), message).Selectable()
 	})
 }
 
@@ -1259,7 +1259,7 @@ func (a *App) terminalInputView(t *termPane) {
 					a.submitTerminalInput(t)
 				})
 			}
-			b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(blocked)
+			b := withTip(ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill), style.Pressed(style.Scale(.94)), ui.Animate(colourTransition())).Label(S("terminal.submit")), S("terminal.submit")).Material(a.pal.primaryGlass()).Disabled(blocked)
 			b = withGlassMaterial(b, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
 			b.Children(func() {
 				ui.Icon(icon("send")).Style(style.Width(16), style.Height(16), style.TextColor(a.pal.OnAccent))
