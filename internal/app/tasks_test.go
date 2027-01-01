@@ -2418,6 +2418,284 @@ func TestSpaceFormDirPickerInDesktopDialog(t *testing.T) {
 	}
 }
 
+// The folder picker opens as a dialog with path controls, filters entries in
+// place and navigates through folders and breadcrumbs. Choosing the folder
+// closes it and fills the form's directory field.
+func TestSpaceFormDirPickerFiltersAndNavigates(t *testing.T) {
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/git/browse":
+			switch r.URL.Query().Get("dir") {
+			case "/srv/app":
+				_, _ = w.Write([]byte(`{"dir":"/srv/app","parent":"/srv","entries":[{"name":"cmd","is_repo":false},{"name":"pkg","is_repo":true}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"dir":"/srv","parent":"/","entries":[{"name":"app","is_repo":true},{"name":"docs","is_repo":false},{"name":"alpine","is_repo":false}]}`))
+			}
+		case "/v1/git/inspect":
+			_, _ = w.Write([]byte(`{"is_repo":true,"branch":"master","branches":["master","dev"],"has_commits":true}`))
+		case "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[],"next":""}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", loaded: true}
+	a.screen.Set(ScreenChat)
+	a.openSpaceForm("new")
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if err := tt.Click(S("tasks.space.pick")); err != nil {
+		t.Fatalf("browse button: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf != nil && a.tasks.sf.listing != nil
+	})
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleDialog, S("tasks.space.pickTitle")); !ok {
+		t.Fatalf("picker is not a dialog; texts = %q", tt.Texts())
+	}
+	for _, key := range []string{"tasks.space.pickUp", "tasks.space.pickHome", "tasks.space.pickRefresh", "tasks.space.pickHere"} {
+		if _, ok := tt.AccessNamed(S(key)); !ok && !tt.HasText(S(key)) {
+			t.Fatalf("picker missing %s; texts = %q", key, tt.Texts())
+		}
+	}
+	filter, ok := tt.AccessByRole(ui.RoleTextField, S("tasks.space.pickFilter"))
+	if !ok {
+		t.Fatalf("picker filter field missing; texts = %q", tt.Texts())
+	}
+	tt.ClickAt(filter.Bounds.Center())
+	tt.Frame()
+	tt.Type("alp")
+	tt.Frame()
+	if !tt.HasText("alpine") || tt.HasText("docs") {
+		t.Fatalf("filter did not narrow the list; texts = %q", tt.Texts())
+	}
+	a.tasks.sf.pickFilterSig.Set("")
+	tt.Frame()
+	if !tt.HasText("docs") {
+		t.Fatalf("clearing the filter did not restore the list; texts = %q", tt.Texts())
+	}
+	if err := tt.Click("app"); err != nil {
+		t.Fatalf("open app folder: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf != nil && a.tasks.sf.listing != nil && a.tasks.sf.listing.Dir == "/srv/app"
+	})
+	tt.Frame()
+	if !tt.HasText("pkg") {
+		t.Fatalf("navigated folder entries missing; texts = %q", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "/srv"); !ok {
+		t.Fatalf("breadcrumb for /srv missing; texts = %q", tt.Texts())
+	}
+	if err := tt.Click("/srv"); err != nil {
+		t.Fatalf("breadcrumb /srv: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf.listing != nil && a.tasks.sf.listing.Dir == "/srv"
+	})
+	tt.Frame()
+	if !tt.HasText("docs") {
+		t.Fatalf("breadcrumb did not return to /srv; texts = %q", tt.Texts())
+	}
+	if err := tt.Click("app"); err != nil {
+		t.Fatalf("reopen app folder: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf.listing != nil && a.tasks.sf.listing.Dir == "/srv/app"
+	})
+	tt.Frame()
+	if err := tt.Click(S("tasks.space.pickHere")); err != nil {
+		t.Fatalf("use this folder: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf != nil && !a.tasks.sf.picking && a.tasks.sf.BaseDir == "/srv/app" && a.tasks.sf.repo != nil
+	})
+	tt.Frame()
+	if _, open := tt.AccessByRole(ui.RoleDialog, S("tasks.space.pickTitle")); open {
+		t.Fatalf("picker stayed open after choosing a folder; texts = %q", tt.Texts())
+	}
+	if !tt.HasText(S("tasks.space.repoOk") + " · " + "master") {
+		t.Fatalf("repo status missing after pick; texts = %q", tt.Texts())
+	}
+
+	// Escape dismisses the picker without closing the space form.
+	if err := tt.Click(S("tasks.space.pick")); err != nil {
+		t.Fatalf("reopen picker: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf.picking && a.tasks.sf.listing != nil
+	})
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	if a.tasks.sf.picking || a.tasks.spaceEdit != "new" {
+		t.Fatalf("Escape left picking=%v edit=%q", a.tasks.sf.picking, a.tasks.spaceEdit)
+	}
+}
+
+// A failed listing shows the error inside the picker and Retry repeats the
+// same request rather than the previous folder.
+func TestSpaceFormDirPickerErrorRetry(t *testing.T) {
+	var mu sync.Mutex
+	attempts := 0
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/git/browse":
+			if r.URL.Query().Get("dir") == "/missing" {
+				mu.Lock()
+				attempts++
+				n := attempts
+				mu.Unlock()
+				if n == 1 {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"error":{"code":"missing_dir","message":"no such folder"}}`))
+					return
+				}
+			}
+			_, _ = w.Write([]byte(`{"dir":"/srv","parent":"/","entries":[{"name":"app","is_repo":true}]}`))
+		case "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[],"next":""}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", loaded: true}
+	a.screen.Set(ScreenChat)
+	a.openSpaceForm("new")
+	a.tasks.sf.BaseDir = "/missing"
+	a.openDirPicker()
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf != nil && a.tasks.sf.listErr != "" && !a.tasks.sf.listBusy
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if !tt.HasText(S("tasks.space.pickFail")) || !tt.HasText("no such folder") {
+		t.Fatalf("inline listing error missing; texts = %q", tt.Texts())
+	}
+	if err := tt.Click(S("action.retry")); err != nil {
+		t.Fatalf("retry listing: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf != nil && a.tasks.sf.listErr == "" && a.tasks.sf.listing != nil
+	})
+	tt.Frame()
+	if !tt.HasText("app") {
+		t.Fatalf("retry did not load the folder; texts = %q", tt.Texts())
+	}
+}
+
+// On a phone the folder picker is a full-width sheet above the form, with
+// thumb-high rows and footer actions that stay inside the screen.
+func TestSpaceFormDirPickerPhoneSheet(t *testing.T) {
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/git/browse":
+			if r.URL.Query().Get("dir") == "/srv/app" {
+				_, _ = w.Write([]byte(`{"dir":"/srv/app","parent":"/srv","entries":[]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"dir":"/srv","parent":"/","entries":[{"name":"app","is_repo":true},{"name":"docs","is_repo":false}]}`))
+		case "/v1/git/inspect":
+			_, _ = w.Write([]byte(`{"is_repo":true,"branch":"main","branches":["main"],"has_commits":true}`))
+		case "/v1/task-spaces":
+			_, _ = w.Write([]byte(`{"spaces":[]}`))
+		case "/v1/tasks":
+			_, _ = w.Write([]byte(`{"tasks":[],"next":""}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	ts := httptest.NewServer(api)
+	defer ts.Close()
+
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	a.platform = "ios"
+	a.setSettings(func(sst *store.Settings) {
+		sst.Sources = []core.Source{{
+			ID: "relay", Kind: core.KindHermes, Name: "Box", Remote: true,
+			Transport: "relay-http", Addr: ts.URL,
+		}}
+	})
+	a.taskCaps = map[core.SourceID]taskCap{"relay": {Checked: true, OK: true}}
+	a.tasks = &tasksOverview{open: true, env: "relay", space: "s1", loaded: true,
+		spaces: []tasks.Space{{ID: "s1", Name: "demo"}}}
+	a.screen.Set(ScreenTasks)
+	a.openSpaceForm("new")
+	const w, h = 390, 844
+	tt := ui.NewTester(a.View, w, h)
+	tt.Frame()
+	if err := tt.Click(S("tasks.space.pick")); err != nil {
+		t.Fatalf("phone browse button: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf != nil && a.tasks.sf.listing != nil
+	})
+	tt.Frame()
+	dlg, ok := tt.AccessByRole(ui.RoleDialog, S("tasks.space.pickTitle"))
+	if !ok {
+		t.Fatalf("phone picker dialog missing; texts = %q", tt.Texts())
+	}
+	if dlg.Bounds.X < 0 || dlg.Bounds.X+dlg.Bounds.W > w+1 || dlg.Bounds.H > h {
+		t.Fatalf("phone picker does not fit the screen: %+v", dlg.Bounds)
+	}
+	if dlg.Bounds.W < w-2 {
+		t.Fatalf("phone picker is not full width: %+v", dlg.Bounds)
+	}
+	app, ok := tt.Find("app")
+	if !ok || app.H < TouchTarget || app.X < 0 || app.X+app.W > w {
+		t.Fatalf("phone folder row bounds = %+v ok=%v", app, ok)
+	}
+	here, ok := tt.Find(S("tasks.space.pickHere"))
+	if !ok || here.H < TouchTarget || here.X < 0 || here.X+here.W > w {
+		t.Fatalf("phone use-folder button bounds = %+v ok=%v", here, ok)
+	}
+	if err := tt.Click("app"); err != nil {
+		t.Fatalf("phone open app folder: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf != nil && a.tasks.sf.listing != nil && a.tasks.sf.listing.Dir == "/srv/app"
+	})
+	tt.Frame()
+	if err := tt.Click(S("tasks.space.pickHere")); err != nil {
+		t.Fatalf("phone use this folder: %v", err)
+	}
+	waitForApp(t, a, func() bool {
+		return a.tasks.sf != nil && !a.tasks.sf.picking && a.tasks.sf.BaseDir == "/srv/app"
+	})
+}
+
 func TestSpaceFormModelCatalogAndSave(t *testing.T) {
 	var mu sync.Mutex
 	var saved []byte
