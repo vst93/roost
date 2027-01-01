@@ -82,13 +82,13 @@ func TestPhoneMenusOpenCenteredAndAct(t *testing.T) {
 	a := newTest(t)
 	a.platform = "ios"
 	waitSessions(t, a)
-	a.hasSel.Set(false)
-	a.setInventory(inventoryHermes)
+	a.open(a.groups()[0].Rows[0].Session.Key())
+	waitLoad(t, a)
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
 	more, ok := tt.AccessNamed(S("header.more"))
 	if !ok {
-		t.Fatal("phone overflow menu missing")
+		t.Fatal("phone window overflow menu missing")
 	}
 	tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 	tt.Frame()
@@ -100,23 +100,18 @@ func TestPhoneMenusOpenCenteredAndAct(t *testing.T) {
 	if b := phoneDialogBounds(tt); b.X+b.W/2 < 194 || b.X+b.W/2 > 196 {
 		t.Errorf("phone menu center x = %g, want 195", b.X+b.W/2)
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, S("header.new")); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("header.settings")); !ok {
 		t.Fatalf("menu item missing: %v", tt.Texts())
 	}
-	before := len(a.client.Sessions())
-	if err := tt.Click(S("header.new")); err != nil {
+	if err := tt.Click(S("header.settings")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if phoneDialogCount(tt) != 0 {
 		t.Fatalf("the menu stayed open after choosing an item: %v", tt.Texts())
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && len(a.client.Sessions()) <= before {
-		waitTickOf(a)
-	}
-	if got := len(a.client.Sessions()); got <= before {
-		t.Fatalf("choosing New did not create a session: %d -> %d", before, got)
+	if a.screen.Peek() != ScreenSettings {
+		t.Fatal("choosing Settings did not open settings")
 	}
 }
 

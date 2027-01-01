@@ -7,8 +7,8 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
-// The phone window header's overflow holds the open window's actions, and the
-// drawer's overflow holds only the list's: the two no longer share one menu.
+// The phone window header's overflow holds the open window's actions, while
+// the session list carries no overflow of its own.
 func TestPhoneWindowOverflowHoldsWindowActionsOnly(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
@@ -33,28 +33,19 @@ func TestPhoneWindowOverflowHoldsWindowActionsOnly(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// The drawer's overflow is the list's own: no window actions.
+	// The drawer holds the list itself: no overflow button and no window
+	// actions leaking into the list.
 	if err := tt.Click(S("header.sidebar")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(MotionOverlay * 2)
 	tt.Frame()
-	drawerMore, ok := tt.AccessNamed(S("header.more"))
-	if !ok {
-		t.Fatalf("drawer has no overflow: %v", tt.Texts())
+	if _, ok := tt.AccessNamed(S("header.more")); ok {
+		t.Error("the drawer still draws a list overflow button")
 	}
-	tt.ClickAt(ui.Point{X: drawerMore.Bounds.X + drawerMore.Bounds.W/2, Y: drawerMore.Bounds.Y + drawerMore.Bounds.H/2})
-	tt.Frame()
-	// "Search" is also the drawer's search field label, so check the actions
-	// that only the window menu has.
 	for _, banned := range []string{S("pane.close"), a.contentDisclosureMenuLabel()} {
 		if tt.HasText(banned) {
-			t.Errorf("drawer overflow still offers the window action %q: %v", banned, tt.Texts())
-		}
-	}
-	for _, want := range []string{S("queues.title"), S("menu.refreshAll")} {
-		if !tt.HasText(want) {
-			t.Errorf("drawer overflow is missing the list action %q: %v", want, tt.Texts())
+			t.Errorf("the drawer offers the window action %q: %v", banned, tt.Texts())
 		}
 	}
 }
