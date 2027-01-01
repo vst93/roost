@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -119,23 +120,42 @@ func (h *hostHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *hostHandler) list(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var all []core.Session
+	var (
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		all []core.Session
+	)
+	// Read the kinds concurrently: one slow store must not add its latency to
+	// every other kind, or a remote client's list times out with nothing.
 	for _, kind := range h.kinds() {
-		sessions, err := h.adapter(kind).List(ctx)
-		if err != nil {
-			if ctx.Err() != nil {
-				http.Error(w, "request canceled", http.StatusRequestTimeout)
+		wg.Add(1)
+		go func(kind Kind) {
+			defer wg.Done()
+			sessions, err := h.adapter(kind).List(ctx)
+			if err != nil {
 				return
 			}
-			continue
-		}
-		for i := range sessions {
-			sessions[i].ReadOnly = true
-		}
-		all = append(all, sessions...)
+			for i := range sessions {
+				sessions[i].ReadOnly = true
+			}
+			mu.Lock()
+			all = append(all, sessions...)
+			mu.Unlock()
+		}(kind)
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		http.Error(w, "request canceled", http.StatusRequestTimeout)
+		return
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Updated.After(all[j].Updated) })
+	total := len(all)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit > 0 && len(all) > limit {
+		all = all[:limit]
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"sessions": all})
+	_ = json.NewEncoder(w).Encode(map[string]any{"sessions": all, "total": total})
 }
 
 func (h *hostHandler) transcript(w http.ResponseWriter, r *http.Request) {

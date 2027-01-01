@@ -70,22 +70,29 @@ func relayError(resp *http.Response) error {
 	return fmt.Errorf("history relay %d: %s", resp.StatusCode, msg)
 }
 
-func (b *relayBackend) List(ctx context.Context) ([]core.Session, error) {
-	resp, err := b.do(ctx, http.MethodGet, "/v1/history/list", nil)
+func (b *relayBackend) List(ctx context.Context, limit int) ([]core.Session, int, bool, error) {
+	var q url.Values
+	if limit > 0 {
+		q = url.Values{}
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	resp, err := b.do(ctx, http.MethodGet, "/v1/history/list", q)
 	if err != nil {
-		return nil, err
+		return nil, 0, false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return nil, relayError(resp)
+		return nil, 0, false, relayError(resp)
 	}
 	var body struct {
 		Sessions []core.Session `json:"sessions"`
+		Total    int            `json:"total"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&body); err != nil {
-		return nil, err
+		return nil, 0, false, err
 	}
-	return body.Sessions, nil
+	total := max(body.Total, len(body.Sessions))
+	return body.Sessions, total, total > len(body.Sessions), nil
 }
 
 func (b *relayBackend) transcriptQuery(agent, path, before string, limit int, all bool) url.Values {

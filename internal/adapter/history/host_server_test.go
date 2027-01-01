@@ -83,3 +83,54 @@ func TestProbeFileBuildsRemoteRowFromHeadAndTail(t *testing.T) {
 		t.Fatal("probe kept a codex subagent rollout")
 	}
 }
+
+func TestHostHandlerListLimitAndTotal(t *testing.T) {
+	root := t.TempDir()
+	mk := func(name, title string, mod int64) {
+		p := filepath.Join(root, name)
+		body := `{"type":"message","message":{"role":"user","content":"` + title + `"}}` + "\n"
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ts := time.Unix(mod, 0)
+		if err := os.Chtimes(p, ts, ts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("a.jsonl", "first", 100)
+	mk("b.jsonl", "second", 200)
+	mk("c.jsonl", "third", 300)
+	h := NewHostHandler(HostHandlerConfig{Kinds: func() []Kind { return []Kind{Pi} }, Roots: map[Kind]string{Pi: root}})
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/history/list?limit=2", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("list status = %d: %s", w.Code, w.Body.String())
+	}
+	var listed struct {
+		Sessions []core.Session `json:"sessions"`
+		Total    int            `json:"total"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Sessions) != 2 || listed.Total != 3 {
+		t.Fatalf("page = %d total = %d", len(listed.Sessions), listed.Total)
+	}
+	if listed.Sessions[0].Title != "third" || listed.Sessions[1].Title != "second" {
+		t.Fatalf("sessions not newest first: %+v", listed.Sessions)
+	}
+
+	// Without a limit the whole listing is still returned, as older clients expect.
+	req = httptest.NewRequest(http.MethodGet, "/v1/history/list", nil)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	listed.Sessions, listed.Total = nil, 0
+	if err := json.Unmarshal(w.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Sessions) != 3 || listed.Total != 3 {
+		t.Fatalf("full list = %d total = %d", len(listed.Sessions), listed.Total)
+	}
+}

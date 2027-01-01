@@ -482,6 +482,16 @@ func nextBackoffTo(d, ceiling time.Duration) time.Duration {
 // share its answer. The in-flight call is owned by the connection, so one
 // caller timing out or reconnecting does not cancel another caller's shared
 // read; the connection's own context still cancels it on close.
+// listTimeout is how long a source may take to answer its first list.
+// Remote history reads aggregate another host's stores (or probe files over
+// SSH), so phone links need a much longer budget than a regular handshake.
+func listTimeout(src core.Source) time.Duration {
+	if src.Kind == core.KindHistory || (src.Remote && src.Kind.ReadOnly()) {
+		return 90 * time.Second
+	}
+	return 20 * time.Second
+}
+
 func (c *Client) listSessions(ctx context.Context, conn *Conn) ([]core.Session, error) {
 	state := conn.list
 	if state == nil {
@@ -506,7 +516,7 @@ func (c *Client) listSessions(ctx context.Context, conn *Conn) ([]core.Session, 
 	if base == nil {
 		base = context.Background()
 	}
-	listCtx, cancel := context.WithTimeout(base, 20*time.Second)
+	listCtx, cancel := context.WithTimeout(base, listTimeout(conn.Source))
 	sessions, err := conn.Adapter.List(listCtx)
 	cancel()
 
@@ -1477,6 +1487,54 @@ func (c *Client) Reconcile(ctx context.Context, id core.SourceID) error {
 	return err
 }
 
+// ListHasMore reports whether a paged source has older rows left to load.
+func (c *Client) ListHasMore(id core.SourceID) bool {
+	conn, ok := c.Conn(id)
+	if !ok {
+		return false
+	}
+	pager, ok := conn.Adapter.(adapter.ListPager)
+	return ok && pager.ListHasMore()
+}
+
+// LoadMore widens a paged source's listing by one step and merges the rows
+// into the client, the way a refresh does, so the sidebar extends in place.
+func (c *Client) LoadMore(ctx context.Context, id core.SourceID) (bool, error) {
+	c.mu.Lock()
+	conn := c.conns[id]
+	ok := !c.closed && conn != nil && conn.Adapter != nil
+	c.mu.Unlock()
+	if !ok {
+		return false, errors.New("no connection")
+	}
+	pager, ok := conn.Adapter.(adapter.ListPager)
+	if !ok || !pager.ListHasMore() {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, listTimeout(conn.Source))
+	defer cancel()
+	stop := context.AfterFunc(conn.ctx, cancel)
+	defer stop()
+	sessions, err := pager.ListMore(ctx)
+	if err != nil {
+		return false, err
+	}
+	c.mu.Lock()
+	if c.closed || c.conns[id] != conn {
+		c.mu.Unlock()
+		return false, context.Canceled
+	}
+	for i := range sessions {
+		sessions[i].Source = id
+		sessions[i].Writable = false
+	}
+	c.recordTotalLocked(conn, len(sessions))
+	c.mergeLocked(id, sessions)
+	c.mu.Unlock()
+	c.notify(core.Notice{Source: id})
+	return true, nil
+}
+
 // ForgetSessionFile asks a runtime-backed source to re-resolve a pane's
 // session file on the next transcript read (for /new or /clear typed in a
 // terminal).
@@ -1495,7 +1553,7 @@ func (c *Client) ForgetSessionFile(k core.SessionKey) {
 // even when the list is identical) and rooms forces the slower room read.
 func (c *Client) refresh(ctx context.Context, conn *Conn, force, rooms bool) (bool, error) {
 	id := conn.Source.ID
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, listTimeout(conn.Source))
 	defer cancel()
 	stop := context.AfterFunc(conn.ctx, cancel)
 	defer stop()

@@ -175,7 +175,18 @@ func parseSSHHistoryList(raw []byte) []sshCandidate {
 	return result
 }
 
-const sshProbeMax = 512 << 10
+// sshProbeSizes returns the head and tail windows fetched for one candidate.
+// SSH carries these bytes uncompressed, so a phone link cannot afford half a
+// megabyte of head and tail for every file: a store with hundreds of sessions
+// would move hundreds of megabytes per list and blow the client timeout.
+func sshProbeSizes(kind history.Kind) (headMax, tailMax int64) {
+	if kind == history.Codex {
+		// Codex puts its session meta and developer instructions ahead of the
+		// first real user message, which pushes that line further into the file.
+		return 160 << 10, 64 << 10
+	}
+	return 64 << 10, 64 << 10
+}
 
 func (b *sshBackend) probe(ctx context.Context, c sshCandidate) (core.Session, bool, error) {
 	key := strconv.Itoa(int(c.kind)) + "|" + c.path
@@ -185,14 +196,16 @@ func (b *sshBackend) probe(ctx context.Context, c sshCandidate) (core.Session, b
 		return cached.session, cached.ok, nil
 	}
 	b.probeMu.Unlock()
+	headMax, tailMax := sshProbeSizes(c.kind)
 	var head bytes.Buffer
-	if _, _, err := relay.FetchSSHFileHead(ctx, b.cfg.SSH, c.path, sshProbeMax, &head); err != nil {
+	size, _, err := relay.FetchSSHFileHead(ctx, b.cfg.SSH, c.path, headMax, &head)
+	if err != nil {
 		return core.Session{}, false, err
 	}
 	tail := head.Bytes()
-	if c.size > int64(len(head.Bytes())) {
+	if size > int64(len(head.Bytes())) {
 		var tb bytes.Buffer
-		if _, _, err := relay.FetchSSHFileTail(ctx, b.cfg.SSH, c.path, sshProbeMax, &tb); err != nil {
+		if _, _, err := relay.FetchSSHFileTail(ctx, b.cfg.SSH, c.path, tailMax, &tb); err != nil {
 			return core.Session{}, false, err
 		}
 		tail = tb.Bytes()
@@ -207,19 +220,25 @@ func (b *sshBackend) probe(ctx context.Context, c sshCandidate) (core.Session, b
 	return s, ok, nil
 }
 
-func (b *sshBackend) List(ctx context.Context) ([]core.Session, error) {
+func (b *sshBackend) List(ctx context.Context, limit int) ([]core.Session, int, bool, error) {
 	raw, err := relay.RunSSHCommand(ctx, b.cfg.SSH, "sh -c "+shellQuote(sshHistoryListScript))
 	if err != nil {
-		return nil, err
+		return nil, 0, false, err
 	}
 	cands := parseSSHHistoryList(raw)
-	if len(cands) == 0 {
-		return nil, nil
+	total := len(cands)
+	if total == 0 {
+		return nil, 0, false, nil
+	}
+	hasMore := false
+	if limit > 0 && len(cands) > limit {
+		cands = cands[:limit]
+		hasMore = true
 	}
 	sessions := make([]core.Session, 0, len(cands))
 	var mu sync.Mutex
 	var firstErr error
-	sem := make(chan struct{}, 4)
+	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	for _, c := range cands {
 		if ctx.Err() != nil {
@@ -250,13 +269,18 @@ func (b *sshBackend) List(ctx context.Context) ([]core.Session, error) {
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		// Keep whatever was probed before the deadline: the cache holds those
+		// rows, and the next refresh only pays for the remaining files.
+		if len(sessions) == 0 {
+			return nil, total, hasMore, err
+		}
+		hasMore = true
 	}
 	if len(sessions) == 0 && firstErr != nil {
-		return nil, firstErr
+		return nil, total, hasMore, firstErr
 	}
 	sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].Updated.After(sessions[j].Updated) })
-	return sessions, nil
+	return sessions, total, hasMore, nil
 }
 
 func (b *sshBackend) localAdapter(kind history.Kind) *history.Adapter {
