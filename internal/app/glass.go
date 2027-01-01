@@ -81,6 +81,50 @@ func (p Palette) controlGlass() chromeGlass {
 	return surface
 }
 
+// actionGlass is the neutral decision button on the task detail card: a glass
+// face with a rim so the button stays distinct on the card's state tint
+// without borrowing the primary accent.
+func (p Palette) actionGlass() chromeGlass {
+	return p.glassSurface(.52, .34)
+}
+
+func (p Palette) actionGlassHover() chromeGlass {
+	return p.glassSurface(.64, .46)
+}
+
+func (p Palette) actionGlassPressed() chromeGlass {
+	surface := p.glassSurface(.46, .30)
+	surface.tint = p.Selected.Alpha(.55)
+	return surface
+}
+
+// dangerGlass is the destructive decision button on the task detail card: a
+// quiet danger-tinted glass with a danger rim, so Stop and Cancel read as
+// destructive without competing with the accent-filled recommended step.
+func (p Palette) dangerGlass() chromeGlass {
+	alpha, rim := float32(.14), float32(.34)
+	if p.isLight() {
+		alpha, rim = .10, .28
+	}
+	return chromeGlass{tint: p.Danger.Alpha(alpha), rim: p.Danger.Alpha(rim), refract: true}
+}
+
+func (p Palette) dangerGlassHover() chromeGlass {
+	alpha, rim := float32(.20), float32(.44)
+	if p.isLight() {
+		alpha, rim = .16, .36
+	}
+	return chromeGlass{tint: p.Danger.Alpha(alpha), rim: p.Danger.Alpha(rim), refract: true}
+}
+
+func (p Palette) dangerGlassPressed() chromeGlass {
+	alpha, rim := float32(.26), float32(.52)
+	if p.isLight() {
+		alpha, rim = .22, .42
+	}
+	return chromeGlass{tint: p.Danger.Alpha(alpha), rim: p.Danger.Alpha(rim), refract: true}
+}
+
 // barSurface is the glass of a bar or an action cluster that sits inside the
 // window: the header, its tools and the terminal's actions. It is real glass —
 // the same refraction and tone as every other floating surface — with one

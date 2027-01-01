@@ -61,7 +61,7 @@ func (a *App) taskDetailActions(t *tasksOverview) {
 	}
 	card := ui.Column().Style(
 		s.Width(s.Fill), s.Gap(gap), s.Padding(pad), s.Radius(RadiusCard),
-		s.Background(bg),
+		s.Background(bg), s.BorderWidth(1), s.BorderColor(ink.Alpha(.16)),
 	)
 	card.Children(func() {
 		ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -287,10 +287,75 @@ func (a *App) taskNextActionPlan(t *tasksOverview, d *tasks.Task) ([]taskNextAct
 	return ordered, cancel
 }
 
+// taskNextActionIcon names the drawing on each decision button: one stroke
+// drawing per move, so the row reads at a glance on both desktop and phone.
+func taskNextActionIcon(action string) string {
+	switch action {
+	case "start":
+		return "play"
+	case "stop":
+		return "stop"
+	case "cancel":
+		return "close"
+	case "approve":
+		return "check"
+	case "merge":
+		return "branch"
+	case "push":
+		return "arrow-up"
+	case "retry":
+		return "refresh"
+	case "reopen":
+		return "undo"
+	}
+	return "tasks"
+}
+
+// taskCardButton is one button on the detail's next-step card: a drawing
+// before its word, one height and shape across every kind, and a material
+// that ranks the action (primary accent, neutral glass, danger-tinted glass)
+// without turning the row into mixed widgets.
+func (a *App) taskCardButton(kind taskActionKind, iconName, label string) ui.Element {
+	ink := a.pal.Text
+	var normal, hover, press ui.Material
+	switch kind {
+	case taskActionPrimary:
+		ink = a.pal.OnAccent
+		normal, hover, press = a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed()
+	case taskActionDanger:
+		ink = a.pal.Danger
+		normal, hover, press = a.pal.dangerGlass(), a.pal.dangerGlassHover(), a.pal.dangerGlassPressed()
+	default:
+		normal, hover, press = a.pal.actionGlass(), a.pal.actionGlassHover(), a.pal.actionGlassPressed()
+	}
+	padX := float32(Space12)
+	iconGap := float32(6)
+	if a.phone() {
+		padX = Space8
+		iconGap = Space4
+	}
+	b := ui.ButtonBase().Label(label).Style(
+		s.MinHeight(a.tapSize(32)), s.Padding(0, padX), s.Gap(iconGap), s.Radius(RadiusControl),
+		s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(ink),
+		s.Pressed(s.Scale(.97)), ui.Animate(colourTransition()),
+	)
+	b = withGlassMaterial(b, normal, hover, press)
+	b = b.FocusRing(true)
+	b.Children(func() {
+		ui.Icon(icon(iconName)).Style(s.Width(14), s.Height(14), s.TextColor(ink), s.NoShrink(true))
+		ui.Text(label).Style(
+			s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(ink),
+			s.SingleLine(true), s.NoShrink(true),
+		)
+	})
+	return b
+}
+
 // taskNextButtons lays out the buttons the state offers in workflow order: the
-// recommended next step first and blue, the remaining follow-up and delivery
-// actions after it, quiet session/log shortcuts, and destructive cancellation
-// last in the danger ink.
+// recommended next step first in the accent fill, the remaining follow-up and
+// delivery actions after it in neutral glass, the quieter session/log
+// shortcuts beside them, and destructive cancellation separated to the end in
+// danger-tinted glass. Every button shares one icon-and-word form and height.
 func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 	actions, cancel := a.taskNextActionPlan(t, d)
 	var last *tasks.Run
@@ -298,24 +363,12 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 		last = &t.runs[len(t.runs)-1]
 	}
 	phone := a.phone()
-	makeButton := func(spec taskNextAction) {
+	makeButton := func(spec taskNextAction) ui.Element {
 		label := S(spec.key)
 		if spec.kind == taskActionPrimary && t.busy {
 			label = S("tasks.action.busy")
 		}
-		var b ui.Element
-		switch spec.kind {
-		case taskActionPrimary:
-			b = a.primaryButton(label)
-		case taskActionDanger:
-			b = a.dangerButton(label)
-		default:
-			b = a.button(label)
-		}
-		if phone {
-			b = b.Style(s.FontSize(12))
-		}
-		b = b.Disabled(t.busy)
+		b := a.taskCardButton(spec.kind, taskNextActionIcon(spec.action), label).Disabled(t.busy)
 		action := spec.action
 		b.OnClick(func() {
 			if t.busy {
@@ -323,71 +376,41 @@ func (a *App) taskNextButtons(t *tasksOverview, d *tasks.Task) {
 			}
 			a.taskAction(action)
 		})
+		return b
+	}
+	shortcut := func(iconName, label string, run func()) {
+		b := a.taskCardButton(taskActionNeutral, iconName, label).Disabled(t.busy)
+		b.OnClick(func() {
+			if t.busy {
+				return
+			}
+			run()
+		})
 	}
 	ui.Row().Style(s.Gap(Space8), s.Align(s.Center), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 		for _, spec := range actions {
 			makeButton(spec)
 		}
 		if d.State == tasks.StateBlocked && last != nil && last.ID != "" && t.detailTab != "runs" {
-			if phone {
-				lb := a.button(S("tasks.run.log")).Disabled(t.busy).Style(s.FontSize(12))
-				lb.OnClick(func() {
-					t.expandedRun = last.ID
-					a.selectDetailTab("runs")
-				})
-			} else {
-				wordedIconButton("terminal", S("tasks.run.log"), 12).Style(s.MinHeight(a.actionSize())).OnClick(func() {
-					t.expandedRun = last.ID
-					a.selectDetailTab("runs")
-				})
-			}
+			id := last.ID
+			shortcut("terminal", S("tasks.run.log"), func() {
+				t.expandedRun = id
+				a.selectDetailTab("runs")
+			})
 		}
 		if last != nil && last.Workspace.WorkspaceID != "" {
-			if phone {
-				// Phone actions all share the worded button form: session and log
-				// shortcuts are complex enough that a bare chat/terminal glyph on
-				// a phone left people guessing, and icon keys looked out of place
-				// beside the worded primary and cancel actions.
-				ob := a.button(S("tasks.action.openSession")).Disabled(t.busy).Style(s.FontSize(12))
-				ob.OnClick(func() {
-					if t.busy {
-						return
-					}
-					a.openTaskSession(t)
-				})
-			} else {
-				ob := wordedIconButton("chat", S("tasks.action.openSession"), 12).Style(s.MinHeight(a.actionSize())).Disabled(t.busy)
-				ob.OnClick(func() {
-					if t.busy {
-						return
-					}
-					a.openTaskSession(t)
-				})
-			}
+			shortcut("chat", S("tasks.action.openSession"), func() { a.openTaskSession(t) })
 		}
 		if last != nil && last.Workspace.WorkspaceID != "" &&
 			last.State != tasks.RunRunning && last.State != tasks.RunStarting && last.State != tasks.RunQueued {
 			if _, ok := a.taskWorkspaceSession(last.Workspace.WorkspaceID); ok {
-				if phone {
-					cb := a.button(S("tasks.action.closeSession")).Disabled(t.busy).Style(s.FontSize(12))
-					cb.OnClick(func() {
-						if t.busy {
-							return
-						}
-						a.taskCloseConversation(t)
-					})
-				} else {
-					cb := a.button(S("tasks.action.closeSession")).Disabled(t.busy)
-					cb.OnClick(func() {
-						if t.busy {
-							return
-						}
-						a.taskCloseConversation(t)
-					})
-				}
+				shortcut("close", S("tasks.action.closeSession"), func() { a.taskCloseConversation(t) })
 			}
 		}
 		if cancel != nil {
+			if !phone && len(actions) > 0 {
+				ui.Box().Style(s.Grow(1), s.MinWidth(Space4))
+			}
 			makeButton(*cancel)
 		}
 	})
