@@ -313,7 +313,7 @@ func (a *App) lensControl(rows []lensRow, onPick func(row, option int)) (focused
 						seg.AutoFocus()
 					}
 					if option.tooltip != "" {
-						seg.Tooltip(option.tooltip)
+						withTip(seg, option.tooltip)
 					}
 					ink := s.Of(s.TextColor(a.pal.Text2), s.When(isSelected, s.TextColor(a.pal.AccentText)), s.GroupHover(s.TextColor(a.pal.Text)))
 					seg.Children(func() {

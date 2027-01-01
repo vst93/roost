@@ -234,10 +234,10 @@ func (a *App) closeButton(s core.Session) {
 		return
 	}
 	label := S("pane.close")
-	b := ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill),
+	b := withTip(ui.ButtonBase().Style(style.Width(a.actionSize()), style.Height(a.actionSize()), style.Radius(RadiusPill),
 		style.Hover(style.Background(a.pal.Danger.Alpha(.16))),
 		style.Pressed(style.Background(a.pal.Danger.Alpha(.26)), style.Scale(.94)),
-		ui.Animate(colourTransition())).Label(label).Tooltip(label).Disabled(func() bool {
+		ui.Animate(colourTransition())).Label(label), label).Disabled(func() bool {
 		a.rev.Get()
 		return a.closingSession
 	})

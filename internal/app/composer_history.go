@@ -251,7 +251,7 @@ func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
 		return
 	}
 	label := S("composer.history")
-	button := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Radius(RadiusPill), s.Pressed(s.Scale(.94)), ui.Animate(colourTransition())).Label(label).Tooltip(label).FocusRing(true)
+	button := withTip(ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Radius(RadiusPill), s.Pressed(s.Scale(.94)), ui.Animate(colourTransition())).Label(label), label).FocusRing(true)
 	open := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
 	inside := ui.NewSignal(false)
@@ -331,13 +331,13 @@ func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
 }
 func (a *App) promptHistoryRow(k core.SessionKey, prompt string, step int, lean, size float32, open *ui.Signal[bool]) {
 	hovered := ui.NewSignal(false)
-	row := ui.Row().Key(prompt).Style(s.Width(s.Fill), s.Height(historyBarHeight), s.Padding(0, Space12), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusCard),
+	row := withTip(ui.Row().Key(prompt).Style(s.Width(s.Fill), s.Height(historyBarHeight), s.Padding(0, Space12), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusCard),
 		s.Origin(.5, historyFanOrigin(step, size)),
 		s.Pose(historyPose(step, lean, false)),
 		s.Hover(s.Pose(historyPose(step, lean, true))),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Delay: time.Duration(step) * historyDeal}, Pose: true, Colors: true}),
 		s.Enter(s.Pose(historyDealt(step)))).
-		Focusable().Role(ui.RoleButton).Label(S("composer.historyUse") + ": " + prompt).Tooltip(barTip(prompt))
+		Focusable().Role(ui.RoleButton).Label(S("composer.historyUse")+": "+prompt), barTip(prompt))
 	row.OnHover(hovered.Set)
 	row.MaterialFunc(func() ui.Material {
 		if hovered.Get() {

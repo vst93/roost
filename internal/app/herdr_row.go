@@ -74,15 +74,15 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 					return style.FontWeight(style.Regular)
 				}))
 				if s.TerminalTitle != "" && s.TerminalTitle != titleText {
-					title.Tooltip(s.TerminalTitle)
+					withTip(title, s.TerminalTitle)
 				} else if rawTitle != titleText {
-					title.Tooltip(rawTitle)
+					withTip(title, rawTitle)
 				}
 			})
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.MaxLines(1), style.MinWidth(0)).Children(func() {
 				shown := false
 				if s.Agent == "" {
-					ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(S("tab.terminal")).Tooltip(S("tab.terminal")).Children(func() {
+					withTip(ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(S("tab.terminal")), S("tab.terminal")).Children(func() {
 						ui.Icon(icon("terminal")).Style(style.Width(12), style.Height(12), style.TextColor(a.pal.Text3), style.NoShrink(true))
 					})
 					shown = true
@@ -95,25 +95,25 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel func() bool, showRemote
 					a.herdrScreenBadge(row, separated)
 				}
 				if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" && s.WorkspaceLabel != titleText && s.WorkspaceLabel != dir {
-					ui.Text(herdrClip(s.WorkspaceLabel, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.WorkspaceLabel)
+					withTip(ui.Text(herdrClip(s.WorkspaceLabel, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)), s.WorkspaceLabel)
 					shown = true
 				}
 				if dir != "" && dir != titleText {
 					ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
 						ui.Icon(icon("folder")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
-						ui.Text(herdrClip(dir, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.Cwd)
+						withTip(ui.Text(herdrClip(dir, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)), s.Cwd)
 					})
 					shown = true
 				}
 				if branch := strings.TrimSpace(s.GitBranch); branch != "" {
 					ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
 						ui.Icon(icon("branch")).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true))
-						ui.Text(herdrClip(branch, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(S("composer.branch") + ": " + branch)
+						withTip(ui.Text(herdrClip(branch, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)), S("composer.branch")+": "+branch)
 					})
 					shown = true
 				}
 				if !shown && s.TabLabel != "" && s.TabLabel != titleText {
-					ui.Text(herdrClip(s.TabLabel, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(s.TabLabel)
+					withTip(ui.Text(herdrClip(s.TabLabel, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)), s.TabLabel)
 				}
 				ui.Spacer()
 				a.herdrMarks(s, row)
@@ -157,7 +157,7 @@ func (a *App) herdrScreenBadge(row view.Row, separated bool) {
 		badge = append(badge, style.Padding(0, Space4), style.Radius(RadiusPill), style.Background(ink.Alpha(.14)))
 	}
 	label := fmt.Sprintf(S(partKey), row.ScreenPart, row.ScreenSize)
-	ui.Row().Style(badge...).Label(label).Tooltip(tip).Children(func() {
+	withTip(ui.Row().Style(badge...).Label(label), tip).Children(func() {
 		ui.Icon(icon("split-right")).Style(style.Width(11), style.Height(11), style.TextColor(ink), style.NoShrink(true))
 		ui.Textf("%d/%d", row.ScreenPart, row.ScreenSize).Style(style.FontSize(FontLabel), style.TextColor(countInk), style.MaxLines(1))
 	})
@@ -175,11 +175,10 @@ func (a *App) herdrScreenRail(row view.Row, runPart, runSize int, separated bool
 		tip = fmt.Sprintf(S("sidebar.sameScreenSeparatedPart"), row.ScreenPart, row.ScreenSize)
 		label = S("sidebar.sameScreenSeparated")
 	}
-	box := ui.Box().Style(style.Width(2), style.Height(a.sidebarRowHeight()), style.NoShrink(true)).
-		Label(label).Tooltip(tip)
 	first := runPart <= 1
 	last := runPart >= runSize
-	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
+	withTipOverlay(ui.Box().Style(style.Width(2), style.Height(a.sidebarRowHeight()), style.NoShrink(true)).
+		Label(label), tip, func(p *ui.Painter, r ui.Rect) {
 		top, bottom := r.Y, r.Y+r.H
 		if first {
 			top += Space8
@@ -231,7 +230,7 @@ func herdrClip(s string, max int) string {
 // herdrAgentBadge is the agent mark and name used in a split screen's tile
 // header. The sidebar row's leading mark is herdrAgentLead.
 func (a *App) herdrAgentBadge(agent string) {
-	ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(agent).Tooltip(agent).Children(func() {
+	withTip(ui.Row().Style(style.NoShrink(true), style.Gap(Space4), style.Align(style.Center)).Label(agent), agent).Children(func() {
 		if _, known := agentIcon(agent); known {
 			agentMark(agent, 12)
 		} else {
@@ -251,12 +250,12 @@ func (a *App) herdrAgentLead(agent string) {
 		return
 	}
 	if _, known := agentIcon(agent); known {
-		ui.Row().Style(style.NoShrink(true), style.Width(14), style.Height(14), style.Align(style.Center), style.Justify(style.Center)).Label(agent).Tooltip(agent).Children(func() {
+		withTip(ui.Row().Style(style.NoShrink(true), style.Width(14), style.Height(14), style.Align(style.Center), style.Justify(style.Center)).Label(agent), agent).Children(func() {
 			agentMark(agent, 14)
 		})
 		return
 	}
-	ui.Text(herdrClip(agent, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.NoShrink(true)).Tooltip(agent)
+	withTip(ui.Text(herdrClip(agent, herdrMetaMax)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.NoShrink(true)), agent)
 }
 
 // herdrTerminalTitle drops a terminal title's machine prefix, leaving its path:
@@ -321,8 +320,8 @@ func herdrDirName(cwd string) string {
 // terminal/agent distinction is already the leading mark of the line.
 func (a *App) herdrMarks(s core.Session, row view.Row) {
 	mark := func(name, label string) {
-		ui.Icon(icon(name)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true)).
-			Label(label).Tooltip(label)
+		withTip(ui.Icon(icon(name)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true)).
+			Label(label), label)
 	}
 	if row.Draft {
 		mark("chat", S("sidebar.draft"))
@@ -334,8 +333,7 @@ func (a *App) herdrMarks(s core.Session, row view.Row) {
 		mark("lock", S("settings.readonly"))
 	}
 	if row.Unread > 0 {
-		ui.Text(fmt.Sprint(row.Unread)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.FontWeight(style.Bold), style.TextColor(a.pal.Bg), style.Background(a.pal.Text), style.Padding(0, Space4), style.Radius(RadiusPill)).
-			Tooltip(S("sidebar.unread"))
+		withTip(ui.Text(fmt.Sprint(row.Unread)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.FontWeight(style.Bold), style.TextColor(a.pal.Bg), style.Background(a.pal.Text), style.Padding(0, Space4), style.Radius(RadiusPill)), S("sidebar.unread"))
 	}
 }
 
@@ -357,10 +355,10 @@ func (a *App) remoteIconPill() ui.Element {
 func (a *App) herdrRemoteMark(source core.SourceID, name string) {
 	full := a.sourceName(source)
 	tip := S("sidebar.remote") + " · " + full
-	ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Label(tip).Tooltip(tip).Children(func() {
+	withTip(ui.Row().Style(style.Gap(Space4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Label(tip), tip).Children(func() {
 		a.remoteIconPill()
 		if name != "" {
-			ui.Text(name).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).Tooltip(full)
+			withTip(ui.Text(name).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)), full)
 		}
 	})
 }

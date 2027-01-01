@@ -178,10 +178,10 @@ func (a *App) phoneSettingsPaneHeader() {
 		style.Height(ToolbarHeight), style.Padding(0, Space12), style.Gap(Space8), style.Align(style.Center), style.ZIndex(2),
 	).PassThrough(true).Children(func() {
 		back := a.mobileLiquidGlassIcon("chevron-left", S("settings.backToChat"), a.actionSize())
-		back.Label(backLabel).Tooltip(backLabel).OnClick(func() {
+		withTip(back.Label(backLabel), backLabel).OnClick(func() {
 			a.backSettings(compact)
 		})
 		ui.Text(title).Style(style.FontSize(18), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-		ui.Text(version).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true)).Tooltip(versionTip)
+		withTip(ui.Text(version).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.NoShrink(true)), versionTip)
 	})
 }

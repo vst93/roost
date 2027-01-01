@@ -377,6 +377,15 @@ func (a *App) floatingSurface(panel ui.Element, surface chromeGlass) ui.Element 
 	return a.pal.Elevation(panel.Material(surface))
 }
 
+// tooltipGlass is the hover tooltip's surface: the popover glass one step
+// lighter, with a small soft shadow so the card reads as floating without
+// carrying a menu's weight.
+func (p Palette) tooltipGlass() chromeGlass {
+	surface := p.glassSurface(.72, .68)
+	surface.rim = p.glassRim().Alpha(.26)
+	return surface
+}
+
 func (a *App) popoverSurface(panel ui.Element) ui.Element {
 	if a.phone() {
 		// Phone popovers are opaque centered cards for a smooth transition;

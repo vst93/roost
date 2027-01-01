@@ -65,8 +65,8 @@ func (a *App) statusMark(status core.Status, pending, unread int) {
 	// A count of waiting requests is the loudest thing a row can say, and a number is
 	// the whole of it.
 	if pending > 0 {
-		ui.Text(itoa(pending)).Style(s.FontSize(FontLabel), s.FixedLineHeight(14), s.FontWeight(s.Bold), s.TextColor(a.pal.Bg), s.Background(a.pal.Blocked), s.Padding(0, Space4), s.Radius(RadiusPill), s.NoShrink(true)).
-			Label(S("status.waiting")).Tooltip(S("status.waiting"))
+		withTip(ui.Text(itoa(pending)).Style(s.FontSize(FontLabel), s.FixedLineHeight(14), s.FontWeight(s.Bold), s.TextColor(a.pal.Bg), s.Background(a.pal.Blocked), s.Padding(0, Space4), s.Radius(RadiusPill), s.NoShrink(true)).
+			Label(S("status.waiting")), S("status.waiting"))
 		return
 	}
 	kind, ok := statusMarkKindFor(status, unread)

@@ -343,7 +343,7 @@ func (a *App) attachmentInfoCard(att core.Attachment, source core.SourceID) {
 			}
 			ui.Row().Style(style.Width(style.Fill), style.Gap(Space12), style.Align(style.Start)).Children(func() {
 				ui.Text(row.label).Style(style.Width(60), style.NoShrink(true), style.FontSize(11), style.TextColor(a.pal.Text3))
-				val := ui.Text(row.value).Style(style.Grow(1), style.MinWidth(0), style.FontSize(11), style.TextColor(a.pal.Text2), style.MaxLines(row.lines)).Tooltip(row.value)
+				val := withTip(ui.Text(row.value).Style(style.Grow(1), style.MinWidth(0), style.FontSize(11), style.TextColor(a.pal.Text2), style.MaxLines(row.lines)), row.value)
 				if row.lines == 1 {
 					val = val.Style(style.SingleLine(true), style.Ellipsis("…"))
 				}

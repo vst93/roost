@@ -1616,12 +1616,12 @@ func (s *mobileTerminal) draw(t *termPane, pal Palette, cursorStyle string, font
 			s.click(t, box)
 		})
 		ui.Show(func() bool { return s.selSig.Get() }, func() {
-			copyBtn := ui.ButtonBase().Style(
+			copyBtn := withTip(ui.ButtonBase().Style(
 				style.Position(style.Absolute), style.Right(Space8), style.Top(Space8), style.ZIndex(2),
 				style.Height(Space32), style.Padding(0, Space12), style.Radius(RadiusPill),
 				style.Background(s.pal.Panel), style.BorderWidth(1), style.BorderColor(s.pal.Stroke),
 				style.Pressed(style.Scale(.95)), ui.Animate(colourTransition()),
-			).Label(S("action.copyText")).Tooltip(S("action.copyText")).KeepFocus()
+			).Label(S("action.copyText")), S("action.copyText")).KeepFocus()
 			copyBtn.Children(func() {
 				ui.Text(S("action.copyText")).Style(style.FontSize(FontLabel), style.FontWeight(style.Medium), style.TextColor(s.pal.Text))
 			})

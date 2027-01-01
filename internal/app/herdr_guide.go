@@ -360,9 +360,9 @@ func (a *App) herdrGuideDesktop(k herdrGuideViewKey) {
 			a.herdrStatusPill(S("herdr.statusConnected"), k.connected)
 		})
 		if k.installed && k.binary != "" {
-			ui.Textf(S("herdr.detectedAt"), k.binary).Style(s.Font(MonoCode), s.FontSize(FontLabel), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…")).Tooltip(k.binary)
+			withTip(ui.Textf(S("herdr.detectedAt"), k.binary).Style(s.Font(MonoCode), s.FontSize(FontLabel), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…")), k.binary)
 		} else if k.socket != "" && k.running {
-			ui.Text(k.socket).Style(s.Font(MonoCode), s.FontSize(FontLabel), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…")).Tooltip(k.socket)
+			withTip(ui.Text(k.socket).Style(s.Font(MonoCode), s.FontSize(FontLabel), s.TextColor(a.pal.Text3), s.MaxLines(1), s.SingleLine(true), s.Ellipsis("…")), k.socket)
 		}
 	})
 	ui.Textf(S("herdr.installTitle"), S(info.labelKey)).Style(s.FontSize(FontLabel), s.FontWeight(s.Bold), s.TextColor(a.pal.Text2))

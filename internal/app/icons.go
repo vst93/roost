@@ -99,7 +99,7 @@ func icon(name string) *ui.SVG {
 // Text-button insets can exceed the width of a compact icon control. Let its
 // hit area be sized independently of the centred drawing.
 func iconButton(name, label string) ui.Element {
-	b := ui.ButtonBase().Style(s.Padding(0), s.Radius(RadiusPill), s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()))).Label(label).Tooltip(label)
+	b := withTip(ui.ButtonBase().Style(s.Padding(0), s.Radius(RadiusPill), s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()))).Label(label), label)
 	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()), s.Scale(.94)), ui.Animate(colourTransition()))
 	b.FocusRing(true)
 	return b.Children(func() {
@@ -122,7 +122,7 @@ func bareIconSquare(name, label string, size float32) ui.Element {
 // the control's state moves, without the button itself being made again (and
 // losing its hover and tooltip).
 func bareIconSquareGlyph(glyph func() string, label string, size float32) ui.Element {
-	b := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Radius(RadiusPill), s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()))).Label(label).Tooltip(label)
+	b := withTip(ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Radius(RadiusPill), s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()))).Label(label), label)
 	b.Style(s.Hover(s.Background(hoverWashOf())), s.Pressed(s.Background(pressWashOf()), s.Scale(.94)), ui.Animate(colourTransition()))
 	b.FocusRing(true)
 	return b.Children(func() {
@@ -142,7 +142,7 @@ func bareIconSquareGlyph(glyph func() string, label string, size float32) ui.Ele
 // search field: it reads as a control on the sidebar lens without drawing a
 // second nested pill.
 func (a *App) glassIconSquare(name, label string, size float32) ui.Element {
-	b := ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Radius(RadiusPill)).Label(label).Tooltip(label)
+	b := withTip(ui.ButtonBase().Style(s.Width(size), s.Height(size), s.Radius(RadiusPill)).Label(label), label)
 	b.Material(iconGlassMaterial{a.pal.controlGlass(), a.pal.controlGlassHover(), a.pal.controlGlassPressed()})
 	b.Style(s.Pressed(s.Scale(.94)), ui.Animate(colourTransition()))
 	b.FocusRing(true)
@@ -154,7 +154,7 @@ func (a *App) glassIconSquare(name, label string, size float32) ui.Element {
 // material as a.button so a row of controls stays one surface.
 func (a *App) glassWordedButton(iconName, label string, fontSize float32) ui.Element {
 	b := a.button("")
-	b = b.Label(label).Tooltip(label)
+	b = withTip(b.Label(label), label)
 	b.Children(func() {
 		if iconName != "" {
 			ui.Icon(icon(iconName)).Style(s.Width(fontSize+1), s.Height(fontSize+1), s.NoShrink(true))

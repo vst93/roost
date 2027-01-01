@@ -362,9 +362,8 @@ func (a *App) historyHostBar() {
 			for _, h := range hosts {
 				h := h
 				on := h.ID == selected.ID
-				chip := ui.ButtonBase().Key("history-host-"+h.ID).Label(h.Name).Role(ui.RoleTab).
-					AccessSelected(func() bool { return h.ID == selected.ID }).
-					Tooltip(h.Name).
+				chip := withTip(ui.ButtonBase().Key("history-host-"+h.ID).Label(h.Name).Role(ui.RoleTab).
+					AccessSelected(func() bool { return h.ID == selected.ID }), h.Name).
 					Style(
 						style.Height(max(Space24, a.actionSize())), style.Padding(0, Space12), style.Gap(Space4),
 						style.Align(style.Center), style.Justify(style.Center), style.Radius(RadiusPill),

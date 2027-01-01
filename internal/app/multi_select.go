@@ -63,7 +63,7 @@ func (a *App) multiSelectControl(rows []multiSelectRow, onToggle func(row, optio
 					Role(ui.RoleCheckBox).Label(option.label).Checked(isSelected).
 					Focusable().FocusRing(true).Disabled(isDisabled)
 				if option.tooltip != "" {
-					el = el.Tooltip(option.tooltip)
+					el = withTip(el, option.tooltip)
 				}
 				el = el.Style(
 					style.MinHeight(a.actionSize()), style.Padding(0, Space12), style.Gap(Space4),

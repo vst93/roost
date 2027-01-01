@@ -171,13 +171,13 @@ func (a *App) splitButtons(s core.Session) {
 			return S(normal)
 		}
 	}
-	right := bareIconSquare("split-right", S("pane.splitRight"), a.actionSize()).
-		Disabled(disabled).Tooltip(tip("pane.splitRightHint", "pane.splitLimit"))
+	right := withTip(bareIconSquare("split-right", S("pane.splitRight"), a.actionSize()).
+		Disabled(disabled), tip("pane.splitRightHint", "pane.splitLimit"))
 	right.OnClick(func() {
 		a.splitPane(s, adapter.SplitRight)
 	})
-	down := bareIconSquare("split-down", S("pane.splitDown"), a.actionSize()).
-		Disabled(disabled).Tooltip(tip("pane.splitDownHint", "pane.splitLimit"))
+	down := withTip(bareIconSquare("split-down", S("pane.splitDown"), a.actionSize()).
+		Disabled(disabled), tip("pane.splitDownHint", "pane.splitLimit"))
 	down.OnClick(func() {
 		a.splitPane(s, adapter.SplitDown)
 	})

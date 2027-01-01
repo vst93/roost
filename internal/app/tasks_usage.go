@@ -89,10 +89,10 @@ func (a *App) taskDetailUsage(t *tasksOverview) {
 			}
 			ui.Icon(icon(chevron)).Style(s.Width(Space12), s.Height(Space12), s.TextColor(a.pal.Text2), s.NoShrink(true))
 			ui.Text(S("tasks.usage")).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(a.pal.Text), s.NoShrink(true))
-			ui.Text(view.Tokens(int(total))).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text)).Tooltip(fmt.Sprintf(S("composer.usageExact"), view.TokensExact(int(total))))
+			withTip(ui.Text(view.Tokens(int(total))).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text)), fmt.Sprintf(S("composer.usageExact"), view.TokensExact(int(total))))
 			ui.Text(S("composer.usageTokens")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0))
 			if priced {
-				ui.Text(formatTokenCost(cost)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.NoShrink(true)).Tooltip(costHint)
+				withTip(ui.Text(formatTokenCost(cost)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.NoShrink(true)), costHint)
 			}
 		})
 		if !t.usageExpanded {
@@ -104,7 +104,7 @@ func (a *App) taskDetailUsage(t *tasksOverview) {
 				for _, b := range a.taskUsageBuckets(u) {
 					ui.Row().Style(s.Gap(Space4), s.Align(s.Center)).Children(func() {
 						ui.Box().Style(s.Width(8), s.Height(8), s.Radius(RadiusPill), s.Background(b.color), s.NoShrink(true))
-						ui.Text(fmt.Sprintf("%s %s", b.label, view.Tokens(int(b.tokens)))).Style(s.FontSize(11), s.TextColor(a.pal.Text2)).Tooltip(view.TokensExact(int(b.tokens)))
+						withTip(ui.Text(fmt.Sprintf("%s %s", b.label, view.Tokens(int(b.tokens)))).Style(s.FontSize(11), s.TextColor(a.pal.Text2)), view.TokensExact(int(b.tokens)))
 					})
 				}
 			})

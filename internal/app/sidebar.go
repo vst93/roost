@@ -367,11 +367,11 @@ func (a *App) sidebarToolbar(kind inventoryKind) {
 			}
 		}
 		if n := len(a.client.Asks()); n > 0 {
-			a.glassIconSquare("alert", S("requests.title"), a.actionSize()).Tooltip(fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
+			withTip(a.glassIconSquare("alert", S("requests.title"), a.actionSize()), fmt.Sprintf(S("requests.count"), n)).OnClick(func() {
 				a.openRequests()
 			})
 		} else if n := len(a.needsSessions()); n > 0 {
-			a.glassIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()).Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
+			withTip(a.glassIconSquare("alert", S("sidebar.nextNeedsLabel"), a.actionSize()), fmt.Sprintf(S("sidebar.nextNeeds"), n)).OnClick(func() {
 				a.nextNeeds()
 			})
 		}
@@ -383,7 +383,7 @@ func (a *App) sidebarToolbar(kind inventoryKind) {
 // the phone row: the panel opens under the control it belongs to, which is why
 // its last painted place is kept.
 func (a *App) sidebarFilterButton() {
-	trigger := a.glassIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
+	trigger := withTip(a.glassIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()), S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
 	trigger.Draw(func(_ *ui.Painter, r ui.Rect) {
 		a.filterTrigger = r
 	})
@@ -508,11 +508,11 @@ func (a *App) sourceScope() {
 		summary := func() string {
 			return sourceScopeCount(kind, len(getSignal(n.sources)))
 		}
-		trigger := ui.ButtonBase().Key("source-scope-summary").Label(func() string { return label + " · " + summary() }).Style(
+		trigger := withTip(ui.ButtonBase().Key("source-scope-summary").Label(func() string { return label + " · " + summary() }).Style(
 			style.Padding(0, Space8), style.Gap(Space4), style.Radius(RadiusPill),
 			style.Background(a.pal.AccentTint), style.MinHeight(max(Space24, a.tapMin())), style.NoShrink(true),
 			style.Hover(style.Background(a.pal.AccentTint)), ui.Animate(colourTransition()),
-		).FocusRing(true).Tooltip(func() string { return label + " · " + summary() })
+		).FocusRing(true), func() string { return label + " · " + summary() })
 		trigger.OnClick(func() {
 			open := !n.panel.Peek()
 			n.panel.Set(open)
@@ -681,7 +681,7 @@ func (a *App) sidebarFilterPanel(trigger ui.Element) {
 				})
 				if surface.note != "" {
 					note := S(surface.note)
-					ui.Text(note).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.SingleLine(true), style.Ellipsis("…")).Tooltip(note)
+					withTip(ui.Text(note).Style(style.FontSize(11), style.TextColor(a.pal.Text3), style.SingleLine(true), style.Ellipsis("…")), note)
 				}
 			})
 			ui.ScrollView().Key("sidebar-filter-controls").Style(style.MaxHeight(func() float64 {

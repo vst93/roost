@@ -213,7 +213,7 @@ func (a *App) turnRailBody(turns []conversationTurn, inset, bottom float32, curr
 		}).Children(func() {
 			for i := start; i < start+count; i++ {
 				label := fmt.Sprintf(S("turn.position"), i+1, len(turns))
-				b := ui.ButtonBase().Key(a.transcript.Peek()[turns[i].row].ID).Style(s.Width(tickW), s.Height(tickH), s.Radius(RadiusPill)).Label(label).Tooltip(turnPrompt(turns[i].prompt)).AccessSelected(i == current)
+				b := withTip(ui.ButtonBase().Key(a.transcript.Peek()[turns[i].row].ID).Style(s.Width(tickW), s.Height(tickH), s.Radius(RadiusPill)).Label(label), turnPrompt(turns[i].prompt)).AccessSelected(i == current)
 				if a.phone() {
 					b.Style(s.Justify(s.End), s.Padding(0, Space4, 0, 0))
 				}
@@ -268,7 +268,7 @@ func turnPrompt(prompt string) string {
 }
 func (a *App) turnPicker(turns []conversationTurn, current func() int, rail bool) {
 	position := func() string { return fmt.Sprintf(S("turn.position"), current()+1, len(turns)) }
-	trigger := ui.ButtonBase().Key(a.selected.Peek()).Style(s.Width(a.actionSize()), s.Height(a.actionSize()), s.Padding(0, Space4), s.Radius(RadiusPill), s.Pressed(s.Scale(.94)), ui.Animate(colourTransition())).Label(S("turn.title")).Tooltip(position)
+	trigger := withTip(ui.ButtonBase().Key(a.selected.Peek()).Style(s.Width(a.actionSize()), s.Height(a.actionSize()), s.Padding(0, Space4), s.Radius(RadiusPill), s.Pressed(s.Scale(.94)), ui.Animate(colourTransition())).Label(S("turn.title")), position)
 	open := ui.NewSignal(false)
 	trigger.OnClick(func() {
 		open.Set(!open.Peek())
