@@ -149,7 +149,7 @@ func TestRoostdStatusRejectsSomethingElseOnThePort(t *testing.T) {
 	if code := run([]string{"status", "-listen", strings.TrimPrefix(srv.URL, "http://")}, &out, &errOut); code != 1 {
 		t.Fatalf("non-relay status exit=%d, want 1", code)
 	}
-	if !strings.Contains(errOut.String(), "is not a roost relay") {
+	if !strings.Contains(errOut.String(), "is not a Roost relay") {
 		t.Fatalf("non-relay err = %q", errOut.String())
 	}
 }

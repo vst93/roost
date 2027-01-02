@@ -22,7 +22,7 @@ func TestTerminalSettingsUseSlidersWithLivePreview(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleSlider, S("settings.terminalPadding")); !ok {
 		t.Fatalf("terminal padding is not a slider: %v", tt.Texts())
 	}
-	before, ok := tt.Find("$ roost status")
+	before, ok := tt.Find("$ Roost status")
 	if !ok {
 		t.Fatal("terminal preview is missing")
 	}
@@ -31,7 +31,7 @@ func TestTerminalSettingsUseSlidersWithLivePreview(t *testing.T) {
 	if got := a.settings.Get().TerminalFontSize; got != mobileTermMaxFont {
 		t.Fatalf("font size setting = %g, want %d", got, mobileTermMaxFont)
 	}
-	after, ok := tt.Find("$ roost status")
+	after, ok := tt.Find("$ Roost status")
 	if !ok {
 		t.Fatal("terminal preview disappeared after the font change")
 	}

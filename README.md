@@ -1,4 +1,4 @@
-# roost
+# Roost
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27.3+-00ADD8.svg?logo=go)](https://go.dev)
@@ -8,7 +8,7 @@
 
 **Your coding agents, in one calm window.**
 
-roost brings Hermes, herdr, and your saved Codex / Claude Code / Pi conversations
+Roost brings Hermes, Herdr, and your saved Codex / Claude Code / Pi conversations
 into one readable workspace. See which session needs you, read it like a chat,
 approve or reply in a tap, and jump back to the real terminal when you want to.
 
@@ -17,15 +17,15 @@ approve or reply in a tap, and jump back to the real terminal when you want to.
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/desktop-chat.png" alt="roost desktop: read agent conversations like chat and approve in place" width="860">
+  <img src="docs/screenshots/desktop-chat.png" alt="Roost desktop: read agent conversations like chat and approve in place" width="860">
 </p>
 
 ## What you get
 
-roost is a desktop and mobile client for the coding agents and terminals you
+Roost is a desktop and mobile client for the coding agents and terminals you
 already run. It connects to them where they are — it does not install them,
 start them or change their configuration, and it never runs an agent process of
-its own. Close roost and everything is where you left it.
+its own. Close Roost and everything is where you left it.
 
 - **What needs you comes first.** Sessions are sorted into *Needs you*,
   *Working*, and *Recent*, with an unread badge on each row. `Cmd/Ctrl+Shift+J`
@@ -35,30 +35,30 @@ its own. Close roost and everything is where you left it.
 - **Reply and approve without leaving the window.** Approvals and clarification
   requests become buttons in the conversation. Type a reply or stop the work
   from the same composer.
-- **Back to the real terminal in one click.** Any herdr pane switches between
+- **Back to the real terminal in one click.** Any Herdr pane switches between
   its conversation and the actual terminal, with keyboard, mouse, scrollback,
   and full-screen programs working as usual.
 - **All your local history in one place.** The *History* tab gathers saved Pi,
   Codex, and Claude Code sessions, read-only, and hands any of them to a running
-  herdr to continue.
+  Herdr to continue.
 - **Local, remote, or on your phone.** Connect to a service on this machine, one
   on another computer, or check in from your phone to approve and reply.
 
 <p align="center">
-  <img src="docs/screenshots/desktop-terminal.png" alt="roost desktop: switch back to the real terminal" width="860">
+  <img src="docs/screenshots/desktop-terminal.png" alt="Roost desktop: switch back to the real terminal" width="860">
 </p>
 
 ## Non-invasive by design
 
-roost is an observer and remote control, not a runtime. That is a design rule,
+Roost is an observer and remote control, not a runtime. That is a design rule,
 not a promise:
 
 - It never starts, stops, installs or configures agent services, and no agent
-  process runs inside it — it connects to what you already run (Hermes, herdr).
+  process runs inside it — it connects to what you already run (Hermes, Herdr).
 - It does not read agent databases; local history files stay read-only, and even
   their modification time is untouched.
 - Credentials live in the operating system keychain.
-- Drafts, pins and filters belong to roost and live apart from runtime data.
+- Drafts, pins and filters belong to Roost and live apart from runtime data.
 - `roostd` runs only when you start it; the desktop app starts no background
   service behind your back.
 
@@ -79,7 +79,7 @@ Tasks turn the same agent into a queue of tickets:
 1. You describe what you want in a **ticket**. The agent works on it on its own.
 2. It runs in its own **git worktree** on a branch `roost/task-<id>`, so your
    working copy and the target branch are untouched while it works.
-3. When the agent stops, roost **commits** the result, merges it into the target
+3. When the agent stops, Roost **commits** the result, merges it into the target
    branch in a separate worktree and runs the space's **verify** command there.
    Only if that passes is the target branch updated.
 4. If anything fails — the agent stopped early, verify failed, the merge
@@ -90,7 +90,7 @@ Tasks turn the same agent into a queue of tickets:
    you looked at.
 
 <p align="center">
-  <img src="docs/screenshots/desktop-tasks.png" alt="roost Tasks: a ticket board with spaces, states and an inbox" width="860">
+  <img src="docs/screenshots/desktop-tasks.png" alt="Roost Tasks: a ticket board with spaces, states and an inbox" width="860">
 </p>
 
 **A space** is where tickets run: a repository folder, the target branch, the
@@ -150,9 +150,9 @@ is waiting, approve with a tap, reply in a line, follow Tasks, then pick it up a
 the desk.
 
 <p align="center">
-  <img src="docs/screenshots/mobile-sessions.png" alt="roost phone: session list" width="240">
+  <img src="docs/screenshots/mobile-sessions.png" alt="Roost phone: session list" width="240">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/mobile-chat.png" alt="roost phone: conversation" width="240">
+  <img src="docs/screenshots/mobile-chat.png" alt="Roost phone: conversation" width="240">
 </p>
 
 ## Install
@@ -186,8 +186,8 @@ Chinese prompts. **Android:** download the APK from
 ## Get started
 
 1. **Connect a source.** Open **Settings → Sources** and add your running Hermes
-   service, or enable a discovered herdr connection (use **Test connection**
-   before saving). Nothing configured yet? roost opens with sample data so you
+   service, or enable a discovered Herdr connection (use **Test connection**
+   before saving). Nothing configured yet? Roost opens with sample data so you
    can look around.
 2. **Pick a session.** Choose a conversation in the sidebar and read where it
    is. With Tasks enabled, you can also open Tasks and hand a ticket over.
@@ -196,10 +196,10 @@ Chinese prompts. **Android:** download the APK from
 
 ### Herdr setup
 
-roost's main workflow is built around **herdr**: herdr owns the terminal panes
-and the coding agents running inside them, while roost reads their
-conversations, sends your replies, and switches back to the real terminal. roost
-never installs, starts, or changes herdr — it connects to the one you run.
+Roost's main workflow is built around **Herdr**: Herdr owns the terminal panes
+and the coding agents running inside them, while Roost reads their
+conversations, sends your replies, and switches back to the real terminal. Roost
+never installs, starts, or changes Herdr — it connects to the one you run.
 
 ```sh
 curl -fsSL https://herdr.dev/install.sh | sh   # macOS / Linux, or: brew install herdr
@@ -216,10 +216,10 @@ and the guide stays in the app menu.
 | Source | What you can do |
 |---|---|
 | **Hermes** | Read, reply, answer approvals and clarifications, stop work — over its official API and event stream |
-| **herdr TUI** | Read the agent conversation, reply through a selected pane, stop, open the terminal |
-| **herdr-core** | Read and control terminal-backed sessions when its capabilities allow |
+| **Herdr TUI** | Read the agent conversation, reply through a selected pane, stop, open the terminal |
+| **Herdr Core** | Read and control terminal-backed sessions when its capabilities allow |
 | **ACP** | Use whatever the configured local ACP adapter supports |
-| **Codex / Claude Code / Pi history** | Browse saved conversations read-only; continue in local herdr |
+| **Codex / Claude Code / Pi history** | Browse saved conversations read-only; continue in local Herdr |
 
 The interface only shows actions a source actually supports: a read-only
 history has no reply box, and a source without approvals has no approve button.

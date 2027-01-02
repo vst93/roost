@@ -201,7 +201,7 @@ func (a *App) saveUpdateSetting(fn func(*store.Settings)) {
 		return
 	}
 	if err := a.settings.Update(fn); err != nil {
-		log.Printf("roost: saving update settings: %v", err)
+		log.Printf("Roost: saving update settings: %v", err)
 	}
 }
 
@@ -313,7 +313,7 @@ func (a *App) finishUpdateCheck(user bool, kind updater.Kind, cand *updateCandid
 	a.updates.cancel = nil
 	today := a.updateNow().Format(updateDateLayout)
 	if err != nil {
-		log.Printf("roost: update check failed: %v", err)
+		log.Printf("Roost: update check failed: %v", err)
 		if user {
 			a.updates.phase = updateFailed
 			a.updates.stage = "check"
@@ -438,7 +438,7 @@ func (a *App) installSelfUpdate() {
 					a.updates.downloaded, a.updates.total = 0, 0
 					return
 				}
-				log.Printf("roost: installing update failed: %v", err)
+				log.Printf("Roost: installing update failed: %v", err)
 				a.updates.phase = updateFailed
 				a.updates.stage = "install"
 				return
@@ -453,7 +453,7 @@ func (a *App) installSelfUpdate() {
 func (a *App) startAssetDownload(kind updater.Kind) {
 	dir, err := a.updateDownloadDir(kind)
 	if err != nil {
-		log.Printf("roost: preparing update download: %v", err)
+		log.Printf("Roost: preparing update download: %v", err)
 		a.updates.phase = updateFailed
 		a.updates.stage = "download"
 		a.updates.downloaded, a.updates.total = 0, 0
@@ -516,7 +516,7 @@ func (a *App) finishAssetDownload(kind updater.Kind, dest string, err error) {
 				a.updates.downloaded, a.updates.total = 0, 0
 				return
 			}
-			log.Printf("roost: downloading update failed: %v", err)
+			log.Printf("Roost: downloading update failed: %v", err)
 			a.updates.phase = updateFailed
 			a.updates.stage = "download"
 			a.updates.downloaded, a.updates.total = 0, 0
@@ -530,7 +530,7 @@ func (a *App) finishAssetDownload(kind updater.Kind, dest string, err error) {
 		a.updates.phase = updateReady
 		a.updates.stage = ""
 		if err := a.openDownloadedUpdate(); err != nil {
-			log.Printf("roost: opening downloaded update: %v", err)
+			log.Printf("Roost: opening downloaded update: %v", err)
 			a.updates.phase = updateFailed
 			a.updates.stage = "install"
 		}
@@ -552,7 +552,7 @@ func (a *App) InstallDownloadedUpdate() {
 		return
 	}
 	if err := a.openDownloadedUpdate(); err != nil {
-		log.Printf("roost: opening downloaded update: %v", err)
+		log.Printf("Roost: opening downloaded update: %v", err)
 		a.updates.phase = updateFailed
 		a.updates.stage = "install"
 		a.refresh()
@@ -588,7 +588,7 @@ func (a *App) finishAPKInstall(path string, err error) {
 			a.updates.phase = updateReady
 			return
 		}
-		log.Printf("roost: opening the Android installer: %v", err)
+		log.Printf("Roost: opening the Android installer: %v", err)
 		a.updates.phase = updateFailed
 		a.updates.stage = apkInstallStage(err)
 		return

@@ -5,7 +5,7 @@ description: Use when driving Roost Tasks (task spaces, tickets, runs, delivery)
 
 # Roost Tasks
 
-Roost Tasks turns a request into a ticket that a herdr-hosted agent works on in its own Git worktree,
+Roost Tasks turns a request into a ticket that a Herdr-hosted agent works on in its own Git worktree,
 then merges, verifies and delivers it. This skill covers **how to operate it and what it is allowed to do**.
 It does not schedule anything itself: the server (`roostd`) owns the queue, the worktrees and the
 delivery record.
@@ -68,11 +68,11 @@ An agent going idle only triggers verification — it is not proof the ticket is
 
 ## What it does (and does not do)
 
-- Runs each ticket in a fresh worktree on branch `roost/task-<id>`, created by roost under its own
+- Runs each ticket in a fresh worktree on branch `roost/task-<id>`, created by Roost under its own
   tasks directory, and records the base commit.
 - Prepends the space's workspace instructions (plain text, before the bot's own instructions) to every
   task prompt, so project-wide conventions work with every bot tool.
-- Merges into the target branch in a roost-managed integration worktree, runs the space's `verify` hook
+- Merges into the target branch in a Roost-managed integration worktree, runs the space's `verify` hook
   there, and only then fast-forwards the target. No verify hook means "not verified", never "passed".
 - Never force-pushes and never rewrites a ref that the user's checkout has checked out and dirty; it
   blocks instead and keeps the work for inspection.

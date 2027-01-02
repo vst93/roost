@@ -167,7 +167,7 @@ func TestLocalKindSelectUpdatesItsLabel(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: kind.Bounds.X + kind.Bounds.W/2, Y: kind.Bounds.Y + kind.Bounds.H/2})
 	tt.Frame()
-	item, ok := tt.AccessNamed("herdr")
+	item, ok := tt.AccessNamed("Herdr")
 	if !ok {
 		t.Fatalf("kind options did not show: %v", tt.Texts())
 	}
@@ -176,7 +176,7 @@ func TestLocalKindSelectUpdatesItsLabel(t *testing.T) {
 	if a.form.kind.Get() != 1 || a.form.editing.Kind != core.KindHerdrTUI {
 		t.Fatalf("kind = %d/%v, want herdr", a.form.kind.Get(), a.form.editing.Kind)
 	}
-	if !tt.HasText("herdr") {
+	if !tt.HasText("Herdr") {
 		t.Fatalf("the selected kind did not update the trigger: %v", tt.Texts())
 	}
 }
@@ -224,7 +224,7 @@ func TestSidebarHeaderIsTwoCompactRows(t *testing.T) {
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	brand, ok := tt.Find("roost")
+	brand, ok := tt.Find("Roost")
 	if !ok {
 		t.Fatal("brand missing")
 	}

@@ -57,7 +57,7 @@ func TestRelayFormOmitsTargetField(t *testing.T) {
 		t.Fatalf("add remote source: %v", err)
 	}
 	tt.Frame()
-	herdr, ok := tt.AccessByRole(ui.RoleCheckBox, "herdr")
+	herdr, ok := tt.AccessByRole(ui.RoleCheckBox, "Herdr")
 	if !ok {
 		t.Fatalf("no herdr checkbox: %v", tt.Texts())
 	}
@@ -67,7 +67,7 @@ func TestRelayFormOmitsTargetField(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: sshOpt.Bounds.X + sshOpt.Bounds.W/2, Y: sshOpt.Bounds.Y + sshOpt.Bounds.H/2})
 	tt.Frame()
-	herdr, ok = tt.AccessByRole(ui.RoleCheckBox, "herdr")
+	herdr, ok = tt.AccessByRole(ui.RoleCheckBox, "Herdr")
 	if !ok {
 		t.Fatalf("no herdr checkbox after SSH: %v", tt.Texts())
 	}

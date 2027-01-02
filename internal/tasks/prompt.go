@@ -338,9 +338,9 @@ func writeDeliveryGuidance(b *strings.Builder, t Task, sp Space) {
 		b.WriteString("Answer in your final message; do not commit, and do not leave changes behind unless the task asked for files.")
 	case "manual":
 		if direct {
-			b.WriteString("Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will open it for review. Do not push.\n")
+			b.WriteString("Leave the result as a commit on this branch (or as uncommitted changes in the working tree); Roost will open it for review. Do not push.\n")
 		} else {
-			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will open it for review before merging. Do not push.\n")
+			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); Roost will open it for review before merging. Do not push.\n")
 		}
 		b.WriteString("Once the task is complete, stop and give a short summary of what changed.")
 	default:
@@ -348,9 +348,9 @@ func writeDeliveryGuidance(b *strings.Builder, t Task, sp Space) {
 		if direct {
 			b.WriteString("Leave the result as a commit on this branch (or as uncommitted changes in the working tree). Do not push.\n")
 		} else if merge {
-			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will merge it into the target branch for you. Do not push.\n")
+			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); Roost will merge it into the target branch for you. Do not push.\n")
 		} else {
-			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); roost will accept the run and keep the branch for a later merge. Do not push.\n")
+			b.WriteString("Work only inside this directory. Leave the result as a commit on this branch (or as uncommitted changes in the working tree); Roost will accept the run and keep the branch for a later merge. Do not push.\n")
 		}
 		b.WriteString("Once the task is complete, stop and give a short summary of what changed.")
 	}

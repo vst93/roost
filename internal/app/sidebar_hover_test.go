@@ -44,10 +44,11 @@ func TestSidebarSectionHoverStaysInsideTheLens(t *testing.T) {
 			tt.Advance(400 * time.Millisecond)
 			tt.Frame()
 
-			heading, ok := tt.Find("Roost")
-			if !ok || heading.W <= 0 {
-				t.Fatalf("no section heading to hover: %+v ok=%t", heading, ok)
+			headingInfo, ok := tt.AccessByRole(ui.RoleButton, "Roost")
+			if !ok || headingInfo.Bounds.W <= 0 {
+				t.Fatalf("no section heading to hover: %+v ok=%t", headingInfo, ok)
 			}
+			heading := headingInfo.Bounds
 			before := tt.Image()
 			tt.MoveTo(ui.Point{X: heading.X + heading.W/2, Y: heading.Y + heading.H/2})
 			tt.Frame()

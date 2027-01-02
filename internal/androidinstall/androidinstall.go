@@ -18,7 +18,7 @@ var (
 	// ErrPermissionRequired means the system settings page for
 	// ACTION_MANAGE_UNKNOWN_APP_SOURCES was opened and the person must grant
 	// roost permission there before retrying.
-	ErrPermissionRequired = errors.New("roost needs permission to install unknown apps")
+	ErrPermissionRequired = errors.New("Roost needs permission to install unknown apps")
 	// ErrNoInstaller means the device has no activity for
 	// application/vnd.android.package-archive.
 	ErrNoInstaller = errors.New("no package installer available")

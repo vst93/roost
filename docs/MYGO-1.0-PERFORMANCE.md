@@ -64,7 +64,7 @@ What the counts say about the model:
 - **Signal-driven inputs**: the composer and the filter fields bind to
   signals, so typing runs one binding rather than rebuilding the window.
 - **Package-level style bundles** (`s.Of`) instead of styles built at each
-  call site, with the window's theme set from roost's own palette.
+  call site, with the window's theme set from Roost's own palette.
 - **`linux.webview: false` + the `mygo_nowebview` build tag**: the Linux
   build is pure GTK, with no WebView dependency.
 

@@ -15,10 +15,10 @@
 | R17-P1 | composer 输入框没有焦点环（mygo 不给 `kindInput` 画环） | **已关闭**：R21（`87194c3`）由编辑器自绘，双向环带门盯着 |
 | R19-P1 | 审批卡「超长说明换行」不可观测 | **已关闭**：`ad8efac` 补长文案夹具与 `TestAskCardWrapsLongCopy` |
 | R23-P1 | `docs/PRINCIPLES.md` 宣称的 `internal/d0` 检查实际不存在 | **已关闭**：R23（`86288e4`）重建为 8 条可运行判据 |
-| — | 真实运行时验证：`hc serve` 对真实 herdr-core、真实 Hermes 多版本 | **待验**（本机环境限制；见下） |
+| — | 真实运行时验证：`hc serve` 对真实 Herdr Core、真实 Hermes 多版本 | **待验**（本机环境限制；见下） |
 | — | Android 横屏渲染与冷启动 ANR | **未解决**（有证据，但结论是「不可靠」）：见 `evidence/android-preview-third/verification.md`——冷启动 ANR 复发、横屏未重认证、`.2` 的渲染不一致仍在；建议锁竖屏。同目录 `android-preview/` 是早期一次预览记录 |
 | — | 队列投递语义：三态区分（R26）、失败重试（R28）已交付；批量恢复仍不做 | **已完成（有意不含批量恢复）** |
-| — | 书签覆盖：工具行已由 R29 打开（Hermes 行号）；推理派生 ID、Codex/Claude 文件行、herdr pane 仍待做（依赖 adapter 只读身份支持） | **部分完成** |
+| — | 书签覆盖：工具行已由 R29 打开（Hermes 行号）；推理派生 ID、Codex/Claude 文件行、Herdr pane 仍待做（依赖 adapter 只读身份支持） | **部分完成** |
 | — | 搜索上限：4 个不合作慢源可占满槽位到 deadline；无分页/全文索引 | **待做**（C 批次候选） |
 | — | 读后感布局：回答（clarify 自由文本、审批选择）只存内存，重启即失 | **待定**（需先划安全边界，属范围扩张） |
 | R28-P1 | `go test -race ./internal/app` 的既有数据竞争 | **已关闭**：R31 清零并加进 CI |
@@ -45,7 +45,7 @@ G1 与 G2 立刻红（控件停在 948 / 1058，不进视野）。
 
 ## 未验（长期）
 
-真窗口与 DPI、真实 Hermes / herdr pane 运行时、CI 跨平台实跑、`-race` 全量、真机、
+真窗口与 DPI、真实 Hermes / Herdr pane 运行时、CI 跨平台实跑、`-race` 全量、真机、
 签名与打包。这些不是缺陷记录，是「没有证据就不要当已验」的清单。
 
 ## 流程

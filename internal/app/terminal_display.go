@@ -144,7 +144,7 @@ func (a *App) terminalDisplayPreview() ui.Element {
 		style.Overflow(style.Clip),
 	)
 	preview.Children(func() {
-		line("$ roost status", a.pal.Accent)
+		line("$ Roost status", a.pal.Accent)
 		line("● connected · 3 sessions", a.pal.Text)
 		ui.Row().Style(style.Gap(func() float32 { return fontSize() * .25 }), style.Align(style.Center)).Children(func() {
 			line("$", a.pal.Text2)

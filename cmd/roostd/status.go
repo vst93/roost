@@ -215,7 +215,7 @@ func probeRelay(listen, socket string, tls bool) (probeResult, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return probeResult{}, fmt.Errorf("%s answered HTTP %d, not a roost relay", where, resp.StatusCode)
+		return probeResult{}, fmt.Errorf("%s answered HTTP %d, not a Roost relay", where, resp.StatusCode)
 	}
 	var health struct {
 		OK        bool   `json:"ok"`
@@ -226,7 +226,7 @@ func probeRelay(listen, socket string, tls bool) (probeResult, error) {
 		Targets   *int   `json:"targets"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&health); err != nil || !health.OK || health.Service != "roost-relay" {
-		return probeResult{}, fmt.Errorf("%s is not a roost relay", where)
+		return probeResult{}, fmt.Errorf("%s is not a Roost relay", where)
 	}
 	if health.Version == "" {
 		health.Version = "(unknown version)"

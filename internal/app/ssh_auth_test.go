@@ -27,7 +27,7 @@ func TestSSHSourceEditorOffersAuthMethods(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: sshOpt.Bounds.X + sshOpt.Bounds.W/2, Y: sshOpt.Bounds.Y + sshOpt.Bounds.H/2})
 	tt.Frame()
-	kind, ok := tt.AccessByRole(ui.RoleCheckBox, "herdr")
+	kind, ok := tt.AccessByRole(ui.RoleCheckBox, "Herdr")
 	if !ok {
 		t.Fatalf("remote source has no kind selector: %v", tt.Texts())
 	}
@@ -152,7 +152,7 @@ func TestSSHSocketPathIsBehindAClosedFold(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: sshOpt.Bounds.X + sshOpt.Bounds.W/2, Y: sshOpt.Bounds.Y + sshOpt.Bounds.H/2})
 	tt.Frame()
-	kind, ok := tt.AccessByRole(ui.RoleCheckBox, "herdr")
+	kind, ok := tt.AccessByRole(ui.RoleCheckBox, "Herdr")
 	if !ok {
 		t.Fatalf("remote source has no kind selector: %v", tt.Texts())
 	}
@@ -351,7 +351,7 @@ func TestSSHKeyFilePickerAndTestBeforeSaving(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: sshOpt.Bounds.X + sshOpt.Bounds.W/2, Y: sshOpt.Bounds.Y + sshOpt.Bounds.H/2})
 	tt.Frame()
-	kind, ok := tt.AccessByRole(ui.RoleCheckBox, "herdr")
+	kind, ok := tt.AccessByRole(ui.RoleCheckBox, "Herdr")
 	if !ok {
 		t.Fatalf("no herdr kind: %v", tt.Texts())
 	}

@@ -85,7 +85,7 @@ func (a *App) aboutHero(v string) {
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(Space4)).Children(func() {
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center), style.Wrap(true)).Children(func() {
-				ui.Text("roost").Style(style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
+				ui.Text("Roost").Style(style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(a.pal.Text))
 				badge := ui.Row().Style(style.Padding(Space4, Space8), style.Radius(RadiusPill), style.Background(a.pal.AccentTint))
 				badge.Children(func() {
 					ui.Textf(S("about.version"), v).Style(style.FontSize(FontLabel), style.FontWeight(style.Bold), style.TextColor(a.pal.AccentText))

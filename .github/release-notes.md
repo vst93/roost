@@ -1,6 +1,6 @@
-# roost {{VERSION}}（{{TAG}}）
+# Roost {{VERSION}}（{{TAG}}）
 
-roost 是 MyGo 原生应用：桌面端与手机端都是同一个 Go 程序自绘界面，桌面端不使用 WebView；
+Roost 是 MyGo 原生应用：桌面端与手机端都是同一个 Go 程序自绘界面，桌面端不使用 WebView；
 `roostd` 是同一份协议实现的无界面中继服务。这个 release 同时发布**主应用 `roost`**和
 **服务端 `roostd`**，请按下面的用途选择文件。
 
@@ -8,7 +8,7 @@ roost 是 MyGo 原生应用：桌面端与手机端都是同一个 Go 程序自�
 - 构建时间：{{BUILD_TIME}}
 - Workflow 运行记录：{{RUN_URL}}
 
-## 一、主应用 roost（带界面）
+## 一、主应用 Roost（带界面）
 
 | 你的系统 / 设备 | 推荐下载 | 其他文件与说明 |
 |---|---|---|
@@ -30,9 +30,9 @@ roost 是 MyGo 原生应用：桌面端与手机端都是同一个 Go 程序自�
 
 ## 二、服务端 roostd（无界面中继，可选）
 
-`roostd` 不启动 agent、不包含界面、终端页面或本地历史；它只把本机已经运行的 Hermes / herdr TUI /
-herdr-core 通过带 Bearer Token 认证的 HTTP(S) 与 Unix socket 端点安全地共享给远程的 roost 客户端。
-它不会自装 systemd/launchd 服务，需要你在服务器上显式启动（见 `docs/BUILD.md`）。单机直连 Hermes/herdr
+`roostd` 不启动 agent、不包含界面、终端页面或本地历史；它只把本机已经运行的 Hermes / Herdr TUI /
+Herdr Core 通过带 Bearer Token 认证的 HTTP(S) 与 Unix socket 端点安全地共享给远程的 Roost 客户端。
+它不会自装 systemd/launchd 服务，需要你在服务器上显式启动（见 `docs/BUILD.md`）。单机直连 Hermes/Herdr
 时不需要它；需要跨机器访问，或手机/远程桌面连接你机器上的运行时时才使用。
 
 | 服务端平台 | 文件 | 说明 |

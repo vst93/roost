@@ -33,7 +33,7 @@ func (a *App) Menu() *mygo.Menu {
 	// Only a blocked session earns a notification: a session that finished is not
 	// an interruption, and a window that cries wolf gets muted.
 	// setBadge keeps the window title honest about what is waiting.
-	mygo.MenuItem{{Label: "roost", Submenu: []*mygo.MenuItem{{Role: mygo.RoleAbout}, {Label: S("update.checkForUpdates"), Click: click(a.OpenUpdates)}, {Type: mygo.MenuItemSeparator}, {Label: i18n.S("header.settings"), Accelerator: acc("settings"), Click: click(func() {
+	mygo.MenuItem{{Label: "Roost", Submenu: []*mygo.MenuItem{{Role: mygo.RoleAbout}, {Label: S("update.checkForUpdates"), Click: click(a.OpenUpdates)}, {Type: mygo.MenuItemSeparator}, {Label: i18n.S("header.settings"), Accelerator: acc("settings"), Click: click(func() {
 		a.performShortcut("settings")
 	})}, {Label: S("herdr.guideOpen"), Click: click(a.openHerdrGuide)}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleHide}, {Role: mygo.RoleQuit}}}, {Label: "Edit", Submenu: []*mygo.MenuItem{{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, {Type: mygo.MenuItemSeparator}, {Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RoleSelectAll}}}, {Label: "View", Submenu: []*mygo.MenuItem{{Label: S("help.title"), Accelerator: acc("guide"), Click: click(func() {
 		a.performShortcut("guide")
@@ -164,9 +164,9 @@ func (a *App) notify(ask core.Ask) {
 func (a *App) setBadge() {
 	asks, unread := a.anyAsk(), a.unreadTotal()
 	n := asks + unread
-	title := "roost"
+	title := "Roost"
 	if n > 0 {
-		title = fmt.Sprintf("roost · %d", n)
+		title = fmt.Sprintf("Roost · %d", n)
 	}
 	if a.win != nil {
 		a.win.SetTitle(title)

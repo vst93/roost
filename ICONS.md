@@ -1,6 +1,6 @@
 # Icons
 
-roost's own icon set. Hand-drawn SVG, embedded in the binary, no icon library.
+Roost's own icon set. Hand-drawn SVG, embedded in the binary, no icon library.
 
 ## Origin
 

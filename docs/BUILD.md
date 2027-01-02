@@ -1,6 +1,6 @@
 # 构建与运行
 
-roost 用 [mygo](https://github.com/egoist/mygo) 的原生 UI 写成：一个 Go 程序，自绘界面，桌面端不需要 webview、不需要前端构建链。
+Roost 用 [mygo](https://github.com/egoist/mygo) 的原生 UI 写成：一个 Go 程序，自绘界面，桌面端不需要 webview、不需要前端构建链。
 
 ## 前置
 
@@ -70,7 +70,7 @@ xvfb-run -a -s "-screen 0 1440x900x24" ./roost-e2e
 ## 纯服务端（roostd）
 
 `cmd/roostd` 是独立的无界面中继（Relay）服务器：不导入 mygo / UI、不依赖 cgo、不需要图形环境或 WebView，
-只暴露经过 Bearer Token 认证的 HTTP(S) 与 Unix socket 端点，代理本机的 Hermes、herdr TUI、herdr-core
+只暴露经过 Bearer Token 认证的 HTTP(S) 与 Unix socket 端点，代理本机的 Hermes、Herdr TUI、Herdr Core
 给远程桌面端。桌面应用自带的「Roost Relay」与它是同一份 `internal/relay` 实现；区别只是目标来源：
 应用内只共享本机已启用的来源，`roostd` 由命令行参数显式配置目标。
 
@@ -109,8 +109,8 @@ CGO_ENABLED=0 GOFLAGS=-mod=mod go build -trimpath \
 | `-token` / `ROOST_RELAY_TOKEN` | 客户端访问中继用的 Bearer Token；没有 token 拒绝启动 |
 | `-gen-token` | 自动生成 256-bit 随机 token 并输出 `ROOST_RELAY_TOKEN=...` |
 | `-hermes` / `-hermes-token` | 转发的 Hermes 地址与后端认证 token（也可用 `ROOST_HERMES_TOKEN`）；中继转发前会剥掉客户端的 relay token，再用这里的 token 访问 Hermes |
-| `-herdr-tui` / `-herdr-tui-client` | herdr TUI API socket 与可选的终端控制 client socket（默认按 API socket 推导） |
-| `-herdr-core` / `-herdr-core-client` | herdr-core 对应配置 |
+| `-herdr-tui` / `-herdr-tui-client` | Herdr TUI API socket 与可选的终端控制 client socket（默认按 API socket 推导） |
+| `-herdr-core` / `-herdr-core-client` | Herdr Core 对应配置 |
 | `-tls-cert` / `-tls-key` | 直接启用 HTTPS（TLS 1.2+）；两者必须同时给。也可放在反向代理后面终止 TLS；非回环地址明文 HTTP 会打印警告 |
 | `-config` | JSON 配置文件（由 `roostd service install` 写入，亦可手写）；文件值作默认值，显式参数覆盖 |
 | `-allow-origin` | 允许的浏览器来源（`scheme://host[:port]`，可重复；或用 `*`）。浏览器跨源访问需要它，同时也控制 WebSocket 的 Origin 校验 |
@@ -131,7 +131,7 @@ Termux 会自动选 `android-arm64` 归档。
 
 ## 后台服务与配置（roostd service / -config）
 
-`roostd service install` 是显式命令（不运行就不会装任何东西）：它把 serve 参数写入 roost 自己的
+`roostd service install` 是显式命令（不运行就不会装任何东西）：它把 serve 参数写入 Roost 自己的
 `~/.config/roost/roostd.json`（0600，含 token），再写平台服务定义并立即启动：
 
 | 平台 | 注册位置 | 管理器 |
@@ -189,14 +189,14 @@ go tool mygo build -platform web -o dist/web
 改代码会自动重编译并刷新页面。它只是同一份原生 UI 的浏览器编译产物，桌面应用和
 桌面终端页面都不经过 WebView；桌面构建和交叉编译统一使用 `-tags mygo_nowebview`。
 
-Web 端与桌面端的差别，来自浏览器本身，不是 roost 的取舍：
+Web 端与桌面端的差别，来自浏览器本身，不是 Roost 的取舍：
 
 | 能力 | 桌面端 | Web 端 |
 |---|---|---|
 | 界面渲染 | 原生窗口 | 页面里的 WebGL 画布，同一套渲染器 |
 | 设置、草稿、队列 | 应用数据目录里的 JSON 文件 | 页面的 `localStorage`（键前缀 `roost/`） |
 | Hermes / relay 连接 | 任意地址，可带自定义请求头与隧道 | 浏览器 WebSocket，只能连允许该页面来源的服务 |
-| herdr 本地 socket、本地历史、原生终端 | 有 | 无：浏览器没有文件系统和本地进程 |
+| Herdr 本地 socket、本地历史、原生终端 | 有 | 无：浏览器没有文件系统和本地进程 |
 
 因为 Hermes 的 CORS 只信任与自身同端口的来源，Web 端最省事的部署是把
 `dist/web` 挂到 Hermes 自己的端口下（例如 `StaticFiles` 挂 `/`，API 仍在
@@ -293,4 +293,4 @@ Android 构建由 workflow 安装 Android SDK platform 36、build-tools 36.0.0 �
 | `golang.org/toolchain ... i/o timeout` | 直连被墙 | `GOPROXY=https://goproxy.cn,direct` |
 | `mygo: native UI draws without the GPU` | 无 GPU（容器/llvmpipe） | 正常，CPU 软件渲染，功能不受影响 |
 | Linux 起窗失败 | 没有显示服务 | `xvfb-run` 或设 `DISPLAY` |
-| `no hermes socket` / 连不上 Hermes | 服务没起 | roost 不启动 agent；自己先起 `hermes serve` 或 `hc serve`，再在设置里点“测试连接” |
+| `no hermes socket` / 连不上 Hermes | 服务没起 | Roost 不启动 agent；自己先起 `hermes serve` 或 `hc serve`，再在设置里点“测试连接” |

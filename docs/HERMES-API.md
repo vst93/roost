@@ -25,7 +25,7 @@ M0-H 直接以 `mode=ro` 打开 `~/.hermes/state.db` 读 `sessions` / `messages`
 | 鉴权 | 部署 session token（loopback 旧 header / 远端 Bearer）；也支持 basic auth + PKCE（见 §3） | `Authorization: Bearer <API_SERVER_KEY>` |
 | 覆盖 | 会话、聊天流、审批、命令、模型、工具、技能、MCP、profile、cron | 会话列表/transcript、runs、模型/技能/工具集、jobs |
 
-roost 先接**后端 `hermes serve`**（信息最全，官方手机 app 同款），`hermes gateway` 后置。
+Roost 先接**后端 `hermes serve`**（信息最全，官方手机 app 同款），`hermes gateway` 后置。
 
 ## 3. 鉴权（2026-11-16 实测，含远端）
 
@@ -49,20 +49,20 @@ roost 先接**后端 `hermes serve`**（信息最全，官方手机 app 同款�
 - `POST /api/auth/ws-ticket` 带 Bearer → 200 `{"ticket":"…","ttl_seconds":30}`
 - `wss://…/api/ws?ticket=<ticket>` → **101**（握手成功，之后照常 `gateway.ready`）
 
-roost 的取法（`internal/hermes/rest.go` 的 `Authorize`、`ws.go` 的 `Dial`）：
+Roost 的取法（`internal/hermes/rest.go` 的 `Authorize`、`ws.go` 的 `Dial`）：
 loopback 发旧 header、远端发 Bearer（各发一个，不并发）；WS 先 `?token=`，若 401/403
 则 `POST /api/auth/ws-ticket` 再 `?ticket=` 重连一次。
 
 ### 3.2 账号密码模式（`dashboard.basic_auth`，M51-H23 已实现）
 
 实例配了 `dashboard.basic_auth` 时，`/api/status` 的 `auth_providers` 里会出现 `basic`。
-roost 程序化走 RFC 8252 的 native PKCE 四步，**不需要浏览器**（`internal/hermes/pkce.go`）：
+Roost 程序化走 RFC 8252 的 native PKCE 四步，**不需要浏览器**（`internal/hermes/pkce.go`）：
 
 1. `GET /auth/native/authorize?provider=basic&code_challenge=<S256>&code_challenge_method=S256&redirect_uri=http://127.0.0.1:<free>/cb&state=<s>`
    → **302 `/login`** + `Set-Cookie: hermes_session_pkce=…`（**必须带 cookie jar**，
    pending 授权就是按这个 cookie 存的）。`redirect_uri` 必须是 RFC 8252 canonical loopback
    （`http://127.0.0.1:<port>/…`，不许 `localhost`、不许 userinfo/片段）；`code_challenge_method`
-   非 `S256` → 400。roost 绑 `127.0.0.1:0` 拿一个空闲端口再关掉，只为拼出这个 URI。
+   非 `S256` → 400。Roost 绑 `127.0.0.1:0` 拿一个空闲端口再关掉，只为拼出这个 URI。
 2. `POST /auth/password-login`（同一 cookie jar）`{"provider":"basic","username":…,"password":…,"next":""}`
    → `{"ok":true,"next":"http://127.0.0.1:<free>/cb?code=<gw_code>&state=<s>"}`；
    错凭据 401 `{"detail":"Invalid credentials"}`（实测，不区分用户名/提供商）；
@@ -78,7 +78,7 @@ roost 程序化走 RFC 8252 的 native PKCE 四步，**不需要浏览器**（`i
 `POST /api/auth/ws-ticket` 再 `?ticket=`。**绝不**把 access_token 塞进 `?token=` —— 那是
 一个人的登录凭据，会进访问日志。
 
-roost 的实现细节：
+Roost 的实现细节：
 
 | 事 | 做法 | 理由 |
 |---|---|---|
@@ -88,7 +88,7 @@ roost 的实现细节：
 | 401 重试 | 每个 REST 请求**一次**：`Invalidate()` 后重发 | access token 可能恰好在检查后过期 |
 | 被拒的登录 | 记 20s 冷却（429 记 60s），冷却期内不再发 `password-login` | 该路由是**每 IP 10 次/60s**，与用户自己的 dashboard 登录同一份预算；没有冷却时一次读要跑 3 次登录（`M56-H28` 实测 3 → 1） |
 | 刷新失败 | 只在 401/403 `session_expired` 时重登一次 | 服务不可达时重登没有意义 |
-| 落地 | `~/.config/roost/settings.json`（0600）的 `auth`/`username`/`password` | D0 规则 1，只写 roost 自己的目录 |
+| 落地 | `~/.config/roost/settings.json`（0600）的 `auth`/`username`/`password` | D0 规则 1，只写 Roost 自己的目录 |
 
 来源：`hermes_cli/dashboard_auth/{routes,cookies,native_flow}.py` + 2026-11-16 对
 `https://her.meimingzi.top` 实测（错密码 401、authorize 302 + cookie）。
@@ -111,7 +111,7 @@ hermes serve --port 9161 --isolated --skip-build      # --isolated 仍然要：�
 （`Installing Python dependencies`，M51-H23 卡的就是这一步，十分钟级），跑过一次之后可复用。
 
 服务端自己的账本：`$HERMES_HOME/logs/dashboard-auth.log`（一行一个 JSON，`audit.py` 在写盘前
-**剥掉 token 类字段**）。它不是 roost 的日志，而是「服务看见了什么」的独立证据：
+**剥掉 token 类字段**）。它不是 Roost 的日志，而是「服务看见了什么」的独立证据：
 
 | 事件 | 谁写的 | 说明 |
 |---|---|---|
@@ -122,7 +122,7 @@ hermes serve --port 9161 --isolated --skip-build      # --isolated 仍然要：�
 | `ws_ticket_minted` | WS 前 | 升级用的是 ticket（说明**没**用 `?token=`） |
 | `refresh_success` / `refresh_failure` | 第 4 步 | 续期轮换 |
 
-`./scripts/hermes-password.sh` 就是按这些事实断言的（2026-11-16，hermes 0.23.1，`ttl 90s`）：
+`./scripts/hermes-password.sh` 就是按这些事实断言的（2026-11-16，Hermes 0.23.1，`ttl 90s`）：
 
 ```
   ok   hermes serve ready on http://127.0.0.1:9161 (pid 2524872, ttl 90s)
@@ -169,7 +169,7 @@ hermes-password: 8 ok, 0 failed, 0 skipped
 
 **`clarify` 的每一问可以带选项**（`gateway/session_clarify_batch.py` 的 `_QUESTION_KEYS = ("qid",
 "question", "choices", "multi_select")`；`choices` 由 `tools/clarify_tool.py` 装饰、第一项可能带一个
-「推荐」后缀）。roost 在 M53-H25 之前只读 `qid`/`question`，于是一个服务端已经收窄成 1–4 个按钮的问题
+「推荐」后缀）。Roost 在 M53-H25 之前只读 `qid`/`question`，于是一个服务端已经收窄成 1–4 个按钮的问题
 在窗口里只是一个空文本框。现在 `proto.Question` 带 `choices`/`multi_select`：单选且有选项的显示按钮
 （按下=选中，写进同一个答案字段，不是发送），`multi_select` 的是**一组开关**，答案按被选标签的
 服务端顺序编码成 JSON 数组字符串（M54-H26）。
@@ -177,7 +177,7 @@ hermes-password: 8 ok, 0 failed, 0 skipped
 **真机补上的三条事实**（`tools/clarify_tool.py`，M70-B13 在真实例上取证）：
 
 1. `mark_recommended` 给**每个**问题的**第一个**选项加后缀 ` (Recommended)`（≥2 个选项时），所以真卡
-   上写的是 `staging (Recommended)`，不是 `staging`。roost 原样显示、原样回传 —— 答案里就是屏幕上那句话。
+   上写的是 `staging (Recommended)`，不是 `staging`。Roost 原样显示、原样回传 —— 答案里就是屏幕上那句话。
 2. 回传的显示文案由服务端**按位置**映射回原始选项（`_result` 里的
    `back = dict(zip(seen["choices_offered"], entry["choices_offered"]))`），所以带后缀的标签不会污染
    模型看到的值：真跑里模型收到的是 `src`/`docs`（`PARTS=src+docs` 回到 turn 里为证）。

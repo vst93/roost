@@ -49,14 +49,14 @@ func (v keyVault) path(id core.SourceID) string {
 // Secrets' size limit everywhere.
 func (v keyVault) dataKey(create bool) ([]byte, error) {
 	if v.secrets == nil {
-		return nil, errors.New("roost: no secret store for the key vault")
+		return nil, errors.New("Roost: no secret store for the key vault")
 	}
 	raw, err := v.secrets.Get(keyVaultSecret)
 	switch {
 	case err == nil:
 		key, derr := base64.RawStdEncoding.DecodeString(string(raw))
 		if derr != nil || len(key) != 32 {
-			return nil, errors.New("roost: the key vault secret is unreadable")
+			return nil, errors.New("Roost: the key vault secret is unreadable")
 		}
 		return key, nil
 	case errors.Is(err, mygo.ErrSecretNotFound), isUnsupportedSecret(err):
@@ -99,7 +99,7 @@ func (v keyVault) seal(key, data []byte) ([]byte, error) {
 
 func (v keyVault) open(key, sealed []byte) ([]byte, error) {
 	if len(sealed) < len(keyVaultMagic)+12 || string(sealed[:len(keyVaultMagic)]) != keyVaultMagic {
-		return nil, errors.New("roost: the stored key has an unknown format")
+		return nil, errors.New("Roost: the stored key has an unknown format")
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -118,7 +118,7 @@ func (v keyVault) open(key, sealed []byte) ([]byte, error) {
 // write can put the old key back.
 func (v keyVault) store(id core.SourceID, data []byte) (previous []byte, err error) {
 	if len(data) == 0 {
-		return nil, errors.New("roost: no key data to store")
+		return nil, errors.New("Roost: no key data to store")
 	}
 	key, err := v.dataKey(true)
 	if err != nil {
@@ -196,5 +196,5 @@ func vaultKeyError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("roost: %w", err)
+	return fmt.Errorf("Roost: %w", err)
 }

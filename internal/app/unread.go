@@ -114,7 +114,7 @@ func (a *App) updateTray(ask, unread int) {
 	if n := ask + unread; n > 0 {
 		title = itoa(n)
 	}
-	tip := "roost"
+	tip := "Roost"
 	switch {
 	case ask > 0:
 		tip = S("tray.waiting")
@@ -149,7 +149,7 @@ func (a *App) NewTray() {
 		return
 	}
 	icon := trayIcon()
-	t, err := mygo.NewTray(mygo.TrayOptions{ID: "roost", Icon: icon, IconIsTemplate: true, ToolTip: "roost", Menu: mygo.NewMenu([]*mygo.MenuItem{{Label: i18n.S("tray.open"), Click: func(*mygo.MenuItem, *mygo.Window) {
+	t, err := mygo.NewTray(mygo.TrayOptions{ID: "roost", Icon: icon, IconIsTemplate: true, ToolTip: "Roost", Menu: mygo.NewMenu([]*mygo.MenuItem{{Label: i18n.S("tray.open"), Click: func(*mygo.MenuItem, *mygo.Window) {
 		a.restoreWindow()
 	}}, {Type: mygo.MenuItemSeparator}, {Label: i18n.S("header.settings"), Click: func(*mygo.MenuItem, *mygo.Window) {
 		a.restoreWindow()

@@ -1,6 +1,6 @@
 # mygo 1.0 adoption
 
-This records what the roost UI took from `mygo v1.0.0-beta.12`, and what it
+This records what the Roost UI took from `mygo v1.0.0-beta.12`, and what it
 left alone, so the decisions do not have to be re-made.
 
 ## Configuration (`mygo.json`)
@@ -31,7 +31,7 @@ left alone, so the decisions do not have to be re-made.
   bind to signals, so typing runs a bounded number of bindings instead of
   rebuilding the window.
 - **Theme and package-level style bundles**: the window's theme is set from
-  roost's own palette (`app.Palette.Theme`), and `s.Of` builds repeated
+  Roost's own palette (`app.Palette.Theme`), and `s.Of` builds repeated
   style bundles once instead of at each call site.
 - **Build tag `mygo_nowebview`** together with `linux.webview: false`, so the
   Linux build has no WebView dependency; the six-platform cross-compile

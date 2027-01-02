@@ -29,7 +29,7 @@ func TestTrafficLightsKeepTheRightHeaderAndTerminalPut(t *testing.T) {
 	if !ok {
 		t.Fatalf("header action missing: %v", tt.Texts())
 	}
-	brand, ok := tt.Find("roost")
+	brand, ok := tt.Find("Roost")
 	if !ok {
 		t.Fatal("sidebar brand missing")
 	}
@@ -46,7 +46,7 @@ func TestTrafficLightsKeepTheRightHeaderAndTerminalPut(t *testing.T) {
 	if !rectClose(actionBar.Bounds, action.Bounds) {
 		t.Fatalf("traffic lights moved the conversation header: %+v -> %+v", action.Bounds, actionBar.Bounds)
 	}
-	brandBar, ok := tt.Find("roost")
+	brandBar, ok := tt.Find("Roost")
 	if !ok {
 		t.Fatal("sidebar brand left after the title bar appeared")
 	}
@@ -68,7 +68,7 @@ func TestTrafficLightsKeepTheRightHeaderAndTerminalPut(t *testing.T) {
 	}
 	// Back to full screen: the identity row returns to the top at once, with no click.
 	tt.SetTitleBar(ui.TitleBar{})
-	brandFull, ok := tt.Find("roost")
+	brandFull, ok := tt.Find("Roost")
 	if !ok {
 		t.Fatal("sidebar brand missing after leaving full screen")
 	}
@@ -121,7 +121,7 @@ func TestTrafficLightsUseOneIndependentRowAtEverySidebarWidth(t *testing.T) {
 		tt.Frame()
 		bar := ui.TitleBar{Height: 32, Bottom: 28, Left: 76, ControlsLeft: 16}
 		tt.SetTitleBar(bar)
-		brand, ok := tt.Find("roost")
+		brand, ok := tt.Find("Roost")
 		if !ok {
 			t.Fatalf("width %g: sidebar brand missing", width)
 		}
@@ -163,7 +163,7 @@ func TestRightSideCaptionButtonsKeepBothHeadersAligned(t *testing.T) {
 	if !ok {
 		t.Fatal("sidebar module switch missing after caption buttons appeared")
 	}
-	brand, ok := tt.Find("roost")
+	brand, ok := tt.Find("Roost")
 	if !ok {
 		t.Fatal("sidebar brand missing after caption buttons appeared")
 	}
