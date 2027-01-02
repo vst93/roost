@@ -20,14 +20,16 @@ type usageFrame struct {
 	Size     int64  `json:"context_length"`
 	// Session-cumulative token counters. The gateway publishes them at the
 	// top level and repeats the status-bar projection in `usage`.
-	InputTokens      int64 `json:"input_tokens"`
-	OutputTokens     int64 `json:"output_tokens"`
-	PromptTokens     int64 `json:"prompt_tokens"`
-	CompletionTokens int64 `json:"completion_tokens"`
-	TotalTokens      int64 `json:"total_tokens"`
-	CacheReadTokens  int64 `json:"cache_read_tokens"`
-	CacheWriteTokens int64 `json:"cache_write_tokens"`
-	ReasoningTokens  int64 `json:"reasoning_tokens"`
+	InputTokens      int64    `json:"input_tokens"`
+	OutputTokens     int64    `json:"output_tokens"`
+	PromptTokens     int64    `json:"prompt_tokens"`
+	CompletionTokens int64    `json:"completion_tokens"`
+	TotalTokens      int64    `json:"total_tokens"`
+	CacheReadTokens  int64    `json:"cache_read_tokens"`
+	CacheWriteTokens int64    `json:"cache_write_tokens"`
+	ReasoningTokens  int64    `json:"reasoning_tokens"`
+	EstimatedCostUSD float64  `json:"estimated_cost_usd"`
+	ActualCostUSD    *float64 `json:"actual_cost_usd"`
 	Usage            struct {
 		Model      string   `json:"model"`
 		Used       *int64   `json:"context_used"`
@@ -103,15 +105,25 @@ func (d usageFrame) tokenUsage() *core.TokenUsage {
 			Input: input, Output: output, CacheRead: d.CacheReadTokens,
 			CacheWrite: d.CacheWriteTokens, Reasoning: d.ReasoningTokens,
 		}
-		if !u.Empty() || u.Reasoning > 0 {
+		if d.ActualCostUSD != nil && *d.ActualCostUSD > 0 {
+			u.CostUSD, u.CostKnown, u.CostComplete = *d.ActualCostUSD, true, true
+		} else if d.EstimatedCostUSD > 0 {
+			u.CostUSD, u.CostEstimated, u.CostKnown, u.CostComplete = d.EstimatedCostUSD, true, true, true
+		}
+		if !u.Empty() || u.Reasoning > 0 || u.CostKnown {
 			return &u
 		}
 	}
-	if d.Usage.Input > 0 || d.Usage.Output > 0 || d.Usage.Reasoning > 0 {
+	if d.Usage.Input > 0 || d.Usage.Output > 0 || d.Usage.Reasoning > 0 || d.EstimatedCostUSD > 0 || (d.ActualCostUSD != nil && *d.ActualCostUSD > 0) {
 		u := core.TokenUsage{
 			Input: int64(d.Usage.Input), Output: int64(d.Usage.Output), Reasoning: int64(d.Usage.Reasoning),
 		}
-		if !u.Empty() || u.Reasoning > 0 {
+		if d.ActualCostUSD != nil && *d.ActualCostUSD > 0 {
+			u.CostUSD, u.CostKnown, u.CostComplete = *d.ActualCostUSD, true, true
+		} else if d.EstimatedCostUSD > 0 {
+			u.CostUSD, u.CostEstimated, u.CostKnown, u.CostComplete = d.EstimatedCostUSD, true, true, true
+		}
+		if !u.Empty() || u.Reasoning > 0 || u.CostKnown {
 			return &u
 		}
 	}
@@ -334,6 +346,11 @@ func mergeReading(base, extra *core.SessionUsage) *core.SessionUsage {
 	}
 	if out.TokenUsage == nil {
 		out.TokenUsage = extra.TokenUsage
+	} else if extra.TokenUsage != nil && extra.TokenUsage.CostKnown && !out.TokenUsage.CostKnown {
+		out.TokenUsage.CostUSD = extra.TokenUsage.CostUSD
+		out.TokenUsage.CostEstimated = extra.TokenUsage.CostEstimated
+		out.TokenUsage.CostKnown = true
+		out.TokenUsage.CostComplete = extra.TokenUsage.CostComplete
 	}
 	if out.Reasoning.Raw == "" {
 		out.Reasoning = extra.Reasoning

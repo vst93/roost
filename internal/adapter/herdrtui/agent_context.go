@@ -113,7 +113,7 @@ func (a *Adapter) applyRemoteAgentContext(ctx context.Context, session *core.Ses
 // ends.
 func (a *Adapter) remoteMetadata(ctx context.Context, kind history.Kind, path string, fresh bool) history.Metadata {
 	if a.localFilesystem() {
-		return history.ReadMetadata(kind, path)
+		return resolveMetadataUsage(kind, history.ReadMetadata(kind, path))
 	}
 	if a.cfg.FetchFileTail == nil && a.cfg.FetchFile == nil && a.cfg.FetchFileMeta == nil {
 		return history.Metadata{}
@@ -145,12 +145,12 @@ func (a *Adapter) readRemoteMetadata(ctx context.Context, kind history.Kind, pat
 	if !compressed && a.cfg.FetchFileTail != nil {
 		var buf bytes.Buffer
 		if _, _, err := a.cfg.FetchFileTail(ctx, path, remoteMetadataTail, &buf); err == nil {
-			return history.ReadMetadataTail(kind, buf.Bytes())
+			return resolveMetadataUsage(kind, history.ReadMetadataTail(kind, buf.Bytes()))
 		}
 	}
 	if a.cfg.FetchFile != nil || a.cfg.FetchFileMeta != nil {
 		if local, err := a.mirrorSessionFile(ctx, path); err == nil {
-			return history.ReadMetadata(kind, local)
+			return resolveMetadataUsage(kind, history.ReadMetadata(kind, local))
 		}
 	}
 	return history.Metadata{}
@@ -255,8 +255,19 @@ func applyFileContext(session *core.Session, agent string, ref sessionRef, pane 
 	if path == "" {
 		return ""
 	}
-	mergeMetadata(session, history.ReadMetadata(kind, path), fillOnly)
+	mergeMetadata(session, resolveMetadataUsage(kind, history.ReadMetadata(kind, path)), fillOnly)
 	return path
+}
+
+// resolveMetadataUsage fills the catalog-estimated cost on a stored metadata
+// usage snapshot before mergeMetadata exposes it as a live TokenUsage.
+func resolveMetadataUsage(kind history.Kind, meta history.Metadata) history.Metadata {
+	if meta.TokenUsage == nil {
+		return meta
+	}
+	u := history.UsageFromMetadata(kind, meta)
+	meta.TokenUsage = &u
+	return meta
 }
 
 // mergeMetadata folds a session file's reading into a session. fillOnly keeps
@@ -274,6 +285,10 @@ func mergeMetadata(session *core.Session, meta history.Metadata, fillOnly bool) 
 		if session.ContextUsage == nil && meta.Context != nil {
 			session.ContextUsage = meta.Context
 		}
+		if session.TokenUsage == nil && meta.TokenUsage != nil {
+			u := *meta.TokenUsage
+			session.TokenUsage = &u
+		}
 		return
 	}
 	if meta.Model != "" {
@@ -286,6 +301,10 @@ func mergeMetadata(session *core.Session, meta history.Metadata, fillOnly bool) 
 	}
 	if meta.Context != nil {
 		session.ContextUsage = meta.Context
+	}
+	if meta.TokenUsage != nil {
+		u := *meta.TokenUsage
+		session.TokenUsage = &u
 	}
 }
 
@@ -349,21 +368,22 @@ func (a *Adapter) paneUsage(ctx context.Context, paneID string, pane *agentEntry
 			if kind, ok := history.AgentKind(source); ok {
 				if local {
 					meta := history.ReadMetadata(kind, path)
-					mergeMetadata(&session, meta, false)
+					mergeMetadata(&session, resolveMetadataUsage(kind, meta), false)
 				} else {
 					meta := a.remoteMetadata(ctx, kind, path, fresh)
-					mergeMetadata(&session, meta, false)
+					mergeMetadata(&session, resolveMetadataUsage(kind, meta), false)
 				}
 			}
 		}
 	}
 	a.fillAgentDefaults(ctx, &session)
 	if session.Model == "" && session.Provider == "" && session.ContextUsage == nil &&
-		session.ThinkingRaw == "" && session.ThinkingEffort == "" {
+		session.ThinkingRaw == "" && session.ThinkingEffort == "" && session.TokenUsage == nil {
 		return nil
 	}
 	return &core.SessionUsage{
 		Model: session.Model, Provider: session.Provider, Context: session.ContextUsage,
-		Reasoning: core.Reasoning{Level: session.ThinkingEffort, Raw: session.ThinkingRaw},
+		TokenUsage: session.TokenUsage,
+		Reasoning:  core.Reasoning{Level: session.ThinkingEffort, Raw: session.ThinkingRaw},
 	}
 }

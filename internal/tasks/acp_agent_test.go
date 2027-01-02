@@ -29,6 +29,8 @@ type fakeACPServer struct {
 	replyText      string
 	writeFile      bool
 	nextSession    int
+	promptUsage    map[string]any
+	promptCost     map[string]any
 }
 
 func (f *fakeACPServer) record(method string, params map[string]any) {
@@ -100,7 +102,17 @@ func (f *fakeACPServer) serve(conn io.ReadWriteCloser) {
 				if f.writeFile && f.sessionCwd != "" {
 					_ = os.WriteFile(filepath.Join(f.sessionCwd, "agent-change.txt"), []byte("x\n"), 0o644)
 				}
-				respond(promptID, map[string]any{"stopReason": "end_turn"})
+				f.mu.Lock()
+				pu, pc := f.promptUsage, f.promptCost
+				f.mu.Unlock()
+				result := map[string]any{"stopReason": "end_turn"}
+				if pu != nil {
+					result["usage"] = pu
+				}
+				if pc != nil {
+					result["cost"] = pc
+				}
+				respond(promptID, result)
 				awaitingPrompt = false
 			}
 			continue
@@ -306,4 +318,46 @@ func TestACPDshHelperProcess(t *testing.T) {
 		io.Closer
 	}{os.Stdin, os.Stdout, io.NopCloser(strings.NewReader(""))})
 	os.Exit(0)
+}
+
+func TestACPTaskRunCapturesPromptUsageAndCost(t *testing.T) {
+	f := &fakeACPServer{
+		replyText: "Hello",
+		promptUsage: map[string]any{
+			"inputTokens": 1000, "outputTokens": 200, "cachedReadTokens": 50,
+			"cachedWriteTokens": 10, "thoughtTokens": 30,
+		},
+		promptCost: map[string]any{"amount": 0.25, "currency": "USD"},
+	}
+	sock := startFakeACPSocket(t, f)
+	repo, _ := initRepoWithCommit(t)
+	st, mod, _ := startScheduler(t, sock)
+	sp, err := st.CreateSpace(context.Background(), Space{
+		Name: "demo", BaseDir: repo, Agent: "acp", AgentArgs: "unix:" + sock, Model: "model-a",
+		TargetBranch: "main", Concurrency: 1, Isolation: "worktree", AutoCommit: true, AutoSchedule: true, HumanReview: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := createQueuedTask(t, st, sp.ID, "ACP usage")
+	runCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mod.Start(runCtx)
+	defer mod.Close()
+	waitTaskState(t, st, task.ID, StateReview)
+	runs, err := st.ListRuns(context.Background(), task.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v err=%v", runs, err)
+	}
+	got := runs[0].Usage
+	if got == nil {
+		t.Fatal("ACP run stored no usage")
+	}
+	// Input excludes cache buckets; output includes reasoning.
+	if got.Input != 940 || got.Output != 200 || got.CacheRead != 50 || got.CacheWrite != 10 || got.Reasoning != 30 {
+		t.Fatalf("ACP usage = %+v", got)
+	}
+	if got.CostUSD != 0.25 || !got.CostKnown || !got.CostComplete {
+		t.Fatalf("ACP cost = %+v", got)
+	}
 }

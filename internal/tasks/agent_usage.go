@@ -23,7 +23,7 @@ func agentSessionUsage(ctx context.Context, path, agent string) (*TokenUsage, bo
 	if kind == history.Codex {
 		// Codex stores its cumulative counters in token_count metadata; the
 		// transcript mapper does not attach per-turn usage to events.
-		u := usageFromMetadata(history.ReadMetadata(kind, path))
+		u := usageFromMetadataKind(kind, history.ReadMetadata(kind, path))
 		return u, u != nil
 	}
 	events, err := history.New(history.Config{Kind: kind}).Transcript(ctx, path, 0)
@@ -35,95 +35,24 @@ func agentSessionUsage(ctx context.Context, path, agent string) (*TokenUsage, bo
 
 // sessionUsageFromEvents sums the per-response accounting a Pi, Claude or DSH
 // transcript carries. Events that describe blocks of the same response are
-// counted once.
+// counted once. Each response's cost comes from the agent's own report when it
+// gave one, otherwise from its configured model catalog.
 func sessionUsageFromEvents(kind history.Kind, events []core.Event, meta history.Metadata) *TokenUsage {
-	var total core.TokenUsage
-	cost := 0.0
-	seen := map[string]bool{}
-	type priceKey struct{ model, provider string }
-	prices := map[priceKey]struct {
-		price history.ModelPrice
-		ok    bool
-	}{}
-	priceFor := func(model, provider string) (history.ModelPrice, bool) {
-		key := priceKey{model, provider}
-		if cached, ok := prices[key]; ok {
-			return cached.price, cached.ok
-		}
-		price, ok := history.PiModelPrice(model, provider)
-		prices[key] = struct {
-			price history.ModelPrice
-			ok    bool
-		}{price, ok}
-		return price, ok
-	}
-	for _, ev := range events {
-		if ev.Streaming || ev.Tokens == nil {
-			continue
-		}
-		u := ev.Tokens.Usage()
-		if u.Empty() {
-			continue
-		}
-		key := ev.ID
-		if kind == history.Claude && key != "" {
-			// Claude maps each content block to its own event id (lN-i) and
-			// repeats the parent message's usage on every block.
-			if i := strings.IndexByte(key, '-'); i > 0 {
-				key = key[:i]
-			}
-		}
-		if key != "" {
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-		}
-		model, provider := ev.Model, ev.Provider
-		if model == "" {
-			model = meta.Model
-		}
-		if provider == "" {
-			provider = meta.Provider
-		}
-		if price, ok := priceFor(model, provider); ok {
-			cost += price.Cost(u, u.Input+u.CacheRead+u.CacheWrite)
-		}
-		total.Input += u.Input
-		total.Output += u.Output
-		total.CacheRead += u.CacheRead
-		total.CacheWrite += u.CacheWrite
-		total.Reasoning += u.Reasoning
-	}
-	if total.Empty() {
-		if meta.TokenUsage != nil && meta.TokenUsage.Total() > 0 {
-			return usageFromMetadata(meta)
-		}
-		if cost <= 0 {
-			return nil
-		}
-	}
-	return &TokenUsage{
-		Input: total.Input, Output: total.Output,
-		CacheRead: total.CacheRead, CacheWrite: total.CacheWrite,
-		Reasoning: total.Reasoning, CostUSD: cost,
-	}
-}
-
-func usageFromMetadata(meta history.Metadata) *TokenUsage {
-	if meta.TokenUsage == nil || meta.TokenUsage.Total() <= 0 {
+	u := history.UsageFromEvents(kind, events, meta)
+	if !u.HasUsage() {
 		return nil
 	}
-	u := *meta.TokenUsage
-	cost := 0.0
-	if price, ok := history.PiModelPrice(meta.Model, meta.Provider); ok {
-		cost = price.Cost(u, u.Input+u.CacheRead+u.CacheWrite)
+	out := TokenUsage{}.fromCore(u)
+	return &out
+}
+
+func usageFromMetadataKind(kind history.Kind, meta history.Metadata) *TokenUsage {
+	u := history.UsageFromMetadata(kind, meta)
+	if !u.HasUsage() {
+		return nil
 	}
-	return &TokenUsage{
-		Input: u.Input, Output: u.Output,
-		CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
-		Reasoning: u.Reasoning, CostUSD: cost,
-	}
+	out := TokenUsage{}.fromCore(u)
+	return &out
 }
 
 // captureRunUsage refreshes a run's cumulative token snapshot from its agent

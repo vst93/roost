@@ -36,28 +36,79 @@ func tokenHistoryAdapter(kind history.Kind) *history.Adapter {
 // do not multiply when a task is followed up or retried in the same pane.
 func taskTokenUsage(ctx context.Context, runs []Run) *core.TokenUsage {
 	seen := map[string]bool{}
+	stored := map[string]core.TokenUsage{}
+	var order []string
 	var total core.TokenUsage
-	for _, run := range runs {
-		if ctx.Err() != nil {
-			break
+	counted, priced, complete := 0, 0, 0
+	add := func(usage core.TokenUsage) {
+		if !usage.HasUsage() {
+			return
 		}
-		kind, ok := history.AgentKind(run.Session.Agent)
-		if !ok {
-			continue
-		}
-		path := tokenSessionPath(run, kind)
-		if path == "" || seen[path] {
-			continue
-		}
-		seen[path] = true
-		usage := tokenSessionUsage(ctx, kind, path)
 		total.Input += usage.Input
 		total.Output += usage.Output
 		total.CacheRead += usage.CacheRead
 		total.CacheWrite += usage.CacheWrite
 		total.Reasoning += usage.Reasoning
+		total.CostUSD += usage.CostUSD
+		if usage.CostEstimated {
+			total.CostEstimated = true
+		}
+		if usage.Total() > 0 || usage.Reasoning > 0 {
+			counted++
+			if usage.CostKnown {
+				priced++
+				if usage.CostComplete {
+					complete++
+				}
+			}
+		}
 	}
-	if total.Empty() {
+	snapshotKey := func(run Run) string {
+		if run.Session.Agent+run.Session.Session == "" {
+			return "run\x00" + run.ID
+		}
+		return "run\x00" + run.Session.Agent + "\x00" + run.Session.Session
+	}
+	for _, run := range runs {
+		if ctx.Err() != nil {
+			break
+		}
+		if kind, ok := history.AgentKind(run.Session.Agent); ok {
+			if path := tokenSessionPath(run, kind); path != "" && !seen[path] {
+				seen[path] = true
+				seen[snapshotKey(run)] = true
+				usage := tokenSessionUsage(ctx, kind, run.Session.Agent, path)
+				if run.Usage != nil && (run.Usage.CostKnown || run.Usage.CostUSD > 0) && !usage.CostKnown {
+					usage.CostUSD = run.Usage.CostUSD
+					usage.CostEstimated = run.Usage.CostEstimated
+					usage.CostKnown = true
+					usage.CostComplete = run.Usage.CostComplete
+				}
+				if !usage.HasUsage() && run.Usage != nil {
+					usage = run.Usage.coreUsage()
+				}
+				add(usage)
+				continue
+			}
+		}
+		// ACP and Hermes 没有本地转录文件；存下的 run 快照是该 Agent 报告
+		// 的用量与花费的唯一来源。同一会话复用只保留最新快照。
+		if run.Usage != nil {
+			key := snapshotKey(run)
+			if _, ok := stored[key]; !ok {
+				order = append(order, key)
+			}
+			stored[key] = run.Usage.coreUsage()
+		}
+	}
+	for _, key := range order {
+		add(stored[key])
+	}
+	if counted > 0 && priced > 0 {
+		total.CostKnown = true
+		total.CostComplete = complete == counted
+	}
+	if !total.HasUsage() {
 		return nil
 	}
 	return &total
@@ -88,18 +139,18 @@ func tokenSessionPath(run Run, kind history.Kind) string {
 // mapper does not turn into per-message events, so its metadata total is the
 // source. The other formats record per-response usage, which is summed over the
 // transcript; the metadata total is a fallback.
-func tokenSessionUsage(ctx context.Context, kind history.Kind, path string) core.TokenUsage {
+func tokenSessionUsage(ctx context.Context, kind history.Kind, agent, path string) core.TokenUsage {
 	meta := history.ReadMetadata(kind, path)
 	if kind == history.Codex && meta.TokenUsage != nil {
-		return *meta.TokenUsage
+		return history.UsageFromMetadata(kind, meta)
 	}
 	if events, err := tokenHistoryAdapter(kind).Transcript(ctx, path, 0); err == nil {
-		if usage, ok := core.AggregateTokenUsage(events, nil); ok {
+		if usage := history.UsageFromEvents(kind, events, meta); usage.HasUsage() {
 			return usage
 		}
 	}
 	if meta.TokenUsage != nil {
-		return *meta.TokenUsage
+		return history.UsageFromMetadata(kind, meta)
 	}
 	return core.TokenUsage{}
 }

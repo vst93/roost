@@ -420,3 +420,22 @@ func TestMessageCompleteCarriesContext(t *testing.T) {
 		t.Fatalf("usage = %+v notices = %+v", usage, s.notes)
 	}
 }
+
+func TestHermesUsageCarriesReportedCost(t *testing.T) {
+	est := 0.42
+	actual := 0.5
+	d := usageFrame{InputTokens: 1000, OutputTokens: 100, EstimatedCostUSD: est}
+	u := d.reading()
+	if u == nil || u.TokenUsage == nil || u.TokenUsage.CostUSD != est || !u.TokenUsage.CostKnown || !u.TokenUsage.CostEstimated {
+		t.Fatalf("estimated cost usage = %+v", u)
+	}
+	d.ActualCostUSD = &actual
+	u = d.reading()
+	if u.TokenUsage.CostUSD != actual || u.TokenUsage.CostEstimated {
+		t.Fatalf("actual cost usage = %+v", u.TokenUsage)
+	}
+	d.ActualCostUSD, d.EstimatedCostUSD = nil, 0
+	if u := d.reading(); u.TokenUsage == nil || u.TokenUsage.CostKnown {
+		t.Fatalf("zero cost should leave cost unknown: %+v", u)
+	}
+}

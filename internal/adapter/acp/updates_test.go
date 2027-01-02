@@ -28,3 +28,17 @@ func TestSessionMetadataReportsContextWithoutAddingEvents(t *testing.T) {
 		t.Fatal("model switch must clear occupancy and leave earlier snapshots intact")
 	}
 }
+
+func TestACPUsageUpdateCarriesReportedCost(t *testing.T) {
+	c := &connection{agent: "hermes-agent", sessions: make(map[string]*session), wake: make(chan struct{}, 1)}
+	c.handle(packet{Method: "session/update", Params: json.RawMessage(`{"sessionId":"one","update":{"sessionUpdate":"usage_update","used":42000,"size":128000,"cost":{"amount":1.25,"currency":"USD"}}}`)})
+	s := c.sessions["one"]
+	if s.info.TokenUsage == nil || s.info.TokenUsage.CostUSD != 1.25 || !s.info.TokenUsage.CostKnown {
+		t.Fatalf("cost usage = %+v", s.info.TokenUsage)
+	}
+	// Non-USD cost is not guessed into dollars.
+	c.handle(packet{Method: "session/update", Params: json.RawMessage(`{"sessionId":"one","update":{"sessionUpdate":"usage_update","used":42000,"size":128000,"cost":{"amount":2,"currency":"EUR"}}}`)})
+	if s.info.TokenUsage.CostUSD != 1.25 {
+		t.Fatalf("eur cost overwrote usd: %+v", s.info.TokenUsage)
+	}
+}

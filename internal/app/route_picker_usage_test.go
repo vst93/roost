@@ -297,3 +297,40 @@ func TestAgentModelFallbackStaysInChat(t *testing.T) {
 		t.Errorf("composer = %q, want /model command", got)
 	}
 }
+
+// The session info card shows reported or agent-configured cost, and marks it
+// unavailable rather than inventing a dollar amount when nothing priced it.
+func TestSessionDetailsCostRowShowsAmountOrUnavailable(t *testing.T) {
+	usage := core.TokenUsage{
+		Input: 1000, Output: 400, CacheRead: 5000, CacheWrite: 200, Reasoning: 100,
+		CostUSD: 0.12, CostKnown: true, CostComplete: true,
+	}
+	f := &mediaFixture{
+		session: core.Session{
+			ID: "one", Source: "media", Title: "Cost", Status: core.StatusIdle,
+			Model: "model-a", Provider: "acme", Agent: "hermes", Writable: true,
+			TokenUsage: &usage,
+		},
+	}
+	a, _, tt := mediaApp(t, f)
+	a.openRoutePicker()
+	tt.Frame()
+	if !tt.HasText(S("composer.cost")+": $0.120") && !tt.HasText("$0.120") {
+		t.Fatalf("details page lacks reported cost: %v", tt.Texts())
+	}
+
+	unpriced := core.TokenUsage{Input: 1000, Output: 400}
+	f2 := &mediaFixture{
+		session: core.Session{
+			ID: "one", Source: "media", Title: "Unpriced", Status: core.StatusIdle,
+			Model: "unknown-model", Provider: "unknown", Agent: "hermes", Writable: true,
+			TokenUsage: &unpriced,
+		},
+	}
+	a2, _, tt2 := mediaApp(t, f2)
+	a2.openRoutePicker()
+	tt2.Frame()
+	if !tt2.HasText(S("composer.costUnavailable")) {
+		t.Fatalf("unpriced details page lacks unavailable cost: %v", tt2.Texts())
+	}
+}

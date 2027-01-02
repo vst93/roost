@@ -5,6 +5,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter/history"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
 )
@@ -37,19 +38,10 @@ func (a *App) taskUsageBuckets(u core.TokenUsage) []taskUsageBucket {
 	return buckets
 }
 
-// formatTokenCost writes an estimated cost in USD: four decimals under a cent
-// so a small task does not read as free, then two decimals once it matters.
+// formatTokenCost writes a cost in USD: four decimals under a cent so a small
+// task does not read as free, then two decimals once it matters.
 func formatTokenCost(v float64) string {
-	switch {
-	case v <= 0:
-		return "$0"
-	case v < 0.01:
-		return fmt.Sprintf("$%.4f", v)
-	case v < 1:
-		return fmt.Sprintf("$%.3f", v)
-	default:
-		return fmt.Sprintf("$%.2f", v)
-	}
+	return history.CostDisplay(v)
 }
 
 // taskDetailUsage is the collapsible token-usage card on the task detail page:
@@ -57,16 +49,19 @@ func formatTokenCost(v float64) string {
 // and the expanded body shows the proportional bar and each token bucket.
 func (a *App) taskDetailUsage(t *tasksOverview) {
 	d := t.detail
-	if d == nil || d.Usage == nil || d.Usage.Empty() {
+	if d == nil || d.Usage == nil || !d.Usage.HasUsage() {
 		return
 	}
 	u := *d.Usage
 	total := u.Total()
-	cost, priced := a.settings.Get().TokenPricing.Cost(u)
-	costHint := S("tasks.usage.cost")
+	cost := u.CostUSD
+	priced := u.CostKnown && u.CostUSD > 0
 	if !priced && d.UsageCostUSD != nil && *d.UsageCostUSD > 0 {
 		cost, priced = *d.UsageCostUSD, true
-		costHint = S("tasks.usage.costHint")
+	}
+	costHint := S("tasks.usage.costHint")
+	if u.CostEstimated {
+		costHint = S("tasks.usage.costEstimatedHint")
 	}
 
 	card := ui.Column().Style(
@@ -92,7 +87,13 @@ func (a *App) taskDetailUsage(t *tasksOverview) {
 			withTip(ui.Text(view.Tokens(int(total))).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text)), fmt.Sprintf(S("composer.usageExact"), view.TokensExact(int(total))))
 			ui.Text(S("composer.usageTokens")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1), s.MinWidth(0))
 			if priced {
-				withTip(ui.Text(formatTokenCost(cost)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.NoShrink(true)), costHint)
+				label := formatTokenCost(cost)
+				if !u.CostComplete && u.CostKnown {
+					label += " (" + S("tasks.usage.costPartial") + ")"
+				}
+				withTip(ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(a.pal.Text2), s.NoShrink(true)), costHint)
+			} else {
+				ui.Text(S("tasks.usage.costUnavailable")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.NoShrink(true))
 			}
 		})
 		if !t.usageExpanded {
@@ -109,7 +110,13 @@ func (a *App) taskDetailUsage(t *tasksOverview) {
 				}
 			})
 			if priced {
-				ui.Text(S("tasks.usage.cost")+": "+formatTokenCost(cost)).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+				text := S("tasks.usage.cost") + ": " + formatTokenCost(cost)
+				if !u.CostComplete && u.CostKnown {
+					text += " (" + S("tasks.usage.costPartial") + ")"
+				}
+				ui.Text(text).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
+			} else {
+				ui.Text(S("tasks.usage.cost")+": "+S("tasks.usage.costUnavailable")).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
 			}
 		})
 	})

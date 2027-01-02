@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
+	"github.com/vst93/roost/internal/adapter/history"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
@@ -701,6 +702,7 @@ func (a *App) composerContext(size float32) {
 				branch = e.branch
 			}
 		}
+		rawProvider := provider
 		key := composerContextKey{
 			key: a.selected.Get(), hasSession: has, agent: s.Agent, cwd: s.Cwd, branch: branch,
 			model: model, provider: providerLabel(provider), modelLive: modelLive,
@@ -722,10 +724,19 @@ func (a *App) composerContext(size float32) {
 			key.hasContext, key.used, key.size = true, s.ContextUsage.Used, 0
 			key.contextCountOnly = true
 		}
-		if has && s.TokenUsage != nil && !s.TokenUsage.Empty() {
+		if has && s.TokenUsage != nil && s.TokenUsage.HasUsage() {
 			key.tokenUsage, key.hasUsage = *s.TokenUsage, true
 		} else if m.hasUsage {
 			key.tokenUsage, key.hasUsage = m.usage, true
+		}
+		if key.hasUsage && !key.tokenUsage.CostKnown {
+			if kind, ok := history.AgentKind(s.Agent); ok {
+				evModel, evProvider := m.model, m.provider
+				if evModel == "" {
+					evModel, evProvider = model, rawProvider
+				}
+				key.tokenUsage = history.CostedUsage(kind, evModel, evProvider, key.tokenUsage)
+			}
 		}
 		return key
 	}, func(k composerContextKey) {

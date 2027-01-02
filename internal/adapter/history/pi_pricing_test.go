@@ -69,3 +69,93 @@ func TestPiCatalogReadsConfiguredTokenPrices(t *testing.T) {
 		t.Fatal("unknown model returned a price")
 	}
 }
+
+func TestAgentModelPriceUsesEachAgentsOwnCatalog(t *testing.T) {
+	piDir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", piDir)
+	if err := os.WriteFile(filepath.Join(piDir, "models.json"), []byte(`{
+  "providers": {"acme": {"models": [{"id": "m1", "contextWindow": 1000, "cost": {"input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5}}]}}
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	codexDir := t.TempDir()
+	t.Setenv("CODEX_HOME", codexDir)
+	if err := os.WriteFile(filepath.Join(codexDir, "config.toml"), []byte("model_catalog_json = \"catalog.json\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexDir, "catalog.json"), []byte(`{"models":[{"slug":"gpt-x","cost":{"input":2,"output":10,"cache_read":0.1,"cache_write":2.5}}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	claudeDir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
+	if err := os.WriteFile(filepath.Join(claudeDir, "models.json"), []byte(`{
+  "providers": {"anthropic": {"models": [{"id": "claude-x", "contextWindow": 200000, "cost": {"input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75}}]}}
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := EstimateCost(Pi, "m1", "acme", core.TokenUsage{Input: 1_000_000, Output: 1_000_000}); !ok || math.Abs(c-60) > 1e-9 {
+		t.Fatalf("pi cost = %v ok=%v, want 60", c, ok)
+	}
+	if c, ok := EstimateCost(Codex, "gpt-x", "openai", core.TokenUsage{Input: 1_000_000, Output: 1_000_000}); !ok || math.Abs(c-12) > 1e-9 {
+		t.Fatalf("codex cost = %v ok=%v, want 12", c, ok)
+	}
+	if c, ok := EstimateCost(Claude, "claude-x", "anthropic", core.TokenUsage{Input: 1_000_000, Output: 1_000_000}); !ok || math.Abs(c-18) > 1e-9 {
+		t.Fatalf("claude cost = %v ok=%v, want 18", c, ok)
+	}
+	if _, ok := EstimateCost(Claude, "unknown-model", "", core.TokenUsage{Input: 100}); ok {
+		t.Fatal("unknown model should have no configured price")
+	}
+}
+
+func TestUsageFromEventsPrefersReportedCostAndFallsBackToCatalog(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte(`{
+  "providers": {"acme": {"models": [{"id": "m1", "contextWindow": 1000, "cost": {"input": 2, "output": 10, "cacheRead": 0, "cacheWrite": 0}}]}}
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	events := []core.Event{
+		{ID: "a1", Kind: core.EventMessage, Role: core.RoleAssistant, Model: "m1", Provider: "acme", Tokens: &core.Tokens{In: 1000000, Out: 0, CostUSD: 7}},
+		{ID: "a2", Kind: core.EventMessage, Role: core.RoleAssistant, Model: "m1", Provider: "acme", Tokens: &core.Tokens{In: 1000000, Out: 0}},
+		{ID: "a3", Kind: core.EventMessage, Role: core.RoleAssistant, Model: "unknown", Provider: "x", Tokens: &core.Tokens{In: 100}},
+	}
+	u := UsageFromEvents(Pi, events, Metadata{})
+	if u.Total() != 2_000_100 || math.Abs(u.CostUSD-9) > 1e-9 || !u.CostKnown || u.CostComplete {
+		t.Fatalf("usage = %+v, want total 2000100 cost 9 known incomplete", u)
+	}
+	// A zero reported cost is no price; the catalog is not consulted for that
+	// response when the agent explicitly reported zero? Zero means unknown.
+	zero := UsageFromEvents(Pi, []core.Event{
+		{ID: "z", Kind: core.EventMessage, Role: core.RoleAssistant, Model: "missing", Tokens: &core.Tokens{In: 10, Out: 1}},
+	}, Metadata{})
+	if zero.CostKnown || zero.CostUSD != 0 {
+		t.Fatalf("unpriced usage = %+v", zero)
+	}
+}
+
+func TestClaudeTranscriptGetsEstimatedCostFromItsOwnCatalog(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "models.json"), []byte(`{
+  "providers": {"anthropic": {"models": [{"id": "claude-x", "cost": {"input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75}}]}}
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	events := mapClaude(map[string]any{
+		"type": "assistant",
+		"message": map[string]any{
+			"role":    "assistant",
+			"model":   "claude-x",
+			"content": []any{map[string]any{"type": "text", "text": "hi"}},
+			"usage": map[string]any{
+				"input_tokens": 1_000_000, "cache_read_input_tokens": 0,
+				"cache_creation_input_tokens": 0, "output_tokens": 0,
+			},
+		},
+	}, 1)
+	u := UsageFromEvents(Claude, events, Metadata{})
+	if math.Abs(u.CostUSD-3) > 1e-9 || !u.CostKnown || !u.CostEstimated || !u.CostComplete {
+		t.Fatalf("claude estimated usage = %+v, want cost 3", u)
+	}
+}

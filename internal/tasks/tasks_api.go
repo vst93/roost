@@ -822,13 +822,21 @@ func registerTaskRoutes(mux *http.ServeMux, st *Store, mod *Module) {
 				runs = []Run{}
 			}
 			task.Usage = taskTokenUsage(ctx, runs)
-			if stored := storedTaskTokenUsage(runs); stored != nil {
+			stored := storedTaskTokenUsage(runs)
+			if stored != nil {
 				if task.Usage == nil {
 					u := stored.coreUsage()
 					task.Usage = &u
+				} else if task.Usage.CostUSD <= 0 && stored.CostUSD > 0 {
+					task.Usage.CostUSD = stored.CostUSD
+					task.Usage.CostEstimated = stored.CostEstimated
+					task.Usage.CostKnown = true
+					task.Usage.CostComplete = stored.CostComplete
 				}
-				if stored.CostUSD > 0 {
-					cost := stored.CostUSD
+			}
+			if task.Usage != nil {
+				if task.Usage.CostUSD > 0 || task.Usage.CostKnown {
+					cost := task.Usage.CostUSD
 					task.UsageCostUSD = &cost
 				}
 			}

@@ -236,11 +236,41 @@ func (a *App) routePickerDetails(k composerContextKey, open *ui.Signal[bool], ke
 			if key.hasUsage && key.tokenUsage.Total() > 0 {
 				a.usageInfoRow(key.tokenUsage)
 			}
+			a.costInfoRow(key)
 			if key.cwd != "" {
 				a.infoRow(S("composer.cwd"), key.cwd, "", nil)
 			}
 			if key.branch != "" {
 				a.infoRow(S("composer.branch"), key.branch, "", nil)
+			}
+		})
+	})
+}
+
+// costInfoRow shows the session's spend in the model information card. The
+// amount is the agent's own reported cost, or its configured model price when
+// no report exists; if neither is available it says so instead of showing $0.
+func (a *App) costInfoRow(key routePickerKey) {
+	u := key.tokenUsage
+	priced := u.CostKnown && u.CostUSD > 0
+	value := S("composer.costUnavailable")
+	sub := ""
+	if priced {
+		value = formatTokenCost(u.CostUSD)
+		if !u.CostComplete {
+			value += " (" + S("composer.costPartial") + ")"
+		}
+		sub = S("composer.costHint")
+		if u.CostEstimated {
+			sub = S("composer.costEstimatedHint")
+		}
+	}
+	ui.Row().Style(style.Width(style.Fill), style.MinHeight(34), style.Padding(Space4, Space4), style.Gap(Space12), style.Align(style.Center)).Children(func() {
+		ui.Text(S("composer.cost")).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.Width(92), style.NoShrink(true))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
+			withTip(ui.Text(value).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…")), value)
+			if sub != "" {
+				ui.Text(sub).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text3), style.MaxLines(1), style.SingleLine(true), style.Ellipsis("…"))
 			}
 		})
 	})
@@ -320,7 +350,7 @@ func (a *App) usageBar(slices []usageSlice, total int64) ui.Element {
 // proportional bar and a legend with each bucket's amount and share.
 func (a *App) usageInfoRow(u core.TokenUsage) {
 	total := u.Total()
-	if total <= 0 {
+	if total <= 0 && !u.HasUsage() {
 		return
 	}
 	slices := a.usageSlices(u)

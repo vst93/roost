@@ -37,18 +37,24 @@ type Metadata struct {
 
 // usageTokens builds a turn's token record from disjoint provider buckets. In
 // stays the total prompt side (raw input + cache) so the transcript's existing
-// compact display keeps meaning; the bucket fields feed session totals.
-func usageTokens(rawInput, cacheRead, cacheWrite, output, reasoning int64) *core.Tokens {
+// compact display keeps meaning; the bucket fields feed session totals. Any
+// cost the agent reported on the turn is carried along.
+func usageTokens(rawInput, cacheRead, cacheWrite, output, reasoning int64, cost ...usageCost) *core.Tokens {
 	if rawInput <= 0 && cacheRead <= 0 && cacheWrite <= 0 && output <= 0 {
 		return nil
 	}
 	if reasoning > output {
 		reasoning = output
 	}
-	return &core.Tokens{
+	t := &core.Tokens{
 		In: int(rawInput + cacheRead + cacheWrite), Out: int(output),
 		CacheRead: int(cacheRead), CacheWrite: int(cacheWrite), Reasoning: int(reasoning),
 	}
+	if len(cost) > 0 && cost[0].USD > 0 {
+		t.CostUSD = cost[0].USD
+		t.CostEstimated = cost[0].Estimated
+	}
+	return t
 }
 
 // usageReasoning reads whichever nested reasoning counter a provider writes.
@@ -168,6 +174,8 @@ type codexUsageNumbers struct {
 	OutputTokens          int64 `json:"output_tokens"`
 	ReasoningOutputTokens int64 `json:"reasoning_output_tokens"`
 	TotalTokens           int64 `json:"total_tokens"`
+	CostUSD               any   `json:"cost_usd"`
+	Cost                  any   `json:"cost"`
 }
 
 // tokenUsage converts Codex's cumulative counters. Its input_tokens includes
@@ -183,7 +191,10 @@ func (n codexUsageNumbers) tokenUsage() *core.TokenUsage {
 		Input: input, Output: output, CacheRead: n.CachedInputTokens,
 		CacheWrite: n.CacheWriteInputTokens, Reasoning: reasoning,
 	}
-	if u.Empty() {
+	if c := usageReportedCost(map[string]any{"cost_usd": n.CostUSD, "cost": n.Cost}); c.USD > 0 {
+		u.CostUSD, u.CostKnown, u.CostComplete, u.CostEstimated = c.USD, true, true, c.Estimated
+	}
+	if u.Empty() && !u.CostKnown {
 		return nil
 	}
 	return &u
@@ -257,6 +268,8 @@ func scanCodexMetadata(sc *bufio.Scanner) Metadata {
 				Type               string `json:"type"`
 				Model              string `json:"model"`
 				ModelContextWindow int64  `json:"model_context_window"`
+				CostUSD            any    `json:"cost_usd"`
+				Cost               any    `json:"cost"`
 				Info               *struct {
 					LastTokenUsage     *codexUsageNumbers `json:"last_token_usage"`
 					TotalTokenUsage    *codexUsageNumbers `json:"total_token_usage"`
@@ -272,6 +285,13 @@ func scanCodexMetadata(sc *bufio.Scanner) Metadata {
 			}
 			if total := p.Info.TotalTokenUsage; total != nil {
 				meta.TokenUsage = total.tokenUsage()
+				outerCost := usageReportedCost(map[string]any{"cost_usd": p.CostUSD, "cost": p.Cost})
+				if meta.TokenUsage == nil && outerCost.USD > 0 {
+					meta.TokenUsage = &core.TokenUsage{}
+				}
+				if meta.TokenUsage != nil && meta.TokenUsage.CostUSD <= 0 && outerCost.USD > 0 {
+					meta.TokenUsage.CostUSD, meta.TokenUsage.CostKnown, meta.TokenUsage.CostComplete, meta.TokenUsage.CostEstimated = outerCost.USD, true, true, outerCost.Estimated
+				}
 			}
 			last := p.Info.LastTokenUsage
 			if last == nil {
@@ -337,9 +357,12 @@ func scanClaudeMetadata(sc *bufio.Scanner) Metadata {
 			Type        string          `json:"type"`
 			Effort      json.RawMessage `json:"effort"`
 			IsSidechain bool            `json:"isSidechain"`
+			CostUSD     float64         `json:"costUSD"`
+			Cost        float64         `json:"cost"`
 			Message     struct {
 				Role  string         `json:"role"`
 				Model string         `json:"model"`
+				Cost  float64        `json:"cost_usd"`
 				Usage map[string]any `json:"usage"`
 			} `json:"message"`
 		}
@@ -377,7 +400,18 @@ func scanClaudeMetadata(sc *bufio.Scanner) Metadata {
 				meta.Context = &core.ContextUsage{Used: -1, Size: window}
 			}
 		}
-		meta.Tokens = usageTokens(in, cacheRead, cacheCreate, out, usageReasoning(usage))
+		cost := row.CostUSD
+		if cost <= 0 {
+			cost = row.Cost
+		}
+		if cost <= 0 {
+			cost = row.Message.Cost
+		}
+		reported := usageCost{USD: cost}
+		if cost <= 0 {
+			reported = usageReportedCost(usage)
+		}
+		meta.Tokens = usageTokens(in, cacheRead, cacheCreate, out, usageReasoning(usage), reported)
 	}
 	return meta
 }
@@ -423,6 +457,8 @@ func scanPiMetadata(sc *bufio.Scanner) Metadata {
 				Provider      string         `json:"provider"`
 				ThinkingLevel string         `json:"thinkingLevel"`
 				StopReason    string         `json:"stopReason"`
+				Cost          map[string]any `json:"cost"`
+				CostUSD       float64        `json:"cost_usd"`
 				Usage         map[string]any `json:"usage"`
 			} `json:"message"`
 		}
@@ -484,7 +520,11 @@ func scanPiMetadata(sc *bufio.Scanner) Metadata {
 			if window > 0 {
 				meta.Context = &core.ContextUsage{Used: used, Size: window}
 			}
-			meta.Tokens = usageTokens(in, cacheRead, cacheWrite, out, usageReasoning(usage))
+			cost := usageCost{USD: row.Message.CostUSD}
+			if cost.USD <= 0 {
+				cost = usageReportedCost(usage, row.Message.Cost)
+			}
+			meta.Tokens = usageTokens(in, cacheRead, cacheWrite, out, usageReasoning(usage), cost)
 		}
 	}
 	// A new Pi session records its route on session start but has no response
