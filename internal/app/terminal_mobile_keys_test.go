@@ -9,8 +9,9 @@ import (
 )
 
 // The dock's keys are grouped by what they do and each group is a board of its
-// own: the arrows share one page with the Ctrl arrows, Home/End and PgUp/PgDn,
-// with Up above Down and Left/Right beside Down rather than a flat list.
+// own: plain arrows share one page with Home/End and PgUp/PgDn (Up above Down,
+// Left/Right beside Down), while Ctrl+arrows get a separate page instead of
+// mixing into the plain arrow cluster.
 func TestPhoneTerminalKeyGroupsKeepRelatedKeysTogether(t *testing.T) {
 	boards := mobileTerminalKeyBoards()
 	pageOf := func(label string) int {
@@ -49,6 +50,45 @@ func TestPhoneTerminalKeyGroupsKeepRelatedKeysTogether(t *testing.T) {
 	}
 	if l, r := col(1, S("terminal.keyLeft")), col(1, S("terminal.keyRight")); !(l >= 0 && l < downCol && downCol < r) {
 		t.Errorf("Left/Right at %d/%d do not straddle Down at %d", l, r, downCol)
+	}
+	// Ctrl arrows live on their own board, never mixed into the plain arrows,
+	// and keep the same inverted-T order.
+	ctrlPage := pageOf("C-↑")
+	if ctrlPage < 0 || ctrlPage == left {
+		t.Fatalf("Ctrl+Up page = %d, want its own board separate from plain arrows (%d)", ctrlPage, left)
+	}
+	ctrl := boards[ctrlPage]
+	ctrlCol := func(row int, label string) int {
+		for i, k := range ctrl.rows[row] {
+			if k.label == label {
+				return i
+			}
+		}
+		return -1
+	}
+	cUp, cDown := ctrlCol(0, "C-↑"), ctrlCol(1, "C-↓")
+	if cUp < 0 || cUp != cDown {
+		t.Errorf("Ctrl+Up at row 0 col %d is not above Ctrl+Down at row 1 col %d", cUp, cDown)
+	}
+	if l, r := ctrlCol(1, "C-←"), ctrlCol(1, "C-→"); !(l >= 0 && l < cDown && cDown < r) {
+		t.Errorf("Ctrl+Left/Right at %d/%d do not straddle Ctrl+Down at %d", l, r, cDown)
+	}
+	for _, label := range []string{"C-Home", "C-End"} {
+		if ctrlCol(0, label) < 0 {
+			t.Errorf("%s is missing from the Ctrl navigation board", label)
+		}
+	}
+	// The expansion covers what a soft keyboard cannot type: line-editing
+	// chords, punctuation behind symbol layers, and function keys.
+	for _, label := range []string{
+		"Ctrl+A", "Ctrl+E", "Ctrl+U", "Ctrl+K", "Ctrl+W", "Ctrl+Y",
+		"M-B", "M-F", "M-D", "M-Bksp", "Ctrl+O", "Ctrl+X",
+		"!", "@", "%", "^", "`", "?",
+		"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+	} {
+		if pageOf(label) < 0 {
+			t.Errorf("%s is missing from the boards", label)
+		}
 	}
 	// Every key of every table is on exactly one board, and each row stays
 	// within the six slots a phone row lays out as flat bars.
@@ -235,19 +275,31 @@ func TestPhoneTerminalKeyDockSendsNewKeys(t *testing.T) {
 
 	press("S-Tab", "\x1b[Z")
 	press("Ctrl+L", "\x0c")
+	press("Ctrl+A", "\x01")
+	press("M-Bksp", "\x1b\x7f")
+	press("C-↑", "\x1b[1;5A")
 	press("C-←", "\x1b[1;5D")
 	press("|", "|")
-	// The dock no longer carries every Ctrl/F-key chord: a modifier key armed
-	// in the header pairs with the soft keyboard's own letter, and a long press
-	// locks it for a run of keys.
-	if _, ok := tt.AccessNamed("F1"); ok {
-		t.Error("the phone key dock still pages function keys")
-	}
+	press("!", "!")
+	press("F1", "\x1bOP")
+	press("F12", "\x1b[24~")
+	// A modifier key armed in the header pairs with the soft keyboard's own
+	// letter or a dock key, and a long press locks it for a run of keys.
 	if err := tt.Click("Ctrl"); err != nil {
 		t.Fatalf("modifier key Ctrl missing: %v", err)
 	}
 	tt.Frame()
 	before := f.sentText()
+	if err := tt.Click("F1"); err != nil {
+		t.Fatalf("click F1 with sticky Ctrl: %v", err)
+	}
+	tt.Frame()
+	waitMobileCondition(t, a, "sticky Ctrl+F1", func() bool { return strings.Contains(f.sentText()[len(before):], "\x1b[1;5P") })
+	if err := tt.Click("Ctrl"); err != nil {
+		t.Fatalf("modifier key Ctrl missing: %v", err)
+	}
+	tt.Frame()
+	before = f.sentText()
 	a.term.mobile.InsertText("c", false, 0, 0)
 	waitMobileCondition(t, a, "sticky Ctrl+C", func() bool { return strings.Contains(f.sentText()[len(before):], "\x03") })
 	// One-shot: the next plain character is not a control code.
