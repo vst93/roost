@@ -63,9 +63,9 @@ func (a *App) brandTile() ui.Element {
 	tile.Children(func() {
 		ui.Image(mark).Fit(ui.Cover).Style(
 			s.Width(s.Fill), s.Height(s.Fill),
-		).Label("roost")
+		).Label("Roost")
 	})
-	withTip(tile, "roost")
+	withTip(tile, "Roost")
 	return tile
 }
 

@@ -24,11 +24,11 @@
 `offline-source-narrow` 为 640×820，其余 28 张为 1240×820。以下旧轮次的数字与结论
 仅为历史记录，不代表本轮全量测试已通过。
 
-## Hermes / herdr 工作区视图
+## Hermes / Herdr 工作区视图
 
-- herdr 0.9.5 实机只读检查覆盖 `workspace.list`、`tab.list`、`pane.list` 和 `pane.read`。同一窗格的 workspace、tab 和 pane 标识对应正确。
+- Herdr 0.9.5 实机只读检查覆盖 `workspace.list`、`tab.list`、`pane.list` 和 `pane.read`。同一窗格的 workspace、tab 和 pane 标识对应正确。
 - 隔离的 Socket 夹具验证普通 shell 列表、读取、单行发送，并验证终端标识变化后拒绝向旧目标发送。界面测试覆盖普通 shell 直达 Terminal、agent 切换时保留阅读位置和草稿撤销，以及手机返回侧栏。
-- `TestHerdrWorkspaceShots` 补充深色双栏、浅色单栏和中文手机截图。`TestNativeTerminalRendersAndRoutesFocusedInput` 检查 Ghostty 彩色渲染、聚焦、中文输入及按键寻址。herdr 0.9.5 实机复查了 ANSI 读取，键盘投递由隔离夹具验证。
+- `TestHerdrWorkspaceShots` 补充深色双栏、浅色单栏和中文手机截图。`TestNativeTerminalRendersAndRoutesFocusedInput` 检查 Ghostty 彩色渲染、聚焦、中文输入及按键寻址。Herdr 0.9.5 实机复查了 ANSI 读取，键盘投递由隔离夹具验证。
 - `TestTurnPickerJumpsAndTracksScrolling` 覆盖 1240、640 和 390 点。测试检查刻度跳转、中途手动滚动、减少动态效果，以及快速切换时蓝色标记的起点。
 
 ## 怎么复跑
@@ -63,7 +63,7 @@ scripts/smoke/herdr-live.sh         # herdr socket 的 8 项契约
 
 只用了自建会话（`roost live probe`），没有 resume、prompt、interrupt 或回答任何既有会话。
 
-### 2. herdr 实机验收
+### 2. Herdr 实机验收
 
 **已验**，对真实 `herdr 0.9.5`（`~/.config/herdr/herdr.sock`）：
 
@@ -73,7 +73,7 @@ scripts/smoke/herdr-live.sh         # herdr socket 的 8 项契约
 - 窗口里运行时徽标显示 `pi · tui`
 - 会话文件路径接通：同一个 pane 从 653 字节屏幕变成 **1770 个事件**（909 消息 + 641 工具调用）
 
-**未验**：`hc serve`（herdr-core）。本机没有安装 `hc`，也没有 core socket。core 适配器只有 fake server 的测试覆盖。
+**未验**：`hc serve`（Herdr Core）。本机没有安装 `hc`，也没有 core socket。core 适配器只有 fake server 的测试覆盖。
 
 **发送：实机验证通过**，但只在自己建的 workspace 里。`TestLiveSendReachesAPane` 建一个临时 workspace、往它的 shell pane 发 `echo ROOST_SEND_PROBE_OK`、从 `pane.read` 读回标记（出现 3 次：键入的命令、回显、输出），然后用 defer 关掉 workspace——失败路径也关。跑完核对：用户原有 `w4G/w4H/w4J` 三个 workspace 与那个 pi agent 原样还在。
 
@@ -95,7 +95,7 @@ scripts/smoke/herdr-live.sh         # herdr socket 的 8 项契约
 | 6 | `agent.read` 参数名错 | `target` + `source`（visible/recent/recent_unwrapped/detection） |
 | 7 | `agent.read` 结果读错层 | 文本在 `read.text` 下 |
 | 8 | `agent.prompt` 参数名错 | `target` + `text` |
-| 9 | herdr 标题字段错 | `terminal_title`，不是 `title` |
+| 9 | Herdr 标题字段错 | `terminal_title`，不是 `title` |
 | 10 | 列表顺序与服务端不一致 | `Updated` 改用 `last_active` 优先 |
 | 11 | 裸 X 下建托盘阻塞主线程 | Linux 上要求 `XDG_CURRENT_DESKTOP` 才建托盘 |
 | 12 | 待回答的问题不在实时帧里，只在快照 `prompts` 里 | 从 session.resume / session.create 的快照读；阻塞型工具一启动就重读 |
@@ -113,7 +113,7 @@ scripts/smoke/herdr-live.sh         # herdr socket 的 8 项契约
 | `roost://` 深链 | ✅ | `roost://session/demo/s2` 在运行中的窗口打开了对应会话；四种链接有单测 |
 | 托盘未读数 | ✅ | 菜单栏图标 + 标题数字；`trayIcon()` 有 PNG 断言 |
 | 未读状态 | ✅ | 侧栏数字徽标、标题「N 新」、打开即清零；5 个单测覆盖隔离与计数规则 |
-| herdr 会话文件读取 | ✅ | 同一 pane 从屏幕快照变成 1770 个结构化事件 |
+| Herdr 会话文件读取 | ✅ | 同一 pane 从屏幕快照变成 1770 个结构化事件 |
 
 ### 5. 三平台打包与自动更新
 
@@ -282,17 +282,17 @@ P6 `4cc0873`、P7 `0b6b703`，以及复审修复 `6e70535`，均已 push 到 ori
 ## 数字（历史统计）
 
 - 单元测试：**125 个顶层测试通过 + 1 个跳过**（`TestShots` 未设 `ROOST_SHOTS` 时跳过），14 个包，无窗口、无外部网络、无 GPU（连接失败测试使用本机隔离 HTTP fixture）
-- 实机测试（`-tags live`）：hermes 8 项（含澄清全链路）、herdr 5 项（含发送全链路）、history 2 项
+- 实机测试（`-tags live`）：Hermes 8 项（含澄清全链路）、Herdr 5 项（含发送全链路）、history 2 项
 - 界面截图：**22 张**（1240 与 640 两种宽度、深色与浅色两套主题、中英两种语言、五种空态、两种动效偏好）
 - 代码：约 12k 行 Go（含测试）
-- 适配器：hermes / herdr-tui / herdr-core / history(pi,codex,claude) / fake
+- 适配器：Hermes / Herdr TUI / Herdr Core / history(pi,codex,claude) / fake
 
 ## 下一轮该做什么
 
 1. 在一个非 yolo 的实例上跑 `TestLiveApprovalRoundTrip`，把审批补成实机全绿。
-   （本机 hermes 0.23.4 `approvals.mode: smart` 对 `rm -rf`、`sudo -n`、`kill -9`
+   （本机 Hermes 0.23.4 `approvals.mode: smart` 对 `rm -rf`、`sudo -n`、`kill -9`
    都不询问，测试如实 SKIP。）
-2. 装 `hc`，验 herdr-core 的实机链路。
+2. 装 `hc`，验 Herdr Core 的实机链路。
 3. 打 tag 发 release，让自动更新真的能拉到东西。
 4. 拿到签名证书，把 macOS/Windows 的分发补齐。
 5. 移动端：需要 Xcode 与 NDK，或一个能跑两者的 CI。
@@ -365,7 +365,7 @@ P6 `4cc0873`、P7 `0b6b703`，以及复审修复 `6e70535`，均已 push 到 ori
 ### 持续同步的补正（取代上文“流式期间跳过重读”的策略）
 
 - 推送状态缓存只接收具备 CapWatch 来源的真实通知；本地 Apply（例如停止成功）只改变当前显示，
-  不作为后续列表的永久覆盖值。herdr TUI/core 的下一次列表状态继续作为权威结果。
+  不作为后续列表的永久覆盖值。Herdr TUI/core 的下一次列表状态继续作为权威结果。
 - 应用单独保留尚未被历史接口确认的实时尾部。每次正文读取都合并历史与该尾部，不再仅在首读
   合并，也不因 Streaming 跳过读取；于是只存在于历史接口中的用户问题可在助手输出期间接入。
   完整匹配的已结束事件从尾部移除，仍在流式或只有部分匹配的事件继续保留，避免新推送被抹掉。

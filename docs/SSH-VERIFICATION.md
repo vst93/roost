@@ -3,7 +3,7 @@
 > 2026-12-08 · 对应目标「调研 Agent 工具的本地与远端交互逻辑，打磨连接与加载策略」
 > 环境：本机真实 `sshd`（OpenSSH 10.3，端口 2222，独立 host key 与 authorized_keys），
 > 通过 `relay.DialSSHStdio`（纯 Go SSH + `direct-streamlocal@openssh.com`）连到远端 unix socket。
-> 不是 mock：除远端的 herdr 形状服务外，走的是产品代码的完整传输路径。
+> 不是 mock：除远端的 Herdr 形状服务外，走的是产品代码的完整传输路径。
 
 ## 复现方式
 
@@ -75,9 +75,9 @@ every step passed
   本次 SSH 验证走的是 `direct-streamlocal`，不经过 relay 进程。
 - **Hermes over SSH**：Hermes 的 WS 读超时只有单测（`TestSilentGatewayEndsTheReadLoop`），
   没有对着真实 Hermes 服务端跑过。
-- **真实 herdr**：验证里的远端服务是 herdr 形状的 fixture（`pane.list` / `workspace.list` /
-  `tab.list` / `pane.read` / terminal-control 协议 v22 的握手与帧），不是真的 herdr 进程。
-  这样做的原因是可控（能注入静默与断链），代价是 herdr 自身的行为差异不在本次覆盖内。
+- **真实 Herdr**：验证里的远端服务是 Herdr 形状的 fixture（`pane.list` / `workspace.list` /
+  `tab.list` / `pane.read` / terminal-control 协议 v22 的握手与帧），不是真的 Herdr 进程。
+  这样做的原因是可控（能注入静默与断链），代价是 Herdr 自身的行为差异不在本次覆盖内。
 
 ## 已修复的既有失败
 
@@ -88,8 +88,8 @@ transcript 的滚动位置被重置（`rows=2/0`）。根因是 `openTerminal` �
 
 同一个测试在 165 行之后还遮蔽了两条断言，修好后暴露出来：
 
-- 176 行断言 `Ctrl+Shift+H` 一次从 herdr 回到 Hermes。但 `fc840bad` 加了 History 模式，
-  `cycleInventory` 变成 Hermes → herdr → History 三档，一次按键到不了 Hermes。测试改成走完整一圈，
+- 176 行断言 `Ctrl+Shift+H` 一次从 Herdr 回到 Hermes。但 `fc840bad` 加了 History 模式，
+  `cycleInventory` 变成 Hermes → Herdr → History 三档，一次按键到不了 Hermes。测试改成走完整一圈，
   并额外断言中间那档不继承别的模式的过滤器。
 - `TestModelCommandRunsThroughTheRuntimeAndClearsTheDraft` 在 `-race` 下报 data race，
   是测试 fixture 自己（`commandFixture.RunCommand` 从后台 goroutine 写 `runs`，测试同时读）没加锁，

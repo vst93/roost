@@ -74,7 +74,7 @@ func TestSectionHeadingHangsOutsideItsRows(t *testing.T) {
 func TestTheHerdrListHoldsWorkspaces(t *testing.T) {
 	tt := sectionHeadingTestApp(t)
 	// The fixture is one workspace holding six panes, so the list is one row.
-	if !tt.HasText("roost") {
+	if !tt.HasText("Roost") {
 		t.Fatalf("the workspace has no row: %v", tt.Texts())
 	}
 	// Its panes are not rows of the list. A list that held them had to invent a

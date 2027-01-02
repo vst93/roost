@@ -35,7 +35,7 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "version") {
-		fmt.Println("roost", appVersion())
+		fmt.Println("Roost", appVersion())
 		if bi, ok := debug.ReadBuildInfo(); ok {
 			fmt.Println(bi.GoVersion)
 		}
@@ -51,7 +51,7 @@ func main() {
 		// A corrupt settings file must not stop the window: the person can
 		// still read their sessions, and the file is left untouched until
 		// they save over it deliberately.
-		log.Printf("roost: settings: %v", err)
+		log.Printf("Roost: settings: %v", err)
 	}
 	local := store.OpenLocal(dir)
 	windowStates := newWindowStateStore(dir)
@@ -67,7 +67,7 @@ func main() {
 	if err := mygo.App.RegisterURLScheme("roost"); err != nil {
 		// Not fatal: the window works without links, and a system that refuses
 		// the registration is not a reason to refuse to start.
-		log.Printf("roost: url scheme: %v", err)
+		log.Printf("Roost: url scheme: %v", err)
 	}
 
 	var application *app.App
@@ -79,9 +79,9 @@ func main() {
 			return
 		}
 		if !application.HandleURL(raw) {
-			log.Printf("roost: unknown link %q", raw)
+			log.Printf("Roost: unknown link %q", raw)
 		} else {
-			log.Printf("roost: opened %s", raw)
+			log.Printf("Roost: opened %s", raw)
 		}
 	})
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
@@ -94,7 +94,7 @@ func main() {
 		application.Restore()
 		if u := app.CommandLineURL(args); u != "" {
 			if application.HandleURL(u) {
-				log.Printf("roost: opened %s from a second launch", u)
+				log.Printf("Roost: opened %s from a second launch", u)
 			}
 		}
 	})
@@ -157,7 +157,7 @@ const mainWindowStateKey = "main"
 // mobile and browser builds keep no window state.
 func mainWindowOptions(content mygo.Content) mygo.WindowOptions {
 	return mygo.WindowOptions{
-		Title:     "roost",
+		Title:     "Roost",
 		Width:     windowDefaultWidth,
 		Height:    windowDefaultHeight,
 		MinWidth:  windowMinWidth,

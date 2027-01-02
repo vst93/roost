@@ -215,7 +215,7 @@ func TestConnectionDisableSwitchAppliesToWholeGroupAndRowIsGrouped(t *testing.T)
 	if switchCount != 1 {
 		t.Fatalf("grouped rows expose %d switches, want 1: %v", switchCount, tt.Texts())
 	}
-	for _, text := range []string{"SSH", "Hermes", "herdr", "herdr-core"} {
+	for _, text := range []string{"SSH", "Hermes", "Herdr", "Herdr Core"} {
 		if !tt.HasText(text) {
 			t.Fatalf("grouped row lacks %q: %v", text, tt.Texts())
 		}

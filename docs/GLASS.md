@@ -38,7 +38,7 @@
 | `composerGlass()` | `.62` / `.58` | 有 | 是 | 输入框 |
 | `glassSurface(.72,.68)` | `.72` / `.68` | 有 | 是 | 输入框上历史列表的玻璃条（`historyGlass`）；指针下加 `hoverWash` 的一步半 |
 | `barSurface()` | `.34` / `.30` | **无** | 是 | 顶栏身份块、工具栏按钮组、终端工具栏 |
-| `segmentedTrack()` | `.30` / `.26` | **无** | 是 | 分段切换的轨道（Hermes/herdr/History、Chat/Terminal） |
+| `segmentedTrack()` | `.30` / `.26` | **无** | 是 | 分段切换的轨道（Hermes/Herdr/History、Chat/Terminal） |
 | `controlGlass()` | `.25` / `.21` | 无 | **否** | 贴在别的表面里的嵌套控件 |
 | `searchGlass()` | 浅色 `black@.055`、深色 `Bg@.42`（hover / 聚焦叠一层 wash + 强调色 rim） | 有（低对比） | **否** | 所有搜索输入框：侧栏搜索、面板/任务/队列/请求/快捷键筛选、模型与提供商搜索、查找条；内凹凹槽，用双内阴影（顶部暗唇、底部亮唇）下沉，聚焦时搜索图标变强调色 |
 | `primaryGlass()` | `.92` / `.90` | 有（浅色可见） | 是 | 输入框主操作（Send）：着色液态玻璃，白色图标 |

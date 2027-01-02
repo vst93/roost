@@ -1,7 +1,7 @@
 # 连接稳定性调研与审计（本地 / SSH 远端）
 
-> 2026-12-08 · 对应目标「调研 Agent 工具的本地与远端交互逻辑，打磨 roost 的连接与加载策略」
-> 本文分两部分：**§1 参考实现**（读了哪些代码、它们怎么保活/超时/重连）、**§2 roost 现状审计**（每一处具体文件与行号）。
+> 2026-12-08 · 对应目标「调研 Agent 工具的本地与远端交互逻辑，打磨 Roost 的连接与加载策略」
+> 本文分两部分：**§1 参考实现**（读了哪些代码、它们怎么保活/超时/重连）、**§2 Roost 现状审计**（每一处具体文件与行号）。
 > §2 的每一条都会在后续任务里变成一条可断言的测试；没有证据的结论不写。
 
 ---
@@ -35,13 +35,13 @@
 - `Agents in Orbs`（2026-06-30）与 `Putting an Agent in an Orb`（2026-07-02）强调远端机器是 headless 的，
   交互全靠客户端把事件流读出来。
 - `Read Bigger Threads`（2026-06-30）说明线程可以任意长——**分页读历史、不整段重读**是它的前提，
-  这与 roost 目前"刷新=重读整段尾部"的做法形成对比。
+  这与 Roost 目前"刷新=重读整段尾部"的做法形成对比。
 - 它没有公开传输细节（闭源），所以这里只取可验证的产品行为：**远端与本地走同一套交互契约**、
   **长历史靠分页**、**会话在远端持续存活，客户端断开不终止会话**。
 
 ### 1.3 结论（对本产品的含义）
 
-1. 必须有一层**应用层探活**，否则 SSH channel / WebSocket 静默死亡后读操作会永久阻塞（roost 现状见 §2.1）。
+1. 必须有一层**应用层探活**，否则 SSH channel / WebSocket 静默死亡后读操作会永久阻塞（Roost 现状见 §2.1）。
 2. 探活失败要能区分"链路死"与"远端忙"，否则 UI 只能显示笼统的断开。
 3. 退避要带抖动、成功要重置，否则重连风暴与"断一次就慢 30s"同时存在。
 4. 历史必须分页增量读，刷新不能退化成整段重读。
@@ -49,7 +49,7 @@
 
 ---
 
-## 2. roost 现状审计
+## 2. Roost 现状审计
 
 审计范围：`internal/relay`、`internal/client`、`internal/adapter/{hermes,herdrtui,herdrcore}`、`internal/app`。
 每条给出**文件:行号**、**现象**、**用户可见后果**。
@@ -59,19 +59,19 @@
 | 位置 | 代码 | 后果 |
 | --- | --- | --- |
 | `internal/relay/ssh.go:151-153` | `sshChannelConn.SetDeadline/SetReadDeadline/SetWriteDeadline` 全部 `return nil` | 调用方（`herdrtui` 的 `pool.callOn`、`terminalControl.write`）以为设了超时，实际没有。SSH 半开（NAT 超时、笔记本休眠、服务端重启）时 `readLine` 永久阻塞，UI 一直转圈。 |
-| `internal/relay/relay.go:509-511` | `rpcStreamConn` 同上 | 走 relay HTTP 的 herdr 请求同样无法超时。 |
+| `internal/relay/relay.go:509-511` | `rpcStreamConn` 同上 | 走 relay HTTP 的 Herdr 请求同样无法超时。 |
 | `internal/adapter/herdrtui/herdrtui.go:326` | `_ = c.SetDeadline(dl)` 依赖上面的实现 | 30s 的 `DefaultTimeout` 在 SSH/relay 路径上**完全不生效**。 |
 | `internal/adapter/herdrtui/terminal_control.go:65` / `:81` | 握手设 deadline、成功后 `SetDeadline(time.Time{})` 清掉 | 握手超时有效，**之后的 drain 循环（`terminal_control.go:117` `readTerminalFrame(c.conn)`）没有任何读超时**。终端流静默死亡后 `drain` 永远不返回，`close()` 里 `<-c.done` 会一起挂住。 |
 | `internal/adapter/hermes/ws.go:284` | `w.c.Read(context.Background())` | 读循环用 `context.Background()`，没有取消、没有读超时；Hermes WS 静默死亡时 `readLoop` 不返回，`w.closed` 不关闭，`conn()` 一直返回这个死连接，之后每个 `call` 只能等各自的 ctx（30s）才失败。 |
 
-> 这一组就是"本地会话也会一直挂着"的最直接原因：本地 herdr 走 unix socket 有真实 deadline，
+> 这一组就是"本地会话也会一直挂着"的最直接原因：本地 Herdr 走 unix socket 有真实 deadline，
 > 一旦切到 SSH/relay 传输，同样的代码路径失去超时能力。
 
 ### 2.2 探活缺失
 
 | 位置 | 现象 |
 | --- | --- |
-| `internal/adapter/hermes/ws.go`（全文） | 没有任何 ping/keepalive。`coder/websocket` 的 `Read` 不会自己发 ping，服务端或中间设备 30–60s 空闲断链后 roost 无从感知。 |
+| `internal/adapter/hermes/ws.go`（全文） | 没有任何 ping/keepalive。`coder/websocket` 的 `Read` 不会自己发 ping，服务端或中间设备 30–60s 空闲断链后 Roost 无从感知。 |
 | `internal/relay/relay.go:238` `handleBinaryStream` | 两条 `io.Copy` 之后 `select` 等 `r.Context().Done()` 或任一方向结束；没有 ping、没有空闲超时。隧道两端任意一侧半开时，HTTP 层不会回收。 |
 | `internal/adapter/herdrtui/herdrtui.go:178` `pool` | 池里最多 4 条连接，**无空闲上限、无存活检查**。放回去的连接可能早就被对端关了，下次取出来直接写失败，再靠 `isTransportBreak` 兜底重试一次。 |
 | `internal/adapter/herdrtui/watch.go:41-...` | `Watch` 每次重连都重新 `List` 一遍再订阅，但没有"订阅是否还活着"的独立判断，只能靠读错误。 |

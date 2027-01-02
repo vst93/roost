@@ -5,7 +5,7 @@
 
 ## 一句话结论
 
-草案的方向与现有代码相容：**执行只经 herdr TUI**（它能建 workspace、起 agent、收状态事件），
+草案的方向与现有代码相容：**执行只经 Herdr TUI**（它能建 workspace、起 agent、收状态事件），
 **roostd 不直接起 agent 进程**；需要新增的是 `internal/tasks` 模块、一个纯 Go SQLite 依赖，
 以及两处 D0 白名单修订（`git` 子进程与仓库级 git 身份）。任务模块默认关闭。
 
@@ -16,16 +16,16 @@
 | relay 认证 / CORS / gzip / 上传 | `internal/relay/relay.go`：`withAuth`、`withStreamAuth`、`withCORS`、`withGzip` | 复用；任务路由走同一 bearer |
 | 路由可扩展且不惊动内置 relay | `Server.Handler()` 逐个 `HandleFunc`，配置来自 `relay.Config` | 加可选 `Tasks http.Handler` / `Capabilities func() any` 钩子；桌面内置 Relay 不设置即完全不生效 |
 | roostd 独立入口 / 服务安装 | `cmd/roostd/main.go`、`service.go`（systemd/launchd/schtasks） | 加 `-tasks`（默认 false）与 `-tasks-dir`；配置文件加 `"tasks": true` |
-| herdr TUI：建工作区 + 起 agent | `herdrtui/clone_session.go`、`resume.go`：`workspace.create`（带 `cwd`）、`agent.start`（`kind`/`pane_id`/`args`） | ✅ v1 唯一执行器 |
-| herdr TUI：发消息 / 收状态 / 关闭 | `agent.prompt`、`pane.agent_status_changed` 事件（`watch.go`）、`workspace.close` | ✅ 状态信号可用；完成仍以 verify 为准 |
-| herdr TUI：恢复原生会话 | `resume.go` 的 `agent.start args` + `pane.agent_session` | ✅ 返工可恢复原会话 |
-| herdr-core | 只有 `terminal.list/get/send/interrupt`（`herdrcore.go`） | ❌ 不能建工作区/起 agent，v1 不作为执行器 |
+| Herdr TUI：建工作区 + 起 agent | `herdrtui/clone_session.go`、`resume.go`：`workspace.create`（带 `cwd`）、`agent.start`（`kind`/`pane_id`/`args`） | ✅ v1 唯一执行器 |
+| Herdr TUI：发消息 / 收状态 / 关闭 | `agent.prompt`、`pane.agent_status_changed` 事件（`watch.go`）、`workspace.close` | ✅ 状态信号可用；完成仍以 verify 为准 |
+| Herdr TUI：恢复原生会话 | `resume.go` 的 `agent.start args` + `pane.agent_session` | ✅ 返工可恢复原会话 |
+| Herdr Core | 只有 `terminal.list/get/send/interrupt`（`herdrcore.go`） | ❌ 不能建工作区/起 agent，v1 不作为执行器 |
 | ACP | 有 `Create` 与 `Watch`（`acp.go`），但 idle/done 语义未验证 | ❌ v1 不开放任务执行 |
 | SSH 隧道 | `internal/relay/ssh.go` 纯 Go SSH，支持 direct-streamlocal 与 TCP 转发；桌面设置里已有 SSH 来源 | ✅ 远端走「SSH 转发到远端回环 roostd」；移动端是否具备同一能力留给 P4 实测 |
 | HTTPS + Token | TLS 配置、bearer、ticket | ✅ |
 | 附件 / 历史 / 终端 | `internal/relay/upload.go`、`internal/adapter/history`、终端流 | 复用，不重写 |
 | SQLite 纯 Go 驱动 | go.mod 无 SQLite | 新增 `modernc.org/sqlite`（CGO_ENABLED=0 不变，模块缓存已有） |
-| Git 操作 | 只有 herdr 适配器读分支（`herdrtui/gitbranch.go`）；无 worktree/merge/push | 新增 `internal/tasks` 的 git 层，调用系统 `git` |
+| Git 操作 | 只有 Herdr 适配器读分支（`herdrtui/gitbranch.go`）；无 worktree/merge/push | 新增 `internal/tasks` 的 git 层，调用系统 `git` |
 | D0 门禁 | `internal/d0/d0_test.go`：`wantWriters` 白名单、`execAllowed` 只放 service/update | 需按下方 ADR-4 修订白名单 |
 | 桌面 / Android UI | mygo，`internal/app`（约 8.6 万行）、`Settings → Sources`、`sidebarSurfaceFor` | P4 接入；本轮不动 UI |
 
@@ -38,18 +38,18 @@
 **ADR-2 存储**：SQLite（`modernc.org/sqlite`，driver 名 `sqlite`），文件
 `~/.config/roost/tasks/tasks.db`（`-tasks-dir` 可改），WAL + `busy_timeout`，`PRAGMA user_version` 做迁移。
 roostd 进程是唯一写者；状态迁移与事件追加在同一事务。工作树与集成工作树放
-`<tasks-dir>/worktrees/<space>/<task>` 与 `<tasks-dir>/integration/<repo-hash>`，都在 roost 自己的目录下。
+`<tasks-dir>/worktrees/<space>/<task>` 与 `<tasks-dir>/integration/<repo-hash>`，都在 Roost 自己的目录下。
 
-**ADR-3 执行器**：v1 只实现 herdr TUI 执行器（`workspace.create(cwd)` → `agent.start(kind, pane_id)` →
-`agent.prompt` → 订阅 `pane.agent_status_changed`）。roost 不 `exec` 任何 agent 二进制；
-herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 + 状态」后再开。
+**ADR-3 执行器**：v1 只实现 Herdr TUI 执行器（`workspace.create(cwd)` → `agent.start(kind, pane_id)` →
+`agent.prompt` → 订阅 `pane.agent_status_changed`）。Roost 不 `exec` 任何 agent 二进制；
+Herdr Core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 + 状态」后再开。
 `Agent idle/done` 只作验证触发信号，完成以 verify/交付为准。
-任务工作区以 `roost task <id>` 命名，并通过 herdr 自带的 `workspace.report_metadata`
-报告 `roost_task=<id>` 标记，供 herdr 模块过滤掉任务会话（旧工作区保留名称前缀兜底）。
+任务工作区以 `roost task <id>` 命名，并通过 Herdr 自带的 `workspace.report_metadata`
+报告 `roost_task=<id>` 标记，供 Herdr 模块过滤掉任务会话（旧工作区保留名称前缀兜底）。
 
 **ADR-4 D0 修订（有意为之，仅限 `internal/tasks`）**：
 - `internal/tasks` 的 git 层可以 `exec.Command("git", …)`（worktree/merge/rev-parse/push 等），
-  但**只允许 `git`**，且只作用于用户注册的空间目录与 roost 自己的 worktree 目录；`execAllowed` 按文件白名单放行，
+  但**只允许 `git`**，且只作用于用户注册的空间目录与 Roost 自己的 worktree 目录；`execAllowed` 按文件白名单放行，
   并拒绝任何其他二进制名。这是对「rule 10 不启动进程」的有意例外，理由：草案要求真实 Git 语义（worktree、
   fast-forward、不绕过 Git 改 ref），纯 Go 库给不了等价语义。
 - 仓库级 git 身份（`git config user.name/email`，仅 `--local`）只在用户确认初始化时写入，属于
@@ -57,7 +57,7 @@ herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 
 - 任务模块产生的写入都落在 `~/.config/roost/tasks/` 与空间仓库内，`wantWriters` 按文件登记。
 
 **ADR-5 Git 交付**：每任务一个 worktree + 分支 `roost/task-<id>`，启动时记录 base SHA；
-集成按 git common dir 串行（锁），在 roost 的集成 worktree 里合并候选并跑 verify；最终合并使用
+集成按 git common dir 串行（锁），在 Roost 的集成 worktree 里合并候选并跑 verify；最终合并使用
 一次性临时 worktree，基于远端最新目标分支（无远端时用本地目标分支）合并，推送或快进目标分支后立即清理
 临时 worktree；本地用户目录只在安全时 `merge --ff-only` 同步，脏文件/其他检出不再阻塞合并；永不 force push。
 
@@ -72,7 +72,7 @@ herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 
 
 - 草案 P1 里的「统一 TaskClient、SSH/HTTPS 通道」中，客户端 `TaskClient` 随 P1 提供；UI 接线在 P4。
 - 移动端 SSH 隧道能力未在本轮实测，P4 再判；P1 只保证服务端与桌面客户端库可用。
-- herdr TUI 的 `agent.start` 是否对所有 agent kind 都成立（尤其 `hermes`）需 P2 实机验证；
+- Herdr TUI 的 `agent.start` 是否对所有 agent kind 都成立（尤其 `hermes`）需 P2 实机验证；
   失败时按 `Unsupported` 明示，不偷偷换执行路径。
 
 ## 进度
@@ -81,7 +81,7 @@ herdr-core 与 ACP 在能力矩阵里标为不支持，等它们具备「创建 
 |---|---|
 | P0 基线审查 | ✅ 本文件 |
 | P1 服务基础 | ✅ 存储 / API / 客户端 / Git 检查（tasks-01..03） |
-| P2 执行闭环 | ✅ 队列、herdr 执行、事件、恢复（tasks-04..06） |
+| P2 执行闭环 | ✅ 队列、Herdr 执行、事件、恢复（tasks-04..06） |
 | P3 交付闭环 | ✅ 集成合并 / verify / 快进 / 人工验收 / 清理（tasks-07..09） |
 | P4 桌面与 Android | ✅ 桌面 Tasks 覆盖层（环境→空间→工单→详情/动作/新建）+ 手机入口（tasks-11..13）；Android 复用同一 `internal/app` 构建 |
 | 客户端探测与空间管理 | ✅ 按 `GET /v1/capabilities` 探测每个 relay-http 连接，只有 `tasks.enabled` 才算环境；无可用连接时隐藏桌面/手机入口；面板内建/改/删任务空间（二次确认、服务端错误原样显示）；标题栏「刷新」重新探测；来源诊断显示任务服务状态（tasks2-01..03） |
@@ -159,7 +159,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   返回 `{"event":…}`；其余返回 `{"task":…}`；steer 无运行中 Run → 409）。`approve`、`accept` 触发合并时及手动 `merge` 时，
   请求体 `{"candidate_sha":…}` 必须匹配最后一次 Run 的 `delivery.candidate_sha`，否则 409。无候选或不合并的验收无需 SHA。
 - 校验：title 1..200 字符；deps 必须是同空间已存在的任务、不能含自己、不能成环；非法 → 400 invalid。
-- 执行只经 herdr TUI（`pane.list`/`workspace.create`/`agent.start`/`agent.prompt`/`workspace.close`）；
+- 执行只经 Herdr TUI（`pane.list`/`workspace.create`/`agent.start`/`agent.prompt`/`workspace.close`）；
   socket 来自 roostd 的 `-herdr-tui`（或发现的默认路径），不可用时报明确错误，不换执行路径。
 
 ## ADR-8 运行环境（服务器）是第一层分组（2026-12-27 用户定）
@@ -175,7 +175,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 ## ADR-9 桌面端内嵌本地 Tasks 服务 + 设置总开关（2026-12-27 用户定）
 
 - 桌面应用（非手机）启动时在进程内启动同一套 `internal/tasks` 模块：数据 `<设置目录>/tasks/tasks.db`，
-  herdr 执行器 socket 取第一个本地 herdr-tui 来源（否则 `~/.config/herdr/herdr.sock`），HTTP 端点只监听
+  Herdr 执行器 socket 取第一个本地 Herdr TUI 来源（否则 `~/.config/herdr/herdr.sock`），HTTP 端点只监听
   `127.0.0.1:0` 并带一次性随机 bearer 令牌，作为「本机」环境出现在环境列表最前。
 - 桌面内置 relay 开启时同时挂载同一个 Tasks handler（`relay.Config.Tasks`），配对的手机/远端客户端连上来
   即可看到并管理该机的任务；手机端自身不启动本地服务。
@@ -193,7 +193,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - 服务端新增 `GET /v1/git/browse?dir=`（列子目录，标 `is_repo`，跳过隐藏项；空 dir = 用户主目录）；
   客户端 `BrowseDirs` / `InspectRepo` / `InitRepo`。路径仍限定为服务端进程可读的绝对目录，不做任意写。
 - 空间表单：每个字段有可见标签与说明；目录有浏览选择器（可「选择此目录」，不是 Git 仓库时可初始化）；
-  选好目录后读取并列出分支芯片（手输保留）；Agent 有预设芯片（claude/codex/pi/dsh/hermes）；
+  选好目录后读取并列出分支芯片（手输保留）；Agent 有预设芯片（Claude/Codex/Pi/DSH/Hermes）；
   新建默认分支 `main`、并发 `2`。工单新建/编辑表单同样有可见标签。
 
 ## ADR-11 Tasks 独立页面与表单打磨（tasks5）
@@ -211,7 +211,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 ## ADR-12 Tasks 跑通闭环：进会话、判定、自动化（tasks6）
 
-- **prompt 进不了会话**：herdr 的 `agent.start` 只排队启动、立刻返回，此时 `agent.prompt` 会报
+- **prompt 进不了会话**：Herdr 的 `agent.start` 只排队启动、立刻返回，此时 `agent.prompt` 会报
   `agent_not_ready`。`promptWhenReady` 对 `agent_not_ready / agent_launch_pending / agent_pane_busy`
   每 300ms 重试、最多等 120s（`agent_blocked` 不重试），不再一次失败就把 run 判失败。
 - **收工判定**：`Run.Session.Busy` 记录是否见过 `working`；没见过的 run 要过了 `busyGrace`（45s）
@@ -225,7 +225,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **页面自动刷新**：任务页有 `queued/running/integrating/review` 的工单时每 3s 静默重读列表，
   详情打开时同频重读详情；全部落定即停。页面内容从顶部开始（不再垂直居中）。
 - **一个连接一个服务端**：任务环境按设置的「连接」分组（`ConnectionID`，无则按源 ID），同一连接下的
-  Hermes/herdr 多个源只出一个入口，已停用的连接不列出；token 按连接取（`secretOwner`）。
+  Hermes/Herdr 多个源只出一个入口，已停用的连接不列出；token 按连接取（`secretOwner`）。
   任务页上的服务器 chip 因此与连接数量一致。
 - **手机端页面铺满**：任务页是独立屏，不再为列表底栏预留 `PhoneDockRoom`，保存行贴底、表单滚动区撑到
   保存行上方（`TestSpaceFormFillsPhoneScreen` 断言保存行底边落在屏幕底部 12–36px 内）。
@@ -283,10 +283,10 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 **对齐 multica.ai 的要点**：把「任务（持续的工作）」和「运行（Agent 的一次执行）」分开；一次运行不交付
 不等于任务失败——自动带原因续跑；重试接着上次的会话与工作目录；Agent 是一个可配置的身份
-（运行时/工具 + 模型 + 参数）。roost 的落法：
+（运行时/工具 + 模型 + 参数）。Roost 的落法：
 
 - **空间 Agent 配置**：`task_spaces` 新增 `model`、`agent_args`（schema v2，`ALTER TABLE`，旧库自动迁移）。
-  `model` 以 `--model <id>` 传给 herdr 的 `agent.start`（`args` 参数）；`agent_args` 做简单的引号感知分词
+  `model` 以 `--model <id>` 传给 Herdr 的 `agent.start`（`args` 参数）；`agent_args` 做简单的引号感知分词
   后一并传入。`model` 不允许空白/以 `-` 开头；`agent_args` 不含换行、≤500 字符。
 - **模型目录**：`GET /v1/task-spaces/models?agent=<kind>` 读 roostd 本机的 CLI 配置给出可选模型与默认值：
   pi（`~/.pi/agent/settings.json` + `models.json` → `provider/id`）、codex（`~/.codex/config.toml` 的
@@ -296,7 +296,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   默认最多自动重试 2 次（空间配置 `max_auto_retries`，1..10 可调），用尽后照旧 `blocked`。三种触发：
   1. 运行结束但工作区毫无改动（`agent finished without making any changes`）；
   2. `verify` 钩子失败（把 `verify failed: …` 输出作为 note）；
-  3. herdr/会话基础设施错误（建 workspace、启动 agent、投递 prompt 失败、pane 消失）。
+  3. Herdr/会话基础设施错误（建 workspace、启动 agent、投递 prompt 失败、pane 消失）。
   自动重试把任务放回 `queued`（状态机允许 `running`/`integrating` → `queued`），dispatch 新建一条 run。
   手动 `retry` 动作会写一条 `auto:false` 的 `task.retry` 事件，重置预算。
 - **带上下文的下一次 prompt**：`buildPromptNotes`在 prompt 末尾附加 `Notes:`，来源是任务最近 5 条
@@ -309,7 +309,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `path: directory is not empty` 的根因。
 - **取消即清理**：`cancel` 动作在取消运行后立刻 `cleanupRun`（关 workspace、删 worktree 与分支，写
   `cleanup.done`/`cleanup.failed`），不再等到下次重启的 reconcile。
-- **实测（0.3.27 前本地 roostd + herdr + pi）**：建空间→建工单→`start` 后自动 `running → integrating → done`，
+- **实测（0.3.27 前本地 roostd + Herdr + pi）**：建空间→建工单→`start` 后自动 `running → integrating → done`，
   merge 到 main 并 `cleanup.done`；「只回 OK 不改文件」的工单在同一 pane/workspace 上自动续跑 2 次后 `blocked`，
   事件流含两条 `task.retry`；手动 retry 复位后再次自动续跑。
 
@@ -334,14 +334,14 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   - Run：`queued` / `starting` / `running` / `review` / `done` / `failed` / `canceled` / `interrupted`；
   - Integration（`run.delivery.integration`）：`not_applicable` / `uncommitted` / `unmerged` / `merged` / `conflict`。
   - HTTP 值沿用旧名（`queued` = Todo、`running` = In Progress），界面按 plan 的叫法显示。
-- **模块开关与默认**：任务模块仍由「设置 → 通用 → 任务」开关控制；`settings.tasks_off` 现在会**真的停掉**内置本地服务与调度器（数据与 worktree 保留），重新打开即恢复。默认仍为开（沿用 ADR-9 用户决定）；没装 herdr 不影响其它功能。
+- **模块开关与默认**：任务模块仍由「设置 → 通用 → 任务」开关控制；`settings.tasks_off` 现在会**真的停掉**内置本地服务与调度器（数据与 worktree 保留），重新打开即恢复。默认仍为开（沿用 ADR-9 用户决定）；没装 Herdr 不影响其它功能。
 - **执行隔离**：默认 `direct`（同目录串行，不同空间共用目录也互斥）；`worktree` 可选（每任务独立 worktree，同任务多次 run 复用）。
 - **保守默认**：`auto_commit` 开、`auto_merge` 关、`auto_push` 关、`auto_retry` 关、`human_review` 开。
 - **验收与集成分离**：`accept` 和 `approve` 按空间策略决定是否合并；关闭自动合并时可单独 `merge`。冲突进 `integration=conflict`。
   - 关闭自动合并的验收只把任务标为 `done`，不删除未合并的 worktree/分支，也不写 `cleanup.done`；启动 reconcile 同样保留现场，等待手动 `merge`。
   - 手动 `merge` 成功（无论任务在 `review` 还是已 `done`）会补做 run/task 的完成状态与清理；重复 `merge` 会重试上次失败的清理，不会重复合并。
   - 清理按集成状态处理：`merged` 删除指向目标分支已合并提交的分支（显式校验目标分支，不依赖当前 `HEAD`）；`delivery none`/取消的归属分支强制删除；未合并的 review 现场保留。只有分支已合并回目标分支（或 `not_applicable`/取消丢弃）才清理 worktree 与分支；`unmerged`、`conflict`、`uncommitted` 及分支尚未进入目标分支的运行都保留现场且不记录 cleanup 结果。
-  - worktree 已被清理时，Changes/Patch/`has_changes` 回退到已保存的任务分支提交；`merge` 前会从候选/源提交自动重建缺失的分支与 worktree，再合并回目标分支。herdr workspace 已不存在不再阻塞清理。
+  - worktree 已被清理时，Changes/Patch/`has_changes` 回退到已保存的任务分支提交；`merge` 前会从候选/源提交自动重建缺失的分支与 worktree，再合并回目标分支。Herdr workspace 已不存在不再阻塞清理。
   - 历史遗留的 `cleanup.failed`（`step=delete_branch`）会在启动 reconcile 或再次 `merge` 时重试；完成的清理记最新状态。
 - 目标分支改名后拒绝合并；同一分支提交改变后，配置了验证命令时在独立工作区重新验证，验证失败不更新目标；未配置验证命令时不再因目标前进而阻塞。用户目录只做快进，不做硬重置，未提交文件和其他 worktree 检出不再阻塞合并；推送失败时本地仍尽力快进并记录失败，临时 worktree 无论成败都会清理。
 - `push` 仅推送最后一次已合并运行的 `final_sha` 到原目标分支，不包含之后的本地提交，不强推。重复推送成功返回但不重复记录事件。
@@ -356,13 +356,13 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 - **安全暂停不丢现场**：新增 `stop`（`pause` 同义）动作。对 `running`/`integrating` 任务先中断在途的
   prompt/finish 工作，把工作区未提交改动快照提交到任务分支（direct 空间在 `auto_commit` 开启时同样快照），
-  保留 worktree、分支和 herdr 会话，然后任务进入 `review` 而不是 `canceled`；不再触发取消清理。
+  保留 worktree、分支和 Herdr 会话，然后任务进入 `review` 而不是 `canceled`；不再触发取消清理。
 - **收尾中取消的保护**：`cancel` 命中 `integrating` 任务，或最新活跃 run 处于 `integrating`/`finishing` 阶段时，
   同样转为安全暂停到 `review`；只有显式取消仍有活动执行的任务才走原取消清理流程。
 - **收尾异步化与可中断**：`finishRun` 从调度循环移到独立 goroutine，每个 run 只允许一个 finish 任务，
   慢 verify/merge 不再阻塞状态轮询、引导与派发；stop/cancel 可取消其上下文。任务状态与 run 阶段迁移
   幂等，finish 重跑不会因 `integrating → integrating` 冲突停在收尾中。
-- **更完整的完成检测**：herdr 的 `idle`/`done`/`clear`/`exited` 以及 Agent 退出后的空 shell pane 都视为
+- **更完整的完成检测**：Herdr 的 `idle`/`done`/`clear`/`exited` 以及 Agent 退出后的空 shell pane 都视为
   执行结束；运行中 `blocked` 进入 `blocked` 并保留现场，而不是永远显示运行中。
 - **周期性兜底**：调度循环默认每 30s 执行一次安全巡检：没有 finish worker 的 `integrating` 任务按
   `stale_grace` 交回 `review`；finish worker 超过 `integration_grace` 仍卡住则取消并交回 `review`；
@@ -372,7 +372,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 ## 任务删除
 
 - 任务卡片菜单（看板、列表，手机详情菜单同样提供）支持删除任意状态的任务，包括已完成；删除前二次确认，并提示会清理 worktree、分支和记录。
-- `DELETE /v1/tasks/{id}`（`POST /v1/tasks/{id}/delete` 等价）：有活跃运行先取消并关闭 herdr workspace；worktree 空间删除记录中的 worktree（包括脏工作树）与 `roost/task-<id>` 分支（包括未合并分支）；direct 空间只关闭 session，不删除项目目录或当前项目分支。随后在事务中删除任务、runs、events、inbox 已读项，并从其它任务的 deps 中移除该 id。清理失败则任务保留，便于重试。
+- `DELETE /v1/tasks/{id}`（`POST /v1/tasks/{id}/delete` 等价）：有活跃运行先取消并关闭 Herdr workspace；worktree 空间删除记录中的 worktree（包括脏工作树）与 `roost/task-<id>` 分支（包括未合并分支）；direct 空间只关闭 session，不删除项目目录或当前项目分支。随后在事务中删除任务、runs、events、inbox 已读项，并从其它任务的 deps 中移除该 id。清理失败则任务保留，便于重试。
 
 ## 桌面拖放和队列顺序
 
@@ -412,14 +412,14 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   `prune` 只删事件，**task/run 记录永久保留**（历史、交付与审计不被清掉），也不动 `inbox_read`、不碰 worktree。
   worktree 与分支的磁盘回收沿用现有 cleanup（取消/完成时 `cleanupRun`、启动时 `reconcile`）；体积仍大时按「回滚」段停服务删 tasks 目录。
 
-## ADR-13 提问与收工：交给 herdr 的状态机，空改动算结果（tasks20）
+## ADR-13 提问与收工：交给 Herdr 的状态机，空改动算结果（tasks20）
 
-- **等 herdr 说就绪再发**：`agent.get` 返回的 `launch_pending` 是「pi 还在启动」的唯一可靠信号
+- **等 Herdr 说就绪再发**：`agent.get` 返回的 `launch_pending` 是「pi 还在启动」的唯一可靠信号
   （`pane.list` 的 `agent_status` 在启动中就会先变 `idle`）。`promptWhenReady` 先每 250ms 读一次
   `agent.get` 直到 `launch_pending` 为假，期间不发 `agent.prompt`；`agent.get` 不可用时退回旧的
   重试路径。以前每 300ms 撞一次 `agent_not_ready`，用户看到的 15 秒「运行中但会话里没有提问」
-  就是这个。（herdr 0.9 起由 ADR-15 的通用就绪字段接管。）
-- **投递确认用 herdr 的 wait**：`agent.prompt` 带 `wait: {until: [working, blocked]}`，由 herdr
+  就是这个。（Herdr 0.9 起由 ADR-15 的通用就绪字段接管。）
+- **投递确认用 Herdr 的 wait**：`agent.prompt` 带 `wait: {until: [working, blocked]}`，由 Herdr
   自己回答「这轮开始了没有」。返回 `agent_blocked`（Agent 停在审批/提问框）按失败处理，交给
   空间的自动重试开关，不再盲目重复投递。wait 自身超时（code `timeout`）说明 prompt 已经写进
   会话、只是还没等到 working，按已投递继续跑，由收工判定决定何时结束。
@@ -427,7 +427,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   而是 run `done`、交付注记 `no file changes`；任务进 `review`（`human_review` 关闭时直接 `done`，
   后续见 ADR-26：自动验收因没有文件变更失败并退回 `review`），
   回复照旧记在 `task.agent.reply`，由人决定下一步。「你是谁」这类问答、纯分析类任务因此不再被
-  连续问三遍后 blocked。自动重试仍保留给 verify 失败与 herdr 基础设施错误。
+  连续问三遍后 blocked。自动重试仍保留给 verify 失败与 Herdr 基础设施错误。
 
 ## ADR-14 详情抽屉、下一步卡片与时间线（tasks21）
 
@@ -458,29 +458,29 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **新建任务按钮**：从视图切换后面移到筛选行最右端（搜索框之后）；队列/收件箱没有筛选行，切换过去时
   视图切换保持不动、按钮跟着筛选行出现/消失，不再让标题行抖动。
 
-## ADR-15 不同 coding agent 的启动与投递（herdr 0.9）
+## ADR-15 不同 coding agent 的启动与投递（Herdr 0.9）
 
-- **启动以 herdr 的就绪为准**：`agent.start` 带 `timeout_ms` 并使用超过该等待的 socket 超时。
-  herdr 0.9 会在 `agent.start` 内等待交互就绪；慢启动的 coding agent 超过旧的 10 秒 RPC 上限时，
-  roost 不会再提前断开并把会话留在没有 prompt 的状态。`agent_not_ready` / 启动超时不再直接失败或
+- **启动以 Herdr 的就绪为准**：`agent.start` 带 `timeout_ms` 并使用超过该等待的 socket 超时。
+  Herdr 0.9 会在 `agent.start` 内等待交互就绪；慢启动的 coding agent 超过旧的 10 秒 RPC 上限时，
+  Roost 不会再提前断开并把会话留在没有 prompt 的状态。`agent_not_ready` / 启动超时不再直接失败或
   重开第二个会话，而是通过 `agent.get` 的通用字段 `launch_pending`、`interactive_ready`、`agent_status`
   轮询到就绪；Agent 停在审批/提问框（`blocked`）立即返回明确原因。
-- **投递按 herdr 的观察窗口处理**：`agent.prompt` 带 `wait: {until: [working, blocked]}`。
-  herdr 0.9 在 5 秒内没观察到 working/blocked 会返回 `agent_prompt_stalled`，与 `timeout` 一样
+- **投递按 Herdr 的观察窗口处理**：`agent.prompt` 带 `wait: {until: [working, blocked]}`。
+  Herdr 0.9 在 5 秒内没观察到 working/blocked 会返回 `agent_prompt_stalled`，与 `timeout` 一样
   表示输入已经写入、不再重复投递，交给收工判定。`agent_not_ready` / `agent_launch_pending` /
   `agent_pane_busy` 仍按启动竞态重试。
 - **复用同一 pane**：返工复用上一次的 worktree 与 pane；同 kind 或已退回 shell 的 pane 继续启动同一
   Agent，kind 改变时只新建 pane，不再留下没有 prompt 的孤儿会话。
 
-## ADR-16 免授权启动与 macOS 守护进程（herdr 0.9 / macOS）
+## ADR-16 免授权启动与 macOS 守护进程（Herdr 0.9 / macOS）
 
 - **免授权启动**：Tasks 在自建 worktree 中无人值守启动 Agent，`agentLaunchProfile` 按 kind 追加参数：
   Claude Code 使用 `--dangerously-skip-permissions`，并给 workspace 注入 `CLAUDE_CODE_SANDBOXED=1` 跳过新目录的
   「是否信任此文件夹」对话框（Claude Code 2.1 即使加了免授权参数仍会弹出该对话框并卡在 blocked）；
   Codex 使用 `--dangerously-bypass-approvals-and-sandbox`；Hermes/Gemini 使用 `--yolo`；
   Pi 本身没有工具权限限制，但仓库含 `.agents/skills` 或项目 `.pi` 资源时会在新 worktree 弹出「Trust project
-  folder?」，且 herdr 会把这个对话框误报为 `idle` + `interactive_ready`，所以 Pi 使用 `--approve` 跳过项目信任
-  对话框。用户配置里已有的同参数不会重复追加；未知 kind 保持 herdr 默认。
+  folder?」，且 Herdr 会把这个对话框误报为 `idle` + `interactive_ready`，所以 Pi 使用 `--approve` 跳过项目信任
+  对话框。用户配置里已有的同参数不会重复追加；未知 kind 保持 Herdr 默认。
 - **投递后确认**：`agent.prompt` 返回 `agent_prompt_stalled` 时不再直接当作已投递：读取 `agent.get` 与
   `agent.read` 屏幕；若 agent 已在 `working` 或屏幕出现 prompt 首行则确认送达；若仍为 `idle` 且屏幕上没有
   prompt（典型是第一发被启动对话框吞掉），等就绪后重试一次；第二次仍未送达则返回明确错误，不会让任务静默
@@ -514,7 +514,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 ## ADR-18 多 Agent 执行：ACP 与 DSH 通用入口（2026-12-30）
 
-- **执行分工**：Tasks 通过 herdr TUI 启动 pi、codex、claude code、hermes、gemini 等 herdr 支持的终端 Agent；
+- **执行分工**：Tasks 通过 Herdr TUI 启动 pi、codex、claude code、Hermes、gemini 等 Herdr 支持的终端 Agent；
   dsh 和通用 ACP 协议 Agent 通过 ACP 执行器运行。所有 Agent 结果仍走同一套 worktree、git 交付、验收和清理流程。
 - **DSH**：`Agent` / 空间的 `agent` 填 `dsh`。执行器启动 `dsh --profile acp`（DSH 自带的 ACP stdio 服务），
   通过 ACP `session/new`、`session/prompt`、`session/update` 交互；返工若上一轮是 ACP 会话且声明了
@@ -526,18 +526,18 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
   收工回复取最后一条 `agent_message_chunk` 提交文本；成功后记录 `task.agent.reply` 并走正常交付。
 - **兼容的终端 Agent**：pi 使用 `--approve` 跳过项目资源信任对话框；codex 使用
   `--dangerously-bypass-approvals-and-sandbox`；claude code 使用 `--dangerously-skip-permissions` 并注入
-  `CLAUDE_CODE_SANDBOXED=1` 跳过首次文件夹信任；hermes/gemini 使用 `--yolo`。
+  `CLAUDE_CODE_SANDBOXED=1` 跳过首次文件夹信任；Hermes/Gemini 使用 `--yolo`。
 - **取消与超时**：ACP 运行注册到 Tasks 取消表，用户取消会发送 `session/cancel` 并结束子进程；空间超时同样
-  记录 `run.timeout` 并按 auto-retry 规则处理。轮询与启动恢复不会把 ACP 运行误判为丢失的 herdr pane。
+  记录 `run.timeout` 并按 auto-retry 规则处理。轮询与启动恢复不会把 ACP 运行误判为丢失的 Herdr pane。
 
 ## ADR-19 冲突交给当前会话解决、续聊只发新内容
 
 - **冲突提示新增「让 Bot 解决」**：详情页合并冲突块在「打开会话 / 重试合并」旁增加 `resolve_conflict` 动作
   （`POST /v1/tasks/{id}/resolve_conflict`）。服务端确认最后一次 Run 的 `delivery.integration=conflict` 且原会话仍可用
-  （herdr pane 仍在且不处于 working/blocked，或 ACP 会话可恢复），把一条要求合并目标分支并解决冲突的 prompt
+  （Herdr pane 仍在且不处于 working/blocked，或 ACP 会话可恢复），把一条要求合并目标分支并解决冲突的 prompt
   作为 follow-up 排入队列；不新建会话，调度器复用同一 pane/worktree 发送该 prompt，Agent 完成后照常提交、
   验证并重新合并。任务正在排队或执行时拒绝重复触发。
-- **连续对话只发新输入**：复用同一会话（herdr pane 仍承载同一 Agent，或 ACP 成功 resume）时，`promptForRun`
+- **连续对话只发新输入**：复用同一会话（Herdr pane 仍承载同一 Agent，或 ACP 成功 resume）时，`promptForRun`
   只发送尚未送达的 `task.comment` 文本（冲突解决 prompt 也走这条路径），送达后写入 `task.comment.delivered` 回执；
   不再把任务标题、描述、验收标准、工作空间/Agent 指令和历史 notes 重发一遍。新建会话或 ACP 无法恢复时仍发送完整 prompt。
 - **已完成任务续聊的现场恢复**：已完成任务的 worktree/分支/pane 可能已被 cleanup 删除。跟进时优先恢复已有 worktree/分支和 pane；
@@ -563,7 +563,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 
 ## ADR-21 任务卡片标识与侧栏拖动（2026-12-30）
 
-- **卡片底部只显示任务号与短 ID**：`#7 · tk_abcdef123456`，不再拼接完整分支 `roost/task-…` 或 herdr
+- **卡片底部只显示任务号与短 ID**：`#7 · tk_abcdef123456`，不再拼接完整分支 `roost/task-…` 或 Herdr
   workspace id；`tk_` 后的随机码可以直接记下来，与分支/worktree 对照。
 - **左侧空间与 Bot 拖动继承共用拖动样式**：任务页侧栏的空间、Bot 行与主页侧栏共用 `styleDragRow`
   （抓取光标、抬起缩放 1.015、Elevated 底色、抬升阴影与 z-index），被拖行跟手移动，经过的行用同一弹簧
@@ -615,7 +615,7 @@ events(seq INTEGER PK AUTOINCREMENT, ts, kind, space_id DEFAULT '', task_id DEFA
 - **现象与原因**：多个任务（如 #47/#49/#52 的失败轮次）里，Agent 在读取仓库的 `.agents/skills/mygo-skills/SKILL.md`
   后，把“加载可选技能”误当成任务前提，最终只回复“找不到 `mygo-skills` 技能/无法读取它”就结束，实际代码没改。
   直接诱因是仓库曾把 `mygo install-skills .` 生成的 `.agents/skills/mygo-skills/` 提交进了 Git：每个任务 worktree
-  都自带该 skill，Pi 会把它写进系统提示的 `<available_skills>`，而它描述里写的是“任何 MyGo 应用开发”，与 roost
+  都自带该 skill，Pi 会把它写进系统提示的 `<available_skills>`，而它描述里写的是“任何 MyGo 应用开发”，与 Roost
   任务无关，还要求再执行 `go tool mygo skills get …`；部分轮次在下一次上下文里又丢了这条 skill（或把 `read` 调用成
   `{"name":"mygo-skills"}` 被参数校验拒绝），于是误以为 skill 缺失并停下。
 - **改动**：从版本库移除 `.agents/skills/mygo-skills/`（`mygo install-skills .` 只是本地开发辅助，按

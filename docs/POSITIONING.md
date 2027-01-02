@@ -1,4 +1,4 @@
-# roost · 产品定位
+# Roost · 产品定位
 
 2026-11-17 用户定稿。本文件优先于 README / PLAN 中的早期架构草案。
 R1 已定稿定位；以下 §1–§3 是持续有效的产品边界，实施与验收状态另见文末。
@@ -6,18 +6,18 @@ R1 已定稿定位；以下 §1–§3 是持续有效的产品边界，实施与
 
 ## 1. 一句话
 
-**roost = Alma 那样的桌面客户端，但默认接 Hermes，并且照旧双接 herdr（TUI + core）。**
+**Roost = Alma 那样的桌面客户端，但默认接 Hermes，并且照旧双接 Herdr（TUI + core）。**
 只做「看 + 回」，**不托管任何 agent**；桌面、Web、移动端沿用同一定位。
 
-对标 [Alma](https://alma.now)（herdr 的 GUI client）：把 agent 的 transcript 渲成 chat，
+对标 [Alma](https://alma.now)（Herdr 的 GUI client）：把 agent 的 transcript 渲成 chat，
 按 Needs you / Working / Done 分组，随时切回真实终端，多机可用。
 
 **迭代轴固定在这条体验轴（2026-11-21 用户拍板）：谁需要你优先 → 打开聊天 → 一键回答 →
 随时切回真实终端。** 待响应项（审批 / clarify / 未回答）自动升顶并给通知；transcript 渲成
-干净聊天而不是终端回滚；审批与 clarify 的选项变按钮、一键回答；随时切回真实终端（herdr pane）。
-已建成的连接闭环（Hermes 连接、审批与 clarify 与 Stop、herdr 双接入、Web 与移动、设置与连接引导）
+干净聊天而不是终端回滚；审批与 clarify 的选项变按钮、一键回答；随时切回真实终端（Herdr pane）。
+已建成的连接闭环（Hermes 连接、审批与 clarify 与 Stop、Herdr 双接入、Web 与移动、设置与连接引导）
 是这条轴的**底座**，只修 bug、不再新开线；选题不再以连接闭环表为主轴。
-体验轴第四条「随时切回真实终端」**实现定为 A**：复用 herdr 双接入已有的原语（pane 读屏 + `send-keys`）
+体验轴第四条「随时切回真实终端」**实现定为 A**：复用 Herdr 双接入已有的原语（pane 读屏 + `send-keys`）
 包一层终端视图，不接 pty（B 已否决）——与 Alma 同源，且不越过 D0。
 
 **桌面优先（2026-11-21 用户拍板）：这条体验轴全部在桌面端构建与验收。**
@@ -33,15 +33,15 @@ Web 与 Android 降为维护态，只修 bug、不新开线（移动命中区、
 
 1. **默认 Agent = Hermes**。完整交互面（发消息 / 审批 / clarify / 中断 / 事件订阅 /
    远端 Token 与账号密码双认证）建在 Hermes 官方 REST + JSON-RPC WS 服务接口上。
-   服务由用户独立运行，roost 负责连接；CLI 直连与 `roostd serve` 未指定 `--agent` 时默认接 Hermes，
+   服务由用户独立运行，Roost 负责连接；CLI 直连与 `roostd serve` 未指定 `--agent` 时默认接 Hermes，
    带 `--hub` 的命令未指定 `--agent` 时沿用该 hub 的主 agent。
-2. **herdr 照旧双接入**。Herdr TUI socket 与 herdr-core（OpenRPC）是两个独立运行时，
-   两个都接。pane 里的 agent **可看可回**，经 herdr 自己的 `agent.prompt` / `send-keys`
+2. **Herdr 照旧双接入**。Herdr TUI socket 与 Herdr Core（OpenRPC）是两个独立运行时，
+   两个都接。pane 里的 agent **可看可回**，经 Herdr 自己的 `agent.prompt` / `send-keys`
    遥控已有运行时；必须由用户显式选择目标 pane，并硬校验 workspace。
-3. **不自己代理、不接管 agent 进程**。删除 roost 自己拉起 `codex exec` 的整条路径。
+3. **不自己代理、不接管 agent 进程**。删除 Roost 自己拉起 `codex exec` 的整条路径。
    其他 agent（codex / claude / pi）的直接接入只做**只读历史渲染**；要回复这些 agent，
-   就经 herdr 写到 pane 里正在运行的那个。保留 Codex 的 `List` / `Read` / `Expand`，
-   不再提供直接 `Send` / `Resume` / `New`。Pi、Codex 与 Claude Code 的历史记录可通过「继续对话」交给正在运行的本地 herdr 恢复。
+   就经 Herdr 写到 pane 里正在运行的那个。保留 Codex 的 `List` / `Read` / `Expand`，
+   不再提供直接 `Send` / `Resume` / `New`。Pi、Codex 与 Claude Code 的历史记录可通过「继续对话」交给正在运行的本地 Herdr 恢复。
 
 CLI 的默认选择规则如下，显式选择始终决定实际目标：
 
@@ -59,13 +59,13 @@ CLI 的默认选择规则如下，显式选择始终决定实际目标：
 
 D0「观察与遥控层，不是宿主」必须有可验证的形式：
 
-> **roost 的进程树里不应该出现任何 agent 二进制。**
+> **Roost 的进程树里不应该出现任何 agent 二进制。**
 
 R2 在 `internal/d0/` 落地源码与 Linux 真实进程树两层检查：源码不存在启动 agent
-二进制的 exec 调用，roost 的真实进程树中也没有 agent 二进制。只读历史和通过 Hermes /
-herdr 官方接口遥控已有运行时符合这一边界。
+二进制的 exec 调用，Roost 的真实进程树中也没有 agent 二进制。只读历史和通过 Hermes /
+Herdr 官方接口遥控已有运行时符合这一边界。
 
-[D0 无感原则](PRINCIPLES.md) 的硬线继续有效：不改 agent / herdr 配置、不读 agent 数据库、
+[D0 无感原则](PRINCIPLES.md) 的硬线继续有效：不改 agent / Herdr 配置、不读 agent 数据库、
 jsonl 只读且不改 mtime、不注入代理、不替换二进制、不常驻自启；`roostd serve` 由用户显式启动。
 该原则文档已同步撤销只读数据库、agent 启动参数与过时待修方案，
 明确用户选择 pane / workspace 校验和通道可写性；早期允许启动 agent 子进程的描述不再适用。
@@ -92,10 +92,10 @@ R1 的原始提交仅含 README、POSITIONING、PLAN 与当轮报告；[M122-R16
 「实施 / 验收状态」写进当轮 `docs/M*.md`（当前一份见 [M131-R25](legacy/M131-R25.md)），
 不再追加到本文档。
 
-尚未完成的是本地隔离 Hermes smoke、herdr TUI prompt 与真窗口复核，
+尚未完成的是本地隔离 Hermes smoke、Herdr TUI prompt 与真窗口复核，
 具体前置条件与已有证据见当轮报告的验收表。它们不影响 R1 已交付的事实，也不能因 Go 门禁通过而标成已验。
-（herdr-core 的独立接入已由 C1–C7 对真 `hc serve` 落地，不再列在这里。）
-herdr prompt 须有独立测试目标，不能向用户工作 pane 发送；真窗口仍交主线复核。
+（Herdr Core 的独立接入已由 C1–C7 对真 `hc serve` 落地，不再列在这里。）
+Herdr prompt 须有独立测试目标，不能向用户工作 pane 发送；真窗口仍交主线复核。
 新功能不再是「暂停」状态：方向固定后，新功能按 §1 的体验轴在**桌面端**推进，底座轴只修 bug。
 
 ## 复跑 Codex 只读对拍
@@ -135,7 +135,7 @@ R4 的启动超时发生在依赖准备阶段。**R9 的错误只描述临时 HE
 下面命令分别检查临时 home 与此安装所属 home 的 PM 记录，并核对已有 runtime 的输入指纹与
 依赖导入，并检查用户安装记录指向的应用环境及六项核心依赖。适用于本轮 Linux 安装路径，
 需 Python 3 与 `bwrap`；使用 Hermes 内部诊断接口，
-升级后需重新核对，不是 roost 的运行依赖。根目录只读、断网，仅临时目录可写，退出即清理；
+升级后需重新核对，不是 Roost 的运行依赖。根目录只读、断网，仅临时目录可写，退出即清理；
 不调用会获取写锁或租约的 `runtime_python`，不安装、不启动服务，也不复制配置、历史或凭据。
 
 ```bash
@@ -255,13 +255,13 @@ R23 在已有只读文件系统与 PID namespace 隔离之上增加显式借用 
 
 R24 验证的初始化方式是 Hermes 官方前台 `gateway run`，与 `serve` 使用同一个临时
 `HERMES_HOME`；不直接导入存储模块、不读写数据库、不复制用户配置或历史。此命令只用于
-开发验收，不接入 roost 的运行流程；产品仍不启动或托管 agent。
+开发验收，不接入 Roost 的运行流程；产品仍不启动或托管 agent。
 
 在仓库根目录执行，需 Linux、`bwrap`、Go 和下列已具备 Hermes 的 venv（其他安装需替换
 `runtime`）。沙箱根目录只读，仅本次临时目录可写；网络 namespace 隔离，使用其内部
 loopback 的 9121 端口，不占宿主端口。环境从白名单构造，关闭自动安装；不传入模型或
 消息平台凭据，不发消息。前台子进程先终止并等待，PID namespace 回收余下后代，临时
-目录自动删除。官方 gateway 在空 home 内创建自己的运行状态；roost 只通过 API 读取。
+目录自动删除。官方 gateway 在空 home 内创建自己的运行状态；Roost 只通过 API 读取。
 
 ```bash
 python3 - <<'PY'

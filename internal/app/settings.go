@@ -667,11 +667,11 @@ func newSettingsForm() settingsForm {
 	return form
 }
 
-var sourceKindNames = []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP", "DSH"}
+var sourceKindNames = []string{"Hermes", "Herdr", "Herdr Core", "Codex", "Claude", "Pi", "ACP", "DSH"}
 
 func sourceKindLabels(section settingsSection) []string {
 	if section == settingsRemote {
-		return []string{"Hermes", "herdr", "herdr-core"}
+		return []string{"Hermes", "Herdr", "Herdr Core"}
 	}
 	return sourceKindNames
 }
@@ -1041,9 +1041,9 @@ func sourceKindBadge(k core.SourceKind) string {
 	case core.KindHermes:
 		return "Hermes"
 	case core.KindHerdrTUI:
-		return "herdr"
+		return "Herdr"
 	case core.KindHerdrCore:
-		return "herdr-core"
+		return "Herdr Core"
 	}
 	return view.KindLabel(k)
 }
@@ -2099,7 +2099,7 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 		if src.Transport == "ssh" {
 			return historyremote.NewSSH(historyremote.SSHConfig{SSH: sshConfigWith(src, "", "", sshSecrets), SourceID: src.ID}), nil
 		}
-		return nil, fmt.Errorf("roost: history is not available for %s", sourceTransportLabel(src))
+		return nil, fmt.Errorf("Roost: history is not available for %s", sourceTransportLabel(src))
 	case core.KindPi:
 		return history.New(history.Config{Kind: history.Pi, Root: src.Addr, SourceID: src.ID}), nil
 	case core.KindCodex:
@@ -2109,7 +2109,7 @@ func (a *App) buildWith(src core.Source, token, user, pass string, sshSecrets ss
 	case core.KindDSH:
 		return history.New(history.Config{Kind: history.DSH, Root: src.Addr, SourceID: src.ID}), nil
 	}
-	return nil, fmt.Errorf("roost: %s is not supported", view.KindLabel(src.Kind))
+	return nil, fmt.Errorf("Roost: %s is not supported", view.KindLabel(src.Kind))
 }
 
 // formCredentials are the credentials the form would save: the Roost relay

@@ -45,7 +45,7 @@ func newWindowStateStore(dir string) *windowStateStore {
 	case err == nil:
 		var states map[string]mygo.WindowState
 		if err := json.Unmarshal(data, &states); err != nil {
-			log.Printf("roost: window state: %v", err)
+			log.Printf("Roost: window state: %v", err)
 			break
 		}
 		for key, state := range states {
@@ -55,7 +55,7 @@ func newWindowStateStore(dir string) *windowStateStore {
 		}
 	case errors.Is(err, fs.ErrNotExist):
 	default:
-		log.Printf("roost: window state: %v", err)
+		log.Printf("Roost: window state: %v", err)
 	}
 	return s
 }

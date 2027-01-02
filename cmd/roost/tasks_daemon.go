@@ -23,13 +23,13 @@ func runTasksDaemonIfAsked() bool {
 	}
 	dir, err := configDir()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "roost tasks daemon:", err)
+		fmt.Fprintln(os.Stderr, "Roost tasks daemon:", err)
 		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := tasks.ServeLocalDaemon(ctx, dir, daemonHerdrSocket(dir)); err != nil {
-		fmt.Fprintln(os.Stderr, "roost tasks daemon:", err)
+		fmt.Fprintln(os.Stderr, "Roost tasks daemon:", err)
 		os.Exit(1)
 	}
 	return true

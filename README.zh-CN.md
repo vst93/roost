@@ -1,4 +1,4 @@
-# roost
+# Roost
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27.3+-00ADD8.svg?logo=go)](https://go.dev)
@@ -8,7 +8,7 @@
 
 **把正在跑的 coding agent，收进一个安静的窗口。**
 
-roost 把 Hermes、herdr，以及本地保存的 Codex / Claude Code / Pi 对话汇到一个顺眼的工作区：
+Roost 把 Hermes、Herdr，以及本地保存的 Codex / Claude Code / Pi 对话汇到一个顺眼的工作区：
 谁在等你一眼就能看到，对话像聊天一样读，审批和回复顺手完成，需要时一键回到真实终端。
 
 [English](README.md) · [中文](README.zh-CN.md) · [构建与打包](docs/BUILD.md) · [技术说明](docs/TECHNICAL.md)
@@ -16,33 +16,33 @@ roost 把 Hermes、herdr，以及本地保存的 Codex / Claude Code / Pi 对话
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/desktop-chat-zh.png" alt="roost 桌面端：像聊天一样阅读 agent 对话，直接审批" width="860">
+  <img src="docs/screenshots/desktop-chat-zh.png" alt="Roost 桌面端：像聊天一样阅读 agent 对话，直接审批" width="860">
 </p>
 
 ## 功能一览
 
-roost 是你已经在跑的 coding agent 和终端的桌面端、手机端客户端。它连到它们本来所在的地方：
-不安装、不启动、也不改它们的配置，自己也不运行任何 agent 进程。关掉 roost，一切留在原地。
+Roost 是你已经在跑的 coding agent 和终端的桌面端、手机端客户端。它连到它们本来所在的地方：
+不安装、不启动、也不改它们的配置，自己也不运行任何 agent 进程。关掉 Roost，一切留在原地。
 
 - **先看该你处理的。** 会话按「等你处理 / 进行中 / 最近」排好，提醒角标一眼可见，`Cmd/Ctrl+Shift+J` 直接跳到下一条等你的会话。
 - **对话像聊天一样好读。** 消息、思考、工具调用和流式回复按顺序排版，不再是满屏终端输出。
 - **不用切窗口就能回复和审批。** 审批和澄清请求变成对话里的按钮，点一下就行；也可以直接回复、停止工作。
-- **随时回到真实终端。** 任意 herdr 窗格都能在对话和真实终端之间切换，键盘、鼠标、回滚和全屏程序照常可用。
-- **本地历史集中在一处。** 「历史记录」汇总 Pi、Codex、Claude Code 保存的会话，只读浏览，一键交给正在运行的 herdr 继续。
+- **随时回到真实终端。** 任意 Herdr 窗格都能在对话和真实终端之间切换，键盘、鼠标、回滚和全屏程序照常可用。
+- **本地历史集中在一处。** 「历史记录」汇总 Pi、Codex、Claude Code 保存的会话，只读浏览，一键交给正在运行的 Herdr 继续。
 - **本地、远端、手机都行。** 连本机的服务，连另一台机器，或者用手机随时看进度、审批和回复。
 
 <p align="center">
-  <img src="docs/screenshots/desktop-terminal-zh.png" alt="roost 桌面端：一键切回真实终端" width="860">
+  <img src="docs/screenshots/desktop-terminal-zh.png" alt="Roost 桌面端：一键切回真实终端" width="860">
 </p>
 
 ## 无侵入：不打扰你的环境
 
-roost 只做观察和遥控，不是运行时。这是设计原则，不只是承诺：
+Roost 只做观察和遥控，不是运行时。这是设计原则，不只是承诺：
 
-- 不启动、停止、安装或修改 agent 服务，自己也不跑任何 agent 进程——只连接你已经运行的东西（Hermes、herdr）。
+- 不启动、停止、安装或修改 agent 服务，自己也不跑任何 agent 进程——只连接你已经运行的东西（Hermes、Herdr）。
 - 不读取 agent 数据库；本地历史文件只读，连修改时间都不动。
 - 登录凭据保存在系统钥匙串里。
-- 草稿、置顶、筛选等属于 roost，与运行时数据分开存放。
+- 草稿、置顶、筛选等属于 Roost，与运行时数据分开存放。
 - `roostd` 只在你启动时运行，桌面应用不会偷偷拉起后台服务。
 
 ## 任务：把活交出去
@@ -58,14 +58,14 @@ roost 只做观察和遥控，不是运行时。这是设计原则，不只是�
 
 1. 你把要做的写进一张**工单**，agent 自己去干。
 2. 它在独立的 **git 工作树**里做，分支是 `roost/task-<id>`，干活期间你的工作副本和目标分支都不会被碰。
-3. agent 停下来后，roost 提交成果，在单独的工作树里把它合并进目标分支，并在那里跑空间的 **verify** 命令；
+3. agent 停下来后，Roost 提交成果，在单独的工作树里把它合并进目标分支，并在那里跑空间的 **verify** 命令；
    通过了才更新目标分支。
 4. 哪一步没成——agent 中途停了、verify 失败、合并冲突——工单停在**卡住了**或**冲突**，成果原样留着等你。
    不丢弃改动，也从不 force push。
 5. 中间可以有一道人工审核：空间可以不自动验收，工单停在**待审**，你验收的正是你看到的那个提交。
 
 <p align="center">
-  <img src="docs/screenshots/desktop-tasks-zh.png" alt="roost 任务：空间、状态和收件箱组成的工单看板" width="860">
+  <img src="docs/screenshots/desktop-tasks-zh.png" alt="Roost 任务：空间、状态和收件箱组成的工单看板" width="860">
 </p>
 
 **空间**是工单干活的地方：一个仓库目录、目标分支、使用的 agent（工具、模型、附加参数），
@@ -139,14 +139,14 @@ curl -fsSL https://raw.githubusercontent.com/vst93/roost/main/scripts/install.sh
 
 ## 开始使用
 
-1. **连接来源。** 打开「设置 → 来源」，添加正在运行的 Hermes 服务，或开启发现到的 herdr 连接（保存前可以先点「测试连接」）。刚装好还没配置也没关系：roost 会用示例数据带你看看界面。
+1. **连接来源。** 打开「设置 → 来源」，添加正在运行的 Hermes 服务，或开启发现到的 Herdr 连接（保存前可以先点「测试连接」）。刚装好还没配置也没关系：Roost 会用示例数据带你看看界面。
 2. **选一个会话。** 从侧栏挑一个对话，像读聊天一样看它做到哪了；开了任务的话，也可以打开任务页交一张工单出去。
 3. **回复、审批，或切到终端。** 需要拍板时直接点按钮；想看原始终端就切到「终端」，操作完再切回来。
 
-### 接入 herdr
+### 接入 Herdr
 
-roost 的主要工作流围绕 **herdr**：herdr 管理终端窗格和里面的 coding agent，roost 读取对话、发送回复，
-并随时切回真实终端。roost 不会安装、启动或改动 herdr，只连接你自己运行的那一个。
+Roost 的主要工作流围绕 **Herdr**：Herdr 管理终端窗格和里面的 coding agent，Roost 读取对话、发送回复，
+并随时切回真实终端。Roost 不会安装、启动或改动 Herdr，只连接你自己运行的那一个。
 
 ```sh
 curl -fsSL https://herdr.dev/install.sh | sh   # macOS / Linux，或 brew install herdr
@@ -154,17 +154,17 @@ herdr
 ```
 
 Windows 可用 `irm https://herdr.dev/install.ps1 | iex` 安装。装好后在项目目录运行 `herdr`，在窗格里启动 agent，
-再到「设置 → 来源 → 本地服务」开启连接即可。首次打开 roost 会有分步引导，菜单里也能重新打开。
+再到「设置 → 来源 → 本地服务」开启连接即可。首次打开 Roost 会有分步引导，菜单里也能重新打开。
 
 ### 可以连接什么
 
 | 来源 | 可以做什么 |
 |---|---|
 | **Hermes** | 阅读、回复、审批与澄清、停止工作——走官方接口和事件流 |
-| **herdr TUI** | 读取 Agent 对话，在选中的窗格里回复、停止、打开终端 |
-| **herdr-core** | 在能力允许时读取并控制终端会话 |
+| **Herdr TUI** | 读取 Agent 对话，在选中的窗格里回复、停止、打开终端 |
+| **Herdr Core** | 在能力允许时读取并控制终端会话 |
 | **ACP** | 使用已配置的本地 ACP 适配器的能力 |
-| **Codex / Claude Code / Pi 历史** | 只读浏览已保存的对话，可在本地 herdr 中继续 |
+| **Codex / Claude Code / Pi 历史** | 只读浏览已保存的对话，可在本地 Herdr 中继续 |
 
 界面只显示来源真实支持的操作：只读历史没有回复框，不支持审批的来源不显示审批按钮。
 

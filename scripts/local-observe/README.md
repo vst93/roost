@@ -43,7 +43,7 @@ Drive only this app's `MYGO_AUTOMATION=<run>/app.sock` socket with mygo-automati
 find navigation and the original screen; do not send to a user service. Screenshots and textual
 observations for this run are in `docs/evidence/alma-local/`. The native app ran under Xvfb with
 llvmpipe: this is a real local window, **not** evidence of physical-display rendering or a real
-herdr server's compatibility. The app, fixture and Xvfb processes were stopped after observation.
+Herdr server's compatibility. The app, fixture and Xvfb processes were stopped after observation.
 
 After the delivery fix, `go run ./scripts/local-observe -only delivery` runs just
 that scenario; expected exit 0 and exactly `[agent.prompt]` with a returned error.
@@ -62,7 +62,7 @@ Two isolated session IDs have 18 history messages. Search cases `needle`, `seman
 no IDs, and title-only matches. Optional `search-state.json` accepts `delay_ms` and
 `errors` maps keyed by path (including `?q=...` for search). Requests are logged to
 `search-rpc.jsonl`; only the stub WS-ticket setup POST is supported, not mutations.
-Use it only as an isolated roost source and stop it after observation. This does not
+Use it only as an isolated Roost source and stop it after observation. This does not
 validate compatibility with a real Hermes installation.
 
 The Unix window fixture also accepts optional `fixture-state.json` with `agents`,
@@ -71,7 +71,7 @@ These switches affect only the fixture, not production transport behavior.
 
 For the multi-hit iteration, `needle` now returns IDs 1/4/10 plus a duplicate 4
 in the same session; `textonly` returns two ID-less snippets for that session.
-Connect two distinct roost source IDs to the fixture to observe source isolation,
+Connect two distinct Roost source IDs to the fixture to observe source isolation,
 message-ID deduplication and explicit per-session aggregation of ID-less hits.
 Historical screenshots under `search-location/` describe the earlier fixture version.
 
@@ -153,7 +153,7 @@ Settings entry may perform existing discovery, so native fixtures must keep the
 allowlist isolated; unit checks do not invoke real discovery. Opening this guide
 is not a promise to suspend polling, in-flight requests or armed queue scheduling.
 
-Session rename: roost keeps no local title. The service owns the name: herdr through
+Session rename: Roost keeps no local title. The service owns the name: Herdr through
 `pane.rename` (empty clears the pane label), Hermes through the mutation-snapshot fence
 and `PATCH /api/sessions/{id}`, and saved history sources offer no rename at all.
 Focused checks: `go test ./internal/store ./internal/view ./internal/app ./internal/adapter/hermes -run 'TestRename|TestLegacyLocalTitle|TestNormalizeTitle|TestSidebarTitles'`.

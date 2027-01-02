@@ -165,7 +165,7 @@ func TestRemoteKindAndTransportUpdateFields(t *testing.T) {
 	if a.form.transport.Get() != 0 || !a.kindSelected(core.KindHermes) || a.kindSelected(core.KindHerdrTUI) {
 		t.Fatalf("new connection starts transport=%d kinds=%v, want direct Hermes only", a.form.transport.Get(), a.selectedKinds())
 	}
-	herdr, ok := tt.AccessByRole(ui.RoleCheckBox, "herdr")
+	herdr, ok := tt.AccessByRole(ui.RoleCheckBox, "Herdr")
 	if !ok {
 		t.Fatalf("remote source has no herdr type checkbox: %v", tt.Texts())
 	}
@@ -184,7 +184,7 @@ func TestRemoteKindAndTransportUpdateFields(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleTextField, S("remote.sshHost")); !ok {
 		t.Fatalf("SSH fields did not appear: %v", tt.Texts())
 	}
-	herdr, ok = tt.AccessByRole(ui.RoleCheckBox, "herdr")
+	herdr, ok = tt.AccessByRole(ui.RoleCheckBox, "Herdr")
 	if !ok || herdr.Disabled {
 		t.Fatalf("herdr checkbox missing or still disabled over SSH: %+v", herdr)
 	}
