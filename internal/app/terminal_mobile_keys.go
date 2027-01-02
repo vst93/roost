@@ -11,10 +11,11 @@ import (
 
 // mobileTerminalKeyGroup is one set of extra keys the phone terminal dock
 // offers, split into one or more swipe pages of two rows each. A soft keyboard
-// has no Esc, Tab, arrows, paging keys or many punctuation symbols, so the dock
-// sends them into the same VT emulator as typed text. Grouping by what a key
-// does keeps arrows together on one page, with Up above Down and Left/Right
-// beside them, instead of a flat list.
+// has no Esc, Tab, arrows, paging keys, function keys or many punctuation
+// symbols, so the dock sends them into the same VT emulator as typed text.
+// Grouping by what a key does keeps plain arrows on their own page, with Up
+// above Down and Left/Right beside them, and Ctrl+arrows on a separate page
+// instead of mixing the two, rather than a flat list.
 type mobileTerminalKeyGroup struct {
 	nameKey string
 	boards  [][2][]mobileTerminalKey
@@ -61,23 +62,51 @@ var mobileTerminalKeyGroups = []mobileTerminalKeyGroup{
 				mobileNamedKey("Ctrl+R", "Ctrl+R", uv.Key{Code: 'r', Mod: uv.ModCtrl}),
 			},
 		},
+		{
+			{
+				mobileNamedKey("Ctrl+A", "Ctrl+A", uv.Key{Code: 'a', Mod: uv.ModCtrl}),
+				mobileNamedKey("Ctrl+E", "Ctrl+E", uv.Key{Code: 'e', Mod: uv.ModCtrl}),
+				mobileNamedKey("Ctrl+U", "Ctrl+U", uv.Key{Code: 'u', Mod: uv.ModCtrl}),
+				mobileNamedKey("Ctrl+K", "Ctrl+K", uv.Key{Code: 'k', Mod: uv.ModCtrl}),
+				mobileNamedKey("Ctrl+W", "Ctrl+W", uv.Key{Code: 'w', Mod: uv.ModCtrl}),
+				mobileNamedKey("Ctrl+Y", "Ctrl+Y", uv.Key{Code: 'y', Mod: uv.ModCtrl}),
+			},
+			{
+				mobileNamedKey("M-B", "Alt+B", uv.Key{Code: 'b', Mod: uv.ModAlt}),
+				mobileNamedKey("M-F", "Alt+F", uv.Key{Code: 'f', Mod: uv.ModAlt}),
+				mobileNamedKey("M-D", "Alt+D", uv.Key{Code: 'd', Mod: uv.ModAlt}),
+				mobileNamedKey("M-Bksp", "Alt+Backspace", uv.Key{Code: uv.KeyBackspace, Mod: uv.ModAlt}),
+				mobileNamedKey("Ctrl+O", "Ctrl+O", uv.Key{Code: 'o', Mod: uv.ModCtrl}),
+				mobileNamedKey("Ctrl+X", "Ctrl+X", uv.Key{Code: 'x', Mod: uv.ModCtrl}),
+			},
+		},
 	}},
 	{nameKey: "terminal.keyGroupNav", boards: [][2][]mobileTerminalKey{
 		{
 			{
 				mobileNamedKey("Home", "Home", uv.Key{Code: uv.KeyHome}),
-				mobileNamedKey("PgUp", "Page Up", uv.Key{Code: uv.KeyPgUp}),
-				mobileNamedKey("C-↑", "Ctrl+Up", uv.Key{Code: uv.KeyUp, Mod: uv.ModCtrl}),
 				mobileArrowKey("terminal.keyUp", "arrow-up", uv.KeyUp),
-				mobileNamedKey("PgDn", "Page Down", uv.Key{Code: uv.KeyPgDown}),
 				mobileNamedKey("End", "End", uv.Key{Code: uv.KeyEnd}),
+				mobileNamedKey("PgUp", "Page Up", uv.Key{Code: uv.KeyPgUp}),
+			},
+			{
+				mobileArrowKey("terminal.keyLeft", "arrow-left", uv.KeyLeft),
+				mobileArrowKey("terminal.keyDown", "arrow-down", uv.KeyDown),
+				mobileArrowKey("terminal.keyRight", "arrow-right", uv.KeyRight),
+				mobileNamedKey("PgDn", "Page Down", uv.Key{Code: uv.KeyPgDown}),
+			},
+		},
+	}},
+	{nameKey: "terminal.keyGroupCtrlNav", boards: [][2][]mobileTerminalKey{
+		{
+			{
+				mobileNamedKey("C-Home", "Ctrl+Home", uv.Key{Code: uv.KeyHome, Mod: uv.ModCtrl}),
+				mobileNamedKey("C-↑", "Ctrl+Up", uv.Key{Code: uv.KeyUp, Mod: uv.ModCtrl}),
+				mobileNamedKey("C-End", "Ctrl+End", uv.Key{Code: uv.KeyEnd, Mod: uv.ModCtrl}),
 			},
 			{
 				mobileNamedKey("C-←", "Ctrl+Left", uv.Key{Code: uv.KeyLeft, Mod: uv.ModCtrl}),
-				mobileArrowKey("terminal.keyLeft", "arrow-left", uv.KeyLeft),
 				mobileNamedKey("C-↓", "Ctrl+Down", uv.Key{Code: uv.KeyDown, Mod: uv.ModCtrl}),
-				mobileArrowKey("terminal.keyDown", "arrow-down", uv.KeyDown),
-				mobileArrowKey("terminal.keyRight", "arrow-right", uv.KeyRight),
 				mobileNamedKey("C-→", "Ctrl+Right", uv.Key{Code: uv.KeyRight, Mod: uv.ModCtrl}),
 			},
 		},
@@ -101,6 +130,34 @@ var mobileTerminalKeyGroups = []mobileTerminalKeyGroup{
 			{
 				mobileSymbolKey("{"), mobileSymbolKey("}"), mobileSymbolKey("<"),
 				mobileSymbolKey(">"), mobileSymbolKey("="), mobileSymbolKey("+"),
+			},
+		},
+		{
+			{
+				mobileSymbolKey("!"), mobileSymbolKey("@"), mobileSymbolKey("%"),
+			},
+			{
+				mobileSymbolKey("^"), mobileSymbolKey("`"), mobileSymbolKey("?"),
+			},
+		},
+	}},
+	{nameKey: "terminal.keyGroupFn", boards: [][2][]mobileTerminalKey{
+		{
+			{
+				mobileNamedKey("F1", "F1", uv.Key{Code: uv.KeyF1}),
+				mobileNamedKey("F2", "F2", uv.Key{Code: uv.KeyF2}),
+				mobileNamedKey("F3", "F3", uv.Key{Code: uv.KeyF3}),
+				mobileNamedKey("F4", "F4", uv.Key{Code: uv.KeyF4}),
+				mobileNamedKey("F5", "F5", uv.Key{Code: uv.KeyF5}),
+				mobileNamedKey("F6", "F6", uv.Key{Code: uv.KeyF6}),
+			},
+			{
+				mobileNamedKey("F7", "F7", uv.Key{Code: uv.KeyF7}),
+				mobileNamedKey("F8", "F8", uv.Key{Code: uv.KeyF8}),
+				mobileNamedKey("F9", "F9", uv.Key{Code: uv.KeyF9}),
+				mobileNamedKey("F10", "F10", uv.Key{Code: uv.KeyF10}),
+				mobileNamedKey("F11", "F11", uv.Key{Code: uv.KeyF11}),
+				mobileNamedKey("F12", "F12", uv.Key{Code: uv.KeyF12}),
 			},
 		},
 	}},
@@ -427,6 +484,7 @@ func (s *mobileTerminal) pressKey(ev uv.Key) {
 	if s == nil || s.closed.Load() {
 		return
 	}
+	ev.Mod |= mobileUVMods(s.takeSticky())
 	s.emuMu.Lock()
 	s.emu.SendKey(uv.KeyPressEvent(ev))
 	s.emuMu.Unlock()
